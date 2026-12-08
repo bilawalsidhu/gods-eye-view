@@ -335,6 +335,8 @@ export function createStationModel(
   const dotFadeNearM = spec.maxDistanceM * STATION_DOT_FADE_NEAR_RATIO;
   const farRange = Object.freeze([dotFadeNearM, Number.MAX_VALUE]);
   const exactFarRange = Object.freeze([spec.maxDistanceM, Number.MAX_VALUE]);
+  /** Empty `[near, far)` range: hides docked companion dots at every altitude. */
+  const suppressedRange = Object.freeze([0, 0]);
   /** Current ramped `minPixelSize` sent to the model item (for `_cardClearPx`). */
   let currentMinPx = spec.minPx;
   /** Whether the station's own dot is left to the model within its range. */
@@ -350,9 +352,13 @@ export function createStationModel(
    * at the last scan: the same body as the model whether or not it draws.
    */
   const dockedByOrbit = new Set();
-  /** @type {Set<number>} Docked objects whose dots the model stands in for. */
+  /** @type {Set<number>} Docked objects whose ambient dots are suppressed. */
   const handedCompanions = new Set();
-  /** Whether the model draws and the docked dots are left to it. */
+  /** Whether the station was showing on the previous tick (for transition rescans). */
+  let wasShowing = false;
+  /** Last catalog revision reconciled for docked companions. */
+  let lastScanRevision = -1;
+  /** Whether the model draws and its own dot is handed over. */
   let handingOver = false;
   /** Wall-clock ms since when the model has not been drawn, or null. */
   let undrawnSince = null;
@@ -503,10 +509,6 @@ export function createStationModel(
         : 1
       : stationDotFadeAlpha(cameraDistance, spec.maxDistanceM);
     parts.rendering._setPointAlphaFactor?.(norad, dotAlpha);
-    for (const companionId of handedCompanions) {
-      parts.rendering._setPointDisplayRange(companionId, activeFarRange);
-      parts.rendering._setPointAlphaFactor?.(companionId, dotAlpha);
-    }
     const trackedHere = _trackedOnStation();
     if (trackedHere) {
       parts.rendering._setTrackedDotDisplayRange(activeFarRange);
@@ -534,17 +536,18 @@ export function createStationModel(
 
   /**
    * Objects docked to the station (a module, a crew or cargo ship) have dots
-   * of their own at the station's position. Near the model they are part of
-   * it, and their dots, moved only a few times a second, jump across the
-   * model at 7.6 km/s. While the model shows, their dots draw only beyond its
-   * range too. Rescanned once a second: a vehicle that undocks gets its dot
-   * back, and a catalog rebuild's new dots are picked up.
+   * of their own at the station's position. While the station is visible, their
+   * ambient dots are suppressed at ALL altitudes (empty `suppressedRange`) so
+   * they never Z-fight with the station dot at globe scale (17.5–25 Mm+) or
+   * jump across the 3D model up close. Rescanned once a second (and immediately
+   * on catalog rebuilds and visibility transitions): a vehicle that undocks
+   * gets its dot back.
    * @param {number} nowMs
-   * @param {boolean} handOver Whether the docked dots are left to the model
-   *   (it draws); otherwise the scan only keeps the docked set current.
+   * @param {boolean} suppress Whether docked companion dots should be suppressed.
+   * @param {boolean} [force=false] Bypass the scan interval throttle.
    */
-  function _scanCompanions(nowMs, handOver) {
-    if (nowMs - lastCompanionScanMs < spec.companionScanMs) return;
+  function _scanCompanions(nowMs, suppress, force = false) {
+    if (!force && nowMs - lastCompanionScanMs < spec.companionScanMs) return;
     lastCompanionScanMs = nowMs;
     const stationPosition = parts.rendering._pointPosition(norad);
     // The dots are placed at different moments (far apart with the clock sped
@@ -552,9 +555,18 @@ export function createStationModel(
     // object is docked is read from both orbits at one instant.
     const date = new Date(layerState.now());
     const stationTeme = _temeKm(layerState._catalog.get(norad)?.satrec, date);
-    if (!stationPosition || !stationTeme) return;
-    for (const [noradId, point] of layerState._points) {
-      if (noradId === norad || !point?.pos) continue;
+    if (!stationPosition || !stationTeme) {
+      if (handedCompanions.size) _releaseCompanions();
+      return;
+    }
+    const candidateIds =
+      layerState._coreIds?.length > 0
+        ? layerState._coreIds
+        : layerState._points.keys();
+    for (const noradId of candidateIds) {
+      if (noradId === norad) continue;
+      const point = layerState._points.get(noradId);
+      if (!point?.pos) continue;
       const entry = layerState._catalog.get(noradId);
       if (entry?.group === 'dense') continue;
       let docked = false;
@@ -574,11 +586,8 @@ export function createStationModel(
       }
       if (docked) dockedByOrbit.add(noradId);
       else dockedByOrbit.delete(noradId);
-      if (docked && handOver) {
-        const activeFarRange = parts.stationHandoff?.(norad)?.ownsDots
-          ? exactFarRange
-          : farRange;
-        parts.rendering._setPointDisplayRange(noradId, activeFarRange); // no-op when equal
+      if (docked && suppress) {
+        parts.rendering._setPointDisplayRange(noradId, suppressedRange); // no-op when equal
         handedCompanions.add(noradId);
       } else if (handedCompanions.has(noradId)) {
         parts.rendering._setPointDisplayRange(noradId, null);
@@ -588,6 +597,28 @@ export function createStationModel(
     }
     for (const noradId of dockedByOrbit)
       if (!layerState._points.has(noradId)) dockedByOrbit.delete(noradId);
+    for (const noradId of handedCompanions)
+      if (!layerState._points.has(noradId)) handedCompanions.delete(noradId);
+  }
+
+  /**
+   * Immediately reconcile docked-companion suppression against the current
+   * catalog (called by ingestion right before newly rebuilt points flush so
+   * docked companion dots never flash for even one frame).
+   */
+  function _reconcileCompanions() {
+    const dotPosition = parts.rendering._pointPosition(norad);
+    const show = _shouldShow() && Boolean(dotPosition);
+    lastScanRevision = layerState._catalogRevision ?? -1;
+    if (!show) {
+      wasShowing = false;
+      if (handedCompanions.size) _releaseCompanions();
+      for (const noradId of dockedByOrbit)
+        if (!layerState._points.has(noradId)) dockedByOrbit.delete(noradId);
+      return;
+    }
+    wasShowing = true;
+    _scanCompanions(Date.now(), true, true);
   }
 
   /** Give docked objects their dots back at every distance. */
@@ -762,16 +793,15 @@ export function createStationModel(
    */
   function _updateStationModel() {
     visualValid = false;
-    // The docked set, once a second, whether or not the model may show; the
-    // dots are handed over or given back with the scan.
-    if (item) _scanCompanions(Date.now(), handingOver);
-    const show = _shouldShow();
+    const dotPosition = parts.rendering._pointPosition(norad);
+    const show = _shouldShow() && Boolean(dotPosition);
     if (!show) {
       _hide();
-      // The dots draw at every distance while the model may not.
+      // The dots draw at every distance while the station may not show.
       _releaseDots();
       if (handedCompanions.size) _releaseCompanions();
       handingOver = false;
+      wasShowing = false;
       _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
       // Off, the layer gives the model's memory back at once; hidden, after
       // a while.
@@ -779,7 +809,13 @@ export function createStationModel(
       else _undrawn();
       return;
     }
-    const dotPosition = parts.rendering._pointPosition(norad);
+    // Suppress docked companion dots at ALL altitudes (near and far, before
+    // the 3D GLB is even loaded) so they never Z-fight with the station dot.
+    const revision = layerState._catalogRevision ?? -1;
+    const forceScan = !wasShowing || revision !== lastScanRevision;
+    wasShowing = true;
+    lastScanRevision = revision;
+    _scanCompanions(Date.now(), true, forceScan);
     const eye = _eye();
     const cameraDistance =
       dotPosition && eye
@@ -800,14 +836,15 @@ export function createStationModel(
     // Out of range the model would not draw anyway: no SGP4 sample is taken.
     const inRange = cameraDistance <= spec.maxDistanceM * 1.5;
     const frame = ready && inRange ? _stationFrame(scratchPosition) : null;
-    // Until the renderer has the model loaded and posed, the dots stand at
-    // every distance: the station never goes dark while the file loads, nor
-    // for good when it fails to. They do so too while the orbit will not
-    // propagate: there is nowhere to draw the model.
+    // Until the renderer has the model loaded and posed, the station's own dot
+    // stands at every distance: the station never goes dark while the file
+    // loads, nor for good when it fails to. Docked companions stay suppressed
+    // under the station dot unless the station's own orbit cannot propagate.
     if (!ready || (inRange && !frame)) {
       _hide();
       _releaseDots();
-      if (handedCompanions.size) _releaseCompanions();
+      if (ready && inRange && !frame && handedCompanions.size)
+        _releaseCompanions();
       handingOver = false;
       _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
       if (
@@ -823,12 +860,9 @@ export function createStationModel(
       else _undrawn();
       return;
     }
-    // The docked dots are the model's within its range: handed over at
-    // once when the model starts drawing, then with each scan.
     if (!handingOver) {
       handingOver = true;
-      lastCompanionScanMs = Number.NEGATIVE_INFINITY;
-      _scanCompanions(Date.now(), true);
+      _scanCompanions(Date.now(), true, true);
     }
     _handOverDots(cameraDistance);
     _syncOrbitCloseUp(cameraDistance);
@@ -925,7 +959,6 @@ export function createStationModel(
    */
   function _unload() {
     _releaseDots();
-    _releaseCompanions();
     handingOver = false;
     loading = false;
     failed = false;
@@ -944,6 +977,9 @@ export function createStationModel(
 
   function _destroyStationModel() {
     _unload();
+    _releaseCompanions();
+    wasShowing = false;
+    lastScanRevision = -1;
     articulation.reset();
     nodePoses.clear();
     telemetry?.destroy();
@@ -955,6 +991,11 @@ export function createStationModel(
   /** Whether the model is standing in for this docked object's dot. */
   function _standsInFor(noradId) {
     return handedCompanions.has(noradId) && _visualPosition() !== null;
+  }
+
+  /** Whether this station currently suppresses this docked companion's ambient dot. */
+  function _suppressesCompanion(noradId) {
+    return handedCompanions.has(noradId);
   }
 
   /**
@@ -978,6 +1019,8 @@ export function createStationModel(
     _visualPosition,
     _cardClearPx,
     _standsInFor,
+    _suppressesCompanion,
+    _reconcileCompanions,
     _hitNorad,
     _cockpitMount,
     _trackedOnStation,

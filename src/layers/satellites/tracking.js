@@ -21,6 +21,7 @@ import {
   ISS_NORAD,
   STATIONS,
   TRACK_VIEW_FROM_HIGH_SCALE,
+  TRACK_VIEW_FROM_IMAGING,
   TRACK_VIEW_FROM_LEO,
   TRACKED_ORBIT_COLOR,
   UNDOCK_RADIUS_FACTOR,
@@ -117,8 +118,9 @@ export function createTracking({ state: layerState, services, parts, source }) {
     layerState._trackedCameraReadFrame = -1;
     layerState._trackedFrameGeo = null;
 
-    // Remove the tracked dot and orbit path
+    // Remove the tracked dot, orbit path, and any GNSS sibling highlight
     parts.rendering._hideOrbitPath(clearedNorad);
+    parts.rendering._setConstellationHighlight?.(null);
     // Released before the camera hears of it: a follow listener that reads
     // the tracked position mid-release must find nothing, or it would publish
     // the focus rectangle again after it was cleared above.
@@ -207,6 +209,19 @@ export function createTracking({ state: layerState, services, parts, source }) {
       Boolean(layerState._followTarget) &&
       followedOf(layerState._viewer) === layerState._followTarget
     );
+  }
+
+  /**
+   * Release follow-camera ownership without clearing the selected satellite,
+   * its orbit path, or its Context subject.
+   * @returns {boolean} Whether a satellite remains selected.
+   */
+  function _releaseCameraOwnership() {
+    _cancelPendingTrackingRestore();
+    if (layerState._viewer && _trackedIsFollowed()) {
+      stopFollowing(layerState._viewer);
+    }
+    return layerState._trackedNorad !== null;
   }
 
   /**
@@ -350,7 +365,8 @@ export function createTracking({ state: layerState, services, parts, source }) {
       id: String(noradId),
       layerId: 'satellites',
       layerName: 'Satellites',
-      source: 'CelesTrak',
+      // The amateur observers' satellites name their own source.
+      source: sat.source || 'CelesTrak',
       label: name,
       latitude: pos.latitude,
       longitude: pos.longitude,
@@ -363,6 +379,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
         class: satelliteClassText(sat.satelliteClass, sat.group, {
           isIss: noradId === ISS_NORAD,
           localize: false,
+          constellation: sat.constellation,
         }),
         altitude:
           altitudeKm === null ? '' : `${altitudeKm.toLocaleString('en-US')} km`,
@@ -487,6 +504,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     const details = [
       satelliteClassText(sat?.satelliteClass, sat?.group, {
         isIss: layerState._trackedNorad === ISS_NORAD,
+        constellation: sat?.constellation,
       }),
       detail,
     ];
@@ -619,6 +637,9 @@ export function createTracking({ state: layerState, services, parts, source }) {
     parts.rendering._hidePoint(noradId);
     _syncTrackedDocking();
     _showTrackedOrbit();
+    parts.rendering._setConstellationHighlight?.(
+      layerState._catalog.get(noradId)?.constellation ?? null,
+    );
   }
 
   /**
@@ -649,9 +670,10 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // Hide the dot — the tracked dot draws it, larger and over everything.
     parts.rendering._hidePoint(noradId);
 
-    // Whether it is docked to a station, and its orbital path.
+    // Whether it is docked to a station, its orbital path, and GNSS sibling highlight.
     _syncTrackedDocking();
     _showTrackedOrbit();
+    parts.rendering._setConstellationHighlight?.(sat.constellation ?? null);
 
     // The tracked position propagates per evaluation through the per-frame
     // cache (WS-D2) — dot, host readout, and camera share one SGP4 epoch per frame.
@@ -666,17 +688,21 @@ export function createTracking({ state: layerState, services, parts, source }) {
     const name = sat.name.trim();
 
     // Comfortable tracking landing: ~726 km back for LEO (user-validated
-    // "slightly zoomed out" framing — no stutter, label reads cleanly), scaled
-    // up for MEO/GEO so the camera doesn't land on top of a high-orbit dot.
+    // "slightly zoomed out" framing — no stutter, label reads cleanly), ~2.2 Mm
+    // at a steeper downward angle for LEO imaging satellites so both the craft
+    // and its nadir 3D sensor cone / ground footprint clear the bottom dock,
+    // and scaled up for MEO/GEO so high-orbit rings stay in frame.
     const initialPos = parts.orbits.propagatePosition(
       sat.satrec,
       new Date(layerState.now()),
     );
-    const viewScale =
-      initialPos && initialPos.altitude > HIGH_ORBIT_ALTITUDE_M
-        ? TRACK_VIEW_FROM_HIGH_SCALE
-        : 1;
-    const viewFrom = scale(TRACK_VIEW_FROM_LEO, viewScale);
+    const isHighOrbit =
+      Boolean(initialPos) && initialPos.altitude > HIGH_ORBIT_ALTITUDE_M;
+    const viewFrom = isHighOrbit
+      ? scale(TRACK_VIEW_FROM_LEO, TRACK_VIEW_FROM_HIGH_SCALE)
+      : sat.satelliteClass === 'imaging'
+        ? TRACK_VIEW_FROM_IMAGING
+        : TRACK_VIEW_FROM_LEO;
 
     layerState._trackedEntity = parts.rendering._addTrackedEntity({
       position: trackedPosition,
@@ -750,6 +776,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     _trackSatellite,
     _followTracked,
     _trackedIsFollowed,
+    _releaseCameraOwnership,
     _centerTracked,
     _dockedToStation,
   };

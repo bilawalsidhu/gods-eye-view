@@ -6439,6 +6439,103 @@ test('a draped line clamped as an overlay draws over the surface and hides past 
     assert.equal(scene.added.length, 0);
   }));
 
+test('many plain overlay lines draw in one primitive, each in its colour, built anew when one changes', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const { draw } = drawOver(scene);
+    const set = draw.lines({ id: 'cables', clampTo: 'overlay' });
+    const at = (lon, lat) => Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+    const lines = Array.from({ length: 40 }, (_, i) => ({
+      id: `cable-${i}`,
+      positions: [at(i, 0), at(i + 0.5, 1)],
+      widthPx: 2,
+      mode: 'draped',
+      style: { kind: 'solid', color: [i / 40, 1, 0, 0.92] },
+    }));
+    set.set(lines);
+    const primitives = () => {
+      const all = [];
+      const walk = (p) => {
+        all.push(p);
+        if (typeof p?.get === 'function' && Number.isFinite(p.length))
+          for (let i = 0; i < p.length; i++) walk(p.get(i));
+      };
+      walk(scene.added[0]);
+      return all.filter(
+        (p) => p instanceof Cesium.Primitive && p.depthFailAppearance,
+      );
+    };
+    const [batch, ...others] = primitives();
+    assert.ok(batch, 'drawn where the surface hides it too');
+    assert.equal(others.length, 0, 'one primitive for them all');
+    assert.equal(batch.geometryInstances.length, lines.length);
+    assert.ok(batch.appearance instanceof Cesium.PolylineColorAppearance);
+    assert.match(batch.appearance.fragmentShaderSource, /overlayPastHorizon/);
+    assert.match(
+      batch.depthFailAppearance.fragmentShaderSource,
+      /overlayPastHorizon/,
+    );
+    const [first] = batch.geometryInstances;
+    assert.deepEqual(first.id, {
+      set: 'cables',
+      id: 'cable-0',
+      meta: undefined,
+    });
+    assert.deepEqual(
+      Array.from(first.attributes.color.value),
+      Array.from(first.attributes.depthFailColor.value),
+      'the same colour where the surface hides it',
+    );
+    assert.equal(first.attributes.color.value[3], Math.round(0.92 * 255));
+    set.upsert([
+      { ...lines[3], style: { kind: 'solid', color: [1, 0, 0, 1] } },
+    ]);
+    const [rebuilt, ...more] = primitives();
+    assert.ok(rebuilt && rebuilt !== batch, 'built anew');
+    assert.equal(more.length, 0);
+    assert.deepEqual(
+      Array.from(rebuilt.geometryInstances[3].attributes.color.value),
+      [255, 0, 0, 255],
+    );
+    set.dispose();
+    assert.equal(scene.added.length, 0);
+  }));
+
+test('lines drawn over the surface only because the scene cannot drape keep a primitive each', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    scene.frameState.context = { depthTexture: false };
+    const { draw } = drawOver(scene);
+    const set = draw.lines({ id: 'roads', clampTo: 'tiles' });
+    const at = (lon, lat) => Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+    set.set(
+      Array.from({ length: 40 }, (_, i) => ({
+        id: `road-${i}`,
+        positions: [at(i, 0), at(i + 0.5, 1)],
+        widthPx: 2,
+        mode: 'draped',
+        style: { kind: 'solid', color: [0, 1, 0, 1] },
+      })),
+    );
+    const all = [];
+    const walk = (p) => {
+      all.push(p);
+      if (typeof p?.get === 'function' && Number.isFinite(p.length))
+        for (let i = 0; i < p.length; i++) walk(p.get(i));
+    };
+    walk(scene.added[0]);
+    const deep = all.filter(
+      (p) => p instanceof Cesium.Primitive && p.depthFailAppearance,
+    );
+    assert.equal(deep.length, 40);
+    assert.ok(
+      deep.every(
+        (p) => p.appearance instanceof Cesium.PolylineMaterialAppearance,
+      ),
+    );
+    set.dispose();
+  }));
+
 test('a dashed overlay line is solid where the surface hides it unless it asks to keep its dash', () =>
   withImageClasses(() => {
     const scene = fakeScene();
@@ -10043,5 +10140,186 @@ test('trail-order line sets route render and ID-pick commands before Pass.OPAQUE
     assert.equal(visibleCmd.pass, UNDER_PASS);
     assert.equal(depthFailCmd.pass, UNDER_PASS);
     trail.dispose();
+  });
+});
+
+test('broken static overlay borders batch into one Primitive per bucket, update both materials on alpha, skip no-op alpha renders, and sort under trails', async () => {
+  const { CARTOGRAPHIC_BORDER_DRAW_ORDER } =
+    await import('../../data/spriteOrder.js');
+  const {
+    UNDER_BASE_SORT_DISTANCE_SQ,
+    UNDER_CASING_SORT_DISTANCE_SQ,
+    UNDER_PASS,
+  } = await import('./setBlend.js');
+  withImageClasses(() => {
+    const scene = fakeScene();
+    scene.frameState = { context: { depthTexture: true } };
+    let renderCalls = 0;
+    const origRequestRender = scene.requestRender.bind(scene);
+    scene.requestRender = (...args) => {
+      renderCalls += 1;
+      return origRequestRender(...args);
+    };
+    const { port, sets } = createCesiumDraw({
+      scene,
+      capabilities: new Set(['lineBreaks']),
+      report: (error) => assert.fail(error),
+    });
+    const borders = port.lines({
+      id: 'cartographic-borders',
+      clampTo: 'overlay',
+      drawOrder: CARTOGRAPHIC_BORDER_DRAW_ORDER,
+      pickable: false,
+      alpha: 0.5,
+    });
+    const run1 = [
+      Cesium.Cartesian3.fromDegrees(0, 10, 0),
+      Cesium.Cartesian3.fromDegrees(10, 10, 0),
+      Cesium.Cartesian3.fromDegrees(10, 20, 0),
+    ];
+    const run2 = [
+      Cesium.Cartesian3.fromDegrees(20, 30, 0),
+      Cesium.Cartesian3.fromDegrees(30, 30, 0),
+    ];
+    const run3 = [
+      Cesium.Cartesian3.fromDegrees(40, 40, 0),
+      Cesium.Cartesian3.fromDegrees(45, 45, 0),
+    ];
+    const allPts = [...run1, ...run2, ...run3];
+    const packed = new Float64Array(allPts.length * 3);
+    allPts.forEach((p, i) => {
+      packed[i * 3] = p.x;
+      packed[i * 3 + 1] = p.y;
+      packed[i * 3 + 2] = p.z;
+    });
+    borders.set([
+      {
+        id: 'bucket-0',
+        positions: packed,
+        breaks: new Uint32Array([3, 5]),
+        widthPx: 1,
+        mode: 'draped',
+        style: { kind: 'solid', color: [1, 1, 1, 1] },
+        pickable: false,
+      },
+    ]);
+
+    const allPrims = (p) =>
+      p instanceof Cesium.PrimitiveCollection
+        ? Array.from({ length: p.length }, (_, i) => p.get(i)).flatMap(allPrims)
+        : [p];
+    const host = sets.get('cartographic-borders').host;
+    const prims = allPrims(host).filter((p) => p instanceof Cesium.Primitive);
+    assert.equal(prims.length, 1, 'all 3 runs batch into one Cesium.Primitive');
+    assert.equal(prims[0].allowPicking, false);
+    assert.equal(
+      (prims[0].geometryInstances ?? prims[0]._geometryInstances).length,
+      3,
+    );
+    assert.ok(
+      Math.abs(prims[0].appearance.material.uniforms.color.alpha - 0.5) < 1e-6,
+    );
+    assert.ok(
+      Math.abs(
+        prims[0].depthFailAppearance.material.uniforms.color.alpha - 0.5,
+      ) < 1e-6,
+    );
+
+    // Identical alpha update must NOT call requestRender (zero idle spin).
+    const beforeNoop = renderCalls;
+    borders.setOptions({ alpha: 0.5 });
+    assert.equal(renderCalls, beforeNoop, 'no-op alpha skips requestRender');
+
+    // Changed alpha updates BOTH normal and depthFail materials in place.
+    borders.setOptions({ alpha: 0.25 });
+    assert.equal(renderCalls, beforeNoop + 1);
+    assert.ok(
+      Math.abs(prims[0].appearance.material.uniforms.color.alpha - 0.25) < 1e-6,
+    );
+    assert.ok(
+      Math.abs(
+        prims[0].depthFailAppearance.material.uniforms.color.alpha - 0.25,
+      ) < 1e-6,
+    );
+
+    // Pass.VOXELS sort distance is UNDER_BASE_SORT_DISTANCE_SQ (behind trails).
+    const realBounds = new Cesium.BoundingSphere(
+      new Cesium.Cartesian3(6_378_137, 0, 0),
+      100_000,
+    );
+    const cmd = new Cesium.DrawCommand({
+      pass: Cesium.Pass.TRANSLUCENT,
+      renderState: Cesium.RenderState.fromCache({
+        depthTest: { enabled: true },
+        depthMask: false,
+        blending: Cesium.BlendingState.ALPHA_BLEND,
+      }),
+      boundingVolume: realBounds,
+    });
+    for (const child of allPrims(host)) child.update = () => {};
+    host.add({ update: (fs) => fs.commandList.push(cmd) });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(cmd.pass, UNDER_PASS);
+    assert.equal(
+      cmd.boundingVolume.distanceSquaredTo(new Cesium.Cartesian3(1e7, 0, 0)),
+      UNDER_BASE_SORT_DISTANCE_SQ,
+    );
+
+    // Casing drawOrder below CARTOGRAPHIC_BORDER_DRAW_ORDER sorts even further back.
+    borders.setOptions({ drawOrder: CARTOGRAPHIC_BORDER_DRAW_ORDER - 1 });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(
+      cmd.boundingVolume.distanceSquaredTo(new Cesium.Cartesian3(1e7, 0, 0)),
+      UNDER_CASING_SORT_DISTANCE_SQ,
+    );
+
+    // Batched overlay buckets are NOT tracked in record.overlayLines so coarse
+    // 32-point horizon probes never falsely cull a visible regional bucket.
+    const record = sets.get('cartographic-borders');
+    assert.equal(
+      record.overlayLines?.size ?? 0,
+      0,
+      'batched broken overlay buckets bypass coarse per-item overlayLines culling',
+    );
+
+    // Upsert on a batched broken overlay item preserves batched runs AND set alpha.
+    borders.setOptions({ alpha: 0.4 });
+    borders.upsert([
+      {
+        id: 'bucket-0',
+        positions: packed,
+        breaks: new Uint32Array([3, 5]),
+        widthPx: 1,
+        mode: 'draped',
+        style: { kind: 'solid', color: [1, 1, 1, 1] },
+        pickable: false,
+      },
+    ]);
+    const updatedPrims = allPrims(record.host).filter(
+      (p) => p instanceof Cesium.Primitive,
+    );
+    assert.equal(
+      updatedPrims.length,
+      1,
+      'upsert stays batched into 1 primitive',
+    );
+    assert.equal(
+      (updatedPrims[0].geometryInstances ?? updatedPrims[0]._geometryInstances)
+        .length,
+      3,
+      'upsert preserves all 3 runs',
+    );
+    assert.ok(
+      Math.abs(updatedPrims[0].appearance.material.uniforms.color.alpha - 0.4) <
+        1e-6,
+      'upsert preserves set alpha on appearance',
+    );
+    assert.ok(
+      Math.abs(
+        updatedPrims[0].depthFailAppearance.material.uniforms.color.alpha - 0.4,
+      ) < 1e-6,
+      'upsert preserves set alpha on depthFailAppearance',
+    );
+    borders.dispose();
   });
 });

@@ -33,7 +33,11 @@
 
 import { feedProvenanceEnvelope } from './layerSnapshot.js';
 import { greatCircleKm } from '../geoDistance.js';
-import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
+import {
+  pointInPreparedArea,
+  prepareArea,
+  prepareBboxArea,
+} from './areaGeometry.js';
 import { VOICE_LAYER_MANIFEST, voiceLayer } from '../voice/layerManifest.js';
 import {
   ALLOWED_AIRCRAFT_CLASS_VALUES,
@@ -48,6 +52,7 @@ import {
   matchesSpotlightClass,
   matchesSpotlightOperator,
   matchesVesselCategory,
+  normalizeSpotlightTextValues,
   readSpotlightRecordField,
   resolveSpotlightCountryCode,
 } from './spotlight.js';
@@ -96,6 +101,8 @@ const ANALYST_SCOPE_KINDS = Object.freeze([
   'annotation',
 ]);
 
+const AIRCRAFT_TYPE_CODE_LAYERS = new Set(['flights', 'military']);
+
 /**
  * Every field a query over these layers may filter or sort on.
  * @param {string[]} layerKeys Queried layer ids.
@@ -113,6 +120,7 @@ function analystFieldsFor(layerKeys) {
       ...layer.time,
     ])
       fields.add(name);
+    if (AIRCRAFT_TYPE_CODE_LAYERS.has(key)) fields.add('typeCode');
     if (layer.timeField) fields.add(AGE_FIELD);
   }
   return [...fields];
@@ -138,6 +146,9 @@ function fieldUnavailable(layerKeys, field, fieldsOf) {
     // ageHours is counted from the time field, never read from the row.
     const carried = (name) =>
       COMMON_FIELDS.includes(name) ||
+      (name === 'typeCode' &&
+        AIRCRAFT_TYPE_CODE_LAYERS.has(key) &&
+        (declared.includes('typeCode') || declared.includes('type'))) ||
       declared.includes(name === AGE_FIELD ? timeField : name);
     if (carried(field)) continue;
     const available = fields.filter(carried);
@@ -193,6 +204,8 @@ function analystFieldType(layerKeys, field) {
   for (const key of layerKeys) {
     const layer = ANALYST_LAYERS[key];
     if (!layer) continue;
+    if (field === 'typeCode' && AIRCRAFT_TYPE_CODE_LAYERS.has(key))
+      return 'text';
     if (layer.numeric.includes(field)) return 'number';
     if (layer.text.includes(field)) return 'text';
     if (layer.flags.includes(field)) return 'flag';
@@ -314,6 +327,10 @@ function typedValue(type, value) {
   }
   if (typeof value === 'string' && value.trim() !== '') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (Array.isArray(value)) {
+    const normalized = normalizeSpotlightTextValues(value);
+    return normalized || undefined;
+  }
   return undefined;
 }
 
@@ -463,54 +480,62 @@ function normalizeSpec(spec, layerKeys, fieldsOf = null) {
       value *= factor;
     }
     if (type === 'text') {
-      const textVal = String(value).trim();
+      const textValues = Array.isArray(value) ? value : [String(value).trim()];
       if (field === 'vesselCategory') {
-        if (!canonicalVesselCategory(textVal)) {
-          return {
-            refusal: refusal(
-              'BAD_VALUE',
-              `Unknown vesselCategory "${textVal}". Allowed: ${ALLOWED_VESSEL_CATEGORY_VALUES.join(', ')}.`,
-              { field, allowed: [...ALLOWED_VESSEL_CATEGORY_VALUES] },
-            ),
-          };
+        for (const textVal of textValues) {
+          if (!canonicalVesselCategory(textVal)) {
+            return {
+              refusal: refusal(
+                'BAD_VALUE',
+                `Unknown vesselCategory "${textVal}". Allowed: ${ALLOWED_VESSEL_CATEGORY_VALUES.join(', ')}.`,
+                { field, allowed: [...ALLOWED_VESSEL_CATEGORY_VALUES] },
+              ),
+            };
+          }
         }
       } else if (field === 'aircraftClass') {
-        if (!canonicalAircraftClassTargets(textVal)) {
-          return {
-            refusal: refusal(
-              'BAD_VALUE',
-              `Unknown aircraftClass "${textVal}". Allowed: ${ALLOWED_AIRCRAFT_CLASS_VALUES.join(', ')}.`,
-              { field, allowed: [...ALLOWED_AIRCRAFT_CLASS_VALUES] },
-            ),
-          };
+        for (const textVal of textValues) {
+          if (!canonicalAircraftClassTargets(textVal)) {
+            return {
+              refusal: refusal(
+                'BAD_VALUE',
+                `Unknown aircraftClass "${textVal}". Allowed: ${ALLOWED_AIRCRAFT_CLASS_VALUES.join(', ')}.`,
+                { field, allowed: [...ALLOWED_AIRCRAFT_CLASS_VALUES] },
+              ),
+            };
+          }
         }
       } else if (field === 'satelliteClass') {
-        const canonical = canonicalSatelliteClass(textVal);
-        const lower = textVal.toLowerCase();
-        if (
-          !canonical &&
-          !(
-            filter.op === 'contains' &&
-            SATELLITE_CLASS_SUBTYPE_TOKENS.has(lower)
-          )
-        ) {
-          return {
-            refusal: refusal(
-              'BAD_VALUE',
-              `Unknown satelliteClass "${textVal}". Allowed: ${ALLOWED_SATELLITE_CLASS_VALUES.join(', ')}.`,
-              { field, allowed: [...ALLOWED_SATELLITE_CLASS_VALUES] },
-            ),
-          };
+        for (const textVal of textValues) {
+          const canonical = canonicalSatelliteClass(textVal);
+          const lower = textVal.toLowerCase();
+          if (
+            !canonical &&
+            !(
+              filter.op === 'contains' &&
+              SATELLITE_CLASS_SUBTYPE_TOKENS.has(lower)
+            )
+          ) {
+            return {
+              refusal: refusal(
+                'BAD_VALUE',
+                `Unknown satelliteClass "${textVal}". Allowed: ${ALLOWED_SATELLITE_CLASS_VALUES.join(', ')}.`,
+                { field, allowed: [...ALLOWED_SATELLITE_CLASS_VALUES] },
+              ),
+            };
+          }
         }
       } else if (field === 'flag') {
-        if (!resolveSpotlightCountryCode(textVal)) {
-          return {
-            refusal: refusal(
-              'BAD_VALUE',
-              `Unknown flag "${textVal}". Use a country name, demonym, or 2-letter ISO code.`,
-              { field },
-            ),
-          };
+        for (const textVal of textValues) {
+          if (!resolveSpotlightCountryCode(textVal)) {
+            return {
+              refusal: refusal(
+                'BAD_VALUE',
+                `Unknown flag "${textVal}". Use a country name, demonym, or 2-letter ISO code.`,
+                { field },
+              ),
+            };
+          }
         }
       }
     }
@@ -604,46 +629,125 @@ const clockMs = () => globalThis.performance?.now?.() ?? Date.now();
 function compileFilters(filters, read) {
   const tests = filters.map(({ field, op, value, type }) => {
     if (type === 'text') {
-      const trimmed = String(value).trim();
-      const lower = trimmed.toLowerCase();
+      const textValues = normalizeSpotlightTextValues(value);
+      if (!textValues) return () => false;
+      const lowerValues = textValues.map((v) => v.toLowerCase());
+      const singleVal = textValues.length === 1 ? textValues[0] : null;
       if (field === 'vesselCategory') {
-        const targetCat = canonicalVesselCategory(trimmed);
+        const targetCats = [];
+        for (const v of textValues) {
+          const targetCat = canonicalVesselCategory(v);
+          if (!targetCat) return () => false;
+          if (!targetCats.includes(targetCat)) targetCats.push(targetCat);
+        }
         return (_key, row) => {
-          if (!targetCat) return false;
-          const matched = matchesVesselCategory(row, targetCat);
+          const matched = targetCats.some((cat) =>
+            matchesVesselCategory(row, cat),
+          );
           return op === 'neq' ? !matched : matched;
         };
       }
       if (field === 'aircraftClass') {
-        const targets = canonicalAircraftClassTargets(trimmed);
+        const mergedTargets = [];
+        for (const v of textValues) {
+          const targets = canonicalAircraftClassTargets(v);
+          if (!targets) return () => false;
+          for (const t of targets) {
+            if (!mergedTargets.includes(t)) mergedTargets.push(t);
+          }
+        }
         return (key, row) => {
-          if (!targets) return false;
-          const matched = matchesSpotlightClass(key, row, targets);
+          const matched = matchesSpotlightClass(key, row, mergedTargets);
           return op === 'neq' ? !matched : matched;
         };
       }
       if (field === 'satelliteClass') {
-        const targetClass = canonicalSatelliteClass(trimmed);
-        if (targetClass) {
+        const targetClasses = [];
+        let allCanonical = true;
+        for (const v of textValues) {
+          const targetClass = canonicalSatelliteClass(v);
+          if (!targetClass) {
+            allCanonical = false;
+            break;
+          }
+          if (!targetClasses.includes(targetClass)) {
+            targetClasses.push(targetClass);
+          }
+        }
+        if (allCanonical && targetClasses.length > 0) {
           return (_key, row) => {
-            const matched = matchesSatelliteClass(row, targetClass);
+            const matched = targetClasses.some((cls) =>
+              matchesSatelliteClass(row, cls),
+            );
             return op === 'neq' ? !matched : matched;
           };
         }
       }
       if (field === 'flag') {
-        const targetIso = resolveSpotlightCountryCode(trimmed);
+        const targets = [];
+        for (let i = 0; i < textValues.length; i += 1) {
+          const targetIso = resolveSpotlightCountryCode(textValues[i]);
+          if (!targetIso) return () => false;
+          targets.push([targetIso, lowerValues[i]]);
+        }
         return (key, row) => {
-          if (!targetIso) return false;
-          const matched = matchesFlag(key, row, targetIso, lower);
+          const matched = targets.some(([iso, lower]) =>
+            matchesFlag(key, row, iso, lower),
+          );
           return op === 'neq' ? !matched : matched;
         };
       }
       if (field === 'operator') {
-        return (key, row) => matchesSpotlightOperator(key, row, op, trimmed);
+        if (singleVal) {
+          return (key, row) =>
+            matchesSpotlightOperator(key, row, op, singleVal);
+        }
+        if (op === 'neq') {
+          return (key, row) => {
+            const got = readSpotlightRecordField(row, 'operator', key);
+            if (
+              (got === null || got === undefined || got === '') &&
+              !(typeof row.callsign === 'string' && row.callsign.trim())
+            ) {
+              return false;
+            }
+            return !textValues.some((v) =>
+              matchesSpotlightOperator(key, row, 'eq', v),
+            );
+          };
+        }
+        return (key, row) =>
+          textValues.some((v) => matchesSpotlightOperator(key, row, op, v));
       }
+      return (key, row) => {
+        const got = read(key, row, field);
+        const groupTags =
+          field === 'group' && Array.isArray(row.groups) ? row.groups : null;
+        if (groupTags && groupTags.length > 0) {
+          const candidates = [
+            ...(typeof got === 'string' ? [got.trim().toLowerCase()] : []),
+            ...groupTags
+              .filter((t) => typeof t === 'string')
+              .map((t) => t.trim().toLowerCase()),
+          ];
+          if (op === 'contains') {
+            return lowerValues.some((lv) =>
+              candidates.some((c) => c.includes(lv)),
+            );
+          }
+          const matched = lowerValues.some((lv) => candidates.includes(lv));
+          return op === 'neq' ? !matched : matched;
+        }
+        if (got === null || got === undefined) return false;
+        const text = String(got).toLowerCase();
+        if (op === 'contains') {
+          return lowerValues.some((lv) => text.includes(lv));
+        }
+        const trimmedText = text.trim();
+        const matched = lowerValues.some((lv) => trimmedText === lv);
+        return op === 'neq' ? !matched : matched;
+      };
     }
-    const lower = type === 'text' ? String(value).toLowerCase() : null;
     return (key, row) => {
       let got = read(key, row, field);
       if (got === null || got === undefined) return false;
@@ -654,11 +758,6 @@ function compileFilters(filters, read) {
       if (type === 'flag') {
         if (op === 'eq') return Boolean(got) === value;
         return Boolean(got) !== value;
-      }
-      if (type === 'text') {
-        const text = String(got).toLowerCase();
-        if (op === 'contains') return text.includes(lower);
-        return (text === lower) === (op === 'eq');
       }
       const n = Number(got);
       if (!Number.isFinite(n)) return false;
@@ -1078,7 +1177,9 @@ export function createAnalystEngine(providers) {
           ? prepareArea(region.geometry)
           : region?.ring
             ? prepareArea([[region.ring]])
-            : null);
+            : Array.isArray(region?.bbox)
+              ? prepareBboxArea(region.bbox)
+              : null);
       if (!prepared) {
         return {
           ok: false,

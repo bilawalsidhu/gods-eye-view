@@ -428,3 +428,51 @@ for (const kind of AIRCRAFT_LAYERS) {
     );
   });
 }
+
+test('flights: a follow frames an aircraft with no reported altitude by the height it is drawn at', (t) => {
+  const app = aircraftLayer(t, AIRCRAFT_LAYERS[0]);
+  app.flightState.records.data.set('abc123', {
+    callsign: 'ABC123',
+    altitude: null,
+    renderAltitudeM: 3000,
+  });
+  app.click('abc123');
+  // At 3,000 m the follow range is 3,000 × 1.1 + 2,500 = 5,800 m.
+  const { viewFrom } = app.flightState._followTarget;
+  assert.equal(viewFrom.y, -5800 * 0.8);
+  assert.equal(viewFrom.z, 5800 * 0.55);
+});
+
+for (const kind of AIRCRAFT_LAYERS) {
+  test(`${kind.layerId}: releaseCameraOwnership stops follow and pending restore while keeping selection and trail intact`, (t) => {
+    const app = aircraftLayer(t, kind);
+    // Single pick: selected, not followed.
+    app.click('abc123');
+    assert.equal(app.flightState._trackedIcao, 'abc123');
+    assert.equal(app.camera.followed, null);
+    assert.equal(app.tracking._releaseCameraOwnership(), true);
+    assert.equal(app.flightState._trackedIcao, 'abc123');
+    assert.equal(currentSelection()?.layerId, kind.layerId);
+    assert.equal(currentSelection()?.id, 'abc123');
+
+    // Follow + pending tracking restore: camera releases while selection,
+    // follow target, and tracked state remain intact and re-followable.
+    app.click('abc123');
+    assert.equal(app.camera.followed, app.flightState._followTarget);
+    app.flightState._pendingTrackingRestore = {
+      id: 'def456',
+      origin: 'share-restore',
+    };
+    assert.equal(app.tracking._releaseCameraOwnership(), true);
+    assert.equal(app.camera.followed, null);
+    assert.equal(app.flightState._pendingTrackingRestore, null);
+    assert.equal(app.flightState._trackedIcao, 'abc123');
+    assert.ok(app.flightState._followTarget);
+    assert.equal(currentSelection()?.id, 'abc123');
+
+    // Repeated camera release is idempotent and Follow can resume cleanly.
+    assert.equal(app.tracking._releaseCameraOwnership(), true);
+    assert.equal(app.tracking._followTracked(), true);
+    assert.equal(app.camera.followed, app.flightState._followTarget);
+  });
+}

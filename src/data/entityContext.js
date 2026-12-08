@@ -208,6 +208,10 @@ const KEY_FIELDS = ['icao24', 'mmsi', 'noradId', 'usgsId', 'id', 'key'];
  * large enough for most layers. FIRMS Nearby reads its filtered points directly.
  */
 const ALL_RECORDS = 100_000;
+/** The analyst records' option that keeps simulated items. */
+const INCLUDE_SIMULATED = Object.freeze({ includeSimulated: true });
+/** Layers whose analyst records take `INCLUDE_SIMULATED`. */
+const SIMULATED_LAYERS = new Set(['flights']);
 /** Fields searched by the omnibar, besides the key fields. */
 const SEARCH_FIELDS = [
   'callsign',
@@ -229,6 +233,8 @@ const HIDDEN_FACTS = new Set([
   'cetacean',
   // Locator pin placement guides the camera.
   'pinHeightM',
+  // The camera uses the aircraft's render height.
+  'renderAltitudeM',
   // What a vessel's category is read from; the card shows its type.
   'typeBroad',
   'virtual',
@@ -267,6 +273,8 @@ const HIDDEN_FACTS = new Set([
   'parts',
   // Controls whether a sighting's or an aircraft's position can be shared.
   'positionUnconfirmed',
+  // Picks the card's turning model (`modelSubject`).
+  'ownModel',
   'roads',
   'link',
   'vesselId',
@@ -286,6 +294,8 @@ const HIDDEN_FACTS = new Set([
 
 /** Facts that lead the list when a record has them, in this order. */
 const FACT_ORDER = [
+  // A simulated contact's card says so before anything else.
+  'trackSource',
   // A site's name as mapped, when the title is another language's.
   'originalName',
   'callsign',
@@ -336,6 +346,7 @@ const FACT_ORDER = [
 
 /** Plain labels for record fields. Unlisted fields are spelled out. */
 const FACT_LABELS = Object.freeze({
+  trackSource: msg('Track'),
   originalName: msg('Original name'),
   flightsCount: msg('Flights'),
   militaryAircraftCount: msg('Military aircraft'),
@@ -854,6 +865,9 @@ export function formatFact(
     const name = shipTypeName(value);
     return said(name, name);
   }
+  // A simulated contact: "Track: Simulated".
+  if (field === 'trackSource' && value === 'simulated')
+    return said('Simulated', msg('Simulated'));
   if (value === true) return said('Yes', msg('Yes'));
   if (value === false || value === null || value === undefined) return null;
   const number = typeof value === 'number' ? value : null;
@@ -1225,12 +1239,19 @@ function enabledLayers(dataManager) {
 /**
  * Loaded items, empty while the layer is off or keeps no list.
  * By default each item must have a usable main position.
+ * `includeSimulated` keeps the simulated items a layer leaves out of its
+ * analyst records by default (the flights layer's `isSimulated`); only for
+ * a layer in `SIMULATED_LAYERS`.
  */
 export function layerRecords(
   dataManager,
   layerId,
   maxCount = ALL_RECORDS,
-  { requirePosition = true, throwOnReadError = false } = {},
+  {
+    requirePosition = true,
+    throwOnReadError = false,
+    includeSimulated = false,
+  } = {},
 ) {
   if (dataManager?.isEnabled && !dataManager.isEnabled(layerId)) return [];
   let records = [];
@@ -1238,7 +1259,10 @@ export function layerRecords(
     records =
       dataManager?.layers
         ?.get?.(layerId)
-        ?.module?.getAnalystRecords?.(maxCount) || [];
+        ?.module?.getAnalystRecords?.(
+          maxCount,
+          includeSimulated ? INCLUDE_SIMULATED : undefined,
+        ) || [];
   } catch (error) {
     if (throwOnReadError) throw error;
   }
@@ -1379,8 +1403,11 @@ export function findRecord(
     // null denotes a known identity that has left its feed.
     if (exact !== undefined) return exact;
   }
+  // A simulated contact has a card of its own, though no count or answer
+  // includes it.
   const records = layerRecords(dataManager, layerId, ALL_RECORDS, {
     throwOnReadError,
+    includeSimulated: SIMULATED_LAYERS.has(layerId),
   });
   if (!records.length) return null;
   // Each wildlife observation has its own identity and location policy.
@@ -1738,7 +1765,8 @@ function cardOutline(dataManager, layerId, record) {
 /**
  * What picks the fleet model an item is drawn with (`fleet` names the
  * table: aircraft, vessel or transit), from its layer's record; null for
- * an item drawn without one.
+ * an item drawn without one. An aircraft drawn with a model of its own
+ * carries that model's key (`model`, the record's `ownModel`).
  * @param {string} layerId
  * @param {string} kind
  * @param {object|null} record
@@ -1756,6 +1784,7 @@ function modelSubject(layerId, kind, record) {
       category: record.category ?? null,
       callsign: text(record.callsign) || null,
       transmitter: record.transmitter === true,
+      ...(text(record.ownModel) && { model: text(record.ownModel) }),
     };
   if (kind === 'vessel')
     return {
@@ -1926,6 +1955,7 @@ export function describeEntity(
     // A landed aircraft reads so on the card, as in the Cockpit, and its ring
     // lies on the ground whatever height it last reported.
     onGround: record?.onGround === true,
+    renderAltitudeM: finite(record?.renderAltitudeM),
     ...(layerId === 'bhote-koshi-locator' &&
       Number.isFinite(record?.pinHeightM) && {
         pinHeightM: record.pinHeightM,
@@ -1947,6 +1977,8 @@ export function describeEntity(
     // What picks the fleet model the globe draws it with, for any item
     // drawn as one (aircraft, vessels, transit and rail); null otherwise.
     modelSubject: modelSubject(layerId, kind.kind, record),
+    // A simulated contact: the card says so where it is always seen.
+    simulated: record?.trackSource === 'simulated',
     ...cardPhoto(dataManager, layerId, record),
     // A reading on its layer's banded scale, which leads the card in place
     // of the headline figures.
@@ -2761,7 +2793,9 @@ export function recordMatches(record, needle, layerLabel = '', layerId) {
 
 /**
  * Items in enabled layers whose name or id starts with the typed text, best
- * first. A whole-word match beats a match inside a word.
+ * first. A whole-word match beats a match inside a word. Simulated items are
+ * found too (`SIMULATED_LAYERS`): finding one by name opens its card, which
+ * says it is simulated.
  * @param {object} dataManager
  * @param {string} query
  * @param {object} [options]
@@ -2788,7 +2822,10 @@ export function searchEntities(
   }
   const found = [];
   for (const layer of enabledLayers(dataManager)) {
-    for (const record of layerRecords(dataManager, layer.id)) {
+    const records = layerRecords(dataManager, layer.id, ALL_RECORDS, {
+      includeSimulated: SIMULATED_LAYERS.has(layer.id),
+    });
+    for (const record of records) {
       let score = 0;
       for (const field of fields)
         score = Math.max(score, scoreValue(record[field]));
@@ -3028,6 +3065,11 @@ export function viewSummaryForLayer(
       at.x === undefined ? unitVector(at.lat, at.lon, vector) : at;
     return cx * x + cy * y + cz * z;
   };
+  // Airborne contacts with no reported altitude are visible at their drawn height.
+  const seenHeightM = (point) =>
+    isSatelliteLayer || (aircraft && point?.onGround === false)
+      ? (point?.altitudeM ?? point?.renderAltitudeM)
+      : null;
   const keep = Math.max(0, Math.floor(perLayer));
   const minimumScore = Number.isFinite(inspector?.sampleRadiusKm)
     ? Math.cos(inspector.sampleRadiusKm / EARTH_RADIUS_KM)
@@ -3166,9 +3208,7 @@ export function viewSummaryForLayer(
         }
         continue;
       }
-      const elevated =
-        isSatelliteLayer || (aircraft && point?.onGround === false);
-      score = scoreInView(at, elevated ? point?.altitudeM : null);
+      score = scoreInView(at, seenHeightM(point));
       if (Array.isArray(point?.parts)) {
         for (const part of point.parts) {
           const position = recordPosition(part);
@@ -3271,12 +3311,7 @@ export function viewSummaryForLayer(
           if (
             dual
               ? distanceKm(dual.anchor, at) <= inspector.radius
-              : scoreInView(
-                  at,
-                  isSatelliteLayer || (aircraft && point?.onGround === false)
-                    ? point?.altitudeM
-                    : null,
-                ) !== -Infinity
+              : scoreInView(at, seenHeightM(point)) !== -Infinity
           )
             continue;
           if (

@@ -9,12 +9,14 @@
  */
 
 import { createAlprTileSource } from '../layers/alpr/source.js';
+import { createAirQualitySource } from '../layers/airQuality/source.js';
 import { GBFS_CITY_REGISTRY } from '../layers/bikeshare/registry.js';
 import { createBikeshareSource } from '../layers/bikeshare/source.js';
 import { createCctvSource } from '../layers/cctv/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createFirmsSource } from '../layers/firms/source.js';
+import { createAdsbGnssSource } from '../layers/gnss/source.js';
 import { createInstallationSource } from '../layers/installations/source.js';
 import { createLaunchSource } from '../layers/launches/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
@@ -64,8 +66,10 @@ export function createToolServices({
   const requests = createApplicationRequestServices({ fetchImpl });
   return {
     app: { baseUrl: appUrl, fetch: fetchImpl, panelKey },
+    airQuality: createAirQualitySource({ fetchImpl }),
     earthquakes: createUsgsEarthquakeSource({ fetchImpl }),
     fires: createFirmsSource({ fetchImpl }),
+    gnss: createAdsbGnssSource({ fetchImpl }),
     launches: createLaunchSource({ fetchImpl }),
     aircraft: createFlightSource({ fetchImpl }),
     military: createMilitarySource({ fetchImpl }),

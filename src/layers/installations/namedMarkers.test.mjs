@@ -11,7 +11,7 @@ import {
 } from '../../testSupport/fakeCesiumScene.mjs';
 import { createLocalInfrastructureOverlayEntry } from '../../data/localGeojsonCore.js';
 
-function setup(t) {
+function setup(t, { presentation = null } = {}) {
   let labels = [],
     options,
     publications = 0,
@@ -74,7 +74,7 @@ function setup(t) {
   };
   let loads = 0;
   const parts = { rendering: { attach() {}, setShown() {}, detach() {}, installationSurfaceHeightM: () => 0, clearRendered() {} }, viewport: { scheduleLoad: () => loads++, clearUnavailableRetry() {} }, selection: { installInteraction() {} }, ingestion: { setInstallationStatus() {} } };
-  const ctx = { state, services, parts, source: {}, overlayHost };
+  const ctx = { state, services, parts, source: {}, overlayHost, presentation };
   parts.namedMarkers = createNamedMarkers(ctx);
   const lifecycle = createLifecycle(ctx).methods;
   lifecycle.init(state.viewer);
@@ -411,5 +411,61 @@ test('[Visual-3] nearby duplicate-title OSM fragments deduplicate to one canonic
     ['way/edwards-main', 'way/vandenberg'],
     'duplicate nearby Edwards Air Force Base fragment must be deduplicated to the largest canonical installation',
   );
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('badge presentation uses unified circular dark-glass badges and gates ambient labels to regional/close zoom', (t) => {
+  const h = setup(t, {
+    presentation: {
+      markerStyle: 'badge',
+      badgeDiscFill: '#0a0e12',
+      cardStyle: 'glass',
+      overlayOptions: {
+        variant: 'label',
+        paintLane: 'surface-marker',
+        altitudeFadeStart: 120_000,
+        altitudeFadeEnd: 240_000,
+        maxDistance: 350_000,
+      },
+    },
+  });
+  const records = [
+    {
+      ...h.records[0],
+      id: 'osm:airfield:1',
+      name: 'Nellis AFB',
+      class: 'airfield',
+      areaM2: 50_000_000,
+    },
+    {
+      ...h.records[1],
+      id: 'osm:naval:2',
+      name: 'Naval Base San Diego',
+      class: 'naval_base',
+      areaM2: 30_000_000,
+    },
+  ];
+  h.markers.sync(records);
+  const iconSet = [...h.draw.sets.values()].find((s) => s.kind === 'icons');
+  assert.ok(iconSet, 'badge mode creates an icons draw set');
+  assert.ok(iconSet.spec.drawOrder < 0, 'installations stack below live contacts');
+  const airfieldItem = iconSet.items.get(namedPointId('osm:airfield:1'));
+  assert.ok(airfieldItem.image?.svg?.includes('<circle'), 'macro dot svg');
+  assert.ok(
+    airfieldItem.imageLod?.near?.svg?.includes('#0a0e12'),
+    'near LOD uses unified dark-glass circular badge',
+  );
+  // Ambient labels are gated to regional/close zoom (zero orbital label soup).
+  assert.equal(h.labels[0].variant, 'label');
+  assert.equal(h.labels[0].paintLane, 'surface-marker');
+  assert.equal(h.labels[0].altitudeFadeEnd, 240_000);
+  // Selecting an installation promotes its card to stay visible at any altitude.
+  h.state.selectedId = 'osm:airfield:1';
+  h.markers.sync(records);
+  assert.equal(h.labels[0].variant, 'selected');
+  assert.equal(h.labels[0].paintLane, 'selected');
+  assert.equal(h.labels[0].altitudeFadeEnd, Number.POSITIVE_INFINITY);
+  assert.equal(h.labels[1].variant, 'label');
+  assert.equal(h.labels[1].altitudeFadeEnd, 240_000);
   h.lifecycle.destroy(h.state.viewer);
 });

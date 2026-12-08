@@ -5,8 +5,11 @@
  * plain carrier object (`{ id, show }`) that the layer registers as the
  * camera's context entity; its state lives in `alprMarkers`:
  * - `record`: the camera record the marker shows.
- * - `position`, `clamped`: where the badge is drawn natively, and whether it
- *   follows the ground there rather than sitting at its height.
+ * - `position`, `clamped`: where the badge is drawn natively from its floor,
+ *   and whether it follows terrain until that floor resolves.
+ * - `surfacePosition`: accepted checked surface ECEF anchor, preserved across
+ *   canvas-to-native handoff so markers never jump vertically on zoom-out or
+ *   cohort exit; cleared on coordinate or map-stack changes.
  * - `selected`: drawn with the selected badge.
  * - `canvasPosition`, `displayPosition`: the canvas anchor and the position the card reads.
  * - `wedge`: the direction wedge's positions, plain ECEF.
@@ -18,11 +21,14 @@
  */
 import { createEntityStore } from '../../data/entityRecords.js';
 import {
+  MARKER_FADE_BY_DISTANCE,
   MARKER_ICON_SIZE,
+  MARKER_LOD_SWITCH_PX,
+  MARKER_PICK_PROXY_SIZE,
   MARKER_SCALE_BY_DISTANCE,
   SELECTED_MARKER_ICON_SIZE,
 } from './policy.js';
-import { MARKER_IMAGE, SELECTED_IMAGE } from './visuals.js';
+import { MARKER_IMAGE, MICRO_DOT_IMAGE, SELECTED_IMAGE } from './visuals.js';
 
 export const alprMarkers = createEntityStore();
 
@@ -34,38 +40,65 @@ const SCALE_BY_DISTANCE = Object.freeze({
   far: FAR,
   farValue: FAR_SCALE,
 });
+const [FADE_NEAR, FADE_NEAR_ALPHA, FADE_FAR, FADE_FAR_ALPHA] =
+  MARKER_FADE_BY_DISTANCE;
+/** Smooth distance attenuation for wide-city and mid-zoom native markers. */
+const FADE_BY_DISTANCE = Object.freeze({
+  near: FADE_NEAR,
+  nearValue: FADE_NEAR_ALPHA,
+  far: FADE_FAR,
+  farValue: FADE_FAR_ALPHA,
+});
+/** GPU LOD handoff from wide-city micro-dot to full ALPR badge artwork. */
+const MARKER_IMAGE_LOD = Object.freeze({
+  near: MARKER_IMAGE,
+  switchPx: MARKER_LOD_SWITCH_PX,
+});
+const MARKER_PICK_PROXY = Object.freeze({
+  size: Object.freeze([MARKER_PICK_PROXY_SIZE, MARKER_PICK_PROXY_SIZE]),
+});
 /** Under the canvas badge: faint, but still picked. */
 const PICK_TARGET_COLOR = Object.freeze([1, 1, 1, 0.01]);
 
 /**
  * Where a marker's icon is drawn: the canvas anchor while the canvas owns
- * it, else its native position.
+ * it, else its checked surface anchor when known, else its floor placement.
  * @param {{id: string}} carrier
  * @returns {import('../../render/contract/common').Ecef|null|undefined}
  */
 export function alprIconPosition(carrier) {
   const marker = alprMarkers.read(carrier);
   if (!marker) return null;
-  return marker.canvasOwned && marker.canvasPosition
-    ? marker.canvasPosition
-    : marker.position;
+  if (marker.canvasOwned && marker.canvasPosition) return marker.canvasPosition;
+  return marker.surfacePosition ?? marker.position;
 }
 
 /**
  * The icon a marker draws now.
  * @param {{id: string}} carrier
+ * @param {boolean} gpuLod Whether the draw port supports GPU icon LOD + extras.
  * @returns {import('../../render/contract/draw').IconItem}
  */
-function alprIconItem(carrier) {
+function alprIconItem(carrier, gpuLod) {
   const marker = alprMarkers.read(carrier) ?? {};
   const canvas = Boolean(marker.canvasOwned && marker.canvasPosition);
+  const surface = !canvas && Boolean(marker.surfacePosition);
   const size = marker.selected ? SELECTED_MARKER_ICON_SIZE : MARKER_ICON_SIZE;
+  const useLod = !canvas && !marker.selected && gpuLod;
   return {
     id: carrier.id,
-    pos: canvas ? marker.canvasPosition : marker.position,
-    // Ground clamping is the placeholder until a marker's floor resolves.
-    height: !canvas && marker.clamped ? 'clampGround' : 'absolute',
-    image: marker.selected ? SELECTED_IMAGE : MARKER_IMAGE,
+    pos: canvas
+      ? marker.canvasPosition
+      : surface
+        ? marker.surfacePosition
+        : marker.position,
+    // Ground clamping is the placeholder until a marker's floor or surface resolves.
+    height: !canvas && !surface && marker.clamped ? 'clampGround' : 'absolute',
+    image: marker.selected
+      ? SELECTED_IMAGE
+      : useLod
+        ? MICRO_DOT_IMAGE
+        : MARKER_IMAGE,
     size: [size, size],
     disableDepthTest: Number.POSITIVE_INFINITY,
     show: marker.shown !== false,
@@ -73,7 +106,20 @@ function alprIconItem(carrier) {
     meta: carrier,
     ...(canvas
       ? { color: PICK_TARGET_COLOR }
-      : { scaleByDistance: SCALE_BY_DISTANCE }),
+      : {
+          scaleByDistance: SCALE_BY_DISTANCE,
+          ...(marker.selected
+            ? {}
+            : {
+                fadeByDistance: FADE_BY_DISTANCE,
+                ...(useLod
+                  ? {
+                      imageLod: MARKER_IMAGE_LOD,
+                      pickProxy: MARKER_PICK_PROXY,
+                    }
+                  : {}),
+              }),
+        }),
   };
 }
 
@@ -86,6 +132,8 @@ function itemKey(item) {
     pos?.z,
     item.height,
     item.image,
+    item.imageLod ? 'lod' : 'plain',
+    item.fadeByDistance ? 'fade' : 'solid',
     item.size[0],
     item.show,
     item.color ? 'pick' : 'badge',
@@ -103,13 +151,14 @@ export function createAlprMarkerSet() {
   const sent = new Map();
   const dirty = new Set();
   let icons = null;
+  let gpuLod = false;
 
   function flush() {
     if (!icons || !dirty.size) return;
     const items = [];
     for (const carrier of dirty) {
       if (carriers.get(carrier.id) !== carrier) continue;
-      const item = alprIconItem(carrier);
+      const item = alprIconItem(carrier, gpuLod);
       if (!item.pos) continue;
       const key = itemKey(item);
       if (sent.get(carrier.id) === key) continue;
@@ -122,8 +171,9 @@ export function createAlprMarkerSet() {
 
   return {
     /** Draw the markers into `set`, an icon set made for them. */
-    attach(set) {
+    attach(set, options = {}) {
       icons = set;
+      gpuLod = options.gpuLod === true;
     },
     /** The icon set, while attached. */
     get icons() {

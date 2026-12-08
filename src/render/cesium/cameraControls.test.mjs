@@ -268,3 +268,338 @@ test('keepEarthFramed only reads back without a controller to guard', () => {
   controls.keepEarthFramed = true;
   assert.equal(controls.keepEarthFramed, true);
 });
+
+test('northLocked installs the north-lock guard, handles setView handoff & polar unlock, and requires postUpdate', () => {
+  // Without postUpdate, northLocked only reads back and does not install.
+  const withoutPost = {
+    ...sceneWithController(),
+    preRender: {},
+    requestRender() {},
+  };
+  let installedWithoutPost = 0;
+  const noPost = createCesiumControls({
+    scene: withoutPost,
+    widget: { scene: withoutPost, camera: {}, canvas: {} },
+    northLockGuard() {
+      installedWithoutPost += 1;
+      return () => {};
+    },
+  });
+  noPost.controls.northLocked = true;
+  assert.equal(noPost.controls.northLocked, true);
+  assert.equal(installedWithoutPost, 0);
+  noPost.dispose();
+
+  const scene = {
+    ...sceneWithController(),
+    preRender: {},
+    postUpdate: {},
+    requestRender() {},
+  };
+  const widget = { scene, camera: {}, canvas: {} };
+  const commands = new Set();
+  const installed = [];
+  const { controls, dispose } = createCesiumControls({
+    scene,
+    widget,
+    onCommand: (cb) => (commands.add(cb), () => commands.delete(cb)),
+    northLockGuard(viewer, { subscribeCameraHandoff, onPolarUnlock }) {
+      const guard = {
+        viewer,
+        cancels: 0,
+        released: false,
+        onPolarUnlock,
+      };
+      const off = subscribeCameraHandoff(() => (guard.cancels += 1));
+      installed.push(guard);
+      return () => {
+        guard.released = true;
+        off();
+      };
+    },
+  });
+  assert.equal(controls.northLocked, false);
+  controls.northLocked = true;
+  controls.northLocked = true;
+  assert.equal(installed.length, 1, 'installed once');
+  assert.equal(installed[0].viewer, widget);
+  // Both setView and flyTo hand off cleanly so stale inertia never overwrites setView.
+  for (const cb of commands) cb({ kind: 'setView' });
+  assert.equal(installed[0].cancels, 1);
+  for (const cb of commands) cb({ kind: 'flyTo' });
+  assert.equal(installed[0].cancels, 2);
+  // Polar unlock callback turns northLocked off and tears down guard.
+  installed[0].onPolarUnlock();
+  assert.equal(controls.northLocked, false);
+  assert.equal(installed[0].released, true);
+  // Re-enable and dispose cleans up.
+  controls.northLocked = true;
+  assert.equal(installed.length, 2);
+  dispose();
+  assert.equal(installed[1].released, true, 'released on dispose');
+});
+
+test('installNorthLockGuard holds heading on 70N 3000km diagonal tilt, preserves pinch zoom, handles setView, and unlocks at pole', async () => {
+  const { installNorthLockGuard } = await import('./northLockGuard.js');
+  const preRender = new Cesium.Event();
+  const postUpdate = new Cesium.Event();
+  const canvas = { clientWidth: 1280, clientHeight: 720 };
+  const controller = {
+    enableInputs: true,
+    tiltEventTypes: [
+      Cesium.CameraEventType.MIDDLE_DRAG,
+      Cesium.CameraEventType.PINCH,
+    ],
+    lookEventTypes: [
+      {
+        eventType: Cesium.CameraEventType.LEFT_DRAG,
+        modifier: Cesium.KeyboardEventModifier.SHIFT,
+      },
+    ],
+  };
+  const scene = {
+    mode: Cesium.SceneMode.SCENE3D,
+    mapProjection: new Cesium.GeographicProjection(Cesium.Ellipsoid.WGS84),
+    canvas,
+    drawingBufferWidth: 1280,
+    drawingBufferHeight: 720,
+    screenSpaceCameraController: controller,
+    preRender,
+    postUpdate,
+    requestRender() {},
+  };
+  const camera = new Cesium.Camera(scene);
+  const pivot = Cesium.Cartesian3.fromDegrees(10, 70, 0);
+  camera.lookAt(
+    pivot,
+    new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-45), 3_000_000),
+  );
+  camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  assert.ok(
+    camera.pickEllipsoid(
+      new Cesium.Cartesian2(640, 360),
+      Cesium.Ellipsoid.WGS84,
+    ),
+    'fixture exercises real ellipsoid pivot pick',
+  );
+  const startHeading = camera.heading;
+
+  // Fake aggregator so we can drive exact gestures into the real Cesium camera.
+  let activeEvent = null;
+  const aggregator = {
+    isMoving: (type, modifier) =>
+      Boolean(
+        activeEvent &&
+        activeEvent.type === type &&
+        activeEvent.modifier === modifier,
+      ),
+    getMovement: () => activeEvent?.movement,
+    reset() {
+      activeEvent = null;
+    },
+    destroy() {},
+  };
+  let handoffCb = null;
+  let polarUnlocks = 0;
+  const dispose = installNorthLockGuard(
+    { scene, camera, canvas },
+    {
+      createAggregator: () => aggregator,
+      subscribeCameraHandoff: (cb) => {
+        handoffCb = cb;
+        return () => {
+          handoffCb = null;
+        };
+      },
+      onPolarUnlock: () => {
+        polarUnlocks += 1;
+      },
+    },
+  );
+
+  // 1. Diagonal tilt at 70N, 3000 km: heading residual must stay < 0.05 deg.
+  activeEvent = {
+    type: Cesium.CameraEventType.MIDDLE_DRAG,
+    modifier: undefined,
+    movement: {
+      startPosition: { x: 640, y: 360 },
+      endPosition: { x: 740, y: 300 },
+    },
+  };
+  camera.lookAt(
+    pivot,
+    new Cesium.HeadingPitchRange(
+      Cesium.Math.toRadians(28),
+      Cesium.Math.toRadians(-35),
+      3_000_000,
+    ),
+  );
+  camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  preRender.raiseEvent();
+  const residualDeg = Math.abs(
+    Cesium.Math.toDegrees(
+      Cesium.Math.negativePiToPi(camera.heading - startHeading),
+    ),
+  );
+  assert.ok(
+    residualDeg < 0.05,
+    `70N 3000km diagonal tilt heading residual ${residualDeg.toFixed(4)} deg`,
+  );
+
+  // 2. Pure horizontal tilt leaves position and orientation untouched.
+  const beforeHoriz = Cesium.Cartesian3.clone(camera.positionWC);
+  activeEvent = {
+    type: Cesium.CameraEventType.MIDDLE_DRAG,
+    modifier: undefined,
+    movement: {
+      startPosition: { x: 640, y: 360 },
+      endPosition: { x: 760, y: 360 },
+    },
+  };
+  camera.lookAt(
+    pivot,
+    new Cesium.HeadingPitchRange(
+      Cesium.Math.toRadians(20),
+      Cesium.Math.toRadians(-35),
+      3_000_000,
+    ),
+  );
+  camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  preRender.raiseEvent();
+  assert.ok(
+    Cesium.Cartesian3.distance(camera.positionWC, beforeHoriz) < 1,
+    'pure horizontal tilt restored position',
+  );
+
+  // 3. Simultaneous pinch zoom + twist (dy === 0, distance changed) preserves zoom & blocks yaw.
+  const rangeBeforePinch = Cesium.Cartesian3.distance(camera.positionWC, pivot);
+  activeEvent = {
+    type: Cesium.CameraEventType.PINCH,
+    modifier: undefined,
+    movement: {
+      distance: {
+        startPosition: { x: 0, y: 100 },
+        endPosition: { x: 0, y: 180 },
+      },
+      angleAndHeight: {
+        startPosition: { x: 640, y: 360 },
+        endPosition: { x: 700, y: 360 },
+      },
+    },
+  };
+  camera.lookAt(
+    pivot,
+    new Cesium.HeadingPitchRange(
+      Cesium.Math.toRadians(18),
+      Cesium.Math.toRadians(-35),
+      2_200_000,
+    ),
+  );
+  camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  preRender.raiseEvent();
+  const rangeAfterPinch = Cesium.Cartesian3.distance(camera.positionWC, pivot);
+  assert.ok(
+    rangeAfterPinch < rangeBeforePinch - 500_000,
+    `pinch zoom preserved (${rangeBeforePinch} -> ${rangeAfterPinch})`,
+  );
+  assert.ok(
+    Math.abs(Cesium.Math.negativePiToPi(camera.heading - startHeading)) < 1e-3,
+    'pinch twist blocked while zooming',
+  );
+
+  // 4. Programmatic setView handoff fires BEFORE setView applies: even with
+  // horizontal input before the next render, the new 10° lon placement stands.
+  camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(0, 40, 2_000_000),
+    orientation: {
+      heading: 0,
+      pitch: Cesium.Math.toRadians(-45),
+      roll: 0,
+    },
+  });
+  preRender.raiseEvent();
+  handoffCb?.();
+  camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(10, 40, 2_000_000),
+    orientation: {
+      heading: Cesium.Math.toRadians(45),
+      pitch: Cesium.Math.toRadians(-45),
+      roll: 0,
+    },
+  });
+  activeEvent = {
+    type: Cesium.CameraEventType.MIDDLE_DRAG,
+    modifier: undefined,
+    movement: {
+      startPosition: { x: 640, y: 360 },
+      endPosition: { x: 700, y: 360 },
+    },
+  };
+  preRender.raiseEvent();
+  assert.ok(
+    Math.abs(
+      Cesium.Math.toDegrees(camera.positionCartographic.longitude) - 10,
+    ) < 0.5,
+    'pre-setView handoff did not roll back longitude to 0°',
+  );
+  assert.ok(
+    Math.abs(Cesium.Math.toDegrees(camera.heading) - 45) < 0.1,
+    'handoff preserved programmatic setView heading',
+  );
+
+  // 4b. Across-pole pivot (82°S, 3000 km) with negative secant gain converges < 0.05°.
+  const southPivot = Cesium.Cartesian3.fromDegrees(10, -82, 0);
+  handoffCb?.();
+  camera.lookAt(
+    southPivot,
+    new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-45), 3_000_000),
+  );
+  camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  preRender.raiseEvent();
+  const southStart = camera.heading;
+  activeEvent = {
+    type: Cesium.CameraEventType.MIDDLE_DRAG,
+    modifier: undefined,
+    movement: {
+      startPosition: { x: 640, y: 360 },
+      endPosition: { x: 680, y: 310 },
+    },
+  };
+  camera.lookAt(
+    southPivot,
+    new Cesium.HeadingPitchRange(
+      Cesium.Math.toRadians(3),
+      Cesium.Math.toRadians(-35),
+      3_000_000,
+    ),
+  );
+  camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  preRender.raiseEvent();
+  const southErrDeg = Math.abs(
+    Cesium.Math.toDegrees(
+      Cesium.Math.negativePiToPi(camera.heading - southStart),
+    ),
+  );
+  assert.ok(
+    southErrDeg < 0.05,
+    `82S 3000km diagonal tilt heading residual ${southErrDeg.toFixed(4)} deg`,
+  );
+
+  // 5. Crossing >= 86N triggers polar unlock callback.
+  camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(0, 87, 1_000_000),
+    orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+  });
+  activeEvent = {
+    type: Cesium.CameraEventType.LEFT_DRAG,
+    modifier: undefined,
+    movement: {
+      startPosition: { x: 640, y: 360 },
+      endPosition: { x: 640, y: 320 },
+    },
+  };
+  preRender.raiseEvent();
+  assert.equal(polarUnlocks, 1, 'polar unlock fired past 86N');
+
+  dispose();
+});

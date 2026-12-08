@@ -102,6 +102,13 @@ export const DATA_CREDITS = [
       'Dr. T.S. Kelso',
   },
   {
+    key: 'amateur-optical-tracking',
+    html:
+      'Classified satellites: Amateur Optical Tracking (SeeSat-L), ' +
+      "Mike McCants' element sets from SeeSat-L observations " +
+      '(<a href="https://www.mmccants.org/" target="_blank" rel="noopener">mmccants.org</a>)',
+  },
+  {
     key: 'nasa-iss-model',
     html:
       'ISS model: ' +

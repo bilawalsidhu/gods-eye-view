@@ -20,10 +20,13 @@
  * above, taken between the heights under its segment's two ends. On WebGL 1
  * the extras are not drawn (the draw port refuses rows that need them).
  *
- * A row flagged `ICON_VIEWS` draws its frame from the set's view sheet
- * (WebGL 2 only, see `data/viewSheet.js`). Until the sheet is ready, and for
- * good if it fails, the row draws its fallback from the atlas (held in the
- * near slot), turned along its course.
+ * A row flagged `ICON_VIEWS` draws its frame from one of the set's view
+ * sheets (WebGL 2 only, see `data/viewSheet.js`): its first, or its second
+ * with `ICON_VIEWS_SECOND`, each a texture of its own with its own layout.
+ * A sheet in colour is kept in colour and its views drawn with a white tint;
+ * a grey one is kept grey. Until the row's sheet is ready, and for good if
+ * it fails, the row draws its fallback from the atlas (held in the near
+ * slot), turned along its course, or upright with `ICON_UPRIGHT_FALLBACK`.
  *
  * This module is the one place the icon sets touch Cesium's renderer internals.
  */
@@ -41,7 +44,9 @@ import {
   ICON_EXTRA_TEXELS,
   ICON_GROUND_PLANE,
   ICON_TINT_TO_MODEL,
+  ICON_UPRIGHT_FALLBACK,
   ICON_VIEWS,
+  ICON_VIEWS_SECOND,
   STYLE_STRIDE,
 } from '../../data/iconSet.js';
 import {
@@ -81,17 +86,19 @@ const ATTRIBUTE_LOCATIONS = Object.freeze({
 
 /**
  * The frame for an eye direction (viewNearest) and a frame's direction and
- * image up (viewFrameAxes). u_viewGrid holds columns, rows, ring step in
- * radians and ring count. u_viewRings holds the frame count and first frame
- * for each ring, two rings per vector.
+ * image up (viewFrameAxes), on the row's sheet (viewSheet: 0 or 1).
+ * u_viewGrid holds each sheet's columns, rows, ring step in radians and ring
+ * count. u_viewRings holds each sheet's frame count and first frame for
+ * each ring, two rings per vector, the first sheet's then the second's.
  */
 const VIEW_SHEET_GLSL = /* glsl */ `
-uniform vec4 u_viewGrid;
-uniform vec4 u_viewRings[${VIEW_RINGS_MAX / 2}];
+uniform vec4 u_viewGrid[2];
+uniform vec4 u_viewRings[${VIEW_RINGS_MAX}];
+int viewSheet = 0;
 
 // A ring's frames and its first frame, from the subject's first cell.
 vec2 viewRing(float ring) {
-  vec4 pair = u_viewRings[int(ring * 0.5)];
+  vec4 pair = u_viewRings[viewSheet * ${VIEW_RINGS_MAX / 2} + int(ring * 0.5)];
   return ring - 2.0 * floor(ring * 0.5) < 0.5 ? pair.xy : pair.zw;
 }
 
@@ -100,8 +107,8 @@ vec2 viewRing(float ring) {
 // mirrored (the eye on the left side).
 vec3 viewNearest(vec3 d) {
   float ring = clamp(
-    floor(acos(clamp(d.z, -1.0, 1.0)) / u_viewGrid.z + 0.5),
-    0.0, u_viewGrid.w - 1.0);
+    floor(acos(clamp(d.z, -1.0, 1.0)) / u_viewGrid[viewSheet].z + 0.5),
+    0.0, u_viewGrid[viewSheet].w - 1.0);
   float span = viewRing(ring).x - 1.0;
   float side = abs(d.y);
   float bearing = side + abs(d.x) > 0.0 ? atan(side, d.x) : 0.0;
@@ -115,7 +122,7 @@ vec3 viewNearest(vec3 d) {
 // right, up; flip 1 for the left side) and the frame's image up.
 void viewFrameAxes(float ring, float index, float flip, out vec3 toEye, out vec3 up) {
   float span = viewRing(ring).x - 1.0;
-  float off = ring * u_viewGrid.z;
+  float off = ring * u_viewGrid[viewSheet].z;
   float turn = span > 0.0 ? index / span * 3.141592653589793 : 0.0;
   toEye = vec3(
     sin(off) * cos(turn),
@@ -127,21 +134,24 @@ void viewFrameAxes(float ring, float index, float flip, out vec3 toEye, out vec3
 `;
 
 /**
- * Reading a view sheet's cells in a fragment shader: `viewCell(cell, uv,
- * lod)` is the colour of a cell at `uv` (0..1 across it, v down) and that
- * level of detail, nothing outside it, from `u_views` over `u_viewGrid`.
+ * Reading a view sheet's cells in a fragment shader: `viewCell(second,
+ * cell, uv, lod)` is the colour of a cell at `uv` (0..1 across it, v down)
+ * and that level of detail, nothing past its edges, from the first sheet
+ * (`u_views0` over `u_viewGrid[0]`) or the second (`u_views1`, `second`).
  */
 const VIEW_SHEET_FRAGMENT_GLSL = /* glsl */ `
-uniform sampler2D u_views;
-uniform vec4 u_viewGrid;
+uniform sampler2D u_views0;
+uniform sampler2D u_views1;
+uniform vec4 u_viewGrid[2];
 
-vec4 viewCell(float cell, vec2 uv, float lod) {
+vec4 viewCell(bool second, float cell, vec2 uv, float lod) {
+  vec4 grid = second ? u_viewGrid[1] : u_viewGrid[0];
   float at = floor(cell + 0.5);
-  float row = floor((at + 0.5) / u_viewGrid.x);
-  float column = at - row * u_viewGrid.x;
+  float row = floor((at + 0.5) / grid.x);
+  float column = at - row * grid.x;
   vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
-  vec4 color = textureLod(
-    u_views, (vec2(column, row) + clamp(uv, 0.0, 1.0)) / u_viewGrid.xy, lod);
+  vec2 st = (vec2(column, row) + clamp(uv, 0.0, 1.0)) / grid.xy;
+  vec4 color = second ? textureLod(u_views1, st, lod) : textureLod(u_views0, st, lod);
   return color * (inside.x * inside.y);
 }
 `;
@@ -178,7 +188,8 @@ uniform float u_heightShrink; // icons' shrink with the eye's height
 uniform vec4 u_slots[ICON_SLOTS]; // ICON_SLOTS: as many as the context addresses
 uniform float u_cull; // 1: hide rows past the ellipsoid's horizon
 uniform float u_pickPass; // 1 while drawing for a pick
-uniform float u_viewsReady; // 1 once the set's view sheet is loaded
+uniform vec2 u_viewsReady; // each sheet: 1 once loaded
+uniform vec2 u_viewsColour; // each sheet: 1 when in colour
 #ifdef ICON_EXTRAS
 uniform highp sampler2D u_extras; // ICON_EXTRA_TEXELS texels a row, ICON_EXTRA_ROWS rows a line
 #endif
@@ -194,6 +205,8 @@ out float v_overDepth; // 1 for a row drawn over depth, on the near plane
 // against the flat fallback glyph (1 = view only, 0..1 = premultiplied blend).
 out float v_viewCell;
 out float v_viewWeight;
+out float v_viewSecond; // 1 for a row on the second sheet
+out float v_viewColour; // 1 for a view from a sheet in colour
 out vec2 v_glyphUv;
 out vec4 v_glyphRect;
 #endif
@@ -256,6 +269,8 @@ void main() {
 #ifdef ICON_VIEW_SHEETS
   v_viewCell = -1.0;
   v_viewWeight = 1.0;
+  v_viewSecond = 0.0;
+  v_viewColour = 0.0;
   v_glyphUv = vec2(0.0);
   v_glyphRect = vec4(0.0);
 #endif
@@ -360,9 +375,13 @@ void main() {
   vec2 viewUv = vec2(0.0);
   vec4 fallbackRect = vec4(0.0);
   float slot = nearImage ? style1.y : style1.x;
+  // A view's fallback drawn upright, never along the course.
+  bool upright = iconFlag(flags, ${ICON_UPRIGHT_FALLBACK.toFixed(1)});
   if (iconFlag(flags, ${ICON_VIEWS.toFixed(1)})) {
 #ifdef ICON_VIEW_SHEETS
-    views = u_viewsReady > 0.5 && style1.x >= 0.0;
+    viewSheet = iconFlag(flags, ${ICON_VIEWS_SECOND.toFixed(1)}) ? 1 : 0;
+    v_viewSecond = float(viewSheet);
+    views = u_viewsReady[viewSheet] > 0.5 && style1.x >= 0.0;
     if (views && style1.y >= 0.0 && style1.y < float(ICON_SLOTS)) {
       vec4 fb = u_slots[int(style1.y)];
       if (fb.z > 0.0) {
@@ -433,7 +452,7 @@ void main() {
         float dy = -dot(forward, u_cameraUp);
         float c = 1.0;
         float s = 0.0;
-        if (dx * dx + dy * dy >= 6.25e-8) {
+        if (!upright && dx * dx + dy * dy >= 6.25e-8) {
           float rot = atan(-dx, -dy);
           c = cos(rot);
           s = sin(rot);
@@ -461,8 +480,9 @@ void main() {
       float dx = dot(forward, u_cameraRight);
       float dy = -dot(forward, u_cameraUp);
       // Heading into or out of the screen: no stable direction, stay upright
-      // (screenProjectedRotation's 0.5 m of a 2 km probe).
-      if (dx * dx + dy * dy >= 6.25e-8) {
+      // (screenProjectedRotation's 0.5 m of a 2 km probe). An upright
+      // fallback never turns.
+      if (!upright && dx * dx + dy * dy >= 6.25e-8) {
         float rotation = atan(-dx, -dy);
         float c = cos(rotation);
         float s = sin(rotation);
@@ -487,7 +507,7 @@ void main() {
 #endif
   vec3 worldOffsetEC = vec3((halfSize + shift) * mpp, 0.0);
 #ifdef ICON_TRUE_SIZE
-  if (v_proxy <= 0.5 && !views && iconFlag(flags, 2.0) && trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_GROUND_PLANE.toFixed(1)})) {
+  if (v_proxy <= 0.5 && !views && !upright && iconFlag(flags, 2.0) && trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_GROUND_PLANE.toFixed(1)})) {
     float planeW = iconTrueSizeTintMix(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)});
     if (planeW > 0.0) {
       vec3 planeRight = cross(courseForward, courseUp);
@@ -521,6 +541,11 @@ void main() {
     ? viewUv
     : mix(rect.xy, rect.zw, vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5));
   vec3 tintRgb = color.rgb;
+#ifdef ICON_VIEW_SHEETS
+  // A sheet in colour draws its views in their own colours: the fragment
+  // shader leaves the tint off them, not off the glyph they fade with.
+  v_viewColour = views && u_viewsColour[viewSheet] > 0.5 ? 1.0 : 0.0;
+#endif
 #ifdef ICON_TRUE_SIZE
   if (trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_TINT_TO_MODEL.toFixed(1)})) {
     float tintMix = iconTrueSizeTintMix(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)});
@@ -542,6 +567,8 @@ uniform float u_overDepthBias;
 ${VIEW_SHEET_FRAGMENT_GLSL}
 in float v_viewCell;
 in float v_viewWeight;
+in float v_viewSecond;
+in float v_viewColour;
 in vec2 v_glyphUv;
 in vec4 v_glyphRect;
 #endif
@@ -554,18 +581,31 @@ in float v_overDepth;
 
 void main() {
   vec4 color = texture(u_atlas, v_uv);
+  vec4 itemTint = czm_gammaCorrect(v_color);
+  // Whether color already wears its tint (a view from a sheet in colour).
+  bool tinted = false;
 #ifdef ICON_VIEW_SHEETS
   // Compute texture derivatives before branching: WebGL requires uniform flow.
-  vec2 texels = v_uv * (float(textureSize(u_views, 0).x) / max(u_viewGrid.x, 1.0));
+  bool second = v_viewSecond > 0.5;
+  float sheetPx = float(second ? textureSize(u_views1, 0).x : textureSize(u_views0, 0).x);
+  vec2 texels = v_uv * (sheetPx / max(second ? u_viewGrid[1].x : u_viewGrid[0].x, 1.0));
   float lod = log2(max(max(length(dFdx(texels)), length(dFdy(texels))), 1.0e-6));
   vec2 gUv = mix(v_glyphRect.xy, v_glyphRect.zw, clamp(v_glyphUv, 0.0, 1.0));
   vec2 gDx = dFdx(gUv);
   vec2 gDy = dFdy(gUv);
   if (v_viewCell >= 0.0) {
-    vec4 viewColor = viewCell(v_viewCell, v_uv, lod);
+    // A view from a sheet in colour keeps its own colours (a white tint);
+    // the fallback glyph it fades with keeps the item's tint.
+    bool colourView = v_viewColour > 0.5;
+    vec4 viewColor = viewCell(second, v_viewCell, v_uv, lod);
+    if (colourView) viewColor = czm_gammaCorrect(viewColor);
     if (v_viewWeight < 0.999) {
       vec2 gIn = step(vec2(0.0), v_glyphUv) * step(v_glyphUv, vec2(1.0));
       vec4 glyphColor = textureGrad(u_atlas, gUv, gDx, gDy) * (gIn.x * gIn.y);
+      if (colourView) {
+        glyphColor = czm_gammaCorrect(glyphColor);
+        glyphColor.rgb *= itemTint.rgb;
+      }
       vec4 pmG = vec4(glyphColor.rgb * glyphColor.a, glyphColor.a);
       vec4 pmV = vec4(viewColor.rgb * viewColor.a, viewColor.a);
       vec4 blended = mix(pmG, pmV, v_viewWeight);
@@ -573,11 +613,14 @@ void main() {
     } else {
       color = viewColor;
     }
+    tinted = colourView;
   }
 #endif
-  color = czm_gammaCorrect(color);
-  color *= czm_gammaCorrect(v_color);
-  color.a *= u_setAlpha;
+  if (!tinted) {
+    color = czm_gammaCorrect(color);
+    color.rgb *= itemTint.rgb;
+  }
+  color.a *= itemTint.a * u_setAlpha;
   // A pick proxy is picked wherever it covers, drawn or not.
   if (v_proxy > 0.5) color = vec4(1.0);
   if (color.a < 0.005) discard;
@@ -642,14 +685,15 @@ const VIEW_SHEET_IDLE_MS = 60000;
 /** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
 const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
 
-/** Each context's view sheet textures, by URL. */
+/** Each context's view sheet textures, by URL and grey or colour. */
 const sheetTextures = new WeakMap();
 
 // Atlas textures shared by sets drawing the same version in a context.
 const atlasTextures = new WeakMap();
 
 /**
- * Fetch and decode a shared grey-and-alpha texture asynchronously. Keep levels
+ * Fetch and decode a shared texture asynchronously, grey and alpha or, for a
+ * sheet in colour, red, green, blue and alpha. Keep levels
  * 0 through VIEW_SHEET_MAX_LOD for the life of its context. A load failure,
  * a grid size mismatch or a context texture limit leaves the fallback in use.
  */
@@ -657,10 +701,12 @@ function viewSheetTexture(context, sheet) {
   let byUrl = sheetTextures.get(context);
   if (!byUrl) sheetTextures.set(context, (byUrl = new Map()));
   const url = sheet.image;
+  const colour = sheet.colour === true;
+  const key = colour ? `colour ${url}` : url;
   const { columns, rows, cellPx } = sheet.layout;
   const width = columns * cellPx;
   const height = rows * cellPx;
-  const cached = byUrl.get(url);
+  const cached = byUrl.get(key);
   if (cached?.width === width && cached.height === height) return cached;
   const entry = {
     state: 'loading',
@@ -669,7 +715,7 @@ function viewSheetTexture(context, sheet) {
     width,
     height,
   };
-  byUrl.set(url, entry);
+  byUrl.set(key, entry);
   const settle = (state) => {
     entry.state = state;
     const listeners = [...entry.listeners];
@@ -735,7 +781,9 @@ function viewSheetTexture(context, sheet) {
       const texture = new Cesium.Texture({
         context,
         source: bitmap,
-        pixelFormat: Cesium.PixelFormat.LUMINANCE_ALPHA,
+        pixelFormat: colour
+          ? Cesium.PixelFormat.RGBA
+          : Cesium.PixelFormat.LUMINANCE_ALPHA,
         flipY: false,
         sampler: new Cesium.Sampler({
           wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
@@ -806,7 +854,7 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
  * @returns {number}
  */
 export function overDepthBias(drawOrder = 0) {
-  const rank = Math.min(32, Math.max(1, drawOrder + 16));
+  const rank = Math.min(32, Math.max(1, drawOrder + 24));
   return rank * 1.5e-6;
 }
 
@@ -850,16 +898,18 @@ export class IconSetPrimitive {
     this.renderTime = renderTime;
     this._requestRender = requestRender ?? null;
     this._onViewSheet = () => this._requestRender?.();
-    // The set's view sheet: what it was last read as, its texture's entry
-    // and its layout as uniforms.
+    // The set's view sheets (`views(index)`, first and second): what each
+    // was last read as, its texture's entry and its layout as uniforms.
     this._views = views ?? (() => null);
-    this._viewsFrom = null;
-    this._viewEntry = null;
-    this._viewGrid = new Cesium.Cartesian4();
+    this._viewsFrom = [null, null];
+    this._viewEntry = [null, null];
+    this._viewGrid = [new Cesium.Cartesian4(), new Cesium.Cartesian4()];
     this._viewRings = Array.from(
-      { length: VIEW_RINGS_MAX / 2 },
+      { length: VIEW_RINGS_MAX },
       () => new Cesium.Cartesian4(),
     );
+    this._viewsReady = new Cesium.Cartesian2();
+    this._viewsColour = new Cesium.Cartesian2();
     this._blank = null;
     this._cull = cull ?? (() => true);
     this._positionBoundsPaddingPx = positionBoundsPaddingPx;
@@ -931,8 +981,10 @@ export class IconSetPrimitive {
       u_heightShrink: () => primitive._recedeFrame.shrink ?? 1,
       u_slots: () => primitive._slotUniform,
       u_atlas: () => primitive._texture ?? primitive._blank,
-      u_views: () => primitive._viewEntry?.texture ?? primitive._blank,
-      u_viewsReady: () => (primitive._viewEntry?.texture ? 1 : 0),
+      u_views0: () => primitive._viewEntry[0]?.texture ?? primitive._blank,
+      u_views1: () => primitive._viewEntry[1]?.texture ?? primitive._blank,
+      u_viewsReady: () => primitive._viewsReady,
+      u_viewsColour: () => primitive._viewsColour,
       u_viewGrid: () => primitive._viewGrid,
       u_viewRings: () => primitive._viewRings,
       u_extras: () => primitive._extras,
@@ -968,7 +1020,7 @@ export class IconSetPrimitive {
     this._syncAtlas(context);
     this._syncViews(context);
     // Nothing to draw from yet: no atlas image packed, no view sheet.
-    if (!this._texture && !this._viewEntry) return;
+    if (!this._texture && !this._viewEntry[0] && !this._viewEntry[1]) return;
     this._blank = context.defaultTexture;
     // Read by the vertex shader for pick proxies (`v_proxy`) right after update.
     this._pickPass = frameState.passes.pick ? 1 : 0;
@@ -1111,28 +1163,39 @@ export class IconSetPrimitive {
     this._texture = null;
   }
 
-  /** Follow the set's view sheet: its layout's uniforms and its texture. */
+  /** Follow the set's view sheets: their layouts' uniforms and textures. */
   _syncViews(context) {
-    const sheet = this._views();
-    if (sheet === this._viewsFrom) return;
-    this._viewEntry?.listeners.delete(this._onViewSheet);
-    this._viewsFrom = sheet;
-    this._viewEntry = null;
-    if (!sheet) return;
-    const { grid, rings } = viewUniforms(sheet.layout);
-    Cesium.Cartesian4.fromArray(grid, 0, this._viewGrid);
-    rings.forEach((pair, k) =>
-      Cesium.Cartesian4.fromArray(pair, 0, this._viewRings[k]),
-    );
-    this._viewEntry = viewSheetTexture(context, sheet);
-    if (this._viewEntry.state === 'loading')
-      this._viewEntry.listeners.add(this._onViewSheet);
+    this._syncSheet(context, 0);
+    this._syncSheet(context, 1);
+    this._viewsReady.x = this._viewEntry[0]?.texture ? 1 : 0;
+    this._viewsReady.y = this._viewEntry[1]?.texture ? 1 : 0;
   }
 
-  /** The set's view sheet: `loading`, `failed` or `ready`. */
-  viewsState() {
-    if (this._viewsFrom !== this._views()) return 'loading';
-    return this._viewEntry?.state ?? 'loading';
+  _syncSheet(context, index) {
+    const sheet = this._views(index);
+    if (sheet === this._viewsFrom[index]) return;
+    this._viewEntry[index]?.listeners.delete(this._onViewSheet);
+    this._viewsFrom[index] = sheet;
+    this._viewEntry[index] = null;
+    const colour = sheet?.colour === true ? 1 : 0;
+    if (index === 0) this._viewsColour.x = colour;
+    else this._viewsColour.y = colour;
+    if (!sheet) return;
+    const { grid, rings } = viewUniforms(sheet.layout);
+    Cesium.Cartesian4.fromArray(grid, 0, this._viewGrid[index]);
+    const offset = index * (VIEW_RINGS_MAX / 2);
+    rings.forEach((pair, k) =>
+      Cesium.Cartesian4.fromArray(pair, 0, this._viewRings[offset + k]),
+    );
+    const entry = viewSheetTexture(context, sheet);
+    this._viewEntry[index] = entry;
+    if (entry.state === 'loading') entry.listeners.add(this._onViewSheet);
+  }
+
+  /** A view sheet of the set (first or second): `loading`, `failed` or `ready`. */
+  viewsState(index = 0) {
+    if (this._viewsFrom[index] !== this._views(index)) return 'loading';
+    return this._viewEntry[index]?.state ?? 'loading';
   }
 
   _allocate(context) {
@@ -1544,7 +1607,8 @@ export class IconSetPrimitive {
   }
 
   destroy() {
-    this._viewEntry?.listeners.delete(this._onViewSheet);
+    for (const entry of this._viewEntry)
+      entry?.listeners.delete(this._onViewSheet);
     this._stopAtlasListener?.();
     this._destroyBuffers();
     this._programs?.opaque.destroy();

@@ -705,7 +705,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   pointer-events: none !important;
 }
 
-/* ── Utilities Panel ─────────────────────────── */
+/* ── Tools Panel (#utilities-panel) ─────────── */
 /* Directions (from the layer list), Draw and Import. Draw and Import read as
    rows like Directions above them (.data-toggle-row): icon and name, their
    options indented under the name. */
@@ -785,6 +785,154 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   :is(.pp-slider-row, .geo-import-list, .geo-import-hint) {
   margin-left: 34px;
   margin-right: 10px;
+}
+
+/* TOOLS reads as Data Layers does: a heading per section. */
+.tools-section + .tools-section,
+.tools-section + .workflow-section {
+  margin-top: 4px;
+}
+#utilities-panel .tools-section .utilities-list .data-toggle-row {
+  padding-left: 10px;
+}
+
+/* TOOLS ▸ Workflows: one row each, pressed while its Setup shows. */
+#utilities-panel .workflow-list .pp-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workflow-row__state {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+/* Context ▸ Runs ▸ Setup: the place, the options, and Run held at the foot
+   of the panel while the options scroll above it. */
+.run-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.run-setup__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.run-setup__close {
+  margin-left: auto;
+}
+.run-setup__summary,
+.run-setup__place-detail,
+.run-setup__hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.run-setup__place-detail {
+  margin-top: -2px;
+  padding-left: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.run-setup__form {
+  display: flex;
+  flex-direction: column;
+}
+.run-setup__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.run-setup__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.run-setup__field > span {
+  flex: 0 1 50%;
+}
+/* Chips, segmented and slider options: the Data Layers rows' controls, set
+   flush with the card's other fields. */
+.run-setup__options {
+  padding-left: 0;
+  margin-top: 0;
+}
+.workflow-scope__select,
+.run-setup__field :is(select, input:not([type='checkbox'], [type='range'])) {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+.run-setup__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 8px 0 2px;
+  /* Painted like Context's header and radio foot, so options scroll under it. */
+  background: rgba(12, 12, 20, 0.96);
+  border-top: 1px solid var(--glass-border);
+}
+/* The one primary action here: full width, icon and word on one line. */
+#global-context-panel .run-setup__run {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-color: rgba(0, 212, 255, 0.45);
+  background: rgba(0, 212, 255, 0.08);
+}
+#global-context-panel .run-setup__run .ui-icon,
+#global-context-panel .run-setup__run .material-symbols-outlined {
+  font-size: 16px;
+}
+
+/* A drawn shape's card: the workflows that fit it, under its actions. */
+/* One full-width row per workflow, as Draw lists its shapes. */
+.drawn-shape-workflows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0 4px;
+}
+.drawn-shape-workflows__head {
+  margin: 0 0 2px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.drawn-shape-workflows .drawn-shape-workflows__run {
+  flex: none;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding-inline: 10px;
+}
+.workflow-hint,
+.workflow-message {
+  margin: 0;
+}
+.workflow-message {
+  color: var(--warn, #ffb45a);
 }
 
 /* Draw's options sit flat under its name, like a layer row's controls, not

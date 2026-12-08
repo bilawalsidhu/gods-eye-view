@@ -1,0 +1,30 @@
+// A run's state in the page language: a failed run's reason too.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setLocale } from '../i18n/index.js';
+import { runStatusText } from './runText.js';
+
+const failed = (code, message) => ({
+  status: 'failed',
+  error: { code, message },
+});
+
+test('a failed run gives the tool’s own reason in English and its kind in another language', (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('en');
+  assert.equal(
+    runStatusText(failed('unavailable', 'The camera catalog did not answer.')),
+    'The camera catalog did not answer.',
+  );
+  setLocale('de');
+  assert.equal(
+    runStatusText(failed('unavailable', 'The camera catalog did not answer.')),
+    'Die Datenquelle ist gerade nicht verfügbar.',
+  );
+  assert.equal(
+    runStatusText(failed('internal', 'The workflow stopped with an error.')),
+    'Der Workflow wurde mit einem Fehler beendet.',
+  );
+  assert.equal(runStatusText(failed('mystery', 'Boom')), 'Fehlgeschlagen');
+  assert.equal(runStatusText({ status: 'failed' }), 'Fehlgeschlagen');
+});

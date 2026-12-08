@@ -66,6 +66,8 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * (`seaSurface` in ../data/fleetModelInstances.js), or null for level models.
  * `perimeterOptions: { inciweb: false }` leaves the Fire Perimeters cards
  * without InciWeb links, and the layer never asks InciWeb.
+ * `contactModels`: the models a Flights contact may bring of its own, by
+ * key (`contactModelSpecs` in ../layers/flights/modelSpec.js), or null.
  */
 export function createApplicationCatalog({
   surface,
@@ -74,11 +76,13 @@ export function createApplicationCatalog({
   vesselOptions,
   newsOptions,
   perimeterOptions,
+  layerPresentation = null,
   resolveAsset,
   nepalBoundaryResolver,
   streetLevelProviders,
   placement = null,
   seaSurface = null,
+  contactModels = null,
 }) {
   if (!signal?.addEventListener)
     throw new TypeError('An application lifetime signal is required');
@@ -113,6 +117,7 @@ export function createApplicationCatalog({
       placement: layerPlacement(placement, 'aircraft'),
       militaryRegistry,
       resolveAsset,
+      contactModels,
     });
     const military = createApplicationMilitary({
       surface,
@@ -133,6 +138,7 @@ export function createApplicationCatalog({
     const installations = createApplicationInstallations({
       surface,
       source: sources.installations,
+      presentation: layerPresentation?.installations ?? null,
     });
     const satellites = createApplicationSatellites({
       source: sources.satellites,
@@ -152,7 +158,10 @@ export function createApplicationCatalog({
           displayParams: () => flights.getParams(),
           ...(resolveAsset ? { resolveAsset } : {}),
         }),
-        createApplicationEarthquakes({ source: sources.earthquakes }),
+        createApplicationEarthquakes({
+          source: sources.earthquakes,
+          ...(layerPresentation?.earthquakes || {}),
+        }),
         createApplicationAirQuality({
           source: sources['air-quality'],
           // Optional: a host's model field (src/layers/airQuality/field.js).
@@ -205,7 +214,11 @@ export function createApplicationCatalog({
           groundFloor: surface.groundFloor,
         }),
         createApplicationTraffic({ source: sources.traffic, surface }),
-        createApplicationCctv({ surface, source: sources.cctv }),
+        createApplicationCctv({
+          surface,
+          source: sources.cctv,
+          presentation: layerPresentation?.cctv ?? null,
+        }),
         createApplicationRadio({ surface, source: sources.radio }),
         createApplicationTransit({
           surface,
@@ -247,8 +260,11 @@ export function createApplicationCatalog({
           feed: sources.cyclones,
         }),
         ...createOsmOverlayLayers(),
-        ...createInfrastructureLayers(localGeoJsonServices),
-        createApplicationCables({ source: sources.cables }),
+        ...createInfrastructureLayers(
+          localGeoJsonServices,
+          layerPresentation?.infrastructure,
+        ),
+        createApplicationCables({ source: sources.cables, surface }),
         createApplicationRail({
           surface,
           source: sources.rail,

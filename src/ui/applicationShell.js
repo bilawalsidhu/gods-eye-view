@@ -1,6 +1,8 @@
 import { findMatch } from './entityLookup.js';
 import { worldClock } from '../time/worldClock.js';
 import { readEntityRecord } from '../data/entityRecords.js';
+import { currentSelection } from '../data/clickSelect.js';
+import { followedOf } from '../data/followed.js';
 import { nextTick, watch } from 'vue';
 import { getConfiguredLayerCounts } from '../services/application.js';
 import { resolveImageryHost } from '../maps/imageryHost.js';
@@ -38,7 +40,10 @@ import { RadioControls } from './radio.js';
 import { LiveControls } from './liveControls.js';
 import { LocalSdrControls } from './localSdrControls.js';
 import { LocationNavigation } from './locationNavigation.js';
-import { bindCameraOrientationControls } from './cameraOrientationControls.js';
+import {
+  bindCameraOrientationControls,
+  hasExplicitNonZeroHeading,
+} from './cameraOrientationControls.js';
 import { createMapSourceControls } from './mapSource.js';
 import { STYLES } from './effects.js';
 import {
@@ -149,6 +154,7 @@ export class StyleManager extends ShellFacade {
     this._localePickerEnabled = localePicker;
     const {
       IntelHUD,
+      trackHudCursor,
       ShareLinkManager,
       CelestialRing,
       initTrackedReadout,
@@ -311,6 +317,32 @@ export class StyleManager extends ShellFacade {
       updateFeedback: () => this._updateGlobalLoadingFeedback(),
       applyFollowOffset: (followed, offset) =>
         applyShareFollowOffset(viewer, followed, offset),
+      syncTrackedCard: (result) => {
+        if (
+          this.cockpitView?.active ||
+          !result?.layerId ||
+          result.targetId == null
+        )
+          return;
+        const targetId = String(result.targetId);
+        const expectedKey = `${result.layerId}:${targetId}`;
+        const selection = currentSelection();
+        const followed = followedOf(viewer);
+        const matchesLive =
+          (selection?.layerId === result.layerId &&
+            selection.id === targetId) ||
+          String(followed?.key || '') === expectedKey;
+        if (!matchesLive) return;
+        if (
+          cards.card?.layerId === result.layerId &&
+          String(cards.card.identity?.id ?? '') === targetId
+        )
+          return;
+        cards.select(
+          { layerId: result.layerId, id: targetId },
+          { fly: false, follow: false, reveal: false, openPanel: false },
+        );
+      },
       startLayers,
     });
 
@@ -485,6 +517,22 @@ export class StyleManager extends ShellFacade {
     // The view says whether it is on screen; off screen the HUD does no
     // readout work.
     hudStore.connect(this.hud);
+    // The ground point under the mouse: the HUD's cursor line, read while
+    // the line is on screen (the phone layout hides its corner). P copies
+    // the point under the mouse either way.
+    const cursorLineShown = () =>
+      globalThis.document?.getElementById('hud-cursor')?.checkVisibility?.() ??
+      true;
+    this._hudCursor = trackHudCursor?.(viewer, {
+      onPoint: (point) => this.hud?.setCursor(point),
+      isActive: () =>
+        Boolean(this.hud?.visible) && hudStore.displayed && cursorLineShown(),
+    });
+    // A HUD shown again reads the point under a still mouse at once.
+    this._hudCursorUnwatch = watch(
+      () => `${Boolean(hudStore.hud?.active)}:${hudStore.displayed}`,
+      () => this._hudCursor?.refresh(),
+    );
     this._recording.hud = this.hud;
     this._cockpitCoordinator = new CockpitCoordinator({
       viewer,
@@ -600,6 +648,10 @@ export class StyleManager extends ShellFacade {
       onRestore: async (state) => {
         return this._visualSettings.restoreShareState(state);
       },
+      onExplicitHeading: (headingDeg) => {
+        if (hasExplicitNonZeroHeading(headingDeg))
+          this._cameraOrientationControls?.unlockNorthLock();
+      },
       isNavigationCurrent: (generation) =>
         generation === this._navigationGeneration,
       cancelOwnedNavigation: () => cameraOf(this.viewer).cancelFlight(),
@@ -703,6 +755,7 @@ export class StyleManager extends ShellFacade {
         _toggleOrbit: (...args) => this._toggleOrbit(...args),
         toggleCleanView: (...args) => this.toggleCleanView(...args),
         _toggleCctvEnabled: (...args) => this._toggleCctvEnabled(...args),
+        _copyCursorPoint: () => this._copyCursorPoint(),
         _togglePanel: (panelId) => this._panelChrome._togglePanel(panelId),
         _setBloomEnabled: (...args) => this._setBloomEnabled(...args),
         _setBloomIntensity: (...args) => this._setBloomIntensity(...args),
@@ -1340,6 +1393,26 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
+   * Copy the ground point under the mouse, as "lat, lon" (the P key).
+   * @returns {Promise<boolean>} Whether a point was copied.
+   */
+  async _copyCursorPoint() {
+    const text = this._hudCursor?.copyText();
+    if (!text) {
+      this._showToast(t('Point at the ground to copy its coordinates'));
+      return false;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      this._showToast(t('Copy failed'));
+      return false;
+    }
+    this._showToast(t('Copied {point}', { point: text }));
+    return true;
+  }
+
+  /**
    * Toggles the CCTV layer without moving the globe.
    * @param {boolean} [forceState] - Explicit on/off. Omit to toggle.
    * @returns {Promise<boolean>} False if the shell is disposed or the layer is unavailable.
@@ -1686,8 +1759,10 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   applyCameraState(cameraState, duration = 2.8) {
-    if (!cameraState) return;
-    cameraOf(this.viewer).flyTo(
+    if (!cameraState) return null;
+    if (hasExplicitNonZeroHeading(cameraState.heading))
+      this._cameraOrientationControls?.unlockNorthLock({ ifNotYielded: true });
+    return cameraOf(this.viewer).flyTo(
       { lon: cameraState.lon, lat: cameraState.lat, height: cameraState.alt },
       {
         orientation: {
@@ -1699,6 +1774,27 @@ export class StyleManager extends ShellFacade {
         easing: 'cubicInOut',
       },
     );
+  }
+
+  /**
+   * Temporarily yield Explore north-lock while an external mode (Auto-Tour,
+   * Stories) drives the camera. Returns an idempotent release callback.
+   * @param {string} reason
+   * @returns {() => void}
+   */
+  suspendNorthLock(reason) {
+    return (
+      this._cameraOrientationControls?.suspendNorthLock?.(reason) ?? (() => {})
+    );
+  }
+
+  /**
+   * Unlock Explore north-lock for the current view (e.g. an explicit non-zero
+   * bearing command).
+   * @returns {void}
+   */
+  unlockNorthLock() {
+    this._cameraOrientationControls?.unlockNorthLock?.();
   }
 
   /**
@@ -1855,6 +1951,7 @@ export class StyleManager extends ShellFacade {
     const token = store.connect({
       tilt: () => controls.tilt(),
       northUp: () => controls.northUp(),
+      toggleNorthLock: () => controls.toggleNorthLock(),
     });
     this._orientationToken = token;
     // A newer shell's controls own what the buttons show.
@@ -1864,7 +1961,12 @@ export class StyleManager extends ShellFacade {
       // here, before the store's actions run.
       publish: (state) => {
         const shown = store.camera;
-        if (shown?.tilted === state.tilted && shown.heading === state.heading)
+        if (
+          shown?.tilted === state.tilted &&
+          shown.heading === state.heading &&
+          shown.northLocked === state.northLocked &&
+          shown.blockedPulse === state.blockedPulse
+        )
           return;
         if (store.owns(token, 'tilt')) store.publishCamera(state);
       },
@@ -1979,6 +2081,10 @@ export class StyleManager extends ShellFacade {
     this._feedback.destroy();
 
     this._displayBindings.destroy();
+    this._hudCursorUnwatch?.();
+    this._hudCursorUnwatch = null;
+    this._hudCursor?.destroy();
+    this._hudCursor = null;
     this._mapSourceControls?.destroy();
     useDisplayStore(applicationPinia()).connectMapSource(null);
     useDisplayStore(applicationPinia()).publishMapSource(null);

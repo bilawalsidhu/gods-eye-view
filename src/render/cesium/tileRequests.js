@@ -13,7 +13,61 @@
  * provider that reads such a field itself (a time-dynamic WMTS provider's
  * `_reload`) is not suited; the URL-template and raster providers that use
  * hooks today read none.
+ *
+ * It also runs a tile's own fetch through Cesium's request scheduler
+ * (`scheduleFetch`), for imagery and terrain alike, and marks the
+ * look-ahead's pre-load requests (`lookAheadRequest`).
  */
+import * as Cesium from 'cesium';
+
+const lookAheads = new WeakSet();
+
+/**
+ * A request that only pre-loads a tile: throttled at the lowest priority,
+ * so Cesium's request scheduler declines it before any tile on screen.
+ */
+export function lookAheadRequest() {
+  const request = new Cesium.Request({
+    throttle: true,
+    throttleByServer: true,
+    priority: Number.MAX_VALUE,
+    type: Cesium.RequestType.IMAGERY,
+  });
+  lookAheads.add(request);
+  return request;
+}
+
+/** Whether `request` came from {@link lookAheadRequest}. */
+export const isLookAhead = (request) => lookAheads.has(request);
+
+/**
+ * Runs `run(controller)` as `request`'s fetch of `url` through Cesium's
+ * request scheduler: it holds one of the server's slots until it settles,
+ * and cancelling the request aborts `controller`. Undefined when the
+ * scheduler declines it; the caller asks again on a later frame.
+ * @param {object} request Cesium `Request`.
+ * @param {string} url
+ * @param {(controller: AbortController) => Promise<any>} run
+ * @returns {Promise<any>|undefined}
+ */
+export function scheduleFetch(request, url, run) {
+  if (
+    request.state === Cesium.RequestState.ISSUED ||
+    request.state === Cesium.RequestState.ACTIVE
+  )
+    throw new Cesium.RuntimeError('The request is already being fetched.');
+  const controller = new AbortController();
+  request.url = url;
+  request.state = Cesium.RequestState.UNISSUED;
+  request.deferred = undefined;
+  request.cancelFunction = () => controller.abort();
+  request.requestFunction = () => run(controller);
+  const promise = Cesium.RequestScheduler.request(request);
+  if (!promise) return undefined;
+  return promise.finally(() => {
+    request.cancelFunction = undefined;
+  });
+}
 
 /**
  * @typedef {object} TileRequest
