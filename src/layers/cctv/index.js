@@ -33,12 +33,12 @@ import { CCTV_SOURCE_METHODS } from './sourcePolicy.js';
  * header listed in `Access-Control-Expose-Headers`. A frame without the
  * header shows no time.
  */
-export function createCctvLayer({ services, source }) {
+export function createCctvLayer({ services, source, presentation = null }) {
   if (!CCTV_SOURCE_METHODS.every((key) => typeof source?.[key] === 'function'))
     throw new TypeError('A camera source is required');
   const state = createState({ services });
   const parts = {};
-  const context = { state, services, parts, source };
+  const context = { state, services, parts, source, presentation };
   parts.drawSets = createDrawSets(context);
   parts.calibration = createCalibration(context);
   parts.testing = createTesting(context);

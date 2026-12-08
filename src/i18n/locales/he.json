@@ -5070,5 +5070,17 @@
   "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ציור על העולם: לחצו על נקודות (לחיצה כפולה או Enter מסיימות), או גררו מלבן או קו מתאר ביד חופשית; Esc מבטל",
   "CLASSIFIED": "מסווגים",
   "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "לוויינים צבאיים ומודיעיניים שאינם מופיעים בשום קטלוג רשמי, במעקב של צופים חובבים",
-  "Classified": "מסווגים"
+  "Classified": "מסווגים",
+  "{count} video": "{count} וידאו",
+  "{count} still": "{count} סטילס",
+  "{count} unknown": "{count} לא ידוע",
+  "Click to zoom in": "לחץ כדי להתקרב",
+  "Live video feed": "שידור וידאו חי",
+  "Still snapshot feed": "שידור תמונות סטילס",
+  "Feed type unverified": "סוג השידור לא אומת",
+  "VIDEO": "וידאו",
+  "Toggle live video camera feeds": "הצג או הסתר מצלמות וידאו חי",
+  "STILL": "סטילס",
+  "Toggle periodic still-image camera feeds": "הצג או הסתר מצלמות תמונות סטילס תקופתיות",
+  "Toggle cameras with unverified feed type": "הצג או הסתר מצלמות שסוג השידור שלהן לא אומת"
 }

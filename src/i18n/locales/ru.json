@@ -5179,5 +5179,17 @@
   "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Рисуйте на карте мира: щёлкайте точки (двойной щелчок или Enter завершает) или протяните прямоугольник или контур от руки; Esc — отмена",
   "CLASSIFIED": "СЕКРЕТНЫЕ",
   "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "Военные и разведывательные спутники, которых нет ни в одном официальном каталоге; их отслеживают наблюдатели-любители",
-  "Classified": "Секретные"
+  "Classified": "Секретные",
+  "{count} video": "{count} видео",
+  "{count} still": "{count} снимок",
+  "{count} unknown": "{count} неизвестно",
+  "Click to zoom in": "Нажмите, чтобы приблизить",
+  "Live video feed": "Прямой видеопоток",
+  "Still snapshot feed": "Периодические снимки",
+  "Feed type unverified": "Тип потока не подтверждён",
+  "VIDEO": "ВИДЕО",
+  "Toggle live video camera feeds": "Переключить камеры с прямым видеопотоком",
+  "STILL": "СНИМКИ",
+  "Toggle periodic still-image camera feeds": "Переключить камеры с периодическими снимками",
+  "Toggle cameras with unverified feed type": "Переключить камеры с неподтверждённым типом потока"
 }
