@@ -534,3 +534,35 @@ test('following the clock, no quadrant flag applies either', () => {
   assert.equal(flags.a60665, false);
   for (const row of goodyear) assert.equal(flags[row.id], false, row.id);
 });
+
+test('a simulated contact’s fix 80 km on in 15 s is taken as reported; a real one’s is held', () => {
+  // 0.86° of longitude at 33.4°N: about 80 km, over 10,000 kt in 15 s.
+  const run = (simulated) => {
+    const store = records();
+    poll(store, T, [fix(-112.0201, 33.4311, T, { simulated })]);
+    const [b] = poll(store, T + 15 * SEC, [
+      fix(-111.1601, 33.4311, T + 15 * SEC, { simulated }),
+    ]);
+    return b;
+  };
+  const sim = run(true);
+  assert.equal(sim.meta.rawLon, -111.1601);
+  assert.equal(sim.meta.positionCandidate, null);
+  assert.equal(sim.meta.positionUnconfirmed, false);
+  assert.equal(sim.meta.positionJumped, false);
+  assert.equal(sim.fixEpochMs, T + 15 * SEC);
+
+  const real = run(false);
+  assert.equal(real.meta.rawLon, -112.0201, 'held at the last position');
+  assert.equal(real.meta.positionUnconfirmed, true);
+  assert.equal(real.fixEpochMs, T);
+});
+
+test('a simulated contact is never in quadrant doubt', () => {
+  const rows = [...goodyear, var488()];
+  const simulatedRows = rows.map((row) =>
+    row.id === 'a60665' ? { ...row, simulated: true } : row,
+  );
+  assert.equal(unconfirmed(poll(records(), T, rows)).a60665, true);
+  assert.equal(unconfirmed(poll(records(), T, simulatedRows)).a60665, false);
+});

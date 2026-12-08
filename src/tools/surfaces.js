@@ -20,10 +20,15 @@ export const TOOL_SURFACES = Object.freeze({
   panel_request: voiceOff,
   // Voice has an app action of the same name.
   next_satellite_pass: voiceOff,
+  // Voice runs it as the Satellite passes workflow (run_workflow).
+  satellite_passes: voiceOff,
   // Voice receives text only, so tools that answer with an image are off.
   get_weather_map: voiceOff,
   get_recent_imagery: voiceOff,
   get_cctv_snapshot: voiceOff,
+  // Off voice for now: the Realtime prompt (instructions plus tools) is at its size budget.
+  get_air_quality: voiceOff,
+  get_gnss_integrity: voiceOff,
   // Voice answers these from the loaded layers with analyst_query. The
   // flights and vessels layers load only around the view, so aircraft_in_area
   // and vessels_in_area stay on voice to read the feeds anywhere else.

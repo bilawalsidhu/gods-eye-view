@@ -168,6 +168,7 @@ export function createLifecycle({
         flightState._spotlightUnsub = subscribeSpotlight(() => {
           flightState._thinningDirty = true;
           flightState._lastFleetTickMs = 0;
+          parts.icons?._syncSpotlightHidden?.();
           services.render?.governorRequestRender?.('flights-spotlight-thin');
         });
       }

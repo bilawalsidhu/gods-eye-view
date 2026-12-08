@@ -976,7 +976,7 @@ test('a satellite class choice is saved, shared and restored', async () => {
   await manager.setEnabled('satellites', true, { origin: 'user' });
   assert.equal(
     coordinator.getDurableState().options.satellites.classes,
-    'sitpd',
+    'sintpd',
     'every class but Starlink by default',
   );
   manager.setLayerParams(
@@ -985,9 +985,9 @@ test('a satellite class choice is saved, shared and restored', async () => {
     { origin: 'user' },
   );
   const durable = coordinator.getDurableState();
-  assert.equal(durable.options.satellites.classes, 'sitp');
+  assert.equal(durable.options.satellites.classes, 'sintp');
   assert.equal(
-    new URLSearchParams(encode(durable)).get('lo')?.includes('s.k.sitp'),
+    new URLSearchParams(encode(durable)).get('lo')?.includes('s.k.sintp'),
     true,
   );
   coordinator.destroy();
@@ -997,7 +997,7 @@ test('a satellite class choice is saved, shared and restored', async () => {
   const reloaded = productionManager();
   const next = new LayerStateCoordinator(reloaded, shareSink(), { storage });
   await next.start();
-  assert.equal(reloaded.getLayerParams('satellites')?.classes, 'sitp');
+  assert.equal(reloaded.getLayerParams('satellites')?.classes, 'sintp');
   next.destroy();
 });
 
@@ -2627,6 +2627,7 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     viirs: false,
     detail: 'auto',
     maxCloud: 'any',
+    satellite: 'any',
   });
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery', 'flights'];
@@ -2642,11 +2643,12 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     viirs: true,
     detail: 'auto',
     maxCloud: '20',
+    satellite: 'L9',
   };
   const encoded = encode(state);
   assert.ok(
     encoded.includes(
-      '1.w.-9781235_1.s.-3020000_1.e.-9770000_1.n.3040000_1.a.S20260918_1.b.L20260910_1.m.2_1.p.37_1.v.1_1.c.20',
+      '1.w.-9781235_1.s.-3020000_1.e.-9770000_1.n.3040000_1.a.S20260918_1.b.L20260910_1.m.2_1.p.37_1.v.1_1.c.20_1.k.l9',
     ),
     encoded,
   );
@@ -2730,6 +2732,7 @@ test('recent-imagery rejects impossible days and out-of-range edges instead of r
       viirs: false,
       detail: 'auto',
       maxCloud: 'any',
+      satellite: 'any',
     },
   );
   // Max cloud keeps its stops; anything else is Any.

@@ -5,6 +5,8 @@ import {
   fleetModelSet,
 } from '../../data/fleetModels.js';
 import { isStationClass } from '../../data/aircraftClass.js';
+import { spriteFrameCount, spriteStillFrame } from '../../data/spriteFrames.js';
+import { viewLayout } from '../../data/viewSheet.js';
 
 /** What a ground station's model is chosen by: a ground station's type. */
 export const GROUND_STATION_MODEL = Object.freeze({ typeCode: 'GRND' });
@@ -100,4 +102,138 @@ export function aircraftModelSpecCacheKey(aircraft, set = fleetModelSet()) {
   if (!set || !aircraftModelByCallsign(set.types, type)) return key;
   const rule = aircraftCallsignRule(set.types, type, aircraft?.callsign);
   return `${key}|${rule >= 0 ? `r${rule}` : 'type'}`;
+}
+
+const CENTRED = Object.freeze([0, 0, 0]);
+const UNSCALED = Object.freeze([1, 1, 1]);
+
+/**
+ * The specs of the models a layer's contacts may bring of their own, by key:
+ * a record whose `model` names one is drawn with it, as built, instead of its
+ * type's fleet model. Each entry is `{gltf, lengthM, clearanceM, icon?,
+ * clip?, colour?}`: its GLB bytes (an `ArrayBuffer` or `Uint8Array`, loaded
+ * before the layer starts, so never fetched while it runs), authored as the
+ * fleet's models are (nose along −X, metres); its length and how far it
+ * reaches below its origin; the flat icon it is drawn with instead of its
+ * type's (an `ImageRef`, upright on screen); the glTF animation it loops;
+ * and `colour: true` to draw its icon, views and model in their own
+ * colours, never tinted. Its bounding radius is taken as half its length.
+ * `views: {id, sheet, subject}` draws it from a view sheet of its own where
+ * the renderer draws view sheets (`ownViews`).
+ * @param {Record<string, {gltf: ArrayBuffer|Uint8Array, lengthM: number,
+ *   clearanceM?: number, icon?: object|string, clip?: string,
+ *   colour?: boolean, views?: object}>|null|undefined} contactModels
+ * @returns {Map<string, object>} key -> spec, frozen; `contactModel` is the
+ *   key, `model` null (no fleet model), `gltf` its bytes, `animation` its
+ *   clip or null, `views` as `ownViews` gives them or null.
+ */
+export function contactModelSpecs(contactModels) {
+  const specs = new Map();
+  for (const [key, entry] of Object.entries(contactModels ?? {})) {
+    const bytes = entry?.gltf;
+    const gltf =
+      bytes instanceof Uint8Array
+        ? bytes
+        : bytes instanceof ArrayBuffer
+          ? new Uint8Array(bytes)
+          : null;
+    if (!gltf) throw new TypeError(`contact model ${key} needs its GLB bytes`);
+    const lengthM = entry.lengthM;
+    if (!(lengthM > 0) || !Number.isFinite(lengthM))
+      throw new TypeError(`contact model ${key} needs its length in metres`);
+    const clearanceM = Number.isFinite(entry.clearanceM) ? entry.clearanceM : 0;
+    specs.set(
+      key,
+      Object.freeze({
+        contactModel: key,
+        model: null,
+        // Its identity: drawn from `gltf`, never fetched.
+        url: `contact-models/${encodeURIComponent(key)}.glb`,
+        gltf,
+        animation:
+          typeof entry.clip === 'string' && entry.clip ? entry.clip : null,
+        icon: entry.icon ?? null,
+        colour: entry.colour === true,
+        views: entry.views
+          ? ownViews(key, entry.views, entry.icon ?? null, {
+              colour: entry.colour === true,
+              lengthM,
+            })
+          : null,
+        length: lengthM,
+        scale: 1,
+        scaleXYZ: UNSCALED,
+        nativeRadiusM: lengthM / 2,
+        clearanceM,
+        bellyM: clearanceM,
+        elevationM: 0,
+        tinted: false,
+        visualCenterNative: CENTRED,
+        trailAnchorNative: CENTRED,
+        key: `contact:${key}`,
+      }),
+    );
+  }
+  return specs;
+}
+
+/**
+ * A contact model's own views: `{id, sheet, subject}`, the id to register
+ * its sheet under, the sheet (a `ViewSheet` with its `fill`, the share of a
+ * cell its subject's bounding sphere spans) and its subject (`{first,
+ * radiusM?, frames?: {count, fps}}`, as a sheet's manifest gives them). Its
+ * frames are blocks one after another from `first`, stepping while it moves
+ * and resting on the middle one while it is still (`spriteFrames.js`).
+ * Checked as a renderer checks them, so a bad sheet fails when the layer is
+ * made, not when it draws.
+ * @returns {{id: string, sheet: object, subject: object, fps: number,
+ *   still: number, refs: readonly object[], sizeM: number}} Frozen: the
+ *   sheet to register (in colour when the sheet or the contact is), the
+ *   image ref of each frame (upright fallback: the contact's icon), and the
+ *   true size of its quad in metres.
+ */
+function ownViews(key, { id, sheet, subject } = {}, icon, { colour, lengthM }) {
+  if (typeof id !== 'string' || !id)
+    throw new TypeError(`contact model ${key} needs its views' id`);
+  const layout = viewLayout(sheet);
+  const first = subject?.first;
+  const count = spriteFrameCount(subject);
+  if (
+    !Number.isInteger(first) ||
+    first < 0 ||
+    first + count * layout.frames > layout.columns * layout.rows
+  )
+    throw new RangeError(
+      `contact model ${key}'s view frames run past its sheet`,
+    );
+  const refs = [];
+  for (let f = 0; f < count; f++)
+    refs.push(
+      Object.freeze({
+        views: id,
+        first: first + f * layout.frames,
+        ...(icon ? { fallback: icon } : {}),
+        upright: true,
+      }),
+    );
+  const radiusM = subject.radiusM;
+  const fill = sheet.fill;
+  return Object.freeze({
+    id,
+    sheet: Object.freeze({
+      image: sheet.image,
+      cellPx: sheet.cellPx,
+      columns: sheet.columns,
+      rows: sheet.rows,
+      ringStepDeg: sheet.ringStepDeg,
+      rings: Object.freeze([...sheet.rings]),
+      colour: colour || sheet.colour === true,
+    }),
+    subject,
+    fps: count > 1 ? subject.frames.fps : 0,
+    still: spriteStillFrame(subject),
+    refs: Object.freeze(refs),
+    sizeM:
+      radiusM > 0 && fill > 0 && fill <= 1 ? (2 * radiusM) / fill : lengthM,
+  });
 }

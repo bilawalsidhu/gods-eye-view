@@ -2324,7 +2324,7 @@ test('Data Layers voice inventory hides the Context coordinator while current-vi
   assert.deepEqual(current.cockpit, { active: false, entryAllowed: true });
 });
 
-test('showing a layer opens the panel that holds its row: Directions lives in Utilities', async () => {
+test('showing a layer opens the panel that holds its row: Directions lives in Tools', async () => {
   const previous = { document: globalThis.document, CSS: globalThis.CSS };
   const focused = [];
   const rowIn = (panelId) => ({
@@ -9006,7 +9006,7 @@ test('a Nearby request refused while Clean View covers Context neither opens nor
   );
 });
 
-test('set_panel_open reaches the Utilities panel by its name, Draw or Import', async () => {
+test('set_panel_open reaches the Tools panel by its name, its old name, Draw or Import', async () => {
   const calls = [];
   const runner = createGevActionRunner({
     viewer: {
@@ -9026,7 +9026,15 @@ test('set_panel_open reaches the Utilities panel by its name, Draw or Import', a
       getAll: () => [],
     },
   });
-  for (const panel of ['utilities-panel', 'utilities', 'drawing', 'import']) {
+  for (const panel of [
+    'utilities-panel',
+    'tools',
+    'analysis',
+    'workflows',
+    'utilities',
+    'drawing',
+    'import',
+  ]) {
     const result = await runner('set_panel_open', {
       panelId: panel,
       open: true,
@@ -9038,6 +9046,68 @@ test('set_panel_open reaches the Utilities panel by its name, Draw or Import', a
     false,
     { explicit: true },
   ]);
+});
+
+test('run_workflow starts the named workflow on the workflows the app passed', async () => {
+  const started = [];
+  const record = {
+    runId: 'r1',
+    status: 'succeeded',
+    toolSummary: '3 cameras.',
+    evidence: [],
+  };
+  const runner = createGevActionRunner({
+    viewer: {
+      clock: { onTick: { addEventListener: () => () => {} } },
+      scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
+      camera: {
+        moveEnd: { addEventListener() {} },
+        positionWC: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 1000),
+      },
+    },
+    styleManager: {},
+    dataManager: {
+      layers: new Map(),
+      isEnabled: () => false,
+      getAll: () => [],
+    },
+    workflows: {
+      registry: {
+        list: () => [
+          {
+            workflowId: 'live_cameras',
+            title: 'Live cameras here',
+            phrases: ['live cameras'],
+            controls: [],
+          },
+        ],
+      },
+      runs: { done: async () => record, get: () => record },
+      scopes: () => [
+        {
+          key: 'view',
+          label: 'This view',
+          scope: {
+            kind: 'scene',
+            bounds: { west: -98, south: 30, east: -97, north: 31 },
+          },
+        },
+      ],
+      start: (request) => {
+        started.push(request);
+        return { run: record };
+      },
+    },
+  });
+  const result = await runner('run_workflow', {
+    workflow: 'live cameras',
+    where: 'view',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.action, 'run_workflow');
+  assert.equal(result.say, '3 cameras.');
+  assert.equal(started[0].workflowId, 'live_cameras');
+  assert.equal(started[0].origin, 'voice');
 });
 
 test('a partial analyst card shows one partial chip', () => {
@@ -12613,6 +12683,68 @@ test('the Spotlight chip translates generated labels at render time and preserve
   assert.equal(badRegion.ok, false);
   assert.match(badRegion.error, /resolve_area/);
 
+  // Multi-value OR satellite filters (Vantor, Planet) and military typeCode arrays
+  // execute cleanly without ReferenceError, while numeric array filters fail closed.
+  const vantor = await runner('spotlight_entities', {
+    mode: 'spotlight',
+    layers: ['satellites'],
+    filters: [
+      {
+        field: 'name',
+        op: 'contains',
+        value: ['WORLDVIEW', 'LEGION', 'GEOEYE'],
+      },
+    ],
+    label: 'Vantor imaging satellites',
+  });
+  assert.equal(vantor.ok, true);
+  assert.equal(getSpotlightState().active, true);
+  assert.equal(
+    isSpotlightMatch('satellites', 's1', {
+      id: 's1',
+      name: 'WORLDVIEW LEGION 1',
+    }),
+    true,
+  );
+  assert.equal(
+    isSpotlightMatch('satellites', 's2', { id: 's2', name: 'GEOEYE-1' }),
+    true,
+  );
+  assert.equal(
+    isSpotlightMatch('satellites', 's3', { id: 's3', name: 'STARLINK-1234' }),
+    false,
+  );
+
+  const planet = await runner('spotlight_entities', {
+    mode: 'spotlight',
+    layers: ['satellites'],
+    filters: [
+      {
+        field: 'name',
+        op: 'contains',
+        value: ['FLOCK', 'DOVE', 'SKYSAT', 'PELICAN', 'TANAGER', 'PLANET'],
+      },
+    ],
+    label: 'Planet imaging satellites',
+  });
+  assert.equal(planet.ok, true);
+  assert.equal(
+    isSpotlightMatch('satellites', 'p1', { id: 'p1', name: 'SKYSAT-C12' }),
+    true,
+  );
+  assert.equal(
+    isSpotlightMatch('satellites', 'p2', { id: 'p2', name: 'FLOCK 4Y-10' }),
+    true,
+  );
+
+  const badNumericArray = await runner('spotlight_entities', {
+    mode: 'spotlight',
+    layers: ['earthquakes'],
+    filters: [{ field: 'magnitude', op: 'neq', value: ['5'] }],
+  });
+  assert.equal(badNumericArray.ok, false);
+  assert.match(badNumericArray.error, /does not accept array string values/);
+
   // Scoped (non-anywhere) analyst_query spotlights compile a live spatial
   // region into spec.region (so every matching contact highlights without
   // truncating to the top-N rows and history restoration preserves scope),
@@ -14103,4 +14235,35 @@ test('fly_to_location suppresses gev:place-pick when announcePlacePick is false'
   assert.equal(normal.ok, true);
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(picks.length, 1);
+});
+
+test('a target aircraft with no reported altitude reads as altitude unknown in its voice context', async () => {
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  const found = {
+    icao24: 'abc123',
+    callsign: 'ABC123',
+    latitude: 30.3,
+    longitude: -97.7,
+    onGround: false,
+    altitudeM: null,
+  };
+  const runner = createActionRunner({
+    viewer,
+    styleManager,
+    dataManager: {
+      layers: new Map([['flights', { module: { findByQuery: () => found } }]]),
+      isEnabled: () => true,
+      getAll: () => [],
+    },
+  });
+  const ctx = await runner('get_entity_context', {
+    scope: 'target',
+    target: { layerId: 'flights', id: 'abc123', lat: 30.3, lon: -97.7 },
+  });
+  assert.equal(ctx.selected.properties.altitude, 'Alt unknown');
 });

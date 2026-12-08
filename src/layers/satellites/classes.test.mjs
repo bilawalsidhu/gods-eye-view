@@ -25,7 +25,15 @@ const classify = (subject) => classifySatellite({ nowYear: NOW, ...subject });
 test('the classes shown by default, each with a colour, label and blurb', () => {
   assert.deepEqual(
     SATELLITE_CLASS_IDS.filter((id) => DEFAULT_SATELLITE_CLASSES[id]),
-    ['stations', 'imaging', 'telecom', 'probes', 'debris'],
+    [
+      'stations',
+      'imaging',
+      'nav',
+      'telecom',
+      'probes',
+      'debris',
+      'classified',
+    ],
   );
   for (const id of SATELLITE_CLASS_IDS) {
     const display = SATELLITE_CLASS_DISPLAY[id];
@@ -37,16 +45,28 @@ test('the classes shown by default, each with a colour, label and blurb', () => 
 test('SATCAT object type and status file debris first, overruling UCS', () => {
   const imaging = { purpose: 'Earth Observation' };
   for (const objectType of ['R/B', 'DEB', 'UNK'])
-    assert.equal(classify({ name: 'X', satcat: { objectType, opsStatus: '' } }), 'debris', objectType);
+    assert.equal(
+      classify({ name: 'X', satcat: { objectType, opsStatus: '' } }),
+      'debris',
+      objectType,
+    );
   // A satellite UCS listed in 2023 that SATCAT now calls dead or decayed.
   for (const opsStatus of ['-', 'D'])
     assert.equal(
-      classify({ name: 'OLDSAT', ucs: imaging, satcat: { objectType: 'PAY', opsStatus } }),
+      classify({
+        name: 'OLDSAT',
+        ucs: imaging,
+        satcat: { objectType: 'PAY', opsStatus },
+      }),
       'debris',
       opsStatus,
     );
   assert.equal(
-    classify({ name: 'OLDSAT', ucs: imaging, satcat: { objectType: 'PAY', opsStatus: '+' } }),
+    classify({
+      name: 'OLDSAT',
+      ucs: imaging,
+      satcat: { objectType: 'PAY', opsStatus: '+' },
+    }),
     'imaging',
   );
   // SATCAT calls a new launch's objects UNK until it names them: only an
@@ -74,15 +94,33 @@ test('SATCAT object type and status file debris first, overruling UCS', () => {
 
 test('the ISS is a station whatever else says', () => {
   assert.equal(
-    classify({ noradId: 25544, name: 'ISS (ZARYA)', group: 'visual', satcat: { objectType: 'DEB' } }),
+    classify({
+      noradId: 25544,
+      name: 'ISS (ZARYA)',
+      group: 'visual',
+      satcat: { objectType: 'DEB' },
+    }),
     'stations',
   );
 });
 
 test('stations: crewed stations and visiting vehicles by name', () => {
-  assert.equal(classify({ name: 'CSS (TIANHE)', group: 'stations' }), 'stations');
-  assert.equal(classify({ name: 'ISS (NAUKA)', group: 'stations' }), 'stations');
-  for (const name of ['SHENZHOU-21', 'TIANZHOU-9', 'SOYUZ-MS 28', 'PROGRESS-MS 31', 'CREW DRAGON 11', 'CYGNUS NG-23'])
+  assert.equal(
+    classify({ name: 'CSS (TIANHE)', group: 'stations' }),
+    'stations',
+  );
+  assert.equal(
+    classify({ name: 'ISS (NAUKA)', group: 'stations' }),
+    'stations',
+  );
+  for (const name of [
+    'SHENZHOU-21',
+    'TIANZHOU-9',
+    'SOYUZ-MS 28',
+    'PROGRESS-MS 31',
+    'CREW DRAGON 11',
+    'CYGNUS NG-23',
+  ])
     assert.equal(classify({ name, group: 'visual' }), 'stations', name);
 });
 
@@ -95,15 +133,19 @@ test('UCS purpose decides imaging, telecom and probes', () => {
     ['Earth Observation/Navigation', 'imaging'],
     ['Earth/Space Observation', 'imaging'],
     ['Communications', 'telecom'],
-    ['Navigation/Global Positioning', 'telecom'],
-    ['Navigation/Regional Positioning', 'telecom'],
+    ['Navigation/Global Positioning', 'nav'],
+    ['Navigation/Regional Positioning', 'nav'],
     ['Technology Development', 'probes'],
     ['Technology Demonstration', 'probes'],
     ['Space Science', 'probes'],
     ['Unknown', 'probes'],
   ];
   for (const [purpose, expected] of table)
-    assert.equal(classify({ name: 'UNNAMED-1', group: 'visual', ucs: { purpose } }), expected, purpose);
+    assert.equal(
+      classify({ name: 'UNNAMED-1', group: 'visual', ucs: { purpose } }),
+      expected,
+      purpose,
+    );
 });
 
 test('satellites launched after the UCS snapshot are classed by name', () => {
@@ -112,30 +154,58 @@ test('satellites launched after the UCS snapshot are classed by name', () => {
     ['CAPELLA-17', 'imaging'],
     ['FLOCK 4Y-12', 'imaging'],
     ['PELICAN-3', 'imaging'],
+    ['TANAGER-1', 'imaging'],
+    ['LEGION 1', 'imaging'],
+    ['LEGION 6', 'imaging'],
     ['SENTINEL-1C', 'imaging'],
     ['LANDSAT 9', 'imaging'],
     ['GOES 19', 'imaging'],
     ['ONEWEB-0712', 'telecom'],
     ['IRIDIUM 180', 'telecom'],
-    ['GPS BIII-8  (PRN 14)', 'telecom'],
+    ['GPS BIII-8  (PRN 14)', 'nav'],
+    ['BEIDOU-3 M1', 'nav'],
+    ['GALILEO-25', 'nav'],
+    ['GLONASS-M 754', 'nav'],
     ['KUIPER-00042', 'telecom'],
     ['STARLINK-34012', 'starlink'],
   ];
   for (const [name, expected] of table)
-    assert.equal(classify({ name, group: 'visual', launchYear: 2025 }), expected, name);
+    assert.equal(
+      classify({ name, group: 'visual', launchYear: 2025 }),
+      expected,
+      name,
+    );
 });
 
 test('the group the TLE came in is the last resort', () => {
-  assert.equal(classify({ name: 'UNNAMED-1', group: 'resource', launchYear: 2024 }), 'imaging');
-  assert.equal(classify({ name: 'UNNAMED-1', group: 'geo', launchYear: 2024 }), 'telecom');
-  assert.equal(classify({ name: 'UNNAMED-1', group: 'science', launchYear: 2024 }), 'probes');
+  assert.equal(
+    classify({ name: 'UNNAMED-1', group: 'resource', launchYear: 2024 }),
+    'imaging',
+  );
+  assert.equal(
+    classify({ name: 'UNNAMED-1', group: 'geo', launchYear: 2024 }),
+    'telecom',
+  );
+  assert.equal(
+    classify({ name: 'UNNAMED-1', group: 'science', launchYear: 2024 }),
+    'probes',
+  );
   assert.equal(classify({ name: 'STARLINK-1', group: 'dense' }), 'starlink');
-  assert.equal(classify({ name: 'UNNAMED-1', group: 'visual', launchYear: 2024 }), 'probes');
+  assert.equal(
+    classify({ name: 'UNNAMED-1', group: 'visual', launchYear: 2024 }),
+    'probes',
+  );
 });
 
 test('CubeSats deployed from the ISS are not stations', () => {
   // They ride in CelesTrak's stations group under the ISS's 1998 designator.
-  for (const name of ['DUPLEX', 'KNACKSAT-2', 'GXIBA-1', 'LEOPARD', 'HMU-SAT2']) {
+  for (const name of [
+    'DUPLEX',
+    'KNACKSAT-2',
+    'GXIBA-1',
+    'LEOPARD',
+    'HMU-SAT2',
+  ]) {
     assert.equal(
       classify({ name, group: 'stations', launchYear: 1998 }),
       'probes',
@@ -153,7 +223,11 @@ test('CubeSats deployed from the ISS are not stations', () => {
     );
   }
   assert.equal(
-    classify({ name: 'UNNAMED-1', group: 'stations', ucs: { purpose: 'Earth Observation' } }),
+    classify({
+      name: 'UNNAMED-1',
+      group: 'stations',
+      ucs: { purpose: 'Earth Observation' },
+    }),
     'imaging',
   );
 });
@@ -166,14 +240,30 @@ test('an unknown old payload is presumed dead; a recognisable one is not', () =>
     'without a SATCAT record (a failed read) nothing is presumed',
   );
   assert.equal(
-    classify({ name: 'ATLAS CENTAUR 2', group: 'visual', launchYear: 1963, satcat: { objectType: 'PAY', opsStatus: '' } }),
+    classify({
+      name: 'ATLAS CENTAUR 2',
+      group: 'visual',
+      launchYear: 1963,
+      satcat: { objectType: 'PAY', opsStatus: '' },
+    }),
     'debris',
     'a blank SATCAT status is no evidence of life',
   );
-  assert.equal(classify({ name: 'UNNAMED-1', group: 'visual', launchYear: old + 1 }), 'probes');
-  assert.equal(classify({ name: 'NOAA 15', group: 'weather', launchYear: 1998 }), 'imaging');
   assert.equal(
-    classify({ name: 'UNNAMED-1', group: 'visual', launchYear: 1990, satcat: { objectType: 'PAY', opsStatus: '+' } }),
+    classify({ name: 'UNNAMED-1', group: 'visual', launchYear: old + 1 }),
+    'probes',
+  );
+  assert.equal(
+    classify({ name: 'NOAA 15', group: 'weather', launchYear: 1998 }),
+    'imaging',
+  );
+  assert.equal(
+    classify({
+      name: 'UNNAMED-1',
+      group: 'visual',
+      launchYear: 1990,
+      satcat: { objectType: 'PAY', opsStatus: '+' },
+    }),
     'probes',
     'SATCAT says it works',
   );
@@ -186,58 +276,140 @@ test('only debris is refused the Cockpit', () => {
 });
 
 test('class visibility merges booleans and ignores everything else', () => {
-  const next = mergeClassVisibility({ telecom: true, imaging: false, debris: 'yes', bogus: true });
-  assert.deepEqual(next, { ...DEFAULT_SATELLITE_CLASSES, telecom: true, imaging: false });
-  assert.deepEqual(mergeClassVisibility(null), { ...DEFAULT_SATELLITE_CLASSES });
+  const next = mergeClassVisibility({
+    telecom: true,
+    imaging: false,
+    debris: 'yes',
+    bogus: true,
+  });
+  assert.deepEqual(next, {
+    ...DEFAULT_SATELLITE_CLASSES,
+    telecom: true,
+    imaging: false,
+  });
+  assert.deepEqual(mergeClassVisibility(null), {
+    ...DEFAULT_SATELLITE_CLASSES,
+  });
   assert.equal(Object.hasOwn(next, 'bogus'), false);
 });
 
 test('UCS owner countries normalise to ISO codes, organisations and joint owners', () => {
-  assert.deepEqual(ownerFromUcs('USA'), { countryCode: 'US', label: 'United States' });
-  assert.deepEqual(ownerFromUcs('United Kingdom'), { countryCode: 'GB', label: 'United Kingdom' });
-  assert.deepEqual(ownerFromUcs('Sinapore'), { countryCode: 'SG', label: 'Singapore' }, 'UCS typo');
-  assert.deepEqual(ownerFromUcs('Turkey'), { countryCode: 'TR', label: 'Türkiye' });
+  assert.deepEqual(ownerFromUcs('USA'), {
+    countryCode: 'US',
+    label: 'United States',
+  });
+  assert.deepEqual(ownerFromUcs('United Kingdom'), {
+    countryCode: 'GB',
+    label: 'United Kingdom',
+  });
+  assert.deepEqual(
+    ownerFromUcs('Sinapore'),
+    { countryCode: 'SG', label: 'Singapore' },
+    'UCS typo',
+  );
+  assert.deepEqual(ownerFromUcs('Turkey'), {
+    countryCode: 'TR',
+    label: 'Türkiye',
+  });
   assert.deepEqual(ownerFromUcs('ESA'), { countryCode: null, label: 'ESA' });
-  assert.deepEqual(ownerFromUcs('Multinational'), { countryCode: null, label: 'Multinational' });
-  assert.deepEqual(ownerFromUcs('China/France'), { countryCode: null, label: 'China / France' });
-  assert.deepEqual(ownerFromUcs('United Kingdom/ESA'), { countryCode: null, label: 'United Kingdom / ESA' });
+  assert.deepEqual(ownerFromUcs('Multinational'), {
+    countryCode: null,
+    label: 'Multinational',
+  });
+  assert.deepEqual(ownerFromUcs('China/France'), {
+    countryCode: null,
+    label: 'China / France',
+  });
+  assert.deepEqual(ownerFromUcs('United Kingdom/ESA'), {
+    countryCode: null,
+    label: 'United Kingdom / ESA',
+  });
   assert.equal(ownerFromUcs(''), null);
   assert.equal(ownerFromUcs(null), null);
 });
 
 test('SATCAT owner codes normalise the same way', () => {
-  assert.deepEqual(ownerFromSatcat('US'), { countryCode: 'US', label: 'United States' });
-  assert.deepEqual(ownerFromSatcat('PRC'), { countryCode: 'CN', label: 'China' });
-  assert.deepEqual(ownerFromSatcat('CIS'), { countryCode: 'RU', label: 'Russia' }, 'former USSR');
-  assert.deepEqual(ownerFromSatcat('ISRO'), { countryCode: 'IN', label: 'India' });
-  assert.deepEqual(ownerFromSatcat('itso'), { countryCode: null, label: 'Intelsat' });
-  assert.deepEqual(ownerFromSatcat('EUME'), { countryCode: null, label: 'EUMETSAT' });
-  assert.deepEqual(ownerFromSatcat('PRES'), { countryCode: null, label: 'China / ESA' });
-  assert.deepEqual(ownerFromSatcat('TMMC'), { countryCode: null, label: 'Turkmenistan / Monaco' });
-  for (const code of ['TBD', 'UNK', '', null, 'ZZZZ']) assert.equal(ownerFromSatcat(code), null, String(code));
+  assert.deepEqual(ownerFromSatcat('US'), {
+    countryCode: 'US',
+    label: 'United States',
+  });
+  assert.deepEqual(ownerFromSatcat('PRC'), {
+    countryCode: 'CN',
+    label: 'China',
+  });
+  assert.deepEqual(
+    ownerFromSatcat('CIS'),
+    { countryCode: 'RU', label: 'Russia' },
+    'former USSR',
+  );
+  assert.deepEqual(ownerFromSatcat('ISRO'), {
+    countryCode: 'IN',
+    label: 'India',
+  });
+  assert.deepEqual(ownerFromSatcat('itso'), {
+    countryCode: null,
+    label: 'Intelsat',
+  });
+  assert.deepEqual(ownerFromSatcat('EUME'), {
+    countryCode: null,
+    label: 'EUMETSAT',
+  });
+  assert.deepEqual(ownerFromSatcat('PRES'), {
+    countryCode: null,
+    label: 'China / ESA',
+  });
+  assert.deepEqual(ownerFromSatcat('TMMC'), {
+    countryCode: null,
+    label: 'Turkmenistan / Monaco',
+  });
+  for (const code of ['TBD', 'UNK', '', null, 'ZZZZ'])
+    assert.equal(ownerFromSatcat(code), null, String(code));
 });
 
 test('owner prefers UCS, falls back to SATCAT, and Starlink is American', () => {
   assert.deepEqual(
-    satelliteOwner({ ucs: { operatorCountry: 'ESA' }, satcat: { owner: 'FR' } }),
+    satelliteOwner({
+      ucs: { operatorCountry: 'ESA' },
+      satcat: { owner: 'FR' },
+    }),
     { countryCode: null, label: 'ESA' },
   );
-  assert.deepEqual(satelliteOwner({ satcat: { owner: 'FR' } }), { countryCode: 'FR', label: 'France' });
-  assert.deepEqual(satelliteOwner({ satelliteClass: 'starlink' }), { countryCode: 'US', label: 'United States' });
+  assert.deepEqual(satelliteOwner({ satcat: { owner: 'FR' } }), {
+    countryCode: 'FR',
+    label: 'France',
+  });
+  assert.deepEqual(satelliteOwner({ satelliteClass: 'starlink' }), {
+    countryCode: 'US',
+    label: 'United States',
+  });
   assert.equal(satelliteOwner({}), null);
-  assert.equal(satelliteOperator({ ucs: { operator: 'Planet Labs, Inc.' } }), 'Planet Labs, Inc.');
+  assert.equal(
+    satelliteOperator({ ucs: { operator: 'Planet Labs, Inc.' } }),
+    'Planet Labs, Inc.',
+  );
   assert.equal(satelliteOperator({ satelliteClass: 'starlink' }), 'SpaceX');
   assert.equal(satelliteOperator({ satelliteClass: 'imaging' }), null);
 });
 
-const ISS_LINE1 = '1 25544U 98067A   24001.50000000  .00016717  00000-0  30370-3 0  9993';
-const ISS_LINE2 = '2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.50377579432323';
+const ISS_LINE1 =
+  '1 25544U 98067A   24001.50000000  .00016717  00000-0  30370-3 0  9993';
+const ISS_LINE2 =
+  '2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.50377579432323';
 
 test('COSPAR ids come from TLE line 1, across the 1957 century pivot', () => {
   assert.equal(cosparIdFromTleLine1(ISS_LINE1), '1998-067A');
-  assert.equal(cosparIdFromTleLine1(ISS_LINE1.replace('98067A  ', '24123BC ')), '2024-123BC');
-  assert.equal(cosparIdFromTleLine1(ISS_LINE1.replace('98067A  ', '57001A  ')), '1957-001A');
-  assert.equal(cosparIdFromTleLine1(ISS_LINE1.replace('98067A  ', '        ')), null);
+  assert.equal(
+    cosparIdFromTleLine1(ISS_LINE1.replace('98067A  ', '24123BC ')),
+    '2024-123BC',
+  );
+  assert.equal(
+    cosparIdFromTleLine1(ISS_LINE1.replace('98067A  ', '57001A  ')),
+    '1957-001A',
+  );
+  assert.equal(
+    cosparIdFromTleLine1(ISS_LINE1.replace('98067A  ', '        ')),
+    null,
+  );
   assert.equal(cosparIdFromTleLine1(null), null);
 });
 
@@ -366,15 +538,16 @@ test('every ingested group names the class its unnamed members fall back to', ()
   const expected = {
     stations: 'probes',
     visual: 'probes',
-    'gps-ops': 'telecom',
-    glonass: 'telecom',
-    galileo: 'telecom',
+    'gps-ops': 'nav',
+    glonass: 'nav',
+    galileo: 'nav',
     geo: 'telecom',
     resource: 'imaging',
     weather: 'imaging',
     planet: 'imaging',
     sar: 'imaging',
     science: 'probes',
+    classified: 'classified',
   };
   assert.deepEqual(
     Object.fromEntries(
@@ -387,7 +560,7 @@ test('every ingested group names the class its unnamed members fall back to', ()
   );
 });
 
-test('enabling the layer shows every built ring by showOrbits, the ISS\'s too', async () => {
+test("enabling the layer shows every built ring by showOrbits, the ISS's too", async () => {
   const { createLifecycle } = await import('./lifecycle.js');
   const state = {
     _params: { showPoints: true, showOrbits: true },
@@ -417,7 +590,11 @@ test('enabling the layer shows every built ring by showOrbits, the ISS\'s too', 
     },
   });
   methods.enable(null);
-  assert.equal(rendering.rings.get(25544), true, 'the ISS ring has no rules of its own');
+  assert.equal(
+    rendering.rings.get(25544),
+    true,
+    'the ISS ring has no rules of its own',
+  );
   assert.equal(rendering.rings.get(90001), true, 'rings follow showOrbits');
 });
 
@@ -436,7 +613,7 @@ test('a mission group outranks an orbit group, and an Unknown UCS purpose is no 
       group: 'visual',
       ucs: { purpose: 'Unknown' },
     }),
-    'telecom',
+    'nav',
   );
   assert.equal(
     classify({
@@ -460,8 +637,14 @@ test('regional satellite Spotlight uses propagated point lat/lon for isolate and
   const state = {
     _params: { catalog: 'core', classes: { telecom: true } },
     _catalog: new Map([
-      [1001, { name: 'GPS-INSIDE', group: 'gps-ops', satelliteClass: 'telecom' }],
-      [1002, { name: 'GPS-OUTSIDE', group: 'gps-ops', satelliteClass: 'telecom' }],
+      [
+        1001,
+        { name: 'GPS-INSIDE', group: 'gps-ops', satelliteClass: 'telecom' },
+      ],
+      [
+        1002,
+        { name: 'GPS-OUTSIDE', group: 'gps-ops', satelliteClass: 'telecom' },
+      ],
     ]),
     _points: new Map([
       [1001, { pos: insidePos, show: true }],
@@ -598,7 +781,11 @@ test('regional satellite Spotlight re-evaluates dot visibility as satellites cro
     region: { bbox: [0, -10, 20, 10] },
     label: 'Equatorial box',
   });
-  parts.rendering._addPoint(2001, fromDegrees(-5, 0, 550_000), POINT_STYLES.visual);
+  parts.rendering._addPoint(
+    2001,
+    fromDegrees(-5, 0, 550_000),
+    POINT_STYLES.visual,
+  );
   parts.rendering._syncSpotlight();
   assert.equal(state._points.get(2001).show, false, 'starts outside -> hidden');
 
@@ -616,4 +803,32 @@ test('regional satellite Spotlight re-evaluates dot visibility as satellites cro
   clockMs = t0 + 10_000;
   parts.rendering._reckonPoints(clockMs);
   assert.equal(state._points.get(2001).show, true, 'scrubs back in -> shown');
+});
+
+test("the observers' rocket bodies and covers are debris; their payloads are classified, whatever their mission", () => {
+  const of = (name, group = 'classified') =>
+    classify({ noradId: 90001, name, group });
+  for (const name of [
+    'USA 89 r',
+    'Jumpseat 3 Rk',
+    'DSP F7 Cover',
+    'USA 144 Deb',
+    'VULCAN CENTAUR',
+  ])
+    assert.equal(of(name), 'debris', name);
+  for (const name of [
+    'USA 224',
+    'NOSS 3-8 (A)',
+    'Mentor 4',
+    'Trumpet 2',
+    'USA 653 StarSh',
+    'Unknown 110623',
+    'Sicral 2',
+    'ISS (ZARYA)',
+  ])
+    assert.equal(of(name), 'classified', name);
+  // Where a CelesTrak group carries it too, that group classes it.
+  assert.equal(of('Sicral 2', 'geo'), 'telecom');
+  // Outside the observers' group a trailing letter means nothing.
+  assert.equal(of('ZZ SAT R', 'science'), 'probes');
 });

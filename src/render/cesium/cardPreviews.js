@@ -16,6 +16,7 @@
 import * as Cesium from 'cesium';
 import { webglContext } from './internals.js';
 import { createEsriImagery } from './mapImagery.js';
+import { loopAnimation } from './drawModels.js';
 
 /**
  * Destroy a preview's widget and free its WebGL context. A browser keeps
@@ -147,14 +148,16 @@ void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
  * give another view the same time.
  * @param {HTMLElement} container
  * @param {{gltf: Uint8Array|ArrayBuffer, basePath?: string, heading?: number,
- *   viewRange?: number}} model The GLB's bytes; the heading (degrees) it
- *   starts facing; how far the camera stands, in bounding radii.
+ *   viewRange?: number, animation?: string}} model The GLB's bytes; the
+ *   heading (degrees) it starts facing; how far the camera stands, in
+ *   bounding radii; the glTF animation it loops, as the globe loops it
+ *   (none plays without one, or when the GLB lacks it).
  * @param {{onPhase?: (phase: string) => void, onCycle?: (ms: number) => void,
  *   onReady?: () => void, onFailed?: () => void}} [events]
  */
 function modelPreview(
   container,
-  { gltf, basePath, heading = 0, viewRange = 1.9 },
+  { gltf, basePath, heading = 0, viewRange = 1.9, animation },
   {
     onPhase = () => {},
     onCycle = () => {},
@@ -283,7 +286,9 @@ function modelPreview(
     }
     model = widget.scene.primitives.add(made);
     model.readyEvent.addEventListener(() => {
-      if (widget) start(model.boundingSphere);
+      if (!widget) return;
+      if (animation) loopAnimation(model, animation);
+      start(model.boundingSphere);
     });
     model.errorEvent?.addEventListener?.(fail);
   }, fail);
@@ -705,12 +710,25 @@ function routePreview(
 const MIN_EYE_M = 60;
 
 /**
+ * The cockpit view's eye height: the reported altitude, else the height the
+ * craft is drawn at, never below the floor.
+ * @param {{altitudeM?: number|null, renderAltitudeM?: number|null}} craft
+ * @returns {number}
+ */
+export function cockpitEyeHeightM(craft) {
+  const eyeM = Number.isFinite(craft?.altitudeM)
+    ? craft.altitudeM
+    : craft?.renderAltitudeM;
+  return Math.max(MIN_EYE_M, Number.isFinite(eyeM) ? eyeM : 0);
+}
+
+/**
  * What the crew sees: the view ahead from the aircraft's own position,
  * height and heading, a little nose down, over Esri World Imagery (the
  * app's keyless basemap) on a plain ellipsoid with the sky's haze. It draws
  * only when asked: a still, moved along with the craft while it shows.
  * @param {HTMLElement} container
- * @param {{lat: number, lon: number, altitudeM?: number|null,
+ * @param {{lat: number, lon: number, altitudeM?: number|null, renderAltitudeM?: number|null,
  *   heading?: number|null}} craft
  * @param {{onFailed?: () => void, onReady?: () => void}} [events] `onReady`
  *   each time a shown view has its imagery on and all its tiles in.
@@ -734,10 +752,7 @@ function cockpitPreview(
   const place = () => {
     if (!widget || !Number.isFinite(at?.lat) || !Number.isFinite(at?.lon))
       return;
-    const height = Math.max(
-      MIN_EYE_M,
-      Number.isFinite(at.altitudeM) ? at.altitudeM : 0,
-    );
+    const height = cockpitEyeHeightM(at);
     widget.camera.setView({
       destination: Cesium.Cartesian3.fromDegrees(at.lon, at.lat, height),
       orientation: {

@@ -263,7 +263,7 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
 
 /* ── Cockpit uses the main page's rails ───────────────────────────────
    The left rail shows Data Layers only (Authoring has no place in first
-   person, Utilities has nothing to do there, and the cockpit's own Display
+   person, Tools has nothing to do there, and the cockpit's own Display
    panel stands in for Visual), one panel opens beside it, and the collapsed
    header strips the cockpit used instead are hidden. */
 :root
@@ -309,7 +309,7 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
   border-radius: 14px;
 }
 
-/* Authoring, Utilities or Visual may still be open underneath; its hidden icon must
+/* Authoring, Tools or Visual may still be open underneath; its hidden icon must
    not split the rail into islands. */
 :root
   body.cockpit-mode:not(.mobile-shell)

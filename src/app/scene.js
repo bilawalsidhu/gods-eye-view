@@ -26,6 +26,18 @@ import { keepPanelRendering } from './panelRendering.js';
 import { useStatusStore } from '../ui/stores/status.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { createSceneHost } from '../render/rendererOf.js';
+import {
+  divisionPolygons,
+  placePolygons,
+  populatedPlaces,
+} from '../data/placeBelow.js';
+import {
+  isSeamEdge,
+  labelPoint,
+  ringAreaKm2,
+  ringPolylines,
+} from '../ui/cockpitOrbitalGeo.js';
+import { registerWorldOverlayPaintLane } from '../overlays/worldOverlay.js';
 
 let defaultLoad = null;
 
@@ -264,5 +276,17 @@ export async function createApplicationScene({
     trimStaleCommands: hooks.trimStaleCommands,
     viewerDrawsEntity: hooks.viewerDrawsEntity,
     qaHandles: hooks.qaHandles,
+    // Architectural hooks for geopolitical borders and upright screen-space
+    // labels from Core's bundled Natural Earth packs (no extra network fetch).
+    geopolitical: Object.freeze({
+      placePolygons,
+      populatedPlaces,
+      divisionPolygons,
+      isSeamEdge,
+      ringPolylines,
+      labelPoint,
+      ringAreaKm2,
+      registerWorldOverlayPaintLane,
+    }),
   };
 }

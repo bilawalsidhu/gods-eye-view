@@ -275,5 +275,14 @@ export function createState({ services }) {
   // The Off of the camera's moveStart listener.
   layerState._moveStartListener = null;
   layerState._sourceAbort = null;
+
+  // Glow-dot mode: user feed-kind filter pills, hysteresis altitude band,
+  // quantized world-cell bucket cache, cluster summaries, and tally cache.
+  layerState._feedFilters = { video: true, still: true, unknown: true };
+  layerState._glowBand = -1;
+  layerState._glowCellLevel = -1;
+  layerState._glowBucketCache = null;
+  layerState._glowClusters = new Map();
+  layerState._feedTallyCache = null;
   return layerState;
 }

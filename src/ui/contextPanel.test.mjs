@@ -10248,6 +10248,41 @@ test('a globe breakdown and count update together when visible records change', 
   );
 });
 
+test('clearing a Flights filter immediately recomputes the Context panel breakdown on post-refill panel invalidation and refreshLayer', async (t) => {
+  const flights = flightsOn([
+    { ...flight('b1', 1, 1), aircraftClass: 'bizjet' },
+    { ...flight('b2', 2, 2), aircraftClass: 'bizjet' },
+  ]);
+  const { $, cards, notifyLayers } = fixture(t, [flights]);
+  cards.setView({ center: { lat: 0, lon: 0 }, heightM: 20_000_000 });
+  await settleInspectorIndex();
+  assert.match(
+    $(
+      '.view-context__block[data-layer="flights"] .view-context__bar',
+    ).getAttribute('aria-label'),
+    /Business jets 2/,
+  );
+
+  // Simulate filter clear: params fires before refill completes, then refill
+  // populates helicopters & airliners and calls refreshLayer('flights').
+  notifyLayers({ type: 'params', layerId: 'flights' });
+  await settleInspectorIndex();
+  flights.records = [
+    ...flights.records,
+    { ...flight('h1', 3, 3), aircraftClass: 'helicopter' },
+    { ...flight('a1', 4, 4), aircraftClass: 'airliner' },
+  ];
+  flights.stats = { count: 4, lastUpdate: Date.now() };
+  cards.refreshLayer('flights');
+  await settleInspectorIndex();
+  const label = $(
+    '.view-context__block[data-layer="flights"] .view-context__bar',
+  ).getAttribute('aria-label');
+  assert.match(label, /Business jets 2/);
+  assert.match(label, /Helicopters 1/);
+  assert.match(label, /Airliners 1/);
+});
+
 test('Bike Share stations use the same identity on the map and in Nearby', async (t) => {
   const stations = [
     { key: 'fixture:1', name: 'Library Dock', bikes: 7, lat: HERE.lat },
@@ -16477,7 +16512,7 @@ test('a tracked satellite draws one sensor volume, not a ring, and it follows th
     assert.equal(ray.widthPx, 1);
     assert.deepEqual(ray.style, {
       kind: 'solid',
-      color: [1, 176 / 255, 32 / 255, 0.55],
+      color: [1, 176 / 255, 32 / 255, 0.72],
     });
     assert.equal(ray.positions.length, 2);
     const [top, foot] = ray.positions.map((p) => toLonLatH(p));
@@ -16488,7 +16523,7 @@ test('a tracked satellite draws one sensor volume, not a ring, and it follows th
   const mesh = walls().items.get('walls');
   assert.equal(walls().spec.pickable, false);
   assert.equal(mesh.flat, true);
-  assert.ok(mesh.color[3] >= 0.07 && mesh.color[3] <= 0.1);
+  assert.ok(mesh.color[3] >= 0.12 && mesh.color[3] <= 0.18);
   assert.equal(mesh.indices.length, 96 * 3, 'a fan round the footprint');
 
   // The Radius slider sizes the cone.
@@ -18323,4 +18358,37 @@ test('a search with Recent Imagery in Inspect adds no Recent Imagery item card',
   await settleInspectorIndex();
   const search = ids();
   assert.equal(search.includes('recent-imagery'), false);
+});
+
+test('an airborne aircraft with no reported altitude keeps its ring at the height it is drawn at', async (t) => {
+  const draw = fakeDrawPort();
+  const plane = {
+    ...flight('gps01', 30, 10),
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const live = {
+    icao24: 'gps01',
+    latitude: 30,
+    longitude: 10,
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const { cards } = fixture(
+    t,
+    [{ ...flightsOn([plane]), module: { getTrackedInfo: () => live } }],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const ring = draw.set('context-radius-ring').items.get('radius');
+  assert.equal(ring.mode, 'draped');
+  assert.ok(Math.abs(toLonLatH(ring.positions[0]).height - 3000) < 1);
 });
