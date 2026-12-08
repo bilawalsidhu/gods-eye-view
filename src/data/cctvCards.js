@@ -49,14 +49,23 @@ const CCTV_CARD_SAFE_TOP_MAX_PX = 150;
 /** Bounded thumbnail cache (frame slots kept beyond the live card set). */
 export const CCTV_FRAME_CACHE_MAX = 96;
 
-// Altitude scaling: full size up to 1,800 m, 0.45 at 6,000 m and 0.35 at
-// 9,500 m; cards fade out across 7,500–9,500 m and are hidden above.
+// Altitude scaling for active cards: full size up to 1,800 m, 0.45 at 6,000 m
+// and 0.35 at 9,500 m; fades out across 7,500–9,500 m.
 const CCTV_CARD_SCALE_FULL_M = 1_800;
 const CCTV_CARD_SCALE_MID_M = 6_000;
 export const CCTV_CARD_FADE_START_M = 7_500;
 export const CCTV_CARD_FADE_END_M = 9_500;
 const CCTV_CARD_SCALE_AT_MID = 0.45;
 const CCTV_CARD_SCALE_MIN = 0.35;
+
+// Ambient CCTV thumbnail cards appear only at deep street zoom (<= 2 km) so
+// city, regional, and macro views stay clean micro-dots and compact counts.
+export const CCTV_AMBIENT_CARD_FADE_START_M = 1_600;
+export const CCTV_AMBIENT_CARD_FADE_END_M = 2_000;
+// Hover-summoned previews stay available whenever an individual camera icon
+// is ungrouped and hovered at city/street approach.
+export const CCTV_HOVER_CARD_FADE_START_M = 25_000;
+export const CCTV_HOVER_CARD_FADE_END_M = 35_000;
 
 // Frame-fetch pacing.
 /** Steady-state global gate: one card-frame fetch per second. */
@@ -289,11 +298,16 @@ export function createCctvThumbnailOverlayEntry({
   gapPx = 16,
 } = {}) {
   const hostGap = Math.max(14, (Number(gapPx) || 14) + 6);
+  const ambient = !pinned && !active;
   return {
     id,
     position,
     variant: 'thumbnail',
-    paintLane: 'thumbnail',
+    // Ambient CCTV thumbnails paint on the lazy z4 surface canvas strictly
+    // below detection brackets (z5) and Flights/Vessels/Satellites callouts
+    // (z6). Hover-summoned and active camera cards remain in the interactive
+    // z6 thumbnail lane.
+    paintLane: ambient ? 'surface-marker' : 'thumbnail',
     title,
     details: [],
     image: frameSlot,
@@ -305,14 +319,22 @@ export function createCctvThumbnailOverlayEntry({
     protected: active,
     active,
     collisionGroup: 'ambient-card',
-    zIndex: 50,
+    zIndex: ambient ? 10 : 50,
     interactive: true,
     minDistance: 0,
     maxDistance: FADE_DISTANCE_M,
     distanceFadeStartRatio: 0.7,
-    altitudeScale: CCTV_THUMBNAIL_ALTITUDE_SCALE,
-    altitudeFadeStart: CCTV_CARD_FADE_START_M,
-    altitudeFadeEnd: CCTV_CARD_FADE_END_M,
+    altitudeScale: active ? CCTV_THUMBNAIL_ALTITUDE_SCALE : null,
+    altitudeFadeStart: active
+      ? CCTV_CARD_FADE_START_M
+      : pinned
+        ? CCTV_HOVER_CARD_FADE_START_M
+        : CCTV_AMBIENT_CARD_FADE_START_M,
+    altitudeFadeEnd: active
+      ? CCTV_CARD_FADE_END_M
+      : pinned
+        ? CCTV_HOVER_CARD_FADE_END_M
+        : CCTV_AMBIENT_CARD_FADE_END_M,
     edgeFade: 'keyhole',
     horizonCull: true,
     terrainOcclusion: false,
