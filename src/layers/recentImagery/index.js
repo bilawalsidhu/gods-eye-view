@@ -340,8 +340,33 @@ export function createRecentImageryLayer({
 
   const candidateFor = (key) =>
     (key && _candidates.find((candidate) => candidate.key === key)) || null;
+  /**
+   * Auto detail is Sentinel-2 at 10 m and Landsat at 30 m: an HLS S30 day
+   * (Sentinel-2 at 30 m) stays out while the 10 m day of the same date is
+   * listed, unless pinned. A chosen Detail keeps both, and a date the 10 m
+   * search has not listed (loading, failed, over its size limit) keeps S30.
+   */
+  let _tenMetreDays = { from: null, days: new Set() };
+  const tenMetreDays = () => {
+    if (_tenMetreDays.from !== _candidates)
+      _tenMetreDays = {
+        from: _candidates,
+        days: new Set(
+          _candidates.filter((c) => c.product === 'S2').map((c) => c.day),
+        ),
+      };
+    return _tenMetreDays.days;
+  };
+  const tenMetreCopy = (candidate) =>
+    candidate.product === 'S30' &&
+    !_detailManual &&
+    _sources.s2 &&
+    tenMetreDays().has(candidate.day) &&
+    candidate.key !== _assigned.a &&
+    candidate.key !== _assigned.b;
   const sourceOn = (candidate) =>
-    Boolean(candidate && _sources[sourceOf(candidate.product)]);
+    Boolean(candidate && _sources[sourceOf(candidate.product)]) &&
+    !tenMetreCopy(candidate);
 
   // A retry can change the scenes even on a day hidden by the previous probe.
   const thumbnailFor = (candidate) => thumbnails.get(candidate.key, candidate);
