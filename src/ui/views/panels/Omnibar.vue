@@ -676,14 +676,13 @@ const JOINING_WORDS = new Set(['the', 'a', 'an', 'in', 'on', 'at', 'of', 'to', '
 const nameWords = (name) =>
   String(name || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
     .split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 2 && !JOINING_WORDS.has(word));
-/** The first result that is a place, or whose name shares a typed word other than a joining word; an artwork "Garden of Eden" for "Isle of Wight" is not the place. */
+/** The first result that is a place, or whose name has the typed place's first word other than a joining word: a restaurant "Rush Hour" for "Austin at rush hour", an artwork "Garden of Eden" for "Isle of Wight" is not the place. */
 function nearPlace(text, typed) {
   const found = placesFor.value === text ? places.value : [];
-  const wanted = nameWords(typed);
+  const [head] = nameWords(typed);
   return found.find((place) => {
     if (!place.type || NAMED_PLACE_TYPES.includes(place.type)) return true;
-    const words = nameWords(place.name);
-    return wanted.length > 0 && wanted.some((word) => words.includes(word));
+    return Boolean(head) && nameWords(place.name).includes(head);
   });
 }
 

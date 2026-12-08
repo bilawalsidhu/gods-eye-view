@@ -630,8 +630,16 @@ const COUNT_NEAR =
   /^(how many|number of|count) (.+?) (?:near|around|above|over|in|at) (.+)$/i;
 const COUNT_FILLER =
   /^(?:the air|the sky|orbit|space)(?: right now| now)? (?:near|around|above|over|in|at) (.+)$/i;
-const NO_PLACE =
-  /^(?:me|us|here|there|view|the view|(?:this|that|my|our|your)\b.*|the (?:air|sky|area|region|world|map|water|globe|ground|horizon)\b.*|(?:(?:low|medium|high|geostationary|polar) )?(?:earth )?orbit|space|(?:the )?earth|sea|port|anchor|night|general|total|(?:the )?(?:last|past|next)\b.*|today|tonight|now|right now|home|downtown|(?:the )?(?:selected|chosen|current|nearest|closest)\b.*|the (?:airport|station|port|harbou?r|city|town|coast|border|base))$/i;
+// What names no place: a whole tail, or a qualifier before an inner
+// preposition ("anchor near Rotterdam").
+const NO_PLACE_WORDS = String.raw`me|us|here|there|view|the view|(?:this|that|my|our|your)\b.*|the (?:air|sky|area|region|world|map|water|globe|ground|horizon)\b.*|(?:(?:low|medium|high|geostationary|polar) )?(?:earth )?orbit|space|(?:the )?earth|sea|port|anchor|night|general|total|(?:the )?(?:last|past|next)\b.*|today|tonight|now|right now`;
+const NO_QUALIFIER = new RegExp(`^(?:${NO_PLACE_WORDS})$`, 'i');
+// A whole tail only: before an inner preposition these name the place ("the
+// airport in Austin").
+const NO_PLACE = new RegExp(
+  String.raw`^(?:${NO_PLACE_WORDS}|home|downtown|(?:the )?(?:selected|chosen|current|nearest|closest)\b.*|the (?:airport|station|port|harbou?r|city|town|coast|border|base))$`,
+  'i',
+);
 const MEASURE =
   /^\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)$/i;
 // Words after the place that change nothing for a count of the current data.
@@ -697,7 +705,7 @@ function countPlace(tail) {
     NO_PLACE.test(place) ||
     MEASURE.test(place) ||
     NOT_A_NAME.test(place) ||
-    (inner && NO_PLACE.test(inner[1])) ||
+    (inner && NO_QUALIFIER.test(inner[1])) ||
     later.some((word) => CLAUSE_WORD.test(word) || ROUTE_WORD.test(word)) ||
     CALLSIGN.test(place.replace(/\s+/g, ''))
   )

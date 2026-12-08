@@ -1696,7 +1696,8 @@ export function createOmnibar({
    *   `workflows`: the registered workflows a line may ask for
    *   (omnibarWorkflows.js).
    *   `hasHotspot`: whether the News layer's hotspot list (the last one it
-   *   read this session) has an id; null before it has read one.
+   *   read this session) has an id; null before it has read one. With News
+   *   on and null, the row says Loading and runs nothing.
    * @returns {{rows: Array<object>, defaultIndex: number}}
    */
   function rows(typed, context = {}) {
@@ -1731,19 +1732,23 @@ export function createOmnibar({
       /^(?:what are the latest|any new|what(?:'s| is) new)(?: developments?)? (?:on|in|around|near) (?:the )?str(?:ait|iat) of hormuz[?？؟]*$/i.test(
         line,
       )
-    )
+    ) {
+      const unread =
+        Boolean(news.enabled) && context.hasHotspot?.('iran-hormuz') === null;
       return finish([
         {
           key: 'news-hormuz',
           kind: 'news-hormuz',
           icon: 'newspaper',
           label: t('Iran–Hormuz'),
-          hint: t('News'),
+          hint: unread ? t('Loading') : t('News'),
           hotspot: 'iran-hormuz',
           enabled: Boolean(news.enabled),
+          ...(unread ? { inert: true } : {}),
         },
         askRow(text),
       ]);
+    }
     const reportQuestion =
       /^(when was the selected (?:story|report) published|which reports share this event grouping)[?？؟]*$/i.exec(
         line,

@@ -1760,6 +1760,7 @@ test('a time, route or condition after a count place never reaches the place ser
     ['how many flights near downtown Austin', 'downtown Austin'],
     ['how many flights near Burton in Kendal', 'Burton in Kendal'],
     ['how many flights near Isle of Wight', 'Isle of Wight'],
+    ['how many flights near the airport in Austin', 'the airport in Austin'],
   ]) {
     assert.equal(reader.countNearRequest(line)?.place, place, line);
   }
@@ -1815,6 +1816,32 @@ test('Context queries share the resolved place and preserve each layer result', 
   );
 });
 
+test('a count row that gives way lets the other counted layer run on Enter', () => {
+  const reader = createOmnibar({ layers: COUNT_LAYERS });
+  const line = 'how many vessels and flights near Rotterdam?';
+  const {
+    layers: [vessel, flight],
+  } = reader.countNearRequest(line);
+  const order = (vesselResult, flightResult) =>
+    reader.rows(line, {
+      nearCount: {
+        place: { name: 'Rotterdam' },
+        results: [
+          { layer: vessel, result: vesselResult },
+          { layer: flight, result: flightResult },
+        ],
+      },
+    });
+  const count = { state: 'count', value: 3, radius: 25 };
+  for (const given of [{ state: 'unavailable' }, { state: 'off' }]) {
+    const { rows, defaultIndex } = order(given, count);
+    assert.equal(defaultIndex, 0, given.state);
+    assert.equal(rows[0].key, 'count-near:flights', given.state);
+  }
+  const neither = order({ state: 'unavailable' }, { state: 'off' });
+  assert.equal(neither.rows[neither.defaultIndex].kind, 'ask');
+});
+
 test('News queries resolve Hormuz and use the selected report’s own publication time and grouping', () => {
   const news = (enabled) =>
     createOmnibar({ layers: [{ id: 'news', name: 'News', enabled }] });
@@ -1834,6 +1861,10 @@ test('News queries resolve Hormuz and use the selected report’s own publicatio
     ['ask', 'news-hormuz'],
   );
   assert.equal(off.defaultIndex, 0);
+  const unread = reader.rows(hormuz, { hasHotspot: () => null });
+  assert.equal(unread.rows[0].kind, 'news-hormuz');
+  assert.equal(unread.rows[0].inert, true);
+  assert.equal(unread.defaultIndex, -1);
   const newsReport = () => ({
     title: 'First report',
     publisher: 'First publisher',

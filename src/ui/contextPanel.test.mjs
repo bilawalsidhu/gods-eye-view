@@ -19097,6 +19097,32 @@ test('a count place is not matched by a result that shares only a joining word',
   );
 });
 
+test('a count place is not matched by a result that shares only a word of its tail', async (t) => {
+  const { rows, card, POI } = await countNearOneResult(
+    t,
+    'how many flights near Austin at rush hour?',
+    {
+      name: 'Rush Hour',
+      country: 'Österreich',
+      countrycode: 'at',
+      osm_key: 'amenity',
+      osm_value: 'restaurant',
+    },
+  );
+  assert.ok(
+    !rows.some((text) => /within 25 km of Austin at rush hour/.test(text)),
+    `counted around the restaurant: ${rows[0]}`,
+  );
+  assert.ok(
+    !(card && Math.abs(card.lat - POI.lat) < 0.01),
+    'the restaurant was selected in Context',
+  );
+  assert.ok(
+    rows.some((text) => text.includes('Place not found')),
+    `no Place not found row: ${rows.join(' | ')}`,
+  );
+});
+
 test('a count place typed with its city still matches the landmark', async (t) => {
   const { rows } = await countNearOneResult(
     t,

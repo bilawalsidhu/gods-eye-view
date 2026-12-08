@@ -9702,15 +9702,16 @@ year, a route or condition ("to Dallas", "with cargo", "on the ground") or
 another clause, and a magnitude floor leave the line an ordinary question for
 Ask GEV. So does a place name holding such words after its first word ("Truth
 or Consequences"). A looked-up result counts only when it is a settlement or
-area, or its name shares a word of the typed place other than a joining word
-(the, of, in…). Coordinates are counted around the point. Only layers that
+area, or its name has the first word of the typed place other than a joining
+word (the, of, in…). Coordinates are counted around the point. Only layers that
 can certify the whole radius count: Live Flights, Military Flights,
 Satellites, Earthquakes, Cyclones, Active Fires, and Live Vessels when its
 source certifies coverage. Other layers stay questions. Two layers ("flights
 and vessels") give one row each, and every answer also offers Ask GEV. A count
 status that ends the answer (Unavailable, Place not found) or an offer to turn
 a layer on puts Ask GEV first, so Enter asks GEV; with two layers, only when
-both rows do.
+both rows do; when one does and the other can run, that row moves first and
+Enter runs it.
 
 "Show only high-confidence fire detections above 20 MW near X" (only this
 wording and 20 MW) turns Active Fires on and sets its filter to high confidence
@@ -9731,7 +9732,8 @@ off or Context closing.
 Iran–Hormuz hotspot with the default category, severity floor and window,
 without flying. The row is offered unless the News layer has read its hotspot
 list and it lacks Iran–Hormuz (Core's built-in news backend lists only
-`worldwide`, so there the question goes to Ask GEV). With News off, Enter asks
+`worldwide`, so there the question goes to Ask GEV). While News is on but has
+not read the list yet, the row says Loading and runs nothing. With News off, Enter asks
 GEV and the row follows it; choosing it turns News on, and if the list then
 lacks the hotspot the row reports "Iran–Hormuz · Unavailable" and turns News
 off again. The layer remembers the last hotspot list it read in the session,

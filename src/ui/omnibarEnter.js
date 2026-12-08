@@ -32,8 +32,8 @@
 // A local answer runs on Enter (count rows; the Hormuz news only with News
 // on). It turns a layer on only for "count …", the camera-list and the fire
 // question; "how many …" only offers it. When the answer cannot run (a status
-// that ends the count, or an offer to turn a layer on), Ask GEV moves first
-// (orderForEnter).
+// that ends the count, or an offer to turn a layer on), the other layer's count
+// moves first when it can run, else Ask GEV (orderForEnter).
 // Only the first row can be the default, and the pointer never makes one:
 // a hovered row is chosen by a click, and the arrow keys choose any row.
 
@@ -134,7 +134,7 @@ export function mayRunOnEnter(item, text, parsed, context) {
     case 'count-near-enable':
       return Boolean(parsed.countNear?.enable);
     case 'news-hormuz':
-      return Boolean(item.enabled);
+      return Boolean(item.enabled) && !item.inert;
     case 'count-near-resolve':
     case 'count-near-select':
     case 'count-near-open':
@@ -195,7 +195,8 @@ const countsGiveWay = (items) => {
 /**
  * The rows in the order shown: when the first may not run on Enter, the
  * first place row moves ahead of it, so Enter searches the place; without
- * one, a real question's Ask GEV row moves ahead when every count answer
+ * one, a count row that may run moves ahead of a first count row that gives
+ * way, and a real question's Ask GEV row moves ahead when every count answer
  * gives way (or the first row does).
  */
 export function orderForEnter(items, text, parsed, context) {
@@ -210,6 +211,16 @@ export function orderForEnter(items, text, parsed, context) {
   );
   if (place > 0)
     return [items[place], ...items.slice(0, place), ...items.slice(place + 1)];
+  // A count row that gives way lets another count row that may run go first
+  // ("Go there" for flights beside Unavailable vessels).
+  const count = items.findIndex(
+    (item, index) =>
+      index > 0 &&
+      String(item.kind).startsWith('count-near') &&
+      mayRunOnEnter(item, text, parsed, context),
+  );
+  if (count > 0 && givesWay(first))
+    return [items[count], ...items.slice(0, count), ...items.slice(count + 1)];
   const ask = items.findIndex((item) => item.kind === 'ask');
   if (
     ask > 0 &&
