@@ -671,9 +671,10 @@ export function createAlprCamerasLayer({
     getDetectableObjects(options = {}) {
       detectResult.length = 0;
       if (!state.enabled || state.markers.size === 0) return detectResult;
-      // `ambientDetection: false`: only the selected camera is detectable, so
-      // no ambient direction pills or counts crowd the map.
-      const selectedOnly = presentation?.ambientDetection === false;
+      // `ambientDetection: false`: no camera is detectable, so no direction
+      // pills or counts crowd the map; the selected camera's badge brackets
+      // and its card (anchored clear of the badge head) mark it instead.
+      if (presentation?.ambientDetection === false) return detectResult;
       const total = state.markers.size;
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
@@ -691,7 +692,6 @@ export function createAlprCamerasLayer({
         const pos = alprIconPosition(carrier);
         if (!pos) continue;
         const isSelected = record.id === state.selectedId;
-        if (selectedOnly && !isSelected) continue;
         if (
           !isSelected &&
           threshold < 0x100000000 &&

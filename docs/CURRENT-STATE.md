@@ -5877,8 +5877,8 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   repeated paint allocates nothing per marker. Zoomed out, city coverage draws
   the flat accent glow dot. The legend names the accent and the badges. A
   selected camera's callout stands clear of its badge head. With
-  `ambientDetection: false` only the selected camera is detectable, so no
-  ambient direction pills or counts show.
+  `ambientDetection: false` no camera is detectable, so no direction pills or
+  counts show; the selected badge's brackets and card mark the selection.
 - **Infrastructure**: `stemStyle: 'gossamer'` on a datacenter or dam
   presentation draws its stems as a finer, fainter hairline (1 px at 0.5 alpha,
   against 1.25 px at 0.72). It stays a solid line on purpose: only solid lines
