@@ -78,6 +78,51 @@ export function runName(run) {
   return place ? `${place} · ${title}` : title;
 }
 
+/**
+ * A passes run's next pass: its first coming-up pass that is not over at
+ * `now` (the list keeps them soonest first), or null.
+ */
+export function nextPassOf(run, now = Date.now()) {
+  for (const item of run?.evidence ?? []) {
+    if (item.section !== 'upcoming' || !item.window) continue;
+    const to = Date.parse(item.window.to);
+    if (!Number.isFinite(to) || to >= now) return item;
+  }
+  return null;
+}
+
+/**
+ * A run's settings in a few words, in its controls' order: a choice by its
+ * label, a number after its label, a toggle by its label when on, chips by
+ * their labels. A control hidden by its `when` is left out.
+ */
+export function runSettingsText(def, params = {}) {
+  const words = [];
+  const optionLabel = (control, value) => {
+    const option = control.options?.find((entry) => entry.value === value);
+    return option ? translateKnown(option.label ?? option.value) : '';
+  };
+  for (const control of def?.controls ?? []) {
+    if (control.when && params[control.when.param] !== control.when.value)
+      continue;
+    const value = params[control.param];
+    const label = translateKnown(control.label ?? control.param);
+    if (control.kind === 'toggle') {
+      if (value === true) words.push(label);
+    } else if (control.kind === 'number') {
+      if (Number.isFinite(value)) words.push(`${label} ${formatNumber(value)}`);
+    } else if (control.kind === 'chips') {
+      const picked = new Set(Array.isArray(value) ? value : []);
+      for (const option of control.options ?? [])
+        if (picked.has(option.value)) words.push(optionLabel(control, option.value));
+    } else if (control.options) {
+      const text = optionLabel(control, value);
+      if (text) words.push(text);
+    } else if (typeof value === 'string' && value) words.push(value);
+  }
+  return words.join(', ');
+}
+
 /** A failed run's reason by its code, for pages not in English. */
 const FAILURE_TEXT = {
   invalid_arguments: msg('The workflow could not use these settings.'),
