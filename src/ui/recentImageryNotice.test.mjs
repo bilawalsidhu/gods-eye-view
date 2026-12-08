@@ -7,7 +7,7 @@ import { setLocale } from '../i18n/index.js';
 import { validateBox } from '../layers/recentImagery/model.js';
 import { areaForPlace } from '../layers/recentImagery/placeArea.js';
 import { localizeNotice } from './recentImagery.js';
-import { clearDayNote } from './recentImagery/notices.js';
+import { clearDayNote, runWording } from './recentImagery/notices.js';
 
 const REFUSALS = [
   'Drag to size the box', // imageryBoxTool.js, click without drag
@@ -71,6 +71,29 @@ for (const locale of ['es', 'ru']) {
     }
   });
 }
+
+test('runWording: a run’s Esri notes name Remove, translated like the layer’s', () => {
+  const notes = [
+    'Imagery on Esri · Google 3D returns when cleared',
+    'Imagery stays on Esri · CLEAR to use Google 3D',
+  ];
+  assert.deepEqual(notes.map(runWording), [
+    'Imagery on Esri · Google 3D returns on Remove',
+    'Imagery stays on Esri · Remove to use Google 3D',
+  ]);
+  assert.equal(runWording('Search cancelled'), 'Search cancelled');
+  setLocale('de');
+  try {
+    for (const note of notes)
+      assert.notEqual(
+        localizeNotice(runWording(note)),
+        runWording(note),
+        `untranslated: ${runWording(note)}`,
+      );
+  } finally {
+    setLocale('en');
+  }
+});
 
 // ---- the clear-day note (START HERE line and the site card) ----------
 

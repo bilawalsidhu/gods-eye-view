@@ -88,6 +88,13 @@ export function installRecentImageryWorkflow({
       maxCloud: maxCloud ?? 'any',
     };
   };
+  /**
+   * Settings through the manager, so the saved state and the share link
+   * follow them; straight to the layer where the manager cannot.
+   */
+  const applyParams = (params) =>
+    dataManager.setLayerParams?.(IMAGERY_LAYER, params, { origin: 'user' }) ||
+    layer.setParams(params);
   const refusal = () =>
     layer.getSnapshot?.()?.boxError || msg('That outline cannot anchor a box');
 
@@ -129,12 +136,12 @@ export function installRecentImageryWorkflow({
       satellite: 'any',
     };
     const { alpha, ...viewParams } = view;
-    layer.setParams({ ...settings, ...viewParams });
+    applyParams({ ...settings, ...viewParams });
     if (Number.isFinite(alpha)) layer.setAlpha?.(alpha);
     if (params.pick && !run.viewState) {
       const now = layer.getParams();
       const pick = passPickParams(params.pick, dequantizeBox(now), now.detail);
-      if (pick) layer.setParams(pick);
+      if (pick) applyParams(pick);
     }
     await turnOn();
     // Framing is a courtesy: imagery shows even where the camera cannot fly.

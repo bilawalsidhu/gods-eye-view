@@ -126,3 +126,11 @@ test('a place with no box or point is refused', () => {
   assert.equal(typeof areaForPlace(place({ kind: 'item' })).refused, 'string');
   assert.equal(typeof areaForPlace(null).refused, 'string');
 });
+
+test('an oversized view is refused as a View, as USE VIEW says it', () => {
+  const area = areaForPlace({
+    kind: 'view',
+    bbox: { west: -110, south: 25, east: -90, north: 35 },
+  });
+  assert.match(area.refused, /^View is [\d,]+ km wide · limit 1,000 km$/);
+});

@@ -1,0 +1,13 @@
+- Recent Imagery is a workflow: TOOLS ▸ Imagery opens its Setup, where you
+  pick the place (this view, the selected site, or a drawn area or line,
+  whose box is padded a little on every side), Detail and Max cloud, then
+  Run. The run turns the imagery on and shows its days in Context ▸ Runs.
+  Edit runs it again with other settings, Remove takes the imagery off the
+  map, and opening an earlier run brings back its days and pins. One run
+  shows imagery at a time. A place over 1,000 km, or a shape across the
+  date line, is refused with the reason. Imagery turned on by a share link,
+  a saved session or voice appears as a run too. Context's clear-day row
+  and a site's "Recent imagery here" start a run. The readout no longer has
+  SELECT BOX, USE VIEW and CLEAR or its own credit lines (the credits stay
+  under Data attribution), and its satellite chips wrap onto more lines
+  (Denis Groshev, @ZloyS).

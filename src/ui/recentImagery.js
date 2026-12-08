@@ -29,6 +29,7 @@ import {
 } from '../data/archiveSatellites.js';
 import {
   ESRI_NOTE,
+  runWording,
   clearDayNote,
   localizeNotice,
 } from './recentImagery/notices.js';
@@ -388,9 +389,9 @@ export function createRecentImageryPanel({
   // ---- notice -----------------------------------------------------------
   function noticeView() {
     const warning = snapshot.boxError || snapshot.error || exportError;
-    const text = localizeNotice(
-      warning || snapshot.notice || (snapshot.borrowedEsri ? ESRI_NOTE : ''),
-    );
+    const raw =
+      warning || snapshot.notice || (snapshot.borrowedEsri ? ESRI_NOTE : '');
+    const text = localizeNotice(placeControls ? raw : runWording(raw));
     return {
       text,
       warn: Boolean(warning),

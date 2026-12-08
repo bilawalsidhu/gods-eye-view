@@ -994,6 +994,25 @@ test('the readout owns Escape only while it has a preview or the box tool to und
   assert.equal(owns(), true, 'previewing a day');
 });
 
+test('without place controls the Esri notes name Remove, which a run has, not CLEAR', async (t) => {
+  const controller = fakeController();
+  let active = 'photoreal';
+  controller.getActiveId = () => active;
+  const f = fixture(t, { controller, placeControls: false });
+  const noticeText = f.byId('ri-notice-text');
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast();
+  await settle();
+  active = 'esri-imagery';
+  controller.lease.settle({ status: 'ready', activeId: active });
+  await settle();
+  assert.equal(
+    noticeText.textContent,
+    'Imagery on Esri · Google 3D returns on Remove',
+  );
+});
+
 test('the notice line shows the refusal, then errors, then CLEAR, then the Esri note; the hint names the next step and that SWAP trades the sides', async (t) => {
   const controller = fakeController();
   let active = 'photoreal';
@@ -1770,6 +1789,15 @@ test('without place controls the readout has no SELECT BOX, USE VIEW or CLEAR', 
   const run = fixture(t, { placeControls: false });
   await run.ready();
   for (const id of ids) assert.equal(Boolean(run.byAction(id)), false, id);
+});
+
+test('without place controls the empty actions row is hidden and takes no room', async (t) => {
+  const own = fixture(t);
+  await own.ready();
+  assert.equal(own.byId('ri-actions').hasAttribute('hidden'), false);
+  const run = fixture(t, { placeControls: false });
+  await run.ready();
+  assert.equal(run.byId('ri-actions').hasAttribute('hidden'), true);
 });
 
 test('the satellite chips wrap onto more lines, with no expand toggle', async (t) => {
