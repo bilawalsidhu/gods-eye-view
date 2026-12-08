@@ -539,7 +539,9 @@
       "src/workflows/runText.js",
       "src/workflows/place.js",
       "src/ui/imageryHost.js",
-      "src/ui/views/panels/DrawnShapeControls.vue"
+      "src/ui/views/panels/DrawnShapeControls.vue",
+      "src/ui/views/panels/DrawnObjects.vue",
+      "src/ui/drawnObjects.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
