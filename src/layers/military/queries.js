@@ -6,7 +6,7 @@ import {
 } from '../../data/iconTrueSize.js';
 import { displayedKinematics } from '../../data/motionModel.js';
 import { t } from '../../i18n/index.js';
-import { toLonLatH } from '../../geo/ellipsoid.js';
+import { toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import { clone, distance as distanceBetween, vec } from '../../geo/vector.js';
 import { isExplicitLayerStateOrigin } from '../../data/layerState.js';
 import { aircraftIncludedInNearby } from '../../data/aircraftNearbyPolicy.js';
@@ -26,6 +26,15 @@ import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { FOOT_M } from '../../data/units.js';
+
+/**
+ * Reported baro altitude in metres, or null. `altitudeFt` keeps the approach
+ * altitude after a landing, so a grounded contact uses only `groundAltitudeM`.
+ */
+function aviationAltitudeM(info) {
+  if (info?.onGround) return info.groundAltitudeM ?? null;
+  return Number.isFinite(info?.altitudeFt) ? info.altitudeFt * FOOT_M : null;
+}
 
 export function createQueries({
   flightState,
@@ -102,7 +111,7 @@ export function createQueries({
    * Build a public descriptor for one aircraft using its best current position
    * (dead-reckoned when history exists, icon position otherwise).
    * @param {string} icao24 - ICAO hex identifier of the aircraft.
-   * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number, velocityMps: number|null, track: number|null, verticalRateMps: number|null}|null}
+   * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null, verticalRateMps: number|null}|null}
    *   Descriptor with a cloned position, or null if the aircraft is unknown.
    */
 
@@ -131,11 +140,7 @@ export function createQueries({
       position: clone(basePos),
       latitude: carto.lat,
       longitude: carto.lon,
-      // Keep the cockpit readout on the reported aviation altitude. Render
-      // terrain height is a separate visual datum and may be below zero.
-      altitudeM: Number.isFinite(info?.altitudeM)
-        ? info.altitudeM
-        : carto.height,
+      altitudeM: aviationAltitudeM(info),
       renderAltitudeM: Number.isFinite(info?.renderAltitudeM)
         ? info.renderAltitudeM
         : carto.height,
@@ -177,7 +182,7 @@ export function createQueries({
    * @param {string} icao24 - ICAO hex identifier of the aircraft.
    * @param {Object|null|undefined} info - `_flightData` record for this aircraft.
    * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
-   *   lon: number|null, altitudeM: number|null, speedMps: number|null,
+   *   lon: number|null, altitudeM: number|null, renderAltitudeM: number|null, speedMps: number|null,
    *   heading: number|null, verticalRateMps: number|null, onGround: boolean,
    *   military: boolean, aircraftClass: string|null, originCountry: null,
    *   operator: string|null, squawk: string|null, emergency: boolean,
@@ -198,14 +203,10 @@ export function createQueries({
       callsign,
       lat: num(info?.rawLat),
       lon: num(info?.rawLon),
-      // altitudeFt is the sticky barometric/MSL aviation field — converted to
-      // meters here for shape parity with the flights layer.
-      // A grounded contact reports only an altitude it gave on the ground.
-      altitudeM: info?.onGround
-        ? (info.groundAltitudeM ?? null)
-        : Number.isFinite(info?.altitudeFt)
-          ? info.altitudeFt * FOOT_M
-          : null,
+      altitudeM: aviationAltitudeM(info),
+      // Ellipsoid height the aircraft is drawn at; readers use it when
+      // `altitudeM` is null.
+      renderAltitudeM: num(info?.renderAltitudeM),
       speedMps: num(info?.speedMps),
       heading: num(info?.track),
       verticalRateMps: num(info?.verticalRateMps),
@@ -214,6 +215,7 @@ export function createQueries({
       // A converted contact reports the class it RENDERS as (mirror of
       // flights.js), so an analyst filter/superlative agrees with the triangle.
       aircraftClass: tr3bAircraftClass(icao24, text(info?.klass)),
+      ...(text(info?.type) ? { typeCode: text(info?.type) } : {}),
       originCountry: null,
       operator: text(info?.operator),
       squawk: text(info?.squawk),
@@ -513,7 +515,19 @@ export function createQueries({
       if (object.id !== id) object.id = id;
       const klass = tr3bTypeLabel(icao24, info?.type || 'MIL');
       if (object.klass !== klass) object.klass = klass;
+      object.icao24 = icao24;
+      object.callsign = callsign || '';
+      object.registration = registration || '';
+      object.typeCode = info?.type || info?.typeCode || '';
+      object.category = info?.category;
+      object.operator = info?.operator || info?.airline || '';
+      object.countryCode = info?.countryCode || '';
+      object.originCountry = info?.originCountry || '';
+      object.aircraftClass = info?.klass || '';
+      object.military = true;
+      toLonLatInto(pos, object);
       const altitudeFt = info?.onGround ? 0 : (info?.altitudeFt ?? 0);
+      object.altitude = altitudeFt * FOOT_M;
       if (object._altitudeFt !== altitudeFt) {
         object._altitudeFt = altitudeFt;
         object.metric = formatFlightLevel(altitudeFt * FOOT_M);
@@ -611,7 +625,7 @@ export function createQueries({
      * Match priority: exact icao24 hex, exact callsign, callsign prefix,
      * then callsign substring (all case-insensitive, trimmed).
      * @param {string} query - ICAO hex or full/partial callsign.
-     * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number, velocityMps: number|null, track: number|null}|null}
+     * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null}|null}
      *   Best match with a cloned, dead-reckoned position, or null if none.
      */
     findByQuery(query) {
@@ -896,13 +910,22 @@ export function createQueries({
       return true;
     },
 
+    /**
+     * Release follow-camera ownership without clearing the selected aircraft,
+     * its trail, or its Context subject.
+     * @returns {boolean} Whether an aircraft remains selected.
+     */
+    releaseCameraOwnership() {
+      return parts.tracking._releaseCameraOwnership();
+    },
+
     cancelPendingTrackingRestore() {
       parts.tracking._cancelPendingTrackingRestore();
     },
 
     /**
      * Describe the currently tracked aircraft at its dead-reckoned position.
-     * @returns {{icao24: string, callsign: string|null, latitude: number, longitude: number, altitudeM: number, velocityMps: number|null, track: number|null, verticalRateMps: number|null}|null}
+     * @returns {{icao24: string, callsign: string|null, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null, verticalRateMps: number|null}|null}
      *   Tracked aircraft info, or null when nothing is tracked.
      */
     getTrackedInfo() {

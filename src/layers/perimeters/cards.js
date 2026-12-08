@@ -86,10 +86,16 @@ function complexityLabel(complexity) {
 }
 
 /** WFIGS complex names arrive ALL-CAPS; render them in title case. */
-function titleCase(name) {
-  return String(name)
-    .toLowerCase()
-    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+export function titleCase(name) {
+  return (
+    String(name)
+      .toLowerCase()
+      // A letter not after a letter, mark or digit starts a word (Piñon,
+      // O'Brien, Smith-Jones); \b is ASCII only.
+      .replace(/(?<![\p{L}\p{M}\p{N}])\p{L}/gu, (letter) =>
+        letter.toUpperCase(),
+      )
+  );
 }
 
 /** A fire's size in the UI language: "512 ac". */

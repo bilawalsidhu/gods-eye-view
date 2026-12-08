@@ -23,6 +23,28 @@ export const useScreenAnnotationsStore = defineStore(
      */
     const [controls, connect] = presented();
 
-    return { board, publish, controls, connect };
+    /**
+     * Compact annotation board HUD state (`{ totalCount, keptCount,
+     * transientMark, selectedMark, undoCount }`), or null when no board exists.
+     */
+    const [hud, publishHud] = presented();
+
+    /**
+     * Actions wired by the annotation controller (`keep`, `dismissTransient`,
+     * `clearAll`, `undoClear`, `removeSelected`, `pauseUndoTimer`,
+     * `resumeUndoTimer`).
+     */
+    const [hudActions, connectHudActions] = presented();
+
+    return {
+      board,
+      publish,
+      controls,
+      connect,
+      hud,
+      publishHud,
+      hudActions,
+      connectHudActions,
+    };
   },
 );

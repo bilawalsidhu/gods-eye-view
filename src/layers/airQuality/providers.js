@@ -22,6 +22,8 @@ function withQuery(endpoint, fields) {
  * national snapshot is reused for `reuseMs` across views. `atMs` asks a past
  * time instead of now (the route's `at`): a route that answers it says so
  * with that time as `at` in its answer, and the coverage then carries `atMs`.
+ * An optional `onCoverage(coverage)` receives this answer's coverage before
+ * it resolves, for callers running parallel requests.
  * A snapshot holds at most 50,000 readings. Requests reject redirects.
  * Set keyed to false for a keyless route to report authorization failures as unavailable.
  * Account changes require a new source so cached answers and coverage belong to that account.
@@ -93,6 +95,18 @@ export function createAirQualitySnapshotSource({
                 ),
                 { code: 'access_denied' },
               );
+          } else if (response.status === 503) {
+            // The route may say when it can answer again.
+            const body = await readResponseJsonCapped(
+              response,
+              8192,
+              requestSignal,
+            ).catch(() => null);
+            requestSignal.throwIfAborted();
+            if (Number.isFinite(body?.retryAt))
+              throw Object.assign(failure('unavailable'), {
+                retryAt: body.retryAt,
+              });
           } else await response.body?.cancel().catch(() => {});
           if (keyed && (response.status === 401 || response.status === 403))
             throw Object.assign(
@@ -141,7 +155,14 @@ export function createAirQualitySnapshotSource({
   }
   return {
     getCoverage: () => coverage,
-    async getSnapshot({ parameter = 'PM2.5', mode, signal, view, atMs } = {}) {
+    async getSnapshot({
+      parameter = 'PM2.5',
+      mode,
+      signal,
+      view,
+      atMs,
+      onCoverage,
+    } = {}) {
       const allPollutants = mode === 'aqi';
       signal?.throwIfAborted();
       const past = Number.isSafeInteger(atMs);
@@ -193,6 +214,7 @@ export function createAirQualitySnapshotSource({
         // answered for that time; null for now.
         atMs: past && payload.at === atMs ? atMs : null,
       };
+      onCoverage?.(coverage);
       return readings;
     },
   };
@@ -243,6 +265,9 @@ export function createDefaultAirQualityProviders({ fetchImpl, now } = {}) {
  * value, kind: 'observation', averagingMinutes, coveragePercent?,
  * qualityFlagged?, monitor?}`
  *
+ * A provider may call `request.onCoverage(coverage)` with this answer's
+ * coverage. Otherwise the source reads it from the provider's `getCoverage()`.
+ *
  * The US AQI view (`mode: 'aqi'`) rates each pollutant only on its EPA
  * averaging period, read from `averagingMinutes` (`usAqi.js`):
  * - PM2.5 and PM10 rate on the NowCast of their hourly means: send the last
@@ -266,6 +291,11 @@ export function createDefaultAirQualityProviders({ fetchImpl, now } = {}) {
  *   not convert or above the fault ceilings (`AQI_CEILINGS`) count as
  *   missing; the newest reading of a pollutant decides, so an unrated newest
  *   one leaves the pollutant unrated.
+ * - A station with PM2.5 or PM10 rows (or, already folded, a PM key in
+ *   `excluded`) but no usable PM value gets no US AQI while its gases alone
+ *   read 100 or below; a higher gas index stands. A station with no PM rows
+ *   is rated on its gases, so a source that knows a PM sensor is in an
+ *   outage sends its station with `excluded.pm25` (or `pm10`) set.
  * - A row with `monitor: false` (a low-cost sensor) gets no US AQI; the
  *   pollutant views keep it, marked as a sensor.
  * Rows older than six hours are not shown.
@@ -312,12 +342,23 @@ export function createAirQualitySource(options = {}) {
   return {
     definitions: Object.freeze([...registry.values()]),
     getCoverage: (provider) => coverageByProvider.get(provider) ?? null,
-    async getSnapshot({ provider, ...request } = {}) {
+    async getSnapshot({ provider, onCoverage, ...request } = {}) {
       const entry = registry.get(provider);
       if (!entry) throw new Error(msg('Unknown air quality provider'));
-      const readings = await entry.source.getSnapshot(request);
+      let answered;
+      const readings = await entry.source.getSnapshot({
+        ...request,
+        onCoverage: (value) => {
+          answered = value;
+        },
+      });
       request.signal?.throwIfAborted();
-      coverageByProvider.set(provider, entry.source.getCoverage?.() ?? null);
+      const coverage =
+        answered !== undefined
+          ? answered
+          : (entry.source.getCoverage?.() ?? null);
+      coverageByProvider.set(provider, coverage);
+      onCoverage?.(coverage);
       return readings;
     },
   };

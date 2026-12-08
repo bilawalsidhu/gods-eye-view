@@ -15,6 +15,7 @@ import { createRendering } from './rendering.js';
 import { createLifecycle } from './lifecycle.js';
 import { LayerPanel, layerFeedState } from '../../ui/layerPanel.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import { until } from '../../testSupport/until.mjs';
 
 const BOSTON_ID = 'boston-bluebikes';
 const TORONTO_ID = 'toronto-bike-share';
@@ -62,7 +63,7 @@ function makeSource() {
           );
         });
       } else {
-        await new Promise((resolve) => setTimeout(resolve, 1));
+        await null;
       }
       signal?.throwIfAborted();
       if (source.dead.has(id)) throw new Error('GBFS HTTP 503');
@@ -175,16 +176,12 @@ function makeLiveLayer() {
       Object.assign(camera, place, { height });
       return parts.viewport.runProximityCheck();
     },
+    /** Enable, and wait for the cities it loads. */
     async enable() {
       parts.lifecycle.methods.enable(viewer);
-      await settle();
+      await state._enabling;
     },
   };
-}
-
-async function settle() {
-  for (let i = 0; i < 5; i += 1)
-    await new Promise((resolve) => setTimeout(resolve, 2));
 }
 
 test('entering a city paints the loading row, not "never"', async () => {
@@ -199,7 +196,6 @@ test('entering a city paints the loading row, not "never"', async () => {
   const liveAfter = layer.live();
   info.resolve();
   await entering;
-  await settle();
   assert.match(liveAfter, /syncing 1 city feeds/);
   assert.match(atEntry, /^loading \|/, 'the entry repaint reads loading');
   assert.doesNotMatch(atEntry, /never/);
@@ -208,9 +204,7 @@ test('re-entering a city with cached station info paints loading', async () => {
   const layer = makeLiveLayer();
   await layer.enable();
   await layer.moveTo(BOSTON);
-  await settle();
   await layer.moveTo(LONDON);
-  await settle();
   const status = deferred();
   layer.source.gates.set(`${BOSTON_ID}:status`, status);
   const entering = layer.moveTo(BOSTON);
@@ -220,7 +214,6 @@ test('re-entering a city with cached station info paints loading', async () => {
   const liveAfter = layer.live();
   status.resolve();
   await entering;
-  await settle();
   assert.match(liveAfter, /syncing 1 city feeds/);
   assert.match(atEntry, /^loading \|/, 'the entry repaint reads loading');
   assert.doesNotMatch(atEntry, /never/);
@@ -231,12 +224,10 @@ test('leaving a city mid-load does not leave the row on LOADING', async () => {
   layer.source.gates.set(`${BOSTON_ID}:info`, deferred());
   await layer.enable();
   const entering = layer.moveTo(BOSTON);
-  await settle();
-  assert.ok(layer.state._loadingOps > 0);
+  await until(() => layer.state._loadingOps > 0);
 
   await layer.moveTo(LONDON);
   await entering;
-  await settle();
   assert.equal(layer.state._loadingOps, 0);
   assert.match(layer.live(), /No bike share here yet/);
   assert.equal(layer.lastPainted(), layer.live());
@@ -248,13 +239,11 @@ test('a camera nudge during the first load still repaints the drawn stations', a
   layer.source.gates.set(`${BOSTON_ID}:status`, status);
   await layer.enable();
   const entering = layer.moveTo(BOSTON);
-  await settle();
-  assert.ok(layer.state._cityRuntime.has(BOSTON_ID), 'points are drawn');
+  await until(() => layer.state._cityRuntime.has(BOSTON_ID));
 
   await layer.moveTo(BOSTON_NUDGED);
   status.resolve();
   await entering;
-  await settle();
   assert.equal(layer.state._count, 1, 'one station on the map');
   assert.equal(layer.lastPainted(), layer.live());
 });
@@ -264,11 +253,9 @@ test('leaving a city whose load failed repaints the error away', async () => {
   layer.source.dead.add(BOSTON_ID);
   await layer.enable();
   await layer.moveTo(BOSTON);
-  await settle();
   assert.match(layer.lastPainted(), /GBFS fetch error/i);
 
   await layer.moveTo(LONDON);
-  await settle();
   assert.match(layer.live(), /No bike share here yet/);
   assert.equal(layer.lastPainted(), layer.live());
 });
@@ -278,11 +265,9 @@ test('leaving the failed city of two repaints DEGRADED away', async () => {
   layer.source.dead.add(BUFFALO_ID);
   await layer.enable();
   await layer.moveTo(BETWEEN);
-  await settle();
   assert.match(layer.lastPainted(), /^degraded/);
 
   await layer.moveTo(TORONTO_ONLY);
-  await settle();
   assert.doesNotMatch(layer.live(), /^degraded/);
   assert.equal(layer.lastPainted(), layer.live());
 });
@@ -320,7 +305,6 @@ test('a city in range, loading, failed or a disabled layer gets no prompt', asyn
   assert.equal(layer.stats().status, undefined, 'loading');
   info.resolve();
   await entering;
-  await settle();
   assert.equal(layer.stats().status, undefined, 'loaded');
 
   // Left mid-load: range is empty, but the aborted load still owns the row.
@@ -328,7 +312,7 @@ test('a city in range, loading, failed or a disabled layer gets no prompt', asyn
   leaving.source.gates.set(`${BOSTON_ID}:info`, deferred());
   await leaving.enable();
   const loading = leaving.moveTo(BOSTON);
-  await settle();
+  await until(() => leaving.state._loadingOps > 0);
   const left = leaving.moveTo(LONDON);
   assert.equal(leaving.state._activeCityIds.size, 0);
   assert.equal(leaving.stats().loading, true);
@@ -339,7 +323,6 @@ test('a city in range, loading, failed or a disabled layer gets no prompt', asyn
   failed.source.dead.add(BOSTON_ID);
   await failed.enable();
   await failed.moveTo(BOSTON);
-  await settle();
   assert.equal(failed.stats().status, undefined, 'failed');
   assert.equal(failed.stats().error, 'GBFS fetch error');
 });
@@ -349,7 +332,6 @@ test('leaving every system behind drops the date of the data it drew', async () 
     const layer = makeLiveLayer();
     await layer.enable();
     await layer.moveTo(BOSTON);
-    await settle();
     assert.ok(layer.stats().lastUpdate, 'Boston is dated');
 
     await layer.moveTo(LONDON, height);

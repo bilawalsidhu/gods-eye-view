@@ -4,6 +4,7 @@ import { createCameraFraming } from './cameraFraming.js';
 import { createCredits } from './credits.js';
 import { creditFromMarkup } from '../../render/creditMarkup.js';
 import { createSelection } from './selection.js';
+import { createCityMarkers } from './cityMarkers.js';
 import { createViewerHost, KEEP_OPEN_PHOTO } from './viewerHost.js';
 import {
   createPhotoHistory,
@@ -19,6 +20,7 @@ import { worldTimeFor } from '../../time/worldClock.js';
 import { decodeParams, encodeParams } from './params.js';
 import {
   composeUIState,
+  coverageTooHigh,
   keyAlternatives,
   summarizeCoverage,
 } from './uiState.js';
@@ -28,7 +30,7 @@ import { toLonLatH } from '../../geo/index.js';
 import { findCamera, findQuery } from '../../render/rendererOf.js';
 import { isPickedWorldPosition } from '../../data/scenePick.js';
 import { createGroundClick, groundClickHeightOk } from './groundClick.js';
-import { msg, t, translateKnown } from '../../i18n/index.js';
+import { msg, t, tn, translateKnown } from '../../i18n/index.js';
 import {
   AIM_AT_GROUND_MESSAGE,
   keyStatusLabel,
@@ -85,6 +87,13 @@ export function createStreetLevelLayer({
       entry.instance.clearSequence?.();
   };
   parts.selection = createSelection(context);
+  parts.cityMarkers = createCityMarkers({
+    state,
+    flyTo: (fly) => parts.framing.runFlight(fly),
+    // Above every lit source's zoom ceiling, city dots show where its imagery is.
+    linesHidden: () => coverageTooHigh(providerSnapshots()),
+    groundHeight: () => groundUnderCamera(state.viewer),
+  });
   parts.openAtGround = createGroundClick({
     state,
     openNearest: (point, options) => layer.openNearest(point, options),
@@ -111,6 +120,9 @@ export function createStreetLevelLayer({
       }
       // The Data Layers row repaints its filters from the fresh state, but
       // not for a photo's pose: dragging a panorama poses every frame.
+      // The city dots follow the coverage as well as the camera: a source
+      // that settles without lines here brings them back.
+      if (state.enabled) parts.cityMarkers.update();
       const row = rowSignature(snapshot);
       if (row === lastRowSignature) return;
       lastRowSignature = row;
@@ -928,6 +940,7 @@ export function createStreetLevelLayer({
     const resolved = resolveFilter(filter, streetLevelTime());
     for (const entry of state.providers.values())
       entry.instance.setFilter(resolved);
+    parts.cityMarkers.resetProbes();
     notify();
   }
 
@@ -969,6 +982,8 @@ export function createStreetLevelLayer({
         requiresKeyId: entry.def.requiresKeyId || null,
         loading: stats.loading === true,
         count: stats.count || 0,
+        loadedAt: Number.isFinite(stats.loadedAt) ? stats.loadedAt : null,
+        tooHigh: stats.tooHigh === true,
         ...(includeRecordRevision && { drawnVersion: stats.drawnVersion ?? 0 }),
         hint: hintFor(entry, stats),
         color: entry.def.colors.coverage,
@@ -1123,6 +1138,7 @@ export function createStreetLevelLayer({
       parts.selection.install(viewer);
       for (const entry of activeEntries()) activate(entry);
       watchCamera(viewer);
+      parts.cityMarkers.attach(viewer);
       remeasureGround();
       notify();
     },
@@ -1134,6 +1150,7 @@ export function createStreetLevelLayer({
       abortNearest();
       removeCameraListener?.();
       removeCameraListener = null;
+      parts.cityMarkers.detach();
       cancelGroundRetry();
       parts.viewerHost.unmount();
       parts.photos.clear();
@@ -1155,6 +1172,7 @@ export function createStreetLevelLayer({
       for (const entry of state.providers.values())
         entry.instance.destroy(viewer);
       parts.marker.destroy(viewer);
+      parts.cityMarkers.destroy();
       parts.framing.attachNavigation(null);
       unsubscribeMapStack?.();
       unsubscribeMapStack = null;
@@ -1169,14 +1187,30 @@ export function createStreetLevelLayer({
       const snapshots = providerSnapshots(true);
       const coverage = summarizeCoverage(snapshots);
       const keyLabel = keyStatusLabel(coverage);
+      const shownCities = state.enabled ? parts.cityMarkers.shownCount() : null;
       let loadingLabel = '';
       if (keyLabel) loadingLabel = keyLabel;
       else if (coverage.loading) loadingLabel = msg('loading coverage...');
-      else if (coverage.hint && state.enabled) loadingLabel = coverage.hint;
+      else if (coverage.hint && state.enabled) {
+        loadingLabel = shownCities
+          ? tn(
+              shownCities,
+              '{count} city with street-level imagery — click it to fly in',
+              '{count} cities with street-level imagery — click one to fly in',
+            )
+          : coverage.hint;
+      }
       return {
         source: layer.source,
-        count: coverage.count,
+        // From orbit no line draws; the marked cities are what it shows.
+        count: shownCities ?? (coverage.count || 0),
+        // What the count is of while it counts the marked cities.
+        countNoun: shownCities ? t('Cities') : null,
+        // When a coverage read last finished, empty reads included.
+        loadedAt: coverage.loadedAt,
         recordsRevision: [
+          shownCities ?? 0,
+          parts.cityMarkers.revision(),
           parts.photos.revision,
           ...snapshots
             .filter((p) => p.on)
@@ -1418,6 +1452,10 @@ export function createStreetLevelLayer({
     },
     /** Inspector can list the visible portion of drawn coverage as well as photos. */
     getViewRecords(maxCount, area) {
+      // From orbit no line draws: on the coverage read the marked cities stand
+      // in, all of them, so Context lists those in view and the nearest beyond.
+      const cities = area ? layer.getCities() : null;
+      if (cities) return cities.slice(0, maxCount);
       return area?.rect
         ? layer
             .getRecordsNear(area.center, Infinity, area.rect, {
@@ -1437,7 +1475,8 @@ export function createStreetLevelLayer({
     getContextRecord(id) {
       if (state.enabled && acceptedPhoto()?.id === id)
         return parts.photos.get(id);
-      return undefined;
+      // A marked city listed in Context opens as a place to fly into.
+      return state.enabled ? parts.cityMarkers.contextRecord(id) : undefined;
     },
     /** A remembered photo by its id (`<providerId>:<imageId>`), or null. */
     photo(id) {
@@ -1590,9 +1629,32 @@ export function createStreetLevelLayer({
       return rowControlsPresenter?.() ?? null;
     },
 
-    /** Stop a sequence playing in the open photo, leaving the photo open. */
+    ...parts.cityMarkers.layerMethods(() => state.enabled),
+
     stopPlayback() {
       if (state.street.open) parts.viewerHost.stopPlayback();
+    },
+
+    stepPhoto(delta) {
+      return state.street.open
+        ? parts.viewerHost.step(delta)
+        : Promise.resolve(false);
+    },
+
+    togglePlayback() {
+      return state.street.open ? parts.viewerHost.togglePlayback() : false;
+    },
+
+    canStep(delta) {
+      return state.street.open && parts.viewerHost.canStep(delta);
+    },
+    /** Whether the open photo's own viewer steps and plays (Mapillary). */
+    canPlay() {
+      return state.street.open && parts.viewerHost.canPlay();
+    },
+
+    isPlaying() {
+      return state.street.open && parts.viewerHost.isPlaying();
     },
   };
   return layer;

@@ -29,7 +29,7 @@ export const WORLD_OVERLAY_OCCLUDER_SELECTORS = Object.freeze([
   '#command-dock',
   '#gev-omnibar',
   '#gev-spotlight-pill',
-  '.gev-globe-timeline',
+  '#world-timeline',
   '#corner-actions',
   '#key-setup-chip',
   '#global-loading-status',

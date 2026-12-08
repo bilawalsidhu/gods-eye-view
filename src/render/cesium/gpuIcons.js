@@ -35,9 +35,10 @@
  * a texture of its own, and its row draws the frame that shows its subject
  * from the eye (`data/viewSheet.js`), lying flat on the ground along its
  * course. Until the sheet is registered and loaded, and if it cannot load,
- * the row draws the view's `fallback` image along its course (nothing
- * without one). A set draws views from one sheet; a view of another is
- * refused.
+ * the row draws the view's `fallback` image along its course (upright with
+ * `upright`; nothing without one). A set draws views from at most two
+ * sheets (`MAX_SET_SHEETS`), each in its own texture, in colour where it
+ * says `colour`; a view of a third is refused.
  *
  * Choices the contract leaves open, taken conservatively:
  * - `horizonCull` judges each row no lower than `ICON_CULL_HEIGHT_M` above
@@ -63,7 +64,9 @@ import {
   ICON_RECEDES,
   ICON_ROTATES,
   ICON_TINT_TO_MODEL,
+  ICON_UPRIGHT_FALLBACK,
   ICON_VIEWS,
+  ICON_VIEWS_SECOND,
 } from '../../data/iconSet.js';
 import { wallClockSeconds } from '../../data/iconTrueSize.js';
 import {
@@ -101,6 +104,9 @@ export function gpuIconCapabilities(scene) {
     ? [...GPU_ICON_CAPABILITIES]
     : [...GPU_ICON_CAPABILITIES, 'viewSheets', 'iconTrueSize'];
 }
+
+/** View sheets one GPU icon set draws from. */
+export const MAX_SET_SHEETS = 2;
 
 /** Whether a subject's block of frames, from its first cell, is in `layout`. */
 export const blockFits = (first, layout) =>
@@ -154,18 +160,137 @@ function motionOf(item) {
   };
 }
 
-/** Whether two plain records hold the same values, nested ones included. */
-function sameFields(a, b) {
+/** Whether two `motionOf`s write the same segment. */
+const sameMotion = (a, b) => Boolean(a) && sameValue(a, b);
+
+/** Whether a value is an array or a typed array, read by value. */
+const listLike = (value) =>
+  Array.isArray(value) ||
+  (ArrayBuffer.isView(value) && !(value instanceof DataView));
+
+/** Whether a value is a plain object (not an array, a blob, a canvas). */
+function plainObject(value) {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Whether two values are the same: arrays and plain objects by value,
+ * anything else (a blob, a canvas) as the one object. Allocates nothing.
+ */
+function sameValue(a, b) {
   if (a === b) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  const keys = Object.keys(a);
-  if (keys.length !== Object.keys(b).length) return false;
-  for (const key of keys) if (!sameFields(a[key], b[key])) return false;
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== 'object' ||
+    typeof b !== 'object'
+  )
+    return false;
+  if (listLike(a)) {
+    if (!listLike(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+    return true;
+  }
+  if (listLike(b) || !plainObject(a) || !plainObject(b)) return false;
+  let keys = 0;
+  for (const key in a) {
+    if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key])) return false;
+    keys++;
+  }
+  for (const key in b) if (Object.hasOwn(b, key)) keys--;
+  return keys === 0;
+}
+
+/**
+ * A value as it is now: arrays and plain objects copied (kept as they are
+ * when frozen through, as a layer's shared constants are, so they compare
+ * as the one object), anything else as itself.
+ */
+function copyValue(value) {
+  if (value === null || typeof value !== 'object') return value;
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return value.slice();
+  const array = Array.isArray(value);
+  if (!array && !plainObject(value)) return value;
+  if (frozenThrough(value)) return value;
+  if (array) return value.map(copyValue);
+  const out = {};
+  for (const key of Object.keys(value)) out[key] = copyValue(value[key]);
+  return out;
+}
+
+/** Whether a value and every array and plain object in it are frozen. */
+function frozenThrough(value) {
+  if (value === null || typeof value !== 'object') return true;
+  if (!Array.isArray(value) && !plainObject(value)) return true;
+  if (!Object.isFrozen(value)) return false;
+  for (const key of Object.keys(value))
+    if (!frozenThrough(value[key])) return false;
   return true;
 }
 
-/** Whether two `motionOf`s write the same segment. */
-const sameMotion = (a, b) => Boolean(a) && sameFields(a, b);
+/**
+ * What a row's look is written from: every field of an item a write reads
+ * but where it is and how it moves (`pos`, `course`, `motion`,
+ * `courseGlide`), whether it shows (`show`) and its focus, which every write
+ * writes. Copies, so an item changed in place is seen as changed.
+ */
+function lookOf(item) {
+  return {
+    image: copyValue(item.image),
+    imageLod: copyValue(item.imageLod),
+    size: copyValue(item.size),
+    scale: item.scale,
+    alpha: item.alpha,
+    color: copyValue(item.color),
+    scaleByDistance: copyValue(item.scaleByDistance),
+    rotationMode: item.rotationMode,
+    rotation: item.rotation,
+    alignedAxis: copyValue(item.alignedAxis),
+    pickProxy: copyValue(item.pickProxy),
+    disableDepthTest: item.disableDepthTest,
+    trueSizeM: item.trueSizeM,
+    dissolve: copyValue(item.dissolve),
+    tintToModel: item.tintToModel,
+    alignGroundPlane: item.alignGroundPlane,
+    pixelOffset: copyValue(item.pixelOffset),
+    offsetScalesByDistance: item.offsetScalesByDistance,
+    anchor: item.anchor,
+    fadeByDistance: copyValue(item.fadeByDistance),
+    displayRange: copyValue(item.displayRange),
+    height: item.height,
+  };
+}
+
+/** Whether an item would write the look a row was written with (`lookOf`). */
+function sameLook(look, item) {
+  return (
+    look !== undefined &&
+    look.scale === item.scale &&
+    look.alpha === item.alpha &&
+    look.rotationMode === item.rotationMode &&
+    look.rotation === item.rotation &&
+    look.disableDepthTest === item.disableDepthTest &&
+    look.trueSizeM === item.trueSizeM &&
+    look.tintToModel === item.tintToModel &&
+    look.alignGroundPlane === item.alignGroundPlane &&
+    look.anchor === item.anchor &&
+    look.offsetScalesByDistance === item.offsetScalesByDistance &&
+    look.height === item.height &&
+    sameValue(look.image, item.image) &&
+    sameValue(look.imageLod, item.imageLod) &&
+    sameValue(look.size, item.size) &&
+    sameValue(look.color, item.color) &&
+    sameValue(look.scaleByDistance, item.scaleByDistance) &&
+    sameValue(look.alignedAxis, item.alignedAxis) &&
+    sameValue(look.pickProxy, item.pickProxy) &&
+    sameValue(look.dissolve, item.dissolve) &&
+    sameValue(look.pixelOffset, item.pixelOffset) &&
+    sameValue(look.fadeByDistance, item.fadeByDistance) &&
+    sameValue(look.displayRange, item.displayRange)
+  );
+}
 
 /** SVG URLs' own raster sizes (px; null: none given), as parsed. */
 const svgSizes = new Map();
@@ -271,10 +396,12 @@ export function createGpuIcons({
   function check(items, spec = {}, record = null) {
     // Atlas slots these items would take anew: they must all fit.
     const fresh = new Set();
-    // The one sheet the set draws views from: its record's, else the first
-    // of these items'.
-    let sheet = record?.views ?? null;
+    // The sheets the set draws views from: its record's, then these items'
+    // in turn, at most MAX_SET_SHEETS.
+    let sheets = record?.sheets ?? null;
     for (const item of items) {
+      // A row's look as written was checked when it was written.
+      if (record?.gpu?.drawsLook(item)) continue;
       const refuse = (what) => {
         throw new Error(`the Cesium renderer's GPU icons have no ${what}`);
       };
@@ -294,11 +421,13 @@ export function createGpuIcons({
         if (item.rotationMode !== 'course')
           refuse("views but along a course (rotationMode: 'course')");
         if (item.imageLod) refuse('imageLod for a view');
-        sheet ??= item.image.views;
-        if (item.image.views !== sheet)
-          refuse(
-            `views from two sheets in a set (${sheet}, ${item.image.views})`,
-          );
+        if (!sheets?.includes(item.image.views)) {
+          if ((sheets?.length ?? 0) >= MAX_SET_SHEETS)
+            refuse(
+              `views from more than ${MAX_SET_SHEETS} sheets in a set (${[...sheets, item.image.views].join(', ')})`,
+            );
+          sheets = [...(sheets ?? []), item.image.views];
+        }
       }
       if (item.offsetScalesByDistance && nonZero(item.pixelOffset))
         refuse('pixel offsets scaled by distance');
@@ -376,11 +505,17 @@ export function createGpuIcons({
         clockTime(frameState, new Cesium.JulianDate()),
       requestRender: () => requestRender(`icons:${spec.id}`),
       cull: () => spec.horizonCull === true,
+      positionBoundsPaddingPx: () => spec.positionBoundsPaddingPx,
       recede: () => spec.recede,
       translucent: () => spec.blend === 'translucent',
       blend: () => spec.blend,
       drawOrder: () => spec.drawOrder ?? 0,
-      views: () => (record.views ? (viewsOf(record.views) ?? null) : null),
+      // The set's sheets by index: the first a view drew from, then the
+      // second.
+      views: (index) => {
+        const id = record.sheets?.[index];
+        return id === undefined ? null : (viewsOf(id) ?? null);
+      },
       // Picked as the draw port's other items are: `{set, id, meta}` as
       // the item now is, hidden row by row for drill picks.
       pickObject: (id, _set, primitive) => ({
@@ -402,6 +537,11 @@ export function createGpuIcons({
     let clustered = new Set();
     // What each row's segment was last written from, by id.
     const written = new Map();
+    // What each row's look was last written from, by id.
+    const looks = new Map();
+    // The items `check` just found drawing their row's look, by id, until the
+    // write that follows it: that write need not compare them again.
+    const confirmed = new Map();
     // The ids of the last columns, while no other write came after them.
     let columnIds = null;
     // Written in full on the first write.
@@ -471,15 +611,34 @@ export function createGpuIcons({
      * (a column change of neither position nor course) its segment and
      * course easing are kept as they are.
      */
-    function writeRow(item, { motion = true } = {}) {
+    function writeRow(item, { motion = true, look = false } = {}) {
       let row = set.row(item.id);
       const added = row < 0;
+      // A row whose look is as written (a seek replanning every vessel, a
+      // fleet moving on) writes only where it is, how it moves, whether it
+      // shows and its focus; `look` writes it all.
+      const same =
+        !added &&
+        !look &&
+        (confirmed.get(item.id) === item || sameLook(looks.get(item.id), item));
+      if (same) {
+        set.setFocus(row, item.focus ?? 1);
+        writeShown(row, item);
+        writeSegment(row, item, false, motion);
+        writeGround(row, item);
+        return;
+      }
+      looks.set(item.id, lookOf(item));
       if (added) row = set.add(item.id);
       const [width = 0, height = 0] = item.size ?? [];
       const view = isViewRef(item.image);
+      let second = false;
       if (view) {
         // First sheet cell and the atlas slot used until the sheet is ready.
-        record.views ??= item.image.views;
+        record.sheets ??= [];
+        let index = record.sheets.indexOf(item.image.views);
+        if (index < 0) index = record.sheets.push(item.image.views) - 1;
+        second = index === 1;
         const fallback =
           item.image.fallback === undefined
             ? -1
@@ -497,6 +656,12 @@ export function createGpuIcons({
         );
       }
       set.setFlag(row, ICON_VIEWS, view);
+      set.setFlag(row, ICON_VIEWS_SECOND, second);
+      set.setFlag(
+        row,
+        ICON_UPRIGHT_FALLBACK,
+        view && item.image.upright === true,
+      );
       set.setSize(row, width, height);
       set.setScale(row, item.scale ?? 1);
       set.setAlpha(row, item.alpha ?? 1);
@@ -530,16 +695,20 @@ export function createGpuIcons({
             (item.alignGroundPlane ? ICON_GROUND_PLANE : 0),
         );
       }
-      // An empty range shows it nowhere.
+      writeShown(row, item);
+      writeExtras(row, item);
+      writeSegment(row, item, added, motion);
+      writeGround(row, item);
+    }
+
+    /** Whether a row shows: an empty range shows it nowhere. */
+    function writeShown(row, item) {
       set.setShown(
         row,
         item.show !== false &&
           displayable(item.displayRange) &&
           !clustered.has(item.id),
       );
-      writeExtras(row, item);
-      writeSegment(row, item, added, motion);
-      writeGround(row, item);
     }
 
     /** A row's offset, anchor, rotation, fade and display range. */
@@ -736,15 +905,18 @@ export function createGpuIcons({
     /** Bring the rows in line with every item. */
     function sync() {
       fresh = false;
+      confirmed.clear();
       columnIds = null;
       // Every row is written anew.
       movingUntil = -Infinity;
       written.clear();
+      looks.clear();
       for (let row = set.count - 1; row >= 0; row--) {
         const id = set.idAt(row);
         if (!record.items.has(id)) {
           set.remove(id);
           written.delete(id);
+          looks.delete(id);
         }
       }
       for (const item of record.items.values()) writeRow(item);
@@ -754,11 +926,24 @@ export function createGpuIcons({
       host,
       set,
       sync,
+      /** Whether an item would write the look its row was written with. */
+      drawsLook(item) {
+        if (sameLook(looks.get(item.id), item)) {
+          confirmed.set(item.id, item);
+          return true;
+        }
+        confirmed.delete(item.id);
+        return false;
+      },
       /** Rows for these items, already in the record's. */
       write(items) {
-        if (fresh) return sync();
-        columnIds = null;
-        for (const item of items) writeRow(record.items.get(item.id) ?? item);
+        try {
+          if (fresh) return sync();
+          columnIds = null;
+          for (const item of items) writeRow(record.items.get(item.id) ?? item);
+        } finally {
+          confirmed.clear();
+        }
       },
       /** Rows of items gone from the record's. */
       drop(ids) {
@@ -767,6 +952,7 @@ export function createGpuIcons({
         for (const id of ids) {
           set.remove(id);
           written.delete(id);
+          looks.delete(id);
         }
         if (record.items.size === 0) movingUntil = -Infinity;
       },
@@ -776,6 +962,7 @@ export function createGpuIcons({
        * not in `ids` removed.
        */
       columns(columns) {
+        confirmed.clear();
         if (fresh) sync();
         const ids = columns.ids.map(String);
         const n = ids.length;
@@ -790,6 +977,7 @@ export function createGpuIcons({
               record.items.delete(id);
               set.remove(id);
               written.delete(id);
+              looks.delete(id);
             }
         }
         const runs =
@@ -847,7 +1035,7 @@ export function createGpuIcons({
           )
             drawing.push(item);
         if (fresh) return sync();
-        for (const item of drawing) writeRow(item);
+        for (const item of drawing) writeRow(item, { look: true });
       },
       /**
        * After a frame: sample the ground under clamped rows' segment ends,
@@ -979,11 +1167,14 @@ export function createGpuIcons({
       },
       /** The images shown rows draw: `failed`, `loading` or `settled`. */
       imageState() {
-        const views = host.viewsState();
+        const firstViews = host.viewsState(0);
+        const secondViews = host.viewsState(1);
         let loading = false;
         for (let row = 0; row < set.count; row++) {
           if (!set.shown(row)) continue;
           if (set.flags(row) & ICON_VIEWS) {
+            const views =
+              set.flags(row) & ICON_VIEWS_SECOND ? secondViews : firstViews;
             // A view row waits on its sheet. Once it fails, the fallback decides.
             if (views === 'ready') continue;
             if (views === 'loading') {

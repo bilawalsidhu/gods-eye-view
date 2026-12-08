@@ -449,3 +449,36 @@ test('the stub keeps a set’s `recede` as given and as changed', () => {
   assert.equal(r.testing.setRecord('m').spec.recede, null);
   r.destroy();
 });
+
+test('an icon set draws views from at most two sheets: a write naming a third changes nothing', () => {
+  const r = createStubRenderer({ capabilities: ['viewSheets'] });
+  const sheet = (image, extra = {}) => ({
+    image,
+    cellPx: 16,
+    columns: 4,
+    rows: 2,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+    ...extra,
+  });
+  r.draw.views('grey', sheet('grey.webp'));
+  r.draw.views('colour', sheet('colour.webp', { colour: true }));
+  r.draw.views('third', sheet('third.webp'));
+  const set = r.draw.icons({ id: 'views' });
+  const view = (id, views, extra = {}) => ({
+    id,
+    pos: { lon: 0, lat: 0 },
+    image: { views, first: 0, fallback: 'own.png', ...extra },
+    rotationMode: 'course',
+  });
+  set.set([view('a', 'grey'), view('b', 'colour', { upright: true })]);
+  assert.throws(() => set.upsert([view('c', 'third')]), /more than 2 sheets/);
+  assert.throws(
+    () => set.set([view('a', 'grey'), view('c', 'third')]),
+    /more than 2 sheets/,
+  );
+  assert.deepEqual([...r.testing.setRecord('views').items.keys()], ['a', 'b']);
+  set.upsert([view('c', 'colour')]);
+  assert.equal(r.testing.setRecord('views').items.size, 3);
+  r.destroy();
+});

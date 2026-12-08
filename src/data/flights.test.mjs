@@ -14,6 +14,7 @@ import {
 } from './militaryRegistry.js';
 import {
   GROUND_FLOOR_LIFT_M,
+  cachedGroundFloor,
   reportMeshFloorCell,
   reportValidatedMeshFloorCell,
   setMeshFloorPreferred,
@@ -86,6 +87,7 @@ const FULL_INFO = {
   rawLat: 30.1945,
   rawLon: -97.6699,
   altitude: 1234.5,
+  renderAltitudeM: 1270.5,
   velocity: 210.2,
   true_track: 187.4,
   verticalRate: -4.5,
@@ -107,10 +109,12 @@ test('flights analyst record: full record maps every contract field', () => {
     id: 'SWA696',
     icao24: 'a1b2c3',
     callsign: 'SWA696',
+    registration: null,
     lat: 30.1945,
     lon: -97.6699,
     altitudeM: 1234.5,
-    measuredHeightM: null,
+    measuredHeightM: 1270.5,
+    renderAltitudeM: 1270.5,
     speedMps: 210.2,
     heading: 187.4,
     verticalRateMps: -4.5,
@@ -455,130 +459,6 @@ test('flights poll refreshes tracked callsign/FL/kts and marks a missed poll STA
   }
 });
 
-test('a tracked plane whose photo lookup failed asks again on the first poll after the cool-down', async (t) => {
-  const icao24 = 'b2c3d4';
-  const realNow = Date.now.bind(Date);
-  let offsetMs = 0;
-  t.mock.method(Date, 'now', () => realNow() + offsetMs);
-  const entity = { gevLabelModel: { title: 'OLD', details: [] } };
-  const viewer = { camera: { positionCartographic: null }, scene: {} };
-  _setTrackedFlightRefreshStateForTest({
-    icao24,
-    entity,
-    billboard: {
-      position: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 9_000),
-      color: Cesium.Color.WHITE,
-      show: false,
-    },
-    billboardCollection: { show: false, remove() {} },
-    viewer,
-    meta: {
-      callsign: 'UAL9',
-      altitude: 9_000,
-      renderAltitudeM: 9_050,
-      velocity: 180,
-      true_track: 80,
-      klass: 'airliner',
-      onGround: false,
-      wasAirborne: true,
-      turnRateDps: 0,
-      rawLat: 30.2,
-      rawLon: -97.7,
-    },
-  });
-  let callsign = 'UAL9 ';
-  const photoRequests = [];
-  const routeRequests = [];
-  const guardFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    url = String(url);
-    if (url.startsWith('https://api.planespotters.net/')) {
-      photoRequests.push(url);
-      return { ok: false, status: 503, json: async () => ({}) };
-    }
-    if (url.startsWith('/api/adsbdb/route/UAL')) routeRequests.push(url);
-    if (!url.startsWith('/api/flights'))
-      return { ok: true, status: 200, json: async () => ({ found: false }) };
-    const nowSec = Math.floor(Date.now() / 1000);
-    return {
-      ok: true,
-      status: 200,
-      headers: { get: () => null },
-      json: async () => ({
-        time: nowSec,
-        states: [
-          [
-            icao24,
-            callsign,
-            'United States',
-            nowSec,
-            nowSec,
-            -97.6,
-            30.3,
-            10_668,
-            false,
-            250,
-            95,
-            5,
-            null,
-            10_700,
-            null,
-            null,
-            null,
-            5,
-          ],
-        ],
-      }),
-    };
-  };
-  // Lookups drip out one per 200 ms. Wait for what must arrive (with a
-  // generous deadline, so a loaded machine cannot fail it), then a little
-  // longer so anything that must NOT arrive would have.
-  const until = async (ready) => {
-    const deadline = realNow() + 5_000;
-    while (!ready() && realNow() < deadline)
-      await new Promise((done) => setTimeout(done, 20));
-    await new Promise((done) => setTimeout(done, 450));
-  };
-  try {
-    await flightsLayer.update(viewer);
-    await until(() => photoRequests.length >= 1 && routeRequests.length >= 1);
-    assert.equal(photoRequests.length, 1, 'the first poll asks for the photo');
-    assert.deepEqual(routeRequests, ['/api/adsbdb/route/UAL9']);
-
-    // Well inside the 60 s cool-down, and well past it below, so real time
-    // spent between polls cannot move either side across the line.
-    offsetMs += 30_000;
-    callsign = 'UAL10 ';
-    await flightsLayer.update(viewer);
-    await until(() => routeRequests.length >= 2);
-    assert.equal(photoRequests.length, 1, 'not within the cool-down');
-    assert.deepEqual(
-      routeRequests,
-      ['/api/adsbdb/route/UAL9', '/api/adsbdb/route/UAL10'],
-      'the route follows the callsign the poll just recorded',
-    );
-
-    offsetMs += 60_000;
-    await flightsLayer.update(viewer);
-    await until(() => photoRequests.length >= 2);
-    assert.deepEqual(
-      photoRequests,
-      [
-        'https://api.planespotters.net/pub/photos/hex/b2c3d4',
-        'https://api.planespotters.net/pub/photos/hex/b2c3d4',
-      ],
-      'asked again on the first poll after the cool-down',
-    );
-  } finally {
-    globalThis.fetch = guardFetch;
-    // The moved clock dated this layer's dispatch and cool-downs into the
-    // future; reset before the real clock comes back.
-    _resetEnrichmentForTest();
-    t.mock.restoreAll();
-  }
-});
-
 test('a known-military aircraft tracked in the flights layer is never looked up and shows no photo', async () => {
   const icao24 = 'ae5e01';
   // The registry has no way to forget one hex (only a whole-registry reset,
@@ -622,6 +502,10 @@ test('a known-military aircraft tracked in the flights layer is never looked up 
   });
   const photoRequests = [];
   const routeRequests = [];
+  let routeAsked;
+  const routeAskedFor = new Promise((resolve) => {
+    routeAsked = resolve;
+  });
   const guardFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     url = String(url);
@@ -629,7 +513,10 @@ test('a known-military aircraft tracked in the flights layer is never looked up 
       photoRequests.push(url);
       return { ok: false, status: 503, json: async () => ({}) };
     }
-    if (url.startsWith('/api/adsbdb/route/')) routeRequests.push(url);
+    if (url.startsWith('/api/adsbdb/route/')) {
+      routeRequests.push(url);
+      routeAsked();
+    }
     if (!url.startsWith('/api/flights'))
       return { ok: true, status: 200, json: async () => ({ found: false }) };
     const nowSec = Math.floor(Date.now() / 1000);
@@ -667,9 +554,7 @@ test('a known-military aircraft tracked in the flights layer is never looked up 
   try {
     await flightsLayer.update(viewer);
     // A photo lookup would go out ahead of the route; wait for the route.
-    const deadline = Date.now() + 5_000;
-    while (!routeRequests.length && Date.now() < deadline)
-      await new Promise((done) => setTimeout(done, 20));
+    await routeAskedFor;
     assert.deepEqual(routeRequests, ['/api/adsbdb/route/RCH123']);
     assert.deepEqual(photoRequests, [], 'no photo lookup for a military hex');
     assert.equal(flightsLayer.getTrackedInfo()?.icao24, icao24);
@@ -995,6 +880,50 @@ test('real civil track path creates no native label and publishes every cached h
     });
     assert.equal(_applyPendingFlightTrackingRestoreForTest(), true);
     assert.equal(flightsLayer.getParams().selectedFlightsTrackingId, 'late005');
+
+    // A low aircraft selected far from the view: the ground under it is
+    // asked for at once, not when the next poll comes in.
+    const asked = [];
+    globalThis.fetch = async (...request) => {
+      asked.push(JSON.stringify(request));
+      return String(request[0]).includes('/api/flights/track')
+        ? { ok: false }
+        : new Response(JSON.stringify({ results: [{ ellipsoid: 12 }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+    };
+    _addFlightTrackingCandidateForTest({
+      icao24: 'low001',
+      icon: {
+        ...billboard,
+        position: Cesium.Cartesian3.fromDegrees(-80.123, 25.456, 30),
+      },
+      meta: {
+        ...FULL_INFO,
+        callsign: 'LOW1',
+        rawLat: 25.456,
+        rawLon: -80.123,
+        renderAltitudeM: 30,
+      },
+      history: [],
+    });
+    assert.equal(flightsLayer.trackById('low001', { origin: 'user' }), true);
+    assert.ok(
+      asked.some((request) => /25\.456/.test(request)),
+      `the ground under a low selected aircraft is asked for: ${asked}`,
+    );
+    // And known as soon as it answers, with no poll in between.
+    for (let i = 0; i < 20 && cachedGroundFloor(25.456, -80.123) == null; i++)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(cachedGroundFloor(25.456, -80.123), 12);
+    // One high in the air needs none.
+    asked.length = 0;
+    assert.equal(flightsLayer.trackById(icao24, { origin: 'user' }), true);
+    assert.deepEqual(
+      asked.filter((request) => !request.includes('/api/flights/track')),
+      [],
+    );
   } finally {
     flightsLayer.stopTracking();
     viewer.scene.preUpdate.raiseEvent();

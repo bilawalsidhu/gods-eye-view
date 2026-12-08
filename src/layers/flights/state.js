@@ -78,6 +78,11 @@ export function createFlightState({ source, services }) {
 
   flightState._icons = null;
 
+  /** Ids of the simulated contacts (`isSimulated`) in the latest snapshot:
+   *  the layer's count leaves out those drawn. */
+
+  flightState._simulatedIds = new Set();
+
   /** Contacts whose latest poll put them on the ground. */
 
   flightState._grounded = new Set();
@@ -300,6 +305,11 @@ export function createFlightState({ source, services }) {
    *  ends where it is drawn rather than at the layer's display delay. */
 
   flightState._cachedDRPlaced = false;
+
+  /** Sibling of `_cachedDRPlaced`: whether that placement drew it past its
+   *  newest fix, so its trail runs whole to its newest report. */
+
+  flightState._cachedDRPlacedPast = false;
 
   flightState._drCourseHold = false;
 

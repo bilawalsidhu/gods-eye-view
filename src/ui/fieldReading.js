@@ -1,6 +1,10 @@
 import { t } from '../i18n/index.js';
 import { contextAgeText } from './contextTime.js';
-import { inspectorFeedLabel } from './layerRowState.js';
+import {
+  CONTEXT_EXEMPT,
+  inspectorFeedLabel,
+  presentLayerRow,
+} from './layerRowState.js';
 
 // Field layers have no item kind of their own, so no icon of their own.
 export const FIELD_ICONS = Object.freeze({
@@ -20,7 +24,9 @@ export const LEGEND_COLOR = /^#[0-9a-f]{3,8}$/i;
  * A field layer's reading at a point (`store.valueAt`), worded as the
  * Context panel shows it: `{value, detail, age}`, plus `{level, color}` for a
  * value in one of the layer's legend bands, `{short, measure}` when the layer
- * words it in short too, and `empty` for no value, or null
+ * words it in short too, `credit` for a source to credit beside the value,
+ * `offLegend` for a reading on another scale,
+ * and `empty` for no value (`…` while the layer is still asking), or null
  * for a layer that is not a field. A read that failed shows the layer's feed
  * state, never a value. With `omitOutsideCoverage`, a point the layer says is
  * outside its coverage (`outsideCoverage`) has no reading either.
@@ -41,9 +47,10 @@ export function fieldReading(
 ) {
   if (found === undefined) return null;
   if (omitOutsideCoverage && found?.outsideCoverage === true) return null;
-  // Still loading: no reading yet, which is not "no value".
-  if (found === null && layer.tone === 'loading')
-    return { value: '…', detail: '', age: '', empty: true };
+  // Still loading, or the layer still asking for this point (`pending`): no
+  // reading yet, which is not "no value".
+  if ((found === null && layer.tone === 'loading') || found?.pending === true)
+    return { value: '…', detail: '', age: '', empty: true, pending: true };
   if (
     found?.readFailed ||
     (found === null && ['unavailable', 'degraded'].includes(layer.tone))
@@ -68,9 +75,10 @@ export function fieldReading(
       ? { level: found.level, color: found.color }
       : {};
   // A band in short (`short`, "< 2%") and the name of what it measures
-  // (`measure`), for a place too narrow for the whole value.
+  // (`measure`), for a place too narrow for the whole value; the source the
+  // value must be credited to beside it (`credit`, 'open-meteo').
   const words = Object.fromEntries(
-    ['short', 'measure']
+    ['short', 'measure', 'credit']
       .filter(
         (key) => found?.value && typeof found[key] === 'string' && found[key],
       )
@@ -84,6 +92,38 @@ export function fieldReading(
       ? { tone: 'stale', toneText: inspectorFeedLabel('stale') }
       : {}),
     ...words,
+    ...(found?.value && found.offLegend === true && { offLegend: true }),
     ...(found?.value ? band : { empty: true }),
   };
+}
+
+/**
+ * Each field layer that is on, read at a point as a card's Conditions here
+ * reads it: the row, its feed state, what valueAt gave and its reading; a
+ * layer with no reading is left out.
+ */
+export function fieldReadingsAt(
+  store,
+  lat,
+  lon,
+  { ownLayer = '', omitOutsideCoverage = true } = {},
+) {
+  return store
+    .liveLayers()
+    .filter((row) => !CONTEXT_EXEMPT.includes(row.id) && row.id !== ownLayer)
+    .flatMap((row) => {
+      let found;
+      try {
+        found = store.valueAt(row.id, lat, lon);
+      } catch {
+        found = { readFailed: true };
+      }
+      const { tone } = presentLayerRow(row);
+      const layer = { id: row.id, tone, toneText: inspectorFeedLabel(tone) };
+      const reading = fieldReading(found, layer, {
+        emptyValue: t('No reading here'),
+        omitOutsideCoverage,
+      });
+      return reading ? [{ row, layer, found, reading }] : [];
+    });
 }

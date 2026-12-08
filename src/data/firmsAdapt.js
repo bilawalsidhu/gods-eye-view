@@ -35,6 +35,9 @@ export function adaptFirmsRecords(records) {
       lon,
       frp: finiteNumber(record.frp),
       confidence: normalizeConfidence(record.confidence),
+      confidenceIsNumeric:
+        hasCoordinateValue(record.confidence) &&
+        Number.isFinite(Number(record.confidence)),
       brightness: finiteNumber(record.brightness),
       night: record.daynight === 'N',
       acqMs: parseAcquisitionMs(record.acqDate, record.acqTime, acqCache),

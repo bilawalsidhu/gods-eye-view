@@ -53,6 +53,17 @@ function cardLink(record) {
   return record?.url || EMODNET_PAGE_URL;
 }
 
+/** Where a wreck's record comes from, both sources when it is in both. */
+export function shipwreckSourceLabel(record) {
+  return record.source === 'wikidata'
+    ? record.alsoIn === 'emodnet'
+      ? 'Wikidata · EMODnet'
+      : 'Wikidata'
+    : record.originator
+      ? `EMODnet (${record.originator})`
+      : 'EMODnet';
+}
+
 /**
  * Title and detail lines for one wreck card: deaths first, then when and
  * where, then the ship facts. Victims appear as a count only; free text that
@@ -102,15 +113,7 @@ export function describeShipwreck(record) {
   if (record.cargo)
     details.push(t('Cargo or finds: {value}', { value: record.cargo }));
   if (record.protected) details.push(t('Protected wreck'));
-  const sources =
-    record.source === 'wikidata'
-      ? record.alsoIn === 'emodnet'
-        ? 'Wikidata · EMODnet'
-        : 'Wikidata'
-      : record.originator
-        ? `EMODnet (${record.originator})`
-        : 'EMODnet';
-  details.push(t('Source: {value}', { value: sources }));
+  details.push(t('Source: {value}', { value: shipwreckSourceLabel(record) }));
   const link = cardLink(record);
   details.push(
     link === EMODNET_PAGE_URL

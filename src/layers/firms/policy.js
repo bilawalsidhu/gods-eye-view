@@ -98,8 +98,8 @@ export const HANDOFF_FADE = Object.freeze({ from: 2_500_000, to: 5_000_000 });
 
 /**
  * Trailing delay before a stale heatmap is rebuilt while one is already on
- * screen: a slider drag fires many filter changes, and a build plus PNG
- * encode costs a few hundred milliseconds. The first paint is immediate.
+ * screen: a slider drag fires many filter changes, and each would rebuild
+ * the raster. The first paint is immediate.
  */
 
 export const HEAT_REBUILD_MS = 150;

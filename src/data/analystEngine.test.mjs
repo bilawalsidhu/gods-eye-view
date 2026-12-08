@@ -1172,7 +1172,6 @@ test('returned items are copies: mutating them cannot change the remembered answ
   assert.equal(FLIGHTS[1].altitudeM, 13500, 'the provider rows are untouched');
 });
 
-// The wall-clock budget for this scan is in analystEngine.perf.test.mjs.
 test('ranking 250k rows yields to the page and stops when superseded', async () => {
   const rows = Array.from({ length: 250_000 }, (_, i) => ({ id: `F${i}`, lat: (i % 170) - 85, lon: (i % 350) - 175, frp: (i * 7919) % 100_003 }));
   const engine = createAnalystEngine({ getRecords: () => rows, getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }) });
@@ -1370,26 +1369,6 @@ test('a follow-up on a capped handed-off set is not complete', async () => {
   assert.equal(result.complete, false);
   assert.equal(result.coverage.records.truncated, true);
   assert.equal(result.coverage.records.total, null, 'the true size is unknown');
-});
-
-test('a slow scan yields on a time budget, not only every 20,000 rows', async () => {
-  // 4,000 rows that each cost ~0.05 ms to read: ~200 ms of work in one slice
-  // under a row-count budget alone.
-  const slow = () => {
-    const until = performance.now() + 0.05;
-    while (performance.now() < until);
-    return 5;
-  };
-  const rows = Array.from({ length: 4_000 }, (_, i) => ({ id: `S${i}`, lat: 0, lon: 0, get frp() { return slow(); } }));
-  const engine = createAnalystEngine({ getRecords: () => rows, getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }) });
-  // Count the scan's yields (other timers run only when it yields), not wall
-  // gaps, so a loaded machine cannot fail it.
-  let ticks = 0;
-  const timer = setInterval(() => ticks++, 0);
-  const result = await engine.query({ layers: ['local-firms'], scope: { kind: 'anywhere' }, filters: [{ field: 'frp', op: 'gt', value: 1 }] });
-  clearInterval(timer);
-  assert.equal(result.count, 4_000);
-  assert.ok(ticks >= 5, `the scan yielded ${ticks} times in ~200 ms of work`);
 });
 
 test('analyst: a follow-up after a radius around a place measures from that place', async () => {

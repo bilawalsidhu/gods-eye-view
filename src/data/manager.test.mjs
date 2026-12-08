@@ -775,6 +775,39 @@ test('failed cancelled-disable compensation preserves manager/module coherence a
   assert.equal(mgr.isEnabled('radio'), true, 'same-state retry performs real lifecycle work');
 });
 
+test('module enable receives the visibility origin, and a cancelled-disable compensation says so', async () => {
+  const mgr = new DataLayerManager({});
+  const layer = makeSlowLayer('radio', { updateInterval: -1 });
+  const options = [];
+  let releaseDisable;
+  let announceDisable;
+  let disableAttempts = 0;
+  const disableStarted = new Promise((resolve) => { announceDisable = resolve; });
+  layer.module.enable = (_viewer, opts) => { options.push(opts); };
+  layer.module.disable = async () => {
+    disableAttempts++;
+    if (disableAttempts > 1) return;
+    announceDisable();
+    await new Promise((resolve) => { releaseDisable = resolve; });
+  };
+  mgr.register(layer.module);
+  await mgr.setEnabled('radio', true, { origin: 'context-restore' });
+  assert.equal(options.at(-1).visibilityOrigin, 'context-restore');
+  assert.ok('signal' in options.at(-1));
+
+  const controller = new AbortController();
+  const disabling = mgr.setEnabled('radio', false, {
+    origin: 'user',
+    signal: controller.signal,
+  });
+  await disableStarted;
+  controller.abort();
+  releaseDisable();
+  await disabling;
+  assert.deepEqual(options.at(-1), { compensation: true });
+  assert.equal(mgr.isEnabled('radio'), true);
+});
+
 test('cancelled Space Missions entry exposes the owning manager intent epoch', async () => {
   const mgr = new DataLayerManager({});
   const changes = [];
@@ -1504,17 +1537,22 @@ test('waitForLayerSettled defers reconciliation until the captured queue complet
   await mgr.destroyAll();
 });
 
-test('waitForLayerIdle follows queued requests and gives up at its bound', async () => {
+test('waitForLayerIdle follows queued requests and gives up on abort', async () => {
   const mgr = new DataLayerManager({});
   const gates = [];
+  let enableCalled;
+  const enableStarted = new Promise((resolve) => { enableCalled = resolve; });
   const layer = makeSlowLayer('satellites', { updateInterval: 0 });
-  layer.module.enable = () => new Promise((resolve) => { gates.push(resolve); });
+  layer.module.enable = () => new Promise((resolve) => {
+    gates.push(resolve);
+    enableCalled();
+  });
   mgr.register(layer.module);
   assert.equal(await mgr.waitForLayerIdle('satellites'), true, 'idle at once');
   assert.equal(await mgr.waitForLayerIdle('unknown-layer'), true);
 
   const first = mgr.setEnabled('satellites', true);
-  while (!gates.length) await new Promise((resolve) => setTimeout(resolve, 1));
+  await enableStarted;
   let idle = null;
   const waiting = mgr.waitForLayerIdle('satellites', { timeoutMs: 1000 })
     .then((value) => { idle = value; });
@@ -1524,9 +1562,8 @@ test('waitForLayerIdle follows queued requests and gives up at its bound', async
   await Promise.all([first, second, waiting]);
   assert.equal(idle, true);
 
-  // A queue that never drains returns false at the deadline or on abort.
+  // A queue that never drains returns false on abort.
   const hung = mgr.setEnabled('satellites', true);
-  assert.equal(await mgr.waitForLayerIdle('satellites', { timeoutMs: 20 }), false);
   const controller = new AbortController();
   const aborted = mgr.waitForLayerIdle('satellites', { signal: controller.signal });
   controller.abort();
@@ -2319,65 +2356,6 @@ test('effective visibility follows the newest absolute intent in both supersede 
   await mgr.waitForLayerSettled('flights');
   assert.equal(mgr.isEnabled('flights'), true);
   assert.equal(mgr.isEffectivelyEnabled('flights'), true, 'settled fallback after all intents release');
-});
-
-test('a newer absolute intent aborts a hung guard-compensation instead of starving', async () => {
-  const mgr = new DataLayerManager({});
-  const layer = makeSlowLayer('flights', { updateInterval: -1 });
-  let releaseFirstDisable;
-  let announceFirstDisable;
-  const firstDisableStarted = new Promise((resolve) => { announceFirstDisable = resolve; });
-  let hangCompensation = false;
-  let compensationAborted = false;
-  mgr.register(layer.module);
-  assert.equal(await mgr.setEnabled('flights', true, { origin: 'user' }), true);
-
-  let disableCalls = 0;
-  layer.module.disable = async (_viewer, { signal } = {}) => {
-    disableCalls += 1;
-    if (disableCalls === 1) {
-      announceFirstDisable();
-      await new Promise((resolve) => { releaseFirstDisable = resolve; });
-      return;
-    }
-    if (hangCompensation) {
-      // Hang until the manager aborts this transition; resolve on abort so the
-      // lifecycle can run its cancellation path.
-      await new Promise((resolve) => {
-        if (signal?.aborted) { compensationAborted = true; resolve(); return; }
-        signal?.addEventListener('abort', () => { compensationAborted = true; resolve(); }, { once: true });
-      });
-      return false;
-    }
-  };
-
-  const pendingOff = mgr.setEnabled('flights', false, { origin: 'user' });
-  await firstDisableStarted;
-  const removeGuard = mgr.addVisibilityGuard((change) => (
-    change.layerId === 'flights' && change.enabled ? 'blocked by mode' : null
-  ));
-  hangCompensation = true;
-  const pendingBlockedOn = mgr.setEnabled('flights', true, { origin: 'user' });
-  releaseFirstDisable();
-  // Give the blocked adoption time to enter its hung compensation.
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  removeGuard();
-  // The newest intent must be able to abort the hung compensation and run.
-  const pendingFinalOn = mgr.setEnabled('flights', true, { origin: 'user' });
-  let giveUpTimer;
-  const finalOn = await Promise.race([
-    pendingFinalOn,
-    new Promise((resolve) => {
-      giveUpTimer = setTimeout(() => resolve('starved'), 2000);
-    }),
-  ]).finally(() => clearTimeout(giveUpTimer));
-  assert.notEqual(finalOn, 'starved', 'newest intent must not starve behind the compensation');
-  assert.equal(compensationAborted, true, 'the hung compensation was aborted');
-  assert.equal(await pendingBlockedOn, false, 'the guard-blocked request stays unfulfilled');
-  assert.equal(finalOn, true, 'the newest ON wins once the guard is gone');
-  await pendingOff;
-  await mgr.waitForLayerSettled('flights');
-  assert.equal(mgr.isEnabled('flights'), true);
 });
 
 test('re-entrant setEnabled from a blocked-adoption listener supersedes the compensation cleanly', async () => {

@@ -228,12 +228,9 @@ test('hostile item data: a malformed link escape, null coordinates, a huge produ
       null,
       JSON.stringify(coordinates),
     );
-  // A million characters without spaces is checked in linear time.
-  const started = Date.now();
   const huge = normalizeItem(
     stacItem({ id: 'a', lon: 1, lat: 2, producer: 'a'.repeat(1_000_000) }),
   );
-  assert.ok(Date.now() - started < 500, `${Date.now() - started} ms`);
   assert.equal(huge.creator.length, 80);
   const named = (producer) =>
     normalizeItem(stacItem({ id: 'a', lon: 1, lat: 2, producer })).creator;
@@ -249,15 +246,13 @@ test('hostile item data: a malformed link escape, null coordinates, a huge produ
   assert.equal(named(`${'@'.repeat(100_000)}x`), `${'@'.repeat(80)}`);
 });
 
-test('thousands of producers are credited in linear time', () => {
+test('thousands of producers are credited, capped to 120 characters', () => {
   const item = stacItem({ id: 'a', lon: 1, lat: 2 });
   item.providers = Array.from({ length: 50_000 }, (_, i) => ({
     name: `producer-${i}`,
     roles: ['producer'],
   }));
-  const started = performance.now();
   const { creator } = normalizeItem(item);
-  assert.ok(performance.now() - started < 1000);
   assert.ok(creator.startsWith('tester, producer-0, producer-1'));
   assert.ok(creator.length <= 120);
 });

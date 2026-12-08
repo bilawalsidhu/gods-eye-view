@@ -12,6 +12,8 @@ import {
   PICK_PREFIX,
   ZOOM_IN_HINT,
 } from './policy.js';
+import { createPanoramaxSource } from './source.js';
+import { probeCities } from '../../cityMarkers.js';
 import { validateProviders } from '../../registry.js';
 import { tileBounds, zoomForHeight } from '../../tileMath.js';
 import {
@@ -122,8 +124,11 @@ function fakeContext({ filter = { pano: 'all', sinceMs: null } } = {}) {
   };
 }
 
-function setup(sourceOptions, contextOptions) {
-  const source = fakeSource(sourceOptions);
+function setup(
+  sourceOptions,
+  contextOptions,
+  { source = fakeSource(sourceOptions) } = {},
+) {
   const loads = [];
   const definition = createPanoramaxProvider({
     source,
@@ -142,6 +147,10 @@ function setup(sourceOptions, contextOptions) {
   actions.instance = instance;
   return { definition, instance, source, actions, loads };
 }
+
+/** A provider over the real source, its requests answered by fetchImpl. */
+const withFetch = (fetchImpl) =>
+  setup(undefined, undefined, { source: createPanoramaxSource({ fetchImpl }) });
 
 test('Panoramax registers keyless and off by default, with both filters and its own wording', () => {
   const { definition } = setup();
@@ -596,7 +605,8 @@ test('cones re-centred into tiles already read do not read them again', async (t
   // Back to the start: its tiles are kept.
   await env.instance.viewer.open('long-0');
   assert.ok(await until(() => !env.instance.sequenceStats().loading));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The fake source answers at once: a turn drains any read it set off.
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(env.source.calls.tiles.length, asked);
   assert.ok(env.instance.sequenceStats().images > 0);
 });
@@ -611,7 +621,8 @@ test('› within the tiles the cones came from reloads nothing', async (t) => {
   const asked = env.source.calls.tiles.length;
   env.next.fire('click');
   assert.ok(await until(() => env.poses.at(-1) === 's-1'));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The fake source answers at once: a turn drains any read it set off.
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(env.source.calls.tiles.length, asked);
 });
 
@@ -902,7 +913,8 @@ test('a coverage tile decoded a moment ago is not fetched again; switched off, t
   env.viewer.view.height = 900;
   env.instance.activate(env.viewer);
   assert.ok(await until(() => env.instance.coverageStats().count === 1));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The fake source answers at once: a turn drains any read it set off.
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(asked.length, withZ13, 'nothing fetched again');
   assert.ok(z14 > 0);
   // Off and on: the memory went back, so the tile is fetched again.
@@ -941,11 +953,14 @@ test('a re-centre while the cones still load does not inherit the aborted load�
   });
   hold = {};
   hold.promise = new Promise((resolve) => (hold.release = resolve));
+  const before = env.source.calls.tiles.length;
   const loading = env.instance.selectSequence('long');
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  // The first load is asking for its home tile, which is held.
+  assert.ok(await until(() => env.source.calls.tiles.length > before));
+  const held = env.source.calls.tiles.length;
   // The far picture opens while the first load is held: the cones re-centre.
   await env.instance.viewer.open(`long-${out}`);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(await until(() => env.source.calls.tiles.length > held));
   const release = hold.release;
   hold = null;
   release();
@@ -1164,7 +1179,8 @@ test('a neighbour tile that failed is not counted as shown: › into it re-centr
   assert.ok(await until(() => cones.count() === 1));
   // Let the neighbour's failure land.
   assert.ok(await until(() => env.source.calls.tiles.includes(west)));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The fake source fails at once: a turn lands the failure.
+  await new Promise((resolve) => setImmediate(resolve));
   failing = false;
   const asked = env.source.calls.tiles.filter((key) => key === west).length;
   env.next.fire('click');
@@ -1214,4 +1230,248 @@ test('a Nearby line row asks for its own sequence’s picture first', async () =
   assert.equal(source.calls.nearest[0].collections, 'row');
   // Without one, any sequence's nearest picture.
   assert.equal(await instance.nearestImage(east(1)), 'other-0');
+});
+
+test('a refused box search with an empty directional search leaves the city unresolved and stops the probes', async () => {
+  const fetchImpl = async (url) =>
+    String(url).includes('bbox=')
+      ? new Response('busy', { status: 429, headers: { 'Retry-After': '600' } })
+      : new Response(
+          JSON.stringify({ type: 'FeatureCollection', features: [] }),
+          { status: 200 },
+        );
+  const panoramax = withFetch(fetchImpl).instance;
+  const cities = [
+    { id: 'Q90', name: 'Paris', lat: 48.8566, lon: 2.3522 },
+    { id: 'Q456', name: 'Lyon', lat: 45.764, lon: 4.8357 },
+  ];
+  const answers = [];
+  await assert.rejects(
+    probeCities(cities, panoramax, {
+      onAnswer: (city, has) => answers.push([city.id, has]),
+    }),
+    (error) => error.status === 429 && error.retryAfterSec === 300,
+    'the refusal reaches the city worker with the provider’s five-minute maximum wait',
+  );
+  assert.deepEqual(answers, [], 'no city is recorded as having no imagery');
+});
+
+test('a failed clicked-sequence search does not turn into a conclusive no-imagery result', async () => {
+  const fetchImpl = async (url) => {
+    const u = new URL(String(url));
+    if (u.searchParams.get('collections') === 'clicked')
+      return new Response('oops', { status: 500 });
+    return new Response(
+      JSON.stringify({ type: 'FeatureCollection', features: [] }),
+      { status: 200 },
+    );
+  };
+  const instance = withFetch(fetchImpl).instance;
+  await assert.rejects(
+    instance.nearestImage(ORIGIN, { sequenceId: 'clicked' }),
+    'an empty narrower fallback keeps the failure retryable',
+  );
+});
+
+test('a server error on the clicked sequence’s box search still falls back to a nearby photo of another sequence', async () => {
+  const other = stacItem({ id: 'other-0', sequenceId: 'other', ...ORIGIN });
+  const fetchImpl = async (url) => {
+    const u = new URL(String(url));
+    if (u.searchParams.get('collections') === 'clicked') {
+      if (u.searchParams.has('bbox'))
+        return new Response('oops', { status: 500 });
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [] }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({ type: 'FeatureCollection', features: [other] }),
+      { status: 200 },
+    );
+  };
+  const instance = withFetch(fetchImpl).instance;
+  assert.equal(
+    await instance.nearestImage(ORIGIN, { sequenceId: 'clicked' }),
+    'other-0',
+  );
+});
+
+for (const order of ['500-first', '429-first']) {
+  test(`a 429 on the clicked sequence stops the fallback (${order})`, async () => {
+    const calls = [];
+    const fetchImpl = async (url) => {
+      const u = new URL(String(url));
+      const clicked = u.searchParams.get('collections') === 'clicked';
+      calls.push(clicked ? 'clicked' : 'free');
+      if (clicked) {
+        const box = u.searchParams.has('bbox');
+        const delayed = order === '500-first' ? box : !box;
+        if (delayed) await new Promise((r) => setTimeout(r, 30));
+        if (!box) return new Response('oops', { status: 500 });
+        return new Response('slow down', {
+          status: 429,
+          headers: { 'Retry-After': '120' },
+        });
+      }
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [] }),
+        { status: 200 },
+      );
+    };
+    const instance = withFetch(fetchImpl).instance;
+    await assert.rejects(
+      instance.nearestImage(ORIGIN, { sequenceId: 'clicked' }),
+      { status: 429 },
+    );
+    assert.equal(
+      calls.filter((c) => c === 'free').length,
+      0,
+      'no unrestricted search after a 429',
+    );
+  });
+}
+
+/** A provider over a given source. */
+const overSource = (source) => setup(undefined, undefined, { source }).instance;
+
+test('a partial refusal keeps confirmed cities and stops asking new ones', async () => {
+  const cities = Array.from({ length: 8 }, (_, i) => ({
+    id: String(i),
+    lat: 1,
+    lon: i,
+  }));
+  const visits = [];
+  const answers = [];
+  const source = createPanoramaxSource({
+    fetchImpl: async (url) => {
+      const params = new URL(url).searchParams;
+      if (params.has('bbox'))
+        return new Response(null, {
+          status: 429,
+          headers: { 'Retry-After': '90' },
+        });
+      visits.push(params.get('place_position'));
+      return Response.json({ features: [{ id: 'photo' }] });
+    },
+  });
+  await assert.rejects(
+    probeCities(cities, overSource(source), {
+      onAnswer: (city, has) => answers.push([city.id, has]),
+    }),
+    { status: 429, retryAfterSec: 90 },
+  );
+  assert.equal(visits.length, 1, 'queued cities never contact the busy API');
+  assert.deepEqual(answers, [['0', true]], 'the in-flight picture is kept');
+});
+
+test('a clicked sequence cannot bypass a refusal with a picture outside the radius', async () => {
+  const requests = [];
+  const source = createPanoramaxSource({
+    fetchImpl: async (url) => {
+      const params = new URL(url).searchParams;
+      requests.push(params.get('collections'));
+      if (!params.has('bbox'))
+        return new Response(null, {
+          status: 429,
+          headers: { 'Retry-After': '90' },
+        });
+      // Inside the 50 m search box, more than 50 m from its centre.
+      const corner = stacItem({
+        id: 'corner',
+        sequenceId: 'clicked',
+        lat: 0.00043,
+        lon: 0.00043,
+      });
+      return Response.json({ features: [corner] });
+    },
+  });
+  await assert.rejects(
+    overSource(source).nearestImage(
+      { lat: 0, lon: 0 },
+      { sequenceId: 'clicked' },
+    ),
+    { status: 429, retryAfterSec: 90 },
+  );
+  assert.deepEqual(requests, ['clicked', 'clicked']);
+});
+
+test('concurrent refusals hold queued and new searches until the longest wait expires', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const requests = [];
+  const waiting = [];
+  const source = createPanoramaxSource({
+    fetchImpl: async (url) => {
+      requests.push(url);
+      if (requests.length <= 2)
+        return new Promise((resolve) => waiting.push(resolve));
+      return Response.json({ features: [{ id: 'after' }] });
+    },
+  });
+  const cities = Array.from({ length: 6 }, (_, i) => ({
+    id: String(i),
+    lat: 1,
+    lon: i,
+  }));
+  const probing = probeCities(cities, overSource(source));
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 2);
+  waiting[0](
+    new Response(null, { status: 429, headers: { 'Retry-After': '10' } }),
+  );
+  await new Promise(setImmediate);
+  waiting[1](
+    new Response(null, { status: 503, headers: { 'Retry-After': '300' } }),
+  );
+  await assert.rejects(probing, { status: 429, retryAfterSec: 300 });
+  assert.equal(requests.length, 2);
+  t.mock.timers.tick(121_000);
+  await assert.rejects(source.getItem('after'), {
+    status: 429,
+    retryAfterSec: 179,
+  });
+  assert.equal(requests.length, 2);
+  t.mock.timers.tick(179_000);
+  assert.equal((await source.getItem('after')).id, 'after');
+  assert.equal(requests.length, 3);
+});
+
+test('cancelling a city probe after a refusal leaves the search hold in force', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const secondAsked = Promise.withResolvers();
+  let calls = 0;
+  const source = createPanoramaxSource({
+    fetchImpl: async (url, { signal }) => {
+      calls++;
+      if (calls === 1)
+        return new Response(null, {
+          status: 429,
+          headers: { 'Retry-After': '240' },
+        });
+      if (calls === 2) {
+        secondAsked.resolve();
+        return new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), {
+            once: true,
+          }),
+        );
+      }
+      return Response.json({ features: [] });
+    },
+  });
+  const controller = new AbortController();
+  const checking = overSource(source).hasImageryNear(
+    { lat: 1, lon: 2 },
+    { signal: controller.signal },
+  );
+  // The refusal is read once both searches are out.
+  await secondAsked.promise;
+  await new Promise((resolve) => setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(checking, { name: 'AbortError' });
+  await assert.rejects(source.getItem('next'), {
+    status: 429,
+    retryAfterSec: 240,
+  });
+  assert.equal(calls, 2);
 });

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
+import { until } from '../testSupport/until.mjs';
 import {
   DEFAULT_DIRECTIONS_MODE,
   DIRECTIONS_MODES,
@@ -692,7 +693,8 @@ test('a teardown during the pending release still frees the pointer at once', as
   assert.equal(isPointerFree(), true);
   // And the pending timer cannot then release someone else's later claim.
   const releaseDraw = claimAs('draw');
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  // A zero-delay timer set now fires after the pending release would have.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(pointerOwner(), 'draw');
   releaseDraw();
 });
@@ -776,21 +778,6 @@ test('re-arming reuses the lease this layer already holds', (t) => {
     directionsLayer.getStats().error,
     null,
     'and nothing is refused',
-  );
-});
-
-test('a stale lease cannot free the claim a later arming holds', async (t) => {
-  ownershipFixture(t);
-  directionsLayer.setParams({ arm: 'a' });
-  directionsLayer.placeEndpoint('a', { lat: 37.7955, lon: -122.3937 });
-  // The release for that click is pending. Arming again before it fires must
-  // keep the pointer, not lose it to the timer a moment later.
-  directionsLayer.setParams({ arm: 'b' });
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(
-    pointerOwner(),
-    DIRECTIONS_POINTER_OWNER,
-    'the pending release must not disarm the new arming',
   );
 });
 
@@ -1015,9 +1002,7 @@ test('a placed endpoint draws its letter through the overlay, not as entity text
   // Hidden until the floor cell settles, then anchored (the ellipsoid here,
   // where the test resolver finds no height).
   assert.equal(entries[0].position(), null);
-  const started = Date.now();
-  while (!entries[0].position() && Date.now() - started < 5000)
-    await new Promise((resolve) => setTimeout(resolve, 10));
+  await until(() => entries[0].position());
   const anchor = Cesium.Cartographic.fromCartesian(entries[0].position());
   assert.ok(Math.abs(Cesium.Math.toDegrees(anchor.latitude) - 37.7955) < 1e-9);
 

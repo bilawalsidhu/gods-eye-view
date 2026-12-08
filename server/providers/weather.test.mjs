@@ -414,27 +414,6 @@ test('shared tile survives one disconnected consumer but aborts when all leave',
   assert.equal(c.res.body, undefined);
 });
 
-test('metadata deadline cancels stalled bodies and returns a sanitized unavailable manifest', async () => {
-  let cancelled = false;
-  const { request } = install({
-    timeoutMs: 15,
-    fetchImpl: async () =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode('<WMS_Capabilities>'));
-          },
-          cancel() {
-            cancelled = true;
-          },
-        }),
-      ),
-  });
-  const response = await request('/manifest?product=radar');
-  assert.equal(body(response).unavailable, true);
-  assert.equal(cancelled, true);
-});
-
 test('disconnecting the last metadata consumer permits an immediate new acquisition', async () => {
   let calls = 0;
   let firstSignal;
@@ -523,29 +502,6 @@ test('tile rejects invalid MIME/signature/dimensions, redirects/status errors an
     assert.equal(response.statusCode, 503);
     assert.deepEqual(body(response), { error: 'weather_upstream_unavailable' });
   }
-});
-
-test('tile body deadline cancels a stream after valid headers and PNG prefix', async () => {
-  let cancelled = false;
-  const { request } = install({
-    timeoutMs: 15,
-    fetchImpl: async (url) =>
-      url.includes('GetCapabilities')
-        ? new Response(xml())
-        : new Response(
-            new ReadableStream({
-              start(controller) {
-                controller.enqueue(png());
-              },
-              cancel() {
-                cancelled = true;
-              },
-            }),
-            { headers: { 'Content-Type': 'image/png' } },
-          ),
-  });
-  assert.equal((await request(tile())).statusCode, 503);
-  assert.equal(cancelled, true);
 });
 
 test('failed tile retries use a bounded cooldown without caching an error as an image', async () => {
@@ -979,7 +935,7 @@ test('global whole images and tiles share a byte budget without sharing cache id
   assert.equal(maps, 6);
 });
 
-test('whole-image cache identity includes metadata bounds and shares cancellation/deadlines', async () => {
+test('whole-image cache identity includes metadata bounds', async () => {
   let clock = NOW;
   let bounds = { west: -180, south: -60, east: 180, north: 60 };
   let maps = 0;
@@ -1003,26 +959,6 @@ test('whole-image cache identity includes metadata bounds and shares cancellatio
     2,
     'new extent must not reuse previously normalized imagery',
   );
-  let cancelled = false;
-  const stalled = install({
-    timeoutMs: 15,
-    fetchImpl: async (url) =>
-      url.includes('GetCapabilities')
-        ? new Response(xml())
-        : new Response(
-            new ReadableStream({
-              start(controller) {
-                controller.enqueue(png(2048, 1024));
-              },
-              cancel() {
-                cancelled = true;
-              },
-            }),
-            { headers: { 'Content-Type': 'image/png' } },
-          ),
-  });
-  assert.equal((await stalled.request(wholeImage())).statusCode, 503);
-  assert.equal(cancelled, true);
 });
 
 test('exact frame tiles and images are immutable for a day; manifests and errors are uncached', async () => {

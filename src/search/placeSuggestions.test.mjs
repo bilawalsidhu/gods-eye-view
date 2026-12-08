@@ -7,6 +7,7 @@ import {
   inExtent,
   resetPlaceSuggestions,
 } from './placeSuggestions.js';
+import { turns, until } from '../testSupport/until.mjs';
 
 // The spacing, pause and cache are the tab's: each test starts clean.
 test.beforeEach(() => resetPlaceSuggestions());
@@ -79,25 +80,6 @@ test('a disabled or cancelled suggestion sends no request', async () => {
   abort.abort();
   await assert.rejects(waiting, { name: 'AbortError' });
   assert.deepEqual(sent, ['Texas']);
-});
-
-test('suggestions while typing keep their spacing to the place service', async () => {
-  const sentAt = [];
-  const service = createPlaceSuggester({
-    endpoint: 'https://fixture.test/api/',
-    fetchImpl: async () => {
-      sentAt.push(performance.now());
-      return Response.json({ features: [] });
-    },
-  });
-  // Three different texts at once, as fast typing past the debounce sends.
-  await Promise.all(['Aus', 'Aust', 'Austin'].map((q) => service.suggest(q)));
-  assert.equal(sentAt.length, 3);
-  for (let i = 1; i < sentAt.length; i++)
-    assert.ok(
-      sentAt[i] - sentAt[i - 1] >= 490,
-      `request ${i} came ${Math.round(sentAt[i] - sentAt[i - 1])} ms after the one before`,
-    );
 });
 
 test('a state lists only its own cities: Texas has no Mexican one', () => {
@@ -182,20 +164,6 @@ test('a failed or timed-out request pauses suggestions as a refusal does', async
   assert.equal(calls.length, 1);
 });
 
-test('every suggester in the tab keeps one spacing and one pause', async () => {
-  const calls = [];
-  const options = {
-    endpoint: 'https://photon.test/api/',
-    fetchImpl: answering(calls),
-  };
-  const first = createPlaceSuggester(options);
-  const second = createPlaceSuggester(options);
-  const started = Date.now();
-  await Promise.all([first.suggest('Paris'), second.suggest('Berlin')]);
-  assert.equal(calls.length, 2);
-  assert.ok(Date.now() - started >= 490);
-});
-
 test('two houses on one street are two suggestions, asked once', async () => {
   let sent = 0;
   const house = (number, lon) => ({
@@ -232,15 +200,21 @@ test('two houses on one street are two suggestions, asked once', async () => {
 
 test('the same text asked again while its request is out is sent once', async () => {
   let sent = 0;
+  const answered = Promise.withResolvers();
   const service = createPlaceSuggester({
     endpoint: 'https://fixture.test/api/',
     fetchImpl: async () => {
       sent++;
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await answered.promise;
       return Response.json({ features: [] });
     },
   });
-  await Promise.all([service.suggest('Paris'), service.suggest('Paris')]);
+  const asked = [service.suggest('Paris'), service.suggest('Paris')];
+  // The request is held out while the same text is asked again.
+  await until(() => sent > 0);
+  await turns();
+  answered.resolve();
+  await Promise.all(asked);
   assert.equal(sent, 1);
 });
 

@@ -265,7 +265,7 @@ export function initMobileShell({
 
   /**
    * Repaint what every panel in the sheet's rail owes. The sheet shows more
-   * than the panels it expands (Utilities under Layers), and repainting a
+   * than the panels it expands (Tools under Layers), and repainting a
    * panel it hides costs one paint of owed content.
    */
   const revealSheetContent = (sheet) => {

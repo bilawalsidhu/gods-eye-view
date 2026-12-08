@@ -20,7 +20,7 @@ import {
 import { POSITION_HISTORY_LIMIT } from '../flights/recordPolicy.js';
 import { followsClock, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
-import { observeLiveAircraft } from '../flights/placed.js';
+import { askTrackedGround, observeLiveAircraft } from '../flights/placed.js';
 
 /**
  * Note how late each report in a live snapshot is, and aim the display delay
@@ -286,6 +286,10 @@ export function createMilitarySnapshotRenderer({
 
       // If this is the tracked aircraft, update label text
       // (position updates automatically via dead-reckoning CallbackProperty)
+      // The ground under the tracked aircraft's new report is asked for on
+      // its own, not behind every other contact's cells in this poll's batch:
+      // until it is known, only the ground last known under it keeps it up.
+      if (isTracked) askTrackedGround(flightState, groundFloor, meta);
       if (isTracked && flightState._trackedEntity) {
         tracking._updateTrackedLabelModel(icao24);
       }

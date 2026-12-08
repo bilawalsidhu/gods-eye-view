@@ -566,12 +566,7 @@ test('CCTV: an empty refresh keeps serving the old catalog under its own build t
   process.env.CCTV_PREFER_AUSTIN = '0';
   now = 1_000 + 16 * 60_000;
   await getSources();
-  for (
-    let turn = 0;
-    turn < 200 && !warned.some((line) => /returned empty/.test(line));
-    turn++
-  )
-    await new Promise((resolve) => setTimeout(resolve, 10));
+  await getSources.whenRefreshed();
   assert.ok(
     warned.some((line) => /returned empty/.test(line)),
     'the refresh ran',

@@ -845,3 +845,54 @@ test('at a stretched retest pace, new contacts are held back longer for their fi
   for (const [age, hidden] of ages)
     if (age >= limit) assert.equal(hidden, false, `at ${age} ms`);
 });
+
+test('orbital grazing rays still hide contacts behind terrain without withholding their first frame', () => {
+  const probe = manualProbe();
+  probe.mode = 'async';
+  let tested;
+  const queue = probe.add;
+  probe.add = function (contact, position) {
+    tested = { ...position };
+    return queue.call(this, contact);
+  };
+  const occlusion = new SurfaceOcclusion(probe);
+  const position = { x: 6_378_137, y: 0, z: 0 };
+  const nadir = { x: position.x + 600_000, y: 0, z: 0 };
+  const grazing = { x: position.x + 20_000, y: 1_000_000, z: 0 };
+  occlusion.beginFrame(0);
+  assert.equal(occlusion.opacity('flights', 'a', position, nadir), 1);
+  assert.equal(probe.started, 0);
+  assert.equal(occlusion.opacity('flights', 'a', position, grazing), 1);
+  assert.ok(tested.x > position.x && tested.y > 100);
+  assert.equal(
+    (tested.x - position.x) / tested.y,
+    0.02,
+    'test stays on the camera ray',
+  );
+  probe.answer(true, occlusion.now);
+  occlusion.beginFrame(16);
+  assert.equal(
+    occlusion.opacity('flights', 'a', position, grazing),
+    1,
+    'one depth sample cannot flash a label',
+  );
+  for (let i = 2; i < 15; i++) {
+    occlusion.beginFrame(i * 16);
+    assert.equal(occlusion.opacity('flights', 'a', position, grazing), 1);
+  }
+  probe.answer(true, occlusion.now);
+  let previous = 1;
+  for (let i = 15; i <= 23; i++) {
+    occlusion.beginFrame(i * 16);
+    const alpha = occlusion.opacity('flights', 'a', position, grazing);
+    assert.ok(alpha <= previous && previous - alpha < 0.14);
+    previous = alpha;
+  }
+  assert.equal(previous, 0, 'a real foreground ridge hides the contact');
+  assert.equal(occlusion.opacity('flights', 'a', position, nadir), 1);
+  assert.equal(
+    occlusion.opacity('flights', 'a', position, grazing),
+    1,
+    'a new grazing ray starts visible',
+  );
+});

@@ -527,9 +527,12 @@ export function installViews({
   void ready.then(() => {
     if (!signal?.aborted) post({ type: EMBED_READY_MESSAGE });
   });
-  return () => {
+  const remove = () => {
     stopRendering();
     stopNavigatedRestores();
     windowRef.removeEventListener('message', onMessage);
   };
+  /** Settles once every view posted so far has been applied and answered. */
+  remove.whenIdle = () => queue;
+  return remove;
 }

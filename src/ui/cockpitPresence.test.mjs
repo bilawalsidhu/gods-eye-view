@@ -305,8 +305,8 @@ test('entering asks for a panel layout before Vue shows the cards', async (t) =>
   await nextTick();
   cockpit.enter();
   assert.notEqual(cockpit.contextLayoutFrame, null);
+  // A frame asked for after the layout's runs after it.
   await new Promise((resolve) => requestAnimationFrame(resolve));
-  await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(laid, ['context', 'signals']);
 });
 

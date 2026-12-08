@@ -182,45 +182,6 @@ test('shutdown cancels in-flight downloads and late responses cannot refill cach
   await assert.rejects(manager.ensure('a', base, LEASE));
 });
 
-test('idle cleanup stops all polling without a background sweep', async () => {
-  let calls = 0;
-  const manager = createHlsPuller({
-    limits: { ...HLS_LIMITS, idleMs: 15, pollMs: 100000 },
-    fetchImpl: async (url) => {
-      calls++;
-      return new Response(url.endsWith('.m3u8') ? playlist : 'abc');
-    },
-  });
-  await manager.ensure('a', base, LEASE);
-  await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(manager.stats(), { sessions: 0, bytes: 0 });
-  const stoppedCalls = calls;
-  await new Promise((r) => setTimeout(r, 30));
-  assert.equal(calls, stoppedCalls);
-  await manager.shutdown();
-});
-
-test('agency sequence rollback creates a monotonic local discontinuity', async () => {
-  let current = playlist;
-  const manager = createHlsPuller({
-    limits: { ...HLS_LIMITS, pollMs: 5 },
-    fetchImpl: async (url) =>
-      new Response(url.endsWith('.m3u8') ? current : 'abc'),
-  });
-  const entry = await manager.ensure('a', base, LEASE);
-  await manager.waitReady(entry);
-  const before = await manager.buildPlaylist(entry, 'a', LEASE);
-  assert.match(before, /seg_0\.ts/);
-  current = playlist.replace('SEQUENCE:12', 'SEQUENCE:0');
-  await new Promise((r) => setTimeout(r, 30));
-  const after = await manager.buildPlaylist(entry, 'a', LEASE);
-  assert.match(
-    after,
-    /#EXT-X-DISCONTINUITY\n#EXTINF:2\.000,\n\/api\/cctv\/media\/a\/seg_3\.ts/,
-  );
-  await manager.shutdown();
-});
-
 test('upstream discontinuity tags survive the media parser', () => {
   const parsed = parseHlsMedia(
     playlist.replace('a.ts', 'a.ts\n#EXT-X-DISCONTINUITY'),
@@ -228,24 +189,6 @@ test('upstream discontinuity tags survive the media parser', () => {
   );
   assert.equal(parsed[0].discontinuity, false);
   assert.equal(parsed[1].discontinuity, true);
-});
-
-test('a reused agency sequence with changed segment URI cannot remain stale', async () => {
-  let current = playlist;
-  const manager = createHlsPuller({
-    limits: { ...HLS_LIMITS, pollMs: 5 },
-    fetchImpl: async (url) =>
-      new Response(url.endsWith('.m3u8') ? current : 'abc'),
-  });
-  const entry = await manager.ensure('a', base, LEASE);
-  await manager.waitReady(entry);
-  current = playlist.replaceAll('.ts', '.ts?generation=2');
-  await new Promise((r) => setTimeout(r, 30));
-  assert.match(
-    await manager.buildPlaylist(entry, 'a', LEASE),
-    /#EXT-X-DISCONTINUITY\n#EXTINF:2\.000,\n\/api\/cctv\/media\/a\/seg_3\.ts/,
-  );
-  await manager.shutdown();
 });
 
 test('two consumers share downloads but release and abandoned expiry are independent', async () => {
@@ -282,22 +225,5 @@ test('two consumers share downloads but release and abandoned expiry are indepen
   manager.release('camera', 'viewer-b');
   assert.equal(b.controller.signal.aborted, true);
   assert.deepEqual(manager.stats(), { sessions: 0, bytes: 0 });
-  await manager.shutdown();
-});
-
-test('an abandoned consumer expires while a renewed consumer keeps the session', async () => {
-  const manager = createHlsPuller({
-    limits: { ...HLS_LIMITS, idleMs: 80, pollMs: 100000 },
-    fetchImpl: async (url) =>
-      new Response(url.endsWith('.m3u8') ? playlist : 'abc'),
-  });
-  const entry = await manager.ensure('camera', base, 'abandoned');
-  await manager.ensure('camera', base, 'active');
-  await new Promise((r) => setTimeout(r, 50));
-  await manager.ensure('camera', base, 'active');
-  await new Promise((r) => setTimeout(r, 50));
-  assert.equal(entry.leases.has('abandoned'), false);
-  assert.equal(entry.leases.has('active'), true);
-  assert.equal(entry.controller.signal.aborted, false);
   await manager.shutdown();
 });

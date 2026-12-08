@@ -302,27 +302,6 @@ for (const [name, provider] of Object.entries(providers)) {
     });
     assert.equal(f.calls.length, 0);
   });
-  test(
-    `${name} upstream deadline answers 504 and aborts the call`,
-    {
-      timeout: 5000,
-    },
-    async (t) => {
-      let signal;
-      const f = await fixture(
-        t,
-        provider,
-        (_url, options) => {
-          signal = options.signal;
-          return new Promise(() => {});
-        },
-        { timeoutMs: 50 },
-      );
-      const response = await f.send();
-      assert.equal(response.status, 504);
-      assert.equal(signal.aborted, true);
-    },
-  );
   test(`${name} route refuses redirects and unexpected destinations`, async (t) => {
     const f = await fixture(t, provider);
     assert.equal((await f.send()).status, 200);

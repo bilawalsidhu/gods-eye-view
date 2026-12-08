@@ -81,7 +81,15 @@ const mission = (extra = {}) => ({
   ...extra,
 });
 
-test('the selected mission reads as an item card: map, name and status, actions, figures, details', async (t) => {
+const factRows = (panel) =>
+  [...panel.querySelectorAll('dl.mission-card__rows > .mission-card__row')].map(
+    (row) => [
+      row.querySelector('dt').textContent,
+      row.querySelector('dd').textContent,
+    ],
+  );
+
+test('the selected mission reads as an item card: map, name and status, actions, fact rows', async (t) => {
   const { $, publish } = fixture(t);
   await publish({ roster: null, mission: mission() });
   const panel = $('#space-mission-panel');
@@ -99,35 +107,33 @@ test('the selected mission reads as an item card: map, name and status, actions,
     ),
     ['Replay', 'Fly to', 'Pin'],
   );
-  assert.deepEqual(
-    [...panel.querySelectorAll('[data-mission-tile]')].map((tile) => [
-      tile.dataset.missionTile,
-      tile.querySelector('span').textContent,
-      tile.querySelector('strong').textContent,
-    ]),
-    [
-      ['time', 'Launch time', 'Nov 1, 2026, 10:00 AM UTC'],
-      ['orbit', 'Orbit', 'LEO'],
-      ['status', 'Status', 'Go for Launch'],
-    ],
+  // No figures strip and no fold: one row per fact, under the actions.
+  assert.equal(panel.querySelector('[data-mission-tile]'), null);
+  assert.equal(panel.querySelector('details, summary'), null);
+  const actions = panel.querySelector('.mission-card__actions');
+  const rowsList = $('dl.mission-card__rows');
+  assert.equal(
+    actions.compareDocumentPosition(rowsList) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    Node.DOCUMENT_POSITION_FOLLOWING,
   );
+  assert.deepEqual(factRows(panel), [
+    ['Launch time', 'Nov 1, 2026, 10:00 AM UTC'],
+    ['Orbit', 'LEO'],
+    ['Altitude', '410 KM'],
+    ['Speed', '7.66 KM/S'],
+    ['Ascent path', 'ESTIMATED'],
+    ['PAYLOAD', 'PAYLOAD DATA UNAVAILABLE'],
+  ]);
   // The card has no stepping of its own: the Data Layers row steps.
   assert.equal(
     panel.querySelector('[data-mission-prev], [data-mission-next]'),
     null,
   );
   assert.equal(panel.querySelector('[data-mission-index]'), null);
-  // Payloads and stages sit under More details, open at first.
-  const more = $('[data-mission-more]');
-  assert.equal(more.open, true);
-  assert.equal(more.querySelector('summary').textContent, 'More details');
   assert.equal($('[data-mission-site]'), null);
   assert.equal($('[data-mission-speed]').title, '27,576 km/h');
-  assert.equal(
-    $('[data-mission-payloads]').textContent,
-    'PAYLOAD DATA UNAVAILABLE',
-  );
-  assert.equal($('[data-mission-stages-section]'), null);
+  assert.equal($('[data-mission-stage]'), null);
   await publish({
     roster: null,
     mission: mission({
@@ -157,24 +163,16 @@ test('the selected mission reads as an item card: map, name and status, actions,
   });
   assert.equal($('[data-mission-site]').textContent, 'SLC-40');
   assert.equal($('[data-mission-distance]'), null);
-  // A missing figure drops its tile; the raw time stands in for the formatted one.
-  assert.deepEqual(
-    [...panel.querySelectorAll('[data-mission-tile]')].map(
-      (tile) => tile.querySelector('strong').textContent,
-    ),
-    ['2026-11-01T10:00:00Z', 'Go for Launch'],
-  );
-  const rows = [...$('[data-mission-payloads]').querySelectorAll('tr')].map(
-    (row) => row.textContent,
-  );
-  assert.deepEqual(rows, [
-    'Sat ×2Maker · 500 KGCommsGTO',
-    '+1 additional payload records',
+  // A missing fact drops its row; the raw time stands in for the formatted one.
+  assert.deepEqual(factRows(panel), [
+    ['Launch time', '2026-11-01T10:00:00Z'],
+    ['Launch site', 'SLC-40'],
+    ['Speed', '7.66 KM/S'],
+    ['Ascent path', 'ESTIMATED'],
+    ['STAGE', 'B1080 · LandedFLIGHT 9 · ASOG · 28.40, -77.10 · DRONESHIP'],
+    ['PAYLOAD', 'Sat ×2 · CommsMaker · 500 KG · GTO'],
+    ['', '+1 additional payload records'],
   ]);
-  assert.equal(
-    $('[data-mission-stages]').textContent,
-    'B1080FLIGHT 9LandedASOG28.40, -77.10 · DRONESHIP',
-  );
   // A launch with no site position has no map and nothing to pin.
   await publish({ roster: null, mission: mission({ lat: null, lon: null }) });
   assert.equal($('.entity-hero'), null);
@@ -183,7 +181,7 @@ test('the selected mission reads as an item card: map, name and status, actions,
   assert.equal(panel.hidden, true);
 });
 
-test('Pin keeps the launch site as a place on the Pinned tab', async (t) => {
+test('Pin keeps the mission at its launch site as a place on the Pinned tab', async (t) => {
   const { $, publish, pinia } = fixture(t);
   const pinned = usePinnedStore(pinia);
   await publish({ roster: null, mission: mission({ site: 'SLC-40' }) });
@@ -194,8 +192,11 @@ test('Pin keeps the launch site as a place on the Pinned tab', async (t) => {
   assert.equal(pinned.pins.length, 1);
   const [entry] = pinned.pins;
   assert.equal(entry.kind, 'place');
-  assert.equal(entry.title, 'SLC-40');
+  // The pin is named for the mission and carries it, to reopen its card.
+  assert.equal(entry.title, 'STARLINK 12-3');
   assert.equal(entry.identity.layerId, 'place');
+  assert.equal(entry.identity.place.layer, 'rocket-launches');
+  assert.equal(entry.identity.place.missionId, 'starlink-12-3');
   assert.equal(entry.identity.lat, 28.56);
   assert.equal(entry.identity.lon, -80.58);
   assert.equal(pin.getAttribute('aria-pressed'), 'true');
@@ -289,14 +290,14 @@ test('the card has no close of its own (its list card’s Back lets it go); a la
   assert.equal($('#space-mission-panel').hidden, true);
 });
 
-test('More details opens for each mission as it shows, and stays folded while the same one stays', async (t) => {
+test('the fact rows render afresh for each mission, and stay while the same one stays', async (t) => {
   const { $, publish } = fixture(t);
   await publish({ roster: null, mission: mission() });
-  const more = $('[data-mission-more]');
-  assert.equal(more.open, true);
-  more.open = false;
+  const rows = $('dl.mission-card__rows');
   await publish({ roster: null, mission: mission({ distance: '412 KM' }) });
-  assert.equal($('[data-mission-more]').open, false, 'the same mission');
+  assert.equal($('dl.mission-card__rows'), rows, 'the same mission');
+  assert.equal($('[data-mission-distance]').textContent, '412 KM');
   await publish({ roster: null, mission: mission({ id: 'other-mission' }) });
-  assert.equal($('[data-mission-more]').open, true, 'the next mission');
+  assert.notEqual($('dl.mission-card__rows'), rows, 'the next mission');
+  assert.equal($('[data-mission-distance]').textContent, '410 KM');
 });

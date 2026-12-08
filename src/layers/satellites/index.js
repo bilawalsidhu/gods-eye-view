@@ -23,12 +23,23 @@ export function createSatellitesLayer({
   services,
   source,
   resolveAsset = (url) => url,
+  extraGroups = null,
 }) {
   if (typeof source?.readGroup !== 'function')
     throw new TypeError('A satellites source is required');
   const state = createState({ services });
   const parts = {};
-  const context = { state, services, parts, source };
+  const mergedExtraGroups = [
+    ...(Array.isArray(source?.extraGroups) ? source.extraGroups : []),
+    ...(Array.isArray(extraGroups) ? extraGroups : []),
+  ];
+  const context = {
+    state,
+    services,
+    parts,
+    source,
+    extraGroups: mergedExtraGroups,
+  };
   parts.controls = createControls(context);
   parts.catalog = createCatalog(context);
   parts.labels = createLabels(context);
@@ -71,6 +82,7 @@ export function createSatellitesLayer({
       getAnalystRecords: parts.records.getAnalystRecords,
       getViewRecords: parts.records.getViewRecords,
       describeSatellite: parts.records.describeSatellite,
+      groundTrack: parts.records.describeGroundTrack,
       findSatelliteOrbitTrackInTle: parts.orbits.findSatelliteOrbitTrackInTle,
       getSatelliteOrbitTrack: parts.orbits.getSatelliteOrbitTrack,
     },

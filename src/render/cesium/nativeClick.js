@@ -13,6 +13,7 @@ import * as Cesium from 'cesium';
 import { isSurfacePick } from '../../data/scenePick.js';
 import { provideNativeClick } from '../rendererOf.js';
 import { drawHitOf } from './drawHit.js';
+import { holdFrameCredits, releaseFrameCredits } from './heights.js';
 import { pickThroughFollowHelper } from './follow.js';
 import { recentPick } from './pickMemo.js';
 import { viewerBehind } from './viewers.js';
@@ -81,11 +82,15 @@ export function createNativeClick(scene, at) {
   // reads the renderer's pick first, so its own Cesium pick costs no pass.
   const picked = (width, height) => {
     const recent = recentPick(scene, at.x, at.y, width ?? 3, height ?? 3);
-    return recent
-      ? recent.picked
-      : width === undefined
+    if (recent) return recent.picked;
+    holdFrameCredits(scene);
+    try {
+      return width === undefined
         ? scene.pick(position)
         : scene.pick(position, width, height);
+    } finally {
+      releaseFrameCredits(scene);
+    }
   };
   const native = {
     /** `scene.pick` at the click. */
@@ -111,9 +116,14 @@ export function createNativeClick(scene, at) {
         width === undefined && height === undefined
           ? Math.max(limit, DRILL_DEPTH)
           : limit;
-      const hits = (scene.drillPick(position, depth, width, height) || [])
-        .map(pickThroughFollowHelper)
-        .filter(Boolean);
+      let drilled;
+      holdFrameCredits(scene);
+      try {
+        drilled = scene.drillPick(position, depth, width, height);
+      } finally {
+        releaseFrameCredits(scene);
+      }
+      const hits = (drilled || []).map(pickThroughFollowHelper).filter(Boolean);
       drills.set(key, { limit: depth, hits });
       return hits.slice(0, limit);
     },

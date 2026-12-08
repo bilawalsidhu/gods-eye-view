@@ -66,7 +66,7 @@ export function createSurfaceKeyboard({
       if (!claimOutsideFocus && !lost) return;
       event.preventDefault();
       (event.shiftKey ? last : first).focus();
-    } else if (event.shiftKey && focused === first) {
+    } else if (event.shiftKey && (focused === first || focused === root)) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && focused === last) {

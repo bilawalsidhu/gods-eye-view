@@ -7,6 +7,7 @@ export function createSourceSlot(
 ) {
   let active = initial;
   let binding = null;
+  let revision = 0;
   const source = Object.fromEntries(
     [...methods, ...Object.keys(optional)].map((method) => [
       method,
@@ -34,6 +35,9 @@ export function createSourceSlot(
       get: () => active?.[property],
     });
   }
+  // Changes whenever the bound source changes, so a layer can drop what it
+  // learned from the previous one.
+  Object.defineProperty(source, 'revision', { get: () => revision });
   return {
     source,
     configure(next) {
@@ -42,10 +46,12 @@ export function createSourceSlot(
       const owner = Symbol(label);
       active = next;
       binding = owner;
+      revision++;
       return () => {
         if (binding !== owner) return;
         active = null;
         binding = null;
+        revision++;
       };
     },
   };
