@@ -1936,7 +1936,8 @@ export class StyleManager extends ShellFacade {
         if (
           shown?.tilted === state.tilted &&
           shown.heading === state.heading &&
-          shown.northLocked === state.northLocked
+          shown.northLocked === state.northLocked &&
+          shown.blockedPulse === state.blockedPulse
         )
           return;
         if (store.owns(token, 'tilt')) store.publishCamera(state);

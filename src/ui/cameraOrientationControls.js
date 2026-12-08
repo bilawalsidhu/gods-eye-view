@@ -40,6 +40,27 @@ const NORTH_ALIGNED_RAD = 1e-4;
 const NORTH_RESTORE_RAD = 1e-3;
 const HEADING_DEG_EPSILON = 1e-4;
 const EPSILON10 = 1e-10;
+export const COMPASS_SNAP_DURATION_MS = 350;
+export const BLOCKED_PULSE_DURATION_MS = 600;
+export const NORTH_LOCK_STORAGE_KEY = 'gev:north-locked';
+export const NORTH_LOCK_BLOCKED_EVENT = 'gev:north-lock-blocked';
+
+function readSavedNorthLock() {
+  try {
+    return globalThis.localStorage?.getItem(NORTH_LOCK_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSavedNorthLock(locked) {
+  try {
+    if (locked) globalThis.localStorage?.setItem(NORTH_LOCK_STORAGE_KEY, '1');
+    else globalThis.localStorage?.removeItem(NORTH_LOCK_STORAGE_KEY);
+  } catch {
+    // Storage unavailable (private mode or non-browser test): keep in-memory only.
+  }
+}
 
 /** Whether an explicit heading in degrees is meaningfully away from North. */
 export function hasExplicitNonZeroHeading(headingDeg) {
@@ -398,15 +419,18 @@ export function bindCameraOrientationControls({
     'northLocked' in controls &&
     (!renderer?.capabilities || renderer.capabilities.has('northLock')),
   );
-  // Explore defaults to north-locked when the renderer supports it.
-  let preferredLocked = northLockSupported;
+  // Explore starts unlocked by default unless the user previously locked north.
+  let preferredLocked = northLockSupported && readSavedNorthLock();
   const yieldHolds = new Map();
   let holdSeq = 0;
   let relocking = false;
+  let snappingToNorth = false;
   let autoRestoring = false;
   let pendingRestore = false;
   let restoreSeq = 0;
   let appliedToControls = false;
+  let blockedPulse = false;
+  let blockedPulseTimer = null;
 
   const isYielded = () => yieldHolds.size > 0;
   const hasNonFollowYield = () => {
@@ -418,6 +442,29 @@ export function bindCameraOrientationControls({
   const cancelPendingRestore = () => {
     restoreSeq += 1;
     pendingRestore = false;
+  };
+  const clearBlockedPulse = () => {
+    if (blockedPulseTimer !== null) {
+      globalThis.clearTimeout?.(blockedPulseTimer);
+      blockedPulseTimer = null;
+    }
+    blockedPulse = false;
+  };
+  const triggerBlockedPulse = () => {
+    if (destroyed || !effectiveNorthLocked()) return;
+    if (blockedPulseTimer !== null) {
+      globalThis.clearTimeout?.(blockedPulseTimer);
+      blockedPulseTimer = null;
+    }
+    blockedPulse = true;
+    sync();
+    blockedPulseTimer =
+      globalThis.setTimeout?.(() => {
+        blockedPulseTimer = null;
+        if (destroyed) return;
+        blockedPulse = false;
+        sync();
+      }, BLOCKED_PULSE_DURATION_MS) ?? null;
   };
 
   function applyLockToControls() {
@@ -480,7 +527,12 @@ export function bindCameraOrientationControls({
     const next = {
       tilted,
       heading: Math.round(headingDegrees(viewer)) % 360,
-      ...(northLockSupported ? { northLocked: effectiveNorthLocked() } : {}),
+      ...(northLockSupported
+        ? {
+            northLocked: effectiveNorthLocked(),
+            blockedPulse: Boolean(blockedPulse && effectiveNorthLocked()),
+          }
+        : {}),
     };
     publish?.(next);
   }
@@ -517,20 +569,29 @@ export function bindCameraOrientationControls({
     toast = null,
     toastOnComplete = false,
     lockOnComplete = false,
+    persistOnComplete = false,
     unlockOnCancel = false,
     allowInPlaceFallback = false,
+    durationMs = undefined,
+    markSnapping = false,
   } = {}) {
     if (destroyed) return false;
     cancelPendingRestore();
     const pending = animator.destination;
-    const overrideDuration = prefersReducedMotion() ? 0 : undefined;
+    const overrideDuration = prefersReducedMotion()
+      ? 0
+      : typeof durationMs === 'number'
+        ? durationMs
+        : undefined;
     const result = runNavigation('camera', () => {
       const frame = readCameraTargetFrame(viewer);
       const finishLock = () => {
         relocking = false;
+        snappingToNorth = false;
         autoRestoring = false;
         if (lockOnComplete && !destroyed) {
           preferredLocked = true;
+          if (persistOnComplete) writeSavedNorthLock(true);
           applyLockToControls();
         }
         if (toastOnComplete && toast && !destroyed) showToast?.(toast);
@@ -538,6 +599,7 @@ export function bindCameraOrientationControls({
       };
       const cancelLock = () => {
         relocking = false;
+        snappingToNorth = false;
         autoRestoring = false;
         if (unlockOnCancel && !destroyed) {
           preferredLocked = false;
@@ -553,6 +615,7 @@ export function bindCameraOrientationControls({
           finishLock();
           return true;
         }
+        if (markSnapping) snappingToNorth = true;
         if (lockOnComplete && northLockSupported) {
           relocking = true;
           autoRestoring = false;
@@ -570,6 +633,7 @@ export function bindCameraOrientationControls({
         );
         if (!started) {
           relocking = false;
+          snappingToNorth = false;
           return false;
         }
         return true;
@@ -583,6 +647,7 @@ export function bindCameraOrientationControls({
         finishLock();
         return true;
       }
+      if (markSnapping) snappingToNorth = true;
       if (lockOnComplete && northLockSupported) {
         relocking = true;
         autoRestoring = false;
@@ -596,6 +661,7 @@ export function bindCameraOrientationControls({
       });
       if (!started) {
         relocking = false;
+        snappingToNorth = false;
         return false;
       }
       return true;
@@ -605,17 +671,22 @@ export function bindCameraOrientationControls({
     return Boolean(result);
   }
 
-  /** Idempotent one-shot North up (omnibar, voice, shortcuts). */
+  /** Strictly one-shot North up (omnibar, voice, N shortcut): never auto-latches lock. */
   function northUp() {
     if (destroyed) return;
     snapNorth({
       toast: t('North up'),
-      lockOnComplete:
-        northLockSupported && !isFollowing(viewer) && !isYielded(),
+      lockOnComplete: false,
     });
   }
 
-  /** Compass button toggle: unlock when locked, snap north & re-lock when unlocked. */
+  /**
+   * Single-click 3-state compass button (#north-up-view), evaluated at click time:
+   * - State C (locked): unlock free rotation.
+   * - State A (unlocked + rotated at click time): ease smoothly to North (350ms) and stay unlocked;
+   *   ignore clicks while the 350ms snap is in flight so fast double-clicks cannot lock.
+   * - State B (unlocked + already North-up at click time): lock North immediately.
+   */
   function toggleNorthLock() {
     if (destroyed) return;
     if (!northLockSupported) {
@@ -623,27 +694,76 @@ export function bindCameraOrientationControls({
       return;
     }
     if (hasNonFollowYield()) return;
+    if (snappingToNorth) return;
     if (effectiveNorthLocked() || relocking) {
       cancelPendingRestore();
+      clearBlockedPulse();
       relocking = false;
+      snappingToNorth = false;
       autoRestoring = false;
       animator.cancel();
       preferredLocked = false;
+      writeSavedNorthLock(false);
       applyLockToControls();
       showToast?.(t('Rotation unlocked'));
       sync();
       return;
     }
     if (isFollowing(viewer)) {
-      // Preserve follow ownership while aligning north.
+      // Preserve follow ownership while aligning north (one-shot).
       northUp();
+      return;
+    }
+    const alignedAtClick = Math.round(headingDegrees(viewer)) % 360 === 0;
+    if (alignedAtClick) {
+      // State B: already north-up at click time -> lock immediately (snapping any sub-0.5° residual).
+      snapNorth({
+        toast: t('North locked'),
+        toastOnComplete: true,
+        lockOnComplete: true,
+        persistOnComplete: true,
+        allowInPlaceFallback: true,
+        durationMs: 0,
+      });
+      return;
+    }
+    // State A: unlocked and rotated -> ease smoothly to North (350ms) and stay unlocked.
+    snapNorth({
+      toast: t('North up'),
+      lockOnComplete: false,
+      allowInPlaceFallback: true,
+      durationMs:
+        typeof duration === 'number' ? duration : COMPASS_SNAP_DURATION_MS,
+      markSnapping: true,
+    });
+  }
+
+  /** Direct lock/unlock toggle for Shift+N keyboard shortcut. */
+  function toggleNorthLockDirect() {
+    if (destroyed || !northLockSupported) return;
+    if (hasNonFollowYield() || isFollowing(viewer)) return;
+    if (effectiveNorthLocked() || relocking) {
+      cancelPendingRestore();
+      clearBlockedPulse();
+      relocking = false;
+      snappingToNorth = false;
+      autoRestoring = false;
+      animator.cancel();
+      preferredLocked = false;
+      writeSavedNorthLock(false);
+      applyLockToControls();
+      showToast?.(t('Rotation unlocked'));
+      sync();
       return;
     }
     snapNorth({
       toast: t('North locked'),
       toastOnComplete: true,
       lockOnComplete: true,
+      persistOnComplete: true,
       allowInPlaceFallback: true,
+      durationMs:
+        typeof duration === 'number' ? duration : COMPASS_SNAP_DURATION_MS,
     });
   }
 
@@ -652,8 +772,10 @@ export function bindCameraOrientationControls({
     if (destroyed || !northLockSupported) return;
     if (ifNotYielded && isYielded()) return;
     cancelPendingRestore();
-    if (relocking) {
+    clearBlockedPulse();
+    if (relocking || snappingToNorth) {
       relocking = false;
+      snappingToNorth = false;
       autoRestoring = false;
       animator.cancel();
     }
@@ -758,8 +880,10 @@ export function bindCameraOrientationControls({
     yieldHolds.set(key, String(reason));
     if (yieldHolds.size === 1) {
       cancelPendingRestore();
-      if (relocking) {
+      clearBlockedPulse();
+      if (relocking || snappingToNorth) {
         relocking = false;
+        snappingToNorth = false;
         autoRestoring = false;
         animator.cancel();
       }
@@ -856,6 +980,16 @@ export function bindCameraOrientationControls({
         onCockpitMode,
       ),
     );
+    globalThis.window.addEventListener(
+      NORTH_LOCK_BLOCKED_EVENT,
+      triggerBlockedPulse,
+    );
+    removers.push(() =>
+      globalThis.window.removeEventListener(
+        NORTH_LOCK_BLOCKED_EVENT,
+        triggerBlockedPulse,
+      ),
+    );
   }
   const body = globalThis.document?.body;
   if (body?.classList) {
@@ -937,6 +1071,7 @@ export function bindCameraOrientationControls({
     tilt,
     northUp,
     toggleNorthLock,
+    toggleNorthLockDirect,
     suspendNorthLock,
     unlockNorthLock,
     get northLocked() {
@@ -949,7 +1084,9 @@ export function bindCameraOrientationControls({
       if (destroyed) return;
       destroyed = true;
       cancelPendingRestore();
+      clearBlockedPulse();
       relocking = false;
+      snappingToNorth = false;
       autoRestoring = false;
       animator.cancel();
       yieldHolds.clear();

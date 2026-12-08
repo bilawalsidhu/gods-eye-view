@@ -52,7 +52,7 @@ export const useGlobeActionsStore = defineStore('gev-globe-actions', () => {
   /**
    * Take the camera's state; the same state again changes nothing, so its
    * owner can publish it on every frame the camera draws.
-   * @param {{ tilted: boolean, heading: number, northLocked?: boolean } | null} state
+   * @param {{ tilted: boolean, heading: number, northLocked?: boolean, blockedPulse?: boolean } | null} state
    */
   function publishCamera(state) {
     const current = camera.value;
@@ -63,16 +63,19 @@ export const useGlobeActionsStore = defineStore('gev-globe-actions', () => {
     const tilted = Boolean(state.tilted);
     const northLocked =
       typeof state.northLocked === 'boolean' ? state.northLocked : undefined;
+    const blockedPulse =
+      northLocked === undefined ? undefined : Boolean(state.blockedPulse);
     if (
       current?.tilted === tilted &&
       current.heading === state.heading &&
-      current.northLocked === northLocked
+      current.northLocked === northLocked &&
+      current.blockedPulse === blockedPulse
     )
       return;
     camera.value =
       northLocked === undefined
         ? { tilted, heading: state.heading }
-        : { tilted, heading: state.heading, northLocked };
+        : { tilted, heading: state.heading, northLocked, blockedPulse };
   }
 
   /** @param {Record<string, Function>} actions */

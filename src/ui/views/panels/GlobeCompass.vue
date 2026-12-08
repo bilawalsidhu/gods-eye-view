@@ -17,6 +17,8 @@ const northLocked = computed(() =>
     ? camera.value.northLocked
     : undefined,
 );
+const blockedPulse = computed(() => Boolean(camera.value?.blockedPulse));
+const isNorthUp = computed(() => heading.value === 0);
 const label = computed(() => {
   if (northLocked.value !== undefined) {
     return heading.value == null || heading.value === 0
@@ -32,14 +34,16 @@ const label = computed(() => {
       });
 });
 const tooltip = computed(() => {
-  if (northLocked.value === true) return t('Unlock map rotation');
-  if (northLocked.value === false) return t('Snap to north and lock');
+  if (northLocked.value === true) return t('North locked · click to unlock');
+  if (northLocked.value === false) {
+    return isNorthUp.value ? t('Lock north-up') : t('Reset to north');
+  }
   return t('Reset map bearing to north');
 });
 </script>
 
 <template>
-<UiButton id="north-up-view" :aria-label="label" :pressed="northLocked" :data-north-locked="northLocked === undefined ? undefined : String(northLocked)" :data-north-up="heading == null ? undefined : String(heading === 0)" :style="heading == null ? undefined : { '--camera-heading': `${heading}deg` }" :title="tooltip" @click="$emit('click')">
+<UiButton id="north-up-view" :class="{ 'is-blocked-pulse': blockedPulse }" :aria-label="label" :pressed="northLocked" :data-north-locked="northLocked === undefined ? undefined : String(northLocked)" :data-north-up="heading == null ? undefined : String(isNorthUp)" :data-blocked-pulse="blockedPulse ? 'true' : undefined" :style="heading == null ? undefined : { '--camera-heading': `${heading}deg` }" :title="tooltip" @click="$emit('click')">
   <span class="camera-compass-n" aria-hidden="true">N</span>
   <UiIcon class="camera-compass-needle" name="navigation" :size="null" />
   <svg v-if="northLocked !== undefined" class="camera-compass-lock" viewBox="0 0 8 9" aria-hidden="true">

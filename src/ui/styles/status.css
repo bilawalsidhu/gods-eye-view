@@ -110,17 +110,45 @@
   opacity: 1;
 }
 
-#north-up-view[aria-pressed='false']:is(:hover, :focus-visible)
+/* Ghost padlock at 0.5 opacity on hover/focus in State B (unlocked & north-up). */
+#north-up-view[aria-pressed='false'][data-north-up='true']:is(
+    :hover,
+    :focus-visible
+  )
   .camera-compass-lock,
 #north-up-view[aria-pressed='true']:is(:hover, :focus-visible)
   .camera-compass-lock {
   opacity: 0.5;
 }
 
+@keyframes north-lock-blocked-pulse {
+  0% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 0 rgba(0, 212, 255, 0.48);
+  }
+  40% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 5px rgba(0, 212, 255, 0.22);
+  }
+  100% {
+    border-color: rgba(0, 212, 255, 0.45);
+    box-shadow: 0 0 0 0 rgba(0, 212, 255, 0);
+  }
+}
+
+#north-up-view.is-blocked-pulse {
+  animation: north-lock-blocked-pulse 600ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #north-up-view .camera-compass-needle,
   .camera-compass-lock {
     transition: none;
+  }
+
+  #north-up-view.is-blocked-pulse {
+    animation: none;
+    border-color: var(--accent);
   }
 }
 

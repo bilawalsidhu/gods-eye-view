@@ -204,7 +204,8 @@ test('the shell’s camera controls answer tilt and north-up and publish their s
   assert.deepEqual(store.camera, {
     tilted: false,
     heading: 0,
-    northLocked: true,
+    northLocked: false,
+    blockedPulse: false,
   });
   store.act('tilt');
   store.act('northUp');
@@ -224,7 +225,8 @@ test('the shell’s camera controls answer tilt and north-up and publish their s
   assert.deepEqual(store.camera, {
     tilted: false,
     heading: 0,
-    northLocked: true,
+    northLocked: false,
+    blockedPulse: false,
   });
   store.detach(newer);
   owner.viewer.camera.heading = Math.PI;
@@ -232,7 +234,8 @@ test('the shell’s camera controls answer tilt and north-up and publish their s
   assert.deepEqual(store.camera, {
     tilted: false,
     heading: 180,
-    northLocked: true,
+    northLocked: false,
+    blockedPulse: false,
   });
   owner._cameraOrientationControls.destroy();
   store.detach(owner._orientationToken);
@@ -266,7 +269,8 @@ test('a shell that goes after a newer one leaves the newer one’s bar state', (
   assert.deepEqual(store.camera, {
     tilted: false,
     heading: 90,
-    northLocked: true,
+    northLocked: false,
+    blockedPulse: false,
   });
 
   // The shell that answers resets its state as it goes.
@@ -303,7 +307,8 @@ test('an older shell that answers again shows its clear and its unchanged camera
   assert.deepEqual(store.camera, {
     tilted: false,
     heading: 0,
-    northLocked: true,
+    northLocked: false,
+    blockedPulse: false,
   });
   // Initialised again mid-clear, a shell keeps its clear on the button.
   StyleManager.prototype._publishClearBusy.call(newer, true);
@@ -320,7 +325,8 @@ test('an older shell that answers again shows its clear and its unchanged camera
   assert.deepEqual(store.camera, {
     tilted: false,
     heading: 90,
-    northLocked: true,
+    northLocked: false,
+    blockedPulse: false,
   });
   older._cameraOrientationControls.destroy();
   StyleManager.prototype._releaseGlobeActions.call(older);

@@ -106,7 +106,8 @@ function recorder() {
       if (
         bar.state?.tilted === state.tilted &&
         bar.state?.heading === state.heading &&
-        bar.state?.northLocked === state.northLocked
+        bar.state?.northLocked === state.northLocked &&
+        bar.state?.blockedPulse === state.blockedPulse
       )
         return;
       bar.state = state;
@@ -762,13 +763,25 @@ function enableNorthLockOnViewer(viewer) {
   return camera.controls;
 }
 
-test('north-lock defaults ON in Explore, toggles unlock/relock cleanly, and never locks on cancelled relock', (t) => {
+test('compass starts unlocked by default, runs 3-state single-click machine with 350ms snap double-click guard, Shift+N direct toggle, one-shot northUp, persistence, and 600ms blocked pulse', (t) => {
   let time = 0;
   t.mock.method(performance, 'now', () => time);
+  const storeMap = new Map();
+  const prevStorage = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+    setItem: (k, v) => storeMap.set(k, String(v)),
+    removeItem: (k) => storeMap.delete(k),
+  };
+  t.after(() => {
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  });
+
   const target = Cesium.Cartesian3.fromDegrees(0, 0);
   const { viewer } = createRealViewer(target);
   const cameraControls = enableNorthLockOnViewer(viewer);
-  orbit(viewer, target, 0, OBLIQUE_PITCH, 1000);
+  orbit(viewer, target, 90, OBLIQUE_PITCH, 1000);
   viewer.scene.preUpdate = new Cesium.Event();
   const bar = recorder();
   const toasts = [];
@@ -779,56 +792,83 @@ test('north-lock defaults ON in Explore, toggles unlock/relock cleanly, and neve
     showToast: (msg) => toasts.push(msg),
   });
 
-  // Starts locked on Explore launch.
+  // Starts UNLOCKED by default on Explore launch.
+  assert.equal(cameraControls.northLocked, false);
+  assert.equal(controls.northLocked, false);
+  assert.equal(bar.state.northLocked, false);
+  assert.equal(bar.state.heading, 90);
+
+  // State A (rotated & unlocked): single click eases smoothly to North (350ms) and STAYS UNLOCKED.
+  controls.toggleNorthLock();
+  assert.deepEqual(toasts, ['North up']);
+  assert.equal(cameraControls.northLocked, false);
+  // Rapid second click mid-snap (at 150ms) MUST be ignored so fast double-click cannot lock.
+  time = 150;
+  viewer.scene.preUpdate.raiseEvent();
+  controls.toggleNorthLock();
+  assert.equal(cameraControls.northLocked, false);
+  assert.deepEqual(toasts, ['North up']);
+  // Complete the 350ms snap: camera reaches North, STILL UNLOCKED!
+  time = 360;
+  viewer.scene.preUpdate.raiseEvent();
+  assert.ok(Math.abs(readCameraTargetFrame(viewer).heading) < 1e-6);
+  assert.equal(cameraControls.northLocked, false);
+  assert.equal(bar.state.northLocked, false);
+
+  // State B (already North-up at click time & unlocked): click LOCKS North and persists preference!
+  controls.toggleNorthLock();
   assert.equal(cameraControls.northLocked, true);
   assert.equal(controls.northLocked, true);
   assert.equal(bar.state.northLocked, true);
+  assert.equal(storeMap.get('gev:north-locked'), '1');
+  assert.deepEqual(toasts, ['North up', 'North locked']);
 
-  // Clicking toggle while locked unlocks without moving camera.
+  // State C (locked): click UNLOCKS without moving camera and clears persisted preference.
   controls.toggleNorthLock();
   assert.equal(cameraControls.northLocked, false);
   assert.equal(controls.northLocked, false);
   assert.equal(bar.state.northLocked, false);
-  assert.deepEqual(toasts, ['Rotation unlocked']);
+  assert.equal(storeMap.has('gev:north-locked'), false);
+  assert.deepEqual(toasts, ['North up', 'North locked', 'Rotation unlocked']);
 
-  // Rotate camera to 90° while unlocked, then click toggle to snap north & relock.
-  orbit(viewer, target, 90, OBLIQUE_PITCH, 1000);
-  controls.sync();
-  assert.equal(bar.state.heading, 90);
-  controls.toggleNorthLock();
-  // Mid-animation: not locked yet!
-  assert.equal(cameraControls.northLocked, false);
-  assert.equal(bar.state.northLocked, false);
+  // Voice/omnibar/N one-shot northUp() NEVER auto-latches lock when unlocked.
+  orbit(viewer, target, 60, OBLIQUE_PITCH, 1000);
+  controls.northUp();
+  time = 1200;
+  viewer.scene.preUpdate.raiseEvent();
+  assert.ok(Math.abs(readCameraTargetFrame(viewer).heading) < 1e-6);
+  assert.equal(cameraControls.northLocked, false, 'northUp stays unlocked');
 
-  // Interrupt mid-animation: must NOT lock or toast 'North locked' over a non-north heading!
-  time = 200;
+  // Shift+N direct toggle (toggleNorthLockDirect) snaps rotated camera & locks on completion,
+  // never locking or toasting 'North locked' if cancelled mid-snap.
+  orbit(viewer, target, 80, OBLIQUE_PITCH, 1000);
+  controls.toggleNorthLockDirect();
+  time = 1350;
   viewer.scene.preUpdate.raiseEvent();
   controls.cancel();
   assert.equal(cameraControls.northLocked, false);
-  assert.equal(bar.state.northLocked, false);
-  assert.deepEqual(toasts, ['Rotation unlocked']);
-  assert.ok(readCameraTargetFrame(viewer).heading > 0.1);
-
-  // Now click toggle again and let animation complete -> snaps to 0, locks, and toasts.
-  controls.toggleNorthLock();
-  assert.deepEqual(
-    toasts,
-    ['Rotation unlocked'],
-    'no toast before snap completes',
+  assert.equal(
+    toasts.filter((m) => m === 'North locked').length,
+    1,
+    'cancelled Shift+N snap never toasted North locked',
   );
-  time = 900;
+  controls.toggleNorthLockDirect();
+  time = 1800;
   viewer.scene.preUpdate.raiseEvent();
   assert.ok(Math.abs(readCameraTargetFrame(viewer).heading) < 1e-6);
   assert.equal(cameraControls.northLocked, true);
-  assert.equal(bar.state.northLocked, true);
-  assert.deepEqual(toasts, ['Rotation unlocked', 'North locked']);
+  assert.equal(storeMap.get('gev:north-locked'), '1');
+  assert.equal(toasts.filter((m) => m === 'North locked').length, 2);
 
-  // Idempotent northUp() while already locked keeps locked (never unlocks).
-  controls.northUp();
-  assert.equal(cameraControls.northLocked, true);
-  assert.equal(bar.state.northLocked, true);
-
+  // Persisted preference restores locked state on a fresh bind.
   controls.destroy();
+  const controls2 = bindCameraOrientationControls({
+    viewer,
+    publish: bar.publish,
+    runNavigation: (_noun, navigate) => navigate(),
+  });
+  assert.equal(cameraControls.northLocked, true, 'restored persisted lock');
+  controls2.destroy();
   assert.equal(cameraControls.northLocked, false);
 });
 
@@ -843,6 +883,9 @@ test('north-lock yields to Follow, Cockpit, Scene playback, counted external hol
     publish: bar.publish,
     runNavigation: (_noun, navigate) => navigate(),
   });
+  assert.equal(cameraControls.northLocked, false, 'starts unlocked');
+  // Lock via State B click (already north-up).
+  controls.toggleNorthLock();
   assert.equal(cameraControls.northLocked, true);
 
   // Overlapping counted holds (e.g., Auto-Tour + Story) stay yielded until all release.
@@ -874,7 +917,7 @@ test('north-lock yields to Follow, Cockpit, Scene playback, counted external hol
   assert.equal(controls.northLocked, false);
   assert.equal(bar.state.northLocked, false);
 
-  // Relock, then test explicit non-zero share heading detection & unlock.
+  // Relock (State B at 0°), then test explicit non-zero share heading detection & unlock.
   controls.toggleNorthLock();
   assert.equal(cameraControls.northLocked, true);
   assert.equal(hasExplicitNonZeroHeading(0), false);
@@ -889,7 +932,7 @@ test('north-lock yields to Follow, Cockpit, Scene playback, counted external hol
   controls.destroy();
 });
 
-test('toggleNorthLock falls back to in-place yaw when center ray misses Earth', () => {
+test('toggleNorthLock falls back to in-place yaw when center ray misses Earth (State A resets unlocked, State B locks)', () => {
   const { camera, scene } = createRealCamera();
   scene.pickPositionSupported = false;
   scene.pickPosition = () => null;
@@ -911,13 +954,16 @@ test('toggleNorthLock falls back to in-place yaw when center ray misses Earth', 
     publish: bar.publish,
     runNavigation: (_noun, navigate) => navigate(),
   });
-  controls.unlockNorthLock();
   assert.equal(cameraControls.northLocked, false);
+  // First click (State A, rotated 65°): rotates in place to north and stays unlocked.
   controls.toggleNorthLock();
   assert.ok(
     Math.abs(Cesium.Math.negativePiToPi(camera.heading)) < 1e-4,
     'in-place fallback rotated heading to north',
   );
+  assert.equal(cameraControls.northLocked, false);
+  // Second click (State B, already north-up): locks north.
+  controls.toggleNorthLock();
   assert.equal(cameraControls.northLocked, true);
   controls.destroy();
 });
@@ -938,7 +984,10 @@ test('hold release respects degrees for polar check, never stamps navigation on 
       return navigate();
     },
   });
+  // Engage lock first (State B at 0°).
+  controls.toggleNorthLock();
   assert.equal(cameraControls.northLocked, true);
+  navCalls = 0;
 
   // 1. Releasing a hold at 30°N restores lock cleanly.
   const releaseStory = controls.suspendNorthLock('story');
@@ -1046,6 +1095,55 @@ test('hold release respects degrees for polar check, never stamps navigation on 
     '87.5°N polar release unlocked',
   );
   void polar;
+
+  controls.destroy();
+});
+
+test('gev:north-lock-blocked triggers a 600ms blockedPulse only while locked', (t) => {
+  const prevWin = globalThis.window;
+  const win = new EventTarget();
+  globalThis.window = win;
+  const timers = [];
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => {
+    const entry = { fn, ms, cleared: false };
+    timers.push(entry);
+    return entry;
+  });
+  t.mock.method(globalThis, 'clearTimeout', (entry) => {
+    if (entry) entry.cleared = true;
+  });
+  t.after(() => {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+  });
+
+  const target = Cesium.Cartesian3.fromDegrees(0, 0);
+  const { viewer } = createRealViewer(target, { frames: false });
+  enableNorthLockOnViewer(viewer);
+  orbit(viewer, target, 0, OBLIQUE_PITCH, 1000);
+  const bar = recorder();
+  const controls = bindCameraOrientationControls({
+    viewer,
+    publish: bar.publish,
+    runNavigation: (_noun, navigate) => navigate(),
+  });
+
+  // Ignored while unlocked.
+  win.dispatchEvent(new CustomEvent('gev:north-lock-blocked'));
+  assert.equal(bar.state.blockedPulse, false);
+  assert.equal(timers.length, 0);
+
+  // Lock (State B), then dispatch blocked event -> pulses for 600ms.
+  controls.toggleNorthLock();
+  assert.equal(bar.state.northLocked, true);
+  win.dispatchEvent(new CustomEvent('gev:north-lock-blocked'));
+  assert.equal(bar.state.blockedPulse, true);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 600);
+
+  // After 600ms timer fires -> clears pulse.
+  timers[0].fn();
+  assert.equal(bar.state.blockedPulse, false);
 
   controls.destroy();
 });

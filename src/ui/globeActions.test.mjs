@@ -89,26 +89,39 @@ test('the compass renders north-lock states, padlock SVG, ARIA, and routes toggl
   assert.equal(north.hasAttribute('data-north-locked'), false);
   assert.equal(north.querySelector('.camera-compass-lock'), null);
 
-  // Locked at 0°
+  // State C: Locked at 0°
   store.publishCamera({ tilted: false, heading: 0, northLocked: true });
   await nextTick();
   assert.equal(north.getAttribute('aria-pressed'), 'true');
   assert.equal(north.getAttribute('data-north-locked'), 'true');
   assert.equal(north.getAttribute('data-north-up'), 'true');
   assert.equal(north.getAttribute('aria-label'), 'North lock');
-  assert.equal(north.getAttribute('title'), 'Unlock map rotation');
+  assert.equal(north.getAttribute('title'), 'North locked · click to unlock');
+  assert.equal(north.classList.contains('is-blocked-pulse'), false);
   assert.ok(north.querySelector('.camera-compass-lock'));
 
-  // Unlocked at 0° (distinct from locked!)
+  // Blocked rotation pulse reflects on button class & attribute
+  store.publishCamera({
+    tilted: false,
+    heading: 0,
+    northLocked: true,
+    blockedPulse: true,
+  });
+  await nextTick();
+  assert.equal(north.classList.contains('is-blocked-pulse'), true);
+  assert.equal(north.getAttribute('data-blocked-pulse'), 'true');
+
+  // State B: Unlocked at 0° (distinct from locked!)
   store.publishCamera({ tilted: false, heading: 0, northLocked: false });
   await nextTick();
   assert.equal(north.getAttribute('aria-pressed'), 'false');
   assert.equal(north.getAttribute('data-north-locked'), 'false');
   assert.equal(north.getAttribute('data-north-up'), 'true');
   assert.equal(north.getAttribute('aria-label'), 'North lock');
-  assert.equal(north.getAttribute('title'), 'Snap to north and lock');
+  assert.equal(north.getAttribute('title'), 'Lock north-up');
+  assert.equal(north.classList.contains('is-blocked-pulse'), false);
 
-  // Unlocked and rotated to 47°
+  // State A: Unlocked and rotated to 47°
   store.publishCamera({ tilted: false, heading: 47, northLocked: false });
   await nextTick();
   assert.equal(north.getAttribute('aria-pressed'), 'false');
@@ -119,7 +132,7 @@ test('the compass renders north-lock states, padlock SVG, ARIA, and routes toggl
     north.getAttribute('aria-label'),
     'North lock. Current heading 47 degrees',
   );
-  assert.equal(north.getAttribute('title'), 'Snap to north and lock');
+  assert.equal(north.getAttribute('title'), 'Reset to north');
 
   // Clicking routes through toggleNorthLock when connected.
   north.click();

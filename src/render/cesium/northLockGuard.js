@@ -15,6 +15,23 @@ export const NORTH_LOCK_FREE_LAT = Cesium.Math.toRadians(86);
 
 const HEADING_EPSILON_RAD = 1e-5;
 const MAX_CORRECTION_STEPS = 6;
+const BLOCKED_NOTIFY_COOLDOWN_MS = 600;
+const BLOCKED_EVENT_NAME = 'gev:north-lock-blocked';
+
+function dispatchBlockedRotation() {
+  try {
+    if (
+      typeof globalThis.window?.dispatchEvent === 'function' &&
+      typeof globalThis.CustomEvent === 'function'
+    ) {
+      globalThis.window.dispatchEvent(
+        new globalThis.CustomEvent(BLOCKED_EVENT_NAME),
+      );
+    }
+  } catch {
+    // Headless / test environment without DOM CustomEvent.
+  }
+}
 const INPUT_BINDINGS = Object.values(Cesium.CameraEventType).flatMap((type) =>
   [undefined, ...Object.values(Cesium.KeyboardEventModifier)].map(
     (modifier) => ({
@@ -210,6 +227,14 @@ export function installNorthLockGuard(
   let gestureHeading = null;
   let gesturePivot = null;
   let handedOff = false;
+  let lastBlockedNotifyMs = -Infinity;
+
+  const notifyBlocked = () => {
+    const now = performance.now();
+    if (now - lastBlockedNotifyMs < BLOCKED_NOTIFY_COOLDOWN_MS) return;
+    lastBlockedNotifyMs = now;
+    dispatchBlockedRotation();
+  };
 
   const snapshot = () => {
     lastPosition = Cesium.Cartesian3.clone(
@@ -279,6 +304,7 @@ export function installNorthLockGuard(
           !input.anyOther
         ) {
           // Pure horizontal orbit/look: leave both position and orientation untouched.
+          notifyBlocked();
           camera.setView({
             destination: Cesium.Cartesian3.clone(lastPosition),
             orientation: {
@@ -298,6 +324,7 @@ export function installNorthLockGuard(
         if (!input.tilt && !input.look) resetGesture();
         return;
       }
+      if (input.horizontal) notifyBlocked();
       if (activeMode === 'tilt' && gesturePivot) {
         undoOrbitHeading(camera, gesturePivot, gestureHeading);
       } else {
