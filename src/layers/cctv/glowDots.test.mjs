@@ -394,13 +394,23 @@ test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count
     'street band switches to camera glyphs',
   );
 
-  // Verify Band 2 (80 km) respects the 400-mark cap and daylight contrast backing.
-  assert.equal(GLOW_BAND_CITY_MAX_MARKS, 400);
+  // Verify Band 2 respects the 320-mark cap and pure rimless luminous SVGs (no dark backing).
+  assert.equal(GLOW_BAND_CITY_MAX_MARKS, 320);
   assert.notEqual(CCTV_STILL_CRISP_ICON, CCTV_VIDEO_CRISP_ICON);
-  assert.ok(CCTV_VIDEO_CRISP_ICON.svg.includes('fill="#070b12"'));
-  assert.ok(CCTV_VIDEO_GLOW_ICON.svg.includes('fill="#070b12"'));
-  assert.ok(CCTV_STILL_GLOW_ICON.svg.includes('fill="#070b12"'));
-  assert.ok(CCTV_UNKNOWN_RING_ICON.svg.includes('stroke="#070b12"'));
+  assert.ok(CCTV_VIDEO_CRISP_ICON.svg.includes('<radialGradient'));
+  assert.ok(CCTV_VIDEO_GLOW_ICON.svg.includes('<radialGradient'));
+  for (const icon of [
+    CCTV_VIDEO_CRISP_ICON,
+    CCTV_STILL_CRISP_ICON,
+    CCTV_VIDEO_GLOW_ICON,
+    CCTV_STILL_GLOW_ICON,
+    CCTV_UNKNOWN_RING_ICON,
+  ]) {
+    assert.ok(
+      !icon.svg.includes('#070b12'),
+      'CCTV glow sprites must stay rimless with zero dark backing',
+    );
+  }
   h.layer.destroy(h.viewer);
 });
 

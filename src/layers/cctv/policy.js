@@ -3,7 +3,6 @@ import { CCTV_CARD_FETCH_BURST_SPACING_MS } from '../../data/cctvCards.js';
 import { CCTV_AMBIENT_CARD_MAX } from '../../data/cctvLod.js';
 import {
   cleanRingSvg,
-  crispDotSvg,
   glowDotSvg,
   hollowDotSvg,
   microDotSvg,
@@ -508,67 +507,81 @@ export const CAMERA_SEEDS = [
 /** Shared accent tokens for harmonized CCTV luminous glow dots. */
 export const CAMERA_GREEN = '#5dff8f';
 export const CCTV_VIDEO_HEX = '#5dff8f';
-export const CCTV_STILL_HEX = '#60c8ff';
-export const CCTV_UNKNOWN_HEX = '#b8c7d9';
+export const CCTV_STILL_HEX = '#7dd3fc';
+export const CCTV_UNKNOWN_HEX = '#94a3b8';
 export const CCTV_COUNT_RING_HEX = 'rgba(169, 212, 238, 0.52)';
 export const CCTV_COUNT_TEXT_HEX = 'rgba(205, 232, 244, 0.88)';
 export const COUNT_CAMERA_ICON = cameraIcon(CAMERA_GREEN);
 export const COMPACT_COUNT_CAMERA_ICON = cameraIcon(CCTV_STILL_HEX);
 
 /**
- * Baked WebGL glow sprites for zero-numeral CCTV rendering (48x48 drawn at 24 px):
- * - Video: #5dff8f emerald core (r=9.5) + dark contrast backing + soft halo (r=19) + white pip (r=3.4)
- * - Still: #60c8ff sky-cyan core (r=9.5) + dark contrast backing + soft halo (r=19), no pip
- * - Unknown: #b8c7d9 hollow ring (r=8.5, stroke=3.2) over a dark contrast backing stroke
- * - Macro (> 3,000 km): crisp dot (r=8.0, alpha=0.94) over a dark contrast backing disc
+ * Baked rimless WebGL luminous glow sprites for zero-numeral CCTV rendering
+ * (48x48 drawn at 24 px, zero dark border):
+ * - Video (Bands 1-2): #5dff8f emerald core (r=5.8) + 3-stop luminous halo (r=17.5) + subtle white pip (r=2.0)
+ * - Still (Bands 1-2): #7dd3fc sky-ice core (r=5.8) + 3-stop luminous halo (r=17.5), no pip
+ * - Unknown: #94a3b8 rimless hollow ring (r=5.5, stroke=2.0, alpha=0.85)
+ * - Macro (Band 0 > 3,000 km): delicate rimless glow dot (r=4.4, halo r=13.5, 0.50 -> 0.18 -> 0)
  */
 export const CCTV_VIDEO_GLOW_ICON = glowDotSvg({
   core: CCTV_VIDEO_HEX,
   halo: CCTV_VIDEO_HEX,
   pip: true,
-  coreRadius: 9.5,
-  haloRadius: 19,
+  coreRadius: 5.8,
+  haloRadius: 17.5,
+  edgeOpacity: 0.55,
+  midOpacity: 0.22,
 });
 export const CCTV_STILL_GLOW_ICON = glowDotSvg({
   core: CCTV_STILL_HEX,
   halo: CCTV_STILL_HEX,
   pip: false,
-  coreRadius: 9.5,
-  haloRadius: 19,
+  coreRadius: 5.8,
+  haloRadius: 17.5,
+  edgeOpacity: 0.55,
+  midOpacity: 0.22,
 });
 export const CCTV_UNKNOWN_RING_ICON = cleanRingSvg({
   stroke: CCTV_UNKNOWN_HEX,
-  strokeOpacity: 0.95,
-  radius: 8.5,
-  strokeWidth: 3.2,
+  strokeOpacity: 0.85,
+  radius: 5.5,
+  strokeWidth: 2.0,
 });
-export const CCTV_VIDEO_CRISP_ICON = crispDotSvg({
-  fill: CCTV_VIDEO_HEX,
-  fillOpacity: 0.94,
-  radius: 8.0,
-  backing: true,
+export const CCTV_VIDEO_CRISP_ICON = glowDotSvg({
+  core: CCTV_VIDEO_HEX,
+  halo: CCTV_VIDEO_HEX,
+  pip: false,
+  coreRadius: 4.4,
+  haloRadius: 13.5,
+  edgeOpacity: 0.5,
+  midOpacity: 0.18,
 });
-export const CCTV_STILL_CRISP_ICON = crispDotSvg({
-  fill: CCTV_STILL_HEX,
-  fillOpacity: 0.94,
-  radius: 8.0,
-  backing: true,
+export const CCTV_STILL_CRISP_ICON = glowDotSvg({
+  core: CCTV_STILL_HEX,
+  halo: CCTV_STILL_HEX,
+  pip: false,
+  coreRadius: 4.4,
+  haloRadius: 13.5,
+  edgeOpacity: 0.5,
+  midOpacity: 0.18,
 });
-export const CCTV_UNKNOWN_CRISP_ICON = crispDotSvg({
-  fill: CCTV_UNKNOWN_HEX,
-  fillOpacity: 0.94,
-  radius: 8.0,
-  backing: true,
+export const CCTV_UNKNOWN_CRISP_ICON = glowDotSvg({
+  core: CCTV_UNKNOWN_HEX,
+  halo: CCTV_UNKNOWN_HEX,
+  pip: false,
+  coreRadius: 4.0,
+  haloRadius: 12.0,
+  edgeOpacity: 0.4,
+  midOpacity: 0.15,
 });
 
 /** Deterministic altitude thinning bands for WebGL CCTV glow dots. */
 export const GLOW_BAND_MACRO_M = 3_000_000;
 export const GLOW_BAND_REGIONAL_M = 300_000;
 export const GLOW_BAND_CITY_M = 25_000;
-export const GLOW_BAND_MACRO_CELL_PX = 14;
-export const GLOW_BAND_REGIONAL_CELL_PX = 12;
-export const GLOW_BAND_CITY_MIN_SEP_PX = 7;
-export const GLOW_BAND_CITY_MAX_MARKS = 400;
+export const GLOW_BAND_MACRO_CELL_PX = 20;
+export const GLOW_BAND_REGIONAL_CELL_PX = 14;
+export const GLOW_BAND_CITY_MIN_SEP_PX = 9;
+export const GLOW_BAND_CITY_MAX_MARKS = 320;
 
 /**
  * Resolve CCTV glow-dot altitude band (0 = macro > 3,000 km, 1 = regional

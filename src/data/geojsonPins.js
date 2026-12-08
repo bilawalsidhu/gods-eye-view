@@ -429,43 +429,49 @@ export function tacticalBadgeSvg({
 }
 
 /**
- * Shared cached luminous alpha-glow dot SVG (48x48 source drawn at 24 px ->
- * 2 source units = 1 CSS px). Renders a soft radial halo behind a crisp dark
- * contrast backing disc, vivid solid core, and optional white-hot center pip
- * so dots stay unmistakable over bright daytime satellite imagery.
+ * Shared cached rimless luminous alpha-glow dot SVG (48x48 source drawn at
+ * 24 px -> 2 source units = 1 CSS px). Renders a smooth 3-stop radial halo
+ * behind a solid core and optional subtle white hot-spot pip, with zero dark
+ * outline or backing ring.
  * @param {object} [options]
  * @param {string} [options.core='#5dff8f']
  * @param {string} [options.halo]
  * @param {boolean} [options.pip=false]
- * @param {number} [options.coreRadius=9.5]
- * @param {number} [options.haloRadius=19]
+ * @param {number} [options.coreRadius=5.8]
+ * @param {number} [options.haloRadius=17.5]
+ * @param {number} [options.edgeOpacity=0.55]
+ * @param {number} [options.midOpacity=0.22]
+ * @param {number} [options.midStop=60]
  * @returns {{svg: string}}
  */
 export function glowDotSvg({
   core = '#5dff8f',
   halo = core,
   pip = false,
-  coreRadius = 9.5,
-  haloRadius = 19,
+  coreRadius = 5.8,
+  haloRadius = 17.5,
+  edgeOpacity = 0.55,
+  midOpacity = 0.22,
+  midStop = 60,
 } = {}) {
-  const key = `glow:${core}:${halo}:${pip ? 1 : 0}:${coreRadius}:${haloRadius}`;
+  const key = `glow:${core}:${halo}:${pip ? 1 : 0}:${coreRadius}:${haloRadius}:${edgeOpacity}:${midOpacity}:${midStop}`;
   let cached = BADGE_SVG_CACHE.get(key);
   if (!cached) {
     const gradId = 'gd';
     const pipEl = pip
-      ? `<circle cx="24" cy="24" r="3.4" fill="#ffffff" fill-opacity="0.95"/>`
+      ? `<circle cx="24" cy="24" r="2.0" fill="#ffffff" fill-opacity="0.92"/>`
       : '';
-    const backingRadius = Math.min(23, coreRadius + 2.6);
     const corePct = Math.round((coreRadius / Math.max(1, haloRadius)) * 100);
+    const midPct = Math.max(corePct + 1, Math.min(99, midStop));
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
       `<defs><radialGradient id="${gradId}" cx="50%" cy="50%" r="50%">` +
-      `<stop offset="0%" stop-color="${halo}" stop-opacity="0.48"/>` +
-      `<stop offset="${corePct}%" stop-color="${halo}" stop-opacity="0.48"/>` +
+      `<stop offset="0%" stop-color="${halo}" stop-opacity="${edgeOpacity}"/>` +
+      `<stop offset="${corePct}%" stop-color="${halo}" stop-opacity="${edgeOpacity}"/>` +
+      `<stop offset="${midPct}%" stop-color="${halo}" stop-opacity="${midOpacity}"/>` +
       `<stop offset="100%" stop-color="${halo}" stop-opacity="0"/>` +
       `</radialGradient></defs>` +
       `<circle cx="24" cy="24" r="${haloRadius}" fill="url(#${gradId})"/>` +
-      `<circle cx="24" cy="24" r="${backingRadius}" fill="#070b12" fill-opacity="0.78"/>` +
       `<circle cx="24" cy="24" r="${coreRadius}" fill="${core}"/>` +
       pipEl +
       `</svg>`;
@@ -476,30 +482,24 @@ export function glowDotSvg({
 }
 
 /**
- * Shared cached crisp micro-dot SVG (48x48 source, optional dark contrast
- * backing disc for daytime satellite legibility) for orbital coverage fields.
+ * Shared cached rimless crisp micro-dot SVG (48x48 source, zero dark rim,
+ * zero halo) for orbital coverage fields.
  * @param {object} [options]
- * @param {string} [options.fill='#60c8ff']
- * @param {number} [options.fillOpacity=0.94]
- * @param {number} [options.radius=8.0]
- * @param {boolean} [options.backing=false]
+ * @param {string} [options.fill='#7dd3fc']
+ * @param {number} [options.fillOpacity=0.92]
+ * @param {number} [options.radius=7.5]
  * @returns {{svg: string}}
  */
 export function crispDotSvg({
-  fill = '#60c8ff',
-  fillOpacity = 0.94,
-  radius = 8.0,
-  backing = false,
+  fill = '#7dd3fc',
+  fillOpacity = 0.92,
+  radius = 7.5,
 } = {}) {
-  const key = `crisp:${fill}:${fillOpacity}:${radius}:${backing ? 1 : 0}`;
+  const key = `crisp:${fill}:${fillOpacity}:${radius}`;
   let cached = BADGE_SVG_CACHE.get(key);
   if (!cached) {
-    const backingEl = backing
-      ? `<circle cx="24" cy="24" r="${Math.min(23, radius + 3.0)}" fill="#070b12" fill-opacity="0.72"/>`
-      : '';
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
-      backingEl +
       `<circle cx="24" cy="24" r="${radius}" fill="${fill}" fill-opacity="${fillOpacity}"/>` +
       `</svg>`;
     cached = Object.freeze({ svg });
@@ -509,28 +509,26 @@ export function crispDotSvg({
 }
 
 /**
- * Shared cached hollow ring SVG (48x48 source, subtle dark contrast backing
- * stroke underneath, zero fill, zero halo) for unverified/unknown CCTV feeds.
+ * Shared cached rimless hollow ring SVG (48x48 source, zero dark backing,
+ * zero fill, zero halo) for unverified/unknown CCTV feeds.
  * @param {object} [options]
- * @param {string} [options.stroke='#b8c7d9']
- * @param {number} [options.strokeOpacity=0.95]
- * @param {number} [options.radius=8.5]
- * @param {number} [options.strokeWidth=3.2]
+ * @param {string} [options.stroke='#94a3b8']
+ * @param {number} [options.strokeOpacity=0.85]
+ * @param {number} [options.radius=5.5]
+ * @param {number} [options.strokeWidth=2.0]
  * @returns {{svg: string}}
  */
 export function cleanRingSvg({
-  stroke = '#b8c7d9',
-  strokeOpacity = 0.95,
-  radius = 8.5,
-  strokeWidth = 3.2,
+  stroke = '#94a3b8',
+  strokeOpacity = 0.85,
+  radius = 5.5,
+  strokeWidth = 2.0,
 } = {}) {
   const key = `ring:${stroke}:${strokeOpacity}:${radius}:${strokeWidth}`;
   let cached = BADGE_SVG_CACHE.get(key);
   if (!cached) {
-    const backingWidth = strokeWidth + 2.4;
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
-      `<circle cx="24" cy="24" r="${radius}" fill="none" stroke="#070b12" stroke-opacity="0.75" stroke-width="${backingWidth}"/>` +
       `<circle cx="24" cy="24" r="${radius}" fill="none" stroke="${stroke}" stroke-opacity="${strokeOpacity}" stroke-width="${strokeWidth}"/>` +
       `</svg>`;
     cached = Object.freeze({ svg });

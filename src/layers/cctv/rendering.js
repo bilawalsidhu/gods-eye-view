@@ -185,13 +185,13 @@ const GLOW_BAND2_SCALE_BY_DISTANCE = Object.freeze({
   near: 25_000,
   nearValue: 1.0,
   far: 900_000,
-  farValue: 0.68,
+  farValue: 0.52,
 });
 const GLOW_BAND2_FADE_BY_DISTANCE = Object.freeze({
   near: 120_000,
   nearValue: 1.0,
   far: 900_000,
-  farValue: 0.55,
+  farValue: 0.38,
 });
 const EMPTY_GLOW_CLUSTERS = new Map();
 const GLOW_HIDE_FIELDS = Object.freeze({ show: false });
@@ -924,7 +924,7 @@ export function createRendering({
     }
 
     // Deterministic priority order (active first, highest count, then stable id)
-    // so Band 2's 400-mark cap never sorts or reshuffles during pan.
+    // so Band 2's 320-mark cap never sorts or reshuffles during pan.
     if (band === 2 && buckets.length > 1) {
       buckets.sort(
         (a, b) =>
@@ -955,10 +955,10 @@ export function createRendering({
   /**
    * Pure WebGL glow-dot thinning pass (zero 2D-canvas numerals on the globe).
    * Four deterministic altitude bands with +/-10% hysteresis:
-   * - Band 0 (> 3,000 km): 1 crisp 8 px dot (+ dark backing) per quantized world cell (~14 px).
-   * - Band 1 (300 - 3,000 km): 1 glow dot per quantized world cell (~12 px); core scales by log10(count).
-   * - Band 2 (25 - 300 km): deterministic world-cell glow dots (~7 px, <= 400 marks)
-   *   with GPU oblique distance scaling (1.0 -> 0.68) and fade (1.0 -> 0.55).
+   * - Band 0 (> 3,000 km): 1 delicate rimless glow dot per quantized world cell (~20 px).
+   * - Band 1 (300 - 3,000 km): 1 rimless glow dot per quantized world cell (~14 px); core scales by log10(count).
+   * - Band 2 (25 - 300 km): deterministic world-cell rimless glow dots (~9 px, <= 320 marks)
+   *   with GPU oblique distance scaling (1.0 -> 0.52) and fade (1.0 -> 0.38).
    * - Band 3 (< 25 km): street-level camera glyphs + coverage cones + shared-mount spread.
    *
    * Steady-altitude panning reuses the cached world-cell table and diffs only
