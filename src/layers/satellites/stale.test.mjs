@@ -36,6 +36,8 @@ const GROUPS = [
   'planet',
   'sar',
   'science',
+  // Read from /api/satellites/classified, the last part of which names it.
+  'classified',
 ];
 /** The core catalog's groups, one owned satellite each. */
 const CORE = GROUPS.filter((group) => group !== 'starlink');

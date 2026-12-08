@@ -21,6 +21,17 @@ export function celestrakSatcatUrl(group) {
   return url;
 }
 
+/**
+ * One of Mike McCants' zipped three-line element-set files, kept from SeeSat-L
+ * amateur visual observations: `classfd` (every object observed) or
+ * `inttles` (the objects followed now, propagated to the current day).
+ */
+export function amateurElementSetsUrl(file) {
+  return new URL(
+    `https://www.mmccants.org/tles/${encodeURIComponent(file)}.zip`,
+  );
+}
+
 export function launchLibraryRecentUrl(end) {
   // Stable minute boundaries let different installations share LL2's cache.
   const roundedEnd = new Date(Math.floor(end.getTime() / 60000) * 60000);

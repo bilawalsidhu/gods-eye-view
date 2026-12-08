@@ -17,7 +17,7 @@ import { CockpitDisplayPortal } from './cockpitDisplayPortal.js';
 const coreClasses = (el) =>
   [...el.classList].filter((name) => !name.startsWith('ui-')).join(' ');
 
-// UTILITIES' Draw and Import, as the Utilities panel holds them.
+// TOOLS' Draw and Import, as the Tools panel holds them.
 const UtilitiesTools = { render: () => [h(DrawControls), h(GeoImport)] };
 
 function fixture(t, view = DisplayPanel) {
@@ -483,7 +483,7 @@ test('the 3D aircraft group renders what AircraftDisplay shows', async (t) => {
 test('DISPLAY no longer holds Draw or Import', (t) => {
   const { $ } = fixture(t);
   for (const id of ['draw-toggle', 'draw-mode-row', 'geo-import-button'])
-    assert.equal($(id), null, `${id} moved to UTILITIES`);
+    assert.equal($(id), null, `${id} moved to TOOLS`);
 });
 
 test('the Draw controls render what the draw tool publishes', async (t) => {

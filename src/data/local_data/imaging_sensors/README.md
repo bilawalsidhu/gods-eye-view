@@ -1,6 +1,6 @@
 # Imaging sensor pack
 
-Swath widths and ground resolutions for 47 Earth-observation platforms and
+Swath widths and ground resolutions for 62 Earth-observation platforms and
 constellations, matched to satellites by NORAD catalog number or by their
 CelesTrak name. The orbital view draws a satellite's sensor swath to scale and
 lets it zoom past 8x only as far as that swath (`src/layers/satellites/sensors.js`,
@@ -8,10 +8,15 @@ lets it zoom past 8x only as far as that swath (`src/layers/satellites/sensors.j
 
 | File | Content | Entries |
 |------|---------|---------|
-| `imaging_sensors.json` | Platform, match rule, operator, instruments, altitude, imaging modes (swath km, best ground resolution m), narrowest standard swath, sources, unverified fields | 47 |
+| `imaging_sensors.json` | Platform, match rule, operator, instruments, altitude, imaging modes (swath km, best ground resolution m), narrowest standard swath, sources, unverified fields | 62 |
 
 **Compiled:** 2026-11-04, by hand from the pages cited per entry (`sources`).
 Each match pattern was checked against CelesTrak's active list that day.
+**Added 2026-12-07:** MetOp, FengYun-3, StriX, QPS-SAR, PAZ, RADARSAT-2,
+SAOCOM, Gaofen-6, -7 and -14, and the geostationary GEO-KOMPSAT-2A,
+FengYun-4B, INSAT-3DR/3DS and Elektro-L, their match patterns checked against
+CelesTrak's active list the same day. Several cite the CEOS MIM Database
+(https://database.eohandbook.com, CC BY 4.0).
 Altitude is the nominal value from a cited source; where none was found it is
 the median altitude of the matching satellites from CelesTrak GP data, noted in
 `unverified`. The app zooms on the live altitude, not this one.
@@ -42,6 +47,12 @@ how its sensor images:
 | `standardMode` | The index in `modes` of the mode drawn as the Swath. A radar's Swath is drawn from its standard mode's own `incidenceDeg` |
 | `tasked` | `true` when it images only where it is tasked, `false` when it images on a standing plan |
 | `needsDaylight` | `true` when its standard mode is reflective optical (visible to shortwave infrared); `false` for thermal, night-band and radar |
+| `usualOffNadirDeg` | Agile optical: the furthest it points in ordinary orders (the operator's default or standard limit), degrees; left out where it equals `maxOffNadirDeg` |
+| `usualIncidenceDeg` | Radar: `[near, far]`, the incidence range of its full-performance or nominal beams, degrees; left out where it equals `incidenceDeg` |
+| `constellation` | The family name the satellite is grouped under in pass lists (`Sentinel-2`, `WorldView`, `COSMO-SkyMed`) |
+
+Satellite passes counts a pass as in reach only inside the usual limits; a
+pass between them and the maximum is listed as at the edge of reach.
 
 A radar's `maxOffNadirDeg` is derived, not published: the off-nadir angle η
 of the far end of `incidenceDeg` at the entry's `altitudeKm`, from
@@ -69,7 +80,11 @@ The imaging fields were compiled on 2026-11-28 from the operators' and
 agencies' mission pages, product specifications and tasking guides (ESA
 SentiWiki and Earth Online, NASA and ASF, CSA, DLR, ASI, JAXA, the Vantor
 WorldView tasking guide, Planet's tasking guide, ICEYE, Capella) and eoPortal,
-cited per entry.
+cited per entry. The usual limits were added on 2026-12-07 from the same
+kinds of source (the Vantor tasking default, DLR's full-performance ranges,
+JAXA's nominal beam, ICEYE's performant range, the Disasters Charter's
+KOMPSAT-5 page, Umbra's suggested grazing angles); RCM's is inferred and
+named in `unverified`.
 
 Resurs-P No. 4 (`resurs-p4`, its Geoton-L1 imager: a 38 km swath from the
 475 km reference altitude, pointed up to ±45° in roll and pitch for route

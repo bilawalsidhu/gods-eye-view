@@ -164,11 +164,12 @@ const PANEL_NAMES = [
     'data-panel',
     msg('Data layers'),
   ],
+  // TOOLS, once named Utilities: its old name still opens it.
   [
-    /utilities( panel)?|tools panel/,
+    /utilities( panel)?|tools( panel)?|analysis( panel)?|workflows( panel)?/,
     'left',
     'utilities-panel',
-    msg('Utilities'),
+    msg('Tools'),
   ],
   [/authoring( panel)?|scenes? panel/, 'left', 'scene-panel', msg('Authoring')],
   [/display( panel)?|visual( panel)?/, 'left', 'pp-toggles', msg('Visual')],

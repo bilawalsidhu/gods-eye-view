@@ -125,6 +125,14 @@ const FOLLOWABLE = new Set([
 ]);
 
 /**
+ * A card item's height: a locator pin's, else its reported altitude, else
+ * the height it is drawn at.
+ */
+function cardHeightM(card) {
+  return card.pinHeightM ?? card.altitudeM ?? card.renderAltitudeM ?? 0;
+}
+
+/**
  * Connects the Context panel's entity card to the globe: a click on anything a
  * layer can identify opens its card, and the card's actions fly to it, follow
  * it or ask GEV about it. Layers keep their own click behaviour; this listens
@@ -278,11 +286,13 @@ export function installEntityContext({
       return null;
     // A point item with no height of its own (a list row read before its
     // card) frames from the ground under it, not sea level, so a city on a
-    // plateau or its 3D tiles never swallow the camera.
+    // plateau or its 3D tiles never swallow the camera. An aircraft with no
+    // reported altitude frames from the height it is drawn at.
     const known =
       card.pinHeightM ??
       card.altitudeM ??
       card.identity?.record?.altitudeM ??
+      card.renderAltitudeM ??
       groundUnder(card.lat, card.lon);
     const height = known ?? 0;
     const framing = card.obscured ? WORLD_FOCUS_FRAMING['sighting-area'] : null;
@@ -781,6 +791,7 @@ export function installEntityContext({
       lat: live.latitude,
       lon: live.longitude,
       altitudeM: live.altitudeM,
+      renderAltitudeM: live.renderAltitudeM,
       onGround: live.onGround === true,
       // A satellite's ground-track bearing orients its sensor's footprint.
       ...(Number.isFinite(live.groundTrackDeg) && {
@@ -801,6 +812,7 @@ export function installEntityContext({
       lat: fresh.lat,
       lon: fresh.lon,
       altitudeM: fresh.altitudeM,
+      renderAltitudeM: fresh.renderAltitudeM,
       onGround: fresh.onGround === true,
     };
   }
@@ -906,7 +918,7 @@ export function installEntityContext({
       ? Math.round(centre.altitudeM)
       : centre.onGround
         ? 0
-        : ringHeightM(centre.altitudeM);
+        : ringHeightM(centre.altitudeM ?? centre.renderAltitudeM);
     // A satellite's volume also turns with its track (to a tenth of a degree).
     const heading =
       orbital && Number.isFinite(centre.headingDeg)
@@ -1094,12 +1106,7 @@ export function installEntityContext({
       const pose = camera()?.pose();
       if (!pose || !Number.isFinite(card?.lat) || !Number.isFinite(card?.lon))
         return null;
-      return onScreen(
-        pose,
-        card.lat,
-        card.lon,
-        card.pinHeightM ?? card.altitudeM ?? 0,
-      );
+      return onScreen(pose, card.lat, card.lon, cardHeightM(card));
     },
     isOpen,
     replaceDockedPhoto(identity, { fromPin }) {
@@ -1537,19 +1544,19 @@ export function installEntityContext({
           const row = store.inspectorRows.find(
             ({ id }) => id === 'recent-imagery',
           );
-          const windowDay = imageryModule()?.clearDayWindow?.() ?? null;
+          const clearWindow = imageryModule()?.clearDayWindow?.() ?? null;
           imagery.update({
             shown:
               store.readViewContextShown() &&
               !store.card &&
               !contextNeedle.value &&
               layerOfferable(row) &&
-              windowDay !== null,
+              clearWindow !== null,
             layerOn: Boolean(row?.enabled),
             moving: motionPending.value,
             view: hasCameraSnapshot ? store.view : null,
             tier: store.scopeTier,
-            windowDay,
+            clearWindow,
           });
         },
         { immediate: true, flush: 'post' },

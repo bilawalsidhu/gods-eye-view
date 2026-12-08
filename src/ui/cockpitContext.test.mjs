@@ -840,3 +840,41 @@ test('airline Previous never offers the flight being ridden', async (t) => {
   assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), false);
   assert.equal(current(), 'a');
 });
+
+test('the airline list measures from the height an aircraft with no reported altitude is drawn at', async (t) => {
+  const { $, owner } = fixture(t);
+  const lat = 30;
+  const lon = -97;
+  const subject = fromDegrees(lon, lat, 10000);
+  const info = {
+    ...INFO,
+    altitudeM: null,
+    renderAltitudeM: 10000,
+    position: { x: subject.x, y: subject.y, z: subject.z },
+  };
+  owner.active = true;
+  owner.subjectKind = 'aircraft';
+  owner.readAircraftInfo = () => info;
+  owner._adoptTrackedEntity = () => true;
+  owner.services.isLayerEnabled = (id) => id === 'flights';
+  // A: 1 km east at the same height. B: parked directly underneath.
+  const drawn = {
+    a: fromDegrees(lon + 1 / (111.32 * Math.cos((lat * Math.PI) / 180)), lat, 10000),
+    b: fromDegrees(lon, lat, 0),
+  };
+  const getNearby = (centre, range, max) => {
+    return Object.entries(drawn)
+      .map(([id, p]) => ({
+        icao24: id,
+        callsign: id.toUpperCase(),
+        distance: Math.hypot(p.x - centre.x, p.y - centre.y, p.z - centre.z),
+      }))
+      .sort((x, y) => x.distance - y.distance)
+      .slice(0, max);
+  };
+  owner.services.flightsLayer = { getNearby, trackById: () => true };
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  const first = $('.cockpit-context-airlines button')?.dataset.cockpitFlightId;
+  assert.equal(first, 'a');
+});

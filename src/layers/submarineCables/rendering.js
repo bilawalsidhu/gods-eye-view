@@ -4,12 +4,7 @@ import { horizonFrom } from '../../geo/horizon.js';
 import { densifyRhumb } from '../../geo/rhumb.js';
 import { distance, toRadians } from '../../geo/vector.js';
 import { cssColor, withAlpha } from '../../render/color.js';
-import {
-  cameraOf,
-  canvasOf,
-  drawOf,
-  findFrame,
-} from '../../render/rendererOf.js';
+import { cameraOf, canvasOf, drawOf } from '../../render/rendererOf.js';
 import {
   clampLabel,
   createCableNameCard,
@@ -23,7 +18,6 @@ import { cablePinImage } from './pin.js';
 import {
   BASE_CABLE_COLOR,
   BASE_LANDING_COLOR,
-  CABLE_LANDING_REVEALS_PER_FRAME,
   CABLE_LAYER_ID,
   CABLE_LINE_GRANULARITY_M,
   CABLE_PIN_SIZE_PX,
@@ -136,14 +130,18 @@ export function createRendering({ state }) {
     const prefix = `${CABLE_SET_PREFIX}:${++layers}`;
     const show = state._enabled;
     state._sets = {
+      // Cables lie on the ellipsoid (about sea level), drawn over the
+      // terrain and 3D tiles and never into them, and hidden past the
+      // horizon (`overlay`).
       lines: draw.lines({
         id: `${prefix}:lines`,
-        clampTo: state._clampTo,
+        clampTo: 'overlay',
         show,
       }),
       fills: draw.shapes({ id: `${prefix}:fills`, clampTo: 'both', show }),
-      // Pins cull past the horizon each frame, as the sweep culled them;
-      // the globe hides them there anyway.
+      // Pins stand on the ellipsoid (about sea level), drawn over the
+      // surface (`disableDepthTest`), so they cull past the horizon each
+      // frame.
       pins: draw.icons({
         id: `${prefix}:pins`,
         clampTo: 'both',
@@ -185,7 +183,6 @@ export function createRendering({ state }) {
   function releaseDrawing({ clearSets = true } = {}) {
     state._referenceRecords = [];
     state._surfaceItems = [];
-    state._pendingLandingReveals = [];
     state._referenceLabelCount = 0;
     state._publishScratch.length = 0;
     state._loaded = false;
@@ -198,18 +195,6 @@ export function createRendering({ state }) {
   function updateVisibility() {
     if (!state._sets) return;
     for (const set of Object.values(state._sets)) set.show = state._enabled;
-  }
-
-  /**
-   * Re-drape every cable ground line for the active surface. One ground
-   * rebuild per stack switch — never per frame.
-   * @param {'tiles'|'terrain'|'both'} next
-   */
-
-  function applyCableClassification(next) {
-    if (next === undefined || next === state._clampTo) return;
-    state._clampTo = next;
-    state._sets?.lines.setOptions({ clampTo: next });
   }
 
   /**
@@ -235,7 +220,9 @@ export function createRendering({ state }) {
       const keep = (set, item) => {
         if (!reference) return;
         out.picks[set].set(item.id, info);
-        if (set !== 'pins') out.surface.push({ set, item, base });
+        // Areas hide with their reference past the horizon; lines drop
+        // what is past it as they draw.
+        if (set === 'fills') out.surface.push({ item, base });
       };
       const props = feature?.properties || {};
       const parts = geometryParts(feature.geometry);
@@ -312,7 +299,11 @@ export function createRendering({ state }) {
             lat: Number(coordinate[1]),
             height: raised ? Number(coordinate[2]) : 0,
           },
-          height: raised ? 'absolute' : 'clampGround',
+          // One without a height stands on the ellipsoid (about sea level),
+          // drawn over the land and 3D tiles there, as the cables reaching
+          // it are.
+          height: 'absolute',
+          ...(raised ? {} : { disableDepthTest: Infinity }),
           image: cablePinImage(color, size),
           size: [size, size],
           anchor: 'bottom',
@@ -411,39 +402,10 @@ export function createRendering({ state }) {
     }
     sets.lines.set(out.lines);
     sets.fills.set(out.fills);
-    state._pendingLandingReveals = inViewFirst(out.pins);
-    sets.pins.set(
-      state._pendingLandingReveals.splice(0, CABLE_LANDING_REVEALS_PER_FRAME),
-    );
+    // Pins with no ground to read go in at once.
+    sets.pins.set(out.pins);
     sets.stems.set(out.references.map((record) => record.stem));
     sets.references.set(out.references.map((record) => record.point));
-  }
-
-  /** In view first, judged once from the camera at draw time; later moves do not reorder. */
-  function inViewFirst(pins) {
-    const eye = state._viewer && cameraOf(state._viewer).pose()?.position;
-    if (!eye) return pins;
-    const horizon = horizonFrom(eye);
-    const near = [];
-    const far = [];
-    for (const pin of pins) {
-      const base = fromDegrees(pin.pos.lon, pin.pos.lat, 0);
-      (horizon.isPointVisible(base) ? near : far).push(pin);
-    }
-    return near.concat(far);
-  }
-
-  /**
-   * Add the next few landing pins to their set, once per rendered frame. The
-   * scene renders on demand, so while any are left this asks for the next
-   * frame; otherwise a parked camera would stop the reveal.
-   */
-  function revealLandingMarkers() {
-    const pending = state._pendingLandingReveals;
-    if (!pending.length || !state._sets) return;
-    state._sets.pins.upsert(pending.splice(0, CABLE_LANDING_REVEALS_PER_FRAME));
-    if (pending.length)
-      findFrame(state._viewer)?.requestRender('submarine-cables');
   }
 
   /**
@@ -502,18 +464,17 @@ export function createRendering({ state }) {
       stems.push(record.stem);
       points.push(record.point);
     }
-    const surface = { lines: [], fills: [] };
+    const fills = [];
     for (const entry of state._surfaceItems) {
       const visible = horizon.isPointVisible(entry.base);
       if (entry.item.show === visible) continue;
       entry.item.show = visible;
-      surface[entry.set].push(entry.item);
+      fills.push(entry.item);
     }
     if (draw && state._sets) {
       if (stems.length) state._sets.stems.upsert(stems);
       if (points.length) state._sets.references.upsert(points);
-      if (surface.lines.length) state._sets.lines.upsert(surface.lines);
-      if (surface.fills.length) state._sets.fills.upsert(surface.fills);
+      if (fills.length) state._sets.fills.upsert(fills);
     }
     return true;
   }
@@ -607,11 +568,9 @@ export function createRendering({ state }) {
     resetPublishSignature,
     releaseDrawing,
     updateVisibility,
-    applyCableClassification,
     drawFeatures,
     onSurface,
     pickInfo,
-    revealLandingMarkers,
     select,
     updateReferenceVisibility,
   };

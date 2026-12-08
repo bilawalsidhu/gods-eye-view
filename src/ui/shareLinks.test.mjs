@@ -704,6 +704,22 @@ test('long links and hash navigation are unaffected by a share code start', asyn
   assert.equal(page.restores[1].style, 'normal');
 });
 
+test('a v2 link whose layer selection is malformed says so once the restore settles', async (t) => {
+  const page = openPage(t, 'http://localhost/#v=2&lat=10&lon=20&l=unknown');
+  await flush();
+  assert.deepEqual(page.notices, [], 'not before the restore settles');
+  await restore(page);
+  assert.deepEqual(page.notices, [
+    { message: 'Shared layer selection could not be restored' },
+  ]);
+});
+
+test('a v2 link whose layer selection decodes shows no notice', async (t) => {
+  const page = openPage(t, 'http://localhost/#v=2&lat=10&lon=20&l=e');
+  await restore(page);
+  assert.deepEqual(page.notices, []);
+});
+
 const VESSEL_UUID = '0770e3ca-b896-c307-f499-4f9df2b8f86b';
 const VESSEL_AT = { lat: 51.93012, lon: 4.05118, alt: 46.6 };
 

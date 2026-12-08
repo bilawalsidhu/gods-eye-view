@@ -219,12 +219,14 @@ function pastTrails(hits) {
  *   handling its topmost target: the geometry beneath it is not picked, and
  *   the click subscribers hear the click as one on that target (`overlay`
  *   true, `topHit` a hit with no set and no id, nothing drilled).
- * @property {(type: 'down'|'move'|'up'|'click'|'dblclick', fn: Function, options?: {lease?: object|(() => object|null)}) => () => void} onPointer
+ * @property {(type: 'down'|'move'|'up'|'click'|'dblclick', fn: Function, options?: {lease?: object|(() => object|null), modified?: boolean}) => () => void} onPointer
  *   Raw pointer subscription: `click` gets the {@link ClickEvent}, the others
  *   `{position}` (`move`: `{startPosition, endPosition, pickPosition}`, its
  *   `pickPosition` its `endPosition` corrected for sensor styles as a
  *   click's `position` is). With a lease, runs only while that lease is current;
  *   without one, only while the pointer is free (`move` and `up` always run).
+ *   Only unmodified presses and moves arrive; with `modified`, a `move`
+ *   subscriber also hears moves made with Shift, Ctrl or Alt held.
  * @property {(reason: string) => () => void} suspendCamera Hold camera input
  *   off; returns this hold's release.
  * @property {() => () => void} suppressStockClicks Take the renderer's stock
@@ -413,10 +415,13 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
       run(pointerSubscribers.down, free(), { position: xy(ev.position) });
     },
     move: (ev) => {
-      if (!unmodified(ev)) return;
+      const list = unmodified(ev)
+        ? pointerSubscribers.move
+        : pointerSubscribers.move.filter((entry) => entry.modified);
+      if (!list.length) return;
       const endPosition = xy(ev.endPosition ?? ev.position);
       let pickPosition;
-      run(pointerSubscribers.move, true, {
+      run(list, true, {
         startPosition: xy(ev.position),
         endPosition,
         // Where the pointer lands in the pick buffer, as a click's
@@ -488,10 +493,14 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
       return () => overlayClicks.delete(fn);
     },
 
-    onPointer(type, fn, { lease = null } = {}) {
+    onPointer(type, fn, { lease = null, modified = false } = {}) {
       const list = pointerSubscribers[type];
       if (!list) throw new TypeError(`Unknown pointer event: ${type}`);
-      return subscribe(list, { fn, lease });
+      return subscribe(list, {
+        fn,
+        lease,
+        modified: type === 'move' && modified,
+      });
     },
 
     suspendCamera(reason) {

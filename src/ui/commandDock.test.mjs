@@ -26,6 +26,11 @@ import { PLACE_PICK_EVENT } from './contextEvents.js';
 import { installPlacePick } from './placePick.js';
 import { CITY_POIS } from '../cityPois.js';
 import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
+import { useRunsStore } from './stores/runs.js';
+import { composeCatalog, defineTool } from '../tools/catalog.js';
+import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
+import { createWorkflowRegistry } from '../workflows/registry.js';
+import { createRuns } from '../workflows/runs.js';
 
 function fixture(t) {
   document.body.replaceChildren();
@@ -1126,7 +1131,7 @@ test('pressing the mic stops a plan still waiting on its flight', async (t) => {
   assert.deepEqual(mutations, []);
 });
 
-test('"how to measure distance" walks to Draw in Utilities', async (t) => {
+test('"how to measure distance" walks to Draw in Tools', async (t) => {
   const { type, key, $ } = omnibarFixture(t);
   const rail = document.body.appendChild(document.createElement('div'));
   rail.className = 'ui-rail--left';
@@ -1217,10 +1222,87 @@ test('asking GEV hands the keyboard to the chat', async (t) => {
 
 test('a panel with no rail button fails rather than passing for done', async (t) => {
   const { enter, $ } = recordingOmnibar(t);
-  await enter('Open Utilities');
+  await enter('Open Tools');
   assert.match(
     $('#gev-omnibar [role="alert"]').textContent,
     /Unable to complete this action/,
+  );
+});
+
+/** The core workflows, on tools that never answer, with these scopes. */
+function connectWorkflows(t, pinia, scopes = []) {
+  const registry = createWorkflowRegistry();
+  for (const def of CORE_WORKFLOWS) registry.register(def);
+  const waiting = (name) =>
+    defineTool({
+      name,
+      title: name,
+      description: name,
+      inputSchema: { type: 'object', additionalProperties: true },
+      run: () => new Promise(() => {}),
+    });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({
+      tools: [waiting('find_cctv_cameras'), waiting('next_satellite_pass')],
+    }),
+  });
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => scopes });
+  t.after(() => store.connect(null));
+  return { runs, store };
+}
+
+test('"live cameras at 30.27, -97.74" runs the workflow there on Enter and flies to it', async (t) => {
+  const { enter, calls, pinia } = recordingOmnibar(t);
+  const { runs, store } = connectWorkflows(t, pinia);
+  await enter('live cameras at 30.27, -97.74');
+  const [run] = runs.list();
+  assert.equal(run?.workflowId, 'live_cameras');
+  assert.equal(run.origin, 'omnibar');
+  assert.deepEqual(run.resolvedInput.params, { radiusKm: 2, limit: 25 });
+  assert.deepEqual(run.resolvedInput.scope.positions, [
+    { lat: 30.27, lon: -97.74 },
+  ]);
+  assert.equal(store.selectedRunId, run.runId, 'shown in Context ▸ Runs');
+  assert.deepEqual(calls.at(-1), [
+    'fly_to_location',
+    { latitude: 30.27, longitude: -97.74 },
+  ]);
+});
+
+test('"run satellite pass here" runs on the first place a run can start, and says so when there is none', async (t) => {
+  const view = {
+    kind: 'scene',
+    bounds: { west: 30, south: 50, east: 31, north: 51 },
+    name: 'This view',
+  };
+  const { enter, calls, pinia, $ } = recordingOmnibar(t);
+  const { runs } = connectWorkflows(t, pinia, [
+    { key: 'view', label: 'This view', scope: view },
+  ]);
+  await enter('run satellite pass here');
+  const [run] = runs.list();
+  assert.equal(run?.workflowId, 'satellite_pass');
+  assert.deepEqual(run.resolvedInput.scope, view);
+  assert.deepEqual(calls, [], 'here: the camera stays');
+  useRunsStore(pinia).connect({
+    runs,
+    registry: { list: () => CORE_WORKFLOWS, subscribe: () => () => {} },
+    scopes: () => [],
+  });
+  await enter('run live cameras here');
+  assert.match(
+    $('#gev-omnibar [role="alert"]').textContent,
+    /Select something on the map, draw a shape, or move the view/,
+  );
+  // Outside English the refusal keeps its reason, translated.
+  t.after(() => setLocale('en'));
+  setLocale('de');
+  await enter('run live cameras here');
+  assert.match(
+    $('#gev-omnibar [role="alert"]').textContent,
+    /Etwas auf der Karte auswählen, eine Form zeichnen/,
   );
 });
 
@@ -1684,7 +1766,7 @@ async function enterOutcome(t, text, { hover = false } = {}) {
     button.dataset.railItem = `${side}-panel`;
     button.addEventListener('click', () => closed.push(side));
   }
-  // Utilities, closed, for "open draw options".
+  // Tools, closed, for "open draw options".
   const utilities = document
     .querySelector('.ui-rail--left')
     .appendChild(document.createElement('button'));

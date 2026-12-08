@@ -18,9 +18,12 @@
  * both ways (`usualLookSide`), and the incidence range it uses
  * (`incidenceDeg`, near then far); the mode its strip is drawn from
  * (`standardMode`, an index into `modes`, optionally with its own
- * `incidenceDeg`); whether it images only where it is tasked (`tasked`);
- * and whether its standard mode needs daylight (`needsDaylight`). A missing
- * or invalid value is null.
+ * `incidenceDeg`); the limits it usually keeps to, short of those
+ * (`usualOffNadirDeg`; a radar's `usualIncidenceDeg`); whether it images
+ * only where it is tasked (`tasked`); whether its standard mode needs
+ * daylight (`needsDaylight`); and the constellation it belongs to
+ * (`constellation`, a short name that may span entries, as COSMO-SkyMed's
+ * two generations do). A missing or invalid value is null.
  * @typedef {{id: string, label: string, operator: string|null,
  *   sensor: string, type: string, altitudeKm: number|null,
  *   modes: Array<{name: string, swathKm: number|null, gsdM: number|null,
@@ -29,7 +32,9 @@
  *   imagingMode: ImagingMode|null, maxOffNadirDeg: number|null,
  *   lookSide: 'right'|'left'|'both'|null, usualLookSide: 'right'|'left'|null,
  *   incidenceDeg: readonly number[]|null, standardMode: number|null,
+ *   usualOffNadirDeg: number|null, usualIncidenceDeg: readonly number[]|null,
  *   tasked: boolean|null, needsDaylight: boolean|null,
+ *   constellation: string|null,
  *   sources: string[], unverified: string[]}} ImagingSensor
  */
 
@@ -108,8 +113,14 @@ export function indexImagingSensors(pack) {
       usualLookSide: oneOf(USUAL_LOOK_SIDES, entry.usualLookSide),
       incidenceDeg: incidenceRange(entry.incidenceDeg),
       standardMode: modeIndex(entry.standardMode, entry.modes || []),
+      usualOffNadirDeg: offNadirDeg(entry.usualOffNadirDeg),
+      usualIncidenceDeg: incidenceRange(entry.usualIncidenceDeg),
       tasked: flag(entry.tasked),
       needsDaylight: flag(entry.needsDaylight),
+      constellation:
+        typeof entry.constellation === 'string' && entry.constellation.trim()
+          ? entry.constellation.trim()
+          : null,
       sources: Object.freeze([...(entry.sources || [])]),
       unverified: Object.freeze([...(entry.unverified || [])]),
     });
