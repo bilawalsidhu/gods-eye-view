@@ -543,7 +543,8 @@
       "src/ui/imageryHost.js",
       "src/ui/views/panels/DrawnShapeControls.vue",
       "src/ui/views/panels/DrawnObjects.vue",
-      "src/ui/drawnObjects.js"
+      "src/ui/drawnObjects.js",
+      "src/ui/views/panels/DrawSettings.vue"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },

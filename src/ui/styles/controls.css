@@ -604,12 +604,16 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   min-width: 0;
 }
 
-/* TOOLS ▸ Draw: shape icons and colour swatches for the next shape, the
-   hint with Clear, then one row per drawn shape (named and recoloured there) */
+/* Draw's settings in Context (DrawSettings.vue): shape icons and colour
+   swatches for the next shape, then the hint. TOOLS ▸ Draw keeps one row
+   per drawn shape (named and recoloured there). */
 #draw-mode-row {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
   row-gap: 6px;
   column-gap: 10px;
+  margin-top: 0.4rem;
 }
 #draw-mode-row .draw-shape-seg {
   flex: 0 0 auto;
@@ -628,7 +632,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   align-items: center;
   gap: 6px;
 }
-:is(#utilities-panel, .drawn-shape-controls) .draw-color {
+:is(#utilities-panel, .drawn-shape-controls, .draw-settings) .draw-color {
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
@@ -638,22 +642,16 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   cursor: pointer;
 }
 /* The swatch keeps its own colour in every theme; only a ring marks it. */
-:is(#utilities-panel, .drawn-shape-controls)
+:is(#utilities-panel, .drawn-shape-controls, .draw-settings)
   .draw-color:is(.active, :hover, :focus-visible) {
   border-color: rgba(0, 0, 0, 0.45);
   box-shadow: none;
 }
-:is(#utilities-panel, .drawn-shape-controls) .draw-color.active,
-:is(#utilities-panel, .drawn-shape-controls) .draw-color:focus-visible {
+:is(#utilities-panel, .drawn-shape-controls, .draw-settings) .draw-color.active,
+:is(#utilities-panel, .drawn-shape-controls, .draw-settings)
+  .draw-color:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
-}
-#draw-label-row {
-  justify-content: space-between;
-  gap: 8px;
-}
-#draw-label-row .draw-hint {
-  flex: 1 1 auto;
 }
 .draw-mark-row {
   flex-wrap: wrap;
@@ -727,6 +725,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
 }
 .draw-hint {
   flex-basis: 100%;
+  margin: 0;
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 0.6px;

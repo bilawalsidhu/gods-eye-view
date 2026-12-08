@@ -66,6 +66,8 @@ test('the Draw control markup carries the ids the tool binds to', () => {
   // drawn shapes' rows), rendered into the Tools panel.
   const html = [
     read('src/ui/views/panels/DrawControls.vue'),
+    // The shape and colour for the next shape, in Context.
+    read('src/ui/views/panels/DrawSettings.vue'),
     read('src/ui/views/panels/DrawMarkList.vue'),
     // A name typed in a row or on a shape's card.
     read('src/ui/drawMarkNaming.js'),
@@ -74,7 +76,6 @@ test('the Draw control markup carries the ids the tool binds to', () => {
     'draw-toggle',
     'draw-mode-row',
     'draw-colors',
-    'draw-label-row',
     'draw-hint',
     'draw-mark-list',
   ];
@@ -102,6 +103,12 @@ test('the Draw control markup carries the ids the tool binds to', () => {
   assert.ok(
     read('src/ui/views/LayerPanelsView.vue').includes('<DrawControls />'),
     'the Tools panel renders Draw',
+  );
+  assert.ok(
+    read('src/ui/views/panels/DrawnObjects.vue').includes(
+      '<DrawSettings v-if="drawing" />',
+    ),
+    'Context’s Drawn shapes holds Draw’s settings while it is on',
   );
   assert.ok(
     !read('src/ui/views/panels/DisplayPanel.vue').includes('draw-toggle'),
@@ -147,7 +154,6 @@ test('the DISPLAY rail styles live in their current owner, not the shim', () => 
   const controls = read('src/ui/styles/controls.css');
   for (const rule of [
     '#draw-mode-row',
-    '#draw-label-row',
     '.draw-color',
     '.draw-mark-name',
     '.draw-hint',

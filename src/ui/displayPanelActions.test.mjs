@@ -11,7 +11,9 @@ import { DisplayBindings } from './displayBindings.js';
 import { VisualSettings } from './visualSettings.js';
 import CommandDockView from './views/CommandDockView.vue';
 import DisplayControlsView from './views/DisplayControlsView.vue';
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
 import DrawControls from './views/panels/DrawControls.vue';
+import DrawSettings from './views/panels/DrawSettings.vue';
 
 function mount(t) {
   document.body.replaceChildren();
@@ -19,7 +21,13 @@ function mount(t) {
   const store = useDisplayStore(pinia);
   const app = createApp({
     // Draw sits in TOOLS now; it answers through the same store.
-    render: () => [h(DisplayControlsView), h(CommandDockView), h(DrawControls)],
+    // Its shape and colour are in Context (DrawSettings).
+    render: () => [
+      h(DisplayControlsView),
+      h(CommandDockView),
+      h(DrawControls),
+      h(DrawSettings),
+    ],
   }).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
@@ -103,7 +111,18 @@ test('buttons, sliders, the layout select and the Scope checkbox call their acti
 test('the Draw controls call the draw tool and show what it publishes', async (t) => {
   const store = mount(t);
   const { calls } = recorder(store);
+  const shown = [];
+  const listen = (event) => shown.push(event.detail);
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
   $('draw-toggle').click();
+  assert.deepEqual(
+    shown,
+    [{ inspect: true, overview: true, reveal: true, section: 'drawn' }],
+    'turning Draw on shows its settings in Context',
+  );
   document.querySelector('[data-shape="pin"]').click();
   document.querySelector('#draw-colors [data-color="red"]').click();
   assert.deepEqual(calls, [
@@ -128,6 +147,8 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
   assert.ok(green.classList.contains('active'));
   assert.equal($('draw-hint').textContent, 'Click to add points.');
   assert.equal($('draw-toggle').getAttribute('aria-pressed'), 'true');
+  $('draw-toggle').click();
+  assert.equal(shown.length, 1, 'turning Draw off leaves Context as it is');
 });
 
 test('style, allocation and model choices keep their ids and data attributes', async (t) => {

@@ -162,3 +162,35 @@ test('Context’s search narrows the rows by name and hides the list when none m
   await nextTick();
   assert.equal($('.drawn-objects'), null);
 });
+
+test('while Draw is on the block holds its shape, colour and hint, before any shape is drawn', async (t) => {
+  const { display, calls } = mount(t);
+  display.publishDraw({
+    active: true,
+    shape: 'line',
+    color: 'amber',
+    hint: 'Click to add points.',
+    marks: [],
+  });
+  await nextTick();
+  assert.ok($('.drawn-objects #draw-mode-row'), 'the settings show with nothing drawn yet');
+  assert.equal($('.drawn-objects .view-context__block-head strong'), null, 'no count before a shape');
+  assert.equal($('[data-drawn-clear]'), null, 'nothing to remove yet');
+  const segment = (shape) => $(`#draw-mode-row [data-shape="${shape}"]`);
+  assert.equal(segment('line').getAttribute('aria-checked'), 'true');
+  assert.equal(segment('area').getAttribute('aria-label'), 'Area');
+  assert.equal($('#draw-colors [data-color="amber"]').getAttribute('aria-checked'), 'true');
+  assert.equal($('#draw-hint').textContent, 'Click to add points.');
+  segment('pin').click();
+  $('#draw-colors [data-color="red"]').click();
+  assert.deepEqual(calls, [
+    ['setDrawShape', 'pin'],
+    ['setDrawColor', 'red'],
+  ]);
+
+  await show(display, [pin('p1', 0.001)]);
+  assert.equal($('#draw-mode-row'), null, 'Draw off: the settings go, the shapes stay');
+  assert.deepEqual(listed(), ['p1']);
+  await show(display, []);
+  assert.equal($('.drawn-objects'), null);
+});
