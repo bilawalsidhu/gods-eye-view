@@ -61,6 +61,60 @@ test('Auto resolves from the boot probe, including desktop browsers without memo
   }
 });
 
+test('Auto picks Balanced on a desktop screen where High would draw more than 4 megapixels', () => {
+  for (const [browser, resolved, pixelRatio] of [
+    // 1440 x 900 at density 2: High would draw 5.18 Mpx.
+    [{ ...desktop, devicePixelRatio: 2, screen: [1440, 900] }, 'balanced', 1.5],
+    // Density 3 is still measured at High's cap of 2: 5.18 Mpx.
+    [{ ...desktop, screen: [1440, 900] }, 'balanced', 1.5],
+    [{ ...desktop, devicePixelRatio: 2, screen: [1920, 1080] }, 'balanced', 1.5],
+    [{ ...desktop, devicePixelRatio: 1, screen: [1920, 1080] }, 'high', 1],
+    [{ ...desktop, devicePixelRatio: 1, screen: [2560, 1440] }, 'high', 1],
+    // An unknown screen keeps High.
+    [{ ...desktop, devicePixelRatio: 2, screen: [0, 0] }, 'high', 2],
+    // Touch-only and low-memory devices stay on Balanced on a small screen.
+    [
+      { ...desktop, touchOnly: true, devicePixelRatio: 1, screen: [800, 600] },
+      'balanced',
+      1,
+    ],
+    [
+      { ...desktop, deviceMemory: 4, devicePixelRatio: 1, screen: [800, 600] },
+      'balanced',
+      1,
+    ],
+  ]) {
+    const [width, height] = browser.screen;
+    const { store, applied } = fixture({
+      ...browser,
+      screen: { width, height },
+    });
+    const label = `${width} x ${height} at ${browser.devicePixelRatio}`;
+    assert.equal(store.quality.resolved, resolved, label);
+    assert.deepEqual(applied, [{ ...patches[resolved], pixelRatio }], label);
+  }
+});
+
+test('a saved High or Ultra is applied as is on a large screen', () => {
+  const browser = {
+    ...desktop,
+    devicePixelRatio: 2,
+    screen: { width: 1920, height: 1080 },
+  };
+  for (const preset of ['high', 'ultra']) {
+    const { store, applied } = fixture(
+      browser,
+      memoryStorage({ [key]: preset }),
+    );
+    assert.deepEqual(store.quality, {
+      preset,
+      resolved: preset,
+      available: true,
+    });
+    assert.deepEqual(applied, [{ ...patches[preset], pixelRatio: 2 }]);
+  }
+});
+
 test('manual presets and Auto survive reload, with Auto resolved anew on that boot', () => {
   const storage = memoryStorage();
   const { store, view, applied, probes } = fixture(desktop, storage);

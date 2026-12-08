@@ -5,6 +5,11 @@ const PRESETS = {
   high: { dprCap: 2, msaa: 4, tiles3dDetail: 0.85, terrainDetail: 0.85 },
   ultra: { dprCap: Infinity, msaa: 4, tiles3dDetail: 1, terrainDetail: 1 },
 };
+/**
+ * Auto takes Balanced where High would draw more pixels than this on a
+ * full-screen canvas: such screens are fill-bound at High.
+ */
+const AUTO_HIGH_MAX_PIXELS = 4e6;
 
 const isPreset = (value) =>
   typeof value === 'string' &&
@@ -33,12 +38,19 @@ export function createViewQuality({ quality, store, storage }) {
     // The device facts can be inaccessible even when quality can be set.
   }
   const browser = probe?.browser;
-  const auto =
-    browser?.touchOnly === false && (browser.deviceMemory ?? Infinity) > 4
-      ? 'high'
-      : 'balanced';
   const dpr = browser?.devicePixelRatio ?? globalThis.devicePixelRatio;
   const nativeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  // An unknown screen size counts as 0 and keeps High.
+  const screenPixels =
+    (browser?.screen?.width || 0) * (browser?.screen?.height || 0);
+  const highPixels =
+    screenPixels * Math.min(nativeDpr, PRESETS.high.dprCap) ** 2;
+  const auto =
+    browser?.touchOnly === false &&
+    (browser.deviceMemory ?? Infinity) > 4 &&
+    highPixels <= AUTO_HIGH_MAX_PIXELS
+      ? 'high'
+      : 'balanced';
   const knobs = probe?.knobs ?? quality?.knobs?.();
   let available = typeof quality?.set === 'function';
 
