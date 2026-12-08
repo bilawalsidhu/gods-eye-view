@@ -6,11 +6,12 @@
 // the options are. A run takes the place's state as it is when Run is
 // pressed. An Edit's Setup says what it edits; Update this run changes that
 // run, and Back to the results and Cancel leave it as it was.
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t, translateKnown } from '../../../i18n/index.js';
 import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
 import { runName } from '../../../workflows/runText.js';
+import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
 import RowSlider from '../../layerPanel/RowSlider.vue';
@@ -20,6 +21,7 @@ import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import DrawSwatches from './DrawSwatches.vue';
 
 const store = useRunsStore();
 const display = useDisplayStore();
@@ -50,7 +52,24 @@ function pickPlace(value) {
 }
 async function drawArea(shape) {
   newAreaOpen.value = false;
+  pickingColor.value = false;
   await store.drawNewArea(shape);
+}
+// New area's colour: a circle at the end of the shapes opens Draw's five
+// colours in a line; a click on one picks it and closes the line.
+const pickingColor = ref(false);
+const colorCircle = ref(null);
+async function closeColors() {
+  pickingColor.value = false;
+  await nextTick();
+  colorCircle.value?.$el?.focus?.();
+}
+// Escape in the open line closes it, not Setup.
+function onColorsKey(event) {
+  if (event.key !== 'Escape' || !pickingColor.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  void closeColors();
 }
 // The run an Edit's Setup changes, while it is listed.
 const editing = computed(() => (editingRunId.value ? runs.value.find((run) => run.runId === editingRunId.value) ?? null : null));
@@ -111,6 +130,7 @@ watch(
 watch(setupWorkflowId, () => {
   message.value = '';
   newAreaOpen.value = false;
+  pickingColor.value = false;
 });
 
 function run() {
@@ -155,11 +175,13 @@ function run() {
           <UiSelect :model-value="setupScopeKey" class="workflow-scope__select" :options="placeChoices" @update:model-value="pickPlace" />
         </label>
         <!-- With nowhere listed to run, New area's shapes show at once. -->
-        <div v-if="shapes.length && (newAreaOpen || !scopeOptions.length)" class="run-setup__new-area" data-new-area>
+        <div v-if="shapes.length && (newAreaOpen || !scopeOptions.length)" class="run-setup__new-area" data-new-area @keydown="onColorsKey">
           <span class="run-setup__new-area-label">{{ t('New area as') }}</span>
           <div class="run-setup__new-area-shapes">
             <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
+            <UiButton ref="colorCircle" class="run-setup__color" data-new-area-color :data-color="store.newAreaColor" :style="{ background: DRAW_COLOR_CSS[store.newAreaColor] }" :label="t('Colour of the new area')" :aria-expanded="String(pickingColor)" :aria-controls="`run-setup-colors-${def.workflowId}`" @click="pickingColor = !pickingColor" />
           </div>
+          <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
         </div>
         <p v-if="chosen?.detail" class="run-setup__place-detail">{{ chosen.detail }}</p>
         <p v-if="!scopeOptions.length" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>

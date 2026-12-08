@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { msg } from '../../i18n/index.js';
-import { markRaw, reactive, ref, shallowRef } from 'vue';
+import { computed, markRaw, reactive, ref, shallowRef } from 'vue';
 import { defaultParams, scopeFits } from '../../workflows/registry.js';
 import { useDisplayStore } from './display.js';
 
@@ -70,6 +70,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const drawing = ref(null);
   /** The shape New area drew last, marked "just drawn" in Setup's places. */
   const justDrawnMarkId = ref(null);
+  // The colour New area draws in, once picked; until then Draw's own.
+  const pickedColor = ref(null);
+  const newAreaColor = computed(
+    () => pickedColor.value ?? display.draw?.color ?? 'primary',
+  );
   // Bumped by each New area, so an older one that ends late changes nothing.
   let drawSeq = 0;
   // The places the app last published, without the given one.
@@ -229,8 +234,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
     drawing.value = { workflowId, shape };
     let markId = null;
     try {
+      // A colour picked here is this shape's only: Draw keeps its own.
+      const color = pickedColor.value ? { color: pickedColor.value } : {};
       markId =
-        (await display.act('drawOnce', { shape, openCard: false })) ?? null;
+        (await display.act('drawOnce', { shape, ...color, openCard: false })) ??
+        null;
     } catch {
       markId = null;
     }
@@ -254,6 +262,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
     }
     setupScopeKey.value = before;
     return null;
+  }
+
+  /** New area's colour, from Draw's swatches (Draw ignores any other). */
+  function setNewAreaColor(color) {
+    if (typeof color === 'string' && color) pickedColor.value = color;
   }
 
   /** Stop a New area that waits for its shape: Draw switches off. */
@@ -443,6 +456,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
     justDrawnMarkId,
     settings,
     newAreaShapes,
+    newAreaColor,
+    setNewAreaColor,
     drawNewArea,
     cancelDrawing,
     clearAll,

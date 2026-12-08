@@ -1599,29 +1599,55 @@
 }
 
 /* Context's Runs (RunDetail.vue): one run's title, place and state, its
-   actions, then its notes and what it found, each with Fly to and Open. */
+   actions, then its notes and what it found, each with Fly to and Open.
+   Sizes follow the Runs mockup: 13px text, a 17px title, 12px second
+   lines, 36px buttons with 13px words. */
 .run-detail {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.2rem 0.4rem 0.4rem;
+  gap: 10px;
+  padding: 4px 6px 8px;
   color: rgba(225, 236, 242, 0.88);
-  font-size: 0.68rem;
+  font-family: var(--font-sans);
+  font-size: 13px;
 }
 
 .run-detail__title {
   margin: 0;
-  font-size: 0.78rem;
-  font-weight: 500;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 .run-detail__scope,
 .run-detail__meta,
 .run-detail__steps li {
   margin: 0;
-  color: rgba(199, 214, 222, 0.55);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 12px;
+}
+
+/* The Runs panel's buttons: words in 13px on a 36px button, not the kit's
+   9px mono labels; a row's own Fly to, Path, Image and Open stay smaller. */
+:is(.run-detail, .workflow-runs__tools, .run-setup) .ui-button--action {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.run-detail .ui-button--action.ui-button--compact {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.run-detail .run-detail__rename-button.ui-button--compact {
+  flex: none;
+  min-height: 32px;
+  font-size: 13px;
 }
 
 .run-detail__status {
@@ -1633,12 +1659,12 @@
 .run-detail__live,
 .workflow-runs__live {
   margin-inline-end: 6px;
-  padding: 0 4px;
+  padding: 1px 6px;
   border: 1px solid currentColor;
-  border-radius: 2px;
+  border-radius: 4px;
   color: #36dcff;
   font-family: var(--font-mono);
-  font-size: 0.55rem;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -1657,11 +1683,13 @@
 /* "‹ All runs": back to the list, in words. */
 .run-detail__back {
   align-self: flex-start;
-  padding: 2px 0;
+  min-height: 28px;
+  padding: 4px 0;
   border: 0;
   background: none;
-  color: rgba(199, 214, 222, 0.75);
-  font-size: 0.64rem;
+  color: #7ce3f2;
+  font-family: var(--font-sans);
+  font-size: 13px;
   cursor: pointer;
 }
 .run-detail__back:hover,
@@ -1672,43 +1700,41 @@
 /* The run's name with Rename beside it; renaming, a field in its place. */
 .run-detail__head-row {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
 }
 .run-detail__rename input {
   box-sizing: border-box;
   width: 100%;
-  padding: 4px 6px;
+  padding: 6px 8px;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: 8px;
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
   font: inherit;
-  font-size: 0.78rem;
+  font-size: 15px;
 }
 
-/* Run again on a row of its own; Edit, Hide on map and Remove below it, each
-   a full-size button with its word. */
+/* Run again on a row of its own; Edit, Hide and Remove below it, each a
+   full-size button with its word. */
 .run-detail__buttons {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .run-detail__again .ui-button--action {
   width: 100%;
-  min-height: 30px;
 }
 .run-detail__actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
 }
 .run-detail__actions[data-count='2'] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .run-detail__actions .ui-button--action {
-  min-height: 30px;
   padding-inline: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1722,18 +1748,20 @@
 .run-detail__next {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px;
-  border: 1px solid rgba(0, 212, 255, 0.3);
-  border-radius: 7px;
-  background: rgba(0, 212, 255, 0.06);
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(0, 212, 255, 0.45);
+  border-radius: 8px;
+  background: rgba(0, 212, 255, 0.08);
 }
 .run-detail__next .run-detail__section {
   margin: 0;
+  color: #7ce3f2;
 }
 .run-detail__next-head {
   margin: 0;
-  font-size: 0.72rem;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 /* The list: each row's name over one line about it, and Clear all. */
@@ -1750,6 +1778,19 @@
   gap: 6px;
   min-width: 0;
 }
+/* Rows at the mockup's sizes: a 14px name over a 12px line. */
+.workflow-runs .nearby-lists__layer li > button {
+  padding-block: 8px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+.workflow-runs .nearby-lists__name {
+  font-weight: 500;
+}
+.workflow-runs .workflow-runs__line {
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
 .workflow-runs__line[data-status='failed'] {
   color: #ffb86b;
 }
@@ -1762,17 +1803,19 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 8px;
+  padding: 10px 12px;
   border: 1px solid rgba(255, 114, 114, 0.45);
-  border-radius: 7px;
+  border-radius: 8px;
   background: rgba(255, 88, 88, 0.06);
-  font-size: 0.66rem;
+  font-family: var(--font-sans);
+  font-size: 13px;
 }
 .workflow-runs__confirm p {
   margin: 0;
 }
 .workflow-runs__confirm-ask {
+  font-size: 14px;
   font-weight: 500;
 }
 .workflow-runs__confirm-note {
@@ -1810,8 +1853,8 @@
   display: flex;
   align-items: flex-start;
   gap: 0.35rem;
-  color: rgba(199, 214, 222, 0.7);
-  font-size: 0.62rem;
+  color: rgba(199, 214, 222, 0.75);
+  font-size: 12px;
 }
 
 .run-detail__notes .ui-icon {
@@ -1822,8 +1865,8 @@
 .run-detail__item {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
-  padding-top: 0.3rem;
+  gap: 4px;
+  padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
@@ -1853,7 +1896,7 @@
   padding: 0.05rem 0.4rem 0.05rem 0.15rem;
   color: rgba(199, 214, 222, 0.78);
   font-family: var(--font-mono);
-  font-size: 0.58rem;
+  font-size: 11px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 999px;
@@ -1873,9 +1916,9 @@
 
 .run-detail__cluster-tag {
   flex: none;
-  color: rgba(199, 214, 222, 0.55);
+  color: rgba(199, 214, 222, 0.7);
   font-family: var(--font-mono);
-  font-size: 0.58rem;
+  font-size: 11px;
 }
 
 /* A section of a run's list (a passes list's coming up and recent). */
@@ -1896,9 +1939,9 @@
 }
 
 .run-detail__section {
-  margin: 0.4rem 0 0;
+  margin: 6px 0 0;
   font-family: var(--font-mono);
-  font-size: 0.56rem;
+  font-size: 11px;
   font-weight: 400;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1907,7 +1950,7 @@
 
 .run-detail__steps summary {
   color: rgba(199, 214, 222, 0.7);
-  font-size: 0.62rem;
+  font-size: 12px;
   cursor: pointer;
 }
 

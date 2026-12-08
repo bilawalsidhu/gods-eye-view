@@ -64,6 +64,22 @@ test('the next pass is the first coming-up pass not over yet', () => {
   assert.equal(nextPassOf({ evidence: [] }, now), null);
 });
 
+test('the next pass is the soonest, even when a constellation’s passes are listed together before it', () => {
+  const pass = (label, from, to) => ({ label, section: 'upcoming', window: { from, to } });
+  // The list groups a constellation's satellites, so a lone satellite with an
+  // earlier pass can come after them.
+  const run = {
+    evidence: [
+      pass('S2C', '2026-12-08T13:40:00Z', '2026-12-08T13:50:00Z'),
+      pass('S2B', '2026-12-08T15:40:00Z', '2026-12-08T15:50:00Z'),
+      pass('ICEYE-X27', '2026-12-08T12:20:00Z', '2026-12-08T12:30:00Z'),
+    ],
+  };
+  assert.equal(nextPassOf(run, Date.parse('2026-12-08T12:00:00Z')).label, 'ICEYE-X27');
+  assert.equal(nextPassOf(run, Date.parse('2026-12-08T12:25:00Z')).label, 'ICEYE-X27', 'up now');
+  assert.equal(nextPassOf(run, Date.parse('2026-12-08T12:31:00Z')).label, 'S2C');
+});
+
 test('a run’s settings in words, in its controls’ order, only those shown', () => {
   const def = {
     controls: [

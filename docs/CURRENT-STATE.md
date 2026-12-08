@@ -933,7 +933,9 @@ may share (not one it withholds or blurs), any shown pin or shape drawn by
 hand (newest first, each with its size), or the view as the camera shows it
 when the run starts. Its last entry, "+ New area…", shows the Draw shapes
 the workflow can run on in one row of Draw's own pictograms, named in their
-tips (Area, Rectangle and Freehand for an area, Line, Pin); one pressed, Setup waits ("Draw the new area for …", Draw's hint,
+tips (Area, Rectangle and Freehand for an area, Line, Pin), then a circle
+in the new area's colour that opens Draw's five colours in a line (Draw's
+own colour stays as it was); one pressed, Setup waits ("Draw the new area for …", Draw's hint,
 Cancel drawing) while Draw takes one shape, then comes back with that shape
 picked and marked "just drawn". Esc or Cancel drawing gives back the place
 picked before. With nowhere to run, the shapes show at once. A drawn shape's

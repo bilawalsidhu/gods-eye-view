@@ -8,6 +8,7 @@
   instead of a lone ×, and a passes run shows its next pass on top. Edit
   keeps the results: Back and Cancel return to them, and Update this run
   changes the same run. "Runs on" in every Setup offers "+ New area…": pick
-  one of Draw's shapes from a row of its pictograms, draw it, and Setup
-  comes back with it picked. The line above Setup's Run button is gone (Denis Groshev,
+  one of Draw's shapes from a row of its pictograms and its colour, draw
+  it, and Setup comes back with it picked. A passes run's next pass is the
+  soonest one, whichever satellite it is. The line above Setup's Run button is gone (Denis Groshev,
   @ZloyS).

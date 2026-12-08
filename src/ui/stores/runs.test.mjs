@@ -276,6 +276,28 @@ test('New area draws one shape and comes back to Setup with it picked; Esc goes 
   );
 });
 
+test('New area draws in the colour picked for it, without changing Draw’s own', async () => {
+  const { store, display } = setup();
+  const asked = [];
+  display.connect({
+    drawOnce: (options) => {
+      asked.push(options);
+      return Promise.resolve(null);
+    },
+  });
+  display.publishDraw({ active: false, color: 'cyan' });
+  store.openSetup('things');
+  assert.equal(store.newAreaColor, 'cyan', 'Draw’s colour until one is picked');
+  await store.drawNewArea('rect');
+  store.setNewAreaColor('red');
+  assert.equal(store.newAreaColor, 'red');
+  await store.drawNewArea('area');
+  assert.deepEqual(asked, [
+    { shape: 'rect', openCard: false },
+    { shape: 'area', color: 'red', openCard: false },
+  ]);
+});
+
 test('Cancel drawing switches Draw off; Setup closing while drawing does too', async () => {
   const { store, display } = setup();
   let active = false;
