@@ -176,22 +176,29 @@ Each embed then asks `allowed(provider)` before it requests anything from the
 provider, a preconnect included. Only `true` allows: any other answer, or an
 exception, refuses. While the answer is no the embed shows a notice in the
 player's place ("This video is from YouTube. Loading it lets YouTube set
-cookies.") with Load and Always allow. Load allows the provider on this page.
-Always allow calls `allowAlways(provider)`, which should remember that
-provider alone: the notice names one, and an Always allow on a YouTube video
-is no answer for X. From then on `allowed` decides; if it still refuses (no
-`allowAlways`, or it threw), the provider loads on this page only.
+cookies.") with Load, and Always allow when the policy has `allowAlways`.
+Load allows the provider on this page. Always allow calls
+`allowAlways(provider)`, which should remember that provider alone: the
+notice names one, and an Always allow on a YouTube video is no answer for X.
+From then on `allowed` decides; if it still refuses
+(`allowAlways` threw, say), the provider loads on this page only. A policy
+without `allowAlways` gets no Always allow: its notices offer Load alone.
 
 The host has the last word. Each time it calls the listener, a provider
 `allowed` refuses loses its page Load too, so a withdrawal holds at once: a
-player gives way to its notice and an open Street View panorama closes. Call
-the listener on every choice the viewer makes, even one that changes nothing
+player gives way to its notice and an open Street View panorama closes. Call the
+listener on every choice the viewer makes, even one that changes nothing
 (Decline all with nothing allowed still withdraws a Load). A call made while
-`allowAlways` runs answers that Always allow and withdraws no other
-provider's Load. An embed waiting on a notice loads as soon as its provider
-is allowed, by its own notice, another embed's or the listener. Google Street
-View, switched on while Google waits, shows the notice on its Street Level
-row and opens nothing until then.
+`allowAlways` runs waits for it: if `allowed` then allows that provider, the
+call was its answer and withdraws no other provider's Load; if it still refuses
+it, the call was a withdrawal and holds, that provider included. An embed
+waiting on a notice loads as soon as its provider is allowed, by its own notice,
+another embed's or the listener. Google Street View, switched on
+while Google waits, shows the notice on its Street Level row (in embed mode,
+where that row is hidden, over the globe) and opens nothing until then. A
+Street View request it refused answers `stage: 'imagery'` with `imageryError`
+and `consentRequired: true`; in embed mode that request waits and opens once
+Google is allowed.
 
 A withdrawal stops new requests, but a provider script that already ran
 (YouTube's IFrame API, Facebook's SDK, X's widgets, the Maps JavaScript API)

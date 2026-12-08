@@ -7,6 +7,8 @@ import {
 import { providerSnapshot } from '../testSupport/streetLevelFakes.mjs';
 import { streetLevelRowControls } from './streetLevelRowControls.js';
 import { getLocale, setLocale } from '../i18n/index.js';
+import { configureExternalMedia } from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 const provider = providerSnapshot;
 
@@ -424,7 +426,8 @@ test('the caption names an image’s own licence after its author, and leaves it
   assert.equal(caption({ creator: 'Someone' }), 'Image by Someone');
 });
 
-test("Google waiting for the viewer's permission puts its notice, Load and Always allow on the row", () => {
+test("Google waiting for the viewer's permission puts its notice, Load and Always allow on the row", (t) => {
+  t.after(configureExternalMedia(fakeExternalMediaHost().policy));
   const google = provider({
     id: 'google',
     name: 'Google Street View',
@@ -440,6 +443,7 @@ test("Google waiting for the viewer's permission puts its notice, Load and Alway
   assert.deepEqual(view.consent, {
     provider: 'google',
     text: notice,
+    always: true,
   });
   assert.equal(view.nearest.visible, false, 'nothing to open yet');
   const allowed = [];
@@ -463,4 +467,29 @@ test("Google waiting for the viewer's permission puts its notice, Load and Alway
     snapshot({ enabled: true, providers: [{ ...google, on: false }] }),
   );
   assert.equal(off.consent, null, 'a switched-off provider asks nothing');
+});
+
+test('a host that cannot remember gets no Always allow chip on the Street Level row', (t) => {
+  t.after(configureExternalMedia({ allowed: () => false }));
+  const google = provider({
+    id: 'google',
+    name: 'Google Street View',
+    label: 'GOOGLE STREET VIEW',
+    groundClick: true,
+    consentRequired: true,
+  });
+  const view = presentStreetLevel(
+    snapshot({ enabled: true, providers: [google], groundClickReady: true }),
+  );
+  assert.equal(view.consent.always, false);
+  const row = streetLevelRowControls(view, {
+    toggleProvider() {},
+    openNearest() {},
+    allowExternalMedia() {},
+  });
+  assert.ok(row.chips.some((chip) => chip.id === 'sl-consent-load'));
+  assert.equal(
+    row.chips.some((chip) => chip.id === 'sl-consent-always'),
+    false,
+  );
 });

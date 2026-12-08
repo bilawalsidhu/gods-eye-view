@@ -4,14 +4,16 @@ import { t } from '../../i18n/index.js';
 import {
   allowExternalMedia,
   externalMediaProviderName,
+  externalMediaRemembers,
 } from '../../privacy/externalMedia.js';
 import UiButton from '../kit/UiButton.vue';
 
 // Shown in an embed's place while its provider waits
 // (src/privacy/externalMedia.js). Load allows the provider on this page;
-// Always allow asks the host to remember it.
+// Always allow, offered when the host can remember it, asks the host to
+// remember it.
 const props = defineProps({
-  /** `youtube`, `facebook`, `x` or `google`. */
+  /** `youtube`, `facebook`, `x` or `google` (Street View). */
   provider: { type: String, required: true },
   /** Prefix for the buttons' ids, unique on the page; none gives no ids. */
   idPrefix: { type: String, default: '' },
@@ -19,6 +21,11 @@ const props = defineProps({
 
 const text = computed(() => {
   const provider = externalMediaProviderName(props.provider);
+  if (props.provider === 'google')
+    return t(
+      'Street View is from {provider}. Loading it lets {provider} set cookies.',
+      { provider },
+    );
   if (props.provider === 'x')
     return t(
       'This post is from {provider}. Loading it lets {provider} set cookies.',
@@ -29,6 +36,7 @@ const text = computed(() => {
     { provider },
   );
 });
+const remembers = externalMediaRemembers();
 const allow = (always) => void allowExternalMedia(props.provider, { always });
 </script>
 
@@ -44,6 +52,7 @@ const allow = (always) => void allowExternalMedia(props.provider, { always });
         >{{ t('Load') }}</UiButton
       >
       <UiButton
+        v-if="remembers"
         :id="idPrefix ? `${idPrefix}-always` : undefined"
         variant="action"
         class="external-media-notice__always"

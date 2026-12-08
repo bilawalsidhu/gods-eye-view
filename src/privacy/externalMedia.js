@@ -21,6 +21,7 @@ const EXTERNAL_MEDIA_PROVIDERS = Object.freeze({
  *   may load now without asking; any other value, or a throw, refuses.
  * @property {(provider: string) => (void|Promise<void>)} [allowAlways]
  *   Remember that `provider` may always load (the viewer pressed Always allow).
+ *   Without it, notices offer Load alone.
  * @property {(listener: () => void) => (() => void)} [subscribe] Calls
  *   `listener` when what `allowed` answers may have changed; returns the
  *   unsubscribe.
@@ -32,8 +33,10 @@ let stopPolicy = null;
 /** Providers the viewer loaded on this page. */
 const loaded = new Set();
 const listeners = new Set();
-/** Always allow calls in flight: what the host reports meanwhile answers them. */
+/** Always allow calls in flight: what the host reports meanwhile waits. */
 let asking = 0;
+/** Host changes heard while an Always allow was in flight. */
+let heldChanges = 0;
 
 function notify() {
   for (const listener of [...listeners]) {
@@ -54,15 +57,19 @@ function hostAllows(provider) {
   }
 }
 
+function dropRefused() {
+  for (const provider of [...loaded])
+    if (!hostAllows(provider)) loaded.delete(provider);
+}
+
 // The host's choice changed (its settings, or a withdrawal): what it refuses
 // now is refused on this page too, Load or not.
 function hostChanged(from) {
   if (policy !== from) return;
-  // A change the host reports while it remembers an Always allow answers
-  // that allow: it withdraws no other provider's Load.
-  if (!asking)
-    for (const provider of [...loaded])
-      if (!hostAllows(provider)) loaded.delete(provider);
+  // A change the host reports while it remembers an Always allow waits for
+  // that call to settle (allowExternalMedia): it may be the answer.
+  if (asking) heldChanges += 1;
+  else dropRefused();
   notify();
 }
 
@@ -103,6 +110,15 @@ export function externalMediaAllowed(provider) {
 }
 
 /**
+ * Whether the host remembers an Always allow (its policy has
+ * `allowAlways`); without it a notice offers Load alone.
+ * @returns {boolean}
+ */
+export function externalMediaRemembers() {
+  return typeof policy?.allowAlways === 'function';
+}
+
+/**
  * The viewer pressed Load (`always`: Always allow) on a notice: `provider`
  * loads from now on this page, until the host refuses it. With `always` the
  * host remembers it and its answer decides; if it could not, the page still
@@ -114,7 +130,9 @@ export function externalMediaAllowed(provider) {
 export async function allowExternalMedia(provider, { always = false } = {}) {
   if (!Object.hasOwn(EXTERNAL_MEDIA_PROVIDERS, provider))
     throw new TypeError(`Unknown external media provider: ${provider}`);
+  let withdrawn = false;
   if (always && policy?.allowAlways) {
+    const held = heldChanges;
     asking += 1;
     try {
       await policy.allowAlways(provider);
@@ -123,10 +141,15 @@ export async function allowExternalMedia(provider, { always = false } = {}) {
     } finally {
       asking -= 1;
     }
+    // The host spoke meanwhile and still refuses this provider: that was a
+    // withdrawal, not the answer, and it holds.
+    withdrawn =
+      Boolean(policy) && heldChanges !== held && !hostAllows(provider);
   }
   // A page Load only while the host refuses: once the host allows it, a
   // later withdrawal there must hold.
-  if (policy && !hostAllows(provider)) loaded.add(provider);
+  if (withdrawn) dropRefused();
+  else if (policy && !hostAllows(provider)) loaded.add(provider);
   notify();
 }
 

@@ -205,7 +205,8 @@ export class LiveControls {
     const id =
       where === 'cockpit' ? COCKPIT_LIVE_PLAYER_HOST_ID : LIVE_PLAYER_HOST_ID;
     if (this.playerHost?.id !== id) return false;
-    // A notice out of sight is withdrawn too: an allow later plays nothing unseen.
+    // A notice out of sight is withdrawn too: an allow later plays nothing
+    // unseen.
     return this.stop();
   }
 

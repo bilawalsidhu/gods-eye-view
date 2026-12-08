@@ -7389,10 +7389,12 @@ app.
   armed OPEN outlives the old viewer. A replacement stops a playing Mapillary
   sequence.
 - **Outcome.** `noImagery` marks an empty result, `imageryError` a source or
-  viewer failure and `aim: 'sky'` a sky centre (from `street.nearestOutcome`);
-  an empty result names a narrowing 360°/flat or SINCE filter the source
-  honours, as `filter`. A successful photo opens Context on its card. The
-  phone display follows the sheet rule below.
+  viewer failure, with `consentRequired` when the source waits for the viewer's
+  permission (the request is then armed with `waitsForConsent`; an embedded page
+  opens it once the source is allowed) and `aim: 'sky'` a sky centre (from
+  `street.nearestOutcome`); an empty result names a narrowing 360°/flat or SINCE
+  filter the source honours, as `filter`. A successful photo opens Context on
+  its card. The phone display follows the sheet rule below.
 - **Search.** A source without a coverage layer searches up to 250 m
   (`NEAREST_RADIUS_MAX_M`; Google honours it); clicks keep 50 m. Mapillary
   asks for 100 photos within 50 m, its API's most (the API returns them

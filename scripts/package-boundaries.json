@@ -496,6 +496,7 @@
       "src/ui/views/panels/SpotConditions.vue",
       "src/ui/views/panels/StationPanel.vue",
       "src/ui/views/panels/StreetLevelCardControls.vue",
+      "src/ui/views/panels/StreetLevelConsentNotice.vue",
       "src/ui/views/panels/StreetLevelPhotoViewer.vue",
       "src/ui/views/panels/StreetLevelViewer.vue",
       "src/ui/views/panels/StreetViewHero.vue",

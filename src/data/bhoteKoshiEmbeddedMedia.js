@@ -55,7 +55,9 @@ const MEDIA_PRECONNECT_ORIGINS = Object.freeze({
   facebook: Object.freeze(['https://www.facebook.com']),
 });
 
-/** The provider whose server `url` is on (one a preconnect reaches), or null. */
+/**
+ * The provider whose server `url` is on (one a preconnect reaches), or null.
+ */
 export function mediaProviderOfUrl(url) {
   let origin;
   try {
@@ -1047,7 +1049,8 @@ export function createBhoteKoshiEmbeddedMedia({
 
   function setPlayback(playing) {
     if (!playing) clearWarm();
-    // A notice plays nothing; the card shown once its provider is allowed follows the latest play or pause.
+    // A notice plays nothing; the card shown once its provider is allowed
+    // follows the latest play or pause.
     if (record?.consent) {
       record.showArgs.autoplay = playing;
       return false;
@@ -1073,7 +1076,8 @@ export function createBhoteKoshiEmbeddedMedia({
       source.provider === 'youtube'
         ? Math.max(0, Number(media.embedStartAtSec ?? media.clipInSec) || 0)
         : 0;
-    // Nothing reaches a provider the viewer has not allowed: not even a preconnect.
+    // Nothing reaches a provider the viewer has not allowed: not even a
+    // preconnect.
     const consent = !externalMediaAllowed(source.provider);
     if (!consent) ensureProviderConnections(documentRef, source.provider);
     const endAtSec = media.embedEndAtSec;
@@ -1108,7 +1112,8 @@ export function createBhoteKoshiEmbeddedMedia({
       leaving: false,
       unavailable: false,
       consent,
-      // What show() was given, to show the card again when its permission flips.
+      // What show() was given, to show the card again when its permission
+      // flips.
       showArgs: { observation, anchor, autoplay, sourceUrl },
       label: () =>
         t('Embedded {provider} media for {source}', {

@@ -612,6 +612,79 @@ test("the Street Level row's Load allows Google through the host's policy", (t) 
     controls.destroy();
   }));
 
+/**
+ * Google Street View lit and waiting for the viewer's permission, with a
+ * request armed for it; `waitsForConsent` as a refused open sets it.
+ */
+function waitingGoogleState({
+  consentRequired = true,
+  waitsForConsent = true,
+} = {}) {
+  const state = uiState();
+  state.providers = [
+    providerSnapshot({
+      id: 'google',
+      name: 'Google Street View',
+      label: 'GOOGLE STREET VIEW',
+      requiresKeyId: 'google-maps',
+      groundClick: true,
+      consentRequired,
+    }),
+  ];
+  state.street.armed = {
+    point: { lat: 1, lon: 2 },
+    providerIds: ['google'],
+    radiusM: 250,
+    ...(waitsForConsent ? { waitsForConsent: true } : {}),
+  };
+  return state;
+}
+
+/** The waiting state, then Google allowed twice; the opens it caused. */
+async function allowWaitingGoogle(dom, options) {
+  const { layer, controls } = await stubViewer(
+    dom,
+    waitingGoogleState(options),
+  );
+  const opened = [];
+  layer.openNearest = (point, openOptions) => {
+    opened.push([point, openOptions]);
+    return Promise.resolve(false);
+  };
+  await layer.publish(
+    waitingGoogleState({ ...options, consentRequired: false }),
+  );
+  await layer.publish(
+    waitingGoogleState({ ...options, consentRequired: false }),
+  );
+  controls.destroy();
+  return opened;
+}
+
+test('in embed mode a Street View request that waited for permission opens once Google is allowed', (t) =>
+  withDom(async (dom) => {
+    dom.document.body.classList.add('ui-embed');
+    t.after(configureExternalMedia(fakeExternalMediaHost().policy));
+    assert.deepEqual(await allowWaitingGoogle(dom), [
+      [
+        undefined,
+        { providerIds: ['google'], frame: false, aim: 'screen-centre' },
+      ],
+    ]);
+  }));
+
+test("outside embed mode, or for a link's armed lookup, allowing Google opens nothing", (t) =>
+  withDom(async (dom) => {
+    t.after(configureExternalMedia(fakeExternalMediaHost().policy));
+    assert.deepEqual(await allowWaitingGoogle(dom), [], 'outside embed mode');
+    dom.document.body.classList.add('ui-embed');
+    assert.deepEqual(
+      await allowWaitingGoogle(dom, { waitsForConsent: false }),
+      [],
+      "a link's billing arm",
+    );
+  }));
+
 test('darkening the only lit chip turns the layer off and keeps the provider switched on', () =>
   withDom(async (dom) => {
     const { calls, chip, press, controls } = await stubViewer(dom, uiState());

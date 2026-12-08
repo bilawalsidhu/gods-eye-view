@@ -1590,7 +1590,8 @@ export function createBhoteKoshiEventLayer({
     // A local clip still owns playback; a starting supported provider still waits.
     if (_embeddedMedia?.supportsPlayback === false && !media?.videoPath)
       return null;
-    // A card on its permission notice is a source card too, until the viewer allows its provider.
+    // A card on its permission notice is a source card too, until the viewer
+    // allows its provider.
     if (_embeddedMedia?.waitsForConsent?.()) return null;
     return {
       pending:

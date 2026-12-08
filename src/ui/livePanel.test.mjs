@@ -293,6 +293,15 @@ test('waiting for permission shows the YouTube notice; Load allows YouTube on th
   assert.deepEqual(acted, [], 'the notice asks the controls nothing');
 });
 
+test('a host that cannot remember gets Load alone on the LIVE notice', async (t) => {
+  t.after(configureExternalMedia({ allowed: () => false }));
+  const { $, publish } = fixture(t);
+  await publish({ state: 'consent' });
+  assert.ok($('live-consent-load'));
+  // A failing assert.equal on an element would print happy-dom's whole tree.
+  assert.ok(!$('live-consent-always'), 'no Always allow');
+});
+
 test('Always allow on the LIVE notice asks the host to remember YouTube', async (t) => {
   const remembered = refusingHost(t);
   const { $, publish } = fixture(t);

@@ -4,7 +4,8 @@ import { SINCE_STOPS } from './streetLevelPresentation.js';
 /**
  * Provider chips, filters, coverage status and OPEN on the Data Layers row.
  * A provider waiting for the viewer's permission puts its notice in the alert
- * line, with Load and Always allow chips (`allowExternalMedia`).
+ * line, with a Load chip, and an Always allow chip when the host can remember
+ * it (`allowExternalMedia`).
  * @param {object|null} view The presented layer (`presentStreetLevel`).
  * @param {{toggleProvider: (id: string) => void, openNearest: (() => void)|null, allowExternalMedia?: (provider: string, always: boolean) => void}} handlers
  * @returns {object|null} Layer row controls.
@@ -30,7 +31,7 @@ export function streetLevelRowControls(view, handlers) {
   if (consent && handlers.allowExternalMedia)
     for (const [id, label, always] of [
       ['load', t('Load'), false],
-      ['always', t('Always allow'), true],
+      ...(consent.always ? [['always', t('Always allow'), true]] : []),
     ])
       chips.push({
         id: `sl-consent-${id}`,

@@ -7,6 +7,7 @@ import {
   allowExternalMedia,
   configureExternalMedia,
   externalMediaAllowed,
+  externalMediaRemembers,
   onExternalMediaChange,
 } from './externalMedia.js';
 import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
@@ -49,6 +50,22 @@ test('Load allows the provider for this page only; the host remembers nothing', 
     );
   } finally {
     again();
+  }
+});
+
+test('only a host that can remember gets Always allow', () => {
+  assert.equal(externalMediaRemembers(), false, 'no policy');
+  const release = configureExternalMedia(fakeExternalMediaHost().policy);
+  try {
+    assert.equal(externalMediaRemembers(), true);
+  } finally {
+    release();
+  }
+  const forgetful = configureExternalMedia({ allowed: () => false });
+  try {
+    assert.equal(externalMediaRemembers(), false, 'no allowAlways');
+  } finally {
+    forgetful();
   }
 });
 

@@ -372,7 +372,8 @@ export function installViews({
       // On a phone Data Layers sits in a tab sheet: open it so OPEN shows.
       shell.revealPanel?.(DATA_LAYERS_PANEL_ID);
       await showStreetLevelRow(windowRef?.document ?? globalThis.document);
-      // While Google waits for permission the row shows its notice and Load, not OPEN.
+      // While Google waits for permission the row shows its notice and Load,
+      // not OPEN.
       if (externalMediaAllowed('google')) shell._showToast?.(armedToast());
     }
   };

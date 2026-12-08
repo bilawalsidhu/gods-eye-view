@@ -97,7 +97,8 @@ export function createStreetLevelLayer({
   parts.openAtGround = createGroundClick({
     state,
     openNearest: (point, options) => layer.openNearest(point, options),
-    // A provider waiting for the viewer's permission takes no click: its row offers Load.
+    // A provider waiting for the viewer's permission takes no click: its row
+    // offers Load.
     isAvailable: (entry) =>
       providerAvailable(entry) &&
       entry.instance.coverageStats().consentRequired !== true,
@@ -191,8 +192,9 @@ export function createStreetLevelLayer({
           notify();
         },
         /**
-         * This provider's media was refused (src/privacy/externalMedia.js): close
-         * the image it shows and destroy its viewer, as leaving its map stack does.
+         * This provider's media was refused (src/privacy/externalMedia.js):
+         * close the image it shows and destroy its viewer, as leaving its map
+         * stack does.
          */
         closeViewer: () => {
           if (cardPhotoRequest?.providerId === entry.def.id)
@@ -1407,9 +1409,14 @@ export function createStreetLevelLayer({
     /**
      * Arm a nearest lookup for the next OPEN press without running it (a link
      * to a source that bills every load). Any other lookup, open or close, the
-     * source switched off or its map leaving clears it.
+     * source switched off or its map leaving clears it. `waitsForConsent`
+     * marks a request refused while its source waits for the viewer's
+     * permission: on an embedded page it opens once the source is allowed.
      */
-    armNearest(point, { providerIds = null, radiusM = null } = {}) {
+    armNearest(
+      point,
+      { providerIds = null, radiusM = null, waitsForConsent = false } = {},
+    ) {
       state.street.armed = {
         point:
           Number.isFinite(point?.lat) && Number.isFinite(point?.lon)
@@ -1417,6 +1424,7 @@ export function createStreetLevelLayer({
             : null,
         providerIds: Array.isArray(providerIds) ? [...providerIds] : null,
         radiusM: Number.isFinite(radiusM) ? radiusM : null,
+        ...(waitsForConsent === true ? { waitsForConsent: true } : {}),
       };
       notify();
     },
