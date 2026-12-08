@@ -454,6 +454,28 @@ export function nativeCardPlateForTheme(themeName) {
 }
 
 /**
+ * Precomputed translucent Cockpit Glass callout plates derived directly from
+ * each detection theme's `calloutPlate` so ambient glass labels/cards share
+ * the exact backdrop grammar as Flights/Vessels/Satellites callouts.
+ */
+export const GLASS_CALLOUT_THEME_PLATES = Object.freeze({
+  retro: DETECTION_THEME_MAP.retro.calloutPlate,
+  surveillance: DETECTION_THEME_MAP.surveillance.calloutPlate,
+  thermal: DETECTION_THEME_MAP.thermal.calloutPlate,
+  noir: 'rgba(18, 18, 20, 0.46)',
+  _default: DETECTION_THEME_MAP._default.calloutPlate,
+});
+
+/**
+ * Return the precomputed translucent callout plate color for a visual theme.
+ * @param {string|null|undefined} themeName
+ * @returns {string}
+ */
+export function glassCalloutPlateForTheme(themeName) {
+  return GLASS_CALLOUT_THEME_PLATES[resolveOverlayThemeKey(themeName)];
+}
+
+/**
  * Parse `#RRGGBB`, `"r, g, b"`, or `rgb(r, g, b)`/`rgba(r, g, b, a)` into RGB
  * channels. Portable helper kept inside `worldOverlayTokens` to avoid crossing
  * package boundaries into `detectionDraw.js`.

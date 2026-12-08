@@ -4849,5 +4849,20 @@
   "That rectangle has no area — drag further.": "这个矩形没有面积——再拖远一些。",
   "Rectangle": "矩形",
   "Freehand": "手绘",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地图上绘制：点击各点（双击或按 Enter 完成），或拖出矩形或手绘轮廓；按 Esc 取消"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地图上绘制：点击各点（双击或按 Enter 完成），或拖出矩形或手绘轮廓；按 Esc 取消",
+  "CLASSIFIED": "机密",
+  "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "任何官方目录都未列出的军事和情报卫星，由业余观测者跟踪",
+  "Classified": "机密",
+  "{count} video": "{count} 路视频",
+  "{count} still": "{count} 路静图",
+  "{count} unknown": "{count} 路未知",
+  "Click to zoom in": "点击放大",
+  "Live video feed": "实时视频流",
+  "Still snapshot feed": "定时静图画面",
+  "Feed type unverified": "画面类型未确认",
+  "VIDEO": "视频",
+  "Toggle live video camera feeds": "切换实时视频摄像头画面",
+  "STILL": "静图",
+  "Toggle periodic still-image camera feeds": "切换定时静图摄像头画面",
+  "Toggle cameras with unverified feed type": "切换画面类型未确认的摄像头"
 }
