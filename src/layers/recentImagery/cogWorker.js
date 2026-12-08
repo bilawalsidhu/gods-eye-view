@@ -33,6 +33,7 @@ import {
 } from './sclCloud.js';
 
 // Eight scenes of a day, each opened as a TCI or as three reflectance bands.
+// Cloud masks (SCL) take slots from the same files.
 const OPEN_LIMIT = 24;
 // Clipped shares of scene previews, by URL.
 const PREVIEW_SHARES = 256;

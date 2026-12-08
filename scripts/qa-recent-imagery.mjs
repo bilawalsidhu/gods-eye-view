@@ -717,7 +717,7 @@ try {
   );
   let current = await state();
   check(
-    `a run on This view at 12 km (${viewKm.toFixed(1)} km wide) sets a box and the catalog returns days within 20 s`,
+    `a run on This view at 12 km (${viewKm.toFixed(1)} km wide) sets a box and the catalog's days hold steady within 60 s`,
     searched && Boolean(current.box),
     `${current.candidates.length} candidates, error=${current.error} boxError=${current.boxError}`,
   );
@@ -1307,7 +1307,7 @@ try {
     await page.evaluate(() => window.location.hash.slice(0, 400)),
   );
 
-  // ── Escape order: preview, then the box tool ────────────────────────────
+  // ── Escape order: preview, then the pins ─────────────────────────────────
   await click('#ri-unpin-a');
   await clickMode('image');
   await ownedIs(0);

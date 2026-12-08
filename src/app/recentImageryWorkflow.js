@@ -9,7 +9,7 @@
  * turned on with no live run (a share link, a reload, voice, the omnibar,
  * the chat's suggested view, a host's toggle) adopts a run on the layer's
  * own area; the layer turned off elsewhere releases the live run, which
- * stays listed. Only Remove, Clear all and another run take imagery off.
+ * stays listed. In Runs, only Remove takes the imagery off.
  */
 import { msg, t } from '../i18n/index.js';
 import { displayMetres } from '../layers/recentImagery/display.js';

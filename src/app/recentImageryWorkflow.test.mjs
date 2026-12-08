@@ -4,7 +4,9 @@
 // in step whichever way the layer was switched.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPinia } from 'pinia';
 import { composeCatalog } from '../tools/catalog.js';
+import { useRunsStore } from '../ui/stores/runs.js';
 import { createWorkflowRegistry } from '../workflows/registry.js';
 import { createRuns } from '../workflows/runs.js';
 import {
@@ -372,4 +374,131 @@ test('a run’s settings go through the layer manager, so the share link carries
     sent.some(([value]) => value.a === 'S2:2026-12-04'),
     'the picked day too',
   );
+});
+
+// Context ▸ Runs over the same runs: Setup, Edit, entry points, pass Image.
+function withStore(t, layerOptions) {
+  const installed = setup(t, layerOptions);
+  const store = useRunsStore(createPinia());
+  const host = {
+    runs: installed.runs,
+    registry: installed.registry,
+    scopes: () => [],
+    showImagery: null,
+  };
+  store.connect(host);
+  t.after(() => store.connect(null));
+  return { ...installed, store, host };
+}
+const SITE = {
+  ...AREA,
+  positions: [
+    { lat: 52.0, lon: 5.0 },
+    { lat: 52.0, lon: 5.1 },
+    { lat: 52.1, lon: 5.1 },
+  ],
+  name: 'Site',
+};
+const settled = async () => {
+  for (let i = 0; i < 5; i += 1) await tick();
+};
+
+test('an entry point while an Edit is open starts a run of its own', async (t) => {
+  const { runs, store } = withStore(t);
+  const { run: first } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: { detail: '10m' },
+    scope: AREA,
+  });
+  await runs.done(first.runId);
+  store.openSetup(RECENT_IMAGERY_WORKFLOW, {
+    params: runs.get(first.runId).resolvedInput.params,
+    editRunId: first.runId,
+  });
+  const { run: site } = store.startWith(RECENT_IMAGERY_WORKFLOW, SITE);
+  await settled();
+  assert.ok(runs.get(first.runId), 'the edited run stays listed');
+  assert.notEqual(site.runId, first.runId);
+});
+
+test("Setup's Run from an Edit still updates that run in place", async (t) => {
+  const { runs, store } = withStore(t);
+  const { run: first } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: { detail: '10m' },
+    scope: AREA,
+  });
+  await runs.done(first.runId);
+  store.openSetup(RECENT_IMAGERY_WORKFLOW, { editRunId: first.runId });
+  const { run } = store.runFromSetup({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: { detail: '30m' },
+    scope: AREA,
+  });
+  await settled();
+  assert.equal(runs.get(first.runId), null, 'the edited run is replaced');
+  assert.equal(runs.get(run.runId).resolvedInput.params.detail, '30m');
+});
+
+test("Edit on a pass's run does not carry its day into later runs", async (t) => {
+  const { runs, store } = withStore(t);
+  const { run: pass } = store.startWith(RECENT_IMAGERY_WORKFLOW, AREA, {
+    pick: { satellite: 'S2B', day: '2026-12-06' },
+  });
+  await runs.done(pass.runId);
+  store.openSetup(RECENT_IMAGERY_WORKFLOW, {
+    params: runs.get(pass.runId).resolvedInput.params,
+    editRunId: pass.runId,
+  });
+  store.closeSetup();
+  const { run: next } = store.startWith(RECENT_IMAGERY_WORKFLOW, SITE);
+  await settled();
+  assert.equal(runs.get(next.runId).resolvedInput.params.pick, undefined);
+});
+
+test('opening a refused run shows why and leaves the live run on', async (t) => {
+  const { runs, store, dataManager } = withStore(t);
+  const { run: refused } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: {},
+    scope: {
+      kind: 'scene',
+      bounds: { west: -10, south: 40, east: 20, north: 60 },
+      name: 'This view',
+    },
+  });
+  assert.equal((await runs.done(refused.runId)).status, 'failed');
+  const { run: good } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: {},
+    scope: AREA,
+  });
+  await runs.done(good.runId);
+  store.select(refused.runId);
+  await settled();
+  assert.equal(store.selectedRunId, refused.runId);
+  assert.equal(runs.get(good.runId).liveOn, true);
+  assert.equal(dataManager.isEnabled(LAYER), true);
+});
+
+test("a pass's Image that starts a run keeps Context on that run", async (t) => {
+  const { runs, store, host } = withStore(t);
+  // A finished run with a pass to picture, as Satellite passes leaves one.
+  const { run: imaged } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: {},
+    scope: AREA,
+  });
+  await runs.done(imaged.runId);
+  let started = null;
+  host.showImagery = async () => {
+    started = store.startWith(RECENT_IMAGERY_WORKFLOW, SITE, {
+      pick: { satellite: 'S2B', day: '2026-12-06' },
+    });
+    return started?.run ? { run: started.run } : false;
+  };
+  store.leave();
+  assert.equal(await store.showImagery(imaged.runId, 0), true);
+  assert.equal(store.shown, true, 'Context stays open');
+  assert.equal(store.selectedRunId, started.run.runId);
 });

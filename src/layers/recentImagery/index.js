@@ -358,6 +358,11 @@ export function createRecentImageryLayer({
     PRODUCTS[candidate?.product]?.cog
       ? siteCloud.get(candidate.key)
       : SITE_UNKNOWN;
+  /** A day whose mask could not be read, or has none. */
+  const siteFailed = (candidate) => {
+    const { status } = siteOf(candidate);
+    return status === 'error' || status === 'none';
+  };
   /**
    * The day with its cloud over the box, once measured; an HLS S30 day takes
    * its Sentinel-2 overpass's figure.
@@ -933,7 +938,10 @@ export function createRecentImageryLayer({
       (c) => !PRODUCTS[c.product]?.overview && sourceOn(c),
     );
     const keys = new Set(
-      olderDaysToMeasure(pool.map(withSite), { maxCloud: clearBar() }),
+      olderDaysToMeasure(pool.map(withSite), {
+        maxCloud: clearBar(),
+        siteFailed,
+      }),
     );
     return pool.filter((c) => keys.has(c.key));
   }
@@ -1074,8 +1082,10 @@ export function createRecentImageryLayer({
         .map(withSite),
       {
         maxCloud: clearBar(),
-        // Older 10 m days join only once measured clear at the site.
+        // Older 10 m days join only once measured clear at the site, or by
+        // the tile figure when the mask cannot be read.
         siteRequired: siteCloud !== NO_SITE_CLOUD,
+        siteFailed,
       },
     );
   }

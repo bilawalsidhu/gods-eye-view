@@ -4,16 +4,25 @@
  * refused over 1,000 km as USE VIEW refuses it; an item with an
  * outline is a site, which the layer pads with `boxForSite`; an item or a
  * drawn pin with only a point gets the layer's pin box; a drawn line or area
- * gets its box padded `SHAPE_PADDING` of its longer side on every side, so a
- * line has width too. Padding never takes a shape over a limit it fits
- * unpadded: 200 km (10 m days) or 1,000 km (any area).
+ * gets its box padded `SITE_PADDING` of its longer side on every side, so a
+ * line has width too. Padding stops short of any limit the shape fits
+ * unpadded: 200 km (10 m days), 1,000 km (any area) and the ±85.05° latitude
+ * the imagery reaches.
  */
 import { msg } from '../../i18n/marker.js';
-import { boxSideKm, sizeRefusal, TEN_M_MAX_SIDE_KM } from './model.js';
+import {
+  boxSideKm,
+  KM_PER_DEG_LAT,
+  MAX_BOX_SIDE_KM,
+  MERCATOR_LAT_LIMIT,
+  SITE_PADDING,
+  sizeRefusal,
+  TEN_M_MAX_SIDE_KM,
+} from './model.js';
 
-const SHAPE_PADDING = 0.075;
-const MAX_AREA_SIDE_KM = 1000;
-const KM_PER_DEG_LAT = 111.32;
+// 5 m under a size limit: a share link rounds edges to 1e-5° (about 1 m),
+// which can put the limit itself over it (as model.js boxForSite does).
+const LIMIT_MARGIN_KM = 0.005;
 const DATELINE = msg('Select one side of the dateline');
 const NO_AREA = msg('That outline cannot anchor a box');
 
@@ -42,7 +51,7 @@ export function areaForPlace(place) {
     // Refused here, so the reason names the view as USE VIEW's does.
     const { width, height } = boxSideKm(bbox);
     const longer = Math.max(width, height);
-    return longer <= MAX_AREA_SIDE_KM
+    return longer <= MAX_BOX_SIDE_KM
       ? { how: 'view', box: bbox }
       : { refused: sizeRefusal('View', longer) };
   }
@@ -57,21 +66,31 @@ export function areaForPlace(place) {
 function paddedShape(bbox) {
   const { width, height } = boxSideKm(bbox);
   const longer = Math.max(width, height);
-  if (!(longer <= MAX_AREA_SIDE_KM))
+  if (!(longer <= MAX_BOX_SIDE_KM))
     return { refused: sizeRefusal('Area', longer) };
   const limit =
-    longer <= TEN_M_MAX_SIDE_KM ? TEN_M_MAX_SIDE_KM : MAX_AREA_SIDE_KM;
-  const padKm = Math.min(SHAPE_PADDING * longer, (limit - longer) / 2);
+    (longer <= TEN_M_MAX_SIDE_KM ? TEN_M_MAX_SIDE_KM : MAX_BOX_SIDE_KM) -
+    LIMIT_MARGIN_KM;
+  const padKm = Math.max(
+    0,
+    Math.min(SITE_PADDING * longer, (limit - longer) / 2),
+  );
   const padLat = padKm / KM_PER_DEG_LAT;
   const midLat = (bbox.south + bbox.north) / 2;
   const padLon = padLat / Math.cos((midLat * Math.PI) / 180);
+  // A shape inside the latitude the imagery reaches is padded up to it, not
+  // past it; one already past it is refused by the layer as it is.
+  const inside =
+    Math.abs(bbox.south) <= MERCATOR_LAT_LIMIT &&
+    Math.abs(bbox.north) <= MERCATOR_LAT_LIMIT;
+  const latLimit = inside ? MERCATOR_LAT_LIMIT : 90;
   return {
     how: 'shape',
     box: {
       west: Math.max(-180, bbox.west - padLon),
-      south: Math.max(-90, bbox.south - padLat),
+      south: Math.max(-latLimit, bbox.south - padLat),
       east: Math.min(180, bbox.east + padLon),
-      north: Math.min(90, bbox.north + padLat),
+      north: Math.min(latLimit, bbox.north + padLat),
     },
   };
 }
