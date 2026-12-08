@@ -1644,7 +1644,7 @@
   border-radius: 6px;
   font-size: 12px;
 }
-.run-detail .run-detail__rename-button.ui-button--compact {
+.run-detail .run-detail__rename-button.ui-button--action {
   flex: none;
   min-height: 32px;
   font-size: 13px;
