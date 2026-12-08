@@ -38,7 +38,10 @@ import { RadioControls } from './radio.js';
 import { LiveControls } from './liveControls.js';
 import { LocalSdrControls } from './localSdrControls.js';
 import { LocationNavigation } from './locationNavigation.js';
-import { bindCameraOrientationControls } from './cameraOrientationControls.js';
+import {
+  bindCameraOrientationControls,
+  hasExplicitNonZeroHeading,
+} from './cameraOrientationControls.js';
 import { createMapSourceControls } from './mapSource.js';
 import { STYLES } from './effects.js';
 import {
@@ -616,6 +619,10 @@ export class StyleManager extends ShellFacade {
     this.shareLinkManager = new ShareLinkManager(viewer, {
       onRestore: async (state) => {
         return this._visualSettings.restoreShareState(state);
+      },
+      onExplicitHeading: (headingDeg) => {
+        if (hasExplicitNonZeroHeading(headingDeg))
+          this._cameraOrientationControls?.unlockNorthLock();
       },
       isNavigationCurrent: (generation) =>
         generation === this._navigationGeneration,
@@ -1724,8 +1731,10 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   applyCameraState(cameraState, duration = 2.8) {
-    if (!cameraState) return;
-    cameraOf(this.viewer).flyTo(
+    if (!cameraState) return null;
+    if (hasExplicitNonZeroHeading(cameraState.heading))
+      this._cameraOrientationControls?.unlockNorthLock({ ifNotYielded: true });
+    return cameraOf(this.viewer).flyTo(
       { lon: cameraState.lon, lat: cameraState.lat, height: cameraState.alt },
       {
         orientation: {
@@ -1737,6 +1746,27 @@ export class StyleManager extends ShellFacade {
         easing: 'cubicInOut',
       },
     );
+  }
+
+  /**
+   * Temporarily yield Explore north-lock while an external mode (Auto-Tour,
+   * Stories) drives the camera. Returns an idempotent release callback.
+   * @param {string} reason
+   * @returns {() => void}
+   */
+  suspendNorthLock(reason) {
+    return (
+      this._cameraOrientationControls?.suspendNorthLock?.(reason) ?? (() => {})
+    );
+  }
+
+  /**
+   * Unlock Explore north-lock for the current view (e.g. an explicit non-zero
+   * bearing command).
+   * @returns {void}
+   */
+  unlockNorthLock() {
+    this._cameraOrientationControls?.unlockNorthLock?.();
   }
 
   /**
@@ -1893,6 +1923,7 @@ export class StyleManager extends ShellFacade {
     const token = store.connect({
       tilt: () => controls.tilt(),
       northUp: () => controls.northUp(),
+      toggleNorthLock: () => controls.toggleNorthLock(),
     });
     this._orientationToken = token;
     // A newer shell's controls own what the buttons show.
@@ -1902,7 +1933,12 @@ export class StyleManager extends ShellFacade {
       // here, before the store's actions run.
       publish: (state) => {
         const shown = store.camera;
-        if (shown?.tilted === state.tilted && shown.heading === state.heading)
+        if (
+          shown?.tilted === state.tilted &&
+          shown.heading === state.heading &&
+          shown.northLocked === state.northLocked &&
+          shown.blockedPulse === state.blockedPulse
+        )
           return;
         if (store.owns(token, 'tilt')) store.publishCamera(state);
       },

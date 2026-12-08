@@ -331,27 +331,31 @@ export class LocationNavigation {
     this._stopOrbit();
     this.cockpitView?.exit({ restoreTracking: false });
     try {
-      militaryAwarenessLayer.releaseCameraOwnership?.({ origin: 'tool' });
+      militaryAwarenessLayer.releaseCameraOwnership?.({
+        preserveVesselSelection: true,
+        preserveSelection: true,
+        origin: 'tool',
+      });
     } catch {
       // Keep reset available if Context has not initialized completely.
       try {
-        flightsLayer.stopTracking?.({ origin: 'tool' });
+        flightsLayer.releaseCameraOwnership?.({ origin: 'tool' });
       } catch {
         /* best-effort release */
       }
       try {
-        militaryFlightsLayer.stopTracking?.({ origin: 'tool' });
+        militaryFlightsLayer.releaseCameraOwnership?.({ origin: 'tool' });
       } catch {
         /* best-effort release */
       }
       try {
-        aisLiveVesselsLayer.clearSelection?.();
+        aisLiveVesselsLayer.releaseCameraOwnership?.({ origin: 'tool' });
       } catch {
         /* best-effort release */
       }
     }
     try {
-      satellitesLayer.stopTracking?.({ origin: 'tool' });
+      satellitesLayer.releaseCameraOwnership?.({ origin: 'tool' });
     } catch {
       /* best-effort release */
     }
