@@ -16,3 +16,13 @@ export const TRACKED_RETENTION_MS = 10 * 60_000;
 
 /** Cooldown in milliseconds after a transient source error. */
 export const ERROR_BACKOFF_INTERVAL = 20000;
+
+/**
+ * Whether a contact's record is simulated (its observation's `simulated:
+ * true`): drawn, selectable and followable like any other, its card saying
+ * so, but left out of every count and of the answers queries give unless
+ * they ask for it (`includeSimulated`).
+ * @param {object|null|undefined} meta Its record.
+ * @returns {boolean}
+ */
+export const isSimulated = (meta) => meta?.simulated === true;

@@ -10,6 +10,7 @@ import {
   mergeClassVisibility,
 } from './classes.js';
 import {
+  AMATEUR_TRACKING_SOURCE,
   ISS_NORAD,
   ISS_OVERLAY_SOURCE_ID,
   POINT_STYLES,
@@ -118,12 +119,14 @@ export function createControls({ state: layerState, services, parts, source }) {
     const partial = Number(layerState._partialFailedCount) || 0;
     if (partial > 0) {
       return {
-        info: tn(
-          partial,
-          '{count} CelesTrak group unavailable',
-          '{count} CelesTrak groups unavailable',
-          { count: formatNumber(partial) },
-        ),
+        info: layerState._lastError
+          ? t(layerState._lastError)
+          : tn(
+              partial,
+              '{count} CelesTrak group unavailable',
+              '{count} CelesTrak groups unavailable',
+              { count: formatNumber(partial) },
+            ),
         infoTitle: '',
       };
     }
@@ -664,7 +667,10 @@ export function createControls({ state: layerState, services, parts, source }) {
       if (outcome.status === 'partial') {
         return {
           status: 'source-unavailable',
-          reason: 'partial CelesTrak catalog cannot prove absence',
+          // Only the amateur observers' group missing is not a CelesTrak outage.
+          reason: outcome.failedGroups.every((group) => group === 'classified')
+            ? `partial catalog (${AMATEUR_TRACKING_SOURCE} unavailable) cannot prove absence`
+            : 'partial CelesTrak catalog cannot prove absence',
           refreshEpoch: outcome.epoch,
           failedGroups: [...outcome.failedGroups],
         };
@@ -907,7 +913,7 @@ export function createControls({ state: layerState, services, parts, source }) {
             : stale
               ? 'stale'
               : 'nominal',
-        error: layerState._lastError,
+        error: unreachable ? layerState._lastError : null,
         // SATCAT refines the classes; when it is stale or unavailable the
         // classes rest on UCS, names and groups alone.
         classEvidence: layerState._satcatState,

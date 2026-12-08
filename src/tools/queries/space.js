@@ -88,8 +88,10 @@ export const getRecentLaunches = defineTool({
   },
 });
 
-// Groups served by the satellite catalog route, the ones the Satellites layer
-// loads; `stations` includes the ISS.
+// Groups served by the satellite catalog routes, the ones the Satellites layer
+// loads; `stations` includes the ISS. `classified` is last, so CelesTrak's
+// sets win for a satellite both carry: classified satellites from amateur
+// observers' element sets (Amateur Optical Tracking, SeeSat-L).
 const GROUPS = [
   'stations',
   'visual',
@@ -103,11 +105,12 @@ const GROUPS = [
   'planet',
   'sar',
   'science',
+  'classified',
 ];
 // The Satellites layer's categories and the groups their members come in.
 const CATEGORY_GROUPS = Object.freeze({
   stations: ['stations'],
-  imaging: ['resource', 'weather', 'planet', 'sar'],
+  imaging: ['resource', 'weather', 'planet', 'sar', 'classified'],
   telecom: ['gps-ops', 'glo-ops', 'galileo', 'geo'],
   probes: ['science'],
   starlink: ['starlink'],
@@ -149,7 +152,8 @@ const COMPASS = [
 const GROUP_SCHEMA = {
   type: 'string',
   enum: GROUPS,
-  description: 'CelesTrak group to search (default "stations").',
+  description:
+    'Satellite group to search (default "stations"): a CelesTrak group, or "classified" for classified satellites tracked by amateur observers.',
 };
 
 const compass = (degrees) =>

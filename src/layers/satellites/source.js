@@ -12,6 +12,8 @@ const DEFAULT_GROUPS = Object.freeze([
   'planet',
   'sar',
   'science',
+  // Classified satellites from amateur observers: their own route, no SATCAT.
+  'classified',
 ]);
 
 const DEFAULT_GROUP_SET = new Set(DEFAULT_GROUPS);
@@ -43,6 +45,13 @@ function normalizeExtraGroups(extraGroups) {
   return Object.freeze(normalized);
 }
 
+/** Where each group's element sets are read from. */
+function groupUrl(group) {
+  return group === 'classified'
+    ? '/api/satellites/classified'
+    : `/api/celestrak/${group}`;
+}
+
 /** The UCS pack, loaded on first use (see src/data/ucsSatellites.js). */
 async function loadBundledUcs() {
   const { loadUcsSatellites } = await import('../../data/ucsSatellites.js');
@@ -64,7 +73,9 @@ export function createSatelliteSource({
 } = {}) {
   const normalizedExtras = normalizeExtraGroups(extraGroups);
   const groups = new Set(DEFAULT_GROUPS);
-  const satcatGroups = new Set(DEFAULT_GROUPS);
+  const satcatGroups = new Set(
+    DEFAULT_GROUPS.filter((group) => group !== 'classified'),
+  );
   for (const extra of normalizedExtras) {
     groups.add(extra.path);
     if (extra.satcat) satcatGroups.add(extra.path);
@@ -74,10 +85,10 @@ export function createSatelliteSource({
     async readGroup(group, { signal } = {}) {
       if (!groups.has(group)) throw new TypeError('Unknown satellite group');
       signal?.throwIfAborted();
-      const response = await fetchImpl(`/api/celestrak/${group}`, { signal });
+      const response = await fetchImpl(groupUrl(group), { signal });
       const text = response.ok ? await response.text() : '';
       signal?.throwIfAborted();
-      // The proxy serves its last copy, marked STALE-ERROR, when CelesTrak
+      // The proxy serves its last copy, marked STALE-ERROR, when its upstream
       // is down.
       const stale = response.headers?.get?.('x-tle-cache') === 'STALE-ERROR';
       return { ok: response.ok, status: response.status, text, stale };

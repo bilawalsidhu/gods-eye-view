@@ -6,6 +6,7 @@ import {
   SATCAT_KEEP_MS,
   SATCAT_WAIT_MS,
   createIngestion,
+  groupOutageText,
 } from './ingestion.js';
 import { createOrbits } from './orbits.js';
 import { createControls } from './controls.js';
@@ -711,4 +712,139 @@ test('extraGroups with satcat:false never query SATCAT, 404 SATCAT suppresses re
   assert.equal(oneweb.countryCode, 'GB');
   assert.equal(oneweb.satelliteClass, 'telecom');
   assert.deepEqual(state._coreIds.slice().sort((a, b) => a - b), [43001, 47258]);
+});
+
+test('the classified group is read without SATCAT and its satellites name their source', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const satcatPaths = [];
+  const { state, update } = ingestionFor(
+    (path) =>
+      path === 'classified'
+        ? [tleSet('USA 224', '37348'), tleSet('Jumpseat 3 Rk', '06792')].join(
+            '\n',
+          )
+        : path === 'visual'
+          ? // An object both carry: CelesTrak's elements and source win.
+            [tleSet('ZZ VISUAL', '50010'), tleSet('USA 224', '37348')].join(
+              '\n',
+            )
+          : '',
+    {
+      source: {
+        readSatcat: async (path) => {
+          satcatPaths.push(path);
+          return { ok: true, text: 'OBJECT_NAME,NORAD_CAT_ID\n' };
+        },
+      },
+    },
+  );
+  await update();
+  assert.ok(satcatPaths.length > 0);
+  assert.ok(!satcatPaths.includes('classified'), 'no SATCAT read for it');
+  assert.equal(state._satcatState, 'current', 'and no outage for it either');
+  assert.equal(state._catalog.get(37348).group, 'visual');
+  assert.equal(state._catalog.get(37348).source, undefined);
+  const stage = state._catalog.get(6792);
+  assert.equal(stage.group, 'classified');
+  assert.equal(stage.source, 'Amateur Optical Tracking (SeeSat-L)');
+  assert.equal(stage.satelliteClass, 'debris', 'its rocket body is debris');
+});
+
+test('a classified satellite is imaging, whatever its name', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const { state, update } = ingestionFor((path) =>
+    path === 'classified'
+      ? [tleSet('Mentor 4', '33490'), tleSet('USA 653 StarSh', '50011')].join(
+          '\n',
+        )
+      : path === 'stations'
+        ? tleSet('ZZ STATIONS', '50012')
+        : '',
+  );
+  await update();
+  for (const id of [33490, 50011]) {
+    assert.equal(state._catalog.get(id).satelliteClass, 'imaging');
+    assert.equal(
+      state._catalog.get(id).source,
+      'Amateur Optical Tracking (SeeSat-L)',
+    );
+  }
+});
+
+test('outage text names the source that failed, and the classified group alone is no catalog', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  let failing = new Set(['classified']);
+  const { state, update } = ingestionFor('', {
+    source: {
+      async readGroup(path) {
+        if (failing.has(path)) return { ok: false, status: 502, text: '' };
+        return {
+          ok: true,
+          text: tleSet(`ZZ ${path}`, path === 'classified' ? '37348' : '50020'),
+        };
+      },
+    },
+  });
+  await update();
+  assert.equal(
+    state._lastError,
+    'Amateur Optical Tracking (SeeSat-L) feed unavailable',
+  );
+  assert.ok(state._catalog.has(50020));
+  assert.equal(state._lastTrackingRefreshOutcome.status, 'partial');
+
+  failing = new Set(['classified', 'geo']);
+  await update();
+  assert.equal(state._lastError, '1 CelesTrak group unavailable');
+
+  failing = new Set([
+    'stations',
+    'visual',
+    'gps-ops',
+    'glo-ops',
+    'galileo',
+    'geo',
+    'resource',
+    'weather',
+    'planet',
+    'sar',
+    'science',
+  ]);
+  await update();
+  assert.equal(state._lastError, 'CelesTrak unreachable');
+  assert.ok(state._catalog.has(50020), 'the last catalog stays');
+  assert.ok(!state._catalog.has(37348));
+});
+
+test('outage text counts CelesTrak groups and never calls the observers CelesTrak', () => {
+  const amateur = {
+    path: 'classified',
+    source: 'Amateur Optical Tracking (SeeSat-L)',
+  };
+  assert.equal(groupOutageText([]), null);
+  assert.equal(
+    groupOutageText([amateur]),
+    'Amateur Optical Tracking (SeeSat-L) feed unavailable',
+  );
+  assert.equal(
+    groupOutageText([{ path: 'geo' }, { path: 'sar' }, amateur]),
+    '2 CelesTrak groups unavailable',
+  );
+});
+
+test('where a CelesTrak set wins, the classified group neither joins its groups nor classes it', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const { state, update } = ingestionFor((path) =>
+    path === 'geo' || path === 'classified' ? tleSet('ZZ COMSAT', '50030') : '',
+  );
+  await update();
+  const sat = state._catalog.get(50030);
+  assert.equal(sat.group, 'geo');
+  assert.deepEqual(sat.groups, ['geo']);
+  assert.equal(sat.satelliteClass, 'telecom', 'not imaging');
+  assert.equal(sat.source, undefined);
 });

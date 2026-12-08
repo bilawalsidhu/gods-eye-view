@@ -2736,6 +2736,23 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const imageryHere = () => showImageryHere(card.value, dataManager());
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
+  /**
+   * The model an item brings of its own, by its key (`modelSubject.model`),
+   * as its layer draws it (`getContactModelSpec`); null for none, or a key
+   * its layer does not know.
+   */
+  const contactModel = (layerId, key) => {
+    if (!layerId || !key) return null;
+    try {
+      return (
+        dataManager()
+          ?.layers?.get?.(layerId)
+          ?.module?.getContactModelSpec?.(key) ?? null
+      );
+    } catch {
+      return null;
+    }
+  };
   /** Loaded items whose name or id matches typed text, for the omnibar. */
   const search = (query, options) =>
     shell.value
@@ -2808,6 +2825,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     readBrief,
     readWeather,
     previews,
+    contactModel,
     canFollow,
     isFollowing,
     following,
