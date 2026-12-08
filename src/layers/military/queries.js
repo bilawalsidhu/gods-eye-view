@@ -215,6 +215,7 @@ export function createQueries({
       // A converted contact reports the class it RENDERS as (mirror of
       // flights.js), so an analyst filter/superlative agrees with the triangle.
       aircraftClass: tr3bAircraftClass(icao24, text(info?.klass)),
+      ...(text(info?.type) ? { typeCode: text(info?.type) } : {}),
       originCountry: null,
       operator: text(info?.operator),
       squawk: text(info?.squawk),
@@ -907,6 +908,15 @@ export function createQueries({
       parts.tracking._cancelPendingTrackingRestore();
       parts.tracking._clearTracking(false, { origin });
       return true;
+    },
+
+    /**
+     * Release follow-camera ownership without clearing the selected aircraft,
+     * its trail, or its Context subject.
+     * @returns {boolean} Whether an aircraft remains selected.
+     */
+    releaseCameraOwnership() {
+      return parts.tracking._releaseCameraOwnership();
     },
 
     cancelPendingTrackingRestore() {

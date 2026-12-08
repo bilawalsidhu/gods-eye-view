@@ -749,7 +749,6 @@
   "src/layers/submarineCables/policy.js",
   "src/layers/submarineCables/rendering.js",
   "src/layers/submarineCables/state.js",
-  "src/layers/submarineCables/surface.js",
   "src/data/telegeographySubmarineCables.test.mjs",
   "src/data/naturalEarthRegions.js",
   "src/data/neighborhoodPolygons.js",

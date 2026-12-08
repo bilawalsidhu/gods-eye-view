@@ -391,6 +391,11 @@ export function createQueries({
       ...(info?.positionUnconfirmed === true && { positionUnconfirmed: true }),
       // Not a real aircraft: its card says the track is simulated.
       ...(isSimulated(info) && { trackSource: 'simulated' }),
+      // A model of its own the layer draws it with (`contactModels`), for
+      // the card's turning model; absent for one drawn by its type.
+      ...(parts.rendering?._ownModelSpec?.(info) && {
+        ownModel: info.model,
+      }),
       // Latest known general aircraft-message contact, retained if a poll
       // has no time. This is not the receipt time of the current status.
       lastContactAtMs: num(info?.lastContactEpochMs),
@@ -1268,6 +1273,17 @@ export function createQueries({
     },
 
     /**
+     * The spec of a model a contact brings of its own, by its key
+     * (`contactModelSpecs`), as the globe draws it: its GLB bytes (`gltf`),
+     * clip (`animation`) and length; null for a key the layer was not given.
+     * @param {string} key
+     * @returns {?object}
+     */
+    getContactModelSpec(key) {
+      return parts.rendering._ownModelSpec({ model: key });
+    },
+
+    /**
      * Select an aircraft by ICAO24 address as a click on it does: selected
      * with its trail and card, centred once, not followed
      * (src/data/clickSelect.js). A click on the selected one centres it
@@ -1412,6 +1428,15 @@ export function createQueries({
       parts.tracking._cancelPendingTrackingRestore();
       parts.tracking._clearTracking(false, { origin });
       return true;
+    },
+
+    /**
+     * Release follow-camera ownership without clearing the selected aircraft,
+     * its trail, or its Context subject.
+     * @returns {boolean} Whether an aircraft remains selected.
+     */
+    releaseCameraOwnership() {
+      return parts.tracking._releaseCameraOwnership();
     },
 
     cancelPendingTrackingRestore() {

@@ -274,6 +274,8 @@ const HIDDEN_FACTS = new Set([
   'parts',
   // Controls whether a sighting's or an aircraft's position can be shared.
   'positionUnconfirmed',
+  // Picks the card's turning model (`modelSubject`).
+  'ownModel',
   'roads',
   'link',
   'vesselId',
@@ -1764,7 +1766,8 @@ function cardOutline(dataManager, layerId, record) {
 /**
  * What picks the fleet model an item is drawn with (`fleet` names the
  * table: aircraft, vessel or transit), from its layer's record; null for
- * an item drawn without one.
+ * an item drawn without one. An aircraft drawn with a model of its own
+ * carries that model's key (`model`, the record's `ownModel`).
  * @param {string} layerId
  * @param {string} kind
  * @param {object|null} record
@@ -1782,6 +1785,7 @@ function modelSubject(layerId, kind, record) {
       category: record.category ?? null,
       callsign: text(record.callsign) || null,
       transmitter: record.transmitter === true,
+      ...(text(record.ownModel) && { model: text(record.ownModel) }),
     };
   if (kind === 'vessel')
     return {
@@ -1974,6 +1978,8 @@ export function describeEntity(
     // What picks the fleet model the globe draws it with, for any item
     // drawn as one (aircraft, vessels, transit and rail); null otherwise.
     modelSubject: modelSubject(layerId, kind.kind, record),
+    // A simulated contact: the card says so where it is always seen.
+    simulated: record?.trackSource === 'simulated',
     ...cardPhoto(dataManager, layerId, record),
     // A reading on its layer's banded scale, which leads the card in place
     // of the headline figures.
@@ -2801,7 +2807,9 @@ export function recordMatches(record, needle, layerLabel = '', layerId) {
 
 /**
  * Items in enabled layers whose name or id starts with the typed text, best
- * first. A whole-word match beats a match inside a word.
+ * first. A whole-word match beats a match inside a word. Simulated items are
+ * found too (`SIMULATED_LAYERS`): finding one by name opens its card, which
+ * says it is simulated.
  * @param {object} dataManager
  * @param {string} query
  * @param {object} [options]
@@ -2828,7 +2836,10 @@ export function searchEntities(
   }
   const found = [];
   for (const layer of enabledLayers(dataManager)) {
-    for (const record of layerRecords(dataManager, layer.id)) {
+    const records = layerRecords(dataManager, layer.id, ALL_RECORDS, {
+      includeSimulated: SIMULATED_LAYERS.has(layer.id),
+    });
+    for (const record of records) {
       let score = 0;
       for (const field of fields)
         score = Math.max(score, scoreValue(record[field]));

@@ -869,6 +869,15 @@ export function createQueries({
     },
 
     /**
+     * Release follow-camera ownership without clearing the selected vessel,
+     * its trail, or its Context card.
+     * @returns {boolean} Whether a vessel remains selected.
+     */
+    releaseCameraOwnership() {
+      return components.selection.releaseCameraOwnership();
+    },
+
+    /**
      * Clear the current vessel selection and reset the HUD readout.
      * @returns {boolean} Always true.
      */

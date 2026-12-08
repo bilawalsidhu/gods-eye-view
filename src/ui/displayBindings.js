@@ -78,6 +78,8 @@ export class DisplayBindings {
         cycleDetection,
         toggleCctv: () => this._toggleCctvEnabled(),
         copyCursorPoint: () => this._copyCursorPoint?.(),
+        toggleNorthLock: () =>
+          this._cameraOrientationControls?.toggleNorthLockDirect?.(),
       },
     });
 

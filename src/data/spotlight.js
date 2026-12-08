@@ -25,6 +25,7 @@ const SATELLITE_CLASS_IDS = Object.freeze([
   'starlink',
   'probes',
   'debris',
+  'classified',
 ]);
 
 const EMPTY_PREFIXES = Object.freeze([]);
@@ -330,7 +331,7 @@ export const AIRLINE_DESIGNATORS = Object.freeze(
 );
 
 const QUERY_LEAD_NOISE =
-  /^(?:(?:please|highlight|spotlight|show|find|filter|only|all|every|the)\s+)+/;
+  /^(?:(?:please|highlight|spotlight|show|find|filter|only|all|every|the|me)\s+)+/;
 const QUERY_VEHICLE_TAIL =
   /(?:\s+(?:flights?|planes?|aircraft|jets?|airliners?))+$/;
 const QUERY_CARRIER_TAIL =
@@ -583,22 +584,50 @@ export class SpotlightBitset {
 
 const AIRCRAFT_CLASS_SYNONYMS = Object.freeze({
   heavy: Object.freeze(['widebody', 'quadjet', 'heavy']),
+  heavies: Object.freeze(['widebody', 'quadjet', 'heavy']),
   super: Object.freeze(['quadjet', 'super']),
   widebody: Object.freeze(['widebody', 'quadjet']),
+  widebodies: Object.freeze(['widebody', 'quadjet']),
   quadjet: Object.freeze(['quadjet']),
+  quadjets: Object.freeze(['quadjet']),
   airliner: Object.freeze(['airliner']),
   helicopter: Object.freeze(['helicopter']),
+  helicopters: Object.freeze(['helicopter']),
   heli: Object.freeze(['helicopter']),
+  helis: Object.freeze(['helicopter']),
+  helo: Object.freeze(['helicopter']),
+  helos: Object.freeze(['helicopter']),
   chopper: Object.freeze(['helicopter']),
+  choppers: Object.freeze(['helicopter']),
+  rotorcraft: Object.freeze(['helicopter']),
   bizjet: Object.freeze(['bizjet']),
   'business jet': Object.freeze(['bizjet']),
+  'business jets': Object.freeze(['bizjet']),
+  'business flight': Object.freeze(['bizjet']),
+  'business flights': Object.freeze(['bizjet']),
+  'private jet': Object.freeze(['bizjet']),
+  'private jets': Object.freeze(['bizjet']),
+  'executive jet': Object.freeze(['bizjet']),
+  'executive jets': Object.freeze(['bizjet']),
+  'corporate jet': Object.freeze(['bizjet']),
+  'corporate jets': Object.freeze(['bizjet']),
   turboprop: Object.freeze(['turboprop']),
+  turboprops: Object.freeze(['turboprop']),
   light: Object.freeze(['light']),
   glider: Object.freeze(['glider']),
+  gliders: Object.freeze(['glider']),
   fastjet: Object.freeze(['fastjet']),
+  'fast jet': Object.freeze(['fastjet']),
+  'fast jets': Object.freeze(['fastjet']),
   fighter: Object.freeze(['fastjet']),
+  fighters: Object.freeze(['fastjet']),
+  'fighter jet': Object.freeze(['fastjet']),
+  'fighter jets': Object.freeze(['fastjet']),
   uav: Object.freeze(['uav']),
+  uavs: Object.freeze(['uav']),
   drone: Object.freeze(['uav']),
+  drones: Object.freeze(['uav']),
+  unmanned: Object.freeze(['uav']),
   tr3b: Object.freeze(['tr3b']),
 });
 
@@ -647,17 +676,23 @@ export function readSpotlightRecordField(
       return record.operator ?? record.airline;
     case 'airline':
       return record.airline ?? record.operator;
-    case 'aircraftClass':
-      return (
-        record.aircraftClass ??
-        record.klass ??
-        (isAircraftLayer(layerId) &&
-        (record.typeCode || record.category != null)
-          ? classifyAircraft(record)
-          : undefined)
-      );
+    case 'aircraftClass': {
+      const explicitClass = record.aircraftClass ?? record.klass;
+      if (explicitClass !== undefined && explicitClass !== null)
+        return explicitClass;
+      if (!isAircraftLayer(layerId)) return undefined;
+      const typeCode = record.typeCode ?? record.type;
+      if (typeCode || record.category != null) {
+        return classifyAircraft({ ...record, typeCode });
+      }
+      return undefined;
+    }
     case 'klass':
       return record.klass ?? record.aircraftClass;
+    case 'typeCode':
+      return (
+        record.typeCode ?? (isAircraftLayer(layerId) ? record.type : undefined)
+      );
     case 'altitudeM':
       if (record.altitudeM !== undefined) return record.altitudeM;
       if (record.onGround === true) {
@@ -822,17 +857,22 @@ export const ALLOWED_SATELLITE_CLASS_VALUES = Object.freeze([
   'starlink',
   'probes',
   'debris',
+  'classified',
 ]);
 
 const SATELLITE_CLASS_ALIASES = Object.freeze({
   stations: 'stations',
   station: 'stations',
   imaging: 'imaging',
+  nav: 'nav',
+  navigation: 'nav',
+  gnss: 'nav',
   telecom: 'telecom',
   starlink: 'starlink',
   probes: 'probes',
   probe: 'probes',
   debris: 'debris',
+  classified: 'classified',
 });
 
 /** Display subtype tokens still allowed for `satelliteClass contains ...`. */
@@ -842,7 +882,16 @@ export const SATELLITE_CLASS_SUBTYPE_TOKENS = Object.freeze(
     'gps',
     'glonass',
     'galileo',
+    'beidou',
+    'oneweb',
+    'kuiper',
+    'qianfan',
+    'iridium',
+    'spire',
+    'noaa',
+    'goes',
     'iss',
+    'tiangong',
     'geo',
     'visual',
     'comms',
@@ -971,11 +1020,7 @@ export function canonicalSpotlightAircraftClass(name) {
 }
 
 function matchesClass(layerId, record, targetClasses) {
-  const klass =
-    readRecordField(record, 'aircraftClass') ||
-    (isAircraftLayer(layerId) &&
-      (record.typeCode || record.category != null) &&
-      classifyAircraft(record));
+  const klass = readRecordField(record, 'aircraftClass', layerId);
   if (typeof klass !== 'string') return false;
   for (let i = 0; i < targetClasses.length; i += 1) {
     if (equalsTrimmedIgnoreCase(klass, targetClasses[i])) return true;
@@ -1849,6 +1894,79 @@ function compileSpotlightRegion(region) {
   };
 }
 
+/** Maximum number of OR text values allowed in a single spotlight filter. */
+export const MAX_SPOTLIGHT_TEXT_VALUES = 16;
+
+/**
+ * Known non-text (numeric, time, and boolean) spotlight fields that must never
+ * accept array-valued string filters (matching analystEngine & viewCodec).
+ */
+export const NON_TEXT_SPOTLIGHT_FIELDS = Object.freeze(
+  new Set([
+    'lat',
+    'lon',
+    'altitudeM',
+    'altitudeKm',
+    'speedMps',
+    'speedKts',
+    'verticalRateMps',
+    'heading',
+    'courseDeg',
+    'lengthM',
+    'magnitude',
+    'mag',
+    'depthKm',
+    'timeMs',
+    'acqTime',
+    'ageHours',
+    'frp',
+    'frpMw',
+    'brightness',
+    'inclinationDeg',
+    'periodMin',
+    'lastContactAtMs',
+    'military',
+    'onGround',
+    'emergency',
+    'tsunami',
+    'night',
+    'virtual',
+    'live',
+  ]),
+);
+
+/**
+ * Validate and normalize a text filter value (either a single non-empty string
+ * or a flat array of 1..16 non-empty strings) into a deduplicated string array,
+ * or `null` when invalid (empty, blank, nested, mixed-type, or oversized).
+ * @param {unknown} rawVal
+ * @returns {string[]|null}
+ */
+export function normalizeSpotlightTextValues(rawVal) {
+  if (typeof rawVal === 'string') {
+    const trimmed = rawVal.trim();
+    return trimmed ? [trimmed] : null;
+  }
+  if (!Array.isArray(rawVal)) return null;
+  if (rawVal.length === 0 || rawVal.length > MAX_SPOTLIGHT_TEXT_VALUES) {
+    return null;
+  }
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < rawVal.length; i += 1) {
+    const item = rawVal[i];
+    if (typeof item !== 'string') return null;
+    const trimmed = item.trim();
+    if (!trimmed) return null;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(trimmed);
+    }
+  }
+  return out.length > 0 ? out : null;
+}
+
 /**
  * Compile a zero-allocation `(layerId, record) => boolean` predicate from a
  * spotlight spec so newly ingested live contacts match immediately (including
@@ -2083,38 +2201,97 @@ export function buildSpotlightPredicate(spec = {}) {
           if (op === 'eq') return got === rawVal;
           return got !== rawVal;
         });
-      } else if (typeof rawVal === 'string' && rawVal.trim() !== '') {
-        const trimmedVal = rawVal.trim();
-        const lowerVal = trimmedVal.toLowerCase();
+      } else if (typeof rawVal === 'string' || Array.isArray(rawVal)) {
+        const isArrayVal = Array.isArray(rawVal);
+        if (
+          isArrayVal &&
+          (NON_TEXT_SPOTLIGHT_FIELDS.has(field) ||
+            !['eq', 'neq', 'contains'].includes(op))
+        ) {
+          checks.push(() => false);
+          continue;
+        }
+        const textValues = normalizeSpotlightTextValues(rawVal);
+        if (!textValues) {
+          checks.push(() => false);
+          continue;
+        }
+        const lowerValues = textValues.map((v) => v.toLowerCase());
+        const singleVal = textValues.length === 1 ? textValues[0] : null;
         if (field === 'vesselCategory') {
-          const targetCat = canonicalVesselCategory(trimmedVal);
-          if (!targetCat) {
+          const targetCats = [];
+          let valid = true;
+          for (let i = 0; i < textValues.length; i += 1) {
+            const targetCat = canonicalVesselCategory(textValues[i]);
+            if (!targetCat) {
+              valid = false;
+              break;
+            }
+            if (!targetCats.includes(targetCat)) targetCats.push(targetCat);
+          }
+          if (!valid || targetCats.length === 0) {
             checks.push(() => false);
           } else {
             checks.push((_layerId, record) => {
-              const matched = matchesVesselCategory(record, targetCat);
+              let matched = false;
+              for (let i = 0; i < targetCats.length; i += 1) {
+                if (matchesVesselCategory(record, targetCats[i])) {
+                  matched = true;
+                  break;
+                }
+              }
               return op === 'neq' ? !matched : matched;
             });
           }
           continue;
         }
         if (field === 'aircraftClass') {
-          const targets = canonicalAircraftClassTargets(trimmedVal);
-          if (!targets) {
+          const mergedTargets = [];
+          let valid = true;
+          for (let i = 0; i < textValues.length; i += 1) {
+            const targets = canonicalAircraftClassTargets(textValues[i]);
+            if (!targets) {
+              valid = false;
+              break;
+            }
+            for (let j = 0; j < targets.length; j += 1) {
+              if (!mergedTargets.includes(targets[j])) {
+                mergedTargets.push(targets[j]);
+              }
+            }
+          }
+          if (!valid || mergedTargets.length === 0) {
             checks.push(() => false);
           } else {
             checks.push((layerId, record) => {
-              const matched = matchesClass(layerId, record, targets);
+              const matched = matchesClass(layerId, record, mergedTargets);
               return op === 'neq' ? !matched : matched;
             });
           }
           continue;
         }
         if (field === 'satelliteClass') {
-          const targetClass = canonicalSatelliteClass(trimmedVal);
-          if (targetClass) {
+          const targetClasses = [];
+          let allCanonical = true;
+          for (let i = 0; i < textValues.length; i += 1) {
+            const targetClass = canonicalSatelliteClass(textValues[i]);
+            if (!targetClass) {
+              allCanonical = false;
+              break;
+            }
+            if (!targetClasses.includes(targetClass)) {
+              targetClasses.push(targetClass);
+            }
+          }
+          if (allCanonical && targetClasses.length > 0) {
             checks.push((_layerId, record) => {
-              const matched = matchesSatelliteClass(record, targetClass);
+              let matched = false;
+              for (let i = 0; i < targetClasses.length; i += 1) {
+                if (matchesSatelliteClass(record, targetClasses[i])) {
+                  matched = true;
+                  break;
+                }
+              }
               return op === 'neq' ? !matched : matched;
             });
             continue;
@@ -2123,14 +2300,74 @@ export function buildSpotlightPredicate(spec = {}) {
             checks.push(() => false);
             continue;
           }
+          checks.push((layerId, record) => {
+            if (!record) return false;
+            const rawClass = readRecordField(record, 'satelliteClass', layerId);
+            const rawClassLower =
+              typeof rawClass === 'string' ? rawClass.toLowerCase() : '';
+            const isDebris = canonicalSatelliteClass(rawClass) === 'debris';
+            const constellation =
+              typeof record.constellation === 'string'
+                ? record.constellation.toLowerCase()
+                : '';
+            const groups = Array.isArray(record.groups)
+              ? record.groups
+              : typeof record.group === 'string'
+                ? [record.group]
+                : [];
+            for (let i = 0; i < lowerValues.length; i += 1) {
+              const needle = lowerValues[i];
+              const canonical = canonicalSatelliteClass(textValues[i]);
+              if (canonical && matchesSatelliteClass(record, canonical)) {
+                return true;
+              }
+              if (rawClassLower && rawClassLower.includes(needle)) return true;
+              if (isDebris) continue;
+              if (constellation && constellation.includes(needle)) return true;
+              if (
+                (needle === 'nav' || needle === 'gnss') &&
+                ['gps', 'galileo', 'glonass', 'beidou'].includes(constellation)
+              ) {
+                return true;
+              }
+              if (
+                groups.some(
+                  (group) =>
+                    typeof group === 'string' &&
+                    group.toLowerCase().includes(needle),
+                )
+              ) {
+                return true;
+              }
+            }
+            return false;
+          });
+          continue;
         }
         if (field === 'flag') {
-          const targetIso = resolveSpotlightCountryCode(trimmedVal);
-          if (!targetIso) {
+          const targets = [];
+          let valid = true;
+          for (let i = 0; i < textValues.length; i += 1) {
+            const targetIso = resolveSpotlightCountryCode(textValues[i]);
+            if (!targetIso) {
+              valid = false;
+              break;
+            }
+            targets.push([targetIso, lowerValues[i]]);
+          }
+          if (!valid || targets.length === 0) {
             checks.push(() => false);
           } else {
             checks.push((layerId, record) => {
-              const matched = matchesFlag(layerId, record, targetIso, lowerVal);
+              let matched = false;
+              for (let i = 0; i < targets.length; i += 1) {
+                if (
+                  matchesFlag(layerId, record, targets[i][0], targets[i][1])
+                ) {
+                  matched = true;
+                  break;
+                }
+              }
               return op === 'neq' ? !matched : matched;
             });
           }
@@ -2140,13 +2377,48 @@ export function buildSpotlightPredicate(spec = {}) {
           (field === 'operator' || field === 'airline') &&
           (op === 'contains' || op === 'eq' || op === 'neq')
         ) {
-          checks.push((layerId, record) =>
-            matchesSpotlightOperator(layerId, record, op, trimmedVal),
-          );
+          if (singleVal) {
+            checks.push((layerId, record) =>
+              matchesSpotlightOperator(layerId, record, op, singleVal),
+            );
+          } else if (op === 'neq') {
+            checks.push((layerId, record) => {
+              const got = readSpotlightRecordField(record, 'operator', layerId);
+              if (
+                (got === null || got === undefined || got === '') &&
+                !(typeof record.callsign === 'string' && record.callsign.trim())
+              ) {
+                return false;
+              }
+              for (let i = 0; i < textValues.length; i += 1) {
+                if (
+                  matchesSpotlightOperator(layerId, record, 'eq', textValues[i])
+                ) {
+                  return false;
+                }
+              }
+              return true;
+            });
+          } else {
+            checks.push((layerId, record) => {
+              for (let i = 0; i < textValues.length; i += 1) {
+                if (
+                  matchesSpotlightOperator(layerId, record, op, textValues[i])
+                ) {
+                  return true;
+                }
+              }
+              return false;
+            });
+          }
           continue;
         }
         if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
-          const parsedMs = Date.parse(trimmedVal);
+          if (!singleVal) {
+            checks.push(() => false);
+            continue;
+          }
+          const parsedMs = Date.parse(singleVal);
           if (Number.isFinite(parsedMs)) {
             checks.push((layerId, record) => {
               const rawGot = readRecordField(record, field, layerId);
@@ -2174,45 +2446,62 @@ export function buildSpotlightPredicate(spec = {}) {
               ? record.groups
               : null;
           if (groupTags && groupTags.length > 0) {
-            if (op === 'eq') {
-              return (
-                (typeof rawGot === 'string' &&
-                  equalsTrimmedIgnoreCase(rawGot, lowerVal)) ||
-                groupTags.some(
-                  (tag) =>
-                    typeof tag === 'string' &&
-                    equalsTrimmedIgnoreCase(tag, lowerVal),
-                )
-              );
-            }
-            if (op === 'neq') {
-              return !(
-                (typeof rawGot === 'string' &&
-                  equalsTrimmedIgnoreCase(rawGot, lowerVal)) ||
-                groupTags.some(
-                  (tag) =>
-                    typeof tag === 'string' &&
-                    equalsTrimmedIgnoreCase(tag, lowerVal),
-                )
-              );
+            if (op === 'eq' || op === 'neq') {
+              let matched = false;
+              for (let i = 0; i < lowerValues.length; i += 1) {
+                const lv = lowerValues[i];
+                if (
+                  (typeof rawGot === 'string' &&
+                    equalsTrimmedIgnoreCase(rawGot, lv)) ||
+                  groupTags.some(
+                    (tag) =>
+                      typeof tag === 'string' &&
+                      equalsTrimmedIgnoreCase(tag, lv),
+                  )
+                ) {
+                  matched = true;
+                  break;
+                }
+              }
+              return op === 'neq' ? !matched : matched;
             }
             if (op === 'contains') {
-              return (
-                (typeof rawGot === 'string' &&
-                  includesIgnoreCase(rawGot, lowerVal)) ||
-                groupTags.some(
-                  (tag) =>
-                    typeof tag === 'string' &&
-                    includesIgnoreCase(tag, lowerVal),
-                )
-              );
+              for (let i = 0; i < lowerValues.length; i += 1) {
+                const lv = lowerValues[i];
+                if (
+                  (typeof rawGot === 'string' &&
+                    includesIgnoreCase(rawGot, lv)) ||
+                  groupTags.some(
+                    (tag) =>
+                      typeof tag === 'string' && includesIgnoreCase(tag, lv),
+                  )
+                ) {
+                  return true;
+                }
+              }
+              return false;
             }
           }
           if (rawGot === null || rawGot === undefined) return false;
           const got = typeof rawGot === 'string' ? rawGot : String(rawGot);
-          if (op === 'contains') return includesIgnoreCase(got, lowerVal);
-          if (op === 'eq') return equalsTrimmedIgnoreCase(got, lowerVal);
-          if (op === 'neq') return !equalsTrimmedIgnoreCase(got, lowerVal);
+          if (op === 'contains') {
+            for (let i = 0; i < lowerValues.length; i += 1) {
+              if (includesIgnoreCase(got, lowerValues[i])) return true;
+            }
+            return false;
+          }
+          if (op === 'eq') {
+            for (let i = 0; i < lowerValues.length; i += 1) {
+              if (equalsTrimmedIgnoreCase(got, lowerValues[i])) return true;
+            }
+            return false;
+          }
+          if (op === 'neq') {
+            for (let i = 0; i < lowerValues.length; i += 1) {
+              if (equalsTrimmedIgnoreCase(got, lowerValues[i])) return false;
+            }
+            return true;
+          }
           return false;
         });
       }
@@ -2233,12 +2522,15 @@ export function buildSpotlightPredicate(spec = {}) {
     );
     const canonicalName = resolveAirlineName(rawQuery);
     const lowerCanonical = canonicalName ? canonicalName.toLowerCase() : null;
-    const stripped = lowerQuery
-      .replace(QUERY_LEAD_NOISE, '')
+    const withoutLead = lowerQuery.replace(QUERY_LEAD_NOISE, '').trim();
+    const stripped = withoutLead
       .replace(QUERY_VEHICLE_TAIL, '')
       .replace(QUERY_CARRIER_TAIL, '')
       .trim();
-    const classTargets = classTargetsFor(stripped);
+    const classTargets =
+      classTargetsFor(lowerQuery) ||
+      classTargetsFor(withoutLead) ||
+      classTargetsFor(stripped);
 
     if (airlinePrefixes.length > 0) {
       const opNeedle = lowerCanonical || stripped || lowerQuery;

@@ -26,6 +26,7 @@ import {
   LANDED_MISSING_POLL_LIMIT,
   MISSING_POLL_LIMIT,
   TRACKED_RETENTION_MS,
+  isSimulated,
 } from './recordPolicy.js';
 
 /** Source-independent aircraft metadata and bounded missing-poll retention. */
@@ -94,6 +95,16 @@ export class FlightRecords {
     return prevFixMs;
   }
 
+  /**
+   * Take one observation into its record. Its fix is judged for a position
+   * jump (`judgeFix`, or the feed's own word, `feedJudgement`) unless the
+   * layer follows the world clock or the contact is simulated
+   * (`isSimulated`): then it is taken as reported, with no quadrant doubt.
+   * @param {object} observation - The contact's normalized observation.
+   * @param {object} view - The viewer's subpoint, the tracked id, the floor
+   *   cells kept warm, `followsClock` and `ownFloor`.
+   * @returns {{icao24: string, prevMeta: object|undefined, meta: object, groundFlipped: boolean, fixEpochMs: number}}
+   */
   receive(
     observation,
     {
@@ -144,11 +155,14 @@ export class FlightRecords {
     // itself in doubt (a quadrant flag, or a feed's estimate) takes it.
     // Following the clock, the fix is taken as reported and no quadrant flag
     // applies: the record's own track places the contact, and the clock moves
-    // both ways. A feed that judges positions itself by the same rule is taken
+    // both ways. So is a simulated contact's fix (`isSimulated`): its fixes
+    // are generated, not received, and it may fly faster than any aircraft.
+    // A feed that judges positions itself by the same rule is taken
     // at its word (`feedHeld`, `feedJumped`; feedJudgement): its held fix is
     // this hold's candidate, and a jump it confirmed is accepted at once.
     const fix = { lat: reportedLat, lon: reportedLon, ms: reportedFixMs };
-    const judged = followsClock
+    const asReported = followsClock || isSimulated(observation);
+    const judged = asReported
       ? { accepted: fix, candidate: null, jumped: false }
       : (feedJudgement(fix, {
           held: observation.feedHeld,
@@ -563,7 +577,7 @@ export class FlightRecords {
       // The position is in doubt: a jump held back, or fewer low neighbours
       // than busy traffic a quadrant away. Drawn faded; its card says so.
       positionUnconfirmed:
-        positionHeld || (!followsClock && this.quadrantSuspects.has(icao24)),
+        positionHeld || (!asReported && this.quadrantSuspects.has(icao24)),
       // The fix held back, {lat, lon, ms, heldSinceMs}, until one decides.
       positionCandidate: judged.candidate,
       // This fix confirmed a held jump: the tracked trail lifts the pen here.

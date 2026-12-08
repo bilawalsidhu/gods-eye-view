@@ -16,6 +16,7 @@
 import * as Cesium from 'cesium';
 import { webglContext } from './internals.js';
 import { createEsriImagery } from './mapImagery.js';
+import { loopAnimation } from './drawModels.js';
 
 /**
  * Destroy a preview's widget and free its WebGL context. A browser keeps
@@ -147,14 +148,16 @@ void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
  * give another view the same time.
  * @param {HTMLElement} container
  * @param {{gltf: Uint8Array|ArrayBuffer, basePath?: string, heading?: number,
- *   viewRange?: number}} model The GLB's bytes; the heading (degrees) it
- *   starts facing; how far the camera stands, in bounding radii.
+ *   viewRange?: number, animation?: string}} model The GLB's bytes; the
+ *   heading (degrees) it starts facing; how far the camera stands, in
+ *   bounding radii; the glTF animation it loops, as the globe loops it
+ *   (none plays without one, or when the GLB lacks it).
  * @param {{onPhase?: (phase: string) => void, onCycle?: (ms: number) => void,
  *   onReady?: () => void, onFailed?: () => void}} [events]
  */
 function modelPreview(
   container,
-  { gltf, basePath, heading = 0, viewRange = 1.9 },
+  { gltf, basePath, heading = 0, viewRange = 1.9, animation },
   {
     onPhase = () => {},
     onCycle = () => {},
@@ -283,7 +286,9 @@ function modelPreview(
     }
     model = widget.scene.primitives.add(made);
     model.readyEvent.addEventListener(() => {
-      if (widget) start(model.boundingSphere);
+      if (!widget) return;
+      if (animation) loopAnimation(model, animation);
+      start(model.boundingSphere);
     });
     model.errorEvent?.addEventListener?.(fail);
   }, fail);

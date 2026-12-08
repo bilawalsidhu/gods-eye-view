@@ -143,16 +143,22 @@ test('two layers share one renderer, each with its own disc set', async () => {
   await a.update(viewer);
   await b.update(viewer);
   const live = [...draw.sets.values()].filter((set) => !set.disposed);
-  assert.equal(live.length, 2);
+  const liveDiscs = live.filter((set) => set.kind === 'shapes');
+  assert.equal(
+    live.length,
+    6,
+    'each layer owns isolated disc, stem, and marker sets',
+  );
+  assert.equal(liveDiscs.length, 2);
   assert.deepEqual(
-    live.map((set) => set.items.size),
+    liveDiscs.map((set) => set.items.size),
     [1, 0],
   );
   a.destroy();
   a.init(viewer);
   assert.equal(
     [...draw.sets.values()].filter((set) => !set.disposed).length,
-    2,
+    6,
     'destroyed, then started again',
   );
   a.destroy();
