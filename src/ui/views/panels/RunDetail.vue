@@ -1,10 +1,9 @@
 <script setup>
 // One run: "‹ All runs" back to the list, its name (Rename), its place,
 // time and settings in words, its state, then Run again on a row of its
-// own with Edit, Hide on map and Remove below; Cancel takes Run again's
+// own with Edit, Hide (on map) and Remove below; Cancel takes Run again's
 // place while it runs. A live workflow's run (registry.js `live`) shows its
-// own panel under them; Hide on map lets go of the map and Show on map
-// takes it again. A tool run shows a passes list's next pass, then its
+// own panel under them; Hide lets go of the map and Show takes it again. A tool run shows a passes list's next pass, then its
 // notes and the evidence it found, each item with Fly to, Open, Path (its
 // track drawn with the run's overlays) and Image (that pass's picture in
 // Recent Imagery) where it has them, under a heading per section (a passes
@@ -154,8 +153,9 @@ const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(p
           variant="action"
           data-run-action="overlays"
           :disabled="run.live && active"
+          :label="onMap ? t('Hide on map') : t('Show on map')"
           @click="store.toggleOnMap(run.runId)"
-          >{{ onMap ? t('Hide on map') : t('Show on map') }}</UiButton
+          >{{ onMap ? t('Hide') : t('Show') }}</UiButton
         >
         <UiButton variant="action" tone="danger" data-run-action="clear" @click="store.clear(run.runId)">{{ t('Remove') }}</UiButton>
       </div>

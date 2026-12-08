@@ -4,10 +4,10 @@
   pass counting down, why it was refused, or when it ran. The list folds,
   Clear all asks first, and opening a run frames the camera for it (the
   area, the district around cameras, the orbit for passes). A run shows
-  Run again on its own row, then Edit, Hide on map and Remove, with words
+  Run again on its own row, then Edit, Hide and Remove, with words
   instead of a lone ×, and a passes run shows its next pass on top. Edit
   keeps the results: Back and Cancel return to them, and Update this run
-  changes the same run. "Runs on" in every Setup offers "+ New area…": draw
-  a rectangle, polygon, freehand shape, line or point and Setup comes back
-  with it picked. The line above Setup's Run button is gone (Denis Groshev,
+  changes the same run. "Runs on" in every Setup offers "+ New area…": pick
+  one of Draw's shapes from a row of its pictograms, draw it, and Setup
+  comes back with it picked. The line above Setup's Run button is gone (Denis Groshev,
   @ZloyS).

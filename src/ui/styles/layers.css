@@ -846,11 +846,19 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__new-area-shapes {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
 }
+/* Draw's pictograms, one row: each a square, named by its tooltip. */
 .run-setup__new-area-shapes .ui-button--action {
-  min-height: 28px;
+  flex: 0 0 auto;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  justify-content: center;
+}
+.run-setup__new-area-shapes .material-symbols-outlined {
+  font-size: 20px;
 }
 .run-setup__drawing {
   display: flex;

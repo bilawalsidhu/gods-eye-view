@@ -207,14 +207,24 @@ test('Edit opens Setup on the run; Back to the results shows that run as it was,
   assert.equal(starts.length, 1);
 });
 
-test('New area offers the shapes the workflow can run on', () => {
+test('New area offers the shapes the workflow can run on, with Draw’s own icons and names', () => {
   const { store } = setup();
   const shapes = (id) =>
-    store
-      .newAreaShapes(store.workflows.find((def) => def.workflowId === id))
-      .map((s) => s.shape);
-  assert.deepEqual(shapes('recent_imagery'), ['rect', 'area', 'free']);
-  assert.deepEqual(shapes('things'), ['rect', 'area', 'free', 'line', 'pin']);
+    store.newAreaShapes(store.workflows.find((def) => def.workflowId === id));
+  assert.deepEqual(
+    shapes('recent_imagery').map((s) => s.shape),
+    ['area', 'rect', 'free'],
+  );
+  assert.deepEqual(
+    shapes('things').map((s) => [s.shape, s.icon, s.label]),
+    [
+      ['area', 'pentagon', 'Area'],
+      ['rect', 'crop_square', 'Rectangle'],
+      ['free', 'gesture', 'Freehand'],
+      ['line', 'timeline', 'Line'],
+      ['pin', 'location_on', 'Pin'],
+    ],
+  );
 });
 
 test('New area draws one shape and comes back to Setup with it picked; Esc goes back to the place before', async () => {
