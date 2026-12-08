@@ -19141,6 +19141,42 @@ test('a count place typed with its city still matches the landmark', async (t) =
   );
 });
 
+test('a count place typed with a short form still matches the landmark', async (t) => {
+  const { rows } = await countNearOneResult(
+    t,
+    'how many flights near Mt Everest?',
+    {
+      name: 'Mount Everest',
+      country: 'Nepal',
+      countrycode: 'np',
+      osm_key: 'natural',
+      osm_value: 'peak',
+    },
+  );
+  assert.ok(
+    rows.some((text) => /1 item within 25 km of Mt Everest/.test(text)),
+    `Mount Everest was not counted: ${rows.join(' | ')}`,
+  );
+});
+
+test('a count place typed with a leading foreign article still matches the landmark', async (t) => {
+  const { rows } = await countNearOneResult(
+    t,
+    'how many flights near La Sagrada Familia?',
+    {
+      name: 'Sagrada Família',
+      country: 'España',
+      countrycode: 'es',
+      osm_key: 'amenity',
+      osm_value: 'place_of_worship',
+    },
+  );
+  assert.ok(
+    rows.some((text) => /1 item within 25 km of La Sagrada Familia/.test(text)),
+    `Sagrada Família was not counted: ${rows.join(' | ')}`,
+  );
+});
+
 /** A voice connection that records Ask GEV questions in `asked`. */
 function askGevStub(t, { pinia }) {
   const asked = [];

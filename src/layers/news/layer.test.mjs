@@ -328,6 +328,64 @@ test('opening the Hormuz feed after the list is read resets the other filters wi
   assert.deepEqual(flights, []);
 });
 
+test('a failed hotspot read answers that the list lacks the Hormuz hotspot until a read passes', async (t) => {
+  const hormuz = withHormuz();
+  let failure = Object.assign(
+    new Error('News feed not configured on this server'),
+    { unavailable: true },
+  );
+  const { layer } = fixture(t, {
+    source: {
+      ...hormuz,
+      getHotspots: async (...args) => {
+        if (failure) throw failure;
+        return hormuz.getHotspots(...args);
+      },
+    },
+  });
+  layer.enable();
+  assert.equal(layer.hasHotspot('iran-hormuz'), null);
+  await layer.update();
+  await settle();
+  // No routes: no retries, so the row must not wait for a list.
+  assert.equal(layer.hasHotspot('iran-hormuz'), false);
+  assert.equal(layer.openHotspot('iran-hormuz'), false);
+  await layer.update();
+  assert.equal(layer.hasHotspot('iran-hormuz'), false);
+  // Off, no list was ever read.
+  layer.disable();
+  assert.equal(layer.hasHotspot('iran-hormuz'), null);
+  failure = new Error('Failed to fetch');
+  layer.enable();
+  assert.equal(layer.hasHotspot('iran-hormuz'), null);
+  await layer.update();
+  await settle();
+  assert.equal(layer.hasHotspot('iran-hormuz'), false);
+  failure = null;
+  await layer.update();
+  await settle();
+  assert.equal(layer.hasHotspot('iran-hormuz'), true);
+  assert.equal(layer.openHotspot('iran-hormuz'), true);
+});
+
+test('turned off and on again, News reads the hotspot list before the Hormuz row runs', async (t) => {
+  const { layer } = fixture(t, { source: withHormuz() });
+  layer.enable();
+  await layer.update();
+  await settle();
+  assert.equal(layer.hasHotspot('iran-hormuz'), true);
+  layer.disable();
+  // Off: the list read this session answers.
+  assert.equal(layer.hasHotspot('iran-hormuz'), true);
+  layer.enable();
+  assert.equal(layer.hasHotspot('iran-hormuz'), null);
+  assert.equal(layer.openHotspot('iran-hormuz'), false);
+  await layer.update();
+  await settle();
+  assert.equal(layer.hasHotspot('iran-hormuz'), true);
+  assert.equal(layer.openHotspot('iran-hormuz'), true);
+});
+
 test('the News list counts what the map shows, as the layer stats do', async (t) => {
   const { layer } = fixture(t);
   layer.enable();

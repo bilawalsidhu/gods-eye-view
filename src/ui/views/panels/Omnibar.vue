@@ -673,13 +673,18 @@ function bestAreaPlace(text) {
 }
 // Joining words a result's name may share with any typed tail.
 const JOINING_WORDS = new Set(['the', 'a', 'an', 'in', 'on', 'at', 'of', 'to', 'from', 'with', 'and', 'or', 'for', 'by', 'near', 'over', 'around', 'above', 'during']);
+// Short forms a typed name and a place's name may spell either way.
+const SAME_WORD = { mt: 'mount', st: 'saint', ft: 'fort' };
+// Articles that open a foreign name ("La Sagrada Familia"): never its head word.
+const LEADING_ARTICLES = new Set(['la', 'le', 'les', 'el', 'al', 'il', 'der', 'die', 'das']);
 const nameWords = (name) =>
   String(name || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
-    .split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 2 && !JOINING_WORDS.has(word));
-/** The first result that is a place, or whose name has the typed place's first word other than a joining word: a restaurant "Rush Hour" for "Austin at rush hour", an artwork "Garden of Eden" for "Isle of Wight" is not the place. */
+    .split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 2 && !JOINING_WORDS.has(word))
+    .map((word) => SAME_WORD[word] || word);
+/** The first result that is a place, or whose name has the typed place's first word other than a joining word: a restaurant "Rush Hour" for "Austin at rush hour", an artwork "Garden of Eden" for "Isle of Wight" is not the place. Mt/St/Ft match Mount/Saint/Fort, and a leading foreign article ("La", "Les") is not the head. */
 function nearPlace(text, typed) {
   const found = placesFor.value === text ? places.value : [];
-  const [head] = nameWords(typed);
+  const head = nameWords(typed).find((word) => !LEADING_ARTICLES.has(word));
   return found.find((place) => {
     if (!place.type || NAMED_PLACE_TYPES.includes(place.type)) return true;
     return Boolean(head) && nameWords(place.name).includes(head);

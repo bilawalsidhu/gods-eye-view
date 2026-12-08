@@ -9737,13 +9737,15 @@ off or Context closing.
 Iran–Hormuz hotspot with the default category, severity floor and window,
 without flying. The row is offered unless the News layer has read its hotspot
 list and it lacks Iran–Hormuz (Core's built-in news backend lists only
-`worldwide`, so there the question goes to Ask GEV). While News is on but has
-not read the list yet, the row says Loading and runs nothing. With News off, Enter asks
+`worldwide`, so there the question goes to Ask GEV). While News is on and
+reading the list (also after being turned off and on again), the row says
+Loading and runs nothing; if that read fails, the row is not offered and Enter
+asks GEV. With News off, Enter asks
 GEV and the row follows it; choosing it turns News on, and if the list then
 lacks the hotspot the row reports "Iran–Hormuz · Unavailable" and turns News
-off again. The layer remembers the last hotspot list it read in the session,
-so once News has been on (or the row has failed once), the row is not offered
-while that list lacks Iran–Hormuz.
+off again. With News off, the layer answers from the last hotspot list it read
+in the session, so once News has been on (or the row has failed once), the row
+is not offered while that list lacks Iran–Hormuz.
 
 "When was the selected story published?" and "Which reports share this event
 grouping?" answer from the selected report: its publication time in UTC, or

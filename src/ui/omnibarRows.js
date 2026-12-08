@@ -1695,9 +1695,10 @@ export function createOmnibar({
    *   `findAirportByCode`). See `airportLeads` for Enter priority.
    *   `workflows`: the registered workflows a line may ask for
    *   (omnibarWorkflows.js).
-   *   `hasHotspot`: whether the News layer's hotspot list (the last one it
-   *   read this session) has an id; null before it has read one. With News
-   *   on and null, the row says Loading and runs nothing.
+   *   `hasHotspot`: whether the News layer's hotspot list has an id: with
+   *   News on, the list read now (false when the read failed, null while it
+   *   is read); with News off, the last list read this session (null before
+   *   any). With News on and null, the row says Loading and runs nothing.
    * @returns {{rows: Array<object>, defaultIndex: number}}
    */
   function rows(typed, context = {}) {

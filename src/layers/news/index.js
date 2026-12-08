@@ -1802,11 +1802,16 @@ export function createNewsLayer({
       return true;
     },
     /**
-     * Whether the server's hotspot list has `id`: the list read now, else the
-     * last one read this session; null before any is read.
+     * Whether the server's hotspot list has `id`. With the layer on: the
+     * list read now; false when the last read failed; null while it is
+     * read. With the layer off: the last list read this session, null
+     * before any.
      */
     hasHotspot(id) {
-      if (enabled && hotspotsRead) return hotspots.some((h) => h.id === id);
+      if (enabled) {
+        if (hotspotsRead) return hotspots.some((h) => h.id === id);
+        return error || unavailable ? false : null;
+      }
       return knownHotspotIds ? knownHotspotIds.includes(id) : null;
     },
     getSelectedFeedCard() {
