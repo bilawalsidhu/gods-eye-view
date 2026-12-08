@@ -4,7 +4,11 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { annotationPill, selectMarkFromLabel } from './index.js';
+import {
+  annotationPill,
+  clearPillMarks,
+  selectMarkFromLabel,
+} from './index.js';
 import { DRAW_MARK_DETAILS_EVENT } from '../ui/contextEvents.js';
 
 test('the pill counts outlines kept from search or voice, never shapes drawn by hand', () => {
@@ -56,5 +60,20 @@ test('a click on a label selects its mark; on a drawn shape it also asks for the
     asked,
     ['d1', 'd1'],
     'a second click on the label opens it again',
+  );
+});
+
+test('the pill’s Clear removes what the pill counts and keeps shapes drawn by hand', () => {
+  const marks = [
+    { id: 'd1', manual: true },
+    { id: 'k1' },
+    { id: 't1', transient: true },
+  ];
+  const asked = [];
+  clearPillMarks({ clear: (opts) => asked.push(opts) });
+  assert.equal(asked.length, 1);
+  assert.deepEqual(
+    marks.filter((mark) => !asked[0].keep(mark)).map(({ id }) => id),
+    ['k1', 't1'],
   );
 });

@@ -2566,3 +2566,74 @@ test('an arrow takes its ends from points when target and toTarget are absent', 
   assert.deepEqual(missing.results[0].failedTargets, ['Nowhere']);
   engine.clear();
 });
+
+// The search-bar pill clears the outlines it counts and leaves the shapes
+// drawn by hand (index.js passes `keep`); its Undo brings back only those.
+test('clear can keep marks: the kept ones stay selected, and undo restores only what went', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: async () => ({ ...FIXED_POINT }),
+  });
+  await engine.annotate(
+    [
+      {
+        type: 'area',
+        manual: true,
+        origin: 'area',
+        polygons: [
+          [
+            [
+              [10, 50],
+              [11, 50],
+              [11, 51],
+              [10, 51],
+              [10, 50],
+            ],
+          ],
+        ],
+        label: 'Drawn',
+      },
+    ],
+    { persist: true },
+  );
+  // A kept search pin.
+  await engine.annotate(
+    [{ type: 'point', target: 'Texas Capitol', label: 'Capitol' }],
+    { persist: true },
+  );
+  const [drawn, region] = engine.list();
+  assert.equal(drawn.manual, true);
+  assert.notEqual(region.manual, true);
+  engine.select(drawn.id);
+
+  engine.clear({ keep: (anno) => anno.manual === true });
+  assert.deepEqual(
+    engine.list().map(({ id }) => id),
+    [drawn.id],
+  );
+  assert.equal(
+    engine.getSelectedId(),
+    drawn.id,
+    'the kept shape stays selected',
+  );
+  assert.equal(engine.undoCount(), 1);
+
+  assert.equal(engine.undoClear(), true);
+  assert.deepEqual(
+    engine
+      .list()
+      .map(({ id }) => id)
+      .sort(),
+    [drawn.id, region.id].sort(),
+  );
+
+  engine.clear();
+  assert.equal(engine.count(), 0, 'with no keep, the whole board goes');
+  assert.equal(engine.getSelectedId(), null);
+  assert.equal(engine.undoCount(), 2);
+});
