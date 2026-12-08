@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
-import { runStatusText } from './runText.js';
+import { runName, runStatusText } from './runText.js';
 
 const failed = (code, message) => ({
   status: 'failed',
@@ -39,4 +39,11 @@ test('a live workflow’s refusal shows as it came, already in the page’s lang
     'Box ist 1.200 km breit · Grenze 1.000 km',
   );
   assert.equal(runStatusText(failed('refused', '')), 'Fehlgeschlagen');
+});
+
+test('a run’s name: the person’s own, else its place and workflow', () => {
+  const run = { title: 'Satellite passes', placeName: 'Area 3', resolvedInput: { scope: { kind: 'aoi', geometry: 'polygon' } } };
+  assert.equal(runName(run), 'Area 3 · Satellite passes');
+  assert.equal(runName({ ...run, name: 'Port watch' }), 'Port watch');
+  assert.equal(runName({ ...run, placeName: null }), 'Drawn area · Satellite passes');
 });

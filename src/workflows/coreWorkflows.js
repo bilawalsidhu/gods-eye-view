@@ -97,6 +97,7 @@ const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 
 export const liveCamerasWorkflow = defineWorkflow({
   workflowId: 'live_cameras',
+  frame: 'district',
   tool: 'find_cctv_cameras',
   title: msg('Live cameras here'),
   summary: msg('Public live cameras in the area, or around a point.'),
@@ -206,6 +207,7 @@ const SATELLITE_CATEGORIES = [
 
 export const satellitePassWorkflow = defineWorkflow({
   workflowId: 'satellite_pass',
+  frame: 'orbit',
   tool: 'next_satellite_pass',
   title: msg('Next satellite pass'),
   summary: msg(
@@ -490,6 +492,7 @@ function passEvidence(row, section) {
 
 export const satellitePassesWorkflow = defineWorkflow({
   workflowId: 'satellite_passes',
+  frame: 'orbit',
   tool: 'satellite_passes',
   title: msg('Satellite passes'),
   summary: msg(

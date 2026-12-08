@@ -720,3 +720,10 @@ test('a past pass in the swath of an open-archive satellite offers its picture o
     'only past daylight passes in the swath, never one still to come',
   );
 });
+
+test('each core workflow frames its run as it is read: cameras a district, passes the orbit', () => {
+  const frameOf = (id) => CORE_WORKFLOWS.find((def) => def.workflowId === id).frame;
+  assert.equal(frameOf('live_cameras'), 'district');
+  assert.equal(frameOf('satellite_pass'), 'orbit');
+  assert.equal(frameOf('satellite_passes'), 'orbit');
+});
