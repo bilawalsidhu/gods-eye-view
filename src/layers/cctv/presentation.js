@@ -277,7 +277,10 @@ export function createPresentation({
         : health?.sourceKind ||
           camera.sourceKind ||
           (camera.feedConfigured ? 'configured' : 'seed'),
-      sourceStatus: health?.status || 'unknown',
+      // Location-only camera (the server found no public picture).
+      sourceStatus: parts.model.isNoFeedType(camera.feedType)
+        ? 'no public feed'
+        : health?.status || 'unknown',
       sourceMessage: health?.message || '',
       sourceLabel: health?.label || camera.provider || '',
       credit: camera.credit || '',
@@ -312,10 +315,15 @@ export function createPresentation({
       calBadge: parts.calibration.deriveCalBadge(camera),
       poseSource: camera.poseSource || null,
       basePose: camera.basePose ? { ...camera.basePose } : null,
-      frameUrl: parts.frames.frameUrlFor(camera, refreshMs),
+      noFeed: parts.model.isNoFeedType(camera.feedType),
+      frameUrl: parts.model.isNoFeedType(camera.feedType)
+        ? null
+        : parts.frames.frameUrlFor(camera, refreshMs),
       // The source gives each frame's time in its response (`framesCarryTime`).
       framesCarryTime: source?.framesCarryTime === true,
-      mediaUrl: parts.frames.mediaUrlFor(camera),
+      mediaUrl: parts.model.isNoFeedType(camera.feedType)
+        ? null
+        : parts.frames.mediaUrlFor(camera),
     };
   }
 

@@ -810,6 +810,7 @@
       "server/providers/cctv/catalog.js",
       "server/providers/cctv/catalogPair.js",
       "server/providers/cctv/constants.js",
+      "server/providers/cctv/feedAvailability.js",
       "server/providers/cctv/groundHeights.js",
       "server/providers/cctv/lithuania.js",
       "server/providers/cctv/media.js",
