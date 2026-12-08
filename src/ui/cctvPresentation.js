@@ -84,6 +84,8 @@ export function presentCctvPanel(state, enabled) {
       enabled && Boolean(activeCamera?.sourceKind?.startsWith('quebec-')),
     // Which camera the tools and the live video belong to.
     activeCameraId: state?.activeCameraId || '',
+    // The map's stream for it waits for video (its plane shows stills).
+    activeVideoWaiting: enabled && Boolean(activeCamera?.videoWaiting),
     activeCameraLabel: [activeCamera?.city, activeCamera?.name]
       .filter(Boolean)
       .join(' · '),

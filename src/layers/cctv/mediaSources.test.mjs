@@ -26,10 +26,13 @@ function videoElement() {
  */
 function harness(t, mediaUrl) {
   const original = { document: globalThis.document, Image: globalThis.Image };
+  const draws = [];
   globalThis.document = {
     hidden: false,
     createElement: (tag) =>
-      tag === 'video' ? videoElement() : { getContext: () => ({}) },
+      tag === 'video'
+        ? videoElement()
+        : { getContext: () => ({ drawImage: (from) => draws.push(from) }) },
   };
   globalThis.Image = class {};
   t.after(() => {
@@ -67,6 +70,7 @@ function harness(t, mediaUrl) {
   };
   const notices = [];
   const stillsAsked = [];
+  const planes = [];
   const parts = {
     model: {
       isBrowserOverlayCamera: () => false,
@@ -80,7 +84,7 @@ function harness(t, mediaUrl) {
       paintProjectionPlaceholder() {},
       refreshProjectionImage: () => stillsAsked.push(true),
     },
-    drawSets: { writePlane() {} },
+    drawSets: { writePlane: (plane) => planes.push(plane.source) },
     geometry: { computeFrustumGeometry: () => ({ halfW: 1, halfH: 1 }) },
     ground: { groundAltFor: () => 0 },
     rendering: {
@@ -101,7 +105,17 @@ function harness(t, mediaUrl) {
     attachVideo,
   });
   const runtime = parts.projection.ensureProjectionRuntime(record);
-  return { state, runtime, attached, stillsAsked, parts };
+  return {
+    state,
+    record,
+    runtime,
+    attached,
+    stillsAsked,
+    parts,
+    draws,
+    planes,
+    notices,
+  };
 }
 
 test('a video plane reattaches only when its source names another URL', (t) => {
@@ -219,4 +233,89 @@ test('a docked stream source with no media URL is no stream', (t) => {
     feedType: 'hls',
     key: '/m?at=1',
   });
+});
+
+test('a plane waiting for video draws its stills in the projection loop', (t) => {
+  const { state, record, runtime, attached, parts } = harness(
+    t,
+    () => '/m?at=5',
+  );
+  const queue = [];
+  const original = {
+    request: globalThis.requestAnimationFrame,
+    cancel: globalThis.cancelAnimationFrame,
+  };
+  globalThis.requestAnimationFrame = (step) => queue.push(step);
+  globalThis.cancelAnimationFrame = () => queue.splice(0);
+  t.after(() => {
+    globalThis.requestAnimationFrame = original.request;
+    globalThis.cancelAnimationFrame = original.cancel;
+  });
+  const drawn = [];
+  Object.assign(parts.frames, {
+    drawProjectionFrame: (active) => drawn.push(active),
+    refreshProjectionTextures() {},
+  });
+  parts.model.projectionLoopIsNeeded = () => true;
+  parts.rendering.refreshCctvFocusStyles = () => {};
+  parts.selection = { getActiveRecord: () => record };
+  state._projectionRaf = 0;
+  record.projection = runtime;
+  parts.projection.startProjectionLoop();
+  queue.shift()();
+  assert.equal(drawn.length, 0, 'a playing video draws itself');
+  attached[0].options.onStills();
+  queue.shift()();
+  assert.equal(drawn.length, 1, 'its stills are drawn while it waits');
+  parts.projection.stopProjectionLoop();
+});
+
+test('a plane keeps its last frame while its stream reloads, until the new one plays', (t) => {
+  const { runtime, attached, draws, planes } = harness(t, () => '/m?at=5');
+  const video = runtime.video;
+  Object.assign(video, { videoWidth: 640, videoHeight: 360 });
+  video.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(planes.at(-1)?.video, video);
+
+  attached[0].options.onHold();
+  assert.deepEqual(draws, [video], 'the frame is drawn onto the canvas');
+  assert.equal(planes.at(-1)?.canvas, runtime.canvas);
+  video.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(planes.at(-1)?.canvas, runtime.canvas, 'still held');
+
+  attached[0].options.onVideo();
+  assert.equal(planes.at(-1)?.video, video);
+  assert.equal(runtime.frozen, false);
+});
+
+test('a plane waiting for video is published so a docked view follows it', async (t) => {
+  const { runtime, attached, notices } = harness(t, () => '/m?at=5');
+  attached[0].options.onStills();
+  assert.equal(runtime.waiting, true);
+  await Promise.resolve();
+  assert.equal(notices.length, 1);
+  attached[0].options.onVideo();
+  assert.equal(runtime.waiting, false);
+  await Promise.resolve();
+  assert.equal(notices.length, 2);
+});
+
+test('streams that fail leave the layer list of attached streams', (t) => {
+  const { state, parts } = harness(t, () => '/clip.mp4');
+  const { methods } = createControls({
+    state,
+    services: {
+      render: { holdContinuousRender() {}, releaseContinuousRender() {} },
+      activation: {},
+    },
+    parts,
+    source: { getMediaUrl: () => '/clip.mp4' },
+  });
+  const before = state._streams.size;
+  for (let i = 0; i < 5; i++) {
+    const video = videoElement();
+    methods.attachCameraStream(video, { url: '/clip.mp4', feedType: 'mp4' });
+    video.dispatchEvent(new Event('error'));
+  }
+  assert.equal(state._streams.size, before);
 });

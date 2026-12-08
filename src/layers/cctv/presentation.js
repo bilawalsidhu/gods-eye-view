@@ -268,6 +268,9 @@ export function createPresentation({
       accuracyM: Number.isFinite(camera.accuracyM) ? camera.accuracyM : null,
       positionSource: camera.positionSource || '',
       isVideo,
+      // A recorded stream attached but waiting for video: its plane shows
+      // stills, and a docked view of it does too rather than a second stream.
+      videoWaiting: Boolean(record.projection?.waiting),
       liveSnapshotUrl:
         isVideo && camera.hasSnapshot
           ? parts.frames.frameUrlFor(camera, refreshMs, { snapshotOnly: true })

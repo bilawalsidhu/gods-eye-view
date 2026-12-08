@@ -75,8 +75,18 @@ export function useDockedCamera({
   // True while the dock's own recorded stream waits for video to start: its
   // stills show meanwhile.
   const ownGap = ref(false);
+  // The map's stream for this camera is attached but waiting for video: the
+  // dock shows stills as its plane does, without a stream of its own.
+  const mapWaiting = computed(
+    () =>
+      Boolean(cameraId.value) &&
+      cctvView.value?.activeCameraId === cameraId.value &&
+      Boolean(cctvView.value?.activeVideoWaiting),
+  );
   // Whether the dock shows the stream's frames rather than reading stills.
-  const playsStream = computed(() => Boolean(stream.value) && !ownGap.value);
+  const playsStream = computed(
+    () => Boolean(stream.value) && !ownGap.value && !mapWaiting.value,
+  );
   // True from a retry until its stream draws: the last frame stays meanwhile.
   const retrying = ref(false);
   let ownRetries = 0;
@@ -164,6 +174,7 @@ export function useDockedCamera({
     () =>
       Boolean(cameraId.value) &&
       !shared.value &&
+      !mapWaiting.value &&
       Boolean(stream.value) &&
       !ownFailed.value,
   );

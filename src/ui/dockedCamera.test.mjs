@@ -114,10 +114,11 @@ function dock(
     dataManager: () => manager,
   });
   const draws = [];
+  const clears = [];
   const realGetContext = globalThis.HTMLCanvasElement.prototype.getContext;
   globalThis.HTMLCanvasElement.prototype.getContext = () => ({
     drawImage: (source) => draws.push(source),
-    clearRect() {},
+    clearRect: () => clears.push(true),
   });
   const kept = [];
   _setFrameStillCaptureForTest(async ({ shown }) => {
@@ -145,9 +146,9 @@ function dock(
     app.mount(document.body.appendChild(document.createElement('div')));
   };
   // Cameras on with this camera active and playing on the map, or off.
-  const camerasOn = (on, { video = true } = {}) => {
+  const camerasOn = (on, { video = true, waiting = false } = {}) => {
     layer.enabled = on;
-    const active = { id: camera.id, isVideo: video };
+    const active = { id: camera.id, isVideo: video, videoWaiting: waiting };
     cctv.publish(
       presentCctvPanel(
         on
@@ -173,6 +174,7 @@ function dock(
     attached,
     frameReads,
     draws,
+    clears,
     kept,
     docked,
   };
@@ -973,4 +975,52 @@ test('a docked recorded stream waiting for video shows stills and keeps its hold
   await settle();
   assert.ok($('canvas.docked-view__stream'), 'the stream draws again');
   assert.equal(scene.attached.length, 1);
+});
+
+test('a docked camera whose map stream waits for video shows stills, with no stream of its own', async (t) => {
+  const poll = pollClock(t);
+  const scene = dock(t, {
+    stream: () => ({ url: '/m?at=1000', feedType: 'hls', key: '/m?at=1000' }),
+  });
+  scene.camerasOn(true);
+  scene.open();
+  await settle();
+  assert.ok($('canvas.docked-view__stream'), 'shared with the map');
+  const reads = scene.frameReads.length;
+
+  // The plane went to stills while its stream waits: the dock follows.
+  scene.camerasOn(true, { video: false, waiting: true });
+  await settle();
+  await poll();
+  await settle();
+  assert.equal(scene.attached.length, 0, 'no second stream');
+  assertSameNode($('canvas.docked-view__stream'), null, 'no stream drawn');
+  assert.ok(scene.frameReads.length > reads, 'its stills are read');
+
+  scene.camerasOn(true);
+  await settle();
+  assert.ok($('canvas.docked-view__stream'), 'the stream draws again');
+  assert.equal(scene.attached.length, 0);
+});
+
+test('the dock keeps its last frame while its own stream reloads', async (t) => {
+  const scene = dock(t, {
+    stream: () => ({ url: '/m?at=1000', feedType: 'hls', key: '/m?at=1000' }),
+  });
+  scene.camerasOn(false);
+  scene.open();
+  await settle();
+  const own = scene.attached[0].video;
+  decoded(own);
+  await settle();
+  await settle();
+  assert.ok(scene.draws.includes(own), 'a frame is drawn');
+  const clears = scene.clears.length;
+  // A reload replaces the media source: the element has no frame meanwhile.
+  Object.defineProperty(own, 'readyState', { value: 0, configurable: true });
+  scene.attached[0].options.onHold?.();
+  await settle();
+  await settle();
+  assert.ok($('canvas.docked-view__stream'), 'the canvas stays');
+  assert.equal(scene.clears.length, clears, 'its last frame is not cleared');
 });

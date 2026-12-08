@@ -2778,16 +2778,20 @@ and starts at the segment whose program date time holds that time; hls.js's
 first load of that variant is answered with the text read. A finite playlist
 goes on into the next one from its end time. A playlist or segment load that
 fails with 401, 403, 404, 410 or no status reloads at the playhead's capture
-time (a gone segment or init segment moves past it; a live playlist reloads
-as given). Three failures in a row, with any loaded segment starting the count
+time (a live playlist reloads as given); a segment or init segment that
+answers 410, live or not, is moved past. Three failures in a row, with any loaded segment starting the count
 again, fall back to stills; a master playlist's 404 does at once. A variant
 that answers 404 with `{"next": <Unix ms>|null}` shows stills and tries again
-once the clock reaches that time (every minute for `null`). The buffer
+once the clock reaches that time (every minute for `null`); a docked view of
+that camera shows stills too, with no stream of its own. A reload keeps the
+frame shown on the plane (drawn onto its canvas) and in the dock until the new
+source plays. The buffer
 governor paces only a live window; finite and event playlists play at 1x. The
 layer's `pauseStreams()`/`resumeStreams()` hold every attached stream where it
-is: paused, a stream loads nothing, its waits stop, and one attached meanwhile
-starts paused on its first frame; a live window resumes from its frozen
-frame's capture time.
+is: paused, a stream loads nothing, its waits and recoveries stop until
+resume, and one attached meanwhile starts paused on its first frame; a live
+window resumes by reloading with `at=` its frozen frame's capture time, so a
+live source that ignores `at` restarts at its window's oldest segment.
 
 CCTV loops finite video clips (live HLS does not loop) and has color-coded
 viewsheds, save-gated direct-manipulation calibration, `viewshed`/`adjust` voice

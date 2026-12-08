@@ -208,6 +208,8 @@ export function createProjection({
    */
   function showStills(record, runtime) {
     if (runtime.disposed) return;
+    runtime.frozen = false;
+    if (runtime.mode !== 'image') publishSoon();
     runtime.mode = 'image';
     if (!runtime.image) {
       const image = new Image();
@@ -227,8 +229,50 @@ export function createProjection({
     parts.frames.refreshProjectionImage(record, true);
   }
 
+  /**
+   * Publish the layer's state once the current change is done: whether a
+   * plane shows video or stills is part of it (the docked camera follows).
+   */
+  let publishQueued = false;
+  function publishSoon() {
+    if (publishQueued) return;
+    publishQueued = true;
+    queueMicrotask(() => {
+      publishQueued = false;
+      parts.presentation.notifyListeners();
+    });
+  }
+
+  /**
+   * Keep the frame a video shows on the plane while its stream reloads (the
+   * element blanks until the new source plays): it is drawn onto the plane's
+   * canvas and the plane shows that until `onVideo`.
+   * @param {Object} runtime
+   * @param {HTMLVideoElement} video
+   */
+  function freezeFrame(runtime, video) {
+    if (runtime.disposed || runtime.mode !== 'video') return;
+    try {
+      runtime.ctx?.drawImage(
+        video,
+        0,
+        0,
+        PROJECTION_CANVAS_WIDTH,
+        PROJECTION_CANVAS_HEIGHT,
+      );
+    } catch {
+      // A frame the canvas cannot take leaves the plane as it is.
+      return;
+    }
+    runtime.frozen = true;
+    runtime.canvasStamp = (runtime.canvasStamp || 0) + 1;
+    setPlaneSource(runtime, { canvas: runtime.canvas });
+  }
+
   /** Stop a runtime's stream and let its video element go. */
   function stopVideo(runtime) {
+    runtime.waiting = false;
+    runtime.frozen = false;
     runtime.playback?.dispose();
     runtime.playback = null;
     if (runtime.video) {
@@ -266,7 +310,7 @@ export function createProjection({
     // adaptive source).
     const bindVideoTexture = () => {
       if (runtime.video !== video || runtime.disposed) return;
-      if (runtime.mode !== 'video') return;
+      if (runtime.mode !== 'video' || runtime.frozen) return;
       if (!(video.videoWidth > 0 && video.videoHeight > 0)) return;
       video.width = video.videoWidth;
       video.height = video.videoHeight;
@@ -288,10 +332,18 @@ export function createProjection({
         },
         onStills: () => {
           if (runtime.disposed || runtime.playback !== playback) return;
+          runtime.waiting = true;
           showStills(record, runtime);
+        },
+        onHold: () => {
+          if (runtime.disposed || runtime.playback !== playback) return;
+          freezeFrame(runtime, video);
         },
         onVideo: () => {
           if (runtime.disposed || runtime.playback !== playback) return;
+          if (runtime.mode !== 'video' || runtime.waiting) publishSoon();
+          runtime.waiting = false;
+          runtime.frozen = false;
           runtime.mode = 'video';
           bindVideoTexture();
         },
@@ -516,7 +568,9 @@ export function createProjection({
       let playing = false;
       if (layerState._enabled && layerState._showProjection && active) {
         const runtime = ensureProjectionRuntime(active);
-        const video = runtime?.video;
+        const video = runtime?.mode === 'video' ? runtime.video : null;
+        // Stills (no stream, a failed one, or one waiting for video) draw
+        // here; a playing video is the plane's own texture.
         if (runtime && !video) {
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
@@ -524,6 +578,7 @@ export function createProjection({
         playing =
           !!runtime?.plane?.show &&
           !!video &&
+          !runtime.frozen &&
           !video.paused &&
           !video.ended &&
           video.readyState >= 3;
