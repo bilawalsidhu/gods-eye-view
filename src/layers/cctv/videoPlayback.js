@@ -514,7 +514,13 @@ export function attachCctvVideo(
         return;
       }
       afterWait(() => {
-        if (!disposed) hls.recoverMediaError();
+        if (disposed) return;
+        hls.recoverMediaError();
+        // Run on resume, after the pause stopped loading: hls.js restarts
+        // loading only if it was loading, so start it again where it was.
+        if (!resuming) return;
+        if (keepsSegments()) hls.startLoad(video.currentTime);
+        else reload(frozenAt);
       });
       return;
     }

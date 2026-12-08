@@ -330,6 +330,8 @@ export function createProjection({
           if (runtime.disposed || runtime.playback !== playback) return;
           runtime.playback = null;
           runtime.video = null;
+          // No stream waits any more: a docked view may hold its own.
+          runtime.waiting = false;
           showStills(record, runtime);
           parts.presentation.notifyListeners();
         },

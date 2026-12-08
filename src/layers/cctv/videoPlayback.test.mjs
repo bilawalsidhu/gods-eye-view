@@ -798,3 +798,33 @@ test('a load a pause held back times out like any start', async (t) => {
   t.mock.timers.tick(30_000);
   assert.equal(failures, 1, 'the held-back start still has a deadline');
 });
+
+test('a media recovery held back by a pause starts loading again on resume', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  for (const [details, expect] of [
+    [{ live: false, type: 'VOD', fragments: [] }, 'startLoad'],
+    [{ live: true, fragments: [] }, 'loadSource'],
+  ]) {
+    const { playback, hls, element, Hls } =
+      await attachRecorded('/api/cctv/media/a');
+    try {
+      element.dispatchEvent(new Event('canplay'));
+      hls.emit('levelLoaded', { details });
+      hls.playingDate = new Date(T0 + 7000);
+      element.currentTime = 7;
+      hls.emit('error', { fatal: true, type: Hls.ErrorTypes.MEDIA_ERROR });
+      playback.pause();
+      t.mock.timers.tick(60_000);
+      const before = hls.calls.length;
+      playback.resume();
+      const after = hls.calls.slice(before).map(([name]) => name);
+      assert.equal(after[0], 'recoverMediaError');
+      assert.ok(after.includes(expect), `${expect} after the recovery`);
+      if (expect === 'startLoad')
+        assert.deepEqual(hls.calls.at(-1), ['startLoad', 7]);
+      else assert.equal(atOf(loadsOf(hls).at(-1)), String(T0 + 7000));
+    } finally {
+      playback.dispose();
+    }
+  }
+});

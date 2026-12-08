@@ -323,3 +323,13 @@ test('streams that fail leave the layer list of attached streams', (t) => {
   }
   assert.equal(state._streams.size, before);
 });
+
+test('a stream that fails while waiting for video no longer counts as waiting', async (t) => {
+  const { runtime, attached, parts } = harness(t, () => '/m?at=5');
+  attached[0].options.onStills();
+  assert.equal(runtime.waiting, true);
+  const published = [];
+  parts.presentation.notifyListeners = () => published.push(runtime.waiting);
+  attached[0].options.onFailure();
+  assert.deepEqual(published, [false], 'published as stills, not waiting');
+});
