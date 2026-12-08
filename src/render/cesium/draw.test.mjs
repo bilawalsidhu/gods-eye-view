@@ -6439,6 +6439,103 @@ test('a draped line clamped as an overlay draws over the surface and hides past 
     assert.equal(scene.added.length, 0);
   }));
 
+test('many plain overlay lines draw in one primitive, each in its colour, built anew when one changes', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const { draw } = drawOver(scene);
+    const set = draw.lines({ id: 'cables', clampTo: 'overlay' });
+    const at = (lon, lat) => Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+    const lines = Array.from({ length: 40 }, (_, i) => ({
+      id: `cable-${i}`,
+      positions: [at(i, 0), at(i + 0.5, 1)],
+      widthPx: 2,
+      mode: 'draped',
+      style: { kind: 'solid', color: [i / 40, 1, 0, 0.92] },
+    }));
+    set.set(lines);
+    const primitives = () => {
+      const all = [];
+      const walk = (p) => {
+        all.push(p);
+        if (typeof p?.get === 'function' && Number.isFinite(p.length))
+          for (let i = 0; i < p.length; i++) walk(p.get(i));
+      };
+      walk(scene.added[0]);
+      return all.filter(
+        (p) => p instanceof Cesium.Primitive && p.depthFailAppearance,
+      );
+    };
+    const [batch, ...others] = primitives();
+    assert.ok(batch, 'drawn where the surface hides it too');
+    assert.equal(others.length, 0, 'one primitive for them all');
+    assert.equal(batch.geometryInstances.length, lines.length);
+    assert.ok(batch.appearance instanceof Cesium.PolylineColorAppearance);
+    assert.match(batch.appearance.fragmentShaderSource, /overlayPastHorizon/);
+    assert.match(
+      batch.depthFailAppearance.fragmentShaderSource,
+      /overlayPastHorizon/,
+    );
+    const [first] = batch.geometryInstances;
+    assert.deepEqual(first.id, {
+      set: 'cables',
+      id: 'cable-0',
+      meta: undefined,
+    });
+    assert.deepEqual(
+      Array.from(first.attributes.color.value),
+      Array.from(first.attributes.depthFailColor.value),
+      'the same colour where the surface hides it',
+    );
+    assert.equal(first.attributes.color.value[3], Math.round(0.92 * 255));
+    set.upsert([
+      { ...lines[3], style: { kind: 'solid', color: [1, 0, 0, 1] } },
+    ]);
+    const [rebuilt, ...more] = primitives();
+    assert.ok(rebuilt && rebuilt !== batch, 'built anew');
+    assert.equal(more.length, 0);
+    assert.deepEqual(
+      Array.from(rebuilt.geometryInstances[3].attributes.color.value),
+      [255, 0, 0, 255],
+    );
+    set.dispose();
+    assert.equal(scene.added.length, 0);
+  }));
+
+test('lines drawn over the surface only because the scene cannot drape keep a primitive each', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    scene.frameState.context = { depthTexture: false };
+    const { draw } = drawOver(scene);
+    const set = draw.lines({ id: 'roads', clampTo: 'tiles' });
+    const at = (lon, lat) => Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+    set.set(
+      Array.from({ length: 40 }, (_, i) => ({
+        id: `road-${i}`,
+        positions: [at(i, 0), at(i + 0.5, 1)],
+        widthPx: 2,
+        mode: 'draped',
+        style: { kind: 'solid', color: [0, 1, 0, 1] },
+      })),
+    );
+    const all = [];
+    const walk = (p) => {
+      all.push(p);
+      if (typeof p?.get === 'function' && Number.isFinite(p.length))
+        for (let i = 0; i < p.length; i++) walk(p.get(i));
+    };
+    walk(scene.added[0]);
+    const deep = all.filter(
+      (p) => p instanceof Cesium.Primitive && p.depthFailAppearance,
+    );
+    assert.equal(deep.length, 40);
+    assert.ok(
+      deep.every(
+        (p) => p.appearance instanceof Cesium.PolylineMaterialAppearance,
+      ),
+    );
+    set.dispose();
+  }));
+
 test('a dashed overlay line is solid where the surface hides it unless it asks to keep its dash', () =>
   withImageClasses(() => {
     const scene = fakeScene();

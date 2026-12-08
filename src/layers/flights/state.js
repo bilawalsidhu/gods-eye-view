@@ -78,6 +78,11 @@ export function createFlightState({ source, services }) {
 
   flightState._icons = null;
 
+  /** Ids of the simulated contacts (`isSimulated`) in the latest snapshot:
+   *  the layer's count leaves out those drawn. */
+
+  flightState._simulatedIds = new Set();
+
   /** Contacts whose latest poll put them on the ground. */
 
   flightState._grounded = new Set();
