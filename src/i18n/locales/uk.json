@@ -5176,5 +5176,20 @@
   "That rectangle has no area — drag further.": "У цього прямокутника немає площі — тягніть далі.",
   "Rectangle": "Прямокутник",
   "Freehand": "Від руки",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Малюйте на мапі світу: клацайте точки (подвійне клацання або Enter завершує) або протягніть прямокутник чи контур від руки; Esc — скасувати"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Малюйте на мапі світу: клацайте точки (подвійне клацання або Enter завершує) або протягніть прямокутник чи контур від руки; Esc — скасувати",
+  "CLASSIFIED": "СЕКРЕТНІ",
+  "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "Військові та розвідувальні супутники, яких немає в жодному офіційному каталозі; їх відстежують спостерігачі-аматори",
+  "Classified": "Секретні",
+  "{count} video": "{count} відео",
+  "{count} still": "{count} знімок",
+  "{count} unknown": "{count} невідомо",
+  "Click to zoom in": "Натисніть, щоб наблизити",
+  "Live video feed": "Прямий відеопотік",
+  "Still snapshot feed": "Періодичні знімки",
+  "Feed type unverified": "Тип потоку не підтверджено",
+  "VIDEO": "ВІДЕО",
+  "Toggle live video camera feeds": "Перемкнути камери з прямим відеопотоком",
+  "STILL": "ЗНІМКИ",
+  "Toggle periodic still-image camera feeds": "Перемкнути камери з періодичними знімками",
+  "Toggle cameras with unverified feed type": "Перемкнути камери з непідтвердженим типом потоку"
 }

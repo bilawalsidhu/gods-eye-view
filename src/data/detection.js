@@ -27,6 +27,7 @@ import {
   getOverlayProjectedAnchor,
   getQueuedOverlayEntryAlpha,
   registerWorldOverlayPaintLane,
+  setLiveContactLookup,
   setOverlayTheme,
   setProtectedBracketLookup,
 } from '../overlays/worldOverlay.js';
@@ -525,6 +526,79 @@ function _recordOrbitalScreen(sx, sy, r) {
   _orbitalScreenR[idx] = r;
 }
 
+/** Pooled live aircraft screen-space records for 3D fly-over compositing over z4/z6 cluster badges. */
+let _airScreenX = new Float64Array(128);
+let _airScreenY = new Float64Array(128);
+let _airScreenR = new Float32Array(128);
+let _airScreenCount = 0;
+const _airScreenHash = new SpatialHash(64);
+const _airRectPool = [];
+let _airRectCount = 0;
+const _airCheckRect = { x: 0, y: 0, w: 0, h: 0 };
+const _airCheckObj = { position: null };
+
+/** Pooled live aircraft refs from the latest solve for 60 fps non-solve reprojection. */
+const _airCacheLayerIds = [];
+const _airCacheSourceIds = [];
+const _airCachePositions = [];
+let _airCacheRadii = new Float32Array(128);
+let _airCacheCount = 0;
+
+function _recordAirScreen(sx, sy, r) {
+  const idx = _airScreenCount++;
+  if (_airScreenX.length < _airScreenCount) {
+    let cap = _airScreenX.length * 2;
+    while (cap < _airScreenCount) cap *= 2;
+    const nx = new Float64Array(cap);
+    const ny = new Float64Array(cap);
+    const nr = new Float32Array(cap);
+    nx.set(_airScreenX);
+    ny.set(_airScreenY);
+    nr.set(_airScreenR);
+    _airScreenX = nx;
+    _airScreenY = ny;
+    _airScreenR = nr;
+  }
+  _airScreenX[idx] = sx;
+  _airScreenY[idx] = sy;
+  _airScreenR[idx] = r;
+  const rIdx = _airRectCount++;
+  let rect = _airRectPool[rIdx];
+  if (!rect) {
+    rect = { x: 0, y: 0, w: 0, h: 0 };
+    _airRectPool[rIdx] = rect;
+  }
+  rect.x = sx - r;
+  rect.y = sy - r;
+  rect.w = r * 2;
+  rect.h = r * 2;
+  _airScreenHash.add(rect);
+}
+
+function _recordAirCache(layerId, sourceId, pos, r) {
+  const idx = _airCacheCount++;
+  if (_airCacheRadii.length < _airCacheCount) {
+    let cap = _airCacheRadii.length * 2;
+    while (cap < _airCacheCount) cap *= 2;
+    const nr = new Float32Array(cap);
+    nr.set(_airCacheRadii);
+    _airCacheRadii = nr;
+  }
+  _airCacheLayerIds[idx] = layerId;
+  _airCacheSourceIds[idx] = sourceId;
+  _airCachePositions[idx] = pos;
+  _airCacheRadii[idx] = r;
+}
+
+function _overlapsAirBadge(cx, cy, hw, hh) {
+  if (_airScreenCount === 0) return false;
+  _airCheckRect.x = cx - hw;
+  _airCheckRect.y = cy - hh;
+  _airCheckRect.w = hw * 2;
+  _airCheckRect.h = hh * 2;
+  return _airScreenHash.collides(_airCheckRect, 2);
+}
+
 // Keep the last painted geometry and fade clock by identity, independent of
 // which contacts the current solve or paint-only query happened to collect.
 const _paintedCallouts = new Map();
@@ -796,6 +870,15 @@ let _boxSolveStamp = 0;
 const _paintCheckRect = { x: 0, y: 0, w: 0, h: 0 };
 /** Pooled entity-icon spatial hash for 4-corner fanning & icon avoidance. */
 const _iconObstacleHash = new SpatialHash(64);
+/** Pooled spatial hash of live moving air/maritime/orbital contacts so static surface markers yield. */
+const _liveContactObstacleHash = new SpatialHash(64);
+const LIVE_CONTACT_LAYER_IDS = new Set([
+  'flights',
+  'military',
+  'local-adsb',
+  'ais-live-vessels',
+  'satellites',
+]);
 const _iconRectPool = [];
 let _iconRectCount = 0;
 const _neighborScratch = { dx: 0, dy: 0, magnitude: 0, count: 0 };
@@ -1250,6 +1333,15 @@ function _clearBoxStates() {
   _boxActiveList.length = 0;
   _boxActiveDirty = true;
   _boxStatePool.length = 0;
+  _liveContactObstacleHash.clear();
+  _airScreenCount = 0;
+  _airRectCount = 0;
+  _airScreenHash.clear();
+  _airCacheCount = 0;
+  _airCacheLayerIds.length = 0;
+  _airCacheSourceIds.length = 0;
+  _airCachePositions.length = 0;
+  _airCheckObj.position = null;
   _paintedCallouts.clear();
   _calloutPool.length = 0;
   _protectedBracketByEntity.clear();
@@ -1516,6 +1608,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   });
 
   setProtectedBracketLookup(lookupDetectionBracketForEntity);
+  setLiveContactLookup(_overlapsLiveContact);
   setDetectionStyle('normal');
   _syncSurfaceVisibility();
   console.log('[Detection] Initialized');
@@ -1755,6 +1848,15 @@ function _releaseKeptPaintState() {
   _selectedIdentities.clear();
   _renderIdentities.clear();
   _iconObstacleHash.clear();
+  _liveContactObstacleHash.clear();
+  _airScreenCount = 0;
+  _airRectCount = 0;
+  _airScreenHash.clear();
+  _airCacheCount = 0;
+  _airCacheLayerIds.length = 0;
+  _airCacheSourceIds.length = 0;
+  _airCachePositions.length = 0;
+  _airCheckObj.position = null;
   _iconRectCount = 0;
   _protectedIconCount = 0;
   _protectedIconLayerIds.length = 0;
@@ -1802,6 +1904,18 @@ function _addIconObstacle(sx, sy, halfW, halfH, layerId, sourceId) {
   rect.w = hw * 2;
   rect.h = hh * 2;
   _iconObstacleHash.addTagged(rect, layerId, sourceId);
+  if (LIVE_CONTACT_LAYER_IDS.has(layerId)) {
+    _liveContactObstacleHash.add(rect);
+  }
+}
+
+/** Zero-allocation overlap query for static z4 surface markers yielding to live moving contacts. */
+function _overlapsLiveContact(rect) {
+  if (_mode === MODE_OFF || _suspended || !rect) return false;
+  return (
+    _airScreenHash.collides(rect, 3) ||
+    _liveContactObstacleHash.collides(rect, 3)
+  );
 }
 
 /** Release the host lane and all retained detection runtime state. */
@@ -1809,6 +1923,7 @@ export function destroyDetection() {
   stopGroupClicks();
   _clearCyberSonarRenderTimer();
   setProtectedBracketLookup(null);
+  setLiveContactLookup(null);
   if (_unsubscribeSpotlight) {
     _unsubscribeSpotlight();
     _unsubscribeSpotlight = null;
@@ -3009,9 +3124,11 @@ function _paintCalloutLane(frame) {
     _calloutPool[j + 1] = cur;
   }
 
-  // Pass 1: Sub-orbital brackets (Surface / Sea / Air) + Sub-orbital callouts.
-  _paintBracketMap(ctx, _ambientBracketPaths, 1.05);
-  for (const c of _bracketGroups.badges) {
+  // Pass 1: Airport/metro cluster badges first (stepped off live aircraft
+  // fuselages via DetectionBracketGroups), followed by sub-orbital brackets
+  // (Surface / Sea / Air) and callouts cleanly ON TOP.
+  const groupBadges = _bracketGroups.badges;
+  for (const c of groupBadges) {
     const bx = c.x - c.hw + 1;
     const by = c.y - c.hh + 1;
     const bw = c.hw * 2 - 2;
@@ -3040,6 +3157,7 @@ function _paintCalloutLane(frame) {
     ctx.fillStyle = _badgeTextColorFor(c.color);
     ctx.fillText(c.text, c.x, c.y);
   }
+  _paintBracketMap(ctx, _ambientBracketPaths, 1.05);
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -4535,6 +4653,9 @@ function _drawOverlay(frame) {
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
   _orbitalScreenCount = 0;
+  _airScreenCount = 0;
+  _airRectCount = 0;
+  _airScreenHash.reset();
   _protectedBracketByEntity.clear();
   _activeTrackedBracket = null;
   const { width, height } = frame;
@@ -5029,6 +5150,8 @@ function _drawOverlay(frame) {
     let sweepCount = 0;
     let incumbentCount = 0;
     _protectedIconCount = 0;
+    _airCacheCount = 0;
+    const trackAirAperture = groupBrackets || Boolean(frame.hasSurfaceMarkers);
     let earliestInsideCooldown = Number.POSITIVE_INFINITY;
     let earliestOutsideCooldown = Number.POSITIVE_INFINITY;
     let boxStateLayerId;
@@ -5094,7 +5217,19 @@ function _drawOverlay(frame) {
         if (state) _retireBoxState(state);
         continue;
       }
-      if (!allGlyphs && obj.pipLod === true && !isTracked) continue;
+      if (!allGlyphs && obj.pipLod === true && !isTracked) {
+        if (trackAirAperture && obj.type === 'AIR') {
+          _baseHalfExtents(obj, camPos, false, _extentScratch);
+          const pw = _extentScratch.halfW;
+          const ph = _extentScratch.halfH;
+          if (sx >= -pw && sx <= width + pw && sy >= -ph && sy <= height + ph) {
+            const airR = Math.max(6.5, Math.min(pw, ph) * 0.85);
+            _recordAirScreen(sx, sy, airR);
+            _recordAirCache(layerId, sourceId, obj.position, airR);
+          }
+        }
+        continue;
+      }
       _baseHalfExtents(obj, camPos, isTracked, _extentScratch);
       const halfW = _extentScratch.halfW;
       const halfH = _extentScratch.halfH;
@@ -5123,6 +5258,11 @@ function _drawOverlay(frame) {
             sy,
           );
         continue;
+      }
+      if (trackAirAperture && obj.type === 'AIR') {
+        const airR = Math.max(6.5, Math.min(halfW, halfH) * 0.85);
+        _recordAirScreen(sx, sy, airR);
+        _recordAirCache(layerId, sourceId, obj.position, airR);
       }
 
       let depthAlpha = 1;
@@ -5980,6 +6120,7 @@ function _drawOverlay(frame) {
     // 4. Populate visible entity-icon obstacles for 4-corner fanning and build
     // the label cohort strictly from selected box members (T1 ⊂ box set).
     _iconObstacleHash.reset();
+    _liveContactObstacleHash.reset();
     _iconRectCount = 0;
     for (let p = 0; p < _protectedIconCount; p++) {
       _addIconObstacle(
@@ -7427,6 +7568,46 @@ function _drawOverlay(frame) {
   }
 
   flushGlyphLayerCount();
+  if (
+    !didSolve &&
+    _airCacheCount > 0 &&
+    (groupBrackets || Boolean(frame.hasSurfaceMarkers))
+  ) {
+    let cachedLayerId = '';
+    let cachedLayerEnabled = true;
+    for (let i = 0; i < _airCacheCount; i++) {
+      const layerId = _airCacheLayerIds[i];
+      if (layerId !== cachedLayerId) {
+        cachedLayerId = layerId;
+        cachedLayerEnabled = false;
+        for (let l = 0; l < _layers.length; l++) {
+          if (_layers[l].id === layerId) {
+            cachedLayerEnabled = _layers[l]._record?.enabled !== false;
+            break;
+          }
+        }
+      }
+      if (!cachedLayerEnabled) continue;
+      const pos = _airCachePositions[i];
+      if (!pos) continue;
+      if (occluder && !occluder.isPointVisible(pos)) continue;
+      _airCheckObj.position = pos;
+      const screen = _projectGlyph(_airCheckObj, viewProjection, width, height);
+      if (!screen) continue;
+      const sx = screen.x;
+      const sy = screen.y;
+      const r = _airCacheRadii[i];
+      if (
+        sx >= -r &&
+        sx <= width + r &&
+        sy >= -r &&
+        sy <= height + r &&
+        _insideSensorAperture(sx, sy, width, height)
+      ) {
+        _recordAirScreen(sx, sy, r);
+      }
+    }
+  }
   let groupedGlyphCount = 0;
   if (groupBrackets) {
     const projectBadge =
@@ -7453,6 +7634,7 @@ function _drawOverlay(frame) {
       frame.uiRects,
       occupied,
       projectBadge,
+      _overlapsAirBadge,
     );
     boxCount += _bracketGroups.badges.length - groupedGlyphCount;
     // Never let untracked ALPR directional labels (ALPR N/S/E/W) paint on top

@@ -28,7 +28,14 @@ export function createCameraCell(key) {
 
 /** Accumulate one horizon-visible mount in its ground cell. */
 export function addCellCamera(cell, camera) {
-  const { lat, lon, absoluteHeightM: height = 0 } = camera;
+  const { lat, absoluteHeightM: height = 0 } = camera;
+  let { lon } = camera;
+  // Screen-space cells can span the antimeridian (+179.9° and -179.9°); unwrap
+  // each incoming longitude relative to the cell's running mean so bounds stay tight.
+  if (cell.count > 0) {
+    const meanLon = cell.lonSum / (1e7 * cell.count);
+    lon += 360 * Math.round((meanLon - lon) / 360);
+  }
   cell.count++;
   // Integer sums make the mean independent of catalog order, to about a centimetre.
   cell.latSum += Math.round(lat * 1e7);

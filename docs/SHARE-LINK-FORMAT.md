@@ -209,7 +209,7 @@ layers needs one of them in the list:
 | `militaryOnly`                       | flights, military                   | `true`                                                                                                                       |
 | `vesselCategory`                     | ais-live-vessels                    | `tankers`, `cargo`, `passenger`, `fishing`, `service`, `leisure`, `military`, `other` (aliases stored as these)              |
 | `flag`                               | flights, military, ais-live-vessels | text, at most 48 characters                                                                                                  |
-| `satelliteClass`                     | satellites                          | `stations`, `imaging`, `telecom`, `starlink`, `probes`, `debris`                                                             |
+| `satelliteClass`                     | satellites                          | `stations`, `imaging`, `telecom`, `starlink`, `probes`, `debris`, `classified`                                               |
 | `minMagnitude`, `maxMagnitude`       | earthquakes                         | −10 to 15                                                                                                                    |
 | `minFrpMw`, `maxFrpMw`               | local-firms                         | 0 to 10⁷                                                                                                                     |
 | `…Exclusive` (four flags)            | beside its threshold                | boolean                                                                                                                      |

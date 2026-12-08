@@ -12,22 +12,49 @@ export function createInfrastructureOverlayEntry({
   details = [],
   accent,
   priority,
+  cardStyle = null,
+  variant = 'card',
+  paintLane = null,
+  maxDistance = LOCAL_OVERLAY_MAX_DISTANCE_M,
+  distanceFadeStartRatio = null,
+  altitudeFadeStart = null,
+  altitudeFadeEnd = null,
+  minAnchorSeparationPx = 0,
+  gapPx = 15,
+  leaderOffsetPx = 0,
+  includeDetails = true,
 }) {
+  const resolvedMaxDistance =
+    Number.isFinite(maxDistance) && maxDistance > 0
+      ? maxDistance
+      : LOCAL_OVERLAY_MAX_DISTANCE_M;
+  const resolvedFadeRatio = Number.isFinite(distanceFadeStartRatio)
+    ? distanceFadeStartRatio
+    : resolvedMaxDistance === LOCAL_OVERLAY_MAX_DISTANCE_M
+      ? LOCAL_OVERLAY_FADE_START_RATIO
+      : 0.65;
+  const resolvedVariant = variant === 'label' ? 'label' : 'card';
   return {
     id: String(id),
     source: source,
     position,
-    variant: 'card',
+    variant: resolvedVariant,
+    ...(cardStyle ? { cardStyle } : {}),
+    ...(paintLane ? { paintLane } : {}),
     title: title,
-    details: details,
+    details: includeDetails && resolvedVariant === 'card' ? details : [],
     accent,
     priority,
-    collisionGroup: 'ambient-card',
-    zIndex: 30,
+    collisionGroup:
+      resolvedVariant === 'label' ? 'ambient-label' : 'ambient-card',
+    zIndex: paintLane === 'surface-marker' ? 5 : 30,
     interactive: false,
     minDistance: 0,
-    maxDistance: LOCAL_OVERLAY_MAX_DISTANCE_M,
-    distanceFadeStartRatio: LOCAL_OVERLAY_FADE_START_RATIO,
+    maxDistance: resolvedMaxDistance,
+    distanceFadeStartRatio: resolvedFadeRatio,
+    ...(Number.isFinite(altitudeFadeStart) ? { altitudeFadeStart } : {}),
+    ...(Number.isFinite(altitudeFadeEnd) ? { altitudeFadeEnd } : {}),
+    ...(minAnchorSeparationPx > 0 ? { minAnchorSeparationPx } : {}),
     distanceScale: {
       near: 250000,
       nearValue: 1,
@@ -37,7 +64,8 @@ export function createInfrastructureOverlayEntry({
     edgeFade: 'keyhole',
     horizonCull: true,
     terrainOcclusion: false,
-    gapPx: 15,
+    gapPx: Number.isFinite(gapPx) ? gapPx : 15,
+    ...(leaderOffsetPx > 0 ? { leaderOffsetPx } : {}),
     placement: 'above',
   };
 }
