@@ -432,3 +432,53 @@ test('a broadside aircraft view fits the baked airframe within its transparent s
   assert.equal(object.bracketHalfWidth, 57);
   assert.equal(object.bracketHalfHeight, 25);
 });
+
+test('getTrackedDrawnPosition tracks per-frame display position across timeline ticks and honours drawnFor', () => {
+  const f = fixture();
+  f.flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
+  f.flightState._trackedIcao = 'abc123';
+  f.info.onGround = false;
+  let currentPos = Cesium.Cartesian3.fromDegrees(10, 30, 9000);
+  let visualPos = null;
+  let modelOwns = false;
+  f.parts.motion._trackedDisplayPosition = (icao24) =>
+    icao24 === 'abc123' ? currentPos : null;
+  f.parts.motion._trackedVisualCached = () => visualPos;
+  f.parts.rendering._modelOwnsVisual = () => modelOwns;
+
+  // Mismatched drawnFor returns null.
+  assert.equal(
+    f.queries.getTrackedDrawnPosition({}, { drawnFor: 'other99' }),
+    null,
+  );
+
+  // Across multiple scrub positions, result & ground match with zero lag.
+  const out = { x: 0, y: 0, z: 0 };
+  const drawn = { drawnFor: 'ABC123', ground: {} };
+  for (const [lon, lat, alt] of [
+    [10, 30, 9000],
+    [10.5, 30.2, 9200],
+    [11.0, 30.4, 9400],
+  ]) {
+    currentPos = Cesium.Cartesian3.fromDegrees(lon, lat, alt);
+    const got = f.queries.getTrackedDrawnPosition(out, drawn);
+    assert.equal(got, out, 'writes into caller scratch');
+    assert.equal(got.x, currentPos.x);
+    assert.equal(got.y, currentPos.y);
+    assert.equal(got.z, currentPos.z);
+    assert.ok(Math.abs(drawn.ground.lat - lat) < 1e-6);
+    assert.ok(Math.abs(drawn.ground.lon - lon) < 1e-6);
+    assert.ok(Math.abs(drawn.ground.altitudeM - alt) < 1e-3);
+    assert.equal(drawn.onGround, false);
+  }
+
+  // When a 3D model owns the visual, getTrackedDrawnPosition returns its visual centre.
+  modelOwns = true;
+  visualPos = Cesium.Cartesian3.fromDegrees(11.1, 30.5, 9450);
+  const gotVisual = f.queries.getTrackedDrawnPosition(out, {
+    drawnFor: 'abc123',
+  });
+  assert.equal(gotVisual.x, visualPos.x);
+  assert.equal(gotVisual.y, visualPos.y);
+  assert.equal(gotVisual.z, visualPos.z);
+});

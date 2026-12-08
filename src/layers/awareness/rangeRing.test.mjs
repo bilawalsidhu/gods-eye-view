@@ -1453,3 +1453,100 @@ test('a ring drawn on one viewer leaves it when the layer moves to another', (t)
   assert.equal(drawnThird.lines.disposed, true);
   assert.equal(drawnThird.band.disposed, true);
 });
+
+test('the 250 km awareness ring stays frame-locked to a moving aircraft on every scrub frame without waking resting pulses', (t) => {
+  const ring = ringRendering(t);
+  const { state, rendering, pulseFrames } = ring;
+  const loop = frameLoop(t, ring, { date: true });
+  state.enabled = true;
+  let aircraftLon = 3;
+  let aircraftLat = 27;
+  const currentPos = () =>
+    Cesium.Cartesian3.fromDegrees(aircraftLon, aircraftLat, 9000);
+  const lifecycle = createLifecycle({
+    state,
+    services: {
+      render: { holdContinuousRender() {}, releaseContinuousRender() {} },
+    },
+    parts: {
+      rendering,
+      model: {
+        awarenessNeedsContinuousRender: () => false,
+      },
+      subject: {
+        resolveDrawnAircraftPosition(subject, out) {
+          if (subject.layerId !== 'flights' || subject.id !== 'abc123')
+            return null;
+          const pos = currentPos();
+          out.x = pos.x;
+          out.y = pos.y;
+          out.z = pos.z;
+          return out;
+        },
+        refreshSelectedSubject() {
+          throw new Error(
+            'throttled cohort refresh must not run inside 175 ms',
+          );
+        },
+      },
+    },
+  });
+  // Keep cohort refresh well in the future so only the per-frame visual sync runs.
+  state.lastSubjectRefreshMs = Date.now() + 60_000;
+  lifecycle.attachRuntimeListeners();
+  t.after(() => lifecycle.detachRuntimeListeners());
+  state.subject = flight(aircraftLon);
+  rendering.renderVisual(state.subject);
+  // Let initial pulses rest so we also verify scrubbing does not wake them
+  // or move the hidden resting band.
+  loop.advance(AWARENESS_RANGE_PULSE.activeMs + 500);
+  const restedPulseFrames = pulseFrames();
+  const restingBand = drawn(ring).band;
+  const restingBandWrites = drawn(ring).bandSet.writes;
+  const visualRendersBefore = ring.renders();
+
+  // Scrub the aircraft across 5 consecutive frames 16 ms apart (well inside
+  // the 175 ms / 750 ms throttle window).
+  for (let step = 1; step <= 5; step++) {
+    aircraftLon = 3 + step * 0.25;
+    aircraftLat = 27 + step * 0.1;
+    loop.draw();
+    const expectedGround = Cesium.Cartesian3.fromDegrees(
+      aircraftLon,
+      aircraftLat,
+      0,
+    );
+    assert.ok(
+      Cesium.Cartesian3.equalsEpsilon(
+        state.visual.center,
+        expectedGround,
+        0,
+        1,
+      ),
+      `step ${step}: ring center locked to aircraft`,
+    );
+    for (const d of surfaceDistances(
+      expectedGround,
+      drawn(ring).core.positions,
+    ))
+      assert.ok(
+        Math.abs(d - AWARENESS_RADIUS_M) < 100,
+        `step ${step}: vertex distance ${d} m`,
+      );
+  }
+
+  // Held frame: aircraft did not move -> zero line writes.
+  const lineWritesBeforeHold = drawn(ring).lines.writes;
+  loop.draw();
+  assert.equal(
+    drawn(ring).lines.writes,
+    lineWritesBeforeHold,
+    'held frame performs zero draw writes',
+  );
+  // Per-frame sync inside preRender requested no extra frames, did not wake
+  // resting pulses, and did not move the resting band.
+  assert.equal(ring.renders(), visualRendersBefore);
+  assert.equal(pulseFrames(), restedPulseFrames);
+  assert.equal(drawn(ring).band, restingBand);
+  assert.equal(drawn(ring).bandSet.writes, restingBandWrites);
+});

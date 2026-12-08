@@ -24,7 +24,12 @@ import {
   clearAwarenessEchoField,
   setAwarenessEchoField,
 } from '../../awarenessEcho.js';
-import { WGS84, fromRadians, toLonLatH } from '../../geo/ellipsoid.js';
+import {
+  WGS84,
+  fromRadians,
+  scaleToGeodeticSurfaceInto,
+  toLonLatH,
+} from '../../geo/ellipsoid.js';
 import { distance, sub } from '../../geo/vector.js';
 import { drawOf, findCamera, findFrame } from '../../render/rendererOf.js';
 
@@ -401,6 +406,7 @@ export function createRangeRing({
   const instance = ++instances;
   /** The lines (ring and fronts) and the band's sets, on the viewer they draw on. */
   let sets = null;
+  const syncGroundScratch = { x: 0, y: 0, z: 0 };
 
   function setsOn(viewer) {
     if (sets?.viewer === viewer) return sets;
@@ -792,5 +798,46 @@ export function createRangeRing({
     layerState.visual = next;
     governorRequestRender('awareness-visual');
   }
-  return { renderVisual, clearVisual, disposeVisual, wakePulses };
+
+  /**
+   * Keep an existing range ring frame-locked to a moving aircraft's drawn
+   * position during `preRender` without throttling, waking resting pulses,
+   * moving a resting band, or requesting an extra frame.
+   * @param {{x: number, y: number, z: number}|null} position Drawn ECEF position.
+   * @returns {boolean} True when the ring moved and was redrawn in place.
+   */
+  function syncVisualPosition(position) {
+    const visual = layerState.visual;
+    if (!visual || !position || visual.viewer !== layerState.viewer)
+      return false;
+    const groundCenter = scaleToGeodeticSurfaceInto(
+      position,
+      syncGroundScratch,
+    );
+    if (!groundCenter) return false;
+    if (
+      groundCenter.x === visual.center.x &&
+      groundCenter.y === visual.center.y &&
+      groundCenter.z === visual.center.z
+    )
+      return false;
+    visual.center.x = groundCenter.x;
+    visual.center.y = groundCenter.y;
+    visual.center.z = groundCenter.z;
+    visual.ringPositions = awarenessRangeRingPositions(
+      visual.center,
+      AWARENESS_RADIUS_M,
+      CONTEXT_RIM_HEIGHT_M,
+    );
+    visual.step(performance.now());
+    return true;
+  }
+
+  return {
+    renderVisual,
+    syncVisualPosition,
+    clearVisual,
+    disposeVisual,
+    wakePulses,
+  };
 }

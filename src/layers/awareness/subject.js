@@ -304,6 +304,38 @@ export function createSubject({ state: layerState, services, parts }) {
   }
 
   /**
+   * Read a moving aircraft subject's per-frame drawn ECEF position without
+   * scanning collections or running a second dead-reckoning pass.
+   * @param {{layerId?: string, id?: string}|null} subject Current subject.
+   * @param {{x: number, y: number, z: number}} [out] Optional scratch output.
+   * @returns {{x: number, y: number, z: number}|null} Drawn ECEF position, or
+   *   null when the subject is not an active aircraft or has no drawn cache.
+   */
+  function resolveDrawnAircraftPosition(subject, out) {
+    if (
+      !subject ||
+      (subject.layerId !== 'flights' && subject.layerId !== 'military')
+    )
+      return null;
+    const layer =
+      subject.layerId === 'flights' ? flightsLayer : militaryFlightsLayer;
+    const drawn = layer?.getTrackedDrawnPosition?.(out, {
+      drawnFor: subject.id,
+    });
+    if (drawn) return drawn;
+    const followed = followedOf(layerState.viewer);
+    if (String(followed?.key || '') !== subjectKey(subject)) return null;
+    const tracked =
+      followed?.visualPosition?.() ?? followed?.displayPosition?.() ?? null;
+    if (!tracked) return null;
+    if (!out) return tracked;
+    out.x = tracked.x;
+    out.y = tracked.y;
+    out.z = tracked.z;
+    return out;
+  }
+
+  /**
    * Locate a subject inside its layer's live collection, keeping the last known
    * position when it is gone.
    *
@@ -567,6 +599,7 @@ export function createSubject({ state: layerState, services, parts }) {
     currentTrackedFlightSubject,
     subjectCohortFeedUnknown,
     selectSubject,
+    resolveDrawnAircraftPosition,
     resolveSubjectPhoto,
     refreshSelectedSubject,
     subjectFromContext,

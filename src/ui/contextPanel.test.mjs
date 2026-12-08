@@ -69,7 +69,8 @@ import { bindRenderer } from '../render/rendererOf.js';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
-import { toLonLatH } from '../geo/ellipsoid.js';
+import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
+import { worldClock } from '../time/worldClock.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { indexImagingSensors } from '../layers/satellites/sensors.js';
 import imagingSensorsPack from '../data/local_data/imaging_sensors/imaging_sensors.json' with { type: 'json' };
@@ -18391,4 +18392,187 @@ test('an airborne aircraft with no reported altitude keeps its ring at the heigh
   const ring = draw.set('context-radius-ring').items.get('radius');
   assert.equal(ring.mode, 'draped');
   assert.ok(Math.abs(toLonLatH(ring.positions[0]).height - 3000) < 1);
+});
+
+test('aircraft radius ring stays frame-locked on every worldClock scrub frame with zero lag and zero held writes', async (t) => {
+  t.after(() => worldClock.goLive());
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const baseMs = 1_800_000_000_000;
+  worldClock.pause();
+  worldClock.seek(baseMs);
+  const plane = { ...flight('scr01', 30, 10), altitudeM: 9000 };
+  let onGround = false;
+  // Deterministic aircraft trajectory driven directly by worldClock.now().
+  const aircraftAtClock = () => {
+    const minutes = (worldClock.now() - baseMs) / 60_000;
+    const lat = 30 + minutes * 0.25;
+    const lon = 10 + minutes * 0.5;
+    const altM = onGround ? 0 : 9000 + minutes * 200;
+    return { lat, lon, altM };
+  };
+  const layer = {
+    ...flightsOn([plane]),
+    module: {
+      getTrackedInfo() {
+        const { lat, lon, altM } = aircraftAtClock();
+        return {
+          icao24: 'scr01',
+          latitude: lat,
+          longitude: lon,
+          altitudeM: altM,
+          onGround,
+        };
+      },
+      getTrackedDrawnPosition(out, drawn) {
+        if (drawn?.drawnFor !== undefined && drawn.drawnFor !== 'scr01')
+          return null;
+        const { lat, lon, altM } = aircraftAtClock();
+        const ecef = fromDegrees(lon, lat, altM);
+        if (drawn) drawn.onGround = onGround;
+        return Object.assign(out ?? {}, ecef);
+      },
+    },
+  };
+  const { cards, close } = fixture(t, [layer], {
+    useInspector: true,
+    draw,
+    frame,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = draw.set('context-radius-ring');
+  const firstRing = lines.items.get('radius');
+  assert.ok(firstRing, 'radius ring created');
+  assert.equal(draw.set('context-sensor-volume'), undefined, 'no 3D cone');
+  const initialPositions = firstRing.positions;
+  const tick = () => {
+    for (const listener of listeners) listener({});
+  };
+
+  // Scrub forward and backward across multiple frames: every single frame
+  // must match the exact aircraft centre and altitude with zero lag and reuse
+  // the pre-allocated ring array in place.
+  for (const offsetMin of [1, 2, 3, 1.5, 4]) {
+    worldClock.seek(baseMs + offsetMin * 60_000);
+    const writesBefore = lines.writes;
+    tick();
+    assert.equal(lines.writes, writesBefore + 1, 'updated on this frame');
+    const ring = lines.items.get('radius');
+    assert.equal(ring.positions, initialPositions, 'reused in-place array');
+    assert.equal(ring.mode, 'draped');
+    assert.equal(ring.clampTo, 'overlay');
+    assert.equal(ring.preserveDashOnDepthFail, true);
+    const expected = aircraftAtClock();
+    for (const vertex of [
+      ring.positions[0],
+      ring.positions[24],
+      ring.positions[48],
+      ring.positions[72],
+    ]) {
+      const geo = toLonLatH(vertex);
+      assert.ok(
+        Math.abs(greatCircleKm(expected, geo) - 100) < 0.2,
+        `ring radius at offset ${offsetMin} min`,
+      );
+      assert.ok(
+        Math.abs(geo.height - expected.altM) < 1,
+        `ring height ${geo.height} vs ${expected.altM}`,
+      );
+    }
+  }
+
+  // A held frame (no timeline movement) performs zero draw writes.
+  const heldWrites = lines.writes;
+  tick();
+  assert.equal(lines.writes, heldWrites, 'held frame costs no draw writes');
+
+  // Collapsing Context keeps per-frame lockstep active, and landing drops
+  // the ring cleanly to ground height 0.
+  close();
+  await nextTick();
+  onGround = true;
+  worldClock.seek(baseMs + 5 * 60_000);
+  tick();
+  const landed = aircraftAtClock();
+  const landedGeo = toLonLatH(lines.items.get('radius').positions[0]);
+  assert.ok(Math.abs(greatCircleKm(landed, landedGeo) - 100) < 0.2);
+  assert.ok(landedGeo.height < 1, 'landed ring sits on ground');
+
+  cards.clear();
+  await nextTick();
+  assert.equal(listeners.size, 0, 'preRender listener cleaned up');
+  assert.equal(draw.set('context-radius-ring'), undefined);
+});
+
+test('military aircraft radius ring stays frame-locked on timeline scrub', async (t) => {
+  t.after(() => worldClock.goLive());
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const baseMs = 1_800_000_000_000;
+  worldClock.pause();
+  worldClock.seek(baseMs);
+  const milPlane = {
+    id: 'ae1234',
+    icao24: 'ae1234',
+    callsign: 'RCH01',
+    lat: 35,
+    lon: -100,
+    altitudeM: 8000,
+  };
+  const posAtClock = () => {
+    const step = (worldClock.now() - baseMs) / 60_000;
+    return { lat: 35 + step * 0.2, lon: -100 + step * 0.4, altM: 8000 };
+  };
+  const militaryLayer = {
+    id: 'military',
+    name: 'Military',
+    enabled: true,
+    records: [milPlane],
+    module: {
+      getTrackedDrawnPosition(out, drawn) {
+        if (drawn?.drawnFor !== 'ae1234') return null;
+        const { lat, lon, altM } = posAtClock();
+        if (drawn) drawn.onGround = false;
+        return Object.assign(out ?? {}, fromDegrees(lon, lat, altM));
+      },
+    },
+  };
+  const { cards } = fixture(t, [militaryLayer], {
+    useInspector: true,
+    draw,
+    frame,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(50);
+  cards.select(
+    { layerId: 'military', id: 'ae1234' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = draw.set('context-radius-ring');
+  worldClock.seek(baseMs + 120_000);
+  for (const listener of listeners) listener({});
+  const expected = posAtClock();
+  const geo = toLonLatH(lines.items.get('radius').positions[0]);
+  assert.ok(Math.abs(greatCircleKm(expected, geo) - 50) < 0.2);
+  assert.ok(Math.abs(geo.height - 8000) < 1);
+  assert.equal(draw.set('context-sensor-volume'), undefined, 'no 3D cone');
 });
