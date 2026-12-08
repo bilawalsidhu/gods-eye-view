@@ -46,13 +46,14 @@ export function annotationPill(visible) {
   let keptCount = 0;
   let keptColorCss = annotationColorCss('primary');
   for (const anno of visible) {
+    if (!countedByPill(anno)) continue;
     if (anno.transient) {
       transientMark = {
         id: anno.id,
         label: anno.label || '',
         colorCss: annotationColorCss(anno.color),
       };
-    } else if (!anno.manual) {
+    } else {
       keptCount += 1;
       keptColorCss = annotationColorCss(anno.color);
     }
@@ -63,6 +64,21 @@ export function annotationPill(visible) {
     keptColorCss,
     transientMark,
   };
+}
+
+/** A mark the pill counts: a search outline, or a kept one not drawn by hand. */
+function countedByPill(anno) {
+  return Boolean(anno.transient) || anno.manual !== true;
+}
+
+/**
+ * The pill's Clear: the marks it counts go, with an Undo; shapes drawn by
+ * hand stay (Context lists and removes them). Shift+Escape still clears the
+ * whole board.
+ * @param {{clear: (opts?: object) => void}} engine
+ */
+export function clearPillMarks(engine) {
+  engine.clear({ keep: (anno) => !countedByPill(anno) });
 }
 
 /**
@@ -98,6 +114,8 @@ export function initAnnotations({
   let undoTimer = null;
   let undoPaused = false;
   let lastTransientId = null;
+  // The marks the pill counts: its Undo shows, and runs out, once they are gone.
+  let pillCount = 0;
 
   const stopUndoTimer = () => {
     if (undoTimer != null) {
@@ -107,7 +125,7 @@ export function initAnnotations({
   };
   const armUndoTimer = () => {
     stopUndoTimer();
-    if (undoPaused || engine.count() > 0 || engine.undoCount() === 0) return;
+    if (undoPaused || pillCount > 0 || engine.undoCount() === 0) return;
     undoTimer = setTimeout(() => {
       undoTimer = null;
       engine.clearUndo();
@@ -117,8 +135,9 @@ export function initAnnotations({
   const publishHud = () => {
     const visible = engine.list().filter((anno) => !anno.hidden);
     const pill = annotationPill(visible);
+    pillCount = pill.totalCount;
     lastTransientId = pill.transientMark?.id ?? null;
-    const undoCount = visible.length === 0 ? engine.undoCount() : 0;
+    const undoCount = pillCount === 0 ? engine.undoCount() : 0;
     if (undoCount > 0) armUndoTimer();
     else stopUndoTimer();
     store.publishHud({
@@ -135,9 +154,7 @@ export function initAnnotations({
     dismissTransient: (id) => {
       if (id) engine.remove(id);
     },
-    clearAll: () => {
-      engine.clear();
-    },
+    clearAll: () => clearPillMarks(engine),
     undoClear: () => {
       stopUndoTimer();
       engine.undoClear();

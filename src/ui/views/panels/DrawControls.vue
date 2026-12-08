@@ -37,8 +37,8 @@ const shapeOptions = computed(() => [
       <UiSegmented class="pp-mode-seg draw-shape-seg" item-class="pp-mode-btn" keyboard="none" :label="t('Shape to draw')" :options="shapeOptions" :model-value="drawShape" @update:model-value="act('setDrawShape', $event)" />
       <DrawSwatches id="draw-colors" :label="t('Colour of the next shape')" :model-value="draw?.color ?? 'primary'" @update:model-value="act('setDrawColor', $event)" />
     </div>
-    <!-- Clearing the whole board is the map's mark count and Clear, which
-         can undo it; each shape's row removes that shape. -->
+    <!-- Each shape's row removes that shape; Context's Drawn shapes
+         (Inspect) removes them all. -->
     <div class="pp-slider-row" :class="{ visible: draw?.active }" id="draw-label-row">
       <span class="draw-hint" id="draw-hint" aria-live="polite">{{ draw?.hint ?? '' }}</span>
     </div>
