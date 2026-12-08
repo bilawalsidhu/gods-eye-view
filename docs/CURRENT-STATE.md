@@ -1786,6 +1786,13 @@ shown; hovering or focusing a tick names its group beside it, on whichever
 side has room, and clicking scrolls the list there. The tick for the group in
 view is lit. Phones do not show it.
 
+While the panel is collapsed (a phone's closed Layers sheet, or a folded rail
+panel), its rows keep the labels and counts of their last paint: a refresh
+leaves a list that is not displayed owed, and it is repainted when the panel
+is shown. A DOM probe of the closed panel can therefore read `OFF` and `—`
+for a feed that is running, such as Live Flights while `/api/flights` polls;
+the rows correct themselves as the panel opens.
+
 ## Cockpit side panels
 
 On the desktop, the cockpit's side panels match the main page's
