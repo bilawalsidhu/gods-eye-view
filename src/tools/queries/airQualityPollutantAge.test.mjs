@@ -58,8 +58,10 @@ test('a pollutant value older than six hours does not set the MCP index', async 
   });
   const [row] = data.rows;
   // Without the per-pollutant age rule, the 6.5-hour-old PM2.5 led at 154.
-  // The layer and the tool now both give 9, led by NO2.
-  assert.equal(row.us_aqi, 9);
-  assert.equal(row.leading_pollutant, 'NO2');
+  // The layer and the tool leave it out; NO2 alone reads 9, and a station
+  // that measures PM is not rated 100 or below on its gases alone.
+  assert.equal(row.us_aqi, null);
+  assert.equal(row.leading_pollutant, null);
+  assert.equal(row.excluded['PM2.5'], 'too-old');
   assert.equal(row.observed_at, new Date(now - 4 * 3600_000).toISOString());
 });

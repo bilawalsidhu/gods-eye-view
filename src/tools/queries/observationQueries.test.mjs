@@ -148,7 +148,7 @@ test('air-quality says when station discovery is still in progress', async () =>
 });
 
 test('air-quality marks old rows and an old area as stale', async () => {
-  const old = aqStation('old', 43.65, -79.38, { ageMs: 3 * 60 * 60_000 });
+  const old = aqStation('old', 43.65, -79.38, { ageMs: 4 * 60 * 60_000 });
   const { data, summary } = await queryAir(airQuality([old]));
   assert.equal(data.stale, true);
   assert.equal(data.rows[0].stale, true);
