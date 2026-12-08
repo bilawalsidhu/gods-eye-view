@@ -596,8 +596,8 @@ entries: 57 imported from the Open Imagery Register (national programmes in
 Belgium (Wallonia), Germany, Estonia, Spain, Poland, Portugal, Australia's
 NSW, and 49 US services: NAIP plus state, county and city programmes) plus
 IGN, GSI, SWISSIMAGE and GUGiK's high-resolution Polish orthophoto
-(`pl-ortofotomapa-hd`, partial coverage of Poland whose gaps the full-coverage
-`pl-ortofotomapa` fills when it is switched on first), each with an `imagery`
+(`pl-ortofotomapa-hd`, transparent PNG tiles that show the underlying
+`pl-ortofotomapa` through gaps in HD coverage when the standard layer is enabled first), each with an `imagery`
 block (type, published resolution, true ortho, years flown, refresh) that
 Browse shows as a spec list. Tiles take `xyz` (with `{reverseY}` for TMS) or
 `bbox` templates (`{bbox-epsg-3857}`: WMS GetMap and ArcGIS export, filled

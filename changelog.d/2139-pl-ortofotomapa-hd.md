@@ -1,5 +1,4 @@
-- Add `pl-ortofotomapa-hd` to the Data Library: GUGiK's high-resolution
-  orthophoto WMS (about 10 cm in Poznań). It covers only part of Poland, so it
-  sits beside `pl-ortofotomapa` rather than replacing it; switched on after
-  the standard entry, its white gaps show the full-coverage orthophoto
-  underneath (ynleborg, #2139).
+- Add GUGiK’s high-resolution Polish orthophoto (10 cm or finer) to the Data
+  Library as `pl-ortofotomapa-hd`. Enable it after `pl-ortofotomapa` to see
+  the standard imagery through gaps in HD coverage. The WMS supplies the
+  transparency mask, preserving bright features (ynleborg, #2139).
