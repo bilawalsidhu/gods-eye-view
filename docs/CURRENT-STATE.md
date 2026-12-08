@@ -2607,7 +2607,10 @@ tags show the G2 (1280x960) record and G3 tags the G3 record. The default
 hourly extract has no `model` field; an Overpass-backed source or a custom
 adapter record's optional `model` fills it.
 The shared overlay paints gradients for at most 64 nearby cameras, promoting the
-selected camera; farther cameras keep native Cesium badges without wedges.
+selected camera; farther cameras keep native Cesium badges without wedges. It
+paints first in the z4 `surface-marker` lane, on the surface canvas, as CCTV
+count markers do: ambient camera thumbnails, detection brackets, every card
+and the selected camera's callout paint above its badges and wedges.
 Wedges are not native ground-clamped geometry: a ground polyline plus a
 classification polygon per camera costs about 40 ms per frame for 200 downtown
 cameras on photoreal tiles. Badges sit on the cached ground floor (validated mesh or DEM,

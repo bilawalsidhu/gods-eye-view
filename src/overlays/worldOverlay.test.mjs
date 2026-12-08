@@ -1247,10 +1247,19 @@ test('genuine chrome changes still invalidate: add, remove, and own-attribute fl
 
   // Chrome disappearing: a removed node that IS inventory chrome.
   renders = env.viewer.scene.requestRenderCount;
-  observer.callback([{
-    type: 'childList', target: env.document.body, addedNodes: [], removedNodes: [eventPanel],
-  }]);
-  assert.equal(env.viewer.scene.requestRenderCount, renders + 1, 'removed chrome invalidates');
+  observer.callback([
+    {
+      type: 'childList',
+      target: env.document.body,
+      addedNodes: [],
+      removedNodes: [eventPanel],
+    },
+  ]);
+  assert.equal(
+    env.viewer.scene.requestRenderCount,
+    renders + 1,
+    'removed chrome invalidates',
+  );
   env.cleanup();
 });
 
@@ -1369,7 +1378,10 @@ test('projection records never retain keys for entries that are no longer live',
       assert.ok(recordMap);
       assert.ok(recordMap.size < getWorldOverlayDiagnostics().entryCount);
       assertNoStaleKeys();
-      setOverlayEntries('churn', entries.slice(1), { cohortLimit: 8, collisionCapacity: 4 });
+      setOverlayEntries('churn', entries.slice(1), {
+        cohortLimit: 8,
+        collisionCapacity: 4,
+      });
       liveKeys.delete(`churn\u0000${entries[0].id}`);
       assertNoStaleKeys();
       assert.equal(clearOverlaySource('churn'), true);
@@ -1468,9 +1480,14 @@ test('entry normalization validates required fields and source lifecycle is stab
 
   const env = installMockEnvironment();
   initWorldOverlay(env.viewer);
-  setOverlayEntries('fires', [normalized, { id: 'b', position: position(), variant: 'card' }]);
+  setOverlayEntries('fires', [
+    normalized,
+    { id: 'b', position: position(), variant: 'card' },
+  ]);
   assert.deepEqual(getWorldOverlayDiagnostics().entriesBySource, { fires: 2 });
-  setOverlayEntries('fires', [{ id: 'b', position: position(), variant: 'card' }]);
+  setOverlayEntries('fires', [
+    { id: 'b', position: position(), variant: 'card' },
+  ]);
   assert.deepEqual(getWorldOverlayDiagnostics().entriesBySource, { fires: 1 });
   setOverlaySourceVisible('fires', false);
   assert.equal(clearOverlaySource('fires'), true);
@@ -1548,12 +1565,14 @@ test('accessible actions announce only accepted focus and expose selected state'
   );
   assert.equal(actions.announced, 2);
   // An entry with its own status announces that instead.
-  setOverlayEntries('accessible-actions', [selectedEntry('tracked:1', {
-    interactive: true,
-    accessibilityLabel: 'Open card for UAL123',
-    activationStatus: 'Opening card for UAL123',
-    activate: () => true,
-  })]);
+  setOverlayEntries('accessible-actions', [
+    selectedEntry('tracked:1', {
+      interactive: true,
+      accessibilityLabel: 'Open card for UAL123',
+      activationStatus: 'Opening card for UAL123',
+      activate: () => true,
+    }),
+  ]);
   env.postRender.raise();
   activateWorldOverlayAction(owner, actions.items[0].key);
   assert.equal(actions.status, 'Opening card for UAL123');
@@ -2050,15 +2069,26 @@ test('floating Context chrome moves a card to a clear placement on either edge',
       corner._rect = { left: x, top: 200, width: 100, height: 0 };
       env.document.body.appendChild(corner);
       initWorldOverlay(env.viewer);
-      setOverlayEntries('fixture', [selectedEntry('A', { position: positionAtScreen(x, 200) })]);
+      setOverlayEntries('fixture', [
+        selectedEntry('A', { position: positionAtScreen(x, 200) }),
+      ]);
       env.postRender.raise();
       const rect = () => getOverlayPaintRect('fixture', 'A');
       const first = { ...rect() };
       assert.ok(first.w > 0);
-      corner._rect = { left: first.x, top: first.y, width: first.w, height: first.h };
+      corner._rect = {
+        left: first.x,
+        top: first.y,
+        width: first.w,
+        height: first.h,
+      };
       const refresh = () => {
         for (const observer of env.mutationObservers) {
-          if (observer.observations.some(({ target, options }) => target === corner && options.attributes))
+          if (
+            observer.observations.some(
+              ({ target, options }) => target === corner && options.attributes,
+            )
+          )
             observer.callback([{ type: 'attributes', target: corner }]);
         }
         env.advanceTime(150);
@@ -2845,8 +2875,15 @@ test('FIRMS and vessels enlarge the ambient-card lane under an explicit aggregat
   env.advanceTime(200);
   env.postRender.raise();
   const diagnostics = getWorldOverlayDiagnostics();
-  assert.equal(diagnostics.candidateCount, 1278, 'the complete configured cohorts join one bounded domain');
-  assert.ok(diagnostics.selectedCount > 96, 'the second source must enlarge the shared lane budget');
+  assert.equal(
+    diagnostics.candidateCount,
+    1278,
+    'the complete configured cohorts join one bounded domain',
+  );
+  assert.ok(
+    diagnostics.selectedCount > 96,
+    'the second source must enlarge the shared lane budget',
+  );
   assert.ok(
     diagnostics.selectedCount <= AMBIENT_CARD_COLLISION_CAPACITY,
     'the ambient-card lane must remain globally bounded',
@@ -4386,7 +4423,12 @@ test('under an NVG or FLIR tube cards show, paint and hit only inside the apertu
       selectedEntry('band', {
         interactive: true,
         title: 'I',
-        position: positionAtScreen(style === 'thermal' ? 467 : 483, 150, 600, 300),
+        position: positionAtScreen(
+          style === 'thermal' ? 467 : 483,
+          150,
+          600,
+          300,
+        ),
       }),
       // The corner falls beyond the overlay anchor radius in both lenses.
       selectedEntry('corner', {
@@ -4397,13 +4439,20 @@ test('under an NVG or FLIR tube cards show, paint and hit only inside the apertu
     ]);
     env.postRender.raise();
     assert.ok(getOverlayPaintRect('tube', 'centre'), `${style}: inside paints`);
-    assert.equal(getOverlayPaintRect('tube', 'corner'), null, `${style}: outside is gone`);
+    assert.equal(
+      getOverlayPaintRect('tube', 'corner'),
+      null,
+      `${style}: outside is gone`,
+    );
     assert.equal(hitTestWorldOverlay(3, 3), null);
     const band = getOverlayPaintRect('tube', 'band');
     assert.ok(band, `${style}: card in the widened band paints`);
     const x = band.x + band.w / 2;
     const y = band.y + band.h / 2;
-    assert.ok(Math.hypot(x - 300, y - 150) > 157.5, 'card centre is past the old keyhole');
+    assert.ok(
+      Math.hypot(x - 300, y - 150) > 157.5,
+      'card centre is past the old keyhole',
+    );
     assert.equal(hitTestWorldOverlay(x, y)?.entryId, 'band');
     assert.equal(getWorldOverlayDiagnostics().hitRectCount, 2);
     // Both surfaces are clipped to the visible tube aperture circle (1.31 half-heights).
@@ -4606,3 +4655,54 @@ for (const dpr of [1, 2]) {
     }
   });
 }
+
+test('a surface-target painter in the surface-marker lane paints under that lane and every card above it', () => {
+  // As the ALPR street overlay (src/layers/alpr/overlay.js) and CCTV count
+  // markers register: their badges and wedges are map furniture, under
+  // ambient camera thumbnails (z4 entries) and the selected callout.
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  try {
+    initWorldOverlay(env.viewer);
+    const lane = registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => frame.ctx.fillText('ALPR-BADGE', 200, 150),
+      { id: 'alpr-test', active: true, target: 'surface' },
+    );
+    setOverlayEntries('cctv-thumbs', [
+      {
+        id: 'cam-124',
+        position: positionAtScreen(200, 150),
+        variant: 'label',
+        paintLane: 'surface-marker',
+        title: 'MEMPHIS CAM 124',
+        edgeFade: 'none',
+        horizonCull: false,
+        stateless: true,
+      },
+    ]);
+    setOverlayEntries('alpr-callout', [
+      selectedEntry('ALPR-0362', { position: positionAtScreen(200, 150) }),
+    ]);
+    env.advanceTime(250);
+    env.postRender.raise();
+    const at = (target, text) =>
+      env.paintTrace.findIndex(
+        ([t, call, value]) =>
+          t === target && call === 'fillText' && String(value) === text,
+      );
+    const badge = at('surface', 'ALPR-BADGE');
+    const thumb = at('surface', 'MEMPHIS CAM 124');
+    assert.ok(badge >= 0, 'the badge paints on the z4 surface canvas');
+    assert.ok(
+      thumb > badge,
+      'the thumbnail paints over it, on the same canvas',
+    );
+    // The selected callout paints on the shared canvas, above the surface
+    // canvas in the page, so above the badge whatever the order.
+    assert.ok(at('shared', 'ALPR-0362') >= 0);
+    assert.equal(at('shared', 'ALPR-BADGE'), -1);
+    lane.unregister();
+  } finally {
+    env.cleanup();
+  }
+});

@@ -911,9 +911,15 @@ export function createAlprOverlay({
       });
       if (!services.overlays?.registerPaintLane || typeof Image === 'undefined')
         return;
-      lane = services.overlays.registerPaintLane('selected', paint, {
+      // The z4 surface lane, on the surface canvas: badges and wedges are
+      // map furniture, painted first in the lowest lane (before the lane's
+      // own entries, such as ambient camera thumbnails), so every card,
+      // label, detection bracket and the selected camera's callout (the
+      // tracked lane) paints above them, as CCTV count markers do.
+      lane = services.overlays.registerPaintLane('surface-marker', paint, {
         id: `alpr-${++lanes}`,
         active: false,
+        target: 'surface',
       });
       images = [MARKER_IMAGE, SELECTED_IMAGE, BRACKETS_IMAGE].map((src) => {
         const image = new Image();

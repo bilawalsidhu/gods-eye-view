@@ -853,3 +853,37 @@ test('a camera whose coordinates change gets a fresh depth sample', (t) => {
   assertAnchor(h, 'camera:0', 161.5, "a rebuild restores B's answer");
   assert.equal(calls.length, 1, 'nothing sampled again');
 });
+
+test('the street overlay paints in the z4 surface lane, under camera thumbnails and callouts', (t) => {
+  const previousImage = globalThis.Image;
+  globalThis.Image = class {};
+  t.after(() => {
+    if (previousImage === undefined) delete globalThis.Image;
+    else globalThis.Image = previousImage;
+  });
+  const registrations = [];
+  const overlay = createAlprOverlay({
+    state: { enabled: false, markers: createAlprMarkerSet() },
+    services: {
+      overlays: {
+        registerPaintLane(laneId, _painter, options) {
+          registrations.push({ laneId, options });
+          return {
+            setActive() {},
+            requestPaint() {},
+            unregister() {},
+          };
+        },
+        subscribeMapStack: () => () => {},
+      },
+    },
+  });
+  overlay.init();
+  assert.equal(registrations.length, 1);
+  // The lowest lane, on the z4 surface canvas: ambient thumbnails (z4
+  // entries, painted after it), detection brackets (z5) and every card and
+  // the selected callout (z6, the shared canvas) paint above its badges.
+  assert.equal(registrations[0].laneId, 'surface-marker');
+  assert.equal(registrations[0].options.target, 'surface');
+  overlay.destroy();
+});
