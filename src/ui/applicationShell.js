@@ -39,6 +39,7 @@ import { LiveControls } from './liveControls.js';
 import { LocalSdrControls } from './localSdrControls.js';
 import { LocationNavigation } from './locationNavigation.js';
 import { bindCameraOrientationControls } from './cameraOrientationControls.js';
+import { mountNavControl } from './navControl/navControl.js';
 import { createMapSourceControls } from './mapSource.js';
 import { STYLES } from './effects.js';
 import {
@@ -99,6 +100,7 @@ import { installPlacePick } from './placePick.js';
 import { installRailEdgeScroll } from './railEdgeScroll.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useGlobeActionsStore } from './stores/globeActions.js';
+import { useNavControlStore } from './stores/navControl.js';
 import { useRecordingStore } from './stores/recording.js';
 import { onPlacePacksLoadingChange } from '../data/placeBelow.js';
 import {
@@ -783,6 +785,7 @@ export class StyleManager extends ShellFacade {
     this._initMobileShell();
     this._initShareButton();
     this._initCameraOrientationControls();
+    this._initNavControl();
     this._initClearSelectedLayersButton();
     this._initHUDToggle();
     this._initModels3dToggle();
@@ -1913,6 +1916,17 @@ export class StyleManager extends ShellFacade {
     this._cameraOrientationControls = controls;
   }
 
+  /** Mount the bottom-right zoom, rotate and tilt control. */
+  _initNavControl() {
+    this._navControl?.destroy();
+    this._navControl = mountNavControl({
+      viewer: this.viewer,
+      store: useNavControlStore(applicationPinia()),
+      runNavigation: (noun, navigate) =>
+        this._navigation.runOrientation(noun, navigate),
+    });
+  }
+
   // ── Share Button ─────────────────────────────
 
   /**
@@ -2026,6 +2040,7 @@ export class StyleManager extends ShellFacade {
     useDisplayStore(applicationPinia()).publishMapSource(null);
     this._cameraOrientationControls?.destroy();
     this._releaseGlobeActions();
+    this._navControl?.destroy();
     this._cctvControls?.destroy();
     this.services?.streetLevelLayer?.attachNavigation?.(null);
     this._streetLevelControls?.destroy();

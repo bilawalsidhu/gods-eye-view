@@ -10,6 +10,12 @@
     var(--mobile-tab-height) + var(--mobile-bottom-inset)
   );
   --mobile-sheet-max-height: min(62vh, calc(100vh - 168px));
+  --mobile-voice-height: 5.35rem;
+  /* Voice height + gap: the clearance the switcher and the credits already had
+     (96px at a 16px root). The timeline lift is added where used. */
+  --mobile-view-switcher-bottom: calc(
+    var(--mobile-tab-space) + var(--mobile-voice-height) + 10.4px
+  );
 }
 
 /* Dynamic viewport units keep sheets inside the area a mobile browser's
@@ -248,6 +254,13 @@ body.mobile-shell:not(.cockpit-mode):not(.scene-playback-mode):not(
   }
 }
 
+/* The phone voice control and the switcher clearance are one root-font-relative
+   height: --mobile-view-switcher-bottom is computed from it, so measure and
+   space from the same value ai-chat.css gives the control (5.35rem). */
+body.mobile-shell #command-dock #gev-voice-control {
+  height: var(--mobile-voice-height);
+}
+
 /* ── Credits and corner chips clear the tab bar ────────────────────────── */
 /* While the tab bar shows, the unified attribution strip (#gev-credits) sits
    in a dedicated 32px footer band beneath the Omnibar dock so it reads as a
@@ -257,8 +270,10 @@ body.mobile-shell:not(.cockpit-mode):not(.scene-playback-mode):not(
 body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view)
   #cesium-credits {
   right: auto;
+  /* Share the rem-aware switcher clearance, not a fixed lift, and rise with
+     the World Timeline like the tab bar and the dock. */
   bottom: calc(
-    var(--mobile-tab-space) + 96px + var(--world-timeline-lift, 0px)
+    var(--mobile-view-switcher-bottom) + var(--world-timeline-lift, 0px)
   ) !important;
   left: 10px;
   /* With the base rule's nowrap the credits run off the right edge, and a
@@ -368,9 +383,15 @@ body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(
 /* The view switcher clears the tab bar, footer attribution band, and dock. */
 body.mobile-shell:not(.cockpit-mode) #view-switcher {
   right: 12px;
-  bottom: calc(
-    var(--mobile-tab-space) + 96px + var(--world-timeline-lift, 0px)
-  );
+  bottom: calc(var(--mobile-view-switcher-bottom) + var(--world-timeline-lift, 0px));
+}
+
+/* Short phones need one switcher row, not a vertical stack reaching into
+   navigation and the top actions. Its actual height is still measured. */
+@media (orientation: landscape) and (max-height: 450px) {
+  body.mobile-shell:not(.cockpit-mode) #view-switcher {
+    grid-auto-flow: column;
+  }
 }
 
 body.mobile-shell #corner-actions {
