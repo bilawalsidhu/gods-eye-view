@@ -25,6 +25,7 @@ const SATELLITE_CLASS_IDS = Object.freeze([
   'starlink',
   'probes',
   'debris',
+  'classified',
 ]);
 
 const EMPTY_PREFIXES = Object.freeze([]);
@@ -856,6 +857,7 @@ export const ALLOWED_SATELLITE_CLASS_VALUES = Object.freeze([
   'starlink',
   'probes',
   'debris',
+  'classified',
 ]);
 
 const SATELLITE_CLASS_ALIASES = Object.freeze({
@@ -867,6 +869,7 @@ const SATELLITE_CLASS_ALIASES = Object.freeze({
   probes: 'probes',
   probe: 'probes',
   debris: 'debris',
+  classified: 'classified',
 });
 
 /** Display subtype tokens still allowed for `satelliteClass contains ...`. */

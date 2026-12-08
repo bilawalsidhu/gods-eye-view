@@ -15,6 +15,12 @@ import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';
 import {
+  CABLE_GROUND_MAX_ALTITUDE_M,
+  CABLE_GROUND_MAX_BATCH,
+  CABLE_NODE_DISPLAY_RANGE,
+  CABLE_NODE_FADE_BY_DISTANCE,
+  CABLE_NODE_SCALE_BY_DISTANCE,
+  CABLE_NODE_SIZE_PX,
   CABLE_OVERLAY_COLLISION_CAPACITY,
   CABLE_OVERLAY_SOURCE_ID,
   CABLE_REFERENCE_LABEL_WINNER_CAP,
@@ -496,7 +502,10 @@ const settle = async () => {
  * bound, as the application binds its renderer. Not loaded until a test
  * enables it (`load()` enables and waits).
  */
-function createCableHarness({ source = deferredSource().source } = {}) {
+function createCableHarness({
+  source = deferredSource().source,
+  terrain = null,
+} = {}) {
   const hostCalls = [];
   // The sweep gate's motion-fallback clock is FROZEN here and advanced only by
   // the tests that exercise it, so every other harness test observes the pure
@@ -524,6 +533,7 @@ function createCableHarness({ source = deferredSource().source } = {}) {
       },
     }),
     source: watched,
+    terrain,
     sweepClock: () => clockMs,
   });
   const preRender = new Set();
@@ -717,13 +727,17 @@ test('cables, landing pins and references draw as their entities did', async () 
   );
 
   const [pin] = env.set('pins').items.values();
-  // At sea level, drawn over the surface: no ground height is read for it.
+  // At sea level on initial load, drawn as a zoom-revealed glowing coastal node
+  // hidden past 2,000 km orbit and smoothly fading in on coastal approach.
   assert.deepEqual(pin.pos, { lon: -9.1, lat: 38.7, height: 0 });
   assert.equal(pin.height, 'absolute');
   assert.equal(pin.disableDepthTest, Infinity);
-  assert.deepEqual(pin.size, [6, 6]);
-  assert.equal(pin.anchor, 'bottom');
-  assert.ok(pin.image.svg?.includes('fill="rgb(143,255,210)"'));
+  assert.deepEqual(pin.size, [CABLE_NODE_SIZE_PX, CABLE_NODE_SIZE_PX]);
+  assert.equal(pin.anchor, 'center');
+  assert.ok(pin.image.svg?.includes('<radialGradient'));
+  assert.deepEqual(pin.fadeByDistance, CABLE_NODE_FADE_BY_DISTANCE);
+  assert.deepEqual(pin.scaleByDistance, CABLE_NODE_SCALE_BY_DISTANCE);
+  assert.deepEqual(pin.displayRange, CABLE_NODE_DISPLAY_RANGE);
 
   const [cableStem, landingStem] = env.set('stems').items.values();
   assert.equal(cableStem.mode, '3d');
@@ -1461,4 +1475,238 @@ test('a cable with no label point of its own takes one halfway along its longest
     }),
     null,
   );
+});
+
+test('initial whole-globe load makes zero terrain reads; close-up (< 50 km) resolves bounded <= 32 visible cohort', async () => {
+  const landings = [
+    // 40 nearby stations clustered around Bude, UK.
+    ...Array.from({ length: 40 }, (_, i) => ({
+      type: 'Feature',
+      id: `bude-${i}`,
+      properties: { id: `bude-${i}`, name: `Bude Station ${i}` },
+      geometry: {
+        type: 'Point',
+        coordinates: [-4.55 + (i % 8) * 0.01, 50.83 + Math.floor(i / 8) * 0.01],
+      },
+    })),
+    // 5 antipodal stations far behind the horizon.
+    ...Array.from({ length: 5 }, (_, i) => ({
+      type: 'Feature',
+      id: `far-${i}`,
+      properties: { id: `far-${i}`, name: `Antipode ${i}` },
+      geometry: { type: 'Point', coordinates: [175 + i * 0.1, -45] },
+    })),
+  ];
+
+  const requests = [];
+  const terrain = {
+    async resolveEllipsoidalGround(coords, { signal } = {}) {
+      requests.push({ coords, signal });
+      return coords.map((_, i) => ({ ellipsoid: 55 + i, source: 'reearth' }));
+    },
+  };
+
+  const env = createCableHarness({
+    source: geometrySource([], landings),
+    terrain,
+  });
+  await env.load();
+  // Whole-globe initial load (4,500 km altitude): zero terrain reads.
+  assert.equal(
+    requests.length,
+    0,
+    'initial whole-globe load must not read terrain heights',
+  );
+  // Still zero terrain reads at regional altitude >= 50 km.
+  env.setEye(-4.55, 50.83, CABLE_GROUND_MAX_ALTITUDE_M + 5_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(
+    requests.length,
+    0,
+    'camera at or above 50 km must not read terrain heights',
+  );
+
+  // Drop below 50 km over Bude: bounded visible cohort capped at <= 32.
+  env.setEye(-4.55, 50.83, 18_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(requests.length, 1);
+  assert.equal(
+    requests[0].coords.length,
+    CABLE_GROUND_MAX_BATCH,
+    'close-up terrain pass caps visible stations to CABLE_GROUND_MAX_BATCH (32)',
+  );
+  assert.ok(
+    requests[0].coords.every((c) => c.lat > 40),
+    'antipodal stations behind the horizon are excluded',
+  );
+  await settle();
+
+  // Resolved real terrain heights update both pin pos.height and stem base.
+  const firstPin = env.set('pins').items.get('landing-point:0:pin:0');
+  const firstStem = env
+    .set('stems')
+    .items.get('landing-point-reference-0-bude-0');
+  assert.equal(firstPin.pos.height, 55);
+  assert.ok(
+    Math.abs(toLonLatH(firstStem.positions[0]).height - 55) < 0.01,
+    'stem base lifts to the same real terrain height as the landing pin',
+  );
+  env.layer.destroy();
+});
+
+test('selected landing station is prioritized and updates pin dot + LANDING POINT card anchor together', async () => {
+  const landings = [
+    {
+      type: 'Feature',
+      id: 'bude-uk',
+      properties: { id: 'bude-uk', name: 'Bude, United Kingdom' },
+      geometry: { type: 'Point', coordinates: [-4.55, 50.83] },
+    },
+  ];
+  let resolveBatch;
+  const requests = [];
+  const terrain = {
+    resolveEllipsoidalGround(coords, { signal } = {}) {
+      requests.push({ coords, signal });
+      return new Promise((resolve) => {
+        resolveBatch = resolve;
+      });
+    },
+  };
+
+  const env = createCableHarness({
+    source: geometrySource([], landings),
+    terrain,
+  });
+  await env.load();
+  assert.equal(requests.length, 0);
+
+  // Click Bude from > 50 km altitude: card initially opens at sea level,
+  // prioritized terrain read fires immediately for the selected station.
+  const pinId = 'landing-point:0:pin:0';
+  env.click({ set: env.set('pins').spec.id, id: pinId });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].coords.length, 1);
+  const initialCard = env.hostCalls
+    .filter(([type]) => type === 'entries')
+    .at(-1)[2]
+    .find((entry) => entry.selected);
+  assert.ok(initialCard?.title.includes('LANDING POINT'));
+  assert.ok(Math.abs(toLonLatH(initialCard.position).height) < 0.01);
+
+  // Real Re:Earth terrain result resolves (+68 m): BOTH pin dot AND card move together!
+  resolveBatch([{ ellipsoid: 68, source: 'reearth' }]);
+  await settle();
+
+  const updatedPin = env.set('pins').items.get(pinId);
+  assert.equal(updatedPin.pos.height, 68);
+  const updatedCard = env.hostCalls
+    .filter(([type]) => type === 'entries')
+    .at(-1)[2]
+    .find((entry) => entry.selected);
+  assert.ok(
+    Math.abs(toLonLatH(updatedCard.position).height - 68) < 0.01,
+    'selected LANDING POINT card anchor lifts to match the grounded pin dot',
+  );
+
+  // Deselect and click Bude again: already grounded -> anchors at 68 m immediately, no extra read.
+  env.click(null);
+  env.click({ set: env.set('pins').spec.id, id: pinId });
+  assert.equal(
+    requests.length,
+    1,
+    'already-grounded station makes no repeat read',
+  );
+  const reselectedCard = env.hostCalls
+    .filter(([type]) => type === 'entries')
+    .at(-1)[2]
+    .find((entry) => entry.selected);
+  assert.ok(Math.abs(toLonLatH(reselectedCard.position).height - 68) < 0.01);
+  env.layer.destroy();
+});
+
+test('stale terrain results are cancelled/discarded on zoom-out or disable, and geoid-only fallback keeps 0 m', async () => {
+  const landings = [
+    {
+      type: 'Feature',
+      id: 'bude-uk',
+      properties: { id: 'bude-uk', name: 'Bude, United Kingdom' },
+      geometry: { type: 'Point', coordinates: [-4.55, 50.83] },
+    },
+  ];
+  const pending = [];
+  const terrain = {
+    resolveEllipsoidalGround(coords, { signal } = {}) {
+      return new Promise((resolve) => {
+        pending.push({ coords, signal, resolve });
+      });
+    },
+  };
+
+  const env = createCableHarness({
+    source: geometrySource([], landings),
+    terrain,
+  });
+  await env.load();
+
+  // 1. Zoom in < 50 km, then zoom back out >= 50 km before terrain resolves.
+  env.setEye(-4.55, 50.83, 15_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(pending.length, 1);
+
+  env.setEye(-4.55, 50.83, 180_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(
+    pending[0].signal.aborted,
+    true,
+    'leaving < 50 km aborts in-flight close-cohort terrain request',
+  );
+  // Even if the stale promise resolves anyway, its height is discarded.
+  pending[0].resolve([{ ellipsoid: 72, source: 'reearth' }]);
+  await settle();
+  assert.equal(
+    env.set('pins').items.get('landing-point:0:pin:0').pos.height,
+    0,
+    'stale close-cohort height is discarded after zooming out',
+  );
+
+  // 2. Zoom back in < 50 km and receive geoid-only fallback: retains 0 m ellipsoid height.
+  env.setEye(-4.55, 50.83, 15_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(pending.length, 2);
+  pending[1].resolve([{ ellipsoid: 51.4, source: 'geoid-fallback' }]);
+  await settle();
+  assert.equal(
+    env.set('pins').items.get('landing-point:0:pin:0').pos.height,
+    0,
+    'geoid-only fallback retains original 0 m ellipsoid height',
+  );
+
+  // 3. After cooldown, start another read and disable before it completes: aborted & discarded.
+  env.advanceClock(65_000);
+  env.moveEnd();
+  env.raiseSweep();
+  assert.equal(pending.length, 3);
+  env.layer.disable();
+  assert.equal(
+    pending[2].signal.aborted,
+    true,
+    'disable aborts in-flight terrain request',
+  );
+  pending[2].resolve([{ ellipsoid: 80, source: 'reearth' }]);
+  await settle();
+
+  // Re-enable from cached JSON: pin starts clean at 0 m, never polluted by stale disable result.
+  env.setEye(-4.55, 50.83, 4_500_000);
+  env.layer.enable(env.viewer);
+  assert.equal(
+    env.set('pins').items.get('landing-point:0:pin:0').pos.height,
+    0,
+  );
+  env.layer.destroy();
 });

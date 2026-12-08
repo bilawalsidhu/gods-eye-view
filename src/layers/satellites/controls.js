@@ -644,6 +644,15 @@ export function createControls({ state: layerState, services, parts, source }) {
       return true;
     },
 
+    /**
+     * Release follow-camera ownership without clearing the selected satellite,
+     * its orbit path, or its Context subject.
+     * @returns {boolean} Whether a satellite remains selected.
+     */
+    releaseCameraOwnership() {
+      return parts.tracking._releaseCameraOwnership();
+    },
+
     cancelPendingTrackingRestore() {
       parts.tracking._cancelPendingTrackingRestore();
     },
@@ -677,7 +686,7 @@ export function createControls({ state: layerState, services, parts, source }) {
      * Runtime params (DataLayerManager.setLayerParams path).
      * catalog: 'core' (default, about 1,300 satellites from the CelesTrak
      * groups) | 'dense' (adds the Starlink shell as points-only extras on a
-     * relaxed propagation budget). classes: which of the six classes show
+     * relaxed propagation budget). classes: which of the seven classes show
      * (src/layers/satellites/classes.js); Starlink's toggle is the dense catalog.
      * @param {{ catalog?: 'core'|'dense', classes?: Record<string, boolean>, showPoints?: boolean, showOrbits?: boolean, selectedSatTrackingId?: number|null }} [params]
      */

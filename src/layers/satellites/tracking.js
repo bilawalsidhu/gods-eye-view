@@ -210,6 +210,19 @@ export function createTracking({ state: layerState, services, parts, source }) {
   }
 
   /**
+   * Release follow-camera ownership without clearing the selected satellite,
+   * its orbit path, or its Context subject.
+   * @returns {boolean} Whether a satellite remains selected.
+   */
+  function _releaseCameraOwnership() {
+    _cancelPendingTrackingRestore();
+    if (layerState._viewer && _trackedIsFollowed()) {
+      stopFollowing(layerState._viewer);
+    }
+    return layerState._trackedNorad !== null;
+  }
+
+  /**
    * Centre the tracked satellite once, as a click does: the camera keeps its
    * distance and angle and meets the satellite where its orbit has it on
    * arrival.
@@ -751,6 +764,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     _trackSatellite,
     _followTracked,
     _trackedIsFollowed,
+    _releaseCameraOwnership,
     _centerTracked,
     _dockedToStation,
   };

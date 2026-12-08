@@ -115,6 +115,178 @@ test('only an explicit fullReset globe reset dispatches gev:globe-reset', async 
   owner.destroy();
 });
 
+test('resetToGlobeView releases camera ownership without clearing selections across vessels, planes, satellites, and cockpit', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const events = [];
+  replaceWindow(t, {
+    setTimeout,
+    dispatchEvent(event) {
+      events.push(event?.type);
+      return true;
+    },
+  });
+  const calls = [];
+  let hooks;
+  const cockpitExitCalls = [];
+  let awarenessShouldThrow = false;
+  const owner = new LocationNavigation({
+    viewer: {
+      camera: {
+        cancelFlight() {
+          calls.push('camera:cancelFlight');
+        },
+        lookAtTransform() {
+          calls.push('camera:release');
+        },
+        positionCartographic: { latitude: 0, longitude: 0, height: 20000000 },
+      },
+    },
+    services: {
+      OrbitController: class {
+        stop() {
+          calls.push('orbit:stop');
+        }
+      },
+      GLOBE_VIEW: { heightM: 20000000 },
+      flyToGlobeView(_viewer, callbacks) {
+        hooks = callbacks;
+        calls.push('camera:flyToGlobeView');
+        return {};
+      },
+      interruptCameraMotion(reason) {
+        calls.push(`interrupt:${reason}`);
+      },
+      flightsLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['flights:releaseCameraOwnership', opts]);
+          return true;
+        },
+        stopTracking() {
+          calls.push('flights:stopTracking');
+        },
+      },
+      militaryFlightsLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['military:releaseCameraOwnership', opts]);
+          return true;
+        },
+        stopTracking() {
+          calls.push('military:stopTracking');
+        },
+      },
+      aisLiveVesselsLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['ais:releaseCameraOwnership', opts]);
+          return true;
+        },
+        clearSelection() {
+          calls.push('ais:clearSelection');
+        },
+      },
+      satellitesLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['satellites:releaseCameraOwnership', opts]);
+          return true;
+        },
+        stopTracking() {
+          calls.push('satellites:stopTracking');
+        },
+      },
+      militaryAwarenessLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['awareness:releaseCameraOwnership', opts]);
+          if (awarenessShouldThrow) throw new Error('not initialized');
+          return true;
+        },
+      },
+      rocketLaunchesLayer: {
+        releaseCameraOwnership() {
+          calls.push('launches:releaseCameraOwnership');
+        },
+      },
+      trafficLayer: { beginWorldJump() {}, endWorldJump() {} },
+      suspendDetection() {},
+      resumeDetection() {},
+    },
+    elements: {},
+    navigation: {},
+    readCockpit: () => ({
+      exit(opts) {
+        cockpitExitCalls.push(opts);
+      },
+    }),
+    operations: {
+      _stampNavigation() {},
+      _updateTrafficSyncChip() {},
+      _noteViewCommand() {},
+      _runExplicitNavigation(_noun, run) {
+        return run();
+      },
+    },
+  });
+
+  // Reset from Cockpit/Follow/Single-pick: camera-only release, repeated
+  // click while in-flight coalesces without tearing down selections.
+  const first = owner.resetToGlobeView({ fullReset: true });
+  assert.equal(owner.resetToGlobeView({ fullReset: true }), first);
+  assert.deepEqual(cockpitExitCalls, [{ restoreTracking: false }]);
+  assert.deepEqual(
+    calls.filter((entry) => Array.isArray(entry)),
+    [
+      [
+        'awareness:releaseCameraOwnership',
+        {
+          preserveVesselSelection: true,
+          preserveSelection: true,
+          origin: 'tool',
+        },
+      ],
+      ['satellites:releaseCameraOwnership', { origin: 'tool' }],
+    ],
+  );
+  assert.equal(calls.includes('flights:stopTracking'), false);
+  assert.equal(calls.includes('military:stopTracking'), false);
+  assert.equal(calls.includes('ais:clearSelection'), false);
+  assert.equal(calls.includes('satellites:stopTracking'), false);
+  assert.equal(calls.includes('launches:releaseCameraOwnership'), true);
+
+  // Cancelled reset does not dispatch gev:globe-reset and keeps selections.
+  hooks.onCancel();
+  assert.equal((await first).cancelled, true);
+  assert.deepEqual(events, []);
+
+  // Fallback path when awareness throws still uses camera-only release and
+  // never calls clearSelection/stopTracking; completed fullReset fires event.
+  calls.length = 0;
+  awarenessShouldThrow = true;
+  const fallback = owner.resetToGlobeView({ fullReset: true });
+  hooks.onComplete();
+  assert.equal((await fallback).ok, true);
+  assert.deepEqual(events, ['gev:globe-reset']);
+  assert.deepEqual(
+    calls.filter((entry) => Array.isArray(entry)),
+    [
+      [
+        'awareness:releaseCameraOwnership',
+        {
+          preserveVesselSelection: true,
+          preserveSelection: true,
+          origin: 'tool',
+        },
+      ],
+      ['flights:releaseCameraOwnership', { origin: 'tool' }],
+      ['military:releaseCameraOwnership', { origin: 'tool' }],
+      ['ais:releaseCameraOwnership', { origin: 'tool' }],
+      ['satellites:releaseCameraOwnership', { origin: 'tool' }],
+    ],
+  );
+  assert.equal(calls.includes('flights:stopTracking'), false);
+  assert.equal(calls.includes('military:stopTracking'), false);
+  assert.equal(calls.includes('ais:clearSelection'), false);
+  assert.equal(calls.includes('satellites:stopTracking'), false);
+  owner.destroy();
+});
+
 test('the logo goes live and flies to the home view, replacing a globe reset under way', async (t) => {
   const { owner, calls, readHooks } = location(t, {
     homeView: { lon: -82.5, lat: 35, height: 23000000 },
