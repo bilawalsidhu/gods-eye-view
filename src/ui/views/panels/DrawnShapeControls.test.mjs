@@ -7,7 +7,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
 import { createPinia } from 'pinia';
-import { presentDrawMarks } from '../../../annotations/drawMarks.js';
+import {
+  drawMarkActions,
+  presentDrawMarks,
+} from '../../../annotations/drawMarks.js';
 import { useDisplayStore } from '../../stores/display.js';
 import DrawnShapeControls from './DrawnShapeControls.vue';
 
@@ -147,4 +150,45 @@ test('a name is saved once on Enter; the same name is sent again after a rename 
   assert.equal(event.defaultPrevented, true);
   assert.equal(name.value, 'Lot', 'the saved name comes back');
   assert.deepEqual(escapes, [], 'Escape stays in the field');
+});
+
+// An application's own actions on a shape (Hosted counts vessels or aircraft
+// in an area) are on its card, now that TOOLS lists no shapes.
+test('an application’s actions on a shape are on its card, with what the last one said', async (t) => {
+  const tag = {
+    id: 'tag',
+    icon: 'sell',
+    label: (name) => `Tag ${name}`,
+    shapes: ['area'],
+    run: () => {},
+  };
+  const { store, calls } = mount(t);
+  const publish = async (notes) => {
+    store.publishDraw({
+      active: false,
+      shape: 'area',
+      color: 'primary',
+      hint: '',
+      marks: presentDrawMarks([AREA], drawMarkActions([tag]), notes),
+    });
+    await nextTick();
+  };
+  await publish(new Map());
+  const button = control('action-tag');
+  assert.equal(button.textContent.trim(), 'sellTag Area');
+  button.click();
+  assert.deepEqual(calls, [['runDrawMarkAction', 'a1', 'tag']]);
+  const note = () => document.querySelector('.drawn-shape-controls__note');
+  assert.equal(note().getAttribute('role'), 'status');
+  assert.equal(note().textContent, '');
+  await publish(new Map([['a1', { busy: true, text: '' }]]));
+  assert.equal(control('action-tag').getAttribute('aria-disabled'), 'true');
+  assert.equal(note().textContent, '…');
+  await publish(new Map([['a1', { busy: false, text: 'Tagged' }]]));
+  assert.equal(control('action-tag').getAttribute('aria-disabled'), 'false');
+  assert.equal(note().textContent, 'Tagged');
+
+  await show(store, [AREA]);
+  assert.equal(control('action-tag'), null, 'no actions, no buttons');
+  assert.equal(note(), null, 'and no note');
 });

@@ -449,7 +449,6 @@
       "src/ui/views/panels/DisplayPanel.vue",
       "src/ui/views/panels/DockedView.vue",
       "src/ui/views/panels/DrawControls.vue",
-      "src/ui/views/panels/DrawMarkList.vue",
       "src/ui/drawMarkNaming.js",
       "src/ui/views/panels/DrawSwatches.vue",
       "src/ui/views/panels/DrawnShapeWorkflows.vue",

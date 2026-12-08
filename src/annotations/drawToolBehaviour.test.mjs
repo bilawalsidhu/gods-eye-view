@@ -1049,12 +1049,12 @@ test('Backspace on the page removes the last vertex', () => {
   }
 });
 
-test("keys on the shape list are the list's, not the drawing's", async () => {
+test("keys on a shape's controls in Context are theirs, not the drawing's", async () => {
   const h = harness();
   try {
     const listButton = new FakeElement('BUTTON');
     listButton.closest = (selector) =>
-      selector === '#draw-mark-list' ? {} : null;
+      selector === '.drawn-shape-controls' ? {} : null;
     const elsewhere = new FakeElement('INPUT', 'gev-omnibar-input');
     h.act('toggleDraw');
     h.tool.addVertex(-97.75, 30.26);

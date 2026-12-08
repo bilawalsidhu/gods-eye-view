@@ -5,11 +5,11 @@ import { CONTEXT_SHOW_VIEW_EVENT } from '../../contextEvents.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useDisplayStore } from '../../stores/display.js';
-import DrawMarkList from './DrawMarkList.vue';
 
-// TOOLS ▸ Draw: the toggle and the drawn shapes' rows. The shape and colour
-// for the next shape are in Context (Inspect ▸ Drawn shapes, DrawSettings),
-// which turning Draw on shows.
+// TOOLS ▸ Draw: the toggle. Everything else about drawing lives in Context:
+// the shape and colour for the next shape (Inspect ▸ Drawn shapes,
+// DrawSettings), which turning Draw on shows, the drawn shapes' list
+// (DrawnObjects) and each shape's card (DrawnShapeControls).
 const display = useDisplayStore();
 const { draw } = storeToRefs(display);
 
@@ -31,8 +31,5 @@ function toggle() {
       <UiIcon class="pp-icon" name="draw" :size="null" />
       <span class="pp-label">{{ t('Draw') }}</span>
     </UiButton>
-    <!-- Each shape's row removes that shape; Context's Drawn shapes
-         (Inspect) removes them all. -->
-    <DrawMarkList />
   </div>
 </template>
