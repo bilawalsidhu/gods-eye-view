@@ -735,8 +735,9 @@ export function createRangeRing({
        * Draw the pulses as they are at `nowMs`, and the ring where it now
        * is: the fronts, the band and the ring's flash.
        */
-      next.step = (nowMs) => {
-        const { level, radii, alphas } = writeLines(nowMs, true);
+      next.step = (nowMs, { requestRender = true } = {}) => {
+        const writeOpts = requestRender ? undefined : NO_REQUEST_RENDER;
+        const { level, radii, alphas } = writeLines(nowMs, requestRender);
         if (!paints) return;
         const show = level > 0;
         // A resting band stays where it was built, and catches up on wake.
@@ -747,7 +748,7 @@ export function createRangeRing({
         if (rebuilt) bandCenter = { ...center };
         if (!bandCenter) return;
         if (!show) {
-          if (bandShown) band.upsert([bandItem(false)]);
+          if (bandShown) band.upsert([bandItem(false)], writeOpts);
           bandShown = false;
           return;
         }
@@ -779,41 +780,34 @@ export function createRangeRing({
           canvas: target.canvas,
           key: `awareness-band:${instance}:${painted}`,
         };
-        band.upsert([bandItem(true)]);
+        band.upsert([bandItem(true)], writeOpts);
         bandShown = true;
       };
 
       lines.set(ringItems(1));
       /** Draw the pulses at `nowMs` while they run or settle. */
-      const stepRunning = (nowMs) => {
+      const stepRunning = (nowMs, options) => {
         if (levelAt(nowMs) > 0 || bandShown || ringAlpha(nowMs) < 1) {
           next.lastStepMs = nowMs;
-          next.step(nowMs);
+          next.step(nowMs, options);
         }
       };
       next.lastStepMs = performance.now();
       next.step(next.lastStepMs);
       // Whether the camera was below the rim at the last step.
       let wasBelow = belowRim();
-      // The fronts and band are fixed in the world: a camera move needs
-      // nothing of them, so they step a sonar interval apart however
-      // many frames are drawn, and look the same parked or moving. Each
-      // frame checks only whether the camera crossed the rim height, which
-      // shows or hides them at once. A step asks for the frame that draws
-      // it, which is no reason to step again: a parked view draws one
-      // frame each interval, as the timer below asks.
+      // The fronts and band are fixed in the world: pulse phase advancement
+      // belongs strictly to the 80 ms pulse timer below, never to `preRender`.
+      // Each frame checks only whether the camera crossed the rim height,
+      // hiding or restoring them silently inside the frame already being drawn.
       const offPreRender = frame.on('preRender', () => {
-        const nowMs = performance.now();
         const below = belowRim();
-        if (
-          below !== wasBelow ||
-          nowMs - next.lastStepMs >= CYBER_SONAR_RENDER_INTERVAL_MS
-        ) {
+        if (below !== wasBelow) {
           // A crossing at the instant of the last step must not reuse
           // that step's level.
-          if (below !== wasBelow) levelMemo.nowMs = Number.NaN;
+          levelMemo.nowMs = Number.NaN;
           wasBelow = below;
-          stepRunning(nowMs);
+          stepRunning(performance.now(), NO_REQUEST_RENDER);
         }
       });
       // Each drawn frame, whoever asked for it, arms one step a

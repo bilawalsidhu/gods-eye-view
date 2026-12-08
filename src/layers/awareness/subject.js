@@ -269,7 +269,9 @@ export function createSubject({ state: layerState, services, parts }) {
           presence:
             contactPresent === false
               ? SUBJECT_PRESENCE.MISSING
-              : SUBJECT_PRESENCE.LIVE,
+              : contactPresent === true
+                ? SUBJECT_PRESENCE.LIVE
+                : SUBJECT_PRESENCE.UNCHECKED,
         };
       }
       const followed = followedOf(layerState.viewer);
