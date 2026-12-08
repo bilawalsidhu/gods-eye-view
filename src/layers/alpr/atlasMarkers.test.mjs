@@ -6,7 +6,8 @@ import {
   alprMarkers,
   createAlprMarkerSet,
 } from './markerState.js';
-import { hexRgbTriple, paintDirectionWedge } from './visuals.js';
+import { hexRgbTriple, paintDirectionWedge, wedgeStyleFor } from './visuals.js';
+import { atlasUpAxis } from '../../data/atlasMarkers.js';
 import { stemScreenAngle } from './overlay.js';
 import { fromDegrees } from '../../geo/index.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -133,6 +134,8 @@ test('atlas ALPR markers keep the classic artwork without GPU icon extras (WebGL
   assert.equal(markers.atlasAccents, null);
   assert.equal(markers.atlasSprite(false), null);
   assert.equal(markers.setAtlasView('full', false), false);
+  // City dots and the legend share the gate: both classic on WebGL 1.
+  assert.equal(markers.atlasCityIcon, null);
 });
 
 test('without an atlas presentation ALPR markers keep the classic artwork', () => {
@@ -154,17 +157,23 @@ test('stemScreenAngle follows the projected vertical and wedges take the accent'
   assert.ok(Math.abs(at(120, 200) - Math.PI / 2) < 1e-9);
   assert.ok(Math.abs(at(120, 180) - Math.PI / 4) < 1e-9);
   assert.equal(at(100, 200), 0);
-  // The probe point is reused, not allocated per paint.
+  // The probe point and its projection are reused, not allocated per paint.
   const seen = new Set();
+  const outs = new Set();
   const query = {
-    project: (p) => {
+    project: (p, out) => {
       seen.add(p);
-      return { x: 100, y: 180 };
+      outs.add(out);
+      out.x = 100;
+      out.y = 180;
+      return out;
     },
   };
-  stemScreenAngle(query, anchor, origin, record);
-  stemScreenAngle(query, anchor, origin, record);
+  stemScreenAngle(query, anchor, origin, record, 3_000);
+  stemScreenAngle(query, anchor, origin, record, 3_000);
   assert.equal(seen.size, 1);
+  assert.equal(outs.size, 1);
+  assert.ok([...outs][0], 'written into a scratch point');
   assert.equal(hexRgbTriple('#ff5f87'), '255, 95, 135');
   assert.equal(hexRgbTriple('nope'), null);
   const styles = [];
@@ -185,4 +194,40 @@ test('stemScreenAngle follows the projected vertical and wedges take the accent'
   paintDirectionWedge(ctx, origin, origin, origin, false, '255, 95, 135');
   assert.ok(styles.some((color) => color.includes('255, 95, 135')));
   assert.ok(!styles.some((color) => color.includes('82, 212, 255')));
+});
+
+test('a rolled, off-centre stem keeps its exact lean at the canvas handoff', () => {
+  // A view where 20 m up the vertical projects to only 0.099 px, along a 45
+  // degree diagonal (rolled, off centre): the probe scales with distance, so
+  // the canvas turns the badge as the GPU shader does, not by 0.
+  const record = { latitude: 35.1, longitude: -89.85 };
+  const anchor = fromDegrees(record.longitude, record.latitude, 0);
+  const up = atlasUpAxis(record.longitude, record.latitude);
+  const origin = { x: 400, y: 300 };
+  const pxPerMetre = 0.099 / 20;
+  const query = {
+    project: (p, out = {}) => {
+      const along =
+        (p.x - anchor.x) * up.x +
+        (p.y - anchor.y) * up.y +
+        (p.z - anchor.z) * up.z;
+      const d = (along * pxPerMetre) / Math.SQRT2;
+      out.x = origin.x + d;
+      out.y = origin.y - d;
+      return out;
+    },
+  };
+  for (const distanceM of [0, 600, 3_900]) {
+    const angle = stemScreenAngle(query, anchor, origin, record, distanceM);
+    assert.ok(Math.abs(angle - Math.PI / 4) < 1e-9, `${distanceM} m: ${angle}`);
+  }
+  // Wedge colour strings are built once per colour and selection.
+  assert.equal(
+    wedgeStyleFor('255, 95, 135', false),
+    wedgeStyleFor('255, 95, 135', false),
+  );
+  assert.notEqual(
+    wedgeStyleFor('255, 95, 135', true),
+    wedgeStyleFor('255, 95, 135', false),
+  );
 });

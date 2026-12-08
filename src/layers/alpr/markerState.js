@@ -377,11 +377,12 @@ export function createAlprMarkerSet({ atlas = null } = {}) {
       return gpuLod && sprites ? sprites : null;
     },
     /**
-     * The flat atlas city-coverage dot image (null without an atlas
-     * presentation): drawn on any renderer, it needs no icon extras.
+     * The flat atlas city-coverage dot image, behind the same gate as every
+     * other atlas look and the legend (an atlas presentation with GPU icon
+     * extras): null on WebGL 1, which keeps the classic artwork and copy.
      */
     get atlasCityIcon() {
-      return sprites ? sprites.cityDot.image : null;
+      return gpuLod && sprites ? sprites.cityDot.image : null;
     },
     /**
      * Set the view's Atlas tier: its stem variant (`atlasStemVariant`) and

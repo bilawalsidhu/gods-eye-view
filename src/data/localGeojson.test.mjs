@@ -1977,3 +1977,51 @@ test('gossamer stems are a finer, fainter solid hairline that still batches', as
   const [base, tip] = stem.positions;
   assert.ok(toLonLatH(tip).height > toLonLatH(base).height);
 });
+
+test('atlasTiers: no stem and the dot above 25 km, a metro stem, a badge below 2.5 km', async (t) => {
+  const lon = -90.03;
+  const lat = 34.98;
+  const env = await createRealLocalLayerHarness({
+    features: [
+      {
+        type: 'Feature',
+        id: 'dc-1',
+        properties: { name: 'Colossus 2' },
+        geometry: { type: 'Point', coordinates: [lon, lat] },
+      },
+    ],
+    layerOptions: {
+      color: '#f2b84b',
+      markerStyle: 'badge',
+      badgeGlyph: 'datacenter',
+      stemStyle: 'gossamer',
+      atlasTiers: { metroStemPx: 30, streetStemPx: 14 },
+    },
+  });
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  // An oblique view (35 degrees below the horizon) at `heightM`.
+  const view = (heightM) => {
+    const back = heightM / Math.tan((35 * Math.PI) / 180) / 111_320;
+    env.fake.setEye(lon, lat - back, heightM);
+    env.fake.lookAt(fromDegrees(lon, lat, 0));
+    env.moveEnd.raise();
+    env.preRender.raise();
+    const [stem] = env.fake.set('stems').items.values();
+    const [pin] = env.fake.set('pins').items.values();
+    return { stem, pin };
+  };
+  const globe = view(32_000);
+  assert.equal(globe.stem.show, false, 'no stem above the metro tier');
+  assert.equal(globe.pin.imageLod, undefined, 'never the badge up there');
+  const dot = globe.pin.image;
+  const metro = view(10_000);
+  assert.equal(metro.stem.show, true, 'a metro stem');
+  assert.equal(metro.pin.image, dot, 'still the dot in the metro tier');
+  const street = view(1_500);
+  assert.equal(street.stem.show, true, 'a short street stem');
+  assert.notEqual(street.pin.image, dot, 'the badge in the street tier');
+  assert.equal(street.pin.imageLod, undefined);
+});

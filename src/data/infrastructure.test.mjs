@@ -266,6 +266,8 @@ test('consumer build includes only infrastructure code and resolves assets under
   // `./render/cesium/unbound`.
   assert.deepEqual(sources.map((id) => id.split('/').at(-1)).sort(), [
     'analystRecordLimit.js',
+    // The Atlas tier resolvers `atlasTiers` reads (pure, no imports).
+    'atlasMarkers.js',
     'color.js',
     'contextGeometry.js',
     'dispatcher.js',

@@ -388,6 +388,9 @@ export function createGpuIcons({
         can('iconTrueSize')) ||
       item.pickProxy ||
       item.imageLod ||
+      // Turned by its projected axis as the stub renderer turns it, which a
+      // billboard (its own aligned-axis angle) does not.
+      (item.rotationMode === 'axis' && can('iconTrueSize')) ||
       isViewRef(image)
     );
   }

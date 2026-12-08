@@ -8,6 +8,7 @@
     "modules": [
       "src/data/aircraftRecession.js",
       "src/data/analystRecordLimit.js",
+      "src/data/atlasMarkers.js",
       "src/data/contextGeometry.js",
       "src/data/detectionOcclusion.js",
       "src/data/geojsonPins.js",

@@ -46,6 +46,11 @@ import {
   attenuatedStemMetrics,
 } from './spatialHierarchy.js';
 import { spriteDrawOrder } from './spriteOrder.js';
+import {
+  atlasPosePitch,
+  atlasStemVariant,
+  atlasStreetTier,
+} from './atlasMarkers.js';
 import { analystRecordLimit } from './analystRecordLimit.js';
 
 const DEFAULT_LABEL_MAX = 900;
@@ -698,6 +703,7 @@ export function createLocalGeoJsonLayer(
     overlayOptions = null,
     stemConfig = null,
     stemStyle = 'solid',
+    atlasTiers = null,
     globeDotsLimit = 0,
     globeDotColor = null,
     globeDotSizePx = 3.5,
@@ -746,6 +752,15 @@ export function createLocalGeoJsonLayer(
   let _cameraMoveEndRemover = null;
   let _stemRecords = [];
   let _stemGeometryDirty = true;
+  /**
+   * `atlasTiers` (badge mode): stems and markers follow the shared Atlas eye
+   * height tiers (`data/atlasMarkers.js`) instead of camera distance alone:
+   * no stem and the dot above the 25 km metro tier, a stem that grows through
+   * the metro tier on the dot, and a short stem under the badge below 2.5 km.
+   * `{ metroStemPx, streetStemPx }` size the stems (CSS px).
+   */
+  const atlasTiered = Boolean(atlasTiers) && markerStyle === 'badge';
+  const atlasTier = { variant: null, street: false, key: '' };
   let _lastVisibilityUpdate = 0;
   let _destroyed = false;
   let _loadPromise = null;
@@ -1617,11 +1632,35 @@ export function createLocalGeoJsonLayer(
               if (probe.recompute) _stemGeometryDirty = true;
             }
 
+            // A changed Atlas tier redraws every stem and marker once.
+            let tierChanged = false;
+            if (atlasTiered) {
+              const variant = atlasStemVariant(
+                pose.height,
+                atlasPosePitch(pose),
+                atlasTier.variant,
+              );
+              const street = atlasStreetTier(pose.height, atlasTier.street);
+              const key = `${variant}:${street}`;
+              if (key !== atlasTier.key) {
+                atlasTier.variant = variant;
+                atlasTier.street = street;
+                atlasTier.key = key;
+                tierChanged = true;
+                _stemGeometryDirty = true;
+                for (const record of _stemRecords) record.atlasStreet = street;
+              }
+            }
+            const effectiveStemConfig = atlasTiered
+              ? atlasTierStemConfig(atlasTier, atlasTiers)
+              : stemConfig;
             const visibleOverlayRecords = [];
             const refreshStemGeometry = _stemGeometryDirty;
             // What this walk changes, written once at its end.
             const moved = new Set();
             const shown = new Set();
+            if (tierChanged)
+              for (const record of _stemRecords) moved.add(record);
 
             // A scene that cannot sample heights can never ground a record, so it
             // must never arm a retry (the arm would re-arm on every requested
@@ -1706,7 +1745,13 @@ export function createLocalGeoJsonLayer(
               );
               if (refreshStemGeometry || terrainFloorChanged) {
                 if (
-                  updateLocalStemGeometry(sizing, record, now, null, stemConfig)
+                  updateLocalStemGeometry(
+                    sizing,
+                    record,
+                    now,
+                    null,
+                    effectiveStemConfig,
+                  )
                 )
                   moved.add(record);
               } else if (
@@ -1720,7 +1765,13 @@ export function createLocalGeoJsonLayer(
                 if (
                   away < GROUND_SAMPLE_MAX_DISTANCE_M &&
                   sampleLocalGroundHeight(sizing, record, now) &&
-                  updateLocalStemGeometry(sizing, record, now, away, stemConfig)
+                  updateLocalStemGeometry(
+                    sizing,
+                    record,
+                    now,
+                    away,
+                    effectiveStemConfig,
+                  )
                 )
                   moved.add(record);
               }
@@ -2052,11 +2103,19 @@ const pinItem = (record) => ({
 const badgeMarkerItem = (record) => ({
   id: record.id,
   pos: copy(record.tip),
-  image: record.badgeDot,
-  imageLod: {
-    near: record.badgeIcon,
-    switchPx: SPATIAL_FACILITY_LOD_SWITCH_PX,
-  },
+  // On the Atlas tiers the badge shows in the street tier only, else the dot.
+  ...(record.atlasStreet === undefined
+    ? {
+        image: record.badgeDot,
+        imageLod: {
+          near: record.badgeIcon,
+          switchPx: SPATIAL_FACILITY_LOD_SWITCH_PX,
+        },
+      }
+    : {
+        image: record.atlasStreet ? record.badgeIcon : record.badgeDot,
+        imageLod: undefined,
+      }),
   size: [SPATIAL_FACILITY_MARKER_SIZE_PX, SPATIAL_FACILITY_MARKER_SIZE_PX],
   scale: 1,
   scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
@@ -2065,6 +2124,48 @@ const badgeMarkerItem = (record) => ({
   meta: record.carrier,
   show: record.visible && !record.staggerHidden,
 });
+
+/** How much of the metro stem each Atlas stem variant draws. */
+const ATLAS_STEM_FRACTION = Object.freeze({
+  none: 0,
+  rise: 0.35,
+  short: 0.65,
+  full: 1,
+});
+const ATLAS_FLUSH_STEM = Object.freeze({ streetFlushM: Infinity });
+const atlasStemConfigs = new Map();
+
+/**
+ * The stem curve (`attenuatedStemPx` config) an Atlas tier draws: flush above
+ * the metro tier and straight down, a constant height through the metro tier
+ * by its stem variant, and a short constant stem in the street tier.
+ * @param {{variant: string, street: boolean}} tier The view's Atlas tier.
+ * @param {{metroStemPx?: number, streetStemPx?: number}|true} options Sizes.
+ * @returns {object} A frozen stem config.
+ */
+function atlasTierStemConfig(tier, options) {
+  const fraction = ATLAS_STEM_FRACTION[tier.variant] ?? 0;
+  if (!fraction) return ATLAS_FLUSH_STEM;
+  const metroPx = Number.isFinite(options?.metroStemPx)
+    ? options.metroStemPx
+    : 30;
+  const streetPx = Number.isFinite(options?.streetStemPx)
+    ? options.streetStemPx
+    : 14;
+  const px = tier.street ? streetPx : metroPx * fraction;
+  let config = atlasStemConfigs.get(px);
+  if (!config) {
+    config = Object.freeze({
+      streetFlushM: 0,
+      cityRiseEndM: 0,
+      cityPlateauEndM: Infinity,
+      orbitFlushM: Infinity,
+      cityPeakPx: px,
+    });
+    atlasStemConfigs.set(px, config);
+  }
+  return config;
+}
 
 /** A record's distance-attenuated stem, hidden when flush at orbit or street zoom. */
 const stemItem = (record) => ({

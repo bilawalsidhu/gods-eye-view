@@ -5,8 +5,8 @@ import { INFRASTRUCTURE_DATA_URLS } from '../sources/infrastructureData.js';
  * Create fresh datacenter and dam layers without starting or loading them.
  * Open Core defaults to neutral pin markers and standard tactical cards while
  * exposing clean presentation hooks (`markerStyle`, `badgeGlyph`, `cardStyle`,
- * `stemConfig`, `stemStyle: 'solid' | 'gossamer'`) for commercial/hosted
- * products to supply custom styling.
+ * `stemConfig`, `stemStyle: 'solid' | 'gossamer'`, `atlasTiers`) for
+ * commercial/hosted products to supply custom styling.
  *
  * @param {object} services Caller-owned context, overlay and render operations.
  * @param {object} [presentation] Optional per-layer visual overrides (e.g.
@@ -37,6 +37,7 @@ export function createInfrastructureLayers(services, presentation = {}) {
       overlayOptions: dcStyle.overlayOptions ?? null,
       stemConfig: dcStyle.stemConfig ?? null,
       stemStyle: dcStyle.stemStyle ?? 'solid',
+      atlasTiers: dcStyle.atlasTiers ?? null,
       globeDotsLimit: dcStyle.globeDotsLimit ?? 0,
       globeDotColor: dcStyle.globeDotColor ?? null,
       globeDotSizePx: dcStyle.globeDotSizePx ?? 3.5,
@@ -65,6 +66,7 @@ export function createInfrastructureLayers(services, presentation = {}) {
       overlayOptions: damStyle.overlayOptions ?? null,
       stemConfig: damStyle.stemConfig ?? null,
       stemStyle: damStyle.stemStyle ?? 'solid',
+      atlasTiers: damStyle.atlasTiers ?? null,
       globeDotsLimit: damStyle.globeDotsLimit ?? 0,
       globeDotColor: damStyle.globeDotColor ?? null,
       globeDotSizePx: damStyle.globeDotSizePx ?? 3.5,

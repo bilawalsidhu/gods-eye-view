@@ -84,6 +84,24 @@ test('a moving item takes its icon set onto the GPU, in its billboards’ place'
   assert.equal(scene.added.length, 0, 'disposed: gone from the scene');
 });
 
+test('an axis-turned still icon goes onto the GPU, which turns it by its projected axis', () => {
+  const { scene, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:axis' });
+  set.set([
+    icon('a', {
+      anchor: 'center',
+      rotationMode: 'axis',
+      alignedAxis: { x: 0, y: 0, z: 1 },
+    }),
+  ]);
+  assert.equal(scene.added.length, 1, 'one host');
+  assert.ok(
+    scene.added[0] instanceof IconSetPrimitive,
+    'not a billboard, whose own aligned-axis angle differs',
+  );
+  set.dispose();
+});
+
 test('segments draw where the contract’s motion puts them, on the scene clock', () => {
   const { part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:motion', motionClock: { kind: 'scene' } });

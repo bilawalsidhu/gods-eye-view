@@ -39,12 +39,22 @@ import {
 const MAX_DEPTH_DIST_SQ = DEPTH_SAMPLE_MAX_DISTANCE_M ** 2;
 const MAX_OVERLAY_DIST_SQ = OVERLAY_WEDGE_MAX_DISTANCE_M ** 2;
 const FRUSTUM_PAD_PX = 60;
-/** Metres up the local vertical projected to find a stem's screen lean. */
+/**
+ * How far up the local vertical (m) a stem's lean is measured to: at least
+ * `STEM_PROBE_M`, and a fraction of the eye distance, so the probe projects
+ * to many pixels even off centre in a rolled view (a fixed 20 m probe could
+ * project under a pixel and fall into the dead zone).
+ */
 const STEM_PROBE_M = 20;
+const STEM_PROBE_FRACTION = 0.05;
+/** Projected leans shorter than this (px) count as straight down. */
+const STEM_DEAD_ZONE_PX = 1e-3;
 /** Each record's local vertical, computed once. */
 const upAxes = new WeakMap();
 /** The point up the vertical a lean is measured to, reused by every paint. */
 const probe = { x: 0, y: 0, z: 0 };
+/** Its projection, written in place by every paint. */
+const probeTip = { x: 0, y: 0 };
 
 /**
  * The screen rotation (radians, clockwise) that stands a stemmed sprite,
@@ -55,22 +65,27 @@ const probe = { x: 0, y: 0, z: 0 };
  * @param {{x: number, y: number, z: number}} anchor Ground anchor, ECEF.
  * @param {{x: number, y: number}} origin `anchor` on screen.
  * @param {{latitude: number, longitude: number}} record The camera.
+ * @param {number} [distanceM] Eye-to-anchor distance (m), scaling the probe.
  * @returns {number} Rotation (radians).
  */
-export function stemScreenAngle(query, anchor, origin, record) {
+export function stemScreenAngle(query, anchor, origin, record, distanceM = 0) {
   let up = upAxes.get(record);
   if (!up) {
     up = atlasUpAxis(record.longitude, record.latitude);
     upAxes.set(record, up);
   }
-  probe.x = anchor.x + up.x * STEM_PROBE_M;
-  probe.y = anchor.y + up.y * STEM_PROBE_M;
-  probe.z = anchor.z + up.z * STEM_PROBE_M;
-  const tip = query.project(probe);
+  const reach = Math.max(
+    STEM_PROBE_M,
+    Number.isFinite(distanceM) ? distanceM * STEM_PROBE_FRACTION : 0,
+  );
+  probe.x = anchor.x + up.x * reach;
+  probe.y = anchor.y + up.y * reach;
+  probe.z = anchor.z + up.z * reach;
+  const tip = query.project(probe, probeTip);
   if (!tip) return 0;
   const dx = tip.x - origin.x;
   const dy = tip.y - origin.y;
-  if (dx * dx + dy * dy < 0.25) return 0;
+  if (dx * dx + dy * dy < STEM_DEAD_ZONE_PX * STEM_DEAD_ZONE_PX) return 0;
   return Math.atan2(dx, -dy);
 }
 
@@ -196,6 +211,10 @@ export function createAlprOverlay({
   /** Painted entries reused across paints, and the list they are painted from. */
   const paintPool = [];
   const paintedList = [];
+  /** Screen points written in place by every paint: a cull check, wedge corners. */
+  const cullPoint = { x: 0, y: 0 };
+  const wedgeLeft = { x: 0, y: 0 };
+  const wedgeRight = { x: 0, y: 0 };
   /** Atlas badge images by SVG, loaded once each. */
   const atlasImages = new Map();
   /** The loaded image of an atlas sprite, or null until it loads. */
@@ -313,12 +332,13 @@ export function createAlprOverlay({
   /**
    * Project `position` and reject points behind the horizon, behind the eye,
    * or outside the padded viewport rect. Uses `query.project` so off-centre
-   * and orthographic frustums stay exact.
+   * and orthographic frustums stay exact; with `out` the screen point is
+   * written into it, so a paint allocates nothing.
    */
-  function projectInFrustum(position, query, occluder, width, height) {
+  function projectInFrustum(position, query, occluder, width, height, out) {
     if (occluder && !occluder.isPointVisible(position)) return null;
     if (!query) return null;
-    const screen = query.project(position);
+    const screen = query.project(position, out);
     if (!screen || !Number.isFinite(screen.x) || !Number.isFinite(screen.y))
       return null;
     if (
@@ -755,7 +775,9 @@ export function createAlprOverlay({
       const markerState = alprMarkers.read(carrier);
       const hasAnchor = Boolean(markerState?.canvasPosition);
       if (!hasAnchor) {
-        if (!projectInFrustum(approx, query, occluder, width, height)) {
+        if (
+          !projectInFrustum(approx, query, occluder, width, height, cullPoint)
+        ) {
           if (markerState?.canvasOwned) setShown(carrier, false);
           continue;
         }
@@ -772,7 +794,17 @@ export function createAlprOverlay({
         nativeVisible(carrier, true);
         continue;
       }
-      const origin = projectInFrustum(anchor, query, occluder, width, height);
+      // Each paint entry keeps its own origin point, reused paint to paint.
+      let entry = paintPool[painted.length];
+      if (!entry) paintPool.push((entry = { originPoint: { x: 0, y: 0 } }));
+      const origin = projectInFrustum(
+        anchor,
+        query,
+        occluder,
+        width,
+        height,
+        entry.originPoint,
+      );
       if (!origin) {
         canvasOwned(carrier, true);
         setShown(carrier, false);
@@ -797,8 +829,8 @@ export function createAlprOverlay({
       const wedgeAlpha = wedgeDistanceAlpha(distM);
       const wedge = alprMarkers.read(carrier)?.wedge;
       if (wedge && wedgeAlpha > 0.005) {
-        const left = query.project(wedge[1]);
-        const right = query.project(wedge[2]);
+        const left = query.project(wedge[1], wedgeLeft);
+        const right = query.project(wedge[2], wedgeRight);
         if (left && right) {
           ctx.save();
           ctx.globalAlpha *= alpha * wedgeAlpha;
@@ -806,15 +838,13 @@ export function createAlprOverlay({
           ctx.restore();
         }
       }
-      let entry = paintPool[painted.length];
-      if (!entry) paintPool.push((entry = {}));
       entry.record = record;
       entry.origin = origin;
       entry.selected = selected;
       entry.image = image;
       entry.sprite = sprite;
       entry.angle = sprite?.stemUnits
-        ? stemScreenAngle(query, anchor, origin, record)
+        ? stemScreenAngle(query, anchor, origin, record, distM)
         : 0;
       entry.alpha = alpha;
       entry.scale = markerScale(distM);

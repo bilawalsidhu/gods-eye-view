@@ -485,7 +485,7 @@ test('badge presentation uses unified circular dark-glass badges and gates ambie
   h.lifecycle.destroy(h.state.viewer);
 });
 
-test('atlas badges stand on stems along the vertical in metro and street views only', (t) => {
+test('atlas installations follow the shared tiers: dot, stemmed dot, stemmed badge', (t) => {
   const h = setup(t, {
     capabilities: ['iconTrueSize'],
     presentation: {
@@ -509,30 +509,53 @@ test('atlas badges stand on stems along the vertical in metro and street views o
     [...h.draw.sets.values()]
       .find((s) => s.kind === 'icons')
       .items.get(namedPointId('osm:airfield:1'));
-  // Above the 25 km metro tier: the dot-to-badge LOD, no stem.
-  h.camera.positionCartographic = { height: 1_000_000 };
+  const isBadge = (it) => it.image.svg.includes('fill="#0a0e12"');
   h.camera.pitch = -0.6;
+  // 32 km (above the 25 km metro tier): the rimless dot, no stem, and never
+  // the badge however near the site.
+  h.camera.positionCartographic = { height: 32_000 };
   h.markers.sync(records);
   assert.equal(item().rotationMode, undefined);
-  assert.ok(item().imageLod);
-  // A metro view: the amber badge with its airfield glyph on a stem.
+  assert.equal(item().imageLod, undefined);
+  assert.ok(!isBadge(item()));
+  assert.ok(item().image.svg.includes('#f2b84b'));
+  // 10 km (metro tier): the dot on a stem along the local vertical.
   h.camera.positionCartographic = { height: 10_000 };
   h.camera.moveEnd.raiseEvent();
   const metro = item();
   assert.equal(metro.rotationMode, 'axis');
   assert.equal(metro.anchor, 'center');
-  assert.equal(metro.imageLod, undefined);
-  assert.ok(metro.image.svg.includes('stroke="#f2b84b"'));
+  assert.ok(!isBadge(metro));
   assert.ok(metro.image.svg.includes('<linearGradient'), 'a stem');
   assert.ok(metro.size[1] > metro.size[0] * 3);
-  // Street level: a shorter stem.
+  // 1.5 km (street tier): the tactical badge on a short stem.
   h.camera.positionCartographic = { height: 1_500 };
   h.camera.moveEnd.raiseEvent();
-  assert.ok(item().size[1] < metro.size[1]);
-  // Back above the tier: the turn is cleared.
-  h.camera.positionCartographic = { height: 1_000_000 };
+  const street = item();
+  assert.ok(isBadge(street));
+  assert.ok(street.image.svg.includes('stroke="#f2b84b"'));
+  assert.equal(street.rotationMode, 'axis');
+  assert.ok(street.size[1] < metro.size[1]);
+  // Back above the tier: the dot, its turn cleared.
+  h.camera.positionCartographic = { height: 32_000 };
   h.camera.moveEnd.raiseEvent();
   assert.equal(item().rotationMode, undefined);
+  assert.ok(!isBadge(item()));
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('atlas installations enabled straight into the metro tier draw stems at once', (t) => {
+  const h = setup(t, {
+    capabilities: ['iconTrueSize'],
+    presentation: { markerStyle: 'badge', atlas: true },
+  });
+  // No camera move after the first sync: the first write must be stemmed.
+  h.camera.positionCartographic = { height: 10_000 };
+  h.camera.pitch = -0.6;
+  h.markers.sync([{ ...h.records[0], class: 'airfield' }]);
+  const set = [...h.draw.sets.values()].find((s) => s.kind === 'icons');
+  const [first] = set.items.values();
+  assert.equal(first.rotationMode, 'axis');
   h.lifecycle.destroy(h.state.viewer);
 });
 
