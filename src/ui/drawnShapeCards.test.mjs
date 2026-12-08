@@ -68,7 +68,7 @@ test('a drawn area is a place at its centre that leads with its area, perimeter 
   assert.equal(factValue(fact('extent')), '1.4 km wide, 1.1 km north to south');
 });
 
-test('a drawn line leads with its length; a pin has no card of its own', () => {
+test('a drawn line leads with its length; a pin is a place that leads with its centre', () => {
   const [line] = rowsOf([ROAD]);
   const card = describePlace(drawnPlaceIdentity(line));
   assert.equal(card.icon, 'timeline');
@@ -91,7 +91,22 @@ test('a drawn line leads with its length; a pin has no card of its own', () => {
       anchor: { lat: 1, lon: 2 },
     },
   ]);
-  assert.equal(drawnPlaceIdentity(pin), null);
+  const identity = drawnPlaceIdentity(pin);
+  assert.equal(identity.id, 'drawn:p');
+  const spot = describePlace(identity);
+  assert.equal(spot.icon, 'location_on');
+  assert.equal(spot.title, 'Camp');
+  assert.deepEqual([spot.lat, spot.lon], [1, 2]);
+  assert.deepEqual(spot.headline, ['centre']);
+  assert.deepEqual(
+    spot.facts.map((f) => f.field),
+    ['centre'],
+    'no size, points or extent',
+  );
+  const [nowhere] = rowsOf([
+    { id: 'q', type: 'pin', manual: true, anchor: { lat: 95, lon: 2 } },
+  ]);
+  assert.equal(drawnPlaceIdentity(nowhere), null, 'a pin off the globe');
 });
 
 function setup(t, { active = true, marks = [] } = {}) {
