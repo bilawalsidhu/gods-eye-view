@@ -76,7 +76,8 @@
       "src/render/rendererOf.js",
       "src/sources/infrastructureData.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/data/spatialHierarchy.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3173,7 +3174,11 @@
       "src/data/aircraftClass.js",
       "src/data/aircraftLayerIds.js",
       "src/data/aircraftCountry.js",
-      "src/data/vesselTypes.js"
+      "src/data/vesselTypes.js",
+      "src/data/geojsonPins.js",
+      "src/data/localGeojsonLod.js",
+      "src/data/spatialHierarchy.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium"]
   },
@@ -3623,6 +3628,7 @@
       "src/data/detectionOcclusion.js",
       "src/data/entityRecords.js",
       "src/data/followed.js",
+      "src/data/geojsonPins.js",
       "src/data/iconAtlas.js",
       "src/data/iconSegment.js",
       "src/data/iconSet.js",
@@ -3639,6 +3645,7 @@
       "src/data/retryableLoad.js",
       "src/data/scenePick.js",
       "src/data/sentenceCase.js",
+      "src/data/spatialHierarchy.js",
       "src/data/spriteOrder.js",
       "src/data/tileBudget.js",
       "src/data/tomtomTiles.js",
@@ -4168,7 +4175,8 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/data/geojsonPins.js"
     ],
     "external": ["hls.js", "cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -6520,7 +6528,8 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/data/spatialHierarchy.js"
     ],
     "external": [
       "hls.js",
@@ -7486,7 +7495,8 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/data/spatialHierarchy.js"
     ],
     "external": [
       "hls.js",
@@ -8743,7 +8753,8 @@
       "src/sources/transitHistory.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/time/worldClock.js"
+      "src/time/worldClock.js",
+      "src/data/spatialHierarchy.js"
     ],
     "external": ["cesium", "egm96-universal", "pbf", "kdbush"]
   },

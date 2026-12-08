@@ -46,33 +46,36 @@ const createLocalGeoJsonLayer = (options) =>
 async function createRealLocalLayerHarness({
   sampleHeightSupported = false,
   sampleHeight = () => null,
+  features = null,
+  layerOptions = null,
 } = {}) {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
   const hostCalls = [];
+  const defaultFeature = {
+    type: 'Feature',
+    id: 'real-dam',
+    properties: {
+      name: 'Runtime Dam',
+      tags: { associated_river: 'Test River' },
+    },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [-97.7, 30.2],
+          [-97.69, 30.2],
+          [-97.69, 30.21],
+          [-97.7, 30.2],
+        ],
+      ],
+    },
+  };
   globalThis.fetch = async () => ({
     ok: true,
     status: 200,
     text: async () =>
-      JSON.stringify({
-        type: 'Feature',
-        id: 'real-dam',
-        properties: {
-          name: 'Runtime Dam',
-          tags: { associated_river: 'Test River' },
-        },
-        geometry: {
-          type: 'Polygon',
-          coordinates: [
-            [
-              [-97.7, 30.2],
-              [-97.69, 30.2],
-              [-97.69, 30.21],
-              [-97.7, 30.2],
-            ],
-          ],
-        },
-      }),
+      (features ?? [defaultFeature]).map((f) => JSON.stringify(f)).join('\n'),
   });
   globalThis.window = { dispatchEvent() {} };
   const overlayHost = {
@@ -97,6 +100,7 @@ async function createRealLocalLayerHarness({
       onClick: () => () => {},
       suspendCamera: () => () => {},
     }),
+    ...(layerOptions || {}),
   });
   try {
     await layer.enable(viewer);
@@ -213,6 +217,41 @@ test('local infrastructure entries satisfy the shared presentation contract', ()
   assert.equal(entry.edgeFade, 'keyhole');
   assert.equal(entry.horizonCull, true);
   assert.equal(entry.terrainOcclusion, false);
+});
+
+test('local infrastructure entries support single-line surface-marker glass overlay overrides', () => {
+  const position = fromDegrees(-122.4, 37.79, 50);
+  const entry = createLocalInfrastructureOverlayEntry({
+    id: 'dc-sf-1',
+    layerId: 'local-datacenters',
+    position,
+    properties: { tags: { name: '360 Spear Street', operator: 'Digital Realty' } },
+    priority: 1200,
+    accent: '#c9a36a',
+    cardStyle: 'glass',
+    overlayOptions: {
+      variant: 'label',
+      paintLane: 'surface-marker',
+      maxDistance: 90_000,
+      altitudeFadeStart: 38_000,
+      altitudeFadeEnd: 65_000,
+      minAnchorSeparationPx: 116,
+      gapPx: 20,
+      leaderOffsetPx: 13,
+      includeDetails: false,
+    },
+  });
+  assert.equal(entry.variant, 'label');
+  assert.equal(entry.paintLane, 'surface-marker');
+  assert.equal(entry.collisionGroup, 'ambient-label');
+  assert.deepEqual(entry.details, []);
+  assert.equal(entry.maxDistance, 90_000);
+  assert.equal(entry.altitudeFadeStart, 38_000);
+  assert.equal(entry.altitudeFadeEnd, 65_000);
+  assert.equal(entry.minAnchorSeparationPx, 116);
+  assert.equal(entry.gapPx, 20);
+  assert.equal(entry.leaderOffsetPx, 13);
+  assert.equal(entry.zIndex, 5);
 });
 
 test('shipped local cohorts keep one grid winner plus bounded surplus contenders', () => {
@@ -483,28 +522,175 @@ test('a real enabled local layer has no native label graphics at runtime', async
   env.cleanup();
 });
 
-for (const [heightM, minStemM, maxStemM] of [
-  [500, 45, 90],
-  [10000, 1100, 1400],
-]) {
-  test(`local infrastructure keeps stems proportional at ${heightM} m`, async (t) => {
-    const env = await createRealLocalLayerHarness();
-    t.after(() => {
-      env.layer.destroy(env.viewer);
-      env.cleanup();
-    });
-    const base = toLonLatH(targetPositionOf(env));
+test('local infrastructure attenuates stems flush at street & orbit zoom and lifts proportionally at city/regional zoom', async (t) => {
+  const env = await createRealLocalLayerHarness();
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  const base = toLonLatH(targetPositionOf(env));
+  const measureStem = (heightM) => {
     env.fake.setEye(base.lon, base.lat, heightM);
+    env.moveEnd.raise();
     env.preRender.raise();
     const [stem] = env.fake.set('stems').items.values();
     const [from, to] = stem.positions;
-    const stemM = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
-    assert.ok(
-      stemM >= minStemM && stemM <= maxStemM,
-      `a ${heightM} m close-up must not inherit a globe-sized stem: ${stemM.toFixed(1)} m`,
-    );
+    return {
+      stemM: Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z),
+      show: stem.show,
+    };
+  };
+
+  // Street zoom (<= 12 km): stem is 0 px flush and hidden.
+  const street = measureStem(8_000);
+  assert.equal(street.stemM, 0, 'street zoom stem must sit flush on anchor');
+  assert.equal(street.show, false, 'flush street stem hides zero-length line');
+
+  // City plateau (25 km): smooth attenuated stem (~1,000 m, never a 65 px spike).
+  const city = measureStem(25_000);
+  assert.ok(
+    city.stemM >= 600 && city.stemM <= 1_800,
+    `city zoom stem should be gracefully attenuated: ${city.stemM.toFixed(1)} m`,
+  );
+  assert.equal(city.show, true);
+
+  // Far orbit (5,000 km >= 2,200 km): stem is 0 px flush and hidden.
+  const orbit = measureStem(5_000_000);
+  assert.equal(orbit.stemM, 0, 'orbit zoom stem must sit flush on globe');
+  assert.equal(orbit.show, false, 'flush orbit stem hides zero-length line');
+});
+
+test('badge mode decouples globe-dot breadth above 1,500 km and staggers colliding adjacent badges strictly world-vertically', async (t) => {
+  const features = [
+    {
+      type: 'Feature',
+      id: 'dc-1',
+      properties: { name: '360 Spear' },
+      geometry: { type: 'Point', coordinates: [-122.391, 37.79] },
+    },
+    {
+      type: 'Feature',
+      id: 'dc-2',
+      properties: { name: '365 Main' },
+      geometry: { type: 'Point', coordinates: [-122.3911, 37.79] },
+    },
+    {
+      type: 'Feature',
+      id: 'dc-3',
+      properties: { name: '370 Main' },
+      geometry: { type: 'Point', coordinates: [-122.3912, 37.79] },
+    },
+    {
+      type: 'Feature',
+      id: 'dc-4',
+      properties: { name: '375 Main' },
+      geometry: { type: 'Point', coordinates: [-122.3913, 37.79] },
+    },
+  ];
+  let obliqueProjection = true;
+  const env = await createRealLocalLayerHarness({
+    features,
+    layerOptions: {
+      markerStyle: 'badge',
+      badgeGlyph: 'datacenter',
+      globeDotsLimit: Number.POSITIVE_INFINITY,
+      globeDotColor: '#ffc857',
+      globeDotMinHeightM: 1_500_000,
+      // Oblique view lifts higher geodetic altitudes upward on screen; nadir
+      // collapses all altitudes onto the same pixel.
+      projectToWindow: (_viewer, pos) => {
+        if (!obliqueProjection) return { x: 400, y: 300 };
+        const ll = toLonLatH(pos);
+        return { x: 400, y: 300 - ll.height * 0.04 };
+      },
+    },
   });
-}
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+
+  // Orbit (2,500 km > 1,500 km): all 4 features glow in globeDots while pins/stems hide.
+  env.fake.setEye(-122.391, 37.79, 2_500_000);
+  env.moveEnd.raise();
+  env.preRender.raise();
+  const globeDots = env.fake.set('globe-dots');
+  assert.equal(globeDots.show, true);
+  assert.equal(globeDots.items.size, 4);
+  assert.equal(env.fake.set('pins').show, false);
+  assert.equal(env.fake.set('stems').show, false);
+
+  // City zoom (25 km < 220 km, oblique): globeDots hide, badges & vertical stagger engage.
+  env.fake.setEye(-122.391, 37.79, 25_000);
+  env.moveEnd.raise();
+  env.preRender.raise();
+  assert.equal(globeDots.show, false);
+  assert.equal(env.fake.set('pins').show, true);
+  assert.equal(env.fake.set('stems').show, true);
+
+  const stems = [...env.fake.set('stems').items.values()];
+  const pins = [...env.fake.set('pins').items.values()];
+  const shownPins = pins.filter((p) => p.show);
+  const hiddenPins = pins.filter((p) => !p.show);
+  assert.equal(
+    shownPins.length,
+    3,
+    'at most 3 vertical stagger tiers draw at one screen pixel in oblique view',
+  );
+  assert.equal(
+    hiddenPins.length,
+    1,
+    '4th colliding badge is suppressed cleanly',
+  );
+
+  // Every shown stem's base and tip share the EXACT same geodetic (lon, lat) — ZERO diagonal tilt!
+  const heights = [];
+  for (const pin of shownPins) {
+    const stem = stems.find((s) => s.id === pin.id);
+    const [from, to] = stem.positions;
+    const baseLl = toLonLatH(from);
+    const tipLl = toLonLatH(to);
+    assert.ok(
+      Math.abs(baseLl.lon - tipLl.lon) < 1e-7 &&
+        Math.abs(baseLl.lat - tipLl.lat) < 1e-7,
+      `stem ${pin.id} must stay strictly world-vertical (no lateral tilt)`,
+    );
+    heights.push(tipLl.height);
+  }
+  heights.sort((a, b) => a - b);
+  assert.ok(
+    heights[1] > heights[0] + 100 && heights[2] > heights[1] + 100,
+    `staggered tiers must rise strictly vertically: ${heights.map((h) => h.toFixed(0)).join(', ')}`,
+  );
+
+  // Straight-down nadir view: raising altitude still projects onto (400, 300),
+  // so only the highest-priority badge stays visible (zero overlapping stack).
+  obliqueProjection = false;
+  env.moveEnd.raise();
+  env.preRender.raise();
+  const nadirShown = [...env.fake.set('pins').items.values()].filter(
+    (p) => p.show,
+  );
+  assert.equal(
+    nadirShown.length,
+    1,
+    'nadir view suppresses colliding lower-priority badges instead of stacking them',
+  );
+
+  // Regional micro-dot altitude (400 km > 220 km): stagger disengages cleanly so
+  // tiny micro-dots are never needlessly lifted or hidden.
+  env.fake.setEye(-122.391, 37.79, 400_000);
+  env.moveEnd.raise();
+  env.preRender.raise();
+  const regionalShown = [...env.fake.set('pins').items.values()].filter(
+    (p) => p.show,
+  );
+  assert.equal(
+    regionalShown.length,
+    4,
+    'above badge band, stagger clears so micro-dots remain visible',
+  );
+});
 
 test('local infrastructure draws through the renderer, with no per-frame geometry callbacks', () => {
   const source = readFileSync(
@@ -1531,10 +1717,12 @@ async function createMultiFeatureLodHarness({
     setCameraHeight: setPos,
     /** The stems drawn, by item. */
     stems: () => [...fake.set('stems').items.values()],
+    /** The tip markers drawn, by item (remain shown when orbit stems sit flush). */
+    markers: () => [...fake.set('dots').items.values()],
     shownIds() {
-      return this.stems()
-        .filter((stem) => stem.show !== false)
-        .map((stem) => stem.id);
+      return this.markers()
+        .filter((marker) => marker.show !== false)
+        .map((marker) => marker.id);
     },
     shownCount() {
       return this.shownIds().length;

@@ -85,7 +85,14 @@ const chipClass = (chip) =>
           ><span
             class="data-toggle-chip-swatch"
             aria-hidden="true"
-            :style="{ background: chip.swatch }"
+            :style="
+              chip.swatchHollow
+                ? {
+                    background: 'transparent',
+                    boxShadow: `inset 0 0 0 1.5px ${chip.swatch}`,
+                  }
+                : { background: chip.swatch }
+            "
           ></span
           ><span>{{ chip.label }}</span
           ><template v-if="chip.countText"
