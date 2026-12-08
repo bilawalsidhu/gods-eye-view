@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { msg } from '../../i18n/index.js';
 import { markRaw, reactive, ref, shallowRef } from 'vue';
 import { defaultParams, scopeFits } from '../../workflows/registry.js';
 import { scopeLabel } from '../../workflows/runText.js';
@@ -18,11 +19,11 @@ export const GIVEN_PLACE_KEY = 'given';
  * finishes as.
  */
 export const NEW_AREA_SHAPES = Object.freeze([
-  Object.freeze({ shape: 'rect', geometry: 'polygon', label: 'Rectangle' }),
-  Object.freeze({ shape: 'area', geometry: 'polygon', label: 'Polygon' }),
-  Object.freeze({ shape: 'free', geometry: 'polygon', label: 'Freehand' }),
-  Object.freeze({ shape: 'line', geometry: 'line', label: 'Line' }),
-  Object.freeze({ shape: 'pin', geometry: 'point', label: 'Point' }),
+  Object.freeze({ shape: 'rect', geometry: 'polygon', label: msg('Rectangle') }),
+  Object.freeze({ shape: 'area', geometry: 'polygon', label: msg('Polygon') }),
+  Object.freeze({ shape: 'free', geometry: 'polygon', label: msg('Freehand') }),
+  Object.freeze({ shape: 'line', geometry: 'line', label: msg('Line') }),
+  Object.freeze({ shape: 'pin', geometry: 'point', label: msg('Point') }),
 ]);
 
 const going = (run) => run?.status === 'queued' || run?.status === 'running';

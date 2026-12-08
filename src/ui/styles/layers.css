@@ -821,8 +821,53 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   align-items: center;
   gap: 8px;
 }
-.run-setup__close {
-  margin-left: auto;
+.run-setup__close-word {
+  margin-inline-start: auto;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: rgba(199, 214, 222, 0.75);
+  font-size: 11px;
+  cursor: pointer;
+}
+.run-setup__close-word:hover,
+.run-setup__close-word:focus-visible {
+  color: var(--accent);
+}
+/* New area: the shapes that fit, then Setup waits while Draw takes one. */
+.run-setup__new-area {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.run-setup__new-area-label {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.run-setup__new-area-shapes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.run-setup__new-area-shapes .ui-button--action {
+  min-height: 28px;
+}
+.run-setup__drawing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid rgba(0, 212, 255, 0.45);
+  border-radius: 7px;
+  background: rgba(0, 212, 255, 0.06);
+}
+.run-setup__drawing-head {
+  margin: 0;
+  color: var(--accent);
+  font-size: 12px;
+}
+.run-setup__cancel-drawing {
+  min-height: 28px;
 }
 .run-setup__summary,
 .run-setup__place-detail,
@@ -878,9 +923,15 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   bottom: 0;
   z-index: 1;
   padding: 8px 0 2px;
-  /* Painted like Context's header and radio foot, so options scroll under it. */
+  /* Painted like Context's header and radio foot, so options scroll under
+     it; no line above the button. */
   background: rgba(12, 12, 20, 0.96);
-  border-top: 1px solid var(--glass-border);
+}
+/* An Edit's foot: Update this run, then Cancel beside it. */
+.run-setup__foot--edit {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 6px;
 }
 /* The one primary action here: full width, icon and word on one line. */
 #global-context-panel .run-setup__run {
