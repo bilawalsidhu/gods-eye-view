@@ -85,32 +85,33 @@ function createPlacementRect() {
   return new PlacementRect();
 }
 
-class OverlayPlacement {
-  constructor() {
-    this.corner = '';
-    this.rect = createPlacementRect();
-    this.centerX = 0.5;
-    this.centerY = 0.5;
-    this.anchorX = 0.5;
-    this.anchorY = 0.5;
-    this.leaderOffset = 0.5;
-    this.leadFromX = 0.5;
-    this.leadFromY = 0.5;
-    this.leadToX = 0.5;
-    this.leadToY = 0.5;
-    this.paintScale = 1.5;
-    this.centerX = 0;
-    this.centerY = 0;
-    this.anchorX = 0;
-    this.anchorY = 0;
-    this.leaderOffset = 0;
-    this.leadFromX = 0;
-    this.leadFromY = 0;
-    this.leadToX = 0;
-    this.leadToY = 0;
-    this.paintScale = 1.0;
-  }
+function OverlayPlacement() {
+  this.corner = '';
+  this.rect = createPlacementRect();
+  this.centerX = 0.5;
+  this.centerY = 0.5;
+  this.anchorX = 0.5;
+  this.anchorY = 0.5;
+  this.leaderOffset = 0.5;
+  this.leadFromX = 0.5;
+  this.leadFromY = 0.5;
+  this.leadToX = 0.5;
+  this.leadToY = 0.5;
+  this.paintScale = 1.5;
+  this.centerX = 0;
+  this.centerY = 0;
+  this.anchorX = 0;
+  this.anchorY = 0;
+  this.leaderOffset = 0;
+  this.leadFromX = 0;
+  this.leadFromY = 0;
+  this.leadToX = 0;
+  this.leadToY = 0;
+  this.paintScale = 1.0;
 }
+// Keep `Object.prototype` so structural equality checks treat placements as
+// plain records while preserving a dedicated V8 double-field map.
+OverlayPlacement.prototype = Object.prototype;
 
 /** Create a pre-shaped placement object so V8 keeps double fields unboxed. */
 export function createOverlayPlacement() {

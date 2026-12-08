@@ -5,6 +5,7 @@ import {
   altitudeScale,
   clearWorldOverlayTextMeasureCache,
   combinedOverlayAlpha,
+  createOverlayPlacement,
   distanceFade,
   distanceScale,
   destroyWorldOverlayDraw,
@@ -1236,7 +1237,7 @@ test('paintLabel fills solid spotlight accent plate with dark text ONLY for emph
   }
 });
 
-test('placementVariants preserves subpixel coordinates and fractional leader offsets across slow pans', () => {
+test('placementVariants keeps subpixel coords and fractional leader offsets', () => {
   const stepX = 0.23;
   const stepY = -0.17;
   let prev = null;
@@ -1277,4 +1278,14 @@ test('placementVariants preserves subpixel coordinates and fractional leader off
       rightY: right.rect.y,
     };
   }
+});
+
+test('createOverlayPlacement returns plain Object.prototype records', () => {
+  const first = createOverlayPlacement();
+  const second = createOverlayPlacement();
+  assert.notEqual(first, second);
+  assert.notEqual(first.rect, second.rect);
+  assert.equal(Object.getPrototypeOf(first), Object.prototype);
+  assert.equal(Object.getPrototypeOf(first.rect), Object.prototype);
+  assert.deepEqual(first, JSON.parse(JSON.stringify(first)));
 });

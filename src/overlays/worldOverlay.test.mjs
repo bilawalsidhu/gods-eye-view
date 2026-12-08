@@ -4513,7 +4513,7 @@ test('setLiveContactLookup dims ambient z4 surface-marker labels to 0.35 alpha i
 });
 
 for (const dpr of [1, 2]) {
-  test(`static ambient labels glide at pure subpixel precision with zero stop pop at DPR ${dpr}`, () => {
+  test(`static ambient labels glide smoothly with zero stop pop (DPR ${dpr})`, () => {
     const env = installMockEnvironment({ width: 800, height: 600, dpr });
     try {
       initWorldOverlay(env.viewer);
