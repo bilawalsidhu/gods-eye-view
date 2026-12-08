@@ -1,5 +1,6 @@
 import { findCamera } from '../render/rendererOf.js';
-import { stopFollowing } from '../data/followed.js';
+import { followedOf, stopFollowing } from '../data/followed.js';
+import { createStalkOrbit } from '../stalkOrbit.js';
 import { t } from '../i18n/index.js';
 import { createStateChannel } from '../app/stateChannel.js';
 import { LocationControls } from './location.js';
@@ -33,6 +34,7 @@ export class LocationNavigation {
     this._worldJumpActive = false;
     this._worldJumpTransition = null;
     this.orbitController = new services.OrbitController(viewer);
+    this.stalkOrbit = createStalkOrbit(viewer);
     this._locationState = createStateChannel(
       () => this._locationLookup?.getState() || null,
     );
@@ -268,6 +270,17 @@ export class LocationNavigation {
   }
 
   _toggleOrbit() {
+    // Following a moving target: O circles it instead of a fixed place.
+    const followed = followedOf(this.viewer);
+    if (this.stalkOrbit && (followed || this.stalkOrbit.active)) {
+      const name = followed?.name || followed?.labelModel?.title || '';
+      this._showToast(
+        this.stalkOrbit.toggle()
+          ? t('Stalk orbit on: circling {name}', { name })
+          : t('Stalk orbit off'),
+      );
+      return;
+    }
     if (!this._currentTarget) {
       this._showToast(t('Fly to a POI first'));
       return;
@@ -284,6 +297,7 @@ export class LocationNavigation {
   }
 
   _stopOrbit() {
+    this.stalkOrbit?.stop();
     if (this.orbitController.active) {
       this.orbitController.stop();
       this._locationControls?.showOrbit(false);
@@ -438,6 +452,7 @@ export class LocationNavigation {
   destroy() {
     if (this._disposed) return;
     this._disposed = true;
+    this.stalkOrbit.stop();
     this._locationState.destroy();
     this._locationLookupUnsubscribe?.();
     this._locationLookupUnsubscribe = null;

@@ -1184,6 +1184,8 @@
   "Fly to Location": "Volar al lugar",
   "Fly to Tokyo": "Vuela a Tokio",
   "Fly to a POI first": "Ve primero a un punto de interés",
+  "Stalk orbit on: circling {name}": "Órbita de vigilancia activada: rodeando {name}",
+  "Stalk orbit off": "Órbita de vigilancia desactivada",
   "Fly to {name}": "Volar a {name}",
   "Fly to {place}": "Volar a {place}",
   "Flying": "Volando",

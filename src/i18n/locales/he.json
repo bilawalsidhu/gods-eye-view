@@ -1184,6 +1184,8 @@
   "Fly to Location": "טיסה אל המיקום",
   "Fly to Tokyo": "טוס אל טוקיו",
   "Fly to a POI first": "טוס קודם אל נקודת עניין",
+  "Stalk orbit on: circling {name}": "מסלול מעקב פעיל: מקיף את {name}",
+  "Stalk orbit off": "מסלול מעקב כבוי",
   "Fly to {name}": "טיסה אל {name}",
   "Fly to {place}": "טיסה אל {place}",
   "Flying": "טס",

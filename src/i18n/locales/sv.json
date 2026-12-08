@@ -1177,6 +1177,8 @@
   "Fly to Location": "Flyg till plats",
   "Fly to Tokyo": "Flyg till Tokyo",
   "Fly to a POI first": "Flyg till en intressepunkt först",
+  "Stalk orbit on: circling {name}": "Skuggningsbana på: cirklar runt {name}",
+  "Stalk orbit off": "Skuggningsbana av",
   "Fly to {name}": "Flyg till {name}",
   "Fly to {place}": "Flyg till {place}",
   "Flying": "Flyger",

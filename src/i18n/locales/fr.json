@@ -1184,6 +1184,8 @@
   "Fly to Location": "Rejoindre le lieu",
   "Fly to Tokyo": "Aller à Tokyo",
   "Fly to a POI first": "Rejoignez d'abord un point d'intérêt",
+  "Stalk orbit on: circling {name}": "Orbite de filature activée : en cercle autour de {name}",
+  "Stalk orbit off": "Orbite de filature désactivée",
   "Fly to {name}": "Rejoindre {name}",
   "Fly to {place}": "Rejoindre {place}",
   "Flying": "En vol",
