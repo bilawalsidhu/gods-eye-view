@@ -149,9 +149,14 @@ test('Runs on offers New area with the shapes that fit; it draws one and comes b
   select.dispatchEvent(new Event('change'));
   await nextTick();
   assert.equal(store.setupScopeKey, 'view', 'New area is not a place');
+  // Draw's pictograms in one row, each named for screen readers and tips.
   assert.deepEqual(
-    $$('[data-new-area-shape]').map((el) => el.dataset.newAreaShape),
-    ['rect', 'area', 'free'],
+    $$('[data-new-area-shape]').map((el) => [el.dataset.newAreaShape, el.getAttribute('aria-label'), text(el)]),
+    [
+      ['area', 'Area', 'pentagon'],
+      ['rect', 'Rectangle', 'crop_square'],
+      ['free', 'Freehand', 'gesture'],
+    ],
   );
   $('[data-new-area-shape="rect"]').click();
   await nextTick();

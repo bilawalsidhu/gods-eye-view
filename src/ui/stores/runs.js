@@ -14,19 +14,17 @@ import { useDisplayStore } from './display.js';
 export const GIVEN_PLACE_KEY = 'given';
 
 /**
- * The Draw shapes New area offers, in Draw's order, with the geometry each
- * finishes as.
+ * The Draw shapes New area offers, in Draw's order, with Draw's own
+ * pictograms and names (DrawSettings.vue) and the geometry each finishes as.
  */
+const shapeOf = (shape, geometry, icon, label) =>
+  Object.freeze({ shape, geometry, icon, label });
 export const NEW_AREA_SHAPES = Object.freeze([
-  Object.freeze({
-    shape: 'rect',
-    geometry: 'polygon',
-    label: msg('Rectangle'),
-  }),
-  Object.freeze({ shape: 'area', geometry: 'polygon', label: msg('Polygon') }),
-  Object.freeze({ shape: 'free', geometry: 'polygon', label: msg('Freehand') }),
-  Object.freeze({ shape: 'line', geometry: 'line', label: msg('Line') }),
-  Object.freeze({ shape: 'pin', geometry: 'point', label: msg('Point') }),
+  shapeOf('area', 'polygon', 'pentagon', msg('Area')),
+  shapeOf('rect', 'polygon', 'crop_square', msg('Rectangle')),
+  shapeOf('free', 'polygon', 'gesture', msg('Freehand')),
+  shapeOf('line', 'line', 'timeline', msg('Line')),
+  shapeOf('pin', 'point', 'location_on', msg('Pin')),
 ]);
 
 const going = (run) => run?.status === 'queued' || run?.status === 'running';

@@ -944,8 +944,8 @@ picks where a run starts: the selected item when it has a position Context
 may share (not one it withholds or blurs), any shown pin or shape drawn by
 hand (newest first, each with its size), or the view as the camera shows it
 when the run starts. Its last entry, "+ New area…", shows the Draw shapes
-the workflow can run on (Rectangle, Polygon and Freehand for an area, Line,
-Point); one pressed, Setup waits ("Draw the new area for …", Draw's hint,
+the workflow can run on in one row of Draw's own pictograms, named in their
+tips (Area, Rectangle and Freehand for an area, Line, Pin); one pressed, Setup waits ("Draw the new area for …", Draw's hint,
 Cancel drawing) while Draw takes one shape, then comes back with that shape
 picked and marked "just drawn". Esc or Cancel drawing gives back the place
 picked before. With nowhere to run, the shapes show at once. A drawn shape's
@@ -966,7 +966,7 @@ its workflow says (`frame`: the area for Recent Imagery, the district at its
 radius for Live cameras, the orbit for the passes workflows). One run's
 detail has "‹ All runs", its name with Rename (Enter keeps, Esc drops), its
 place, time and settings in words, its state, Run again on a row of its own
-(Cancel while it runs), and Edit, Hide/Show on map and Remove below it; then
+(Cancel while it runs), and Edit, Hide or Show (on map) and Remove below it; then
 a passes run's next pass in a card, its notes, what it found (Fly to and
 Open each; items in sections under a heading each) and its steps. Edit opens
 Setup on the run's own place and settings, titled "Edit · name", with

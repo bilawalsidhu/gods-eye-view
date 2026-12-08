@@ -158,7 +158,7 @@ function run() {
         <div v-if="shapes.length && (newAreaOpen || !scopeOptions.length)" class="run-setup__new-area" data-new-area>
           <span class="run-setup__new-area-label">{{ t('New area as') }}</span>
           <div class="run-setup__new-area-shapes">
-            <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :data-new-area-shape="entry.shape" @click="drawArea(entry.shape)">{{ translateKnown(entry.label) }}</UiButton>
+            <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
           </div>
         </div>
         <p v-if="chosen?.detail" class="run-setup__place-detail">{{ chosen.detail }}</p>

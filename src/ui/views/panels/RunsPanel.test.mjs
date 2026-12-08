@@ -164,7 +164,9 @@ test('one run: Run again on its own row, then Edit, Hide on map and Remove; its 
     $$('.run-detail__actions [data-run-action]').map((el) => el.dataset.runAction),
     ['edit', 'overlays', 'clear'],
   );
-  assert.equal(text($('[data-run-action="overlays"]')), 'Hide on map');
+  // One word fits the narrow panel; its name says what it hides.
+  assert.equal(text($('[data-run-action="overlays"]')), 'Hide');
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Hide on map');
   assert.equal($('[data-run-action="clear"]').classList.contains('ui-button--danger'), true);
   const card = $('[data-run-next-pass]');
   assert.match(text(card), /Next pass/);
@@ -172,7 +174,8 @@ test('one run: Run again on its own row, then Edit, Hide on map and Remove; its 
   assert.match(text(card), /in 1 h 1\d min|in 1:1\d:\d\d|in 1 h/);
   $('[data-run-action="overlays"]').click();
   await nextTick();
-  assert.equal(text($('[data-run-action="overlays"]')), 'Show on map');
+  assert.equal(text($('[data-run-action="overlays"]')), 'Show');
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
 });
 
 test('a live run has the same buttons: Hide on map lets go of the map, Show on map takes it again', async (t) => {
@@ -188,7 +191,7 @@ test('a live run has the same buttons: Hide on map lets go of the map, Show on m
   $('[data-run-action="overlays"]').click();
   await nextTick();
   assert.equal(h.runs.get(run.runId).liveOn, false);
-  assert.equal(text($('[data-run-action="overlays"]')), 'Show on map');
+  assert.equal(text($('[data-run-action="overlays"]')), 'Show');
   $('[data-run-action="overlays"]').click();
   await h.runs.done(run.runId);
   await nextTick();
