@@ -813,6 +813,12 @@ test('a media recovery held back by a pause starts loading again on resume', asy
       hls.playingDate = new Date(T0 + 7000);
       element.currentTime = 7;
       hls.emit('error', { fatal: true, type: Hls.ErrorTypes.MEDIA_ERROR });
+      // As hls.js does: recovery detaches the element, resetting its playhead.
+      const recover = hls.recoverMediaError.bind(hls);
+      hls.recoverMediaError = () => {
+        recover();
+        element.currentTime = 0;
+      };
       playback.pause();
       t.mock.timers.tick(60_000);
       const before = hls.calls.length;
