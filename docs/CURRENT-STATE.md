@@ -938,21 +938,41 @@ Workflows lists the registered analysis workflows (docs/TOOLS.md, "Workflows
 and runs") as rows, one per workflow, like Draw's. Pressing a row opens its
 Setup in Context ▸ Runs (`RunSetup.vue`) and keeps the row pressed while it
 shows; pressing it again closes Setup. Setup has "Runs on", the workflow's
-controls and a Run button that stays at the foot of the panel. "Runs on"
+controls and a Run button that stays at the foot of the panel, with no line
+above it; Close (a word, not a ×) closes it. "Runs on"
 picks where a run starts: the selected item when it has a position Context
 may share (not one it withholds or blurs), any shown pin or shape drawn by
 hand (newest first, each with its size), or the view as the camera shows it
-when the run starts. A drawn shape's card opens Setup on that shape. The list
+when the run starts. Its last entry, "+ New area…", shows the Draw shapes
+the workflow can run on (Rectangle, Polygon and Freehand for an area, Line,
+Point); one pressed, Setup waits ("Draw the new area for …", Draw's hint,
+Cancel drawing) while Draw takes one shape, then comes back with that shape
+picked and marked "just drawn". Esc or Cancel drawing gives back the place
+picked before. With nowhere to run, the shapes show at once. A drawn shape's
+card opens Setup on that shape. The list
 follows the selection and the drawings; Run refuses when the place it shows
 has gone rather than run somewhere else. Setup keeps what was entered
 (numbers are held to their limits, and an emptied one takes its default). A
 workflow that does not fit the place says so (Next satellite pass does not
 start from a moving item: an aircraft, a ship or a satellite), and one
 already running cannot start again. A started run shows in Context ▸ Runs in
-place of Setup: a tab that shows while the session has runs, listing each
-with its state, and one run's detail with its summary, notes, what it found
-(Fly to and Open each; items in sections under a heading each), its steps,
-Hide/Show on map for its marks, Run again, Setup and Remove. A run with the
+place of Setup: a tab that shows while the session has runs. The list folds
+and has Clear all, which asks first ("Remove all N runs?", which runs leave
+the map, and that drawn areas stay). Each row reads the run's name (its
+place and workflow, "Area 3 · Satellite passes", or the name given with
+Rename) over one line: a passes run's next pass counting down, a refused
+run's reason, else when it ran. A row opens the run and frames the camera as
+its workflow says (`frame`: the area for Recent Imagery, the district at its
+radius for Live cameras, the orbit for the passes workflows). One run's
+detail has "‹ All runs", its name with Rename (Enter keeps, Esc drops), its
+place, time and settings in words, its state, Run again on a row of its own
+(Cancel while it runs), and Edit, Hide/Show on map and Remove below it; then
+a passes run's next pass in a card, its notes, what it found (Fly to and
+Open each; items in sections under a heading each) and its steps. Edit opens
+Setup on the run's own place and settings, titled "Edit · name", with
+"‹ Back to the results" and Update this run, which changes that run, and
+Cancel; Back and Cancel show the run as it was. A run's place name follows
+its drawn shape's renames, unless the run was renamed. A run with the
 same settings and place replaces the ended one it repeats, marks and all, so
 Run pressed twice leaves one run. A run's marks belong to the run: they stay
 out of Draw and its mark limit, Clear and Undo leave them, and they never
