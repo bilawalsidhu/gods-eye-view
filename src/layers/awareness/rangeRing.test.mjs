@@ -1665,29 +1665,66 @@ test('250 km awareness ring keeps 80 ms pulse cadence and zero scene renders on 
   loop.advance(500);
   const initialStepMs = state.visual.lastStepMs;
   const initialRimBuffer = state.visual.ringPositions;
-  const expectedRadiiAtT0 = Array.from(
-    { length: AWARENESS_RANGE_PULSE.count },
-    (_, i) => awarenessPulseState(initialStepMs, i).radiusM,
-  );
   const requestsBeforeScrub = sceneRenderRequests;
 
-  // Move across 6 frames 16 ms apart (total 96 ms > 80 ms sonar interval):
-  // preRender never advances pulse phase and emits zero scene.requestRender calls.
-  for (let step = 1; step <= 6; step++) {
+  // Rim crossing during preRender (drop below 2.5 km, then rise back above)
+  // must hide/restore silently at the last sampled phase without advancing
+  // lastStepMs or calling scene.requestRender().
+  loop.advance(25);
+  viewer.camera.positionCartographic = { height: 1_000 };
+  cesiumScene.preRender.raiseEvent(cesiumScene);
+  assert.equal(
+    state.visual.lastStepMs,
+    initialStepMs,
+    'rim drop during preRender does not advance pulse phase',
+  );
+  assert.equal(
+    sceneRenderRequests,
+    requestsBeforeScrub,
+    'rim drop emits zero scene.requestRender calls',
+  );
+  const lineSet = [...cesiumDraw.sets.values()].find((r) => r.kind === 'lines');
+  assert.equal(lineSet.items.get('pulse:0').show, false);
+
+  viewer.camera.positionCartographic = { height: 800_000 };
+  cesiumScene.preRender.raiseEvent(cesiumScene);
+  assert.equal(
+    state.visual.lastStepMs,
+    initialStepMs,
+    'rim rise during preRender does not advance pulse phase',
+  );
+  assert.equal(
+    sceneRenderRequests,
+    requestsBeforeScrub,
+    'rim rise emits zero scene.requestRender calls',
+  );
+  assert.equal(lineSet.items.get('pulse:0').show, true);
+
+  // Sustained 60 fps playback: 12 consecutive 16 ms frames (192 ms total).
+  // The 80 ms pulse timer must fire on cadence without starving, while
+  // preRender never advances lastStepMs and total scene.requestRender stays 0.
+  let timerStepsObserved = 0;
+  let lastSeenStepMs = state.visual.lastStepMs;
+  for (let step = 1; step <= 12; step++) {
     loop.advance(16);
+    if (state.visual.lastStepMs > lastSeenStepMs) {
+      timerStepsObserved += 1;
+      lastSeenStepMs = state.visual.lastStepMs;
+    }
     aircraftLon = 3 + step * 0.25;
     aircraftLat = 27 + step * 0.1;
+    const stepBeforePreRender = state.visual.lastStepMs;
     cesiumScene.preRender.raiseEvent(cesiumScene);
+    assert.equal(
+      state.visual.lastStepMs,
+      stepBeforePreRender,
+      `step ${step}: preRender never advances pulse phase`,
+    );
     cesiumScene.postRender.raiseEvent(cesiumScene);
     assert.equal(
       state.visual.ringPositions,
       initialRimBuffer,
       `step ${step}: rim buffer reused`,
-    );
-    assert.equal(
-      state.visual.lastStepMs,
-      initialStepMs,
-      `step ${step}: pulse phase does not advance from preRender`,
     );
     assert.equal(
       sceneRenderRequests,
@@ -1707,36 +1744,36 @@ test('250 km awareness ring keeps 80 ms pulse cadence and zero scene renders on 
         1,
       ),
     );
-    // Verify each pulse front is concentric with the moved aircraft at its
-    // last sampled radius (not advanced to performance.now()).
-    const lineSet = [...cesiumDraw.sets.values()].find(
-      (r) => r.kind === 'lines',
-    );
+    // Verify each pulse front is concentric with the moved aircraft at the
+    // timer's sampled phase (state.visual.lastStepMs).
     for (let i = 0; i < AWARENESS_RANGE_PULSE.count; i++) {
       const front = lineSet.items.get(`pulse:${i}`);
       assert.equal(front.show, true);
+      const sampledRadiusM = awarenessPulseState(
+        state.visual.lastStepMs,
+        i,
+      ).radiusM;
       for (const d of surfaceDistances(expectedGround, front.positions)) {
         assert.ok(
-          Math.abs(d - expectedRadiiAtT0[i]) < 150,
-          `step ${step} pulse:${i} stayed at sampled radius ${expectedRadiiAtT0[i]} m (got ${d} m)`,
+          Math.abs(d - sampledRadiusM) < 150,
+          `step ${step} pulse:${i} stayed at sampled radius ${sampledRadiusM} m (got ${d} m)`,
         );
       }
     }
   }
+  assert.ok(
+    timerStepsObserved >= 2,
+    `sustained 60 fps playback fired 80 ms pulse timer on cadence (observed ${timerStepsObserved} steps)`,
+  );
 
   // Held frame immediately after moving: zero scene.requestRender calls.
+  const stepBeforeHold = state.visual.lastStepMs;
   cesiumScene.preRender.raiseEvent(cesiumScene);
+  assert.equal(state.visual.lastStepMs, stepBeforeHold);
   assert.equal(
     sceneRenderRequests,
     requestsBeforeScrub,
     'held frame emits zero scene.requestRender calls',
-  );
-
-  // Once scrubbing pauses for 80 ms, the pulse timer advances pulse phase.
-  loop.advance(CYBER_SONAR_RENDER_INTERVAL_MS);
-  assert.ok(
-    state.visual.lastStepMs > initialStepMs,
-    'pulse timer advances phase once 80 ms elapses after scrubbing pauses',
   );
 });
 

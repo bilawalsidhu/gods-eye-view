@@ -799,7 +799,8 @@ export function createRangeRing({
       // The fronts and band are fixed in the world: pulse phase advancement
       // belongs strictly to the 80 ms pulse timer below, never to `preRender`.
       // Each frame checks only whether the camera crossed the rim height,
-      // hiding or restoring them silently inside the frame already being drawn.
+      // hiding or restoring them silently at the last sampled phase without
+      // advancing `lastStepMs` or requesting another frame.
       const offPreRender = frame.on('preRender', () => {
         const below = belowRim();
         if (below !== wasBelow) {
@@ -807,31 +808,56 @@ export function createRangeRing({
           // that step's level.
           levelMemo.nowMs = Number.NaN;
           wasBelow = below;
-          stepRunning(performance.now(), NO_REQUEST_RENDER);
+          const sampleMs = Number.isFinite(next.lastStepMs)
+            ? next.lastStepMs
+            : performance.now();
+          if (levelAt(sampleMs) > 0 || bandShown || ringAlpha(sampleMs) < 1)
+            next.step(sampleMs, NO_REQUEST_RENDER);
         }
       });
-      // Each drawn frame, whoever asked for it, arms one step a
-      // sonar interval later, as the sonar scene does, whose changes
-      // ask for the frame that draws them. Requests never land within
-      // 80 ms of a frame, so they cannot beat the detection lane's 80 ms
-      // gate, and they stop once the pulses rest.
-      let timer = null;
+      // Pulse phase steps every 80 ms on a timer whose deadline is preserved
+      // across frames, so sustained 60 fps playback or scrubbing never starves
+      // the cadence while keeping `preRender` and timer writes silent.
+      // Frame requests (`awareness-pulse`) still wait 80 ms after the last
+      // drawn frame so parked views keep stepping without beating the
+      // detection lane's 80 ms gate, and both timers stop once pulses rest.
+      let stepTimer = null;
+      let requestTimer = null;
+      const clearTimers = () => {
+        globalThis.clearTimeout(stepTimer);
+        stepTimer = null;
+        globalThis.clearTimeout(requestTimer);
+        requestTimer = null;
+      };
       const offPostRender = frame.on('postRender', () => {
-        globalThis.clearTimeout(timer);
-        timer = null;
+        globalThis.clearTimeout(requestTimer);
+        requestTimer = null;
         const nowMs = performance.now();
-        if ((nowMs < wake.untilMs || bandShown) && !belowRim())
-          timer = globalThis.setTimeout(() => {
-            timer = null;
-            stepRunning(performance.now());
-            governorRequestRender('awareness-pulse');
+        if ((nowMs >= wake.untilMs && !bandShown) || belowRim()) {
+          globalThis.clearTimeout(stepTimer);
+          stepTimer = null;
+          return;
+        }
+        if (stepTimer === null)
+          stepTimer = globalThis.setTimeout(() => {
+            stepTimer = null;
+            stepRunning(performance.now(), NO_REQUEST_RENDER);
           }, CYBER_SONAR_RENDER_INTERVAL_MS);
+        requestTimer = globalThis.setTimeout(() => {
+          requestTimer = null;
+          const t = performance.now();
+          if (t - next.lastStepMs >= CYBER_SONAR_RENDER_INTERVAL_MS) {
+            globalThis.clearTimeout(stepTimer);
+            stepTimer = null;
+            stepRunning(t, NO_REQUEST_RENDER);
+          }
+          governorRequestRender('awareness-pulse');
+        }, CYBER_SONAR_RENDER_INTERVAL_MS);
       });
       next.stopPulses = () => {
         offPreRender();
         offPostRender();
-        globalThis.clearTimeout(timer);
-        timer = null;
+        clearTimers();
       };
       // The detection overlay pulses the brackets of flights and vessels a
       // front crosses; it reads the centre in place, so it follows too.
