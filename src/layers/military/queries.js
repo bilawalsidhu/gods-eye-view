@@ -215,6 +215,7 @@ export function createQueries({
       // A converted contact reports the class it RENDERS as (mirror of
       // flights.js), so an analyst filter/superlative agrees with the triangle.
       aircraftClass: tr3bAircraftClass(icao24, text(info?.klass)),
+      ...(text(info?.type) ? { typeCode: text(info?.type) } : {}),
       originCountry: null,
       operator: text(info?.operator),
       squawk: text(info?.squawk),
