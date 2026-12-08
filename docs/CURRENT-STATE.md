@@ -5854,9 +5854,10 @@ projected point up the axis, perspective included, as the stub renderer and the
 ALPR canvas overlay do, so stems lean with perspective like the infrastructure
 stems' 3D lines, and the GPU-to-canvas handoff does not move them. An
 axis-rotated item takes its set onto the GPU icon set where the extras exist
-(a Cesium billboard would turn it by its own aligned-axis angle), unless it
-carries a pixel offset that scales with distance (a KML icon's hot spot),
-which only billboards draw. The
+(a Cesium billboard would turn it by its own aligned-axis angle), but only
+when every item the set would hold can draw there: a pixel offset that scales
+with distance (a KML icon's hot spot) only billboards draw, so a KML file
+mixing headed pins with and without hot spots stays billboards whole. The
 canvas measures the lean to a point up the vertical a twentieth of the eye
 distance away (at least 20 m), so a rolled, off-centre view still projects it
 far enough to read. The query port's `project(position, out)` writes into

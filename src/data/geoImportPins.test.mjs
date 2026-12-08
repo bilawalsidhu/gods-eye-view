@@ -232,3 +232,56 @@ test('a turned overlay across the antimeridian frames there', (t) => {
     assert.ok(Math.abs(lon) > 178 && Math.abs(lon) <= 180, `longitude ${lon}`);
   }
 });
+
+test('a KML file mixing a headed hot-spot pin with a headed plain pin mounts on WebGL 2, in either order', async () => {
+  const [
+    { Window },
+    Cesium,
+    { createCesiumDraw },
+    { readKmlFeatures },
+    { fakeDrawScene },
+  ] = await Promise.all([
+    import('happy-dom'),
+    import('cesium'),
+    import('../render/cesium/draw.js'),
+    import('./geoImportFeatures.js'),
+    import('../testSupport/fakeDrawScene.mjs'),
+  ]);
+  const { DOMParser } = new Window();
+  const placemark = (hotSpot) =>
+    '<Placemark><Style><IconStyle><heading>90</heading>' +
+    '<Icon><href>data:image/png;base64,AAAA</href></Icon>' +
+    (hotSpot
+      ? '<hotSpot x="0.5" y="0" xunits="fraction" yunits="fraction"/>'
+      : '') +
+    '</IconStyle></Style><Point><coordinates>1,2,0</coordinates></Point></Placemark>';
+  for (const order of [
+    [true, false],
+    [false, true],
+  ]) {
+    const doc = new DOMParser().parseFromString(
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>' +
+        order.map(placemark).join('') +
+        '</Document></kml>',
+      'application/xml',
+    );
+    const { features } = readKmlFeatures(doc);
+    assert.equal(features.length, 2);
+    // A WebGL 2 scene (GPU icon extras), drawn through the Cesium draw port.
+    const scene = fakeDrawScene();
+    const { port } = createCesiumDraw({
+      scene,
+      report: (error) => assert.fail(error),
+    });
+    const viewer = {};
+    bindFakeGroundRenderer(viewer, { draw: port });
+    const drawing = createImportedDrawing(viewer, features);
+    assert.doesNotThrow(() => drawing.mount(), `order ${order}`);
+    const icons = scene.added.filter(
+      (host) => host instanceof Cesium.BillboardCollection,
+    );
+    assert.equal(icons.length, 1, 'both pins stay billboards, together');
+    assert.equal(icons[0].length, 2);
+  }
+});

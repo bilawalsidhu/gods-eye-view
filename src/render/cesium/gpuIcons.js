@@ -376,8 +376,11 @@ export function createGpuIcons({
   requestRender,
 }) {
   const can = (capability) => capabilities.has(capability);
-  /** Whether this item needs a GPU icon set. */
-  function wants(item, image) {
+  /**
+   * Whether this item needs a GPU icon set: what billboards cannot draw at
+   * all (motion, true size, LOD images, pick proxies, views).
+   */
+  function needs(item, image) {
     return (
       (item.motion && can('motionSegments')) ||
       (item.courseGlide && can('courseGlide')) ||
@@ -388,15 +391,27 @@ export function createGpuIcons({
         can('iconTrueSize')) ||
       item.pickProxy ||
       item.imageLod ||
-      // Turned by its projected axis as the stub renderer turns it, which a
-      // billboard (its own aligned-axis angle) does not; but only an item the
-      // GPU set can draw: a pixel offset that scales with distance (a KML
-      // hot spot) stays a billboard, as it always has.
-      (item.rotationMode === 'axis' &&
-        can('iconTrueSize') &&
-        !(item.offsetScalesByDistance && nonZero(item.pixelOffset))) ||
       isViewRef(image)
     );
+  }
+  /**
+   * Whether this item would rather draw on a GPU icon set: turned by its
+   * projected axis as the stub renderer turns it, which a billboard (its own
+   * aligned-axis angle) does not, where the set has the extras.
+   */
+  function prefers(item) {
+    return item.rotationMode === 'axis' && can('iconTrueSize');
+  }
+  /**
+   * Whether a GPU icon set can draw this item at all: not a pixel offset that
+   * scales with distance (a KML icon's hot spot), which only billboards draw.
+   */
+  function drawable(item) {
+    return !(item.offsetScalesByDistance && nonZero(item.pixelOffset));
+  }
+  /** Whether this item needs, or prefers and can take, a GPU icon set. */
+  function wants(item, image) {
+    return needs(item, image) || (prefers(item) && drawable(item));
   }
 
   /** Refuse what a GPU icon set cannot draw, before anything changes. */
@@ -1257,6 +1272,9 @@ export function createGpuIcons({
 
   return {
     wants,
+    needs,
+    prefers,
+    drawable,
     check,
     warmImages,
     onAtlasChange: (listener) => iconAtlas.onChange(listener),

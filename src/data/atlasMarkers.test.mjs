@@ -22,6 +22,9 @@ test('atlasStemVariant grows stems below the 25 km metro tier and drops them str
   assert.equal(ATLAS_TIERS.metroM, 25_000);
   assert.equal(ATLAS_TIERS.streetM, 2_500);
   assert.equal(atlasStemVariant(40_000, deg(-35)), 'none');
+  // The metro line itself is flat, from a cold start too.
+  assert.equal(atlasStemVariant(25_000, deg(-35)), 'none');
+  assert.equal(atlasStemVariant(25_000, deg(-35), null), 'none');
   assert.equal(atlasStemVariant(22_000, deg(-35)), 'rise');
   assert.equal(atlasStemVariant(16_000, deg(-35)), 'short');
   assert.equal(atlasStemVariant(8_000, deg(-35)), 'full');

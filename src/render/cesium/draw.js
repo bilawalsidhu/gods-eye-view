@@ -1403,13 +1403,29 @@ export function createCesiumDraw({
     if ((record.spec.drawOrder ?? 0) < 0) orderHosts(true);
   }
 
+  /**
+   * Whether `list` takes an icon set onto the GPU, the set then holding
+   * `held`: an item that needs the GPU (motion, true size, LOD images, pick
+   * proxies, views) always does; an item that only prefers it (an
+   * axis-turned icon) does when every held item can draw there, so a mixed
+   * set (a KML file with a hot-spot pin among headed ones) stays billboards
+   * whole rather than refusing the pin it cannot draw.
+   */
+  function promotes(list, held) {
+    if (list.some((item) => gpu.needs(item, item.image))) return true;
+    return (
+      list.some((item) => gpu.prefers(item)) &&
+      held.every((item) => gpu.drawable(item))
+    );
+  }
+
   function onGpu(record, list, replacing = false, force = false) {
     if (record.kind !== 'icons') return false;
     if (
       !record.gpu &&
       !force &&
       !record.spec.recede &&
-      !list.some((item) => gpu.wants(item, item.image))
+      !promotes(list, replacing ? list : [...record.items.values(), ...list])
     )
       return false;
     gpu.check(list, record.spec, record);
@@ -1441,12 +1457,8 @@ export function createCesiumDraw({
           record.stopWarmAtlas?.();
           record.stopWarmAtlas = null;
           if (state === 'failed') return;
-          if (
-            record.spec.recede ||
-            [...record.items.values()].some((item) =>
-              gpu.wants(item, item.image),
-            )
-          ) {
+          const held = [...record.items.values()];
+          if (record.spec.recede || promotes(held, held)) {
             gpu.check(record.items.values(), record.spec, record);
             promoteToGpu(record);
             record.gpu.sync();

@@ -60,7 +60,7 @@ export const ATLAS_TIERS = Object.freeze({
  * the view steepens toward straight down.
  */
 export const ATLAS_STEM_LIMITS = Object.freeze({
-  /** Above this height every stem is flush (no stem): the metro tier. */
+  /** At or above this height every stem is flush (no stem): the metro tier. */
   noneAboveM: ATLAS_TIERS.metroM,
   /** Above this height (and up to `noneAboveM`) stems are just rising. */
   riseAboveM: 19_000,
@@ -110,7 +110,8 @@ export function atlasStemVariant(heightM, pitchRad, previous = null) {
   let rank = 3;
   if (h > heightLimit(limits.shortAboveM, 3)) rank = 2;
   if (h > heightLimit(limits.riseAboveM, 2)) rank = 1;
-  if (h > heightLimit(limits.noneAboveM, 1)) rank = 0;
+  // At or above the metro line: flat (an exact 25 km cold start included).
+  if (h >= heightLimit(limits.noneAboveM, 1)) rank = 0;
   if (steep > pitchLimit(limits.shortSteeperRad, 3)) rank = Math.min(rank, 2);
   if (steep > pitchLimit(limits.noneSteeperRad, 1)) rank = 0;
   return ORDER[rank];

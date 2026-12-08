@@ -1607,6 +1607,15 @@ export function createLocalGeoJsonLayer(
             const cameraPos = pose?.position;
             if (!cameraPos) return;
             if (hasGlobeDots && syncGlobeDotBand(drawn, pose.height)) {
+              // Up among the globe dots the Atlas tier is flat: record it, so a
+              // jump straight down to the metro line holds it by hysteresis,
+              // as the camera layers do.
+              if (atlasTiered && atlasTier.key !== 'none:false') {
+                atlasTier.variant = 'none';
+                atlasTier.street = false;
+                atlasTier.key = 'none:false';
+                for (const record of _stemRecords) record.atlasStreet = false;
+              }
               _overlayPublisher.publish([]);
               return;
             }
