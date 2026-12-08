@@ -1177,6 +1177,8 @@
   "Fly to Location": "Zu einem Ort fliegen",
   "Fly to Tokyo": "Nach Tokio fliegen",
   "Fly to a POI first": "Zuerst zu einem POI fliegen",
+  "Stalk orbit on: circling {name}": "Beschattungs-Orbit an: kreist um {name}",
+  "Stalk orbit off": "Beschattungs-Orbit aus",
   "Fly to {name}": "Zu {name} fliegen",
   "Fly to {place}": "Zu {place} fliegen",
   "Flying": "Im Flug",

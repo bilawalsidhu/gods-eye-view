@@ -1170,6 +1170,8 @@
   "Fly to Location": "場所へ移動",
   "Fly to Tokyo": "東京へ移動して",
   "Fly to a POI first": "先にPOIへ移動してください",
+  "Stalk orbit on: circling {name}": "追跡周回オン：{name} の周りを旋回中",
+  "Stalk orbit off": "追跡周回オフ",
   "Fly to {name}": "{name}へ移動",
   "Fly to {place}": "{place}へ移動",
   "Flying": "移動中",

@@ -1191,6 +1191,8 @@
   "Fly to Location": "Перелёт к месту",
   "Fly to Tokyo": "Перелети в Токио",
   "Fly to a POI first": "Сначала перелетите к точке интереса",
+  "Stalk orbit on: circling {name}": "Орбита слежки включена: облёт {name}",
+  "Stalk orbit off": "Орбита слежки выключена",
   "Fly to {name}": "Перелёт: {name}",
   "Fly to {place}": "Перелёт: {place}",
   "Flying": "Перелёт",

@@ -1205,6 +1205,8 @@
   "Fly to Location": "الانتقال إلى موقع",
   "Fly to Tokyo": "انتقل إلى طوكيو",
   "Fly to a POI first": "انتقل إلى معلم أولًا",
+  "Stalk orbit on: circling {name}": "مدار التعقّب مفعّل: يدور حول {name}",
+  "Stalk orbit off": "مدار التعقّب متوقف",
   "Fly to {name}": "الانتقال إلى {name}",
   "Fly to {place}": "الانتقال إلى {place}",
   "Flying": "جارٍ الانتقال",

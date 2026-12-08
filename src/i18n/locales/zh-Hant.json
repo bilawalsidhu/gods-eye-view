@@ -1170,6 +1170,8 @@
   "Fly to Location": "飛往地點",
   "Fly to Tokyo": "飛往東京",
   "Fly to a POI first": "請先飛往一個 POI",
+  "Stalk orbit on: circling {name}": "盯梢環繞已開啟：正在繞 {name} 盤旋",
+  "Stalk orbit off": "盯梢環繞已關閉",
   "Fly to {name}": "飛往 {name}",
   "Fly to {place}": "飛往 {place}",
   "Flying": "飛行中",
