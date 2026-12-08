@@ -9,6 +9,7 @@ import {
 const ALL = Object.freeze({
   stations: true,
   imaging: true,
+  nav: true,
   telecom: true,
   probes: true,
   debris: true,
@@ -20,21 +21,23 @@ const NONE = Object.freeze(
 
 test('letters written before the classified class show it where they show imaging', () => {
   assert.equal(decodeSatelliteClassMask('sitpd').classified, true);
+  assert.equal(decodeSatelliteClassMask('sintpd').classified, true);
   assert.equal(decodeSatelliteClassMask('tp').classified, false);
   assert.equal(decodeSatelliteClassMask('0').classified, false);
 });
 
 test('a class choice keeps its letters unless classified parts from imaging', () => {
-  assert.equal(normalizeSatelliteClassMask(ALL), 'sitpd');
-  assert.equal(normalizeSatelliteClassMask({ debris: false }), 'sitp');
+  assert.equal(normalizeSatelliteClassMask(ALL), 'sintpd');
+  assert.equal(normalizeSatelliteClassMask({ debris: false }), 'sintp');
   assert.equal(normalizeSatelliteClassMask(NONE), '0');
+  assert.equal(normalizeSatelliteClassMask({ ...NONE, nav: true }), 'n');
   assert.equal(
     normalizeSatelliteClassMask({ ...ALL, classified: false }),
-    'sitpdx',
+    'sintpdx',
   );
   assert.equal(
     normalizeSatelliteClassMask({ ...ALL, imaging: false }),
-    'stpdc',
+    'sntpdc',
   );
   assert.equal(normalizeSatelliteClassMask({ ...NONE, classified: true }), 'c');
 });
@@ -52,6 +55,18 @@ test('every class choice comes back from its letters', () => {
 
 test('letters out of order or unknown are refused', () => {
   // `c` with imaging and `x` without it say nothing the letters do not.
-  for (const mask of ['', 'ds', 'sitpdq', 'cx', 'xs', 'sitpdc', 'ic', 'x', 'tx'])
+  for (const mask of [
+    '',
+    'ds',
+    'ns',
+    'tn',
+    'sintpdq',
+    'cx',
+    'xs',
+    'sintpdc',
+    'ic',
+    'x',
+    'tx',
+  ])
     assert.equal(decodeSatelliteClassMask(mask), null, mask);
 });
