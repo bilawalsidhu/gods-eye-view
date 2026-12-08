@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import { GevRealtimeController } from './realtimeController.js';
 import { responseInstructionForToolResult } from './realtimeProtocol.js';
+import { until } from '../testSupport/until.mjs';
 
 function harness(runner) {
   const sent = [];
@@ -96,7 +97,8 @@ test('a reply stops waiting for a call that never answers once the turn cap pass
   await call('control_time');
   done();
   assert.equal(replies().length, 0, 'the reply waits within the cap');
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  // The cap's timer releases the reply.
+  await until(() => replies().length > 0);
   assert.equal(replies().length, 1);
 });
 

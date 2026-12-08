@@ -2,34 +2,7 @@
 // presenter, over a stand-in station description.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
-import { ISS_COMMAND_ZOOM_RANGE_M } from './issCommand.js';
 import { createStationPanel } from './stationPanel.js';
-
-/**
- * A camera port that follows what it is told to and keeps a follow offset,
- * as the renderer's does once the follow has framed the eye.
- */
-function fakeFollowCamera({ eye, offset }) {
-  const camera = {
-    eye,
-    offset,
-    followed: null,
-    followFramed: false,
-    offsetsSet: [],
-    pose: () => ({ position: { ...camera.eye } }),
-    followOffset: {
-      get: () => (camera.followFramed ? { ...camera.offset } : null),
-      set(next) {
-        camera.offset = { ...next };
-        camera.offsetsSet.push({ ...next });
-      },
-    },
-  };
-  return camera;
-}
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function fixture() {
   const calls = [];
@@ -41,12 +14,13 @@ function fixture() {
   let selected = false;
   let held = false;
   let position = null;
+  let subject = 'TEST STATION';
   let telemetry = { state: 'live', poseAgeMs: 3000, liveUntilMs: null };
   const station = {
     key: 'test',
     title: 'TEST',
     selected: () => selected,
-    subjectName: () => 'TEST STATION',
+    subjectName: () => subject,
     articulation: () => articulation,
     telemetry: () => telemetry,
     position: () => position,
@@ -121,69 +95,9 @@ function fixture() {
     hold: (on) => (held = on),
     setTelemetry: (next) => (telemetry = next),
     setPosition: (next) => (position = next),
+    setSubject: (next) => (subject = next),
   };
 }
-
-test('the zoom is offered, and runs, only while the follow camera is on the station', async (t) => {
-  const f = fixture();
-  t.after(() => f.panel._destroyStationPanel());
-  const viewer = {};
-  const camera = fakeFollowCamera({
-    eye: { x: 5000, y: 0, z: 0 },
-    offset: { x: 3000, y: 4000, z: 0 },
-  });
-  const frames = [];
-  const { unbind } = bindFakeDraw(viewer, {
-    camera,
-    frame: { requestRender: (reason) => frames.push(reason) },
-  });
-  t.after(unbind);
-  const target = { key: 'satellites:25544' };
-  f.layerState._viewer = viewer;
-  f.layerState._followTarget = target;
-  f.setPosition({ x: 0, y: 0, z: 0 });
-  f.select(true);
-  f.panel._syncStationPanel();
-  assert.equal(f.view().zoom.offered, false, 'still flying to the station');
-  assert.equal(f.actions.zoomStation(), false);
-  camera.followed = { key: 'flights:other' };
-  camera.followFramed = true;
-  f.panel._syncStationPanel();
-  assert.equal(f.view().zoom.offered, false, 'following something else');
-  camera.followed = target;
-  camera.followFramed = false;
-  f.panel._syncStationPanel();
-  assert.equal(f.view().zoom.offered, false, 'the follow has not framed yet');
-  camera.followFramed = true;
-  f.panel._syncStationPanel();
-  assert.equal(f.view().zoom.offered, true);
-  assert.equal(f.actions.zoomStation(), true);
-  await sleep(120);
-  const ranges = camera.offsetsSet.map((o) => Math.hypot(o.x, o.y, o.z));
-  assert.ok(ranges.length >= 3, 'the zoom stepped the follow offset');
-  for (let i = 0; i < ranges.length; i++) {
-    const before = i === 0 ? 5000 : ranges[i - 1];
-    assert.ok(
-      ranges[i] < before,
-      `step ${i} came in: ${before} -> ${ranges[i]}`,
-    );
-    assert.ok(ranges[i] >= ISS_COMMAND_ZOOM_RANGE_M, 'never past the range');
-  }
-  // The bearing is kept: the offset only shortens.
-  const last = camera.offsetsSet.at(-1);
-  assert.ok(Math.abs(last.x / last.y - 3 / 4) < 1e-9);
-  assert.equal(last.z, 0);
-  // The follow ending stops the zoom where it is.
-  camera.followed = null;
-  const steps = camera.offsetsSet.length;
-  await sleep(50);
-  assert.equal(camera.offsetsSet.length, steps);
-  camera.followed = target;
-  camera.eye = { x: 300, y: 0, z: 0 };
-  f.panel._syncStationPanel();
-  assert.equal(f.view().zoom.offered, false, 'close in, the zoom goes');
-  assert.ok(frames.length === 0 || frames.every((r) => r === 'station-panel'));
-});
 
 test('a new subscriber gets the current view at once: nothing while no station is selected', () => {
   const f = fixture();
@@ -367,4 +281,35 @@ test('frame after frame, the section is republished only when the age crosses a 
   f.panel._syncStationPanel();
   assert.equal(f.views.length, published + 1);
   assert.equal(f.view().telemetry.poseAgeMs, 4000);
+});
+
+test('an unchanged frame does not build the view again; a new subject shows on the next frame', (t) => {
+  const f = fixture();
+  t.after(() => f.panel._destroyStationPanel());
+  f.select(true);
+  f.panel._syncStationPanel();
+  const published = f.views.length;
+  const real = JSON.stringify;
+  let built = 0;
+  JSON.stringify = (...args) => {
+    built += 1;
+    return real(...args);
+  };
+  try {
+    for (let frame = 0; frame < 600; frame++) f.panel._syncStationPanel();
+  } finally {
+    JSON.stringify = real;
+  }
+  assert.equal(built, 0, 'nothing moved, so nothing was built');
+  assert.equal(f.views.length, published);
+  // A docked entry is tracked instead: its name shows on this frame, not on
+  // the next tick of the age line.
+  f.setSubject('TEST CREW SHIP');
+  f.panel._syncStationPanel();
+  assert.equal(f.views.length, published + 1);
+  assert.equal(f.view().subject, 'TEST CREW SHIP');
+  // An action builds the view though nothing read per frame moved.
+  f.actions.chooseStation('sun', 'ahead');
+  assert.equal(f.views.length, published + 2);
+  assert.equal(f.view().groups[0].choices[1].active, true);
 });

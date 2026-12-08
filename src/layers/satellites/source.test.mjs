@@ -185,3 +185,122 @@ test('a SATCAT read says when the proxy served its last copy', async () => {
   cache = 'HIT';
   assert.equal((await source.readSatcat('visual')).stale, false);
 });
+
+test('satellite sources admit validated extraGroups and refuse SATCAT on satcat:false groups', async () => {
+  const urls = [];
+  const source = createSatelliteSource({
+    extraGroups: [
+      { path: 'beidou', tag: 'beidou', label: 'BeiDou', satcat: false },
+      {
+        path: 'iridium-NEXT',
+        tag: 'iridium-NEXT',
+        label: 'Iridium NEXT',
+        satcat: false,
+      },
+      { path: 'spire', tag: 'spire', label: 'Spire', satcat: true },
+      { path: '../active', tag: 'bad', label: 'Bad', satcat: false },
+      { path: 'stations', tag: 'stations', label: 'Dup', satcat: false },
+    ],
+    fetchImpl: async (url) => {
+      urls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        text: async () => '',
+      };
+    },
+  });
+  assert.deepEqual(
+    source.extraGroups.map((group) => [group.path, group.satcat]),
+    [
+      ['beidou', false],
+      ['iridium-NEXT', false],
+      ['spire', true],
+    ],
+    'invalid paths and duplicates of Core CATALOG_GROUPS are filtered out',
+  );
+  assert.equal((await source.readGroup('beidou')).ok, true);
+  assert.equal((await source.readGroup('iridium-NEXT')).ok, true);
+  assert.equal((await source.readSatcat('spire')).ok, true);
+  await assert.rejects(source.readSatcat('beidou'), /Unknown satellite group/);
+  await assert.rejects(
+    source.readSatcat('iridium-NEXT'),
+    /Unknown satellite group/,
+  );
+  await assert.rejects(
+    source.readGroup('../active'),
+    /Unknown satellite group/,
+  );
+  assert.deepEqual(urls, [
+    '/api/celestrak/beidou',
+    '/api/celestrak/iridium-NEXT',
+    '/api/celestrak-satcat/spire',
+  ]);
+});
+
+test('the classified group reads its own route and has no SATCAT', async () => {
+  const urls = [];
+  const source = createSatelliteSource({
+    fetchImpl: async (url) => {
+      urls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (name) => (name === 'x-tle-cache' ? 'STALE-ERROR' : null),
+        },
+        text: async () => 'USA 224',
+      };
+    },
+  });
+  const read = await source.readGroup('classified');
+  assert.deepEqual(urls, ['/api/satellites/classified']);
+  assert.equal(read.text, 'USA 224');
+  assert.equal(read.stale, true, 'the last copy says so');
+  await assert.rejects(
+    source.readSatcat('classified'),
+    /Unknown satellite group/,
+  );
+  assert.equal(urls.length, 1, 'no SATCAT request is made for it');
+});
+
+test('a tracked classified satellite names its own source, others CelesTrak', async () => {
+  const { createTracking } = await import('./tracking.js');
+  const noop = () => {};
+  const state = {
+    _catalog: new Map([
+      [
+        37348,
+        {
+          name: 'USA 224',
+          group: 'classified',
+          satelliteClass: 'imaging',
+          source: 'Amateur Optical Tracking (SeeSat-L)',
+        },
+      ],
+      [25544, { name: 'ISS (ZARYA)', group: 'stations' }],
+    ]),
+  };
+  const tracking = createTracking({
+    state,
+    services: {
+      focus: { clearFocusTarget: noop },
+      context: {
+        clearTrackedSubjectContext: noop,
+        getContextStore: () => ({ entities: new Map() }),
+        refreshTrackedSubjectContext: noop,
+        selectTrackedSubjectContext: noop,
+      },
+      readout: { refreshTrackedReadout: noop },
+    },
+    parts: {},
+    source: {},
+  });
+  const at = { latitude: 1, longitude: 2, altitude: 500_000 };
+  assert.equal(
+    tracking._contextSubjectMetadata(37348, at).source,
+    'Amateur Optical Tracking (SeeSat-L)',
+  );
+  assert.equal(tracking._contextSubjectMetadata(25544, at).source, 'CelesTrak');
+});

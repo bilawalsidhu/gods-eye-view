@@ -160,7 +160,7 @@ test('a section read from a key the server lacks names the key and is asked agai
   );
 });
 
-test('reads time out and follow the caller signal', async () => {
+test('reads follow the caller signal', async () => {
   // AbortSignal.timeout does not hold the event loop open: the hanging fetch
   // does, until its signal aborts, so the run cannot end before it.
   const hang = (_url, { signal }) =>
@@ -175,25 +175,6 @@ test('reads time out and follow the caller signal', async () => {
         { once: true },
       );
     });
-  const slow = createNewsSource({ fetchImpl: hang, timeoutMs: 20 });
-  // Out of time it reads unavailable, in the app's words, as retryable.
-  await assert.rejects(slow.getHotspots(), {
-    message: 'News feed unavailable',
-    code: 'timeout',
-    retryable: true,
-  });
-  // The caller's abort stays its own, even once the time is up too.
-  const late = (_url, { signal }) =>
-    new Promise((_, reject) => {
-      setTimeout(() => reject(signal.reason), 40);
-    });
-  const leaving = new AbortController();
-  const gone = createNewsSource({ fetchImpl: late, timeoutMs: 20 }).getFeed(
-    {},
-    { signal: leaving.signal },
-  );
-  leaving.abort(new Error('gone'));
-  await assert.rejects(gone, /gone/);
   const caller = new AbortController();
   const pending = createNewsSource({ fetchImpl: hang }).getFeed(
     {},

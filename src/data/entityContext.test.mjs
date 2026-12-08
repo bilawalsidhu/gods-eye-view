@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { inLocale } from '../testSupport/inLocale.mjs';
+import { baladSite } from '../testSupport/baladInstallation.mjs';
+import { normalizeMilitaryInstallations } from './militaryInstallationData.js';
 import { getLocale, setLocale, t } from '../i18n/index.js';
 import { twoline2satrec } from 'satellite.js';
 import { EARTH_RADIUS_KM } from '../geoDistance.js';
@@ -14,6 +17,7 @@ import { createControls } from '../layers/awareness/controls.js';
 import { createControls as createInstallationControls } from '../layers/installations/controls.js';
 import { createOrbits } from '../layers/satellites/orbits.js';
 import { createSatellitesLayer } from '../layers/satellites/index.js';
+import { gnssAreaRecord } from '../layers/gnss/records.js';
 import {
   aircraftInsights,
   describeEntity,
@@ -23,14 +27,17 @@ import {
   layerMatches,
   layerRecords,
   layerRecordsNear,
+  listTitle,
   nearbyByKind,
   nearbyForLayer,
   nearbyEntities,
   recordKey,
+  recordMatches,
   recordTitle,
   searchEntities,
   viewSummaryForLayer,
 } from './entityContext.js';
+import { sayWords } from '../ui/stores/entityCard.js';
 
 /** A data manager over fixed layer records. */
 function manager(layers) {
@@ -318,6 +325,21 @@ test('a card lists facts with units and keeps the title out of them', () => {
     ),
   );
   assert.ok(!card.facts.some((fact) => fact.value === 'FLT1'));
+});
+
+test("an aircraft's card says it is on the ground; nothing else's does", () => {
+  const card = (record) =>
+    describeEntity(
+      manager({
+        flights: {
+          name: 'Live Flights',
+          records: [{ id: 'G', icao24: 'g00001', lat: 1, lon: 1, ...record }],
+        },
+      }),
+      { layerId: 'flights', id: 'g00001' },
+    );
+  assert.equal(card({ altitudeM: 0, onGround: true }).onGround, true);
+  assert.equal(card({ altitudeM: 900, onGround: false }).onGround, false);
 });
 
 test('nearby lists the closest of the same kind and one of each other layer', () => {
@@ -1316,6 +1338,87 @@ test('a card shows the photo its layer looked up: the tracked airliner, the sele
       .photo.licence,
     'CC BY 4.0',
   );
+  assert.equal(tracked.photoStatus, 'found');
+});
+
+test("a card says where its photo lookup stands: the selected aircraft's, the vessel's, none for a layer without photos", () => {
+  const photo = {
+    src: 'https://t.plnspttrs.net/1.jpg',
+    link: 'https://www.planespotters.net/photo/1',
+    photographer: 'A. Spotter',
+  };
+  const layers = manager({
+    flights: {
+      name: 'Live Flights',
+      records: [
+        { id: 'DAL1', icao24: 'aa0001', callsign: 'DAL1', lat: 34, lon: -118 },
+        { id: 'DAL2', icao24: 'aa0002', callsign: 'DAL2', lat: 35, lon: -118 },
+        { id: 'DAL3', icao24: 'aa0003', callsign: 'DAL3', lat: 36, lon: -118 },
+      ],
+    },
+    'ais-live-vessels': {
+      name: 'Vessels',
+      records: [
+        { id: 'A', vesselId: 'v1', mmsi: '353136000', lat: 30, lon: 32 },
+        { id: 'B', vesselId: 'v2', mmsi: '', lat: 31, lon: 32 },
+      ],
+    },
+    transit: {
+      name: 'Transit',
+      records: [{ id: 'bus1', lat: 40, lon: -74 }],
+    },
+  });
+  const statuses = { aa0001: 'found', aa0002: 'pending', aa0003: 'missing' };
+  const flights = layers.layers.get('flights').module;
+  // Any aircraft whose card opens, tracked or not.
+  flights.getTrackedSubject = () => null;
+  flights.getAircraftPhoto = (id) => (id === 'aa0001' ? photo : null);
+  flights.getAircraftPhotoStatus = (id) => statuses[id] ?? null;
+  const vessels = layers.layers.get('ais-live-vessels').module;
+  vessels.getVesselPhoto = () => null;
+  vessels.getVesselPhotoStatus = (id) => (id === 'v1' ? 'pending' : 'missing');
+
+  const card = (layerId, id) => describeEntity(layers, { layerId, id });
+  assert.equal(card('flights', 'aa0001').photo.photographer, 'A. Spotter');
+  assert.equal(card('flights', 'aa0001').photoStatus, 'found');
+  assert.equal(card('flights', 'aa0002').photo, null);
+  assert.equal(card('flights', 'aa0002').photoStatus, 'pending');
+  assert.equal(card('flights', 'aa0003').photoStatus, 'missing');
+  assert.equal(card('ais-live-vessels', 'A').photoStatus, 'pending');
+  assert.equal(card('ais-live-vessels', 'B').photoStatus, 'missing');
+  assert.equal(card('transit', 'bus1').photoStatus, null);
+  assert.equal(card('transit', 'bus1').photo, null);
+  // A status a layer names without a photo is read as no lookup.
+  flights.getAircraftPhotoStatus = () => 'found';
+  assert.equal(card('flights', 'aa0002').photoStatus, null);
+});
+
+test('a train naming no category or mode picks its model as plain rail', () => {
+  const trains = manager({
+    rail: {
+      name: 'Rail',
+      records: [
+        { id: 'rail:feed:T1', lat: 59.9, lon: 10.7, category: null },
+        {
+          id: 'rail:feed:M1',
+          lat: 59.91,
+          lon: 10.71,
+          category: 'regional',
+          mode: 'rail',
+        },
+      ],
+    },
+  });
+  assert.deepEqual(
+    describeEntity(trains, { layerId: 'rail', id: 'rail:feed:T1' })
+      .modelSubject,
+    { fleet: 'transit', railCategory: null, railMode: 'rail' },
+  );
+  assert.deepEqual(
+    describeEntity(trains, { layerId: 'rail', id: 'rail:feed:M1' })
+      .modelSubject,
+    { fleet: 'transit', railCategory: 'regional', railMode: 'rail' },
+  );
 });
 
 test('Nearby reads one enabled layer, nearest first, with a count of what is in range', () => {
@@ -1905,6 +2008,42 @@ test('an unlisted type is named with the card word of its own context', () => {
   );
 });
 
+test('a mapped site’s card is titled in the UI language, with its original name beside it when that differs', () => {
+  const balad = baladSite();
+  const [plain] = normalizeMilitaryInstallations({
+    elements: [
+      {
+        type: 'node',
+        id: 2,
+        lat: 35.7,
+        lon: 51.4,
+        tags: { military: 'base', name: 'پادگان' },
+      },
+    ],
+  }).records;
+  const records = createInstallationControls({
+    state: { enabled: true, records: [balad, plain] },
+    services: {},
+    parts: {},
+    source: {},
+  }).methods.getAnalystRecords();
+  const dm = manager({
+    'military-installations': { name: 'Mapped Installations', records },
+  });
+  const card = (site) =>
+    describeEntity(dm, { layerId: 'military-installations', id: site.id });
+  const original = (shown) =>
+    shown.facts.find((fact) => fact.field === 'originalName')?.value;
+  assert.equal(card(balad).title, 'Balad Air Base');
+  assert.equal(original(card(balad)), 'قاعدة بلد الجوية');
+  inLocale('ru', () => {
+    assert.equal(card(balad).title, 'Авиабаза Балад');
+    assert.equal(original(card(balad)), 'قاعدة بلد الجوية');
+  });
+  assert.equal(card(plain).title, 'پادگان');
+  assert.equal(original(card(plain)), undefined);
+});
+
 test('a vessel card leads with Type, Speed and Course and lists Destination, MMSI, Size and position time, speed or not', () => {
   const ships = manager({
     'ais-live-vessels': {
@@ -1947,4 +2086,432 @@ test('a vessel card leads with Type, Speed and Course and lists Destination, MMS
   assert.equal(shown.size, '144 × 23 m');
   assert.equal(shown.positionTime, '17:41:48Z');
   assert.equal(shown.shipType, undefined);
+});
+
+test('a mapped camera faces in degrees with its compass point', () => {
+  assert.equal(formatFact('directionDeg', 182).value, '182° S');
+  assert.equal(formatFact('directionDeg', 359.6).value, '0° N');
+});
+
+test('a shipwreck card leads with its deaths and depth and lists what its map card says', () => {
+  const card = describeEntity(
+    manager({
+      shipwrecks: {
+        name: 'Shipwrecks',
+        records: [
+          {
+            id: 'wikidata:Q1',
+            name: 'Example',
+            vesselType: 'Ferry',
+            year: 1912,
+            lat: 41.7,
+            lon: -49.9,
+            depthM: 3800,
+            casualties: 1500,
+            survivors: 700,
+            country: 'Canada',
+            cause: 'Struck an iceberg',
+          },
+        ],
+      },
+    }),
+    { layerId: 'shipwrecks', id: 'wikidata:Q1' },
+  );
+  assert.deepEqual(card.headline, ['casualties', 'depthM']);
+  const shown = Object.fromEntries(
+    card.facts.map((fact) => [fact.field, [fact.label, fact.value]]),
+  );
+  assert.deepEqual(shown.casualties, ['Fatalities', '1,500']);
+  assert.deepEqual(shown.depthM, ['Depth', '3,800 m']);
+  assert.deepEqual(shown.survivors, ['Survivors', '700']);
+  assert.deepEqual(shown.year, ['Year', '1912']);
+  assert.equal(shown.cause[1], 'Struck an iceberg');
+  assert.equal(shown.country[1], 'Canada');
+});
+
+test('a GNSS score beside a band edge shows its hundredth', () => {
+  const record = gnssAreaRecord({
+    id: '842a107ffffffff',
+    lat: 33.1,
+    lon: 35.2,
+    aircraft: 51,
+    degraded: 2,
+    percentDegraded: 1.96,
+    level: 'low',
+  });
+  const card = describeEntity(null, {
+    layerId: 'gnss-integrity',
+    id: record.id,
+    record,
+  });
+  assert.equal(
+    card.facts.find((fact) => fact.field === 'lowAccuracyPct').value,
+    '1.96%',
+  );
+});
+
+test('a GNSS area card leads with its low-accuracy score and band and says it is a sample', () => {
+  const nowMs = Date.UTC(2026, 11, 3, 12);
+  const record = gnssAreaRecord({
+    id: '842a107ffffffff',
+    lat: 33.1,
+    lon: 35.2,
+    aircraft: 24,
+    degraded: 4,
+    percentDegraded: 12.5,
+    level: 'high',
+    observedAt: nowMs - 4 * 60_000,
+  });
+  const card = describeEntity(
+    null,
+    { layerId: 'gnss-integrity', id: record.id, record },
+    { nowMs },
+  );
+  assert.equal(card.kind, 'GNSS area');
+  assert.equal(card.title, 'Sampled GNSS area');
+  assert.deepEqual(card.headline, ['lowAccuracyPct', 'scoreBand']);
+  const shown = Object.fromEntries(
+    card.facts.map((fact) => [fact.field, [fact.label, fact.value]]),
+  );
+  assert.deepEqual(shown.lowAccuracyPct, ['Low-accuracy score', '12.5%']);
+  assert.deepEqual(shown.scoreBand, ['Band', '> 10%']);
+  assert.deepEqual(shown.sampledAircraft, ['Aircraft sampled', '24']);
+  assert.deepEqual(shown.lowAccuracyAircraft, ['Reporting low accuracy', '4']);
+  assert.deepEqual(shown.h3Cell, ['H3 cell', '842a107ffffffff']);
+  assert.deepEqual(shown.sampleWindowMin, ['Sample window', '30 min']);
+  assert.equal(card.source, 'adsb.lol');
+  assert.equal(card.observedAgeMs, 4 * 60_000, 'its age, as last sampled');
+  assert.equal(card.key, 'gnss-integrity:842a107ffffffff');
+});
+
+test('a GhostMaps report card hides its raw product id and lists its description lines', () => {
+  const record = {
+    id: 'cip:0',
+    product: 'cip',
+    map: 'Intel Picture',
+    name: 'Strike',
+    folder: 'Kinetic',
+    lat: 48.5,
+    lon: 35.1,
+  };
+  Object.defineProperty(record, 'details', {
+    get: () => [
+      { label: 'Date Of Event', value: '11/3/2026' },
+      { label: '', value: 'Reported near the bridge.' },
+    ],
+  });
+  const card = describeEntity(null, {
+    layerId: 's2-ghostmaps',
+    id: record.id,
+    record,
+  });
+  assert.equal(
+    card.facts.some(({ field }) => field === 'product'),
+    false,
+    'no raw product id',
+  );
+  assert.ok(card.facts.some(({ field }) => field === 'map'));
+  assert.deepEqual(
+    card.facts
+      .filter(({ field }) => field.startsWith('details:'))
+      .map(({ label, value }) => [label, value]),
+    [
+      ['Date Of Event', '11/3/2026'],
+      ['Details', 'Reported near the bridge.'],
+    ],
+  );
+});
+
+test('a generated list title is searchable', async () => {
+  const rec = { id: '406123', lat: 1, lon: 2 };
+  assert.equal(listTitle('flights', rec).title, 'Aircraft');
+  assert.equal(recordMatches(rec, 'aircraft', 'Flights', 'flights'), true);
+  try {
+    await setLocale('de');
+    assert.equal(recordMatches(rec, 'flugzeug', 'Flights', 'flights'), true);
+  } finally {
+    await setLocale('en');
+  }
+});
+
+test('numeric transit fleet labels stay distinct', () => {
+  const records = [
+    { id: '417', label: '417', key: 'feed:v1', lat: 30.2, lon: -97.7 },
+    { id: '418', label: '418', key: 'feed:v2', lat: 30.3, lon: -97.7 },
+  ];
+  const m = manager({ transit: { name: 'Transit', records } });
+  const rows = records.map((r) => listTitle('transit', r).title);
+  const cards = [
+    describeEntity(m, {
+      layerId: 'transit',
+      id: 'feed:v1',
+      lat: 30.2,
+      lon: -97.7,
+    }).title,
+    describeEntity(m, {
+      layerId: 'transit',
+      id: 'feed:v2',
+      lat: 30.3,
+      lon: -97.7,
+    }).title,
+  ];
+
+  assert.deepEqual(rows, ['417', '418']);
+  assert.deepEqual(cards, ['417', '418']);
+});
+
+test('an unnamed AIS vessel row keeps its MMSI', () => {
+  const record = {
+    id: '211331640',
+    mmsi: '211331640',
+    vesselId: '211331640',
+    lat: 54,
+    lon: 10,
+  };
+  assert.equal(listTitle('ais-live-vessels', record).title, '211331640');
+});
+
+test('an aircraft with an all-digit ICAO24 keeps it in its row and card', () => {
+  const record = { id: '406543', icao24: '406543', lat: 51, lon: 0 };
+  const card = describeEntity(
+    manager({ flights: { name: 'Live Flights', records: [record] } }),
+    { layerId: 'flights', id: '406543' },
+  );
+  assert.equal(card?.title, '406543');
+  assert.equal(listTitle('flights', record).title, '406543');
+});
+
+test('compass point follows the language', async () => {
+  const fact = formatFact('directionDeg', 225);
+  try {
+    await setLocale('fr');
+    const fr = sayWords(fact.words, fact.value);
+    await setLocale('es');
+    const es = sayWords(fact.words, fact.value);
+
+    assert.match(fr, /SO/);
+    assert.match(es, /SO/);
+  } finally {
+    await setLocale('en');
+  }
+});
+
+test('perimeter cause/behavior/complexity translate', async () => {
+  try {
+    await setLocale('de');
+    const out = [
+      'cause:Human',
+      'behavior:Moderate',
+      'complexity:Type 3 Incident',
+    ].map((p) => {
+      const [f, v] = p.split(':');
+      const fact = formatFact(f, v);
+      return sayWords(fact.words, fact.value);
+    });
+
+    assert.deepEqual(out, ['Mensch', 'Mäßig', 'Einsatz Typ 3']);
+  } finally {
+    await setLocale('en');
+  }
+});
+
+test('nearest-first breakdown covers every counted vessel', () => {
+  const records = [];
+  for (let i = 0; i < 100; i++)
+    records.push({
+      id: 'c' + i,
+      mmsi: String(200000000 + i),
+      shipType: 70,
+      lat: 0.001 * (i % 10),
+      lon: 0.001 * Math.floor(i / 10),
+    });
+  for (let i = 0; i < 50; i++)
+    records.push({
+      id: 't' + i,
+      mmsi: String(300000000 + i),
+      shipType: 80,
+      lat: 0.5 + 0.001 * i,
+      lon: 0.5,
+    });
+  const m = manager({ 'ais-live-vessels': { name: 'Vessels', records } });
+  const row = m.layers.get('ais-live-vessels');
+  const rect = { west: -1, east: 1, south: -1, north: 1 };
+  const g = viewSummaryForLayer(
+    m,
+    row,
+    rect,
+    { lat: 0, lon: 0 },
+    {
+      perLayer: 100,
+      breakdown: true,
+      inspector: {
+        nearestOnly: true,
+        snapshot: { source: null, points: records },
+      },
+    },
+  );
+  const total = (g.breakdown?.splits?.[0]?.parts || []).reduce(
+    (s, p) => s + p.count,
+    0,
+  );
+
+  assert.equal(g.count, 150);
+  assert.equal(total, 150);
+});
+
+test('a card carries the box round its outline and when it was mapped', () => {
+  const square = (west, south, side) => [
+    [west, south],
+    [west + side, south],
+    [west + side, south + side],
+    [west, south + side],
+    [west, south],
+  ];
+  // A drawn area: a data centre's two buildings, one across the dateline.
+  const site = {
+    id: 'dc',
+    name: 'DC',
+    lat: 0,
+    lon: 179.95,
+    [CONTEXT_AREA]: [[square(179.9, 0, 0.05)], [square(-179.98, 0.02, 0.01)]],
+  };
+  // A mapped installation: its footprint from the layer's own record.
+  const { methods: installations } = createInstallationControls({
+    state: {
+      enabled: true,
+      records: [],
+      recordById: new Map([
+        [
+          'osm:way/7',
+          {
+            id: 'osm:way/7',
+            kind: 'installation',
+            footprint: square(20, 10, 0.02),
+          },
+        ],
+      ]),
+    },
+    services: {},
+    parts: {},
+    source: {},
+  });
+  const layers = new Map(
+    Object.entries({
+      'local-datacenters': { records: [site, { id: 'bare', lat: 1, lon: 1 }] },
+      'military-installations': {
+        records: [{ id: 'osm:way/7', name: 'Fort', lat: 10.01, lon: 20.01 }],
+        contextOutline: installations.contextOutline,
+      },
+      'fire-perimeters': {
+        records: [{ id: 'F', name: 'F Fire', lat: 35, lon: -108 }],
+        contextOutline: (record) =>
+          record.id === 'F'
+            ? { area: [[square(-108, 35, 0.1)]], at: 1234 }
+            : null,
+      },
+    }).map(([id, { records, ...module }]) => [
+      id,
+      {
+        id,
+        enabled: true,
+        module: { getAnalystRecords: () => records, ...module },
+      },
+    ]),
+  );
+  const dm = {
+    layers,
+    isEnabled: () => true,
+    getAll: () => [...layers.values()],
+  };
+  const outline = (layerId, id) => describeEntity(dm, { layerId, id }).outline;
+  const close = (actual, expected) =>
+    Object.entries(expected).every(([key, value]) =>
+      value === null
+        ? actual[key] === null
+        : Math.abs(actual[key] - value) < 1e-9,
+    );
+  const dc = outline('local-datacenters', 'dc');
+  assert.ok(
+    close(dc, { west: 179.9, south: 0, east: -179.97, north: 0.05, at: null }),
+    JSON.stringify(dc),
+  );
+  assert.equal(outline('local-datacenters', 'bare'), null);
+  assert.ok(
+    close(outline('military-installations', 'osm:way/7'), {
+      west: 20,
+      south: 10,
+      east: 20.02,
+      north: 10.02,
+      at: null,
+    }),
+  );
+  assert.ok(
+    close(outline('fire-perimeters', 'F'), {
+      west: -108,
+      south: 35,
+      east: -107.9,
+      north: 35.1,
+      at: 1234,
+    }),
+  );
+});
+
+test('an aircraft card keeps the height it is drawn at for the camera, not as a fact', () => {
+  const data = manager({
+    flights: {
+      name: 'Live Flights',
+      records: [
+        {
+          id: 'HLJ631',
+          icao24: 'a00001',
+          callsign: 'HLJ631',
+          lat: 1,
+          lon: 1,
+          onGround: false,
+          altitudeM: null,
+          renderAltitudeM: 10000,
+        },
+      ],
+    },
+  });
+  const card = describeEntity(data, { layerId: 'flights', id: 'a00001' });
+  assert.equal(card.altitudeM, null);
+  assert.equal(card.renderAltitudeM, 10000);
+  assert.equal(card.facts.some((fact) => /render/i.test(fact.label)), false);
+});
+
+test('a sky-only view counts an airborne aircraft with no reported altitude at the height it is drawn at', () => {
+  const skyFrustum = {
+    position: fromDegrees(0, 0, 100),
+    direction: { x: 1, y: 0, z: 0 },
+    right: { x: 0, y: 1, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    tanX: 1,
+    tanY: 1,
+  };
+  const data = manager({
+    flights: {
+      name: 'Live Flights',
+      records: [
+        {
+          id: 'HLJ631',
+          icao24: 'a00001',
+          callsign: 'HLJ631',
+          lat: 0,
+          lon: 0.01,
+          onGround: false,
+          altitudeM: null,
+          renderAltitudeM: 10000,
+        },
+      ],
+    },
+  });
+  const result = viewSummaryForLayer(
+    data,
+    data.layers.get('flights'),
+    null,
+    { lat: 0, lon: 0 },
+    { hemisphere: true, skyFrustum, includeEmpty: true },
+  );
+  assert.equal(result.count, 1);
 });

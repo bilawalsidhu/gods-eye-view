@@ -1,3 +1,4 @@
+import * as policyHelpers from './policyHelpers.js';
 // The Data Layers row's previous/next mission controls, and the Satellites
 // restore an explicit Satellites action takes over.
 import test from 'node:test';
@@ -148,7 +149,7 @@ function satelliteRig({ enabledBefore }) {
     },
     _satelliteActivationPromise: null,
   };
-  const parts = {};
+  const parts = { policyHelpers };
   const ingestion = createIngestion({ state, services: {}, parts, source: {} });
   parts.satelliteIntents = createSatelliteIntents({ state });
   const { methods } = createControls({ state, services: {}, parts });
@@ -218,4 +219,21 @@ test('a Satellites action the person took still gets its parameters back when Sa
     ['params', 'satellites', { showPoints: true, showOrbits: false }],
   ]);
   assert.equal(r.state._satelliteStateBeforeMission, null);
+});
+
+test('a Missions-only restore takes ownership of an already active satellite display', async () => {
+  const r = satelliteRig({ enabledBefore: true });
+  r.state._enabled = true;
+  r.state._satelliteStateBeforeMission.display = null;
+  r.state._dataManager.getLayerParams = () => ({
+    showPoints: false,
+    showOrbits: true,
+  });
+  r.ingestion.borrowRestoredSatellites();
+  await r.ingestion.restoreSatelliteDependency();
+  assert.deepEqual(r.calls, [
+    ['params', 'satellites', { showPoints: true, showOrbits: false }],
+    ['params', 'satellites', { showPoints: false, showOrbits: true }],
+    ['enabled', 'satellites', false],
+  ]);
 });

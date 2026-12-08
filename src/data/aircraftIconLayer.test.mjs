@@ -20,6 +20,12 @@ import {
   FLEET_ICON_PX,
   ROTOR_STILL_FRAME,
 } from './aircraftIcons.js';
+import {
+  SPOTLIGHT_MATCH_RGBA,
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
+  clearSpotlight,
+  setSpotlight,
+} from './spotlight.js';
 
 /** A display delay that never changes (ms). */
 const fixedDelay = (ms) => ({ currentMs: ms, step: () => ms });
@@ -838,7 +844,7 @@ test('a hidden placed contact, or one the placement has no end for, is drawn whe
  */
 function viewsFixture(
   records,
-  { viewSheets = true, kinds = {}, resolveAsset } = {},
+  { viewSheets = true, kinds = {}, resolveAsset, ownModels = {} } = {},
 ) {
   const viewer = {};
   const { draw, unbind } = bindFakeDraw(viewer, {
@@ -857,6 +863,11 @@ function viewsFixture(
     parts: {
       rendering: {
         _iconKind: (id, klass) => kinds[id] ?? klass,
+        _ownModelSpec: (info) => ownModels[info?.model] ?? null,
+        _ownViewSheets: () =>
+          Object.values(ownModels)
+            .filter((own) => own.views)
+            .map(({ views }) => ({ id: views.id, sheet: views.sheet })),
         _fleetBillboardColor: () => [1, 1, 1, 1],
         _fleetBillboardScale: () => 1.25,
         _cockpitContactColor: () => [1, 0, 0, 1],
@@ -949,6 +960,132 @@ test('with view sheets, the TR-3B and ground stations stay flat and an airport v
   assert.equal(mast.image, aircraftIcon('station', FLEET_ICON_PX));
   assert.equal(mast.rotationMode, 'screen');
   assert.equal(mast.rotation, 0);
+});
+
+test('a contact with a model of its own draws its own icon, upright', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const records = new Map([
+    // Its type would turn a rotor: its own icon turns none.
+    ['s1', { klass: 'helicopter', model: 'glider9', velocity: 80 }],
+    ['p1', { klass: 'airliner', model: 'nothing' }],
+  ]);
+  const { state, icons, unbind } = viewsFixture(records, {
+    ownModels: { glider9: { icon, length: 17 } },
+  });
+  t.after(unbind);
+  const own = state._icons.item('s1');
+  assert.equal(own.image, icon);
+  assert.equal(own.imageLod, undefined);
+  assert.equal(own.rotationMode, 'screen');
+  assert.equal(own.rotation, 0);
+  assert.equal(icons._fleetLook('s1').image, icon);
+  assert.equal(icons._rotorsTurning(), false);
+  // An unknown key draws its type's icon.
+  assert.equal(state._icons.item('p1').rotationMode, 'course');
+  assert.notEqual(state._icons.item('p1').image, icon);
+  icons._disposeIcons();
+});
+
+test('a contact whose model brings views draws them along its course: frames step while it moves, the middle one while still', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const { contactModelSpecs } = await import('../layers/flights/modelSpec.js');
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const sheet = {
+    image: '/test/glider-views.webp',
+    cellPx: 16,
+    columns: 4,
+    rows: 4,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+    fill: 0.8,
+    colour: true,
+  };
+  const specs = contactModelSpecs({
+    glider9: {
+      gltf: new Uint8Array(4),
+      lengthM: 17,
+      icon,
+      colour: true,
+      views: {
+        id: 'glider-views',
+        sheet,
+        subject: { first: 0, radiusM: 8, frames: { count: 3, fps: 5 } },
+      },
+    },
+  });
+  const own = specs.get('glider9');
+  const records = new Map([
+    ['m1', { klass: 'airliner', model: 'glider9', onGround: false }],
+    [
+      'm2',
+      { klass: 'airliner', model: 'glider9', onGround: true, velocity: 0 },
+    ],
+  ]);
+  const { state, icons, registered, unbind } = viewsFixture(records, {
+    ownModels: { glider9: own },
+  });
+  t.after(unbind);
+  // Its sheet is registered beside the aircraft sheet, in colour.
+  const [, [id, registeredSheet]] = registered;
+  assert.equal(id, 'glider-views');
+  assert.equal(registeredSheet.image, sheet.image);
+  assert.equal(registeredSheet.colour, true);
+  // Drawn along its course from its own sheet, its icon the upright fallback.
+  const still = state._icons.item('m2');
+  assert.equal(still.image, own.views.refs[1], 'the middle of three frames');
+  assert.equal(still.image.fallback, icon);
+  assert.equal(still.image.upright, true);
+  assert.equal(still.rotationMode, 'course');
+  assert.equal(still.imageLod, undefined);
+  // Moving, it steps through every frame; still, it keeps the middle one.
+  const seen = new Set();
+  for (let step = 0; step <= 12; step++) {
+    if (step) t.mock.timers.tick(70);
+    icons._turnRotors(Date.now(), Date.now());
+    seen.add(state._icons.item('m1').image);
+    assert.equal(state._icons.item('m2').image, own.views.refs[1]);
+  }
+  assert.deepEqual(seen, new Set(own.views.refs));
+  assert.equal(icons._rotorDrawnFps(), 5, 'the pace asks for its frame rate');
+  icons._disposeIcons();
+});
+
+test('a contact whose model brings views draws its own icon, upright, where the renderer has no view sheets', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const { contactModelSpecs } = await import('../layers/flights/modelSpec.js');
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const own = contactModelSpecs({
+    glider9: {
+      gltf: new Uint8Array(4),
+      lengthM: 17,
+      icon,
+      views: {
+        id: 'glider-views',
+        sheet: {
+          image: '/test/glider-views.webp',
+          cellPx: 16,
+          columns: 4,
+          rows: 1,
+          ringStepDeg: 60,
+          rings: [1, 2, 1],
+        },
+        subject: { first: 0 },
+      },
+    },
+  }).get('glider9');
+  const { state, icons, registered, unbind } = viewsFixture(
+    new Map([['m1', { klass: 'airliner', model: 'glider9' }]]),
+    { viewSheets: false, ownModels: { glider9: own } },
+  );
+  t.after(unbind);
+  assert.deepEqual(registered, []);
+  const item = state._icons.item('m1');
+  assert.equal(item.image, icon);
+  assert.equal(item.rotationMode, 'screen');
+  assert.equal(item.rotation, 0);
+  assert.equal(icons._rotorsTurning(), false);
+  icons._disposeIcons();
 });
 
 test('with view sheets, an airborne helicopter turns its rotor through the sheet’s three blocks', async (t) => {
@@ -1197,4 +1334,126 @@ test('dynamic farScale and heightShrink getters live-update draw set spec and ic
   assert.equal(state._icons.item('a1').scaleByDistance.farValue, 1.1);
   assert.equal(state._icons.item('b1').scaleByDistance.farValue, 1.1);
   icons._disposeIcons();
+});
+
+test('aircraft spotlight highlight tints & lifts ONLY in spotlight mode, yields to tracked & emergency, and restores on clear', () => {
+  const viewer = {};
+  bindFakeDraw(viewer);
+  const BASE_COLOR = Object.freeze([1, 1, 1, 1]);
+  const EMERGENCY_COLOR = Object.freeze([1, 0.27, 0.27, 1]);
+  const records = new Map([
+    ['dal1', { klass: 'airliner', callsign: 'DAL100', onGround: false }],
+    ['ual1', { klass: 'airliner', callsign: 'UAL200', onGround: false }],
+    [
+      'dal_emg',
+      {
+        klass: 'airliner',
+        callsign: 'DAL770',
+        emergency: {
+          kind: 'general',
+          severity: 'emergency',
+          squawk: '7700',
+          source: 'squawk',
+        },
+        onGround: false,
+      },
+    ],
+  ]);
+  const state = {
+    _viewer: viewer,
+    _trackedIcao: null,
+    _pendingTrackingRestoreIcao: null,
+    _cockpitSubjectId: null,
+    now: () => WORLD_MS,
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: { focus: { focusPassIsNeeded: () => false } },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: (id) =>
+          id === 'dal_emg' ? EMERGENCY_COLOR : BASE_COLOR,
+        _fleetBillboardScale: () => 1,
+      },
+    },
+    layerId: 'flights',
+    displayDelay: fixedDelay(0),
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  try {
+    icons._createIcons(viewer);
+    const here = fromDegrees(-73.78, 40.64, 10_000);
+    for (const id of records.keys()) {
+      state._icons.put(
+        {
+          id,
+          pos: here,
+          motion: { kind: 'hold', courseDeg: 0 },
+          size: [20, 20],
+        },
+        { expiresAt: Infinity },
+      );
+      icons._applyIconPresentation(id);
+    }
+
+    // 1. Spotlight mode highlights matched non-tracked non-emergency aircraft.
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      spec: { operator: 'Delta' },
+      label: 'Delta flights',
+    });
+    icons._syncSpotlightHidden(1000);
+    assert.deepEqual(state._icons.item('dal1').color, SPOTLIGHT_MATCH_RGBA);
+    assert.equal(state._icons.item('dal1').scale, SPOTLIGHT_MATCH_SCALE_FACTOR);
+    assert.deepEqual(state._icons.item('ual1').color, BASE_COLOR);
+    assert.equal(state._icons.item('ual1').scale, 1);
+    // Emergency keeps red priority over spotlight mint.
+    assert.deepEqual(state._icons.item('dal_emg').color, EMERGENCY_COLOR);
+    assert.equal(state._icons.item('dal_emg').scale, 1);
+
+    // 2. Tracked aircraft yields immediately to normal/tracked styling.
+    state._trackedIcao = 'dal1';
+    icons._applyIconPresentation('dal1');
+    assert.deepEqual(state._icons.item('dal1').color, BASE_COLOR);
+    assert.equal(state._icons.item('dal1').scale, 1);
+    // Untracking restores spotlight mint while spotlight is active.
+    state._trackedIcao = null;
+    icons._applyIconPresentation('dal1');
+    assert.deepEqual(state._icons.item('dal1').color, SPOTLIGHT_MATCH_RGBA);
+    assert.equal(state._icons.item('dal1').scale, SPOTLIGHT_MATCH_SCALE_FACTOR);
+
+    // 3. Isolate mode does NOT apply spotlight mint tint or scale lift.
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['flights'],
+      spec: { operator: 'Delta' },
+      label: 'Delta flights',
+    });
+    icons._syncSpotlightHidden(2000);
+    assert.deepEqual(state._icons.item('dal1').color, BASE_COLOR);
+    assert.equal(state._icons.item('dal1').scale, 1);
+
+    // 4. Re-entering spotlight then clearing cleanly restores base color & scale.
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      spec: { operator: 'Delta' },
+      label: 'Delta flights',
+    });
+    icons._syncSpotlightHidden(3000);
+    assert.deepEqual(state._icons.item('dal1').color, SPOTLIGHT_MATCH_RGBA);
+    clearSpotlight();
+    icons._syncSpotlightHidden(4000);
+    assert.deepEqual(state._icons.item('dal1').color, BASE_COLOR);
+    assert.equal(state._icons.item('dal1').scale, 1);
+  } finally {
+    clearSpotlight();
+    icons._disposeIcons();
+  }
 });

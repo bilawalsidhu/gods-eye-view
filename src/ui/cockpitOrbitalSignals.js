@@ -12,7 +12,7 @@ import { formatNumber, t } from '../i18n/index.js';
 import { ORBITAL_REACH_REFRESH_MS } from '../cockpitOrbitalFocus.js';
 import {
   installationClassLabel,
-  installationTitle,
+  installationDisplayName,
 } from '../layers/installations/classLabel.js';
 import { orbitalSitesInReach } from './cockpitOrbitalFocus.js';
 import { orbitalNavigation } from './cockpitOrbitalSatellites.js';
@@ -95,7 +95,7 @@ function siteRows(info, { settled = true } = {}) {
     shownIds(this, SITES_LAYER_ID, 'site:'),
     focused ? String(focused.site.id) : null,
   ).map(({ site, offNadirDeg, focused }) => {
-    const title = installationTitle(site.name) || t('Unnamed site');
+    const title = installationDisplayName(site) || t('Unnamed site');
     const angle = t('OFF-NADIR {angle}°', {
       angle: formatNumber(offNadirDeg, {
         minimumFractionDigits: 1,

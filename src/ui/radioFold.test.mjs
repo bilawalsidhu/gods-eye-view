@@ -206,6 +206,12 @@ test('the fold holds the tuner, transport and volume, and no Local SDR card', (t
   assert.equal(fold.querySelector('#sdr-radio-card'), null);
 });
 
+/** The controls render on the next animation frame, Vue on its next tick. */
+async function frame() {
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await nextTick();
+}
+
 test('the Local SDR card renders what LocalSdrControls presents', async (t) => {
   const { $, owner } = fixture(t);
   const receiver = sdrReceiver();
@@ -215,7 +221,6 @@ test('the Local SDR card renders what LocalSdrControls presents', async (t) => {
     store: owner.store,
   });
   t.after(() => controls.destroy());
-  const frame = () => new Promise((resolve) => setTimeout(resolve, 40));
   await nextTick();
   assert.equal($('sdr-connection-state').getAttribute('class'), null);
   assert.equal($('sdr-connect-btn').textContent, 'CONNECT');
@@ -287,7 +292,6 @@ test('focused Local SDR fields keep what the person typed or picked', async (t) 
     },
   });
   t.after(() => controls.destroy());
-  const frame = () => new Promise((resolve) => setTimeout(resolve, 40));
   receiver.emit({ connected: true, status: 'streaming' });
   await frame();
   const frequency = $('sdr-frequency-input');

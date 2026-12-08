@@ -338,3 +338,24 @@ test('a lookup asked for the whole globe reads only the tiles near its centre', 
     tileReads.length,
   );
 });
+
+test('a stalled city pack fetch times out and a later call can load it', async (t) => {
+  const { loadCities } = await import('./wikidataCities.js?timeout');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let signal;
+  const stalled = loadCities(
+    (url, options) =>
+      new Promise((_, reject) => {
+        signal = options.signal;
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        });
+      }),
+  );
+  await Promise.resolve();
+  t.mock.timers.tick(90_000);
+  assert.equal(signal.aborted, true);
+  await assert.rejects(stalled, { name: 'AbortError' });
+  const pack = await loadCities(async () => Response.json({ rows: ROWS }));
+  assert.equal(pack.rows.length, ROWS.length);
+});

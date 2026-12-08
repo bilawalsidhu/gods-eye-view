@@ -43,6 +43,58 @@ export function restoreFrameCamera(scene) {
     frameState.camera = scene.camera;
 }
 
+/** Takes a credit and drops it: the display's while a pick runs. */
+const DROP_CREDIT = () => {};
+/**
+ * Each credit display holding its frame's credits: how many picks hold it,
+ * and its own `addCreditToNextFrame` from before (none: the prototype's).
+ * @type {WeakMap<object, {holds: number, own: Function|undefined}>}
+ */
+const heldDisplays = new WeakMap();
+
+/**
+ * Keep a synchronous pick (`pick`, `drillPick`, `pickPosition`,
+ * `sampleHeight`, `clampToHeight`, `pickFromRay`) from adding to the frame's
+ * credits. Cesium's models add their credits in pick passes as in the render
+ * pass, so a pick from a listener during a frame (a height read under a
+ * point far from the view) lists the credits of tiles the frame never drew,
+ * and the credit line changes with every such frame. Picks nest; each hold
+ * is released once, by `releaseFrameCredits`, whatever the pick throws.
+ * @param {object} scene
+ */
+export function holdFrameCredits(scene) {
+  const display = scene?.frameState?.creditDisplay;
+  if (typeof display?.addCreditToNextFrame !== 'function') return;
+  const held = heldDisplays.get(display);
+  if (held) {
+    held.holds += 1;
+    return;
+  }
+  heldDisplays.set(display, {
+    holds: 1,
+    own: Object.hasOwn(display, 'addCreditToNextFrame')
+      ? display.addCreditToNextFrame
+      : undefined,
+  });
+  display.addCreditToNextFrame = DROP_CREDIT;
+}
+
+/**
+ * Release one `holdFrameCredits` hold; at the last, the display takes the
+ * frame's credits again.
+ * @param {object} scene
+ */
+export function releaseFrameCredits(scene) {
+  const display = scene?.frameState?.creditDisplay;
+  const held = display && heldDisplays.get(display);
+  if (!held) return;
+  held.holds -= 1;
+  if (held.holds > 0) return;
+  heldDisplays.delete(display);
+  if (held.own) display.addCreditToNextFrame = held.own;
+  else delete display.addCreditToNextFrame;
+}
+
 /** @type {WeakMap<object, HeightService>} scene -> service */
 const services = new WeakMap();
 
@@ -120,25 +172,34 @@ function createHeights(scene) {
     now(point, { against = 'surface', exclude } = NO_OPTIONS) {
       const carto = cartographicOf(point);
       if (!carto) return null;
-      try {
-        if (against === 'terrain')
+      if (against === 'terrain') {
+        try {
           return metres(scene.globe?.getHeight?.(carto));
+        } catch {
+          return null;
+        }
+      }
+      holdFrameCredits(scene);
+      try {
         // Cesium throws without depth-texture support: that is a miss.
         return metres(scene.sampleHeight?.(carto, exclude));
       } catch {
         return null;
       } finally {
-        if (against !== 'terrain') restoreFrameCamera(scene);
+        releaseFrameCredits(scene);
+        restoreFrameCamera(scene);
       }
     },
 
     clampNow(position, { exclude } = NO_OPTIONS) {
       if (!position) return null;
+      holdFrameCredits(scene);
       try {
         return scene.clampToHeight?.(position, exclude) ?? null;
       } catch {
         return null;
       } finally {
+        releaseFrameCredits(scene);
         restoreFrameCamera(scene);
       }
     },

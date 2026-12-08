@@ -22,11 +22,13 @@ import { keySetupEndpoint } from 'gods-eye-view/server/standalone/key-setup';
 import { realtimeInstructions } from '../../server/providers/openai/instructions.js';
 import { GEV_REALTIME_TOOLS } from '../../server/providers/openai/tools.js';
 import { createDebugLogHandler } from '../../server/providers/openai/debug-log.js';
+import { OPENAI_DEFAULT_PER_MIN } from '../../server/providers/openai/rate-limit.js';
 import { realtimeSessionTools } from '../../server/providers/openai/realtime.js';
 import { attachVoiceResult } from '../voice/speech.js';
 import { sanitizeDebugValue } from '../voice/realtimeDiagnostics.js';
 import { createApplicationRequestServices } from '../services/requests.js';
 import { standaloneVoiceTools } from '../../server/standalone/voiceTools.js';
+import { turns, until } from '../testSupport/until.mjs';
 
 function install(plugin, preview = false) {
   const routes = new Map();
@@ -44,6 +46,7 @@ function request(
     body = '',
     origin = 'http://localhost:4173',
     remoteAddress = '127.0.0.1',
+    headers: extraHeaders = {},
   } = {},
 ) {
   return new Promise((resolve, reject) => {
@@ -55,6 +58,7 @@ function request(
         host: 'localhost:4173',
         origin,
         'content-type': 'application/json',
+        ...extraHeaders,
       },
       socket: { remoteAddress },
     });
@@ -124,6 +128,7 @@ test('standalone service guards run in development and preview without upstream 
 });
 
 test('weather-only requests share upstream work and retain fresh and stale responses', async (t) => {
+  const answered = Promise.withResolvers();
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   let calls = 0;
@@ -131,7 +136,7 @@ test('weather-only requests share upstream work and retain fresh and stale respo
     calls++;
     assert.equal(new URL(url).hostname, 'api.open-meteo.com');
     if (calls > 1) throw Error('offline');
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await answered.promise;
     return Response.json({
       current: {
         time: '2026-09-12T12:00',
@@ -143,10 +148,12 @@ test('weather-only requests share upstream work and retain fresh and stale respo
   });
   const handler = install(weatherEffectsProxy()).get('/api/weather-effects');
   const query = { url: '/?latitude=34.61&longitude=-112.43' };
-  const pair = await Promise.all([
-    request(handler, query),
-    request(handler, query),
-  ]);
+  const asked = [request(handler, query), request(handler, query)];
+  // Open-Meteo holds its answer until both are in.
+  await until(() => calls > 0);
+  await turns();
+  answered.resolve();
+  const pair = await Promise.all(asked);
   assert.deepEqual(pair.map((r) => r.headers['x-weather-effects']).sort(), [
     'INFLIGHT',
     'MISS',
@@ -323,7 +330,13 @@ test('a Codex OAuth pin refuses API-key minting without silently switching modes
   assert.deepEqual(authorizations, ['Bearer fixture-oauth-token']);
 });
 
-test('OAuth status and token minting never expose local OAuth to remote clients', async () => {
+const PROXIED = {
+  origin: 'https://localhost:4173',
+  headers: { 'x-forwarded-for': '203.0.113.9', 'x-forwarded-proto': 'https' },
+};
+
+test('OAuth status, sign-in and token minting refuse remote clients and a listed proxy', async (t) => {
+  env(t, 'GEV_TRUSTED_PROXY_IPS', '127.0.0.1');
   let oauthReads = 0;
   const routes = install(
     openAiRealtimeProxy({
@@ -332,26 +345,65 @@ test('OAuth status and token minting never expose local OAuth to remote clients'
           oauthReads += 1;
           return 'must-not-be-read-remotely';
         },
+        startOAuthLogin: () =>
+          assert.fail('a remote request must not start a sign-in'),
         fetchImpl: () =>
           assert.fail('remote OAuth request must not reach OpenAI'),
       },
     }),
   );
-  const remote = { remoteAddress: '192.168.1.20' };
-  assert.equal(
-    (await request(routes.get('/api/realtime/oauth-status'), remote)).status,
-    403,
-  );
-  assert.equal(
-    (
-      await request(routes.get('/api/realtime/token'), {
-        ...remote,
-        url: '/?auth=oauth',
-      })
-    ).status,
-    403,
-  );
+  for (const peer of [{ remoteAddress: '192.168.1.20' }, PROXIED]) {
+    for (const [route, options] of [
+      ['/api/realtime/oauth-status', {}],
+      ['/api/realtime/oauth-login', { method: 'POST' }],
+      ['/api/realtime/token', { url: '/?auth=oauth' }],
+    ]) {
+      const response = await request(routes.get(route), {
+        ...peer,
+        ...options,
+      });
+      assert.equal(response.status, 403, route);
+      assert.match(response.json().error, /only from this machine/, route);
+    }
+  }
   assert.equal(oauthReads, 0);
+});
+
+test('a listed loopback proxy spends its own OpenAI bucket, and refused OAuth spends none', async (t) => {
+  env(t, 'GEV_RATELIMIT_OPENAI_PER_MIN', undefined);
+  env(t, 'GEV_TRUSTED_PROXY_IPS', '127.0.0.1');
+  const token = install(
+    openAiRealtimeProxy({
+      realtime: {
+        environment: {},
+        resolveApiKey: () => undefined, // 503 after the limiter, no upstream call
+        resolveOAuthAccessToken: () =>
+          assert.fail('a proxied request must not read OAuth'),
+        fetchImpl: () => assert.fail('unexpected upstream call'),
+      },
+    }),
+  ).get('/api/realtime/token');
+  for (let n = 0; n < OPENAI_DEFAULT_PER_MIN; n += 1)
+    assert.equal(
+      (await request(token, { ...PROXIED, url: '/?auth=oauth' })).status,
+      403,
+    );
+  for (let n = 0; n < OPENAI_DEFAULT_PER_MIN; n += 1)
+    assert.equal(
+      (await request(token, PROXIED)).status,
+      503,
+      `proxied request ${n + 1} is within the cap`,
+    );
+  assert.equal(
+    (await request(token, PROXIED)).status,
+    429,
+    'the proxy bucket is now full',
+  );
+  assert.equal(
+    (await request(token)).status,
+    503,
+    "the owner's direct bucket is its own",
+  );
 });
 
 test('OAuth status reports local sign-in availability without returning the token', async () => {

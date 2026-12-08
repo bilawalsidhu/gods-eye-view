@@ -262,6 +262,9 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
   /** @type {Promise<Array<object>>|null} In-flight refresh, shared by concurrent
    * callers so a post-TTL burst launches ONE refetch, not one per request. */
   let _cctvSourceInflight = null;
+  /** @type {Promise<unknown>} Settles once the latest background refresh, and
+   * its failure report, are done. */
+  let _cctvSourceBackground = Promise.resolve();
   /** @type {WeakMap<Array<object>, Array<{pack: string, available: number, served: number}>>}
    * Packs that serve fewer cameras than they offer, keyed by the source list
    * they describe, so a request served the old list during a background
@@ -298,7 +301,7 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
       // the old catalog for another TTL, as an empty refresh does, so a refresh
       // that keeps failing is retried once per TTL, not back to back.
       if (_cctvSourceCache.length) {
-        _cctvSourceInflight.catch((error) => {
+        _cctvSourceBackground = _cctvSourceInflight.catch((error) => {
           _cctvSourceCacheAt = Date.now();
           console.warn(
             '[CCTV] background catalog refresh failed; serving',
@@ -430,5 +433,8 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
     _cctvSourceCache.length
       ? { count: _cctvSourceCache.length, at: _cctvSourceBuiltAt }
       : null;
+  /** Settles once the latest background refresh has finished (and any
+   * failure of it has been reported). */
+  getCctvSources.whenRefreshed = () => _cctvSourceBackground;
   return getCctvSources;
 }

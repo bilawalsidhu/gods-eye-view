@@ -221,7 +221,7 @@ their words say what they will do or have done. The chip's bolt is a
 The card's FM frequency stays a native number field, which the kit has no
 control for, and the replay's pause, the roster's chevron and the compass
 arrows are text characters, not Material symbols.
-Utilities' Draw and Import are on the kit. Draw (a pressed toggle with
+Tools' Draw and Import are on the kit. Draw (a pressed toggle with
 `active`), Clear and Import are ghost `UiButton`s, their glyphs `UiIcon`s
 with `pp-icon` and `:size="null"`. Draw's five colour swatches, in the
 toolbar and in a drawn shape's row, are ghost `UiButton`s with
@@ -477,9 +477,9 @@ slot whenever its view is drawn.
    Order: Scenes (done: `SceneOptions` and `SceneShotList` over the
    `gev-scenes` store; the panel's buttons, status line, progress bar and
    the runtime chip render the panel SceneControls presents there, and the
-   buttons and file chooser call its actions), Weather (done: the owner
-   renders `WeatherReadout` from the view it computes), Recent imagery
-   (done: `RecentImageryReadout` and its day cards, the same way),
+   buttons and file chooser call its actions), Weather (Inspect shows readings and Data
+   Layers holds product controls), Recent imagery (done: `RecentImageryReadout`
+   and its day cards),
    Street level (done: the standalone panel is retired; `StreetLevelViewer`
    renders the open photo from the `gev-street-level` store that
    `StreetLevelControls` publishes to, and Context moves it onto the photo's
@@ -641,7 +641,7 @@ slot whenever its view is drawn.
    launcher still reads the rendered card for its hit test, keyboard trap,
    focus and overflow measurement), the attribution line (for a renderer
    without its own credit display, `mountCreditsView()` renders
-   `CreditsView` synchronously, as the weather readout is, and the view
+   `CreditsView` synchronously, and the view
    teleports the line and its "Data attribution" list to the end of the
    body, where the page's rules select them; the owner keeps the credits
    shown, the list's open state and its focus, and words the view again

@@ -20,7 +20,11 @@
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
 import { createAreaResolver, foldLatinMarks } from '../data/areaResolver.js';
-import { circleRing, displayParts } from '../data/areaGeometry.js';
+import {
+  circleRing,
+  displayParts,
+  prepareBboxArea,
+} from '../data/areaGeometry.js';
 import { findNaturalRegion } from '../data/naturalEarthRegions.js';
 import {
   adminQueryIdentity,
@@ -162,6 +166,7 @@ export function createVoiceAreas({
   annotationResolver = null,
   findRegion = findNaturalRegion,
   findAdminCandidates = findBundledAdminCandidates,
+  resolveNamedScope = null,
   aroundOutlineMs = AROUND_OUTLINE_MS,
 } = {}) {
   // An area an outline on the map still refers to is never evicted: its
@@ -187,21 +192,37 @@ export function createVoiceAreas({
    * The outline ladder for one resolved anchor, awaited with a budget.
    * Resolves the resolver's tri-state outline, or `{timeout: true}`.
    */
-  async function awaitOutline(resolved, budgetMs) {
+  async function awaitOutline(resolved, budgetMs, signal = null) {
     if (resolved?.ring && !resolved.resolveOutline) return resolved;
     if (typeof resolved?.resolveOutline !== 'function') return null;
-    if (!Number.isFinite(budgetMs))
-      return resolved.resolveOutline().catch(() => undefined);
+    if (signal?.aborted) return undefined;
     let timer;
+    let onAbort;
     try {
-      return await Promise.race([
-        resolved.resolveOutline().catch(() => undefined),
-        new Promise((resolveTimeout) => {
-          timer = setTimeout(() => resolveTimeout({ timeout: true }), budgetMs);
-        }),
-      ]);
+      const racers = [resolved.resolveOutline().catch(() => undefined)];
+      if (Number.isFinite(budgetMs)) {
+        racers.push(
+          new Promise((resolveTimeout) => {
+            timer = setTimeout(
+              () => resolveTimeout({ timeout: true }),
+              budgetMs,
+            );
+            timer.unref?.();
+          }),
+        );
+      }
+      if (signal) {
+        racers.push(
+          new Promise((resolveAbort) => {
+            onAbort = () => resolveAbort(undefined);
+            signal.addEventListener('abort', onAbort, { once: true });
+          }),
+        );
+      }
+      return await Promise.race(racers);
     } finally {
       clearTimeout(timer);
+      if (onAbort && signal) signal.removeEventListener('abort', onAbort);
     }
   }
 
@@ -244,7 +265,7 @@ export function createVoiceAreas({
       !resolved.resolveOutline &&
       resolved.source === 'bundled',
     );
-    const outline = await awaitOutline(resolved, Infinity);
+    const outline = await awaitOutline(resolved, Infinity, signal);
     signal?.throwIfAborted?.();
     if (!outline?.ring || outline.ring.length < 3) {
       if (outline === null)
@@ -296,8 +317,13 @@ export function createVoiceAreas({
       outline.adminArea ||
       sourceAdmin.level,
     );
+    // A natural ask names the place as it is, whatever level of unit that is:
+    // San Francisco is a city, Berlin a state. Only its name can ask for one.
     const expectedAdministrativeLevel =
-      requestedLevel || primaryAdmin.level || requestedAdmin.level || '';
+      (requestedLevel !== 'natural' && requestedLevel) ||
+      primaryAdmin.level ||
+      requestedAdmin.level ||
+      '';
     const verifiedSourceLevel =
       sourceLevel ||
       (directBundledOutline &&
@@ -418,6 +444,7 @@ export function createVoiceAreas({
     {
       flyTo = true,
       color = 'cyan',
+      transient = false,
       signal = null,
       isCurrent = () => true,
     } = {},
@@ -446,6 +473,7 @@ export function createVoiceAreas({
           label: record.name,
           color,
           approximate: record.approximate,
+          ...(transient ? { transient: true } : {}),
         },
       ],
       {
@@ -514,7 +542,10 @@ export function createVoiceAreas({
     return (
       store.put({
         geometry,
-        name: anno.label || (drawn ? 'the drawn area' : 'the outlined area'),
+        // A drawn area's label carries its size; its name is the person's own.
+        name: drawn
+          ? anno.name || 'the drawn area'
+          : anno.label || 'the outlined area',
         source: drawn ? 'drawn' : 'annotation',
         level: drawn ? 'drawn' : null,
         sourceId: `anno:${anno.id}`,
@@ -541,6 +572,15 @@ export function createVoiceAreas({
                 areaId: record.areaId,
                 name: record.name,
                 prepared: record.prepared,
+                geometry: record.geometry,
+                bbox: record.bbox,
+                ...(record.meta?.center &&
+                Number.isFinite(record.meta?.radiusKm)
+                  ? {
+                      center: record.meta.center,
+                      radiusKm: record.meta.radiusKm,
+                    }
+                  : {}),
                 source: record.source,
                 sourceLabel: SOURCE_LABELS[record.source] || record.source,
                 approximate: record.approximate,
@@ -583,7 +623,9 @@ export function createVoiceAreas({
 
   /**
    * Provider for analyst_query's `region` scope: the same ladder, the base
-   * 3 s budget, answers in the engine's region shape.
+   * 3 s budget, answers in the engine's region shape. When no exact natural or
+   * administrative polygon matches, falls back to an optional source-aware
+   * silent scope resolver (`resolveNamedScope`) without drawing annotations.
    */
   async function resolveRegion(name, { signal } = {}) {
     const result = await resolver.resolve(
@@ -595,6 +637,7 @@ export function createVoiceAreas({
         name: result.record.name,
         prepared: result.record.prepared,
         geometry: result.record.geometry,
+        bbox: result.record.bbox,
         source: result.record.source,
         sourceLabel:
           SOURCE_LABELS[result.record.source] || result.record.source,
@@ -604,6 +647,103 @@ export function createVoiceAreas({
     if (result.needsClarification) return result;
     if (result.code === 'AREA_TIMEOUT')
       return { name, ring: null, error: 'region-timeout' };
+    if (typeof resolveNamedScope === 'function') {
+      let fallback = null;
+      try {
+        fallback = await resolveNamedScope(name, { signal });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        fallback = null;
+      }
+      if (signal?.aborted) return null;
+      if (fallback && typeof fallback === 'object') {
+        const hasCenterRadius =
+          fallback.center &&
+          Number.isFinite(Number(fallback.center.lat)) &&
+          Number.isFinite(Number(fallback.center.lon)) &&
+          Number.isFinite(Number(fallback.radiusKm)) &&
+          Number(fallback.radiusKm) > 0;
+        const center = hasCenterRadius
+          ? {
+              lat: Number(fallback.center.lat),
+              lon: Number(fallback.center.lon),
+            }
+          : null;
+        const radiusKm = hasCenterRadius ? Number(fallback.radiusKm) : null;
+        const geometry =
+          fallback.geometry ||
+          (Array.isArray(fallback.polygons) && fallback.polygons.length
+            ? fallback.polygons
+            : Array.isArray(fallback.ring) && fallback.ring.length >= 3
+              ? [[fallback.ring]]
+              : center && radiusKm
+                ? [[circleRing(center.lat, center.lon, radiusKm * 1000)]]
+                : null);
+        if (geometry) {
+          const approximate =
+            fallback.approximate !== undefined
+              ? Boolean(fallback.approximate)
+              : Boolean(
+                  center &&
+                  radiusKm &&
+                  !fallback.geometry &&
+                  !fallback.polygons &&
+                  !fallback.ring,
+                );
+          const record = store.put({
+            geometry,
+            name: String(fallback.name || name).trim() || String(name),
+            source:
+              fallback.source ||
+              (approximate ? 'approximate' : 'natural-earth'),
+            sourceId: fallback.sourceId || undefined,
+            level: fallback.level || 'natural',
+            approximate,
+            meta: {
+              ...(center && radiusKm ? { center, radiusKm } : {}),
+              ...(fallback.basis ? { basis: fallback.basis } : {}),
+            },
+          });
+          if (record) {
+            return {
+              name: record.name,
+              prepared: record.prepared,
+              geometry: record.geometry,
+              bbox:
+                Array.isArray(fallback.bbox) && fallback.bbox.length === 4
+                  ? fallback.bbox
+                  : record.bbox,
+              ...(center && radiusKm ? { center, radiusKm } : {}),
+              source: record.source,
+              sourceLabel:
+                fallback.sourceLabel ||
+                SOURCE_LABELS[record.source] ||
+                record.source,
+              areaId: record.areaId,
+              approximate: record.approximate,
+            };
+          }
+        } else if (Array.isArray(fallback.bbox) && fallback.bbox.length === 4) {
+          const prepared = prepareBboxArea(fallback.bbox);
+          if (prepared) {
+            const source = fallback.source || 'approximate';
+            return {
+              name: String(fallback.name || name).trim() || String(name),
+              prepared,
+              bbox: prepared.bbox,
+              source,
+              sourceLabel:
+                fallback.sourceLabel || SOURCE_LABELS[source] || source,
+              approximate:
+                fallback.approximate !== undefined
+                  ? Boolean(fallback.approximate)
+                  : true,
+              ...(fallback.basis ? { basis: fallback.basis } : {}),
+            };
+          }
+        }
+      }
+    }
     return null;
   }
 
@@ -764,13 +904,15 @@ export function createVoiceAreas({
       };
     }
     const { record } = result;
-    const draw = args.draw === true || Boolean(args.around);
+    const draw =
+      args.draw !== undefined ? args.draw === true : Boolean(args.around);
     const boardCleared = draw && boardGeneration() !== boardAtStart;
     if (draw && !boardCleared) progress('draw', record.name);
     const drawing =
       draw && !boardCleared
         ? await drawArea(record, {
             flyTo: args.flyTo !== false,
+            transient: args.transient === true,
             signal: runOptions.signal,
             isCurrent: current,
           })
@@ -806,6 +948,7 @@ export function createVoiceAreas({
       ms: Date.now() - started,
       resolveMs: result.ms ?? null,
       ...(drawing ? { drawn: drawing.drawn } : {}),
+      ...(drawing?.annotationId ? { annotationId: drawing.annotationId } : {}),
       ...(drawFailed
         ? {
             partial: true,

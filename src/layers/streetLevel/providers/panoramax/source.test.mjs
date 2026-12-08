@@ -319,6 +319,12 @@ test('one of the two nearest searches failing leaves the other’s pictures; bot
     fetchImpl: fakeFetch(() => ({ status: 503 })).fetchImpl,
   });
   await assert.rejects(none.nearestItems({ lat: 1, lon: 2 }), /busy/);
+  const empty = createPanoramaxSource({
+    fetchImpl: fakeFetch((url) =>
+      url.includes('bbox') ? { status: 503 } : json({ features: [] }),
+    ).fetchImpl,
+  });
+  await assert.rejects(empty.nearestItems({ lat: 1, lon: 2 }), /busy/);
 });
 
 test('only a timeout is asked again: a busy or failing API is asked once, an unreachable one says so', async () => {

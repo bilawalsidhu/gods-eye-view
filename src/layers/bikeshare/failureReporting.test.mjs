@@ -85,6 +85,7 @@ test('a recovered city clears its own failure', () => {
 
 import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import { until } from '../../testSupport/until.mjs';
 import { CITY_BY_ID } from './registry.js';
 import { createIngestion } from './ingestion.js';
 import { createViewport } from './viewport.js';
@@ -125,7 +126,7 @@ function makeSource() {
       const { id, kind } = cityOf(url);
       const hooked = source.hook?.(id, kind);
       if (hooked) return hooked;
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await null;
       signal?.throwIfAborted();
       if (source.dead.has(id)) throw new Error('GBFS HTTP 404');
       if (kind === 'status' && source.deadStatus.has(id))
@@ -207,19 +208,19 @@ function makeLiveLayer() {
       camera.setPose({ ...place, height });
       return parts.viewport.runProximityCheck();
     },
+    /** Enable, and wait for the cities it loads. */
     async enable() {
       parts.lifecycle.methods.enable(viewer);
-      await settle();
+      await state._enabling;
+    },
+    /** Enable; the returned check is left running. */
+    start() {
+      parts.lifecycle.methods.enable(viewer);
+      return state._enabling;
     },
     disable: () => parts.lifecycle.methods.disable(viewer),
     poll: () => parts.ingestion.methods.update(),
   };
-}
-
-/** Let fire-and-forget activation started by enable() finish. */
-async function settle() {
-  for (let i = 0; i < 5; i += 1)
-    await new Promise((resolve) => setTimeout(resolve, 2));
 }
 
 function deferred() {
@@ -309,13 +310,15 @@ test('a late rejection from before a disable/re-enable is ignored', async () => 
     layer.source.hook = null;
     return first.promise;
   };
-  await layer.enable();
+  const stale = layer.start();
+  // The first info request is asked, and hangs.
+  await until(() => layer.source.hook === null);
   layer.disable();
   await layer.enable();
   assert.equal(layer.stats().count, 1, 're-enable should draw Buffalo');
 
   first.reject(new Error('GBFS HTTP 500'));
-  await settle();
+  await stale;
   const stats = layer.stats();
   assert.equal(stats.count, 1, 'a stale rejection tore down live points');
   assert.equal(stats.error, undefined);
@@ -344,7 +347,8 @@ test('a late status poll rejection from before a disable/re-enable is ignored', 
   assert.equal(stats.error, undefined);
 });
 
-test('every status poll failing over cached points reads STALE, not fresh', async () => {
+test('every status poll failing over cached points reads STALE, not fresh', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const layer = makeLiveLayer();
   await layer.moveTo(TORONTO_ONLY);
   await layer.enable();
@@ -352,7 +356,8 @@ test('every status poll failing over cached points reads STALE, not fresh', asyn
   assert.ok(loadedAt, 'activation should record freshness');
 
   layer.source.deadStatus.add(TORONTO);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  // Time passes, so a poll that advanced freshness would show it.
+  t.mock.timers.tick(5_000);
   await layer.poll();
   const stats = layer.stats();
   assert.equal(stats.count, 1, 'the cached points stay drawn');

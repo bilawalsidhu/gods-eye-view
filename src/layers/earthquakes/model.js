@@ -10,17 +10,39 @@ export const EARTHQUAKE_OVERLAY_SOURCE_ID = 'earthquakes';
 export const EARTHQUAKE_OVERLAY_COHORT_LIMIT = 96;
 export const EARTHQUAKE_OVERLAY_COLLISION_CAPACITY = 48;
 
-// The depth bands' colours: CSS red, orange and yellow, as the renderer's
-// colour tuples (`[r, g, b, a]`, 0..1) and as CSS for the labels' accent.
-const SHALLOW = Object.freeze({ rgba: [1, 0, 0, 1], css: 'rgb(255,0,0)' });
+// The depth bands' colours: ground discs keep pure USGS band hues (`rgba`),
+// while HUD callouts/markers use luminance-lifted accents (`hudCss`) so thin
+// strokes and dark-glass shelves read crisply over sunlit photoreal tiles.
+const SHALLOW = Object.freeze({
+  rgba: [1, 0, 0, 1],
+  css: 'rgb(255,0,0)',
+  hudCss: '#ff4d5e',
+  hudRgba: [1, 77 / 255, 94 / 255, 1],
+});
 const INTERMEDIATE = Object.freeze({
   rgba: [1, 165 / 255, 0, 1],
   css: 'rgb(255,165,0)',
+  hudCss: '#ffa033',
+  hudRgba: [1, 160 / 255, 51 / 255, 1],
 });
-const DEEP = Object.freeze({ rgba: [1, 1, 0, 1], css: 'rgb(255,255,0)' });
+const DEEP = Object.freeze({
+  rgba: [1, 1, 0, 1],
+  css: 'rgb(255,255,0)',
+  hudCss: '#ffd84a',
+  hudRgba: [1, 216 / 255, 74 / 255, 1],
+});
+const UNKNOWN_DEPTH = Object.freeze({
+  rgba: [176 / 255, 176 / 255, 176 / 255, 1],
+  css: 'rgb(176,176,176)',
+  hudCss: 'rgb(176,176,176)',
+  hudRgba: [176 / 255, 176 / 255, 176 / 255, 1],
+});
 
-const depthBand = (depthKm) =>
-  depthKm < 70 ? SHALLOW : depthKm < 300 ? INTERMEDIATE : DEEP;
+function depthBand(depthKm) {
+  if (!Number.isFinite(depthKm)) return UNKNOWN_DEPTH;
+  if (depthKm < 70) return SHALLOW;
+  return depthKm < 300 ? INTERMEDIATE : DEEP;
+}
 
 /**
  * The smallest magnitude the timeline marks. Most quakes are small shakes;
@@ -90,7 +112,8 @@ export function earthquakeCoverage(events) {
  * Color by depth, as a renderer colour `[r, g, b, a]` (0..1):
  *  - Shallow (<70km): Red
  *  - Intermediate (70-300km): Orange
- *  - Deep (>300km): Yellow
+ *  - Deep (≥300km): Yellow
+ *  - Unknown: Grey
  */
 export function depthColor(depthKm) {
   return [...depthBand(depthKm).rgba];
@@ -99,16 +122,23 @@ export function depthColor(depthKm) {
 /** The depth band's colour as CSS, for the magnitude label's accent. */
 export const depthAccent = (depthKm) => depthBand(depthKm).css;
 
+/** Luminance-lifted HUD accent CSS for translucent dark-glass callouts and epicenter markers. */
+export const depthHudAccent = (depthKm) => depthBand(depthKm).hudCss;
+
+/** Luminance-lifted HUD accent RGBA `[r, g, b, a]` (0..1) for attenuated stems. */
+export const depthHudRgba = (depthKm) => [...depthBand(depthKm).hudRgba];
+
 /**
  * Build the source-owned presentation for one ambient magnitude label.
  * Magnitude formatting deliberately remains here instead of moving into the
  * shared renderer.
  * @param {object} input
  * @param {string} input.id Stable USGS or deterministic fallback id.
- * @param {{x: number, y: number, z: number}} input.position ECEF ground
- *   anchor, shared with the disc.
+ * @param {{x: number, y: number, z: number}} input.position ECEF anchor
+ *   (attenuated stem tip when lifted, or ground epicenter when flush).
  * @param {number} input.magnitude USGS magnitude.
  * @param {string} input.accent Source-owned depth-band color.
+ * @param {string} [input.cardStyle='glass'] Overlay chrome style.
  * @returns {object}
  */
 export function createEarthquakeOverlayEntry({
@@ -116,9 +146,10 @@ export function createEarthquakeOverlayEntry({
   position,
   magnitude,
   accent,
+  cardStyle = undefined,
 }) {
   const mag = Number(magnitude);
-  return ambientLabelEntry({
+  const entry = ambientLabelEntry({
     id,
     position,
     title: earthquakeMagnitudeTitle(mag),
@@ -126,6 +157,8 @@ export function createEarthquakeOverlayEntry({
     priority: Math.round(mag * 1000),
     gapPx: 15,
   });
+  if (cardStyle && cardStyle !== 'label') entry.cardStyle = cardStyle;
+  return entry;
 }
 
 /** Where USGS publishes one event's page, its event id appended. */
@@ -284,14 +317,16 @@ export function earthquakeSeverityMeter(magnitude) {
 
 /**
  * The depth band the disc's colour shows, as a word: shallow (under 70 km,
- * red), intermediate (to 300 km, orange), deep (yellow).
+ * red), intermediate (under 300 km, orange), deep (yellow), or null when
+ * there is no depth.
  */
 export function earthquakeDepthBandName(depthKm, t = englishText) {
   const band = depthBand(depthKm);
   if (band === SHALLOW) return t('Shallow', { context: 'earthquake' });
   if (band === INTERMEDIATE)
     return t('Intermediate', { context: 'earthquake' });
-  return t('Deep', { context: 'earthquake' });
+  if (band === DEEP) return t('Deep', { context: 'earthquake' });
+  return null;
 }
 
 /**

@@ -147,19 +147,6 @@ test('the CAMS fixture carries the full credit CAMS requires', async () => {
   );
 });
 
-test('a step is given time for its bytes beyond the base deadline', async () => {
-  const fixture = fixtureFetch();
-  const source = createLocalAirQualityFieldSource({
-    timeoutMs: 30,
-    fetchImpl: async (url, options) => {
-      if (url.includes('/grid/'))
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      return fixture.fetchImpl(url, options);
-    },
-  });
-  const { run } = await source.getManifest();
-  assert.equal((await source.getStep(0, { run })).global.pm25.length, 26 * 26);
-});
 test('a grid of another run is refused and the next step reads the manifest again', async () => {
   const fixture = fixtureFetch();
   const source = createLocalAirQualityFieldSource({

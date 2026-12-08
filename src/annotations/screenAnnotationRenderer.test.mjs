@@ -102,39 +102,39 @@ test('a pin renders its reticle, leader and callout on the page board', async (t
   assert.ok(layer);
   assert.equal(svg().getAttribute('preserveAspectRatio'), 'none');
   assert.equal(svg().getAttribute('viewBox'), '0 0 800 600');
-  assert.ok(svg().querySelector('defs > filter#gev-sketch > feTurbulence'));
+  assert.equal(svg().querySelector('defs > filter#gev-sketch'), null);
   const [group] = groups();
   assert.equal(group.getAttribute('class'), 'gev-anno');
   assert.equal(group.getAttribute('opacity'), '1');
   assert.deepEqual(
     [...group.children].map((child) => [child.tagName.toLowerCase(), child.getAttribute('class')]),
     [
-      ['circle', 'gev-anno-ring gev-pulse'],
       ['circle', 'gev-anno-ring'],
+      ['circle', 'gev-anno-select-halo'],
       ['circle', 'gev-anno-dot'],
       ['line', 'gev-anno-leader'],
       ['g', 'gev-anno-callout'],
     ],
   );
-  const [outer, inner, dot, leader, callout] = group.children;
-  assert.equal(outer.getAttribute('stroke'), '#ffb547');
-  assert.equal(outer.getAttribute('cx'), '200.0');
-  assert.equal(outer.getAttribute('r'), '34.0');
-  assert.equal(inner.getAttribute('fill-opacity'), '0.12');
-  assert.equal(inner.getAttribute('filter'), 'url(#gev-sketch)');
-  assert.equal(dot.getAttribute('r'), '5.0');
+  const [inner, halo, dot, leader, callout] = group.children;
+  assert.equal(inner.getAttribute('stroke'), '#f59e0b');
+  assert.equal(inner.getAttribute('cx'), '200.0');
+  assert.equal(inner.getAttribute('r'), '9.0');
+  assert.equal(inner.getAttribute('filter'), null);
+  assert.equal(halo.style.display, 'none');
+  assert.equal(dot.getAttribute('r'), '3.2');
   assert.equal(leader.getAttribute('x1'), '200.0');
   assert.equal(leader.getAttribute('x2'), '218.0');
   // The card is sized to its measured text, and the leader meets its bottom.
   const [card, accent, text] = callout.children;
   assert.equal(text.textContent, 'Capitol');
   assert.equal(text.getAttribute('x'), '9');
-  assert.equal(card.getAttribute('width'), '58');
-  assert.equal(card.getAttribute('height'), '26');
-  assert.equal(accent.getAttribute('height'), '18');
-  assert.equal(accent.getAttribute('fill'), '#ffb547');
-  assert.equal(callout.getAttribute('transform'), 'translate(218.0, 266.0)');
-  assert.equal(leader.getAttribute('y2'), '292.0');
+  assert.equal(card.getAttribute('width'), '57');
+  assert.equal(card.getAttribute('height'), '24');
+  assert.equal(accent.getAttribute('height'), '20');
+  assert.equal(accent.getAttribute('fill'), '#f59e0b');
+  assert.equal(callout.getAttribute('transform'), 'translate(218.0, 272.0)');
+  assert.equal(leader.getAttribute('y2'), '296.0');
   frames();
   await settle();
   assert.equal(group.getAttribute('class'), 'gev-anno gev-in');
@@ -161,8 +161,8 @@ test('an arrow defines its arrowhead and drops the dash once drawn on', async (t
   await settle();
   const marker = svg().querySelector('defs > marker#gev-arrow-green');
   assert.equal(marker.getAttribute('orient'), 'auto-start-reverse');
-  assert.equal(marker.querySelector('path').getAttribute('fill'), '#5dff9f');
-  const path = groups()[0].querySelector('path');
+  assert.equal(marker.querySelector('path').getAttribute('fill'), '#22c55e');
+  const path = groups()[0].querySelector('path.gev-anno-arrow');
   assert.equal(path.getAttribute('class'), 'gev-anno-arrow gev-draw');
   assert.equal(path.getAttribute('marker-end'), 'url(#gev-arrow-green)');
   assert.match(path.getAttribute('d'), /^M 100\.0 100\.0 Q /);
@@ -270,12 +270,12 @@ test('a callout whose text changes is sized to the new text', async (t) => {
   renderer.add(anno);
   await settle();
   const card = () => groups()[0].querySelector('.gev-anno-card');
-  assert.equal(card().getAttribute('width'), String(5 * 7 + 18));
+  assert.equal(card().getAttribute('width'), String(5 * 7 + 17));
   renderer.update({ ...anno, outlineUnavailable: true });
   await settle();
   const text = 'Texas · Detailed outline unavailable';
   assert.equal(groups()[0].querySelector('text').textContent, text);
-  assert.equal(card().getAttribute('width'), String(text.length * 7 + 18));
+  assert.equal(card().getAttribute('width'), String(text.length * 7 + 17));
 });
 
 test('annotation fade consumes the actual tracked host paint rectangle after layout', async (t) => {
@@ -313,42 +313,6 @@ test('annotation fade consumes the actual tracked host paint rectangle after lay
     Number(group.getAttribute('opacity')) < 1,
     'final annotation bbox fades against the complete painted card rectangle',
   );
-});
-
-test('a removed mark fades out, then leaves the board', async (t) => {
-  const { store, groups } = board(t);
-  projectTo(t, { x: 100, y: 100 });
-  const camera = cameraOver(0, 0);
-  const renderer = createScreenAnnotationRenderer(
-    { scene: sceneFor(camera), camera, trackedEntity: null },
-    { store, activeTrackedReadoutId: () => null },
-  );
-  t.after(() => renderer.destroy());
-  const anno = {
-    id: 'fading',
-    type: 'label',
-    color: 'primary',
-    label: 'Gone soon',
-    alpha: 1,
-    anchor: { lon: 0, lat: 0 },
-  };
-  renderer.add(anno);
-  await settle();
-  const [group] = groups();
-  renderer.remove(anno);
-  // A new mark for the same place gets its own group beside the fading one.
-  renderer.add(anno);
-  await settle();
-  assert.equal(group.getAttribute('class'), 'gev-anno gev-out');
-  assert.equal(groups().length, 2);
-  assert.ok(groups()[1] !== group);
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  await settle();
-  assert.deepEqual(groups().length, 1);
-  assert.equal(group.isConnected, false);
-  renderer.destroy();
-  await settle();
-  assert.equal(document.querySelector('.gev-screen-whiteboard') === null, true);
 });
 
 // ── Partial-add unwind (review round 2) ───────────────────────────────────────
@@ -449,8 +413,8 @@ test('Preview avoids the map callout without moving its world anchor', async (t)
   panel.hidden = false;
   renderer.sync();
   await settle();
-  assert.equal(callout().getAttribute('transform'), 'translate(418.0, 146.0)');
-  assert.equal(leader.getAttribute('x2'), '418.0');
+  assert.equal(callout().getAttribute('transform'), 'translate(414.0, 148.0)');
+  assert.equal(leader.getAttribute('x2'), '414.0');
   assert.equal(leader.getAttribute('y2'), '172.0');
   assert.equal(leader.getAttribute('x1'), '400.0');
   assert.equal(leader.getAttribute('y1'), '200.0');

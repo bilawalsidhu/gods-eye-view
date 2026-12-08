@@ -14,6 +14,8 @@ import {
   streetPorts,
 } from '../../testSupport/streetLevelFakes.mjs';
 import { setLocale } from '../../i18n/index.js';
+import { CITY_ROWS } from '../../testSupport/cityMarkerScene.mjs';
+import { until } from '../../testSupport/until.mjs';
 // Loaded up front: it brings Vue, which reads `document` once when it loads,
 // and several tests here stand a bare fake document in for the page.
 import { createGevActionRunner } from '../../voice/gevActions.js';
@@ -662,7 +664,8 @@ test('switching a provider on while the layer is off activates nothing (M01)', a
   layer.setProviderEnabled('mapillary', true);
   layer.setParams({ mapillary: false });
   layer.setParams({ mapillary: true });
-  await new Promise((resolve) => setTimeout(resolve, 40)); // past whenIdle
+  // Nothing above is async; a turn lets any stray follow-up run.
+  await settle();
   assert.equal(provider.calls.activate, 0, 'no coverage drawn');
   assert.deepEqual(prewarmed, [], 'no viewer stood up');
   assert.equal(layer.getUIState().providers[0].on, true, 'the switch is kept');
@@ -993,7 +996,7 @@ test('off Google 3D not even Google\u2019s script is loaded for Street View', as
   });
   layer.setProviderEnabled('google', true);
   layer.attachViewerHost({ ownerDocument: { createElement: () => ({}) } });
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await settle();
   assert.deepEqual(loader.imports, [], 'no prewarm, no lookup');
 });
 
@@ -1446,7 +1449,6 @@ test('an armed lookup asks nothing until the OPEN press, then opens at its point
     { providerIds: ['google'], radiusM: 250 },
   );
   await settle();
-  await new Promise((resolve) => setTimeout(resolve, 20));
   // The click gate: arming is free. No provider was asked, nothing opened.
   assert.equal(
     fake.lookups.length,
@@ -2438,4 +2440,56 @@ test('a remembered photo cannot open on a disabled provider, and a cancelled car
   assert.equal(await layer.openPhoto('mapillary:A'), false);
   assert.deepEqual(first.calls.open, ['A']);
   assert.equal(layer.getUIState().street.error, null);
+});
+
+test('a plain view read keeps remembered photos while city dots show; the coverage read lists the cities', async (t) => {
+  const { layer } = await enabledLayer(t);
+  const city = { id: 'sl:city:Q90', name: 'Paris', lat: 48.85, lon: 2.35 };
+  const photo = { id: 'mapillary:1', lat: 48.85, lon: 2.35 };
+  layer.getCities = () => [city];
+  layer.getAnalystRecords = () => [photo];
+  layer.getRecordsNear = () => [photo];
+  assert.deepEqual(layer.getViewRecords(10), [photo]);
+  assert.deepEqual(
+    layer.getViewRecords(10, {
+      center: { lat: 48.85, lon: 2.35 },
+      rect: { west: 2, east: 3, south: 48, north: 49 },
+    }),
+    [city],
+  );
+});
+
+test('a filter change drops a city whose only imagery the new filter hides', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    String(url).endsWith('/cities.json')
+      ? Response.json({ meta: {}, rows: CITY_ROWS })
+      : new Response(null, { status: 404 }),
+  );
+  const kartaview = fakeProvider({ id: 'kartaview', pickPrefix: 'kv:' });
+  const create = kartaview.create;
+  kartaview.create = (providerContext) => ({
+    ...create(providerContext),
+    // Lyon has only flat photos; Paris has panoramas too.
+    hasImageryNear: async (city) =>
+      city.name === 'Paris' ||
+      (city.name === 'Lyon' && providerContext.getFilter().pano !== 'pano'),
+  });
+  // From orbit no coverage line draws: the city dots stand in.
+  Object.assign(kartaview.stats, { tooHigh: true, count: 0, loading: false });
+  const { layer } = await enabledLayer(t, [kartaview], {
+    setup: (viewer) => {
+      viewer.camera.positionCartographic = {
+        longitude: 0,
+        latitude: 0,
+        height: 9_000_000,
+      };
+    },
+  });
+  layer.setParams({ kartaview: true });
+  const names = () => (layer.getCities() ?? []).map((city) => city.name).sort();
+  await until(() => names().length >= 2);
+  assert.deepEqual(names(), ['Lyon', 'Paris']);
+  layer.setParams({ pano: 'pano' });
+  await until(() => names().length === 1);
+  assert.deepEqual(names(), ['Paris']);
 });

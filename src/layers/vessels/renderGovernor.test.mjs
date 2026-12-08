@@ -480,6 +480,11 @@ test('following the clock, a vessel draws no icon before it was there, and draws
   layer.testing._followClockForTest(first - 30_000);
   layer.testing.parts.rendering.updateVisibility(true);
   assert.equal(shown(), true, 'half a minute before it: reaching it');
+  // A scrub past the snapshots loaded: held at its first fix, not hidden,
+  // until the snapshot for the time lands.
+  layer.testing._followClockForTest(first - 10 * 60_000, false);
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.equal(shown(), true, 'held while the time is past what is loaded');
 });
 
 /** Motion north along a meridian off Rotterdam, `toMs` after the epoch. */

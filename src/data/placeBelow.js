@@ -184,26 +184,34 @@ function ringRank(ring) {
   return (Math.abs(sum) / 2) * Math.cos((meanLat * Math.PI) / 180);
 }
 
-async function readPlaces() {
-  const [countries, marine] = await Promise.all([
-    loadBundledJson(PACKS.countries),
-    loadBundledJson(PACKS.marine),
-  ]);
+/** Decoded Natural Earth countries shared by place lookup and the world map. */
+export const landPolygons = createRetryableLoader(async function readLand() {
+  const countries = await loadBundledJson(PACKS.countries);
   const decimals = countries.meta?.decimals ?? 3;
   const land = [];
   for (const feature of countries.features || []) {
+    const featureDecimals = feature.d ?? decimals;
     const parts = (feature.polygons || []).map((part) =>
-      part.map((ring) => decodeRing(ring, decimals)),
+      part.map((ring) => decodeRing(ring, featureDecimals)),
     );
     if (!parts.length) continue;
     land.push({
       name: feature.name,
+      type: feature.type ?? null,
       // Natural Earth writes -99 for units without an ISO code.
       countryCode: /^[A-Z]{2}$/.test(feature.iso2 || '') ? feature.iso2 : null,
       parts,
       box: boxOf(parts),
     });
   }
+  return land;
+});
+
+async function readPlaces() {
+  const [land, marine] = await Promise.all([
+    landPolygons(),
+    loadBundledJson(PACKS.marine),
+  ]);
   const water = [];
   for (const feature of marine.features || []) {
     const kind = feature.featurecla;
@@ -214,6 +222,7 @@ async function readPlaces() {
     water.push({
       name: feature.name,
       kind: kind === 'ocean' ? 'ocean' : 'sea',
+      featurecla: kind,
       parts,
       box: boxOf(parts),
       rank: parts.reduce((sum, [ring]) => sum + ringRank(ring), 0),
@@ -225,9 +234,25 @@ const loadPlaces = createRetryableLoader(
   reportedPlacePackLoad('places', readPlaces),
 );
 
+/**
+ * The decoded country (`land`) and marine (`water`) polygons the lookup
+ * reads, each `{name, parts, box}` (a country with its `countryCode`, a sea
+ * with its `kind` and `rank`): the orbital view's map overlay draws and
+ * labels them from the same load, with no second read of either pack.
+ * @returns {Promise<{land: object[], water: object[]}>}
+ */
+export function placePolygons() {
+  return loadPlaces();
+}
+
+/** Single shared fetch/parse of the 3.5 MiB admin-1 pack across lookup and map overlay. */
+const loadDivisionsPack = createRetryableLoader(
+  reportedPlacePackLoad('divisions', () => loadBundledJson(PACKS.divisions)),
+);
+
 /** Divisions grouped by country code; rings decoded per country on demand. */
 async function readDivisions() {
-  const pack = await loadBundledJson(PACKS.divisions);
+  const pack = await loadDivisionsPack();
   const decimals = pack.meta?.decimals ?? 3;
   const byCountry = new Map();
   for (const feature of pack.features || []) {
@@ -238,8 +263,45 @@ async function readDivisions() {
   }
   return { byCountry, decoded: new Map() };
 }
-const loadDivisions = createRetryableLoader(
-  reportedPlacePackLoad('divisions', readDivisions),
+const loadDivisions = createRetryableLoader(readDivisions);
+
+/**
+ * Decoded first-level administrative divisions (Natural Earth admin-1
+ * states/provinces) with precomputed label points and prominence rank,
+ * decoded lazily from the shared `states_provinces.json` pack.
+ * @returns {Promise<Array<{name: string, nameEn: string|null, iso2: string|null,
+ *   country: string|null, rank: number, label: [number, number]|null,
+ *   parts: Array<Array<Array<[number, number]>>>}>>}
+ */
+export const divisionPolygons = createRetryableLoader(
+  async function readAllDivisions() {
+    const pack = await loadDivisionsPack();
+    const decimals = pack.meta?.decimals ?? 3;
+    const out = [];
+    for (const feature of pack.features || []) {
+      if (!feature.name) continue;
+      const featureDecimals = feature.d ?? decimals;
+      const parts = (feature.polygons || []).map((part) =>
+        part.map((ring) => decodeRing(ring, featureDecimals)),
+      );
+      if (!parts.length) continue;
+      out.push({
+        name: feature.name,
+        nameEn: feature.nameEn ?? null,
+        iso2: /^[A-Z]{2}$/.test(feature.iso2 || '') ? feature.iso2 : null,
+        country: feature.country ?? null,
+        rank: Number.isFinite(feature.rank) ? feature.rank : 10,
+        label:
+          Array.isArray(feature.label) &&
+          Number.isFinite(feature.label[0]) &&
+          Number.isFinite(feature.label[1])
+            ? [feature.label[0], feature.label[1]]
+            : null,
+        parts,
+      });
+    }
+    return out;
+  },
 );
 
 /** The first-level division holding a point inside country `code`, or null. */
@@ -275,6 +337,15 @@ async function readPopulatedPlaces() {
 const loadPopulatedPlaces = createRetryableLoader(
   reportedPlacePackLoad('populated-places', readPopulatedPlaces),
 );
+
+/**
+ * The populated places as `[name, latitude, longitude, scalerank, rankMax]`
+ * rows, from the load `nearPlace` uses.
+ * @returns {Promise<Array<[string, number, number, number, number]>>}
+ */
+export function populatedPlaces() {
+  return loadPopulatedPlaces();
+}
 
 /**
  * The most prominent populated place within `radiusKm` of a point (lowest

@@ -3,7 +3,9 @@ import test from 'node:test';
 import fs from 'node:fs';
 import * as Cesium from 'cesium';
 import { createIconSet } from '../../data/iconSet.js';
+import { writeHoldSegment } from '../../data/iconSegment.js';
 import { IconSetPrimitive, overDepthBias } from './iconSetPrimitive.js';
+import { VIEW_RINGS_MAX, viewLayout } from '../../data/viewSheet.js';
 
 // Node has no WebGL context to report line-width limits.
 Cesium.ContextLimits._minimumAliasedLineWidth = 1;
@@ -30,6 +32,82 @@ function commandsOf(options = {}, context = undefined) {
     Cesium.ShaderProgram.fromCache = fromCache;
   }
 }
+
+test('orbital render and pick commands cover LEO, MEO and GEO from below in the correct depth frustum', () => {
+  const set = createIconSet();
+  const row = set.add('satellite');
+  const { primitive } = commandsOf({
+    set,
+    positionBoundsPaddingPx: () => 64,
+    translucent: () => true,
+  });
+  // Stub the GL uploads only. Run the normal command selection for each camera pass.
+  primitive._syncAtlas =
+    primitive._syncViews =
+    primitive._syncCamera =
+      () => {};
+  primitive._allocate = primitive._upload = () => {};
+  primitive._texture = {};
+  const surface = commandsOf().primitive._surfaceCommand.boundingVolume;
+  const eye = new Cesium.Cartesian3(6_800_000, 0, 0);
+  const direction = Cesium.Cartesian3.UNIT_X;
+  const frustum = new Cesium.PerspectiveFrustum({
+    fov: 0.5,
+    aspectRatio: 1,
+    far: 100_000_000,
+  });
+  const culling = frustum.computeCullingVolume(
+    eye,
+    direction,
+    Cesium.Cartesian3.UNIT_Z,
+  );
+  assert.equal(culling.computeVisibility(surface), Cesium.Intersect.OUTSIDE);
+  for (const altitude of [1_340_000, 20_200_000, 35_786_000]) {
+    const anchor = Cesium.Cartesian3.fromDegrees(0, 0, altitude);
+    writeHoldSegment(set.segments, row, anchor, 0);
+    for (const pick of [false, true]) {
+      const commandList = [];
+      primitive.update({
+        context: {
+          defaultTexture: {},
+          drawingBufferWidth: 1000,
+          drawingBufferHeight: 1000,
+        },
+        camera: { getPixelSize: () => (anchor.x - eye.x) / 1000 },
+        passes: { render: !pick, pick },
+        commandList,
+        useLogDepth: true,
+        mode: Cesium.SceneMode.SCENE3D,
+      });
+      assert.equal(commandList.length, 1);
+      const command = commandList[0];
+      assert.equal(command.cull, true);
+      assert.equal(command.pickId, 'v_pickColor');
+      assert.deepEqual(
+        command.boundingVolume.center,
+        anchor,
+        'the bound moves with this row',
+      );
+      assert.notEqual(
+        culling.computeVisibility(command.boundingVolume),
+        Cesium.Intersect.OUTSIDE,
+      );
+      // Cesium View uses this interval to place the command in its near/far bins.
+      const interval = command.boundingVolume.computePlaneDistances(
+        eye,
+        direction,
+      );
+      assert.ok(
+        interval.start < anchor.x - eye.x && anchor.x - eye.x < interval.stop,
+      );
+      assert.equal(
+        surface.radius,
+        6_500_000,
+        'a separate surface set keeps its original bound',
+      );
+    }
+  }
+});
 
 test('a translucent set draws one blended pass in order, as translucent billboards do', () => {
   const { primitive } = commandsOf({ translucent: () => true });
@@ -300,4 +378,113 @@ test('WebGL 1 keeps 13 vertex attributes and omits ICON_TRUE_SIZE / style4', () 
   } finally {
     Cesium.ShaderProgram.fromCache = fromCache;
   }
+});
+
+test('two view sheets: each row reads its own, a colour one’s views draw white beside a tinted fallback, an upright fallback never turns', () => {
+  const source = fs.readFileSync(
+    new URL('./iconSetPrimitive.js', import.meta.url),
+    'utf8',
+  );
+  const [vertex, fragment] = source
+    .slice(source.indexOf('const VERTEX_SHADER'))
+    .split('const FRAGMENT_SHADER')
+    .map((shader) => shader.replace(/\/\/.*$/gm, ''));
+  // The row's flag picks its sheet, its readiness and its layout.
+  assert.match(vertex, /viewSheet = iconFlag\(flags, \$\{ICON_VIEWS_SECOND\.toFixed\(1\)\}\) \? 1 : 0;/);
+  assert.match(vertex, /u_viewsReady\[viewSheet\]/);
+  assert.match(source, /u_viewRings\[viewSheet \* \$\{VIEW_RINGS_MAX \/ 2\} \+ int\(ring \* 0\.5\)\]/);
+  // A colour sheet's views take a white tint, and only they: the item's
+  // tint stays on the row, so the fallback glyph a view fades with keeps it.
+  assert.doesNotMatch(vertex, /tintRgb = vec3\(1\.0\)/);
+  assert.match(
+    vertex,
+    /v_viewColour = views && u_viewsColour\[viewSheet\] > 0\.5 \? 1\.0 : 0\.0;/,
+  );
+  assert.match(fragment, /bool colourView = v_viewColour > 0\.5;/);
+  // The glyph wears the item's tint against a colour view; the view does not.
+  assert.match(
+    fragment,
+    /if \(colourView\) \{\s*glyphColor = czm_gammaCorrect\(glyphColor\);\s*glyphColor\.rgb \*= itemTint\.rgb;\s*\}/,
+  );
+  assert.doesNotMatch(fragment, /viewColor\.rgb \*= itemTint/);
+  assert.match(fragment, /tinted = colourView;/);
+  // Every other draw wears the tint as before; alpha applies to all.
+  assert.match(
+    fragment,
+    /if \(!tinted\) \{\s*color = czm_gammaCorrect\(color\);\s*color\.rgb \*= itemTint\.rgb;\s*\}\s*color\.a \*= itemTint\.a \* u_setAlpha;/,
+  );
+  // An upright fallback: no turn along the course, nor flattened on the ground.
+  assert.match(vertex, /bool upright = iconFlag\(flags, \$\{ICON_UPRIGHT_FALLBACK\.toFixed\(1\)\}\);/);
+  assert.equal(
+    vertex.match(/!upright && dx \* dx \+ dy \* dy >= 6\.25e-8/g).length,
+    2,
+  );
+  assert.match(vertex, /v_proxy <= 0\.5 && !views && !upright &&/);
+  // The fragment samples the row's sheet.
+  assert.match(fragment, /bool second = v_viewSecond > 0\.5;/);
+  assert.match(
+    source,
+    /second \? textureLod\(u_views1, st, lod\) : textureLod\(u_views0, st, lod\)/,
+  );
+});
+
+test('a set’s two view sheets fill their own uniforms, and a colour sheet says so', () => {
+  const grey = {
+    image: '/sprites/grey.webp',
+    cellPx: 16,
+    columns: 4,
+    rows: 2,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+  };
+  const colour = { ...grey, image: '/sprites/colour.webp', rings: [1, 3] };
+  const sheets = [
+    Object.freeze({
+      image: grey.image,
+      layout: viewLayout(grey),
+      colour: false,
+    }),
+    Object.freeze({
+      image: colour.image,
+      layout: viewLayout(colour),
+      colour: true,
+    }),
+  ];
+  const { primitive } = commandsOf({ views: (index) => sheets[index] ?? null });
+  primitive._syncViews({});
+  // Node decodes no image: both fail, and neither is ready to draw.
+  assert.equal(primitive.viewsState(0), 'failed');
+  assert.equal(primitive.viewsState(1), 'failed');
+  assert.deepEqual([primitive._viewsReady.x, primitive._viewsReady.y], [0, 0]);
+  assert.deepEqual(
+    [primitive._viewsColour.x, primitive._viewsColour.y],
+    [0, 1],
+  );
+  assert.deepEqual(
+    Cesium.Cartesian4.pack(primitive._viewGrid[0], []).slice(0, 2),
+    [4, 2],
+  );
+  assert.equal(primitive._viewGrid[0].w, 3, 'three rings');
+  assert.equal(primitive._viewGrid[1].w, 2, 'two rings');
+  // The second sheet's rings start halfway along: [frames, first, frames, first].
+  const half = VIEW_RINGS_MAX / 2;
+  assert.deepEqual(
+    Cesium.Cartesian4.pack(primitive._viewRings[0], []),
+    [1, 0, 2, 1],
+  );
+  assert.deepEqual(
+    Cesium.Cartesian4.pack(primitive._viewRings[half], []),
+    [1, 0, 3, 1],
+  );
+  // Read again, unchanged: nothing is redone.
+  const entries = [...primitive._viewEntry];
+  primitive._syncViews({});
+  assert.deepEqual(primitive._viewEntry, entries);
+  // The shader reads them through its uniforms, nothing made afresh.
+  const u = primitive._uniforms;
+  assert.equal(u.u_viewsColour(), primitive._viewsColour);
+  assert.equal(u.u_viewGrid(), primitive._viewGrid);
+  assert.equal(u.u_viewRings().length, VIEW_RINGS_MAX);
+  assert.equal(u.u_views1(), primitive._blank);
+  primitive.destroy();
 });

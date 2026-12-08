@@ -7,6 +7,7 @@ import {
   focusNowMs,
   focusPassIsNeeded,
   focusTargetEmphasis,
+  focusTargetMayReach,
   nearFarScalarValueAtDistance,
   onFocusTargetAppear,
   setFocusEvidenceNowMs,
@@ -105,6 +106,35 @@ test('focus overlap includes the ambient sprite own rendered extent', () => {
     focusTargetEmphasis({ x: 68, y: 50 }, 1200, target, params, false, 2, 2),
     1,
   );
+});
+
+test('a sprite ruled out of reach of the target is one the decision leaves at full emphasis', () => {
+  // The module's own tuning, which is what a layer pass decides with.
+  const padded = { ...target, paddingPx: 10 };
+  let dimmed = 0;
+  let ruledOut = 0;
+  for (let x = 0; x <= 100; x += 0.5)
+    for (let y = 0; y <= 100; y += 0.5) {
+      const emphasis = focusTargetEmphasis(
+        { x, y },
+        1200,
+        padded,
+        DEFAULT_FOCUS_DEEMPHASIS_PARAMS,
+        false,
+        6,
+        3,
+      );
+      // The caller's own place for it may be a pixel off on each axis.
+      for (const off of [-1, 0, 1]) {
+        const reaches = focusTargetMayReach(padded, x + off, y - off, 6, 3);
+        if (emphasis < 1) assert.ok(reaches, `dimmed at ${x},${y}`);
+        if (!reaches) ruledOut++;
+      }
+      if (emphasis < 1) dimmed++;
+    }
+  assert.ok(dimmed > 0 && ruledOut > 0);
+  assert.equal(focusTargetMayReach(padded, Number.NaN, 50, 6, 3), true);
+  assert.equal(focusTargetMayReach(null, 50, 50, 6, 3), false);
 });
 
 test('focus decision never falls below the configured floor', () => {

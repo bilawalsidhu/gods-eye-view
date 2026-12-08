@@ -547,3 +547,114 @@ test('a decoded tile answered after its slot was let go is closed, not drawn', a
   await assert.rejects(pending);
   assert.deepEqual(closed, ['image']);
 });
+
+test('decodedProvider flips ImageBitmap tiles for Cesium, closes input, and notifies started/settled', async () => {
+  const savedBitmap = globalThis.ImageBitmap;
+  const savedCreate = globalThis.createImageBitmap;
+  class FakeBitmap {
+    constructor(name) {
+      this.name = name;
+      this.closed = false;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const flips = [];
+  const input = new FakeBitmap('upright');
+  const output = new FakeBitmap('flipped');
+  globalThis.ImageBitmap = FakeBitmap;
+  globalThis.createImageBitmap = async (src, opts) => {
+    flips.push({ src, opts });
+    return output;
+  };
+  let started = 0;
+  let settled = 0;
+  try {
+    const provider = decodedProvider(
+      { kind: 'xyz', url: '', maxLevel: 7, tiling: 'webMercator' },
+      100,
+      decodedSource(() => ({ image: input })),
+      {
+        laterFrame: async () => {},
+        signals: new Set(),
+        urgency: () => 'shown',
+        started: () => (started += 1),
+        settled: () => (settled += 1),
+      },
+    );
+    const result = await provider.requestImage(0, 0, 0);
+    assert.equal(result, output);
+    assert.equal(input.closed, true, 'upright source bitmap closed');
+    assert.equal(output.closed, false, 'flipped bitmap handed to Cesium');
+    assert.deepEqual(flips, [
+      {
+        src: input,
+        opts: {
+          imageOrientation: 'flipY',
+          premultiplyAlpha: 'none',
+          colorSpaceConversion: 'none',
+        },
+      },
+    ]);
+    assert.equal(started, 1);
+    assert.equal(settled, 1);
+  } finally {
+    if (savedBitmap === undefined) delete globalThis.ImageBitmap;
+    else globalThis.ImageBitmap = savedBitmap;
+    if (savedCreate === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = savedCreate;
+  }
+});
+
+test('decodedProvider closes flipped bitmap if aborted during flip', async () => {
+  const savedBitmap = globalThis.ImageBitmap;
+  const savedCreate = globalThis.createImageBitmap;
+  class FakeBitmap {
+    constructor(name) {
+      this.name = name;
+      this.closed = false;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const input = new FakeBitmap('upright');
+  const output = new FakeBitmap('flipped');
+  let finishFlip;
+  globalThis.ImageBitmap = FakeBitmap;
+  globalThis.createImageBitmap = () =>
+    new Promise((resolve) => {
+      finishFlip = () => resolve(output);
+    });
+  const signals = new Set();
+  let settled = 0;
+  try {
+    const provider = decodedProvider(
+      { kind: 'xyz', url: '', maxLevel: 7, tiling: 'webMercator' },
+      100,
+      decodedSource(() => ({ image: input })),
+      {
+        laterFrame: async () => {},
+        signals,
+        urgency: () => 'shown',
+        started: () => {},
+        settled: () => (settled += 1),
+      },
+    );
+    const pending = provider.requestImage(0, 0, 0);
+    await Promise.resolve();
+    await Promise.resolve();
+    for (const controller of signals) controller.abort();
+    finishFlip();
+    await assert.rejects(pending);
+    assert.equal(input.closed, true, 'input bitmap closed');
+    assert.equal(output.closed, true, 'aborted flipped bitmap closed');
+    assert.equal(settled, 1);
+  } finally {
+    if (savedBitmap === undefined) delete globalThis.ImageBitmap;
+    else globalThis.ImageBitmap = savedBitmap;
+    if (savedCreate === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = savedCreate;
+  }
+});

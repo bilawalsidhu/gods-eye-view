@@ -6,6 +6,7 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { createPinia } from 'pinia';
 import { createApp, nextTick } from 'vue';
 import ContextView from './views/ContextView.vue';
@@ -204,6 +205,24 @@ test('flight → airport → another flight → Back → Back', async (t) => {
   await settle();
   assert.equal(cards.card?.key, 'flights:a1');
   assert.equal($('.entity-card__back'), null);
+});
+
+test('Back to the card a row outside the filter opened returns focus to that row', async (t) => {
+  const A = flightRecord('a1', 'JJP513');
+  const B = flightRecord('b2', 'UPS2914');
+  const { $, cards } = fixture(t, [A, B]);
+  cards.select(flight(A));
+  await settle();
+  cards.open(flight(B), { fromCard: true, viaKey: 'filtered:fire-1' });
+  await settle();
+  $('.entity-card__back').click();
+  // The row that opened B, as its card's Outside the filter list draws it.
+  const row = document.createElement('button');
+  row.dataset.rowKey = 'filtered:fire-1';
+  $('#entity-card').append(row);
+  await settle();
+  assert.equal(cards.card?.key, 'flights:a1');
+  assertSameNode(document.activeElement, row);
 });
 
 test(`the history keeps the last ${HISTORY_MAX} cards`, async (t) => {

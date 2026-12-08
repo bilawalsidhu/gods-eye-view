@@ -117,6 +117,13 @@ export const ICON_CULL_LIFT = 8;
  * the renderer draws the frame that shows it from the eye.
  */
 export const ICON_VIEWS = 16;
+/** A view row's subject is on the set's second view sheet, not its first. */
+export const ICON_VIEWS_SECOND = 32;
+/**
+ * A view row's fallback is drawn upright on screen, not along its course
+ * (`ViewRef.upright`).
+ */
+export const ICON_UPRIGHT_FALLBACK = 64;
 /** The ellipsoid height a CULL_LIFT row is raised to for the horizon test. */
 export const ICON_CULL_HEIGHT_M = HORIZON_LIFT_M;
 /**

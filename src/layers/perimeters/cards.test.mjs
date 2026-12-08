@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildIncidentCard } from './cards.js';
+import { buildIncidentCard, titleCase } from './cards.js';
 
 test('a full incident row renders name, size, containment, and ages', () => {
   const now = 1758000000000;
@@ -266,4 +266,9 @@ test('ages count from the moment shown, not from the clock', () => {
     'last growth 7h ago',
     'discovered 3d ago · updated 30m ago',
   ]);
+});
+
+test('a complex name with diacritics is title-cased by whole words', () => {
+  assert.equal(titleCase('PIÑON COMPLEX'), 'Piñon Complex');
+  assert.equal(titleCase("O'BRIEN-SMITH FIRE"), "O'Brien-Smith Fire");
 });

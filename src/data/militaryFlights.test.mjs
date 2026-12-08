@@ -43,6 +43,7 @@ const FULL_INFO = {
   rawLat: 31.05,
   rawLon: -97.03,
   altitudeFt: 28000,
+  renderAltitudeM: 8574.4,
   speedMps: 231.5,
   track: 92.1,
   verticalRateMps: 5.08,
@@ -66,6 +67,7 @@ test('military analyst record: full record maps every contract field', () => {
     lat: 31.05,
     lon: -97.03,
     altitudeM: 28000 * 0.3048,
+    renderAltitudeM: 8574.4,
     speedMps: 231.5,
     heading: 92.1,
     verticalRateMps: 5.08,
@@ -672,6 +674,36 @@ test('real military track path creates no native label and publishes every cache
     assert.equal(
       militaryFlightsLayer.getParams().selectedMilitaryTrackingId,
       'late005',
+    );
+
+    // A low aircraft selected: the ground under it is asked for at once.
+    const asked = [];
+    globalThis.fetch = async (...request) => {
+      asked.push(JSON.stringify(request));
+      return { ok: false };
+    };
+    _addMilitaryTrackingCandidateForTest({
+      icao24: 'low001',
+      icon: {
+        ...billboard,
+        position: Cesium.Cartesian3.fromDegrees(-80.321, 26.654, 30),
+      },
+      meta: {
+        ...FULL_INFO,
+        callsign: 'LOW1',
+        rawLat: 26.654,
+        rawLon: -80.321,
+        renderAltitudeM: 30,
+      },
+      history: [],
+    });
+    assert.equal(
+      militaryFlightsLayer.trackById('low001', { origin: 'user' }),
+      true,
+    );
+    assert.ok(
+      asked.some((request) => /26\.654/.test(request)),
+      `the ground under a low selected aircraft is asked for: ${asked}`,
     );
   } finally {
     militaryFlightsLayer.stopTracking();

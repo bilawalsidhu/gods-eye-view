@@ -95,7 +95,14 @@ test('presentation: a slow annotate turn shows captions, plan steps and the resu
   assert.equal(view.steps[0].detail, 'Outline traced');
   assert.equal(view.result.title, 'Marked 1 place');
   assert.deepEqual(view.result.referents, [
-    { n: 1, label: 'Texas State Capitol' },
+    {
+      n: 1,
+      label: 'Texas State Capitol',
+      layerId: null,
+      id: 'anno-1',
+      lat: null,
+      lon: null,
+    },
   ]);
   assert.deepEqual(view.result.notes, [
     'Tracing outlines',

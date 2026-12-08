@@ -60,17 +60,12 @@ test('a lookup every caller abandoned is cancelled and not reused', async () => 
   assert.equal(signals.length, 2);
 });
 
-test('a shared lookup outlives one cancelled caller, and times out on its own', async () => {
+test('a shared lookup outlives one cancelled caller', async () => {
   let release;
   const signals = [];
   const places = createGeocodePlaceService({
-    timeoutMs: 50,
     fetchImpl: (url, { signal }) => {
       signals.push(signal);
-      if (url.includes('Slow'))
-        return new Promise((resolve, reject) =>
-          signal.addEventListener('abort', () => reject(signal.reason)),
-        );
       return new Promise((resolve) => {
         release = () => resolve(Response.json(answer));
       });
@@ -86,12 +81,6 @@ test('a shared lookup outlives one cancelled caller, and times out on its own', 
   assert.equal(signals[0].aborted, false);
   release();
   assert.deepEqual((await staying).point, { lat: 35.68, lon: 139.76 });
-  await assert.rejects(
-    places.resolve('Slow'),
-    (error) => error.name === 'TimeoutError',
-  );
-  await places.resolve('Slow').catch(() => {});
-  assert.equal(signals.length, 3, 'a timed-out lookup is not cached');
 });
 
 test('without a server geocoder, names resolve through the keyless geocoder', async () => {

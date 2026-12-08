@@ -7,7 +7,7 @@ import {
   isAirportCode,
   namesAirport,
 } from '../data/airports.js';
-import { layerRecordsNear, recordTitle } from '../data/entityContext.js';
+import { layerRecordsNear, siteNames } from '../data/entityContext.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
 import { BASES_LAYER, baseIdentity, placeIdentity } from './placeCard.js';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -91,8 +91,10 @@ export async function placeForSearch(
     } catch {
       bases = [];
     }
-    const base = bases.find(
-      ({ record }) => foldName(recordTitle(record)) === siteName,
+    const base = bases.find(({ record }) =>
+      [record.name, ...siteNames(record)].some(
+        (name) => name && foldName(name) === siteName,
+      ),
     );
     if (base) return { identity: baseIdentity(base.record), fly: false };
   }

@@ -36,8 +36,10 @@ const ISS = twoline2satrec(
 );
 const AT_MS = Date.UTC(2008, 8, 20, 12, 30, 0);
 const MAX_M = 1_000_000;
-/** The station's own dot, tracked dot, and docked companion dots fade out over [0.78 * MAX_M, MAX_M]. */
+/** The station's own dot and tracked dot fade out over [0.78 * MAX_M, MAX_M]. */
 const FAR_RANGE = [MAX_M * STATION_DOT_FADE_NEAR_RATIO, Number.MAX_VALUE];
+/** Docked companion ambient dots are suppressed at every altitude (empty range). */
+const SUPPRESSED_RANGE = [0, 0];
 
 /** A satellite's ECEF position at `atMs`, as a plain `{x, y, z}`. */
 function ecef(satrec, atMs) {
@@ -60,9 +62,9 @@ const MODEL_ITEM = 'station:test';
  * A station model over the real rendering part, a fake draw port (the
  * model is an item of a `models` set on it) and a fake camera port. The
  * station and a companion share an orbit (docked); a stranger's dot sits
- * 500 km off.
+ * 500 km off. `showOrbits` is the layer's orbit toggle.
  */
-function fixture(t) {
+function fixture(t, { showOrbits = true } = {}) {
   const stationPos = ecef(ISS, AT_MS);
   const strangerPos = { ...stationPos, x: stationPos.x + 500_000 };
   const camera = fakeCameraPort({
@@ -73,7 +75,7 @@ function fixture(t) {
   const state = {
     now: () => AT_MS,
     _enabled: true,
-    _params: { showPoints: true, showOrbits: true },
+    _params: { showPoints: true, showOrbits },
     _points: new Map(),
     _orbitPaths: new Map(),
     _catalog: new Map([
@@ -146,7 +148,6 @@ function fixture(t) {
     }),
     createTelemetry: null,
     cockpitMount: null,
-    hideInCockpit: true,
     syncOrbit: null,
   };
   const model = createStationModel(spec, {
@@ -290,44 +291,6 @@ test('posed, the model sits on the station with its flight axes as heading, pitc
   );
 });
 
-test('a station without views on its model hides it while the Cockpit rides the station, its own entry or a docked one', async (t) => {
-  const f = fixture(t);
-  let held = false;
-  f.parts.cockpit = { _cockpitHeld: () => held };
-  await f.load();
-  f.cameraAt(20);
-  // Riding a docked object (the companion shares the orbit).
-  f.track(COMPANION, f.stationPos);
-  f.tick();
-  assert.equal(f.modelItem().show, true, 'outside the Cockpit it draws');
-  held = true;
-  // Frame after frame: hiding the model gives the docked dots back, and
-  // that must not make the layer forget the companion is docked (which
-  // showed the model again, and so on, every other frame).
-  for (let i = 0; i < 4; i++) {
-    f.tick();
-    assert.equal(
-      f.modelItem().show,
-      false,
-      `the Cockpit camera would sit inside the hull (tick ${i})`,
-    );
-    assert.equal(f.model._trackedOnStation(), true, `docked (tick ${i})`);
-  }
-  assert.equal(f.model._visualPosition(), null);
-  // Riding the station itself.
-  held = false;
-  f.track(STATION, f.stationPos);
-  f.tick();
-  assert.equal(f.modelItem().show, true);
-  held = true;
-  f.tick();
-  assert.equal(f.modelItem().show, false);
-  // A station that mounts the Cockpit camera on its model keeps drawing.
-  f.model.spec.hideInCockpit = false;
-  f.tick();
-  assert.equal(f.modelItem().show, true);
-});
-
 test('until the renderer has the model the dots stand at every distance, and stay so when it fails to load', async (t) => {
   const f = fixture(t);
   f.parts.rendering._showOrbitPath(STATION, TRACKED_ORBIT_COLOR);
@@ -337,10 +300,12 @@ test('until the renderer has the model the dots stand at every distance, and sta
   f.cameraAt(20_000);
   f.tick();
   f.tick();
-  // Loading: nothing is handed over, so the station never goes dark.
+  // Loading: station's own dot and tracked dot stay at every distance so the
+  // station never goes dark; docked companion ambient dots stay suppressed so
+  // they never Z-fight with the station dot.
   assert.equal(f.modelItem().show, false);
   assert.equal(f.drawn(STATION).displayRange, undefined);
-  assert.equal(f.drawn(COMPANION).displayRange, undefined);
+  assert.deepEqual(f.drawn(COMPANION).displayRange, SUPPRESSED_RANGE);
   assert.equal(f.trackedDot().displayRange, undefined);
   assert.equal(
     f.ring(STATION).show,
@@ -349,12 +314,13 @@ test('until the renderer has the model the dots stand at every distance, and sta
   );
   assert.equal(f.model._visualPosition(), null, 'the card keeps the dot');
   assert.equal(f.model._cockpitMount(), null);
-  // The load fails: the dots stay at every distance, frame after frame.
+  // The load fails: the station dot stays at every distance, frame after frame,
+  // while docked companions stay suppressed under it.
   f.failModel();
   for (let i = 0; i < 3; i++) f.tick();
   assert.equal(f.modelItem().show, false);
   assert.equal(f.drawn(STATION).displayRange, undefined);
-  assert.equal(f.drawn(COMPANION).displayRange, undefined);
+  assert.deepEqual(f.drawn(COMPANION).displayRange, SUPPRESSED_RANGE);
   assert.equal(f.trackedDot().displayRange, undefined);
   // After the retry delay the model is released, and the next frame asks
   // for it again: one transient failure does not cost the session.
@@ -369,6 +335,97 @@ test('until the renderer has the model the dots stand at every distance, and sta
   assert.equal(f.modelItem().show, true);
   assert.deepEqual(f.drawn(STATION).displayRange, FAR_RANGE);
   assert.deepEqual(f.trackedDot().displayRange, FAR_RANGE);
+});
+
+/** A satrec SGP4 cannot use: every read throws, as propagate does then. */
+const BROKEN = new Proxy(
+  {},
+  {
+    get() {
+      throw new Error('no state for this time');
+    },
+  },
+);
+
+test('while the orbit will not propagate the dots stand at every distance, as for a model not loaded', async (t) => {
+  const f = fixture(t);
+  await f.load();
+  f.parts.rendering._showOrbitPath(STATION, TRACKED_ORBIT_COLOR);
+  const ringAlpha = () => f.ring(STATION).style.color[3];
+  const fullRingAlpha = ringAlpha();
+  f.track(COMPANION, f.stationPos);
+  f.cameraAt(20_000);
+  f.tick();
+  assert.equal(f.modelItem().show, true);
+  assert.deepEqual(f.drawn(STATION).displayRange, FAR_RANGE);
+  assert.deepEqual(f.drawn(COMPANION).displayRange, SUPPRESSED_RANGE);
+  assert.deepEqual(f.trackedDot().displayRange, FAR_RANGE);
+  assert.ok(ringAlpha() < fullRingAlpha, 'the ring is dimmed up close');
+  // The station's elements no longer propagate (decayed, or a clock far
+  // from their epoch): nowhere to draw the model.
+  const satrec = f.state._catalog.get(STATION).satrec;
+  f.state._catalog.get(STATION).satrec = BROKEN;
+  f.tick();
+  assert.equal(f.modelItem().show, false);
+  assert.equal(f.drawn(STATION).displayRange, undefined);
+  assert.equal(f.drawn(COMPANION).displayRange, undefined, 'the docked dot');
+  assert.equal(f.trackedDot().displayRange, undefined);
+  assert.equal(f.model._standsInFor(COMPANION), false);
+  assert.ok(
+    Math.abs(ringAlpha() - fullRingAlpha) < 1e-6,
+    'the ring is back at full alpha',
+  );
+  // Frame after frame nothing is handed over and given back again.
+  const ranges = [];
+  const setRange = f.parts.rendering._setPointDisplayRange;
+  f.parts.rendering._setPointDisplayRange = (noradId, range) => {
+    ranges.push([noradId, range]);
+    return setRange(noradId, range);
+  };
+  f.tick();
+  f.tick();
+  assert.deepEqual(ranges, []);
+  f.parts.rendering._setPointDisplayRange = setRange;
+  // It propagates again: the model draws and stands in again.
+  f.state._catalog.get(STATION).satrec = satrec;
+  f.tick();
+  assert.equal(f.modelItem().show, true);
+  assert.deepEqual(f.drawn(COMPANION).displayRange, SUPPRESSED_RANGE);
+  assert.ok(ringAlpha() < fullRingAlpha, 'dimmed again');
+  // Undrawn so with the camera in range, the model is kept: released, it
+  // would be fetched again on the next frame, and again a minute later.
+  f.model.spec.unloadAfterMs = 0;
+  f.state._catalog.get(STATION).satrec = BROKEN;
+  const kept = f.modelSet();
+  for (let i = 0; i < 5; i++) f.tick();
+  assert.equal(f.modelSet(), kept, 'neither released nor fetched again');
+  // Out of range it is released as any undrawn model is.
+  f.cameraAt(MAX_M * 5);
+  f.tick();
+  f.tick();
+  assert.equal(f.modelSet(), undefined);
+});
+
+test('a docked object holds out to three radii before its dot is given back', async (t) => {
+  const f = fixture(t);
+  await f.load();
+  f.cameraAt(20_000);
+  f.tick();
+  assert.equal(f.model._standsInFor(COMPANION), true);
+  // The companion on the station's elements, its mean anomaly moved: about
+  // 117 km a degree along this orbit.
+  const at = (anomaly) => {
+    f.state._catalog.get(COMPANION).satrec = twoline2satrec(
+      '1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927',
+      `2 25544  51.6416 247.4627 0006703 130.5360 ${anomaly} 15.72125391563537`,
+    );
+    f.tick();
+    return f.model._standsInFor(COMPANION);
+  };
+  assert.equal(at('325.0968'), true, 'about 8 km: still docked');
+  assert.equal(at('325.1988'), false, 'about 20 km: undocked');
+  assert.equal(at('325.0968'), false, 'docking needs the radius itself');
+  assert.equal(at('325.0288'), true);
 });
 
 test('a model still loading counts as undrawn out of range and is released', (t) => {
@@ -427,8 +484,8 @@ test('within its range the model stands in for the dots and dims the ring; beyon
   assert.deepEqual(f.drawn(STATION).displayRange, FAR_RANGE);
   assert.deepEqual(
     f.drawn(COMPANION).displayRange,
-    FAR_RANGE,
-    'docked, by orbit against orbit, shares smooth fade range',
+    SUPPRESSED_RANGE,
+    'docked, by orbit against orbit, is suppressed at every altitude',
   );
   assert.equal(f.drawn(STRANGER).displayRange, undefined, 'not docked');
   assert.equal(
@@ -504,7 +561,7 @@ test('the dots and full ring opacity come back when the model may not show, and 
   f.tick();
   assert.equal(f.modelItem().show, true);
   assert.deepEqual(f.drawn(STATION).displayRange, FAR_RANGE);
-  assert.deepEqual(f.drawn(COMPANION).displayRange, FAR_RANGE);
+  assert.deepEqual(f.drawn(COMPANION).displayRange, SUPPRESSED_RANGE);
   assert.deepEqual(f.trackedDot().displayRange, FAR_RANGE);
   assert.equal(f.ring(STATION).show, true);
   assert.ok(
@@ -906,18 +963,24 @@ test('stationMinPixelSize matches per-station dot size and docked companions fad
     `untracked 8 px station starts near ~11.8 px (got ${f.modelItem().minPixelSize.toFixed(2)})`,
   );
 
-  // Mid-fade band (0.9 * MAX_M): docked companion dot fades along with the station dot.
+  // Mid-fade band (0.9 * MAX_M): station dot fades smoothly while docked
+  // companion dot stays suppressed at all altitudes (empty displayRange).
   f.cameraAt(MAX_M * 0.9);
   f.tick();
-  const companionAlpha = f.drawn(COMPANION).color[3];
+  const stationAlpha = f.drawn(STATION).color[3];
   const expectedAlpha = stationDotFadeAlpha(MAX_M * 0.9, MAX_M);
   assert.ok(
-    companionAlpha > 0 && companionAlpha < 1,
-    `companion dot fades smoothly in overlap band (alpha ${companionAlpha.toFixed(3)})`,
+    stationAlpha > 0 && stationAlpha < 1,
+    `station dot fades smoothly in overlap band (alpha ${stationAlpha.toFixed(3)})`,
   );
   assert.ok(
-    Math.abs(companionAlpha - expectedAlpha) < 0.02,
-    `companion alpha (${companionAlpha.toFixed(3)}) matches stationDotFadeAlpha (${expectedAlpha.toFixed(3)})`,
+    Math.abs(stationAlpha - expectedAlpha) < 0.02,
+    `station alpha (${stationAlpha.toFixed(3)}) matches stationDotFadeAlpha (${expectedAlpha.toFixed(3)})`,
+  );
+  assert.deepEqual(
+    f.drawn(COMPANION).displayRange,
+    SUPPRESSED_RANGE,
+    'docked companion remains suppressed across the overlap band',
   );
 });
 
@@ -938,7 +1001,7 @@ test('stationHandoff override uses exact far range, suppresses dots at <= maxDis
     Number.MAX_VALUE,
   ]);
   assert.equal(f.drawn(STATION).color[3], 0);
-  assert.equal(f.drawn(COMPANION).color[3], 0);
+  assert.deepEqual(f.drawn(COMPANION).displayRange, SUPPRESSED_RANGE);
   assert.ok(
     Math.abs(f.modelItem().minPixelSize - 102) < 0.01,
     `Retina 2x minPixelSize ≈ 51 * 2 = 102 (got ${f.modelItem().minPixelSize})`,
@@ -952,11 +1015,94 @@ test('stationHandoff override uses exact far range, suppresses dots at <= maxDis
   // Keep model opaque (no alpha tint shader recompile) so far-field sprites crossfade cleanly on top.
   assert.equal(f.modelItem().alpha, undefined);
 
-  // Just outside MAX_M: dot alpha immediately returns to 1 (no 0.85x overlap band).
+  // Just outside MAX_M: station dot alpha immediately returns to 1 while
+  // docked companion remains suppressed so it never Z-fights at globe range.
   f.cameraAt(MAX_M + 1_000);
   f.tick();
   assert.equal(f.drawn(STATION).color[3], 1);
-  assert.equal(f.drawn(COMPANION).color[3], 1);
+  assert.deepEqual(f.drawn(COMPANION).displayRange, SUPPRESSED_RANGE);
+});
+
+test('docked station companions stay suppressed at globe range (17.5–25 Mm+), survive GLB unload, release when station is Spotlight-hidden, and reconcile on rebuild', async (t) => {
+  const f = fixture(t);
+  // Start at 22 Mm (globe scale) BEFORE the 3D GLB is ever loaded.
+  f.cameraAt(22_000_000);
+  f.tick();
+  assert.equal(f.modelSet(), undefined, '3D GLB stays unloaded at 22 Mm');
+  assert.deepEqual(
+    f.drawn(COMPANION).displayRange,
+    SUPPRESSED_RANGE,
+    'docked companion dot is suppressed at 22 Mm before GLB loads',
+  );
+  assert.equal(f.model._suppressesCompanion(COMPANION), true);
+  assert.equal(f.model._standsInFor(COMPANION), false, '3D model is not drawn');
+  assert.equal(
+    f.drawn(STRANGER).displayRange,
+    undefined,
+    'unrelated satellite stays visible',
+  );
+
+  // Approach, load GLB, then zoom back out to 25 Mm and let GLB unload.
+  await f.load();
+  f.cameraAt(20_000);
+  f.tick();
+  assert.equal(f.modelItem().show, true);
+  f.model.spec.unloadAfterMs = 0;
+  f.cameraAt(25_000_000);
+  f.tick();
+  assert.equal(f.modelSet(), undefined, '3D GLB unloaded out of range');
+  assert.deepEqual(
+    f.drawn(COMPANION).displayRange,
+    SUPPRESSED_RANGE,
+    'docked companion stays suppressed at 25 Mm even after GLB unloads',
+  );
+
+  // Spotlight hides the station while leaving the companion visible: release companion!
+  let stationVisible = false;
+  f.parts.controls._pointVisible = (id) =>
+    id === STATION ? stationVisible : true;
+  f.tick();
+  assert.equal(
+    f.drawn(COMPANION).displayRange,
+    undefined,
+    'companion dot reappears when station is hidden by Spotlight',
+  );
+  assert.equal(f.model._suppressesCompanion(COMPANION), false);
+
+  // Station becomes visible again: companion is suppressed immediately on visibility transition.
+  stationVisible = true;
+  f.tick();
+  assert.deepEqual(f.drawn(COMPANION).displayRange, SUPPRESSED_RANGE);
+
+  // Same-size catalog rebuild replacing the companion: _reconcileCompanions suppresses
+  // the replacement BEFORE flush with zero flash, and prunes the old companion ID.
+  const NEW_COMPANION = 59001;
+  f.parts.rendering._removePoint(COMPANION);
+  f.state._catalog.delete(COMPANION);
+  f.state._catalog.set(NEW_COMPANION, {
+    satrec: ISS,
+    group: 'stations',
+    name: 'CREW DRAGON',
+  });
+  f.parts.rendering._addPoint(
+    NEW_COMPANION,
+    f.stationPos,
+    POINT_STYLES.stations,
+  );
+  f.state._catalogRevision = (f.state._catalogRevision || 0) + 1;
+  f.model._reconcileCompanions();
+  f.parts.rendering._flushPoints();
+  assert.deepEqual(
+    f.drawn(NEW_COMPANION).displayRange,
+    SUPPRESSED_RANGE,
+    'replacement companion is suppressed before flush on rebuild',
+  );
+  assert.equal(
+    f.model._suppressesCompanion(COMPANION),
+    false,
+    'vanished companion pruned',
+  );
+  assert.equal(f.model._suppressesCompanion(NEW_COMPANION), true);
 });
 
 test('tracked non-station satellite stays welded to the follow camera drawn instant and rotates/fades its orbit ring smoothly', async (t) => {

@@ -8,6 +8,7 @@
  * and supplies the actual drawing surface.
  */
 import { formatNumber, t } from '../i18n/index.js';
+import { strokeCenter } from '../overlays/pixelSnap.js';
 
 /** @constant {number} Metres-to-feet conversion factor. */
 const M_TO_FT = 3.28084;
@@ -294,24 +295,12 @@ export function paintTransitBracket(ctx, path, color, alpha = 1) {
   paintDetectionBracket(ctx, path, color, alpha, 1.05);
 }
 
-/** Centre strokes on half-pixels so 1 px cores align cleanly on retina/1x screens. */
+/** Use the same hairline offset as the callout leader. */
 export function appendTransitBracket(sink, sx, sy, halfW, halfH) {
-  appendCornerBracket(
-    sink,
-    Math.floor(sx) + 0.5,
-    Math.floor(sy) + 0.5,
-    Math.round(halfW),
-    Math.round(halfH),
-  );
+  appendCornerBracket(sink, strokeCenter(sx), strokeCenter(sy), halfW, halfH);
 }
 
-/** Centre diagonal half-bracket strokes on half-pixels for crisp fixed-fixture ticks. */
+/** Keep diagonal fixture ticks on the same moving origin as full brackets. */
 export function appendSnappedHalfBracket(sink, sx, sy, halfW, halfH) {
-  appendHalfBracket(
-    sink,
-    Math.floor(sx) + 0.5,
-    Math.floor(sy) + 0.5,
-    Math.round(halfW),
-    Math.round(halfH),
-  );
+  appendHalfBracket(sink, strokeCenter(sx), strokeCenter(sy), halfW, halfH);
 }

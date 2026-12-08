@@ -113,6 +113,19 @@ const NON_ADMIN_ENTITY_KINDS = new Set([
 ]);
 
 /** Own annotation lookup caches and ranking of supplied feature candidates. */
+/**
+ * The level of unit a bundled outline is, from its pack: a Natural Earth or
+ * Census state is admin1, a county admin2, a Census place (city, town or CDP)
+ * a city and a Who's On First neighborhood a district.
+ */
+const BUNDLED_AREA_LEVEL = Object.freeze({
+  country: 'country',
+  state: 'admin1',
+  county: 'admin2',
+  place: 'city',
+  neighborhood: 'district',
+});
+
 export function createAnnotationResolver({
   boundarySource,
   signal: lifetime,
@@ -1154,6 +1167,7 @@ export function createAnnotationResolver({
    * centroid drift bound: the unit IS the asked scope.
    */
   function bundledAdminOutline(viewer, admin, signal) {
+    const adminLevel = BUNDLED_AREA_LEVEL[admin.kind];
     signal?.throwIfAborted();
     creditAdminSource(viewer, admin);
     traceBundledOutline(admin.name, admin.source, admin.polygons?.length);
@@ -1165,6 +1179,7 @@ export function createAnnotationResolver({
       buildingHeight: null,
       synthesized: false,
       adminArea: admin.name,
+      ...(adminLevel ? { adminLevel } : {}),
       outlineSource: admin.source,
       lat,
       lon,
@@ -2406,7 +2421,9 @@ export function createAnnotationResolver({
       const clamped = heights.clampNow(fromDegrees(lon, lat, 0));
       if (clamped) {
         const h = toLonLatH(clamped)?.height;
-        if (Number.isFinite(h)) return h;
+        // Coarse globe-scale 3D tiles can clamp onto a chord kilometres underground;
+        // accept only plausible Earth surface elevations (Dead Sea .. Everest).
+        if (Number.isFinite(h) && h > -430 && h < 9000) return h;
       }
     }
     const globeHeight = heights.now({ lon, lat }, { against: 'terrain' });

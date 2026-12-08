@@ -207,6 +207,20 @@ body.cockpit-mode #gev-stories .gs-pop {
   position: fixed;
   z-index: 1201;
   left: auto;
+  right: var(--stories-pop-right);
+}
+#gev-stories .gs-pop .row {
+  flex-wrap: wrap;
+}
+#gev-stories .gs-pop .tbtn {
+  height: auto;
+  min-height: 38px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#gev-stories .gs-pop :focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
 }
 #gev-stories .gs-opened-toast {
   position: fixed;
@@ -215,8 +229,7 @@ body.cockpit-mode #gev-stories .gs-pop {
 }
 @media (max-width: 720px) {
   #gev-stories .gs-pop {
-    left: 12px;
-    right: 12px !important;
+    inset-inline: 12px;
     width: auto;
   }
 }

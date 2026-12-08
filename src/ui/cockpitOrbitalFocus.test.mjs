@@ -81,6 +81,7 @@ const SITES = Object.freeze({
     lat: 31,
     lon: -96.5,
     memberNames: ['North Field'],
+    localNames: { en: 'Camp Alpha', ru: 'Лагерь Альфа' },
     at: { x: 100, y: 100 },
     // Where the overlay paints its label box: nothing picks there.
     labelAt: { x: 140, y: 70 },
@@ -119,6 +120,7 @@ function installationsLayer() {
     latitude: site.lat,
     longitude: site.lon,
     memberNames: site.memberNames || [],
+    ...(site.localNames && { localNames: site.localNames }),
     sources: [{ name: 'OpenStreetMap', id: site.osmKey }],
   }));
   const layer = {
@@ -1482,6 +1484,26 @@ test("a click on a site's label box focuses it, as one on its dot does", async (
   assert.equal(cockpit.orbital.focus.key, SITES.alpha.id);
   scene.click(SITES.bravo.at);
   assert.equal(cockpit.orbital.focus.key, SITES.bravo.id);
+});
+
+test('the FOCUS readout names a site as its row does', async (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('ru');
+  const scene = await inOrbit(t);
+  const { $ } = scene;
+  await refreshRows(scene);
+  const row = rows(scene).find((r) => r.target?.id === SITES.alpha.id);
+  siteRow(scene, 'alpha').click();
+  run(scene, LAND_FRAMES);
+  for (let i = 0; i < 8; i += 1) scene.frame();
+  await settle();
+  const focusText = $('#cockpit-orbital-focus').textContent;
+  assert.equal(row.title, 'Лагерь Альфа');
+  assert.match(
+    focusText,
+    /Лагерь Альфа/,
+    'FOCUS readout should use the row name',
+  );
 });
 
 test('Previous and Next ride on from a station view, past its own modules', async (t) => {

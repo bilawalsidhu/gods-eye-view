@@ -18,6 +18,7 @@ import {
   streetPorts,
 } from '../../testSupport/streetLevelFakes.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
+import { until } from '../../testSupport/until.mjs';
 import { createCesiumDraw } from '../../render/cesium/draw.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import {
@@ -34,6 +35,7 @@ import {
   tileBounds,
   zoomForHeight,
 } from './tileMath.js';
+import { lastLoadedCounts, recordLoadedCounts } from '../../ui/contextLists.js';
 
 const mapillaryZoomFor = (h) => zoomForHeight(h, COVERAGE_ZOOMS);
 
@@ -101,6 +103,7 @@ function fakeViewer(view, { draw = fakeDrawPort() } = {}) {
         return Cesium.Cartesian3.fromDegrees(view.lon, view.lat, view.height);
       },
       pickEllipsoid(point) {
+        if (view.sky) return undefined;
         return Cesium.Cartesian3.fromDegrees(
           view.lon - 0.002 + (point.x / 100) * 0.004,
           view.lat + 0.002 - (point.y / 100) * 0.004,
@@ -284,6 +287,38 @@ test('panning off a tile that is still loading stops counting it as loading', as
   coverage.clear();
 });
 
+test('a view with a failed tile is no confirmed empty read, whatever loads after it', async () => {
+  const { viewer, source, coverage, centre } = setup();
+  // On the tile's east edge the view needs two tiles.
+  viewer.view.lon = tileBounds(centre.tile.x, centre.tile.y, 14).east;
+  coverage.refresh();
+  await settle();
+  assert.ok(source.calls.length >= 2, `tiles asked: ${source.calls.length}`);
+  const [failing, ...rest] = source.calls;
+  failing.reject(new Error('Mapillary tiles HTTP 500'));
+  await settle();
+  for (const call of rest)
+    call.resolve(encodeCoverageTile(centre.tile, { sequences: [] }));
+  await settle();
+  const after = coverage.stats();
+  assert.deepEqual(
+    { loading: after.loading, count: after.count, error: after.error },
+    { loading: false, count: 0, error: 'Mapillary tiles HTTP 500' },
+  );
+  const asked = source.calls.length;
+  coverage.refresh();
+  const again = source.calls.slice(asked);
+  assert.deepEqual(
+    again.map((call) => call.key),
+    [failing.key],
+    'only the failed tile is asked again',
+  );
+  again[0].resolve(encodeCoverageTile(centre.tile, { sequences: [] }));
+  await settle();
+  assert.equal(coverage.stats().error, null);
+  coverage.clear();
+});
+
 test('a zoomFor in the older {zoom, kind} shape still draws its lines', async () => {
   // Providers written before the core went slim (#1139's Vegbilder) answer
   // an object: it must not ask for no tiles and say nothing.
@@ -327,9 +362,11 @@ test('from orbit nothing is requested or drawn, and the hint says to zoom in', a
   assert.equal(onGlobe(), 0, 'nothing drawn');
   assert.equal(state.coverage.zoom, null);
   assert.equal(coverage.stats().hint, ZOOM_IN_HINT);
+  assert.equal(coverage.stats().tooHigh, true);
   viewer.view.height = 900;
   coverage.refresh();
   assert.equal(coverage.stats().hint, '', 'back at street zoom');
+  assert.equal(coverage.stats().tooHigh, false);
   assert.equal(source.calls.length, 2);
   coverage.clear();
 });
@@ -1034,7 +1071,9 @@ test('a tile that fails is reported at once, never unhandled', async () => {
     source.calls
       .find((call) => call.key === tileKey)
       .reject(new Error('Mapillary tiles HTTP 500'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => state.coverage.lastError);
+    // A turn past the report: an unhandled rejection would be raised by now.
+    await settle();
     assert.equal(state.coverage.lastError, 'Mapillary tiles HTTP 500');
     assert.deepEqual(unhandled, []);
   } finally {
@@ -1186,4 +1225,88 @@ test('a coverage line is placed at its nearest visible point', () => {
     key: 'east',
   });
   assert.ok(line.lon > 0.4 && line.lon < 0.41);
+});
+
+test('a coverage tile that loads empty still dates the read', async () => {
+  const { source, coverage, centre } = setup();
+  assert.equal(coverage.stats().loadedAt, null);
+  coverage.refresh();
+  await settle();
+  source.calls[0].resolve(encodeCoverageTile(centre.tile, { sequences: [] }));
+  await settle();
+  assert.equal(coverage.stats().count, 0);
+  assert.ok(Number.isFinite(coverage.stats().loadedAt));
+});
+
+// Turning the camera to the sky after a partial read (one tile empty, one
+// failed) must not turn that read into a confirmed zero that erases the
+// remembered Inspect count.
+test('sky after a partial read keeps the remembered count', async () => {
+  const x = lonToTileX(-121.4944, 14);
+  const y = latToTileY(38.5816, 14);
+  const b = tileBounds(x, y, 14);
+  // On the west edge of the tile: the view spans two tiles.
+  const view = { lon: b.west, lat: (b.south + b.north) / 2, height: 900 };
+  const viewer = fakeViewer(view);
+  const source = deferredSource();
+  const { calls } = source;
+  const tileOf = (call) => {
+    const [z, tx, ty] = call.key.split('/').map(Number);
+    return { x: tx, y: ty, z };
+  };
+  const state = {
+    viewer,
+    services: {},
+    enabled: true,
+    providerOn: true,
+    filter: { pano: 'all', sinceDays: 0 },
+    context: {
+      getFilter: () => resolveFilter(state.filter),
+      isActive: () => state.enabled && state.providerOn,
+      notify() {},
+    },
+    coverage: { ...freshCoverage(), blocked: null },
+    sequence: { selectedId: null },
+  };
+  const coverage = createCoverage({ state, source });
+  lastLoadedCounts.clear();
+  const id = 'streetLevel';
+  const record = () =>
+    recordLoadedCounts(
+      [{ id, enabled: true, stats: coverage.stats() }],
+      () => true,
+    );
+  // A positive count remembered from an earlier view.
+  lastLoadedCounts.set(id, {
+    count: 7,
+    at: Date.now() - 60_000,
+    seenAt: Date.now() - 60_000,
+  });
+  coverage.refresh();
+  await settle();
+  assert.equal(calls.length, 2, 'two tiles wanted');
+  calls[0].resolve(encodeCoverageTile(tileOf(calls[0]), { sequences: [] }));
+  await settle();
+  calls[1].reject(Object.assign(new Error('HTTP 500'), { status: 500 }));
+  await settle();
+  const partial = coverage.stats();
+  assert.equal(partial.loading, false);
+  assert.ok(partial.error, 'the failed tile shows an error');
+  record();
+  assert.equal(
+    lastLoadedCounts.get(id)?.count,
+    7,
+    'partial view keeps the count',
+  );
+  // Camera turns to the sky: nothing wanted, no new read.
+  view.sky = true;
+  coverage.refresh();
+  await settle();
+  assert.equal(calls.length, 2, 'no further request');
+  record();
+  assert.equal(
+    lastLoadedCounts.get(id)?.count,
+    7,
+    'no new read: the remembered count stays',
+  );
 });

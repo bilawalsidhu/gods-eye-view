@@ -22,6 +22,8 @@ import {
   clampUnit,
   lonSpanDeg,
   nonCrossingBoxes,
+  sceneKey,
+  tenMetreAllowed,
 } from './model.js';
 
 const NO_HOST = Object.freeze({ collection: null, kind: 'none', globe: null });
@@ -36,10 +38,14 @@ const partsKey = (parts) => parts.map(boxKey).sort().join(';');
  * The parts of a box a slot drapes. The VIIRS JPEG has no alpha and would
  * draw an empty side black, so it drapes only parts Worldview confirmed
  * present, and no part of a dateline box before the probe answers. A PNG
- * drapes every part not confirmed empty.
+ * from HLS drapes every part not confirmed empty. A 10 m day drapes every
+ * part while the box is within the 200 km limit, and none beyond it.
  */
 function drapedParts(candidate, box, { availableBoxes, emptyBoxes }) {
   const parts = nonCrossingBoxes(box);
+  if (PRODUCTS[candidate.product]?.cog) {
+    return tenMetreAllowed(box) ? parts : [];
+  }
   const keys = (list) => new Set(list.map(boxKey));
   if (PRODUCTS[candidate.product]?.format !== 'jpg') {
     if (!Array.isArray(emptyBoxes)) return parts;
@@ -82,14 +88,40 @@ function admitTileRequests(admission, requestRender) {
   };
 }
 
+/** The fewest pixels across a box at which a COG day is drawn on it. */
+const MIN_DRAPE_BOX_PX = 64;
+
+/**
+ * The coarsest Web Mercator zoom at which `box` spans `MIN_DRAPE_BOX_PX`
+ * along its longer side, at most `maxLevel`. Each COG tile is a read through
+ * the worker; a tile for a box a few pixels wide costs as much as a full one
+ * and shows a speck.
+ * @param {{west: number, south: number, east: number, north: number}} box Degrees; may cross the antimeridian.
+ * @param {number} maxLevel
+ */
+export function minDrapeLevel(box, maxLevel) {
+  const mercator = (lat) =>
+    (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+  const span = Math.max(
+    lonSpanDeg(box.west, box.east),
+    mercator(box.north) - mercator(box.south),
+  );
+  if (!(span > 0)) return maxLevel;
+  const level = Math.ceil(Math.log2((MIN_DRAPE_BOX_PX * 360) / (256 * span)));
+  return Math.min(maxLevel, Math.max(0, level));
+}
+
 /**
  * Create the renderer. The host it is bound to (`rebind`) carries the
  * viewer's globe port.
- * @param {{ tileTemplate: (product: string, day: string) => string, credit: string, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
+ * Cloud-Optimised GeoTIFF days (`PRODUCTS[p].cog`) draw through `cog`, a
+ * client of the COG worker, and `creditFor` names each day's credit.
+ * @param {{ tileTemplate: (product: string, day: string) => string, creditFor: (candidate: object) => string, cog?: { tile: Function, exportImage?: Function }, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
  */
 export function createRecentImageryRenderer({
   tileTemplate,
-  credit,
+  creditFor,
+  cog,
   maxTileRequests = 6,
   requestRender = () => {},
 }) {
@@ -99,25 +131,66 @@ export function createRecentImageryRenderer({
   /** @type {Record<'a'|'b', null | { layers: Array<object>, globe: object, candidate: object, parts: Array<object>, alpha: number, split: string }>} */
   const owned = { a: null, b: null };
   const admit = admitTileRequests(admission, requestRender);
+  const warned = new Set();
 
-  function specFor(candidate, box) {
+  /**
+   * A cancelled, undrawn or failed tile is missing, never an error. The
+   * globe port's tile is `{ x, y, level }`; the worker's is `{ x, y, z }`.
+   */
+  function fetchCogTile(candidate, { tile, signal }) {
+    if (!cog) return Promise.resolve({ missing: true });
+    const { x, y, level: z } = tile;
+    return cog
+      .tile({ tile: { x, y, z }, scenes: candidate.granules }, signal)
+      .then(({ bytes, drawn }) =>
+        drawn && bytes
+          ? { bytes, contentType: 'image/png' }
+          : { missing: true },
+      )
+      .catch((error) => {
+        if (!signal?.aborted && error?.name !== 'AbortError') {
+          if (!warned.has(candidate.key)) {
+            warned.add(candidate.key);
+            console.warn(
+              `Recent imagery: ${candidate.key} tiles failed: ${error?.message || error}`,
+            );
+          }
+        }
+        return { missing: true };
+      });
+  }
+
+  /** A layer for one part of `box`; a COG day uses the whole box's cutoff. */
+  function specFor(candidate, part, box = part) {
     const product = PRODUCTS[candidate.product];
-    return {
+    const rectangle = {
+      west: part.west,
+      south: part.south,
+      east: part.east,
+      north: part.north,
+    };
+    const base = {
       kind: 'xyz',
-      url: tileTemplate(candidate.product, candidate.day),
-      subdomains: ['a', 'b', 'c'],
       tiling: 'webMercator',
       minLevel: 0,
       maxLevel: product.maxLevel,
-      rectangle: {
-        west: box.west,
-        south: box.south,
-        east: box.east,
-        north: box.north,
-      },
-      credit: { text: credit },
+      rectangle,
+      credit: { text: creditFor(candidate) },
       admit,
     };
+    return product.cog
+      ? {
+          ...base,
+          minLevel: minDrapeLevel(box, product.maxLevel),
+          hiddenBelowMinLevel: true,
+          url: 'cog://{z}/{x}/{y}',
+          fetchTile: (request) => fetchCogTile(candidate, request),
+        }
+      : {
+          ...base,
+          url: tileTemplate(candidate.product, candidate.day),
+          subdomains: ['a', 'b', 'c'],
+        };
   }
 
   function removeOwned(slotId) {
@@ -135,15 +208,16 @@ export function createRecentImageryRenderer({
     }
   }
 
-  function mount(slotId, { candidate, parts, alpha, split }) {
+  function mount(slotId, { candidate, parts, box, alpha, split }) {
     if (!parts.length) return false;
     owned[slotId] = {
       layers: parts.map((part) =>
-        host.globe.imagery.add(specFor(candidate, part)),
+        host.globe.imagery.add(specFor(candidate, part, box)),
       ),
       globe: host.globe,
       candidate,
       parts,
+      box,
       alpha,
       split,
     };
@@ -154,7 +228,7 @@ export function createRecentImageryRenderer({
   return {
     /**
      * Drape the parts of a candidate's box that the evidence allows (see drapedParts).
-     * The same candidate on the same port keeps the layer of each unchanged part.
+     * The same candidate with the same scenes on the same port keeps the layer of each unchanged part.
      * @param {'a'|'b'} slotId
      * @param {object} candidate
      * @param {object} box Degrees box.
@@ -184,6 +258,7 @@ export function createRecentImageryRenderer({
         current &&
         current.globe === host.globe &&
         current.candidate.key === candidate.key &&
+        sceneKey(current.candidate) === sceneKey(candidate) &&
         parts.length
       ) {
         if (partsKey(current.parts) !== partsKey(parts)) {
@@ -203,11 +278,11 @@ export function createRecentImageryRenderer({
             const layer = previous.get(key);
             previous.delete(key);
             return (
-              layer ?? host.globe.imagery.add(specFor(candidate, part), at)
+              layer ?? host.globe.imagery.add(specFor(candidate, part, box), at)
             );
           });
           for (const layer of previous.values()) layer.remove();
-          Object.assign(current, { layers, parts, ...look });
+          Object.assign(current, { layers, parts, box, ...look });
           applyLook(current);
           requestRender('recent-imagery-show');
         } else if (
@@ -221,12 +296,35 @@ export function createRecentImageryRenderer({
         return true;
       }
       const removed = removeOwned(slotId);
-      if (!mount(slotId, { candidate, parts, ...look })) {
+      if (!mount(slotId, { candidate, parts, box, ...look })) {
         if (removed) requestRender('recent-imagery-hide');
         return false;
       }
       requestRender('recent-imagery-show');
       return true;
+    },
+
+    /**
+     * A COG day's box as a PNG from the worker, at native resolution up to
+     * about 4,000 px a side (see exportGeometry), with its credit and the `scale` line in a footer
+     * below the image. Null for a day the worker does not draw.
+     * @param {object} candidate
+     * @param {object} box Degrees box.
+     * @param {{ scale?: string, signal?: AbortSignal }} [options]
+     * @returns {Promise<{ bytes: ArrayBuffer | null, drawn: boolean } | null>}
+     */
+    exportImage(candidate, box, { scale = '', signal } = {}) {
+      if (!PRODUCTS[candidate?.product]?.cog || !cog?.exportImage)
+        return Promise.resolve(null);
+      return cog.exportImage(
+        {
+          box,
+          scenes: candidate.granules,
+          credit: creditFor(candidate),
+          scale,
+        },
+        signal,
+      );
     },
 
     /** @param {'a'|'b'} slotId */

@@ -33,6 +33,12 @@ import {
 /** Each path's cumulative segment lengths, for `samplePath`. */
 const pathDistanceCache = new WeakMap();
 
+/**
+ * Samples the ascent's last section gets to turn into the orbit; the path
+ * builder and the blend must agree.
+ */
+const ORBIT_BLEND_SAMPLES = 52;
+
 /** `m` modulo `n`, in `n`'s sign. */
 function mod(m, n) {
   if (Math.sign(m) === Math.sign(n) && Math.abs(m) < Math.abs(n)) return m;
@@ -278,7 +284,7 @@ function orbitPathFromInsertion(orbitPath, insertionIndex) {
   return rotated;
 }
 
-function surfaceSafeSegment(startPosition, endPosition) {
+function surfaceSafeSegment(startPosition, endPosition, minSteps = 2) {
   const start = toCartographicRadians(startPosition);
   const end = toCartographicRadians(endPosition);
   if (!start || !end) return [startPosition, endPosition];
@@ -286,7 +292,7 @@ function surfaceSafeSegment(startPosition, endPosition) {
   // Replay advances in real time across this path. Keep the geometry
   // surface-safe, but give the animated marker and chase camera enough
   // samples that they do not visibly pause at long segment boundaries.
-  const steps = clamp(Math.ceil(geodesic.distance / 75000), 2, 256);
+  const steps = clamp(Math.ceil(geodesic.distance / 75000), minSteps, 256);
   const positions = [];
   for (let index = 0; index <= steps; index++) {
     const fraction = index / steps;
@@ -301,7 +307,11 @@ function surfaceSafeSegment(startPosition, endPosition) {
   return positions;
 }
 
-function surfaceSafePath(controlPositions) {
+/**
+ * The control positions joined by surface-safe segments; the last segment
+ * takes at least `lastSteps` samples, room for the blend into the orbit.
+ */
+function surfaceSafePath(controlPositions, fixIndices, lastSteps = 2) {
   if (!controlPositions?.length) return [];
   if (controlPositions.length === 1) return controlPositions.slice();
   const path = [];
@@ -309,13 +319,20 @@ function surfaceSafePath(controlPositions) {
     const segment = surfaceSafeSegment(
       controlPositions[index],
       controlPositions[index + 1],
+      index === controlPositions.length - 2 ? lastSteps : 2,
     );
     path.push(...(index === 0 ? segment : segment.slice(1)));
+    fixIndices?.push(path.length - 1);
   }
   return path;
 }
 
-function blendAscentIntoOrbitTangent(ascentPath, orbitPath, insertionIndex) {
+function blendAscentIntoOrbitTangent(
+  ascentPath,
+  orbitPath,
+  insertionIndex,
+  lastFix = 1,
+) {
   if (!ascentPath?.length || ascentPath.length < 4 || !orbitPath?.length)
     return ascentPath;
   const transferEnd = orbitPath[insertionIndex];
@@ -331,7 +348,11 @@ function blendAscentIntoOrbitTangent(ascentPath, orbitPath, insertionIndex) {
   // Replace a substantial final section with one cubic Bézier transition.
   // Matching both endpoint tangents avoids the short corrective hook produced
   // by locally pulling only the last few ascent samples toward the orbit.
-  const blendCount = Math.min(52, ascentPath.length - 2);
+  const blendCount = Math.min(
+    ORBIT_BLEND_SAMPLES,
+    ascentPath.length - 1 - lastFix,
+  );
+  if (blendCount < 2) return ascentPath;
   const blendStart = ascentPath.length - 1 - blendCount;
   const start = ascentPath[blendStart];
   const previous = ascentPath[Math.max(0, blendStart - 1)];
@@ -345,7 +366,7 @@ function blendAscentIntoOrbitTangent(ascentPath, orbitPath, insertionIndex) {
   const handleLength = chordLength * 0.28;
   const controlA = add(start, scale(ascentTangent, handleLength));
   const controlB = add(transferEnd, scale(orbitTangent, -handleLength));
-  for (let index = 0; index <= blendCount; index++) {
+  for (let index = 1; index <= blendCount; index++) {
     const progress = index / blendCount;
     const inverse = 1 - progress;
     const point = add(
@@ -378,6 +399,37 @@ function blendAscentIntoOrbitTangent(ascentPath, orbitPath, insertionIndex) {
   return ascentPath;
 }
 
+// The path's heights are above the ellipsoid; a pad on high ground (Jiuquan
+// sits about 1 km up) would start the climb inside the terrain. The lift is
+// the pad's ground height at liftoff and fades out over the first climb.
+const GROUND_LIFT_FADE_M = 30_000;
+function liftAboveGround(path, groundM, firstFixIndex) {
+  if (!(groundM > 0)) return;
+  const fadeHeight =
+    firstFixIndex === undefined
+      ? GROUND_LIFT_FADE_M
+      : Math.min(
+          GROUND_LIFT_FADE_M,
+          toCartographicRadians(path[firstFixIndex])?.height || 0,
+        );
+  for (let index = 0; index < (firstFixIndex ?? path.length); index++) {
+    const point = toCartographicRadians(path[index]);
+    if (!point) continue;
+    const fade = Math.max(
+      0,
+      fadeHeight > 0
+        ? 1 - Math.max(0, point.height) / fadeHeight
+        : 1 - index / firstFixIndex,
+    );
+    if (fade <= 0) break;
+    path[index] = fromRadians(
+      point.lon,
+      point.lat,
+      Math.max(point.height, 0) + groundM * fade,
+    );
+  }
+}
+
 /**
  * Build a globe-safe ascent ending at the nearest point on the selected orbit.
  * The returned orbit is rotated to begin at that same insertion point so the
@@ -394,6 +446,7 @@ export function buildMissionPaths(
   trajectoryPositions,
   orbitPath,
   insertionReference = null,
+  groundM = 0,
 ) {
   const suppliedTrajectory = trajectoryPositions || [];
   const controls = [launchPosition, ...suppliedTrajectory];
@@ -402,12 +455,27 @@ export function buildMissionPaths(
     insertionReference || controls.at(-1),
   );
   const transferEnd = orbitPath[insertionIndex];
+  const fixIndices = [];
+  // The last segment gets the blend's ORBIT_BLEND_SAMPLES samples, so the
+  // turn into the orbit is spread out rather than squeezed into a hook.
   const ascentPath = suppliedTrajectory.length
-    ? surfaceSafePath([...controls, transferEnd])
+    ? surfaceSafePath(
+        [...controls, transferEnd],
+        fixIndices,
+        ORBIT_BLEND_SAMPLES,
+      )
     : reconstructedAscentPath(launchPosition, transferEnd);
-  blendAscentIntoOrbitTangent(ascentPath, orbitPath, insertionIndex);
+  const firstFixIndex = fixIndices[0];
+  blendAscentIntoOrbitTangent(
+    ascentPath,
+    orbitPath,
+    insertionIndex,
+    fixIndices.at(-2),
+  );
+  liftAboveGround(ascentPath, groundM, firstFixIndex);
   return {
     ascentPath,
+    firstFixIndex,
     animatedOrbitPath: orbitPathFromInsertion(orbitPath, insertionIndex),
     insertionIndex,
   };
@@ -508,6 +576,7 @@ export function createPaths() {
     orbitProgressAtTime,
     surfaceSafePath,
     buildMissionPaths,
+    liftAboveGround,
     landingEndpoint,
     stageReentryRecoveryPath,
     atmosphericReentryIndex,

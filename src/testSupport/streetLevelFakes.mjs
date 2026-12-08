@@ -177,6 +177,7 @@ export function fakeMapillarySource(overrides = {}) {
     calls,
     hasToken: () => true,
     getStatus: async () => ({ configured: true }),
+    getOverview: async () => ({ configured: false, cells: [] }),
     getTile: async (...args) => {
       calls.tiles.push(args);
       return new Uint8Array(0);

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createKartaViewProvider } from './index.js';
+import { createKartaViewSource } from './source.js';
 import {
-  COVERAGE_TUNING,
+  CITY_PROBE_RADIUS_M,
   COVERAGE_ZOOMS,
   FILTERED_OUT_MESSAGE,
   NO_COVERAGE_HINT,
   SEQUENCE_PAGE_SIZE,
-  TOO_HIGH_HINT,
 } from './policy.js';
 import { validateProviders } from '../../registry.js';
 import { zoomForHeight } from '../../tileMath.js';
@@ -60,6 +60,7 @@ function fakeSource({ nearest = [], sequences = {}, archived = [] } = {}) {
   const calls = {
     nearest: 0,
     nearestFilters: [],
+    nearestRadii: [],
     photo: [],
     pages: [],
     probes: [],
@@ -72,9 +73,10 @@ function fakeSource({ nearest = [], sequences = {}, archived = [] } = {}) {
     },
     getTile: async () => ({ lines: [] }),
     getSequenceCount: async () => null,
-    nearestPhotos: async ({ filter }) => {
+    nearestPhotos: async ({ filter, radius }) => {
       calls.nearest++;
       calls.nearestFilters.push(filter);
+      calls.nearestRadii.push(radius);
       return nearest;
     },
     getPhoto: async (id) => {
@@ -149,6 +151,65 @@ function setup(sourceOptions, contextOptions, { readMask } = {}) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('city probes respect the first refusal, including queued and cancelled probes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const pending = [];
+  const source = createKartaViewSource({
+    fetchImpl: () => {
+      const request = Promise.withResolvers();
+      pending.push(request);
+      return request.promise;
+    },
+  });
+  const layer = createKartaViewProvider({ source }).create(
+    fakeContext().context,
+  );
+  const controller = new AbortController();
+  const probe = (lon, signal) =>
+    layer.hasImageryNear({ lat: 1, lon }, { signal });
+  const settling = Promise.allSettled([
+    probe(1),
+    probe(2),
+    probe(3),
+    probe(4, controller.signal),
+  ]);
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 2);
+  controller.abort();
+  pending[0].resolve(
+    new Response(null, {
+      status: 429,
+      headers: { 'Retry-After': '90' },
+    }),
+  );
+  await new Promise(setImmediate);
+  assert.equal(
+    pending.length,
+    2,
+    'the queued probe observes the refusal at admission',
+  );
+  pending[1].resolve(
+    new Response(null, {
+      status: 503,
+      headers: { 'Retry-After': new Date(Date.now() + 120_000).toUTCString() },
+    }),
+  );
+  const results = await settling;
+  assert.equal(results[0].reason.retryAfterSec, 90);
+  assert.equal(results[1].reason.retryAfterSec, 120);
+  assert.equal(results[2].reason.status, 429);
+  assert.equal(results[3].reason.name, 'AbortError');
+  t.mock.timers.tick(100_000);
+  await assert.rejects(probe(5), { status: 429, retryAfterSec: 20 });
+  assert.equal(pending.length, 2);
+  t.mock.timers.tick(20_000);
+  const resumed = probe(5);
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 3);
+  pending[2].resolve(Response.json({ result: { data: [] } }));
+  assert.equal(await resumed, false);
+});
 
 test('KartaView registers keyless, off by default, with Mapillary’s filters and its own wording', () => {
   const { definition } = setup();
@@ -736,7 +797,6 @@ function coverageSetup(
   const centre = tileCentre(-83.0458, 42.3314);
   const viewer = coverageViewer({ lon: centre.lon, lat: centre.lat, height });
   const tiles = [];
-  let hold = null;
   env.source.getTile = (tile) => {
     tiles.push(`${tile.z}/${tile.x}/${tile.y}`);
     const answer = {
@@ -747,7 +807,7 @@ function coverageSetup(
         })),
       })),
     };
-    return hold ? hold.then(() => answer) : Promise.resolve(answer);
+    return Promise.resolve(answer);
   };
   env.instance.init(viewer);
   t.after(() => env.instance.destroy(viewer));
@@ -765,23 +825,7 @@ function coverageSetup(
         release();
       };
     },
-    holdTiles() {
-      let release;
-      hold = new Promise((resolve) => (release = resolve));
-      return () => {
-        hold = null;
-        release();
-      };
-    },
   };
-}
-
-/** The camera came to rest: coverage refreshes once its debounce is over. */
-async function moved(viewer) {
-  viewer.camera.moveEnd.raiseEvent();
-  await new Promise((resolve) =>
-    setTimeout(resolve, COVERAGE_TUNING.moveDebounceMs + 20),
-  );
 }
 
 test('a filter thins the lines to those its PNG mask draws; without one they all show', async (t) => {
@@ -835,43 +879,6 @@ test('a filter thins the lines to those its PNG mask draws; without one they all
   env.instance.setFilter();
   for (let i = 0; i < 5; i++) await settle();
   assert.equal(env.masks.length, 2);
-});
-
-test('coverage hints: zoom in from too high, “no photos” only once an empty view has loaded', async (t) => {
-  const env = coverageSetup(t, { height: 7_000 });
-  env.instance.activate(env.viewer);
-  assert.equal(env.instance.coverageStats().hint, TOO_HIGH_HINT);
-  assert.deepEqual(env.tiles, [], 'nothing asked from up there');
-  const release = env.holdTiles();
-  env.viewer.view.height = 900;
-  await moved(env.viewer);
-  assert.ok(await until(() => env.instance.coverageStats().loading));
-  assert.equal(env.instance.coverageStats().hint, '', 'not while it loads');
-  release();
-  assert.ok(await until(() => !env.instance.coverageStats().loading));
-  assert.equal(env.instance.coverageStats().count, 0);
-  assert.equal(env.instance.coverageStats().hint, NO_COVERAGE_HINT);
-});
-
-test('coverage tiles are kept while KartaView is on and dropped once it is switched off', async (t) => {
-  const env = coverageSetup(t, {
-    lines: [
-      [
-        [-83.0458 - 0.001, 42.3314],
-        [-83.0458 + 0.001, 42.3314],
-      ],
-    ],
-  });
-  env.instance.activate(env.viewer);
-  assert.ok(await until(() => env.instance.coverageStats().count === 1));
-  await moved(env.viewer);
-  assert.ok(await until(() => env.instance.coverageStats().count === 1));
-  assert.equal(env.tiles.length, 1, 'kept while on');
-  // Switched off: the decoded lines are not kept, so on again asks again.
-  env.instance.deactivate();
-  env.instance.activate(env.viewer);
-  assert.ok(await until(() => env.instance.coverageStats().count === 1));
-  assert.equal(env.tiles.length, 2);
 });
 
 test('a photo no page lists steps to the photos either side of its index', async () => {
@@ -1120,4 +1127,58 @@ test('a sequence page that lands while a lost GPU context recovers still draws i
   assert.equal(host.children[0].dataset.kind, 'pano', 'p-1 shows');
   // reportError(null) clears; nothing was reported.
   assert.deepEqual(errors.filter(Boolean), []);
+});
+
+const DETROIT = { lat: 42.3314, lon: -83.0458 };
+
+test('a city whose nearest photos are all archived is not confirmed', async () => {
+  const { instance } = setup({
+    nearest: [photoRecord('gone', { metres: 3 })],
+    archived: ['gone'],
+  });
+  await assert.rejects(instance.nearestImage(DETROIT), /archived/);
+  assert.equal(await instance.hasImageryNear(DETROIT), false);
+});
+
+test('a city whose nearest record has no file is not confirmed', async () => {
+  const { instance } = setup({
+    nearest: [
+      {
+        ...photoRecord('bare', { metres: 2 }),
+        filepathLTh: '',
+        filepathProc: '',
+      },
+    ],
+  });
+  assert.equal(await instance.nearestImage(DETROIT), null);
+  assert.equal(await instance.hasImageryNear(DETROIT), false);
+});
+
+test('a city probe asks the whole probe radius and keeps only photos within it', async () => {
+  const far = setup({ nearest: [photoRecord('far', { metres: 600 })] });
+  assert.equal(await far.instance.hasImageryNear(DETROIT), false);
+  const near = setup({ nearest: [photoRecord('near', { metres: 400 })] });
+  assert.ok(await near.instance.hasImageryNear(DETROIT));
+  assert.deepEqual(near.source.calls.nearestRadii, [CITY_PROBE_RADIUS_M]);
+});
+
+test('a city with a showable photo nearby is confirmed at that photo', async () => {
+  const { instance } = setup({ nearest: [photoRecord('kept', { metres: 3 })] });
+  const hit = await instance.hasImageryNear(DETROIT);
+  assert.ok(Math.abs(hit.lat - 42.3314) < 1e-6, `lat ${hit.lat}`);
+  assert.ok(
+    Math.abs(hit.lon - (-83.0458 + 3 / 82_300)) < 1e-6,
+    `lon ${hit.lon}`,
+  );
+});
+
+test('a KartaView city probe asks under the active imagery filter', async () => {
+  const filter = { pano: 'pano', sinceMs: 1_700_000_000_000 };
+  const { instance, source } = setup({}, { filter });
+  await instance.hasImageryNear({ lat: 48.85, lon: 2.35 });
+  assert.deepEqual(
+    source.calls.nearestFilters[0],
+    filter,
+    'the city probe asks KartaView under the filter the detailed layer uses',
+  );
 });

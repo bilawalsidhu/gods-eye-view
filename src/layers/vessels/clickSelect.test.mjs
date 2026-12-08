@@ -4,7 +4,11 @@
 // (src/data/clickSelect.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clickCard, isOwnedByOtherLayer } from '../../data/pickRegistry.js';
+import {
+  clickCard,
+  isOwnedByOtherLayer,
+  setClickCardHitTest,
+} from '../../data/pickRegistry.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 // Registers the trails' pick ids, as the app does on load.
 import '../../data/trailRenderer.js';
@@ -15,16 +19,27 @@ import {
 } from '../../data/clickSelect.js';
 import { flyToWorldTarget } from '../../worldFocus.js';
 import { distance, fromDegrees, normalize, sub } from '../../geo/index.js';
-import { bindClickCamera, dragOnMap } from '../../testSupport/clickCamera.mjs';
+import {
+  SLIDE_END,
+  SLIDE_START,
+  bindClickCamera,
+  cockpitDouble,
+  dragOnMap,
+  slideClock,
+  slidingQuery,
+} from '../../testSupport/clickCamera.mjs';
 import { createSelection } from './selection.js';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
+import { createPinia } from 'pinia';
+import { installEntityContext } from '../../ui/entityContextBridge.js';
+import { useEntityCardStore } from '../../ui/stores/entityCard.js';
 
 const part = (named = {}) =>
   new Proxy(named, {
     get: (target, key) => (key in target ? target[key] : () => undefined),
   });
 
-function vesselsLayer(t) {
+function vesselsLayer(t, { query = null } = {}) {
   _resetSelectionForTest();
   let picked = null;
   let drilled = [];
@@ -36,7 +51,7 @@ function vesselsLayer(t) {
       drillPick: () => drilled,
     },
   };
-  const camera = bindClickCamera(viewer);
+  const camera = bindClickCamera(viewer, { query });
   const input = fakeInput(viewer);
   let drawnHeightM = 0;
   const vessel = { id: 'v1', name: 'NORTHERN STAR', lat: 30.2, lon: -97.6 };
@@ -115,9 +130,9 @@ function vesselsLayer(t) {
     },
     input,
     focusRequests,
-    click(id) {
+    click(id, at = { x: 10, y: 10 }) {
       picked = id ? { id: { set: 'vessels:icons', id } } : null;
-      input.tap({ x: 10, y: 10 });
+      input.tap(at);
       picked = null;
     },
     /** A click on `id`'s icon with its trail's head drawn over it. */
@@ -146,6 +161,51 @@ test('a click on a vessel selects it and centres it once; nothing is followed', 
   const look = normalize(sub(at, app.camera.flights[0].destination));
   assert.ok(distance(look, normalize(pose.direction)) < 1e-9, 'centred');
   assert.equal(currentSelection()?.layerId, 'ais-live-vessels');
+});
+
+test('a vessel icon, card and Escape leave an active cockpit in control', (t) => {
+  const app = vesselsLayer(t);
+  const previous = globalThis.document;
+  let cockpit = true;
+  globalThis.document = {
+    body: {
+      classList: { contains: (name) => cockpit && name === 'cockpit-mode' },
+    },
+  };
+  t.after(() => {
+    setClickCardHitTest(null);
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  claimSelection('satellites', '60001');
+  app.click('v1');
+  setClickCardHitTest(() => ({
+    sourceId: 'ais-live-vessels',
+    entryId: 'vessel:v1',
+  }));
+  app.click(null);
+  assert.equal(
+    app.selection.selectAndFocusVessel(app.vessel),
+    false,
+    'accessible card activation',
+  );
+  assert.equal(currentSelection()?.layerId, 'satellites');
+  assert.equal(app.state.selectedRecord, null);
+  assert.deepEqual(app.focusRequests, []);
+
+  cockpit = false;
+  setClickCardHitTest(null);
+  app.click('v1');
+  const escape = () =>
+    app.state.keyTarget.dispatchEvent(
+      Object.assign(new Event('keydown'), { key: 'Escape' }),
+    );
+  cockpit = true;
+  escape();
+  assert.equal(app.state.selectedRecord, app.vessel);
+  cockpit = false;
+  escape();
+  assert.equal(app.state.selectedRecord, null);
 });
 
 test('a second map click follows a ship keyed by its catalog UUID, with no MMSI, under its trail', (t) => {
@@ -239,4 +299,140 @@ test('another layer’s selection lets the vessel go; the vessel’s takes it ba
   app.click(null);
   assert.equal(app.state.selectedRecord, null);
   assert.equal(currentSelection(), null);
+});
+
+/** A vessel layer whose clicked ship is drawn at `drawn.at`, and the
+ *  slide's clock from 0 ms (src/data/selectionSlide.js). */
+function slidingVessels(t) {
+  const clock = slideClock(t);
+  const { drawn, query } = slidingQuery();
+  return { app: vesselsLayer(t, { query }), clock, drawn };
+}
+
+test('a second click where the ship was, during its centring, follows it', (t) => {
+  const { app, clock } = slidingVessels(t);
+  app.click('v1', SLIDE_START);
+  assert.equal(app.camera.flights.length, 1, 'the slide started');
+  clock.ms = 700;
+  app.click(null, { x: SLIDE_START.x + 5, y: SLIDE_START.y - 5 });
+  assert.equal(app.state.selectedRecord?.id, 'v1', 'still selected');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
+  assert.equal(currentSelection()?.id, 'v1');
+});
+
+test('a fast double-click where the ship was, as its centring slides it away, follows it and enters the bridge once', (t) => {
+  const { app, clock, drawn } = slidingVessels(t);
+  // The Cockpit's scene double-click routing beside the layer, with the
+  // selected ship as the bridge's subject.
+  const cockpit = cockpitDouble(t, app.viewer, {
+    resolveEntryKind: () => (app.state.selectedRecord ? 'vessel' : null),
+    readVesselInfo: () => {
+      const record = app.state.selectedRecord;
+      return record
+        ? { id: record.id, latitude: record.lat, longitude: record.lon }
+        : null;
+    },
+  });
+  // As the browser raises a fast double-click: click, click, dblclick.
+  app.click('v1', SLIDE_START);
+  clock.ms = 250;
+  drawn.at = SLIDE_END;
+  app.click(null, SLIDE_START);
+  assert.equal(app.state.selectedRecord, app.vessel, 'selected');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
+  app.input.dblclick(SLIDE_START);
+  assert.equal(cockpit.entered, 1, 'the bridge, once');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
+});
+
+test('with Context installed, a second click where the ship was follows it and keeps its card', (t) => {
+  const { app, clock, drawn } = slidingVessels(t);
+  const pinia = createPinia();
+  t.after(
+    installEntityContext({
+      viewer: app.viewer,
+      pinia,
+      getDataManager: () => ({
+        isEnabled: () => true,
+        layers: new Map(),
+        getAll: () => [],
+      }),
+    }),
+  );
+  const store = useEntityCardStore(pinia);
+  let clears = 0;
+  store.clear = () => clears++;
+  app.click('v1', SLIDE_START);
+  clock.ms = 300;
+  drawn.at = SLIDE_END;
+  app.click(null, SLIDE_START);
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
+  assert.equal(clears, 0, 'Context keeps the card');
+  app.click(null, { x: 100, y: 100 });
+  assert.equal(clears, 1, 'elsewhere the map lets go');
+});
+
+test('releaseCameraOwnership stops vessel follow while keeping selection, trail, and Context card open', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = vesselsLayer(t);
+  const pinia = createPinia();
+  const vesselLayer = {
+    id: 'ais-live-vessels',
+    name: 'Vessels',
+    module: {
+      getAnalystRecords: () => [
+        {
+          id: 'v1',
+          name: 'NORTHERN STAR',
+          lat: app.vessel.lat,
+          lon: app.vessel.lon,
+          speedKt: 12,
+          course: 90,
+          type: 'Cargo',
+        },
+      ],
+      isSelected: (id) => app.state.selectedRecord?.id === String(id),
+      isFollowed: () => app.selection.isSelectedFollowed(),
+    },
+  };
+  t.after(
+    installEntityContext({
+      viewer: app.viewer,
+      pinia,
+      getDataManager: () => ({
+        isEnabled: () => true,
+        layers: new Map([['ais-live-vessels', vesselLayer]]),
+        getAll: () => [vesselLayer],
+      }),
+    }),
+  );
+  const store = useEntityCardStore(pinia);
+  assert.equal(store.select({ layerId: 'ais-live-vessels', id: 'v1' }), true);
+
+  // Single pick: selected, not followed.
+  app.click('v1');
+  assert.equal(app.state.selectedRecord, app.vessel);
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.selection.releaseCameraOwnership(), true);
+  assert.equal(app.state.selectedRecord, app.vessel);
+  assert.equal(currentSelection()?.id, 'v1');
+  assert.equal(store.card?.key, 'ais-live-vessels:v1');
+
+  // Follow -> camera-only release stops follow, clears store.following,
+  // preserves selection & card, and allows re-following cleanly.
+  app.click('v1');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
+  assert.equal(store.following, 'ais-live-vessels:v1');
+  assert.equal(app.selection.releaseCameraOwnership(), true);
+  assert.equal(app.camera.followed, null);
+  t.mock.timers.tick(300);
+  assert.equal(store.following, null);
+  assert.equal(store.card?.key, 'ais-live-vessels:v1');
+  assert.equal(app.state.selectedRecord, app.vessel);
+  assert.equal(currentSelection()?.id, 'v1');
+
+  // Repeated release is idempotent and Follow can resume cleanly.
+  assert.equal(app.selection.releaseCameraOwnership(), true);
+  assert.equal(app.selection.followSelected(), true);
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
 });

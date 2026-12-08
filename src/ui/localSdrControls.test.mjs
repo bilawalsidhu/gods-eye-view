@@ -223,6 +223,8 @@ test('the card shows one read-only decoder-feed line after a single probe', asyn
       for (const listener of listeners) listener(state);
     },
   };
+  // With no animation frames here, a render waits a 16 ms timer.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let shown = null;
   const controls = new LocalSdrControls({
     document: doc,
@@ -241,7 +243,7 @@ test('the card shows one read-only decoder-feed line after a single probe', asyn
       { band: '978', status: 'live' },
     ],
   });
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  t.mock.timers.tick(16);
   assert.equal(shown.feedLine, 'Decoder feeds: 1090 live · 978 live');
 });
 

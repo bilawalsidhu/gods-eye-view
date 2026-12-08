@@ -1,4 +1,5 @@
 /** Contact readouts and nearby-signal presentation for the Cockpit controller. */
+import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { fromDegrees, toLonLatH } from '../geo/index.js';
 import { formatNumber, t, tn } from '../i18n/index.js';
 import { sourceStatusLabel } from './layerNames.js';
@@ -14,6 +15,14 @@ import {
   cockpitUnitCase,
   formatCockpitDistance,
 } from './cockpitPresentation.js';
+
+/** The Contacts subject as the UI names it: a mapped site in the UI language. */
+const subjectName = (subject) =>
+  installationDisplayName({
+    name: subject.label,
+    originalName: subject.originalName,
+    localNames: subject.localNames,
+  });
 
 /** The Context scope line in the active language (see cockpitMath.js). */
 const LOCALIZED_CONTEXT_SCOPE = Object.freeze({
@@ -84,11 +93,11 @@ function canListAirlines(info) {
 /** Every loaded passenger flight, nearest first, the ridden one included
  * (Previous needs it eligible). Called only after canListAirlines. */
 function readEligibleAirlines(info) {
-  const position = fromDegrees(
-    info.longitude,
-    info.latitude,
-    info.altitudeM || 0,
-  );
+  // Measure from the ridden aircraft's drawn position to the others.
+  const heightM = Number.isFinite(info.renderAltitudeM)
+    ? info.renderAltitudeM
+    : info.altitudeM || 0;
+  const position = fromDegrees(info.longitude, info.latitude, heightM);
   return this.services.flightsLayer.getNearby(position, Infinity, Infinity, {
     passengerOnly: true,
     includeHidden: true,
@@ -218,7 +227,7 @@ export function updateContext(info, heading) {
     (cohort) => cohort.id === 'military-installations',
   )?.coverage;
   view.subject = formatCockpitContextScope(
-    snapshot.subject.label || trackedId,
+    subjectName(snapshot.subject) || trackedId,
     snapshot.radiusM,
     installationCoverage,
     LOCALIZED_CONTEXT_SCOPE,
@@ -245,7 +254,8 @@ export function updateContext(info, heading) {
       'context-status',
       'warning',
       t('CONTACT LOST · {subject}', {
-        subject: snapshot.subject.label || snapshot.subject.id || 'SUBJECT',
+        subject:
+          subjectName(snapshot.subject) || snapshot.subject.id || 'SUBJECT',
       }),
       t('SUBJECT LEFT ITS FEED · READOUT HOLDING LAST KNOWN'),
     );

@@ -912,5 +912,13 @@ export function createKeyedNews({
       if (path === '/outline') return outline(params);
       return { status: 404, body: { error: 'not_found' } };
     },
+    /** Settles once no read started so far is still running, the background ones too. */
+    async idle() {
+      for (;;) {
+        const running = [...inFlight.values(), gdelt.titling].filter(Boolean);
+        if (!running.length) return;
+        await Promise.allSettled(running);
+      }
+    },
   };
 }

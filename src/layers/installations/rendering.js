@@ -1,8 +1,12 @@
-import { installationClassLabel, installationTitle } from './classLabel.js';
-import { t } from '../../i18n/index.js';
+import {
+  installationClassLabel,
+  installationDisplayName,
+} from './classLabel.js';
+import { onLocaleChange, t } from '../../i18n/index.js';
 import { LAYER_ID, MAX_RENDERED, COLOR_BY_CLASS } from './policy.js';
 import { colorFor as classColor, installationSourceLabel } from './model.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf, findGlobe } from '../../render/rendererOf.js';
 
@@ -30,7 +34,10 @@ export function createRendering({
   services,
   parts,
   source,
+  presentation = null,
 }) {
+  const useBadgeMarkers = presentation?.markerStyle === 'badge';
+  const layerDrawOrder = spriteDrawOrder(LAYER_ID);
   const { floorAltitudeM, cachedGroundFloor } = services.ground;
   const {
     removeEntityContextsForLayer,
@@ -47,13 +54,45 @@ export function createRendering({
     return [r, g, b, alpha ?? a];
   }
 
+  let offLocale = null;
+
+  /** The tracked card's title, class and colour for a site, in the UI language. */
+  function labelModelFor(record) {
+    return {
+      title: installationDisplayName(record) || t('MAPPED INSTALLATION'),
+      details: [
+        installationClassLabel(record.class),
+        ...(record.memberNames || []).slice(0, 3),
+      ],
+      accent: COLOR_BY_CLASS[record.class] || '#9ca6b0',
+    };
+  }
+
+  /** Name the drawn sites again in a new UI language, from the loaded records. */
+  function relabel() {
+    for (const [id, rendered] of layerState.renderedKeys) {
+      const record = layerState.recordById.get(id);
+      if (record)
+        entityRecord(rendered.carrier).labelModel = labelModelFor(record);
+    }
+    // Enabling syncs the markers anyway.
+    if (layerState.enabled) parts.namedMarkers?.sync(layerState.records);
+  }
+
   /** Make the layer's draw sets, hidden until the layer is enabled. */
   function attach(viewer) {
+    offLocale ??= onLocaleChange(relabel);
     const draw = drawOf(viewer);
     selectedDotKey = null;
     const prefix = `${LAYER_ID}:${++instances}`;
     layerState.sets = {
-      dots: draw.points({ id: `${prefix}:dots`, show: false }),
+      dots: draw.points({
+        id: `${prefix}:dots`,
+        show: false,
+        ...(useBadgeMarkers && layerDrawOrder < 0
+          ? { drawOrder: layerDrawOrder }
+          : {}),
+      }),
       selected: draw.points({ id: `${prefix}:selected`, show: false }),
       outlines: draw.lines({ id: `${prefix}:outlines`, show: false }),
       fills: draw.shapes({ id: `${prefix}:fills`, show: false }),
@@ -61,6 +100,8 @@ export function createRendering({
   }
 
   function detach() {
+    offLocale?.();
+    offLocale = null;
     if (layerState.sets)
       for (const set of Object.values(layerState.sets)) set.dispose();
     layerState.sets = null;
@@ -194,10 +235,11 @@ export function createRendering({
       },
       height: 'clampGround',
       show: !record.namedArea && !rendered.selected,
-      pixelSize: 9,
+      pixelSize: useBadgeMarkers ? 5.5 : 9,
       color: colorFor(record),
-      outlineColor: DOT_OUTLINE,
-      outlineWidth: 1,
+      ...(useBadgeMarkers
+        ? { outlineWidth: 0 }
+        : { outlineColor: DOT_OUTLINE, outlineWidth: 1 }),
       disableDepthTest: Number.POSITIVE_INFINITY,
       meta: rendered.carrier,
     };
@@ -363,14 +405,7 @@ export function createRendering({
       }
       entityRecord(carrier).trackedId = `installations:${record.id}`;
       entityRecord(carrier).displayPosition = () => displayPosition;
-      entityRecord(carrier).labelModel = {
-        title: installationTitle(record.name) || t('MAPPED INSTALLATION'),
-        details: [
-          installationClassLabel(record.class),
-          ...(record.memberNames || []).slice(0, 3),
-        ],
-        accent: COLOR_BY_CLASS[record.class] || '#9ca6b0',
-      };
+      entityRecord(carrier).labelModel = labelModelFor(record);
       registerEntityContext(carrier, {
         id: record.id,
         layerId: LAYER_ID,
@@ -385,6 +420,9 @@ export function createRendering({
         properties: {
           class: record.class,
           memberNames: record.memberNames || [],
+          // For the Contacts heading, in the UI language.
+          localNames: record.localNames || null,
+          originalName: record.originalName || null,
           primaryType: record.primaryType || null,
           placeTypes: Array.isArray(record.placeTypes) ? record.placeTypes : [],
           validation: record.validation,

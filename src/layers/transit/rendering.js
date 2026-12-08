@@ -48,7 +48,12 @@ import {
 } from '../../data/fleetModels.js';
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
-import { CAMERA_PERCENTAGE_CHANGED } from '../../data/transitPolicy.js';
+import {
+  CAMERA_PERCENTAGE_CHANGED,
+  TIMETABLE_POSITION_ALPHA,
+} from '../../data/transitPolicy.js';
+import { hexColor, withAlpha } from '../../render/color.js';
+import { transitCategoryOfMode } from './categories.js';
 import {
   registerTransitViews,
   setTransitModelHandoff,
@@ -671,6 +676,57 @@ export function createRendering({ state, services, parts }) {
     return state._visible.has(entry) || entry.key === state._cockpitSubjectKey;
   }
 
+  /**
+   * Whether the row's toggles let a vehicle be drawn: its category is shown,
+   * or it is the selected vehicle or the one a first-person view holds,
+   * which stay drawn, selected and counted while their category is hidden
+   * and hide with it once let go (controls.js).
+   * @param {object} entry
+   * @returns {boolean}
+   */
+  function categoryShown(entry) {
+    if (state._categories?.[transitCategoryOfMode(entry.mode)] !== false)
+      return true;
+    return (
+      entry.key === state._selectedKey || entry.key === state._cockpitSubjectKey
+    );
+  }
+
+  /**
+   * Draw the fleet again after the category toggles changed: one sweep now,
+   * not the next throttled one. A hidden vehicle leaves the visible set, and
+   * with it its icon, model, rotation and detection label; one shown again
+   * comes back where its playback has reached.
+   */
+  function applyCategoryVisibility() {
+    state._detectRevision += 1;
+    if (!state._enabled) return;
+    state._visibilityAt = -Infinity;
+    refreshVisibility();
+    // The detection labels follow now, not at the next refresh.
+    state._detectBuiltAt = -Infinity;
+    parts.queries.refreshDetectCache();
+  }
+
+  /** Timetable-placed vehicles' tints, by the tint they dim. */
+  const _timetableColors = new Map();
+  /**
+   * A tint at TIMETABLE_POSITION_ALPHA of its own opacity, cached.
+   * @param {string|readonly number[]} color `#rrggbb` or a renderer colour.
+   * @returns {readonly number[]}
+   */
+  function timetableColor(color) {
+    let dimmed = _timetableColors.get(color);
+    if (!dimmed) {
+      const rgba = typeof color === 'string' ? hexColor(color) : color;
+      dimmed = Object.freeze(
+        withAlpha(rgba, (rgba[3] ?? 1) * TIMETABLE_POSITION_ALPHA),
+      );
+      _timetableColors.set(color, dimmed);
+    }
+    return dimmed;
+  }
+
   /** A preset tuple as a colour (0..1 channels), cached per profile+mode. */
   const _presetColors = new Map();
   function presetColor(style, mode) {
@@ -714,15 +770,19 @@ export function createRendering({ state, services, parts }) {
     // without one the billboard sits at rotation 0 and a nose would say north.
     const heading = Number.isFinite(entry.courseDeg);
     entry.iconHeading = heading;
+    // A vehicle placed from its timetable keeps its glyph, ringed and dimmed,
+    // so it never reads as a reported position.
+    const timetable = entry.timetable === true;
     const glyph = transitIcon(
       entry.mode,
       selected ? SELECTED_ICON_PX : undefined,
       {
         style,
         heading,
+        timetable,
       },
     );
-    const model = modelOfVehicle(entry, heading);
+    const model = timetable ? null : modelOfVehicle(entry, heading);
     const view =
       state._views && model ? transitViewRef(model.model, glyph) : null;
     marker.view = view !== null;
@@ -737,10 +797,11 @@ export function createRendering({ state, services, parts }) {
       entry.detectContact.bracketHalfWidth = Math.ceil(px / 2) + 2;
       entry.detectContact.bracketHalfHeight = Math.ceil(px / 2) + 2;
     }
-    marker.color =
+    const color =
       presetColor(style, entry.mode) ||
       TRANSIT_MODE_COLORS[entry.mode] ||
       TRANSIT_MODE_COLORS.unknown;
+    marker.color = timetable ? timetableColor(color) : color;
     dirty.add(entry);
   }
 
@@ -1085,8 +1146,14 @@ export function createRendering({ state, services, parts }) {
     const next = spareItems;
     next.clear();
     for (const entry of state._visible) {
-      // A vehicle of no known mode keeps its icon: no model says what it is.
-      if (!entry.marker || !entry.hasRendered || entry.mode === 'unknown')
+      // A vehicle of no known mode keeps its icon: no model says what it is;
+      // nor does one placed from its timetable, whose icon says so.
+      if (
+        !entry.marker ||
+        !entry.hasRendered ||
+        entry.mode === 'unknown' ||
+        entry.timetable === true
+      )
         continue;
       let item = modelItems.get(entry.key);
       if (!item || item.entry !== entry) {
@@ -1237,7 +1304,10 @@ export function createRendering({ state, services, parts }) {
       // A held vehicle (cockpitSubject.js) is the camera's own: it stays in
       // play wherever the view looks.
       const held = entry.key === state._cockpitSubjectKey;
-      const visible = held || ((planes || bounds) && horizon && inFrustum);
+      // A vehicle of a hidden category is out of play wherever it is.
+      const visible =
+        held ||
+        (categoryShown(entry) && (planes || bounds) && horizon && inFrustum);
       const visibility = (entry.visibility ||= {});
       visibility.bounds = bounds;
       visibility.boundsApplied = !planes;
@@ -1320,6 +1390,8 @@ export function createRendering({ state, services, parts }) {
   function paintSelected(entry) {
     applySpriteStyle(entry);
     flushMarkers();
+    // Let go of, a vehicle of a hidden category hides with it.
+    if (!categoryShown(entry)) requestVisibility();
   }
 
   return {
@@ -1353,6 +1425,8 @@ export function createRendering({ state, services, parts }) {
     refreshEndpoints,
     refreshVisibility,
     vehicleInView,
+    categoryShown,
+    applyCategoryVisibility,
     addMarker,
     paintMode,
     paintSelected,
