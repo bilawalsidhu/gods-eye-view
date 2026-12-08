@@ -992,13 +992,25 @@ export function createRecentImageryPanel({
       if (!chip.disabled) pin(chip.dataset.slot, card.dataset.key);
       return;
     }
-    // A day's tile shows it as A; in A / B it previews, and the
-    // A and B chips pick the side.
+    // A day's tile shows it as A. In A / B it pins the first empty side, A
+    // then B, so a satellite filter cannot take it away; with both pinned it
+    // previews, and the A and B chips pick the side.
     if (card && target.closest('.ri-card-open')) {
       exportError = null;
       dropPendingShow();
       const key = card.dataset.key;
       const show = card.querySelector('.ri-chip[data-slot="a"]');
+      const pins = snapshot.pins ?? {};
+      const pinned = [pins.a?.key, pins.b?.key];
+      if (snapshot.mode === 'ab' && show && !show.disabled) {
+        if (pinned.includes(key)) return;
+        const side = !pinned[0] ? 'a' : !pinned[1] ? 'b' : null;
+        if (side) {
+          recordDayPick(key, side);
+          layer.setAssignment(side, key);
+          return;
+        }
+      }
       if (snapshot.mode === 'ab' || !show || show.disabled) {
         recordDayPick(key);
         layer.preview(key);

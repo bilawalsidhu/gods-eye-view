@@ -11,4 +11,6 @@
   SELECT BOX, USE VIEW and CLEAR or its own credit lines (the credits stay
   under Data attribution), and its satellite chips wrap onto more lines.
   A 10 m day's card picture over a small place is drawn from the image
-  itself, not from the blurry whole-tile preview (Denis Groshev, @ZloyS).
+  itself, not from the blurry whole-tile preview. In A / B a click on a
+  day pins it as A, then B, so changing the satellite filter keeps both
+  (Denis Groshev, @ZloyS).

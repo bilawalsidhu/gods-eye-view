@@ -1680,6 +1680,31 @@ test('clicking the shown pass tile again keeps it shown', async (t) => {
   assert.equal(f.snap().pins.a.key, S18, 'second click keeps it shown');
 });
 
+test('in A / B a tile fills A, then B, so a satellite filter keeps both; with both full it previews', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  for (const key of [V21, S18, L16]) f.thumbnails.setStatus(key, 'present');
+  f.layer.setVisibleRange(0, 4);
+  f.layer.setMode('ab');
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a?.key, S18, 'the first tile is A');
+  f.part(f.card(L16), 'ri-card-open').click();
+  assert.equal(f.snap().pins.b?.key, L16, 'the next is B');
+  assert.equal(f.snap().pins.a?.key, S18);
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.deepEqual(
+    [f.snap().pins.a?.key, f.snap().pins.b?.key],
+    [S18, L16],
+    'a pinned tile stays',
+  );
+  f.part(f.card(V21), 'ri-card-open').click();
+  assert.deepEqual(
+    [f.snap().pins.a?.key, f.snap().pins.b?.key],
+    [S18, L16],
+    'both full: the chips pick the side',
+  );
+});
+
 test('a click on a day still being checked keeps the shown pass until that day proves to have imagery', async (t) => {
   const f = fixture(t);
   await f.ready();
