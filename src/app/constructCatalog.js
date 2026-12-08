@@ -252,7 +252,7 @@ export function createApplicationCatalog({
         }),
         ...createOsmOverlayLayers(),
         ...createInfrastructureLayers(localGeoJsonServices),
-        createApplicationCables({ source: sources.cables }),
+        createApplicationCables({ source: sources.cables, surface }),
         createApplicationRail({
           surface,
           source: sources.rail,
