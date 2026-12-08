@@ -520,6 +520,76 @@ test('Hosted access denials and malformed 200 JSON reject with zero tile request
     });
     assert.equal(tileCalls, 0);
   }
+
+  // 6. Access denials carrying retryable: false / unavailable: true must not
+  // latch overpassUnavailable or request tiles; the next load still calls API.
+  for (const deniedResponse of [
+    {
+      label: '403 with retryable: false and unavailable: true',
+      status: 403,
+      body: {
+        reason: 'timeout',
+        retryable: false,
+        unavailable: true,
+      },
+    },
+    {
+      label: '503 VIEWER_PASS_UNAVAILABLE with retryable: false',
+      status: 503,
+      body: {
+        code: 'VIEWER_PASS_UNAVAILABLE',
+        retryable: false,
+        unavailable: true,
+      },
+    },
+  ]) {
+    let apiCalls = 0;
+    let tileCalls = 0;
+    const source = createInstallationSource({
+      fetchImpl: async () => {
+        apiCalls += 1;
+        if (apiCalls === 1)
+          return Response.json(deniedResponse.body, {
+            status: deniedResponse.status,
+          });
+        return Response.json({
+          elements: [
+            {
+              type: 'node',
+              id: 77,
+              lat: 30.31,
+              lon: -97.76,
+              tags: { military: 'base', name: 'Recovered After Denial' },
+            },
+          ],
+          status: 'ready',
+          retrievedAt: '2026-01-01T00:00:00Z',
+        });
+      },
+      mapTiles: {
+        clear() {},
+        async fetchBounds() {
+          tileCalls += 1;
+          return { tiles: [campMabryTile], partial: false };
+        },
+      },
+    });
+    await assert.rejects(source.getMappedSites(campMabryBox), (error) => {
+      assert.equal(error.status, deniedResponse.status);
+      assert.equal(error.retryable, false);
+      assert.equal(error.failureReason, 'unavailable');
+      return true;
+    });
+    assert.equal(tileCalls, 0, `${deniedResponse.label}: zero tile requests`);
+    const next = await source.getMappedSites(campMabryBox);
+    assert.equal(
+      apiCalls,
+      2,
+      `${deniedResponse.label}: next load still calls Overpass`,
+    );
+    assert.equal(tileCalls, 0, `${deniedResponse.label}: still zero tiles`);
+    assert.equal(next.records[0].name, 'Recovered After Denial');
+  }
 });
 
 test(

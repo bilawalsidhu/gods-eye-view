@@ -319,21 +319,27 @@ export function createInstallationSource({
         cancelResponseBody(response);
         signal.throwIfAborted();
       }
+      if (isAccessDenial(response, body))
+        throw Object.assign(
+          sourceResponseError(
+            body,
+            response,
+            'Installation context unavailable',
+          ),
+          { failureReason: 'unavailable' },
+        );
       if (isUnavailableCapability(body)) {
         overpassUnavailable = true;
         return getTileSites(box, signal, thinned);
       }
       if (!response.ok) {
-        const denied = isAccessDenial(response, body);
-        const failureReason = denied
-          ? 'unavailable'
-          : TRANSIENT_OVERPASS_REASONS.has(body?.reason)
-            ? body.reason
-            : response.status === 429
-              ? 'rate_limited'
-              : response.status === 504
-                ? 'timeout'
-                : 'unavailable';
+        const failureReason = TRANSIENT_OVERPASS_REASONS.has(body?.reason)
+          ? body.reason
+          : response.status === 429
+            ? 'rate_limited'
+            : response.status === 504
+              ? 'timeout'
+              : 'unavailable';
         const error = Object.assign(
           sourceResponseError(
             body,
@@ -342,7 +348,7 @@ export function createInstallationSource({
           ),
           { failureReason },
         );
-        if (!denied && isTransientOverpassFailure(response, body))
+        if (isTransientOverpassFailure(response, body))
           return fallbackToTiles(box, signal, thinned, error);
         throw error;
       }
