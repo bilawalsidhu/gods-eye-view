@@ -5,7 +5,14 @@
  * with its plural is written in the page language when the run ends (see
  * coreWorkflows.js), since the catalog check reads plurals only from tn().
  */
-import { formatDate, formatNumber, getLocale, msg, t } from '../i18n/index.js';
+import {
+  formatDate,
+  formatNumber,
+  getLocale,
+  msg,
+  t,
+  translateKnown,
+} from '../i18n/index.js';
 
 const TIME = {
   hour: '2-digit',
@@ -56,6 +63,19 @@ export function scopeLabel(scope) {
   if (scope.kind === 'scene') return t('This view');
   if (scope.kind === 'global') return t('The whole globe');
   return '';
+}
+
+/**
+ * A run's name: the person's own, else its place and workflow ("Area 3 ·
+ * Satellite passes").
+ */
+export function runName(run) {
+  if (typeof run?.name === 'string' && run.name) return run.name;
+  const place = run?.placeName
+    ? runText(run.placeName)
+    : scopeLabel(run?.resolvedInput?.scope);
+  const title = translateKnown(run?.title ?? '');
+  return place ? `${place} · ${title}` : title;
 }
 
 /** A failed run's reason by its code, for pages not in English. */
