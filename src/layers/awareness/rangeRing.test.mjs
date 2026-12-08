@@ -31,10 +31,13 @@ import {
 import { createRendering } from './rendering.js';
 import { getAwarenessEchoField } from '../../awarenessEcho.js';
 import { createLifecycle } from './lifecycle.js';
+import { createSubject } from './subject.js';
 import { createState } from './state.js';
 import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
 import { fakeScenePorts } from '../../testSupport/fakeCesiumScene.mjs';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import { createCesiumDraw } from '../../render/cesium/draw.js';
+import { rendererOf } from '../../render/rendererOf.js';
 
 /** WCAG relative luminance of a Cesium colour, ignoring alpha. */
 function luminance(color) {
@@ -1454,7 +1457,7 @@ test('a ring drawn on one viewer leaves it when the layer moves to another', (t)
   assert.equal(drawnThird.band.disposed, true);
 });
 
-test('the 250 km awareness ring stays frame-locked to a moving aircraft on every scrub frame without waking resting pulses', (t) => {
+test('250 km awareness ring stays frame-locked while resting without waking pulses', (t) => {
   const ring = ringRendering(t);
   const { state, rendering, pulseFrames } = ring;
   const loop = frameLoop(t, ring, { date: true });
@@ -1497,6 +1500,7 @@ test('the 250 km awareness ring stays frame-locked to a moving aircraft on every
   t.after(() => lifecycle.detachRuntimeListeners());
   state.subject = flight(aircraftLon);
   rendering.renderVisual(state.subject);
+  const initialRimBuffer = state.visual.ringPositions;
   // Let initial pulses rest so we also verify scrubbing does not wake them
   // or move the hidden resting band.
   loop.advance(AWARENESS_RANGE_PULSE.activeMs + 500);
@@ -1511,6 +1515,11 @@ test('the 250 km awareness ring stays frame-locked to a moving aircraft on every
     aircraftLon = 3 + step * 0.25;
     aircraftLat = 27 + step * 0.1;
     loop.draw();
+    assert.equal(
+      state.visual.ringPositions,
+      initialRimBuffer,
+      `step ${step}: rim vertex buffer is reused in place`,
+    );
     const expectedGround = Cesium.Cartesian3.fromDegrees(
       aircraftLon,
       aircraftLat,
@@ -1549,4 +1558,286 @@ test('the 250 km awareness ring stays frame-locked to a moving aircraft on every
   assert.equal(pulseFrames(), restedPulseFrames);
   assert.equal(drawn(ring).band, restingBand);
   assert.equal(drawn(ring).bandSet.writes, restingBandWrites);
+});
+
+test('250 km awareness ring keeps 80 ms pulse cadence and zero scene renders on scrub', (t) => {
+  // Bind a real Cesium draw port over a fake scene so we assert the true
+  // underlying scene.requestRender() call count during preRender sync.
+  let sceneRenderRequests = 0;
+  const added = [];
+  const preRender = new Cesium.Event();
+  const postRender = new Cesium.Event();
+  const cesiumScene = {
+    added,
+    preRender,
+    postRender,
+    screenSpaceCameraController: { enableInputs: true },
+    camera: { positionWC: Cesium.Cartesian3.fromDegrees(3, 20, 800_000) },
+    frameState: { mode: Cesium.SceneMode.SCENE3D },
+    primitives: {
+      add: (p) => (added.push(p), p),
+      remove: (p) => {
+        const idx = added.indexOf(p);
+        if (idx >= 0) added.splice(idx, 1);
+        return idx >= 0;
+      },
+      length: 0,
+    },
+    destroyed: false,
+    isDestroyed: () => false,
+    requestRender() {
+      sceneRenderRequests += 1;
+    },
+  };
+  const viewer = {
+    entities: { add() {}, remove() {} },
+    scene: cesiumScene,
+    canvas: new EventTarget(),
+    camera: {
+      positionWC: Cesium.Cartesian3.fromDegrees(3, 20, 800_000),
+      positionCartographic: { height: 800_000 },
+      heading: 0,
+      pitch: -1,
+      roll: 0,
+    },
+  };
+  const cesiumDraw = createCesiumDraw({
+    scene: cesiumScene,
+    report: (err) => assert.fail(err),
+  });
+  const ports = fakeScenePorts(viewer);
+  bindFakeCesiumCamera(viewer, ports);
+  rendererOf(viewer).draw = cesiumDraw.port;
+  const state = createState({ services: {} });
+  state.viewer = viewer;
+  state.enabled = true;
+  const rendering = createRendering({
+    state,
+    services: {
+      geometry: {},
+      render: { governorRequestRender() {} },
+    },
+    parts: {},
+  });
+  const ring = { state, rendering, viewer, scene: cesiumScene, reasons: [] };
+  const loop = frameLoop(t, ring, { date: true });
+  t.after(() => {
+    rendering.disposeVisual();
+    cesiumDraw.dispose();
+    ports.unbind?.();
+  });
+
+  let aircraftLon = 3;
+  let aircraftLat = 27;
+  const currentPos = () =>
+    Cesium.Cartesian3.fromDegrees(aircraftLon, aircraftLat, 9000);
+  const lifecycle = createLifecycle({
+    state,
+    services: {
+      render: { holdContinuousRender() {}, releaseContinuousRender() {} },
+    },
+    parts: {
+      rendering,
+      model: { awarenessNeedsContinuousRender: () => false },
+      subject: {
+        resolveDrawnAircraftPosition(subject, out) {
+          if (subject.layerId !== 'flights' || subject.id !== 'abc123')
+            return null;
+          const pos = currentPos();
+          out.x = pos.x;
+          out.y = pos.y;
+          out.z = pos.z;
+          return out;
+        },
+        refreshSelectedSubject() {},
+      },
+    },
+  });
+  state.lastSubjectRefreshMs = Date.now() + 60_000;
+  lifecycle.attachRuntimeListeners();
+  t.after(() => lifecycle.detachRuntimeListeners());
+  state.subject = flight(aircraftLon);
+  rendering.renderVisual(state.subject);
+
+  // Advance past the initial fade-in start so pulses are visibly ACTIVE (level > 0).
+  loop.advance(500);
+  cesiumScene.preRender.raiseEvent(cesiumScene);
+  const initialStepMs = state.visual.lastStepMs;
+  const initialRimBuffer = state.visual.ringPositions;
+  const expectedRadiiAtT0 = Array.from(
+    { length: AWARENESS_RANGE_PULSE.count },
+    (_, i) => awarenessPulseState(initialStepMs, i).radiusM,
+  );
+  const requestsBeforeScrub = sceneRenderRequests;
+
+  // Move across 4 frames 16 ms apart (total 64 ms < 80 ms sonar interval):
+  // ring & fronts translate with zero scene.requestRender calls and zero phase jump.
+  for (let step = 1; step <= 4; step++) {
+    loop.advance(16);
+    aircraftLon = 3 + step * 0.25;
+    aircraftLat = 27 + step * 0.1;
+    // Draw at current clock without tripping the 80 ms timer.
+    cesiumScene.preRender.raiseEvent(cesiumScene);
+    assert.equal(
+      state.visual.ringPositions,
+      initialRimBuffer,
+      `step ${step}: rim buffer reused`,
+    );
+    assert.equal(
+      state.visual.lastStepMs,
+      initialStepMs,
+      `step ${step}: pulse phase does not advance faster than 80 ms cadence`,
+    );
+    assert.equal(
+      sceneRenderRequests,
+      requestsBeforeScrub,
+      `step ${step}: moving frame emits zero scene.requestRender calls`,
+    );
+    const expectedGround = Cesium.Cartesian3.fromDegrees(
+      aircraftLon,
+      aircraftLat,
+      0,
+    );
+    assert.ok(
+      Cesium.Cartesian3.equalsEpsilon(
+        state.visual.center,
+        expectedGround,
+        0,
+        1,
+      ),
+    );
+    // Verify each pulse front is concentric with the moved aircraft at its
+    // last sampled radius (not advanced to performance.now()).
+    const lineSet = [...cesiumDraw.sets.values()].find(
+      (r) => r.kind === 'lines',
+    );
+    for (let i = 0; i < AWARENESS_RANGE_PULSE.count; i++) {
+      const front = lineSet.items.get(`pulse:${i}`);
+      assert.equal(front.show, true);
+      for (const d of surfaceDistances(expectedGround, front.positions)) {
+        assert.ok(
+          Math.abs(d - expectedRadiiAtT0[i]) < 150,
+          `step ${step} pulse:${i} stayed at sampled radius ${expectedRadiiAtT0[i]} m (got ${d} m)`,
+        );
+      }
+    }
+  }
+
+  // Held frame immediately after moving: zero scene.requestRender calls.
+  cesiumScene.preRender.raiseEvent(cesiumScene);
+  assert.equal(
+    sceneRenderRequests,
+    requestsBeforeScrub,
+    'held frame emits zero scene.requestRender calls',
+  );
+
+  // Crossing the 80 ms sonar interval advances pulse phase normally.
+  loop.advance(CYBER_SONAR_RENDER_INTERVAL_MS);
+  cesiumScene.preRender.raiseEvent(cesiumScene);
+  assert.ok(
+    state.visual.lastStepMs > initialStepMs,
+    'pulse cadence still advances once 80 ms elapses',
+  );
+});
+
+test('awareness due refresh keeps drawn aircraft center over stale collection', (t) => {
+  const ring = ringRendering(t);
+  const { state, rendering } = ring;
+  const loop = frameLoop(t, ring, { date: true });
+  state.enabled = true;
+
+  const drawnPos = Cesium.Cartesian3.fromDegrees(6.0, 28.0, 9000);
+  const staleCollectionPos = Cesium.Cartesian3.fromDegrees(3.0, 27.0, 9000);
+  let refreshes = 0;
+
+  const flightsLayer = {
+    getTrackedDrawnPosition(out, opts) {
+      if (opts?.drawnFor !== 'abc123') return null;
+      const target = out ?? {};
+      target.x = drawnPos.x;
+      target.y = drawnPos.y;
+      target.z = drawnPos.z;
+      return target;
+    },
+    hasContact: () => true,
+    getTrackedSubject: () => ({ id: 'abc123', label: 'UAL1627' }),
+    getAllPositions: () => [
+      { id: 'abc123', label: 'UAL1627', position: staleCollectionPos },
+    ],
+  };
+
+  const emptySource = { available: true, stats: {}, items: [] };
+  const parts = {
+    rendering: {
+      ...rendering,
+      scheduleDirectionOverlayUpdate() {},
+    },
+    model: { awarenessNeedsContinuousRender: () => false },
+    panel: { renderResults() {} },
+    history: { historySourceItem: (s) => s },
+    queries: {
+      collectSourceStates: () => ({
+        flights: emptySource,
+        military: emptySource,
+        'ais-live-vessels': emptySource,
+        'military-installations': emptySource,
+      }),
+      collectAircraftProximityWindow: () => ({
+        flights: [],
+        military: [],
+        completeByLayer: { flights: true, military: true },
+      }),
+      isSame: () => false,
+      sourceRevision: () => 'rev-1',
+    },
+  };
+  parts.subject = createSubject({
+    state,
+    services: {
+      flights: flightsLayer,
+      military: {},
+      vessels: { getNearby: () => [] },
+      installations: {
+        setContextAnchor() {},
+        getNearby: () => [],
+        getViewportSummary: () => ({}),
+      },
+      focus: {},
+    },
+    parts,
+  });
+  const originalRefresh = parts.subject.refreshSelectedSubject;
+  parts.subject.refreshSelectedSubject = (force) => {
+    refreshes += 1;
+    return originalRefresh(force);
+  };
+
+  const lifecycle = createLifecycle({
+    state,
+    services: {
+      render: { holdContinuousRender() {}, releaseContinuousRender() {} },
+    },
+    parts,
+  });
+  // Ensure the refresh IS due on the very next preRender frame.
+  state.lastSubjectRefreshMs = 0;
+  lifecycle.attachRuntimeListeners();
+  t.after(() => lifecycle.detachRuntimeListeners());
+
+  state.subject = flight(3.0);
+  rendering.renderVisual(state.subject);
+
+  // Fire a preRender where BOTH per-frame visual sync AND due refreshSelectedSubject run.
+  loop.draw();
+
+  assert.equal(refreshes, 1, 'due cohort refresh ran on this frame');
+  const expectedGround = Cesium.Cartesian3.fromDegrees(6.0, 28.0, 0);
+  assert.ok(
+    Cesium.Cartesian3.equalsEpsilon(state.visual.center, expectedGround, 0, 1),
+    'visual center stays locked to drawn position instead of stale >250 m collection position',
+  );
+  assert.ok(
+    Cesium.Cartesian3.equalsEpsilon(state.subject.position, drawnPos, 0, 1),
+    'subject position matches authoritative drawn position',
+  );
 });

@@ -33,6 +33,9 @@ import {
 import { distance, sub } from '../../geo/vector.js';
 import { drawOf, findCamera, findFrame } from '../../render/rendererOf.js';
 
+/** Pass to draw-port `upsert` inside `preRender` to avoid extra frames. */
+const NO_REQUEST_RENDER = Object.freeze({ requestRender: false });
+
 /**
  * A closed ring of positions `radiusM` along the surface from `groundCenter`,
  * raised to `heightM`. Each bearing steps over a sphere with the ellipsoid's
@@ -42,6 +45,8 @@ import { drawOf, findCamera, findFrame } from '../../render/rendererOf.js';
  * @param {number} radiusM Surface radius in metres.
  * @param {number} heightM Height of the ring above the ellipsoid.
  * @param {number} [segments] Chords around the ring.
+ * @param {{x: number, y: number, z: number}[]|null} [target] Optional buffer of
+ *   `segments + 1` vertices reused in place to avoid per-frame allocation.
  * @returns {{x: number, y: number, z: number}[]} `segments + 1` positions;
  *   the last repeats the first.
  */
@@ -50,10 +55,12 @@ export function awarenessRangeRingPositions(
   radiusM,
   heightM,
   segments = AWARENESS_RANGE_RING_STYLE.segments,
+  target = null,
 ) {
   const { up, bearings } = ringFrame(groundCenter, segments);
   const r2 = WGS84.radiiSquared;
-  const positions = new Array(bearings.length);
+  const reuse = Array.isArray(target) && target.length === bearings.length;
+  const positions = reuse ? target : new Array(bearings.length);
   for (let i = 0; i < bearings.length; i++) {
     const { per, along } = bearings[i];
     const angular = radiusM * per;
@@ -73,11 +80,16 @@ export function awarenessRangeRingPositions(
     const ky = r2.y * ny;
     const kz = r2.z * nz;
     const gamma = Math.sqrt(nx * kx + ny * ky + nz * kz);
-    positions[i] = {
-      x: kx / gamma + nx * heightM,
-      y: ky / gamma + ny * heightM,
-      z: kz / gamma + nz * heightM,
-    };
+    const x = kx / gamma + nx * heightM;
+    const y = ky / gamma + ny * heightM;
+    const z = kz / gamma + nz * heightM;
+    if (reuse && positions[i]) {
+      positions[i].x = x;
+      positions[i].y = y;
+      positions[i].z = z;
+    } else {
+      positions[i] = { x, y, z };
+    }
   }
   return positions;
 }
@@ -115,18 +127,40 @@ function ringFrame(groundCenter, segments) {
   // Step along the great circle in 3D from the centre's up, north and east
   // unit vectors. Unlike the latitude/longitude destination formula, this
   // stays well conditioned at and next to the poles.
-  const up = [cosLat * cosLon, cosLat * sinLon, sinLat];
-  const north = [-sinLat * cosLon, -sinLat * sinLon, cosLat];
-  const east = [-sinLon, cosLon, 0];
-  const bearings = [];
+  const northX = -sinLat * cosLon;
+  const northY = -sinLat * sinLon;
+  const northZ = cosLat;
+  const eastX = -sinLon;
+  const eastY = cosLon;
+  const reuse = last?.segments === segments;
+  const up = reuse ? last.up : [0, 0, 0];
+  up[0] = cosLat * cosLon;
+  up[1] = cosLat * sinLon;
+  up[2] = sinLat;
+  const bearings = reuse ? last.bearings : new Array(segments + 1);
   for (let i = 0; i <= segments; i++) {
     const bearing = ((i % segments) / segments) * 2 * Math.PI;
     const cosB = Math.cos(bearing);
     const sinB = Math.sin(bearing);
-    bearings.push({
-      per: (cosB * cosB) / meridional + (sinB * sinB) / primeVertical,
-      along: north.map((n, k) => n * cosB + east[k] * sinB),
-    });
+    const per = (cosB * cosB) / meridional + (sinB * sinB) / primeVertical;
+    const ax = northX * cosB + eastX * sinB;
+    const ay = northY * cosB + eastY * sinB;
+    const az = northZ * cosB;
+    if (reuse) {
+      const slot = bearings[i];
+      slot.per = per;
+      slot.along[0] = ax;
+      slot.along[1] = ay;
+      slot.along[2] = az;
+    } else {
+      bearings[i] = { per, along: [ax, ay, az] };
+    }
+  }
+  if (reuse) {
+    last.x = groundCenter.x;
+    last.y = groundCenter.y;
+    last.z = groundCenter.z;
+    return last;
   }
   lastRingFrame = {
     x: groundCenter.x,
@@ -572,6 +606,7 @@ export function createRangeRing({
       stopPulses: null,
       removeMotionListener: null,
       step: () => {},
+      recenter: () => {},
       /** When the pulses were last drawn as they were then. */
       lastStepMs: Number.NEGATIVE_INFINITY,
     };
@@ -590,8 +625,14 @@ export function createRangeRing({
     if (!animate) {
       lines.set(ringItems(1));
       next.step = () => lines.upsert(ringItems(1));
+      next.recenter = (requestRender = false) =>
+        lines.upsert(
+          ringItems(1),
+          requestRender ? undefined : NO_REQUEST_RENDER,
+        );
     } else {
       const count = pulse.count;
+      const frontBuffers = new Array(count).fill(null);
       // The band's ellipse is built around `bandCenter` and stands until
       // the subject has moved `gradientRebuildM` from it; meanwhile the
       // canvas draws the band about the subject, inside a margin as wide.
@@ -642,25 +683,27 @@ export function createRangeRing({
       };
 
       /**
-       * Draw the pulses as they are at `nowMs`, and the ring where it now
-       * is: the fronts, the band and the ring's flash.
+       * Write the rim and pulse front lines at `sampleMs` around the current
+       * `center`, reusing front vertex buffers in place.
        */
-      next.step = (nowMs) => {
-        const level = levelAt(nowMs);
-        const items = ringItems(ringAlpha(nowMs));
+      const writeLines = (sampleMs, requestRender = true) => {
+        const level = levelAt(sampleMs);
+        const items = ringItems(ringAlpha(sampleMs));
         const radii = [];
         const alphas = [];
         for (let index = 0; index < count; index++) {
-          const state = awarenessPulseState(nowMs, index);
+          const state = awarenessPulseState(sampleMs, index);
           radii.push(state.radiusM / AWARENESS_RADIUS_M);
           alphas.push(state.alpha * level);
           const front =
             level > 0
-              ? awarenessRangeRingPositions(
+              ? (frontBuffers[index] = awarenessRangeRingPositions(
                   center,
                   state.radiusM,
                   CONTEXT_RIM_HEIGHT_M,
-                )
+                  AWARENESS_RANGE_RING_STYLE.segments,
+                  frontBuffers[index],
+                ))
               : next.ringPositions;
           items.push(
             haloedLine(`pulse:${index}`, front, {
@@ -672,7 +715,28 @@ export function createRangeRing({
             }),
           );
         }
-        lines.upsert(items);
+        lines.upsert(items, requestRender ? undefined : NO_REQUEST_RENDER);
+        return { level, radii, alphas };
+      };
+
+      /**
+       * Translate the rim and any active pulse fronts to the updated `center`
+       * at their last sampled phase (`next.lastStepMs`), leaving phase
+       * advancement and band repainting to the 80 ms sonar cadence.
+       */
+      next.recenter = (requestRender = false) => {
+        const sampleMs = Number.isFinite(next.lastStepMs)
+          ? next.lastStepMs
+          : performance.now();
+        writeLines(sampleMs, requestRender);
+      };
+
+      /**
+       * Draw the pulses as they are at `nowMs`, and the ring where it now
+       * is: the fronts, the band and the ring's flash.
+       */
+      next.step = (nowMs) => {
+        const { level, radii, alphas } = writeLines(nowMs, true);
         if (!paints) return;
         const show = level > 0;
         // A resting band stays where it was built, and catches up on wake.
@@ -828,8 +892,10 @@ export function createRangeRing({
       visual.center,
       AWARENESS_RADIUS_M,
       CONTEXT_RIM_HEIGHT_M,
+      AWARENESS_RANGE_RING_STYLE.segments,
+      visual.ringPositions,
     );
-    visual.step(performance.now());
+    visual.recenter(false);
     return true;
   }
 

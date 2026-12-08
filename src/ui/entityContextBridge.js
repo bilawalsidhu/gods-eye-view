@@ -656,10 +656,18 @@ export function installEntityContext({
   // through the far side of the Earth. A satellite gets no ring: one sensor
   // volume instead, from the satellite down to its footprint
   // (src/satelliteSensorVolume.js).
-  const ringHeightM = (altitudeM) =>
+  const NO_REQUEST_RENDER = Object.freeze({ requestRender: false });
+  const isAircraftCard = (card) =>
+    Boolean(
+      card &&
+      (card.layerId === 'flights' ||
+        card.layerId === 'military' ||
+        card.kind === 'aircraft'),
+    );
+  const ringHeightM = (altitudeM, aircraft = false) =>
     Number.isFinite(altitudeM) &&
     altitudeM > 0 &&
-    altitudeM < ORBITAL_MIN_ALTITUDE_M
+    (aircraft || altitudeM < ORBITAL_MIN_ALTITUDE_M)
       ? altitudeM
       : 0;
   const RING_COLOR = '#ffb020';
@@ -754,11 +762,12 @@ export function installEntityContext({
       pickable: false,
     });
     if (!radiusRing) return;
+    const writeOpts = requestRender ? undefined : NO_REQUEST_RENDER;
     if (ringVolume) {
       ringLines = null;
       const volume = ringVolume;
       if (sensorLines?.[0].positions === volume.footprint)
-        radiusRing.upsert(sensorLines);
+        radiusRing.upsert(sensorLines, writeOpts);
       else {
         sensorLines = [
           {
@@ -785,21 +794,24 @@ export function installEntityContext({
           id: 'context-sensor-volume',
           pickable: false,
         }) ?? null;
-      sensorWalls?.upsert([
-        {
-          id: 'walls',
-          origin: volume.walls.origin,
-          positions: volume.walls.positions,
-          indices: volume.walls.indices,
-          color: SENSOR_WALL_COLOR,
-          flat: true,
-        },
-      ]);
+      sensorWalls?.upsert(
+        [
+          {
+            id: 'walls',
+            origin: volume.walls.origin,
+            positions: volume.walls.positions,
+            indices: volume.walls.indices,
+            color: SENSOR_WALL_COLOR,
+            flat: true,
+          },
+        ],
+        writeOpts,
+      );
     } else {
       disposeSensorWalls();
       sensorLines = null;
       if (ringLines?.[0].positions === ringPositions) {
-        radiusRing.upsert(ringLines);
+        radiusRing.upsert(ringLines, writeOpts);
       } else {
         ringLines = [
           {
@@ -996,7 +1008,8 @@ export function installEntityContext({
       }
     } else if (follows)
       centre = trackedCentre(card) ?? recordCentre(card) ?? centre;
-    const orbital = inOrbit(centre.altitudeM, centre.onGround);
+    const aircraft = follows && isAircraftCard(card);
+    const orbital = !aircraft && inOrbit(centre.altitudeM, centre.onGround);
     if (orbital) centre = withSensorHeading(centre);
     ringCentre = centre;
     ringCentreKey = ringKey;
@@ -1005,7 +1018,7 @@ export function installEntityContext({
       ? Math.round(centre.altitudeM)
       : centre.onGround
         ? 0
-        : ringHeightM(centre.altitudeM ?? centre.renderAltitudeM);
+        : ringHeightM(centre.altitudeM ?? centre.renderAltitudeM, aircraft);
     // A satellite's volume also turns with its track (to a tenth of a degree).
     const heading =
       orbital && Number.isFinite(centre.headingDeg)
@@ -1119,7 +1132,8 @@ export function installEntityContext({
     if (sameDrawnPos(drawnAt, onGround)) return;
     const ground = toLonLatH(drawnAt);
     if (!ground) return;
-    const height = onGround ? 0 : ringHeightM(ground.height);
+    const aircraft = isAircraftCard(store.card);
+    const height = onGround ? 0 : ringHeightM(ground.height, aircraft);
     ringDrawnPos.x = drawnAt.x;
     ringDrawnPos.y = drawnAt.y;
     ringDrawnPos.z = drawnAt.z;

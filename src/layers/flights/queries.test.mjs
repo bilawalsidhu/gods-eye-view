@@ -9,6 +9,7 @@ import {
 import { aircraftViewRef } from '../../data/aircraftViews.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { createQueries } from './queries.js';
+import { createMotion } from './motion.js';
 import { createRendering } from './rendering.js';
 import { createIcons } from './icons.js';
 import { createContactIcons } from '../../data/aircraftIconLayer.js';
@@ -433,7 +434,7 @@ test('a broadside aircraft view fits the baked airframe within its transparent s
   assert.equal(object.bracketHalfHeight, 25);
 });
 
-test('getTrackedDrawnPosition tracks per-frame display position across timeline ticks and honours drawnFor', () => {
+test('getTrackedDrawnPosition tracks scrub ticks and honours drawnFor', () => {
   const f = fixture();
   f.flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
   f.flightState._trackedIcao = 'abc123';
@@ -481,4 +482,85 @@ test('getTrackedDrawnPosition tracks per-frame display position across timeline 
   assert.equal(gotVisual.x, visualPos.x);
   assert.equal(gotVisual.y, visualPos.y);
   assert.equal(gotVisual.z, visualPos.z);
+});
+
+test('getTrackedDrawnPosition reads visible fleet model while tracked model loads', () => {
+  const f = fixture();
+  f.flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
+  f.flightState._trackedVisualPos = { x: 0, y: 0, z: 0 };
+  f.flightState._cachedDRPosition = { x: 0, y: 0, z: 0 };
+  f.flightState._specCache = new Map();
+  f.flightState._trackedIcao = 'abc123';
+  f.info.onGround = false;
+  f.parts.motion = createMotion({
+    flightState: f.flightState,
+    services: {
+      aircraftPresentation: { isTr3b: () => false },
+      groundFloor: { cachedFloorM: () => null },
+      geoid: { geoidOffsetM: () => 0 },
+      focus: {},
+      camera: {},
+      trails: {},
+      sprites: {},
+      render: {},
+      labels: {},
+      recession: {},
+    },
+    parts: f.parts,
+  });
+  const displayPos = Cesium.Cartesian3.fromDegrees(10, 30, 9000);
+  f.parts.motion._trackedDisplayPosition = () => displayPos;
+
+  const fleetPos = Cesium.Cartesian3.fromDegrees(10.02, 30.01, 9050);
+  const loadingTrackedPos = Cesium.Cartesian3.fromDegrees(10.5, 30.5, 9500);
+  const readyTrackedPos = Cesium.Cartesian3.fromDegrees(10.04, 30.02, 9060);
+  const fleet = modelRecord({ ready: true, show: true, at: fleetPos });
+  f.flightState._models.set('abc123', fleet);
+
+  // Absent tracked model while fleet model renders: reads fleet model, never throws.
+  f.flightState._trackedModel = null;
+  const out = { x: 0, y: 0, z: 0 };
+  const fromFleetAbsent = f.queries.getTrackedDrawnPosition(out, {
+    drawnFor: 'abc123',
+  });
+  assert.ok(fromFleetAbsent);
+  assert.ok(
+    Cesium.Cartesian3.distance(fromFleetAbsent, fleetPos) < 100,
+    'reads visible fleet model when tracked model is null',
+  );
+
+  // Loading/hidden tracked model while fleet model renders: still reads fleet model.
+  const loadingTracked = modelRecord({
+    ready: false,
+    show: false,
+    at: loadingTrackedPos,
+  });
+  f.flightState._trackedModel = loadingTracked;
+  const fromFleetLoading = f.queries.getTrackedDrawnPosition(out, {
+    drawnFor: 'abc123',
+  });
+  assert.ok(fromFleetLoading);
+  assert.ok(
+    Cesium.Cartesian3.distance(fromFleetLoading, fleetPos) < 100,
+    'ignores hidden/loading tracked model matrix',
+  );
+  assert.ok(
+    Cesium.Cartesian3.distance(fromFleetLoading, loadingTrackedPos) > 10_000,
+  );
+
+  // Once the tracked model renders, it takes over from the fleet model.
+  const readyTracked = modelRecord({
+    ready: true,
+    show: true,
+    at: readyTrackedPos,
+  });
+  f.flightState._trackedModel = readyTracked;
+  const fromTracked = f.queries.getTrackedDrawnPosition(out, {
+    drawnFor: 'abc123',
+  });
+  assert.ok(fromTracked);
+  assert.ok(
+    Cesium.Cartesian3.distance(fromTracked, readyTrackedPos) < 100,
+    'switches to tracked model once it renders',
+  );
 });
