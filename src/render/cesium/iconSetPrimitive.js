@@ -854,7 +854,7 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
  * @returns {number}
  */
 export function overDepthBias(drawOrder = 0) {
-  const rank = Math.min(32, Math.max(1, drawOrder + 16));
+  const rank = Math.min(32, Math.max(1, drawOrder + 24));
   return rank * 1.5e-6;
 }
 

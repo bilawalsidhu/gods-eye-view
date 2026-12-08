@@ -5067,5 +5067,20 @@
   "That rectangle has no area — drag further.": "Esse retângulo não tem área — arraste mais longe.",
   "Rectangle": "Retângulo",
   "Freehand": "Mão livre",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Desenhe no mundo: clique em pontos (clique duplo ou Enter termina) ou arraste um retângulo ou um contorno à mão livre; Esc cancela"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Desenhe no mundo: clique em pontos (clique duplo ou Enter termina) ou arraste um retângulo ou um contorno à mão livre; Esc cancela",
+  "CLASSIFIED": "CONFIDENCIAIS",
+  "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "Satélites militares e de inteligência que nenhum catálogo oficial lista, rastreados por observadores amadores",
+  "Classified": "Confidenciais",
+  "{count} video": "{count} vídeo",
+  "{count} still": "{count} fixa",
+  "{count} unknown": "{count} desconhecido",
+  "Click to zoom in": "Clique para aproximar",
+  "Live video feed": "Transmissão de vídeo ao vivo",
+  "Still snapshot feed": "Transmissão de imagens fixas",
+  "Feed type unverified": "Tipo de transmissão não verificado",
+  "VIDEO": "VÍDEO",
+  "Toggle live video camera feeds": "Alternar câmeras com vídeo ao vivo",
+  "STILL": "FIXA",
+  "Toggle periodic still-image camera feeds": "Alternar câmeras de imagem fixa periódica",
+  "Toggle cameras with unverified feed type": "Alternar câmeras com tipo de transmissão não verificado"
 }

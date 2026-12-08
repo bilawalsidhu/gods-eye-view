@@ -1209,7 +1209,8 @@ export function createCesiumDraw({
         return spec.show !== false;
       },
       set show(value) {
-        if (Boolean(value) === (spec.show !== false)) return;
+        const next = value !== false;
+        if ((spec.show !== false) === next) return;
         spec.show = value;
         showHosts(record);
         requestRender();
@@ -1761,7 +1762,12 @@ export function createCesiumDraw({
   function cullHorizon() {
     cullOverlayLines();
     for (const record of sets.values()) {
-      if (!record.spec.horizonCull || !record.placed.length) continue;
+      if (
+        !record.spec.horizonCull ||
+        record.spec.show === false ||
+        !record.placed.length
+      )
+        continue;
       const horizon = horizonNow();
       if (!horizon) return;
       for (const placed of record.placed) {

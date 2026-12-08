@@ -5067,5 +5067,20 @@
   "That rectangle has no area — drag further.": "Ce rectangle n’a pas de surface — tirez plus loin.",
   "Rectangle": "Rectangle",
   "Freehand": "Main levée",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dessinez sur le monde : cliquez des points (double-clic ou Entrée termine), ou faites glisser un rectangle ou un contour à main levée ; Échap annule"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dessinez sur le monde : cliquez des points (double-clic ou Entrée termine), ou faites glisser un rectangle ou un contour à main levée ; Échap annule",
+  "CLASSIFIED": "CLASSIFIÉS",
+  "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "Satellites militaires et de renseignement absents de tout catalogue officiel, suivis par des observateurs amateurs",
+  "Classified": "Classifiés",
+  "{count} video": "{count} vidéo",
+  "{count} still": "{count} fixe",
+  "{count} unknown": "{count} inconnu",
+  "Click to zoom in": "Cliquer pour zoomer",
+  "Live video feed": "Flux vidéo en direct",
+  "Still snapshot feed": "Flux d’images fixes",
+  "Feed type unverified": "Type de flux non vérifié",
+  "VIDEO": "VIDÉO",
+  "Toggle live video camera feeds": "Afficher ou masquer les caméras vidéo en direct",
+  "STILL": "FIXE",
+  "Toggle periodic still-image camera feeds": "Afficher ou masquer les caméras à images fixes périodiques",
+  "Toggle cameras with unverified feed type": "Afficher ou masquer les caméras au type de flux non vérifié"
 }
