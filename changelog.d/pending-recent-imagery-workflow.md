@@ -12,5 +12,7 @@
   under Data attribution), and its satellite chips wrap onto more lines.
   A 10 m day's card picture over a small place is drawn from the image
   itself, not from the blurry whole-tile preview. In A / B a click on a
-  day pins it as A, then B, so changing the satellite filter keeps both
-  (Denis Groshev, @ZloyS).
+  day pins it as A, then B, so changing the satellite filter keeps both.
+  Detail Auto now means Sentinel-2 at 10 m and Landsat at 30 m: a 30 m
+  Sentinel-2 day shows only when its 10 m day is not listed (Denis
+  Groshev, @ZloyS).
