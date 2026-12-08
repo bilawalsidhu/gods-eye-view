@@ -36,6 +36,7 @@ import { msg } from '../../i18n/index.js';
 export const SATELLITE_CLASS_IDS = Object.freeze([
   'stations',
   'imaging',
+  'nav',
   'telecom',
   'starlink',
   'probes',
@@ -50,6 +51,7 @@ export const SATELLITE_CLASS_IDS = Object.freeze([
 export const DEFAULT_SATELLITE_CLASSES = Object.freeze({
   stations: true,
   imaging: true,
+  nav: true,
   telecom: true,
   starlink: false,
   probes: true,
@@ -72,10 +74,15 @@ export const SATELLITE_CLASS_DISPLAY = Object.freeze({
     label: msg('IMAGING'),
     blurb: msg('Earth observation: optical, radar, weather and science'),
   }),
+  nav: Object.freeze({
+    color: '#5fe3c0',
+    label: msg('NAV'),
+    blurb: msg('Navigation · GPS, GLONASS, Galileo, BeiDou'),
+  }),
   telecom: Object.freeze({
     color: '#c89bff',
     label: msg('TELECOM'),
-    blurb: msg('Communications and navigation satellites, Starlink excepted'),
+    blurb: msg('Communications satellites, Starlink excepted'),
   }),
   starlink: Object.freeze({
     color: '#54697f',

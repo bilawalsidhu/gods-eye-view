@@ -199,7 +199,16 @@ test('Next satellite pass offers the Satellites layer’s categories, with the I
   const form = setup('satellite_pass');
   assert.deepEqual(
     [...form.querySelectorAll('[data-param="category"] option')].map((o) => o.value),
-    ['any', 'stations', 'imaging', 'telecom', 'probes', 'classified', 'starlink'],
+    [
+      'any',
+      'stations',
+      'imaging',
+      'nav',
+      'telecom',
+      'probes',
+      'classified',
+      'starlink',
+    ],
   );
   assert.equal(form.querySelector('[data-param="satellite"] input').value, 'ISS');
   await run('satellite_pass');

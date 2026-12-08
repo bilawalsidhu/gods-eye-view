@@ -67,6 +67,7 @@ import {
 } from './mobileSheets.js';
 import { useVoiceStore } from './stores/voice.js';
 import { recordLoadedCounts } from './contextLists.js';
+import { contextRadiusKm, contextRadiusVisible } from './contextRadius.js';
 import { createViewWeather } from './viewWeather.js';
 import { contextNeedle } from './contextSearch.js';
 import { createViewImagery } from './viewImagery.js';
@@ -672,8 +673,8 @@ export function installEntityContext({
     length: 10,
     pattern16: 0xff00,
   });
-  const SENSOR_RAY_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.55]);
-  const SENSOR_WALL_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.08]);
+  const SENSOR_RAY_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.72]);
+  const SENSOR_WALL_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.14]);
   let ringCentre = null;
   // The item `ringCentre` was for: a bearing is never taken across items.
   let ringCentreKey = null;
@@ -1026,6 +1027,65 @@ export function installEntityContext({
       if (!key || withheld || (key !== previous && !ringOwned))
         setRadiusRing(null);
     },
+  );
+  // A cold share link (or collapsed Context) can restore a tracked satellite
+  // card while SpotConditions.vue is unmounted. Reconcile the 3D sensor cone
+  // here after stopRingFollow's cleanup, using the same swath/radius and
+  // visibility gates as SpotConditions, yielding immediately once a mounted
+  // SpotConditions view claims ownership (`ringOwned === true`).
+  const stopRingSatelliteCard = watch(
+    [
+      () => store.card,
+      () => Boolean(cockpitStore.presence?.active),
+      () => Boolean(store.locationWithheld),
+      contextRadiusVisible,
+      contextRadiusKm,
+      () => store.layerRevision,
+      () => store.managerVersion,
+    ],
+    ([card, inCockpitNow, withheld, visible, fallbackRadiusKm]) => {
+      if (ringOwned) return;
+      if (
+        !card ||
+        card.layerId !== 'satellites' ||
+        !inOrbit(card.altitudeM, card.onGround)
+      )
+        return;
+      if (
+        !visible ||
+        inCockpitNow ||
+        withheld ||
+        satelliteLayerOff() ||
+        !Number.isFinite(card.lat) ||
+        !Number.isFinite(card.lon)
+      ) {
+        if (ringKey === card.key && ringVolume) setRadiusRing(null);
+        return;
+      }
+      const sat = store.satellite?.(card.identity?.id) ?? null;
+      const sensor = sat?.sensor;
+      let radiusKm = fallbackRadiusKm;
+      if (sensor?.swathKm > 0) {
+        const altM = Number.isFinite(card.altitudeM)
+          ? card.altitudeM
+          : Number(sensor.imaging?.altitudeKm) * 1000;
+        if (!sensor.imaging || hasDrawableSwath(sensor.imaging, altM)) {
+          radiusKm = sensor.swathKm / 2;
+        }
+      }
+      setRadiusRing(
+        {
+          lat: card.lat,
+          lon: card.lon,
+          altitudeM: card.altitudeM,
+          onGround: card.onGround === true,
+          key: card.key,
+        },
+        radiusKm,
+        { owned: false },
+      );
+    },
+    { immediate: true, flush: 'post' },
   );
   // The Cockpit takes the screen: the ring and its follow timer go. When the
   // Cockpit ends after hopping subjects (Orbital View Next/Prev, Bridge View
@@ -1614,8 +1674,31 @@ export function installEntityContext({
     { flush: 'sync' },
   );
 
-  // Custom layers open the card through ui/contextCard.js.
-  const offSelection = onSelectionChanged(_mapSelectionChanged);
+  // Custom layers open the card through ui/contextCard.js. Also passively adopt
+  // direct satellite selections (e.g. trackById / pickById / voice / Omnibar)
+  // into entityCardStore without forcing a collapsed Context panel open so 3D
+  // imaging sensor cones hydrate reliably on every tracking entry path.
+  const offSelection = onSelectionChanged((selection, previous) => {
+    _mapSelectionChanged(selection, previous);
+    if (
+      !inCockpit() &&
+      !cockpitStore.presence?.active &&
+      selection?.layerId === 'satellites' &&
+      selection.id !== null &&
+      selection.id !== undefined
+    ) {
+      const id = String(selection.id);
+      if (
+        store.card?.layerId !== 'satellites' ||
+        String(store.card?.identity?.id ?? '') !== id
+      ) {
+        store.select(
+          { layerId: 'satellites', id },
+          { fly: false, follow: false, reveal: false, openPanel: false },
+        );
+      }
+    }
+  });
   const offCard = _connectContextCard({
     // Nothing opens in Cockpit, as for a click.
     select: (item) => !inCockpit() && store.select(item),
@@ -1969,6 +2052,7 @@ export function installEntityContext({
     if (disposed) return;
     disposed = true;
     stopRingFollow();
+    stopRingSatelliteCard();
     stopRingCockpit();
     stopRingScope();
     stopRingMission();

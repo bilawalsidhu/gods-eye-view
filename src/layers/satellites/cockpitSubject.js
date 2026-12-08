@@ -95,6 +95,7 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
     // Localized at read time, as the vessel layer's type label is.
     classLabel: satelliteClassText(identity.satelliteClass, sat.group, {
       isIss,
+      constellation: sat.constellation ?? null,
     }),
     latitude,
     longitude,

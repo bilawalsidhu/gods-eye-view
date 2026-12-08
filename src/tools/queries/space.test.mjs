@@ -310,11 +310,10 @@ test('a name several satellites share, a constellation or a category gives the o
 
 test('a satellite in a high orbit is never the first of a category to rise', async () => {
   const services = { satellites: grouped(), clock: CLOCK };
-  const telecom = await passOf(services, { category: 'telecom' });
-  assert.equal(telecom.data.searched, 2, 'the two Galileo, not the GEO one');
-  const geoOnly = { satellites: grouped(['galileo']), clock: CLOCK };
+  const nav = await passOf(services, { category: 'nav' });
+  assert.equal(nav.data.searched, 2, 'the two Galileo MEO satellites');
   await assert.rejects(
-    passOf(geoOnly, { category: 'telecom' }),
+    passOf(services, { category: 'telecom' }),
     /No satellite in the telecom category passes over a place/,
   );
   assert.equal(

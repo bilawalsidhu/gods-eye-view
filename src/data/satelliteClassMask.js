@@ -6,7 +6,7 @@
 
 /**
  * Satellite classes shown, as one letter each in legend order: stations,
- * imaging, telecom, probes, debris (`sitpd`, every one; `0`, none). The
+ * imaging, nav, telecom, probes, debris (`sintpd`, every one; `0`, none). The
  * classified class shows where imaging does, as its satellites did when they
  * were imaging ones, so letters written before it existed keep their meaning;
  * only where it differs does a last letter say so, `c` shown or `x` hidden.
@@ -15,6 +15,7 @@
 const SATELLITE_CLASS_LETTERS = Object.freeze([
   ['stations', 's'],
   ['imaging', 'i'],
+  ['nav', 'n'],
   ['telecom', 't'],
   ['probes', 'p'],
   ['debris', 'd'],
@@ -22,7 +23,7 @@ const SATELLITE_CLASS_LETTERS = Object.freeze([
 const CLASSIFIED_SHOWN = 'c';
 const CLASSIFIED_HIDDEN = 'x';
 // Canonical only: `c` only without imaging, `x` only with it.
-const SATELLITE_CLASS_MASK = /^(0|s?(?:it?p?d?x?|t?p?d?c?))$/;
+const SATELLITE_CLASS_MASK = /^(0|s?(?:in?t?p?d?x?|n?t?p?d?c?))$/;
 
 /**
  * The canonical class letters for a class choice (an object of booleans, as

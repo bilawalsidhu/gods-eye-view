@@ -609,7 +609,7 @@ html:not([lang='en'])
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 4px 5px;
   padding-left: 26px;
   margin-top: 5px;
 }
@@ -697,7 +697,9 @@ html:not([lang='en'])
 .data-toggle-chip.chip-keyed {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  padding: 2px 6px;
+  letter-spacing: 0.8px;
 }
 
 /* Async sub-controls: a chip must never read ACTIVE before the data it turns

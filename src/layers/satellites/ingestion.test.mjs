@@ -392,8 +392,326 @@ test('OMM element sets keep their own groups, launch year and COSPAR ID', async 
   assert.equal(first.cosparId, '2026-233A');
   const second = state._catalog.get(50002);
   assert.deepEqual(second.groups, ['gps-ops']);
-  assert.equal(second.satelliteClass, 'telecom');
+  assert.equal(second.satelliteClass, 'nav');
   assert.equal(second.launchYear, 2019);
+});
+
+test('in-flight update does not pre-seed source-unavailable and abort preserves prior tracking outcome', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const controller = new AbortController();
+  let releaseRead;
+  const pendingRead = new Promise((resolve) => {
+    releaseRead = resolve;
+  });
+  const { state, update } = ingestionFor('', {
+    source: {
+      readGroup: async (_path, { signal } = {}) => {
+        if (signal?.aborted) {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          throw err;
+        }
+        return new Promise((resolve, reject) => {
+          signal?.addEventListener(
+            'abort',
+            () => {
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+            },
+            { once: true },
+          );
+          pendingRead.then(resolve);
+        });
+      },
+    },
+  });
+  state._lastTrackingRefreshOutcome = { status: 'accepted', epoch: 7 };
+  const running = createIngestion({
+    state,
+    services: {},
+    parts: {
+      orbits: {
+        parseTLE: parseOrbitalElements,
+        propagatePosition: () => ({ longitude: 0, latitude: 0, altitude: 4e5 }),
+      },
+      labels: { _syncIssOverlay() {} },
+      controls: {
+        _pointStyleFor: () => ({}),
+        _classVisible: () => true,
+        _syncIssOrbit() {},
+        _applyClassVisibility() {},
+        _notifyRowControls() {},
+      },
+      rendering: {
+        _clearPoints() {},
+        _clearOrbitPaths() {},
+        _addPoint() {},
+        _setPointStyle() {},
+        _showOrbitPath() {},
+        _setOrbitPathShown() {},
+      },
+      tracking: {
+        async _reconcileTrackedSubjectContext() {},
+        _reconcileTrackedMarks() {},
+        _applyPendingTrackingRestore() {},
+      },
+      catalog: {},
+    },
+    source: {
+      readGroup: async (_path, { signal } = {}) =>
+        new Promise((resolve, reject) => {
+          signal?.addEventListener(
+            'abort',
+            () => {
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+            },
+            { once: true },
+          );
+          pendingRead.then(resolve);
+        }),
+    },
+  }).methods.update({}, { signal: controller.signal });
+
+  // While fetch is still in flight, outcome must NOT be pre-seeded as source-unavailable.
+  assert.equal(state._lastTrackingRefreshOutcome.status, 'accepted');
+  controller.abort();
+  await assert.rejects(running, { name: 'AbortError' });
+  assert.equal(
+    state._lastTrackingRefreshOutcome.status,
+    'accepted',
+    'abort preserves prior accepted outcome',
+  );
+  releaseRead({ ok: true, text: '' });
+  void update;
+});
+
+test('partial CelesTrak outage stays degraded without LOAD FAILED while total outage reports unavailable and recovers', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  let mode = 'partial';
+  const { state, update } = ingestionFor('', {
+    source: {
+      readGroup: async (path) => {
+        if (mode === 'all-fail') return { ok: false, status: 503, text: '' };
+        if (mode === 'partial' && (path === 'weather' || path === 'sar')) {
+          return { ok: false, status: 503, text: '' };
+        }
+        return { ok: true, text: tleSet('ISS (ZARYA)', '25544') };
+      },
+    },
+  });
+  state._params.showPoints = true;
+  state._classTallyCache = {};
+  const controls = createControls({
+    state,
+    services: { layerState: { isExplicitLayerStateOrigin: () => false } },
+    parts: {
+      catalog: {},
+      ingestion: { update },
+      tracking: { _normalizeTrackedNorad: (id) => Number(id) },
+    },
+    source: {},
+  });
+
+  await update();
+  const partialStats = controls.methods.getStats();
+  assert.equal(partialStats.status, 'degraded');
+  assert.equal(partialStats.degraded, true);
+  assert.equal(
+    partialStats.error,
+    null,
+    'partial outage leaves stats.error null so lifecycle does not flash LOAD FAILED',
+  );
+  assert.match(
+    controls.methods.getRowControls().info,
+    /2 CelesTrak groups unavailable/,
+  );
+  // Missing satellite during partial outage still resolves as source-unavailable (not permanently absent).
+  const restoreMissing = await controls.methods.resolveTrackingRestoreTarget(
+    '99999',
+    { allowRefresh: false },
+  );
+  assert.equal(restoreMissing.status, 'source-unavailable');
+
+  // Total outage retains existing points and sets unavailable error.
+  mode = 'all-fail';
+  await update();
+  assert.equal(state._points.size, 1, 'retained last-good points on total outage');
+  const outageStats = controls.methods.getStats();
+  assert.equal(outageStats.status, 'unavailable');
+  assert.ok(outageStats.error);
+
+  // Subsequent full recovery clears both partial count and error.
+  mode = 'ok';
+  await update();
+  const okStats = controls.methods.getStats();
+  assert.equal(okStats.status, 'nominal');
+  assert.equal(okStats.error, null);
+  assert.equal(okStats.degraded, false);
+  assert.equal(controls.methods.getRowControls().info, '');
+});
+
+test('extraGroups with satcat:false never query SATCAT, 404 SATCAT suppresses retries per-group, and constellation/country/orbit metadata is populated', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const satcatCalls = [];
+  const header =
+    'OBJECT_NAME,OBJECT_ID,NORAD_CAT_ID,OBJECT_TYPE,OPS_STATUS_CODE,OWNER\n';
+  const extraGroups = [
+    { path: 'beidou', tag: 'beidou', label: 'BeiDou', satcat: false },
+    { path: 'oneweb', tag: 'oneweb', label: 'OneWeb', satcat: false },
+    { path: 'kuiper', tag: 'kuiper', label: 'Kuiper', satcat: false },
+    { path: 'qianfan', tag: 'qianfan', label: 'Qianfan', satcat: false },
+    {
+      path: 'iridium-NEXT',
+      tag: 'iridium-NEXT',
+      label: 'Iridium NEXT',
+      satcat: false,
+    },
+    { path: 'military', tag: 'military', label: 'Military', satcat: false },
+    { path: 'spire', tag: 'spire', label: 'Spire', satcat: false },
+    { path: 'noaa', tag: 'noaa', label: 'NOAA', satcat: false },
+    { path: 'goes', tag: 'goes', label: 'GOES', satcat: false },
+  ];
+  const state = {
+    _trackingRefreshEpoch: 0,
+    _activeUpdateControllers: new Set(),
+    _points: new Map(),
+    _orbitPaths: new Map(),
+    _catalog: new Map(),
+    _detectionObjects: new Map(),
+    _denseLoadToken: 0,
+    _catalogRevision: 0,
+    _params: { catalog: 'core', showOrbits: false },
+    _satcat: new Map(),
+    _satcatUnsupportedGroups: new Set(),
+    _ucs: null,
+    _coreIds: [],
+    _coreCursor: 0,
+    now: () => Date.UTC(2024, 0, 1, 12, 30, 0),
+    coverageChanged() {},
+  };
+  const parts = {
+    orbits: {
+      parseTLE: parseOrbitalElements,
+      propagatePosition: (_satrec, _date) => ({
+        longitude: 0,
+        latitude: 0,
+        altitude: 21_500_000,
+      }),
+    },
+    labels: { _syncIssOverlay() {} },
+    controls: {
+      _pointStyleFor: () => ({}),
+      _classVisible: () => true,
+      _syncIssOrbit() {},
+      _applyClassVisibility() {},
+      _notifyRowControls() {},
+    },
+    rendering: {
+      _clearPoints() {
+        state._points.clear();
+      },
+      _clearOrbitPaths() {},
+      _addPoint(noradId, position) {
+        state._points.set(noradId, { position, show: true });
+      },
+      _setPointStyle() {},
+      _showOrbitPath() {},
+      _setOrbitPathShown() {},
+    },
+    tracking: {
+      async _reconcileTrackedSubjectContext() {},
+      _reconcileTrackedMarks() {},
+      _applyPendingTrackingRestore() {},
+    },
+    catalog: {},
+  };
+  const beidouOmm = {
+    ...ommRecord('BEIDOU-3 M1', 43001, '2017-069A'),
+    MEAN_MOTION: 1.8623,
+    INCLINATION: 55.0,
+  };
+  const onewebOmm = ommRecord('ONEWEB-0123', 47258, '2020-100A');
+  const source = {
+    extraGroups,
+    async readGroup(path) {
+      if (path === 'visual' || path === 'beidou') {
+        return { ok: true, text: JSON.stringify([beidouOmm]) };
+      }
+      if (path === 'oneweb') {
+        return { ok: true, text: JSON.stringify([onewebOmm]) };
+      }
+      return { ok: true, text: '[]' };
+    },
+    async readSatcat(path) {
+      satcatCalls.push(path);
+      if (path === 'sar') return { ok: false, status: 404, text: '' };
+      return {
+        ok: true,
+        status: 200,
+        text: `${header}BEIDOU-3 M1,2017-069A,43001,PAY,+,PRC`,
+      };
+    },
+  };
+  const { methods } = createIngestion({
+    state,
+    services: {},
+    parts,
+    source,
+    extraGroups,
+  });
+
+  await methods.update({});
+  for (const g of extraGroups) {
+    assert.equal(
+      satcatCalls.includes(g.path),
+      false,
+      `satcat:false group ${g.path} must never request SATCAT`,
+    );
+  }
+  assert.equal(
+    state._satcatUnsupportedGroups.has('sar'),
+    true,
+    '404 SATCAT group is added to per-group unsupported set',
+  );
+  assert.equal(
+    state._satcatState,
+    'current',
+    '404 on one unsupported SATCAT group does not poison overall _satcatState',
+  );
+
+  // Second update (after forcing SATCAT refresh window) must not retry 404 'sar'.
+  satcatCalls.length = 0;
+  state._satcatReadAtMs -= SATCAT_KEEP_MS + 1000;
+  await methods.update({});
+  assert.equal(
+    satcatCalls.includes('sar'),
+    false,
+    '404 SATCAT group is not retried on subsequent updates',
+  );
+
+  const beidou = state._catalog.get(43001);
+  assert.equal(beidou.group, 'visual', 'dedupe keeps first group');
+  assert.deepEqual(beidou.groups, ['visual', 'beidou']);
+  assert.equal(beidou.constellation, 'beidou');
+  assert.equal(beidou.countryCode, 'CN');
+  assert.equal(beidou.orbitClass, 'MEO');
+  assert.equal(beidou.satelliteClass, 'nav');
+  assert.ok(
+    ArrayBuffer.isView(beidou.orbitSample),
+    'orbitSample seeded on ingest',
+  );
+
+  const oneweb = state._catalog.get(47258);
+  assert.equal(oneweb.constellation, 'oneweb');
+  assert.equal(oneweb.countryCode, 'GB');
+  assert.equal(oneweb.satelliteClass, 'telecom');
+  assert.deepEqual(state._coreIds.slice().sort((a, b) => a - b), [43001, 47258]);
 });
 
 test('the classified group is read without SATCAT and its satellites name their source', async (t) => {

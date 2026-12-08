@@ -2139,6 +2139,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       follow: autoFollow = false,
       explicit = false,
       reveal = true,
+      openPanel = true,
       fromPin: pinned = false,
       keepHistory = false,
       keepMissionView = false,
@@ -2204,7 +2205,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     replaceContextRecordRelease(
       layerOf(identity.layerId)?.retainContextRecord?.(card.value.identity.id),
     );
-    shell.value?.openPanel?.({ reveal });
+    if (openPanel) shell.value?.openPanel?.({ reveal });
     // A station, camera or zone picked in Context shows on the map as a click on it would:
     // highlighted, with its card.
     // A map click selected it already (its layer's own handler); a second

@@ -25,7 +25,15 @@ const classify = (subject) => classifySatellite({ nowYear: NOW, ...subject });
 test('the classes shown by default, each with a colour, label and blurb', () => {
   assert.deepEqual(
     SATELLITE_CLASS_IDS.filter((id) => DEFAULT_SATELLITE_CLASSES[id]),
-    ['stations', 'imaging', 'telecom', 'probes', 'debris', 'classified'],
+    [
+      'stations',
+      'imaging',
+      'nav',
+      'telecom',
+      'probes',
+      'debris',
+      'classified',
+    ],
   );
   for (const id of SATELLITE_CLASS_IDS) {
     const display = SATELLITE_CLASS_DISPLAY[id];
@@ -125,8 +133,8 @@ test('UCS purpose decides imaging, telecom and probes', () => {
     ['Earth Observation/Navigation', 'imaging'],
     ['Earth/Space Observation', 'imaging'],
     ['Communications', 'telecom'],
-    ['Navigation/Global Positioning', 'telecom'],
-    ['Navigation/Regional Positioning', 'telecom'],
+    ['Navigation/Global Positioning', 'nav'],
+    ['Navigation/Regional Positioning', 'nav'],
     ['Technology Development', 'probes'],
     ['Technology Demonstration', 'probes'],
     ['Space Science', 'probes'],
@@ -154,7 +162,10 @@ test('satellites launched after the UCS snapshot are classed by name', () => {
     ['GOES 19', 'imaging'],
     ['ONEWEB-0712', 'telecom'],
     ['IRIDIUM 180', 'telecom'],
-    ['GPS BIII-8  (PRN 14)', 'telecom'],
+    ['GPS BIII-8  (PRN 14)', 'nav'],
+    ['BEIDOU-3 M1', 'nav'],
+    ['GALILEO-25', 'nav'],
+    ['GLONASS-M 754', 'nav'],
     ['KUIPER-00042', 'telecom'],
     ['STARLINK-34012', 'starlink'],
   ];
@@ -527,9 +538,9 @@ test('every ingested group names the class its unnamed members fall back to', ()
   const expected = {
     stations: 'probes',
     visual: 'probes',
-    'gps-ops': 'telecom',
-    glonass: 'telecom',
-    galileo: 'telecom',
+    'gps-ops': 'nav',
+    glonass: 'nav',
+    galileo: 'nav',
     geo: 'telecom',
     resource: 'imaging',
     weather: 'imaging',
@@ -602,7 +613,7 @@ test('a mission group outranks an orbit group, and an Unknown UCS purpose is no 
       group: 'visual',
       ucs: { purpose: 'Unknown' },
     }),
-    'telecom',
+    'nav',
   );
   assert.equal(
     classify({

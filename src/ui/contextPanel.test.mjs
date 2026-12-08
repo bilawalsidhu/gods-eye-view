@@ -16512,7 +16512,7 @@ test('a tracked satellite draws one sensor volume, not a ring, and it follows th
     assert.equal(ray.widthPx, 1);
     assert.deepEqual(ray.style, {
       kind: 'solid',
-      color: [1, 176 / 255, 32 / 255, 0.55],
+      color: [1, 176 / 255, 32 / 255, 0.72],
     });
     assert.equal(ray.positions.length, 2);
     const [top, foot] = ray.positions.map((p) => toLonLatH(p));
@@ -16523,7 +16523,7 @@ test('a tracked satellite draws one sensor volume, not a ring, and it follows th
   const mesh = walls().items.get('walls');
   assert.equal(walls().spec.pickable, false);
   assert.equal(mesh.flat, true);
-  assert.ok(mesh.color[3] >= 0.07 && mesh.color[3] <= 0.1);
+  assert.ok(mesh.color[3] >= 0.12 && mesh.color[3] <= 0.18);
   assert.equal(mesh.indices.length, 96 * 3, 'a fan round the footprint');
 
   // The Radius slider sizes the cone.

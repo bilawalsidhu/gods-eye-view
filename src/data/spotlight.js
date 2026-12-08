@@ -864,6 +864,9 @@ const SATELLITE_CLASS_ALIASES = Object.freeze({
   stations: 'stations',
   station: 'stations',
   imaging: 'imaging',
+  nav: 'nav',
+  navigation: 'nav',
+  gnss: 'nav',
   telecom: 'telecom',
   starlink: 'starlink',
   probes: 'probes',
@@ -879,7 +882,16 @@ export const SATELLITE_CLASS_SUBTYPE_TOKENS = Object.freeze(
     'gps',
     'glonass',
     'galileo',
+    'beidou',
+    'oneweb',
+    'kuiper',
+    'qianfan',
+    'iridium',
+    'spire',
+    'noaa',
+    'goes',
     'iss',
+    'tiangong',
     'geo',
     'visual',
     'comms',
@@ -2288,6 +2300,49 @@ export function buildSpotlightPredicate(spec = {}) {
             checks.push(() => false);
             continue;
           }
+          checks.push((layerId, record) => {
+            if (!record) return false;
+            const rawClass = readRecordField(record, 'satelliteClass', layerId);
+            const rawClassLower =
+              typeof rawClass === 'string' ? rawClass.toLowerCase() : '';
+            const isDebris = canonicalSatelliteClass(rawClass) === 'debris';
+            const constellation =
+              typeof record.constellation === 'string'
+                ? record.constellation.toLowerCase()
+                : '';
+            const groups = Array.isArray(record.groups)
+              ? record.groups
+              : typeof record.group === 'string'
+                ? [record.group]
+                : [];
+            for (let i = 0; i < lowerValues.length; i += 1) {
+              const needle = lowerValues[i];
+              const canonical = canonicalSatelliteClass(textValues[i]);
+              if (canonical && matchesSatelliteClass(record, canonical)) {
+                return true;
+              }
+              if (rawClassLower && rawClassLower.includes(needle)) return true;
+              if (isDebris) continue;
+              if (constellation && constellation.includes(needle)) return true;
+              if (
+                (needle === 'nav' || needle === 'gnss') &&
+                ['gps', 'galileo', 'glonass', 'beidou'].includes(constellation)
+              ) {
+                return true;
+              }
+              if (
+                groups.some(
+                  (group) =>
+                    typeof group === 'string' &&
+                    group.toLowerCase().includes(needle),
+                )
+              ) {
+                return true;
+              }
+            }
+            return false;
+          });
+          continue;
         }
         if (field === 'flag') {
           const targets = [];

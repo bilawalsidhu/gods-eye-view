@@ -111,7 +111,8 @@ const GROUPS = [
 const CATEGORY_GROUPS = Object.freeze({
   stations: ['stations'],
   imaging: ['resource', 'weather', 'planet', 'sar'],
-  telecom: ['gps-ops', 'glo-ops', 'galileo', 'geo'],
+  nav: ['gps-ops', 'glo-ops', 'galileo'],
+  telecom: ['geo'],
   probes: ['science'],
   starlink: ['starlink'],
   classified: ['classified'],

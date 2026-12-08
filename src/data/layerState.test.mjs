@@ -976,7 +976,7 @@ test('a satellite class choice is saved, shared and restored', async () => {
   await manager.setEnabled('satellites', true, { origin: 'user' });
   assert.equal(
     coordinator.getDurableState().options.satellites.classes,
-    'sitpd',
+    'sintpd',
     'every class but Starlink by default',
   );
   manager.setLayerParams(
@@ -985,9 +985,9 @@ test('a satellite class choice is saved, shared and restored', async () => {
     { origin: 'user' },
   );
   const durable = coordinator.getDurableState();
-  assert.equal(durable.options.satellites.classes, 'sitp');
+  assert.equal(durable.options.satellites.classes, 'sintp');
   assert.equal(
-    new URLSearchParams(encode(durable)).get('lo')?.includes('s.k.sitp'),
+    new URLSearchParams(encode(durable)).get('lo')?.includes('s.k.sintp'),
     true,
   );
   coordinator.destroy();
@@ -997,7 +997,7 @@ test('a satellite class choice is saved, shared and restored', async () => {
   const reloaded = productionManager();
   const next = new LayerStateCoordinator(reloaded, shareSink(), { storage });
   await next.start();
-  assert.equal(reloaded.getLayerParams('satellites')?.classes, 'sitp');
+  assert.equal(reloaded.getLayerParams('satellites')?.classes, 'sintp');
   next.destroy();
 });
 
