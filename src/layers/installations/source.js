@@ -33,6 +33,20 @@ export const MILITARY_TILE_MIN_ZOOM = 9;
 /** Per-view tile cap for installation tiles. */
 export const MILITARY_TILE_MAX = 16;
 
+const TRANSIENT_OVERPASS_STATUSES = new Set([429, 502, 503, 504]);
+const TRANSIENT_OVERPASS_REASONS = new Set([
+  'rate_limited',
+  'timeout',
+  'query_failed',
+]);
+
+function isTransientOverpassFailure(response, body) {
+  return (
+    TRANSIENT_OVERPASS_STATUSES.has(response?.status) ||
+    TRANSIENT_OVERPASS_REASONS.has(body?.reason)
+  );
+}
+
 /**
  * Pick the finest installation tile zoom that fits the view, or null when even
  * z9 would exceed the tile cap (the caller uses bundled named points).
@@ -179,6 +193,14 @@ export function createInstallationSource({
       );
     return payload;
   }
+  async function fallbackToTiles(box, signal, thinned, originalError) {
+    try {
+      return await getTileSites(box, signal, thinned);
+    } catch (tileError) {
+      if (tileError?.name === 'AbortError' || signal?.aborted) throw tileError;
+      throw originalError;
+    }
+  }
   return {
     destroy() {
       mapTiles.clear();
@@ -209,30 +231,53 @@ export function createInstallationSource({
         ]),
       );
       if (exact) query.set('exact', '1');
-      const response = await fetchImpl(`/api/military-installations?${query}`, {
-        signal,
-      });
-      const body = await response.json();
+      let response;
+      try {
+        response = await fetchImpl(`/api/military-installations?${query}`, {
+          signal,
+        });
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal?.aborted) throw error;
+        if (error?.retryable === false) throw error;
+        return fallbackToTiles(box, signal, thinned, error);
+      }
+      signal?.throwIfAborted();
+      let body = null;
+      if (response.ok) {
+        body = await response.json();
+      } else {
+        try {
+          body = await response.json();
+        } catch (error) {
+          if (error?.name === 'AbortError' || signal?.aborted) throw error;
+          body = null;
+        }
+      }
       signal?.throwIfAborted();
       if (isUnavailableCapability(body)) {
         overpassUnavailable = true;
         return getTileSites(box, signal, thinned);
       }
-      if (!response.ok)
-        throw Object.assign(
+      if (!response.ok) {
+        const failureReason = TRANSIENT_OVERPASS_REASONS.has(body?.reason)
+          ? body.reason
+          : response.status === 429
+            ? 'rate_limited'
+            : response.status === 504
+              ? 'timeout'
+              : 'unavailable';
+        const error = Object.assign(
           sourceResponseError(
             body,
             response,
             'Installation context unavailable',
           ),
-          {
-            failureReason: ['rate_limited', 'timeout', 'query_failed'].includes(
-              body?.reason,
-            )
-              ? body.reason
-              : 'unavailable',
-          },
+          { failureReason },
         );
+        if (isTransientOverpassFailure(response, body))
+          return fallbackToTiles(box, signal, thinned, error);
+        throw error;
+      }
       if (!Array.isArray(body?.elements))
         throw new Error('Malformed installation snapshot');
       return {
