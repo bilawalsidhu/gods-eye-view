@@ -548,10 +548,9 @@ open; a click on empty map inside a volume selects it (the most severe at that
 spot, warnings first), and a click on a report selects the report. The card
 gives the product and severity, the altitude band, the valid time or period
 (or the report time and aircraft type), the region and the raw text, and ends
-"Informational only · not for flight planning". The Weather panel card shows
-the forecast valid and issue times, counts, the reporting window, the same
-notice, a categorical severity legend and three chip groups: severity,
-altitude (below FL180, FL180 and above) and sources. The filters are local and
+"Informational only · not for flight planning". The Data Layers row holds
+three chip groups, severity, altitude (below FL180, FL180 and above) and
+sources, with a categorical severity legend and the same notice. The filters are local and
 are not written to share links. A volume is hidden while the camera is inside
 it, its faces being culled from inside, for example in the cockpit at cruise
 altitude.

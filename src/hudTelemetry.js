@@ -51,6 +51,7 @@ export const LAYER_PROTOCOL_CODES = Object.freeze({
   'weather-satellite': 'GOES',
   'weather-lightning': 'GLM',
   'weather-cyclones': 'NHC',
+  'weather-turbulence': 'AWC',
   wind: 'WIND',
   'air-quality': 'AQI',
   radio: 'SDR',

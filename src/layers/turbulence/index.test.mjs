@@ -453,6 +453,7 @@ test('readout: counts, three setting groups, a categorical legend, the disclaime
   assert.ok(
     controls.summary.lines.some(
       (line) =>
+        line.id === 'note' &&
         line.text === 'Informational only · not for flight planning' &&
         line.muted,
     ),

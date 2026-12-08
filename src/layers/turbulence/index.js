@@ -471,7 +471,8 @@ export function createTurbulenceLayer({
               muted: true,
             },
             {
-              id: 'disclaimer',
+              // A 'note' line is shown in the Data Layers row.
+              id: 'note',
               text: t('Informational only · not for flight planning'),
               muted: true,
             },
