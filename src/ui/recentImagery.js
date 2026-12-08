@@ -16,7 +16,6 @@ import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
 import { listCardMemory } from './kit/ContextListCard.vue';
 import {
   PRODUCTS,
-  creditFor,
   boxKey,
   hhmm,
   nonCrossingBoxes,
@@ -221,7 +220,7 @@ function revealCard(scroller, card) {
 
 /**
  * Mount the readout into the panel body.
- * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function, onPresence: (state: ?{count: ?number}) => void }} deps
+ * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function, placeControls?: boolean, onPresence: (state: ?{count: ?number}) => void }} deps
  * @returns {{ root: HTMLElement, exportImage: (slot?: 'a' | 'b') => Promise<boolean>, update: () => void, destroy: () => void } | null}
  */
 export function createRecentImageryPanel({
@@ -234,6 +233,7 @@ export function createRecentImageryPanel({
   createObjectUrl = (blob) => URL.createObjectURL(blob),
   revokeObjectUrl = (url) => URL.revokeObjectURL(url),
   requestRender = () => findFrame(viewer)?.requestRender('recent-imagery'),
+  placeControls = true,
   onPresence,
 } = {}) {
   const document = container?.ownerDocument;
@@ -343,6 +343,8 @@ export function createRecentImageryPanel({
   }
 
   function actionsView() {
+    // A workflow run sets the area; its readout has no place buttons.
+    if (!placeControls) return [];
     return [
       {
         id: 'box',
@@ -705,28 +707,6 @@ export function createRecentImageryPanel({
       lines.push({
         id: 'overview-scale',
         text: t('Daily overview shows little detail in a box this small'),
-        muted: true,
-      });
-    if (
-      snapshot.sources.hls ||
-      snapshot.sources.viirs ||
-      (snapshot.focus && snapshot.focus.product !== 'S2')
-    )
-      lines.push({
-        id: 'credit',
-        text: t(
-          'Imagery: NASA GIBS and Worldview · HLS (Sentinel-2, Landsat 8/9) and VIIRS',
-        ),
-        muted: true,
-      });
-    const s2Day =
-      snapshot.focus?.product === 'S2'
-        ? snapshot.focus.day
-        : snapshot.candidates.find((day) => day.product === 'S2')?.day;
-    if (s2Day)
-      lines.push({
-        id: 'credit-s2',
-        text: creditFor({ product: 'S2', day: s2Day }),
         muted: true,
       });
     return lines;

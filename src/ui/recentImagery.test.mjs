@@ -113,7 +113,10 @@ function fakeDocument() {
 }
 
 // ---- the real layer, with fakes for everything it injects ------------------
-function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
+function fixture(
+  t,
+  { fetchImpl, controller = fakeController(), placeControls } = {},
+) {
   const dom = fakeDocument();
   const renderer = fakeRenderer();
   const thumbnails = fakeThumbnails();
@@ -193,6 +196,7 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
       return 'blob:export';
     },
     revokeObjectUrl: (url) => urls.revoked.push(url),
+    ...(placeControls === undefined ? {} : { placeControls }),
   });
   t.after(() => {
     readout.destroy();
@@ -1287,7 +1291,7 @@ test('DETAILS is a collapsed rail card holding every note, and the empty-days to
     /Daily overview for today may still be empty until the pass/,
   );
   assert.match(text, /Daily overview shows little detail in a box this small/);
-  assert.match(text, /NASA GIBS/);
+  assert.doesNotMatch(text, /NASA GIBS/, 'credits are under All sources');
   const toggle = f.byAction('toggle-empty');
   assert.equal(toggle.disabled, true, 'nothing hidden yet');
   f.thumbnails.probe(L16, 'empty');
@@ -1597,7 +1601,7 @@ test('an S2-only empty box does not say Sources off', async (t) => {
   assert.doesNotMatch(f.strip.textContent, /Sources off/);
 });
 
-test('Details credits Copernicus for a 10 m day', async (t) => {
+test('the details list no credit lines: credits live under All sources and on the map', async (t) => {
   const f = fixture(t);
   f.layer.setParams({ detail: '10m' });
   f.layer.enable();
@@ -1608,11 +1612,11 @@ test('Details credits Copernicus for a 10 m day', async (t) => {
     .find((n) => n.classList.contains('rail-card-header'))
     .click();
   const text = () => f.byId('ri-details').textContent;
-  assert.match(text(), /Copernicus Sentinel data 2026/);
-  assert.doesNotMatch(text(), /NASA GIBS/);
+  assert.doesNotMatch(text(), /Copernicus Sentinel data|NASA GIBS/);
   f.layer.setParams({ detail: '30m' });
-  assert.match(text(), /NASA GIBS/);
-  assert.match(text(), /Copernicus Sentinel data 2026/);
+  assert.doesNotMatch(text(), /Copernicus Sentinel data|NASA GIBS/);
+  for (const id of ['credit', 'credit-s2'])
+    assert.equal(Boolean(f.byId(id)), false, id);
 });
 
 test('START HERE credits 10 m only when it replaced a newer 30 m day', async (t) => {
@@ -1755,6 +1759,39 @@ test('an older START HERE day turns the strip to its page', async (t) => {
     (card) => card.dataset.key,
   );
   assert.ok(rows.includes('S30:2026-08-20'), `rows on screen: ${rows}`);
+});
+
+test('without place controls the readout has no SELECT BOX, USE VIEW or CLEAR', async (t) => {
+  const ids = ['select-box', 'use-view', 'clear'];
+  const own = fixture(t);
+  await own.ready();
+  for (const id of ids)
+    assert.equal(Boolean(own.byAction(id)), true, `${id} by default`);
+  const run = fixture(t, { placeControls: false });
+  await run.ready();
+  for (const id of ids) assert.equal(Boolean(run.byAction(id)), false, id);
+});
+
+test('the satellite chips wrap onto more lines, with no expand toggle', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    { ...candidate('S30', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('L30', '2026-09-19'), satellites: ['L9'] },
+  ]);
+  await settle();
+  const filter = f.root.find((node) =>
+    node.classList.contains('ri-satellites'),
+  );
+  assert.equal(Boolean(filter), true);
+  assert.equal(filter.classList.contains('is-expanded'), true);
+  assert.equal(
+    Boolean(
+      filter.find((node) => node.classList.contains('city-filter__toggle')),
+    ),
+    false,
+  );
 });
 
 test('each day names its satellites, and chips above the days filter by satellite as the camera list’s cities do', async (t) => {

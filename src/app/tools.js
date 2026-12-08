@@ -396,6 +396,8 @@ export function createApplicationTools({
           viewer,
           layer: recentImagery,
           tool: imageryBoxTool,
+          // With workflows a run sets the area (recentImageryWorkflow.js).
+          placeControls: !workflows,
           onPresence: (state) => {
             imageryInInspect.value = Boolean(state);
           },
