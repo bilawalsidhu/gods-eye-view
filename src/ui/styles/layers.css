@@ -140,6 +140,7 @@
     max-height var(--transition-fast);
 }
 #right-context-rail > #pp-toggles,
+#right-context-rail > #solunar-panel,
 #right-context-rail > #global-context-panel {
   position: relative;
   inset: auto;
@@ -151,6 +152,22 @@
   max-height: 100%;
   pointer-events: auto;
 }
+#right-context-rail #solunar-panel {
+  width: 100%;
+  max-height: 100%;
+  pointer-events: auto;
+}
+/* Collapsed readouts must stay hideable by the rail's exclusive layout. */
+#right-context-rail > #solunar-panel:not(.collapsed) {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 1;
+  min-height: 0;
+}
+#right-context-rail #solunar-panel.collapsed {
+  width: var(--right-display-collapsed-width);
+  margin-inline-start: auto;
+}
 #right-context-rail > #pp-toggles.collapsed {
   width: var(--right-display-collapsed-width);
   margin-inline-start: auto;
@@ -159,12 +176,18 @@
   width: 100%;
 }
 #right-context-rail > #pp-toggles.collapsed .pp-header-row,
+#right-context-rail #solunar-panel.collapsed .solunar-panel-inner,
 #right-context-rail
   #global-context-panel.collapsed
   .global-context-panel-inner {
   height: 50px;
   min-height: 50px;
   box-sizing: border-box;
+}
+#right-context-rail #solunar-panel:not(.collapsed) .solunar-panel-inner {
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 #right-context-rail .global-context-panel-inner {
   max-height: 100%;
@@ -259,6 +282,7 @@ body.recording-mode .gev-panel-rail {
   display: none;
 }
 #right-context-rail.layout-focus > #pp-toggles:not(.collapsed),
+#right-context-rail.layout-focus > #solunar-panel:not(.collapsed),
 #right-context-rail.layout-focus > #global-context-panel:not(.collapsed) {
   flex: 0 1 var(--right-panel-allocated-height);
   height: var(--right-panel-allocated-height);
@@ -269,6 +293,9 @@ body.recording-mode .gev-panel-rail {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+#right-context-rail.layout-focus
+  > #solunar-panel:not(.collapsed)
+  .solunar-panel-inner,
 #right-context-rail.layout-focus
   > #global-context-panel:not(.collapsed)
   .global-context-panel-inner {
@@ -322,6 +349,9 @@ body.recording-mode .gev-panel-rail {
   > [data-panel-id].collapsed:not([hidden]) {
   display: block !important;
 }
+#right-context-rail[data-rail-measuring]
+  > [data-panel-id]:not(.collapsed)
+  > .solunar-panel-inner,
 #right-context-rail[data-rail-measuring]
   > [data-panel-id]:not(.collapsed)
   > .global-context-panel-inner {
@@ -703,6 +733,11 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
+}
+@media (max-width: 720px) {
+  #right-context-rail #solunar-panel.collapsed {
+    width: 100%;
+  }
 }
 
 /* ── Tools Panel (#utilities-panel) ─────────── */

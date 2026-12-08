@@ -176,6 +176,9 @@ body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack > #scene-panel,
 body.mobile-shell[data-mobile-sheet='context']
   #right-context-rail
   > #global-context-panel,
+body.mobile-shell[data-mobile-sheet='context']
+  #right-context-rail
+  > #solunar-panel:not([hidden]),
 body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack > #pp-toggles {
   position: relative;
   inset: auto;
@@ -184,6 +187,18 @@ body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack > #pp-toggles {
   max-width: none;
   margin: 0;
   transform: none;
+}
+
+/* Preserve the expanded card's constrained flex chain inside the phone sheet. */
+body.mobile-shell[data-mobile-sheet='context']
+  #right-context-rail
+  > #solunar-panel:not([hidden]):not(.collapsed) {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  height: min(65vh, 600px);
+  min-height: 0;
+  max-height: min(65vh, 600px);
 }
 
 /* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────
