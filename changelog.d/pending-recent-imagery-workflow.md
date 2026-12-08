@@ -9,5 +9,6 @@
   a saved session or voice appears as a run too. Context's clear-day row
   and a site's "Recent imagery here" start a run. The readout no longer has
   SELECT BOX, USE VIEW and CLEAR or its own credit lines (the credits stay
-  under Data attribution), and its satellite chips wrap onto more lines
-  (Denis Groshev, @ZloyS).
+  under Data attribution), and its satellite chips wrap onto more lines.
+  A 10 m day's card picture over a small place is drawn from the image
+  itself, not from the blurry whole-tile preview (Denis Groshev, @ZloyS).

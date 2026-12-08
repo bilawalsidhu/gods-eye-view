@@ -22,7 +22,7 @@ import {
   renderTile,
 } from './cogTiles.js';
 import { clippedShare, isBrightScene, paintReflectance } from './tone.js';
-import { boxKey } from './model.js';
+import { boxKey, boxSideKm } from './model.js';
 import {
   cloudShare,
   countAt,
@@ -60,6 +60,8 @@ const PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 const PREFETCH_BYTES = 24 * 1024 * 1024;
 const PREVIEW_MAX_PIXELS = 1024 * 1024;
 const TILE_SIZE = 256;
+// A Sentinel-2 preview is about 343 px across a 109.8 km tile: 320 m a pixel.
+const PREVIEW_METRES = 320;
 // GeoTIFF GTRasterTypeGeoKey: the tie point is a pixel centre.
 const RASTER_PIXEL_IS_POINT = 2;
 // TIFF NewSubfileType bit of a transparency mask.
@@ -814,8 +816,41 @@ export function createCogHandler({
     return { bytes, drawn: true };
   }
 
+  /**
+   * A box the previews would show at under half the thumbnail's detail is
+   * drawn from the scenes' files instead, at the thumbnail's own scale, as
+   * its tiles are. No-data stays transparent.
+   */
+  async function drawThumbnailFromFiles(box, scenes, size, metres, signal) {
+    const bright = await brightDay(listedScenes(scenes), signal);
+    const access = sceneAccess(scenes, signal, bright);
+    const rgba = new Uint8ClampedArray(size * size * 4);
+    const { drawn } = await renderBox({
+      box,
+      width: size,
+      height: size,
+      metresPerPixel: metres,
+      scenes: access.listed,
+      readWindow: access.readWindow,
+      openScene: access.openScene,
+      signal,
+      onBand(band, top) {
+        rgba.set(band, top * size * 4);
+      },
+    });
+    if (access.failures.length && !drawn) throw access.failures[0];
+    if (!drawn) return { bytes: null, drawn: false };
+    const bytes = await encodePng(rgba, size, size);
+    signal.throwIfAborted();
+    return { bytes, drawn: true };
+  }
+
   /** The scenes' previews placed in the box's square; a failed one is skipped. */
   async function drawThumbnail({ box, scenes, size = 256 }, signal) {
+    const km = box && box.west <= box.east ? boxSideKm(box) : null;
+    const metres = km ? (Math.max(km.width, km.height) * 1000) / size : NaN;
+    if (metres > 0 && metres * 2 < PREVIEW_METRES)
+      return drawThumbnailFromFiles(box, scenes, size, metres, signal);
     const placements = previewPlacements(
       box,
       Array.isArray(scenes) ? scenes : [],
