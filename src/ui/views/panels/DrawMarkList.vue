@@ -11,6 +11,7 @@ import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useDisplayStore } from '../../stores/display.js';
 import { DRAW_MARK_DETAILS_EVENT } from '../../contextEvents.js';
+import { drawMarkNaming } from '../../drawMarkNaming.js';
 
 // TOOLS ▸ Draw's shapes, one row each like Import's files: the colour
 // swatch (it opens the five colours in the row), the name typed in place,
@@ -38,36 +39,9 @@ const rowOf = (id) => rows.value.find((row) => row.id === id);
 function showDetails(row) {
   document.dispatchEvent(new CustomEvent(DRAW_MARK_DETAILS_EVENT, { detail: { id: row.id } }));
 }
-// The name last sent for each row, so Enter and the blur after it save once
-// even before the tool publishes the new name.
-const sent = new Map();
-
-/** Save a typed name; an unchanged one costs nothing. */
-function commit(row, input) {
-  const next = input.value.trim();
-  input.value = next;
-  const saved = rowOf(row.id)?.name ?? row.name;
-  if (next === saved || next === sent.get(row.id)) return;
-  sent.set(row.id, next);
-  display.act('renameDrawMark', row.id, next);
-}
-
-function onNameKey(row, event) {
-  const input = event.currentTarget;
-  if (event.key === 'Enter') {
-    event.preventDefault();
-    // Saved, and focus stays here: blurring would drop it to the page.
-    commit(row, input);
-    input.select();
-  } else if (event.key === 'Escape') {
-    // Escape drops the draft before anything else, an open colour picker
-    // included, and stays in the list: it must not leave Draw.
-    event.preventDefault();
-    event.stopPropagation();
-    input.value = rowOf(row.id)?.name ?? row.name;
-    input.select();
-  }
-}
+// Escape in the name drops the draft before anything else, an open colour
+// picker included, and stays in the list: it must not leave Draw.
+const { commit, onKey: onNameKey } = drawMarkNaming(display, rowOf);
 
 async function closePicker(id) {
   picking.value = null;

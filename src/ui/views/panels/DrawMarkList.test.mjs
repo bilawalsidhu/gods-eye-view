@@ -93,9 +93,9 @@ test('an application\'s row actions sit before fly to, labelled, and act on thei
   assert.equal(row('a1').querySelector('.draw-mark-note').textContent, 'Tagged');
 });
 
-test('details asks Context for that shape’s card; a pin has none', async (t) => {
+test('details asks Context for that shape’s card, a pin’s too; one with no spot has none', async (t) => {
   const { store } = mount(t);
-  await show(store, [{ ...LINE, path: [[0, 0], [1, 0]] }, PIN]);
+  await show(store, [{ ...LINE, path: [[0, 0], [1, 0]] }, { ...PIN, anchor: { lon: 2, lat: 1 } }]);
   const asked = [];
   const listen = (event) => asked.push(event.detail);
   document.addEventListener(DRAW_MARK_DETAILS_EVENT, listen);
@@ -103,8 +103,10 @@ test('details asks Context for that shape’s card; a pin has none', async (t) =
   const details = control('a1', 'details');
   assert.equal(details.getAttribute('aria-label'), 'Details of Line');
   details.click();
-  assert.deepEqual(asked, [{ id: 'a1' }]);
-  assert.equal(control('a2', 'details'), null, 'a pin has no figures to show');
+  control('a2', 'details').click();
+  assert.deepEqual(asked, [{ id: 'a1' }, { id: 'a2' }]);
+  await show(store, [PIN]);
+  assert.equal(control('a2', 'details'), null, 'a pin with no spot has no card');
 });
 
 test('show/hide, fly to and remove act on that one mark', async (t) => {

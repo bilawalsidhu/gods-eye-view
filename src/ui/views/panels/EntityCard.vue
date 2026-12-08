@@ -41,6 +41,8 @@ import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
 import DrawnShapeWorkflows from './DrawnShapeWorkflows.vue';
+import DrawnShapeControls from './DrawnShapeControls.vue';
+import { useDisplayStore } from '../../stores/display.js';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
 import { SUGGESTED_LAYERS_SHOWN } from '../../layerSuggestions.js';
@@ -67,6 +69,7 @@ const props = defineProps({
   embeddedClose: { type: Function, default: null },
 });
 const store = useEntityCardStore();
+const display = useDisplayStore();
 
 function closeCard() {
   if (props.embeddedClose) props.embeddedClose();
@@ -219,7 +222,12 @@ function setFlyNote(text) {
   flyNoteTimer = text ? setTimeout(() => setFlyNote(''), FLY_NOTE_MS) : 0;
   flyNote.value = text;
 }
-const flyTo = () => setFlyNote(FLY_HELD[store.flyTo()] || '');
+// A drawn shape's Fly to frames the whole shape, as Draw's row does.
+const flyTo = () => {
+  const markId = card.value?.place?.drawn?.markId;
+  if (markId) display.act('flyToDrawMark', markId);
+  else setFlyNote(FLY_HELD[store.flyTo()] || '');
+};
 watch(
   () => card.value?.key,
   () => {
@@ -664,7 +672,10 @@ const cardMark = computed(() => (card.value ? markKind(card.value.layerId, card.
 const kindLine = computed(() => {
   const current = card.value;
   if (!current) return '';
-  if (current.layerId === PLACE_LAYER && current.place?.drawn) return current.place.drawn.kind === 'line' ? t('Drawn line') : t('Drawn area');
+  if (current.layerId === PLACE_LAYER && current.place?.drawn) {
+    const kind = current.place.drawn.kind;
+    return kind === 'line' ? t('Drawn line') : kind === 'point' ? t('Drawn point') : t('Drawn area');
+  }
   if (current.layerId === PLACE_LAYER)
     return current.place?.airport ? t('Place · airport') : current.place?.from === 'spot' ? t('Place · spot') : t('Place · from search');
   const layer = current.layerName || '';
@@ -764,6 +775,8 @@ watch(
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
           </div>
+          <!-- A drawn shape's own controls: colour, name, Hide on map, Remove. -->
+          <DrawnShapeControls v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
           <DrawnShapeWorkflows v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
