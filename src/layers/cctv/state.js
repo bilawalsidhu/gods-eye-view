@@ -84,6 +84,11 @@ export function createState({ services }) {
 
   layerState._listeners = new Set();
 
+  // Every attached stream (plane and docked camera), and whether the layer
+  // holds them paused (pauseStreams/resumeStreams).
+  layerState._streams = new Set();
+  layerState._streamsPaused = false;
+
   layerState._projectionRaf = 0;
 
   layerState._removeFocusAppearListener = null;

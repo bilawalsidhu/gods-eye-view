@@ -76,11 +76,12 @@ function dock(
     setVideoConsumer: (surface, id) => sharedHolds.push([surface, id]),
     getActiveVideoElement: () => (layer.enabled ? mapVideo : null),
     streamSourceForCamera: (id) => stream?.(id),
-    attachCameraStream(video, source, { onFailure }) {
+    attachCameraStream(video, source, options) {
       const hold = {
         video,
         source,
-        onFailure,
+        onFailure: options.onFailure,
+        options,
         disposed: false,
         dispose: () => (hold.disposed = true),
       };
@@ -890,3 +891,86 @@ for (const change of ['replaced', 'cleared']) {
     );
   });
 }
+
+test('a docked stream is replaced only when the layer gives another URL, also after a failure', async (t) => {
+  let url = `/api/cctv/media/${camera.id}?ts=1`;
+  const scene = dock(t, {
+    stream: () => ({
+      url,
+      feedType: 'hls',
+      key: url.replace(/[?&]ts=\d+/, ''),
+    }),
+  });
+  scene.camerasOn(true);
+  scene.open();
+  decoded(scene.mapVideo);
+  await settle();
+  scene.camerasOn(false);
+  await settle();
+  assert.equal(scene.attached.length, 1);
+
+  // The same source with a new time stamp keeps the playing hold.
+  url = `/api/cctv/media/${camera.id}?ts=2`;
+  scene.camerasOn(false);
+  await settle();
+  assert.equal(scene.attached.length, 1);
+
+  // Another source replaces it at once.
+  url = `https://media.example/${camera.id}/master.m3u8?at=1000`;
+  scene.camerasOn(false);
+  await settle();
+  assert.equal(scene.attached.length, 2);
+  assert.equal(scene.attached[0].disposed, true);
+  assert.equal(scene.attached[1].source.url, url);
+
+  // After a failure, a new URL plays without waiting for the retry.
+  scene.attached[1].onFailure();
+  await settle();
+  url = `https://media.example/${camera.id}/master.m3u8?at=2000`;
+  scene.camerasOn(false);
+  await settle();
+  assert.equal(scene.attached.length, 3);
+  assert.equal(scene.attached[2].source.url, url);
+});
+
+test('a docked camera whose source offers no video shows its stills, and plays once it does', async (t) => {
+  let url = null;
+  const scene = dock(t, {
+    stream: () => (url ? { url, feedType: 'hls' } : null),
+  });
+  scene.camerasOn(false);
+  scene.open();
+  await settle();
+  assert.equal(scene.attached.length, 0);
+  assert.ok(scene.frameReads.length > 0, 'its stills are read');
+
+  url = `https://media.example/${camera.id}/master.m3u8?at=1000`;
+  scene.camerasOn(false);
+  await settle();
+  assert.equal(scene.attached.length, 1);
+  assert.ok($('canvas.docked-view__stream'), 'the stream plays');
+});
+
+test('a docked recorded stream waiting for video shows stills and keeps its hold', async (t) => {
+  const poll = pollClock(t);
+  const scene = dock(t, {
+    stream: () => ({ url: '/m?at=1000', feedType: 'hls' }),
+  });
+  scene.camerasOn(false);
+  scene.open();
+  await settle();
+  assert.equal(scene.attached.length, 1);
+  assert.ok($('canvas.docked-view__stream'));
+  const reads = scene.frameReads.length;
+  scene.attached[0].options.onStills();
+  await settle();
+  await poll();
+  await settle();
+  assert.equal(scene.attached[0].disposed, false, 'the stream stays attached');
+  assertSameNode($('canvas.docked-view__stream'), null, 'no stream drawn');
+  assert.ok(scene.frameReads.length > reads, 'its stills are read');
+  scene.attached[0].options.onVideo();
+  await settle();
+  assert.ok($('canvas.docked-view__stream'), 'the stream draws again');
+  assert.equal(scene.attached.length, 1);
+});

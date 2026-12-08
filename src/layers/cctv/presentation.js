@@ -393,6 +393,8 @@ export function createPresentation({
   /** Dispatches the current UI state to all registered subscriber callbacks. */
 
   function notifyListeners() {
+    // A video plane follows the URL its source gives now.
+    parts.projection?.syncMediaSources?.();
     // Loading progress and its end show in the layer row too.
     layerState._panel?.invalidate();
     const payload = uiState();

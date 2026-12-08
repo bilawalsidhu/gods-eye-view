@@ -1,4 +1,4 @@
-import { attachCctvVideo } from './videoPlayback.js';
+import { attachCctvVideo, mediaUrlKey } from './videoPlayback.js';
 import {
   CCTV_CARD_FADE_START_M,
   CCTV_CARD_FADE_END_M,
@@ -66,6 +66,7 @@ export function createProjection({
   services,
   parts,
   source,
+  attachVideo = attachCctvVideo,
 }) {
   const videoConsumers = { card: null, dock: null };
   const videoNeeded = (id) =>
@@ -199,6 +200,145 @@ export function createProjection({
   }
 
   /**
+   * Show a video camera's stills on its plane: after its stream failed
+   * (`runtime.video` gone), while its source offers no video, or while a
+   * recorded stream waits for video to start (the stream stays attached).
+   * @param {Object} record
+   * @param {Object} runtime
+   */
+  function showStills(record, runtime) {
+    if (runtime.disposed) return;
+    runtime.mode = 'image';
+    if (!runtime.image) {
+      const image = new Image();
+      image.decoding = 'async';
+      image.onload = () => {
+        runtime.imageLoading = false;
+        runtime.imageReady = true;
+        runtime.imageStamp = Date.now();
+      };
+      image.onerror = () => {
+        runtime.imageLoading = false;
+        runtime.imageReady = false;
+      };
+      runtime.image = image;
+    }
+    setPlaneSource(runtime, { canvas: runtime.canvas });
+    parts.frames.refreshProjectionImage(record, true);
+  }
+
+  /** Stop a runtime's stream and let its video element go. */
+  function stopVideo(runtime) {
+    runtime.playback?.dispose();
+    runtime.playback = null;
+    if (runtime.video) {
+      runtime.video.pause();
+      runtime.video.removeAttribute('src');
+      runtime.video.load();
+      runtime.video = null;
+    }
+  }
+
+  /**
+   * Play `url` on a video camera's plane; a null URL (the source offers no
+   * video now) shows its stills. The URL's identity is kept to tell a new
+   * source from the same one asked again (`syncMediaSources`).
+   * @param {Object} record
+   * @param {Object} runtime
+   * @param {?string} url
+   */
+  function startVideo(record, runtime, url) {
+    runtime.mediaKey = mediaUrlKey(url);
+    if (!url) {
+      showStills(record, runtime);
+      return;
+    }
+    runtime.mode = 'video';
+    const feedType = parts.model.normalizeFeedType(record.camera.feedType);
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.crossOrigin = 'anonymous';
+    video.preload = 'auto';
+    // The plane shows the video once it knows its size (the element's
+    // width/height follow the real stream dimensions); the renderer reads
+    // it at a new size on any later resolution change (camera switch,
+    // adaptive source).
+    const bindVideoTexture = () => {
+      if (runtime.video !== video || runtime.disposed) return;
+      if (runtime.mode !== 'video') return;
+      if (!(video.videoWidth > 0 && video.videoHeight > 0)) return;
+      video.width = video.videoWidth;
+      video.height = video.videoHeight;
+      if (runtime.planeSource?.video !== video)
+        setPlaneSource(runtime, { video });
+    };
+    video.addEventListener('loadedmetadata', bindVideoTexture);
+    video.addEventListener('resize', bindVideoTexture);
+    runtime.video = video;
+    const playback = trackStream(
+      attachVideo(video, url, feedType, {
+        paused: Boolean(layerState._streamsPaused),
+        onFailure: () => {
+          if (runtime.disposed || runtime.playback !== playback) return;
+          runtime.playback = null;
+          runtime.video = null;
+          showStills(record, runtime);
+          parts.presentation.notifyListeners();
+        },
+        onStills: () => {
+          if (runtime.disposed || runtime.playback !== playback) return;
+          showStills(record, runtime);
+        },
+        onVideo: () => {
+          if (runtime.disposed || runtime.playback !== playback) return;
+          runtime.mode = 'video';
+          bindVideoTexture();
+        },
+      }),
+    );
+    runtime.playback = playback;
+  }
+
+  /**
+   * Keep each video plane on the URL its source gives now. The source is
+   * asked again whenever the layer publishes its state; a URL that names
+   * something else (ignoring the `ts` and `lease` parameters added here)
+   * replaces the stream, also on a plane showing stills after a failure.
+   * A null URL shows stills until the source gives one again.
+   */
+  function syncMediaSources() {
+    for (const runtime of layerState._projectionEntities) {
+      if (runtime.disposed || !('mediaKey' in runtime)) continue;
+      const record = layerState._recordById?.get(runtime.cameraId);
+      if (!record || record.projection !== runtime) continue;
+      const url = parts.frames.mediaUrlFor(record.camera) ?? null;
+      if (mediaUrlKey(url) === runtime.mediaKey) continue;
+      stopVideo(runtime);
+      startVideo(record, runtime, url);
+    }
+  }
+
+  /**
+   * Hold a stream while it is attached, so the layer can pause and resume
+   * every one of them (`pauseStreams`/`resumeStreams`).
+   * @template {{dispose: () => void}} T
+   * @param {T} playback
+   * @returns {T}
+   */
+  function trackStream(playback) {
+    if (!playback) return playback;
+    layerState._streams ??= new Set();
+    layerState._streams.add(playback);
+    const dispose = playback.dispose;
+    playback.dispose = () => {
+      layerState._streams.delete(playback);
+      dispose();
+    };
+    return playback;
+  }
+
+  /**
    * Creates the projection runtime for a camera record: an offscreen canvas,
    * the monitor plane plus associated host label, and either an
    * <img> or <video> element depending on the feed type.
@@ -260,52 +400,7 @@ export function createProjection({
     parts.frames.paintProjectionPlaceholder(ctx, record.camera);
 
     if (mode === 'video') {
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.crossOrigin = 'anonymous';
-      video.preload = 'auto';
-      // The plane shows the video once it knows its size (the element's
-      // width/height follow the real stream dimensions); the renderer reads
-      // it at a new size on any later resolution change (camera switch,
-      // adaptive source).
-      const bindVideoTexture = () => {
-        if (runtime.video !== video || runtime.disposed) return;
-        if (!(video.videoWidth > 0 && video.videoHeight > 0)) return;
-        video.width = video.videoWidth;
-        video.height = video.videoHeight;
-        if (runtime.planeSource?.video !== video)
-          setPlaneSource(runtime, { video });
-      };
-      video.addEventListener('loadedmetadata', bindVideoTexture);
-      video.addEventListener('resize', bindVideoTexture);
-      runtime.video = video;
-      runtime.playback = attachCctvVideo(
-        video,
-        parts.frames.mediaUrlFor(record.camera),
-        feedType,
-        {
-          onFailure: () => {
-            if (runtime.disposed) return;
-            runtime.video = null;
-            runtime.mode = 'image';
-            runtime.image = new Image();
-            runtime.image.decoding = 'async';
-            runtime.image.onload = () => {
-              runtime.imageLoading = false;
-              runtime.imageReady = true;
-              runtime.imageStamp = Date.now();
-            };
-            runtime.image.onerror = () => {
-              runtime.imageLoading = false;
-              runtime.imageReady = false;
-            };
-            setPlaneSource(runtime, { canvas: runtime.canvas });
-            parts.frames.refreshProjectionImage(record, true);
-            parts.presentation.notifyListeners();
-          },
-        },
-      );
+      startVideo(record, runtime, parts.frames.mediaUrlFor(record.camera));
     } else {
       const img = new Image();
       img.decoding = 'async';
@@ -371,17 +466,11 @@ export function createProjection({
   function destroyProjectionRuntime(runtime) {
     if (!runtime || runtime.disposed) return;
     runtime.disposed = true;
-    runtime.playback?.dispose();
-    runtime.playback = null;
+    stopVideo(runtime);
     if (runtime.image) {
       runtime.image.onload = null;
       runtime.image.onerror = null;
       runtime.image.src = '';
-    }
-    if (runtime.video) {
-      runtime.video.pause();
-      runtime.video.removeAttribute('src');
-      runtime.video.load();
     }
     if (runtime.plane) {
       parts.drawSets.removePlane(runtime.plane);
@@ -505,7 +594,8 @@ export function createProjection({
         layerState._enabled &&
         videoNeeded(activeId)
       ) {
-        record.projection.video.play().catch(() => {});
+        if (!layerState._streamsPaused)
+          record.projection.video.play().catch(() => {});
       } else {
         releaseVideo(record);
       }
@@ -526,5 +616,7 @@ export function createProjection({
     startProjectionLoop,
     stopProjectionLoop,
     pauseInactiveProjectionFeeds,
+    syncMediaSources,
+    trackStream,
   };
 }
