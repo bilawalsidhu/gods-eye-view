@@ -282,6 +282,8 @@ export function attachCctvVideo(
   let deferred = null;
   // True from a reload over a shown frame until the new source plays.
   let held = false;
+  // True while resume runs what a pause held back.
+  let resuming = false;
 
   const release = () => {
     if (feedType === 'hls') {
@@ -301,6 +303,7 @@ export function attachCctvVideo(
     hls?.destroy();
     hls = null;
     video.removeEventListener('canplay', play);
+    video.removeEventListener('playing', started);
     video.removeEventListener('error', fail);
     video.removeEventListener('ended', ended);
     video.pause();
@@ -333,6 +336,9 @@ export function attachCctvVideo(
       hls.stopLoad();
     }
   };
+  // Playing again after a resume: an element that already could play may not
+  // say canplay again.
+  const started = () => clearTimeout(startup);
   const armStartup = () => {
     clearTimeout(startup);
     startup = setTimeout(fail, STARTUP_TIMEOUT_MS);
@@ -393,7 +399,9 @@ export function attachCctvVideo(
       fail();
       return;
     }
-    afterWait(() => reload(nextAt));
+    // A live reload held back by a pause goes on from the paused frame's
+    // capture time, as a resume does; an explicit target stays.
+    afterWait(() => reload(nextAt === null && resuming ? frozenAt : nextAt));
   };
   /** Nothing recorded from `askedAt`: stills until the clock reaches `next`. */
   const waitForVideo = (askedAt, next) => {
@@ -451,7 +459,14 @@ export function attachCctvVideo(
       recover(startAt);
       return;
     }
-    const text = await response.text();
+    let text;
+    try {
+      text = await response.text();
+    } catch {
+      // The body broke off after its headers: try again from the same time.
+      if (!disposed && asked === generation) recover(startAt);
+      return;
+    }
     if (disposed || asked !== generation) return;
     const position = startPositionIn(text, startAt);
     prefetched = {
@@ -519,8 +534,9 @@ export function attachCctvVideo(
     const live = at === null && !keepsSegments();
     let nextAt = live ? null : playheadTime();
     const frag = data.frag;
-    if (status === 410 && frag) {
-      // Gone for good, live or not: move past it instead of meeting it again.
+    if (status === 410 && frag && !live) {
+      // Gone for good: move past it instead of meeting it again. A live
+      // window reloads at its live edge, past it already.
       const goneUntil =
         frag.sn === 'initSegment'
           ? timeAfterInit(details, frag.url)
@@ -561,7 +577,13 @@ export function attachCctvVideo(
       // What the pause held back (a recovery, a start) goes on now.
       const load = deferred;
       deferred = null;
-      load();
+      armStartup();
+      resuming = true;
+      try {
+        load();
+      } finally {
+        resuming = false;
+      }
       video.play().catch(() => {});
       return;
     }
@@ -570,6 +592,7 @@ export function attachCctvVideo(
       return;
     }
     if (keepsSegments()) {
+      armStartup();
       hls.startLoad(video.currentTime);
       video.play().catch(() => {});
       return;
@@ -580,6 +603,7 @@ export function attachCctvVideo(
   };
 
   video.addEventListener('canplay', play);
+  video.addEventListener('playing', started);
   video.addEventListener('error', fail);
   video.addEventListener('ended', ended);
   armStartup();

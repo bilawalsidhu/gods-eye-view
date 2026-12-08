@@ -669,7 +669,7 @@ test('a pause holds the start of a variant read in flight until resume', async (
   }
 });
 
-test('a live segment that is gone is skipped, not asked for again', async (t) => {
+test('a live window whose segment is gone reloads at its live edge', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const { playback, hls, Hls } = await attachRecorded('/api/cctv/media/a');
   try {
@@ -683,7 +683,9 @@ test('a live segment that is gone is skipped, not asked for again', async (t) =>
       frag: { sn: 9, programDateTime: T0 + 6000, duration: 6 },
     });
     t.mock.timers.tick(2000);
-    assert.equal(atOf(loadsOf(hls).at(-1)), String(T0 + 12000));
+    const [first, again] = loadsOf(hls);
+    assert.equal(again, first, 'live as given, not a near-past stream');
+    assert.equal(atOf(again), null);
   } finally {
     playback.dispose();
   }
@@ -722,4 +724,77 @@ test('a stream that fails disposes through its handle', async () => {
   };
   element.dispatchEvent(new Event('error'));
   assert.equal(wrapped, 1);
+});
+
+test('a live recovery held back by a pause goes on from the paused frame', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { playback, hls, element, Hls } =
+    await attachRecorded('/api/cctv/media/a');
+  try {
+    element.dispatchEvent(new Event('canplay'));
+    hls.emit('levelLoaded', { details: { live: true, fragments: [] } });
+    hls.playingDate = new Date(T0 + 5000);
+    hls.emit('error', {
+      fatal: true,
+      type: Hls.ErrorTypes.NETWORK_ERROR,
+      details: Hls.ErrorDetails.LEVEL_LOAD_ERROR,
+      response: { code: 404 },
+    });
+    playback.pause();
+    hls.playingDate = null;
+    t.mock.timers.tick(60_000);
+    playback.resume();
+    assert.equal(atOf(loadsOf(hls).at(-1)), String(T0 + 5000));
+  } finally {
+    playback.dispose();
+  }
+});
+
+test('a variant whose body breaks off is read again from the same time', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const broken = response(200, '');
+  broken.text = () => Promise.reject(new Error('connection reset'));
+  const { playback, hls } = await attachRecorded(
+    `https://media.example/cam/master.m3u8?at=${T0 + 8000}`,
+    { variant: broken },
+  );
+  try {
+    hls.emit('manifestParsed');
+    await flush();
+    await flush();
+    t.mock.timers.tick(2000);
+    assert.equal(loadsOf(hls).length, 2);
+    assert.equal(atOf(loadsOf(hls).at(-1)), String(T0 + 8000));
+  } finally {
+    playback.dispose();
+  }
+});
+
+test('a load a pause held back times out like any start', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let failures = 0;
+  let answer;
+  const { playback, hls, element } = await attachRecorded(
+    `https://media.example/cam/master.m3u8?at=${T0}`,
+    {
+      variant: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      onFailure: () => failures++,
+    },
+  );
+  element.dispatchEvent(new Event('canplay'));
+  hls.emit('manifestParsed');
+  await flush();
+  playback.pause();
+  answer(response(200, variantText(T0)));
+  await flush();
+  await flush();
+  t.mock.timers.tick(120_000);
+  assert.equal(failures, 0, 'a paused stream does not time out');
+  playback.resume();
+  assert.deepEqual(hls.calls.at(-1), ['startLoad', 0]);
+  t.mock.timers.tick(30_000);
+  assert.equal(failures, 1, 'the held-back start still has a deadline');
 });
