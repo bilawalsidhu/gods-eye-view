@@ -4,6 +4,7 @@ import { annotationColorCss } from './annotationPalette.js';
 import { isPointerFree } from '../data/inputOwnership.js';
 import { useScreenAnnotationsStore } from '../ui/stores/screenAnnotations.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
+import { DRAW_MARK_DETAILS_EVENT } from '../ui/contextEvents.js';
 
 const UNDO_WINDOW_MS = 5000;
 
@@ -36,7 +37,17 @@ export function initAnnotations({
   let engine = null;
   const renderer = createHybridAnnotationRenderer(viewer, {
     screen: {
-      onSelectMark: (id) => engine?.select?.(id),
+      // A click on a mark's label selects it; on a shape the person drew it
+      // also opens the shape's card in Context, as Draw's details button does.
+      onSelectMark: (id) => {
+        if (!engine?.select?.(id)) return;
+        if (
+          engine.list().some((mark) => mark.id === id && mark.manual === true)
+        )
+          globalThis.document?.dispatchEvent?.(
+            new CustomEvent(DRAW_MARK_DETAILS_EVENT, { detail: { id } }),
+          );
+      },
     },
   });
   engine = createAnnotationEngine({

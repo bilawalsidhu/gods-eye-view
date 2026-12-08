@@ -1886,7 +1886,12 @@ test('hand-drawn areas: the size stays on the label, named or not', async (t) =>
   assert.equal(area.label, 'Depot — 26.8 ha', 'a named area keeps its size');
   assert.equal(engine.restyle(area.id, { name: '' }), true);
   assert.equal(area.label, '26.8 ha', 'clearing the name leaves the size');
+
+  // Drawn shapes take no picks; a click finds them by where it lands.
+  assert.equal(engine.drawnMarkAt({ lon: -97.7475, lat: 30.2625 }, 0), area.id);
+  assert.equal(engine.drawnMarkAt({ lon: -97.7, lat: 30.2625 }, 50), null);
   engine.clear();
+  assert.equal(engine.drawnMarkAt({ lon: -97.7475, lat: 30.2625 }, 0), null);
 });
 
 test('an area that asks not to be measured carries no size', async (t) => {

@@ -23,6 +23,7 @@ import {
 } from '../sources/phaseTiming.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 import { ANNOTATION_COLORS } from './annotationPalette.js';
+import { drawMarkAt } from './drawMarks.js';
 
 /**
  * Annotation engine — the voice agent's "whiteboard" over the 3D world.
@@ -2171,6 +2172,12 @@ export function createAnnotationEngine({
      */
     generation: () => generation,
     list: boardMarks,
+    /**
+     * The id of the person's drawn shape at `{lon, lat}`, or null; a pin,
+     * line or area edge within `reachM` metres counts (drawMarkAt). Drawn
+     * shapes take no picks, so a click finds them through this.
+     */
+    drawnMarkAt: (at, reachM) => drawMarkAt(boardMarks(), at, reachM),
 
     /**
      * Subscribe to deferred-outline outcomes. Listener receives
