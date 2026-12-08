@@ -5,6 +5,7 @@ import StreetLevelPhotoViewer from './panels/StreetLevelPhotoViewer.vue';
 import { isContextRailModeCovered } from '../mobileSheets.js';
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
 import StreetLevelViewer from './panels/StreetLevelViewer.vue';
+import StreetLevelConsentNotice from './panels/StreetLevelConsentNotice.vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t } from '../../i18n/index.js';
 import RailPanel from '../rail/RailPanel.vue';
@@ -1234,6 +1235,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
     <StreetLevelViewer />
     <StreetLevelPhotoViewer />
   </div>
+  <StreetLevelConsentNotice />
 
   <!-- alignCorner places the dock and mini player around the panel and HUD. -->
   <div ref="contextCorner" class="context-corner">

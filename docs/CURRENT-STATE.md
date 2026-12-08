@@ -2506,6 +2506,16 @@ local clips use the fallback; the public pack bundles no witness
 clips. Chrome and Safari retain embeds even when visiting a Pinokio-launched
 server. This compatibility fallback does not repair Pinokio's navigation handler.
 
+Where the host asks before third-party media loads
+([APPLICATION.md](APPLICATION.md#third-party-media)), a YouTube, Facebook or
+X source not yet allowed is neither preloaded nor preconnected, and an
+evidence poster on YouTube's server waits too. The source card shows the
+permission notice in the player's place and is shown again with its player
+once the provider is allowed; a refusal turns a playing card back into its
+notice and drops a warmed player. A directed scene treats a card on its
+notice as a source card: the shot keeps its authored dwell, and the clip's
+hold starts once the viewer allows it.
+
 Nepal flood lines classify the active terrain or photoreal surface, and the surge marker follows that surface. Route coordinates stay geographic; dynamic lines do not rely on unsupported depth-failure materials. Later media-only shots keep their completed source-path history throughout arrival and card reveal.
 
 Scene Stop, replacement, seek, and teardown revoke the Upper Valley locator's delayed camera approach and orbit while preserving its visible callout. A revoked timer or camera callback cannot start another flight or interfere with a newer shot.
@@ -2883,6 +2893,16 @@ the view it was in is hidden), and so does leaving the LIVE page; the view
 now shown offers Play again. Previous, Next and the tabs reach the LIVE page;
 the automatic 9-second cycle never turns to it and waits while it is shown.
 The credit links the owner and the stream's own page.
+A host that asks before third-party media loads
+([APPLICATION.md](APPLICATION.md#third-party-media)) changes Play while
+YouTube is not allowed: the screen shows "This video is from YouTube. Loading
+it lets YouTube set cookies." with Load and Always allow
+(`ExternalMediaNotice.vue`), the status reads "Waiting for your permission",
+and no player is built until the viewer allows YouTube. The stream then
+starts by itself. Hiding the view, or a selection without that stream,
+withdraws the notice, so a later allow plays nothing unseen. When the host
+refuses YouTube again, the player goes whatever it shows, and one loading or
+playing gives way to the notice.
 The model is NASA/JSC IGOAL's current-configuration station, reduced to 3 MB
 with its joints kept as nodes (`public/models/README.md`), fetched only once
 the camera nears its range, and drawn as an item of a `models` set of the
@@ -7255,6 +7275,14 @@ layer's `requiresKeyId` is null and each chip reports its own key.
 Google Street View (`providers/google/`) runs on the Maps JavaScript API with
 the browser `GOOGLE_MAPS_API_KEY`, which needs that API enabled; it is loaded
 on first use (`mapsLoader.js`, CSP `script-src https://maps.googleapis.com`).
+Where the host asks before third-party media loads
+([APPLICATION.md](APPLICATION.md#third-party-media)), the script is not requested until the viewer
+allows Google: the switched-on chip reports `consentRequired`, the row's alert
+line reads "Street View is from Google. Loading it lets Google set cookies."
+with Load and Always allow chips, OPEN and the ground click are withheld, and
+a lookup made anyway fails with "Google Street View loads only after you
+allow Google". A refusal of Google closes an open panorama, and none opens
+until Google is allowed again.
 Its chip starts off (`defaultOn: false`; a link without its switch keeps it off) because every
 panorama load is billed to the key. Google's terms forbid Street View beside
 non-Google maps, so the provider declares `requiresMapStack: 'photoreal'`:
@@ -7506,10 +7534,12 @@ app.
   armed OPEN outlives the old viewer. A replacement stops a playing Mapillary
   sequence.
 - **Outcome.** `noImagery` marks an empty result, `imageryError` a source or
-  viewer failure and `aim: 'sky'` a sky centre (from `street.nearestOutcome`);
-  an empty result names a narrowing 360°/flat or SINCE filter the source
-  honours, as `filter`. A successful photo opens Context on its card. The
-  phone display follows the sheet rule below.
+  viewer failure, with `consentRequired` when the source waits for the viewer's
+  permission (the request is then armed with `waitsForConsent`; an embedded page
+  opens it once the source is allowed) and `aim: 'sky'` a sky centre (from
+  `street.nearestOutcome`); an empty result names a narrowing 360°/flat or SINCE
+  filter the source honours, as `filter`. A successful photo opens Context on
+  its card. The phone display follows the sheet rule below.
 - **Search.** A source without a coverage layer searches up to 250 m
   (`NEAREST_RADIUS_MAX_M`; Google honours it); clicks keep 50 m. Mapillary
   asks for 100 photos within 50 m, its API's most (the API returns them

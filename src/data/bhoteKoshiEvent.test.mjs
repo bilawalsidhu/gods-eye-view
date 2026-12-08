@@ -36,6 +36,8 @@ import { SCENE_RECIPES, getSceneAppendRecipeById } from '../scenes/recipes.js';
 import { LayerLifecycle } from './lifecycle.js';
 import { createBhoteKoshiEmbeddedMedia } from './bhoteKoshiEmbeddedMedia.js';
 import { SceneDirector } from '../scenes/director.js';
+import { configureExternalMedia } from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 const eventUrl = new URL('../../public/events/bhote-koshi-2026/event.json', import.meta.url);
 const event = JSON.parse(await readFile(eventUrl, 'utf8'));
@@ -3348,6 +3350,44 @@ test('an event image that fails to load takes the comparison down, not the event
     await layer.disable();
   } finally {
     await layer.destroy();
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+  }
+});
+
+test('a refused YouTube gets no evidence poster requests until it is allowed', async (t) => {
+  const host = fakeExternalMediaHost();
+  t.after(configureExternalMedia(host.policy));
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  installEventDom();
+  globalThis.window = { setTimeout: () => 71, clearTimeout() {} };
+  const viewer = eventViewer();
+  const urls = [];
+  const layer = createBhoteKoshiEventLayer({
+    eventLoader: async () => event,
+    imagerySpecFactory: async (url) => ({ url }),
+    terrainSampler: async (_viewer, observations) =>
+      observations.map((o) => ({ height: o.fallbackElevationM })),
+    mediaLoader: async (url) => {
+      urls.push(String(url));
+      throw Object.assign(new Error('not loaded'), { name: 'AbortError' });
+    },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+    renderHost: { request() {}, hold() {}, release() {} },
+  });
+  const fromYouTube = () =>
+    urls.filter((url) => new URL(url).hostname === 'i.ytimg.com');
+  try {
+    await layer.enable(viewer);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(fromYouTube().length, 0, 'nothing is asked of YouTube');
+
+    host.change('youtube', true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(fromYouTube().length, 5, 'the posters load once allowed');
+    await layer.disable();
+  } finally {
     globalThis.document = originalDocument;
     globalThis.window = originalWindow;
   }

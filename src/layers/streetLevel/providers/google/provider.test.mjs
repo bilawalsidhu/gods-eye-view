@@ -12,10 +12,15 @@ import { PROVIDER_COLORS } from '../../policy.js';
 import { requiresKeyIdFor, validateProviders } from '../../registry.js';
 import { createMapillaryProvider } from '../mapillary/index.js';
 import {
+  configureExternalMedia,
+  externalMediaAllowed,
+} from '../../../../privacy/externalMedia.js';
+import {
   fakeHost,
   fakeMapsLoader,
   fakeStreetViewLibrary,
 } from '../../../../testSupport/googleStreetViewFakes.mjs';
+import { fakeExternalMediaHost } from '../../../../testSupport/fakeExternalMediaHost.mjs';
 
 const PANORAMAS = {
   fresh: { lat: 38.5816, lng: -121.4944, imageDate: '2025-06' },
@@ -26,7 +31,11 @@ function setup({ key = 'browser-key', nearest = () => 'fresh' } = {}) {
   const fake = fakeStreetViewLibrary({ panoramas: PANORAMAS, nearest });
   const loader = fakeMapsLoader(fake.library);
   let apiKey = key;
-  const def = createGoogleProvider({ getApiKey: () => apiKey, loader });
+  const def = createGoogleProvider({
+    getApiKey: () => apiKey,
+    loader,
+  });
+  let notified = 0;
   const reported = [];
   let filter = { pano: 'all', sinceMs: null };
   let active = false;
@@ -34,7 +43,9 @@ function setup({ key = 'browser-key', nearest = () => 'fresh' } = {}) {
     services: {},
     getFilter: () => filter,
     isActive: () => active,
-    notify() {},
+    notify() {
+      notified += 1;
+    },
     actions: { reportError: (message) => reported.push(message) },
   };
   const created = def.create(context);
@@ -58,6 +69,7 @@ function setup({ key = 'browser-key', nearest = () => 'fresh' } = {}) {
     reported,
     setFilter: (next) => (filter = next),
     setKey: (next) => (apiKey = next),
+    notified: () => notified,
   };
 }
 
@@ -299,4 +311,67 @@ test('a wider lookup radius is honoured', async () => {
   assert.equal(fake.lookups.at(-1).radius, 250);
   await instance.nearestImage({ lat: 38.58, lon: -121.49 });
   assert.equal(fake.lookups.at(-1).radius, 50);
+});
+
+test("while Google waits for the viewer's permission the provider says so and shows no ground-click hint", (t) => {
+  const host = fakeExternalMediaHost();
+  t.after(configureExternalMedia(host.policy));
+  const { instance, notified } = setup();
+  instance.activate();
+  let stats = instance.coverageStats();
+  assert.equal(stats.consentRequired, true);
+  assert.equal(stats.hint, '', 'no ground-click hint');
+  const before = notified();
+  host.change('google', true);
+  assert.equal(notified(), before + 1, 'an allow redraws the row');
+  stats = instance.coverageStats();
+  assert.equal(stats.consentRequired, false);
+  assert.equal(stats.hint, GROUND_CLICK_HINT);
+  instance.destroy();
+  host.change('google', false);
+  assert.equal(notified(), before + 1, 'destroy stops listening');
+});
+
+test('a withdrawal of Google closes the open panorama and opens no other', async (t) => {
+  const host = fakeExternalMediaHost({ allowed: ['google'] });
+  t.after(configureExternalMedia(host.policy));
+  const fake = fakeStreetViewLibrary({
+    panoramas: { a: { lat: 1, lng: 2 }, b: { lat: 1.1, lng: 2 } },
+  });
+  const inner = fakeMapsLoader(fake.library);
+  // The real loader refuses while the host refuses Google.
+  const loader = {
+    ...inner,
+    async importLibrary(name) {
+      if (!externalMediaAllowed('google')) throw new Error('consent');
+      return inner.importLibrary(name);
+    },
+  };
+  const def = createGoogleProvider({ getApiKey: () => 'k', loader });
+  const instance = def.create({
+    services: {},
+    getFilter: () => ({}),
+    isActive: () => true,
+    notify() {},
+    actions: { reportError() {} },
+  });
+  instance.activate();
+  await instance.viewer.mount(fakeHost());
+  await instance.viewer.open('a');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const lookupsBefore = fake.lookups.length;
+  const pano = fake.built.at(-1);
+
+  host.change('google', false);
+  assert.equal(instance.coverageStats().consentRequired, true);
+  await assert.rejects(instance.viewer.open('b'), 'open is refused');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(pano.visible, false, 'the panorama is hidden');
+  assert.equal(fake.lookups.length, lookupsBefore, 'no lookup after it');
+  const builtBefore = fake.built.length;
+  await assert.rejects(
+    instance.viewer.mount(fakeHost()),
+    'a remount asks the loader, which refuses',
+  );
+  assert.equal(fake.built.length, builtBefore, 'no panorama is built');
 });

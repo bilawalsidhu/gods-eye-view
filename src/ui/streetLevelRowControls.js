@@ -3,8 +3,11 @@ import { SINCE_STOPS } from './streetLevelPresentation.js';
 
 /**
  * Provider chips, filters, coverage status and OPEN on the Data Layers row.
+ * A provider waiting for the viewer's permission puts its notice in the alert
+ * line, with a Load chip, and an Always allow chip when the host can remember
+ * it (`allowExternalMedia`).
  * @param {object|null} view The presented layer (`presentStreetLevel`).
- * @param {{toggleProvider: (id: string) => void, openNearest: (() => void)|null}} handlers
+ * @param {{toggleProvider: (id: string) => void, openNearest: (() => void)|null, allowExternalMedia?: (provider: string, always: boolean) => void}} handlers
  * @returns {object|null} Layer row controls.
  */
 export function streetLevelRowControls(view, handlers) {
@@ -24,6 +27,21 @@ export function streetLevelRowControls(view, handlers) {
       state: 'idle',
       onClick: () => handlers.openNearest(),
     });
+  const consent = view.consent ?? null;
+  if (consent && handlers.allowExternalMedia)
+    for (const [id, label, always] of [
+      ['load', t('Load'), false],
+      ...(consent.always ? [['always', t('Always allow'), true]] : []),
+    ])
+      chips.push({
+        id: `sl-consent-${id}`,
+        label,
+        title: consent.text,
+        action: true,
+        disabled: false,
+        state: 'idle',
+        onClick: () => handlers.allowExternalMedia(consent.provider, always),
+      });
   const filtersOff = Boolean(view.controlsDisabled);
   const pano = view.filter.pano || 'all';
   const segmented = view.filterControls.pano
@@ -72,6 +90,6 @@ export function streetLevelRowControls(view, handlers) {
     // can say how to add the key.
     slider: filtersOff ? null : slider,
     info: view.meta === view.error ? '' : view.meta,
-    alert: view.error || '',
+    alert: consent?.text || view.error || '',
   };
 }

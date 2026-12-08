@@ -259,6 +259,7 @@
     "./data/entity-records": "./src/data/entityRecords.js",
     "./data/spotlight": "./src/data/spotlight.js",
     "./data/sprite-order": "./src/data/spriteOrder.js",
+    "./privacy/external-media": "./src/privacy/externalMedia.js",
     "./input": "./src/input/dispatcher.js",
     "./queries/heights": "./src/queries/heights.js",
     "./data/lifecycle": "./src/data/lifecycle.js",

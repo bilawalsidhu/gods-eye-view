@@ -739,6 +739,9 @@ function showStreetLevel(result) {
       say = `No ${source} imagery near ${place} with the ${result.filter.label} on.`;
     else if (result?.stage === 'imagery' && result?.noImagery === true)
       say = `No ${source} imagery near ${place}.`;
+    // The source waits for the viewer's permission: its notice offers Load.
+    else if (result?.stage === 'imagery' && result?.consentRequired === true)
+      say = `${source} waits for your permission: press Load on its notice.`;
     // A service or viewer failure is not missing coverage.
     else if (result?.stage === 'imagery')
       say = `${source} could not open imagery near ${place}.`;
@@ -752,6 +755,20 @@ function showStreetLevel(result) {
       },
     };
   }
+  if (result.armed === true && result.consentRequired === true)
+    return {
+      say: sentence(
+        `${source} is ready at ${place}: it waits for your permission, press Load on its notice`,
+      ),
+      display: {
+        title: shownSource,
+        lines: [
+          shown,
+          t('Google Street View loads only after you allow Google'),
+        ],
+        sources: [{ label: shownSource }],
+      },
+    };
   if (result.armed === true)
     return {
       say: sentence(`${source} is ready at ${place}: press OPEN to load it`),
