@@ -23,8 +23,6 @@ export function createLeaseId(cryptoImpl = globalThis.crypto) {
     .join('-');
 }
 
-/** Statuses after which a recorded stream is loaded again where it was. */
-const RECOVERABLE_STATUSES = new Set([0, 401, 403, 404, 410]);
 /** A stream fails to stills after this many failed recoveries in a row. */
 const MAX_FAILURES_IN_A_ROW = 3;
 /** The wait before a recovery. */
@@ -224,7 +222,10 @@ function pausableTimer(run, delayMs) {
  * continues into the next one where it ends, a segment or playlist that fails
  * is loaded again where the playhead was, and a variant that answers `404`
  * with `{"next": <Unix ms>|null}` shows stills (`onStills`) until the clock
- * reaches the time video starts (`onVideo` when it plays again).
+ * reaches the time video starts (`onVideo` when it plays again). A reload
+ * over a shown frame calls `onHold` first: the element blanks while the new
+ * source loads, so a surface keeps that frame until `onVideo`. While paused
+ * (`pause()`) nothing loads; a recovery or start held back runs on `resume()`.
  *
  * @returns {{dispose: () => void, pause: () => void, resume: () => void,
  *   ready: Promise<void>}}
@@ -238,6 +239,7 @@ export function attachCctvVideo(
     onFailure = () => {},
     onStills = () => {},
     onVideo = () => {},
+    onHold = () => {},
     paused: startPaused = false,
     fetchImpl = globalThis.fetch,
     cryptoImpl = globalThis.crypto,
@@ -272,6 +274,14 @@ export function attachCctvVideo(
   let frozenAt = null;
   // Each load of the source; an answer for an earlier one is ignored.
   let generation = 0;
+  // Whether a frame has shown: until then a paused stream still loads its
+  // first frame.
+  let shown = false;
+  // The recovery a pending timer will run, and what a pause held back.
+  let pendingRecovery = null;
+  let deferred = null;
+  // True from a reload over a shown frame until the new source plays.
+  let held = false;
 
   const release = () => {
     if (feedType === 'hls') {
@@ -300,14 +310,17 @@ export function attachCctvVideo(
   };
   const fail = () => {
     if (disposed) return;
-    dispose();
+    // Through the handle, so whoever wrapped its dispose hears this one too.
+    handle.dispose();
     onFailure();
   };
   const play = () => {
     if (disposed) return;
     clearTimeout(startup);
-    if (stills) {
+    shown = true;
+    if (stills || held) {
       stills = false;
+      held = false;
       onVideo();
     }
     if (!paused) {
@@ -334,12 +347,27 @@ export function attachCctvVideo(
     return Number.isFinite(time) ? time : at;
   };
 
+  /**
+   * Run `load` now, or on resume while a pause holds the stream (a stream
+   * that has not shown a frame yet still loads its first one).
+   */
+  const whenPlaying = (load) => {
+    if (paused && shown) deferred = load;
+    else load();
+  };
   /** Load the source again from `nextAt` (null: live, as given). */
   const reload = (nextAt) => {
     if (disposed || !hls) return;
     clearTimeout(timer);
+    pendingRecovery = null;
     gap?.cancel();
     gap = null;
+    // A new source replaces the media source and blanks the element: the
+    // frame shown stays meanwhile (onHold), until the new one plays.
+    if (!stills && !held && video.readyState >= 2) {
+      held = true;
+      onHold();
+    }
     // The lease goes on with the stream; dispose returns it.
     at = nextAt;
     mediaUrl = leased(nextAt === null ? url : withStartTime(url, nextAt));
@@ -350,14 +378,22 @@ export function attachCctvVideo(
     hls.stopLoad();
     hls.loadSource(mediaUrl);
   };
+  /** Run `run` after the recovery wait; a pause holds it until resume. */
+  const afterWait = (run) => {
+    clearTimeout(timer);
+    pendingRecovery = run;
+    timer = setTimeout(() => {
+      pendingRecovery = null;
+      whenPlaying(run);
+    }, RECOVERY_DELAY_MS);
+  };
   /** A failed load: go on where the playhead was, or fail after three in a row. */
   const recover = (nextAt) => {
     if (++failures >= MAX_FAILURES_IN_A_ROW) {
       fail();
       return;
     }
-    clearTimeout(timer);
-    timer = setTimeout(() => reload(nextAt), RECOVERY_DELAY_MS);
+    afterWait(() => reload(nextAt));
   };
   /** Nothing recorded from `askedAt`: stills until the clock reaches `next`. */
   const waitForVideo = (askedAt, next) => {
@@ -417,12 +453,13 @@ export function attachCctvVideo(
     }
     const text = await response.text();
     if (disposed || asked !== generation) return;
+    const position = startPositionIn(text, startAt);
     prefetched = {
       url: variantUrl,
       responseUrl: response.url || variantUrl,
       text,
     };
-    hls.startLoad(startPositionIn(text, startAt));
+    whenPlaying(() => hls.startLoad(position));
   };
 
   /** hls.js's playlist loader, answering the first load of a variant read here. */
@@ -461,14 +498,15 @@ export function attachCctvVideo(
         fail();
         return;
       }
-      clearTimeout(timer);
-      timer = setTimeout(() => {
+      afterWait(() => {
         if (!disposed) hls.recoverMediaError();
-      }, RECOVERY_DELAY_MS);
+      });
       return;
     }
     const status = data.response?.code ?? data.networkDetails?.status;
-    // A source not available now (its master playlist refused) is stills at once.
+    // A source not available now (its master playlist refused) is stills at
+    // once. A recorded source answers its master either way: where nothing
+    // was recorded, its variant says so (a 404 with `next`, startRecorded).
     if (
       data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR &&
       status === 404
@@ -476,22 +514,21 @@ export function attachCctvVideo(
       fail();
       return;
     }
+    // A live window reloads as given; a finite or event playlist where the
+    // playhead was.
     const live = at === null && !keepsSegments();
-    if (live || !RECOVERABLE_STATUSES.has(status)) {
-      recover(live ? null : playheadTime());
-      return;
-    }
-    let nextAt = playheadTime();
+    let nextAt = live ? null : playheadTime();
     const frag = data.frag;
     if (status === 410 && frag) {
-      // Gone for good: move past it instead of meeting it again.
+      // Gone for good, live or not: move past it instead of meeting it again.
       const goneUntil =
         frag.sn === 'initSegment'
           ? timeAfterInit(details, frag.url)
           : Number.isFinite(frag.programDateTime)
             ? frag.programDateTime + Math.round(frag.duration * 1000)
             : null;
-      if (goneUntil !== null) nextAt = Math.max(nextAt ?? goneUntil, goneUntil);
+      if (goneUntil !== null)
+        nextAt = Math.max(playheadTime() ?? goneUntil, goneUntil);
     }
     recover(nextAt);
   };
@@ -501,6 +538,12 @@ export function attachCctvVideo(
     paused = true;
     clearTimeout(startup);
     gap?.pause();
+    // A recovery waiting to run waits for resume instead.
+    if (pendingRecovery) {
+      clearTimeout(timer);
+      deferred = pendingRecovery;
+      pendingRecovery = null;
+    }
     video.pause();
     if (hls) {
       frozenAt = playheadTime();
@@ -512,6 +555,14 @@ export function attachCctvVideo(
     paused = false;
     if (gap) {
       gap.resume();
+      return;
+    }
+    if (deferred) {
+      // What the pause held back (a recovery, a start) goes on now.
+      const load = deferred;
+      deferred = null;
+      load();
+      video.play().catch(() => {});
       return;
     }
     if (!hls) {
@@ -532,7 +583,8 @@ export function attachCctvVideo(
   video.addEventListener('error', fail);
   video.addEventListener('ended', ended);
   armStartup();
-  const ready = (async () => {
+  const handle = { dispose, pause, resume, ready: null };
+  handle.ready = (async () => {
     if (feedType !== 'hls') {
       video.src = mediaUrl;
       return;
@@ -559,7 +611,7 @@ export function attachCctvVideo(
       hls.on(Hls.Events.ERROR, (_event, data) => onError(data));
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (disposed) return;
-        if (at === null) hls.startLoad();
+        if (at === null) whenPlaying(() => hls.startLoad());
         else void startRecorded();
       });
       hls.on(Hls.Events.LEVEL_LOADED, (_event, data) => {
@@ -589,5 +641,5 @@ export function attachCctvVideo(
       fail();
     }
   })();
-  return { dispose, pause, resume, ready };
+  return handle;
 }

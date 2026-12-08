@@ -611,3 +611,115 @@ test('a stream attached while paused shows its first frame and loads no further'
     playback.dispose();
   }
 });
+
+test('a pause holds a waiting recovery until resume', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { playback, hls, element, Hls } = await attachRecorded(
+    `https://media.example/cam/master.m3u8?at=${T0}`,
+    { variant: response(200, variantText(T0)) },
+  );
+  try {
+    element.dispatchEvent(new Event('canplay'));
+    hls.emit('levelLoaded', { details: { live: false, fragments: [] } });
+    hls.playingDate = new Date(T0 + 4000);
+    hls.emit('error', {
+      fatal: true,
+      type: Hls.ErrorTypes.NETWORK_ERROR,
+      details: Hls.ErrorDetails.FRAG_LOAD_ERROR,
+      response: { code: 403 },
+    });
+    playback.pause();
+    t.mock.timers.tick(60_000);
+    assert.equal(loadsOf(hls).length, 1, 'nothing reloads while paused');
+    playback.resume();
+    assert.equal(atOf(loadsOf(hls).at(-1)), String(T0 + 4000));
+  } finally {
+    playback.dispose();
+  }
+});
+
+test('a pause holds the start of a variant read in flight until resume', async () => {
+  let answer;
+  const { playback, hls, element } = await attachRecorded(
+    `https://media.example/cam/master.m3u8?at=${T0}`,
+    {
+      variant: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    },
+  );
+  try {
+    element.dispatchEvent(new Event('canplay'));
+    hls.emit('manifestParsed');
+    await flush();
+    playback.pause();
+    answer(response(200, variantText(T0)));
+    await flush();
+    await flush();
+    assert.equal(
+      hls.calls.filter(([name]) => name === 'startLoad').length,
+      0,
+      'no load starts while paused',
+    );
+    playback.resume();
+    assert.deepEqual(hls.calls.at(-1), ['startLoad', 0]);
+  } finally {
+    playback.dispose();
+  }
+});
+
+test('a live segment that is gone is skipped, not asked for again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { playback, hls, Hls } = await attachRecorded('/api/cctv/media/a');
+  try {
+    hls.emit('levelLoaded', { details: { live: true, fragments: [] } });
+    hls.playingDate = new Date(T0);
+    hls.emit('error', {
+      fatal: true,
+      type: Hls.ErrorTypes.NETWORK_ERROR,
+      details: Hls.ErrorDetails.FRAG_LOAD_ERROR,
+      response: { code: 410 },
+      frag: { sn: 9, programDateTime: T0 + 6000, duration: 6 },
+    });
+    t.mock.timers.tick(2000);
+    assert.equal(atOf(loadsOf(hls).at(-1)), String(T0 + 12000));
+  } finally {
+    playback.dispose();
+  }
+});
+
+test('a reload over a shown frame holds that frame until the new source plays', async () => {
+  const events = [];
+  const { playback, hls, element } = await attachRecorded('/api/cctv/media/a', {
+    onHold: () => events.push(['hold', loadsOf(hls).length]),
+    onVideo: () => events.push(['video']),
+  });
+  try {
+    element.readyState = 4;
+    element.dispatchEvent(new Event('canplay'));
+    hls.emit('levelLoaded', { details: { live: true, fragments: [] } });
+    hls.playingDate = new Date(T0 + 5000);
+    playback.pause();
+    playback.resume();
+    assert.deepEqual(events, [['hold', 1]], 'held before the new source loads');
+    assert.equal(loadsOf(hls).length, 2);
+    element.dispatchEvent(new Event('canplay'));
+    assert.deepEqual(events, [['hold', 1], ['video']]);
+  } finally {
+    playback.dispose();
+  }
+});
+
+test('a stream that fails disposes through its handle', async () => {
+  const element = mediaElement();
+  const playback = attachCctvVideo(element, '/clip.mp4', 'mp4');
+  let wrapped = 0;
+  const dispose = playback.dispose;
+  playback.dispose = () => {
+    wrapped++;
+    dispose();
+  };
+  element.dispatchEvent(new Event('error'));
+  assert.equal(wrapped, 1);
+});
