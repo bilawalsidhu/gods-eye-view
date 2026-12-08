@@ -137,3 +137,15 @@ test('selecting a not-live live run reopens it', async (t) => {
   await tick();
   assert.equal(runs.get(run.runId).liveOn, true);
 });
+
+test('startOn runs at once on a listed place with Setup’s last settings', async (t) => {
+  const { store, starts } = await mount(t);
+  assert.equal(store.startOn('recent_imagery', 'nowhere'), null);
+  assert.equal(store.startWith('no_such_workflow', VIEW.scope), null);
+  const { run } = store.startOn('recent_imagery', 'view', { pick: 1 });
+  assert.equal(Boolean(run), true);
+  const request = starts.at(-1);
+  assert.deepEqual(request.scope, VIEW.scope);
+  assert.deepEqual(request.params, { detail: 'auto', pick: 1 });
+  assert.equal(store.selectedRunId, run.runId, 'Context shows the run');
+});

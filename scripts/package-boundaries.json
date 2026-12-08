@@ -535,7 +535,9 @@
       "src/voice/resultRows.js",
       "src/workflows/placeScope.js",
       "src/workflows/registry.js",
-      "src/workflows/runText.js"
+      "src/workflows/runText.js",
+      "src/workflows/place.js",
+      "src/ui/imageryHost.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -1659,6 +1661,8 @@
     "exports": ["./ui/shell"],
     "modules": [
       "src/privacy/externalMedia.js",
+      "src/ui/stores/runs.js",
+      "src/workflows/registry.js",
       "src/app/stateChannel.js",
       "src/bloom.js",
       "src/browserStorage.js",
@@ -6566,7 +6570,12 @@
       "src/workflows/runs.js",
       "src/worldFocus.js",
       "src/layers/recentImagery/sclCloud.js",
-      "src/layers/recentImagery/siteCloud.js"
+      "src/layers/recentImagery/siteCloud.js",
+      "src/workflows/place.js",
+      "src/app/recentImageryWorkflow.js",
+      "src/ui/views/panels/RecentImageryRunPanel.vue",
+      "src/ui/imageryHost.js",
+      "src/layers/recentImagery/placeArea.js"
     ],
     "external": [
       "@jtarrio/signals",

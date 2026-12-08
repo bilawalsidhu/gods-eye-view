@@ -277,9 +277,10 @@ export function imageryPlace(scope) {
  * @param {?() => ?object} [options.currentView] The camera's view as
  *   runScopes reads it, at the moment of asking (see viewOf); without it,
  *   Context's last view.
- * @param {?(place: object, pick: {satellite: string, day: string}) =>
- *   Promise<boolean>} [options.showImagery] Shows a pass's picture in
- *   Recent Imagery (see showPassImagery); without it, Image does nothing.
+ * @param {?(place: object, pick: {satellite: string, day: string},
+ *   scope: object) => Promise<boolean>} [options.showImagery] Shows a pass's
+ *   picture in Recent Imagery over the run's place (`imageryPlace`) or its
+ *   scope; without it, Image does nothing.
  * @returns {{registry: object, runs: object, scopes: () => object[],
  *   start: (request: object) => {run?: object, error?: Error},
  *   destroy: () => void}} `scopes` and `start` as TOOLS ▸ Workflows uses
@@ -335,7 +336,9 @@ export function installWorkflows({
       const record = runs.get(runId);
       const pick = record?.evidence[index]?.imagery;
       const place = pick ? imageryPlace(record.resolvedInput.scope) : null;
-      return place && showImagery ? showImagery(place, pick) : false;
+      return place && showImagery
+        ? showImagery(place, pick, record.resolvedInput.scope)
+        : false;
     },
     open: ({ layerId, id }) => {
       if (layerId === 'cctv')

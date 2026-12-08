@@ -71,9 +71,11 @@ const FAILED = msg('Failed');
 
 /**
  * Why a run failed: an English page shows the tool's own message (written in
- * English, and the most precise), another language its code's text.
+ * English, and the most precise), another language its code's text. A live
+ * workflow's refusal comes in the page's language and shows as it is.
  */
 function failureText(error) {
+  if (error?.code === 'refused' && error.message) return error.message;
   if (/^en\b/i.test(getLocale() || 'en') && error?.message)
     return error.message;
   return t(FAILURE_TEXT[error?.code] ?? FAILED);
