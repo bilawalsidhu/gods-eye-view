@@ -3,4 +3,4 @@
   shown, hidden and counted together whatever their mission (reconnaissance,
   signals intelligence, early warning, data relay), and the satellite tools
   take `classified` as a category. Share links made before keep showing them
-  wherever they show imaging (Sameh Khamis, @samehkhamis).
+  wherever they show imaging (Sameh Khamis, @samehkhamis, #2230).
