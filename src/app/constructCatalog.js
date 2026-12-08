@@ -66,6 +66,8 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * (`seaSurface` in ../data/fleetModelInstances.js), or null for level models.
  * `perimeterOptions: { inciweb: false }` leaves the Fire Perimeters cards
  * without InciWeb links, and the layer never asks InciWeb.
+ * `contactModels`: the models a Flights contact may bring of its own, by
+ * key (`contactModelSpecs` in ../layers/flights/modelSpec.js), or null.
  */
 export function createApplicationCatalog({
   surface,
@@ -80,6 +82,7 @@ export function createApplicationCatalog({
   streetLevelProviders,
   placement = null,
   seaSurface = null,
+  contactModels = null,
 }) {
   if (!signal?.addEventListener)
     throw new TypeError('An application lifetime signal is required');
@@ -114,6 +117,7 @@ export function createApplicationCatalog({
       placement: layerPlacement(placement, 'aircraft'),
       militaryRegistry,
       resolveAsset,
+      contactModels,
     });
     const military = createApplicationMilitary({
       surface,
