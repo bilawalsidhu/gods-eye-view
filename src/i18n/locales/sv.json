@@ -4958,5 +4958,17 @@
   "That rectangle has no area — drag further.": "Den rektangeln har ingen yta – dra längre.",
   "Rectangle": "Rektangel",
   "Freehand": "Frihand",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Rita på världen: klicka punkter (dubbelklick eller Enter avslutar), eller dra en rektangel eller en frihandskontur; Esc avbryter"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Rita på världen: klicka punkter (dubbelklick eller Enter avslutar), eller dra en rektangel eller en frihandskontur; Esc avbryter",
+  "{count} video": "{count} video",
+  "{count} still": "{count} stillbild",
+  "{count} unknown": "{count} okänd",
+  "Click to zoom in": "Klicka för att zooma in",
+  "Live video feed": "Direktsänd videoström",
+  "Still snapshot feed": "Stillbildsflöde",
+  "Feed type unverified": "Flödestyp ej verifierad",
+  "VIDEO": "VIDEO",
+  "Toggle live video camera feeds": "Växla kameror med direktsänd video",
+  "STILL": "STILLBILD",
+  "Toggle periodic still-image camera feeds": "Växla kameror med periodiska stillbilder",
+  "Toggle cameras with unverified feed type": "Växla kameror med overifierad flödestyp"
 }

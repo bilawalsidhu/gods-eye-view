@@ -5067,5 +5067,17 @@
   "That rectangle has no area — drag further.": "Quel rettangolo non ha area: trascina più lontano.",
   "Rectangle": "Rettangolo",
   "Freehand": "Mano libera",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Disegna sul mondo: fai clic sui punti (doppio clic o Invio per finire) oppure trascina un rettangolo o un contorno a mano libera; Esc annulla"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Disegna sul mondo: fai clic sui punti (doppio clic o Invio per finire) oppure trascina un rettangolo o un contorno a mano libera; Esc annulla",
+  "{count} video": "{count} video",
+  "{count} still": "{count} fissa",
+  "{count} unknown": "{count} sconosciuto",
+  "Click to zoom in": "Fai clic per ingrandire",
+  "Live video feed": "Flusso video in diretta",
+  "Still snapshot feed": "Flusso di immagini fisse",
+  "Feed type unverified": "Tipo di flusso non verificato",
+  "VIDEO": "VIDEO",
+  "Toggle live video camera feeds": "Mostra o nascondi le telecamere video in diretta",
+  "STILL": "FISSA",
+  "Toggle periodic still-image camera feeds": "Mostra o nascondi le telecamere a immagini fisse periodiche",
+  "Toggle cameras with unverified feed type": "Mostra o nascondi le telecamere con tipo di flusso non verificato"
 }

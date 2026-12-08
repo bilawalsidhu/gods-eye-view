@@ -1,6 +1,6 @@
 import { greatCircleKm } from '../../geoDistance.js';
 import { findFrame } from '../../render/rendererOf.js';
-import { t } from '../../i18n/index.js';
+import { t, tn } from '../../i18n/index.js';
 import {
   createFrameSlot,
   CCTV_AMBIENT_CARD_FADE_END_M,
@@ -296,13 +296,15 @@ export function createCards({
       let title;
       const details = [];
       if (isCluster) {
+        const countLabel = tn(
+          cluster.count,
+          '{count} camera',
+          '{count} cameras',
+        );
         title =
           cluster.videoCount > 0
-            ? t('{count} cameras · {video} video', {
-                count: cluster.count,
-                video: cluster.videoCount,
-              })
-            : t('{count} cameras', { count: cluster.count });
+            ? `${countLabel} · ${t('{count} video', { count: cluster.videoCount })}`
+            : countLabel;
         const partsLine = [];
         if (cluster.stillCount > 0)
           partsLine.push(t('{count} still', { count: cluster.stillCount }));
