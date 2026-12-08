@@ -628,7 +628,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   align-items: center;
   gap: 6px;
 }
-#utilities-panel .draw-color {
+:is(#utilities-panel, .drawn-shape-controls) .draw-color {
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
@@ -638,12 +638,13 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   cursor: pointer;
 }
 /* The swatch keeps its own colour in every theme; only a ring marks it. */
-#utilities-panel .draw-color:is(.active, :hover, :focus-visible) {
+:is(#utilities-panel, .drawn-shape-controls)
+  .draw-color:is(.active, :hover, :focus-visible) {
   border-color: rgba(0, 0, 0, 0.45);
   box-shadow: none;
 }
-#utilities-panel .draw-color.active,
-#utilities-panel .draw-color:focus-visible {
+:is(#utilities-panel, .drawn-shape-controls) .draw-color.active,
+:is(#utilities-panel, .drawn-shape-controls) .draw-color:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
 }
@@ -671,8 +672,8 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   outline-offset: 2px;
 }
 /* The name reads as text until it is clicked into, and gives way so the
-   row's buttons stay on its line. */
-.draw-mark-row .draw-mark-name {
+   row's buttons stay on its line. A shape's card names it the same way. */
+:is(.draw-mark-row, .drawn-shape-controls__name-row) .draw-mark-name {
   flex: 1 1 0;
   width: 0;
   height: 22px;

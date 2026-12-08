@@ -927,6 +927,39 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   width: 100%;
   padding-inline: 10px;
 }
+/* A drawn shape's own controls on its card: its swatch and name on one
+   line, the five colours under them while open, then Hide on map and
+   Remove. The name reads as text until it is clicked into (controls.css). */
+.drawn-shape-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 2px;
+}
+.drawn-shape-controls__name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.drawn-shape-controls .drawn-shape-controls__swatch {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+}
+.drawn-shape-controls__name-row .drawn-shape-controls__name {
+  height: 26px;
+  padding: 0 6px;
+  font: inherit;
+  color: var(--text-primary);
+}
+.drawn-shape-controls__colors {
+  padding-left: 22px;
+}
+.drawn-shape-controls--hidden .drawn-shape-controls__swatch,
+.drawn-shape-controls--hidden .drawn-shape-controls__name {
+  opacity: 0.45;
+}
 .workflow-hint,
 .workflow-message {
   margin: 0;

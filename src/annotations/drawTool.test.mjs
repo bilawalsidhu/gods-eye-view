@@ -67,6 +67,8 @@ test('the Draw control markup carries the ids the tool binds to', () => {
   const html = [
     read('src/ui/views/panels/DrawControls.vue'),
     read('src/ui/views/panels/DrawMarkList.vue'),
+    // A name typed in a row or on a shape's card.
+    read('src/ui/drawMarkNaming.js'),
   ].join('\n');
   const ids = [
     'draw-toggle',
