@@ -430,6 +430,10 @@ export function createCesiumQuality(
             width: globalThis.screen?.width ?? 0,
             height: globalThis.screen?.height ?? 0,
           },
+          window: {
+            innerWidth: globalThis.innerWidth ?? 0,
+            outerWidth: globalThis.outerWidth ?? 0,
+          },
           hardwareConcurrency: nav?.hardwareConcurrency,
           deviceMemory: nav?.deviceMemory,
           touchOnly:

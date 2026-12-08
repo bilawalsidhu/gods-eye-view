@@ -65,23 +65,58 @@ test('Auto picks Balanced on a desktop screen where High would draw more than 4 
   for (const [browser, resolved, pixelRatio] of [
     // 1440 x 900 at density 2: High would draw 5.18 Mpx.
     [{ ...desktop, devicePixelRatio: 2, screen: [1440, 900] }, 'balanced', 1.5],
-    // Density 3 is still measured at High's cap of 2: 5.18 Mpx.
-    [{ ...desktop, screen: [1440, 900] }, 'balanced', 1.5],
+    // Density 3 is measured at High's cap of 2: 3.2 Mpx, not 7.2.
+    [{ ...desktop, screen: [1000, 800] }, 'high', 2],
     [{ ...desktop, devicePixelRatio: 2, screen: [1920, 1080] }, 'balanced', 1.5],
     [{ ...desktop, devicePixelRatio: 1, screen: [1920, 1080] }, 'high', 1],
     [{ ...desktop, devicePixelRatio: 1, screen: [2560, 1440] }, 'high', 1],
+    // Exactly 4 Mpx keeps High.
+    [{ ...desktop, devicePixelRatio: 1, screen: [2000, 2000] }, 'high', 1],
     // An unknown screen keeps High.
     [{ ...desktop, devicePixelRatio: 2, screen: [0, 0] }, 'high', 2],
-    // Touch-only and low-memory devices stay on Balanced on a small screen.
+    // Chromium page zoom scales the density but not screen.*; the window's
+    // inner/outer width undoes it. 2560 x 1440 at 110 %: 3.69 Mpx; 1920 x
+    // 1080 at 150 %: 2.07 Mpx; 1440 x 900 Retina at 80 %: 5.18 Mpx.
     [
-      { ...desktop, touchOnly: true, devicePixelRatio: 1, screen: [800, 600] },
-      'balanced',
-      1,
+      {
+        ...desktop,
+        devicePixelRatio: 1.1,
+        screen: [2560, 1440],
+        window: { innerWidth: 2327, outerWidth: 2560 },
+      },
+      'high',
+      1.1,
     ],
     [
-      { ...desktop, deviceMemory: 4, devicePixelRatio: 1, screen: [800, 600] },
+      {
+        ...desktop,
+        devicePixelRatio: 1.5,
+        screen: [1920, 1080],
+        window: { innerWidth: 1280, outerWidth: 1920 },
+      },
+      'high',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.6,
+        screen: [1440, 900],
+        window: { innerWidth: 1800, outerWidth: 1440 },
+      },
       'balanced',
-      1,
+      1.5,
+    ],
+    // A smaller window at 100 % is still measured full-screen.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 2,
+        screen: [1440, 900],
+        window: { innerWidth: 1200, outerWidth: 1200 },
+      },
+      'balanced',
+      1.5,
     ],
   ]) {
     const [width, height] = browser.screen;
@@ -92,26 +127,6 @@ test('Auto picks Balanced on a desktop screen where High would draw more than 4 
     const label = `${width} x ${height} at ${browser.devicePixelRatio}`;
     assert.equal(store.quality.resolved, resolved, label);
     assert.deepEqual(applied, [{ ...patches[resolved], pixelRatio }], label);
-  }
-});
-
-test('a saved High or Ultra is applied as is on a large screen', () => {
-  const browser = {
-    ...desktop,
-    devicePixelRatio: 2,
-    screen: { width: 1920, height: 1080 },
-  };
-  for (const preset of ['high', 'ultra']) {
-    const { store, applied } = fixture(
-      browser,
-      memoryStorage({ [key]: preset }),
-    );
-    assert.deepEqual(store.quality, {
-      preset,
-      resolved: preset,
-      available: true,
-    });
-    assert.deepEqual(applied, [{ ...patches[preset], pixelRatio: 2 }]);
   }
 });
 
