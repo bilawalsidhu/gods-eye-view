@@ -148,7 +148,7 @@ const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(p
         <UiButton v-else variant="action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)">{{ t('Run again') }}</UiButton>
       </div>
       <div class="run-detail__actions" :data-count="mapToggle ? 3 : 2">
-        <UiButton variant="action" data-run-action="edit" @click="store.editRun(run.runId)">{{ t('Edit') }}</UiButton>
+        <UiButton variant="action" data-run-action="edit" @click="store.editRun(run.runId, placeText)">{{ t('Edit') }}</UiButton>
         <UiButton
           v-if="mapToggle"
           variant="action"

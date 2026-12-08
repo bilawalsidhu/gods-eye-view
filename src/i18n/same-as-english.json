@@ -338,7 +338,8 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Polygon"
   ],
   "es": [
     "1 min/s",
@@ -856,7 +857,8 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Point"
   ],
   "it": [
     "1 min/s",
@@ -1723,7 +1725,8 @@
     "{value} km²",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Polygon"
   ],
   "uk": [
     "1900–1945",

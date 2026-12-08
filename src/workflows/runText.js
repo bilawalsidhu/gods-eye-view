@@ -114,7 +114,8 @@ export function runSettingsText(def, params = {}) {
     } else if (control.kind === 'chips') {
       const picked = new Set(Array.isArray(value) ? value : []);
       for (const option of control.options ?? [])
-        if (picked.has(option.value)) words.push(optionLabel(control, option.value));
+        if (picked.has(option.value))
+          words.push(optionLabel(control, option.value));
     } else if (control.options) {
       const text = optionLabel(control, value);
       if (text) words.push(text);

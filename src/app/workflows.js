@@ -271,19 +271,28 @@ export function runFrame(frame, record) {
   const scope = record?.resolvedInput?.scope;
   if (!scope) return null;
   const box =
-    scopeBox(scope) ?? (scope.kind === 'entity' ? (scope.bounds ?? null) : null);
+    scopeBox(scope) ??
+    (scope.kind === 'entity' ? (scope.bounds ?? null) : null);
   let lat;
   let lon;
   let spanKm = 0;
-  if (box && [box.west, box.south, box.east, box.north].every(Number.isFinite)) {
-    const width = box.west > box.east ? box.east + 360 - box.west : box.east - box.west;
+  if (
+    box &&
+    [box.west, box.south, box.east, box.north].every(Number.isFinite)
+  ) {
+    const width =
+      box.west > box.east ? box.east + 360 - box.west : box.east - box.west;
     lat = (box.south + box.north) / 2;
     lon = wrapLon(box.west + width / 2);
     const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
-    spanKm = Math.max((box.north - box.south) * KM_PER_DEG, width * KM_PER_DEG * cos);
+    spanKm = Math.max(
+      (box.north - box.south) * KM_PER_DEG,
+      width * KM_PER_DEG * cos,
+    );
   } else {
     const at = scopePoint(scope);
-    if (!at || !Number.isFinite(at.lat) || !Number.isFinite(at.lon)) return null;
+    if (!at || !Number.isFinite(at.lat) || !Number.isFinite(at.lon))
+      return null;
     ({ lat, lon } = at);
   }
   let rangeM;

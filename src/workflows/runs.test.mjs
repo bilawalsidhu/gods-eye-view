@@ -690,7 +690,10 @@ test('a run keeps its place name; rename gives it the person’s own, empty text
   const run = begin({ ...AREA, markId: 'mark-3' });
   assert.equal(run.name, null);
   assert.equal(run.placeName, 'Area 3');
-  assert.equal(runs.rename(run.runId, '  Rotterdam port  ').name, 'Rotterdam port');
+  assert.equal(
+    runs.rename(run.runId, '  Rotterdam port  ').name,
+    'Rotterdam port',
+  );
   assert.equal(runs.get(run.runId).name, 'Rotterdam port');
   assert.equal(runs.rename(run.runId, '   ').name, null);
   assert.equal(runs.rename('nope', 'x'), null);
