@@ -3458,6 +3458,13 @@ export function createSmartLayersController({
       initialSessionRestorePending = false;
       probedCctvPendingReconcile = false;
       if (isShare) {
+        // An authored share owns the layer state it carries: this tab's earlier
+        // OFF switches do not suppress the link now, nor the layers the tab
+        // restores once the share closes, so the record goes with the switch.
+        if (sessionLockedOff.size > 0) {
+          sessionLockedOff.clear();
+          persistSessionOffChoices();
+        }
         autoActiveIds.clear();
         startupOwnedIds.clear();
         if (smartEnabled) {

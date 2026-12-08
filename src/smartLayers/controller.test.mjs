@@ -6746,6 +6746,174 @@ test('a reload keeps only the layer this tab switched off off, without freezing 
   ctrl.destroy();
 });
 
+test('an authored share opened later owns the layers, and closing it leaves no tab switch to suppress them', async () => {
+  const tab = memoryStorage();
+  const startLayerIds = ['flights', 'ais-live-vessels'];
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 3_500_000 });
+  const fm = fakeManager({ enabled: startLayerIds });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    sessionStorage: tab,
+    startLayerIds,
+  });
+  await advance(SETTLE_MS);
+
+  // This tab switched Military Flights off before the share arrived.
+  await fm.manager.setEnabled('military', false, { origin: 'user' });
+  await advance(10);
+  assert.deepEqual(ctrl.getState().sessionLockedOff, ['military']);
+  assert.deepEqual(JSON.parse(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY)), [
+    'military',
+  ]);
+
+  // An authored share opened later in the tab turns Military Flights on itself
+  // and keeps Satellites only: the link owns the layer state now.
+  await fm.manager.setEnabled('military', true, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('earthquakes', true, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('flights', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('ais-live-vessels', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  ctrl.notifyNavigationRestoreSettled({ isShare: true });
+  assert.equal(ctrl.getState().phase, 'dormant');
+  assert.equal(
+    fm.manager.isEnabled('military'),
+    true,
+    'the tab’s earlier switch overrode the share that turned the layer on',
+  );
+  assert.deepEqual(
+    ctrl.getState().sessionLockedOff,
+    [],
+    'the share must release the tab’s recorded switch',
+  );
+  assert.equal(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY), null);
+  await advance(LONG_DWELL_MS);
+  assert.equal(fm.manager.isEnabled('military'), true);
+  assert.equal(fm.manager.isEnabled('earthquakes'), true);
+
+  // Back to the tab’s own view: the local restore brings the start layers back
+  // and the view’s old state leaves Military Flights off. Smart Layers resumes,
+  // and because the share released the tab’s switch it is free to bring it on.
+  await fm.manager.setEnabled('flights', true, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  await fm.manager.setEnabled('ais-live-vessels', true, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  await fm.manager.setEnabled('military', false, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  ctrl.notifyNavigationRestoreSettled({ isShare: false });
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.getState().phase, 'active');
+  assert.equal(
+    fm.manager.isEnabled('military'),
+    true,
+    'the tab’s earlier switch still suppressed the layer after the share closed',
+  );
+  assert.equal(fm.manager.isEnabled('flights'), true);
+  ctrl.destroy();
+});
+
+test('a switch still holds for the document when sessionStorage is unavailable, and the next document starts free', async () => {
+  const startLayerIds = ['flights', 'ais-live-vessels'];
+  const blocked = {
+    getItem() {
+      throw new Error('sessionStorage is blocked');
+    },
+    setItem() {
+      throw new Error('sessionStorage is blocked');
+    },
+    removeItem() {
+      throw new Error('sessionStorage is blocked');
+    },
+  };
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 3_500_000 });
+  const fm = fakeManager({ enabled: startLayerIds });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    sessionStorage: blocked,
+    startLayerIds,
+  });
+  await advance(SETTLE_MS);
+  await fm.manager.setEnabled('military', false, { origin: 'user' });
+  await advance(10);
+  assert.deepEqual(ctrl.getState().sessionLockedOff, ['military']);
+  ctrl.notifyMissionRearm();
+  await advance(10);
+  assert.equal(
+    fm.manager.isEnabled('military'),
+    false,
+    'a blocked record must not drop the switch the tab just made',
+  );
+  ctrl.destroy();
+
+  // With no record to read, the next document simply starts free of switches.
+  const fm2 = fakeManager({ enabled: startLayerIds });
+  const ctrl2 = createSmartLayersController({
+    manager: fm2.manager,
+    camera: fakeCamera({ ...BOSTON, height: 3_500_000 }).camera,
+    timers,
+    storage: memoryStorage(),
+    sessionStorage: blocked,
+    startLayerIds,
+  });
+  assert.deepEqual(ctrl2.getState().sessionLockedOff, []);
+  await advance(SETTLE_MS);
+  assert.equal(fm2.manager.isEnabled('military'), true);
+  ctrl2.destroy();
+});
+
+test('a default sessionStorage whose accessor throws cannot break the Smart Layers controller', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'sessionStorage',
+  );
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    get() {
+      throw new Error('sessionStorage is blocked');
+    },
+  });
+  try {
+    const { timers, advance } = fakeTimers();
+    const fm = fakeManager({ enabled: ['flights'] });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fakeCamera({ ...BOSTON, height: 3_500_000 }).camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights'],
+    });
+    await advance(SETTLE_MS);
+    await fm.manager.setEnabled('military', false, { origin: 'user' });
+    await advance(10);
+    assert.deepEqual(ctrl.getState().sessionLockedOff, ['military']);
+    ctrl.notifyMissionRearm();
+    await advance(10);
+    assert.equal(fm.manager.isEnabled('military'), false);
+    ctrl.destroy();
+  } finally {
+    if (descriptor)
+      Object.defineProperty(globalThis, 'sessionStorage', descriptor);
+    else delete globalThis.sessionStorage;
+  }
+});
+
 test('stale sessionLockedOn after an empty share restore does not block Smart Layers OFF->ON or Full Reset', async () => {
   // Case 1: Pin globe defaults -> empty share restore turns them off -> OFF->ON repopulates cleanly.
   {

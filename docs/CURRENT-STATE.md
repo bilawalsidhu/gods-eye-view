@@ -6294,7 +6294,9 @@ this tab switched off are recorded for the tab (`sessionStorage`
 into `sessionLockedOff`, so the passive restore cannot freeze every start layer
 whose payload merely omits it. Only the layers the visitor actually switched off
 are locked; the feeds the address omits stay free for Smart Layers to bring back
-at their band, and the re-arm keeps the locks. No
+at their band, and the re-arm keeps the locks. An authored share opened later
+in the tab releases the record — the link owns the layer state, and the tab's
+layers stay free once the share closes. No
 re-arm into an authored share, whose link owns the layer state, and none while
 the launcher is up — it pauses Smart Layers, which settles by itself when the
 card closes. Nothing about the feeds is persisted — they are Smart Layers'

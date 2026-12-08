@@ -13,5 +13,6 @@
   the feeds you switched off stay off, and the rest come back at their zoom.
   Feeds the reload's own layer state never had still come back, the feeds stay
   at the non-explicit origin, so your saved layers are still only the ones you
-  switched on yourself, and a Full Reset clears the tab's switch
-  (@bilawalsidhu, #2222).
+  switched on yourself, a Full Reset clears the tab's switch, and an authored
+  share opened later in the tab owns the layer state instead of the stored
+  switch (@bilawalsidhu, #2222).
