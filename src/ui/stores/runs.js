@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia';
 import { markRaw, reactive, ref, shallowRef } from 'vue';
 import { defaultParams, scopeFits } from '../../workflows/registry.js';
+import { scopeLabel } from '../../workflows/runText.js';
+import { useDisplayStore } from './display.js';
 
 /**
  * Analysis runs and workflows as the views read them (src/workflows/). The
@@ -11,7 +13,22 @@ import { defaultParams, scopeFits } from '../../workflows/registry.js';
 /** The key of a place Setup was opened on that the app does not list. */
 export const GIVEN_PLACE_KEY = 'given';
 
+/**
+ * The Draw shapes New area offers, in Draw's order, with the geometry each
+ * finishes as.
+ */
+export const NEW_AREA_SHAPES = Object.freeze([
+  Object.freeze({ shape: 'rect', geometry: 'polygon', label: 'Rectangle' }),
+  Object.freeze({ shape: 'area', geometry: 'polygon', label: 'Polygon' }),
+  Object.freeze({ shape: 'free', geometry: 'polygon', label: 'Freehand' }),
+  Object.freeze({ shape: 'line', geometry: 'line', label: 'Line' }),
+  Object.freeze({ shape: 'pin', geometry: 'point', label: 'Point' }),
+]);
+
+const going = (run) => run?.status === 'queued' || run?.status === 'running';
+
 export const useRunsStore = defineStore('gev-runs', () => {
+  const display = useDisplayStore();
   /** Runs, newest first. */
   const runs = shallowRef([]);
   /** Registered workflows, in registration order. */
@@ -45,6 +62,14 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const givenPlace = shallowRef(null);
   /** The run Setup edits (its Run takes that run's place), or null. */
   const editingRunId = ref(null);
+  /**
+   * New area while Draw takes its one shape: `{workflowId, shape}`, or null.
+   */
+  const drawing = ref(null);
+  /** The shape New area drew last, marked "just drawn" in Setup's places. */
+  const justDrawnMarkId = ref(null);
+  // Bumped by each New area, so an older one that ends late changes nothing.
+  let drawSeq = 0;
   // The places the app last published, without the given one.
   let listed = [];
   let host = null;
@@ -170,12 +195,66 @@ export const useRunsStore = defineStore('gev-runs', () => {
   }
 
   function closeSetup() {
+    cancelDrawing();
     setupWorkflowId.value = null;
     editingRunId.value = null;
+    justDrawnMarkId.value = null;
     if (givenPlace.value) {
       givenPlace.value = null;
       showPlaces();
     }
+  }
+
+  /** The Draw shapes a workflow can run on, for Setup's New area. */
+  function newAreaShapes(def) {
+    if (!def?.appliesTo?.scopes.includes('aoi')) return [];
+    const { geometry } = def.appliesTo;
+    return NEW_AREA_SHAPES.filter(
+      (entry) => !geometry.length || geometry.includes(entry.geometry),
+    );
+  }
+
+  /**
+   * New area: Draw takes one `shape` (Draw's own name for it), then Setup
+   * shows again with that shape picked. Esc or Cancel drawing gives back
+   * the place picked before. Resolves to the drawn shape's id, or null.
+   */
+  async function drawNewArea(shape) {
+    const workflowId = setupWorkflowId.value;
+    if (!workflowId) return null;
+    const before = setupScopeKey.value;
+    const seq = (drawSeq += 1);
+    drawing.value = { workflowId, shape };
+    let markId = null;
+    try {
+      markId =
+        (await display.act('drawOnce', { shape, openCard: false })) ?? null;
+    } catch {
+      markId = null;
+    }
+    if (seq !== drawSeq) return null;
+    drawing.value = null;
+    if (setupWorkflowId.value !== workflowId) return null;
+    if (markId) {
+      // The places as they are now: the new shape is listed.
+      publishScopes(host?.scopes?.() ?? []);
+      const option = scopeOptions.value.find((entry) => entry.markId === markId);
+      if (option) {
+        setupScopeKey.value = option.key;
+        justDrawnMarkId.value = markId;
+        return markId;
+      }
+    }
+    setupScopeKey.value = before;
+    return null;
+  }
+
+  /** Stop a New area that waits for its shape: Draw switches off. */
+  function cancelDrawing() {
+    if (!drawing.value) return;
+    drawing.value = null;
+    drawSeq += 1;
+    if (display.draw?.active) display.act('toggleDraw');
   }
 
   /** The workflows that can run on drawn shape `markId`, as it is now. */
@@ -243,6 +322,100 @@ export const useRunsStore = defineStore('gev-runs', () => {
     return option ? startWith(workflowId, option.scope, params) : null;
   }
 
+  /** Show a run's detail; a live one off the map takes it again. */
+  function select(runId) {
+    closeSetup();
+    selectedRunId.value = runId;
+    const record = runId ? host?.runs.get(runId) : null;
+    // A refused run would be refused again, and take the map from the run
+    // that holds it.
+    if (
+      record?.live &&
+      !record.liveOn &&
+      !going(record) &&
+      record.error?.code !== 'refused'
+    ) {
+      try {
+        host.runs.reopen?.(runId);
+      } catch {
+        // Another run of it is starting; its detail shows it as it is.
+      }
+    }
+  }
+
+  /** Remove every run; live ones let go of the map. Returns how many. */
+  function clearAll() {
+    let count = 0;
+    for (const record of host?.runs.list() ?? [])
+      if (host.runs.clear(record.runId)) count += 1;
+    selectedRunId.value = null;
+    return count;
+  }
+
+  /**
+   * Run `runId` again on its own place and settings: a live run searches
+   * its place anew and stays the same run; a tool run starts a new one.
+   * @returns {{run?: object, error?: Error}}
+   */
+  function runAgain(runId) {
+    const record = host?.runs.get(runId);
+    if (!record) return { error: new Error('No such run') };
+    if (record.live) {
+      try {
+        const run = host.runs.reopen?.(runId) ?? null;
+        reveal(runId);
+        return run ? { run } : { error: new Error('The run is starting') };
+      } catch (error) {
+        return { error };
+      }
+    }
+    const { workflowId, resolvedInput } = record;
+    return start({
+      workflowId,
+      params: resolvedInput.params,
+      scope: resolvedInput.scope,
+      origin: 'ui',
+    });
+  }
+
+  /**
+   * Hide on map / Show on map: a live run lets go of the map or takes it
+   * again; a tool run hides or draws its overlays.
+   */
+  function toggleOnMap(runId) {
+    const record = host?.runs.get(runId);
+    if (!record) return;
+    if (record.live) {
+      if (record.liveOn) host.runs.stopLive?.(runId);
+      else if (!going(record)) runAgain(runId);
+      return;
+    }
+    if (record.artifactsShown) host.runs.hideArtifacts(runId);
+    else host.runs.showArtifacts(runId);
+  }
+
+  /** Setup on a run's own place and settings; its Run updates that run. */
+  function editRun(runId) {
+    const record = host?.runs.get(runId);
+    if (!record) return false;
+    const { workflowId, resolvedInput } = record;
+    return openSetup(workflowId, {
+      params: resolvedInput.params,
+      place: {
+        label: scopeLabel(resolvedInput.scope),
+        scope: resolvedInput.scope,
+      },
+      editRunId: runId,
+    });
+  }
+
+  /** Leave an Edit's Setup unchanged: its run shows as it was. */
+  function backToResults() {
+    const runId = editingRunId.value;
+    closeSetup();
+    if (runId && host?.runs.get(runId)) reveal(runId);
+  }
+
   return {
     runs,
     workflows,
@@ -253,7 +426,24 @@ export const useRunsStore = defineStore('gev-runs', () => {
     setupWorkflowId,
     setupScopeKey,
     editingRunId,
+    drawing,
+    justDrawnMarkId,
     settings,
+    newAreaShapes,
+    drawNewArea,
+    cancelDrawing,
+    clearAll,
+    runAgain,
+    toggleOnMap,
+    editRun,
+    backToResults,
+    /** Rename a run; empty text gives it back its default name. */
+    rename: (runId, name) => host?.runs.rename?.(runId, name) ?? null,
+    /** A list row: the run's detail, and the camera frames it. */
+    openRun: (runId) => {
+      select(runId);
+      host?.frameRun?.(runId);
+    },
     startWith,
     startOn,
     settingsOf,
@@ -279,27 +469,9 @@ export const useRunsStore = defineStore('gev-runs', () => {
     /**
      * Show a run's detail, or the list for null. A live run that no longer
      * holds the map starts again: its place is searched anew. A refused one
-     * does not: it would be refused again, and take the map from the run
-     * that holds it.
+     * does not.
      */
-    select: (runId) => {
-      closeSetup();
-      selectedRunId.value = runId;
-      const record = runId ? host?.runs.get(runId) : null;
-      if (
-        record?.live &&
-        !record.liveOn &&
-        record.status !== 'queued' &&
-        record.status !== 'running' &&
-        record.error?.code !== 'refused'
-      ) {
-        try {
-          host.runs.reopen?.(runId);
-        } catch {
-          // Another run of it is starting; its detail shows it as it is.
-        }
-      }
-    },
+    select,
     cancel: (runId) => host?.runs.cancel(runId) ?? false,
     clear: (runId) => host?.runs.clear(runId) ?? false,
     showArtifacts: (runId) => host?.runs.showArtifacts(runId) ?? 0,
