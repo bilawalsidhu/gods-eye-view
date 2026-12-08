@@ -1440,8 +1440,15 @@ export function createCesiumDraw({
         list,
         replacing ? list : [...record.items.values(), ...list],
       )
-    )
+    ) {
+      // What it now holds no longer goes onto the GPU: a promotion still
+      // waiting on images is dropped, so it never warms them into the atlas.
+      if (replacing) {
+        record.stopWarmAtlas?.();
+        record.stopWarmAtlas = null;
+      }
       return false;
+    }
     gpu.check(list, record.spec, record);
     if (record.gpu) return true;
     if (!replacing) gpu.check(record.items.values(), record.spec, record);
@@ -1461,12 +1468,22 @@ export function createCesiumDraw({
       }
       if (existingState === 'loading' || incomingState === 'loading') {
         record.stopWarmAtlas ??= gpu.onAtlasChange(() => {
-          if (sets.get(record.spec.id) !== record || record.gpu || !live()) {
+          // Still the set to promote, and what it holds now still goes onto
+          // the GPU (and fits the shared atlas, for an optional promotion):
+          // checked before warming, so a set replaced meanwhile by one that
+          // does not never takes atlas slots.
+          const now = [...record.items.values()];
+          if (
+            sets.get(record.spec.id) !== record ||
+            record.gpu ||
+            !live() ||
+            !(record.spec.recede || promotes(record, now, now))
+          ) {
             record.stopWarmAtlas?.();
             record.stopWarmAtlas = null;
             return;
           }
-          const state = gpu.warmImages(record, record.items.values());
+          const state = gpu.warmImages(record, now);
           if (state === 'loading') return;
           record.stopWarmAtlas?.();
           record.stopWarmAtlas = null;

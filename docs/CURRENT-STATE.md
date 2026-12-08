@@ -5859,7 +5859,10 @@ when every item the set would hold can draw there and fits the shared icon
 atlas: a pixel offset that scales with distance (a KML icon's hot spot) only
 billboards draw, so a KML file mixing headed pins with and without hot spots,
 or one with more distinct icons than the atlas holds, stays billboards whole.
-An item that needs the GPU set still refuses what it cannot take. The
+An item that needs the GPU set still refuses what it cannot take. A promotion
+waiting on its images re-checks what the set holds before warming them, and
+is dropped when a replacement no longer qualifies, so it never fills the atlas
+for a set that will stay on billboards. The
 canvas measures the lean to a point up the vertical a twentieth of the eye
 distance away (at least 20 m), so a rolled, off-centre view still projects it
 far enough to read. The query port's `project(position, out)` writes into
