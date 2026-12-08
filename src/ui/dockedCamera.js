@@ -152,9 +152,13 @@ export function useDockedCamera({
       Boolean(cctvLive.value) &&
       cctvView.value?.activeCameraId === cameraId.value,
   );
+  // The map's stream stays the dock's while it waits for video, so the wait
+  // goes on and video comes back on its own.
   watch(
     () =>
-      shared.value && !suspended.value && !pageHidden.value
+      (shared.value || mapWaiting.value) &&
+      !suspended.value &&
+      !pageHidden.value
         ? cameraId.value
         : '',
     (id, _, onCleanup) => {

@@ -277,8 +277,12 @@ test('a plane keeps its last frame while its stream reloads, until the new one p
   video.dispatchEvent(new Event('loadedmetadata'));
   assert.equal(planes.at(-1)?.video, video);
 
+  runtime.lastFrameSignature = 'a still';
+  runtime.drawnImageStamp = 5;
   attached[0].options.onHold();
   assert.deepEqual(draws, [video], 'the frame is drawn onto the canvas');
+  assert.equal(runtime.lastFrameSignature, null, 'the next still draws');
+  assert.equal(runtime.drawnImageStamp, -1);
   assert.equal(planes.at(-1)?.canvas, runtime.canvas);
   video.dispatchEvent(new Event('loadedmetadata'));
   assert.equal(planes.at(-1)?.canvas, runtime.canvas, 'still held');

@@ -266,6 +266,9 @@ export function createProjection({
     }
     runtime.frozen = true;
     runtime.canvasStamp = (runtime.canvasStamp || 0) + 1;
+    // The canvas no longer holds the still it last drew: the next one draws.
+    runtime.lastFrameSignature = null;
+    runtime.drawnImageStamp = -1;
     setPlaneSource(runtime, { canvas: runtime.canvas });
   }
 

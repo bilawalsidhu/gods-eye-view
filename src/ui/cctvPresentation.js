@@ -269,7 +269,14 @@ export function _renderCctvState(state) {
       liveIntent &&
       previewShown &&
       Boolean(this._cctvVideo.closest?.('.cctv-preview'));
-    this.cctv.setVideoConsumer?.('card', visible ? activeId : null);
+    // A stream waiting for video (its plane shows stills) is still this
+    // card's: letting it go would drop the wait, and video would not come back.
+    const waiting =
+      enabled &&
+      previewShown &&
+      Boolean(activeCamera?.videoWaiting) &&
+      Boolean(this._cctvVideo.closest?.('.cctv-preview'));
+    this.cctv.setVideoConsumer?.('card', visible || waiting ? activeId : null);
     if (!visible || this._cctvVideoCameraId !== activeId) {
       this._cctvVideoSurface?.stop();
       this._cctvVideoSurface = null;

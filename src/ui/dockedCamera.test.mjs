@@ -994,6 +994,11 @@ test('a docked camera whose map stream waits for video shows stills, with no str
   await poll();
   await settle();
   assert.equal(scene.attached.length, 0, 'no second stream');
+  assert.deepEqual(
+    scene.sharedHolds.at(-1),
+    ['dock', camera.id],
+    "the waiting map stream stays the dock's, so video comes back",
+  );
   assertSameNode($('canvas.docked-view__stream'), null, 'no stream drawn');
   assert.ok(scene.frameReads.length > reads, 'its stills are read');
 

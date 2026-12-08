@@ -2778,12 +2778,13 @@ and starts at the segment whose program date time holds that time; hls.js's
 first load of that variant is answered with the text read. A finite playlist
 goes on into the next one from its end time. A playlist or segment load that
 fails with 401, 403, 404, 410 or no status reloads at the playhead's capture
-time (a live playlist reloads as given); a segment or init segment that
-answers 410, live or not, is moved past. Three failures in a row, with any loaded segment starting the count
+time (a live playlist reloads as given, at its live edge); in a finite or
+event playlist a segment or init segment that answers 410 is moved past. Three failures in a row, with any loaded segment starting the count
 again, fall back to stills; a master playlist's 404 does at once. A variant
 that answers 404 with `{"next": <Unix ms>|null}` shows stills and tries again
 once the clock reaches that time (every minute for `null`); a docked view of
-that camera shows stills too, with no stream of its own. A reload keeps the
+that camera shows stills too, with no stream of its own, and it and a
+camera card keep the waiting stream so video comes back at `next`. A reload keeps the
 frame shown on the plane (drawn onto its canvas) and in the dock until the new
 source plays. The buffer
 governor paces only a live window; finite and event playlists play at 1x. The
