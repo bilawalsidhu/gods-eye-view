@@ -43,6 +43,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
    * first among the places while that Setup shows.
    */
   const givenPlace = shallowRef(null);
+  /** The run Setup edits (its Run takes that run's place), or null. */
+  const editingRunId = ref(null);
   // The places the app last published, without the given one.
   let listed = [];
   let host = null;
@@ -119,9 +121,13 @@ export const useRunsStore = defineStore('gev-runs', () => {
    * `markId` the drawn shape it runs on, or `place` (`{label, scope,
    * detail?}`, a scope the app does not list) is added first and picked.
    * Opened again on the workflow it shows, Setup keeps the place it was
-   * given until it closes.
+   * given until it closes. `editRunId`: the run this Setup edits; its Run
+   * replaces that run.
    */
-  function openSetup(workflowId, { params, scopeKey, markId, place } = {}) {
+  function openSetup(
+    workflowId,
+    { params, scopeKey, markId, place, editRunId } = {},
+  ) {
     const def = workflows.value.find((item) => item.workflowId === workflowId);
     if (!def) return false;
     if (params) settings[workflowId] = { ...defaultParams(def), ...params };
@@ -148,6 +154,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
         scopeKey;
     }
     if (scopeKey) setupScopeKey.value = scopeKey;
+    editingRunId.value =
+      typeof editRunId === 'string' && editRunId ? editRunId : null;
     setupWorkflowId.value = workflowId;
     reveal(null);
     return true;
@@ -155,6 +163,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
 
   function closeSetup() {
     setupWorkflowId.value = null;
+    editingRunId.value = null;
     if (givenPlace.value) {
       givenPlace.value = null;
       showPlaces();
@@ -176,8 +185,17 @@ export const useRunsStore = defineStore('gev-runs', () => {
    */
   function start(request) {
     if (!host) return { error: new Error('Workflows are not available') };
+    // Run from an Edit's Setup updates that run in place.
+    const editing = editingRunId.value;
+    const replaces =
+      request?.replaces ??
+      (editing && host.runs.get(editing)?.workflowId === request?.workflowId
+        ? editing
+        : undefined);
     try {
-      const run = host.runs.start(request);
+      const run = host.runs.start(
+        replaces ? { ...request, replaces } : request,
+      );
       // The run shows in place of its Setup.
       closeSetup();
       reveal(run.runId);
@@ -196,6 +214,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     scopeOptions,
     setupWorkflowId,
     setupScopeKey,
+    editingRunId,
     settings,
     settingsOf,
     openSetup,
@@ -216,9 +235,26 @@ export const useRunsStore = defineStore('gev-runs', () => {
     leave: () => {
       shown.value = false;
     },
+    /**
+     * Show a run's detail, or the list for null. A live run that no longer
+     * holds the map starts again: its place is searched anew.
+     */
     select: (runId) => {
       closeSetup();
       selectedRunId.value = runId;
+      const record = runId ? host?.runs.get(runId) : null;
+      if (
+        record?.live &&
+        !record.liveOn &&
+        record.status !== 'queued' &&
+        record.status !== 'running'
+      ) {
+        try {
+          host.runs.reopen?.(runId);
+        } catch {
+          // Another run of it is starting; its detail shows it as it is.
+        }
+      }
     },
     cancel: (runId) => host?.runs.cancel(runId) ?? false,
     clear: (runId) => host?.runs.clear(runId) ?? false,

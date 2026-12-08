@@ -3538,6 +3538,7 @@
   "Reload": "再読み込み",
   "Remaining groups": "残りのグループ",
   "Remove": "削除",
+  "Edit": "編集",
   "REMOVE": "削除",
   "Remove {name}": "{name}を削除",
   "Remove {name} from Data Layers": "{name}をデータレイヤーから削除",

@@ -3538,6 +3538,7 @@
   "Reload": "重新加载",
   "Remaining groups": "其余分组",
   "Remove": "移除",
+  "Edit": "编辑",
   "REMOVE": "移除",
   "Remove {name}": "移除 {name}",
   "Remove {name} from Data Layers": "从数据图层中移除 {name}",
