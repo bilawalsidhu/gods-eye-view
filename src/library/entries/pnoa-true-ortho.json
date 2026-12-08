@@ -1,0 +1,48 @@
+{
+  "id": "pnoa-true-ortho",
+  "kind": "tiles",
+  "family": "imagery",
+  "title": "PNOA true orthophotos, city cores (2025)",
+  "provider": "IGN España / CNIG",
+  "description": "True orthophotos (no building lean) of 2025 city cores in Andalusia, Murcia and Extremadura, such as Seville, Córdoba and Cádiz. Served inside the PNOA mosaic, so outside those cores it shows standard PNOA orthophotos.",
+  "icon": "▣",
+  "maintainer": "github:asturksever",
+  "coverage": {
+    "countries": ["ES"],
+    "bbox": [-7.52, 35.95, -0.65, 40.48]
+  },
+  "source": {
+    "format": "bbox",
+    "url": "https://www.ign.es/wms-inspire/pnoa-ma?service=WMS&request=GetMap&version=1.3.0&layers=OI.OrthoimageCoverage&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg",
+    "fetch": "browser-direct",
+    "cacheSeconds": 86400,
+    "minZoom": 12,
+    "maxZoom": 20,
+    "bounded": true
+  },
+  "display": {
+    "opacity": 1,
+    "outline": "bbox",
+    "aerial": true,
+    "noDataColor": "#ffffff"
+  },
+  "imagery": {
+    "type": "ortho",
+    "resolution": "15 cm (Andalusia) / 25 cm (Murcia, Extremadura)",
+    "resolutionM": 0.15,
+    "trueOrtho": true,
+    "vintage": "2025",
+    "updateCycle": "Every 3 years",
+    "registry": "https://pnoa.ign.es/web/portal/pnoa-imagen/ortoimagenes_verdaderas"
+  },
+  "licence": {
+    "name": "CC BY 4.0 (compatible) — Orden FOM/2807/2015",
+    "url": "https://centrodedescargas.cnig.es/CentroDescargas/politica-datos"
+  },
+  "attribution": {
+    "text": "PNOA 2025 CC-BY 4.0 scne.es",
+    "url": "https://centrodedescargas.cnig.es/CentroDescargas/ortoimagenes-verdaderas"
+  },
+  "status": "community",
+  "reviewed": "2026-12-08"
+}
