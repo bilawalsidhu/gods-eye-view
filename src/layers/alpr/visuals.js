@@ -150,9 +150,20 @@ export function directionWedgePositions(record, heightM = 0, heightAt = null) {
   ];
 }
 
-/** Paint the tactical cyan/coral gradient with a subtle dark casing for daytime legibility. */
-export function paintDirectionWedge(ctx, origin, left, right, selected) {
-  const rgb = selected ? '255, 100, 116' : '82, 212, 255';
+/**
+ * Paint the tactical cyan/coral gradient with a subtle dark casing for
+ * daytime legibility; `accentRgb` (`'r, g, b'`) replaces the colour, as an
+ * atlas presentation's marker accent does.
+ */
+export function paintDirectionWedge(
+  ctx,
+  origin,
+  left,
+  right,
+  selected,
+  accentRgb = null,
+) {
+  const rgb = accentRgb ?? (selected ? '255, 100, 116' : '82, 212, 255');
   const gradient = ctx.createLinearGradient(
     origin.x,
     origin.y,
@@ -183,6 +194,17 @@ export function paintDirectionWedge(ctx, origin, left, right, selected) {
   ctx.strokeStyle = `rgba(${rgb}, ${selected ? 0.98 : 0.88})`;
   ctx.lineWidth = selected ? 2.5 : 1.75;
   ctx.stroke();
+}
+
+/**
+ * A `#rrggbb` colour as the `'r, g, b'` triple canvas colour strings take.
+ * @param {string} hex Colour.
+ * @returns {string|null} The triple, or null when `hex` is not `#rrggbb`.
+ */
+export function hexRgbTriple(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex ?? '')) return null;
+  const n = Number.parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
 }
 
 /** Reject transient tile/terrain samples outside plausible mapped ground heights. */

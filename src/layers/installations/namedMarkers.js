@@ -55,6 +55,10 @@ export function createNamedMarkers({
 }) {
   const useBadgeMarkers = presentation?.markerStyle === 'badge';
   const badgeDiscFill = presentation?.badgeDiscFill ?? '#0a0e12';
+  // One accent and glyph colour for every class's badge (the class colour and
+  // its glyph tone when absent), so a host can draw all sites in one family.
+  const badgeAccent = presentation?.badgeAccent ?? null;
+  const badgeGlyphColor = presentation?.badgeGlyphColor ?? null;
   const cardStyle = presentation?.cardStyle ?? null;
   const ambientOverlayOptions = presentation?.overlayOptions ?? null;
   const layerDrawOrder = spriteDrawOrder(LAYER_ID);
@@ -193,8 +197,9 @@ export function createNamedMarkers({
   /** The point or unified circular badge item a marker draws. */
   function pointItem(marker, record) {
     if (useBadgeMarkers) {
-      const accent = COLOR_BY_CLASS[record.class] || '#9ca6b0';
-      const glyphColor = GLYPH_COLOR_BY_CLASS[record.class] || '#d8e0e8';
+      const accent = badgeAccent ?? (COLOR_BY_CLASS[record.class] || '#9ca6b0');
+      const glyphColor =
+        badgeGlyphColor ?? (GLYPH_COLOR_BY_CLASS[record.class] || '#d8e0e8');
       const selected = record.id === state.selectedId;
       return {
         id: namedPointId(marker.recordId),

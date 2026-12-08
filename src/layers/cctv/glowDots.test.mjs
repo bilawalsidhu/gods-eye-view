@@ -4,6 +4,7 @@ import { createCctvLayer } from './index.js';
 import {
   CCTV_STILL_CRISP_ICON,
   CCTV_STILL_GLOW_ICON,
+  CCTV_STILL_HEX,
   CCTV_UNKNOWN_HEX,
   CCTV_UNKNOWN_RING_ICON,
   CCTV_VIDEO_CRISP_ICON,
@@ -13,6 +14,7 @@ import {
   IDLE_CAMERA_ICON,
   resolveGlowAltitudeBand,
 } from './policy.js';
+import { ATLAS_ACTIVE_HEX } from './atlasStyles.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
@@ -50,7 +52,13 @@ function nadirPose(lon, lat, height) {
 
 function createGlowTestHarness(
   cameras,
-  { eyeHeightM = 4_000_000, lon = -122.4, lat = 37.78 } = {},
+  {
+    eyeHeightM = 4_000_000,
+    lon = -122.4,
+    lat = 37.78,
+    presentation: extraPresentation = {},
+    capabilities = ['iconTrueSize'],
+  } = {},
 ) {
   const fake = fakeDrawPort();
   const upsertBatchSizes = [];
@@ -67,13 +75,20 @@ function createGlowTestHarness(
   let currentLon = lon;
   let currentLat = lat;
   let currentHeight = eyeHeightM;
-  const pose = () => nadirPose(currentLon, currentLat, currentHeight);
+  let currentPitch;
+  const pose = () => {
+    const nadir = nadirPose(currentLon, currentLat, currentHeight);
+    return currentPitch === undefined
+      ? nadir
+      : { ...nadir, pitch: currentPitch };
+  };
   const screenByPos = new Map();
   const viewer = {
     isDestroyed: () => false,
     canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
   };
   bindRenderer(viewer, {
+    capabilities: new Set(capabilities),
     draw: fake,
     camera: {
       pose,
@@ -203,6 +218,7 @@ function createGlowTestHarness(
       detectMaxAltitudeM: 8_000,
       detectMaxCount: 8,
       compactDetectIds: true,
+      ...extraPresentation,
     },
   });
   return {
@@ -212,7 +228,13 @@ function createGlowTestHarness(
     setHeight: (h) => {
       currentHeight = h;
     },
-    setPose: ({ lon: nextLon, lat: nextLat, height: nextHeight } = {}) => {
+    setPose: ({
+      lon: nextLon,
+      lat: nextLat,
+      height: nextHeight,
+      pitch: nextPitch,
+    } = {}) => {
+      if (nextPitch !== undefined) currentPitch = nextPitch;
       if (Number.isFinite(nextLon)) currentLon = nextLon;
       if (Number.isFinite(nextLat)) currentLat = nextLat;
       if (Number.isFinite(nextHeight)) currentHeight = nextHeight;
@@ -339,7 +361,7 @@ test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count
   assert.equal(feedChips[2].swatchHollow, true);
   assert.equal(feedChips[2].count, 1);
 
-  // Band 0 (> 3,000 km): all 4 cameras collapse into 1 crisp emerald macro dot (majority = video).
+  // Band 0 (> 3,000 km): all 4 cameras collapse into 1 crisp cyan macro dot (majority = video).
   const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
   const shownMacro = [...iconSet.items.values()].filter(
     (item) => item.show !== false,
@@ -588,4 +610,199 @@ test('glow-dot steady-altitude pan keeps stable world-cell winners and emits zer
     h.upsertBatchSizes.every((n) => n < 20),
     `expected diff-only upsert (< 20 items), saw batches: ${h.upsertBatchSizes}`,
   );
+});
+
+test('atlas glow mode stands metro and street cameras on stems and badges', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  globalThis.Image = class {
+    removeAttribute() {}
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillStyle: '',
+        strokeStyle: '',
+        font: '',
+        strokeRect: () => {},
+        fillRect: () => {},
+        clearRect: () => {},
+        drawImage: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }),
+    }),
+  };
+  t.after(() => {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+    if (prevImage === undefined) delete globalThis.Image;
+    else globalThis.Image = prevImage;
+  });
+  const cameras = [
+    ['cam-v1', 'video', 0],
+    ['cam-s1', 'still', 0.002],
+    ['cam-u1', 'unknown', 0.004],
+  ].map(([id, feedKind, offset]) => ({
+    id,
+    name: id,
+    lat: 37.78 + offset,
+    lon: -122.4 + offset,
+    feedType: 'image',
+    feedKind,
+    groundHeights: { mount: 0 },
+  }));
+  const h = createGlowTestHarness(cameras, {
+    eyeHeightM: 8_500_000,
+    presentation: { atlas: { stems: true, streetBadges: true } },
+  });
+  t.after(() => h.layer.destroy(h.viewer));
+  h.layer.setParams({ showProjection: false });
+  await h.layer.init(h.viewer, { panel: h.panel });
+  await h.layer.enable(h.viewer);
+  const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
+  const shown = () =>
+    [...iconSet.items.values()].filter((item) => item.show !== false);
+
+  // Globe band: the plain rimless glow dot, centred, with no stem.
+  const globe = shown();
+  assert.equal(globe.length, 1);
+  assert.equal(globe[0].image, CCTV_VIDEO_CRISP_ICON);
+  assert.equal(globe[0].anchor, 'center');
+  assert.deepEqual([...globe[0].size], [24, 24]);
+  assert.equal(globe[0].rotationMode, undefined);
+
+  // Oblique metro band: stemmed glow heads, turned along the local
+  // vertical, taller than wide, with a fading gradient stem.
+  h.setPose({ height: 40_000, pitch: (-35 * Math.PI) / 180 });
+  h.layer.refreshHorizonCulling();
+  const metro = shown();
+  assert.equal(metro.length, 3);
+  for (const item of metro) {
+    // Centred on the ground point: the sprite is symmetric about it, so the
+    // axis rotation turns the stem about its foot.
+    assert.equal(item.anchor, 'center');
+    assert.equal(item.rotationMode, 'axis');
+    assert.ok(item.size[1] > item.size[0] * 3);
+    assert.ok(item.image.svg.includes('<linearGradient'));
+    const { x, y, z } = item.alignedAxis;
+    assert.ok(Math.abs(Math.hypot(x, y, z) - 1) < 1e-9);
+  }
+  // The first camera is active: the active badge with focus brackets; the
+  // others stand glow heads in their feed colour on the full stem.
+  const active = metro.find((item) => item.id === 'cam-v1');
+  assert.ok(active.image.svg.includes(`stroke="${ATLAS_ACTIVE_HEX}"`));
+  const still = metro.find((item) => item.id === 'cam-s1');
+  assert.ok(still.image.svg.includes(CCTV_STILL_HEX));
+  assert.ok(still.size[1] > still.size[0] * 4);
+
+  // A steady repeat writes nothing: every field set is reused.
+  const writes = iconSet.writes;
+  h.layer.refreshHorizonCulling();
+  assert.equal(iconSet.writes, writes);
+
+  // Straight down, the metro heads drop their stems and their rotation.
+  h.setPose({ pitch: -Math.PI / 2 });
+  h.layer.refreshHorizonCulling();
+  for (const item of shown()) assert.equal(item.rotationMode, undefined);
+
+  // Street level: dark circular badges with the feed's rim colour and a
+  // camera glyph, on short stems.
+  h.setPose({ height: 1_500, pitch: (-30 * Math.PI) / 180 });
+  h.layer.refreshHorizonCulling();
+  const street = shown();
+  assert.equal(street.length, 3);
+  const rimOf = (id) => street.find((item) => item.id === id).image.svg;
+  assert.ok(rimOf('cam-v1').includes(`stroke="${ATLAS_ACTIVE_HEX}"`));
+  assert.ok(rimOf('cam-s1').includes(`stroke="${CCTV_STILL_HEX}"`));
+  assert.ok(rimOf('cam-u1').includes(`stroke="${CCTV_UNKNOWN_HEX}"`));
+  for (const item of street) {
+    assert.equal(item.rotationMode, 'axis');
+    assert.ok(item.image.svg.includes('<rect'), 'camera glyph');
+  }
+
+  // Inside the badge hysteresis band the badges hold.
+  h.setPose({ height: 2_700 });
+  h.layer.refreshHorizonCulling();
+  assert.ok(shown()[0].image.svg.includes('<rect'));
+  // Well above it, street cameras return to stemmed glow heads.
+  h.setPose({ height: 8_000 });
+  h.layer.refreshHorizonCulling();
+  for (const item of shown().filter((item) => item.id !== 'cam-v1')) {
+    assert.ok(!item.image.svg.includes('<rect'));
+    assert.equal(item.rotationMode, 'axis');
+  }
+});
+
+test('atlas glow mode stays off where icons cannot turn along an axis (WebGL 1)', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  globalThis.Image = class {
+    removeAttribute() {}
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillRect: () => {},
+        strokeRect: () => {},
+        clearRect: () => {},
+        drawImage: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }),
+    }),
+  };
+  t.after(() => {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+    if (prevImage === undefined) delete globalThis.Image;
+    else globalThis.Image = prevImage;
+  });
+  const h = createGlowTestHarness(
+    [
+      {
+        id: 'cam-s1',
+        name: 'cam-s1',
+        lat: 37.78,
+        lon: -122.4,
+        feedType: 'image',
+        feedKind: 'still',
+        groundHeights: { mount: 0 },
+      },
+    ],
+    {
+      eyeHeightM: 1_500,
+      presentation: { atlas: { stems: true, streetBadges: true } },
+      capabilities: [],
+    },
+  );
+  t.after(() => h.layer.destroy(h.viewer));
+  h.layer.setParams({ showProjection: false });
+  h.setPose({ pitch: (-30 * Math.PI) / 180 });
+  await h.layer.init(h.viewer, { panel: h.panel });
+  await h.layer.enable(h.viewer);
+  h.layer.refreshHorizonCulling();
+  const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
+  for (const item of iconSet.items.values()) {
+    assert.equal(item.rotationMode, undefined);
+    assert.notEqual(item.anchor, 'bottom');
+  }
 });

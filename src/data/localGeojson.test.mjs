@@ -225,7 +225,9 @@ test('local infrastructure entries support single-line surface-marker glass over
     id: 'dc-sf-1',
     layerId: 'local-datacenters',
     position,
-    properties: { tags: { name: '360 Spear Street', operator: 'Digital Realty' } },
+    properties: {
+      tags: { name: '360 Spear Street', operator: 'Digital Realty' },
+    },
     priority: 1200,
     accent: '#c9a36a',
     cardStyle: 'glass',
@@ -1940,4 +1942,38 @@ test('globe-LOD re-selects during continuous motion, without ever seeing a moveE
     parked,
     'a parked camera never re-selects',
   );
+});
+
+test('gossamer stems are a finer, fainter solid hairline that still batches', async (t) => {
+  const features = [
+    {
+      type: 'Feature',
+      id: 'dc-1',
+      properties: { name: 'Colossus 2' },
+      geometry: { type: 'Point', coordinates: [-90.03, 34.98] },
+    },
+  ];
+  const env = await createRealLocalLayerHarness({
+    features,
+    layerOptions: {
+      color: '#f2b84b',
+      markerStyle: 'badge',
+      badgeGlyph: 'datacenter',
+      stemStyle: 'gossamer',
+    },
+  });
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  env.fake.setEye(-90.03, 34.98, 25_000);
+  env.moveEnd.raise();
+  env.preRender.raise();
+  const [stem] = env.fake.set('stems').items.values();
+  // Solid, so it settles into the renderer's static line batch.
+  assert.equal(stem.style.kind, 'solid');
+  assert.ok(stem.widthPx < 1.25 && stem.widthPx >= 0.5);
+  assert.ok(stem.style.color[3] < 0.72);
+  const [base, tip] = stem.positions;
+  assert.ok(toLonLatH(tip).height > toLonLatH(base).height);
 });

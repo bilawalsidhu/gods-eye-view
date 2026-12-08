@@ -346,6 +346,14 @@ const FILL_ALPHA = 0.3;
 const FEATURE_LINE_WIDTH_PX = 2;
 const STEM_WIDTH_PX = SPATIAL_STEM_WIDTH_PX;
 const STEM_ALPHA = 0.72;
+/**
+ * A `stemStyle: 'gossamer'` stem: a finer, fainter hairline than the default,
+ * so a badge reads as standing on light rather than on an opaque stick. It
+ * stays a solid line on purpose: only solid lines settle into the renderer's
+ * static batch, and a glow line would cost a material and a command a frame.
+ */
+const GOSSAMER_STEM_WIDTH_PX = 1;
+const GOSSAMER_STEM_ALPHA = 0.5;
 const PIN_SIZE_PX = 8;
 const BLACK = Object.freeze([0, 0, 0, 1]);
 
@@ -689,6 +697,7 @@ export function createLocalGeoJsonLayer(
     cardStyle = null,
     overlayOptions = null,
     stemConfig = null,
+    stemStyle = 'solid',
     globeDotsLimit = 0,
     globeDotColor = null,
     globeDotSizePx = 3.5,
@@ -1153,8 +1162,12 @@ export function createLocalGeoJsonLayer(
       sets.pins.set(
         useBadgeMarkers ? built.records.map(badgeMarkerItem) : pins,
       );
-      if (useBadgeMarkers) {
-        for (const record of built.records) record.stemAlpha = STEM_ALPHA;
+      const gossamer = stemStyle === 'gossamer';
+      for (const record of built.records) {
+        if (gossamer) {
+          record.stemGossamer = true;
+          record.stemAlpha = GOSSAMER_STEM_ALPHA;
+        } else if (useBadgeMarkers) record.stemAlpha = STEM_ALPHA;
       }
       sets.stems.set(built.records.map(stemItem));
       sets.dots.set(useBadgeMarkers ? [] : built.records.map(dotItem));
@@ -2057,7 +2070,7 @@ const badgeMarkerItem = (record) => ({
 const stemItem = (record) => ({
   id: record.id,
   positions: [copy(record.base), copy(record.tip)],
-  widthPx: STEM_WIDTH_PX,
+  widthPx: record.stemGossamer ? GOSSAMER_STEM_WIDTH_PX : STEM_WIDTH_PX,
   mode: '3d',
   style: {
     kind: 'solid',

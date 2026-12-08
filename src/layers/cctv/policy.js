@@ -504,21 +504,29 @@ export const CAMERA_SEEDS = [
 // Visual style constants: renderer colours, [r, g, b, a] in 0..1
 // ---------------------------------------------------------------------------
 
-/** Shared accent tokens for harmonized CCTV luminous glow dots. */
+/**
+ * Shared accent tokens for the glow-dot presentation (`markerMode: 'glow'`):
+ * the glow dots, atlas stems and street badges, the feed filter chips and
+ * the glow summary cards all read them. Live video is a cool luminous cyan,
+ * snapshot stills a soft coral-amber and unverified feeds slate.
+ */
 export const CAMERA_GREEN = '#5dff8f';
-export const CCTV_VIDEO_HEX = '#5dff8f';
-export const CCTV_STILL_HEX = '#7dd3fc';
+export const CCTV_VIDEO_HEX = '#5cc8ff';
+export const CCTV_STILL_HEX = '#ffa07a';
 export const CCTV_UNKNOWN_HEX = '#94a3b8';
 export const CCTV_COUNT_RING_HEX = 'rgba(169, 212, 238, 0.52)';
 export const CCTV_COUNT_TEXT_HEX = 'rgba(205, 232, 244, 0.88)';
 export const COUNT_CAMERA_ICON = cameraIcon(CAMERA_GREEN);
-export const COMPACT_COUNT_CAMERA_ICON = cameraIcon(CCTV_STILL_HEX);
+/** The classic marker mode's sky-ice still tone, kept apart from the glow tokens. */
+const CLASSIC_STILL_HEX = '#7dd3fc';
+export const COMPACT_COUNT_CAMERA_ICON = cameraIcon(CLASSIC_STILL_HEX);
 
 /**
  * Baked rimless WebGL luminous glow sprites for zero-numeral CCTV rendering
  * (48x48 drawn at 24 px, zero dark border):
- * - Video (Bands 1-2): #5dff8f emerald core (r=5.8) + 3-stop luminous halo (r=17.5) + subtle white pip (r=2.0)
- * - Still (Bands 1-2): #7dd3fc sky-ice core (r=5.8) + 3-stop luminous halo (r=17.5), no pip
+ * - Video (Bands 1-2): #5cc8ff cyan core (r=5.8) + 3-stop luminous halo
+ *   (r=17.5) + subtle white pip (r=2.0)
+ * - Still (Bands 1-2): #ffa07a coral-amber core (r=5.8) + 3-stop luminous halo (r=17.5), no pip
  * - Unknown: #94a3b8 rimless hollow ring (r=5.5, stroke=2.0, alpha=0.85)
  * - Macro (Band 0 > 3,000 km): delicate rimless glow dot (r=4.4, halo r=13.5, 0.50 -> 0.18 -> 0)
  */
@@ -615,11 +623,11 @@ export function resolveGlowAltitudeBand(eyeHeightM, previousBand = -1) {
   return 3;
 }
 
-export const IDLE_CAMERA_COLOR = hexColor(CCTV_STILL_HEX, 0.92);
+export const IDLE_CAMERA_COLOR = hexColor(CLASSIC_STILL_HEX, 0.92);
 
 export const ACTIVE_CAMERA_COLOR = hexColor('#ffd97a', 0.95);
 
-export const LIVE_CAMERA_COLOR = hexColor(CCTV_VIDEO_HEX, 0.92);
+export const LIVE_CAMERA_COLOR = hexColor(CAMERA_GREEN, 0.92);
 
 export const UNKNOWN_CAMERA_COLOR = hexColor(CCTV_UNKNOWN_HEX, 0.85);
 

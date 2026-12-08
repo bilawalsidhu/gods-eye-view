@@ -35,6 +35,7 @@ import {
   createAlprMarkerSet,
 } from './markerState.js';
 import { stableSampleHash } from '../../data/detectionCohort.js';
+import { atlasPosePitch, atlasStemVariant } from '../../data/atlasMarkers.js';
 import { t, tn, msg } from '../../i18n/index.js';
 
 const COMPASS_8 = Object.freeze(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']);
@@ -59,7 +60,11 @@ let instances = 0;
  * removeEntityContextsForLayer(layerId, { retainIds: Set<string> }), preserving
  * retained selection without dispatching a new selection event.
  */
-export function createAlprCamerasLayer({ source, services } = {}) {
+export function createAlprCamerasLayer({
+  source,
+  services,
+  presentation = null,
+} = {}) {
   if (typeof source?.fetch !== 'function')
     throw new TypeError('ALPR requires a camera source');
   const { governorRequestRender } = services.render;
@@ -77,7 +82,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     services,
     viewer: null,
     /** The camera markers, drawn as one icon set. */
-    markers: createAlprMarkerSet(),
+    markers: createAlprMarkerSet({ atlas: presentation?.atlas ?? null }),
     /** The source's credit while the layer is on: its Off. */
     creditOff: null,
     enabled: false,
@@ -209,6 +214,24 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     return Boolean(
       (state.retryAt > now && state.retryTimer) || state.holdUntil > now,
     );
+  }
+
+  /** The atlas stem variant last drawn (null before the first view). */
+  let stemVariant = null;
+  /**
+   * Stand atlas markers on stems in oblique views and draw them flat in
+   * straight-down and orbital ones, on camera settle only: a change redraws
+   * every marker once, an unchanged view writes nothing.
+   */
+  function restem() {
+    if (!state.enabled || !state.viewer) return;
+    const pose = cameraOf(state.viewer).pose();
+    stemVariant = atlasStemVariant(
+      pose?.height,
+      atlasPosePitch(pose),
+      stemVariant,
+    );
+    if (state.markers.setStemmed(stemVariant !== 'none')) state.markers.flush();
   }
 
   function scheduleLoad() {
@@ -421,7 +444,13 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         }),
         { gpuLod: drawCapabilitiesOf(viewer).has('iconTrueSize') },
       );
-      state.moveEndRemove = cameraOf(viewer).on('moveEnd', scheduleLoad);
+      const onMoveEnd = state.markers.atlas
+        ? () => {
+            restem();
+            scheduleLoad();
+          }
+        : scheduleLoad;
+      state.moveEndRemove = cameraOf(viewer).on('moveEnd', onMoveEnd);
       state.postRenderRemove =
         findFrame(viewer)?.on('postRender', () => updateSelectedAnchor()) ??
         null;
@@ -439,6 +468,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         (id) => state.recordById.has(id) || cityMarkers.cityOf(id) !== null,
       );
       state.markers.icons.show = true;
+      if (state.markers.atlas) restem();
       if (typeof source.coverage === 'function')
         cityMarkers.attach(state.viewer);
       // DataLayerManager calls update() right after enable(); it owns the first fetch.
