@@ -10,6 +10,7 @@ import * as Cesium from 'cesium';
 import { STATION_FLOOR_MAX_REFUSALS, VESSEL_LIFT_M } from './policy.js';
 import { headlessCamera } from '../../render/cesium/cameraGoldens.js';
 import { createCesiumCamera } from '../../render/cesium/camera.js';
+import { nonVesselSprite } from '../../data/vesselSprites.js';
 
 /** The real ground-floor service over a terrain whose heights the test sets. */
 function scriptedGround() {
@@ -216,6 +217,102 @@ test('an airborne SAR aircraft is drawn and found at its reported altitude', asy
     rows: [{ ...rows[0], altitude: undefined, altitude_source: undefined }],
   });
   assert.equal(bare[0].altitudeDatum, 'sea-surface');
+});
+
+test('a non-standard MMSI SAR aircraft or helicopter lifts over land and renders an aircraft sprite without a ship hull', async () => {
+  const ground = scriptedGround();
+  ground.set(54.5, 10.2, 120);
+  ground.set(54.6, 10.2, 120);
+  ground.set(54.7, 10.2, 120);
+  const { layer, icons } = await setupVesselLayer(
+    [
+      observation('31937', {
+        name: 'SAR 31937',
+        type: 'SAR Aircraft',
+        latitude: 54.5,
+        longitude: 10.2,
+        speedMps: 60,
+        lengthM: 20,
+      }),
+      observation('31938', {
+        name: 'RESCUE HELI',
+        type: 'SAR Helicopter',
+        latitude: 54.6,
+        longitude: 10.2,
+        speedMps: 45,
+        altitudeM: 350,
+        altitudeDatum: 'gnss',
+      }),
+      observation('31939', {
+        name: 'SAR MSG9',
+        type: '',
+        latitude: 54.7,
+        longitude: 10.2,
+        speedMps: 50,
+        altitudeM: 420,
+        altitudeDatum: 'gnss',
+      }),
+    ],
+    { groundFloor: ground.groundFloor },
+  );
+  // SAR 31937 (no altitude reported): lifted onto drawn ground over land,
+  // drawn as the turboprop glyph, not a ship hull, and turned with course.
+  near(
+    heightOf(icons.item('31937').pos),
+    120 + VESSEL_LIFT_M,
+    'SAR 31937 over land',
+  );
+  assert.equal(icons.item('31937').image, nonVesselSprite('aircraft'));
+  assert.equal(icons.item('31937').rotationMode, 'course');
+  assert.equal(icons.item('31937').trueSizeM, undefined);
+  assert.equal(
+    layer.testing.parts.rendering.isAirborneMark(
+      layer.testing.vesselState.state.records.byId.get('31937'),
+    ),
+    true,
+  );
+  // Helicopter type uses the helicopter glyph and flies at its altitudeM.
+  near(heightOf(icons.item('31938').pos), 350, 'SAR helicopter altitude');
+  assert.equal(
+    icons.item('31938').image,
+    nonVesselSprite('aircraft', 'SAR Helicopter'),
+  );
+  // Message 9 altitudeM fallback classifies untyped non-standard MMSI as aircraft.
+  near(heightOf(icons.item('31939').pos), 420, 'Message 9 altitudeM fallback');
+  assert.equal(icons.item('31939').image, nonVesselSprite('aircraft'));
+  // Cached classification invalidates when altitudeM arrives on a later refresh.
+  const { layer: refreshedLayer, icons: refreshedIcons, refresh } =
+    await setupVesselLayer(
+      [observation('31940', { name: 'SAR LATE', type: '', latitude: 54.5 })],
+      { groundFloor: ground.groundFloor },
+    );
+  assert.equal(
+    refreshedLayer.testing.parts.rendering.isAirborneMark(
+      refreshedLayer.testing.vesselState.state.records.byId.get('31940'),
+    ),
+    false,
+  );
+  await refresh(
+    [
+      observation('31940', {
+        name: 'SAR LATE',
+        type: '',
+        latitude: 54.5,
+        altitudeM: 380,
+        altitudeDatum: 'gnss',
+        observedAtMs: 600,
+      }),
+    ],
+    600,
+  );
+  assert.equal(
+    refreshedLayer.testing.parts.rendering.isAirborneMark(
+      refreshedLayer.testing.vesselState.state.records.byId.get('31940'),
+    ),
+    true,
+  );
+  near(heightOf(refreshedIcons.item('31940').pos), 380, 'refreshed altitudeM');
+  assert.equal(refreshedIcons.item('31940').image, nonVesselSprite('aircraft'));
 });
 
 /** The heights (metres) of the drawn trail's vertices. */

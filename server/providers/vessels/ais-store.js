@@ -177,7 +177,7 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
     _updatedAt: Date.now(),
     _worldwide: worldwide,
   };
-  row._kind = nonVesselKind(row);
+  row._kind = rowKind(row);
   _aisStreamVessels.set(mmsi, row);
   keepStationsCapped(mmsi, row);
 
@@ -335,9 +335,21 @@ function mergeAisStaticIntoLiveVessel(mmsi, staticData) {
   if (staticData.imo) existing.imo = staticData.imo;
   if (staticData.length) existing.length = staticData.length;
   if (staticData.beam) existing.beam = staticData.beam;
-  // A row's _kind is its nonVesselKind, kept with its type and destination.
-  existing._kind = nonVesselKind(existing);
+  // A row's _kind is its nonVesselKind, kept with its type, destination and altitude.
+  existing._kind = rowKind(existing);
   keepStationsCapped(mmsi, existing);
+}
+
+/** Non-vessel kind of a stored AISStream row (`altitude` maps to `altitudeM`). */
+function rowKind(row) {
+  return nonVesselKind({
+    type: row.type,
+    typeBroad: row.typeBroad,
+    mmsi: row.mmsi,
+    destination: row.destination,
+    virtual: row.virtual,
+    altitudeM: row.altitude,
+  });
 }
 
 /**

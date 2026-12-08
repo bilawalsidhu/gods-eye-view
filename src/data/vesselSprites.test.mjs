@@ -125,6 +125,18 @@ test('a station, a SAR aircraft and a distress beacon have their own marks and c
     nonVesselSprite('aircraft'),
     aircraftIcon('turboprop', VESSEL_SPRITE_PX),
   );
+  assert.equal(
+    nonVesselSprite('aircraft', 'SAR Aircraft'),
+    aircraftIcon('turboprop', VESSEL_SPRITE_PX),
+  );
+  assert.equal(
+    nonVesselSprite('aircraft', 'SAR Helicopter'),
+    aircraftIcon('helicopter', VESSEL_SPRITE_PX),
+  );
+  assert.equal(
+    nonVesselSprite('aircraft', 'SAR Rotorcraft'),
+    aircraftIcon('helicopter', VESSEL_SPRITE_PX),
+  );
   assert.equal(nonVesselSprite('aid'), aidSprite());
   for (const kind of ['station', 'aircraft'])
     assert.ok(

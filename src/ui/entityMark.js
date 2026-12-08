@@ -61,6 +61,7 @@ export function markKind(layerId, source) {
       mmsi: subject.mmsi,
       destination: subject.destination,
       virtual: subject.virtual,
+      altitudeM: subject.altitudeM,
     });
     return mark ?? vesselKind(type);
   }

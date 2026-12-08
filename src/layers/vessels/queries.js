@@ -480,6 +480,9 @@ export function createQueries({
       beam: num(record?.beam),
       destination: text(record?.destination),
       virtual: record?.virtual === true,
+      ...(num(record?.altitudeM) !== null && {
+        altitudeM: num(record?.altitudeM),
+      }),
       navStatus: null,
     };
   }

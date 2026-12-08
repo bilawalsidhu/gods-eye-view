@@ -283,7 +283,10 @@ export function vesselSprite(kind: string): string;
 /** The buoy sprite of an aid to navigation, as an SVG data URI. */
 export function aidSprite(): string;
 /** The sprite of what is not a vessel, by its {@link NonVesselKind}. */
-export function nonVesselSprite(kind: NonVesselKind | string): string;
+export function nonVesselSprite(
+  kind: NonVesselKind | string,
+  type?: string | null,
+): string;
 
 export const VESSEL_KINDS: readonly string[];
 export const VESSEL_KIND_STYLES: Readonly<
@@ -296,6 +299,7 @@ export interface VesselIdentity {
   mmsi?: string | number | null;
   destination?: string | null;
   virtual?: boolean;
+  altitudeM?: number | null;
 }
 /** What a vessel record is when it is not a vessel. */
 export type NonVesselKind =

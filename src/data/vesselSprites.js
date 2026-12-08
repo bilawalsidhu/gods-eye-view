@@ -75,17 +75,28 @@ export function aidSprite() {
   return sprite('aid', BUOY);
 }
 
+/** Words on an aircraft record's type that name a rotorcraft. */
+const HELICOPTER_TYPE_TEXT = /\b(helicopters?|rotorcraft)\b/i;
+
 /**
  * The sprite of a record that is not a vessel (`nonVesselKind` in
  * vesselTypes.js): a station is the ground-station mast of aircraftIcons.js,
- * drawn upright; a search-and-rescue aircraft is its turboprop, turned with
+ * drawn upright; a search-and-rescue aircraft is its helicopter glyph when
+ * `type` names a helicopter or rotorcraft, else its turboprop, turned with
  * its course; an aid to navigation, a platform and a distress beacon are
  * the aids' buoy, upright (the layer tints a beacon's red).
  * @param {string} kind `aid`, `station`, `platform`, `aircraft` or `beacon`.
+ * @param {string|null} [type] Optional AIS type text to distinguish rotorcraft.
  * @returns {string} SVG data URI.
  */
-export function nonVesselSprite(kind) {
+export function nonVesselSprite(kind, type = null) {
   if (kind === 'station') return aircraftIcon('station', VESSEL_SPRITE_PX);
-  if (kind === 'aircraft') return aircraftIcon('turboprop', VESSEL_SPRITE_PX);
+  if (kind === 'aircraft')
+    return aircraftIcon(
+      typeof type === 'string' && HELICOPTER_TYPE_TEXT.test(type)
+        ? 'helicopter'
+        : 'turboprop',
+      VESSEL_SPRITE_PX,
+    );
   return aidSprite();
 }

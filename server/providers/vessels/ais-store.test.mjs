@@ -883,6 +883,38 @@ test('a SAR aircraft report keeps its altitude and what gave it', (t) => {
   assert.equal('altitude' in rowFor('211000099'), false);
 });
 
+test('a Message 9 SAR aircraft with a non-standard MMSI and altitude is excluded from vessel counts and prioritized as safety', async (t) => {
+  useClock(t);
+  const own = await import('./ais-store.js?sar-nonstandard-mmsi');
+  const ingestWorldwide = (messageType, mmsi, body) =>
+    own.ingestAisStreamEnvelope(
+      {
+        MessageType: messageType,
+        Message: { [messageType]: { UserID: Number(mmsi), ...body } },
+        MetaData: {
+          MMSI: Number(mmsi),
+          latitude: 53.4,
+          longitude: 6.2,
+          time_utc: new Date(now).toISOString(),
+        },
+      },
+      true,
+    );
+  now += 1;
+  ingestWorldwide('PositionReport', '211000001', { Sog: 10, Cog: 90 });
+  now += 1;
+  ingestWorldwide('StandardSearchAndRescueAircraftReport', '31937', {
+    Sog: 120,
+    Cog: 90,
+    Altitude: 450,
+    AltFromBaro: false,
+  });
+  assert.equal(own.aisStreamVesselCount()?.count, 1);
+  // Prioritized ahead of regular ships in the safety run.
+  const rows = own.aisStreamRows(10);
+  assert.equal(rows[0].mmsi, '31937');
+});
+
 test('a full cache gives up the row heard longest ago, station or ship', async (t) => {
   useClock(t);
   const own = await import('./ais-store.js?station-full');
