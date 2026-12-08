@@ -285,3 +285,52 @@ test('a KML file mixing a headed hot-spot pin with a headed plain pin mounts on 
     assert.equal(icons[0].length, 2);
   }
 });
+
+test('a KML file with more distinct icons than the GPU atlas holds and one headed pin mounts as billboards', async () => {
+  const [
+    { Window },
+    Cesium,
+    { createCesiumDraw },
+    { readKmlFeatures },
+    { fakeDrawScene },
+    { MAX_ICON_SLOTS },
+  ] = await Promise.all([
+    import('happy-dom'),
+    import('cesium'),
+    import('../render/cesium/draw.js'),
+    import('./geoImportFeatures.js'),
+    import('../testSupport/fakeDrawScene.mjs'),
+    import('./iconAtlas.js'),
+  ]);
+  const { DOMParser } = new Window();
+  const count = MAX_ICON_SLOTS + 1;
+  const placemarks = Array.from(
+    { length: count },
+    (_, i) =>
+      '<Placemark><Style><IconStyle>' +
+      (i === 0 ? '<heading>90</heading>' : '') +
+      `<Icon><href>https://example.test/pin-${i}.gif</href></Icon>` +
+      `</IconStyle></Style><Point><coordinates>${i * 0.01},2,0</coordinates></Point></Placemark>`,
+  ).join('');
+  const doc = new DOMParser().parseFromString(
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+      `<kml xmlns="http://www.opengis.net/kml/2.2"><Document>${placemarks}</Document></kml>`,
+    'application/xml',
+  );
+  const { features } = readKmlFeatures(doc);
+  assert.equal(features.length, count);
+  const scene = fakeDrawScene();
+  const { port } = createCesiumDraw({
+    scene,
+    report: (error) => assert.fail(error),
+  });
+  const viewer = {};
+  bindFakeGroundRenderer(viewer, { draw: port });
+  const drawing = createImportedDrawing(viewer, features);
+  assert.doesNotThrow(() => drawing.mount());
+  const icons = scene.added.filter(
+    (host) => host instanceof Cesium.BillboardCollection,
+  );
+  assert.equal(icons.length, 1, 'the headed pin keeps the set on billboards');
+  assert.equal(icons[0].length, count);
+});

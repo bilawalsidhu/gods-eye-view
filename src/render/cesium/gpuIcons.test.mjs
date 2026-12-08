@@ -878,6 +878,25 @@ test('an icon set refuses, changing nothing, images the shared atlas has no room
   assert.equal(rows(part, 'gpu:atlas-room').set.count, 1);
 });
 
+test('an axis-turned icon among more images than the atlas holds keeps its set on billboards', () => {
+  const { scene, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:optional-room' });
+  // The GPU set is only preferred here (one axis-turned icon): its images
+  // would overflow the shared atlas, so the set stays billboards, whole.
+  const many = Array.from({ length: MAX_ICON_SLOTS + 1 }, (_, i) =>
+    icon(`o${i}`, {
+      image: `optional-room-${i}.png`,
+      ...(i === 0
+        ? { rotationMode: 'axis', alignedAxis: { x: 0, y: 0, z: 1 } }
+        : {}),
+    }),
+  );
+  assert.doesNotThrow(() => set.set(many));
+  assert.ok(scene.added[0] instanceof Cesium.BillboardCollection);
+  assert.equal(set.size(), MAX_ICON_SLOTS + 1);
+  set.dispose();
+});
+
 test('focus fades a billboard icon as it fades a GPU one', () => {
   const { scene, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:focus-billboard' });
