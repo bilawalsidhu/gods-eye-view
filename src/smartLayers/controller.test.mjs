@@ -14,6 +14,7 @@ import {
   RETIRE_DISSOLVE_MS,
   createSmartLayersController,
 } from './controller.js';
+import { SMART_LAYERS_SESSION_OFF_KEY } from './sessionChoices.js';
 import {
   LAYER_POLICY,
   LONG_DWELL_MS,
@@ -206,6 +207,7 @@ function memoryStorage(initial = {}) {
   return {
     getItem: (k) => (map.has(k) ? map.get(k) : null),
     setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
     map,
   };
 }
@@ -6640,61 +6642,106 @@ test('a first-run mission re-arm settles the view without releasing the layers t
   ctrl.destroy();
 });
 
-test('a reload keeps the start layer the address restored off off, without locking feeds it merely omitted', async () => {
+test('a reload keeps only the layer this tab switched off off, without freezing the feeds its passive restore omits', async () => {
+  const tab = memoryStorage();
+  const startLayerIds = ['flights', 'ais-live-vessels'];
+
+  // The document before the reload, at country band: Smart Layers brings its
+  // own feeds on, and the listener switches Military Flights off.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 3_500_000 });
+    const fm = fakeManager({ enabled: startLayerIds });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      sessionStorage: tab,
+      startLayerIds,
+    });
+    await advance(SETTLE_MS);
+    assert.equal(
+      fm.manager.isEnabled('military'),
+      true,
+      'Smart Layers must own the military feed before the listener can switch it',
+    );
+    await fm.manager.setEnabled('military', false, { origin: 'user' });
+    await advance(10);
+    assert.deepEqual(
+      JSON.parse(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY)),
+      ['military'],
+      'the tab’s own switch must be recorded for the reload',
+    );
+
+    // Switching it back on is not a switch to carry over.
+    await fm.manager.setEnabled('military', true, { origin: 'user' });
+    await advance(10);
+    assert.equal(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY), null);
+    await fm.manager.setEnabled('military', false, { origin: 'user' });
+    await advance(10);
+    ctrl.destroy();
+  }
+
+  // The reload, at the same camera and with the address’s empty layer payload
+  // restoring every registered layer off through the passive restore origin.
   const { timers, advance } = fakeTimers();
-  const fc = fakeCamera({ ...BOSTON, height: 23_000_000 });
+  const fc = fakeCamera({ ...BOSTON, height: 3_500_000 });
   const fm = fakeManager({
-    enabled: ['flights', 'ais-live-vessels'],
+    enabled: [...startLayerIds, 'military'],
   });
   const ctrl = createSmartLayersController({
     manager: fm.manager,
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    startLayerIds: ['flights', 'ais-live-vessels'],
+    sessionStorage: tab,
+    startLayerIds,
   });
+  assert.deepEqual(
+    ctrl.getState().sessionLockedOff,
+    ['military'],
+    'only the layer this tab switched off may be locked off',
+  );
+  for (const id of [...startLayerIds, 'military']) {
+    await fm.manager.setEnabled(id, false, {
+      origin: LAYER_RESTORE_ORIGINS.share,
+    });
+  }
 
-  // The reload's own layer payload arrives before the first settle and names
-  // only ais; every other registered layer is restored off through the passive
-  // restore origin, as src/ui/shareRestoration.js does on start-up.
-  await fm.manager.setEnabled('flights', false, {
-    origin: LAYER_RESTORE_ORIGINS.share,
-  });
-  await fm.manager.setEnabled('earthquakes', false, {
-    origin: LAYER_RESTORE_ORIGINS.share,
-  });
-
-  // The start settle must not adopt and switch the restored-off start layer
-  // back on, and neither may the mission re-arm.
+  // The start settle brings the mission’s feeds back, including the configured
+  // start layers the restore merely omitted, and leaves the switched one off.
   await advance(SETTLE_MS);
   assert.equal(
     fm.manager.isEnabled('flights'),
+    true,
+    'the passive restore must not freeze a start layer the listener never switched off',
+  );
+  assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+  assert.equal(
+    fm.manager.isEnabled('military'),
     false,
-    'the load’s first settle revived a layer the address restored off',
+    'the reload revived a layer this tab switched off',
   );
   ctrl.notifyMissionRearm();
   await advance(10);
   assert.equal(
-    fm.manager.isEnabled('flights'),
+    fm.manager.isEnabled('military'),
     false,
-    'the re-arm revived a layer the address restored off',
+    'the re-arm revived a layer this tab switched off',
   );
-  assert.equal(
-    fm.manager.isEnabled('ais-live-vessels'),
-    true,
-    'the re-arm still settles the restored view’s band',
-  );
+  assert.equal(fm.manager.isEnabled('flights'), true);
 
-  // A layer the address merely omitted was never on in this load, so it is not
-  // a switch: Smart Layers still brings its own feed on at the band that wants
-  // it. Locking every restored-off id would freeze the feeds the mission is
-  // supposed to bring back.
-  fc.moveTo({ height: 3_500_000 });
+  // A Full Reset discards the tab’s switch, including the record a later
+  // reload would read.
+  ctrl.notifyGlobeReset();
   await advance(SETTLE_MS);
+  assert.deepEqual(ctrl.getState().sessionLockedOff, []);
+  assert.equal(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY), null);
   assert.equal(
-    fm.manager.isEnabled('earthquakes'),
+    fm.manager.isEnabled('military'),
     true,
-    'an omitted feed must stay free for Smart Layers',
+    'the reset must settle the band afresh',
   );
   ctrl.destroy();
 });

@@ -29,6 +29,10 @@ import {
   readSmartLayersEnabled,
   writeSmartLayersEnabled,
 } from './preference.js';
+import {
+  readSessionOffChoices,
+  writeSessionOffChoices,
+} from './sessionChoices.js';
 
 /** Matches `MOVE_END_WAIT_MS` in `render/camera/events.js`: `moveEnd` fires 500 ms after motion stops. */
 const MOVE_END_WAIT_MS = 500;
@@ -105,6 +109,7 @@ function orderByPriority(layerIds, bandIndex) {
  * @param {object|null} [ports.clock] WorldClock port (`isLive`, `now`, `wallNow`, `subscribe`).
  * @param {object} [ports.timers] `{ setTimeout, clearTimeout, now }`.
  * @param {Pick<Storage, 'getItem'|'setItem'>|null} [ports.storage]
+ * @param {Pick<Storage, 'getItem'|'setItem'>|null} [ports.sessionStorage] Per-tab record of switched-off layers.
  * @param {() => boolean} [ports.paused]
  * @param {() => (string|Iterable<string>|null)} [ports.selectionLayerId]
  * @param {() => ('desktop'|'constrained')} [ports.profile]
@@ -122,6 +127,7 @@ export function createSmartLayersController({
   clock = null,
   timers = defaultTimers(),
   storage = undefined,
+  sessionStorage = undefined,
   paused = () => false,
   selectionLayerId = () => null,
   profile = () => profileOf(),
@@ -144,7 +150,13 @@ export function createSmartLayersController({
   let pendingResumeAutoIds = new Set();
   const startupOwnedIds = new Set();
   const sessionLockedOn = new Set();
-  const sessionLockedOff = new Set();
+  // A reload keeps the layers this tab's listener switched off. The passive
+  // restore cannot tell their switch from a layer the address merely omits,
+  // so the switch is recorded for the tab and read back here; only this set's
+  // members are ever locked off, never every configured start layer.
+  const sessionLockedOff = new Set(readSessionOffChoices(sessionStorage));
+  const persistSessionOffChoices = () =>
+    writeSessionOffChoices(sessionLockedOff, sessionStorage);
 
   // Confirmed hydrations (settled enabled) vs epoch-keyed in-flight reservations.
   const hydratedIds = new Set();
@@ -811,30 +823,6 @@ export function createSmartLayersController({
     }
     enforceDisjoint();
     return changed;
-  };
-
-  /**
-   * A reload's own address payload restores layers passively, so the fresh
-   * controller never saw the listener's switch behind an OFF. A configured
-   * start layer is the one this load's first settle would adopt and switch back
-   * on, so lock it off where the restore lands, before that settle runs. Layers
-   * the address merely omits were never on in this load and are not a switch:
-   * they stay free for Smart Layers to bring on at their band. Only the load's
-   * first restore is in scope (`starting`); a share opened later owns its own
-   * layer state and a tab-history Back step re-enables rather than disables.
-   * @returns {boolean} Whether this call added the lock.
-   */
-  const lockRestoredStartLayerOff = (layerId, origin) => {
-    if (phase !== 'starting' || !configuredStartLayers.has(layerId))
-      return false;
-    if (
-      origin !== LAYER_RESTORE_ORIGINS.share &&
-      origin !== LAYER_RESTORE_ORIGINS.local
-    )
-      return false;
-    if (sessionLockedOff.has(layerId)) return false;
-    sessionLockedOff.add(layerId);
-    return true;
   };
 
   const adoptLayers = (candidateIds, { markStartup = false } = {}) => {
@@ -2624,6 +2612,7 @@ export function createSmartLayersController({
       }
       pendingHydrationEpochs.delete(layerId);
     }
+    persistSessionOffChoices();
     if (layerId === 'cctv') {
       probedCctvPendingReconcile = false;
       if (probe) invalidateProbe();
@@ -2670,7 +2659,6 @@ export function createSmartLayersController({
         // Non-explicit origin other than 'smart'.
         cancelDissolve(layerId, { restoreFull: true });
         if (enabled === false) {
-          const restoredOff = lockRestoredStartLayerOff(layerId, origin);
           syncPause({ pausingOffLayerId: layerId });
           cancelEnable(layerId);
           pendingHydrationEpochs.delete(layerId);
@@ -2703,7 +2691,7 @@ export function createSmartLayersController({
             }
           }
           if (probe && layerId === 'cctv') invalidateProbe();
-          if (autoActiveIds.delete(layerId) || restoredOff) emitChange();
+          if (autoActiveIds.delete(layerId)) emitChange();
         } else if (enabled === true) {
           syncPause({ pausingOnLayerId: layerId });
           // Any newer ON request (scene, programmatic, share, etc.) supersedes
@@ -2962,17 +2950,13 @@ export function createSmartLayersController({
             change.enabled === false &&
             change.origin !== SMART_LAYER_ORIGIN
           ) {
-            const restoredOff = lockRestoredStartLayerOff(
-              change.layerId,
-              change.origin,
-            );
             pendingHydrationEpochs.delete(change.layerId);
             const removedAuto = autoActiveIds.delete(change.layerId);
             const removedLockOn =
               change.origin === LAYER_RESTORE_ORIGINS.share &&
               !isLayerEnabledOrEnabling(change.layerId) &&
               sessionLockedOn.delete(change.layerId);
-            if (removedAuto || removedLockOn || restoredOff) emitChange();
+            if (removedAuto || removedLockOn) emitChange();
           }
           if (probe && change.layerId === 'cctv') finalizeProbe(probe);
           syncPause();
@@ -3114,9 +3098,10 @@ export function createSmartLayersController({
   /**
    * The one settle behind both external settle requests, so the Full Reset and
    * the first-run re-arm cannot drift apart. `releaseSessionChoices` is the
-   * whole difference: a Full Reset discards this tab's OFF switches, failure
-   * cooldowns and the stale band, while a re-arm settles the view the
-   * controller is looking at and keeps them. Neither moves the camera.
+   * whole difference: a Full Reset discards this tab's OFF switches (including
+   * the record a reload reads back), failure cooldowns and the stale band,
+   * while a re-arm settles the view the controller is looking at and keeps
+   * them. Neither moves the camera.
    */
   const settleAfterRequest = ({ releaseSessionChoices }) => {
     if (destroyed) return;
@@ -3127,6 +3112,7 @@ export function createSmartLayersController({
     if (releaseSessionChoices) {
       sessionLockedOff.clear();
       cooldown.clear();
+      persistSessionOffChoices();
     }
     band = null;
     generation += 1;
@@ -3248,6 +3234,7 @@ export function createSmartLayersController({
         startupOwnedIds.delete(layerId);
         sessionLockedOff.delete(layerId);
         sessionLockedOn.add(layerId);
+        persistSessionOffChoices();
         emitHostEvent({
           name: 'smart_layers.layer_locked',
           layerId,
@@ -3358,10 +3345,12 @@ export function createSmartLayersController({
             abortedEnableIds.delete(id);
             sessionLockedOn.delete(id);
             sessionLockedOff.add(id);
+            persistSessionOffChoices();
           } else if (!superseded && !sessionLockedOn.has(id)) {
             // Refused/failed disable: undo the optimistic explicit lock so a
             // still-visible layer stays AUTO-managed rather than stranded.
             sessionLockedOff.delete(id);
+            persistSessionOffChoices();
             if (smartEnabled && !isPaused() && isLayerEnabledOrEnabling(id)) {
               autoActiveIds.add(id);
               if (wasStartupOwned) startupOwnedIds.add(id);
@@ -3414,6 +3403,7 @@ export function createSmartLayersController({
             autoActiveIds.delete(id);
             startupOwnedIds.delete(id);
             sessionLockedOff.delete(id);
+            persistSessionOffChoices();
             sessionLockedOn.add(id);
             hydratedIds.add(id);
           } else if (
@@ -3499,9 +3489,8 @@ export function createSmartLayersController({
     /**
      * A first-run mission re-arm asks for the settle a globe reset asks for,
      * but it is not a reset: it settles the view the visitor is looking at and
-     * leaves every switch this tab made alone, including a start layer the
-     * reload's own restore locked off before the first settle. Only a Full
-     * Reset releases those choices.
+     * leaves every switch this tab made alone, including the layer the reload's
+     * own record kept off. Only a Full Reset releases those choices.
      */
     notifyMissionRearm() {
       settleAfterRequest({ releaseSessionChoices: false });
@@ -3761,6 +3750,7 @@ export function createSmartLayersController({
             if (!touchedOn.has(id)) sessionLockedOff.add(id);
           }
           for (const id of touchedOff) sessionLockedOff.add(id);
+          persistSessionOffChoices();
 
           const nextSmartEnabled = session.userToggledSmartSwitch
             ? smartEnabled
