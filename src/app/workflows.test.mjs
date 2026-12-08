@@ -610,14 +610,25 @@ test('Image on a past pass shows that satellite’s day over the run’s own pla
 });
 
 test('a run opened from the list frames its place by its workflow: the area, the district, the orbit', () => {
-  const box = { kind: 'scene', bounds: { west: 4, south: 51, east: 5, north: 52 } };
+  const box = {
+    kind: 'scene',
+    bounds: { west: 4, south: 51, east: 5, north: 52 },
+  };
   const record = (scope, params = {}) => ({ resolvedInput: { scope, params } });
   const place = runFrame('place', record(box));
   assert.equal(place.lat, 51.5);
   assert.equal(place.lon, 4.5);
   // About 111 km tall: the camera stands back enough to see all of it.
-  assert.ok(place.rangeM > 150_000 && place.rangeM < 400_000, String(place.rangeM));
-  const point = { kind: 'entity', layer: 'cctv', id: 'c1', position: { lat: 30.27, lon: -97.74 } };
+  assert.ok(
+    place.rangeM > 150_000 && place.rangeM < 400_000,
+    String(place.rangeM),
+  );
+  const point = {
+    kind: 'entity',
+    layer: 'cctv',
+    id: 'c1',
+    position: { lat: 30.27, lon: -97.74 },
+  };
   const district = runFrame('district', record(point, { radiusKm: 2 }));
   assert.deepEqual([district.lat, district.lon], [30.27, -97.74]);
   assert.equal(district.rangeM, 6000);
@@ -626,7 +637,13 @@ test('a run opened from the list frames its place by its workflow: the area, the
   assert.equal(runFrame('none', record(box)), null);
   assert.equal(runFrame(undefined, record(box)), null);
   // Over ±180°: the centre is in the middle of the narrow box.
-  const across = runFrame('place', record({ kind: 'scene', bounds: { west: 179, south: 0, east: -179, north: 1 } }));
+  const across = runFrame(
+    'place',
+    record({
+      kind: 'scene',
+      bounds: { west: 179, south: 0, east: -179, north: 1 },
+    }),
+  );
   assert.equal(Math.abs(across.lon), 180);
 });
 
@@ -641,8 +658,14 @@ test('a drawn shape renamed on the board renames its runs’ place', async (t) =
     },
   };
   const { workflows } = installed(t, { annotations });
-  const scope = workflows.scopes().find((option) => option.key === 'drawn').scope;
-  const run = workflows.runs.start({ workflowId: 'live_cameras', params: {}, scope });
+  const scope = workflows
+    .scopes()
+    .find((option) => option.key === 'drawn').scope;
+  const run = workflows.runs.start({
+    workflowId: 'live_cameras',
+    params: {},
+    scope,
+  });
   assert.equal(workflows.runs.get(run.runId).placeName, 'Depot');
   marks = [area({ name: 'Harbour' })];
   for (const fn of listeners) fn();

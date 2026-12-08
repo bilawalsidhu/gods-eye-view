@@ -2,7 +2,6 @@ import { defineStore } from 'pinia';
 import { msg } from '../../i18n/index.js';
 import { markRaw, reactive, ref, shallowRef } from 'vue';
 import { defaultParams, scopeFits } from '../../workflows/registry.js';
-import { scopeLabel } from '../../workflows/runText.js';
 import { useDisplayStore } from './display.js';
 
 /**
@@ -19,7 +18,11 @@ export const GIVEN_PLACE_KEY = 'given';
  * finishes as.
  */
 export const NEW_AREA_SHAPES = Object.freeze([
-  Object.freeze({ shape: 'rect', geometry: 'polygon', label: msg('Rectangle') }),
+  Object.freeze({
+    shape: 'rect',
+    geometry: 'polygon',
+    label: msg('Rectangle'),
+  }),
   Object.freeze({ shape: 'area', geometry: 'polygon', label: msg('Polygon') }),
   Object.freeze({ shape: 'free', geometry: 'polygon', label: msg('Freehand') }),
   Object.freeze({ shape: 'line', geometry: 'line', label: msg('Line') }),
@@ -239,7 +242,9 @@ export const useRunsStore = defineStore('gev-runs', () => {
     if (markId) {
       // The places as they are now: the new shape is listed.
       publishScopes(host?.scopes?.() ?? []);
-      const option = scopeOptions.value.find((entry) => entry.markId === markId);
+      const option = scopeOptions.value.find(
+        (entry) => entry.markId === markId,
+      );
       if (option) {
         setupScopeKey.value = option.key;
         justDrawnMarkId.value = markId;
@@ -395,17 +400,23 @@ export const useRunsStore = defineStore('gev-runs', () => {
     else host.runs.showArtifacts(runId);
   }
 
-  /** Setup on a run's own place and settings; its Run updates that run. */
-  function editRun(runId) {
+  /**
+   * Setup on a run's own place and settings; its Run updates that run.
+   * `label` names the place in Setup (the run's place name by default).
+   */
+  function editRun(runId, label) {
     const record = host?.runs.get(runId);
     if (!record) return false;
     const { workflowId, resolvedInput } = record;
+    const name =
+      label ||
+      (typeof record.placeName === 'string' && record.placeName) ||
+      (typeof resolvedInput.scope?.name === 'string' &&
+        resolvedInput.scope.name) ||
+      workflowId;
     return openSetup(workflowId, {
       params: resolvedInput.params,
-      place: {
-        label: scopeLabel(resolvedInput.scope),
-        scope: resolvedInput.scope,
-      },
+      place: { label: name, scope: resolvedInput.scope },
       editRunId: runId,
     });
   }
