@@ -212,6 +212,16 @@ export function createSelection({
   }
 
   /**
+   * Release follow-camera ownership without clearing the selected vessel,
+   * its trail, or its Context card.
+   * @returns {boolean} Whether a vessel remains selected.
+   */
+  function releaseCameraOwnership() {
+    if (isSelectedFollowed()) stopFollowing(viewerOf());
+    return Boolean(state.selectedRecord);
+  }
+
+  /**
    * Have the camera follow the selected ship (an explicit follow: the
    * card's Follow, a spoken "track", a second click).
    * @returns {boolean} Whether the camera follows it.
@@ -374,6 +384,7 @@ export function createSelection({
     selectAndFocusVessel,
     followSelected,
     isSelectedFollowed,
+    releaseCameraOwnership,
     removeVesselInteraction,
     selectVessel,
     registerSelectedContext,

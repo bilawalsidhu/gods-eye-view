@@ -9,6 +9,7 @@ export function createSubmarineCableLayer({
   source,
   overlayHost,
   picking = null,
+  terrain = null,
   inputFor = defaultInputFor,
   sweepClock = defaultSweepClock,
 }) {
@@ -22,6 +23,7 @@ export function createSubmarineCableLayer({
     state,
     parts,
     source,
+    terrain,
     inputFor,
     picking,
   };
@@ -39,6 +41,13 @@ export {
   updateCableReferenceStem,
 } from './overlay.js';
 export {
+  CABLE_GROUND_MAX_ALTITUDE_M,
+  CABLE_GROUND_MAX_BATCH,
+  CABLE_NODE_COLOR,
+  CABLE_NODE_DISPLAY_RANGE,
+  CABLE_NODE_FADE_BY_DISTANCE,
+  CABLE_NODE_SCALE_BY_DISTANCE,
+  CABLE_NODE_SIZE_PX,
   CABLE_REFERENCE_LABEL_WINNER_CAP,
   CABLE_OVERLAY_SOURCE_ID,
   CABLE_OVERLAY_COLLISION_CAPACITY,
