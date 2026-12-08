@@ -130,8 +130,16 @@ export const useRunsStore = defineStore('gev-runs', () => {
   ) {
     const def = workflows.value.find((item) => item.workflowId === workflowId);
     if (!def) return false;
-    if (params) settings[workflowId] = { ...defaultParams(def), ...params };
-    else settingsOf(def);
+    // Only what Setup shows: a run's other params (a pass's picked day)
+    // belong to that run, not to every later one.
+    if (params) {
+      const shown = Object.fromEntries(
+        (def.controls ?? [])
+          .filter((control) => params[control.param] !== undefined)
+          .map((control) => [control.param, params[control.param]]),
+      );
+      settings[workflowId] = { ...defaultParams(def), ...shown };
+    } else settingsOf(def);
     const given =
       place?.scope && typeof place.label === 'string' && place.label
         ? {
@@ -185,13 +193,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
    */
   function start(request) {
     if (!host) return { error: new Error('Workflows are not available') };
-    // Run from an Edit's Setup updates that run in place.
-    const editing = editingRunId.value;
-    const replaces =
-      request?.replaces ??
-      (editing && host.runs.get(editing)?.workflowId === request?.workflowId
-        ? editing
-        : undefined);
+    const replaces = request?.replaces;
     try {
       const run = host.runs.start(
         replaces ? { ...request, replaces } : request,
@@ -203,6 +205,19 @@ export const useRunsStore = defineStore('gev-runs', () => {
     } catch (error) {
       return { error };
     }
+  }
+
+  /**
+   * Setup's Run: as `start`, and from an Edit's Setup it updates that run
+   * in place. Other ways to start a run never replace the edited one.
+   */
+  function runFromSetup(request) {
+    const editing = editingRunId.value;
+    const replaces =
+      editing && host?.runs.get(editing)?.workflowId === request?.workflowId
+        ? editing
+        : undefined;
+    return start(replaces ? { ...request, replaces } : request);
   }
 
   /**
@@ -254,6 +269,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     publishScopes,
     reveal,
     start,
+    runFromSetup,
     show: () => {
       shown.value = true;
     },
@@ -262,7 +278,9 @@ export const useRunsStore = defineStore('gev-runs', () => {
     },
     /**
      * Show a run's detail, or the list for null. A live run that no longer
-     * holds the map starts again: its place is searched anew.
+     * holds the map starts again: its place is searched anew. A refused one
+     * does not: it would be refused again, and take the map from the run
+     * that holds it.
      */
     select: (runId) => {
       closeSetup();
@@ -272,7 +290,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
         record?.live &&
         !record.liveOn &&
         record.status !== 'queued' &&
-        record.status !== 'running'
+        record.status !== 'running' &&
+        record.error?.code !== 'refused'
       ) {
         try {
           host.runs.reopen?.(runId);
@@ -297,13 +316,14 @@ export const useRunsStore = defineStore('gev-runs', () => {
     },
     /**
      * Show evidence item `index`'s `imagery` (a satellite and day) in Recent
-     * Imagery over the run's place, and Context's Inspect, where its days
-     * list. Resolves to whether the layer took it.
+     * Imagery over the run's place. A Recent Imagery run that shows it
+     * (`{run}` from the host) stays in Runs; the layer alone shows in
+     * Inspect. Resolves to whether the layer took it.
      */
     async showImagery(runId, index) {
-      const taken = Boolean(await host?.showImagery?.(runId, index));
-      if (taken) shown.value = false;
-      return taken;
+      const result = await host?.showImagery?.(runId, index);
+      if (result && !result.run) shown.value = false;
+      return Boolean(result);
     },
     /** Fly the camera to `{lat, lon}`, from `rangeM` when given. */
     flyTo: (at) => host?.flyTo?.(at),

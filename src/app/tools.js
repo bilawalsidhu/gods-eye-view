@@ -269,7 +269,7 @@ export function createApplicationTools({
             scope,
             { pick },
           );
-          if (started?.run) return true;
+          if (started?.run) return { run: started.run };
           const shown = await showPassImagery(place, pick, dataManager);
           if (shown) void showImageryInInspect();
           return shown;

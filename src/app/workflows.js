@@ -278,9 +278,10 @@ export function imageryPlace(scope) {
  *   runScopes reads it, at the moment of asking (see viewOf); without it,
  *   Context's last view.
  * @param {?(place: object, pick: {satellite: string, day: string},
- *   scope: object) => Promise<boolean>} [options.showImagery] Shows a pass's
- *   picture in Recent Imagery over the run's place (`imageryPlace`) or its
- *   scope; without it, Image does nothing.
+ *   scope: object) => Promise<boolean | {run: object}>} [options.showImagery]
+ *   Shows a pass's picture in Recent Imagery over the run's place
+ *   (`imageryPlace`) or its scope, `{run}` when a Recent Imagery run shows
+ *   it; without it, Image does nothing.
  * @returns {{registry: object, runs: object, scopes: () => object[],
  *   start: (request: object) => {run?: object, error?: Error},
  *   destroy: () => void}} `scopes` and `start` as TOOLS ▸ Workflows uses

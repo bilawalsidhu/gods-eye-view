@@ -453,12 +453,6 @@ export class LayerPanel {
     this._renderToggles();
   }
   /**
-   * Host the Recent Imagery readout in its rail body.
-   * The application supplies the factory once the layer, viewer and
-   * box tool exist; a remount rebuilds the readout in place.
-   * @param {((container: HTMLElement) => { destroy: () => void } | null) | null} factory
-   */
-  /**
    * Leave a layer's switch row out of the panel, or put it back: a layer a
    * workflow drives (Recent Imagery) keeps no switch of its own.
    * @param {string} layerId
@@ -471,6 +465,12 @@ export class LayerPanel {
     else this._hiddenRows.delete(layerId);
     this._renderToggles();
   }
+  /**
+   * Host the Recent Imagery readout in its rail body.
+   * The application supplies the factory once the layer, viewer and
+   * box tool exist; a remount rebuilds the readout in place.
+   * @param {((container: HTMLElement) => { destroy: () => void } | null) | null} factory
+   */
   attachRecentImagery(factory) {
     if (this._destroyed) return;
     this._recentImageryFactory = typeof factory === 'function' ? factory : null;

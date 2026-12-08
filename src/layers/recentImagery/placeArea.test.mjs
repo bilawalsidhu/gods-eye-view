@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { areaForPlace } from './placeArea.js';
-import { boxSideKm } from './model.js';
+import { boxSideKm, tenMetreAllowed, validateBox } from './model.js';
 
 const KM_PER_DEG_LAT = 111.32;
 const place = (fields) => ({
@@ -133,4 +133,48 @@ test('an oversized view is refused as a View, as USE VIEW says it', () => {
     bbox: { west: -110, south: 25, east: -90, north: 35 },
   });
   assert.match(area.refused, /^View is [\d,]+ km wide · limit 1,000 km$/);
+});
+
+test('a shape padded up to 200 km stays a 10 m box, also once shared', () => {
+  for (let side = 186; side < 200; side += 0.37) {
+    for (const [w, h] of [
+      [side, 40],
+      [40, side],
+    ]) {
+      const area = areaForPlace(shape(boxKm(w, h, 10 + side / 7)));
+      assert.equal(tenMetreAllowed(area.box), true, `${w} × ${h} km`);
+    }
+  }
+});
+
+test('a shape padded up to 1,000 km is a valid box', () => {
+  for (let side = 931; side < 1000; side += 3.1) {
+    for (const [w, h] of [
+      [side, 300],
+      [300, side],
+    ]) {
+      const area = areaForPlace(shape(boxKm(w, h, 10 + side / 70)));
+      assert.equal(validateBox(area.box).ok, true, `${w} × ${h} km`);
+    }
+  }
+});
+
+test('padding stops at the imagery latitude limit, north and south', () => {
+  for (const [south, north] of [
+    [84, 85],
+    [-85, -84],
+  ]) {
+    const area = areaForPlace(shape({ west: 10, south, east: 20, north }));
+    assert.equal(validateBox(area.box).ok, true, `${south}..${north}`);
+    assert.ok(
+      Math.abs(area.box.north) <= 85.0511 &&
+        Math.abs(area.box.south) <= 85.0511,
+      `${area.box.south}..${area.box.north} inside ±85.0511`,
+    );
+    assert.ok(
+      area.box.south < Math.min(south, north) ||
+        area.box.north > Math.max(south, north),
+      'still padded on the side away from the pole',
+    );
+  }
 });
