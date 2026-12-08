@@ -10,7 +10,6 @@ export function createSubmarineCableLayer({
   overlayHost,
   picking = null,
   inputFor = defaultInputFor,
-  subscribeMapStack = null,
   sweepClock = defaultSweepClock,
 }) {
   if (!source?.fetch || !source.label)
@@ -25,7 +24,6 @@ export function createSubmarineCableLayer({
     source,
     inputFor,
     picking,
-    subscribeMapStack,
   };
   parts.rendering = createRendering(context);
   parts.ingestion = createIngestion(context);
@@ -40,10 +38,6 @@ export {
   createCableReferenceSweepGate,
   updateCableReferenceStem,
 } from './overlay.js';
-export {
-  cableClassificationTypeForStack,
-  cableClassificationTypeForScene,
-} from './surface.js';
 export {
   CABLE_REFERENCE_LABEL_WINNER_CAP,
   CABLE_OVERLAY_SOURCE_ID,

@@ -20,6 +20,11 @@
  * more than five minutes lie between them: the landing or take-off was not
  * seen, and is often a different flight.
  *
+ * A simulated contact is the exception to the speed test: its fixes are
+ * generated, not received, so a pair of them (both marked `simulated`) is
+ * never split for speed, however fast it flies, and its head joins its last
+ * body point at any speed and distance. Every other rule still applies.
+ *
  * Civil and military flight tracking share these rules.
  */
 import { julianToEpochMs } from '../geo/julian.js';
@@ -55,12 +60,19 @@ const METRES_PER_NM = 1852;
  * Whether two consecutive trail points belong to different paths. Time that
  * does not advance, a gap over TRAIL_CONTINUITY_MAX_GAP_MS or an implied
  * speed over TRAIL_CONTINUITY_MAX_SPEED_KT breaks the line, except for a
- * parked aircraft: a pair under three hours apart within 0.1 nm.
+ * parked aircraft: a pair under three hours apart within 0.1 nm. The speed
+ * test is skipped for a simulated contact.
  * @param {number} deltaMs - Later point's time minus the earlier one's.
  * @param {number} distanceM - Great-circle distance between the points.
+ * @param {{simulated?: boolean}} [options] - `simulated`: both points are a
+ *   simulated contact's, whose speed is never a reason to break.
  * @returns {boolean}
  */
-export function trailPairBreaks(deltaMs, distanceM) {
+export function trailPairBreaks(
+  deltaMs,
+  distanceM,
+  { simulated = false } = {},
+) {
   if (!(deltaMs > 0) || !Number.isFinite(distanceM)) return true;
   const distanceNm = distanceM / METRES_PER_NM;
   if (
@@ -68,22 +80,30 @@ export function trailPairBreaks(deltaMs, distanceM) {
     distanceNm <= TRAIL_STATIONARY_HOLD_MAX_DISTANCE_NM
   )
     return false;
+  if (deltaMs > TRAIL_CONTINUITY_MAX_GAP_MS) return true;
   return (
-    deltaMs > TRAIL_CONTINUITY_MAX_GAP_MS ||
+    !simulated &&
     distanceNm / (deltaMs / 3_600_000) > TRAIL_CONTINUITY_MAX_SPEED_KT
   );
 }
 
 /**
  * Whether the head segment may join the last body point to the aircraft:
- * within TRAIL_HEAD_JOIN_MAX_M and not broken under `trailPairBreaks`.
+ * within TRAIL_HEAD_JOIN_MAX_M and not broken under `trailPairBreaks`. A
+ * simulated contact's head joins at any distance and speed: one flying
+ * thousands of knots covers more than TRAIL_HEAD_JOIN_MAX_M in a few
+ * seconds, far less than the display delay or a poll, so only the time
+ * rules apply to it.
  * @param {number} deltaMs - Current time minus the body point's time.
  * @param {number} distanceM - Distance from the body point to the aircraft.
+ * @param {{simulated?: boolean}} [options] - `simulated`: the aircraft is a
+ *   simulated contact.
  * @returns {boolean}
  */
-export function trailHeadJoins(deltaMs, distanceM) {
+export function trailHeadJoins(deltaMs, distanceM, { simulated = false } = {}) {
   return (
-    distanceM <= TRAIL_HEAD_JOIN_MAX_M && !trailPairBreaks(deltaMs, distanceM)
+    (simulated || distanceM <= TRAIL_HEAD_JOIN_MAX_M) &&
+    !trailPairBreaks(deltaMs, distanceM, { simulated })
   );
 }
 
@@ -102,7 +122,9 @@ function trailDistanceM(a, b) {
 
 /**
  * Whether the pen lifts between two consecutive fixes: always before a fix
- * marked `jumped` (a confirmed position jump).
+ * marked `jumped` (a confirmed position jump), and under `trailPairBreaks`
+ * otherwise, without its speed test when both fixes are marked `simulated`
+ * (a simulated contact's).
  * @param {object|undefined} prev - Earlier fix, if any.
  * @param {object} next - Later fix.
  * @returns {boolean}
@@ -113,21 +135,30 @@ export function trailFixBreaks(prev, next) {
   return trailPairBreaks(
     next.timeMs - prev.timeMs,
     trailDistanceM(prev.position, next.position),
+    { simulated: prev.simulated === true && next.simulated === true },
   );
 }
 
 /**
  * Build backfill fixes from chronological waypoints. Every waypoint with a
  * position is kept. A waypoint without one (no altitude and no known ground)
- * is skipped, and the line still breaks there.
- * @param {{position: {x: number, y: number, z: number}|null, timeMs: number, nullAltitude: boolean, track?: number, onGround?: boolean}[]} waypoints
+ * is skipped, and the line still breaks there. A waypoint of a simulated
+ * contact (`simulated`) makes a fix marked `simulated` (see `trailFixBreaks`).
+ * @param {{position: {x: number, y: number, z: number}|null, timeMs: number, nullAltitude: boolean, track?: number, onGround?: boolean, simulated?: boolean}[]} waypoints
  * @returns {{fixes: object[], breakAfter: boolean}} The fixes, and whether the
  *   line breaks after the last one because trailing waypoints were skipped.
  */
 export function trailBackfillFixes(waypoints) {
   const fixes = [];
   let skipped = false;
-  for (const { position, timeMs, nullAltitude, track, onGround } of waypoints) {
+  for (const {
+    position,
+    timeMs,
+    nullAltitude,
+    track,
+    onGround,
+    simulated,
+  } of waypoints) {
     if (!position) {
       skipped = true;
       continue;
@@ -137,6 +168,7 @@ export function trailBackfillFixes(waypoints) {
     // Whether the waypoint was on the ground, when known: read where the
     // aircraft is drawn between waypoints (`trailFloor.trailOnGroundAt`).
     if (typeof onGround === 'boolean') fix.onGround = onGround;
+    if (simulated === true) fix.simulated = true;
     fix.breakBefore = skipped || trailFixBreaks(fixes[fixes.length - 1], fix);
     skipped = false;
     fixes.push(fix);
@@ -432,7 +464,8 @@ const TRAIL_HEAD_MIN_M = 0.5;
  * The body fix the head segment starts from, or null when the head is not
  * drawn: no body yet, the aircraft holding at that fix, a body point more
  * than 150 km from the aircraft, or one too long ago or too far away to be
- * one path.
+ * one path. A body fix marked `simulated` (a simulated contact's) joins at
+ * any distance and speed (`trailHeadJoins`).
  * @param {object[]} fixes
  * @param {{x: number, y: number, z: number}} head - Displayed aircraft position.
  * @param {number} nowMs - Current time.
@@ -447,6 +480,7 @@ export function trailHeadStartFix(fixes, head, nowMs, count) {
   return trailHeadJoins(
     nowMs - last.timeMs,
     trailDistanceM(last.position, head),
+    { simulated: last.simulated === true },
   )
     ? last
     : null;
@@ -503,7 +537,7 @@ function insertionIndex(fixes, timeMs) {
  * @param {{x: number, y: number, z: number}} position - Owned position.
  * @param {number} timeMs - The report's epoch ms.
  * @param {number} maxPoints - Point limit across all segments.
- * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean, ground?: {lat: number, lon: number, heightM: number|null}}} [options]
+ * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean, simulated?: boolean, ground?: {lat: number, lon: number, heightM: number|null}}} [options]
  *   `onGround`: whether the report was on the ground, when known;
  *   `ground`: where a report on the ground stands, and the floor height its
  *   position is at (null while unknown, the report then left out with
@@ -516,6 +550,8 @@ function insertionIndex(fixes, timeMs) {
  *   positions, never through a feed's guesses and the jump back.
  *   `breakBefore`: the line breaks before it whatever its neighbour (a
  *   confirmed position jump, whose held time would otherwise join it).
+ *   `simulated`: the report is a simulated contact's; a pair of such
+ *   reports never breaks for speed (`trailFixBreaks`).
  * @returns {object[]} `fixes`.
  */
 export function insertTrailFix(
@@ -529,6 +565,7 @@ export function insertTrailFix(
     track = undefined,
     estimated = false,
     breakBefore = false,
+    simulated = false,
     ground = undefined,
   } = {},
 ) {
@@ -541,6 +578,7 @@ export function insertTrailFix(
   };
   if (estimated) entry.estimated = true;
   if (breakBefore) entry.jumped = true;
+  if (simulated) entry.simulated = true;
   if (Number.isFinite(track)) entry.track = track;
   // Whether the report was on the ground, when known: a history backfill
   // joins it only across a landing or take-off it saw.

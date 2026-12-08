@@ -50,30 +50,6 @@ export const CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS = 2000;
 
 export const CABLE_SWEEP_MOTION_EPSILON_M = 250;
 
-/**
- * Landing pins added to their set per rendered frame. A pin without a
- * height is a ground-clamped billboard, and Cesium reads the terrain height
- * synchronously as it creates one, so adding every pin at once is one long
- * task. The bundled ~1,900 pins take about 40 frames.
- */
-
-export const CABLE_LANDING_REVEALS_PER_FRAME = 48;
-
-/**
- * `MAP_STACKS` ids that render imagery on the SHOWN Cesium globe (the ion
- * Bing stacks + OSM). Deliberately an explicit allowlist, not "anything that
- * is not photoreal": an id this module has never heard of is UNKNOWN, and
- * unknown must reach the documented BOTH fallback rather than being asserted
- * onto the terrain surface. A stack added to `MAP_STACKS` without being added
- * here therefore degrades to the safe pre-optimization behavior (visible on
- * every surface) instead of vanishing — and the per-stack unit test walks the
- * real `MAP_STACKS` so the omission is caught loudly.
- */
-
-export const CABLE_GLOBE_STACK_IDS = Object.freeze(
-  new Set(['bing-aerial', 'bing-labels', 'esri-imagery', 'osm']),
-);
-
 /** Landing-point pins: CSS pixels square, anchored at the bottom tip. */
 
 export const CABLE_PIN_SIZE_PX = 6;
@@ -91,10 +67,12 @@ export const CABLE_PIN_SIZES = Object.freeze({
 
 /**
  * Lines are placed along rhumb lines, as GeoJSON lines always were, at
- * points no farther apart than this (metres); the renderer joins them.
+ * points no farther apart than this (metres); the renderer joins them. At
+ * 50 km a leg stays within metres of its rhumb line, with a fifth of the
+ * points 10 km steps made, so the map's cables build that much sooner.
  */
 
-export const CABLE_LINE_GRANULARITY_M = 9999;
+export const CABLE_LINE_GRANULARITY_M = 50000;
 
 /**
  * Monotonic clock for the sweep gate's motion probe.

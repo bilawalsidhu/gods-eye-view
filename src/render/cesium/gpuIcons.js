@@ -35,9 +35,10 @@
  * a texture of its own, and its row draws the frame that shows its subject
  * from the eye (`data/viewSheet.js`), lying flat on the ground along its
  * course. Until the sheet is registered and loaded, and if it cannot load,
- * the row draws the view's `fallback` image along its course (nothing
- * without one). A set draws views from one sheet; a view of another is
- * refused.
+ * the row draws the view's `fallback` image along its course (upright with
+ * `upright`; nothing without one). A set draws views from at most two
+ * sheets (`MAX_SET_SHEETS`), each in its own texture, in colour where it
+ * says `colour`; a view of a third is refused.
  *
  * Choices the contract leaves open, taken conservatively:
  * - `horizonCull` judges each row no lower than `ICON_CULL_HEIGHT_M` above
@@ -63,7 +64,9 @@ import {
   ICON_RECEDES,
   ICON_ROTATES,
   ICON_TINT_TO_MODEL,
+  ICON_UPRIGHT_FALLBACK,
   ICON_VIEWS,
+  ICON_VIEWS_SECOND,
 } from '../../data/iconSet.js';
 import { wallClockSeconds } from '../../data/iconTrueSize.js';
 import {
@@ -101,6 +104,9 @@ export function gpuIconCapabilities(scene) {
     ? [...GPU_ICON_CAPABILITIES]
     : [...GPU_ICON_CAPABILITIES, 'viewSheets', 'iconTrueSize'];
 }
+
+/** View sheets one GPU icon set draws from. */
+export const MAX_SET_SHEETS = 2;
 
 /** Whether a subject's block of frames, from its first cell, is in `layout`. */
 export const blockFits = (first, layout) =>
@@ -390,9 +396,9 @@ export function createGpuIcons({
   function check(items, spec = {}, record = null) {
     // Atlas slots these items would take anew: they must all fit.
     const fresh = new Set();
-    // The one sheet the set draws views from: its record's, else the first
-    // of these items'.
-    let sheet = record?.views ?? null;
+    // The sheets the set draws views from: its record's, then these items'
+    // in turn, at most MAX_SET_SHEETS.
+    let sheets = record?.sheets ?? null;
     for (const item of items) {
       // A row's look as written was checked when it was written.
       if (record?.gpu?.drawsLook(item)) continue;
@@ -415,11 +421,13 @@ export function createGpuIcons({
         if (item.rotationMode !== 'course')
           refuse("views but along a course (rotationMode: 'course')");
         if (item.imageLod) refuse('imageLod for a view');
-        sheet ??= item.image.views;
-        if (item.image.views !== sheet)
-          refuse(
-            `views from two sheets in a set (${sheet}, ${item.image.views})`,
-          );
+        if (!sheets?.includes(item.image.views)) {
+          if ((sheets?.length ?? 0) >= MAX_SET_SHEETS)
+            refuse(
+              `views from more than ${MAX_SET_SHEETS} sheets in a set (${[...sheets, item.image.views].join(', ')})`,
+            );
+          sheets = [...(sheets ?? []), item.image.views];
+        }
       }
       if (item.offsetScalesByDistance && nonZero(item.pixelOffset))
         refuse('pixel offsets scaled by distance');
@@ -502,7 +510,12 @@ export function createGpuIcons({
       translucent: () => spec.blend === 'translucent',
       blend: () => spec.blend,
       drawOrder: () => spec.drawOrder ?? 0,
-      views: () => (record.views ? (viewsOf(record.views) ?? null) : null),
+      // The set's sheets by index: the first a view drew from, then the
+      // second.
+      views: (index) => {
+        const id = record.sheets?.[index];
+        return id === undefined ? null : (viewsOf(id) ?? null);
+      },
       // Picked as the draw port's other items are: `{set, id, meta}` as
       // the item now is, hidden row by row for drill picks.
       pickObject: (id, _set, primitive) => ({
@@ -619,9 +632,13 @@ export function createGpuIcons({
       if (added) row = set.add(item.id);
       const [width = 0, height = 0] = item.size ?? [];
       const view = isViewRef(item.image);
+      let second = false;
       if (view) {
         // First sheet cell and the atlas slot used until the sheet is ready.
-        record.views ??= item.image.views;
+        record.sheets ??= [];
+        let index = record.sheets.indexOf(item.image.views);
+        if (index < 0) index = record.sheets.push(item.image.views) - 1;
+        second = index === 1;
         const fallback =
           item.image.fallback === undefined
             ? -1
@@ -639,6 +656,12 @@ export function createGpuIcons({
         );
       }
       set.setFlag(row, ICON_VIEWS, view);
+      set.setFlag(row, ICON_VIEWS_SECOND, second);
+      set.setFlag(
+        row,
+        ICON_UPRIGHT_FALLBACK,
+        view && item.image.upright === true,
+      );
       set.setSize(row, width, height);
       set.setScale(row, item.scale ?? 1);
       set.setAlpha(row, item.alpha ?? 1);
@@ -1144,11 +1167,14 @@ export function createGpuIcons({
       },
       /** The images shown rows draw: `failed`, `loading` or `settled`. */
       imageState() {
-        const views = host.viewsState();
+        const firstViews = host.viewsState(0);
+        const secondViews = host.viewsState(1);
         let loading = false;
         for (let row = 0; row < set.count; row++) {
           if (!set.shown(row)) continue;
           if (set.flags(row) & ICON_VIEWS) {
+            const views =
+              set.flags(row) & ICON_VIEWS_SECOND ? secondViews : firstViews;
             // A view row waits on its sheet. Once it fails, the fallback decides.
             if (views === 'ready') continue;
             if (views === 'loading') {

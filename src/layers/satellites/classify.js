@@ -32,21 +32,29 @@ const UNKNOWN_STATUSES = new Set(['', '?']);
 export const PRESUMED_DEAD_AFTER_YEARS = 20;
 
 const DEBRIS_NAME = /\bR\/B\b|\bDEB\b|\bAKM\b|ROCKET BODY/i;
+/**
+ * How the amateur observers' element sets (the `classified` group) name what
+ * is not a payload: a trailing "r" or "Rk" for a rocket body ("USA 89 r",
+ * "Jumpseat 3 Rk"), "Cover" for a shroud, and upper stages by name.
+ */
+const OBSERVER_DEBRIS_NAME = /\s(?:R|RK|COVER)$|\bCENTAUR\b/i;
 const STATION_NAME =
   /^(ISS\b|TIANGONG|TIANHE|WENTIAN|MENGTIAN|CSS\b|SHENZHOU|TIANZHOU|SOYUZ|PROGRESS|CREW DRAGON|DRAGON|CYGNUS|STARLINER|HTV\b|AXIOM)/i;
 const STARLINK_NAME = /^STARLINK/i;
 const IMAGING_NAME =
   /^(SENTINEL|LANDSAT|WORLDVIEW|GEOEYE|PLEIADES|SPOT[ -]\d|ICEYE|CAPELLA|UMBRA|FLOCK|SKYSAT|PELICAN|SUPERDOVE|DOVE\b|NOAA[ -]?\d|GOES|METEOSAT|METOP|HIMAWARI|FENGYUN|FY-?\d|GAOFEN|JILIN|SUPERVIEW|KOMPSAT|RADARSAT|RCM-|TERRA\b|AQUA\b|SUOMI NPP|JPSS|CARTOSAT|RESOURCESAT|RISAT|EOS-\d|ALOS|COSMO-SKYMED|CSG-|TERRASAR|TANDEM-X|PAZ\b|SAOCOM|KANOPUS|RESURS|METEOR-M|ELEKTRO-L|ARKTIKA-M|YAOGAN|NUSAT|NEWSAT|BLACKSKY|GLOBAL-\d|GHGSAT|LEMUR|HAIYANG|HY-\d|ZIYUAN|ZY-\d|TIANHUI|SWOT|ICESAT|GRACE|CRYOSAT|SMAP|SMOS|PROBA-V|DEIMOS|THEOS|GOKTURK|EROS|OFEQ|OPTSAT|PRISMA|ENMAP|NISAR|BIOMASS|EARTHCARE|FORMOSAT|CBERS|AMAZONIA|SICH|DMSP|ELECTRO)/i;
 const TELECOM_NAME =
-  /^(ONEWEB|IRIDIUM|GLOBALSTAR|ORBCOMM|INTELSAT|IS-\d|SES[ -]?\d|ASTRA|EUTELSAT|INMARSAT|VIASAT|ECHOSTAR|DIRECTV|SIRIUS|XM-|TDRS|NAVSTAR|GPS\b|GLONASS|GSAT0|GALILEO|BEIDOU|QZS|IRNSS|NVS-|KUIPER|LYNK|BLUEBIRD|O3B|TELESAT|ANIK|NIMIQ|AMAZONAS|HISPASAT|ARABSAT|NILESAT|TURKSAT|YAMAL|EXPRESS-|CHINASAT|ZHONGXING|APSTAR|ASIASAT|THAICOM|MEASAT|JCSAT|SUPERBIRD|OPTUS|SKYNET|WGS|MUOS|AEHF|MILSTAR|QIANFAN|GUOWANG|SPACEMOBILE|GONETS|MERIDIAN|LUCH|RADUGA|SKYTERRA|TERRESTAR|SPACEWAY|HYLAS|ARSAT|AMOS|BADR|KA-SAT|YAHSAT|THURAYA)/i;
+  /^(ONEWEB|IRIDIUM|GLOBALSTAR|ORBCOMM|INTELSAT|IS-\d|SES[ -]?\d|ASTRA|EUTELSAT|INMARSAT|VIASAT|ECHOSTAR|DIRECTV|SIRIUS|XM-|TDRS|NAVSTAR|GPS\b|GLONASS|GSAT0|GALILEO|BEIDOU|QZS|IRNSS|NVS-|KUIPER|LYNK|BLUEBIRD|O3B|TELESAT|ANIK|NIMIQ|AMAZONAS|HISPASAT|ARABSAT|NILESAT|TURKSAT|YAMAL|EXPRESS-|CHINASAT|ZHONGXING|APSTAR|ASIASAT|THAICOM|MEASAT|JCSAT|SUPERBIRD|OPTUS|SKYNET|WGS|MUOS|AEHF|MILSTAR|QIANFAN|GUOWANG|SPACEMOBILE|GONETS|MERIDIAN|LUCH|RADUGA|SKYTERRA|TERRESTAR|SPACEWAY|HYLAS|ARSAT|AMOS|BADR|KA-SAT|YAHSAT|THURAYA|SICRAL|GOVSAT)/i;
 
 const IMAGING_PURPOSE =
   /earth observation|earth\/space observation|earth science|meteorolog|surveillance/i;
 const TELECOM_PURPOSE = /communications|navigation|positioning/i;
 
 /**
- * CelesTrak groups whose members are, by default, of one class. Not
- * stations: it also carries CubeSats deployed from the ISS.
+ * Groups whose members are, by default, of one class. Not stations: it also
+ * carries CubeSats deployed from the ISS. `classified` is the amateur
+ * observers' classified satellites: reconnaissance, imaging and signals
+ * intelligence, which the imaging class covers as surveillance.
  */
 const GROUP_CLASS = Object.freeze({
   dense: 'starlink',
@@ -61,6 +69,7 @@ const GROUP_CLASS = Object.freeze({
   galileo: 'telecom',
   geo: 'telecom',
   science: 'probes',
+  classified: 'imaging',
 });
 
 /** CelesTrak groups named for an orbit, not a mission: the last resort. */
@@ -107,6 +116,8 @@ export function classifySatellite({
   if (objectType && DEBRIS_OBJECT_TYPES.has(objectType)) return 'debris';
   if (objectType === 'UNK' && !recent) return 'debris';
   if (!objectType && DEBRIS_NAME.test(label)) return 'debris';
+  if (!objectType && group === 'classified' && OBSERVER_DEBRIS_NAME.test(label))
+    return 'debris';
   if (status !== null && DEAD_STATUSES.has(status)) return 'debris';
 
   // CelesTrak's stations group also carries the CubeSats deployed from the
