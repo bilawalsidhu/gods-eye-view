@@ -1238,6 +1238,19 @@ export function createTracking({
   }
 
   /**
+   * Release follow-camera ownership without clearing the selected aircraft,
+   * its trail, or its Context subject.
+   * @returns {boolean} Whether an aircraft remains selected.
+   */
+  function _releaseCameraOwnership() {
+    _cancelPendingTrackingRestore();
+    if (flightState._viewer && _trackedIsFollowed()) {
+      stopFollowing(flightState._viewer);
+    }
+    return Boolean(flightState._trackedIcao);
+  }
+
+  /**
    * Centre the tracked aircraft once, as a click does: the camera keeps its
    * distance and angle and meets the plane where it will be on arrival.
    */
@@ -1675,6 +1688,7 @@ export function createTracking({
     _trackFlight,
     _followTracked,
     _trackedIsFollowed,
+    _releaseCameraOwnership,
     _centerTracked,
     _onMilitaryActiveChange,
     _onKeyDown,
