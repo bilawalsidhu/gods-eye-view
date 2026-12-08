@@ -1775,6 +1775,32 @@ test('250 km awareness ring keeps 80 ms pulse cadence and zero scene renders on 
     requestsBeforeScrub,
     'held frame emits zero scene.requestRender calls',
   );
+
+  // Drop below rim while active, wait past wake.untilMs, then rise above rim
+  // without waking pulses: expired fronts must stay hidden (zero renders).
+  viewer.camera.positionCartographic = { height: 1_000 };
+  cesiumScene.preRender.raiseEvent(cesiumScene);
+  cesiumScene.postRender.raiseEvent(cesiumScene);
+  assert.equal(lineSet.items.get('pulse:0').show, false);
+  const stepAtRimDrop = state.visual.lastStepMs;
+  loop.advance(AWARENESS_RANGE_PULSE.activeMs + 1_000);
+  viewer.camera.positionCartographic = { height: 800_000 };
+  cesiumScene.preRender.raiseEvent(cesiumScene);
+  assert.equal(
+    lineSet.items.get('pulse:0').show,
+    false,
+    'rising above rim after wake expiry keeps fronts hidden',
+  );
+  assert.equal(
+    state.visual.lastStepMs,
+    stepAtRimDrop,
+    'rising above rim after expiry does not advance lastStepMs',
+  );
+  assert.equal(
+    sceneRenderRequests,
+    requestsBeforeScrub,
+    'rising above rim after expiry emits zero scene.requestRender calls',
+  );
 });
 
 test('awareness due refresh keeps drawn aircraft center over stale collection', (t) => {

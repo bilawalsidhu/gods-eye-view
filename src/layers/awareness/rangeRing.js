@@ -682,13 +682,21 @@ export function createRangeRing({
         };
       };
 
+      let frontsShown = false;
+
       /**
        * Write the rim and pulse front lines at `sampleMs` around the current
-       * `center`, reusing front vertex buffers in place.
+       * `center`, reusing front vertex buffers in place. `levelMs` controls
+       * wake/visibility checks separately from the sampled front phase.
        */
-      const writeLines = (sampleMs, requestRender = true) => {
-        const level = levelAt(sampleMs);
-        const items = ringItems(ringAlpha(sampleMs));
+      const writeLines = (
+        sampleMs,
+        requestRender = true,
+        levelMs = sampleMs,
+      ) => {
+        const level = levelAt(levelMs);
+        const pulsed = Math.max(ring.restOpacity, awarenessRingFlash(sampleMs));
+        const items = ringItems(1 - level * (1 - pulsed));
         const radii = [];
         const alphas = [];
         for (let index = 0; index < count; index++) {
@@ -715,6 +723,7 @@ export function createRangeRing({
             }),
           );
         }
+        frontsShown = level > 0;
         lines.upsert(items, requestRender ? undefined : NO_REQUEST_RENDER);
         return { level, radii, alphas };
       };
@@ -735,9 +744,13 @@ export function createRangeRing({
        * Draw the pulses as they are at `nowMs`, and the ring where it now
        * is: the fronts, the band and the ring's flash.
        */
-      next.step = (nowMs, { requestRender = true } = {}) => {
+      next.step = (nowMs, { requestRender = true, levelMs = nowMs } = {}) => {
         const writeOpts = requestRender ? undefined : NO_REQUEST_RENDER;
-        const { level, radii, alphas } = writeLines(nowMs, requestRender);
+        const { level, radii, alphas } = writeLines(
+          nowMs,
+          requestRender,
+          levelMs,
+        );
         if (!paints) return;
         const show = level > 0;
         // A resting band stays where it was built, and catches up on wake.
@@ -787,7 +800,12 @@ export function createRangeRing({
       lines.set(ringItems(1));
       /** Draw the pulses at `nowMs` while they run or settle. */
       const stepRunning = (nowMs, options) => {
-        if (levelAt(nowMs) > 0 || bandShown || ringAlpha(nowMs) < 1) {
+        if (
+          levelAt(nowMs) > 0 ||
+          frontsShown ||
+          bandShown ||
+          ringAlpha(nowMs) < 1
+        ) {
           next.lastStepMs = nowMs;
           next.step(nowMs, options);
         }
@@ -800,7 +818,8 @@ export function createRangeRing({
       // belongs strictly to the 80 ms pulse timer below, never to `preRender`.
       // Each frame checks only whether the camera crossed the rim height,
       // hiding or restoring them silently at the last sampled phase without
-      // advancing `lastStepMs` or requesting another frame.
+      // advancing `lastStepMs` or requesting another frame, while checking
+      // wake expiry against the current clock so expired pulses never return.
       const offPreRender = frame.on('preRender', () => {
         const below = belowRim();
         if (below !== wasBelow) {
@@ -808,11 +827,17 @@ export function createRangeRing({
           // that step's level.
           levelMemo.nowMs = Number.NaN;
           wasBelow = below;
+          const nowMs = performance.now();
           const sampleMs = Number.isFinite(next.lastStepMs)
             ? next.lastStepMs
-            : performance.now();
-          if (levelAt(sampleMs) > 0 || bandShown || ringAlpha(sampleMs) < 1)
-            next.step(sampleMs, NO_REQUEST_RENDER);
+            : nowMs;
+          if (
+            levelAt(nowMs) > 0 ||
+            frontsShown ||
+            bandShown ||
+            ringAlpha(nowMs) < 1
+          )
+            next.step(sampleMs, { requestRender: false, levelMs: nowMs });
         }
       });
       // Pulse phase steps every 80 ms on a timer whose deadline is preserved
