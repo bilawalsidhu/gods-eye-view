@@ -5853,8 +5853,10 @@ axis-rotated icon by the screen direction from its projected anchor to a
 projected point up the axis, perspective included, as the stub renderer and the
 ALPR canvas overlay do, so stems lean with perspective like the infrastructure
 stems' 3D lines, and the GPU-to-canvas handoff does not move them. An
-axis-rotated item always takes its set onto the GPU icon set where the extras
-exist (a Cesium billboard would turn it by its own aligned-axis angle). The
+axis-rotated item takes its set onto the GPU icon set where the extras exist
+(a Cesium billboard would turn it by its own aligned-axis angle), unless it
+carries a pixel offset that scales with distance (a KML icon's hot spot),
+which only billboards draw. The
 canvas measures the lean to a point up the vertical a twentieth of the eye
 distance away (at least 20 m), so a rolled, off-centre view still projects it
 far enough to read. The query port's `project(position, out)` writes into
@@ -5880,8 +5882,8 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   one keeps the larger pick proxy. The close-in canvas overlay paints the same
   sprite, turned about its ground point, and colours the direction wedges with
   the accent; it reuses its hit targets, paint entries, probe point,
-  projected points and wedge colour strings, so a repeated paint allocates
-  nothing per marker. Zoomed out, city coverage draws the flat accent glow
+  projected points and wedge colour strings (two maps keyed by the colour
+  alone), so a repeated paint allocates nothing per marker. Zoomed out, city coverage draws the flat accent glow
   dot. The city dots, legend and every other atlas look share one gate (an
   atlas presentation with GPU icon extras): on WebGL 1 all keep the classic
   artwork and copy. A
@@ -5896,7 +5898,10 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   streetStemPx }` (badge mode) puts stems and markers on the Atlas tiers: no
   stem and the dot above 25 km, a stem growing to `metroStemPx` through the
   metro tier on the dot, and the badge on a `streetStemPx` stem below 2.5 km.
-  A tier change redraws every stem and marker once.
+  A tier change redraws every stem and marker once; records built anew (a
+  re-enable, `replaceFeatures`) take the current tier at once, and the badge
+  stagger lifts badges only in the street tier, so no flushed stem shows above
+  25 km and metro stems stay one height.
 - **Installations** (`installations.atlas: true`, badge mode): the rimless
   accent dot above 25 km (never the badge there), the dot on a growing stem
   through the metro tier, and the tactical badge on a short stem below

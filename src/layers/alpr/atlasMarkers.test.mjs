@@ -230,4 +230,13 @@ test('a rolled, off-centre stem keeps its exact lean at the canvas handoff', () 
     wedgeStyleFor('255, 95, 135', true),
     wedgeStyleFor('255, 95, 135', false),
   );
+  // Selected wedges reuse theirs too; a lookup is keyed by the triple alone.
+  assert.equal(
+    wedgeStyleFor('255, 95, 135', true),
+    wedgeStyleFor('255, 95, 135', true),
+  );
+  assert.equal(
+    wedgeStyleFor('255, 95, 135', true).edge,
+    'rgba(255, 95, 135, 0.98)',
+  );
 });

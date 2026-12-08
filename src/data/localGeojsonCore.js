@@ -1174,6 +1174,11 @@ export function createLocalGeoJsonLayer(
       sets.fills.set(fills.filter((item) => item.height === 'clampGround'));
       sets.raised.set(fills.filter((item) => item.height !== 'clampGround'));
       sets.lines.set(lines);
+      // On the Atlas tiers, drawn first in the current tier (the dot until a
+      // tier is read), never through the legacy badge switch.
+      if (atlasTiered)
+        for (const record of built.records)
+          record.atlasStreet = atlasTier.street;
       sets.pins.set(
         useBadgeMarkers ? built.records.map(badgeMarkerItem) : pins,
       );
@@ -1538,6 +1543,8 @@ export function createLocalGeoJsonLayer(
               }
               _count = built.count;
               _stemRecords = built.records;
+              // New records take the current Atlas tier at the next walk.
+              atlasTier.key = '';
               _stemGeometryDirty = true;
               // Setup finished — publish it.
               _drawn = built;
@@ -1812,6 +1819,10 @@ export function createLocalGeoJsonLayer(
                 sizing,
                 moved,
                 shown,
+                // On the Atlas tiers only street-tier badges stagger: above
+                // 25 km a lift would reveal a flushed stem, and in the metro
+                // tier markers are dots on uniform stems, not 24 px badges.
+                !atlasTiered || atlasTier.street,
               );
             }
             writeChanges(drawn, moved, shown);
@@ -1989,6 +2000,8 @@ export function createLocalGeoJsonLayer(
       _drawn = built;
       anonymousGroups = built.anonymous.groups;
       _stemRecords = built.records;
+      // New records take the current Atlas tier at the next walk.
+      atlasTier.key = '';
       _count = built.count;
       _lastUpdate = Date.now();
       _error = null;
@@ -2399,6 +2412,9 @@ const staggerScratchTip = { x: 0, y: 0, z: 0 };
  * world-vertical tip is projected before acceptance so both oblique views
  * (where height lifts on screen) and straight-down nadir views (where height
  * projects onto the same pixel) behave cleanly. Stems NEVER tilt laterally.
+ * With `mayLift` false (an Atlas tier above the street tier) it lifts and
+ * hides nothing and clears any earlier stagger, so no flushed stem shows and
+ * metro stems stay one height.
  */
 function staggerBadgeRecordsVertically(
   records,
@@ -2407,11 +2423,13 @@ function staggerBadgeRecordsVertically(
   sizing,
   moved,
   shown,
+  mayLift = true,
 ) {
   const ordered = records.slice().sort(compareLocalOverlayRecords);
   const eyeHeight = sizing.pose?.height;
   const inBadgeBand =
-    !Number.isFinite(eyeHeight) || eyeHeight <= BADGE_STAGGER_MAX_ALTITUDE_M;
+    mayLift &&
+    (!Number.isFinite(eyeHeight) || eyeHeight <= BADGE_STAGGER_MAX_ALTITUDE_M);
 
   if (!inBadgeBand) {
     // Above the badge band (micro-dots): clear any prior vertical stagger or suppression.

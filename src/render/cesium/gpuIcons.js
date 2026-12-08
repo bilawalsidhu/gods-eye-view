@@ -389,8 +389,12 @@ export function createGpuIcons({
       item.pickProxy ||
       item.imageLod ||
       // Turned by its projected axis as the stub renderer turns it, which a
-      // billboard (its own aligned-axis angle) does not.
-      (item.rotationMode === 'axis' && can('iconTrueSize')) ||
+      // billboard (its own aligned-axis angle) does not; but only an item the
+      // GPU set can draw: a pixel offset that scales with distance (a KML
+      // hot spot) stays a billboard, as it always has.
+      (item.rotationMode === 'axis' &&
+        can('iconTrueSize') &&
+        !(item.offsetScalesByDistance && nonZero(item.pixelOffset))) ||
       isViewRef(image)
     );
   }

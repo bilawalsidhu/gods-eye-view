@@ -102,6 +102,39 @@ test('an axis-turned still icon goes onto the GPU, which turns it by its project
   set.dispose();
 });
 
+test('a KML pin turned by its heading with a hot spot still mounts on WebGL 2, as a billboard', () => {
+  const { scene, draw } = drawOver();
+  const set = draw.icons({ id: 'kml:pins' });
+  // As geoImportPins.js draws a placemark with a 90 degree heading and a
+  // bottom-centre hot spot: the GPU set has no distance-scaled pixel offsets.
+  assert.doesNotThrow(() =>
+    set.set([
+      icon('kml', {
+        anchor: 'bottom',
+        pixelOffset: { x: 0, y: -8 },
+        offsetScalesByDistance: true,
+        rotationMode: 'axis',
+        alignedAxis: { x: 0, y: 0, z: 1 },
+        rotation: -Math.PI / 2,
+      }),
+    ]),
+  );
+  assert.ok(scene.added[0] instanceof Cesium.BillboardCollection);
+  assert.equal(set.size(), 1);
+  // An atlas stem in a set of its own still goes onto the GPU at first draw.
+  const stems = draw.icons({ id: 'alpr:stems' });
+  stems.set([
+    icon('stem', {
+      anchor: 'center',
+      rotationMode: 'axis',
+      alignedAxis: { x: 0, y: 0, z: 1 },
+    }),
+  ]);
+  assert.ok(scene.added.at(-1) instanceof IconSetPrimitive);
+  set.dispose();
+  stems.dispose();
+});
+
 test('segments draw where the contract’s motion puts them, on the scene clock', () => {
   const { part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:motion', motionClock: { kind: 'scene' } });

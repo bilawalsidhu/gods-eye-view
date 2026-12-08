@@ -151,20 +151,24 @@ export function directionWedgePositions(record, heightM = 0, heightAt = null) {
 }
 
 const WEDGE_STOPS = Object.freeze([0, 0.36, 0.72, 1]);
-/** A wedge's colour strings, by colour and selection, built once each. */
+/**
+ * A wedge's colour strings by colour, one map for selected wedges and one
+ * for the rest, so a lookup builds no key.
+ */
+const selectedWedgeStyles = new Map();
 const wedgeStyles = new Map();
 
 /**
  * The colour strings a wedge paints in `rgb`, selected or not: its gradient
  * stops, dark casing and edge, built once per colour and reused, so a paint
- * builds no strings.
+ * builds no strings and no lookup key.
  * @param {string} rgb Colour as a `'r, g, b'` triple.
  * @param {boolean} selected Whether the camera is selected.
  * @returns {{stops: string[], casing: string, edge: string}} The strings.
  */
 export function wedgeStyleFor(rgb, selected) {
-  const key = `${rgb}|${selected ? 1 : 0}`;
-  let style = wedgeStyles.get(key);
+  const styles = selected ? selectedWedgeStyles : wedgeStyles;
+  let style = styles.get(rgb);
   if (!style) {
     const alpha = selected ? [0.84, 0.54, 0.26, 0.08] : [0.48, 0.3, 0.15, 0.04];
     style = Object.freeze({
@@ -172,7 +176,7 @@ export function wedgeStyleFor(rgb, selected) {
       casing: `rgba(5, 10, 16, ${selected ? 0.52 : 0.36})`,
       edge: `rgba(${rgb}, ${selected ? 0.98 : 0.88})`,
     });
-    wedgeStyles.set(key, style);
+    styles.set(rgb, style);
   }
   return style;
 }
