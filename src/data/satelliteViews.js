@@ -94,7 +94,8 @@ export function satelliteViewSubject({
     return 'probes';
   }
   if (satelliteClass === 'imaging') return 'imaging';
-  if (satelliteClass === 'telecom') return 'telecom';
+  if (satelliteClass === 'telecom' || satelliteClass === 'nav')
+    return 'telecom';
   if (satelliteClass === 'starlink') return 'starlink';
   if (satelliteClass === 'debris') {
     if (satcat?.objectType === 'R/B' || ROCKET_BODY_NAME.test(label))

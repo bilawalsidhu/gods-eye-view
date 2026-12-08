@@ -625,7 +625,6 @@
   "Colour: severity · icon: type of event": "颜色：严重程度 · 图标：事件类型",
   "Command": "命令",
   "Command suggestions": "命令建议",
-  "Communications and navigation satellites, Starlink excepted": "通信与导航卫星（不含 Starlink）",
   "Comparison in use by another scene": "对比功能正被另一个场景占用",
   "Compilation and casualty claims": "视频合集与伤亡说法",
   "Complex": "火灾群",
@@ -4849,5 +4848,8 @@
   "That rectangle has no area — drag further.": "这个矩形没有面积——再拖远一些。",
   "Rectangle": "矩形",
   "Freehand": "手绘",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地图上绘制：点击各点（双击或按 Enter 完成），或拖出矩形或手绘轮廓；按 Esc 取消"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地图上绘制：点击各点（双击或按 Enter 完成），或拖出矩形或手绘轮廓；按 Esc 取消",
+  "Navigation · GPS, GLONASS, Galileo, BeiDou": "导航 · GPS、GLONASS、Galileo、BeiDou",
+  "Communications satellites, Starlink excepted": "通信卫星（不含 Starlink）",
+  "Navigation": "导航"
 }

@@ -392,7 +392,7 @@ test('OMM element sets keep their own groups, launch year and COSPAR ID', async 
   assert.equal(first.cosparId, '2026-233A');
   const second = state._catalog.get(50002);
   assert.deepEqual(second.groups, ['gps-ops']);
-  assert.equal(second.satelliteClass, 'telecom');
+  assert.equal(second.satelliteClass, 'nav');
   assert.equal(second.launchYear, 2019);
 });
 
@@ -701,7 +701,7 @@ test('extraGroups with satcat:false never query SATCAT, 404 SATCAT suppresses re
   assert.equal(beidou.constellation, 'beidou');
   assert.equal(beidou.countryCode, 'CN');
   assert.equal(beidou.orbitClass, 'MEO');
-  assert.equal(beidou.satelliteClass, 'telecom');
+  assert.equal(beidou.satelliteClass, 'nav');
   assert.ok(
     ArrayBuffer.isView(beidou.orbitSample),
     'orbitSample seeded on ingest',

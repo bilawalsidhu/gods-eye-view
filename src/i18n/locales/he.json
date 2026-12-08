@@ -635,7 +635,6 @@
   "Colour: severity · icon: type of event": "צבע: חומרה · סמל: סוג האירוע",
   "Command": "פקודה",
   "Command suggestions": "הצעות פקודות",
-  "Communications and navigation satellites, Starlink excepted": "לווייני תקשורת וניווט, למעט Starlink",
   "Comparison in use by another scene": "ההשוואה בשימוש של סצנה אחרת",
   "Compilation and casualty claims": "אוסף וטענות נפגעים",
   "Complex": "מתחם",
@@ -5067,5 +5066,8 @@
   "That rectangle has no area — drag further.": "למלבן הזה אין שטח — גררו רחוק יותר.",
   "Rectangle": "מלבן",
   "Freehand": "יד חופשית",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ציור על העולם: לחצו על נקודות (לחיצה כפולה או Enter מסיימות), או גררו מלבן או קו מתאר ביד חופשית; Esc מבטל"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ציור על העולם: לחצו על נקודות (לחיצה כפולה או Enter מסיימות), או גררו מלבן או קו מתאר ביד חופשית; Esc מבטל",
+  "Navigation · GPS, GLONASS, Galileo, BeiDou": "ניווט · GPS, GLONASS, Galileo, BeiDou",
+  "Communications satellites, Starlink excepted": "לווייני תקשורת, למעט Starlink",
+  "Navigation": "ניווט"
 }

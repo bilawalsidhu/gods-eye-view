@@ -522,8 +522,8 @@ const CLASS_COLORS = Object.fromEntries(
 );
 const _classStyles = new Map();
 
-/** Distinct navigation mint-teal for live GNSS constellations (GPS, Galileo, GLONASS, BeiDou). */
-export const GNSS_NAV_COLOR_HEX = '#3ef0c8';
+/** Distinct navigation teal for live GNSS constellations (matches SATELLITE_CLASS_DISPLAY.nav.color). */
+export const GNSS_NAV_COLOR_HEX = SATELLITE_CLASS_DISPLAY.nav.color;
 const GNSS_NAV_COLOR = Object.freeze(cssColor(GNSS_NAV_COLOR_HEX));
 
 /**

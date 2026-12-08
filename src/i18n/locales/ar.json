@@ -650,7 +650,6 @@
   "Colour: severity · icon: type of event": "اللون: الخطورة · الرمز: نوع الحدث",
   "Command": "أمر",
   "Command suggestions": "اقتراحات الأوامر",
-  "Communications and navigation satellites, Starlink excepted": "أقمار الاتصالات والملاحة، باستثناء Starlink",
   "Comparison in use by another scene": "المقارنة مستخدمة في مشهد آخر",
   "Compilation and casualty claims": "مقاطع مجمّعة وادعاءات بشأن الضحايا",
   "Complex": "المجمع",
@@ -5394,5 +5393,8 @@
   "That rectangle has no area — drag further.": "هذا المستطيل بلا مساحة — اسحب أبعد.",
   "Rectangle": "مستطيل",
   "Freehand": "رسم حر",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء",
+  "Navigation · GPS, GLONASS, Galileo, BeiDou": "الملاحة · GPS وGLONASS وGalileo وBeiDou",
+  "Communications satellites, Starlink excepted": "أقمار الاتصالات، باستثناء Starlink",
+  "Navigation": "الملاحة"
 }

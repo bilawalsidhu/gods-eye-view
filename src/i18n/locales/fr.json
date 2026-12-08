@@ -635,7 +635,6 @@
   "Colour: severity · icon: type of event": "Couleur : gravité · icône : type d'événement",
   "Command": "Commande",
   "Command suggestions": "Suggestions de commandes",
-  "Communications and navigation satellites, Starlink excepted": "Satellites de communication et de navigation, hors Starlink",
   "Comparison in use by another scene": "Comparaison utilisée par une autre scène",
   "Compilation and casualty claims": "Compilation et bilans de victimes",
   "Complex": "Complexe",
@@ -5067,5 +5066,8 @@
   "That rectangle has no area — drag further.": "Ce rectangle n’a pas de surface — tirez plus loin.",
   "Rectangle": "Rectangle",
   "Freehand": "Main levée",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dessinez sur le monde : cliquez des points (double-clic ou Entrée termine), ou faites glisser un rectangle ou un contour à main levée ; Échap annule"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dessinez sur le monde : cliquez des points (double-clic ou Entrée termine), ou faites glisser un rectangle ou un contour à main levée ; Échap annule",
+  "Navigation · GPS, GLONASS, Galileo, BeiDou": "Navigation · GPS, GLONASS, Galileo, BeiDou",
+  "Communications satellites, Starlink excepted": "Satellites de communication, hors Starlink",
+  "Navigation": "Navigation"
 }

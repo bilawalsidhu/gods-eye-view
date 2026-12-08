@@ -197,6 +197,7 @@ const SATELLITE_CATEGORIES = [
   { value: 'any', label: msg('Any category') },
   { value: 'stations', label: msg('Space stations') },
   { value: 'imaging', label: msg('Imaging') },
+  { value: 'nav', label: msg('Navigation') },
   { value: 'telecom', label: msg('Telecom') },
   { value: 'probes', label: msg('Probes') },
   { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
@@ -380,7 +381,7 @@ export const satellitePassWorkflow = defineWorkflow({
 // thousands and "any" are left to Next satellite pass, and Telecom (GPS,
 // Galileo, GLONASS, geostationary) has no satellite low enough.
 const PASS_LIST_CATEGORIES = SATELLITE_CATEGORIES.filter(
-  (option) => !['any', 'starlink', 'telecom'].includes(option.value),
+  (option) => !['any', 'starlink', 'nav', 'telecom'].includes(option.value),
 );
 
 /** What a pass row says it can do for the place, by its coverage. */

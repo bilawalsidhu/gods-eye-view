@@ -640,7 +640,6 @@
   "Colour: severity · icon: type of event": "Колір: тяжкість · значок: тип події",
   "Command": "Команда",
   "Command suggestions": "Підказки команд",
-  "Communications and navigation satellites, Starlink excepted": "Супутники звʼязку та навігації, крім Starlink",
   "Comparison in use by another scene": "Порівняння зайняте іншою сценою",
   "Compilation and casualty claims": "Добірка відео та повідомлення про жертви",
   "Complex": "Комплекс",
@@ -5176,5 +5175,8 @@
   "That rectangle has no area — drag further.": "У цього прямокутника немає площі — тягніть далі.",
   "Rectangle": "Прямокутник",
   "Freehand": "Від руки",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Малюйте на мапі світу: клацайте точки (подвійне клацання або Enter завершує) або протягніть прямокутник чи контур від руки; Esc — скасувати"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Малюйте на мапі світу: клацайте точки (подвійне клацання або Enter завершує) або протягніть прямокутник чи контур від руки; Esc — скасувати",
+  "Navigation · GPS, GLONASS, Galileo, BeiDou": "Навігація · GPS, GLONASS, Galileo, BeiDou",
+  "Communications satellites, Starlink excepted": "Супутники звʼязку, крім Starlink",
+  "Navigation": "Навігація"
 }

@@ -326,7 +326,7 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
   satellites: Object.freeze({
     catalog: 'core',
     selectedSatTrackingId: null,
-    classes: 'sitpd',
+    classes: 'sintpd',
   }),
   cctv: Object.freeze({
     coverageMode: 'on',

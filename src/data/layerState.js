@@ -532,7 +532,7 @@ const OPTION_GROUPS = Object.freeze({
     Object.freeze({
       key: 'classes',
       token: 'k',
-      defaultValue: 'sitpd',
+      defaultValue: 'sintpd',
       normalize: normalizeSatelliteClassMask,
       encode: (value) => value,
       decode: (value) =>

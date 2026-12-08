@@ -211,10 +211,10 @@ const CONSTELLATION_COUNTRY_CODE = Object.freeze({
  */
 const EXTRA_GROUP_CLASS_ALIAS = Object.freeze({
   beidou: 'galileo',
-  oneweb: 'galileo',
-  kuiper: 'galileo',
-  qianfan: 'galileo',
-  'iridium-NEXT': 'galileo',
+  oneweb: 'geo',
+  kuiper: 'geo',
+  qianfan: 'geo',
+  'iridium-NEXT': 'geo',
   spire: 'resource',
   noaa: 'weather',
   goes: 'weather',

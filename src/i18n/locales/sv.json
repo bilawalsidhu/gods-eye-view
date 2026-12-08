@@ -630,7 +630,6 @@
   "Colour: severity · icon: type of event": "Färg: allvarlighetsgrad · ikon: typ av händelse",
   "Command": "Kommando",
   "Command suggestions": "Kommandoförslag",
-  "Communications and navigation satellites, Starlink excepted": "Kommunikations- och navigeringssatelliter, utom Starlink",
   "Comparison in use by another scene": "Jämförelsen används av en annan scen",
   "Compilation and casualty claims": "Sammanställning och uppgifter om offer",
   "Complex": "Komplex",
@@ -4958,5 +4957,8 @@
   "That rectangle has no area — drag further.": "Den rektangeln har ingen yta – dra längre.",
   "Rectangle": "Rektangel",
   "Freehand": "Frihand",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Rita på världen: klicka punkter (dubbelklick eller Enter avslutar), eller dra en rektangel eller en frihandskontur; Esc avbryter"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Rita på världen: klicka punkter (dubbelklick eller Enter avslutar), eller dra en rektangel eller en frihandskontur; Esc avbryter",
+  "Navigation · GPS, GLONASS, Galileo, BeiDou": "Navigering · GPS, GLONASS, Galileo, BeiDou",
+  "Communications satellites, Starlink excepted": "Kommunikationssatelliter, utom Starlink",
+  "Navigation": "Navigering"
 }
