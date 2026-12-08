@@ -9,14 +9,17 @@ import {
 } from './classes.js';
 
 /**
- * Map one CelesTrak catalog satellite to a JSON-safe analyst record
- * (analyst query engine seam). Pure — no Cesium types. Missing/unknown
- * fields are null, never NaN/undefined. `id` is the display name (same
- * convention as vessels); `noradId` is the track_entity key.
- * @param {Object|null|undefined} raw - {noradId, name, group, lat, lon, altitudeM, speedMps}.
+ * Map one catalog satellite to a JSON-safe analyst record (analyst query
+ * engine seam). Pure — no Cesium types. Missing/unknown fields are null,
+ * never NaN/undefined. `id` is the display name (same convention as
+ * vessels); `noradId` is the track_entity key. `source` is set only for a
+ * satellite whose elements do not come from CelesTrak (the `classified`
+ * group's amateur observers), and is what its card names as the source.
+ * @param {Object|null|undefined} raw - {noradId, name, group, source, lat, lon, altitudeM, speedMps}.
  * @returns {{id: string, noradId: string|null, name: string|null,
  *   lat: number|null, lon: number|null, altitudeM: number|null,
- *   speedMps: number|null, satelliteClass: string|null, group: string|null}}
+ *   speedMps: number|null, satelliteClass: string|null, group: string|null,
+ *   source?: string}}
  */
 export function mapAnalystRecord(raw) {
   const num = (v) => (Number.isFinite(v) ? v : null);
@@ -34,6 +37,7 @@ export function mapAnalystRecord(raw) {
   const groups = Array.isArray(raw?.groups)
     ? raw.groups.map(text).filter(Boolean)
     : null;
+  const source = text(raw?.source);
   const isIss = noradNum === ISS_NORAD;
   return {
     id: name || (noradId ? `SAT-${noradId}` : 'SAT-00000'),
@@ -54,6 +58,7 @@ export function mapAnalystRecord(raw) {
         : null,
     group,
     ...(groups && groups.length ? { groups } : {}),
+    ...(source ? { source } : {}),
   };
 }
 
@@ -75,6 +80,7 @@ export function createRecords({ state, parts }) {
       ...(Array.isArray(sat?.groups) && sat.groups.length
         ? { groups: sat.groups }
         : {}),
+      source: sat?.source,
       satelliteClass: sat?.satelliteClass,
       ...position,
     });

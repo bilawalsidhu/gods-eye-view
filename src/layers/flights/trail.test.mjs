@@ -1791,3 +1791,116 @@ test("a circling helicopter's loaded history is drawn along its turns, without c
   // Straight legs between these reports would turn 40 degrees and more.
   assert.ok(sharpest < 10, `${sharpest}`);
 });
+
+test('a simulated pair 100 km and 10 s apart stays joined; the same pair unflagged breaks', () => {
+  const position = (lon) => Cesium.Cartesian3.fromDegrees(lon, 0, 10_000);
+  // 0.9° of longitude on the equator: about 100 km.
+  const pair = (simulated) => {
+    const fixes = [];
+    for (const [lon, timeMs] of [
+      [0, 0],
+      [0.9, 10 * SEC],
+    ])
+      insertTrailFix(fixes, position(lon), timeMs, 100, { simulated });
+    return fixes;
+  };
+  assert.equal(pair(true)[1].breakBefore, false);
+  assert.equal(pair(false)[1].breakBefore, true);
+  assert.equal(trailPairBreaks(10 * SEC, 100_000), true);
+  assert.equal(trailPairBreaks(10 * SEC, 100_000, { simulated: true }), false);
+});
+
+test('a simulated pair still breaks on every rule but speed', () => {
+  const simulated = { simulated: true };
+  assert.equal(trailPairBreaks(49 * MINUTE, 10_000, simulated), true);
+  assert.equal(trailPairBreaks(0, 0, simulated), true);
+  assert.equal(trailPairBreaks(-MINUTE, 100, simulated), true);
+  assert.equal(trailHeadJoins(HOUR, 5_000, simulated), false);
+  const position = (lon) => Cesium.Cartesian3.fromDegrees(lon, 0, 10_000);
+  const fixes = [];
+  insertTrailFix(fixes, position(0), 0, 100, simulated);
+  insertTrailFix(fixes, position(0.9), 10 * SEC, 100, {
+    ...simulated,
+    breakBefore: true,
+  });
+  insertTrailFix(fixes, position(1.8), 20 * SEC, 100, {
+    ...simulated,
+    nullAltitude: true,
+  });
+  assert.equal(fixes[1].breakBefore, true, 'a confirmed jump');
+  assert.equal(fixes[2].breakBefore, true, 'no altitude');
+});
+
+test('a simulated head joins its last body point at any speed and distance', () => {
+  // 160 km in 10 s: too far and too fast for any aircraft.
+  assert.equal(trailHeadJoins(10 * SEC, 160_000), false);
+  assert.equal(trailHeadJoins(10 * SEC, 160_000, { simulated: true }), true);
+  // A burst at 36 km/s drawn 30 s behind its newest fix: over 1,000 km.
+  assert.equal(trailHeadJoins(30 * SEC, 1_080_000, { simulated: true }), true);
+  // A 45-minute hold still joins; a gap past 48 minutes does not.
+  assert.equal(
+    trailHeadJoins(45 * MINUTE, 0.05 * NM, { simulated: true }),
+    true,
+  );
+  assert.equal(
+    trailHeadJoins(49 * MINUTE, 160_000, { simulated: true }),
+    false,
+  );
+});
+
+/** Waypoints every 12 s about 50 km apart east along the equator: 4.2 km/s. */
+function simulatedLeg(startMs, count) {
+  return Array.from({ length: count }, (_, i) =>
+    waypoint(startMs + i * 12 * SEC, 0, i * 0.45),
+  );
+}
+
+test('a simulated tracked contact’s backfilled trail draws one line, and its head joins it 160 km on', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 0, 0);
+  const waypoints = simulatedLeg(t0, 10);
+  const lastMs = waypoints[waypoints.length - 1].observedAtMs;
+  const lastLon = waypoints[waypoints.length - 1].longitude;
+  // 160 km past the newest waypoint.
+  const head = Cesium.Cartesian3.fromDegrees(lastLon + 1.44, 0, 10_000);
+  const harness = (simulated) => {
+    const h = trackedHarness({ waypoints, nowMs: lastMs + 5 * MINUTE, head });
+    h.flightState.records.data.set('abc123', { simulated });
+    return h;
+  };
+
+  const sim = harness(true);
+  sim.tracking._startTrail('abc123');
+  await settle();
+  assert.ok(sim.flightState._trailFixes.every((fix) => fix.simulated));
+  assert.deepEqual(
+    sim.trail.last().map((segment) => segment.length >= waypoints.length),
+    [true],
+  );
+  assert.ok(headPositions(sim).length >= 2);
+
+  // A real aircraft reported so: every pair is too fast, nothing is drawn.
+  const real = harness(false);
+  real.tracking._startTrail('abc123');
+  await settle();
+  assert.deepEqual(real.trail.last(), []);
+  assert.deepEqual(headPositions(real), []);
+});
+
+test('a simulated tracked contact’s live reports join each other, however fast', () => {
+  const t0 = Date.UTC(2026, 10, 8, 0, 0);
+  const { tracking, flightState, trail } = trackedHarness({
+    nowMs: t0 + 5 * MINUTE,
+  });
+  flightState.records.data.set('abc123', { simulated: true });
+  tracking._startTrail('abc123');
+  // 30 s polls at 4.2 km/s: about 126 km apart.
+  for (let i = 0; i < 3; i++)
+    tracking._appendTrailFix(
+      Cesium.Cartesian3.fromDegrees(i * 1.13, 0, 10_000),
+      t0 + i * 30 * SEC,
+    );
+  assert.deepEqual(
+    trail.last().map((segment) => segment.length >= 3),
+    [true],
+  );
+});
