@@ -244,6 +244,24 @@ export function createRendering({
    * viewer's icons can draw them (set with the icons, `createCameraIcons`).
    */
   let atlas = null;
+  /** Whether the icon set draws the GPU icon extras (WebGL 2). */
+  let iconExtras = true;
+  /** Glow styles without the fields WebGL 1 icons refuse, by style. */
+  const webgl1Styles = new WeakMap();
+  /**
+   * A glow style as this viewer's icons can draw it: on WebGL 1 without its
+   * `fadeByDistance`, which the GPU icons there refuse (the whole write would
+   * fail), cached per style so a steady pan reuses it.
+   */
+  function drawableGlowStyle(style) {
+    if (iconExtras || !style?.fadeByDistance) return style;
+    let plain = webgl1Styles.get(style);
+    if (!plain) {
+      plain = Object.freeze({ ...style, fadeByDistance: undefined });
+      webgl1Styles.set(style, plain);
+    }
+    return plain;
+  }
   /**
    * The catalog's camera icons: an icon draw set, and the book the layer reads
    * them back from (`render/motion/iconBook.js`), each item a camera by its id.
@@ -258,12 +276,10 @@ export function createRendering({
   function createCameraIcons(viewer) {
     // A re-init against a new viewer replaces the icons; the old ones go.
     destroyCameraIcons();
-    // Axis-turned icons need the GPU icon extras WebGL 2 brings.
-    atlas = createCctvAtlasStyles(
-      presentation,
-      cctvVisualFeedKind,
-      drawCapabilitiesOf(viewer).has('iconTrueSize'),
-    );
+    // Axis-turned icons and distance fades need the GPU icon extras WebGL 2
+    // brings.
+    iconExtras = drawCapabilitiesOf(viewer).has('iconTrueSize');
+    atlas = createCctvAtlasStyles(presentation, cctvVisualFeedKind, iconExtras);
     const set = drawOf(viewer).icons({
       id: `cctv:${++iconSets}:icons`,
       horizonCull: true,
@@ -1116,7 +1132,7 @@ export function createRendering({
               bucket.summary.majorityKind,
               bucket.winnerRank === 99,
             )
-          : bucket.style;
+          : drawableGlowStyle(bucket.style);
         record._glowStyle = style;
         record._glowImage = style.image;
         record._glowColor = style.color;

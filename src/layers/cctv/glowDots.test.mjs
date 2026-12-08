@@ -683,7 +683,12 @@ test('atlas glow mode stands metro and street cameras on stems and badges', asyn
 
   // Oblique metro band: stemmed glow heads, turned along the local
   // vertical, taller than wide, with a fading gradient stem.
+  // Above the 25 km metro tier (40 km): still plain dots, no stems yet.
   h.setPose({ height: 40_000, pitch: (-35 * Math.PI) / 180 });
+  h.layer.refreshHorizonCulling();
+  for (const item of shown())
+    if (item.id !== 'cam-v1') assert.equal(item.rotationMode, undefined);
+  h.setPose({ height: 12_000 });
   h.layer.refreshHorizonCulling();
   const metro = shown();
   assert.equal(metro.length, 3);
@@ -779,6 +784,15 @@ test('atlas glow mode stays off where icons cannot turn along an axis (WebGL 1)'
   const h = createGlowTestHarness(
     [
       {
+        id: 'cam-v9',
+        name: 'cam-v9',
+        lat: 37.79,
+        lon: -122.41,
+        feedType: 'image',
+        feedKind: 'video',
+        groundHeights: { mount: 0 },
+      },
+      {
         id: 'cam-s1',
         name: 'cam-s1',
         lat: 37.78,
@@ -801,8 +815,19 @@ test('atlas glow mode stays off where icons cannot turn along an axis (WebGL 1)'
   await h.layer.enable(h.viewer);
   h.layer.refreshHorizonCulling();
   const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
-  for (const item of iconSet.items.values()) {
-    assert.equal(item.rotationMode, undefined);
-    assert.notEqual(item.anchor, 'bottom');
-  }
+  // Nothing WebGL 1 GPU icons refuse, at street level or for an unselected
+  // metro winner at 40 km, whose glow style carries a distance fade.
+  const refusedOnWebgl1 = (item) =>
+    item.rotationMode === 'axis' ||
+    Boolean(item.fadeByDistance) ||
+    Boolean(item.displayRange) ||
+    (item.anchor !== undefined && item.anchor !== 'center');
+  for (const item of iconSet.items.values())
+    assert.ok(!refusedOnWebgl1(item), JSON.stringify(item.id));
+  h.setPose({ height: 40_000, pitch: (-45 * Math.PI) / 180 });
+  h.layer.refreshHorizonCulling();
+  const winners = [...iconSet.items.values()].filter((i) => i.show !== false);
+  assert.ok(winners.length >= 1);
+  for (const item of winners)
+    assert.ok(!refusedOnWebgl1(item), JSON.stringify(item.id));
 });

@@ -36,7 +36,12 @@ import {
   MARKER_SCALE_BY_DISTANCE,
   SELECTED_MARKER_ICON_SIZE,
 } from './policy.js';
-import { MARKER_IMAGE, MICRO_DOT_IMAGE, SELECTED_IMAGE } from './visuals.js';
+import {
+  MARKER_IMAGE,
+  MICRO_DOT_IMAGE,
+  SELECTED_IMAGE,
+  hexRgbTriple,
+} from './visuals.js';
 import {
   atlasBadgeStemSvg,
   atlasGlowStemSvg,
@@ -75,58 +80,62 @@ const MARKER_PICK_PROXY = Object.freeze({
 export const ALPR_ATLAS_WIDTH_PX = 26;
 /** Atlas selected-marker width (CSS px), room for its focus brackets. */
 export const ALPR_ATLAS_SELECTED_WIDTH_PX = 32;
-/** Stem length (SVG units) shared by the far head and the near badge. */
-const ATLAS_STEM_UNITS = 60;
+/** Atlas city-coverage dot width (CSS px), shown zoomed out past the cameras. */
+export const ALPR_ATLAS_CITY_DOT_PX = 22;
+
+/** A frozen drawn size for a sprite at a width, shared by every marker. */
+const atlasSizes = new WeakMap();
+function atlasSizeOf(sprite, widthPx) {
+  let byWidth = atlasSizes.get(sprite);
+  if (!byWidth) atlasSizes.set(sprite, (byWidth = new Map()));
+  let size = byWidth.get(widthPx);
+  if (!size) {
+    size = Object.freeze(atlasSpriteSize(sprite, widthPx));
+    byWidth.set(widthPx, size);
+  }
+  return size;
+}
 
 /**
- * The atlas sprites an ALPR presentation draws, by stem: `far` (glow head),
- * `near` (badge) and `selected` (the badge with focus brackets in
- * `selectedAccent`), each stemmed
- * or flat, with their drawn sizes and the near-image switch.
+ * The atlas sprites an ALPR presentation draws: a rimless glow head on each
+ * stem variant (`heads`, metro tier), the plate-reader badge and the
+ * selected badge (focus brackets in `selectedAccent`), each stemmed or flat
+ * (street tier and selection), the flat city-coverage dot, and the accents
+ * as canvas `'r, g, b'` triples, built once per presentation.
  * @param {{accent?: string, selectedAccent?: string}} atlas Presentation.
- * @returns {object} The sprites and sizes, and the two accents.
+ * @returns {object} The sprites and accents.
  */
 export function alprAtlasSprites(atlas) {
   const accent = atlas.accent ?? '#52d4ff';
   const selectedAccent = atlas.selectedAccent ?? '#ff6474';
-  const build = (stemmed) => {
-    const far = atlasGlowStemSvg({
-      color: accent,
-      stem: stemmed ? 'short' : 'none',
-      pip: true,
+  const head = (stem) => atlasGlowStemSvg({ color: accent, stem, pip: true });
+  const badge = (brackets, stemmed) =>
+    atlasBadgeStemSvg({
+      rim: accent,
+      glyph: 'plate',
+      brackets,
+      bracketColor: selectedAccent,
+      ...(stemmed ? {} : { stemUnits: 0 }),
     });
-    const badge = (brackets) =>
-      atlasBadgeStemSvg({
-        rim: accent,
-        glyph: 'plate',
-        brackets,
-        bracketColor: selectedAccent,
-        stemUnits: stemmed ? ATLAS_STEM_UNITS : 0,
-      });
-    const near = badge(false);
-    // Selection keeps the family rim and adds focus brackets.
-    const selected = badge(true);
-    const size = Object.freeze(atlasSpriteSize(near, ALPR_ATLAS_WIDTH_PX));
-    return Object.freeze({
-      far,
-      near,
-      selected,
-      size,
-      selectedSize: Object.freeze(
-        atlasSpriteSize(selected, ALPR_ATLAS_SELECTED_WIDTH_PX),
-      ),
-      // The classic switch at the same fraction of the drawn height.
-      imageLod: Object.freeze({
-        near: near.image,
-        switchPx: (MARKER_LOD_SWITCH_PX / MARKER_ICON_SIZE) * size[1],
-      }),
-    });
-  };
   return Object.freeze({
-    stemmed: build(true),
-    flat: build(false),
+    heads: Object.freeze({
+      none: head('none'),
+      rise: head('rise'),
+      short: head('short'),
+      full: head('full'),
+    }),
+    badge: Object.freeze({
+      stemmed: badge(false, true),
+      flat: badge(false, false),
+    }),
+    selected: Object.freeze({
+      stemmed: badge(true, true),
+      flat: badge(true, false),
+    }),
+    cityDot: head('none'),
     accent,
     selectedAccent,
+    accentRgb: hexRgbTriple(accent),
   });
 }
 
@@ -152,13 +161,13 @@ export function alprIconPosition(carrier) {
  * @param {boolean} gpuLod Whether the draw port supports GPU icon LOD + extras.
  * @returns {import('../../render/contract/draw').IconItem}
  */
-function alprIconItem(carrier, gpuLod, sprites = null) {
+function alprIconItem(carrier, gpuLod, sprites = null, view = null) {
   const marker = alprMarkers.read(carrier) ?? {};
   const canvas = Boolean(marker.canvasOwned && marker.canvasPosition);
   const surface = !canvas && Boolean(marker.surfacePosition);
   // Axis-turned atlas icons need the GPU icon extras (WebGL 2) `gpuLod` marks.
   if (sprites && gpuLod)
-    return alprAtlasIconItem(carrier, marker, canvas, surface, sprites);
+    return alprAtlasIconItem(carrier, marker, canvas, surface, sprites, view);
   const size = marker.selected ? SELECTED_MARKER_ICON_SIZE : MARKER_ICON_SIZE;
   const useLod = !canvas && !marker.selected && gpuLod;
   return {
@@ -214,15 +223,35 @@ function upAxisOf(marker) {
 }
 
 /**
- * The atlas icon a marker draws: the stemmed glow head swapping on the GPU
- * to the stemmed badge close in, the selected badge when selected, and a
- * faint centred pick target while the canvas owns it.
+ * The atlas sprite a marker draws in a view: the selected badge when
+ * selected; the plate-reader badge in the street tier; else the glow head on
+ * the view's stem variant (flat above the metro tier and straight down).
+ * @param {object} sprites From `alprAtlasSprites`.
+ * @param {{variant: string, street: boolean}} view The view's tier.
+ * @param {boolean} selected Whether the marker is selected.
+ * @returns {import('../../data/atlasMarkers.js').AtlasSprite} The sprite.
  */
-function alprAtlasIconItem(carrier, marker, canvas, surface, sprites) {
+export function alprAtlasSpriteFor(sprites, view, selected) {
+  const stemmed = view.variant !== 'none';
+  if (selected)
+    return stemmed ? sprites.selected.stemmed : sprites.selected.flat;
+  if (view.street) return stemmed ? sprites.badge.stemmed : sprites.badge.flat;
+  return sprites.heads[view.variant] ?? sprites.heads.none;
+}
+
+/**
+ * The atlas icon a marker draws, centred on its ground point: a stemmed
+ * sprite is symmetric about it, so the axis rotation turns the stem about
+ * its foot. A stemmed sprite is picked where it is drawn (its empty lower
+ * half never is); only a flat one takes the larger pick proxy. While the
+ * canvas owns the marker it stays a faint pick target.
+ */
+function alprAtlasIconItem(carrier, marker, canvas, surface, sprites, view) {
   const selected = Boolean(marker.selected);
-  const stemmed = sprites.stemmed === sprites.current;
-  const set = sprites.current;
-  const item = {
+  const sprite = alprAtlasSpriteFor(sprites, view, selected);
+  const stemmed = sprite.stemUnits > 0;
+  const width = selected ? ALPR_ATLAS_SELECTED_WIDTH_PX : ALPR_ATLAS_WIDTH_PX;
+  return {
     id: carrier.id,
     pos: canvas
       ? marker.canvasPosition
@@ -233,36 +262,18 @@ function alprAtlasIconItem(carrier, marker, canvas, surface, sprites) {
     disableDepthTest: Number.POSITIVE_INFINITY,
     show: marker.shown !== false,
     meta: carrier,
-  };
-  if (canvas) {
-    // The canvas draws the badge; this stays a faint pick target.
-    return {
-      ...item,
-      image: set.near.image,
-      size: set.size,
-      anchor: 'center',
-      rotationMode: stemmed ? 'axis' : undefined,
-      alignedAxis: stemmed ? upAxisOf(marker) : undefined,
-      color: PICK_TARGET_COLOR,
-    };
-  }
-  return {
-    ...item,
-    image: selected ? set.selected.image : set.far.image,
-    size: selected ? set.selectedSize : set.size,
-    // Centred on the ground point: a stemmed sprite is symmetric about it,
-    // so the axis rotation turns the stem about its foot.
+    image: sprite.image,
+    size: atlasSizeOf(sprite, width),
     anchor: 'center',
     // Written either way, so a flat redraw clears a stemmed one's turn.
     rotationMode: stemmed ? 'axis' : undefined,
     alignedAxis: stemmed ? upAxisOf(marker) : undefined,
-    scaleByDistance: SCALE_BY_DISTANCE,
-    ...(selected
-      ? {}
+    ...(canvas
+      ? { color: PICK_TARGET_COLOR }
       : {
-          fadeByDistance: FADE_BY_DISTANCE,
-          imageLod: set.imageLod,
-          pickProxy: MARKER_PICK_PROXY,
+          scaleByDistance: SCALE_BY_DISTANCE,
+          ...(selected ? {} : { fadeByDistance: FADE_BY_DISTANCE }),
+          ...(stemmed || selected ? {} : { pickProxy: MARKER_PICK_PROXY }),
         }),
   };
 }
@@ -289,6 +300,7 @@ function itemKey(item) {
     imageKey(item.image),
     item.imageLod ? 'lod' : 'plain',
     item.rotationMode,
+    item.pickProxy ? 'proxy' : '',
     item.fadeByDistance ? 'fade' : 'solid',
     item.size[0],
     item.show,
@@ -301,12 +313,14 @@ function itemKey(item) {
  * The layer's markers, drawn as one icon set: carriers by camera id, and
  * the writes to the set, batched until `flush`.
  * @param {{atlas?: object|null}} [options] `atlas`: draw atlas sprites
- *   (`accent`, `selectedAccent`) instead of the badge artwork.
+ *   (`accent`, `selectedAccent`) instead of the badge artwork, where the GPU
+ *   icons have their extras (`gpuLod`, WebGL 2).
  * @returns {object}
  */
 export function createAlprMarkerSet({ atlas = null } = {}) {
-  const sprites = atlas ? { ...alprAtlasSprites(atlas) } : null;
-  if (sprites) sprites.current = sprites.stemmed;
+  const sprites = atlas ? alprAtlasSprites(atlas) : null;
+  /** The view's Atlas tier: its stem variant and whether it is street level. */
+  const view = { variant: 'none', street: false };
   const carriers = new Map();
   /** The key of each icon last sent to the set, by id. */
   const sent = new Map();
@@ -319,7 +333,7 @@ export function createAlprMarkerSet({ atlas = null } = {}) {
     const items = [];
     for (const carrier of dirty) {
       if (carriers.get(carrier.id) !== carrier) continue;
-      const item = alprIconItem(carrier, gpuLod, sprites);
+      const item = alprIconItem(carrier, gpuLod, sprites, view);
       if (!item.pos) continue;
       const key = itemKey(item);
       if (sent.get(carrier.id) === key) continue;
@@ -340,27 +354,48 @@ export function createAlprMarkerSet({ atlas = null } = {}) {
     get icons() {
       return icons;
     },
-    /** The atlas sprites drawn now (null without an atlas presentation). */
+    /** Whether the markers draw atlas sprites (an atlas presentation, WebGL 2). */
     get atlas() {
-      return (gpuLod && sprites?.current) || null;
+      return Boolean(gpuLod && sprites);
     },
-    /** The atlas accents, `{ accent, selectedAccent }` (null without one). */
-    get atlasAccents() {
+    /**
+     * The atlas sprite a marker draws in the current view, selected or not
+     * (null without atlas sprites): what the close-in canvas paints too.
+     * @param {boolean} selected Whether the marker is selected.
+     * @returns {object|null} The sprite.
+     */
+    atlasSprite(selected) {
       return gpuLod && sprites
-        ? { accent: sprites.accent, selectedAccent: sprites.selectedAccent }
+        ? alprAtlasSpriteFor(sprites, view, selected)
         : null;
     },
     /**
-     * Stand the atlas markers on stems or draw them flat (straight-down and
-     * orbital views); every marker redraws at the next `flush` on a change.
-     * @param {boolean} stemmed Whether stems show.
+     * The atlas accents, `{ accent, selectedAccent, accentRgb }` (null
+     * without atlas sprites); `accentRgb` is the canvas `'r, g, b'` triple.
+     */
+    get atlasAccents() {
+      return gpuLod && sprites ? sprites : null;
+    },
+    /**
+     * The flat atlas city-coverage dot image (null without an atlas
+     * presentation): drawn on any renderer, it needs no icon extras.
+     */
+    get atlasCityIcon() {
+      return sprites ? sprites.cityDot.image : null;
+    },
+    /**
+     * Set the view's Atlas tier: its stem variant (`atlasStemVariant`) and
+     * whether it is street level (`atlasStreetTier`). Every marker redraws at
+     * the next `flush` on a change; an unchanged tier changes nothing.
+     * @param {string} variant The stem variant.
+     * @param {boolean} street Whether the view is in the street tier.
      * @returns {boolean} Whether anything changed.
      */
-    setStemmed(stemmed) {
+    setAtlasView(variant, street) {
       if (!sprites || !gpuLod) return false;
-      const next = stemmed ? sprites.stemmed : sprites.flat;
-      if (sprites.current === next) return false;
-      sprites.current = next;
+      if (view.variant === variant && view.street === street) return false;
+      view.variant = variant;
+      view.street = street;
       for (const carrier of carriers.values()) dirty.add(carrier);
       return true;
     },

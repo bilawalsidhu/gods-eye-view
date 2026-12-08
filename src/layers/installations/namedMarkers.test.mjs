@@ -11,7 +11,7 @@ import {
 } from '../../testSupport/fakeCesiumScene.mjs';
 import { createLocalInfrastructureOverlayEntry } from '../../data/localGeojsonCore.js';
 
-function setup(t, { presentation = null } = {}) {
+function setup(t, { presentation = null, capabilities = null } = {}) {
   let labels = [],
     options,
     publications = 0,
@@ -63,6 +63,7 @@ function setup(t, { presentation = null } = {}) {
   };
   const draw = fakeDrawPort();
   bindFakeCesiumCamera(state.viewer, {
+    ...(capabilities ? { capabilities: new Set(capabilities) } : {}),
     draw,
     query: fakeSceneQuery(state.viewer),
     frame: fakeSceneFrame(state.viewer),
@@ -73,7 +74,18 @@ function setup(t, { presentation = null } = {}) {
     context: { clearSelectedEntityContextForLayer() {} },
   };
   let loads = 0;
-  const parts = { rendering: { attach() {}, setShown() {}, detach() {}, installationSurfaceHeightM: () => 0, clearRendered() {} }, viewport: { scheduleLoad: () => loads++, clearUnavailableRetry() {} }, selection: { installInteraction() {} }, ingestion: { setInstallationStatus() {} } };
+  const parts = {
+    rendering: {
+      attach() {},
+      setShown() {},
+      detach() {},
+      installationSurfaceHeightM: () => 0,
+      clearRendered() {},
+    },
+    viewport: { scheduleLoad: () => loads++, clearUnavailableRetry() {} },
+    selection: { installInteraction() {} },
+    ingestion: { setInstallationStatus() {} },
+  };
   const ctx = { state, services, parts, source: {}, overlayHost, presentation };
   parts.namedMarkers = createNamedMarkers(ctx);
   const lifecycle = createLifecycle(ctx).methods;
@@ -448,7 +460,10 @@ test('badge presentation uses unified circular dark-glass badges and gates ambie
   h.markers.sync(records);
   const iconSet = [...h.draw.sets.values()].find((s) => s.kind === 'icons');
   assert.ok(iconSet, 'badge mode creates an icons draw set');
-  assert.ok(iconSet.spec.drawOrder < 0, 'installations stack below live contacts');
+  assert.ok(
+    iconSet.spec.drawOrder < 0,
+    'installations stack below live contacts',
+  );
   const airfieldItem = iconSet.items.get(namedPointId('osm:airfield:1'));
   assert.ok(airfieldItem.image?.svg?.includes('<circle'), 'macro dot svg');
   assert.ok(
@@ -467,5 +482,70 @@ test('badge presentation uses unified circular dark-glass badges and gates ambie
   assert.equal(h.labels[0].altitudeFadeEnd, Number.POSITIVE_INFINITY);
   assert.equal(h.labels[1].variant, 'label');
   assert.equal(h.labels[1].altitudeFadeEnd, 240_000);
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('atlas badges stand on stems along the vertical in metro and street views only', (t) => {
+  const h = setup(t, {
+    capabilities: ['iconTrueSize'],
+    presentation: {
+      markerStyle: 'badge',
+      badgeDiscFill: '#0a0e12',
+      badgeAccent: '#f2b84b',
+      badgeGlyphColor: '#ffe2a8',
+      atlas: true,
+    },
+  });
+  const records = [
+    {
+      ...h.records[0],
+      id: 'osm:airfield:1',
+      name: 'Nellis AFB',
+      class: 'airfield',
+      areaM2: 50_000_000,
+    },
+  ];
+  const item = () =>
+    [...h.draw.sets.values()]
+      .find((s) => s.kind === 'icons')
+      .items.get(namedPointId('osm:airfield:1'));
+  // Above the 25 km metro tier: the dot-to-badge LOD, no stem.
+  h.camera.positionCartographic = { height: 1_000_000 };
+  h.camera.pitch = -0.6;
+  h.markers.sync(records);
+  assert.equal(item().rotationMode, undefined);
+  assert.ok(item().imageLod);
+  // A metro view: the amber badge with its airfield glyph on a stem.
+  h.camera.positionCartographic = { height: 10_000 };
+  h.camera.moveEnd.raiseEvent();
+  const metro = item();
+  assert.equal(metro.rotationMode, 'axis');
+  assert.equal(metro.anchor, 'center');
+  assert.equal(metro.imageLod, undefined);
+  assert.ok(metro.image.svg.includes('stroke="#f2b84b"'));
+  assert.ok(metro.image.svg.includes('<linearGradient'), 'a stem');
+  assert.ok(metro.size[1] > metro.size[0] * 3);
+  // Street level: a shorter stem.
+  h.camera.positionCartographic = { height: 1_500 };
+  h.camera.moveEnd.raiseEvent();
+  assert.ok(item().size[1] < metro.size[1]);
+  // Back above the tier: the turn is cleared.
+  h.camera.positionCartographic = { height: 1_000_000 };
+  h.camera.moveEnd.raiseEvent();
+  assert.equal(item().rotationMode, undefined);
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('atlas badges keep the classic LOD without GPU icon extras (WebGL 1)', (t) => {
+  const h = setup(t, {
+    presentation: { markerStyle: 'badge', atlas: true },
+  });
+  h.camera.positionCartographic = { height: 10_000 };
+  h.camera.pitch = -0.6;
+  h.markers.sync([{ ...h.records[0], class: 'airfield' }]);
+  h.camera.moveEnd.raiseEvent();
+  const set = [...h.draw.sets.values()].find((s) => s.kind === 'icons');
+  for (const item of set.items.values())
+    assert.equal(item.rotationMode, undefined);
   h.lifecycle.destroy(h.state.viewer);
 });

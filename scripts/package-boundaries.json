@@ -3640,6 +3640,7 @@
     "modules": [
       "src/data/aircraftRecession.js",
       "src/data/analystRecordLimit.js",
+      "src/data/atlasMarkers.js",
       "src/data/bundledJson.js",
       "src/data/detectionOcclusion.js",
       "src/data/entityRecords.js",

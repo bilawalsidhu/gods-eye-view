@@ -11,7 +11,7 @@ import { stemScreenAngle } from './overlay.js';
 import { fromDegrees } from '../../geo/index.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 
-const ATLAS = { accent: '#ff8a73', selectedAccent: '#ffd97a' };
+const ATLAS = { accent: '#ff5f87', selectedAccent: '#fff1c2' };
 
 function markerHarness(options, { gpuLod = true } = {}) {
   const drawPort = fakeDrawPort();
@@ -25,108 +25,147 @@ function markerHarness(options, { gpuLod = true } = {}) {
   marker.position = fromDegrees(record.longitude, record.latitude, 90);
   marker.clamped = false;
   markers.flush();
-  return { markers, set, carrier, marker };
+  const item = () => set.items.get('alpr:1');
+  return { markers, set, carrier, marker, item };
 }
 
-test('atlas ALPR markers stand stemmed heads that swap to badges on the GPU', () => {
-  const { set } = markerHarness({ atlas: ATLAS });
-  const item = set.items.get('alpr:1');
-  const sprites = alprAtlasSprites(ATLAS).stemmed;
-  assert.equal(item.image, sprites.far.image);
-  assert.equal(item.imageLod.near, sprites.near.image);
+/** The lowest point (SVG units) any drawn shape in a sprite reaches. */
+function lowestDrawnUnit(svg) {
+  let lowest = 0;
+  for (const m of svg.matchAll(/<circle [^>]*cy="([\d.]+)" r="([\d.]+)"/g))
+    lowest = Math.max(lowest, Number(m[1]) + Number(m[2]));
+  for (const m of svg.matchAll(
+    /<rect [^>]*y="([\d.]+)" [^>]*height="([\d.]+)"/g,
+  ))
+    lowest = Math.max(lowest, Number(m[1]) + Number(m[2]));
+  for (const m of svg.matchAll(/<path d="([^"]+)"/g))
+    for (const [, y] of m[1].matchAll(/[ML][\d.]+ ([\d.]+)/g))
+      lowest = Math.max(lowest, Number(y));
+  return lowest;
+}
+
+test('atlas ALPR markers stand metro heads on the view stem, picked only where drawn', () => {
+  const { markers, item } = markerHarness({ atlas: ATLAS });
+  assert.equal(markers.setAtlasView('full', false), true);
+  markers.flush();
+  const sprites = alprAtlasSprites(ATLAS);
+  const head = item();
+  assert.equal(head.image, sprites.heads.full.image);
   // Centred on the ground point, which the symmetric sprite turns about.
-  assert.equal(item.anchor, 'center');
-  assert.equal(item.rotationMode, 'axis');
-  assert.equal(item.size[0], ALPR_ATLAS_WIDTH_PX);
-  assert.ok(item.size[1] > item.size[0] * 2);
-  // The sprite's lower half is empty: the head and stem stand above its centre.
-  assert.equal(sprites.near.heightUnits, 2 * (24 + sprites.near.stemUnits));
-  // The far head and the near badge share the sprite geometry, so the swap
-  // keeps the stem where it is.
-  assert.equal(sprites.far.heightUnits, sprites.near.heightUnits);
-  assert.ok(sprites.near.image.svg.includes('stroke="#ff8a73"'));
-  const { x, y, z } = item.alignedAxis;
+  assert.equal(head.anchor, 'center');
+  assert.equal(head.rotationMode, 'axis');
+  assert.equal(head.size[0], ALPR_ATLAS_WIDTH_PX);
+  assert.ok(head.size[1] > head.size[0] * 3);
+  const { x, y, z } = head.alignedAxis;
   assert.ok(Math.abs(Math.hypot(x, y, z) - 1) < 1e-9);
+  // Picked where it is drawn: no proxy over the empty lower half, and
+  // nothing is drawn below the foot (the sprite's centre).
+  assert.equal(head.pickProxy, undefined);
+  for (const sprite of [
+    sprites.heads.rise,
+    sprites.heads.full,
+    sprites.badge.stemmed,
+    sprites.selected.stemmed,
+  ])
+    assert.ok(
+      lowestDrawnUnit(sprite.image.svg) <= sprite.heightUnits / 2 + 0.01,
+      `drawn below the foot: ${lowestDrawnUnit(sprite.image.svg)}`,
+    );
 });
 
-test('atlas ALPR markers draw flat in straight-down views and redraw once', () => {
-  const { markers, set } = markerHarness({ atlas: ATLAS });
+test('atlas ALPR markers become plate-reader badges in the street tier', () => {
+  const { markers, item } = markerHarness({ atlas: ATLAS });
+  markers.setAtlasView('short', true);
+  markers.flush();
+  const badge = item();
+  assert.equal(badge.image, alprAtlasSprites(ATLAS).badge.stemmed.image);
+  assert.ok(badge.image.svg.includes(`stroke="${ATLAS.accent}"`));
+  assert.ok(badge.image.svg.includes('<rect'), 'plate-reader glyph');
+  assert.equal(badge.rotationMode, 'axis');
+});
+
+test('atlas ALPR markers draw flat straight down, take the pick proxy, and redraw once', () => {
+  const { markers, set, item } = markerHarness({ atlas: ATLAS });
+  markers.setAtlasView('full', false);
+  markers.flush();
+  assert.equal(markers.setAtlasView('none', false), true);
+  markers.flush();
+  const flat = item();
+  assert.equal(flat.rotationMode, undefined);
+  assert.equal(flat.size[0], flat.size[1]);
+  assert.ok(flat.pickProxy, 'a small flat dot keeps the larger pick target');
   const writes = set.writes;
-  assert.equal(markers.setStemmed(true), false, 'already stemmed');
-  assert.equal(markers.setStemmed(false), true);
+  assert.equal(markers.setAtlasView('none', false), false);
   markers.flush();
-  const item = set.items.get('alpr:1');
-  assert.equal(item.rotationMode, undefined);
-  assert.equal(item.size[0], item.size[1]);
-  assert.equal(set.writes, writes + 1);
-  markers.flush();
-  assert.equal(set.writes, writes + 1, 'an unchanged flush writes nothing');
+  assert.equal(set.writes, writes, 'an unchanged tier writes nothing');
 });
 
-test('the selected atlas ALPR marker carries the focus accent and brackets', () => {
-  const { markers, set, carrier, marker } = markerHarness({ atlas: ATLAS });
+test('the selected atlas ALPR marker keeps the accent rim and adds focus brackets', () => {
+  const { markers, carrier, marker, item } = markerHarness({ atlas: ATLAS });
+  markers.setAtlasView('full', false);
   marker.selected = true;
   markers.changed(carrier);
   markers.flush();
-  const item = set.items.get('alpr:1');
-  assert.ok(item.image.svg.includes('stroke="#ffd97a"'));
-  assert.ok(item.image.svg.includes('stroke-linecap="round"'));
-  assert.equal(item.imageLod, undefined);
-  assert.deepEqual(markers.atlasAccents, ATLAS);
+  const selected = item();
+  assert.ok(selected.image.svg.includes(`stroke="${ATLAS.accent}"`));
+  assert.ok(selected.image.svg.includes(`stroke="${ATLAS.selectedAccent}"`));
+  assert.equal(selected.pickProxy, undefined);
+  assert.equal(markers.atlasAccents.accentRgb, '255, 95, 135');
+  assert.equal(
+    markers.atlasSprite(true),
+    alprAtlasSprites(ATLAS).selected.stemmed,
+  );
+});
+
+test('zoomed out, ALPR city coverage draws the flat rose glow dot', () => {
+  const { markers } = markerHarness({ atlas: ATLAS });
+  const dot = markers.atlasCityIcon;
+  assert.equal(dot, alprAtlasSprites(ATLAS).cityDot.image);
+  assert.ok(dot.svg.includes(ATLAS.accent));
+  assert.ok(!dot.svg.includes('<linearGradient'), 'flat: no stem');
 });
 
 test('atlas ALPR markers keep the classic artwork without GPU icon extras (WebGL 1)', () => {
-  const { markers, set } = markerHarness({ atlas: ATLAS }, { gpuLod: false });
-  const item = set.items.get('alpr:1');
-  assert.equal(item.rotationMode, undefined);
-  assert.equal(typeof item.image, 'string');
-  assert.equal(markers.atlas, null);
+  const { markers, item } = markerHarness({ atlas: ATLAS }, { gpuLod: false });
+  assert.equal(item().rotationMode, undefined);
+  assert.equal(typeof item().image, 'string');
+  assert.equal(markers.atlas, false);
   assert.equal(markers.atlasAccents, null);
-  assert.equal(markers.setStemmed(false), false);
+  assert.equal(markers.atlasSprite(false), null);
+  assert.equal(markers.setAtlasView('full', false), false);
 });
 
 test('without an atlas presentation ALPR markers keep the classic artwork', () => {
-  const { markers, set } = markerHarness();
-  const item = set.items.get('alpr:1');
-  assert.equal(item.anchor, undefined);
-  assert.equal(markers.atlas, null);
-  assert.equal(markers.atlasAccents, null);
-  assert.equal(markers.setStemmed(false), false);
+  const { markers, item } = markerHarness();
+  assert.equal(item().anchor, undefined);
+  assert.equal(markers.atlas, false);
+  assert.equal(markers.atlasCityIcon, null);
 });
 
 test('stemScreenAngle follows the projected vertical and wedges take the accent', () => {
   const anchor = fromDegrees(-89.85, 35.1, 0);
   const origin = { x: 100, y: 200 };
   const record = { latitude: 35.1, longitude: -89.85 };
-  // Up projects straight up the screen: no turn.
-  assert.equal(
-    stemScreenAngle(
-      { project: () => ({ x: 100, y: 180 }) },
-      anchor,
-      origin,
-      record,
-    ),
-    0,
-  );
-  // Up projects to the right: a quarter turn clockwise.
-  const right = stemScreenAngle(
-    { project: () => ({ x: 120, y: 200 }) },
-    anchor,
-    origin,
-    record,
-  );
-  assert.ok(Math.abs(right - Math.PI / 2) < 1e-9);
-  // Straight down: the vertical projects to a point and the sprite stays upright.
-  assert.equal(
-    stemScreenAngle(
-      { project: () => ({ x: 100, y: 200 }) },
-      anchor,
-      origin,
-      record,
-    ),
-    0,
-  );
-  assert.equal(hexRgbTriple('#ff8a73'), '255, 138, 115');
+  const at = (x, y) =>
+    stemScreenAngle({ project: () => ({ x, y }) }, anchor, origin, record);
+  // Up the screen: no turn; to the right: a quarter turn clockwise; straight
+  // down the vertical projects to a point and the sprite stays upright.
+  assert.equal(at(100, 180), 0);
+  assert.ok(Math.abs(at(120, 200) - Math.PI / 2) < 1e-9);
+  assert.ok(Math.abs(at(120, 180) - Math.PI / 4) < 1e-9);
+  assert.equal(at(100, 200), 0);
+  // The probe point is reused, not allocated per paint.
+  const seen = new Set();
+  const query = {
+    project: (p) => {
+      seen.add(p);
+      return { x: 100, y: 180 };
+    },
+  };
+  stemScreenAngle(query, anchor, origin, record);
+  stemScreenAngle(query, anchor, origin, record);
+  assert.equal(seen.size, 1);
+  assert.equal(hexRgbTriple('#ff5f87'), '255, 95, 135');
   assert.equal(hexRgbTriple('nope'), null);
   const styles = [];
   const ctx = {
@@ -143,7 +182,7 @@ test('stemScreenAngle follows the projected vertical and wedges take the accent'
       styles.push(value);
     },
   };
-  paintDirectionWedge(ctx, origin, origin, origin, false, '255, 138, 115');
-  assert.ok(styles.some((color) => color.includes('255, 138, 115')));
+  paintDirectionWedge(ctx, origin, origin, origin, false, '255, 95, 135');
+  assert.ok(styles.some((color) => color.includes('255, 95, 135')));
   assert.ok(!styles.some((color) => color.includes('82, 212, 255')));
 });

@@ -3,11 +3,13 @@ import test from 'node:test';
 import {
   ATLAS_BADGE_STEM_UNITS,
   ATLAS_STEM_LIMITS,
+  ATLAS_TIERS,
   atlasBadgeStemSvg,
   atlasGlowStemSvg,
   atlasPosePitch,
   atlasSpriteSize,
   atlasStemVariant,
+  atlasStreetTier,
   atlasUpAxis,
 } from './atlasMarkers.js';
 import { svgRasterPx } from '../render/cesium/gpuIcons.js';
@@ -16,29 +18,49 @@ const deg = (d) => (d * Math.PI) / 180;
 const dataUrl = (svg) =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
-test('atlasStemVariant shortens and drops stems with height and pitch', () => {
-  assert.equal(atlasStemVariant(25_000, deg(-35)), 'full');
-  assert.equal(atlasStemVariant(90_000, deg(-35)), 'short');
-  assert.equal(atlasStemVariant(400_000, deg(-35)), 'none');
-  assert.equal(atlasStemVariant(25_000, deg(-70)), 'short');
-  assert.equal(atlasStemVariant(25_000, deg(-89)), 'none');
+test('atlasStemVariant grows stems below the 25 km metro tier and drops them straight down', () => {
+  assert.equal(ATLAS_TIERS.metroM, 25_000);
+  assert.equal(ATLAS_TIERS.streetM, 2_500);
+  assert.equal(atlasStemVariant(40_000, deg(-35)), 'none');
+  assert.equal(atlasStemVariant(22_000, deg(-35)), 'rise');
+  assert.equal(atlasStemVariant(16_000, deg(-35)), 'short');
+  assert.equal(atlasStemVariant(8_000, deg(-35)), 'full');
+  assert.equal(atlasStemVariant(1_500, deg(-35)), 'full');
+  assert.equal(atlasStemVariant(8_000, deg(-70)), 'short');
+  assert.equal(atlasStemVariant(8_000, deg(-89)), 'none');
   // Height alone when the pitch is unknown.
-  assert.equal(atlasStemVariant(25_000, Number.NaN), 'full');
+  assert.equal(atlasStemVariant(8_000, Number.NaN), 'full');
   assert.equal(atlasStemVariant(Number.NaN, deg(-35)), 'none');
+  // Each step is longer than the last: the stem grows as the view descends.
+  const units = ['none', 'rise', 'short', 'full'].map(
+    (stem) => atlasGlowStemSvg({ color: '#5cc8ff', stem }).stemUnits,
+  );
+  assert.deepEqual(
+    [...units].sort((a, b) => a - b),
+    units,
+  );
 });
 
 test('atlasStemVariant holds its variant inside the hysteresis bands', () => {
-  const { shortAboveM, shortSteeperRad, pitchHysteresisRad } =
-    ATLAS_STEM_LIMITS;
-  const justAbove = shortAboveM * 1.05;
-  const justBelow = shortAboveM * 0.95;
-  assert.equal(atlasStemVariant(justAbove, deg(-35), 'full'), 'full');
-  assert.equal(atlasStemVariant(justAbove, deg(-35), 'short'), 'short');
-  assert.equal(atlasStemVariant(justBelow, deg(-35), 'short'), 'short');
-  assert.equal(atlasStemVariant(justBelow, deg(-35), 'full'), 'full');
+  const { noneAboveM, shortSteeperRad, pitchHysteresisRad } = ATLAS_STEM_LIMITS;
+  const justAbove = noneAboveM * 1.03;
+  const justBelow = noneAboveM * 0.97;
+  assert.equal(atlasStemVariant(justAbove, deg(-35), 'rise'), 'rise');
+  assert.equal(atlasStemVariant(justAbove, deg(-35), 'none'), 'none');
+  assert.equal(atlasStemVariant(justBelow, deg(-35), 'none'), 'none');
+  assert.equal(atlasStemVariant(justBelow, deg(-35), 'rise'), 'rise');
   const steeper = -(shortSteeperRad + pitchHysteresisRad / 2);
-  assert.equal(atlasStemVariant(25_000, steeper, 'full'), 'full');
-  assert.equal(atlasStemVariant(25_000, steeper, 'short'), 'short');
+  assert.equal(atlasStemVariant(8_000, steeper, 'full'), 'full');
+  assert.equal(atlasStemVariant(8_000, steeper, 'short'), 'short');
+});
+
+test('atlasStreetTier switches at 2.5 km with hysteresis', () => {
+  assert.equal(atlasStreetTier(1_500), true);
+  assert.equal(atlasStreetTier(4_000), false);
+  assert.equal(atlasStreetTier(2_600, true), true);
+  assert.equal(atlasStreetTier(2_600, false), false);
+  assert.equal(atlasStreetTier(2_100, false), true);
+  assert.equal(atlasStreetTier(Number.NaN, true), false);
 });
 
 test('atlasPosePitch reads the pose pitch or derives it from its direction', () => {

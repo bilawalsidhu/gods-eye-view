@@ -33,6 +33,12 @@ import { horizonFrom } from '../../geo/horizon.js';
 import { cameraOf, canvasOf, findQuery } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
 
+/**
+ * How far (CSS px) a selected atlas marker's callout stands off its ground
+ * anchor: past the stemmed badge's head and focus brackets.
+ */
+const ATLAS_SELECTED_CLEARANCE_PX = 80;
+
 /** A `#rrggbb` colour as `rgb(r,g,b)`, the form the readout card has always had. */
 function cssRgb(hex) {
   const n = Number.parseInt(hex.slice(1), 16);
@@ -253,7 +259,16 @@ export function createAlprPresentation({ state, services, source }) {
     markers.changed(carrier);
     const labelModel = readEntityRecord(carrier)?.labelModel;
     if (labelModel) {
-      labelModel.accent = cssRgb(selected ? ALPR_SELECTED_COLOR : ALPR_COLOR);
+      const accents = markers.atlasAccents;
+      labelModel.accent = cssRgb(
+        accents
+          ? selected
+            ? accents.selectedAccent
+            : accents.accent
+          : selected
+            ? ALPR_SELECTED_COLOR
+            : ALPR_COLOR,
+      );
       labelModel.leaderAnimationStartedAt = selected ? selectionStartedAt : 0;
     }
   }
@@ -398,14 +413,18 @@ export function createAlprPresentation({ state, services, source }) {
       entityRecord(carrier).labelModel = {
         title: alprDisplayId(record),
         details: alprLabelDetails(record, source),
-        accent: cssRgb(ALPR_COLOR),
+        accent: cssRgb(markers.atlasAccents?.accent ?? ALPR_COLOR),
         cardStyle: 'tactical',
         selected: true,
         leaderStyle: 'elbow',
         leaderAnimationMs: 440,
         leaderAnimationStartedAt: selected ? selectionStartedAt : 0,
         leaderDrawRatio: 0.68,
-        anchorRadiusPx: SELECTED_MARKER_ICON_SIZE / 2,
+        // An atlas badge stands on a stem: the callout clears its head and
+        // focus brackets, well above the direction wedge's apex.
+        anchorRadiusPx: markers.atlas
+          ? ATLAS_SELECTED_CLEARANCE_PX
+          : SELECTED_MARKER_ICON_SIZE / 2,
         anchorRadiusScale: null,
       };
       updateAppearance(carrier, selected);

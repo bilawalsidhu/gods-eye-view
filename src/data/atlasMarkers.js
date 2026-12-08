@@ -28,10 +28,12 @@ const RASTER = 2;
 /**
  * Stem lengths in SVG units below the head centre, by variant. A sprite
  * drawn 24 CSS px wide shows half a unit per pixel, so `full` stands the
- * head 48 px above its ground point and `short` 30 px.
+ * head 48 px above its ground point, `short` 30 px and `rise` 15 px: the
+ * steps a stem grows through as the view descends into the metro tier.
  */
 export const ATLAS_STEM_UNITS = Object.freeze({
   none: 0,
+  rise: 30,
   short: 60,
   full: 96,
 });
@@ -40,26 +42,41 @@ export const ATLAS_STEM_UNITS = Object.freeze({
 export const ATLAS_BADGE_STEM_UNITS = 50;
 
 /**
+ * The Atlas visual tiers, by eye height (m): globe and continental views
+ * above `metroM` draw plain rimless dots; the metro tier below it stands
+ * heads on stems; the street tier below `streetM` draws circular badges.
+ */
+export const ATLAS_TIERS = Object.freeze({
+  /** Globe <-> metro: stems start growing below this height. */
+  metroM: 25_000,
+  /** Metro <-> street: circular badges below this height. */
+  streetM: 2_500,
+});
+
+/**
  * Eye heights (m) and camera pitches (radians below the horizon) where stems
- * shorten or disappear. Straight-down views and orbital views draw no stem;
- * a stem shortens as the view steepens or rises.
+ * grow, shorten or disappear. There is no stem above the metro tier; a stem
+ * grows from `rise` to `full` as the view descends, and shortens or drops as
+ * the view steepens toward straight down.
  */
 export const ATLAS_STEM_LIMITS = Object.freeze({
-  /** Above this height every stem is flush (no stem). */
-  noneAboveM: 160_000,
-  /** Above this height (and up to `noneAboveM`) stems are short. */
-  shortAboveM: 60_000,
+  /** Above this height every stem is flush (no stem): the metro tier. */
+  noneAboveM: ATLAS_TIERS.metroM,
+  /** Above this height (and up to `noneAboveM`) stems are just rising. */
+  riseAboveM: 19_000,
+  /** Above this height (and up to `riseAboveM`) stems are short. */
+  shortAboveM: 13_000,
   /** Views steeper than this pitch below the horizon draw no stem. */
   noneSteeperRad: (78 * Math.PI) / 180,
   /** Views steeper than this (up to `noneSteeperRad`) draw short stems. */
   shortSteeperRad: (62 * Math.PI) / 180,
   /** Fractional height hysteresis around each height threshold. */
-  heightHysteresis: 0.1,
+  heightHysteresis: 0.06,
   /** Pitch hysteresis (radians) around each pitch threshold. */
   pitchHysteresisRad: (3 * Math.PI) / 180,
 });
 
-const ORDER = ['none', 'short', 'full'];
+const ORDER = ['none', 'rise', 'short', 'full'];
 
 /**
  * The stem variant a view draws, from its eye height and pitch, holding the
@@ -67,8 +84,9 @@ const ORDER = ['none', 'short', 'full'];
  * @param {number} heightM Eye height above the ellipsoid (m).
  * @param {number} pitchRad Camera pitch (radians; -π/2 looks straight down).
  *   Not finite: judged by height alone.
- * @param {'none'|'short'|'full'|null} [previous] The variant last drawn.
- * @returns {'none'|'short'|'full'} The variant to draw.
+ * @param {'none'|'rise'|'short'|'full'|null} [previous] The variant last
+ *   drawn.
+ * @returns {'none'|'rise'|'short'|'full'} The variant to draw.
  */
 export function atlasStemVariant(heightM, pitchRad, previous = null) {
   const limits = ATLAS_STEM_LIMITS;
@@ -89,17 +107,30 @@ export function atlasStemVariant(heightM, pitchRad, previous = null) {
       : prev >= rank
         ? limit + limits.pitchHysteresisRad
         : limit - limits.pitchHysteresisRad;
-  if (
-    h > heightLimit(limits.noneAboveM, 1) ||
-    steep > pitchLimit(limits.noneSteeperRad, 1)
-  )
-    return 'none';
-  if (
-    h > heightLimit(limits.shortAboveM, 2) ||
-    steep > pitchLimit(limits.shortSteeperRad, 2)
-  )
-    return 'short';
-  return 'full';
+  let rank = 3;
+  if (h > heightLimit(limits.shortAboveM, 3)) rank = 2;
+  if (h > heightLimit(limits.riseAboveM, 2)) rank = 1;
+  if (h > heightLimit(limits.noneAboveM, 1)) rank = 0;
+  if (steep > pitchLimit(limits.shortSteeperRad, 3)) rank = Math.min(rank, 2);
+  if (steep > pitchLimit(limits.noneSteeperRad, 1)) rank = 0;
+  return ORDER[rank];
+}
+
+/**
+ * Whether a view is in the street tier (circular badges), holding the
+ * previous answer inside a ±12 % band around `streetM`.
+ * @param {number} heightM Eye height above the ellipsoid (m).
+ * @param {boolean} [previous=false] Whether the last view was.
+ * @param {number} [streetM=ATLAS_TIERS.streetM] The street tier's ceiling.
+ * @returns {boolean} Whether the view draws street badges.
+ */
+export function atlasStreetTier(
+  heightM,
+  previous = false,
+  streetM = ATLAS_TIERS.streetM,
+) {
+  if (!Number.isFinite(heightM)) return false;
+  return heightM < streetM * (previous ? 1.12 : 0.88);
 }
 
 /**
@@ -316,11 +347,14 @@ function bracketMarkup(color, r) {
 
 /**
  * Cached dark circular badge with a fine coloured rim and a white glyph,
- * standing on a short gradient stem. The rim is 2.2 units (about 1.1 CSS px
- * at 25 px wide); `brackets` adds corner focus brackets in `bracketColor`.
+ * standing on a short gradient stem. The rim is 3.2 units (about 1.7 CSS px
+ * at 25 px wide) inside a tight dark halo, so the feed colour reads at 1x DPR
+ * on bright imagery; `brackets` adds corner focus brackets in `bracketColor`.
  * @param {object} options
  * @param {string} options.rim Rim and stem colour (`#rrggbb`).
  * @param {'camera'|'plate'|'dot'} [options.glyph='camera'] Inner glyph.
+ * @param {string} [options.glyphMarkup] SVG markup drawn instead of `glyph`,
+ *   centred on (24, 24) (a tactical glyph, `tacticalGlyphMarkup`).
  * @param {string} [options.glyphColor='#ffffff'] Glyph colour.
  * @param {string} [options.disc='#0b1118'] Disc fill.
  * @param {number} [options.discOpacity=0.9] Disc opacity.
@@ -333,6 +367,7 @@ function bracketMarkup(color, r) {
 export function atlasBadgeStemSvg({
   rim,
   glyph = 'camera',
+  glyphMarkup: customGlyph = null,
   glyphColor = '#ffffff',
   disc = '#0b1118',
   discOpacity = 0.9,
@@ -341,20 +376,23 @@ export function atlasBadgeStemSvg({
   stemUnits = ATLAS_BADGE_STEM_UNITS,
 } = {}) {
   const key =
-    `badge-stem:${rim}:${glyph}:${glyphColor}:${disc}:${discOpacity}:` +
+    `badge-stem:${rim}:${customGlyph ?? glyph}:${glyphColor}:${disc}:` +
+    `${discOpacity}:` +
     `${brackets ? bracketColor : '-'}:${stemUnits}`;
   return cached(key, () => {
     const r = 15.6;
     const groundUnits = 24 + stemUnits;
     const heightUnits = stemUnits ? 2 * groundUnits : UNITS;
     const head =
-      // A soft luminous halo just outside the rim, then the rim and disc.
-      `<circle cx="24" cy="24" r="${r + 2.4}" fill="none" stroke="${rim}" ` +
-      `stroke-opacity="0.14" stroke-width="1.6"/>` +
+      // A tight dark halo outside the rim keeps the feed colour separated from
+      // bright imagery at 1x DPR, then the disc and its rim (3.2 units: about
+      // 1.7 CSS px at 25 px wide).
+      `<circle cx="24" cy="24" r="${r + 3}" fill="none" stroke="#04070b" ` +
+      `stroke-opacity="0.55" stroke-width="2.8"/>` +
       `<circle cx="24" cy="24" r="${r}" fill="${disc}" ` +
-      `fill-opacity="${discOpacity}" stroke="${rim}" stroke-opacity="0.96" ` +
-      `stroke-width="2.2"/>` +
-      glyphMarkup(glyph, glyphColor) +
+      `fill-opacity="${discOpacity}" stroke="${rim}" stroke-opacity="1" ` +
+      `stroke-width="3.2"/>` +
+      (customGlyph ?? glyphMarkup(glyph, glyphColor)) +
       (brackets ? bracketMarkup(bracketColor, r) : '');
     const body = stemUnits
       ? stemMarkup('s', rim, 24 + r + 1.2, groundUnits, {

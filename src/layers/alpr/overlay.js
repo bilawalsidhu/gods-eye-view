@@ -15,7 +15,6 @@ import {
   BRACKETS_IMAGE,
   directionWedgePositions,
   markerScale,
-  hexRgbTriple,
   paintDirectionWedge,
   validAlprGroundHeight,
   wedgeDistanceAlpha,
@@ -42,6 +41,10 @@ const MAX_OVERLAY_DIST_SQ = OVERLAY_WEDGE_MAX_DISTANCE_M ** 2;
 const FRUSTUM_PAD_PX = 60;
 /** Metres up the local vertical projected to find a stem's screen lean. */
 const STEM_PROBE_M = 20;
+/** Each record's local vertical, computed once. */
+const upAxes = new WeakMap();
+/** The point up the vertical a lean is measured to, reused by every paint. */
+const probe = { x: 0, y: 0, z: 0 };
 
 /**
  * The screen rotation (radians, clockwise) that stands a stemmed sprite,
@@ -55,12 +58,15 @@ const STEM_PROBE_M = 20;
  * @returns {number} Rotation (radians).
  */
 export function stemScreenAngle(query, anchor, origin, record) {
-  const up = atlasUpAxis(record.longitude, record.latitude);
-  const tip = query.project({
-    x: anchor.x + up.x * STEM_PROBE_M,
-    y: anchor.y + up.y * STEM_PROBE_M,
-    z: anchor.z + up.z * STEM_PROBE_M,
-  });
+  let up = upAxes.get(record);
+  if (!up) {
+    up = atlasUpAxis(record.longitude, record.latitude);
+    upAxes.set(record, up);
+  }
+  probe.x = anchor.x + up.x * STEM_PROBE_M;
+  probe.y = anchor.y + up.y * STEM_PROBE_M;
+  probe.z = anchor.z + up.z * STEM_PROBE_M;
+  const tip = query.project(probe);
   if (!tip) return 0;
   const dx = tip.x - origin.x;
   const dy = tip.y - origin.y;
@@ -173,9 +179,23 @@ export function createAlprOverlay({
    * not: selection already paints the wedge brighter), or null for Core's.
    */
   function wedgeRgb() {
-    const accents = markers.atlasAccents;
-    return accents ? hexRgbTriple(accents.accent) : null;
+    return markers.atlasAccents?.accentRgb ?? null;
   }
+  /** Hit targets reused across paints: `hits` holds the first `hitCount`. */
+  const hitPool = [];
+  /** Record a hit target, reusing a pooled one. */
+  function pushHit(id, x, y, radius) {
+    let hit = hitPool[hits.length];
+    if (!hit) hitPool.push((hit = { id: '', x: 0, y: 0, radius: 0 }));
+    hit.id = id;
+    hit.x = x;
+    hit.y = y;
+    hit.radius = radius;
+    hits.push(hit);
+  }
+  /** Painted entries reused across paints, and the list they are painted from. */
+  const paintPool = [];
+  const paintedList = [];
   /** Atlas badge images by SVG, loaded once each. */
   const atlasImages = new Map();
   /** The loaded image of an atlas sprite, or null until it loads. */
@@ -676,15 +696,16 @@ export function createAlprOverlay({
     ctx.drawImage(image, -width / 2, -height / 2, width, height);
     ctx.restore();
     const rise = sprite.stemUnits ? height / 2 - width / 2 : 0;
-    const head = {
-      x: origin.x + Math.sin(angle) * rise,
-      y: origin.y - Math.cos(angle) * rise,
-    };
-    hits.push({ id: record.id, x: head.x, y: head.y, radius: width / 2 });
+    pushHit(
+      record.id,
+      origin.x + Math.sin(angle) * rise,
+      origin.y - Math.cos(angle) * rise,
+      width / 2,
+    );
   }
 
   function paint({ ctx, width, height, keyhole, occluder }) {
-    hits = [];
+    hits.length = 0;
     if (width > 0 && height > 0) {
       viewportWidth = width;
       viewportHeight = height;
@@ -701,7 +722,8 @@ export function createAlprOverlay({
     }
     let waiting = false;
     let inRangeCount = 0;
-    const painted = [];
+    const painted = paintedList;
+    painted.length = 0;
     const canSample = canReadSurface();
     const query = findQuery(state.viewer);
     for (const record of records) {
@@ -718,8 +740,9 @@ export function createAlprOverlay({
       }
       inRangeCount += 1;
       const selected = record.id === state.selectedId;
-      const atlas = markers.atlas;
-      const sprite = atlas ? (selected ? atlas.selected : atlas.near) : null;
+      // The atlas sprite the GPU icon draws in this view, so the handoff to
+      // the canvas changes nothing on screen.
+      const sprite = markers.atlasSprite(selected);
       const image = sprite ? atlasImage(sprite) : images[selected ? 1 : 0];
       if (
         !image?.complete ||
@@ -783,18 +806,19 @@ export function createAlprOverlay({
           ctx.restore();
         }
       }
-      painted.push({
-        record,
-        origin,
-        selected,
-        image,
-        sprite,
-        angle: sprite?.stemUnits
-          ? stemScreenAngle(query, anchor, origin, record)
-          : 0,
-        alpha,
-        scale: markerScale(distM),
-      });
+      let entry = paintPool[painted.length];
+      if (!entry) paintPool.push((entry = {}));
+      entry.record = record;
+      entry.origin = origin;
+      entry.selected = selected;
+      entry.image = image;
+      entry.sprite = sprite;
+      entry.angle = sprite?.stemUnits
+        ? stemScreenAngle(query, anchor, origin, record)
+        : 0;
+      entry.alpha = alpha;
+      entry.scale = markerScale(distM);
+      painted.push(entry);
       if (selected) alprMarkers.write(carrier).displayPosition = anchor;
     }
     // Paint all glyphs after the wedges so one camera's cone cannot wash out another.
@@ -824,7 +848,7 @@ export function createAlprOverlay({
           size,
         );
       ctx.restore();
-      hits.push({ id: record.id, x: origin.x, y: origin.y, radius: size / 2 });
+      pushHit(record.id, origin.x, origin.y, size / 2);
     }
     markers.flush();
     // All cohort cameras zoomed out past close-in range: release lane & timers.
@@ -879,7 +903,7 @@ export function createAlprOverlay({
           nativeVisible(markers.get(record.id), true);
         if (previous.length) markers.flush();
         records = [];
-        hits = [];
+        hits.length = 0;
         lastSelectedId = state.selectedId;
         stopSampling();
         lane.setActive(false);
@@ -921,7 +945,7 @@ export function createAlprOverlay({
       }
       if (records.length === 0) {
         if (released) markers.flush();
-        hits = [];
+        hits.length = 0;
         lastSelectedId = state.selectedId;
         stopSampling();
         lane.setActive(false);
@@ -932,7 +956,7 @@ export function createAlprOverlay({
         sameRecordIds(previous, records) &&
         lastSelectedId === state.selectedId;
       lastSelectedId = state.selectedId;
-      if (!unchanged) hits = [];
+      if (!unchanged) hits.length = 0;
       retryUntil = Date.now() + 15000;
       lane.setActive(true);
       if (!unchanged) requestPaint();
@@ -955,7 +979,7 @@ export function createAlprOverlay({
       for (const record of records) nativeVisible(markers.get(record.id), true);
       markers.flush();
       records = [];
-      hits = [];
+      hits.length = 0;
       lastSelectedId = null;
       lane?.setActive(false);
     },

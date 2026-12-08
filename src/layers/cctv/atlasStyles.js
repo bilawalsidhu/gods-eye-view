@@ -5,16 +5,15 @@
  *
  * It decorates the icon fields the glow passes already choose, so selection,
  * thinning and clustering stay where they are; only how a chosen camera is
- * drawn changes:
- * - Globe and continental bands (0 and 1) keep the plain rimless glow dot.
- * - The metro band (2) and the street band (3) above `streetBadgeMaxM` stand
- *   the glow head on a fine gradient stem (`data/atlasMarkers.js`), turned
- *   about its ground point along the local vertical so it leans with
- *   perspective.
- * - Below `streetBadgeMaxM` a camera draws a dark circular badge with a fine
- *   rim in its feed colour and a white camera glyph on a short stem; the
+ * drawn changes, by the shared Atlas tiers (`ATLAS_TIERS`):
+ * - Above the 25 km metro tier (the globe, continental and outer metro
+ *   bands) the plain rimless glow dot.
+ * - In the metro tier the glow head stands on a fine gradient stem that grows
+ *   as the view descends (`data/atlasMarkers.js`), centred on its ground point
+ *   and turned along the local vertical so it leans with perspective.
+ * - Below `streetBadgeMaxM` (the 2.5 km street tier) a dark circular badge with
+ *   a rim in its feed colour and a white camera glyph on a short stem; the
  *   active camera's badge adds warm-white focus brackets.
- *
  * Every sprite is pre-baked and every decorated field set is cached per
  * record and reused while its inputs hold, so a steady pan writes nothing new.
  */
@@ -24,7 +23,9 @@ import {
   atlasPosePitch,
   atlasSpriteSize,
   atlasStemVariant,
+  atlasStreetTier,
   atlasUpAxis,
+  ATLAS_TIERS,
 } from '../../data/atlasMarkers.js';
 import {
   CAMERA_ICON_PX,
@@ -34,9 +35,7 @@ import {
 } from './policy.js';
 
 /** Eye height (m) below which street cameras draw as circular badges. */
-export const ATLAS_STREET_BADGE_MAX_M = 2_500;
-/** Fractional hysteresis around `streetBadgeMaxM`. */
-const BADGE_HYSTERESIS = 0.12;
+export const ATLAS_STREET_BADGE_MAX_M = ATLAS_TIERS.streetM;
 /**
  * The active camera's focus-bracket colour: a warm white, so the active badge
  * keeps its feed colour's rim and never reads as an amber infrastructure badge.
@@ -98,8 +97,8 @@ function glowSprite(kind, stem) {
     color: KIND_HEX[kind] ?? CCTV_UNKNOWN_HEX,
     stem,
     pip: kind === 'video',
-    hollow: kind === 'unknown',
-    haloOpacity: kind === 'unknown' ? 0.18 : 0.62,
+    // Unverified feeds dim (slate, a quieter halo) but keep the glowing head.
+    haloOpacity: kind === 'unknown' ? 0.3 : 0.62,
   });
 }
 
@@ -250,10 +249,7 @@ export function createCctvAtlasStyles(
       variant = stems
         ? atlasStemVariant(height, atlasPosePitch(pose), variant)
         : 'none';
-      const limit = badges
-        ? badgeMaxM * (1 + BADGE_HYSTERESIS)
-        : badgeMaxM * (1 - BADGE_HYSTERESIS);
-      badges = streetBadges && Number.isFinite(height) && height < limit;
+      badges = streetBadges && atlasStreetTier(height, badges, badgeMaxM);
       return { stem: variant, badges };
     },
 

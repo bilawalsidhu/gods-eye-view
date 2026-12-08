@@ -5824,54 +5824,72 @@ again if the view returns, so what is drawn does not change.
 
 ## Atlas marker presentation
 
-A host can draw CCTV, ALPR and infrastructure markers in one Atlas visual
-language through `createApplicationCatalog({ layerPresentation })`. Open Core
-passes none, so its own markers are unchanged. The camera styling needs GPU
-icon extras (the `iconTrueSize` capability, WebGL 2); on WebGL 1 CCTV and ALPR
-keep their classic markers.
+A host can draw CCTV, ALPR, infrastructure and installation markers in one
+Atlas visual language through `createApplicationCatalog({ layerPresentation })`.
+Open Core passes none, so its own markers are unchanged. The stemmed styling
+needs GPU icon extras (the `iconTrueSize` capability, WebGL 2); on WebGL 1
+every layer keeps its classic markers, and CCTV glow mode drops the
+`fadeByDistance` WebGL 1 icons refuse.
 
-The sprites are pre-baked SVG icons from `src/data/atlasMarkers.js`, built once
-per visual key and rasterised once into the shared GPU icon atlas. A stemmed
-sprite is symmetric about its ground point: the head and stem fill its upper
-half and its lower half is empty, never drawn or picked. It is drawn centred on
-its ground position with `rotationMode: 'axis'` along the local vertical, so
-the rotation turns it about the ground point and its stem leans with
-perspective as a world-vertical line would. (The icon shader turns a quad
-about its centre and does not turn an anchor shift, so a bottom-anchored
-stem's foot would drift off the ground in a leaning view.) Its GPU `scaleByDistance` curve
-shrinks head and stem together, and no canvas is redrawn per frame. The stem
-tapers and fades from under the head down to a faint contact pip on the ground.
-`atlasStemVariant` picks a stem from the eye height and pitch, with hysteresis:
-`full` below 60 km, `short` from 60 to 160 km or in views steeper than 62°
-below the horizon, and none above 160 km or steeper than 78°.
+Every layer follows the same eye-height tiers (`ATLAS_TIERS`,
+`src/data/atlasMarkers.js`):
 
-- CCTV (`cctv.atlas`, glow mode only, `src/layers/cctv/atlasStyles.js`): the
-  globe and continental glow bands keep the plain rimless glow dot. The metro
-  band and the street band down to `streetBadgeMaxM` (2,500 m by default, ±12 %
-  hysteresis) stand the glow head on a stem. Below that height each camera
-  draws a dark circular badge with a 1.1 px rim in its feed colour and a white
-  camera glyph on a short stem. The active camera's badge adds warm-white focus
-  brackets. The styler only decorates the fields the glow passes
-  already chose, so thinning, clustering, hover and cards are unchanged. A
-  steady pan writes no icons, because every decorated field set is cached per
-  record. Glow-mode feed colours (`CCTV_VIDEO_HEX`, `CCTV_STILL_HEX`) are
-  luminous cyan for live video and coral-amber for stills. The classic marker
-  mode keeps its own green and sky tones.
-- ALPR (`alpr.atlas: { accent, selectedAccent }`): native markers draw a
-  stemmed glow head that the GPU `imageLod` swaps to a stemmed badge with a
-  plate-reader glyph close in. Both share one sprite geometry, so the stem
-  does not move at the swap. The selected marker keeps the accent rim and adds
-  focus brackets in `selectedAccent`. On camera settle, straight-down and
-  orbital views redraw every marker once, flat. The close-in canvas overlay
-  paints the same badge, turned about its ground point along the projected
-  vertical, and colours its direction wedges with the accent.
-- Infrastructure: `stemStyle: 'gossamer'` on a datacenter or dam
-  presentation draws its stems as a finer, fainter hairline (1 px at 0.5
-  alpha, against 1.25 px at 0.72). It stays a solid line on purpose: only
-  solid lines settle into the renderer's static batch, and a glow line would
-  cost a material and a draw command every frame. Installations take
-  `badgeAccent` and `badgeGlyphColor` to draw every class's badge in one
-  accent family.
+- **Globe and continental**, above 25 km: plain rimless glow dots, no stems.
+- **Metro**, 25 to 2.5 km: heads stand on fine stems that grow as the view
+  descends (`rise` from 25 km, `short` below 19 km, `full` below 13 km, ±6 %
+  hysteresis). Views steeper than 62° below the horizon shorten the stem, and
+  steeper than 78° drop it.
+- **Street**, below 2.5 km (±12 % hysteresis): dark circular badges on short
+  stems.
+
+The sprites are pre-baked SVG icons, built once per visual key and rasterised
+once into the shared GPU icon atlas; no sprite is drawn on a canvas per frame
+(the close-in ALPR overlay paints its cached badge image there, as it always
+painted its artwork). A stemmed sprite is symmetric about its ground point:
+the head and stem fill its upper half and its lower half is empty, never drawn
+or picked. It is drawn centred on its ground position with
+`rotationMode: 'axis'` along the local vertical. The icon shader turns an
+axis-rotated icon by the screen direction from its projected anchor to a
+projected point up the axis, perspective included, as the stub renderer and the
+ALPR canvas overlay do, so stems lean with perspective like the infrastructure
+stems' 3D lines, and the GPU-to-canvas handoff does not move them. The stem
+tapers and fades from under the head to a faint contact pip on the ground.
+Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
+1x DPR on bright imagery.
+
+- **CCTV** (`cctv.atlas`, glow mode only, `src/layers/cctv/atlasStyles.js`):
+  globe-band dots stay plain; metro-tier heads stand on stems; street-tier
+  cameras draw badges with a white camera glyph; the active camera's badge adds
+  warm-white focus brackets. The styler only decorates the fields the glow
+  passes already chose, so thinning, clustering, hover and cards are unchanged,
+  and a steady pan writes and allocates nothing (field sets are cached per
+  record and compared before anything is built). Glow-mode feed colours
+  (`CCTV_VIDEO_HEX`, `CCTV_STILL_HEX`) are luminous cyan for live video and
+  coral-amber for stills; unverified feeds are a dimmer slate glow. The
+  classic marker mode keeps its own green and sky tones.
+- **ALPR** (`alpr.atlas: { accent, selectedAccent }`): metro-tier glow heads on
+  stems, street-tier plate-reader badges, and the selected camera's badge with
+  focus brackets in `selectedAccent`, re-tiered on camera settle (one redraw
+  per tier change). A stemmed marker is picked where it is drawn; only a flat
+  one keeps the larger pick proxy. The close-in canvas overlay paints the same
+  sprite, turned about its ground point, and colours the direction wedges with
+  the accent; it reuses its hit targets, paint entries and probe point, so a
+  repeated paint allocates nothing per marker. Zoomed out, city coverage draws
+  the flat accent glow dot. The legend names the accent and the badges. A
+  selected camera's callout stands clear of its badge head. With
+  `ambientDetection: false` only the selected camera is detectable, so no
+  ambient direction pills or counts show.
+- **Infrastructure**: `stemStyle: 'gossamer'` on a datacenter or dam
+  presentation draws its stems as a finer, fainter hairline (1 px at 0.5 alpha,
+  against 1.25 px at 0.72). It stays a solid line on purpose: only solid lines
+  settle into the renderer's static batch, and a glow line would cost a
+  material and a draw command every frame. A host's `stemConfig` can put the
+  stem curve on the Atlas tiers.
+- **Installations** (`installations.atlas: true`, badge mode): in metro and
+  street views each badge stands on a stem with its tactical glyph, re-tiered
+  on camera moves (at most `MILITARY_POINT_CAP` writes per tier change);
+  above the metro tier the dot-to-badge LOD is unchanged. `badgeAccent` and
+  `badgeGlyphColor` draw every class in one accent family.
 
 ## Infrastructure marker visibility
 
