@@ -113,8 +113,15 @@ function defineControl(id, control) {
         fail(id, `control ${param} default must be one of its options`);
     }
   }
+  // A switch or a slider always shows one of its options, so a run takes
+  // one too: the first, when the definition names none.
+  const shownFirst =
+    (kind === 'segmented' || kind === 'slider') && initial === undefined
+      ? { default: options[0].value }
+      : {};
   return Object.freeze({
     ...control,
+    ...shownFirst,
     ...(Array.isArray(initial) ? { default: Object.freeze([...initial]) } : {}),
     ...(options
       ? { options: Object.freeze(options.map((o) => Object.freeze({ ...o }))) }

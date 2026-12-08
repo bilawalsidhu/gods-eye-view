@@ -311,6 +311,18 @@ test('chips, segmented and slider controls pick among their options; a chips def
     /two or more/,
   );
   assert.doesNotThrow(() => control({ kind: 'slider', default: 'b' }));
+  // A switch or a slider shows an option, so it runs with that one.
+  assert.equal(control({ kind: 'slider' }).default, 'a');
+  assert.equal(control({ kind: 'segmented' }).default, 'a');
+  assert.equal(control({ kind: 'chips' }).default, undefined);
+  assert.deepEqual(
+    defaultParams(
+      defineWorkflow(
+        cctv({ controls: [{ param: 'x', kind: 'slider', options }] }),
+      ),
+    ),
+    { x: 'a' },
+  );
 });
 
 test('a run takes each control’s value cleaned: numbers in range, choices among the options', () => {

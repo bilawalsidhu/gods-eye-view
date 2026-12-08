@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { drawnScopeOf, runScopes } from '../app/workflows.js';
 import { placeOf } from './place.js';
+import { placeScope } from './placeScope.js';
 
 test('the view is a place with its bounds and nothing else', () => {
   assert.deepEqual(
@@ -174,4 +175,34 @@ test('a pin is a point; a line its path; a scope without an outline is read from
 test('no scope, or one of no known kind, is no place', () => {
   assert.equal(placeOf(null), null);
   assert.equal(placeOf({ kind: 'planet' }), null);
+});
+
+test('a found place over ±180° gets the narrow box, west > east; a drawn shape keeps its own', () => {
+  const fiji = placeOf(
+    placeScope({
+      name: 'Fiji',
+      latitude: -17,
+      longitude: 178,
+      extent: [177, -12, -178, -21],
+    }),
+  );
+  assert.deepEqual(fiji.bbox, {
+    west: 177,
+    south: -21,
+    east: -178,
+    north: -12,
+  });
+  assert.equal(fiji.crossesAntimeridian, true);
+  const wide = placeOf({
+    kind: 'aoi',
+    geometry: 'line',
+    drawn: true,
+    positions: [
+      { lat: 0, lon: -100 },
+      { lat: 1, lon: 100 },
+    ],
+    name: 'Line 1',
+  });
+  assert.deepEqual(wide.bbox, { west: -100, south: 0, east: 100, north: 1 });
+  assert.equal(wide.crossesAntimeridian, false);
 });

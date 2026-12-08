@@ -118,6 +118,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
    * up again) replace its settings; `scopeKey` picks where it runs, or
    * `markId` the drawn shape it runs on, or `place` (`{label, scope,
    * detail?}`, a scope the app does not list) is added first and picked.
+   * Opened again on the workflow it shows, Setup keeps the place it was
+   * given until it closes.
    */
   function openSetup(workflowId, { params, scopeKey, markId, place } = {}) {
     const def = workflows.value.find((item) => item.workflowId === workflowId);
@@ -133,8 +135,10 @@ export const useRunsStore = defineStore('gev-runs', () => {
             scope: place.scope,
           }
         : null;
-    givenPlace.value = given;
-    showPlaces();
+    if (given || workflowId !== setupWorkflowId.value) {
+      givenPlace.value = given;
+      showPlaces();
+    }
     if (given) scopeKey = GIVEN_PLACE_KEY;
     if (markId) {
       // The places as they are now: a shape drawn a moment ago is listed.
@@ -245,8 +249,9 @@ export const useRunsStore = defineStore('gev-runs', () => {
     /** Open an evidence item: `{layerId, id}`. */
     open: (target) => host?.open?.(target),
     /** Where a run can start now: `[{key, label, scope}]`, best first. */
-    /** Where a run can start now, the given place first. */
-    scopes: () => [
+    scopes: () => host?.scopes?.() ?? [],
+    /** Setup's places: the place it was given first, then `scopes()`. */
+    setupScopes: () => [
       ...(givenPlace.value ? [givenPlace.value] : []),
       ...(host?.scopes?.() ?? []),
     ],

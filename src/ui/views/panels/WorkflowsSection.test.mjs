@@ -445,7 +445,34 @@ test('Setup opened on a place the app does not list shows it first, runs on it, 
   });
   store.closeSetup();
   assert.equal(
-    store.scopes().some((option) => option.key === 'given'),
+    store.setupScopes().some((option) => option.key === 'given'),
     false,
   );
+});
+
+test('Setup’s given place is Setup’s own: a typed run does not take it, and the same Setup opened again keeps it', async (t) => {
+  const { store } = mount(t);
+  const shared = {
+    kind: 'scene',
+    bounds: { west: 10, south: 50, east: 11, north: 51 },
+    name: 'Shared area',
+  };
+  store.openSetup('live_cameras', {
+    place: { label: 'Shared area', scope: shared },
+  });
+  await nextTick();
+  const keys = (list) => list.map((option) => option.key);
+  // The omnibar picks the first place that fits from scopes(): the selection.
+  assert.deepEqual(keys(store.scopes()), ['selected', 'view']);
+  assert.deepEqual(keys(store.setupScopes()), ['given', 'selected', 'view']);
+  // Context turned to another tab, then the same TOOLS row again.
+  store.leave();
+  store.toggleSetup('live_cameras');
+  await nextTick();
+  assert.equal($('.workflow-scope__select').value, 'given');
+  assert.deepEqual(keys(store.scopeOptions), ['given', 'selected', 'view']);
+  // Another workflow's Setup does not inherit it.
+  store.openSetup('satellite_pass');
+  await nextTick();
+  assert.deepEqual(keys(store.scopeOptions), ['selected', 'view']);
 });

@@ -5,27 +5,47 @@
  * here rather than from each scope kind.
  */
 
+/** The least and greatest of `values`, without spreading a long list. */
+function rangeOf(values) {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const value of values) {
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  return [low, high];
+}
+
 /**
  * The degrees box round GeoJSON coordinates, or null when there are none.
- * Drawn shapes never cross ±180° (runScopes skips them), so min and max do.
+ * A shape drawn by hand never crosses ±180° (runScopes skips one that
+ * does), so its box runs from its least to its greatest longitude. Any
+ * other outline, such as a found place's extent, goes the narrower way
+ * round: a place over ±180° gets a box with west > east.
  */
-function boxOf(coordinates) {
-  let west = Infinity;
-  let south = Infinity;
-  let east = -Infinity;
-  let north = -Infinity;
+function boxOf(coordinates, { drawn }) {
+  const lons = [];
+  const lats = [];
   const visit = (value) => {
     if (typeof value?.[0] === 'number') {
       const [lon, lat] = value;
       if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
-      west = Math.min(west, lon);
-      east = Math.max(east, lon);
-      south = Math.min(south, lat);
-      north = Math.max(north, lat);
+      lons.push(lon);
+      lats.push(lat);
     } else if (Array.isArray(value)) value.forEach(visit);
   };
   visit(coordinates);
-  return Number.isFinite(west) ? { west, south, east, north } : null;
+  if (!lons.length) return null;
+  let [west, east] = rangeOf(lons);
+  const [south, north] = rangeOf(lats);
+  if (!drawn && east - west > 180) {
+    const [from, to] = rangeOf(lons.map((lon) => (lon < 0 ? lon + 360 : lon)));
+    if (to - from < east - west) {
+      west = from > 180 ? from - 360 : from;
+      east = to > 180 ? to - 360 : to;
+    }
+  }
+  return { west, south, east, north };
 }
 
 /** A drawn scope's outline as GeoJSON, from `positions` when it has none. */
@@ -101,7 +121,9 @@ export function placeOf(scope) {
     const pin = scope.geometry === 'point' ? scope.positions?.[0] : null;
     return place({
       kind: 'shape',
-      bbox: outline ? boxOf(outline.coordinates) : null,
+      bbox: outline
+        ? boxOf(outline.coordinates, { drawn: scope.drawn === true })
+        : null,
       outline,
       point: pin ? { lat: pin.lat, lon: pin.lon } : null,
       sourceId:

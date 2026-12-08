@@ -88,7 +88,7 @@ function run() {
   message.value = '';
   const shown = chosen.value;
   // The place as it is now, and only the one the select shows.
-  const now = shown ? store.scopes().find((option) => option.key === shown.key && option.label === shown.label) : null;
+  const now = shown ? store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label) : null;
   const scope = now?.scope;
   if (!scopeFits(workflow, scope)) {
     message.value = t('{name} cannot run on {place}.', { name: translateKnown(workflow.title), place: shown?.label ?? t('this place') });
