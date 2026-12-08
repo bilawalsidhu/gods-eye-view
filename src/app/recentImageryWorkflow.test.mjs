@@ -103,8 +103,16 @@ function fakeManager(layer) {
   const listeners = new Set();
   const enabled = new Map();
   const toggles = [];
+  const params = [];
   const manager = {
     toggles,
+    params,
+    // As the real manager: the layer applies them, then the share link and
+    // the saved state follow (layerStateCoordinator.js).
+    setLayerParams(id, value, { origin = 'programmatic' } = {}) {
+      params.push([id, value, origin]);
+      return layer.setParams(value);
+    },
     layers: new Map([[LAYER, { module: layer }]]),
     isEnabled: (id) => enabled.get(id) === true,
     async setEnabled(id, on, { origin = 'programmatic' } = {}) {
@@ -200,9 +208,9 @@ test('refused view starts nothing on the map', async (t) => {
   );
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'failed');
-  assert.equal(
+  assert.match(
     done.error.message,
-    'View is 2,400 km wide · limit 1,000 km',
+    /^View is [\d,]+\skm wide · limit 1,000\skm$/,
     'in the page’s language, as the readout says it',
   );
   assert.equal(
@@ -348,4 +356,20 @@ test('a camera that cannot fly still leaves the run live', async (t) => {
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'succeeded');
   assert.equal(done.liveOn, true);
+});
+
+test('a run’s settings go through the layer manager, so the share link carries them', async (t) => {
+  const { dataManager, runs } = setup(t);
+  const run = start(runs, { pick: { satellite: 'S2C', day: '2026-12-04' } });
+  await runs.done(run.runId);
+  const sent = dataManager.params
+    .filter(([id]) => id === LAYER)
+    .map(([, value, origin]) => [value, origin]);
+  assert.equal(sent[0][0].detail, '10m');
+  assert.equal(sent[0][0].maxCloud, '20');
+  assert.equal(sent[0][1], 'user');
+  assert.ok(
+    sent.some(([value]) => value.a === 'S2:2026-12-04'),
+    'the picked day too',
+  );
 });

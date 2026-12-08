@@ -1,7 +1,7 @@
 /**
  * The Recent Imagery area for a workflow's place (src/workflows/place.js):
- * which layer call sets it, or why it cannot. The view keeps its box (the
- * layer refuses one that is too large, as USE VIEW does); an item with an
+ * which layer call sets it, or why it cannot. The view keeps its box,
+ * refused over 1,000 km as USE VIEW refuses it; an item with an
  * outline is a site, which the layer pads with `boxForSite`; an item or a
  * drawn pin with only a point gets the layer's pin box; a drawn line or area
  * gets its box padded `SHAPE_PADDING` of its longer side on every side, so a
@@ -37,10 +37,15 @@ export function areaForPlace(place) {
     point && finite(point.lon) && finite(point.lat)
       ? { how: 'pin', lon: point.lon, lat: point.lat }
       : { refused: NO_AREA };
-  if (kind === 'view')
-    return boxIsFinite(bbox)
+  if (kind === 'view') {
+    if (!boxIsFinite(bbox)) return { refused: NO_AREA };
+    // Refused here, so the reason names the view as USE VIEW's does.
+    const { width, height } = boxSideKm(bbox);
+    const longer = Math.max(width, height);
+    return longer <= MAX_AREA_SIDE_KM
       ? { how: 'view', box: bbox }
-      : { refused: NO_AREA };
+      : { refused: sizeRefusal('View', longer) };
+  }
   if (kind === 'item')
     return boxIsFinite(bbox) ? { how: 'site', outline: bbox } : pin();
   if (kind !== 'shape') return { refused: NO_AREA };

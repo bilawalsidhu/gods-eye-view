@@ -55,6 +55,11 @@
   height: 22px;
 }
 
+/* A workflow run's readout has no place buttons: no row either. */
+.recent-imagery-readout .ri-actions-row[hidden] {
+  display: none;
+}
+
 /* 2 and 3b. One-line notice and hint: always there, empty or not. */
 .recent-imagery-readout .ri-line {
   height: 14px;
