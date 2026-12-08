@@ -4849,6 +4849,9 @@
   "Rectangle": "長方形",
   "Freehand": "フリーハンド",
   "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "地図上に描く：点をクリック（ダブルクリックかEnterで完了）、または長方形やフリーハンドの輪郭をドラッグ。Escで取り消し",
+  "CLASSIFIED": "機密",
+  "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "公式カタログに載らない軍事・情報衛星。アマチュア観測者が追跡",
+  "Classified": "機密",
   "Navigation · GPS, GLONASS, Galileo, BeiDou": "測位 · GPS、GLONASS、Galileo、BeiDou",
   "Communications satellites, Starlink excepted": "通信衛星（Starlinkを除く）",
   "Navigation": "測位"

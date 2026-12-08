@@ -751,7 +751,7 @@ test('the classified group is read without SATCAT and its satellites name their 
   assert.equal(stage.satelliteClass, 'debris', 'its rocket body is debris');
 });
 
-test('a classified satellite is imaging, whatever its name', async (t) => {
+test('a classified satellite is classified, whatever its name', async (t) => {
   t.mock.method(console, 'log', () => {});
   t.mock.method(console, 'warn', () => {});
   const { state, update } = ingestionFor((path) =>
@@ -765,7 +765,7 @@ test('a classified satellite is imaging, whatever its name', async (t) => {
   );
   await update();
   for (const id of [33490, 50011]) {
-    assert.equal(state._catalog.get(id).satelliteClass, 'imaging');
+    assert.equal(state._catalog.get(id).satelliteClass, 'classified');
     assert.equal(
       state._catalog.get(id).source,
       'Amateur Optical Tracking (SeeSat-L)',

@@ -11,7 +11,7 @@ import { SATELLITE_CLASS_DISPLAY, SATELLITE_CLASS_IDS } from './classes.js';
  *
  * Loads eleven CelesTrak groups: stations, visual, GPS, GLONASS, Galileo, the
  * geosynchronous belt, and the Earth resources, weather, Planet, SAR and
- * science groups. Each object is filed under one of six classes
+ * science groups. Each object is filed under one of seven classes
  * (src/layers/satellites/classes.js) whose visibility the layer row toggles; dense mode
  * (setParams catalog:'dense', the STARLINK toggle) adds the Starlink shell as
  * points-only extras.

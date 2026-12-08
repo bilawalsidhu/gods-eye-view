@@ -25,7 +25,15 @@ const classify = (subject) => classifySatellite({ nowYear: NOW, ...subject });
 test('the classes shown by default, each with a colour, label and blurb', () => {
   assert.deepEqual(
     SATELLITE_CLASS_IDS.filter((id) => DEFAULT_SATELLITE_CLASSES[id]),
-    ['stations', 'imaging', 'nav', 'telecom', 'probes', 'debris'],
+    [
+      'stations',
+      'imaging',
+      'nav',
+      'telecom',
+      'probes',
+      'debris',
+      'classified',
+    ],
   );
   for (const id of SATELLITE_CLASS_IDS) {
     const display = SATELLITE_CLASS_DISPLAY[id];
@@ -378,7 +386,7 @@ test('every ingested group names the class its unnamed members fall back to', ()
     planet: 'imaging',
     sar: 'imaging',
     science: 'probes',
-    classified: 'imaging',
+    classified: 'classified',
   };
   assert.deepEqual(
     Object.fromEntries(
@@ -622,7 +630,7 @@ test('regional satellite Spotlight re-evaluates dot visibility as satellites cro
   assert.equal(state._points.get(2001).show, true, 'scrubs back in -> shown');
 });
 
-test("the observers' rocket bodies and covers are debris; their payloads are imaging", () => {
+test("the observers' rocket bodies and covers are debris; their payloads are classified, whatever their mission", () => {
   const of = (name, group = 'classified') =>
     classify({ noradId: 90001, name, group });
   for (const name of [
@@ -640,9 +648,12 @@ test("the observers' rocket bodies and covers are debris; their payloads are ima
     'Trumpet 2',
     'USA 653 StarSh',
     'Unknown 110623',
+    'Sicral 2',
+    'ISS (ZARYA)',
   ])
-    assert.equal(of(name), 'imaging', name);
-  assert.equal(of('Sicral 2'), 'telecom');
+    assert.equal(of(name), 'classified', name);
+  // Where a CelesTrak group carries it too, that group classes it.
+  assert.equal(of('Sicral 2', 'geo'), 'telecom');
   // Outside the observers' group a trailing letter means nothing.
   assert.equal(of('ZZ SAT R', 'science'), 'probes');
 });

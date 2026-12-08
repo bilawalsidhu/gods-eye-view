@@ -5176,6 +5176,9 @@
   "Rectangle": "Прямокутник",
   "Freehand": "Від руки",
   "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Малюйте на мапі світу: клацайте точки (подвійне клацання або Enter завершує) або протягніть прямокутник чи контур від руки; Esc — скасувати",
+  "CLASSIFIED": "СЕКРЕТНІ",
+  "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "Військові та розвідувальні супутники, яких немає в жодному офіційному каталозі; їх відстежують спостерігачі-аматори",
+  "Classified": "Секретні",
   "Navigation · GPS, GLONASS, Galileo, BeiDou": "Навігація · GPS, GLONASS, Galileo, BeiDou",
   "Communications satellites, Starlink excepted": "Супутники звʼязку, крім Starlink",
   "Navigation": "Навігація"

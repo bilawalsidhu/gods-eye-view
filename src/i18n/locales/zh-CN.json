@@ -4849,6 +4849,9 @@
   "Rectangle": "矩形",
   "Freehand": "手绘",
   "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地图上绘制：点击各点（双击或按 Enter 完成），或拖出矩形或手绘轮廓；按 Esc 取消",
+  "CLASSIFIED": "机密",
+  "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "任何官方目录都未列出的军事和情报卫星，由业余观测者跟踪",
+  "Classified": "机密",
   "Navigation · GPS, GLONASS, Galileo, BeiDou": "导航 · GPS、GLONASS、Galileo、BeiDou",
   "Communications satellites, Starlink excepted": "通信卫星（不含 Starlink）",
   "Navigation": "导航"

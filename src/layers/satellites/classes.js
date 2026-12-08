@@ -1,5 +1,5 @@
 /**
- * @file Satellite classes: which of six KSP-style classes an object in orbit
+ * @file Satellite classes: which of seven KSP-style classes an object in orbit
  * belongs to, who owns it and who operates it.
  *
  * Classes, in legend order:
@@ -17,6 +17,9 @@
  *   demonstration, education, unknown purpose).
  * - debris: rocket bodies, fragments, unknown objects and payloads that no
  *   longer work. Shown and tracked on request, never ridden in the Cockpit.
+ * - classified: military and intelligence satellites no official catalog
+ *   lists, from amateur observers' element sets (the `classified` group),
+ *   whatever their mission. Their rocket bodies and shrouds are debris.
  *
  * The evidence, strongest first: CelesTrak SATCAT's object type and
  * operational status (current, so it overrules UCS on a satellite that has
@@ -38,6 +41,7 @@ export const SATELLITE_CLASS_IDS = Object.freeze([
   'starlink',
   'probes',
   'debris',
+  'classified',
 ]);
 
 /**
@@ -52,6 +56,7 @@ export const DEFAULT_SATELLITE_CLASSES = Object.freeze({
   starlink: false,
   probes: true,
   debris: true,
+  classified: true,
 });
 
 /**
@@ -93,6 +98,13 @@ export const SATELLITE_CLASS_DISPLAY = Object.freeze({
     color: '#7d7468',
     label: msg('DEBRIS'),
     blurb: msg('Rocket bodies, fragments and dead satellites'),
+  }),
+  classified: Object.freeze({
+    color: '#ff7aa8',
+    label: msg('CLASSIFIED'),
+    blurb: msg(
+      'Military and intelligence satellites no official catalog lists, tracked by amateur observers',
+    ),
   }),
 });
 

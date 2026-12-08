@@ -1,9 +1,9 @@
 /**
- * Satellite labels and colours by CelesTrak source group, beneath the six
+ * Satellite labels and colours by CelesTrak source group, beneath the seven
  * classes.
  *
  * The class a satellite is filed under (STATIONS, IMAGING, TELECOM,
- * STARLINK, PROBES or DEBRIS) is decided in src/layers/satellites/classes.js
+ * STARLINK, PROBES, DEBRIS or CLASSIFIED) is decided in src/layers/satellites/classes.js
  * from SATCAT, the UCS database, names and the group, and that module owns
  * each class's colour, legend label and toggle. This module keeps the
  * group-based layer: the constellation subtype a card adds to the class

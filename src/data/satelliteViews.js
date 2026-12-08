@@ -93,7 +93,9 @@ export function satelliteViewSubject({
     if (ISS_NAME.test(label)) return 'iss';
     return 'probes';
   }
-  if (satelliteClass === 'imaging') return 'imaging';
+  // Most classified satellites are reconnaissance: drawn as imaging ones.
+  if (satelliteClass === 'imaging' || satelliteClass === 'classified')
+    return 'imaging';
   if (satelliteClass === 'telecom' || satelliteClass === 'nav')
     return 'telecom';
   if (satelliteClass === 'starlink') return 'starlink';

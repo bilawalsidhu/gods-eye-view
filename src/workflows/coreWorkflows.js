@@ -200,6 +200,7 @@ const SATELLITE_CATEGORIES = [
   { value: 'nav', label: msg('Navigation') },
   { value: 'telecom', label: msg('Telecom') },
   { value: 'probes', label: msg('Probes') },
+  { value: 'classified', label: msg('Classified') },
   { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
 ];
 

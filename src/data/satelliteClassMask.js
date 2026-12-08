@@ -6,7 +6,10 @@
 
 /**
  * Satellite classes shown, as one letter each in legend order: stations,
- * imaging, nav, telecom, probes, debris (`sintpd`, every one; `0`, none).
+ * imaging, nav, telecom, probes, debris (`sintpd`, every one; `0`, none). The
+ * classified class shows where imaging does, as its satellites did when they
+ * were imaging ones, so letters written before it existed keep their meaning;
+ * only where it differs does a last letter say so, `c` shown or `x` hidden.
  * Starlink is the `catalog` option's, so it has no letter here.
  */
 const SATELLITE_CLASS_LETTERS = Object.freeze([
@@ -17,7 +20,10 @@ const SATELLITE_CLASS_LETTERS = Object.freeze([
   ['probes', 'p'],
   ['debris', 'd'],
 ]);
-const SATELLITE_CLASS_MASK = /^(0|s?i?n?t?p?d?)$/;
+const CLASSIFIED_SHOWN = 'c';
+const CLASSIFIED_HIDDEN = 'x';
+// Canonical only: `c` only without imaging, `x` only with it.
+const SATELLITE_CLASS_MASK = /^(0|s?(?:in?t?p?d?x?|n?t?p?d?c?))$/;
 
 /**
  * The canonical class letters for a class choice (an object of booleans, as
@@ -35,7 +41,15 @@ export function normalizeSatelliteClassMask(value) {
   const letters = SATELLITE_CLASS_LETTERS.filter(([id]) => value[id] !== false)
     .map(([, letter]) => letter)
     .join('');
-  return letters || '0';
+  const imaging = value.imaging !== false;
+  const classified = value.classified !== false;
+  const last =
+    classified === imaging
+      ? ''
+      : classified
+        ? CLASSIFIED_SHOWN
+        : CLASSIFIED_HIDDEN;
+  return letters + last || '0';
 }
 
 /**
@@ -46,10 +60,14 @@ export function normalizeSatelliteClassMask(value) {
 export function decodeSatelliteClassMask(mask) {
   const normalized = normalizeSatelliteClassMask(mask);
   if (normalized === null || typeof mask !== 'string') return null;
-  return Object.fromEntries(
+  const choice = Object.fromEntries(
     SATELLITE_CLASS_LETTERS.map(([id, letter]) => [
       id,
       normalized.includes(letter),
     ]),
   );
+  if (normalized.includes(CLASSIFIED_SHOWN)) choice.classified = true;
+  else if (normalized.includes(CLASSIFIED_HIDDEN)) choice.classified = false;
+  else choice.classified = choice.imaging;
+  return choice;
 }

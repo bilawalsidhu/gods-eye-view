@@ -261,7 +261,7 @@ test('a catalog rebuild refreshes the detection overlay class strings', async ()
 test('a dependency owner hiding the points surrenders the whole row', async () => {
   try {
     _setDenseCatalogStateForTest({});
-    assert.equal(satellitesLayer.getRowControls().chips.length, 7);
+    assert.equal(satellitesLayer.getRowControls().chips.length, 8);
 
     // Points hidden: nothing is drawn.
     satellitesLayer.setParams({ showPoints: false });
@@ -270,7 +270,7 @@ test('a dependency owner hiding the points surrenders the whole row', async () =
     assert.equal(owned.legend, undefined, 'no counts describing an empty sky');
 
     satellitesLayer.setParams({ showPoints: true });
-    assert.equal(satellitesLayer.getRowControls().chips.length, 7, 'released on restore');
+    assert.equal(satellitesLayer.getRowControls().chips.length, 8, 'released on restore');
   } finally {
     _clearDenseCatalogStateForTest();
   }
@@ -302,7 +302,16 @@ test('every class but Starlink shows by default; each class chip turns its class
     assert.deepEqual(shown(), [25544, 90001, 90002, 90003, 90004], 'all but Starlink');
     assert.deepEqual(
       satellitesLayer.getRowControls().chips.map((entry) => entry.label),
-      ['STATIONS', 'IMAGING', 'NAV', 'TELECOM', 'STARLINK', 'PROBES', 'DEBRIS'],
+      [
+        'STATIONS',
+        'IMAGING',
+        'NAV',
+        'TELECOM',
+        'STARLINK',
+        'PROBES',
+        'DEBRIS',
+        'CLASSIFIED',
+      ],
     );
     assert.equal(chip('imaging').active, true);
     assert.equal(chip('nav').active, true);
@@ -330,6 +339,7 @@ test('every class but Starlink shows by default; each class chip turns its class
         // On, but nothing of the class is loaded: the colour shows, no count.
         ['class-probes', SATELLITE_CLASS_DISPLAY.probes.color, undefined],
         ['class-debris', SATELLITE_CLASS_DISPLAY.debris.color, 1],
+        ['class-classified', SATELLITE_CLASS_DISPLAY.classified.color, undefined],
       ],
     );
 
@@ -348,6 +358,7 @@ test('every class but Starlink shows by default; each class chip turns its class
       starlink: false,
       probes: true,
       debris: false,
+      classified: true,
     });
 
     satellitesLayer.setParams(chip('nav').params);
@@ -366,6 +377,7 @@ test('every class but Starlink shows by default; each class chip turns its class
       starlink: false,
       probes: true,
       debris: false,
+      classified: true,
     });
     assert.deepEqual(shown(), [25544, 90002], 'restored from letters');
   } finally {
@@ -376,8 +388,9 @@ test('every class but Starlink shows by default; each class chip turns its class
   }
 });
 
-test('the shown class is the six-class one, with NAV for GNSS and a subtype that says more', () => {
-  assert.equal(satelliteClassText('telecom', 'gps-ops'), 'NAV · GPS');
+test('the shown class is the eight-class one, with NAV for GNSS and a subtype that says more', () => {
+  assert.equal(satelliteClassText('nav', 'gps-ops'), 'NAV · GPS');
+  assert.equal(satelliteClassText('classified', 'classified'), 'CLASSIFIED');
   assert.equal(
     satelliteClassText('stations', 'visual', { isIss: true }),
     'STATIONS · ISS',

@@ -55,9 +55,8 @@ const TELECOM_PURPOSE = /communications/i;
 
 /**
  * Groups whose members are, by default, of one class. Not stations: it also
- * carries CubeSats deployed from the ISS. `classified` is the amateur
- * observers' classified satellites: reconnaissance, imaging and signals
- * intelligence, which the imaging class covers as surveillance.
+ * carries CubeSats deployed from the ISS. Not `classified`, which is a class
+ * of its own (see `classifySatellite`).
  */
 const GROUP_CLASS = Object.freeze({
   dense: 'starlink',
@@ -80,7 +79,6 @@ const GROUP_CLASS = Object.freeze({
   qianfan: 'telecom',
   'iridium-NEXT': 'telecom',
   science: 'probes',
-  classified: 'imaging',
 });
 
 /** CelesTrak groups named for an orbit, not a mission: the last resort. */
@@ -105,7 +103,7 @@ function launchYearOf(launchDate) {
  *   satellite in both `visual` and `resource` is still imaging. `launchYear` is
  *   the TLE designator's; SATCAT's launch date wins where it has one (an
  *   object deployed from the ISS carries the station's 1998 designator).
- * @returns {'stations'|'imaging'|'nav'|'telecom'|'starlink'|'probes'|'debris'}
+ * @returns {'stations'|'imaging'|'nav'|'telecom'|'starlink'|'probes'|'debris'|'classified'}
  */
 export function classifySatellite({
   noradId,
@@ -130,6 +128,11 @@ export function classifySatellite({
   if (!objectType && group === 'classified' && OBSERVER_DEBRIS_NAME.test(label))
     return 'debris';
   if (status !== null && DEAD_STATUSES.has(status)) return 'debris';
+  // The amateur observers' satellites, which no official catalog lists, are
+  // a class of their own, whatever their mission: reconnaissance, signals
+  // intelligence, early warning, data relay. Only where their set won: one
+  // CelesTrak also carries keeps its CelesTrak class.
+  if (group === 'classified') return 'classified';
 
   // CelesTrak's stations group also carries the CubeSats deployed from the
   // ISS (they share its 1998-067 designator): only a station or a visiting
