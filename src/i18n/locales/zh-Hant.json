@@ -4849,5 +4849,8 @@
   "That rectangle has no area — drag further.": "這個矩形沒有面積——再拖遠一些。",
   "Rectangle": "矩形",
   "Freehand": "手繪",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地圖上繪製：點擊各點（雙擊或按 Enter 完成），或拖出矩形或手繪輪廓；按 Esc 取消"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地圖上繪製：點擊各點（雙擊或按 Enter 完成），或拖出矩形或手繪輪廓；按 Esc 取消",
+  "CLASSIFIED": "機密",
+  "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "任何官方目錄都未列出的軍事和情報衛星，由業餘觀測者跟蹤",
+  "Classified": "機密"
 }
