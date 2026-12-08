@@ -711,6 +711,52 @@ function _primaryColorFor(accent) {
   }
   return tinted;
 }
+const _badgeTextColorCache = new Map();
+function _badgeTextColorFor(accent) {
+  let tinted = _badgeTextColorCache.get(accent);
+  if (tinted === undefined) {
+    tinted = mixColorTowardWhite(accent, 0.48);
+    _badgeTextColorCache.set(accent, tinted);
+  }
+  return tinted;
+}
+
+function _rectOverlapsPrevBadges(rect, pad = 2) {
+  const prevBadges = _bracketGroups.prevBadges;
+  const count = _bracketGroups.prevBadgeCount;
+  for (let i = 0; i < count; i++) {
+    const b = prevBadges[i];
+    if (
+      rect.x - pad < b.x + b.w &&
+      rect.x + rect.w + pad > b.x &&
+      rect.y - pad < b.y + b.h &&
+      rect.y + rect.h + pad > b.y
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function _rectOverlapsActiveBadges(rect, pad = 2) {
+  const badges = _bracketGroups.badges;
+  for (let i = 0; i < badges.length; i++) {
+    const b = badges[i];
+    const bx = b.x - b.hw - pad;
+    const by = b.y - b.hh - pad;
+    const bw = (b.hw + pad) * 2;
+    const bh = (b.hh + pad) * 2;
+    if (
+      rect.x < bx + bw &&
+      rect.x + rect.w > bx &&
+      rect.y < by + bh &&
+      rect.y + rect.h > by
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 /**
  * Callouts solved by the sensor lane this frame, replayed by the callout lane.
  * The array holds the current paint order of identity-owned rows, with
@@ -3083,18 +3129,32 @@ function _paintCalloutLane(frame) {
   // (Surface / Sea / Air) and callouts cleanly ON TOP.
   const groupBadges = _bracketGroups.badges;
   for (const c of groupBadges) {
-    ctx.globalAlpha = c.alpha * _bracketPresentationAlpha;
+    const bx = c.x - c.hw + 1;
+    const by = c.y - c.hh + 1;
+    const bw = c.hw * 2 - 2;
+    const bh = c.hh * 2 - 2;
+    // Dark translucent backing pill keeps cluster counts legible over dots and
+    // bright daytime satellite imagery without muddying the corner brackets.
+    ctx.globalAlpha = Math.max(c.alpha, 0.9) * _bracketPresentationAlpha;
+    ctx.fillStyle =
+      c.count >= 30
+        ? 'rgba(6, 12, 20, 0.9)'
+        : c.count >= 10
+          ? 'rgba(6, 12, 20, 0.84)'
+          : 'rgba(6, 12, 20, 0.78)';
+    if (typeof ctx.roundRect === 'function') {
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 3);
+      ctx.fill();
+    } else {
+      ctx.fillRect(bx, by, bw, bh);
+    }
+    ctx.globalAlpha =
+      Math.min(1, Math.max(c.alpha, 0.94)) * _bracketPresentationAlpha;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = FONT;
-    ctx.fillStyle =
-      c.count >= 30
-        ? 'rgba(8, 14, 22, 0.86)'
-        : c.count >= 10
-          ? 'rgba(8, 14, 22, 0.76)'
-          : 'rgba(8, 14, 22, 0.68)';
-    ctx.fillRect(c.x - c.hw + 1, c.y - c.hh + 1, c.hw * 2 - 2, c.hh * 2 - 2);
-    ctx.fillStyle = c.color;
+    ctx.fillStyle = _badgeTextColorFor(c.color);
     ctx.fillText(c.text, c.x, c.y);
   }
   _paintBracketMap(ctx, _ambientBracketPaths, 1.05);
@@ -4334,6 +4394,9 @@ function _buildLabelPlacementsInto(
         isSticky ? 0 : 4,
       )
     ) {
+      continue;
+    }
+    if (layerId === 'alpr-cameras' && _rectOverlapsPrevBadges(cardRect, 2)) {
       continue;
     }
     let hitsNeighborIcon = false;
@@ -7185,6 +7248,9 @@ function _drawOverlay(frame) {
     ) {
       return true;
     }
+    if (cand.layerId === 'alpr-cameras' && _rectOverlapsPrevBadges(rect, 2)) {
+      return true;
+    }
     return false;
   };
   const overlappingSibling = (rect, gap = 0) => {
@@ -7571,6 +7637,23 @@ function _drawOverlay(frame) {
       _overlapsAirBadge,
     );
     boxCount += _bracketGroups.badges.length - groupedGlyphCount;
+    // Never let untracked ALPR directional labels (ALPR N/S/E/W) paint on top
+    // of same-frame cluster-count badges.
+    if (_bracketGroups.badges.length > 0 && _calloutCount > 0) {
+      let writeIdx = 0;
+      for (let i = 0; i < _calloutCount; i++) {
+        const row = _calloutPool[i];
+        if (
+          !row.emphasis &&
+          row.layerId === 'alpr-cameras' &&
+          _rectOverlapsActiveBadges(row, 2)
+        ) {
+          continue;
+        }
+        _calloutPool[writeIdx++] = row;
+      }
+      _calloutCount = writeIdx;
+    }
   }
   const fadingCount = countFadingRenderEntries(renderEntries);
   const animatingCount = countAnimatingRenderEntries(renderEntries);

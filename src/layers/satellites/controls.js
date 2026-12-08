@@ -695,6 +695,15 @@ export function createControls({ state: layerState, services, parts, source }) {
       return true;
     },
 
+    /**
+     * Release follow-camera ownership without clearing the selected satellite,
+     * its orbit path, or its Context subject.
+     * @returns {boolean} Whether a satellite remains selected.
+     */
+    releaseCameraOwnership() {
+      return parts.tracking._releaseCameraOwnership();
+    },
+
     cancelPendingTrackingRestore() {
       parts.tracking._cancelPendingTrackingRestore();
     },

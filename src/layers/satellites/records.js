@@ -37,6 +37,9 @@ export function mapAnalystRecord(raw) {
     : text(raw?.noradId);
   const name = text(raw?.name);
   const group = text(raw?.group);
+  const groups = Array.isArray(raw?.groups)
+    ? raw.groups.map(text).filter(Boolean)
+    : null;
   const source = text(raw?.source);
   const isIss = noradNum === ISS_NORAD;
   return {
@@ -58,6 +61,7 @@ export function mapAnalystRecord(raw) {
           })
         : null,
     group,
+    ...(groups && groups.length ? { groups } : {}),
     ...(source ? { source } : {}),
   };
 }
@@ -78,6 +82,9 @@ export function createRecords({ state, parts }) {
       name: sat?.name,
       group: sat?.group,
       constellation: sat?.constellation,
+      ...(Array.isArray(sat?.groups) && sat.groups.length
+        ? { groups: sat.groups }
+        : {}),
       source: sat?.source,
       satelliteClass: sat?.satelliteClass,
       ...position,

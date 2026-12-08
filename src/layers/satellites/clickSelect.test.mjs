@@ -596,3 +596,35 @@ test('two fast satellite clicks select and follow; a new double-click enters the
     'a fresh pair on the followed satellite enters once',
   );
 });
+
+test('releaseCameraOwnership stops satellite follow while keeping selection and orbit visuals intact', (t) => {
+  const app = satellitesLayer(t);
+  // Single pick: selected, not followed.
+  app.click(DOT(25544));
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.tracking._releaseCameraOwnership(), true);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(currentSelection()?.layerId, 'satellites');
+  assert.equal(currentSelection()?.id, '25544');
+
+  // Follow + pending tracking restore: camera releases while satellite
+  // selection and follow target stay intact and re-followable.
+  app.click(DOT(25544));
+  assert.equal(app.camera.followed, app.state._followTarget);
+  app.state._pendingTrackingRestore = {
+    id: 48274,
+    origin: 'share-restore',
+  };
+  assert.equal(app.tracking._releaseCameraOwnership(), true);
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.state._pendingTrackingRestore, null);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.ok(app.state._followTarget);
+  assert.equal(currentSelection()?.id, '25544');
+
+  // Repeated camera release is idempotent and Follow can resume cleanly.
+  assert.equal(app.tracking._releaseCameraOwnership(), true);
+  assert.equal(app.tracking._followTracked(), true);
+  assert.equal(app.camera.followed, app.state._followTarget);
+});
