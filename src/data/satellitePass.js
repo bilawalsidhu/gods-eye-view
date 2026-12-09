@@ -165,6 +165,10 @@ function _bisectBoundary(
   return isRising ? Math.ceil(high) : Math.floor(low);
 }
 
+// The longest search: 72 h ahead, plus up to 13 h back to the rise of a pass
+// already under way (the pass list follows one from its rise).
+const MAX_HORIZON_HOURS = 85;
+
 /**
  * Find the next pass of a satellite over an observer location.
  * Uses 20s coarse scanning, bisection for sub-second rise/set times,
@@ -176,7 +180,7 @@ function _bisectBoundary(
  * @param {number} options.lonDeg Observer longitude [-180, 180]
  * @param {number} options.fromMs UTC start time in milliseconds
  * @param {number} [options.minElevDeg=10] Elevation that defines rise and set (default 10°)
- * @param {number} [options.horizonHours=24] Maximum search horizon in hours (default 24h)
+ * @param {number} [options.horizonHours=24] Maximum search horizon in hours (default 24h, at most 85)
  * @param {number} [options.coarseStepSec=20] Coarse scan step in seconds (default 20s)
  * @param {number} [options.fineStepSec=5] Fine transit step in seconds (default 5s)
  * @param {boolean} [options.requireVisible=false] Skip passes that are not naked-eye visible
@@ -223,7 +227,7 @@ export function findNextSatellitePass({
     minElevDeg < 0 ||
     minElevDeg > 90 ||
     horizonHours <= 0 ||
-    horizonHours > 72 ||
+    horizonHours > MAX_HORIZON_HOURS ||
     coarseStepSec < 1 ||
     coarseStepSec > 120 ||
     fineStepSec < 0.1 ||
@@ -233,12 +237,13 @@ export function findNextSatellitePass({
   const horizonMs = fromMs + horizonHours * 3600_000;
   const coarseMs = coarseStepSec * 1000;
   const fineMs = Math.max(1000, (fineStepSec || 5) * 1000);
-  // A slow orbit (navigation satellites and higher, under 6 a day) crosses
-  // the sky for hours: its pass is walked at 30 s. Rise and set are still
-  // bisected; the peak's fit is as close at that step.
+  // A slow, near-circular orbit (navigation satellites and higher, under 6
+  // a day) crosses the sky for hours: its pass is walked at 30 s. Rise and
+  // set are still bisected; the peak's fit is as close at that step. An
+  // eccentric one (Molniya) dives low and fast at perigee: it keeps 5 s.
   const revsPerDay = ((satrec.no ?? 0) * 1440) / (2 * Math.PI);
-  const transitMs =
-    revsPerDay > 0 && revsPerDay < 6 ? Math.max(fineMs, 30_000) : fineMs;
+  const slow = revsPerDay > 0 && revsPerDay < 6 && (satrec.ecco ?? 1) < 0.1;
+  const transitMs = slow ? Math.max(fineMs, 30_000) : fineMs;
 
   let searchCursor = fromMs;
 
