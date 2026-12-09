@@ -1103,3 +1103,84 @@ test('a failed atlas badge decode releases canvas ownership and does not poison 
     'canvas reclaims ownership once selected badge decodes',
   );
 });
+
+test('a shared ALPR badge decode failure releases all cameras in one pass and stops error repaints', (t) => {
+  const h = harness(t, 3, {
+    floor: 150,
+    atlas: { accent: '#c96f85', selectedAccent: '#e2a357' },
+  });
+  const prior = globalThis.Image;
+  t.after(() => {
+    globalThis.Image = prior;
+  });
+  const loading = [];
+  globalThis.Image = class FakeImage {
+    constructor() {
+      this.complete = false;
+      this.naturalWidth = 0;
+    }
+    set src(url) {
+      this.url = url;
+      loading.push(this);
+    }
+    get src() {
+      return this.url;
+    }
+  };
+  const succeed = () => {
+    for (const image of loading.splice(0)) {
+      Object.assign(image, { complete: true, naturalWidth: 96 });
+      image.onload?.();
+    }
+  };
+  const fail = () => {
+    for (const image of loading.splice(0)) {
+      Object.assign(image, { complete: true, naturalWidth: 0 });
+      image.onerror?.();
+    }
+  };
+  const ownedCount = () =>
+    h.records.filter((r) => alprMarkers.read(h.markers.get(r.id))?.canvasOwned)
+      .length;
+
+  // All 3 cameras start canvas-owned on the flat glow head.
+  h.overlay.sync(h.records);
+  h.paint();
+  succeed();
+  h.paint();
+  assert.equal(ownedCount(), 3);
+
+  // Transition all 3 cameras onto the shared street badge; force decode failure.
+  h.markers.setAtlasView(0, true);
+  h.paint();
+  assert.equal(loading.length, 1, 'one shared decode for all 3 cameras');
+  assert.equal(ownedCount(), 3, 'all 3 hold prior sprite while loading');
+
+  fail();
+  // One paint pass must release ALL 3 cameras without starting another decode.
+  h.paint();
+  assert.equal(
+    ownedCount(),
+    0,
+    'all 3 cameras release canvas ownership in the same pass',
+  );
+  assert.equal(
+    loading.length,
+    0,
+    'no mid-pass eviction re-triggered a second decode',
+  );
+
+  // A subsequent paint retries once; if it fails while unowned, it does not loop.
+  h.paint();
+  assert.equal(loading.length, 1);
+  fail();
+  assert.equal(loading.length, 0);
+  assert.equal(ownedCount(), 0);
+
+  // Once a later retry succeeds, all 3 cameras reclaim canvas ownership.
+  h.paint();
+  assert.equal(loading.length, 1);
+  succeed();
+  h.paint();
+  assert.equal(ownedCount(), 3);
+});

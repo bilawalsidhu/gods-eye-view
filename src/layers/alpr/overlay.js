@@ -226,10 +226,13 @@ export function createAlprOverlay({
   const wedgeRight = { x: 0, y: 0 };
   /** Atlas badge image decode entries by sprite, loaded once each. */
   const atlasImages = new Map();
+  /** Failed sprites seen during the current paint, evicted once the pass ends. */
+  const failedAtlasSprites = new Set();
   /**
    * Look up a sprite's decode state: `{ image }` once loaded, `{ failed: true }`
-   * if decode failed (evicting the failed entry so later selections retry
-   * cleanly), or `null` while still loading.
+   * if decode failed (kept visible to every camera in this paint pass and
+   * evicted at the end of the pass so later paints can retry cleanly), or
+   * `null` while still loading.
    */
   function atlasImageState(sprite, waiting) {
     let entry = atlasImages.get(sprite);
@@ -255,7 +258,7 @@ export function createAlprOverlay({
       entry.waiting = true;
     }
     if (entry.failed || (entry.image.complete && !entry.image.naturalWidth)) {
-      atlasImages.delete(sprite);
+      failedAtlasSprites.add(sprite);
       return { failed: true };
     }
     return entry.image.complete && entry.image.naturalWidth
@@ -1020,6 +1023,10 @@ export function createAlprOverlay({
         );
       ctx.restore();
       pushHit(record.id, origin.x, origin.y, size / 2);
+    }
+    if (failedAtlasSprites.size) {
+      for (const sprite of failedAtlasSprites) atlasImages.delete(sprite);
+      failedAtlasSprites.clear();
     }
     markers.flush();
     // All cohort cameras zoomed out past close-in range: release lane & timers.

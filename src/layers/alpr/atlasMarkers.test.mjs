@@ -282,7 +282,10 @@ test('atlas ALPR stems grow and sink one cached sprite at a time, the foot on it
   for (let h = 570; h <= 3_450; h += 15) heights.push(h);
   for (let i = 0; i < 60; i++) frame(4_600);
   let previous = frame(4_600);
-  assert.ok(previous.stemPx > full * 0.6, `standing at 8 km: ${previous.stemPx}`);
+  assert.ok(
+    previous.stemPx > full * 0.6,
+    `standing at 8 km: ${previous.stemPx}`,
+  );
   const images = new Set();
   let sawBadge = false;
   for (const height of heights) {
@@ -323,7 +326,10 @@ test('setAtlasView takes a stem length or a named variant, at the nearest baked 
   assert.equal(item().image, sprites.heads.full.image);
   // Between two baked lengths: the nearer one, so a sprite is never baked
   // for an arbitrary length.
-  assert.equal(markers.setAtlasView(ATLAS_STEM_STEP_UNITS * 3 + 1, false), true);
+  assert.equal(
+    markers.setAtlasView(ATLAS_STEM_STEP_UNITS * 3 + 1, false),
+    true,
+  );
   markers.flush();
   assert.equal(item().image, sprites.head(ATLAS_STEM_STEP_UNITS * 3).image);
   assert.equal(

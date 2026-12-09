@@ -658,7 +658,11 @@ test('atlas installation stems sink into the ground before the street badge, wit
       `no jump at ${height} m: ${previous} -> ${px} px`,
     );
     if (badge !== wasBadge)
-      assert.equal(previous, 0, `the badge changes on a flat stem (${height} m)`);
+      assert.equal(
+        previous,
+        0,
+        `the badge changes on a flat stem (${height} m)`,
+      );
     if (badge) {
       assert.equal(px, 0, 'a street badge has no stem');
       sawBadge = true;
@@ -715,7 +719,9 @@ test('atlas installations that arrive in a waiting view grow from the ground, an
   h.markers.sync(records);
   assert.equal(stemPx(), full);
   // Other sites where these were (a flight's arrival at another base).
-  h.markers.sync([{ ...records[0], id: 'osm:military:w99', name: 'Elsewhere' }]);
+  h.markers.sync([
+    { ...records[0], id: 'osm:military:w99', name: 'Elsewhere' },
+  ]);
   assert.ok(stemPx() < full * 0.3, `the new base grows too: ${stemPx()} px`);
   h.lifecycle.destroy(h.state.viewer);
 });
