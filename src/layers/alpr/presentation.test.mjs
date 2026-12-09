@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import * as Cesium from 'cesium';
 import { fakeInput, fakeInputUnderLabel } from '../../input/testDoubles.mjs';
 import { setClickCardHitTest } from '../../data/pickRegistry.js';
@@ -10,6 +12,7 @@ import {
   alprAtlasCalloutClearancePx,
   alprAtlasHeadRisePx,
   alprIconPosition,
+  alprMarkers,
   createAlprMarkerSet,
 } from './markerState.js';
 import { markerScale } from './visuals.js';
@@ -311,6 +314,13 @@ test('the selected atlas callout anchors on the badge head: oblique, rolled, sid
     { name: 'oblique', upM: 600, backM: 900, at: ['full', true] },
     { name: 'rolled', upM: 600, backM: 900, rollDeg: 35, at: ['full', true] },
     {
+      name: 'rolled 45',
+      upM: 600,
+      backM: 900,
+      rollDeg: 45,
+      at: ['full', true],
+    },
+    {
       name: 'sideways',
       upM: 500,
       backM: 700,
@@ -356,9 +366,22 @@ test('the selected atlas callout anchors on the badge head: oblique, rolled, sid
       assert.equal(head, anchor, `${name}: the flat badge is its anchor`);
     } else assert.ok(rise > 20, `${name}: stemmed rise ${rise}`);
     // The tick stops ~3 px past the focus brackets on every side the card
-    // may stand: one symmetric clearance about the head.
+    // may stand: one symmetric clearance about the head. The square brackets
+    // turn with the sprite, so along a screen axis they reach |cos| + |sin|
+    // of their upright reach (their corners, at 45 degrees).
     const clearance = h.labelModel().anchorRadiusPx;
-    const reach = (ALPR_ATLAS_SELECTED_WIDTH_PX * scale * 20) / 48;
+    const angle =
+      at[0] === 'none' ? 0 : Math.atan2(tip.x - a.x, -(tip.y - a.y));
+    if (name === 'rolled 45')
+      assert.ok(
+        Math.abs(Math.abs(angle) - Math.PI / 4) < 0.01,
+        `${name}: turned ${angle}`,
+      );
+    const upright = (ALPR_ATLAS_SELECTED_WIDTH_PX * scale * 20) / 48;
+    const reach =
+      upright * (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)));
+    if (name === 'rolled 45')
+      assert.ok(reach > upright * 1.41, `${name}: the corner reaches ${reach}`);
     assert.ok(Math.abs(clearance - reach - 3) < 1e-9, `${name}: ${clearance}`);
     const placements = placementVariants({
       anchorX: got.x,
@@ -434,8 +457,8 @@ test('an unchanged frame re-reads nothing: no pose, no new head, no publish', (t
     assert.equal(visual(), head, 'the same head object');
   }
   assert.equal(h.eyeReads.count, eyeReads, 'no pose read on a still view');
-  // Two projections a look: the anchor and one fixed point up its vertical.
-  assert.ok(h.projections.count - projections <= 20 * 2 * 2);
+  // Three projections a look: the anchor and fixed points up and east of it.
+  assert.ok(h.projections.count - projections <= 20 * 3 * 2);
   assert.equal(h.readouts.length, published, 'nothing republished');
   assert.equal(h.labelModel(), model);
   // A moved view measures again, and the head moves with it.
@@ -446,6 +469,70 @@ test('an unchanged frame re-reads nothing: no pose, no new head, no publish', (t
   h.presentation.updateSelectedAnchor();
   assert.notEqual(visual(), head);
   assert.ok(h.eyeReads.count > eyeReads);
+});
+
+test('a zoom straight down onto a centred atlas marker re-measures its callout', (t) => {
+  // Straight down onto the marker at the screen centre: its anchor and the
+  // point up its vertical both project to the centre at every height.
+  const high = pinholeView({ upM: 3_000, backM: 0 });
+  const { h, carrier } = selectInView(t, high, ['none', true]);
+  const at = (view) =>
+    alprAtlasCalloutClearancePx(
+      h.markers.atlasSprite(true),
+      markerScale(
+        Cesium.Cartesian3.distance(view.eye, alprIconPosition(carrier)),
+      ),
+    );
+  assert.ok(Math.abs(h.labelModel().anchorRadiusPx - at(high)) < 1e-9);
+  const low = pinholeView({ upM: 320, backM: 0 });
+  h.eyeAt.position = low.eye;
+  Cesium.SceneTransforms.worldToWindowCoordinates = (_scene, p) =>
+    low.project(p);
+  h.paintFrame();
+  const published = h.readouts.length;
+  h.presentation.updateSelectedAnchor();
+  assert.ok(at(low) - at(high) > 1, 'the badge grows');
+  assert.ok(Math.abs(h.labelModel().anchorRadiusPx - at(low)) < 1e-9);
+  assert.equal(h.readouts.length - published, 1);
+});
+
+test('a still selected native marker past the canvas range places its readout anchor once', (t) => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc');
+  // 5 km up: outside the close-in canvas (4 km), drawn natively, while the
+  // overlay lane is registered. Every projection lands on one reused point.
+  const still = { x: 100.25, y: 99.75 };
+  const eye = Cesium.Cartesian3.fromDegrees(-97, 30, 5_150);
+  for (const atlas of [null, ATLAS]) {
+    const h = harness(t, { atlas, eye, project: () => still });
+    h.presentation.selectRecord(h.record.id);
+    const carrier = h.carrier();
+    const marker = alprMarkers.read(carrier);
+    assert.equal(marker.canvasPosition ?? null, null, 'not on the canvas');
+    h.presentation.updateSelectedAnchor();
+    const shown = marker.displayPosition;
+    assert.ok(shown, 'the readout anchor is placed');
+    for (let frame = 0; frame < 20; frame++) {
+      h.presentation.updateSelectedAnchor();
+      assert.equal(marker.displayPosition, shown);
+    }
+    // Many still frames: a position built per frame would cost tens of bytes
+    // each, which a GC-bracketed heap measure sees.
+    const frames = 20_000;
+    // Warmed first, so the measure sees the frames and not their compiling.
+    for (let frame = 0; frame < frames; frame++)
+      h.presentation.updateSelectedAnchor();
+    gc();
+    const before = process.memoryUsage().heapUsed;
+    for (let frame = 0; frame < frames; frame++)
+      h.presentation.updateSelectedAnchor();
+    const perFrame = (process.memoryUsage().heapUsed - before) / frames;
+    assert.ok(
+      perFrame < 8,
+      `${atlas ? 'atlas' : 'classic'}: ${perFrame} B/frame`,
+    );
+    assert.equal(marker.displayPosition, shown);
+  }
 });
 
 test('a tier and zoom change in renderRecords republishes the readout once', (t) => {

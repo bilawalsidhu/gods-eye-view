@@ -58,6 +58,20 @@ const ATLAS_HEAD_STILL_PX = 1e-3;
 /** `updateSelectedAnchor`'s options when none are given: every frame's. */
 const ANCHOR_DEFAULTS = Object.freeze({});
 
+/**
+ * A point written in place every frame. Its own class, not a plain
+ * `{x, y, z}` literal: literal shapes are shared app-wide, and one that ever
+ * held a non-number boxes every number stored into it, so each write would
+ * allocate. A class keeps its fields numeric.
+ */
+class ScratchPoint {
+  constructor() {
+    this.x = 0.5;
+    this.y = 0.5;
+    this.z = 0.5;
+  }
+}
+
 /** A `#rrggbb` colour as `rgb(r,g,b)`, the form the readout card has always had. */
 function cssRgb(hex) {
   const n = Number.parseInt(hex.slice(1), 16);
@@ -412,6 +426,8 @@ export function createAlprPresentation({ state, services, source }) {
           marker.selectedSurfaceChecked = false;
           marker.selectedDepthMisses = 0;
           marker.displayPosition = null;
+          marker.displayHeight = null;
+          marker.displayHeightPosition = null;
         }
         if (
           previous.latitude !== record.latitude ||
@@ -626,17 +642,20 @@ export function createAlprPresentation({ state, services, source }) {
     anchor: { x: Number.NaN, y: Number.NaN, z: Number.NaN },
     anchorPx: { x: Number.NaN, y: Number.NaN },
     watchPx: { x: Number.NaN, y: Number.NaN },
+    eastPx: { x: Number.NaN, y: Number.NaN },
     position: null,
     clearance: 0,
   };
   /** Scratch: the point up the vertical, and projections, reused. */
-  const headProbe = { x: 0, y: 0, z: 0 };
-  const headAnchorPx = { x: 0, y: 0 };
-  const headWatchPx = { x: 0, y: 0 };
-  const headNearPx = { x: 0, y: 0 };
-  const headFarPx = { x: 0, y: 0 };
-  /** Each record's local vertical, computed once. */
+  const headProbe = new ScratchPoint();
+  const headAnchorPx = new ScratchPoint();
+  const headWatchPx = new ScratchPoint();
+  const headEastPx = new ScratchPoint();
+  const headNearPx = new ScratchPoint();
+  const headFarPx = new ScratchPoint();
+  /** Each record's local vertical and local east, computed once. */
   const headUpAxes = new WeakMap();
+  const headEastAxes = new WeakMap();
 
   function upAxisFor(record) {
     let up = headUpAxes.get(record);
@@ -647,11 +666,21 @@ export function createAlprPresentation({ state, services, source }) {
     return up;
   }
 
-  /** `anchor` raised `metres` up the vertical `up`, projected into `out`. */
-  function projectUp(query, anchor, up, metres, out) {
-    headProbe.x = anchor.x + up.x * metres;
-    headProbe.y = anchor.y + up.y * metres;
-    headProbe.z = anchor.z + up.z * metres;
+  function eastAxisFor(record) {
+    let east = headEastAxes.get(record);
+    if (!east) {
+      const lon = (record.longitude * Math.PI) / 180;
+      east = Object.freeze({ x: -Math.sin(lon), y: Math.cos(lon), z: 0 });
+      headEastAxes.set(record, east);
+    }
+    return east;
+  }
+
+  /** `anchor` moved `metres` along the unit `axis`, projected into `out`. */
+  function projectUp(query, anchor, axis, metres, out) {
+    headProbe.x = anchor.x + axis.x * metres;
+    headProbe.y = anchor.y + axis.y * metres;
+    headProbe.z = anchor.z + axis.z * metres;
     return query.project(headProbe, out);
   }
 
@@ -661,7 +690,9 @@ export function createAlprPresentation({ state, services, source }) {
 
   /**
    * Measure the selected atlas badge `carrier` now, or keep the last measure
-   * when the view projects it where it was. The badge is drawn at its icon
+   * when the view projects it where it was: its anchor, a fixed point up its
+   * vertical, and a fixed point east along the ground (which a zoom straight
+   * down onto a centred marker moves when the other two stay put). The badge is drawn at its icon
    * position (`alprIconPosition`, as the overlay paints it), scaled by its
    * eye distance (`markerScale`), its head `alprAtlasHeadRisePx` up the
    * projected vertical. The head is the point up the vertical that projects
@@ -680,7 +711,16 @@ export function createAlprPresentation({ state, services, source }) {
     const anchorPx = query.project(anchor, headAnchorPx);
     const watchPx =
       anchorPx && projectUp(query, anchor, up, ATLAS_HEAD_WATCH_M, headWatchPx);
-    if (!anchorPx || !watchPx) {
+    const eastPx =
+      watchPx &&
+      projectUp(
+        query,
+        anchor,
+        eastAxisFor(record),
+        ATLAS_HEAD_WATCH_M,
+        headEastPx,
+      );
+    if (!anchorPx || !watchPx || !eastPx) {
       head.carrier = null;
       head.position = null;
       return false;
@@ -692,7 +732,8 @@ export function createAlprPresentation({ state, services, source }) {
       head.anchor.y === anchor.y &&
       head.anchor.z === anchor.z &&
       near(anchorPx, head.anchorPx) &&
-      near(watchPx, head.watchPx)
+      near(watchPx, head.watchPx) &&
+      near(eastPx, head.eastPx)
     )
       return true;
     head.carrier = carrier;
@@ -704,10 +745,22 @@ export function createAlprPresentation({ state, services, source }) {
     head.anchorPx.y = anchorPx.y;
     head.watchPx.x = watchPx.x;
     head.watchPx.y = watchPx.y;
+    head.eastPx.x = eastPx.x;
+    head.eastPx.y = eastPx.y;
     const eye = cameraOf(state.viewer).pose()?.position;
     const distM = eye ? distance(eye, anchor) : 0;
     const scale = markerScale(Number.isFinite(distM) ? distM : 0);
-    head.clearance = alprAtlasCalloutClearancePx(sprite, scale);
+    // A stemmed sprite turns with its projected vertical (as the GPU icon
+    // and `overlay.js` turn it), and its square brackets with it.
+    const dx = watchPx.x - anchorPx.x;
+    const dy = watchPx.y - anchorPx.y;
+    const turned =
+      sprite.stemUnits && dx * dx + dy * dy >= ATLAS_HEAD_STILL_PX ** 2;
+    head.clearance = alprAtlasCalloutClearancePx(
+      sprite,
+      scale,
+      turned ? Math.atan2(dx, -dy) : 0,
+    );
     const lift = liftFor(
       query,
       anchor,
@@ -826,18 +879,9 @@ export function createAlprPresentation({ state, services, source }) {
     // When the overlay paint lane is active, it owns close-in bounded depth
     // refinement (with selection prioritized first); populate an immediate
     // floor/terrain readout anchor here without triggering a depth pass.
-    const applyDisplayHeight = (height) => {
-      if (height === null) return;
-      const next = fromDegrees(record.longitude, record.latitude, height);
-      const shown = marker?.displayPosition;
-      if (!shown || distance(next, shown) > 0.1) {
-        alprMarkers.write(carrier).displayPosition = next;
-        governorRequestRender('alpr-anchor');
-      }
-    };
     if (marker?.selectedSurfaceChecked && marker?.displayPosition) return;
     if (overlay.hasLane() || !allowDepth) {
-      applyDisplayHeight(fastGroundHeight(record));
+      applyDisplayHeight(carrier, record, fastGroundHeight(record));
       return;
     }
     if (Date.now() - state.lastAnchorSampleAt < 1000) return;
@@ -850,13 +894,39 @@ export function createAlprPresentation({ state, services, source }) {
       const depthSample = heightUnder(state, record);
       if (validAlprGroundHeight(depthSample)) {
         alprMarkers.write(carrier).selectedSurfaceChecked = true;
-        applyDisplayHeight(depthSample);
+        applyDisplayHeight(carrier, record, depthSample);
         return;
       }
       // Keep fallback anchor eligible for bounded retries until depth answers.
       alprMarkers.write(carrier).selectedDepthMisses = misses + 1;
     }
-    applyDisplayHeight(fastGroundHeight(record));
+    applyDisplayHeight(carrier, record, fastGroundHeight(record));
+  }
+
+  /**
+   * Place the selected marker's readout anchor at `height` (m) over its
+   * camera. The height it was placed from is kept with the position, so a
+   * frame resolving the same height over the same position builds nothing;
+   * any other write of the position (a coordinate change, the overlay's
+   * surface anchor) makes the next one place it again.
+   */
+  function applyDisplayHeight(carrier, record, height) {
+    if (height === null) return;
+    const marker = alprMarkers.write(carrier);
+    if (
+      marker.displayPosition &&
+      marker.displayPosition === marker.displayHeightPosition &&
+      marker.displayHeight === height
+    )
+      return;
+    const next = fromDegrees(record.longitude, record.latitude, height);
+    const shown = marker.displayPosition;
+    if (!shown || distance(next, shown) > 0.1) {
+      marker.displayPosition = next;
+      governorRequestRender('alpr-anchor');
+    }
+    marker.displayHeight = height;
+    marker.displayHeightPosition = marker.displayPosition;
   }
 
   function installInteraction(viewer) {

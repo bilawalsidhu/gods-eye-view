@@ -5900,11 +5900,15 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   ground point the follow camera frames (the entity record's
   `visualPosition`; flat badges anchor on their ground point), and its
   straight tick stops 3 px past the focus brackets on whichever side the
-  card stands. The badge scale is read at the eye distance to the drawn
+  card stands (the square brackets turn with the sprite, so a rolled badge's
+  reach grows by `|cos| + |sin|` of its turn, to its corners at 45 degrees). The badge scale is read at the eye distance to the drawn
   marker (`alprIconPosition`), so raised ground keeps the clearance right.
   A still view re-measures nothing: the head and clearance are kept until
-  the projected anchor or vertical moves, and a clearance change publishes
-  the readout once. With
+  the projected anchor, or a fixed point up or east of it, moves (so a zoom
+  straight down onto a centred marker re-measures too), and a clearance
+  change publishes the readout once. A selected native marker keeps the
+  ground height its readout position was placed from and builds no new
+  position while that height holds. With
   `ambientDetection: false` no camera is detectable, so no direction pills or
   counts show; the selected badge's brackets and card mark the selection.
 - **Infrastructure**: `stemStyle: 'gossamer'` on a datacenter or dam

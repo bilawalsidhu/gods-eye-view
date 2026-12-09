@@ -12,6 +12,9 @@
  *   cohort exit; cleared on coordinate or map-stack changes.
  * - `selected`: drawn with the selected badge.
  * - `canvasPosition`, `displayPosition`: the canvas anchor and the position the card reads.
+ * - `displayHeight`, `displayHeightPosition`: the ground height the readout
+ *   position was last placed from, and that position, so a still frame
+ *   resolving the same height builds no new position.
  * - `wedge`: the direction wedge's positions, plain ECEF.
  * - `canvasOwned`: the overlay canvas draws the badge; the icon stays as a
  *   faint pick target at the canvas anchor.
@@ -112,14 +115,19 @@ export function alprAtlasHeadRisePx(sprite, scale) {
  * How far (CSS px) from the selected atlas badge's head its callout's tick
  * stops, on whichever side the card stands: just past the focus brackets'
  * reach, the same all round, so a card above, below or beside the head (the
- * callout's anchor) meets the badge and nothing else.
+ * callout's anchor) meets the badge and nothing else. The brackets are
+ * square: a sprite turned `angle` on screen reaches `|cos| + |sin|` times as
+ * far along each screen axis (its corners, at 45 degrees).
  * @param {object} sprite The selected sprite drawn now (`atlasSprite(true)`).
  * @param {number} scale The marker's distance scale (`markerScale`).
+ * @param {number} [angle] The sprite's screen rotation (radians), as
+ *   `overlay.js` `stemScreenAngle` turns it; 0 upright or flat.
  * @returns {number} Clearance from the head's centre (CSS px).
  */
-export function alprAtlasCalloutClearancePx(sprite, scale) {
+export function alprAtlasCalloutClearancePx(sprite, scale, angle = 0) {
   const width = ALPR_ATLAS_SELECTED_WIDTH_PX * scale;
-  return (width * ATLAS_BRACKET_REACH_UNITS) / 48 + ATLAS_CALLOUT_AIR_PX;
+  const turn = Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle));
+  return (width * ATLAS_BRACKET_REACH_UNITS * turn) / 48 + ATLAS_CALLOUT_AIR_PX;
 }
 
 /** A frozen drawn size for a sprite at a width, shared by every marker. */
