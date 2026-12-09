@@ -181,8 +181,17 @@ function ringMoment(ring) {
 }
 
 /**
+ * Whether a fragment is a named airfield. A base's land touches or contains
+ * its airfields, and merged into it they would have no marker of their own:
+ * the runways would stand unmarked while the base's marker sits kilometres
+ * away.
+ */
+const standsAlone = (fragment) => fragment.nameRecord?.class === 'airfield';
+
+/**
  * Merge touching mapped parcels and tile fragments, preserving one
- * session-stable installation id and one marker point.
+ * session-stable installation id and one marker point. A named airfield is
+ * never merged into the land around it.
  *
  * A view holds only the tiles it covers, clipped at that tile zoom, so the
  * same installation arrives as a different set of fragments at every zoom and
@@ -225,6 +234,12 @@ export function mergeMilitaryFragments(
       if (root(i) === root(j)) continue;
       const a = fragments[i],
         b = fragments[j];
+      // A named airfield is its own installation: only its own pieces join.
+      if (standsAlone(a) || standsAlone(b)) {
+        if (a.featureKey && a.featureKey === b.featureKey)
+          parents[root(i)] = root(j);
+        continue;
+      }
       const scope = a.tileZoom ?? 'unknown';
       const known = aliases.get(`${scope}:${a.featureKey || a.id}`);
       if (
@@ -248,11 +263,15 @@ export function mergeMilitaryFragments(
     // Aliases are scoped to zoom. Old coarse associations are never union evidence.
     const zoom = group[0].tileZoom ?? 'unknown';
     const scoped = keys.map((key) => `${zoom}:${key}`);
-    const prior = scoped
-      .map((key) => aliases.get(key))
-      .filter(Boolean)
-      .sort();
-    const namedMembers = [
+    // What a parcel was grouped with before it was known to be an airfield
+    // (tiles can answer before the names pack) is not its identity.
+    const prior = group.every(standsAlone)
+      ? []
+      : scoped
+          .map((key) => aliases.get(key))
+          .filter(Boolean)
+          .sort();
+    const knownNames = [
       ...new Map(
         [
           ...prior.flatMap((id) => titles.get(`${zoom}:${id}`) || []),
@@ -260,6 +279,11 @@ export function mergeMilitaryFragments(
         ].map((r) => [r.osmKey, r]),
       ).values(),
     ].sort((a, b) => b.areaM2 - a.areaM2 || a.osmKey.localeCompare(b.osmKey));
+    // Parcels not yet named (tiles ahead of the names pack) can bring an
+    // airfield's knownNames name into the land around it; it is not a part
+    // of that land, so it is listed only where nothing else is named.
+    const land = knownNames.filter((r) => r.class !== 'airfield');
+    const namedMembers = land.length ? land : knownNames;
     const primary = namedMembers[0];
     const typedKey = militaryOsmKey(keys[0]);
     let id =

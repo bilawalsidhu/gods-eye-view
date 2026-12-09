@@ -12,6 +12,8 @@ import { createInstallationSource, installationTileZoom } from './source.js';
 // enough to cross four z9 tiles and dozens of z12 tiles.
 const FORT_CAMPBELL = 'r130448';
 const CANTONMENT = 'r11893888';
+// An airfield inside the base, mapped as its own relation.
+const AIRFIELD = 'r4675387';
 // A mapped way the names pack does not hold: an unnamed training area.
 const UNNAMED_WAY = 900000001;
 
@@ -36,6 +38,13 @@ const cantonmentRing = [
   [-87.5146, 36.6891],
   [-87.5146, 36.5594],
 ];
+const airfieldRing = [
+  [-87.5117, 36.657],
+  [-87.4702, 36.657],
+  [-87.4702, 36.6891],
+  [-87.5117, 36.6891],
+  [-87.5117, 36.657],
+];
 // A U whose bounds midpoint lies in the gap, outside the land.
 const unnamedRing = [
   [-87.9, 37.0],
@@ -51,6 +60,7 @@ const unnamedRing = [
 const AREAS = [
   [featureKey(FORT_CAMPBELL), fortRing],
   [featureKey(CANTONMENT), cantonmentRing],
+  [featureKey(AIRFIELD), airfieldRing],
   [featureKey(`w${UNNAMED_WAY}`), unnamedRing],
 ];
 
@@ -293,5 +303,63 @@ test('an Overpass bounds midpoint off the land gives way once to a tile point, t
       const record = find(await recordsIn(source, box));
       assert.equal(metres([record.longitude, record.latitude], point), 0);
     }
+  }
+});
+
+test('an airfield inside Fort Campbell keeps its own marker at tile zooms, and a wide view draws the base alone', async () => {
+  const names = await loadMilitaryNames();
+  const fort = names.byId.get(FORT_CAMPBELL);
+  const airfield = names.byId.get(AIRFIELD);
+  assert.equal(airfield.name, 'Campbell Army Airfield');
+  assert.equal(airfield.class, 'airfield');
+  const runway = [airfield.longitude, airfield.latitude];
+  assert.ok(inRing(runway, airfieldRing), 'the fixture holds its label point');
+
+  const source = sourceUnder({ value: 'tiles' });
+  const byId = (records, osmKey) =>
+    records.filter((r) => r.id === `osm:military:${osmKey}`);
+  for (const [step, box] of [
+    ['whole base, z9 tiles', view(fort.longitude, fort.latitude, 1)],
+    ['whole base, z10 tiles', view(fort.longitude, fort.latitude, 0.3)],
+    ['over the runways, z12 tiles', view(...runway, 0.04)],
+    ['cantonment, z12: runway label tile not loaded', view(-87.5, 36.6, 0.04)],
+    ['whole base again, z10 tiles', view(fort.longitude, fort.latitude, 0.3)],
+  ]) {
+    const records = await recordsIn(source, box);
+    const [base] = byId(records, FORT_CAMPBELL);
+    const fields = byId(records, AIRFIELD);
+    assert.equal(fields.length, 1, `${step}: the airfield has its own marker`);
+    assert.equal(fields[0].name, 'Campbell Army Airfield');
+    assert.equal(fields[0].class, 'airfield');
+    assert.equal(
+      metres([fields[0].longitude, fields[0].latitude], runway),
+      0,
+      `${step}: the airfield marker moved`,
+    );
+    // The base still stands at its own point and does not list the airfield
+    // as a part of itself; the cantonment remains a part.
+    assert.equal(
+      metres([base.longitude, base.latitude], [fort.longitude, fort.latitude]),
+      0,
+      step,
+    );
+    assert.equal(
+      base.memberNames.includes('Campbell Army Airfield'),
+      false,
+      step,
+    );
+    assert.ok(base.memberNames.includes('Fort Campbell Cantonment'), step);
+    assert.equal(byId(records, CANTONMENT).length, 0, step);
+  }
+
+  // Wide views draw bundled named points: the base, not the areas within it.
+  for (const halfWidth of [6, 8, 12, 20]) {
+    const records = await recordsIn(
+      source,
+      view(fort.longitude, fort.latitude, halfWidth),
+    );
+    assert.equal(byId(records, FORT_CAMPBELL).length, 1, `${halfWidth}°`);
+    assert.equal(byId(records, CANTONMENT).length, 0, `${halfWidth}°`);
+    assert.equal(byId(records, AIRFIELD).length, 0, `${halfWidth}°`);
   }
 });

@@ -11408,6 +11408,19 @@ the first interior point found for it this session, shared by every tile zoom
 and by Overpass, and takes a new one only when a loaded tile shows that point
 off the mapped land.
 
+A named airfield is never merged into the military land that touches or
+contains it: at tile zooms it is its own installation with its own marker at
+its own label point (Campbell Army Airfield inside Fort Campbell), and the
+base does not list it among its parts. A wide view draws a base as one point:
+a named area whose bounds lie inside those of a named area at least four times
+its size (a cantonment, an airfield, a range) is left out, so it never stands
+beside its parent or takes the parent's place; a query that asks for every
+site still lists it. The wide view's display cells are squares of the world, a
+power of two degrees across and counted from 180°W 90°S, at most 32 across the
+view and 16 down. A pan keeps every cell, and a zoom splits each cell in four
+or joins four into one, so a drawn site is never swapped for another in place:
+sites are only added zooming in and only removed zooming out.
+
 Overpass sites: `name` (read by the server, analyst and voice) is OSM
 `name:en`, else the mapped `name`, else the class name. `originalName` is the
 mapped `name`. `localNames` keeps the `name:<lang>` tags for `en` and the

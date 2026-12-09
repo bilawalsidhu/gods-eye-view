@@ -454,3 +454,78 @@ test('an unnamed area keeps one marker point across zooms and partial views unti
   const [fresh] = mergeMilitaryFragments([tile(10, 6, 8)], new Map());
   assert.deepEqual([fresh.longitude, fresh.latitude], [7, 0.5]);
 });
+
+test('a named airfield inside a base is its own installation, before and after the names pack loads', () => {
+  const aliases = new Map();
+  const nameRecord = (osmKey, name, klass, areaM2, longitude) => ({
+    id: `osm:military:${osmKey}`,
+    osmKey,
+    name,
+    class: klass,
+    areaM2,
+    longitude,
+    latitude: 0.5,
+  });
+  const base = nameRecord('r1', 'Base', 'military_land', 400, 1);
+  const quarters = nameRecord('r2', 'Quarters', 'barracks', 60, 6.5);
+  const field = nameRecord('r3', 'Base Army Airfield', 'airfield', 6, 7.5);
+  // The base's land, with its quarters and its airfield mapped inside it.
+  const fragments = (named) => [
+    record('13', ring(0, 0, 8, 1), {
+      tileZoom: 10,
+      ...(named ? { nameRecord: base } : {}),
+    }),
+    record('23', ring(6, 0, 7, 1), {
+      tileZoom: 10,
+      ...(named ? { nameRecord: quarters } : {}),
+    }),
+    record('33', ring(7, 0.2, 7.9, 0.8), {
+      id: 'field-a',
+      tileZoom: 10,
+      ...(named ? { nameRecord: field } : {}),
+    }),
+    // The airfield again, as the neighbouring tile's piece of it.
+    record('33', ring(7.9, 0.2, 8, 0.8), {
+      id: 'field-b',
+      tileZoom: 10,
+      ...(named ? { nameRecord: field } : {}),
+    }),
+  ];
+  // Tiles can answer first: nothing is named, so all of it is one area.
+  const cold = mergeMilitaryFragments(fragments(false), aliases);
+  assert.equal(cold.length, 1);
+
+  for (let visit = 0; visit < 2; visit++) {
+    const merged = mergeMilitaryFragments(fragments(true), aliases);
+    assert.deepEqual(merged.map((r) => r.id).sort(), [
+      'osm:military:r1',
+      'osm:military:r3',
+    ]);
+    const [land, airfield] = merged;
+    assert.equal(land.name, 'Base');
+    assert.deepEqual([land.longitude, land.latitude], [1, 0.5]);
+    assert.deepEqual(land.memberNames, ['Quarters']);
+    assert.equal(land.aliasIds.includes('osm:military:r3'), false);
+    assert.equal(airfield.name, 'Base Army Airfield');
+    assert.equal(airfield.class, 'airfield');
+    assert.deepEqual([airfield.longitude, airfield.latitude], [7.5, 0.5]);
+    assert.equal(airfield.footprints.length, 2, 'both of its tile pieces');
+    assert.deepEqual(airfield.aliasIds, []);
+  }
+  // A later view whose tiles again arrive ahead of the names pack groups the
+  // unnamed parcels as one; the airfield's remembered name must not then
+  // become a part of the base.
+  const [regrouped] = mergeMilitaryFragments(fragments(false), aliases);
+  assert.equal(regrouped.name, 'Base');
+  assert.deepEqual(regrouped.memberNames, ['Quarters']);
+  const renamed = mergeMilitaryFragments(fragments(true), aliases);
+  assert.deepEqual(renamed.map((r) => r.id).sort(), [
+    'osm:military:r1',
+    'osm:military:r3',
+  ]);
+  assert.deepEqual(renamed[0].memberNames, ['Quarters']);
+  // The airfield alone in a view is still the airfield, not the base.
+  const [alone] = mergeMilitaryFragments([fragments(true)[2]], aliases);
+  assert.equal(alone.id, 'osm:military:r3');
+  assert.equal(alone.name, 'Base Army Airfield');
+});
