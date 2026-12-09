@@ -6175,13 +6175,21 @@ which embeds the MAP_KEY.
   contact", "No mapped sites in view") and tile failures read "Map tiles
   temporarily unavailable". Google Places
   search/classification stays separate. Configured Overpass can
-  supply named sites; a not-configured miss switches to tiles once.
-  Retryable tile/configured-upstream failures use a 30–240 second
-  backoff, extended when Retry-After requires it. The top status and Contacts row explain the
-  outage and scheduled countdown; an active retry says "Retrying mapped
-  sites" and successful recovery clears the previous error. Known upstream
-  rate limits, timeouts, and query failures are distinguished without exposing
-  raw server errors. Failures from other loading layers take precedence.
+  supply named sites; a not-configured miss switches to tiles for the session.
+  Transient Overpass failures (`429`, `502`, `503`, `504`, `rate_limited`,
+  `timeout`, `query_failed`, or transport disconnects/timeouts — never access
+  denials or caller aborts) fall back to map tiles without latching permanent
+  unavailability: when tiles succeed, installations render immediately, the
+  previous error clears, no retry is scheduled, and the next load tries live
+  Overpass again. When both Overpass and tile fallback fail (double failure),
+  the original Overpass error, HTTP status, and `Retry-After` cooldown surface
+  and retryable failures use a 30–240 second backoff, extended when
+  `Retry-After` (delta-seconds or HTTP-date) requires it. The top status and
+  Contacts row explain the outage and scheduled countdown; an active retry says
+  "Retrying mapped sites" and successful recovery clears the previous error.
+  Known upstream rate limits, timeouts, and query failures are distinguished
+  without exposing raw server errors. Failures from other loading layers take
+  precedence.
 - Click a selected installation again or click elsewhere on the map to clear
   its selection. Clearing the installation does not clear another layer's
   newly selected contact, and refreshes do not revive the cleared site.
