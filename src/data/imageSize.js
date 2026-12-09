@@ -61,7 +61,7 @@ export function imageSize(bytes) {
     return null;
   }
   if (ascii(0, 'GIF8')) return { width: le16(6), height: le16(8) };
-  // BMP: an OS/2 core header (12 bytes) holds 16-bit sizes, every later one
+  // BMP: a 12-byte OS/2 header holds 16-bit sizes, every later one
   // 32-bit signed, the height negative when rows run top-down.
   if (ascii(0, 'BM') && b.length >= 26) {
     const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
