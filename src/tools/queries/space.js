@@ -467,6 +467,201 @@ async function passList(candidates, options, signal) {
 }
 
 /**
+ * The elevation a pass must reach for the place (`radiusKm` across) to come
+ * within `field` of the ground track, with room for the orbit's height to
+ * vary: a search from there follows no pass that could not image it.
+ */
+const fieldElevationDeg = (field, altKm, radiusKm) =>
+  Math.max(
+    0,
+    elevationAtGroundKm(altKm, (field.outerKm + radiusKm) * 1.05 + 5),
+  );
+
+/**
+ * The satellites of `entries` a pass can be judged for by what it images:
+ * those in low orbit with sensor data that gives a field (Imaging passes'
+ * rule), and how many others there were.
+ * @returns {{judged: Array<{entry: object, sensor: object, field: object, altKm: number}>, without: number}}
+ */
+function imagingSatellites(entries, sensors) {
+  const judged = [];
+  let without = 0;
+  for (const entry of entries) {
+    const altKm = meanAltitudeKm(entry.satrec);
+    const sensor = matchImagingSensor(sensors, {
+      noradId: entry.norad,
+      name: entry.name,
+    });
+    const field =
+      revsPerDay(entry) >= LEO_MIN_REVS_PER_DAY
+        ? sensorField(sensor, altKm)
+        : null;
+    if (field) judged.push({ entry, sensor, field, altKm });
+    else without += 1;
+  }
+  return { judged, without };
+}
+
+/**
+ * Every pass of `judged` in the window that can image the place, soonest
+ * first, up to PASS_LIST_MAX: the place inside the field (swath or the
+ * reach operators usually keep to), in light where the sensor needs it.
+ * Each search starts at the field's edge elevation and stops at the rise of
+ * the soonest pass the list cannot hold; a pass under way is followed from
+ * its rise.
+ */
+async function imagingPassList(judged, options, signal) {
+  const { fromMs, endMs, latDeg, lonDeg, radiusKm } = options;
+  const kept = [];
+  const cutoff = () =>
+    kept.length > PASS_LIST_MAX ? kept[PASS_LIST_MAX].pass.riseMs : endMs;
+  let started = Date.now();
+  for (const { entry, sensor, field, altKm } of judged) {
+    if (signal?.aborted) throw signal.reason;
+    const toMs = Math.min(endMs, cutoff());
+    const passes =
+      toMs > fromMs
+        ? findPasses({
+            satrec: entry.satrec,
+            lat: latDeg,
+            lon: lonDeg,
+            fromMs,
+            toMs,
+            minElevDeg: fieldElevationDeg(field, altKm, radiusKm),
+            withTrack: false,
+          })
+        : [];
+    for (const pass of passes) {
+      const sunDeg = observerSolarElevation(latDeg, lonDeg, pass.closestMs);
+      const coverage = coverageOf({
+        field,
+        sensor,
+        closestKm: pass.closestKm,
+        radiusKm,
+        sunDeg,
+        side: pass.side,
+      });
+      if (coverage !== 'swath' && coverage !== 'reach') continue;
+      const item = { entry, sensor, field, pass, coverage, sunDeg };
+      const at = kept.findIndex((other) => other.pass.riseMs > pass.riseMs);
+      kept.splice(at < 0 ? kept.length : at, 0, item);
+      if (kept.length > PASS_LIST_MAX + 1) kept.pop();
+    }
+    if (Date.now() - started > SLICE_MS) {
+      await yieldToPage();
+      started = Date.now();
+    }
+  }
+  return {
+    found: kept.slice(0, PASS_LIST_MAX),
+    capped: kept.length > PASS_LIST_MAX,
+  };
+}
+
+/**
+ * One pass of an imaging list: a pass row (rise and set where the place
+ * comes into and leaves its field) with what it can do for the place: its
+ * coverage, closest approach, distance from the track, the off-nadir angle
+ * there, the sun, the side the place is on, the sensor and its field.
+ */
+function imagingRow(item, point, { fromMs, endMs, radiusKm }) {
+  const { entry, sensor, field, pass, coverage, sunDeg } = item;
+  return {
+    ...passRow(entry, { ...pass, maxElevMs: pass.peakMs }, point, {
+      upNow: pass.riseMs <= fromMs,
+      before: false,
+      after: pass.setMs >= endMs - 1000,
+    }),
+    coverage,
+    closest: isoTime(Math.round(pass.closestMs / 1000) * 1000),
+    closest_km: round(pass.closestKm, 0),
+    off_nadir_deg: round(
+      offNadirAtGroundKm(pass.altKm, Math.max(0, pass.closestKm - radiusKm)),
+      1,
+    ),
+    sun_elevation_deg: round(sunDeg, 0),
+    side: pass.side,
+    sensor: sensor.label,
+    field: {
+      kind: field.kind,
+      inner_km: round(field.innerKm, 0),
+      outer_km: round(field.outerKm, 0),
+      side: field.side,
+    },
+  };
+}
+
+/**
+ * Next satellite pass's answer for satellites judged by what they image:
+ * the passes that can image the place, the first in `pass`, the rest as
+ * `passes`, with how many matching satellites had no sensor data.
+ */
+async function imagingAnswer(
+  { judged, without, candidates, point, hours, fromMs, args },
+  { services, signal },
+) {
+  const radiusKm = args.radius_km ?? 0;
+  const endMs = fromMs + hours * 3_600_000;
+  const list = await imagingPassList(
+    judged,
+    { fromMs, endMs, latDeg: point.lat, lonDeg: point.lon, radiusKm },
+    signal,
+  );
+  const passes = list.found.map((item) =>
+    imagingRow(item, point, { fromMs, endMs, radiusKm }),
+  );
+  const { stale } = candidates;
+  const staleNote = stale ? ' (orbit data may be stale)' : '';
+  const only = judged.length === 1 ? judged[0].entry : null;
+  const first = list.found[0] ?? null;
+  const row = passes[0] ?? null;
+  const among =
+    judged.length > 1 ? ` (the first of ${judged.length} satellites)` : '';
+  const listed = ` ${passes.length} pass${passes.length === 1 ? '' : 'es'} in the next ${hours} hours can image it${list.capped ? ` (the first ${PASS_LIST_MAX} listed)` : ''}.`;
+  const left = without
+    ? ` ${countNoun(without, 'matching satellite')} without sensor data ${without === 1 ? 'was' : 'were'} not searched.`
+    : '';
+  const summary = row
+    ? `${row.satellite}${among} can next image ${point.label} at ${row.closest} ` +
+      `(${row.coverage === 'swath' ? 'in its swath' : 'in reach'}, ${row.closest_km} km from its track, sun ${row.sun_elevation_deg}°)${staleNote}.` +
+      listed +
+      left
+    : `${only ? only.name : `No satellite with sensor data in ${candidates.where}`} has no pass that can image ${point.label} in the next ${hours} hours${staleNote}.${left}`;
+  const satellite = first?.entry ?? only;
+  return {
+    summary,
+    data: {
+      view: satellite ? followSatellite(services, point, satellite) : null,
+      stale,
+      location: point,
+      satellite: satellite?.name ?? null,
+      norad: satellite?.norad ?? null,
+      searched: judged.length,
+      without_sensor_data: without,
+      test: 'imaging',
+      show: 'imaging',
+      radius_km: radiusKm,
+      pass: row
+        ? {
+            rise: row.rise,
+            peak: row.peak,
+            set: row.set,
+            closest: row.closest,
+            coverage: row.coverage,
+            closest_km: row.closest_km,
+            max_elevation_deg: row.max_elevation_deg,
+            rise_azimuth_deg: row.rise_azimuth_deg,
+            rise_direction: row.rise_direction,
+          }
+        : null,
+      passes,
+      capped: list.capped,
+      window: { from: isoTime(fromMs), to: isoTime(endMs) },
+    },
+  };
+}
+
+/**
  * One pass of a list as the tool gives it: ISO times, directions, whether
  * it is up now, rose before the window or sets after it, and its ground
  * track (`[lon, lat]`), at most about 120 points however long the pass.
@@ -605,7 +800,13 @@ export const nextSatellitePass = defineTool({
     'gives the one that rises first. passes lists every pass in the window ' +
     '(up to 24, soonest first, across all the matching satellites; one already ' +
     'under way included, from its true rise) with rise, peak and set times, ' +
-    'directions, visibility and ground track.',
+    'directions, visibility and ground track. A satellite with sensor data ' +
+    '(show "imaging", the default) is judged as Imaging passes judges it: ' +
+    'only passes that can image the place, in its swath or usual reach and ' +
+    'in daylight where the sensor needs it, with their coverage, closest ' +
+    'approach, distance from the track, sun and field; show "all", or a ' +
+    'satellite without sensor data, lists every pass above ' +
+    'min_elevation_deg.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -630,6 +831,19 @@ export const nextSatellitePass = defineTool({
         description: 'Only passes visible to the naked eye.',
       },
       hours: { type: 'number', minimum: 1, maximum: 72 },
+      show: {
+        type: 'string',
+        enum: ['imaging', 'all'],
+        description:
+          'imaging (default): a satellite with sensor data lists only the passes that can image the place; all: every pass above min_elevation_deg.',
+      },
+      radius_km: {
+        type: 'number',
+        minimum: 0,
+        maximum: 1000,
+        description:
+          "How far the place reaches from its point (a shape's farthest corner); default 0. Counts for imaging.",
+      },
     },
     required: ['location'],
     additionalProperties: false,
@@ -644,6 +858,18 @@ export const nextSatellitePass = defineTool({
       throw new ToolError('invalid_arguments', candidates.missing);
     const hours = args.hours ?? 24;
     const fromMs = nowMs(services);
+    const show = args.show === 'all' ? 'all' : 'imaging';
+    if (show === 'imaging') {
+      const sensors = await loadImagingSensors().catch(() => null);
+      const { judged, without } = sensors
+        ? imagingSatellites(candidates.entries, sensors)
+        : { judged: [], without: 0 };
+      if (judged.length)
+        return imagingAnswer(
+          { judged, without, candidates, point, hours, fromMs, args },
+          { services, signal },
+        );
+    }
     const options = {
       latDeg: point.lat,
       lonDeg: point.lon,
@@ -674,6 +900,8 @@ export const nextSatellitePass = defineTool({
           satellite: only?.name ?? null,
           norad: only?.norad ?? null,
           searched,
+          test: 'elevation',
+          show,
           pass: null,
           passes,
           capped: list.capped,
@@ -696,6 +924,8 @@ export const nextSatellitePass = defineTool({
         satellite: name,
         norad: satellite.norad,
         searched,
+        test: 'elevation',
+        show,
         pass: {
           rise: isoTime(pass.riseMs),
           peak: isoTime(pass.maxElevMs),
@@ -827,10 +1057,7 @@ export const satellitePasses = defineTool({
       // Search out to the field's edge past the place's own edge, with room
       // for the orbit's height to vary; "all" also to the lowest peak.
       const fieldElevDeg = field
-        ? Math.max(
-            0,
-            elevationAtGroundKm(altKm, (field.outerKm + radiusKm) * 1.05 + 5),
-          )
+        ? fieldElevationDeg(field, altKm, radiusKm)
         : null;
       const passes = findPasses({
         satrec: entry.satrec,

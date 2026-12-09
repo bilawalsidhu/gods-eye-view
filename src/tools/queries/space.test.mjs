@@ -277,13 +277,16 @@ const passOf = (services, args) =>
     ...args,
   });
 const byRise = (a, b) => Date.parse(a.pass.rise) - Date.parse(b.pass.rise);
+// Every pass overhead: the first to rise, whatever a satellite images (a
+// satellite with sensor data is otherwise judged by what it can image).
+const rising = (services, args) => passOf(services, { show: 'all', ...args });
 
 test('a name several satellites share, a constellation or a category gives the one that rises first', async () => {
   const services = { satellites: grouped(), clock: CLOCK };
   const each = {};
   for (const norad of [40697, 42063, 49260])
-    each[norad] = (await passOf(services, { satellite: String(norad) })).data;
-  const sentinel = await passOf(services, { satellite: 'Sentinel-2' });
+    each[norad] = (await rising(services, { satellite: String(norad) })).data;
+  const sentinel = await rising(services, { satellite: 'Sentinel-2' });
   const first = [each[40697], each[42063]].sort(byRise)[0];
   assert.equal(sentinel.data.norad, first.norad);
   assert.equal(sentinel.data.searched, 2);
@@ -292,18 +295,18 @@ test('a name several satellites share, a constellation or a category gives the o
   for (const spelling of ['sentinel 2', 'SENTINEL2', 'sentinel-2b'])
     assert.ok(
       [40697, 42063].includes(
-        (await passOf(services, { satellite: spelling })).data.norad,
+        (await rising(services, { satellite: spelling })).data.norad,
       ),
       spelling,
     );
   assert.equal(
-    (await passOf(services, { satellite: 'sentinel-2b' })).data.searched,
+    (await rising(services, { satellite: 'sentinel-2b' })).data.searched,
     1,
   );
-  const galileo = await passOf(services, { satellite: 'Galileo' });
+  const galileo = await rising(services, { satellite: 'Galileo' });
   assert.equal(galileo.data.searched, 2);
   assert.match(galileo.data.satellite, /^GSAT010[12]/);
-  const imaging = await passOf(services, { category: 'imaging' });
+  const imaging = await rising(services, { category: 'imaging' });
   assert.equal(imaging.data.searched, 3);
   assert.equal(imaging.data.norad, Object.values(each).sort(byRise)[0].norad);
 });
@@ -345,14 +348,14 @@ test('a name not in the group asked for is looked for in the others; a failed gr
 
 test('a satellite already overhead is not the first to rise among several', async () => {
   const services = { satellites: grouped(), clock: CLOCK };
-  const lone = (await passOf(services, { satellite: '40697' })).data.pass;
+  const lone = (await rising(services, { satellite: '40697' })).data.pass;
   const during = {
     satellites: grouped(),
     clock: { now: () => Date.parse(lone.peak) },
   };
-  const alone = await passOf(during, { satellite: '40697' });
+  const alone = await rising(during, { satellite: '40697' });
   assert.equal(alone.data.pass.rise, lone.peak, 'asked alone: overhead now');
-  const among = await passOf(during, { satellite: 'Sentinel-2' });
+  const among = await rising(during, { satellite: 'Sentinel-2' });
   assert.ok(Date.parse(among.data.pass.rise) > Date.parse(lone.set));
 });
 
@@ -1056,4 +1059,119 @@ test('a geostationary satellite is in view the whole window, its track thinned',
     pass.track.length > 100 && pass.track.length <= 125,
     `${pass.track.length} points`,
   );
+});
+
+// Next satellite pass for a satellite with sensor data: the passes that can
+// image the place, by the Imaging passes rule, not every pass above 10°.
+test('next pass of an imaging satellite lists the passes that can image the place: in its swath, in daylight', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const { data, summary } = await passOf(services, {
+    satellite: 'SENTINEL-2A',
+    hours: 72,
+  });
+  assert.equal(data.test, 'imaging');
+  assert.ok(data.passes.length > 0, 'some pass can image it in 72 hours');
+  const rises = data.passes.map((row) => Date.parse(row.rise));
+  assert.deepEqual(
+    rises,
+    [...rises].sort((a, b) => a - b),
+    'soonest first',
+  );
+  for (const row of data.passes) {
+    assert.ok(['swath', 'reach'].includes(row.coverage), row.coverage);
+    assert.ok(row.sun_elevation_deg >= 5, 'an optical sensor in daylight only');
+    assert.match(row.sensor, /Sentinel-2/);
+    assert.equal(row.field.kind, 'swath');
+    assert.ok(row.closest_km <= row.field.outer_km, 'inside its swath');
+    assert.ok(Date.parse(row.rise) <= Date.parse(row.closest));
+    assert.ok(Date.parse(row.closest) <= Date.parse(row.set) + 1000);
+    assert.ok(Number.isFinite(row.off_nadir_deg));
+    assert.ok(row.track.length > 3);
+  }
+  // Every pass overhead lists more: the far and the dark ones too.
+  const overhead = await passOf(services, {
+    satellite: 'SENTINEL-2A',
+    hours: 72,
+    show: 'all',
+  });
+  assert.equal(overhead.data.test, 'elevation');
+  assert.ok(overhead.data.passes.length > data.passes.length);
+  assert.equal(overhead.data.passes[0].coverage, undefined);
+  // The same verdict Imaging passes gives for its next pass.
+  const imaging = await passesOf(services, {
+    satellite: 'SENTINEL-2A',
+    hours_ahead: 72,
+    hours_back: 0,
+  });
+  const [next] = imaging.data.upcoming.rows;
+  assert.equal(data.passes[0].closest, next.closest);
+  assert.equal(data.passes[0].coverage, next.coverage);
+  assert.equal(data.pass.closest, next.closest);
+  assert.match(summary, /SENTINEL-2A can next image/);
+});
+
+test('a radar images the place day and night; a place wider than the swath counts its size', async () => {
+  const services = {
+    satellites: {
+      async readGroup(group) {
+        return {
+          ok: true,
+          status: 200,
+          text:
+            group === 'resource'
+              ? elementSet('SENTINEL-1A', 39634, { anomaly: 150 })
+              : '',
+        };
+      },
+    },
+    clock: CLOCK,
+  };
+  const radar = await passOf(services, { satellite: 'SENTINEL-1A', hours: 72 });
+  assert.equal(radar.data.test, 'imaging');
+  assert.ok(
+    radar.data.passes.some((row) => row.sun_elevation_deg < 5),
+    'a radar pass in the dark is listed',
+  );
+  for (const row of radar.data.passes) {
+    assert.ok(['left', 'right'].includes(row.side));
+    assert.ok(row.field.inner_km > 0, 'a radar looks off to one side');
+  }
+  const optical = { satellites: grouped(), clock: CLOCK };
+  const narrow = await passOf(optical, { satellite: 'LANDSAT 9', hours: 72 });
+  const wide = await passOf(optical, {
+    satellite: 'LANDSAT 9',
+    hours: 72,
+    radius_km: 400,
+  });
+  assert.ok(wide.data.passes.length > narrow.data.passes.length);
+  for (const row of wide.data.passes)
+    assert.ok(row.closest_km <= row.field.outer_km + 400);
+});
+
+test('the ISS keeps the elevation test; a group with and without sensor data judges only those with data', async () => {
+  const iss = await passOf({ satellites: satellites(), clock: CLOCK }, {});
+  assert.equal(iss.data.test, 'elevation');
+  assert.equal(iss.data.passes[0].coverage, undefined);
+  const unknown = elementSet('NONAME-1', 99001, { anomaly: 50 });
+  const services = {
+    satellites: {
+      async readGroup(group) {
+        return {
+          ok: true,
+          status: 200,
+          text: group === 'planet' ? unknown : (GROUPED[group] ?? ''),
+        };
+      },
+    },
+    clock: CLOCK,
+  };
+  const { data, summary } = await passOf(services, {
+    category: 'imaging',
+    hours: 72,
+  });
+  assert.equal(data.test, 'imaging');
+  assert.equal(data.searched, 3, 'the three with sensor data');
+  assert.equal(data.without_sensor_data, 1);
+  assert.ok(data.passes.every((row) => row.satellite !== 'NONAME-1'));
+  assert.match(summary, /1 matching satellite without sensor data/);
 });
