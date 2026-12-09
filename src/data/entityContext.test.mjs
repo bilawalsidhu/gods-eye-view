@@ -525,6 +525,20 @@ test('search ranks an exact name first and needs two characters', () => {
   assert.equal(searchEntities(dm, 'coulee')[0]?.title, 'Grand Coulee Dam');
 });
 
+test('search marks a record a field names exactly, by any field', () => {
+  assert.equal(searchEntities(dm, 'FLT12')[0].exact, true);
+  // The transponder's hex code names FLT12 too.
+  const [byHex] = searchEntities(dm, 'a00012');
+  assert.equal(byHex.title, 'FLT12');
+  assert.equal(byHex.exact, true);
+  // A start only is no exact name.
+  assert.ok(searchEntities(dm, 'FLT1').some((found) => !found.exact));
+  assert.equal(
+    searchEntities(dm, 'FLT1').find((found) => found.title === 'FLT10')?.exact,
+    false,
+  );
+});
+
 test('fact formatting follows the field suffix', () => {
   assert.equal(formatFact('speedMps', 100).value, '194 kt');
   // Orbital speeds read in km/s, road and rail in km/h.
