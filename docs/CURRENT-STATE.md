@@ -18,7 +18,13 @@ down), kept through Metro and retired at Regional, where a camera is within
 `CCTV_KEEP_SLACK_KM`). A probe of a catalog not yet loaded that a camera move
 or a pause stops is made again at the next settled view; one that ran out its
 8 s is not made again that page load, and if the catalog loads after that with
-the camera at rest, Cameras come on without a probe. Data Centers (`local-datacenters`) are
+the camera at rest, Cameras come on without a probe. Cameras that Smart
+Layers has on open no camera of their own (`setAutoManaged` in
+`src/layers/cctv/lifecycle.js`): no monitor plane, frustum, active icon or
+header appears until the person picks a camera, and a pin gives the layer the
+opening camera a person's own toggle gets. The layer's own opening camera
+never bypasses the `CAM-*` label ceiling (`detectMaxAltitudeM`), and a camera
+whose monitor-plane header is showing gets no `CAM-*` label under it. Data Centers (`local-datacenters`) are
 switched on at Metro and City, kept at Regional and District, over land only
 (`DEFAULT_DATACENTER_LAND_EXTENTS` in `src/smartLayers/coverage.js`), and stay
 on in replay; while Smart Layers has them on they never draw their globe-dot

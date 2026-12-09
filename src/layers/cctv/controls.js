@@ -313,8 +313,11 @@ export function createControls({
           : total,
       );
       const activeId = layerState._activeCameraId || null;
+      // The layer's own opening camera is nobody's choice, whatever the
+      // projection setting (on by default) says.
       const userOpenedActive =
         Boolean(activeId) &&
+        layerState._openingCameraProvisional !== true &&
         (layerState._activeCameraCardEnabled === true ||
           layerState._showProjection === true);
       const cameraHeightM = findCamera(layerState._viewer)?.pose()?.height;

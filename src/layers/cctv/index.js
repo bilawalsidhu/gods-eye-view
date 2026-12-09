@@ -131,6 +131,7 @@ export function createCctvLayer({ services, source, presentation = null }) {
       reopenNearestCamera: parts.navigation.reopenNearestCamera,
       cctvCycleIndex: parts.navigation.cctvCycleIndex,
       hasCamerasNear: parts.lifecycle.hasCamerasNear,
+      setAutoManaged: parts.lifecycle.setAutoManaged,
     },
   );
 }
