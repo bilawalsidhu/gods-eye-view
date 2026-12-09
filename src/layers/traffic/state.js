@@ -51,6 +51,15 @@ export function createState({ source }) {
   /** Whether the active draw set is GPU-instanced (`draw.icons` + `motionSegments`). */
   layerState._gpuDots = false;
 
+  /** Whether the renderer supports smooth GPU course glide. */
+  layerState._courseGlide = false;
+
+  /** Whether the renderer supports true-size ground-plane icons. */
+  layerState._iconTrueSize = false;
+
+  /** Whether a cockpit vision override (`gev:vision-change`) owns the active style. */
+  layerState._cockpitVision = false;
+
   /** Resolved graphics quality tier ('low'|'balanced'|'high'|'ultra', null = uncoupled/ultra). */
   layerState._qualityTier = null;
 

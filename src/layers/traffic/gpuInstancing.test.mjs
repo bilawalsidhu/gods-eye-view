@@ -11,6 +11,8 @@ import { createLifecycle } from './lifecycle.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 import { TRAFFIC_TIER_BUDGETS } from './policy.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
+import { trafficStyleProfile } from '../../data/trafficPresetStyle.js';
 
 function makeGpuFixture(t, { withOverSet = true } = {}) {
   let now = 100000;
@@ -211,7 +213,35 @@ test('lifecycle initializes GPU icon set with pickable:false when renderer suppo
   lifecycle.methods.init(viewer);
   assert.equal(state._gpuDots, true);
   assert.equal(draw.set(state._dotSet.id).spec.pickable, false);
+  assert.ok(
+    draw.set(state._dotSet.id).spec.drawOrder < spriteDrawOrder('cctv'),
+    'traffic icon set draws strictly below CCTV cards and other sprite layers',
+  );
   assert.equal(draw.set(state._heatSet.id).spec.pickable, false);
   assert.equal(draw.set(state._heatOverSet.id).spec.pickable, false);
+  assert.equal(trafficStyleProfile('nvg'), 'mono');
+  assert.equal(trafficStyleProfile('flir'), 'mono');
+  assert.equal(trafficStyleProfile('crt'), 'crt');
   lifecycle.methods.destroy(viewer);
+});
+
+test('streaks attenuate at high altitude and vehicles use ground-plane trueSizeM when supported', (t) => {
+  const f = makeGpuFixture(t);
+  f.state._iconTrueSize = true;
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 4);
+  f.state._roads = [f.road];
+
+  f.parts.controls.methods.setParams({ dotStyle: 'streaks' });
+  const dotsRec = f.draw.set('traffic:gpu:dots');
+  for (const item of dotsRec.items.values()) {
+    assert.ok(item.scaleByDistance.farValue <= 0.3);
+    assert.equal(item.alignGroundPlane, undefined);
+  }
+
+  f.parts.controls.methods.setParams({ dotStyle: 'vehicles' });
+  for (const item of dotsRec.items.values()) {
+    assert.equal(item.alignGroundPlane, true);
+    assert.ok(item.trueSizeM > 4 && item.trueSizeM < 7);
+    assert.ok(item.fadeByDistance.far <= 2500);
+  }
 });

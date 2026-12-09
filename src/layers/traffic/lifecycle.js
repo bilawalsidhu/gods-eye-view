@@ -1,6 +1,7 @@
 import { observeTrafficSurface } from './surface.js';
 import { CAMERA_CHANGED_THRESHOLD, TRAFFIC_TIMING_ENABLED } from './policy.js';
 import { resolveRoadMode } from './roadModes.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import {
   cameraOf,
   drawOf,
@@ -32,11 +33,15 @@ export function createLifecycle({ state: layerState, parts, source }) {
       );
       layerState._gpuDots = gpuDots;
       layerState._courseGlide = Boolean(gpuDots && caps?.has?.('courseGlide'));
+      layerState._iconTrueSize = Boolean(
+        gpuDots && caps?.has?.('iconTrueSize'),
+      );
       layerState._dotSet = gpuDots
         ? draw.icons({
             id: `traffic:${instance}:dots`,
             blend: 'translucent',
             pickable: false,
+            drawOrder: spriteDrawOrder('traffic'),
             motionClock: { kind: 'live', delayMs: 0, frames: 'owner' },
             show: false,
           })
@@ -70,9 +75,14 @@ export function createLifecycle({ state: layerState, parts, source }) {
         layerState._stylePreset =
           document?.documentElement?.dataset?.gevStyle || 'normal';
         if (!layerState._styleListenerBound) {
-          window.addEventListener('gev:style-change', (e) =>
-            parts.style.setStylePreset(e?.detail?.style),
-          );
+          window.addEventListener('gev:style-change', (e) => {
+            if (layerState._cockpitVision) return;
+            parts.style.setStylePreset(e?.detail?.style);
+          });
+          window.addEventListener('gev:vision-change', (e) => {
+            layerState._cockpitVision = e?.detail?.cockpit === true;
+            parts.style.setStylePreset(e?.detail?.style);
+          });
           layerState._styleListenerBound = true;
         }
         const initialQuality = document?.documentElement?.dataset?.gevQuality;

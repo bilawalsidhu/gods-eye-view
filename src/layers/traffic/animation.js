@@ -30,6 +30,29 @@ const TRAFFIC_MIN_ANIM_HZ = 12;
 /** Max strided moving dots sampled into `createScreenSpeed` per pace tick. */
 const PACE_SAMPLE_CAP = 64;
 
+/** Altitude-attenuating distance scales so streaks stay razor-thin at 3–5 km
+ *  and vehicles stay realistic drone-shot scale close up without clumping. */
+const STREAK_SCALE_BY_DISTANCE = Object.freeze({
+  near: 350,
+  nearValue: 1.0,
+  far: 3200,
+  farValue: 0.24,
+});
+const VEHICLE_SCALE_BY_DISTANCE = Object.freeze({
+  near: 250,
+  nearValue: 1.0,
+  far: 1500,
+  farValue: 0.35,
+});
+const VEHICLE_FADE_BY_DISTANCE = Object.freeze({
+  near: 1400,
+  nearValue: 1.0,
+  far: 2400,
+  farValue: 0.0,
+});
+/** Real-world car length (m) for ground-plane micro-vehicle rendering. */
+const VEHICLE_TRUE_SIZE_M = 5.2;
+
 function segmentBearing(road, segIdx, direction) {
   const courses = road?.segmentCourse;
   const raw = courses && segIdx < courses.length ? courses[segIdx] : 0;
@@ -217,8 +240,27 @@ export function createAnimation({ state: layerState, services, parts }) {
     icon.alpha = fade;
     icon.color = dot.point.color;
     icon.show = !hidden && fade > 0;
-    icon.scaleByDistance = dot.point.scaleByDistance;
-    icon.fadeByDistance = dot.point.fadeByDistance;
+    if (dotStyle === 'streaks') {
+      icon.scaleByDistance = STREAK_SCALE_BY_DISTANCE;
+      icon.fadeByDistance = dot.point.fadeByDistance;
+      icon.trueSizeM = undefined;
+      icon.alignGroundPlane = undefined;
+    } else if (dotStyle === 'vehicles') {
+      icon.scaleByDistance = VEHICLE_SCALE_BY_DISTANCE;
+      icon.fadeByDistance = VEHICLE_FADE_BY_DISTANCE;
+      if (layerState._iconTrueSize) {
+        icon.trueSizeM = VEHICLE_TRUE_SIZE_M;
+        icon.alignGroundPlane = true;
+      } else {
+        icon.trueSizeM = undefined;
+        icon.alignGroundPlane = undefined;
+      }
+    } else {
+      icon.scaleByDistance = dot.point.scaleByDistance;
+      icon.fadeByDistance = dot.point.fadeByDistance;
+      icon.trueSizeM = undefined;
+      icon.alignGroundPlane = undefined;
+    }
     icon.rotationMode = dotStyle === 'dots' ? 'screen' : 'course';
     icon.course = bearing;
     icon.motion = motion;

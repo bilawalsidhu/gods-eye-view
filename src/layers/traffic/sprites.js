@@ -29,9 +29,9 @@ export const TRAFFIC_LINE_STYLES = Object.freeze(['solid', 'pulse']);
  * sprite claims exactly one square slot in `iconAtlas`).
  */
 export const TRAFFIC_SPRITE_BASE_SIZE = Object.freeze({
-  dots: Object.freeze([24, 24]),
-  streaks: Object.freeze([20, 44]),
-  vehicles: Object.freeze([22, 36]),
+  dots: Object.freeze([20, 20]),
+  streaks: Object.freeze([12, 30]),
+  vehicles: Object.freeze([11, 20]),
 });
 
 /**
@@ -41,16 +41,19 @@ export const TRAFFIC_SPRITE_BASE_SIZE = Object.freeze({
 export function spriteScaleForPixelSize(dotStyle, pixelSize, speedRatio = 1) {
   const px = Number.isFinite(pixelSize) && pixelSize > 0 ? pixelSize : 5;
   if (dotStyle === 'streaks') {
-    // Faster vehicles stretch slightly longer; jams compact into denser beads.
-    const stretch = 0.72 + Math.min(1, Math.max(0, speedRatio)) * 0.45;
-    return (px / 11.5) * stretch;
+    // Keep a sleek elongated streak aspect even on jammed corridors (>= 0.84)
+    // and cap width so high-altitude highways never merge into thick paint bands.
+    const stretch = 0.84 + Math.min(1, Math.max(0, speedRatio)) * 0.28;
+    return (Math.min(px, 6.2) / 14) * stretch;
   }
   if (dotStyle === 'vehicles') {
-    return px / 12.5;
+    // Micro-scale overhead vehicles (~55% smaller than early prototype) so dense
+    // freeways never overlap bumper-to-bumper or lane-to-lane.
+    return Math.min(px, 5.4) / 15.5;
   }
-  // `dots`: inner luminous disc fills ~50% of the 24px canvas so soft glow/halo
+  // `dots`: inner luminous disc fills ~50% of the 20px canvas so soft glow/halo
   // never clips at the quad edge.
-  return px / 11.5;
+  return Math.min(px, 6.5) / 10.5;
 }
 
 const cache = new Map();
@@ -110,9 +113,9 @@ function drawDot(ctx, w, h, halo) {
 
 function drawStreak(ctx, w, h, halo) {
   const cx = w / 2;
-  const noseY = h * 0.2;
-  const tailY = h * 0.9;
-  const bodyW = w * 0.34;
+  const noseY = h * 0.16;
+  const tailY = h * 0.92;
+  const bodyW = w * 0.25;
 
   if (halo) {
     // Dark outline silhouette around the streak for mono/CRT visibility.
@@ -197,8 +200,8 @@ function roundedRect(ctx, x, y, w, h, r) {
 function drawVehicle(ctx, w, h, halo) {
   const cx = w / 2;
   const cy = h / 2;
-  const carW = w * 0.44;
-  const carH = h * 0.66;
+  const carW = w * 0.36;
+  const carH = h * 0.68;
   const x = cx - carW / 2;
   const y = cy - carH / 2;
 
