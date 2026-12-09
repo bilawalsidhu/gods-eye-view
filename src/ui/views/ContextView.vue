@@ -307,17 +307,18 @@ const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevisio
 const runsTabAvailable = computed(() => workflowRuns.value.length > 0 || Boolean(setupWorkflowId.value));
 const runsShown = computed(() => runsWanted.value && runsTabAvailable.value);
 const runsTabLabel = computed(() => (workflowRuns.value.length ? t('Runs · {n}', { n: formatNumber(workflowRuns.value.length) }) : t('Runs')));
-// Areas: drawn shapes and imported files' features. The tab shows while the
-// Draw tool or the file import exists, so its + and upload are always there.
+// Areas: drawn shapes and imported files' features. The tab shows while
+// there is one, or while Draw is on (a new shape has a home); with neither,
+// it stays out of the way of people who never draw or import.
 const areasStore = useAreasStore();
 const { shown: areasWanted, revealRevision: areasRevealRevision } = storeToRefs(areasStore);
 const { draw: drawShown, geoImport: geoImportShown } = storeToRefs(useDisplayStore());
-const areasTabAvailable = computed(() => Boolean(drawShown.value || geoImportShown.value));
-const areasShown = computed(() => areasWanted.value && areasTabAvailable.value);
 const areaCount = computed(() =>
   (drawShown.value?.marks?.length ?? 0) +
   (geoImportShown.value?.files ?? []).reduce((n, file) => n + (file.count ?? 0), 0),
 );
+const areasTabAvailable = computed(() => areaCount.value > 0 || drawShown.value?.active === true);
+const areasShown = computed(() => areasWanted.value && areasTabAvailable.value);
 const areasTabLabel = computed(() => (areaCount.value ? t('Areas · {n}', { n: formatNumber(areaCount.value) }) : t('Areas')));
 const tab = computed(() =>
   runsShown.value ? 'runs' : areasShown.value ? 'areas' : listShown.value ? 'lists' : cameraSettingsShown.value ? 'camera' : pins.value.length ? pinnedTab.value : 'inspect',

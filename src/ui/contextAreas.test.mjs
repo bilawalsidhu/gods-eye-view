@@ -172,28 +172,37 @@ const publishImport = (f, features) =>
       : [],
   });
 
-test('the Areas tab shows when Draw or Import exists', async (t) => {
+test('the Areas tab shows while there are areas, or while Draw is on', async (t) => {
   const f = fixture(t);
   await settle();
   f.store.start({ workflowId: 'live_cameras', scope: view });
   await settle();
-  assert.deepEqual(f.tabs(), ['context-tab-inspect', 'context-tab-runs']);
+  const runsOnly = ['context-tab-inspect', 'context-tab-runs'];
+  const withAreas = ['context-tab-inspect', 'context-tab-areas', 'context-tab-runs'];
+  assert.deepEqual(f.tabs(), runsOnly);
   publishDraw(f, []);
   await settle();
-  assert.deepEqual(f.tabs(), [
-    'context-tab-inspect',
-    'context-tab-areas',
-    'context-tab-runs',
-  ]);
-  f.display.draw = null;
+  assert.deepEqual(f.tabs(), runsOnly, 'Draw there but off, nothing drawn: no tab');
+  f.display.publishDraw({ active: true, marks: [] });
+  await settle();
+  assert.deepEqual(f.tabs(), withAreas, 'Draw on: the tab is there for the new shape');
+  f.display.publishDraw({ active: false, marks: [mark('anno-1')] });
+  await settle();
+  assert.deepEqual(f.tabs(), withAreas, 'a shape keeps it');
+  publishDraw(f, []);
+  await settle();
+  assert.deepEqual(f.tabs(), runsOnly, 'the last shape gone, it goes');
+  publishImport(f, [feature(0)]);
+  await settle();
+  assert.deepEqual(f.tabs(), withAreas, 'an imported file keeps it');
   publishImport(f, []);
   await settle();
-  assert.ok(f.tabs().includes('context-tab-areas'), 'Import alone is enough');
+  assert.deepEqual(f.tabs(), runsOnly);
 });
 
 test('its label carries the count', async (t) => {
   const f = fixture(t);
-  publishDraw(f, []);
+  f.display.publishDraw({ active: true, marks: [] });
   await settle();
   assert.equal(f.$('#context-tab-areas').textContent.trim(), 'Areas');
   publishDraw(f, [mark('anno-1'), mark('anno-2')]);
