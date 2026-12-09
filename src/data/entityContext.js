@@ -29,6 +29,7 @@ import {
 } from './vesselCategoryLabels.js';
 import { vesselCategory } from './vesselTypes.js';
 import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
+import { firePassesFilter } from './firmsIntensity.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import {
   UNNAMED_PLACE_NAMES,
@@ -1794,6 +1795,10 @@ function modelSubject(layerId, kind, record) {
       mmsi: text(record.mmsi) || null,
       destination: text(record.destination) || null,
       virtual: record.virtual === true,
+      ...(record.sarAircraft === true && { sarAircraft: true }),
+      ...(finite(record.altitudeM) !== null &&
+        record.altitudeM >= 0 &&
+        record.altitudeM < 4095 && { altitudeM: record.altitudeM }),
       length: finite(record.length),
       beam: finite(record.beam),
       name: text(record.name) || null,
@@ -2374,6 +2379,8 @@ export function nearbyByKind(
   return groups;
 }
 
+const HIGH_CONFIDENCE_ONLY = Object.freeze({ confidence: 'high' });
+
 /**
  * One enabled layer's loaded items within a radius, nearest first.
  * A layer without a record list has no group, and an empty list counts as 0.
@@ -2392,6 +2399,7 @@ export function nearbyByKind(
  * @param {(name: string, id: string) => string} [options.shownLayerName] A display alias to match.
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
+ * @param {number} [options.minFrpExclusive] FIRMS only: count points whose raw FRP is above this and whose raw confidence is high.
  * @returns {?{layerId: string, layerName: string, icon: string, count: number, items: Array<object>}}
  */
 export function nearbyForLayer(
@@ -2411,6 +2419,7 @@ export function nearbyForLayer(
     shownLayerName,
     throwOnReadError = false,
     onSnapshotFallback,
+    minFrpExclusive,
   } = {},
 ) {
   if (
@@ -2441,6 +2450,15 @@ export function nearbyForLayer(
     const classified = breakdown && BREAKDOWN_KINDS.has(kind.kind) ? [] : null;
     let count = 0;
     for (const point of points) {
+      // FIRMS can keep a selected detection visible outside the active filter.
+      // Use the raw point's confidence before formatting it for a Context row.
+      if (
+        minFrpExclusive !== undefined &&
+        (!Number.isFinite(point.frp) ||
+          point.frp <= minFrpExclusive ||
+          !firePassesFilter(point, HIGH_CONFIDENCE_ONLY))
+      )
+        continue;
       if (!reach && source && Math.abs(point.lat - here.lat) > latitudeSpan)
         continue;
       if (!source && matchRecord && !recordMatches(point, needle, '', layerId))
@@ -2693,6 +2711,8 @@ function recordBreakdown(kind, records) {
               mmsi: record.mmsi,
               destination: record.destination,
               virtual: record.virtual,
+              sarAircraft: record.sarAircraft,
+              altitudeM: record.altitudeM,
             })
           ],
         // Every category its own row, as its chip: a folded tail would join
@@ -3089,6 +3109,7 @@ export function viewSummaryForLayer(
     const nearbyBest = [];
     const overheadBest = [];
     const overheadKeys = new Set();
+    let overheadNearbyCount = 0;
     let nearbyCount = 0;
     const nearbyPopulation = dual && inspector.collectPopulation ? [] : null;
     const population = inspector?.collectPopulation ? [] : null;
@@ -3158,6 +3179,8 @@ export function viewSummaryForLayer(
               overhead.previous.has(key),
             )
           ) {
+            if (dual && !overheadKeys.has(key) && km <= inspector.radius)
+              overheadNearbyCount++;
             overheadKeys.add(key);
             // The folded card counts these too: its bar covers them.
             classified?.push(record);
@@ -3355,6 +3378,8 @@ export function viewSummaryForLayer(
     const overheadGroup = inspector?.overhead
       ? {
           count: overheadKeys.size,
+          // Overhead aircraft inside the Nearby radius; countNear adds them to the count.
+          ...(dual && { nearbyCount: overheadNearbyCount }),
           items: overheadBest.map(({ point, at, score }) =>
             spatialRow(layerId, name, read(point), at, -score),
           ),

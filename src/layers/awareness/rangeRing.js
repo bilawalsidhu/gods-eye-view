@@ -24,9 +24,17 @@ import {
   clearAwarenessEchoField,
   setAwarenessEchoField,
 } from '../../awarenessEcho.js';
-import { WGS84, fromRadians, toLonLatH } from '../../geo/ellipsoid.js';
+import {
+  WGS84,
+  fromRadians,
+  scaleToGeodeticSurfaceInto,
+  toLonLatH,
+} from '../../geo/ellipsoid.js';
 import { distance, sub } from '../../geo/vector.js';
 import { drawOf, findCamera, findFrame } from '../../render/rendererOf.js';
+
+/** Pass to draw-port `upsert` inside `preRender` to avoid extra frames. */
+const NO_REQUEST_RENDER = Object.freeze({ requestRender: false });
 
 /**
  * A closed ring of positions `radiusM` along the surface from `groundCenter`,
@@ -37,6 +45,8 @@ import { drawOf, findCamera, findFrame } from '../../render/rendererOf.js';
  * @param {number} radiusM Surface radius in metres.
  * @param {number} heightM Height of the ring above the ellipsoid.
  * @param {number} [segments] Chords around the ring.
+ * @param {{x: number, y: number, z: number}[]|null} [target] Optional buffer of
+ *   `segments + 1` vertices reused in place to avoid per-frame allocation.
  * @returns {{x: number, y: number, z: number}[]} `segments + 1` positions;
  *   the last repeats the first.
  */
@@ -45,10 +55,12 @@ export function awarenessRangeRingPositions(
   radiusM,
   heightM,
   segments = AWARENESS_RANGE_RING_STYLE.segments,
+  target = null,
 ) {
   const { up, bearings } = ringFrame(groundCenter, segments);
   const r2 = WGS84.radiiSquared;
-  const positions = new Array(bearings.length);
+  const reuse = Array.isArray(target) && target.length === bearings.length;
+  const positions = reuse ? target : new Array(bearings.length);
   for (let i = 0; i < bearings.length; i++) {
     const { per, along } = bearings[i];
     const angular = radiusM * per;
@@ -68,11 +80,16 @@ export function awarenessRangeRingPositions(
     const ky = r2.y * ny;
     const kz = r2.z * nz;
     const gamma = Math.sqrt(nx * kx + ny * ky + nz * kz);
-    positions[i] = {
-      x: kx / gamma + nx * heightM,
-      y: ky / gamma + ny * heightM,
-      z: kz / gamma + nz * heightM,
-    };
+    const x = kx / gamma + nx * heightM;
+    const y = ky / gamma + ny * heightM;
+    const z = kz / gamma + nz * heightM;
+    if (reuse && positions[i]) {
+      positions[i].x = x;
+      positions[i].y = y;
+      positions[i].z = z;
+    } else {
+      positions[i] = { x, y, z };
+    }
   }
   return positions;
 }
@@ -110,18 +127,40 @@ function ringFrame(groundCenter, segments) {
   // Step along the great circle in 3D from the centre's up, north and east
   // unit vectors. Unlike the latitude/longitude destination formula, this
   // stays well conditioned at and next to the poles.
-  const up = [cosLat * cosLon, cosLat * sinLon, sinLat];
-  const north = [-sinLat * cosLon, -sinLat * sinLon, cosLat];
-  const east = [-sinLon, cosLon, 0];
-  const bearings = [];
+  const northX = -sinLat * cosLon;
+  const northY = -sinLat * sinLon;
+  const northZ = cosLat;
+  const eastX = -sinLon;
+  const eastY = cosLon;
+  const reuse = last?.segments === segments;
+  const up = reuse ? last.up : [0, 0, 0];
+  up[0] = cosLat * cosLon;
+  up[1] = cosLat * sinLon;
+  up[2] = sinLat;
+  const bearings = reuse ? last.bearings : new Array(segments + 1);
   for (let i = 0; i <= segments; i++) {
     const bearing = ((i % segments) / segments) * 2 * Math.PI;
     const cosB = Math.cos(bearing);
     const sinB = Math.sin(bearing);
-    bearings.push({
-      per: (cosB * cosB) / meridional + (sinB * sinB) / primeVertical,
-      along: north.map((n, k) => n * cosB + east[k] * sinB),
-    });
+    const per = (cosB * cosB) / meridional + (sinB * sinB) / primeVertical;
+    const ax = northX * cosB + eastX * sinB;
+    const ay = northY * cosB + eastY * sinB;
+    const az = northZ * cosB;
+    if (reuse) {
+      const slot = bearings[i];
+      slot.per = per;
+      slot.along[0] = ax;
+      slot.along[1] = ay;
+      slot.along[2] = az;
+    } else {
+      bearings[i] = { per, along: [ax, ay, az] };
+    }
+  }
+  if (reuse) {
+    last.x = groundCenter.x;
+    last.y = groundCenter.y;
+    last.z = groundCenter.z;
+    return last;
   }
   lastRingFrame = {
     x: groundCenter.x,
@@ -401,6 +440,7 @@ export function createRangeRing({
   const instance = ++instances;
   /** The lines (ring and fronts) and the band's sets, on the viewer they draw on. */
   let sets = null;
+  const syncGroundScratch = { x: 0, y: 0, z: 0 };
 
   function setsOn(viewer) {
     if (sets?.viewer === viewer) return sets;
@@ -566,6 +606,7 @@ export function createRangeRing({
       stopPulses: null,
       removeMotionListener: null,
       step: () => {},
+      recenter: () => {},
       /** When the pulses were last drawn as they were then. */
       lastStepMs: Number.NEGATIVE_INFINITY,
     };
@@ -584,8 +625,14 @@ export function createRangeRing({
     if (!animate) {
       lines.set(ringItems(1));
       next.step = () => lines.upsert(ringItems(1));
+      next.recenter = (requestRender = false) =>
+        lines.upsert(
+          ringItems(1),
+          requestRender ? undefined : NO_REQUEST_RENDER,
+        );
     } else {
       const count = pulse.count;
+      const frontBuffers = new Array(count).fill(null);
       // The band's ellipse is built around `bandCenter` and stands until
       // the subject has moved `gradientRebuildM` from it; meanwhile the
       // canvas draws the band about the subject, inside a margin as wide.
@@ -635,26 +682,36 @@ export function createRangeRing({
         };
       };
 
+      let frontsShown = false;
+
       /**
-       * Draw the pulses as they are at `nowMs`, and the ring where it now
-       * is: the fronts, the band and the ring's flash.
+       * Write the rim and pulse front lines at `sampleMs` around the current
+       * `center`, reusing front vertex buffers in place. `levelMs` controls
+       * wake/visibility checks separately from the sampled front phase.
        */
-      next.step = (nowMs) => {
-        const level = levelAt(nowMs);
-        const items = ringItems(ringAlpha(nowMs));
+      const writeLines = (
+        sampleMs,
+        requestRender = true,
+        levelMs = sampleMs,
+      ) => {
+        const level = levelAt(levelMs);
+        const pulsed = Math.max(ring.restOpacity, awarenessRingFlash(sampleMs));
+        const items = ringItems(1 - level * (1 - pulsed));
         const radii = [];
         const alphas = [];
         for (let index = 0; index < count; index++) {
-          const state = awarenessPulseState(nowMs, index);
+          const state = awarenessPulseState(sampleMs, index);
           radii.push(state.radiusM / AWARENESS_RADIUS_M);
           alphas.push(state.alpha * level);
           const front =
             level > 0
-              ? awarenessRangeRingPositions(
+              ? (frontBuffers[index] = awarenessRangeRingPositions(
                   center,
                   state.radiusM,
                   CONTEXT_RIM_HEIGHT_M,
-                )
+                  AWARENESS_RANGE_RING_STYLE.segments,
+                  frontBuffers[index],
+                ))
               : next.ringPositions;
           items.push(
             haloedLine(`pulse:${index}`, front, {
@@ -666,7 +723,34 @@ export function createRangeRing({
             }),
           );
         }
-        lines.upsert(items);
+        frontsShown = level > 0;
+        lines.upsert(items, requestRender ? undefined : NO_REQUEST_RENDER);
+        return { level, radii, alphas };
+      };
+
+      /**
+       * Translate the rim and any active pulse fronts to the updated `center`
+       * at their last sampled phase (`next.lastStepMs`), leaving phase
+       * advancement and band repainting to the 80 ms sonar cadence.
+       */
+      next.recenter = (requestRender = false) => {
+        const sampleMs = Number.isFinite(next.lastStepMs)
+          ? next.lastStepMs
+          : performance.now();
+        writeLines(sampleMs, requestRender);
+      };
+
+      /**
+       * Draw the pulses as they are at `nowMs`, and the ring where it now
+       * is: the fronts, the band and the ring's flash.
+       */
+      next.step = (nowMs, { requestRender = true, levelMs = nowMs } = {}) => {
+        const writeOpts = requestRender ? undefined : NO_REQUEST_RENDER;
+        const { level, radii, alphas } = writeLines(
+          nowMs,
+          requestRender,
+          levelMs,
+        );
         if (!paints) return;
         const show = level > 0;
         // A resting band stays where it was built, and catches up on wake.
@@ -677,7 +761,7 @@ export function createRangeRing({
         if (rebuilt) bandCenter = { ...center };
         if (!bandCenter) return;
         if (!show) {
-          if (bandShown) band.upsert([bandItem(false)]);
+          if (bandShown) band.upsert([bandItem(false)], writeOpts);
           bandShown = false;
           return;
         }
@@ -709,65 +793,96 @@ export function createRangeRing({
           canvas: target.canvas,
           key: `awareness-band:${instance}:${painted}`,
         };
-        band.upsert([bandItem(true)]);
+        band.upsert([bandItem(true)], writeOpts);
         bandShown = true;
       };
 
       lines.set(ringItems(1));
       /** Draw the pulses at `nowMs` while they run or settle. */
-      const stepRunning = (nowMs) => {
-        if (levelAt(nowMs) > 0 || bandShown || ringAlpha(nowMs) < 1) {
+      const stepRunning = (nowMs, options) => {
+        if (
+          levelAt(nowMs) > 0 ||
+          frontsShown ||
+          bandShown ||
+          ringAlpha(nowMs) < 1
+        ) {
           next.lastStepMs = nowMs;
-          next.step(nowMs);
+          next.step(nowMs, options);
         }
       };
       next.lastStepMs = performance.now();
       next.step(next.lastStepMs);
       // Whether the camera was below the rim at the last step.
       let wasBelow = belowRim();
-      // The fronts and band are fixed in the world: a camera move needs
-      // nothing of them, so they step a sonar interval apart however
-      // many frames are drawn, and look the same parked or moving. Each
-      // frame checks only whether the camera crossed the rim height, which
-      // shows or hides them at once. A step asks for the frame that draws
-      // it, which is no reason to step again: a parked view draws one
-      // frame each interval, as the timer below asks.
+      // The fronts and band are fixed in the world: pulse phase advancement
+      // belongs strictly to the 80 ms pulse timer below, never to `preRender`.
+      // Each frame checks only whether the camera crossed the rim height,
+      // hiding or restoring them silently at the last sampled phase without
+      // advancing `lastStepMs` or requesting another frame, while checking
+      // wake expiry against the current clock so expired pulses never return.
       const offPreRender = frame.on('preRender', () => {
-        const nowMs = performance.now();
         const below = belowRim();
-        if (
-          below !== wasBelow ||
-          nowMs - next.lastStepMs >= CYBER_SONAR_RENDER_INTERVAL_MS
-        ) {
+        if (below !== wasBelow) {
           // A crossing at the instant of the last step must not reuse
           // that step's level.
-          if (below !== wasBelow) levelMemo.nowMs = Number.NaN;
+          levelMemo.nowMs = Number.NaN;
           wasBelow = below;
-          stepRunning(nowMs);
+          const nowMs = performance.now();
+          const sampleMs = Number.isFinite(next.lastStepMs)
+            ? next.lastStepMs
+            : nowMs;
+          if (
+            levelAt(nowMs) > 0 ||
+            frontsShown ||
+            bandShown ||
+            ringAlpha(nowMs) < 1
+          )
+            next.step(sampleMs, { requestRender: false, levelMs: nowMs });
         }
       });
-      // Each drawn frame, whoever asked for it, arms one step a
-      // sonar interval later, as the sonar scene does, whose changes
-      // ask for the frame that draws them. Requests never land within
-      // 80 ms of a frame, so they cannot beat the detection lane's 80 ms
-      // gate, and they stop once the pulses rest.
-      let timer = null;
+      // Pulse phase steps every 80 ms on a timer whose deadline is preserved
+      // across frames, so sustained 60 fps playback or scrubbing never starves
+      // the cadence while keeping `preRender` and timer writes silent.
+      // Frame requests (`awareness-pulse`) still wait 80 ms after the last
+      // drawn frame so parked views keep stepping without beating the
+      // detection lane's 80 ms gate, and both timers stop once pulses rest.
+      let stepTimer = null;
+      let requestTimer = null;
+      const clearTimers = () => {
+        globalThis.clearTimeout(stepTimer);
+        stepTimer = null;
+        globalThis.clearTimeout(requestTimer);
+        requestTimer = null;
+      };
       const offPostRender = frame.on('postRender', () => {
-        globalThis.clearTimeout(timer);
-        timer = null;
+        globalThis.clearTimeout(requestTimer);
+        requestTimer = null;
         const nowMs = performance.now();
-        if ((nowMs < wake.untilMs || bandShown) && !belowRim())
-          timer = globalThis.setTimeout(() => {
-            timer = null;
-            stepRunning(performance.now());
-            governorRequestRender('awareness-pulse');
+        if ((nowMs >= wake.untilMs && !bandShown) || belowRim()) {
+          globalThis.clearTimeout(stepTimer);
+          stepTimer = null;
+          return;
+        }
+        if (stepTimer === null)
+          stepTimer = globalThis.setTimeout(() => {
+            stepTimer = null;
+            stepRunning(performance.now(), NO_REQUEST_RENDER);
           }, CYBER_SONAR_RENDER_INTERVAL_MS);
+        requestTimer = globalThis.setTimeout(() => {
+          requestTimer = null;
+          const t = performance.now();
+          if (t - next.lastStepMs >= CYBER_SONAR_RENDER_INTERVAL_MS) {
+            globalThis.clearTimeout(stepTimer);
+            stepTimer = null;
+            stepRunning(t, NO_REQUEST_RENDER);
+          }
+          governorRequestRender('awareness-pulse');
+        }, CYBER_SONAR_RENDER_INTERVAL_MS);
       });
       next.stopPulses = () => {
         offPreRender();
         offPostRender();
-        globalThis.clearTimeout(timer);
-        timer = null;
+        clearTimers();
       };
       // The detection overlay pulses the brackets of flights and vessels a
       // front crosses; it reads the centre in place, so it follows too.
@@ -792,5 +907,48 @@ export function createRangeRing({
     layerState.visual = next;
     governorRequestRender('awareness-visual');
   }
-  return { renderVisual, clearVisual, disposeVisual, wakePulses };
+
+  /**
+   * Keep an existing range ring frame-locked to a moving aircraft's drawn
+   * position during `preRender` without throttling, waking resting pulses,
+   * moving a resting band, or requesting an extra frame.
+   * @param {{x: number, y: number, z: number}|null} position Drawn ECEF position.
+   * @returns {boolean} True when the ring moved and was redrawn in place.
+   */
+  function syncVisualPosition(position) {
+    const visual = layerState.visual;
+    if (!visual || !position || visual.viewer !== layerState.viewer)
+      return false;
+    const groundCenter = scaleToGeodeticSurfaceInto(
+      position,
+      syncGroundScratch,
+    );
+    if (!groundCenter) return false;
+    if (
+      groundCenter.x === visual.center.x &&
+      groundCenter.y === visual.center.y &&
+      groundCenter.z === visual.center.z
+    )
+      return false;
+    visual.center.x = groundCenter.x;
+    visual.center.y = groundCenter.y;
+    visual.center.z = groundCenter.z;
+    visual.ringPositions = awarenessRangeRingPositions(
+      visual.center,
+      AWARENESS_RADIUS_M,
+      CONTEXT_RIM_HEIGHT_M,
+      AWARENESS_RANGE_RING_STYLE.segments,
+      visual.ringPositions,
+    );
+    visual.recenter(false);
+    return true;
+  }
+
+  return {
+    renderVisual,
+    syncVisualPosition,
+    clearVisual,
+    disposeVisual,
+    wakePulses,
+  };
 }

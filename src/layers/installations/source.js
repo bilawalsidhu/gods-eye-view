@@ -33,6 +33,64 @@ export const MILITARY_TILE_MIN_ZOOM = 9;
 /** Per-view tile cap for installation tiles. */
 export const MILITARY_TILE_MAX = 16;
 
+const ACCESS_DENIAL_STATUSES = new Set([401, 403]);
+const ACCESS_DENIAL_CODES = new Set([
+  'VIEWER_PASS_UNAVAILABLE',
+  'AUTH_REQUIRED',
+  'AUTH_UNAVAILABLE',
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+  'ACCESS_DENIED',
+]);
+const TRANSIENT_OVERPASS_STATUSES = new Set([429, 502, 503, 504]);
+const TRANSIENT_OVERPASS_REASONS = new Set([
+  'rate_limited',
+  'timeout',
+  'query_failed',
+]);
+const TRANSIENT_TRANSPORT_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EPIPE',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CLOSED',
+]);
+
+function isAccessDenial(response, body) {
+  if (ACCESS_DENIAL_STATUSES.has(response?.status)) return true;
+  const code = typeof body?.code === 'string' ? body.code.toUpperCase() : '';
+  return ACCESS_DENIAL_CODES.has(code);
+}
+
+function isTransientOverpassFailure(response, body) {
+  if (isAccessDenial(response, body)) return false;
+  return (
+    TRANSIENT_OVERPASS_STATUSES.has(response?.status) ||
+    TRANSIENT_OVERPASS_REASONS.has(body?.reason)
+  );
+}
+
+function isTransientTransportError(error) {
+  if (!error || error.retryable === false) return false;
+  if (error.name === 'TimeoutError' || error instanceof TypeError) return true;
+  const code = error.code || error.cause?.code;
+  return typeof code === 'string' && TRANSIENT_TRANSPORT_CODES.has(code);
+}
+
+function cancelResponseBody(response) {
+  try {
+    response?.body?.cancel?.()?.catch?.(() => {});
+  } catch {
+    /* already disturbed or closed */
+  }
+}
+
 /**
  * Pick the finest installation tile zoom that fits the view, or null when even
  * z9 would exceed the tile cap (the caller uses bundled named points).
@@ -141,7 +199,8 @@ export function createInstallationSource({
     try {
       result = await mapTiles.fetchBounds(box, { zoom, signal });
     } catch (error) {
-      if (error?.name === 'AbortError' || signal?.aborted) throw error;
+      signal?.throwIfAborted();
+      if (error?.name === 'AbortError') throw error;
       // Name the tile source: an Overpass reason here would be untrue.
       throw Object.assign(
         error instanceof Error ? error : new Error(String(error)),
@@ -179,6 +238,15 @@ export function createInstallationSource({
       );
     return payload;
   }
+  async function fallbackToTiles(box, signal, thinned, originalError) {
+    try {
+      return await getTileSites(box, signal, thinned);
+    } catch (tileError) {
+      signal?.throwIfAborted();
+      if (tileError?.name === 'AbortError') throw tileError;
+      throw originalError;
+    }
+  }
   return {
     destroy() {
       mapTiles.clear();
@@ -209,30 +277,81 @@ export function createInstallationSource({
         ]),
       );
       if (exact) query.set('exact', '1');
-      const response = await fetchImpl(`/api/military-installations?${query}`, {
-        signal,
-      });
-      const body = await response.json();
-      signal?.throwIfAborted();
-      if (isUnavailableCapability(body)) {
-        overpassUnavailable = true;
-        return getTileSites(box, signal, thinned);
+      let response;
+      try {
+        response = await fetchImpl(`/api/military-installations?${query}`, {
+          signal,
+        });
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (error?.name === 'AbortError') throw error;
+        if (isTransientTransportError(error))
+          return fallbackToTiles(box, signal, thinned, error);
+        throw error;
       }
-      if (!response.ok)
+      if (signal?.aborted) {
+        cancelResponseBody(response);
+        signal.throwIfAborted();
+      }
+      let body = null;
+      if (response.ok) {
+        try {
+          body = await response.json();
+        } catch (error) {
+          cancelResponseBody(response);
+          signal?.throwIfAborted();
+          if (error?.name === 'AbortError') throw error;
+          if (isTransientTransportError(error))
+            return fallbackToTiles(box, signal, thinned, error);
+          throw error;
+        }
+      } else {
+        try {
+          body = await response.json();
+        } catch (error) {
+          cancelResponseBody(response);
+          signal?.throwIfAborted();
+          if (error?.name === 'AbortError') throw error;
+          body = null;
+        }
+      }
+      if (signal?.aborted) {
+        cancelResponseBody(response);
+        signal.throwIfAborted();
+      }
+      if (isAccessDenial(response, body))
         throw Object.assign(
           sourceResponseError(
             body,
             response,
             'Installation context unavailable',
           ),
-          {
-            failureReason: ['rate_limited', 'timeout', 'query_failed'].includes(
-              body?.reason,
-            )
-              ? body.reason
-              : 'unavailable',
-          },
+          { failureReason: 'unavailable' },
         );
+      if (isUnavailableCapability(body)) {
+        overpassUnavailable = true;
+        return getTileSites(box, signal, thinned);
+      }
+      if (!response.ok) {
+        const failureReason = TRANSIENT_OVERPASS_REASONS.has(body?.reason)
+          ? body.reason
+          : response.status === 429
+            ? 'rate_limited'
+            : response.status === 504
+              ? 'timeout'
+              : 'unavailable';
+        const error = Object.assign(
+          sourceResponseError(
+            body,
+            response,
+            'Installation context unavailable',
+          ),
+          { failureReason },
+        );
+        if (isTransientOverpassFailure(response, body))
+          return fallbackToTiles(box, signal, thinned, error);
+        throw error;
+      }
       if (!Array.isArray(body?.elements))
         throw new Error('Malformed installation snapshot');
       return {

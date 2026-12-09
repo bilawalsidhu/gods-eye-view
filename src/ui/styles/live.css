@@ -176,7 +176,8 @@
 .live-play .material-symbols-outlined {
   font-size: 20px;
 }
-.live-card {
+.live-card,
+.external-media-notice {
   position: absolute;
   inset: 0;
   display: flex;

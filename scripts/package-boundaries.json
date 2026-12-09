@@ -85,6 +85,9 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/ui/privacy/ExternalMediaNotice.vue",
+      "src/privacy/externalMedia.js",
+      "src/ui/views/panels/StreetLevelConsentNotice.vue",
       "src/annotations/annotationPalette.js",
       "src/annotations/drawMarks.js",
       "src/app/application.js",
@@ -267,6 +270,7 @@
       "src/ui/imageryHere.js",
       "src/ui/inspectorOverhead.js",
       "src/ui/inspectorSpatialIndex.js",
+      "src/ui/contextNearby.js",
       "src/ui/kit/ContextListCard.vue",
       "src/ui/kit/UiBadge.vue",
       "src/ui/kit/UiButton.vue",
@@ -1002,7 +1006,8 @@
       "src/localRequestGate.mjs",
       "src/sources/capability.js",
       "src/sources/httpBody.js",
-      "src/sources/httpUrl.js"
+      "src/sources/httpUrl.js",
+      "src/sources/retryAfter.js"
     ],
     "external": []
   },
@@ -1278,6 +1283,7 @@
       "src/ui/displayWatch.js",
       "src/ui/imageryHere.js",
       "src/ui/keyGuidance.js",
+      "src/ui/contextNearby.js",
       "src/ui/kit/ContextListCard.vue",
       "src/ui/kit/UiBadge.vue",
       "src/ui/kit/UiButton.vue",
@@ -1652,6 +1658,7 @@
   "ui-shell": {
     "exports": ["./ui/shell"],
     "modules": [
+      "src/privacy/externalMedia.js",
       "src/app/stateChannel.js",
       "src/bloom.js",
       "src/browserStorage.js",
@@ -1880,6 +1887,7 @@
       "src/sources/overpassFeatures.js",
       "src/sources/overpassFeaturesRecords.js",
       "src/sources/requestDeadline.js",
+      "src/sources/retryAfter.js",
       "src/sources/sourceSlot.js",
       "src/stories/thumbs.js",
       "src/styles/anime.js",
@@ -1964,6 +1972,7 @@
       "src/ui/inspectorOverhead.js",
       "src/ui/inspectorSpatialIndex.js",
       "src/ui/keyGuidance.js",
+      "src/ui/contextNearby.js",
       "src/ui/kit/ContextListCard.vue",
       "src/ui/kit/UiBadge.vue",
       "src/ui/kit/UiButton.vue",
@@ -4205,6 +4214,7 @@
       "./layers/street-level/panoramax"
     ],
     "modules": [
+      "src/privacy/externalMedia.js",
       "scripts/qa-street-level.mjs",
       "src/data/aircraftRecession.js",
       "src/data/approxDistance.js",
@@ -4948,6 +4958,8 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/ui/privacy/ExternalMediaNotice.vue",
+      "src/privacy/externalMedia.js",
       "scripts/qa-street-level.mjs",
       "src/agent/worldPacket.js",
       "src/annotations/annotationEngine.js",
@@ -6280,6 +6292,7 @@
       "src/ui/inspectorOverhead.js",
       "src/ui/inspectorSpatialIndex.js",
       "src/ui/keyGuidance.js",
+      "src/ui/contextNearby.js",
       "src/ui/kit/ContextListCard.vue",
       "src/ui/kit/UiBadge.vue",
       "src/ui/kit/UiButton.vue",
@@ -6580,6 +6593,10 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/ui/privacy/ExternalMediaNotice.vue",
+      "src/privacy/externalMedia.js",
+      "src/ui/kit/UiButton.vue",
+      "src/ui/rail/classToggle.js",
       "scripts/qa-street-level.mjs",
       "src/annotations/annotationPalette.js",
       "src/annotations/annotationResolver.js",
@@ -8776,6 +8793,7 @@
       "src/sources/overpassFeatures.js",
       "src/sources/overpassFeaturesRecords.js",
       "src/sources/requestDeadline.js",
+      "src/sources/retryAfter.js",
       "src/sources/sourceSlot.js",
       "src/sources/transitHistory.js",
       "src/styles/sensorWarp.js",
@@ -9030,7 +9048,8 @@
       "src/sources/featureGeometry.js",
       "src/sources/featureSource.js",
       "src/sources/overpassFeatures.js",
-      "src/sources/overpassFeaturesRecords.js"
+      "src/sources/overpassFeaturesRecords.js",
+      "src/sources/retryAfter.js"
     ],
     "external": []
   },
@@ -9311,7 +9330,8 @@
       "src/layers/news/source.js",
       "src/sources/capability.js",
       "src/sources/httpBody.js",
-      "src/sources/httpUrl.js"
+      "src/sources/httpUrl.js",
+      "src/sources/retryAfter.js"
     ],
     "external": []
   },
@@ -9971,6 +9991,11 @@
   "sprite-order": {
     "exports": ["./data/sprite-order"],
     "modules": ["src/data/spriteOrder.js"],
+    "external": []
+  },
+  "external-media": {
+    "exports": ["./privacy/external-media"],
+    "modules": ["src/privacy/externalMedia.js"],
     "external": []
   }
 }

@@ -1015,15 +1015,15 @@ export function createCesiumDraw({
     // would draw that frame twice), or its next frame draws the change.
     const ownerFrames = () => spec.motionClock?.frames === 'owner';
     // Changed in place: what height queries see through may have changed.
-    const patched = () => {
+    const patched = (shouldRequest = true) => {
       setsVersion += 1;
-      if (!ownerFrames()) requestRender();
+      if (shouldRequest && !ownerFrames()) requestRender();
     };
     // Icons changed in place: height queries see through the sets' pick
     // ids, which an icon keeps, so only icons added or gone change them.
-    const iconsPatched = (synced) => {
+    const iconsPatched = (synced, shouldRequest = true) => {
       if (synced === ICONS_CHANGED) setsVersion += 1;
-      if (!ownerFrames()) requestRender();
+      if (shouldRequest && !ownerFrames()) requestRender();
     };
     // A shape's pulse the renderer cannot run is refused before anything
     // changes.
@@ -1057,15 +1057,17 @@ export function createCesiumDraw({
         rebuild();
         requestRender();
       },
-      upsert(list) {
+      upsert(list, options) {
+        const shouldRequest = options?.requestRender !== false;
         checkPulses(list);
         // Icons drawn already, with the images they are drawn with, each
         // changed where it is.
-        if (patchDrawnIcons(record, list)) return iconsPatched(ICONS_KEPT);
+        if (patchDrawnIcons(record, list))
+          return iconsPatched(ICONS_KEPT, shouldRequest);
         if (onGpu(record, list)) {
           for (const item of list) items.set(item.id, item);
           record.gpu.write(list);
-          return patched();
+          return patched(shouldRequest);
         }
         // Points restyled, moved or added keep the pick ids they had, so
         // only points added change what height queries see through.
@@ -1073,7 +1075,7 @@ export function createCesiumDraw({
         if (points) {
           for (const item of list) items.set(item.id, item);
           if (points === POINTS_ADDED) setsVersion += 1;
-          requestRender();
+          if (shouldRequest) requestRender();
           return;
         }
         // Models are changed where they are; moved or restyled they keep
@@ -1083,14 +1085,14 @@ export function createCesiumDraw({
           const added = modelSets.upsert(record, list);
           for (const item of list) items.set(item.id, item);
           if (added) setsVersion += 1;
-          requestRender();
+          if (shouldRequest) requestRender();
           return;
         }
         // Lines that only change how they show or where an undraped one
         // runs, and clamped shapes that only show or hide, or a few colour
         // fills that only move (`moveShape`), are changed where they are.
         if (
-          patchLines(record, list) ||
+          patchLines(record, list, shouldRequest) ||
           patchShapes(record, list) ||
           (kind === 'quads' && quadSets.upsert(record, list)) ||
           (kind === 'meshes' && meshSets.upsert(record, list))
@@ -1098,7 +1100,7 @@ export function createCesiumDraw({
           for (const item of list) items.set(item.id, item);
           if (kind === 'lines') noteFlows(record);
           setsVersion += 1;
-          requestRender();
+          if (shouldRequest) requestRender();
           return;
         }
         for (const item of list) items.set(item.id, item);
@@ -1106,9 +1108,9 @@ export function createCesiumDraw({
           record,
           list.map((item) => item.id),
         );
-        if (synced) return iconsPatched(synced);
+        if (synced) return iconsPatched(synced, shouldRequest);
         rebuild();
-        requestRender();
+        if (shouldRequest) requestRender();
       },
       remove(ids) {
         for (const id of ids) items.delete(id);
@@ -1293,9 +1295,9 @@ export function createCesiumDraw({
         keep(list, given, ms);
         return result;
       };
-      handle.upsert = (list) => {
+      handle.upsert = (list, options) => {
         const { drawn, given, ms } = fixedNow(list);
-        const result = upsert(drawn);
+        const result = upsert(drawn, options);
         keep(list, given, ms);
         return result;
       };
@@ -4899,7 +4901,7 @@ export function createCesiumDraw({
    * anew in the frame it moves (`drapedPatchable`). False, changing
    * nothing, otherwise.
    */
-  function patchLines(record, list) {
+  function patchLines(record, list, shouldRequest = true) {
     const parts = record.lineParts;
     if (record.kind !== 'lines' || !parts) return false;
     // Draped lines drawn over the surface (`overlaidLine`) are patched as
@@ -4977,7 +4979,7 @@ export function createCesiumDraw({
         continue;
       }
       if (was.polyline || was.parked || was.batched) {
-        patchUndraped(record, was, item, looks[k]);
+        patchUndraped(record, was, item, looks[k], shouldRequest);
         continue;
       }
       if (was.look !== looks[k] && was.deep === undefined) {
@@ -5148,7 +5150,7 @@ export function createCesiumDraw({
    * moves, or whose colour leaves its batch's pass, leaves the batch,
    * hidden there, for the collection, until the set settles again.
    */
-  function patchUndraped(record, was, item, look) {
+  function patchUndraped(record, was, item, look, shouldRequest = true) {
     const show = item.show !== false;
     // The polyline's pick id and the batch instance's are this one.
     was.id.meta = item.meta;
@@ -5192,7 +5194,7 @@ export function createCesiumDraw({
         was.home.remove(was.polyline);
         was.polyline = null;
         was.reveal = null;
-        requestRender();
+        if (shouldRequest) requestRender();
       }
       was.parked = true;
       return;
@@ -5200,7 +5202,7 @@ export function createCesiumDraw({
     if (was.parked) {
       // Back in the collection, as it now is.
       Object.assign(was, addPolyline(record, was.home, item, was.id));
-      requestRender();
+      if (shouldRequest) requestRender();
       return;
     }
     // Only a change a batch would draw unsettles the set: a show is taken

@@ -19,6 +19,7 @@ const props = defineProps({
   shown: { type: Boolean, default: false },
   selected: { type: String, default: null },
   held: { type: String, default: null },
+  near: { type: Object, default: null },
 });
 
 const emit = defineEmits(['has-matches']);
@@ -51,7 +52,7 @@ const contextOpen = computed(() => chrome.panels['global-context-panel']?.collap
 const shownCenter = computed((previous) =>
   props.shown && contextOpen.value ? previous ?? center.value : null,
 );
-const walkCenter = computed(() => (props.shown ? shownCenter.value : center.value));
+const walkCenter = computed(() => props.near ?? (props.shown ? shownCenter.value : center.value));
 
 // Read the catalog in source order once per camera update. ContextListCard
 // renders just the current page, and the globe pose never invalidates it.
@@ -102,6 +103,7 @@ const rankedCatalog = computed(() => {
   return where ? ranked(catalog.value.items, fromCentre(where)) : [];
 });
 const selectedCity = ref('');
+watch(() => props.near, (near) => { if (near) selectedCity.value = ''; });
 const cameraCity = (camera) => camera.city?.trim() ?? '';
 const cityChoices = (cameras) => new Set(
   cameras.map(cameraCity).filter((city) => city && city.toLowerCase() !== 'global'),
@@ -113,6 +115,11 @@ const matchesCity = computed(() => {
 const searching = computed(() => Boolean(contextNeedle.value));
 const scoped = computed(() => {
   const items = catalog.value.items;
+  if (props.near && !searching.value) return {
+    scope: 'near',
+    items: ranked(items, (camera) => greatCircleKm(props.near, camera))
+      .filter(({ distanceKm }) => distanceKm <= contextRadiusKm.value),
+  };
   const where = localView.value;
   if (!where) return { scope: 'loaded', items };
   if (searching.value) return { scope: 'search', items: rankedCatalog.value };
@@ -153,8 +160,9 @@ const scopeText = computed(() => {
   if (scope === 'loaded' || catalogState.value !== 'ready') return '';
   const loaded = t('{n} loaded', {
     context: 'Cameras list',
-    n: formatNumber(catalog.value.items.length),
+    n: formatNumber(scope === 'near' ? scoped.value.items.length : catalog.value.items.length),
   });
+  if (scope === 'near') return [props.near.name, distanceText(contextRadiusKm.value), loaded].join(' · ');
   return scope === 'search' ? loaded : [inspectorScopeLabel(scope), loaded].join(' · ');
 });
 const catalogCities = computed(() => cityChoices(catalog.value.items));
@@ -175,7 +183,7 @@ const cities = computed(() => {
   if (selectedCity.value) choices.add(selectedCity.value);
   return [...choices].sort(new Intl.Collator(getLocale()).compare);
 });
-const listQuery = computed(() => JSON.stringify([contextNeedle.value, selectedCity.value, Boolean(localView.value)]));
+const listQuery = computed(() => JSON.stringify([contextNeedle.value, selectedCity.value, Boolean(localView.value), props.near]));
 const noMatches = () => t('Nothing matches “{text}”.', { text: contextSearchText.value.trim() });
 const providerOf = (camera) => camera.provider || t('Other');
 const order = shallowRef([]);
@@ -189,6 +197,9 @@ watch(
     return {
       state,
       scope: scoped.value.scope,
+      ...(scoped.value.scope === 'near' && {
+        near: { name: props.near.name, lat: props.near.lat, lon: props.near.lon, radiusKm: contextRadiusKm.value },
+      }),
       loadedCount: catalog.value.items.length,
       count: inView ? ids.filter((id) => inView.has(id)).length : ids.length,
       items: (list.value?.visiblePageRows ?? []).slice(0, 5).map((camera) => {
@@ -275,7 +286,7 @@ function openCamera(camera) {
     :class="{ 'camera-list--detail': selected !== null }"
     detail-close
     collapsible
-    :force-open="searching"
+    :force-open="searching || Boolean(near)"
     allow-unlisted
     :selected="selected"
     :held-key="held"
