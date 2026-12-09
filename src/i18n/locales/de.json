@@ -267,8 +267,6 @@
   "{county} County": "{county} County",
   "{datasets} · {tiles} · {packs}": "{datasets} · {tiles} · {packs}",
   "{days}d": "{days} T",
-  "{deg}° above the horizon": "{deg}° über dem Horizont",
-  "{deg}° above the horizon, visible": "{deg}° über dem Horizont, sichtbar",
   "{degraded} of {count} aircraft": {
     "one": "{degraded} von {count} Luftfahrzeug",
     "other": "{degraded} von {count} Luftfahrzeugen"
@@ -556,7 +554,6 @@
   "{region}, {country}": "{region}, {country}",
   "{reported} (feed time)": "{reported} (Feed-Zeit)",
   "{requirement}, or {offer}": "{requirement} oder {offer}",
-  "{satellite} rises at {time}": "{satellite} geht um {time} auf",
   "{scene} / {pack}: {status}. File: {path}. {attribution} · {license}": "{scene} / {pack}: {status}. Datei: {path}. {attribution} · {license}",
   "{scene} / AUTHORED SHOT": "{scene} / GESTALTETE AUFNAHME",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · ANLAGEN {coverage}",
@@ -2298,7 +2295,6 @@
   "in progress": "läuft",
   "In reach · {deg}° off nadir · {km} km from its track": "In Reichweite · {deg}° aus dem Nadir · {km} km von der Bahn",
   "In reach, in the dark · sun {sun}°": "In Reichweite, im Dunkeln · Sonne {sun}°",
-  "in the {direction}": "im {direction}",
   "In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h": "In den nächsten {hoursAhead} h haben {swath} Satelliten den Ort im Aufnahmestreifen und {reach} können ihn anpeilen; {back} konnten es in den letzten {hoursBack} h",
   "in view": "im Bild",
   "In view": "Im Blick",
@@ -4468,7 +4464,6 @@
   "The data source is busy. Try again in a moment.": "Die Datenquelle ist ausgelastet. Gleich noch einmal versuchen.",
   "The data source is not available right now.": "Die Datenquelle ist gerade nicht verfügbar.",
   "The data source sent an answer that could not be read.": "Die Datenquelle hat eine Antwort gesendet, die nicht gelesen werden konnte.",
-  "The first of the matching satellites to rise.": "Der erste der passenden Satelliten, der aufgeht.",
   "The flights layer is not enabled": "Die Ebene „Live-Flüge“ ist nicht aktiviert",
   "the flights layer loads by viewport": "die Ebene „Live-Flüge“ lädt Daten für den jeweiligen Bildausschnitt",
   "The Gemini Live model configuration is invalid": "Die Modellkonfiguration für Gemini Live ist ungültig",
@@ -5036,5 +5031,47 @@
   "Zoom to the ISS": "Auf die ISS zoomen",
   "Zoom to Tiangong": "Auf Tiangong zoomen",
   "ΔE": "ΔO",
-  "ΔN": "ΔN"
+  "ΔN": "ΔN",
+  "over {n} h": "über {n} Std.",
+  "over {time}": "über {time}",
+  "No, daylight": "Nein, Tageslicht",
+  "No, in Earth's shadow": "Nein, im Erdschatten",
+  "before {time}": "vor {time}",
+  "{time} · {direction}": "{time} · {direction}",
+  "{deg}° · {time}": "{deg}° · {time}",
+  "after {time}": "nach {time}",
+  "Lasts": "Dauer",
+  "Visible": "Sichtbar",
+  "Pass {i} of {n} · {name}": "Überflug {i} von {n} · {name}",
+  "Pass under way · {name}": "Überflug läuft · {name}",
+  "Next pass · {name}": "Nächster Überflug · {name}",
+  "In view the whole window": "Im ganzen Zeitfenster am Himmel",
+  "First {count} passes · until {time}": {
+    "one": "Erster Überflug ({count}) · bis {time}",
+    "other": "Erste {count} Überflüge · bis {time}"
+  },
+  "Next {hours} hours · {count} passes": {
+    "one": "Nächste {hours} Stunden · {count} Überflug",
+    "other": "Nächste {hours} Stunden · {count} Überflüge"
+  },
+  "+{n} h": "+{n} Std.",
+  "{time} · {name}": "{time} · {name}",
+  "Passes": "Überflüge",
+  "All passes in this window are over": "Alle Überflüge in diesem Zeitfenster sind vorbei",
+  "Passes of {count} matching satellites, soonest first.": {
+    "one": "Überflüge von {count} passendem Satelliten, die frühesten zuerst.",
+    "other": "Überflüge von {count} passenden Satelliten, die frühesten zuerst."
+  },
+  "{satellite} · {count} passes in the next {hours} hours": {
+    "one": "{satellite} · {count} Überflug in den nächsten {hours} Stunden",
+    "other": "{satellite} · {count} Überflüge in den nächsten {hours} Stunden"
+  },
+  "First {count} passes of {m} satellites, until {time}": {
+    "one": "Erster Überflug ({count}) von {m} Satelliten, bis {time}",
+    "other": "Erste {count} Überflüge von {m} Satelliten, bis {time}"
+  },
+  "{count} passes of {m} satellites in the next {hours} hours": {
+    "one": "{count} Überflug von {m} Satelliten in den nächsten {hours} Stunden",
+    "other": "{count} Überflüge von {m} Satelliten in den nächsten {hours} Stunden"
+  }
 }

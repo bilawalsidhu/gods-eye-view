@@ -93,7 +93,7 @@ const rowTime = (item) =>
   several.value
     ? t('{time} · {name}', { time: passClock(item.window.from), name: runText(item.label) })
     : passClock(item.window.from);
-const peakText = (item) => t('{deg}°', { deg: formatNumber(Math.round(item.pass.maxDeg)) });
+const peakText = (item) => t('{n}°', { n: formatNumber(Math.round(item.pass.maxDeg)) });
 
 // A row's click puts its pass in the card and shows its path; a path that
 // already shows stays (showPath on the shown one would hide it).
