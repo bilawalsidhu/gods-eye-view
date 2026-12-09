@@ -133,7 +133,10 @@ export function createSelection({
     ) {
       // Picking the camera a settled move re-opened is still a pick: later
       // settled moves must leave it alone.
-      if (!opening) layerState._openingCameraProvisional = false;
+      if (!opening) {
+        layerState._openingCameraProvisional = false;
+        layerState._openingWithheld = false;
+      }
       // Browser-only feeds have a separate player; a reselect retries it
       // without re-running activation or touching the projection geometry.
       if (parts.model.isBrowserOverlayCamera(record.camera)) {
@@ -145,6 +148,8 @@ export function createSelection({
     layerState._activeCameraId = cameraId;
     layerState._autoHopSuspended = false;
     layerState._openingCameraProvisional = opening;
+    // A camera the person chose: no opening camera is owed any more.
+    if (!opening) layerState._openingWithheld = false;
     // A real activation creates projection work — wake the self-stopping loop.
     parts.projection.startProjectionLoop();
     if (previousActiveRecord && previousActiveRecord !== record) {

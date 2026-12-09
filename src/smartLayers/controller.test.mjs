@@ -7281,3 +7281,51 @@ test('Cameras whose catalog loads after the probe ran out its time come on witho
   assert.ok(transitions.at(-1).enabled.includes('cctv'));
   ctrl.destroy();
 });
+
+test('Cameras are told they are automatic before a probe switches them on, and told otherwise when the person takes them', async () => {
+  const { timers, advance } = fakeTimers();
+  const fm = fakeManager({
+    enabled: ['flights', 'ais-live-vessels'],
+    camerasNear: null,
+    cctvLoadImmediate: false,
+  });
+  const told = [];
+  const cctvModule = fm.manager.layers.get('cctv').module;
+  cctvModule.setAutoManaged = (flag) => told.push(flag);
+  const toldAtEnable = [];
+  const setEnabled = fm.manager.setEnabled.bind(fm.manager);
+  fm.manager.setEnabled = async (id, next, options) => {
+    if (id === 'cctv' && next) toldAtEnable.push(told.at(-1) ?? null);
+    return setEnabled(id, next, options);
+  };
+  const fc = fakeCamera({ ...BOSTON, height: 300_000 });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+  await advance(SETTLE_MS);
+  assert.deepEqual(told, []);
+
+  // City, catalog not loaded: the probe's enable finds the layer already told.
+  fc.moveTo({ height: 22_000 });
+  await advance(SETTLE_MS);
+  assert.deepEqual(toldAtEnable, [true]);
+  // Other layers changing while the probe waits do not take that back.
+  fm.emitChange({ type: 'data-updated', layerId: 'flights' });
+  await advance(10);
+  assert.equal(told.at(-1), true);
+
+  fm.setCamerasNear(true);
+  fm.emitChange({ type: 'data-updated', layerId: 'cctv' });
+  await advance(10);
+  assert.equal(ctrl.isAuto('cctv'), true);
+  assert.equal(told.at(-1), true);
+
+  // The person pins Cameras: theirs now.
+  await ctrl.pin('cctv');
+  assert.equal(told.at(-1), false);
+  ctrl.destroy();
+});
