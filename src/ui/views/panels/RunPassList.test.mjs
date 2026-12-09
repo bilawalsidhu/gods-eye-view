@@ -128,7 +128,10 @@ test('the card names the next pass, counts down to it and lists its facts', asyn
   );
   assert.equal(text($('[data-run-pass-card] [data-fact="lasts"] dd')), '6 min');
   assert.equal(words($('[data-run-pass-card] [data-run-action="path"]')), 'Path');
-  assert.equal(words($('[data-run-pass-card] [data-run-action="open"]')), 'Open ISS (ZARYA)');
+  // A long name (SENTINEL-2C) overhung the button: it reads Open, as the run
+  // list's Open does, and the name is in the card's label and the tooltip.
+  assert.equal(words($('[data-run-pass-card] [data-run-action="open"]')), 'Open');
+  assert.equal($('[data-run-pass-card] [data-run-action="open"]').getAttribute('title'), 'Open ISS (ZARYA)');
   assert.equal(Boolean($('[data-run-next-pass]')), false, 'no second card');
   assert.equal(Boolean($('.run-detail__evidence')), false, 'no evidence list');
 });
