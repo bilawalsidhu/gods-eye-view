@@ -4955,5 +4955,24 @@
   },
   "{count} passes of {m} satellites in the next {hours} hours": {
     "other": "今後{hours}時間に衛星{m}基の通過{count}回"
+  },
+  "Images it": "撮影時刻",
+  "Ground track": "地上軌跡",
+  "{km} km away · swath reaches {reach} km": "{km} km離れ · 観測幅は{reach} kmまで",
+  "{km} km away · looks {inner}–{outer} km out": "{km} km離れ · {inner}–{outer} km外側を観測",
+  "{km} km away · {deg}° off nadir": "{km} km離れ · 天底から{deg}°",
+  "{deg}° · daylight": "{deg}° · 日中",
+  "{deg}° · dark": "{deg}° · 夜間",
+  "Next pass that can image it · {name}": "撮影できる次の通過 · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "other": "今後{hours}時間 · 撮影できる通過{count}回"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "その場所を撮影できる通過のみを表示します：観測幅または到達範囲内で、センサーが必要とする場合は日中。表示：「上空を通るすべての通過」ですべての通過を表示します。",
+  "{count} matching satellites without sensor data were not searched.": {
+    "other": "センサーデータのない一致する衛星{count}基は検索されませんでした。"
+  },
+  "No pass can image it in the next {hours} hours": "今後{hours}時間に撮影できる通過はありません",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "other": "{satellite} · 今後{hours}時間に撮影できる通過{count}回"
   }
 }

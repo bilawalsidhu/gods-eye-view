@@ -5189,5 +5189,30 @@
     "one": "{count} passagem de {m} satélites nas próximas {hours} horas",
     "many": "{count} passagens de {m} satélites nas próximas {hours} horas",
     "other": "{count} passagens de {m} satélites nas próximas {hours} horas"
+  },
+  "Images it": "Imageia-o",
+  "Ground track": "Traço no solo",
+  "{km} km away · swath reaches {reach} km": "A {km} km · a faixa alcança {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "A {km} km · olha a {inner}–{outer} km",
+  "{km} km away · {deg}° off nadir": "A {km} km · {deg}° do nadir",
+  "{deg}° · daylight": "{deg}° · de dia",
+  "{deg}° · dark": "{deg}° · no escuro",
+  "Next pass that can image it · {name}": "Próxima passagem que pode imageá-lo · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "one": "Próximas {hours} horas · {count} passagem pode imageá-lo",
+    "many": "Próximas {hours} horas · {count} passagens podem imageá-lo",
+    "other": "Próximas {hours} horas · {count} passagens podem imageá-lo"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "Só são listadas as passagens que podem imagear o local: na sua faixa ou alcance, de dia quando o sensor precisa. Mostrar: Toda passagem por cima lista todas as passagens.",
+  "{count} matching satellites without sensor data were not searched.": {
+    "one": "{count} satélite correspondente sem dados de sensor não foi pesquisado.",
+    "many": "{count} satélites correspondentes sem dados de sensor não foram pesquisados.",
+    "other": "{count} satélites correspondentes sem dados de sensor não foram pesquisados."
+  },
+  "No pass can image it in the next {hours} hours": "Nenhuma passagem pode imageá-lo nas próximas {hours} horas",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "one": "{satellite} · {count} passagem pode imageá-lo nas próximas {hours} horas",
+    "many": "{satellite} · {count} passagens podem imageá-lo nas próximas {hours} horas",
+    "other": "{satellite} · {count} passagens podem imageá-lo nas próximas {hours} horas"
   }
 }

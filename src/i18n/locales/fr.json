@@ -5189,5 +5189,30 @@
     "one": "{count} passage de {m} satellites dans les {hours} prochaines heures",
     "many": "{count} passages de {m} satellites dans les {hours} prochaines heures",
     "other": "{count} passages de {m} satellites dans les {hours} prochaines heures"
+  },
+  "Images it": "Prise de vue",
+  "Ground track": "Trace au sol",
+  "{km} km away · swath reaches {reach} km": "À {km} km · la fauchée atteint {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "À {km} km · vise à {inner}–{outer} km",
+  "{km} km away · {deg}° off nadir": "À {km} km · {deg}° du nadir",
+  "{deg}° · daylight": "{deg}° · de jour",
+  "{deg}° · dark": "{deg}° · de nuit",
+  "Next pass that can image it · {name}": "Prochain passage pouvant l’imager · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "one": "{hours} prochaines heures · {count} passage peut l’imager",
+    "many": "{hours} prochaines heures · {count} passages peuvent l’imager",
+    "other": "{hours} prochaines heures · {count} passages peuvent l’imager"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "Seuls les passages pouvant imager le lieu sont listés : dans sa fauchée ou sa portée, de jour quand le capteur en a besoin. Afficher : Chaque passage au-dessus liste tous les passages.",
+  "{count} matching satellites without sensor data were not searched.": {
+    "one": "{count} satellite correspondant sans données de capteur n’a pas été recherché.",
+    "many": "{count} satellites correspondants sans données de capteur n’ont pas été recherchés.",
+    "other": "{count} satellites correspondants sans données de capteur n’ont pas été recherchés."
+  },
+  "No pass can image it in the next {hours} hours": "Aucun passage ne peut l’imager dans les {hours} prochaines heures",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "one": "{satellite} · {count} passage peut l’imager dans les {hours} prochaines heures",
+    "many": "{satellite} · {count} passages peuvent l’imager dans les {hours} prochaines heures",
+    "other": "{satellite} · {count} passages peuvent l’imager dans les {hours} prochaines heures"
   }
 }

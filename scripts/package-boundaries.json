@@ -6571,6 +6571,7 @@
       "src/workflows/artifacts.js",
       "src/workflows/coreWorkflows.js",
       "src/workflows/frozenCopy.js",
+      "src/workflows/passBand.js",
       "src/workflows/placeScope.js",
       "src/workflows/registry.js",
       "src/workflows/runs.js",

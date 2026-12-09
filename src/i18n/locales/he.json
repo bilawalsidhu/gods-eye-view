@@ -5189,5 +5189,30 @@
     "one": "מעבר אחד ({count}) של {m} לוויינים ב-{hours} השעות הקרובות",
     "two": "{count} מעברים של {m} לוויינים ב-{hours} השעות הקרובות",
     "other": "{count} מעברים של {m} לוויינים ב-{hours} השעות הקרובות"
+  },
+  "Images it": "מצלם אותו",
+  "Ground track": "מסלול קרקעי",
+  "{km} km away · swath reaches {reach} km": "במרחק {km} ק״מ · רצועת הצילום מגיעה ל-{reach} ק״מ",
+  "{km} km away · looks {inner}–{outer} km out": "במרחק {km} ק״מ · מביט {inner}–{outer} ק״מ החוצה",
+  "{km} km away · {deg}° off nadir": "במרחק {km} ק״מ · {deg}° מהנדיר",
+  "{deg}° · daylight": "{deg}° · אור יום",
+  "{deg}° · dark": "{deg}° · חושך",
+  "Next pass that can image it · {name}": "המעבר הבא שיכול לצלם אותו · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "one": "{hours} השעות הקרובות · מעבר אחד ({count}) יכול לצלם אותו",
+    "two": "{hours} השעות הקרובות · {count} מעברים יכולים לצלם אותו",
+    "other": "{hours} השעות הקרובות · {count} מעברים יכולים לצלם אותו"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "מוצגים רק מעברים שיכולים לצלם את המקום: ברצועת הצילום או בטווח, באור יום כשהחיישן צריך זאת. הצגה: כל מעבר מעל מציג כל מעבר.",
+  "{count} matching satellites without sensor data were not searched.": {
+    "one": "לוויין תואם אחד ({count}) ללא נתוני חיישן לא נבדק.",
+    "two": "{count} לוויינים תואמים ללא נתוני חיישן לא נבדקו.",
+    "other": "{count} לוויינים תואמים ללא נתוני חיישן לא נבדקו."
+  },
+  "No pass can image it in the next {hours} hours": "אין מעבר שיכול לצלם אותו ב-{hours} השעות הקרובות",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "one": "{satellite} · מעבר אחד ({count}) יכול לצלם אותו ב-{hours} השעות הקרובות",
+    "two": "{satellite} · {count} מעברים יכולים לצלם אותו ב-{hours} השעות הקרובות",
+    "other": "{satellite} · {count} מעברים יכולים לצלם אותו ב-{hours} השעות הקרובות"
   }
 }

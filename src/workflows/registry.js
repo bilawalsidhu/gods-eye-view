@@ -100,11 +100,15 @@ function defineControl(id, control) {
   const { when } = control;
   if (
     when !== undefined &&
+    typeof when !== 'function' &&
     (!PARAM.test(String(when?.param)) ||
       when.param === param ||
       typeof when.value !== 'string')
   )
-    fail(id, `control ${param} when needs another control's param and a value`);
+    fail(
+      id,
+      `control ${param} when needs another control's param and a value, or a function`,
+    );
   if (OPTION_KINDS.includes(kind)) {
     if (
       !Array.isArray(options) ||
@@ -166,12 +170,16 @@ function defineControl(id, control) {
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, options?, default?, when?}`. `when: {param, value}`
- *   shows the control only while that other control holds that value.
+ *   shows the control only while that other control holds that value;
+ *   `when(values)`, a function of every control's value, while it is true.
  * - `frame`: how opening a run frames the camera, one of WORKFLOW_FRAMES
  *   (optional).
  * - `section`: the TOOLS section that lists its row, one of
  *   WORKFLOW_SECTIONS; without it, the row is under Workflows.
  * - `toArgs(params, scope)`: the tool's arguments; by default the params.
+ * - `prepare()`: loads what a `when` function needs (a data pack); Setup
+ *   calls it when it opens and looks at its controls again once it
+ *   resolves (optional).
  * - `collect(result, {params, scope})`: `{summary, evidence, fallbacks,
  *   steps, artifacts}` from the tool's result and the run's frozen input; by
  *   default the same keys of `result.data`.
@@ -192,6 +200,7 @@ export function defineWorkflow({
   live,
   frame,
   section,
+  prepare,
 }) {
   const id = String(workflowId);
   if (!WORKFLOW_ID.test(id))
@@ -241,9 +250,9 @@ export function defineWorkflow({
     return defined;
   });
   for (const { param, when } of frozenControls)
-    if (when && !params.has(when.param))
+    if (when && typeof when !== 'function' && !params.has(when.param))
       fail(id, `control ${param} when names no control ${when.param}`);
-  for (const [key, fn] of Object.entries({ toArgs, collect }))
+  for (const [key, fn] of Object.entries({ toArgs, collect, prepare }))
     if (fn !== undefined && typeof fn !== 'function')
       fail(id, `${key} must be a function`);
   const def = Object.freeze({
@@ -280,6 +289,7 @@ export function defineWorkflow({
     ...(section ? { section } : {}),
     ...(toArgs ? { toArgs } : {}),
     ...(collect ? { collect } : {}),
+    ...(prepare ? { prepare } : {}),
   });
   DEFINED.add(def);
   return def;
@@ -415,4 +425,15 @@ export function createWorkflowRegistry() {
       return () => listeners.delete(fn);
     },
   });
+}
+
+/**
+ * Whether Setup shows `control` while the controls hold `values`: always
+ * without a `when`; by its function, or by the other control's value.
+ */
+export function controlShown(control, values = {}) {
+  const { when } = control ?? {};
+  if (!when) return true;
+  if (typeof when === 'function') return Boolean(when(values));
+  return values[when.param] === when.value;
 }

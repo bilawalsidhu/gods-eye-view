@@ -5072,5 +5072,27 @@
   "{count} passes of {m} satellites in the next {hours} hours": {
     "one": "{count} Überflug von {m} Satelliten in den nächsten {hours} Stunden",
     "other": "{count} Überflüge von {m} Satelliten in den nächsten {hours} Stunden"
+  },
+  "Images it": "Nimmt ihn auf",
+  "Ground track": "Bodenspur",
+  "{km} km away · swath reaches {reach} km": "{km} km entfernt · Aufnahmestreifen reicht {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "{km} km entfernt · blickt {inner}–{outer} km hinaus",
+  "{km} km away · {deg}° off nadir": "{km} km entfernt · {deg}° vom Nadir",
+  "{deg}° · daylight": "{deg}° · Tageslicht",
+  "{deg}° · dark": "{deg}° · dunkel",
+  "Next pass that can image it · {name}": "Nächster Überflug, der ihn aufnehmen kann · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "one": "Nächste {hours} Stunden · {count} Überflug kann ihn aufnehmen",
+    "other": "Nächste {hours} Stunden · {count} Überflüge können ihn aufnehmen"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "Nur Überflüge, die den Ort aufnehmen können, werden aufgeführt: im Aufnahmestreifen oder in Reichweite, bei Tageslicht, wo der Sensor es braucht. Zeigen: Jeden Überflug listet jeden Überflug.",
+  "{count} matching satellites without sensor data were not searched.": {
+    "one": "{count} passender Satellit ohne Sensordaten wurde nicht durchsucht.",
+    "other": "{count} passende Satelliten ohne Sensordaten wurden nicht durchsucht."
+  },
+  "No pass can image it in the next {hours} hours": "Kein Überflug kann ihn in den nächsten {hours} Stunden aufnehmen",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "one": "{satellite} · {count} Überflug kann ihn in den nächsten {hours} Stunden aufnehmen",
+    "other": "{satellite} · {count} Überflüge können ihn in den nächsten {hours} Stunden aufnehmen"
   }
 }

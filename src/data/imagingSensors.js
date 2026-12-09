@@ -10,7 +10,10 @@
  * @module data/imagingSensors
  */
 
-import { indexImagingSensors } from '../layers/satellites/sensors.js';
+import {
+  indexImagingSensors,
+  matchImagingSensor,
+} from '../layers/satellites/sensors.js';
 import { loadBundledJson } from './bundledJson.js';
 import { createRetryableLoader } from './retryableLoad.js';
 
@@ -29,3 +32,40 @@ export const loadImagingSensors = createRetryableLoader(async () =>
     ),
   ),
 );
+
+const squash = (text) =>
+  String(text ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+/**
+ * The sensor a name or NORAD number typed into Setup means, or null: a
+ * number by NORAD, a name as the catalog writes it ("Sentinel-2C"), or,
+ * from four letters, the start of a sensor's constellation or label
+ * ("sentinel 2", "Landsat"). Setup uses it to show an imaging satellite's
+ * fields; the run judges each satellite by its own entry.
+ * @param {ReturnType<typeof indexImagingSensors>|null|undefined} index
+ * @param {string} text
+ */
+export function sensorForTyped(index, text) {
+  const typed = String(text ?? '').trim();
+  if (!index || !typed) return null;
+  if (/^\d+$/.test(typed)) return index.byNorad?.get(Number(typed)) ?? null;
+  const named = matchImagingSensor(index, { name: typed });
+  if (named) return named;
+  const start = squash(typed);
+  if (start.length < 4) return null;
+  for (const { sensor } of index.patterns ?? [])
+    if (
+      squash(sensor.constellation).startsWith(start) ||
+      squash(sensor.label).startsWith(start)
+    )
+      return sensor;
+  for (const sensor of index.byNorad?.values() ?? [])
+    if (
+      squash(sensor.constellation).startsWith(start) ||
+      squash(sensor.label).startsWith(start)
+    )
+      return sensor;
+  return null;
+}

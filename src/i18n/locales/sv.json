@@ -5072,5 +5072,27 @@
   "{count} passes of {m} satellites in the next {hours} hours": {
     "one": "{count} passage av {m} satelliter de närmaste {hours} timmarna",
     "other": "{count} passager av {m} satelliter de närmaste {hours} timmarna"
+  },
+  "Images it": "Avbildar den",
+  "Ground track": "Markspår",
+  "{km} km away · swath reaches {reach} km": "{km} km bort · stråket når {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "{km} km bort · tittar {inner}–{outer} km ut",
+  "{km} km away · {deg}° off nadir": "{km} km bort · {deg}° från nadir",
+  "{deg}° · daylight": "{deg}° · dagsljus",
+  "{deg}° · dark": "{deg}° · mörker",
+  "Next pass that can image it · {name}": "Nästa passage som kan avbilda den · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "one": "Närmaste {hours} timmarna · {count} passage kan avbilda den",
+    "other": "Närmaste {hours} timmarna · {count} passager kan avbilda den"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "Bara passager som kan avbilda platsen listas: i dess stråk eller räckvidd, i dagsljus där sensorn behöver det. Visa: Varje passage över listar varje passage.",
+  "{count} matching satellites without sensor data were not searched.": {
+    "one": "{count} matchande satellit utan sensordata söktes inte.",
+    "other": "{count} matchande satelliter utan sensordata söktes inte."
+  },
+  "No pass can image it in the next {hours} hours": "Ingen passage kan avbilda den de närmaste {hours} timmarna",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "one": "{satellite} · {count} passage kan avbilda den de närmaste {hours} timmarna",
+    "other": "{satellite} · {count} passager kan avbilda den de närmaste {hours} timmarna"
   }
 }

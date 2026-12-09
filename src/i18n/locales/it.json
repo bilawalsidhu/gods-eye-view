@@ -5189,5 +5189,30 @@
     "one": "{count} passaggio di {m} satelliti nelle prossime {hours} ore",
     "many": "{count} passaggi di {m} satelliti nelle prossime {hours} ore",
     "other": "{count} passaggi di {m} satelliti nelle prossime {hours} ore"
+  },
+  "Images it": "Lo riprende",
+  "Ground track": "Traccia a terra",
+  "{km} km away · swath reaches {reach} km": "A {km} km · la fascia arriva a {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "A {km} km · guarda a {inner}–{outer} km",
+  "{km} km away · {deg}° off nadir": "A {km} km · {deg}° dal nadir",
+  "{deg}° · daylight": "{deg}° · di giorno",
+  "{deg}° · dark": "{deg}° · al buio",
+  "Next pass that can image it · {name}": "Prossimo passaggio che può riprenderlo · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "one": "Prossime {hours} ore · {count} passaggio può riprenderlo",
+    "many": "Prossime {hours} ore · {count} passaggi possono riprenderlo",
+    "other": "Prossime {hours} ore · {count} passaggi possono riprenderlo"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "Sono elencati solo i passaggi che possono riprendere il luogo: nella sua fascia o portata, di giorno quando il sensore lo richiede. Mostra: Ogni passaggio sopra elenca tutti i passaggi.",
+  "{count} matching satellites without sensor data were not searched.": {
+    "one": "{count} satellite corrispondente senza dati del sensore non è stato cercato.",
+    "many": "{count} satelliti corrispondenti senza dati del sensore non sono stati cercati.",
+    "other": "{count} satelliti corrispondenti senza dati del sensore non sono stati cercati."
+  },
+  "No pass can image it in the next {hours} hours": "Nessun passaggio può riprenderlo nelle prossime {hours} ore",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "one": "{satellite} · {count} passaggio può riprenderlo nelle prossime {hours} ore",
+    "many": "{satellite} · {count} passaggi possono riprenderlo nelle prossime {hours} ore",
+    "other": "{satellite} · {count} passaggi possono riprenderlo nelle prossime {hours} ore"
   }
 }

@@ -13,6 +13,7 @@ import {
   t,
   translateKnown,
 } from '../i18n/index.js';
+import { controlShown } from './registry.js';
 
 const TIME = {
   hour: '2-digit',
@@ -127,8 +128,7 @@ export function runSettingsText(def, params = {}) {
     return option ? translateKnown(option.label ?? option.value) : '';
   };
   for (const control of def?.controls ?? []) {
-    if (control.when && params[control.when.param] !== control.when.value)
-      continue;
+    if (!controlShown(control, params)) continue;
     const value = params[control.param];
     const label = translateKnown(control.label ?? control.param);
     if (control.kind === 'toggle') {

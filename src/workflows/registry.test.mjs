@@ -3,6 +3,7 @@ import test from 'node:test';
 import { CORE_WORKFLOWS } from './coreWorkflows.js';
 import {
   cleanControlValue,
+  controlShown,
   createWorkflowRegistry,
   defaultParams,
   defineWorkflow,
@@ -88,6 +89,42 @@ test('a control may show only while another control holds a value, and must name
     /when needs another control/,
   );
   assert.throws(() => withWhen('show'), /when needs another control/);
+});
+
+test('a control may also show by a test of every value, and a workflow may load what that test needs', async () => {
+  const wide = (values) => Number(values.radius) > 10;
+  let loaded = 0;
+  const def = defineWorkflow(
+    cctv({
+      controls: [
+        { param: 'radius', kind: 'number', default: 5 },
+        { param: 'floor', kind: 'number', when: wide },
+        {
+          param: 'show',
+          kind: 'select',
+          options: [{ value: 'some' }, { value: 'all' }],
+        },
+        {
+          param: 'ceiling',
+          kind: 'number',
+          when: { param: 'show', value: 'all' },
+        },
+      ],
+      prepare: async () => {
+        loaded += 1;
+      },
+    }),
+  );
+  const [, floor, , ceiling] = def.controls;
+  assert.equal(floor.when, wide);
+  assert.equal(controlShown(floor, { radius: 5 }), false);
+  assert.equal(controlShown(floor, { radius: 50 }), true);
+  assert.equal(controlShown(ceiling, { show: 'some' }), false);
+  assert.equal(controlShown(ceiling, { show: 'all' }), true);
+  assert.equal(controlShown(def.controls[0], {}), true);
+  await def.prepare();
+  assert.equal(loaded, 1);
+  assert.throws(() => defineWorkflow(cctv({ prepare: 'soon' })), /prepare/);
 });
 
 test('a scope fits a workflow by kind, drawn geometry, and whether a moving item will do', () => {

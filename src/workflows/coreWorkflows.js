@@ -9,6 +9,8 @@ import { defineWorkflow } from './registry.js';
 import { listedUntil } from './runText.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { archiveSatelliteByNorad } from '../data/archiveSatellites.js';
+import { loadImagingSensors, sensorForTyped } from '../data/imagingSensors.js';
+import { passBands } from './passBand.js';
 
 /** The point a run is about: the entity, the drawn point or shape's centre, the view's centre. */
 export function scopePoint(scope) {
@@ -206,6 +208,19 @@ const SATELLITE_CATEGORIES = [
   { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
 ];
 
+// The sensor pack once Setup has loaded it (prepare): which names typed in
+// Setup are imaging satellites.
+let sensorIndex = null;
+/** Setup's values pick an imaging satellite: the Imaging category, or a name or number with sensor data. */
+const imagingSatellite = (values) =>
+  values.category === 'imaging' ||
+  Boolean(sensorForTyped(sensorIndex, values.satellite));
+/** Setup's values search every pass overhead, by how high it rises. */
+const overhead = (values) => !imagingSatellite(values) || values.show === 'all';
+/** An imaging satellite's passes that can image the place: 72 hours by default. */
+const imagingOnly = (values) =>
+  imagingSatellite(values) && values.show !== 'all';
+
 export const satellitePassWorkflow = defineWorkflow({
   workflowId: 'satellite_pass',
   frame: 'orbit',
@@ -245,6 +260,19 @@ export const satellitePassWorkflow = defineWorkflow({
       placeholder: 'ISS',
     },
     {
+      // An imaging satellite is judged by what it can image; every pass
+      // overhead brings the elevation fields back.
+      param: 'show',
+      kind: 'select',
+      label: msg('Show'),
+      options: [
+        { value: 'imaging', label: msg('Can image it') },
+        { value: 'all', label: msg('Every pass overhead') },
+      ],
+      default: 'imaging',
+      when: imagingSatellite,
+    },
+    {
       param: 'minElevationDeg',
       kind: 'number',
       label: msg('Lowest peak elevation (°)'),
@@ -252,12 +280,14 @@ export const satellitePassWorkflow = defineWorkflow({
       max: 80,
       step: 5,
       default: 10,
+      when: overhead,
     },
     {
       param: 'visibleOnly',
       kind: 'toggle',
       label: msg('Only passes visible to the naked eye'),
       default: false,
+      when: overhead,
     },
     {
       param: 'hours',
@@ -267,8 +297,27 @@ export const satellitePassWorkflow = defineWorkflow({
       max: 72,
       step: 1,
       default: 24,
+      when: overhead,
+    },
+    {
+      // A swath comes back over a place every few days, not every few hours.
+      param: 'imagingHours',
+      kind: 'number',
+      label: msg('Hours ahead'),
+      min: 1,
+      max: 72,
+      step: 1,
+      default: 72,
+      when: imagingOnly,
     },
   ],
+  prepare: () =>
+    loadImagingSensors().then(
+      (index) => {
+        sensorIndex = index;
+      },
+      () => {},
+    ),
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
     const typed = String(params.satellite ?? '').trim();
@@ -289,7 +338,11 @@ export const satellitePassWorkflow = defineWorkflow({
       ...(category ? { category } : {}),
       min_elevation_deg: finite(params.minElevationDeg, 10),
       visible_only: Boolean(params.visibleOnly),
-      hours: finite(params.hours, 24),
+      hours: imagingOnly(params)
+        ? finite(params.imagingHours, 72)
+        : finite(params.hours, 24),
+      show: params.show === 'all' ? 'all' : 'imaging',
+      radius_km: scopeRadiusKm(scope),
     };
   },
   collect(result, { params, scope }) {
@@ -307,33 +360,63 @@ export const satellitePassWorkflow = defineWorkflow({
         text: msg('Orbits come from an older copy of the satellite catalog.'),
       });
     const passes = Array.isArray(data.passes) ? data.passes : [];
-    const hours = finite(params.hours, 24);
-    const satellites = new Set(passes.map((pass) => pass.norad)).size;
+    // The searched window's length; an older answer without one, Setup's.
+    const searchedMs =
+      Date.parse(data.window?.to) - Date.parse(data.window?.from);
+    const hours =
+      searchedMs > 0
+        ? Math.round(searchedMs / 3_600_000)
+        : finite(params.hours, 24);
+    // Judged by what it can image (a satellite with sensor data), each pass
+    // says what it can do for the place and draws its band with its path.
+    const imaging = data.test === 'imaging';
     // One row per pass, soonest first; the card above the rows shows one in
     // full and its rows the rest (RunPassList.vue).
-    const evidence = passes.map((pass) => ({
-      section: 'upcoming',
-      label: pass.satellite,
-      time: pass.rise,
-      window: { from: pass.rise, to: pass.set },
-      track: (pass.track ?? []).map(([lon, lat]) => ({ lat, lon })),
-      open: Number.isFinite(pass.norad)
-        ? { layerId: 'satellites', id: String(pass.norad) }
-        : null,
-      at: observer,
-      pass: {
-        peak: pass.peak,
-        set: pass.set,
-        maxDeg: pass.max_elevation_deg,
-        riseDir: pass.rise_direction,
-        setDir: pass.set_direction,
-        visible: Boolean(pass.visible),
-        sunlit: Boolean(pass.sunlit),
-        observerDark: Boolean(pass.observer_dark),
-        before: Boolean(pass.rises_before_window),
-        after: Boolean(pass.sets_after_window),
-      },
-    }));
+    const evidence = passes.map((pass) => {
+      const track = (pass.track ?? []).map(([lon, lat]) => ({ lat, lon }));
+      return {
+        section: 'upcoming',
+        label: pass.satellite,
+        time: imaging ? pass.closest : pass.rise,
+        window: { from: pass.rise, to: pass.set },
+        track,
+        ...(imaging && observer && pass.field
+          ? {
+              band: passBands(track, pass.field, observer, data.radius_km ?? 0),
+            }
+          : {}),
+        open: Number.isFinite(pass.norad)
+          ? { layerId: 'satellites', id: String(pass.norad) }
+          : null,
+        at: observer,
+        pass: {
+          peak: pass.peak,
+          set: pass.set,
+          maxDeg: pass.max_elevation_deg,
+          riseDir: pass.rise_direction,
+          setDir: pass.set_direction,
+          visible: Boolean(pass.visible),
+          sunlit: Boolean(pass.sunlit),
+          observerDark: Boolean(pass.observer_dark),
+          before: Boolean(pass.rises_before_window),
+          after: Boolean(pass.sets_after_window),
+          ...(imaging
+            ? {
+                imaging: {
+                  coverage: pass.coverage,
+                  closest: pass.closest,
+                  km: pass.closest_km,
+                  offNadir: pass.off_nadir_deg,
+                  sun: pass.sun_elevation_deg,
+                  daylight: pass.sun_elevation_deg >= IMAGE_SUN_DEG,
+                  sensor: pass.sensor,
+                  field: pass.field,
+                },
+              }
+            : {}),
+        },
+      };
+    });
     if (data.searched > 1 && passes.length)
       fallbacks.push(
         tn(
@@ -343,9 +426,25 @@ export const satellitePassWorkflow = defineWorkflow({
           { count: formatNumber(data.searched) },
         ),
       );
+    if (imaging) {
+      fallbacks.push({
+        text: msg(
+          'Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.',
+        ),
+      });
+      if (data.without_sensor_data > 0)
+        fallbacks.push(
+          tn(
+            data.without_sensor_data,
+            '{count} matching satellite without sensor data was not searched.',
+            '{count} matching satellites without sensor data were not searched.',
+            { count: formatNumber(data.without_sensor_data) },
+          ),
+        );
+    }
     // With "Only visible passes" on, a pass may well come, just not one to see.
-    const visibleOnly = Boolean(params.visibleOnly);
-    if (!passes.length)
+    const visibleOnly = Boolean(params.visibleOnly) && !imaging;
+    if (!passes.length && !imaging)
       fallbacks.push({
         text: visibleOnly
           ? msg('No visible pass above {deg}° in the next {hours} hours.')
@@ -355,13 +454,25 @@ export const satellitePassWorkflow = defineWorkflow({
     const n = passes.length;
     const values = { count: formatNumber(n), hours: formatNumber(hours) };
     let summary;
-    if (!n)
+    if (!n && imaging)
+      summary = {
+        text: msg('No pass can image it in the next {hours} hours'),
+        values: { hours },
+      };
+    else if (!n)
       summary = {
         text: visibleOnly
           ? msg('No visible pass in the next {hours} hours')
           : msg('No pass in the next {hours} hours'),
         values: { hours },
       };
+    else if (data.searched <= 1 && imaging)
+      summary = tn(
+        n,
+        '{satellite} · {count} pass can image it in the next {hours} hours',
+        '{satellite} · {count} passes can image it in the next {hours} hours',
+        { ...values, satellite: passes[0].satellite },
+      );
     else if (data.searched <= 1)
       summary = tn(
         n,

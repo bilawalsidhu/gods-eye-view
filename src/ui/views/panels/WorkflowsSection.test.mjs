@@ -219,6 +219,45 @@ test('Next satellite pass offers the Satellites layer’s categories, with an em
   assert.equal(started.resolvedInput.params.satellite, '');
 });
 
+test('Next satellite pass Setup: an imaging satellite typed in swaps the elevation fields for Show and 72 hours', async (t) => {
+  const { runs } = mount(t);
+  await choose('satellite_pass');
+  const form = setup('satellite_pass');
+  const has = (param) => Boolean(form.querySelector(`[data-param="${param}"]`));
+  // The sensor data loads when Setup opens; its fields follow the name.
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await nextTick();
+  };
+  await settle();
+  assert.deepEqual(
+    ['minElevationDeg', 'visibleOnly', 'hours', 'show', 'imagingHours'].map(has),
+    [true, true, true, false, false],
+    'the ISS: how high it rises',
+  );
+  const name = form.querySelector('[data-param="satellite"] input');
+  name.value = 'Sentinel-2C';
+  name.dispatchEvent(new Event('input'));
+  await settle();
+  assert.deepEqual(
+    ['minElevationDeg', 'visibleOnly', 'hours', 'show', 'imagingHours'].map(has),
+    [false, false, false, true, true],
+    'Sentinel-2C: what it can image',
+  );
+  assert.equal(form.querySelector('[data-param="imagingHours"] input').value, '72');
+  const show = form.querySelector('[data-param="show"] select');
+  assert.equal(show.value, 'imaging');
+  show.value = 'all';
+  show.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.equal(has('minElevationDeg'), true, 'every pass overhead: how high again');
+  assert.equal(has('imagingHours'), false);
+  await run('satellite_pass');
+  const [started] = runs.list();
+  assert.equal(started.resolvedInput.params.show, 'all');
+  assert.equal(started.resolvedInput.params.satellite, 'Sentinel-2C');
+});
+
 test('Satellite passes asks for a lowest peak only when every pass overhead is shown', async (t) => {
   mount(t);
   await choose('satellite_passes');

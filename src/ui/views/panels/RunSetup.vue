@@ -9,7 +9,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t, translateKnown } from '../../../i18n/index.js';
-import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
+import { cleanControlValue, controlShown, scopeFits } from '../../../workflows/registry.js';
 import { runName } from '../../../workflows/runText.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { useDisplayStore } from '../../stores/display.js';
@@ -75,8 +75,25 @@ function onColorsKey(event) {
 const editing = computed(() => (editingRunId.value ? runs.value.find((run) => run.runId === editingRunId.value) ?? null : null));
 const heading = computed(() => (editing.value ? t('Edit · {name}', { name: runName(editing.value) }) : translateKnown(def.value?.title ?? '')));
 const running = computed(() => runs.value.some((run) => run.workflowId === setupWorkflowId.value && (run.status === 'queued' || run.status === 'running')));
-// A control with `when` shows only while the control it names holds that value.
-const shownControls = computed(() => (def.value?.controls ?? []).filter((control) => !control.when || values.value[control.when.param] === control.when.value));
+// A control with `when` shows only while the control it names holds that
+// value, or while its function of the values is true. A workflow that loads
+// what such a function needs (`prepare`) has its controls looked at again
+// once that is in.
+const prepared = ref(0);
+watch(
+  () => def.value,
+  (next) => {
+    if (typeof next?.prepare !== 'function') return;
+    void Promise.resolve(next.prepare()).then(() => {
+      if (def.value === next) prepared.value += 1;
+    });
+  },
+  { immediate: true },
+);
+const shownControls = computed(() => {
+  void prepared.value;
+  return (def.value?.controls ?? []).filter((control) => controlShown(control, values.value));
+});
 const choicesOf = (control) => control.options.map((option) => ({ value: option.value, label: translateKnown(option.label ?? option.value) }));
 const labelOf = (control) => translateKnown(control.label ?? control.param);
 // Chips, segmented and slider controls wear the Data Layers rows' look.

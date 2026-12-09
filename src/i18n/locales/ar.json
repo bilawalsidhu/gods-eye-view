@@ -5540,5 +5540,39 @@
     "few": "{count} مرورات لـ{m} قمر صناعي في غضون {hours} س",
     "many": "{count} مرورًا لـ{m} قمر صناعي في غضون {hours} س",
     "other": "{count} مرور لـ{m} قمر صناعي في غضون {hours} س"
+  },
+  "Images it": "يصوّره",
+  "Ground track": "المسار الأرضي",
+  "{km} km away · swath reaches {reach} km": "على بعد {km} كم · يمتد نطاق المسح {reach} كم",
+  "{km} km away · looks {inner}–{outer} km out": "على بعد {km} كم · ينظر {inner}–{outer} كم إلى الخارج",
+  "{km} km away · {deg}° off nadir": "على بعد {km} كم · {deg}° عن السمت السفلي",
+  "{deg}° · daylight": "{deg}° · نهار",
+  "{deg}° · dark": "{deg}° · ظلام",
+  "Next pass that can image it · {name}": "المرور التالي القادر على تصويره · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "zero": "الساعات الـ{hours} القادمة · {count} مرور قادر على تصويره",
+    "one": "الساعات الـ{hours} القادمة · مرور واحد ({count}) قادر على تصويره",
+    "two": "الساعات الـ{hours} القادمة · مروران ({count}) قادران على تصويره",
+    "few": "الساعات الـ{hours} القادمة · {count} مرورات قادرة على تصويره",
+    "many": "الساعات الـ{hours} القادمة · {count} مرورًا قادرًا على تصويره",
+    "other": "الساعات الـ{hours} القادمة · {count} مرور قادر على تصويره"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "تُعرض فقط المرورات القادرة على تصوير المكان: ضمن نطاق مسحه أو مداه، وفي ضوء النهار حين يحتاجه المستشعر. عرض: «كل مرور فوق المكان» يعرض كل المرورات.",
+  "{count} matching satellites without sensor data were not searched.": {
+    "zero": "{count} قمر مطابق بلا بيانات مستشعر لم يُبحث فيه.",
+    "one": "قمر مطابق واحد ({count}) بلا بيانات مستشعر لم يُبحث فيه.",
+    "two": "قمران مطابقان ({count}) بلا بيانات مستشعر لم يُبحث فيهما.",
+    "few": "{count} أقمار مطابقة بلا بيانات مستشعر لم يُبحث فيها.",
+    "many": "{count} قمرًا مطابقًا بلا بيانات مستشعر لم يُبحث فيها.",
+    "other": "{count} قمر مطابق بلا بيانات مستشعر لم يُبحث فيها."
+  },
+  "No pass can image it in the next {hours} hours": "لا مرور قادر على تصويره في غضون {hours} س",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "zero": "{satellite} · {count} مرور قادر على تصويره في غضون {hours} س",
+    "one": "{satellite} · مرور واحد ({count}) قادر على تصويره في غضون {hours} س",
+    "two": "{satellite} · مروران ({count}) قادران على تصويره في غضون {hours} س",
+    "few": "{satellite} · {count} مرورات قادرة على تصويره في غضون {hours} س",
+    "many": "{satellite} · {count} مرورًا قادرًا على تصويره في غضون {hours} س",
+    "other": "{satellite} · {count} مرور قادر على تصويره في غضون {hours} س"
   }
 }

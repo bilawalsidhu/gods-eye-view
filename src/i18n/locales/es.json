@@ -5189,5 +5189,30 @@
     "one": "{count} paso de {m} satélites en las próximas {hours} horas",
     "many": "{count} pasos de {m} satélites en las próximas {hours} horas",
     "other": "{count} pasos de {m} satélites en las próximas {hours} horas"
+  },
+  "Images it": "Lo capta",
+  "Ground track": "Traza en tierra",
+  "{km} km away · swath reaches {reach} km": "A {km} km · la franja llega a {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "A {km} km · mira a {inner}–{outer} km",
+  "{km} km away · {deg}° off nadir": "A {km} km · {deg}° del nadir",
+  "{deg}° · daylight": "{deg}° · de día",
+  "{deg}° · dark": "{deg}° · de noche",
+  "Next pass that can image it · {name}": "Próximo paso que puede captarlo · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "one": "Próximas {hours} horas · {count} paso puede captarlo",
+    "many": "Próximas {hours} horas · {count} pasos pueden captarlo",
+    "other": "Próximas {hours} horas · {count} pasos pueden captarlo"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "Solo se listan los pasos que pueden captar el lugar: en su franja o alcance, de día cuando el sensor lo necesita. Mostrar: Cada paso por encima lista todos los pasos.",
+  "{count} matching satellites without sensor data were not searched.": {
+    "one": "{count} satélite coincidente sin datos de sensor no se buscó.",
+    "many": "{count} satélites coincidentes sin datos de sensor no se buscaron.",
+    "other": "{count} satélites coincidentes sin datos de sensor no se buscaron."
+  },
+  "No pass can image it in the next {hours} hours": "Ningún paso puede captarlo en las próximas {hours} horas",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "one": "{satellite} · {count} paso puede captarlo en las próximas {hours} horas",
+    "many": "{satellite} · {count} pasos pueden captarlo en las próximas {hours} horas",
+    "other": "{satellite} · {count} pasos pueden captarlo en las próximas {hours} horas"
   }
 }

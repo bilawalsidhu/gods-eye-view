@@ -121,12 +121,68 @@ function visibleText(pass) {
 }
 
 /**
+ * The facts of a pass judged by what it can image (`pass.imaging`): when
+ * it images the place, how far its ground track passes and what its sensor
+ * reaches (a swath, a radar's look out to one side, a pointing angle), the
+ * sun, its highest point and its sensor.
+ */
+function imagingFacts(item) {
+  const { imaging } = item.pass;
+  const field = imaging.field ?? {};
+  const whole = (value) => formatNumber(Math.round(value));
+  const km = whole(imaging.km);
+  const sun = { deg: whole(imaging.sun) };
+  return [
+    {
+      key: 'images',
+      label: t('Images it'),
+      value: formatRunTime(imaging.closest),
+    },
+    {
+      key: 'track',
+      label: t('Ground track'),
+      value:
+        field.kind === 'swath'
+          ? t('{km} km away · swath reaches {reach} km', {
+              km,
+              reach: whole(field.outer_km),
+            })
+          : field.inner_km > 0
+            ? t('{km} km away · looks {inner}–{outer} km out', {
+                km,
+                inner: whole(field.inner_km),
+                outer: whole(field.outer_km),
+              })
+            : t('{km} km away · {deg}° off nadir', {
+                km,
+                deg: whole(imaging.offNadir),
+              }),
+    },
+    {
+      key: 'sun',
+      label: t('Sun'),
+      value: imaging.daylight
+        ? t('{deg}° · daylight', sun)
+        : t('{deg}° · dark', sun),
+    },
+    {
+      key: 'highest',
+      label: t('Highest'),
+      value: t('{n}°', { n: whole(item.pass.maxDeg) }),
+    },
+    { key: 'sensor', label: t('Sensor'), value: imaging.sensor },
+  ];
+}
+
+/**
  * The card's facts for one pass: Rises, Highest, Sets, Lasts, Visible, each
- * `{key, label, value}`. A pass up since before the searched `window`
- * (`{from, to}`, ISO) rises "before" its start; one still up at its end sets
- * "after" it, and lasts "over" what the window holds.
+ * `{key, label, value}` (a pass judged by what it can image has its own). A
+ * pass up since before the searched `window` (`{from, to}`, ISO) rises
+ * "before" its start; one still up at its end sets "after" it, and lasts
+ * "over" what the window holds.
  */
 export function passFacts(item, window) {
+  if (item.pass.imaging) return imagingFacts(item);
   const { pass } = item;
   const cut = pass.before || pass.after;
   return [

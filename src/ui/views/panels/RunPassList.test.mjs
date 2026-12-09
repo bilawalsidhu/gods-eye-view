@@ -62,12 +62,12 @@ const passTimes = defineTool({
   run: async () => ({ summary: 'passes', data: answer.data }),
 });
 
-async function mount(t, { evidence, fallbacks = [], hours = 24, capped = false, layout = 'passList' }) {
+async function mount(t, { evidence, fallbacks = [], hours = 24, capped = false, layout = 'passList', test: passTest }) {
   answer = {
     evidence,
     fallbacks,
     layout,
-    data: { window: { from: at(0), to: at(hours * 60) }, capped },
+    data: { window: { from: at(0), to: at(hours * 60) }, capped, ...(passTest ? { test: passTest } : {}) },
   };
   const registry = createWorkflowRegistry();
   registry.register({
@@ -234,4 +234,72 @@ test('a pass under way counts down in its row', async (t) => {
   const left = $('[data-run-pass-row] .run-passes__left');
   assert.match(text(left), /^\d+:\d\d left$/);
   assert.equal(left.classList.contains('run-passes__left--now'), true);
+});
+
+test('an imaging pass: the card says when it images the place, how far its track passes and the sun; rows give the distance', async (t) => {
+  const imaging = (rise, km, sun) =>
+    pass(rise, 1, {
+      name: 'SENTINEL-2C',
+      maxDeg: 86,
+      imaging: {
+        coverage: 'swath',
+        closest: at(rise + 0.5),
+        km,
+        offNadir: 3.6,
+        sun,
+        daylight: sun >= 5,
+        sensor: 'Sentinel-2A/B/C',
+        field: { kind: 'swath', inner_km: 0, outer_km: 145, side: null },
+      },
+    });
+  await mount(t, { evidence: [imaging(3757, 50, 46), imaging(4100, 120, 40)], hours: 72, test: 'imaging' });
+  assert.equal(text($('[data-run-pass-label]')), 'Next pass that can image it · SENTINEL-2C');
+  assert.deepEqual(
+    $$('[data-run-pass-card] dt').map(text),
+    ['Images it', 'Ground track', 'Sun', 'Highest', 'Sensor'],
+  );
+  assert.equal(text($('[data-run-pass-card] [data-fact="track"] dd')), '50 km away · swath reaches 145 km');
+  assert.equal(text($('[data-run-pass-card] [data-fact="sun"] dd')), '46° · daylight');
+  assert.equal(text($('[data-run-pass-card] [data-fact="highest"] dd')), '86°');
+  assert.equal(text($('[data-run-pass-card] [data-fact="sensor"] dd')), 'Sentinel-2A/B/C');
+  assert.equal(text($('[data-run-window-label]')), 'Next 72 hours · 2 passes can image it');
+  assert.deepEqual(
+    $$('[data-run-pass-row] .nearby-lists__meta').map(text),
+    ['50 km', '120 km'],
+  );
+});
+
+test('a radar card says where it looks and that it images in the dark; a tasked one its angle', async (t) => {
+  const looking = pass(30, 1, {
+    name: 'SENTINEL-1A',
+    imaging: {
+      coverage: 'reach',
+      closest: at(30.5),
+      km: 262,
+      offNadir: 31,
+      sun: -20,
+      daylight: false,
+      sensor: 'Sentinel-1A/C/D',
+      field: { kind: 'reach', inner_km: 206, outer_km: 637, side: 'right' },
+    },
+  });
+  const pointing = pass(90, 1, {
+    name: 'WORLDVIEW-3',
+    imaging: {
+      coverage: 'reach',
+      closest: at(90.5),
+      km: 210,
+      offNadir: 18.4,
+      sun: 30,
+      daylight: true,
+      sensor: 'WorldView-3',
+      field: { kind: 'reach', inner_km: 0, outer_km: 651, side: null },
+    },
+  });
+  await mount(t, { evidence: [looking, pointing], hours: 72, test: 'imaging' });
+  assert.equal(text($('[data-run-pass-card] [data-fact="track"] dd')), '262 km away · looks 206–637 km out');
+  assert.equal(text($('[data-run-pass-card] [data-fact="sun"] dd')), '-20° · dark');
+  $('[data-run-pass-row="1"]').click();
+  await nextTick();
+  assert.equal(text($('[data-run-pass-card] [data-fact="track"] dd')), '210 km away · 18° off nadir');
 });

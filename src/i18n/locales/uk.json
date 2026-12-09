@@ -5306,5 +5306,33 @@
     "few": "{count} прольоти {m} супутників у найближчі {hours} год",
     "many": "{count} прольотів {m} супутників у найближчі {hours} год",
     "other": "{count} прольоту {m} супутників у найближчі {hours} год"
+  },
+  "Images it": "Зніме",
+  "Ground track": "Наземна траса",
+  "{km} km away · swath reaches {reach} km": "За {km} км · смуга знімання до {reach} км",
+  "{km} km away · looks {inner}–{outer} km out": "За {km} км · дивиться на {inner}–{outer} км убік",
+  "{km} km away · {deg}° off nadir": "За {km} км · {deg}° від надиру",
+  "{deg}° · daylight": "{deg}° · світло",
+  "{deg}° · dark": "{deg}° · темно",
+  "Next pass that can image it · {name}": "Найближчий проліт, що може зняти · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "one": "Найближчі {hours} год · {count} проліт може зняти",
+    "few": "Найближчі {hours} год · {count} прольоти можуть зняти",
+    "many": "Найближчі {hours} год · {count} прольотів можуть зняти",
+    "other": "Найближчі {hours} год · {count} прольоту можуть зняти"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "Показано лише прольоти, що можуть зняти місце: у смузі знімання або в досяжності, удень, якщо датчику потрібне світло. Показати: «Кожен проліт над місцем» виводить усі прольоти.",
+  "{count} matching satellites without sensor data were not searched.": {
+    "one": "{count} відповідний супутник без даних датчика не перевірено.",
+    "few": "{count} відповідні супутники без даних датчика не перевірено.",
+    "many": "{count} відповідних супутників без даних датчика не перевірено.",
+    "other": "{count} відповідного супутника без даних датчика не перевірено."
+  },
+  "No pass can image it in the next {hours} hours": "Жоден проліт не зможе зняти місце в найближчі {hours} год",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "one": "{satellite} · {count} проліт може зняти у найближчі {hours} год",
+    "few": "{satellite} · {count} прольоти можуть зняти у найближчі {hours} год",
+    "many": "{satellite} · {count} прольотів можуть зняти у найближчі {hours} год",
+    "other": "{satellite} · {count} прольоту можуть зняти у найближчі {hours} год"
   }
 }

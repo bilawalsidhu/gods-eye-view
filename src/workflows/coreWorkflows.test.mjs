@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { composeCatalog, coreTools } from '../tools/index.js';
-import { createWorkflowRegistry } from './registry.js';
+import { controlShown, createWorkflowRegistry } from './registry.js';
 import { createRuns } from './runs.js';
-import { formatRunTime, nextPassOf } from './runText.js';
+import {
+  formatRunTime,
+  nextPassOf,
+  runSettingsText,
+  runText,
+} from './runText.js';
 import {
   CORE_WORKFLOWS,
   pathFrame,
@@ -847,4 +852,157 @@ test('a capped pass list runs until its last listed rise, never before the windo
     '2026-12-09T08:55:00.000Z',
   ]);
   assert.ok(under.endsWith(`until ${formatRunTime(from)}`), under);
+});
+
+const nextPass = () =>
+  CORE_WORKFLOWS.find((item) => item.workflowId === 'satellite_pass');
+const defaultsOf = (def) =>
+  Object.fromEntries(
+    def.controls.map((control) => [control.param, control.default]),
+  );
+
+test('Next satellite pass Setup: an imaging satellite gets Show and 72 hours, the rest the elevation fields', async () => {
+  const def = nextPass();
+  await def.prepare();
+  const shown = (values) =>
+    def.controls
+      .filter((control) => controlShown(control, values))
+      .map((control) => control.param);
+  const base = defaultsOf(def);
+  const elevation = [
+    'category',
+    'satellite',
+    'minElevationDeg',
+    'visibleOnly',
+    'hours',
+  ];
+  const imaging = ['category', 'satellite', 'show', 'imagingHours'];
+  assert.deepEqual(shown(base), elevation, 'the ISS');
+  for (const satellite of [
+    'Sentinel-2C',
+    'sentinel 2',
+    '40697',
+    'Landsat',
+    'WorldView-3',
+  ])
+    assert.deepEqual(shown({ ...base, satellite }), imaging, satellite);
+  for (const satellite of ['ISS', 'GPS', 'Starlink', 'sen'])
+    assert.deepEqual(shown({ ...base, satellite }), elevation, satellite);
+  assert.deepEqual(shown({ ...base, category: 'imaging' }), imaging);
+  assert.deepEqual(shown({ ...base, satellite: 'Sentinel-2C', show: 'all' }), [
+    'category',
+    'satellite',
+    'show',
+    'minElevationDeg',
+    'visibleOnly',
+    'hours',
+  ]);
+  const scope = { kind: 'aoi', geometry: 'point', positions: [austin] };
+  const sentinel = def.toArgs({ ...base, satellite: 'Sentinel-2C' }, scope);
+  assert.equal(sentinel.show, 'imaging');
+  assert.equal(sentinel.hours, 72);
+  assert.equal(sentinel.radius_km, 0);
+  assert.equal(
+    def.toArgs({ ...base, satellite: 'Sentinel-2C', show: 'all' }, scope).hours,
+    24,
+  );
+  assert.equal(def.toArgs(base, scope).hours, 24, 'the ISS');
+  // The run's settings line leaves out what Setup hides.
+  const words = runSettingsText(def, { ...base, satellite: 'Sentinel-2C' });
+  assert.doesNotMatch(words, /Lowest peak elevation/);
+  assert.match(words, /Can image it/);
+});
+
+const imagingAnswerOf = (passes, more = {}) => ({
+  data: {
+    test: 'imaging',
+    searched: 1,
+    without_sensor_data: 0,
+    radius_km: 0,
+    location: { lat: 16.85, lon: 96.15 },
+    window: {
+      from: '2026-12-09T13:00:00.000Z',
+      to: '2026-12-12T13:00:00.000Z',
+    },
+    capped: false,
+    passes,
+    ...more,
+  },
+});
+
+test('an imaging pass list: each pass with what it can do for the place, its band, and a summary that says it can image it', () => {
+  const def = nextPass();
+  const closest = '2026-12-12T04:13:44.000Z';
+  // A track running north, about 50 km east of the place.
+  const track = Array.from({ length: 15 }, (_, i) => [96.62, 15.85 + i * 0.15]);
+  const row = {
+    satellite: 'SENTINEL-2C',
+    norad: 60989,
+    rise: '2026-12-12T04:13:20.000Z',
+    peak: closest,
+    set: '2026-12-12T04:14:07.000Z',
+    closest,
+    max_elevation_deg: 85.9,
+    rise_direction: 'S',
+    set_direction: 'N',
+    coverage: 'swath',
+    closest_km: 50,
+    off_nadir_deg: 3.6,
+    sun_elevation_deg: 46,
+    side: 'left',
+    sensor: 'Sentinel-2A/B/C',
+    field: { kind: 'swath', inner_km: 0, outer_km: 145, side: null },
+    up_now: false,
+    rises_before_window: false,
+    sets_after_window: false,
+    track,
+  };
+  const out = def.collect(imagingAnswerOf([row]), {
+    params: { ...defaultsOf(def), satellite: 'Sentinel-2C' },
+    scope: { kind: 'aoi', drawn: true },
+  });
+  assert.equal(
+    out.summary,
+    'SENTINEL-2C · 1 pass can image it in the next 72 hours',
+  );
+  const [item] = out.evidence;
+  assert.equal(item.time, closest);
+  assert.deepEqual(item.window, { from: row.rise, to: row.set });
+  assert.deepEqual(item.pass.imaging, {
+    coverage: 'swath',
+    closest,
+    km: 50,
+    offNadir: 3.6,
+    sun: 46,
+    // Daylight by the search's own rule (sun 5° up), so the card needs no
+    // copy of it.
+    daylight: true,
+    sensor: 'Sentinel-2A/B/C',
+    field: { kind: 'swath', inner_km: 0, outer_km: 145, side: null },
+  });
+  assert.equal(item.band.length, 1, 'one swath band');
+  const [ring] = item.band;
+  assert.ok(ring.length >= 4);
+  assert.deepEqual(ring[0], ring.at(-1), 'closed');
+});
+
+test('no imaging pass: the summary says so, and how to list every pass; satellites without sensor data are counted', () => {
+  const def = nextPass();
+  const out = def.collect(
+    imagingAnswerOf([], { searched: 2, without_sensor_data: 1 }),
+    { params: defaultsOf(def), scope: { kind: 'aoi', drawn: true } },
+  );
+  assert.equal(
+    runText(out.summary),
+    'No pass can image it in the next 72 hours',
+  );
+  const notes = out.fallbacks.map(runText);
+  assert.ok(
+    notes.some((note) => /Every pass overhead/.test(note)),
+    notes.join(' | '),
+  );
+  assert.ok(
+    notes.some((note) => /without sensor data/.test(note)),
+    notes.join(' | '),
+  );
 });

@@ -27,6 +27,8 @@ const entries = computed(() => passEntries(props.run));
 const now = useNow(1000, () => entries.value.length > 0);
 // The searched window, `{from, to}` (ISO), from the tool's answer.
 const searched = computed(() => props.run.data?.window ?? { from: null, to: null });
+// Passes judged by what they can image (a satellite with sensor data).
+const imaging = computed(() => props.run.data?.test === 'imaging');
 
 // The pass in the card: a row's pick, else the next not over.
 const picked = ref(null);
@@ -49,7 +51,10 @@ const label = computed(() => {
       n: formatNumber(entries.value.length),
       name: name.value,
     });
-  return cardUp.value ? t('Pass under way · {name}', { name: name.value }) : t('Next pass · {name}', { name: name.value });
+  if (cardUp.value) return t('Pass under way · {name}', { name: name.value });
+  return imaging.value
+    ? t('Next pass that can image it · {name}', { name: name.value })
+    : t('Next pass · {name}', { name: name.value });
 });
 const countdown = computed(() =>
   wholeWindow.value ? t('In view the whole window') : countdownText(now.value, ...span(card.value)),
@@ -69,10 +74,15 @@ const windowLabel = computed(() => {
         count: formatNumber(n),
         time: listedUntil(entries.value.at(-1)?.item.window.from, searched.value.from),
       })
-    : tn(n, 'Next {hours} hours · {count} pass', 'Next {hours} hours · {count} passes', {
-        count: formatNumber(n),
-        hours: formatNumber(hours.value),
-      });
+    : imaging.value
+      ? tn(n, 'Next {hours} hours · {count} pass can image it', 'Next {hours} hours · {count} passes can image it', {
+          count: formatNumber(n),
+          hours: formatNumber(hours.value),
+        })
+      : tn(n, 'Next {hours} hours · {count} pass', 'Next {hours} hours · {count} passes', {
+          count: formatNumber(n),
+          hours: formatNumber(hours.value),
+        });
 });
 const ticks = computed(() => barTicks(entries.value, bounds.value));
 const past = computed(() => {
@@ -89,7 +99,12 @@ const scale = computed(() => {
 });
 const days = computed(() => passDays(entries.value));
 const several = computed(() => new Set(entries.value.map(({ item }) => runText(item.label))).size > 1);
-const peakText = (item) => t('{n}°', { n: formatNumber(Math.round(item.pass.maxDeg)) });
+// A row's figure: how high the pass gets, or, judged by what it can image,
+// how far its ground track passes.
+const peakText = (item) =>
+  item.pass.imaging
+    ? t('{n} km', { n: formatNumber(Math.round(item.pass.imaging.km)) })
+    : t('{n}°', { n: formatNumber(Math.round(item.pass.maxDeg)) });
 
 // A row's click puts its pass in the card and shows its path; a path that
 // already shows stays (showPath on the shown one would hide it).

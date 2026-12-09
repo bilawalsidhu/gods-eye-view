@@ -4955,5 +4955,24 @@
   },
   "{count} passes of {m} satellites in the next {hours} hours": {
     "other": "未来 {hours} 小时内 {m} 颗卫星共 {count} 次过境"
+  },
+  "Images it": "成像时间",
+  "Ground track": "星下点轨迹",
+  "{km} km away · swath reaches {reach} km": "相距 {km} 公里 · 幅宽覆盖 {reach} 公里",
+  "{km} km away · looks {inner}–{outer} km out": "相距 {km} 公里 · 观测 {inner}–{outer} 公里外",
+  "{km} km away · {deg}° off nadir": "相距 {km} 公里 · 偏离天底 {deg}°",
+  "{deg}° · daylight": "{deg}° · 白天",
+  "{deg}° · dark": "{deg}° · 夜间",
+  "Next pass that can image it · {name}": "下一次可拍摄的过境 · {name}",
+  "Next {hours} hours · {count} passes can image it": {
+    "other": "未来 {hours} 小时 · {count} 次过境可拍摄"
+  },
+  "Only passes that can image the place are listed: in its swath or reach, in daylight where the sensor needs it. Show: Every pass overhead lists every pass.": "仅列出可拍摄该地点的过境：在其幅宽或可及范围内，传感器需要时须在白天。显示：“每次上空过境”会列出所有过境。",
+  "{count} matching satellites without sensor data were not searched.": {
+    "other": "{count} 颗匹配但无传感器数据的卫星未被搜索。"
+  },
+  "No pass can image it in the next {hours} hours": "未来 {hours} 小时内没有可拍摄的过境",
+  "{satellite} · {count} passes can image it in the next {hours} hours": {
+    "other": "{satellite} · 未来 {hours} 小时内 {count} 次过境可拍摄"
   }
 }
