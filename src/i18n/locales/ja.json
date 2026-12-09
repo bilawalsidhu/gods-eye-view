@@ -3534,7 +3534,6 @@
   },
   "{name} leaves the map.": "{name} は地図から消えます。",
   "Drawn areas stay.": "描いたエリアは残ります。",
-  "Keep them": "残す",
   "Red": "赤",
   "Reduce physical activity outdoors, especially with symptoms.": "特に症状がある場合は、屋外での身体活動を減らしてください。",
   "Reduce strenuous outdoor activity.": "激しい屋外活動を減らしてください。",
@@ -4939,5 +4938,13 @@
   "Ran": "実行日時",
   "About this run · {n} notes": {
     "other": "この実行について · 注記{n}件"
-  }
+  },
+  "{n} runs": {
+    "other": "実行{n}件"
+  },
+  "Remove {n} runs?": {
+    "other": "実行{n}件を削除しますか？"
+  },
+  "{count} of {total} selected": "{total}件中{count}件を選択",
+  "Select {name}": "{name}を選択"
 }

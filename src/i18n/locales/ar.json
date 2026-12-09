@@ -4059,7 +4059,6 @@
   },
   "{name} leaves the map.": "يغادر {name} الخريطة.",
   "Drawn areas stay.": "تبقى المناطق المرسومة.",
-  "Keep them": "الإبقاء عليها",
   "Red": "أحمر",
   "Reduce physical activity outdoors, especially with symptoms.": "قلّل النشاط البدني في الخارج، خاصة عند ظهور أعراض.",
   "Reduce strenuous outdoor activity.": "خفّف النشاط المجهد في الخارج.",
@@ -5499,5 +5498,23 @@
     "few": "حول هذا التشغيل · {n} ملاحظات",
     "many": "حول هذا التشغيل · {n} ملاحظة",
     "other": "حول هذا التشغيل · {n} ملاحظة"
-  }
+  },
+  "{n} runs": {
+    "zero": "{n} تشغيل",
+    "one": "تشغيل واحد ({n})",
+    "two": "تشغيلان ({n})",
+    "few": "{n} تشغيلات",
+    "many": "{n} تشغيلًا",
+    "other": "{n} تشغيل"
+  },
+  "Remove {n} runs?": {
+    "zero": "إزالة {n} تشغيل؟",
+    "one": "إزالة تشغيل واحد ({n})؟",
+    "two": "إزالة تشغيلين ({n})؟",
+    "few": "إزالة {n} تشغيلات؟",
+    "many": "إزالة {n} تشغيلًا؟",
+    "other": "إزالة {n} تشغيل؟"
+  },
+  "{count} of {total} selected": "تم تحديد {count} من {total}",
+  "Select {name}": "تحديد {name}"
 }

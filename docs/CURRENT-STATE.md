@@ -960,8 +960,11 @@ start from a moving item: an aircraft, a ship or a satellite), and one
 already running cannot start again. A started run shows in Context ▸ Runs in
 place of Setup: a tab that shows while the session has runs. The tab names
 the list, so the list card's own head is for screen readers only
-(`hideHead`), and the list has Clear all, which asks first ("Remove all N runs?", which runs leave
-the map, and that drawn areas stay). Each row reads the run's name (its
+(`hideHead`). A count row under it ("2 runs") has Remove, the kit action
+button in Areas' place for Select: it puts a tick box where each row's
+status tick was (a row click ticks it) and offers Remove, Remove all and
+Cancel. Either removal asks first ("Remove 1 run?" or "Remove all N runs?",
+which runs leave the map, and that drawn areas stay). Each row reads the run's name (its
 place and workflow, "Area 3 · Satellite passes", or the name given with
 Rename) over one line: a passes run's next pass counting down, a refused
 run's reason, else when it ran. A row opens the run and frames the camera as

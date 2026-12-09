@@ -2,7 +2,9 @@
 // Context ▸ Runs: a workflow's Setup while TOOLS has one open, else the
 // session's analysis runs, newest first, and one run's detail
 // (src/workflows/runs.js). The tab names the list, so the card's own head
-// is for screen readers only, and Clear all asks first. Each row reads the run's name and one line about it: a passes
+// is for screen readers only. A count row under it has Remove, as Areas'
+// Select: tick boxes on the rows, then Remove the ticked runs or Remove
+// all, each asked first. Each row reads the run's name and one line about it: a passes
 // run's next pass, a refused run's reason, else when it ran. A row opens
 // the run and frames the camera as its workflow says.
 import { computed, ref, watch } from 'vue';
@@ -14,6 +16,7 @@ import { countdownText } from '../../contextTime.js';
 import { useNow } from '../../useNow.js';
 import ContextListCard from '../../kit/ContextListCard.vue';
 import UiButton from '../../kit/UiButton.vue';
+import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import RunDetail from './RunDetail.vue';
 import RunSetup from './RunSetup.vue';
@@ -47,22 +50,46 @@ function lineOf(run) {
   return formatRunTime(new Date(run.createdAt).toISOString());
 }
 
-// Clear all asks first: how many go, and what leaves the map with them.
-const confirming = ref(false);
+// Remove: a tick box on every row (a row click ticks it), then Remove the
+// ticked runs or Remove all. Either asks first: how many go, and what leaves
+// the map with them. A ticked run that is gone leaves the count.
+const removing = ref(false);
+const ticked = ref(new Set());
+const asking = ref(null); // 'ticked' | 'all'
+const tickedIds = computed(() => runs.value.map((run) => run.runId).filter((id) => ticked.value.has(id)));
+function startRemoving() {
+  removing.value = true;
+  ticked.value = new Set();
+  asking.value = null;
+}
+function stopRemoving() {
+  removing.value = false;
+  ticked.value = new Set();
+  asking.value = null;
+}
+function setTick(runId, on) {
+  const next = new Set(ticked.value);
+  if (on) next.add(runId);
+  else next.delete(runId);
+  ticked.value = next;
+}
 watch(
   () => runs.value.length,
   (count) => {
-    if (!count) confirming.value = false;
+    if (!count) stopRemoving();
   },
 );
-const leavingMap = computed(() => [
-  ...new Set(
-    runs.value.filter((run) => run.liveOn).map((run) => translateKnown(run.title)),
-  ),
-]);
-function removeAll() {
-  store.clearAll();
-  confirming.value = false;
+const going = computed(() => (asking.value === 'all' ? runs.value : runs.value.filter((run) => ticked.value.has(run.runId))));
+const leavingMap = computed(() => [...new Set(going.value.filter((run) => run.liveOn).map((run) => translateKnown(run.title)))]);
+const askText = computed(() =>
+  asking.value === 'all'
+    ? tn(runs.value.length, 'Remove the run?', 'Remove all {n} runs?', { n: formatNumber(runs.value.length) })
+    : tn(going.value.length, 'Remove {n} run?', 'Remove {n} runs?', { n: formatNumber(going.value.length) }),
+);
+function confirmRemove() {
+  if (asking.value === 'all') store.clearAll();
+  else for (const run of going.value) store.clear(run.runId);
+  stopRemoving();
 }
 </script>
 
@@ -80,6 +107,7 @@ function removeAll() {
     :tone-text="toneText"
     :items="runs"
     :item-key="(run) => run.runId"
+    :row-button="false"
     :selected="selectedRunId"
     :back-title="t('All runs')"
     @select="(run) => store.openRun(run.runId)"
@@ -87,28 +115,39 @@ function removeAll() {
   >
     <template #filter>
       <div v-if="runs.length" class="workflow-runs__tools">
-        <UiButton v-if="!confirming" variant="action" tone="danger" class="workflow-runs__clear" data-runs-action="clear-all" @click="confirming = true">{{ t('Clear all') }}</UiButton>
-        <div v-else class="workflow-runs__confirm" role="alertdialog" data-runs-confirm :aria-label="t('Clear all')">
-          <p class="workflow-runs__confirm-ask">{{ tn(runs.length, 'Remove the run?', 'Remove all {n} runs?', { n: formatNumber(runs.length) }) }}</p>
-          <p class="workflow-runs__confirm-note">
-            <template v-for="name in leavingMap" :key="name">{{ t('{name} leaves the map.', { name }) }} </template>{{ t('Drawn areas stay.') }}
-          </p>
-          <div class="workflow-runs__confirm-actions">
-            <UiButton variant="action" tone="danger" data-runs-action="remove-all" @click="removeAll">{{ t('Remove all') }}</UiButton>
-            <UiButton variant="action" data-runs-action="keep" @click="confirming = false">{{ t('Keep them') }}</UiButton>
-          </div>
+        <div v-if="!removing" class="workflow-runs__summary">
+          <span data-runs-summary>{{ tn(runs.length, '{n} run', '{n} runs', { n: formatNumber(runs.length) }) }}</span>
+          <UiButton variant="action" data-runs-action="remove" @click="startRemoving">{{ t('Remove') }}</UiButton>
+        </div>
+        <div v-else class="workflow-runs__summary workflow-runs__selecting" data-runs-selecting>
+          <span class="workflow-runs__selected" data-runs-selected>{{ t('{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(runs.length) }) }}</span>
+          <template v-if="!asking">
+            <UiButton variant="action" tone="danger" data-runs-action="remove-ticked" :disabled="!tickedIds.length" @click="asking = 'ticked'">{{ t('Remove') }}</UiButton>
+            <UiButton variant="action" tone="danger" data-runs-action="remove-all" @click="asking = 'all'">{{ t('Remove all') }}</UiButton>
+            <UiButton variant="action" data-runs-action="cancel" @click="stopRemoving">{{ t('Cancel') }}</UiButton>
+          </template>
+        </div>
+        <div v-if="removing && asking" class="workflow-runs__confirm" role="alertdialog" data-runs-confirm :aria-label="t('Remove')">
+          <span class="workflow-runs__ask" data-runs-ask>{{ askText }} <template v-for="name in leavingMap" :key="name">{{ t('{name} leaves the map.', { name }) }} </template>{{ t('Drawn areas stay.') }}</span>
+          <UiButton variant="action" tone="danger" data-runs-action="confirm-remove" @click="confirmRemove">{{ t('Remove') }}</UiButton>
+          <UiButton variant="action" data-runs-action="keep" @click="asking = null">{{ t('Cancel') }}</UiButton>
         </div>
       </div>
     </template>
-    <template #row="{ item }">
-      <UiIcon class="workflow-runs__status" :name="statusIcon(item.status)" :size="16" />
-      <span class="workflow-runs__text">
-        <span class="workflow-runs__name">
-          <span class="nearby-lists__name" :title="runText(runStatusText(item))">{{ runName(item) }}</span>
-          <span v-if="item.liveOn" class="workflow-runs__live" data-run-live>{{ t('Live') }}</span>
-        </span>
-        <span class="nearby-lists__meta workflow-runs__line" data-run-line :data-status="item.status">{{ lineOf(item) }}</span>
-      </span>
+    <template #row="{ item, select }">
+      <div class="workflow-runs__row">
+        <UiCheckbox v-if="removing" class="workflow-runs__tick" :model-value="ticked.has(item.runId)" :input-attrs="{ 'data-run-tick': item.runId, 'aria-label': t('Select {name}', { name: runName(item) }) }" @update:model-value="(on) => setTick(item.runId, on)" />
+        <UiButton class="workflow-runs__open" data-run-open data-list-primary @click="removing ? setTick(item.runId, !ticked.has(item.runId)) : select()">
+          <UiIcon v-if="!removing" class="workflow-runs__status" :name="statusIcon(item.status)" :size="16" />
+          <span class="workflow-runs__text">
+            <span class="workflow-runs__name">
+              <span class="nearby-lists__name" :title="runText(runStatusText(item))">{{ runName(item) }}</span>
+              <span v-if="item.liveOn" class="workflow-runs__live" data-run-live>{{ t('Live') }}</span>
+            </span>
+            <span class="nearby-lists__meta workflow-runs__line" data-run-line :data-status="item.status">{{ lineOf(item) }}</span>
+          </span>
+        </UiButton>
+      </div>
     </template>
     <template #detail="{ item, close }"><RunDetail v-if="item" :run="item" @close="close" /></template>
     <template #empty>{{ t('No runs yet.') }}</template>

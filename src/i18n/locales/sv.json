@@ -3639,7 +3639,6 @@
   },
   "{name} leaves the map.": "{name} försvinner från kartan.",
   "Drawn areas stay.": "Ritade områden blir kvar.",
-  "Keep them": "Behåll dem",
   "Red": "Röd",
   "Reduce physical activity outdoors, especially with symptoms.": "Minska fysisk aktivitet utomhus, särskilt vid symtom.",
   "Reduce strenuous outdoor activity.": "Minska ansträngande utomhusaktivitet.",
@@ -5051,5 +5050,15 @@
   "About this run · {n} notes": {
     "one": "Om den här körningen · {n} anteckning",
     "other": "Om den här körningen · {n} anteckningar"
-  }
+  },
+  "{n} runs": {
+    "one": "{n} körning",
+    "other": "{n} körningar"
+  },
+  "Remove {n} runs?": {
+    "one": "Ta bort {n} körning?",
+    "other": "Ta bort {n} körningar?"
+  },
+  "{count} of {total} selected": "{count} av {total} valda",
+  "Select {name}": "Välj {name}"
 }

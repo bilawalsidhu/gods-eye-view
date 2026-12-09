@@ -3534,7 +3534,6 @@
   },
   "{name} leaves the map.": "{name} 将从地图上移除。",
   "Drawn areas stay.": "绘制的区域会保留。",
-  "Keep them": "保留",
   "Red": "红色",
   "Reduce physical activity outdoors, especially with symptoms.": "减少户外体力活动，尤其是在出现症状时。",
   "Reduce strenuous outdoor activity.": "减少剧烈户外活动。",
@@ -4939,5 +4938,13 @@
   "Ran": "运行于",
   "About this run · {n} notes": {
     "other": "关于此次运行 · {n} 条说明"
-  }
+  },
+  "{n} runs": {
+    "other": "{n} 次运行"
+  },
+  "Remove {n} runs?": {
+    "other": "移除 {n} 次运行？"
+  },
+  "{count} of {total} selected": "已选择 {count}/{total}",
+  "Select {name}": "选择 {name}"
 }

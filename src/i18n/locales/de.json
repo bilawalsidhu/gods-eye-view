@@ -3639,7 +3639,6 @@
   },
   "{name} leaves the map.": "{name} verschwindet von der Karte.",
   "Drawn areas stay.": "Gezeichnete Gebiete bleiben.",
-  "Keep them": "Behalten",
   "Red": "Rot",
   "Reduce physical activity outdoors, especially with symptoms.": "Verringern Sie körperliche Aktivität im Freien, insbesondere bei Symptomen.",
   "Reduce strenuous outdoor activity.": "Verringern Sie anstrengende Aktivitäten im Freien.",
@@ -5051,5 +5050,15 @@
   "About this run · {n} notes": {
     "one": "Über diesen Lauf · {n} Hinweis",
     "other": "Über diesen Lauf · {n} Hinweise"
-  }
+  },
+  "{n} runs": {
+    "one": "{n} Lauf",
+    "other": "{n} Läufe"
+  },
+  "Remove {n} runs?": {
+    "one": "{n} Lauf entfernen?",
+    "other": "{n} Läufe entfernen?"
+  },
+  "{count} of {total} selected": "{count} von {total} ausgewählt",
+  "Select {name}": "{name} auswählen"
 }

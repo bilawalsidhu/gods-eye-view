@@ -1496,7 +1496,8 @@
 
 /* Keep list rows distinct from actions, filters and paging controls. */
 .nearby-lists .nearby-lists__layer li > button,
-.view-context__block-rows li > button {
+.view-context__block-rows li > button,
+.workflow-runs .workflow-runs__open {
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -1517,6 +1518,8 @@
 
 .nearby-lists .nearby-lists__layer li > button:hover,
 .nearby-lists .nearby-lists__layer li > button:focus-visible,
+.workflow-runs .workflow-runs__open:hover,
+.workflow-runs .workflow-runs__open:focus-visible,
 .view-context__block-rows li > button:hover,
 .view-context__block-rows li > button:focus-visible {
   background: rgba(255, 255, 255, 0.06);
@@ -1781,7 +1784,32 @@
   font-weight: 600;
 }
 
-/* The list: each row's name over one line about it, and Clear all. */
+/* The list: each row's name over one line about it; above them a count row
+   with Remove, in the Areas tab's look (its count row, select row and
+   question: 9px mono capitals, kit action buttons sharing the width). In
+   Remove mode a tick box stands where the status tick was. */
+.workflow-runs__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.workflow-runs__open {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workflow-runs__tick {
+  flex: none;
+  justify-content: center;
+  width: 1.4rem;
+  min-height: 1.4rem;
+}
+.workflow-runs__tick .ui-checkbox__input {
+  accent-color: #36dcff;
+}
+body.mobile-shell .workflow-runs__tick {
+  width: 44px;
+  min-height: 44px;
+}
 .workflow-runs__text {
   display: flex;
   flex: 1;
@@ -1800,38 +1828,44 @@
 }
 .workflow-runs__tools {
   display: flex;
-  justify-content: flex-end;
-  padding: 2px 6px 6px;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0.6rem 0 0.2rem;
+}
+.workflow-runs__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(225, 236, 242, 0.72);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.workflow-runs__summary > [data-runs-summary] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workflow-runs__selecting,
+.workflow-runs__confirm {
+  flex-wrap: wrap;
+}
+.workflow-runs__selected,
+.workflow-runs__ask {
+  flex: 1 1 100%;
 }
 .workflow-runs__confirm {
   display: flex;
-  flex: 1;
-  flex-direction: column;
+  align-items: center;
   gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid rgba(255, 114, 114, 0.45);
-  border-radius: 7px;
-  background: rgba(255, 88, 88, 0.06);
-  font-size: 0.7rem;
 }
-.workflow-runs__confirm p {
-  margin: 0;
+.workflow-runs__ask {
+  color: var(--text-primary);
+  font-size: 0.68rem;
 }
-.workflow-runs__confirm-ask {
-  font-weight: 500;
-}
-.workflow-runs__confirm-note {
-  color: rgba(199, 214, 222, 0.7);
-}
-.workflow-runs__confirm-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 2px;
-}
-.workflow-runs__confirm-actions [data-runs-action='remove-all']:not(:hover) {
-  color: #ff9a9a;
-  border-color: rgba(255, 114, 114, 0.45);
+:is(.workflow-runs__selecting, .workflow-runs__confirm) > .ui-button--action {
+  flex: 1 1 0;
+  justify-content: center;
 }
 
 .run-detail__item-actions .ui-button--action {

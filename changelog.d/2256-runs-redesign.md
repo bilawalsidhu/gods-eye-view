@@ -1,8 +1,9 @@
 - Context ▸ Runs is easier to read and use. Each run has a name, its place
   and workflow ("Area 3 · Satellite passes"), which Rename can change and
   which follows its drawn shape's new name, and one line under it: the next
-  pass counting down, why it was refused, or when it ran. The list folds,
-  Clear all asks first, and opening a run frames the camera for it (the
+  pass counting down, why it was refused, or when it ran. Remove puts a
+  tick box on every run, to remove the ticked ones or all of them after a
+  question, as the Areas tab does, and opening a run frames the camera for it (the
   area, the district around cameras, the orbit for passes). A run shows
   Run again on its own row, then Edit, Hide and Remove, with words
   instead of a lone ×, and a passes run shows its next pass on top. Edit

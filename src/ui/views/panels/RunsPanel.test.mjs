@@ -1,5 +1,6 @@
 // src/ui/views/panels/RunsPanel.test.mjs — Context ▸ Runs as redesigned:
-// the list folds and has Clear all (which asks first), each row reads the
+// the list counts its runs and has Remove (tick boxes, then Remove or
+// Remove all, each of which asks first), each row reads the
 // run's name and one line about it, a row opens the run and frames it; one
 // run has "‹ All runs", Rename, Run again on its own row with Edit, Hide on
 // map and Remove below, its settings in words, and a passes run's next pass.
@@ -131,27 +132,77 @@ test('the Runs tab names itself once: no second Runs head over the list, and no 
   assert.equal($$('.workflow-runs [data-list-key]').length, 2, 'the rows show');
 });
 
-test('Clear all asks before it removes every run', async (t) => {
+test('the list counts its runs and has Remove, a kit action button as Areas’ Select', async (t) => {
+  await twoRuns(t);
+  assert.equal(text($('[data-runs-summary]')), '2 runs');
+  const remove = $('[data-runs-action="remove"]');
+  assert.equal(text(remove), 'Remove');
+  assert.equal(remove.classList.contains('ui-button--action'), true, 'the kit action button');
+  assert.equal(remove.classList.contains('ui-button--danger'), false, 'it removes nothing yet');
+  assert.equal(Boolean($('[data-runs-action="clear-all"]')), false, 'no Clear all');
+});
+
+test('Remove: each row gets a tick box, a row click ticks it, and Remove asks before it removes the ticked runs', async (t) => {
   const h = await twoRuns(t);
-  $('[data-runs-action="clear-all"]').click();
+  $('[data-runs-action="remove"]').click();
   await nextTick();
-  const ask = $('[data-runs-confirm]');
-  assert.match(text(ask), /Remove all 2 runs\?/);
-  assert.match(text(ask), /Drawn areas stay\./);
+  assert.equal(text($('[data-runs-selected]')), '0 of 2 selected');
+  assert.equal($$('[data-run-tick]').length, 2, 'a tick box on every row');
+  assert.equal($$('.workflow-runs__status').length, 0, 'in place of the status ticks');
+  const actions = $$('[data-runs-selecting] .ui-button--action').map(text);
+  assert.deepEqual(actions, ['Remove', 'Remove all', 'Cancel']);
+  assert.equal($('[data-runs-action="remove-ticked"]').disabled, true, 'nothing ticked yet');
+
+  $(`[data-list-key="${h.passRun.runId}"] [data-run-open]`).click();
+  await nextTick();
+  assert.equal(h.store.selectedRunId, null, 'a row click ticks, it does not open');
+  assert.deepEqual(h.framed, []);
+  assert.equal($(`[data-list-key="${h.passRun.runId}"] [data-run-tick]`).checked, true);
+  assert.equal(text($('[data-runs-selected]')), '1 of 2 selected');
+
+  $('[data-runs-action="remove-ticked"]').click();
+  await nextTick();
+  assert.match(text($('[data-runs-ask]')), /^Remove 1 run\?/);
+  assert.match(text($('[data-runs-ask]')), /Drawn areas stay\./);
+  assert.equal(Boolean($('[data-runs-action="remove-all"]')), false, 'the question replaces the three buttons');
   $('[data-runs-action="keep"]').click();
   await nextTick();
-  assert.equal(Boolean($('[data-runs-confirm]')), false);
+  assert.equal(Boolean($('[data-runs-ask]')), false);
   assert.equal(h.store.runs.length, 2);
-  $('[data-runs-action="clear-all"]').click();
+
+  $('[data-runs-action="remove-ticked"]').click();
+  await nextTick();
+  $('[data-runs-action="confirm-remove"]').click();
+  await nextTick();
+  assert.deepEqual(h.store.runs.map((run) => run.runId), [h.imagery.runId]);
+  assert.equal(Boolean($('[data-runs-selecting]')), false, 'Remove mode ends');
+  assert.equal(text($('[data-runs-summary]')), '1 run');
+});
+
+test('Remove all asks before it removes every run; Cancel leaves Remove mode', async (t) => {
+  const h = await twoRuns(t);
+  $('[data-runs-action="remove"]').click();
+  await nextTick();
+  $('[data-runs-action="cancel"]').click();
+  await nextTick();
+  assert.equal(Boolean($('[data-runs-selecting]')), false);
+  assert.equal($$('[data-run-tick]').length, 0);
+  assert.equal($$('.workflow-runs__status').length, 2, 'the status ticks are back');
+
+  $('[data-runs-action="remove"]').click();
   await nextTick();
   $('[data-runs-action="remove-all"]').click();
+  await nextTick();
+  assert.match(text($('[data-runs-ask]')), /^Remove all 2 runs\?/);
+  assert.match(text($('[data-runs-ask]')), /Drawn areas stay\./);
+  $('[data-runs-action="confirm-remove"]').click();
   await nextTick();
   assert.equal(h.store.runs.length, 0);
 });
 
 test('a row opens its run and frames the camera; “‹ All runs” goes back, and no lone × shows', async (t) => {
   const h = await twoRuns(t);
-  $(`[data-list-key="${h.passRun.runId}"]`).click();
+  $(`[data-list-key="${h.passRun.runId}"] [data-run-open]`).click();
   await nextTick();
   assert.equal(h.store.selectedRunId, h.passRun.runId);
   assert.deepEqual(h.framed, [h.passRun.runId]);

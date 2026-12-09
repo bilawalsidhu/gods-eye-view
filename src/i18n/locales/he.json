@@ -3744,7 +3744,6 @@
   },
   "{name} leaves the map.": "{name} יורד מהמפה.",
   "Drawn areas stay.": "האזורים המצוירים נשארים.",
-  "Keep them": "להשאיר אותן",
   "Red": "אדום",
   "Reduce physical activity outdoors, especially with symptoms.": "יש להפחית פעילות גופנית בחוץ, במיוחד כשיש תסמינים.",
   "Reduce strenuous outdoor activity.": "יש להפחית פעילות מאומצת בחוץ.",
@@ -5163,5 +5162,17 @@
     "one": "על ההרצה הזו · הערה {n}",
     "two": "על ההרצה הזו · {n} הערות",
     "other": "על ההרצה הזו · {n} הערות"
-  }
+  },
+  "{n} runs": {
+    "one": "הרצה {n}",
+    "two": "{n} הרצות",
+    "other": "{n} הרצות"
+  },
+  "Remove {n} runs?": {
+    "one": "להסיר הרצה {n}?",
+    "two": "להסיר {n} הרצות?",
+    "other": "להסיר {n} הרצות?"
+  },
+  "{count} of {total} selected": "{count} מתוך {total} נבחרו",
+  "Select {name}": "בחירת {name}"
 }

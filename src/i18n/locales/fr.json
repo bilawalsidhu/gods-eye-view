@@ -3744,7 +3744,6 @@
   },
   "{name} leaves the map.": "{name} quitte la carte.",
   "Drawn areas stay.": "Les zones dessinées restent.",
-  "Keep them": "Les garder",
   "Red": "Rouge",
   "Reduce physical activity outdoors, especially with symptoms.": "Réduisez l’activité physique en plein air, surtout en cas de symptômes.",
   "Reduce strenuous outdoor activity.": "Réduisez les activités intenses en plein air.",
@@ -5163,5 +5162,17 @@
     "one": "À propos de cette exécution · {n} note",
     "many": "À propos de cette exécution · {n} de notes",
     "other": "À propos de cette exécution · {n} notes"
-  }
+  },
+  "{n} runs": {
+    "one": "{n} exécution",
+    "many": "{n} d’exécutions",
+    "other": "{n} exécutions"
+  },
+  "Remove {n} runs?": {
+    "one": "Retirer {n} exécution ?",
+    "many": "Retirer {n} d’exécutions ?",
+    "other": "Retirer {n} exécutions ?"
+  },
+  "{count} of {total} selected": "{count} sur {total} sélectionnées",
+  "Select {name}": "Sélectionner {name}"
 }
