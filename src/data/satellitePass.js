@@ -233,6 +233,12 @@ export function findNextSatellitePass({
   const horizonMs = fromMs + horizonHours * 3600_000;
   const coarseMs = coarseStepSec * 1000;
   const fineMs = Math.max(1000, (fineStepSec || 5) * 1000);
+  // A slow orbit (navigation satellites and higher, under 6 a day) crosses
+  // the sky for hours: its pass is walked at 30 s. Rise and set are still
+  // bisected; the peak's fit is as close at that step.
+  const revsPerDay = ((satrec.no ?? 0) * 1440) / (2 * Math.PI);
+  const transitMs =
+    revsPerDay > 0 && revsPerDay < 6 ? Math.max(fineMs, 30_000) : fineMs;
 
   let searchCursor = fromMs;
 
@@ -286,7 +292,7 @@ export function findNextSatellitePass({
     let elevPrevSample = null;
     let peakLeftElev = null;
     let peakRightElev = null;
-    let peakStepMs = fineMs;
+    let peakStepMs = transitMs;
 
     // Visibility at an instant inside [riseMs, setMs], so no elevation gate
     const checkVisibility = (tMs) => {
@@ -303,18 +309,11 @@ export function findNextSatellitePass({
     // Check visibility at rise
     checkVisibility(riseMs);
 
-    // Transit forward in fine steps
+    // Transit forward in fine steps. Visibility is left to hasVisibleInterval
+    // below, which samples the pass once and resolves each crossing.
     while (tCurr <= horizonMs) {
       const look = lookAnglesAt(satrec, tCurr, latDeg, lonDeg);
       const elev = look ? look.elevDeg : -90;
-
-      if (look) {
-        const sunlit = isSatelliteSunlit(look.satECI, tCurr);
-        const dark = isObserverDark(latDeg, lonDeg, tCurr, maxSunElevDeg);
-        if (sunlit && dark && elev >= minElevDeg) {
-          hasVisibleSegment = true;
-        }
-      }
 
       if (elev < minElevDeg && tCurr > riseMs) {
         if (peakRightElev == null && tCurr > maxElevMs) {
@@ -346,7 +345,12 @@ export function findNextSatellitePass({
 
       elevPrevSample = elev;
       tStepPrev = tCurr;
-      tCurr += fineMs;
+      // The last step lands on the window end: a pass still climbing there
+      // peaks at the end, not up to a step before it.
+      tCurr =
+        tCurr < horizonMs
+          ? Math.min(horizonMs, tCurr + transitMs)
+          : tCurr + transitMs;
     }
 
     if (setMs == null) {
