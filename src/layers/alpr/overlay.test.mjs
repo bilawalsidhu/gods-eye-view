@@ -23,7 +23,11 @@ import { MAX_CANVAS_FRUSTUMS, REMEMBERED_SURFACE_ANSWERS } from './policy.js';
 const only = (viewer, port) => (host) =>
   host === viewer ? { port, dispose() {} } : null;
 
-function harness(t, count = 2, { floor = null, bound = true } = {}) {
+function harness(
+  t,
+  count = 2,
+  { floor = null, bound = true, atlas = null } = {},
+) {
   const previousImage = globalThis.Image;
   const project = Cesium.SceneTransforms.worldToWindowCoordinates;
   globalThis.Image = class {
@@ -39,8 +43,10 @@ function harness(t, count = 2, { floor = null, bound = true } = {}) {
   }));
   let floorAt = typeof floor === 'function' ? floor : () => floor;
   const drawPort = fakeDrawPort();
-  const markers = createAlprMarkerSet();
-  markers.attach(drawPort.icons({ id: 'alpr-cameras:test:markers' }));
+  const markers = createAlprMarkerSet({ atlas });
+  markers.attach(drawPort.icons({ id: 'alpr-cameras:test:markers' }), {
+    gpuLod: Boolean(atlas),
+  });
   const iconSet = drawPort.set('alpr-cameras:test:markers');
   const build = () => {
     for (const record of records)
@@ -130,6 +136,8 @@ function harness(t, count = 2, { floor = null, bound = true } = {}) {
     moveTo() {},
     lineTo() {},
     closePath() {},
+    translate() {},
+    rotate() {},
     stroke() {},
     fill() {
       draw.push('wedge');
@@ -954,4 +962,64 @@ test('the street overlay paints in the z4 surface lane, under camera thumbnails 
   assert.equal(registrations[0].laneId, 'surface-marker');
   assert.equal(registrations[0].options.target, 'surface');
   overlay.destroy();
+});
+
+test('a canvas-owned marker keeps the sprite it wore while the street badge loads cold', (t) => {
+  const h = harness(t, 3, {
+    floor: 150,
+    atlas: { accent: '#ff5f87', selectedAccent: '#ff6474' },
+  });
+  // Images that load when the test says so, as a cold SVG data URL does a
+  // frame or two after it is first asked for.
+  const loading = [];
+  globalThis.Image = class {
+    complete = false;
+    naturalWidth = 0;
+    set src(url) {
+      this.url = url;
+      loading.push(this);
+    }
+    get src() {
+      return this.url;
+    }
+  };
+  const load = () => {
+    for (const image of loading.splice(0))
+      Object.assign(image, { complete: true, naturalWidth: 96 });
+  };
+  const owned = () =>
+    [...h.markers.values()].filter(
+      (carrier) => alprMarkers.read(carrier)?.canvasOwned,
+    ).length;
+  const glyphs = () => h.draw.filter((value) => value !== 'wedge');
+  h.overlay.sync(h.records);
+  // The flat glow head, cold: the icons keep the markers until it loads.
+  h.paint();
+  assert.equal(owned(), 0, 'nothing to paint yet: the icons draw them');
+  load();
+  h.paint();
+  assert.equal(owned(), 3, 'the canvas draws them once its sprite loaded');
+  const glow = glyphs().at(-1);
+  assert.equal(glyphs().length, 3);
+
+  // The view reaches the street tier: the badge has never been drawn.
+  h.draw.length = 0;
+  h.markers.setAtlasView(0, true);
+  h.paint();
+  assert.equal(loading.length, 1, 'the badge is still loading');
+  assert.equal(owned(), 3, 'no marker is handed back for the frames it takes');
+  assert.deepEqual(
+    glyphs(),
+    [glow, glow, glow],
+    'each keeps the sprite it wore',
+  );
+  for (const record of h.records)
+    assert.equal(h.icon(record.id).show, true, 'and stays a pick target');
+
+  h.draw.length = 0;
+  load();
+  h.paint();
+  assert.equal(owned(), 3);
+  assert.equal(glyphs().length, 3);
+  assert.notEqual(glyphs()[0], glow, 'the badge once it has loaded');
 });

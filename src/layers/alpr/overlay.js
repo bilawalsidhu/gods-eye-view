@@ -241,6 +241,30 @@ export function createAlprOverlay({
     }
     return image.complete && image.naturalWidth ? image : null;
   }
+  /**
+   * The atlas sprite last painted with its image loaded, plain and selected:
+   * what a marker the canvas already draws keeps wearing while the sprite
+   * its view asks for next is still loading.
+   */
+  const paintedAtlas = [null, null];
+  /**
+   * The atlas sprite and loaded image a marker paints: the view's own once
+   * its image has loaded; until then, for a marker the canvas already owns,
+   * the one painted last, so a cold sprite (the street badge on the first
+   * descent) never hands the marker back to its icon for the frames its
+   * image takes to load. Null when there is nothing loaded to paint.
+   */
+  function atlasPaint(sprite, selected, owned) {
+    const image = atlasImage(sprite);
+    const kind = selected ? 1 : 0;
+    if (image) {
+      const painted = (paintedAtlas[kind] ??= {});
+      painted.sprite = sprite;
+      painted.image = image;
+      return painted;
+    }
+    return owned ? (paintedAtlas[kind] ?? paintedAtlas[0]) : null;
+  }
 
   const markers = state.markers;
 
@@ -825,8 +849,16 @@ export function createAlprOverlay({
       const selected = record.id === state.selectedId;
       // The atlas sprite the GPU icon draws in this view, so the handoff to
       // the canvas changes nothing on screen.
-      const sprite = markers.atlasSprite(selected);
-      const image = sprite ? atlasImage(sprite) : images[selected ? 1 : 0];
+      const wanted = markers.atlasSprite(selected);
+      const atlas = wanted
+        ? atlasPaint(
+            wanted,
+            selected,
+            Boolean(alprMarkers.read(carrier)?.canvasOwned),
+          )
+        : null;
+      const sprite = atlas?.sprite ?? wanted;
+      const image = wanted ? atlas?.image : images[selected ? 1 : 0];
       if (
         !image?.complete ||
         !image.naturalWidth ||
@@ -1118,6 +1150,7 @@ export function createAlprOverlay({
       }
       images = [];
       atlasImages.clear();
+      paintedAtlas[0] = paintedAtlas[1] = null;
     },
   };
 }

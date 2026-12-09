@@ -568,6 +568,112 @@ export function createGpuIcons({
     let columnIds = null;
     // Written in full on the first write.
     let fresh = true;
+    // Rows still drawing the image they drew while a newer one loads, by id:
+    // the looks asked for since (`{far, near, switchPx, width, height,
+    // turn}`), oldest first. A row never blanks for the frames an image takes to
+    // decode and pack, and a row stepping through a ladder of images (a stem
+    // easing through its baked lengths) follows it as each one packs.
+    const held = new Map();
+    const HELD_LOOKS_KEPT = 16;
+    let stopHeld = null;
+    /** Whether a slot's image is still loading: neither packed nor failed. */
+    const pendingSlot = (slot) =>
+      slot >= 0 && !iconAtlas.ready(slot) && !iconAtlas.failed(slot);
+    const pendingLook = (look) =>
+      pendingSlot(look.far) || pendingSlot(look.near);
+
+    /**
+     * How an item's image is turned: along its course, or by its rotation
+     * about the screen or its axis (its up along the axis, as a billboard's;
+     * one of zero length stands upright).
+     */
+    function turnOf(item) {
+      const {
+        x = 0,
+        y = 0,
+        z = 0,
+      } = (item.rotationMode === 'axis' && item.alignedAxis) || {};
+      const length = Math.hypot(x, y, z);
+      return {
+        course: item.rotationMode === 'course',
+        rotation:
+          item.rotationMode === 'screen' || item.rotationMode === 'axis'
+            ? (item.rotation ?? 0)
+            : 0,
+        x: length > 0 ? x / length : 0,
+        y: length > 0 ? y / length : 0,
+        z: length > 0 ? z / length : 0,
+      };
+    }
+
+    /** Turn `row`'s image as `turn` says (`turnOf`). */
+    function writeTurn(row, turn) {
+      set.setFlag(row, ICON_ROTATES, turn.course);
+      set.setRotation(row, turn.rotation);
+      set.setAxis(row, turn.x, turn.y, turn.z);
+    }
+
+    /** Draw `row` from `look`'s images, at its size and turned its way. */
+    function writeImage(row, look) {
+      set.setImage(row, look.far, look.near);
+      set.setImageSwitch(row, look.switchPx);
+      set.setSize(row, look.width, look.height);
+      writeTurn(row, look.turn);
+    }
+
+    /**
+     * Write a row's image, size and turn, unless the image is still loading
+     * and the row draws one that is packed: then it keeps that one, at its
+     * size and turned its way, until the new one packs (`releaseHeld`).
+     */
+    function writeImageOrHold(row, id, look, added) {
+      const drawn = added ? -1 : set.imageFar(row);
+      if (
+        pendingLook(look) &&
+        drawn >= 0 &&
+        iconAtlas.ready(drawn) &&
+        !(set.flags(row) & ICON_VIEWS)
+      ) {
+        let looksHeld = held.get(id);
+        if (!looksHeld) held.set(id, (looksHeld = []));
+        const last = looksHeld[looksHeld.length - 1];
+        if (last?.far === look.far && last.near === look.near)
+          looksHeld[looksHeld.length - 1] = look;
+        else looksHeld.push(look);
+        if (looksHeld.length > HELD_LOOKS_KEPT) looksHeld.shift();
+        stopHeld ??= iconAtlas.onChange(releaseHeld);
+        return;
+      }
+      held.delete(id);
+      writeImage(row, look);
+    }
+
+    /**
+     * After the atlas changed: each held row takes the newest look asked of
+     * it whose images have settled, and stops waiting once that is the last.
+     */
+    function releaseHeld() {
+      let wrote = false;
+      for (const [id, looksHeld] of held) {
+        const row = record.gpu === api ? set.row(id) : -1;
+        if (row < 0) {
+          held.delete(id);
+          continue;
+        }
+        let settled = looksHeld.length - 1;
+        while (settled >= 0 && pendingLook(looksHeld[settled])) settled--;
+        if (settled < 0) continue;
+        writeImage(row, looksHeld[settled]);
+        wrote = true;
+        looksHeld.splice(0, settled + 1);
+        if (looksHeld.length === 0) held.delete(id);
+      }
+      if (held.size === 0) {
+        stopHeld?.();
+        stopHeld = null;
+      }
+      if (wrote) requestRender(`icons:${spec.id}`);
+    }
 
     /** An item's image as its atlas slot, or -1 while it is not registered. */
     function slotOf(image, item) {
@@ -665,16 +771,29 @@ export function createGpuIcons({
           item.image.fallback === undefined
             ? -1
             : slotOf(item.image.fallback, item);
+        held.delete(item.id);
         set.setImage(row, item.image.first, fallback);
         set.setImageSwitch(row, 0);
+        set.setSize(row, width, height);
+        writeTurn(row, turnOf(item));
       } else {
         const far = slotOf(item.image, item);
         const near = item.imageLod ? slotOf(item.imageLod.near, item) : far;
-        set.setImage(row, far, near);
-        // A switch at 0 px or less is near at any size.
-        set.setImageSwitch(
+        writeImageOrHold(
           row,
-          item.imageLod ? Math.max(item.imageLod.switchPx, 1e-3) : 0,
+          item.id,
+          {
+            far,
+            near,
+            // A switch at 0 px or less is near at any size.
+            switchPx: item.imageLod
+              ? Math.max(item.imageLod.switchPx, 1e-3)
+              : 0,
+            width,
+            height,
+            turn: turnOf(item),
+          },
+          added,
         );
       }
       set.setFlag(row, ICON_VIEWS, view);
@@ -684,7 +803,6 @@ export function createGpuIcons({
         ICON_UPRIGHT_FALLBACK,
         view && item.image.upright === true,
       );
-      set.setSize(row, width, height);
       set.setScale(row, item.scale ?? 1);
       set.setAlpha(row, item.alpha ?? 1);
       set.setColor(row, toColor(item.color));
@@ -693,7 +811,6 @@ export function createGpuIcons({
         row,
         isCurve(item.scaleByDistance) ? item.scaleByDistance : undefined,
       );
-      set.setFlag(row, ICON_ROTATES, item.rotationMode === 'course');
       set.setFlag(row, ICON_RECEDES, Boolean(spec.recede));
       set.setFlag(row, ICON_CULL_LIFT, spec.horizonCull === true);
       set.setPickProxy(
@@ -733,26 +850,10 @@ export function createGpuIcons({
       );
     }
 
-    /** A row's offset, anchor, rotation, fade and display range. */
+    /** A row's offset, anchor, fade and display range. */
     function writeExtras(row, item) {
       set.setOffset(row, item.pixelOffset?.x ?? 0, item.pixelOffset?.y ?? 0);
       set.setAnchor(row, ANCHORS[item.anchor] ?? 0);
-      set.setRotation(
-        row,
-        item.rotationMode === 'screen' || item.rotationMode === 'axis'
-          ? (item.rotation ?? 0)
-          : 0,
-      );
-      // Its up along the axis, as a billboard's, then turned by its
-      // rotation; one of zero length stands upright.
-      const {
-        x = 0,
-        y = 0,
-        z = 0,
-      } = (item.rotationMode === 'axis' && item.alignedAxis) || {};
-      const length = Math.hypot(x, y, z);
-      if (length > 0) set.setAxis(row, x / length, y / length, z / length);
-      else set.setAxis(row, 0, 0, 0);
       set.setFade(
         row,
         isCurve(item.fadeByDistance) ? item.fadeByDistance : undefined,
@@ -944,7 +1045,7 @@ export function createGpuIcons({
       for (const item of record.items.values()) writeRow(item);
     }
 
-    return {
+    const api = {
       host,
       set,
       sync,
@@ -1213,10 +1314,13 @@ export function createGpuIcons({
             if (iconAtlas.failed(slot)) return 'failed';
             if (!iconAtlas.ready(slot)) loading = true;
           }
+          // A row keeping its last image while a newer one loads.
+          if (held.has(set.idAt(row))) loading = true;
         }
         return loading ? 'loading' : 'settled';
       },
     };
+    return api;
   }
 
   /**
