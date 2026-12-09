@@ -1635,9 +1635,34 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+/* Areas' own buttons are the kit's ghost (no style of its own): plain
+   glyphs and rows that light on hover, as a Nearby list's rows do. */
+.areas-group__fold,
+.areas-group__action,
+.areas-row,
+.area-page__run {
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.areas-group__fold:hover,
+.areas-group__fold:focus-visible,
+.areas-group__action:hover,
+.areas-group__action:focus-visible,
+.areas-row:hover,
+.areas-row:focus-visible,
+.area-page__run:hover,
+.area-page__run:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
 .areas-panel__icon-button,
 .areas-group__action {
+  display: inline-flex;
   flex: none;
+  align-items: center;
   width: 1.9rem;
   height: 1.9rem;
   justify-content: center;
@@ -1658,7 +1683,13 @@
 .areas-panel__sort {
   flex: none;
   max-width: 9rem;
+  padding: 2px 4px;
+  color: var(--text-primary);
+  font: inherit;
   font-size: 0.66rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
 }
 .areas-group {
   display: flex;
@@ -1673,12 +1704,21 @@
   gap: 2px;
 }
 .areas-group__fold {
+  display: flex;
   flex: 1 1 auto;
+  align-items: center;
   min-width: 0;
   gap: 6px;
   justify-content: flex-start;
   font-family: var(--font-mono);
   font-weight: 600;
+}
+.areas-group__fold > .ui-icon:first-child {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.areas-group__fold[aria-expanded='true'] > .ui-icon:first-child {
+  transform: rotate(90deg);
 }
 .areas-group__swatch,
 .areas-row__swatch {

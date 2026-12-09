@@ -1548,7 +1548,6 @@
   "Drawn area": "已繪製的區域",
   "Drawn line": "已繪製的線",
   "Drawn point": "已繪製的點",
-  "Drawn shapes": "已繪製的形狀",
   "Drawn: {name}": "已繪製：{name}",
   "DREDGER": "挖泥船",
   "Drive": "駕車",
@@ -4953,5 +4952,38 @@
   "Compare": "對比",
   "Drawn": "已繪製",
   "Feature {n}": "要素 {n}",
-  "Areas · {n}": "區域 · {n}"
+  "Areas · {n}": "區域 · {n}",
+  "feature {i} of {n}": "第 {i} 個要素，共 {n} 個",
+  "Show the shape on the map to copy it": "在地圖上顯示該圖形後才能複製",
+  "This shape crosses the date line": "該圖形跨越國際日期變更線",
+  "All areas": "所有區域",
+  "Zoom": "縮放",
+  "What's inside": "區域內有什麼",
+  "Copy GeoJSON": "複製 GeoJSON",
+  "Copied": "已複製",
+  "Runs here": "此處的運行",
+  "Runs here · {n}": "此處的運行 · {n}",
+  "{n} drawn": "已繪製 {n} 個",
+  "{count} files ({features})": {
+    "other": "{count} 個文件（{features}）"
+  },
+  "Last used": "最近使用",
+  "Name": "名稱",
+  "{matched} of {count}": "{matched} / {count}",
+  "Search areas": "搜索區域",
+  "New area": "新建區域",
+  "Import a file": "導入文件",
+  "Draw an area or import a file": "繪製區域或導入文件",
+  "Sort areas": "排序區域",
+  "Fold {name}": "摺疊 {name}",
+  "More for {name}": "{name} 的更多操作",
+  "Zoom to all": "縮放到全部",
+  "Remove file": "移除文件",
+  "{count} runs": {
+    "other": "{count} 次運行"
+  },
+  "No matches": "無匹配項",
+  "Filter places": "篩選地點",
+  "Search runs and areas": "搜索運行記錄和區域",
+  "No matching runs": "沒有匹配的運行記錄"
 }

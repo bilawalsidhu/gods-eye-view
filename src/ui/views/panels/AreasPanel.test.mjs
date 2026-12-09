@@ -259,3 +259,43 @@ test('Remove all asks first, then removes every drawn shape; Cancel keeps them',
   await show([mark('a1'), mark('p1'), mark('p2')]);
   assert.equal($('[data-drawn-remove-all]'), null, 'a new shape asks again');
 });
+
+test('every Areas button has a look of its own, not the browser’s grey', async (t) => {
+  // The kit's ghost button carries no style (UiButton.vue): Areas' own
+  // classes must reset the browser's, or the button shows as a grey block.
+  mount(t);
+  await settle();
+  for (const action of ['new', 'import'])
+    assert.ok(
+      $(`[data-areas-action="${action}"]`).classList.contains('ui-button--action'),
+      `${action} wears the action surface`,
+    );
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8');
+  const reset = css.match(/([^{}]*)\{[^}]*background: none;[^}]*border: 0;[^}]*\}/g)?.join('\n') ?? '';
+  for (const name of ['areas-group__fold', 'areas-group__action', 'areas-row', 'area-page__run'])
+    assert.match(reset, new RegExp(`\\.${name}\\b`), `.${name} is reset`);
+});
+
+test('a group’s head is one row: its arrow turns as it opens, with no glyph the font lacks', async (t) => {
+  const { display } = mount(t);
+  display.publishGeoImport({ rows: [], hint: '', files: [importFile('i1', 3)] });
+  await settle();
+  const fold = $('[data-area-group="i1"] [data-area-fold]');
+  const glyph = () => fold.querySelector('.ui-icon').textContent.trim();
+  assert.equal(glyph(), 'chevron_right');
+  fold.click();
+  await settle();
+  assert.equal(fold.getAttribute('aria-expanded'), 'false');
+  fold.click();
+  await settle();
+  assert.equal(glyph(), 'chevron_right', 'open turns the same arrow (CSS), not expand_more');
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8');
+  const rule = (selector) => css.match(new RegExp(`(^|\n)${selector.replace(/[.[\]'()]/g, '\$&')} \{[^}]*\}`))?.[0] ?? '';
+  assert.match(rule('.areas-group__fold'), /display: flex;/);
+  assert.match(rule('.areas-group__fold'), /align-items: center;/);
+  assert.match(css, /\.areas-group__fold\[aria-expanded='true'\] > \.ui-icon:first-child \{[^}]*rotate/);
+  // The sort is a select: dark like Setup's Runs on, not the browser's white.
+  assert.match(rule('.areas-panel__sort'), /background: rgba\(255, 255, 255, 0\.04\);/);
+});

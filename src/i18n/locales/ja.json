@@ -1548,7 +1548,6 @@
   "Drawn area": "描いた範囲",
   "Drawn line": "描いた線",
   "Drawn point": "描いた点",
-  "Drawn shapes": "描いた図形",
   "Drawn: {name}": "描いた図形：{name}",
   "DREDGER": "浚渫船",
   "Drive": "車",
@@ -4953,5 +4952,38 @@
   "Compare": "比較",
   "Drawn": "描いた図形",
   "Feature {n}": "地物 {n}",
-  "Areas · {n}": "エリア · {n}"
+  "Areas · {n}": "エリア · {n}",
+  "feature {i} of {n}": "{n} 件中 {i} 件目の地物",
+  "Show the shape on the map to copy it": "コピーするには地図上に図形を表示してください",
+  "This shape crosses the date line": "この図形は日付変更線をまたいでいます",
+  "All areas": "すべてのエリア",
+  "Zoom": "ズーム",
+  "What's inside": "内側にあるもの",
+  "Copy GeoJSON": "GeoJSON をコピー",
+  "Copied": "コピーしました",
+  "Runs here": "ここでの実行",
+  "Runs here · {n}": "ここでの実行 · {n}",
+  "{n} drawn": "描いた図形 {n}",
+  "{count} files ({features})": {
+    "other": "{count} 個のファイル（{features}）"
+  },
+  "Last used": "最近使用",
+  "Name": "名前",
+  "{matched} of {count}": "{count} 件中 {matched} 件",
+  "Search areas": "エリアを検索",
+  "New area": "新しいエリア",
+  "Import a file": "ファイルをインポート",
+  "Draw an area or import a file": "エリアを描くかファイルをインポート",
+  "Sort areas": "エリアを並べ替え",
+  "Fold {name}": "{name} を折りたたむ",
+  "More for {name}": "{name} のその他の操作",
+  "Zoom to all": "すべてにズーム",
+  "Remove file": "ファイルを削除",
+  "{count} runs": {
+    "other": "{count} 回の実行"
+  },
+  "No matches": "一致なし",
+  "Filter places": "場所を絞り込む",
+  "Search runs and areas": "実行とエリアを検索",
+  "No matching runs": "一致する実行はありません"
 }

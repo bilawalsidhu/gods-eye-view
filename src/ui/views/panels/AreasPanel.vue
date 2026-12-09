@@ -9,7 +9,6 @@ import { computed, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
-import { GEO_FILE_ACCEPT } from '../../../data/geoFileImport.js';
 import { areaGroups } from '../../areaList.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -171,9 +170,9 @@ function pick() {
     <div v-else class="areas-panel__list">
       <div class="areas-panel__head">
         <UiSearchField v-model="query" class="areas-panel__search" :label="t('Search areas')" :placeholder="t('Search areas')" autocomplete="off" spellcheck="false" :clear-label="t('Clear search')" />
-        <UiButton class="areas-panel__icon-button" data-areas-action="new" :label="t('New area')" :disabled="!draw" @click="newArea"><UiIcon name="add" :size="null" /></UiButton>
-        <UiButton class="areas-panel__icon-button" data-areas-action="import" :label="t('Import a file')" :disabled="!geoImport" @click="openPicker"><UiIcon name="upload" :size="null" /></UiButton>
-        <input ref="picker" type="file" data-areas-picker :accept="GEO_FILE_ACCEPT" multiple hidden :aria-label="t('Choose GeoJSON, KML, KMZ or GPX files')" @change="pick">
+        <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="new" :label="t('New area')" :disabled="!draw" @click="newArea"><UiIcon name="add" :size="null" /></UiButton>
+        <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="import" :label="t('Import a file')" :disabled="!geoImport" @click="openPicker"><UiIcon name="upload" :size="null" /></UiButton>
+        <input ref="picker" type="file" data-areas-picker accept=".geojson,.json,.kml,.kmz,.gpx" multiple hidden :aria-label="t('Choose GeoJSON, KML, KMZ or GPX files')" @change="pick">
       </div>
       <DrawSettings v-if="drawing" />
       <p v-if="empty" class="areas-panel__empty" data-areas-empty>{{ t('Draw an area or import a file') }}</p>
@@ -185,7 +184,7 @@ function pick() {
         <section v-for="group in model.groups" :key="group.id" class="areas-group" :data-area-group="group.id" :class="{ 'areas-group--hidden': !groupVisible(group) }">
           <div class="areas-group__head">
             <UiButton class="areas-group__fold" data-area-fold :aria-expanded="String(isOpen(group))" :label="isOpen(group) ? t('Fold {name}', { name: group.title }) : t('Open {name}', { name: group.title })" @click="areas.toggleGroup(group.id, group.foldedByDefault)">
-              <UiIcon :name="isOpen(group) ? 'expand_more' : 'chevron_right'" :size="null" />
+              <UiIcon name="chevron_right" :size="null" />
               <span v-if="group.color" class="areas-group__swatch" :style="{ background: swatch(group.color) }" aria-hidden="true"></span>
               <UiIcon v-else class="areas-group__mark" name="draw" :size="null" />
               <span class="areas-group__title" :title="group.title">{{ group.title }}</span>

@@ -10,7 +10,16 @@ import { pathLengthM, ringAreaM2 } from '../annotations/drawMode.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 import { t } from '../i18n/index.js';
 import { matchesNeedle } from './contextSearch.js';
-import { DRAWN_KINDS, DRAWN_KIND_ICONS } from './drawnObjects.js';
+
+/** The kinds of drawn shape the Drawn group lists. */
+export const DRAWN_KINDS = Object.freeze(['area', 'line', 'point']);
+
+/** Each kind's icon, as its card and Draw's shape buttons show it. */
+export const DRAWN_KIND_ICONS = Object.freeze({
+  area: 'pentagon',
+  line: 'timeline',
+  point: 'location_on',
+});
 
 /** A group with more areas than this opens folded. */
 export const AREA_FOLD_AFTER = 20;
