@@ -42,6 +42,19 @@ export function createTerrainHeights({
   /** Avoid repeatedly hitting a known-failing proxy from warm fallback reads. */
   const GEOID_FALLBACK_COOLDOWN_MS = 60_000;
 
+  /** Shared pause when the terrain proxy reports HTTP 429. */
+  const TERRAIN_RATE_LIMIT_COOLDOWN_MS = 60_000;
+
+  /** Short shared pause for transient gateway failures. */
+  const TERRAIN_TRANSIENT_COOLDOWN_MS = 15_000;
+
+  /** Prevent an unreasonable Retry-After from pausing terrain indefinitely. */
+  const TERRAIN_RATE_LIMIT_COOLDOWN_MAX_MS = 15 * 60_000;
+
+  /** All terrain consumers share this request queue and cooldown. */
+  let terrainCooldownUntil = 0;
+  let terrainRequestTail = Promise.resolve();
+
   /**
    * Live entry ceiling for the cache below. The rounding in point 2 of the file
    * header makes repeated visits to one place share a key; it does nothing to
@@ -195,28 +208,79 @@ export function createTerrainHeights({
    *   key -> the cache entry for that point
    */
   async function fetchChunk(chunk, requestSignal = signal) {
-    // The proxy expects points in lon,lat order.
-    const results = await source.getHeights(chunk, {
-      signal: requestSignal
-        ? AbortSignal.any([requestSignal, AbortSignal.timeout(30000)])
-        : AbortSignal.timeout(30000),
+    /*
+     * Join one service-wide request queue. Callers already queued when a 429
+     * arrives check the shared cooldown before they can contact the proxy.
+     */
+    const previous = terrainRequestTail;
+    let release;
+    terrainRequestTail = new Promise((resolve) => {
+      release = resolve;
     });
-    if (!Array.isArray(results))
-      throw new Error('malformed terrain heights response (no results array)');
-    if (results.length !== chunk.length) {
-      throw new Error(
-        `terrain heights response length mismatch (expected ${chunk.length}, got ${results.length})`,
-      );
+
+    await previous;
+    try {
+      requestSignal?.throwIfAborted();
+
+      if (Date.now() < terrainCooldownUntil) {
+        const error = new Error('terrain proxy cooling down');
+        error.status = 429;
+        error.coolingDown = true;
+        throw error;
+      }
+
+      let results;
+      try {
+        results = await source.getHeights(chunk, {
+          signal: requestSignal
+            ? AbortSignal.any([requestSignal, AbortSignal.timeout(30000)])
+            : AbortSignal.timeout(30000),
+        });
+      } catch (error) {
+        if (error?.status === 429) {
+          const requested = Number.isFinite(error.retryAfterMs)
+            ? error.retryAfterMs
+            : TERRAIN_RATE_LIMIT_COOLDOWN_MS;
+          const delay = Math.min(
+            Math.max(1000, requested),
+            TERRAIN_RATE_LIMIT_COOLDOWN_MAX_MS,
+          );
+          terrainCooldownUntil = Math.max(
+            terrainCooldownUntil,
+            Date.now() + delay,
+          );
+        } else if ([502, 503, 504].includes(error?.status)) {
+          terrainCooldownUntil = Math.max(
+            terrainCooldownUntil,
+            Date.now() + TERRAIN_TRANSIENT_COOLDOWN_MS,
+          );
+        }
+        throw error;
+      }
+
+      if (!Array.isArray(results))
+        throw new Error(
+          'malformed terrain heights response (no results array)',
+        );
+
+      if (results.length !== chunk.length) {
+        throw new Error(
+          `terrain heights response length mismatch (expected ${chunk.length}, got ${results.length})`,
+        );
+      }
+
+      const out = new Map();
+      // Preserve current upstream's full real terrain entry, including elevation.
+      for (let i = 0; i < chunk.length; i += 1) {
+        const ellipsoid = results[i]?.ellipsoid;
+        if (!Number.isFinite(ellipsoid))
+          throw new Error(`non-finite ellipsoid height at index ${i}`);
+        out.set(chunk[i].key, realEntry(results[i]));
+      }
+      return out;
+    } finally {
+      release();
     }
-    const out = new Map();
-    // The proxy preserves input order, so map positionally.
-    for (let i = 0; i < chunk.length; i += 1) {
-      const ellipsoid = results[i]?.ellipsoid;
-      if (!Number.isFinite(ellipsoid))
-        throw new Error(`non-finite ellipsoid height at index ${i}`);
-      out.set(chunk[i].key, realEntry(results[i]));
-    }
-    return out;
   }
 
   /**
