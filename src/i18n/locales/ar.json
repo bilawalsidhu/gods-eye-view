@@ -879,7 +879,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / لقطة معدّة",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · المنشآت {coverage}",
   "{seconds} s": "{seconds} ث",
-  "{section}: the first {shown} of {total} satellites.": "{section}: أول {shown} من {total} قمرًا صناعيًا.",
   "{severity} and above": "{severity} فأعلى",
   "{severity} only": "{severity} فقط",
   "{shown} of {total} days shown": "{shown} من {total} أيام معروضة",
@@ -1637,7 +1636,6 @@
   "Colour of the new area": "لون المنطقة الجديدة",
   "Colour of the next shape": "لون الشكل التالي",
   "Colour: severity · icon: type of event": "اللون: الخطورة · الرمز: نوع الحدث",
-  "Coming up": "قادمة",
   "Coming up · {n}": "قادمة · {n}",
   "Command": "أمر",
   "Command suggestions": "اقتراحات الأوامر",
@@ -4014,7 +4012,6 @@
   "Recent imagery against the basemap divider": "فاصل الصور الحديثة مقابل الخريطة الأساسية",
   "Recent imagery here": "صور حديثة هنا",
   "Recent imagery here · perimeter {date}": "صور حديثة هنا · محيط {date}",
-  "Recent passes": "مرورات حديثة",
   "Recent speech": "الكلام الأخير",
   "Reclassify as TR-3B": "إعادة التصنيف إلى TR-3B",
   "Reclassify the followed aircraft as TR-3B": "إعادة تصنيف الطائرة المتتبَّعة إلى TR-3B",
@@ -5589,5 +5586,60 @@
     "few": "{count} مرورات لـ{m} قمر صناعي في غضون {hours} س",
     "many": "{count} مرورًا لـ{m} قمر صناعي في غضون {hours} س",
     "other": "{count} مرور لـ{m} قمر صناعي في غضون {hours} س"
-  }
+  },
+  "Images it": "يصوّره",
+  "Ground track": "المسار الأرضي",
+  "{km} km away · swath reaches {reach} km": "على بعد {km} كم · يمتد نطاق المسح {reach} كم",
+  "{km} km away · looks {inner}–{outer} km out": "على بعد {km} كم · ينظر {inner}–{outer} كم إلى الخارج",
+  "{km} km away · {deg}° off nadir": "على بعد {km} كم · {deg}° عن السمت السفلي",
+  "{deg}° · daylight": "{deg}° · نهار",
+  "{deg}° · dark": "{deg}° · ظلام",
+  "Next pass that can image it · {name}": "المرور التالي القادر على تصويره · {name}",
+  "{count} passes": {
+    "zero": "{count} مرور",
+    "one": "مرور واحد ({count})",
+    "two": "مروران ({count})",
+    "few": "{count} مرورات",
+    "many": "{count} مرورًا",
+    "other": "{count} مرور"
+  },
+  "now {time}": "الآن {time}",
+  "-{n} h": "-{n} س",
+  "Closest": "الأقرب",
+  "Imaged it": "صوّره",
+  "Recent pass · {name}": "مرور حديث · {name}",
+  "Last {back} h and next {ahead} h": "آخر {back} س والـ{ahead} س القادمة",
+  "Next {hours} h": {
+    "zero": "الـ{hours} ساعة القادمة",
+    "one": "الساعة القادمة ({hours})",
+    "two": "الساعتان القادمتان ({hours})",
+    "few": "الـ{hours} ساعات القادمة",
+    "many": "الـ{hours} ساعة القادمة",
+    "other": "الـ{hours} ساعة القادمة"
+  },
+  "Coming up · {count} satellites": {
+    "zero": "قادمة · {count} قمر صناعي",
+    "one": "قادمة · قمر صناعي واحد ({count})",
+    "two": "قادمة · قمران صناعيان ({count})",
+    "few": "قادمة · {count} أقمار صناعية",
+    "many": "قادمة · {count} قمرًا صناعيًا",
+    "other": "قادمة · {count} قمر صناعي"
+  },
+  "Recent · {count} satellites": {
+    "zero": "حديثة · {count} قمر صناعي",
+    "one": "حديثة · قمر صناعي واحد ({count})",
+    "two": "حديثة · قمران صناعيان ({count})",
+    "few": "حديثة · {count} أقمار صناعية",
+    "many": "حديثة · {count} قمرًا صناعيًا",
+    "other": "حديثة · {count} قمر صناعي"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "zero": "اعرض {count} أخرى · {shown} من {total}",
+    "one": "اعرض {count} أخرى · {shown} من {total}",
+    "two": "اعرض {count} أخرى · {shown} من {total}",
+    "few": "اعرض {count} أخرى · {shown} من {total}",
+    "many": "اعرض {count} أخرى · {shown} من {total}",
+    "other": "اعرض {count} أخرى · {shown} من {total}"
+  },
+  "Recent Imagery has its picture of that day": "الصور الحديثة فيها صورته لذلك اليوم"
 }

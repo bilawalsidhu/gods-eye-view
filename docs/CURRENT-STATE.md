@@ -1003,19 +1003,26 @@ high it rises). A drawn shape counts by its farthest corner. Show "Can image
 it", the default, keeps swath and reach passes in light, and a note counts
 the satellites left out because they reach the place only at the edge;
 "Every pass overhead" adds edge and dark passes and satellites without
-sensor data, and only then shows the lowest peak elevation for them. A
-constellation's passes (the pack's `constellation`: ICEYE, WorldView Legion,
-COSMO-SkyMed) sit together under its name with a count, folded to its first
-pass until the heading is pressed.
-Each row counts down to its pass ("in 12:34", "Up now · 3:20 left", then its
-age; `countdownText` in `src/ui/contextTime.js`), and has a Path button that
-draws its ground track on the map and flies the camera out above the place
-far enough to show it. Path is pressed while that track is on the map and
-takes it off again; after Hide on map it draws it again. A recent swath pass in light of Sentinel-2A, 2B or 2C,
-Landsat 8 or 9, or NOAA-21 also has an Image button: it turns Recent Imagery
-on over the place, filtered to that satellite, with that day pinned
-(`showPassImagery` in `src/ui/imageryHere.js`), and shows it in Inspect over
-the card) and Next satellite pass (`next_satellite_pass`: the next pass
+sensor data, and only then shows the lowest peak elevation for them. The run
+asks for every satellite (`limit` up to 1,000; a chat answer keeps 60) and
+shows it in `src/ui/views/panels/RunPassList.vue`, a row per satellite: a
+card for the soonest pass that can image the place (when it images it, how
+far its ground track passes, the sun, its highest point and its sensor),
+with Path, which draws its ground track (pressed while it shows; after Hide
+on map it draws it again), and Open; a
+bar from hours back to hours ahead with a line at the current time; then
+"Coming up · n satellites", soonest first, and "Recent · n satellites",
+newest first, by day, 20 at a time with "Show 20 more". Each row leads with
+the satellite's name and its countdown ("in 12 min", "3:20 left", then its
+age; `countdownText` in `src/ui/contextTime.js`), with its time, distance
+from the track and, past one, how many passes it has in the window under
+it. A row's click puts its pass in the card and shows its path. A recent
+swath pass in light of Sentinel-2A, 2B or 2C, Landsat 8 or 9, or NOAA-21
+has a camera mark in its row, and its card ("Recent pass", "Imaged it") an
+Image button: it turns Recent Imagery on over the place, filtered to that
+satellite, with that day pinned (`showPassImagery` in
+`src/ui/imageryHere.js`), and shows it in Inspect over the card) and Next
+satellite pass (`next_satellite_pass`: the next pass
 over the place of a satellite by name or NORAD number, the ISS when no name
 is typed and no category picked (Setup's name box starts empty, with a grey
 ISS); a name several satellites share, such as Sentinel-2, a constellation,

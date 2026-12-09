@@ -469,7 +469,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / 編排鏡頭",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · 設施 {coverage}",
   "{seconds} s": "{seconds} 秒",
-  "{section}: the first {shown} of {total} satellites.": "{section}：{total} 顆衛星中的前 {shown} 顆。",
   "{severity} and above": "{severity}及以上",
   "{severity} only": "僅{severity}",
   "{shown} of {total} days shown": "顯示 {shown}/{total} 天",
@@ -1202,7 +1201,6 @@
   "Colour of the new area": "新區域的顏色",
   "Colour of the next shape": "下一個形狀的顏色",
   "Colour: severity · icon: type of event": "顏色：嚴重程度 · 圖標：事件類型",
-  "Coming up": "即將過境",
   "Coming up · {n}": "即將 · {n}",
   "Command": "命令",
   "Command suggestions": "命令建議",
@@ -3494,7 +3492,6 @@
   "Recent imagery against the basemap divider": "近期影像與底圖對比分割線",
   "Recent imagery here": "此處近期影像",
   "Recent imagery here · perimeter {date}": "此處近期影像 · 火場範圍 {date}",
-  "Recent passes": "最近過境",
   "Recent speech": "最近語音",
   "Reclassify as TR-3B": "重新歸類為 TR-3B",
   "Reclassify the followed aircraft as TR-3B": "將跟隨的飛機重新歸類為 TR-3B",
@@ -4984,5 +4981,35 @@
   },
   "{count} passes of {m} satellites in the next {hours} hours": {
     "other": "未來 {hours} 小時內 {m} 顆衛星共 {count} 次過境"
-  }
+  },
+  "Images it": "成像時間",
+  "Ground track": "星下點軌跡",
+  "{km} km away · swath reaches {reach} km": "相距 {km} 公里 · 幅寬覆蓋 {reach} 公里",
+  "{km} km away · looks {inner}–{outer} km out": "相距 {km} 公里 · 觀測 {inner}–{outer} 公里外",
+  "{km} km away · {deg}° off nadir": "相距 {km} 公里 · 偏離天底 {deg}°",
+  "{deg}° · daylight": "{deg}° · 白天",
+  "{deg}° · dark": "{deg}° · 夜間",
+  "Next pass that can image it · {name}": "下一次可拍攝的過境 · {name}",
+  "{count} passes": {
+    "other": "{count} 次過境"
+  },
+  "now {time}": "現在 {time}",
+  "-{n} h": "-{n} 小時",
+  "Closest": "最接近",
+  "Imaged it": "已成像",
+  "Recent pass · {name}": "近期過境 · {name}",
+  "Last {back} h and next {ahead} h": "過去 {back} 小時和未來 {ahead} 小時",
+  "Next {hours} h": {
+    "other": "未來 {hours} 小時"
+  },
+  "Coming up · {count} satellites": {
+    "other": "即將 · {count} 顆衛星"
+  },
+  "Recent · {count} satellites": {
+    "other": "最近 · {count} 顆衛星"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "other": "再顯示 {count} 顆 · {shown}/{total}"
+  },
+  "Recent Imagery has its picture of that day": "近期影像中有它當天的圖像"
 }

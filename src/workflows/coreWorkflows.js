@@ -437,20 +437,6 @@ const COVERAGE_TEXT = {
 };
 
 /**
- * A section's rows with each constellation's passes together, in the order
- * its first pass comes; a satellite of no known constellation stands alone.
- */
-function byConstellation(rows) {
-  const clusters = new Map();
-  rows.forEach((row, index) => {
-    const key = row.constellation ? `c:${row.constellation}` : `r:${index}`;
-    if (!clusters.has(key)) clusters.set(key, []);
-    clusters.get(key).push(row);
-  });
-  return [...clusters.values()].flat();
-}
-
-/**
  * How far a run's place reaches from its point, in km: a drawn line or
  * shape's or the view's farthest corner, at most 1,000; 0 for a point.
  */
@@ -477,8 +463,21 @@ function scopeRadiusKm(scope) {
  */
 const IMAGE_SUN_DEG = 5;
 
-/** One pass row of a Satellite passes run, and the path it draws. */
-function passEvidence(row, section) {
+/**
+ * Satellites a Satellite passes run asks for: every one it finds, as its
+ * list shows them 20 at a time (the tool's most).
+ */
+const EVERY_SATELLITE = 1000;
+
+/** Items by their `time`, soonest first (`order` 1) or newest first (-1). */
+const byTime = (items, order) =>
+  items.sort((a, b) => order * (Date.parse(a.time) - Date.parse(b.time)));
+
+/**
+ * One satellite's row of a Satellite passes run (its next pass, or its last
+ * one in `section` 'recent'), seen from `observer`, and the path it draws.
+ */
+function passEvidence(row, section, observer) {
   const covered = COVERAGE_TEXT[row.coverage];
   // A past daylight pass with the place in the swath of a satellite whose
   // images are open: Recent Imagery can show that day's image. A sensor that
@@ -490,10 +489,13 @@ function passEvidence(row, section) {
     row.sun_elevation_deg >= IMAGE_SUN_DEG
       ? archiveSatelliteByNorad(row.norad)
       : null;
+  const track = (row.track ?? []).map(([lon, lat]) => ({ lat, lon }));
+  // What its sensor can do there; a satellite without sensor data only
+  // rises and sets.
+  const imaging = row.field && row.coverage !== 'overhead';
   return {
     section,
     label: row.satellite,
-    ...(row.constellation && { group: row.constellation }),
     // An imaging pass is about its closest approach; one only overhead
     // about its rise (or, past, its peak).
     time: covered ? row.closest : section === 'recent' ? row.peak : row.rise,
@@ -522,7 +524,32 @@ function passEvidence(row, section) {
     open: Number.isFinite(row.norad)
       ? { layerId: 'satellites', id: String(row.norad) }
       : null,
-    track: (row.track ?? []).map(([lon, lat]) => ({ lat, lon })),
+    track,
+    at: observer,
+    // The card's facts (RunPassList.vue), with how many passes the
+    // satellite has in the window.
+    pass: {
+      peak: row.peak,
+      set: row.set,
+      maxDeg: row.max_elevation_deg,
+      riseDir: row.rise_direction,
+      setDir: row.set_direction,
+      passes: row.passes,
+      ...(imaging
+        ? {
+            imaging: {
+              coverage: row.coverage,
+              closest: row.closest,
+              km: row.closest_km,
+              offNadir: row.off_nadir_deg,
+              sun: row.sun_elevation_deg,
+              daylight: row.sun_elevation_deg >= IMAGE_SUN_DEG,
+              sensor: row.sensor,
+              field: row.field,
+            },
+          }
+        : {}),
+    },
     ...(archive && {
       imagery: { satellite: archive, day: String(row.closest).slice(0, 10) },
     }),
@@ -611,6 +638,7 @@ export const satellitePassesWorkflow = defineWorkflow({
       min_elevation_deg: finite(params.minElevationDeg, 10),
       radius_km: scopeRadiusKm(scope),
       show: params.show === 'all' ? 'all' : 'imaging',
+      limit: EVERY_SATELLITE,
     };
   },
   collect(result, { params, scope }) {
@@ -625,19 +653,6 @@ export const satellitePassesWorkflow = defineWorkflow({
         text: msg('Orbits come from an older copy of the satellite catalog.'),
         tone: 'warning',
       });
-    for (const [side, label] of [
-      [upcoming, msg('Coming up')],
-      [recent, msg('Recent passes')],
-    ])
-      if (side.total > side.rows.length)
-        fallbacks.push({
-          text: msg('{section}: the first {shown} of {total} satellites.'),
-          values: {
-            section: { text: label },
-            shown: side.rows.length,
-            total: side.total,
-          },
-        });
     if (data.no_sensor_data)
       fallbacks.push({
         text: msg(
@@ -686,12 +701,17 @@ export const satellitePassesWorkflow = defineWorkflow({
               ),
               values,
             },
+      layout: 'passList',
+      // By the time each row shows (when it images the place, or rises),
+      // so the times under the names run in order.
       evidence: [
-        ...byConstellation(upcoming.rows).map((row) =>
-          passEvidence(row, 'upcoming'),
+        ...byTime(
+          upcoming.rows.map((row) => passEvidence(row, 'upcoming', observer)),
+          1,
         ),
-        ...byConstellation(recent.rows).map((row) =>
-          passEvidence(row, 'recent'),
+        ...byTime(
+          recent.rows.map((row) => passEvidence(row, 'recent', observer)),
+          -1,
         ),
       ],
       fallbacks,

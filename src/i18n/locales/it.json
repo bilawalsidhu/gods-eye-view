@@ -633,7 +633,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / SCATTO PREDEFINITO",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · SITI {coverage}",
   "{seconds} s": "{seconds} s",
-  "{section}: the first {shown} of {total} satellites.": "{section}: i primi {shown} di {total} satelliti.",
   "{severity} and above": "{severity} e oltre",
   "{severity} only": "Solo {severity}",
   "{shown} of {total} days shown": "{shown} giorni su {total} mostrati",
@@ -1376,7 +1375,6 @@
   "Colour of the new area": "Colore della nuova area",
   "Colour of the next shape": "Colore della prossima forma",
   "Colour: severity · icon: type of event": "Colore: gravità · icona: tipo di evento",
-  "Coming up": "In arrivo",
   "Coming up · {n}": "In arrivo · {n}",
   "Command": "Comando",
   "Command suggestions": "Suggerimenti di comandi",
@@ -3702,7 +3700,6 @@
   "Recent imagery against the basemap divider": "Divisore tra immagini recenti e mappa di base",
   "Recent imagery here": "Immagini recenti qui",
   "Recent imagery here · perimeter {date}": "Immagini recenti qui · perimetro {date}",
-  "Recent passes": "Passaggi recenti",
   "Recent speech": "Parlato recente",
   "Reclassify as TR-3B": "Riclassifica come TR-3B",
   "Reclassify the followed aircraft as TR-3B": "Riclassifica l’aereo seguito come TR-3B",
@@ -5226,5 +5223,45 @@
     "one": "{count} passaggio di {m} satelliti nelle prossime {hours} ore",
     "many": "{count} passaggi di {m} satelliti nelle prossime {hours} ore",
     "other": "{count} passaggi di {m} satelliti nelle prossime {hours} ore"
-  }
+  },
+  "Images it": "Lo riprende",
+  "Ground track": "Traccia a terra",
+  "{km} km away · swath reaches {reach} km": "A {km} km · la fascia arriva a {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "A {km} km · guarda a {inner}–{outer} km",
+  "{km} km away · {deg}° off nadir": "A {km} km · {deg}° dal nadir",
+  "{deg}° · daylight": "{deg}° · di giorno",
+  "{deg}° · dark": "{deg}° · al buio",
+  "Next pass that can image it · {name}": "Prossimo passaggio che può riprenderlo · {name}",
+  "{count} passes": {
+    "one": "{count} passaggio",
+    "many": "{count} passaggi",
+    "other": "{count} passaggi"
+  },
+  "now {time}": "ora {time}",
+  "-{n} h": "-{n} h",
+  "Closest": "Più vicino",
+  "Imaged it": "Lo ha ripreso",
+  "Recent pass · {name}": "Passaggio recente · {name}",
+  "Last {back} h and next {ahead} h": "Ultime {back} h e prossime {ahead} h",
+  "Next {hours} h": {
+    "one": "Prossima {hours} h",
+    "many": "Prossime {hours} h",
+    "other": "Prossime {hours} h"
+  },
+  "Coming up · {count} satellites": {
+    "one": "In arrivo · {count} satellite",
+    "many": "In arrivo · {count} satelliti",
+    "other": "In arrivo · {count} satelliti"
+  },
+  "Recent · {count} satellites": {
+    "one": "Recenti · {count} satellite",
+    "many": "Recenti · {count} satelliti",
+    "other": "Recenti · {count} satelliti"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "one": "Mostra un altro ({count}) · {shown} di {total}",
+    "many": "Mostra altri {count} · {shown} di {total}",
+    "other": "Mostra altri {count} · {shown} di {total}"
+  },
+  "Recent Imagery has its picture of that day": "Immagini recenti ha la sua immagine di quel giorno"
 }

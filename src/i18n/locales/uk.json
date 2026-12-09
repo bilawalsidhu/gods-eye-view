@@ -715,7 +715,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / АВТОРСЬКИЙ КАДР",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · ОБʼЄКТИ: {coverage}",
   "{seconds} s": "{seconds} с",
-  "{section}: the first {shown} of {total} satellites.": "{section}: перші {shown} із {total} супутників.",
   "{severity} and above": "{severity} і вище",
   "{severity} only": "Лише {severity}",
   "{shown} of {total} days shown": "Показано днів: {shown} з {total}",
@@ -1463,7 +1462,6 @@
   "Colour of the new area": "Колір нової області",
   "Colour of the next shape": "Колір наступної фігури",
   "Colour: severity · icon: type of event": "Колір: тяжкість · значок: тип події",
-  "Coming up": "Найближчі",
   "Coming up · {n}": "Найближчі · {n}",
   "Command": "Команда",
   "Command suggestions": "Підказки команд",
@@ -3806,7 +3804,6 @@
   "Recent imagery against the basemap divider": "Роздільник: свіжі знімки й підкладка",
   "Recent imagery here": "Свіжі знімки тут",
   "Recent imagery here · perimeter {date}": "Свіжі знімки тут · контур {date}",
-  "Recent passes": "Нещодавні прольоти",
   "Recent speech": "Нещодавнє мовлення",
   "Reclassify as TR-3B": "Перекласифікувати як TR-3B",
   "Reclassify the followed aircraft as TR-3B": "Перекласифікувати відстежуваний літак як TR-3B",
@@ -5347,5 +5344,50 @@
     "few": "{count} прольоти {m} супутників у найближчі {hours} год",
     "many": "{count} прольотів {m} супутників у найближчі {hours} год",
     "other": "{count} прольоту {m} супутників у найближчі {hours} год"
-  }
+  },
+  "Images it": "Зніме",
+  "Ground track": "Наземна траса",
+  "{km} km away · swath reaches {reach} km": "За {km} км · смуга знімання до {reach} км",
+  "{km} km away · looks {inner}–{outer} km out": "За {km} км · дивиться на {inner}–{outer} км убік",
+  "{km} km away · {deg}° off nadir": "За {km} км · {deg}° від надиру",
+  "{deg}° · daylight": "{deg}° · світло",
+  "{deg}° · dark": "{deg}° · темно",
+  "Next pass that can image it · {name}": "Найближчий проліт, що може зняти · {name}",
+  "{count} passes": {
+    "one": "{count} проліт",
+    "few": "{count} прольоти",
+    "many": "{count} прольотів",
+    "other": "{count} прольоту"
+  },
+  "now {time}": "зараз {time}",
+  "-{n} h": "-{n} год",
+  "Closest": "Найближче",
+  "Imaged it": "Зняв",
+  "Recent pass · {name}": "Нещодавній проліт · {name}",
+  "Last {back} h and next {ahead} h": "Останні {back} год і найближчі {ahead} год",
+  "Next {hours} h": {
+    "one": "Найближчі {hours} год",
+    "few": "Найближчі {hours} год",
+    "many": "Найближчі {hours} год",
+    "other": "Найближчі {hours} год"
+  },
+  "Coming up · {count} satellites": {
+    "one": "Найближчі · {count} супутник",
+    "few": "Найближчі · {count} супутники",
+    "many": "Найближчі · {count} супутників",
+    "other": "Найближчі · {count} супутника"
+  },
+  "Recent · {count} satellites": {
+    "one": "Нещодавні · {count} супутник",
+    "few": "Нещодавні · {count} супутники",
+    "many": "Нещодавні · {count} супутників",
+    "other": "Нещодавні · {count} супутника"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "one": "Показати ще {count} · {shown} з {total}",
+    "few": "Показати ще {count} · {shown} з {total}",
+    "many": "Показати ще {count} · {shown} з {total}",
+    "other": "Показати ще {count} · {shown} з {total}"
+  },
+  "Recent Imagery has its picture of that day": "У «Свіжих знімках» є його знімок за цей день"
 }

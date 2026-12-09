@@ -2224,6 +2224,60 @@ body.mobile-shell .workflow-runs__tick {
   color: rgba(199, 214, 222, 0.45);
 }
 
+/* The current time on a bar that also looks back (Satellite passes); the
+   stretch before it is dimmed, recent ticks with it. */
+.run-passes__now {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  width: 2px;
+  margin-inline-start: -1px;
+  background: rgba(236, 244, 248, 0.85);
+}
+
+/* A row per satellite (Satellite passes): coming up and recent, each under
+   its head and by day, the satellite's name first and its time, distance
+   and passes under it, on the same grid as a row per pass. */
+.run-passes__section {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.run-passes__section + .run-passes__section {
+  margin-top: 0.45rem;
+}
+
+.run-passes__section-label {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0;
+  color: rgba(236, 244, 248, 0.8);
+}
+
+.run-passes .run-passes__name {
+  display: block;
+  grid-column: 2 / 4;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-passes__row--satellite .run-passes__left {
+  grid-column: 4;
+}
+
+.run-passes__image {
+  margin-inline-start: 0.3rem;
+  color: #7ce3f2;
+  vertical-align: -1px;
+}
+
+.run-passes__more {
+  grid-column: 1 / -1;
+  justify-content: center;
+  margin-top: 0.35rem;
+}
+
 .run-detail__steps summary {
   color: rgba(199, 214, 222, 0.7);
   font-size: 0.62rem;
