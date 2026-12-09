@@ -528,12 +528,12 @@ export function createStubRenderer(options = {}) {
         requestRender('draw');
         ready(loading);
       },
-      upsert(items) {
+      upsert(items, options) {
         takeSheets(items);
         const loading = loads(items);
         for (const item of items)
           record.items.set(String(item.id), { ...item });
-        requestRender('draw');
+        if (options?.requestRender !== false) requestRender('draw');
         ready(loading);
       },
       remove(ids) {

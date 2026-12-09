@@ -15,7 +15,7 @@ import {
   normalizeOverlayColor,
   WORLD_OVERLAY_STYLE,
 } from './worldOverlayTokens.js';
-import { strokeCenter, snapToPixel } from './pixelSnap.js';
+import { strokeCenter } from './pixelSnap.js';
 
 // Two high-cardinality infrastructure sources share this cache; 1024 avoids
 // repeated O(n) eviction scans while keeping host-lifetime retention bounded.
@@ -67,26 +67,55 @@ export function getWorldOverlayDrawTheme() {
   return _activeThemeName;
 }
 
-function createPlacementRect() {
-  return { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+function PlacementRect() {
+  this.x = 0.5;
+  this.y = 0.5;
+  this.w = 0.5;
+  this.h = 0.5;
+  this.x = 0;
+  this.y = 0;
+  this.w = 0;
+  this.h = 0;
 }
+// Keep `Object.prototype` so structural equality checks treat rects as plain
+// `{x, y, w, h}` records while preserving a dedicated V8 double-field map.
+PlacementRect.prototype = Object.prototype;
+
+function createPlacementRect() {
+  return new PlacementRect();
+}
+
+function OverlayPlacement() {
+  this.corner = '';
+  this.rect = createPlacementRect();
+  this.centerX = 0.5;
+  this.centerY = 0.5;
+  this.anchorX = 0.5;
+  this.anchorY = 0.5;
+  this.leaderOffset = 0.5;
+  this.leadFromX = 0.5;
+  this.leadFromY = 0.5;
+  this.leadToX = 0.5;
+  this.leadToY = 0.5;
+  this.paintScale = 1.5;
+  this.centerX = 0;
+  this.centerY = 0;
+  this.anchorX = 0;
+  this.anchorY = 0;
+  this.leaderOffset = 0;
+  this.leadFromX = 0;
+  this.leadFromY = 0;
+  this.leadToX = 0;
+  this.leadToY = 0;
+  this.paintScale = 1.0;
+}
+// Keep `Object.prototype` so structural equality checks treat placements as
+// plain records while preserving a dedicated V8 double-field map.
+OverlayPlacement.prototype = Object.prototype;
 
 /** Create a pre-shaped placement object so V8 keeps double fields unboxed. */
 export function createOverlayPlacement() {
-  return {
-    corner: '',
-    rect: createPlacementRect(),
-    centerX: 0.0,
-    centerY: 0.0,
-    anchorX: 0.0,
-    anchorY: 0.0,
-    leaderOffset: 0,
-    leadFromX: 0.0,
-    leadFromY: 0.0,
-    leadToX: 0.0,
-    leadToY: 0.0,
-    paintScale: 1.0,
-  };
+  return new OverlayPlacement();
 }
 
 /** Create a pre-shaped layout object for `measureOverlayEntry`. */
@@ -642,57 +671,6 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
   return out;
 }
 
-function writePlacement(
-  out,
-  corner,
-  x,
-  y,
-  w,
-  h,
-  anchorX,
-  anchorY,
-  signedLeaderOffset,
-  continuous,
-) {
-  const placement = out || createOverlayPlacement();
-  placement.corner = corner;
-  if (!placement.rect) placement.rect = createPlacementRect();
-  placement.rect.x = continuous ? x : snapToPixel(x);
-  placement.rect.y = continuous ? y : snapToPixel(y);
-  placement.rect.w = w;
-  placement.rect.h = h;
-  placement.centerX = placement.rect.x + w * 0.5;
-  placement.centerY = placement.rect.y + h * 0.5;
-  placement.anchorX = anchorX;
-  placement.anchorY = anchorY;
-  // This value is computed once per entry below and copied into every pooled
-  // placement. Native cards retain the fractional extent of their bracket.
-  placement.leaderOffset = signedLeaderOffset;
-  placement.paintScale = 1.0;
-  if (corner === 'above' || corner === 'below') {
-    placement.leadFromX = anchorX;
-    placement.leadFromY = anchorY;
-    // Strictly vertical, always — the shipped leader ran from the anchor's sx to
-    // the card edge at the same sx with no clamp. Clamping the endpoint into the
-    // card rect made the stub visibly diagonal whenever a viewport-edge clamp had
-    // pushed the card sideways off its anchor, which reads as "the card isn't
-    // attached to that camera".
-    placement.leadToX = anchorX;
-    placement.leadToY =
-      corner === 'above' ? placement.rect.y + h : placement.rect.y;
-  } else {
-    placement.leadFromX = anchorX;
-    placement.leadFromY = anchorY;
-    placement.leadToX =
-      corner === 'left' ? placement.rect.x + w : placement.rect.x;
-    placement.leadToY = Math.max(
-      placement.rect.y,
-      Math.min(anchorY, placement.rect.y + h),
-    );
-  }
-  return placement;
-}
-
 const PLACEMENT_ORDERS = Object.freeze({
   above: Object.freeze(['above', 'below', 'right', 'left']),
   below: Object.freeze(['below', 'above', 'right', 'left']),
@@ -704,13 +682,6 @@ const VERTICAL_PLACEMENT_ORDERS = Object.freeze({
   above: Object.freeze(['above', 'below']),
   below: Object.freeze(['below', 'above']),
 });
-
-function clampPlacementCoordinate(value, size, viewportSize, margin = 4) {
-  return Math.max(
-    margin,
-    Math.min(value, Math.max(margin, viewportSize - size - margin)),
-  );
-}
 
 /**
  * Build deterministic above/below/right/left placements, clamped to the live
@@ -730,7 +701,6 @@ function clampPlacementCoordinate(value, size, viewportSize, margin = 4) {
  * @param {number} [input.leaderOffsetX]
  * @param {number} [input.leaderOffsetY]
  * @param {boolean} [input.verticalOnly]
- * @param {boolean} [input.continuous] Keep a native detection card on the projected glyph.
  * @param {number} [input.viewportMargin]
  * @param {Array<object>} [out]
  * @returns {Array<object>}
@@ -752,17 +722,21 @@ export function placementVariants(
     leaderOffsetY = leaderOffset,
     verticalOnly = false,
     viewportMargin = 4,
-    continuous = true,
   },
   out = [],
 ) {
   const automatic = anchorY - gapY - height >= 4 ? 'above' : 'below';
   const orders = verticalOnly ? VERTICAL_PLACEMENT_ORDERS : PLACEMENT_ORDERS;
   const order = orders[preferred] || orders[automatic];
-  const posOffsetV = continuous ? leaderOffsetY : Math.round(leaderOffsetY);
+  const posOffsetV = leaderOffsetY;
   const negOffsetV = -posOffsetV;
-  const posOffsetH = continuous ? leaderOffsetX : Math.round(leaderOffsetX);
+  const posOffsetH = leaderOffsetX;
   const negOffsetH = -posOffsetH;
+  const maxX = Math.max(viewportMargin, viewportWidth - width - viewportMargin);
+  const maxY = Math.max(
+    viewportMargin,
+    viewportHeight - height - viewportMargin,
+  );
   for (let i = 0; i < order.length; i++) {
     const corner = order[i];
     let x = anchorX - width * 0.5;
@@ -780,18 +754,41 @@ export function placementVariants(
       y = anchorY - height * 0.5;
       signedOffset = negOffsetH;
     }
-    out[i] = writePlacement(
-      out[i],
-      corner,
-      clampPlacementCoordinate(x, width, viewportWidth, viewportMargin),
-      clampPlacementCoordinate(y, height, viewportHeight, viewportMargin),
-      width,
-      height,
-      anchorX,
-      anchorY,
-      signedOffset,
-      continuous,
-    );
+    const cx = x < viewportMargin ? viewportMargin : x > maxX ? maxX : x;
+    const cy = y < viewportMargin ? viewportMargin : y > maxY ? maxY : y;
+    const placement = out[i] || createOverlayPlacement();
+    placement.corner = corner;
+    let rect = placement.rect;
+    if (!rect) {
+      rect = createPlacementRect();
+      placement.rect = rect;
+    }
+    rect.x = cx;
+    rect.y = cy;
+    rect.w = width;
+    rect.h = height;
+    placement.centerX = cx + width * 0.5;
+    placement.centerY = cy + height * 0.5;
+    placement.anchorX = anchorX;
+    placement.anchorY = anchorY;
+    placement.leaderOffset = signedOffset;
+    placement.paintScale = 1.0;
+    placement.leadFromX = anchorX;
+    placement.leadFromY = anchorY;
+    if (corner === 'above' || corner === 'below') {
+      // Strictly vertical, always — the shipped leader ran from the anchor's sx to
+      // the card edge at the same sx with no clamp. Clamping the endpoint into the
+      // card rect made the stub visibly diagonal whenever a viewport-edge clamp had
+      // pushed the card sideways off its anchor, which reads as "the card isn't
+      // attached to that camera".
+      placement.leadToX = anchorX;
+      placement.leadToY = corner === 'above' ? cy + height : cy;
+    } else {
+      placement.leadToX = corner === 'left' ? cx + width : cx;
+      placement.leadToY =
+        anchorY < cy ? cy : anchorY > cy + height ? cy + height : anchorY;
+    }
+    out[i] = placement;
   }
   out.length = order.length;
   return out;

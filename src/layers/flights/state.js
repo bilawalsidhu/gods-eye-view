@@ -261,6 +261,8 @@ export function createFlightState({ source, services }) {
 
   flightState._scratchNearbyPos = { x: 0, y: 0, z: 0 };
 
+  flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
+
   flightState._scratchDrRaw = { x: 0, y: 0, z: 0 };
 
   flightState._scratchWarmupTime = { dayNumber: 0, secondsOfDay: 0 };
