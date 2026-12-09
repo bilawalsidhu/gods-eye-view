@@ -1607,6 +1607,162 @@
   white-space: nowrap;
 }
 
+/* Context's Areas (AreasPanel.vue): search with New area and Import as
+   icon buttons, Draw's settings while drawing, the count and sort, then one
+   group per source (Drawn, each file) with its fold, colour, count, show or
+   hide and more menu, and rows as a Nearby card's: colour, kind, name, the
+   latest run's line, size and how many runs. Text at Context's sizes. */
+.areas-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.2rem 0.4rem 0.4rem;
+  color: rgba(225, 236, 242, 0.88);
+  font-size: 0.7rem;
+}
+.areas-panel__list {
+  display: contents;
+}
+.areas-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.areas-panel__search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.areas-panel__icon-button,
+.areas-group__action {
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  justify-content: center;
+  color: var(--gev-tool-text);
+}
+.areas-panel__empty,
+.areas-group__none {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+}
+.areas-panel__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: rgba(225, 236, 242, 0.72);
+}
+.areas-panel__sort {
+  flex: none;
+  max-width: 9rem;
+  font-size: 0.66rem;
+}
+.areas-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.areas-group__head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.areas-group__fold {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 6px;
+  justify-content: flex-start;
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.areas-group__swatch,
+.areas-row__swatch {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.areas-group__mark,
+.areas-row__kind {
+  flex: none;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.9rem;
+}
+.areas-group__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.areas-group__count {
+  margin-left: auto;
+  color: rgba(225, 236, 242, 0.72);
+  font-weight: 400;
+}
+.areas-group--hidden .areas-group__rows {
+  opacity: 0.5;
+}
+.areas-group__menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 1.4rem;
+}
+.areas-group__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.areas-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: start;
+}
+.areas-row__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.areas-row__latest {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.areas-row__runs {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: #36dcff;
+}
+.areas-row--hidden .areas-row {
+  opacity: 0.5;
+}
+@media (pointer: coarse) {
+  .areas-panel__icon-button,
+  .areas-group__action {
+    width: 44px;
+    height: 44px;
+  }
+  .areas-group__fold,
+  .areas-row {
+    min-height: 44px;
+  }
+}
+body.mobile-shell :is(.areas-panel__icon-button, .areas-group__action) {
+  width: 44px;
+  height: 44px;
+}
+body.mobile-shell :is(.areas-group__fold, .areas-row) {
+  min-height: 44px;
+}
+
 /* Context's Runs (RunDetail.vue): one run's title, place and state, its
    actions, then its notes and what it found, each with Fly to and Open.
    Text at Context's sizes: the title as a card's (entity-card__title), the
