@@ -529,6 +529,10 @@ export function createProjection({
       runtime.image.onerror = null;
       runtime.image.src = '';
     }
+    if (runtime.frameObjectUrl) {
+      URL.revokeObjectURL(runtime.frameObjectUrl);
+      runtime.frameObjectUrl = null;
+    }
     if (runtime.plane) {
       parts.drawSets.removePlane(runtime.plane);
       runtime.plane = null;

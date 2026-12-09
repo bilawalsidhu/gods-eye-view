@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bindRenderer } from '../../render/rendererOf.js';
-import { createFrames, fitToProjection } from './frames.js';
+import { createFrames, fitToProjection, frameBytesKey } from './frames.js';
 import {
   FRAME_SIGNATURE_W,
   FRAME_SIGNATURE_H,
@@ -213,6 +213,27 @@ function framesFor(viewer) {
   });
 }
 
+// Answers every frame request with the next body in `bodies` (the last one
+// repeats) and records each URL asked for.
+function mockFrames(t, bodies = [[1, 2, 3]]) {
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const body = bodies[Math.min(urls.length, bodies.length - 1)];
+    urls.push(url);
+    return new Response(new Uint8Array(body), {
+      headers: { 'content-type': 'image/jpeg' },
+    });
+  });
+  let created = 0;
+  const revoked = [];
+  t.mock.method(URL, 'createObjectURL', () => `blob:frame-${created++}`);
+  t.mock.method(URL, 'revokeObjectURL', (url) => revoked.push(url));
+  return { urls, revoked };
+}
+
+// Lets a frame request's fetch and body read settle.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 function framesWithCamera(t, camera) {
   const host = {};
   t.after(bindRenderer(host, { camera }));
@@ -221,13 +242,11 @@ function framesWithCamera(t, camera) {
 
 test('a plane the renderer may show fetches its picture', (t) => {
   const visiblePoints = t.mock.fn(() => true);
+  const { urls } = mockFrames(t);
   const frames = framesWithCamera(t, { visiblePoints });
   const record = planeRecord();
   frames.refreshProjectionImage(record);
-  assert.match(
-    record.projection.image.src,
-    /^\/api\/cctv\/frame\?id=plane&projTs=/,
-  );
+  assert.match(urls[0], /^\/api\/cctv\/frame\?id=plane&projTs=/);
   assert.equal(record.projection.imageLoading, true);
   assert.equal(visiblePoints.mock.callCount(), 1);
   const [points, margin] = visiblePoints.mock.calls[0].arguments;
@@ -238,35 +257,38 @@ test('a plane the renderer may show fetches its picture', (t) => {
 });
 
 test('a plane the renderer cannot show is not fetched, but a forced refresh is', (t) => {
+  const { urls } = mockFrames(t);
   const frames = framesWithCamera(t, { visiblePoints: () => false });
   const record = planeRecord();
   frames.refreshProjectionImage(record);
-  assert.equal(record.projection.image.src, undefined);
+  assert.equal(urls.length, 0);
   assert.equal(record.projection.lastImageRefreshAt, 0);
   frames.refreshProjectionImage(record, true);
-  assert.match(record.projection.image.src, /projTs=/);
+  assert.match(urls[0], /projTs=/);
 });
 
 test('a skipped refresh does not use up the interval', (t) => {
+  const { urls } = mockFrames(t);
   let visible = false;
   const frames = framesWithCamera(t, { visiblePoints: () => visible });
   const record = planeRecord();
   frames.refreshProjectionImage(record);
-  assert.equal(record.projection.image.src, undefined);
+  assert.equal(urls.length, 0);
   visible = true;
   frames.refreshProjectionImage(record);
-  assert.match(record.projection.image.src, /projTs=/);
+  assert.match(urls[0], /projTs=/);
 });
 
 test('what cannot be judged counts as visible', (t) => {
+  const { urls } = mockFrames(t);
   for (const frames of [
     framesWithCamera(t, { visiblePoints: () => null }),
     framesWithCamera(t, { pose: () => ({}) }),
     framesFor(null),
   ]) {
-    const record = planeRecord();
-    frames.refreshProjectionImage(record);
-    assert.match(record.projection.image.src, /projTs=/);
+    const before = urls.length;
+    frames.refreshProjectionImage(planeRecord());
+    assert.equal(urls.length, before + 1);
   }
 
   const noGeometry = planeRecord();
@@ -274,5 +296,85 @@ test('what cannot be judged counts as visible', (t) => {
   const visiblePoints = t.mock.fn(() => false);
   framesWithCamera(t, { visiblePoints }).refreshProjectionImage(noGeometry);
   assert.equal(visiblePoints.mock.callCount(), 0);
-  assert.match(noGeometry.projection.image.src, /projTs=/);
+  assert.equal(urls.length, 4);
+});
+
+test('a frame is decoded only when its bytes differ from the one shown', async (t) => {
+  const { urls, revoked } = mockFrames(t, [
+    [1, 2, 3],
+    [1, 2, 3],
+    [4, 5, 6],
+  ]);
+  const frames = framesWithCamera(t, { visiblePoints: () => true });
+  const record = planeRecord();
+  const runtime = record.projection;
+  const refresh = async () => {
+    frames.refreshProjectionImage(record, true);
+    await settle();
+  };
+  // What the image's load handler does once a new picture has decoded.
+  const loaded = () => {
+    runtime.imageLoading = false;
+    runtime.imageReady = true;
+  };
+
+  await refresh();
+  assert.equal(runtime.image.src, 'blob:frame-0');
+  assert.equal(runtime.imageReady, false);
+  loaded();
+
+  // The same picture again: nothing is decoded, the shown frame stays ready.
+  runtime.lastImageRefreshAt = 0;
+  await refresh();
+  assert.equal(urls.length, 2);
+  assert.equal(runtime.image.src, 'blob:frame-0');
+  assert.equal(runtime.imageReady, true);
+  assert.equal(runtime.imageLoading, false);
+  assert.deepEqual(revoked, []);
+
+  // A new picture is decoded, and the last one's URL let go.
+  runtime.lastImageRefreshAt = 0;
+  await refresh();
+  assert.equal(runtime.image.src, 'blob:frame-1');
+  assert.equal(runtime.imageReady, false);
+  assert.deepEqual(revoked, ['blob:frame-0']);
+});
+
+test('the same bytes after a failed decode are decoded again', async (t) => {
+  mockFrames(t);
+  const frames = framesWithCamera(t, { visiblePoints: () => true });
+  const record = planeRecord();
+  const runtime = record.projection;
+  frames.refreshProjectionImage(record, true);
+  await settle();
+  // The image's error handler: the picture did not decode.
+  runtime.imageLoading = false;
+  runtime.imageReady = false;
+  runtime.lastImageRefreshAt = 0;
+  frames.refreshProjectionImage(record, true);
+  await settle();
+  assert.equal(runtime.image.src, 'blob:frame-1');
+});
+
+test('a frame request that fails leaves the plane loadable again', async (t) => {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('', { status: 503 }),
+  );
+  const frames = framesWithCamera(t, { visiblePoints: () => true });
+  const record = planeRecord();
+  frames.refreshProjectionImage(record, true);
+  assert.equal(record.projection.imageLoading, true);
+  await settle();
+  assert.equal(record.projection.imageLoading, false);
+  assert.equal(record.projection.imageReady, false);
+  assert.equal(record.projection.image.src, undefined);
+});
+
+test('frame bytes keys tell different bytes apart', () => {
+  const a = frameBytesKey(new Uint8Array([1, 2, 3]));
+  assert.equal(a, frameBytesKey(new Uint8Array([1, 2, 3])));
+  assert.notEqual(a, frameBytesKey(new Uint8Array([1, 2, 4])));
+  assert.notEqual(a, frameBytesKey(new Uint8Array([1, 2, 3, 0])));
 });
