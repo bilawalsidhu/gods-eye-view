@@ -4950,5 +4950,7 @@
   "Days": "日期",
   "Days · {n}": "日期 · {n}",
   "Show days as": "日期顯示方式",
-  "Compare": "對比"
+  "Compare": "對比",
+  "Drawn": "已繪製",
+  "Feature {n}": "要素 {n}"
 }

@@ -4950,5 +4950,7 @@
   "Days": "日付",
   "Days · {n}": "日付 · {n}",
   "Show days as": "日付の表示形式",
-  "Compare": "比較"
+  "Compare": "比較",
+  "Drawn": "描いた図形",
+  "Feature {n}": "地物 {n}"
 }

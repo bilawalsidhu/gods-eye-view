@@ -1,0 +1,347 @@
+/**
+ * The Areas tab's model: the shapes the person drew (Draw's rows) and the
+ * features of every imported file (`display.geoImport.files`) as one list of
+ * groups, with names, sizes, search, sort and the runs made on each.
+ *
+ * Area ids: `drawn:<markId>` for a drawn shape, `import:<importId>:<index>`
+ * for a file's feature (geoFileImport.js).
+ */
+import { pathLengthM, ringAreaM2 } from '../annotations/drawMode.js';
+import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
+import { t } from '../i18n/index.js';
+import { matchesNeedle } from './contextSearch.js';
+import { DRAWN_KINDS, DRAWN_KIND_ICONS } from './drawnObjects.js';
+
+/** A group with more areas than this opens folded. */
+export const AREA_FOLD_AFTER = 20;
+/** The longest latest-result line a row shows. */
+const LATEST_CHARS = 40;
+/** An imported feature's kind, as a drawn shape's. */
+const FEATURE_KINDS = { polygon: 'area', line: 'line', point: 'point' };
+
+const drawnId = (markId) => `drawn:${markId}`;
+
+/** An imported feature's name: its own, else "Feature N" (counted from 1). */
+export function featureName(feature) {
+  const own = feature?.properties?.name;
+  return typeof own === 'string' && own.trim()
+    ? own
+    : t('Feature {n}', { n: (feature?.index ?? 0) + 1 });
+}
+
+/** `lat°, lon°` to three decimals. */
+const pointText = (lon, lat) =>
+  Number.isFinite(lon) && Number.isFinite(lat)
+    ? `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`
+    : null;
+
+const toPoint = ([lon, lat]) => ({ lon, lat });
+/** The polygons of a geometry, each as its rings of `{lon, lat}`. */
+function polygonsOf(geometry) {
+  if (geometry?.type === 'Polygon') return [geometry.coordinates];
+  if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
+  return [];
+}
+function linesOf(geometry) {
+  if (geometry?.type === 'LineString') return [geometry.coordinates];
+  if (geometry?.type === 'MultiLineString') return geometry.coordinates;
+  return [];
+}
+function firstPosition(geometry) {
+  let c = geometry?.coordinates;
+  while (Array.isArray(c?.[0])) c = c[0];
+  return Array.isArray(c) ? c : null;
+}
+
+/** An imported feature's size, measured as drawn shapes are; cached. */
+const measured = new WeakMap();
+function featureSize(feature) {
+  if (measured.has(feature)) return measured.get(feature);
+  const { geometry } = feature;
+  let size;
+  if (feature.kind === 'polygon') {
+    // Each polygon's outer ring less its holes; a ring closes on itself.
+    const m2 = polygonsOf(geometry).reduce(
+      (sum, [outer, ...holes]) =>
+        sum +
+        ringAreaM2(outer.slice(0, -1).map(toPoint)) -
+        holes.reduce(
+          (h, ring) => h + ringAreaM2(ring.slice(0, -1).map(toPoint)),
+          0,
+        ),
+      0,
+    );
+    size = { value: m2, text: formatAreaText(m2) };
+  } else if (feature.kind === 'line') {
+    const m = linesOf(geometry).reduce(
+      (sum, line) => sum + pathLengthM(line.map(toPoint)),
+      0,
+    );
+    size = { value: m, text: formatDistanceText(m) };
+  } else {
+    const at = firstPosition(geometry);
+    size = { value: 0, text: at ? pointText(at[0], at[1]) : null };
+  }
+  measured.set(feature, size);
+  return size;
+}
+
+/**
+ * The runs made on an area, newest first. A run's scope names its area
+ * (`areaId`), or, for a drawn shape, its mark (`markId`).
+ * @param {string} areaId
+ * @param {object[]} runs The runs store's records.
+ */
+export function areaRuns(areaId, runs = []) {
+  return runs
+    .filter((run) => runAreaId(run) === areaId)
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+}
+
+/** The area a run is on, or null. */
+function runAreaId(run) {
+  const scope = run?.resolvedInput?.scope;
+  if (typeof scope?.areaId === 'string') return scope.areaId;
+  if (typeof scope?.markId === 'string') return drawnId(scope.markId);
+  return null;
+}
+
+/** Each area's runs, newest first, by area id. */
+function runsByArea(runs) {
+  const by = new Map();
+  for (const run of runs) {
+    const id = runAreaId(run);
+    if (!id) continue;
+    if (!by.has(id)) by.set(id, []);
+    by.get(id).push(run);
+  }
+  for (const list of by.values())
+    list.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  return by;
+}
+
+/** The newest run's result line, cut to `LATEST_CHARS`, or null. */
+function latestText(run) {
+  const text = run?.toolSummary || run?.summary;
+  if (typeof text !== 'string' || !text) return null;
+  return text.length > LATEST_CHARS
+    ? `${text.slice(0, LATEST_CHARS - 1).trimEnd()}…`
+    : text;
+}
+
+const SORTS = {
+  name: (a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
+    a.order - b.order,
+  size: (a, b) => b.size - a.size || a.order - b.order,
+  // Used first, newest run first; then drawn shapes newest first and a
+  // file's features in its own order.
+  used: (a, b) =>
+    b.lastUsed - a.lastUsed ||
+    (a.source === 'drawn' ? b.order - a.order : a.order - b.order),
+};
+
+/** Rows sorted, without their sort keys. */
+function sorted(rows, sort) {
+  return rows
+    .sort(SORTS[sort] ?? SORTS.used)
+    .map(({ order, size, ...row }) => row);
+}
+
+function withRuns(row, byArea) {
+  const list = byArea.get(row.id) ?? [];
+  return {
+    ...row,
+    latestText: latestText(list[0]),
+    runCount: list.length,
+    lastUsed: list[0]?.createdAt ?? 0,
+  };
+}
+
+/**
+ * The Areas tab's groups: Drawn first (when anything is drawn), then one
+ * per imported file in import order. Each keeps its whole `count` and how
+ * many match the search (`matched`); its rows are the matches, sorted.
+ * @param {{marks?: object[], files?: object[], runs?: object[],
+ *   query?: string, sort?: 'used'|'name'|'size'}} input
+ */
+export function areaGroups({
+  marks = [],
+  files = [],
+  runs = [],
+  query = '',
+  sort = 'used',
+} = {}) {
+  const needle = String(query ?? '')
+    .trim()
+    .toLowerCase();
+  const byArea = runsByArea(runs);
+  const groups = [];
+  const drawn = marks.filter((mark) => DRAWN_KINDS.includes(mark?.kind));
+  if (drawn.length) {
+    const rows = [];
+    drawn.forEach((mark, order) => {
+      if (!matchesNeedle(needle, mark.title)) return;
+      const summary = mark.summary ?? {};
+      const centre = summary.centre;
+      const size =
+        mark.kind === 'area'
+          ? summary.areaM2
+          : mark.kind === 'line'
+            ? summary.lengthM
+            : null;
+      rows.push(
+        withRuns(
+          {
+            id: drawnId(mark.id),
+            source: 'drawn',
+            markId: mark.id,
+            kind: mark.kind,
+            icon: DRAWN_KIND_ICONS[mark.kind],
+            name: mark.title,
+            color: mark.color,
+            sizeText:
+              mark.kind === 'area'
+                ? formatAreaText(size)
+                : mark.kind === 'line'
+                  ? formatDistanceText(size)
+                  : pointText(centre?.lon, centre?.lat),
+            hidden: Boolean(mark.hidden),
+            order,
+            size: Number.isFinite(size) ? size : 0,
+          },
+          byArea,
+        ),
+      );
+    });
+    groups.push({
+      id: 'drawn',
+      title: t('Drawn'),
+      color: null,
+      count: drawn.length,
+      matched: rows.length,
+      foldedByDefault: drawn.length > AREA_FOLD_AFTER,
+      rows: sorted(rows, sort),
+    });
+  }
+  let featureCount = 0;
+  for (const file of files) {
+    const features = file.features ?? [];
+    featureCount += features.length;
+    const rows = [];
+    for (const feature of features) {
+      const name = featureName(feature);
+      if (!matchesNeedle(needle, name)) continue;
+      const kind = FEATURE_KINDS[feature.kind] ?? 'area';
+      const measure = featureSize(feature);
+      rows.push(
+        withRuns(
+          {
+            id: feature.id,
+            source: 'import',
+            importId: file.id,
+            index: feature.index,
+            kind,
+            icon: DRAWN_KIND_ICONS[kind],
+            name,
+            color: file.color,
+            sizeText: measure.text,
+            hidden: !file.visible,
+            order: feature.index,
+            size: measure.value,
+          },
+          byArea,
+        ),
+      );
+    }
+    groups.push({
+      id: file.id,
+      title: file.name,
+      color: file.color ?? null,
+      count: features.length,
+      matched: rows.length,
+      foldedByDefault: features.length > AREA_FOLD_AFTER,
+      rows: sorted(rows, sort),
+    });
+  }
+  return {
+    total: drawn.length + featureCount,
+    drawnCount: drawn.length,
+    fileCount: files.length,
+    featureCount,
+    groups,
+  };
+}
+
+/**
+ * An imported feature as a run's place, shaped as a drawn shape's
+ * (workflows.js `drawnScopeOf`) and naming its area instead of a mark.
+ * @returns {{kind: 'aoi', geometry: 'point'|'line'|'polygon',
+ *   positions: {lat: number, lon: number}[], outline: object, name: string,
+ *   areaId: string}|null}
+ */
+export function importedScopeOf(feature) {
+  const geometry = feature?.geometry;
+  if (!geometry) return null;
+  const toLatLon = ([lon, lat]) => ({ lat, lon });
+  const own = (scope) => ({
+    kind: 'aoi',
+    ...scope,
+    outline: geometry,
+    name: featureName(feature),
+    areaId: feature.id,
+  });
+  if (feature.kind === 'point') {
+    const at = firstPosition(geometry);
+    return at ? own({ geometry: 'point', positions: [toLatLon(at)] }) : null;
+  }
+  if (feature.kind === 'line') {
+    const positions = linesOf(geometry).flat().map(toLatLon);
+    return positions.length >= 2 ? own({ geometry: 'line', positions }) : null;
+  }
+  // A ring repeats its first point at the end.
+  const positions = polygonsOf(geometry).flatMap(([outer]) =>
+    outer.slice(0, -1).map(toLatLon),
+  );
+  return positions.length >= 3 ? own({ geometry: 'polygon', positions }) : null;
+}
+
+/**
+ * One area by id: a drawn shape (`{source:'drawn', id, mark, scope}`, its
+ * run place when the runs store offers one) or a file's feature
+ * (`{source:'import', id, feature, file, fileName}`); null when gone.
+ */
+export function areaById(id, { marks = [], files = [], scopes = [] } = {}) {
+  if (typeof id !== 'string') return null;
+  if (id.startsWith('drawn:')) {
+    const markId = id.slice('drawn:'.length);
+    const mark = marks.find((entry) => entry?.id === markId);
+    if (!mark) return null;
+    const scope =
+      scopes.find((option) => option?.markId === markId)?.scope ?? null;
+    return { source: 'drawn', id, mark, scope };
+  }
+  for (const file of files) {
+    const feature = (file.features ?? []).find((entry) => entry.id === id);
+    if (feature)
+      return { source: 'import', id, feature, file, fileName: file.name };
+  }
+  return null;
+}
+
+/** An area as a GeoJSON Feature named as the list names it; null without a shape. */
+export function areaGeoJson(area) {
+  if (area?.source === 'import')
+    return {
+      type: 'Feature',
+      properties: { name: featureName(area.feature) },
+      geometry: area.feature.geometry,
+    };
+  if (area?.source === 'drawn' && area.scope?.outline)
+    return {
+      type: 'Feature',
+      properties: { name: area.scope.name ?? area.mark?.title },
+      geometry: area.scope.outline,
+    };
+  return null;
+}
