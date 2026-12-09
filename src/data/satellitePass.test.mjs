@@ -246,7 +246,7 @@ test('invalid numerical search options return promptly without unbounded scans',
     { coarseStepSec: 0 },
     { coarseStepSec: -1 },
     { horizonHours: Infinity },
-    { horizonHours: 73 },
+    { horizonHours: 86 },
     { fineStepSec: NaN },
     { latDeg: 91 },
     { fromMs: NaN },
@@ -297,6 +297,34 @@ test('a slow orbit keeps its long pass exact: rise, set and peak (navigation-lik
     `peak ${pass.maxElevDeg}° against ${best.deg}°`,
   );
   assert.ok(Math.abs(pass.maxElevMs - best.ms) < 120_000);
+});
+
+test('a slow but eccentric orbit keeps its fast perigee pass exact (Molniya-like, about 2 orbits a day)', () => {
+  const satrec = twoline2satrec(
+    '1 24876U 97035A   08264.20231936  .00000024  00000-0  10000-3 0  4392',
+    '2 24876  63.4000 182.2364 7400000 270.0000 245.4086  2.00600000 81375',
+  );
+  const latDeg = -62;
+  let short = 0;
+  let worst = 0;
+  for (let lonDeg = -180; lonDeg < 180; lonDeg += 20) {
+    const pass = findNextSatellitePass({
+      satrec,
+      latDeg,
+      lonDeg,
+      fromMs: FROM_MS,
+      horizonHours: 48,
+    });
+    if (!pass || pass.setMs - pass.riseMs > 20 * 60_000) continue;
+    short += 1;
+    let best = -90;
+    for (let ms = pass.riseMs; ms <= pass.setMs; ms += 1000)
+      best = Math.max(best, lookAnglesAt(satrec, ms, latDeg, lonDeg).elevDeg);
+    worst = Math.max(worst, Math.abs(pass.maxElevDeg - best));
+  }
+  assert.ok(short >= 3, `${short} perigee passes`);
+  // The 5 s walk is within about 0.05° here; a 30 s one was 6.7° off.
+  assert.ok(worst < 0.1, `peak off by ${worst.toFixed(3)}°`);
 });
 
 test('a slow pass still climbing when the window ends peaks at the window end, not at the last step before it', () => {

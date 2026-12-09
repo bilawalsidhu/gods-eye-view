@@ -870,6 +870,19 @@ test('a pass under way is listed with its true rise and counts as up now', async
   );
 });
 
+test('a pass under way keeps its true rise with the longest window, 72 hours ahead', async () => {
+  const real = firstIssPass();
+  const at = real.riseMs + 60_000;
+  const { data } = await passOf(
+    { satellites: satellites(), clock: { now: () => at } },
+    { hours: 72 },
+  );
+  const [first] = data.passes;
+  assert.equal(first.up_now, true);
+  assert.ok(Math.abs(Date.parse(first.rise) - real.riseMs) <= 2000, first.rise);
+  assert.equal(first.rises_before_window, false);
+});
+
 test('visible only keeps the passes to see', async () => {
   const services = { satellites: satellites(), clock: CLOCK };
   const all = await passOf(services, { hours: 72 });
