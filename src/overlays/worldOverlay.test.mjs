@@ -4734,6 +4734,47 @@ test("drawn badges of one source keep another source's surface-marker labels off
   }
 });
 
+test('an installation label avoids a Data Centers badge whose own labels have faded out (100 km)', () => {
+  // Between 74.75 km and 200 km Data Centers publish no label entry, only
+  // their drawn badges; Mapped Installations publish badge labels.
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  try {
+    initWorldOverlay(env.viewer);
+    setOverlayEntries('local-datacenters', []);
+    setOverlayEntries('military-installations', [badgeLabel('BASE', 200, 150)]);
+    settle(env);
+    const above = { ...getOverlayPaintRect('military-installations', 'BASE') };
+
+    const badge = [above.x + above.w / 2, above.y + above.h / 2];
+    setOverlayMarkerObstacles(
+      'local-datacenters',
+      new Float32Array(badge),
+      1,
+      16,
+    );
+    settle(env);
+    const moved = getOverlayPaintRect('military-installations', 'BASE');
+    assert.ok(moved, 'the base is still named');
+    assert.equal(rectsIntersect(moved, badgeSquare(...badge)), false);
+
+    // The badge pans 60 px away on the next frame: the label may go back.
+    setOverlayMarkerObstacles(
+      'local-datacenters',
+      new Float32Array([badge[0] + 60, badge[1] - 60]),
+      1,
+      16,
+    );
+    settle(env);
+    const after = getOverlayPaintRect('military-installations', 'BASE');
+    assert.equal(
+      rectsIntersect(after, badgeSquare(badge[0] + 60, badge[1] - 60)),
+      false,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
 test('badges that have not moved solve and paint nothing again', () => {
   const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
   try {

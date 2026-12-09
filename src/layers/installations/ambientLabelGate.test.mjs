@@ -17,7 +17,6 @@ import {
 import {
   createLocalInfrastructureOverlayEntry,
   createLocalInfrastructureOverlayPublisher,
-  selectLocalInfrastructureOverlayCohort,
 } from '../../data/localGeojsonCore.js';
 import {
   SPATIAL_FACILITY_MARKER_SIZE_PX,
@@ -409,34 +408,7 @@ test('every drawn badge is given to the overlay as an obstacle, and none while t
   assert.deepEqual(h.obstacles().xy, []);
 });
 
-test('Data Centers and Dams give the overlay every drawn badge, labelled or not, and take them back when hidden', () => {
-  // Three badges in one label grid cell: one label, three obstacles; a fourth
-  // behind the eye projects nowhere.
-  const records = [[100, 100], [110, 104], [120, 96], null].map(
-    (screen, i) => ({
-      id: `dc-${i}`,
-      screen,
-      priority: 10 - i,
-      entry: { id: `dc-${i}`, position: { x: i, y: 0, z: 0 } },
-    }),
-  );
-  const markers = { xy: new Float32Array(0), count: 0 };
-  const cohort = selectLocalInfrastructureOverlayCohort(records, {
-    maxEntries: 1,
-    gridPx: 138,
-    width: 800,
-    height: 600,
-    project: (record) =>
-      record.screen && { x: record.screen[0], y: record.screen[1] },
-    markers,
-  });
-  assert.equal(cohort.length, 1);
-  assert.equal(markers.count, 3);
-  assert.deepEqual(
-    Array.from(markers.xy.subarray(0, 6)),
-    [100, 100, 110, 104, 120, 96],
-  );
-
+test('the Data Centers and Dams publisher passes drawn badges to the host only while shown, and takes them back when hidden', () => {
   const calls = [];
   const publisher = createLocalInfrastructureOverlayPublisher({
     sourceId: 'local-datacenters',
@@ -448,10 +420,11 @@ test('Data Centers and Dams give the overlay every drawn badge, labelled or not,
         calls.push([id, count, half]),
     },
   });
-  publisher.markers(markers.xy, markers.count, 16);
+  const xy = new Float32Array([100, 100, 110, 104, 120, 96]);
+  publisher.markers(xy, 3, 16);
   assert.deepEqual(calls, [], 'nothing while the layer is hidden');
   publisher.show();
-  publisher.markers(markers.xy, markers.count, 16);
+  publisher.markers(xy, 3, 16);
   publisher.hide();
   assert.deepEqual(calls, [
     ['local-datacenters', 3, 16],

@@ -191,9 +191,6 @@ export function createLocalInfrastructureOverlayEntry({
  * @param {number} options.height Viewport height in CSS pixels.
  * @param {function(object):({x:number,y:number}|null)} options.project Projection callback.
  * @param {number} [options.cohortLimit=Infinity] Host-safe materialization cap.
- * @param {{xy: Float32Array, count: number}} [options.markers] Filled with the
- *   screen place of every record that projects, as x, y pairs: the drawn
- *   markers the host keeps labels off. Its buffer is grown as needed.
  * @returns {object[]} Bounded overlay entries for shared-host arbitration.
  */
 export function selectLocalInfrastructureOverlayCohort(
@@ -205,14 +202,8 @@ export function selectLocalInfrastructureOverlayCohort(
     height,
     project,
     cohortLimit = Number.POSITIVE_INFINITY,
-    markers = null,
   },
 ) {
-  if (markers) {
-    markers.count = 0;
-    if (Array.isArray(records) && markers.xy.length < records.length * 2)
-      markers.xy = new Float32Array(records.length * 2);
-  }
   const sourceCap = Math.max(0, Math.floor(Number(maxEntries) || 0));
   const materializationCap = Number.isFinite(Number(cohortLimit))
     ? Math.max(0, Math.floor(Number(cohortLimit)))
@@ -233,11 +224,6 @@ export function selectLocalInfrastructureOverlayCohort(
   for (const record of records) {
     const screen = project(record);
     if (!Number.isFinite(screen?.x) || !Number.isFinite(screen?.y)) continue;
-    if (markers) {
-      markers.xy[markers.count * 2] = screen.x;
-      markers.xy[markers.count * 2 + 1] = screen.y;
-      markers.count++;
-    }
     if (
       screen.x < -padding ||
       screen.x > width + padding ||
@@ -740,6 +726,13 @@ export function createLocalGeoJsonLayer(
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
       findQuery(viewer)?.project(position) ?? null,
+    // Many at once into the caller's buffers; false with no scene to ask.
+    projectManyToWindow = (viewer, worldXyz, screenXy) => {
+      const query = findQuery(viewer);
+      if (typeof query?.projectMany !== 'function') return false;
+      query.projectMany(worldXyz, screenXy);
+      return true;
+    },
   },
   {
     overlayHost,
@@ -771,8 +764,55 @@ export function createLocalGeoJsonLayer(
   let _inGlobeDotBand = false;
   let _globeDotBandInit = false;
   let _clickSubscription = null;
-  /** Where each drawn badge is on screen this frame, for the overlay host. */
-  const _markerScreen = { xy: new Float32Array(0), count: 0 };
+  /**
+   * The records whose badges are drawn, as the last visibility walk left
+   * them, and the buffers their places are projected through every frame.
+   */
+  const _badgeRecords = [];
+  let _badgeWorldXyz = new Float64Array(0);
+  let _badgeScreenXy = new Float32Array(0);
+  let _badgeFrameRemover = null;
+
+  /**
+   * Give the overlay host where every drawn badge is on screen now, so no
+   * label is placed over one. Every rendered frame, not at the visibility
+   * walk's 450 ms pace: the host places labels every frame, and a pan moves
+   * a badge well off where the last walk saw it. Whatever the eye's altitude
+   * while badges are drawn: another layer's labels show where this layer's
+   * own have faded out. None in the globe-dot band, where no badge is drawn.
+   */
+  const publishBadgeObstacles = (viewer) => {
+    if (!useBadgeMarkers || !_enabled || !_drawn) return;
+    let count = 0;
+    if (!_inGlobeDotBand) {
+      if (_badgeWorldXyz.length < _badgeRecords.length * 3) {
+        _badgeWorldXyz = new Float64Array(_badgeRecords.length * 3);
+        _badgeScreenXy = new Float32Array(_badgeRecords.length * 2);
+      }
+      for (let i = 0; i < _badgeRecords.length; i++) {
+        const record = _badgeRecords[i];
+        if (!record.visible || record.staggerHidden) continue;
+        _badgeWorldXyz[count * 3] = record.tip.x;
+        _badgeWorldXyz[count * 3 + 1] = record.tip.y;
+        _badgeWorldXyz[count * 3 + 2] = record.tip.z;
+        count++;
+      }
+      if (
+        count > 0 &&
+        !projectManyToWindow(
+          viewer,
+          _badgeWorldXyz.subarray(0, count * 3),
+          _badgeScreenXy.subarray(0, count * 2),
+        )
+      )
+        count = 0;
+    }
+    _overlayPublisher.markers(
+      _badgeScreenXy,
+      count,
+      count > 0 ? SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX : 0,
+    );
+  };
   let _count = 0;
   /** @type {number|null} Timestamp of the last successful dataset load. */
   let _lastUpdate = null;
@@ -949,6 +989,11 @@ export function createLocalGeoJsonLayer(
       _preRenderRemover();
       _preRenderRemover = null;
     }
+    if (_badgeFrameRemover) {
+      _badgeFrameRemover();
+      _badgeFrameRemover = null;
+    }
+    _badgeRecords.length = 0;
     if (_cameraMoveEndRemover) {
       _cameraMoveEndRemover();
       _cameraMoveEndRemover = null;
@@ -1655,6 +1700,7 @@ export function createLocalGeoJsonLayer(
             }
 
             const visibleOverlayRecords = [];
+            _badgeRecords.length = 0;
             const refreshStemGeometry = _stemGeometryDirty;
             // What this walk changes, written once at its end.
             const moved = new Set();
@@ -1782,6 +1828,7 @@ export function createLocalGeoJsonLayer(
                 groundRetryPending = true;
               }
               if (isVisible && record.entry) visibleOverlayRecords.push(record);
+              if (isVisible && useBadgeMarkers) _badgeRecords.push(record);
             }
             _stemGeometryDirty = false;
             const canvas = canvasOf(viewer);
@@ -1816,7 +1863,6 @@ export function createLocalGeoJsonLayer(
               pose.height > overlayAltitudeCutoff
             ) {
               _overlayPublisher.publish([]);
-              _overlayPublisher.markers(_markerScreen.xy, 0, 0);
             } else {
               const labelCandidates = useBadgeMarkers
                 ? visibleOverlayRecords.filter((r) => !r.staggerHidden)
@@ -1830,19 +1876,19 @@ export function createLocalGeoJsonLayer(
                   height: canvasHeight,
                   cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
                   project: (record) => projectToWindow(viewer, record.tip),
-                  markers: useBadgeMarkers ? _markerScreen : null,
                 },
               );
               _overlayPublisher.publish(cohort);
-              // Every drawn badge, labelled or not, keeps labels off it.
-              if (useBadgeMarkers)
-                _overlayPublisher.markers(
-                  _markerScreen.xy,
-                  _markerScreen.count,
-                  SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX,
-                );
             }
           }) ?? null;
+      }
+      // After the walk above in the same frame, so it reads what the walk
+      // left drawn.
+      if (_enabled && useBadgeMarkers && !_badgeFrameRemover) {
+        _badgeFrameRemover =
+          findFrame(viewer)?.on('preRender', () =>
+            publishBadgeObstacles(viewer),
+          ) ?? null;
       }
       if (_enabled && !_cameraMoveEndRemover) {
         _cameraMoveEndRemover =

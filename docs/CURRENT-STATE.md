@@ -11528,7 +11528,12 @@ draw (`overlayHost.setMarkerObstacles`, `setOverlayMarkerObstacles` in
 its other sides and leaves the badge unnamed when every side crosses a badge.
 A label's own badge lies inside its clearance. Selected and tracked cards and
 labels in other paint lanes are placed as before. Discs that have not moved
-0.5 px solve nothing again.
+0.5 px solve nothing again. Data Centers and Dams project their drawn badges
+on every rendered frame (`publishBadgeObstacles` in
+`src/data/localGeojsonCore.js`), not at the 450 ms visibility walk's pace, and
+for as long as badges are drawn: above their own labels' altitude cut another
+layer's labels still show over them. None are given from the globe-dot band or
+a layer that is off.
 
 Closing a mapped installation's Context card (its close button or Esc) lets the
 site go on the map: the layer is one of `CARD_HELD_SELECTIONS` in
