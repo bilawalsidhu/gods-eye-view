@@ -270,6 +270,7 @@
       "src/ui/imageryHere.js",
       "src/ui/inspectorOverhead.js",
       "src/ui/inspectorSpatialIndex.js",
+      "src/ui/contextNearby.js",
       "src/ui/kit/ContextListCard.vue",
       "src/ui/kit/UiBadge.vue",
       "src/ui/kit/UiButton.vue",
@@ -1005,7 +1006,8 @@
       "src/localRequestGate.mjs",
       "src/sources/capability.js",
       "src/sources/httpBody.js",
-      "src/sources/httpUrl.js"
+      "src/sources/httpUrl.js",
+      "src/sources/retryAfter.js"
     ],
     "external": []
   },
@@ -1281,6 +1283,7 @@
       "src/ui/displayWatch.js",
       "src/ui/imageryHere.js",
       "src/ui/keyGuidance.js",
+      "src/ui/contextNearby.js",
       "src/ui/kit/ContextListCard.vue",
       "src/ui/kit/UiBadge.vue",
       "src/ui/kit/UiButton.vue",
@@ -1884,6 +1887,7 @@
       "src/sources/overpassFeatures.js",
       "src/sources/overpassFeaturesRecords.js",
       "src/sources/requestDeadline.js",
+      "src/sources/retryAfter.js",
       "src/sources/sourceSlot.js",
       "src/stories/thumbs.js",
       "src/styles/anime.js",
@@ -1968,6 +1972,7 @@
       "src/ui/inspectorOverhead.js",
       "src/ui/inspectorSpatialIndex.js",
       "src/ui/keyGuidance.js",
+      "src/ui/contextNearby.js",
       "src/ui/kit/ContextListCard.vue",
       "src/ui/kit/UiBadge.vue",
       "src/ui/kit/UiButton.vue",
@@ -6287,6 +6292,7 @@
       "src/ui/inspectorOverhead.js",
       "src/ui/inspectorSpatialIndex.js",
       "src/ui/keyGuidance.js",
+      "src/ui/contextNearby.js",
       "src/ui/kit/ContextListCard.vue",
       "src/ui/kit/UiBadge.vue",
       "src/ui/kit/UiButton.vue",
@@ -8787,6 +8793,7 @@
       "src/sources/overpassFeatures.js",
       "src/sources/overpassFeaturesRecords.js",
       "src/sources/requestDeadline.js",
+      "src/sources/retryAfter.js",
       "src/sources/sourceSlot.js",
       "src/sources/transitHistory.js",
       "src/styles/sensorWarp.js",
@@ -9041,7 +9048,8 @@
       "src/sources/featureGeometry.js",
       "src/sources/featureSource.js",
       "src/sources/overpassFeatures.js",
-      "src/sources/overpassFeaturesRecords.js"
+      "src/sources/overpassFeaturesRecords.js",
+      "src/sources/retryAfter.js"
     ],
     "external": []
   },
@@ -9322,7 +9330,8 @@
       "src/layers/news/source.js",
       "src/sources/capability.js",
       "src/sources/httpBody.js",
-      "src/sources/httpUrl.js"
+      "src/sources/httpUrl.js",
+      "src/sources/retryAfter.js"
     ],
     "external": []
   },

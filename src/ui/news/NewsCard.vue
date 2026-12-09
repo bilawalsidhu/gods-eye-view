@@ -112,6 +112,12 @@ const redrawWithView = true;
           }}</span
           >{{ item.severity >= 2 ? ` · ${meta()}` : meta() }}</span
         >
+        <time
+          v-if="item.published"
+          class="news-card__note"
+          :datetime="item.publishedAt"
+          >{{ item.published }}</time
+        >
         <span v-if="item.sides" class="news-card__sides">{{ item.sides }}</span>
         <span v-if="item.chips.length" class="news-card__chips"
           ><span

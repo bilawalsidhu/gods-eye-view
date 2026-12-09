@@ -4511,3 +4511,98 @@ test('setLiveContactLookup dims ambient z4 surface-marker labels to 0.35 alpha i
     env.cleanup();
   }
 });
+
+for (const dpr of [1, 2]) {
+  test(`static ambient labels glide smoothly with zero stop pop (DPR ${dpr})`, () => {
+    const env = installMockEnvironment({ width: 800, height: 600, dpr });
+    try {
+      initWorldOverlay(env.viewer);
+      const pos = positionAtScreen(300.13, 240.29, 800, 600);
+      setOverlayEntries(
+        'static-subpixel',
+        [
+          {
+            id: 'dc-ashburn',
+            position: pos,
+            variant: 'label',
+            cardStyle: 'glass',
+            paintLane: 'ambient-label',
+            title: 'ASHBURN DC-01',
+            accent: '#c9a36a',
+            edgeFade: 'none',
+            horizonCull: false,
+            gapPx: 12,
+            leaderOffsetPx: 5.5,
+            verticalOnly: true,
+            placement: 'above',
+            stateless: true,
+          },
+        ],
+        { moving: false, cohortLimit: 8, collisionCapacity: 8 },
+      );
+
+      let prev = null;
+      const dx = 0.21;
+      const dy = -0.17;
+      for (let i = 0; i < 10; i++) {
+        const nextPos = positionAtScreen(
+          300.13 + i * dx,
+          240.29 + i * dy,
+          800,
+          600,
+        );
+        pos.x = nextPos.x;
+        pos.y = nextPos.y;
+        pos.z = nextPos.z;
+        env.advanceTime(16);
+        env.ctx.calls.length = 0;
+        env.postRender.raise();
+        const rect = getOverlayPaintRect('static-subpixel', 'dc-ashburn');
+        assert.ok(rect, `frame ${i}: static label painted`);
+        const textCall = env.ctx.calls.find(
+          ([op, text]) => op === 'fillText' && text === 'ASHBURN DC-01',
+        );
+        assert.ok(textCall, `frame ${i}: fillText emitted`);
+        if (prev) {
+          assert.ok(
+            Math.abs(rect.x - prev.x - dx) < 1e-6,
+            `frame ${i}: rect.x delta ${rect.x - prev.x} matches ${dx}`,
+          );
+          assert.ok(
+            Math.abs(rect.y - prev.y - dy) < 1e-6,
+            `frame ${i}: rect.y delta ${rect.y - prev.y} matches ${dy}`,
+          );
+          assert.ok(
+            Math.abs(textCall[2] - prev.textX - dx) < 1e-6,
+            `frame ${i}: text x delta ${textCall[2] - prev.textX} matches ${dx}`,
+          );
+          assert.ok(
+            Math.abs(textCall[3] - prev.textY - dy) < 1e-6,
+            `frame ${i}: text y delta ${textCall[3] - prev.textY} matches ${dy}`,
+          );
+        }
+        prev = {
+          x: rect.x,
+          y: rect.y,
+          textX: textCall[2],
+          textY: textCall[3],
+        };
+      }
+
+      // Stopping the camera must produce ZERO pop/jump across subsequent frames.
+      env.advanceTime(300);
+      env.ctx.calls.length = 0;
+      env.postRender.raise();
+      const stoppedRect = getOverlayPaintRect('static-subpixel', 'dc-ashburn');
+      const stoppedText = env.ctx.calls.find(
+        ([op, text]) => op === 'fillText' && text === 'ASHBURN DC-01',
+      );
+      assert.ok(Math.abs(stoppedRect.x - prev.x) < 1e-9);
+      assert.ok(Math.abs(stoppedRect.y - prev.y) < 1e-9);
+      assert.ok(Math.abs(stoppedText[2] - prev.textX) < 1e-9);
+      assert.ok(Math.abs(stoppedText[3] - prev.textY) < 1e-9);
+    } finally {
+      env.cleanup();
+    }
+  });
+}

@@ -233,6 +233,14 @@ export function createQueries({
     object.shipType = record.type;
     object.typeBroad = record.typeBroad;
     object.virtual = Boolean(record.virtual);
+    object.sarAircraft = Boolean(record.sarAircraft);
+    object.altitudeM =
+      typeof record.altitudeM === 'number' &&
+      Number.isFinite(record.altitudeM) &&
+      record.altitudeM >= 0 &&
+      record.altitudeM < 4095
+        ? record.altitudeM
+        : null;
     object.mmsi = record.mmsi;
     object.flagCode = record.flagCode;
     object.flag = record.flag;
@@ -448,7 +456,8 @@ export function createQueries({
    *   lat: number|null, lon: number|null, speedKts: number|null,
    *   courseDeg: number|null, shipType: string|null, typeBroad: string|null,
    *   length: number|null, beam: number|null, destination: string|null,
-   *   virtual: boolean, navStatus: null}}
+   *   virtual: boolean, sarAircraft?: boolean, altitudeM?: number,
+   *   navStatus: null}}
    */
 
   function mapAnalystRecord(record) {
@@ -480,6 +489,12 @@ export function createQueries({
       beam: num(record?.beam),
       destination: text(record?.destination),
       virtual: record?.virtual === true,
+      ...(record?.sarAircraft === true && { sarAircraft: true }),
+      ...(num(record?.altitudeM) !== null &&
+        num(record?.altitudeM) >= 0 &&
+        num(record?.altitudeM) < 4095 && {
+          altitudeM: num(record?.altitudeM),
+        }),
       navStatus: null,
     };
   }
@@ -1104,6 +1119,7 @@ export function createQueries({
       return {
         count: shownCount(),
         lastUpdate: state.feed.lastUpdate,
+        loadedCountArea: state.feed.loadedCountArea,
         loading: state.feed.loading || waitingForFirstPosition,
         loadingLabel: waitingForFirstPosition
           ? t('awaiting first AIS position…')
