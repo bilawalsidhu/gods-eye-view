@@ -17,6 +17,10 @@ import { formatScaleLabel } from '../../ui/unitLabels.js';
 import { translateFeedError } from '../../ui/statusText.js';
 import { cameraOf, findCamera } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
+import {
+  VIEW_BAND_BOUNDS_M,
+  VIEW_BAND_HYSTERESIS,
+} from '../../data/viewBands.js';
 
 const STOPS = [
   [10, '#00ecec'],
@@ -39,23 +43,35 @@ const LIGHTNING_STOPS = [
   ['300+', '#00FF00'],
 ];
 /**
- * Altitude envelope (metres) for rain radar opacity: dissolves in smoothly
- * across Country arrival (2,100 → 1,400 km), holds across Country/Regional
- * (1,400 → 350 km), and dissolves smoothly out before Metro/City (350 → 100 km).
+ * Altitude envelope (metres) for rain radar opacity, set by the view bands
+ * Smart Layers has it on in (`LAYER_POLICY` in `smartLayers/policy.js`), so
+ * the radar is never switched on and yet not drawn: full across Country and
+ * Regional (2,400 km down to 120 km); fading above Country up to the height
+ * Smart Layers lets go of it on the way up (2,688 km), and across Metro down
+ * to the height it lets go of it on the way down (39.6 km).
  */
-export const RADAR_ALTITUDE_TOP_GONE_M = 2_100_000;
-export const RADAR_ALTITUDE_TOP_FULL_M = 1_400_000;
-export const RADAR_ALTITUDE_BOTTOM_FULL_M = 350_000;
-export const RADAR_ALTITUDE_BOTTOM_GONE_M = 100_000;
+export const RADAR_ALTITUDE_TOP_FULL_M = VIEW_BAND_BOUNDS_M[1];
+export const RADAR_ALTITUDE_TOP_GONE_M = Math.round(
+  VIEW_BAND_BOUNDS_M[1] * (1 + VIEW_BAND_HYSTERESIS),
+);
+export const RADAR_ALTITUDE_BOTTOM_FULL_M = VIEW_BAND_BOUNDS_M[3];
+export const RADAR_ALTITUDE_BOTTOM_GONE_M = Math.round(
+  VIEW_BAND_BOUNDS_M[4] * (1 - VIEW_BAND_HYSTERESIS),
+);
 /**
  * Floor factor kept outside the auto altitude window when radar is manually
  * enabled or pinned, so an explicit user toggle never looks invisible.
  */
 export const RADAR_MANUAL_ALTITUDE_FLOOR = 0.55;
 
-/** Lightning density fades smoothly out across Regional → Metro on descent. */
+/**
+ * Lightning density is full down to 350 km and fades across Regional, where
+ * Smart Layers only keeps it, to the height it lets go of it (105.6 km).
+ */
 export const LIGHTNING_ALTITUDE_BOTTOM_FULL_M = 350_000;
-export const LIGHTNING_ALTITUDE_BOTTOM_GONE_M = 120_000;
+export const LIGHTNING_ALTITUDE_BOTTOM_GONE_M = Math.round(
+  VIEW_BAND_BOUNDS_M[3] * (1 - VIEW_BAND_HYSTERESIS),
+);
 
 function logSmoothstep(lo, hi, value) {
   if (!(value > lo)) return 0;
@@ -66,7 +82,7 @@ function logSmoothstep(lo, hi, value) {
 
 /**
  * Pure altitude-driven opacity factor (0–1) for lightning density. Full at and
- * above 350 km (Country/Regional), fading smoothly to 0 by 120 km (Metro) when
+ * above 350 km (Country/Regional), fading smoothly to 0 by 105.6 km when
  * auto-managed, or holding `manualFloor` when manually enabled.
  */
 export function lightningAltitudeOpacityFactor(
@@ -571,8 +587,9 @@ export function createWeatherLayer({
       registerClock();
     },
     disable() {
+      // Who switched the layer on is Smart Layers' to say (`setAutoManaged`),
+      // and stays as it said across a disable and the enable that follows.
       enabled = false;
-      autoManaged = false;
       removeCamera?.();
       removeCamera = null;
       removeCameraChanged?.();

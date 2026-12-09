@@ -14,6 +14,8 @@ import {
   RADAR_MANUAL_ALTITUDE_FLOOR,
 } from './index.js';
 import { createWeatherClock } from './clock.js';
+import { LAYER_POLICY } from '../../smartLayers/policy.js';
+import { bandFor, nextBand } from '../../data/viewBands.js';
 import { worldClock } from '../../time/worldClock.js';
 import * as Cesium from 'cesium';
 import { Color, ImageryLayerCollection, GeographicTilingScheme } from 'cesium';
@@ -3436,46 +3438,58 @@ test('a layer refresh with the same latest frame updates the imagery credit', as
   layer.destroy();
 });
 
-test('radarAltitudeOpacityFactor fades smoothly across 2,100→1,400 km and 350→100 km with manual safety floor', () => {
+test('radarAltitudeOpacityFactor is full across Country and Regional and fades to where Smart Layers lets go, with a manual floor', () => {
   assert.equal(radarAltitudeOpacityFactor(NaN, { manualFloor: 0 }), 1);
-  assert.equal(
-    radarAltitudeOpacityFactor(RADAR_ALTITUDE_TOP_GONE_M, { manualFloor: 0 }),
-    0,
-  );
-  assert.equal(
-    radarAltitudeOpacityFactor(RADAR_ALTITUDE_TOP_FULL_M, { manualFloor: 0 }),
-    1,
-  );
-  const topMid = radarAltitudeOpacityFactor(1_700_000, { manualFloor: 0 });
+  assert.equal(RADAR_ALTITUDE_TOP_GONE_M, 2_688_000);
+  assert.equal(RADAR_ALTITUDE_TOP_FULL_M, 2_400_000);
+  assert.equal(RADAR_ALTITUDE_BOTTOM_FULL_M, 120_000);
+  assert.equal(RADAR_ALTITUDE_BOTTOM_GONE_M, 39_600);
+  const auto = (heightM) =>
+    radarAltitudeOpacityFactor(heightM, { manualFloor: 0 });
+  assert.equal(auto(RADAR_ALTITUDE_TOP_GONE_M), 0);
+  assert.equal(auto(RADAR_ALTITUDE_TOP_FULL_M), 1);
+  const topMid = auto(2_540_000);
   assert.ok(topMid > 0.35 && topMid < 0.65, `top midpoint ${topMid}`);
-  assert.equal(
-    radarAltitudeOpacityFactor(600_000, { manualFloor: 0 }),
-    1,
-    'plateau across Country/Regional',
-  );
-  assert.equal(
-    radarAltitudeOpacityFactor(RADAR_ALTITUDE_BOTTOM_FULL_M, {
-      manualFloor: 0,
-    }),
-    1,
-  );
-  const bottomMid = radarAltitudeOpacityFactor(190_000, { manualFloor: 0 });
+  for (const heightM of [2_112_000, 1_700_000, 600_000, 456_700, 190_000])
+    assert.equal(auto(heightM), 1, `full at ${heightM} m`);
+  assert.equal(auto(RADAR_ALTITUDE_BOTTOM_FULL_M), 1);
+  const bottomMid = auto(69_000);
   assert.ok(
     bottomMid > 0.35 && bottomMid < 0.65,
     `bottom midpoint ${bottomMid}`,
   );
-  assert.equal(
-    radarAltitudeOpacityFactor(RADAR_ALTITUDE_BOTTOM_GONE_M, {
-      manualFloor: 0,
-    }),
-    0,
-  );
+  assert.equal(auto(RADAR_ALTITUDE_BOTTOM_GONE_M), 0);
   // Manual floor keeps user-enabled radar visible outside the auto altitude window.
-  assert.equal(radarAltitudeOpacityFactor(50_000), RADAR_MANUAL_ALTITUDE_FLOOR);
+  assert.equal(radarAltitudeOpacityFactor(30_000), RADAR_MANUAL_ALTITUDE_FLOOR);
   assert.equal(
     radarAltitudeOpacityFactor(4_000_000),
     RADAR_MANUAL_ALTITUDE_FLOOR,
   );
+});
+
+// HAL-1643: Smart Layers said "Rain radar on" at heights where the radar's
+// own altitude fade drew it at 0-4 %, so it seemed to come and go at random.
+test('radar and lightning are drawn in full wherever Smart Layers switches them on, and never undrawn while it keeps them', () => {
+  const factors = {
+    'weather-radar': radarAltitudeOpacityFactor,
+    'weather-lightning': lightningAltitudeOpacityFactor,
+  };
+  for (const [id, factor] of Object.entries(factors)) {
+    const { roles } = LAYER_POLICY[id];
+    let band = null;
+    const heights = [];
+    for (let heightM = 30_000_000; heightM > 1_000; heightM *= 0.99)
+      heights.push(Math.round(heightM));
+    // Down from the globe, then back up: the band keeps its hysteresis.
+    for (const heightM of [...heights, ...heights.toReversed()]) {
+      band = nextBand(band, heightM);
+      const drawn = factor(heightM, { manualFloor: 0 });
+      if (roles[bandFor(heightM)] === 'on')
+        assert.equal(drawn, 1, `${id} full at ${heightM} m`);
+      if (roles[band] !== null)
+        assert.ok(drawn > 0, `${id} drawn at ${heightM} m in band ${band}`);
+    }
+  }
 });
 
 test('rain radar uses translucent base alpha, tracks camera altitude smoothly, and composes setLayerOpacity and setAutoManaged', () => {
@@ -3522,14 +3536,14 @@ test('rain radar uses translucent base alpha, tracks camera altitude smoothly, a
   changed.emit();
   assert.equal(setAlphaCalls.length, countBeforePan);
 
-  // Manual radar descending to 50 km stays visible at manual floor (0.48 * 0.55).
-  height = 50_000;
+  // Manual radar descending to 30 km stays visible at manual floor (0.48 * 0.55).
+  height = 30_000;
   changed.emit();
   assert.ok(
     Math.abs(setAlphaCalls.at(-1) - 0.48 * RADAR_MANUAL_ALTITUDE_FLOOR) < 1e-6,
   );
 
-  // Switching to Smart Layers auto-managed fades radar all the way to 0 at 50 km.
+  // Switching to Smart Layers auto-managed fades radar all the way to 0 at 30 km.
   layer.setAutoManaged(true);
   assert.equal(setAlphaCalls.at(-1), 0);
 
@@ -3544,13 +3558,18 @@ test('rain radar uses translucent base alpha, tracks camera altitude smoothly, a
   layer.setLayerOpacity(0.5);
   assert.ok(Math.abs(setAlphaCalls.at(-1) - 0.14) < 1e-6);
 
-  // Disable cleans up camera listeners and resets autoManaged.
+  // Disable cleans up camera listeners; whose layer it is stays as Smart
+  // Layers said, so a hold that switches it off and on again (a story, a
+  // scene) does not hand it back at the manual floor.
   layer.disable();
   const countAfterDisable = setAlphaCalls.length;
   height = 200_000;
   changed.emit();
   assert.equal(setAlphaCalls.length, countAfterDisable);
-  assert.equal(layer.getDiagnostics().autoManaged, false);
+  assert.equal(layer.getDiagnostics().autoManaged, true);
+  height = 30_000;
+  layer.enable();
+  assert.equal(setAlphaCalls.at(-1), 0, 'still automatic after re-enable');
   layer.destroy();
 });
 

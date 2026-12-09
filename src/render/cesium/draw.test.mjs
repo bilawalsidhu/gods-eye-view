@@ -10323,3 +10323,67 @@ test('broken static overlay borders batch into one Primitive per bucket, update 
     borders.dispose();
   });
 });
+
+test('lines.upsert honours requestRender: false on both patched and rebuilt writes', (t) => {
+  for (const name of [
+    'HTMLCanvasElement',
+    'HTMLImageElement',
+    'ImageBitmap',
+    'OffscreenCanvas',
+  ]) {
+    const prev = globalThis[name];
+    globalThis[name] ??= class {};
+    t.after(() => {
+      if (prev === undefined) delete globalThis[name];
+      else globalThis[name] = prev;
+    });
+  }
+  const scene = fakeScene();
+  let renderRequests = 0;
+  scene.requestRender = () => {
+    renderRequests += 1;
+  };
+  const { draw } = drawOver(scene);
+  const set = draw.lines({ id: 'ring-silent', pickable: false });
+  const ring = (lonOffset, widthPx = 1.75) => [
+    {
+      id: 'radius',
+      mode: 'draped',
+      clampTo: 'overlay',
+      preserveDashOnDepthFail: true,
+      positions: [
+        Cesium.Cartesian3.fromDegrees(lonOffset, 30, 5000),
+        Cesium.Cartesian3.fromDegrees(lonOffset + 1, 30, 5000),
+        Cesium.Cartesian3.fromDegrees(lonOffset + 1, 31, 5000),
+        Cesium.Cartesian3.fromDegrees(lonOffset, 30, 5000),
+      ],
+      widthPx,
+      style: { kind: 'dash', color: '#ffb020', length: 40, pattern16: 0xff00 },
+    },
+  ];
+
+  set.set(ring(10));
+  assert.equal(renderRequests, 1, 'initial set requests a frame');
+
+  // Patched overlay line move with requestRender: false emits zero requests.
+  set.upsert(ring(11), { requestRender: false });
+  assert.equal(
+    renderRequests,
+    1,
+    'patched upsert with requestRender: false requests no extra frame',
+  );
+
+  // Rebuilt write (e.g. width change) with requestRender: false also emits zero requests.
+  set.upsert(ring(12, 3), { requestRender: false });
+  assert.equal(
+    renderRequests,
+    1,
+    'rebuilt upsert with requestRender: false requests no extra frame',
+  );
+
+  // Default upsert still requests a frame.
+  set.upsert(ring(13, 3));
+  assert.equal(renderRequests, 2, 'default upsert still requests a frame');
+
+  set.dispose();
+});

@@ -9,15 +9,27 @@ layers across seven altitude bands (`G0` Globe >= 7,000 km down to `G6`
 District < 9 km) with ±12 % hysteresis, a 1.3 s camera settle (2.6 s long dwell
 for heavy/slow `local-firms` and `cctv`), a 1.5 s live/replay settle, pure
 viewport coverage checks (plus a one-shot `cctv.hasCamerasNear` probe), and
-measured session heap budgets (400 MB / max 10 automatic layers on desktop;
-130 MB / max 6 excluding Active Fires and Cameras on constrained devices).
+measured session heap budgets (300 MB / max 10 automatic layers on desktop;
+130 MB / max 6 excluding Cameras on constrained devices).
+Rain radar and Lightning density fade with camera height only where Smart
+Layers merely keeps them (`radarAltitudeOpacityFactor`,
+`lightningAltitudeOpacityFactor` in `src/layers/weather/index.js`, set from
+`src/data/viewBands.js`): radar is drawn in full across Country and Regional
+(2,400 km down to 120 km) and fades across Metro to nothing at 39.6 km, where
+it is retired, and above Country to nothing at 2,688 km; a layer the person
+switched on keeps 55 % outside that window. A layer whose enable or first
+fetch failed is retired in silence and tried again after 15 s, then 60 s
+(both by themselves, the camera at rest), then after 5 min on the next
+settled view (`retryCooldownMs` in `src/smartLayers/policy.js`); data
+arriving, or Smart Layers switched on again, starts the count over.
 Automatic layer changes use the non-explicit origin `'smart'`
 (`SMART_LAYER_ORIGIN`), never write `gev:layer-state:v2`, never appear in share
 links, never touch layers explicitly chosen by the user, and suppress failure /
 block toasts in `contextLayerChanges.js`. Owned layers display a clickable
 `AUTO` chip in the Data Layers row that pins them via origin `'user'`, and each
-settled transition announces a 7 s action toast with `Undo` (paused on hover or
-focus, suppressed during pauses, clean view, recording, start and resume). The
+settled transition announces a 4 s action toast with `Undo` (paused on hover or
+focus, hidden as soon as the camera moves, suppressed during pauses, clean
+view, recording, start and resume). The
 master switch lives at the top of Data Layers and persists in
 `gev:smart-layers:v1`. Panel edge-scroll (`src/ui/railEdgeScroll.js`) bounds
 its edge strip vertically to the rail box and ignores the margin when no panel
@@ -1615,7 +1627,8 @@ The Cameras, News and Recent Imagery readouts use
 bar, filters, and a caret pager (five rows a page, six for Recent Imagery)
 that remembers the page for the session. A selected item's details can take the list's place; Back returns focus to
 its row. Camera and news controls use the visible order. Recentering preserves
-the camera list’s walking order. With Context
+the camera list’s walking order. A camera list scoped to a place by the
+Omnibar walks the cameras around that place. With Context
 closed, the camera walk falls back to cameras nearest the view. Recent Imagery
 shows days as rows or offers Draw an area.
 The Labels and 3D aircraft settings stay in Visual.
@@ -1676,8 +1689,12 @@ altitude (`swathBands` in `src/cockpitSwath.js`), the footprint is that Swath
 as one scene square to its ground track (off to the look side for a radar);
 otherwise it is a nadir cone of the Context radius, so the Radius slider sizes
 it. Every 4 s the ring reads a moving item's tracked position or latest record,
-including while Context is collapsed; a satellite's volume uses the same drawn position and ground-track bearing
-as its dot on every rendered frame. A held position needs no geometry update. Show range on map (a circle icon) is
+including while Context is collapsed; a satellite's volume uses the same drawn
+position and ground-track bearing as its dot on every rendered frame, and a
+tracked civil or military aircraft's ring updates in place on every rendered
+frame from the same drawn position (`getTrackedDrawnPosition`) so timeline
+scrubbing and playback stay frame-locked with zero lag. A held position needs
+no geometry update. Show range on map (a circle icon) is
 on by default and remembers its state. Only a change in centre, height or
 radius redraws the ring. Collapsing Context keeps the ring with the selection.
 Clean View and recording hide it, also while Context is collapsed. Entering the
@@ -2764,6 +2781,35 @@ but preserves the layer, coverage mode, ambient cards, catalog, panel settings,
 and viewer pose. With no active camera the panel exposes no stale
 dropdown/FOCUS/calibration target; NEXT starts at the first catalog entry and
 PREVIOUS starts at the last.
+
+A CCTV source's `getMediaUrl(camera)` is asked again each time the layer
+publishes its state (and on each docked-camera read); the projection plane and
+the docked camera replace their stream only when the URL names something else,
+ignoring the `ts` and `lease` parameters the layer adds, and also from the
+stills a failure fell back to. A `null` URL shows the camera's stills until it
+gives one (`src/layers/cctv/projection.js`, `src/ui/dockedCamera.js`).
+
+An HLS media URL may carry a start time, `at=<Unix ms>`. The player
+(`src/layers/cctv/videoPlayback.js`) then reads the variant playlist itself
+and starts at the segment whose program date time holds that time; hls.js's
+first load of that variant is answered with the text read. A finite playlist
+goes on into the next one from its end time. A playlist or segment load that
+fails with 401, 403, 404, 410 or no status reloads at the playhead's capture
+time (a live playlist reloads as given, at its live edge); in a finite or
+event playlist a segment or init segment that answers 410 is moved past. Three failures in a row, with any loaded segment starting the count
+again, fall back to stills; a master playlist's 404 does at once. A variant
+that answers 404 with `{"next": <Unix ms>|null}` shows stills and tries again
+once the clock reaches that time (every minute for `null`); a docked view of
+that camera shows stills too, with no stream of its own, and it and a
+camera card keep the waiting stream so video comes back at `next`. A reload keeps the
+frame shown on the plane (drawn onto its canvas) and in the dock until the new
+source plays. The buffer
+governor paces only a live window; finite and event playlists play at 1x. The
+layer's `pauseStreams()`/`resumeStreams()` hold every attached stream where it
+is: paused, a stream loads nothing, its waits and recoveries stop until
+resume, and one attached meanwhile starts paused on its first frame; a live
+window resumes by reloading with `at=` its frozen frame's capture time, so a
+live source that ignores `at` restarts at its window's oldest segment.
 
 CCTV loops finite video clips (live HLS does not loop) and has color-coded
 viewsheds, save-gated direct-manipulation calibration, `viewshed`/`adjust` voice
@@ -4234,7 +4280,19 @@ frame, with no ground clamp. Entry opens in the plain optical vision style
 with Google 3D tiles shown, which stay coarse from hundreds of kilometres up,
 the map switches to Esri imagery, and exit puts it back unless the operator
 picked another map meanwhile; another owner already holding the map (an
-imagery comparison) keeps it as it is. While orbit holds the lease, Recent
+imagery comparison) keeps it as it is. The switch shows no blank globe: a
+hidden globe has loaded no terrain or imagery, so the Cesium globe port
+(`beginHandoff` in `src/render/cesium/globe.js`) shows it transparent while
+it loads (`src/render/cesium/globePreload.js`) and keeps the 3D tiles drawn
+until its surface is in, or 4 s have passed; the map stack installs the
+stack's terrain before it shows a hidden globe (`_activateGlobeStack` in
+`src/maps/controller.js`), so that surface is not dropped and loaded twice;
+terrain that takes more than 4 s (`HIDDEN_GLOBE_TERRAIN_WAIT_MS`) is not
+waited for: the globe is shown on the terrain in place and the switch (and
+the lease's `ready`) settles there; the late terrain is installed if it ever
+arrives, unless a newer switch has replaced this one.
+Any switch from Google 3D to a globe stack hands over this way. While orbit
+holds the lease, Recent
 Imagery cannot take it: turned on in orbit, the layer reports the comparison
 in use until, after exit, it is turned off and on again or its shown days
 are cleared and picked again. The Cockpit cloud pass is off in orbit
@@ -8678,7 +8736,7 @@ silently demoting every later lookup for the session.
   - **Mapped installations never reaches that window.** `militaryInstallations.enable()` is synchronous and the manager awaits `update()`, which owns the first mapped-data fetch, so the lifecycle stays `enabling` for the whole fetch (slow or failing) and the `enabling` branch covers it. Its `status: 'idle'` is not what keeps the panel non-numeric — the lifecycle is; the module has no `loading` status at all.
   - Any new dependency that can be slow must report `loading` and `lastUpdate` honestly for the contract to hold, and must be pinned against the shape its own module really returns — a fixture that invents a status the module cannot emit guards nothing.
 - **Presence contract (`hasContact`).** `flights`, `militaryFlights` and `aisLiveVessels` each expose `hasContact(id)`: `true`/`false` in O(1) from the layer's own keyed map, or `null` when the layer holds no data and therefore cannot answer (disabled, or not yet loaded). Presence consumers MUST use it and must never infer absence from `getAllPositions`, which stops at its cap — the live flights layer routinely carries ~11k contacts against a 1,000-row cap, so "not in the returned rows" is not "gone". `null` leaves the previous verdict untouched, so a silent layer can never fabricate a CONTACT LOST cue.
-- The window's edge is drawn on the globe as a 250 km range ring: a 4 px polyline whose outer 1 px, half a pixel on each side, is a dark halo around a 3 px Context-blue core, 2.5 km above the ellipsoid (`AWARENESS_RANGE_RING_STYLE` in `src/layers/awareness/policy.js`). The halo keeps it legible over bright desert and snow, dark ocean and forest, and under the FLIR, NVG and CRT styles. It is one outlined line in an unpickable draw-port line set (`src/layers/awareness/rangeRing.js`), so a click or tap on its edge reaches the contact underneath; the halo is the line's own outline, so the translucent core and halo never darken where they meet; it moves when the subject moves. Three dim sonar pulses (3 px with a dark edge half a pixel wide on each side, same colours, at most 60% opacity), each an outlined line in the same set, grow slowly from the subject at constant speed, one every 3 s and each taking 9 s, and arrive at the ring at about a third of that. Behind each pulse a radial gradient in the same blue fades inward over 35% of the radius: one unpickable flat ellipse 2.5 km up with 270 km semi-axes, filled with a 256-pixel canvas painted with the band (two canvases in turn, each under a new key). The ellipse stands until the subject has moved 20 km from where it was built, the canvas keeping the band concentric with the subject meanwhile, and not at all while the pulses rest. Fronts and band are fixed in the world, so they step every 80 ms however many frames are drawn and look the same whether the camera moves or not; crossing the 2.5 km rim height shows or hides them at once. While the camera is below the band's 2.5 km height, where it would sweep across the sky, the pulses rest: the band and fronts are hidden and there is no ring flash, no echo and no frame request. Terrain or 3D tiles higher than 2.5 km (the Alps, Andes, Rockies) still cut through the band and the ring when seen from above; the height check uses the camera's height above the ellipsoid, not above the ground. While pulses run, the ring dims to 40% and flashes to full strength as each pulse reaches it, fading over 1.8 s. As a pulse front crosses a flight, military aircraft or AIS vessel, the detection overlay draws a second bracket around that contact's own bracket, in the pulse blue on the default detection style and in the style's own line colour under NVG, FLIR and CRT, which spreads outward as it fades over 1.4 s (`AWARENESS_RANGE_ECHO`, read through `src/awarenessEcho.js`; no layer's icon is restyled, and mapped installations have no detection bracket). Pulses are born 5 km out, so the subject itself and anything nearer never echo. Pulses run for 9 s (three ring flashes) after a selection or a camera move, fading in and out over 1.2 s, then rest: the ring stays on screen at full strength, the pulses, gradient and echoes are hidden, and nothing asks for frames, so a parked Contacts view is quiet again. Only a camera move within 1.5 s of the user handling the map (pointer, wheel or touch on the Cesium canvas, which covers a drag's inertia, and a drag or touch begun there keeps counting until its last finger or button lifts, even outside the canvas, unless the window loses focus or the page is hidden first; keys typed elsewhere do not count, nor does input while Cesium's camera controls are off, as in the cockpit view, and a gesture still pending when the cockpit or another owner takes the camera is dropped) wakes them; a moving subject and the app's own camera moves (a tracked aircraft, the cockpit view, an orbit, a fly-to) do not, since they move on every refresh. While they run they never hold continuous rendering: each drawn frame arms one step 80 ms later (the sonar cadence, `CYBER_SONAR_RENDER_INTERVAL_MS`) whose changes ask for the frame that draws them, so a parked view repaints at about 12.5 fps, one frame a step, and never beats the detection lane's 80 ms gate. Under `prefers-reduced-motion`, or on a renderer without frame hooks, there are no pulses or echoes and the ring stays on screen; changing the preference mid-session rebuilds the ring. The ring follows a moving subject once it has moved 250 m.
+- The window's edge is drawn on the globe as a 250 km range ring: a 4 px polyline whose outer 1 px, half a pixel on each side, is a dark halo around a 3 px Context-blue core, 2.5 km above the ellipsoid (`AWARENESS_RANGE_RING_STYLE` in `src/layers/awareness/policy.js`). The halo keeps it legible over bright desert and snow, dark ocean and forest, and under the FLIR, NVG and CRT styles. It is one outlined line in an unpickable draw-port line set (`src/layers/awareness/rangeRing.js`), so a click or tap on its edge reaches the contact underneath; the halo is the line's own outline, so the translucent core and halo never darken where they meet; it moves when the subject moves. Three dim sonar pulses (3 px with a dark edge half a pixel wide on each side, same colours, at most 60% opacity), each an outlined line in the same set, grow slowly from the subject at constant speed, one every 3 s and each taking 9 s, and arrive at the ring at about a third of that. Behind each pulse a radial gradient in the same blue fades inward over 35% of the radius: one unpickable flat ellipse 2.5 km up with 270 km semi-axes, filled with a 256-pixel canvas painted with the band (two canvases in turn, each under a new key). The ellipse stands until the subject has moved 20 km from where it was built, the canvas keeping the band concentric with the subject meanwhile, and not at all while the pulses rest. Fronts and band are fixed in the world, so they step every 80 ms however many frames are drawn and look the same whether the camera moves or not; crossing the 2.5 km rim height shows or hides them at once. While the camera is below the band's 2.5 km height, where it would sweep across the sky, the pulses rest: the band and fronts are hidden and there is no ring flash, no echo and no frame request. Terrain or 3D tiles higher than 2.5 km (the Alps, Andes, Rockies) still cut through the band and the ring when seen from above; the height check uses the camera's height above the ellipsoid, not above the ground. While pulses run, the ring dims to 40% and flashes to full strength as each pulse reaches it, fading over 1.8 s. As a pulse front crosses a flight, military aircraft or AIS vessel, the detection overlay draws a second bracket around that contact's own bracket, in the pulse blue on the default detection style and in the style's own line colour under NVG, FLIR and CRT, which spreads outward as it fades over 1.4 s (`AWARENESS_RANGE_ECHO`, read through `src/awarenessEcho.js`; no layer's icon is restyled, and mapped installations have no detection bracket). Pulses are born 5 km out, so the subject itself and anything nearer never echo. Pulses run for 9 s (three ring flashes) after a selection or a camera move, fading in and out over 1.2 s, then rest: the ring stays on screen at full strength, the pulses, gradient and echoes are hidden, and nothing asks for frames, so a parked Contacts view is quiet again. Only a camera move within 1.5 s of the user handling the map (pointer, wheel or touch on the Cesium canvas, which covers a drag's inertia, and a drag or touch begun there keeps counting until its last finger or button lifts, even outside the canvas, unless the window loses focus or the page is hidden first; keys typed elsewhere do not count, nor does input while Cesium's camera controls are off, as in the cockpit view, and a gesture still pending when the cockpit or another owner takes the camera is dropped) wakes them; a moving subject and the app's own camera moves (a tracked aircraft, the cockpit view, an orbit, a fly-to) do not, since they move on every refresh. While they run they never hold continuous rendering: each drawn frame arms one step 80 ms later (the sonar cadence, `CYBER_SONAR_RENDER_INTERVAL_MS`) whose changes ask for the frame that draws them, so a parked view repaints at about 12.5 fps, one frame a step, and never beats the detection lane's 80 ms gate. Under `prefers-reduced-motion`, or on a renderer without frame hooks, there are no pulses or echoes and the ring stays on screen; changing the preference mid-session rebuilds the ring. The ring follows a moving subject once it has moved 250 m on throttled refreshes, and stays frame-locked on every `preRender` frame to a moving civil or military aircraft's drawn position (`syncVisualPosition`) during playback and timeline scrubbing without waking resting pulses or moving a resting band.
 - For a selected live aircraft or vessel, the context window refreshes from the existing tracker/feed position every 750 ms, so nearest distances and cohort counts follow the subject without introducing a duplicate poll loop.
 - Aircraft cohort membership uses every locally loaded, selectable contact inside the 250 km window, including a plane hidden only by horizon culling or because its 3D model owns the visual. Counts and navigation therefore do not change with the current camera angle or billboard/model handoff.
 - Nearby examples in the context panel are focus controls: they use their owning layer's existing selection/tracking path, then frame that contact. Static-installation distances use ellipsoidal surface distance so the count matches the ground-projected context disk.
@@ -9720,6 +9778,80 @@ code puts them first, and otherwise the place row keeps the top, so
 stays in search. Questions can be sent through Ask GEV, which uses the
 existing typed chat.
 
+"How many flights near Austin?", "number of vessels around Singapore" and
+"count satellites over Japan" run locally. Enter resolves the place and selects
+it in Context without flying. On phones the Omnibar stays open so the answer
+can be tapped. The answer counts records inside the Context Nearby radius. An
+Overhead card uses its own labeled range and can include aircraft farther away.
+Choosing the answer flies to the place. If a layer is off, the question offers
+to enable it, and a direct "count" command enables it on Enter. Counts are for
+the current layer data and filters. A feed that is still loading, unavailable,
+or has no loaded coverage for the full radius shows a status. A view-dependent
+feed can offer to open the place and wait for coverage there. The standalone
+vessel adapter certifies a count only when the provider reports `countScope`
+`worldwide`. The bundled AISStream proxy sends it only for the default world
+box, only after that subscription has been heard for the 30-minute retention
+window (`warming-up` before, and again after every reconnect), and only when
+`maxRows` cut nothing (else `truncated`); a custom `AISSTREAM_BOUNDING_BOXES`
+sends `configured-region`. Vessel counts then show Unavailable. With the
+default `VITE_AIS_LIVE_MAX_ROWS` (12,000) a warm worldwide store is usually
+cut, so vessel counts need a row limit as large as the store (50,000).
+
+The count's place is the words after the preposition ("in the air near Austin"
+reads Austin); "right now", "now", "currently" or "at the moment" after it are
+dropped. A tail that names no place (me, here, home, downtown, the view, the
+airport, the selected flight, the sea, orbit, a vessel status such as "at
+anchor", a callsign), a tail that carries a time (of day, weekday, month, a
+recent span), a height, a fire-power floor, a comparison ("larger than 5"), a
+year, a route or condition ("to Dallas", "with cargo", "on the ground") or
+another clause, and a magnitude floor leave the line an ordinary question for
+Ask GEV. So does a place name holding such words after its first word ("Truth
+or Consequences"). A looked-up result counts only when it is a settlement or
+area, or its name has the first word of the typed place other than a joining
+word (the, of, in…). Coordinates are counted around the point. Only layers that
+can certify the whole radius count: Live Flights, Military Flights,
+Satellites, Earthquakes, Cyclones, Active Fires, and Live Vessels when its
+source certifies coverage. Other layers stay questions. Two layers ("flights
+and vessels") give one row each, and every answer also offers Ask GEV. A count
+status that ends the answer (Unavailable, Place not found) or an offer to turn
+a layer on puts Ask GEV first, so Enter asks GEV; with two layers, only when
+both rows do; when one does and the other can run, that row moves first and
+Enter runs it.
+
+"Show only high-confidence fire detections above 20 MW near X" (only this
+wording and 20 MW) turns Active Fires on and sets its filter to high confidence
+and 20 MW; the filter stays until changed in the layer's Filters and is part of
+a shared link. The answer counts detections with raw FRP above 20 MW and high
+raw confidence, lists up to five, and shows Unavailable while the filter
+differs. The filter's slider keeps 20 MW itself, and a selected fire can stay
+visible outside the filter, so the map may show detections the count leaves
+out.
+
+"Open the public camera list near X" turns Cameras on and opens Context's
+camera list scoped to X and the Nearby radius without moving the map. A search
+lists the whole catalog. The scope ends on manual camera input, a navigation
+(fly-to, voice, Omnibar), a non-camera card, an explicit card request, Cameras
+off or Context closing.
+
+"What are the latest developments on the Strait of Hormuz?" opens News on the
+Iran–Hormuz hotspot with the default category, severity floor and window,
+without flying. The row is offered unless the News layer has read its hotspot
+list and it lacks Iran–Hormuz (Core's built-in news backend lists only
+`worldwide`, so there the question goes to Ask GEV). While News is on and
+reading the list (also after being turned off and on again), the row says
+Loading and runs nothing; if that read fails, the row is not offered and Enter
+asks GEV. With News off, Enter asks
+GEV and the row follows it; choosing it turns News on, and if the list then
+lacks the hotspot the row reports "Iran–Hormuz · Unavailable" and turns News
+off again. With News off, the layer answers from the last hotspot list it read
+in the session, so once News has been on (or the row has failed once), the row
+is not offered while that list lacks Iran–Hormuz.
+
+"When was the selected story published?" and "Which reports share this event
+grouping?" answer from the selected report: its publication time in UTC, or
+one report per other side of its event with the event's source count. Without
+one selected: "Select a report first".
+
 A host that passes `entityLookup` to `createApplicationControls`
 (docs/CODE-BOUNDARIES.md, "Entity lookup provider") also has aircraft,
 ships, cameras and satellites anywhere offered for a bare name, code or
@@ -9765,7 +9897,10 @@ more than eight words, or ten with a number): at most one request every
 500 ms per tab,
 and none for a minute after a refusal. Photon is the keyless geocoder the
 place search already uses; a submitted search is not part of this spacing.
-A line that may be one name ("Satellite Beach") is looked up whole. While
+A line that may be one name ("Satellite Beach") is looked up whole. The place
+of a count question ("how many flights near Austin?") is sent too, never
+coordinates (counted around the point itself), a callsign or words such as
+"me", "here" or "the last hour". While
 its suggestions show, or a recent-place chip that came from them, the
 OpenStreetMap credit shows too; recent chips from the bundled packs credit
 Wikidata. A suggested house is named by its number and its street (or,
@@ -10031,7 +10166,7 @@ request viewbox and continues searching without that geographic preference.
 
 - **What it shows.** Events ▸ **News**: the last 24 hours only, or the fewer hours a server names. Zoomed out, one beacon per hotspot with its count for the window and its trend, and a breathing beacon per developing situation (still under reduced motion). Below 2,500 km (7,500 km with a hotspot chosen), the hotspot outlines with disputed areas dotted and named, and every placed report as a ground-clamped marker: fill is severity (0 grey no physical event, 1 yellow minor, 2 orange significant, 3 red major), the icon is the category, the rim is attestation (solid confirmed, dashed claim, thin single), size grows with sources and the marker fades over the day. Colour never marks a side. Up to ten picture cards (physical events with two or more sources, major or pressing) stand over their markers without overlapping. An app built on Core may draw the picture cards itself: `createApplicationCatalog({ newsOptions: { pictureCards } })` calls `pictureCards(cards, { selectedId })` on each redraw with one card per event on the map that has a picture, single source or not, at every height (zoomed out, where a hotspot stands as one beacon, its reports' pictures still come), most severe then newest first (`{ id, title, lat, lon, publishedAt, severity, color, image, video, credit }`, at the marker), and the selected report's id or null (its own card still stands at its marker); with no cards when the layer turns off; the layer then paints none of its own, and a click on one is `setParams({ reportId, focus: true })`. A selected report's card reads "Source: host ↗" and opens the article.
 - **Time.** The layer reads its time from the world clock (`worldClock.timeFor('news')`, passed as `now` in `src/app/constructCatalog.js`): report ages, the 24-hour window, "today", fading and the pressing and card rules all count from it. Core does not follow the clock for the layer, so this is the wall clock. A host whose news source can answer a past time may follow it for `news`; the layer then shows that time's news as it was then, with ages counted from the timeline.
-- **List.** News's list in Context (`src/ui/newsPanel.js`, `src/ui/news/`; a tab while the layer is on) has two sections and one folded **Filters** row under their chips that reads what is chosen ("Last 24 h · Significant and above · All categories") and opens to its selects: the time window (the server's 24 h, or 12, 6, 3 or 1 h; the hotspot counts are read for the chosen window), the severity floor (Conflicts only; significant and above by default) and the category. The News tab counts the reports currently shown on the map (`feed.mapCount`). In a local view, the News tile in Inspect shows the overlay's status or update age with the caption “On the map”. **Conflicts**: hotspot chips with counts, the chosen event, and a continuous feed, newest first. **Local**, while the camera is below 3,000 km: every report in the area at the view centre, newest first, named at the top ("News from …") and outlined on the globe, which then shows those reports instead of the hotspots' news; at sea, reports within 500 km. A disputed area of the bundled list (11, see `src/data/local_data/natural_earth/README.md`), or a territory Natural Earth gives no country code (Somaliland, Northern Cyprus and others), is named as itself and read from no country's outlets; elsewhere Natural Earth's default country lines apply. Each card shows the publisher's picture when the event has one (hotlinked, no referrer, publisher credited), the headline (a model's English headline marked as such), a mono meta line (severity marker, category, place, sources, age), who reported it, attestation and media chips, and the service it came through ("via GDELT Project"). Open, a card plays the post's clip on request. A click flies the camera straight down from 150 km and selects the report.
+- **List.** News's list in Context (`src/ui/newsPanel.js`, `src/ui/news/`; a tab while the layer is on) has two sections and one folded **Filters** row under their chips that reads what is chosen ("Last 24 h · Significant and above · All categories") and opens to its selects: the time window (the server's 24 h, or 12, 6, 3 or 1 h; the hotspot counts are read for the chosen window), the severity floor (Conflicts only; significant and above by default) and the category. The News tab counts the reports currently shown on the map (`feed.mapCount`). In a local view, the News tile in Inspect shows the overlay's status or update age with the caption “On the map”. **Conflicts**: hotspot chips with counts, the chosen event, and a continuous feed, newest first. **Local**, while the camera is below 3,000 km: every report in the area at the view centre, newest first, named at the top ("News from …") and outlined on the globe, which then shows those reports instead of the hotspots' news; at sea, reports within 500 km. A disputed area of the bundled list (11, see `src/data/local_data/natural_earth/README.md`), or a territory Natural Earth gives no country code (Somaliland, Northern Cyprus and others), is named as itself and read from no country's outlets; elsewhere Natural Earth's default country lines apply. Each card shows the publisher's picture when the event has one (hotlinked, no referrer, publisher credited), the headline (a model's English headline marked as such), a mono meta line (severity marker, category, place, sources, age), who reported it, when it was published (UTC), attestation and media chips, and the service it came through ("via GDELT Project"). Open, a card plays the post's clip on request. A click flies the camera straight down from 150 km and selects the report.
 - **Notices.** A section whose key the server lacks says "{provider} key required" and names the variable; a refused key says "{provider} refused its key"; a spent daily allowance says "{provider} limit reached for today". The other section keeps working.
 - **Source.** `sources.news` (`createNewsSource`, export `./layers/news/source`) reads same-origin `/api/news/*` with a 15 s timeout, a 4 MiB cap and record-by-record validation; `newsQueryAllowed` lets a host admit exactly the client's requests. Core's local server (`server/providers/news.js`) forwards only those GET requests to `GEV_NEWS_ORIGIN` when it is set.
 - **Built-in backend.** With `GEV_NEWS_ORIGIN` unset, Core answers the same routes itself (`server/providers/news/keyed.js`). **Conflicts** needs no key: the last 24 h of GDELT 2.0 event exports (15-minute files on `data.gdeltproject.org`, about 100 KB each), physical violence only (CAMEO roots 18–20), one report per story with copies of one agency story merged, placed at GDELT's location for it (a town the article's words name beats a bare country). Titles are the article's page title from GDELT's GKG export of the same quarter hour (about 6 MB each) for the newest 3 h, else the words of the article's address; GDELT's actor coding is never shown. With `LIVEUAMAP_API_KEY`, Liveuamap's mapped items stand beside GDELT's. **Local** reads World News API (`WORLDNEWSAPI_KEY`) by the source country at the view centre, once per country every 30 minutes (about 1.5 points a read, at most `WORLDNEWSAPI_DAILY_READS` reads a day, default 30), plus the Conflicts reports placed inside the area. A country's own stories keep World News API's category (politics, business, else other) and no severity: the rules read fighting and crises, and everyday headlines mislead them. Areas come from the bundled Natural Earth countries and disputed areas (`server/providers/news/areas.js`). Conflicts' categories, relevance and severity are bundled rules (`categorize.js`); a news server may replace them. A read with nothing current to serve (GDELT's, Liveuamap's or a country's) is waited for at most 10 s, under the client's 15 s timeout, and goes on past that for the next refresh. Meanwhile GDELT serves the exports read so far and Conflicts serves GDELT without Liveuamap; Local in a country answers unavailable (502) until its outlets' read lands, and serves them without the Conflicts reports while those are missing. A section left with nothing answers unavailable, and a refused key stays refused. A country's World News API news is kept for at most 1 hour and then deleted; a request that never reached World News API is not counted against the day's reads. A story with neither a page title nor words in its address is minor (GDELT's code alone), so it is not listed under Conflicts, and the hotspot counts leave minor reports out. The routes sit behind the cross-site gate for key-spending routes (`sameSiteGated`), a request line that is no URL answers 400, and a news server's 503 key states (`no_key`, `key_rejected`, `key_quota`) and `news_not_configured` are relayed as they are.
