@@ -68,6 +68,15 @@ export const SPATIAL_FACILITY_SELECTED_SCALE = 1.15;
 export const SPATIAL_MARKER_LABEL_CLEARANCE_PX = 8;
 
 /**
+ * Half the side of the screen square a drawn facility badge keeps clear of
+ * other markers' labels (the overlay host's `setMarkerObstacles`): its resting
+ * radius plus 4 px. Under the 24 px a badge's own label stands from its
+ * centre, so a badge never blocks its own label.
+ */
+export const SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX =
+  SPATIAL_FACILITY_MARKER_SIZE_PX / 2 + 4;
+
+/**
  * The clearance a label keeps from the marker it names, as the overlay entry
  * fields the shared host places by: the label's near edge stands
  * `anchorRadiusPx` plus the larger of that radius and

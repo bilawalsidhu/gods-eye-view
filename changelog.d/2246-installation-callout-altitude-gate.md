@@ -4,4 +4,7 @@
   180 px apart, and every site in view below that. The selected site is always
   named. A badge marker's label (installations, Data Centers, Dams) now stands
   clear of the badge as drawn, selected or not, on whichever side it is placed
+  and is kept off neighbouring badges: it takes another side, or is not shown
+  when every side crosses one. Where a host's installation labels have an
+  altitude band, Detection names no unselected site at or under it
   (Bilawal Sidhu, @bilawalsidhu, #2246).

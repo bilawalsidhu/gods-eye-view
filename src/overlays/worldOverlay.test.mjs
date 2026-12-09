@@ -46,6 +46,7 @@ import {
   registerWorldOverlayPaintLane,
   selectBoundedOverlayCohort,
   setOverlayEntries,
+  setOverlayMarkerObstacles,
   setOverlaySourceAlpha,
   setOverlaySourceVisible,
   setOverlayTheme,
@@ -4606,3 +4607,154 @@ for (const dpr of [1, 2]) {
     }
   });
 }
+/** A badge label as the facility layers publish it: 12 px badge, 8 px gap. */
+function badgeLabel(id, x, y, overrides = {}) {
+  return {
+    id,
+    position: positionAtScreen(x, y),
+    variant: 'label',
+    paintLane: 'surface-marker',
+    title: id,
+    edgeFade: 'none',
+    horizonCull: false,
+    placement: 'above',
+    anchorRadiusPx: 12,
+    minAnchorGapPx: 8,
+    ...overrides,
+  };
+}
+
+/** The square a drawn badge at (x, y) keeps clear, as the host builds it. */
+const badgeSquare = (x, y, half = 16) => ({
+  x: x - half,
+  y: y - half,
+  w: half * 2,
+  h: half * 2,
+});
+
+/** Paint frames until the arbiter's fades and cooldowns have settled. */
+function settle(env) {
+  for (let i = 0; i < 8; i++) {
+    env.advanceTime(700);
+    env.postRender.raise();
+  }
+}
+
+test('a surface-marker label takes another side to clear a neighbouring badge, and is not shown when boxed in on every side', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  try {
+    initWorldOverlay(env.viewer);
+    setOverlayEntries('facilities', [badgeLabel('SITE', 200, 150)]);
+    settle(env);
+    const above = { ...getOverlayPaintRect('facilities', 'SITE') };
+    assert.ok(above.y + above.h <= 150 - 12 - 8, 'above, clear of its badge');
+
+    // Its own badge, and a neighbour's where the label stood.
+    const own = [200, 150];
+    const neighbour = [above.x + above.w / 2, above.y + above.h / 2];
+    setOverlayMarkerObstacles(
+      'facilities',
+      new Float32Array([...own, ...neighbour]),
+      2,
+      16,
+    );
+    settle(env);
+    const moved = getOverlayPaintRect('facilities', 'SITE');
+    assert.ok(moved, 'the label is still shown, on another side');
+    assert.equal(rectsIntersect(moved, badgeSquare(...neighbour)), false);
+    assert.equal(rectsIntersect(moved, badgeSquare(...own)), false);
+    assert.equal(rectsIntersect(moved, above), false, 'it left the taken side');
+
+    // A neighbour on each side: no side is clear, so the badge stands unnamed.
+    const ring = new Float32Array([
+      ...own,
+      200,
+      150 - 31,
+      200,
+      150 + 31,
+      200 - 34,
+      150,
+      200 + 34,
+      150,
+    ]);
+    setOverlayMarkerObstacles('facilities', ring, 5, 16);
+    settle(env);
+    assert.equal(getOverlayPaintRect('facilities', 'SITE'), null);
+
+    // The neighbours gone, the label comes back.
+    setOverlayMarkerObstacles('facilities', ring, 1, 16);
+    settle(env);
+    assert.ok(getOverlayPaintRect('facilities', 'SITE'));
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("drawn badges of one source keep another source's surface-marker labels off them, but not selected cards or other lanes", () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  try {
+    initWorldOverlay(env.viewer);
+    // A badge on each side of (200, 150) and of (90, 220).
+    const ring = new Float32Array(
+      [
+        [200, 150],
+        [90, 220],
+      ].flatMap(([x, y]) => [x, y - 31, x, y + 31, x - 34, y, x + 34, y]),
+    );
+    setOverlayMarkerObstacles('data-centers', ring, 8, 16);
+    setOverlayEntries('bases', [badgeLabel('BASE', 200, 150)]);
+    setOverlayEntries('cards', [
+      badgeLabel('CARD', 200, 150, {
+        variant: 'card',
+        paintLane: 'ambient-card',
+        collisionGroup: 'ambient-card',
+      }),
+    ]);
+    setOverlayEntries('picked', [
+      selectedEntry('PICKED', {
+        position: positionAtScreen(90, 220),
+        paintLane: 'selected',
+      }),
+    ]);
+    settle(env);
+    assert.equal(getOverlayPaintRect('bases', 'BASE'), null, 'boxed in');
+    assert.ok(
+      getOverlayPaintRect('cards', 'CARD'),
+      'a card lane ignores badges',
+    );
+    assert.ok(getOverlayPaintRect('picked', 'PICKED'), 'a selected card wins');
+
+    // Clearing the source that drew the badges lifts them.
+    clearOverlaySource('data-centers');
+    setOverlayMarkerObstacles('data-centers', ring, 0, 16);
+    settle(env);
+    assert.ok(getOverlayPaintRect('bases', 'BASE'));
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('badges that have not moved solve and paint nothing again', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  try {
+    initWorldOverlay(env.viewer);
+    setOverlayEntries('facilities', [badgeLabel('SITE', 200, 150)]);
+    const discs = new Float32Array([200, 150, 90, 60, Number.NaN, Number.NaN]);
+    setOverlayMarkerObstacles('facilities', discs, 3, 16);
+    settle(env);
+    const solved = getWorldOverlayDiagnostics().solveRevision;
+    // The same discs again, and a quarter-pixel of jitter: nothing to solve.
+    setOverlayMarkerObstacles('facilities', discs, 3, 16);
+    discs[2] += 0.25;
+    setOverlayMarkerObstacles('facilities', discs, 3, 16);
+    env.postRender.raise();
+    assert.equal(getWorldOverlayDiagnostics().solveRevision, solved);
+    // A badge that moved is solved against.
+    discs[2] += 40;
+    setOverlayMarkerObstacles('facilities', discs, 3, 16);
+    env.postRender.raise();
+    assert.ok(getWorldOverlayDiagnostics().solveRevision > solved);
+  } finally {
+    env.cleanup();
+  }
+});

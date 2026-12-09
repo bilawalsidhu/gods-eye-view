@@ -28,6 +28,7 @@ import { crispDotSvg, tacticalBadgeSvg } from '../../data/geojsonPins.js';
 import {
   SPATIAL_FACILITY_LOD_SWITCH_PX,
   SPATIAL_FACILITY_MARKER_SIZE_PX,
+  SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX,
   SPATIAL_FACILITY_SCALE_BY_DISTANCE,
   SPATIAL_FACILITY_SELECTED_SCALE,
   markerLabelClearance,
@@ -67,6 +68,18 @@ export function createNamedMarkers({
   let entries = [];
   const markers = new Map();
   let shownPoints = 0;
+  /**
+   * At and under this eye altitude the overlay's own labels name the sites
+   * (they are gone over `altitudeFadeEnd` and at full strength from
+   * `altitudeFadeStart` down), so Detection is handed none: a site the
+   * overlay declutters away stays an unnamed badge. Above it only Detection
+   * names them. None for a presentation whose labels have no altitude band.
+   */
+  const overlayHandoffM = Number.isFinite(
+    ambientOverlayOptions?.altitudeFadeEnd,
+  )
+    ? ambientOverlayOptions.altitudeFadeEnd
+    : Number.NEGATIVE_INFINITY;
   /** The ambient callout cap at the eye's altitude, held through a zoom. */
   const labelGate = createAmbientLabelGate();
   let labelCap = 0;
@@ -134,13 +147,26 @@ export function createNamedMarkers({
     }
     projected.length = shown;
     shownPoints = 0;
-    labelCap = labelGate.capFor(pose.height);
+    labelCap =
+      pose.height <= overlayHandoffM ? 0 : labelGate.capFor(pose.height);
     const query = findQuery(viewer);
-    if (!query || !shown) return;
+    if (!query || !shown) {
+      if (useBadgeMarkers)
+        overlayHost.setMarkerObstacles?.(LAYER_ID, screenXy, 0, 0);
+      return;
+    }
     query.projectMany(
       worldXyz.subarray(0, shown * 3),
       screenXy.subarray(0, shown * 2),
     );
+    // Every drawn badge keeps the overlay's labels off it, its own aside.
+    if (useBadgeMarkers)
+      overlayHost.setMarkerObstacles?.(
+        LAYER_ID,
+        screenXy,
+        shown,
+        SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX,
+      );
     // Near the ground every site in view may be named. From higher up only
     // the first `labelCap` on screen are, largest first (the order `sync`
     // leaves), each AMBIENT_LABEL_MIN_SEPARATION_PX clear of those before it.
@@ -219,6 +245,8 @@ export function createNamedMarkers({
     removeFrame?.();
     removeChanged = removeEnd = removeFrame = null;
     if (points) points.show = false;
+    if (useBadgeMarkers)
+      overlayHost.setMarkerObstacles?.(LAYER_ID, screenXy, 0, 0);
     overlayHost.clearSource(LAYER_ID);
     overlayHost.setVisible(LAYER_ID, false);
     shownPoints = 0;

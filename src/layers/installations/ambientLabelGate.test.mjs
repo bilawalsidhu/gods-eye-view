@@ -14,14 +14,22 @@ import {
   ambientLabelCapFor,
   createAmbientLabelGate,
 } from './policy.js';
-import { createLocalInfrastructureOverlayEntry } from '../../data/localGeojsonCore.js';
+import {
+  createLocalInfrastructureOverlayEntry,
+  createLocalInfrastructureOverlayPublisher,
+  selectLocalInfrastructureOverlayCohort,
+} from '../../data/localGeojsonCore.js';
 import {
   SPATIAL_FACILITY_MARKER_SIZE_PX,
+  SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX,
   SPATIAL_FACILITY_SELECTED_SCALE,
   SPATIAL_MARKER_LABEL_CLEARANCE_PX,
   markerLabelClearance,
 } from '../../data/spatialHierarchy.js';
-import { placementVariants } from '../../overlays/worldOverlayDraw.js';
+import {
+  altitudeFade,
+  placementVariants,
+} from '../../overlays/worldOverlayDraw.js';
 import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 import {
@@ -53,10 +61,17 @@ function setup(t, { presentation = null, lons }) {
     return new C.Cartesian2(WIDTH / 2 + lon * PX_PER_DEGREE, 300);
   });
   let labels = [];
+  let obstacles = null;
   const overlayHost = {
     setEntries: (_id, entries) => (labels = entries),
     clearSource() {},
     setVisible() {},
+    setMarkerObstacles: (id, xy, count, halfExtentPx) =>
+      (obstacles = {
+        id,
+        xy: Array.from(xy.subarray(0, count * 2)),
+        halfExtentPx,
+      }),
   };
   const camera = {
     changed: new C.Event(),
@@ -105,6 +120,7 @@ function setup(t, { presentation = null, lons }) {
     records,
     markers: parts.namedMarkers,
     labels: () => labels,
+    obstacles: () => obstacles,
     /** The sites Detection is handed from `altitudeM`, by record index. */
     detectedFrom(altitudeM) {
       eyeAt(altitudeM);
@@ -310,4 +326,135 @@ test('a Data Centers or Dams badge label takes the same clearance; a pin keeps i
   const pin = createLocalInfrastructureOverlayEntry(base);
   assert.equal(pin.anchorRadiusPx, undefined);
   assert.equal(pin.gapPx, 20);
+});
+
+/** Hosted's badge labels: named by the overlay under one handoff altitude. */
+const HANDOFF_M = 200_000;
+const BADGE_LABELS = {
+  markerStyle: 'badge',
+  overlayOptions: {
+    variant: 'label',
+    paintLane: 'surface-marker',
+    altitudeFadeStart: HANDOFF_M,
+    altitudeFadeEnd: HANDOFF_M,
+    minAnchorSeparationPx: 128,
+  },
+};
+
+test('under the overlay handoff altitude Detection is handed no unselected site, whatever the overlay declutters away', (t) => {
+  // Site 1 is 40 px from site 0: the overlay's 128 px anchor separation would
+  // leave it unnamed. It stays an unnamed badge, with no Detection callout.
+  const h = setup(t, { lons: [0, 0.4, 3, -3], presentation: BADGE_LABELS });
+  for (const altitudeM of [
+    199_000, 120_000, 68_100, 22_100, 22_000, 9_000, 800,
+  ])
+    assert.deepEqual(h.detectedFrom(altitudeM), [], `${altitudeM} m`);
+  // Every site still has its overlay label entry and its badge.
+  h.detectedFrom(120_000);
+  assert.equal(h.labels().length, 4);
+  assert.equal(h.markers.stats().pointsOnScreen, 4);
+  // The selected site alone is handed over, its callout left to its card.
+  h.state.selectedId = h.records[1].id;
+  h.markers.sync(h.records);
+  assert.deepEqual(
+    h.detectables().map((obj) => [obj.sourceId, obj.skipLabel]),
+    [[h.records[1].id, true]],
+  );
+});
+
+test('across the handoff exactly one of Detection and the overlay names the sites, the overlay at full strength: no half-faded band', (t) => {
+  const h = setup(t, { lons: [0, 3, -3, 5], presentation: BADGE_LABELS });
+  const [label] = h.labels();
+  for (let altitudeM = 260_000; altitudeM > 150_000; altitudeM -= 500) {
+    const detected = h.detectedFrom(altitudeM).length;
+    const overlayAlpha = altitudeFade(altitudeM, {
+      fadeStart: label.altitudeFadeStart,
+      fadeEnd: label.altitudeFadeEnd,
+    });
+    // 212 km, 203 km, 200 km: never a callout over a faded label, never a
+    // faded label with no callout.
+    assert.ok(
+      overlayAlpha === 0 || overlayAlpha === 1,
+      `label at ${overlayAlpha} from ${altitudeM} m`,
+    );
+    assert.equal(detected > 0, overlayAlpha === 0, `${altitudeM} m`);
+  }
+  // Above the handoff the altitude cap still holds.
+  assert.equal(h.detectedFrom(HANDOFF_M + 1).length, 4);
+  assert.deepEqual(h.detectedFrom(1_200_000), []);
+});
+
+test('a presentation whose labels have no altitude band keeps Detection naming sites near the ground', (t) => {
+  const h = setup(t, { lons: [0, 3, -3] });
+  assert.deepEqual(h.detectedFrom(40_000), [0, 1, 2]);
+});
+
+test('every drawn badge is given to the overlay as an obstacle, and none while the layer is hidden', (t) => {
+  const h = setup(t, { lons: [0, 3, -3], presentation: BADGE_LABELS });
+  h.detectedFrom(100_000);
+  const drawn = h.obstacles();
+  assert.equal(drawn.id, 'military-installations');
+  assert.equal(drawn.halfExtentPx, SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX);
+  assert.deepEqual(
+    drawn.xy.filter((_, i) => i % 2 === 0),
+    [640, 940, 340],
+  );
+  // Inside a label's own clearance, so a badge never blocks its own label.
+  const own = markerLabelClearance();
+  assert.ok(
+    drawn.halfExtentPx <
+      own.anchorRadiusPx + Math.max(own.minAnchorGapPx, own.anchorRadiusPx),
+  );
+  h.markers.hide();
+  assert.deepEqual(h.obstacles().xy, []);
+});
+
+test('Data Centers and Dams give the overlay every drawn badge, labelled or not, and take them back when hidden', () => {
+  // Three badges in one label grid cell: one label, three obstacles; a fourth
+  // behind the eye projects nowhere.
+  const records = [[100, 100], [110, 104], [120, 96], null].map(
+    (screen, i) => ({
+      id: `dc-${i}`,
+      screen,
+      priority: 10 - i,
+      entry: { id: `dc-${i}`, position: { x: i, y: 0, z: 0 } },
+    }),
+  );
+  const markers = { xy: new Float32Array(0), count: 0 };
+  const cohort = selectLocalInfrastructureOverlayCohort(records, {
+    maxEntries: 1,
+    gridPx: 138,
+    width: 800,
+    height: 600,
+    project: (record) =>
+      record.screen && { x: record.screen[0], y: record.screen[1] },
+    markers,
+  });
+  assert.equal(cohort.length, 1);
+  assert.equal(markers.count, 3);
+  assert.deepEqual(
+    Array.from(markers.xy.subarray(0, 6)),
+    [100, 100, 110, 104, 120, 96],
+  );
+
+  const calls = [];
+  const publisher = createLocalInfrastructureOverlayPublisher({
+    sourceId: 'local-datacenters',
+    host: {
+      setVisible() {},
+      setEntries() {},
+      clearSource() {},
+      setMarkerObstacles: (id, _xy, count, half) =>
+        calls.push([id, count, half]),
+    },
+  });
+  publisher.markers(markers.xy, markers.count, 16);
+  assert.deepEqual(calls, [], 'nothing while the layer is hidden');
+  publisher.show();
+  publisher.markers(markers.xy, markers.count, 16);
+  publisher.hide();
+  assert.deepEqual(calls, [
+    ['local-datacenters', 3, 16],
+    ['local-datacenters', 0, 0],
+  ]);
 });

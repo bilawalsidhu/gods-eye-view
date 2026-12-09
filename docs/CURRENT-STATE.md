@@ -11506,11 +11506,29 @@ least 180 px apart; every site in view under 75 km. The cap is worked out again
 only after the altitude moves 8%, so an eye resting on a step does not add and
 drop a callout. `getDetectableObjects` always hands over the selected site.
 
+Where the layer's overlay labels have an altitude band (`overlayOptions`
+`altitudeFadeEnd`, Hosted's badge labels), the overlay alone names sites at
+and under that altitude and Detection is handed none but the selected one: a
+site the overlay declutters away stays an unnamed badge, never a Detection
+callout. Above it only Detection names them. A host that sets
+`altitudeFadeStart` equal to `altitudeFadeEnd` has no altitude at which the
+labels are half faded.
+
 A badge marker's label takes its clearance from the badge as drawn
 (`markerLabelClearance`, `src/data/spatialHierarchy.js`): the overlay entry
 carries `anchorRadiusPx` (12 px, 13.8 px selected) and an 8 px minimum gap, so
 the label stands clear above, below, left or right. Mapped installations, Data
 Centers and Dams share it; pin and point markers keep the entry's own `gapPx`.
+
+Drawn badges are obstacles to labels. Each frame the installation, Data Centers
+and Dams layers give the overlay host the screen centre of every badge they
+draw (`overlayHost.setMarkerObstacles`, `setOverlayMarkerObstacles` in
+`src/overlays/worldOverlay.js`), as squares of the badge radius plus 4 px. A
+`surface-marker` label of any source is not placed over one: the arbiter tries
+its other sides and leaves the badge unnamed when every side crosses a badge.
+A label's own badge lies inside its clearance. Selected and tracked cards and
+labels in other paint lanes are placed as before. Discs that have not moved
+0.5 px solve nothing again.
 
 ## OpenStreetMap attribution
 

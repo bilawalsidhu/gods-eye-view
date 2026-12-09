@@ -41,6 +41,7 @@ import {
 import {
   SPATIAL_FACILITY_LOD_SWITCH_PX,
   SPATIAL_FACILITY_MARKER_SIZE_PX,
+  SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX,
   markerLabelClearance,
   SPATIAL_FACILITY_SCALE_BY_DISTANCE,
   SPATIAL_STEM_WIDTH_PX,
@@ -190,6 +191,9 @@ export function createLocalInfrastructureOverlayEntry({
  * @param {number} options.height Viewport height in CSS pixels.
  * @param {function(object):({x:number,y:number}|null)} options.project Projection callback.
  * @param {number} [options.cohortLimit=Infinity] Host-safe materialization cap.
+ * @param {{xy: Float32Array, count: number}} [options.markers] Filled with the
+ *   screen place of every record that projects, as x, y pairs: the drawn
+ *   markers the host keeps labels off. Its buffer is grown as needed.
  * @returns {object[]} Bounded overlay entries for shared-host arbitration.
  */
 export function selectLocalInfrastructureOverlayCohort(
@@ -201,8 +205,14 @@ export function selectLocalInfrastructureOverlayCohort(
     height,
     project,
     cohortLimit = Number.POSITIVE_INFINITY,
+    markers = null,
   },
 ) {
+  if (markers) {
+    markers.count = 0;
+    if (Array.isArray(records) && markers.xy.length < records.length * 2)
+      markers.xy = new Float32Array(records.length * 2);
+  }
   const sourceCap = Math.max(0, Math.floor(Number(maxEntries) || 0));
   const materializationCap = Number.isFinite(Number(cohortLimit))
     ? Math.max(0, Math.floor(Number(cohortLimit)))
@@ -223,6 +233,11 @@ export function selectLocalInfrastructureOverlayCohort(
   for (const record of records) {
     const screen = project(record);
     if (!Number.isFinite(screen?.x) || !Number.isFinite(screen?.y)) continue;
+    if (markers) {
+      markers.xy[markers.count * 2] = screen.x;
+      markers.xy[markers.count * 2 + 1] = screen.y;
+      markers.count++;
+    }
     if (
       screen.x < -padding ||
       screen.x > width + padding ||
@@ -253,12 +268,14 @@ export function selectLocalInfrastructureOverlayCohort(
   return candidates.map((record) => record.entry);
 }
 
+const NO_MARKERS = new Float32Array(0);
+
 /**
  * Bind a local layer's visibility and entry lifecycle to the shared host.
  * @param {object} options
  * @param {string} options.sourceId Local layer id.
  * @param {object} [options.host] Test seam for the three host lifecycle calls.
- * @returns {{show:function():void,publish:function(object[]):void,hide:function():void,destroy:function():void}}
+ * @returns {{show:function():void,publish:function(object[]):void,markers:function(Float32Array,number,number):void,hide:function():void,destroy:function():void}}
  */
 export function createLocalInfrastructureOverlayPublisher({ sourceId, host }) {
   let visible = false;
@@ -273,6 +290,11 @@ export function createLocalInfrastructureOverlayPublisher({ sourceId, host }) {
     cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
     collisionCapacity: LOCAL_OVERLAY_COLLISION_CAPACITY,
     moving: false,
+  };
+  let hasMarkers = false;
+  const clearMarkers = () => {
+    if (hasMarkers) host.setMarkerObstacles?.(sourceId, NO_MARKERS, 0, 0);
+    hasMarkers = false;
   };
 
   return {
@@ -306,8 +328,21 @@ export function createLocalInfrastructureOverlayPublisher({ sourceId, host }) {
       }));
       published = entries.length > 0;
     },
+    /**
+     * The layer's drawn markers this frame, which the host keeps labels off
+     * (`setMarkerObstacles`); none while the layer is hidden.
+     * @param {Float32Array} xy Screen centres as x, y pairs.
+     * @param {number} count How many pairs.
+     * @param {number} halfExtentPx Drawn radius plus clear padding.
+     */
+    markers(xy, count, halfExtentPx) {
+      if (destroyed || !visible) return;
+      host.setMarkerObstacles?.(sourceId, xy, count, halfExtentPx);
+      hasMarkers = count > 0;
+    },
     hide() {
       if (destroyed) return;
+      clearMarkers();
       if (published) host.clearSource(sourceId);
       if (visible) host.setVisible(sourceId, false);
       visible = false;
@@ -316,6 +351,7 @@ export function createLocalInfrastructureOverlayPublisher({ sourceId, host }) {
     },
     destroy() {
       if (destroyed) return;
+      clearMarkers();
       if (published) host.clearSource(sourceId);
       if (visible) host.setVisible(sourceId, false);
       visible = false;
@@ -735,6 +771,8 @@ export function createLocalGeoJsonLayer(
   let _inGlobeDotBand = false;
   let _globeDotBandInit = false;
   let _clickSubscription = null;
+  /** Where each drawn badge is on screen this frame, for the overlay host. */
+  const _markerScreen = { xy: new Float32Array(0), count: 0 };
   let _count = 0;
   /** @type {number|null} Timestamp of the last successful dataset load. */
   let _lastUpdate = null;
@@ -1778,6 +1816,7 @@ export function createLocalGeoJsonLayer(
               pose.height > overlayAltitudeCutoff
             ) {
               _overlayPublisher.publish([]);
+              _overlayPublisher.markers(_markerScreen.xy, 0, 0);
             } else {
               const labelCandidates = useBadgeMarkers
                 ? visibleOverlayRecords.filter((r) => !r.staggerHidden)
@@ -1791,9 +1830,17 @@ export function createLocalGeoJsonLayer(
                   height: canvasHeight,
                   cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
                   project: (record) => projectToWindow(viewer, record.tip),
+                  markers: useBadgeMarkers ? _markerScreen : null,
                 },
               );
               _overlayPublisher.publish(cohort);
+              // Every drawn badge, labelled or not, keeps labels off it.
+              if (useBadgeMarkers)
+                _overlayPublisher.markers(
+                  _markerScreen.xy,
+                  _markerScreen.count,
+                  SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX,
+                );
             }
           }) ?? null;
       }
