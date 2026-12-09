@@ -1,0 +1,396 @@
+/* ── Conditions around a spot (entity card, In view) ────────────────────── */
+.spot-conditions {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.spot-conditions__weather {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.3rem 0.65rem;
+  padding: 0.6rem 0.7rem;
+  background: linear-gradient(
+    135deg,
+    rgba(54, 220, 255, 0.09),
+    rgba(255, 255, 255, 0.025)
+  );
+  border: 1px solid rgba(54, 220, 255, 0.16);
+  border-radius: 10px;
+}
+
+.spot-conditions__weather-icon {
+  color: #36dcff;
+  font-size: 2rem;
+}
+
+.spot-conditions__weather-now {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.spot-conditions__weather-now strong {
+  color: rgba(240, 247, 250, 0.98);
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.spot-conditions__weather-now span {
+  color: rgba(199, 214, 222, 0.72);
+  font-size: 0.68rem;
+}
+
+.spot-conditions__weather-facts {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem;
+  margin: 0.25rem 0 0;
+}
+
+.spot-conditions__weather-facts div {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.spot-conditions__weather-facts dt {
+  color: rgba(199, 214, 222, 0.5);
+  font-size: 0.52rem;
+  letter-spacing: 0.06rem;
+  text-transform: uppercase;
+}
+
+.spot-conditions__weather-facts dd {
+  overflow: hidden;
+  margin: 0;
+  color: rgba(236, 244, 248, 0.92);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spot-conditions__block h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.25rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.58rem;
+  font-weight: 500;
+  letter-spacing: 0.06rem;
+  text-transform: uppercase;
+}
+
+.spot-conditions__block h4 .material-symbols-outlined {
+  font-size: 0.95rem;
+}
+
+.spot-conditions__count {
+  margin-inline-start: auto;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+}
+
+.spot-conditions__count--hot {
+  color: #ffb547;
+}
+
+.spot-conditions__block ul {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spot-conditions__block button,
+.spot-conditions__block a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-left: 2px solid var(--hazard-tone, rgba(54, 220, 255, 0.5));
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.spot-conditions__block button:hover,
+.spot-conditions__block a:hover,
+.spot-conditions__block button:focus-visible,
+.spot-conditions__block a:focus-visible {
+  background: rgba(54, 220, 255, 0.08);
+  border-color: rgba(54, 220, 255, 0.25);
+  border-left-color: var(--hazard-tone, #36dcff);
+}
+
+.spot-conditions__block button > .material-symbols-outlined {
+  color: var(--hazard-tone, #36dcff);
+  font-size: 1.05rem;
+}
+
+.spot-conditions__hazard--quake {
+  --hazard-tone: #ffd166;
+}
+.spot-conditions__hazard--storm {
+  --hazard-tone: #c792ff;
+}
+.spot-conditions__hazard--wildfire,
+.spot-conditions__hazard--hotspots {
+  --hazard-tone: #ff7a45;
+}
+.spot-conditions__hazard--alert {
+  --hazard-tone: #ff5c6c;
+}
+
+.spot-conditions__row-main {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 0.08rem;
+  min-width: 0;
+}
+
+.spot-conditions__row-title {
+  overflow: hidden;
+  color: rgba(236, 244, 248, 0.94);
+  font-size: 0.7rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spot-conditions__row-detail {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spot-conditions__row-layer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  color: rgba(199, 214, 222, 0.5);
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.spot-conditions__row-dot {
+  width: 6px;
+  height: 6px;
+  border: 1px solid rgba(199, 214, 222, 0.55);
+  border-radius: 50%;
+}
+
+.spot-conditions__row-layer.is-on {
+  color: rgba(0, 212, 255, 0.85);
+}
+
+.spot-conditions__row-layer.is-on .spot-conditions__row-dot {
+  background: #00d4ff;
+  border-color: #00d4ff;
+  box-shadow: 0 0 5px rgba(0, 212, 255, 0.7);
+}
+
+.spot-conditions__source {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.4);
+  font-size: 0.55rem;
+}
+
+.spot-conditions__loading {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.66rem;
+}
+
+.spot-conditions__weather-wait {
+  grid-column: 1 / -1;
+}
+
+.spot-conditions__row-meta {
+  flex: none;
+  color: rgba(199, 214, 222, 0.7);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+/* Conditions here: a field layer's reading at the item, one compact row
+   each: the layer, its age, then the value. A value in one of the layer's
+   legend bands sits in a pill of that band's colour (--field-band, from the
+   layer), its words always beside the colour. */
+.spot-conditions__field {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.45rem 0.55rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+}
+
+.spot-conditions__field > .material-symbols-outlined {
+  flex: none;
+  margin-top: 0.05rem;
+  color: #36dcff;
+  font-size: 1rem;
+}
+
+.spot-conditions__field-main {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
+.spot-conditions__field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.spot-conditions__field-name {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spot-conditions__field-age {
+  flex: none;
+  color: rgba(199, 214, 222, 0.5);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+}
+
+.spot-conditions__field-value {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.35rem;
+  max-width: 100%;
+  color: rgba(240, 247, 250, 0.98);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+/* The same pill wherever a reading is shown in its band (FieldPill.vue). */
+.field-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  align-self: flex-start;
+  gap: 0.35rem;
+  max-width: 100%;
+  min-width: 0;
+  color: rgba(240, 247, 250, 0.98);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.field-pill__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spot-conditions__field[data-level] .spot-conditions__field-value,
+.field-pill[data-level] {
+  padding: 0.12rem 0.45rem 0.12rem 0.35rem;
+  background: color-mix(in srgb, var(--field-band) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--field-band) 50%, transparent);
+  border-radius: 999px;
+}
+
+.spot-conditions__field-swatch {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--field-band);
+  border-radius: 50%;
+  box-shadow: 0 0 5px color-mix(in srgb, var(--field-band) 70%, transparent);
+}
+
+.spot-conditions__field-detail {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.58rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* No value here, or still loading: the words, quiet. */
+.spot-conditions__field--empty .spot-conditions__field-value {
+  color: rgba(199, 214, 222, 0.6);
+  font-family: inherit;
+  font-weight: 500;
+}
+
+/* A read that failed: the feed state, as the Inspector shows it. */
+.spot-conditions__field--failed .spot-conditions__field-value {
+  color: #ffb547;
+  font-weight: 500;
+}
+
+/* The hazard tone as an L along the left edge and the bottom-left corner,
+   in place of a solid left edge. */
+.spot-conditions__block button,
+.spot-conditions__block a {
+  position: relative;
+  border-radius: 0;
+  border-left-width: 1px;
+  border-left-color: rgba(255, 255, 255, 0.06);
+}
+
+.spot-conditions__block button::before,
+.spot-conditions__block a::before {
+  content: '';
+  position: absolute;
+  inset: -1px auto -1px -1px;
+  width: 9px;
+  border-radius: 0;
+  pointer-events: none;
+  --tone: var(--hazard-tone, rgba(54, 220, 255, 0.6));
+  background:
+    linear-gradient(var(--tone), var(--tone)) left bottom / 9px 1.5px no-repeat,
+    linear-gradient(var(--tone), var(--tone)) left bottom / 1.5px 100% no-repeat;
+}
+
+.spot-conditions__block button:hover,
+.spot-conditions__block a:hover,
+.spot-conditions__block button:focus-visible,
+.spot-conditions__block a:focus-visible {
+  border-left-color: rgba(54, 220, 255, 0.25);
+}
+
+/* A grey rule under each list: hazards, alerts, news. */
+.spot-conditions__block {
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Local time beside the weather on a selected item's card. */
+
+/* The one distance every nearby block looks out to. */

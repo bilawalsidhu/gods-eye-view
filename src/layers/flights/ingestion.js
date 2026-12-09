@@ -4,94 +4,194 @@ import { ERROR_BACKOFF_INTERVAL } from './recordPolicy.js';
 // local: this module stays free of browser globals (package boundaries).
 const msg = (text) => text;
 
+/** A stale snapshot's age, or a note when its time is unknown; null when fresh. */
+function snapshotAgeError(snapshot) {
+  if (!(snapshot.stale || snapshot.freshness === 'unknown')) return null;
+  // i18n-ignore: English data; the panel shows it through FEED_ERROR_PATTERNS (ui/statusText.js)
+  return snapshot.ageMs == null
+    ? msg('Source snapshot time unavailable')
+    : `Source snapshot ${Math.max(2, Math.round(snapshot.ageMs / 60_000))} min old`;
+}
+
+/** A live poll that a later-started one, already applied, replaced. */
+const SUPERSEDED = Symbol('superseded');
+
 /** Own acquisition, cancellation, freshness and backoff independently of rendering. */
 export function createIngestion({
   feed,
-  getQuery,
+  getQuery = () => ({}),
   applySnapshot,
   setSourceLabel,
   applyPendingTrackingRestore,
+  followsClock = () => false,
+  timedAnswer = () => true,
+  label = 'Flights',
+  staleError = snapshotAgeError,
 }) {
   const methods = {
     async update(viewer, { signal = null } = {}) {
-      const nowMs = Date.now();
-      const trackingRefreshEpoch = ++feed._trackingRefreshEpoch;
-      feed._lastTrackingRefreshOutcome = {
-        epoch: trackingRefreshEpoch,
-        status: 'source-unavailable',
-        ids: new Set(),
-        source: feed._lastSource,
-        coverage: feed._lastCoverage,
-      };
-      if (feed._retryAt && nowMs < feed._retryAt) {
-        feed._backoff = true;
-        return;
-      }
+      // Following the world clock, the layer shows the snapshots loadAt
+      // applies; polling the live feed would put the live edge among them.
+      if (followsClock()) return;
+      await acquire(viewer, { signal });
+    },
 
-      const resourceController = new AbortController();
-      feed._activeUpdateControllers.add(resourceController);
-      const updateSignal = signal
-        ? AbortSignal.any([signal, resourceController.signal])
-        : resourceController.signal;
+    /**
+     * Poll the live feed now, as `update` does, and say whether that drew
+     * the layer: true once this poll, or a later one, is applied; false when
+     * nothing was polled (the feed is backing off, or the layer follows the
+     * clock), the poll failed or it was dropped.
+     * @param {object} [viewer]
+     * @returns {Promise<boolean>}
+     */
+    async refill(viewer) {
+      if (followsClock()) return false;
       try {
-        updateSignal.throwIfAborted();
-        const snapshot = await feed._source.getSnapshot(getQuery(viewer), {
-          signal: updateSignal,
-        });
-        updateSignal.throwIfAborted();
-        feed._lastStatus = snapshot.status ?? 200;
-        const sourceEpochMs = snapshot.observedAtMs;
-        const sourceAgeMs = snapshot.ageMs;
-        const sourceStale = snapshot.stale || snapshot.freshness === 'unknown';
-        feed._backoff = sourceStale;
-        feed._retryAt = 0;
-        // i18n-ignore: English data; the panel shows it through FEED_ERROR_PATTERNS (ui/statusText.js)
-        feed._lastError = sourceStale
-          ? sourceAgeMs == null
-            ? msg('Source snapshot time unavailable')
-            : `Source snapshot ${Math.max(2, Math.round(sourceAgeMs / 60_000))} min old`
-          : null;
-        feed._lastSource = snapshot.source;
-        feed._lastCoverage = snapshot.coverage;
-        setSourceLabel(feed._lastSource);
-        const accepted = applySnapshot(snapshot, viewer);
-        feed._count = accepted.count;
-        // Freshness belongs to the source snapshot, not the moment this browser
-        // received a cached 200 response.
-        feed._lastUpdate = sourceEpochMs;
-        feed._lastTrackingRefreshOutcome = {
-          epoch: trackingRefreshEpoch,
-          status: 'accepted',
-          ids: accepted.ids,
-          source: feed._lastSource,
-          coverage: feed._lastCoverage,
-        };
-        console.log(`[Data:Flights] Updated: ${feed._count} aircraft`);
-        applyPendingTrackingRestore();
-      } catch (e) {
-        if (updateSignal.aborted || e?.name === 'AbortError') {
-          throw new DOMException('Flights update aborted', 'AbortError');
-        }
-        console.warn('[Data:Flights] Fetch error:', e);
-        feed._backoff = true;
-        feed._retryAt =
-          Date.now() + (e?.retryAfterMs ?? ERROR_BACKOFF_INTERVAL);
-        feed._lastStatus = e?.status ?? null;
-        if (e?.source) {
-          feed._lastSource = e.source;
-          setSourceLabel(feed._lastSource);
-        }
-        feed._lastError =
-          e?.name === 'LiveSourceError'
-            ? e.message
-            : msg('Live data unavailable');
-      } finally {
-        feed._activeUpdateControllers.delete(resourceController);
+        const result = await acquire(viewer, {});
+        return result === true || result === SUPERSEDED;
+      } catch {
+        return false;
       }
+    },
+
+    /**
+     * Back at live from another time: poll at once, and let this live
+     * snapshot stand in for every contact. Those it has keep their
+     * icon and model and move on from where they are drawn; those it lacks
+     * go. Resolves true once it is applied, else false (nothing to poll yet,
+     * or the poll failed); rejects with an AbortError when it was dropped.
+     * @param {object} [viewer]
+     * @returns {Promise<boolean>}
+     */
+    async resumeLive(viewer) {
+      return (await acquire(viewer, { handover: true })) === true;
+    },
+
+    /**
+     * Apply the source's snapshot at world time `atMs` (its timeline says it
+     * can answer one), in place of every contact when `replace`. Resolves
+     * whether it was applied: `{ reachMs }`, the newest fix its records
+     * carry, when they carry fixes; else true, or false when it was not.
+     * @param {number} atMs
+     * @param {{signal?: AbortSignal|null, replace?: boolean, viewer?: object,
+     *   applying?: () => void}} [options] `applying` is called just before
+     *   the snapshot's rows replace the drawn ones (snapshotTimeline).
+     * @returns {Promise<boolean|{reachMs: number}>}
+     */
+    async loadAt(
+      atMs,
+      { signal = null, replace = false, viewer = null, applying = null } = {},
+    ) {
+      // Whatever polls or loads for another time no longer applies.
+      if (replace) abortActiveUpdates();
+      return acquire(viewer, { signal, atMs, replace, applying });
     },
   };
 
-  return { methods };
+  async function acquire(
+    viewer,
+    { signal = null, atMs, replace = false, handover = false, applying = null },
+  ) {
+    const nowMs = Date.now();
+    const timed = atMs !== undefined;
+    const trackingRefreshEpoch = ++feed._trackingRefreshEpoch;
+    feed._lastTrackingRefreshOutcome = {
+      epoch: trackingRefreshEpoch,
+      status: 'source-unavailable',
+      ids: new Set(),
+      source: feed._lastSource,
+      coverage: feed._lastCoverage,
+    };
+    if (!timed && feed._retryAt && nowMs < feed._retryAt) {
+      feed._backoff = true;
+      return false;
+    }
+
+    const resourceController = new AbortController();
+    feed._activeUpdateControllers.add(resourceController);
+    const updateSignal = signal
+      ? AbortSignal.any([signal, resourceController.signal])
+      : resourceController.signal;
+    const seq = timed ? 0 : ++feed._acquireSeq;
+    // A live poll that a later-started one has already applied over is dropped.
+    const superseded = () => !timed && !handover && seq < feed._appliedSeq;
+    try {
+      updateSignal.throwIfAborted();
+      const query = timed ? { ...getQuery(viewer), atMs } : getQuery(viewer);
+      const snapshot = await feed._source.getSnapshot(query, {
+        signal: updateSignal,
+      });
+      updateSignal.throwIfAborted();
+      // The clock left the live edge while this poll was out.
+      if (!timed && followsClock()) return;
+      if (superseded()) return SUPERSEDED;
+      feed._lastStatus = snapshot.status ?? 200;
+      const sourceEpochMs = snapshot.observedAtMs;
+      feed._backoff = snapshot.stale || snapshot.freshness === 'unknown';
+      feed._retryAt = 0;
+      feed._lastError = staleError(snapshot);
+      feed._lastSource = snapshot.source;
+      feed._lastCoverage = snapshot.coverage;
+      setSourceLabel(feed._lastSource);
+      if (timed) applying?.();
+      const accepted = timed
+        ? applySnapshot(snapshot, viewer, { replace })
+        : handover
+          ? applySnapshot(snapshot, viewer, { handover: true })
+          : applySnapshot(snapshot, viewer);
+      if (!timed) feed._appliedSeq = Math.max(feed._appliedSeq, seq);
+      feed._count = accepted.count;
+      // Freshness belongs to the source snapshot, not the moment this browser
+      // received a cached 200 response.
+      feed._lastUpdate = sourceEpochMs;
+      feed._lastTrackingRefreshOutcome = {
+        epoch: trackingRefreshEpoch,
+        status: 'accepted',
+        ids: accepted.ids,
+        source: feed._lastSource,
+        coverage: feed._lastCoverage,
+      };
+      console.log(`[Data:${label}] Updated: ${feed._count} aircraft`);
+      applyPendingTrackingRestore();
+      // At a time, what the clock's follower is told of it.
+      return timed ? timedAnswer(snapshot) : true;
+    } catch (e) {
+      if (updateSignal.aborted || e?.name === 'AbortError') {
+        throw new DOMException(`${label} update aborted`, 'AbortError');
+      }
+      // An older poll's failure does not mark the fresher data as failed.
+      if (superseded()) return SUPERSEDED;
+      console.warn(`[Data:${label}] Fetch error:`, e);
+      feed._backoff = true;
+      // A snapshot at a time is asked again by the clock's follower.
+      if (!timed)
+        feed._retryAt =
+          Date.now() + (e?.retryAfterMs ?? ERROR_BACKOFF_INTERVAL);
+      feed._lastStatus = e?.status ?? null;
+      if (e?.source) {
+        feed._lastSource = e.source;
+        setSourceLabel(feed._lastSource);
+      }
+      feed._lastError =
+        e?.name === 'LiveSourceError'
+          ? e.message
+          : msg('Live data unavailable');
+      return false;
+    } finally {
+      feed._activeUpdateControllers.delete(resourceController);
+    }
+  }
+
+  function abortActiveUpdates() {
+    for (const controller of feed._activeUpdateControllers) controller.abort();
+  }
+
+  function abortAll() {
+    abortActiveUpdates();
+    feed._activeUpdateControllers.clear();
+  }
+
+  return { methods, abortAll };
 }
 
 /** Construct a fresh source lifetime and its refresh status. */
@@ -108,6 +208,9 @@ export function createFlightFeed(source) {
   feed._lastSource = source?.label || 'Aircraft';
   feed._lastCoverage = 'worldwide upstream snapshot';
   feed._trackingRefreshEpoch = 0;
+  // Live polls in the order they started, and the latest one applied.
+  feed._acquireSeq = 0;
+  feed._appliedSeq = 0;
   feed._lastTrackingRefreshOutcome = {
     epoch: 0,
     status: 'unavailable',

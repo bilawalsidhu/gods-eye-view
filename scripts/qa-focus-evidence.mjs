@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
+import { stubPlanespotters } from './qa-photo-stub.mjs';
 
 const argv = process.argv.slice(2);
 const getOpt = (name, fallback = null) => {
@@ -84,8 +85,7 @@ function parseParams() {
   ]);
   const horizonKeys = new Set([
     'startLimbRatio', 'scaleFloor', 'alphaFloor', 'combinedAlphaFloor',
-    'globeViewBlendStartM', 'globeViewBlendEndM', 'globeViewHeightM',
-    'earthRadiusM', 'writeEpsilon',
+    'globeViewBlendStartM', 'globeViewBlendEndM', 'earthRadiusM',
   ]);
   const focus = {};
   const horizon = {};
@@ -272,7 +272,7 @@ async function installSyntheticFetches(page) {
       if (url.includes('/api/military/track')) return json({ timestamp: Date.now() / 1000, trace: [] });
       if (url.includes('/api/flights')) return json({ time: Math.floor(Date.now() / 1000), states: [] });
       if (url.includes('/api/adsbdb/')) return json({ found: false });
-      if (url.includes('/api/vessels')) return json({ status: 'open', rows: [] });
+      if (url.includes('/api/vessels')) return json({ status: 'live', rows: [] });
       return realFetch(input, init);
     };
   });
@@ -441,7 +441,7 @@ async function vesselRowsAroundTarget(page) {
       const lon = carto.longitude * 180 / Math.PI
         + eastM / (111_320 * Math.cos(carto.latitude));
       rows.push({
-        mmsi: String(990000000 + i),
+        mmsi: String(244980000 + i),
         name: `HARBOR ${String(i + 1).padStart(2, '0')}`,
         lat,
         lon,
@@ -651,6 +651,7 @@ async function main() {
     ],
   });
   const page = await browser.newPage();
+  await stubPlanespotters(page);
   await page.setViewport(VIEWPORT);
   const consoleMessages = [];
   page.on('console', (message) => {

@@ -24,7 +24,7 @@ export function createTrafficLayer({ services, source }) {
     ].every((key) => typeof source?.[key] === 'function')
   )
     throw new TypeError('A traffic source is required');
-  const state = createState({ services });
+  const state = createState({ services, source });
   const parts = {};
   const context = { state, services, parts, source };
   parts.style = createStyle(context);
@@ -39,10 +39,10 @@ export function createTrafficLayer({ services, source }) {
   parts.controls = createControls(context);
   parts.lifecycle = createLifecycle(context);
   state._parseRoads = TRAFFIC_TIMING_ENABLED
-    ? (data, trace) =>
+    ? (data, trace, parsedBySource) =>
         trace
-          ? parts.timing.parseRoadsTimed(data, trace)
-          : parts.model.parseRoads(data)
+          ? parts.timing.parseRoadsTimed(data, trace, parsedBySource)
+          : parts.model.parseRoads(data, trace, parsedBySource)
     : parts.model.parseRoads;
 
   state._loadRoadsForBounds = TRAFFIC_TIMING_ENABLED
@@ -53,7 +53,7 @@ export function createTrafficLayer({ services, source }) {
     {},
     parts.controls.methods,
     parts.lifecycle.methods,
-    parts.ingestion?.methods,
+    parts.ingestion.methods,
     {
       getTrafficTimingDiagnostics: parts.timing.getTrafficTimingDiagnostics,
       deriveTrafficFlowError: parts.flow.deriveTrafficFlowError,

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * Rendered acceptance for DATA ▸ Recent Imagery against the real NASA
- * endpoints (CMR catalog, GIBS tiles, Worldview snapshots): the rail panel,
+ * endpoints (CMR catalog, GIBS tiles, Worldview snapshots): the Context list,
  * USE VIEW and the live preview, the three modes (IMAGE, VS BASEMAP, A / B)
  * with their pins, the divider and the Esri surface on Google 3D, Escape
  * order, the oversized-view refusal and ZOOM IN, CLEAR, the share link,
  * map-switch rebind (a manual switch to Google 3D keeps the imagery on
- * Esri), CCTV stability at 900 and 700 px, scroll preservation, a
+ * Esri), Context reach at 900 and 700 px, scroll preservation, a
  * layout-shift measurement across every transition, and disable.
  *
  * Run: start the app (`./scripts/dev-fresh.sh`) and
@@ -14,8 +14,9 @@
  * Env: QA_BASE_URL (default http://localhost:4173), QA_SHOT_DIR (default
  * qa-shots/recent-imagery), QA_HEADFUL=1.
  * QA_RECENT_IMAGERY_SLOW_RENDER=1 permits loaded SwiftShader CI to use a
- * 4 s ZOOM IN wait and 0.8 s height-stability tail (defaults: 2 s / 1.2 s).
- * Every wait is bounded. Without NASA access the run skips with code 0.
+ * 4 s ZOOM IN wait (default 2 s).
+ * Every wait is bounded. Without NASA CMR access the run skips with code 0.
+ * Without Earth Search only the Sentinel-2 checks skip.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,29 +28,40 @@ const SHOT_DIR = process.env.QA_SHOT_DIR || 'qa-shots/recent-imagery';
 const HEADFUL = process.env.QA_HEADFUL === '1';
 const SLOW_RENDER = process.env.QA_RECENT_IMAGERY_SLOW_RENDER === '1';
 const ZOOM_TIMEOUT_MS = SLOW_RENDER ? 4_000 : 2_000;
-const HEIGHT_TAIL_SAMPLES = SLOW_RENDER ? 8 : 12;
 const STEP_TIMEOUT = 20_000;
 const AUSTIN = { lon: -97.74, lat: 30.27, height: 12_000 };
-const PANEL = '#recent-imagery-panel';
+const PANEL = '.view-context__imagery';
 
-async function networkAvailable() {
+async function reachable(url, init = {}) {
   try {
-    const response = await fetch(
-      'https://cmr.earthdata.nasa.gov/search/collections.json?page_size=1',
-      { signal: AbortSignal.timeout(8_000) },
-    );
+    const response = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(8_000),
+    });
     return response.ok;
   } catch {
     return false;
   }
 }
 
-if (!(await networkAvailable())) {
+if (
+  !(await reachable(
+    'https://cmr.earthdata.nasa.gov/search/collections.json?page_size=1',
+  ))
+) {
   console.log(
     'SKIP: cmr.earthdata.nasa.gov is unreachable — the live Recent Imagery gate needs network access.',
   );
   process.exit(0);
 }
+
+// As the app searches, use a plain GET that refuses redirects.
+const EARTH_SEARCH = await reachable(
+  'https://earth-search.aws.element84.com/v1/search?collections=sentinel-2-l2a&limit=1',
+  { redirect: 'error' },
+);
+if (!EARTH_SEARCH)
+  console.log('SKIP (Sentinel-2 checks only): Earth Search is unreachable.');
 
 const browser = await puppeteer.launch({
   headless: !HEADFUL,
@@ -115,33 +127,84 @@ function installPageHelpers() {
     layer: () => window.__gevRecentImagery.layer,
     snap: () => window.__gevRecentImagery.layer.getSnapshot(),
     owned: () => window.__gevRecentImagery.layer.diagnostics().ownedCount,
-    gibs(collection) {
+    drapes(collection) {
       const out = [];
       for (let i = 0; i < (collection?.length || 0); i += 1) {
         const layer = collection.get(i);
-        if (
-          String(layer?.imageryProvider?.url || '').includes(
-            'earthdata.nasa.gov',
-          )
-        )
-          out.push(layer.splitDirection);
+        const url = String(layer?.imageryProvider?.url || '');
+        if (url.startsWith('cog://')) this.lastCogUrl ??= url;
+        if (url.includes('earthdata.nasa.gov') || url.startsWith('cog://'))
+          out.push({ url, split: layer.splitDirection });
       }
       return out;
     },
     hosts() {
       const gev = window.__godsEyeView;
-      const globe = this.gibs(gev.viewer.imageryLayers);
-      const tileset = this.gibs(gev.tileset?.imageryLayers);
+      const globe = this.drapes(gev.viewer.imageryLayers);
+      const tileset = this.drapes(gev.tileset?.imageryLayers);
       return {
         globe: globe.length,
         tileset: tileset.length,
-        splits: [...globe, ...tileset],
+        splits: [...globe, ...tileset].map((d) => d.split),
+        urls: [...globe, ...tileset].map((d) => d.url),
         globeShown: gev.viewer.scene.globe.show,
       };
+    },
+    async cogTileDrawn() {
+      const { viewer, tileset } = window.__godsEyeView;
+      const { west, east, south, north } = this.snap().box;
+      const lon = (west + east) / 2;
+      const lat = (south + north) / 2;
+      const level = 12;
+      const count = 2 ** level;
+      const x = Math.floor(((lon + 180) / 360) * count);
+      const y = Math.floor(
+        ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) *
+          count,
+      );
+      for (const layers of [viewer.imageryLayers, tileset?.imageryLayers]) {
+        for (let i = 0; i < (layers?.length ?? 0); i++) {
+          const provider = layers.get(i).imageryProvider;
+          if (!String(provider?.url).startsWith('cog://')) continue;
+          try {
+            const image = provider.requestImage(x, y, level);
+            if (image === undefined) return null;
+            return (await image)?.width > 0;
+          } catch {
+            return false;
+          }
+        }
+      }
+      return false;
     },
     splitShown() {
       const line = document.getElementById('recent-imagery-split-line');
       return Boolean(line && !line.hidden);
+    },
+    imageryCount() {
+      return (
+        document
+          .querySelector(
+            '.view-context__imagery .ri-strip .context-list-card__head strong',
+          )
+          ?.textContent?.trim() || null
+      );
+    },
+    /** What scrolls the readout: its list body or the nearest scrolling ancestor. */
+    scroller() {
+      for (
+        let node = document.getElementById('recent-imagery-panel-body');
+        node;
+        node = node.parentElement
+      ) {
+        const overflow = getComputedStyle(node).overflowY;
+        if (
+          /auto|scroll/.test(overflow) &&
+          node.scrollHeight > node.clientHeight
+        )
+          return node;
+      }
+      return document.getElementById('recent-imagery-panel-body');
     },
     headerOnScreen(id) {
       const element = document.getElementById(id);
@@ -157,8 +220,13 @@ function installPageHelpers() {
   };
 }
 
+// The readout paints on the frame after the layer changes, so the DOM is
+// read after a frame has passed.
 const state = () =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
     const qa = window.__riQa;
     const snapshot = qa.snap();
     const gev = window.__godsEyeView;
@@ -183,8 +251,9 @@ const state = () =>
       borrowedEsri: snapshot.borrowedEsri,
       error: snapshot.error,
       diagnostics: qa.layer().diagnostics(),
-      cards: document.querySelectorAll('#recent-imagery-panel .ri-card').length,
-      panelHidden: document.getElementById('recent-imagery-panel')?.hidden,
+      cards: document.querySelectorAll('.view-context__imagery .ri-card')
+        .length,
+      imageryCount: window.__riQa.imageryCount(),
       noticeText: text('ri-notice-text'),
       hintText: text('ri-hint'),
       rowA: text('ri-slot-a'),
@@ -245,10 +314,24 @@ const click = (selector) =>
   }, selector);
 const clickAction = (id) => click(`${PANEL} [data-action-id="${id}"]`);
 const clickMode = (mode) => click(`${PANEL} .ri-mode-btn[data-mode="${mode}"]`);
-const focusStrip = () =>
-  page.evaluate(() =>
-    document.getElementById('ri-strip')?.focus({ preventScroll: true }),
+const focusStrip = async () => {
+  // A new box lists its days once its catalogue searches answer, which can
+  // take tens of seconds.
+  await until(
+    (panel) => Boolean(document.querySelector(`${panel} .ri-card-open`)),
+    PANEL,
+    60_000,
   );
+  const focused = await page.evaluate((panel) => {
+    const button =
+      document.querySelector(`${panel} .ri-card.focused .ri-card-open`) ||
+      document.querySelector(`${panel} .ri-card-open`);
+    button?.focus({ preventScroll: true });
+    return Boolean(button) && document.activeElement === button;
+  }, PANEL);
+  if (!focused)
+    throw new Error('Recent Imagery keyboard input has no focused day button');
+};
 const pressOnStrip = async (key) => {
   await focusStrip();
   await page.keyboard.press(key);
@@ -296,7 +379,7 @@ const CONTROLS = {
   clear: `${PANEL} [data-action-id="clear"]`,
   notice: '#ri-notice',
   'zoom-in': '#ri-zoom-in',
-  strip: '#ri-strip',
+  'strip-heading': `${PANEL} .ri-strip .context-list-card__head`,
   hint: '#ri-hint',
   'mode-image': `${PANEL} .ri-mode-btn[data-mode="image"]`,
   'mode-basemap': `${PANEL} .ri-mode-btn[data-mode="basemap"]`,
@@ -311,55 +394,168 @@ const CONTROLS = {
   'export-b': `${PANEL} [data-action-id="export-b"]`,
   details: '#ri-details .rail-card-header',
 };
+// SWAP shows only while a comparison is live, and the exports then share its
+// row: their layout differs between modes, so each has its own baseline.
+const MODE_SIZED = new Set(['swap', 'export-a', 'export-b']);
 const measure = () =>
   page.evaluate((controls) => {
-    const panel = document.getElementById('recent-imagery-panel');
-    const body = document.getElementById('recent-imagery-panel-body');
+    const panel = document.querySelector('.view-context__imagery');
+    const body = window.__riQa.scroller();
     const panelRect = panel?.getBoundingClientRect();
-    const out = { bodyScroll: body?.scrollTop ?? null, rects: {} };
+    // The day list lays its parts into the readout's column (display:
+    // contents): its heading and state line lead, then the area tools, then
+    // its rows. The tools are measured from the bottom of the leading parts,
+    // the controls under the list from the lowest of everything laid out
+    // before them, and the rest from the panel's top; a part ends at its
+    // margin's edge. A control with no box keeps the panel's top.
+    const lowest = (parts) =>
+      Math.max(
+        ...parts
+          .filter((part) => part?.checkVisibility())
+          .map(
+            (part) =>
+              part.getBoundingClientRect().bottom +
+              parseFloat(getComputedStyle(part).marginBottom),
+          ),
+      );
+    const stripParts = [
+      ...(document.querySelector('.view-context__imagery .ri-strip')
+        ?.children ?? []),
+    ];
+    const toolsTop = lowest(
+      stripParts.filter((part) =>
+        part.matches('.context-list-card__head, .context-list-card__state'),
+      ),
+    );
+    const listBottom = lowest([
+      ...stripParts,
+      document.getElementById('ri-actions'),
+      document.getElementById('ri-notice'),
+    ]);
+    const origin = (el) => {
+      if (!el?.checkVisibility()) return panelRect?.top;
+      const at = el.closest(
+        '#ri-selection, #ri-hint, #ri-controls, #ri-details',
+      )
+        ? listBottom
+        : el.closest('#ri-actions, #ri-notice')
+          ? toolsTop
+          : panelRect?.top;
+      return Number.isFinite(at) ? at : panelRect?.top;
+    };
+    const round = (v) => Math.round(v * 10) / 10;
+    const controlsRect = document
+      .getElementById('ri-controls')
+      ?.getBoundingClientRect();
+    const out = {
+      bodyScroll: body?.scrollTop ?? null,
+      noticeShown: Boolean(
+        document.getElementById('ri-notice')?.checkVisibility(),
+      ),
+      swapShown: Boolean(document.getElementById('ri-swap')?.checkVisibility()),
+      exportBShown: Boolean(
+        document.querySelector(controls['export-b'])?.checkVisibility(),
+      ),
+      toolsTop:
+        Number.isFinite(toolsTop) && panelRect
+          ? round(toolsTop - panelRect.top)
+          : null,
+      stripBottom:
+        Number.isFinite(listBottom) && panelRect
+          ? round(listBottom - panelRect.top)
+          : null,
+      controlsLeft:
+        controlsRect && panelRect
+          ? round(controlsRect.left - panelRect.left)
+          : null,
+      rects: {},
+    };
     for (const [name, selector] of Object.entries(controls)) {
-      const rect = document.querySelector(selector)?.getBoundingClientRect();
+      const el = document.querySelector(selector);
+      const rect = el?.getBoundingClientRect();
+      const top = origin(el);
+      // A hidden control has no place to keep: its box is 0×0 at an offset
+      // that follows the panel's scroll in Context.
+      if (el && !el.checkVisibility()) {
+        out.rects[name] = [0, 0, 0, 0];
+        continue;
+      }
       out.rects[name] =
         rect && panelRect
           ? [
               rect.left - panelRect.left,
-              rect.top - panelRect.top,
+              rect.top - top,
               rect.width,
-              rect.height,
-            ].map((v) => Math.round(v * 10) / 10)
+              // The day count makes the heading taller than its name alone;
+              // the parts under it are measured from its bottom.
+              name === 'strip-heading' ? 0 : rect.height,
+            ].map(round)
           : null;
     }
     return out;
   }, CONTROLS);
-let layoutBaseline = null;
-/** Every control's rect matches the baseline within 1 px. */
+const layoutBaselines = new Map();
+const modeBaselines = new Map();
+/**
+ * Every control's rect matches the baseline taken with the same notice-line
+ * visibility, within 1 px; SWAP and the exports match the one taken with the
+ * same notice line, SWAP and export B shown or hidden.
+ */
 async function checkLayout(label) {
   await wait(150);
   const now = await measure();
-  if (!layoutBaseline) {
-    layoutBaseline = now;
-    check(
-      `layout baseline recorded (${label})`,
-      Object.values(now.rects).every(Boolean),
-      JSON.stringify(now.rects),
-    );
-    return;
+  const key = now.noticeShown ? 'notice shown' : 'notice hidden';
+  const modeKey = `${key} · swap ${now.swapShown ? 'shown' : 'hidden'} · B ${now.exportBShown ? 'shown' : 'hidden'}`;
+  const { swap, 'export-a': exportA, 'row-a': rowA } = now.rects;
+  check(
+    `SWAP and exports share their row: ${label}`,
+    Boolean(swap && exportA && rowA) &&
+      (now.swapShown
+        ? Math.abs(swap[1] - exportA[1]) <= 1 &&
+          Math.abs(swap[3] - exportA[3]) <= 1 &&
+          swap[2] > 0 &&
+          exportA[0] > swap[0]
+        : // With SWAP hidden, EXPORT starts at the controls row's edge.
+          swap[2] === 0 && Math.abs(exportA[0] - now.controlsLeft) <= 1),
+    JSON.stringify({
+      swap,
+      exportA,
+      rowA,
+      controlsLeft: now.controlsLeft,
+      swapShown: now.swapShown,
+    }),
+  );
+  const pick = (rects, sized) =>
+    Object.entries(rects).filter(([name]) => MODE_SIZED.has(name) === sized);
+  const moved = [];
+  for (const [baselines, baseKey, sized] of [
+    [layoutBaselines, key, false],
+    [modeBaselines, modeKey, true],
+  ]) {
+    const baseline = baselines.get(baseKey);
+    if (!baseline) {
+      baselines.set(baseKey, now);
+      check(
+        `layout baseline recorded (${label}, ${baseKey})`,
+        pick(now.rects, sized).every(([, rect]) => Boolean(rect)),
+        JSON.stringify(Object.fromEntries(pick(now.rects, sized))),
+      );
+      continue;
+    }
+    for (const [name, rect] of pick(now.rects, sized)) {
+      const base = baseline.rects[name];
+      if (
+        !rect ||
+        !base ||
+        rect.some((value, i) => Math.abs(value - base[i]) > 1)
+      )
+        moved.push(`${name} ${JSON.stringify(base)}→${JSON.stringify(rect)}`);
+    }
   }
-  const moved = Object.entries(now.rects).filter(([name, rect]) => {
-    const base = layoutBaseline.rects[name];
-    return (
-      !rect || !base || rect.some((value, i) => Math.abs(value - base[i]) > 1)
-    );
-  });
   check(
     `no control moves: ${label}`,
     moved.length === 0,
-    moved
-      .map(
-        ([name, rect]) =>
-          `${name} ${JSON.stringify(layoutBaseline.rects[name])}→${JSON.stringify(rect)}`,
-      )
-      .join(' '),
+    `${moved.join(' ')} (tools from ${now.toolsTop}, list bottom ${now.stripBottom})`,
   );
 }
 
@@ -378,20 +574,29 @@ try {
   if (!booted) throw new Error('boot timeout');
   await page.evaluate(installPageHelpers);
 
+  // The Data Layers rows repaint while the panel is displayed; it starts
+  // collapsed. Open it before moving the camera: a click that lands before
+  // the address has caught up with a camera move puts the camera back at the
+  // view the address names.
+  await page.evaluate(() => {
+    const panel = document.getElementById('data-panel');
+    if (panel?.classList.contains('collapsed'))
+      panel.querySelector('[data-collapse-target="data-panel"]')?.click();
+  });
   await setView(AUSTIN);
   await tilesSettled();
   const initialStack = await page.evaluate(() => window.__riQa.activeStack());
   const photoreal = initialStack === 'photoreal';
   console.log(`initial map stack: ${initialStack}`);
   console.log(
-    `stability: ${SLOW_RENDER ? 'slow-render' : 'default'} (zoom ${ZOOM_TIMEOUT_MS} ms, last ${HEIGHT_TAIL_SAMPLES} samples)`,
+    `stability: ${SLOW_RENDER ? 'slow-render' : 'default'} (zoom ${ZOOM_TIMEOUT_MS} ms)`,
   );
   const onPhotorealOnly = (name, passed, detail) =>
     photoreal
       ? check(name, passed, detail)
       : console.log(`[SKIP] ${name} — the boot stack is ${initialStack}`);
 
-  // ── enable: the panel in the rail, per the rail readout pattern ─────────
+  // ── enable: the list in Context, per the rail readout pattern ───────────
   const layerToggle = '[data-layer-id="recent-imagery"] .data-toggle-btn';
   check(
     'the data panel carries a Recent Imagery toggle',
@@ -403,47 +608,27 @@ try {
       window.__godsEyeView.dataManager.isEnabled('recent-imagery'),
     ),
   );
-  check(
-    'the panel appears on the right rail once enabled',
-    await until(
-      () => document.getElementById('recent-imagery-panel')?.hidden === false,
+  // Recent Imagery moves its readout into Inspect.
+  await page.evaluate(() =>
+    window.__godsEyeView.styleManager.setPanelCollapsed(
+      'global-context-panel',
+      false,
+      { persist: false, syncShare: false },
     ),
   );
-  const railPlacement = await page.evaluate(() => {
-    const rail = document.getElementById('right-context-rail');
-    const panel = document.getElementById('recent-imagery-panel');
-    const body = document.getElementById('recent-imagery-panel-body');
-    const order = [...rail.children].map((child) => child.id);
-    const at = (id) => order.indexOf(id);
-    return {
-      inRail: panel?.parentElement === rail,
-      beforeContext: at('recent-imagery-panel') < at('global-context-panel'),
-      afterWeather: at('weather-panel') < at('recent-imagery-panel'),
-      collapsed: panel?.classList.contains('collapsed'),
-      scroller: body?.hasAttribute('data-rail-scroller'),
-      readoutInBody: body?.firstElementChild?.classList.contains(
-        'recent-imagery-readout',
-      ),
-      body: body?.offsetHeight,
-      title: panel?.querySelector('.panel-title')?.textContent,
-      order,
-    };
+  await page.waitForSelector('.view-context__imagery .recent-imagery-readout', {
+    visible: true,
   });
+  await click('.view-context__imagery-more');
   check(
-    'the panel sits in the rail after WEATHER and before CONTEXT, expanded on first appearance',
-    railPlacement.inRail &&
-      railPlacement.beforeContext &&
-      railPlacement.afterWeather &&
-      railPlacement.collapsed === false &&
-      railPlacement.body > 0,
-    JSON.stringify(railPlacement),
-  );
-  check(
-    'the body is a rail scroller holding the readout, under a RECENT IMAGERY header',
-    railPlacement.scroller &&
-      railPlacement.readoutInBody &&
-      railPlacement.title === 'RECENT IMAGERY',
-    JSON.stringify(railPlacement),
+    'the readout sits in Context Inspect',
+    await until(() =>
+      document
+        .querySelector(
+          '#context-tab-view .view-context__imagery .recent-imagery-readout',
+        )
+        ?.checkVisibility(),
+    ),
   );
   const listOf = (selector, key) =>
     page.evaluate(
@@ -454,12 +639,16 @@ try {
       selector,
       key,
     );
+  const detail =
+    '[data-layer-id="recent-imagery"] [data-segmented-id="detail"]';
   check(
-    'the data-panel row carries only the two source chips',
-    (await listOf(
+    'the row has one DETAIL switch',
+    !(await listOf(
       '[data-layer-id="recent-imagery"] .data-toggle-chip',
       'chipId',
-    )) === 'hls,viirs',
+    )) &&
+      (await listOf(detail + ' [data-chip-id]', 'chipId')) ===
+        'detail-10m,detail-30m,detail-250m',
   );
   const actionIds = await listOf(
     `${PANEL} .ri-actions-row [data-action-id]`,
@@ -470,11 +659,14 @@ try {
     actionIds === 'select-box,use-view,clear',
     actionIds,
   );
-  const blocks = await listOf(`${PANEL} .recent-imagery-readout > *`, 'none');
+  const blocks = await listOf(
+    `${PANEL} .recent-imagery-readout > *`,
+    'listCard',
+  );
   check(
-    'the body is the fixed stack: actions, notice, strip, hint, selection, controls, details',
+    'the body is the stack: actions, notice, days list, hint, selection, controls, details',
     blocks ===
-      'ri-actions,ri-notice,ri-strip,ri-hint,ri-selection,ri-controls,ri-details',
+      'ri-actions,ri-notice,recent-imagery,ri-hint,ri-selection,ri-controls,ri-details',
     blocks,
   );
   let current = await state();
@@ -482,14 +674,29 @@ try {
     'before a box: CLEAR is disabled, the hint says what to do, IMAGE is the mode',
     (await page.evaluate(
       () =>
-        document.querySelector('#recent-imagery-panel [data-action-id="clear"]')
-          ?.disabled,
+        document.querySelector(
+          '.view-context__imagery [data-action-id="clear"]',
+        )?.disabled,
     )) === true &&
       current.hintText === 'Select a box or use the view' &&
       current.mode === 'image',
     `${current.hintText} ${current.mode}`,
   );
   await checkLayout('empty');
+  // Nothing selected yet: the notice must be empty and take no room.
+  const empty = await page.evaluate(() => {
+    const line = document.getElementById('ri-notice');
+    return {
+      text: document.getElementById('ri-notice-text')?.textContent ?? '',
+      display: getComputedStyle(line).display,
+      height: line.getBoundingClientRect().height,
+    };
+  });
+  check(
+    'an empty notice line takes no room in Inspect',
+    empty.text === '' && (empty.display === 'none' || empty.height === 0),
+    JSON.stringify(empty),
+  );
   await panelShot('01-enabled-panel');
 
   // ── USE VIEW at 12 km: days and the live preview ────────────────────────
@@ -507,39 +714,91 @@ try {
     `${current.candidates.length} candidates, error=${current.error} boxError=${current.boxError}`,
   );
   check(
-    'the strip renders one card per day',
-    current.cards === current.candidates.length && current.cards > 0,
-    `${current.cards} cards`,
+    'automatic DETAIL shows 30 m',
+    await page.evaluate(
+      (selector) =>
+        document.querySelector(selector + ' [aria-checked="true"]')?.dataset
+          .chipId === 'detail-30m',
+      detail,
+    ),
   );
-  const countText = await page.evaluate(
-    () => document.getElementById('recent-imagery-panel-count')?.textContent,
-  );
+  const pageSize = 6;
+  const dayKeys = current.candidates.map(({ key }) => key);
+  const expectPage = (start) =>
+    until(
+      ({ panel, keys, range }) => {
+        const root = document.querySelector(panel);
+        const displayed = [...(root?.querySelectorAll('.ri-card') ?? [])].map(
+          (card) => card.dataset.key,
+        );
+        return (
+          displayed.length === keys.length &&
+          displayed.every((key, index) => key === keys[index]) &&
+          root?.querySelector('[data-list-range]')?.textContent.trim() === range
+        );
+      },
+      {
+        panel: PANEL,
+        keys: dayKeys.slice(start, start + pageSize),
+        range: `${start + 1}–${Math.min(start + pageSize, dayKeys.length)} of ${dayKeys.length}`,
+      },
+    );
   check(
-    'the header count reads the day count',
-    /^\d+ DAYS?$/.test(countText),
+    'the first page contains the first six days or fewer',
+    dayKeys.length > 0 && (await expectPage(0)),
+  );
+  if (dayKeys.length > pageSize) {
+    check(
+      'the next page has the next distinct days and updates its range',
+      (await click(`${PANEL} [data-list-next]`)) &&
+        (await expectPage(pageSize)),
+    );
+    check(
+      'Previous restores the first page and range',
+      (await click(`${PANEL} [data-list-previous]`)) && (await expectPage(0)),
+    );
+  }
+  const countText = await page.evaluate(() => window.__riQa.imageryCount());
+  check(
+    'the Imagery list shows the day count',
+    countText === String(current.candidates.length),
     countText,
   );
+  const recommended = await page.evaluate(
+    () => window.__riQa.snap().recommended?.key ?? null,
+  );
+  const targetPage = Math.floor(dayKeys.indexOf(recommended) / pageSize);
+  let pageIndex = 0;
+  while (pageIndex < targetPage && (await click(PANEL + ' [data-list-next]'))) {
+    pageIndex += 1;
+    if (!(await expectPage(pageIndex * pageSize))) break;
+  }
   const startHere = await page.evaluate(() =>
-    [...document.querySelectorAll('#recent-imagery-panel .ri-card-start')]
-      .filter((node) => !node.hidden)
+    [...document.querySelectorAll('.view-context__imagery .ri-card-start')]
+      .filter((node) => node.checkVisibility({ visibilityProperty: true }))
       .map((node) => node.closest('.ri-card').dataset.key),
   );
   check(
-    'exactly one card wears START HERE',
-    startHere.length === 1,
+    'exactly one card wears START HERE, on the recommended day',
+    startHere.length === 1 && startHere[0] === recommended,
     startHere.join(','),
   );
   check(
     'the START HERE day previews on its own',
-    await until(() => {
+    await until((key) => {
       const snap = window.__riQa.snap();
       return (
-        Boolean(snap.preview.key) &&
+        Boolean(key) &&
+        snap.preview.key === key &&
         snap.preview.slot === 'a' &&
         window.__riQa.owned() === 1
       );
-    }),
+    }, recommended),
   );
+  while (pageIndex > 0 && (await click(PANEL + ' [data-list-previous]'))) {
+    pageIndex -= 1;
+    if (!(await expectPage(pageIndex * pageSize))) break;
+  }
   current = await state();
   check(
     'row A reads the previewed day, row B reads the basemap',
@@ -648,13 +907,20 @@ try {
     current.diagnostics.ownedCount === 1,
     hostsDetail(current),
   );
-  const flag = await page.evaluate(
+  // The readout paints on the frame after the layer changes: wait for it.
+  const cardFlag = (key) =>
+    document.querySelector(
+      `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
+    )?.textContent;
+  await until(
     (key) =>
       document.querySelector(
-        `#recent-imagery-panel .ri-card[data-key="${key}"] .ri-card-flag`,
-      )?.textContent,
+        `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
+      )?.textContent === 'PREVIEW',
     targetKey,
+    2_000,
   );
+  const flag = await page.evaluate(cardFlag, targetKey);
   check('the previewed card wears PREVIEW', flag === 'PREVIEW', flag);
 
   // ── IMAGE: S pins the focused day; focus no longer moves the map ────────
@@ -667,7 +933,7 @@ try {
         (key) =>
           document
             .querySelector(
-              `#recent-imagery-panel .ri-card[data-key="${key}"] .ri-chip[data-slot="a"]`,
+              `.view-context__imagery .ri-card[data-key="${key}"] .ri-chip[data-slot="a"]`,
             )
             ?.getAttribute('aria-pressed'),
         targetKey,
@@ -766,7 +1032,7 @@ try {
     (key) =>
       [
         ...document.querySelectorAll(
-          `#recent-imagery-panel .ri-card[data-key="${key}"] .ri-chip`,
+          `.view-context__imagery .ri-card[data-key="${key}"] .ri-chip`,
         ),
       ].map((chip) => chip.textContent),
     targetKey,
@@ -777,8 +1043,9 @@ try {
     JSON.stringify(chipLabels),
   );
   await checkLayout('A / B, A pinned');
+  // Home lands on the first day, so the other day is a later one.
   const secondIndex = (await state()).candidates.findIndex(
-    (c) => c.key !== targetKey && c.drapable,
+    (c, i) => i > 0 && c.key !== targetKey && c.drapable,
   );
   const secondKey = current.candidates[secondIndex]?.key;
   await focusStrip();
@@ -910,6 +1177,70 @@ try {
   );
   await checkLayout('A unpinned');
 
+  console.log(
+    'Sentinel-2 drape template:',
+    await page.evaluate(() => window.__riQa.lastCogUrl),
+  );
+  const sharedDetail = (value) =>
+    until((expected) => {
+      const options =
+        new URLSearchParams(location.hash.slice(1)).get('lo') || '';
+      const match = /(?:^|_)1\.d\.(10|30|250)(?:_|$)/.exec(options);
+      return (match?.[1] ?? null) === expected;
+    }, value);
+  check('automatic detail has no share token', await sharedDetail(null));
+  const hlsCard =
+    PANEL + ' .ri-card:is([data-key^="S30:"],[data-key^="L30:"]) .ri-card-open';
+  const pages = await page.evaluate(() =>
+    Math.ceil(window.__riQa.snap().candidates.length / 5),
+  );
+  let picked = false;
+  for (let i = 0; i < pages && !picked; i++) {
+    picked = await click(hlsCard);
+    if (!picked) await click(PANEL + ' [data-list-next]');
+  }
+  check(
+    'an HLS card in automatic DETAIL previews one NASA drape',
+    picked &&
+      (await until(() => {
+        const { urls } = window.__riQa.hosts();
+        return urls.length === 1 && urls[0].includes('earthdata.nasa.gov');
+      })),
+  );
+  await click(detail + ' [data-chip-id="detail-10m"]');
+  check('10 m detail is shared', await sharedDetail('10'));
+  if (EARTH_SEARCH) {
+    check(
+      '10 m detail lists Sentinel-2 days and no HLS cards',
+      await until((panel) => {
+        const { candidates } = window.__riQa.snap();
+        return (
+          candidates.length > 0 &&
+          candidates.every((day) => day.product === 'S2') &&
+          !document.querySelector(
+            panel + ' .ri-card:is([data-key^="S30:"],[data-key^="L30:"])',
+          )
+        );
+      }, PANEL),
+    );
+    check(
+      'a 10 m card previews one Sentinel-2 drape',
+      (await click(PANEL + ' .ri-card-open')) &&
+        (await until(() => {
+          const { urls } = window.__riQa.hosts();
+          return urls.length === 1 && urls[0].startsWith('cog://');
+        })),
+    );
+    check(
+      'the Sentinel-2 drape draws a COG tile',
+      await until(async () => (await window.__riQa.cogTileDrawn()) === true),
+    );
+  } else
+    console.log('[SKIP] 10 m Sentinel-2 checks — Earth Search unreachable');
+  await click(detail + ' [data-chip-id="detail-30m"]');
+  check('30 m detail is shared', await sharedDetail('30'));
+  await click(PANEL + ' .ri-card-open');
+
   // ── the share link carries the pins and the mode ────────────────────────
   await clickMode('basemap');
   await pressOnStrip('a');
@@ -920,7 +1251,7 @@ try {
       const options = params.get('lo') || '';
       return (
         layers.includes('1') &&
-        /(^|_)1\.a\.[SLV]\d{8}/.test(options) &&
+        /(^|_)1\.a\.[SLVE]\d{8}/.test(options) &&
         /(^|_)1\.m\.1(_|$)/.test(options) &&
         /(^|_)1\.w\.-?\d+/.test(options)
       );
@@ -999,7 +1330,7 @@ try {
   check(
     `an oversized USE VIEW (${Math.round(refusalWidth)} km) is refused in the notice line`,
     refused &&
-      /^View is [\d,]+ km wide · limit 1,000 km$/.test(current.noticeText),
+      /^View is [\d,]+\s+km wide · limit 1,000\s+km$/.test(current.noticeText),
     current.noticeText,
   );
   check(
@@ -1222,174 +1553,35 @@ try {
     }
   }
 
-  // ── collapse / expand, CCTV stability, DISPLAY + CONTEXT reachable ──────
-  /** Click a panel's collapse button; resolves to whether it is expanded. */
-  const togglePanel = (id) =>
-    page.evaluate((panelId) => {
-      const button = document.querySelector(
-        `.panel-collapse-btn[data-collapse-target="${panelId}"]`,
-      );
-      if (!button) return null;
-      button.click();
-      return !document.getElementById(panelId)?.classList.contains('collapsed');
-    }, id);
-  const imageryPanel = 'recent-imagery-panel';
-  const collapsedNow = (await togglePanel(imageryPanel)) === false;
-  await wait(400);
-  const headerOnly = await page.evaluate(() => ({
-    panel: document.getElementById('recent-imagery-panel')?.offsetHeight,
-    body: document.getElementById('recent-imagery-panel-body')?.offsetHeight,
-  }));
-  check(
-    'collapsing the panel leaves a header bar only',
-    collapsedNow &&
-      headerOnly.body === 0 &&
-      headerOnly.panel > 0 &&
-      headerOnly.panel <= 80,
-    JSON.stringify(headerOnly),
-  );
-  const expandedAgain = await togglePanel(imageryPanel);
-  await wait(400);
-  const bodyBack = await page.evaluate(
-    () => document.getElementById('recent-imagery-panel-body')?.offsetHeight,
-  );
-  check(
-    'expanding the panel brings the body back',
-    expandedAgain === true && bodyBack > 0,
-    `body=${bodyBack}`,
-  );
-
-  /** Sample both panel heights for 2 s; settled = the tail never changes. */
-  const settledHeights = async () => {
-    const samples = [];
-    for (let i = 0; i < 20; i += 1) {
-      samples.push(
-        await page.evaluate(() => ({
-          imagery: document.getElementById('recent-imagery-panel')
-            ?.offsetHeight,
-          cctv: document.getElementById('cctv-panel')?.offsetHeight,
-        })),
-      );
-      await wait(100);
-    }
-    const tail = (key) =>
-      new Set(samples.slice(-HEIGHT_TAIL_SAMPLES).map((s) => s[key]));
-    return {
-      settled: tail('imagery').size === 1 && tail('cctv').size === 1,
-      detail: `imagery=${samples.map((s) => s.imagery).join(',')} cctv=${samples.map((s) => s.cctv).join(',')}`,
-    };
-  };
-  const railFit = () =>
-    page.evaluate(() => {
-      const px = (element) =>
-        parseFloat(
-          element?.style.getPropertyValue('--right-panel-allocated-height'),
-        );
-      const cctv = document.getElementById('cctv-panel');
-      const imagery = document.getElementById('recent-imagery-panel');
-      const rail = document.getElementById('right-context-rail');
-      // Reachable: its header is on screen, or the rail's exclusive policy
-      // (an expanded panel under the tactical HUD) hid it while collapsed.
-      const reach = (id) => {
-        const element = document.getElementById(id);
-        return (
-          window.__riQa.headerOnScreen(id) ||
-          (rail?.classList.contains('layout-exclusive') &&
-            element?.classList.contains('collapsed') &&
-            element.getBoundingClientRect().height === 0)
-        );
-      };
-      return {
-        cctvRendered: cctv?.offsetHeight ?? null,
-        cctvAllocated: px(cctv),
-        imageryRendered: imagery?.offsetHeight ?? null,
-        imageryAllocated: px(imagery),
-        imageryCollapsed: Boolean(imagery?.classList.contains('collapsed')),
-        imageryDisplay: imagery ? getComputedStyle(imagery).display : null,
-        focus: rail?.classList.contains('layout-focus'),
-        exclusive: rail?.classList.contains('layout-exclusive'),
-        display: reach('pp-toggles'),
-        context: reach('global-context-panel'),
-      };
-    });
+  // ── DISPLAY + CONTEXT reachable ─────────────────────────────────────────
+  // Check that the list stays reachable in Context at both viewport heights.
   for (const height of [900, 700]) {
     const at = `(${height} px viewport)`;
     await page.setViewport({ width: 1280, height });
     await wait(600);
-    check(
-      `the CCTV panel expands from its launcher ${at}`,
-      (await togglePanel('cctv-panel')) === true,
-    );
-    const expanded = await settledHeights();
-    check(
-      `the imagery and CCTV panel heights settle with CCTV expanded ${at}`,
-      expanded.settled,
-      expanded.detail,
-    );
-    const fit = await railFit();
-    check(
-      `CCTV renders at its allocated height beside the imagery panel ${at}`,
-      !fit.focus ||
-        (Number.isFinite(fit.cctvAllocated) &&
-          Math.abs(fit.cctvRendered - fit.cctvAllocated) <= 2),
-      JSON.stringify(fit),
-    );
-    // A collapsed panel has no allocation, so it is judged on its own terms:
-    // the exclusive rail (one expanded panel) hides it outright, otherwise it
-    // is a header bar. An expanded panel must have been allocated a height.
-    const imageryFits = fit.imageryCollapsed
-      ? fit.exclusive
-        ? fit.imageryRendered === 0 && fit.imageryDisplay === 'none'
-        : fit.imageryRendered > 0 && fit.imageryRendered <= 80
-      : !fit.focus ||
-        (Number.isFinite(fit.imageryAllocated) &&
-          fit.imageryRendered <= fit.imageryAllocated + 2);
-    check(
-      `the imagery panel stays within its allocation, or takes no room when the exclusive rail hides it collapsed ${at}`,
-      imageryFits,
-      JSON.stringify(fit),
-    );
-    check(
-      `DISPLAY and CONTEXT stay reachable ${at}`,
-      fit.display && fit.context,
-      JSON.stringify(fit),
-    );
-    await shot(`07-cctv-expanded-${height}`);
-    check(
-      `the CCTV panel collapses again ${at}`,
-      (await togglePanel('cctv-panel')) === false,
-    );
-    const collapsed = await settledHeights();
-    check(
-      `the panel heights settle with CCTV collapsed ${at}`,
-      collapsed.settled,
-      collapsed.detail,
-    );
-    const imageryExpanded = await page.evaluate(
-      () =>
-        !document
-          .getElementById('recent-imagery-panel')
-          ?.classList.contains('collapsed'),
-    );
-    if (imageryExpanded) await togglePanel(imageryPanel);
-    await wait(400);
-    const onScreen = await page.evaluate(() =>
-      Object.fromEntries(
-        [
-          'pp-toggles',
-          'global-context-panel',
-          'recent-imagery-panel',
-          'cctv-panel',
-        ].map((id) => [id, window.__riQa.headerOnScreen(id)]),
+    const onScreen = await page.evaluate(() => ({
+      // Folded, the Visual panel is reached from its left-rail launcher.
+      display:
+        window.__riQa.headerOnScreen('pp-toggles') ||
+        (() => {
+          const rect = document
+            .querySelector('[data-rail-item="pp-toggles"]')
+            ?.getBoundingClientRect();
+          return Boolean(
+            rect?.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight,
+          );
+        })(),
+      context: window.__riQa.headerOnScreen('global-context-panel'),
+      list: Boolean(
+        document.querySelector('.view-context__imagery')?.checkVisibility(),
       ),
-    );
+    }));
     check(
-      `DISPLAY, CONTEXT, CCTV and the imagery header are all on screen once everything is collapsed ${at}`,
-      Object.values(onScreen).every(Boolean),
+      `DISPLAY and CONTEXT stay reachable with the Imagery list shown ${at}`,
+      onScreen.display && onScreen.context && onScreen.list,
       JSON.stringify(onScreen),
     );
-    await togglePanel(imageryPanel);
-    await wait(400);
+    await shot(`07-rail-${height}`);
   }
 
   // ── scroll preservation (700 px viewport, body scrollable) ───────────────
@@ -1400,14 +1592,14 @@ try {
   await wait(300);
   const bodyScroll = () =>
     page.evaluate(() => {
-      const body = document.getElementById('recent-imagery-panel-body');
+      const body = window.__riQa.scroller();
       return {
         top: body.scrollTop,
         max: body.scrollHeight - body.clientHeight,
       };
     });
   const start = await page.evaluate(() => {
-    const body = document.getElementById('recent-imagery-panel-body');
+    const body = window.__riQa.scroller();
     const max = body.scrollHeight - body.clientHeight;
     if (max > 0) body.scrollTop = Math.round(max / 2);
     return { max, top: body.scrollTop };
@@ -1436,10 +1628,18 @@ try {
     await page.keyboard.press('ArrowRight');
     await wait(600);
     const afterArrows = await bodyScroll();
+    // Arrows scroll the focused day into view, and no further.
+    const focusedInView = await page.evaluate(() => {
+      const body = window.__riQa.scroller().getBoundingClientRect();
+      const row = document.activeElement?.getBoundingClientRect();
+      return (
+        Boolean(row) && row.top >= body.top - 1 && row.bottom <= body.bottom + 1
+      );
+    });
     check(
-      'the body scroll position survives arrow navigation',
-      Math.abs(afterArrows.top - start.top) <= 1,
-      `before=${start.top} after=${JSON.stringify(afterArrows)}`,
+      'arrow navigation keeps the body scrolled and the focused day in view',
+      afterArrows.top > 0 && focusedInView,
+      `before=${start.top} after=${JSON.stringify(afterArrows)} inView=${focusedInView}`,
     );
     await shot('08-scrolled');
   }
@@ -1467,7 +1667,13 @@ try {
     cleared,
     `${hostsDetail(current)} split=${current.splitVisible}`,
   );
-  check('the panel hides when the layer is off', current.panelHidden === true);
+  check(
+    'the Recent Imagery section leaves Inspect when the layer is off',
+    await until(
+      () =>
+        !document.querySelector('.view-context__imagery')?.checkVisibility(),
+    ),
+  );
   onPhotorealOnly('disabling hands Google 3D back', await backOnPhotoreal());
   await wait(1_500);
   onPhotorealOnly(

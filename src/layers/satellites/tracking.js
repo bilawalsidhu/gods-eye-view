@@ -1,18 +1,40 @@
-import * as Cesium from 'cesium';
-import { satelliteClassLabel } from '../../data/satelliteClass.js';
+import { cameraOf } from '../../render/rendererOf.js';
+import {
+  entityFollowTarget,
+  followedOf,
+  stopFollowing,
+} from '../../data/followed.js';
+import {
+  centerOnClick,
+  claimSelection,
+  releaseSelection,
+} from '../../data/clickSelect.js';
+import { satelliteClassText } from '../../data/satelliteClass.js';
+import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
+import { clone, distance, scale } from '../../geo/vector.js';
 import { t } from '../../i18n/index.js';
 import { formatQuantity, unitLabel } from '../../ui/unitLabels.js';
 import {
-  ISS_NORAD,
   CONTEXT_REFRESH_INTERVAL_MS,
+  DESELECT_GLOBE_VIEW,
   HIGH_ORBIT_ALTITUDE_M,
+  ISS_NORAD,
+  STATIONS,
   TRACK_VIEW_FROM_HIGH_SCALE,
+  TRACK_VIEW_FROM_IMAGING,
   TRACK_VIEW_FROM_LEO,
+  TRACKED_ORBIT_COLOR,
+  UNDOCK_RADIUS_FACTOR,
 } from './policy.js';
+import { entityRecord, readEntityRecord } from '../../data/entityRecords.js';
+import { modelFor } from './stationModels.js';
+import {
+  createTrackingRestore,
+  emitWindowEvent,
+} from '../../data/layerTracking.js';
 
 export function createTracking({ state: layerState, services, parts, source }) {
-  const { clearFocusTarget, publishFocusTargetFromCachedPosition } =
-    services.focus;
+  const { clearFocusTarget } = services.focus;
   const {
     clearTrackedSubjectContext,
     getContextStore,
@@ -28,39 +50,21 @@ export function createTracking({ state: layerState, services, parts, source }) {
     return rounded > 0 ? rounded : null;
   }
 
-  function _emitAwarenessEvent(type, detail) {
-    if (
-      typeof window === 'undefined' ||
-      !window.dispatchEvent ||
-      typeof CustomEvent === 'undefined'
-    )
-      return;
-    window.dispatchEvent(new CustomEvent(type, { detail }));
-  }
-
-  function _applyPendingTrackingRestore() {
-    const pending = layerState._pendingTrackingRestore;
-    if (
-      !pending ||
-      pending.generation !== layerState._trackingIntentGeneration ||
-      !layerState._enabled
-    )
-      return false;
-    if (
-      !layerState._viewer ||
-      !layerState._catalog.has(pending.id) ||
-      !layerState._points.has(pending.id)
-    )
-      return false;
-    layerState._pendingTrackingRestore = null;
-    _trackSatellite(pending.id, { origin: pending.origin });
-    return layerState._trackedNorad === pending.id;
-  }
-
-  function _cancelPendingTrackingRestore() {
-    layerState._trackingIntentGeneration += 1;
-    layerState._pendingTrackingRestore = null;
-  }
+  const {
+    apply: _applyPendingTrackingRestore,
+    cancel: _cancelPendingTrackingRestore,
+  } = createTrackingRestore({
+    state: layerState,
+    canApply: (pending) =>
+      layerState._enabled &&
+      layerState._viewer &&
+      layerState._catalog.has(pending.id) &&
+      layerState._points.has(pending.id),
+    track: (pending) => {
+      _trackSatellite(pending.id, { origin: pending.origin });
+      return layerState._trackedNorad === pending.id;
+    },
+  });
 
   /**
    * Stop tracking the currently followed satellite.
@@ -68,11 +72,14 @@ export function createTracking({ state: layerState, services, parts, source }) {
    *   the follow-camera (viewer.trackedEntityChanged), tear down our own state
    *   but do NOT clear viewer.trackedEntity — the new owner controls it now,
    *   and clearing it would yank the camera off their target (mirror of flights).
+   * @param {{origin?: string, globeView?: boolean}} [options] With
+   *   `globeView`, a camera that was following the satellite flies to the
+   *   globe view over its ground point (`_flyToGlobeViewOver`) once it lets go.
    */
 
   function _clearTracking(
     skipViewerUntrack = false,
-    { origin = 'programmatic' } = {},
+    { origin = 'programmatic', globeView = false } = {},
   ) {
     // Untracking dissolves the cluster: every companion returns to its own
     // ambient label on the next collection.
@@ -84,54 +91,172 @@ export function createTracking({ state: layerState, services, parts, source }) {
       return;
     }
     const clearedNorad = layerState._trackedNorad;
-    clearFocusTarget('satellites', layerState._trackedNorad);
+    // Read before the follow ends: whether the camera rode the satellite, and
+    // where it is over the ground now.
+    const ground =
+      globeView && !skipViewerUntrack && _trackedIsFollowed()
+        ? _groundPointNow(clearedNorad)
+        : null;
+    clearFocusTarget('satellites', clearedNorad);
 
-    const lastPos = layerState._points.get(layerState._trackedNorad);
-
-    // Re-show the primitive (hidden while the tracked entity rendered the dot)
-    // and restore the original group palette from the shared style table (WS-D3)
-    if (lastPos) {
-      const style = parts.controls._pointStyleFor(
-        layerState._trackedNorad,
-        layerState._catalog.get(layerState._trackedNorad)?.group,
-      );
-      lastPos.show = true;
-      lastPos.pixelSize = style.pixelSize;
-      lastPos.color = style.color;
-      lastPos.outlineColor = style.outlineColor;
-      lastPos.outlineWidth = style.outlineWidth;
-      lastPos.disableDepthTestDistance = 0;
-    }
+    // Re-show the dot (hidden while the tracked dot drew it) and
+    // restore the original group palette from the shared style table (WS-D3)
+    parts.rendering._restorePoint(
+      clearedNorad,
+      parts.controls._pointStyleFor(
+        clearedNorad,
+        layerState._catalog.get(clearedNorad)?.group,
+      ),
+      // Back to its class + Spotlight visibility: a hidden satellite stays hidden.
+      typeof parts.controls._pointVisible === 'function'
+        ? parts.controls._pointVisible(clearedNorad)
+        : parts.controls._classVisible(clearedNorad),
+    );
 
     // Invalidate the per-frame tracked-position cache (WS-D2)
     layerState._trackedFrameNumber = -1;
+    layerState._trackedCameraReadFrame = -1;
     layerState._trackedFrameGeo = null;
 
-    // Remove tracked entity and orbit path (unless ISS — keep its path)
-    if (layerState._trackedNorad !== ISS_NORAD) {
-      parts.rendering._hideOrbitPath(layerState._trackedNorad);
-    }
+    // Remove the tracked dot, orbit path, and any GNSS sibling highlight
+    parts.rendering._hideOrbitPath(clearedNorad);
+    parts.rendering._setConstellationHighlight?.(null);
+    // Released before the camera hears of it: a follow listener that reads
+    // the tracked position mid-release must find nothing, or it would publish
+    // the focus rectangle again after it was cleared above.
+    layerState._trackedNorad = null;
     if (layerState._viewer && !skipViewerUntrack)
-      layerState._viewer.trackedEntity = undefined;
+      stopFollowing(layerState._viewer);
+    if (ground) _flyToGlobeViewOver(ground);
+    layerState._followTarget = null;
     if (layerState._trackedEntity) {
-      layerState._viewer.entities.remove(layerState._trackedEntity);
+      parts.rendering._removeTrackedEntity(layerState._trackedEntity);
       layerState._trackedEntity = null;
     }
-    layerState._trackedNorad = null;
+    layerState._trackedDockedToStation = null;
+    // A held Cockpit subject that stops being tracked gets its marks back.
+    if (layerState._cockpitSubjectNorad !== null)
+      parts.cockpit._syncCockpitSubjectVisuals();
     parts.labels._syncIssOverlay();
     clearTrackedSubjectContext('satellites');
     layerState._contextRefreshedAtMs = 0;
-    _emitAwarenessEvent('gev:awareness-subject-cleared', {
+    emitWindowEvent('gev:awareness-subject-cleared', {
       layerId: 'satellites',
       id: clearedNorad,
       origin,
     });
+    releaseSelection('satellites', clearedNorad);
+  }
+
+  /**
+   * Where satellite `noradId` is over the ground now (degrees), or null:
+   * propagated at the world clock's time, else the last frame's sample.
+   */
+  function _groundPointNow(noradId) {
+    const sat = layerState._catalog.get(noradId);
+    const now = sat
+      ? parts.orbits.propagatePosition(sat.satrec, new Date(layerState.now()))
+      : null;
+    const pos = now ?? layerState._trackedFrameGeo;
+    if (!Number.isFinite(pos?.longitude) || !Number.isFinite(pos?.latitude))
+      return null;
+    return { lon: pos.longitude, lat: pos.latitude };
+  }
+
+  /**
+   * Let go of a followed satellite into the globe view: a flight to straight
+   * down over its ground point, north up and level, so the whole Earth is
+   * centred. The follow leaves the eye wherever its own frame had it, often
+   * tilted with the Earth at the edge of the screen. The height is the globe
+   * view's (`DESELECT_GLOBE_VIEW`), or the eye's own when it is already
+   * farther out, so letting go never pulls a far eye in.
+   * @param {{lon: number, lat: number}} ground Degrees.
+   */
+  function _flyToGlobeViewOver(ground) {
+    if (!layerState._viewer) return;
+    const camera = cameraOf(layerState._viewer);
+    const height = camera.pose().height;
+    camera.cancelFlight();
+    camera.flyTo(
+      {
+        lon: ground.lon,
+        lat: ground.lat,
+        height: Math.max(
+          DESELECT_GLOBE_VIEW.heightM,
+          Number.isFinite(height) ? height : 0,
+        ),
+      },
+      {
+        orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+        durationS: DESELECT_GLOBE_VIEW.durationS,
+        endFrame: 'world',
+      },
+    );
+  }
+
+  /** Have the camera follow the tracked satellite (an explicit follow). */
+  function _followTracked() {
+    if (!layerState._followTarget || !layerState._viewer) return false;
+    const camera = cameraOf(layerState._viewer);
+    camera.cancelFlight();
+    camera.follow(layerState._followTarget);
+    return true;
+  }
+
+  /** Whether the camera follows the tracked satellite now. */
+  function _trackedIsFollowed() {
+    return (
+      Boolean(layerState._followTarget) &&
+      followedOf(layerState._viewer) === layerState._followTarget
+    );
+  }
+
+  /**
+   * Release follow-camera ownership without clearing the selected satellite,
+   * its orbit path, or its Context subject.
+   * @returns {boolean} Whether a satellite remains selected.
+   */
+  function _releaseCameraOwnership() {
+    _cancelPendingTrackingRestore();
+    if (layerState._viewer && _trackedIsFollowed()) {
+      stopFollowing(layerState._viewer);
+    }
+    return layerState._trackedNorad !== null;
+  }
+
+  /**
+   * Centre the tracked satellite once, as a click does: the camera keeps its
+   * distance and angle and meets the satellite where its orbit has it on
+   * arrival.
+   */
+  function _centerTracked() {
+    const noradId = layerState._trackedNorad;
+    const sat = noradId ? layerState._catalog.get(noradId) : null;
+    if (!sat) return false;
+    return centerOnClick(
+      layerState._viewer,
+      (aheadMs) => {
+        const p = sat.satrec
+          ? parts.orbits.propagatePosition(
+              sat.satrec,
+              new Date(layerState.now() + aheadMs),
+            )
+          : null;
+        return p
+          ? fromDegrees(p.longitude, p.latitude, p.altitude)
+          : parts.rendering._pointPosition(noradId);
+      },
+      {
+        clockId: 'satellites',
+        selection: { layerId: 'satellites', id: noradId },
+      },
+    );
   }
 
   /**
    * Get the tracked satellite's geodetic position, propagated at most once per
-   * rendered frame (WS-D2). All tracked-satellite consumers (entity position
-   * callback → camera, host model, point primitive, getTrackedInfo) share this
+   * rendered frame (WS-D2). All tracked-satellite consumers (the tracked dot
+   * and follow camera, host model, the hidden dot, getTrackedInfo) share this
    * single `new Date()` epoch per frame, so they can never diverge by the old
    * 200ms throttle. The matching ECEF position is left in
    * `_trackedFrameCartesian`. SGP4 for one satellite per frame is cheap.
@@ -143,69 +268,78 @@ export function createTracking({ state: layerState, services, parts, source }) {
     const sat = layerState._catalog.get(layerState._trackedNorad);
     if (!sat) return null;
 
-    const frameNumber =
-      layerState._viewer?.scene?.frameState?.frameNumber ?? -1;
+    const frameNumber = parts.rendering._drawnFrameNumber();
     if (
       frameNumber === -1 ||
       frameNumber !== layerState._trackedFrameNumber ||
       layerState._trackedFrameGeo === null
     ) {
-      const pos = parts.orbits.propagatePosition(
-        sat.satrec,
-        layerState._trackedFrameNowForTest
-          ? new Date(layerState._trackedFrameNowForTest())
-          : new Date(),
-      );
+      const atMs = layerState._trackedFrameNowForTest
+        ? layerState._trackedFrameNowForTest()
+        : layerState.now();
+      const pos = parts.orbits.propagatePosition(sat.satrec, new Date(atMs));
       if (!pos) return layerState._trackedFrameGeo; // propagation hiccup — keep last good sample
+      // The time the sample is at: the world clock's, not the wall clock's.
+      pos.atMs = atMs;
       layerState._trackedFrameGeo = pos;
-      Cesium.Cartesian3.fromDegrees(
+      fromDegreesInto(
         pos.longitude,
         pos.latitude,
         pos.altitude,
-        undefined,
         layerState._trackedFrameCartesian,
       );
       layerState._trackedFrameNumber = frameNumber;
       // Throttled inside; membership changes are rare, so resync the ISS ambient
       // gate only when the cluster actually changed.
+      const scannedAtMs = layerState._lastDockedScanMs;
       const clusterChanged = parts.labels._refreshDockedCompanions(
         layerState._trackedFrameNowForTest
           ? layerState._trackedFrameNowForTest()
           : Date.now(),
       );
+      // On the same beat, once a second, whether it is docked to a station
+      // is judged again: a vehicle can dock or undock while it is tracked.
+      if (layerState._lastDockedScanMs !== scannedAtMs) _syncTrackedDocking();
       _updateTrackedSatelliteLabelModel();
       // The card and the context slot describe the same satellite — keep them
       // together so voice never narrates a fix the card has already replaced.
       _refreshTrackedSubjectContext();
       if (clusterChanged) parts.labels._syncIssOverlay();
-      const name = sat.name?.trim() || `SAT-${layerState._trackedNorad}`;
-      const altitudeText = `${Math.round(pos.altitude / 1000)} km · NORAD ${layerState._trackedNorad}`;
-      const labelWidthPx =
-        Math.max(name.length, altitudeText.length) * 7.8 + 20;
-      const labelHeightPx = 2 * 13 + 12;
-      const trackedPointDiameterPx = 14 + 4; // point plus its 2 px outline on both sides
-      // Exact SGP4 frame cache only: dot, host readout, camera, and focus rectangle all
-      // share one epoch, avoiding a second propagation phase and its old jitter.
-      publishFocusTargetFromCachedPosition({
-        ownerLayer: 'satellites',
-        id: layerState._trackedNorad,
-        scene: layerState._viewer?.scene,
-        camera: layerState._viewer?.camera,
-        displayPosition: layerState._trackedFrameCartesian,
-        widthPx: Math.max(trackedPointDiameterPx, Math.min(260, labelWidthPx)),
-        // Union of the 14 px point and the two-line label shifted 18 px upward.
-        heightPx: trackedPointDiameterPx + 18 + labelHeightPx,
-      });
+      if (!parts.rendering._trackedDrawnPosition?.()) {
+        _publishTrackedFocusAt(layerState._trackedFrameCartesian);
+      }
     }
     return layerState._trackedFrameGeo;
+  }
+
+  /** Publish the tracked focus rectangle at the exact drawn ECEF position. */
+  function _publishTrackedFocusAt(displayPosition = _trackedDisplayCached()) {
+    if (layerState._trackedNorad === null || !displayPosition) return;
+    const sat = layerState._catalog.get(layerState._trackedNorad);
+    const pos = layerState._trackedFrameGeo;
+    if (!sat || !pos) return;
+    const name = sat.name?.trim() || `SAT-${layerState._trackedNorad}`;
+    const altitudeText = `${Math.round(pos.altitude / 1000)} km · NORAD ${layerState._trackedNorad}`;
+    const labelWidthPx = Math.max(name.length, altitudeText.length) * 7.8 + 20;
+    const labelHeightPx = 2 * 13 + 12;
+    const trackedPointDiameterPx = 14 + 4; // point plus its 2 px outline on both sides
+    parts.rendering._publishTrackedFocus({
+      ownerLayer: 'satellites',
+      id: layerState._trackedNorad,
+      displayPosition,
+      widthPx: Math.max(trackedPointDiameterPx, Math.min(260, labelWidthPx)),
+      // Union of the 14 px point and the two-line label shifted 18 px upward.
+      heightPx: trackedPointDiameterPx + 18 + labelHeightPx,
+    });
   }
 
   /** Cached ECEF display point only; never propagates a fresh SGP4 sample. */
 
   function _trackedDisplayCached() {
-    return layerState._trackedFrameGeo
-      ? layerState._trackedFrameCartesian
-      : null;
+    return (
+      parts.rendering._trackedDrawnPosition?.() ??
+      (layerState._trackedFrameGeo ? layerState._trackedFrameCartesian : null)
+    );
   }
 
   /**
@@ -231,7 +365,8 @@ export function createTracking({ state: layerState, services, parts, source }) {
       id: String(noradId),
       layerId: 'satellites',
       layerName: 'Satellites',
-      source: 'CelesTrak',
+      // The amateur observers' satellites name their own source.
+      source: sat.source || 'CelesTrak',
       label: name,
       latitude: pos.latitude,
       longitude: pos.longitude,
@@ -241,9 +376,10 @@ export function createTracking({ state: layerState, services, parts, source }) {
         name,
         operator: '',
         noradId: String(noradId),
-        class: satelliteClassLabel(sat.group, {
+        class: satelliteClassText(sat.satelliteClass, sat.group, {
           isIss: noradId === ISS_NORAD,
           localize: false,
+          constellation: sat.constellation,
         }),
         altitude:
           altitudeKm === null ? '' : `${altitudeKm.toLocaleString('en-US')} km`,
@@ -366,8 +502,9 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // looking at, and it stays readable under the IR styles that flatten the
     // dot colors to a single channel (the card is painted above post-FX).
     const details = [
-      satelliteClassLabel(sat?.group, {
+      satelliteClassText(sat?.satelliteClass, sat?.group, {
         isIss: layerState._trackedNorad === ISS_NORAD,
+        constellation: sat?.constellation,
       }),
       detail,
     ];
@@ -384,108 +521,263 @@ export function createTracking({ state: layerState, services, parts, source }) {
           : t('DOCKED · {name}', { name: companions[0] }),
       );
     }
-    const current = layerState._trackedEntity.gevLabelModel;
+    // While a station's model or view sprite shows, the card keeps clear of it:
+    // the gap follows the drawn size on screen, in steps so the card is not
+    // republished every frame.
+    const clearPx =
+      modelFor(parts, layerState._trackedNorad)?._cardClearPx?.() ??
+      parts.viewSprites?._cardClearPx?.(layerState._trackedNorad) ??
+      null;
+    const current = readEntityRecord(layerState._trackedEntity)?.labelModel;
+    // The overlay's gap is twice the anchor radius, so half the clearance,
+    // in 4 px steps. The step kept stands until the clearance has moved a
+    // pixel past the step's edge: at an edge, sub-pixel jitter in the range
+    // would otherwise flip it, and republish the card, every frame.
+    const kept = current?.anchorRadiusPx ?? null;
+    const anchorRadiusPx = !clearPx
+      ? null
+      : kept !== null && Math.abs(clearPx / 2 - kept) < 3
+        ? kept
+        : Math.round(clearPx / 8) * 4;
     // Compare the WHOLE detail array: comparing only `details[0]` swallowed any
     // change confined to the companions line, so the card would never republish.
     const unchanged =
       current?.title === title &&
+      (current?.anchorRadiusPx ?? null) === anchorRadiusPx &&
       current?.details?.length === details.length &&
       details.every((line, index) => current.details[index] === line);
     if (unchanged) return;
-    layerState._trackedEntity.gevLabelModel = {
+    entityRecord(layerState._trackedEntity).labelModel = {
       title,
       details,
       accent: '#ffd84d',
+      ...(anchorRadiusPx ? { anchorRadiusPx, anchorRadiusScale: null } : {}),
     };
     refreshTrackedReadout(layerState._trackedEntity);
   }
 
-  function _trackSatellite(noradId, { origin = 'programmatic' } = {}) {
+  /**
+   * The station a satellite is docked to: both orbits, propagated to one
+   * instant, within the station's companion radius (dots are moved at
+   * different moments, so their spacing cannot say). A station is docked to
+   * nothing, and the dense group never is. The station it is already judged
+   * docked to (`held`) keeps it out to `UNDOCK_RADIUS_FACTOR` times the
+   * radius.
+   * @param {number} noradId
+   * @param {number|null} [held] The station it is judged docked to now.
+   * @returns {number|null} The station's NORAD number, or null.
+   */
+  function _dockedToStation(noradId, held = null) {
+    if (STATIONS.some((station) => station.norad === noradId)) return null;
+    const sat = layerState._catalog.get(noradId);
+    if (!sat?.satrec || sat.group === 'dense') return null;
+    const date = new Date(layerState.now());
+    const at = (p) => fromDegrees(p.longitude, p.latitude, p.altitude);
+    let own = null;
+    for (const station of STATIONS) {
+      const entry = layerState._catalog.get(station.norad);
+      if (!entry?.satrec) continue;
+      own ??= parts.orbits.propagatePosition(sat.satrec, date);
+      if (!own) return null;
+      const there = parts.orbits.propagatePosition(entry.satrec, date);
+      // Judged docked, it stays so until well clear (UNDOCK_RADIUS_FACTOR).
+      const radius =
+        station.companionRadiusM *
+        (station.norad === held ? UNDOCK_RADIUS_FACTOR : 1);
+      if (there && distance(at(own), at(there)) <= radius) return station.norad;
+    }
+    return null;
+  }
+
+  /**
+   * Judge whether the tracked satellite is docked to a station, from both
+   * orbits now. Run when tracking begins, once a second while tracked (a
+   * vehicle docks or undocks), and after a catalog rebuild (new elements).
+   * The station model's own docked set is not read: it is kept only while
+   * the model is loaded, so the answer would depend on how near the camera
+   * is.
+   */
+  function _syncTrackedDocking() {
+    const noradId = layerState._trackedNorad;
+    if (noradId === null) return;
+    layerState._trackedDockedToStation = _dockedToStation(
+      noradId,
+      layerState._trackedDockedToStation,
+    );
+  }
+
+  /**
+   * Draw the tracked satellite's orbital path, as for every satellite: a
+   * station's ring is drawn only while the station is tracked, so its docked
+   * objects keep their own. A no-op while it has one.
+   */
+  function _showTrackedOrbit() {
+    const noradId = layerState._trackedNorad;
+    if (noradId === null || layerState._orbitPaths.has(noradId)) return;
+    parts.rendering._showOrbitPath(noradId, TRACKED_ORBIT_COLOR);
+    // Built, it follows the Orbits toggle like every other ring.
+    parts.rendering._setOrbitPathShown(
+      noradId,
+      parts.controls.satelliteVisualsVisible(
+        layerState._enabled,
+        layerState._params.showOrbits,
+      ),
+    );
+  }
+
+  /**
+   * Carry tracking over a catalog rebuild (ingestion.js), which replaced
+   * every dot and removed every ring: the tracked satellite's own dot is
+   * hidden again (the tracked dot draws it), its ring is drawn again, and
+   * whether it is docked is judged again from the new elements.
+   */
+  function _reconcileTrackedMarks() {
+    const noradId = layerState._trackedNorad;
+    if (noradId === null) return;
+    parts.rendering._hidePoint(noradId);
+    _syncTrackedDocking();
+    _showTrackedOrbit();
+    parts.rendering._setConstellationHighlight?.(
+      layerState._catalog.get(noradId)?.constellation ?? null,
+    );
+  }
+
+  /**
+   * Select a satellite: its tracked dot, orbit ring and card.
+   * @param {number} noradId
+   * @param {{origin?: string, follow?: boolean, center?: boolean}} [options] `follow: false`
+   *   (a click on it) centres it once, keeping the camera's distance and
+   *   angle, and follows nothing (src/data/clickSelect.js); anything else
+   *   (Follow, voice, a share link) follows it.
+   *   `center: false` (a pick from a list, which the caller frames)
+   *   selects it without moving the camera.
+   */
+  function _trackSatellite(
+    noradId,
+    { origin = 'programmatic', follow = true, center = true } = {},
+  ) {
     _clearTracking(false, { origin });
 
-    const point = layerState._points.get(noradId);
     const sat = layerState._catalog.get(noradId);
-    if (!point || !sat) return;
+    if (!layerState._points.has(noradId) || !sat) return;
 
     layerState._trackedNorad = noradId;
     layerState._trackedFrameNumber = -1;
+    layerState._trackedCameraReadFrame = -1;
     layerState._trackedFrameGeo = null;
     parts.labels._syncIssOverlay();
 
-    // Hide the primitive — the tracked ENTITY renders the dot below. The
-    // entity must own a point graphic so the Viewer's tracking camera can
-    // resolve a bounding sphere and engage viewFrom (a label-only entity
-    // left the camera stranded; this mirrors the proven flights pattern).
-    point.show = false;
+    // Hide the dot — the tracked dot draws it, larger and over everything.
+    parts.rendering._hidePoint(noradId);
 
-    // Show orbital path
-    parts.rendering._showOrbitPath(noradId, Cesium.Color.YELLOW);
+    // Whether it is docked to a station, its orbital path, and GNSS sibling highlight.
+    _syncTrackedDocking();
+    _showTrackedOrbit();
+    parts.rendering._setConstellationHighlight?.(sat.constellation ?? null);
 
-    // Tracked entity position propagates per evaluation through the per-frame
+    // The tracked position propagates per evaluation through the per-frame
     // cache (WS-D2) — dot, host readout, and camera share one SGP4 epoch per frame.
-    // Falls back to the point primitive's 1s-throttled position if SGP4 fails.
-    const positionProperty = new Cesium.CallbackProperty(() => {
+    // Falls back to the dot's reckoned position if SGP4 fails.
+    const trackedPosition = () => {
       const pos = _getTrackedFramePosition();
-      return pos ? layerState._trackedFrameCartesian : point.position;
-    }, false);
+      return pos
+        ? layerState._trackedFrameCartesian
+        : parts.rendering._pointPosition(noradId);
+    };
 
     const name = sat.name.trim();
 
     // Comfortable tracking landing: ~726 km back for LEO (user-validated
-    // "slightly zoomed out" framing — no stutter, label reads cleanly), scaled
-    // up for MEO/GEO so the camera doesn't land on top of a high-orbit dot.
-    const initialPos = parts.orbits.propagatePosition(sat.satrec, new Date());
-    const viewScale =
-      initialPos && initialPos.altitude > HIGH_ORBIT_ALTITUDE_M
-        ? TRACK_VIEW_FROM_HIGH_SCALE
-        : 1;
-    const viewFrom = Cesium.Cartesian3.multiplyByScalar(
-      TRACK_VIEW_FROM_LEO,
-      viewScale,
-      new Cesium.Cartesian3(),
+    // "slightly zoomed out" framing — no stutter, label reads cleanly), ~2.2 Mm
+    // at a steeper downward angle for LEO imaging satellites so both the craft
+    // and its nadir 3D sensor cone / ground footprint clear the bottom dock,
+    // and scaled up for MEO/GEO so high-orbit rings stay in frame.
+    const initialPos = parts.orbits.propagatePosition(
+      sat.satrec,
+      new Date(layerState.now()),
     );
+    const isHighOrbit =
+      Boolean(initialPos) && initialPos.altitude > HIGH_ORBIT_ALTITUDE_M;
+    const viewFrom = isHighOrbit
+      ? scale(TRACK_VIEW_FROM_LEO, TRACK_VIEW_FROM_HIGH_SCALE)
+      : sat.satelliteClass === 'imaging'
+        ? TRACK_VIEW_FROM_IMAGING
+        : TRACK_VIEW_FROM_LEO;
 
-    layerState._trackedEntity = layerState._viewer.entities.add({
-      position: positionProperty,
+    layerState._trackedEntity = parts.rendering._addTrackedEntity({
+      position: trackedPosition,
+      // Its own dot's colour: tracking never recolours a satellite.
+      color: parts.controls._pointStyleFor(noradId, sat.group).color,
       viewFrom,
-      point: {
-        pixelSize: 14,
-        color: Cesium.Color.YELLOW,
-        outlineColor: Cesium.Color.WHITE,
-        outlineWidth: 2,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-      },
     });
-    layerState._trackedEntity.gevSelectionOrigin = origin;
-    layerState._trackedEntity.gevTrackedId = `satellites:${noradId}`;
-    layerState._trackedEntity.gevDisplayPosition = _trackedDisplayCached;
+    entityRecord(layerState._trackedEntity).selectionOrigin = origin;
+    entityRecord(layerState._trackedEntity).trackedId = `satellites:${noradId}`;
+    entityRecord(layerState._trackedEntity).displayPosition =
+      _trackedDisplayCached;
+    // Up close a station is a 3D model: the card welds to where it is drawn.
+    // So does the card of an object docked to it, which the model stands in
+    // for.
+    entityRecord(layerState._trackedEntity).visualPosition = () =>
+      modelFor(parts, noradId)?._visualPosition?.() ?? null;
     _updateTrackedSatelliteLabelModel(initialPos?.altitude ?? null);
 
-    _emitAwarenessEvent('gev:awareness-subject-selected', {
+    const dotPosition = parts.rendering._pointPosition(noradId);
+    emitWindowEvent('gev:awareness-subject-selected', {
       layerId: 'satellites',
       id: noradId,
       label: name,
-      position: Cesium.Cartesian3.clone(point.position),
+      position: dotPosition ? clone(dotPosition) : undefined,
       origin,
     });
     selectTrackedSubjectContext(_contextSubjectMetadata(noradId, initialPos));
     layerState._contextRefreshedAtMs = Date.now();
 
-    layerState._viewer.trackedEntity = layerState._trackedEntity;
+    // What the camera follows when asked to: the renderer's own frame for a
+    // fast mover (autodetect), as the tracked entity had; no close-range
+    // rules at orbital distances. The carrier is what the tracked card reads
+    // (its entity record).
+    const spriteMinRange = parts.viewSprites?._followMinRangeM?.(noradId);
+    const minRange =
+      spriteMinRange !== undefined
+        ? spriteMinRange
+        : !modelFor(parts, noradId)
+          ? 500
+          : undefined;
+    layerState._followTarget = entityFollowTarget(layerState._trackedEntity, {
+      position: () => {
+        layerState._trackedCameraReadFrame =
+          parts.rendering._drawnFrameNumber();
+        return trackedPosition();
+      },
+      frame: 'autodetect',
+      viewFrom,
+      ...(minRange > 0 ? { minRange } : {}),
+    });
+    // The one selection: any other layer's selected thing lets go.
+    claimSelection('satellites', noradId, {
+      subject: layerState._followTarget,
+      origin,
+    });
+    if (follow) _followTracked();
+    else if (center) _centerTracked();
     console.log(`[Data:Satellites] Tracking ${name} (NORAD ${noradId})`);
   }
   return {
     _normalizeTrackedNorad,
-    _emitAwarenessEvent,
     _applyPendingTrackingRestore,
     _cancelPendingTrackingRestore,
     _clearTracking,
     _getTrackedFramePosition,
+    _publishTrackedFocusAt,
     _trackedDisplayCached,
     _contextSubjectMetadata,
     _reconcileTrackedSubjectContext,
-    _refreshTrackedSubjectContext,
-    _updateTrackedSatelliteLabelModel,
+    _reconcileTrackedMarks,
     _trackSatellite,
+    _followTracked,
+    _trackedIsFollowed,
+    _releaseCameraOwnership,
+    _centerTracked,
+    _dockedToStation,
   };
 }

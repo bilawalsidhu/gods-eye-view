@@ -45,7 +45,7 @@ try {
       window.__qaSceneState.push(notification),
     );
   });
-  await page.click('[data-collapse-target="scene-panel"]');
+  await page.click('[data-rail-item="scene-panel"]');
   await page.click('#scene-new-btn');
   await page.waitForFunction(
     () =>
@@ -278,7 +278,7 @@ try {
       panel.classList.contains('collapsed'),
     )
   )
-    await page.click('[data-collapse-target="scene-panel"]');
+    await page.click('[data-rail-item="scene-panel"]');
   await page.waitForSelector('#scene-download-btn', { visible: true });
   await page.click('#scene-download-btn');
   const metadata = await page.evaluate(async () =>
@@ -426,6 +426,10 @@ try {
       );
     }),
   );
+  promptValue = 'Disposal scene';
+  await page.click('#scene-new-btn');
+  await page.click('#scene-capture-btn');
+  await page.waitForSelector('.scene-shot-label', { visible: true });
   const teardown = await page.evaluate(async () => {
     const director = window.__godsEyeView.sceneDirector;
     const controls = director._controls;
@@ -442,12 +446,12 @@ try {
         return '{"scenes":[]}';
       },
     });
+    // A shot row held across disposal must not act once it is revoked.
+    const retainedLabel = document.querySelector('.scene-shot-label');
     const stopping = director.destroy();
     const notificationsAtStop = window.__qaSceneState.length;
-    const stoppedSynchronously =
-      controls.destroyed &&
-      controls.removers.length === 0 &&
-      controls.rowRemovers.length === 0;
+    const stoppedSynchronously = controls.destroyed;
+    retainedLabel?.click();
     document.getElementById('scene-new-btn').click();
     controls.run('capture');
     finish();
@@ -456,6 +460,7 @@ try {
     await director.destroy();
     return {
       stoppedSynchronously,
+      heldRowAction: Boolean(retainedLabel),
       stateStopped: window.__qaSceneState.length === notificationsAtStop,
       sameProject: director._project === project,
       noLateStatus:
@@ -465,7 +470,9 @@ try {
   });
   check(
     'Disposal revokes fixed and row actions before waiting for scene work',
-    teardown.stoppedSynchronously && teardown.rowsGone,
+    teardown.stoppedSynchronously &&
+      teardown.heldRowAction &&
+      teardown.rowsGone,
   );
   check(
     'Late import completion cannot replace the disposed project or status',

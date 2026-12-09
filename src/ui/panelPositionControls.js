@@ -1,5 +1,6 @@
 /** Own panel collapsed-state preferences and the one-time layout-reset notice. */
 import { t } from '../i18n/index.js';
+import { readPanelState } from './rail/panelState.js';
 /** Versioned localStorage namespace prefix to invalidate stale panel layouts. */
 const PANEL_LAYOUT_STORAGE_VERSION = 'v6';
 /**
@@ -14,8 +15,9 @@ const RETIRED_PANEL_KEY_PREFIXES = [
   `godsEyeView.${PANEL_POSITION_STORAGE_VERSION}.panelFloatHintShown`,
 ];
 export class PanelPositionControls {
-  constructor({ syncPanelCollapseButton, showToast }) {
-    this._syncPanelCollapseButton = syncPanelCollapseButton;
+  constructor({ presentPanel, shownPanel = readPanelState, showToast }) {
+    this._presentPanel = presentPanel;
+    this._shownPanel = shownPanel;
     this._showToast = showToast;
   }
 
@@ -48,6 +50,25 @@ export class PanelPositionControls {
     }
   }
 
+  /**
+   * One-time cleanup for visitors whose storage holds a stray `'0'` on
+   * `pp-toggles` written by the old wheel-trap, tour, or style-hotkey paths.
+   */
+  _resetStrayDisplayOpen() {
+    try {
+      const marker = `${this._panelCollapseStorageKey('pp-toggles')}.reset1`;
+      if (localStorage.getItem(marker)) return;
+      localStorage.setItem(marker, '1');
+      if (
+        localStorage.getItem(this._panelCollapseStorageKey('pp-toggles')) ===
+        '0'
+      )
+        localStorage.removeItem(this._panelCollapseStorageKey('pp-toggles'));
+    } catch {
+      // storage unavailable
+    }
+  }
+
   _panelCollapseStorageKey(panelId) {
     return `godsEyeView.${PANEL_LAYOUT_STORAGE_VERSION}.panelCollapsed.${panelId}`;
   }
@@ -55,7 +76,7 @@ export class PanelPositionControls {
   _restorePanelCollapsedState(panelId, { allowStored = true } = {}) {
     const panelEl = document.getElementById(panelId);
     if (!panelEl) return;
-    let collapsed = panelEl.classList.contains('collapsed');
+    let collapsed = this._shownPanel(panelEl).collapsed;
     let stored = null;
     if (allowStored) {
       try {
@@ -66,16 +87,10 @@ export class PanelPositionControls {
         // storage unavailable
       }
     }
-    // DISPLAY starts COLLAPSED for a first-time visitor, then respects the
+    // VISUAL starts COLLAPSED for a first-time visitor, then respects the
     // user's persisted choice like every other panel.
-    //
-    // It used to start expanded, to advertise the HUD / DETECT / 3D toggles.
-    // That reason expired when those became ON by default: the rail now opens
-    // to offer controls for things already happening, while competing with the
-    // first-run mission card for the one first impression there is. A stored
-    // choice still wins in both directions, so anyone who opens it keeps it.
     if (panelId === 'pp-toggles' && stored === null) collapsed = true;
-    panelEl.classList.toggle('collapsed', collapsed);
+    this._presentPanel(panelEl, { collapsed });
     // Bodies that expand themselves on first appearance must not override a
     // choice the user (or a share link) already made.
     if (panelEl.dataset)
@@ -84,10 +99,14 @@ export class PanelPositionControls {
         : stored === null
           ? 'default'
           : 'stored';
-    this._syncPanelCollapseButton(panelEl);
   }
 
   _savePanelCollapsedState(panelId, collapsed) {
+    const panelEl =
+      typeof document !== 'undefined'
+        ? document.getElementById?.(panelId)
+        : null;
+    if (panelEl?.dataset) panelEl.dataset.collapsedPreference = 'stored';
     try {
       localStorage.setItem(
         this._panelCollapseStorageKey(panelId),

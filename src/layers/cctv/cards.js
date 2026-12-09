@@ -1,5 +1,10 @@
+import { greatCircleKm } from '../../geoDistance.js';
+import { findFrame } from '../../render/rendererOf.js';
+import { t, tn } from '../../i18n/index.js';
 import {
   createFrameSlot,
+  CCTV_AMBIENT_CARD_FADE_END_M,
+  CCTV_HOVER_CARD_FADE_END_M,
   CCTV_OVERLAY_SOURCE_ID,
   declutterCctvCards,
   planFrameCachePrune,
@@ -8,18 +13,25 @@ import {
   CCTV_FRAME_CANVAS_H,
   applyFrameResult,
 } from '../../data/cctvCards.js';
-import * as Cesium from 'cesium';
-import { horizonOccluder } from '../../data/iconOrientation.js';
 import { selectCctvLod, applyEvictionGrace } from '../../data/cctvLod.js';
 import {
   CCTV_OVERLAY_SOURCE_OPTIONS,
+  CCTV_STILL_HEX,
+  CCTV_UNKNOWN_HEX,
+  CCTV_VIDEO_HEX,
   CARD_VIEW_MARGIN,
   CCTV_AMBIENT_CARD_DRAIN_CAP,
   CARD_GAP_PX,
   CARD_FETCH_TICK_MS,
 } from './policy.js';
 
-export function createCards({ state: layerState, services, parts, source }) {
+export function createCards({
+  state: layerState,
+  services,
+  parts,
+  source,
+  presentation = null,
+}) {
   /**
    * Configures optional CCTV card presentation without changing card density.
    * The active-camera thumbnail defaults OFF, preserving the shipped behavior
@@ -34,15 +46,28 @@ export function createCards({ state: layerState, services, parts, source }) {
     activeCameraCardEnabled = false,
   } = {}) {
     layerState._activeCameraCardEnabled = activeCameraCardEnabled === true;
-    if (layerState._enabled) pushAmbientCardEntries();
-    layerState._viewer?.scene?.requestRender?.();
+    if (layerState._enabled) {
+      pushAmbientCardEntries();
+      syncCardFrameLoop();
+    }
+    findFrame(layerState._viewer)?.requestRender('cctv-cards');
 
     return { activeCameraCardEnabled: layerState._activeCameraCardEnabled };
   }
 
+  /** Arm the frame-fetch pacer only when live cards actually need refreshing. */
+  function syncCardFrameLoop() {
+    const needed =
+      layerState._enabled &&
+      (layerState._cardIds.size > 0 ||
+        (layerState._activeCameraCardEnabled &&
+          Boolean(layerState._activeCameraId)));
+    if (needed) startCardFrameLoop();
+    else stopCardFrameTimer();
+  }
+
   // ---------------------------------------------------------------------------
-  // Ambient card tier (2026-07-29 design — spec:
-  // docs/superpowers/specs/2026-07-29-cctv-ambient-cards-design.md)
+  // Ambient card tier
   // ---------------------------------------------------------------------------
 
   /** Returns (creating on demand) the stable frame slot for a camera id. */
@@ -81,19 +106,44 @@ export function createCards({ state: layerState, services, parts, source }) {
         [],
         CCTV_OVERLAY_SOURCE_OPTIONS,
       );
+      stopCardFrameLoop();
       return;
     }
-    const scene = layerState._viewer.scene;
-    const carto = layerState._viewer.camera.positionCartographic;
-    const viewerLat = carto ? Cesium.Math.toDegrees(carto.latitude) : 0;
-    const viewerLon = carto ? Cesium.Math.toDegrees(carto.longitude) : 0;
+    // An eye with no geographic position (the earth's centre) measures from 0, 0.
+    const pose = parts.model.eyePose();
+    // Ambient CCTV thumbnails live strictly at deep street zoom (<= 2 km).
+    // Above the street ceiling, clear ambient slots immediately and disarm the
+    // background fetch timer so regional/orbit views spend zero idle ticks.
+    if (
+      Number.isFinite(pose?.height) &&
+      pose.height > CCTV_AMBIENT_CARD_FADE_END_M
+    ) {
+      layerState._cardIds.clear();
+      layerState._cardGraceState.clear();
+      const keepFrames = new Set();
+      if (layerState._hoverCardId) keepFrames.add(layerState._hoverCardId);
+      if (layerState._activeCameraCardEnabled && layerState._activeCameraId)
+        keepFrames.add(layerState._activeCameraId);
+      const drops = planFrameCachePrune(
+        [...layerState._cardFrameSlots].map(([id, slot]) => ({
+          id,
+          stamp: slot.stamp,
+        })),
+        keepFrames,
+      );
+      for (const id of drops) layerState._cardFrameSlots.delete(id);
+      pushAmbientCardEntries();
+      syncCardFrameLoop();
+      return;
+    }
+    const viewerLat = pose ? pose.lat : 0;
+    const viewerLon = pose ? pose.lon : 0;
     // The active camera is excluded from ambient selection ALWAYS (not just
     // after its async activation settles). It is published separately in the
     // protected lane below, and grace never applies to it.
     const activeId = layerState._activeCameraId;
-    const occluder = horizonOccluder(layerState._viewer.camera);
-    const width = scene.canvas.clientWidth || scene.canvas.width || 0;
-    const height = scene.canvas.clientHeight || scene.canvas.height || 0;
+    const view = parts.rendering.cardView();
+    const { width, height } = view;
     const marginX = width * CARD_VIEW_MARGIN;
     const marginY = height * CARD_VIEW_MARGIN;
 
@@ -106,35 +156,33 @@ export function createCards({ state: layerState, services, parts, source }) {
       let inView = false;
       let sx = NaN;
       let sy = NaN;
-      if (occluder.isPointVisible(record.position)) {
-        const screen = scene.cartesianToCanvasCoordinates(record.position);
-        if (
-          screen &&
-          Number.isFinite(screen.x) &&
-          Number.isFinite(screen.y) &&
-          screen.x >= -marginX &&
-          screen.x <= width + marginX &&
-          screen.y >= -marginY &&
-          screen.y <= height + marginY
-        ) {
-          inView = true;
-          sx = screen.x;
-          sy = screen.y;
-          screenById.set(id, { sx, sy });
-        }
+      const screen = view.screenOf(record.position);
+      if (
+        screen &&
+        Number.isFinite(screen.x) &&
+        Number.isFinite(screen.y) &&
+        screen.x >= -marginX &&
+        screen.x <= width + marginX &&
+        screen.y >= -marginY &&
+        screen.y <= height + marginY
+      ) {
+        inView = true;
+        sx = screen.x;
+        sy = screen.y;
+        screenById.set(id, { sx, sy });
       }
       candidates.push({
         id,
-        distanceKm: parts.model.haversineKm(
-          viewerLat,
-          viewerLon,
-          record.camera.lat,
-          record.camera.lon,
+        distanceKm: greatCircleKm(
+          { lat: viewerLat, lon: viewerLon },
+          { lat: record.camera.lat, lon: record.camera.lon },
         ),
         inView,
-        isVideo: parts.model.isVideoFeedType(
-          parts.model.normalizeFeedType(record.camera.feedType),
-        ),
+        // Québec's browser-only sources have no registered frame endpoint;
+        // keep them out of still-card fill just like video feeds.
+        isVideo:
+          parts.model.isVideoFeedCamera(record.camera) ||
+          parts.model.isBrowserOverlayCamera(record.camera),
         sx,
         sy,
       });
@@ -146,7 +194,7 @@ export function createCards({ state: layerState, services, parts, source }) {
     // the budget fill through the screen-distribution grid, so periphery
     // cells hold cards instead of everything clustering at screen center.
     const { cardIds, budgets } = selectCctvLod(candidates, {
-      cameraHeightM: carto?.height,
+      cameraHeightM: pose?.height,
       incumbentIds: layerState._cardIds,
       viewW: width,
       viewH: height,
@@ -215,6 +263,7 @@ export function createCards({ state: layerState, services, parts, source }) {
     for (const id of drops) layerState._cardFrameSlots.delete(id);
 
     pushAmbientCardEntries();
+    syncCardFrameLoop();
   }
 
   /**
@@ -229,9 +278,101 @@ export function createCards({ state: layerState, services, parts, source }) {
   function pushAmbientCardEntries() {
     const entries = [];
     let rank = 0;
+    const glowMode = presentation?.markerMode === 'glow';
+    const eyeHeight = glowMode ? parts.model.eyePose?.()?.height : null;
+
+    const glowAccentForKind = (kind) =>
+      kind === 'video'
+        ? CCTV_VIDEO_HEX
+        : kind === 'still'
+          ? CCTV_STILL_HEX
+          : CCTV_UNKNOWN_HEX;
+
+    const pushGlowSummaryCard = (id, record, cluster) => {
+      const isCluster = Boolean(cluster && cluster.count > 1);
+      const kind = isCluster
+        ? cluster.majorityKind
+        : parts.rendering.cctvVisualFeedKind(record.camera);
+      let title;
+      const details = [];
+      if (isCluster) {
+        const countLabel = tn(
+          cluster.count,
+          '{count} camera',
+          '{count} cameras',
+        );
+        title =
+          cluster.videoCount > 0
+            ? `${countLabel} · ${t('{count} video', { count: cluster.videoCount })}`
+            : countLabel;
+        const partsLine = [];
+        if (cluster.stillCount > 0)
+          partsLine.push(t('{count} still', { count: cluster.stillCount }));
+        if (cluster.unknownCount > 0)
+          partsLine.push(t('{count} unknown', { count: cluster.unknownCount }));
+        if (partsLine.length) details.push(partsLine.join(' · '));
+        details.push(t('Click to zoom in'));
+      } else {
+        title = record.camera.name || record.camera.id;
+        const kindText =
+          kind === 'video'
+            ? t('Live video feed')
+            : kind === 'still'
+              ? t('Still snapshot feed')
+              : t('Feed type unverified');
+        details.push(
+          record.camera.city ? `${kindText} · ${record.camera.city}` : kindText,
+        );
+      }
+      entries.push({
+        id,
+        position: record.spreadPosition ?? record.position,
+        variant: 'card',
+        cardStyle: 'glass',
+        paintLane: 'thumbnail',
+        title,
+        details,
+        accent: glowAccentForKind(kind),
+        priority: 950_000,
+        selected: false,
+        pinned: true,
+        protected: false,
+        active: false,
+        collisionGroup: 'ambient-card',
+        zIndex: 60,
+        interactive: true,
+        minDistance: 0,
+        maxDistance: Infinity,
+        altitudeFadeStart: Infinity,
+        altitudeFadeEnd: Infinity,
+        edgeFade: 'none',
+        horizonCull: true,
+        terrainOcclusion: false,
+        gapPx: Math.max(14, CARD_GAP_PX),
+        leaderOffsetPx: 10,
+        verticalOnly: true,
+        stateless: true,
+        pinnedBypassesSafeTop: true,
+      });
+    };
+
     const push = (id, { pinned = false, active = false } = {}) => {
       const record = layerState._recordById.get(id);
-      if (!record?.position) return;
+      if (!record?.position || (!active && record.viewGrouped)) return;
+      if (glowMode && pinned && !active) {
+        const cluster = layerState._glowClusters?.get(id);
+        const isCluster = Boolean(cluster && cluster.count > 1);
+        const aboveThumbCeiling =
+          Number.isFinite(eyeHeight) && eyeHeight > CCTV_HOVER_CARD_FADE_END_M;
+        const isNonStill =
+          parts.model.isVideoFeedCamera(record.camera) ||
+          parts.model.isBrowserOverlayCamera(record.camera) ||
+          parts.rendering.cctvVisualFeedKind(record.camera) !== 'still';
+        if (isCluster || aboveThumbCeiling || isNonStill) {
+          pushGlowSummaryCard(id, record, cluster);
+          return;
+        }
+      }
       entries.push(
         createCctvThumbnailOverlayEntry({
           id,
@@ -247,10 +388,16 @@ export function createCards({ state: layerState, services, parts, source }) {
     };
     for (const id of layerState._cardIds)
       push(id, { pinned: id === layerState._hoverCardId });
+    const hoverCluster =
+      glowMode && layerState._hoverCardId
+        ? layerState._glowClusters?.get(layerState._hoverCardId)
+        : null;
+    const hoverIsMultiCluster = Boolean(hoverCluster && hoverCluster.count > 1);
     if (
       layerState._hoverCardId &&
       !layerState._cardIds.has(layerState._hoverCardId) &&
-      layerState._hoverCardId !== layerState._activeCameraId
+      (hoverIsMultiCluster ||
+        layerState._hoverCardId !== layerState._activeCameraId)
     ) {
       push(layerState._hoverCardId, { pinned: true });
     }
@@ -333,7 +480,7 @@ export function createCards({ state: layerState, services, parts, source }) {
         slot,
         applyFrameResult(slot, { ok: !!frame, frame }, Date.now()),
       );
-      layerState._viewer?.scene?.requestRender?.();
+      findFrame(layerState._viewer)?.requestRender('cctv-card-frame');
     };
     image.onload = () => settle(true);
     image.onerror = () => settle(false);
@@ -350,13 +497,20 @@ export function createCards({ state: layerState, services, parts, source }) {
     );
   }
 
-  /** Stops the pacer and detaches all in-flight fetch handlers. */
+  /** Disarms only the periodic pacer timer, preserving any in-flight hover fetch. */
 
-  function stopCardFrameLoop() {
+  function stopCardFrameTimer() {
     if (layerState._cardFetchTimer) {
       clearInterval(layerState._cardFetchTimer);
       layerState._cardFetchTimer = 0;
     }
+    layerState._cardFetchMode = 'steady';
+  }
+
+  /** Stops the pacer and detaches all in-flight fetch handlers. */
+
+  function stopCardFrameLoop() {
+    stopCardFrameTimer();
     for (const image of layerState._cardFetchImages) {
       image.onload = null;
       image.onerror = null;
@@ -365,7 +519,6 @@ export function createCards({ state: layerState, services, parts, source }) {
     layerState._cardFetchImages.clear();
     layerState._cardFetchPendingIds.clear();
     layerState._cardFetchInFlightCount = 0;
-    layerState._cardFetchMode = 'steady';
   }
 
   /**
@@ -406,6 +559,7 @@ export function createCards({ state: layerState, services, parts, source }) {
     fetchCardFrame,
     startCardFrameLoop,
     stopCardFrameLoop,
+    syncCardFrameLoop,
     teardownAmbientCards,
   };
 }

@@ -87,7 +87,7 @@ for (const [id, name, args] of [
       query.resolve({ ok: true });
       ready.resolve(true);
       await tick();
-      assert.equal(h.c.status, 'idle');
+      assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
       assert.equal(h.state.ducked, false);
       assert.deepEqual(
         responses(ws).map((r) => r.id),

@@ -18,8 +18,6 @@
 // registry (director._captureLayerStates), so those shots declare all sixteen
 // keys and still reconcile in full.
 
-import { contextLayerEnableBlockReason } from '../contextModePolicy.js';
-
 /**
  * Layer params that re-establish a tracked contact — and with it a SECOND
  * writer on the camera.
@@ -43,35 +41,6 @@ export const SCENE_TRACKING_PARAM_KEYS = Object.freeze([
 ]);
 
 /**
- * Selection params that look like the ones above and are deliberately KEPT.
- *
- * `selectedCameraId` (cctv) activates a camera and raises its monitor plane.
- * It never writes viewer.trackedEntity or moves the camera — only the separate
- * `focusSelected` option does that — so it is composition the operator meant
- * to capture, not a second writer on the camera. The vessels layer exposes no
- * getParams() surface at all, so its selection cannot be captured today.
- *
- * The list exists so the decision is RECORDED rather than implied by absence:
- * scenePolicy.test.mjs sweeps every layer's getParams() for the selection
- * naming family and requires each match to appear on this list or the one
- * above. A future param named `trackedVesselMmsi` therefore cannot slip
- * through merely by not matching the older `selected…TrackingId` spelling.
- * @constant {ReadonlyArray<string>}
- */
-export const SCENE_KEPT_SELECTION_PARAM_KEYS = Object.freeze([
-  'selectedCameraId',
-]);
-
-/**
- * Names belonging to the selection/tracking family, whatever their spelling.
- * Deliberately wider than the three params that exist today — the sweep's job
- * is to force a decision about a NEW name, not to recognise the current ones.
- * @constant {RegExp}
- */
-export const SCENE_SELECTION_PARAM_PATTERN =
-  /^(?:selected|tracked)[A-Z0-9]|TrackingId$|(?:Mmsi|Norad|Icao|Callsign)$/;
-
-/**
  * Drop every camera-tracking key from one shot's layer params.
  *
  * @param {Object|undefined} params Params as stored on the shot.
@@ -89,46 +58,6 @@ export function stripSceneTrackingParams(params) {
     kept[key] = value;
   }
   return Object.keys(kept).length ? kept : undefined;
-}
-
-/**
- * Reserved layer id used ONLY to interrogate a Context mode's enable guard.
- *
- * The probe asks "would this mode refuse a layer it has no opinion about?" —
- * so it must name a layer that can never exist. The double-underscore form is
- * outside the kebab-case convention every real layer id follows, and
- * scenePolicy.test.mjs asserts no registered layer claims it, so the reservation
- * is enforced rather than assumed.
- * @constant {string}
- */
-export const SCENE_EXCLUSIVITY_PROBE_LAYER_ID = '__scene-exclusivity-probe__';
-
-/**
- * Whether an active Context mode must be exited before a shot's layers can be
- * applied.
- *
- * Space Missions is the shipped case: it isolates replay data, so its guard
- * (contextLayerEnableBlockReason) refuses every enable outside its own bundle.
- * A recipe declaring only flights/satellites/earthquakes/traffic would have
- * those enables refused outright — and Orbital Watch, whose satellites the
- * guard does permit, would still play over the mode's rocket-launches replay
- * it never declared. Either way the shot is not the composition it describes.
- *
- * The verdict is read off the guard itself rather than a mode name: a mode
- * that refuses an arbitrary unrelated layer is by definition isolating, so a
- * future isolating mode is covered the day its branch is added to the policy.
- *
- * @param {string|null} contextMode Active (or entering) Context mode.
- * @returns {boolean} Whether playback must leave the mode first.
- */
-export function sceneRequiresContextModeExit(contextMode) {
-  if (!contextMode) return false;
-  return (
-    contextLayerEnableBlockReason({
-      contextMode,
-      change: { layerId: SCENE_EXCLUSIVITY_PROBE_LAYER_ID, enabled: true },
-    }) !== null
-  );
 }
 
 /**

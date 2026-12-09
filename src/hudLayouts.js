@@ -1,19 +1,22 @@
-import { applyCyberSonarThemePhase } from './cyberSonar.js';
-import { syncRadioPanelPlacement } from './ui/radioPanelPlacement.js';
-import { HUD_LAYOUTS } from './hudLayoutPolicy.js';
-export { HUD_LAYOUTS } from './hudLayoutPolicy.js';
+import {
+  HUD_LAYOUTS,
+  HUD_STYLES,
+  LEGACY_SONAR_HUD_LAYOUTS,
+} from './hudLayoutPolicy.js';
+export {
+  HUD_LAYOUTS,
+  HUD_STYLES,
+  LEGACY_SONAR_HUD_LAYOUTS,
+} from './hudLayoutPolicy.js';
 
-/** Canonical HUD layouts shared by the UI, voice schema and HUD renderer. */
+/** Canonical HUD layouts and styles shared by the UI, voice schema and HUD renderer. */
 
 export const DEFAULT_HUD_LAYOUT = 'tactical';
-
-/** Visual treatment applied only when an operator explicitly enters Cyber. */
-export const CYBER_VISUAL_DEFAULTS = Object.freeze({
-  style: 'thermal',
-  ironbow: 0.42,
-});
+export const DEFAULT_HUD_STYLE = 'dual-reg';
+export const HUD_STYLE_STORAGE_KEY = 'gev-hud-style';
 
 const HUD_LAYOUT_SET = new Set(HUD_LAYOUTS);
+const HUD_STYLE_SET = new Set(HUD_STYLES);
 
 /** @param {unknown} value */
 export function isHudLayout(value) {
@@ -26,39 +29,53 @@ export function normalizeHudLayout(value) {
   return isHudLayout(normalized) ? normalized : DEFAULT_HUD_LAYOUT;
 }
 
-/**
- * Resolve the opt-in visual defaults for an explicit layout transition.
- * Restores and repeated Cyber selections return null so they never overwrite
- * a shared link or a user's subsequent FLIR tuning.
- */
-export function cyberVisualDefaultsForHudTransition(
-  previousLayout,
-  nextLayout,
-  { explicit = false } = {},
-) {
-  if (!explicit) return null;
-  if (normalizeHudLayout(previousLayout) === 'cyber') return null;
-  if (normalizeHudLayout(nextLayout) !== 'cyber') return null;
-  return CYBER_VISUAL_DEFAULTS;
+/** @param {unknown} value */
+export function isHudStyle(value) {
+  return HUD_STYLE_SET.has(String(value ?? '').toLowerCase());
+}
+
+/** @param {unknown} value */
+export function normalizeHudStyle(value) {
+  const normalized = String(value ?? '').toLowerCase();
+  return isHudStyle(normalized) ? normalized : DEFAULT_HUD_STYLE;
 }
 
 /**
- * Keep the global shell skin derived from the selected HUD layout. The data
- * attribute lives on <html> so theme tokens are available to every UI surface.
- * @param {HTMLElement|{dataset?: Record<string, string>}|null|undefined} root
- * @param {unknown} layout
- * @returns {'cyber'|null}
+ * Read the persisted HUD style preference, falling back to {@link DEFAULT_HUD_STYLE}.
+ * @param {Storage|null} [storage]
+ * @returns {string}
  */
-export function applyHudUiTheme(root, layout) {
-  if (!root?.dataset) return null;
-  if (normalizeHudLayout(layout) === 'cyber') {
-    root.dataset.uiTheme = 'cyber';
-    applyCyberSonarThemePhase(root, true);
-    syncRadioPanelPlacement(root.ownerDocument);
-    return 'cyber';
+export function readSavedHudStyle(storage) {
+  try {
+    const store = storage ?? globalThis.localStorage;
+    const saved = store?.getItem?.(HUD_STYLE_STORAGE_KEY);
+    return saved ? normalizeHudStyle(saved) : DEFAULT_HUD_STYLE;
+  } catch {
+    return DEFAULT_HUD_STYLE;
   }
-  delete root.dataset.uiTheme;
-  applyCyberSonarThemePhase(root, false);
-  syncRadioPanelPlacement(root.ownerDocument);
-  return null;
+}
+
+/**
+ * Persist the HUD style preference.
+ * @param {unknown} value
+ * @param {Storage|null} [storage]
+ * @returns {string} The normalized style written.
+ */
+export function saveHudStyle(value, storage) {
+  const normalized = normalizeHudStyle(value);
+  try {
+    const store = storage ?? globalThis.localStorage;
+    store?.setItem?.(HUD_STYLE_STORAGE_KEY, normalized);
+  } catch {
+    /* unavailable storage */
+  }
+  return normalized;
+}
+
+/**
+ * Whether a layout name is a removed layout that now means "Sonar on".
+ * @param {unknown} value
+ */
+export function isLegacySonarHudLayout(value) {
+  return LEGACY_SONAR_HUD_LAYOUTS.includes(String(value ?? '').toLowerCase());
 }

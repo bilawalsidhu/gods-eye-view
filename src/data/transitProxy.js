@@ -18,7 +18,12 @@ import {
   GTFS_INCREMENTALITY_FULL_DATASET,
   decodeVehiclePositions,
 } from './gtfsRealtime.js';
-import { getTransitFeed } from './transitFeeds.js';
+import { getTransitFeed, transitKeepsVehicle } from './transitFeeds.js';
+export {
+  TRANSIT_POSITION_SOURCES,
+  transitModeFor,
+  transitRouteType,
+} from './transitFeeds.js';
 
 /** Fresh window: a snapshot younger than this is served without refetching. */
 export const TRANSIT_PROXY_TTL_MS = 15_000;
@@ -36,9 +41,7 @@ export const TRANSIT_MAX_REDIRECTS = 3;
  * so treating the whole 3xx range as a redirect turns every healthy unchanged
  * feed into a failure and walks it up the backoff ladder.
  */
-export const TRANSIT_REDIRECT_STATUSES = Object.freeze([
-  301, 302, 303, 307, 308,
-]);
+const TRANSIT_REDIRECT_STATUSES = Object.freeze([301, 302, 303, 307, 308]);
 
 /**
  * Whether an upstream status is a redirect this proxy should follow.
@@ -233,11 +236,16 @@ export function repairVehicleTimestamps(vehicles, headerTimestamp, fetchedAtS) {
  * not implemented, so the honest answer is to decline the feed, not to render
  * a wrong one.
  *
+ * A feed with a `keepVehicle` filter (src/data/transitFeeds.js) keeps only the
+ * vehicles it accepts, here, before the snapshot is cached, served, retained
+ * or counted.
+ *
  * @param {object} feed Registry entry.
  * @param {Uint8Array|ArrayBuffer} bytes Raw GTFS-RT FeedMessage.
  * @param {number} [now=Date.now()] Fetch time (ms epoch).
  * @returns {{ feedId: string, name: string, fetchedAt: number, feedTimestamp: number|null,
- *   version: string|null, entityCount: number, truncated: boolean, count: number, vehicles: object[] }}
+ *   version: string|null, entityCount: number, truncated: boolean, count: number,
+ *   vehicles: object[] }}
  */
 export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
   const decoded = decodeVehiclePositions(bytes);
@@ -247,6 +255,9 @@ export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
       'differential',
     );
   }
+  const vehicles = decoded.vehicles.filter((v) =>
+    transitKeepsVehicle(feed, v.routeId, v.id, v.tripId),
+  );
   return {
     feedId: feed.id,
     name: feed.name,
@@ -255,9 +266,13 @@ export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
     version: decoded.version,
     entityCount: decoded.entityCount,
     truncated: decoded.truncated,
-    count: decoded.vehicles.length,
+    count: vehicles.length,
     vehicles: repairVehicleTimestamps(
-      decoded.vehicles,
+      feed.speedUnit === 'km/h'
+        ? vehicles.map((v) =>
+            v.speedMps === null ? v : { ...v, speedMps: v.speedMps / 3.6 },
+          )
+        : vehicles,
       decoded.timestamp,
       Math.floor(now / 1000),
     ),
@@ -265,16 +280,31 @@ export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
 }
 
 /**
+ * Fresh window for one feed's cached snapshot: the shared TTL, stretched by a
+ * registry `refreshMs` for upstreams that rate-limit below one request per
+ * TTL (data.gov.my allows 4 a minute). Never shorter than the shared TTL.
+ * @param {{ refreshMs?: number }|null|undefined} feed Registry entry.
+ * @returns {number}
+ */
+export function transitFeedTtlMs(feed) {
+  const refresh = feed?.refreshMs;
+  return Number.isFinite(refresh) && refresh > TRANSIT_PROXY_TTL_MS
+    ? refresh
+    : TRANSIT_PROXY_TTL_MS;
+}
+
+/**
  * Classify a cache entry for the request policy.
  * @param {{ at: number }|null|undefined} entry Cached snapshot (`at` = fetch ms).
  * @param {number} now
+ * @param {number} [ttlMs] Fresh window; `transitFeedTtlMs(feed)` for a feed.
  * @returns {'none'|'fresh'|'stale'|'expired'}
  */
-export function transitCacheState(entry, now) {
+export function transitCacheState(entry, now, ttlMs = TRANSIT_PROXY_TTL_MS) {
   if (!entry || !Number.isFinite(entry.at)) return 'none';
   const age = now - entry.at;
   if (age < 0) return 'fresh';
-  if (age < TRANSIT_PROXY_TTL_MS) return 'fresh';
+  if (age < ttlMs) return 'fresh';
   if (age < TRANSIT_PROXY_STALE_MAX_MS) return 'stale';
   return 'expired';
 }

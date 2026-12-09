@@ -1,0 +1,414 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  drawMarkSummary,
+  DRAW_COLORS,
+  DRAW_COLOR_CSS,
+  drawMarkActions,
+  drawMarkActionsFor,
+  drawMarkFallbackName,
+  drawMarkGeometry,
+  presentDrawMarks,
+} from './drawMarks.js';
+import { inLocale } from '../testSupport/inLocale.mjs';
+
+test('an unnamed shape is called by its kind; its size is on its own line', () => {
+  assert.equal(drawMarkFallbackName({ type: 'area' }), 'Area');
+  assert.equal(drawMarkFallbackName({ type: 'pin' }), 'Pin');
+  assert.equal(
+    drawMarkFallbackName({ type: 'route', label: '300 m', distanceM: 300 }),
+    'Line',
+  );
+});
+
+test('a row measures its shape: a line its length, a drawn area its size and perimeter', () => {
+  const [line, area, voiceArea, pin] = presentDrawMarks([
+    { id: 'l', type: 'route', manual: true, label: '950 m', distanceM: 948 },
+    {
+      id: 'a',
+      type: 'area',
+      manual: true,
+      origin: 'drawn',
+      name: 'Depot',
+      label: 'Depot — 26.8 ha',
+      areaM2: 268_000,
+      perimeterM: 2081,
+    },
+    { id: 'v', type: 'area', manual: true, origin: 'area', label: 'Region' },
+    { id: 'p', type: 'pin', manual: true },
+  ]);
+  assert.equal(line.measure, '950\u00a0m');
+  assert.equal(area.measure, '26.8\u00a0ha · perimeter 2.1\u00a0km');
+  assert.equal(voiceArea.measure, '');
+  assert.equal(pin.measure, '');
+});
+
+test('a short line or perimeter reads in whole metres, never 0 m', () => {
+  const [line, area] = presentDrawMarks([
+    { id: 'l', type: 'route', manual: true, distanceM: 3.2 },
+    {
+      id: 'a',
+      type: 'area',
+      manual: true,
+      origin: 'drawn',
+      areaM2: 1.2,
+      perimeterM: 4.4,
+    },
+  ]);
+  assert.equal(line.measure, '3\u00a0m');
+  assert.equal(area.measure, '1\u00a0m² · perimeter 4\u00a0m');
+});
+
+test('a row reads its numbers and units in the page language', () => {
+  const mark = {
+    id: 'a',
+    type: 'area',
+    manual: true,
+    origin: 'drawn',
+    areaM2: 268_000,
+    perimeterM: 2081,
+  };
+  const de = inLocale('de', () => presentDrawMarks([mark])[0].measure);
+  assert.equal(de, '26,8\u00a0ha · Umfang 2,1\u00a0km');
+  const ru = inLocale('ru', () => presentDrawMarks([mark])[0].measure);
+  assert.match(ru, /^26,8\u00a0га .* 2,1\u00a0км$/u);
+});
+
+test('rows list only hand-drawn marks, in board order, with their words', () => {
+  const rows = presentDrawMarks([
+    {
+      id: 'a1',
+      type: 'route',
+      manual: true,
+      name: null,
+      label: '950 m',
+      distanceM: 948,
+      color: 'amber',
+    },
+    { id: 'a2', type: 'area', manual: false, label: 'Texas', color: 'primary' },
+    {
+      id: 'a3',
+      type: 'pin',
+      manual: true,
+      name: 'Camp',
+      color: 'teal',
+      hidden: true,
+    },
+  ]);
+  assert.deepEqual(
+    rows.map(({ id, name, placeholder, color, hidden }) => ({
+      id,
+      name,
+      placeholder,
+      color,
+      hidden,
+    })),
+    [
+      {
+        id: 'a1',
+        name: '',
+        placeholder: 'Line',
+        color: 'amber',
+        hidden: false,
+      },
+      {
+        id: 'a3',
+        name: 'Camp',
+        placeholder: 'Pin',
+        color: 'primary',
+        hidden: true,
+      },
+    ],
+  );
+  assert.equal(rows[0].labels.toggle, 'Hide Line');
+  assert.equal(rows[1].labels.toggle, 'Show Camp');
+  assert.equal(rows[1].labels.fly, 'Fly to Camp');
+  assert.equal(rows[1].labels.colors, 'Colour of Camp');
+  assert.equal(rows[0].title, 'Line');
+  assert.equal(rows[1].title, 'Camp');
+  assert.equal(rows[0].labels.details, 'Details of Line');
+  assert.equal(rows[1].summary, null, 'a pin has no figures');
+});
+
+test("a drawn shape's summary: kind, points, its box with centre, width and height, and its size", () => {
+  const area = drawMarkSummary({
+    id: 'a1',
+    type: 'area',
+    manual: true,
+    ring: [
+      [30, 50],
+      [30.02, 50],
+      [30.02, 50.01],
+      [30, 50.01],
+    ],
+    areaM2: 1_590_000,
+    perimeterM: 5_100,
+  });
+  assert.equal(area.kind, 'area');
+  assert.equal(area.points, 4, 'the ring’s closing point is not counted');
+  assert.deepEqual(area.extent, {
+    west: 30,
+    south: 50,
+    east: 30.02,
+    north: 50.01,
+  });
+  assert.ok(
+    Math.abs(area.centre.lat - 50.005) < 1e-9 &&
+      Math.abs(area.centre.lon - 30.01) < 1e-9,
+  );
+  assert.ok(Math.abs(area.widthM - 1430) < 10, `width ${area.widthM}`);
+  assert.ok(Math.abs(area.heightM - 1112) < 5, `height ${area.heightM}`);
+  assert.equal(area.areaM2, 1_590_000);
+  assert.equal(area.perimeterM, 5_100);
+  assert.equal(area.lengthM, null);
+  const line = drawMarkSummary({
+    id: 'l1',
+    type: 'route',
+    manual: true,
+    path: [
+      [10, 0],
+      [10, 1],
+      [11, 1],
+    ],
+    distanceM: 222_000,
+  });
+  assert.equal(line.kind, 'line');
+  assert.equal(line.points, 3);
+  assert.equal(line.lengthM, 222_000);
+  assert.equal(line.areaM2, null);
+  assert.equal(drawMarkSummary({ id: 'p', type: 'pin', manual: true }), null);
+  assert.equal(
+    drawMarkSummary({
+      id: 'x',
+      type: 'area',
+      manual: true,
+      ring: [
+        [179, 0],
+        [-179, 0],
+        [-179, 1],
+      ],
+    }),
+    null,
+    'a shape across the antimeridian has no summary',
+  );
+});
+
+test('every colour has its swatch', () => {
+  assert.deepEqual(Object.keys(DRAW_COLOR_CSS), [...DRAW_COLORS]);
+});
+
+test("a drawn shape's geometry is GeoJSON in [lon, lat]: a closed area, a line, no pin", () => {
+  assert.deepEqual(
+    drawMarkGeometry({
+      type: 'area',
+      ring: [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 0],
+      ],
+    }),
+    {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+    },
+  );
+  assert.deepEqual(
+    drawMarkGeometry({
+      type: 'area',
+      ring: [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+      ],
+    }).coordinates[0].at(-1),
+    [0, 0],
+    'an open ring is closed',
+  );
+  assert.equal(
+    drawMarkGeometry({
+      type: 'area',
+      ring: [
+        [0, 0],
+        [1, 0],
+      ],
+    }),
+    null,
+  );
+  assert.deepEqual(
+    drawMarkGeometry({
+      type: 'route',
+      path: [
+        { lon: 1, lat: 2, height: 9 },
+        { lon: 3, lat: 4, height: 0 },
+      ],
+    }),
+    {
+      type: 'LineString',
+      coordinates: [
+        [1, 2],
+        [3, 4],
+      ],
+    },
+  );
+  assert.equal(
+    drawMarkGeometry({ type: 'pin', longitude: 1, latitude: 2 }),
+    null,
+  );
+  const square = (x) => [
+    [x, 0],
+    [x + 1, 0],
+    [x + 1, 1],
+    [x, 0],
+  ];
+  assert.deepEqual(
+    drawMarkGeometry({
+      type: 'area',
+      ring: square(0),
+      polygons: [[square(0)], [square(5)]],
+    }),
+    { type: 'MultiPolygon', coordinates: [[square(0)], [square(5)]] },
+    'an area handle with several parts keeps them all',
+  );
+  assert.equal(
+    drawMarkGeometry({
+      type: 'area',
+      polygons: [
+        [
+          square(0),
+          [
+            [0.2, 0.2],
+            [0.3, 0.2],
+          ],
+        ],
+      ],
+    }),
+    null,
+    'a hole that cannot be given whole is never dropped silently',
+  );
+});
+
+test('longitudes are wrapped into range, and a shape across the antimeridian has no geometry', () => {
+  assert.deepEqual(
+    drawMarkGeometry({
+      type: 'route',
+      path: [
+        [370, 1],
+        [371, 1],
+      ],
+    }).coordinates,
+    [
+      [10, 1],
+      [11, 1],
+    ],
+  );
+  assert.deepEqual(
+    drawMarkGeometry({
+      type: 'area',
+      ring: [
+        [180, 0],
+        [179, 0],
+        [179, 1],
+      ],
+    }).coordinates[0][0],
+    [180, 0],
+    'the antimeridian itself stays put',
+  );
+  assert.equal(
+    drawMarkGeometry({
+      type: 'area',
+      ring: [
+        [179.9, 0],
+        [-179.9, 0],
+        [-179.9, 1],
+      ],
+    }),
+    null,
+  );
+  assert.equal(
+    drawMarkGeometry({
+      type: 'route',
+      path: [
+        [179.5, 0],
+        [180.5, 0],
+      ],
+    }),
+    null,
+  );
+  assert.equal(
+    drawMarkGeometry({
+      type: 'route',
+      path: [
+        [0, 91],
+        [1, 0],
+      ],
+    }),
+    null,
+  );
+});
+
+test('row actions are checked once: malformed ones and repeated ids are dropped', () => {
+  const run = () => {};
+  const label = () => 'x';
+  const actions = drawMarkActions([
+    { id: 'Bad Id', icon: 'a', label, run, shapes: ['area'] },
+    { id: 'tag', icon: 'a', label: 'not a function', run, shapes: ['area'] },
+    {
+      id: 'tag',
+      icon: 'sell',
+      label,
+      run,
+      shapes: ['area', 'line', 'pin'],
+    },
+    { id: 'tag', icon: 'other', label, run, shapes: ['area'] },
+    null,
+  ]);
+  assert.deepEqual(
+    actions.map(({ id, icon, shapes }) => ({ id, icon, shapes: [...shapes] })),
+    [{ id: 'tag', icon: 'sell', shapes: ['area', 'line'] }],
+  );
+  assert.deepEqual(drawMarkActions('nope'), []);
+  const area = {
+    type: 'area',
+    ring: [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+    ],
+  };
+  const offer = drawMarkActionsFor(area, actions);
+  assert.equal(offer.shape, 'area');
+  assert.deepEqual(
+    offer.actions.map((a) => a.id),
+    ['tag'],
+  );
+  const refusing = drawMarkActions([
+    {
+      id: 'measure',
+      icon: 'a',
+      label,
+      run,
+      shapes: ['area'],
+      accepts: () => {
+        throw new Error('no');
+      },
+    },
+  ]);
+  assert.deepEqual(
+    drawMarkActionsFor(area, refusing).actions,
+    [],
+    'an accepts that throws offers nothing',
+  );
+  assert.deepEqual(
+    presentDrawMarks([{ id: 'p', type: 'pin', manual: true }], actions)[0]
+      .actions,
+    [],
+  );
+});

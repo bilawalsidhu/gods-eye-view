@@ -1,10 +1,19 @@
+import * as Cesium from 'cesium';
+import '../testSupport/registerDom.mjs';
 import test from 'node:test';
+import { nextTick } from 'vue';
 import assert from 'node:assert/strict';
+import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { readFileSync } from 'node:fs';
 import { createRecentImageryPanel } from './recentImagery.js';
+import { layerGuide, startGuide } from './omnibarGuide.js';
+import { nonCrossingBoxes } from '../layers/recentImagery/model.js';
+import { resetListCardMemory } from './kit/ContextListCard.vue';
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
 import {
   BOX,
+  FIJI_BOX,
+  candidate,
   fakeCatalog,
   fakeController,
   fakeRenderer,
@@ -13,213 +22,104 @@ import {
   response,
   settle,
 } from '../layers/recentImagery/testDoubles.mjs';
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
+import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
+import { t as translate } from '../i18n/index.js';
+import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
+import { escapeRegExp } from './omnibarRows.js';
 
 const S18 = 'S30:2026-09-18';
 const L16 = 'L30:2026-09-16';
 const V21 = 'VIIRS:2026-09-21';
 
-// ---- a small DOM double ------------------------------------------------------
-class FakeClassList {
-  constructor(node) {
-    this.node = node;
-  }
-  get names() {
-    return new Set(
-      String(this.node.className || '')
-        .split(/\s+/)
-        .filter(Boolean),
-    );
-  }
-  contains(name) {
-    return this.names.has(name);
-  }
-  toggle(name, force) {
-    const names = this.names;
-    const on = force === undefined ? !names.has(name) : Boolean(force);
-    if (on) names.add(name);
-    else names.delete(name);
-    this.node.className = [...names].join(' ');
-    return on;
-  }
-  add(...list) {
-    for (const name of list) this.toggle(name, true);
-  }
-  remove(...list) {
-    for (const name of list) this.toggle(name, false);
-  }
-}
+// The walk names the Recent Imagery buttons by the buttons' own labels.
+const USE_VIEW = translate(RI_BUTTON_LABELS.useView);
+const ZOOM_IN = translate(RI_BUTTON_LABELS.zoomIn);
+/** A pattern from a template whose ${} parts match literally. */
+const said = (strings, ...parts) =>
+  new RegExp(String.raw(strings, ...parts.map(escapeRegExp)));
 
-function matches(node, selector) {
-  if (selector.startsWith('.'))
-    return node.classList.contains(selector.slice(1));
-  if (selector.startsWith('#')) return node.id === selector.slice(1);
-  const attr = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(selector);
-  if (!attr) return false;
-  const key = attr[1].startsWith('data-')
-    ? attr[1].slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())
-    : null;
-  const value = key ? node.dataset[key] : node.getAttribute(attr[1]);
-  return attr[2] === undefined ? value != null : value === attr[2];
-}
-
-class FakeElement {
-  constructor(tagName, ownerDocument) {
-    this.tagName = String(tagName).toUpperCase();
-    this.ownerDocument = ownerDocument;
-    this.children = [];
-    this.parentNode = null;
-    this.className = '';
-    this.dataset = {};
-    this.style = {};
-    this.attributes = new Map();
-    this.listeners = new Map();
-    this.hidden = false;
-    this.disabled = false;
-    this.id = '';
-    this.title = '';
-    this._text = '';
-    this.scrollTop = 0;
-    this.scrollLeft = 0;
-    this.focused = 0;
-    this.blurred = 0;
-  }
-  get classList() {
-    return new FakeClassList(this);
-  }
-  get textContent() {
-    return this.children.length
-      ? this.children.map((child) => child.textContent).join('')
-      : this._text;
-  }
-  set textContent(value) {
-    for (const child of this.children) child.parentNode = null;
-    this.children = [];
-    this._text = String(value);
-  }
-  setAttribute(name, value) {
-    this.attributes.set(name, String(value));
-  }
-  getAttribute(name) {
-    return this.attributes.get(name) ?? null;
-  }
-  removeAttribute(name) {
-    this.attributes.delete(name);
-  }
-  appendChild(child) {
-    return this.insertBefore(child, null);
-  }
-  insertBefore(child, reference) {
-    child.parentNode?.removeChild(child);
-    const index = reference ? this.children.indexOf(reference) : -1;
-    if (index < 0) this.children.push(child);
-    else this.children.splice(index, 0, child);
-    child.parentNode = this;
-    return child;
-  }
-  append(...children) {
-    for (const child of children) this.appendChild(child);
-  }
-  removeChild(child) {
-    this.children.splice(this.children.indexOf(child), 1);
-    child.parentNode = null;
-  }
-  remove() {
-    this.parentNode?.removeChild(this);
-  }
-  addEventListener(type, handler) {
-    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
-    this.listeners.get(type).add(handler);
-  }
-  removeEventListener(type, handler) {
-    this.listeners.get(type)?.delete(handler);
-  }
-  /** Bubble an event from this node to the root. */
-  dispatch(type, init = {}) {
-    const event = {
-      type,
-      target: this,
-      defaultPrevented: false,
-      preventDefault() {
-        this.defaultPrevented = true;
-      },
-      ...init,
-    };
-    for (let node = this; node; node = node.parentNode)
-      for (const handler of [...(node.listeners.get(type) || [])])
-        handler(event);
-    return event;
-  }
-  click() {
-    if (!this.disabled) this.dispatch('click');
-  }
-  matches(selector) {
-    return matches(this, selector);
-  }
-  closest(selector) {
-    for (let node = this; node; node = node.parentNode)
-      if (matches(node, selector)) return node;
-    return null;
-  }
-  querySelector(selector) {
-    return this.find((node) => matches(node, selector));
-  }
-  find(predicate) {
-    for (const child of this.children) {
-      if (predicate(child)) return child;
-      const inner = child.find(predicate);
-      if (inner) return inner;
-    }
-    return null;
-  }
-  findAll(predicate, out = []) {
-    for (const child of this.children) {
-      if (predicate(child)) out.push(child);
-      child.findAll(predicate, out);
-    }
-    return out;
-  }
-  focus(options) {
-    this.focused += 1;
-    this.focusOptions = options;
-  }
-  blur() {
-    this.blurred += 1;
-  }
+// ---- the test document ------------------------------------------------------
+// The readout renders its cards with Vue, so it runs in a real document. These
+// test-only conveniences count focus, blur and listeners per element.
+const elementProto = globalThis.HTMLElement.prototype;
+const { focus: nativeFocus, blur: nativeBlur } = elementProto;
+elementProto.focus = function (options) {
+  this.focused = (this.focused || 0) + 1;
+  this.focusOptions = options;
+  return nativeFocus.call(this, options);
+};
+elementProto.blur = function () {
+  this.blurred = (this.blurred || 0) + 1;
+  return nativeBlur.call(this);
+};
+const listeners = new WeakMap();
+const { addEventListener: nativeAdd, removeEventListener: nativeRemove } =
+  globalThis.Element.prototype;
+globalThis.Element.prototype.addEventListener = function (
+  type,
+  handler,
+  ...rest
+) {
+  if (!listeners.has(this)) listeners.set(this, new Map());
+  const byType = listeners.get(this);
+  if (!byType.has(type)) byType.set(type, new Set());
+  byType.get(type).add(handler);
+  return nativeAdd.call(this, type, handler, ...rest);
+};
+globalThis.Element.prototype.removeEventListener = function (
+  type,
+  handler,
+  ...rest
+) {
+  listeners.get(this)?.get(type)?.delete(handler);
+  return nativeRemove.call(this, type, handler, ...rest);
+};
+Object.assign(globalThis.Element.prototype, {
   listenerCount() {
-    return [...this.listeners.values()].reduce((n, set) => n + set.size, 0);
-  }
-}
+    return [...(listeners.get(this)?.values() ?? [])].reduce(
+      (n, set) => n + set.size,
+      0,
+    );
+  },
+  /** The first descendant matching `predicate`, in document order. */
+  find(predicate) {
+    return [...this.querySelectorAll('*')].find(predicate) ?? null;
+  },
+  findAll(predicate) {
+    return [...this.querySelectorAll('*')].filter(predicate);
+  },
+  /** Bubble an event of `type` carrying `init`'s fields; returns the event. */
+  dispatch(type, init = {}) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    for (const [key, value] of Object.entries(init))
+      Object.defineProperty(event, key, { value });
+    this.dispatchEvent(event);
+    return event;
+  },
+});
 
-/** The static rail panel skeleton from templates/context.html. */
+/** The list's skeleton from views/ContextView.vue: a body in Context's list. */
 function fakeDocument() {
-  const document = {
-    documentElement: { clientWidth: 1200 },
-    createElement: (tag) => new FakeElement(tag, document),
-    getElementById: (id) => document.body.find((node) => node.id === id),
-  };
-  document.body = new FakeElement('body', document);
-  const panel = document.createElement('div');
-  panel.id = 'recent-imagery-panel';
-  panel.className = 'panel-collapsible collapsed';
-  panel.hidden = true;
-  const count = document.createElement('span');
-  count.id = 'recent-imagery-panel-count';
-  const collapse = document.createElement('button');
-  collapse.dataset.collapseTarget = 'recent-imagery-panel';
-  collapse.clicked = 0;
-  collapse.click = () => {
-    collapse.clicked += 1;
-    panel.classList.toggle('collapsed');
-  };
+  document.body.textContent = '';
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    value: 1200,
+  });
+  const list = document.createElement('div');
+  list.id = 'context-list-recent-imagery';
   const body = document.createElement('div');
   body.id = 'recent-imagery-panel-body';
-  panel.append(count, collapse, body);
-  document.body.appendChild(panel);
-  return { document, panel, count, collapse, body };
+  list.append(body);
+  document.body.appendChild(list);
+  // Whether the list's tab shows, and its count, as the readout reports it.
+  const reports = [];
+  const presence = () => reports.at(-1);
+  return { document, list, body, reports, presence };
 }
 
 // ---- the real layer, with fakes for everything it injects ------------------
-function fixture({ fetchImpl, controller = fakeController() } = {}) {
+function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
   const dom = fakeDocument();
   const renderer = fakeRenderer();
   const thumbnails = fakeThumbnails();
@@ -234,12 +134,18 @@ function fixture({ fetchImpl, controller = fakeController() } = {}) {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
+  layer.setParams({ detail: '30m' });
   layer.setSources({ viirs: true });
   const viewer = {
     camera: {},
     scene: { canvas: { clientWidth: 1000 }, requestRender() {} },
   };
-  layer.init(viewer);
+  const globe = fakeGlobePort();
+  bindFakeCesiumCamera(viewer, { globe });
+  // The layer panel updates the readout on the frame after the layer
+  // invalidates it; here it updates at once.
+  let readout = null;
+  layer.init(viewer, { panel: { invalidate: () => readout?.update() } });
   layer.attachMapStackController(controller);
   let active = false;
   const tool = {
@@ -259,8 +165,9 @@ function fixture({ fetchImpl, controller = fakeController() } = {}) {
   const splits = [];
   const fetches = [];
   const urls = { created: [], revoked: [] };
-  const readout = createRecentImageryPanel({
+  readout = createRecentImageryPanel({
     container: dom.body,
+    onPresence: (state) => dom.reports.push(state),
     layer,
     viewer,
     tool,
@@ -293,19 +200,33 @@ function fixture({ fetchImpl, controller = fakeController() } = {}) {
     },
     revokeObjectUrl: (url) => urls.revoked.push(url),
   });
+  t.after(() => {
+    readout.destroy();
+    layer.destroy();
+    dom.list.remove();
+    resetListCardMemory();
+  });
   const root = readout.root;
   const byId = (id) => root.find((node) => node.id === id);
   const byAction = (id) => root.find((node) => node.dataset.actionId === id);
   const cards = () =>
     root.findAll((node) => node.classList.contains('ri-card'));
   const card = (key) => cards().find((node) => node.dataset.key === key);
+  /** Click a day's tile: outside A / B it shows that day. */
+  const open = (key) =>
+    card(key)
+      .find((node) => node.classList.contains('ri-card-open'))
+      .click();
   const chip = (key, slot) =>
     card(key).find((node) => node.dataset.slot === slot);
   const part = (node, name) =>
     node.find((child) => child.classList.contains(name));
-  const strip = byId('ri-strip');
+  const strip = root.find((node) => node.classList.contains('ri-strip'));
+  // Keys go where the keyboard is: the focused day's row.
   const key = (name, extra = {}) =>
-    strip.dispatch('keydown', { key: name, ...extra });
+    card(layer.getSnapshot().focus?.key)
+      .find((node) => node.classList.contains('ri-card-open'))
+      .dispatch('keydown', { key: name, ...extra });
   /** Enable, select BOX and land the catalog. */
   const ready = async () => {
     layer.enable();
@@ -321,6 +242,7 @@ function fixture({ fetchImpl, controller = fakeController() } = {}) {
     ...dom,
     layer,
     viewer,
+    globe,
     renderer,
     thumbnails,
     catalog,
@@ -337,6 +259,7 @@ function fixture({ fetchImpl, controller = fakeController() } = {}) {
     cards,
     card,
     chip,
+    open,
     part,
     strip,
     key,
@@ -356,37 +279,24 @@ function part(f, id, name) {
 }
 
 // ---- tests ---------------------------------------------------------------------
-test('the readout mounts in the rail body, hides while the layer is off and opens the panel once on first appearance', async () => {
-  const f = fixture();
-  assert.equal(f.root.parentNode, f.body);
-  assert.equal(f.panel.hidden, true);
-  assert.equal(f.count.textContent, '');
+test('the readout mounts in its list body, and reports its tab only while the layer is on', async (t) => {
+  const f = fixture(t);
+  assertSameNode(f.root.parentNode, f.body);
+  assert.equal(f.presence(), null);
   await f.ready();
-  const panel = f.document.getElementById('recent-imagery-panel');
-  assert.equal(panel.hidden, false);
-  assert.equal(f.collapse.clicked, 1, 'first appearance expands');
-  assert.equal(panel.classList.contains('collapsed'), false);
-  assert.equal(f.count.textContent, '4 DAYS');
-  f.collapse.click();
+  assert.deepEqual(f.presence(), { count: 4 }, 'the days found in the box');
   f.layer.disable();
+  assert.equal(f.presence(), null);
   f.layer.enable();
-  assert.equal(f.collapse.clicked, 2, 'never again: the user collapsed it');
-  f.layer.disable();
-  assert.equal(panel.hidden, true);
-  assert.equal(f.count.textContent, '');
-  // A stored or shared collapse choice wins over the first appearance.
-  const g = fixture();
-  g.document.getElementById(
-    'recent-imagery-panel',
-  ).dataset.collapsedPreference = 'stored';
-  g.layer.enable();
-  assert.equal(g.collapse.clicked, 0);
+  assert.notEqual(f.presence(), null);
 });
 
-test('the body is a fixed stack of seven blocks in a fixed order, each with a fixed height in the stylesheet', () => {
-  const f = fixture();
+test('the body is a fixed stack of seven blocks in a fixed order', (t) => {
+  const f = fixture(t);
   assert.deepEqual(
-    f.root.children.map((node) => node.id || node.className),
+    [...f.root.children].map((node) =>
+      node === f.strip ? 'ri-strip' : node.id || node.className,
+    ),
     [
       'ri-actions',
       'ri-notice',
@@ -397,29 +307,6 @@ test('the body is a fixed stack of seven blocks in a fixed order, each with a fi
       'ri-details',
     ],
   );
-  const css = readFileSync(
-    new URL('./styles/recent-imagery.css', import.meta.url),
-    'utf8',
-  );
-  const rule = (selector) => {
-    const start = css.indexOf(`${selector} {`);
-    assert.ok(start >= 0, selector);
-    return css.slice(start, css.indexOf('}', start));
-  };
-  assert.match(rule('.recent-imagery-readout .ri-actions-row'), /height: 22px/);
-  assert.match(rule('.recent-imagery-readout .ri-line'), /height: 14px/);
-  assert.match(rule('.recent-imagery-readout .ri-strip'), /height: 120px/);
-  assert.match(rule('.recent-imagery-readout .ri-card'), /height: 112px/);
-  assert.match(
-    rule('.recent-imagery-readout .ri-selection'),
-    /grid-template-rows: 26px 20px 20px/,
-  );
-  assert.match(rule('.recent-imagery-readout .ri-slot'), /height: 20px/);
-  assert.match(rule('.recent-imagery-readout .ri-controls'), /height: 22px/);
-  assert.match(
-    rule('.recent-imagery-readout .is-reserved'),
-    /visibility: hidden/,
-  );
 });
 
 /*
@@ -429,8 +316,8 @@ test('the body is a fixed stack of seven blocks in a fixed order, each with a fi
  * height keeps the class the stylesheet fixes it by). The live gate
  * `scripts/qa-recent-imagery.mjs` measures the real rectangles.
  */
-test('no control changes place in the tree, no block is hidden and every fixed-height block keeps its height class across every state (DOM-structure guard)', async () => {
-  const f = fixture();
+test('no control changes place in the tree, no block is hidden and every fixed-height block keeps its height class across every state (DOM-structure guard)', async (t) => {
+  const f = fixture(t);
   const cssRule = (file, selector) => {
     const css = readFileSync(new URL(file, import.meta.url), 'utf8');
     const start = css.indexOf(`${selector} {`);
@@ -475,12 +362,6 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
         readout('.ri-zoom-in'),
         /height: 14px/,
       ],
-      'ri-strip': [
-        f.byId('ri-strip'),
-        'ri-strip',
-        readout('.ri-strip'),
-        /height: 120px/,
-      ],
       'ri-hint': [
         f.byId('ri-hint'),
         'ri-line',
@@ -520,7 +401,7 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
         /height: 22px/,
       ],
       'details header': [
-        f.root.children.at(-1) === f.byId('ri-details')
+        [...f.root.children].at(-1) === f.byId('ri-details')
           ? header?.find((node) => node.classList.contains('rail-card-title'))
           : null,
         'rail-card-nowrap',
@@ -582,7 +463,7 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
       const path = [];
       for (let at = node; at && at !== f.root; at = at.parentNode) {
         assert.equal(at.hidden, false, `${name} is never hidden`);
-        path.unshift(`${at.tagName}${at.parentNode.children.indexOf(at)}`);
+        path.unshift(`${at.tagName}${[...at.parentNode.children].indexOf(at)}`);
       }
       out[name] = path.join('/');
     }
@@ -638,8 +519,8 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
   assert.equal(states.length, 12);
 });
 
-test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the chips follow the mode without moving', async () => {
-  const f = fixture();
+test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the chips follow the mode without moving', async (t) => {
+  const f = fixture(t);
   await f.ready();
   f.thumbnails.setStatus(S18, 'present');
   f.layer.setVisibleRange(0, 3);
@@ -687,7 +568,10 @@ test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the ch
     true,
     'pinned, not previewed',
   );
-  assert.match(s18.getAttribute('aria-label'), /· shown$/);
+  assert.match(
+    f.part(s18, 'ri-card-open').getAttribute('aria-label'),
+    /· shown$/,
+  );
   // A / B: the same chip slots, relabelled.
   f.root
     .find(
@@ -704,7 +588,7 @@ test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the ch
     ],
     ['A', 'B', false, false],
   );
-  assert.equal(a.parentNode.children.indexOf(a), 0);
+  assert.equal([...a.parentNode.children].indexOf(a), 0);
   assert.equal(b.getAttribute('aria-label'), 'Pin Sep 18 as B');
   // A day is one slot only: B moves it.
   b.click();
@@ -719,8 +603,210 @@ test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the ch
   assert.equal(f.part(f.card(V21), 'ri-card-cloud').textContent, 'no imagery');
 });
 
-test('the selection bar reads the mode, both rows and a preview, with × reserved when empty', async () => {
-  const f = fixture();
+async function startDayStep(t) {
+  const steps = layerGuide(
+    { id: 'recent-imagery', shown: 'Recent Imagery' },
+    () => true,
+    { readAltitude: () => 0 },
+  );
+  const day = steps.at(-1);
+  t.after(startGuide([day], { title: 'Recent Imagery' }));
+  await settle();
+  return {
+    assertWaiting() {
+      assert.match(
+        document.querySelector('.gev-guide-text')?.textContent ?? '',
+        /Pick a day/,
+      );
+      assert.equal(day.done(), false);
+    },
+    waitForEnd() {
+      assert.equal(day.done(), true);
+      return t.waitFor(() => assert.ok(!document.querySelector('.gev-guide')), {
+        timeout: 5000,
+      });
+    },
+  };
+}
+
+test('the day step waits through an existing START HERE preview until another day is picked', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  assert.ok(f.card(S18).classList.contains('preview'));
+  const guide = await startDayStep(t);
+  guide.assertWaiting();
+  f.open(L16);
+  assert.equal(f.snap().pins.a.key, L16);
+  await guide.waitForEnd();
+});
+
+test('a late automatic preview keeps the day step open until the user pins it', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: false });
+  await f.ready();
+  assert.equal(f.snap().preview.key, null);
+  const guide = await startDayStep(t);
+  f.thumbnails.probe(V21, 'present');
+  assert.ok(f.card(V21).classList.contains('preview'));
+  guide.assertWaiting();
+  f.key('s');
+  assert.ok(f.chip(V21, 'a').classList.contains('active'));
+  await guide.waitForEnd();
+});
+
+test('with an existing pin the day step waits for another day to be shown', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.chip(S18, 'a').click();
+  assert.ok(f.chip(S18, 'a').classList.contains('active'));
+  const guide = await startDayStep(t);
+  guide.assertWaiting();
+  f.open(L16);
+  assert.equal(f.snap().pins.a.key, L16);
+  await guide.waitForEnd();
+});
+
+test('with an existing pin, a day clicked while being checked ends the day step once it shows as A', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.chip(S18, 'a').click();
+  const guide = await startDayStep(t);
+  // Not yet known to have imagery: previewed until its check lands.
+  f.open(V21);
+  assert.equal(f.snap().pins.a.key, S18);
+  guide.assertWaiting();
+  f.thumbnails.probe(V21, 'present');
+  assert.equal(f.snap().pins.a.key, V21);
+  await guide.waitForEnd();
+});
+
+test('a day pinned before its check lands keeps the day step open until its image shows', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  const guide = await startDayStep(t);
+  f.chip(V21, 'a').click();
+  assert.equal(f.snap().pins.a.key, V21);
+  assert.equal(f.snap().shown.a, null);
+  guide.assertWaiting();
+  f.thumbnails.probe(V21, 'present');
+  assert.equal(f.snap().shown.a, V21);
+  await guide.waitForEnd();
+});
+
+test('the day step follows an arrow-key pick once its preview arrives', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  const guide = await startDayStep(t);
+  f.key('Home');
+  assert.equal(f.snap().preview.pending, V21);
+  guide.assertWaiting();
+  f.thumbnails.probe(V21, 'present');
+  await guide.waitForEnd();
+});
+
+test('a pending day pick from a previous search cannot finish the day step', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: false });
+  await f.ready();
+  const guide = await startDayStep(t);
+  f.key('ArrowDown');
+  f.key('Home');
+  assert.equal(f.snap().preview.pending, V21);
+  f.layer.setBox({ ...BOX, west: BOX.west - 0.1 });
+  f.catalog.resolveLast();
+  await settle();
+  f.thumbnails.probe(V21, 'present');
+  assert.ok(f.card(V21).classList.contains('preview'));
+  guide.assertWaiting();
+  f.open(V21);
+  await guide.waitForEnd();
+});
+
+const imagerySteps = () =>
+  layerGuide({ id: 'recent-imagery', shown: 'Recent Imagery' }, () => true, {
+    readAltitude: () => 0,
+  });
+
+test('with the first day shown, the day step points at another day’s tile', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.thumbnails.probe(V21, 'present');
+  f.chip(V21, 'a').click();
+  assert.equal(f.cards()[0].dataset.key, V21);
+  assert.ok(f.chip(V21, 'a').classList.contains('active'));
+  const [target] = imagerySteps().at(-1).targets();
+  const key = target.closest('.ri-card').dataset.key;
+  assert.notEqual(key, V21);
+  // Outside A / B the tile shows the day as A.
+  assert.ok(target.matches('.ri-card-open'));
+  assert.equal(f.chip(key, 'a').disabled, false);
+});
+
+test('in A / B with both days pinned, the day step points at a third day', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  for (const key of [V21, S18, L16]) f.thumbnails.probe(key, 'present');
+  f.layer.setMode('ab');
+  f.chip(V21, 'b').click();
+  f.chip(L16, 'a').click();
+  await settle();
+  assert.deepEqual([f.snap().pins.a.key, f.snap().pins.b.key], [L16, V21]);
+  assert.equal(f.cards()[0].dataset.key, V21);
+  const [target] = imagerySteps().at(-1).targets();
+  assert.equal(target.closest('.ri-card').dataset.key, S18);
+  assert.equal(target.dataset.slot, 'a');
+});
+
+test('a search with no day to show gives the walk the list’s reason', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const steps = imagerySteps();
+  const useView = steps.find((step) => said`${USE_VIEW}`.test(step.text()));
+  const readout = document.querySelector('.recent-imagery-readout');
+  assert.equal(readout.dataset.days, undefined, 'not while it searches');
+  f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
+  await settle();
+  assert.equal(readout.dataset.days, '0');
+  assert.match(useView.text(), /No imagery/);
+  // Every day probed empty: the cards go, and the day step says so.
+  f.layer.setSources({ hls: true, viirs: true });
+  f.layer.setBox({ ...BOX, west: BOX.west - 0.1 });
+  f.catalog.resolveLast();
+  await settle();
+  assert.ok(f.cards().length > 0);
+  for (const card of f.cards()) f.thumbnails.probe(card.dataset.key, 'empty');
+  await settle();
+  assert.equal(f.cards().length, 0);
+  assert.equal(readout.dataset.days, '0');
+  assert.match(steps.at(-1).text(), /Every day is empty here/);
+});
+
+test('after Zoom in, a search with no day points the walk back at Use view', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox({ west: 0, south: 0, east: 20, north: 20 });
+  assert.equal(f.byId('ri-zoom-in').disabled, false);
+  const zoomStep = imagerySteps().find((step) =>
+    said`${ZOOM_IN}`.test(step.text()),
+  );
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
+  await settle();
+  assert.equal(f.byId('ri-zoom-in').disabled, true);
+  assert.match(zoomStep.text(), /No imagery/);
+  assert.match(
+    zoomStep.text(),
+    said`Move or zoom the map, then press ${USE_VIEW}`,
+  );
+  assert.doesNotMatch(zoomStep.text(), said`${ZOOM_IN}`);
+  assert.deepEqual(zoomStep.targets(), [f.byAction('use-view')]);
+});
+
+test('the selection bar reads the mode, both rows and a preview, with × reserved when empty', async (t) => {
+  const f = fixture(t);
   await f.ready();
   const modes = f.root.findAll((node) =>
     node.classList.contains('ri-mode-btn'),
@@ -779,11 +865,14 @@ test('the selection bar reads the mode, both rows and a preview, with × reserve
   assert.equal(f.snap().mode, 'image');
 });
 
-test('strip keys: arrows preview after the debounce, S / A / B pin, Enter previews, repeats are ignored', async () => {
-  const f = fixture();
+test('row keys: arrows preview after the debounce and move focus to that row, S / A / B pin, repeats are ignored', async (t) => {
+  const f = fixture(t);
   await f.ready();
-  f.key('ArrowRight');
+  assert.equal(f.strip.getAttribute('aria-keyshortcuts'), 'A S');
+  f.key('ArrowDown');
   assert.equal(f.snap().focus.key, L16);
+  await nextTick();
+  assertSameNode(document.activeElement, f.part(f.card(L16), 'ri-card-open'));
   f.timers.flush();
   assert.equal(f.snap().preview.key, L16);
   f.key('Home');
@@ -801,25 +890,46 @@ test('strip keys: arrows preview after the debounce, S / A / B pin, Enter previe
   f.key('a');
   assert.equal(f.snap().pins.a.key, null, 'A again unpins');
   f.layer.setMode('ab');
+  assert.equal(f.strip.getAttribute('aria-keyshortcuts'), 'A B');
   f.key('a');
   f.key('ArrowLeft');
   f.key('b');
   assert.deepEqual([f.snap().pins.a.key, f.snap().pins.b.key], [L16, S18]);
   f.key('a', { metaKey: true });
   assert.equal(f.snap().pins.a.key, L16, 'modified keys are not ours');
-  f.layer.setAssignment('a', null);
-  f.layer.setAssignment('b', null);
-  f.key('Enter');
-  assert.equal(f.snap().preview.key, S18, 'Enter previews the focused day');
 });
 
-test('clicks: a card previews and focuses the strip, a chip pins, SELECT BOX toggles the tool, USE VIEW and CLEAR drive the layer', async () => {
-  const f = fixture();
+test('a focused day found empty hands focus to the row in its place, and day keys still work there', async (t) => {
+  const f = fixture(t);
   await f.ready();
-  f.card(L16).click();
-  assert.equal(f.snap().preview.key, L16);
-  assert.equal(f.strip.focused, 1);
-  assert.deepEqual(f.strip.focusOptions, { preventScroll: true });
+  f.part(f.card(V21), 'ri-card-open').focus();
+  f.thumbnails.probe(V21, 'empty');
+  await nextTick();
+  await nextTick();
+  const open = document.activeElement;
+  assertSameNode(open, f.part(f.card(S18), 'ri-card-open'));
+  assert.equal(open.tagName, 'BUTTON');
+  f.layer.clearPreview();
+  assert.equal(f.snap().preview.key, null);
+  assert.equal(
+    open.dispatch('keydown', { key: 'Enter' }).defaultPrevented,
+    false,
+  );
+  // happy-dom leaves native Enter activation to the browser.
+  open.click();
+  assert.equal(f.snap().pins.a.key, S18, 'its tile shows the day');
+  const before = f.snap().focus.key;
+  open.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+  );
+  assert.notEqual(f.snap().focus.key, before, 'ArrowDown moves on from it');
+});
+
+test('clicks: a tile shows its day, a chip pins, SELECT BOX toggles the tool, USE VIEW and CLEAR drive the layer', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.open(L16);
+  assert.equal(f.snap().pins.a.key, L16);
   f.chip(S18, 'a').click();
   assert.equal(f.snap().pins.a.key, S18);
   const selectBox = f.byAction('select-box');
@@ -840,8 +950,62 @@ test('clicks: a card previews and focuses the strip, a chip pins, SELECT BOX tog
   assert.equal(f.byAction('clear').disabled, true);
 });
 
-test('Escape clears the preview first, then cancels the box tool, then blurs the strip', async () => {
-  const f = fixture();
+test('with no box the list offers to draw one: the action starts the box tool, and the passes then list newest first with the count', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  const draw = () => f.byId('ri-draw-area');
+  assert.equal(draw().textContent, 'Draw an area to see recent passes ›');
+  assertSameNode(draw().closest('.ri-strip'), f.strip, 'the empty list');
+  assert.equal(f.strip.hasAttribute('aria-keyshortcuts'), false);
+  assert.deepEqual(
+    f.presence(),
+    { count: null, reason: 'no area' },
+    'no passes before a box, and the tab says why',
+  );
+  // Enter on the action is the button's own; the readout leaves it alone.
+  assert.equal(
+    draw().dispatch('keydown', { key: 'Enter' }).defaultPrevented,
+    false,
+  );
+  draw().click();
+  assert.deepEqual(f.tool.calls, ['start']);
+  assert.equal(draw(), null);
+  assert.equal(
+    f.strip.find((node) => node.classList.contains('context-list-card__state'))
+      .textContent,
+    'Drag a box on the map (Esc cancels)',
+  );
+  f.tool.cancel('escape');
+  assert.notEqual(draw(), null, 'a cancelled draw offers the action again');
+  await f.ready();
+  assert.equal(draw(), null);
+  const cards = f.cards();
+  const days = f.snap().candidates.map((candidate) => candidate.day);
+  assert.deepEqual(
+    days,
+    [...days].sort((a, b) => b.localeCompare(a)),
+    'newest first',
+  );
+  assert.deepEqual(
+    cards.map((node) => node.dataset.key),
+    f.snap().candidates.map((candidate) => candidate.key),
+  );
+  for (const node of cards) {
+    assert.ok(f.part(node, 'ri-card-date').textContent);
+    assert.match(f.part(node, 'ri-card-cloud').textContent, /cloud/);
+  }
+  assert.deepEqual(f.presence(), { count: cards.length }, 'one per pass');
+  // A pass's tile shows that pass.
+  f.open(L16);
+  assert.equal(f.snap().pins.a.key, L16);
+  // Clearing the box brings the action back.
+  f.byAction('clear').click();
+  assert.notEqual(draw(), null);
+  assert.deepEqual(f.presence(), { count: null, reason: 'no area' });
+});
+
+test("Escape clears the preview first, then cancels the box tool, then is not the readout's", async (t) => {
+  const f = fixture(t);
   await f.ready();
   f.tool.start();
   f.key('Escape');
@@ -849,10 +1013,9 @@ test('Escape clears the preview first, then cancels the box tool, then blurs the
   assert.equal(f.tool.isActive(), true);
   f.key('Escape');
   assert.equal(f.tool.isActive(), false);
-  f.key('Escape');
-  assert.equal(f.strip.blurred, 1);
+  assert.equal(f.key('Escape').defaultPrevented, false);
   // From elsewhere in the panel Escape only acts when there is something to undo.
-  f.card(L16).click();
+  f.layer.preview(L16);
   const escape = f.byId('ri-opacity').dispatch('keydown', { key: 'Escape' });
   assert.equal(escape.defaultPrevented, true);
   assert.equal(f.snap().preview.key, null);
@@ -860,11 +1023,32 @@ test('Escape clears the preview first, then cancels the box tool, then blurs the
   assert.equal(idle.defaultPrevented, false);
 });
 
-test('the notice line shows the refusal, then errors, then CLEAR, then the Esri note; the hint names the next step and that SWAP trades the sides', async () => {
+test('the readout owns Escape only while it has a preview or the box tool to undo, and leaves one an outer handler took', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  const owns = () => f.root.hasAttribute('data-owns-escape');
+  f.key('Escape');
+  assert.equal(owns(), false, 'idle');
+  f.tool.start();
+  assert.equal(owns(), true, 'drawing a box');
+  // Taken on the way down (Context's capture handler): the readout does nothing.
+  const taken = new Event('keydown', { bubbles: true, cancelable: true });
+  Object.defineProperty(taken, 'key', { value: 'Escape' });
+  taken.preventDefault();
+  f.strip.dispatchEvent(taken);
+  assert.equal(f.tool.isActive(), true, 'the tool stays');
+  f.key('Escape');
+  assert.equal(f.tool.isActive(), false);
+  assert.equal(owns(), false);
+  f.layer.preview(L16);
+  assert.equal(owns(), true, 'previewing a day');
+});
+
+test('the notice line shows the refusal, then errors, then CLEAR, then the Esri note; the hint names the next step and that SWAP trades the sides', async (t) => {
   const controller = fakeController();
   let active = 'photoreal';
   controller.getActiveId = () => active;
-  const f = fixture({ controller });
+  const f = fixture(t, { controller });
   const notice = f.byId('ri-notice');
   const noticeText = f.byId('ri-notice-text');
   const hint = f.byId('ri-hint');
@@ -908,13 +1092,11 @@ test('the notice line shows the refusal, then errors, then CLEAR, then the Esri 
   assert.equal(notice.classList.contains('info'), true);
 });
 
-test('an oversized box offers ZOOM IN in a fixed slot at the end of the notice line; it asks the layer to fit', async () => {
-  const f = fixture();
+test('an oversized box offers ZOOM IN in a fixed slot at the end of the notice line; it asks the layer to fit', async (t) => {
+  const f = fixture(t);
   const flights = [];
   f.viewer.scene.canvas.clientHeight = 500;
-  f.viewer.scene.ellipsoid = {
-    cartographicToCartesian: (c) => ({ ...c }),
-  };
+  f.viewer.scene.ellipsoid = Cesium.Ellipsoid.WGS84;
   Object.assign(f.viewer.camera, {
     frustum: { fovy: 2 * Math.atan(Math.tan(Math.PI / 6) / 2) },
     flyTo: (options) => flights.push(options),
@@ -923,7 +1105,7 @@ test('an oversized box offers ZOOM IN in a fixed slot at the end of the notice l
   const zoom = f.byId('ri-zoom-in');
   assert.equal(zoom.tagName, 'BUTTON');
   assert.equal(zoom.textContent, 'ZOOM IN');
-  assert.equal(notice.children.at(-1), zoom, 'the right end of the line');
+  assert.equal([...notice.children].at(-1), zoom, 'the right end of the line');
   const reserved = () => [
     zoom.classList.contains('is-reserved'),
     zoom.disabled,
@@ -946,7 +1128,9 @@ test('an oversized box offers ZOOM IN in a fixed slot at the end of the notice l
   assert.equal(flights.length, 1);
   assert.ok(
     Math.abs(
-      flights[0].destination.height - 400_000 / (2 * Math.tan(Math.PI / 6)),
+      Cesium.Ellipsoid.WGS84.cartesianToCartographic(flights[0].destination)
+        .height -
+        400_000 / (2 * Math.tan(Math.PI / 6)),
     ) < 1e-6,
   );
   // Another refusal has nothing to fit; a box that succeeds hides it again.
@@ -957,8 +1141,8 @@ test('an oversized box offers ZOOM IN in a fixed slot at the end of the notice l
   assert.deepEqual(reserved(), [true, true, 'true', false]);
 });
 
-test('the divider exists only while a swipe is live, labelled A / B or IMAGE / BASEMAP; SWAP trades its sides and Space does nothing', async () => {
-  const f = fixture();
+test('the divider exists only while a swipe is live, labelled A / B or IMAGE / BASEMAP; SWAP trades its sides and Space does nothing', async (t) => {
+  const f = fixture(t);
   const swap = f.byId('ri-swap');
   const swapState = () => [
     swap.disabled,
@@ -976,7 +1160,7 @@ test('the divider exists only while a swipe is live, labelled A / B or IMAGE / B
   };
   assert.equal(swap.tagName, 'BUTTON');
   assert.equal(swap.textContent, 'SWAP');
-  assert.equal(swap.parentNode, f.byId('ri-controls'));
+  assertSameNode(swap.parentNode, f.byId('ri-controls'));
   await f.ready();
   await f.settleLease();
   assert.equal(f.splits.length, 0, 'one image, no divider');
@@ -987,6 +1171,9 @@ test('the divider exists only while a swipe is live, labelled A / B or IMAGE / B
   assert.equal(f.splits.length, 1);
   assert.deepEqual(labels(), ['IMAGE', 'BASEMAP']);
   assert.equal(f.splits[0].options.id, 'recent-imagery-split-line');
+  // The divider moves the globe's split, through the renderer's globe port.
+  f.splits[0].options.scene.splitPosition = 0.3;
+  assert.equal(f.globe.imagery.getSplit(), 0.3);
   assert.deepEqual(swapState(), [false, false, 'false', 'false']);
   assert.deepEqual(directions(), ['left', undefined]);
   // VS BASEMAP: SWAP puts the image right of the basemap, and back.
@@ -1044,8 +1231,8 @@ test('the divider exists only while a swipe is live, labelled A / B or IMAGE / B
   assert.deepEqual(swapState(), [true, true, 'true', 'false']);
 });
 
-test('opacity drives both images; EXPORT downloads the pin or the preview and EXPORT B only exists in A / B', async () => {
-  const f = fixture();
+test('opacity drives both images; EXPORT downloads the pin or the preview and EXPORT B only exists in A / B', async (t) => {
+  const f = fixture(t);
   await f.ready();
   const exportA = f.byAction('export-a');
   const exportB = f.byAction('export-b');
@@ -1079,6 +1266,29 @@ test('opacity drives both images; EXPORT downloads the pin or the preview and EX
   await settle();
   assert.equal(await f.readout.exportImage('a'), true);
   assert.match(f.fetches.at(-1), /WIDTH=1024&HEIGHT=512/);
+  // A dateline box is drawn on the map, but Worldview rejects a crossing BBOX.
+  const before = f.fetches.length;
+  f.layer.setBox({ west: 179, south: 0, east: -179, north: 1 });
+  f.catalog.resolveLast();
+  await settle();
+  assert.notEqual(
+    f.byId('ri-notice-text').textContent,
+    'Select one side of the dateline',
+    'the drawn box is not a warning until an export is tried',
+  );
+  const crossingExport = f.byAction('export-a');
+  assert.equal(crossingExport.disabled, true, 'EXPORT is off up front');
+  assert.equal(crossingExport.title, 'Select one side of the dateline');
+  assert.equal(await f.readout.exportImage('a'), false);
+  assert.equal(
+    f.byId('ri-notice-text').textContent,
+    'Export failed · A snapshot cannot cross the dateline',
+  );
+  assert.equal(
+    f.fetches.length,
+    before,
+    'export does not request a crossing BBOX',
+  );
   f.layer.setMode('ab');
   assert.deepEqual(
     [
@@ -1088,7 +1298,17 @@ test('opacity drives both images; EXPORT downloads the pin or the preview and EX
     ],
     ['EXPORT A', 'EXPORT B', false],
   );
-  const failing = fixture({
+  // A retained export after teardown neither fetches nor mounts again.
+  const fetched = f.fetches.length;
+  const container = f.strip.closest('.recent-imagery-readout').parentElement;
+  f.readout.destroy();
+  assert.equal(await f.readout.exportImage('a'), false);
+  assert.equal(f.fetches.length, fetched);
+  assertSameNode(container.querySelector('.recent-imagery-readout'), null);
+});
+
+test('the export notice reports a failed imagery download', async (t) => {
+  const failing = fixture(t, {
     fetchImpl: async () => response({ ok: false, status: 503 }),
   });
   await failing.ready();
@@ -1099,8 +1319,8 @@ test('opacity drives both images; EXPORT downloads the pin or the preview and EX
   );
 });
 
-test('DETAILS is a collapsed rail card holding every note, and the empty-days toggle', async () => {
-  const f = fixture();
+test('DETAILS is a collapsed rail card holding every note, and the empty-days toggle', async (t) => {
+  const f = fixture(t);
   await f.ready();
   const header = f
     .byId('ri-details')
@@ -1133,12 +1353,38 @@ test('DETAILS is a collapsed rail card holding every note, and the empty-days to
   assert.equal(article.dataset.open, 'false');
 });
 
-test('the body scroll position survives renders even when DOM mutations reset it', async () => {
-  const f = fixture();
+test('DETAILS shows partial coverage for a dateline day with one side empty, unknown when a side did not answer', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(FIJI_BOX);
+  f.catalog.resolveLast();
+  await settle();
+  assert.match(f.byId('ri-details').textContent, /Coverage full/);
+  const get = f.thumbnails.get;
+  const [west, east] = nonCrossingBoxes(FIJI_BOX);
+  f.thumbnails.get = (key) => ({
+    ...get(key),
+    availableBoxes: [west],
+    emptyBoxes: [east],
+  });
+  f.thumbnails.probe(f.snap().focus.key, 'present');
+  assert.match(f.byId('ri-details').textContent, /Coverage partial/);
+  f.thumbnails.get = (key) => ({
+    ...get(key),
+    availableBoxes: [west],
+    emptyBoxes: [],
+  });
+  f.thumbnails.probe(f.snap().focus.key, 'present');
+  assert.match(f.byId('ri-details').textContent, /Coverage unknown/);
+});
+
+test('the body scroll position survives renders even when DOM mutations reset it', async (t) => {
+  const f = fixture(t);
   await f.ready();
   f.body.scrollTop = 120;
-  const insert = f.strip.insertBefore.bind(f.strip);
-  f.strip.insertBefore = (...args) => {
+  const list = f.strip.querySelector('ul');
+  const insert = list.insertBefore.bind(list);
+  list.insertBefore = (...args) => {
     f.body.scrollTop = 0;
     return insert(...args);
   };
@@ -1147,12 +1393,12 @@ test('the body scroll position survives renders even when DOM mutations reset it
   assert.equal(f.body.scrollTop, 120);
 });
 
-test('opening DETAILS scrolls its card into view, and closing it does not scroll', async () => {
-  const f = fixture();
+test('opening DETAILS scrolls its card into view, and closing it does not scroll', async (t) => {
+  const f = fixture(t);
   await f.ready();
   // The body is 100 px high and scrolled 40 px; the card opens 150 px down.
   f.body.scrollTop = 40;
-  f.body.clientHeight = 100;
+  Object.defineProperty(f.body, 'clientHeight', { value: 100 });
   f.body.getBoundingClientRect = () => ({ top: 0 });
   const header = f
     .byId('ri-details')
@@ -1170,8 +1416,8 @@ test('opening DETAILS scrolls its card into view, and closing it does not scroll
   assert.equal(f.body.scrollTop, 150);
 });
 
-test('destroy returns every listener, the divider and the panel state', async () => {
-  const f = fixture();
+test('destroy returns every listener, the divider and the list tab', async (t) => {
+  const f = fixture(t);
   await f.ready();
   await f.settleLease();
   f.layer.setMode('basemap');
@@ -1180,9 +1426,428 @@ test('destroy returns every listener, the divider and the panel state', async ()
   assert.equal(split.destroyed, true);
   assert.equal(f.root.listenerCount(), 0);
   assert.equal(f.strip.listenerCount(), 0);
-  assert.equal(f.root.parentNode, null);
-  assert.equal(f.document.getElementById('recent-imagery-panel').hidden, true);
+  assertSameNode(f.root.parentNode, null);
+  assert.equal(f.presence(), null, 'its tab goes with it');
   f.layer.setMode('ab');
   assert.equal(f.splits.length, 1, 'no renders after destroy');
   f.readout.destroy();
+});
+
+test('the Imagery list distinguishes both HLS catalogs failing from an empty search', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ s2: false, hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [],
+    errors: [
+      { product: 'S30', message: 'offline' },
+      { product: 'L30', message: 'offline' },
+    ],
+  });
+  await settle();
+  assert.equal(f.presence().count, null);
+  assert.match(f.presence().reason, /Unavailable/i);
+  assert.match(f.strip.textContent, /Unavailable/i);
+  assert.match(f.byId('ri-notice-text').textContent, /catalog unavailable/i);
+  assert.doesNotMatch(f.strip.textContent, /No imagery/);
+  f.layer.setBox({ ...BOX, east: BOX.east + 0.1 });
+  f.catalog.searches.at(-1).resolve({
+    candidates: [],
+    errors: [{ product: 'S30', message: 'offline' }],
+  });
+  await settle();
+  assert.deepEqual(f.presence(), { count: 0 });
+  assert.match(f.strip.textContent, /No imagery/);
+});
+
+test('keyboard navigation reveals the focused Imagery day', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  const source = f.part(f.cards()[0], 'ri-card-open');
+  const next = f.part(f.cards()[1], 'ri-card-open');
+  let scrolled;
+  next.scrollIntoView = (options) => {
+    scrolled = options;
+  };
+  source.focus();
+  source.dispatch('keydown', { key: 'ArrowDown' });
+  await settle();
+  assertSameNode(document.activeElement, next);
+  assert.deepEqual(scrolled, { block: 'nearest', inline: 'nearest' });
+});
+
+test('a new Imagery box resets the page but refreshes for its current box keep it', async (t) => {
+  const f = fixture(t);
+  const days = Array.from({ length: 7 }, (_, i) =>
+    candidate('S30', `2026-09-${21 - i}`),
+  );
+  const range = () =>
+    f.strip.querySelector('[data-list-range]').textContent.trim();
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast(days);
+  await settle();
+  f.strip.querySelector('[data-list-next]').click();
+  await settle();
+  assert.equal(range(), '7–7 of 7');
+  f.layer.setAlpha(0.9);
+  await settle();
+  assert.equal(range(), '7–7 of 7');
+  f.layer.setBox({ ...BOX, east: BOX.east + 0.1 });
+  f.catalog.resolveLast(days);
+  await settle();
+  assert.equal(range(), '1–6 of 7');
+  assert.equal(f.cards()[0].dataset.key, days[0].key);
+});
+
+const S2_28 = 'S2:2026-09-20';
+
+test('a too-large box shows the narrow-the-box row and no S2 rows', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  // About 330 km: inside the 1,000 km limit, over the 200 km 10 m limit.
+  f.layer.setBox({ west: 0, south: 0, east: 3, north: 3 });
+  f.catalog.resolveLast();
+  await settle();
+  assert.equal(f.snap().tenMetreAllowed, false);
+  const rows = f.root.findAll((node) =>
+    node.classList.contains('ri-narrow-row'),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].textContent, 'Narrow the box to 200 km for 10 m');
+  assert.equal(rows[0].getAttribute('aria-disabled'), 'true');
+  assert.ok(!f.cards().some((node) => node.dataset.key.startsWith('S2:')));
+  // The chip off, or a box within 200 km, removes it.
+  f.layer.setSources({ s2: false });
+  assert.equal(
+    f.root.findAll((node) => node.classList.contains('ri-narrow-row')).length,
+    0,
+  );
+  f.layer.setSources({ s2: true });
+  f.layer.setBox(BOX);
+  assert.equal(
+    f.root.findAll((node) => node.classList.contains('ri-narrow-row')).length,
+    0,
+  );
+});
+
+test('the S2 row reads 10 m and its cloud', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    candidate('S2', '2026-09-20', 8),
+    ...CANDIDATES_NO_VIIRS,
+  ]);
+  await settle();
+  const row = f.card(S2_28);
+  assert.match(
+    row.querySelector('.ri-card-sensor').textContent,
+    /Sentinel-2 · 10 m/,
+  );
+  assert.equal(row.querySelector('.ri-card-cloud').textContent, '8% cloud');
+  assert.match(f.snap().readout, /Sentinel-⁠2 L2A · 10 m · 8% scene cloud$/);
+});
+
+const CANDIDATES_NO_VIIRS = [candidate('S30', '2026-09-18', 12)];
+
+test('EXPORT of an S2 day downloads the worker PNG, named by its day, and keeps Worldview for HLS', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    candidate('S2', '2026-09-20', 8),
+    ...CANDIDATES_NO_VIIRS,
+  ]);
+  await settle();
+  const downloads = [];
+  const click = globalThis.HTMLAnchorElement.prototype.click;
+  globalThis.HTMLAnchorElement.prototype.click = function () {
+    downloads.push({ name: this.download, href: this.href });
+  };
+  try {
+    f.layer.setAssignment('a', S2_28);
+    assert.equal(await f.readout.exportImage('a'), true);
+    assert.deepEqual(f.fetches, [], 'no Worldview snapshot for S2');
+    assert.equal(f.renderer.exports.length, 1);
+    assert.equal(f.renderer.exports[0].candidate.key, S2_28);
+    assert.deepEqual(downloads, [
+      { name: 'recent-imagery-S2-2026-09-20.png', href: 'blob:export' },
+    ]);
+    assert.deepEqual(f.urls, {
+      created: ['blob:export'],
+      revoked: ['blob:export'],
+    });
+    // An HLS day still comes from Worldview.
+    f.layer.setAssignment('a', 'S30:2026-09-18');
+    assert.equal(await f.readout.exportImage('a'), true);
+    assert.match(
+      f.fetches[0],
+      /LAYERS=HLS_S30_Nadir_BRDF_Adjusted_Reflectance/,
+    );
+    assert.equal(f.renderer.exports.length, 1);
+    // A worker that drew nothing is a failed export.
+    f.layer.setAssignment('a', S2_28);
+    f.renderer.exportAnswer = { bytes: null, drawn: false };
+    assert.equal(await f.readout.exportImage('a'), false);
+    assert.equal(
+      f.byId('ri-notice-text').textContent,
+      'Export failed · No imagery in the box',
+    );
+  } finally {
+    globalThis.HTMLAnchorElement.prototype.click = click;
+  }
+});
+
+test('an S2 export in flight is cancelled when the panel goes', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([candidate('S2', '2026-09-20', 8)]);
+  await settle();
+  let signal = null;
+  f.renderer.exportImage = (candidate, box, options) => {
+    signal = options.signal;
+    return new Promise((resolve, reject) =>
+      signal.addEventListener('abort', () =>
+        reject(new DOMException('aborted', 'AbortError')),
+      ),
+    );
+  };
+  const pending = f.readout.exportImage('a');
+  await settle();
+  assert.equal(signal.aborted, false);
+  f.readout.destroy();
+  assert.equal(signal.aborted, true);
+  assert.equal(await pending, false);
+});
+
+test('with a too-large box and no days the list still says to narrow the box', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox({ west: 0, south: 0, east: 3, north: 3 });
+  f.catalog.resolveLast([]);
+  await settle();
+  assert.equal(f.cards().length, 0);
+  const rows = f.root.findAll((node) =>
+    node.classList.contains('ri-narrow-row'),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].textContent, 'Narrow the box to 200 km for 10 m');
+});
+
+test('an S2-only empty box does not say Sources off', async (t) => {
+  const f = fixture(t);
+  f.layer.setParams({ detail: '10m' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([]);
+  await settle();
+  assert.match(f.strip.textContent, /No imagery/);
+  assert.doesNotMatch(f.strip.textContent, /Sources off/);
+});
+
+test('Details credits Copernicus for a 10 m day', async (t) => {
+  const f = fixture(t);
+  f.layer.setParams({ detail: '10m' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([candidate('S2', '2026-09-20', 3)]);
+  await settle();
+  f.byId('ri-details')
+    .find((n) => n.classList.contains('rail-card-header'))
+    .click();
+  const text = () => f.byId('ri-details').textContent;
+  assert.match(text(), /Copernicus Sentinel data 2026/);
+  assert.doesNotMatch(text(), /NASA GIBS/);
+  f.layer.setParams({ detail: '30m' });
+  assert.match(text(), /NASA GIBS/);
+  assert.match(text(), /Copernicus Sentinel data 2026/);
+});
+
+test('START HERE credits 10 m only when it replaced a newer 30 m day', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const details = () => {
+    const header = f
+      .byId('ri-details')
+      .find((node) => node.classList.contains('rail-card-header'));
+    if (header.parentNode.dataset.open !== 'true') header.click();
+    return f.byId('ri-details').textContent;
+  };
+  // Clear sky decides: the newer HLS day is cloudy.
+  f.catalog.resolveLast([
+    candidate('S30', '2026-09-18', 90),
+    candidate('S2', '2026-09-12', 5),
+  ]);
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S2:2026-09-12');
+  assert.match(details(), /START HERE · newest clear day/);
+  assert.doesNotMatch(details(), /10 m preferred/);
+  // Both clear: the 10 m day one day older replaces the newer HLS day.
+  f.layer.setBox({ ...BOX, west: -97.81 });
+  f.catalog.resolveLast([
+    candidate('S30', '2026-09-18', 5),
+    candidate('S2', '2026-09-17', 5),
+  ]);
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S2:2026-09-17');
+  assert.match(details(), /START HERE · 10 m preferred over a newer 30 m day/);
+});
+
+test('clicking the shown pass tile again keeps it shown', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.thumbnails.setStatus(S18, 'present');
+  f.layer.setVisibleRange(0, 3);
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a.key, S18, 'first click shows the pass');
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a.key, S18, 'second click keeps it shown');
+});
+
+test('a click on a day still being checked keeps the shown pass until that day proves to have imagery', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  // VIIRS days have no catalog answer: their probe decides.
+  const V15 = 'VIIRS:2026-09-15';
+  f.thumbnails.setStatus(S18, 'present');
+  f.layer.setVisibleRange(0, 4);
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a.key, S18);
+  f.part(f.card(V21), 'ri-card-open').click();
+  assert.equal(
+    f.snap().pins.a.key,
+    S18,
+    'the shown pass stays while V21 is checked',
+  );
+  f.thumbnails.probe(V21, 'present');
+  await settle();
+  assert.equal(f.snap().pins.a.key, V21, 'V21 shows once it has imagery');
+  f.part(f.card(V15), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a.key, V21);
+  f.thumbnails.probe(V15, 'empty');
+  await settle();
+  assert.equal(
+    f.snap().pins.a.key,
+    V21,
+    'an empty day never replaces the shown pass',
+  );
+});
+
+test('when Max cloud hides every day, the list names Max cloud, not "No imagery"', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const c80 = candidate('S30', '2026-09-20', 80);
+  const c5 = candidate('L30', '2026-09-17', 5);
+  f.catalog.searches.at(-1).resolve({ candidates: [c80, c5], errors: [] });
+  await settle();
+  // The clear day is empty; the cloudy one has pixels.
+  f.thumbnails.probe(c5.key, 'empty');
+  f.thumbnails.probe(c80.key, 'present');
+  f.layer.setParams({ maxCloud: '10' });
+  await settle();
+  assert.doesNotMatch(
+    f.strip.textContent,
+    /No imagery|Every day is empty here/,
+  );
+  assert.match(f.strip.textContent, /Max cloud · 0 of 1 days shown/);
+});
+
+test('the panel START HERE line says how far back the clear day is', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const details = () => {
+    const header = f
+      .byId('ri-details')
+      .find((node) => node.classList.contains('rail-card-header'));
+    if (header.parentNode.dataset.open !== 'true') header.click();
+    return f.byId('ri-details').textContent;
+  };
+  // Nothing clear in 30 days, then the look-back finds one.
+  f.catalog.resolveLast([candidate('S30', '2026-09-18', 90)]);
+  await settle();
+  f.catalog.resolveLast([candidate('S30', '2026-08-20', 5)]);
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S30:2026-08-20');
+  assert.match(details(), /START HERE · newest clear day · 32 days ago/);
+});
+
+test('an older START HERE day turns the strip to its page', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const days = [];
+  for (let i = 0; i < 16; i += 1)
+    days.push(
+      candidate(
+        'S30',
+        new Date(Date.UTC(2026, 8, 20) - i * 86_400_000)
+          .toISOString()
+          .slice(0, 10),
+        60,
+      ),
+    );
+  f.catalog.resolveLast(days);
+  await settle();
+  f.catalog.resolveLast([
+    candidate('S30', '2026-08-20', 5),
+    candidate('S30', '2026-08-15', 5),
+    candidate('S30', '2026-08-10', 5),
+  ]);
+  await settle();
+  assert.equal(f.snap().focus.key, 'S30:2026-08-20');
+  const rows = [...f.strip.querySelectorAll('.ri-card')].map(
+    (card) => card.dataset.key,
+  );
+  assert.ok(rows.includes('S30:2026-08-20'), `rows on screen: ${rows}`);
+});
+
+test('each day names its satellites, and chips above the days filter by satellite as the camera list’s cities do', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const took = (product, day, satellites) => ({
+    ...candidate(product, day),
+    satellites,
+  });
+  f.catalog.resolveLast([
+    took('S30', '2026-09-20', ['S2B']),
+    took('L30', '2026-09-19', ['L9']),
+    took('S30', '2026-09-18', ['S2B', 'S2C']),
+  ]);
+  await settle();
+  f.layer.setVisibleRange(0, 2);
+  assert.equal(
+    f.part(f.card('S30:2026-09-20'), 'ri-card-sensor').textContent,
+    'Sentinel-2B · 30 m',
+  );
+  assert.equal(
+    f.part(f.card('S30:2026-09-18'), 'ri-card-sensor').textContent,
+    'Sentinel-2B + Sentinel-2C · 30 m',
+  );
+  const chips = () =>
+    f.root.findAll((node) => node.classList.contains('city-filter__chip'));
+  assert.deepEqual(
+    chips().map((chip) => chip.textContent.trim()),
+    ['All', 'Sentinel-2B', 'Sentinel-2C', 'Landsat 9'],
+  );
+  chips()
+    .find((chip) => chip.textContent.trim() === 'Landsat 9')
+    .click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'L9');
+  assert.deepEqual(
+    f.cards().map((card) => card.dataset.key),
+    ['L30:2026-09-19'],
+  );
+  chips()[0].click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'any');
+  assert.equal(f.cards().length, 3);
 });

@@ -1,0 +1,490 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import * as Cesium from 'cesium';
+import { createIconSet } from '../../data/iconSet.js';
+import { writeHoldSegment } from '../../data/iconSegment.js';
+import { IconSetPrimitive, overDepthBias } from './iconSetPrimitive.js';
+import { VIEW_RINGS_MAX, viewLayout } from '../../data/viewSheet.js';
+
+// Node has no WebGL context to report line-width limits.
+Cesium.ContextLimits._minimumAliasedLineWidth = 1;
+Cesium.ContextLimits._maximumAliasedLineWidth = 10;
+
+/** The primitive's draw commands, made without a context: programs stubbed. */
+function commandsOf(options = {}, context = undefined) {
+  const made = [];
+  const fromCache = Cesium.ShaderProgram.fromCache;
+  Cesium.ShaderProgram.fromCache = ({ fragmentShaderSource }) => {
+    const program = { defines: fragmentShaderSource.defines, destroy() {} };
+    made.push(program);
+    return program;
+  };
+  try {
+    const primitive = new IconSetPrimitive({
+      set: createIconSet(),
+      renderTime: () => Cesium.JulianDate.now(),
+      ...options,
+    });
+    primitive._createCommands(context);
+    return { primitive, programs: made };
+  } finally {
+    Cesium.ShaderProgram.fromCache = fromCache;
+  }
+}
+
+test('orbital render and pick commands cover LEO, MEO and GEO from below in the correct depth frustum', () => {
+  const set = createIconSet();
+  const row = set.add('satellite');
+  const { primitive } = commandsOf({
+    set,
+    positionBoundsPaddingPx: () => 64,
+    translucent: () => true,
+  });
+  // Stub the GL uploads only. Run the normal command selection for each camera pass.
+  primitive._syncAtlas =
+    primitive._syncViews =
+    primitive._syncCamera =
+      () => {};
+  primitive._allocate = primitive._upload = () => {};
+  primitive._texture = {};
+  const surface = commandsOf().primitive._surfaceCommand.boundingVolume;
+  const eye = new Cesium.Cartesian3(6_800_000, 0, 0);
+  const direction = Cesium.Cartesian3.UNIT_X;
+  const frustum = new Cesium.PerspectiveFrustum({
+    fov: 0.5,
+    aspectRatio: 1,
+    far: 100_000_000,
+  });
+  const culling = frustum.computeCullingVolume(
+    eye,
+    direction,
+    Cesium.Cartesian3.UNIT_Z,
+  );
+  assert.equal(culling.computeVisibility(surface), Cesium.Intersect.OUTSIDE);
+  for (const altitude of [1_340_000, 20_200_000, 35_786_000]) {
+    const anchor = Cesium.Cartesian3.fromDegrees(0, 0, altitude);
+    writeHoldSegment(set.segments, row, anchor, 0);
+    for (const pick of [false, true]) {
+      const commandList = [];
+      primitive.update({
+        context: {
+          defaultTexture: {},
+          drawingBufferWidth: 1000,
+          drawingBufferHeight: 1000,
+        },
+        camera: { getPixelSize: () => (anchor.x - eye.x) / 1000 },
+        passes: { render: !pick, pick },
+        commandList,
+        useLogDepth: true,
+        mode: Cesium.SceneMode.SCENE3D,
+      });
+      assert.equal(commandList.length, 1);
+      const command = commandList[0];
+      assert.equal(command.cull, true);
+      assert.equal(command.pickId, 'v_pickColor');
+      assert.deepEqual(
+        command.boundingVolume.center,
+        anchor,
+        'the bound moves with this row',
+      );
+      assert.notEqual(
+        culling.computeVisibility(command.boundingVolume),
+        Cesium.Intersect.OUTSIDE,
+      );
+      // Cesium View uses this interval to place the command in its near/far bins.
+      const interval = command.boundingVolume.computePlaneDistances(
+        eye,
+        direction,
+      );
+      assert.ok(
+        interval.start < anchor.x - eye.x && anchor.x - eye.x < interval.stop,
+      );
+      assert.equal(
+        surface.radius,
+        6_500_000,
+        'a separate surface set keeps its original bound',
+      );
+    }
+  }
+});
+
+test('a translucent set draws one blended pass in order, as translucent billboards do', () => {
+  const { primitive } = commandsOf({ translucent: () => true });
+  const single = primitive._singleCommand;
+  // In the opaque pass, out of the translucent pass's order-independent blend.
+  assert.equal(single.pass, Cesium.Pass.OPAQUE);
+  const state = single.renderState;
+  // Equal depths pass, so the last row drawn is on top.
+  assert.equal(state.depthTest.enabled, true);
+  assert.equal(state.depthTest.func, Cesium.DepthFunction.LESS_OR_EQUAL);
+  assert.equal(state.depthMask, true);
+  assert.equal(state.blending.enabled, true);
+  // Every fragment drawn: neither pass's alpha split.
+  assert.deepEqual(single.shaderProgram.defines, []);
+  assert.equal(primitive.drawsBlend('translucent'), true);
+  assert.equal(primitive.drawsBlend('additive'), false);
+});
+
+test('by default the set draws an opaque pass and a translucent one, and draws no blend itself', () => {
+  const { primitive } = commandsOf();
+  const [opaque, translucent] = primitive._commands;
+  assert.equal(opaque.pass, Cesium.Pass.OPAQUE);
+  assert.deepEqual(opaque.shaderProgram.defines, ['OPAQUE']);
+  assert.equal(opaque.renderState.depthTest.func, Cesium.DepthFunction.LESS);
+  assert.equal(translucent.pass, Cesium.Pass.TRANSLUCENT);
+  assert.deepEqual(translucent.shaderProgram.defines, ['TRANSLUCENT']);
+  assert.equal(translucent.renderState.depthMask, false);
+  assert.equal(primitive.drawsBlend('translucent'), false);
+});
+
+test('over-depth rows reject out-of-frustum log depths, guard globe depth at compile time, and keep PickDepth clean', () => {
+  // Shaders do not compile under node: verify both shader contracts, the
+  // compile-time WebGL 1 guard, the depthMask:false surface command and the
+  // update() depth-pick skip that keep PickDepth / wheel zoom on the surface.
+  const source = fs.readFileSync(
+    new URL('./iconSetPrimitive.js', import.meta.url),
+    'utf8',
+  );
+  const [vertex, fragment] = source
+    .slice(source.indexOf('const VERTEX_SHADER'))
+    .split('const FRAGMENT_SHADER')
+    .map((shader) => shader.replace(/\/\/.*$/gm, '')); // comments out
+
+  // Frustum discard runs before overDepth with Cesium's exact 0.9999999 near
+  // cutoff so out-of-frustum sprites never draw over closer geometry.
+  assert.match(
+    fragment,
+    /v_depthFromNearPlusOne\s*<=\s*0\.9999999\s*\|\|\s*v_depthFromNearPlusOne\s*>\s*czm_farDepthFromNearPlusOne/,
+  );
+  // Globe-depth texture access is compiled out unless ICON_GLOBE_DEPTH is set
+  // (preventing unbound sampler crashes on WebGL 1 without WEBGL_depth_texture).
+  assert.match(fragment, /#ifdef ICON_GLOBE_DEPTH[\s\S]*czm_globeDepthTexture/);
+  assert.match(
+    fragment,
+    /#ifdef ICON_PICK_OUTPUT[\s\S]*out_FragColor\s*=\s*v_pickColor/,
+  );
+  assert.match(fragment, /u_surfaceDepth/);
+  assert.match(fragment, /u_overDepthBias/);
+  assert.match(fragment, /min\(gev_own,\s*gev_globe\)/);
+  assert.match(
+    fragment,
+    /clamp\(gev_target\s*-\s*u_overDepthBias,\s*1\.0e-5,\s*1\.0\)/,
+  );
+  // The vertex shader flags the row and leaves its log depth alone.
+  assert.match(
+    vertex,
+    /gl_Position\.z = -gl_Position\.w;[^}]*v_overDepth = 1\.0;/,
+  );
+  assert.doesNotMatch(vertex, /v_depthFromNearPlusOne\s*=/);
+
+  // Without depthTexture (WebGL 1 fallback): ICON_GLOBE_DEPTH is NOT defined.
+  const noDepth = commandsOf(
+    { drawOrder: () => -3 },
+    { webgl2: false, depthTexture: false },
+  );
+  for (const program of noDepth.programs) {
+    assert.ok(!program.defines.includes('ICON_GLOBE_DEPTH'));
+  }
+
+  // With depthTexture: ICON_GLOBE_DEPTH is defined, and surface sets
+  // (drawOrder < 0) have both a depthMask:false render command and a
+  // depthMask:false pick-only command (pickId: undefined bypasses Cesium's
+  // DerivedCommand.getPickRenderState depthMask override so scene.pick never
+  // pollutes PickDepth and sky/terrain picks match render order).
+  const withDepth = commandsOf(
+    { drawOrder: () => -3 },
+    { webgl2: true, depthTexture: true },
+  );
+  for (const program of withDepth.programs) {
+    assert.ok(program.defines.includes('ICON_GLOBE_DEPTH'));
+  }
+  const surface = withDepth.primitive._surfaceCommand;
+  assert.equal(surface.pass, Cesium.Pass.OPAQUE);
+  assert.equal(surface.renderState.depthTest.enabled, true);
+  assert.equal(
+    surface.renderState.depthTest.func,
+    Cesium.DepthFunction.LESS_OR_EQUAL,
+  );
+  assert.equal(surface.renderState.depthMask, false);
+  assert.equal(surface.renderState.blending.enabled, true);
+  assert.equal(surface.pickId, undefined);
+
+  const surfacePick = withDepth.primitive._surfacePickCommand;
+  assert.equal(surfacePick.pass, Cesium.Pass.OPAQUE);
+  assert.equal(surfacePick.renderState.depthTest.enabled, true);
+  assert.equal(
+    surfacePick.renderState.depthTest.func,
+    Cesium.DepthFunction.LESS_OR_EQUAL,
+  );
+  assert.equal(surfacePick.renderState.depthMask, false);
+  assert.equal(surfacePick.renderState.blending.enabled, false);
+  assert.equal(surfacePick.pickId, undefined);
+  assert.equal(surfacePick.pickOnly, true);
+  assert.ok(surfacePick.shaderProgram.defines.includes('ICON_PICK_OUTPUT'));
+
+  // Higher drawOrder layers get a strictly larger bias (smaller depth),
+  // including fractional drawOrder steps.
+  assert.ok(overDepthBias(0) > overDepthBias(-0.5));
+  assert.ok(overDepthBias(-0.5) > overDepthBias(-1));
+  assert.ok(overDepthBias(-1) > overDepthBias(-2));
+  assert.ok(overDepthBias(-2) > overDepthBias(-3));
+  assert.ok(overDepthBias(-3) > overDepthBias(-7));
+  assert.ok(overDepthBias(-12) > 0);
+
+  // Drive update() across render, pick, depth-pick, and fallback modes.
+  const runUpdate = (
+    primitive,
+    { passes, useLogDepth = true, depthTexture = true },
+  ) => {
+    const commandList = [];
+    primitive._syncAtlas = () => {};
+    primitive._syncViews = () => {};
+    primitive._allocate = () => {};
+    primitive._upload = () => {};
+    primitive._syncCamera = () => {};
+    primitive._texture = {};
+    primitive._generation = primitive.set.generation;
+    Object.defineProperty(primitive.set, 'count', {
+      value: 1,
+      configurable: true,
+    });
+    primitive.update({
+      passes,
+      useLogDepth,
+      mode: Cesium.SceneMode.SCENE3D,
+      context: { depthTexture, defaultTexture: {} },
+      commandList,
+    });
+    return commandList;
+  };
+
+  // Every `u_*` uniform declared in either shader must have a callback in `_uniforms`.
+  for (const shader of [vertex, fragment]) {
+    for (const match of shader.matchAll(
+      /\buniform\s+\w+\s+(u_[A-Za-z0-9_]+)/g,
+    )) {
+      const name = match[1];
+      assert.equal(
+        typeof withDepth.primitive._uniforms[name],
+        'function',
+        `shader uniform ${name} must be bound in IconSetPrimitive._uniforms`,
+      );
+    }
+  }
+
+  const renderCmds = runUpdate(withDepth.primitive, {
+    passes: { render: true, pick: false, depth: false, offscreen: false },
+  });
+  assert.deepEqual(renderCmds, [surface]);
+  assert.equal(withDepth.primitive._uniforms.u_pickPass(), 0);
+  assert.equal(withDepth.primitive.drawsBlend('translucent'), true);
+
+  const pickCmds = runUpdate(withDepth.primitive, {
+    passes: { render: false, pick: true, depth: false, offscreen: false },
+  });
+  assert.deepEqual(pickCmds, [surfacePick]);
+  assert.equal(withDepth.primitive._uniforms.u_pickPass(), 1);
+
+  // Without log depth, without depthTexture, or with opaque/additive blend,
+  // surface sets fall back to standard commands.
+  const noLogDepthCmds = runUpdate(withDepth.primitive, {
+    passes: { render: true, pick: false, depth: false, offscreen: false },
+    useLogDepth: false,
+  });
+  assert.deepEqual(noLogDepthCmds, withDepth.primitive._commands);
+  assert.equal(withDepth.primitive.drawsBlend('translucent'), false);
+
+  const noDepthTexCmds = runUpdate(withDepth.primitive, {
+    passes: { render: true, pick: false, depth: false, offscreen: false },
+    depthTexture: false,
+  });
+  assert.deepEqual(noDepthTexCmds, withDepth.primitive._commands);
+
+  for (const blend of ['opaque', 'additive']) {
+    const customSurface = commandsOf(
+      { drawOrder: () => -3, blend: () => blend },
+      { webgl2: true, depthTexture: true },
+    );
+    const customCmds = runUpdate(customSurface.primitive, {
+      passes: { render: true, pick: false, depth: false, offscreen: false },
+    });
+    assert.deepEqual(customCmds, customSurface.primitive._commands);
+    assert.equal(customSurface.primitive.drawsBlend('translucent'), false);
+  }
+
+  // Depth-only picks (pickTranslucentDepth / depth probe) skip icon commands.
+  const depthCmds = runUpdate(withDepth.primitive, {
+    passes: { render: false, pick: true, depth: true, offscreen: false },
+  });
+  assert.equal(depthCmds.length, 0);
+});
+
+test('shader wires smooth-max true size, wall-clock dissolve, tint mix and view cross-fade', () => {
+  const source = fs.readFileSync(
+    new URL('./iconSetPrimitive.js', import.meta.url),
+    'utf8',
+  );
+  const [vertex, fragment] = source
+    .slice(source.indexOf('const VERTEX_SHADER'))
+    .split('const FRAGMENT_SHADER')
+    .map((shader) => shader.replace(/\/\/.*$/gm, ''));
+  assert.match(vertex, /in vec4 style4;/);
+  assert.match(vertex, /iconSmoothMax\(/);
+  assert.match(vertex, /iconDissolveAlpha\(u_wallTime,/);
+  assert.match(vertex, /iconTrueSizeTintMix\(/);
+  assert.match(vertex, /iconViewGlyphWeight\(/);
+  assert.match(fragment, /v_viewWeight/);
+  assert.match(fragment, /v_glyphUv/);
+  // Pick coverage: cross-fade runs in pick pass too, and pick proxies never flatten.
+  assert.doesNotMatch(vertex, /w < 0\.999 && u_pickPass <= 0\.5/);
+  assert.match(vertex, /v_proxy <= 0\.5 && !views &&/);
+});
+
+test('WebGL 1 keeps 13 vertex attributes and omits ICON_TRUE_SIZE / style4', () => {
+  const captured = [];
+  const fromCache = Cesium.ShaderProgram.fromCache;
+  Cesium.ShaderProgram.fromCache = ({
+    vertexShaderSource,
+    attributeLocations,
+  }) => {
+    const program = {
+      vertexDefines: vertexShaderSource.defines,
+      attributeLocations,
+      destroy() {},
+    };
+    captured.push(program);
+    return program;
+  };
+  try {
+    const p1 = new IconSetPrimitive({
+      set: createIconSet(),
+      renderTime: () => Cesium.JulianDate.now(),
+    });
+    p1._createCommands({ webgl2: false });
+    assert.equal(Object.keys(captured[0].attributeLocations).length, 13);
+    assert.equal('style4' in captured[0].attributeLocations, false);
+    assert.equal(captured[0].vertexDefines.includes('ICON_TRUE_SIZE'), false);
+
+    captured.length = 0;
+    const p2 = new IconSetPrimitive({
+      set: createIconSet(),
+      renderTime: () => Cesium.JulianDate.now(),
+    });
+    p2._createCommands({ webgl2: true });
+    assert.equal(Object.keys(captured[0].attributeLocations).length, 14);
+    assert.equal(captured[0].attributeLocations.style4, 13);
+    assert.equal(captured[0].vertexDefines.includes('ICON_TRUE_SIZE'), true);
+  } finally {
+    Cesium.ShaderProgram.fromCache = fromCache;
+  }
+});
+
+test('two view sheets: each row reads its own, a colour one’s views draw white beside a tinted fallback, an upright fallback never turns', () => {
+  const source = fs.readFileSync(
+    new URL('./iconSetPrimitive.js', import.meta.url),
+    'utf8',
+  );
+  const [vertex, fragment] = source
+    .slice(source.indexOf('const VERTEX_SHADER'))
+    .split('const FRAGMENT_SHADER')
+    .map((shader) => shader.replace(/\/\/.*$/gm, ''));
+  // The row's flag picks its sheet, its readiness and its layout.
+  assert.match(vertex, /viewSheet = iconFlag\(flags, \$\{ICON_VIEWS_SECOND\.toFixed\(1\)\}\) \? 1 : 0;/);
+  assert.match(vertex, /u_viewsReady\[viewSheet\]/);
+  assert.match(source, /u_viewRings\[viewSheet \* \$\{VIEW_RINGS_MAX \/ 2\} \+ int\(ring \* 0\.5\)\]/);
+  // A colour sheet's views take a white tint, and only they: the item's
+  // tint stays on the row, so the fallback glyph a view fades with keeps it.
+  assert.doesNotMatch(vertex, /tintRgb = vec3\(1\.0\)/);
+  assert.match(
+    vertex,
+    /v_viewColour = views && u_viewsColour\[viewSheet\] > 0\.5 \? 1\.0 : 0\.0;/,
+  );
+  assert.match(fragment, /bool colourView = v_viewColour > 0\.5;/);
+  // The glyph wears the item's tint against a colour view; the view does not.
+  assert.match(
+    fragment,
+    /if \(colourView\) \{\s*glyphColor = czm_gammaCorrect\(glyphColor\);\s*glyphColor\.rgb \*= itemTint\.rgb;\s*\}/,
+  );
+  assert.doesNotMatch(fragment, /viewColor\.rgb \*= itemTint/);
+  assert.match(fragment, /tinted = colourView;/);
+  // Every other draw wears the tint as before; alpha applies to all.
+  assert.match(
+    fragment,
+    /if \(!tinted\) \{\s*color = czm_gammaCorrect\(color\);\s*color\.rgb \*= itemTint\.rgb;\s*\}\s*color\.a \*= itemTint\.a \* u_setAlpha;/,
+  );
+  // An upright fallback: no turn along the course, nor flattened on the ground.
+  assert.match(vertex, /bool upright = iconFlag\(flags, \$\{ICON_UPRIGHT_FALLBACK\.toFixed\(1\)\}\);/);
+  assert.equal(
+    vertex.match(/!upright && dx \* dx \+ dy \* dy >= 6\.25e-8/g).length,
+    2,
+  );
+  assert.match(vertex, /v_proxy <= 0\.5 && !views && !upright &&/);
+  // The fragment samples the row's sheet.
+  assert.match(fragment, /bool second = v_viewSecond > 0\.5;/);
+  assert.match(
+    source,
+    /second \? textureLod\(u_views1, st, lod\) : textureLod\(u_views0, st, lod\)/,
+  );
+});
+
+test('a set’s two view sheets fill their own uniforms, and a colour sheet says so', () => {
+  const grey = {
+    image: '/sprites/grey.webp',
+    cellPx: 16,
+    columns: 4,
+    rows: 2,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+  };
+  const colour = { ...grey, image: '/sprites/colour.webp', rings: [1, 3] };
+  const sheets = [
+    Object.freeze({
+      image: grey.image,
+      layout: viewLayout(grey),
+      colour: false,
+    }),
+    Object.freeze({
+      image: colour.image,
+      layout: viewLayout(colour),
+      colour: true,
+    }),
+  ];
+  const { primitive } = commandsOf({ views: (index) => sheets[index] ?? null });
+  primitive._syncViews({});
+  // Node decodes no image: both fail, and neither is ready to draw.
+  assert.equal(primitive.viewsState(0), 'failed');
+  assert.equal(primitive.viewsState(1), 'failed');
+  assert.deepEqual([primitive._viewsReady.x, primitive._viewsReady.y], [0, 0]);
+  assert.deepEqual(
+    [primitive._viewsColour.x, primitive._viewsColour.y],
+    [0, 1],
+  );
+  assert.deepEqual(
+    Cesium.Cartesian4.pack(primitive._viewGrid[0], []).slice(0, 2),
+    [4, 2],
+  );
+  assert.equal(primitive._viewGrid[0].w, 3, 'three rings');
+  assert.equal(primitive._viewGrid[1].w, 2, 'two rings');
+  // The second sheet's rings start halfway along: [frames, first, frames, first].
+  const half = VIEW_RINGS_MAX / 2;
+  assert.deepEqual(
+    Cesium.Cartesian4.pack(primitive._viewRings[0], []),
+    [1, 0, 2, 1],
+  );
+  assert.deepEqual(
+    Cesium.Cartesian4.pack(primitive._viewRings[half], []),
+    [1, 0, 3, 1],
+  );
+  // Read again, unchanged: nothing is redone.
+  const entries = [...primitive._viewEntry];
+  primitive._syncViews({});
+  assert.deepEqual(primitive._viewEntry, entries);
+  // The shader reads them through its uniforms, nothing made afresh.
+  const u = primitive._uniforms;
+  assert.equal(u.u_viewsColour(), primitive._viewsColour);
+  assert.equal(u.u_viewGrid(), primitive._viewGrid);
+  assert.equal(u.u_viewRings().length, VIEW_RINGS_MAX);
+  assert.equal(u.u_views1(), primitive._blank);
+  primitive.destroy();
+});

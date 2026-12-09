@@ -4,20 +4,20 @@ import { createDirectionsSource } from './source.js';
 
 const query = { mode: 'foot', a: { lon: 1, lat: 2 }, b: { lon: 3, lat: 4 } };
 
-test('route acquisition uses only the supplied transport and endpoint', async () => {
+test('route acquisition uses only the supplied transport', async () => {
   const controller = new AbortController();
   const payload = { ok: true, geometry: [[1, 2], [3, 4]] };
   const calls = [];
   const source = createDirectionsSource({
-    endpoint: 'https://routes.example/route',
     fetchImpl: async (...args) => { calls.push(args); return Response.json(payload); },
   });
   assert.deepEqual(await source.getRoute(query, { signal: controller.signal }), payload);
   assert.equal(calls.length, 1);
   const [url, init] = calls[0];
-  assert.equal(new URL(url).origin, 'https://routes.example');
-  assert.equal(new URL(url).searchParams.get('coords'), '1.000000,2.000000;3.000000,4.000000');
-  assert.equal(new URL(url).searchParams.get('profile'), 'foot');
+  const parsed = new URL(url, 'http://localhost');
+  assert.equal(parsed.pathname, '/api/route');
+  assert.equal(parsed.searchParams.get('coords'), '1.000000,2.000000;3.000000,4.000000');
+  assert.equal(parsed.searchParams.get('profile'), 'foot');
   assert.equal(init.signal, controller.signal);
   assert.equal(init.headers.Accept, 'application/json');
 });
@@ -40,4 +40,16 @@ test('route failures are surfaced without fallback requests', async () => {
     await assert.rejects(source.getRoute(query), status === 429 ? /rate limited/ : /HTTP 503/);
     assert.equal(calls, 1);
   }
+});
+
+test('a routing outage stays an outage when its body carries an error', async () => {
+  const source = createDirectionsSource({ fetchImpl: async () =>
+    Response.json({ ok: false, error: 'routing service unavailable' }, { status: 502 }) });
+  await assert.rejects(source.getRoute(query), { status: 502, message: 'Routing unavailable (HTTP 502)' });
+});
+
+test('a routing outage page that is not JSON still reads as an outage', async () => {
+  const source = createDirectionsSource({ fetchImpl: async () =>
+    new Response('<html>Bad Gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } }) });
+  await assert.rejects(source.getRoute(query), { status: 502, message: 'Routing unavailable (HTTP 502)' });
 });

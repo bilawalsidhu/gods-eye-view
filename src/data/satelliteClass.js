@@ -1,23 +1,26 @@
 /**
- * Satellite classification — CelesTrak source group → operator-legible class.
+ * Satellite labels and colours by CelesTrak source group, beneath the seven
+ * classes.
  *
- * The catalog already tags every satellite with the CelesTrak group it was
- * ingested from (`CATALOG_GROUPS` in satellites.js), so classification is a
- * pure lookup: no extra fetch, no heuristics, no per-frame work. This module is
- * the single source of truth for the class a satellite belongs to, the label
- * shown on its card, and the point color it renders in — the render path, the
- * tracked card, and the row legend all read the same table, so a palette edit
- * can never leave one surface disagreeing with another.
+ * The class a satellite is filed under (STATIONS, IMAGING, TELECOM,
+ * STARLINK, PROBES, DEBRIS or CLASSIFIED) is decided in src/layers/satellites/classes.js
+ * from SATCAT, the UCS database, names and the group, and that module owns
+ * each class's colour, legend label and toggle. This module keeps the
+ * group-based layer: the constellation subtype a card adds to the class
+ * (`TELECOM · GPS`, `STATIONS · ISS`; satelliteClassText), the group's own
+ * label for a satellite with no class (satelliteClassLabel), and the colour
+ * per group (satelliteClassColor), which the layer's base point styles use
+ * where a satellite has no class (src/layers/satellites/policy.js).
  *
- * Deliberately Cesium-free: colors are CSS hex strings that satellites.js
- * converts once at module load. That keeps this file unit-testable and lets the
- * legend swatches reuse the exact same strings the points are drawn with.
- *
- * Class order below is the legend order: crewed first (the objects people look
- * for), then the constellations users can actually name, then the grab-bag.
+ * Deliberately Cesium-free: colors are CSS hex strings that the layer
+ * converts once at module load, so this file stays unit-testable.
  */
 
 import { t, msg } from '../i18n/index.js';
+import {
+  SATELLITE_CLASS_DISPLAY,
+  satelliteOwner,
+} from '../layers/satellites/classes.js';
 
 /**
  * Class registry: the point color of each class. The card and legend text is
@@ -60,15 +63,6 @@ export const SATELLITE_CLASSES = Object.freeze({
   }),
 });
 
-/** Legend/report order for the classes above. */
-export const SATELLITE_CLASS_ORDER = Object.freeze([
-  'station',
-  'nav',
-  'geo',
-  'visual',
-  'comms',
-]);
-
 // What the card and legend show for each class.
 const CLASS_DISPLAY_KEYS = Object.freeze({
   station: Object.freeze({
@@ -105,10 +99,218 @@ const GROUP_CLASS = Object.freeze({
   visual: Object.freeze({ klass: 'visual', subtype: null }),
   'gps-ops': Object.freeze({ klass: 'nav', subtype: 'GPS' }),
   glonass: Object.freeze({ klass: 'nav', subtype: 'GLONASS' }),
+  'glo-ops': Object.freeze({ klass: 'nav', subtype: 'GLONASS' }),
   galileo: Object.freeze({ klass: 'nav', subtype: 'GALILEO' }),
+  beidou: Object.freeze({ klass: 'nav', subtype: 'BEIDOU' }),
   geo: Object.freeze({ klass: 'geo', subtype: null }),
   dense: Object.freeze({ klass: 'comms', subtype: 'STARLINK' }),
+  starlink: Object.freeze({ klass: 'comms', subtype: 'STARLINK' }),
+  oneweb: Object.freeze({ klass: 'comms', subtype: 'ONEWEB' }),
+  kuiper: Object.freeze({ klass: 'comms', subtype: 'KUIPER' }),
+  qianfan: Object.freeze({ klass: 'comms', subtype: 'QIANFAN' }),
+  'iridium-NEXT': Object.freeze({ klass: 'comms', subtype: 'IRIDIUM' }),
+  spire: Object.freeze({ klass: 'visual', subtype: 'SPIRE' }),
+  noaa: Object.freeze({ klass: 'visual', subtype: 'NOAA' }),
+  goes: Object.freeze({ klass: 'visual', subtype: 'GOES' }),
+  military: Object.freeze({ klass: 'visual', subtype: null }),
 });
+
+/** GNSS constellations that trigger sibling constellation highlighting on selection. */
+export const GNSS_CONSTELLATIONS = Object.freeze(
+  new Set(['gps', 'galileo', 'glonass', 'beidou']),
+);
+
+/** Whether a canonical constellation slug is one of the four global GNSS constellations. */
+export function isGnssConstellation(constellation) {
+  return (
+    typeof constellation === 'string' && GNSS_CONSTELLATIONS.has(constellation)
+  );
+}
+
+/** Group tag or CelesTrak path → canonical constellation slug. */
+const GROUP_CONSTELLATION = Object.freeze({
+  'gps-ops': 'gps',
+  glonass: 'glonass',
+  'glo-ops': 'glonass',
+  galileo: 'galileo',
+  beidou: 'beidou',
+  dense: 'starlink',
+  starlink: 'starlink',
+  oneweb: 'oneweb',
+  kuiper: 'kuiper',
+  qianfan: 'qianfan',
+  'iridium-NEXT': 'iridium',
+  spire: 'spire',
+  noaa: 'noaa',
+  goes: 'goes',
+  planet: 'planet',
+});
+
+/** Name patterns for constellation resolution regardless of which CelesTrak group won dedupe. */
+const CONSTELLATION_NAME_PATTERNS = Object.freeze([
+  ['gps', /^(?:GPS\b|NAVSTAR\b)/i],
+  ['glonass', /^(?:GLONASS\b|COSMOS\s+\d+\s*\(?GLONASS)/i],
+  ['galileo', /^(?:GALILEO\b|GSAT0\d)/i],
+  ['beidou', /^BEIDOU\b/i],
+  ['starlink', /^STARLINK\b/i],
+  ['oneweb', /^ONEWEB\b/i],
+  ['kuiper', /^KUIPER\b/i],
+  ['qianfan', /^QIANFAN\b/i],
+  ['iridium', /^IRIDIUM\b/i],
+  ['spire', /^(?:LEMUR|SPIRE)\b/i],
+  ['noaa', /^NOAA[ -]?\d/i],
+  ['goes', /^GOES[ -]?\d/i],
+  ['planet', /^(?:FLOCK|SKYSAT|PELICAN|SUPERDOVE|DOVE\b)/i],
+]);
+
+/** Canonical constellation slug → uppercase card subtype text. */
+const CONSTELLATION_SUBTYPE = Object.freeze({
+  gps: 'GPS',
+  glonass: 'GLONASS',
+  galileo: 'GALILEO',
+  beidou: 'BEIDOU',
+  starlink: 'STARLINK',
+  oneweb: 'ONEWEB',
+  kuiper: 'KUIPER',
+  qianfan: 'QIANFAN',
+  iridium: 'IRIDIUM',
+  spire: 'SPIRE',
+  noaa: 'NOAA',
+  goes: 'GOES',
+  planet: 'PLANET',
+  iss: 'ISS',
+  tiangong: 'TIANGONG',
+});
+
+/**
+ * Fallback ISO 3166-1 alpha-2 country code for constellations whose satellites
+ * may lack UCS/SATCAT records (for example newly launched groups with `satcat: false`).
+ * Multinational constellations (Galileo/ESA, ISS) intentionally stay null.
+ */
+const CONSTELLATION_COUNTRY_CODE = Object.freeze({
+  gps: 'US',
+  glonass: 'RU',
+  beidou: 'CN',
+  starlink: 'US',
+  oneweb: 'GB',
+  kuiper: 'US',
+  qianfan: 'CN',
+  iridium: 'US',
+  spire: 'US',
+  noaa: 'US',
+  goes: 'US',
+  planet: 'US',
+  tiangong: 'CN',
+});
+
+/**
+ * Mission-group aliases passed in a temporary array to `classifySatellite()`
+ * for extra groups not listed in `classes.js` `GROUP_CLASS`. Preserves real
+ * `sat.groups` on the catalog entry while preventing unnamed members of
+ * telecom/imaging constellations from falling back to `probes`.
+ */
+const EXTRA_GROUP_CLASS_ALIAS = Object.freeze({
+  beidou: 'galileo',
+  oneweb: 'geo',
+  kuiper: 'geo',
+  qianfan: 'geo',
+  'iridium-NEXT': 'geo',
+  spire: 'resource',
+  noaa: 'weather',
+  goes: 'weather',
+});
+
+/**
+ * Resolve a satellite's canonical constellation slug (e.g. `'gps'`, `'beidou'`,
+ * `'oneweb'`) from all real group memberships and its name so dedupe priority
+ * (e.g. a BeiDou satellite also appearing in `visual` or `geo`) never loses its
+ * constellation identity.
+ * @param {{noradId?: number, name?: string, group?: string|null, groups?: string[]|null}} input
+ * @returns {string|null}
+ */
+export function resolveSatelliteConstellation({
+  noradId,
+  name = '',
+  group = null,
+  groups = null,
+} = {}) {
+  if (noradId === 25544) return 'iss';
+  if (noradId === 48274) return 'tiangong';
+  const memberships = Array.isArray(groups) && groups.length ? groups : [group];
+  for (const membership of memberships) {
+    if (membership && GROUP_CONSTELLATION[membership]) {
+      return GROUP_CONSTELLATION[membership];
+    }
+  }
+  const label = String(name || '').trim();
+  if (label) {
+    for (const [slug, pattern] of CONSTELLATION_NAME_PATTERNS) {
+      if (pattern.test(label)) return slug;
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve a satellite's ISO 3166-1 alpha-2 country code using `satelliteOwner()`
+ * precedence (UCS → SATCAT → Starlink) with constellation fallback when neither
+ * catalog carries a record yet.
+ * @param {{ucs?: object|null, satcat?: object|null, satelliteClass?: string|null, constellation?: string|null}} input
+ * @returns {string|null}
+ */
+export function resolveSatelliteCountryCode({
+  ucs = null,
+  satcat = null,
+  satelliteClass = null,
+  constellation = null,
+} = {}) {
+  const owner = satelliteOwner({ ucs, satcat, satelliteClass });
+  if (owner?.countryCode) return owner.countryCode;
+  // An explicit multinational/organisation owner from UCS or SATCAT (e.g. ESA)
+  // is authoritative and must not be overwritten with a fallback country.
+  if (owner?.label) return null;
+  return constellation
+    ? (CONSTELLATION_COUNTRY_CODE[constellation] ?? null)
+    : null;
+}
+
+/**
+ * Compute orbit class (`'LEO'|'MEO'|'GEO'|'HEO'`) from a `satellite.js` satrec,
+ * matching `describeSatellite()` in `records.js`.
+ * @param {{no?: number, ecco?: number}|null|undefined} satrec
+ * @returns {'LEO'|'MEO'|'GEO'|'HEO'|null}
+ */
+export function satelliteOrbitClass(satrec) {
+  const meanMotion = Number(satrec?.no); // radians per minute
+  const eccentricity = Number(satrec?.ecco);
+  const periodMin = meanMotion > 0 ? (2 * Math.PI) / meanMotion : Number.NaN;
+  if (!Number.isFinite(periodMin)) return null;
+  if (Number.isFinite(eccentricity) && eccentricity > 0.25) return 'HEO';
+  if (periodMin < 128) return 'LEO';
+  if (Math.abs(periodMin - 1436) < 30) return 'GEO';
+  if (periodMin <= 1406) return 'MEO';
+  return null;
+}
+
+/**
+ * Build the temporary group-membership list passed to `classifySatellite()`,
+ * appending recognized mission-group aliases for extra groups without mutating
+ * the satellite's real `groups` array.
+ * @param {string[]|null|undefined} groups
+ * @returns {string[]}
+ */
+export function classificationGroupsFor(groups) {
+  if (!Array.isArray(groups) || !groups.length) return [];
+  let expanded = null;
+  for (const tag of groups) {
+    const alias = EXTRA_GROUP_CLASS_ALIAS[tag];
+    if (alias && !groups.includes(alias)) {
+      expanded ??= [...groups];
+      if (!expanded.includes(alias)) expanded.push(alias);
+    }
+  }
+  return expanded ?? groups;
+}
 
 /** Unknown groups fall back to the neutral bucket rather than vanishing. */
 const FALLBACK = Object.freeze({ klass: 'visual', subtype: null });
@@ -120,6 +322,14 @@ const FALLBACK = Object.freeze({ klass: 'visual', subtype: null });
  * VISUAL in both its label and the legend tally.
  */
 const ISS_CLASS = Object.freeze({ klass: 'station', subtype: 'ISS' });
+
+// Options made once: the overlay asks for every satellite's class per paint.
+const IS_ISS = Object.freeze({ isIss: true });
+const NOT_ISS = Object.freeze({ isIss: false });
+const ISS_LOCALIZED = Object.freeze({ isIss: true, localize: true });
+const ISS_RAW = Object.freeze({ isIss: true, localize: false });
+const OTHER_LOCALIZED = Object.freeze({ isIss: false, localize: true });
+const OTHER_RAW = Object.freeze({ isIss: false, localize: false });
 
 /**
  * Resolve a satellite to its class key and constellation subtype. This is the
@@ -160,57 +370,72 @@ export function satelliteClassLabel(
   group,
   { isIss = false, localize = true } = {},
 ) {
-  const { klass, subtype } = satelliteClassOf(group, { isIss });
+  const { klass, subtype } = satelliteClassOf(group, isIss ? IS_ISS : NOT_ISS);
   const label = CLASS_DISPLAY_KEYS[klass].label;
   const base = localize ? t(label) : label;
-  return subtype ? `${base} · ${subtype}` : base;
+  return subtype ? joinedClassText(base, subtype) : base;
 }
 
 /**
- * Tally satellites into a class → count record.
- * Split from the legend builder so the counting rule stays independent of how
- * the legend is presented. Entries may be bare group tags, or `{ group, isIss }`
- * descriptors when the caller can identify the ISS — the tally classifies
- * through satelliteClassOf, so the legend and the card always agree.
- * @param {Iterable<string|undefined|null|{group?: string, isIss?: boolean}>} entries
- *   One entry per satellite.
- * @returns {Record<string, number>} Class key → count.
+ * `${base} · ${subtype}`, built once per pair: the detection overlay asks for
+ * every satellite's class on every paint, and the pairs are few.
  */
-export function tallySatelliteClasses(entries) {
-  const counts = Object.create(null);
-  for (const entry of entries || []) {
-    const descriptor =
-      entry && typeof entry === 'object' ? entry : { group: entry };
-    const { klass } = satelliteClassOf(descriptor.group, {
-      isIss: descriptor.isIss,
-    });
-    counts[klass] = (counts[klass] || 0) + 1;
-  }
-  return counts;
+const _joinedClassText = new Map();
+function joinedClassText(base, subtype) {
+  let bySubtype = _joinedClassText.get(base);
+  if (!bySubtype) _joinedClassText.set(base, (bySubtype = new Map()));
+  let text = bySubtype.get(subtype);
+  if (text === undefined)
+    bySubtype.set(subtype, (text = `${base} · ${subtype}`));
+  return text;
 }
 
 /**
- * Build the layer-row legend from a class tally.
- * Classes with no members are omitted so the legend never advertises a class
- * that is not on screen (COMMS only appears once DENSE is on).
- * @param {Record<string, number>} counts Class key → count (see tallySatelliteClasses).
- * @returns {Array<{ klass: string, label: string, color: string, blurb: string, count: number }>}
- *   Present classes in legend order.
+ * The class a satellite shows on its card, label, overlay and orbital
+ * readout: its class (src/layers/satellites/classes.js) with the CelesTrak group's
+ * subtype where one says more ("TELECOM · GPS", "STATIONS · ISS"). A subtype
+ * that only repeats the class ("STARLINK · STARLINK") is dropped. Without a
+ * class the group's label stands (satelliteClassLabel).
+ * @param {string|null|undefined} satelliteClass Six-class id.
+ * @param {string|undefined|null} group CelesTrak group tag.
+ * @param {{ isIss?: boolean, localize?: boolean }} [options] As for
+ *   satelliteClassLabel.
+ * @returns {string} Display label.
  */
-export function satelliteClassLegend(counts) {
-  const result = [];
-  for (const klass of SATELLITE_CLASS_ORDER) {
-    const count = counts?.[klass];
-    if (!(count > 0)) continue;
-    const spec = SATELLITE_CLASSES[klass];
-    const display = CLASS_DISPLAY_KEYS[klass];
-    result.push({
-      klass,
-      label: t(display.label),
-      color: spec.color,
-      blurb: t(display.blurb),
-      count,
-    });
-  }
-  return result;
+export function satelliteClassText(
+  satelliteClass,
+  group,
+  { isIss = false, localize = true, constellation = null } = {},
+) {
+  const display = SATELLITE_CLASS_DISPLAY[satelliteClass];
+  if (!display)
+    return satelliteClassLabel(
+      group,
+      isIss
+        ? localize
+          ? ISS_LOCALIZED
+          : ISS_RAW
+        : localize
+          ? OTHER_LOCALIZED
+          : OTHER_RAW,
+    );
+  const base = localize ? t(display.label) : display.label;
+  // Dead/debris objects show DEBRIS alone without a live constellation subtype.
+  if (satelliteClass === 'debris') return base;
+  const groupInfo = satelliteClassOf(group, isIss ? IS_ISS : NOT_ISS);
+  const subtype =
+    (isIss ? 'ISS' : null) ||
+    groupInfo.subtype ||
+    (constellation ? (CONSTELLATION_SUBTYPE[constellation] ?? null) : null);
+  const isGnss =
+    !isIss && (isGnssConstellation(constellation) || groupInfo.klass === 'nav');
+  const displayLabel = isGnss ? CLASS_DISPLAY_KEYS.nav.label : display.label;
+  const displayBase = isGnss
+    ? localize
+      ? t(displayLabel)
+      : displayLabel
+    : base;
+  return subtype && subtype !== displayLabel
+    ? joinedClassText(displayBase, subtype)
+    : displayBase;
 }

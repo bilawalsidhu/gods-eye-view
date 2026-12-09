@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { createAisStreamAdapter } from '../../../src/data/aisStreamAdapter.js';
-import { parseSilenceTimeoutEnv } from '../../../src/data/aisWatchdog.js';
+import { createAisStreamAdapter } from './ais-stream-adapter.js';
+import { parseSilenceTimeoutEnv } from './ais-watchdog.js';
 import { clampInt } from '../common/query.js';
 import {
   AISSTREAM_CACHE_MAX,
@@ -10,6 +10,8 @@ import {
   readAisTrack,
   aisStreamRows,
   newestAisPositionAt,
+  aisStreamVesselCount,
+  pruneAisStreamCache,
 } from './ais-store.js';
 // ---------------------------------------------------------------------------
 // AISStream live vessel cache state
@@ -27,8 +29,13 @@ const AISSTREAM_DEFAULT_MESSAGE_TYPES = [
   'ExtendedClassBPositionReport',
   'ShipStaticData',
   'StaticDataReport',
+  // Buoys, beacons and other aids to navigation (AIS message 21).
+  'AidsToNavigationReport',
+  // Coast and AIS base stations (message 4) and search-and-rescue aircraft (message 9).
+  'BaseStationReport',
+  'StandardSearchAndRescueAircraftReport',
 ];
-// Watchdog budgets (policy lives in src/data/aisWatchdog.js). Silence is
+// Watchdog budgets (policy lives in ais-watchdog.js). Silence is
 // REPORTED quickly and ACTED ON slowly: a dead feed must read as dead within
 // ~2 min, but recycling the socket is throttled so recovery can never become a
 // reconnect cycle against AISStream's one-connection-per-key limit.
@@ -50,7 +57,7 @@ const AISSTREAM_TICK_MS = 15_000;
 /**
  * @type {ReturnType<typeof createAisStreamAdapter>|null}
  * Module-lifetime: it owns the socket-generation namespace, which must never
- * restart across a dev-server reload (see aisStreamAdapter.js ownership rules).
+ * restart across a dev-server reload (see ais-stream-adapter.js ownership rules).
  */
 let _aisAdapter = null;
 /** @type {{silenceWatch:boolean,reportMs:number,recycleMs:number,url:string}|null} */
@@ -155,6 +162,11 @@ export function aisLiveProxy() {
 
   return {
     name: 'ais-live-proxy',
+    api: {
+      // Counts only what the store already holds, without opening or resubscribing the stream.
+      readLayerCount: () =>
+        process.env.AISSTREAM_API_KEY ? aisStreamVesselCount() : null,
+    },
     configureServer(server) {
       install(server.middlewares);
       startAisStreamWatchdogTick();
@@ -180,7 +192,7 @@ export function aisLiveProxy() {
  *
  * Node's built-in WebSocket cannot be used here: it has no terminate(), and
  * its close() waits forever for a close frame a black-holed peer never sends
- * (verified in src/data/aisWatchdogTransport.test.mjs). A socket parked in
+ * (verified in ais-watchdog-transport.test.mjs). A socket parked in
  * CLOSING keeps holding AISStream's single per-key connection, which is how
  * the reverted watchdog wedged.
  *
@@ -251,6 +263,7 @@ function aisWatchdogPolicy() {
  */
 function aisAdapter() {
   if (_aisAdapter) return _aisAdapter;
+  let worldwide = false;
   _aisAdapter = createAisStreamAdapter({
     createSocket: (url) => {
       const WebSocketCtor = aisWebSocketImpl();
@@ -258,8 +271,13 @@ function aisAdapter() {
       return new WebSocketCtor(url);
     },
     resolveUrl: () => aisWatchdogPolicy().url,
-    buildSubscription: aisStreamSubscription,
-    ingestEnvelope: ingestAisStreamEnvelope,
+    buildSubscription: () => {
+      const subscription = aisStreamSubscription();
+      // A reload may change the box while earlier positions remain in the store.
+      worldwide = aisSubscriptionIsWorldwide(subscription.BoundingBoxes);
+      return subscription;
+    },
+    ingestEnvelope: (envelope) => ingestAisStreamEnvelope(envelope, worldwide),
     warn: (message) => console.warn(message),
   });
   _aisAdapter.setWatchdogOptions(aisWatchdogBudgets());
@@ -338,6 +356,8 @@ function startAisStreamWatchdogTick() {
     } catch (error) {
       console.warn('[AISStream] watchdog tick failed', error?.message || '');
     }
+    // The store's expiry runs here, so a silent feed still frees its vessels.
+    pruneAisStreamCache();
   }, AISSTREAM_TICK_MS);
   _aisStreamTickTimer.unref?.();
 }
@@ -381,13 +401,21 @@ function aisStreamSubscription() {
   };
 }
 
-function parseJsonEnv(key, fallback) {
+/**
+ * Whether the stream subscribes to the default worldwide box. Unset or
+ * unreadable AISSTREAM_BOUNDING_BOXES falls back to that box.
+ */
+function aisSubscriptionIsWorldwide(boxes) {
+  return JSON.stringify(boxes) === JSON.stringify(AISSTREAM_DEFAULT_BBOXES);
+}
+
+function parseJsonEnv(key, fallback, { warn = true } = {}) {
   const value = process.env[key];
   if (!value) return fallback;
   try {
     return JSON.parse(value);
   } catch {
-    console.warn(`[AISStream] Invalid ${key}; using default.`);
+    if (warn) console.warn(`[AISStream] Invalid ${key}; using default.`);
     return fallback;
   }
 }

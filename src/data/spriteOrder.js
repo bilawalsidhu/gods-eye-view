@@ -1,78 +1,57 @@
-/** Bottom-to-top order for near-plane-clamped contact sprite collections. */
+/** Bottom-to-top order of the sprite layers' icon and dot sets. */
 export const SPRITE_LAYER_ORDER = Object.freeze([
+  'shipwrecks',
+  'wildlife-density',
   'cctv',
+  'local-dams',
+  'local-datacenters',
+  'military-installations',
+  'earthquakes',
   'firms',
+  'fire-perimeters',
+  'wildlife-sightings',
   'bikeshare',
   'transit',
   'transit-motion',
+  'rail',
   'directions',
   'ais',
   'military',
   'flights',
 ]);
 
-/** @type {Map<string, Object>} */
-const _collections = new Map();
-
 /**
- * Register the current primitive collection for a sprite layer.
+ * The draw order (`SetSpec.drawOrder`) a sprite layer's set is made with:
+ * its place in `SPRITE_LAYER_ORDER`, counted back from -1 for flights, so
+ * flights draw over every other sprite layer and the rest follow the list,
+ * whichever layer was turned on first. Every set at the default order, 0
+ * (selection highlights, route endpoints, the tracked plane and the other
+ * overlays), stays over all of them, as it did when the sprite sets were
+ * raised to the bottom of the scene. A key not in the list gets 0.
  * @param {string} layerId - Stable sprite-order layer key.
- * @param {Object} collection - Cesium billboard/point primitive collection.
- * @returns {void}
+ * @returns {number}
  */
-export function registerSpriteCollection(layerId, collection) {
-  if (!layerId || !collection) return;
-  _collections.set(layerId, collection);
+export function spriteDrawOrder(layerId) {
+  const index = SPRITE_LAYER_ORDER.indexOf(layerId);
+  return index < 0 ? 0 : index - SPRITE_LAYER_ORDER.length;
 }
 
 /**
- * Remove a registered collection (primarily useful to lifecycle tests).
- * @param {string} layerId - Stable sprite-order layer key.
- * @param {Object} [collection] - Optional identity guard against stale teardown.
- * @returns {void}
+ * The draw order (`SetSpec.drawOrder`) for trails and orbital paths: strictly
+ * below every sprite layer in `SPRITE_LAYER_ORDER`, so aircraft, vessel and
+ * satellite sprites always draw cleanly on top of trails in every renderer.
  */
-export function unregisterSpriteCollection(layerId, collection) {
-  if (collection && _collections.get(layerId) !== collection) return;
-  _collections.delete(layerId);
-}
+export const TRAIL_DRAW_ORDER = -(SPRITE_LAYER_ORDER.length + 1);
 
 /**
- * Reassert deterministic sprite stacking after any layer enable/init.
- * Cesium's stable translucent sort otherwise preserves first-enable primitive
- * order. Raising bottom-to-top makes flights the final/top collection.
- * @param {Cesium.Viewer|Object} viewer - Active viewer.
- * @returns {void}
+ * The draw order (`SetSpec.drawOrder`) for cartographic base-plane labels:
+ * strictly below `TRAIL_DRAW_ORDER` and every sprite layer so live entities,
+ * trails, and HUD callouts always draw on top of geographic names.
  */
-export function restoreSpriteOrder(viewer) {
-  if (!viewer || viewer.isDestroyed?.()) return;
-  const scene = viewer.scene;
-  const primitives = scene?.primitives;
-  if (!primitives || scene.isDestroyed?.() || primitives.isDestroyed?.())
-    return;
-
-  for (const layerId of SPRITE_LAYER_ORDER) {
-    const collection = _collections.get(layerId);
-    if (!collection || collection.isDestroyed?.()) continue;
-    if (primitives.contains?.(collection) === false) continue;
-    primitives.raiseToTop(collection);
-  }
-}
+export const CARTOGRAPHIC_LABEL_DRAW_ORDER = TRAIL_DRAW_ORDER - 1;
 
 /**
- * Explicit layer-enable wiring seam. Production callers use the shared
- * restorer by default; tests inject a spy to pin each enable path without
- * constructing a WebGL viewer.
- * @param {string} layerId - Sprite layer whose enable path is restoring order.
- * @param {Cesium.Viewer|Object} viewer - Active viewer.
- * @param {(viewer: Object) => void} [restore=restoreSpriteOrder] - Test seam.
- * @returns {void}
+ * The draw order (`SetSpec.drawOrder`) for cartographic base-plane borders:
+ * strictly below `CARTOGRAPHIC_LABEL_DRAW_ORDER`, trails, and all live sprites.
  */
-export function restoreSpriteOrderOnEnable(
-  layerId,
-  viewer,
-  restore = restoreSpriteOrder,
-) {
-  if (!SPRITE_LAYER_ORDER.includes(layerId) || typeof restore !== 'function')
-    return;
-  restore(viewer);
-}
+export const CARTOGRAPHIC_BORDER_DRAW_ORDER = TRAIL_DRAW_ORDER - 2;

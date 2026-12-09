@@ -1,5 +1,5 @@
-// STRUCTURAL contracts only: where files live, which ids the markup carries,
-// what the docs may claim. Things a running test cannot observe.
+// STRUCTURAL contracts only: where files live and which ids the markup carries.
+// Things a running test cannot observe.
 //
 // Everything about the tool's BEHAVIOUR — the pointer lease, borrowing and
 // restoring the viewer's own click actions, teardown, the Enter key, preview
@@ -23,7 +23,7 @@ test('the application composition wires the draw tool and owns its teardown', ()
   const tools = read('src/app/tools.js');
   const engineAt = tools.indexOf('const annotations = initAnnotations({');
   const drawAt = tools.indexOf(
-    'const drawTool = initDrawTool({ viewer, annotations });',
+    'const drawTool = initDrawTool({\n    viewer,\n    annotations,\n    navigation: styleManager,\n    publish: (view) => displayStore.publishDraw(view),',
   );
   assert.ok(engineAt >= 0, 'initAnnotations call missing');
   assert.ok(
@@ -56,43 +56,73 @@ test('the engine resolves manual geometry before any name resolution', () => {
   );
   assert.match(
     engine,
-    /if \(mode === 'manual'\) return baseLabel \? `\$\{baseLabel\} — \$\{dist\}` : dist;/,
+    /if \(mode === 'manual'\) \{[\s\S]*?return baseLabel \? `\$\{baseLabel\} — \$\{dist\}` : dist;\s*\}/,
     'a drawn line reports length, never a walk time',
   );
 });
 
 test('the Draw control markup carries the ids the tool binds to', () => {
-  // The DISPLAY rail is a component template now, assembled into index.html at
-  // build time — the markup is not in index.html any more.
-  const html = read('src/ui/templates/display-controls.html');
+  // TOOLS ▸ Draw is a Vue view (DrawControls, with DrawMarkList for the
+  // drawn shapes' rows), rendered into the Tools panel.
+  const html = [
+    read('src/ui/views/panels/DrawControls.vue'),
+    read('src/ui/views/panels/DrawMarkList.vue'),
+  ].join('\n');
   const ids = [
     'draw-toggle',
     'draw-mode-row',
+    'draw-colors',
     'draw-label-row',
-    'draw-label-input',
-    'draw-color-select',
-    'draw-clear',
     'draw-hint',
+    'draw-mark-list',
   ];
   for (const id of ids) {
     assert.match(
       html,
       new RegExp(`id="${id}"`),
-      `#${id} missing from index.html`,
+      `#${id} missing from the Draw views`,
     );
   }
-  for (const shape of ['area', 'line', 'pin']) {
+  // Shapes are icons, named for screen readers and tooltips.
+  for (const [shape, icon] of [
+    ['area', 'pentagon'],
+    ['rect', 'crop_square'],
+    ['free', 'gesture'],
+    ['line', 'timeline'],
+    ['pin', 'location_on'],
+  ]) {
     assert.match(
       html,
-      new RegExp(`data-shape="${shape}"`),
+      new RegExp(`icon: '${icon}', attrs: \\{ 'data-shape': '${shape}' \\}`),
       `shape button ${shape} missing`,
     );
   }
-  for (const id of ids) {
+  assert.ok(
+    read('src/ui/views/LayerPanelsView.vue').includes('<DrawControls />'),
+    'the Tools panel renders Draw',
+  );
+  assert.ok(
+    !read('src/ui/views/panels/DisplayPanel.vue').includes('draw-toggle'),
+    'Draw is no longer in DISPLAY',
+  );
+  // The rows and the hint render what the tool publishes; the controls
+  // call the actions the tool connects to the display store.
+  for (const action of [
+    "act('toggleDraw')",
+    "act('setDrawShape', $event)",
+    "act('setDrawColor', $event)",
+    "act('renameDrawMark', row.id, next)",
+    "act('recolorDrawMark', row.id, color)",
+    "act('toggleDrawMark', row.id)",
+    "act('flyToDrawMark', row.id)",
+    "act('removeDrawMark', row.id)",
+  ]) {
+    assert.ok(html.includes(action), `the Draw views must call ${action}`);
+    const name = /act\('([a-zA-Z]+)'/.exec(action)[1];
     assert.match(
       tool(),
-      new RegExp(`getElementById\\('${id}'\\)`),
-      `drawTool must bind #${id}`,
+      new RegExp(`\\b${name}: `),
+      `drawTool must answer ${name}`,
     );
   }
 });
@@ -102,21 +132,22 @@ test('the DISPLAY rail styles live in their current owner, not the shim', () => 
   // these rules lived in the root style.css. That file is an import shim now,
   // and putting rules back into it would silently undo the split.
   const shim = read('style.css');
-  assert.ok(
-    shim.split('\n').length < 40,
-    'style.css is an import shim, not a stylesheet',
-  );
+  const rules = shim
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .filter((line) => line.trim() && !/^@import '[^']+';$/.test(line.trim()));
+  assert.deepEqual(rules, [], 'style.css is an import shim, not a stylesheet');
   assert.doesNotMatch(
     shim,
-    /draw-hint|pp-text-input/,
+    /draw-hint|draw-color/,
     'draw styles belong to a component stylesheet',
   );
   const controls = read('src/ui/styles/controls.css');
   for (const rule of [
     '#draw-mode-row',
     '#draw-label-row',
-    '.pp-text-input',
-    '.draw-clear-btn',
+    '.draw-color',
+    '.draw-mark-name',
     '.draw-hint',
     'body.gev-drawing',
   ]) {
@@ -138,29 +169,6 @@ test('nothing promises a GeoJSON export for drawn shapes', () => {
       `${file} still claims a GeoJSON export`,
     );
   }
-  for (const file of ['README.md', 'CHANGELOG.md', 'docs/CURRENT-STATE.md']) {
-    const source = read(file);
-    const at = source.indexOf('DISPLAY ▸ **Draw**');
-    const start = at >= 0 ? at : source.indexOf('DISPLAY ▸ Draw');
-    assert.ok(start >= 0, `${file} should describe the Draw control`);
-    const section = source.slice(start, start + 1200);
-    assert.doesNotMatch(
-      section,
-      /GeoJSON/i,
-      `${file} still claims a GeoJSON export for drawn shapes`,
-    );
-  }
-});
-
-test('the docs do not promise a vertex height the renderer would discard', () => {
-  // Areas and routes are DRAPED, so a per-vertex height is not a placement.
-  // That the finished spec actually drops it is asserted against the running
-  // module in drawToolBehaviour.test.mjs; this only guards the wording.
-  assert.doesNotMatch(tool(), /lands on the roof/);
-  assert.doesNotMatch(
-    read('docs/CURRENT-STATE.md'),
-    /a vertex on a roof lands on the roof/,
-  );
 });
 
 test('draped marks classify onto terrain as well as 3D tiles', () => {
@@ -169,11 +177,8 @@ test('draped marks classify onto terrain as well as 3D tiles', () => {
   // rendered proof is in scripts/qa-draw-tool.mjs, which counts stroke pixels
   // against a keyless server; this stops the constant being narrowed again.
   const renderer = read('src/annotations/worldAnnotationRenderer.js');
-  assert.match(renderer, /const CLASSIFY = Cesium\.ClassificationType\.BOTH;/);
-  assert.doesNotMatch(
-    renderer,
-    /classificationType: Cesium\.ClassificationType\.CESIUM_3D_TILE/,
-  );
+  assert.match(renderer, /const CLAMP_TO = 'both';/);
+  assert.doesNotMatch(renderer, /clampTo: '(tiles|terrain)'/);
 });
 
 test('the draw modules are registered for formatting and boundary checks', () => {

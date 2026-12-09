@@ -1,0 +1,148 @@
+import { defineStore } from 'pinia';
+import { markRaw, shallowRef } from 'vue';
+import { createOwners } from './owners.js';
+import { presented } from './presented.js';
+
+/**
+ * Cockpit content as its views render it. The Cockpit controller presents
+ * which Cockpit surfaces are shown, the briefing card's pages, cycle toggle, regional news and local
+ * conditions, the Contact card's readouts and weather toggle, the
+ * instruments, the flight plan, the vision selector and the signal rows,
+ * and publishes them here. Card actions return through the app's connected
+ * Cockpit owner.
+ */
+export const useCockpitStore = defineStore('gev-cockpit', () => {
+  const { connect, act, detach } = createOwners();
+  /** Which Cockpit surfaces are shown; null until the controller first syncs. */
+  const [presence, publishPresence] = presented();
+
+  /** The presented briefing; null until the controller first presents it. */
+  const [brief, publishBrief] = presented();
+
+  /** The presented Contact card; null until the controller first presents it. */
+  const [context, publishContext] = presented();
+
+  /**
+   * The presented instruments; null until the first HUD update. Besides the
+   * readouts, `look: { offset, yawDeg, readout }` says whether a bridge view
+   * is turned off the bow, the yaw it is turned to (degrees in -180..180,
+   * starboard positive; the radar draws its look line there) and the worded
+   * readout. An aircraft's look always rests (`offset: false`).
+   */
+  const [instruments, publishInstruments] = presented();
+
+  /** The presented flight plan and destination arrow; null until the first. */
+  const [route, publishRoute] = presented();
+
+  /** The presented vision selector; null until the first vision change. */
+  const [vision, publishVision] = presented();
+
+  /** The presented signal rows; null until the controller first presents them. */
+  const [signals, publishSignals] = presented();
+
+  /**
+   * The bridge radar: null outside a vessel bridge. Shape:
+   * `{ rangeNm, rangeLabel, ringsNm: number[], headingDeg,
+   *    ownRelativeCourseDeg|null,
+   *    contacts: [{ id, name, x, y, distanceNm, relativeBearingDeg,
+   *    relativeCourseDeg|null, color, stale }],
+   *    chartOn, namesOn, chart, credit: string[],
+   *    names: [{ id, side: 'right'|'left' }] }` where
+   * x/y are heading-up screen fractions in [-1, 1] (x right, y up) of the
+   * range circle. `chartOn` and `namesOn` are the CHART and NAMES switches;
+   * `chart` is what the chart canvas paints, a new object only when it must
+   * be painted again (src/ui/cockpitRadarChart.js); `credit` names the chart's
+   * sources while it is drawn; `names` are the contacts to name, with the
+   * side of the echo each label is on.
+   */
+  const [radar, publishRadar] = presented();
+
+  /**
+   * The orbital view's HUD: null outside a satellite subject. Shape:
+   * `{ name, classLabel, altitudeM, velocityMps|null, latitude, longitude,
+   *    zoom, zoomSteps: number[], maxZoom, footprintKm|null,
+   *    sensor: { label|null, swathKm, swathApprox, reachKm|null,
+   *      reachSide: 'both'|'right'|'left'|null, reachApprox, tasked,
+   *      zoomMode|null, zoom|null }|null,
+   *    transition: { active, blurPx, lockTick },
+   *    look: { offset, readout, swathScale, swathKm|null,
+   *      focus: { key, label }|null }, trackUp, northDeg,
+   *    place: { kind: 'country'|'sea'|'ocean', name, countryCode,
+   *      division?|null, near?|null }|null|undefined,
+   *    noradId|null, cosparId|null, tle: { line1|null, line2|null, epochMs }|null,
+   *    tleAgeMs|null (now minus the TLE epoch, read on each publish),
+   *    owner: { countryCode|null, label|null }|null, operator|null }` where
+   * `place` is what the sub-satellite point is over (undefined until the
+   * first offline lookup lands, null when nothing named holds it; see
+   * src/data/placeBelow.js), the identity fields come from the satellites
+   * layer and are null when unknown, `classLabel` is
+   * already localized (the satellite layer's class label, e.g. "NAV · GPS"),
+   * `velocityMps` is the orbital (inertial) speed, latitude/longitude are the
+   * sub-satellite point in degrees, `zoom` is one of `zoomSteps` (1, 2, 4, 8,
+   * and up to 128 for an imaging satellite with a known sensor: `maxZoom`) or
+   * the SENSOR step's zoom between them, `sensor` is the imaging sensor's
+   * standard-mode swath and Reach as drawn on the ground (the same off
+   * nadir) and the zoom that frames its narrowest swath (null when outside
+   * 1x..maxZoom),
+   * `footprintKm` is the nadir ground width across the frame at that zoom
+   * (null while the view is tilted off nadir), `transition` is a zoom step in
+   * flight: `active` while the field of view moves, `blurPx` the focus-pull
+   * blur for the picture, `lockTick` true briefly once the step settles (see
+   * src/cockpitOrbital.js), `look` says whether the view is tilted off
+   * nadir and words the tilt (`readout`, '' at nadir), with the approximate
+   * ground width at the tilted view's centre (`swathKm`, null at nadir) and
+   * its ratio to the nadir footprint (`swathScale`, 1 at nadir) and the
+   * mapped point a ground focus holds the view on (`focus`; the readout
+   * then gives the single off-nadir angle to it), `trackUp`
+   * whether the view is turned to the ground track (false for a satellite with none,
+   * which stays north-up) and `northDeg` where north sits, in degrees
+   * clockwise from the top (0 when north-up).
+   */
+  const [orbital, publishOrbital] = presented();
+
+  /**
+   * The utility strip's measured layout: its top and height limits as CSS
+   * lengths (null leaves the stylesheet's), whether only the expanded control
+   * fits, and whether a collapsed control beside an expanded one is hidden
+   * from assistive technology. Null until the first layout pass.
+   */
+  const utilityLayout = shallowRef(null);
+
+  /** @param {?object} next A fresh layout; one equal to the current is dropped. */
+  function publishUtilityLayout(next) {
+    const current = utilityLayout.value;
+    if (
+      next &&
+      current &&
+      Object.keys(next).every((key) => next[key] === current[key])
+    )
+      return;
+    utilityLayout.value = next && markRaw(next);
+  }
+
+  return {
+    connect,
+    act,
+    detach,
+    presence,
+    publishPresence,
+    brief,
+    publishBrief,
+    context,
+    publishContext,
+    instruments,
+    publishInstruments,
+    route,
+    publishRoute,
+    vision,
+    publishVision,
+    signals,
+    publishSignals,
+    radar,
+    publishRadar,
+    orbital,
+    publishOrbital,
+    utilityLayout,
+    publishUtilityLayout,
+  };
+});

@@ -1,7 +1,9 @@
-import * as Cesium from 'cesium';
+import { findCamera } from '../render/rendererOf.js';
+import { stopFollowing } from '../data/followed.js';
 import { t } from '../i18n/index.js';
 import { createStateChannel } from '../app/stateChannel.js';
 import { LocationControls } from './location.js';
+import { worldClock } from '../time/worldClock.js';
 
 /** Own destination selection, lookup, orbit and world-jump lifetime. */
 export class LocationNavigation {
@@ -9,15 +11,14 @@ export class LocationNavigation {
     viewer,
     placeSearch,
     services,
-    elements,
     navigation,
     readCockpit,
     operations,
+    homeView = null,
   }) {
     Object.assign(
       this,
-      { viewer, placeSearch, services, navigation, readCockpit },
-      elements,
+      { viewer, placeSearch, services, navigation, readCockpit, homeView },
       operations,
     );
     this._disposed = false;
@@ -26,13 +27,12 @@ export class LocationNavigation {
     this._activePoiIndex = null;
     this._currentTarget = null;
     this._currentPoi = null;
-    this._searchedLocationLabel = null;
     this._trafficTransitionTimer = null;
     this._globeResetPromise = null;
     this._cancelGlobeReset = null;
     this._worldJumpActive = false;
+    this._worldJumpTransition = null;
     this.orbitController = new services.OrbitController(viewer);
-    this._orbitIndicator = null;
     this._locationState = createStateChannel(
       () => this._locationLookup?.getState() || null,
     );
@@ -84,11 +84,9 @@ export class LocationNavigation {
       this._activeLocationSearchGeneration = change.generation;
       this._setLocationSearchError(null);
     } else if (change.type === 'found') {
-      this._searchedLocationLabel = state.destination.label || state.query;
       this._setActiveLocation(null);
       this._currentPoi = null;
       this._collapsePOIRow();
-      this._updateLocationMiniStatus();
     } else if (change.type === 'missing')
       this._setLocationSearchError(
         `${t('Location not found')}. ${t('Check the spelling and press Enter to search again.')}`,
@@ -98,9 +96,7 @@ export class LocationNavigation {
         `${t('Search failed')}. ${t('Press Enter to try again.')}`,
       );
     else if (change.type === 'settled')
-      this._settleLocationSearchUi(change.generation, {
-        keepQuery: state.status === 'missing' || state.status === 'failed',
-      });
+      this._settleLocationSearchUi(change.generation);
     else if (
       change.type === 'reset' &&
       this._activeLocationSearchGeneration !== null
@@ -109,28 +105,18 @@ export class LocationNavigation {
     }
   }
 
-  /** Show, or with null clear, the announced error under the search field. */
+  /** Show, or with null clear, the lookup's announced error. */
   _setLocationSearchError(message) {
-    const input = this._locationSearch;
-    const error = this._locationSearchError;
-    if (error) error.textContent = message || '';
-    if (!input) return;
-    if (message) {
-      input.setAttribute('aria-invalid', 'true');
-      if (error?.id) input.setAttribute('aria-describedby', error.id);
-    } else {
-      input.removeAttribute('aria-invalid');
-      input.removeAttribute('aria-describedby');
-    }
+    this._locationControls?.setSearchError(message);
   }
 
-  _initLocationBar() {
+  _initLocationControls() {
     const { CITY_POIS, searchAndFlyTo, LocationSearch } = this.services;
     this._locationControls?.destroy();
     this._locationLookupUnsubscribe?.();
     this._locationLookup?.destroy();
     this._locationLookup = new LocationSearch({
-      input: this._locationSearch,
+      setSearching: (active) => this._locationControls?.setSearching(active),
       begin: () => this._beginDeferredNavigation('location'),
       isCurrent: (generation) =>
         !this._disposed && generation === this._navigationGeneration,
@@ -146,30 +132,25 @@ export class LocationNavigation {
       },
       onError: (error) => console.error('[Search] Geocoding failed:', error),
     });
-    this._locationLookupUnsubscribe = this._locationLookup.subscribe(
-      ({ initial, change }) => {
-        this._locationState.publish(initial ? { type: 'reset' } : change);
-      },
-    );
     this._locationControls = new LocationControls({
-      elements: {
-        pills: this._locationPills,
-        poiRow: this._poiRow,
-        divider: this._locationBarDivider,
-        search: this._locationSearch,
-        searchToggle: this._searchToggle,
-        resetButtons: [this._resetGlobeBtn, this._cockpitResetGlobeBtn],
-        statusCity: this._locationMiniCity,
-        statusPoi: this._locationMiniPoi,
-      },
+      publish: (view) => this._publishLocation?.(view),
       cities: CITY_POIS,
       getExpandedCity: () => this._expandedCityId,
       onCity: (id) => this._onCityPillClick(id),
       onPoi: (id, index) => this._onPoiClick(id, index),
       onSearch: (query) => this._locationLookup.run(query),
       onSearchEdit: () => this._setLocationSearchError(null),
-      onReset: () => this.resetToGlobeView(),
+      onReset: () => this.resetToGlobeView({ fullReset: true }),
     });
+    // The new lookup's reset settles a replaced lookup's search through the
+    // new controls, so it subscribes once they are in place.
+    this._locationLookupUnsubscribe = this._locationLookup.subscribe(
+      ({ initial, change }) => {
+        this._locationState.publish(initial ? { type: 'reset' } : change);
+      },
+    );
+    this._connectLocation?.(this._locationControls);
+    this._connectGlobeReset?.(this._locationControls);
   }
 
   _beginWorldJumpTransition() {
@@ -191,21 +172,36 @@ export class LocationNavigation {
   }
 
   _flyWithTransition(cityChanged, flyAction) {
-    return this._runExplicitNavigation('location', () => {
-      if (!cityChanged) return flyAction({});
-      let completed = false;
+    // Take ownership before release cancels the previous flight. A landmark
+    // in the same city inherits the pause until its own flight ends.
+    const previous = this._worldJumpTransition;
+    const transition = {};
+    this._worldJumpTransition = transition;
+    let ran = false;
+    const result = this._runExplicitNavigation('location', () => {
+      ran = true;
+      if (!cityChanged && !this._worldJumpActive) return flyAction({});
       const finalize = () => {
-        if (completed || this._disposed) return;
-        completed = true;
+        if (this._disposed || this._worldJumpTransition !== transition) return;
+        this._worldJumpTransition = null;
         this._endWorldJumpTransition();
       };
       const result = flyAction({
         onStart: () => this._beginWorldJumpTransition(),
         onComplete: finalize,
+        onCancel: finalize,
       });
-      this._trafficTransitionTimer = window.setTimeout(finalize, 5200);
+      // Past the flight's end, in case it never reports one.
+      clearTimeout(this._trafficTransitionTimer);
+      this._trafficTransitionTimer = window.setTimeout(
+        finalize,
+        (result?.durationMs ?? 3000) + 2200,
+      );
       return result;
     });
+    // Navigation can be refused before release.
+    if (!ran) this._worldJumpTransition = previous;
+    return result;
   }
 
   _onCityPillClick(cityId) {
@@ -225,14 +221,12 @@ export class LocationNavigation {
     this._expandPOIRow(cityId);
     this._setActiveLocation(cityId);
     this._activePoiIndex = 0;
-    this._updatePoiHighlight();
 
     // Track current target + POI for orbit
     if (result) {
       this._currentTarget = result.targetPosition;
       this._currentPoi = CITY_POIS[cityId].pois[0];
     }
-    this._updateLocationMiniStatus();
   }
 
   _onPoiClick(cityId, poiIndex) {
@@ -245,14 +239,12 @@ export class LocationNavigation {
     if (result === false) return;
     this._setActiveLocation(cityId);
     this._activePoiIndex = poiIndex;
-    this._updatePoiHighlight();
 
     // Track current target + POI for orbit
     if (result) {
       this._currentTarget = result.targetPosition;
       this._currentPoi = CITY_POIS[cityId].pois[poiIndex];
     }
-    this._updateLocationMiniStatus();
   }
 
   _expandPOIRow(cityId) {
@@ -265,40 +257,14 @@ export class LocationNavigation {
   _collapsePOIRow() {
     this._expandedCityId = null;
     this._activePoiIndex = null;
-    this._locationControls.hidePois();
-  }
-
-  _updatePoiHighlight() {
-    this._locationControls.highlightPoi(this._activePoiIndex);
-  }
-
-  clearSearchedLocation() {
-    if (this._searchedLocationLabel === null) return;
-    this._searchedLocationLabel = null;
-    this._updateLocationMiniStatus();
   }
 
   _setActiveLocation(locationId) {
     this._activeLocationId = locationId;
-    // A preset city is now what the camera is framed on, so any earlier
-    // free-text destination has been superseded. Clearing only on a real id
-    // leaves the search path's own _setActiveLocation(null) untouched.
-    if (locationId) this._searchedLocationLabel = null;
-    this._locationControls?.highlightCity(locationId);
-    this._updateLocationMiniStatus();
-  }
-
-  _updateLocationMiniStatus() {
-    const { CITY_POIS } = this.services;
-    this._locationControls?.renderStatus({
-      city: this._activeLocationId ? CITY_POIS[this._activeLocationId] : null,
-      currentPoi: this._currentPoi,
-      searchedLabel: this._searchedLocationLabel,
-    });
   }
 
   _initOrbit() {
-    this._orbitIndicator = this._locationControls.createOrbitIndicator();
+    this._locationControls?.showOrbit(false);
   }
 
   _toggleOrbit() {
@@ -311,19 +277,37 @@ export class LocationNavigation {
     const isActive = this.orbitController.toggle(this._currentTarget, {
       radius: this._currentPoi?.alt || 500,
       pitch: this._currentPoi?.pitch || -30,
+      onCancel: () => this._locationControls?.showOrbit(false),
     });
 
-    this._orbitIndicator.classList.toggle('active', isActive);
+    this._locationControls?.showOrbit(isActive);
   }
 
   _stopOrbit() {
     if (this.orbitController.active) {
       this.orbitController.stop();
-      this._orbitIndicator.classList.remove('active');
+      this._locationControls?.showOrbit(false);
     }
   }
 
-  resetToGlobeView() {
+  /**
+   * Back to live, at the view the app started from (the logo): the world
+   * clock goes live and the camera flies to the start view as the globe reset
+   * does, letting go of whatever it follows.
+   */
+  returnToStart() {
+    if (!this._disposed) worldClock.goLive();
+    if (!this.homeView) return this.resetToGlobeView();
+    // A globe reset under way flies elsewhere: this one replaces it.
+    this._cancelGlobeReset?.();
+    return this.resetToGlobeView({ view: this.homeView });
+  }
+
+  /**
+   * Fly out to the full globe over the current spot, or to `view` (the start
+   * view's shape: `{ lon, lat, height, heading?, pitch? }`, degrees).
+   */
+  resetToGlobeView({ view = null, fullReset = false } = {}) {
     const {
       GLOBE_VIEW,
       flyToGlobeView,
@@ -347,27 +331,31 @@ export class LocationNavigation {
     this._stopOrbit();
     this.cockpitView?.exit({ restoreTracking: false });
     try {
-      militaryAwarenessLayer.releaseCameraOwnership?.({ origin: 'tool' });
+      militaryAwarenessLayer.releaseCameraOwnership?.({
+        preserveVesselSelection: true,
+        preserveSelection: true,
+        origin: 'tool',
+      });
     } catch {
       // Keep reset available if Context has not initialized completely.
       try {
-        flightsLayer.stopTracking?.({ origin: 'tool' });
+        flightsLayer.releaseCameraOwnership?.({ origin: 'tool' });
       } catch {
         /* best-effort release */
       }
       try {
-        militaryFlightsLayer.stopTracking?.({ origin: 'tool' });
+        militaryFlightsLayer.releaseCameraOwnership?.({ origin: 'tool' });
       } catch {
         /* best-effort release */
       }
       try {
-        aisLiveVesselsLayer.clearSelection?.();
+        aisLiveVesselsLayer.releaseCameraOwnership?.({ origin: 'tool' });
       } catch {
         /* best-effort release */
       }
     }
     try {
-      satellitesLayer.stopTracking?.({ origin: 'tool' });
+      satellitesLayer.releaseCameraOwnership?.({ origin: 'tool' });
     } catch {
       /* best-effort release */
     }
@@ -376,11 +364,13 @@ export class LocationNavigation {
     } catch {
       /* best-effort release */
     }
-    this.viewer.trackedEntity = undefined;
-    this.viewer.camera.cancelFlight();
-    this.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    stopFollowing(this.viewer);
+    const camera = findCamera(this.viewer);
+    camera?.cancelFlight();
+    camera?.release();
     this._beginWorldJumpTransition();
 
+    const heightM = view?.height ?? GLOBE_VIEW.heightM;
     let resolveReset;
     const resetPromise = new Promise((resolve) => {
       resolveReset = resolve;
@@ -393,51 +383,55 @@ export class LocationNavigation {
       settled = true;
       clearTimeout(timer);
       this._endWorldJumpTransition();
-      const carto = this.viewer.camera.positionCartographic;
+      const pose = findCamera(this.viewer)?.pose();
       const result = {
         ok: !cancelled,
         action: 'zoom_to_globe',
         cancelled,
-        heightKm: Math.round(GLOBE_VIEW.heightM / 1000),
+        heightKm: Math.round(heightM / 1000),
         centeredOn: {
-          latitude: Number(Cesium.Math.toDegrees(carto.latitude).toFixed(2)),
-          longitude: Number(Cesium.Math.toDegrees(carto.longitude).toFixed(2)),
+          latitude: Number.isFinite(pose?.lat)
+            ? Number(pose.lat.toFixed(2))
+            : null,
+          longitude: Number.isFinite(pose?.lon)
+            ? Number(pose.lon.toFixed(2))
+            : null,
         },
       };
-      this._resetGlobeBtn?.setAttribute(
-        'aria-label',
-        t('Reset to full globe view'),
-      );
-      this._cockpitResetGlobeBtn?.setAttribute(
-        'aria-label',
-        t('Reset cockpit to full globe view'),
-      );
+      this._publishGlobeResetting?.(false);
       this._globeResetPromise = null;
       this._cancelGlobeReset = null;
+      if (result.ok) {
+        this._noteViewCommand?.();
+        if (
+          fullReset &&
+          typeof window !== 'undefined' &&
+          typeof window.dispatchEvent === 'function' &&
+          typeof CustomEvent === 'function'
+        ) {
+          window.dispatchEvent(new CustomEvent('gev:globe-reset'));
+        }
+      }
       resolveReset(result);
     };
     this._cancelGlobeReset = () => finish(true);
     timer = window.setTimeout(() => {
-      const height = this.viewer.camera.positionCartographic?.height;
-      finish(
-        !Number.isFinite(height) ||
-          Math.abs(height - GLOBE_VIEW.heightM) > 1000,
-      );
+      const height = findCamera(this.viewer)?.pose().height;
+      finish(!Number.isFinite(height) || Math.abs(height - heightM) > 1000);
     }, 4200);
-    this._resetGlobeBtn?.setAttribute(
-      'aria-label',
-      t('Resetting to full globe view'),
-    );
-    this._cockpitResetGlobeBtn?.setAttribute(
-      'aria-label',
-      t('Resetting cockpit to full globe view'),
-    );
+    this._publishGlobeResetting?.(true);
     const target = flyToGlobeView(this.viewer, {
       onComplete: () => finish(false),
       onCancel: () => finish(true),
+      ...(view ? { view } : {}),
     });
     if (!target) finish(true);
     return resetPromise;
+  }
+
+  /** Settle the lookup's presentation once it has (LocationControls.settleSearch). */
+  settleSearch() {
+    this._locationControls?.settleSearch();
   }
 
   /** Revoke callbacks and settle owned camera work before the viewer is released. */
@@ -449,6 +443,9 @@ export class LocationNavigation {
     this._locationLookupUnsubscribe = null;
     this._locationLookup?.destroy();
     this._locationControls?.destroy();
+    this._connectLocation?.(null);
+    this._connectGlobeReset?.(null);
+    this._publishLocation?.(null);
     this._cancelGlobeReset?.();
     this._cancelGlobeReset = null;
     if (this._worldJumpActive) this._endWorldJumpTransition();

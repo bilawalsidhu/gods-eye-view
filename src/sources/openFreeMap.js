@@ -1,6 +1,9 @@
 import { PbfReader } from 'pbf';
 import { VectorTile } from '@mapbox/vector-tile';
-import { createVectorTileSource } from './vectorTiles.js';
+import {
+  createSharedDecodedTileCache,
+  createVectorTileSource,
+} from './vectorTiles.js';
 import { clipTileRing, militaryOutlineLines } from './militaryTileGeometry.js';
 import { tileToBBox } from '../data/tomtomTiles.js';
 // Kept English in data; the map card and Contacts translate it.
@@ -17,6 +20,65 @@ const ROAD_TYPES = Object.freeze({
   tertiary: 'tertiary',
   minor: 'residential',
 });
+
+const SHARED_DECODED_TILES = createSharedDecodedTileCache({
+  maxEntries: 192,
+  maxCacheBytes: 32 * 1024 * 1024,
+});
+const TILE_PROJECTIONS = new Map();
+const MAX_PROJECTED_NUMBERS = 500_000;
+
+/** Conservative, deterministic retained-size estimate with a hard geometry cap. */
+export function estimateOpenFreeMapProjectionBytes(value) {
+  const seen = new Set();
+  const stack = [value];
+  let bytes = 0;
+  let numbers = 0;
+  while (stack.length) {
+    const item = stack.pop();
+    if (item == null) continue;
+    if (typeof item === 'number') {
+      numbers += 1;
+      if (numbers > MAX_PROJECTED_NUMBERS)
+        throw new Error('Vector tile projection coordinate limit exceeded');
+      bytes += 8;
+    } else if (typeof item === 'string') {
+      bytes += 16 + item.length * 2;
+    } else if (typeof item === 'boolean') {
+      bytes += 4;
+    } else if (typeof item === 'object') {
+      if (seen.has(item)) continue;
+      seen.add(item);
+      if (Array.isArray(item)) {
+        bytes += 24 + item.length * 8;
+        for (let i = 0; i < item.length; i += 1) stack.push(item[i]);
+      } else {
+        const entries = Object.entries(item);
+        bytes += 48 + entries.length * 16;
+        for (const [key, child] of entries) {
+          bytes += key.length * 2;
+          stack.push(child);
+        }
+      }
+    }
+  }
+  return bytes;
+}
+
+/** Register one consumer view over the parsed OpenFreeMap tile. */
+export function registerOpenFreeMapProjection(name, project) {
+  if (!name || typeof project !== 'function')
+    throw new TypeError('Invalid OpenFreeMap tile projection');
+  const current = TILE_PROJECTIONS.get(name);
+  if (current && current !== project)
+    throw new Error(`OpenFreeMap tile projection already registered: ${name}`);
+  TILE_PROJECTIONS.set(name, project);
+}
+
+/** Explicit test/runtime reset; individual consumers never evict each other. */
+export function clearSharedOpenFreeMapTiles() {
+  SHARED_DECODED_TILES.clear();
+}
 
 /**
  * Surface traffic uses public motor-road classes only. Untyped service ways
@@ -147,10 +209,90 @@ export function decodeOpenFreeMapMilitaryTile(bytes, z, x, y) {
   return decodeLayers(bytes, z, x, y, ['landuse']);
 }
 
-function decodeLayers(bytes, z, x, y, layerNames) {
-  const tile = new VectorTile(new PbfReader(bytes));
+/**
+ * Decode only the water polygons, for the bridge radar's chart: every ring
+ * of every polygon as flat `[u0, v0, u1, v1, …]` tile fractions (0..1 across
+ * the tile, v down; the tile's buffer reaches a little beyond), thinned to
+ * WATER_TOLERANCE. Outer rings and holes alike, in the format's winding
+ * (outer rings clockwise, holes anticlockwise), so a nonzero fill leaves
+ * islands out and keeps water that overlaps water (a dock in a harbour).
+ */
+export function decodeOpenFreeMapWater(bytes, z, x, y, parsedTile = null) {
+  return decodeLayers(bytes, z, x, y, ['water'], parsedTile).water;
+}
+
+/**
+ * Water rings are thinned to this many tile widths: a tile is at most
+ * about 175 CSS pixels wide on the radar, so the coast moves less than half
+ * a pixel.
+ */
+export const WATER_TOLERANCE = 1 / 512;
+
+/**
+ * The points of a closed ring kept by Douglas–Peucker at `tolerance` (in
+ * the ring's units), as a mask. The first and last points (the same point)
+ * are always kept.
+ */
+function thinRing(ring, tolerance) {
+  const keep = new Uint8Array(ring.length);
+  keep[0] = 1;
+  keep[ring.length - 1] = 1;
+  const limit = tolerance * tolerance;
+  const stack = [0, ring.length - 1];
+  while (stack.length) {
+    const last = stack.pop();
+    const first = stack.pop();
+    const ax = ring[first].x;
+    const ay = ring[first].y;
+    const dx = ring[last].x - ax;
+    const dy = ring[last].y - ay;
+    const length = dx * dx + dy * dy;
+    let worst = -1;
+    let worstAt = -1;
+    for (let i = first + 1; i < last; i++) {
+      const px = ring[i].x - ax;
+      const py = ring[i].y - ay;
+      let distance;
+      if (length === 0) distance = px * px + py * py;
+      else {
+        const cross = px * dy - py * dx;
+        distance = (cross * cross) / length;
+      }
+      if (distance > worst) {
+        worst = distance;
+        worstAt = i;
+      }
+    }
+    if (worstAt < 0 || worst <= limit) continue;
+    keep[worstAt] = 1;
+    stack.push(first, worstAt, worstAt, last);
+  }
+  return keep;
+}
+
+/** Every ring of a polygon feature as flat tile fractions, thinned. */
+function waterRings(feature, extent) {
+  const rings = [];
+  const tolerance = WATER_TOLERANCE * extent;
+  for (const ring of feature.loadGeometry()) {
+    if (ring.length < 3) continue;
+    const keep = thinRing(ring, tolerance);
+    const flat = [];
+    for (let i = 0; i < ring.length; i++) {
+      if (!keep[i]) continue;
+      flat.push(ring[i].x / extent, ring[i].y / extent);
+    }
+    // A ring thinned to a sliver is under a pixel across: left out.
+    if (flat.length >= 8) rings.push(flat);
+  }
+  return rings;
+}
+
+function decodeLayers(bytes, z, x, y, layerNames, parsedTile = null) {
+  const tile = parsedTile || new VectorTile(new PbfReader(bytes));
   const roads = [],
-    military = [];
+    military = [],
+    water = [];
   const box = tileToBBox(z, x, y);
   for (const name of layerNames) {
     const layer = tile.layers[name];
@@ -160,6 +302,12 @@ function decodeLayers(bytes, z, x, y, layerNames) {
     for (let i = 0; i < layer.length; i++) {
       const feature = layer.feature(i),
         props = feature.properties;
+      if (name === 'water') {
+        // Polygons only (type 3).
+        if (feature.type === 3)
+          water.push(...waterRings(feature, layer.extent));
+        continue;
+      }
       if (
         name === 'transportation'
           ? !isDrivableOpenMapRoad(props)
@@ -216,7 +364,66 @@ function decodeLayers(bytes, z, x, y, layerNames) {
       }
     }
   }
-  return { roads, military };
+  return { roads, military, water };
+}
+
+function decodeSharedOpenFreeMapTile(bytes, z, x, y) {
+  const tile = new VectorTile(new PbfReader(bytes));
+  // Each layer is decoded when a consumer first selects it, so installations
+  // never pay for roads, nor outlines for either.
+  let roads = null;
+  let military = null;
+  const projections = new Map();
+  let baseBytes = 0;
+  let projectionBytes = 0;
+  let resizeCacheEntry = null;
+  const project = (name) => {
+    if (projections.has(name)) return projections.get(name);
+    const projector = TILE_PROJECTIONS.get(name);
+    if (!projector)
+      throw new Error(`Unknown OpenFreeMap tile projection: ${name}`);
+    const value = projector(bytes, z, x, y, tile);
+    const retainedBytes = estimateOpenFreeMapProjectionBytes(value);
+    projections.set(name, value);
+    projectionBytes += retainedBytes;
+    resizeCacheEntry?.(baseBytes + projectionBytes);
+    return value;
+  };
+
+  return {
+    get roads() {
+      return (roads ??= decodeLayers(
+        bytes,
+        z,
+        x,
+        y,
+        ['transportation'],
+        tile,
+      ).roads);
+    },
+    get military() {
+      return (military ??= decodeLayers(
+        bytes,
+        z,
+        x,
+        y,
+        ['landuse'],
+        tile,
+      ).military);
+    },
+    project,
+    bindSharedCacheEntry(resize, initialBytes) {
+      resizeCacheEntry = resize;
+      baseBytes = initialBytes;
+      resizeCacheEntry(baseBytes + projectionBytes);
+    },
+    releaseSharedCacheEntry() {
+      projections.clear();
+      baseBytes = 0;
+      projectionBytes = 0;
+      resizeCacheEntry = null;
+    },
+  };
 }
 
 /**
@@ -229,11 +436,39 @@ function decodeLayers(bytes, z, x, y, layerNames) {
  * `allowedOrigin` explicitly still overrides both.
  */
 export function createOpenFreeMapSource(options = {}) {
+  const {
+    projection = null,
+    decode,
+    sharedDecodedCache,
+    selectDecoded,
+    ...sourceOptions
+  } = options;
+  const shared = !decode;
+  // Shared consumers hold only their slice of each tile. The shared decode
+  // (32 MiB) plus traffic and installations (12 MiB each) and outlines
+  // (8 MiB) are charged 64 MiB together, the budget of the single OpenFreeMap
+  // source traffic and installations shared before; charges are estimates.
   return createVectorTileSource({
     tileJsonUrl: 'https://tiles.openfreemap.org/planet',
-    decode: decodeOpenFreeMapTile,
+    decode: shared
+      ? decodeSharedOpenFreeMapTile
+      : decode || decodeOpenFreeMapTile,
+    ...(shared
+      ? {
+          sharedDecodedCache: sharedDecodedCache || SHARED_DECODED_TILES,
+          selectedSize: estimateOpenFreeMapProjectionBytes,
+          selectDecoded:
+            selectDecoded ||
+            (projection
+              ? (value) => value.project(projection)
+              : ({ roads, military }) => ({ roads, military })),
+        }
+      : {
+          ...(sharedDecodedCache ? { sharedDecodedCache } : {}),
+          ...(selectDecoded ? { selectDecoded } : {}),
+        }),
     maxEntries: 192,
-    maxCacheBytes: 64 * 1024 * 1024,
-    ...options,
+    maxCacheBytes: (shared ? 12 : 64) * 1024 * 1024,
+    ...sourceOptions,
   });
 }

@@ -1,4 +1,8 @@
 import { HUD_LAYOUTS } from '../hudLayoutPolicy.js';
+import {
+  AREA_CANDIDATE_ID_PATTERN,
+  MAX_AREA_CANDIDATE_ID_LENGTH,
+} from './areaCandidateContract.js';
 
 // Canonical action arguments. Descriptive wording is supplied separately.
 import {
@@ -18,19 +22,6 @@ const schemas = [
       type: 'object',
       additionalProperties: false,
       properties: {
-        locationId: {
-          type: 'string',
-          enum: [
-            'austin',
-            'sf',
-            'nyc',
-            'tokyo',
-            'london',
-            'paris',
-            'dubai',
-            'dc',
-          ],
-        },
         query: {
           type: 'string',
         },
@@ -104,6 +95,36 @@ const schemas = [
     },
   },
   {
+    name: 'show_street_level',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        query: {
+          type: 'string',
+          maxLength: 160,
+        },
+        latitude: {
+          type: 'number',
+          minimum: -90,
+          maximum: 90,
+        },
+        longitude: {
+          type: 'number',
+          minimum: -180,
+          maximum: 180,
+        },
+        provider: {
+          type: 'string',
+          enum: ['google', 'mapillary', 'kartaview', 'panoramax'],
+        },
+        referent: {
+          type: 'integer',
+        },
+      },
+    },
+  },
+  {
     name: 'adjust_camera_zoom',
     parameters: {
       type: 'object',
@@ -169,13 +190,15 @@ const schemas = [
           type: 'string',
           enum: [
             'data-panel',
-            'location-bar',
-            'control-panel',
             'cctv-panel',
+            'camera-settings',
             'radio-panel',
             'scene-panel',
+            'utilities-panel',
             'pp-toggles',
             'global-context-panel',
+            'street-level-panel',
+            'space-missions-panel',
             'weather-panel',
             'recent-imagery-panel',
             'voice-settings',
@@ -207,7 +230,7 @@ const schemas = [
       properties: {
         mode: {
           type: 'string',
-          enum: ['off', 'contacts', 'flights', 'space-missions', 'missions'],
+          enum: ['off', 'nearby', 'space-missions', 'missions'],
         },
       },
       required: ['mode'],
@@ -235,6 +258,8 @@ const schemas = [
         aircraftClass: {
           type: 'string',
         },
+        aircraft: { type: 'string', maxLength: 40 },
+        enableLayers: { type: 'boolean' },
         voicePanel: { type: 'string', enum: ['preview', 'settings'] },
       },
       required: ['action'],
@@ -396,6 +421,14 @@ const schemas = [
     },
   },
   {
+    name: 'open_stories',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {},
+    },
+  },
+  {
     name: 'control_scene',
     parameters: {
       type: 'object',
@@ -407,6 +440,94 @@ const schemas = [
         },
         sceneId: {
           type: 'string',
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'control_time',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['status', 'seek', 'play', 'pause', 'speed', 'live'],
+        },
+        at: {
+          type: 'string',
+          minLength: 4,
+          maxLength: 40,
+        },
+        dayOffset: {
+          type: 'integer',
+          minimum: -3660,
+          maximum: 3660,
+        },
+        offsetMinutes: {
+          type: 'number',
+          // Ten years either way (timeActions.js MAX_OFFSET_MINUTES).
+          minimum: -5_270_400,
+          maximum: 5_270_400,
+        },
+        relativeTo: {
+          type: 'string',
+          enum: ['timeline', 'now'],
+        },
+        speed: {
+          type: 'string',
+          // The timeline's speeds (src/ui/stores/worldTime.js).
+          enum: ['real', 'minute', 'hour', 'day', 'week'],
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'filter_flights',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['set', 'clear', 'status'],
+        },
+        categories: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 7,
+          items: {
+            type: 'string',
+            // The Flights row's chips (AIRCRAFT_CATEGORIES,
+            // src/data/aircraftClass.js).
+            enum: [
+              'airliners',
+              'regional',
+              'bizjets',
+              'light',
+              'helicopters',
+              'ground',
+              'other',
+            ],
+          },
+        },
+        airlines: {
+          type: 'array',
+          maxItems: 20,
+          items: {
+            type: 'string',
+            pattern: '^[A-Za-z]{3}$',
+          },
+        },
+        types: {
+          type: 'array',
+          maxItems: 20,
+          items: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9]{2,4}$',
+          },
         },
       },
       required: ['action'],
@@ -748,6 +869,7 @@ const schemas = [
           type: 'string',
           enum: ['once', 'continuous'],
         },
+        pitchDeg: { type: 'number' },
       },
       required: ['motion'],
     },
@@ -787,10 +909,27 @@ const schemas = [
           properties: {
             kind: {
               type: 'string',
-              enum: ['view', 'region', 'radius', 'anywhere', 'pointer'],
+              enum: [
+                'view',
+                'region',
+                'radius',
+                'anywhere',
+                'pointer',
+                'area',
+                'drawn',
+                'annotation',
+              ],
             },
             name: {
               type: 'string',
+            },
+            areaId: {
+              type: 'string',
+              maxLength: 120,
+            },
+            id: {
+              type: 'string',
+              maxLength: 60,
             },
             km: {
               type: 'number',
@@ -845,6 +984,85 @@ const schemas = [
         followUp: {
           type: 'boolean',
         },
+        enableLayers: {
+          type: 'boolean',
+        },
+        show: {
+          type: 'string',
+          enum: ['list', 'highlight', 'only', 'hide'],
+        },
+        spotlight: {
+          type: 'boolean',
+        },
+      },
+    },
+  },
+  {
+    name: 'resolve_area',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        query: { type: 'string', minLength: 1, maxLength: 200 },
+        level: {
+          type: 'string',
+          enum: [
+            'country',
+            'admin1',
+            'admin2',
+            'city',
+            'district',
+            'natural',
+            'site',
+          ],
+        },
+        within: { type: 'string', maxLength: 120 },
+        candidateId: {
+          type: 'string',
+          minLength: 1,
+          maxLength: MAX_AREA_CANDIDATE_ID_LENGTH,
+          pattern: AREA_CANDIDATE_ID_PATTERN,
+        },
+        draw: { type: 'boolean' },
+        around: { type: 'boolean' },
+        radiusM: { type: 'number', minimum: 50, maximum: 20000 },
+        flyTo: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'find_imagery',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        areaId: { type: 'string', maxLength: 120 },
+        area: { type: 'string', enum: ['view', 'pointer'] },
+        dateRange: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            from: { type: 'string', maxLength: 30 },
+            to: { type: 'string', maxLength: 30 },
+            days: { type: 'number', minimum: 1, maximum: 30 },
+          },
+        },
+        maxCloudPct: { type: 'number', minimum: 0, maximum: 100 },
+        source: { type: 'string', enum: ['s2', 'hls', 'viirs', 'any'] },
+      },
+    },
+  },
+  {
+    name: 'osm_query',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['what'],
+      properties: {
+        what: { type: 'string', minLength: 1, maxLength: 80 },
+        areaId: { type: 'string', maxLength: 120 },
+        countOnly: { type: 'boolean' },
+        limit: { type: 'number', minimum: 1, maximum: 1000 },
       },
     },
   },
@@ -887,6 +1105,89 @@ const schemas = [
       },
     },
   },
+  {
+    name: 'spotlight_entities',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['spotlight', 'isolate', 'exclude'],
+        },
+        query: {
+          type: 'string',
+        },
+        layer: {
+          type: 'string',
+        },
+        layers: {
+          type: 'array',
+          items: { type: 'string' },
+        },
+        operator: {
+          type: 'string',
+        },
+        callsignPrefix: {
+          type: 'string',
+        },
+        aircraftClass: {
+          type: 'string',
+        },
+        vesselCategory: {
+          type: 'string',
+        },
+        flag: {
+          type: 'string',
+        },
+        minMagnitude: {
+          type: 'number',
+        },
+        maxMagnitude: {
+          type: 'number',
+        },
+        minFrpMw: {
+          type: 'number',
+        },
+        maxFrpMw: {
+          type: 'number',
+        },
+        region: {
+          type: 'object',
+        },
+        filters: {
+          type: 'array',
+          // Each item is an analyst_query filter ({field, op, value}); the
+          // runner validates them, so the schema stays short for the prompt.
+          items: { type: 'object' },
+        },
+        label: {
+          type: 'string',
+        },
+      },
+    },
+  },
+  {
+    name: 'clear_spotlight',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {},
+    },
+  },
+  {
+    name: 'run_workflow',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['workflow'],
+      properties: {
+        workflow: { type: 'string' },
+        place: { type: 'string' },
+        where: { type: 'string', enum: ['here', 'selected', 'drawn', 'view'] },
+      },
+    },
+  },
 ];
 
 function freeze(value) {
@@ -897,6 +1198,21 @@ function freeze(value) {
   return value;
 }
 
+/**
+ * Actions kept in GEV_ACTION_SCHEMAS and the runner for programmatic callers
+ * (such as the search bar), but omitted from model-facing tool catalogs so
+ * models use analyst_query(show=...) as the single path.
+ */
+export const INTERNAL_ACTION_NAMES = Object.freeze(['spotlight_entities']);
+
+/**
+ * Legacy action properties kept in GEV_ACTION_SCHEMAS and the runner for
+ * backward compatibility, but omitted from model-facing tool catalogs.
+ */
+export const INTERNAL_ACTION_PROPERTIES = Object.freeze({
+  analyst_query: Object.freeze(['spotlight']),
+});
+
 /** Immutable action names and argument schemas, without model-facing wording. */
 export const GEV_ACTION_SCHEMAS = freeze(schemas);
 
@@ -906,16 +1222,30 @@ export function createActionTools(descriptions = {}) {
     if (!schemas.some((schema) => schema.name === name))
       throw new TypeError('Unknown action description: ' + name);
   }
-  return schemas.map((schema) => {
-    const tool = {
-      type: 'function',
-      ...describe(schema, descriptions[schema.name] || {}),
-    };
-    // Function-calling APIs reject anyOf/oneOf/allOf at the top level of
-    // parameters; the runner and benchmark validate those rules themselves.
-    for (const key of TOP_LEVEL_COMBINATORS) delete tool.parameters?.[key];
-    return tool;
-  });
+  return schemas
+    .filter((schema) => !INTERNAL_ACTION_NAMES.includes(schema.name))
+    .map((schema) => {
+      const tool = {
+        type: 'function',
+        ...describe(schema, descriptions[schema.name] || {}),
+      };
+      // Function-calling APIs reject anyOf/oneOf/allOf at the top level of
+      // parameters; the runner and benchmark validate those rules themselves.
+      for (const key of TOP_LEVEL_COMBINATORS) delete tool.parameters?.[key];
+      const hiddenProps = INTERNAL_ACTION_PROPERTIES[schema.name];
+      if (hiddenProps && tool.parameters?.properties) {
+        for (const prop of hiddenProps) {
+          delete tool.parameters.properties[prop];
+        }
+        if (Array.isArray(tool.parameters.required)) {
+          tool.parameters.required = tool.parameters.required.filter(
+            (prop) => !hiddenProps.includes(prop),
+          );
+          if (!tool.parameters.required.length) delete tool.parameters.required;
+        }
+      }
+      return tool;
+    });
 }
 
 const TOP_LEVEL_COMBINATORS = ['anyOf', 'oneOf', 'allOf'];

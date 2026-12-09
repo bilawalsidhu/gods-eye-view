@@ -1,3 +1,6 @@
+import { foldPlaceText } from './data/placeNames.js';
+import { osmIdentity } from './search/osmIdentity.js';
+
 /** Photon/OpenStreetMap place-search adapter. */
 const PHOTON_ENDPOINT = 'https://photon.komoot.io/api/';
 
@@ -60,6 +63,8 @@ const OSM_TAG_TO_GOOGLE = Object.freeze({
   'landuse=forest': 'natural_feature',
   'aeroway=aerodrome': 'airport',
   'shop=mall': 'shopping_mall',
+  'place=city': 'locality',
+  'place=town': 'locality',
   'place=region': 'natural_feature',
   'place=suburb': 'sublocality',
   'place=neighbourhood': 'sublocality',
@@ -154,7 +159,7 @@ export function photonResultLabel(properties) {
  * this app can match; the composed label is the only honest use for it.
  * @param {object} feature - One entry of Photon's `features` array.
  * @returns {?{lat:number, lng:number, name:string, label:string,
- *   types:string[], viewport:?object}}
+ *   types:string[], viewport:?object, osm:?{type:string, id:number}}}
  */
 export function normalizePhotonFeature(feature) {
   if (
@@ -175,6 +180,7 @@ export function normalizePhotonFeature(feature) {
     label: photonResultLabel(properties) || name,
     types: photonResultTypes(properties),
     viewport: photonExtentToBounds(properties.extent),
+    osm: osmIdentity(properties.osm_type, properties.osm_id),
   };
 }
 
@@ -233,19 +239,15 @@ export function photonSearchUrl(
 }
 
 /**
- * Place name reduced to comparable form: unaccented, lowercased, punctuation
- * collapsed to single spaces. "Huế" and "Hue" have to compare equal, because a
- * user typing either means the same city.
+ * Place name reduced to comparable form: lowercased, Latin accents removed,
+ * other scripts preserved, and punctuation collapsed to single spaces. "Huế"
+ * and "Hue" have to compare equal, because a user typing either means the same
+ * city.
  * @param {string} text
  * @returns {string}
  */
 export function normalizeToponym(text) {
-  return String(text ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
+  return foldPlaceText(text);
 }
 
 /**

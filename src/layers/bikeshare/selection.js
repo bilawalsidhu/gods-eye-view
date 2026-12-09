@@ -1,17 +1,20 @@
-import * as Cesium from 'cesium';
 import { t } from '../../i18n/index.js';
-import { isPointerFree } from '../../data/inputOwnership.js';
+import { inputFor } from '../../input/dispatcher.js';
+import { isUnderOtherCard } from '../../data/pickRegistry.js';
 import {
   BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
   BIKESHARE_SELECTED_OVERLAY_SOURCE_OPTIONS,
+  SELECTED_POINT_STYLE,
+  COVERAGE_FLY_HEIGHT_M,
 } from './policy.js';
+import { GBFS_CITY_REGISTRY } from './registry.js';
+import { COVERAGE_ID_PREFIX } from './rendering.js';
+import { cameraOf } from '../../render/rendererOf.js';
+import { createSelectedVehicleOverlayEntry } from '../../data/transitPolicy.js';
 
-export function createSelection({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createSelection({ state: layerState, services, parts }) {
+  const { setOverlayEntries, clearOverlaySource } = services.overlays;
+
   /**
    * Build a multi-line text label for the selected station popup.
    * Shows station name, availability counts, and any abnormal operational flags.
@@ -63,57 +66,34 @@ export function createSelection({
    */
 
   function createBikeshareSelectedOverlayEntry(key, record) {
-    const position = record?.point?.position;
-    if (!key || !position) return null;
+    if (!key || !record?.position) return null;
     const [title, ...details] = buildSelectionLabel(record).split('\n');
-    return {
-      id: String(key),
-      position,
-      variant: 'selected',
-      selected: true,
-      protected: true,
-      paintLane: 'selected',
-      collisionGroup: 'ambient-card',
-      priority: Number.MAX_SAFE_INTEGER,
-      title,
-      details,
-      accent: '#00ffff',
-      interactive: false,
-      anchorRadiusPx: 9,
-      minAnchorGapPx: 11,
-      verticalOnly: true,
-      placement: 'above',
-      edgeFade: 'keyhole',
-      horizonCull: true,
-      terrainOcclusion: false,
-    };
+    return createSelectedVehicleOverlayEntry(
+      key,
+      record.position,
+      { title, details },
+      '#00ffff',
+    );
   }
 
   /**
    * Clear the current station selection.
-   * Re-shows the hidden point primitive and removes the highlight entity.
+   * Shows the station's own dot again and removes the highlight.
    */
 
   function _clearSelection() {
-    if (layerState._selectedKey) {
-      const record = layerState._stationRenderMap.get(layerState._selectedKey);
-      if (record?.point) {
-        record.point.show = true;
-      }
-    }
-
-    if (layerState._selectedEntity && layerState._viewer) {
-      layerState._viewer.entities.remove(layerState._selectedEntity);
-    }
-
+    const key = layerState._selectedKey;
     layerState._selectedKey = null;
-    layerState._selectedEntity = null;
-    layerState._overlayHost.clearSource(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID);
+    const record = key ? layerState._stationRenderMap.get(key) : null;
+    if (record?.position)
+      layerState._stationSet?.upsert([parts.rendering.stationItem(record)]);
+    if (layerState._selectedSet?.size()) layerState._selectedSet.clear();
+    clearOverlaySource(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID);
   }
 
   /**
-   * Select a station by key: hides the original point primitive and adds a
-   * highlighted cyan entity plus a protected shared-host availability card.
+   * Select a station by key: hides its own dot and draws a highlighted cyan
+   * one in its place, plus a protected shared-host availability card.
    * @param {string} key - Composite "cityId:stationId" key.
    */
 
@@ -121,25 +101,17 @@ export function createSelection({
     _clearSelection();
 
     const record = layerState._stationRenderMap.get(key);
-    if (!record || !record.point?.position || !layerState._viewer) return;
+    if (!record || !record.position || !layerState._stationSet) return;
 
     layerState._selectedKey = key;
-    // Hide the base point so the highlight entity replaces it visually
-    record.point.show = false;
-
-    layerState._selectedEntity = layerState._viewer.entities.add({
-      position: record.point.position,
-      point: {
-        pixelSize: 14,
-        color: Cesium.Color.CYAN,
-        outlineColor: Cesium.Color.BLACK,
-        outlineWidth: 2,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-      },
-    });
+    // Hide the base dot so the highlight replaces it visually
+    layerState._stationSet.upsert([parts.rendering.stationItem(record)]);
+    layerState._selectedSet?.set([
+      { id: 'selected', pos: record.position, ...SELECTED_POINT_STYLE },
+    ]);
     const entry = createBikeshareSelectedOverlayEntry(key, record);
     if (entry) {
-      layerState._overlayHost.setEntries(
+      setOverlayEntries(
         BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
         [entry],
         BIKESHARE_SELECTED_OVERLAY_SOURCE_OPTIONS,
@@ -148,49 +120,78 @@ export function createSelection({
   }
 
   /**
+   * The covered city a marker id names, or null.
+   * @param {unknown} id
+   */
+  function coverageCityOf(id) {
+    if (typeof id !== 'string' || !id.startsWith(COVERAGE_ID_PREFIX))
+      return null;
+    const cityId = id.slice(COVERAGE_ID_PREFIX.length);
+    return GBFS_CITY_REGISTRY.find((city) => city.id === cityId) ?? null;
+  }
+
+  /**
+   * Straight down over a covered city, low enough for its stations, as the
+   * shell's camera action when it gave one.
+   * @param {{ centerLat: number, centerLon: number }} city
+   */
+  function flyIntoCity(city) {
+    const viewer = layerState._viewer;
+    if (!viewer) return;
+    const fly = () =>
+      cameraOf(viewer).flyTo(
+        {
+          lon: city.centerLon,
+          lat: city.centerLat,
+          height: COVERAGE_FLY_HEIGHT_M,
+        },
+        { orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } },
+      );
+    if (layerState._runNavigation) layerState._runNavigation(fly);
+    else fly();
+  }
+
+  /**
    * Install a screen-space click handler for station selection/deselection.
    * Also registers a global keydown listener for Escape-to-deselect.
    * Idempotent — does nothing if a handler is already installed.
-   * @param {Cesium.Viewer} viewer - Cesium viewer instance.
+   * @param {object} viewer - The viewer the layer draws on.
    */
-
   function _installClickHandler(viewer) {
-    if (layerState._clickHandler) return;
+    if (layerState._clickSubscription) return;
 
-    layerState._clickHandler = new Cesium.ScreenSpaceEventHandler(
-      viewer.scene.canvas,
-    );
-    layerState._clickHandler.setInputAction((click) => {
-      // A tool owns the pointer (src/data/inputOwnership.js): yield the click.
-      if (!isPointerFree()) return;
-      const picked = viewer.scene.pick(click.position);
+    layerState._clickSubscription = inputFor(viewer).onClick((event) => {
+      // Another layer's card or label painted on top takes the click: the item
+      // under it does not act, and the click is not empty space either.
+      if (isUnderOtherCard(event)) return;
+      const hit = event.drawHit;
 
-      if (picked) {
-        // Clicking selected entity itself — ignore (don't deselect).
-        if (picked.id === layerState._selectedEntity) return;
+      if (hit) {
+        // Clicking the selected highlight itself — ignore (don't deselect).
+        if (hit.set === layerState._selectedSet?.id) return;
 
-        // Check if the picked primitive or entity id matches a station key
-        const primitive = picked.primitive;
-        if (
-          primitive &&
-          typeof primitive.id === 'string' &&
-          layerState._stationRenderMap.has(primitive.id)
-        ) {
-          _selectStation(primitive.id);
-          return;
+        // A covered city's marker: fly down into it.
+        if (hit.set === layerState._coverageSet?.id) {
+          const city = coverageCityOf(hit.id);
+          if (city) {
+            flyIntoCity(city);
+            return;
+          }
         }
+
+        // A station dot of this layer's own set
         if (
-          typeof picked.id === 'string' &&
-          layerState._stationRenderMap.has(picked.id)
+          hit.set === layerState._stationSet?.id &&
+          layerState._stationRenderMap.has(hit.id)
         ) {
-          _selectStation(picked.id);
+          _selectStation(hit.id);
           return;
         }
       }
 
-      // Clicked empty space — deselect.
+      // Clicked anything else — deselect.
       if (layerState._selectedKey) _clearSelection();
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    });
 
     document.addEventListener('keydown', _onKeyDown);
   }
@@ -205,12 +206,44 @@ export function createSelection({
       _clearSelection();
     }
   }
+  /**
+   * Select a station picked elsewhere (a Context row or card), as a click on
+   * it would: its highlight and its card on the map.
+   * @param {string} id The station's key, or its station id.
+   * @returns {boolean} Whether the station is loaded and now selected.
+   */
+  function selectById(id) {
+    if (id == null) return false;
+    let key = layerState._stationRenderMap.has(id) ? id : null;
+    if (!key)
+      for (const [candidate, record] of layerState._stationRenderMap)
+        if (record.stationId === id) {
+          key = candidate;
+          break;
+        }
+    if (!key) return false;
+    if (key !== layerState._selectedKey) _selectStation(key);
+    return layerState._selectedKey === key;
+  }
+
+  /** Whether the selected station matches its key or station id. */
+  function isSelected(id) {
+    const key = layerState._selectedKey;
+    return Boolean(
+      key &&
+      id != null &&
+      (key === id || layerState._stationRenderMap.get(key)?.stationId === id),
+    );
+  }
+
   return {
-    buildSelectionLabel,
+    isSelected,
     createBikeshareSelectedOverlayEntry,
+    selectById,
     _clearSelection,
     _selectStation,
     _installClickHandler,
     _onKeyDown,
+    coverageCityOf,
   };
 }

@@ -1,19 +1,26 @@
 import {
   CCTV_CARD_FETCH_BURST_LIMIT,
+  CCTV_HOVER_CARD_FADE_END_M,
   frameFetchDue,
 } from '../../data/cctvCards.js';
 import { staticFrameRefreshMs } from '../../data/cctvLod.js';
 import { HOVER_PICK_THROTTLE_MS, HOVER_RELEASE_MS } from './policy.js';
 
-export function createHover({ state: layerState, services, parts, source }) {
+export function createHover({
+  state: layerState,
+  services,
+  parts,
+  source,
+  presentation = null,
+}) {
   /**
-   * Throttled MOUSE_MOVE hover pass (owner round 2, item B): pointing at a
-   * camera icon that has no card summons its card immediately. This is
-   * EVENT-DRIVEN picking on a user gesture, not steady-state work — the
-   * ≥120 ms throttle caps it at ~8 scene.pick calls/s while the pointer is
-   * actually moving (a still pointer costs nothing), so it can never approach
-   * per-frame cost. Skipped while the camera is in motion, while ADJUST mode
-   * owns the pointer (gizmo drags), and while the layer is disabled.
+   * Throttled MOUSE_MOVE hover pass: pointing at a camera icon that has no card
+   * summons its card immediately. This is EVENT-DRIVEN picking on a user
+   * gesture, not steady-state work — the ≥120 ms throttle caps it at ~8 scene
+   * picks/s while the pointer is actually moving (a still pointer costs
+   * nothing), so it can never approach per-frame cost. Skipped while the camera
+   * is in motion, while ADJUST mode owns the pointer (gizmo drags), and while
+   * the layer is disabled.
    * @param {Cesium.Cartesian2} position - Pointer position (CSS px).
    */
 
@@ -26,39 +33,55 @@ export function createHover({ state: layerState, services, parts, source }) {
     )
       return;
     if (!layerState._viewer || layerState._viewer.isDestroyed()) return;
+    const glowMode = presentation?.markerMode === 'glow';
+    // Skip hover-card fetches above the pinned card's altitude fade ceiling
+    // in Open Core mode so hovering an ungrouped camera at high altitude never
+    // fetches a 0-alpha card. Glow-dot mode keeps hover active at all altitudes
+    // so thinned cluster dots show live count summaries ("148 cameras · 61 video").
+    const eyeHeight = parts.model.eyePose?.()?.height;
+    if (
+      !glowMode &&
+      Number.isFinite(eyeHeight) &&
+      eyeHeight > CCTV_HOVER_CARD_FADE_END_M
+    ) {
+      if (layerState._hoverCardId) scheduleHoverRelease();
+      return;
+    }
     const now = Date.now();
     if (now - layerState._hoverLastPickAt < HOVER_PICK_THROTTLE_MS) return;
     layerState._hoverLastPickAt = now;
-    let picked = null;
-    try {
-      picked = layerState._viewer.scene.pick(position);
-    } catch {
-      picked = null;
-    }
-    const cameraId = parts.selection.extractPickedCameraId(picked);
+    const cameraId = parts.rendering.pickCameraIdAt(position);
     if (cameraId && cameraId === layerState._hoverCardId) {
       // Still on the hovered camera — keep the card alive.
       cancelHoverRelease();
       return;
     }
     const record = cameraId ? layerState._recordById.get(cameraId) : null;
-    // Hovering the active camera or a camera that already has a card is a
-    // no-op; video feeds stay icon-only until activated (ambient tier is
-    // stills-only — same rule as the LOD selection).
-    const eligible =
+    const cluster = glowMode ? layerState._glowClusters?.get(cameraId) : null;
+    const isClusterSummary = Boolean(cluster && cluster.count > 1);
+    const isStillEligible =
       !!record &&
       cameraId !== layerState._activeCameraId &&
       !layerState._cardIds.has(cameraId) &&
-      !parts.model.isVideoFeedType(
-        parts.model.normalizeFeedType(record.camera.feedType),
-      );
+      !parts.model.isBrowserOverlayCamera(record.camera) &&
+      !parts.model.isVideoFeedCamera(record.camera);
+    const isGlowSingleInfo =
+      glowMode &&
+      !!record &&
+      cameraId !== layerState._activeCameraId &&
+      !layerState._cardIds.has(cameraId);
+    const eligible = isClusterSummary || isStillEligible || isGlowSingleInfo;
     if (eligible) {
       cancelHoverRelease();
       layerState._hoverCardId = cameraId;
       // Immediacy: the pinned entry publishes now — chrome may paint before
       // the first frame arrives (documented exception in cctvCards.js).
       parts.cards.pushAmbientCardEntries();
-      hoverFetchCardFrame(record);
+      const belowThumbCeiling =
+        !Number.isFinite(eyeHeight) || eyeHeight <= CCTV_HOVER_CARD_FADE_END_M;
+      if (!isClusterSummary && isStillEligible && belowThumbCeiling) {
+        hoverFetchCardFrame(record);
+      }
     } else if (layerState._hoverCardId) {
       // Pointer left the hovered icon: linger ~1 s, then release.
       scheduleHoverRelease();
@@ -119,9 +142,6 @@ export function createHover({ state: layerState, services, parts, source }) {
   }
   return {
     handleHoverMove,
-    cancelHoverRelease,
-    scheduleHoverRelease,
     clearHoverCard,
-    hoverFetchCardFrame,
   };
 }

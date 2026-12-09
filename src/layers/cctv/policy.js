@@ -1,7 +1,13 @@
 export { ACTIVE_FRAME_REFRESH_MS } from './sourcePolicy.js';
-import * as Cesium from 'cesium';
 import { CCTV_CARD_FETCH_BURST_SPACING_MS } from '../../data/cctvCards.js';
 import { CCTV_AMBIENT_CARD_MAX } from '../../data/cctvLod.js';
+import {
+  cleanRingSvg,
+  glowDotSvg,
+  hollowDotSvg,
+  microDotSvg,
+} from '../../data/geojsonPins.js';
+import { hexColor } from '../../render/color.js';
 
 // ---------------------------------------------------------------------------
 // API endpoints
@@ -60,16 +66,37 @@ export const GEO_PROGRESS_NOTIFY_INTERVAL_MS = 300;
 
 export const GEO_PROGRESS_NOTIFY_BATCH_LIMIT = 10;
 
-// View thinning: camera icons show only on or near the screen, and each
-// camera competes for a world-anchored grid cell sized to about VIEW_CELL_PX
-// at its distance from the viewer (in power-of-two metre steps, so a pan
-// keeps the same winners until a camera's distance crosses a step). Cells
-// smaller than VIEW_MIN_CELL_M do not thin:
-// close up every camera shows, co-located ones included.
+// View thinning groups cameras into world-anchored cells of about VIEW_CELL_PX
+// at their distance. Power-of-two metre steps keep cells stable during a pan.
+// A cell with several cameras draws one count. Its best-ranked camera represents
+// it in the picker. Cells smaller than VIEW_MIN_CELL_M do not group, so
+// every camera shows close up.
 
 export const VIEW_CELL_PX = 40;
 
 export const VIEW_MIN_CELL_M = 60;
+
+// Cameras within this horizontal distance in metres share a mount.
+export const VIEW_SITE_M = 1.5;
+
+// Cameras on one mount (VIEW_SITE_M) draw side by side,
+// this many pixels apart, once they show as icons.
+export const VIEW_SITE_SPREAD_PX = 30;
+
+// Drawn-terrain reads per view pass for unanswered cameras and for re-reads
+// of drawn heights. Off-screen cameras can use at most half of the budget.
+// Remaining reads wait for the next pass.
+export const VIEW_GROUND_READS = 300;
+
+/**
+ * The camera icon's drawn size (px). Its SVG is 48 px: 1.25×
+ * near scale on a 2× display draws it at 60 device px, so it is rasterised
+ * past the drawn size to stay sharp there.
+ */
+export const CAMERA_ICON_PX = 24;
+
+// Minimum gap between the outer rims of two separate markers.
+export const COUNT_MERGE_GAP_PX = 4;
 
 // Icons this far past the screen edge (fraction of its size) still show, so
 // a pan does not reveal empty ground before the next view pass.
@@ -104,28 +131,20 @@ export const VIEW_GEOMETRY_RETRY_MS = 1500;
 
 export const PLACEHOLDER_REPAINT_MS = 750;
 
-// v1 key is retired dead data (owner decision #3, §9.3 — WIPE CLEAN, no
-// legacy import): kept here only as a documented constant so nothing ever
-// re-reads it by accident. Exported for the unit suite's "v1 is ignored"
-// assertion; there is NO read path for this key anywhere in the module.
-
-export const CCTV_CALIBRATION_STORAGE_KEY_V1 =
-  'godsEyeView.cctv.calibration.v1';
-
 /** v2 store key. Entries: { values: <7-field calibration offsets>, source: 'manual', savedAt: <epoch ms> }. */
 
 export const CCTV_CALIBRATION_STORAGE_KEY_V2 =
   'godsEyeView.cctv.calibration.v2';
 
-// H5: throttle for double-buffered canvas texture swaps (<=1Hz; each swap is a
+// Throttle for double-buffered canvas texture swaps (<=1Hz; each swap is a
 // full 1080p texture re-upload because Cesium re-uploads only on a NEW image
 // object reference).
 
 export const PROJECTION_TEXTURE_SWAP_MS = 1000;
 
-// V2 frustum geometry (design §2a/§6): the far-cap center + corners never sink
-// below groundAlt + this clearance, so a fabricated pitch (-24°) cannot bury
-// the monitor plane in the 3D tiles. Exported for the unit suite.
+// The far-cap center + corners never sink below groundAlt + this clearance, so
+// a fabricated pitch (-24°) cannot bury the monitor plane in the 3D tiles.
+// Exported for the unit suite.
 
 export const FRUSTUM_GROUND_CLEARANCE_M = 2;
 /**
@@ -149,12 +168,12 @@ export const CCTV_FOCUS_RESULT = Object.freeze({
   COCKPIT_ACTIVE: 'cockpit-active',
 });
 
-// §9.1 activation obstruction probe: clamp the plane's effective range to just
-// short of the first pickFromRay hit along the frustum axis, with a floor so a
+// Activation obstruction probe: clamp the plane's effective range to just short
+// of the first pickFromRay hit along the frustum axis, with a floor so a
 // point-blank obstruction never collapses the frustum to zero. The floor is
-// the old H6 monitor's 8-15 m distance band: small enough that a pitched-down
-// camera whose axis meets the street ~25 m out still clamps SHORT of the hit
-// (a larger floor would push the plane back through the obstruction).
+// small enough that a pitched-down camera whose axis meets the street ~25 m out
+// still clamps SHORT of the hit (a larger floor would push the plane back
+// through the obstruction).
 
 export const PROBE_CLEARANCE_M = 4;
 
@@ -179,27 +198,75 @@ export const DEFAULT_CAMERA_CALIBRATION = Object.freeze({
   heightM: 0,
 });
 
-/** Base64-encoded SVG camera icon for billboard rendering. */
+/**
+ * Base64-encoded SVG camera icon for the camera icons. Icons rasterise an
+ * SVG at its own size, so it is 48 px: drawn at 24 px, 1.25× near scale on a
+ * 2× display draws it at 60 device px, and it stays sharp there. Active and
+ * live cameras use cyan art with a billboard tint. Idle cameras use white
+ * and gray art so the billboard green shows true. The overlay draws the
+ * green variant directly.
+ */
 
-export const CAMERA_ICON = (() => {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+function cameraIcon(tint = null) {
+  function tone(original, gray) {
+    if (!tint) return original;
+    const shade = parseInt(gray.slice(1, 3), 16) / 255;
+    return (
+      '#' +
+      tint
+        .slice(1)
+        .match(/../g)
+        .map((channel) =>
+          Math.round(parseInt(channel, 16) * shade)
+            .toString(16)
+            .padStart(2, '0'),
+        )
+        .join('')
+    );
+  }
+  const stroke = tone('#75e7ff', '#ffffff');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 36 36">
     <defs>
       <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#c9f6ff"/>
-        <stop offset="45%" stop-color="#6fd9ff"/>
-        <stop offset="100%" stop-color="#1a5f78"/>
+        <stop offset="0%" stop-color="${tone('#c9f6ff', '#ffffff')}"/>
+        <stop offset="45%" stop-color="${tone('#6fd9ff', '#dddddd')}"/>
+        <stop offset="100%" stop-color="${tone('#1a5f78', '#666666')}"/>
       </linearGradient>
     </defs>
     <g transform="translate(4 6)">
-      <rect x="0" y="8" width="20" height="9" rx="2.5" fill="#0e1720" stroke="#75e7ff" stroke-width="1.2"/>
-      <rect x="17" y="10" width="10" height="5" rx="1.5" fill="#132433" stroke="#75e7ff" stroke-width="1"/>
-      <circle cx="24" cy="12.5" r="3.1" fill="url(#lens)" stroke="#dbfbff" stroke-width="0.8"/>
-      <rect x="6.4" y="17" width="4.2" height="8.5" rx="1.2" fill="#10212d" stroke="#75e7ff" stroke-width="1"/>
-      <rect x="4.2" y="24" width="8.6" height="2.5" rx="1.1" fill="#0b151d" stroke="#4ecde7" stroke-width="0.8"/>
+      <rect x="0" y="8" width="20" height="9" rx="2.5" fill="${tone('#0e1720', '#181818')}" stroke="${stroke}" stroke-width="1.2"/>
+      <rect x="17" y="10" width="10" height="5" rx="1.5" fill="${tone('#132433', '#222222')}" stroke="${stroke}" stroke-width="1"/>
+      <circle cx="24" cy="12.5" r="3.1" fill="url(#lens)" stroke="${tone('#dbfbff', '#ffffff')}" stroke-width="0.8"/>
+      <rect x="6.4" y="17" width="4.2" height="8.5" rx="1.2" fill="${tone('#10212d', '#202020')}" stroke="${stroke}" stroke-width="1"/>
+      <rect x="4.2" y="24" width="8.6" height="2.5" rx="1.1" fill="${tone('#0b151d', '#151515')}" stroke="${tone('#4ecde7', '#cccccc')}" stroke-width="0.8"/>
     </g>
   </svg>`;
   return 'data:image/svg+xml;base64,' + btoa(svg);
-})();
+}
+
+export const CAMERA_ICON = cameraIcon();
+export const IDLE_CAMERA_ICON = cameraIcon('#ffffff');
+
+/**
+ * Neutral white micro-dot sprites tinted per row in IconSetPrimitive.
+ * On Cesium's `czm_nearFarScalar` (`pow(t, 0.2)`) over `CAMERA_SCALE_BY_DISTANCE`
+ * (near 350 m @ 1.25x -> far 4,000 km @ 0.42x), quad size crosses 26.7 px at
+ * ~44.7 km. With `radius: 7.5` in the 48 px viewBox, the visible dot renders at
+ * ~8.3 px at 45 km, ~6.5 px at 600 km regional, and ~4.5 px (+ dark halo) at
+ * 2,200 km orbit before GPU `imageLod` swaps cleanly to `IDLE_CAMERA_ICON`.
+ */
+export const CCTV_SOLID_DOT_ICON = microDotSvg({
+  fill: '#ffffff',
+  radius: 7.5,
+});
+export const CCTV_HOLLOW_DOT_ICON = hollowDotSvg({
+  stroke: '#ffffff',
+  strokeOpacity: 1,
+  radius: 7.5,
+});
+
+/** CSS pixel threshold where GPU `imageLod` switches micro-dot -> camera icon (~44.7 km). */
+export const CAMERA_LOD_SWITCH_PX = 26.7;
 
 /**
  * Seed camera definitions used when no live sources are available.
@@ -434,44 +501,146 @@ export const CAMERA_SEEDS = [
 ];
 
 // ---------------------------------------------------------------------------
-// Visual style constants
+// Visual style constants: renderer colours, [r, g, b, a] in 0..1
 // ---------------------------------------------------------------------------
 
-export const IDLE_CAMERA_COLOR =
-  Cesium.Color.fromCssColorString('#6be8ff').withAlpha(0.88);
+/** Shared accent tokens for harmonized CCTV luminous glow dots. */
+export const CAMERA_GREEN = '#5dff8f';
+export const CCTV_VIDEO_HEX = '#5dff8f';
+export const CCTV_STILL_HEX = '#7dd3fc';
+export const CCTV_UNKNOWN_HEX = '#94a3b8';
+export const CCTV_COUNT_RING_HEX = 'rgba(169, 212, 238, 0.52)';
+export const CCTV_COUNT_TEXT_HEX = 'rgba(205, 232, 244, 0.88)';
+export const COUNT_CAMERA_ICON = cameraIcon(CAMERA_GREEN);
+export const COMPACT_COUNT_CAMERA_ICON = cameraIcon(CCTV_STILL_HEX);
 
-export const ACTIVE_CAMERA_COLOR =
-  Cesium.Color.fromCssColorString('#ffd97a').withAlpha(0.95);
+/**
+ * Baked rimless WebGL luminous glow sprites for zero-numeral CCTV rendering
+ * (48x48 drawn at 24 px, zero dark border):
+ * - Video (Bands 1-2): #5dff8f emerald core (r=5.8) + 3-stop luminous halo (r=17.5) + subtle white pip (r=2.0)
+ * - Still (Bands 1-2): #7dd3fc sky-ice core (r=5.8) + 3-stop luminous halo (r=17.5), no pip
+ * - Unknown: #94a3b8 rimless hollow ring (r=5.5, stroke=2.0, alpha=0.85)
+ * - Macro (Band 0 > 3,000 km): delicate rimless glow dot (r=4.4, halo r=13.5, 0.50 -> 0.18 -> 0)
+ */
+export const CCTV_VIDEO_GLOW_ICON = glowDotSvg({
+  core: CCTV_VIDEO_HEX,
+  halo: CCTV_VIDEO_HEX,
+  pip: true,
+  coreRadius: 5.8,
+  haloRadius: 17.5,
+  edgeOpacity: 0.55,
+  midOpacity: 0.22,
+});
+export const CCTV_STILL_GLOW_ICON = glowDotSvg({
+  core: CCTV_STILL_HEX,
+  halo: CCTV_STILL_HEX,
+  pip: false,
+  coreRadius: 5.8,
+  haloRadius: 17.5,
+  edgeOpacity: 0.55,
+  midOpacity: 0.22,
+});
+export const CCTV_UNKNOWN_RING_ICON = cleanRingSvg({
+  stroke: CCTV_UNKNOWN_HEX,
+  strokeOpacity: 0.85,
+  radius: 5.5,
+  strokeWidth: 2.0,
+});
+export const CCTV_VIDEO_CRISP_ICON = glowDotSvg({
+  core: CCTV_VIDEO_HEX,
+  halo: CCTV_VIDEO_HEX,
+  pip: false,
+  coreRadius: 4.4,
+  haloRadius: 13.5,
+  edgeOpacity: 0.5,
+  midOpacity: 0.18,
+});
+export const CCTV_STILL_CRISP_ICON = glowDotSvg({
+  core: CCTV_STILL_HEX,
+  halo: CCTV_STILL_HEX,
+  pip: false,
+  coreRadius: 4.4,
+  haloRadius: 13.5,
+  edgeOpacity: 0.5,
+  midOpacity: 0.18,
+});
+export const CCTV_UNKNOWN_CRISP_ICON = glowDotSvg({
+  core: CCTV_UNKNOWN_HEX,
+  halo: CCTV_UNKNOWN_HEX,
+  pip: false,
+  coreRadius: 4.0,
+  haloRadius: 12.0,
+  edgeOpacity: 0.4,
+  midOpacity: 0.15,
+});
 
-export const LIVE_CAMERA_COLOR =
-  Cesium.Color.fromCssColorString('#b48cff').withAlpha(0.88);
+/** Deterministic altitude thinning bands for WebGL CCTV glow dots. */
+export const GLOW_BAND_MACRO_M = 3_000_000;
+export const GLOW_BAND_REGIONAL_M = 300_000;
+export const GLOW_BAND_CITY_M = 25_000;
+export const GLOW_BAND_MACRO_CELL_PX = 20;
+export const GLOW_BAND_REGIONAL_CELL_PX = 14;
+export const GLOW_BAND_CITY_MIN_SEP_PX = 9;
+export const GLOW_BAND_CITY_MAX_MARKS = 320;
 
-export const IDLE_COVERAGE_COLOR =
-  Cesium.Color.fromCssColorString('#2fe0ff').withAlpha(0.24);
+/**
+ * Resolve CCTV glow-dot altitude band (0 = macro > 3,000 km, 1 = regional
+ * 300-3,000 km, 2 = city 25-300 km, 3 = street < 25 km) with +/-10% hysteresis
+ * around each threshold so zooming near a boundary never flickers.
+ * @param {number} eyeHeightM
+ * @param {number} [previousBand=-1]
+ * @returns {0|1|2|3}
+ */
+export function resolveGlowAltitudeBand(eyeHeightM, previousBand = -1) {
+  if (!Number.isFinite(eyeHeightM)) return 1;
+  const h = Math.max(0, eyeHeightM);
+  if (previousBand === 0) {
+    if (h >= GLOW_BAND_MACRO_M * 0.9) return 0;
+  } else if (previousBand === 1) {
+    if (h > GLOW_BAND_MACRO_M * 1.1) return 0;
+    if (h >= GLOW_BAND_REGIONAL_M * 0.9) return 1;
+  } else if (previousBand === 2) {
+    if (h > GLOW_BAND_MACRO_M) return 0;
+    if (h > GLOW_BAND_REGIONAL_M * 1.1) return 1;
+    if (h >= GLOW_BAND_CITY_M * 0.9) return 2;
+  } else if (previousBand === 3) {
+    if (h > GLOW_BAND_MACRO_M) return 0;
+    if (h > GLOW_BAND_REGIONAL_M) return 1;
+    if (h > GLOW_BAND_CITY_M * 1.1) return 2;
+    return 3;
+  }
+  if (h > GLOW_BAND_MACRO_M) return 0;
+  if (h > GLOW_BAND_REGIONAL_M) return 1;
+  if (h > GLOW_BAND_CITY_M) return 2;
+  return 3;
+}
 
-export const IDLE_COVERAGE_CENTER_MUTED =
-  Cesium.Color.fromCssColorString('#2fe0ff').withAlpha(0.2);
+export const IDLE_CAMERA_COLOR = hexColor(CCTV_STILL_HEX, 0.92);
 
-export const IDLE_COVERAGE_EDGE_MUTED =
-  Cesium.Color.fromCssColorString('#2fe0ff').withAlpha(0.18);
+export const ACTIVE_CAMERA_COLOR = hexColor('#ffd97a', 0.95);
 
-export const ACTIVE_COVERAGE_EDGE =
-  Cesium.Color.fromCssColorString('#8dff87').withAlpha(0.58);
+export const LIVE_CAMERA_COLOR = hexColor(CCTV_VIDEO_HEX, 0.92);
 
-export const ACTIVE_COVERAGE_CENTER =
-  Cesium.Color.fromCssColorString('#d7ff8d').withAlpha(0.82);
+export const UNKNOWN_CAMERA_COLOR = hexColor(CCTV_UNKNOWN_HEX, 0.85);
 
-// H6: dimmer depth-fail materials let the active frustum wireframe read
+export const IDLE_COVERAGE_COLOR = hexColor('#2fe0ff', 0.24);
+
+export const IDLE_COVERAGE_CENTER_MUTED = hexColor('#2fe0ff', 0.2);
+
+export const IDLE_COVERAGE_EDGE_MUTED = hexColor('#2fe0ff', 0.18);
+
+export const ACTIVE_COVERAGE_EDGE = hexColor('#8dff87', 0.58);
+
+export const ACTIVE_COVERAGE_CENTER = hexColor('#d7ff8d', 0.82);
+
+// Dimmer depth-fail materials let the active frustum wireframe read
 // through buildings while in monitor fallback mode.
 
-export const ACTIVE_COVERAGE_EDGE_DEPTHFAIL =
-  Cesium.Color.fromCssColorString('#8dff87').withAlpha(0.18);
+export const ACTIVE_COVERAGE_EDGE_DEPTHFAIL = hexColor('#8dff87', 0.18);
 
-export const ACTIVE_COVERAGE_CENTER_DEPTHFAIL =
-  Cesium.Color.fromCssColorString('#d7ff8d').withAlpha(0.26);
+export const ACTIVE_COVERAGE_CENTER_DEPTHFAIL = hexColor('#d7ff8d', 0.26);
 
-export const PLANE_OUTLINE_COLOR =
-  Cesium.Color.fromCssColorString('#6be8ff').withAlpha(0.55);
+export const PLANE_OUTLINE_COLOR = hexColor('#6be8ff', 0.55);
 
 /**
  * Card budget while the staggered geometry drain is running — the raised
@@ -480,17 +649,16 @@ export const PLANE_OUTLINE_COLOR =
 
 export const CCTV_AMBIENT_CARD_DRAIN_CAP = 16;
 
-// Global static-frame pacing (owner finding 3): the pacer ticks at the burst
-// spacing (250 ms) but cardFetchPolicy gates launches — cold fill (selected
-// cards still missing their FIRST frame) allows up to 4 in-flight fetches at
-// 250 ms spacing; steady state keeps the salvaged Part C gate of at most one
-// request per second with an in-flight fetch blocking the tick, so slow
-// responses only lower the rate.
+// Global static-frame pacing: the pacer ticks at the burst spacing (250 ms) but
+// cardFetchPolicy gates launches — cold fill (selected cards still missing
+// their FIRST frame) allows up to 4 in-flight fetches at 250 ms spacing; steady
+// state keeps a gate of at most one request per second with an in-flight fetch
+// blocking the tick, so slow responses only lower the rate.
 
 export const CARD_FETCH_TICK_MS = CCTV_CARD_FETCH_BURST_SPACING_MS;
 
 // In-view margin so cards whose anchors sit just beyond an edge don't churn
-// while the operator makes minor camera adjustments (Part C recordIsInView).
+// while the operator makes minor camera adjustments.
 
 export const CARD_VIEW_MARGIN = 0.06;
 
@@ -513,9 +681,9 @@ export const CCTV_PROJECTION_OVERLAY_SOURCE_OPTIONS = Object.freeze({
   moving: false,
 });
 
-// Hover-summoned card (owner round 2, item B): pointing at a cardless camera
-// icon shows its card immediately as a PINNED entry (budget-exempt, top
-// draw-pass declutter priority).
+// Hover-summoned card: pointing at a cardless camera icon shows its card
+// immediately as a PINNED entry (budget-exempt, top draw-pass declutter
+// priority).
 /** Min spacing between hover scene.pick calls (event-driven, user gesture). */
 
 export const HOVER_PICK_THROTTLE_MS = 120;

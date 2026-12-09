@@ -3,6 +3,8 @@ import {
   setOverlayEntries,
   setOverlaySourceVisible,
 } from '../../overlays/worldOverlay.js';
+import { cardClearance } from '../../overlays/worldOverlayTokens.js';
+import { t } from '../../i18n/index.js';
 
 /**
  * @module cyclones/labels
@@ -19,6 +21,8 @@ export const CYCLONE_LEAD_LABEL_MAX_DISTANCE_M = 4_000_000;
 export const CYCLONE_OVERLAY_COHORT_LIMIT = 64;
 /** Advisory centre and forecast track; single source for points and cards. */
 export const CYCLONE_ACCENT = '#7fe6ed';
+/** JTWC's 34-knot wind danger area: its fill, dashed edge and label. */
+export const CYCLONE_DANGER_ACCENT = '#ffb15c';
 /** Selected advisory centre. */
 export const CYCLONE_SELECTED_ACCENT = '#ffe19a';
 /** Point sizes the cards keep clear of. */
@@ -36,17 +40,6 @@ const CYCLONE_OVERLAY_HOST = Object.freeze({
   setVisible: setOverlaySourceVisible,
   clearSource: clearOverlaySource,
 });
-
-/** Fire-card anchor clearance: the gap and leader start follow the marker. */
-function markerClearance(markerPx) {
-  const gapPx = Math.max(12, markerPx + 8);
-  return {
-    gapPx,
-    leaderOffsetPx: Math.max(2, gapPx - 6),
-    verticalOnly: true,
-    viewportMargin: 4,
-  };
-}
 
 const SHARED_CARD = Object.freeze({
   cardStyle: 'tactical',
@@ -67,7 +60,7 @@ const SHARED_CARD = Object.freeze({
 function cycloneStormEntry(storm, selected) {
   return {
     ...SHARED_CARD,
-    ...markerClearance(
+    ...cardClearance(
       selected ? CYCLONE_MARKER_PX.selected : CYCLONE_MARKER_PX.storm,
     ),
     id: `storm:${storm.id}`,
@@ -95,7 +88,7 @@ function cycloneStormEntry(storm, selected) {
 function cycloneLeadEntry(stormId, point) {
   return {
     ...SHARED_CARD,
-    ...markerClearance(CYCLONE_MARKER_PX.forecast),
+    ...cardClearance(CYCLONE_MARKER_PX.forecast),
     id: `lead:${stormId}:${point.tauHours}`,
     position: point.position,
     variant: 'card',
@@ -112,7 +105,32 @@ function cycloneLeadEntry(stormId, point) {
 }
 
 /**
- * Storm cards for every storm and lead-hour labels for the selected one.
+ * The name of the selected storm's 34-knot wind danger area, on its edge.
+ * @param {string} stormId
+ * @param {object} position
+ * @returns {object}
+ */
+function cycloneDangerAreaEntry(stormId, position) {
+  return {
+    ...SHARED_CARD,
+    ...cardClearance(0),
+    id: `area:${stormId}`,
+    position,
+    variant: 'card',
+    title: t('34-knot wind danger area'),
+    details: [],
+    accent: CYCLONE_DANGER_ACCENT,
+    selected: false,
+    protected: false,
+    // Below every lead-hour label.
+    priority: LEAD_PRIORITY - 200,
+    maxDistance: Number.POSITIVE_INFINITY,
+  };
+}
+
+/**
+ * Storm cards for every storm, and lead-hour labels and the danger area's
+ * name for the selected one.
  * @param {Array<object>} storms Renderer anchors with `forecasts`.
  * @param {?string} selectedId
  * @returns {Array<object>}
@@ -125,13 +143,17 @@ export function cycloneOverlayEntries(storms, selectedId) {
     if (!selected) continue;
     for (const point of storm.forecasts || [])
       entries.push(cycloneLeadEntry(storm.id, point));
+    if (storm.dangerArea)
+      entries.push(cycloneDangerAreaEntry(storm.id, storm.dangerArea));
   }
   return entries;
 }
 
-/** Storm id behind a published card or lead-hour label id, else null. */
+/** Storm id behind a published card, lead-hour or area label id, else null. */
 export function cycloneStormIdFromEntryId(entryId) {
-  const match = /^(?:storm|lead):([^:]+)(?::|$)/.exec(String(entryId ?? ''));
+  const match = /^(?:storm|lead|area):([^:]+)(?::|$)/.exec(
+    String(entryId ?? ''),
+  );
   return match ? match[1] : null;
 }
 

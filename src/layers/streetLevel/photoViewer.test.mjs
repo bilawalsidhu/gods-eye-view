@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPhotoViewer } from './photoViewer.js';
-import { fakeHost, until } from '../../testSupport/kartaViewFakes.mjs';
+import { createPhotoHistory } from './photos.js';
+import { createState } from './state.js';
+import { createViewerHost, KEEP_OPEN_PHOTO } from './viewerHost.js';
+import {
+  fakeHost,
+  until,
+  resetPhotoView,
+} from '../../testSupport/kartaViewFakes.mjs';
+
+// Each test draws its own viewers only.
+test.beforeEach(resetPhotoView);
 
 const PHOTOS = {
   a: { id: 'a', sequenceId: 's', lon: 1, lat: 2, heading: 0, isPano: true },
@@ -21,7 +31,7 @@ const SOURCES = {
 };
 
 /** A viewer whose loads wait until `release(url)` (or fail with `fail(url)`). */
-function setup() {
+function setup({ step = async () => null, onStep = () => {} } = {}) {
   const pending = new Map();
   const loads = [];
   const images = [];
@@ -30,8 +40,8 @@ function setup() {
     name: 'Test',
     sources: SOURCES,
     getPhoto: async (id) => PHOTOS[id],
-    step: async () => null,
-    onStep() {},
+    step,
+    onStep,
     load: (url) =>
       new Promise((resolve, reject) => {
         loads.push(url);
@@ -56,7 +66,7 @@ function setup() {
     pending.get(url).reject(new Error('gone'));
     pending.delete(url);
   };
-  return { viewer, loads, images, release, fail, host: fakeHost() };
+  return { viewer, loads, images, release, fail, host: fakeHost(viewer) };
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -78,6 +88,107 @@ test('a panorama that arrives after another photo opened is released, not shown'
   env.release('b-first');
   await second;
   assert.deepEqual(env.images, ['b-first']);
+});
+
+test('withdrawing a pending card photo keeps the previous drawn frame', async () => {
+  const env = setup();
+  const state = createState({ services: {} });
+  state.enabled = true;
+  state.notify = () => {};
+  state.street.host = env.host;
+  state.providers.set('test', {
+    def: { id: 'test', name: 'Test', label: 'Test' },
+    instance: { viewer: env.viewer },
+  });
+  const photos = createPhotoHistory();
+  const host = createViewerHost({
+    state,
+    parts: {
+      photos,
+      marker: { set() {}, clear() {} },
+      framing: { cancel() {} },
+    },
+  });
+  const first = host.open('test', 'f', { frame: false });
+  assert.ok(await until(() => env.loads.includes('f-first')));
+  env.release('f-first');
+  assert.equal(await first, true);
+
+  const request = new AbortController();
+  const replacement = host.open('test', 'g', {
+    frame: false,
+    signal: request.signal,
+  });
+  assert.ok(await until(() => env.loads.includes('g-first')));
+  assert.equal(parts(env.host).picture.src, 'f-first');
+  request.abort(KEEP_OPEN_PHOTO);
+  env.release('g-first');
+
+  assert.equal(await replacement, false);
+  assert.equal(host.acceptedPhoto()?.id, 'test:f');
+  assert.equal(parts(env.host).picture.src, 'f-first');
+  assert.equal(state.street.loading, false);
+  assert.equal(state.street.opening, false);
+  assert.equal(photos.get('test:g'), null);
+});
+
+test('steps queued for the previous photo cannot move an explicit open', async () => {
+  let release;
+  let lookedFromFirst = 0;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const stepped = [];
+  const env = setup({
+    step: async (photo) => {
+      if (photo.id !== 'f') return 'a';
+      lookedFromFirst++;
+      return held;
+    },
+    onStep: (id) => stepped.push(id),
+  });
+  await env.viewer.mount(env.host);
+  const first = env.viewer.open('f');
+  assert.ok(await until(() => env.loads.includes('f-first')));
+  env.release('f-first');
+  await first;
+  const next = env.host.children[0].children[3];
+  next.fire('click');
+  next.fire('click');
+  // Beyond the two warm-up lookups, the first press is waiting on the same
+  // neighbour. The second press is still queued.
+  assert.ok(await until(() => lookedFromFirst === 3));
+
+  const replacement = env.viewer.open('g', { explicit: true });
+  assert.ok(await until(() => env.loads.includes('g-first')));
+  env.release('g-first');
+  await replacement;
+  release('a');
+  await tick();
+  assert.deepEqual(stepped, []);
+  assert.equal(parts(env.host).picture.src, 'g-first');
+});
+
+test('Next retries the same photo after the layer declines a step', async () => {
+  const requested = [];
+  const env = setup({
+    step: async (photo) => (photo.id === 'f' ? 'g' : 'a'),
+    onStep: async (id) => {
+      requested.push(id);
+      return requested.length > 1;
+    },
+  });
+  await env.viewer.mount(env.host);
+  const first = env.viewer.open('f');
+  assert.ok(await until(() => env.loads.includes('f-first')));
+  env.release('f-first');
+  await first;
+  const next = env.host.children[0].children[3];
+  next.fire('click');
+  next.fire('click');
+
+  assert.ok(await until(() => requested.length === 2));
+  assert.deepEqual(requested, ['g', 'g']);
 });
 
 test('one sharp panorama download per open, even across a quick switch and a burst of resizes', async (t) => {
@@ -146,7 +257,7 @@ test('Esc: the docked viewer offers it to the provider first; expanded, it is th
     onEscape: () => ++asked > 0,
     load: async (url) => ({ src: url }),
   });
-  const host = fakeHost();
+  const host = fakeHost(viewer);
   await viewer.mount(host);
   const root = host.children[0];
   const press = () => {
@@ -195,7 +306,7 @@ test('a sharp panorama still downloading when another photo opens is aborted', a
   });
   t.after(() => delete globalThis.devicePixelRatio);
   globalThis.devicePixelRatio = 1;
-  const host = fakeHost();
+  const host = fakeHost(viewer);
   await viewer.mount(host);
   parts(host).canvas.clientWidth = 1800;
   await viewer.open('a');
@@ -235,7 +346,7 @@ test('a lost WebGL context while the first panorama loads releases its bitmap', 
       };
     },
   });
-  const host = fakeHost();
+  const host = fakeHost(viewer);
   await viewer.mount(host);
   const opening = viewer.open('a');
   assert.ok(await until(() => land !== null), 'the panorama is loading');
@@ -262,7 +373,7 @@ test('docked, Esc anywhere in the viewer’s box (toolbar, caption) is offered t
     onEscape: () => ++asked > 0,
     load: async (url) => ({ src: url }),
   });
-  const host = fakeHost();
+  const host = fakeHost(viewer);
   const wrap = fakeHost();
   host.closest = (selector) => (selector === '.sl-viewer-wrap' ? wrap : null);
   await viewer.mount(host);
@@ -363,7 +474,7 @@ function heldViewer() {
     pending.get(url).resolve({ src: url });
     pending.delete(url);
   };
-  return { viewer, pending, signals, loads, release, host: fakeHost() };
+  return { viewer, pending, signals, loads, release, host: fakeHost(viewer) };
 }
 
 test('a new open, a close or an unmount stops the downloads of the open before it', async () => {
@@ -439,7 +550,6 @@ test('a resize while another photo opens does not upgrade the photo still shown'
 });
 
 test('a panorama is always decoded at a bounded size', async () => {
-  const env = heldViewer();
   const options = [];
   const viewer = createPhotoViewer({
     providerId: 'test',
@@ -461,7 +571,7 @@ test('a panorama is always decoded at a bounded size', async () => {
       destroy() {},
     }),
   });
-  await viewer.mount(env.host);
+  await viewer.mount(fakeHost(viewer));
   await viewer.open('a');
   // SOURCES' panoFirst names no size: the viewer still bounds it.
   assert.deepEqual(options[0].resize, [2048, 1024]);
@@ -549,7 +659,7 @@ test('a browser without :fullscreen / :popover-open (Safari < 16.4) still opens 
     onEscape: () => ++asked > 0,
     load: async (url) => ({ src: url }),
   });
-  const host = fakeHost();
+  const host = fakeHost(viewer);
   await viewer.mount(host);
   const root = host.children[0];
   // Safari 16.0–16.3: neither pseudo-class parses, so closest() throws.
@@ -570,4 +680,440 @@ test('a browser without :fullscreen / :popover-open (Safari < 16.4) still opens 
   event.stopPropagation = () => {};
   assert.doesNotThrow(() => root.fire('keydown', event), 'Esc does not throw');
   assert.equal(asked, 1, 'Esc reaches the provider');
+});
+
+test('a panorama reopened after a lost context waits for the view’s fresh canvas', async () => {
+  const canvases = [];
+  const reopened = [];
+  const viewer = createPhotoViewer({
+    providerId: 'test',
+    name: 'Test',
+    sources: SOURCES,
+    getPhoto: async (id) => PHOTOS[id],
+    step: async () => null,
+    onStep() {},
+    onReopen: (id) => reopened.push(id),
+    load: async (url) => ({ src: url }),
+    createRenderer: (canvas) => {
+      canvases.push(canvas);
+      return {
+        setImage() {},
+        setView() {},
+        getView: () => ({ yaw: 0, pitch: 0, fov: 80 }),
+        resize() {},
+        clear() {},
+        destroy() {},
+      };
+    },
+  });
+  // A view that draws on a microtask, as Vue does, handing its canvas back
+  // each time, but draws a replacement canvas only a while after it is
+  // asked.
+  let shown = null;
+  let canvas = { name: 'canvas', clientWidth: 400 };
+  let late = null;
+  viewer.subscribeView((view) => {
+    const first = view && !shown;
+    const replaced = view && shown && view.canvasKey !== shown.canvasKey;
+    shown = view;
+    if (!view) return;
+    queueMicrotask(() => {
+      if (first)
+        for (const name of ['root', 'picture', 'prev', 'next'])
+          view.actions.attach(name, { name, clientWidth: 400 });
+      if (replaced) {
+        canvas = null;
+        late = () => {
+          canvas = { name: 'canvas again', clientWidth: 400 };
+          shown.actions.attach('canvas', canvas);
+        };
+      }
+      if (canvas) view.actions.attach('canvas', canvas);
+    });
+  });
+  const poses = [];
+  viewer.onPose((pose) => poses.push(pose?.imageId ?? null));
+  await viewer.mount({});
+  await viewer.open('a');
+  assert.equal(shown.kind, 'pano');
+  shown.actions.contextLost({ preventDefault() {} });
+  assert.deepEqual(reopened, ['a']);
+  assert.deepEqual(poses, ['a', null]);
+  const opening = viewer.open('a');
+  await tick();
+  assert.equal(canvases.length, 1, 'no renderer without a canvas');
+  late();
+  await opening;
+  assert.deepEqual(
+    canvases.map((canvas) => canvas.name),
+    ['canvas', 'canvas again'],
+  );
+  assert.equal(shown.kind, 'pano', 'not the front view');
+  assert.deepEqual(poses, ['a', null, 'a']);
+});
+
+/**
+ * A panorama viewer whose sequence goes on both ways (its ‹ › present no
+ * change once shown), drawn by `view` alone, not by the shared fake view.
+ */
+function panoramaViewer() {
+  const images = [];
+  const viewer = createPhotoViewer({
+    providerId: 'test',
+    name: 'Test',
+    sources: SOURCES,
+    getPhoto: async (id) => PHOTOS[id],
+    step: async () => 'b',
+    onStep() {},
+    load: async (url) => ({ src: url }),
+    createRenderer: () => ({
+      setImage: (image) => images.push(image.src),
+      setView() {},
+      getView: () => ({ yaw: 0, pitch: 0, fov: 80 }),
+      resize() {},
+      clear() {},
+      destroy() {},
+    }),
+  });
+  return { viewer, images };
+}
+
+/** Elements a view hands back: what the viewer measures and focuses. */
+const elements = () =>
+  Object.fromEntries(
+    ['root', 'picture', 'canvas', 'prev', 'next'].map((name) => [
+      name,
+      { clientWidth: 400, clientHeight: 250 },
+    ]),
+  );
+
+/** Whether `promise` settles once the work it waits on has run. */
+function settles(promise) {
+  let settled = false;
+  const done = () => (settled = true);
+  promise.then(done, done);
+  return until(() => settled);
+}
+
+test('a view that draws at once, inside its listener, opens a panorama', async () => {
+  const { viewer, images } = panoramaViewer();
+  const parts = elements();
+  const unsubscribe = viewer.subscribeView((view) => {
+    if (!view) return;
+    for (const [name, element] of Object.entries(parts))
+      view.actions.attach(name, element);
+  });
+  await viewer.mount(fakeHost());
+  assert.equal(await settles(viewer.open('a')), true, 'not left pending');
+  assert.deepEqual(images, ['a-first']);
+  viewer.unmount();
+  unsubscribe();
+});
+
+test('a panorama’s open waiting on the view’s draw fails as closed when the view leaves', async () => {
+  const { viewer, images } = panoramaViewer();
+  const parts = elements();
+  const kinds = [];
+  const presented = [];
+  // Draws the mount, then nothing more.
+  const unsubscribe = viewer.subscribeView((view) => {
+    presented.push(view);
+    if (!view) return;
+    kinds.push(view.kind);
+    if (kinds.length > 1) return;
+    for (const [name, element] of Object.entries(parts))
+      view.actions.attach(name, element);
+  });
+  await viewer.mount(fakeHost());
+  const opening = viewer.open('a');
+  assert.ok(await until(() => kinds.includes('pano')), 'waiting on a draw');
+  unsubscribe();
+  assert.equal(await settles(opening), true, 'not left pending');
+  await assert.rejects(opening, /viewer was closed/);
+  assert.deepEqual(images, [], 'nothing uploaded to a canvas never shown');
+  // A view back draws the viewer mounted, with no photo shown.
+  let again = null;
+  const resubscribe = viewer.subscribeView((view) => (again = view));
+  assert.ok(again, 'still mounted');
+  assert.equal(again.kind, '');
+  resubscribe();
+  viewer.unmount();
+});
+
+test('a mount waiting on the view’s draw fails as closed when the view leaves, and is unmounted', async () => {
+  const { viewer } = panoramaViewer();
+  const unsubscribe = viewer.subscribeView(() => {});
+  const mounting = viewer.mount(fakeHost());
+  unsubscribe();
+  assert.equal(await settles(mounting), true, 'not left pending');
+  await assert.rejects(mounting, /viewer was closed/);
+  let current;
+  const resubscribe = viewer.subscribeView((view) => (current = view));
+  assert.equal(current, null, 'nothing presented');
+  await assert.rejects(viewer.open('a'), /not mounted/);
+  resubscribe();
+});
+
+test('a view handing back another canvas gets the panorama drawn again on it', async () => {
+  const renderers = [];
+  const reopened = [];
+  const viewer = createPhotoViewer({
+    providerId: 'test',
+    name: 'Test',
+    sources: SOURCES,
+    getPhoto: async (id) => PHOTOS[id],
+    step: async () => 'b',
+    onStep() {},
+    onReopen: (id) => {
+      reopened.push(id);
+      viewer.open(id);
+    },
+    load: async (url) => ({ src: url }),
+    createRenderer: (canvas) => {
+      const renderer = {
+        canvas,
+        images: [],
+        destroyed: false,
+        setImage: (image) => renderer.images.push(image.src),
+        setView() {},
+        getView: () => ({ yaw: 10, pitch: 0, fov: 80 }),
+        resize() {},
+        clear() {},
+        destroy: () => (renderer.destroyed = true),
+      };
+      renderers.push(renderer);
+      return renderer;
+    },
+  });
+  const drawWith = (parts) => (view) => {
+    if (!view) return;
+    for (const [name, element] of Object.entries(parts))
+      view.actions.attach(name, element);
+  };
+  const first = elements();
+  const unsubscribe = viewer.subscribeView(drawWith(first));
+  await viewer.mount(fakeHost());
+  await viewer.open('a');
+  assert.equal(renderers[0].canvas, first.canvas);
+  // Another view takes over, with elements of its own.
+  const second = elements();
+  const resubscribe = viewer.subscribeView(drawWith(second));
+  unsubscribe();
+  assert.ok(await until(() => renderers[1]?.images.length > 0));
+  assert.deepEqual(reopened, ['a']);
+  assert.equal(renderers[0].destroyed, true);
+  assert.equal(renderers[1].canvas, second.canvas);
+  assert.deepEqual(renderers[1].images, ['a-first']);
+  viewer.unmount();
+  resubscribe();
+});
+
+test('the shared fake view draws only the later of two mounts, as the app does', async () => {
+  const one = setup();
+  const two = setup();
+  await one.viewer.mount(one.host);
+  assert.equal(one.host.children.length, 1);
+  await two.viewer.mount(one.host);
+  assert.equal(one.host.children.length, 1, 'one root, not one per viewer');
+  await assert.rejects(one.viewer.open('f'), /not mounted/, 'superseded');
+  two.viewer.unmount();
+});
+
+test('a viewer left by an earlier test is not superseded by a later test’s', async () => {
+  const earlier = setup();
+  await earlier.viewer.mount(earlier.host);
+  // As before each test.
+  resetPhotoView();
+  const later = setup();
+  await later.viewer.mount(later.host);
+  await tick();
+  const opening = earlier.viewer.open('f');
+  await until(() => earlier.loads.includes('f-first'));
+  earlier.release('f-first');
+  await opening;
+  earlier.viewer.unmount();
+  later.viewer.unmount();
+});
+
+/** A panorama viewer whose renderers and flat loads the test reads. */
+function trackedViewer(options = {}) {
+  const renderers = [];
+  const loads = [];
+  const viewer = createPhotoViewer({
+    providerId: 'test',
+    name: 'Test',
+    sources: SOURCES,
+    getPhoto: async (id) => PHOTOS[id],
+    step: async () => null,
+    onStep() {},
+    load: async (url) => {
+      loads.push(url);
+      return { src: url };
+    },
+    createRenderer: (canvas) => {
+      const renderer = {
+        canvas,
+        images: [],
+        setImage: (image) => renderer.images.push(image.src),
+        setView() {},
+        getView: () => ({ yaw: 0, pitch: 0, fov: 80 }),
+        resize() {},
+        clear() {},
+        destroy() {},
+      };
+      renderers.push(renderer);
+      return renderer;
+    },
+    ...options,
+  });
+  return { viewer, renderers, loads };
+}
+
+/** Hand `parts` back to the viewer that presented `view`. */
+const attachAll = (view, parts) => {
+  for (const [name, element] of Object.entries(parts))
+    view.actions.attach(name, element);
+};
+
+test('a mount overtaken by a second mount of the same viewer closes, and the second stays', async () => {
+  const { viewer } = trackedViewer();
+  let latest = null;
+  const unsubscribe = viewer.subscribeView((view) => (latest = view));
+  const first = viewer.mount({ id: 1 });
+  const hostTwo = { id: 2 };
+  const second = viewer.mount(hostTwo);
+  // The view draws on a later macrotask.
+  setTimeout(() => latest && attachAll(latest, elements()), 0);
+  await assert.rejects(first, /viewer was closed/);
+  await second;
+  assert.equal(latest?.host, hostTwo, 'the second mount is presented');
+  viewer.unmount();
+  unsubscribe();
+});
+
+test('a mount whose view subscribes again in the same tick is drawn', async () => {
+  const { viewer } = trackedViewer();
+  let latest = null;
+  const view = (next) => (latest = next);
+  let unsubscribe = viewer.subscribeView(view);
+  const mounting = viewer.mount({});
+  // The view is replaced at once, and draws on a later macrotask.
+  unsubscribe();
+  unsubscribe = viewer.subscribeView(view);
+  setTimeout(() => latest && attachAll(latest, elements()), 0);
+  await mounting;
+  assert.ok(latest, 'still presented');
+  viewer.unmount();
+  unsubscribe();
+});
+
+test('a canvas handed back while a panorama’s open waits on its draw takes the panorama', async () => {
+  const { viewer, renderers, loads } = trackedViewer();
+  const first = elements();
+  const second = elements();
+  let latest = null;
+  let hold = false;
+  const unsubscribe = viewer.subscribeView((view) => {
+    latest = view;
+    if (view && !hold) attachAll(view, first);
+  });
+  await viewer.mount({});
+  hold = true;
+  const opening = viewer.open('a');
+  assert.ok(await until(() => latest?.kind === 'pano'), 'waiting on a draw');
+  // The view draws it with a canvas of its own.
+  attachAll(latest, second);
+  await opening;
+  assert.equal(latest.kind, 'pano', 'not the front view');
+  assert.deepEqual(loads, ['a-first'], 'no flat version loaded');
+  assert.equal(renderers.at(-1).canvas, second.canvas);
+  assert.deepEqual(renderers.at(-1).images, ['a-first']);
+  viewer.unmount();
+  unsubscribe();
+});
+
+test('two views handing back canvases of their own do not take the panorama in turns', async () => {
+  let reopened = 0;
+  const { viewer, renderers } = trackedViewer({
+    onReopen: (id) => {
+      reopened++;
+      if (reopened < 20) viewer.open(id).catch(() => {});
+    },
+  });
+  const one = elements();
+  const two = elements();
+  const unsubscribes = [
+    viewer.subscribeView((view) => view && attachAll(view, one)),
+    viewer.subscribeView((view) => view && attachAll(view, two)),
+  ];
+  await viewer.mount({});
+  await viewer.open('a');
+  const built = renderers.length;
+  // Each presentation is drawn by both views.
+  for (const mode of ['fill', 'letterbox', 'fill']) {
+    viewer.setRenderMode(mode);
+    for (let i = 0; i < 5; i++) await tick();
+  }
+  assert.equal(reopened, 0);
+  assert.equal(renderers.length, built, 'the panorama stays where it is');
+  assert.deepEqual(renderers.at(-1).images, ['a-first']);
+  viewer.unmount();
+  for (const unsubscribe of unsubscribes) unsubscribe();
+});
+
+test('the panorama goes back to the one view left once a second view leaves', async () => {
+  const { viewer, renderers } = trackedViewer({
+    onReopen: (id) => viewer.open(id).catch(() => {}),
+  });
+  const one = elements();
+  const two = elements();
+  const unsubscribeOne = viewer.subscribeView(
+    (view) => view && attachAll(view, one),
+  );
+  await viewer.mount({});
+  await viewer.open('a');
+  // A second view subscribes and draws its own canvas: the panorama moves.
+  const unsubscribeTwo = viewer.subscribeView(
+    (view) => view && attachAll(view, two),
+  );
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(renderers.at(-1).canvas, two.canvas);
+  unsubscribeTwo();
+  assert.ok(
+    await settles(viewer.open('b')),
+    'the next open is not left waiting',
+  );
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(
+    renderers.at(-1).canvas,
+    one.canvas,
+    'the panorama is back on the view left',
+  );
+  assert.equal(renderers.at(-1).images.at(-1), 'b-first');
+  viewer.unmount();
+  unsubscribeOne();
+});
+
+test('a mount its view unmounts inside the first draw fails as closed', async () => {
+  const { viewer } = trackedViewer();
+  const unsubscribe = viewer.subscribeView((view) => {
+    if (view) viewer.unmount();
+  });
+  await assert.rejects(viewer.mount({}), /Street-level viewer was closed/);
+  unsubscribe();
+});
+
+test('stepping between panoramas on the same canvas keeps a confirmed frame throughout the draw', async () => {
+  const env = setup();
+  const poses = [];
+  env.viewer.onPose((pose) => poses.push(pose?.imageId ?? null));
+  await env.viewer.mount(env.host);
+  for (const id of ['a', 'b']) {
+    const opening = env.viewer.open(id);
+    assert.ok(await until(() => env.loads.includes(id + '-first')));
+    env.release(id + '-first');
+    await opening;
+  }
+  assert.deepEqual(poses, ['a', 'b']);
+  env.viewer.unmount();
 });

@@ -25,13 +25,6 @@ const browser = await puppeteer.launch({
 });
 try {
   const page = await browser.newPage();
-  await page.setRequestInterception(true);
-  page.on('request', (request) => {
-    const host = new URL(request.url()).hostname;
-    if (host.endsWith('halfpixel.ai') || host.includes('worldfx'))
-      request.abort();
-    else request.continue();
-  });
   page.on('pageerror', (e) => console.log('PAGEERR', String(e).slice(0, 300)));
   await page.setViewport({ width: 1000, height: 700 });
   await page.evaluateOnNewDocument(() =>
@@ -127,7 +120,7 @@ try {
     let animeOn = false;
     for (let i = 0; i < s.postProcessStages.length; i++) {
       const stage = s.postProcessStages.get(i);
-      if (stage.name === 'godsEyeView_anime')
+      if (stage.name === 'effects_style_anime')
         animeOn = stage.enabled && stage.uniforms.intensity > 0.99;
     }
     return {

@@ -1,22 +1,28 @@
 import { isUnavailableCapability } from '../sources/capability.js';
 import { defaultGeospatial } from '../search/defaults.js';
-import * as Cesium from 'cesium';
+import { cameraOf, findCamera, findQuery } from '../render/rendererOf.js';
+import { fromDegrees } from '../geo/ellipsoid.js';
+import { sphereFromPoints } from '../geo/sphere.js';
+import { distance, toRadians, wrapLongitude } from '../geo/vector.js';
 import { greatCircleMeters } from '../geoDistance.js';
 import {
   holdContinuousRender,
   releaseContinuousRender,
+  governorRequestRender,
 } from '../renderGovernor.js';
 import {
   isRateLimitedOutcome,
   resolveAnnotationTarget,
   sampleGroundHeight,
 } from './annotationResolver.js';
-import { ringCentroid } from './drawMode.js';
-
-// Dev convenience: expose the app's Cesium instance for console/preview probing
-// (single shared module instance — avoids dual-Cesium state bugs when testing).
-if (typeof window !== 'undefined' && !window.__CESIUM__)
-  window.__CESIUM__ = Cesium;
+import { pathLengthM, ringAreaM2, ringCentroid } from './drawMode.js';
+import {
+  createWorkTrace,
+  phaseTiming,
+  recordWorkSlice,
+} from '../sources/phaseTiming.js';
+import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
+import { ANNOTATION_COLORS } from './annotationPalette.js';
 
 /**
  * Annotation engine — the voice agent's "whiteboard" over the 3D world.
@@ -31,7 +37,7 @@ if (typeof window !== 'undefined' && !window.__CESIUM__)
  */
 
 let _seq = 0;
-const COLORS = new Set(['primary', 'amber', 'cyan', 'green', 'red']);
+const COLORS = new Set(ANNOTATION_COLORS);
 // Entity FACTS the voice model may attach to an annotation (annotate_map.entityKind) —
 // what kind of thing the target IS, routing the resolver (e.g. point_feature keeps a
 // monument point-first). Unknown values are dropped, never guessed.
@@ -63,9 +69,9 @@ const OUTLINE_UPGRADE_CONCURRENCY = 2;
  *   null            — DEFINITIVE no-polygon (never retried; the honest point stands);
  *   undefined       — TRANSIENT failure (re-run once per delaysMs entry, then give up);
  *   rate-limit object — OVERPASS THROTTLE (one retry, honoring Retry-After + ladder).
- * `isStale()` is consulted after each backoff wait so a cleared/superseded board stops
- * retrying immediately. A thrown resolver counts as definitive — the pre-retry
- * catch→point behavior. Exported for tests.
+ * `signal` cancels backoff waits; `isStale()` guards each continuation so a
+ * cleared/superseded board stops retrying immediately. A thrown resolver counts as
+ * definitive — the pre-retry catch→point behavior. Exported for tests.
  */
 export async function resolveOutlineWithRetry(
   resolveOutline,
@@ -73,16 +79,19 @@ export async function resolveOutlineWithRetry(
     delaysMs = OUTLINE_RETRY_DELAYS_MS,
     isStale = () => false,
     waitFn = wait,
+    signal,
   } = {},
 ) {
   let retriedRateLimit = false;
   for (let attempt = 0; ; attempt += 1) {
+    if (signal?.aborted || isStale()) return undefined;
     let fp;
     try {
       fp = await resolveOutline();
     } catch {
       fp = null; // hard failure — definitive, keep the honest point
     }
+    if (signal?.aborted || isStale()) return undefined;
     if (isUnavailableCapability(fp)) return fp;
     if (isRateLimitedOutcome(fp)) {
       // A throttle gets one deliberately spaced retry. If that retry is throttled
@@ -91,15 +100,15 @@ export async function resolveOutlineWithRetry(
       const retryAfterMs = Number.isFinite(fp.retryAfterMs)
         ? fp.retryAfterMs
         : 0;
-      await waitFn(Math.max(retryAfterMs, delaysMs[attempt]));
-      if (isStale()) return undefined;
+      await waitFn(Math.max(retryAfterMs, delaysMs[attempt]), signal);
+      if (signal?.aborted || isStale()) return undefined;
       retriedRateLimit = true;
       continue;
     }
     if (fp !== undefined) return fp;
     if (attempt >= delaysMs.length) return undefined; // transient budget exhausted
-    await waitFn(delaysMs[attempt]);
-    if (isStale()) return undefined; // board cleared/superseded mid-backoff
+    await waitFn(delaysMs[attempt], signal);
+    if (signal?.aborted || isStale()) return undefined; // board cleared/superseded mid-backoff
   }
 }
 
@@ -129,6 +138,8 @@ export function createAnnotationEngine({
   /** @type {Map<string, object>} live annotations keyed by id */
   const annotations = new Map();
   let destroyed = false;
+  let selectedId = null;
+  let undoSnapshot = null;
   let tickHandle = null;
   let assistFlightUntil = 0; // camera-assist debounce (see ensureMarksVisible)
   // Generation token + in-flight fetch controllers guard against clear / new-topic
@@ -136,6 +147,7 @@ export function createAnnotationEngine({
   // draw after a clear() (or after a newer clearPrevious) has wiped the board.
   let generation = 0;
   const activeControllers = new Set();
+  const buildingInstalls = new WeakMap();
   // Outline upgrades are intentionally narrower than the concurrent anchor phase:
   // points render immediately, then expensive Overpass continuations drain FIFO.
   const outlineQueue = [];
@@ -144,6 +156,30 @@ export function createAnnotationEngine({
   // task with the FINAL outcome — resolved or failed — so narration that said
   // "tracing the boundary now" can later honestly confirm or correct itself.
   const outlineListeners = new Set();
+  // Told whenever the set of marks, or one mark's look, changes (Draw's list).
+  const changeListeners = new Set();
+  const notifyChange = () => {
+    for (const listener of changeListeners) {
+      try {
+        listener();
+      } catch {
+        /* one listener's failure must not stop the others */
+      }
+    }
+  };
+  const dispatchBoardEvent = (name, detail) => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.dispatchEvent !== 'function' ||
+      typeof CustomEvent === 'undefined'
+    )
+      return;
+    try {
+      window.dispatchEvent(new CustomEvent(name, { detail }));
+    } catch {
+      /* listener errors must not break board mutations */
+    }
+  };
 
   function emitOutlineEvent(evt) {
     for (const listener of outlineListeners) {
@@ -189,8 +225,11 @@ export function createAnnotationEngine({
   // World annotations carry persistent per-frame scene animation (pulsing
   // live colors, camera-scaled rings, route-flow uniforms in the renderer),
   // so the scene must render continuously while any mark exists. (perf wave 2)
+  // Only a mark someone can see needs every frame drawn: a board of marks
+  // hidden from Draw's list lets the scene idle.
   function syncAnnotationHold() {
-    if (annotations.size > 0) holdContinuousRender('annotations');
+    const visible = [...annotations.values()].some((anno) => !anno.hidden);
+    if (visible) holdContinuousRender('annotations');
     else releaseContinuousRender('annotations');
   }
 
@@ -207,9 +246,119 @@ export function createAnnotationEngine({
    */
   function rollbackRendererState(anno) {
     try {
-      renderer.remove(anno);
+      removeRendered(anno);
     } catch {
       /* the renderer is already in a bad way; the original error wins */
+    }
+  }
+
+  function removeRendered(anno) {
+    if (anno._pendingReplacement) {
+      const replacement = anno._pendingReplacement;
+      anno._pendingReplacement = null;
+      retainCleanup(anno, replacement);
+    }
+    let failure;
+    try {
+      cleanupRetired(anno);
+    } catch (error) {
+      failure = error;
+    }
+    try {
+      renderer.remove(anno);
+    } catch (error) {
+      failure ||= error;
+    }
+    if (failure) {
+      anno.cleanupPending = true;
+      throw failure;
+    }
+    delete anno.cleanupPending;
+  }
+
+  function retainCleanup(owner, route) {
+    const retired = (owner._retiredRoutes ||= new Set());
+    for (const previous of route._retiredRoutes || [])
+      if (previous !== owner) retired.add(previous);
+    delete route._retiredRoutes;
+    if (route._pendingReplacement && route._pendingReplacement !== owner)
+      retired.add(route._pendingReplacement);
+    route._pendingReplacement = null;
+    if (route !== owner) retired.add(route);
+  }
+
+  function cleanupRetired(anno) {
+    let failure;
+    for (const route of anno._retiredRoutes || []) {
+      try {
+        renderer.remove(route);
+        anno._retiredRoutes.delete(route);
+      } catch (error) {
+        failure ||= error;
+      }
+    }
+    if (failure) {
+      anno.cleanupPending = true;
+      throw failure;
+    }
+    delete anno.cleanupPending;
+  }
+
+  function cancelReplacement(anno) {
+    if (!anno._pendingReplacement) return;
+    const replacement = anno._pendingReplacement;
+    anno._pendingReplacement = null;
+    retainCleanup(anno, replacement);
+    try {
+      cleanupRetired(anno);
+    } catch {
+      /* cleanup-only ownership remains visible; active authority is revoked */
+    }
+  }
+
+  function installOptions(
+    anno,
+    controller,
+    myGen,
+    current = () => annotations.get(anno.id) === anno,
+  ) {
+    return {
+      signal: controller.signal,
+      isCurrent: () =>
+        !destroyed &&
+        myGen === generation &&
+        !controller.signal.aborted &&
+        current(),
+    };
+  }
+
+  function beginBuildingInstall(anno) {
+    let settle;
+    const record = {
+      settled: new Promise((resolve) => {
+        settle = resolve;
+      }),
+      accepted: false,
+      error: null,
+    };
+    buildingInstalls.set(anno, record);
+    record.finish = () => {
+      if (buildingInstalls.get(anno) === record) buildingInstalls.delete(anno);
+      settle();
+    };
+    return record;
+  }
+
+  function installedOutcome(anno, outcome) {
+    if (outcome?.status === 'cancelled')
+      throw new Error('Annotation installation cancelled');
+    anno.pendingOutline = false;
+    if (outcome?.status === 'timeout') {
+      anno.ring = null;
+      anno.polygons = null;
+      anno.footprintKind = null;
+      anno.outlineUnavailable = true;
+      renderer.update(anno);
     }
   }
 
@@ -219,6 +368,7 @@ export function createAnnotationEngine({
       const now = performance.now();
       let changed = false;
       let pending = false; // any mark still fading in / out, or with a TTL fade ahead
+      let expired = false;
       for (const anno of annotations.values()) {
         const next = computeAlpha(anno, now);
         if (next !== anno.alpha) {
@@ -226,9 +376,19 @@ export function createAnnotationEngine({
           changed = true;
         }
         if (anno.alpha <= 0 && anno.expiring) {
-          annotations.delete(anno.id);
-          renderer.remove(anno);
-          changed = true;
+          try {
+            removeRendered(anno);
+            annotations.delete(anno.id);
+            if (selectedId === anno.id) {
+              selectedId = null;
+              dispatchBoardEvent('gev:annotation-deselected', { id: anno.id });
+            }
+            changed = true;
+            expired = true;
+          } catch {
+            // Leave failed cleanup addressable without stopping every other mark's tick.
+            anno.cleanupPending = true;
+          }
           continue;
         }
         if (pendingAnimation(anno, now)) pending = true;
@@ -236,7 +396,11 @@ export function createAnnotationEngine({
       if (changed) {
         renderer.sync(annotations);
         syncAnnotationHold();
+        // The frame that takes a just-hidden mark off: with every mark hidden
+        // the hold is gone, and nothing else would draw it.
+        governorRequestRender('annotations');
       }
+      if (expired) notifyChange();
       // Stop once the board is STABLE — persistent marks (persist=true is the default)
       // finish fading in after ~260ms and never change again, so without this the loop
       // would spin O(N) every frame forever. ensureTicking() restarts on the next
@@ -259,6 +423,12 @@ export function createAnnotationEngine({
    * @param {boolean} [opts.clearPrevious]
    * @param {boolean} [opts.persist]  Keep until cleared (default true).
    * @param {boolean} [opts.flyTo]    Frame the first resolved annotation.
+   * @param {AbortSignal} [opts.signal] Caller lifetime for this mutation.
+   * @param {() => boolean} [opts.isCurrent] Whether the caller still owns the board mutation.
+   * @param {string} [opts.owner] Marks that belong to a feature, not to the
+   *   person (a workflow run's results): they have their own mark limit, stay
+   *   out of `list()`, `count()`, clear and undo, and never move the camera.
+   *   The owner removes them by id.
    * @returns {Promise<{ok, drawn, failed, ids, results}>}
    */
   async function annotate(requests, opts = {}) {
@@ -271,18 +441,88 @@ export function createAnnotationEngine({
         results: [],
         error: 'destroyed',
       };
-    const list = Array.isArray(requests) ? requests : [requests];
-    if (opts.clearPrevious) clear(); // bumps generation + aborts older pending work
+    const list = (Array.isArray(requests) ? requests : [requests]).map(
+      promoteStreetHighlight,
+    );
+    const owner =
+      typeof opts.owner === 'string' && opts.owner ? opts.owner : null;
+    if (opts.clearPrevious && !owner) clear({ recordUndo: false }); // bumps generation + aborts older pending work
 
     const persist = opts.persist !== false;
     // Per-call cancellation: bumped/aborted by any later clear() or destroy().
     const controller = new AbortController();
+    const abortFromCaller = () => controller.abort(opts.signal?.reason);
+    opts.signal?.addEventListener?.('abort', abortFromCaller, { once: true });
+    if (opts.signal?.aborted) abortFromCaller();
     retainController(controller);
     const myGen = generation;
-    const superseded = () => myGen !== generation || controller.signal.aborted;
+    const superseded = () =>
+      myGen !== generation ||
+      controller.signal.aborted ||
+      (typeof opts.isCurrent === 'function' && !opts.isCurrent());
 
     const results = [];
     const ids = [];
+    const installations = [];
+    // Result slots an installation settles; only these are re-validated after the await.
+    const installed = new Set();
+    const trackBuildingInstall = (
+      anno,
+      resolved,
+      spec,
+      completion,
+      ownership,
+      duplicate = false,
+    ) => {
+      anno.pendingOutline = true;
+      ensureTicking();
+      const index = results.length;
+      results.push(null);
+      installed.add(index);
+      const record = beginBuildingInstall(anno);
+      installations.push(
+        Promise.resolve(completion)
+          .then((outcome) => {
+            if (!ownership.isCurrent())
+              throw new Error('Annotation superseded');
+            installedOutcome(anno, outcome);
+            results[index] = {
+              ...okResult(anno, resolved, anno.id),
+              ...(duplicate ? { duplicate: true } : {}),
+            };
+            if (
+              typeof resolved.resolveOutline === 'function' &&
+              !anno.outlineUnavailable
+            )
+              startOutlineUpgrade(
+                anno,
+                resolved.resolveOutline,
+                myGen,
+                controller,
+              );
+            record.accepted = true;
+          })
+          .catch((error) => {
+            // i18n-ignore: structured annotation tool diagnostic, not UI text.
+            record.error = error?.message || 'Annotation installation failed';
+            anno.pendingOutline = false;
+            anno.outlineUnavailable = true;
+            try {
+              removeRendered(anno);
+              if (annotations.get(anno.id) === anno)
+                annotations.delete(anno.id);
+            } catch {
+              /* keep failed cleanup addressable */
+            }
+            syncAnnotationHold();
+            results[index] = failResult(
+              spec,
+              error?.message || 'Annotation installation failed',
+            );
+          })
+          .finally(record.finish),
+      );
+    };
     let firstAnchor = null;
     let capped = false;
 
@@ -291,9 +531,15 @@ export function createAnnotationEngine({
     // allSettled gives per-item error isolation (one failed item never aborts the batch); the
     // mutation pass below then runs in ORDER, so de-dup, the synchronous live-cap check, and output
     // order are all preserved exactly as the old serial loop had them.
+    // A named place the near-view guard refuses is reported with its far
+    // match (name and distance), never placed: whether the person meant it
+    // is for the caller to judge, asking again with flyTo to place it.
+    const farMatches = list.map(() => []);
     const settled = await Promise.allSettled(
-      list.map((spec) =>
-        resolveSpec(spec, controller.signal, opts.flyTo === true),
+      list.map((spec, i) =>
+        resolveSpec(spec, controller.signal, opts.flyTo === true, (match) =>
+          farMatches[i].push(match),
+        ),
       ),
     );
 
@@ -306,10 +552,15 @@ export function createAnnotationEngine({
           if (outcome.status === 'rejected') throw outcome.reason; // resolution threw → same path as before
           const resolved = outcome.value;
           if (!resolved) {
-            results.push(failResult(spec, 'could not resolve location'));
+            results.push(
+              withFarMatches(
+                failResult(spec, 'could not resolve location'),
+                farMatches[i],
+              ),
+            );
             continue;
           }
-          const anno = buildAnnotation(spec, resolved, persist);
+          const anno = buildAnnotation(spec, resolved, persist, owner);
           // De-dup: the voice model re-narrates the same places across turns, and
           // annotations now accumulate by default — so without this, "Presidio" / "Marina"
           // pile up into duplicate stacked labels. A live mark that is semantically the SAME
@@ -318,6 +569,13 @@ export function createAnnotationEngine({
           // stacked. De-dup runs BEFORE the cap so a re-narration still refreshes when full.
           const dup = findDuplicate(anno);
           if (dup) {
+            // A persistent mark (kept search, voice, or manual) is never downgraded
+            // to transient — nor given a TTL — by a subsequent plain search matching
+            // the same place.
+            if (!dup.transient) {
+              anno.transient = false;
+              if (dup.ttlMs == null) anno.ttlMs = null;
+            }
             const labelChanged =
               String(dup.label || '')
                 .trim()
@@ -328,13 +586,22 @@ export function createAnnotationEngine({
             const colorChanged =
               (dup.color || 'primary') !== (anno.color || 'primary');
             if (labelChanged || colorChanged) {
+              if (selectedId === dup.id) {
+                anno.selected = true;
+                selectedId = anno.id;
+              }
               // Same place + shape, but a NEW label and/or color ("Marina" → "Marina District",
               // or a recolor) → replace in place so the latest caption/color wins (count
               // unchanged, so no cap concern; no stale copy stacked underneath).
               // A progressive replacement inherits the dup's already-resolved geometry so an
               // outline never visibly vanishes during a recaption; its own upgrade (below)
               // refreshes it — usually instantly from the footprint cache.
-              if (anno.pendingOutline && !anno.ring && dup.ring) {
+              if (
+                anno.pendingOutline &&
+                !anno.ring &&
+                dup.ring &&
+                !dup.pendingOutline
+              ) {
                 anno.ring = dup.ring;
                 anno.polygons = dup.polygons || null;
                 anno.footprintKind = dup.footprintKind || null;
@@ -342,11 +609,123 @@ export function createAnnotationEngine({
                 anno.synthesized = Boolean(dup.synthesized);
                 anno.anchor = { ...dup.anchor };
               }
+              if (anno.ring?.length >= 3 && anno.footprintKind === 'building') {
+                if (dup.pendingOutline) {
+                  // No valid old volume exists: replace its pending point and its task,
+                  // so an older installation failure cannot erase the newer intent.
+                  removeRendered(dup);
+                  annotations.delete(dup.id);
+                  annotations.set(anno.id, anno);
+                  syncAnnotationHold();
+                  const ownership = installOptions(anno, controller, myGen);
+                  try {
+                    const completion = renderer.add(anno, ownership);
+                    trackBuildingInstall(
+                      anno,
+                      resolved,
+                      spec,
+                      completion,
+                      ownership,
+                      true,
+                    );
+                  } catch (error) {
+                    rollbackRendererState(anno);
+                    annotations.delete(anno.id);
+                    syncAnnotationHold();
+                    throw error;
+                  }
+                  continue;
+                }
+                // A recaption inherits the current mark's visible opacity while sampling.
+                anno.alpha = dup.alpha;
+                cancelReplacement(dup);
+                dup._pendingReplacement = anno;
+                const ownership = installOptions(
+                  anno,
+                  controller,
+                  myGen,
+                  () =>
+                    annotations.get(dup.id) === dup &&
+                    dup._pendingReplacement === anno,
+                );
+                let completion;
+                try {
+                  completion = renderer.add(anno, {
+                    ...ownership,
+                    pendingVisible: false,
+                  });
+                } catch (error) {
+                  if (dup._pendingReplacement === anno)
+                    dup._pendingReplacement = null;
+                  try {
+                    removeRendered(anno);
+                  } catch {
+                    retainCleanup(dup, anno);
+                  }
+                  throw error;
+                }
+                const index = results.length;
+                results.push(null);
+                installed.add(index);
+                anno.pendingOutline = true;
+                installations.push(
+                  Promise.resolve(completion)
+                    .then((outcome) => {
+                      if (!ownership.isCurrent())
+                        throw new Error('Replacement superseded');
+                      if (outcome?.status === 'timeout')
+                        throw new Error(
+                          'Building refresh timed out; previous outline retained',
+                        );
+                      installedOutcome(anno, outcome);
+                      // No await between releasing the old slot and reserving its successor.
+                      dup._pendingReplacement = null;
+                      retainCleanup(anno, dup);
+                      annotations.delete(dup.id);
+                      annotations.set(anno.id, anno);
+                      syncAnnotationHold();
+                      ensureTicking();
+                      try {
+                        cleanupRetired(anno);
+                      } catch {
+                        /* new route is valid; report pending old-route cleanup */
+                      }
+                      results[index] = {
+                        ...okResult(anno, resolved, anno.id),
+                        duplicate: true,
+                      };
+                      if (typeof resolved.resolveOutline === 'function')
+                        startOutlineUpgrade(
+                          anno,
+                          resolved.resolveOutline,
+                          myGen,
+                          controller,
+                        );
+                    })
+                    .catch((error) => {
+                      if (dup._pendingReplacement === anno)
+                        dup._pendingReplacement = null;
+                      try {
+                        removeRendered(anno);
+                      } catch {
+                        // Keep failed partial replacement cleanup reachable through the old slot.
+                        if (annotations.get(dup.id) === dup)
+                          retainCleanup(dup, anno);
+                      }
+                      results[index] = failResult(
+                        spec,
+                        error?.message || 'Building refresh failed',
+                      );
+                    }),
+                );
+                continue;
+              }
+              // Remove before delete: a failed cleanup stays addressable through the old slot.
+              removeRendered(dup);
               annotations.delete(dup.id);
               annotations.set(anno.id, anno);
               syncAnnotationHold();
               try {
-                renderer.remove(dup);
                 renderer.add(anno);
               } catch (swapError) {
                 // Same contract as the fresh path: a renderer/WebGL throw must
@@ -373,18 +752,55 @@ export function createAnnotationEngine({
                 duplicate: true,
               });
             } else {
+              cancelReplacement(dup);
               // Identical re-narration → refresh the existing mark's lifecycle in place (keep
               // it visible whether persistent or TTL-based, and revive a fading-out one).
-              if (persist) {
+              // Never downgrade an already-persistent mark (`!dup.transient && dup.ttlMs == null`)
+              // back to a TTL on a transient/non-persistent re-search.
+              if (persist || (!dup.transient && dup.ttlMs == null)) {
                 dup.ttlMs = null;
               } else {
                 dup.createdAt = performance.now();
                 dup.ttlMs = anno.ttlMs;
               }
+              if (!anno.transient) dup.transient = false;
               dup.expiring = false;
               dup.fadeStart = null;
               ids.push(dup.id);
               if (!firstAnchor) firstAnchor = dup;
+              let record = buildingInstalls.get(dup);
+              if (record) {
+                const index = results.length;
+                results.push(null);
+                installed.add(index);
+                installations.push(
+                  (async () => {
+                    do {
+                      await record.settled;
+                      if (
+                        superseded() ||
+                        annotations.get(dup.id) !== dup ||
+                        !record.accepted
+                      ) {
+                        results[index] = failResult(
+                          spec,
+                          record.error ||
+                            'Annotation installation failed or superseded',
+                        );
+                        return;
+                      }
+                      // Follow only a physical install already started by the owner,
+                      // never its progressive network work or a replacement's task.
+                      record = buildingInstalls.get(dup);
+                    } while (record);
+                    results[index] = {
+                      ...okResult(dup, resolved, dup.id),
+                      duplicate: true,
+                    };
+                  })(),
+                );
+                continue;
+              }
               // A re-narration is also a RETRY: if the existing mark never got its outline
               // (transient Overpass miss), attach this call's deferred resolver to it.
               if (!dup.ring && typeof resolved.resolveOutline === 'function') {
@@ -398,7 +814,7 @@ export function createAnnotationEngine({
               // Same result builder as the fresh path (full metadata) but the existing id —
               // route fallback / approximate honesty fields survive a re-narration.
               results.push({
-                ...okResult(anno, resolved, dup.id),
+                ...okResult(dup, resolved, dup.id),
                 duplicate: true,
               });
             }
@@ -406,15 +822,21 @@ export function createAnnotationEngine({
           }
           // NEW mark — enforce the HARD live cap here, synchronously immediately before the
           // set (no await in between), so overlapping annotate() calls can't both slip past.
-          if (annotations.size >= MAX_LIVE_ANNOTATIONS) {
+          if (liveCount(owner) >= MAX_LIVE_ANNOTATIONS) {
             capped = true;
             results.push(failResult(spec, 'annotation limit reached'));
             continue;
           }
+          if (!owner) undoSnapshot = null;
           annotations.set(anno.id, anno);
           syncAnnotationHold();
           try {
-            renderer.add(anno);
+            const ownership = installOptions(anno, controller, myGen);
+            const completion = renderer.add(anno, ownership);
+            if (completion?.then) {
+              trackBuildingInstall(anno, resolved, spec, completion, ownership);
+              continue;
+            }
           } catch (addError) {
             // A failed renderer add must not retain a phantom annotation (and
             // with it a phantom continuous-render hold). (perf wave 2 fix)
@@ -438,15 +860,55 @@ export function createAnnotationEngine({
         } catch (error) {
           if (superseded()) break;
           results.push(
-            failResult(
-              spec,
-              error?.message || 'annotation failed',
-              Array.isArray(error?.failedTargets) ? error.failedTargets : null,
+            withFarMatches(
+              failResult(
+                spec,
+                error?.message || 'annotation failed',
+                Array.isArray(error?.failedTargets)
+                  ? error.failedTargets
+                  : null,
+              ),
+              farMatches[i],
             ),
           );
         }
       }
+      if (installations.length) {
+        await Promise.all(installations);
+        for (let index = 0; index < results.length; index += 1) {
+          const result = results[index];
+          if (!result?.ok || !installed.has(index)) continue;
+          const current = annotations.get(result.id);
+          if (
+            !current ||
+            (current.cleanupPending && current.outlineUnavailable)
+          ) {
+            results[index] = failResult(
+              list[index],
+              'Annotation installation failed or superseded',
+            );
+            continue;
+          }
+          result.outline = Boolean(current.ring) && !current.pendingOutline;
+          if (current.pendingOutline) result.outlinePending = true;
+          else delete result.outlinePending;
+          if (current.outlineUnavailable) {
+            result.outlineUnavailable = true;
+            result.message = 'Detailed outline unavailable';
+          } else delete result.outlineUnavailable;
+          if (current.cleanupPending || current._retiredRoutes?.size)
+            result.cleanupPending = true;
+          else delete result.cleanupPending;
+        }
+        ids.splice(
+          0,
+          ids.length,
+          ...results.filter((r) => r?.ok).map((r) => r.id),
+        );
+        firstAnchor = annotations.get(ids[0]) || null;
+      }
     } finally {
+      opts.signal?.removeEventListener?.('abort', abortFromCaller);
       releaseController(controller);
     }
 
@@ -466,9 +928,10 @@ export function createAnnotationEngine({
     if (ids.length) {
       renderer.sync(annotations);
       ensureTicking();
+      notifyChange();
     }
     if (opts.flyTo && firstAnchor) frameAnnotation(firstAnchor);
-    else if (ids.length) ensureMarksVisible(ids);
+    else if (ids.length && !owner) ensureMarksVisible(ids);
 
     const drawn = results.filter((r) => r.ok).length;
     return {
@@ -481,7 +944,17 @@ export function createAnnotationEngine({
     };
   }
 
-  async function resolveSpec(spec, signal, allowDistant = false) {
+  async function resolveSpec(
+    spec,
+    signal,
+    allowDistant = false,
+    reportFar = null,
+  ) {
+    // Each named place's far match, kept with the words it was asked by.
+    const farMatchOf = (target) =>
+      reportFar
+        ? (match) => reportFar({ target: target ?? null, ...match })
+        : null;
     const type = normalizeType(spec?.type);
     // MANUAL geometry (drawTool.js): the person clicked the vertices, so there is
     // nothing to resolve. Same record shapes as a resolved spec, source 'manual'.
@@ -504,6 +977,7 @@ export function createAnnotationEngine({
           screenY: pt.screenY,
           footprint: false,
           allowDistant,
+          onFarMatch: farMatchOf(name),
           signal,
         });
         if (r) resolvedPts.push(r);
@@ -552,28 +1026,23 @@ export function createAnnotationEngine({
       };
     }
     if (type === 'arrow') {
+      const ends = arrowEnds(spec);
       const from = await resolveTarget({
         placeSearch,
         viewer,
-        target: spec.target,
-        latitude: spec.latitude,
-        longitude: spec.longitude,
-        screenX: spec.screenX,
-        screenY: spec.screenY,
+        ...ends.from,
         footprint: false,
         allowDistant,
+        onFarMatch: farMatchOf(ends.from.target),
         signal,
       });
       const to = await resolveTarget({
         placeSearch,
         viewer,
-        target: spec.toTarget,
-        latitude: spec.toLatitude,
-        longitude: spec.toLongitude,
-        screenX: spec.toScreenX,
-        screenY: spec.toScreenY,
+        ...ends.to,
         footprint: false,
         allowDistant,
+        onFarMatch: farMatchOf(ends.to.target),
         signal,
       });
       if (!from || !to) {
@@ -581,8 +1050,8 @@ export function createAnnotationEngine({
         // blame the wrong place (a valid origin → unresolved destination must report
         // the destination, not the origin/caption).
         const failed = [];
-        if (!from) failed.push(spec.target || 'the origin');
-        if (!to) failed.push(spec.toTarget || 'the destination');
+        if (!from) failed.push(ends.from.target || 'the origin');
+        if (!to) failed.push(ends.to.target || 'the destination');
         // Static message; names go only into failedTargets (structured DATA).
         const err = new Error('could not locate one or both arrow endpoints');
         err.failedTargets = failed;
@@ -618,6 +1087,7 @@ export function createAnnotationEngine({
       // result return while the outline resolves, then upgrades the mark in place.
       deferFootprint: wantFootprint,
       allowDistant,
+      onFarMatch: farMatchOf(spec.target),
       signal,
     });
   }
@@ -662,6 +1132,9 @@ export function createAnnotationEngine({
 
   async function runOutlineUpgrade(task) {
     const { anno, resolveOutline, myGen, controller } = task;
+    let installRecord;
+    let workTrace;
+    let workStart = null;
     try {
       let fp = null;
       // Geometry upgrade is best-effort — the point stays on any failure. A TRANSIENT
@@ -669,6 +1142,7 @@ export function createAnnotationEngine({
       // proxy caches the late completion, so the retry is usually a warm cache hit.
       fp = await resolveOutlineWithRetry(resolveOutline, {
         delaysMs: outlineRetryDelaysMs,
+        signal: controller.signal,
         isStale: () =>
           myGen !== generation ||
           controller.signal.aborted ||
@@ -678,8 +1152,20 @@ export function createAnnotationEngine({
       if (!annotations.has(anno.id)) return; // mark replaced/removed while resolving
       anno.pendingOutline = false;
       anno.outlineUnavailable = isUnavailableCapability(fp);
+      const installStart = performance.now();
+      let groundInstallation = null;
+      let schedulingMs = 0;
+      let completionStart = null;
       if (anno.outlineUnavailable) renderer.update(anno);
       if (fp && !anno.outlineUnavailable) {
+        if (import.meta.env?.DEV && fp.footprintKind === 'building') {
+          workTrace = createWorkTrace();
+          if (workTrace) {
+            workTrace.callerStart = installStart;
+            workStart = installStart;
+          }
+        }
+        anno.pendingOutline = true;
         anno.ring = fp.ring;
         anno.polygons = fp.polygons || null;
         anno.footprintKind = fp.footprintKind || null;
@@ -694,7 +1180,25 @@ export function createAnnotationEngine({
           };
         }
         // Re-route: ring presence decides world-drape vs screen-space in the renderer.
-        renderer.update(anno);
+        const ownership = installOptions(anno, controller, myGen);
+        if (workTrace) ownership.workTrace = workTrace;
+        const completion = renderer.update(anno, ownership);
+        if (completion?.then) {
+          installRecord = beginBuildingInstall(anno);
+          schedulingMs = performance.now() - installStart;
+          if (workTrace) {
+            recordWorkSlice(workTrace, 'engine-schedule', workStart);
+            workStart = null;
+          }
+          groundInstallation = await completion;
+          completionStart = performance.now();
+          if (workTrace) workStart = completionStart;
+          if (!ownership.isCurrent()) {
+            if (workTrace) workTrace.status = 'cancelled';
+            return;
+          }
+          installedOutcome(anno, groundInstallation);
+        } else anno.pendingOutline = false;
         // GEOMETRY dedup, now that geometry is known: two DIFFERENT targets can resolve
         // to the SAME polygon ("Marina" / "Marina District") — the identity-is-geometry
         // invariant says they are ONE mark. The pending-phase dedup keys on target (it
@@ -702,32 +1206,76 @@ export function createAnnotationEngine({
         // resolved area with the same anchor + ring, keeping THIS mark (latest caption
         // wins, exactly like the add-time replace path). Not an auto-clear — it removes
         // a second representation of the same mark, never a distinct one.
-        for (const other of annotations.values()) {
-          if (
-            other.id === anno.id ||
-            other.type !== 'area' ||
-            other.pendingOutline
-          )
-            continue;
-          if (
-            !other.anchor ||
-            Math.abs(other.anchor.lon - anno.anchor.lon) >= 5e-4 ||
-            Math.abs(other.anchor.lat - anno.anchor.lat) >= 5e-4
-          )
-            continue;
-          if (Boolean(other.synthesized) !== Boolean(anno.synthesized))
-            continue;
-          if ((other.footprintKind || null) !== (anno.footprintKind || null))
-            continue;
-          if (!ringsEqual(other.ring, anno.ring)) continue;
-          annotations.delete(other.id);
-          renderer.remove(other);
-        }
+        if (!anno.outlineUnavailable)
+          for (const other of annotations.values()) {
+            if (
+              other.id === anno.id ||
+              other.type !== 'area' ||
+              other.pendingOutline
+            )
+              continue;
+            if (
+              !other.anchor ||
+              Math.abs(other.anchor.lon - anno.anchor.lon) >= 5e-4 ||
+              Math.abs(other.anchor.lat - anno.anchor.lat) >= 5e-4
+            )
+              continue;
+            if (Boolean(other.synthesized) !== Boolean(anno.synthesized))
+              continue;
+            if ((other.footprintKind || null) !== (anno.footprintKind || null))
+              continue;
+            if (!outlinesEqual(other, anno)) continue;
+            try {
+              if (!other.transient) anno.transient = false;
+              if (selectedId === other.id) {
+                anno.selected = true;
+                selectedId = anno.id;
+              }
+              removeRendered(other);
+              annotations.delete(other.id);
+            } catch {
+              // The duplicate's failure is its own: leave it addressable for
+              // later cleanup and keep this mark's installed outline.
+            }
+          }
       }
       renderer.sync(annotations);
+      if (groundInstallation || (fp && !anno.outlineUnavailable))
+        phaseTiming(
+          'install',
+          installStart,
+          {
+            kind: anno.footprintKind || null,
+            parts: anno.polygons?.length || (anno.ring ? 1 : 0),
+            points: anno.ring?.length || 0,
+            ...(groundInstallation?.timing
+              ? {
+                  groundSampling: groundInstallation.timing,
+                  ownedWorkMs:
+                    schedulingMs +
+                    groundInstallation.timing.workMs +
+                    performance.now() -
+                    completionStart,
+                  maxOwnedSliceMs: Math.max(
+                    schedulingMs,
+                    groundInstallation.timing.maxSliceMs,
+                    groundInstallation.timing.lastSliceMs +
+                      performance.now() -
+                      completionStart,
+                  ),
+                  installStatus: groundInstallation.status,
+                }
+              : {}),
+          },
+          'outlines',
+        );
       // Final outcome → the voice layer (place names ride as structured DATA fields).
       // 'failed' covers both the definitive no-polygon and an exhausted transient
       // retry — either way the mark honestly stays a point.
+      if (workTrace && workStart !== null) {
+        recordWorkSlice(workTrace, 'engine-process', workStart);
+        workStart = null;
+      }
       emitOutlineEvent({
         id: anno.id,
         label: anno.label || null,
@@ -738,15 +1286,110 @@ export function createAnnotationEngine({
             ? 'resolved'
             : 'failed',
         ...(anno.outlineUnavailable
-          ? { message: 'Detailed outline unavailable' }
+          ? {
+              message: 'Detailed outline unavailable',
+              // What was found: the place's point, and no source that can
+              // trace its outline; the mark stays that point.
+              reason: 'no outline source',
+              shape: 'point',
+            }
           : {}),
         ...(fp && anno.synthesized ? { approximate: true } : {}),
       });
+      if (workTrace) workStart = performance.now();
+      if (installRecord) installRecord.accepted = true;
+    } catch (error) {
+      if (workTrace) {
+        if (workStart !== null)
+          recordWorkSlice(workTrace, 'engine-error', workStart);
+        workTrace.status = controller.signal.aborted ? 'cancelled' : 'failed';
+        workStart = performance.now();
+      }
+      if (installRecord)
+        // i18n-ignore: structured annotation tool diagnostic, not UI text.
+        installRecord.error = error?.message || 'Outline installation failed';
+      if (
+        myGen === generation &&
+        !controller.signal.aborted &&
+        annotations.get(anno.id) === anno
+      ) {
+        anno.pendingOutline = false;
+        anno.outlineUnavailable = true;
+        try {
+          removeRendered(anno);
+          anno.ring = null;
+          anno.polygons = null;
+          anno.footprintKind = null;
+          renderer.add(anno);
+          if (installRecord) installRecord.accepted = true;
+        } catch {
+          try {
+            removeRendered(anno);
+            annotations.delete(anno.id);
+          } catch {
+            /* retain failed partial state in the map for later cleanup */
+          }
+          syncAnnotationHold();
+        }
+        if (workTrace) {
+          recordWorkSlice(workTrace, 'engine-recovery', workStart);
+          workStart = null;
+        }
+        emitOutlineEvent({
+          id: anno.id,
+          label: anno.label || null,
+          target: anno.targetKey || null,
+          status: 'failed',
+          message: 'Outline installation failed',
+        });
+        if (workTrace) workStart = performance.now();
+      }
     } finally {
+      if (workTrace && workStart === null) workStart = performance.now();
       if (anno._outlineTask === task) anno._outlineTask = null;
       releaseController(controller);
       activeOutlineUpgrades -= 1;
+      if (workTrace) {
+        recordWorkSlice(workTrace, 'engine-finalize', workStart);
+        workStart = null;
+      }
       drainOutlineQueue();
+      if (workTrace) workStart = performance.now();
+      installRecord?.finish();
+      if (workTrace) {
+        if (workTrace.status === 'pending') {
+          const rendererStatus =
+            workTrace.rendererStatus || workTrace.samplerStatus || 'failed';
+          workTrace.status =
+            rendererStatus !== 'installed'
+              ? rendererStatus
+              : installRecord?.accepted &&
+                  workTrace.samplerStatus === 'installed' &&
+                  !anno.outlineUnavailable &&
+                  !controller.signal.aborted &&
+                  myGen === generation &&
+                  annotations.get(anno.id) === anno
+                ? 'installed'
+                : 'cancelled';
+        }
+        workTrace.completedAt = performance.now();
+        recordWorkSlice(
+          workTrace,
+          'engine-settle',
+          workStart,
+          workTrace.completedAt,
+        );
+        try {
+          phaseTiming(
+            'install-work',
+            workTrace.callerStart,
+            workTrace,
+            'outlines',
+          );
+        } catch {
+          /* Development telemetry must not change the installation outcome. */
+        }
+      }
     }
   }
 
@@ -762,6 +1405,9 @@ export function createAnnotationEngine({
       longitude: round5(anno.anchor.lon),
       resolvedVia: resolved.source,
       outline: Boolean(anno.ring),
+      ...(anno.cleanupPending || anno._retiredRoutes?.size
+        ? { cleanupPending: true }
+        : {}),
       // The anchor is placed and returned fast; the footprint is still being traced and
       // will appear on its own (or the mark honestly stays a point). Lets the voice
       // layer narrate without waiting out a slow Overpass — and without calling the
@@ -783,6 +1429,10 @@ export function createAnnotationEngine({
             durationS: anno.durationS,
           }
         : {}),
+      // The measured straight-line distance an arrow states, for the reply.
+      ...(anno.type === 'arrow' && Number.isFinite(anno.distanceM)
+        ? { distanceM: Math.round(anno.distanceM) }
+        : {}),
     };
   }
 
@@ -795,6 +1445,11 @@ export function createAnnotationEngine({
    *  degenerate geocode stacks on one point (several Capitol monuments) would erase each other. */
   function findDuplicate(anno) {
     if (!anno.anchor) return null;
+    // A shape drawn by hand is always new: each click is meant, and every
+    // shape is unnamed until its row names it, so two nearby pins would
+    // otherwise read as one and the second would replace or vanish into the
+    // first.
+    if (anno.manual) return null;
     const near = (a, b) =>
       a &&
       b &&
@@ -803,7 +1458,6 @@ export function createAnnotationEngine({
     // FULL per-vertex geometry comparison (the live cap is only 120 and this runs solely for
     // candidates that already matched type+label+anchor, so it's cheap) — so two DIFFERENT
     // same-length rings/paths at the same anchor are never falsely merged.
-    const ringSame = ringsEqual;
     const pathSame = (a, b) => {
       const la = a ? a.length : 0;
       const lb = b ? b.length : 0;
@@ -813,6 +1467,10 @@ export function createAnnotationEngine({
     };
     for (const ex of annotations.values()) {
       if (ex.type !== anno.type || !ex.anchor) continue;
+      // A shape drawn by hand and a voice mark are never the same mark: a
+      // match would let a voice TTL expire the drawn one, or replace it. A
+      // hidden mark is not refreshed either; a new shape there is new.
+      if (Boolean(ex.manual) !== Boolean(anno.manual) || ex.hidden) continue;
       // Identity is GEOMETRY, not label: "Marina" and "Marina District" resolve to the SAME
       // polygon/anchor and must collapse to one mark (the caller replaces label/color in place
       // so the latest caption wins). Resolution is deterministic, so the same place re-resolves
@@ -837,7 +1495,7 @@ export function createAnnotationEngine({
           if (Boolean(ex.synthesized) !== Boolean(anno.synthesized)) continue;
           if ((ex.footprintKind || null) !== (anno.footprintKind || null))
             continue;
-          if (!ringSame(ex.ring, anno.ring)) continue;
+          if (!outlinesEqual(ex, anno)) continue;
         }
       } else if (anno.type === 'arrow') {
         if (!near(ex.to, anno.to)) continue;
@@ -864,7 +1522,7 @@ export function createAnnotationEngine({
     return null;
   }
 
-  function buildAnnotation(spec, resolved, persist) {
+  function buildAnnotation(spec, resolved, persist, owner = null) {
     const type = normalizeType(spec?.type);
     const id = `anno-${++_seq}`;
     const color = COLORS.has(spec?.color) ? spec.color : 'primary';
@@ -885,6 +1543,17 @@ export function createAnnotationEngine({
       alpha: 0, // animate in
       bornAt: now,
       expiring: false,
+      // Drawn by hand (drawTool.js): listed under Draw, renamed and recoloured
+      // there. `name` is the person's own label, before any distance is added.
+      manual: spec?.manual === true,
+      name: spec?.manual === true ? cleanLabel(spec?.label) || null : null,
+      owner,
+      hidden: false,
+      // Single-focus automatic search outlines set `transient: true` so the UI
+      // renders a hollow-circle cue and offers 1-click Keep; promoting via
+      // `keep(id)` flips `transient` to false in place.
+      transient: spec?.transient === true,
+      selected: false,
     };
 
     if (type === 'route') {
@@ -928,17 +1597,48 @@ export function createAnnotationEngine({
           height: resolved.to.height,
         },
         ring: null,
+        distanceM: resolved.distanceM ?? null,
       };
     }
 
+    // A hand-drawn area is measured once, from the ring as drawn, and keeps
+    // its size on its label as a drawn line keeps its length. A voice area
+    // handle (a state, a country) is not: its outline came from a boundary,
+    // often in parts with holes, and the main ring alone would mis-state it.
+    const measure =
+      type === 'area' &&
+      spec?.manual === true &&
+      spec.origin !== 'area' &&
+      Array.isArray(resolved.ring)
+        ? measureDrawnRing(resolved.ring)
+        : null;
     return {
       ...base,
+      ...(measure
+        ? {
+            label: composeAreaLabel(base.label, measure.areaM2),
+            areaM2: measure.areaM2,
+            perimeterM: measure.perimeterM,
+          }
+        : {}),
       anchor: { lon: resolved.lon, lat: resolved.lat, height: resolved.height },
       to: null,
       ring: resolved.ring || null,
       // Every part with its holes ([outer, ...holes][]), when the outline has
       // more than the main ring (Hawaii's islands, Berlin inside Brandenburg).
       polygons: resolved.polygons || null,
+      // A voice area handle's id: counting reads the handle's full geometry,
+      // never this drawing (see voice/areaActions.js).
+      areaId:
+        typeof spec?.areaId === 'string' ? spec.areaId.slice(0, 120) : null,
+      // Who made the outline: the draw tool, a voice area handle, or a voice
+      // annotation resolved from a name.
+      origin:
+        spec?.manual === true
+          ? spec.origin === 'area'
+            ? 'area'
+            : 'drawn'
+          : 'voice',
       footprintKind: resolved.footprintKind || null, // 'building' | 'area'
       buildingHeight: resolved.buildingHeight || null, // meters, for extruded volume
       synthesized: Boolean(resolved.synthesized), // approximate buffered area → dashed render
@@ -959,23 +1659,329 @@ export function createAnnotationEngine({
     };
   }
 
-  function clear() {
+  /** The person's own marks: everything but marks an owner placed. */
+  function boardMarks() {
+    return Array.from(annotations.values()).filter((anno) => !anno.owner);
+  }
+
+  /** How many live marks share an ownership: the person's, or owned ones. */
+  function liveCount(owner) {
+    let n = 0;
+    for (const anno of annotations.values())
+      if (Boolean(anno.owner) === Boolean(owner)) n += 1;
+    return n;
+  }
+
+  function snapshotForUndo() {
+    const out = [];
+    for (const anno of boardMarks()) {
+      const clone = { ...anno };
+      clone.selected = false;
+      clone.expiring = false;
+      clone.fadeStart = null;
+      clone.pendingOutline = false;
+      delete clone._outlineTask;
+      delete clone._pendingReplacement;
+      delete clone._retiredRoutes;
+      delete clone.cleanupPending;
+      out.push(clone);
+    }
+    return out;
+  }
+
+  function clear(opts = {}) {
     // Bump first so any in-flight annotate() sees itself as superseded, and abort
     // its pending fetches so a slow resolve can never redraw onto the cleared board.
     generation += 1;
     abortPending();
     dropQueuedOutlineUpgrades();
-    if (!annotations.size) return;
-    for (const anno of annotations.values()) renderer.remove(anno);
-    annotations.clear();
+    const recordUndo = opts?.recordUndo !== false && !destroyed;
+    // Owned marks stay: their owner removes them. Destroy takes them all.
+    const doomed = destroyed ? Array.from(annotations.values()) : boardMarks();
+    if (!doomed.length) {
+      if (!recordUndo && undoSnapshot) {
+        undoSnapshot = null;
+        notifyChange();
+      }
+      return;
+    }
+    undoSnapshot = recordUndo ? snapshotForUndo() : null;
+    const prevSelected = selectedId;
+    selectedId = null;
+    for (const anno of annotations.values()) anno.selected = false;
+    let failure;
+    for (const anno of doomed) {
+      try {
+        removeRendered(anno);
+        annotations.delete(anno.id);
+      } catch (error) {
+        failure ||= error;
+      }
+    }
     renderer.sync(annotations);
     syncAnnotationHold();
+    notifyChange();
+    if (prevSelected != null) {
+      dispatchBoardEvent('gev:annotation-deselected', { id: prevSelected });
+    }
+    if (failure) throw failure;
+  }
+
+  /** Restore the marks snapshot captured by the last `clear()`. */
+  function undoClear() {
+    if (destroyed || !undoSnapshot?.length) return false;
+    const snapshot = undoSnapshot;
+    undoSnapshot = null;
+    const now = performance.now();
+    const myGen = generation;
+    const controller = new AbortController();
+    let restored = 0;
+    for (const saved of snapshot) {
+      if (liveCount(null) >= MAX_LIVE_ANNOTATIONS) break;
+      const anno = {
+        ...saved,
+        alpha: 1,
+        bornAt: now - 260,
+        createdAt: now,
+        selected: false,
+        expiring: false,
+        fadeStart: null,
+        pendingOutline: false,
+      };
+      annotations.set(anno.id, anno);
+      try {
+        const ownership = installOptions(anno, controller, myGen);
+        const completion = renderer.add(anno, ownership);
+        if (completion?.then) {
+          anno.pendingOutline = true;
+          retainController(controller);
+          const record = beginBuildingInstall(anno);
+          Promise.resolve(completion)
+            .then((outcome) => {
+              if (!ownership.isCurrent())
+                throw new Error('Annotation superseded');
+              installedOutcome(anno, outcome);
+              record.accepted = true;
+              renderer.sync(annotations);
+              syncAnnotationHold();
+              governorRequestRender('annotations');
+              notifyChange();
+            })
+            .catch((error) => {
+              // i18n-ignore: structured annotation tool diagnostic, not UI text.
+              record.error = error?.message || 'Annotation installation failed';
+              anno.pendingOutline = false;
+              anno.outlineUnavailable = true;
+              const wasSelected = selectedId === anno.id;
+              if (wasSelected) selectedId = null;
+              try {
+                removeRendered(anno);
+                if (annotations.get(anno.id) === anno)
+                  annotations.delete(anno.id);
+              } catch {
+                /* keep failed cleanup addressable */
+              }
+              renderer.sync(annotations);
+              syncAnnotationHold();
+              governorRequestRender('annotations');
+              notifyChange();
+              if (wasSelected) {
+                dispatchBoardEvent('gev:annotation-deselected', {
+                  id: anno.id,
+                });
+              }
+            })
+            .finally(() => {
+              record.finish();
+              releaseController(controller);
+            });
+        }
+        restored += 1;
+      } catch {
+        rollbackRendererState(anno);
+        annotations.delete(anno.id);
+      }
+    }
+    renderer.sync(annotations);
+    syncAnnotationHold();
+    governorRequestRender('annotations');
+    ensureTicking();
+    notifyChange();
+    return restored > 0;
+  }
+
+  /** Drop any pending clear-all undo snapshot. */
+  function clearUndo() {
+    if (!undoSnapshot) return;
+    undoSnapshot = null;
+    notifyChange();
+  }
+
+  /** Select one visible mark so its geometry/callout elevate and Delete/Escape target it. */
+  function select(id) {
+    if (destroyed) return false;
+    const anno = annotations.get(id);
+    if (!anno || anno.hidden) return false;
+    if (selectedId === id) return true;
+    const prev = selectedId != null ? annotations.get(selectedId) : null;
+    if (prev) prev.selected = false;
+    selectedId = id;
+    anno.selected = true;
+    renderer.sync(annotations);
+    governorRequestRender('annotations');
+    notifyChange();
+    dispatchBoardEvent('gev:annotation-selected', { id, annotation: anno });
+    return true;
+  }
+
+  /** Clear the active annotation selection without removing any mark or moving the camera. */
+  function deselect() {
+    if (selectedId == null) return false;
+    const prevId = selectedId;
+    const prev = annotations.get(prevId);
+    selectedId = null;
+    if (prev) prev.selected = false;
+    renderer.sync(annotations);
+    governorRequestRender('annotations');
+    notifyChange();
+    dispatchBoardEvent('gev:annotation-deselected', { id: prevId });
+    return true;
+  }
+
+  /** Promote a transient search outline in place to persistent. */
+  function keep(id) {
+    if (destroyed) return false;
+    const anno = annotations.get(id);
+    if (!anno || !anno.transient) return false;
+    anno.transient = false;
+    anno.ttlMs = null;
+    anno.expiring = false;
+    anno.fadeStart = null;
+    renderer.sync(annotations);
+    governorRequestRender('annotations');
+    notifyChange();
+    dispatchBoardEvent('gev:annotation-kept', {
+      id: anno.id,
+      label: anno.label || null,
+    });
+    return true;
+  }
+
+  /** Take one mark off the board at once. */
+  function remove(id) {
+    const anno = annotations.get(id);
+    if (!anno) return false;
+    // Through removeRendered, like clear(): a failed cleanup leaves the mark on
+    // the board, still addressable, instead of an orphan nothing owns.
+    removeRendered(anno);
+    annotations.delete(id);
+    const wasSelected = selectedId === id;
+    if (wasSelected) {
+      anno.selected = false;
+      selectedId = null;
+    }
+    renderer.sync(annotations);
+    syncAnnotationHold();
+    notifyChange();
+    if (wasSelected) {
+      dispatchBoardEvent('gev:annotation-deselected', { id });
+    }
+    return true;
+  }
+
+  /** Hide or show one mark; a hidden mark stays on the board at alpha 0. */
+  function setHidden(id, hidden) {
+    const anno = annotations.get(id);
+    if (!anno) return false;
+    anno.hidden = Boolean(hidden);
+    let deselectedId = null;
+    if (anno.hidden && selectedId === id) {
+      anno.selected = false;
+      selectedId = null;
+      deselectedId = id;
+    }
+    // Skip the fade-in, so showing it again is immediate.
+    anno.bornAt = Math.min(anno.bornAt, performance.now() - 260);
+    // Take it off (or put it back) now, not when its alpha next changes: a
+    // mark hidden before its first frame has no alpha change to wait for.
+    renderer.sync(annotations);
+    syncAnnotationHold();
+    governorRequestRender('annotations');
+    ensureTicking();
+    notifyChange();
+    if (deselectedId != null) {
+      dispatchBoardEvent('gev:annotation-deselected', { id: deselectedId });
+    }
+    return true;
+  }
+
+  /**
+   * Rename or recolour a hand-drawn mark. The renderers build a mark's look
+   * when it is added, so the mark is added again with the new look.
+   */
+  function restyle(id, { name, color } = {}) {
+    const anno = annotations.get(id);
+    if (!anno?.manual) return false;
+    if (name !== undefined) {
+      anno.name = cleanLabel(name) || null;
+      anno.label =
+        anno.type === 'route'
+          ? composeRouteLabel(anno.name, anno.distanceM, null, 'manual', false)
+          : Number.isFinite(anno.areaM2)
+            ? composeAreaLabel(anno.name, anno.areaM2)
+            : anno.name;
+    }
+    if (color !== undefined && COLORS.has(color)) anno.color = color;
+    renderer.remove(anno);
+    try {
+      renderer.add(anno);
+    } catch (error) {
+      rollbackRendererState(anno);
+      annotations.delete(id);
+      renderer.sync(annotations);
+      syncAnnotationHold();
+      notifyChange();
+      throw error;
+    }
+    renderer.sync(annotations);
+    ensureTicking();
+    notifyChange();
+    return true;
+  }
+
+  /** Fly the camera to one mark; a line is framed whole, not by its start. */
+  function frame(id) {
+    const anno = annotations.get(id);
+    if (!anno) return false;
+    if (anno.type === 'route' && anno.path?.length) {
+      const ring = anno.path.map((p) => [p.lon, p.lat]);
+      // Unwrap around the first vertex, as ringRange does, so a line across
+      // the antimeridian is centred on it, not on the far side of the globe.
+      const ref = ring[0][0];
+      const lons = ring.map(
+        ([lon]) => lon - 360 * Math.round((lon - ref) / 360),
+      );
+      const lats = ring.map(([, lat]) => lat);
+      const midLon = (Math.min(...lons) + Math.max(...lons)) / 2;
+      frameAnnotation({
+        ...anno,
+        to: null,
+        ring,
+        polygons: null,
+        anchor: {
+          lon: wrapLongitude(midLon),
+          lat: (Math.min(...lats) + Math.max(...lats)) / 2,
+          height: 0,
+        },
+      });
+    } else frameAnnotation(anno);
+    return true;
   }
 
   /** Begin a graceful fade-out of everything, then remove. */
   function fadeOutAll() {
     const now = performance.now();
-    for (const anno of annotations.values()) {
+    for (const anno of boardMarks()) {
       anno.expiring = true;
       anno.ttlMs = 0;
       anno.fadeStart = now;
@@ -1013,18 +2019,20 @@ export function createAnnotationEngine({
         frameAnnotation(marks[0]);
         return;
       }
-      const cart = points.map((p) =>
-        Cesium.Cartesian3.fromDegrees(p.lon, p.lat, p.height || 0),
+      const cart = points.map((p) => fromDegrees(p.lon, p.lat, p.height || 0));
+      const sphere = sphereFromPoints(cart);
+      const camera = cameraOf(viewer);
+      camera.flyToBounds(
+        { center: sphere.center, radius: sphere.radius },
+        {
+          offset: {
+            heading: camera.pose().heading,
+            pitch: toRadians(-35),
+            range: Math.max(900, sphere.radius * 2.6),
+          },
+          durationS: 1.6,
+        },
       );
-      const sphere = Cesium.BoundingSphere.fromPoints(cart);
-      viewer.camera.flyToBoundingSphere(sphere, {
-        offset: new Cesium.HeadingPitchRange(
-          viewer.camera.heading,
-          Cesium.Math.toRadians(-35),
-          Math.max(900, sphere.radius * 2.6),
-        ),
-        duration: 1.6,
-      });
     } catch {
       /* camera assist is best-effort */
     }
@@ -1034,23 +2042,35 @@ export function createAnnotationEngine({
    *  globe. On any API hiccup, report visible — bad data must never move the camera. */
   function isPointOnScreen(p) {
     try {
-      const camera = viewer.camera;
-      const pos = Cesium.Cartesian3.fromDegrees(p.lon, p.lat, p.height || 0);
-      const cv = camera.frustum.computeCullingVolume(
-        camera.position,
-        camera.direction,
-        camera.up,
-      );
-      if (
-        cv.computeVisibility(new Cesium.BoundingSphere(pos, 1)) ===
-        Cesium.Intersect.OUTSIDE
-      )
-        return false;
-      const occluder = new Cesium.EllipsoidalOccluder(
-        Cesium.Ellipsoid.WGS84,
-        camera.position,
-      );
-      return occluder.isPointVisible(pos);
+      const camera = findCamera(viewer);
+      const query = findQuery(viewer);
+      if (!camera || !query) return true;
+      const pos = fromDegrees(p.lon, p.lat, p.height || 0);
+      // Inside the view frustum: a 1 m sphere at the point is not wholly
+      // outside any of its six planes, read off the view-projection (depth
+      // runs -1..1). An invalid matrix measures no distance and reads as
+      // visible.
+      const { view, projection } = camera.matrices();
+      const m = new Float64Array(16);
+      for (let col = 0; col < 4; col++)
+        for (let row = 0; row < 4; row++) {
+          let sum = 0;
+          for (let k = 0; k < 4; k++)
+            sum += projection[k * 4 + row] * view[col * 4 + k];
+          m[col * 4 + row] = sum;
+        }
+      const at = (row, col) => m[col * 4 + row];
+      for (const [axis, sign] of FRUSTUM_PLANES) {
+        const a = at(3, 0) + sign * at(axis, 0);
+        const b = at(3, 1) + sign * at(axis, 1);
+        const c = at(3, 2) + sign * at(axis, 2);
+        const d = at(3, 3) + sign * at(axis, 3);
+        const distanceM =
+          (a * pos.x + b * pos.y + c * pos.z + d) / Math.hypot(a, b, c);
+        if (distanceM < -1) return false;
+      }
+      // On the near side of the globe.
+      return !query.isOccluded(pos);
     } catch {
       return true;
     }
@@ -1074,22 +2094,29 @@ export function createAnnotationEngine({
               : anno.ring,
           )
         : viewportRange(anno.viewport) || 600;
-      viewer.camera.flyToBoundingSphere(
-        new Cesium.BoundingSphere(
-          Cesium.Cartesian3.fromDegrees(
-            target.lon,
-            target.lat,
-            anno.anchor.height || 0,
-          ),
-          range,
-        ),
+      const camera = cameraOf(viewer);
+      const rawH =
+        Number.isFinite(anno.anchor.height) &&
+        anno.anchor.height > -430 &&
+        anno.anchor.height < 9000
+          ? anno.anchor.height
+          : sampleGroundHeight(viewer, target.lon, target.lat);
+      const groundH =
+        Number.isFinite(rawH) && rawH > -430 && rawH < 9000 ? rawH : 0;
+      const pitchDeg = anno.ring ? -48 : -35;
+      const rangeMul = anno.ring ? 2.5 : 2.4;
+      camera.flyToBounds(
         {
-          offset: new Cesium.HeadingPitchRange(
-            viewer.camera.heading,
-            Cesium.Math.toRadians(-35),
-            range * 2.4,
-          ),
-          duration: 1.8,
+          center: fromDegrees(target.lon, target.lat, groundH),
+          radius: range,
+        },
+        {
+          offset: {
+            heading: camera.pose().heading,
+            pitch: toRadians(pitchDeg),
+            range: range * rangeMul,
+          },
+          durationS: 1.8,
         },
       );
     } catch {
@@ -1100,22 +2127,47 @@ export function createAnnotationEngine({
   const engine = {
     annotate,
     clear,
+    undoClear,
+    clearUndo,
+    undoCount: () => undoSnapshot?.length ?? 0,
+    select,
+    deselect,
+    getSelectedId: () => selectedId,
+    keep,
+    remove,
+    setHidden,
+    restyle,
+    frame,
+    /** Subscribe to board changes; returns an unsubscribe fn. */
+    onChange(listener) {
+      if (destroyed || typeof listener !== 'function') return () => {};
+      changeListeners.add(listener);
+      return () => changeListeners.delete(listener);
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      undoSnapshot = null;
       try {
-        clear();
+        clear({ recordUndo: false });
       } finally {
         if (tickHandle != null) cancelAnimationFrame(tickHandle);
         tickHandle = null;
         outlineListeners.clear();
+        changeListeners.clear();
         releaseContinuousRender('annotations');
         renderer.destroy();
       }
     },
     fadeOutAll,
-    count: () => annotations.size,
-    list: () => Array.from(annotations.values()),
+    count: () => liveCount(null),
+    /**
+     * The board generation: advanced by every clear. A caller that resolves
+     * something before drawing captures it first and draws only while it is
+     * unchanged, so a clear during a slow lookup is never undone.
+     */
+    generation: () => generation,
+    list: boardMarks,
 
     /**
      * Subscribe to deferred-outline outcomes. Listener receives
@@ -1284,15 +2336,17 @@ export function createAnnotationEngine({
   }) {
     if (destroyed) return;
     try {
-      viewer.camera.flyTo({
-        destination: Cesium.Cartesian3.fromDegrees(lon, lat, height),
-        orientation: {
-          heading: Cesium.Math.toRadians(heading),
-          pitch: Cesium.Math.toRadians(pitch),
-          roll: 0,
+      cameraOf(viewer).flyTo(
+        { lon, lat, height },
+        {
+          orientation: {
+            heading: toRadians(heading),
+            pitch: toRadians(pitch),
+            roll: 0,
+          },
+          durationS: duration,
         },
-        duration,
-      });
+      );
     } catch {
       /* camera flight best-effort */
     }
@@ -1301,8 +2355,17 @@ export function createAnnotationEngine({
   return engine;
 }
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function wait(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
 }
 
 /** Exact per-vertex ring equality ([[lon,lat],…], ~1m epsilon) — the geometry-identity test. */
@@ -1320,6 +2383,49 @@ function ringsEqual(a, b) {
   return true;
 }
 
+/**
+ * Whole-outline equality: the main ring AND every part with its holes. Two
+ * outlines sharing an outer ring but differing in parts or holes are two marks.
+ */
+function outlinesEqual(a, b) {
+  if (!ringsEqual(a?.ring, b?.ring)) return false;
+  const parts = (anno) =>
+    Array.isArray(anno?.polygons) && anno.polygons.length
+      ? anno.polygons
+      : [[anno?.ring || []]];
+  const pa = parts(a);
+  const pb = parts(b);
+  if (pa.length !== pb.length) return false;
+  for (let i = 0; i < pa.length; i++) {
+    if (pa[i].length !== pb[i].length) return false;
+    for (let j = 0; j < pa[i].length; j++)
+      if (!ringsEqual(pa[i][j], pb[i][j])) return false;
+  }
+  return true;
+}
+
+const STREET_WORD_RE =
+  /\b(?:street|st|avenue|ave|boulevard|blvd|road|rd|drive|dr|lane|ln|highway|hwy|parkway|pkwy|alley)\.?$/i;
+
+/**
+ * "Highlight Congress Avenue" asks for the street, not a dot. A highlight
+ * whose entity is a street (by entityKind or by its name) becomes an area
+ * ask, so it resolves the street outline like any other area, unless the
+ * caller explicitly turned the footprint off.
+ */
+export function promoteStreetHighlight(spec) {
+  if (!spec || typeof spec !== 'object' || spec.footprint === false)
+    return spec;
+  if (normalizeType(spec.type) !== 'highlight') return spec;
+  if (spec.entityKind && spec.entityKind !== 'street') return spec;
+  const target = String(spec.target || '').split(',')[0];
+  const street =
+    spec.entityKind === 'street' || STREET_WORD_RE.test(target.trim());
+  return street && target.trim()
+    ? { ...spec, type: 'area', entityKind: 'street' }
+    : spec;
+}
+
 // --- helpers ----------------------------------------------------------------
 
 /** The place name(s) a spec attempted to resolve (route waypoints, arrow endpoints, or a single target). */
@@ -1329,9 +2435,66 @@ function specTargets(spec) {
     return spec.points.map((p) => p?.target ?? p?.name).filter(Boolean);
   }
   if (type === 'arrow') {
-    return [spec?.target, spec?.toTarget].filter(Boolean);
+    const ends = arrowEnds(spec);
+    return [ends.from.target, ends.to.target].filter(Boolean);
   }
   return spec?.target ? [spec.target] : [];
+}
+
+/** A failed result carries the far matches its named places had, if any. */
+function withFarMatches(result, matches) {
+  if (!matches?.length) return result;
+  return {
+    ...result,
+    farMatches: matches.slice(0, 3).map(({ target, name, distanceKm }) => ({
+      target,
+      name,
+      distanceKm,
+    })),
+  };
+}
+
+/**
+ * An arrow's two ends. The schema offers them as target / latitude / longitude /
+ * screenX / screenY with their to* twins, or as `points` like a route's; an end
+ * given by neither comes from the matching point (the first for the start, the
+ * second for the end).
+ */
+function arrowEnds(spec) {
+  const points = Array.isArray(spec?.points) ? spec.points : [];
+  const end = (fields, point) => {
+    const given = Object.values(fields).some((value) => value != null);
+    const source = given ? fields : point || {};
+    return {
+      target: source.target ?? source.name,
+      latitude: source.latitude,
+      longitude: source.longitude,
+      screenX: source.screenX,
+      screenY: source.screenY,
+    };
+  };
+  return {
+    from: end(
+      {
+        target: spec?.target,
+        latitude: spec?.latitude,
+        longitude: spec?.longitude,
+        screenX: spec?.screenX,
+        screenY: spec?.screenY,
+      },
+      points[0],
+    ),
+    to: end(
+      {
+        target: spec?.toTarget,
+        latitude: spec?.toLatitude,
+        longitude: spec?.toLongitude,
+        screenX: spec?.toScreenX,
+        screenY: spec?.toScreenY,
+      },
+      points[1],
+    ),
+  };
 }
 
 /**
@@ -1343,12 +2506,15 @@ function specTargets(spec) {
 function failResult(spec, error, failedTargets) {
   const targets =
     failedTargets && failedTargets.length ? failedTargets : specTargets(spec);
+  const type = normalizeType(spec?.type);
   return {
     ok: false,
     label: spec?.label || spec?.target || targets[0] || null,
     target: spec?.target ?? null,
     failedTargets: targets.length ? targets : null,
     error,
+    // A failed arrow or route measured no distance or travel time.
+    ...(type === 'arrow' || type === 'route' ? { measured: false } : {}),
   };
 }
 
@@ -1364,6 +2530,7 @@ function normalizeType(type) {
 }
 
 function computeAlpha(anno, now) {
+  if (anno.hidden) return 0;
   const inT = (now - anno.bornAt) / 260;
   const fadeIn = inT >= 1 ? 1 : Math.max(0, inT);
 
@@ -1398,16 +2565,26 @@ function pendingAnimation(anno, now) {
 // Region-scale viewports (a mountain range, sea, or desert can span thousands of km)
 // must not launch the assist flight to space: frameAnnotation flies at range × 2.4,
 // so this cap keeps the camera at ≈290 km — the same regional swath scale the
-// fly_to_location natural-region heuristic uses (owner field test 2026-07-23).
+// fly_to_location natural-region heuristic uses.
 const VIEWPORT_ASSIST_RANGE_CAP_M = 120000;
+
+/** The view frustum's planes as `row 3 ± row axis` of the view-projection. */
+const FRUSTUM_PLANES = [
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [2, 1],
+  [2, -1],
+];
 
 /** flyTo range from a Places viewport box (low/high lat-lng corners), or null. */
 function viewportRange(vp) {
   if (!vp?.low || !vp?.high) return null;
   try {
-    const span = Cesium.Cartesian3.distance(
-      Cesium.Cartesian3.fromDegrees(vp.low.longitude, vp.low.latitude),
-      Cesium.Cartesian3.fromDegrees(vp.high.longitude, vp.high.latitude),
+    const span = distance(
+      fromDegrees(vp.low.longitude, vp.low.latitude),
+      fromDegrees(vp.high.longitude, vp.high.latitude),
     );
     return Number.isFinite(span) && span > 0
       ? Math.max(300, Math.min(span * 0.7, VIEWPORT_ASSIST_RANGE_CAP_M))
@@ -1432,9 +2609,9 @@ function ringRange(ring) {
     if (lon < minLon) minLon = lon;
     if (lon > maxLon) maxLon = lon;
   }
-  const span = Cesium.Cartesian3.distance(
-    Cesium.Cartesian3.fromDegrees(minLon, minLat),
-    Cesium.Cartesian3.fromDegrees(maxLon, maxLat),
+  const span = distance(
+    fromDegrees(minLon, minLat),
+    fromDegrees(maxLon, maxLat),
   );
   return Math.max(300, span * 0.7);
 }
@@ -1453,11 +2630,38 @@ function isManualSpec(spec, type) {
   if (!spec || spec.manual !== true) return false;
   if (type === 'route')
     return Array.isArray(spec.path) && spec.path.length >= 2;
-  if (type === 'area') return Array.isArray(spec.ring) && spec.ring.length >= 3;
+  if (type === 'area')
+    return (
+      (Array.isArray(spec.ring) && spec.ring.length >= 3) ||
+      (spec.origin === 'area' && Array.isArray(spec.polygons))
+    );
   return (
     Number.isFinite(Number(spec.latitude)) &&
     Number.isFinite(Number(spec.longitude))
   );
+}
+
+/**
+ * Parts of a voice area handle, `[[outer, ...holes], …]` of [lon, lat] pairs.
+ * Longitudes may run to ±540 (a part unwrapped across the antimeridian draws
+ * as one shape). Null when no part has a usable outer ring.
+ */
+function areaPolygons(list) {
+  const ringOf = (ring) =>
+    (Array.isArray(ring) ? ring : []).filter(
+      (p) =>
+        Array.isArray(p) &&
+        Number.isFinite(p[0]) &&
+        Number.isFinite(p[1]) &&
+        Math.abs(p[0]) <= 540 &&
+        Math.abs(p[1]) <= 90,
+    );
+  const polygons = (Array.isArray(list) ? list : [])
+    .slice(0, 64)
+    .map((rings) => (Array.isArray(rings) ? rings.map(ringOf) : []))
+    .filter((rings) => rings[0]?.length >= 3)
+    .map(([outer, ...holes]) => [outer, ...holes.filter((h) => h.length >= 3)]);
+  return polygons.length ? polygons : null;
 }
 
 /** [lon, lat] pairs or {lon, lat} objects → [lon, lat] pairs, invalid entries dropped. */
@@ -1506,7 +2710,9 @@ function resolveManualSpec(spec, type, viewer) {
     };
   }
   if (type === 'area') {
-    const ring = manualPairs(spec.ring);
+    const polygons =
+      spec.origin === 'area' ? areaPolygons(spec.polygons) : null;
+    const ring = polygons ? polygons[0][0] : manualPairs(spec.ring);
     if (ring.length < 3)
       throw new Error('a drawn area needs at least 3 points');
     // Averaged through ringCentroid, which unwraps longitudes first: a ring
@@ -1523,9 +2729,11 @@ function resolveManualSpec(spec, type, viewer) {
       lat,
       height: sampleGroundHeight(viewer, lon, lat),
       ring,
+      ...(polygons ? { polygons } : {}),
       footprintKind: 'area',
       buildingHeight: null,
-      synthesized: false,
+      // An approximate area (a buffer around a landmark) draws dashed.
+      synthesized: spec.approximate === true,
       source: 'manual',
     };
   }
@@ -1571,10 +2779,9 @@ function greatCircleM(a, b) {
   return greatCircleMeters(a, b);
 }
 
+/** Whole metres below 100 m (a 3 m line is not "0 m"), tens to 1 km. */
 function formatDistance(m) {
-  if (!Number.isFinite(m)) return null;
-  if (m >= 1000) return `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km`;
-  return `${Math.round(m / 10) * 10} m`;
+  return formatDistanceText(m, { metreStep: 10, exactBelowM: 100 });
 }
 
 function composeRouteLabel(baseLabel, distM, durS, mode, fallback) {
@@ -1582,13 +2789,43 @@ function composeRouteLabel(baseLabel, distM, durS, mode, fallback) {
   if (!dist) return baseLabel;
   const min = Number.isFinite(durS) ? Math.max(1, Math.round(durS / 60)) : null;
   const word = mode === 'car' ? 'drive' : mode === 'bike' ? 'ride' : 'walk';
-  if (mode === 'manual') return baseLabel ? `${baseLabel} — ${dist}` : dist;
+  if (mode === 'manual') {
+    if (baseLabel && /\b\d+(?:\.\d+)?\s*(?:km|mi|m|ft)\b/i.test(baseLabel)) {
+      return baseLabel;
+    }
+    return baseLabel ? `${baseLabel} — ${dist}` : dist;
+  }
   // Fallback = routing was unavailable, so we drew a straight line: label it as a
   // direct line with no travel time (never claim an "X min walk" we didn't compute).
   let metrics;
   if (fallback) metrics = `${dist} · direct line (no route)`;
   else metrics = min != null ? `${dist} · ${min} min ${word}` : dist;
   return baseLabel ? `${baseLabel} — ${metrics}` : metrics;
+}
+
+/** A drawn area's label: its name, then its size; the size alone when unnamed. */
+function composeAreaLabel(baseLabel, areaM2) {
+  const size = formatAreaText(areaM2);
+  if (!size) return baseLabel;
+  return baseLabel ? `${baseLabel} — ${size}` : size;
+}
+
+/**
+ * Size and perimeter of a drawn ring of [lon, lat] pairs, closing vertex or
+ * not. The size is `ringAreaM2`'s, the figure the person saw while drawing.
+ * @returns {{areaM2: number, perimeterM: number}|null}
+ */
+function measureDrawnRing(ring) {
+  const points = closedRingWithoutRepeat(ring).map(([lon, lat]) => ({
+    lon,
+    lat,
+  }));
+  if (points.length < 3) return null;
+  const areaM2 = ringAreaM2(points);
+  const perimeterM = pathLengthM([...points, points[0]]);
+  return Number.isFinite(areaM2) && Number.isFinite(perimeterM)
+    ? { areaM2, perimeterM }
+    : null;
 }
 
 function appendDistance(baseLabel, distM) {

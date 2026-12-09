@@ -1,9 +1,9 @@
-import { classifyAircraft } from '../../data/aircraftClass.js';
-import { stickyText } from '../../data/aircraftMeta.js';
 import {
-  ENRICH_DISPATCH_GAP_MS,
-  ENRICH_MAX_INFLIGHT,
-} from '../flights/policy.js';
+  classifyAircraft,
+  isGroundTransmitter,
+} from '../../data/aircraftClass.js';
+import { stickyText } from '../../data/aircraftMeta.js';
+import { createEnrichmentQueue } from '../flights/enrichmentQueue.js';
 
 const ICAO = /^[0-9a-f]{6}$/i;
 /** Airline-style callsigns only (LLL + digit); GA tails do not resolve. */
@@ -13,46 +13,54 @@ const META_LIMIT = 2_000;
 
 /**
  * Class of a locally heard aircraft: the adsbdb ICAO type when known, else
- * the emitter category it broadcasts. `evidence` is false when neither is
- * known, so the card never presents the classifier's default as fact.
- * @param {{category?:string|null}} record
+ * the emitter category it broadcasts. A ground transmitter on the ground (a
+ * TXLU callsign, a test transmitter, a receiver's C0 non-transponder row) is a
+ * station whatever its type, as on the Flights layer; one reported airborne
+ * classes as any other. `evidence` is false when none of these is known, so
+ * the card never presents the classifier's default as fact.
+ * @param {{category?:string|null, callsign?:string|null, onGround?:boolean,
+ *   transmitter?:boolean}} record
  * @param {{typeCode?:string|null}} [meta]
  * @returns {{klass:string, evidence:boolean}}
  */
 export function localAdsbClass(record, meta = null) {
   const typeCode = meta?.typeCode || null;
   const category = record?.category || null;
+  const onGround = record?.onGround === true;
+  const contact = {
+    callsign: onGround ? record?.callsign || null : null,
+    onGround,
+    transmitter: onGround && record?.transmitter === true,
+  };
   return {
-    klass: classifyAircraft({ typeCode, category }),
-    evidence: Boolean(typeCode) || /^(?:A[1-7]|B1)$/.test(category || ''),
+    klass: classifyAircraft({ typeCode, category, ...contact }),
+    evidence:
+      Boolean(typeCode) ||
+      /^(?:A[1-7]|B1|C[1-5])$/.test(category || '') ||
+      isGroundTransmitter(contact),
   };
 }
 
 /**
- * adsbdb enrichment for Local ADS-B through the same cached proxy and the same
- * rules as the public Flights layer: each key is asked for at most once per
- * session, at most four requests are in flight and dispatches are dripped
- * 200 ms apart. Only the selected aircraft (type + route) and aircraft that
- * are about to render as 3D models (type) are ever looked up — never one
- * request per contact per tick.
+ * Local ADS-B runs its own instance of the Flights enrichment queue
+ * (enrichmentQueue.js), with its own in-flight budget, over the same cached
+ * proxy. Only the selected aircraft (type + route) and aircraft that are about
+ * to render as 3D models (type) are ever looked up — never one request per
+ * contact per tick.
  * @param {object} options
  * @param {{getEnrichment?: Function}|null} options.source Flights source.
  * @param {() => void} options.onChange Called when metadata arrives.
  * @param {() => number} [options.now]
  * @returns {object}
  */
-export function createLocalAdsbEnrichment({
-  source,
-  onChange,
-  now = Date.now,
-}) {
+export function createLocalAdsbEnrichment({ source, onChange, now }) {
   const meta = new Map();
-  const seen = new Set();
-  const queue = [];
-  let active = 0;
-  let lastDispatchAt = -Infinity;
-  let dripTimer = null;
   let lifetime = new AbortController();
+  const queue = createEnrichmentQueue({
+    source: () => source,
+    signal: () => lifetime.signal,
+    now,
+  });
 
   function entry(icao) {
     let value = meta.get(icao);
@@ -65,46 +73,16 @@ export function createLocalAdsbEnrichment({
   }
 
   function enqueue(key, query, apply, priority) {
-    if (typeof source?.getEnrichment !== 'function' || seen.has(key)) return;
-    seen.add(key);
-    const job = { query, apply };
-    if (priority) queue.unshift(job);
-    else queue.push(job);
-    drain();
-  }
-
-  function drain() {
-    const signal = lifetime.signal;
-    while (!signal.aborted && active < ENRICH_MAX_INFLIGHT && queue.length) {
-      const wait = ENRICH_DISPATCH_GAP_MS - (now() - lastDispatchAt);
-      if (wait > 0) {
-        if (!dripTimer)
-          dripTimer = setTimeout(() => {
-            dripTimer = null;
-            drain();
-          }, wait);
-        return;
-      }
-      lastDispatchAt = now();
-      const job = queue.shift();
-      active += 1;
-      Promise.resolve()
-        .then(() => source.getEnrichment(job.query, { signal }))
-        .then((data) => {
-          if (!signal.aborted && data?.found) {
-            job.apply(data);
-            onChange?.();
-          }
-        })
-        .catch(() => {
-          /* enrichment never surfaces errors */
-        })
-        .finally(() => {
-          if (signal.aborted) return;
-          active -= 1;
-          drain();
-        });
-    }
+    if (typeof source?.getEnrichment !== 'function') return;
+    queue.enqueue(
+      key,
+      query,
+      (data) => {
+        apply(data);
+        onChange?.();
+      },
+      priority,
+    );
   }
 
   return {
@@ -157,10 +135,7 @@ export function createLocalAdsbEnrichment({
     destroy() {
       lifetime.abort();
       lifetime = new AbortController();
-      clearTimeout(dripTimer);
-      dripTimer = null;
-      queue.length = 0;
-      active = 0;
+      queue.reset();
     },
   };
 }

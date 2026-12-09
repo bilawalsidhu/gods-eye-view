@@ -1,88 +1,24 @@
-import { ERROR_BACKOFF_INTERVAL } from './recordPolicy.js';
+import { msg } from '../../i18n/marker.js';
+import { createIngestion as createAircraftIngestion } from '../flights/ingestion.js';
 
-// Marks English the Layers panel translates when it shows the error. Kept
-// local: this module stays free of browser globals (package boundaries).
-const msg = (text) => text;
+/** A military snapshot's own reason, or a note when its time is unknown. */
+function militaryStaleError(snapshot) {
+  return (
+    snapshot.reason ||
+    (snapshot.freshness === 'unknown'
+      ? msg('Source snapshot time unavailable')
+      : null)
+  );
+}
 
-/** Own military source acquisition, cancellation, freshness and error backoff. */
-export function createIngestion({
-  feed,
-  applySnapshot,
-  setSourceLabel,
-  applyPendingTrackingRestore,
-}) {
-  const methods = {
-    async update(viewer, { signal = null } = {}) {
-      const nowMs = Date.now();
-      const trackingRefreshEpoch = ++feed._trackingRefreshEpoch;
-      feed._lastTrackingRefreshOutcome = {
-        epoch: trackingRefreshEpoch,
-        status: 'source-unavailable',
-        ids: new Set(),
-        source: feed._lastSource,
-      };
-      if (feed._retryAt && nowMs < feed._retryAt) {
-        feed._backoff = true;
-        return;
-      }
-
-      const resourceController = new AbortController();
-      feed._activeUpdateControllers.add(resourceController);
-      const updateSignal = signal
-        ? AbortSignal.any([signal, resourceController.signal])
-        : resourceController.signal;
-      try {
-        updateSignal.throwIfAborted();
-        const snapshot = await feed._source.getSnapshot(
-          {},
-          { signal: updateSignal },
-        );
-        updateSignal.throwIfAborted();
-        feed._lastStatus = snapshot.status ?? 200;
-        feed._lastSource = snapshot.source;
-        setSourceLabel(feed._lastSource);
-        feed._backoff = snapshot.stale || snapshot.freshness === 'unknown';
-        feed._retryAt = 0;
-        feed._lastError =
-          snapshot.reason ||
-          (snapshot.freshness === 'unknown'
-            ? msg('Source snapshot time unavailable')
-            : null);
-        const accepted = applySnapshot(snapshot, viewer);
-        feed._count = accepted.count;
-        feed._lastUpdate = snapshot.observedAtMs;
-        feed._lastTrackingRefreshOutcome = {
-          epoch: trackingRefreshEpoch,
-          status: 'accepted',
-          ids: accepted.ids,
-          source: feed._lastSource,
-        };
-        console.log(`[Data:Military] Updated: ${feed._count} aircraft`);
-        applyPendingTrackingRestore();
-      } catch (e) {
-        if (updateSignal.aborted || e?.name === 'AbortError') {
-          throw new DOMException('Military update aborted', 'AbortError');
-        }
-        console.warn('[Data:Military] Fetch error:', e);
-        feed._backoff = true;
-        feed._retryAt =
-          Date.now() + (e?.retryAfterMs ?? ERROR_BACKOFF_INTERVAL);
-        feed._lastStatus = e?.status ?? null;
-        if (e?.source) {
-          feed._lastSource = e.source;
-          setSourceLabel(feed._lastSource);
-        }
-        feed._lastError =
-          e?.name === 'LiveSourceError'
-            ? e.message
-            : msg('Live data unavailable');
-      } finally {
-        feed._activeUpdateControllers.delete(resourceController);
-      }
-    },
-  };
-
-  return { methods };
+/** The aircraft ingestion under the Military label, with the snapshot's own reason as its error. */
+export function createIngestion(options) {
+  return createAircraftIngestion({
+    ...options,
+    // i18n-ignore: names the feed in console lines and the abort error
+    label: 'Military',
+    staleError: militaryStaleError,
+  });
 }
 
 /** Construct an independent military source lifetime and status. */
@@ -98,6 +34,9 @@ export function createMilitaryFeed(source) {
   feed._lastStatus = null;
   feed._lastSource = source?.label || 'Aircraft';
   feed._trackingRefreshEpoch = 0;
+  // Live polls in the order they started, and the latest one applied.
+  feed._acquireSeq = 0;
+  feed._appliedSeq = 0;
   feed._lastTrackingRefreshOutcome = {
     epoch: 0,
     status: 'unavailable',

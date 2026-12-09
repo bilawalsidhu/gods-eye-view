@@ -2,6 +2,7 @@ import { createNominatimProvider } from './nominatim.js';
 import { createGeospatialServices } from './geospatial.js';
 import { createHttpGeospatialProvider } from './http.js';
 import { createPlaceSearch } from './placeSearch.js';
+import { createNominatimStatus } from '../sources/nominatimStatus.js';
 import { createGoogleGeocoder } from './google.js';
 import { createPhotonGeocoder } from '../keylessGeocoder.js';
 import { createCoordinateGeocoder } from './coordinateGeocoder.js';
@@ -28,6 +29,9 @@ export function createDefaultPlaceSearch({
 } = {}) {
   if (geocoding && geocoding.provider !== 'nominatim')
     throw new TypeError('Unsupported geocoding provider');
+  const nominatimConfigured = endpoints.nominatim
+    ? null
+    : createNominatimStatus({ fetchImpl });
   const selected = geocoding
     ? createNominatimProvider({ ...geocoding, fetchImpl })
     : null;
@@ -64,10 +68,18 @@ export function createDefaultPlaceSearch({
             // Prefer the local Nominatim proxy before the public Photon service.
             // Photon can become unreachable and consume the search timeout.
             createGoogleGeocoder({
-              request(query, { signal }) {
+              async request(query, { signal }) {
+                // The app's own route says up front when Nominatim is off.
+                const capability = nominatimConfigured
+                  ? await nominatimConfigured()
+                  : null;
+                // A search cancelled during the probe starts no request.
+                signal?.throwIfAborted();
+                if (capability === false) return null;
+
                 // Nominatim treats bounds as a hard geographic restriction.
-                // This final fallback must remain global so a search for a
-                // distant country, state, or city can leave the current view.
+                // Keep this fallback global so a distant country, state, or
+                // city can leave the current view.
                 const params = new URLSearchParams({ q: query });
                 return fetchImpl(
                   `${endpoints.nominatim || '/api/geocode'}?${params}`,
@@ -78,7 +90,15 @@ export function createDefaultPlaceSearch({
               },
             }),
             // Keep Photon as the final courtesy-service fallback.
-            createPhotonGeocoder({ fetchImpl, endpoint: endpoints.photon }),
+            // `endpoints.photon === null` is the operator's "no Photon".
+            ...(endpoints.photon === null
+              ? []
+              : [
+                  createPhotonGeocoder({
+                    fetchImpl,
+                    endpoint: endpoints.photon ?? undefined,
+                  }),
+                ]),
           ]),
     ],
   });

@@ -2,11 +2,11 @@
  * Weather teardown and cross-layer regression probe.
  *
  * Against a running dev server: records a resource baseline, turns every
- * weather layer on and exercises it (history playback, a wind reading, a
- * storm selection), turns them all off, and asserts the scene is back to the
+ * weather layer on and exercises it (history playback, a wind reading, the
+ * Inspect readout, then a storm selection), turns them all off, and asserts the scene is back to the
  * baseline (imagery layers on the globe and the tileset, primitives, ground
- * primitives, data sources, entities, camera/scene listeners, the weather
- * panel, the wind reading marker). Then it enables a set of non-weather
+ * primitives, data sources, entities, camera/scene listeners and Inspect
+ * weather rows). Then it enables a set of non-weather
  * layers one at a time and samples the render rate, long tasks and console
  * errors for each, and repeats the same non-weather sequence in a control
  * page that never had weather on. Writes <out>/<label>/results.json.
@@ -98,8 +98,13 @@ const boot = async () => {
   return { page, errors };
 };
 
+// The Weather readout paints on the frame after a layer changes: read the
+// page after one.
 const snapshot = (page) =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
     const gev = window.__godsEyeView;
     const v = gev.viewer;
     const s = v.scene;
@@ -137,11 +142,10 @@ const snapshot = (page) =>
         tick: v.clock.onTick.numberOfListeners,
       },
       dom: {
-        weatherPanelHidden:
-          document.getElementById('weather-panel')?.hidden ?? null,
-        weatherCards: document.querySelectorAll('.weather-card').length,
-        windReading: !!document.querySelector(
-          '.gev-wind-reading:not([hidden])',
+        weatherRowsShown: Boolean(
+          document
+            .querySelector('.view-context__weather-layers li')
+            ?.checkVisibility(),
         ),
       },
       weather,
@@ -245,7 +249,8 @@ try {
   if (!weatherReady)
     console.log('  !! weather not ready — feature coverage incomplete');
   await sleep(2000);
-  // exercise: history playback, wind reading, storm selection, product switch
+  // exercise: history playback, wind reading, product switch (the storm
+  // selection follows the Inspect readout check)
   await a.page.evaluate(() => {
     const dm = window.__godsEyeView.dataManager;
     dm.setLayerParams('weather-radar', { play: true }, { origin: 'user' });
@@ -258,23 +263,74 @@ try {
     );
   });
   await sleep(8000);
-  await a.page.evaluate(() => {
+  await a.page.evaluate(() =>
+    window.__godsEyeView.styleManager.setPanelCollapsed(
+      'global-context-panel',
+      false,
+      {
+        persist: false,
+        syncShare: false,
+      },
+    ),
+  );
+  results.weatherReadoutShown = await a.page
+    .waitForSelector('.view-context__weather-layers [data-reading]', {
+      visible: true,
+    })
+    .then(
+      () => true,
+      () => false,
+    );
+  const weatherOn = await snapshot(a.page);
+  results.weatherOn = weatherOn;
+  console.log('weather on', JSON.stringify(weatherOn));
+  results.weatherOnSample = await sample(a.page, 5);
+  // The storm's card covers Inspect's overview, so it is selected only after
+  // the readout check; it stays selected through teardown, so turning
+  // Cyclones off must release it.
+  const stormId = await a.page.evaluate(() => {
     const dm = window.__godsEyeView.dataManager;
     const storms =
       dm.layers.get('weather-cyclones')?.module?.getRowControls?.().list
         ?.items || [];
-    if (storms[1])
-      dm.setLayerParams('weather-cyclones', storms[1].params, {
-        origin: 'user',
-      });
+    // The layer highlights its first storm by itself: choose another when there is one.
+    const storm = storms[1] ?? storms[0];
+    if (storm)
+      dm.setLayerParams('weather-cyclones', storm.params, { origin: 'user' });
     dm.setLayerParams('weather-radar', { play: true }, { origin: 'user' });
+    return storm?.id ?? null;
   });
   await sleep(4000);
-  const weatherOn = await snapshot(a.page);
-  console.log('weather on', JSON.stringify(weatherOn));
-  results.weatherOnSample = await sample(a.page, 5);
+  results.stormId = stormId;
+  // Selected means that storm is the active one and its card is open in Context.
+  results.stormSelected =
+    stormId !== null &&
+    (await a.page.evaluate(
+      (id) =>
+        Boolean(
+          window.__godsEyeView.dataManager.layers
+            .get('weather-cyclones')
+            ?.module?.getRowControls?.()
+            .list?.items?.some((item) => item.id === id && item.active),
+        ) &&
+        Boolean(
+          document.querySelector('#entity-card[data-layer="weather-cyclones"]'),
+        ),
+      stormId,
+    ));
+  if (stormId === null)
+    console.log('  !! no storm to select — cyclone teardown not covered');
+  else if (!results.stormSelected)
+    console.log('  !! the storm card did not open');
   for (const id of WEATHER) await setLayer(a.page, id, false);
   await sleep(4000);
+  // Turning Cyclones off lets its storm go: its card closes.
+  results.stormReleased = await a.page.evaluate(
+    () =>
+      !document.querySelector('#entity-card[data-layer="weather-cyclones"]'),
+  );
+  if (results.stormSelected && !results.stormReleased)
+    console.log('!! the storm card stayed open after Cyclones was turned off');
   const afterOff = await snapshot(a.page);
   const leak = diff(
     { ...baseline, enabled: undefined, weather: undefined },
@@ -345,6 +401,11 @@ try {
   // separately reported diagnostic evidence in both runs.
   if (
     !weatherReady ||
+    !results.weatherReadoutShown ||
+    weatherOn.dom.weatherRowsShown !== true ||
+    afterOff.dom.weatherRowsShown === true ||
+    (stormId !== null && !results.stormSelected) ||
+    (results.stormSelected && !results.stormReleased) ||
     Object.keys(leak).length ||
     [...a.errors, ...b.errors].some((e) => e.startsWith('pageerror:'))
   ) {

@@ -33,7 +33,7 @@ test('a side panel lights up on hover only where a pointer can hover', () => {
   }
 });
 
-test('hover matches the dock tray hover, not its pinned look', () => {
+test('hover lights the border and label, not a shadow', () => {
   const [hover] = railRules.filter(({ selector }) =>
     selector.endsWith(':hover'),
   );
@@ -47,10 +47,6 @@ test('hover matches the dock tray hover, not its pinned look', () => {
 
 test('hover recolours only the hovered panel header, never nested sections', () => {
   for (const { selector } of railRules) {
-    assert.ok(
-      !/\.radio-panel-inner/.test(selector),
-      `Radio sits inside Context and must not light up as its own panel: ${selector}`,
-    );
     assert.doesNotMatch(
       selector,
       /:hover\s+:is\(/,
@@ -62,8 +58,6 @@ test('hover recolours only the hovered panel header, never nested sections', () 
   );
   assert.ok(colour, 'the rail title colour rule is missing');
   assert.match(colour.selector, /\.panel-header > \.panel-title/);
-  const radio = rules.find(({ selector }) => selector === '#radio-panel');
-  assert.match(radio?.body || '', /--rail-label-hover:\s*initial/);
 });
 
 test('no later rule dims the open Context title below its siblings', () => {
@@ -100,7 +94,6 @@ test('collapsed launchers on both rails keep titles inside the card', () => {
   // Chinese and Japanese titles fit at full size; 8px would put them under
   // the 9px CJK floor in cjk.css.
   assert.match(translated.selector, /:not\(:lang\(zh\)\):not\(:lang\(ja\)\)/);
-  // Only the rail's own launchers: Radio, nested in Context, keeps its type.
   assert.match(
     translated.selector,
     /#right-context-rail\) > \.panel-collapsible\.collapsed > \[class\$='-panel-inner'\] > \.panel-header > \.panel-title$/,
@@ -130,8 +123,9 @@ test('a collapsed launcher drops its divider so English titles fit whole', () =>
     /margin-left:\s*auto/,
     'the launcher toggle',
   );
-  const button = rules.find(
-    ({ selector }) => selector === '.panel-collapse-btn',
+  // The kit's icon button shares the toggle's rule.
+  const button = rules.find(({ selector }) =>
+    selector.split(', ').includes('.panel-collapse-btn'),
   );
   assert.match(
     button?.body || '',
@@ -140,10 +134,20 @@ test('a collapsed launcher drops its divider so English titles fit whole', () =>
   );
 });
 
-test('the default theme geometry change leaves cyber gutters alone', () => {
-  for (const surface of ['.data-panel-inner', '.global-context-panel-inner']) {
+test('the default theme geometry change leaves the base gutters alone', () => {
+  for (const surface of [
+    '.data-panel-inner',
+    '.utilities-panel-inner',
+    '.global-context-panel-inner',
+  ]) {
+    // A surface may share its rule with another (`.data-panel-inner,
+    // .utilities-panel-inner {`).
     const base = rules.find(
-      ({ selector, body }) => selector === surface && /padding:/.test(body),
+      ({ selector, body }) =>
+        selector
+          .split(',')
+          .map((part) => part.trim())
+          .includes(surface) && /padding:/.test(body),
     );
     assert.match(base?.body || '', /padding:\s*14px 16px 12px/, surface);
   }
@@ -154,24 +158,22 @@ test('the default theme geometry change leaves cyber gutters alone', () => {
   assert.match(display?.body || '', /font-size:\s*12px/);
 });
 
-test('rail titles and dock labels share one set of label tokens', () => {
-  // command-dock-trays.css sets the dock's label type; earlier dock rules
-  // for the same selector are overridden by it.
-  const dock = rules.find(
+test('Data Layers and Context share the 14px side gutters', () => {
+  const gutters = rules.find(
     ({ selector, body }) =>
-      selector ===
-        '#command-dock .panel-title, #command-dock .location-toolbar-label' &&
-      /--dock-label-/.test(body),
+      /:is\(\s*\.data-panel-inner,\s*\.global-context-panel-inner\s*\)$/.test(
+        selector,
+      ) && /padding-left:\s*14px/.test(body),
   );
+  assert.ok(gutters, 'one rule sets the shared gutters');
+  assert.match(gutters.body, /padding-right:\s*14px/);
+});
+
+test('rail titles take the shared label tokens', () => {
   const rail = railRules.find(({ body }) =>
     /--dock-label-font-size/.test(body),
   );
-  assert.match(dock?.body || '', /font-size:\s*var\(--dock-label-font-size\)/);
-  assert.match(
-    dock?.body || '',
-    /letter-spacing:\s*var\(--dock-label-letter-spacing\)/,
-  );
-  // The dock's rem type, capped at its 16px-root size: a collapsed launcher
+  // The shared rem type, capped at its 16px-root size: a collapsed launcher
   // is a fixed 176px, so a larger browser font must not cut titles short.
   assert.match(
     rail?.body || '',
@@ -181,39 +183,6 @@ test('rail titles and dock labels share one set of label tokens', () => {
     rail?.body || '',
     /letter-spacing:\s*min\(var\(--dock-label-letter-spacing\),\s*2\.08px\)/,
   );
-});
-
-test('default theme overrides never reach the cyber theme', () => {
-  const notCyber = ":root:not([data-ui-theme='cyber'])";
-  const padding = rules.find(
-    ({ selector, body }) =>
-      selector.endsWith(
-        ':is(.data-panel-inner, .global-context-panel-inner)',
-      ) && /padding-left:\s*14px/.test(body),
-  );
-  assert.ok(
-    padding?.selector.startsWith(notCyber),
-    'the 14px gutters must skip cyber',
-  );
-  const display = rules.find(
-    ({ selector, body }) =>
-      selector.endsWith('#pp-toggles > .pp-header-row .pp-collapse-btn') &&
-      /font-size:\s*13px/.test(body),
-  );
-  assert.ok(
-    display?.selector.startsWith(notCyber),
-    "Display's 22px toggle must skip cyber",
-  );
-  // Cyber draws its title marker at left: -8px; a clip on the title would cut it.
-  for (const { selector, body } of rules) {
-    if (!/\.panel-title/.test(selector) || !/overflow:\s*hidden/.test(body))
-      continue;
-    if (!/#left-panel-stack|#right-context-rail/.test(selector)) continue;
-    assert.ok(
-      selector.startsWith(notCyber),
-      `${selector} clips the cyber title marker`,
-    );
-  }
 });
 
 test('launcher compaction and header colour stay on the rail panels themselves', () => {

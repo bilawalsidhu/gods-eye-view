@@ -1,47 +1,112 @@
-import * as Cesium from 'cesium';
 import {
   gstime,
   propagate,
   eciToGeodetic,
   degreesLong,
   degreesLat,
-  twoline2satrec,
 } from 'satellite.js';
 import { findNextSatellitePass } from '../../data/satellitePass.js';
-import { noradIdFromSatnum, parseTleText } from '../../sources/tle.js';
+import { noradIdFromSatnum, tleLineLaunchYear } from '../../sources/tle.js';
+import {
+  elementsLaunchYear,
+  parseOrbitalElements,
+  satrecFromElements,
+} from '../../sources/orbitalElements.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 import { ORBIT_PATH_STEPS, ISS_NORAD } from './policy.js';
+import { orbitChevrons } from './orbitChevrons.js';
+
+/** The Earth's rotation rate, rad/s (WGS84). */
+const EARTH_ROTATION_RAD_S = 7.292115e-5;
+
+/** Below this ground speed a satellite holds still over the ground (GEO), m/s. */
+const GROUND_TRACK_MIN_SPEED_MPS = 10;
+
+/** Mean Earth radius used to project horizontal orbital speed to ground speed, m. */
+const EARTH_MEAN_RADIUS_M = 6_371_008.8;
+
+/**
+ * The ground track's bearing (degrees clockwise from north) and Earth-relative
+ * horizontal sub-satellite ground speed (m/s), from one SGP4 state: the
+ * inertial velocity turned into the Earth-fixed frame, less the Earth's
+ * rotation under the satellite, read in the east/north plane at the
+ * sub-satellite point. Null without a velocity, or for a satellite that holds
+ * still over the ground (geostationary).
+ * @param {{x: number, y: number, z: number}} positionKm TEME position, km.
+ * @param {{x: number, y: number, z: number}|null} velocityKmS TEME velocity, km/s.
+ * @param {number} gmst Greenwich mean sidereal time, radians.
+ * @param {number} latitudeDeg Sub-satellite latitude.
+ * @param {number} longitudeDeg Sub-satellite longitude.
+ * @returns {{bearingDeg: number, groundSpeedMps: number}|null}
+ */
+export function groundTrackMotion(
+  positionKm,
+  velocityKmS,
+  gmst,
+  latitudeDeg,
+  longitudeDeg,
+) {
+  if (!positionKm || !velocityKmS || !Number.isFinite(gmst)) return null;
+  const cosG = Math.cos(gmst);
+  const sinG = Math.sin(gmst);
+  // TEME to Earth-fixed is a turn about z by GMST.
+  const rx = cosG * positionKm.x + sinG * positionKm.y;
+  const ry = -sinG * positionKm.x + cosG * positionKm.y;
+  const rz = positionKm.z;
+  const vx =
+    (cosG * velocityKmS.x + sinG * velocityKmS.y + EARTH_ROTATION_RAD_S * ry) *
+    1000;
+  const vy =
+    (-sinG * velocityKmS.x + cosG * velocityKmS.y - EARTH_ROTATION_RAD_S * rx) *
+    1000;
+  const vz = velocityKmS.z * 1000;
+  const φ = (latitudeDeg * Math.PI) / 180;
+  const λ = (longitudeDeg * Math.PI) / 180;
+  const east = -Math.sin(λ) * vx + Math.cos(λ) * vy;
+  const north =
+    -Math.sin(φ) * Math.cos(λ) * vx -
+    Math.sin(φ) * Math.sin(λ) * vy +
+    Math.cos(φ) * vz;
+  if (![east, north, rx, ry, rz].every(Number.isFinite)) return null;
+  const horizMps = Math.hypot(east, north);
+  if (horizMps < GROUND_TRACK_MIN_SPEED_MPS) return null;
+  const radiusM = Math.hypot(rx, ry, rz) * 1000;
+  const groundSpeedMps =
+    horizMps * (EARTH_MEAN_RADIUS_M / Math.max(EARTH_MEAN_RADIUS_M, radiusM));
+  return {
+    bearingDeg: ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360,
+    groundSpeedMps,
+  };
+}
+
+/**
+ * The ground track's bearing, degrees clockwise from north, from one SGP4
+ * state. Null without a velocity, or for a geostationary satellite.
+ * @param {{x: number, y: number, z: number}} positionKm TEME position, km.
+ * @param {{x: number, y: number, z: number}|null} velocityKmS TEME velocity, km/s.
+ * @param {number} gmst Greenwich mean sidereal time, radians.
+ * @param {number} latitudeDeg Sub-satellite latitude.
+ * @param {number} longitudeDeg Sub-satellite longitude.
+ * @returns {number|null}
+ */
+export function groundTrackBearingDeg(
+  positionKm,
+  velocityKmS,
+  gmst,
+  latitudeDeg,
+  longitudeDeg,
+) {
+  return (
+    groundTrackMotion(positionKm, velocityKmS, gmst, latitudeDeg, longitudeDeg)
+      ?.bearingDeg ?? null
+  );
+}
 
 export function createOrbits({ state: layerState, services, parts, source }) {
   /**
-   * Build the rigid ECEF transform that keeps an orbit path baked at one GMST
-   * aligned with live SGP4 positions propagated at another epoch.
-   * @param {number} gmstAtBake GMST used when the path positions were baked.
-   * @param {Date} nowDate Epoch whose rotating-Earth frame should be displayed.
-   * @param {Cesium.Matrix4} [result] Optional matrix to update in place.
-   * @returns {Cesium.Matrix4} Z-rotation from bake-time ECEF to current ECEF.
+   * Parse CelesTrak OMM JSON or TLE text into catalog entries.
    */
-
-  function orbitFrameModelMatrix(
-    gmstAtBake,
-    nowDate,
-    result = new Cesium.Matrix4(),
-  ) {
-    const deltaGmst = gstime(nowDate) - gmstAtBake;
-    const rotation = Cesium.Matrix3.fromRotationZ(
-      -deltaGmst,
-      layerState._scratchRingRotation,
-    );
-    return Cesium.Matrix4.fromRotationTranslation(
-      rotation,
-      Cesium.Cartesian3.ZERO,
-      result,
-    );
-  }
-
-  /**
-   * Parse TLE text into array of { name, line1, line2 } objects.
-   */
-  const parseTLE = parseTleText;
+  const parseTLE = parseOrbitalElements;
 
   /**
    * Propagate satellite position at a given JS Date.
@@ -64,11 +129,22 @@ export function createOrbits({ state: layerState, services, parts, source }) {
         ? Math.hypot(velocity.x, velocity.y, velocity.z) * 1000
         : null;
 
+      const latitude = degreesLat(geo.latitude);
+      const longitude = degreesLong(geo.longitude);
+      const trackMotion = groundTrackMotion(
+        posVel.position,
+        velocity,
+        gmst,
+        latitude,
+        longitude,
+      );
       return {
-        longitude: degreesLong(geo.longitude),
-        latitude: degreesLat(geo.latitude),
+        longitude,
+        latitude,
         altitude: geo.height * 1000, // km → meters
         speedMps: Number.isFinite(speedMps) ? speedMps : null,
+        groundTrackDeg: trackMotion?.bearingDeg ?? null,
+        groundSpeedMps: trackMotion?.groundSpeedMps ?? null,
       };
     } catch {
       return null;
@@ -81,13 +157,50 @@ export function createOrbits({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Compute full orbital path as array of Cartesian3 positions.
-   * Steps around one full orbit based on the satellite's mean motion.
+   * Compute full orbital path as ECEF `{x, y, z}` positions, metres.
+   * Local chord refinement uses `<= 0.25 s` steps over `±20 s` (`< 0.07 m`
+   * sag, sub-pixel even at 100 m close-up) nested inside `<= 2.5 s` steps over
+   * `±220 s` (`< 7 m` sag vs `~260 m` under 1° geodesic steps) so close-up
+   * orbit rings stay dead-center through the satellite.
+   * When `centered` is true, samples `[-period/2, +period/2]` so the curve
+   * passes seamlessly through `t = 0` and places the tiny J2 nodal precession
+   * seam on the opposite side of Earth. When false (default, for launch
+   * insertion estimates expecting `orbitPath[0]` at `t = 0`), samples
+   * `[0, period]`.
    */
 
-  function computeOrbitPath(satrec, referenceDate) {
+  function computeOrbitPath(satrec, referenceDate, { centered = false } = {}) {
     const periodSec = orbitalPeriodSeconds(satrec);
+    const halfPeriodSec = periodSec / 2;
     const stepSec = periodSec / ORBIT_PATH_STEPS;
+    const nearWindowSec = Math.min(220, halfPeriodSec * 0.4);
+    const fineStepSec = Math.min(stepSec, 2.5);
+    const ultraFineWindowSec = Math.min(20, nearWindowSec * 0.5);
+    const ultraFineStepSec = Math.min(fineStepSec, 0.25);
+    const offsets = [];
+    if (centered) {
+      for (let s = -halfPeriodSec; s < -nearWindowSec; s += stepSec)
+        offsets.push(s);
+      for (let s = -nearWindowSec; s < -ultraFineWindowSec; s += fineStepSec)
+        offsets.push(s);
+      for (
+        let s = -ultraFineWindowSec;
+        s < ultraFineWindowSec;
+        s += ultraFineStepSec
+      )
+        offsets.push(s);
+      for (let s = ultraFineWindowSec; s < nearWindowSec; s += fineStepSec)
+        offsets.push(s);
+      for (let s = nearWindowSec; s < halfPeriodSec; s += stepSec)
+        offsets.push(s);
+      offsets.push(halfPeriodSec);
+    } else {
+      for (let s = 0; s < nearWindowSec; s += fineStepSec) offsets.push(s);
+      const midEnd = periodSec - nearWindowSec;
+      for (let s = nearWindowSec; s < midEnd; s += stepSec) offsets.push(s);
+      for (let s = midEnd; s < periodSec; s += fineStepSec) offsets.push(s);
+      offsets.push(periodSec);
+    }
 
     const positions = [];
     const baseTime = referenceDate.getTime();
@@ -96,14 +209,14 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     // shifts the end point west of the start, leaving a visible gap.
     const fixedGmst = gstime(referenceDate);
 
-    for (let i = 0; i <= ORBIT_PATH_STEPS; i++) {
-      const t = new Date(baseTime + i * stepSec * 1000);
+    for (const offsetSec of offsets) {
+      const t = new Date(baseTime + offsetSec * 1000);
       try {
         const posVel = propagate(satrec, t);
         if (!posVel.position || typeof posVel.position === 'boolean') continue;
         const geo = eciToGeodetic(posVel.position, fixedGmst);
         positions.push(
-          Cesium.Cartesian3.fromDegrees(
+          fromDegrees(
             degreesLong(geo.longitude),
             degreesLat(geo.latitude),
             geo.height * 1000,
@@ -115,6 +228,79 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     }
 
     return positions;
+  }
+
+  /**
+   * Direction chevrons round the ring `computeOrbitPath` bakes at
+   * `referenceDate` (`centered`): at uniform steps of orbital time
+   * (orbitChevrons.js), in the same frozen-GMST frame, so they turn with the
+   * ring. Each is `{atMs, points: [left wing, tip, right wing]}`, ECEF metres.
+   * @param {object} satrec
+   * @param {Date} referenceDate
+   * @returns {Array<{atMs: number, points: Array<{x: number, y: number, z: number}>}>}
+   */
+  function computeOrbitChevrons(satrec, referenceDate) {
+    const fixedGmst = gstime(referenceDate);
+    return orbitChevrons({
+      referenceMs: referenceDate.getTime(),
+      periodSec: orbitalPeriodSeconds(satrec),
+      positionAt(atMs) {
+        try {
+          const posVel = propagate(satrec, new Date(atMs));
+          if (!posVel.position || typeof posVel.position === 'boolean')
+            return null;
+          const geo = eciToGeodetic(posVel.position, fixedGmst);
+          return fromDegrees(
+            degreesLong(geo.longitude),
+            degreesLat(geo.latitude),
+            geo.height * 1000,
+          );
+        } catch {
+          return null;
+        }
+      },
+    });
+  }
+
+  /**
+   * The satellite's ground track around a time: sub-satellite points from
+   * `behindSec` before `atMs` to `aheadSec` after it, every `stepSec`, each
+   * on the Earth as it turned by then (not the frozen ring's frame). Times
+   * SGP4 cannot propagate are left out.
+   * @param {object} satrec
+   * @param {number} atMs Epoch ms.
+   * @param {{behindSec?: number, aheadSec?: number, stepSec?: number}} [options]
+   *   Half an orbit behind and one and a quarter ahead, at 160 steps per orbit.
+   * @returns {Array<{latitude: number, longitude: number, atMs: number}>}
+   */
+  function computeGroundTrack(satrec, atMs, options = {}) {
+    const periodSec = orbitalPeriodSeconds(satrec);
+    const behindSec = options.behindSec ?? periodSec / 2;
+    const aheadSec = options.aheadSec ?? periodSec * 1.25;
+    const stepSec = options.stepSec ?? periodSec / 160;
+    const track = [];
+    if (
+      ![atMs, stepSec, behindSec, aheadSec].every(Number.isFinite) ||
+      stepSec <= 0 ||
+      behindSec < 0 ||
+      aheadSec < 0
+    )
+      return track;
+    // Anchor the grid to the cursor: one propagation is at exactly atMs.
+    const before = Math.ceil(behindSec / stepSec - 1e-9);
+    const after = Math.ceil(aheadSec / stepSec - 1e-9);
+    for (let i = -before; i <= after; i++) {
+      const seconds = Math.max(-behindSec, Math.min(aheadSec, i * stepSec));
+      const t = atMs + seconds * 1000;
+      const pos = propagatePosition(satrec, new Date(t));
+      if (pos)
+        track.push({
+          latitude: pos.latitude,
+          longitude: pos.longitude,
+          atMs: t,
+        });
+    }
+    return track;
   }
 
   /**
@@ -133,7 +319,7 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     lonDeg,
     minElevDeg = 10,
     requireVisible = false,
-    fromMs = Date.now(),
+    fromMs = layerState.now(),
   }) {
     return getNextSatellitePass(ISS_NORAD, {
       latDeg,
@@ -163,7 +349,7 @@ export function createOrbits({ state: layerState, services, parts, source }) {
       lonDeg,
       minElevDeg = 10,
       requireVisible = false,
-      fromMs = Date.now(),
+      fromMs = layerState.now(),
     },
   ) {
     const id = Number(noradId);
@@ -258,13 +444,6 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     return score;
   }
 
-  function internationalDesignatorYear(satrec) {
-    const match = String(satrec?.intldesg || '').match(/^(\d{2})/);
-    if (!match) return null;
-    const shortYear = Number(match[1]);
-    return shortYear >= 57 ? 1900 + shortYear : 2000 + shortYear;
-  }
-
   function lookupTleEntries(tleText) {
     if (tleText !== layerState._lookupTleText) {
       layerState._lookupTleText = tleText;
@@ -273,14 +452,8 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     return layerState._lookupTleEntries;
   }
 
-  function tleLineLaunchYear(line1) {
-    const shortYear = Number(String(line1 || '').slice(9, 11));
-    if (!Number.isFinite(shortYear)) return null;
-    return shortYear >= 57 ? 1900 + shortYear : 2000 + shortYear;
-  }
-
   function orbitTrackFromRecord(name, satrec) {
-    const referenceDate = new Date();
+    const referenceDate = new Date(layerState.now());
     const current = propagatePosition(satrec, referenceDate);
     if (!current) return null;
     return {
@@ -288,7 +461,10 @@ export function createOrbits({ state: layerState, services, parts, source }) {
       name: String(name || '').trim(),
       current,
       periodSec: orbitalPeriodSeconds(satrec),
-      orbitPath: computeOrbitPath(satrec, referenceDate),
+      // Handed to the renderer's own polylines by the launches layer.
+      orbitPath: parts.rendering._rendererPositions(
+        computeOrbitPath(satrec, referenceDate),
+      ),
       gmstAtBake: gstime(referenceDate),
       positionAt: (date) => propagatePosition(satrec, date),
     };
@@ -298,10 +474,10 @@ export function createOrbits({ state: layerState, services, parts, source }) {
    * Find and propagate a mission payload directly from a TLE catalog.
    * This supports newly launched payloads that are present in CelesTrak's active
    * feed but have not yet moved into a narrower operational group.
-   * @param {string} tleText Three-line-element catalog text.
+   * @param {string} tleText CelesTrak OMM JSON or three-line-element catalog text.
    * @param {string} query Mission or payload name.
    * @param {{launchTime?: string|null}} [options] Optional launch epoch for namesake rejection.
-   * @returns {{noradId:number,name:string,current:object,periodSec:number,orbitPath:Cesium.Cartesian3[],positionAt:function(Date):object|null}|null}
+   * @returns {{noradId:number,name:string,current:object,periodSec:number,orbitPath:Array<{x:number,y:number,z:number}>,positionAt:function(Date):object|null}|null}
    */
 
   function findSatelliteOrbitTrackInTle(tleText, query, options = {}) {
@@ -312,7 +488,7 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     let bestScore = 0;
     const catalogText = String(tleText || '');
     for (const entry of lookupTleEntries(catalogText)) {
-      const designatorYear = tleLineLaunchYear(entry.line1);
+      const designatorYear = elementsLaunchYear(entry);
       if (
         launchYear !== null &&
         designatorYear !== null &&
@@ -326,7 +502,7 @@ export function createOrbits({ state: layerState, services, parts, source }) {
       }
     }
     if (!bestEntry || bestScore < 12) return null;
-    const satrec = twoline2satrec(bestEntry.line1, bestEntry.line2);
+    const satrec = satrecFromElements(bestEntry);
     if (!satrec || satrec.error !== 0) return null;
     return orbitTrackFromRecord(bestEntry.name, satrec);
   }
@@ -335,7 +511,7 @@ export function createOrbits({ state: layerState, services, parts, source }) {
    * Return the current propagated position and one-orbit path for a catalog satellite.
    * @param {string|number} query NORAD id or mission/payload name.
    * @param {{launchTime?: string|null}} [options] Optional launch epoch used to reject namesakes from another launch year.
-   * @returns {{noradId:number,name:string,current:object,periodSec:number,orbitPath:Cesium.Cartesian3[],positionAt:function(Date):object|null}|null}
+   * @returns {{noradId:number,name:string,current:object,periodSec:number,orbitPath:Array<{x:number,y:number,z:number}>,positionAt:function(Date):object|null}|null}
    */
 
   function getSatelliteOrbitTrack(query, options = {}) {
@@ -350,7 +526,7 @@ export function createOrbits({ state: layerState, services, parts, source }) {
         : null;
       let bestScore = 0;
       for (const [id, sat] of layerState._catalog) {
-        const designatorYear = internationalDesignatorYear(sat.satrec);
+        const designatorYear = sat.launchYear ?? null;
         if (
           launchYear !== null &&
           designatorYear !== null &&
@@ -370,19 +546,16 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     return orbitTrackFromRecord(sat.name, sat.satrec);
   }
   return {
-    orbitFrameModelMatrix,
     parseTLE,
     propagatePosition,
-    orbitalPeriodSeconds,
     computeOrbitPath,
+    computeOrbitChevrons,
+    computeGroundTrack,
     getNextIssPass,
     getNextSatellitePass,
     resolveSatelliteForPass,
     scoreSatelliteNameMatch,
-    internationalDesignatorYear,
-    lookupTleEntries,
     tleLineLaunchYear,
-    orbitTrackFromRecord,
     findSatelliteOrbitTrackInTle,
     getSatelliteOrbitTrack,
   };

@@ -1,14 +1,17 @@
+import { onFollowChanged } from '../data/followed.js';
 import { isExplicitLayerStateOrigin } from '../data/layerState.js';
 import {
-  registerCctvFocusRequestListener,
+  CCTV_FOCUS_REQUEST_EVENT,
   routeCctvFocusRequest,
 } from '../cctvFocusRequest.js';
 import {
+  WORLD_FOCUS_REQUEST_EVENT,
   flyToWorldTarget,
-  registerWorldFocusRequestListener,
+  registerFocusRequestListener,
   routeWorldFocusRequest,
 } from '../worldFocus.js';
 import { registerNavigationAuthorityListener } from '../navigationPolicy.js';
+import { WEATHER_PANEL_LAYER_IDS, lastLoadedCounts } from './contextLists.js';
 /** Own manager subscriptions and the camera-entry events that outlive controls. */
 export class LayerBindings {
   constructor({
@@ -33,7 +36,7 @@ export class LayerBindings {
     this._disposed = false;
     this._dataManager = null;
     this._directionsShellModule = null;
-    this._weatherShellModules = [];
+    this._shellModules = [];
     this._cctvRequestFocusHandler = null;
     this._removeCctvRequestFocusListener = null;
     this._worldRequestFocusHandler = null;
@@ -48,6 +51,9 @@ export class LayerBindings {
   }
   get _contextControls() {
     return this.readControls()._contextControls;
+  }
+  get _spaceMissionsControls() {
+    return this.readControls()._spaceMissionsControls;
   }
   get _cctvControls() {
     return this.readControls()._cctvControls;
@@ -66,8 +72,9 @@ export class LayerBindings {
         (cameraId, durationSec) =>
           this.services.cctvLayer.focusCamera(cameraId, durationSec),
       );
-    this._removeCctvRequestFocusListener = registerCctvFocusRequestListener(
+    this._removeCctvRequestFocusListener = registerFocusRequestListener(
       window,
+      CCTV_FOCUS_REQUEST_EVENT,
       this._cctvRequestFocusHandler,
     );
     this._worldRequestFocusHandler = (event) =>
@@ -76,15 +83,18 @@ export class LayerBindings {
         (detail, fly) => this._runExplicitWorldFocus(detail, fly),
         (detail) => flyToWorldTarget(this.viewer, detail),
       );
-    this._removeWorldRequestFocusListener = registerWorldFocusRequestListener(
+    this._removeWorldRequestFocusListener = registerFocusRequestListener(
       window,
+      WORLD_FOCUS_REQUEST_EVENT,
       this._worldRequestFocusHandler,
     );
-    this._navigationOwnerChangedRemover =
-      this.viewer.trackedEntityChanged.addEventListener((entity) => {
-        if (entity && !this._disposed)
+    this._navigationOwnerChangedRemover = onFollowChanged(
+      this.viewer,
+      (followed) => {
+        if (followed && !this._disposed)
           this._stampNavigation({ cancelPendingSelection: false });
-      });
+      },
+    );
     // Vessel/installation focus flies without ever assigning a tracked entity,
     // so it cannot reach the listener above. It announces instead.
     this._removeNavigationAuthorityListener =
@@ -116,30 +126,49 @@ export class LayerBindings {
         this.runImmediateNavigation('route', navigate),
       floorFn: (lat, lon) => this.services.cachedGroundFloor(lat, lon),
       warmFn: (cells) => this.services.warmGroundFloor(cells),
-      showToast: (message) => this._showToast(message),
     });
   }
 
   _connectWeatherCamera() {
-    for (const layer of this._weatherShellModules)
-      layer.attachShellServices?.(null);
-    this._weatherShellModules = [];
+    for (const layer of this._shellModules) layer.attachShellServices?.(null);
+    this._shellModules = [];
+    // Air Quality attaches last, as it did before the shared id list, so the
+    // imagery host sees the same redraw order when layers are already on.
     for (const id of [
-      'wind',
-      'weather-radar',
-      'weather-satellite',
-      'weather-lightning',
-      'weather-cyclones',
+      ...WEATHER_PANEL_LAYER_IDS.filter((id) => id !== 'air-quality'),
+      'air-quality',
     ]) {
       const layer = this._dataManager?.layers?.get(id)?.module;
       if (typeof layer?.attachShellServices !== 'function') continue;
-      const noun = id === 'weather-cyclones' ? 'cyclone' : 'weather';
+      let noun = 'weather';
+      if (id === 'weather-cyclones') noun = 'cyclone';
+      if (id === 'air-quality') noun = 'air quality';
       layer.attachShellServices({
         runNavigation: (navigate) =>
           this.runImmediateNavigation(noun, navigate),
         imageryHost: this.services.imageryHost,
       });
-      this._weatherShellModules.push(layer);
+      this._shellModules.push(layer);
+    }
+    // Active Fires drapes its far-zoom heatmap on the same imagery host.
+    const fires = this._dataManager?.layers?.get('local-firms')?.module;
+    if (typeof fires?.attachShellServices === 'function') {
+      fires.attachShellServices({ imageryHost: this.services.imageryHost });
+      this._shellModules.push(fires);
+    }
+    // News, bike share and mapped ALPR fly to a chosen item through the same release.
+    for (const [id, noun] of [
+      ['news', 'news'],
+      ['bikeshare', 'bike share'],
+      ['alpr-cameras', 'camera'],
+    ]) {
+      const layer = this._dataManager?.layers?.get(id)?.module;
+      if (typeof layer?.attachShellServices !== 'function') continue;
+      layer.attachShellServices({
+        runNavigation: (navigate) =>
+          this.runImmediateNavigation(noun, navigate),
+      });
+      this._shellModules.push(layer);
     }
   }
 
@@ -221,18 +250,55 @@ export class LayerBindings {
   attachDataManager(dataManager) {
     if (this._disposed) return;
     this._dataManager = dataManager || null;
+    this._syncContextDataManager?.();
     this.hud.attachDataManager(this._dataManager);
     this._updateTrafficSyncChip();
     if (this._dataManagerUnsubscribe) {
       this._dataManagerUnsubscribe();
       this._dataManagerUnsubscribe = null;
     }
+    if (this._dataManagerActivityUnsubscribe) {
+      this._dataManagerActivityUnsubscribe();
+      this._dataManagerActivityUnsubscribe = null;
+    }
     this._contextControls.connect(this._dataManager);
+    this._spaceMissionsControls?.connect(this._dataManager);
+    this.services?.registerDetectionLayers?.(
+      this._dataManager?.layers ?? new Map(),
+    );
     if (typeof this._dataManager?.subscribe === 'function') {
       this._dataManagerUnsubscribe = this._dataManager.subscribe((change) => {
+        if (
+          this._dataManager?.layers &&
+          (change?.type === 'registered' || change?.type === 'unregistered')
+        ) {
+          this.services?.registerDetectionLayers?.(this._dataManager.layers);
+        }
+        this.services?.markDetectionSourcesChanged?.(
+          change?.layerId || 'layer-change',
+        );
         this._feedback._loadingFeedbackEvent = change;
         this._updateGlobalLoadingFeedback(performance.now());
       });
+    }
+    if (typeof this._dataManager?.subscribeActivity === 'function') {
+      this._dataManagerActivityUnsubscribe =
+        this._dataManager.subscribeActivity((event) => {
+          if (event?.type !== 'registrations') return;
+          if (this._dataManager?.layers) {
+            this.services?.registerDetectionLayers?.(this._dataManager.layers);
+          }
+          this.services?.markDetectionSourcesChanged?.(
+            event?.layerId || 'registrations',
+          );
+          // A layer no longer registered (a removed library entry) loses its
+          // count; one added again may keep one.
+          const id = event?.layerId;
+          if (id && !this._dataManager?.layers?.has(id))
+            lastLoadedCounts.drop(id);
+          else if (id && this._dataManager?.isLibraryLayer?.(id))
+            lastLoadedCounts.undrop(id);
+        });
     }
     this._updateGlobalLoadingFeedback(performance.now());
     this._syncContextModeButtons();
@@ -290,9 +356,13 @@ export class LayerBindings {
   disconnect() {
     this._dataManagerUnsubscribe?.();
     this._dataManagerUnsubscribe = null;
+    this._dataManagerActivityUnsubscribe?.();
+    this._dataManagerActivityUnsubscribe = null;
+    this.services?.registerDetectionLayers?.(new Map());
     this._directionsShellModule?.attachShellServices?.(null);
     this._directionsShellModule = null;
     this._dataManager = null;
+    this._spaceMissionsControls?.connect(null);
     this._connectWeatherCamera();
   }
 }

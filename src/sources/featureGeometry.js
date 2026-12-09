@@ -1,4 +1,8 @@
+import { nearestOnSegment, wrapLon } from '../geoDistance.js';
+
 /** Portable polygon and corridor operations; coordinates remain longitude/latitude. */
+import { approxDistanceKm } from '../data/approxDistance.js';
+
 export function ringAreaM2(ring) {
   if (!Array.isArray(ring) || ring.length < 3) return 0;
   const mLat = 111_320;
@@ -14,28 +18,48 @@ export function ringAreaM2(ring) {
   return Math.abs(area) / 2;
 }
 
-export function stitchLine(segments) {
-  const same = (a, b) => approximateDistanceM(a[1], a[0], b[1], b[0]) < 2;
+/**
+ * Join line pieces whose ends meet (closer than `toleranceM`, or at most it
+ * when `inclusive`) into as few chains as possible. Each chain grows greedily
+ * from the first unused piece.
+ */
+export function stitchLines(
+  segments,
+  { toleranceM = 2, inclusive = false, maxChains = Infinity } = {},
+) {
+  const same = (a, b) => {
+    const d = approximateDistanceM(a[1], a[0], b[1], b[0]);
+    return inclusive ? d <= toleranceM : d < toleranceM;
+  };
   const remaining = segments.map((s) => s.slice());
-  let line = remaining.shift();
-  let advanced = true;
-  while (advanced && remaining.length) {
-    advanced = false;
-    for (let i = 0; i < remaining.length; i++) {
-      const s = remaining[i];
-      if (same(line[line.length - 1], s[0])) line = line.concat(s.slice(1));
-      else if (same(line[line.length - 1], s[s.length - 1]))
-        line = line.concat(s.slice(0, -1).reverse());
-      else if (same(line[0], s[s.length - 1]))
-        line = s.slice(0, -1).concat(line);
-      else if (same(line[0], s[0])) line = s.slice(1).reverse().concat(line);
-      else continue;
-      remaining.splice(i, 1);
-      advanced = true;
-      break;
+  const chains = [];
+  while (remaining.length && chains.length < maxChains) {
+    let line = remaining.shift();
+    let advanced = true;
+    while (advanced && remaining.length) {
+      advanced = false;
+      for (let i = 0; i < remaining.length; i++) {
+        const s = remaining[i];
+        if (same(line[line.length - 1], s[0])) line = line.concat(s.slice(1));
+        else if (same(line[line.length - 1], s[s.length - 1]))
+          line = line.concat(s.slice(0, -1).reverse());
+        else if (same(line[0], s[s.length - 1]))
+          line = s.slice(0, -1).concat(line);
+        else if (same(line[0], s[0])) line = s.slice(1).reverse().concat(line);
+        else continue;
+        remaining.splice(i, 1);
+        advanced = true;
+        break;
+      }
     }
+    chains.push(line);
   }
-  return line;
+  return chains;
+}
+
+/** The chain grown from the first segment. */
+export function stitchLine(segments) {
+  return stitchLines(segments, { maxChains: 1 })[0];
 }
 
 export function bufferCorridor(line, halfWidthM) {
@@ -77,7 +101,8 @@ export function simplifyRing(ring, tolM) {
   return out.length >= 4 ? out : ring;
 }
 
-function douglasPeucker(points, tol) {
+/** Douglas-Peucker on [lon, lat] points with a tolerance in degrees. */
+export function douglasPeucker(points, tol) {
   const n = points.length;
   if (n < 3) return points.slice();
   // Iterative, index-based (no per-call array slicing / recursion), so a large
@@ -233,6 +258,38 @@ export function ringCentroid(ring) {
   return { lat: sumLat / ring.length, lon: sumLon / ring.length };
 }
 
+/**
+ * The point on any of `lines` ([lon, lat] chains) nearest `lat, lon`, with
+ * its distance in metres, or null when no line has a segment.
+ */
+export function nearestPointOnLines(lines, lat, lon) {
+  const mLat = 111320;
+  const mLon = mLat * Math.cos((lat * Math.PI) / 180);
+  const point = { lat, lon };
+  let best = null;
+  let bestD2 = Infinity;
+  for (const line of lines || []) {
+    for (let i = 0; i + 1 < line.length; i++) {
+      const candidate = nearestOnSegment(
+        point,
+        line[i],
+        line[i + 1],
+        mLon,
+        mLat,
+      );
+      const x = wrapLon(candidate.lon - lon) * mLon;
+      const y = (candidate.lat - lat) * mLat;
+      const distance2 = x * x + y * y;
+      if (distance2 < bestD2) {
+        bestD2 = distance2;
+        best = candidate;
+      }
+    }
+  }
+  if (best) best.distanceM = Math.sqrt(bestD2);
+  return best;
+}
+
 export function approximateAreaM2(coords) {
   // Shoelace in a local equirectangular projection (good enough for buildings).
   if (coords.length < 3) return 0;
@@ -252,11 +309,7 @@ export function approximateAreaM2(coords) {
 
 /** Local equirectangular distance in metres, the short way round 180°. */
 export function approximateDistanceM(latA, lonA, latB, lonB) {
-  const latScale = 111_320;
-  const lonScale = latScale * Math.cos(((latA + latB) / 2) * (Math.PI / 180));
-  let dLon = lonB - lonA;
-  dLon -= 360 * Math.round(dLon / 360);
-  return Math.hypot((latB - latA) * latScale, dLon * lonScale);
+  return approxDistanceKm(latA, lonA, latB, lonB) * 1000;
 }
 
 export function pointInPolygon(lon, lat, coords) {

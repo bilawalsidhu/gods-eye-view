@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import {
   LOCALE_SEARCH_THRESHOLD,
   TYPEAHEAD_RESET_MS,
-  applyLocaleChoice,
   buildLocaleOptions,
   createLocalNameReader,
   createLocalePickerModel,
@@ -43,7 +42,22 @@ test('the current language comes first, the rest by their own names', () => {
         nativeNames: LOCALE_NAMES,
       }),
     ),
-    ['ru', 'uk', 'de', 'en', 'es', 'fr', 'it', 'pt', 'zh-CN', 'zh-Hant', 'ja'],
+    [
+      'ru',
+      'uk',
+      'de',
+      'en',
+      'es',
+      'fr',
+      'it',
+      'pt',
+      'sv',
+      'he',
+      'ar',
+      'zh-CN',
+      'zh-Hant',
+      'ja',
+    ],
   );
   assert.deepEqual(
     codes(
@@ -53,7 +67,22 @@ test('the current language comes first, the rest by their own names', () => {
         nativeNames: LOCALE_NAMES,
       }),
     ),
-    ['es', 'de', 'en', 'fr', 'it', 'pt', 'ru', 'uk', 'zh-CN', 'zh-Hant', 'ja'],
+    [
+      'es',
+      'de',
+      'en',
+      'fr',
+      'it',
+      'pt',
+      'sv',
+      'ru',
+      'uk',
+      'he',
+      'ar',
+      'zh-CN',
+      'zh-Hant',
+      'ja',
+    ],
   );
   assert.deepEqual(
     codes(
@@ -63,7 +92,47 @@ test('the current language comes first, the rest by their own names', () => {
         nativeNames: LOCALE_NAMES,
       }),
     ),
-    ['en', 'de', 'es', 'fr', 'it', 'pt', 'ru', 'uk', 'zh-CN', 'zh-Hant', 'ja'],
+    [
+      'en',
+      'de',
+      'es',
+      'fr',
+      'it',
+      'pt',
+      'sv',
+      'ru',
+      'uk',
+      'he',
+      'ar',
+      'zh-CN',
+      'zh-Hant',
+      'ja',
+    ],
+  );
+  assert.deepEqual(
+    codes(
+      buildLocaleOptions({
+        locales: LOCALES,
+        current: 'ar',
+        nativeNames: LOCALE_NAMES,
+      }),
+    ),
+    [
+      'ar',
+      'de',
+      'en',
+      'es',
+      'fr',
+      'it',
+      'pt',
+      'sv',
+      'ru',
+      'uk',
+      'he',
+      'zh-CN',
+      'zh-Hant',
+      'ja',
+    ],
   );
   const rows = buildLocaleOptions({
     locales: MANY,
@@ -170,7 +239,6 @@ test('search folds case and diacritics, and matches either name or the code', ()
 });
 
 test('the search field appears only above the threshold', () => {
-  assert.equal(LOCALE_SEARCH_THRESHOLD, 8);
   assert.equal(
     createLocalePickerModel({ current: 'en' }).searchable,
     LOCALES.length > LOCALE_SEARCH_THRESHOLD,
@@ -192,24 +260,6 @@ test('the search field appears only above the threshold', () => {
     }).searchable,
     true,
   );
-});
-
-test('choosing the current language changes nothing; another asks, then switches', () => {
-  const calls = [];
-  const actions = (answer) => ({
-    current: 'ru',
-    confirmSwitch: () => {
-      calls.push('confirm');
-      return answer;
-    },
-    switchLocale: (locale) => calls.push(`switch:${locale}`),
-  });
-  assert.equal(applyLocaleChoice('ru', actions(true)), 'unchanged');
-  assert.deepEqual(calls, [], 'no prompt, no reload');
-  assert.equal(applyLocaleChoice('es', actions(false)), 'declined');
-  assert.deepEqual(calls, ['confirm']);
-  assert.equal(applyLocaleChoice('es', actions(true)), 'switched');
-  assert.deepEqual(calls, ['confirm', 'confirm', 'switch:es']);
 });
 
 test('navigation keys move without wrapping', () => {

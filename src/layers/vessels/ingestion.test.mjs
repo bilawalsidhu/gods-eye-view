@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createIngestion, createVesselFeed } from './ingestion.js';
+import { KNOT_MPS } from '../../data/units.js';
 function setup(source) {
   const feed = createVesselFeed();
   feed.enabled = true;
@@ -89,9 +90,8 @@ test('vessel ingestion converts source units once and retains warm records on a 
   });
   await probe.methods.update();
   const record = probe.applied[0][0];
-  assert.equal(record.speed, 5.14444 / 0.514444);
+  assert.equal(record.speed, 5.14444 / KNOT_MPS);
   assert.equal(record.last_position_epoch, 1700000000);
-  assert.equal(record.last_position_UTC, new Date(1700000000000).toISOString());
   assert.equal(probe.feed.lastUpdate, null);
   assert.equal(probe.feed.stale, true);
   assert.equal(probe.feed.count, 1);
@@ -146,4 +146,42 @@ test('vessels are asked for by the area in view, and again only when the view mo
   area = null;
   await ingestion.refreshIfMoved();
   assert.deepEqual(asked.at(-1), { maxRows: 500 });
+});
+
+test('a source refusing for want of a key leaves the feed waiting for its key', async () => {
+  const keyless = Object.assign(new Error('AISSTREAM_API_KEY not set'), {
+    code: 'key-required',
+  });
+  const probe = setup({
+    getSnapshot: async () => {
+      throw keyless;
+    },
+  });
+  await probe.methods.update();
+  assert.equal(probe.feed.transportStatus, 'missing-key');
+  assert.equal(probe.feed.error, 'AISSTREAM_API_KEY not set');
+  const down = setup({
+    getSnapshot: async () => {
+      throw new Error('feed down');
+    },
+  });
+  await down.methods.update();
+  assert.notEqual(down.feed.transportStatus, 'missing-key');
+});
+
+test('a source failing for another reason after a missing key is an outage, not a key to add', async () => {
+  let fail = Object.assign(new Error('AISSTREAM_API_KEY not set'), {
+    code: 'key-required',
+  });
+  const probe = setup({
+    getSnapshot: async () => {
+      throw fail;
+    },
+  });
+  await probe.methods.update();
+  assert.equal(probe.feed.transportStatus, 'missing-key');
+  fail = new Error('feed down');
+  await probe.methods.update();
+  assert.equal(probe.feed.transportStatus, null);
+  assert.equal(probe.feed.error, 'feed down');
 });

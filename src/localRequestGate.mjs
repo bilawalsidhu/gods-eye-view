@@ -3,13 +3,16 @@
  *
  * The credential panel has its own stricter gate (`admitKeySetupRequest` in
  * keySetupCore.mjs): loopback socket + local Host + exact Origin + JSON
- * Content-Type. The four endpoints here — `/api/realtime/token` (mints an
- * OpenAI Realtime token = spends money), `/api/openai/hud-summary` (OpenAI
- * spend), `/api/google/nearby-places` (Google spend), and
- * `/api/realtime/debug-log` (appends to a local JSONL) — were previously
- * ungated, so a hostile web page open in the same browser could reach them
- * cross-site: a `fetch` carries a foreign `Origin`, and an `<img>`/navigation
- * carries NO `Origin` at all but does carry `Sec-Fetch-Site: cross-site`.
+ * Content-Type. The endpoints behind this gate — `/api/realtime/token` (mints
+ * an OpenAI Realtime token = spends money), `/api/openai/hud-summary` (OpenAI
+ * spend), `/api/google/nearby-places` (Google spend),
+ * `/api/realtime/debug-log` (appends to a local JSONL) and the quota-bearing
+ * routes SECURITY.md lists with them — were previously ungated, so a hostile
+ * web page open in the same browser could reach them cross-site: a `fetch`
+ * carries a foreign `Origin`, and an `<img>`/navigation carries NO `Origin`
+ * at all but does carry `Sec-Fetch-Site: cross-site`. The keyless map routes
+ * (`/api/terrain/heights`, `/api/overpass`) reuse this core through
+ * `admitSameSiteKeyless` with the forwarding-header refusal switched off.
  *
  * This module is the pure core that refuses those shapes while keeping the
  * documented `HOST=0.0.0.0` LAN opt-in and non-browser loopback tools (the two
@@ -47,6 +50,19 @@ export function hasProxySignals(headers = {}) {
   );
 }
 
+/** A listed proxy may add one X-Forwarded-For and one HTTP(S) scheme. */
+function isSingleHopForwarding(headers) {
+  const proto = String(headers['x-forwarded-proto'] || '')
+    .trim()
+    .toLowerCase();
+  if (String(headers['x-forwarded-for'] || '').includes(',')) return false;
+  if (proto !== '' && proto !== 'http' && proto !== 'https') return false;
+  const rest = { ...headers };
+  delete rest['x-forwarded-for'];
+  delete rest['x-forwarded-proto'];
+  return !hasProxySignals(rest);
+}
+
 /**
  * Compute a request's own authority (an origin string) from its protocol and
  * Host header. Unlike the credential-panel gate's localhost-restricted
@@ -57,7 +73,7 @@ export function hasProxySignals(headers = {}) {
  * @param {string} protocol `http:` or `https:`
  * @returns {string|null}
  */
-function requestAuthority(hostHeader, protocol) {
+export function requestAuthority(hostHeader, protocol) {
   const raw = String(hostHeader || '')
     .trim()
     .toLowerCase();
@@ -72,11 +88,32 @@ function requestAuthority(hostHeader, protocol) {
 }
 
 /**
+ * Whether a parsed Origin is exactly `authority`: no credentials, path,
+ * query or fragment, and the same scheme, host and port.
+ * @param {URL} parsedOrigin
+ * @param {string|null} authority
+ * @returns {boolean}
+ */
+export function isExactOrigin(parsedOrigin, authority) {
+  return (
+    parsedOrigin.username === '' &&
+    parsedOrigin.password === '' &&
+    parsedOrigin.pathname === '/' &&
+    parsedOrigin.search === '' &&
+    parsedOrigin.hash === '' &&
+    parsedOrigin.origin === authority
+  );
+}
+
+/**
  * Decide whether a request to a cost-bearing/log endpoint is same-site enough
  * to admit. Pure: no I/O, no globals.
  *
  * Policy, in order:
- *  1. any reverse-proxy / CDN signal header present (PROXY_SIGNALS) → 403;
+ *  1. any reverse-proxy / CDN signal header present (PROXY_SIGNALS) → 403,
+ *     except that a request the caller marks `isTrustedProxy` may carry one
+ *     X-Forwarded-For address and one X-Forwarded-Proto of http/https. The
+ *     caller passes the scheme as `protocol`.
  *  2. `Sec-Fetch-Site` present and not `same-origin` / `none` → 403 (this is
  *     what blocks `<img src=...>` and cross-site navigation, which carry no
  *     Origin but do carry `Sec-Fetch-Site: cross-site`);
@@ -87,7 +124,7 @@ function requestAuthority(hostHeader, protocol) {
  *  4. otherwise ok. Non-browser loopback tools and the LAN opt-in (which may
  *     carry neither `Origin` nor `Sec-Fetch-Site`) pass here.
  *
- * @param {{hostHeader?: string, protocol?: string, origin?: string, secFetchSite?: string, proxyHeaders?: Record<string,string>}} req
+ * @param {{hostHeader?: string, protocol?: string, origin?: string, secFetchSite?: string, proxyHeaders?: Record<string,string>, isTrustedProxy?: boolean}} req
  * @returns {{ok: true} | {ok: false, status: 403, error: string}}
  */
 export function admitSameSiteRequest({
@@ -96,16 +133,23 @@ export function admitSameSiteRequest({
   origin,
   secFetchSite,
   proxyHeaders = {},
+  isTrustedProxy = false,
 } = {}) {
   // (1) A request carrying reverse-proxy / CDN forwarding headers did not
-  // originate on this machine, whatever its socket says.
-  if (hasProxySignals(proxyHeaders)) {
+  // originate on this machine. Only a proxy the caller marks trusted may
+  // forward one hop.
+  if (
+    isTrustedProxy
+      ? !isSingleHopForwarding(proxyHeaders)
+      : hasProxySignals(proxyHeaders)
+  ) {
     return {
       ok: false,
       status: 403,
       error: 'Proxied requests are not accepted',
     };
   }
+
   // (2) The browser tells us when a request is cross-site. `none` is a typed
   // URL / bookmark; `same-origin` is the app itself. Anything else (cross-site,
   // same-site but cross-origin) is refused.
@@ -135,14 +179,7 @@ export function admitSameSiteRequest({
     } catch {
       return { ok: false, status: 403, error: 'Unrecognized Origin refused' };
     }
-    const exactOrigin =
-      parsedOrigin.username === '' &&
-      parsedOrigin.password === '' &&
-      parsedOrigin.pathname === '/' &&
-      parsedOrigin.search === '' &&
-      parsedOrigin.hash === '' &&
-      parsedOrigin.origin === authority;
-    if (!exactOrigin) {
+    if (!isExactOrigin(parsedOrigin, authority)) {
       return {
         ok: false,
         status: 403,
