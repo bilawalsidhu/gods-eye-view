@@ -238,7 +238,11 @@ export const satellitePassWorkflow = defineWorkflow({
       param: 'satellite',
       kind: 'text',
       label: msg('Satellite name or NORAD number (empty: any in the category)'),
-      default: 'ISS',
+      // Empty, so picking a category is one step; a grey ISS says what
+      // runs when nothing is typed and no category is picked.
+      default: '',
+      // i18n-ignore: a satellite name the search matches, not UI copy
+      placeholder: 'ISS',
     },
     {
       param: 'minElevationDeg',
@@ -267,19 +271,18 @@ export const satellitePassWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
-    // No setting given (a host's own start) is the ISS; an emptied box is not.
-    const typed = String(params.satellite ?? 'ISS').trim();
+    const typed = String(params.satellite ?? '').trim();
     const category =
       params.category && params.category !== 'any' ? params.category : null;
-    // Setup's ISS left in the box when a category is picked: the ISS is in
-    // no category but stations, so the category is what was asked for.
+    // Nothing typed and no category (Setup's grey ISS, or a host's own
+    // start) is the ISS. An ISS typed with a category other than stations
+    // is dropped: the ISS is in no other, so the category was asked for.
     const satellite =
-      category && category !== 'stations' && /^iss$/i.test(typed) ? '' : typed;
-    if (!satellite && !category)
-      throw new ToolError(
-        'invalid_arguments',
-        'Give a satellite name or pick a category.',
-      );
+      !typed && !category
+        ? 'ISS'
+        : category && category !== 'stations' && /^iss$/i.test(typed)
+          ? ''
+          : typed;
     return {
       location: { lat, lon },
       ...(satellite ? { satellite } : {}),

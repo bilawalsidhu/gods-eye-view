@@ -199,7 +199,7 @@ function run() {
             <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
             <UiSelect v-else-if="control.kind === 'select'" v-model="values[control.param]" :options="choicesOf(control)" />
             <input v-else-if="control.kind === 'date'" v-model="values[control.param]" type="date" />
-            <input v-else v-model="values[control.param]" type="text" spellcheck="false" />
+            <input v-else v-model="values[control.param]" type="text" spellcheck="false" :placeholder="control.placeholder" />
           </label>
         </template>
         <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>

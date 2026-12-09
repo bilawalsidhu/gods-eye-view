@@ -336,7 +336,13 @@ test('a typed place gets a pin with its name, the view an unnamed one, a selecte
   );
 });
 
-test('a run with no settings is for the ISS; an emptied name with Any category is refused', async () => {
+test('Setup’s satellite box starts empty with an ISS hint: nothing typed with Any category is the ISS, as a run with no settings is', async () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const box = def.controls.find((control) => control.param === 'satellite');
+  assert.equal(box.default, '');
+  assert.equal(box.placeholder, 'ISS');
   const runs = setup();
   const scope = { kind: 'aoi', geometry: 'point', positions: [austin] };
   const bare = await runs.done(
@@ -351,11 +357,12 @@ test('a run with no settings is for the ISS; an emptied name with Any category i
       scope,
     }).runId,
   );
-  assert.equal(emptied.status, 'failed');
-  assert.deepEqual(emptied.error, {
-    code: 'invalid_arguments',
-    message: 'Give a satellite name or pick a category.',
-  });
+  assert.equal(emptied.status, 'succeeded', JSON.stringify(emptied.error));
+  assert.equal(emptied.evidence[0].label, 'ISS (ZARYA)');
+  // A category picked with the box left empty is that category.
+  const picked = def.toArgs({ category: 'nav', satellite: '' }, scope);
+  assert.equal(picked.category, 'nav');
+  assert.equal(picked.satellite, undefined);
 });
 
 test('Setup’s ISS left in the box with a category other than stations searches the category', () => {

@@ -6,5 +6,7 @@
   with their time, highest point and countdown; picking one shows it in the
   card and draws its path. A pass already under way when the run starts is
   listed with its true rise, and a long pass counts down in hours and
-  minutes. The `next_satellite_pass` tool returns the list as `passes`
+  minutes. Setup's satellite box starts empty, so picking a category is
+  one step; with nothing typed and no category it is still the ISS. The
+  `next_satellite_pass` tool returns the list as `passes`
   (the first 24) with its `window` (Denis Groshev, @ZloyS).
