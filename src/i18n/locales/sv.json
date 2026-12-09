@@ -3677,7 +3677,6 @@
   "Remove {title} from this app's saved keys": "Ta bort {title} från appens sparade nycklar",
   "REMOVE ALL": "TA BORT ALLA",
   "Remove all": "Ta bort alla",
-  "Remove all drawn shapes?": "Ta bort alla ritade former?",
   "Remove attachment": "Ta bort bilaga",
   "Remove every added entry from Data Layers": "Ta bort alla tillagda poster från Datalager",
   "Remove from Data Layers": "Ta bort från Datalager",
@@ -5101,5 +5100,17 @@
   "No matches": "Inga träffar",
   "Filter places": "Filtrera platser",
   "Search runs and areas": "Sök körningar och områden",
-  "No matching runs": "Inga matchande körningar"
+  "No matching runs": "Inga matchande körningar",
+  "Select": "Välj",
+  "Select all": "Välj alla",
+  "Delete": "Ta bort",
+  "{count} selected": {
+    "one": "{count} vald",
+    "other": "{count} valda"
+  },
+  "Delete {count} selected?": {
+    "one": "Ta bort {count} vald?",
+    "other": "Ta bort {count} valda?"
+  },
+  "Select {name}": "Välj {name}"
 }

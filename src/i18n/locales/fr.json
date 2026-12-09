@@ -3782,7 +3782,6 @@
   "Remove {title} from this app's saved keys": "Supprimer {title} des clés enregistrées de l'application",
   "REMOVE ALL": "TOUT RETIRER",
   "Remove all": "Tout supprimer",
-  "Remove all drawn shapes?": "Supprimer toutes les formes dessinées ?",
   "Remove attachment": "Retirer la pièce jointe",
   "Remove every added entry from Data Layers": "Retirer du panneau Couches toutes les entrées ajoutées",
   "Remove from Data Layers": "Retirer du panneau Couches",
@@ -5217,5 +5216,19 @@
   "No matches": "Aucun résultat",
   "Filter places": "Filtrer les lieux",
   "Search runs and areas": "Rechercher exécutions et zones",
-  "No matching runs": "Aucune exécution ne correspond"
+  "No matching runs": "Aucune exécution ne correspond",
+  "Select": "Sélectionner",
+  "Select all": "Tout sélectionner",
+  "Delete": "Supprimer",
+  "{count} selected": {
+    "one": "{count} sélectionné",
+    "other": "{count} sélectionnés",
+    "many": "{count} sélectionnés"
+  },
+  "Delete {count} selected?": {
+    "one": "Supprimer {count} élément sélectionné ?",
+    "other": "Supprimer {count} éléments sélectionnés ?",
+    "many": "Supprimer {count} éléments sélectionnés ?"
+  },
+  "Select {name}": "Sélectionner {name}"
 }

@@ -3782,7 +3782,6 @@
   "Remove {title} from this app's saved keys": "הסרת {title} מהמפתחות השמורים של האפליקציה",
   "REMOVE ALL": "הסרת הכול",
   "Remove all": "הסר הכול",
-  "Remove all drawn shapes?": "להסיר את כל הצורות שצוירו?",
   "Remove attachment": "הסרת קובץ מצורף",
   "Remove every added entry from Data Layers": "הסרת כל הפריטים שנוספו משכבות נתונים",
   "Remove from Data Layers": "הסרה משכבות נתונים",
@@ -5217,5 +5216,19 @@
   "No matches": "אין התאמות",
   "Filter places": "סינון מקומות",
   "Search runs and areas": "חיפוש הרצות ואזורים",
-  "No matching runs": "אין הרצות תואמות"
+  "No matching runs": "אין הרצות תואמות",
+  "Select": "בחירה",
+  "Select all": "בחירת הכול",
+  "Delete": "מחיקה",
+  "{count} selected": {
+    "one": "{count} נבחר",
+    "two": "{count} נבחרו",
+    "other": "{count} נבחרו"
+  },
+  "Delete {count} selected?": {
+    "one": "למחוק {count} פריט שנבחר?",
+    "two": "למחוק {count} פריטים שנבחרו?",
+    "other": "למחוק {count} פריטים שנבחרו?"
+  },
+  "Select {name}": "בחירת {name}"
 }

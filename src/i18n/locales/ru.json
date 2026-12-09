@@ -3887,7 +3887,6 @@
   "Remove {title} from this app's saved keys": "Удалить {title} из сохранённых ключей этого приложения",
   "REMOVE ALL": "УБРАТЬ ВСЁ",
   "Remove all": "Удалить все",
-  "Remove all drawn shapes?": "Удалить все нарисованные фигуры?",
   "Remove attachment": "Удалить вложение",
   "Remove every added entry from Data Layers": "Убрать все добавленные записи из «Слоёв данных»",
   "Remove from Data Layers": "Убрать из «Слоёв данных»",
@@ -5333,5 +5332,21 @@
   "No matches": "Ничего не найдено",
   "Filter places": "Фильтр мест",
   "Search runs and areas": "Поиск запусков и областей",
-  "No matching runs": "Нет подходящих запусков"
+  "No matching runs": "Нет подходящих запусков",
+  "Select": "Выбрать",
+  "Select all": "Выбрать все",
+  "Delete": "Удалить",
+  "{count} selected": {
+    "one": "Выбран {count}",
+    "few": "Выбрано {count}",
+    "many": "Выбрано {count}",
+    "other": "Выбрано {count}"
+  },
+  "Delete {count} selected?": {
+    "one": "Удалить {count} выбранный?",
+    "few": "Удалить {count} выбранных?",
+    "many": "Удалить {count} выбранных?",
+    "other": "Удалить {count} выбранных?"
+  },
+  "Select {name}": "Выбрать {name}"
 }

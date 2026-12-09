@@ -3572,7 +3572,6 @@
   "Remove {title} from this app's saved keys": "从本应用已保存的密钥中移除 {title}",
   "REMOVE ALL": "全部移除",
   "Remove all": "全部移除",
-  "Remove all drawn shapes?": "移除所有绘制的图形？",
   "Remove attachment": "移除附件",
   "Remove every added entry from Data Layers": "从数据图层中移除所有已添加条目",
   "Remove from Data Layers": "从数据图层中移除",
@@ -4985,5 +4984,15 @@
   "No matches": "无匹配项",
   "Filter places": "筛选地点",
   "Search runs and areas": "搜索运行记录和区域",
-  "No matching runs": "没有匹配的运行记录"
+  "No matching runs": "没有匹配的运行记录",
+  "Select": "选择",
+  "Select all": "全选",
+  "Delete": "删除",
+  "{count} selected": {
+    "other": "已选择 {count} 项"
+  },
+  "Delete {count} selected?": {
+    "other": "删除所选的 {count} 项?"
+  },
+  "Select {name}": "选择 {name}"
 }

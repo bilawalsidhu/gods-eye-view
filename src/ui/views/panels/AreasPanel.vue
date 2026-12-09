@@ -1,7 +1,8 @@
 <script setup>
 // Context ▸ Areas: every place the person drew or brought in. A header with
 // search, New area (+, draws a rectangle and opens it) and Import (upload);
-// Draw's settings while Draw is on; how many there are and the sort; then
+// Draw's settings while Draw is on; how many there are, the sort and Select
+// (tickboxes to delete one, several or all); then
 // one group for the drawn shapes and one per imported file, each folded or
 // open (a group over 20 opens folded), ten rows to a page. A row opens the
 // area's page (areas.openId). The model is areaList.js.
@@ -11,6 +12,7 @@ import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaGroups } from '../../areaList.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
@@ -129,18 +131,64 @@ function fromMenu(action, group) {
   display.act(action, group.id);
 }
 
-// Remove all, from the Drawn group's menu, asks once: Draw has no undo.
+// Select: a tickbox on every drawn shape and on every file (a file's
+// features go with it), Select all, and Delete, which asks once: Draw has
+// no undo. What is ticked and then goes elsewhere leaves the count.
+const selecting = ref(false);
+const tickedShapes = ref(new Set());
+const tickedFiles = ref(new Set());
 const confirming = ref(false);
-function askRemoveAll() {
+const selectedShapes = computed(() => {
+  const live = new Set((draw.value?.marks ?? []).map((mark) => `drawn:${mark.id}`));
+  return [...tickedShapes.value].filter((id) => live.has(id));
+});
+const selectedFiles = computed(() => {
+  const live = new Set((geoImport.value?.files ?? []).map((file) => file.id));
+  return [...tickedFiles.value].filter((id) => live.has(id));
+});
+const selectedCount = computed(() => selectedShapes.value.length + selectedFiles.value.length);
+// The question is about what it was asked about: a change asks again.
+watch(selectedCount, () => (confirming.value = false));
+function startSelecting() {
   menuFor.value = null;
-  confirming.value = true;
+  stopSelecting();
+  selecting.value = true;
 }
-function removeAll() {
+function stopSelecting() {
+  selecting.value = false;
   confirming.value = false;
-  for (const mark of draw.value?.marks ?? []) display.act('removeDrawMark', mark.id);
+  tickedShapes.value = new Set();
+  tickedFiles.value = new Set();
 }
-// The question is about the shapes it was asked about: a new or removed one asks again.
-watch(() => draw.value?.marks?.length ?? 0, () => (confirming.value = false));
+function setTick(kind, id, on) {
+  const set = kind === 'file' ? tickedFiles : tickedShapes;
+  const next = new Set(set.value);
+  if (on) next.add(id);
+  else next.delete(id);
+  set.value = next;
+}
+// While searching, only the shapes that match; a file goes whole, so never.
+function selectAll() {
+  const searching = Boolean(query.value.trim());
+  const shapes = new Set();
+  const files = new Set();
+  for (const group of model.value.groups) {
+    if (group.id === 'drawn') for (const row of group.rows) shapes.add(row.id);
+    else if (!searching) files.add(group.id);
+  }
+  tickedShapes.value = shapes;
+  tickedFiles.value = files;
+}
+function deleteSelected() {
+  const shapes = selectedShapes.value;
+  const files = selectedFiles.value;
+  stopSelecting();
+  for (const id of shapes) display.act('removeDrawMark', id.slice('drawn:'.length));
+  for (const id of files) display.act('removeGeoImport', id);
+}
+const selectedText = computed(() =>
+  tn(selectedCount.value, '{count} selected', '{count} selected', { count: formatNumber(selectedCount.value) }),
+)
 
 async function newArea() {
   let markId = null;
@@ -177,12 +225,27 @@ function pick() {
       <DrawSettings v-if="drawing" />
       <p v-if="empty" class="areas-panel__empty" data-areas-empty>{{ t('Draw an area or import a file') }}</p>
       <template v-else>
-        <div class="areas-panel__summary">
+        <div v-if="selecting" class="areas-panel__summary areas-panel__selecting" data-areas-selecting>
+          <span class="areas-panel__selected">{{ selectedText }}</span>
+          <template v-if="!confirming">
+            <UiButton variant="action" data-areas-select-all @click="selectAll">{{ t('Select all') }}</UiButton>
+            <UiButton variant="action" tone="danger" data-areas-delete :disabled="selectedCount === 0" @click="confirming = true">{{ t('Delete') }}</UiButton>
+            <UiButton variant="action" data-areas-select-done @click="stopSelecting">{{ t('Cancel') }}</UiButton>
+          </template>
+        </div>
+        <div v-else class="areas-panel__summary">
           <span data-areas-summary>{{ summary }}</span>
           <UiSelect :model-value="sort" class="areas-panel__sort" :aria-label="t('Sort areas')" :options="sortOptions" @update:model-value="(value) => (sort = value)" />
+          <UiButton variant="action" data-areas-action="select" @click="startSelecting">{{ t('Select') }}</UiButton>
+        </div>
+        <div v-if="selecting && confirming" class="areas-panel__confirm" role="alertdialog" :aria-label="t('Delete')">
+          <span class="areas-group__ask" data-areas-ask>{{ tn(selectedCount, 'Delete {count} selected?', 'Delete {count} selected?', { count: formatNumber(selectedCount) }) }}</span>
+          <UiButton variant="action" tone="danger" data-areas-confirm-delete @click="deleteSelected">{{ t('Delete') }}</UiButton>
+          <UiButton variant="action" data-areas-cancel-delete @click="confirming = false">{{ t('Cancel') }}</UiButton>
         </div>
         <section v-for="group in model.groups" :key="group.id" class="areas-group" :data-area-group="group.id" :class="{ 'areas-group--hidden': !groupVisible(group) }">
           <div class="areas-group__head">
+            <UiCheckbox v-if="selecting && group.id !== 'drawn'" class="areas-tick" :model-value="tickedFiles.has(group.id)" :input-attrs="{ 'data-area-tick-file': group.id, 'aria-label': t('Select {name}', { name: group.title }) }" @update:model-value="(on) => setTick('file', group.id, on)" />
             <UiButton class="areas-group__fold" data-area-fold :aria-expanded="String(isOpen(group))" :label="isOpen(group) ? t('Fold {name}', { name: group.title }) : t('Open {name}', { name: group.title })" @click="areas.toggleGroup(group.id, group.foldedByDefault)">
               <UiIcon name="chevron_right" :size="null" />
               <span v-if="group.color" class="areas-group__swatch" :style="{ background: swatch(group.color) }" aria-hidden="true"></span>
@@ -191,23 +254,16 @@ function pick() {
               <span class="areas-group__count">{{ countText(group) }}</span>
             </UiButton>
             <UiButton class="areas-group__action" data-area-visibility :pressed="groupVisible(group)" :label="groupVisible(group) ? t('Hide {name}', { name: group.title }) : t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)"><UiIcon :name="groupVisible(group) ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
-            <UiButton class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
+            <UiButton v-if="group.id !== 'drawn'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
           </div>
-          <div v-if="menuFor === group.id && group.id === 'drawn'" class="areas-group__menu">
-            <UiButton variant="action" size="compact" data-area-menu="remove-all" @click="askRemoveAll"><UiIcon name="delete" :size="null" />{{ t('Remove all') }}</UiButton>
-          </div>
-          <div v-else-if="menuFor === group.id" class="areas-group__menu">
-            <UiButton variant="action" size="compact" data-area-menu="zoom" @click="fromMenu('flyToGeoImport', group)"><UiIcon name="my_location" :size="null" />{{ t('Zoom to all') }}</UiButton>
-            <UiButton variant="action" size="compact" data-area-menu="remove" @click="fromMenu('removeGeoImport', group)"><UiIcon name="close" :size="null" />{{ t('Remove file') }}</UiButton>
-          </div>
-          <div v-if="group.id === 'drawn' && confirming" class="areas-group__menu areas-group__confirm" role="alertdialog" :aria-label="t('Remove all')">
-            <span class="areas-group__ask" data-drawn-ask>{{ t('Remove all drawn shapes?') }}</span>
-            <UiButton variant="action" size="compact" tone="danger" data-drawn-remove-all @click="removeAll">{{ t('Remove all') }}</UiButton>
-            <UiButton variant="action" size="compact" data-drawn-cancel @click="confirming = false">{{ t('Cancel') }}</UiButton>
+          <div v-if="menuFor === group.id" class="areas-group__menu">
+            <UiButton variant="action" data-area-menu="zoom" @click="fromMenu('flyToGeoImport', group)"><UiIcon name="my_location" :size="null" />{{ t('Zoom to all') }}</UiButton>
+            <UiButton variant="action" data-area-menu="remove" @click="fromMenu('removeGeoImport', group)"><UiIcon name="close" :size="null" />{{ t('Remove file') }}</UiButton>
           </div>
           <template v-if="isOpen(group)">
             <ul v-if="group.rows.length" class="areas-group__rows view-context__block-rows">
-              <li v-for="row in pageRows(group)" :key="row.id" :class="{ 'areas-row--hidden': row.hidden }">
+              <li v-for="row in pageRows(group)" :key="row.id" class="areas-rows__item" :class="{ 'areas-row--hidden': row.hidden }">
+                <UiCheckbox v-if="selecting && group.id === 'drawn'" class="areas-tick" :model-value="tickedShapes.has(row.id)" :input-attrs="{ 'data-area-tick': row.id, 'aria-label': t('Select {name}', { name: row.name }) }" @update:model-value="(on) => setTick('shape', row.id, on)" />
                 <UiButton class="areas-row" :data-area-id="row.id" @click="areas.openArea(row.id)">
                   <span class="areas-row__swatch" :style="{ background: swatch(row.color) }" aria-hidden="true"></span>
                   <UiIcon class="areas-row__kind" :name="row.icon" :size="null" />

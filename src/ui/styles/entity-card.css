@@ -1635,6 +1635,36 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+/* Context's own search fields (Areas, Runs, Setup's places): a dark frame
+   as Runs on's, the text as Context's search field, its glyph 17px. */
+:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter) {
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 6px;
+  color: rgba(199, 214, 222, 0.65);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+}
+:is(
+  .areas-panel__search,
+  .workflow-runs__search,
+  .run-setup__place-filter
+):focus-within {
+  border-color: rgba(54, 220, 255, 0.7);
+}
+:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter)
+  .material-symbols-outlined {
+  font-size: 17px;
+}
+:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter)
+  .ui-search-field__input {
+  flex: 1;
+  color: var(--text-primary, #e8eaed);
+  font: inherit;
+  font-size: 0.74rem;
+  outline: 0;
+}
 /* Areas' own buttons are the kit's ghost (no style of its own): plain
    glyphs and rows that light on hover, as a Nearby list's rows do. */
 .areas-group__fold,
@@ -1658,6 +1688,11 @@
 .area-page__run:focus-visible {
   background: rgba(255, 255, 255, 0.06);
 }
+/* One glyph size in every 30px button, as Setup's shapes. */
+:is(.areas-panel__icon-button, .areas-group__action, .areas-group__fold)
+  .material-symbols-outlined {
+  font-size: 1.05rem;
+}
 .areas-panel__icon-button,
 .areas-group__action {
   display: inline-flex;
@@ -1673,20 +1708,65 @@
   margin: 0;
   color: rgba(225, 236, 242, 0.72);
 }
+/* How many, the sort and Select, as a section label: 9px mono capitals;
+   while selecting, the count, Select all, Delete and Done. */
 .areas-panel__summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   color: rgba(225, 236, 242, 0.72);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.areas-panel__summary > [data-areas-summary] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Selecting: the count on its line, then Select all, Delete and Cancel
+   sharing the width; Delete's question the same way. */
+.areas-panel__selecting {
+  flex-wrap: wrap;
+}
+.areas-panel__summary > .areas-panel__selected,
+.areas-panel__confirm > .areas-group__ask {
+  flex: 1 1 100%;
+}
+:is(.areas-panel__selecting, .areas-panel__confirm) > .ui-button--action {
+  flex: 1 1 0;
+  justify-content: center;
+}
+.areas-panel__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.areas-rows__item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.areas-tick {
+  flex: none;
+  justify-content: center;
+  width: 1.4rem;
+  min-height: 1.4rem;
+}
+.areas-tick .ui-checkbox__input {
+  accent-color: #36dcff;
 }
 .areas-panel__sort {
   flex: none;
   max-width: 9rem;
+  min-height: 24px;
   padding: 2px 4px;
   color: var(--text-primary);
   font: inherit;
-  font-size: 0.66rem;
+  font-size: 9.5px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 6px;
@@ -1710,7 +1790,7 @@
   min-width: 0;
   gap: 6px;
   justify-content: flex-start;
-  font-family: var(--font-mono);
+  font-size: 0.68rem;
   font-weight: 600;
 }
 .areas-group__fold > .ui-icon:first-child {
@@ -1741,6 +1821,8 @@
 .areas-group__count {
   margin-left: auto;
   color: rgba(225, 236, 242, 0.72);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
   font-weight: 400;
 }
 .areas-group--hidden .areas-group__rows {
@@ -1753,9 +1835,8 @@
   padding-left: 1.4rem;
 }
 .areas-group__ask {
-  flex: 1 1 100%;
   color: var(--text-primary);
-  font-size: 0.66rem;
+  font-size: 0.68rem;
 }
 .areas-group__rows {
   margin: 0;
@@ -1767,6 +1848,7 @@
   align-items: center;
   gap: 6px;
   width: 100%;
+  font-size: 0.68rem;
   text-align: start;
 }
 .areas-row__text {
@@ -1802,12 +1884,20 @@
   .areas-row {
     min-height: 44px;
   }
+  .areas-tick {
+    width: 44px;
+    min-height: 44px;
+  }
 }
 body.mobile-shell :is(.areas-panel__icon-button, .areas-group__action) {
   width: 44px;
   height: 44px;
 }
 body.mobile-shell :is(.areas-group__fold, .areas-row) {
+  min-height: 44px;
+}
+body.mobile-shell .areas-tick {
+  width: 44px;
   min-height: 44px;
 }
 
@@ -1886,10 +1976,10 @@ body.mobile-shell :is(.areas-group__fold, .areas-row) {
   font-size: 0.7rem;
 }
 
-/* Run again, Edit, Hide, Remove, Clear all and Setup's buttons as a
-   Context card's Fly to and Pin: the shared tool tokens, 30px tall. A
+/* Run again, Edit, Hide, Remove, Clear all, Setup's and Areas' buttons as
+   a Context card's Fly to and Pin: the shared tool tokens, 30px tall. A
    row's own Fly to, Path, Image and Open keep the kit's compact size. */
-:is(.run-detail, .workflow-runs__tools, .run-setup)
+:is(.run-detail, .workflow-runs__tools, .run-setup, .areas-panel)
   .ui-button--action:not(.ui-button--compact) {
   min-height: 1.9rem;
   padding: 0 0.6rem;

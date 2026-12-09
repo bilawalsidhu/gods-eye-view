@@ -932,8 +932,10 @@ shapes drawn by hand and every feature of each imported file. The tab
 has a search, "+" (draws a rectangle and opens it) and an upload pictogram
 (Import's picker); while Draw is on, Draw's settings show here. Groups:
 Drawn first, then one per file in import order, each with its show/hide and
-a menu (a file: Zoom to all, Remove file; Drawn: Remove all, which asks
-first). A group of more than 20 opens folded; rows page by ten and sort by
+a file's menu (Zoom to all, Remove file). Select puts a tickbox on every
+drawn shape and every file (a file's features go with it), with Select all
+(while searching, only the shapes that match) and Delete, which asks once.
+A group of more than 20 opens folded; rows page by ten and sort by
 last used, name or size; the search opens the groups it matches. Area ids
 are `drawn:<markId>` and `import:<importId>:<index>`; a run's scope names
 its area (`areaId`). A row opens the area's page (`AreaPage.vue`): "‹ All

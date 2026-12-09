@@ -3782,7 +3782,6 @@
   "Remove {title} from this app's saved keys": "Rimuovi {title} dalle chiavi salvate di questa app",
   "REMOVE ALL": "RIMUOVI TUTTO",
   "Remove all": "Rimuovi tutto",
-  "Remove all drawn shapes?": "Rimuovere tutte le forme disegnate?",
   "Remove attachment": "Rimuovi l'allegato",
   "Remove every added entry from Data Layers": "Rimuovi da Livelli dati tutte le voci aggiunte",
   "Remove from Data Layers": "Rimuovi da Livelli dati",
@@ -5217,5 +5216,19 @@
   "No matches": "Nessun risultato",
   "Filter places": "Filtra luoghi",
   "Search runs and areas": "Cerca esecuzioni e aree",
-  "No matching runs": "Nessuna esecuzione corrispondente"
+  "No matching runs": "Nessuna esecuzione corrispondente",
+  "Select": "Seleziona",
+  "Select all": "Seleziona tutto",
+  "Delete": "Elimina",
+  "{count} selected": {
+    "one": "{count} selezionato",
+    "other": "{count} selezionati",
+    "many": "{count} selezionati"
+  },
+  "Delete {count} selected?": {
+    "one": "Eliminare {count} elemento selezionato?",
+    "other": "Eliminare {count} elementi selezionati?",
+    "many": "Eliminare {count} elementi selezionati?"
+  },
+  "Select {name}": "Seleziona {name}"
 }

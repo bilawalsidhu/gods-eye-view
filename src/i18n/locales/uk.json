@@ -3887,7 +3887,6 @@
   "Remove {title} from this app's saved keys": "Видалити {title} зі збережених ключів застосунку",
   "REMOVE ALL": "ВИДАЛИТИ ВСЕ",
   "Remove all": "Видалити все",
-  "Remove all drawn shapes?": "Видалити всі намальовані фігури?",
   "Remove attachment": "Видалити вкладення",
   "Remove every added entry from Data Layers": "Видалити всі додані записи з «Шарів даних»",
   "Remove from Data Layers": "Видалити з «Шарів даних»",
@@ -5333,5 +5332,21 @@
   "No matches": "Нічого не знайдено",
   "Filter places": "Фільтр місць",
   "Search runs and areas": "Пошук запусків і областей",
-  "No matching runs": "Немає відповідних запусків"
+  "No matching runs": "Немає відповідних запусків",
+  "Select": "Вибрати",
+  "Select all": "Вибрати все",
+  "Delete": "Видалити",
+  "{count} selected": {
+    "one": "Вибрано {count}",
+    "few": "Вибрано {count}",
+    "many": "Вибрано {count}",
+    "other": "Вибрано {count}"
+  },
+  "Delete {count} selected?": {
+    "one": "Видалити {count} вибраний?",
+    "few": "Видалити {count} вибрані?",
+    "many": "Видалити {count} вибраних?",
+    "other": "Видалити {count} вибраних?"
+  },
+  "Select {name}": "Вибрати {name}"
 }

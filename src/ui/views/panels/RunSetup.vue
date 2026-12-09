@@ -6,7 +6,7 @@
 // the options are. A run takes the place's state as it is when Run is
 // pressed. An Edit's Setup says what it edits; Update this run changes that
 // run, and Back to the results and Cancel leave it as it was.
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t, translateKnown } from '../../../i18n/index.js';
 import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
@@ -68,7 +68,8 @@ async function drawArea(shape) {
   await store.drawNewArea(shape);
 }
 // New area's colour: a circle at the end of the shapes opens Draw's five
-// colours in a line; a click on one picks it and closes the line.
+// colours floating over the row, as a reaction picker does; a click on one
+// picks it and closes them.
 const pickingColor = ref(false);
 const colorCircle = ref(null);
 async function closeColors() {
@@ -76,7 +77,19 @@ async function closeColors() {
   await nextTick();
   colorCircle.value?.$el?.focus?.();
 }
-// Escape in the open line closes it, not Setup.
+// A press anywhere but the picker or its circle closes it, picking nothing.
+function closeColorsOutside(event) {
+  if (!pickingColor.value) return;
+  const target = event.target;
+  if (target?.closest?.('.run-setup__colors') || colorCircle.value?.$el?.contains?.(target)) return;
+  pickingColor.value = false;
+}
+watch(pickingColor, (open) => {
+  if (open) document.addEventListener('pointerdown', closeColorsOutside, true);
+  else document.removeEventListener('pointerdown', closeColorsOutside, true);
+});
+onBeforeUnmount(() => document.removeEventListener('pointerdown', closeColorsOutside, true));
+// Escape in the open picker closes it, not Setup.
 function onColorsKey(event) {
   if (event.key !== 'Escape' || !pickingColor.value) return;
   event.preventDefault();
@@ -193,8 +206,8 @@ function run() {
           <div class="run-setup__new-area-shapes">
             <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
             <UiButton ref="colorCircle" class="run-setup__color" data-new-area-color :data-color="store.newAreaColor" :style="{ background: DRAW_COLOR_CSS[store.newAreaColor] }" :label="t('Colour of the new area')" :aria-expanded="String(pickingColor)" :aria-controls="`run-setup-colors-${def.workflowId}`" @click="pickingColor = !pickingColor" />
+            <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
           </div>
-          <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
         </div>
         <p v-if="chosen?.detail" class="run-setup__place-detail">{{ chosen.detail }}</p>
         <p v-if="!scopeOptions.length" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
@@ -212,7 +225,7 @@ function run() {
             <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
             <UiSelect v-else-if="control.kind === 'select'" v-model="values[control.param]" :options="choicesOf(control)" />
             <input v-else-if="control.kind === 'date'" v-model="values[control.param]" type="date" />
-            <input v-else v-model="values[control.param]" type="text" spellcheck="false" />
+            <input v-else v-model="values[control.param]" type="text" spellcheck="false" :placeholder="control.placeholder" />
           </label>
         </template>
         <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>

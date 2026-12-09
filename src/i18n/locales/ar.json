@@ -4097,7 +4097,6 @@
   "Remove {title} from this app's saved keys": "إزالة {title} من مفاتيح هذا التطبيق المحفوظة",
   "REMOVE ALL": "إزالة الكل",
   "Remove all": "إزالة الكل",
-  "Remove all drawn shapes?": "إزالة كل الأشكال المرسومة؟",
   "Remove attachment": "إزالة المرفق",
   "Remove every added entry from Data Layers": "إزالة كل الإدخالات المُضافة من طبقات البيانات",
   "Remove from Data Layers": "إزالة من طبقات البيانات",
@@ -5565,5 +5564,25 @@
   "No matches": "لا نتائج",
   "Filter places": "تصفية الأماكن",
   "Search runs and areas": "البحث في التشغيلات والمناطق",
-  "No matching runs": "لا توجد تشغيلات مطابقة"
+  "No matching runs": "لا توجد تشغيلات مطابقة",
+  "Select": "تحديد",
+  "Select all": "تحديد الكل",
+  "Delete": "حذف",
+  "{count} selected": {
+    "zero": "{count} محدد",
+    "one": "{count} محدد",
+    "two": "{count} محددان",
+    "few": "{count} محددة",
+    "many": "{count} محددًا",
+    "other": "{count} محدد"
+  },
+  "Delete {count} selected?": {
+    "zero": "حذف {count} محدد؟",
+    "one": "حذف {count} محدد؟",
+    "two": "حذف {count} محددين؟",
+    "few": "حذف {count} محددة؟",
+    "many": "حذف {count} محددًا؟",
+    "other": "حذف {count} محدد؟"
+  },
+  "Select {name}": "تحديد {name}"
 }

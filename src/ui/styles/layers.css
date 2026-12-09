@@ -857,14 +857,16 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   text-transform: uppercase;
 }
 .run-setup__new-area-shapes {
+  position: relative;
   display: flex;
   flex-wrap: nowrap;
+  align-items: center;
   gap: 6px;
 }
-/* Draw's pictograms, one row: each a square, named by its tooltip. */
+/* Draw's pictograms, one row across the card, each named by its tooltip. */
 .run-setup .run-setup__new-area-shapes .ui-button--action {
-  flex: 0 0 auto;
-  width: 1.9rem;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 1.9rem;
   padding: 0;
   justify-content: center;
@@ -873,7 +875,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-size: 1.05rem;
 }
 /* New area's colour: a circle after the shapes; open, Draw's five colours
-   in a line under the row. */
+   float above it, over the card, as a reaction picker does. */
 .run-setup .run-setup__color {
   flex: 0 0 auto;
   align-self: center;
@@ -893,7 +895,10 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   outline-offset: 2px;
 }
 .run-setup__colors {
-  align-self: flex-start;
+  position: absolute;
+  right: -4px;
+  bottom: calc(100% + 6px);
+  z-index: 3;
   gap: 10px;
   padding: 8px 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -936,7 +941,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__place-detail,
 .run-setup__hint {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.7rem;
   color: var(--text-secondary);
 }
 .run-setup__place-detail {
@@ -953,7 +958,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   flex-direction: column;
   gap: 8px;
   padding: 4px 0 8px;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   color: var(--text-secondary);
 }
 .run-setup__field {
@@ -963,12 +968,34 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__field > span {
   flex: 0 1 50%;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
 }
 /* Chips, segmented and slider options: the Data Layers rows' controls, set
    flush with the card's other fields. */
-.run-setup__options {
+.run-setup .run-setup__options {
   padding-left: 0;
   margin-top: 0;
+}
+/* Their text at Context's scale too: labels as Runs on, each option's word
+   as Context's actions, the slider's marks as its labels. */
+.run-setup :is(.data-toggle-segmented-label, .data-toggle-slider-head) {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.run-setup .data-toggle-controls .data-toggle-segmented {
+  max-width: none;
+}
+.run-setup .data-toggle-controls .data-toggle-segment {
+  min-height: 24px;
+  font-size: 9.5px;
+}
+.run-setup .data-toggle-slider-ticks {
+  font-size: 9px;
 }
 .workflow-scope__select,
 .run-setup__field :is(select, input:not([type='checkbox'], [type='range'])) {

@@ -3572,7 +3572,6 @@
   "Remove {title} from this app's saved keys": "{title}をこのアプリの保存済みキーから削除",
   "REMOVE ALL": "すべて削除",
   "Remove all": "すべて削除",
-  "Remove all drawn shapes?": "描いた図形をすべて削除しますか？",
   "Remove attachment": "添付を削除",
   "Remove every added entry from Data Layers": "追加したすべての項目をデータレイヤーから削除",
   "Remove from Data Layers": "データレイヤーから削除",
@@ -4985,5 +4984,15 @@
   "No matches": "一致なし",
   "Filter places": "場所を絞り込む",
   "Search runs and areas": "実行とエリアを検索",
-  "No matching runs": "一致する実行はありません"
+  "No matching runs": "一致する実行はありません",
+  "Select": "選択",
+  "Select all": "すべて選択",
+  "Delete": "削除",
+  "{count} selected": {
+    "other": "{count} 件選択中"
+  },
+  "Delete {count} selected?": {
+    "other": "選択した {count} 件を削除しますか?"
+  },
+  "Select {name}": "{name} を選択"
 }
