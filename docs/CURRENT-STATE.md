@@ -1016,13 +1016,14 @@ Landsat 8 or 9, or NOAA-21 also has an Image button: it turns Recent Imagery
 on over the place, filtered to that satellite, with that day pinned
 (`showPassImagery` in `src/ui/imageryHere.js`), and shows it in Inspect over
 the card) and Next satellite pass (`next_satellite_pass`: the next pass
-over the place of a satellite by name or NORAD number, the ISS by default; a
-name several satellites share, such as Sentinel-2, a constellation, or an
-emptied name with one of the Satellites layer's categories gives the first
-to rise; a name given with a category finds only the satellites the layer
-puts in it, so the stations group's CubeSats are no stations; the run lists
-every pass of those satellites in the window, the first 24, with a pass
-under way at its true rise, and shows them in
+over the place of a satellite by name or NORAD number, the ISS when no name
+is typed and no category picked (Setup's name box starts empty, with a grey
+ISS); a name several satellites share, such as Sentinel-2, a constellation,
+or an empty name with one of the Satellites layer's categories gives the
+first to rise; a name given with a category finds only the satellites the
+layer puts in it, so the stations group's CubeSats are no stations; the run
+lists every pass of those satellites in the window, the first 24, with a
+pass under way at its true rise, and shows them in
 `src/ui/views/panels/RunPassList.vue`: a card for the next or picked pass
 with Path and Open, a bar for the window and the passes by day). A typed
 place or the view gets a pin for the observer, named for
