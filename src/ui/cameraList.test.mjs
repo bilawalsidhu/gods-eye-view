@@ -135,11 +135,12 @@ function fixture(t, cameras = CAMERAS) {
   };
   const pinia = createPinia();
   const host = document.body.appendChild(document.createElement('div'));
-  const list = reactive({ shown: true, hasMatches: false });
+  const list = reactive({ shown: true, hasMatches: false, near: null });
   const app = createApp({
     render() {
       return h(CameraList, {
         shown: list.shown,
+        near: list.near,
         onHasMatches: (matches) => (list.hasMatches = matches),
         selected: useEntityCardStore(pinia).card?.identity?.id ?? null,
       });
@@ -188,6 +189,31 @@ function fixture(t, cameras = CAMERAS) {
     chrome.publish(owner, 'global-context-panel', { collapsed });
   return { store, cctv, layer, pinia, changeLayers, names, list, setCollapsed };
 }
+
+test('an explicit camera scope lists only catalog rows within the place radius', async (t) => {
+  const { list, names, store } = fixture(t, [
+    {
+      id: 'near',
+      name: 'Near the place',
+      city: 'Austin',
+      lat: 30.25,
+      lon: -97.75,
+    },
+    {
+      id: 'far',
+      name: 'Near the map',
+      city: 'Seattle',
+      lat: 47.6,
+      lon: -122.3,
+    },
+  ]);
+  const initial = store.view.center;
+  list.near = { name: 'Austin', lat: 30.25, lon: -97.75 };
+  await nextTick();
+  await nextTick();
+  assert.deepEqual(names(), ['Near the place']);
+  assert.deepEqual(store.view.center, initial);
+});
 
 async function indexReady() {
   await nextTick();

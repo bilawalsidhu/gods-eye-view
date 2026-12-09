@@ -243,48 +243,68 @@ const _records = new Map();
  */
 class Position {
   constructor() {
-    this.x = 0.0;
-    this.y = 0.0;
-    this.z = 0.0;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.z = 0.5;
+    this.x = 0;
+    this.y = 0;
+    this.z = 0;
   }
 }
 
 class ScreenPoint {
   constructor() {
-    this.x = 0.0;
-    this.y = 0.0;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.x = 0;
+    this.y = 0;
   }
 }
 
 class PlacementInput {
   constructor() {
-    this.anchorX = 0.0;
-    this.anchorY = 0.0;
-    this.width = 0.0;
-    this.height = 0.0;
+    this.anchorX = 0.5;
+    this.anchorY = 0.5;
+    this.width = 0.5;
+    this.height = 0.5;
     this.viewportWidth = 0;
     this.viewportHeight = 0;
-    this.gap = 12.0;
-    this.gapX = 12.0;
-    this.gapY = 12.0;
+    this.gap = 12.5;
+    this.gapX = 12.5;
+    this.gapY = 12.5;
     this.preferred = 'auto';
-    this.leaderOffset = 0.0;
-    this.leaderOffsetX = 0.0;
-    this.leaderOffsetY = 0.0;
+    this.leaderOffset = 0.5;
+    this.leaderOffsetX = 0.5;
+    this.leaderOffsetY = 0.5;
     this.verticalOnly = false;
-    this.continuous = false;
     this.viewportMargin = 4;
+    this.anchorX = 0;
+    this.anchorY = 0;
+    this.width = 0;
+    this.height = 0;
+    this.gap = 12;
+    this.gapX = 12;
+    this.gapY = 12;
+    this.leaderOffset = 0;
+    this.leaderOffsetX = 0;
+    this.leaderOffsetY = 0;
   }
 }
 
 class PaintRect {
   constructor() {
-    this.anchorX = 0.0;
-    this.anchorY = 0.0;
+    this.anchorX = 0.5;
+    this.anchorY = 0.5;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.w = 0.5;
+    this.h = 0.5;
+    this.anchorX = 0;
+    this.anchorY = 0;
     this.x = 0;
     this.y = 0;
-    this.w = 0.0;
-    this.h = 0.0;
+    this.w = 0;
+    this.h = 0;
     this.sourceId = '';
     this.entryId = '';
     this.entry = null;
@@ -2349,22 +2369,29 @@ function getProjectionRecord(entry) {
       layerId: entry.source,
       sourceId: entry.id,
       priority: entry.priority,
-      centerDistance: 0.0,
-      keyholeAlpha: 1.0,
+      centerDistance: 0.5,
+      keyholeAlpha: 1.5,
       placements: record.placements,
-      screenX: 0.0,
-      screenY: 0.0,
+      screenX: 0.5,
+      screenY: 0.5,
       frameStamp: 0,
       paintLane: -1,
       ignoreObstacles: entry.yieldToCards === false,
-      minAnchorSeparationPx: 0.0,
+      minAnchorSeparationPx: 0.5,
       stateless: entry.stateless === true,
       // Declared up front so the arbiter's per-solve scalar caches land in
       // stable double fields instead of transitioning the shape every frame.
-      _anchorX: 0.0,
-      _anchorY: 0.0,
+      _anchorX: 0.5,
+      _anchorY: 0.5,
       _record: record,
     };
+    record.candidate.centerDistance = 0;
+    record.candidate.keyholeAlpha = 1;
+    record.candidate.screenX = 0;
+    record.candidate.screenY = 0;
+    record.candidate.minAnchorSeparationPx = 0;
+    record.candidate._anchorX = 0;
+    record.candidate._anchorY = 0;
     _records.set(record.key, record);
   }
   record.entry = entry;
@@ -2723,7 +2750,6 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
     input.leaderOffsetX = entry.leaderOffsetPx;
     input.leaderOffsetY = entry.leaderOffsetPx;
   }
-  input.continuous = nativeCard;
   input.preferred = preferred;
   input.verticalOnly = entry.verticalOnly;
   input.viewportMargin = entry.viewportMargin;
