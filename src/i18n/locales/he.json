@@ -951,7 +951,7 @@
   "Arachnids": "עכבישנים",
   "ARCHIVED": "בארכיון",
   "Area {n}": "שטח {n}",
-  "Areas": "שטחים",
+  "Areas": "אזורים",
   "Area": "שטח",
   "Area around {place}": "האזור סביב {place}",
   "Area around landmark": "האזור סביב ציון הדרך",
@@ -5180,5 +5180,6 @@
   "Show days as": "תצוגת הימים",
   "Compare": "השוואה",
   "Drawn": "שורטטו",
-  "Feature {n}": "פריט {n}"
+  "Feature {n}": "פריט {n}",
+  "Areas · {n}": "אזורים · {n}"
 }

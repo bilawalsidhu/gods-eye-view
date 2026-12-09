@@ -1036,7 +1036,7 @@
   "Arachnids": "Паукообразные",
   "ARCHIVED": "В АРХИВЕ",
   "Area {n}": "Зона {n}",
-  "Areas": "Зоны",
+  "Areas": "Области",
   "Area": "Зона",
   "Area around {place}": "Окрестности: {place}",
   "Area around landmark": "Окрестности ориентира",
@@ -5294,5 +5294,6 @@
   "Show days as": "Показывать дни как",
   "Compare": "Сравнение",
   "Drawn": "Нарисованные",
-  "Feature {n}": "Объект {n}"
+  "Feature {n}": "Объект {n}",
+  "Areas · {n}": "Области · {n}"
 }

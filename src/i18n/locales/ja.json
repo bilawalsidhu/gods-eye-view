@@ -781,7 +781,7 @@
   "Arachnids": "クモガタ類",
   "ARCHIVED": "アーカイブ済み",
   "Area {n}": "範囲 {n}",
-  "Areas": "範囲",
+  "Areas": "エリア",
   "Area": "範囲",
   "Area around {place}": "{place}周辺のエリア",
   "Area around landmark": "ランドマーク周辺のエリア",
@@ -4952,5 +4952,6 @@
   "Show days as": "日付の表示形式",
   "Compare": "比較",
   "Drawn": "描いた図形",
-  "Feature {n}": "地物 {n}"
+  "Feature {n}": "地物 {n}",
+  "Areas · {n}": "エリア · {n}"
 }

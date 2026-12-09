@@ -781,7 +781,7 @@
   "Arachnids": "蛛形動物",
   "ARCHIVED": "已歸檔",
   "Area {n}": "面 {n}",
-  "Areas": "面",
+  "Areas": "區域",
   "Area": "面",
   "Area around {place}": "{place} 周邊區域",
   "Area around landmark": "地標周邊區域",
@@ -4952,5 +4952,6 @@
   "Show days as": "日期顯示方式",
   "Compare": "對比",
   "Drawn": "已繪製",
-  "Feature {n}": "要素 {n}"
+  "Feature {n}": "要素 {n}",
+  "Areas · {n}": "區域 · {n}"
 }

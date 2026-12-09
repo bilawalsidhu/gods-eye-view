@@ -866,7 +866,7 @@
   "Arachnids": "Spinnentiere",
   "ARCHIVED": "ARCHIVIERT",
   "Area {n}": "Fläche {n}",
-  "Areas": "Flächen",
+  "Areas": "Gebiete",
   "Area": "Fläche",
   "Area around {place}": "Gebiet um {place}",
   "Area around landmark": "Gebiet um einen Ort",
@@ -5066,5 +5066,6 @@
   "Show days as": "Tage anzeigen als",
   "Compare": "Vergleich",
   "Drawn": "Gezeichnet",
-  "Feature {n}": "Objekt {n}"
+  "Feature {n}": "Objekt {n}",
+  "Areas · {n}": "Gebiete · {n}"
 }
