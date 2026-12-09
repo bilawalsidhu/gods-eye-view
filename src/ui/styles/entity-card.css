@@ -1497,7 +1497,8 @@
 /* Keep list rows distinct from actions, filters and paging controls. */
 .nearby-lists .nearby-lists__layer li > button,
 .view-context__block-rows li > button,
-.workflow-runs .workflow-runs__open {
+.workflow-runs .workflow-runs__open,
+.workflow-runs .workflow-runs__area {
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -1520,6 +1521,8 @@
 .nearby-lists .nearby-lists__layer li > button:focus-visible,
 .workflow-runs .workflow-runs__open:hover,
 .workflow-runs .workflow-runs__open:focus-visible,
+.workflow-runs .workflow-runs__area:hover,
+.workflow-runs .workflow-runs__area:focus-visible,
 .view-context__block-rows li > button:hover,
 .view-context__block-rows li > button:focus-visible {
   background: rgba(255, 255, 255, 0.06);
@@ -2021,6 +2024,57 @@ body.mobile-shell :is(.areas-group__fold, .areas-row) {
 }
 body.mobile-shell .workflow-runs__tick {
   width: 44px;
+  min-height: 44px;
+}
+/* A run made on an area names it at the row's end, as a link in its
+   colour; the search's matching areas list above the runs. */
+.workflow-runs__search {
+  margin-top: 0.4rem;
+}
+.workflow-runs__areas {
+  margin-top: 0.45rem;
+}
+.workflow-runs__areas ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-runs__area-icon {
+  flex: none;
+  color: var(--area-color, #36dcff);
+}
+.run-place-link {
+  flex: none;
+  align-self: flex-end;
+  max-width: 9rem;
+  padding-block: 0.3rem;
+  padding-inline: 0.2rem 0.75rem;
+  overflow: hidden;
+  color: var(--area-color, #36dcff);
+  font: inherit;
+  font-size: 0.62rem;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-overflow: ellipsis;
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.run-place-link:hover,
+.run-place-link:focus-visible {
+  text-decoration-thickness: 2px;
+}
+.run-setup__place-filter {
+  margin-bottom: 0.35rem;
+}
+@media (pointer: coarse) {
+  .run-place-link,
+  .workflow-runs .workflow-runs__area {
+    min-height: 44px;
+  }
+}
+body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   min-height: 44px;
 }
 .workflow-runs__text {

@@ -20,6 +20,7 @@ import RailChips from '../../rail/RailChips.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import DrawSwatches from './DrawSwatches.vue';
 
@@ -35,8 +36,19 @@ const def = computed(() => workflows.value.find((item) => item.workflowId === se
 const values = computed(() => (def.value ? store.settingsOf(def.value) : {}));
 const chosen = computed(() => scopeOptions.value.find((option) => option.key === setupScopeKey.value) ?? scopeOptions.value[0] ?? null);
 const shapes = computed(() => store.newAreaShapes(def.value));
+// Over this many places, a filter above Runs on narrows them by name; the
+// place picked stays listed so the choice never goes blank.
+const PLACE_FILTER_AFTER = 10;
+const placeFilter = ref('');
+const filteringPlaces = computed(() => scopeOptions.value.length > PLACE_FILTER_AFTER);
+watch(setupWorkflowId, () => (placeFilter.value = ''));
+const listedPlaces = computed(() => {
+  const needle = filteringPlaces.value ? placeFilter.value.trim().toLowerCase() : '';
+  if (!needle) return scopeOptions.value;
+  return scopeOptions.value.filter((option) => option.key === setupScopeKey.value || String(option.label ?? '').toLowerCase().includes(needle));
+});
 const placeChoices = computed(() => [
-  ...scopeOptions.value.map((option) => ({
+  ...listedPlaces.value.map((option) => ({
     value: option.key,
     label: option.markId && option.markId === justDrawnMarkId.value ? t('{place} · just drawn', { place: option.label }) : option.label,
   })),
@@ -170,6 +182,7 @@ function run() {
     </div>
     <form v-else :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
       <div class="run-setup__fields">
+        <UiSearchField v-if="filteringPlaces" v-model="placeFilter" class="run-setup__place-filter" data-setup-place-filter :label="t('Filter places')" :placeholder="t('Filter places')" autocomplete="off" spellcheck="false" :clear-label="t('Clear search')" />
         <label v-if="scopeOptions.length" class="run-setup__field run-setup__field--place" data-param="scope">
           <span>{{ t('Runs on') }}</span>
           <UiSelect :model-value="setupScopeKey" class="workflow-scope__select" :options="placeChoices" @update:model-value="pickPlace" />

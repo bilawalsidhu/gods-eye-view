@@ -230,3 +230,30 @@ test('Cancel drawing puts Setup back on the place it had', async (t) => {
   assert.equal(Boolean($('[data-setup-drawing]')), false);
   assert.equal($('.workflow-scope__select').value, 'view');
 });
+
+test('Setup filters places once there are more than 10', async (t) => {
+  const { store, setPlaces } = mount(t);
+  // Keyed as workflows.js keys drawn places: the first 'drawn', then by mark.
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ ...drawnOption(`m${i}`, i === 7 ? 'Rotterdam port' : `Area ${i}`), key: i ? `drawn:m${i}` : 'drawn' }));
+  setPlaces([VIEW, ...twelve]);
+  store.publishScopes([VIEW, ...twelve]);
+  store.openSetup('dark_ships');
+  await nextTick();
+  const field = $('[data-setup-place-filter] input');
+  assert.ok(field, 'a filter above Runs on');
+  const choices = () => $$('[data-param="scope"] option').map((el) => text(el));
+  assert.ok(choices().length >= 13);
+  field.value = 'rotter';
+  field.dispatchEvent(new Event('input'));
+  await nextTick();
+  // The place picked stays listed, so the choice never goes blank.
+  assert.deepEqual(choices().filter((label) => !label.startsWith('+')), ['This view', 'Drawn: Rotterdam port']);
+
+  setPlaces([VIEW, ...twelve.slice(0, 9)]);
+  store.publishScopes([VIEW, ...twelve.slice(0, 9)]);
+  store.closeSetup();
+  await nextTick();
+  store.openSetup('dark_ships');
+  await nextTick();
+  assert.equal(Boolean($('[data-setup-place-filter]')), false, 'ten or fewer: no filter');
+});

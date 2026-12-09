@@ -109,7 +109,7 @@ export function areaRuns(areaId, runs = []) {
 }
 
 /** The area a run is on, or null. */
-function runAreaId(run) {
+export function runAreaId(run) {
   const scope = run?.resolvedInput?.scope;
   if (typeof scope?.areaId === 'string') return scope.areaId;
   if (typeof scope?.markId === 'string') return drawnId(scope.markId);
