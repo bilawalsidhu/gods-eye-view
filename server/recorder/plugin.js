@@ -387,6 +387,7 @@ export function recorderPlugin(env = process.env) {
       const staged = stageRestore({
         source: String(body.file),
         historyFile: file,
+        folder: backupFolder(body?.folder),
       });
       const next = openHistoryStore(staged.path, { createFolder: false });
       const old = await recorder.switchStore(next);

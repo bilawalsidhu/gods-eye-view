@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  rmSync,
   statSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -90,18 +91,41 @@ export function makeBackup({ store, folder, date = new Date() }) {
   if (existsSync(target))
     throw new Error('A backup with that time already exists');
   const expected = store.range().count;
-  store.copyTo(target);
-  const check = inspectHistory(target);
-  if (!check.ok || check.count < expected)
-    throw new Error('The backup came out incomplete and was not kept');
-  return { path: target, count: check.count, bytes: statSync(target).size };
+  try {
+    store.copyTo(target);
+    const check = inspectHistory(target);
+    if (!check.ok || check.count < expected)
+      throw new Error('The backup came out incomplete and was not kept');
+    return { path: target, count: check.count, bytes: statSync(target).size };
+  } catch (error) {
+    // A copy that failed or came out short must not stay in the list.
+    rmSync(target, { force: true });
+    throw error;
+  }
 }
 
 /**
  * Copies a backup beside the live history under a new name, ready to switch
- * to. Returns its path. The source must be a history database.
+ * to. Returns its path. The source must be a backup made by `makeBackup` and
+ * sit directly in `folder`, so a request cannot point recording at any other
+ * database on the machine.
  */
-export function stageRestore({ source, historyFile, date = new Date() }) {
+export function stageRestore({
+  source,
+  historyFile,
+  folder,
+  date = new Date(),
+}) {
+  const full = path.resolve(source);
+  const inside = path.relative(path.resolve(folder), full);
+  const outside =
+    !inside ||
+    path.isAbsolute(inside) ||
+    inside.split(path.sep)[0] === '..' ||
+    inside.includes(path.sep);
+  if (outside || !path.basename(full).startsWith(PREFIX) || !full.endsWith(EXT))
+    throw new TypeError('Choose a backup from the backups folder');
+  source = full;
   const check = inspectHistory(source);
   if (!check.ok) throw new TypeError(check.error);
   const target = path.join(
