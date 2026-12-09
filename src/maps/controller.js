@@ -357,13 +357,14 @@ export class MapSourceController {
     // had just loaded and load it again, the globe blank meanwhile. Terrain
     // that takes longer than HIDDEN_GLOBE_TERRAIN_WAIT_MS is not waited
     // for: the globe is shown on the terrain in place, and the late terrain
-    // installed under it, as under a globe already shown.
+    // installed under it whenever it arrives; the switch does not wait on it.
     let terrain = null;
+    let terrainLate = false;
     if (!this._engine.globeShown(this.viewer)) {
       terrain = this._installTerrain(source, gen);
       // Awaited below; a switch that ends here leaves no rejection unheard.
       terrain.catch(() => {});
-      await this._waitForTerrain(terrain);
+      terrainLate = !(await this._waitForTerrain(terrain));
       // A newer switch, or destroy(), may have come while this waited, or
       // in the turn between the terrain landing and this resuming.
       if (gen !== this._switchGen) return;
@@ -393,8 +394,26 @@ export class MapSourceController {
     this._engine.setGlobeShown(this.viewer, true);
     this._activeId = resolution.effectiveStackId;
     this._activeResolution = resolution;
-    terrain ??= this._installTerrain(source, gen);
-    if (!(await terrain) || gen !== this._switchGen) return;
+    if (terrainLate) {
+      // Not waited for: terrain that never answers must not keep the switch
+      // (and whoever awaits it, a map lease among them) unsettled. It
+      // installs itself only while this switch is the current one
+      // (`_installTerrain`), which destroy() ends too.
+      terrain.then(
+        (installed) => {
+          if (!installed || gen !== this._switchGen) return;
+          this._requestRender('map-stack');
+          if (this._terrainFallback) this._scheduleRetry();
+        },
+        (error) => {
+          if (gen === this._switchGen)
+            console.warn('[MapSourceController] late terrain failed:', error);
+        },
+      );
+    } else {
+      terrain ??= this._installTerrain(source, gen);
+      if (!(await terrain) || gen !== this._switchGen) return;
+    }
     if (resolution.fallbackFor || this._terrainFallback) this._scheduleRetry();
     return resolution;
   }
@@ -425,18 +444,23 @@ export class MapSourceController {
    * HIDDEN_GLOBE_TERRAIN_WAIT_MS have passed, or a newer switch or
    * destroy() ended the wait; never rejects.
    * @param {Promise<boolean>} terrain An `_installTerrain` call.
-   * @returns {Promise<void>}
+   * @returns {Promise<boolean>} True when `terrain` settled, false when the
+   *   wait ended before it did.
    */
   _waitForTerrain(terrain) {
     return new Promise((resolve) => {
-      const done = () => {
+      const done = (settled) => {
         clearTimeout(timer);
-        if (this._endTerrainWait === done) this._endTerrainWait = null;
-        resolve();
+        if (this._endTerrainWait === end) this._endTerrainWait = null;
+        resolve(settled);
       };
-      const timer = setTimeout(done, HIDDEN_GLOBE_TERRAIN_WAIT_MS);
-      this._endTerrainWait = done;
-      terrain.then(done, done);
+      const end = () => done(false);
+      const timer = setTimeout(end, HIDDEN_GLOBE_TERRAIN_WAIT_MS);
+      this._endTerrainWait = end;
+      terrain.then(
+        () => done(true),
+        () => done(true),
+      );
     });
   }
 

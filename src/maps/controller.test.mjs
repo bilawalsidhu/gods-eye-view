@@ -397,11 +397,53 @@ test('a hidden globe waits no longer than the deadline for stalled terrain, and 
   assert.equal(env.imagery.length, 1, 'with its imagery');
   assert.equal(env.controller.getActiveId(), 'esri-imagery');
   assert.equal(env.viewer.terrainProvider, undefined);
+  // The switch is over at the deadline, whatever the terrain does.
+  assert.equal((await toEsri).status, 'ready');
   land();
-  await toEsri;
+  await settle();
   assert.equal(env.viewer.terrainProvider.id, 'esri-floor', 'installed late');
   assert.equal(env.controller.getState().status, 'ready');
   env.controller.destroy();
+});
+
+test('terrain that never answers does not keep the switch or the map lease waiting', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // `land` is never called: the terrain request stays pending for good.
+  const { env } = await heldTerrainFixture();
+  // Orbital View's lease, from Google 3D.
+  const lease = env.controller.acquireImageryComparison({
+    owner: 'cockpit-orbit',
+    switchPolicy: 'esri-if-photoreal',
+  });
+  let ready = null;
+  lease.ready.then((value) => {
+    ready = value;
+  });
+  await settle();
+  assert.equal(env.controller.getState().status, 'switching');
+  assert.equal(ready, null);
+  t.mock.timers.tick(HIDDEN_GLOBE_TERRAIN_WAIT_MS - 1);
+  await settle();
+  assert.equal(ready, null, 'not before the deadline');
+  t.mock.timers.tick(1);
+  await settle();
+  assert.deepEqual(ready, { status: 'ready', activeId: 'esri-imagery' });
+  assert.equal(env.controller.getState().status, 'ready');
+  assert.equal(env.changes.at(-1).status, 'ready', 'the UI hears it settle');
+  assert.equal(env.viewer.scene.globe.show, true);
+  assert.equal(env.imagery.length, 1);
+  assert.equal(env.viewer.terrainProvider, undefined);
+  // A plain switch settles the same way, and the exit puts photoreal back.
+  await lease.release();
+  assert.equal(env.controller.getActiveId(), 'photoreal');
+  assert.equal(env.tileset.show, true);
+  const again = env.controller.setStack('esri-imagery');
+  await settle();
+  t.mock.timers.tick(HIDDEN_GLOBE_TERRAIN_WAIT_MS);
+  assert.equal((await again).status, 'ready');
+  env.controller.destroy();
+  await settle();
+  assert.equal(env.imagery.length, 0);
 });
 
 test('terrain that lands after the deadline is not installed once the switch is replaced or the controller destroyed', async (t) => {
