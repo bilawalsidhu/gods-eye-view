@@ -3794,6 +3794,51 @@ test('closing a bike station, airspace zone, ALPR camera or storm card lets its 
   ]);
 });
 
+test('closing a mapped installation card lets that site go on the map, and no other layer or site', (t) => {
+  // The installations module as its layer exposes it: one selected site.
+  let selectedId = 'osm:military:w1';
+  const cleared = [];
+  const installations = {
+    module: {
+      isSelected: (id) => id === selectedId,
+      clearSelection: (id) => {
+        cleared.push(['military-installations', id]);
+        selectedId = null;
+      },
+    },
+  };
+  const quakes = {
+    module: {
+      isSelected: () => true,
+      clearSelection: (id) => cleared.push(['earthquakes', id]),
+    },
+  };
+  const { store } = selectionFixture(
+    t,
+    new Map([
+      ['military-installations', installations],
+      ['earthquakes', quakes],
+    ]),
+  );
+  const site = (id) => ({
+    key: `military-installations:${id}`,
+    layerId: 'military-installations',
+    identity: { id },
+  });
+  store.card = site('osm:military:w1');
+  // The card's close button and Esc both leave no card.
+  store.card = null;
+  assert.deepEqual(cleared, [['military-installations', 'osm:military:w1']]);
+  assert.equal(selectedId, null);
+
+  // A card of a site that is not the map's selected one lets nothing go.
+  selectedId = 'osm:military:w2';
+  store.card = site('osm:military:w1');
+  store.card = null;
+  assert.equal(selectedId, 'osm:military:w2');
+  assert.equal(cleared.length, 1, 'neither the other site nor the earthquake');
+});
+
 test('an explicit reselection of the open camera lets a standalone mission over its card go', (t) => {
   const { store, dismiss, show } = selectionFixture(t);
   store.card = { key: 'cctv:a', layerId: 'cctv', identity: { id: 'a' } };

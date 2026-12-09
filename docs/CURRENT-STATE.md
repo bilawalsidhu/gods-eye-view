@@ -11530,6 +11530,11 @@ A label's own badge lies inside its clearance. Selected and tracked cards and
 labels in other paint lanes are placed as before. Discs that have not moved
 0.5 px solve nothing again.
 
+Closing a mapped installation's Context card (its close button or Esc) lets the
+site go on the map: the layer is one of `CARD_HELD_SELECTIONS` in
+`src/ui/entityContextBridge.js`, and its `clearSelection` clears the selected
+site and this layer's shared context only.
+
 ## OpenStreetMap attribution
 
 OSM-derived layers share one OpenStreetMap data attribution entry. Displayed

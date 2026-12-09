@@ -6,5 +6,6 @@
   clear of the badge as drawn, selected or not, on whichever side it is placed
   and is kept off neighbouring badges: it takes another side, or is not shown
   when every side crosses one. Where a host's installation labels have an
-  altitude band, Detection names no unselected site at or under it
+  altitude band, Detection names no unselected site at or under it. Closing a
+  mapped installation's Context card (× or Esc) lets the site go on the map too
   (Bilawal Sidhu, @bilawalsidhu, #2246).

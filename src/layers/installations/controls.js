@@ -78,6 +78,22 @@ export function createControls({
       parts.namedMarkers.visit(visitor);
     },
 
+    /** Whether `id` is the site selected on the map. */
+    isSelected(id) {
+      return Boolean(id) && layerState.selectedId === String(id);
+    },
+
+    /**
+     * Let the map's selected site go, as closing its Context card does. With
+     * an `id`, only when that site is the selected one.
+     * @param {string} [id]
+     * @returns {boolean} Whether a selection was cleared.
+     */
+    clearSelection(id) {
+      if (id != null && layerState.selectedId !== String(id)) return false;
+      return parts.selection?.clearSelection() ?? false;
+    },
+
     /** Request a one-shot Google Maps Places search around the current map view. */
     searchNearby() {
       if (!layerState.enabled || layerState.contextAnchor) return;
