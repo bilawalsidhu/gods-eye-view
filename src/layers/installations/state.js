@@ -20,7 +20,11 @@ export function createState({ services }) {
      * `retainSelected`).
      */
     retained: null,
-    /** The footprint lookup under way for a site selected as a bare point. */
+    /**
+     * The selected site's whole-footprint read: its id, abort controller and
+     * state (`pending`, `found`, `missing` or `failed`), kept for as long as
+     * the site stays selected (selection.js `resolveFootprint`).
+     */
     footprintLookup: null,
     lastUpdate: null,
     error: null,

@@ -165,9 +165,17 @@ export function createRendering({
       layerState.footprintLookup = null;
     }
     const record = id ? layerState.recordById.get(id) : null;
-    if (installationHasGeometry(record)) layerState.selectedGeometry = record;
-    else if (layerState.selectedGeometry?.id !== id)
-      layerState.selectedGeometry = null;
+    const kept =
+      layerState.selectedGeometry?.id === id
+        ? layerState.selectedGeometry
+        : null;
+    // A view's tiles never replace the whole footprint once it is read.
+    if (
+      installationHasGeometry(record) &&
+      !(kept?.wholeFootprint && !record.wholeFootprint)
+    )
+      layerState.selectedGeometry = record;
+    else layerState.selectedGeometry = kept;
   }
 
   /**
@@ -216,7 +224,15 @@ export function createRendering({
       layerState.enabled &&
       layerState.sets &&
       layerState.recordById.get(layerState.selectedId);
-    if (!record) {
+    // The whole footprint is being read: the fill waits for it rather than
+    // draw the part a close view's tiles hold and then change.
+    const lookup = layerState.footprintLookup;
+    const waiting =
+      record &&
+      !record.wholeFootprint &&
+      lookup?.id === record.id &&
+      lookup.state === 'pending';
+    if (!record || waiting) {
       removeSelectionFill();
       return;
     }

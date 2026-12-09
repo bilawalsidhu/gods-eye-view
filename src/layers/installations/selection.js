@@ -11,11 +11,13 @@ import { LAYER_ID } from './policy.js';
 import { rememberedKey } from './ingestion.js';
 import { installationWithinViewport } from './model.js';
 import { installationHasGeometry } from './rendering.js';
-import { installationAnchorBox } from './source.js';
 
 /** Every OSM element key a record stands for: its own, its aliases', members' and sources'. */
 function siteKeys(record) {
   const keys = new Set([rememberedKey(record.id)]);
+  // An unnamed tile site's id carries its tile feature key.
+  const feature = /^ofm:installation:(.+)$/.exec(record.id);
+  if (feature) keys.add(feature[1]);
   for (const id of record.aliasIds || []) keys.add(rememberedKey(id));
   for (const member of record.namedMembers || [])
     keys.add(rememberedKey(member.id));
@@ -59,8 +61,8 @@ export function createSelection({
         : null;
     if (next === layerState.selectedId) return;
     layerState.selectedId = next;
+    if (next) resolveFootprint(next);
     parts.rendering.renderRecords();
-    if (next && layerState.selectedId === next) resolveFootprint(next);
   }
 
   /**
@@ -68,7 +70,9 @@ export function createSelection({
    * where the refresh brought the site as a bare point or left it out: past
    * the tile cap a view holds bundled name points only, and its footprint
    * fill and outline would go with the record. A record that brings its own
-   * geometry stands, and so does the list once the site is out of `box`.
+   * geometry stands, unless the kept one is the site's whole footprint: a
+   * view's tiles hold only the part in view, and never replace the whole.
+   * The list stands as it is once the site is out of `box`.
    * @param {Array<object>} records The refresh's records.
    * @param {object} [box] The view box the refresh covers; none checks no view.
    * @returns {Array<object>} The same list, or one holding the kept record.
@@ -90,55 +94,91 @@ export function createSelection({
             break;
           }
       if (!same) continue;
-      if (installationHasGeometry(record)) return records;
+      if (!kept.wholeFootprint && installationHasGeometry(record))
+        return records;
       replaced.add(record);
     }
     // What the kept record stands in for, put back when it is deselected
     // (rendering.js `releaseRetained`).
     layerState.retained = { record: kept, replaced: [...replaced] };
-    // Tiles of a close view clip a footprint to that view: read it whole.
+    // A read that failed is tried again as the view changes.
     if (box) resolveFootprint(kept.id, kept);
     return [...records.filter((record) => !replaced.has(record)), kept];
   }
 
   /**
-   * Whether a selected record still lacks its footprint: a bare point, or a
-   * kept record whose geometry came from the tiles of a closer view, which
-   * hold only what that view covered.
+   * Whether a selected record still lacks its whole footprint: a bare point,
+   * or geometry from a view's tiles, which hold only what that view covered.
    */
   function lacksFootprint(record) {
     return (
       !installationHasGeometry(record) ||
-      (layerState.retained?.record === record &&
-        record.tileZoom != null &&
-        !record.wholeFootprint)
+      (record.tileZoom != null && !record.wholeFootprint)
     );
   }
 
+  /** A box the site is known to cover: its named members', else its geometry's. */
+  function siteBox(record) {
+    const box = {
+      west: Infinity,
+      south: Infinity,
+      east: -Infinity,
+      north: -Infinity,
+    };
+    const grow = (west, south, east, north) => {
+      box.west = Math.min(box.west, west);
+      box.south = Math.min(box.south, south);
+      box.east = Math.max(box.east, east);
+      box.north = Math.max(box.north, north);
+    };
+    for (const named of record.namedMembers || [record])
+      if (named.bbox?.every?.(Number.isFinite)) grow(...named.bbox);
+    for (const rings of record.footprints || [])
+      for (const [lon, lat] of rings[0] || []) grow(lon, lat, lon, lat);
+    if (Number.isFinite(record.longitude + record.latitude))
+      grow(
+        record.longitude,
+        record.latitude,
+        record.longitude,
+        record.latitude,
+      );
+    return Number.isFinite(box.west + box.south + box.east + box.north)
+      ? box
+      : null;
+  }
+
   /**
-   * Read the selected site's footprint from the tile window around it, and
-   * draw it: for a site selected as a bare point (from a view past the tile
-   * cap), and for a kept footprint a closer view's tiles clipped. One lookup
-   * at a time; `syncSelectedGeometry` aborts it when the selection moves on.
+   * Read the selected site's whole footprint (`getSiteFootprint`: the site's
+   * own tiles, never a view's) and draw it in place of what the view gave: a
+   * bare point from a view past the tile cap, or the part of the footprint a
+   * closer view's tiles held. Started with the selection, so the whole
+   * footprint is there before the view changes. From then on the record is
+   * the selection's for as long as it lasts: its geometry, name, member
+   * lines and label point no longer follow the view's refreshes. One read at
+   * a time; `syncSelectedGeometry` aborts it when the selection moves on.
    * @param {string} id The selected record's id.
    * @param {object} [record] The record, where it is not yet in the loaded
    *   records.
    */
   function resolveFootprint(id, record = layerState.recordById.get(id)) {
+    const earlier = layerState.footprintLookup;
     if (
       !record ||
       !lacksFootprint(record) ||
-      layerState.footprintLookup?.id === id
+      typeof source?.getSiteFootprint !== 'function' ||
+      (earlier?.id === id && earlier.state !== 'failed')
     )
       return;
-    const around = installationAnchorBox(record);
-    if (!around) return;
-    const { radiusM: _radiusM, ...box } = around;
+    const box = siteBox(record);
+    if (!box) return;
     const abort = new AbortController();
-    layerState.footprintLookup?.abort.abort();
+    earlier?.abort.abort();
+    // The elements the site is as selected: the read follows these alone.
     const keys = siteKeys(record);
-    const apply = (payload) => {
-      // A refresh may have replaced the record, or brought its geometry.
+    const lookup = { id, abort, state: 'pending', done: null };
+    layerState.footprintLookup = lookup;
+    const apply = (found) => {
+      // A refresh may have replaced the record since.
       const selected = layerState.recordById.get(id);
       if (
         !layerState.enabled ||
@@ -147,20 +187,14 @@ export function createSelection({
         !selected ||
         !lacksFootprint(selected)
       )
-        return true;
-      const found = (payload?.records || []).find(
-        (candidate) =>
-          installationHasGeometry(candidate) &&
-          [...siteKeys(candidate)].some((key) => keys.has(key)),
-      );
-      if (!found) return false;
-      // The selected record keeps its identity, name and label point.
+        return;
       const whole = {
         ...selected,
         pointOnly: false,
-        footprint: found.footprint ?? null,
+        footprint: found.footprints[0][0],
         footprints: found.footprints,
         outlineLines: found.outlineLines,
+        tileZoom: found.tileZoom,
         wholeFootprint: true,
       };
       const retained = layerState.retained;
@@ -177,23 +211,27 @@ export function createSelection({
       layerState.recordById = new Map(
         layerState.records.map((entry) => [entry.id, entry]),
       );
-      parts.rendering.renderRecords();
-      return true;
     };
-    const lookup = { id, abort, done: null };
-    layerState.footprintLookup = lookup;
     lookup.done = (async () => {
       try {
-        const payload = await source.getMappedSites(box, {
-          signal: abort.signal,
-        });
-        // Tiles read before the names loaded name their sites in `enrichment`.
-        if (!apply(payload)) apply(await payload.enrichment);
+        const found = await source.getSiteFootprint(
+          { keys, box },
+          { signal: abort.signal },
+        );
+        lookup.state = found ? 'found' : 'missing';
+        if (found) apply(found);
       } catch {
-        // The site stays as it is: a failed lookup is not the layer's error.
+        // The site stays as it is: a failed read is not the layer's error.
+        lookup.state = 'failed';
       }
-      if (layerState.footprintLookup === lookup)
-        layerState.footprintLookup = null;
+      // The fill waited for this read (rendering.js `syncSelectionFill`).
+      if (
+        layerState.footprintLookup === lookup &&
+        layerState.enabled &&
+        layerState.sets &&
+        !abort.signal.aborted
+      )
+        parts.rendering.renderRecords();
     })();
   }
 
@@ -201,11 +239,11 @@ export function createSelection({
     const record = layerState.recordById.get(id);
     if (!record || !layerState.sets) return false;
     layerState.selectedId = id;
+    // Before the paint: the fill waits for the whole footprint.
+    resolveFootprint(id);
     parts.rendering.renderRecords({ claimSelection: true });
     // renderRecords drops selectedId when the record produced no marker.
-    if (layerState.selectedId !== id) return false;
-    resolveFootprint(id);
-    return true;
+    return layerState.selectedId === id;
   }
 
   /** Whether a draw hit is one of this layer's: a dot, outline, fill or named marker. */
