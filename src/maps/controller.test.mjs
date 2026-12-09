@@ -255,6 +255,60 @@ test('a destroyed controller aborts creation and disposes a late provider withou
   );
 });
 
+test('a globe hidden under a 3D stack gets its terrain before it is shown, and a shown globe after', async () => {
+  const env = publicFixture();
+  const order = [];
+  const globe = env.viewer.scene.globe;
+  let shown = false;
+  Object.defineProperty(globe, 'show', {
+    get: () => shown,
+    set(value) {
+      shown = value;
+      order.push(value ? 'globe shown' : 'globe hidden');
+    },
+  });
+  let installed;
+  Object.defineProperty(env.viewer, 'terrainProvider', {
+    get: () => installed,
+    set(value) {
+      installed = value;
+      order.push(`terrain ${value.id}`);
+    },
+  });
+  const terrainOf = (id, terrain) => {
+    env.registry.sources.find((source) => source.descriptor.id === id).terrain =
+      {
+        id: terrain,
+        create: async () => ({ provider: { id: terrain } }),
+      };
+  };
+  terrainOf('esri-imagery', 'esri-floor');
+  terrainOf('osm', 'osm-floor');
+  await env.controller.setStack('photoreal');
+  order.length = 0;
+  // Orbital View's lease: Google 3D to flat imagery.
+  await env.controller.setStack('esri-imagery');
+  assert.deepEqual(
+    order,
+    ['terrain esri-floor', 'globe shown'],
+    'the surface loads once, on the terrain it keeps',
+  );
+  assert.equal(env.tileset.show, false);
+  order.length = 0;
+  await env.controller.setStack('osm');
+  assert.deepEqual(order, ['globe shown', 'terrain osm-floor']);
+  order.length = 0;
+  // The way back, and in again: the terrain is in place already.
+  await env.controller.setStack('photoreal');
+  await env.controller.setStack('esri-imagery');
+  assert.deepEqual(order, [
+    'globe hidden',
+    'terrain esri-floor',
+    'globe shown',
+  ]);
+  env.controller.destroy();
+});
+
 test('slow terrain cannot overwrite a newer source and a 3D view never starts unused terrain', async () => {
   const env = publicFixture();
   let resolve,

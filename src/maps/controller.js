@@ -342,6 +342,15 @@ export class MapSourceController {
   async _activateGlobeStack(stack, gen) {
     const resolution = await this._getImageryProvider(stack);
     if (gen !== this._switchGen) return;
+    const source = this._sources.get(resolution.effectiveStackId);
+    // A hidden globe (a 3D stack is shown) gets its terrain before it is
+    // shown: terrain installed after has the renderer drop the surface it
+    // had just loaded and load it again, the globe blank meanwhile.
+    if (
+      !this._engine.globeShown(this.viewer) &&
+      !(await this._installTerrain(source, gen))
+    )
+      return;
     // Scene shots reapply their map stack at every handoff. Keep the live
     // layer (and its loaded tiles) when the resolved provider is unchanged;
     // rebuilding it exposes the bare globe while imagery loads again.
@@ -357,7 +366,6 @@ export class MapSourceController {
         this._engine.addImageryLayer(this.viewer, this._imageryLayer, 0);
       }
     }
-    const source = this._sources.get(resolution.effectiveStackId);
     this._credits.show(source?.credit || null);
     // A repeated request still owns a new switch generation. Rebind its
     // failure listener so fallback remains live without accumulating listeners.
@@ -368,22 +376,30 @@ export class MapSourceController {
     this._engine.setGlobeShown(this.viewer, true);
     this._activeId = resolution.effectiveStackId;
     this._activeResolution = resolution;
-    if (source?.terrain && source.terrain.id !== this._terrainMode) {
-      const terrain = source.terrain;
-      const pending = this._cached(this._terrainProviders, terrain.id, () =>
-        terrain.create({ signal: this._abort.signal }),
-      );
-      let result = await pending;
-      if (gen !== this._switchGen) return;
-      // A background retry may have replaced a fallback while this waited.
-      const latest = this._terrainProviders.get(terrain.id);
-      if (latest !== pending) result = await latest;
-      if (gen !== this._switchGen) return;
-      this._applyTerrain(result);
-      this._terrainMode = terrain.id;
-    }
+    if (!(await this._installTerrain(source, gen))) return;
     if (resolution.fallbackFor || this._terrainFallback) this._scheduleRetry();
     return resolution;
+  }
+
+  /**
+   * Install the source's terrain unless it is the one in place.
+   * @returns {Promise<boolean>} False when a newer switch took over meanwhile.
+   */
+  async _installTerrain(source, gen) {
+    const terrain = source?.terrain;
+    if (!terrain || terrain.id === this._terrainMode) return true;
+    const pending = this._cached(this._terrainProviders, terrain.id, () =>
+      terrain.create({ signal: this._abort.signal }),
+    );
+    let result = await pending;
+    if (gen !== this._switchGen) return false;
+    // A background retry may have replaced a fallback while this waited.
+    const latest = this._terrainProviders.get(terrain.id);
+    if (latest !== pending) result = await latest;
+    if (gen !== this._switchGen) return false;
+    this._applyTerrain(result);
+    this._terrainMode = terrain.id;
+    return true;
   }
 
   _applyTerrain(result) {
