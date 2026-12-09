@@ -6193,6 +6193,21 @@ which embeds the MAP_KEY.
 - Click a selected installation again or click elsewhere on the map to clear
   its selection. Clearing the installation does not clear another layer's
   newly selected contact, and refreshes do not revive the cleared site.
+- A selected installation keeps its footprint fill and outline at every zoom.
+  A view too wide for the 16-tile cap loads bundled name points, which carry
+  no footprint; the layer keeps the selected site's record as it last had
+  geometry (`selectedGeometry`) and puts it back in place of the site's bare
+  point on each such refresh (`retainSelected` in
+  `src/layers/installations/selection.js`), so its drawn items are not drawn
+  again. Tiles of a closer view hold only the part of a footprint that view
+  covered, so once past the cap the layer reads the footprint once from the
+  tile window around the site (the same window Contacts uses), and does the
+  same for a site first selected from a wide view. Every other site still
+  thins to its point. A refresh that brings the site's own geometry replaces
+  what was kept; a view that no longer holds the site releases it.
+  Deselecting, selecting another entity or turning the layer off drops the
+  kept record at once, aborts a footprint read under way and puts the bare
+  point back.
 - Installation ways and relations without an explicit center use the midpoint
   of finite, ordered bounds spanning at most 10 degrees per axis. Explicit
   coordinates and centers retain precedence; invalid bounds are dropped.

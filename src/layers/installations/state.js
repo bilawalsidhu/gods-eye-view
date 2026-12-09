@@ -9,6 +9,19 @@ export function createState({ services }) {
     records: [],
     recordById: new Map(),
     selectedId: null,
+    /**
+     * The selected site's record as last seen with a footprint or outline,
+     * kept while it stays selected (rendering.js `syncSelectedGeometry`).
+     */
+    selectedGeometry: null,
+    /**
+     * The kept record while it stands in the loaded records for the bare
+     * points a refresh brought, and those points (selection.js
+     * `retainSelected`).
+     */
+    retained: null,
+    /** The footprint lookup under way for a site selected as a bare point. */
+    footprintLookup: null,
     lastUpdate: null,
     error: null,
     status: 'idle',

@@ -23,6 +23,11 @@ const footprintsOf = (record) =>
 const outlinesOf = (record) =>
   record.outlineLines || (record.footprint ? [record.footprint] : []);
 
+/** Whether a record carries ground geometry: a footprint or an outline. */
+export const installationHasGeometry = (record) =>
+  Boolean(record) &&
+  (footprintsOf(record).length > 0 || outlinesOf(record).length > 0);
+
 /**
  * The installations layer's drawing: a draw-port point set of site dots, a
  * point set of the selected site's dot (so selecting one restyles no other
@@ -139,10 +144,70 @@ export function createRendering({
   let selectedFillKey = null;
   const selectedFillIds = [];
 
-  function clearSelectionFill() {
+  /** Stop drawing the fill; the selection's kept geometry stays. */
+  function removeSelectionFill() {
     if (selectedFillIds.length) layerState.sets?.fills.remove(selectedFillIds);
     selectedFillIds.length = 0;
     selectedFillKey = null;
+  }
+
+  /**
+   * Keep the selected site's record while it has ground geometry
+   * (`layerState.selectedGeometry`), so a refresh that brings the site as a
+   * bare point, or not at all, still has its footprint and outline
+   * (`retainSelected` in selection.js). Dropped, with any footprint lookup
+   * under way, as soon as another site or none is selected.
+   */
+  function syncSelectedGeometry() {
+    const id = layerState.enabled ? layerState.selectedId : null;
+    if (layerState.footprintLookup && layerState.footprintLookup.id !== id) {
+      layerState.footprintLookup.abort.abort();
+      layerState.footprintLookup = null;
+    }
+    const record = id ? layerState.recordById.get(id) : null;
+    if (installationHasGeometry(record)) layerState.selectedGeometry = record;
+    else if (layerState.selectedGeometry?.id !== id)
+      layerState.selectedGeometry = null;
+  }
+
+  /**
+   * Take a kept record back out of the loaded records once its site is no
+   * longer the selected one, putting back the bare points it stood in for
+   * (`retainSelected`): deselected, the site is as the view loaded it.
+   * @returns {boolean} Whether the loaded records changed.
+   */
+  function releaseRetained() {
+    const retained = layerState.retained;
+    if (
+      !retained ||
+      (layerState.enabled && retained.record.id === layerState.selectedId)
+    )
+      return false;
+    layerState.retained = null;
+    if (!layerState.records.includes(retained.record)) return false;
+    layerState.records = [
+      ...layerState.records.filter((record) => record !== retained.record),
+      ...retained.replaced,
+    ];
+    layerState.recordById = new Map(
+      layerState.records.map((record) => [record.id, record]),
+    );
+    return true;
+  }
+
+  /** Stop drawing the fill and forget what the selection kept. */
+  function clearSelectionFill() {
+    removeSelectionFill();
+    const id = layerState.retained?.record.id;
+    if (releaseRetained() && layerState.sets) {
+      // No repaint follows a layer turned off: stop drawing the kept outline.
+      const dots = [];
+      const outlines = [];
+      removeRecordItems(id, dots, outlines);
+      if (dots.length) layerState.sets.dots.remove(dots);
+      if (outlines.length) layerState.sets.outlines.remove(outlines);
+    }
+    syncSelectedGeometry();
   }
 
   /** Ground geometry classifies the active surface; no height/extrusion plane. */
@@ -152,7 +217,7 @@ export function createRendering({
       layerState.sets &&
       layerState.recordById.get(layerState.selectedId);
     if (!record) {
-      clearSelectionFill();
+      removeSelectionFill();
       return;
     }
     // Tiles alone while the globe surface is hidden, as under photoreal.
@@ -162,7 +227,7 @@ export function createRendering({
         : 'both';
     const key = `${record.id}|${renderKey(record)}|${clampTo}`;
     if (key === selectedFillKey) return;
-    clearSelectionFill();
+    removeSelectionFill();
     selectedFillKey = key;
     const fill = colorFor(record, 0.22);
     const meta = { installationId: record.id };
@@ -204,10 +269,16 @@ export function createRendering({
   function renderKey(record) {
     const footprints = footprintsOf(record);
     const outlines = outlinesOf(record);
+    // Point count and coordinate sum: geometry read again for the same site
+    // (a footprint a closer view clipped, then read whole) is another key.
     let points = 0;
-    for (const rings of footprints)
-      for (const ring of rings) points += ring.length;
-    for (const line of outlines) points += line.length;
+    let sum = 0;
+    const add = (line) => {
+      points += line.length;
+      for (const [lon, lat] of line) sum += lon + lat;
+    };
+    for (const rings of footprints) for (const ring of rings) add(ring);
+    for (const line of outlines) add(line);
     return [
       record.latitude.toFixed(6),
       record.longitude.toFixed(6),
@@ -217,6 +288,7 @@ export function createRendering({
       footprints.length,
       outlines.length,
       points,
+      sum.toFixed(6),
     ].join('|');
   }
 
@@ -331,6 +403,7 @@ export function createRendering({
         migratedSelection = true;
       }
     }
+    releaseRetained();
     // Post-moveEnd debounced fetches commit after the camera settles; the
     // rebuilt markers need one frame in idle mode.
     governorRequestRender('installations-render');
@@ -445,6 +518,7 @@ export function createRendering({
     // Re-register rebuilt geometry and migrate aliases before pruning old context.
     removeEntityContextsForLayer(LAYER_ID, { retainIds: new Set(keys.keys()) });
     parts.namedMarkers?.sync(layerState.records);
+    syncSelectedGeometry();
     syncSelectionFill();
   }
 
