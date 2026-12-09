@@ -841,18 +841,30 @@ export function createAircraftModels({
    * @returns {boolean}
    */
 
-  function _modelOwnsVisual(icao24, record) {
+  /**
+   * The model record currently drawing `icao24`, or null when the billboard
+   * owns the visual. For the tracked aircraft, prefers the tracked model once
+   * it renders and otherwise returns the rendering fleet model while the
+   * tracked model is absent or loading.
+   * @param {string} icao24
+   * @param {import('./modelRecord.js').ModelRecord|null} [record] Resolved
+   *   fleet model record; null means absent.
+   * @returns {import('./modelRecord.js').ModelRecord|null}
+   */
+  function _visualModelRecord(icao24, record) {
     if (icao24 === state._trackedIcao) {
+      if (!parts.tracking._trackedModelRegimeActive()) return null;
       // Its fleet model draws it until the tracked model takes over.
-      return (
-        parts.tracking._trackedModelRegimeActive() &&
-        (modelIsRendering(state._trackedModel) ||
-          modelIsRendering(state._models.get(icao24)))
-      );
+      if (modelIsRendering(state._trackedModel)) return state._trackedModel;
+      const fleet = state._models.get(icao24);
+      return modelIsRendering(fleet) ? fleet : null;
     }
-    return modelIsRendering(
-      record === undefined ? state._models.get(icao24) : record,
-    );
+    const fleet = record === undefined ? state._models.get(icao24) : record;
+    return modelIsRendering(fleet) ? fleet : null;
+  }
+
+  function _modelOwnsVisual(icao24, record) {
+    return _visualModelRecord(icao24, record) !== null;
   }
 
   // A model is the visual only once it actually draws, loaded AND shown
@@ -1833,6 +1845,7 @@ export function createAircraftModels({
     _groundSampleExclusions,
     _modelDisplayPosition,
     _driveFleetModelHandoff,
+    _visualModelRecord,
     _modelOwnsVisual,
     _modelDrawnScale,
     _drawnScaleView,

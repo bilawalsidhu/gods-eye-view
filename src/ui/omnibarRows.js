@@ -10,14 +10,17 @@ import { countryName } from '../data/wikidataCities.js';
 // src/ui/omnibarRows.test.mjs.
 
 import { isAirportCountryCode } from '../data/airports.js';
-import { getLocale, msg, t, tn } from '../i18n/index.js';
+import { formatNumber, getLocale, msg, t, tn } from '../i18n/index.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
 import { minPlaceChars } from '../search/placeSuggestions.js';
+import { frpNumber } from './contextTime.js';
+import { distanceText } from './distanceText.js';
 import { shownLayerName } from './layerNames.js';
 import { featureGuideFor } from './omnibarGuide.js';
 import { enterDefault, isPlaceWord, orderForEnter } from './omnibarEnter.js';
 import { workflowAsk, workflowRow } from './omnibarWorkflows.js';
 import {
+  CALLSIGN,
   RECENT_WORDS,
   hasActionVerb,
   isPanelText,
@@ -798,16 +801,12 @@ export function stepLabel(step) {
   }
 }
 
-/** A callsign (UAL2110, BAW15K, N123AB) or a hex transponder code (a12b2e). */
 /** The icon of a row the host's entity lookup found, by kind. */
 const LOOKUP_ICONS = {
   aircraft: 'flight',
   vessel: 'directions_boat',
   camera: 'videocam',
 };
-
-export const CALLSIGN =
-  /^(?:[a-z]{2,3}\d{1,4}[a-z]{0,2}|n\d{1,5}[a-z]{0,2}|[0-9a-f]{6})$/i;
 
 // "villages near Manor", "towns around here": answered from the bundled packs.
 export const VILLAGES =
@@ -993,6 +992,79 @@ const guideRow = (key, guide, label, icon = 'east', flags = {}) => ({
   ...flags,
 });
 
+function countNearRow(request, result) {
+  const row = { key: 'count-near', icon: 'search', kind: 'count-near-status' };
+  const where = result?.place;
+  const place = result?.label || where?.name || request.place;
+  // A status row runs nothing; `ended`: the count cannot go on, so Ask GEV
+  // moves ahead of it (orderForEnter).
+  const ended = { ...row, inert: true, ended: true };
+  if (!request.place) return { ...ended, label: t('Place not found') };
+  if (result?.state === 'unavailable')
+    return { ...ended, label: t('Unavailable') };
+  if (!where)
+    return result?.state === 'missing'
+      ? { ...ended, label: t('Place not found') }
+      : { ...row, kind: 'count-near-resolve', label: t('Looking up place') };
+
+  const { layer } = request;
+  if (result?.state === 'ready')
+    return {
+      ...row,
+      where,
+      kind: 'count-near-select',
+      label: request.cameraList
+        ? t('Cameras')
+        : request.minFrp !== undefined
+          ? layer.shown
+          : t('Count near {place}', { place }),
+      hint:
+        request.cameraList || request.minFrp !== undefined ? place : undefined,
+    };
+  if (result?.state === 'off')
+    return {
+      ...row,
+      where,
+      id: layer.id,
+      kind: 'count-near-enable',
+      label: t('Turn on {layer} to count', { layer: layer.shown }),
+    };
+  if (result.state === 'loading')
+    return { ...row, inert: true, label: t('Loading') };
+  if (result.state === 'not-loaded')
+    return {
+      ...row,
+      where,
+      kind: 'count-near-open',
+      needsCoverage: true,
+      label: t('Open {place} to count', { place }),
+    };
+
+  const value = result.value;
+  const floor = request.minFrp;
+  const labels = {
+    count: formatNumber(value),
+    radius: formatNumber(result.radius),
+    place,
+  };
+  const label = tn(
+    value,
+    '{layer}: {count} item within {radius} km of {place}',
+    '{layer}: {count} items within {radius} km of {place}',
+    { ...labels, layer: layer.shown },
+  );
+  return {
+    ...row,
+    where,
+    kind: 'count-near-open',
+    label,
+    hint:
+      floor === undefined
+        ? t('Go there')
+        : `> ${t('{n} MW', { n: formatNumber(floor) })}`,
+  };
+}
+
 /**
  * The Omnibar's reader for one set of layers: what a line asks for, the rows
  * it offers, and what may go to the place service.
@@ -1020,7 +1092,11 @@ export function createOmnibar({
         line,
         plain,
         minMagnitude,
-        parsed: parseOmnibar(plain, matchLayers, { isEntity }),
+        // A line with an earthquake magnitude floor is no count-near question.
+        parsed: parseOmnibar(plain, matchLayers, {
+          isEntity,
+          countNear: minMagnitude === null,
+        }),
       });
     }
     return cache.get(line);
@@ -1609,13 +1685,20 @@ export function createOmnibar({
    *   selection?: ?{title: string, layerName: string, canFollow: boolean, canCockpit: boolean},
    *   viewPlace?: ?{name: string, state?: string, country?: string},
    *   counted?: ?{count: number, what: string, placeName: string, place: object, layer: object},
+   *   nearCount?: ?{state?: 'loading'|'missing'|'ready'|'off'|'unavailable'|'not-loaded'|'count', place?: object, value?: number, radius?: number, label?: string, items?: Array<object>, results?: Array<{layer: object, result: object}>},
+   *   newsReport?: () => ?{title: string, publisher: string, published: string, sources: string, grouped: Array<{title: string, publisher: string}>},
    *   airport?: ?object,
    *   workflows?: Array<object>,
+   *   hasHotspot?: (id: string) => ?boolean,
    * }} context
    *   `airport`: the airport the line is the code of (airports.js
    *   `findAirportByCode`). See `airportLeads` for Enter priority.
    *   `workflows`: the registered workflows a line may ask for
    *   (omnibarWorkflows.js).
+   *   `hasHotspot`: whether the News layer's hotspot list has an id: with
+   *   News on, the list read now (false when the read failed, null while it
+   *   is read); with News off, the last list read this session (null before
+   *   any). With News on and null, the row says Loading and runs nothing.
    * @returns {{rows: Array<object>, defaultIndex: number}}
    */
   function rows(typed, context = {}) {
@@ -1643,6 +1726,102 @@ export function createOmnibar({
         defaultIndex: enterDefault(ordered, line, parsed, enterContext),
       };
     };
+    const news = all().find(({ id }) => id === 'news');
+    if (
+      news &&
+      context.hasHotspot?.('iran-hormuz') !== false &&
+      /^(?:what are the latest|any new|what(?:'s| is) new)(?: developments?)? (?:on|in|around|near) (?:the )?str(?:ait|iat) of hormuz[?？؟]*$/i.test(
+        line,
+      )
+    ) {
+      const unread =
+        Boolean(news.enabled) && context.hasHotspot?.('iran-hormuz') === null;
+      return finish([
+        {
+          key: 'news-hormuz',
+          kind: 'news-hormuz',
+          icon: 'newspaper',
+          label: t('Iran–Hormuz'),
+          hint: unread ? t('Loading') : t('News'),
+          hotspot: 'iran-hormuz',
+          enabled: Boolean(news.enabled),
+          ...(unread ? { inert: true } : {}),
+        },
+        askRow(text),
+      ]);
+    }
+    const reportQuestion =
+      /^(when was the selected (?:story|report) published|which reports share this event grouping)[?？؟]*$/i.exec(
+        line,
+      );
+    if (reportQuestion) {
+      const report = context.newsReport?.();
+      const answer = (label, hint, index = 0) => ({
+        key: `news-report:${index}`,
+        kind: 'news-inspect',
+        icon: 'newspaper',
+        label,
+        hint,
+        inert: true,
+      });
+      const answers = !report
+        ? [answer(t('Select a report first'))]
+        : reportQuestion[1].toLowerCase().startsWith('when')
+          ? [answer(report.published || t('Unavailable'), report.title)]
+          : [
+              answer(
+                report.title,
+                [report.publisher, report.sources].filter(Boolean).join(' · '),
+              ),
+              ...report.grouped.map((entry, index) =>
+                answer(entry.title, entry.publisher, index + 1),
+              ),
+            ];
+      return finish([...answers, askRow(text)]);
+    }
+    if (parsed.countNear) {
+      const request = parsed.countNear;
+      const answer = context.nearCount;
+      const list = answer?.results
+        ? answer.results.map(({ layer, result }) => {
+            const row = countNearRow(
+              { ...request, layer },
+              { ...result, place: answer.place },
+            );
+            return {
+              ...row,
+              key: `count-near:${layer.id}`,
+              hint: result.state === 'count' ? row.hint : layer.shown,
+            };
+          })
+        : [countNearRow(request, answer)];
+      if (request.minFrp !== undefined && Array.isArray(answer?.items)) {
+        list.push(
+          ...answer.items.map((item) => {
+            const frp = item.identity.record?.frp;
+            return {
+              key: `fire-near:${item.key}`,
+              kind: 'entity',
+              icon: 'local_fire_department',
+              identity: item.identity,
+              label: entityTitle(item) || request.layer.shown,
+              hint: [
+                Number.isFinite(frp)
+                  ? t('{n} MW', { n: frpNumber(frp) })
+                  : null,
+                Number.isFinite(item.distanceKm)
+                  ? distanceText(item.distanceKm)
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            };
+          }),
+        );
+      }
+      // The count rows stay first: Enter and a pending selection run them.
+      return finish([...list, askRow(text)]);
+    }
     const coordinates = placeCoordinates(text, parsed);
     const onlyPlace = parsed.steps.length === 1 && coordinates;
     const target =
@@ -1824,7 +2003,9 @@ export function createOmnibar({
    * that names a place, or the whole line when it may be one name
    * ("Satellite Beach", "Home, Washington"). Never a question,
    * a pasted sentence, a command, coordinates, a callsign, a switch or
-   * "villages near …".
+   * "villages near …". The place part of a count question goes too
+   * (countNearIntent): never coordinates, a callsign or a word such as "me"
+   * or "here".
    */
   function placeQuery(typed) {
     const text = String(typed || '').trim();
@@ -1833,6 +2014,8 @@ export function createOmnibar({
     if (line.length < minPlaceChars(line) || line.startsWith('>')) return null;
     if (/^[0-9a-f]{6}$/i.test(line) || CALLSIGN.test(line.replace(/\s+/g, '')))
       return null;
+    const near = read(line).parsed.countNear;
+    if (near) return near.point ? null : near.place;
     if (line.includes('?')) return null;
     if (VILLAGES.test(line) || exactCommand(line) || coordinateTarget(line))
       return null;
@@ -1887,6 +2070,7 @@ export function createOmnibar({
     placeQuery,
     lookupQuery,
     countRequest,
+    countNearRequest: (text) => read(text).parsed.countNear ?? null,
     matchLayers,
     /** The line as read: for tests and diagnostics. */
     read,
