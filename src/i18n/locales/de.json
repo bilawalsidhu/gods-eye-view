@@ -5101,16 +5101,12 @@
   "Filter places": "Orte filtern",
   "Search runs and areas": "Läufe und Gebiete suchen",
   "No matching runs": "Keine passenden Läufe",
-  "Select": "Auswählen",
-  "Select all": "Alle auswählen",
-  "Delete": "Löschen",
   "{count} selected": {
     "one": "{count} ausgewählt",
     "other": "{count} ausgewählt"
   },
-  "Delete {count} selected?": {
-    "one": "{count} Ausgewähltes löschen?",
-    "other": "{count} Ausgewählte löschen?"
-  },
-  "Select {name}": "{name} auswählen"
+  "Remove {count} selected?": {
+    "one": "{count} Ausgewähltes entfernen?",
+    "other": "{count} Ausgewählte entfernen?"
+  }
 }

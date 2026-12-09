@@ -4985,14 +4985,10 @@
   "Filter places": "筛选地点",
   "Search runs and areas": "搜索运行记录和区域",
   "No matching runs": "没有匹配的运行记录",
-  "Select": "选择",
-  "Select all": "全选",
-  "Delete": "删除",
   "{count} selected": {
     "other": "已选择 {count} 项"
   },
-  "Delete {count} selected?": {
-    "other": "删除所选的 {count} 项?"
-  },
-  "Select {name}": "选择 {name}"
+  "Remove {count} selected?": {
+    "other": "移除所选的 {count} 项?"
+  }
 }

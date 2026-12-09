@@ -5565,9 +5565,6 @@
   "Filter places": "تصفية الأماكن",
   "Search runs and areas": "البحث في التشغيلات والمناطق",
   "No matching runs": "لا توجد تشغيلات مطابقة",
-  "Select": "تحديد",
-  "Select all": "تحديد الكل",
-  "Delete": "حذف",
   "{count} selected": {
     "zero": "{count} محدد",
     "one": "{count} محدد",
@@ -5576,13 +5573,12 @@
     "many": "{count} محددًا",
     "other": "{count} محدد"
   },
-  "Delete {count} selected?": {
-    "zero": "حذف {count} محدد؟",
-    "one": "حذف {count} محدد؟",
-    "two": "حذف {count} محددين؟",
-    "few": "حذف {count} محددة؟",
-    "many": "حذف {count} محددًا؟",
-    "other": "حذف {count} محدد؟"
-  },
-  "Select {name}": "تحديد {name}"
+  "Remove {count} selected?": {
+    "zero": "إزالة {count} محدد؟",
+    "one": "إزالة {count} محدد؟",
+    "two": "إزالة {count} محددين؟",
+    "few": "إزالة {count} محددة؟",
+    "many": "إزالة {count} محددًا؟",
+    "other": "إزالة {count} محدد؟"
+  }
 }

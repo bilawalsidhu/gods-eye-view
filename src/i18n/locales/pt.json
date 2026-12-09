@@ -5217,18 +5217,14 @@
   "Filter places": "Filtrar lugares",
   "Search runs and areas": "Buscar execuções e áreas",
   "No matching runs": "Nenhuma execução corresponde",
-  "Select": "Selecionar",
-  "Select all": "Selecionar tudo",
-  "Delete": "Excluir",
   "{count} selected": {
     "one": "{count} selecionado",
     "other": "{count} selecionados",
     "many": "{count} selecionados"
   },
-  "Delete {count} selected?": {
-    "one": "Excluir {count} item selecionado?",
-    "other": "Excluir {count} itens selecionados?",
-    "many": "Excluir {count} itens selecionados?"
-  },
-  "Select {name}": "Selecionar {name}"
+  "Remove {count} selected?": {
+    "one": "Remover {count} item selecionado?",
+    "other": "Remover {count} itens selecionados?",
+    "many": "Remover {count} itens selecionados?"
+  }
 }

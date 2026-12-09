@@ -5101,16 +5101,12 @@
   "Filter places": "Filtrera platser",
   "Search runs and areas": "Sök körningar och områden",
   "No matching runs": "Inga matchande körningar",
-  "Select": "Välj",
-  "Select all": "Välj alla",
-  "Delete": "Ta bort",
   "{count} selected": {
     "one": "{count} vald",
     "other": "{count} valda"
   },
-  "Delete {count} selected?": {
+  "Remove {count} selected?": {
     "one": "Ta bort {count} vald?",
     "other": "Ta bort {count} valda?"
-  },
-  "Select {name}": "Välj {name}"
+  }
 }

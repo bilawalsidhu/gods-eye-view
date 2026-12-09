@@ -227,17 +227,19 @@ test('an open area shows its page; when it goes, the list comes back', async (t)
   assert.ok($('[data-areas-empty]'));
 });
 
-test('Select opens tickboxes: tick some or Select all, then Delete asks once and removes them', async (t) => {
+test('Remove opens tickboxes: tick some, Remove asks once and removes them; Remove all ticks every one and asks', async (t) => {
   const { display, calls } = mount(t);
   display.publishDraw({ active: false, marks: [mark('a1'), mark('p1'), mark('p2')] });
   display.publishGeoImport({ rows: [], hint: '', files: [importFile('i1', 3), importFile('i2', 2)] });
   await settle();
-  assert.equal($('[data-area-tick]'), null, 'no tickboxes until Select');
-  $('[data-areas-action="select"]').click();
+  assert.equal($('[data-area-tick]'), null, 'no tickboxes until Remove');
+  assert.equal($('[data-areas-action="remove"]').textContent.trim(), 'Remove');
+  $('[data-areas-action="remove"]').click();
   await settle();
   const bar = () => $('[data-areas-selecting]');
   assert.match(bar().textContent, /0 selected/);
-  assert.equal($('[data-areas-delete]').disabled, true, 'nothing to delete yet');
+  assert.deepEqual($$('[data-areas-selecting] .ui-button--action').map((b) => b.textContent.trim()), ['Remove', 'Remove all', 'Cancel']);
+  assert.equal($('[data-areas-remove]').disabled, true, 'nothing to remove yet');
   // A drawn shape ticks on its own; an imported file ticks whole.
   const tick = async (selector) => {
     const box = $(selector);
@@ -250,31 +252,30 @@ test('Select opens tickboxes: tick some or Select all, then Delete asks once and
   await tick('[data-area-tick="drawn:p1"]');
   await tick('[data-area-tick-file="i2"]');
   assert.match(bar().textContent, /2 selected/);
-  $('[data-areas-delete]').click();
+  $('[data-areas-remove]').click();
   await settle();
-  assert.equal($('[data-areas-ask]').textContent.trim(), 'Delete 2 selected?');
-  $('[data-areas-cancel-delete]').click();
+  assert.equal($('[data-areas-ask]').textContent.trim(), 'Remove 2 selected?');
+  $('[data-areas-keep]').click();
   await settle();
   assert.deepEqual(calls, [], 'Cancel keeps them');
-  $('[data-areas-delete]').click();
+  $('[data-areas-remove]').click();
   await settle();
-  $('[data-areas-confirm-delete]').click();
+  $('[data-areas-confirm-remove]').click();
   await settle();
   assert.deepEqual(calls, [
     ['removeDrawMark', 'p1'],
     ['removeGeoImport', 'i2'],
   ]);
-  assert.equal(bar(), null, 'deleting ends Select');
-  // Select all ticks every shape and every file.
+  assert.equal(bar(), null, 'removing ends Remove mode');
+  // Remove all ticks every shape and every file, then asks.
   calls.length = 0;
-  $('[data-areas-action="select"]').click();
+  $('[data-areas-action="remove"]').click();
   await settle();
-  $('[data-areas-select-all]').click();
+  $('[data-areas-remove-all]').click();
   await settle();
   assert.match(bar().textContent, /5 selected/);
-  $('[data-areas-delete]').click();
-  await settle();
-  $('[data-areas-confirm-delete]').click();
+  assert.equal($('[data-areas-ask]').textContent.trim(), 'Remove 5 selected?');
+  $('[data-areas-confirm-remove]').click();
   await settle();
   assert.deepEqual(calls.map(([name, id]) => `${name} ${id}`).sort(), [
     'removeDrawMark a1',
@@ -285,29 +286,27 @@ test('Select opens tickboxes: tick some or Select all, then Delete asks once and
   ]);
 });
 
-test('while searching, Select all ticks only the shapes that match, and no file', async (t) => {
+test('while searching, Remove all ticks only the shapes that match, and no file', async (t) => {
   const { display, calls, areas } = mount(t);
   display.publishDraw({ active: false, marks: [mark('a1', 'Harbour'), mark('p1', 'Field')] });
   display.publishGeoImport({ rows: [], hint: '', files: [importFile('i1', 3)] });
   await settle();
   areas.query = 'harb';
   await settle();
-  $('[data-areas-action="select"]').click();
+  $('[data-areas-action="remove"]').click();
   await settle();
-  $('[data-areas-select-all]').click();
+  $('[data-areas-remove-all]').click();
   await settle();
-  $('[data-areas-delete]').click();
-  await settle();
-  $('[data-areas-confirm-delete]').click();
+  $('[data-areas-confirm-remove]').click();
   await settle();
   assert.deepEqual(calls, [['removeDrawMark', 'a1']]);
 });
 
-test('Cancel leaves Select with nothing removed; a shape that goes leaves the count', async (t) => {
+test('Cancel leaves Remove mode with nothing removed; a shape that goes leaves the count', async (t) => {
   const { display, calls } = mount(t);
   display.publishDraw({ active: false, marks: [mark('a1'), mark('p1')] });
   await settle();
-  $('[data-areas-action="select"]').click();
+  $('[data-areas-action="remove"]').click();
   await settle();
   const box = $('[data-area-tick="drawn:a1"]');
   box.checked = true;
@@ -316,7 +315,7 @@ test('Cancel leaves Select with nothing removed; a shape that goes leaves the co
   display.publishDraw({ active: false, marks: [mark('p1')] });
   await settle();
   assert.match($('[data-areas-selecting]').textContent, /0 selected/);
-  $('[data-areas-select-done]').click();
+  $('[data-areas-done]').click();
   await settle();
   assert.equal($('[data-areas-selecting]'), null);
   assert.deepEqual(calls, []);

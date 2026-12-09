@@ -933,9 +933,10 @@ on. Its head
 has a search, "+" (draws a rectangle and opens it) and an upload pictogram
 (Import's picker); while Draw is on, Draw's settings show here. Groups:
 Drawn first, then one per file in import order, each with its show/hide and
-a file's menu (Zoom to all, Remove file). Select puts a tickbox on every
-drawn shape and every file (a file's features go with it), with Select all
-(while searching, only the shapes that match) and Delete, which asks once.
+a file's menu (Zoom to all, Remove file). Remove, as in Runs, puts a tickbox
+on every drawn shape and every file (a file's features go with it) and
+offers Remove (the ticked ones), Remove all (ticks every one first; while
+searching, only the shapes that match) and Cancel; a removal asks once.
 A group of more than 20 opens folded; rows page by ten and sort by
 last used, name or size; the search opens the groups it matches. Area ids
 are `drawn:<markId>` and `import:<importId>:<index>`; a run's scope names
@@ -990,7 +991,7 @@ made on an area names it at the row's end, a link in the area's colour that
 opens its page. Over ten places, Setup's "Runs on" has a filter. The tab
 names the list, so the list card's own head is for screen readers only
 (`hideHead`). A count row under the search ("2 runs") has Remove, the kit
-action button in Areas' place for Select: it puts a tick box where each
+action button in the same place as Areas' Remove: it puts a tick box where each
 row's status tick was (a row click ticks it) and offers Remove, Remove all
 and Cancel. Either removal asks first ("Remove 1 run?" or "Remove all N
 runs?", which runs leave the map, and that drawn areas stay). Each row reads the run's name (its

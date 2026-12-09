@@ -5217,18 +5217,14 @@
   "Filter places": "סינון מקומות",
   "Search runs and areas": "חיפוש הרצות ואזורים",
   "No matching runs": "אין הרצות תואמות",
-  "Select": "בחירה",
-  "Select all": "בחירת הכול",
-  "Delete": "מחיקה",
   "{count} selected": {
     "one": "{count} נבחר",
     "two": "{count} נבחרו",
     "other": "{count} נבחרו"
   },
-  "Delete {count} selected?": {
-    "one": "למחוק {count} פריט שנבחר?",
-    "two": "למחוק {count} פריטים שנבחרו?",
-    "other": "למחוק {count} פריטים שנבחרו?"
-  },
-  "Select {name}": "בחירת {name}"
+  "Remove {count} selected?": {
+    "one": "להסיר {count} פריט שנבחר?",
+    "two": "להסיר {count} פריטים שנבחרו?",
+    "other": "להסיר {count} פריטים שנבחרו?"
+  }
 }

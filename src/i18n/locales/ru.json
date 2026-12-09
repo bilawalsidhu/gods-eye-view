@@ -5333,20 +5333,16 @@
   "Filter places": "Фильтр мест",
   "Search runs and areas": "Поиск запусков и областей",
   "No matching runs": "Нет подходящих запусков",
-  "Select": "Выбрать",
-  "Select all": "Выбрать все",
-  "Delete": "Удалить",
   "{count} selected": {
     "one": "Выбран {count}",
     "few": "Выбрано {count}",
     "many": "Выбрано {count}",
     "other": "Выбрано {count}"
   },
-  "Delete {count} selected?": {
+  "Remove {count} selected?": {
     "one": "Удалить {count} выбранный?",
     "few": "Удалить {count} выбранных?",
     "many": "Удалить {count} выбранных?",
     "other": "Удалить {count} выбранных?"
-  },
-  "Select {name}": "Выбрать {name}"
+  }
 }

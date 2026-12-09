@@ -2,8 +2,8 @@
 // Context ▸ Runs: a workflow's Setup while TOOLS has one open, else the
 // session's analysis runs, newest first, and one run's detail
 // (src/workflows/runs.js). The tab names the list, so the card's own head
-// is for screen readers only. A count row under it has Remove, as Areas'
-// Select: tick boxes on the rows, then Remove the ticked runs or Remove
+// is for screen readers only. A count row under it has Remove, as Areas
+// does: tick boxes on the rows, then Remove the ticked runs or Remove
 // all, each asked first. Each row reads the run's name and one line about it: a passes
 // run's next pass, a refused run's reason, else when it ran. A row opens
 // the run and frames the camera as its workflow says. A run made on an area

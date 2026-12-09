@@ -134,7 +134,7 @@ test('the Runs tab names itself once: no second Runs head over the list, and no 
   assert.equal($$('.workflow-runs [data-list-key]').length, 2, 'the rows show');
 });
 
-test('the list counts its runs and has Remove, a kit action button as Areas’ Select', async (t) => {
+test('the list counts its runs and has Remove, the same kit action button as Areas’ Remove', async (t) => {
   await twoRuns(t);
   assert.equal(text($('[data-runs-summary]')), '2 runs');
   const remove = $('[data-runs-action="remove"]');
