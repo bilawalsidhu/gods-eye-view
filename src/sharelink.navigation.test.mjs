@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { applySpotlight, clearSpotlight, getSpotlightState, isSpotlightHidden } from './data/spotlight.js';
 import { ShareLinkManager } from './sharelink.js';
 import { ShareRestoration } from './ui/shareRestoration.js';
@@ -221,7 +223,11 @@ test('a hash write keeps the state another owner stored on the entry', (t) => {
   const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
   manager.completeInitialRestore(manager.parseInitialHash().restoreToken);
   manager._updateHash();
-  assert.deepEqual(written, [{ gevStories: { stories: 'explore', depth: 1 } }]);
+  assert.deepEqual(written, [
+    // The other owner's place is kept; the live-entry marker rides along so a
+    // reload of this address is not read as an authored share.
+    { gevStories: { stories: 'explore', depth: 1 }, gevLiveView: true },
+  ]);
   manager.destroy();
 });
 
@@ -610,6 +616,26 @@ test('restore forwards an optional layerOrigin on the navigated state', (t) => {
   manager.destroy();
 });
 
+// Regression: a tab-history replay restores this tab's own view, so it must not
+// count as an authored link; a pasted or bookmarked address still does.
+test('a tab-history replay is not an authored share, a pasted link is', (t) => {
+  installTab(t, '');
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  const seen = [];
+  manager.watchNavigation((state) => seen.push(state.authoredShare));
+  assert.equal(
+    manager.restore(SHARE_A, { layerOrigin: 'local-restore' }),
+    true,
+  );
+  assert.equal(
+    manager.restore(SHARE_B, { layerOrigin: 'share-restore' }),
+    true,
+  );
+  assert.equal(manager.restore(SHARE_A), true);
+  assert.deepEqual(seen, [false, true, true]);
+  manager.destroy();
+});
+
 test('copying and opening a Spotlight applies the predicate before the layer is enabled', async (t) => {
   installTab(t);
   const timers = installManualTimers(t);
@@ -822,4 +848,59 @@ test('tankers, military helicopters and Starlink Spotlights survive copy, open a
     assert.equal(isSpotlightHidden(layer, 'a', hidden), true, layer);
     assert.equal(isSpotlightHidden(layer, 'b', shown), false, layer);
   }
+});
+
+// Guard: the live writer stamps every entry it writes with `gevLiveView`, and a
+// reload of a stamped entry is the live view, not an authored share. A writer
+// that clears the state drops that stamp, and the next reload reads the app's
+// own address as a share again: first launch disappears and Smart Layers stands
+// down. Nothing stops a future owner from calling replaceState(null, …) — this
+// walks the runtime and fails on one.
+const STATE_WRITE = /\.(?:replaceState|pushState)\s*\(/g;
+
+// The panel's embed host mounts this document at a link's view, and that view
+// is an authored one of the host's choosing, so the stamp must not claim it.
+const MAY_CLEAR_STATE = new Set(['app/globePanelRuntime.js']);
+
+/** A call's first argument: up to its first comma outside brackets. */
+function firstArgument(text, open) {
+  let depth = 0;
+  let end = open + 1;
+  for (; end < text.length; end += 1) {
+    const char = text[end];
+    if ('([{'.includes(char)) depth += 1;
+    else if (')]}'.includes(char)) {
+      if (depth === 0) break;
+      depth -= 1;
+    } else if (char === ',' && depth === 0) break;
+  }
+  return text.slice(open + 1, end).trim();
+}
+
+test('every writer of the address keeps the state the marker rides in', () => {
+  const offenders = [];
+  const names = readdirSync(fileURLToPath(new URL('.', import.meta.url)), {
+    recursive: true,
+  }).filter(
+    (name) =>
+      /\.(?:js|vue)$/.test(name) &&
+      !name.includes('.test.') &&
+      !name.startsWith('testSupport/'),
+  );
+  for (const name of names) {
+    if (MAY_CLEAR_STATE.has(name)) continue;
+    const text = readFileSync(new URL(name, import.meta.url), 'utf8');
+    for (const match of text.matchAll(STATE_WRITE)) {
+      const arg = firstArgument(text, match.index + match[0].length - 1);
+      const clears = arg === 'null' || arg === 'undefined';
+      const literal = /^[[{]/.test(arg) && !arg.includes('history.state');
+      if (clears || literal) offenders.push(`${name}: ${arg.split('\n')[0]}`);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    'a writer cleared the history entry state, dropping gevLiveView (keep ' +
+      '`history.state`, or add the file to MAY_CLEAR_STATE with its reason)',
+  );
 });

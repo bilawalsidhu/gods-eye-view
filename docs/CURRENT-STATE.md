@@ -1791,6 +1791,13 @@ shown; hovering or focusing a tick names its group beside it, on whichever
 side has room, and clicking scrolls the list there. The tick for the group in
 view is lit. Phones do not show it.
 
+While the panel is collapsed (a phone's closed Layers sheet, or a folded rail
+panel), its rows keep the labels and counts of their last paint: a refresh
+leaves a list that is not displayed owed, and it is repainted when the panel
+is shown. A DOM probe of the closed panel can therefore read `OFF` and `—`
+for a feed that is running, such as Live Flights while `/api/flights` polls;
+the rows correct themselves as the panel opens.
+
 ## Cockpit side panels
 
 On the desktop, the cockpit's side panels match the main page's
@@ -6320,6 +6327,14 @@ it returns each fresh browser session until the visitor ticks the box; clearing
 storage un-ticks it, which is accepted. Both stores fail open — an unreadable
 store still shows the launcher rather than silently swallowing first launch.
 
+**"A share link never sees it" means an authored share.** The address bar
+follows the live view, so a reload of the app's own address is not a link and
+shows the launcher again while the visitor has not dismissed it. An address
+counts as authored only as a share code, a long form carrying its `at` stamp, or
+an entry the app did not write itself — it stamps its own entries with
+`gevLiveView`, and an owner that rewrites the address has to keep that state
+(docs/SHARE-LINK-FORMAT.md, "What counts as an authored share").
+
 **The header Skip button is the keyboardless ESC.** Phones and tablets have
 no ESC key, so the header action is a `data-first-run-dismiss` button that calls
 the same `dismiss()` as ESC. It stays visible at every width (hidden on phones,
@@ -6342,6 +6357,41 @@ mode/density, `gev:detection-allocation:v1`, 3D models, feather, and above all
 detection" and would silently disable the CRT/NVG/FLIR auto-preset contract for
 the session. The full table is a comment block in the module and is pinned by
 `src/firstRunExperience.test.mjs`.
+
+**A reload re-arms the mission's layers, never its camera.** Choosing a mission
+is remembered for the tab (`sessionStorage['gev:first-run-mission-choice:v1']`),
+and a later load asks Smart Layers to settle the view it is looking at again
+(`gev:smart-layers-rearm`, handled in `app/tools.js`): the feeds come back at
+whatever band the visitor's camera restored to, and the camera never moves. A
+re-arm is **not** a Full Reset: both requests run one settle path
+(`settleAfterRequest({ releaseSessionChoices })`) in the controller, so they
+cannot drift apart, and that flag is the whole difference. A re-arm settles the
+view and keeps the choices this tab made; only `gev:globe-reset` (the Full Reset
+button, `notifyGlobeReset()`) releases `sessionLockedOff` and the failure
+cooldowns and settles afresh. A reload's own layer payload restores passively,
+so the fresh controller never saw the visitor's switch behind an OFF: the ids
+this tab switched off are recorded for the tab (`sessionStorage`
+`gev:smart-layers-off:v1`, `src/smartLayers/sessionChoices.js`) and read back
+into `sessionLockedOff`, so the passive restore cannot freeze every start layer
+whose payload merely omits it. Only the layers the visitor actually switched off
+are locked; the feeds the address omits stay free for Smart Layers to bring back
+at their band, and the re-arm keeps the locks. An authored share opened later
+in the tab releases the record — the link owns the layer state, and the tab's
+layers stay free once the share closes. A re-arm never runs into an authored
+share, whose link owns the layer state, and never while the launcher is up — it
+pauses Smart Layers, which settles by itself when the card closes. Nothing about
+the feeds is persisted — they are Smart Layers' automatic set at the `'smart'`
+origin — and `src/data/missionShareOwnership.test.mjs` pins that an automatic
+enable never writes `gev:layer-state:v2`. Only the
+visitor's own OFF switches are remembered, for the tab's lifetime, so a reload
+keeps them without writing the durable layer state. `src/smartLayers/controller.test.mjs`
+pins a switch made in the tab and a reload-shaped one (a fresh controller reads
+the tab's record while the address's restore applies layers off before the first
+settle), including that an omitted start layer still comes back at its band, so
+a reload neither revives a switched-off layer nor freezes Smart Layers' own
+feeds. The four owners that read an entry (the parser, first launch, the pause gate
+and this re-arm) are pinned together for every entry kind in
+`src/app/entryBoot.test.mjs`.
 
 **Voice is instruction-only.** Both globe missions are expressible with
 shipped tools (`set_layer_visibility`'s enum carries
@@ -9044,7 +9094,7 @@ and unreachable upstream (502/504) separately from road geometry.
   settles independently per layer so one failed or unavailable source cannot
   block its siblings. A start-up link whose `l=` payload is rejected this way
   skips that layer selection, and the top-center status banner says `Shared
-layer selection could not be restored` once the restore settles and the
+  layer selection could not be restored` once the restore settles and the
   start-up cover is gone. Teardown or another link opened in the tab withdraws it, and a
   rejected link opened later in the tab gets none.
 - An application that registers fewer layers (an embedder with a smaller

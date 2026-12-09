@@ -88,6 +88,26 @@ async function launch(
   };
 }
 
+// Regression: the shell reports `hasShareState` for the app's own live address
+// too. Reading that as an authored share hid the card forever after one reload,
+// so first launch must follow `hasAuthoredShareState` instead.
+test('a reload of the app’s own live address still offers first launch', async (t) => {
+  const enabled = [];
+  const { root } = await launch(t, {
+    styleManager: { hasShareState: true, hasAuthoredShareState: false },
+    dataManager: {
+      setEnabled: async (id) => {
+        enabled.push(id);
+        return true;
+      },
+    },
+  });
+  assert.equal(root.hidden, false);
+  assert.match(root.textContent, /Your window to the world/);
+  // Offering the card still enables nothing: feeds stay off until asked.
+  assert.deepEqual(enabled, []);
+});
+
 test('the card is hidden until initialized, then reveals the 1-screen Keyhole welcome', async (t) => {
   document.body.replaceChildren();
   const pinia = createPinia();

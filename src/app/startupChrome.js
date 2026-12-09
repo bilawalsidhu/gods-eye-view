@@ -1,4 +1,8 @@
-import { initFirstRunExperience } from '../firstRunExperience.js';
+import {
+  initFirstRunExperience,
+  readFirstRunChoice,
+  rearmFirstRunMission,
+} from '../firstRunExperience.js';
 
 /**
  * Reveal welcome controls only after restoration and the loading transition.
@@ -13,11 +17,18 @@ export function startApplicationChrome({
   initializeWelcome = initFirstRunExperience,
   initializeSettings,
   playOpening = null,
+  readChosenMission = () => readFirstRunChoice(),
+  rearmChosenMission = rearmFirstRunMission,
+  // Smart Layers listens for this and settles the view it is looking at; no
+  // camera flight is involved, so the visit's own altitude survives.
+  rearmSmartLayers = () =>
+    globalThis.dispatchEvent?.(new Event('gev:smart-layers-rearm')),
 }) {
   let disposed = false;
   let firstRun;
   let opening = null;
   let revealTimer;
+  let rearmTimer;
   let resolveDelay;
   const minimumDelay = new Promise((resolve) => {
     resolveDelay = resolve;
@@ -26,11 +37,31 @@ export function startApplicationChrome({
   // A navigation stamped after this (a search, a posted view, a later link)
   // owns the camera: the opening must not take it back.
   const generationAtStart = styleManager._navigationGeneration;
+  /**
+   * Re-arm the mission this tab chose, after the welcome step has decided
+   * whether the card is up: Smart Layers settles at the restored view's band
+   * again, so its feeds come back with the camera left where it is. A link
+   * owns the view and the card pauses the controller, so neither re-arms.
+   */
+  const rearmChosenLayers = () => {
+    if (disposed || signal.aborted) return;
+    const launcher =
+      loadingScreen.ownerDocument?.getElementById?.('first-run-launcher');
+    rearmChosenMission({
+      choice: readChosenMission(),
+      isAuthoredShare: Boolean(styleManager.hasAuthoredShareState),
+      launcherVisible: Boolean(
+        launcher && !launcher.hidden && launcher.getClientRects?.().length,
+      ),
+      rearm: rearmSmartLayers,
+    });
+  };
   const revealFirstRun = () => {
     if (disposed || signal.aborted || firstRun) return;
     firstRun = initializeWelcome?.({ styleManager, dataManager });
     clearTimeout(revealTimer);
     loadingScreen.removeEventListener('transitionend', revealFirstRun);
+    rearmTimer = setTimeout(rearmChosenLayers, 0);
   };
   // Welcome waits for the cover's fade, or for 900 ms where none ends.
   const revealAfterCover = () => {
@@ -106,6 +137,7 @@ export function startApplicationChrome({
     opening?.cancel();
     clearTimeout(delayTimer);
     clearTimeout(revealTimer);
+    clearTimeout(rearmTimer);
     resolveDelay();
     loadingScreen.removeEventListener('transitionend', revealFirstRun);
     firstRun?.destroy();

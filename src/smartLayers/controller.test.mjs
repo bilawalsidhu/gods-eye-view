@@ -14,6 +14,7 @@ import {
   RETIRE_DISSOLVE_MS,
   createSmartLayersController,
 } from './controller.js';
+import { SMART_LAYERS_SESSION_OFF_KEY } from './sessionChoices.js';
 import {
   LAYER_POLICY,
   LONG_DWELL_MS,
@@ -206,6 +207,7 @@ function memoryStorage(initial = {}) {
   return {
     getItem: (k) => (map.has(k) ? map.get(k) : null),
     setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
     map,
   };
 }
@@ -459,7 +461,7 @@ test('fresh share link starts dormant until band changes and never retires share
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
   });
   ctrl.subscribe((e) => {
     if (e.type === 'transition') transitions.push(e.transition);
@@ -603,7 +605,7 @@ test('selected layer is never retired, failed enable cools down, switch off/on a
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     host: { session: exported },
   });
   assert.equal(ctrl2.getState().phase, 'active', 'session skips dormant');
@@ -794,7 +796,7 @@ test('renderer switch restores keep-only auto layers even across a paused Storie
     timers,
     storage: memoryStorage(),
     paused: () => true,
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     host: { session: session1 },
   });
   await advance(SETTLE_MS * 2);
@@ -811,7 +813,7 @@ test('renderer switch restores keep-only auto layers even across a paused Storie
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     host: { session: session2 },
   });
@@ -1079,7 +1081,7 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
       timers,
       storage: memoryStorage(),
       paused: () => paused,
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       host: {
         session: {
@@ -1121,7 +1123,7 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
     await fm.manager.setEnabled('satellites', true, {
@@ -1151,7 +1153,7 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
     });
     ctrl.subscribe((e) => {
       if (e.type === 'transition') transitions.push(e.transition);
@@ -1534,7 +1536,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: { session: exported },
     });
     await advance(LONG_DWELL_MS);
@@ -2042,7 +2044,7 @@ test('R3 #6 #7: renderer switch retires handedView Satellites at District and re
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     host: { session: exported },
   });
   ctrl2.subscribe((e) => {
@@ -2616,7 +2618,7 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       timers,
       storage,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: {
         session,
         available: (id) => (id === 'local-firms' ? true : undefined),
@@ -2960,7 +2962,7 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       timers,
       storage: memoryStorage({ 'gev:smart-layers:v1': '0' }),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: { session },
     });
     ctrl2.notifyInitialShareRestoreSettled();
@@ -3057,7 +3059,7 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       storage: memoryStorage(),
       paused: () => paused,
       host: { session },
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
     });
     await initial;
     paused = false;
@@ -5307,7 +5309,7 @@ test('R23: renderer switch preserves dormant share phase without enabling extra 
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
   });
   await advance(SETTLE_MS);
   assert.equal(ctrl1.getState().phase, 'dormant');
@@ -5324,7 +5326,7 @@ test('R23: renderer switch preserves dormant share phase without enabling extra 
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     host: { session },
   });
   ctrl2.notifyInitialShareRestoreSettled();
@@ -5375,7 +5377,7 @@ test('heavy cold hydrates serialize instead of starting concurrently, while ligh
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: {
         session: {
           autoActiveIds: ['flights', 'local-firms'],
@@ -5636,7 +5638,7 @@ for (const finishDuringMotion of [true, false]) {
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: {
         available: (id) =>
           ['ais-live-vessels', 'local-firms', 'weather-radar'].includes(id),
@@ -6598,6 +6600,377 @@ test('Full Reset (notifyGlobeReset) clears sessionLockedOff and re-populates Glo
     assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
     assert.equal(fm.manager.isEnabled('satellites'), true);
     ctrl.destroy();
+  }
+});
+
+test('a first-run mission re-arm settles the view without releasing the layers this tab turned off', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 500_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'ais-live-vessels'],
+  });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+  await advance(SETTLE_MS);
+
+  // The visitor turns flights off on this visit.
+  await fm.manager.setEnabled('flights', false, { origin: 'user' });
+  assert.ok(ctrl.getState().sessionLockedOff.includes('flights'));
+
+  // A reload re-arms the mission: the feeds come back at the restored band,
+  // but the layer this tab switched off is not part of them.
+  fc.setPose({ height: 23_000_000 });
+  ctrl.notifyMissionRearm();
+  await advance(10);
+  assert.ok(ctrl.getState().sessionLockedOff.includes('flights'));
+  assert.equal(
+    fm.manager.isEnabled('flights'),
+    false,
+    'the tab’s OFF choice survives the re-arm',
+  );
+  assert.equal(
+    fm.manager.isEnabled('ais-live-vessels'),
+    true,
+    'the re-arm still settles the restored view’s band',
+  );
+  assert.equal(fm.manager.isEnabled('satellites'), true);
+  ctrl.destroy();
+});
+
+test('a mission re-arm does not resume Smart Layers while an authored share is open', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'satellites', 'ais-live-vessels'],
+  });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+  });
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.getState().phase, 'active');
+
+  // An authored share opened in the tab: Satellites only.
+  fc.setPose({ height: 500_000 });
+  await fm.manager.setEnabled('flights', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('ais-live-vessels', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('satellites', true, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  ctrl.notifyNavigationRestoreSettled({ isShare: true });
+  assert.equal(ctrl.getState().phase, 'dormant');
+
+  // A first-run re-arm arriving now must leave the share and the phase alone.
+  ctrl.notifyMissionRearm();
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.getState().phase, 'dormant');
+  assert.deepEqual(ctrl.getState().autoActiveIds, []);
+  assert.equal(
+    fm.manager.isEnabled('flights'),
+    false,
+    'the re-arm added a layer under the share',
+  );
+  assert.equal(fm.manager.isEnabled('ais-live-vessels'), false);
+  assert.equal(fm.manager.isEnabled('satellites'), true);
+  await advance(LONG_DWELL_MS);
+  assert.equal(ctrl.getState().phase, 'dormant');
+  assert.equal(fm.manager.isEnabled('flights'), false);
+
+  // Closing the share still resumes Smart Layers, so the guard is dormant-only.
+  await fm.manager.setEnabled('flights', true, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  await fm.manager.setEnabled('ais-live-vessels', true, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  ctrl.notifyNavigationRestoreSettled({ isShare: false });
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.getState().phase, 'active');
+  assert.equal(fm.manager.isEnabled('flights'), true);
+  ctrl.destroy();
+});
+
+test('a reload keeps only the layer this tab switched off off, without freezing the feeds its passive restore omits', async () => {
+  const tab = memoryStorage();
+  const startLayerIds = ['flights', 'ais-live-vessels'];
+
+  // The document before the reload, at country band: Smart Layers brings its
+  // own feeds on, and the listener switches Military Flights off.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 3_500_000 });
+    const fm = fakeManager({ enabled: startLayerIds });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      sessionStorage: tab,
+      startLayerIds,
+    });
+    await advance(SETTLE_MS);
+    assert.equal(
+      fm.manager.isEnabled('military'),
+      true,
+      'Smart Layers must own the military feed before the listener can switch it',
+    );
+    await fm.manager.setEnabled('military', false, { origin: 'user' });
+    await advance(10);
+    assert.deepEqual(
+      JSON.parse(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY)),
+      ['military'],
+      'the tab’s own switch must be recorded for the reload',
+    );
+
+    // Switching it back on is not a switch to carry over.
+    await fm.manager.setEnabled('military', true, { origin: 'user' });
+    await advance(10);
+    assert.equal(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY), null);
+    await fm.manager.setEnabled('military', false, { origin: 'user' });
+    await advance(10);
+    ctrl.destroy();
+  }
+
+  // The reload, at the same camera and with the address’s empty layer payload
+  // restoring every registered layer off through the passive restore origin.
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 3_500_000 });
+  const fm = fakeManager({
+    enabled: [...startLayerIds, 'military'],
+  });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    sessionStorage: tab,
+    startLayerIds,
+  });
+  assert.deepEqual(
+    ctrl.getState().sessionLockedOff,
+    ['military'],
+    'only the layer this tab switched off may be locked off',
+  );
+  for (const id of [...startLayerIds, 'military']) {
+    await fm.manager.setEnabled(id, false, {
+      origin: LAYER_RESTORE_ORIGINS.share,
+    });
+  }
+
+  // The start settle brings the mission’s feeds back, including the configured
+  // start layers the restore merely omitted, and leaves the switched one off.
+  await advance(SETTLE_MS);
+  assert.equal(
+    fm.manager.isEnabled('flights'),
+    true,
+    'the passive restore must not freeze a start layer the listener never switched off',
+  );
+  assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+  assert.equal(
+    fm.manager.isEnabled('military'),
+    false,
+    'the reload revived a layer this tab switched off',
+  );
+  ctrl.notifyMissionRearm();
+  await advance(10);
+  assert.equal(
+    fm.manager.isEnabled('military'),
+    false,
+    'the re-arm revived a layer this tab switched off',
+  );
+  assert.equal(fm.manager.isEnabled('flights'), true);
+
+  // A Full Reset discards the tab’s switch, including the record a later
+  // reload would read.
+  ctrl.notifyGlobeReset();
+  await advance(SETTLE_MS);
+  assert.deepEqual(ctrl.getState().sessionLockedOff, []);
+  assert.equal(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY), null);
+  assert.equal(
+    fm.manager.isEnabled('military'),
+    true,
+    'the reset must settle the band afresh',
+  );
+  ctrl.destroy();
+});
+
+test('an authored share opened later owns the layers, and closing it leaves no tab switch to suppress them', async () => {
+  const tab = memoryStorage();
+  const startLayerIds = ['flights', 'ais-live-vessels'];
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 3_500_000 });
+  const fm = fakeManager({ enabled: startLayerIds });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    sessionStorage: tab,
+    startLayerIds,
+  });
+  await advance(SETTLE_MS);
+
+  // This tab switched Military Flights off before the share arrived.
+  await fm.manager.setEnabled('military', false, { origin: 'user' });
+  await advance(10);
+  assert.deepEqual(ctrl.getState().sessionLockedOff, ['military']);
+  assert.deepEqual(JSON.parse(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY)), [
+    'military',
+  ]);
+
+  // An authored share opened later in the tab turns Military Flights on itself
+  // and keeps Satellites only: the link owns the layer state now.
+  await fm.manager.setEnabled('military', true, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('earthquakes', true, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('flights', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('ais-live-vessels', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  ctrl.notifyNavigationRestoreSettled({ isShare: true });
+  assert.equal(ctrl.getState().phase, 'dormant');
+  assert.equal(
+    fm.manager.isEnabled('military'),
+    true,
+    'the tab’s earlier switch overrode the share that turned the layer on',
+  );
+  assert.deepEqual(
+    ctrl.getState().sessionLockedOff,
+    [],
+    'the share must release the tab’s recorded switch',
+  );
+  assert.equal(tab.getItem(SMART_LAYERS_SESSION_OFF_KEY), null);
+  await advance(LONG_DWELL_MS);
+  assert.equal(fm.manager.isEnabled('military'), true);
+  assert.equal(fm.manager.isEnabled('earthquakes'), true);
+
+  // Back to the tab’s own view: the local restore brings the start layers back
+  // and the view’s old state leaves Military Flights off. Smart Layers resumes,
+  // and because the share released the tab’s switch it is free to bring it on.
+  await fm.manager.setEnabled('flights', true, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  await fm.manager.setEnabled('ais-live-vessels', true, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  await fm.manager.setEnabled('military', false, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  ctrl.notifyNavigationRestoreSettled({ isShare: false });
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.getState().phase, 'active');
+  assert.equal(
+    fm.manager.isEnabled('military'),
+    true,
+    'the tab’s earlier switch still suppressed the layer after the share closed',
+  );
+  assert.equal(fm.manager.isEnabled('flights'), true);
+  ctrl.destroy();
+});
+
+test('a switch still holds for the document when sessionStorage is unavailable, and the next document starts free', async () => {
+  const startLayerIds = ['flights', 'ais-live-vessels'];
+  const blocked = {
+    getItem() {
+      throw new Error('sessionStorage is blocked');
+    },
+    setItem() {
+      throw new Error('sessionStorage is blocked');
+    },
+    removeItem() {
+      throw new Error('sessionStorage is blocked');
+    },
+  };
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 3_500_000 });
+  const fm = fakeManager({ enabled: startLayerIds });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    sessionStorage: blocked,
+    startLayerIds,
+  });
+  await advance(SETTLE_MS);
+  await fm.manager.setEnabled('military', false, { origin: 'user' });
+  await advance(10);
+  assert.deepEqual(ctrl.getState().sessionLockedOff, ['military']);
+  ctrl.notifyMissionRearm();
+  await advance(10);
+  assert.equal(
+    fm.manager.isEnabled('military'),
+    false,
+    'a blocked record must not drop the switch the tab just made',
+  );
+  ctrl.destroy();
+
+  // With no record to read, the next document simply starts free of switches.
+  const fm2 = fakeManager({ enabled: startLayerIds });
+  const ctrl2 = createSmartLayersController({
+    manager: fm2.manager,
+    camera: fakeCamera({ ...BOSTON, height: 3_500_000 }).camera,
+    timers,
+    storage: memoryStorage(),
+    sessionStorage: blocked,
+    startLayerIds,
+  });
+  assert.deepEqual(ctrl2.getState().sessionLockedOff, []);
+  await advance(SETTLE_MS);
+  assert.equal(fm2.manager.isEnabled('military'), true);
+  ctrl2.destroy();
+});
+
+test('a default sessionStorage whose accessor throws cannot break the Smart Layers controller', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'sessionStorage',
+  );
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    get() {
+      throw new Error('sessionStorage is blocked');
+    },
+  });
+  try {
+    const { timers, advance } = fakeTimers();
+    const fm = fakeManager({ enabled: ['flights'] });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fakeCamera({ ...BOSTON, height: 3_500_000 }).camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights'],
+    });
+    await advance(SETTLE_MS);
+    await fm.manager.setEnabled('military', false, { origin: 'user' });
+    await advance(10);
+    assert.deepEqual(ctrl.getState().sessionLockedOff, ['military']);
+    ctrl.notifyMissionRearm();
+    await advance(10);
+    assert.equal(fm.manager.isEnabled('military'), false);
+    ctrl.destroy();
+  } finally {
+    if (descriptor)
+      Object.defineProperty(globalThis, 'sessionStorage', descriptor);
+    else delete globalThis.sessionStorage;
   }
 });
 

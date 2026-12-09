@@ -72,6 +72,43 @@ cannot name still makes a place view. Opening a vessel thing view with a
 world time waits for the vessel layer's snapshot at that time and selects the
 vessel once it has it.
 
+## What counts as an authored share
+
+The address bar follows the live view in the long form, so most addresses the
+app meets are its own: every pan, layer toggle and style change rewrites the
+hash. An address is an **authored share** — a link someone made and sent, as
+opposed to the app's own place — only when one of these holds:
+
+- it is a short link (`<app>/share/<code>`), or a host handed the code to the
+  app as `initialShareCode`;
+- the long form carries the link's created-at stamp (`at`);
+- the history entry it arrived in is not one the app wrote: the app stamps
+  every address it writes with `gevLiveView: true` (`liveViewEntry` in
+  `src/sharelink.js`), so a reload of a stamped entry is the live view, not a
+  link.
+
+`parseInitialHash` reports this as `authoredShare`, and
+`hasAuthoredShareState` (`src/ui/shareRestoration.js`) carries it to the two
+owners that read the address: first launch, where an authored share never
+shows the launcher, and Smart Layers, where an authored share's layers replace
+the visitor's own. A tab-history replay is this tab's own view: it restores with
+`layerOrigin: 'local-restore'` and is not authored.
+
+Two rules follow for anyone who rewrites the address.
+
+1. **Keep the entry's state.** `history.replaceState(null, …)` clears
+   `gevLiveView` along with whatever another owner stored, and the next reload
+   then reads the app's own address as an authored share. Pass the state
+   through — `history.replaceState(history.state ?? null, '', url)`. The stamp
+   itself is private to `src/sharelink.js`: a writer only has to carry it, never
+   build it. A test in `src/sharelink.navigation.test.mjs` fails on a writer
+   that clears it; the one exception is the panel embed host
+   (`src/app/globePanelRuntime.js`), which mounts this document at a link's view
+   of the host's choosing.
+2. **Never stamp a link's entry.** A hash read from the address bar, or
+   forwarded by another document, is what the visitor asked for; only the
+   app's own writes claim an entry.
+
 ## Street-level photos (`sl`)
 
 Views built by `show_in_gods_eye_view` or `src/view/index.js` can add

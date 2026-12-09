@@ -6148,6 +6148,7 @@
       "src/smartLayers/coverage.js",
       "src/smartLayers/policy.js",
       "src/smartLayers/preference.js",
+      "src/smartLayers/sessionChoices.js",
       "src/sources/adsbFields.js",
       "src/sources/adsbRecords.js",
       "src/sources/capability.js",

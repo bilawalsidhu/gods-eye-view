@@ -221,6 +221,33 @@ export function stripKeylessBasemapFromHash(hash) {
   }
 }
 
+/**
+ * Rewrite the address without the keyless basemap, keeping the history entry's
+ * state: another owner keeps its place there, and the live writer's
+ * `gevLiveView` marker is what stops a reload reading this address as an
+ * authored share. Best effort — continuity is a nicety, never a blocker.
+ * @param {{ location?: Location, history?: History }} [ports]
+ * @returns {boolean} Whether the address was rewritten.
+ */
+export function stripKeylessBasemapFromAddress({
+  location = globalThis.location,
+  history = globalThis.history,
+} = {}) {
+  try {
+    const next = stripKeylessBasemapFromHash(location?.hash?.slice(1) || '');
+    if (next === null) return false;
+    history?.replaceState?.(
+      // Clearing the state would drop both marks; carry them over.
+      history?.state ?? null,
+      '',
+      new URL(`#${next}`, location.href).href,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const TIER_DOTS = Object.freeze({ metered: '🔴', paid: '🔴', free: '🟡' });
 
 /** One key row as the view renders it, from the status payload's own text. */
@@ -412,28 +439,17 @@ export async function initKeySetup({
       state.generation += 1;
       render(payload.status);
       if (googleWasUnset && payload.saved?.includes('GOOGLE_MAPS_API_KEY')) {
-        const strip = () => {
-          try {
-            const next = stripKeylessBasemapFromHash(
-              globalThis.location?.hash?.slice(1) || '',
-            );
-            if (next !== null)
-              globalThis.history?.replaceState?.(
-                null,
-                '',
-                new URL(`#${next}`, globalThis.location.href).href,
-              );
-          } catch {
-            // Continuity is a nicety, never a blocker.
-          }
-        };
-        strip();
+        stripKeylessBasemapFromAddress();
         // The live share writer may re-serialize the still-OSM stack before
         // the restart's reload lands, so strip again at the door.
-        globalThis.addEventListener?.('pagehide', strip, {
-          once: true,
-          signal: lifetime.signal,
-        });
+        globalThis.addEventListener?.(
+          'pagehide',
+          stripKeylessBasemapFromAddress,
+          {
+            once: true,
+            signal: lifetime.signal,
+          },
+        );
       }
       say(t(doneMessageKey, { store: storeLabel() }));
     } catch (error) {

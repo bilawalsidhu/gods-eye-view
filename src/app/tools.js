@@ -120,13 +120,10 @@ export function createApplicationTools({
   onSceneDirector?.(sceneDirector);
   let smartLayersController = null;
   if (smartLayers !== false) {
-    const hasRealShareState = () =>
-      Boolean(
-        styleManager._initialShareState &&
-        styleManager._initialShareState.layerOrigin !==
-          LAYER_RESTORE_ORIGINS.local,
-      );
-    let initialSharePending = hasRealShareState();
+    // A reload of this app's own live address parses as a share state but was
+    // not authored elsewhere, so Smart Layers keeps adapting there instead of
+    // standing down.
+    let initialSharePending = Boolean(styleManager.hasAuthoredShareState);
     const isCorePaused = () =>
       isCoreSmartLayersPaused({
         doc: document,
@@ -160,7 +157,7 @@ export function createApplicationTools({
       paused: isCorePaused,
       selectionLayerId: protectedLayerIds,
       startLayerIds: styleManager._shareRestoration?._startLayers ?? [],
-      hasShareState: hasRealShareState,
+      hasAuthoredShareState: () => Boolean(styleManager.hasAuthoredShareState),
       host: smartLayers && typeof smartLayers === 'object' ? smartLayers : {},
     });
     const smartLayersPresenter = createSmartLayersPresenter({
@@ -183,8 +180,14 @@ export function createApplicationTools({
           : detail?.layerOrigin !== LAYER_RESTORE_ORIGINS.local;
       smartLayersController.notifyNavigationRestoreSettled({ isShare });
     };
+    // A Full Reset discards this session's layer choices and settles afresh; a
+    // first-run re-arm only settles the view the controller is looking at now,
+    // so the layers this tab switched off survive it. Neither moves the camera.
     const onGlobeReset = () => {
       smartLayersController.notifyGlobeReset();
+    };
+    const onMissionRearm = () => {
+      smartLayersController.notifyMissionRearm();
     };
     void Promise.resolve(styleManager.initialRestorePromise).finally(
       onInitialShareSettled,
@@ -198,6 +201,7 @@ export function createApplicationTools({
       onNavShareSettled,
     );
     window.addEventListener('gev:globe-reset', onGlobeReset);
+    window.addEventListener('gev:smart-layers-rearm', onMissionRearm);
     const stopCorePauseObservers = observeCoreSmartLayersPause({
       doc: document,
       pinia: applicationPinia(),
@@ -214,6 +218,7 @@ export function createApplicationTools({
         onNavShareSettled,
       );
       window.removeEventListener('gev:globe-reset', onGlobeReset);
+      window.removeEventListener('gev:smart-layers-rearm', onMissionRearm);
       stopCorePauseObservers();
       smartLayersPresenter.destroy();
       smartLayersController.destroy();

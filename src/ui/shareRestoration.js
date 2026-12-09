@@ -161,6 +161,22 @@ export function sharedFixNotice(entity, observedAtMs, nowMs = Date.now()) {
   return { message: t(notices.at, { time }), detail };
 }
 
+/**
+ * Whether a parsed address was authored elsewhere as a share link.
+ *
+ * A share code is a link by construction and `buildLink()` stamps `at` into
+ * every long-form link it hands out, while this app's live address writer
+ * deletes `at` (src/sharelink.js). Reading the two alike made a reload of the
+ * app's own address look like an authored "nothing is on" share: Smart Layers
+ * stood down and the first-run card was suppressed.
+ *
+ * @param {{ authoredShare?: boolean } | null} [state] A parsed address.
+ * @returns {boolean}
+ */
+export function isAuthoredShareState(state) {
+  return Boolean(state?.authoredShare);
+}
+
 /** Own initial share restoration, durable layer state and restoration notices. */
 export class ShareRestoration {
   constructor({
@@ -215,6 +231,19 @@ export class ShareRestoration {
   attachLinks(shareLinkManager) {
     this.shareLinkManager = shareLinkManager;
     this._initialShareState = shareLinkManager.parseInitialHash();
+  }
+
+  /**
+   * Whether the page opened from a share someone else authored, rather than a
+   * reload of this app's own live address. Restore runs for both; this decides
+   * whether the address counts as an authored view, so first launch and Smart
+   * Layers keep working on our own URL.
+   * @returns {boolean}
+   */
+  get hasAuthoredShareState() {
+    return Boolean(
+      this._hasShareState && isAuthoredShareState(this._initialShareState),
+    );
   }
   start() {
     // Restore from URL hash if present

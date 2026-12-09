@@ -10,9 +10,13 @@ import {
   exclusiveSurfaceActive,
 } from './exclusiveSurfaces.js';
 import {
+  FIRST_RUN_CHOICE_KEY,
   FIRST_RUN_MISSIONS,
   FIRST_RUN_SESSION_KEY,
   FIRST_RUN_STORAGE_KEY,
+  readFirstRunChoice,
+  rearmFirstRunMission,
+  rememberFirstRunChoice,
   rememberFirstRunSessionDismissed,
   runFirstRunChoice,
   setFirstRunSuppressed,
@@ -584,6 +588,61 @@ test('Environmental enables BOTH its feeds and pulls out to the globe', async ()
   assert.equal(outcome.ok, true);
   assert.deepEqual(spy.calls.layerIds, ['earthquakes', 'local-firms']);
   assert.equal(spy.calls.globeFlights, 1);
+});
+
+test('the mission a tab chose is remembered for that tab only', () => {
+  const session = memoryStorage(FIRST_RUN_CHOICE_KEY);
+  rememberFirstRunChoice('explore', session);
+  assert.equal(session.read(), 'explore');
+  assert.equal(readFirstRunChoice(session), 'explore');
+
+  // A mission this build no longer offers never replays anything.
+  assert.equal(
+    readFirstRunChoice(memoryStorage(FIRST_RUN_CHOICE_KEY, 'infrastructure')),
+    null,
+  );
+});
+
+test('choosing a mission records it for the replay', () => {
+  const module = fs.readFileSync(
+    new URL('./firstRunExperience.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(module, /rememberFirstRunChoice\(choice, sessionStorageRef\)/);
+});
+
+// A reload re-arms the chosen mission's layers instead of replaying its
+// framing: the feeds Explore shows are Smart Layers' automatic set at whatever
+// band the view came back to, and asking it to settle again wakes them without
+// the camera moving.
+test('Explore is re-armed without moving the camera', () => {
+  let rearms = 0;
+  const rearm = () => {
+    rearms += 1;
+  };
+  assert.equal(rearmFirstRunMission({ choice: 'explore', rearm }), true);
+  assert.equal(rearms, 1, 'the settle request is the whole re-arm');
+});
+
+test('the re-arm never fights a link, the launcher, or another mission', () => {
+  let rearms = 0;
+  const rearm = () => {
+    rearms += 1;
+  };
+  const skipped = [
+    { choice: 'explore', isAuthoredShare: true },
+    { choice: 'explore', launcherVisible: true },
+    { choice: 'environmental' },
+    { choice: 'space-missions' },
+    { choice: null },
+  ];
+  for (const options of skipped)
+    assert.equal(
+      rearmFirstRunMission({ ...options, rearm }),
+      false,
+      JSON.stringify(options),
+    );
+  assert.equal(rearms, 0);
 });
 
 test('the tile is the FULLY CONFIGURED experience: quakes and fires together', () => {

@@ -33,6 +33,12 @@ const initializedLaunchers = new WeakSet();
 export const FIRST_RUN_STORAGE_KEY = 'gev:first-run-mission:v1';
 /** Per-session dismissal. Written by every close path; scoped to sessionStorage. */
 export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
+/**
+ * The mission this tab's visitor chose. Session-scoped on purpose: a reload
+ * re-arms the mission, a new tab starts clean, and no visitor is pinned to a
+ * view they did not ask for again.
+ */
+export const FIRST_RUN_CHOICE_KEY = 'gev:first-run-mission-choice:v1';
 
 /*
  * MISSION → APP STATE, AND WHAT IT IS ALLOWED TO PERSIST
@@ -229,6 +235,50 @@ export function rememberFirstRunSessionDismissed(sessionStorageRef) {
 }
 
 /**
+ * Remember the mission this tab's visitor chose, so a reload can replay it.
+ * `readFirstRunChoice` owns the validation, so a mission this build drops
+ * between visits replays nothing.
+ * @param {string} choice Key of FIRST_RUN_MISSIONS.
+ * @param {{setItem: Function}|null} [sessionStorageRef]
+ */
+export function rememberFirstRunChoice(choice, sessionStorageRef) {
+  writeStored('session', sessionStorageRef, FIRST_RUN_CHOICE_KEY, choice);
+}
+
+/**
+ * The mission this tab's visitor chose, or null for one this build no longer
+ * offers (a mission dropped between visits must not replay anything).
+ * @param {{getItem: Function}|null} [sessionStorageRef]
+ * @returns {string|null}
+ */
+export function readFirstRunChoice(sessionStorageRef) {
+  const stored = readStored('session', sessionStorageRef, FIRST_RUN_CHOICE_KEY);
+  return stored && FIRST_RUN_MISSIONS[stored] ? stored : null;
+}
+
+/**
+ * Re-arm the mission this tab's visitor chose. Explore's feeds are Smart
+ * Layers' automatic set at whatever band the view came back to, so asking that
+ * controller to evaluate again brings them back without touching the camera.
+ *
+ * Never into an authored share (the link's own layer state owns the view) and
+ * never under the launcher, which pauses Smart Layers and settles by itself
+ * when it closes, so a re-arm there would only fight the caller.
+ * @returns {boolean} Whether the re-arm was requested.
+ */
+export function rearmFirstRunMission({
+  choice,
+  isAuthoredShare = false,
+  launcherVisible = false,
+  rearm,
+} = {}) {
+  if (choice !== 'explore') return false;
+  if (isAuthoredShare || launcherVisible) return false;
+  rearm();
+  return true;
+}
+
+/**
  * Run a launcher choice against the app's existing internal APIs.
  *
  * A failed mission is NOT closed: the visitor can retry or fall back to manual
@@ -323,7 +373,11 @@ export function initFirstRunExperience({
 
   if (
     !shouldShowFirstRun({
-      hasShareState: styleManager?.hasShareState,
+      // Only a share authored elsewhere outranks first launch. A reload of this
+      // app's own address parses as a share state but is not one, so it still
+      // offers the card.
+      hasShareState:
+        styleManager?.hasAuthoredShareState ?? styleManager?.hasShareState,
       storage,
       sessionStorageRef,
       location,
@@ -443,6 +497,7 @@ export function initFirstRunExperience({
     }
     if (closing) return;
     if (outcome?.ok) {
+      rememberFirstRunChoice(choice, sessionStorageRef);
       dismiss();
       return;
     }

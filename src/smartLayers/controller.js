@@ -29,6 +29,10 @@ import {
   readSmartLayersEnabled,
   writeSmartLayersEnabled,
 } from './preference.js';
+import {
+  readSessionOffChoices,
+  writeSessionOffChoices,
+} from './sessionChoices.js';
 
 /** Matches `MOVE_END_WAIT_MS` in `render/camera/events.js`: `moveEnd` fires 500 ms after motion stops. */
 const MOVE_END_WAIT_MS = 500;
@@ -105,11 +109,12 @@ function orderByPriority(layerIds, bandIndex) {
  * @param {object|null} [ports.clock] WorldClock port (`isLive`, `now`, `wallNow`, `subscribe`).
  * @param {object} [ports.timers] `{ setTimeout, clearTimeout, now }`.
  * @param {Pick<Storage, 'getItem'|'setItem'>|null} [ports.storage]
+ * @param {Pick<Storage, 'getItem'|'setItem'>|null} [ports.sessionStorage] Per-tab record of switched-off layers.
  * @param {() => boolean} [ports.paused]
  * @param {() => (string|Iterable<string>|null)} [ports.selectionLayerId]
  * @param {() => ('desktop'|'constrained')} [ports.profile]
  * @param {Iterable<string>} [ports.startLayerIds]
- * @param {() => boolean} [ports.hasShareState]
+ * @param {() => boolean} [ports.hasAuthoredShareState]
  * @param {object} [ports.host] Host policy hooks (`eligible`, `available`, `timeCapable`, `coverage`, `paused`, `onEvent`, `session`, `setLayerOpacity`).
  * @param {(layerId: string, alpha: number) => (boolean|void)} [ports.setLayerOpacity] Optional opacity hook overriding the default module/draw-port resolver.
  * @param {(cb: (ts: number) => void) => number} [ports.requestAnimationFrame]
@@ -122,11 +127,12 @@ export function createSmartLayersController({
   clock = null,
   timers = defaultTimers(),
   storage = undefined,
+  sessionStorage = undefined,
   paused = () => false,
   selectionLayerId = () => null,
   profile = () => profileOf(),
   startLayerIds = [],
-  hasShareState = () => false,
+  hasAuthoredShareState = () => false,
   host = {},
   setLayerOpacity = null,
   requestAnimationFrame = null,
@@ -144,7 +150,14 @@ export function createSmartLayersController({
   let pendingResumeAutoIds = new Set();
   const startupOwnedIds = new Set();
   const sessionLockedOn = new Set();
-  const sessionLockedOff = new Set();
+  // A reload keeps the layers this tab's listener switched off. The passive
+  // restore cannot tell their switch from a layer the address merely omits,
+  // so the switch is recorded for the tab and read back here; only this set's
+  // members are ever locked off, never every configured start layer.
+  const sessionLockedOff = new Set(readSessionOffChoices(sessionStorage));
+  const persistSessionOffChoices = () =>
+    writeSessionOffChoices(sessionLockedOff, sessionStorage);
+
   // Confirmed hydrations (settled enabled) vs epoch-keyed in-flight reservations.
   const hydratedIds = new Set();
   const pendingHydrationEpochs = new Map();
@@ -2472,7 +2485,7 @@ export function createSmartLayersController({
           pendingResumeAutoIds.add(id);
         }
       }
-    } else if (!hasShareState?.()) {
+    } else if (!hasAuthoredShareState?.()) {
       for (const id of startLayerSet) {
         if (isLayerEnabledOrEnabling(id)) startupOwnedIds.add(id);
       }
@@ -2497,7 +2510,7 @@ export function createSmartLayersController({
       phase = 'active';
       pendingSessionResume = true;
     }
-  } else if (hasShareState?.()) {
+  } else if (hasAuthoredShareState?.()) {
     phase = 'dormant';
   } else {
     phase = 'starting';
@@ -2599,6 +2612,7 @@ export function createSmartLayersController({
       }
       pendingHydrationEpochs.delete(layerId);
     }
+    persistSessionOffChoices();
     if (layerId === 'cctv') {
       probedCctvPendingReconcile = false;
       if (probe) invalidateProbe();
@@ -3081,6 +3095,46 @@ export function createSmartLayersController({
     );
   }
 
+  /**
+   * The one settle behind both external settle requests, so the Full Reset and
+   * the first-run re-arm cannot drift apart. `releaseSessionChoices` is the
+   * whole difference: a Full Reset discards this tab's OFF switches (including
+   * the record a reload reads back), failure cooldowns and the stale band,
+   * while a re-arm settles the view the controller is looking at and keeps
+   * them. Neither moves the camera.
+   */
+  const settleAfterRequest = ({ releaseSessionChoices }) => {
+    if (destroyed) return;
+    const wasDormant = smartEnabled && phase === 'dormant';
+    const prunedLockOn = pruneInactiveLockedOn();
+    const releasedState =
+      releaseSessionChoices && (sessionLockedOff.size > 0 || cooldown.size > 0);
+    if (releaseSessionChoices) {
+      sessionLockedOff.clear();
+      cooldown.clear();
+      persistSessionOffChoices();
+    }
+    band = null;
+    generation += 1;
+    clearAllTimers();
+    suppressNextResumeEval = false;
+    suppressCurrentMotionEnd = false;
+    clearMotionPose = null;
+    if (wasDormant) {
+      phase = 'active';
+      dormantBaselineReady = true;
+    }
+    if (releasedState || wasDormant || prunedLockOn) emitChange();
+    if (smartEnabled && !isPaused() && !isClearAllActive()) {
+      if (!cameraMoving && camera?.flying !== true) {
+        lastActivityAt = timers.now();
+        void evaluate('camera');
+      } else {
+        scheduleSettle('camera');
+      }
+    }
+  };
+
   return {
     getState,
     isAuto: (layerId) => smartEnabled && autoActiveIds.has(layerId),
@@ -3180,6 +3234,7 @@ export function createSmartLayersController({
         startupOwnedIds.delete(layerId);
         sessionLockedOff.delete(layerId);
         sessionLockedOn.add(layerId);
+        persistSessionOffChoices();
         emitHostEvent({
           name: 'smart_layers.layer_locked',
           layerId,
@@ -3290,10 +3345,12 @@ export function createSmartLayersController({
             abortedEnableIds.delete(id);
             sessionLockedOn.delete(id);
             sessionLockedOff.add(id);
+            persistSessionOffChoices();
           } else if (!superseded && !sessionLockedOn.has(id)) {
             // Refused/failed disable: undo the optimistic explicit lock so a
             // still-visible layer stays AUTO-managed rather than stranded.
             sessionLockedOff.delete(id);
+            persistSessionOffChoices();
             if (smartEnabled && !isPaused() && isLayerEnabledOrEnabling(id)) {
               autoActiveIds.add(id);
               if (wasStartupOwned) startupOwnedIds.add(id);
@@ -3346,6 +3403,7 @@ export function createSmartLayersController({
             autoActiveIds.delete(id);
             startupOwnedIds.delete(id);
             sessionLockedOff.delete(id);
+            persistSessionOffChoices();
             sessionLockedOn.add(id);
             hydratedIds.add(id);
           } else if (
@@ -3400,6 +3458,11 @@ export function createSmartLayersController({
       initialSessionRestorePending = false;
       probedCctvPendingReconcile = false;
       if (isShare) {
+        // An authored share owns the layer state it carries: this tab's earlier
+        // OFF switches do not suppress the link now, nor the layers the tab
+        // restores once the share closes, so the record goes with the switch.
+        sessionLockedOff.clear();
+        persistSessionOffChoices();
         autoActiveIds.clear();
         startupOwnedIds.clear();
         if (smartEnabled) {
@@ -3424,34 +3487,21 @@ export function createSmartLayersController({
         scheduleSettle('resume');
       }
     },
+    /** The Full Reset button: discard this tab's layer choices and settle. */
     notifyGlobeReset() {
-      if (destroyed) return;
-      const hadState =
-        sessionLockedOff.size > 0 ||
-        cooldown.size > 0 ||
-        (smartEnabled && phase === 'dormant');
-      const prunedLockOn = pruneInactiveLockedOn();
-      sessionLockedOff.clear();
-      cooldown.clear();
-      band = null;
-      generation += 1;
-      clearAllTimers();
-      suppressNextResumeEval = false;
-      suppressCurrentMotionEnd = false;
-      clearMotionPose = null;
-      if (smartEnabled && phase === 'dormant') {
-        phase = 'active';
-        dormantBaselineReady = true;
-      }
-      if (hadState || prunedLockOn) emitChange();
-      if (smartEnabled && !isPaused() && !isClearAllActive()) {
-        if (!cameraMoving && camera?.flying !== true) {
-          lastActivityAt = timers.now();
-          void evaluate('camera');
-        } else {
-          scheduleSettle('camera');
-        }
-      }
+      settleAfterRequest({ releaseSessionChoices: true });
+    },
+    /**
+     * A first-run mission re-arm asks for the settle a globe reset asks for,
+     * but it is not a reset: it settles the view the visitor is looking at and
+     * leaves every switch this tab made alone, including the layer the reload's
+     * own record kept off. Only a Full Reset releases those choices.
+     */
+    notifyMissionRearm() {
+      // An authored share is open: its link owns the layer state, so a re-arm
+      // waits for the share to close, whose local restore resumes on its own.
+      if (phase === 'dormant') return;
+      settleAfterRequest({ releaseSessionChoices: false });
     },
     notifyInitialShareRestoreSettled() {
       if (destroyed) return;
@@ -3708,6 +3758,7 @@ export function createSmartLayersController({
             if (!touchedOn.has(id)) sessionLockedOff.add(id);
           }
           for (const id of touchedOff) sessionLockedOff.add(id);
+          persistSessionOffChoices();
 
           const nextSmartEnabled = session.userToggledSmartSwitch
             ? smartEnabled

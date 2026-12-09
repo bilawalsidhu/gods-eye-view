@@ -8,6 +8,7 @@ import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import {
   LAYER_STATE_REGISTRY,
   REGISTERED_LAYER_IDS,
+  SMART_LAYER_ORIGIN,
   createDefaultLayerState,
   serializeStoredLayerState,
   LAYER_STATE_STORAGE_KEY,
@@ -308,5 +309,39 @@ test('share restore of Missions alone applies the saved satellite options', asyn
     `satellite catalog after share restore: ${p.catalog}`,
   );
   assert.equal(p.classes, 'sitp');
+  c.destroy();
+});
+
+// Smart Layers' automatic enables are session-only by contract: they use the
+// non-explicit 'smart' origin, so they never reach _commitExplicit and never
+// write `gev:layer-state:v2`. A reload restores the visitor's own choices only.
+// If this starts failing, an automatic feed has become a durable one and the
+// feeds-come-back-on-reload behaviour changed.
+test('an automatic Smart Layers enable never becomes durable layer state', async () => {
+  const written = new Map();
+  const m = manager();
+  const c = new LayerStateCoordinator(m, sink(), {
+    storage: {
+      getItem: (key) => written.get(key) ?? null,
+      setItem: (key, value) => written.set(key, value),
+    },
+  });
+  c.start({ allowLocalState: false, startLayerIds: [] });
+
+  await m.setEnabled('flights', true, { origin: SMART_LAYER_ORIGIN });
+  assert.equal(
+    written.has(LAYER_STATE_STORAGE_KEY),
+    false,
+    'a smart enable wrote the durable store',
+  );
+  assert.equal(c.getDurableState().enabledLayerIds.includes('flights'), false);
+
+  // The control: the visitor's own click IS the durable choice.
+  await m.setEnabled('flights', true, { origin: 'user' });
+  assert.deepEqual(
+    JSON.parse(written.get(LAYER_STATE_STORAGE_KEY)).l,
+    ['flights'],
+    'an explicit enable must still persist',
+  );
   c.destroy();
 });

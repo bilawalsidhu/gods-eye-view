@@ -9,6 +9,9 @@ function fixture({
   hasShareState = false,
   shareLink,
   navigationGeneration,
+  readChosenMission,
+  rearmChosenMission,
+  rearmSmartLayers = null,
 } = {}) {
   const timers = new Map();
   const listeners = new Map();
@@ -50,6 +53,9 @@ function fixture({
     styleManager,
     dataManager: {},
     signal: controller.signal,
+    readChosenMission,
+    rearmChosenMission,
+    rearmSmartLayers: rearmSmartLayers ?? (() => events.push('rearm:layers')),
   });
   return {
     events,
@@ -87,6 +93,38 @@ test('welcome waits for restoration, minimum delay, and the cover transition', a
   await f.stop();
   assert.deepEqual(f.events.slice(-2), ['welcome:destroy', 'settings:destroy']);
   assert.equal(f.timers.size, 0);
+});
+
+test('the mission this tab chose is re-armed once welcome is up', async () => {
+  const rearms = [];
+  const f = fixture({
+    readChosenMission: () => 'explore',
+    rearmChosenMission: (options) => {
+      rearms.push(options);
+      return true;
+    },
+  });
+  f.restored();
+  f.fire(1000);
+  await flush();
+  f.fire(900);
+  assert.equal(
+    rearms.length,
+    0,
+    'nothing re-arms before the welcome step ends',
+  );
+  f.fire(0);
+  await flush();
+  assert.equal(rearms.length, 1);
+  assert.equal(rearms[0].choice, 'explore');
+  assert.equal(rearms[0].launcherVisible, false);
+  assert.equal(rearms[0].isAuthoredShare, false);
+  assert.equal(
+    typeof rearms[0].rearm,
+    'function',
+    'the caller decides how the settle is requested',
+  );
+  await f.stop();
 });
 
 test('reduced motion uses the bounded fallback after the cover hides', async () => {
