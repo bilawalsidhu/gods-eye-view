@@ -576,6 +576,48 @@ test('satellite passes keeps to the window, the name and the row limit asked for
   );
 });
 
+test('satellite passes gives every satellite when asked, past the 200 rows a list keeps elsewhere', async () => {
+  let text = '';
+  for (let i = 0; i < 210; i += 1)
+    text += elementSet(`USA ${300 + i}`, 90000 + i, { anomaly: (i * 7) % 360 });
+  const services = {
+    satellites: {
+      async readGroup(group) {
+        return {
+          ok: true,
+          status: 200,
+          text: group === 'classified' ? text : '',
+        };
+      },
+    },
+    clock: CLOCK,
+  };
+  const { data } = await passesOf(services, {
+    category: 'classified',
+    hours_back: 0,
+    limit: 1000,
+  });
+  assert.equal(data.upcoming.total, 210);
+  assert.equal(data.upcoming.rows.length, 210);
+  const chat = await passesOf(services, {
+    category: 'classified',
+    hours_back: 0,
+  });
+  assert.equal(chat.data.upcoming.rows.length, 60, 'a chat answer keeps 60');
+});
+
+test('a satellite passes row gives its sensor’s field, as Next satellite pass does', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const { data } = await passesOf(services, {});
+  // Sentinel-2 and Landsat image straight down, a swath either side.
+  const [row] = data.upcoming.rows;
+  assert.equal(row.field.kind, 'swath');
+  assert.ok(row.field.outer_km > 50, `${row.field.outer_km}`);
+  assert.equal(row.field.inner_km, 0);
+  const iss = await passesOf(services, { category: 'stations' });
+  assert.equal(iss.data.upcoming.rows[0].field, null, 'no sensor, no field');
+});
+
 test('satellite passes lists low-orbit satellites only: a high one stays up for hours, so it has no passes', async () => {
   const high = elementSet('ARKTIKA-M 1', 41105, { motion: 2.006 });
   const services = {
