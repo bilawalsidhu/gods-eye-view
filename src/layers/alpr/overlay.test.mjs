@@ -1023,3 +1023,83 @@ test('a canvas-owned marker keeps the sprite it wore while the street badge load
   assert.equal(glyphs().length, 3);
   assert.notEqual(glyphs()[0], glow, 'the badge once it has loaded');
 });
+
+test('a failed atlas badge decode releases canvas ownership and does not poison later selections', (t) => {
+  const h = harness(t, 3, {
+    floor: 150,
+    atlas: { accent: '#c96f85', selectedAccent: '#e2a357' },
+  });
+  const prior = globalThis.Image;
+  t.after(() => {
+    globalThis.Image = prior;
+  });
+  const loading = [];
+  globalThis.Image = class FakeImage {
+    constructor() {
+      this.complete = false;
+      this.naturalWidth = 0;
+    }
+    set src(url) {
+      this.url = url;
+      loading.push(this);
+    }
+    get src() {
+      return this.url;
+    }
+  };
+  const succeed = () => {
+    for (const image of loading.splice(0)) {
+      Object.assign(image, { complete: true, naturalWidth: 96 });
+      image.onload?.();
+    }
+  };
+  const fail = () => {
+    for (const image of loading.splice(0)) {
+      Object.assign(image, { complete: true, naturalWidth: 0 });
+      image.onerror?.();
+    }
+  };
+  const isOwned = (id) =>
+    Boolean(alprMarkers.read(h.markers.get(id))?.canvasOwned);
+
+  // Load unselected street badge first so marker 0 becomes canvas-owned.
+  h.markers.setAtlasView(0, true);
+  h.overlay.sync(h.records);
+  h.paint();
+  succeed();
+  h.paint();
+  assert.equal(isOwned(h.records[0].id), true);
+
+  // Select marker 0; force the selected badge image decode to fail.
+  h.state.selectedId = h.records[0].id;
+  alprMarkers.write(h.markers.get(h.records[0].id)).selected = true;
+  h.paint();
+  assert.equal(loading.length, 1, 'selected badge started loading');
+  assert.equal(
+    isOwned(h.records[0].id),
+    true,
+    'holds prior sprite while decode is in flight',
+  );
+  fail();
+  // Next paint sees the failure: releases canvas ownership cleanly instead of
+  // staying stuck on the unselected glyph forever.
+  h.draw.length = 0;
+  h.paint();
+  assert.equal(
+    isOwned(h.records[0].id),
+    false,
+    'failed badge hands ownership back to native icon',
+  );
+  assert.equal(h.icon(h.records[0].id).show, true);
+
+  // A subsequent selection/paint retries cleanly (failed entry was evicted).
+  h.paint();
+  assert.equal(loading.length, 1, 'evicted failed sprite retries cleanly');
+  succeed();
+  h.paint();
+  assert.equal(
+    isOwned(h.records[0].id),
+    true,
+    'canvas reclaims ownership once selected badge decodes',
+  );
+});

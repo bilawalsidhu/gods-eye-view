@@ -2348,7 +2348,11 @@ test('atlasTiers: a stem sinks into the ground before the street badge takes ove
       `no jump at ${height} m: ${previous / full} -> ${ratio / full}`,
     );
     if (badge !== wasBadge) {
-      assert.equal(previous, 0, `the badge changes on a flat stem (${height} m)`);
+      assert.equal(
+        previous,
+        0,
+        `the badge changes on a flat stem (${height} m)`,
+      );
       assert.equal(ratio, 0, `and leaves it flat that frame (${height} m)`);
     }
     if (badge) {
@@ -2423,7 +2427,11 @@ test('a clicked datacenter draws selected: bracket badge, brighter footprint, ou
   assert.ok(fill.fill[3] <= 0.55, 'still translucent');
   const outlines = [...h.env.fake.set('selection').items.values()];
   assert.equal(outlines.length, 1);
-  assert.equal(outlines[0].id, 'dc-hall', 'a click on it is a click on the hall');
+  assert.equal(
+    outlines[0].id,
+    'dc-hall',
+    'a click on it is a click on the hall',
+  );
   assert.equal(outlines[0].mode, 'draped');
   assert.equal(outlines[0].positions.length, 5);
   assert.ok(outlines[0].widthPx >= 2);
@@ -2564,4 +2572,41 @@ test('without badges the selected feature draws a larger ringed dot', async (t) 
     before.pixelSize,
   );
   assert.equal(h.env.fake.set('selection').items.size, 0);
+});
+
+test('clicking a visible globe dot retains and highlights the selection even after a prior LOD pass hid its pin', async (t) => {
+  const h = await atlasCampus(t, {
+    layerOptions: { globeDotsLimit: 100, globeDotMinHeightM: 1_500_000 },
+  });
+  const store = getContextStore();
+  // Start below globe-dot band and hide dc-hall's pin (as a prior LOD pass does).
+  h.view(8_000);
+  h.env.moveEnd.raise();
+  h.frames(2);
+  const carrier = store.entities.get('local-datacenters:dc-hall').entity;
+  carrier.record.visible = false;
+  assert.equal(carrier.show, false);
+
+  // Zoom up into the globe-dot band where globe dots are visible.
+  h.view(2_000_000);
+  h.env.moveEnd.raise();
+  h.frames(2);
+  assert.equal(h.env.fake.set('globe-dots').show, true);
+  assert.equal(
+    carrier.show,
+    true,
+    'visible globe dot stays active for context',
+  );
+
+  // Click the visible globe dot: selection must stick and highlight badge + footprint.
+  const plainPin = h.item('pins', 'dc-hall').image;
+  h.click('dc-hall', 'globe-dots');
+  assert.equal(
+    localGeoJsonServices.getSelectedEntityContext()?.id,
+    'local-datacenters:dc-hall',
+  );
+  assert.notEqual(h.item('pins', 'dc-hall').image, plainPin);
+  assert.equal(h.env.fake.set('selection').items.size, 1);
+  h.env.layer.disable(h.env.viewer);
+  store.selectedEntityId = null;
 });

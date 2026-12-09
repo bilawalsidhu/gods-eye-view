@@ -1319,9 +1319,12 @@ export function createLocalGeoJsonLayer(
           },
         };
         carrier.record = record;
-        // A context record is active while its feature shows.
+        // A context record is active while its feature shows, is selected, or
+        // is drawn in the globe-dot band (whose dots stay visible when a prior
+        // close-in LOD pass hid the feature's pin).
         Object.defineProperty(carrier, 'show', {
-          get: () => record.visible,
+          get: () =>
+            record.visible || record.selected || (_enabled && _inGlobeDotBand),
           enumerable: true,
         });
         built.records.push(record);
@@ -1748,6 +1751,10 @@ export function createLocalGeoJsonLayer(
                   // selection lets go (a sibling's new selection stays).
                   releaseSelection();
                   return;
+                }
+                if (part.carrier.record) {
+                  part.carrier.record.visible = true;
+                  _activeLodIds.add(part.carrier.record.id);
                 }
                 selectEntityContext(part.carrier);
                 if (syncSelection(_drawn))

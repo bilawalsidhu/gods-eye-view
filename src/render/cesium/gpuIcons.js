@@ -649,13 +649,27 @@ export function createGpuIcons({
     }
 
     /**
+     * Clear any pending held-look entries and unsubscribe from atlas updates.
+     */
+    let disposed = false;
+    function clearHeld() {
+      held.clear();
+      stopHeld?.();
+      stopHeld = null;
+    }
+
+    /**
      * After the atlas changed: each held row takes the newest look asked of
      * it whose images have settled, and stops waiting once that is the last.
      */
     function releaseHeld() {
+      if (disposed || record.gpu !== api) {
+        clearHeld();
+        return;
+      }
       let wrote = false;
       for (const [id, looksHeld] of held) {
-        const row = record.gpu === api ? set.row(id) : -1;
+        const row = set.row(id);
         if (row < 0) {
           held.delete(id);
           continue;
@@ -1040,7 +1054,12 @@ export function createGpuIcons({
           set.remove(id);
           written.delete(id);
           looks.delete(id);
+          held.delete(id);
         }
+      }
+      if (held.size === 0) {
+        stopHeld?.();
+        stopHeld = null;
       }
       for (const item of record.items.values()) writeRow(item);
     }
@@ -1049,6 +1068,12 @@ export function createGpuIcons({
       host,
       set,
       sync,
+      /** Release atlas listeners and pending held looks when this set goes. */
+      dispose() {
+        disposed = true;
+        clearHeld();
+        if (record.gpu === api) record.gpu = null;
+      },
       /** Whether an item would write the look its row was written with. */
       drawsLook(item) {
         if (sameLook(looks.get(item.id), item)) {
@@ -1076,6 +1101,11 @@ export function createGpuIcons({
           set.remove(id);
           written.delete(id);
           looks.delete(id);
+          held.delete(id);
+        }
+        if (held.size === 0) {
+          stopHeld?.();
+          stopHeld = null;
         }
         if (record.items.size === 0) movingUntil = -Infinity;
       },
@@ -1101,7 +1131,12 @@ export function createGpuIcons({
               set.remove(id);
               written.delete(id);
               looks.delete(id);
+              held.delete(id);
             }
+          if (held.size === 0) {
+            stopHeld?.();
+            stopHeld = null;
+          }
         }
         const runs =
           same && columns.dirty ? columns.dirty : [{ start: 0, end: n - 1 }];

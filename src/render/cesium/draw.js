@@ -1223,6 +1223,8 @@ export function createCesiumDraw({
       dispose() {
         record.stopWarmAtlas?.();
         record.stopWarmAtlas = null;
+        record.gpu?.dispose?.();
+        record.gpu = null;
         if (record.host && !record.host.isDestroyed?.() && live())
           scene.primitives.remove(record.host);
         record.host = null;
@@ -1389,6 +1391,7 @@ export function createCesiumDraw({
   function promoteToGpu(record) {
     record.stopWarmAtlas?.();
     record.stopWarmAtlas = null;
+    record.gpu?.dispose?.();
     record.gpu = gpu.attach(record);
     record.gpu.host.alpha = setAlphaOf(record);
     record.billboards = null;

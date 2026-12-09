@@ -224,22 +224,43 @@ export function createAlprOverlay({
   const cullPoint = { x: 0, y: 0 };
   const wedgeLeft = { x: 0, y: 0 };
   const wedgeRight = { x: 0, y: 0 };
-  /** Atlas badge images by SVG, loaded once each. */
+  /** Atlas badge image decode entries by sprite, loaded once each. */
   const atlasImages = new Map();
-  /** The loaded image of an atlas sprite, or null until it loads. */
-  function atlasImage(sprite) {
-    let image = atlasImages.get(sprite);
-    if (!image) {
+  /**
+   * Look up a sprite's decode state: `{ image }` once loaded, `{ failed: true }`
+   * if decode failed (evicting the failed entry so later selections retry
+   * cleanly), or `null` while still loading.
+   */
+  function atlasImageState(sprite, waiting) {
+    let entry = atlasImages.get(sprite);
+    if (!entry) {
       if (typeof Image === 'undefined') return null;
-      image = new Image();
-      image.onload = requestPaint;
-      image.onerror = requestPaint;
+      const image = new Image();
+      entry = { image, failed: false, waiting: Boolean(waiting) };
+      image.onload = () => {
+        if (atlasImages.get(sprite) !== entry) return;
+        requestPaint();
+      };
+      image.onerror = () => {
+        if (atlasImages.get(sprite) !== entry) return;
+        entry.failed = true;
+        if (entry.waiting) requestPaint();
+        else atlasImages.delete(sprite);
+      };
       image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
         sprite.image.svg,
       )}`;
-      atlasImages.set(sprite, image);
+      atlasImages.set(sprite, entry);
+    } else if (waiting) {
+      entry.waiting = true;
     }
-    return image.complete && image.naturalWidth ? image : null;
+    if (entry.failed || (entry.image.complete && !entry.image.naturalWidth)) {
+      atlasImages.delete(sprite);
+      return { failed: true };
+    }
+    return entry.image.complete && entry.image.naturalWidth
+      ? { image: entry.image }
+      : null;
   }
   /**
    * The atlas sprite last painted with its image loaded, plain and selected:
@@ -252,17 +273,19 @@ export function createAlprOverlay({
    * its image has loaded; until then, for a marker the canvas already owns,
    * the one painted last, so a cold sprite (the street badge on the first
    * descent) never hands the marker back to its icon for the frames its
-   * image takes to load. Null when there is nothing loaded to paint.
+   * image takes to load. On decode failure, returns null so the marker hands
+   * back cleanly to its native icon rather than drawing a stale sprite.
    */
   function atlasPaint(sprite, selected, owned) {
-    const image = atlasImage(sprite);
+    const state = atlasImageState(sprite, owned);
     const kind = selected ? 1 : 0;
-    if (image) {
+    if (state?.image) {
       const painted = (paintedAtlas[kind] ??= {});
       painted.sprite = sprite;
-      painted.image = image;
+      painted.image = state.image;
       return painted;
     }
+    if (state?.failed) return null;
     return owned ? (paintedAtlas[kind] ?? paintedAtlas[0]) : null;
   }
 

@@ -207,18 +207,62 @@ test('a held row stays turned as its image is, until the flat one it steps onto 
     const rowsOf = record().gpu.set;
     images.decode();
     const axis = { ...rowsOf.axis(0) };
-    assert.ok(Math.hypot(axis.x, axis.y, axis.z) > 0.99, 'turned along its axis');
+    assert.ok(
+      Math.hypot(axis.x, axis.y, axis.z) > 0.99,
+      'turned along its axis',
+    );
     // The stem reaches the ground: a flat head, drawn upright.
     const flat = { ...stemmed('a', 0, color) };
     delete flat.rotationMode;
     delete flat.alignedAxis;
     set.upsert([flat]);
     assert.equal(images.pending, 1);
-    assert.deepEqual({ ...rowsOf.axis(0) }, axis, 'the stem it still draws keeps its lean');
+    assert.deepEqual(
+      { ...rowsOf.axis(0) },
+      axis,
+      'the stem it still draws keeps its lean',
+    );
     images.decode();
-    assert.deepEqual({ ...rowsOf.axis(0) }, { x: 0, y: 0, z: 0 }, 'upright with the flat head');
+    assert.deepEqual(
+      { ...rowsOf.axis(0) },
+      { x: 0, y: 0, z: 0 },
+      'upright with the flat head',
+    );
     assert.deepEqual([rowsOf.width(0), rowsOf.height(0)], [WIDTH_PX, WIDTH_PX]);
     set.dispose();
+  } finally {
+    images.restore();
+  }
+});
+
+test('disposing a GPU icon set with a pending replacement unsubscribes and never writes after dispose', () => {
+  const images = fakeBrowserImages();
+  try {
+    const color = '#44ddaa';
+    const sets = [];
+    for (let i = 0; i < 10; i++) {
+      const ctx = gpuSet(`hold:dispose:${i}`);
+      ctx.set.set([stemmed('a', 1, color)]);
+      if (i === 0) images.decode();
+      // Step onto a cold image (pending), then dispose before decode completes.
+      ctx.set.upsert([stemmed('a', 2, color)]);
+      const rec = ctx.record();
+      const gpuBefore = rec.gpu;
+      const rowsBefore = gpuBefore.set;
+      const farBefore = rowsBefore.imageFar(0);
+      ctx.set.dispose();
+      assert.equal(rec.gpu, null, 'dispose clears record.gpu');
+      sets.push({ rowsBefore, farBefore });
+    }
+    assert.equal(images.pending, 1, 'replacement image is still pending');
+    images.decode();
+    for (const { rowsBefore, farBefore } of sets) {
+      assert.equal(
+        rowsBefore.imageFar(0),
+        farBefore,
+        'completing the pending image never writes to a disposed set',
+      );
+    }
   } finally {
     images.restore();
   }
