@@ -261,6 +261,7 @@ export function createTextChat({
           throw Object.assign(new Error('Request failed'), {
             status: response.status,
             code: typeof data?.code === 'string' ? data.code : undefined,
+            reason: typeof data?.error === 'string' ? data.error : undefined,
             retryAfter: Number(response.headers?.get?.('retry-after')) || 0,
           });
         if (!current()) return;
@@ -448,23 +449,29 @@ export function createTextChat({
                   ? t(
                       'The provider account is out of credit. Check its billing, or choose another AI Provider in Settings.',
                     )
-                  : error?.code === 'RATE_LIMITED' || error?.status === 429
-                    ? t('Too many chat requests. Try again in {seconds} s.', {
-                        seconds: Math.min(error.retryAfter || 60, 3600),
-                      })
-                    : error?.status === 504 || owner.signal.aborted
-                      ? t('Connection timed out. Try again.')
-                      : error?.incomplete
-                        ? t('Reply interrupted. You can try again.')
-                        : error?.tooManySteps
-                          ? applied
-                            ? t(
-                                'That request needed too many steps. Changes already made to the map stay in place.',
-                              )
-                            : t(
-                                'That request needed too many steps. Try a simpler request.',
-                              )
-                          : t('Could not connect. Try again.'),
+                  : error?.status === 429 &&
+                      error.code &&
+                      error.code !== 'RATE_LIMITED' &&
+                      error.reason
+                    ? // A refusal the chat server names itself, in its own words.
+                      error.reason
+                    : error?.code === 'RATE_LIMITED' || error?.status === 429
+                      ? t('Too many chat requests. Try again in {seconds} s.', {
+                          seconds: Math.min(error.retryAfter || 60, 3600),
+                        })
+                      : error?.status === 504 || owner.signal.aborted
+                        ? t('Connection timed out. Try again.')
+                        : error?.incomplete
+                          ? t('Reply interrupted. You can try again.')
+                          : error?.tooManySteps
+                            ? applied
+                              ? t(
+                                  'That request needed too many steps. Changes already made to the map stay in place.',
+                                )
+                              : t(
+                                  'That request needed too many steps. Try a simpler request.',
+                                )
+                            : t('Could not connect. Try again.'),
       );
     } finally {
       recordUsage(null);
