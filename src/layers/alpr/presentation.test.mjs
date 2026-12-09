@@ -59,6 +59,7 @@ function harness(
     position: eye ?? Cesium.Cartesian3.fromDegrees(-97, 30, 500),
   };
   const eyeReads = { count: 0 };
+  const floorReads = { count: 0 };
   const viewer = {
     camera: {
       get positionWC() {
@@ -104,7 +105,12 @@ function harness(
           selected = { id: carrier.id, layerId: 'alpr-cameras' };
         },
       },
-      groundFloor: { cachedGroundFloor: () => floor },
+      groundFloor: {
+        cachedGroundFloor: () => {
+          floorReads.count += 1;
+          return floor;
+        },
+      },
       overlays: {
         registerPaintLane(_lane, painter) {
           paint = painter;
@@ -147,6 +153,7 @@ function harness(
     state,
     eyeAt,
     eyeReads,
+    floorReads,
     projections,
     paintFrame,
     carrier: () => markers.get(record.id),
@@ -272,8 +279,20 @@ const unit = (v) => {
  */
 function pinholeView({ upM, backM, rollDeg = 0, focalPx = 900 }) {
   const eye = add(add(GROUND, UP, upM), NORTH, -backM);
-  const forward = unit(sub(GROUND, eye));
-  const right0 = unit(cross(forward, backM > 1 ? UP : NORTH));
+  return pinhole(eye, GROUND, { rollDeg, focalPx, level: backM > 1 });
+}
+
+/**
+ * A perspective (pinhole) view from `eye` looking at `target`, rolled
+ * `rollDeg`; `level` keeps the local vertical up the screen (else north).
+ */
+function pinhole(
+  eye,
+  target,
+  { rollDeg = 0, focalPx = 900, level = true } = {},
+) {
+  const forward = unit(sub(target, eye));
+  const right0 = unit(cross(forward, level ? UP : NORTH));
   const up0 = cross(right0, forward);
   const roll = (rollDeg * Math.PI) / 180;
   const right = add({ x: 0, y: 0, z: 0 }, right0, Math.cos(roll));
@@ -496,6 +515,26 @@ test('a zoom straight down onto a centred atlas marker re-measures its callout',
   assert.equal(h.readouts.length - published, 1);
 });
 
+test('an eye just beside the marker keeps its badge head when the east point is behind it', (t) => {
+  // 12 m east of the marker and 3 m up, looking back at it: the anchor and
+  // the point up its vertical project, the point 20 m east is behind the eye.
+  const at = add(GROUND, UP, 1.5);
+  const eye = add(add(GROUND, EAST, 12), UP, 4.5);
+  const view = pinhole(eye, at);
+  assert.equal(view.project(add(at, EAST, 20)), undefined, 'east is behind');
+  const { h, carrier, sprite, scale } = selectInView(t, view, ['full', true]);
+  const head = readEntityRecord(carrier).visualPosition();
+  assert.ok(head, 'the badge head stays');
+  assert.notEqual(head, alprIconPosition(carrier), 'up its stem');
+  const clearance = h.labelModel().anchorRadiusPx;
+  assert.ok(clearance > alprAtlasCalloutClearancePx(sprite, scale) - 1e-9);
+  // Every frame measures again while the east point stays behind; the head
+  // is kept all the same.
+  h.presentation.updateSelectedAnchor();
+  assert.ok(readEntityRecord(carrier).visualPosition());
+  assert.equal(h.labelModel().anchorRadiusPx, clearance);
+});
+
 test('a still selected native marker past the canvas range places its readout anchor once', (t) => {
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc');
@@ -512,10 +551,14 @@ test('a still selected native marker past the canvas range places its readout an
     h.presentation.updateSelectedAnchor();
     const shown = marker.displayPosition;
     assert.ok(shown, 'the readout anchor is placed');
+    // Placed on its resolved floor: still frames read no ground height.
+    assert.equal(marker.clamped, false);
+    const floorReads = h.floorReads.count;
     for (let frame = 0; frame < 20; frame++) {
       h.presentation.updateSelectedAnchor();
       assert.equal(marker.displayPosition, shown);
     }
+    assert.equal(h.floorReads.count, floorReads, 'no ground height read');
     // Many still frames: a position built per frame would cost tens of bytes
     // each, which a GC-bracketed heap measure sees.
     const frames = 20_000;

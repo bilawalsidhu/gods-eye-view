@@ -5906,9 +5906,11 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   A still view re-measures nothing: the head and clearance are kept until
   the projected anchor, or a fixed point up or east of it, moves (so a zoom
   straight down onto a centred marker re-measures too), and a clearance
-  change publishes the readout once. A selected native marker keeps the
-  ground height its readout position was placed from and builds no new
-  position while that height holds. With
+  change publishes the readout once (an east point behind the eye only
+  misses the cache; the head stays). A selected native marker on its
+  resolved floor keeps its readout position until it is placed again (floor
+  resolved, surface or coordinate change): still frames read no ground
+  height and build no position. With
   `ambientDetection: false` no camera is detectable, so no direction pills or
   counts show; the selected badge's brackets and card mark the selection.
 - **Infrastructure**: `stemStyle: 'gossamer'` on a datacenter or dam

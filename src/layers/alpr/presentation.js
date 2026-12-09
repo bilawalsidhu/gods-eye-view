@@ -218,6 +218,9 @@ export function createAlprPresentation({ state, services, source }) {
     const marker = alprMarkers.write(carrier);
     marker.position = position;
     marker.clamped = clamped;
+    // A new placement (floor resolved, surface or coordinate change) places
+    // the readout anchor again.
+    marker.displayHeightPosition = null;
     markers.changed(carrier);
   }
 
@@ -720,7 +723,9 @@ export function createAlprPresentation({ state, services, source }) {
         ATLAS_HEAD_WATCH_M,
         headEastPx,
       );
-    if (!anchorPx || !watchPx || !eastPx) {
+    // The east point only tells a moved view from a still one: one behind
+    // the eye (the eye just beside the marker) is a miss, not a lost head.
+    if (!anchorPx || !watchPx) {
       head.carrier = null;
       head.position = null;
       return false;
@@ -733,6 +738,7 @@ export function createAlprPresentation({ state, services, source }) {
       head.anchor.z === anchor.z &&
       near(anchorPx, head.anchorPx) &&
       near(watchPx, head.watchPx) &&
+      eastPx &&
       near(eastPx, head.eastPx)
     )
       return true;
@@ -745,8 +751,8 @@ export function createAlprPresentation({ state, services, source }) {
     head.anchorPx.y = anchorPx.y;
     head.watchPx.x = watchPx.x;
     head.watchPx.y = watchPx.y;
-    head.eastPx.x = eastPx.x;
-    head.eastPx.y = eastPx.y;
+    head.eastPx.x = eastPx ? eastPx.x : Number.NaN;
+    head.eastPx.y = eastPx ? eastPx.y : Number.NaN;
     const eye = cameraOf(state.viewer).pose()?.position;
     const distM = eye ? distance(eye, anchor) : 0;
     const scale = markerScale(Number.isFinite(distM) ? distM : 0);
@@ -881,6 +887,14 @@ export function createAlprPresentation({ state, services, source }) {
     // floor/terrain readout anchor here without triggering a depth pass.
     if (marker?.selectedSurfaceChecked && marker?.displayPosition) return;
     if (overlay.hasLane() || !allowDepth) {
+      // A placed marker on its resolved floor keeps its readout anchor until
+      // it is placed again: a still frame reads no ground height.
+      if (
+        !marker?.clamped &&
+        marker?.displayPosition &&
+        marker.displayPosition === marker.displayHeightPosition
+      )
+        return;
       applyDisplayHeight(carrier, record, fastGroundHeight(record));
       return;
     }
