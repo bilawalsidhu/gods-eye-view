@@ -69,6 +69,30 @@ test('PNG, WebP (lossy, lossless, extended) and GIF sizes', () => {
   assert.deepEqual(imageSize(gif), { width: 320, height: 240 });
 });
 
+test('BMP sizes, from its info header or an OS/2 core header', () => {
+  const bmp = (headerSize, fields) => {
+    const out = new Uint8Array(30);
+    out.set([0x42, 0x4d], 0);
+    const view = new DataView(out.buffer);
+    view.setUint32(14, headerSize, true);
+    fields(view);
+    return out;
+  };
+  // A bottom-up and a top-down (negative height) info header.
+  const info = (height) =>
+    bmp(40, (view) => {
+      view.setInt32(18, 64, true);
+      view.setInt32(22, height, true);
+    });
+  assert.deepEqual(imageSize(info(48)), { width: 64, height: 48 });
+  assert.deepEqual(imageSize(info(-48)), { width: 64, height: 48 });
+  const core = bmp(12, (view) => {
+    view.setUint16(18, 32, true);
+    view.setUint16(20, 16, true);
+  });
+  assert.deepEqual(imageSize(core), { width: 32, height: 16 });
+});
+
 test('anything else, or a header cut short, has no size', () => {
   assert.equal(imageSize(null), null);
   assert.equal(imageSize(new Uint8Array(4)), null);

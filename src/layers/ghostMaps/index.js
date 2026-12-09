@@ -148,7 +148,8 @@ const MARKER_SIZE = [20, 20];
 /**
  * An image's own size in pixels, as an icon drew it unsized, by decoding it;
  * null when it cannot be read here (no DOM, or the image does not decode).
- * Only for an icon whose header `imageSize` cannot read (SVG).
+ * Only for a JPEG icon, whose EXIF orientation can turn it from the size its
+ * header gives, or one whose header `imageSize` cannot read.
  */
 async function imageSizeOf(url) {
   if (typeof globalThis.Image !== 'function' || !url) return null;
@@ -359,7 +360,9 @@ export function createGhostMapsLayer({
       if (!path || entries.get(path).length > MAX_ICON_BYTES) return null;
       const url = resolvePacked(href);
       if (url && !packedSizes.has(url)) {
-        const size = imageSize(entries.get(path));
+        const bytes = entries.get(path);
+        const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+        const size = jpeg ? null : imageSize(bytes);
         packedSizes.set(
           url,
           size?.width > 0 && size?.height > 0

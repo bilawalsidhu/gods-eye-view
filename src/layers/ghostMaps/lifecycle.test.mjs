@@ -255,6 +255,23 @@ test('a packed icon draws at the size its header gives, without decoding it', as
   assert.deepEqual(pin.size, [48, 32]);
 });
 
+test('a packed JPEG icon is not sized from its header: EXIF can turn it', async (t) => {
+  // A JPEG frame header of 48 x 32. A rotation in its EXIF would make it
+  // 32 x 48 as drawn, so only a decode can say; Node has none, so the icon
+  // keeps the marker size.
+  const jpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x20, 0x00, 0x30, 0x03,
+    0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+  ]);
+  const { layer, viewer, draw } = fixture(t, { icon: jpeg });
+  await layer.update(viewer);
+  const pins = [...draw.sets.values()].find(
+    (set) => !set.disposed && set.kind === 'icons',
+  );
+  const [pin] = pins.items.values();
+  assert.deepEqual(pin.size, [20, 20]);
+});
+
 const dated = (name, value, label = 'Date') => ({
   name,
   description: `<table><tr><td>${label}</td><td>${value}</td></tr></table>`,

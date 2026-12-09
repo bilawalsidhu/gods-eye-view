@@ -2,8 +2,9 @@
  * An image's pixel size read from its header, before anything decodes it:
  * a picture host can serve a small file that declares enormous dimensions,
  * and a decode of it alone can take the tab (or the GPU process) down.
- * JPEG (SOFn), PNG (IHDR), WebP (VP8, VP8L, VP8X) and GIF; null for any
- * other format, or a header this does not reach.
+ * JPEG (SOFn), PNG (IHDR), WebP (VP8, VP8L, VP8X), GIF and BMP; null for any
+ * other format, or a header this does not reach. A JPEG's size is its frame's,
+ * before any EXIF orientation turns it.
  * @param {Uint8Array} bytes   The start of the file (a JPEG's EXIF can push its SOF past 64 kB).
  * @returns {{width: number, height: number}|null}
  */
@@ -60,5 +61,16 @@ export function imageSize(bytes) {
     return null;
   }
   if (ascii(0, 'GIF8')) return { width: le16(6), height: le16(8) };
+  // BMP: an OS/2 core header (12 bytes) holds 16-bit sizes, every later one
+  // 32-bit signed, the height negative when rows run top-down.
+  if (ascii(0, 'BM') && b.length >= 26) {
+    const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    if (view.getUint32(14, true) === 12)
+      return { width: le16(18), height: le16(20) };
+    return {
+      width: Math.abs(view.getInt32(18, true)),
+      height: Math.abs(view.getInt32(22, true)),
+    };
+  }
   return null;
 }
