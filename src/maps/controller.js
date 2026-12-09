@@ -15,6 +15,11 @@ const FALLBACK_RETRY_MS = 30_000;
 const FALLBACK_RETRY_MAX_MS = 600_000;
 /** A retry attempt still unsettled after a minute counts as failed. */
 const FALLBACK_ATTEMPT_MS = 60_000;
+/**
+ * The longest a hidden globe waits for its terrain before it is shown, ms.
+ * Terrain later than this is installed under the shown globe.
+ */
+export const HIDDEN_GLOBE_TERRAIN_WAIT_MS = 4000;
 
 const resolved = (provider, effectiveStackId) => ({
   provider,
@@ -77,6 +82,8 @@ export class MapSourceController {
     this._retryDelay = FALLBACK_RETRY_MS;
     /** Expire callbacks of retry attempts in flight; destroy() runs them. */
     this._retryDeadlines = new Set();
+    /** Ends the wait of a hidden globe for its terrain; null with none. */
+    this._endTerrainWait = null;
     /** A fallback terrain a retry replaced while it stayed installed. */
     this._replacedTerrain = null;
     this._subscribers = new Set();
@@ -227,6 +234,8 @@ export class MapSourceController {
       return this.getState();
     }
     const gen = ++this._switchGen;
+    // The switch this one replaces no longer waits to show its globe.
+    this._endTerrainWait?.();
     this._switchOrigin = automatic ? 'automatic' : 'manual';
     this._isSwitching = true;
     this._lastError = null;
@@ -345,12 +354,20 @@ export class MapSourceController {
     const source = this._sources.get(resolution.effectiveStackId);
     // A hidden globe (a 3D stack is shown) gets its terrain before it is
     // shown: terrain installed after has the renderer drop the surface it
-    // had just loaded and load it again, the globe blank meanwhile.
-    if (
-      !this._engine.globeShown(this.viewer) &&
-      !(await this._installTerrain(source, gen))
-    )
-      return;
+    // had just loaded and load it again, the globe blank meanwhile. Terrain
+    // that takes longer than HIDDEN_GLOBE_TERRAIN_WAIT_MS is not waited
+    // for: the globe is shown on the terrain in place, and the late terrain
+    // installed under it, as under a globe already shown.
+    let terrain = null;
+    if (!this._engine.globeShown(this.viewer)) {
+      terrain = this._installTerrain(source, gen);
+      // Awaited below; a switch that ends here leaves no rejection unheard.
+      terrain.catch(() => {});
+      await this._waitForTerrain(terrain);
+      // A newer switch, or destroy(), may have come while this waited, or
+      // in the turn between the terrain landing and this resuming.
+      if (gen !== this._switchGen) return;
+    }
     // Scene shots reapply their map stack at every handoff. Keep the live
     // layer (and its loaded tiles) when the resolved provider is unchanged;
     // rebuilding it exposes the bare globe while imagery loads again.
@@ -376,7 +393,8 @@ export class MapSourceController {
     this._engine.setGlobeShown(this.viewer, true);
     this._activeId = resolution.effectiveStackId;
     this._activeResolution = resolution;
-    if (!(await this._installTerrain(source, gen))) return;
+    terrain ??= this._installTerrain(source, gen);
+    if (!(await terrain) || gen !== this._switchGen) return;
     if (resolution.fallbackFor || this._terrainFallback) this._scheduleRetry();
     return resolution;
   }
@@ -400,6 +418,26 @@ export class MapSourceController {
     this._applyTerrain(result);
     this._terrainMode = terrain.id;
     return true;
+  }
+
+  /**
+   * Settles once `terrain` has (installed, superseded or failed),
+   * HIDDEN_GLOBE_TERRAIN_WAIT_MS have passed, or a newer switch or
+   * destroy() ended the wait; never rejects.
+   * @param {Promise<boolean>} terrain An `_installTerrain` call.
+   * @returns {Promise<void>}
+   */
+  _waitForTerrain(terrain) {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        if (this._endTerrainWait === done) this._endTerrainWait = null;
+        resolve();
+      };
+      const timer = setTimeout(done, HIDDEN_GLOBE_TERRAIN_WAIT_MS);
+      this._endTerrainWait = done;
+      terrain.then(done, done);
+    });
   }
 
   _applyTerrain(result) {
@@ -658,6 +696,7 @@ export class MapSourceController {
     this._destroyed = true;
     this._subscribers.clear();
     this._switchGen++;
+    this._endTerrainWait?.();
     this._abort.abort();
     clearTimeout(this._retryTimer);
     for (const expire of this._retryDeadlines) expire();

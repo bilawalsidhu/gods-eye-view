@@ -4240,7 +4240,10 @@ hidden globe has loaded no terrain or imagery, so the Cesium globe port
 it loads (`src/render/cesium/globePreload.js`) and keeps the 3D tiles drawn
 until its surface is in, or 4 s have passed; the map stack installs the
 stack's terrain before it shows a hidden globe (`_activateGlobeStack` in
-`src/maps/controller.js`), so that surface is not dropped and loaded twice.
+`src/maps/controller.js`), so that surface is not dropped and loaded twice;
+terrain that takes more than 4 s (`HIDDEN_GLOBE_TERRAIN_WAIT_MS`) is not
+waited for: the globe is shown on the terrain in place and takes the late
+terrain when it arrives, unless a newer switch has replaced this one.
 Any switch from Google 3D to a globe stack hands over this way. While orbit
 holds the lease, Recent
 Imagery cannot take it: turned on in orbit, the layer reports the comparison

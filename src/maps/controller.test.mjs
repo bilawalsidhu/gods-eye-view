@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MapSourceController } from './controller.js';
+import {
+  HIDDEN_GLOBE_TERRAIN_WAIT_MS,
+  MapSourceController,
+} from './controller.js';
 // The controller switches stacks through the Cesium map engine.
 import { cesiumMapEngine } from '../render/cesium/mapEngine.js';
 import { createDefaultMapSources } from './defaultSources.js';
@@ -306,6 +309,137 @@ test('a globe hidden under a 3D stack gets its terrain before it is shown, and a
     'terrain esri-floor',
     'globe shown',
   ]);
+  env.controller.destroy();
+});
+
+/**
+ * A photoreal view about to switch to Esri imagery, whose terrain the test
+ * holds: `land()` delivers it, and `onInstall` runs as the controller
+ * installs it, before the waiting switch resumes.
+ */
+async function heldTerrainFixture() {
+  const env = publicFixture();
+  let land;
+  const held = new Promise((resolve) => {
+    land = () => resolve({ provider: { id: 'esri-floor' } });
+  });
+  env.registry.sources.find(
+    (source) => source.descriptor.id === 'esri-imagery',
+  ).terrain = { id: 'esri-floor', create: () => held };
+  const hooks = { onInstall: null };
+  let installed;
+  Object.defineProperty(env.viewer, 'terrainProvider', {
+    get: () => installed,
+    set(value) {
+      installed = value;
+      hooks.onInstall?.();
+    },
+  });
+  await env.controller.setStack('photoreal');
+  assert.equal(env.viewer.scene.globe.show, false);
+  return { env, land, hooks };
+}
+
+test('a switch back to photoreal as the terrain lands is not undone by the switch it replaced', async () => {
+  const { env, land, hooks } = await heldTerrainFixture();
+  const toEsri = env.controller.setStack('esri-imagery');
+  await settle();
+  // Orbital View left at once: the lease puts photoreal back in the turn
+  // the terrain is installed, before the Esri switch resumes.
+  let toPhotoreal;
+  hooks.onInstall = () => {
+    toPhotoreal = env.controller.setStack('photoreal');
+  };
+  land();
+  await toEsri;
+  await toPhotoreal;
+  await settle();
+  assert.equal(env.controller.getActiveId(), 'photoreal');
+  assert.equal(env.tileset.show, true, 'photoreal is drawn');
+  assert.equal(env.viewer.scene.globe.show, false, 'the globe stays hidden');
+  assert.equal(env.imagery.length, 0, 'no Esri layer is left on the globe');
+  assert.equal(env.providers.get('esri-imagery').errorEvent.size, 0);
+  env.controller.destroy();
+});
+
+test('a controller destroyed as the terrain lands leaves no layer or listener behind', async () => {
+  const { env, land, hooks } = await heldTerrainFixture();
+  const toEsri = env.controller.setStack('esri-imagery');
+  await settle();
+  hooks.onInstall = () => env.controller.destroy();
+  land();
+  await toEsri;
+  await settle();
+  assert.equal(env.imagery.length, 0, 'no imagery layer added after destroy');
+  assert.equal(env.providers.get('esri-imagery').errorEvent.size, 0);
+  assert.equal(env.tileset.show, true, 'the scene is left as it was');
+  assert.equal(env.viewer.scene.globe.show, false);
+});
+
+test('a hidden globe waits no longer than the deadline for stalled terrain, and takes it late', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { env, land } = await heldTerrainFixture();
+  const toEsri = env.controller.setStack('esri-imagery');
+  await settle();
+  t.mock.timers.tick(HIDDEN_GLOBE_TERRAIN_WAIT_MS - 1);
+  await settle();
+  assert.equal(env.viewer.scene.globe.show, false, 'still waiting');
+  assert.equal(env.tileset.show, true);
+  assert.equal(env.imagery.length, 0);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(
+    env.viewer.scene.globe.show,
+    true,
+    'shown on the terrain in place',
+  );
+  assert.equal(env.tileset.show, false);
+  assert.equal(env.imagery.length, 1, 'with its imagery');
+  assert.equal(env.controller.getActiveId(), 'esri-imagery');
+  assert.equal(env.viewer.terrainProvider, undefined);
+  land();
+  await toEsri;
+  assert.equal(env.viewer.terrainProvider.id, 'esri-floor', 'installed late');
+  assert.equal(env.controller.getState().status, 'ready');
+  env.controller.destroy();
+});
+
+test('terrain that lands after the deadline is not installed once the switch is replaced or the controller destroyed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const end of ['photoreal', 'destroy']) {
+    const { env, land } = await heldTerrainFixture();
+    const toEsri = env.controller.setStack('esri-imagery');
+    await settle();
+    t.mock.timers.tick(HIDDEN_GLOBE_TERRAIN_WAIT_MS);
+    await settle();
+    assert.equal(env.viewer.scene.globe.show, true);
+    if (end === 'destroy') env.controller.destroy();
+    else await env.controller.setStack('photoreal');
+    land();
+    await toEsri;
+    await settle();
+    assert.equal(env.viewer.terrainProvider, undefined, end);
+    assert.equal(env.imagery.length, 0, end);
+    if (end === 'photoreal') {
+      assert.equal(env.tileset.show, true);
+      assert.equal(env.viewer.scene.globe.show, false);
+      env.controller.destroy();
+    }
+  }
+});
+
+test('a switch replaced while its globe waits for terrain stops waiting at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { env } = await heldTerrainFixture();
+  const toEsri = env.controller.setStack('esri-imagery');
+  await settle();
+  await env.controller.setStack('photoreal');
+  // No deadline is left running for the replaced switch.
+  await toEsri;
+  assert.equal(env.controller.getActiveId(), 'photoreal');
+  assert.equal(env.tileset.show, true);
+  assert.equal(env.viewer.scene.globe.show, false);
+  assert.equal(env.imagery.length, 0);
   env.controller.destroy();
 });
 
