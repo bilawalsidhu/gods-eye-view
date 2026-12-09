@@ -121,8 +121,13 @@ function pick(index) {
             @click="store.showPath(run.runId, cardIndex)"
             ><UiIcon name="timeline" :size="14" />{{ t('Path') }}</UiButton
           >
-          <UiButton v-if="card.open" class="entity-card__action" data-run-action="open" @click="store.open(card.open)"
-            ><UiIcon name="open_in_new" :size="14" />{{ t('Open {name}', { name }) }}</UiButton
+          <UiButton
+            v-if="card.open"
+            class="entity-card__action"
+            data-run-action="open"
+            :title="t('Open {name}', { name })"
+            @click="store.open(card.open)"
+            ><UiIcon name="open_in_new" :size="14" />{{ t('Open') }}</UiButton
           >
         </div>
       </div>
