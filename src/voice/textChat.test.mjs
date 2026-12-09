@@ -322,6 +322,12 @@ for (const provider of ['openai', 'gemini']) {
       () =>
         t('Too many chat requests. Try again in {seconds} s.', { seconds: 60 }),
     ],
+    [
+      429,
+      { error: 'Out of credits, renews Jan 1', code: 'USAGE_LIMIT_REACHED' },
+      { 'Retry-After': '1900800' },
+      () => 'Out of credits, renews Jan 1',
+    ],
   ])
     test(`${provider}: a ${status} ${body.code ?? 'throttle'} reply says what to do`, async () => {
       const h = harness(provider, () =>
