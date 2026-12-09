@@ -96,38 +96,16 @@ const ATLAS_BRACKET_REACH_UNITS = 20;
 const ATLAS_CALLOUT_AIR_PX = 3;
 
 /**
- * How far (CSS px) the selected atlas marker's head stands up its stem from
- * its ground anchor, along the stem: half the symmetric sprite's height less
- * half its width (the head's centre), or 0 when the view draws it flat. `w`
- * is the selected width at the marker's distance scale (`markerScale`), as
- * both the GPU icon and the close-in canvas draw it.
- * @param {object} sprite The selected sprite drawn now (`atlasSprite(true)`).
- * @param {number} scale The marker's distance scale (`markerScale`).
- * @returns {number} The head's rise (CSS px).
- */
-export function alprAtlasHeadRisePx(sprite, scale) {
-  if (!sprite?.stemUnits) return 0;
-  const width = ALPR_ATLAS_SELECTED_WIDTH_PX * scale;
-  return (width * sprite.heightUnits) / 96 - width / 2;
-}
-
-/**
- * How far (CSS px) from the selected atlas badge's head its callout's tick
+ * How far (CSS px) from the selected atlas badge's centre its callout's tick
  * stops, on whichever side the card stands: just past the focus brackets'
- * reach, the same all round, so a card above, below or beside the head (the
- * callout's anchor) meets the badge and nothing else. The brackets are
- * square: a sprite turned `angle` on screen reaches `|cos| + |sin|` times as
- * far along each screen axis (its corners, at 45 degrees).
- * @param {object} sprite The selected sprite drawn now (`atlasSprite(true)`).
+ * reach, the same all round. The badge is flat and upright, so its square
+ * brackets reach the same along each screen axis.
  * @param {number} scale The marker's distance scale (`markerScale`).
- * @param {number} [angle] The sprite's screen rotation (radians), as
- *   `overlay.js` `stemScreenAngle` turns it; 0 upright or flat.
- * @returns {number} Clearance from the head's centre (CSS px).
+ * @returns {number} Clearance from the badge's centre (CSS px).
  */
-export function alprAtlasCalloutClearancePx(sprite, scale, angle = 0) {
+export function alprAtlasCalloutClearancePx(scale) {
   const width = ALPR_ATLAS_SELECTED_WIDTH_PX * scale;
-  const turn = Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle));
-  return (width * ATLAS_BRACKET_REACH_UNITS * turn) / 48 + ATLAS_CALLOUT_AIR_PX;
+  return (width * ATLAS_BRACKET_REACH_UNITS) / 48 + ATLAS_CALLOUT_AIR_PX;
 }
 
 /** A frozen drawn size for a sprite at a width, shared by every marker. */
@@ -145,10 +123,11 @@ function atlasSizeOf(sprite, widthPx) {
 
 /**
  * The atlas sprites an ALPR presentation draws: a rimless glow head on each
- * stem variant (`heads`, metro tier), the plate-reader badge and the
- * selected badge (focus brackets in `selectedAccent`), each stemmed or flat
- * (street tier and selection), the flat city-coverage dot, and the accents
- * as canvas `'r, g, b'` triples, built once per presentation.
+ * stem variant (`heads`, metro tier), the camera badge in the layer's accent
+ * (street tier) and the selected badge (focus brackets in `selectedAccent`),
+ * both flat on the ground point so they sit on the apex of the camera's view
+ * wedge, the flat city-coverage dot, and the accents as canvas `'r, g, b'`
+ * triples, built once per presentation.
  * @param {{accent?: string, selectedAccent?: string}} atlas Presentation.
  * @returns {object} The sprites and accents.
  */
@@ -156,13 +135,14 @@ export function alprAtlasSprites(atlas) {
   const accent = atlas.accent ?? '#52d4ff';
   const selectedAccent = atlas.selectedAccent ?? '#ff6474';
   const head = (stem) => atlasGlowStemSvg({ color: accent, stem, pip: true });
-  const badge = (brackets, stemmed) =>
+  // The camera glyph every camera layer draws, told apart by this accent.
+  const badge = (brackets) =>
     atlasBadgeStemSvg({
       rim: accent,
-      glyph: 'plate',
+      glyph: 'camera',
       brackets,
       bracketColor: selectedAccent,
-      ...(stemmed ? {} : { stemUnits: 0 }),
+      stemUnits: 0,
     });
   return Object.freeze({
     heads: Object.freeze({
@@ -171,14 +151,8 @@ export function alprAtlasSprites(atlas) {
       short: head('short'),
       full: head('full'),
     }),
-    badge: Object.freeze({
-      stemmed: badge(false, true),
-      flat: badge(false, false),
-    }),
-    selected: Object.freeze({
-      stemmed: badge(true, true),
-      flat: badge(true, false),
-    }),
+    badge: badge(false),
+    selected: badge(true),
     cityDot: head('none'),
     accent,
     selectedAccent,
@@ -270,26 +244,25 @@ function upAxisOf(marker) {
 }
 
 /**
- * The atlas sprite a marker draws in a view: the selected badge when
- * selected; the plate-reader badge in the street tier; else the glow head on
- * the view's stem variant (flat above the metro tier and straight down).
+ * The atlas sprite a marker draws in a view: the flat selected badge when
+ * selected, at any height; the flat camera badge in the street tier; else
+ * the glow head on the view's stem variant (flat above the metro tier and
+ * straight down). Only the glow head ever stands on a stem.
  * @param {object} sprites From `alprAtlasSprites`.
  * @param {{variant: string, street: boolean}} view The view's tier.
  * @param {boolean} selected Whether the marker is selected.
  * @returns {import('../../data/atlasMarkers.js').AtlasSprite} The sprite.
  */
 export function alprAtlasSpriteFor(sprites, view, selected) {
-  const stemmed = view.variant !== 'none';
-  if (selected)
-    return stemmed ? sprites.selected.stemmed : sprites.selected.flat;
-  if (view.street) return stemmed ? sprites.badge.stemmed : sprites.badge.flat;
+  if (selected) return sprites.selected;
+  if (view.street) return sprites.badge;
   return sprites.heads[view.variant] ?? sprites.heads.none;
 }
 
 /**
  * The atlas icon a marker draws, centred on its ground point: a stemmed
- * sprite is symmetric about it, so the axis rotation turns the stem about
- * its foot. A stemmed sprite is picked where it is drawn (its empty lower
+ * glow head is symmetric about it, so the axis rotation turns the stem about
+ * its foot (badges are flat and never turned). A stemmed sprite is picked where it is drawn (its empty lower
  * half never is); only a flat one takes the larger pick proxy. While the
  * canvas owns the marker it stays a faint pick target.
  */

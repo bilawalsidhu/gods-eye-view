@@ -7,7 +7,7 @@ import {
   createAlprMarkerSet,
 } from './markerState.js';
 import { hexRgbTriple, paintDirectionWedge, wedgeStyleFor } from './visuals.js';
-import { atlasUpAxis } from '../../data/atlasMarkers.js';
+import { atlasBadgeStemSvg, atlasUpAxis } from '../../data/atlasMarkers.js';
 import { stemScreenAngle } from './overlay.js';
 import { fromDegrees } from '../../geo/index.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -62,27 +62,34 @@ test('atlas ALPR markers stand metro heads on the view stem, picked only where d
   // Picked where it is drawn: no proxy over the empty lower half, and
   // nothing is drawn below the foot (the sprite's centre).
   assert.equal(head.pickProxy, undefined);
-  for (const sprite of [
-    sprites.heads.rise,
-    sprites.heads.full,
-    sprites.badge.stemmed,
-    sprites.selected.stemmed,
-  ])
+  for (const sprite of [sprites.heads.rise, sprites.heads.full])
     assert.ok(
       lowestDrawnUnit(sprite.image.svg) <= sprite.heightUnits / 2 + 0.01,
       `drawn below the foot: ${lowestDrawnUnit(sprite.image.svg)}`,
     );
 });
 
-test('atlas ALPR markers become plate-reader badges in the street tier', () => {
+test('atlas ALPR markers become flat upright camera badges in the street tier', () => {
   const { markers, item } = markerHarness({ atlas: ATLAS });
-  markers.setAtlasView('short', true);
-  markers.flush();
-  const badge = item();
-  assert.equal(badge.image, alprAtlasSprites(ATLAS).badge.stemmed.image);
-  assert.ok(badge.image.svg.includes(`stroke="${ATLAS.accent}"`));
-  assert.ok(badge.image.svg.includes('<rect'), 'plate-reader glyph');
-  assert.equal(badge.rotationMode, 'axis');
+  // Whatever stem the view would give a glow head, the badge takes none.
+  for (const variant of ['full', 'short', 'rise', 'none']) {
+    markers.setAtlasView(variant, true);
+    markers.flush();
+    const badge = item();
+    assert.equal(badge.image, alprAtlasSprites(ATLAS).badge.image);
+    assert.equal(badge.rotationMode, undefined, 'a glyph is never turned');
+    assert.equal(badge.alignedAxis, undefined);
+    assert.equal(badge.anchor, 'center');
+    assert.equal(badge.size[0], badge.size[1], 'no stem: on the ground point');
+  }
+  const { svg } = alprAtlasSprites(ATLAS).badge.image;
+  assert.ok(svg.includes(`stroke="${ATLAS.accent}"`), 'the rose rim');
+  assert.ok(!svg.includes('<linearGradient'), 'no stem');
+  // The camera glyph every camera layer draws: a body and a lens wedge.
+  const cctvBadge = atlasBadgeStemSvg({ rim: '#52d4ff', stemUnits: 0 });
+  const glyph = (text) => text.match(/<rect[^>]+\/><path d="M28[^>]+\/>/)?.[0];
+  assert.ok(glyph(svg), 'a camera glyph');
+  assert.equal(glyph(svg), glyph(cctvBadge.image.svg));
 });
 
 test('atlas ALPR markers draw flat straight down, take the pick proxy, and redraw once', () => {
@@ -112,10 +119,10 @@ test('the selected atlas ALPR marker keeps the accent rim and adds focus bracket
   assert.ok(selected.image.svg.includes(`stroke="${ATLAS.selectedAccent}"`));
   assert.equal(selected.pickProxy, undefined);
   assert.equal(markers.atlasAccents.accentRgb, '255, 95, 135');
-  assert.equal(
-    markers.atlasSprite(true),
-    alprAtlasSprites(ATLAS).selected.stemmed,
-  );
+  // Selected: flat on its ground point in every tier, never turned.
+  assert.equal(markers.atlasSprite(true), alprAtlasSprites(ATLAS).selected);
+  assert.equal(selected.rotationMode, undefined);
+  assert.equal(selected.size[0], selected.size[1]);
 });
 
 test('zoomed out, ALPR city coverage draws the flat rose glow dot', () => {

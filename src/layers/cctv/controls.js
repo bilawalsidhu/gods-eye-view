@@ -348,6 +348,13 @@ export function createControls({
         );
         entry.type = 'CAM';
         entry.tier = 'fixture';
+        // A flat Atlas badge is wider than the default fixture bracket: give
+        // the tag its footprint, so the bracket hugs the badge and the CAM
+        // label starts outside it (0: the default bracket).
+        const badgeHalf =
+          parts.rendering?.atlasBadgeHalfPx?.(camera.id === activeId) ?? 0;
+        entry.bracketHalfWidth = badgeHalf;
+        entry.bracketHalfHeight = badgeHalf;
         entry.cardSourceId = CCTV_OVERLAY_SOURCE_ID;
         entry.cardEntryId = camera.id;
         result.push(entry);

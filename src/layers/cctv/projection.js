@@ -10,6 +10,18 @@ import {
   PROJECTION_CANVAS_WIDTH,
   PROJECTION_CANVAS_HEIGHT,
 } from './policy.js';
+import { findQuery } from '../../render/rendererOf.js';
+
+/**
+ * The monitor plane's title card as the overlay host lays it out above its
+ * anchor (CSS px): its gap, height, and width per character plus padding;
+ * and how far past touching a title moved onto the badge stays there.
+ */
+const TITLE_GAP_PX = 6;
+const TITLE_HEIGHT_PX = 30;
+const TITLE_CHAR_PX = 8.2;
+const TITLE_PAD_PX = 24;
+const TITLE_HOLD_PX = 8;
 
 /** The monitor plane's alpha over its frame, as its image material had it. */
 const PLANE_ALPHA = 0.95;
@@ -138,6 +150,60 @@ export function createProjection({
     layerState._projectionOverlayOwnerId = null;
   }
 
+  const titlePx = { x: 0, y: 0 };
+  const badgePx = { x: 0, y: 0 };
+
+  /**
+   * Keep the monitor plane's title card off the active camera's flat Atlas
+   * badge. The title stands above the plane (the frustum's far cap), which a
+   * view from beyond the cap projects onto the camera itself: while the card
+   * would cover the badge it is anchored on the badge instead, clear of its
+   * focus brackets (`anchorRadiusPx`), and returns above the plane once the
+   * two part. Two projections a frame; an entry is published only on a
+   * change, and nothing happens without Atlas badges.
+   * @param {Object} record - The active camera record.
+   * @param {Object} runtime - Its projection runtime.
+   */
+  function syncTitleAnchor(record, runtime) {
+    const half = parts.rendering.atlasBadgeHalfPx?.(true) ?? 0;
+    if (
+      !half ||
+      !runtime.overlayEntry ||
+      !runtime.labelPosition ||
+      layerState._projectionOverlayOwnerId !== runtime.cameraId
+    )
+      return;
+    const query = findQuery(layerState._viewer);
+    const mount = record.spreadPosition ?? record.position;
+    const label = query?.project(runtime.labelPosition, titlePx);
+    const badge = label && mount && query.project(mount, badgePx);
+    if (!badge) return;
+    const hold = runtime.titleOnBadge ? TITLE_HOLD_PX : 0;
+    const reach = half + hold;
+    const title = runtime.overlayEntry.title;
+    const halfWidth = (TITLE_CHAR_PX * title.length + TITLE_PAD_PX) / 2;
+    const bottom = label.y - TITLE_GAP_PX;
+    const covers =
+      Math.abs(badge.x - label.x) < halfWidth + reach &&
+      badge.y > bottom - TITLE_HEIGHT_PX - reach &&
+      badge.y < bottom + reach;
+    if (covers === Boolean(runtime.titleOnBadge)) return;
+    runtime.titleOnBadge = covers;
+    runtime.badgeOverlayEntry ??= {
+      ...createCctvProjectionOverlayEntry({
+        cameraId: runtime.cameraId,
+        name: title,
+        position: () => record.spreadPosition ?? record.position,
+      }),
+      anchorRadiusPx: half,
+    };
+    layerState._cctvOverlayHost.setEntries(
+      CCTV_PROJECTION_OVERLAY_SOURCE_ID,
+      [covers ? runtime.badgeOverlayEntry : runtime.overlayEntry],
+      CCTV_PROJECTION_OVERLAY_SOURCE_OPTIONS,
+    );
+  }
+
   /**
    * Shows/hides the monitor plane and its associated shared-host label.
    * @param {Object} runtime - Projection runtime.
@@ -162,6 +228,8 @@ export function createProjection({
           true,
         );
         layerState._projectionOverlayOwnerId = runtime.cameraId;
+        // Published above the plane; `syncTitleAnchor` moves it if needed.
+        runtime.titleOnBadge = false;
       }
     } else if (layerState._projectionOverlayOwnerId === runtime.cameraId) {
       clearProjectionOverlay();
@@ -184,6 +252,7 @@ export function createProjection({
       name: record.camera.name,
       position: () => runtime.labelPosition,
     });
+    runtime.badgeOverlayEntry = null;
     const plane = {
       id: `cctv-${record.camera.id}-plane`,
       cameraId: record.camera.id,
@@ -390,6 +459,7 @@ export function createProjection({
     if (layerState._projectionOverlayOwnerId === runtime.cameraId)
       clearProjectionOverlay();
     runtime.overlayEntry = null;
+    runtime.badgeOverlayEntry = null;
     runtime.labelPosition = null;
     runtime.planeSource = null;
   }
@@ -432,6 +502,7 @@ export function createProjection({
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
         }
+        if (runtime?.plane?.show) syncTitleAnchor(active, runtime);
         playing =
           !!runtime?.plane?.show &&
           !!video &&

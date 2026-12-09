@@ -40,6 +40,7 @@ import {
   atlasPosePitch,
   atlasStemVariant,
   atlasStreetTier,
+  ATLAS_TIER_CHANGED_THRESHOLD,
 } from '../../data/atlasMarkers.js';
 import { t, tn, msg } from '../../i18n/index.js';
 
@@ -118,6 +119,8 @@ export function createAlprCamerasLayer({
     retryAt: 0,
     retrying: false,
     moveEndRemove: null,
+    /** Off of the camera `changed` listener that re-tiers atlas markers. */
+    tierChangedRemove: null,
     postRenderRemove: null,
     lastAnchorSampleAt: 0,
     clickSubscription: null,
@@ -230,11 +233,12 @@ export function createAlprCamerasLayer({
   let stemVariant = null;
   let streetTier = false;
   /**
-   * Set the atlas markers' tier from the view, on camera settle only, by the
-   * same eye-height tiers as the other Atlas layers: no stem above the metro
-   * tier, a stem growing as the view descends (flat straight down), and the
-   * plate-reader badge in the street tier. A change redraws every marker
-   * once; an unchanged view writes nothing.
+   * Set the atlas markers' tier from the view, as the camera moves (its
+   * `changed` event) and when it settles, by the same eye-height tiers as the
+   * other Atlas layers: no stem above the metro tier, a glow head on a stem
+   * growing as the view descends (flat straight down), and the flat camera
+   * badge in the street tier. A change redraws every marker once; a view
+   * inside a tier's hysteresis band writes nothing.
    */
   function restem() {
     if (!state.enabled || !state.viewer) return;
@@ -466,6 +470,11 @@ export function createAlprCamerasLayer({
           }
         : scheduleLoad;
       state.moveEndRemove = cameraOf(viewer).on('moveEnd', onMoveEnd);
+      // The tier follows the view while it moves, not only once it settles.
+      if (state.markers.atlas)
+        state.tierChangedRemove = cameraOf(viewer).on('changed', restem, {
+          threshold: ATLAS_TIER_CHANGED_THRESHOLD,
+        });
       state.postRenderRemove =
         findFrame(viewer)?.on('postRender', () => updateSelectedAnchor()) ??
         null;
@@ -526,6 +535,8 @@ export function createAlprCamerasLayer({
       destroyOverlay();
       state.moveEndRemove?.();
       state.moveEndRemove = null;
+      state.tierChangedRemove?.();
+      state.tierChangedRemove = null;
       state.postRenderRemove?.();
       state.postRenderRemove = null;
       state.clickSubscription?.();

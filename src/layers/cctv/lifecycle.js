@@ -10,6 +10,7 @@ import {
 import { GIZMO_ID_PREFIX } from '../../data/cctvGizmo.js';
 import { ownsCctvPick } from './pickIds.js';
 import { inputFor } from '../../input/dispatcher.js';
+import { ATLAS_TIER_CHANGED_THRESHOLD } from '../../data/atlasMarkers.js';
 import {
   GROUND_PRIOR_INIT_WAIT_MS,
   CALIBRATION_RANGE_FLOOR_M,
@@ -101,6 +102,22 @@ export function createLifecycle({
     layerState._viewMotionPass = { at: now, ms: performance.now() - now };
   }
 
+  /**
+   * The Atlas tier follows the view as it moves: when the camera's `changed`
+   * event finds the view in another tier (stem variant or street badges, each
+   * inside its hysteresis band), run the view pass now instead of at the next
+   * motion tick or settle. Inside a tier it reads the pose and returns.
+   */
+  function atlasTierTick() {
+    if (!layerState._enabled) return;
+    const pose = findCamera(layerState._viewer)?.pose();
+    if (!pose || !parts.rendering.atlasTierChanged(pose)) return;
+    if (parts.rendering.refreshHorizonCulling())
+      layerState._viewUnpublished = true;
+    noteViewPose();
+    parts.geometryQueue.enqueueViewGeometry();
+  }
+
   function startViewMotionTimer() {
     if (layerState._viewMotionTimer) return;
     layerState._viewMotionTimer = setInterval(
@@ -152,8 +169,10 @@ export function createLifecycle({
     ) {
       layerState._horizonCullListener?.();
       layerState._moveStartListener?.();
+      layerState._atlasTierListener?.();
       layerState._horizonCullListener = null;
       layerState._moveStartListener = null;
+      layerState._atlasTierListener = null;
       layerState._cameraMoving = false;
     }
     layerState._viewListenerCamera = viewCamera;
@@ -166,6 +185,11 @@ export function createLifecycle({
         stopViewMotionTimer();
         parts.navigation.reopenNearestCamera();
         settleView();
+      });
+    }
+    if (presentation?.atlas && !layerState._atlasTierListener && viewCamera) {
+      layerState._atlasTierListener = viewCamera.on('changed', atlasTierTick, {
+        threshold: ATLAS_TIER_CHANGED_THRESHOLD,
       });
     }
     if (!layerState._moveStartListener && viewCamera) {
@@ -195,6 +219,8 @@ export function createLifecycle({
     layerState._horizonCullListener = null;
     layerState._moveStartListener?.();
     layerState._moveStartListener = null;
+    layerState._atlasTierListener?.();
+    layerState._atlasTierListener = null;
     layerState._cameraMoving = false;
     layerState._viewListenerCamera = null;
     stopViewMotionTimer();

@@ -756,8 +756,10 @@ export function createLocalGeoJsonLayer(
    * `atlasTiers` (badge mode): stems and markers follow the shared Atlas eye
    * height tiers (`data/atlasMarkers.js`) instead of camera distance alone:
    * no stem and the dot above the 25 km metro tier, a stem that grows through
-   * the metro tier on the dot, and a short stem under the badge below 2.5 km.
-   * `{ metroStemPx, streetStemPx }` size the stems (CSS px).
+   * the metro tier on the dot, and the badge flat on its ground point below
+   * 2.5 km. `{ metroStemPx }` sizes the metro stem (CSS px). The tier is read
+   * on every frame the view moves, ahead of the walk's own interval, so a
+   * continuous zoom crosses each tier as it passes.
    */
   const atlasTiered = Boolean(atlasTiers) && markerStyle === 'badge';
   const atlasTier = { variant: null, street: false, key: '' };
@@ -1122,8 +1124,8 @@ export function createLocalGeoJsonLayer(
           badgeDot: useBadgeMarkers
             ? crispDotSvg({
                 fill: globeDotColor || own.css,
-                fillOpacity: 0.92,
-                radius: 7.5,
+                fillOpacity: 1,
+                radius: 8.2,
               })
             : null,
           badgeIcon: useBadgeMarkers
@@ -1600,12 +1602,25 @@ export function createLocalGeoJsonLayer(
             const drawn = _drawn;
             if (!_enabled || !drawn) return;
             const now = performance.now();
-            if (now - _lastVisibilityUpdate < VISIBILITY_UPDATE_MS) return;
-            _lastVisibilityUpdate = now;
-
+            const due = now - _lastVisibilityUpdate >= VISIBILITY_UPDATE_MS;
+            if (!due && !atlasTiered) return;
             const pose = cameraOf(viewer).pose();
             const cameraPos = pose?.position;
             if (!cameraPos) return;
+            // Between walks, only a view that crossed an Atlas tier walks now.
+            if (
+              !due &&
+              atlasStemVariant(
+                pose.height,
+                atlasPosePitch(pose),
+                atlasTier.variant,
+              ) === atlasTier.variant &&
+              atlasStreetTier(pose.height, atlasTier.street) ===
+                atlasTier.street
+            )
+              return;
+            _lastVisibilityUpdate = now;
+
             if (hasGlobeDots && syncGlobeDotBand(drawn, pose.height)) {
               // Up among the globe dots the Atlas tier is flat: record it, so a
               // jump straight down to the metro line holds it by hysteresis,
@@ -2159,22 +2174,20 @@ const atlasStemConfigs = new Map();
 
 /**
  * The stem curve (`attenuatedStemPx` config) an Atlas tier draws: flush above
- * the metro tier and straight down, a constant height through the metro tier
- * by its stem variant, and a short constant stem in the street tier.
+ * the metro tier, straight down and in the street tier (the badge sits on its
+ * ground point), and a constant height through the metro tier by its stem
+ * variant.
  * @param {{variant: string, street: boolean}} tier The view's Atlas tier.
- * @param {{metroStemPx?: number, streetStemPx?: number}|true} options Sizes.
+ * @param {{metroStemPx?: number}|true} options Sizes.
  * @returns {object} A frozen stem config.
  */
 function atlasTierStemConfig(tier, options) {
-  const fraction = ATLAS_STEM_FRACTION[tier.variant] ?? 0;
+  const fraction = tier.street ? 0 : (ATLAS_STEM_FRACTION[tier.variant] ?? 0);
   if (!fraction) return ATLAS_FLUSH_STEM;
   const metroPx = Number.isFinite(options?.metroStemPx)
     ? options.metroStemPx
     : 30;
-  const streetPx = Number.isFinite(options?.streetStemPx)
-    ? options.streetStemPx
-    : 14;
-  const px = tier.street ? streetPx : metroPx * fraction;
+  const px = metroPx * fraction;
   let config = atlasStemConfigs.get(px);
   if (!config) {
     config = Object.freeze({

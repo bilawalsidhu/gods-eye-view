@@ -83,6 +83,8 @@ function createGlowTestHarness(
       : { ...nadir, pitch: currentPitch };
   };
   const screenByPos = new Map();
+  /** The layer's camera listeners, by event. */
+  const cameraListeners = new Map();
   const viewer = {
     isDestroyed: () => false,
     canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
@@ -92,7 +94,12 @@ function createGlowTestHarness(
     draw: fake,
     camera: {
       pose,
-      on: () => () => {},
+      on: (event, listener) => {
+        const list = cameraListeners.get(event) ?? [];
+        cameraListeners.set(event, list);
+        list.push(listener);
+        return () => list.splice(list.indexOf(listener), 1);
+      },
       flyToBounds: () => {},
     },
     query: {
@@ -238,6 +245,12 @@ function createGlowTestHarness(
       if (Number.isFinite(nextLon)) currentLon = nextLon;
       if (Number.isFinite(nextLat)) currentLat = nextLat;
       if (Number.isFinite(nextHeight)) currentHeight = nextHeight;
+    },
+    /** Raise a camera event to the layer's listeners; how many heard it. */
+    raiseCamera: (event) => {
+      const list = [...(cameraListeners.get(event) ?? [])];
+      for (const listener of list) listener();
+      return list.length;
     },
     upsertBatchSizes,
     publishedEntries: () => publishedEntries,
@@ -612,7 +625,7 @@ test('glow-dot steady-altitude pan keeps stable world-cell winners and emits zer
   );
 });
 
-test('atlas glow mode stands metro and street cameras on stems and badges', async (t) => {
+test('atlas glow mode stands metro cameras on stems and lays street badges flat', async (t) => {
   const prevDocument = globalThis.document;
   const prevImage = globalThis.Image;
   globalThis.Image = class {
@@ -692,20 +705,26 @@ test('atlas glow mode stands metro and street cameras on stems and badges', asyn
   h.layer.refreshHorizonCulling();
   const metro = shown();
   assert.equal(metro.length, 3);
-  for (const item of metro) {
+  for (const item of metro.filter((item) => item.id !== 'cam-v1')) {
     // Centred on the ground point: the sprite is symmetric about it, so the
     // axis rotation turns the stem about its foot.
     assert.equal(item.anchor, 'center');
     assert.equal(item.rotationMode, 'axis');
     assert.ok(item.size[1] > item.size[0] * 3);
     assert.ok(item.image.svg.includes('<linearGradient'));
+    // Only a rimless head turns: nothing with a glyph in it.
+    assert.ok(!item.image.svg.includes('<rect'));
     const { x, y, z } = item.alignedAxis;
     assert.ok(Math.abs(Math.hypot(x, y, z) - 1) < 1e-9);
   }
-  // The first camera is active: the active badge with focus brackets; the
-  // others stand glow heads in their feed colour on the full stem.
+  // The first camera is active: the active badge with focus brackets, flat
+  // on its ground point and upright; the others stand glow heads in their
+  // feed colour on the full stem.
   const active = metro.find((item) => item.id === 'cam-v1');
   assert.ok(active.image.svg.includes(`stroke="${ATLAS_ACTIVE_HEX}"`));
+  assert.equal(active.rotationMode, undefined);
+  assert.equal(active.anchor, 'center');
+  assert.equal(active.size[0], active.size[1]);
   const still = metro.find((item) => item.id === 'cam-s1');
   assert.ok(still.image.svg.includes(CCTV_STILL_HEX));
   assert.ok(still.size[1] > still.size[0] * 4);
@@ -721,9 +740,16 @@ test('atlas glow mode stands metro and street cameras on stems and badges', asyn
   for (const item of shown()) assert.equal(item.rotationMode, undefined);
 
   // Street level: dark circular badges with the feed's rim colour and a
-  // camera glyph, on short stems.
+  // camera glyph, flat on their ground points and never turned. The view
+  // gets there mid-move: the camera's `changed` event re-tiers it, with no
+  // settle.
   h.setPose({ height: 1_500, pitch: (-30 * Math.PI) / 180 });
-  h.layer.refreshHorizonCulling();
+  assert.equal(h.raiseCamera('changed'), 1);
+  const streetWrites = iconSet.writes;
+  // More movement inside the tier is read and left alone.
+  h.setPose({ height: 1_450 });
+  h.raiseCamera('changed');
+  assert.equal(iconSet.writes, streetWrites);
   const street = shown();
   assert.equal(street.length, 3);
   const rimOf = (id) => street.find((item) => item.id === id).image.svg;
@@ -731,9 +757,21 @@ test('atlas glow mode stands metro and street cameras on stems and badges', asyn
   assert.ok(rimOf('cam-s1').includes(`stroke="${CCTV_STILL_HEX}"`));
   assert.ok(rimOf('cam-u1').includes(`stroke="${CCTV_UNKNOWN_HEX}"`));
   for (const item of street) {
-    assert.equal(item.rotationMode, 'axis');
+    assert.equal(item.rotationMode, undefined, 'a glyph is never turned');
+    assert.equal(item.alignedAxis, undefined);
+    assert.equal(item.anchor, 'center');
+    assert.equal(item.size[0], item.size[1], 'no stem: on the ground point');
+    assert.ok(!item.image.svg.includes('<linearGradient'), 'no stem');
     assert.ok(item.image.svg.includes('<rect'), 'camera glyph');
   }
+
+  // CAM tags take the flat badge's footprint, so the bracket hugs the badge
+  // and the label starts outside it (the active badge is the wider one).
+  const tags = h.layer.getDetectableObjects({ maxCount: 8 });
+  const tagOf = (id) => tags.find((tag) => tag.sourceId === id);
+  assert.equal(tagOf('cam-s1').bracketHalfWidth, 12);
+  assert.equal(tagOf('cam-s1').bracketHalfHeight, 12);
+  assert.equal(tagOf('cam-v1').bracketHalfWidth, 14);
 
   // Inside the badge hysteresis band the badges hold.
   h.setPose({ height: 2_700 });
@@ -742,6 +780,16 @@ test('atlas glow mode stands metro and street cameras on stems and badges', asyn
   // Well above it, street cameras return to stemmed glow heads.
   h.setPose({ height: 8_000 });
   h.layer.refreshHorizonCulling();
+  // A glow head keeps the default fixture bracket; the active badge its own.
+  const metroTags = h.layer.getDetectableObjects({ maxCount: 8 });
+  assert.equal(
+    metroTags.find((tag) => tag.sourceId === 'cam-s1').bracketHalfWidth,
+    0,
+  );
+  assert.equal(
+    metroTags.find((tag) => tag.sourceId === 'cam-v1').bracketHalfWidth,
+    14,
+  );
   for (const item of shown().filter((item) => item.id !== 'cam-v1')) {
     assert.ok(!item.image.svg.includes('<rect'));
     assert.equal(item.rotationMode, 'axis');

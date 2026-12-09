@@ -12,8 +12,11 @@
  *   as the view descends (`data/atlasMarkers.js`), centred on its ground point
  *   and turned along the local vertical so it leans with perspective.
  * - Below `streetBadgeMaxM` (the 2.5 km street tier) a dark circular badge with
- *   a rim in its feed colour and a white camera glyph on a short stem; the
- *   active camera's badge adds warm-white focus brackets.
+ *   a rim in its feed colour and a white camera glyph, flat on the ground
+ *   point its card, hover card and label anchor to. The active camera draws
+ *   that badge with warm-white focus brackets at every height.
+ * Only the rimless glow head stands on a stem and turns with it: a badge is
+ * never turned, so its camera glyph is upright in every view.
  * Every sprite is pre-baked and every decorated field set is cached per
  * record and reused while its inputs hold, so a steady pan writes nothing new.
  */
@@ -46,6 +49,13 @@ export const ATLAS_ACTIVE_HEX = '#fff1c2';
 const GLOW_WIDTH_PX = CAMERA_ICON_PX;
 const BADGE_WIDTH_PX = 25;
 const ACTIVE_WIDTH_PX = 29;
+
+/**
+ * How far a badge reaches from its centre, in the sprite's 48 units: its dark
+ * halo (radius 15.6 + 3, half its 2.8 stroke), which the active badge's focus
+ * brackets (15.6 + 3.4, half their 2 stroke) match.
+ */
+const BADGE_REACH_UNITS = 20;
 
 /** Street glow heads (2.5-25 km) shrink gently with distance on the GPU. */
 const STREET_GLOW_SCALE_BY_DISTANCE = Object.freeze({
@@ -98,22 +108,22 @@ function glowSprite(kind, stem) {
     stem,
     pip: kind === 'video',
     // Unverified feeds dim (slate, a quieter halo) but keep the glowing head.
-    haloOpacity: kind === 'unknown' ? 0.3 : 0.62,
+    ...(kind === 'unknown' ? { haloOpacity: 0.3 } : {}),
   });
 }
 
 /**
- * The street badge of a feed kind, stemmed or not; the active camera's adds
- * warm-white focus brackets around the same rim.
+ * The flat street badge of a feed kind; the active camera's adds warm-white
+ * focus brackets around the same rim.
  */
-function badgeSprite(kind, active, stemmed) {
+function badgeSprite(kind, active) {
   return atlasBadgeStemSvg({
     rim: KIND_HEX[kind] ?? CCTV_UNKNOWN_HEX,
     glyph: 'camera',
     glyphColor: kind === 'unknown' && !active ? '#d5dde8' : '#ffffff',
     brackets: active,
     bracketColor: ATLAS_ACTIVE_HEX,
-    ...(stemmed ? {} : { stemUnits: 0 }),
+    stemUnits: 0,
   });
 }
 
@@ -125,8 +135,8 @@ function badgeSprite(kind, active, stemmed) {
  * @param {(camera: object) => string} [kindOf] A camera's feed kind
  *   (`'video'`, `'still'` or `'unknown'`), for the active camera's rim.
  * @param {boolean} [canDraw] Whether the icon set draws axis rotation.
- * @returns {object|null} The styler: `beginPass(pose)`, `bucketFields`,
- *   `streetFields` and `activeFields`.
+ * @returns {object|null} The styler: `beginPass(pose)`, `tierChanged(pose)`,
+ *   `badgeHalfPx(active)`, `bucketFields`, `streetFields` and `activeFields`.
  */
 export function createCctvAtlasStyles(
   presentation,
@@ -228,11 +238,7 @@ export function createCctvAtlasStyles(
         'active',
         null,
         kind,
-        badgeFields(
-          record,
-          badgeSprite(kind, true, variant !== 'none'),
-          ACTIVE_WIDTH_PX,
-        ),
+        badgeFields(record, badgeSprite(kind, true), ACTIVE_WIDTH_PX),
       )
     );
   }
@@ -251,6 +257,42 @@ export function createCctvAtlasStyles(
         : 'none';
       badges = streetBadges && atlasStreetTier(height, badges, badgeMaxM);
       return { stem: variant, badges };
+    },
+
+    /**
+     * How far (CSS px) a camera's flat badge reaches from its ground point
+     * at its largest drawn scale, so a tag or card anchored there starts
+     * outside it; 0 while the camera draws as a glow head (the active camera
+     * always draws its badge).
+     * @param {boolean} active Whether it is the active camera.
+     * @returns {number} The badge's half-extent (CSS px), or 0.
+     */
+    badgeHalfPx(active) {
+      if (!active && !badges) return 0;
+      const width = active ? ACTIVE_WIDTH_PX : BADGE_WIDTH_PX;
+      return Math.ceil(
+        (width * STREET_BADGE_SCALE_BY_DISTANCE.nearValue * BADGE_REACH_UNITS) /
+          48,
+      );
+    },
+
+    /**
+     * Whether a pass at `pose` would choose another stem variant or badge
+     * tier than the last pass did (each read inside its hysteresis band), so
+     * the layer can run that pass as the view crosses a tier instead of when
+     * the camera settles. Reads only; allocates nothing.
+     * @param {object} pose A camera pose.
+     * @returns {boolean} Whether the tier changed since the last pass.
+     */
+    tierChanged(pose) {
+      const height = pose?.height;
+      const nextVariant = stems
+        ? atlasStemVariant(height, atlasPosePitch(pose), variant)
+        : 'none';
+      return (
+        nextVariant !== variant ||
+        (streetBadges && atlasStreetTier(height, badges, badgeMaxM)) !== badges
+      );
     },
 
     /**
@@ -298,11 +340,7 @@ export function createCctvAtlasStyles(
           shape,
           null,
           kind,
-          badgeFields(
-            record,
-            badgeSprite(kind, false, variant !== 'none'),
-            BADGE_WIDTH_PX,
-          ),
+          badgeFields(record, badgeSprite(kind, false), BADGE_WIDTH_PX),
         );
       const sprite = glowSprite(kind, variant);
       return cache(record, shape, null, kind, {
@@ -318,8 +356,8 @@ export function createCctvAtlasStyles(
     },
 
     /**
-     * The active camera's badge: its feed rim with focus brackets on a short
-     * stem (centred in straight-down views).
+     * The active camera's badge: its feed rim with focus brackets, flat on
+     * its ground point.
      * @param {object} record The active camera record.
      * @returns {object} The icon fields to write.
      */

@@ -31,7 +31,6 @@ import {
 import { entityRecord, readEntityRecord } from '../../data/entityRecords.js';
 import {
   alprAtlasCalloutClearancePx,
-  alprAtlasHeadRisePx,
   alprIconPosition,
   alprMarkers,
 } from './markerState.js';
@@ -47,12 +46,6 @@ const ATLAS_CLEARANCE_EPSILON_PX = 0.75;
  * with its anchor's, tells a moved view from a still one.
  */
 const ATLAS_HEAD_WATCH_M = 20;
-/**
- * How far up the vertical (m) the head's lift is measured: at least
- * `ATLAS_HEAD_WATCH_M` and a fraction of the eye distance, as the overlay
- * measures a stem's lean (`overlay.js` `stemScreenAngle`).
- */
-const ATLAS_HEAD_PROBE_FRACTION = 0.05;
 /** Projected moves (CSS px) under this leave the selected head as it was. */
 const ATLAS_HEAD_STILL_PX = 1e-3;
 /** `updateSelectedAnchor`'s options when none are given: every frame's. */
@@ -654,8 +647,6 @@ export function createAlprPresentation({ state, services, source }) {
   const headAnchorPx = new ScratchPoint();
   const headWatchPx = new ScratchPoint();
   const headEastPx = new ScratchPoint();
-  const headNearPx = new ScratchPoint();
-  const headFarPx = new ScratchPoint();
   /** Each record's local vertical and local east, computed once. */
   const headUpAxes = new WeakMap();
   const headEastAxes = new WeakMap();
@@ -695,12 +686,10 @@ export function createAlprPresentation({ state, services, source }) {
    * Measure the selected atlas badge `carrier` now, or keep the last measure
    * when the view projects it where it was: its anchor, a fixed point up its
    * vertical, and a fixed point east along the ground (which a zoom straight
-   * down onto a centred marker moves when the other two stay put). The badge is drawn at its icon
-   * position (`alprIconPosition`, as the overlay paints it), scaled by its
-   * eye distance (`markerScale`), its head `alprAtlasHeadRisePx` up the
-   * projected vertical. The head is the point up the vertical that projects
-   * there: a line projects with s(t) = k t / (1 + c t) on screen, and two
-   * samples of it fix k and c, so the lift is exact under perspective too.
+   * down onto a centred marker moves when the other two stay put). The badge
+   * is drawn flat at its icon position (`alprIconPosition`, as the overlay
+   * paints it), scaled by its eye distance (`markerScale`): its head is that
+   * position.
    * @returns {boolean} Whether there is a head (an atlas badge on screen).
    */
   function measureAtlasHead(carrier) {
@@ -756,65 +745,11 @@ export function createAlprPresentation({ state, services, source }) {
     const eye = cameraOf(state.viewer).pose()?.position;
     const distM = eye ? distance(eye, anchor) : 0;
     const scale = markerScale(Number.isFinite(distM) ? distM : 0);
-    // A stemmed sprite turns with its projected vertical (as the GPU icon
-    // and `overlay.js` turn it), and its square brackets with it.
-    const dx = watchPx.x - anchorPx.x;
-    const dy = watchPx.y - anchorPx.y;
-    const turned =
-      sprite.stemUnits && dx * dx + dy * dy >= ATLAS_HEAD_STILL_PX ** 2;
-    head.clearance = alprAtlasCalloutClearancePx(
-      sprite,
-      scale,
-      turned ? Math.atan2(dx, -dy) : 0,
-    );
-    const lift = liftFor(
-      query,
-      anchor,
-      anchorPx,
-      up,
-      alprAtlasHeadRisePx(sprite, scale),
-      distM,
-    );
-    head.position =
-      lift > 0
-        ? {
-            x: anchor.x + up.x * lift,
-            y: anchor.y + up.y * lift,
-            z: anchor.z + up.z * lift,
-          }
-        : anchor;
+    // The selected badge is flat and upright on its anchor: the callout
+    // anchors there and clears its brackets at this distance scale.
+    head.clearance = alprAtlasCalloutClearancePx(scale);
+    head.position = anchor;
     return true;
-  }
-
-  /**
-   * How far up the vertical (m) the point lies that projects `risePx` from
-   * `anchorPx` along the projected vertical; 0 for no rise, or when the
-   * vertical projects to a point (straight down: no stem is drawn there).
-   */
-  function liftFor(query, anchor, anchorPx, up, risePx, distM) {
-    if (!(risePx > 0)) return 0;
-    const reach = Math.max(
-      ATLAS_HEAD_WATCH_M,
-      Number.isFinite(distM) ? distM * ATLAS_HEAD_PROBE_FRACTION : 0,
-    );
-    const a = projectUp(query, anchor, up, reach, headNearPx);
-    if (!a) return 0;
-    const dx = a.x - anchorPx.x;
-    const dy = a.y - anchorPx.y;
-    const s1 = Math.hypot(dx, dy);
-    if (s1 < ATLAS_HEAD_STILL_PX) return 0;
-    const linear = (risePx * reach) / s1;
-    const b = projectUp(query, anchor, up, reach * 2, headFarPx);
-    if (!b) return linear;
-    // The second sample along the first's direction: s1 = k r / (1 + c r),
-    // s2 = 2 k r / (1 + 2 c r).
-    const s2 = ((b.x - anchorPx.x) * dx + (b.y - anchorPx.y) * dy) / s1;
-    if (!(Math.abs(s1 - s2) > 1e-9)) return linear;
-    const c = (s2 - 2 * s1) / (2 * reach * (s1 - s2));
-    const k = s1 / reach + c * s1;
-    const denominator = k - c * risePx;
-    if (!(denominator > 0) || !Number.isFinite(c)) return linear;
-    return risePx / denominator;
   }
 
   /**

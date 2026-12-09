@@ -1992,6 +1992,8 @@ export function createRendering({
     refreshCctvFocusStyles,
     applyCctvFocusDeemphasis,
     refreshHorizonCulling,
+    atlasTierChanged: (pose) => atlas?.tierChanged(pose) ?? false,
+    atlasBadgeHalfPx: (active) => atlas?.badgeHalfPx(active) ?? 0,
     hideCctvRecordVisuals,
     hideCctvVisuals,
     refreshCoverageStyles,

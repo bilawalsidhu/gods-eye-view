@@ -485,7 +485,7 @@ test('badge presentation uses unified circular dark-glass badges and gates ambie
   h.lifecycle.destroy(h.state.viewer);
 });
 
-test('atlas installations follow the shared tiers: dot, stemmed dot, stemmed badge', (t) => {
+test('atlas installations follow the shared tiers: dot, stemmed dot, flat badge', (t) => {
   const h = setup(t, {
     capabilities: ['iconTrueSize'],
     presentation: {
@@ -528,14 +528,26 @@ test('atlas installations follow the shared tiers: dot, stemmed dot, stemmed bad
   assert.ok(!isBadge(metro));
   assert.ok(metro.image.svg.includes('<linearGradient'), 'a stem');
   assert.ok(metro.size[1] > metro.size[0] * 3);
-  // 1.5 km (street tier): the tactical badge on a short stem.
+  // Selected in the metro tier: the flat badge, never turned.
+  h.state.selectedId = 'osm:airfield:1';
+  h.markers.sync(records);
+  assert.ok(isBadge(item()));
+  assert.equal(item().rotationMode, undefined);
+  assert.equal(item().size[0], item().size[1]);
+  h.state.selectedId = null;
+  h.markers.sync(records);
+  assert.equal(item().rotationMode, 'axis');
+  // 1.5 km (street tier): the tactical badge flat on its ground point.
   h.camera.positionCartographic = { height: 1_500 };
   h.camera.moveEnd.raiseEvent();
   const street = item();
   assert.ok(isBadge(street));
   assert.ok(street.image.svg.includes('stroke="#f2b84b"'));
-  assert.equal(street.rotationMode, 'axis');
-  assert.ok(street.size[1] < metro.size[1]);
+  assert.equal(street.rotationMode, undefined, 'a glyph is never turned');
+  assert.equal(street.alignedAxis, undefined);
+  assert.equal(street.anchor, 'center');
+  assert.equal(street.size[0], street.size[1], 'no stem');
+  assert.ok(!street.image.svg.includes('<linearGradient'), 'no stem');
   // Back above the tier: the dot, its turn cleared.
   h.camera.positionCartographic = { height: 32_000 };
   h.camera.moveEnd.raiseEvent();

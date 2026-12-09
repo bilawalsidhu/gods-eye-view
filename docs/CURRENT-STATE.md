@@ -5842,8 +5842,25 @@ Every layer follows the same eye-height tiers (`ATLAS_TIERS`,
   descends (`rise` from 25 km, `short` below 19 km, `full` below 13 km, ±6 %
   hysteresis). Views steeper than 62° below the horizon shorten the stem, and
   steeper than 78° drop it.
-- **Street**, below 2.5 km (±12 % hysteresis): dark circular badges on short
-  stems.
+- **Street**, below 2.5 km (±12 % hysteresis): dark circular badges flat on
+  their ground points, with no stem. A selected or active item draws its flat
+  badge at every height.
+
+Only the rimless glow head ever stands on a stem and turns with it (it is
+rotationally symmetric, so the turn never shows in it). A badge has a glyph
+and is never turned, so it is upright in every view, and it sits where the
+layer's cards, labels and view wedges anchor.
+
+Tiers follow the view while it moves, not only when it settles: each layer
+re-reads its tier on the camera's `changed` event at
+`ATLAS_TIER_CHANGED_THRESHOLD` (1 % of eye height or of half the field of
+view, well inside every hysteresis band), or on its own frame walk, and
+writes only when the tier changed. A continuous zoom crosses each tier as it
+passes; a view inside a band reads the pose and writes nothing.
+
+The globe-scale glow dot has a solid core (7.2 of the sprite's 48 units, 9.5
+for installations, whose dots draw smallest) under a 0.8 halo, so it reads as
+a dot on dark imagery. Datacenter and dam dots are opaque.
 
 The sprites are pre-baked SVG icons, built once per visual key and rasterised
 once into the shared GPU icon atlas; no sprite is drawn on a canvas per frame
@@ -5876,8 +5893,16 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
 
 - **CCTV** (`cctv.atlas`, glow mode only, `src/layers/cctv/atlasStyles.js`):
   globe-band dots stay plain; metro-tier heads stand on stems; street-tier
-  cameras draw badges with a white camera glyph; the active camera's badge adds
-  warm-white focus brackets. The styler only decorates the fields the glow
+  cameras draw flat badges with a white camera glyph; the active camera draws
+  its flat badge with warm-white focus brackets at every height. A view that
+  crosses a tier mid-move runs the view pass at once (`atlasTierTick`,
+  `src/layers/cctv/lifecycle.js`). A camera's `CAM-*` detection tag takes the
+  flat badge's footprint (`bracketHalfWidth`), so its bracket hugs the badge
+  and its label starts outside it; a lone camera's glow summary card and its
+  leader start outside the badge too. The active camera's monitor-plane title
+  stands above the plane; while a view projects that card onto the badge it
+  is anchored on the badge instead, clear of the focus brackets
+  (`syncTitleAnchor`, `src/layers/cctv/projection.js`). The styler only decorates the fields the glow
   passes already chose, so thinning, clustering, hover and cards are unchanged,
   and a steady pan writes and allocates nothing (field sets are cached per
   record and compared before anything is built). Glow-mode feed colours
@@ -5885,29 +5910,31 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   coral-amber for stills; unverified feeds are a dimmer slate glow. The
   classic marker mode keeps its own green and sky tones.
 - **ALPR** (`alpr.atlas: { accent, selectedAccent }`): metro-tier glow heads on
-  stems, street-tier plate-reader badges, and the selected camera's badge with
-  focus brackets in `selectedAccent`, re-tiered on camera settle (one redraw
-  per tier change). A stemmed marker is picked where it is drawn; only a flat
+  stems, flat street-tier camera badges in the accent (the camera glyph every
+  camera layer draws), and the selected camera's flat badge with focus
+  brackets in `selectedAccent` at every height, re-tiered as the view moves
+  and when it settles (one redraw per tier change). The badge is centred on
+  the ground point its direction wedge fans from, so it sits on the wedge's
+  apex. A stemmed marker is picked where it is drawn; only a flat
   one keeps the larger pick proxy. The close-in canvas overlay paints the same
-  sprite, turned about its ground point, and colours the direction wedges with
+  sprite (a stemmed glow head turned about its ground point), and colours the direction wedges with
   the accent; it reuses its hit targets, paint entries, probe point,
   projected points and wedge colour strings (two maps keyed by the colour
   alone), so a repeated paint allocates nothing per marker. Zoomed out, city coverage draws the flat accent glow
   dot. The city dots, legend and every other atlas look share one gate (an
   atlas presentation with GPU icon extras): on WebGL 1 all keep the classic
   artwork and copy. A
-  selected camera's callout anchors on its badge head, up the stem from the
-  ground point the follow camera frames (the entity record's
-  `visualPosition`; flat badges anchor on their ground point), and its
+  selected camera's callout anchors on its flat badge, at the ground point
+  the follow camera frames (the entity record's `visualPosition`), and its
   straight tick stops 3 px past the focus brackets on whichever side the
-  card stands (the square brackets turn with the sprite, so a rolled badge's
-  reach grows by `|cos| + |sin|` of its turn, to its corners at 45 degrees). The badge scale is read at the eye distance to the drawn
+  card stands (the badge is upright, so the brackets reach the same in a
+  rolled view). The badge scale is read at the eye distance to the drawn
   marker (`alprIconPosition`), so raised ground keeps the clearance right.
-  A still view re-measures nothing: the head and clearance are kept until
+  A still view re-measures nothing: the clearance is kept until
   the projected anchor, or a fixed point up or east of it, moves (so a zoom
   straight down onto a centred marker re-measures too), and a clearance
   change publishes the readout once (an east point behind the eye only
-  misses the cache; the head stays). A selected native marker on its
+  misses the cache; the callout stays). A selected native marker on its
   resolved floor keeps its readout position until it is placed again (floor
   resolved, surface or coordinate change): still frames read no ground
   height and build no position. With
@@ -5917,18 +5944,20 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   presentation draws its stems as a finer, fainter hairline (1 px at 0.5 alpha,
   against 1.25 px at 0.72). It stays a solid line on purpose: only solid lines
   settle into the renderer's static batch, and a glow line would cost a
-  material and a draw command every frame. `atlasTiers: { metroStemPx,
-  streetStemPx }` (badge mode) puts stems and markers on the Atlas tiers: no
+  material and a draw command every frame. `atlasTiers: { metroStemPx }`
+  (badge mode) puts stems and markers on the Atlas tiers: no
   stem and the dot above 25 km, a stem growing to `metroStemPx` through the
-  metro tier on the dot, and the badge on a `streetStemPx` stem below 2.5 km.
+  metro tier on the dot, and the badge flat on its ground point below 2.5 km.
+  The tier is read on every frame the view moves, ahead of the walk's own
+  450 ms interval, and a crossing walks at once.
   A tier change redraws every stem and marker once; records built anew (a
   re-enable, `replaceFeatures`) take the current tier at once, and the badge
   stagger lifts badges only in the street tier, so no flushed stem shows above
   25 km and metro stems stay one height.
 - **Installations** (`installations.atlas: true`, badge mode): the rimless
   accent dot above 25 km (never the badge there), the dot on a growing stem
-  through the metro tier, and the tactical badge on a short stem below
-  2.5 km. The tier is read before the first write, so a layer enabled
+  through the metro tier, and the tactical badge flat on its ground point
+  below 2.5 km and whenever the site is selected. The tier is read before the first write, so a layer enabled
   straight into the metro tier draws stems at once, and again on camera moves
   (at most `MILITARY_POINT_CAP` writes per tier change). `badgeAccent` and
   `badgeGlyphColor` draw every class in one accent family.

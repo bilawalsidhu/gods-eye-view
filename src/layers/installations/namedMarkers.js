@@ -29,7 +29,6 @@ import {
   tacticalGlyphMarkup,
 } from '../../data/geojsonPins.js';
 import {
-  ATLAS_BADGE_STEM_UNITS,
   atlasBadgeStemSvg,
   atlasGlowStemSvg,
   atlasPosePitch,
@@ -255,16 +254,21 @@ export function createNamedMarkers({
     places_candidate: '#e2c4ff',
   });
 
+  /** Solid core radius of a site's glow dot, in the sprite's 48 units. */
+  const ATLAS_SITE_CORE_UNITS = 9.5;
+
   /**
    * A marker on the Atlas tiers: the rimless accent glow dot above the metro
    * tier (no stem, never the badge); the dot on a stem that grows through the
-   * metro tier; and its tactical badge on a short stem in the street tier.
-   * Stemmed sprites are centred on the ground point and turned along the
-   * local vertical there; straight down they draw flat.
+   * metro tier; and its tactical badge flat on the ground point in the street
+   * tier and whenever it is selected. Only the stemmed glow dot is turned
+   * along the local vertical (it is rotationally symmetric); a badge never
+   * is, so its glyph stays upright.
    */
   function atlasPointItem(marker, record, accent, glyphColor, selected) {
-    const stemmed = atlasView.variant !== 'none';
-    const sprite = atlasView.street
+    const badge = atlasView.street || selected;
+    const stemmed = !badge && atlasView.variant !== 'none';
+    const sprite = badge
       ? atlasBadgeStemSvg({
           rim: accent,
           glyphMarkup: tacticalGlyphMarkup(
@@ -274,9 +278,15 @@ export function createNamedMarkers({
             0.8,
           ),
           disc: badgeDiscFill,
-          stemUnits: stemmed ? ATLAS_BADGE_STEM_UNITS : 0,
+          stemUnits: 0,
         })
-      : atlasGlowStemSvg({ color: accent, stem: atlasView.variant });
+      : // A wide solid core: a site's dot is drawn small from the globe and
+        // has to read as a dot there, not as a haze.
+        atlasGlowStemSvg({
+          color: accent,
+          stem: atlasView.variant,
+          coreRadius: ATLAS_SITE_CORE_UNITS,
+        });
     let size = atlasSizes.get(sprite);
     if (!size) {
       size = Object.freeze(

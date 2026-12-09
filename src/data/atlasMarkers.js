@@ -13,9 +13,12 @@
  * perspective as a world-vertical line would, while the GPU
  * `scaleByDistance` curve shrinks head and stem together. Three shapes share the geometry:
  * - `atlasGlowStemSvg`: a rimless luminous glow head on a stem (metro views).
+ *   Only this head is drawn turned: it is rotationally symmetric, so the turn
+ *   never shows in it.
  * - `atlasBadgeStemSvg`: a dark circular badge with a fine coloured rim and
- *   a white glyph on a short stem (street views), optionally with focus
- *   brackets for the selected item.
+ *   a white glyph, optionally with focus brackets for the selected item.
+ *   Street views and selected items draw it flat on the ground point
+ *   (`stemUnits: 0`), never turned, so its glyph always stands upright.
  * - `atlasStemVariant`: which stem length a view uses, from its height and
  *   pitch, with hysteresis so a view near a threshold does not flicker.
  */
@@ -44,7 +47,8 @@ export const ATLAS_BADGE_STEM_UNITS = 50;
 /**
  * The Atlas visual tiers, by eye height (m): globe and continental views
  * above `metroM` draw plain rimless dots; the metro tier below it stands
- * heads on stems; the street tier below `streetM` draws circular badges.
+ * heads on stems; the street tier below `streetM` draws circular badges flat
+ * on their ground points, with no stem.
  */
 export const ATLAS_TIERS = Object.freeze({
   /** Globe <-> metro: stems start growing below this height. */
@@ -52,6 +56,14 @@ export const ATLAS_TIERS = Object.freeze({
   /** Metro <-> street: circular badges below this height. */
   streetM: 2_500,
 });
+
+/**
+ * The camera `changed` threshold a layer re-reads its tier at while the view
+ * moves: a 1 % change of eye height or of half the field of view, well inside
+ * every tier's hysteresis band, so a continuous zoom crosses each tier as it
+ * passes instead of when the camera settles.
+ */
+export const ATLAS_TIER_CHANGED_THRESHOLD = 0.01;
 
 /**
  * Eye heights (m) and camera pitches (radians below the horizon) where stems
@@ -244,9 +256,9 @@ function stemMarkup(id, color, top, bottom, { opacity, width }) {
  * @param {object} options
  * @param {string} options.color Head and stem colour (`#rrggbb`).
  * @param {'none'|'short'|'full'} [options.stem='full'] Stem length.
- * @param {number} [options.coreRadius=5.4] Solid core radius (units).
+ * @param {number} [options.coreRadius=7.2] Solid core radius (units).
  * @param {number} [options.haloRadius=16] Halo radius (units).
- * @param {number} [options.haloOpacity=0.62] Halo opacity at the core.
+ * @param {number} [options.haloOpacity=0.8] Halo opacity at the core.
  * @param {boolean} [options.pip=false] A white hot-spot in the core.
  * @param {number} [options.stemOpacity=0.78] Stem opacity under the head.
  * @param {number} [options.stemWidth=1.5] Stem width under the head (units).
@@ -256,9 +268,9 @@ function stemMarkup(id, color, top, bottom, { opacity, width }) {
 export function atlasGlowStemSvg({
   color,
   stem = 'full',
-  coreRadius = 5.4,
+  coreRadius = 7.2,
   haloRadius = 16,
-  haloOpacity = 0.62,
+  haloOpacity = 0.8,
   pip = false,
   stemOpacity = 0.78,
   stemWidth = 1.5,
@@ -279,7 +291,7 @@ export function atlasGlowStemSvg({
       `<stop offset="${corePct}%" stop-color="${color}" ` +
       `stop-opacity="${haloOpacity}"/>` +
       `<stop offset="${Math.min(99, corePct + 30)}%" stop-color="${color}" ` +
-      `stop-opacity="${(haloOpacity * 0.36).toFixed(3)}"/>` +
+      `stop-opacity="${(haloOpacity * 0.44).toFixed(3)}"/>` +
       `<stop offset="100%" stop-color="${color}" stop-opacity="0"/>` +
       `</radialGradient>` +
       `<circle cx="24" cy="24" r="${haloRadius}" fill="url(#h)"/>` +
@@ -309,12 +321,13 @@ export function atlasGlowStemSvg({
 /** Minimal white glyph markup centred on (24, 24) in a 48-unit square. */
 function glyphMarkup(glyph, color) {
   if (glyph === 'camera') {
-    // A video camera in outline: a rounded body and a lens wedge.
+    // A solid video camera: a rounded body and a lens wedge, filled so it
+    // reads as a camera at 25 CSS px.
     return (
-      `<rect x="15.4" y="19.3" width="12" height="9.6" rx="2.1" ` +
-      `fill="none" stroke="${color}" stroke-width="1.7"/>` +
-      `<path d="M27.4 22.8 L32.9 20 L32.9 28.2 L27.4 25.4 Z" ` +
-      `fill="none" stroke="${color}" stroke-width="1.6" ` +
+      `<rect x="14.2" y="18.6" width="13.4" height="10.8" rx="2.4" ` +
+      `fill="${color}"/>` +
+      `<path d="M28.6 22.6 L33.6 19.6 L33.6 28.4 L28.6 25.4 Z" ` +
+      `fill="${color}" stroke="${color}" stroke-width="1.2" ` +
       `stroke-linejoin="round"/>`
     );
   }
@@ -362,7 +375,8 @@ function bracketMarkup(color, r) {
  * @param {boolean} [options.brackets=false] Draw focus brackets.
  * @param {string} [options.bracketColor] Bracket colour (default the rim).
  * @param {number} [options.stemUnits=ATLAS_BADGE_STEM_UNITS] Stem length
- *   below the badge centre (units); 0 draws the badge alone, centred.
+ *   below the badge centre (units); 0 draws the badge alone, centred, as
+ *   every Atlas layer does (a badge with a glyph is never turned).
  * @returns {AtlasSprite} The sprite.
  */
 export function atlasBadgeStemSvg({

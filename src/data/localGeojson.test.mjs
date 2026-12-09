@@ -703,7 +703,7 @@ test('local infrastructure draws through the renderer, with no per-frame geometr
   assert.match(source, /findCamera\(viewer\)\?\.on\('moveEnd'/);
   assert.match(source, /findFrame\(viewer\)\?\.on\('preRender'/);
   assert.match(source, /if \(refreshStemGeometry \|\| terrainFloorChanged\)/);
-  assert.match(source, /now - _lastVisibilityUpdate < VISIBILITY_UPDATE_MS/);
+  assert.match(source, /now - _lastVisibilityUpdate >= VISIBILITY_UPDATE_MS/);
 });
 
 // ─── Bundled-dataset failure surfacing (roadmap L7) ───────────
@@ -1978,7 +1978,7 @@ test('gossamer stems are a finer, fainter solid hairline that still batches', as
   assert.ok(toLonLatH(tip).height > toLonLatH(base).height);
 });
 
-test('atlasTiers: no stem and the dot above 25 km, a metro stem, a badge below 2.5 km', async (t) => {
+test('atlasTiers: the dot above 25 km, a metro stem, a flat badge below 2.5 km, each as the view passes', async (t) => {
   const lon = -90.03;
   const lat = 34.98;
   const env = await createRealLocalLayerHarness({
@@ -1995,19 +1995,19 @@ test('atlasTiers: no stem and the dot above 25 km, a metro stem, a badge below 2
       markerStyle: 'badge',
       badgeGlyph: 'datacenter',
       stemStyle: 'gossamer',
-      atlasTiers: { metroStemPx: 30, streetStemPx: 14 },
+      atlasTiers: { metroStemPx: 30 },
     },
   });
   t.after(() => {
     env.layer.destroy(env.viewer);
     env.cleanup();
   });
-  // An oblique view (35 degrees below the horizon) at `heightM`.
+  // An oblique view (35 degrees below the horizon) at `heightM`, while the
+  // camera is still moving: no `moveEnd`, only the next frame.
   const view = (heightM) => {
     const back = heightM / Math.tan((35 * Math.PI) / 180) / 111_320;
     env.fake.setEye(lon, lat - back, heightM);
     env.fake.lookAt(fromDegrees(lon, lat, 0));
-    env.moveEnd.raise();
     env.preRender.raise();
     const [stem] = env.fake.set('stems').items.values();
     const [pin] = env.fake.set('pins').items.values();
@@ -2021,7 +2021,7 @@ test('atlasTiers: no stem and the dot above 25 km, a metro stem, a badge below 2
   assert.equal(metro.stem.show, true, 'a metro stem');
   assert.equal(metro.pin.image, dot, 'still the dot in the metro tier');
   const street = view(1_500);
-  assert.equal(street.stem.show, true, 'a short street stem');
+  assert.equal(street.stem.show, false, 'flat on the ground at street level');
   assert.notEqual(street.pin.image, dot, 'the badge in the street tier');
   assert.equal(street.pin.imageLod, undefined);
 });
@@ -2043,7 +2043,7 @@ async function atlasDatacenters(extraOptions = {}) {
       markerStyle: 'badge',
       badgeGlyph: 'datacenter',
       stemStyle: 'gossamer',
-      atlasTiers: { metroStemPx: 30, streetStemPx: 14 },
+      atlasTiers: { metroStemPx: 30 },
       // Oblique: height lifts a point up the screen, so the badge stagger
       // would lift colliding records rather than hide them.
       projectToWindow: (_viewer, pos) => ({
