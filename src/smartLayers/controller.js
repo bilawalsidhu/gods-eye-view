@@ -843,6 +843,10 @@ export function createSmartLayersController({
   // arrives without the camera having to move; after the long one it waits
   // for the next settled view, as every other change does.
   const cooldownFailures = new Map();
+  // The layers a short wait will plan the view again for. Clear All and
+  // switching Smart Layers off empty it: what the person cleared stays
+  // cleared until the camera next settles somewhere.
+  const idleRetryIds = new Set();
   let retryTimer = null;
   const clearRetryTimer = () => {
     if (retryTimer == null) return;
@@ -853,15 +857,19 @@ export function createSmartLayersController({
     clearRetryTimer();
     if (destroyed) return;
     let next = Infinity;
-    for (const [id, until] of cooldown) {
-      if ((cooldownFailures.get(id) ?? 0) <= RETRY_BACKOFF_MS.length)
-        next = Math.min(next, until);
+    for (const id of [...idleRetryIds]) {
+      const until = cooldown.get(id);
+      if (until == null) idleRetryIds.delete(id);
+      else next = Math.min(next, until);
     }
     if (next === Infinity) return;
     retryTimer = timers.setTimeout(
       () => {
         retryTimer = null;
-        activeCooldownIds();
+        const active = activeCooldownIds();
+        for (const id of [...idleRetryIds]) {
+          if (!active.has(id)) idleRetryIds.delete(id);
+        }
         scheduleRetry();
         // A paused, moving or settling view plans itself when it comes to rest.
         if (
@@ -886,12 +894,18 @@ export function createSmartLayersController({
     const failures = (cooldownFailures.get(id) ?? 0) + 1;
     cooldownFailures.set(id, failures);
     cooldown.set(id, timers.now() + retryCooldownMs(failures));
+    if (failures <= RETRY_BACKOFF_MS.length) idleRetryIds.add(id);
+    else idleRetryIds.delete(id);
     scheduleRetry();
+  };
+  const cancelIdleRetries = () => {
+    idleRetryIds.clear();
+    clearRetryTimer();
   };
   const clearCooldowns = () => {
     cooldown.clear();
     cooldownFailures.clear();
-    clearRetryTimer();
+    cancelIdleRetries();
   };
 
   const activeCooldownIds = () => {
@@ -2824,6 +2838,7 @@ export function createSmartLayersController({
           let changed = false;
           if (explicitClear) {
             generation += 1;
+            cancelIdleRetries();
             clearSettleTimers();
             clearTimeTimer();
             timeMode = timeModeOf(clock);
@@ -3168,6 +3183,7 @@ export function createSmartLayersController({
       clearMotionPose = null;
       clearAllTimers();
       if (!smartEnabled) {
+        cancelIdleRetries();
         cancelAllDissolves({ restoreFull: true });
         undoEpoch += 1;
         clearAllUndoAborted();
@@ -3908,7 +3924,7 @@ export function createSmartLayersController({
       pendingClearRetryIds.clear();
       inFlightDisables.clear();
       clearAllTimers();
-      clearRetryTimer();
+      cancelIdleRetries();
       cancelAllDissolves({ restoreFull: true });
       syncAutoManagedModules({ clearAll: true });
       for (const cleanup of cleanups.splice(0)) {

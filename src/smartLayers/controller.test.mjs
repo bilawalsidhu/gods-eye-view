@@ -6372,6 +6372,74 @@ test('a layer whose source answers the second request arrives by itself, and its
   ctrl.destroy();
 });
 
+test('a pending retry does not bring a layer back after Clear All, after Smart Layers is switched off, or after destroy', async () => {
+  const start = async () => {
+    const { timers, advance } = fakeTimers();
+    const failIds = new Set(['weather-radar']);
+    const fm = fakeManager({ enabled: ['flights'], failIds });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights'],
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 456_700 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('weather-radar'), false);
+    // The source answers from here on: only a retry is missing.
+    failIds.clear();
+    const callsBefore = fm.calls.length;
+    const enabledIds = () =>
+      fm.manager
+        .getAll()
+        .filter((row) => row.enabled)
+        .map((row) => row.id);
+    const enablesSince = () =>
+      fm.calls.slice(callsBefore).filter((c) => c.enabled === true);
+    return { advance, fm, ctrl, enabledIds, enablesSince };
+  };
+
+  // Clear All, as LayerLifecycle.clearSelectedLayers reports it.
+  {
+    const { advance, fm, ctrl, enabledIds, enablesSince } = await start();
+    for (const id of enabledIds())
+      await fm.manager.setEnabled(id, false, { origin: 'user' });
+    fm.emitChange({
+      type: 'selection-cleared',
+      origin: 'user',
+      enabledLayerIds: [],
+    });
+    await advance(RETRY_BACKOFF_MS[0] + RETRY_BACKOFF_MS[1] + SETTLE_MS);
+    assert.deepEqual(enabledIds(), [], 'the view stays empty');
+    assert.deepEqual(enablesSince(), []);
+    ctrl.destroy();
+  }
+
+  // Smart Layers switched off: what is on stays, nothing more arrives.
+  {
+    const { advance, ctrl, enabledIds, enablesSince } = await start();
+    const before = enabledIds();
+    ctrl.setEnabled(false);
+    await advance(RETRY_BACKOFF_MS[0] + RETRY_BACKOFF_MS[1] + SETTLE_MS);
+    assert.deepEqual(enabledIds(), before);
+    assert.deepEqual(enablesSince(), []);
+    ctrl.destroy();
+  }
+
+  // Destroyed: its timer is gone with it.
+  {
+    const { advance, ctrl, enabledIds, enablesSince } = await start();
+    const before = enabledIds();
+    ctrl.destroy();
+    await advance(RETRY_BACKOFF_MS[0] + RETRY_BACKOFF_MS[1] + SETTLE_MS);
+    assert.deepEqual(enabledIds(), before);
+    assert.deepEqual(enablesSince(), []);
+  }
+});
+
 // HAL-1643: after a renderer switch the radar module is new and Smart Layers
 // owns the layer from the first moment, with no ownership change to report;
 // the module must still hear it is automatic, or it draws at the manual floor.
