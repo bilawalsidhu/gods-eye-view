@@ -588,7 +588,33 @@ export function createLifecycle({
         ownsCctvPick(pickedId, layerState._recordById, GIZMO_ID_PREFIX),
       );
       registerClickClaim?.('cctv', parts.selection.countClickCard);
-      if (!layerState._activeCameraId && layerState._records.length) {
+      if (
+        layerState._autoManaged &&
+        layerState._openingCameraProvisional &&
+        layerState._activeCameraId
+      ) {
+        // A prior manual session left behind an unchosen provisional camera.
+        // Drop it before resolving activeRecord so Auto Layers starts clean.
+        const provisionalRecord = layerState._recordById.get(
+          layerState._activeCameraId,
+        );
+        layerState._activeCameraId = null;
+        layerState._openingCameraProvisional = false;
+        layerState._openingWithheld = true;
+        layerState._autoHopSuspended = true;
+        if (provisionalRecord) {
+          provisionalRecord.activationDone = false;
+          parts.geometry?.clearProbeClampOnDeactivation?.(
+            provisionalRecord,
+            (previous) => {
+              parts.geometry.applyFrustumGeometry(
+                previous,
+                parts.ground.groundAltFor(previous),
+              );
+            },
+          );
+        }
+      } else if (!layerState._activeCameraId && layerState._records.length) {
         if (layerState._autoManaged) {
           // Smart Layers switched the layer on: nobody asked for a camera.
           layerState._openingWithheld = true;
@@ -600,8 +626,8 @@ export function createLifecycle({
       const activeRecord = parts.selection.getActiveRecord();
       const allowProjectionNow =
         Boolean(activeRecord) &&
-        (parts.model.isExplicitActiveCamera?.(activeRecord.camera.id) ||
-          parts.model.isPrefetchAltitudeAllowed?.() !== false);
+        (parts.model?.isExplicitActiveCamera?.(activeRecord.camera.id) ||
+          parts.model?.isPrefetchAltitudeAllowed?.() !== false);
       if (allowProjectionNow) {
         parts.projection.ensureProjectionRuntime(activeRecord);
         parts.frames.refreshProjectionImage(activeRecord, true);
@@ -747,8 +773,8 @@ export function createLifecycle({
     const activeRecord = parts.selection.getActiveRecord();
     const allowProjectionNow =
       Boolean(activeRecord) &&
-      (parts.model.isExplicitActiveCamera?.(activeRecord.camera.id) ||
-        parts.model.isPrefetchAltitudeAllowed?.() !== false);
+      (parts.model?.isExplicitActiveCamera?.(activeRecord.camera.id) ||
+        parts.model?.isPrefetchAltitudeAllowed?.() !== false);
     if (allowProjectionNow) {
       parts.projection.ensureProjectionRuntime(activeRecord);
       parts.frames.refreshProjectionImage(activeRecord, true);
