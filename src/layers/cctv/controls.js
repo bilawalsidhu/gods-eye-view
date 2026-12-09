@@ -333,6 +333,7 @@ export function createControls({
             id: '',
             type: 'CAM',
             tier: 'fixture',
+            skipLabel: false,
             cardSourceId: CCTV_OVERLAY_SOURCE_ID,
             cardEntryId: '',
           };
@@ -355,6 +356,11 @@ export function createControls({
           parts.rendering?.atlasBadgeHalfPx?.(camera.id === activeId) ?? 0;
         entry.bracketHalfWidth = badgeHalf;
         entry.bracketHalfHeight = badgeHalf;
+        // The active camera's monitor plane already carries its name on its
+        // title card: a second `CAM-*` banner would cut across the video.
+        entry.skipLabel =
+          camera.id === activeId &&
+          layerState._projectionOverlayOwnerId === String(camera.id);
         entry.cardSourceId = CCTV_OVERLAY_SOURCE_ID;
         entry.cardEntryId = camera.id;
         result.push(entry);

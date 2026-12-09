@@ -123,6 +123,9 @@ function badgeSprite(kind, active) {
     glyphColor: kind === 'unknown' && !active ? '#d5dde8' : '#ffffff',
     brackets: active,
     bracketColor: ATLAS_ACTIVE_HEX,
+    // Opaque when active: an opaque icon writes depth on the near plane, so
+    // the camera's translucent monitor plane cannot draw across its badge.
+    ...(active ? { discOpacity: 1 } : {}),
     stemUnits: 0,
   });
 }

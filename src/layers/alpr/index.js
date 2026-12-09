@@ -147,6 +147,7 @@ export function createAlprCamerasLayer({
     updateSelectedAnchor,
     installInteraction,
     prepareFloors,
+    followView,
   } = createAlprPresentation({ state, services, source });
 
   // Zoomed out past the cameras' range, a dot marks each city with cameras;
@@ -472,9 +473,16 @@ export function createAlprCamerasLayer({
       state.moveEndRemove = cameraOf(viewer).on('moveEnd', onMoveEnd);
       // The tier follows the view while it moves, not only once it settles.
       if (state.markers.atlas)
-        state.tierChangedRemove = cameraOf(viewer).on('changed', restem, {
-          threshold: ATLAS_TIER_CHANGED_THRESHOLD,
-        });
+        state.tierChangedRemove = cameraOf(viewer).on(
+          'changed',
+          () => {
+            restem();
+            // The close-in overlay follows too: a camera's badge and wedge
+            // draw on arrival and through an orbit, not once it stops.
+            if (state.enabled) followView();
+          },
+          { threshold: ATLAS_TIER_CHANGED_THRESHOLD },
+        );
       state.postRenderRemove =
         findFrame(viewer)?.on('postRender', () => updateSelectedAnchor()) ??
         null;

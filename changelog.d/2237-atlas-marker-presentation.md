@@ -13,7 +13,9 @@
   rimless glow head stands on a stem and turns with it, so a badge's glyph is
   upright in every view; ALPR badges draw the camera glyph in their own accent.
   Tiers follow the view while it moves (the camera's `changed` event), not only
-  when it settles. Stemmed sprites turn
+  when it settles, and so does the ALPR close-in overlay, so a camera's
+  direction wedge draws on arrival and through an orbit. A selected CCTV
+  camera shows one title, clear of its video plane and badge in every view. Stemmed sprites turn
   about their ground point, are picked only where drawn, need WebGL 2 (WebGL 1
   keeps the classic markers), and write nothing on a steady pan. Glow-mode
   video is now cyan and stills coral-amber. Open Core's default markers are

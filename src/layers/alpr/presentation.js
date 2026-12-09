@@ -39,6 +39,8 @@ import { horizonFrom } from '../../geo/horizon.js';
 import { cameraOf, canvasOf, findQuery } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
 
+/** A moving view re-reads the close-in overlay's cohort at most this often (ms). */
+const COHORT_FOLLOW_MS = 200;
 /** Change (CSS px) in an atlas callout's clearance that republishes it. */
 const ATLAS_CLEARANCE_EPSILON_PX = 0.75;
 /**
@@ -89,6 +91,8 @@ export function createAlprPresentation({ state, services, source }) {
     onSurfaceChange: refreshMarkerPlacements,
   });
   let visibleRecords = [];
+  /** When the overlay's cohort last followed a moving view (ms). */
+  let cohortFollowedAt = Number.NEGATIVE_INFINITY;
   let selectionStartedAt = 0;
   /** Markers still clamped while their floor cell resolves (id -> carrier). */
   const clampedMarkers = new Map();
@@ -906,6 +910,21 @@ export function createAlprPresentation({ state, services, source }) {
     destroyOverlay: () => overlay.destroy(),
     refreshOverlayCohort: () => {
       if (visibleRecords.length) overlay.sync(visibleRecords);
+    },
+    /**
+     * Re-read the close-in overlay's cohort while the camera moves, at most
+     * every `COHORT_FOLLOW_MS`: a camera the view arrives at, or orbits to,
+     * joins the overlay (its badge and direction wedge) as it comes into
+     * range, instead of when the camera settles.
+     * @param {number} [now] The clock (ms).
+     * @returns {boolean} Whether the cohort was read.
+     */
+    followView(now = performance.now()) {
+      if (!visibleRecords.length || now - cohortFollowedAt < COHORT_FOLLOW_MS)
+        return false;
+      cohortFollowedAt = now;
+      overlay.sync(visibleRecords);
+      return true;
     },
     viewportBox,
     clearRendered,

@@ -14,14 +14,16 @@ import { findQuery } from '../../render/rendererOf.js';
 
 /**
  * The monitor plane's title card as the overlay host lays it out above its
- * anchor (CSS px): its gap, height, and width per character plus padding;
- * and how far past touching a title moved onto the badge stays there.
+ * anchor (CSS px): its gap, and width per character plus padding; and how
+ * far a choice of anchor is held before it changes.
  */
 const TITLE_GAP_PX = 6;
-const TITLE_HEIGHT_PX = 30;
 const TITLE_CHAR_PX = 8.2;
 const TITLE_PAD_PX = 24;
 const TITLE_HOLD_PX = 8;
+/** A higher plane point takes the title once it stands this far above (under
+ * the gap, so the card over the kept point still clears it). */
+const TITLE_POINT_HOLD_PX = 4;
 
 /** The monitor plane's alpha over its frame, as its image material had it. */
 const PLANE_ALPHA = 0.95;
@@ -73,6 +75,39 @@ function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
   };
 }
 
+/**
+ * Where the monitor plane's title card stands so that it covers neither the
+ * video quad nor the active camera's badge. The card stands `TITLE_GAP_PX`
+ * above its anchor, centred on it. `choice` holds the last answer and is
+ * rewritten: `index`, the plane point to anchor on (the highest on screen of
+ * `points`, the label point then the four corners; the last one is kept
+ * until another stands `TITLE_POINT_HOLD_PX` higher, so a turning plane does not
+ * flicker between corners), and `onBadge`, whether the badge would sit in
+ * that card's way, so the title anchors above the badge instead (kept until
+ * the two part by `TITLE_HOLD_PX`).
+ * @param {Array<{x: number, y: number}>} points The plane's label point and
+ *   corners on screen.
+ * @param {{x: number, y: number}} badge The badge's centre on screen.
+ * @param {number} half The badge's half-extent (CSS px).
+ * @param {number} width The title card's width (CSS px).
+ * @param {{index: number, onBadge: boolean}} choice The last answer.
+ * @returns {{index: number, onBadge: boolean}} `choice`.
+ */
+export function cctvTitleAnchor(points, badge, half, width, choice) {
+  let top = 0;
+  for (let i = 1; i < points.length; i++)
+    if (points[i].y < points[top].y) top = i;
+  const kept = points[choice.index];
+  if (!kept || points[top].y < kept.y - TITLE_POINT_HOLD_PX) choice.index = top;
+  const anchor = points[choice.index];
+  const bottom = anchor.y - TITLE_GAP_PX;
+  const reach = half + (choice.onBadge ? TITLE_HOLD_PX : 0);
+  choice.onBadge =
+    Math.abs(badge.x - anchor.x) < width / 2 + reach &&
+    badge.y - reach < bottom;
+  return choice;
+}
+
 export function createProjection({
   state: layerState,
   services,
@@ -112,7 +147,22 @@ export function createProjection({
     placePlane(plane, record.camera, geometry, positions);
     if (runtime.labelPosition)
       copyPosition(positions.label, runtime.labelPosition);
+    setTitlePoints(runtime, positions);
     parts.drawSets.writePlane(plane);
+  }
+
+  /**
+   * The plane points its title may stand above: the label point over the
+   * cap's top edge, then the cap's corners. The title starts on the label.
+   */
+  function setTitlePoints(runtime, positions) {
+    runtime.titlePoints = [
+      runtime.labelPosition,
+      positions.tl,
+      positions.tr,
+      positions.br,
+      positions.bl,
+    ];
   }
 
   /** Pose a plane handle on the frustum's far cap. */
@@ -150,45 +200,54 @@ export function createProjection({
     layerState._projectionOverlayOwnerId = null;
   }
 
-  const titlePx = { x: 0, y: 0 };
+  /** The plane's label point and four corners on screen, then the badge. */
+  const titlePointsPx = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }));
   const badgePx = { x: 0, y: 0 };
+  const titleChoice = { index: 0, onBadge: false };
 
   /**
-   * Keep the monitor plane's title card off the active camera's flat Atlas
-   * badge. The title stands above the plane (the frustum's far cap), which a
-   * view from beyond the cap projects onto the camera itself: while the card
-   * would cover the badge it is anchored on the badge instead, clear of its
-   * focus brackets (`anchorRadiusPx`), and returns above the plane once the
-   * two part. Two projections a frame; an entry is published only on a
-   * change, and nothing happens without Atlas badges.
+   * Keep the monitor plane's title card off the video quad and off the
+   * active camera's flat Atlas badge, in every view. The plane is the
+   * frustum's far cap: a steep or straight-down view foreshortens it under
+   * its own label point, and a view from beyond the cap projects it onto the
+   * camera. So the title stands above whichever of the plane's label point
+   * and four corners projects highest, or above the badge (clear of its
+   * focus brackets, `anchorRadiusPx`) when the badge is in that card's way
+   * (`cctvTitleAnchor`). Six projections a frame while a camera is active; an
+   * entry is published only when the title moves between the plane and the
+   * badge, and nothing happens without Atlas badges.
    * @param {Object} record - The active camera record.
    * @param {Object} runtime - Its projection runtime.
    */
   function syncTitleAnchor(record, runtime) {
     const half = parts.rendering.atlasBadgeHalfPx?.(true) ?? 0;
+    const points = runtime.titlePoints;
     if (
       !half ||
+      !points ||
       !runtime.overlayEntry ||
-      !runtime.labelPosition ||
       layerState._projectionOverlayOwnerId !== runtime.cameraId
     )
       return;
     const query = findQuery(layerState._viewer);
     const mount = record.spreadPosition ?? record.position;
-    const label = query?.project(runtime.labelPosition, titlePx);
-    const badge = label && mount && query.project(mount, badgePx);
-    if (!badge) return;
-    const hold = runtime.titleOnBadge ? TITLE_HOLD_PX : 0;
-    const reach = half + hold;
+    if (!query || !mount) return;
+    for (let i = 0; i < points.length; i++)
+      if (!query.project(points[i], titlePointsPx[i])) return;
+    if (!query.project(mount, badgePx)) return;
     const title = runtime.overlayEntry.title;
-    const halfWidth = (TITLE_CHAR_PX * title.length + TITLE_PAD_PX) / 2;
-    const bottom = label.y - TITLE_GAP_PX;
-    const covers =
-      Math.abs(badge.x - label.x) < halfWidth + reach &&
-      badge.y > bottom - TITLE_HEIGHT_PX - reach &&
-      badge.y < bottom + reach;
-    if (covers === Boolean(runtime.titleOnBadge)) return;
-    runtime.titleOnBadge = covers;
+    titleChoice.index = runtime.titlePointIndex ?? 0;
+    titleChoice.onBadge = Boolean(runtime.titleOnBadge);
+    cctvTitleAnchor(
+      titlePointsPx,
+      badgePx,
+      half,
+      TITLE_CHAR_PX * title.length + TITLE_PAD_PX,
+      titleChoice,
+    );
+    runtime.titlePointIndex = titleChoice.index;
+    if (titleChoice.onBadge === Boolean(runtime.titleOnBadge)) return;
+    runtime.titleOnBadge = titleChoice.onBadge;
     runtime.badgeOverlayEntry ??= {
       ...createCctvProjectionOverlayEntry({
         cameraId: runtime.cameraId,
@@ -199,7 +258,7 @@ export function createProjection({
     };
     layerState._cctvOverlayHost.setEntries(
       CCTV_PROJECTION_OVERLAY_SOURCE_ID,
-      [covers ? runtime.badgeOverlayEntry : runtime.overlayEntry],
+      [titleChoice.onBadge ? runtime.badgeOverlayEntry : runtime.overlayEntry],
       CCTV_PROJECTION_OVERLAY_SOURCE_OPTIONS,
     );
   }
@@ -246,11 +305,16 @@ export function createProjection({
   function createProjectionPlane(record, runtime, geometry, positions) {
     runtime.labelPosition ||= { x: 0, y: 0, z: 0 };
     copyPosition(positions.label, runtime.labelPosition);
+    setTitlePoints(runtime, positions);
     runtime.cameraId = String(record.camera.id);
     runtime.overlayEntry = createCctvProjectionOverlayEntry({
       cameraId: runtime.cameraId,
       name: record.camera.name,
-      position: () => runtime.labelPosition,
+      // The plane point the title stands above (`syncTitleAnchor`): its
+      // label point until a view puts a corner higher.
+      position: () =>
+        runtime.titlePoints?.[runtime.titlePointIndex ?? 0] ??
+        runtime.labelPosition,
     });
     runtime.badgeOverlayEntry = null;
     const plane = {
@@ -460,6 +524,7 @@ export function createProjection({
       clearProjectionOverlay();
     runtime.overlayEntry = null;
     runtime.badgeOverlayEntry = null;
+    runtime.titlePoints = null;
     runtime.labelPosition = null;
     runtime.planeSource = null;
   }

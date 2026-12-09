@@ -139,6 +139,11 @@ const cancelNextAnimationFrame = (id) => {
   else clearTimeout(id);
 };
 
+/** How long (ms) a badge eases from its provisional anchor to its checked one. */
+const ANCHOR_REFINE_MS = 220;
+/** A resolved neighbour's ground stands in for a camera's within this (degrees). */
+const NEIGHBOUR_GROUND_DEGREES = 0.05;
+
 // A sampling step waits at most this long for a frame: a panel whose host
 // reports it hidden gets no animation frames, but is still drawn.
 const SAMPLING_FALLBACK_MS = 250;
@@ -180,6 +185,10 @@ export function createAlprOverlay({
     samplingStep = null,
     samplingFrameId = null,
     samplingTimer = null;
+  /** The last resolved (not provisional) anchor's place and height. */
+  let lastGround = null;
+  /** A refining badge's screen offset from its checked anchor, per paint. */
+  const refineFromPx = { x: 0, y: 0 };
   // Checked depth samples by camera id, with the height each placed its
   // badge at: they outlive the markers, which go when a camera leaves the
   // view or the layer is turned off.
@@ -288,6 +297,8 @@ export function createAlprOverlay({
       marker.wedge = null;
       marker.displayPosition = null;
       marker.sampledBeforeFloor = null;
+      marker.provisional = false;
+      marker.refineFrom = null;
       nativeVisible(carrier, true);
       if (hadSurface) markers.changed(carrier);
     }
@@ -353,12 +364,27 @@ export function createAlprOverlay({
     return screen;
   }
 
-  /** A cached, remembered, floor or terrain anchor (no depth sample), or null. */
+  /**
+   * A cached, remembered, floor or terrain anchor (no depth sample). A camera
+   * with none of those yet (a cold floor cell under photoreal tiles, where no
+   * terrain is drawn) takes a provisional anchor, so its badge and direction
+   * wedge draw at once, through a continuous orbit too: loaded terrain where
+   * it answers, else the ground a resolved neighbour stands on, else the
+   * ellipsoid. A provisional anchor takes the floor as soon as it resolves
+   * and is depth-checked like any other once the camera is still. Where the
+   * surface is not known photoreal tiles that can be depth-sampled there is
+   * nothing to check it against, so the camera keeps its native badge (null).
+   */
   function anchorFor(record, carrier) {
     const marker = alprMarkers.read(carrier);
     const cached = marker?.canvasPosition;
-    if (cached && marker.sampledBeforeFloor == null) return cached;
+    if (cached && marker.sampledBeforeFloor == null && !marker.provisional)
+      return cached;
     const floor = floorHeightAt(record.latitude, record.longitude);
+    if (cached && marker.provisional)
+      return floor === null
+        ? cached
+        : setAnchor(record, carrier, floor).canvasPosition;
     // A sample checked before the floor resolved meets its window once it does.
     if (cached)
       return floor === null
@@ -382,8 +408,33 @@ export function createAlprOverlay({
       if (validAlprGroundHeight(terrain))
         height = terrain + MARKER_FLOOR_LIFT_M;
     }
-    if (height === null) return null;
-    return setAnchor(record, carrier, height).canvasPosition;
+    if (height !== null)
+      return setAnchor(record, carrier, height).canvasPosition;
+    // Only under photoreal tiles a depth sample can check later: a scene
+    // that cannot sample, or cannot say what it draws, keeps the native
+    // badge, as before.
+    if (globeVisible() !== false || !canSampleHeight()) return null;
+    return setAnchor(record, carrier, provisionalHeight(record), true)
+      .canvasPosition;
+  }
+
+  /**
+   * Where a camera with no floor yet stands for now: loaded terrain, else a
+   * resolved neighbour's ground, else the ellipsoid (each with the marker's
+   * lift). No depth pass: it runs in a paint, with the camera moving.
+   */
+  function provisionalHeight(record) {
+    const terrain = heightUnder(state, record, 'terrain');
+    if (validAlprGroundHeight(terrain)) return terrain + MARKER_FLOOR_LIFT_M;
+    if (
+      lastGround &&
+      Math.abs(lastGround.latitude - record.latitude) <
+        NEIGHBOUR_GROUND_DEGREES &&
+      Math.abs(lastGround.longitude - record.longitude) <
+        NEIGHBOUR_GROUND_DEGREES
+    )
+      return lastGround.height;
+    return MARKER_FLOOR_LIFT_M;
   }
 
   /**
@@ -458,8 +509,20 @@ export function createAlprOverlay({
       : floor;
   }
 
-  function setAnchor(record, carrier, height) {
+  function setAnchor(record, carrier, height, provisional = false) {
     const marker = alprMarkers.write(carrier);
+    // A provisional anchor's badge eases to the checked one that replaces it.
+    if (marker.provisional && !provisional && marker.canvasPosition) {
+      marker.refineFrom = marker.canvasPosition;
+      marker.refineAt = performance.now();
+    }
+    marker.provisional = provisional;
+    if (!provisional) {
+      lastGround ??= { latitude: 0, longitude: 0, height: 0 };
+      lastGround.latitude = record.latitude;
+      lastGround.longitude = record.longitude;
+      lastGround.height = height;
+    }
     marker.canvasPosition = fromDegrees(
       record.longitude,
       record.latitude,
@@ -828,10 +891,33 @@ export function createAlprOverlay({
       const distM = Math.sqrt(anchorDistSq);
       const wedgeAlpha = wedgeDistanceAlpha(distM);
       const wedge = alprMarkers.read(carrier)?.wedge;
+      // A badge whose provisional anchor was just replaced eases across, its
+      // wedge with it, instead of jumping.
+      let easeX = 0;
+      let easeY = 0;
+      const refining = alprMarkers.read(carrier);
+      if (refining?.refineFrom) {
+        const left =
+          1 - (performance.now() - refining.refineAt) / ANCHOR_REFINE_MS;
+        const from =
+          left > 0 ? query.project(refining.refineFrom, refineFromPx) : null;
+        if (from) {
+          const k = left * left;
+          easeX = (from.x - origin.x) * k;
+          easeY = (from.y - origin.y) * k;
+          origin.x += easeX;
+          origin.y += easeY;
+          requestPaint();
+        } else alprMarkers.write(carrier).refineFrom = null;
+      }
       if (wedge && wedgeAlpha > 0.005) {
         const left = query.project(wedge[1], wedgeLeft);
         const right = query.project(wedge[2], wedgeRight);
         if (left && right) {
+          left.x += easeX;
+          left.y += easeY;
+          right.x += easeX;
+          right.y += easeY;
           ctx.save();
           ctx.globalAlpha *= alpha * wedgeAlpha;
           paintDirectionWedge(ctx, origin, left, right, selected, wedgeRgb());

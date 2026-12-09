@@ -5899,10 +5899,19 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   `src/layers/cctv/lifecycle.js`). A camera's `CAM-*` detection tag takes the
   flat badge's footprint (`bracketHalfWidth`), so its bracket hugs the badge
   and its label starts outside it; a lone camera's glow summary card and its
-  leader start outside the badge too. The active camera's monitor-plane title
-  stands above the plane; while a view projects that card onto the badge it
-  is anchored on the badge instead, clear of the focus brackets
-  (`syncTitleAnchor`, `src/layers/cctv/projection.js`). The styler only decorates the fields the glow
+  leader start outside the badge too. While the active camera's monitor plane
+  shows its title card, the camera's `CAM-*` tag keeps its bracket and drops
+  its label (`skipLabel`), so one name stands by the video, not two. The
+  active badge's disc is opaque, so it writes depth on the near plane and the
+  translucent monitor plane never draws across it. The title card stands
+  above whichever of the plane's label point and four corners projects
+  highest, so a steep or straight-down view, which foreshortens the plane
+  under its own label point, leaves the video quad uncovered; while a view
+  projects that card onto the badge it is anchored on the badge instead,
+  clear of the focus brackets (`cctvTitleAnchor` and `syncTitleAnchor`,
+  `src/layers/cctv/projection.js`; six projections a frame while a camera is
+  active). The slate glow dot of an unverified feed has the same core and
+  halo as the video and still dots. The styler only decorates the fields the glow
   passes already chose, so thinning, clustering, hover and cards are unchanged,
   and a steady pan writes and allocates nothing (field sets are cached per
   record and compared before anything is built). Glow-mode feed colours
@@ -5915,7 +5924,14 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   brackets in `selectedAccent` at every height, re-tiered as the view moves
   and when it settles (one redraw per tier change). The badge is centred on
   the ground point its direction wedge fans from, so it sits on the wedge's
-  apex. A stemmed marker is picked where it is drawn; only a flat
+  apex. The close-in overlay's cohort follows a moving view too (at most
+  every 200 ms, `followView`), so a camera the view arrives at or orbits to
+  draws its badge and wedge at once, not when the camera stops. Under
+  photoreal tiles with the globe hidden, a camera whose floor cell is still
+  cold takes a provisional anchor (loaded terrain, else a resolved
+  neighbour's ground, else the ellipsoid) instead of waiting for a depth
+  sample; it takes the floor when that resolves, is depth-checked once the
+  camera is still, and its badge and wedge ease across in 220 ms. A stemmed marker is picked where it is drawn; only a flat
   one keeps the larger pick proxy. The close-in canvas overlay paints the same
   sprite (a stemmed glow head turned about its ground point), and colours the direction wedges with
   the accent; it reuses its hit targets, paint entries, probe point,

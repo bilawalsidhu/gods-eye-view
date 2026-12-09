@@ -572,14 +572,16 @@ export const CCTV_STILL_CRISP_ICON = glowDotSvg({
   edgeOpacity: 0.5,
   midOpacity: 0.18,
 });
+// The same core and halo as the video and still dots: slate is the quiet
+// colour, and a smaller, fainter dot of it was lost on pale urban ground.
 export const CCTV_UNKNOWN_CRISP_ICON = glowDotSvg({
   core: CCTV_UNKNOWN_HEX,
   halo: CCTV_UNKNOWN_HEX,
   pip: false,
-  coreRadius: 4.0,
-  haloRadius: 12.0,
-  edgeOpacity: 0.4,
-  midOpacity: 0.15,
+  coreRadius: 4.6,
+  haloRadius: 13.5,
+  edgeOpacity: 0.6,
+  midOpacity: 0.22,
 });
 
 /** Deterministic altitude thinning bands for WebGL CCTV glow dots. */

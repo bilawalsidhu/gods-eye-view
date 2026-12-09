@@ -562,6 +562,26 @@ test('a tier and zoom change in renderRecords republishes the readout once', (t)
   assert.ok(h.labelModel().anchorRadiusPx - before > 0.75);
 });
 
+test('a moving view brings an arriving camera onto the overlay, wedge and all, without waiting to settle', (t) => {
+  // Rendered from 30 km off: outside the close-in overlay, a native badge.
+  const far = Cesium.Cartesian3.fromDegrees(-97.3, 30, 500);
+  const h = harness(t, { atlas: ATLAS, eye: far });
+  h.markers.setAtlasView('full', true);
+  h.markers.flush();
+  h.paintFrame();
+  const marker = () => alprMarkers.read(h.carrier());
+  assert.ok(!marker().canvasOwned, 'native while far');
+  // The view arrives over the camera and keeps moving: no settle, no reload.
+  h.eyeAt.position = Cesium.Cartesian3.fromDegrees(-97, 30, 500);
+  assert.equal(h.presentation.followView(1_000), true);
+  h.paintFrame();
+  assert.equal(marker().canvasOwned, true, 'on the overlay mid-move');
+  assert.ok(marker().wedge, 'its direction wedge with it');
+  // Further moves inside the interval read nothing; the next one does.
+  assert.equal(h.presentation.followView(1_100), false);
+  assert.equal(h.presentation.followView(1_200), true);
+});
+
 test('the atlas selected callout drops a straight tick to just past its flat badge', (t) => {
   const h = harness(t, { atlas: ATLAS });
   // Only the selected marker measures a callout.

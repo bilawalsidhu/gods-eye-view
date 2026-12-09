@@ -502,4 +502,32 @@ test('getDetectableObjects gates auto-seeded active cameras at orbital/regional 
   );
   heightM = 2_800_000;
   assert.deepEqual(controls.methods.getDetectableObjects(), []);
+
+  // While the active camera's monitor plane shows its title card, its CAM
+  // tag keeps its bracket and drops its label: one name on the video, not
+  // two. Every other camera keeps its label, and so does the active one
+  // once the plane's title is gone.
+  heightM = 3_200;
+  const labels = () =>
+    controls.methods
+      .getDetectableObjects()
+      .map((item) => [item.id, item.skipLabel]);
+  assert.deepEqual(labels(), [
+    ['CAM-D6-88', false],
+    ['CAM-D4-808', false],
+  ]);
+  state._projectionOverlayOwnerId = 'CA-caltrans-d6-d6-88';
+  assert.deepEqual(labels(), [
+    ['CAM-D6-88', true],
+    ['CAM-D4-808', false],
+  ]);
+  state._activeCameraId = 'CA-caltrans-d4-d4-808';
+  assert.deepEqual(
+    labels().sort(),
+    [
+      ['CAM-D4-808', false],
+      ['CAM-D6-88', false],
+    ],
+    'a title left over from another camera hides no label',
+  );
 });

@@ -399,7 +399,13 @@ test('a paint never samples the surface; settled frames take one sample each', (
   h.paint();
   h.paint();
   assert.equal(sampled.length, 0, 'no sample inside a paint');
-  assert.equal(h.draw.length, 0, 'unanchored cameras keep their native badge');
+  // Cold floor cells: each camera draws at once on a provisional anchor (the
+  // loaded terrain here, 150 m, plus the marker lift), not yet checked.
+  assert.ok(h.draw.length > 0, 'provisional anchors paint on the overlay');
+  for (const record of h.records) {
+    assertAnchor(h, record.id, 151.5);
+    assert.equal(alprMarkers.read(h.carrier(record.id)).provisional, true);
+  }
   const paints = h.paints;
   // First sampling frame records camera pose without taking a depth sample.
   assert.equal(h.frame(), true);
@@ -409,8 +415,11 @@ test('a paint never samples the surface; settled frames take one sample each', (
     assert.equal(h.frame(), true);
     assert.equal(sampled.length, taken, 'one sample per settled frame');
   }
-  for (const record of h.records) assertAnchor(h, record.id, 173.5);
-  assert.ok(h.paints > paints, 'a found anchor asks for a paint');
+  for (const record of h.records) {
+    assertAnchor(h, record.id, 173.5);
+    assert.equal(alprMarkers.read(h.carrier(record.id)).provisional, false);
+  }
+  assert.ok(h.paints > paints, 'a checked anchor asks for a paint');
   h.paint();
   assert.ok(h.draw.length > 0, 'anchored cameras paint on the overlay');
 });
@@ -544,6 +553,60 @@ test('without height sampling no sample is spent, and the terrain anchors only w
   }
 });
 
+test('a cold floor under photoreal tiles seeds a provisional anchor: terrain, a neighbour, then the ellipsoid; the floor replaces it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // No floor, no loaded terrain, no neighbour: the ellipsoid plus the lift.
+  let floors = () => null;
+  const h = harness(t, 2, { floor: (lat, lon) => floors(lat, lon) });
+  const sampled = photoreal(h);
+  h.state.viewer.scene.globe.getHeight = () => undefined;
+  h.overlay.sync(h.records);
+  h.paint();
+  for (const record of h.records) {
+    const marker = alprMarkers.read(h.carrier(record.id));
+    assertAnchor(h, record.id, 1.5);
+    assert.equal(marker.provisional, true);
+    assert.ok(marker.wedge, 'its direction wedge draws at once');
+    assert.equal(h.icon(record.id).color[3], 0.01, 'the canvas owns it');
+  }
+  assert.ok(h.draw.length > 0);
+  assert.equal(sampled.length, 0, 'seeded with no depth pass');
+  // camera:0's floor cell resolves mid-move: it takes the floor, and eases.
+  floors = (lat) => (lat === h.records[0].latitude ? 150 : null);
+  h.paint();
+  const first = alprMarkers.read(h.carrier('camera:0'));
+  assertAnchor(h, 'camera:0', 151.5);
+  assert.equal(first.provisional, false);
+  assert.ok(first.refineFrom, 'eases from the provisional anchor');
+  assert.equal(
+    alprMarkers.read(h.carrier('camera:1')).provisional,
+    true,
+    'camera:1 still waits',
+  );
+  // Still and settled, the other is depth-checked like any anchor.
+  settle(t, h);
+  assertAnchor(h, 'camera:1', 173.5);
+  assert.equal(alprMarkers.read(h.carrier('camera:1')).provisional, false);
+
+  // A camera beside a resolved one starts on its neighbour's ground.
+  const n = harness(t, 2, {
+    floor: (lat) => (lat === 30 ? 150 : null),
+  });
+  photoreal(n);
+  n.state.viewer.scene.globe.getHeight = () => undefined;
+  n.overlay.sync(n.records);
+  n.paint();
+  assertAnchor(n, 'camera:1', 151.5);
+  assert.equal(alprMarkers.read(n.carrier('camera:1')).provisional, true);
+  // Loaded terrain, where there is some, comes first.
+  const tr = harness(t, 1);
+  photoreal(tr);
+  tr.state.viewer.scene.globe.getHeight = () => 90;
+  tr.overlay.sync(tr.records);
+  tr.paint();
+  assertAnchor(tr, 'camera:0', 91.5);
+});
+
 test('a moving camera takes no depth samples even without a floor; once still it samples and remembers', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const h = harness(t, 1);
@@ -561,7 +624,12 @@ test('a moving camera takes no depth samples even without a floor; once still it
   t.mock.timers.tick(250);
   assert.equal(h.frame(), true);
   assert.equal(sampled.length, 0, 'no sample while camera is moving');
-  assert.ok(!alprMarkers.read(h.carrier('camera:0'))?.canvasPosition);
+  // It draws meanwhile, wedge and all, on its provisional anchor.
+  h.paint();
+  const moving = alprMarkers.read(h.carrier('camera:0'));
+  assert.equal(moving.provisional, true);
+  assert.ok(moving.canvasPosition && moving.wedge, 'a wedge while moving');
+  assert.equal(sampled.length, 0, 'still no sample');
   // Camera stops moving: now it samples once, anchors, and remembers.
   settle(t, h);
   assert.equal(sampled.length, 1, 'sampled once still');
