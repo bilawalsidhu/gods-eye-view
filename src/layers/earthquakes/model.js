@@ -123,12 +123,13 @@ export function depthColor(depthKm) {
 export const depthAccent = (depthKm) => depthBand(depthKm).css;
 
 /**
- * The depth bands shallow to deep, each its colour and its word as an English
- * key the panel translates: the layer row's swatch.
+ * The depth bands shallow to deep, each the colour its epicentre marker, stem
+ * and callout are drawn in and its word as an English key the panel
+ * translates: the layer row's swatch.
  */
 export const earthquakeDepthSwatch = () =>
   [0, 70, 300].map((depthKm) => ({
-    color: depthAccent(depthKm),
+    color: depthBand(depthKm).hudCss,
     labelKey: earthquakeDepthBandName(depthKm),
     labelContext: 'earthquake',
   }));

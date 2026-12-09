@@ -212,7 +212,8 @@ export function createControls({
     getMapSwatch: () => [
       { color: CCTV_VIDEO_HEX, label: t('Live video') },
       { color: CCTV_STILL_HEX, label: t('Snapshot') },
-      { color: CCTV_UNKNOWN_HEX, label: t('Unknown') },
+      // A ring, as the map draws a camera whose feed is not known.
+      { color: CCTV_UNKNOWN_HEX, label: t('Unknown'), hollow: true },
     ],
 
     source: 'CCTV + Street View fallback',

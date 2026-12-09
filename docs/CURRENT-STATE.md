@@ -4937,10 +4937,15 @@ draws with, in an optional `getMapSwatch()` returning `[{ color, label? }]`
 `src/ui/layerPanel.js`; four dots at most, a label is the dot's tooltip, and
 a layer that loads no catalog gives English as `labelKey` with its
 `labelContext`):
-Cameras by feed (live video, snapshot, unknown), Mapped ALPR Cameras, Mapped
-Installations by class, Submarine Cables, Earthquakes by depth band, and Data
+Cameras by feed (live video, snapshot, and unknown as a ring: `hollow`),
+Mapped ALPR Cameras, Mapped Installations by class, Earthquakes by depth
+band (the epicentre markers' colours), and Data
 Centers and Dams, which show their far dots' colour where a presentation
 draws those (`globeDotColor` with `globeDotsLimit`) and their pins' otherwise.
+While a row's own controls show a colour key (a legend, or chips with
+swatches: the Cameras feed chips, ALPR's Camera badges), the swatch gives way
+to it (`controlsKeyColors`), so the colours are never listed twice.
+Submarine Cables has none: each cable is drawn in its own colour.
 
 One interface joins a layer to the panel. A layer describes its row and
 readout as data, `getRowControls()` (a read with no side effects, carrying the

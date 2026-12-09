@@ -738,6 +738,9 @@ html:not([lang='en'])
   gap: 3px;
   margin-inline-end: 6px;
   vertical-align: middle;
+  /* Centred on the 9px capitals beside it, not on their x-height. */
+  position: relative;
+  top: -0.5px;
 }
 
 .data-swatch-dot {

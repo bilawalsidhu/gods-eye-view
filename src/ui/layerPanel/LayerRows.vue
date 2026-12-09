@@ -128,7 +128,14 @@ onBeforeUpdate(() => {
             :key="index"
             class="data-swatch-dot"
             :title="dot.title || undefined"
-            :style="{ background: dot.color }"
+            :style="
+              dot.hollow
+                ? {
+                    background: 'transparent',
+                    boxShadow: `inset 0 0 0 1.5px ${dot.color}`,
+                  }
+                : { background: dot.color }
+            "
           ></span></span
         ><RowText :text="item.meta" /></div
       ><template v-if="item.controls"

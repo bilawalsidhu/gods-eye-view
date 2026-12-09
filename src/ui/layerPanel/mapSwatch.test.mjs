@@ -5,12 +5,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { h, render } from 'vue';
 import LayerRows from './LayerRows.vue';
-import { presentMapSwatch } from '../layerPanel.js';
+import { controlsKeyColors, presentMapSwatch } from '../layerPanel.js';
 import { createInfrastructureLayers } from '../../data/infrastructure.js';
 import { createLifecycle } from '../../layers/submarineCables/lifecycle.js';
-import { BASE_CABLE_COLOR } from '../../layers/submarineCables/policy.js';
 import { earthquakeDepthSwatch } from '../../layers/earthquakes/model.js';
-import { depthAccent } from '../../layers/earthquakes/model.js';
+import {
+  depthAccent,
+  depthHudAccent,
+} from '../../layers/earthquakes/model.js';
 import { inLocale } from '../../testSupport/inLocale.mjs';
 import { t } from '../../i18n/index.js';
 
@@ -42,13 +44,13 @@ test('a swatch is a dot per colour, each titled with what it stands for', () => 
   ]);
   assert.deepEqual(swatch, {
     dots: [
-      { color: '#5dff8f', title: 'Live video' },
-      { color: '#7dd3fc', title: 'Snapshot' },
+      { color: '#5dff8f', hollow: false, title: 'Live video' },
+      { color: '#7dd3fc', hollow: false, title: 'Snapshot' },
     ],
     label: 'Live video · Snapshot',
   });
   assert.deepEqual(presentMapSwatch([{ color: '#52d4ff' }]), {
-    dots: [{ color: '#52d4ff', title: '' }],
+    dots: [{ color: '#52d4ff', hollow: false, title: '' }],
     label: '',
   });
 });
@@ -143,20 +145,29 @@ test('datacenters and dams name their pin colour, or their far dots where they d
   assert.deepEqual(styledDams.getMapSwatch(), [{ color: '#6e9ec2' }]);
 });
 
-test('cables and earthquakes name the colours they draw with', () => {
+test('cables, each drawn in its own colour, have no swatch', () => {
   const cables = createLifecycle({ state: {}, parts: {}, source: {} });
-  assert.deepEqual(cables.getMapSwatch(), [{ color: BASE_CABLE_COLOR }]);
+  assert.equal(cables.getMapSwatch, undefined);
+});
+
+test('earthquakes name the colours their markers are drawn in', () => {
   // English keys, which the panel translates: the layer loads no catalog.
   const depths = earthquakeDepthSwatch();
   assert.deepEqual(depths, [
-    { color: depthAccent(10), labelKey: 'Shallow', labelContext: 'earthquake' },
+    { color: depthHudAccent(10), labelKey: 'Shallow', labelContext: 'earthquake' },
     {
-      color: depthAccent(150),
+      color: depthHudAccent(150),
       labelKey: 'Intermediate',
       labelContext: 'earthquake',
     },
-    { color: depthAccent(500), labelKey: 'Deep', labelContext: 'earthquake' },
+    { color: depthHudAccent(500), labelKey: 'Deep', labelContext: 'earthquake' },
   ]);
+  // The epicentre markers' colours, not the ground discs' pure hues.
+  assert.deepEqual(
+    depths.map((depth) => depth.color),
+    ['#ff4d5e', '#ffa033', '#ffd84a'],
+  );
+  assert.notEqual(depths[0].color, depthAccent(10));
   assert.equal(presentMapSwatch(depths).label, 'Shallow · Intermediate · Deep');
   inLocale('de', () =>
     assert.equal(
@@ -166,4 +177,85 @@ test('cables and earthquakes name the colours they draw with', () => {
         .join(' · '),
     ),
   );
+});
+
+test('a hollow colour is drawn as a ring, as the map draws it', () => {
+  const swatch = presentMapSwatch([
+    { color: '#5dff8f', label: 'Live video' },
+    { color: '#94a3b8', label: 'Unknown', hollow: true },
+  ]);
+  assert.deepEqual(
+    swatch.dots.map((dot) => dot.hollow),
+    [false, true],
+  );
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  render(h(LayerRows, { items: [row(swatch)] }), container);
+  const [solid, ring] = container.querySelectorAll('.data-swatch-dot');
+  assert.equal(solid.style.background, '#5dff8f');
+  assert.equal(solid.style.boxShadow, '');
+  assert.equal(ring.style.background, 'transparent');
+  assert.equal(ring.style.boxShadow, 'inset 0 0 0 1.5px #94a3b8');
+  render(null, container);
+});
+
+test('shown controls that key the colours themselves stand in for the swatch', () => {
+  const controls = (over) => ({ hidden: false, chips: [], legend: [], ...over });
+  assert.equal(controlsKeyColors(null), false);
+  assert.equal(controlsKeyColors(controls()), false);
+  assert.equal(
+    controlsKeyColors(controls({ chips: [{ id: 'prev', label: 'Prev' }] })),
+    false,
+  );
+  assert.equal(
+    controlsKeyColors(controls({ legend: [{ color: '#52d4ff', text: 'x' }] })),
+    true,
+  );
+  assert.equal(
+    controlsKeyColors(
+      controls({ chips: [{ id: 'video', label: 'VIDEO', swatch: '#5dff8f' }] }),
+    ),
+    true,
+  );
+  // Hidden controls (the layer is off) key nothing.
+  assert.equal(
+    controlsKeyColors(
+      controls({ hidden: true, legend: [{ color: '#52d4ff', text: 'x' }] }),
+    ),
+    false,
+  );
+});
+
+test('a row keeps its swatch while off and yields it to its own colour key while on', async () => {
+  const { LayerPanel } = await import('../layerPanel.js');
+  const layer = (enabled) => ({
+    id: 'alpr-cameras',
+    name: 'ALPR Cameras',
+    icon: '📷',
+    source: 'OpenStreetMap',
+    enabled,
+    showInTogglePanel: true,
+    mapSwatch: [{ color: '#52d4ff' }],
+    stats: {},
+  });
+  const panel = new LayerPanel({
+    getLayers: () => [],
+    isEnabled: () => false,
+    setEnabled() {},
+    getRowControls: () => ({
+      legend: [{ label: 'Camera badges', color: '#52d4ff', count: 0 }],
+    }),
+    hasRowControls: () => true,
+  });
+  const row = { key: 'alpr-cameras', id: 'alpr-cameras', controls: true };
+  assert.deepEqual(panel._presentRow({ ...row }, layer(false)).swatch.dots, [
+    { color: '#52d4ff', hollow: false, title: '' },
+  ]);
+  assert.equal(panel._presentRow({ ...row }, layer(true)).swatch, null);
+  // A layer with no key of its own keeps its swatch while on.
+  assert.notEqual(
+    panel._presentRow({ ...row, controls: false }, layer(true)).swatch,
+    null,
+  );
+  panel.destroy();
 });
