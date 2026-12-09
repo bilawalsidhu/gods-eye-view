@@ -426,14 +426,20 @@ export function findNextSatellitePass({
   return null;
 }
 
-/** Resolve shadow/twilight crossings to 20ms so short overlap is not lost between samples. */
+/**
+ * Resolve shadow/twilight crossings to 20ms so short overlap is not lost
+ * between samples. Samples every 5 s, or 720 times over a pass longer than an
+ * hour (each crossing is still resolved); each moment is looked at once.
+ */
 export function hasVisibleInterval(start, end, conditionsAt) {
   const visible = (states) => states[0] && states[1];
-  for (let left = start; left < end; left += 5000) {
-    const right = Math.min(end, left + 5000);
-    const a = conditionsAt(left);
+  const step = Math.max(5000, Math.ceil((end - start) / 720));
+  let a = conditionsAt(start);
+  if (visible(a)) return true;
+  for (let left = start; left < end; left += step) {
+    const right = Math.min(end, left + step);
     const b = conditionsAt(right);
-    if (visible(a) || visible(b)) return true;
+    if (visible(b)) return true;
     const cuts = [left, right];
     for (let condition = 0; condition < 2; condition++) {
       if (a[condition] === b[condition]) continue;
@@ -446,10 +452,14 @@ export function hasVisibleInterval(start, end, conditionsAt) {
       }
       cuts.push((low + high) / 2);
     }
-    cuts.sort((a, b) => a - b);
-    for (let i = 1; i < cuts.length; i++) {
-      if (visible(conditionsAt((cuts[i - 1] + cuts[i]) / 2))) return true;
+    // Nothing crossed here: the ends already answered.
+    if (cuts.length > 2) {
+      cuts.sort((a, b) => a - b);
+      for (let i = 1; i < cuts.length; i++) {
+        if (visible(conditionsAt((cuts[i - 1] + cuts[i]) / 2))) return true;
+      }
     }
+    a = b;
   }
   return false;
 }

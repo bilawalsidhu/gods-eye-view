@@ -266,6 +266,39 @@ test('visibility catches a short overlap between shadow exit and dawn', () => {
   );
 });
 
+test('visibility looks at each sampled moment once, every 5 s on a pass of up to an hour', () => {
+  let calls = 0;
+  const never = () => {
+    calls += 1;
+    return [true, false];
+  };
+  assert.equal(hasVisibleInterval(0, 600_000, never), false);
+  assert.equal(calls, 121);
+});
+
+test('visibility on a long pass samples at a step that grows with it, and still finds a short overlap', () => {
+  const hours5 = 5 * 3_600_000;
+  let calls = 0;
+  assert.equal(
+    hasVisibleInterval(0, hours5, () => {
+      calls += 1;
+      return [true, false];
+    }),
+    false,
+  );
+  assert.ok(calls <= 721, `${calls} looks at a 5 h pass`);
+  // Sunlit until the middle, dark from 3 s before it: 3 s of overlap.
+  const middle = hours5 / 2 + 7_000;
+  assert.equal(
+    hasVisibleInterval(0, hours5, (t) => [t <= middle, t >= middle - 3000]),
+    true,
+  );
+  assert.equal(
+    hasVisibleInterval(0, hours5, (t) => [t <= middle - 3000, t >= middle]),
+    false,
+  );
+});
+
 test('a pass already underway clips rise to the requested start', () => {
   const satrec = twoline2satrec(L1, L2);
   const first = findNextSatellitePass({ satrec, ...AUSTIN, fromMs: FROM_MS });
