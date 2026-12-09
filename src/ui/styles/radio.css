@@ -389,6 +389,15 @@ html:not([lang='en']) .radio-transport button {
   line-height: 1;
 }
 
+/* A fixed icon box, so every name (and the meta line under it, 26px in)
+   starts at the same x whatever the glyph's width: a colour emoji is wider
+   than a one-colour symbol. */
+.data-toggle-left .data-icon {
+  flex: none;
+  width: 18px;
+  text-align: center;
+}
+
 .data-name {
   font-family: var(--font-sans);
   font-size: 13px;
@@ -419,14 +428,6 @@ html:not([lang='en']) .radio-transport button {
 html:not([lang='en']) .data-toggle-left {
   flex: 1 1 auto;
   min-width: 0;
-}
-
-/* A fixed icon box, so every name (and the meta line under it, 26px in)
-   starts at the same x whatever the glyph's width. */
-html:not([lang='en']) .data-toggle-left .data-icon {
-  flex: none;
-  width: 18px;
-  text-align: center;
 }
 
 /* Translated layer names are longer: break between words, and hyphenate a
