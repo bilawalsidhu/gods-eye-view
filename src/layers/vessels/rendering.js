@@ -414,7 +414,9 @@ function recordClass(record) {
     entry.typeBroad !== record.typeBroad ||
     entry.mmsi !== record.mmsi ||
     entry.destination !== record.destination ||
-    entry.virtual !== record.virtual
+    entry.virtual !== record.virtual ||
+    entry.sarAircraft !== record.sarAircraft ||
+    entry.altitudeM !== record.altitudeM
   ) {
     entry = {
       type: record.type,
@@ -422,6 +424,8 @@ function recordClass(record) {
       mmsi: record.mmsi,
       destination: record.destination,
       virtual: record.virtual,
+      sarAircraft: record.sarAircraft,
+      altitudeM: record.altitudeM,
       kind: nonVesselKind(record),
       category: vesselCategory(record),
       fixed: false,
@@ -1038,10 +1042,14 @@ export function createRendering({
 
   /** World quad diameter (m) matching a vessel hull sprite 1:1 to its 3D length
    *  (the view sheet's subject when it draws a view, else the flat hull),
-   *  3D models on or off, as an aircraft's. A fixed mark (aid, station,
-   *  platform, beacon) has no hull and keeps its symbol. */
+   *  3D models on or off, as an aircraft's. A non-vessel (aid, station,
+   *  platform, aircraft, beacon) has no hull and keeps its symbol. */
   function vesselTrueSizeM(record, spec = null) {
-    if (!iconTrueSize || isFixedMark(record) || record.virtual === true)
+    if (
+      !iconTrueSize ||
+      recordClass(record).kind !== null ||
+      record.virtual === true
+    )
       return 0;
     const visual = getVisual(record);
     let resolved = spec ?? modelItems.get(record.id)?.spec ?? null;
@@ -1311,7 +1319,7 @@ export function createRendering({
 
   function shipIcon(record) {
     const mark = recordClass(record).kind;
-    if (mark) return nonVesselSprite(mark);
+    if (mark) return nonVesselSprite(mark, record);
     const kind = vesselKind(record.type);
     return iconViews
       ? vesselViewRef(vesselShape(record.type), kind)

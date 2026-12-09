@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as store from './ais-store.js';
 import { aisLiveProxy } from './ais-live.js';
+import { normalizeVesselObservation } from '../../../src/sources/live/vessels.js';
+import { nonVesselKind } from '../../../src/data/vesselTypes.js';
 
 const {
   AISSTREAM_CACHE_MAX,
@@ -881,6 +883,81 @@ test('a SAR aircraft report keeps its altitude and what gave it', (t) => {
   assert.equal('altitude' in rowFor('111232503'), false);
   position('211000099');
   assert.equal('altitude' in rowFor('211000099'), false);
+});
+
+test('a Message 9 SAR aircraft with a non-standard MMSI stays excluded from vessel counts regardless of altitude availability', async (t) => {
+  useClock(t);
+  const own = await import('./ais-store.js?sar-nonstandard-mmsi');
+  const ingestWorldwide = (messageType, mmsi, body) =>
+    own.ingestAisStreamEnvelope(
+      {
+        MessageType: messageType,
+        Message: { [messageType]: { UserID: Number(mmsi), ...body } },
+        MetaData: {
+          MMSI: Number(mmsi),
+          latitude: 53.4,
+          longitude: 6.2,
+          time_utc: new Date(now).toISOString(),
+        },
+      },
+      true,
+    );
+  // First Message 9 report arrives with unavailable altitude (4095).
+  now += 1;
+  ingestWorldwide('StandardSearchAndRescueAircraftReport', '31936', {
+    Sog: 120,
+    Cog: 90,
+    Altitude: 4095,
+  });
+  assert.equal(own.aisStreamVesselCount(), null);
+  const firstRow = own.aisStreamRows(10).find((r) => r.mmsi === '31936');
+  assert.equal(firstRow?.sarAircraft, true);
+  const normalizedFirst = normalizeVesselObservation(firstRow);
+  assert.equal(normalizedFirst.sarAircraft, true);
+  assert.equal(normalizedFirst.altitudeM, null);
+  assert.equal(nonVesselKind(normalizedFirst), 'aircraft');
+
+  // Altitude transitions 420 -> 4095 ("unavailable") -> 0 never flip the count.
+  now += 1;
+  ingestWorldwide('StandardSearchAndRescueAircraftReport', '31937', {
+    Sog: 120,
+    Cog: 90,
+    Altitude: 420,
+    AltFromBaro: false,
+  });
+  assert.equal(own.aisStreamVesselCount(), null);
+  now += 1;
+  ingestWorldwide('StandardSearchAndRescueAircraftReport', '31937', {
+    Sog: 120,
+    Cog: 90,
+    Altitude: 4095,
+  });
+  assert.equal(own.aisStreamVesselCount(), null);
+  const lostAltRow = own.aisStreamRows(10).find((r) => r.mmsi === '31937');
+  assert.equal('altitude' in lostAltRow, false);
+  assert.equal(lostAltRow.sarAircraft, true);
+  assert.equal(
+    nonVesselKind(normalizeVesselObservation(lostAltRow)),
+    'aircraft',
+  );
+  now += 1;
+  ingestWorldwide('StandardSearchAndRescueAircraftReport', '31937', {
+    Sog: 100,
+    Cog: 90,
+    Altitude: 0,
+  });
+  assert.equal(own.aisStreamVesselCount(), null);
+
+  // Regular ship is counted; SAR aircraft still lead the safety run.
+  now += 1;
+  ingestWorldwide('PositionReport', '211000001', { Sog: 10, Cog: 90 });
+  assert.equal(own.aisStreamVesselCount()?.count, 1);
+  const rows = own.aisStreamRows(10);
+  assert.equal(rows[0].mmsi, '31937');
+  assert.equal(
+    'sarAircraft' in rows.find((r) => r.mmsi === '211000001'),
+    false,
+  );
 });
 
 test('a full cache gives up the row heard longest ago, station or ship', async (t) => {
