@@ -6658,9 +6658,14 @@ ANY live overlay source fires 0 postRender / 5 s, the same as an empty scene.
 Genuine chrome changes (occluder add/remove, own-attribute flips, resizes)
 still invalidate; `qa-cables-overlay.mjs` gates idle at ≤6 / 5 s.
 
-Shared placement records keep the raw anchor plus one signed integer leader
-offset; painters apply that offset without materializing four pairs of
-computed doubles per entry. The arbiter's spread distances and compact
+Shared placement records keep pure subpixel coordinates (`rect.x`, `rect.y`,
+`centerX/Y`, `anchorX/Y`) and the exact fractional signed leader offset for
+every static and dynamic layer (`worldOverlayDraw.js`, `worldOverlay.js`,
+HAL-1638) so labels glide smoothly during pan/drag without integer pixel
+snapping or stop-frame pop; dedicated double-seeded `PlacementRect`,
+`OverlayPlacement`, `PaintRect`, `Position`, `ScreenPoint`, and
+`PlacementInput` shapes keep those coordinates in V8 double fields without
+per-frame heap-number boxing. The arbiter's spread distances and compact
 placement-availability masks live in pooled numeric buffers. Because solve
 occupancy only grows, few-placement identities whose complete set is blocked
 are dismissed once instead of being returned and re-spread; the authoritative
