@@ -1008,6 +1008,7 @@
   "src/sources/overpassFeatures.test.mjs",
   "server/providers/cctv/hlsStream.test.mjs",
   "src/layers/cctv/videoPlayback.test.mjs",
+  "src/layers/cctv/mediaSources.test.mjs",
   "src/ui/cctvVideo.test.mjs",
   "src/ui/styles/weather.css",
   "src/layers/weather/index.js",
