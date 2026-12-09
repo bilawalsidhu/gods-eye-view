@@ -223,6 +223,10 @@ export function createInstallationSource({
           installationAnchors,
         ).map((record) => ({
           ...record,
+          // Polygons are answered at once, ahead of the names pack. Until it
+          // loads, any of them may prove to be a named installation whose
+          // marker belongs at its label point, so none is given a marker yet.
+          ...(names ? {} : { markerPending: true }),
           retrievedAt,
           sources: record.sources.map((source) => ({ ...source, retrievedAt })),
         })),
@@ -280,12 +284,11 @@ export function createInstallationSource({
         ]),
       );
       if (exact) query.set('exact', '1');
-      // The names pack holds each named area's marker point; it usually loads
-      // before Overpass answers, and otherwise arrives as `enrichment`.
-      let names = null;
-      const namesJob = waitForSignal(loadNames(), signal)
-        .then((loaded) => (names = loaded))
-        .catch(() => null);
+      // The names pack holds each named area's marker point. It is read
+      // alongside Overpass and awaited before the answer, so a site is never
+      // drawn at its bounds midpoint and then moved. A pack that cannot be
+      // read leaves each site at its own point for good.
+      const namesJob = waitForSignal(loadNames(), signal).catch(() => null);
       let response;
       try {
         response = await fetchImpl(`/api/military-installations?${query}`, {
@@ -367,20 +370,16 @@ export function createInstallationSource({
         body,
         body.retrievedAt || new Date().toISOString(),
       );
-      const snapshot = (names) => ({
+      const names = await namesJob;
+      signal?.throwIfAborted();
+      return {
         ...normalized,
         records: normalized.records.map((record) =>
           anchorMilitaryRecord(record, names, installationAnchors),
         ),
         status: body.status,
         saturated: installationResponseSaturated(body),
-      });
-      const payload = snapshot(names);
-      if (!names)
-        payload.enrichment = namesJob.then((loaded) =>
-          loaded && !signal?.aborted ? snapshot(loaded) : null,
-        );
-      return payload;
+      };
     },
     async searchNearby({ latitude, longitude, radiusM }, { signal } = {}) {
       if (

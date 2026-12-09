@@ -10,5 +10,7 @@
   into the base, and a wide view draws a base as one point without its
   cantonment, airfields or ranges beside it. Wide-view points no longer swap
   for one another as the view moves: the thinning grid is fixed to the world,
-  so zooming in only adds sites and zooming out only removes them
-  (Bilawal Sidhu, @bilawalsidhu, #2241).
+  so zooming in only adds sites and zooming out only removes them. On a cold
+  load, polygons that arrive before the names pack are outlined without a
+  marker until its point is known, so a marker is never drawn at a provisional
+  point and then moved (Bilawal Sidhu, @bilawalsidhu, #2241).

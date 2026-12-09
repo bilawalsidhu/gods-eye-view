@@ -6,6 +6,7 @@ import {
   clipTileRing,
   militaryOutlineLines,
 } from '../../sources/militaryTileGeometry.js';
+import { createIngestion } from './ingestion.js';
 import { createInstallationSource, installationTileZoom } from './source.js';
 
 // Fort Campbell (OSM relation 130448) as the names pack holds it: a base wide
@@ -362,4 +363,213 @@ test('an airfield inside Fort Campbell keeps its own marker at tile zooms, and a
     assert.equal(byId(records, CANTONMENT).length, 0, `${halfWidth}°`);
     assert.equal(byId(records, AIRFIELD).length, 0, `${halfWidth}°`);
   }
+});
+
+/**
+ * The layer's loader over a source, recording every set of records it hands
+ * the renderer: each entry is one visible render.
+ */
+function loaderOver(source) {
+  const publications = [];
+  const view = { box: null };
+  const state = { enabled: true, viewer: {}, records: [] };
+  const ingestion = createIngestion({
+    state,
+    source,
+    services: {
+      render: { governorRequestRender() {} },
+      ground: { resolveGroundFloorCellsBounded: async () => {} },
+    },
+    parts: {
+      viewport: {
+        loadArea: () => ({ box: view.box, coverage: {} }),
+        clearUnavailableRetry() {},
+        scheduleUnavailableRetry() {},
+      },
+      rendering: {
+        renderRecords: () => publications.push(state.records),
+        warmInstallationFloors() {},
+      },
+    },
+  });
+  return {
+    publications,
+    state,
+    async load(box) {
+      view.box = box;
+      await ingestion.loadInstallations();
+    },
+  };
+}
+
+/** A names pack whose loads the test completes by hand, in call order. */
+function heldNames() {
+  const waiting = [];
+  return {
+    loadNames: () => new Promise((resolve) => waiting.push(resolve)),
+    async release() {
+      const names = await loadMilitaryNames();
+      for (const resolve of waiting.splice(0)) resolve(names);
+      for (let i = 0; i < 40; i++) await Promise.resolve();
+    },
+  };
+}
+
+/** Fort Campbell's records in one render: by id, or as the group holding it. */
+const fortIn = (records) =>
+  records.filter(
+    (r) =>
+      r.id === `osm:military:${FORT_CAMPBELL}` ||
+      r.id === 'osm:relation:130448' ||
+      r.aliasIds?.includes(`osm:military:${FORT_CAMPBELL}`),
+  );
+
+/** Whether a record is drawn with a marker: a badge, or an unnamed dot. */
+const hasMarker = (record) => record.namedArea || !record.markerPending;
+
+test('tiles ahead of the names pack draw polygons at once and no marker until its point is known', async () => {
+  const names = await loadMilitaryNames();
+  const fort = names.byId.get(FORT_CAMPBELL);
+  const label = [fort.longitude, fort.latitude];
+  const pack = heldNames();
+  const loader = loaderOver(
+    createInstallationSource({
+      loadNames: pack.loadNames,
+      fetchImpl: async () => Response.json({ unavailable: true }),
+      mapTiles: tileSource([]),
+    }),
+  );
+  // A stationary camera over the whole base; the pack has not arrived.
+  await loader.load(view(...label, 0.3));
+  assert.equal(loader.publications.length, 1, 'polygons do not wait');
+  const [cold] = loader.publications;
+  assert.ok(cold.length > 0);
+  assert.ok(
+    cold.every((r) => r.footprints?.length > 0),
+    'every area is drawn as its outline',
+  );
+  assert.deepEqual(
+    cold.filter(hasMarker),
+    [],
+    'no marker stands at a point the pack may replace',
+  );
+
+  await pack.release();
+  assert.equal(loader.publications.length, 2);
+  const [named] = fortIn(loader.publications[1]);
+  assert.equal(named.name, 'Fort Campbell');
+  assert.ok(hasMarker(named));
+
+  // Every render, first to last: wherever the marker is drawn, it is drawn
+  // at the one point.
+  let drawn = 0;
+  for (const records of loader.publications)
+    for (const record of fortIn(records).filter(hasMarker)) {
+      drawn++;
+      assert.equal(metres([record.longitude, record.latitude], label), 0);
+    }
+  assert.equal(drawn, 1);
+  loader.state.abort.abort();
+});
+
+test('a named point handed to polygons that arrive ahead of the names pack keeps its place', async () => {
+  const names = await loadMilitaryNames();
+  const fort = names.byId.get(FORT_CAMPBELL);
+  const label = [fort.longitude, fort.latitude];
+  // The wide view reads the pack; the close view's read of it is then held.
+  let reads = 0;
+  const pack = heldNames();
+  const loader = loaderOver(
+    createInstallationSource({
+      loadNames: () => (reads++ ? pack.loadNames() : loadMilitaryNames()),
+      fetchImpl: async () => Response.json({ unavailable: true }),
+      mapTiles: tileSource([]),
+    }),
+  );
+  await loader.load(view(...label, 6));
+  await loader.load(view(...label, 0.3));
+  assert.equal(loader.publications.length, 2);
+  await pack.release();
+  assert.equal(loader.publications.length, 3);
+  for (const [index, records] of loader.publications.entries()) {
+    const marked = fortIn(records).filter(hasMarker);
+    assert.equal(marked.length, 1, `render ${index + 1} draws the marker`);
+    assert.equal(marked[0].name, 'Fort Campbell');
+    assert.equal(
+      metres([marked[0].longitude, marked[0].latitude], label),
+      0,
+      `render ${index + 1}: the marker moved`,
+    );
+  }
+  // The second render is the polygons, already under the marker.
+  assert.ok(fortIn(loader.publications[1])[0].footprints.length > 0);
+  loader.state.abort.abort();
+});
+
+test('Overpass never draws a named site at its bounds midpoint ahead of the names pack', async () => {
+  const names = await loadMilitaryNames();
+  const fort = names.byId.get(FORT_CAMPBELL);
+  const label = [fort.longitude, fort.latitude];
+  // What Overpass alone would give it: 160 m from the label point.
+  const midpoint = [(-87.8047 + -87.4231) / 2, (36.5355 + 36.7268) / 2];
+  assert.ok(metres(midpoint, label) > 100);
+  const pack = heldNames();
+  const loader = loaderOver(
+    createInstallationSource({
+      loadNames: pack.loadNames,
+      fetchImpl: async () => Response.json(overpassBody()),
+      mapTiles: tileSource([]),
+    }),
+  );
+  const loading = loader.load(view(...label, 0.3));
+  for (let i = 0; i < 40; i++) await Promise.resolve();
+  assert.equal(loader.publications.length, 0, 'nothing is drawn provisionally');
+  await pack.release();
+  await loading;
+  assert.equal(loader.publications.length, 1);
+  const [relation] = fortIn(loader.publications[0]);
+  assert.equal(relation.id, 'osm:relation:130448');
+  assert.ok(hasMarker(relation));
+  assert.equal(metres([relation.longitude, relation.latitude], label), 0);
+  // The same view again: the same point.
+  const again = loader.load(view(...label, 0.3));
+  for (let i = 0; i < 40; i++) await Promise.resolve();
+  await pack.release();
+  await again;
+  assert.equal(loader.publications.length, 2);
+  for (const records of loader.publications)
+    for (const record of fortIn(records))
+      assert.equal(metres([record.longitude, record.latitude], label), 0);
+  loader.state.abort.abort();
+});
+
+test('a names pack that cannot be read leaves polygons their own markers, drawn once it is known', async () => {
+  const loader = loaderOver(
+    createInstallationSource({
+      loadNames: () => Promise.reject(new Error('pack unavailable')),
+      fetchImpl: async () => Response.json({ unavailable: true }),
+      mapTiles: tileSource([]),
+    }),
+  );
+  await loader.load(view(-87.61569, 36.63134, 0.3));
+  for (let i = 0; i < 40; i++) await Promise.resolve();
+  const last = loader.publications.at(-1);
+  assert.ok(last.length > 0);
+  assert.ok(last.every(hasMarker), 'each area has its dot');
+  // Whatever was drawn before with a marker is where it still is.
+  const first = new Map(
+    loader.publications[0].filter(hasMarker).map((r) => [r.id, r]),
+  );
+  for (const record of last) {
+    const before = first.get(record.id);
+    if (before)
+      assert.equal(
+        metres(
+          [record.longitude, record.latitude],
+          [before.longitude, before.latitude],
+        ),
+        0,
+      );
+  }
+  loader.state.abort.abort();
 });
