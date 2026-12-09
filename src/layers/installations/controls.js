@@ -368,6 +368,11 @@ export function createControls({
       parts.namedMarkers.visit((recordId, point) => {
         if (detectResult.length >= maxCount) return;
         if (!point?.position || point.show === false) return;
+        // From a wide view only the sites the eye's altitude leaves a callout
+        // are detected (ambientLabelCapFor); the rest stay dots. The selected
+        // site is always detected: its bracket takes the overlay's card.
+        if (point.ambientLabel === false && recordId !== layerState.selectedId)
+          return;
         const record = layerState.recordById.get(recordId);
         const shortName = record
           ? installationDisplayName(record)

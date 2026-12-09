@@ -17,9 +17,11 @@ import {
   findQuery,
 } from '../../render/rendererOf.js';
 import {
+  AMBIENT_LABEL_MIN_SEPARATION_PX,
   CAMERA_CHANGED_THRESHOLD,
   LAYER_ID,
   COLOR_BY_CLASS,
+  createAmbientLabelGate,
 } from './policy.js';
 import { createInfrastructureOverlayEntry } from '../../data/infrastructureOverlayEntry.js';
 import { crispDotSvg, tacticalBadgeSvg } from '../../data/geojsonPins.js';
@@ -27,6 +29,8 @@ import {
   SPATIAL_FACILITY_LOD_SWITCH_PX,
   SPATIAL_FACILITY_MARKER_SIZE_PX,
   SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+  SPATIAL_FACILITY_SELECTED_SCALE,
+  markerLabelClearance,
 } from '../../data/spatialHierarchy.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { colorFor } from './model.js';
@@ -63,6 +67,13 @@ export function createNamedMarkers({
   let entries = [];
   const markers = new Map();
   let shownPoints = 0;
+  /** The ambient callout cap at the eye's altitude, held through a zoom. */
+  const labelGate = createAmbientLabelGate();
+  let labelCap = 0;
+  /** The markers the projection kept, by the order they were projected in. */
+  let projected = [];
+  /** Screen places of the capped callouts chosen so far in a refresh. */
+  let chosenXy = new Float32Array(0);
   /** Where each drawn point item is, by item id. */
   let drawn = new Map();
   let ordered = [];
@@ -113,24 +124,55 @@ export function createNamedMarkers({
       const marker = ordered[index];
       const point = marker.point;
       point.show = marker.named && horizon.isPointVisible(point.position);
+      point.ambientLabel = false;
       if (!point.show) continue;
+      projected[shown] = marker;
       worldXyz[shown * 3] = point.position.x;
       worldXyz[shown * 3 + 1] = point.position.y;
       worldXyz[shown * 3 + 2] = point.position.z;
       shown++;
     }
+    projected.length = shown;
     shownPoints = 0;
+    labelCap = labelGate.capFor(pose.height);
     const query = findQuery(viewer);
     if (!query || !shown) return;
     query.projectMany(
       worldXyz.subarray(0, shown * 3),
       screenXy.subarray(0, shown * 2),
     );
+    // Near the ground every site in view may be named. From higher up only
+    // the first `labelCap` on screen are, largest first (the order `sync`
+    // leaves), each AMBIENT_LABEL_MIN_SEPARATION_PX clear of those before it.
+    const capped = Number.isFinite(labelCap);
+    if (capped && chosenXy.length < labelCap * 2)
+      chosenXy = new Float32Array(labelCap * 2);
+    const minSeparationSq =
+      AMBIENT_LABEL_MIN_SEPARATION_PX * AMBIENT_LABEL_MIN_SEPARATION_PX;
+    let chosen = 0;
     for (let i = 0; i < shown; i++) {
       const x = screenXy[i * 2];
       const y = screenXy[i * 2 + 1];
       // NaN, behind the eye, fails every test.
-      if (x >= 0 && y >= 0 && x < width && y < height) shownPoints++;
+      if (!(x >= 0 && y >= 0 && x < width && y < height)) continue;
+      shownPoints++;
+      const point = projected[i].point;
+      if (!capped) {
+        point.ambientLabel = true;
+        continue;
+      }
+      if (chosen >= labelCap) continue;
+      let clear = true;
+      for (let j = 0; j < chosen && clear; j++) {
+        const dx = chosenXy[j * 2] - x;
+        const dy = chosenXy[j * 2 + 1] - y;
+        clear = dx * dx + dy * dy >= minSeparationSq;
+      }
+      if (!clear) continue;
+      chosenXy[chosen * 2] = x;
+      chosenXy[chosen * 2 + 1] = y;
+      chosen++;
+      point.ambientLabel = true;
     }
   }
 
@@ -180,6 +222,7 @@ export function createNamedMarkers({
     overlayHost.clearSource(LAYER_ID);
     overlayHost.setVisible(LAYER_ID, false);
     shownPoints = 0;
+    labelGate.reset();
   }
 
   const GLYPH_COLOR_BY_CLASS = Object.freeze({
@@ -217,7 +260,7 @@ export function createNamedMarkers({
           SPATIAL_FACILITY_MARKER_SIZE_PX,
           SPATIAL_FACILITY_MARKER_SIZE_PX,
         ],
-        scale: selected ? 1.15 : 1,
+        scale: selected ? SPATIAL_FACILITY_SELECTED_SCALE : 1,
         scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
         anchor: 'center',
         disableDepthTest: Infinity,
@@ -330,7 +373,13 @@ export function createNamedMarkers({
           recordId: record.id,
           // What `visit` hands out: the marker's id, position and whether
           // it is on this side of the horizon.
-          point: { id: { installationId: record.id }, position, show: false },
+          // `ambientLabel`: whether the eye's altitude leaves it a callout.
+          point: {
+            id: { installationId: record.id },
+            position,
+            show: false,
+            ambientLabel: false,
+          },
           // Not an interactive overlay entry: those are cards that take every
           // click from what is drawn under them, and an aircraft or vessel
           // under a base's label must stay selectable. The label box still
@@ -373,6 +422,13 @@ export function createNamedMarkers({
       } else {
         marker.entry.variant = isSelected ? 'selected' : 'card';
       }
+      // A badge's label clears it as it is drawn, selected or not; a 7 px
+      // point keeps the entry's own gap.
+      if (useBadgeMarkers)
+        Object.assign(
+          marker.entry,
+          markerLabelClearance({ selected: isSelected }),
+        );
       marker.entry.details = isSelected
         ? [
             installationClassLabel(record.class),
@@ -445,10 +501,12 @@ export function createNamedMarkers({
         ? overlayHost.getDiagnostics?.().paintedBySource[LAYER_ID] || 0
         : 0,
       labelCap: MILITARY_LABEL_CAP,
+      ambientLabelCap: labelCap,
     }),
     destroy() {
       hide();
       ordered = [];
+      projected = [];
       points?.dispose();
       points = null;
       drawn = new Map();

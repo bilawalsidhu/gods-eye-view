@@ -41,6 +41,7 @@ import {
 import {
   SPATIAL_FACILITY_LOD_SWITCH_PX,
   SPATIAL_FACILITY_MARKER_SIZE_PX,
+  markerLabelClearance,
   SPATIAL_FACILITY_SCALE_BY_DISTANCE,
   SPATIAL_STEM_WIDTH_PX,
   attenuatedStemMetrics,
@@ -145,6 +146,8 @@ export function localInfrastructureOverlayCopy(properties, layerId) {
  * @param {object} options.properties Unwrapped feature properties.
  * @param {number} options.priority Source-owned importance score.
  * @param {string} options.accent Source accent color.
+ * @param {number} [options.markerRadiusPx] Radius of a marker centred on
+ *   `position`, CSS px; the label then clears it on every side.
  * @returns {object}
  */
 export function createLocalInfrastructureOverlayEntry({
@@ -156,6 +159,7 @@ export function createLocalInfrastructureOverlayEntry({
   accent,
   cardStyle = null,
   overlayOptions = null,
+  markerRadiusPx = 0,
 }) {
   const copy = localInfrastructureOverlayCopy(properties, layerId);
   return createInfrastructureOverlayEntry({
@@ -168,6 +172,9 @@ export function createLocalInfrastructureOverlayEntry({
     priority,
     cardStyle,
     ...(overlayOptions || {}),
+    ...(markerRadiusPx > 0
+      ? markerLabelClearance({ radiusPx: markerRadiusPx })
+      : {}),
   });
 }
 
@@ -1121,6 +1128,11 @@ export function createLocalGeoJsonLayer(
                 accent: own.css,
                 cardStyle,
                 overlayOptions,
+                // A badge is centred on the stem tip the label is anchored
+                // to; a pin stands on it and keeps the entry's own gap.
+                markerRadiusPx: useBadgeMarkers
+                  ? SPATIAL_FACILITY_MARKER_SIZE_PX / 2
+                  : 0,
               })
             : null,
           context: {

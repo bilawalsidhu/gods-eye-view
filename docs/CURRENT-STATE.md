@@ -11497,6 +11497,21 @@ differs. Names-pack sites have no `localNames`, and their `name` may not be
 English; close in, ambient labels still come from the names pack, so only the
 selected site's label uses these names.
 
+Detection callouts for named sites are gated by eye altitude
+(`ambientLabelCapFor`, `src/layers/installations/policy.js`): none at or over
+1,000 km, so country-wide, continental and globe views show the dots alone
+under the country, state and city names; from there down to 75 km a cap that
+grows 3, 6, 10, 16 in log altitude, largest site first, on screen only and at
+least 180 px apart; every site in view under 75 km. The cap is worked out again
+only after the altitude moves 8%, so an eye resting on a step does not add and
+drop a callout. `getDetectableObjects` always hands over the selected site.
+
+A badge marker's label takes its clearance from the badge as drawn
+(`markerLabelClearance`, `src/data/spatialHierarchy.js`): the overlay entry
+carries `anchorRadiusPx` (12 px, 13.8 px selected) and an 8 px minimum gap, so
+the label stands clear above, below, left or right. Mapped installations, Data
+Centers and Dams share it; pin and point markers keep the entry's own `gapPx`.
+
 ## OpenStreetMap attribution
 
 OSM-derived layers share one OpenStreetMap data attribution entry. Displayed
