@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { twoline2satrec } from 'satellite.js';
+import { gstime, twoline2satrec } from 'satellite.js';
 import { composeCatalog, coreTools } from '../index.js';
 import {
   findNextSatellitePass,
@@ -795,5 +795,188 @@ test('a classified satellite from the amateur observers is found by name and in 
       category: 'classified',
     }),
     /classified satellite catalog is unavailable/,
+  );
+});
+
+// Every pass of `satrec` in [fromMs, fromMs + hours], the slow way: one
+// search after another (one already up at fromMs starts there).
+function everyPass(satrec, fromMs, hours, minElevDeg = 10) {
+  const endMs = fromMs + hours * 3_600_000;
+  const passes = [];
+  for (let start = fromMs; start < endMs;) {
+    const pass = findNextSatellitePass({
+      satrec,
+      latDeg: 40.7,
+      lonDeg: -74,
+      fromMs: start,
+      minElevDeg,
+      horizonHours: (endMs - start) / 3_600_000,
+    });
+    if (!pass) break;
+    passes.push(pass);
+    start = pass.setMs + 1000;
+  }
+  return passes;
+}
+const ISS_SATREC = (() => {
+  const [, line1, line2] = TLE.split('\n');
+  return twoline2satrec(line1, line2);
+})();
+const firstIssPass = () => everyPass(ISS_SATREC, CLOCK.now(), 24)[0];
+
+test('one satellite: every pass in the window, soonest first, each with a track', async () => {
+  const { data } = await passOf({ satellites: satellites(), clock: CLOCK }, {});
+  assert.ok(data.passes.length >= 3, `${data.passes.length} passes`);
+  assert.equal(data.capped, false);
+  assert.deepEqual(data.window, {
+    from: new Date(CLOCK.now()).toISOString(),
+    to: new Date(CLOCK.now() + 24 * 3_600_000).toISOString(),
+  });
+  assert.equal(data.passes[0].rise, data.pass.rise);
+  let last = -Infinity;
+  for (const pass of data.passes) {
+    const [rise, peak, set] = [pass.rise, pass.peak, pass.set].map(Date.parse);
+    assert.ok(rise > last, 'soonest first');
+    last = rise;
+    assert.ok(rise < peak && peak < set);
+    assert.ok(set >= CLOCK.now() && rise <= CLOCK.now() + 24 * 3_600_000);
+    assert.equal(pass.satellite, 'ISS (ZARYA)');
+    assert.equal(pass.norad, 25544);
+    assert.match(pass.set_direction, /^[NESW]{1,3}$/);
+    assert.equal(pass.up_now, false);
+    assert.ok(pass.track.length > 1);
+  }
+});
+
+test('a pass under way is listed with its true rise and counts as up now', async () => {
+  const real = firstIssPass();
+  const at = real.riseMs + 60_000;
+  const { data } = await passOf(
+    { satellites: satellites(), clock: { now: () => at } },
+    {},
+  );
+  const [first] = data.passes;
+  assert.equal(first.up_now, true);
+  assert.ok(Math.abs(Date.parse(first.rise) - real.riseMs) <= 2000, first.rise);
+  assert.ok(
+    Math.abs(Date.parse(first.peak) - real.maxElevMs) <= 2000,
+    first.peak,
+  );
+  assert.equal(first.rises_before_window, false);
+  assert.equal(
+    data.pass.rise,
+    new Date(at).toISOString(),
+    'data.pass as before',
+  );
+});
+
+test('visible only keeps the passes to see', async () => {
+  const services = { satellites: satellites(), clock: CLOCK };
+  const all = await passOf(services, { hours: 72 });
+  const seen = await passOf(services, { hours: 72, visible_only: true });
+  assert.ok(seen.data.passes.length <= all.data.passes.length);
+  for (const pass of seen.data.passes) assert.equal(pass.visible, true);
+});
+
+test('several satellites: the 24 soonest passes across them, each named, under way included', async () => {
+  const sets = [elementSet('TESTSAT 0', 90000)];
+  for (let i = 1; i <= 30; i += 1)
+    sets.push(elementSet(`TESTSAT ${i}`, 90000 + i, { anomaly: i * 12 }));
+  const text = sets.join('');
+  const at = firstIssPass().riseMs + 60_000;
+  const { data } = await passOf(
+    {
+      satellites: {
+        async readGroup() {
+          return { ok: true, status: 200, text };
+        },
+      },
+      clock: { now: () => at },
+    },
+    { satellite: 'TESTSAT', group: 'resource' },
+  );
+  assert.equal(data.passes.length, 24);
+  assert.equal(data.capped, true);
+  // TESTSAT 0 is the ISS's own orbit, up now; copies just ahead of it on
+  // that orbit rose earlier and are up too.
+  assert.equal(data.passes[0].up_now, true);
+  assert.equal(
+    data.passes.find((pass) => pass.satellite === 'TESTSAT 0')?.up_now,
+    true,
+  );
+  for (let i = 1; i < 24; i += 1)
+    assert.ok(
+      Date.parse(data.passes[i].rise) >= Date.parse(data.passes[i - 1].rise),
+    );
+  // The same 24 the slow way: every pass of every copy, soonest first.
+  const slow = parseTleText(text)
+    .flatMap((entry) => {
+      const satrec = twoline2satrec(entry.line1, entry.line2);
+      return everyPass(satrec, at, 24).map((pass) => ({
+        name: entry.name,
+        pass,
+      }));
+    })
+    .sort((a, b) => a.pass.riseMs - b.pass.riseMs)
+    .slice(0, 24);
+  for (const { name, pass } of slow)
+    assert.ok(
+      data.passes.some(
+        (listed) =>
+          listed.satellite === name &&
+          Math.abs(Date.parse(listed.set) - pass.setMs) <= 2000,
+      ),
+      `${name} setting at ${new Date(pass.setMs).toISOString()} is listed`,
+    );
+});
+
+// A geostationary satellite over longitude `lonDeg` at the element set's
+// epoch (noon, 1 January 2024): its mean anomaly is the longitude plus the
+// sidereal angle then.
+function geostationary(name, norad, lonDeg) {
+  const [, line1, line2] = TLE.split('\n');
+  const id = String(norad).padStart(5, '0');
+  const sidereal = (gstime(new Date(Date.UTC(2024, 0, 1, 12))) * 180) / Math.PI;
+  const anomaly = (((lonDeg + sidereal) % 360) + 360) % 360;
+  const first = `1 ${id}${line1.slice(7)}`
+    .replace(' .00016717', ' .00000000')
+    .replace(' 30270-3', ' 00000-0');
+  const second =
+    `2 ${id}   0.0500   0.0000 0001000   0.0000 ` +
+    `${anomaly.toFixed(4).padStart(8)}  1.00273791    10`;
+  return `${name}\n${first}\n${second}\n`;
+}
+
+test('a geostationary satellite is in view the whole window, its track thinned', async () => {
+  const text = geostationary('GEOTEST 1', 90100, -74);
+  const [, line1, line2] = text.split('\n');
+  const satrec = twoline2satrec(line1, line2);
+  for (const ms of [CLOCK.now() - 13 * 3_600_000, CLOCK.now() + 72 * 3_600_000])
+    assert.ok(lookAnglesAt(satrec, ms, 40.7, -74).elevDeg > 10, 'set up right');
+  const { data } = await passOf(
+    {
+      satellites: {
+        async readGroup(group) {
+          return {
+            ok: true,
+            status: 200,
+            text: group === 'stations' ? text : '',
+          };
+        },
+      },
+      clock: CLOCK,
+    },
+    { satellite: 'GEOTEST 1', group: 'stations', hours: 72 },
+  );
+  assert.equal(data.passes.length, 1);
+  const [pass] = data.passes;
+  assert.equal(pass.up_now, true);
+  assert.equal(pass.rises_before_window, true);
+  assert.equal(pass.sets_after_window, true);
+  assert.equal(pass.rise, data.window.from);
+  assert.equal(pass.set, data.window.to);
+  assert.ok(
+    pass.track.length > 100 && pass.track.length <= 125,
+    `${pass.track.length} points`,
   );
 });

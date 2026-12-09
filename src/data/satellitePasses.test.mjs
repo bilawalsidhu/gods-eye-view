@@ -401,8 +401,7 @@ test('past the angles operators usually keep to, a pass is at the edge of its re
   };
   assert.ok(
     Math.abs(
-      sensorField(moded, 600).usual.outerKm -
-        groundRangeAtIncidenceKm(600, 45),
+      sensorField(moded, 600).usual.outerKm - groundRangeAtIncidenceKm(600, 45),
     ) < 1e-9,
   );
   // No usual limit, or one as wide as the field: no edge.
@@ -479,4 +478,10 @@ test('a narrow field is never stepped over, and each pass knows its closest appr
       assert.ok(pass.side === 'left' || pass.side === 'right');
     }
   }
+});
+
+test('passTrack takes a coarser step for a long pass', () => {
+  const pass = { riseMs: NOON, setMs: NOON + 3_600_000 };
+  assert.equal(passTrack(ISS, KYIV.lat, KYIV.lon, pass, 600).length, 7);
+  assert.equal(passTrack(ISS, KYIV.lat, KYIV.lon, pass).length, 193);
 });
