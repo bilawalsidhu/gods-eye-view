@@ -32,6 +32,74 @@ export function cardPassIndex(entries, now, picked) {
   return next ? next.index : null;
 }
 
+/**
+ * The stretch of time the window's bar shows, in ms: the searched window, or
+ * up to the last listed pass's set when the list is capped, so an empty
+ * stretch never suggests there are no more passes.
+ * @returns {{fromMs: number, toMs: number}}
+ */
+export function windowSpan(run, entries) {
+  const window = run?.data?.window;
+  const sets = entries.map(({ item }) => Date.parse(item.window.to));
+  const fromMs = window
+    ? Date.parse(window.from)
+    : Math.min(...entries.map(({ item }) => Date.parse(item.window.from)));
+  const toMs =
+    run?.data?.capped || !window ? Math.max(...sets) : Date.parse(window.to);
+  return { fromMs, toMs };
+}
+
+const clampPercent = (value) => Math.min(100, Math.max(0, value));
+
+/**
+ * Where each pass sits on the window's bar: `start` and `width` in percent of
+ * `span`, a pass from before the window starting at its edge.
+ * @returns {Array<{index: number, start: number, width: number}>}
+ */
+export function barTicks(entries, span) {
+  const length = span.toMs - span.fromMs;
+  const at = (iso) =>
+    clampPercent(((Date.parse(iso) - span.fromMs) / length) * 100);
+  return entries.map(({ item, index }) => {
+    const start = at(item.window.from);
+    return { index, start, width: at(item.window.to) - start };
+  });
+}
+
+/**
+ * The passes by the day they rise on, in the page's time zone (or
+ * `timeZone`), each day with its label ("Wed, Dec 9").
+ * @returns {Array<{key: string, label: string, entries: Array<{item: object, index: number}>}>}
+ */
+export function passDays(entries, { timeZone } = {}) {
+  const days = [];
+  for (const entry of entries) {
+    const ms = Date.parse(entry.item.window.from);
+    const key = formatDate(ms, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      timeZone,
+    });
+    let day = days[days.length - 1];
+    if (!day || day.key !== key) {
+      day = {
+        key,
+        label: formatDate(ms, {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          timeZone,
+        }),
+        entries: [],
+      };
+      days.push(day);
+    }
+    day.entries.push(entry);
+  }
+  return days;
+}
+
 /** An ISO time as the hour and minute alone, in the page's language. */
 export function passClock(iso) {
   return formatDate(Date.parse(iso), { hour: '2-digit', minute: '2-digit' });

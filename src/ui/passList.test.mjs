@@ -2,7 +2,14 @@
 // time goes by or a row is picked, and the facts it lists for that pass.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardPassIndex, passEntries, passFacts } from './passList.js';
+import {
+  barTicks,
+  cardPassIndex,
+  passDays,
+  passEntries,
+  passFacts,
+  windowSpan,
+} from './passList.js';
 
 const MIN = 60_000;
 const START = Date.UTC(2026, 11, 9, 6);
@@ -106,4 +113,64 @@ test('a pass cut by the window reads before, after and over', () => {
   assert.equal(value.lasts, 'over 72 h');
   const short = passFacts(passItem(START, 40, { after: true }), WINDOW);
   assert.equal(short[3].value, 'over 40 min');
+});
+
+test("days follow the page's time zone", () => {
+  const run = {
+    evidence: [
+      passItem(Date.UTC(2026, 11, 9, 23, 30), 6),
+      passItem(Date.UTC(2026, 11, 10, 0, 30), 6),
+    ],
+  };
+  const entries = passEntries(run);
+  assert.deepEqual(
+    passDays(entries, { timeZone: 'Asia/Tokyo' }).map(
+      (day) => day.entries.length,
+    ),
+    [2],
+  );
+  const utc = passDays(entries, { timeZone: 'UTC' });
+  assert.deepEqual(
+    utc.map((day) => day.entries.length),
+    [1, 1],
+  );
+  assert.match(utc[0].label, /Dec 9/);
+  assert.match(utc[1].label, /Dec 10/);
+});
+
+test('ticks sit where the passes are in the window', () => {
+  const span = { fromMs: START, toMs: START + 24 * 60 * MIN };
+  const entries = passEntries({
+    evidence: [
+      passItem(START + 6 * 60 * MIN, 12),
+      passItem(START - 3 * MIN, 9),
+    ],
+  });
+  const [later, early] = barTicks(entries, span);
+  assert.equal(later.index, 0);
+  assert.equal(later.start, 25);
+  assert.ok(Math.abs(later.width - (12 / (24 * 60)) * 100) < 1e-9);
+  assert.equal(
+    early.start,
+    0,
+    'a pass from before the window starts at its edge',
+  );
+  assert.ok(Math.abs(early.width - (6 / (24 * 60)) * 100) < 1e-9);
+});
+
+test("a capped list's window ends at its last pass", () => {
+  const evidence = [
+    passItem(START + 60 * MIN, 6),
+    passItem(START + 300 * MIN, 8),
+  ];
+  const data = { window: WINDOW, capped: false };
+  assert.deepEqual(windowSpan({ evidence, data }, passEntries({ evidence })), {
+    fromMs: START,
+    toMs: START + 24 * 60 * MIN,
+  });
+  const capped = { evidence, data: { ...data, capped: true } };
+  assert.deepEqual(windowSpan(capped, passEntries(capped)), {
+    fromMs: START,
+    toMs: START + 308 * MIN,
+  });
 });
