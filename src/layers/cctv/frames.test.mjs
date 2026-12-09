@@ -194,7 +194,7 @@ function planeRecord() {
   };
 }
 
-function framesFor(viewer) {
+function framesFor(viewer, frameUrl = '/api/cctv/frame?id=plane') {
   const state = {
     _viewer: viewer,
     _healthById: new Map(),
@@ -209,7 +209,7 @@ function framesFor(viewer) {
           Number.isFinite(Number(value)) ? Number(value) : fallback,
       },
     },
-    source: { getFrameUrl: () => '/api/cctv/frame?id=plane' },
+    source: { getFrameUrl: () => frameUrl },
   });
 }
 
@@ -377,4 +377,31 @@ test('frame bytes keys tell different bytes apart', () => {
   assert.equal(a, frameBytesKey(new Uint8Array([1, 2, 3])));
   assert.notEqual(a, frameBytesKey(new Uint8Array([1, 2, 4])));
   assert.notEqual(a, frameBytesKey(new Uint8Array([1, 2, 3, 0])));
+});
+
+test('a frame from another origin loads straight into the image', (t) => {
+  const { urls } = mockFrames(t);
+  const frames = framesFor(null, 'https://frames.example/cam.jpg');
+  const record = planeRecord();
+  frames.refreshProjectionImage(record, true);
+  assert.equal(urls.length, 0);
+  assert.match(
+    record.projection.image.src,
+    /^https:\/\/frames\.example\/cam\.jpg\?projTs=/,
+  );
+  assert.equal(record.projection.imageReady, false);
+});
+
+test('a frame request can be cancelled while it is in flight', async (t) => {
+  const signals = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    signals.push(init.signal);
+    return new Response(new Uint8Array([1]));
+  });
+  const frames = framesWithCamera(t, { visiblePoints: () => true });
+  const record = planeRecord();
+  frames.refreshProjectionImage(record, true);
+  assert.equal(record.projection.frameRequest.signal, signals[0]);
+  await settle();
+  assert.equal(record.projection.frameRequest, null);
 });

@@ -529,6 +529,8 @@ export function createProjection({
       runtime.image.onerror = null;
       runtime.image.src = '';
     }
+    runtime.frameRequest?.abort();
+    runtime.frameRequest = null;
     if (runtime.frameObjectUrl) {
       URL.revokeObjectURL(runtime.frameObjectUrl);
       runtime.frameObjectUrl = null;

@@ -28,6 +28,23 @@ export function frameBytesKey(bytes) {
 }
 
 /**
+ * Whether a frame URL is on the page's own origin. A path is; outside a page
+ * (no `location`) only a path is.
+ * @param {string} url
+ * @returns {boolean}
+ */
+function sameOrigin(url) {
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  const here = globalThis.location?.href;
+  if (!here) return false;
+  try {
+    return new URL(url, here).origin === new URL(here).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Contain-fits a source frame into the projection canvas: scaled to the
  * largest size that fits, centered, with the margins left for the matte fill.
  * Falls back to the full canvas when either dimension is missing or zero.
@@ -325,24 +342,37 @@ export function createFrames({ state: layerState, services, parts, source }) {
    * whether or not the camera published a new picture, and most answers are
    * the same picture: decoding each one again cost a 1080p image decode for
    * nothing.
+   * A frame from another origin loads as before, straight into the image: it
+   * may be served without CORS, which an image accepts and a fetch does not.
    * @param {Object} runtime - Projection runtime holding the `.image`.
    * @param {string} url - The frame request.
    */
   async function loadProjectionImage(runtime, url) {
     const image = runtime.image;
+    if (!sameOrigin(url)) {
+      runtime.imageReady = false;
+      runtime.frameBytesKey = null;
+      image.src = url;
+      return;
+    }
+    // Closing the plane cancels the request, as clearing the image's src did.
+    const request = new AbortController();
+    runtime.frameRequest = request;
     let bytes;
     let type;
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: request.signal });
       if (!response.ok) throw new Error(`frame ${response.status}`);
       type = response.headers.get('content-type');
       bytes = new Uint8Array(await response.arrayBuffer());
     } catch {
+      if (runtime.frameRequest === request) runtime.frameRequest = null;
       if (runtime.image !== image || runtime.disposed) return;
       runtime.imageLoading = false;
       runtime.imageReady = false;
       return;
     }
+    if (runtime.frameRequest === request) runtime.frameRequest = null;
     if (runtime.image !== image || runtime.disposed) return;
     const key = frameBytesKey(bytes);
     if (runtime.imageReady && key === runtime.frameBytesKey) {
@@ -436,10 +466,10 @@ export function createFrames({ state: layerState, services, parts, source }) {
         // camera republished once in 5 minutes, an Austin one not at all.
         // Identical bytes are never decoded (`loadProjectionImage`); a
         // re-encoded identical picture still is, and is caught here by its
-        // pixels. Redrawing regardless bumped canvasStamp, which forced a buffer swap
-        // and a fresh 1920x1080 texture upload; the plane renders its white
-        // base color (white, alpha .95) for the frame or
-        // two Cesium needs to rebind, which shows as a periodic white flash.
+        // pixels. Redrawing regardless bumped canvasStamp, which forced a
+        // buffer swap and a fresh 1920x1080 texture upload; the plane renders
+        // its white base color (white, alpha .95) for the frame or two Cesium
+        // needs to rebind, which shows as a periodic white flash.
         const fit = fitToProjection(
           runtime.image.naturalWidth,
           runtime.image.naturalHeight,
