@@ -1,3 +1,5 @@
+import { parseRetryAfterMs } from './retryAfter.js';
+
 /** A permanent session capability miss; clients must not schedule background retries. */
 export function isUnavailableCapability(value) {
   return (
@@ -9,13 +11,15 @@ export function isUnavailableCapability(value) {
 
 /** Preserve the server's explicit capability and cooldown fields without upstream text. */
 export function sourceResponseError(body, response, message) {
-  const seconds = Number(response?.headers?.get('retry-after'));
+  const headerMs = parseRetryAfterMs(response?.headers?.get?.('retry-after'));
+  const bodyMs = Number(body?.retryAfterMs);
   return Object.assign(new Error(message), {
+    ...(Number.isFinite(response?.status) ? { status: response.status } : {}),
     code: body?.code,
     retryable: body?.retryable !== false,
     retryAfterMs: Math.max(
-      Number(body?.retryAfterMs) || 0,
-      Number.isFinite(seconds) ? seconds * 1000 : 0,
+      Number.isFinite(bodyMs) && bodyMs > 0 ? bodyMs : 0,
+      headerMs,
     ),
   });
 }
