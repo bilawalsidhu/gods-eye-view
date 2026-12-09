@@ -996,6 +996,33 @@ test('the pass list gives the page a turn between satellites that have no pass, 
   assert.ok(yields >= 2 * count, `${yields} turns for ${count} satellites`);
 });
 
+test('more passes under way than the list holds: it keeps the ones that rose first, whatever the catalog order', async () => {
+  // 26 copies of the ISS's orbit about 2 s apart, all up at its peak; each
+  // later copy in the catalog is further along, so rose earlier.
+  let text = '';
+  for (let i = 0; i < 26; i += 1)
+    text += elementSet(`UPSAT ${i}`, 92000 + i, {
+      anomaly: 325.0288 + i * 0.15,
+    });
+  const at = firstIssPass().maxElevMs;
+  const { data } = await passOf(
+    {
+      satellites: {
+        async readGroup() {
+          return { ok: true, status: 200, text };
+        },
+      },
+      clock: { now: () => at },
+    },
+    { satellite: 'UPSAT', group: 'resource' },
+  );
+  assert.equal(data.passes.length, 24);
+  assert.ok(data.passes.every((pass) => pass.up_now));
+  const names = data.passes.map((pass) => pass.satellite);
+  assert.equal(names[0], 'UPSAT 25');
+  assert.ok(!names.includes('UPSAT 0') && !names.includes('UPSAT 1'));
+});
+
 test('several satellites: the 24 soonest passes across them, each named, under way included', async () => {
   const sets = [elementSet('TESTSAT 0', 90000)];
   for (let i = 1; i <= 30; i += 1)

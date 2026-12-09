@@ -390,8 +390,42 @@ async function passList(candidates, options, signal) {
     await yieldToPage();
     started = Date.now();
   };
+  const keep = (item) => {
+    const at = kept.findIndex((other) => other.pass.riseMs > item.pass.riseMs);
+    kept.splice(at < 0 ? kept.length : at, 0, item);
+    if (kept.length > PASS_LIST_MAX + 1) kept.pop();
+  };
+  const upAtStart = (satrec) =>
+    (lookAnglesAt(satrec, fromMs, latDeg, lonDeg)?.elevDeg ?? -90) >=
+    minElevDeg;
   for (const entry of candidates) {
+    if (signal?.aborted) throw signal.reason;
     let startMs = fromMs;
+    // Up at the start: where it rose decides whether it makes the list, and
+    // its pass is searched once, from there. Visible-only takes the path
+    // below, where the rest of the pass has to be visible.
+    if (!options.requireVisible && upAtStart(entry.satrec)) {
+      const rise = riseOf(entry.satrec, latDeg, lonDeg, fromMs, minElevDeg);
+      if (rise.riseMs >= cutoff()) {
+        await breathe();
+        continue;
+      }
+      const pass = search(
+        entry.satrec,
+        rise.before ? fromMs : rise.riseMs - 1000,
+        endMs,
+      );
+      if (pass && pass.riseMs <= fromMs) {
+        keep({
+          entry,
+          pass,
+          upNow: true,
+          before: rise.before,
+          after: pass.setMs >= endMs - 1000,
+        });
+        startMs = pass.setMs + 1000;
+      }
+    }
     for (;;) {
       if (signal?.aborted) throw signal.reason;
       const untilMs = Math.min(endMs, cutoff());
@@ -414,16 +448,13 @@ async function passList(candidates, options, signal) {
         // Under way, the pass followed is the one up now, not a later one.
         if (followed && (!upNow || followed.riseMs <= fromMs)) pass = followed;
       }
-      const item = {
+      keep({
         entry,
         pass,
         upNow,
         before,
         after: pass.setMs >= endMs - 1000,
-      };
-      const at = kept.findIndex((other) => other.pass.riseMs > pass.riseMs);
-      kept.splice(at < 0 ? kept.length : at, 0, item);
-      if (kept.length > PASS_LIST_MAX + 1) kept.pop();
+      });
       startMs = pass.setMs + 1000;
       await breathe();
     }
