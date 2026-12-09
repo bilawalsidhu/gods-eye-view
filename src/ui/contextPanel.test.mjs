@@ -246,7 +246,7 @@ function fixture(
   document.body.replaceChildren();
   const host = document.body.appendChild(document.createElement('div'));
   if (finderControls) t.after(useLayerFinderStore(pinia).attachControls());
-  const app = createApp(ContextView).use(pinia);
+  let app = createApp(ContextView).use(pinia);
   const cards = useEntityCardStore(pinia);
   const chrome = usePanelChromeStore(pinia);
   const radius = contextRadiusKm.value;
@@ -272,6 +272,13 @@ function fixture(
     closeContextSearch();
     contextSearchText.value = '';
     globalThis.fetch = realFetch;
+    // node:test keeps every test's after hook, and this hook closes over the
+    // app; pinia keeps it in `_a` and its devtools plugin keeps it in
+    // __VUE_DEVTOOLS_PLUGINS__. Without these releases each unmounted app's
+    // component and DOM tree stays alive until the whole run ends.
+    app = null;
+    pinia._a = null;
+    globalThis.__VUE_DEVTOOLS_PLUGINS__.length = 0;
   });
   app.mount(host);
   mounted = true;
@@ -14844,7 +14851,7 @@ test('the card store hears layer changes from a data manager that arrives after 
   let manager = null;
   cards.connect({ dataManager: () => manager });
   const host = document.body.appendChild(document.createElement('div'));
-  const app = createApp({
+  let app = createApp({
     setup() {
       const { ui } = useRadioLayer();
       return () =>
@@ -14854,6 +14861,11 @@ test('the card store hears layer changes from a data manager that arrives after 
   app.mount(host);
   t.after(() => {
     app.unmount();
+    // The hook is kept for the whole run, and it closes over the app; pinia
+    // holds it in `_a` and its devtools plugin in __VUE_DEVTOOLS_PLUGINS__.
+    app = null;
+    pinia._a = null;
+    globalThis.__VUE_DEVTOOLS_PLUGINS__.length = 0;
     host.remove();
     cards.connect(null);
   });
