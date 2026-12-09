@@ -328,6 +328,7 @@ export async function prepareRoadSurfaces(
     maxSliceMs: 0,
   };
   let sliceStart = performance.now();
+  let sliceSamples = 0;
   // What the view holds can only change between slices (no frame draws
   // within one), so each slice reads it once.
   let rendered, settled, globe;
@@ -388,6 +389,7 @@ export async function prepareRoadSurfaces(
         if (!globe && !validHeight(sampled) && heights.supported().surface) {
           const sampleStart = performance.now();
           metrics.sampleCount++;
+          sliceSamples++;
           // A miss is the local mesh still missing. Draw sets, the dots
           // among them, are seen through.
           sampled = heights.now(location);
@@ -418,13 +420,16 @@ export async function prepareRoadSurfaces(
       }
       stationHeights[i] = height;
       const elapsed = performance.now() - sliceStart;
-      if (elapsed >= frameBudgetMs) {
+      // Yield immediately after a synchronous 3D-tile `sampleHeight` mini-render
+      // so interactive camera drag/zoom never chains multiple pick passes in one frame.
+      if (elapsed >= frameBudgetMs || sliceSamples >= 1) {
         metrics.maxSliceMs = Math.max(metrics.maxSliceMs, elapsed);
         // Before the first local mesh exists, give its tile/worker tasks the
         // normal queue priority instead of repeatedly probing an empty scene.
         await nextSlice();
         readView();
         sliceStart = performance.now();
+        sliceSamples = 0;
       }
     }
     let station = 1;

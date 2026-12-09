@@ -194,7 +194,11 @@ test('lifecycle initializes GPU icon set with pickable:false when renderer suppo
   });
   const state = createState({ source: {} });
   const parts = {
-    style: { refreshBucketColors() {}, setStylePreset() {}, setQualityTier() {} },
+    style: {
+      refreshBucketColors() {},
+      setStylePreset() {},
+      setQualityTier() {},
+    },
     animation: { syncRenderDemand() {}, clearDots() {} },
     ingestion: { cancelActiveFetch() {} },
     rendering: { removeHeatLines() {} },
