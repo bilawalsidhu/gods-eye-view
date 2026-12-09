@@ -18,6 +18,7 @@ import UiSelect from '../../kit/UiSelect.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
+import AreaPage from './AreaPage.vue';
 import DrawSettings from './DrawSettings.vue';
 
 /** Rows on a page of a group. */
@@ -37,6 +38,17 @@ const model = computed(() =>
     query: query.value,
     sort: sort.value,
   }),
+);
+// An open area that is removed (its shape, or its file) gives the list back.
+watch(
+  () => [draw.value?.marks, geoImport.value?.files],
+  () => {
+    if (!openId.value) return;
+    const ids = new Set((draw.value?.marks ?? []).map((mark) => `drawn:${mark.id}`));
+    for (const file of geoImport.value?.files ?? []) for (const feature of file.features ?? []) ids.add(feature.id);
+    areas.reconcile(ids);
+  },
+  { immediate: true },
 );
 const drawing = computed(() => draw.value?.active === true);
 const empty = computed(() => model.value.total === 0);
@@ -142,7 +154,8 @@ function pick() {
 
 <template>
   <section class="areas-panel" :aria-label="t('Areas')">
-    <div v-if="!openId" class="areas-panel__list">
+    <AreaPage v-if="openId" :key="openId" :area-id="openId" />
+    <div v-else class="areas-panel__list">
       <div class="areas-panel__head">
         <UiSearchField v-model="query" class="areas-panel__search" :label="t('Search areas')" :placeholder="t('Search areas')" autocomplete="off" spellcheck="false" :clear-label="t('Clear search')" />
         <UiButton class="areas-panel__icon-button" data-areas-action="new" :label="t('New area')" :disabled="!draw" @click="newArea"><UiIcon name="add" :size="null" /></UiButton>

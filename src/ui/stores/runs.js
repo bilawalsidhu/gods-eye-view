@@ -285,6 +285,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
       : [];
   }
 
+  /** The workflows that can run on `scope` (an imported area's, Areas). */
+  function workflowsForScope(scope) {
+    return scope ? workflows.value.filter((def) => scopeFits(def, scope)) : [];
+  }
+
   /**
    * Start a run and show it in Context.
    * @returns {{run?: object, error?: Error}} The run, or why it could not
@@ -478,6 +483,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     openSetup,
     closeSetup,
     workflowsForMark,
+    workflowsForScope,
     /** Open a workflow's Setup, or close it when it is the one showing. */
     toggleSetup: (workflowId) =>
       setupWorkflowId.value === workflowId && shown.value

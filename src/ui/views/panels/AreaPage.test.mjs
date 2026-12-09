@@ -1,0 +1,231 @@
+// src/ui/views/panels/AreaPage.test.mjs — one area's page in Context ▸
+// Areas: back to the list, Run a workflow on an imported feature, Copy as
+// GeoJSON (and why not, across the date line), and the runs made on it.
+import '../../../testSupport/registerDom.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp, h, nextTick } from 'vue';
+import { createPinia } from 'pinia';
+import { composeCatalog, defineTool } from '../../../tools/catalog.js';
+import { createWorkflowRegistry } from '../../../workflows/registry.js';
+import { createRuns } from '../../../workflows/runs.js';
+import { importedScopeOf } from '../../areaList.js';
+import { useAreasStore } from '../../stores/areas.js';
+import { useDisplayStore } from '../../stores/display.js';
+import { useRunsStore } from '../../stores/runs.js';
+import AreaPage from './AreaPage.vue';
+
+const settle = async () => {
+  for (let i = 0; i < 3; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+    await nextTick();
+  }
+};
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+const SQUARE = {
+  type: 'Polygon',
+  coordinates: [
+    [
+      [4, 51],
+      [4.1, 51],
+      [4.1, 51.1],
+      [4, 51.1],
+      [4, 51],
+    ],
+  ],
+};
+const PORT = {
+  id: 'import:i1:0',
+  index: 0,
+  kind: 'polygon',
+  geometry: SQUARE,
+  source: { importId: 'i1', name: 'ports.geojson' },
+  properties: { name: 'Port' },
+};
+const FILE = {
+  id: 'i1',
+  name: 'ports.geojson',
+  color: '#39d0ff',
+  visible: true,
+  count: 2,
+  features: [
+    PORT,
+    { ...PORT, id: 'import:i1:1', index: 1, properties: { name: 'Dock' } },
+  ],
+};
+const MARK = {
+  id: 'anno-1',
+  kind: 'area',
+  title: 'Seam',
+  name: 'Seam',
+  color: 'amber',
+  hidden: false,
+  summary: { areaM2: 5000, centre: { lat: 0, lon: 180 } },
+  labels: {},
+  actions: [],
+};
+
+function mount(t, areaId) {
+  document.body.replaceChildren();
+  const registry = createWorkflowRegistry();
+  const things = defineTool({
+    name: 'find_things',
+    title: 'Find things',
+    description: 'Finds things.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+    run: async () => ({ summary: 'Found 3 things', data: { evidence: [] } }),
+  });
+  registry.register({
+    workflowId: 'things',
+    tool: 'find_things',
+    title: 'Things',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi'], geometry: ['polygon'] },
+  });
+  registry.register({
+    workflowId: 'along_a_line',
+    tool: 'find_things',
+    title: 'Along a line',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi'], geometry: ['line'] },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [things] }),
+    artifacts: { set() {}, show: () => 0, hide() {}, shown: () => false, clear() {} },
+  });
+  const pinia = createPinia();
+  const display = useDisplayStore(pinia);
+  const calls = [];
+  display.connect(
+    new Proxy(
+      {},
+      {
+        get:
+          (_, name) =>
+          (...args) =>
+            calls.push([name, ...args]),
+      },
+    ),
+  );
+  display.publishDraw({ active: false, marks: [MARK] });
+  display.publishGeoImport({ rows: [], hint: '', files: [FILE] });
+  const store = useRunsStore(pinia);
+  // The drawn shape across the date line has no run place.
+  store.connect({ runs, registry, scopes: () => [] });
+  const areas = useAreasStore(pinia);
+  areas.openArea(areaId);
+  const app = createApp({ render: () => h(AreaPage, { areaId }) });
+  app
+    .use(pinia)
+    .mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => {
+    store.connect(null);
+    app.unmount();
+  });
+  return { store, areas, calls };
+}
+
+test("an imported feature's Run opens Setup on it", async (t) => {
+  const { store } = mount(t, 'import:i1:0');
+  await settle();
+  const opened = [];
+  store.$onAction(({ name, args }) => {
+    if (name === 'openSetup') opened.push(args);
+  });
+  assert.deepEqual(
+    $$('[data-area-workflow]').map((b) => b.dataset.areaWorkflow),
+    ['things'],
+    'only the workflows that run on a polygon',
+  );
+  $('[data-area-workflow="things"]').click();
+  assert.equal(opened.length, 1);
+  const [workflowId, { place }] = opened[0];
+  assert.equal(workflowId, 'things');
+  assert.equal(place.label, 'Port');
+  assert.equal(place.scope.kind, 'aoi');
+  assert.equal(place.scope.areaId, 'import:i1:0');
+  assert.deepEqual(place.scope.outline, SQUARE);
+  assert.match(place.detail, /km²$/);
+});
+
+test('the head names the file and where the feature stands in it', async (t) => {
+  mount(t, 'import:i1:1');
+  await settle();
+  assert.equal($('[data-area-title]').textContent.trim(), 'Dock');
+  assert.match(
+    $('[data-area-subtitle]').textContent.trim(),
+    /^ports\.geojson · feature 2 of 2 · polygon · \d/,
+  );
+});
+
+test('Copy writes the GeoJSON Feature', async (t) => {
+  mount(t, 'import:i1:0');
+  await settle();
+  const written = [];
+  const clipboard = { writeText: async (text) => written.push(text) };
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    value: clipboard,
+    configurable: true,
+  });
+  t.after(() => delete globalThis.navigator.clipboard);
+  $('[data-area-action="copy"]').click();
+  await settle();
+  assert.deepEqual(JSON.parse(written[0]), {
+    type: 'Feature',
+    properties: { name: 'Port' },
+    geometry: SQUARE,
+  });
+  assert.equal($('[data-area-copied]').textContent.trim(), 'Copied');
+});
+
+test('Copy explains a date-line shape', async (t) => {
+  mount(t, 'drawn:anno-1');
+  await settle();
+  const copy = $('[data-area-action="copy"]');
+  assert.equal(copy.disabled, true);
+  assert.equal(
+    $('[data-area-copy-note]').textContent.trim(),
+    'This shape crosses the date line',
+  );
+});
+
+test("Runs here lists the area's runs and opens one", async (t) => {
+  const { store } = mount(t, 'import:i1:0');
+  const { run } = store.start({
+    workflowId: 'things',
+    scope: importedScopeOf(PORT),
+  });
+  store.start({
+    workflowId: 'things',
+    scope: importedScopeOf(FILE.features[1]),
+  });
+  await settle();
+  assert.equal(
+    $('[data-area-runs-head]').textContent.trim(),
+    'Runs here · 1',
+  );
+  const rows = $$('[data-area-run]');
+  assert.deepEqual(
+    rows.map((r) => r.dataset.areaRun),
+    [run.runId],
+  );
+  const opened = [];
+  store.$onAction(({ name, args }) => {
+    if (name === 'openRun') opened.push(args[0]);
+  });
+  rows[0].click();
+  assert.deepEqual(opened, [run.runId]);
+});
+
+test('Back returns to the list, and Zoom flies to the feature', async (t) => {
+  const { areas, calls } = mount(t, 'import:i1:0');
+  await settle();
+  $('[data-area-action="zoom"]').click();
+  assert.deepEqual(calls.at(-1), ['flyToGeoImportFeature', 'i1', 0]);
+  $('[data-area-back]').click();
+  assert.equal(areas.openId, null);
+  assert.equal(areas.shown, true);
+});

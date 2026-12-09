@@ -51,6 +51,10 @@ const mark = (id, title = id) => ({
   color: 'amber',
   hidden: false,
   summary: { areaM2: 2000, centre: { lat: 1, lon: 2 } },
+  // As Draw publishes a row (drawMarks.js presentDrawMarks).
+  name: title,
+  labels: {},
+  actions: [],
 });
 const feature = (importId, index) => ({
   id: `import:${importId}:${index}`,
@@ -206,4 +210,19 @@ test('a file group hides, zooms to and takes off its file', async (t) => {
     ['flyToGeoImport', 'import-1'],
     ['removeGeoImport', 'import-1'],
   ]);
+});
+
+test('an open area shows its page; when it goes, the list comes back', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1', 'Yard')] });
+  await settle();
+  $('[data-area-id="drawn:anno-1"]').click();
+  await settle();
+  assert.equal($('[data-area-page]').dataset.areaPage, 'drawn:anno-1');
+  assert.equal($('[data-areas-action="new"]'), null, 'the list makes way');
+  display.publishDraw({ active: false, marks: [] });
+  await settle();
+  assert.equal(areas.openId, null);
+  assert.equal($('[data-area-page]'), null);
+  assert.ok($('[data-areas-empty]'));
 });

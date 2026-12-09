@@ -86,6 +86,16 @@ function featureSize(feature) {
   return size;
 }
 
+/** An area's size as its row shows it (`area` from `areaById`), or null. */
+export function areaSizeText(area) {
+  if (area?.source === 'import') return featureSize(area.feature).text;
+  const mark = area?.mark;
+  const summary = mark?.summary ?? {};
+  if (mark?.kind === 'area') return formatAreaText(summary.areaM2);
+  if (mark?.kind === 'line') return formatDistanceText(summary.lengthM);
+  return pointText(summary.centre?.lon, summary.centre?.lat);
+}
+
 /**
  * The runs made on an area, newest first. A run's scope names its area
  * (`areaId`), or, for a drawn shape, its mark (`markId`).

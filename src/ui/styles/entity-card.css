@@ -1763,6 +1763,51 @@ body.mobile-shell :is(.areas-group__fold, .areas-row) {
   min-height: 44px;
 }
 
+/* An area's page (AreaPage.vue): Back, the title as a card's, what it is,
+   Zoom and Copy GeoJSON, its workflows, and the runs made on it. */
+.area-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.area-page__back {
+  align-self: flex-start;
+}
+.area-page__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02rem;
+  line-height: 1.2;
+}
+.area-page__subtitle,
+.area-page__note {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+  font-size: 0.7rem;
+}
+.area-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.area-page__run-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-page__run {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: start;
+}
+
 /* Context's Runs (RunDetail.vue): one run's title, place and state, its
    actions, then its notes and what it found, each with Fly to and Open.
    Text at Context's sizes: the title as a card's (entity-card__title), the
