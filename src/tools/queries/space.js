@@ -625,7 +625,7 @@ export const nextSatellitePass = defineTool({
     const passes = list.found.map(({ entry, pass, upNow, before, after }) =>
       passRow(entry, pass, point, { upNow, before, after }),
     );
-    const window = {
+    const span = {
       from: isoTime(fromMs),
       to: isoTime(fromMs + hours * 3_600_000),
     };
@@ -645,7 +645,7 @@ export const nextSatellitePass = defineTool({
           pass: null,
           passes,
           capped: list.capped,
-          window,
+          window: span,
         },
       };
     const { entry: satellite, pass } = found;
@@ -675,7 +675,7 @@ export const nextSatellitePass = defineTool({
         },
         passes,
         capped: list.capped,
-        window,
+        window: span,
       },
     };
   },
