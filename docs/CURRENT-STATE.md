@@ -948,7 +948,9 @@ each opening its run. A click on an imported feature on the map opens its
 page; the open area is outlined and filled in cyan
 (`src/ui/areaHighlight.js`, points excepted). A finished drawn area or line
 opens its page too; removing the shape or its file returns to the list.
-Inspect no longer lists drawn shapes.
+Inspect no longer lists drawn shapes, and a drawn shape's card has no Pin:
+its Areas button opens the shape's page instead, so a drawn shape lives in
+Areas and Pinned keeps the things the map shows (vessels, places, cameras).
 
 What's inside opens the shape's own card in Context ▸ Inspect
 (`src/ui/drawnShapeCards.js`; a place card of kind `drawn` at the shape's

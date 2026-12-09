@@ -14,6 +14,7 @@ import { useEntityCardStore } from './stores/entityCard.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useDisplayStore } from './stores/display.js';
 import { usePinnedStore } from './stores/pinned.js';
+import { useAreasStore } from './stores/areas.js';
 import { _setAirportsFetchForTest } from '../data/airports.js';
 import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
 import {
@@ -317,6 +318,41 @@ test('a drawn shape’s card holds its own controls, and its Fly to frames the w
     $('.drawn-shape-controls [data-control="name"]').placeholder,
     'Pin',
   );
+});
+
+test('a drawn shape is not pinned: it lives in Areas, and its card opens it there', async (t) => {
+  useAirports(t, []);
+  const { $, cards, pinia } = fixture(t);
+  const display = useDisplayStore(pinia);
+  display.connect(new Proxy({}, { get: () => () => undefined }));
+  const marks = presentDrawMarks([
+    {
+      id: 'a1',
+      type: 'area',
+      manual: true,
+      name: 'Yard',
+      ring: [
+        [30, 50],
+        [30.02, 50],
+        [30.02, 50.01],
+      ],
+      color: 'primary',
+    },
+  ]);
+  display.publishDraw({ active: false, marks });
+  cards.select(drawnPlaceIdentity(marks[0]), { explicit: true });
+  await settle();
+  assert.equal(
+    Boolean($('#entity-card .entity-card__action--pin')),
+    false,
+    'no Pin',
+  );
+  const open = $('#entity-card [data-entity-action="areas"]');
+  assert.equal(Boolean(open), true, 'Areas instead');
+  assert.equal(open.getAttribute('title'), 'Open Yard');
+  open.click();
+  await settle();
+  assert.equal(useAreasStore(pinia).openId, 'drawn:a1');
 });
 
 test('a place card uses the same Oslo civil date across UTC midnight', async (t) => {
