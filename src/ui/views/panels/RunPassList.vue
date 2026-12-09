@@ -89,10 +89,6 @@ const scale = computed(() => {
 });
 const days = computed(() => passDays(entries.value));
 const several = computed(() => new Set(entries.value.map(({ item }) => runText(item.label))).size > 1);
-const rowTime = (item) =>
-  several.value
-    ? t('{time} · {name}', { time: passClock(item.window.from), name: runText(item.label) })
-    : passClock(item.window.from);
 const peakText = (item) => t('{n}°', { n: formatNumber(Math.round(item.pass.maxDeg)) });
 
 // A row's click puts its pass in the card and shows its path; a path that
@@ -159,13 +155,14 @@ function pick(index) {
                 @click="pick(index)"
               >
                 <EntityMark class="nearby-lists__mark" layer="satellites" icon="satellite_alt" :size="16" />
-                <span class="nearby-lists__name run-passes__time" dir="auto">{{ rowTime(item) }}</span>
+                <span class="nearby-lists__name run-passes__time" dir="auto">{{ passClock(item.window.from) }}</span>
                 <span class="nearby-lists__meta">{{ peakText(item) }}</span>
                 <span
                   class="nearby-lists__estimate run-passes__left"
                   :class="{ 'run-passes__left--now': isUp(item), 'run-passes__left--past': isOver(item) }"
                   >{{ countdownText(now, ...span(item), { lead: false }) }}</span
                 >
+                <span v-if="several" class="run-passes__satellite" dir="auto">{{ runText(item.label) }}</span>
               </UiButton>
             </li>
           </ul>

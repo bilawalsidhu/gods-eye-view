@@ -5055,7 +5055,6 @@
     "other": "Nächste {hours} Stunden · {count} Überflüge"
   },
   "+{n} h": "+{n} Std.",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "Überflüge",
   "All passes in this window are over": "Alle Überflüge in diesem Zeitfenster sind vorbei",
   "Passes of {count} matching satellites, soonest first.": {

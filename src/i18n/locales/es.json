@@ -5168,7 +5168,6 @@
     "other": "Próximas {hours} horas · {count} pasos"
   },
   "+{n} h": "+{n} h",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "Pasos",
   "All passes in this window are over": "Todos los pasos de esta ventana han terminado",
   "Passes of {count} matching satellites, soonest first.": {

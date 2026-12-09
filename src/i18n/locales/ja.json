@@ -4942,7 +4942,6 @@
     "other": "今後{hours}時間 · 通過{count}回"
   },
   "+{n} h": "+{n}時間",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "通過一覧",
   "All passes in this window are over": "この期間の通過はすべて終わりました",
   "Passes of {count} matching satellites, soonest first.": {

@@ -4942,7 +4942,6 @@
     "other": "未来 {hours} 小时 · {count} 次过境"
   },
   "+{n} h": "+{n} 小时",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "过境列表",
   "All passes in this window are over": "此时段内的过境均已结束",
   "Passes of {count} matching satellites, soonest first.": {

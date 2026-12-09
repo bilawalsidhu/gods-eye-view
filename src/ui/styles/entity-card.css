@@ -2151,6 +2151,18 @@
   text-overflow: ellipsis;
 }
 
+/* Several satellites: each row names its satellite on a line of its own, from
+   the time's column to the row's end, so the columns keep their places. */
+.run-passes .run-passes__satellite {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  margin-top: -0.1rem;
+  color: rgba(199, 214, 222, 0.55);
+  white-space: nowrap;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+
 .run-passes__row .nearby-lists__meta,
 .run-passes__row .nearby-lists__estimate {
   text-align: end;

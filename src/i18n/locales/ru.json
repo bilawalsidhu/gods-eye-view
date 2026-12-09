@@ -5281,7 +5281,6 @@
     "other": "Ближайшие {hours} ч · {count} пролёта"
   },
   "+{n} h": "+{n} ч",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "Пролёты",
   "All passes in this window are over": "Все пролёты в этом окне уже прошли",
   "Passes of {count} matching satellites, soonest first.": {
