@@ -156,7 +156,8 @@ Status: Open (limits)
   <place>".
 - `/api/news/*` refuses cross-site browser requests and requests carrying
   reverse-proxy forwarding headers, like the other key-spending routes
-  (SECURITY.md): behind a reverse proxy the News layer reads unavailable.
+  (SECURITY.md): behind a reverse proxy the News layer reads unavailable unless the
+  proxy's address is listed in `GEV_TRUSTED_PROXY_IPS`.
 
 ---
 

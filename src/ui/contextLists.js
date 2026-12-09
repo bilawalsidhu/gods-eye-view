@@ -1,6 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { msg } from '../i18n/index.js';
 import { LOCAL_ONLY_LAYER_METADATA } from '../data/localOnlyLayers.js';
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
 
 // News reports presence in Context’s Lists tab. Weather and Imagery appear in Inspect.
 
@@ -68,6 +69,26 @@ export function waitForImageryInInspect(timeoutMs) {
       resolve(shown);
     }
   });
+}
+
+/**
+ * Inspect over any open card, scrolled to Recent Imagery's days, once the
+ * readout is there: as after a pass's Image in Context ▸ Runs, which turns
+ * the layer on a frame or more before its readout shows.
+ * @param {{timeoutMs?: number, target?: EventTarget}} [options]
+ * @returns {Promise<boolean>} False when the readout did not show in time.
+ */
+export async function showImageryInInspect({
+  timeoutMs = 3000,
+  target = globalThis,
+} = {}) {
+  if (!(await waitForImageryInInspect(timeoutMs))) return false;
+  target?.dispatchEvent?.(
+    new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+      detail: { inspect: true, overview: true, section: 'recent-imagery' },
+    }),
+  );
+  return true;
 }
 
 /**

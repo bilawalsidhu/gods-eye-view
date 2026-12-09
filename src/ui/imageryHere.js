@@ -1,8 +1,14 @@
 /**
  * "Recent imagery here" on the card of a site with an outline: Recent
  * Imagery's box over the whole site (see `boxFromOutline` in
- * src/layers/recentImagery/index.js), as if the person had drawn it.
+ * src/layers/recentImagery/index.js), as if the person had drawn it. Also a
+ * past satellite pass's picture, from Context ▸ Runs (showPassImagery).
  */
+import { ARCHIVE_SATELLITES } from '../data/archiveSatellites.js';
+import {
+  dequantizeBox,
+  tenMetreAllowed,
+} from '../layers/recentImagery/model.js';
 
 export const IMAGERY_LAYER = 'recent-imagery';
 
@@ -58,4 +64,73 @@ export async function showImageryHere(card, dataManager) {
   }
   if (accepted) await layer.flyToBox?.();
   return accepted;
+}
+
+/** The Detail settings under which each product lists (layerState.js). */
+const LISTED_UNDER = {
+  S2: ['auto', '10m', '30m', '250m', 's2+viirs'],
+  S30: ['auto', '30m', '250m', 'hls', 'hls+viirs'],
+  L30: ['auto', '30m', '250m', 'hls', 'hls+viirs'],
+  VIIRS: ['250m', 'viirs', 's2+viirs', 'hls+viirs'],
+};
+
+/**
+ * The product a satellite's day comes in over a box: Sentinel-2 at 10 m
+ * where the box allows it, else HLS at 30 m; Landsat by HLS; NOAA-21 as the
+ * daily overview.
+ */
+function productFor(family, box) {
+  if (family === 's2') return box && tenMetreAllowed(box) ? 'S2' : 'S30';
+  if (family === 'landsat') return 'L30';
+  if (family === 'viirs') return 'VIIRS';
+  return null;
+}
+
+/**
+ * A satellite's picture of a place on one day, from a past pass: the place's
+ * box chosen in Recent Imagery as the person's, the list filtered to that
+ * satellite with the day pinned in IMAGE mode (Detail widened where the
+ * product needs it), the layer turned on and the camera flown over the box.
+ * A day the archive does not hold yet leaves the pin unset; the list then
+ * shows that satellite's days.
+ * @param {{bounds: object} | {lat: number, lon: number}} place
+ * @param {{satellite: string, day: string}} pick An ARCHIVE_SATELLITES id
+ *   and a UTC day.
+ * @param {object} dataManager The layer manager.
+ * @returns {Promise<boolean>} Whether the layer took the box.
+ */
+export async function showPassImagery(place, pick, dataManager) {
+  const layer = dataManager?.layers?.get?.(IMAGERY_LAYER)?.module;
+  const family = ARCHIVE_SATELLITES[pick?.satellite]?.family;
+  if (
+    !family ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(String(pick.day)) ||
+    typeof layer?.setParams !== 'function'
+  )
+    return false;
+  const accepted = place?.bounds
+    ? layer.boxFromOutline?.(place.bounds)
+    : Number.isFinite(place?.lat) && Number.isFinite(place?.lon)
+      ? layer.boxFromPinAt?.(place.lon, place.lat)
+      : false;
+  if (!accepted) return false;
+  const params = layer.getParams?.() ?? {};
+  const product = productFor(family, dequantizeBox(params));
+  layer.setParams({
+    a: `${product}:${pick.day}`,
+    mode: 0,
+    satellite: pick.satellite,
+    ...(!LISTED_UNDER[product].includes(params.detail) && {
+      detail: product === 'VIIRS' ? '250m' : '30m',
+    }),
+  });
+  if (!dataManager.isEnabled?.(IMAGERY_LAYER)) {
+    try {
+      await dataManager.setEnabled(IMAGERY_LAYER, true, { origin: 'user' });
+    } catch (error) {
+      console.warn('[RecentImageryHere] turning the layer on failed:', error);
+    }
+  }
+  await layer.flyToBox?.();
+  return true;
 }

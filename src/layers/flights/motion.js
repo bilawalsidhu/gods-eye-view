@@ -636,18 +636,34 @@ export function createMotion({
    * so the follow-camera anti-jitter contract on the entity record's `displayPosition` is untouched.
    */
 
+  /**
+   * The rendering model record currently drawing the tracked aircraft (tracked
+   * model once rendered, or the fleet model still drawing while the tracked
+   * model is absent or loading), or null when the billboard owns the visual.
+   */
+  function _trackedVisualModel(icao24) {
+    if (!icao24) return null;
+    if (typeof parts.rendering._visualModelRecord === 'function')
+      return parts.rendering._visualModelRecord(icao24);
+    if (!parts.rendering._modelOwnsVisual(icao24)) return null;
+    if (flightState._trackedModel?.ready && flightState._trackedModel?.show)
+      return flightState._trackedModel;
+    const fleet = flightState._models?.get?.(icao24);
+    if (fleet?.ready && fleet?.show) return fleet;
+    return flightState._trackedModel?.matrix ? flightState._trackedModel : null;
+  }
+
   function _trackedVisualCached() {
-    if (
-      flightState._trackedIcao &&
-      parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    ) {
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (model?.matrix) {
       const spec = parts.rendering._modelSpec(
-        flightState.records.data.get(flightState._trackedIcao),
+        flightState.records.data.get(icao24),
       );
       return modelVisualAnchor(
-        flightState._trackedModel.matrix,
+        model.matrix,
         spec.visualCenterNative,
-        parts.rendering._modelDrawnScale(flightState._trackedModel, spec),
+        parts.rendering._modelDrawnScale(model, spec),
         flightState._trackedVisualPos,
       );
     }
@@ -664,13 +680,9 @@ export function createMotion({
    *  measured from, so the trail clip and the envelope agree on one frame. */
 
   function _trackedModelCenterWorld() {
-    if (
-      !flightState._trackedIcao ||
-      !flightState._trackedModel ||
-      !parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    )
-      return null;
-    const m = flightState._trackedModel.matrix;
+    const model = _trackedVisualModel(flightState._trackedIcao);
+    if (!model?.matrix) return null;
+    const m = model.matrix;
     const out = flightState._scratchTrailClip;
     out.x = m[12];
     out.y = m[13];
@@ -679,39 +691,32 @@ export function createMotion({
   }
 
   function _trackedModelEnvelopeM() {
-    if (
-      !flightState._trackedIcao ||
-      !flightState._trackedModel ||
-      !parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    )
-      return 0;
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (!model?.matrix) return 0;
     const spec = parts.rendering._modelSpec(
-      flightState.records.data.get(flightState._trackedIcao),
+      flightState.records.data.get(icao24),
     );
-    return (
-      spec.nativeRadiusM *
-      parts.rendering._modelDrawnScale(flightState._trackedModel, spec)
-    );
+    return spec.nativeRadiusM * parts.rendering._modelDrawnScale(model, spec);
   }
 
   /** Scratch 4x4 ENU heading frame for pre-model aft-belly trail anchoring. */
   const _trailAnchorFrame = new Float64Array(16);
 
   function _trackedTrailCached() {
-    if (
-      flightState._trackedIcao &&
-      parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    ) {
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (model?.matrix) {
       const spec = parts.rendering._modelSpec(
-        flightState.records.data.get(flightState._trackedIcao),
+        flightState.records.data.get(icao24),
       );
       // Through the model's OWN render chain (modelVisualAnchor's hand-rolled
       // half-correction put this offset on the lateral axis — see
       // modelAnchorWorld).
       return modelAnchorWorld(
-        flightState._trackedModel.matrix,
+        model.matrix,
         spec.trailAnchorNative,
-        parts.rendering._modelDrawnScale(flightState._trackedModel, spec),
+        parts.rendering._modelDrawnScale(model, spec),
         flightState._trackedTrailPos,
       );
     }

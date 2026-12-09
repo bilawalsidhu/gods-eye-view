@@ -78,6 +78,11 @@ export function createFlightState({ source, services }) {
 
   flightState._icons = null;
 
+  /** Ids of the simulated contacts (`isSimulated`) in the latest snapshot:
+   *  the layer's count leaves out those drawn. */
+
+  flightState._simulatedIds = new Set();
+
   /** Contacts whose latest poll put them on the ground. */
 
   flightState._grounded = new Set();
@@ -255,6 +260,8 @@ export function createFlightState({ source, services }) {
   flightState._scratchCockpitPos = { x: 0, y: 0, z: 0 };
 
   flightState._scratchNearbyPos = { x: 0, y: 0, z: 0 };
+
+  flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
 
   flightState._scratchDrRaw = { x: 0, y: 0, z: 0 };
 

@@ -326,7 +326,7 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
   satellites: Object.freeze({
     catalog: 'core',
     selectedSatTrackingId: null,
-    classes: 'sitpd',
+    classes: 'sintpd',
   }),
   cctv: Object.freeze({
     coverageMode: 'on',
@@ -345,6 +345,7 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     viirs: false,
     detail: 'auto',
     maxCloud: 'any',
+    satellite: 'any',
   }),
   'street-level': Object.freeze({
     mapillary: true,
@@ -636,13 +637,20 @@ function validFilter(filter, layers) {
     const fields = voiceLayer(id)?.query?.fields;
     const type = ['lat', 'lon'].includes(field)
       ? 'number'
-      : field === 'id'
+      : field === 'id' || (field === 'typeCode' && AIRCRAFT_LAYERS.includes(id))
         ? 'text'
         : fields && Object.hasOwn(fields, field)
           ? fields[field].type
           : null;
-    if (type === 'text')
-      return shortText(value) && ['eq', 'neq', 'contains'].includes(op);
+    if (type === 'text') {
+      const validVal =
+        shortText(value) ||
+        (Array.isArray(value) &&
+          value.length > 0 &&
+          value.length <= 16 &&
+          value.every(shortText));
+      return validVal && ['eq', 'neq', 'contains'].includes(op);
+    }
     if (type === 'flag')
       return typeof value === 'boolean' && ['eq', 'neq'].includes(op);
     return (
@@ -679,7 +687,7 @@ const SPOTLIGHT_CONSTRAINTS = Object.freeze({
     read: (value) =>
       Array.isArray(value) &&
       value.length > 0 &&
-      value.length <= 8 &&
+      value.length <= 16 &&
       value.every(callsignPrefix) &&
       new Set(value).size === value.length
         ? [...value]

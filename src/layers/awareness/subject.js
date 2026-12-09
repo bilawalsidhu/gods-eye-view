@@ -246,23 +246,47 @@ export function createSubject({ state: layerState, services, parts }) {
    * @returns {Ecef|null} A cloned live position when one is available.
    */
 
+  const drawnQuery = { drawnFor: null };
+  const drawnRefreshScratch = { x: 0, y: 0, z: 0 };
+
   function resolveSubjectPosition(
     subject,
     { allowCollectionMaterialization = true } = {},
   ) {
     if (!subject?.position) return null;
     if (subject.layerId === 'flights' || subject.layerId === 'military') {
+      const layer =
+        subject.layerId === 'flights' ? flightsLayer : militaryFlightsLayer;
+      drawnQuery.drawnFor = subject.id;
+      const drawn = layer?.getTrackedDrawnPosition?.(
+        drawnRefreshScratch,
+        drawnQuery,
+      );
+      if (drawn) {
+        const contactPresent = layer?.hasContact?.(subject.id);
+        return {
+          position: clone(drawn),
+          presence:
+            contactPresent === false
+              ? SUBJECT_PRESENCE.MISSING
+              : contactPresent === true
+                ? SUBJECT_PRESENCE.LIVE
+                : SUBJECT_PRESENCE.UNCHECKED,
+        };
+      }
       const followed = followedOf(layerState.viewer);
-      const trackedPosition = followed?.displayPosition?.();
+      const sameFollowed = String(followed?.key || '') === subjectKey(subject);
+      const trackedPosition =
+        (sameFollowed ? followed?.visualPosition?.() : null) ??
+        followed?.displayPosition?.();
       if (trackedPosition) {
         return {
           position: clone(trackedPosition),
           // Only the follow camera's own contact proves presence this way; a
           // different tracked entity says nothing about this subject.
-          presence:
-            String(followed?.key || '') === subjectKey(subject)
-              ? SUBJECT_PRESENCE.LIVE
-              : SUBJECT_PRESENCE.UNCHECKED,
+          presence: sameFollowed
+            ? SUBJECT_PRESENCE.LIVE
+            : SUBJECT_PRESENCE.UNCHECKED,
         };
       }
       // Cockpit already materializes its tracked position every rendered frame.
@@ -274,8 +298,6 @@ export function createSubject({ state: layerState, services, parts }) {
           presence: SUBJECT_PRESENCE.UNCHECKED,
         };
       }
-      const layer =
-        subject.layerId === 'flights' ? flightsLayer : militaryFlightsLayer;
       return collectionSubjectPosition(
         subject,
         layer.getAllPositions(1000),
@@ -301,6 +323,37 @@ export function createSubject({ state: layerState, services, parts }) {
       position: clone(subject.position),
       presence: SUBJECT_PRESENCE.LIVE,
     };
+  }
+
+  /**
+   * Read a moving aircraft subject's per-frame drawn ECEF position without
+   * scanning collections or running a second dead-reckoning pass.
+   * @param {{layerId?: string, id?: string}|null} subject Current subject.
+   * @param {{x: number, y: number, z: number}} [out] Optional scratch output.
+   * @returns {{x: number, y: number, z: number}|null} Drawn ECEF position, or
+   *   null when the subject is not an active aircraft or has no drawn cache.
+   */
+  function resolveDrawnAircraftPosition(subject, out) {
+    if (
+      !subject ||
+      (subject.layerId !== 'flights' && subject.layerId !== 'military')
+    )
+      return null;
+    const layer =
+      subject.layerId === 'flights' ? flightsLayer : militaryFlightsLayer;
+    drawnQuery.drawnFor = subject.id;
+    const drawn = layer?.getTrackedDrawnPosition?.(out, drawnQuery);
+    if (drawn) return drawn;
+    const followed = followedOf(layerState.viewer);
+    if (String(followed?.key || '') !== subjectKey(subject)) return null;
+    const tracked =
+      followed?.visualPosition?.() ?? followed?.displayPosition?.() ?? null;
+    if (!tracked) return null;
+    if (!out) return tracked;
+    out.x = tracked.x;
+    out.y = tracked.y;
+    out.z = tracked.z;
+    return out;
   }
 
   /**
@@ -567,6 +620,7 @@ export function createSubject({ state: layerState, services, parts }) {
     currentTrackedFlightSubject,
     subjectCohortFeedUnknown,
     selectSubject,
+    resolveDrawnAircraftPosition,
     resolveSubjectPhoto,
     refreshSelectedSubject,
     subjectFromContext,

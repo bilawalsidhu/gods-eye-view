@@ -1570,7 +1570,7 @@ test('Ask withholds a pinned wildlife location when its source or exact observat
   assert.equal(store.card.identity.id, sighting.stableId);
 });
 
-test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator pin and plate reader frames', async (t) => {
+test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator pin, plate reader and aircraft frames', async (t) => {
   const nowMs = Date.UTC(2026, 10, 24, 12);
   const [sighting] = normalizeInatObservations(
     [
@@ -1661,6 +1661,27 @@ test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator 
       radius: 1,
       range: 700,
       sampleHeightNow: () => 1500,
+    },
+    {
+      id: 'flights',
+      module: {
+        getAnalystRecords: () => [
+          {
+            id: 'HLJ631',
+            icao24: 'a00001',
+            callsign: 'HLJ631',
+            lat: 30.3,
+            lon: -97.7,
+            onGround: false,
+            altitudeM: null,
+            renderAltitudeM: 10_000,
+          },
+        ],
+      },
+      center: { lat: 30.3, lon: -97.7 },
+      height: 10_000,
+      radius: 1,
+      range: 30_000,
     },
   ]) {
     await t.test(name, (t) => {
@@ -3996,5 +4017,315 @@ test('exiting Orbital View after hopping satellites advances the Context card to
     setCollapsed.mock.callCount(),
     openCallsBefore,
     'reconciling the card must not open a closed panel',
+  );
+});
+
+test('passive share-link satellite adoption hydrates the 3D sensor cone while Context stays collapsed and hands off cleanly', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const { draw, unbind } = bindFakeDraw(viewer, {
+    frame: { on: () => () => {} },
+    camera: {
+      pose: () => ({ heading: 0, pitch: -1, roll: 0 }),
+      on: () => () => {},
+      followed: null,
+      follow() {},
+      release() {},
+      cancelFlight() {},
+    },
+  });
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  let satellitesEnabled = true;
+  const imagingSat = {
+    noradId: 40697,
+    id: '40697',
+    name: 'SENTINEL-2A',
+    lat: 30.2,
+    lon: -97.7,
+    latitude: 30.2,
+    longitude: -97.7,
+    altitudeM: 786_000,
+    altitudeKm: 786,
+    moving: true,
+    sensor: {
+      swathKm: 290,
+      imaging: {
+        id: 'msi',
+        kind: 'optical',
+        standardMode: 0,
+        modes: [{ swathKm: 290 }],
+        narrowestSwathKm: 290,
+        altitudeKm: 786,
+      },
+    },
+  };
+  const plainSat = {
+    noradId: 25544,
+    id: '25544',
+    name: 'ISS (ZARYA)',
+    lat: 20.0,
+    lon: -40.0,
+    latitude: 20.0,
+    longitude: -40.0,
+    altitudeM: 420_000,
+    altitudeKm: 420,
+    moving: true,
+    sensor: null,
+  };
+  const satList = [imagingSat, plainSat];
+  const satRow = {
+    id: 'satellites',
+    name: 'Satellites',
+    get enabled() {
+      return satellitesEnabled;
+    },
+    module: {
+      getAnalystRecords: () => satList,
+      describeSatellite: (id) =>
+        satList.find((s) => String(s.noradId) === String(id)) ?? null,
+    },
+  };
+  const dataManager = {
+    isEnabled: (id) => id === 'satellites' && satellitesEnabled,
+    layers: new Map([['satellites', satRow]]),
+    getAll: () => [satRow],
+  };
+
+  // Collapsed desktop Context rail button: must NOT be clicked by passive adoption.
+  const panel = document.createElement('div');
+  panel.id = 'global-context-panel';
+  panel.classList.add('collapsed');
+  const rail = document.createElement('button');
+  rail.className = 'panel-collapsed-rail';
+  let railClicks = 0;
+  rail.addEventListener('click', () => {
+    railClicks += 1;
+  });
+  panel.appendChild(rail);
+  document.body.appendChild(panel);
+
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  const store = useEntityCardStore(pinia);
+  const cockpit = useCockpitStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+    panel.remove();
+  });
+
+  // Cold share restore selects satellite passively (openPanel: false).
+  assert.equal(
+    store.select(
+      { layerId: 'satellites', id: '40697' },
+      { fly: false, follow: false, reveal: false, openPanel: false },
+    ),
+    true,
+  );
+  await nextTick();
+
+  assert.equal(railClicks, 0, 'collapsed desktop Context rail is not clicked');
+  const imagingWalls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    imagingWalls,
+    '3D sensor cone walls are hydrated for swath satellite while Context is collapsed',
+  );
+  const swathPositionsBefore = Array.from(imagingWalls.positions);
+  // Measure ground-footprint radius from the cone walls (vertices after the apex).
+  const footprintRadiusM = (positions) => {
+    let maxR = 0;
+    for (let i = 3; i < positions.length; i += 3) {
+      const r = Math.hypot(positions[i], positions[i + 1], positions[i + 2]);
+      if (r > maxR) maxR = r;
+    }
+    return maxR;
+  };
+  const imagingExtentM = footprintRadiusM(swathPositionsBefore);
+
+  // Opening Context (SpotConditions takes ownership with owned:true) keeps one
+  // identical volume with the exact same swath geometry.
+  store.setRadiusRing(
+    {
+      lat: imagingSat.lat,
+      lon: imagingSat.lon,
+      altitudeM: imagingSat.altitudeM,
+      onGround: false,
+      key: store.card.key,
+    },
+    145,
+    { owned: true },
+  );
+  assert.equal(draw.set('context-sensor-volume')?.items.size, 1);
+  assert.deepEqual(
+    Array.from(draw.set('context-sensor-volume').items.get('walls').positions),
+    swathPositionsBefore,
+    'ownership handoff preserves identical swath cone geometry',
+  );
+
+  // Collapsing Context hands ownership back without dropping or altering the cone.
+  store.setRadiusRing(undefined, undefined, { owned: false });
+  assert.deepEqual(
+    Array.from(draw.set('context-sensor-volume').items.get('walls').positions),
+    swathPositionsBefore,
+  );
+
+  // Non-swath satellite (ISS) hydrates a narrower fallback sensor cone while collapsed.
+  assert.equal(
+    store.select(
+      { layerId: 'satellites', id: '25544' },
+      { fly: false, follow: false, reveal: false, openPanel: false },
+    ),
+    true,
+  );
+  await nextTick();
+  assert.equal(
+    railClicks,
+    0,
+    'second passive select still keeps Context closed',
+  );
+  const fallbackWalls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    fallbackWalls,
+    '3D sensor cone walls are hydrated for non-swath satellite too',
+  );
+  const fallbackExtentM = footprintRadiusM(Array.from(fallbackWalls.positions));
+  assert.ok(
+    Math.abs(imagingExtentM - 145_000) < 15_000,
+    `swath cone extent (${imagingExtentM} m) matches 290 km swath half-width (145 km)`,
+  );
+  assert.ok(
+    Math.abs(fallbackExtentM - 250_000) < 15_000,
+    `fallback cone extent (${fallbackExtentM} m) matches default 250 km Context radius`,
+  );
+
+  // Entering Cockpit removes the 3D sensor cone.
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  assert.equal(
+    draw.set('context-sensor-volume')?.items.size ?? 0,
+    0,
+    'Cockpit clears the 3D sensor cone',
+  );
+
+  // Exiting Cockpit re-hydrates the cone while still collapsed.
+  cockpit.publishPresence({ active: false });
+  await nextTick();
+  assert.ok(draw.set('context-sensor-volume')?.items.get('walls'));
+
+  // Turning off the satellites layer removes the 3D sensor cone.
+  satellitesEnabled = false;
+  store.layerRevision += 1;
+  await nextTick();
+  assert.equal(
+    draw.set('context-sensor-volume')?.items.size ?? 0,
+    0,
+    'turning off Satellites clears the 3D sensor cone',
+  );
+});
+
+test('programmatic satellite tracking (trackById / claimSelection) passively adopts WORLDVIEW-3 and hydrates its 3D imaging sensor cone', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const { draw, unbind } = bindFakeDraw(viewer, {
+    frame: { on: () => () => {} },
+    camera: {
+      pose: () => ({ heading: 0, pitch: -1, roll: 0 }),
+      on: () => () => {},
+      followed: null,
+      follow() {},
+      release() {},
+      cancelFlight() {},
+    },
+  });
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const wv3 = {
+    noradId: 40115,
+    id: '40115',
+    name: 'WORLDVIEW-3 (WV-3)',
+    lat: 34.1,
+    lon: -118.2,
+    latitude: 34.1,
+    longitude: -118.2,
+    altitudeM: 622_000,
+    altitudeKm: 622,
+    moving: true,
+    sensor: {
+      swathKm: 13.1,
+      imaging: {
+        id: 'worldview-3',
+        type: 'multispectral',
+        modes: [{ swathKm: 13.1 }],
+        narrowestSwathKm: 13.1,
+        altitudeKm: 617,
+      },
+    },
+  };
+  const satRow = {
+    id: 'satellites',
+    name: 'Satellites',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [wv3],
+      describeSatellite: (id) => (String(id) === '40115' ? wv3 : null),
+    },
+  };
+  const dataManager = {
+    isEnabled: (id) => id === 'satellites',
+    layers: new Map([['satellites', satRow]]),
+    getAll: () => [satRow],
+  };
+
+  const panel = document.createElement('div');
+  panel.id = 'global-context-panel';
+  panel.classList.add('collapsed');
+  const rail = document.createElement('button');
+  rail.className = 'panel-collapsed-rail';
+  let railClicks = 0;
+  rail.addEventListener('click', () => {
+    railClicks += 1;
+  });
+  panel.appendChild(rail);
+  document.body.appendChild(panel);
+
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    _resetSelectionForTest();
+    disconnect();
+    input.destroy();
+    unbind();
+    panel.remove();
+  });
+
+  // Simulate trackById(40115) calling claimSelection('satellites', 40115, { origin: 'programmatic' }).
+  claimSelection('satellites', 40115, { origin: 'programmatic' });
+  await nextTick();
+
+  assert.equal(store.card?.key, 'satellites:40115');
+  assert.equal(
+    railClicks,
+    0,
+    'programmatic trackById must not open collapsed desktop Context',
+  );
+  const walls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    walls,
+    'WORLDVIEW-3 3D imaging sensor cone walls render immediately on trackById',
+  );
+  assert.ok(
+    walls.positions.length > 0,
+    'WORLDVIEW-3 3D imaging sensor cone geometry is populated',
   );
 });

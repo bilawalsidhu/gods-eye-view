@@ -9,6 +9,11 @@ import { createApp, nextTick } from 'vue';
 import { useLiveStore } from './stores/live.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import LivePanel from './views/panels/LivePanel.vue';
+import {
+  configureExternalMedia,
+  externalMediaAllowed,
+} from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 const settle = async () => {
   await nextTick();
@@ -258,4 +263,51 @@ test('a language change keeps the same screen element and neither stops nor rest
   assert.equal(marker.parentNode, screen, 'what LiveControls put in it stays');
   assert.equal(acted.length, askedBefore, 'no play, stop or retry asked');
   assert.equal($('live-panel').hidden, false);
+});
+
+/** A host that refuses YouTube until the viewer allows it here. */
+function refusingHost(t) {
+  const host = fakeExternalMediaHost();
+  t.after(configureExternalMedia(host.policy));
+  return host.remembered;
+}
+
+test('waiting for permission shows the YouTube notice; Load allows YouTube on this page', async (t) => {
+  const remembered = refusingHost(t);
+  const { $, publish, acted } = fixture(t);
+  await publish({ state: 'consent' });
+  const notice = $('live-panel').querySelector('.external-media-notice');
+  assert.ok(notice, 'the notice fills the screen');
+  assert.equal(notice.dataset.provider, 'youtube');
+  assert.equal(
+    notice.querySelector('p').textContent,
+    'This video is from YouTube. Loading it lets YouTube set cookies.',
+  );
+  assert.equal($('live-play-btn'), null, 'Play was already pressed');
+  assert.equal($('live-status').textContent, 'Waiting for your permission');
+  assert.ok($('live-consent-always'));
+  $('live-consent-load').click();
+  await settle();
+  assert.equal(externalMediaAllowed('youtube'), true);
+  assert.deepEqual(remembered, [], 'the host remembers nothing');
+  assert.deepEqual(acted, [], 'the notice asks the controls nothing');
+});
+
+test('a host that cannot remember gets Load alone on the LIVE notice', async (t) => {
+  t.after(configureExternalMedia({ allowed: () => false }));
+  const { $, publish } = fixture(t);
+  await publish({ state: 'consent' });
+  assert.ok($('live-consent-load'));
+  // A failing assert.equal on an element would print happy-dom's whole tree.
+  assert.ok(!$('live-consent-always'), 'no Always allow');
+});
+
+test('Always allow on the LIVE notice asks the host to remember YouTube', async (t) => {
+  const remembered = refusingHost(t);
+  const { $, publish } = fixture(t);
+  await publish({ state: 'consent' });
+  $('live-consent-always').click();
+  await settle();
+  assert.deepEqual(remembered, ['youtube']);
+  assert.equal(externalMediaAllowed('youtube'), true);
 });

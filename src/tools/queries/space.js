@@ -4,6 +4,7 @@ import { suggestView } from '../views.js';
 import {
   findNextSatellitePass,
   lookAnglesAt,
+  observerSolarElevation,
 } from '../../data/satellitePass.js';
 import {
   elementsCatalogNumber,
@@ -14,6 +15,18 @@ import { POINT_SCHEMA, resolvePoint } from '../area.js';
 import { defineTool, ToolError } from '../catalog.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
+import { classifySatellite } from '../../layers/satellites/classify.js';
+import {
+  coverageOf,
+  elevationAtGroundKm,
+  findPasses,
+  meanAltitudeKm,
+  offNadirAtGroundKm,
+  passTrack,
+  sensorField,
+} from '../../data/satellitePasses.js';
+import { loadImagingSensors } from '../../data/imagingSensors.js';
+import { matchImagingSensor } from '../../layers/satellites/sensors.js';
 
 const text = (value) => (typeof value === 'string' && value ? value : null);
 
@@ -75,7 +88,10 @@ export const getRecentLaunches = defineTool({
   },
 });
 
-// Groups served by the satellite catalog route; `stations` includes the ISS.
+// Groups served by the satellite catalog routes, the ones the Satellites layer
+// loads; `stations` includes the ISS. `classified` is last, so CelesTrak's
+// sets win for a satellite both carry: classified satellites from amateur
+// observers' element sets (Amateur Optical Tracking, SeeSat-L).
 const GROUPS = [
   'stations',
   'visual',
@@ -84,8 +100,39 @@ const GROUPS = [
   'galileo',
   'geo',
   'starlink',
+  'resource',
+  'weather',
+  'planet',
+  'sar',
+  'science',
+  'classified',
 ];
+// The Satellites layer's categories and the groups their members come in.
+const CATEGORY_GROUPS = Object.freeze({
+  stations: ['stations'],
+  imaging: ['resource', 'weather', 'planet', 'sar'],
+  nav: ['gps-ops', 'glo-ops', 'galileo'],
+  telecom: ['geo'],
+  probes: ['science'],
+  starlink: ['starlink'],
+  classified: ['classified'],
+});
+// A constellation's name, typed as the satellite, means its whole group.
+const CONSTELLATIONS = Object.freeze({
+  GPS: 'gps-ops',
+  GLONASS: 'glo-ops',
+  GALILEO: 'galileo',
+  STARLINK: 'starlink',
+});
+// A name is looked up everywhere but Starlink's thousands, unless it says so.
+const NAME_GROUPS = GROUPS.filter((group) => group !== 'starlink');
 const ISS_NORAD = 25544;
+// Fewer revolutions a day than this is a geostationary or other high orbit:
+// it hangs in the sky, so "any satellite rises first" never means it.
+const MIN_REVS_PER_DAY = 1.5;
+// Low Earth orbit, a period under 128 minutes. A higher satellite stays up
+// for hours at a time, so a list of passes tells little about it.
+const LEO_MIN_REVS_PER_DAY = 11.25;
 const COMPASS = [
   'N',
   'NNE',
@@ -107,7 +154,8 @@ const COMPASS = [
 const GROUP_SCHEMA = {
   type: 'string',
   enum: GROUPS,
-  description: 'CelesTrak group to search (default "stations").',
+  description:
+    'Satellite group to search (default "stations"): a CelesTrak group, or "classified" for classified satellites tracked by amateur observers.',
 };
 
 const compass = (degrees) =>
@@ -149,20 +197,236 @@ async function readCatalog(services, group, signal) {
   });
   // The proxy serves its last copy when CelesTrak is down; old orbital
   // elements make predictions drift.
-  return { entries, stale: result.stale === true };
+  return {
+    entries: entries.map((entry) => ({ ...entry, group })),
+    stale: result.stale === true,
+  };
 }
 
-function matchSatellite(entries, wanted) {
-  if (wanted == null)
-    return entries.find((entry) => entry.norad === ISS_NORAD) ?? null;
-  const text = String(wanted).trim().toUpperCase();
-  const number = /^\d+$/.test(text) ? Number(text) : null;
-  return (
-    entries.find((entry) => number != null && entry.norad === number) ??
-    entries.find((entry) => entry.name.toUpperCase() === text) ??
-    entries.find((entry) => entry.name.toUpperCase().includes(text)) ??
-    null
+/**
+ * Several groups' entries, each satellite once. A group whose catalog is
+ * unavailable is skipped while another one answers.
+ */
+async function readCatalogs(services, groups, signal) {
+  const reads = await Promise.allSettled(
+    groups.map((group) => readCatalog(services, group, signal)),
   );
+  if (signal?.aborted) throw signal.reason;
+  const read = reads.filter((outcome) => outcome.status === 'fulfilled');
+  if (!read.length) throw reads[0].reason;
+  const seen = new Set();
+  const entries = [];
+  for (const { value } of read)
+    for (const entry of value.entries) {
+      if (seen.has(entry.norad)) continue;
+      seen.add(entry.norad);
+      entries.push(entry);
+    }
+  return { entries, stale: read.some(({ value }) => value.stale) };
+}
+
+/**
+ * The amateur observers' entries CelesTrak does not also carry: as in the
+ * Satellites layer, where a CelesTrak set wins, one it carries is that group's
+ * satellite, not a classified one. CelesTrak groups that fail to read are
+ * skipped, so their satellites stay.
+ */
+async function withoutCelesTrak(services, entries, signal) {
+  const reads = await Promise.allSettled(
+    NAME_GROUPS.filter((group) => group !== 'classified').map((group) =>
+      readCatalog(services, group, signal),
+    ),
+  );
+  if (signal?.aborted) throw signal.reason;
+  const carried = new Set();
+  for (const outcome of reads)
+    if (outcome.status === 'fulfilled')
+      for (const entry of outcome.value.entries) carried.add(entry.norad);
+  return entries.filter((entry) => !carried.has(entry.norad));
+}
+
+// "Sentinel-2", "sentinel 2" and "SENTINEL-2A" compare as SENTINEL2…
+const squash = (text) =>
+  String(text)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+// … and "ISS (ZARYA)" is also called ISS.
+const baseName = (name) => squash(String(name).replace(/\s*\(.*$/, ''));
+
+/** Every entry the name or NORAD number means, best matches only. */
+function matchSatellites(entries, wanted) {
+  const text = String(wanted).trim();
+  if (/^\d+$/.test(text))
+    return entries.filter((entry) => entry.norad === Number(text));
+  const want = squash(text);
+  if (!want) return [];
+  if (want === 'ISS')
+    return entries.filter((entry) => entry.norad === ISS_NORAD);
+  for (const test of [
+    (entry) => squash(entry.name) === want,
+    (entry) => baseName(entry.name) === want,
+    (entry) => squash(entry.name).includes(want),
+  ]) {
+    const found = entries.filter(test);
+    if (found.length) return found;
+  }
+  return [];
+}
+
+const revsPerDay = (entry) => ((entry.satrec?.no ?? 0) * 1440) / (2 * Math.PI);
+
+// A long search gives the page a frame every so often.
+const SLICE_MS = 12;
+const yieldToPage = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * The satellite of `candidates` that rises first, and its pass. Among several,
+ * one already overhead does not count as rising: its next pass does. Each
+ * search stops where the soonest rise so far is, so a large group costs
+ * little more than its first few satellites; the winner's pass is then
+ * followed in full, as a search cut short ends a pass at its edge.
+ */
+async function soonestPass(candidates, options, signal) {
+  const { fromMs, horizonHours, requireVisible } = options;
+  const endMs = fromMs + horizonHours * 3_600_000;
+  const several = candidates.length > 1;
+  const search = (satrec, startMs, untilMs) =>
+    untilMs > startMs
+      ? findNextSatellitePass({
+          ...options,
+          satrec,
+          fromMs: startMs,
+          horizonHours: (untilMs - startMs) / 3_600_000,
+        })
+      : null;
+  let best = null;
+  let started = Date.now();
+  for (const entry of candidates) {
+    if (signal?.aborted) throw signal.reason;
+    const untilMs = best
+      ? Math.min(
+          endMs,
+          best.pass.riseMs +
+            // Room for a visible stretch that comes late in a pass.
+            (requireVisible ? 1_800_000 : 60_000),
+        )
+      : endMs;
+    let startMs = fromMs;
+    let pass = search(entry.satrec, startMs, untilMs);
+    if (several && pass && pass.riseMs <= fromMs) {
+      startMs = pass.setMs + 1000;
+      pass = search(entry.satrec, startMs, untilMs);
+    }
+    if (pass && (!best || pass.riseMs < best.pass.riseMs))
+      best = { entry, pass, startMs };
+    if (Date.now() - started > SLICE_MS) {
+      await yieldToPage();
+      started = Date.now();
+    }
+  }
+  if (!best || !several) return best;
+  return {
+    entry: best.entry,
+    pass: search(best.entry.satrec, best.startMs, endMs) ?? best.pass,
+  };
+}
+
+/**
+ * The satellites a request is about: those its name means, in the category
+ * or group it gives, else in every group; with no name, every satellite of
+ * the category or group (other than `stations`, the ISS's default); with
+ * neither, the ISS.
+ */
+async function candidatesFor(args, services, signal) {
+  const wanted = args.satellite == null ? '' : String(args.satellite).trim();
+  const constellation = CONSTELLATIONS[squash(wanted)];
+  const category = args.category ?? null;
+  let groups;
+  let anyOf = false;
+  if (constellation && !category) {
+    groups = [constellation];
+    anyOf = true;
+  } else if (category) {
+    groups = CATEGORY_GROUPS[category];
+    anyOf = !wanted;
+  } else if (!wanted && args.group && args.group !== 'stations') {
+    groups = [args.group];
+    anyOf = true;
+  } else if (!wanted) {
+    groups = ['stations'];
+  } else if (args.group) {
+    groups = [args.group];
+  } else {
+    groups = squash(wanted).includes('STARLINK')
+      ? [...NAME_GROUPS, 'starlink']
+      : NAME_GROUPS;
+  }
+  let where = category
+    ? `the ${category} category`
+    : groups === NAME_GROUPS || groups.length > 2
+      ? 'any group'
+      : `the ${groups.join(' and ')} group${groups.length > 1 ? 's' : ''}`;
+  let { entries, stale } = await readCatalogs(services, groups, signal);
+  if (groups.length === 1 && groups[0] === 'classified')
+    entries = await withoutCelesTrak(services, entries, signal);
+  if (anyOf) {
+    const inCategory = category
+      ? entries.filter(
+          (entry) =>
+            classifySatellite({
+              noradId: entry.norad,
+              name: entry.name,
+              group: entry.group,
+            }) === category,
+        )
+      : entries;
+    return {
+      entries: inCategory.filter(
+        (entry) => revsPerDay(entry) >= MIN_REVS_PER_DAY,
+      ),
+      stale,
+      where,
+      missing: `No satellite in ${where} passes over a place: all are in high orbits`,
+    };
+  }
+  if (!wanted)
+    return {
+      entries: entries.filter((entry) => entry.norad === ISS_NORAD),
+      stale,
+      where,
+      missing: 'The ISS is not in the stations catalog right now',
+    };
+  let found = matchSatellites(entries, wanted);
+  // The observers' rocket bodies and covers are debris, as on the globe.
+  if (category === 'classified')
+    found = found.filter(
+      (entry) =>
+        classifySatellite({
+          noradId: entry.norad,
+          name: entry.name,
+          group: entry.group,
+        }) === 'classified',
+    );
+  // Not in the group asked for: the name may well be in another.
+  if (!found.length && args.group && !category) {
+    const wider = await readCatalogs(
+      services,
+      [
+        ...NAME_GROUPS,
+        ...(squash(wanted).includes('STARLINK') ? ['starlink'] : []),
+      ].filter((group) => group !== args.group),
+      signal,
+    );
+    found = matchSatellites(wider.entries, wanted);
+    stale ||= wider.stale;
+    where = 'any group';
+  }
+  return {
+    entries: found,
+    stale,
+    where,
+    missing: `No satellite matching "${wanted}" is in ${where}`,
+  };
 }
 
 export const nextSatellitePass = defineTool({
@@ -171,7 +435,9 @@ export const nextSatellitePass = defineTool({
   description:
     'When a satellite next rises over an observer, with rise, peak and set ' +
     'times, peak elevation, rise direction and naked-eye visibility. Defaults ' +
-    'to the International Space Station.',
+    'to the International Space Station. A name matching several satellites ' +
+    '(Sentinel-2), a constellation (GPS, Galileo) or a category without a name ' +
+    'gives the one that rises first.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -181,7 +447,13 @@ export const nextSatellitePass = defineTool({
         minLength: 1,
         maxLength: 80,
         description:
-          'Satellite name or NORAD catalog number (default the ISS).',
+          'Satellite name or NORAD catalog number (default the ISS); searched in every group unless group or category is given.',
+      },
+      category: {
+        type: 'string',
+        enum: Object.keys(CATEGORY_GROUPS),
+        description:
+          "The Satellites layer's category to search; without a satellite, any satellite in it.",
       },
       group: GROUP_SCHEMA,
       min_elevation_deg: { type: 'number', minimum: 0, maximum: 80 },
@@ -197,41 +469,45 @@ export const nextSatellitePass = defineTool({
   requires: ['satellites'],
   async run(args, { services, signal }) {
     const point = await resolvePoint(args.location, { services, signal });
-    const group = args.group ?? 'stations';
-    const { entries, stale } = await readCatalog(services, group, signal);
+    const candidates = await candidatesFor(args, services, signal);
+    const { stale } = candidates;
     const staleNote = stale ? ' (orbit data may be stale)' : '';
-    const satellite = matchSatellite(entries, args.satellite);
-    if (!satellite)
-      throw new ToolError(
-        'invalid_arguments',
-        `No satellite matching "${args.satellite ?? 'ISS'}" is in the ${group} group`,
-      );
+    if (!candidates.entries.length)
+      throw new ToolError('invalid_arguments', candidates.missing);
     const hours = args.hours ?? 24;
-    const pass = findNextSatellitePass({
-      satrec: satellite.satrec,
-      latDeg: point.lat,
-      lonDeg: point.lon,
-      fromMs: nowMs(services),
-      minElevDeg: args.min_elevation_deg ?? 10,
-      horizonHours: hours,
-      requireVisible: args.visible_only === true,
-    });
-    const name = satellite.name;
-    if (!pass)
+    const found = await soonestPass(
+      candidates.entries,
+      {
+        latDeg: point.lat,
+        lonDeg: point.lon,
+        fromMs: nowMs(services),
+        minElevDeg: args.min_elevation_deg ?? 10,
+        horizonHours: hours,
+        requireVisible: args.visible_only === true,
+      },
+      signal,
+    );
+    const searched = candidates.entries.length;
+    const only = searched === 1 ? candidates.entries[0] : null;
+    if (!found)
       return {
-        summary: `${name} has no ${args.visible_only ? 'visible ' : ''}pass over ${point.label} in the next ${hours} hours${staleNote}.`,
+        summary: `${only ? only.name : `No satellite in ${candidates.where}`} has no ${args.visible_only ? 'visible ' : ''}pass over ${point.label} in the next ${hours} hours${staleNote}.`,
         data: {
-          view: followSatellite(services, point, satellite),
+          view: only ? followSatellite(services, point, only) : null,
           stale,
           location: point,
-          satellite: name,
-          norad: satellite.norad,
+          satellite: only?.name ?? null,
+          norad: only?.norad ?? null,
+          searched,
           pass: null,
         },
       };
+    const { entry: satellite, pass } = found;
+    const name = satellite.name;
+    const among = searched > 1 ? ` (the first of ${searched} satellites)` : '';
     return {
       summary:
-        `${name} next rises over ${point.label} at ${isoTime(pass.riseMs)} in the ${compass(pass.riseAzDeg)}, ` +
+        `${name}${among} next rises over ${point.label} at ${isoTime(pass.riseMs)} in the ${compass(pass.riseAzDeg)}, ` +
         `peaking at ${Math.round(pass.maxElevDeg)}°` +
         `${pass.visible ? '; visible to the naked eye' : ''}${staleNote}.`,
       data: {
@@ -240,6 +516,7 @@ export const nextSatellitePass = defineTool({
         location: point,
         satellite: name,
         norad: satellite.norad,
+        searched,
         pass: {
           rise: isoTime(pass.riseMs),
           peak: isoTime(pass.maxElevMs),
@@ -248,6 +525,263 @@ export const nextSatellitePass = defineTool({
           rise_azimuth_deg: roundHeadingDegrees(pass.riseAzDeg),
           rise_direction: compass(pass.riseAzDeg),
           visible: pass.visible,
+        },
+      },
+    };
+  },
+});
+
+/** Rows each side of a passes answer keeps unless asked for fewer. */
+const PASS_ROWS = 60;
+
+export const satellitePasses = defineTool({
+  name: 'satellite_passes',
+  title: 'Satellite passes',
+  description:
+    'The low-orbit satellites of a category (default imaging) or matching a ' +
+    'name that can image a place, coming up and in the recent past, from ' +
+    "each sensor's swath, pointing reach or radar look side: one row per " +
+    'satellite with its constellation, its next pass (or, for recent, its ' +
+    'last), its coverage (swath: the place is in its swath; reach: it can ' +
+    'point or look at it within the angles its operators usually use; edge: ' +
+    'only past those, at the furthest they allow; -dark: an optical sensor ' +
+    'with the sun below 5°; overhead: no sensor data, only how high it ' +
+    'rises), closest approach time and distance, the off-nadir angle it ' +
+    'needs, the sun then, rise and set, and the ground track. Default window ' +
+    '24 hours each way; show "all" adds edge and dark passes and satellites ' +
+    'without sensor data.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      location: POINT_SCHEMA,
+      category: {
+        type: 'string',
+        enum: Object.keys(CATEGORY_GROUPS),
+        description:
+          "The Satellites layer's category (default imaging unless a satellite is named).",
+      },
+      satellite: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 80,
+        description:
+          'Satellite name, NORAD number or constellation; with a category, only matching satellites in it.',
+      },
+      hours_ahead: { type: 'number', minimum: 0, maximum: 72 },
+      hours_back: { type: 'number', minimum: 0, maximum: 72 },
+      min_elevation_deg: { type: 'number', minimum: 0, maximum: 80 },
+      radius_km: {
+        type: 'number',
+        minimum: 0,
+        maximum: 1000,
+        description:
+          "How far the place reaches from its point (a shape's farthest corner); default 0.",
+      },
+      show: {
+        type: 'string',
+        enum: ['imaging', 'all'],
+        description:
+          'imaging (default): passes that can image the place within the angles operators usually use, in light where the sensor needs it; all: also passes at the edge of reach, dark passes, and satellites without sensor data that rise min_elevation_deg above it.',
+      },
+      limit: LIMIT_SCHEMA,
+    },
+    required: ['location'],
+    additionalProperties: false,
+  },
+  requires: ['satellites'],
+  async run(args, { services, signal }) {
+    const point = await resolvePoint(args.location, { services, signal });
+    const radiusKm = args.radius_km ?? 0;
+    const sensors = await loadImagingSensors().catch(() => null);
+    const category = args.category ?? (args.satellite ? null : 'imaging');
+    const candidates = await candidatesFor(
+      { satellite: args.satellite, category },
+      services,
+      signal,
+    );
+    const { stale } = candidates;
+    if (!candidates.entries.length)
+      throw new ToolError('invalid_arguments', candidates.missing);
+    const now = nowMs(services);
+    const ahead = args.hours_ahead ?? 24;
+    const back = args.hours_back ?? 24;
+    const minElevDeg = args.min_elevation_deg ?? 10;
+    const lowOrbitEntries = candidates.entries.filter(
+      (entry) => revsPerDay(entry) >= LEO_MIN_REVS_PER_DAY,
+    );
+    if (!lowOrbitEntries.length)
+      throw new ToolError(
+        'invalid_arguments',
+        args.satellite
+          ? `${args.satellite} is not in low Earth orbit: it stays up for hours, so it has no passes to list`
+          : `No satellite in ${candidates.where} is in low Earth orbit, so none has passes to list`,
+      );
+    const sensorOf = (entry) =>
+      matchImagingSensor(sensors, { noradId: entry.norad, name: entry.name });
+    const altitudes = new Map(
+      lowOrbitEntries.map((entry) => [entry, meanAltitudeKm(entry.satrec)]),
+    );
+    // With no sensor data for any of them (the space stations), what they
+    // image cannot be said: list them by how high they rise instead.
+    const noneKnown = !lowOrbitEntries.some((entry) =>
+      sensorField(sensorOf(entry), altitudes.get(entry)),
+    );
+    const show = noneKnown ? 'all' : (args.show ?? 'imaging');
+    const upcoming = [];
+    const recent = [];
+    let searched = 0;
+    // Satellites left out because they reach the place only at the edge.
+    let edgeOnly = 0;
+    let started = Date.now();
+    const sunAt = (ms) => observerSolarElevation(point.lat, point.lon, ms);
+    for (const entry of lowOrbitEntries) {
+      if (signal?.aborted) throw signal.reason;
+      const altKm = altitudes.get(entry);
+      const sensor = sensorOf(entry);
+      const field = sensorField(sensor, altKm);
+      // Without sensor data there is no saying what it images.
+      if (!field && show !== 'all') continue;
+      searched += 1;
+      // Search out to the field's edge past the place's own edge, with room
+      // for the orbit's height to vary; "all" also to the lowest peak.
+      const fieldElevDeg = field
+        ? Math.max(
+            0,
+            elevationAtGroundKm(altKm, (field.outerKm + radiusKm) * 1.05 + 5),
+          )
+        : null;
+      const passes = findPasses({
+        satrec: entry.satrec,
+        lat: point.lat,
+        lon: point.lon,
+        fromMs: now - back * 3_600_000,
+        toMs: now + ahead * 3_600_000,
+        minElevDeg:
+          fieldElevDeg === null
+            ? minElevDeg
+            : show === 'all'
+              ? Math.min(fieldElevDeg, minElevDeg)
+              : fieldElevDeg,
+        withTrack: false,
+      });
+      const judged = [];
+      let edgeSeen = false;
+      for (const pass of passes) {
+        let coverage = field
+          ? coverageOf({
+              field,
+              sensor,
+              closestKm: pass.closestKm,
+              radiusKm,
+              sunDeg: sunAt(pass.closestMs),
+              side: pass.side,
+            })
+          : 'overhead';
+        if (show === 'all' && coverage === null) coverage = 'overhead';
+        if (coverage === 'overhead' && pass.maxElevDeg < minElevDeg)
+          coverage = null;
+        if (
+          coverage === null ||
+          (show !== 'all' && coverage !== 'swath' && coverage !== 'reach')
+        ) {
+          if (coverage === 'edge') edgeSeen = true;
+          continue;
+        }
+        judged.push({ pass, coverage });
+      }
+      if (edgeSeen && !judged.length) edgeOnly += 1;
+      const coming = judged.filter(({ pass }) => pass.setMs >= now);
+      const gone = judged.filter(({ pass }) => pass.setMs < now);
+      if (coming.length && ahead > 0)
+        upcoming.push({ entry, sensor, ...coming[0], count: coming.length });
+      if (gone.length && back > 0)
+        recent.push({ entry, sensor, ...gone.at(-1), count: gone.length });
+      if (Date.now() - started > SLICE_MS) {
+        await yieldToPage();
+        started = Date.now();
+      }
+    }
+    upcoming.sort((a, b) => a.pass.riseMs - b.pass.riseMs);
+    recent.sort((a, b) => b.pass.setMs - a.pass.setMs);
+    const limit = args.limit ?? PASS_ROWS;
+    const rowOf = ({ entry, sensor, pass, coverage, count }) => ({
+      satellite: entry.name,
+      norad: entry.norad,
+      category: classifySatellite({
+        noradId: entry.norad,
+        name: entry.name,
+        group: entry.group,
+      }),
+      sensor: sensor?.label ?? null,
+      constellation: sensor?.constellation ?? null,
+      coverage,
+      rise: isoTime(pass.riseMs),
+      closest: isoTime(Math.round(pass.closestMs / 1000) * 1000),
+      peak: isoTime(pass.peakMs),
+      set: isoTime(pass.setMs),
+      up_now: pass.riseMs <= now && now <= pass.setMs,
+      duration_s: Math.round((pass.setMs - pass.riseMs) / 1000),
+      max_elevation_deg: round(pass.maxElevDeg, 1),
+      rise_direction: compass(pass.riseAzDeg),
+      set_direction: compass(pass.setAzDeg),
+      closest_km: round(pass.closestKm, 0),
+      // To the near edge of a place with a radius: the ground the angle
+      // is pointed at.
+      edge_km: round(Math.max(0, pass.closestKm - radiusKm), 0),
+      off_nadir_deg: round(
+        offNadirAtGroundKm(pass.altKm, Math.max(0, pass.closestKm - radiusKm)),
+        1,
+      ),
+      sun_elevation_deg: round(sunAt(pass.closestMs), 0),
+      side: pass.side,
+      altitude_km: round(pass.altKm, 0),
+      passes: count,
+      track: passTrack(entry.satrec, point.lat, point.lon, pass).map(
+        ({ lat, lon }) => [round(lon, 3), round(lat, 3)],
+      ),
+    });
+    const soon = capRows(upcoming, limit);
+    const past = capRows(recent, limit);
+    const staleNote = stale ? ' (orbit data may be stale)' : '';
+    const first = soon.rows[0];
+    const tally = (list) => {
+      const counts = { swath: 0, reach: 0, edge: 0 };
+      for (const { coverage } of list)
+        counts[coverage] = (counts[coverage] ?? 0) + 1;
+      return counts;
+    };
+    const coming = tally(upcoming);
+    const verb = show === 'all' ? 'pass over' : 'can image';
+    return {
+      summary:
+        `${upcoming.length} of ${searched} satellites in ${candidates.where} ${verb} ${point.label} in the next ${ahead} hours ` +
+        `(${coming.swath} with it in their swath, ${coming.reach} able to point or look at it)` +
+        `${first ? `, first ${first.entry.name} at ${isoTime(Math.round(first.pass.closestMs / 1000) * 1000)}` : ''}; ` +
+        `${recent.length} in the last ${back} hours${staleNote}.`,
+      data: {
+        stale,
+        location: point,
+        radius_km: radiusKm,
+        show,
+        no_sensor_data: noneKnown,
+        searched,
+        without_sensor_data: lowOrbitEntries.length - searched,
+        edge_only: edgeOnly,
+        window: {
+          from: isoTime(now - back * 3_600_000),
+          now: isoTime(now),
+          to: isoTime(now + ahead * 3_600_000),
+        },
+        min_elevation_deg: minElevDeg,
+        upcoming: {
+          total: soon.total,
+          coverage: coming,
+          rows: soon.rows.map(rowOf),
+        },
+        recent: {
+          total: past.total,
+          coverage: tally(recent),
+          rows: past.rows.map(rowOf),
         },
       },
     };

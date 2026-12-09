@@ -6,6 +6,7 @@ import { onLocaleChange, t } from '../../i18n/index.js';
 import { LAYER_ID, MAX_RENDERED, COLOR_BY_CLASS } from './policy.js';
 import { colorFor as classColor, installationSourceLabel } from './model.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf, findGlobe } from '../../render/rendererOf.js';
 
@@ -33,7 +34,10 @@ export function createRendering({
   services,
   parts,
   source,
+  presentation = null,
 }) {
+  const useBadgeMarkers = presentation?.markerStyle === 'badge';
+  const layerDrawOrder = spriteDrawOrder(LAYER_ID);
   const { floorAltitudeM, cachedGroundFloor } = services.ground;
   const {
     removeEntityContextsForLayer,
@@ -82,7 +86,13 @@ export function createRendering({
     selectedDotKey = null;
     const prefix = `${LAYER_ID}:${++instances}`;
     layerState.sets = {
-      dots: draw.points({ id: `${prefix}:dots`, show: false }),
+      dots: draw.points({
+        id: `${prefix}:dots`,
+        show: false,
+        ...(useBadgeMarkers && layerDrawOrder < 0
+          ? { drawOrder: layerDrawOrder }
+          : {}),
+      }),
       selected: draw.points({ id: `${prefix}:selected`, show: false }),
       outlines: draw.lines({ id: `${prefix}:outlines`, show: false }),
       fills: draw.shapes({ id: `${prefix}:fills`, show: false }),
@@ -225,10 +235,11 @@ export function createRendering({
       },
       height: 'clampGround',
       show: !record.namedArea && !rendered.selected,
-      pixelSize: 9,
+      pixelSize: useBadgeMarkers ? 5.5 : 9,
       color: colorFor(record),
-      outlineColor: DOT_OUTLINE,
-      outlineWidth: 1,
+      ...(useBadgeMarkers
+        ? { outlineWidth: 0 }
+        : { outlineColor: DOT_OUTLINE, outlineWidth: 1 }),
       disableDepthTest: Number.POSITIVE_INFINITY,
       meta: rendered.carrier,
     };

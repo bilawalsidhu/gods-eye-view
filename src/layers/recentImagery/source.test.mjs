@@ -762,6 +762,63 @@ test('a Sentinel-2 search opens a connection to the COG bucket while it runs', a
   assert.deepEqual(events, [], 'no Sentinel-2, no connection');
 });
 
+test('a capped search without preconnect reads one Earth Search page and opens no file connection', async () => {
+  const events = [];
+  let pages = 0;
+  const { fetchImpl } = splitFetch(() => {
+    pages += 1;
+    const day = `2026-11-${String(30 - pages).padStart(2, '0')}`;
+    const features = Array.from({ length: 100 }, (_, i) => ({
+      type: 'Feature',
+      id: `S2_${day}_${i}`,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [51.3, 25.2],
+            [51.6, 25.2],
+            [51.6, 25.4],
+            [51.3, 25.2],
+          ],
+        ],
+      },
+      properties: { datetime: `${day}T07:22:45Z`, 'proj:epsg': 32639 },
+      assets: {
+        visual: {
+          href: `https://sentinel-cogs.s3.us-west-2.amazonaws.com/S2_${day}_${i}/TCI.tif`,
+        },
+      },
+    }));
+    return new Response(
+      JSON.stringify({
+        features,
+        links: [
+          {
+            rel: 'next',
+            href: `https://earth-search.aws.element84.com/v1/search?next=p${pages}`,
+          },
+        ],
+      }),
+    );
+  });
+  const source = createRecentImagerySource({
+    fetchImpl,
+    stacFetchImpl: fetchImpl,
+    cog: null,
+    preconnect: (origin) => events.push(origin),
+  });
+  const result = await source.search({
+    box: STAC_BOX,
+    days: 30,
+    now: '2026-12-01T12:00:00Z',
+    preconnect: false,
+    s2MaxItems: 100,
+  });
+  assert.equal(pages, 1, 'one page of 100 scenes');
+  assert.equal(result.s2Cutoff, '2026-11-29');
+  assert.deepEqual(events, [], 'no connection to the file host');
+});
+
 test('a Sentinel-2-only search skips CMR and waits for its own answer', async () => {
   let cmrRequests = 0;
   let stacRequests = 0;

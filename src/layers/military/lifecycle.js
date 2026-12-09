@@ -145,6 +145,7 @@ export function createLifecycle({
       if (!flightState._spotlightUnsub) {
         flightState._spotlightUnsub = subscribeSpotlight(() => {
           flightState._lastFleetTickMs = 0;
+          parts.icons?._syncSpotlightHidden?.();
           services.render?.governorRequestRender?.('military-spotlight');
         });
       }

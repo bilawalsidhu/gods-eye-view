@@ -77,6 +77,9 @@ export class DisplayBindings {
         toggleLayers: () => this._togglePanel('data-panel'),
         cycleDetection,
         toggleCctv: () => this._toggleCctvEnabled(),
+        copyCursorPoint: () => this._copyCursorPoint?.(),
+        toggleNorthLock: () =>
+          this._cameraOrientationControls?.toggleNorthLockDirect?.(),
       },
     });
 

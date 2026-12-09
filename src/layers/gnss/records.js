@@ -65,9 +65,13 @@ export const GNSS_CLASSIFIER = Object.freeze({
  * Machine-readable provenance of the cell output: which part of the method
  * comes from where, and which parts are unvalidated.
  *
- * @param {{windowMs?: number}} [options] The window the layer actually uses.
+ * @param {{windowMs?: number, scope?: string}} [options] The window's duration
+ *   and scope: 'visited-view' for the layer, 'single-snapshot' for one snapshot.
  */
-export function gnssProvenance({ windowMs = GNSS_WINDOW_MS } = {}) {
+export function gnssProvenance({
+  windowMs = GNSS_WINDOW_MS,
+  scope = 'visited-view',
+} = {}) {
   return Object.freeze({
     classifier: GNSS_CLASSIFIER,
     aggregation: Object.freeze({
@@ -81,7 +85,7 @@ export function gnssProvenance({ windowMs = GNSS_WINDOW_MS } = {}) {
     }),
     window: Object.freeze({
       minutes: windowMs / 60_000,
-      scope: 'visited-view',
+      scope,
       definedBy: 'GEV',
     }),
     state: Object.freeze({

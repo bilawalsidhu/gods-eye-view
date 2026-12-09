@@ -1,13 +1,16 @@
 import { createSubmarineCableLayer } from '../../layers/submarineCables/index.js';
 import { overlayHost } from './overlayHost.js';
 import * as picking from '../../data/pickRegistry.js';
-import { subscribeMapStack } from '../mapStackEvents.js';
-/** Wire cable source geometry to the application overlay host. */
-export function createApplicationCables(options) {
+/** Wire cable source geometry to the application overlay host and terrain service. */
+export function createApplicationCables({
+  surface,
+  terrain = surface?.terrain ?? null,
+  ...options
+}) {
   return createSubmarineCableLayer({
     overlayHost,
     picking,
-    subscribeMapStack,
+    terrain,
     ...options,
   });
 }

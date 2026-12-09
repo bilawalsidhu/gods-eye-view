@@ -532,7 +532,7 @@ const OPTION_GROUPS = Object.freeze({
     Object.freeze({
       key: 'classes',
       token: 'k',
-      defaultValue: 'sitpd',
+      defaultValue: 'sintpd',
       normalize: normalizeSatelliteClassMask,
       encode: (value) => value,
       decode: (value) =>
@@ -603,6 +603,24 @@ const OPTION_GROUPS = Object.freeze({
         20: '20',
         10: '10',
       }),
+    ),
+    // The satellite filter on listed days (src/data/archiveSatellites.js).
+    shareOnlyOption(
+      enumOption(
+        'satellite',
+        'k',
+        'any',
+        ['any', 'S2A', 'S2B', 'S2C', 'L8', 'L9', 'N21'],
+        {
+          any: 'a',
+          S2A: '2a',
+          S2B: '2b',
+          S2C: '2c',
+          L8: 'l8',
+          L9: 'l9',
+          N21: 'n21',
+        },
+      ),
     ),
   ]),
   'street-level': Object.freeze([

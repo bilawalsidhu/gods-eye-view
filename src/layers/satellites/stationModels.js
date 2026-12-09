@@ -62,7 +62,7 @@ export function trackedStationOf(
 
 /** The layer's station model parts, as built (index.js). */
 export function stationModels(parts) {
-  return parts.stationModels ?? [];
+  return Array.isArray(parts?.stationModels) ? parts.stationModels : [];
 }
 
 /** See stationModelFor, over the layer's model parts. */

@@ -1874,3 +1874,263 @@ test('ageHours earthquake spotlight predicate derives age from event time and sh
     false,
   );
 });
+
+test('multi-value OR text filters match WorldView/LEGION, Planet fleet, neq NOR, and fail closed on invalid arrays', async () => {
+  // WorldView / Vantor OR predicate matches both WORLDVIEW and LEGION 1..6
+  const wvPred = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [
+      { field: 'name', op: 'contains', value: ['WORLDVIEW', 'LEGION'] },
+    ],
+  });
+  assert.equal(wvPred('satellites', { name: 'WORLDVIEW-3 (WV-3)' }), true);
+  assert.equal(wvPred('satellites', { name: 'LEGION 1' }), true);
+  assert.equal(wvPred('satellites', { name: 'LEGION 6' }), true);
+  assert.equal(wvPred('satellites', { name: 'SENTINEL-2A' }), false);
+
+  // Planet fleet OR predicate
+  const planetPred = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [
+      {
+        field: 'name',
+        op: 'contains',
+        value: ['FLOCK', 'DOVE', 'SKYSAT', 'PELICAN', 'TANAGER', 'PLANET'],
+      },
+    ],
+  });
+  for (const name of [
+    'FLOCK 4Y-12',
+    'SUPERDOVE-1',
+    'SKYSAT-C19',
+    'PELICAN-2',
+    'TANAGER-1',
+    'PLANET-DEMO',
+  ]) {
+    assert.equal(planetPred('satellites', { name }), true, name);
+  }
+  assert.equal(planetPred('satellites', { name: 'STARLINK-1001' }), false);
+
+  // neq requires present field unequal to EVERY member (NOR semantics)
+  const neqPred = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [{ field: 'name', op: 'neq', value: ['LEGION 1', 'LEGION 2'] }],
+  });
+  assert.equal(neqPred('satellites', { name: 'LEGION 1' }), false);
+  assert.equal(neqPred('satellites', { name: 'LEGION 2' }), false);
+  assert.equal(neqPred('satellites', { name: 'LEGION 3' }), true);
+  assert.equal(neqPred('satellites', {}), false);
+
+  // Secondary group parity between Spotlight and Analyst
+  const satRows = [
+    {
+      id: 'WV3',
+      name: 'WORLDVIEW-3',
+      group: 'visual',
+      groups: ['visual', 'resource'],
+      satelliteClass: 'imaging',
+      lat: 10,
+      lon: 10,
+    },
+    {
+      id: 'L1',
+      name: 'LEGION 1',
+      group: 'resource',
+      groups: ['resource'],
+      satelliteClass: 'imaging',
+      lat: 11,
+      lon: 11,
+    },
+    {
+      id: 'S2A',
+      name: 'SENTINEL-2A',
+      group: 'resource',
+      groups: ['resource'],
+      satelliteClass: 'imaging',
+      lat: 12,
+      lon: 12,
+    },
+  ];
+  const groupOrPred = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [{ field: 'group', op: 'eq', value: ['resource', 'planet'] }],
+  });
+  assert.deepEqual(
+    satRows.filter((r) => groupOrPred('satellites', r)).map((r) => r.id),
+    ['WV3', 'L1', 'S2A'],
+  );
+
+  // Analyst engine parity for array filters + secondary groups
+  const { createAnalystEngine } = await import('./analystEngine.js');
+  const engine = createAnalystEngine({
+    getRecords: () => satRows,
+    getViewContext: () => ({ lat: 10, lon: 10, viewRadiusKm: 1000 }),
+  });
+  const res = await engine.query({
+    layers: ['satellites'],
+    scope: { kind: 'anywhere' },
+    filters: [
+      { field: 'name', op: 'contains', value: ['WORLDVIEW', 'LEGION'] },
+    ],
+  });
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.items.map((i) => i.id).sort(), ['L1', 'WV3']);
+
+  // Fail closed on empty, blank, nested, mixed-type, or oversized (>16) arrays
+  for (const badVal of [
+    [],
+    [''],
+    ['   '],
+    [['WORLDVIEW']],
+    ['WORLDVIEW', 42],
+    Array.from({ length: 17 }, (_, i) => `SAT-${i}`),
+  ]) {
+    const badPred = buildSpotlightPredicate({
+      layers: ['satellites'],
+      filters: [{ field: 'name', op: 'contains', value: badVal }],
+    });
+    assert.equal(
+      badPred('satellites', { name: 'WORLDVIEW-3' }),
+      false,
+      `invalid array ${JSON.stringify(badVal)} must fail closed`,
+    );
+  }
+});
+
+test('expanded aircraft class synonyms, free-text fallback order, and military typeCode bridge', () => {
+  const biz = { id: 'b1', typeCode: 'GLF6', callsign: 'N650GA' };
+  const heli = { id: 'h1', typeCode: 'EC35', callsign: 'MED1' };
+  const jet = { id: 'f1', type: 'F16', callsign: 'VIPER1', military: true };
+  const tanker = { id: 'k1', type: 'K35R', callsign: 'RCH10', military: true };
+  const uav = { id: 'u1', type: 'MQ9', callsign: 'REAP1', military: true };
+
+  for (const q of [
+    'show me all private jets',
+    'private jets',
+    'business flights',
+    'business jets',
+  ]) {
+    const pred = buildSpotlightPredicate({ layers: ['flights'], query: q });
+    assert.equal(pred('flights', biz), true, q);
+    assert.equal(pred('flights', heli), false, q);
+  }
+
+  const rotorPred = buildSpotlightPredicate({
+    layers: ['flights'],
+    aircraftClass: 'rotorcraft',
+  });
+  assert.equal(rotorPred('flights', heli), true);
+  assert.equal(rotorPred('flights', biz), false);
+
+  const fighterPred = buildSpotlightPredicate({
+    layers: ['military', 'flights'],
+    aircraftClass: 'fighter jets',
+  });
+  assert.equal(fighterPred('military', jet), true);
+  assert.equal(fighterPred('military', tanker), false);
+
+  const dronePred = buildSpotlightPredicate({
+    layers: ['military', 'flights'],
+    aircraftClass: 'drones',
+  });
+  assert.equal(dronePred('military', uav), true);
+  assert.equal(dronePred('military', jet), false);
+
+  const tankerPred = buildSpotlightPredicate({
+    layers: ['military'],
+    filters: [{ field: 'typeCode', op: 'eq', value: ['K35R', 'KC46', 'IL78'] }],
+  });
+  assert.equal(tankerPred('military', tanker), true);
+  assert.equal(tankerPred('military', jet), false);
+});
+
+test('prepareBboxArea handles polar, antimeridian, and >180-degree regions accurately', async () => {
+  const { prepareBboxArea, pointInPreparedArea } =
+    await import('./areaGeometry.js');
+  // Arctic polar cap: [-180, 66, 180, 90]
+  const arctic = prepareBboxArea([-180, 66, 180, 90]);
+  assert.equal(pointInPreparedArea(arctic, 78, 15), true);
+  assert.equal(pointInPreparedArea(arctic, 89.5, -120), true);
+  assert.equal(pointInPreparedArea(arctic, 60, 15), false);
+
+  // Pacific crossing antimeridian: [120, -50, -70, 60]
+  const pacific = prepareBboxArea([120, -50, -70, 60]);
+  assert.equal(pacific.crossesAntimeridian, true);
+  assert.equal(pointInPreparedArea(pacific, 21, -157), true); // Hawaii
+  assert.equal(pointInPreparedArea(pacific, 35, 145), true); // East of Japan
+  assert.equal(pointInPreparedArea(pacific, 0, 180), true); // Dateline
+  assert.equal(pointInPreparedArea(pacific, 40, 0), false); // Greenwich / Europe
+
+  // Wide >180-degree non-crossing span: [-130, 0, 130, 60] (260° wide, includes Greenwich)
+  const wide = prepareBboxArea([-130, 0, 130, 60]);
+  assert.equal(wide.crossesAntimeridian, false);
+  assert.equal(pointInPreparedArea(wide, 51.5, 0), true); // Greenwich
+  assert.equal(pointInPreparedArea(wide, 20, 179), false); // Pacific
+  assert.equal(pointInPreparedArea(wide, 20, -179), false); // Pacific
+});
+
+test('Astra post-build parity: numeric array filters fail closed & analystEngine accepts typeCode on flights/military', async () => {
+  const { validateAnalystSpec } = await import('./analystEngine.js');
+
+  // Numeric fields must never accept array string values (even with neq).
+  const badMagNeq = buildSpotlightPredicate({
+    layers: ['earthquakes'],
+    filters: [{ field: 'magnitude', op: 'neq', value: ['5'] }],
+  });
+  assert.equal(badMagNeq('earthquakes', { id: 'q1', magnitude: 6.2 }), false);
+  assert.equal(badMagNeq('earthquakes', { id: 'q2', magnitude: 5.0 }), false);
+
+  const badAltEq = buildSpotlightPredicate({
+    layers: ['flights'],
+    filters: [{ field: 'altitudeM', op: 'eq', value: ['10000'] }],
+  });
+  assert.equal(badAltEq('flights', { id: 'f1', altitudeM: 10000 }), false);
+
+  // Analyst engine accepts typeCode text filter (single or array) on flights & military
+  // without UNKNOWN_FIELD, matching Spotlight & viewCodec parity.
+  const validFlights = validateAnalystSpec(
+    {
+      filters: [{ field: 'typeCode', op: 'eq', value: ['A320', 'B738'] }],
+    },
+    ['flights'],
+  );
+  assert.equal(validFlights.refusal, undefined);
+  assert.equal(validFlights.spec.filters[0].field, 'typeCode');
+
+  const validMilitary = validateAnalystSpec(
+    {
+      filters: [{ field: 'typeCode', op: 'eq', value: ['K35R', 'KC46'] }],
+    },
+    ['military'],
+  );
+  assert.equal(validMilitary.refusal, undefined);
+
+  // Non-aircraft layers still reject typeCode cleanly.
+  const invalidQuakes = validateAnalystSpec(
+    { filters: [{ field: 'typeCode', op: 'eq', value: ['A320'] }] },
+    ['earthquakes'],
+  );
+  assert.equal(invalidQuakes.refusal?.code, 'UNKNOWN_FIELD');
+});
+
+test('a Spotlight altitude filter does not read an unknown altitude as 0 m', () => {
+  const low = buildSpotlightPredicate({
+    filters: [{ field: 'altitudeM', op: 'lt', value: 500 }],
+  });
+  // A civil contact first seen airborne with no barometric report.
+  const unknownLive = {
+    altitude: null,
+    renderAltitudeM: 10000,
+    onGround: false,
+  };
+  const unknownRow = mapFlightAnalystRecord('abc123', {
+    ...unknownLive,
+    rawLat: 1,
+    rawLon: 1,
+  });
+  assert.equal(unknownRow.altitudeM, null);
+  assert.equal(low('flights', unknownRow), false, 'analyst row');
+  assert.equal(low('flights', unknownLive), false, 'live record');
+  // A measured zero still matches.
+  assert.equal(low('flights', { altitude: 0 }), true);
+});

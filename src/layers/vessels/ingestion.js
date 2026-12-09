@@ -361,6 +361,7 @@ export function createIngestion({
       course: record.courseDeg,
       heading: record.headingDeg,
       virtual: record.virtual === true,
+      sarAircraft: record.sarAircraft === true,
       altitudeM: record.altitudeM ?? null,
       altitudeDatum: record.altitudeDatum ?? 'sea-surface',
       last_position_epoch:

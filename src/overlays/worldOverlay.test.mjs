@@ -49,6 +49,7 @@ import {
   setOverlaySourceAlpha,
   setOverlaySourceVisible,
   setOverlayTheme,
+  setLiveContactLookup,
   setProtectedBracketLookup,
 } from './worldOverlay.js';
 import { getWorldOverlayDrawTheme } from './worldOverlayDraw.js';
@@ -174,6 +175,7 @@ function installMockEnvironment({
   const contextRequests = [];
   const ctx = mockContext('shared', paintTrace);
   const detectionCtx = mockContext('detection', paintTrace);
+  const surfaceCtx = mockContext('surface', paintTrace);
   const layoutReads = {
     canvasWidth: 0,
     canvasHeight: 0,
@@ -258,7 +260,9 @@ function installMockEnvironment({
     getContext(type, options) {
       if (this.tagName !== 'CANVAS') return null;
       contextRequests.push({ id: this.id, type, options });
-      return this.id === 'world-overlay-detection-surface' ? detectionCtx : ctx;
+      if (this.id === 'world-overlay-detection-surface') return detectionCtx;
+      if (this.id === 'world-overlay-surface-canvas') return surfaceCtx;
+      return ctx;
     }
 
     querySelector(selector) {
@@ -512,6 +516,7 @@ function installMockEnvironment({
     ports,
     ctx,
     detectionCtx,
+    surfaceCtx,
     paintTrace,
     contextRequests,
     document,
@@ -1602,12 +1607,13 @@ test('viewport and horizon culling obey explicit policy inputs', () => {
   );
 });
 
-test('paint lanes are deterministic across all seven binding lanes', () => {
+test('paint lanes are deterministic across all eight binding lanes', () => {
   const env = installMockEnvironment();
   initWorldOverlay(env.viewer);
   assert.deepEqual(
     WORLD_OVERLAY_PAINT_LANES,
     [
+      'surface-marker',
       'detection',
       'ambient-label',
       'ambient-track',
@@ -1619,6 +1625,7 @@ test('paint lanes are deterministic across all seven binding lanes', () => {
     'the exported lane array order is the binding contract',
   );
   const laneEntries = [
+    selectedEntry('SURFACE', { variant: 'label', paintLane: 'surface-marker' }),
     selectedEntry('DETECTION', { variant: 'label', paintLane: 'detection' }),
     selectedEntry('LABEL', { variant: 'label', paintLane: 'ambient-label' }),
     selectedEntry('TRACK', { variant: 'track', paintLane: 'ambient-track' }),
@@ -1632,27 +1639,23 @@ test('paint lanes are deterministic across all seven binding lanes', () => {
   ].reverse();
   setOverlayEntries('lanes', laneEntries);
   env.postRender.raise();
+  // Surface-marker entries paint on the z4 surface canvas (below z5 detection
+  // brackets and z6 shared callouts); the remaining seven paint in order on z6.
   const textOrder = env.ctx.calls
     .filter(([name]) => name === 'fillText')
     .map(([, value]) => value);
-  assert.deepEqual(
-    textOrder.slice(-7),
-    WORLD_OVERLAY_PAINT_LANES.map(
-      (lane) =>
-        ({
-          detection: 'DETECTION',
-          'ambient-label': 'LABEL',
-          'ambient-track': 'TRACK',
-          'ambient-card': 'CARD',
-          thumbnail: 'THUMBNAIL',
-          selected: 'SELECTED',
-          tracked: 'TRACKED',
-        })[lane],
-    ),
-  );
+  assert.deepEqual(textOrder.slice(-7), [
+    'DETECTION',
+    'LABEL',
+    'TRACK',
+    'CARD',
+    'THUMBNAIL',
+    'SELECTED',
+    'TRACKED',
+  ]);
   assert.deepEqual(
     laneEntries.map(paintLaneForOverlayEntry).sort((a, b) => a - b),
-    [0, 1, 2, 3, 4, 5, 6],
+    [0, 1, 2, 3, 4, 5, 6, 7],
   );
   env.cleanup();
 });
@@ -2955,9 +2958,17 @@ test('CCTV stable frame slots gate ambient chrome and wire the exact host hit re
   assert.equal(hit?.entryId, 'cam-a');
   assert.equal(hit?.entry.interactive, true);
   assert.ok(
+    env.surfaceCtx.calls.some(
+      (call) => call[0] === 'drawImage' && call[1] === firstFrame,
+    ),
+    'ambient CCTV thumbnail paints on the z4 surface canvas',
+  );
+  assert.equal(
     env.ctx.calls.some(
       (call) => call[0] === 'drawImage' && call[1] === firstFrame,
     ),
+    false,
+    'ambient CCTV thumbnail never paints on the z6 shared canvas',
   );
 
   const secondFrame = { name: 'frame-two' };
@@ -2966,10 +2977,22 @@ test('CCTV stable frame slots gate ambient chrome and wire the exact host hit re
   env.advanceTime(16);
   env.postRender.raise();
   assert.ok(
-    env.ctx.calls.some(
+    env.surfaceCtx.calls.some(
       (call) => call[0] === 'drawImage' && call[1] === secondFrame,
     ),
     'slot mutation reaches paint without republishing the entry',
+  );
+
+  // When a surface-marker entry fades to alpha 0 while its source remains
+  // active, the z4 surface canvas must still clear the prior frame's pixels.
+  env.surfaceCtx.calls.length = 0;
+  setOverlaySourceAlpha('cctv', 0);
+  env.advanceTime(16);
+  env.postRender.raise();
+  assert.equal(getWorldOverlayDiagnostics().hitRectCount, 0);
+  assert.ok(
+    env.surfaceCtx.calls.some((call) => call[0] === 'clearRect'),
+    'z4 surface clears stale pixels when all surface entries are transparent',
   );
   env.cleanup();
 });
@@ -3863,7 +3886,7 @@ test('the queued-card index stays bounded while card identities churn', () => {
   }
 });
 
-test('both overlay surfaces draw on synchronized 2D contexts', () => {
+test('all overlay surfaces draw on synchronized 2D contexts', () => {
   // A desynchronized context can show an earlier buffer after a frame that
   // only clears: a card removed from its source stayed on screen until
   // something painted over it.
@@ -3874,11 +3897,44 @@ test('both overlay surfaces draw on synchronized 2D contexts', () => {
     assert.deepEqual(ids, [
       'world-overlay-canvas',
       'world-overlay-detection-surface',
+      'world-overlay-surface-canvas',
     ]);
     for (const request of env.contextRequests) {
       assert.equal(request.type, '2d');
       assert.notEqual(request.options?.desynchronized, true, request.id);
     }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('surface-marker lane paints on the lazy z4 surface canvas and releases its backing store when inactive', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 2 });
+  try {
+    initWorldOverlay(env.viewer);
+    const calls = [];
+    const lane = registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        calls.push(frame.surface.id);
+      },
+      { id: 'cctv:counts', active: false, target: 'surface' },
+    );
+    assert.equal(lane.surface.id, 'world-overlay-surface-canvas');
+    assert.equal(lane.surface.width, 0);
+    assert.equal(lane.surface.height, 0);
+
+    lane.setActive(true);
+    env.postRender.raise();
+    assert.deepEqual(calls, ['world-overlay-surface-canvas']);
+    assert.equal(lane.surface.width, 800);
+    assert.equal(lane.surface.height, 600);
+
+    lane.setActive(false);
+    env.postRender.raise();
+    assert.equal(lane.surface.width, 0);
+    assert.equal(lane.surface.height, 0);
+    lane.unregister();
   } finally {
     env.cleanup();
   }
@@ -4408,3 +4464,145 @@ test('under the CRT lens an anchor is drawn where the curved glass shows it', ()
   forget();
   env.cleanup();
 });
+
+test('setLiveContactLookup dims ambient z4 surface-marker labels to 0.35 alpha instead of punching holes', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  let customSawOverlap = false;
+  try {
+    initWorldOverlay(env.viewer);
+    const lane = registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        customSawOverlap = Boolean(
+          frame.overlapsLiveContact?.({ x: 180, y: 120, w: 30, h: 30 }),
+        );
+      },
+      { id: 'test-counts', active: true, target: 'surface' },
+    );
+    setLiveContactLookup(() => true);
+    setOverlayEntries('infra-z4', [
+      {
+        id: 'dc-1',
+        position: positionAtScreen(200, 150),
+        variant: 'label',
+        paintLane: 'surface-marker',
+        title: '360 Spear',
+        accent: '#c9a36a',
+        edgeFade: 'none',
+        horizonCull: false,
+        stateless: true,
+      },
+    ]);
+    env.advanceTime(250);
+    env.postRender.raise();
+    assert.equal(customSawOverlap, true);
+    assert.ok(
+      getOverlayPaintRect('infra-z4', 'dc-1'),
+      'ambient z4 surface label remains painted (dimmed to 0.35 alpha) instead of hard-vanishing',
+    );
+    setLiveContactLookup(() => false);
+    env.advanceTime(250);
+    env.postRender.raise();
+    assert.equal(customSawOverlap, false);
+    assert.ok(getOverlayPaintRect('infra-z4', 'dc-1'));
+    lane.unregister();
+  } finally {
+    setLiveContactLookup(null);
+    env.cleanup();
+  }
+});
+
+for (const dpr of [1, 2]) {
+  test(`static ambient labels glide smoothly with zero stop pop (DPR ${dpr})`, () => {
+    const env = installMockEnvironment({ width: 800, height: 600, dpr });
+    try {
+      initWorldOverlay(env.viewer);
+      const pos = positionAtScreen(300.13, 240.29, 800, 600);
+      setOverlayEntries(
+        'static-subpixel',
+        [
+          {
+            id: 'dc-ashburn',
+            position: pos,
+            variant: 'label',
+            cardStyle: 'glass',
+            paintLane: 'ambient-label',
+            title: 'ASHBURN DC-01',
+            accent: '#c9a36a',
+            edgeFade: 'none',
+            horizonCull: false,
+            gapPx: 12,
+            leaderOffsetPx: 5.5,
+            verticalOnly: true,
+            placement: 'above',
+            stateless: true,
+          },
+        ],
+        { moving: false, cohortLimit: 8, collisionCapacity: 8 },
+      );
+
+      let prev = null;
+      const dx = 0.21;
+      const dy = -0.17;
+      for (let i = 0; i < 10; i++) {
+        const nextPos = positionAtScreen(
+          300.13 + i * dx,
+          240.29 + i * dy,
+          800,
+          600,
+        );
+        pos.x = nextPos.x;
+        pos.y = nextPos.y;
+        pos.z = nextPos.z;
+        env.advanceTime(16);
+        env.ctx.calls.length = 0;
+        env.postRender.raise();
+        const rect = getOverlayPaintRect('static-subpixel', 'dc-ashburn');
+        assert.ok(rect, `frame ${i}: static label painted`);
+        const textCall = env.ctx.calls.find(
+          ([op, text]) => op === 'fillText' && text === 'ASHBURN DC-01',
+        );
+        assert.ok(textCall, `frame ${i}: fillText emitted`);
+        if (prev) {
+          assert.ok(
+            Math.abs(rect.x - prev.x - dx) < 1e-6,
+            `frame ${i}: rect.x delta ${rect.x - prev.x} matches ${dx}`,
+          );
+          assert.ok(
+            Math.abs(rect.y - prev.y - dy) < 1e-6,
+            `frame ${i}: rect.y delta ${rect.y - prev.y} matches ${dy}`,
+          );
+          assert.ok(
+            Math.abs(textCall[2] - prev.textX - dx) < 1e-6,
+            `frame ${i}: text x delta ${textCall[2] - prev.textX} matches ${dx}`,
+          );
+          assert.ok(
+            Math.abs(textCall[3] - prev.textY - dy) < 1e-6,
+            `frame ${i}: text y delta ${textCall[3] - prev.textY} matches ${dy}`,
+          );
+        }
+        prev = {
+          x: rect.x,
+          y: rect.y,
+          textX: textCall[2],
+          textY: textCall[3],
+        };
+      }
+
+      // Stopping the camera must produce ZERO pop/jump across subsequent frames.
+      env.advanceTime(300);
+      env.ctx.calls.length = 0;
+      env.postRender.raise();
+      const stoppedRect = getOverlayPaintRect('static-subpixel', 'dc-ashburn');
+      const stoppedText = env.ctx.calls.find(
+        ([op, text]) => op === 'fillText' && text === 'ASHBURN DC-01',
+      );
+      assert.ok(Math.abs(stoppedRect.x - prev.x) < 1e-9);
+      assert.ok(Math.abs(stoppedRect.y - prev.y) < 1e-9);
+      assert.ok(Math.abs(stoppedText[2] - prev.textX) < 1e-9);
+      assert.ok(Math.abs(stoppedText[3] - prev.textY) < 1e-9);
+    } finally {
+      env.cleanup();
+    }
+  });
+}
