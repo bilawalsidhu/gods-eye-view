@@ -670,9 +670,21 @@ export function createSmartLayersController({
   const syncAutoManagedModules = ({ clearAll = false } = {}) => {
     if (!manager?.layers?.get) return;
     const activeProfile = readProfile();
-    const toCheck = new Set([...autoManagedNotified, ...autoActiveIds]);
+    // A layer Smart Layers is switching on, or probing, is told before its
+    // enable runs: what it draws on arrival must already be the automatic
+    // presentation, not the one a person's own toggle gets.
+    const arriving = new Set(inFlightSmartEnables.keys());
+    if (probe || probedCctvPendingReconcile) arriving.add('cctv');
+    const toCheck = new Set([
+      ...autoManagedNotified,
+      ...autoActiveIds,
+      ...arriving,
+    ]);
     for (const id of toCheck) {
-      const next = !clearAll && autoActiveIds.has(id);
+      const next =
+        !clearAll &&
+        (autoActiveIds.has(id) ||
+          (arriving.has(id) && !sessionLockedOn.has(id)));
       if (!next && !autoManagedNotified.has(id)) continue;
       const mod = manager.layers.get(id)?.module ?? null;
       if (typeof mod?.setAutoManaged === 'function') {
@@ -1500,6 +1512,7 @@ export function createSmartLayersController({
       timer: null,
     };
     probe = currentProbe;
+    syncAutoManagedModules();
     const probeHydrationToken = nextLocalHydrationToken();
     pendingHydrationEpochs.set('cctv', probeHydrationToken);
 

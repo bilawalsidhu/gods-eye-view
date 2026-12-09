@@ -6,5 +6,7 @@
   Traffic is drawn up to 8.96 km (was 8 km), so neither layer is on with
   nothing to show. A Cameras check that a camera move interrupted, or that
   finished after its 8 s, no longer leaves Cameras off for the rest of the
-  page load. Mapped ALPR Cameras stay a layer you switch on yourself (Bilawal
+  page load. Cameras that arrive this way open no camera by themselves: no
+  monitor plane, view cone or camera name appears until you pick one, and a
+  selected camera's name is no longer shown twice. Mapped ALPR Cameras stay a layer you switch on yourself (Bilawal
   Sidhu, @bilawalsidhu, #2247).
