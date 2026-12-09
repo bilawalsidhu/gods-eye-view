@@ -126,7 +126,7 @@ function atlasSizeOf(sprite, widthPx) {
 /**
  * The atlas sprites an ALPR presentation draws: a rimless glow head on a stem
  * of each baked length (`head(units)`, built when a view first draws it;
- * `heads` names four of them), the camera badge in the layer's accent
+ * `heads` names four of them), the plate-reader badge in the layer's accent
  * (street tier) and the selected badge (focus brackets in `selectedAccent`),
  * both flat on the ground point so they sit on the apex of the camera's view
  * wedge, the flat city-coverage dot, and the accents as canvas `'r, g, b'`
@@ -147,11 +147,11 @@ export function alprAtlasSprites(atlas) {
     }
     return sprite;
   };
-  // The camera glyph every camera layer draws, told apart by this accent.
+  // Distinct license-plate glyph so plate readers read apart from CCTV cameras.
   const badge = (brackets) =>
     atlasBadgeStemSvg({
       rim: accent,
-      glyph: 'camera',
+      glyph: 'plate',
       brackets,
       bracketColor: selectedAccent,
       stemUnits: 0,

@@ -2028,6 +2028,11 @@ test('atlasTiers: the dot above 25 km, a metro stem, a flat badge below 2.5 km, 
   const globe = view(32_000);
   assert.equal(globe.stem.show, false, 'no stem above the metro tier');
   assert.equal(globe.pin.imageLod, undefined, 'never the badge up there');
+  assert.ok(
+    globe.pin.image.svg.includes('<radialGradient') &&
+      globe.pin.image.svg.includes('fill="#ffffff"'),
+    'luminous radial-glow orb with bright inner pip',
+  );
   const dot = globe.pin.image;
   const metro = view(10_000);
   assert.equal(metro.stem.show, true, 'a metro stem');
@@ -2414,14 +2419,21 @@ test('a clicked datacenter draws selected: bracket badge, brighter footprint, ou
     'the click still selects through the shared store',
   );
   assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), true);
-  // Drawn at once, before the next frame.
+  // Drawn at once, before the next frame: flat on the ground, stem hidden.
   const pin = h.item('pins', 'dc-hall');
+  const selectedStem = h.item('stems', 'dc-hall');
   assert.notEqual(pin.image, pinBefore.image, 'the bracket badge');
   assert.match(decodeURIComponent(pin.image.svg), /stroke="#fff1c2"/);
   assert.equal(pin.imageLod, undefined);
   assert.equal(pin.scale, 1.18);
   assert.ok(pin.size[0] > pinBefore.size[0], 'room for the brackets');
   assert.equal(pin.size[0], pin.size[1], 'flat: no baked stem');
+  assert.equal(selectedStem.show, false, 'selected badge hides its stem');
+  assert.deepEqual(
+    pin.pos,
+    selectedStem.positions[0],
+    'selected focus badge anchors flat at the ground site',
+  );
   const fill = h.item('fills', 'dc-hall');
   assert.ok(fill.fill[3] > fillBefore.fill[3], 'a brighter footprint');
   assert.ok(fill.fill[3] <= 0.55, 'still translucent');
@@ -2443,15 +2455,22 @@ test('a clicked datacenter draws selected: bracket badge, brighter footprint, ou
     'the highlight asks for its frame',
   );
 
-  // Through the tiers it stays the bracket badge, in the LOD set.
+  // Through the tiers it stays the bracket badge, grounded with no stem, in the LOD set.
   for (const height of [8_000, 1_500, 40_000, 400_000]) {
     h.view(height);
     h.env.moveEnd.raise();
     h.frames(60);
     const drawn = h.item('pins', 'dc-hall');
+    const stem = h.item('stems', 'dc-hall');
     assert.equal(drawn.image, pin.image, `bracket badge at ${height} m`);
     assert.equal(drawn.show, true, `shown at ${height} m`);
     assert.equal(drawn.scale, 1.18);
+    assert.equal(stem.show, false, `stem stays hidden at ${height} m`);
+    assert.deepEqual(
+      drawn.pos,
+      stem.positions[0],
+      `stays grounded at ${height} m`,
+    );
     assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), true);
   }
 });

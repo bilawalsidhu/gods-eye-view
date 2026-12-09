@@ -28,7 +28,6 @@ import {
 import { createInfrastructureOverlayEntry } from './infrastructureOverlayEntry.js';
 import {
   createGeojsonPins,
-  crispDotSvg,
   tacticalBadgeSvg,
   tacticalGlyphMarkup,
 } from './geojsonPins.js';
@@ -49,6 +48,7 @@ import {
 import { spriteDrawOrder } from './spriteOrder.js';
 import {
   atlasBadgeStemSvg,
+  atlasGlowStemSvg,
   atlasPosePitch,
   createAtlasStemAnimator,
 } from './atlasMarkers.js';
@@ -359,7 +359,7 @@ const STEM_ALPHA = 0.72;
  * static batch, and a glow line would cost a material and a command a frame.
  */
 const GOSSAMER_STEM_WIDTH_PX = 1;
-const GOSSAMER_STEM_ALPHA = 0.5;
+const GOSSAMER_STEM_ALPHA = 0.58;
 const PIN_SIZE_PX = 8;
 const BLACK = Object.freeze([0, 0, 0, 1]);
 const WHITE = Object.freeze([1, 1, 1, 1]);
@@ -965,10 +965,19 @@ export function createLocalGeoJsonLayer(
       next.selected = true;
       // Never evicted, hidden by a neighbour's badge or lifted while selected.
       _activeLodIds.add(next.id);
+      if (useBadgeMarkers) {
+        // Anchor the flat focus badge and its label directly on the ground site.
+        next.stemFlush = true;
+        next.baseStemFlush = true;
+        next.baseStemHeightM = 0;
+        Object.assign(next.tip, next.base);
+      }
     }
     const changed = [previous, next].filter(Boolean);
-    if (useBadgeMarkers) drawn.sets.pins.upsert(changed.map(badgeMarkerItem));
-    else {
+    if (useBadgeMarkers) {
+      drawn.sets.pins.upsert(changed.map(badgeMarkerItem));
+      drawn.sets.stems.upsert(changed.map(stemItem));
+    } else {
       drawn.sets.dots.upsert(changed.map(dotItem));
       const pins = changed.filter((record) => record.part.kind === 'point');
       if (pins.length) drawn.sets.pins.upsert(pins.map(pinItem));
@@ -1260,11 +1269,11 @@ export function createLocalGeoJsonLayer(
           rgba: own.rgba,
           cssColor: own.css,
           badgeDot: useBadgeMarkers
-            ? crispDotSvg({
-                fill: globeDotColor || own.css,
-                fillOpacity: 1,
-                radius: 8.2,
-              })
+            ? atlasGlowStemSvg({
+                color: globeDotColor || own.css,
+                stemUnits: 0,
+                pip: true,
+              }).image
             : null,
           badgeIcon: useBadgeMarkers
             ? tacticalBadgeSvg({
@@ -2393,7 +2402,7 @@ const pinItem = (record) => ({
  */
 const badgeMarkerItem = (record) => ({
   id: record.id,
-  pos: copy(record.tip),
+  pos: copy(record.selected ? record.base : record.tip),
   ...(record.selected
     ? { image: record.selectedIcon, imageLod: undefined }
     : // On the Atlas tiers the badge shows in the street tier only, else
@@ -2513,7 +2522,11 @@ const stemItem = (record) => ({
     color: withAlpha(record.rgba, record.stemAlpha ?? 1),
   },
   meta: record.carrier,
-  show: record.visible && !record.stemFlush && !record.staggerHidden,
+  show:
+    record.visible &&
+    !record.stemFlush &&
+    !record.staggerHidden &&
+    !(record.selected && record.selectedIcon),
 });
 
 /**
@@ -2700,7 +2713,9 @@ function updateLocalStemGeometry(
     away,
     fov,
     sizing.canvasHeight,
-    stemConfig ?? undefined,
+    record.selected && record.selectedIcon
+      ? ATLAS_FLUSH_STEM
+      : (stemConfig ?? undefined),
   );
   const tipHeight = record.groundHeight + metrics.heightM;
   record.baseStemHeightM = metrics.heightM;

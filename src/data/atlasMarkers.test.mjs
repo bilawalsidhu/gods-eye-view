@@ -37,7 +37,10 @@ test('atlasStemVariant grows stems below the 25 km metro tier and drops them str
   assert.equal(atlasStemVariant(16_000, deg(-35)), 'short');
   assert.equal(atlasStemVariant(8_000, deg(-35)), 'full');
   assert.equal(atlasStemVariant(1_500, deg(-35)), 'full');
-  assert.equal(atlasStemVariant(8_000, deg(-70)), 'short');
+  // Oblique views stay upright through 72°; shortening starts only near nadir.
+  assert.equal(atlasStemVariant(8_000, deg(-65)), 'full');
+  assert.equal(atlasStemVariant(8_000, deg(-72)), 'full');
+  assert.equal(atlasStemVariant(8_000, deg(-79)), 'short');
   assert.equal(atlasStemVariant(8_000, deg(-89)), 'none');
   // Height alone when the pitch is unknown.
   assert.equal(atlasStemVariant(8_000, Number.NaN), 'full');
@@ -175,6 +178,14 @@ test('atlasStemFactor never jumps: no cliff in height or in pitch', () => {
     atlasStemFactor(ATLAS_TIERS.streetM + 1, deg(-35)),
     atlasStemFactor(ATLAS_TIERS.streetM - 1, deg(-35)),
   );
+  // Stems stay full across normal oblique angles (up to 72°), only shortening
+  // gracefully as the view approaches near-nadir top-down (> 74° -> 86°).
+  assert.equal(atlasStemFactor(8_000, deg(-45)), 1);
+  assert.equal(atlasStemFactor(8_000, deg(-65)), 1);
+  assert.equal(atlasStemFactor(8_000, deg(-72)), 1);
+  const nearNadir = atlasStemFactor(8_000, deg(-80));
+  assert.ok(nearNadir > 0.2 && nearNadir < 0.8, `near-nadir: ${nearNadir}`);
+  assert.equal(atlasStemFactor(8_000, deg(-86)), 0);
   // Tilting toward straight down attenuates smoothly to nothing.
   previous = atlasStemFactor(8_000, deg(-30));
   assert.equal(previous, 1);
@@ -186,7 +197,7 @@ test('atlasStemFactor never jumps: no cliff in height or in pitch', () => {
     previous = factor;
   }
   assert.equal(previous, 0, 'no stem straight down');
-  assert.ok(steepest < 0.01, `steepest step per 0.1 deg: ${steepest}`);
+  assert.ok(steepest < 0.02, `steepest step per 0.1 deg: ${steepest}`);
 });
 
 test('baked stem lengths are a short ladder that fits the shared icon atlas', () => {

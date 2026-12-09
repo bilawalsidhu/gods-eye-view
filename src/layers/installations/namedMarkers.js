@@ -268,16 +268,16 @@ export function createNamedMarkers({
     places_candidate: '#e2c4ff',
   });
 
-  /** Solid core radius of a site's glow dot, in the sprite's 48 units. */
-  const ATLAS_SITE_CORE_UNITS = 9.5;
+  /** Focus brackets on the selected badge: a warm white, matching sibling Atlas layers. */
+  const ATLAS_SITE_BRACKET_HEX = '#fff1c2';
 
   /**
-   * A marker on the Atlas tiers: the rimless accent glow dot above the metro
-   * tier (no stem, never the badge); the dot on a stem of the eased length
-   * through the metro tier; and its tactical badge flat on the ground point
-   * in the street tier and whenever it is selected. Only the stemmed glow dot is turned
-   * along the local vertical (it is rotationally symmetric); a badge never
-   * is, so its glyph stays upright.
+   * A marker on the Atlas tiers: the rimless accent glow orb above the metro
+   * tier (no stem, never the badge); the luminous orb on a stem of the eased
+   * length through the metro tier; and its tactical badge flat on the ground
+   * point in the street tier and whenever it is selected (with focus brackets).
+   * Only the stemmed glow orb is turned along the local vertical (it is
+   * rotationally symmetric); a badge never is, so its glyph stays upright.
    */
   function atlasPointItem(marker, record, accent, glyphColor, selected) {
     const badge = atlasView.street || selected;
@@ -292,14 +292,14 @@ export function createNamedMarkers({
             0.8,
           ),
           disc: badgeDiscFill,
+          brackets: selected,
+          bracketColor: ATLAS_SITE_BRACKET_HEX,
           stemUnits: 0,
         })
-      : // A wide solid core: a site's dot is drawn small from the globe and
-        // has to read as a dot there, not as a haze.
-        atlasGlowStemSvg({
+      : atlasGlowStemSvg({
           color: accent,
           stemUnits: atlasView.units,
-          coreRadius: ATLAS_SITE_CORE_UNITS,
+          pip: true,
         });
     let size = atlasSizes.get(sprite);
     if (!size) {

@@ -5840,11 +5840,12 @@ Every layer follows the same eye-height tiers (`ATLAS_TIERS`,
 - **Globe and continental**, above 25 km: plain rimless glow dots, no stems.
 - **Metro**, 25 to 2.5 km: heads stand on fine stems that grow as the view
   descends (`rise` from 25 km, `short` below 19 km, `full` below 13 km, ±6 %
-  hysteresis). Views steeper than 62° below the horizon shorten the stem, and
-  steeper than 78° drop it.
+  hysteresis). Stems remain upright across normal oblique views (up to 74°
+  below the horizon), shortening smoothly only as the view approaches near-nadir
+  top-down (74°–86° on the continuous curve; 74°/84° on discrete variants).
 - **Street**, below 2.5 km (±12 % hysteresis): dark circular badges flat on
   their ground points, with no stem. A selected or active item draws its flat
-  badge at every height.
+  focus-bracket badge on the ground at every height (hiding its stem).
 
 Only the rimless glow head ever stands on a stem and turns with it (it is
 rotationally symmetric, so the turn never shows in it). A badge has a glyph
@@ -5858,9 +5859,10 @@ view, well inside every hysteresis band), or on its own frame walk, and
 writes only when the tier changed. A continuous zoom crosses each tier as it
 passes; a view inside a band reads the pose and writes nothing.
 
-The globe-scale glow dot has a solid core (7.2 of the sprite's 48 units, 9.5
-for installations, whose dots draw smallest) under a 0.8 halo, so it reads as
-a dot on dark imagery. Datacenter and dam dots are opaque.
+The glow orb shares one luminous translucent geometry across CCTV, ALPR,
+installations, datacenters and dams (6.4-unit translucent core inside a
+17-unit 3-stop radial halo, with a crisp white inner pip for video cameras,
+plate readers and infrastructure).
 
 The sprites are pre-baked SVG icons, built once per visual key and rasterised
 once into the shared GPU icon atlas; no sprite is drawn on a canvas per frame
@@ -5919,9 +5921,10 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   coral-amber for stills; unverified feeds are a dimmer slate glow. The
   classic marker mode keeps its own green and sky tones.
 - **ALPR** (`alpr.atlas: { accent, selectedAccent }`): metro-tier glow heads on
-  stems, flat street-tier camera badges in the accent (the camera glyph every
-  camera layer draws), and the selected camera's flat badge with focus
-  brackets in `selectedAccent` at every height, re-tiered as the view moves
+  stems, flat street-tier plate-reader badges in the accent (a crisp white
+  license-plate glyph, distinct from CCTV's camera glyph), and the selected
+  camera's flat plate badge with focus brackets in `selectedAccent` at every
+  height, re-tiered as the view moves
   and when it settles (one redraw per tier change). The badge is centred on
   the ground point its direction wedge fans from, so it sits on the wedge's
   apex. The close-in overlay's cohort follows a moving view too (at most
@@ -5957,13 +5960,16 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   `ambientDetection: false` no camera is detectable, so no direction pills or
   counts show; the selected badge's brackets and card mark the selection.
 - **Infrastructure**: `stemStyle: 'gossamer'` on a datacenter or dam
-  presentation draws its stems as a finer, fainter hairline (1 px at 0.5 alpha,
+  presentation draws its stems as a finer hairline (1 px at 0.58 alpha,
   against 1.25 px at 0.72). It stays a solid line on purpose: only solid lines
   settle into the renderer's static batch, and a glow line would cost a
   material and a draw command every frame. `atlasTiers: { metroStemPx }`
   (badge mode) puts stems and markers on the Atlas tiers: no
-  stem and the dot above 25 km, a stem growing to `metroStemPx` through the
-  metro tier on the dot, and the badge flat on its ground point below 2.5 km.
+  stem and a luminous radial-glow orb (with bright white inner pip) above 25 km,
+  a stem growing to `metroStemPx` through the metro tier under the glow orb,
+  and the badge flat on its ground point below 2.5 km. A selected datacenter or
+  dam anchors its flat focus-bracket badge directly on the ground site and hides
+  its stem at every height.
   The tier is read on every frame the view moves, ahead of the walk's own
   450 ms interval, and a crossing walks at once.
   A tier change redraws every stem and marker once; records built anew (a
@@ -5971,9 +5977,10 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   stagger lifts badges only in the street tier, so no flushed stem shows above
   25 km and metro stems stay one height.
 - **Installations** (`installations.atlas: true`, badge mode): the rimless
-  accent dot above 25 km (never the badge there), the dot on a growing stem
-  through the metro tier, and the tactical badge flat on its ground point
-  below 2.5 km and whenever the site is selected. The tier is read before the first write, so a layer enabled
+  luminous radial-glow orb (with white inner pip) above 25 km (never the badge
+  there), the orb on a growing stem through the metro tier, and the tactical
+  badge flat on its ground point below 2.5 km and whenever the site is selected
+  (with warm-white focus brackets when selected). The tier is read before the first write, so a layer enabled
   straight into the metro tier draws stems at once, and again on camera moves
   (at most `MILITARY_POINT_CAP` writes per tier change). `badgeAccent` and
   `badgeGlyphColor` draw every class in one accent family.

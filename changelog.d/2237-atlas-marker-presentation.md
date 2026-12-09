@@ -10,8 +10,12 @@
   Axis-rotated icons now lean by their projected vertical, perspective
   included, as the stub renderer and canvas overlays do, and always draw on
   the GPU icon set; the query port's `project` takes an optional `out`. Only the
-  rimless glow head stands on a stem and turns with it, so a badge's glyph is
-  upright in every view; ALPR badges draw the camera glyph in their own accent.
+  rimless luminous glow head (shared across CCTV, ALPR, installations,
+  datacenters and dams) stands on a stem and turns with it, so a badge's glyph
+  is upright in every view; stems remain upright across oblique views
+  (shortening only near nadir), selected infrastructure badges anchor flat on
+  the ground site with their stem hidden, and ALPR badges draw a crisp
+  license-plate glyph in their own accent.
   Tiers follow the view while it moves (the camera's `changed` event), not only
   when it settles, and so does the ALPR close-in overlay, so a camera's
   direction wedge draws on arrival and through an orbit. A selected CCTV

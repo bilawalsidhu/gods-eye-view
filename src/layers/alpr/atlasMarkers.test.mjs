@@ -91,11 +91,13 @@ test('atlas ALPR markers become flat upright camera badges in the street tier', 
   const { svg } = alprAtlasSprites(ATLAS).badge.image;
   assert.ok(svg.includes(`stroke="${ATLAS.accent}"`), 'the rose rim');
   assert.ok(!svg.includes('<linearGradient'), 'no stem');
-  // The camera glyph every camera layer draws: a body and a lens wedge.
+  // Distinct license-plate glyph (plate outline + reading bar), not CCTV's camera glyph.
   const cctvBadge = atlasBadgeStemSvg({ rim: '#52d4ff', stemUnits: 0 });
-  const glyph = (text) => text.match(/<rect[^>]+\/><path d="M28[^>]+\/>/)?.[0];
-  assert.ok(glyph(svg), 'a camera glyph');
-  assert.equal(glyph(svg), glyph(cctvBadge.image.svg));
+  const plateGlyph = (text) =>
+    text.match(/<rect[^>]*fill="none"[^>]*\/><rect[^>]*fill="#ffffff"[^>]*\/>/)?.[0];
+  assert.ok(plateGlyph(svg), 'a license-plate glyph');
+  assert.equal(plateGlyph(cctvBadge.image.svg), undefined);
+  assert.ok(!svg.includes('M28.6 22.6'), 'distinct from CCTV camera wedge');
 });
 
 test('atlas ALPR markers draw flat straight down, take the pick proxy, and redraw once', () => {

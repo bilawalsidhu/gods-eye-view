@@ -119,9 +119,9 @@ export const ATLAS_STEM_LIMITS = Object.freeze({
   /** Above this height (and up to `riseAboveM`) stems are short. */
   shortAboveM: 13_000,
   /** Views steeper than this pitch below the horizon draw no stem. */
-  noneSteeperRad: (78 * Math.PI) / 180,
+  noneSteeperRad: (84 * Math.PI) / 180,
   /** Views steeper than this (up to `noneSteeperRad`) draw short stems. */
-  shortSteeperRad: (62 * Math.PI) / 180,
+  shortSteeperRad: (74 * Math.PI) / 180,
   /** Fractional height hysteresis around each height threshold. */
   heightHysteresis: 0.06,
   /** Pitch hysteresis (radians) around each pitch threshold. */
@@ -202,13 +202,13 @@ export const ATLAS_STEM_CURVE = Object.freeze({
   /** Stems are full at and below this height (m), down to the collapse. */
   fullBelowM: 11_000,
   /** The collapse starts at this multiple of the street tier's ceiling. */
-  collapseFromStreet: 2.2,
+  collapseFromStreet: 1.8,
   /** ...and is complete at this multiple: the street tier's release line. */
   collapseToStreet: 1.12,
   /** Views steeper than this pitch below the horizon start to shorten. */
-  shortenSteeperRad: (58 * Math.PI) / 180,
+  shortenSteeperRad: (74 * Math.PI) / 180,
   /** Views at least this steep draw no stem. */
-  noneSteeperRad: (80 * Math.PI) / 180,
+  noneSteeperRad: (86 * Math.PI) / 180,
 });
 
 /**
@@ -423,20 +423,20 @@ function svgRoot(height, body) {
  */
 function stemMarkup(id, color, top, bottom, { opacity, width }) {
   const half = width / 2;
-  const foot = Math.max(0.3, half * 0.45);
+  const foot = Math.max(0.45, half * 0.55);
   return (
     `<linearGradient id="${id}" x1="0" y1="${top}" x2="0" y2="${bottom}" ` +
     `gradientUnits="userSpaceOnUse">` +
     `<stop offset="0" stop-color="${color}" stop-opacity="${opacity}"/>` +
     `<stop offset="0.55" stop-color="${color}" ` +
-    `stop-opacity="${(opacity * 0.6).toFixed(3)}"/>` +
+    `stop-opacity="${(opacity * 0.68).toFixed(3)}"/>` +
     `<stop offset="1" stop-color="${color}" ` +
-    `stop-opacity="${(opacity * 0.22).toFixed(3)}"/>` +
+    `stop-opacity="${(opacity * 0.35).toFixed(3)}"/>` +
     `</linearGradient>` +
     `<path d="M${24 - half} ${top} L${24 + half} ${top} L${24 + foot} ` +
-    `${bottom - 1.2} L${24 - foot} ${bottom - 1.2} Z" fill="url(#${id})"/>` +
-    `<circle cx="24" cy="${bottom - 1.4}" r="1.4" fill="${color}" ` +
-    `fill-opacity="${(opacity * 0.7).toFixed(3)}"/>`
+    `${bottom - 1.5} L${24 - foot} ${bottom - 1.5} Z" fill="url(#${id})"/>` +
+    `<circle cx="24" cy="${bottom - 1.7}" r="1.7" fill="${color}" ` +
+    `fill-opacity="${(opacity * 0.78).toFixed(3)}"/>`
   );
 }
 
@@ -449,12 +449,12 @@ function stemMarkup(id, color, top, bottom, { opacity, width }) {
  *   by named variant.
  * @param {number} [options.stemUnits] Stem length in SVG units, over `stem`:
  *   drawn at the nearest baked length (`atlasStemUnits`).
- * @param {number} [options.coreRadius=7.2] Solid core radius (units).
- * @param {number} [options.haloRadius=16] Halo radius (units).
- * @param {number} [options.haloOpacity=0.8] Halo opacity at the core.
+ * @param {number} [options.coreRadius=6.4] Translucent core radius (units).
+ * @param {number} [options.haloRadius=17] Halo radius (units).
+ * @param {number} [options.haloOpacity=0.78] Halo opacity at the core.
  * @param {boolean} [options.pip=false] A white hot-spot in the core.
- * @param {number} [options.stemOpacity=0.78] Stem opacity under the head.
- * @param {number} [options.stemWidth=1.5] Stem width under the head (units).
+ * @param {number} [options.stemOpacity=0.85] Stem opacity under the head.
+ * @param {number} [options.stemWidth=2] Stem width under the head (units).
  * @param {boolean} [options.hollow=false] Draw the head as a clean ring.
  * @returns {AtlasSprite} The sprite.
  */
@@ -462,12 +462,12 @@ export function atlasGlowStemSvg({
   color,
   stem = 'full',
   stemUnits: givenUnits,
-  coreRadius = 7.2,
-  haloRadius = 16,
-  haloOpacity = 0.8,
+  coreRadius = 6.4,
+  haloRadius = 17,
+  haloOpacity = 0.78,
   pip = false,
-  stemOpacity = 0.78,
-  stemWidth = 1.5,
+  stemOpacity = 0.85,
+  stemWidth = 2,
   hollow = false,
 } = {}) {
   const stemUnits =
@@ -495,9 +495,10 @@ export function atlasGlowStemSvg({
       (hollow
         ? `<circle cx="24" cy="24" r="${coreRadius}" fill="none" ` +
           `stroke="${color}" stroke-opacity="0.65" stroke-width="1.4"/>`
-        : `<circle cx="24" cy="24" r="${coreRadius}" fill="${color}"/>`) +
+        : `<circle cx="24" cy="24" r="${coreRadius}" fill="${color}" ` +
+          `fill-opacity="0.86"/>`) +
       (pip
-        ? `<circle cx="24" cy="24" r="1.9" fill="#ffffff" fill-opacity="0.92"/>`
+        ? `<circle cx="24" cy="24" r="2.1" fill="#ffffff" fill-opacity="0.94"/>`
         : '');
     const body = stemUnits
       ? stemMarkup('s', color, 24 + coreRadius + 0.6, groundUnits, {
@@ -532,8 +533,8 @@ function glyphMarkup(glyph, color) {
     // A licence plate reader: a plate outline with a solid reading bar.
     return (
       `<rect x="14.4" y="18.4" width="19.2" height="11.2" rx="2" ` +
-      `fill="none" stroke="${color}" stroke-width="1.6"/>` +
-      `<rect x="18.6" y="22.9" width="10.8" height="2.2" rx="1.1" ` +
+      `fill="none" stroke="${color}" stroke-width="2"/>` +
+      `<rect x="18.4" y="22.8" width="11.2" height="2.4" rx="1.2" ` +
       `fill="${color}"/>`
     );
   }

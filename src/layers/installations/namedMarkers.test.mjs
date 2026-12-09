@@ -550,11 +550,17 @@ test('atlas installations follow the shared tiers: dot, stemmed dot, flat badge'
   assert.equal(metro.anchor, 'center');
   assert.ok(!isBadge(metro));
   assert.ok(metro.image.svg.includes('<linearGradient'), 'a stem');
+  assert.ok(
+    metro.image.svg.includes('<radialGradient') &&
+      metro.image.svg.includes('fill="#ffffff"'),
+    'luminous radial-glow orb with bright inner pip',
+  );
   assert.ok(metro.size[1] > metro.size[0] * 3);
-  // Selected in the metro tier: the flat badge, never turned.
+  // Selected in the metro tier: the flat badge with focus brackets, never turned.
   h.state.selectedId = 'osm:airfield:1';
   h.markers.sync(records);
   assert.ok(isBadge(item()));
+  assert.ok(item().image.svg.includes('stroke="#fff1c2"'), 'focus brackets');
   assert.equal(item().rotationMode, undefined);
   assert.equal(item().size[0], item().size[1]);
   h.state.selectedId = null;
