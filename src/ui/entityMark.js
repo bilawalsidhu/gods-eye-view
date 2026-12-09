@@ -12,7 +12,11 @@ import {
   classifyAircraft,
 } from '../data/aircraftClass.js';
 import { aircraftIcon } from '../data/aircraftIcons.js';
-import { nonVesselSprite, vesselSprite } from '../data/vesselSprites.js';
+import {
+  nonVesselAircraftGlyph,
+  nonVesselSprite,
+  vesselSprite,
+} from '../data/vesselSprites.js';
 import { nonVesselKind, vesselKind } from '../data/vesselTypes.js';
 
 const VESSEL_LAYERS = new Set(['ais-live-vessels']);
@@ -21,13 +25,15 @@ const AIRCRAFT_KINDS = new Set(Object.keys(AIRCRAFT_CLASS_LABELS));
 export const AID_MARK = 'aid';
 /**
  * What a vessel layer's record that is not a vessel is marked as, by its
- * kind (`nonVesselKind`): the map's buoy, station mast, platform or aircraft.
+ * kind (`nonVesselKind`): the map's buoy, station mast, platform, aircraft
+ * or helicopter.
  */
 const NON_VESSEL_MARKS = new Set([
   AID_MARK,
   'station',
   'platform',
   'aircraft',
+  'helicopter',
   'beacon',
 ]);
 
@@ -61,7 +67,14 @@ export function markKind(layerId, source) {
       mmsi: subject.mmsi,
       destination: subject.destination,
       virtual: subject.virtual,
+      sarAircraft: subject.sarAircraft,
+      altitudeM: subject.altitudeM,
     });
+    if (mark === 'aircraft') {
+      return nonVesselAircraftGlyph(subject) === 'helicopter'
+        ? 'helicopter'
+        : 'aircraft';
+    }
     return mark ?? vesselKind(type);
   }
   return '';
