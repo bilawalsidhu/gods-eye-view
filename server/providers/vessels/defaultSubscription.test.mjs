@@ -34,6 +34,6 @@ test('a base station report becomes a station row', (t) => {
       time_utc: new Date(now).toISOString(),
     },
   });
-  const row = store.aisStreamRows(10).find((r) => r.mmsi === '002442234');
+  const row = store.aisStreamRows(10).rows.find((r) => r.mmsi === '002442234');
   assert.equal(nonVesselKind(row), 'station');
 });
