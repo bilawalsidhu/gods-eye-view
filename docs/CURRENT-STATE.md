@@ -6205,7 +6205,8 @@ which embeds the MAP_KEY.
   tiles while it runs on, so the outline closes all the way round. A touching
   site that was not part of the selection is not joined to it. The fill
   waits for this read rather than draw the view's part first. A read that
-  fails leaves the view's geometry; a read that lost a tile draws what it
+  fails, or lost a tile and found none of the site in the rest, leaves the
+  view's geometry; a read that lost a tile draws what it
   got but is not taken for the whole footprint (`wholeFootprint` is set only
   once the outline closed), and either is read again with each refresh until
   it closes. A site too large for the tile cap stays open and is not read

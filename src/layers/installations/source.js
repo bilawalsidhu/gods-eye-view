@@ -440,8 +440,10 @@ export function createInstallationSource({
      * @param {{signal?: AbortSignal}} [options]
      * @returns {Promise<{footprints: Array, outlineLines: Array,
      *   tileZoom: number, closed: boolean, partial: boolean}|null>} Null when
-     *   the tiles hold none of the site; `closed` false when the cap or a
-     *   failed tile left an edge open, `partial` true when a tile failed.
+     *   every tile was read and they hold none of the site; `closed` false
+     *   when the cap or a failed tile left an edge open, `partial` true when
+     *   a tile failed. Rejects when a tile failed and the rest hold none of
+     *   the site.
      */
     async getSiteFootprint({ keys, box }, { signal } = {}) {
       const { south, west, north, east } = box || {};
@@ -507,6 +509,12 @@ export function createInstallationSource({
             else wanted.set(tileKey(tile), tile);
           }
       }
+      // None of the site in the tiles read: with a tile missing that is no
+      // answer (the site may be in that one), so the caller reads again.
+      if (!own.length && partial)
+        throw Object.assign(new Error('Map tiles temporarily unavailable'), {
+          failureReason: 'tiles_unavailable',
+        });
       if (!own.length) return null;
       return {
         footprints: own.map(

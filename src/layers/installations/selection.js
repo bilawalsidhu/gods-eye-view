@@ -81,10 +81,16 @@ export function createSelection({
   function retainSelected(records, box = null) {
     layerState.retained = null;
     const kept = layerState.selectedGeometry;
-    if (!kept || kept.id !== layerState.selectedId) return records;
+    const selectedId = layerState.selectedId;
+    // A read that failed, or lost a tile, is tried again with each refresh:
+    // for a site still a bare point too, which has nothing kept.
+    if (box && selectedId)
+      resolveFootprint(
+        selectedId,
+        kept?.id === selectedId ? kept : layerState.recordById.get(selectedId),
+      );
+    if (!kept || kept.id !== selectedId) return records;
     if (box && !inView(kept, box)) return records;
-    // A read that failed, or lost a tile, is tried again with each refresh.
-    if (box) resolveFootprint(kept.id, kept);
     const keys = siteKeys(kept);
     const replaced = new Set();
     for (const record of records) {

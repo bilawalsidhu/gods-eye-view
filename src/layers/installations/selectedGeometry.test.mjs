@@ -19,6 +19,7 @@ import {
 const SELECTED = 'osm:military:w123';
 const NEIGHBOUR = 'osm:military:w789';
 const OTHER = 'osm:military:w456';
+const DEPOT = 'osm:military:w321';
 
 /** A closed rectangular ring of `[lon, lat]`. */
 const rectangle = (west, south, east, north) => [
@@ -37,6 +38,12 @@ const AREAS = {
   w123: { name: 'Truppenübungsplatz', box: [11.5, 49.3, 12.6, 50.1] },
   w789: { name: 'Kaserne Nord', box: [12.6, 49.6, 12.8, 49.8] },
   w456: { name: 'Standortübungsplatz', box: [13.5, 49.69, 13.52, 49.71] },
+  // A depot inside one tile, whose named box takes in its neighbours.
+  w321: {
+    name: 'Depot',
+    box: [14.0, 49.7, 14.01, 49.71],
+    named: [13.9, 49.6, 14.15, 49.8],
+  },
 };
 /** The tile feature id of an OSM way (`militaryOsmKey`). */
 const featureKey = (osmKey) => `${osmKey.slice(1)}2`;
@@ -57,6 +64,8 @@ function fakeMapTiles(areas, reads, gate = () => null, lost = () => false) {
       signal?.throwIfAborted();
       // A tile that fails is left out, and the answer says it is partial.
       const good = asked.filter((tile, index) => !lost(tile, index));
+      // As the tile source: no tile at all is an error, not an answer.
+      if (!good.length) throw new Error('tiles unavailable');
       return {
         partial: good.length !== asked.length,
         tiles: good.map(({ x, y }) => {
@@ -88,8 +97,19 @@ function fakeMapTiles(areas, reads, gate = () => null, lost = () => false) {
   };
 }
 
+/** Whether a tile holds any of a `[west, south, east, north]` box. */
+function overlaps({ z, x, y }, [west, south, east, north]) {
+  const tile = tileToBBox(z, x, y);
+  return (
+    tile.west <= east &&
+    tile.east >= west &&
+    tile.south <= north &&
+    tile.north >= south
+  );
+}
+
 /** The bundled names pack's record of an area: a named point, no footprint. */
-function namedPoint(osmKey, { name, box }) {
+function namedPoint(osmKey, { name, box, named = box }) {
   const [west, south, east, north] = box;
   return {
     id: `osm:military:${osmKey}`,
@@ -97,7 +117,7 @@ function namedPoint(osmKey, { name, box }) {
     name,
     longitude: (west + east) / 2,
     latitude: (south + north) / 2,
-    bbox: box,
+    bbox: named,
     class: 'range',
     areaM2: (east - west) * (north - south) * 1e10,
     kind: 'installation',
@@ -133,6 +153,7 @@ function harness(t) {
   let gate = null;
   let failTiles = false;
   let loseTile = false;
+  let loseTilesOf = null;
   ctx.source = createInstallationSource({
     fetchImpl: async () =>
       new Response(JSON.stringify({ code: 'OVERPASS_NOT_CONFIGURED' }), {
@@ -145,7 +166,7 @@ function harness(t) {
     mapTiles: fakeMapTiles(AREAS, tileReads, async () => {
       await gate;
       if (failTiles) throw new Error('tiles unavailable');
-    }, (_tile, index) => loseTile && index === 0),
+    }, (tile, index) => (loseTile && index === 0) || (loseTilesOf && overlaps(tile, AREAS[loseTilesOf].box))),
   });
   let box = INSIDE;
   ctx.services.ground.resolveGroundFloorCellsBounded = async () => {};
@@ -190,6 +211,10 @@ function harness(t) {
     /** Each read loses its first tile: the answer is partial. */
     loseTile(losing) {
       loseTile = losing;
+    },
+    /** Every tile holding any of this area fails; the others answer. */
+    loseTilesOf(osmKey) {
+      loseTilesOf = osmKey;
     },
     async load(next) {
       box = next;
@@ -486,6 +511,28 @@ test('a read that lost a tile is not taken for the whole footprint, and the next
   assert.equal(h.tileReads.length, reads, 'whole: nothing more is read');
 });
 
+test('a read whose only tile with the site failed is no answer: the next refresh reads again and draws it', async (t) => {
+  const h = harness(t);
+  await h.load(PAST_TILE_CAP);
+  h.loseTilesOf('w321');
+  const reads = h.tileReads.length;
+  assert.equal(await h.select(DEPOT), true);
+  assert.ok(h.tileReads.length - reads > 1, 'other tiles answered');
+  assert.equal(
+    h.state.footprintLookup.state,
+    'failed',
+    'not taken for a site the tiles do not hold',
+  );
+  assert.equal(h.state.selectedId, DEPOT);
+  assert.equal(h.state.recordById.get(DEPOT).pointOnly, true);
+  assert.equal(h.fills().length, 0);
+
+  h.loseTilesOf(null);
+  await h.load(PAST_TILE_CAP);
+  assertWhole(h, DEPOT);
+  assert.equal(h.state.footprintLookup.state, 'found');
+});
+
 test("a site's footprint is followed across the edge of the tiles its box covers, up to the tile cap", async () => {
   const reads = [];
   const source = createInstallationSource({
@@ -530,6 +577,22 @@ test("a site's footprint is followed across the edge of the tiles its box covers
     await source.getSiteFootprint({ keys: new Set(['w1']), box: partial }),
     null,
     'none of the site in the tiles',
+  );
+  // The same with a tile missing is no answer.
+  const holed = createInstallationSource({
+    mapTiles: fakeMapTiles(
+      AREAS,
+      [],
+      () => null,
+      (_tile, index) => index === 0,
+    ),
+  });
+  await assert.rejects(
+    holed.getSiteFootprint({
+      keys: new Set(['w1']),
+      box: { west: 11.5, south: 49.3, east: 12.6, north: 50.1 },
+    }),
+    (error) => error.failureReason === 'tiles_unavailable',
   );
   await assert.rejects(
     source.getSiteFootprint({ keys: new Set(), box: partial }),
