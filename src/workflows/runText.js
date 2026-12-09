@@ -49,6 +49,21 @@ export function formatRunTime(iso) {
   return Number.isFinite(at) ? formatDate(at, TIME) : '';
 }
 
+/**
+ * When a capped list of passes runs until: its last listed rise, or the
+ * window's start when every listed pass was already under way then.
+ * @param {string} lastRise ISO
+ * @param {string} [windowFrom] ISO
+ */
+export function listedUntil(lastRise, windowFrom) {
+  const times = [Date.parse(lastRise), Date.parse(windowFrom)].filter(
+    Number.isFinite,
+  );
+  return times.length
+    ? formatRunTime(new Date(Math.max(...times)).toISOString())
+    : '';
+}
+
 const GEOMETRY_NAMES = {
   point: msg('Drawn point'),
   line: msg('Drawn line'),
