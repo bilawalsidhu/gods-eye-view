@@ -83,6 +83,34 @@ export const ALPR_ATLAS_SELECTED_WIDTH_PX = 32;
 /** Atlas city-coverage dot width (CSS px), shown zoomed out past the cameras. */
 export const ALPR_ATLAS_CITY_DOT_PX = 22;
 
+/**
+ * How far the focus brackets reach from a badge's centre, in the sprite's
+ * 48 SVG units (`data/atlasMarkers.js` brackets: radius 15.6 + 3.4, plus half
+ * their 2-unit stroke).
+ */
+const ATLAS_BRACKET_REACH_UNITS = 20;
+/** Air (CSS px) between the brackets' top and the callout's tick. */
+const ATLAS_CALLOUT_AIR_PX = 3;
+
+/**
+ * How far above its ground anchor (CSS px) the selected atlas marker's
+ * callout tick starts: just past the top of its focus brackets, so a
+ * straight tick meets the badge and nothing below it. Stemmed, the badge's
+ * head stands `h / 2 - w / 2` up its stem (the sprite is symmetric about its
+ * ground point); flat (straight down) it sits on the anchor. `w` is the
+ * selected width at the marker's distance scale (`markerScale`), as both the
+ * GPU icon and the close-in canvas draw it.
+ * @param {object} sprite The selected sprite drawn now (`atlasSprite(true)`).
+ * @param {number} scale The marker's distance scale (`markerScale`).
+ * @returns {number} Clearance (CSS px).
+ */
+export function alprAtlasCalloutClearancePx(sprite, scale) {
+  const width = ALPR_ATLAS_SELECTED_WIDTH_PX * scale;
+  const height = (width * sprite.heightUnits) / 48;
+  const rise = sprite.stemUnits ? height / 2 - width / 2 : 0;
+  return rise + (width * ATLAS_BRACKET_REACH_UNITS) / 48 + ATLAS_CALLOUT_AIR_PX;
+}
+
 /** A frozen drawn size for a sprite at a width, shared by every marker. */
 const atlasSizes = new WeakMap();
 function atlasSizeOf(sprite, widthPx) {

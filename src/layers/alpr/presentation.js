@@ -25,19 +25,21 @@ import { specSummary } from '../cctv/modelSpecs.js';
 import {
   alprDisplayId,
   alprLabelDetails,
+  markerScale,
   validAlprGroundHeight,
 } from './visuals.js';
 import { entityRecord, readEntityRecord } from '../../data/entityRecords.js';
-import { alprIconPosition, alprMarkers } from './markerState.js';
+import {
+  alprAtlasCalloutClearancePx,
+  alprIconPosition,
+  alprMarkers,
+} from './markerState.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { cameraOf, canvasOf, findQuery } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
 
-/**
- * How far (CSS px) a selected atlas marker's callout stands off its ground
- * anchor: past the stemmed badge's head and focus brackets.
- */
-const ATLAS_SELECTED_CLEARANCE_PX = 80;
+/** Change (CSS px) in an atlas callout's clearance that republishes it. */
+const ATLAS_CLEARANCE_EPSILON_PX = 0.75;
 
 /** A `#rrggbb` colour as `rgb(r,g,b)`, the form the readout card has always had. */
 function cssRgb(hex) {
@@ -416,14 +418,17 @@ export function createAlprPresentation({ state, services, source }) {
         accent: cssRgb(markers.atlasAccents?.accent ?? ALPR_COLOR),
         cardStyle: 'tactical',
         selected: true,
-        leaderStyle: 'elbow',
+        // An atlas badge stands on a stem above its ground anchor: a straight
+        // cardinal tick drops from the callout to just above its focus
+        // brackets (`syncAtlasCalloutClearance` keeps that clearance as the
+        // badge scales and its stem comes and goes). The classic flat badge
+        // keeps its elbow leader around the badge.
+        leaderStyle: markers.atlas ? 'straight' : 'elbow',
         leaderAnimationMs: 440,
         leaderAnimationStartedAt: selected ? selectionStartedAt : 0,
         leaderDrawRatio: 0.68,
-        // An atlas badge stands on a stem: the callout clears its head and
-        // focus brackets, well above the direction wedge's apex.
         anchorRadiusPx: markers.atlas
-          ? ATLAS_SELECTED_CLEARANCE_PX
+          ? atlasCalloutClearance(record)
           : SELECTED_MARKER_ICON_SIZE / 2,
         anchorRadiusScale: null,
       };
@@ -582,6 +587,40 @@ export function createAlprPresentation({ state, services, source }) {
     governorRequestRender('alpr-selection');
   }
 
+  /**
+   * The selected atlas callout's clearance for `record` now: just above its
+   * badge's focus brackets at the badge's distance scale, stemmed or flat as
+   * the view draws it (`alprAtlasCalloutClearancePx`).
+   */
+  function atlasCalloutClearance(record) {
+    const sprite = markers.atlasSprite(true);
+    const pose = state.viewer ? cameraOf(state.viewer).pose() : null;
+    const at = fromDegrees(record.longitude, record.latitude, 0);
+    const scale = pose?.position
+      ? markerScale(distance(pose.position, at))
+      : markerScale(0);
+    return sprite ? alprAtlasCalloutClearancePx(sprite, scale) : 0;
+  }
+
+  /**
+   * Keep the selected atlas callout's tick just above its badge as the view
+   * zooms or the stem comes and goes: a change past a fraction of a pixel
+   * republishes the readout card, an unchanged view publishes nothing.
+   */
+  function syncAtlasCalloutClearance(carrier, record) {
+    if (!markers.atlas || !carrier || !record) return;
+    const labelModel = readEntityRecord(carrier)?.labelModel;
+    if (!labelModel) return;
+    const next = atlasCalloutClearance(record);
+    if (
+      Math.abs(next - (labelModel.anchorRadiusPx ?? 0)) <=
+      ATLAS_CLEARANCE_EPSILON_PX
+    )
+      return;
+    labelModel.anchorRadiusPx = next;
+    services.overlays?.refreshReadout?.(carrier);
+  }
+
   function updateSelectedAnchor({ allowDepth = true } = {}) {
     if (!state.enabled || !state.selectedId) return;
     const selected = getSelectedEntityContext();
@@ -592,6 +631,7 @@ export function createAlprPresentation({ state, services, source }) {
     const carrier = markers.get(state.selectedId);
     const record = state.recordById.get(state.selectedId);
     const marker = alprMarkers.read(carrier);
+    syncAtlasCalloutClearance(carrier, record);
     if (marker?.canvasPosition || marker?.surfacePosition) {
       marker.displayPosition = marker.canvasPosition ?? marker.surfacePosition;
       return;
