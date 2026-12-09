@@ -1,0 +1,168 @@
+// src/ui/views/panels/RunPassList.test.mjs — a Next satellite pass run in
+// Context ▸ Runs: a card with the pass to come (or under way), counting
+// down, its facts, Path and Open; then the window's bar and every pass as a
+// row by day, a row's click putting its pass in the card.
+import '../../../testSupport/registerDom.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp, h, nextTick } from 'vue';
+import { createPinia } from 'pinia';
+import { composeCatalog, defineTool } from '../../../tools/catalog.js';
+import { createWorkflowRegistry } from '../../../workflows/registry.js';
+import { createRuns } from '../../../workflows/runs.js';
+import { useRunsStore } from '../../stores/runs.js';
+import RunsPanel from './RunsPanel.vue';
+
+const AREA = {
+  kind: 'aoi',
+  geometry: 'point',
+  positions: [{ lat: 50.45, lon: 30.52 }],
+  name: 'Area 3',
+  drawn: true,
+};
+const MIN = 60_000;
+const at = (minutes) => new Date(Date.now() + minutes * MIN).toISOString();
+
+/** A pass of `name` rising `rise` minutes from now and lasting `minutes`. */
+function pass(rise, minutes, { name = 'ISS (ZARYA)', ...more } = {}) {
+  return {
+    section: 'upcoming',
+    label: name,
+    time: at(rise),
+    window: { from: at(rise), to: at(rise + minutes) },
+    track: [
+      { lat: 50, lon: 29 },
+      { lat: 51, lon: 31 },
+    ],
+    open: { layerId: 'satellites', id: '25544' },
+    at: { lat: 50.45, lon: 30.52 },
+    pass: {
+      peak: at(rise + minutes / 2),
+      set: at(rise + minutes),
+      maxDeg: 38,
+      riseDir: 'SW',
+      setDir: 'E',
+      visible: true,
+      sunlit: true,
+      observerDark: true,
+      before: false,
+      after: false,
+      ...more,
+    },
+  };
+}
+
+let answer = { evidence: [], fallbacks: [], data: {}, layout: 'passList' };
+const passTimes = defineTool({
+  name: 'pass_times',
+  title: 'Pass times',
+  description: 'Lists passes.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+  run: async () => ({ summary: 'passes', data: answer.data }),
+});
+
+async function mount(t, { evidence, fallbacks = [], hours = 24, capped = false, layout = 'passList' }) {
+  answer = {
+    evidence,
+    fallbacks,
+    layout,
+    data: { window: { from: at(0), to: at(hours * 60) }, capped },
+  };
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'satellite_pass',
+    tool: 'pass_times',
+    title: 'Next satellite pass',
+    group: 'monitor',
+    frame: 'orbit',
+    appliesTo: { scopes: ['aoi', 'scene'] },
+    collect: () => ({
+      summary: 'passes',
+      evidence: answer.evidence,
+      fallbacks: answer.fallbacks,
+      ...(answer.layout ? { layout: answer.layout } : {}),
+    }),
+  });
+  const shown = new Set();
+  const artifacts = {
+    set() {},
+    show: (id) => (shown.add(id), 1),
+    hide: (id) => shown.delete(id),
+    shown: (id) => shown.has(id),
+    clear: (id) => shown.delete(id),
+  };
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [passTimes] }), artifacts });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => [], frameRun: () => {} });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  const run = store.start({ workflowId: 'satellite_pass', params: {}, scope: AREA }).run;
+  await runs.done(run.runId);
+  store.select(run.runId);
+  await nextTick();
+  return { store, runs, runId: run.runId };
+}
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const text = (el) => el?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+// A button's words, without its icon's ligature.
+const words = (el) => {
+  const copy = el.cloneNode(true);
+  for (const icon of copy.querySelectorAll('.ui-icon')) icon.remove();
+  return text(copy);
+};
+
+test('the card names the next pass, counts down to it and lists its facts', async (t) => {
+  await mount(t, { evidence: [pass(75, 6), pass(200, 6), pass(400, 6)] });
+  assert.equal(text($('[data-run-pass-label]')), 'Next pass · ISS (ZARYA)');
+  assert.match(text($('[data-run-pass-countdown]')), /^in 1 h 1\d min$/);
+  assert.deepEqual(
+    $$('[data-run-pass-card] dt').map(text),
+    ['Rises', 'Highest', 'Sets', 'Lasts', 'Visible'],
+  );
+  assert.equal(text($('[data-run-pass-card] [data-fact="lasts"] dd')), '6 min');
+  assert.equal(words($('[data-run-pass-card] [data-run-action="path"]')), 'Path');
+  assert.equal(words($('[data-run-pass-card] [data-run-action="open"]')), 'Open ISS (ZARYA)');
+  assert.equal(Boolean($('[data-run-next-pass]')), false, 'no second card');
+  assert.equal(Boolean($('.run-detail__evidence')), false, 'no evidence list');
+});
+
+test('a pass under way is green and counts what is left', async (t) => {
+  await mount(t, { evidence: [pass(-2, 6), pass(200, 6)] });
+  assert.equal(text($('[data-run-pass-label]')), 'Pass under way · ISS (ZARYA)');
+  const countdown = $('[data-run-pass-countdown]');
+  assert.match(text(countdown), /^Up now · \d+:\d\d left$/);
+  assert.equal(countdown.classList.contains('run-passes__figure--now'), true);
+});
+
+test('a geostationary satellite is in view the whole window', async (t) => {
+  await mount(t, { evidence: [pass(0, 24 * 60, { before: true, after: true })] });
+  assert.equal(text($('[data-run-pass-countdown]')), 'In view the whole window');
+  assert.match(text($('[data-fact="rises"] dd')), /^before /);
+  assert.match(text($('[data-fact="sets"] dd')), /^after /);
+});
+
+test('when every pass is over the card says so', async (t) => {
+  await mount(t, { evidence: [pass(-90, 6), pass(-30, 6)] });
+  assert.equal(text($('[data-run-passes-over]')), 'All passes in this window are over');
+  assert.equal(Boolean($('[data-run-pass-card]')), false);
+});
+
+test('a run without the layout shows as before', async (t) => {
+  await mount(t, { evidence: [pass(75, 6), pass(200, 6)], layout: null });
+  assert.equal(Boolean($('[data-run-next-pass]')), true);
+  assert.equal(Boolean($('.run-detail__evidence')), true);
+  assert.equal(Boolean($('[data-run-passes]')), false);
+});
+
+test('no pass in the window leaves only the note', async (t) => {
+  await mount(t, { evidence: [], fallbacks: ['No pass above 10° in the next 24 hours.'] });
+  assert.match(text($('.run-detail__notes')), /No pass above 10°/);
+  assert.equal(Boolean($('[data-run-passes]')), false);
+  assert.equal(Boolean($('[data-run-next-pass]')), false);
+});
