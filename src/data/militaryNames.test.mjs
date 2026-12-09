@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import {
+  anchorMilitaryRecord,
   loadMilitaryNames,
   militaryOsmKey,
   nameMilitaryFragment,
@@ -12,10 +13,7 @@ import {
 } from './militaryNames.js';
 import { decodeOpenFreeMapMilitaryTile } from '../sources/openFreeMap.js';
 import { createControls } from '../layers/installations/controls.js';
-import {
-  mergeMilitaryFragments,
-  militaryNameInView,
-} from '../sources/militaryTileGeometry.js';
+import { mergeMilitaryFragments } from '../sources/militaryTileGeometry.js';
 
 const sites = [
   ['w27894251', 'Camp Mabry'],
@@ -166,56 +164,56 @@ test('wide views rank and thin names within a bounded viewport, including the da
   }
 });
 
-test('a close view keeps the parent name inside its polygon when the usual label is off-screen', () => {
-  const record = {
-    id: 'osm:military:w1',
-    namedArea: true,
-    name: 'Parent base',
-    longitude: 1,
-    latitude: 1,
-    footprints: [
-      [
-        [
-          [0, 0],
-          [10, 0],
-          [10, 10],
-          [0, 10],
-          [0, 0],
-        ],
-      ],
-    ],
+test('an Overpass way or relation stands at its names-pack label point, and an unnamed one at its remembered point', async () => {
+  const names = await loadMilitaryNames();
+  const fort = names.byId.get('r130448');
+  const anchors = new Map();
+  // Overpass gives a relation only its bounds midpoint.
+  const relation = {
+    id: 'osm:relation:130448',
+    name: 'Fort Campbell',
+    longitude: -87.6139,
+    latitude: 36.63115,
   };
-  const visible = militaryNameInView(record, {
-    west: 5,
-    south: 5,
-    east: 6,
-    north: 6,
-  });
-  assert.equal(visible.id, record.id);
-  assert.deepEqual([visible.longitude, visible.latitude], [5.5, 5.5]);
-  assert.equal(
-    militaryNameInView(record, { west: 0, south: 0, east: 2, north: 2 }),
-    record,
+  const anchored = anchorMilitaryRecord(relation, names, anchors);
+  assert.equal(anchored.id, relation.id);
+  assert.deepEqual(
+    [anchored.longitude, anchored.latitude],
+    [fort.longitude, fort.latitude],
   );
-  const hole = {
-    ...record,
-    footprints: [
-      [
-        record.footprints[0][0],
-        [
-          [4, 4],
-          [7, 4],
-          [7, 7],
-          [4, 7],
-          [4, 4],
-        ],
-      ],
+  // Before the pack loads the record keeps its own point, which a later
+  // loaded pack still overrides.
+  assert.equal(anchorMilitaryRecord(relation, null, anchors), relation);
+  assert.deepEqual(
+    [
+      anchorMilitaryRecord(relation, names, anchors).longitude,
+      anchorMilitaryRecord(relation, names, anchors).latitude,
     ],
-  };
-  assert.equal(
-    militaryNameInView(hole, { west: 5, south: 5, east: 6, north: 6 }),
-    hole,
+    [fort.longitude, fort.latitude],
   );
+
+  const way = { id: 'osm:way:900000001', longitude: 5, latitude: 6 };
+  assert.equal(anchorMilitaryRecord(way, names, anchors), way);
+  assert.deepEqual(anchors.get('w900000001'), [5, 6]);
+  // A later answer with another midpoint does not move it.
+  const later = anchorMilitaryRecord(
+    { ...way, longitude: 5.5, latitude: 6.5 },
+    names,
+    anchors,
+  );
+  assert.deepEqual([later.longitude, later.latitude], [5, 6]);
+  // A point a tile view already found for the same way wins.
+  anchors.set('w900000002', [1, 2]);
+  const drawn = anchorMilitaryRecord(
+    { id: 'osm:way:900000002', longitude: 9, latitude: 9 },
+    names,
+    anchors,
+  );
+  assert.deepEqual([drawn.longitude, drawn.latitude], [1, 2]);
+  // A node is a point already.
+  const node = { id: 'osm:node:130448', longitude: 3, latitude: 4 };
+  assert.equal(anchorMilitaryRecord(node, names, anchors), node);
+  assert.equal(anchors.has('n130448'), false);
 });
 
 test('queries can take every named site in a box instead of one per display cell', async () => {

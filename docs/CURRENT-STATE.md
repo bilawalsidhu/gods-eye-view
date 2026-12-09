@@ -11399,6 +11399,15 @@ clears the source and removes marker listeners. Named point ids carry into polyg
 views; wide named points remain until their close polygons publish. Unnamed
 polygons remain “Military area”.
 
+An installation's marker stands at one point at every zoom and from every
+source. A named one stands at its names-pack label point as a wide named
+point, as z9, z10 and z12 tile polygons and as an Overpass way or relation,
+whichever tiles the view loaded; a close view that does not hold that point
+shows the outline without moving the marker into view. An unnamed area keeps
+the first interior point found for it this session, shared by every tile zoom
+and by Overpass, and takes a new one only when a loaded tile shows that point
+off the mapped land.
+
 Overpass sites: `name` (read by the server, analyst and voice) is OSM
 `name:en`, else the mapped `name`, else the class name. `originalName` is the
 mapped `name`. `localNames` keeps the `name:<lang>` tags for `en` and the

@@ -90,6 +90,35 @@ export function nameMilitaryFragment(fragment, names) {
 }
 
 /**
+ * Stand an Overpass way or relation at the same marker point the names pack
+ * and the vector tiles give it, so the marker does not move when the source
+ * behind a view changes. A named area takes its label point; an unnamed one
+ * takes the point this session already drew it at (`anchors`, the map
+ * mergeMilitaryFragments keeps), or lends its own to later tile views. A node
+ * is a point already and is left alone.
+ * @param {object} record Normalized Overpass installation.
+ * @param {?{byId: Map<string, object>}} names Loaded names pack, if any.
+ * @param {Map<string, number[]>} anchors `[longitude, latitude]` by OSM key.
+ * @returns {object} The record, at its stable marker point.
+ */
+export function anchorMilitaryRecord(record, names, anchors) {
+  const match = /^osm:(way|relation):(\d+)$/.exec(record?.id || '');
+  if (!match) return record;
+  const osmKey = match[1][0] + match[2];
+  const named = names?.byId.get(osmKey);
+  const point = named ? [named.longitude, named.latitude] : anchors.get(osmKey);
+  if (!point) {
+    // Until the pack loads, a named area is not told apart from an unnamed
+    // one; its own point is lent only as a first guess, never over a tile's.
+    anchors.set(osmKey, [record.longitude, record.latitude]);
+    return record;
+  }
+  return point[0] === record.longitude && point[1] === record.latitude
+    ? record
+    : { ...record, longitude: point[0], latitude: point[1] };
+}
+
+/**
  * Area-ranked spatial thinning of visible label points, including dateline
  * views. With `thinned` false every point in the box is kept, up to `cap`.
  */

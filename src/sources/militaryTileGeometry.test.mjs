@@ -393,3 +393,64 @@ test('cold names reconcile selection through enrichment, identical groups at ano
   );
   assert.equal(selected.id, 'aircraft:other');
 });
+
+test('a named installation stands at its label point whichever of its fragments a view loaded', () => {
+  const nameRecord = {
+    id: 'osm:military:r7',
+    osmKey: 'r7',
+    name: 'Wide base',
+    areaM2: 100,
+    longitude: 0.5,
+    latitude: 0.5,
+  };
+  // One base, 8 degrees wide, cut into tiles 1 degree across.
+  const fragment = (x) =>
+    record('73', ring(x, 0, x + 1, 1), {
+      id: `tile-${x}`,
+      tileZoom: 9,
+      tileBounds: { west: x, east: x + 1, south: 0, north: 1 },
+      nameRecord,
+    });
+  const aliases = new Map();
+  for (const columns of [[0, 1, 2, 3, 4, 5, 6, 7], [5, 6, 7], [3], [7], [0]]) {
+    const [merged] = mergeMilitaryFragments(columns.map(fragment), aliases);
+    assert.equal(merged.id, 'osm:military:r7');
+    assert.deepEqual([merged.longitude, merged.latitude], [0.5, 0.5]);
+  }
+});
+
+test('an unnamed area keeps one marker point across zooms and partial views until a tile shows it off the land', () => {
+  const aliases = new Map();
+  const tile = (zoom, west, east) =>
+    record('92', ring(west, 0, east, 1), {
+      id: `z${zoom}:${west}`,
+      tileZoom: zoom,
+      tileBounds: { west, east, south: 0, north: 1 },
+    });
+  const at = (...fragments) => {
+    const [merged] = mergeMilitaryFragments(fragments, aliases);
+    assert.equal(merged.id, 'osm:military:w9');
+    return [merged.longitude, merged.latitude];
+  };
+  // The whole area at a coarse zoom, then one tile of it at finer zooms.
+  const first = at(tile(9, 0, 4), tile(9, 4, 8));
+  assert.deepEqual(first, [4, 0.5]);
+  assert.deepEqual(at(tile(10, 6, 8)), first);
+  assert.deepEqual(at(tile(12, 0, 1)), first);
+  assert.deepEqual(at(tile(12, 3.5, 4.5)), first);
+  assert.deepEqual(at(tile(9, 0, 4), tile(9, 4, 8)), first);
+
+  // A loaded tile that covers the point but holds no land there: the mapped
+  // area changed, so the point is found again, once.
+  const moved = record('92', ring(0, 0, 1, 1), {
+    id: 'z9:edit',
+    tileZoom: 9,
+    tileBounds: { west: 0, east: 8, south: 0, north: 1 },
+  });
+  assert.deepEqual(at(moved), [0.5, 0.5]);
+  assert.deepEqual(at(tile(12, 0, 1)), [0.5, 0.5]);
+
+  // Another session's memory starts afresh.
+  const [fresh] = mergeMilitaryFragments([tile(10, 6, 8)], new Map());
+  assert.deepEqual([fresh.longitude, fresh.latitude], [7, 0.5]);
+});

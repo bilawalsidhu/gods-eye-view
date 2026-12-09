@@ -7,6 +7,19 @@ export function militaryOsmKey(featureKey) {
 }
 
 const groupNames = new WeakMap();
+const groupAnchors = new WeakMap();
+
+/** How many unnamed-area marker points a session remembers. */
+const MILITARY_ANCHOR_CAP = 4096;
+
+/**
+ * The key an unnamed area's marker point is remembered under: its OSM
+ * identity where the tile carries one (the same at every tile zoom and in an
+ * Overpass answer), else the tile-local feature key.
+ */
+export function militaryAnchorKey(featureKey) {
+  return militaryOsmKey(featureKey) || String(featureKey);
+}
 
 /** Clip a polygon ring to a tile core, retaining winding and a closed ring. */
 export function clipTileRing(ring, box) {
@@ -167,10 +180,31 @@ function ringMoment(ring) {
   };
 }
 
-/** Merge touching mapped parcels and tile fragments, preserving one session-stable installation id. */
-export function mergeMilitaryFragments(records, aliases = new Map()) {
+/**
+ * Merge touching mapped parcels and tile fragments, preserving one
+ * session-stable installation id and one marker point.
+ *
+ * A view holds only the tiles it covers, clipped at that tile zoom, so the
+ * same installation arrives as a different set of fragments at every zoom and
+ * pan. The marker point is therefore never taken from whichever fragments
+ * happen to be loaded: a named installation stands at its name record's label
+ * point, and an unnamed one keeps the first interior point found for it
+ * (`anchors`, shared by every zoom) until that point is seen to lie outside
+ * the area.
+ * @param {object[]} records Tile fragments and whole parcels.
+ * @param {Map<string, string>} [aliases] Session memory of installation ids.
+ * @param {Map<string, number[]>} [anchors] Session memory of unnamed-area
+ *   marker points, `[longitude, latitude]` by militaryAnchorKey.
+ * @returns {object[]} One record per installation.
+ */
+export function mergeMilitaryFragments(
+  records,
+  aliases = new Map(),
+  anchors = groupAnchors.get(aliases),
+) {
   let titles = groupNames.get(aliases);
   if (!titles) groupNames.set(aliases, (titles = new Map()));
+  if (!anchors) groupAnchors.set(aliases, (anchors = new Map()));
   const fragments = records
     .filter((r) => r.footprint?.length >= 4)
     .map((r) => ({
@@ -262,14 +296,31 @@ export function mergeMilitaryFragments(records, aliases = new Map()) {
         x += m.point[0] * weight;
         y += m.point[1] * weight;
       }
-    const labelPoint = primary && [primary.longitude, primary.latitude];
-    let point =
-      labelPoint && group.some((f) => inPolygon(labelPoint, f.rings))
-        ? labelPoint
-        : area > 0
-          ? [x / area, y / area]
-          : group[0].footprint[0];
-    if (!group.some((f) => inPolygon(point, f.rings))) {
+    const within = (p) => group.some((f) => inPolygon(p, f.rings));
+    const anchorKeys = keys.map(militaryAnchorKey);
+    // A remembered point stands unless a loaded tile shows it outside the
+    // area; a point in a tile this view did not load cannot be checked.
+    const remembered = anchorKeys
+      .map((key) => anchors.get(key))
+      .find(
+        (p) =>
+          p &&
+          (within(p) ||
+            group.every(
+              (f) =>
+                f.tileBounds &&
+                !(
+                  p[0] >= f.tileBounds.west &&
+                  p[0] <= f.tileBounds.east &&
+                  p[1] >= f.tileBounds.south &&
+                  p[1] <= f.tileBounds.north
+                ),
+            )),
+      );
+    let point = primary
+      ? [primary.longitude, primary.latitude]
+      : remembered || (area > 0 ? [x / area, y / area] : group[0].footprint[0]);
+    if (!primary && !remembered && !within(point)) {
       // Find the nearest interior horizontal interval at a fragment's mid-latitude.
       const candidates = [];
       for (const f of group) {
@@ -295,6 +346,12 @@ export function mergeMilitaryFragments(records, aliases = new Map()) {
       );
       point = candidates[0] || group[0].footprint[0];
     }
+    if (!primary)
+      for (const key of anchorKeys) {
+        // Without a remembered point every one held was seen outside the
+        // area, so all are replaced; with one, only new parcels learn it.
+        if (!remembered || !anchors.has(key)) anchors.set(key, point);
+      }
     return {
       ...group[0],
       id,
@@ -325,28 +382,7 @@ export function mergeMilitaryFragments(records, aliases = new Map()) {
   });
   while (aliases.size > 4096) aliases.delete(aliases.keys().next().value);
   while (titles.size > 4096) titles.delete(titles.keys().next().value);
+  while (anchors.size > MILITARY_ANCHOR_CAP)
+    anchors.delete(anchors.keys().next().value);
   return [...merged, ...records.filter((r) => !r.footprint?.length)];
-}
-
-/** Keep a named polygon readable when its usual label lies beyond the close view. */
-export function militaryNameInView(record, box) {
-  if (
-    !record.namedArea ||
-    !record.footprints?.length ||
-    (record.longitude >= box.west &&
-      record.longitude <= box.east &&
-      record.latitude >= box.south &&
-      record.latitude <= box.north)
-  )
-    return record;
-  for (const x of [0.5, 0.25, 0.75])
-    for (const y of [0.5, 0.25, 0.75]) {
-      const point = [
-        box.west + (box.east - box.west) * x,
-        box.south + (box.north - box.south) * y,
-      ];
-      if (record.footprints.some((rings) => inPolygon(point, rings)))
-        return { ...record, longitude: point[0], latitude: point[1] };
-    }
-  return record;
 }

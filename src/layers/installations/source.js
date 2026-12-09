@@ -1,14 +1,12 @@
 import { waitForSignal } from '../../sources/requestDeadline.js';
 import {
+  anchorMilitaryRecord,
   loadMilitaryNames,
   militaryNamesInView,
   nameMilitaryFragment,
 } from '../../data/militaryNames.js';
 import { createOpenFreeMapSource } from '../../sources/openFreeMap.js';
-import {
-  mergeMilitaryFragments,
-  militaryNameInView,
-} from '../../sources/militaryTileGeometry.js';
+import { mergeMilitaryFragments } from '../../sources/militaryTileGeometry.js';
 import { tilesForBounds } from '../../data/tomtomTiles.js';
 import {
   isUnavailableCapability,
@@ -156,6 +154,9 @@ export function createInstallationSource({
 } = {}) {
   let overpassUnavailable = false;
   const installationIds = new Map();
+  // Marker points of unnamed areas, shared by every tile zoom and by Overpass
+  // so a change of source or zoom never moves a marker.
+  const installationAnchors = new Map();
   async function getNamedSites(box, signal, thinned = true) {
     const names = await waitForSignal(loadNames(), signal).catch((cause) => {
       signal?.throwIfAborted();
@@ -219,8 +220,9 @@ export function createInstallationSource({
         records: mergeMilitaryFragments(
           fragments.slice(0, 2048),
           installationIds,
+          installationAnchors,
         ).map((record) => ({
-          ...militaryNameInView(record, box),
+          ...record,
           retrievedAt,
           sources: record.sources.map((source) => ({ ...source, retrievedAt })),
         })),
@@ -251,6 +253,7 @@ export function createInstallationSource({
     destroy() {
       mapTiles.clear();
       installationIds.clear();
+      installationAnchors.clear();
     },
     async getMappedSites(box, { exact = false, thinned = true, signal } = {}) {
       const { south, west, north, east } = box || {};
@@ -277,6 +280,12 @@ export function createInstallationSource({
         ]),
       );
       if (exact) query.set('exact', '1');
+      // The names pack holds each named area's marker point; it usually loads
+      // before Overpass answers, and otherwise arrives as `enrichment`.
+      let names = null;
+      const namesJob = waitForSignal(loadNames(), signal)
+        .then((loaded) => (names = loaded))
+        .catch(() => null);
       let response;
       try {
         response = await fetchImpl(`/api/military-installations?${query}`, {
@@ -354,14 +363,24 @@ export function createInstallationSource({
       }
       if (!Array.isArray(body?.elements))
         throw new Error('Malformed installation snapshot');
-      return {
-        ...normalizeMilitaryInstallations(
-          body,
-          body.retrievedAt || new Date().toISOString(),
+      const normalized = normalizeMilitaryInstallations(
+        body,
+        body.retrievedAt || new Date().toISOString(),
+      );
+      const snapshot = (names) => ({
+        ...normalized,
+        records: normalized.records.map((record) =>
+          anchorMilitaryRecord(record, names, installationAnchors),
         ),
         status: body.status,
         saturated: installationResponseSaturated(body),
-      };
+      });
+      const payload = snapshot(names);
+      if (!names)
+        payload.enrichment = namesJob.then((loaded) =>
+          loaded && !signal?.aborted ? snapshot(loaded) : null,
+        );
+      return payload;
     },
     async searchNearby({ latitude, longitude, radiusM }, { signal } = {}) {
       if (
