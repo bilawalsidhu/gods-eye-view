@@ -1941,3 +1941,62 @@ test('globe-LOD re-selects during continuous motion, without ever seeing a moveE
     'a parked camera never re-selects',
   );
 });
+
+test('a layer Smart Layers has on never draws its globe dots; one the person has on does', async (t) => {
+  const features = ['dc-1', 'dc-2', 'dc-3'].map((id, index) => ({
+    type: 'Feature',
+    id,
+    properties: { name: id },
+    geometry: { type: 'Point', coordinates: [-77.49 + index * 0.05, 39.04] },
+  }));
+  const env = await createRealLocalLayerHarness({
+    features,
+    layerOptions: {
+      markerStyle: 'badge',
+      badgeGlyph: 'datacenter',
+      globeDotsLimit: Number.POSITIVE_INFINITY,
+      globeDotColor: '#ffc857',
+      globeDotMinHeightM: 1_500_000,
+    },
+  });
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  const settleAt = (heightM) => {
+    env.fake.setEye(-77.49, 39.04, heightM);
+    env.moveEnd.raise();
+    env.preRender.raise();
+  };
+  const globeDots = () => env.fake.set('globe-dots');
+  const shown = () => ({
+    dots: globeDots().show,
+    pins: env.fake.set('pins').show,
+    stems: env.fake.set('stems').show,
+  });
+
+  // Smart Layers switched it on at Metro: badges, no dots.
+  env.layer.setAutoManaged(true);
+  settleAt(70_000);
+  assert.deepEqual(shown(), { dots: false, pins: true, stems: true });
+
+  // A fast climb past 1,500 km before the layer is retired: nothing is drawn.
+  for (const heightM of [1_400_000, 1_700_000, 2_500_000, 12_000_000]) {
+    settleAt(heightM);
+    assert.equal(globeDots().show, false, `${heightM} m`);
+  }
+  assert.deepEqual(shown(), { dots: false, pins: false, stems: false });
+
+  // The person pins it at orbit: the dots appear at once, with no camera move.
+  env.layer.setAutoManaged(false);
+  assert.deepEqual(shown(), { dots: true, pins: false, stems: false });
+  assert.equal(globeDots().items.size, 3);
+
+  // Handed back to Smart Layers at orbit: the dots go at once.
+  env.layer.setAutoManaged(true);
+  assert.deepEqual(shown(), { dots: false, pins: false, stems: false });
+
+  // Back down at City the badges return whoever has the layer on.
+  settleAt(22_000);
+  assert.deepEqual(shown(), { dots: false, pins: true, stems: true });
+});

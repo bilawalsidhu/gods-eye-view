@@ -27,6 +27,7 @@
  * distance ramp (cardAlpha).
  */
 
+import { VIEW_BAND_BOUNDS_M, VIEW_BAND_HYSTERESIS } from './viewBands.js';
 import { CCTV_THUMBNAIL_STYLE } from '../overlays/worldOverlayTokens.js';
 
 // ─── Card geometry / style constants ───────────────────────────────────────
@@ -62,10 +63,13 @@ const CCTV_CARD_SCALE_MIN = 0.35;
 // city, regional, and macro views stay clean micro-dots and compact counts.
 export const CCTV_AMBIENT_CARD_FADE_START_M = 1_600;
 export const CCTV_AMBIENT_CARD_FADE_END_M = 2_000;
-// Hover-summoned previews stay available whenever an individual camera icon
-// is ungrouped and hovered at city/street approach.
-export const CCTV_HOVER_CARD_FADE_START_M = 25_000;
-export const CCTV_HOVER_CARD_FADE_END_M = 35_000;
+// Hover-summoned previews are in full across City and District, the bands
+// Smart Layers switches Cameras on in, and fade out by the height a climbing
+// view leaves City for Metro (50.4 km).
+export const CCTV_HOVER_CARD_FADE_START_M = VIEW_BAND_BOUNDS_M[4];
+export const CCTV_HOVER_CARD_FADE_END_M = Math.round(
+  VIEW_BAND_BOUNDS_M[4] * (1 + VIEW_BAND_HYSTERESIS),
+);
 
 // Frame-fetch pacing.
 /** Steady-state global gate: one card-frame fetch per second. */
