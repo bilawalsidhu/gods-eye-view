@@ -5,7 +5,9 @@ import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
-import { createPinia } from 'pinia';
+import { createPinia, getActivePinia } from 'pinia';
+import { useEntityCardStore } from '../../stores/entityCard.js';
+import { usePinnedStore } from '../../stores/pinned.js';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
 import { createRuns } from '../../../workflows/runs.js';
@@ -121,11 +123,16 @@ function mount(t, areaId) {
   app
     .use(pinia)
     .mount(document.body.appendChild(document.createElement('div')));
+  let mounted = true;
+  const unmount = () => {
+    if (mounted) app.unmount();
+    mounted = false;
+  };
   t.after(() => {
     store.connect(null);
-    app.unmount();
+    unmount();
   });
-  return { store, areas, calls };
+  return { store, areas, calls, unmount };
 }
 
 test("an imported feature's Run opens Setup on it", async (t) => {
@@ -228,4 +235,29 @@ test('Back returns to the list, and Zoom flies to the feature', async (t) => {
   $('[data-area-back]').click();
   assert.equal(areas.openId, null);
   assert.equal(areas.shown, true);
+});
+
+test("a drawn area's What's inside opens its card on Inspect", async (t) => {
+  mount(t, 'drawn:anno-1');
+  await settle();
+  const pinia = getActivePinia();
+  const selected = [];
+  const tabs = [];
+  // Doubles: a real card would start the place's lookups.
+  useEntityCardStore(pinia).select = (identity) => selected.push(identity.id) > 0;
+  usePinnedStore(pinia).show = (tab) => tabs.push(tab);
+  $('[data-area-action="inside"]').click();
+  assert.deepEqual(selected, ['drawn:anno-1']);
+  assert.deepEqual(tabs, ['inspect']);
+  assert.equal($('[data-area-action="inside"][data-imported]'), null);
+});
+
+test('an imported area is highlighted while its page shows', async (t) => {
+  const { calls, unmount } = mount(t, 'import:i1:0');
+  await settle();
+  const highlights = () =>
+    calls.filter(([name]) => name === 'highlightGeoImportFeature');
+  assert.deepEqual(highlights(), [['highlightGeoImportFeature', 'i1', 0]]);
+  unmount();
+  assert.deepEqual(highlights().at(-1), ['highlightGeoImportFeature', null]);
 });

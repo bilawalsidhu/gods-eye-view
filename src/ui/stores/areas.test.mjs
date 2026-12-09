@@ -46,3 +46,22 @@ test('a big group stays folded until opened, a small one until closed', () => {
   areas.toggleGroup('import-1', true);
   assert.equal(areas.isFolded('import-1', true), true);
 });
+
+test('opening an area asks Context to come forward', () => {
+  const areas = store();
+  const before = areas.revealRevision;
+  areas.openArea('drawn:anno-1');
+  assert.equal(areas.revealRevision, before + 1);
+  areas.show();
+  assert.equal(areas.revealRevision, before + 1, 'the tab alone does not');
+});
+
+test('reveal brings the list forward', () => {
+  const areas = store();
+  areas.openArea('drawn:anno-1');
+  const before = areas.revealRevision;
+  areas.reveal();
+  assert.equal(areas.shown, true);
+  assert.equal(areas.openId, null);
+  assert.equal(areas.revealRevision, before + 1);
+});

@@ -140,6 +140,10 @@ const mark = (id) => ({
   color: 'primary',
   hidden: false,
   summary: { areaM2: 1000, centre: { lat: 1, lon: 2 } },
+  // As Draw publishes a row (drawMarks.js presentDrawMarks).
+  name: id,
+  labels: {},
+  actions: [],
 });
 const feature = (index) => ({
   id: `import:import-1:${index}`,
@@ -262,4 +266,18 @@ test('focus returns to the tab strip when the tab goes', async (t) => {
     ),
     `focus is on ${document.activeElement.id}`,
   );
+});
+
+test('an area opened from the map brings Context forward on Areas, over Runs', async (t) => {
+  const f = fixture(t);
+  publishDraw(f, [mark('anno-1')]);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  assert.equal(f.selected(), 'context-tab-runs');
+  const before = f.reveals.length;
+  f.areas.openArea('drawn:anno-1');
+  await settle();
+  assert.equal(f.selected(), 'context-tab-areas');
+  assert.equal(f.store.shown, false);
+  assert.equal(f.reveals.length, before + 1, 'the phone sheet opens');
 });

@@ -16,6 +16,9 @@ export const useAreasStore = defineStore('gev-areas', () => {
   // Replaced, not changed in place, so the view sees each change.
   const unfolded = shallowRef(new Set());
   const folded = shallowRef(new Set());
+  // Bumped by each area opened, so Context comes forward on Areas (a click
+  // on the map, a shape just drawn); ContextView watches it.
+  const revealRevision = ref(0);
 
   function show() {
     shown.value = true;
@@ -28,6 +31,13 @@ export const useAreasStore = defineStore('gev-areas', () => {
   function openArea(id) {
     openId.value = typeof id === 'string' ? id : null;
     show();
+    revealRevision.value += 1;
+  }
+  /** Bring the list forward in Context (TOOLS ▸ Draw turned on). */
+  function reveal() {
+    openId.value = null;
+    show();
+    revealRevision.value += 1;
   }
   /** Back to the list. */
   function closeArea() {
@@ -55,9 +65,11 @@ export const useAreasStore = defineStore('gev-areas', () => {
     sort,
     unfolded,
     folded,
+    revealRevision,
     show,
     leave,
     openArea,
+    reveal,
     closeArea,
     isFolded,
     toggleGroup,

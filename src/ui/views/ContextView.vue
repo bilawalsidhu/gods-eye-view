@@ -278,7 +278,7 @@ watch(() => entityCards.isFollowing(), (following) => {
 // A nonempty grid adds the Pinned tab.
 const pinned = usePinnedStore();
 // A drawn shape's card: from Draw's details button or a shape just finished.
-onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned }));
+onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned, areas: useAreasStore() }));
 const { pins, tab: pinnedTab } = storeToRefs(pinned);
 // Weather, News, Recent Imagery add a list while they are on.
 // Their bodies stay mounted while another tab shows. Space Missions
@@ -310,7 +310,7 @@ const runsTabLabel = computed(() => (workflowRuns.value.length ? t('Runs · {n}'
 // Areas: drawn shapes and imported files' features. The tab shows while the
 // Draw tool or the file import exists, so its + and upload are always there.
 const areasStore = useAreasStore();
-const { shown: areasWanted } = storeToRefs(areasStore);
+const { shown: areasWanted, revealRevision: areasRevealRevision } = storeToRefs(areasStore);
 const { draw: drawShown, geoImport: geoImportShown } = storeToRefs(useDisplayStore());
 const areasTabAvailable = computed(() => Boolean(drawShown.value || geoImportShown.value));
 const areasShown = computed(() => areasWanted.value && areasTabAvailable.value);
@@ -379,6 +379,7 @@ function showRuns() {
 function showAreas() {
   settingsCameraId.value = null;
   leaveContextLists();
+  runsStore.leave();
   areasStore.show();
 }
 function revealCameraSettings() {
@@ -873,6 +874,11 @@ watch(runsRevealRevision, () => {
   panelChrome.act('reveal', 'global-context-panel');
   openContext();
   showRuns();
+});
+watch(areasRevealRevision, () => {
+  panelChrome.act('reveal', 'global-context-panel');
+  openContext();
+  showAreas();
 });
 // Keyboard Close returns to Context when visible, or to the phone tab bar.
 function onMiniPlayerClosed(event) {

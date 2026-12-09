@@ -69,6 +69,7 @@ function setup({
   flyToSource,
   subscribeMapSource,
   ports,
+  highlight,
 } = {}) {
   const els = {
     'geo-import-button': new FakeElement('button', 'geo-import-button'),
@@ -129,6 +130,7 @@ function setup({
     document,
     ...(navigation ? { navigation } : {}),
     ...(subscribeMapSource ? { subscribeMapSource } : {}),
+    ...(highlight ? { highlight } : {}),
     flyToSource: flyToSource || ((_viewer, ds) => flights.push(ds)),
     publish: (view) => {
       shown = view;
@@ -710,4 +712,45 @@ test('published files carry features without making them reactive', async () => 
   assert.equal(files[0].count, 2);
   assert.equal(files[0].features.length, 2);
   assert.equal(isReactive(reactive({ files }).files[0].features), false);
+});
+
+test('the open area is highlighted, and goes with its file', async () => {
+  const shown = [];
+  let destroyed = 0;
+  const highlight = {
+    show: (geometry) => shown.push(geometry?.type ?? null),
+    destroy: () => (destroyed += 1),
+  };
+  const t = setup({ load: realLoad(TWIN), highlight });
+  await t.tool.importFiles([file('twin.geojson'), file('other.geojson')]);
+  const [first, second] = t.tool.list();
+  t.act('highlightGeoImportFeature', first.id, 0);
+  t.act('highlightGeoImportFeature', first.id, 1);
+  t.act('highlightGeoImportFeature', null);
+  assert.deepEqual(shown, ['MultiPolygon', 'Point', null]);
+  t.act('highlightGeoImportFeature', first.id, 0);
+  t.tool.remove(second.id);
+  assert.equal(shown.at(-1), 'MultiPolygon', 'another file going keeps it');
+  t.tool.remove(first.id);
+  assert.equal(shown.at(-1), null, 'its own file going clears it');
+  t.tool.destroy();
+  assert.equal(destroyed, 1);
+});
+
+test('Zoom on an area flies to that feature', async () => {
+  const flights = [];
+  const t = setup({
+    load: realLoad(TWIN),
+    navigation: {
+      runImmediateNavigation: (kind, fly) => {
+        flights.push(kind);
+        return fly();
+      },
+    },
+  });
+  await t.tool.importFiles([file('twin.geojson')]);
+  const [first] = t.tool.list();
+  assert.equal(t.act('flyToGeoImportFeature', first.id, 1), true);
+  assert.equal(t.act('flyToGeoImportFeature', first.id, 9), false);
+  assert.deepEqual(flights, ['file']);
 });

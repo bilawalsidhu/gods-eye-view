@@ -4,7 +4,7 @@
 // run on it, Zoom, Copy as GeoJSON, and the runs made on it. A drawn shape
 // keeps its own controls (DrawnShapeControls: name, colour, hide, remove);
 // an imported feature hides with its file, from the list.
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t, translateKnown } from '../../../i18n/index.js';
 import { runName, runStatusText, runText } from '../../../workflows/runText.js';
@@ -14,6 +14,9 @@ import UiIcon from '../../kit/UiIcon.vue';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
+import { useEntityCardStore } from '../../stores/entityCard.js';
+import { usePinnedStore } from '../../stores/pinned.js';
+import { openDrawnShapeCard } from '../../drawnShapeCards.js';
 import DrawnShapeControls from './DrawnShapeControls.vue';
 import DrawnShapeWorkflows from './DrawnShapeWorkflows.vue';
 
@@ -94,6 +97,26 @@ async function copy() {
   }
 }
 
+// A drawn shape's card on Inspect: what is inside it now, its figures.
+const cards = useEntityCardStore();
+const pinned = usePinnedStore();
+function inside() {
+  if (drawn.value) openDrawnShapeCard(area.value.mark, { cards, pinned });
+}
+
+// An imported area shows thick and filled on the map while its page shows;
+// a drawn one has the annotation engine's own selection look.
+watch(
+  () => (drawn.value || !area.value ? null : [area.value.file.id, area.value.feature.index]),
+  (open, before) => {
+    if (open && before && open[0] === before[0] && open[1] === before[1]) return;
+    if (open) display.act('highlightGeoImportFeature', open[0], open[1]);
+    else if (before) display.act('highlightGeoImportFeature', null);
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => display.act('highlightGeoImportFeature', null));
+
 const here = computed(() => areaRuns(props.areaId, runs.value));
 function openRun(run) {
   store.openRun(run.runId);
@@ -108,6 +131,7 @@ function openRun(run) {
     <p class="area-page__subtitle" data-area-subtitle>{{ subtitle }}</p>
     <div class="area-page__actions">
       <UiButton variant="action" data-area-action="zoom" @click="zoom"><UiIcon name="my_location" :size="null" />{{ t('Zoom') }}</UiButton>
+      <UiButton v-if="drawn" variant="action" data-area-action="inside" @click="inside"><UiIcon name="travel_explore" :size="null" />{{ t("What's inside") }}</UiButton>
       <UiButton variant="action" data-area-action="copy" :disabled="!geojson" @click="copy"><UiIcon name="content_copy" :size="null" />{{ t('Copy GeoJSON') }}</UiButton>
       <span v-if="copied" class="area-page__note" data-area-copied role="status">{{ t('Copied') }}</span>
       <span v-else-if="copyNote" class="area-page__note" data-area-copy-note>{{ copyNote }}</span>

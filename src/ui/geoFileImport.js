@@ -12,6 +12,7 @@ import {
 import { markRaw } from 'vue';
 import { formatNumber, t, tn, translateKnown } from '../i18n/index.js';
 import { flyToFootprint } from './flyToDataSource.js';
+import { createAreaHighlight } from './areaHighlight.js';
 import {
   canvasOf,
   findCamera,
@@ -73,6 +74,7 @@ export function initGeoFileImport({
   subscribeMapSource = null,
   publish = () => {},
   connect = () => () => {},
+  highlight: givenHighlight = null,
 }) {
   // A page without the Import control (the Tools panel omitted, in
   // LayerPanelsView) has no file import.
@@ -288,6 +290,7 @@ export function initGeoFileImport({
     const [item] = imports.splice(at, 1);
     removeImportedDrawing(item.drawing);
     item.revoke?.();
+    if (highlighted === id) highlightFeature(null);
     present();
     render();
     return true;
@@ -401,11 +404,22 @@ export function initGeoFileImport({
 
   // ---- controls ----------------------------------------------------------
   // The view opens the picker; its pick and the row buttons call these.
+  // The area open in Context ▸ Areas, drawn over its file (areaHighlight.js).
+  const highlight = givenHighlight ?? createAreaHighlight(viewer);
+  let highlighted = null;
+  function highlightFeature(id, index) {
+    const feature =
+      id == null ? null : featuresOf(find(id)).find((f) => f.index === index);
+    highlighted = feature ? id : null;
+    highlight.show(feature?.geometry ?? null);
+  }
   const disconnect = connect({
     importGeoFiles: (files) => void importFiles(files),
     toggleGeoImport: (id) => setVisible(id, !find(id)?.visible),
     flyToGeoImport: flyTo,
     removeGeoImport: remove,
+    flyToGeoImportFeature: (id, index) => handle.flyToFeature(id, index),
+    highlightGeoImportFeature: highlightFeature,
   });
 
   // ---- drop onto the globe ----------------------------------------------
@@ -511,6 +525,7 @@ export function initGeoFileImport({
       if (destroyed) return;
       destroyed = true;
       disconnect();
+      highlight.destroy();
       lifetime.abort();
       removeMapSource?.();
       clearTimeout(groundTimer);
