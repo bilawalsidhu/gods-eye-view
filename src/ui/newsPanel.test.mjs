@@ -150,6 +150,7 @@ test('the list shows the last 24 h as event cards, with its tab only while News 
     first.querySelector('.news-card__meta').textContent,
     'Major · Strike · Kharkiv · 4 sources · 10 min',
   );
+  assert.equal(first.querySelector('time').dateTime, big.publishedAt);
   assert.equal(
     first.querySelector('.news-card__marker').getAttribute('aria-label'),
     'Major',
