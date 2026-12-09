@@ -381,27 +381,47 @@ test('frame bytes keys tell different bytes apart', () => {
 
 test('a frame from another origin loads straight into the image', (t) => {
   const { urls } = mockFrames(t);
-  const frames = framesFor(null, 'https://frames.example/cam.jpg');
-  const record = planeRecord();
-  frames.refreshProjectionImage(record, true);
+  for (const url of [
+    'https://frames.example/cam.jpg',
+    '/\\frames.example/cam.jpg',
+  ]) {
+    const record = planeRecord();
+    framesFor(null, url).refreshProjectionImage(record, true);
+    assert.equal(record.projection.image.src.split('?')[0], url);
+    assert.equal(record.projection.imageReady, false);
+  }
   assert.equal(urls.length, 0);
-  assert.match(
-    record.projection.image.src,
-    /^https:\/\/frames\.example\/cam\.jpg\?projTs=/,
-  );
-  assert.equal(record.projection.imageReady, false);
 });
 
-test('a frame request can be cancelled while it is in flight', async (t) => {
-  const signals = [];
-  t.mock.method(globalThis, 'fetch', async (url, init) => {
-    signals.push(init.signal);
-    return new Response(new Uint8Array([1]));
-  });
+test('a frame on the page origin is fetched, written as a path or in full', (t) => {
+  const { urls } = mockFrames(t);
+  globalThis.location = { href: 'https://map.example/app' };
+  t.after(() => delete globalThis.location);
+  for (const url of [
+    '/api/cctv/frame?id=plane',
+    'https://map.example/api/cctv/frame?id=plane',
+  ])
+    framesFor(null, url).refreshProjectionImage(planeRecord(), true);
+  assert.equal(urls.length, 2);
+});
+
+test('a frame request cancelled in flight decodes nothing', async (t) => {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    (url, { signal }) =>
+      new Promise((resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason)),
+      ),
+  );
   const frames = framesWithCamera(t, { visiblePoints: () => true });
   const record = planeRecord();
   frames.refreshProjectionImage(record, true);
-  assert.equal(record.projection.frameRequest.signal, signals[0]);
+  const request = record.projection.frameRequest;
+  record.projection.disposed = true;
+  request.abort();
   await settle();
+  assert.equal(request.signal.aborted, true);
   assert.equal(record.projection.frameRequest, null);
+  assert.equal(record.projection.image.src, undefined);
 });

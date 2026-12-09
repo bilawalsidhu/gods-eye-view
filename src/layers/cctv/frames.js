@@ -28,15 +28,14 @@ export function frameBytesKey(bytes) {
 }
 
 /**
- * Whether a frame URL is on the page's own origin. A path is; outside a page
- * (no `location`) only a path is.
+ * Whether a frame URL is on the page's own origin, read the way a browser
+ * reads it (`/\\host` is another host). Outside a page (no `location`), a
+ * path is.
  * @param {string} url
  * @returns {boolean}
  */
 function sameOrigin(url) {
-  if (url.startsWith('/') && !url.startsWith('//')) return true;
-  const here = globalThis.location?.href;
-  if (!here) return false;
+  const here = globalThis.location?.href || 'http://page.invalid/';
   try {
     return new URL(url, here).origin === new URL(here).origin;
   } catch {
@@ -353,6 +352,8 @@ export function createFrames({ state: layerState, services, parts, source }) {
       runtime.imageReady = false;
       runtime.frameBytesKey = null;
       image.src = url;
+      if (runtime.frameObjectUrl) URL.revokeObjectURL(runtime.frameObjectUrl);
+      runtime.frameObjectUrl = null;
       return;
     }
     // Closing the plane cancels the request, as clearing the image's src did.
