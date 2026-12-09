@@ -383,6 +383,13 @@ async function passList(candidates, options, signal) {
       horizonHours: (untilMs - startMs) / 3_600_000,
     });
   let started = Date.now();
+  // A turn for the page once a slice is used, also after a satellite that
+  // had no pass: most of a large group ends there.
+  const breathe = async () => {
+    if (Date.now() - started <= SLICE_MS) return;
+    await yieldToPage();
+    started = Date.now();
+  };
   for (const entry of candidates) {
     let startMs = fromMs;
     for (;;) {
@@ -418,11 +425,9 @@ async function passList(candidates, options, signal) {
       kept.splice(at < 0 ? kept.length : at, 0, item);
       if (kept.length > PASS_LIST_MAX + 1) kept.pop();
       startMs = pass.setMs + 1000;
-      if (Date.now() - started > SLICE_MS) {
-        await yieldToPage();
-        started = Date.now();
-      }
+      await breathe();
     }
+    await breathe();
   }
   return {
     found: kept.slice(0, PASS_LIST_MAX),
