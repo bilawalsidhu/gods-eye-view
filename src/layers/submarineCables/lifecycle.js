@@ -1,11 +1,14 @@
 import { cameraOf, findFrame, frameOf } from '../../render/rendererOf.js';
 import { cableAnalystRecords } from './records.js';
+import { BASE_CABLE_COLOR } from './policy.js';
 
 export function createLifecycle({ state, parts, source }) {
   return {
     id: 'telegeography-submarine-cables',
     name: 'Submarine Cables',
     icon: '≋',
+    /** The row's swatch: the colour the cables are drawn in. */
+    getMapSwatch: () => [{ color: BASE_CABLE_COLOR }],
     source: source.label,
     updateInterval: 0,
     statsRefreshInterval: 500,

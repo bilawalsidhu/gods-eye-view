@@ -258,6 +258,42 @@ function formatCount(n) {
   return String(n);
 }
 
+/** A row shows this many swatch dots at most, ahead of its source line. */
+const MAP_SWATCH_LIMIT = 4;
+
+/**
+ * A row's swatch: the colours the layer's map marks are drawn in, as the
+ * layer names them (`getMapSwatch()`), each with what it stands for as its
+ * tooltip: `label` as given, or `labelKey` (English, with its `labelContext`)
+ * translated here. Null for a layer that names none.
+ * @param {Array<{color: string, label?: string, labelKey?: string, labelContext?: string}>|null} [swatch]
+ * @returns {{dots: Array<{color: string, title: string}>, label: string}|null}
+ */
+export function presentMapSwatch(swatch) {
+  const dots = (Array.isArray(swatch) ? swatch : [])
+    .filter((entry) => typeof entry?.color === 'string' && entry.color)
+    .slice(0, MAP_SWATCH_LIMIT)
+    .map((entry) => ({
+      color: entry.color,
+      title: entry.label
+        ? String(entry.label)
+        : entry.labelKey
+          ? t(
+              entry.labelKey,
+              entry.labelContext ? { context: entry.labelContext } : undefined,
+            )
+          : '',
+    }));
+  if (!dots.length) return null;
+  return {
+    dots,
+    label: dots
+      .map((dot) => dot.title)
+      .filter(Boolean)
+      .join(' · '),
+  };
+}
+
 /** Qualify a loaded count when it does not mean items currently on screen. */
 function layerCountText(stats) {
   if (typeof stats.countLabel === 'string' && stats.countLabel.trim())
@@ -836,6 +872,7 @@ export class LayerPanel {
       libraryEntry: layer.libraryEntryId || null,
       icon: layer.icon,
       name,
+      swatch: presentMapSwatch(layer.mapSwatch),
       auto,
       count: row.count ? presentLayerCount(layer.stats) : null,
       toggle,

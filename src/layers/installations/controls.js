@@ -6,6 +6,7 @@ import {
 import { upperFirst } from '../../data/sentenceCase.js';
 import {
   LAYER_ID,
+  COLOR_BY_CLASS,
   DISTANCE_PREFILTER_MARGIN_M,
   ANCHOR_REFRESH_M,
 } from './policy.js';
@@ -20,6 +21,9 @@ import { approximateSurfaceDistanceM } from './model.js';
 /** The type the map label shows (BASE, AIRFIELD) as a card reads it: Base. */
 const typeLabel = (klass) =>
   upperFirst(installationClassLabel(klass).toLocaleLowerCase(getLocale()));
+
+/** The classes the mapped data has; `places_candidate` comes only of a search. */
+const SWATCH_CLASSES = ['airfield', 'naval_base', 'range', 'military_land'];
 
 export function createControls({
   state: layerState,
@@ -69,6 +73,13 @@ export function createControls({
     name: 'Mapped Installations',
 
     icon: '⌖',
+
+    /** The row's swatch: the colour of each mapped class of site. */
+    getMapSwatch: () =>
+      SWATCH_CLASSES.map((klass) => ({
+        color: COLOR_BY_CLASS[klass],
+        label: typeLabel(klass),
+      })),
 
     source: 'OpenStreetMap + optional Google Maps Places',
 

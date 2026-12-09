@@ -208,6 +208,13 @@ export function createControls({
 
     icon: '📹',
 
+    /** The row's swatch: a camera's colour by its feed, live video first. */
+    getMapSwatch: () => [
+      { color: CCTV_VIDEO_HEX, label: t('Live video') },
+      { color: CCTV_STILL_HEX, label: t('Snapshot') },
+      { color: CCTV_UNKNOWN_HEX, label: t('Unknown') },
+    ],
+
     source: 'CCTV + Street View fallback',
 
     updateInterval: DEFAULT_UPDATE_INTERVAL_MS,
