@@ -10,6 +10,7 @@ import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
 import { createRuns } from '../../../workflows/runs.js';
+import { formatRunTime } from '../../../workflows/runText.js';
 import { useRunsStore } from '../../stores/runs.js';
 import RunsPanel from './RunsPanel.vue';
 
@@ -199,6 +200,16 @@ test('one satellite gives its rows no name line', async (t) => {
 test('a capped window says how many and until when', async (t) => {
   await mount(t, { evidence: [pass(75, 6), pass(200, 6), pass(400, 6)], capped: true });
   assert.match(text($('[data-run-window-label]')), /^First 3 passes · until \S/);
+});
+
+test('a capped window runs until its last listed rise, as the run head does, never before the window opens', async (t) => {
+  let h = await mount(t, { evidence: [pass(75, 6), pass(200, 6), pass(400, 6)], capped: true });
+  let run = h.runs.get(h.runId);
+  assert.equal(text($('[data-run-window-label]')), `First 3 passes · until ${formatRunTime(run.evidence[2].window.from)}`);
+  // Every pass already under way: the list is full when the window opens.
+  h = await mount(t, { evidence: [pass(-90, 200), pass(-30, 200)], capped: true });
+  run = h.runs.get(h.runId);
+  assert.equal(text($('[data-run-window-label]')), `First 2 passes · until ${formatRunTime(run.data.window.from)}`);
 });
 
 test('a row puts its pass in the card and shows its path; clicking it again keeps the path', async (t) => {

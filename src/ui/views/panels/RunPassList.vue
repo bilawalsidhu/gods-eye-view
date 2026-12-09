@@ -11,7 +11,7 @@
 // grid so each column lines up on every row.
 import { computed, ref } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
-import { formatRunTime, runText } from '../../../workflows/runText.js';
+import { listedUntil, runText } from '../../../workflows/runText.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { countdownText } from '../../contextTime.js';
 import { barTicks, cardPassIndex, passClock, passDays, passEntries, passFacts, windowSpan } from '../../passList.js';
@@ -67,7 +67,7 @@ const windowLabel = computed(() => {
   return capped.value
     ? tn(n, 'First {count} pass · until {time}', 'First {count} passes · until {time}', {
         count: formatNumber(n),
-        time: formatRunTime(isoAt(bounds.value.toMs)),
+        time: listedUntil(entries.value.at(-1)?.item.window.from, searched.value.from),
       })
     : tn(n, 'Next {hours} hours · {count} pass', 'Next {hours} hours · {count} passes', {
         count: formatNumber(n),

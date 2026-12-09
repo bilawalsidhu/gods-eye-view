@@ -6,7 +6,7 @@
 import { ToolError } from '../tools/catalog.js';
 import { formatNumber, msg, tn } from '../i18n/index.js';
 import { defineWorkflow } from './registry.js';
-import { formatRunTime } from './runText.js';
+import { listedUntil } from './runText.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { archiveSatelliteByNorad } from '../data/archiveSatellites.js';
 
@@ -377,7 +377,7 @@ export const satellitePassWorkflow = defineWorkflow({
         {
           ...values,
           m: formatNumber(data.searched),
-          time: formatRunTime(passes[n - 1].rise),
+          time: listedUntil(passes[n - 1].rise, data.window?.from),
         },
       );
     else

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { composeCatalog, coreTools } from '../tools/index.js';
 import { createWorkflowRegistry } from './registry.js';
 import { createRuns } from './runs.js';
-import { nextPassOf } from './runText.js';
+import { formatRunTime, nextPassOf } from './runText.js';
 import {
   CORE_WORKFLOWS,
   pathFrame,
@@ -840,4 +840,48 @@ test('several satellites: passes of each, soonest first, and the first 24 when t
   );
   assert.equal(long.evidence.length, 24);
   assert.match(long.summary, /^First 24 passes of 2 satellites, until /);
+});
+
+test('a capped pass list runs until its last listed rise, never before the window opens', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const from = '2026-12-09T09:00:00.000Z';
+  const row = (rise) => ({
+    satellite: 'GPS BIII-1 (PRN 04)',
+    norad: 43873,
+    rise,
+    peak: rise,
+    set: '2026-12-09T13:00:00.000Z',
+    max_elevation_deg: 40,
+    rise_direction: 'N',
+    set_direction: 'S',
+    visible: false,
+    up_now: true,
+    track: [],
+  });
+  const summaryOf = (rises) =>
+    def.collect(
+      {
+        data: {
+          searched: 92,
+          capped: true,
+          window: { from, to: '2026-12-10T09:00:00.000Z' },
+          passes: rises.map(row),
+        },
+      },
+      { params: { hours: 24 }, scope: null },
+    ).summary;
+  const later = '2026-12-09T09:40:00.000Z';
+  assert.ok(
+    summaryOf(['2026-12-09T08:55:00.000Z', later]).endsWith(
+      `until ${formatRunTime(later)}`,
+    ),
+  );
+  // Every pass already under way: the list is full when the window opens.
+  const under = summaryOf([
+    '2026-12-09T07:10:00.000Z',
+    '2026-12-09T08:55:00.000Z',
+  ]);
+  assert.ok(under.endsWith(`until ${formatRunTime(from)}`), under);
 });
