@@ -1709,6 +1709,11 @@
   gap: 6px;
   padding-left: 1.4rem;
 }
+.areas-group__ask {
+  flex: 1 1 100%;
+  color: var(--text-primary);
+  font-size: 0.66rem;
+}
 .areas-group__rows {
   margin: 0;
   padding: 0;

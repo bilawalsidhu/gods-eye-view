@@ -1078,46 +1078,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .drawn-shape-controls--hidden .drawn-shape-controls__name {
   opacity: 0.45;
 }
-/* Inspect's Drawn shapes (DrawnObjects.vue): rows and pager as a Nearby
-   card's (entity-card.css), each row led by the shape's colour and kind, and
-   a Remove all that asks first. */
-.view-context__block-head .drawn-objects__mark {
-  flex: none;
-  color: #36dcff;
-  font-size: 0.9rem;
-}
-.drawn-objects__kinds {
-  margin-top: 0.4rem;
-}
-.drawn-objects__swatch {
-  flex: 0 0 10px;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-}
-.drawn-objects__kind {
-  flex: none;
-  color: rgba(199, 214, 222, 0.7);
-  font-size: 0.9rem;
-}
-.drawn-objects__row--hidden .drawn-objects__row {
-  opacity: 0.5;
-}
-.drawn-objects .context-list-card__pager {
-  margin-top: 0.3rem;
-}
-.drawn-objects__clear {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 0.4rem;
-}
-.drawn-objects__ask {
-  flex: 1 1 100%;
-  color: var(--text-primary);
-  font-size: 0.66rem;
-}
 .workflow-hint,
 .workflow-message {
   margin: 0;

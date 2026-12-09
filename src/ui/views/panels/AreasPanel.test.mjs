@@ -226,3 +226,36 @@ test('an open area shows its page; when it goes, the list comes back', async (t)
   assert.equal($('[data-area-page]'), null);
   assert.ok($('[data-areas-empty]'));
 });
+
+test('Remove all asks first, then removes every drawn shape; Cancel keeps them', async (t) => {
+  const { display, calls } = mount(t);
+  const show = async (marks) => {
+    display.publishDraw({ active: false, marks });
+    await settle();
+  };
+  await show([mark('a1'), mark('p1')]);
+  const drawn = '[data-area-group="drawn"]';
+  $(`${drawn} [data-area-more]`).click();
+  await settle();
+  $(`${drawn} [data-area-menu="remove-all"]`).click();
+  await settle();
+  assert.equal($('[data-drawn-ask]').textContent.trim(), 'Remove all drawn shapes?');
+  $('[data-drawn-cancel]').click();
+  await settle();
+  assert.deepEqual(calls, []);
+  $(`${drawn} [data-area-more]`).click();
+  await settle();
+  $(`${drawn} [data-area-menu="remove-all"]`).click();
+  await settle();
+  $('[data-drawn-remove-all]').click();
+  assert.deepEqual(calls, [
+    ['removeDrawMark', 'a1'],
+    ['removeDrawMark', 'p1'],
+  ]);
+  $(`${drawn} [data-area-more]`).click();
+  await settle();
+  $(`${drawn} [data-area-menu="remove-all"]`).click();
+  await settle();
+  await show([mark('a1'), mark('p1'), mark('p2')]);
+  assert.equal($('[data-drawn-remove-all]'), null, 'a new shape asks again');
+});

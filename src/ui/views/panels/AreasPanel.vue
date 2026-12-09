@@ -130,6 +130,19 @@ function fromMenu(action, group) {
   display.act(action, group.id);
 }
 
+// Remove all, from the Drawn group's menu, asks once: Draw has no undo.
+const confirming = ref(false);
+function askRemoveAll() {
+  menuFor.value = null;
+  confirming.value = true;
+}
+function removeAll() {
+  confirming.value = false;
+  for (const mark of draw.value?.marks ?? []) display.act('removeDrawMark', mark.id);
+}
+// The question is about the shapes it was asked about: a new or removed one asks again.
+watch(() => draw.value?.marks?.length ?? 0, () => (confirming.value = false));
+
 async function newArea() {
   let markId = null;
   try {
@@ -179,11 +192,19 @@ function pick() {
               <span class="areas-group__count">{{ countText(group) }}</span>
             </UiButton>
             <UiButton class="areas-group__action" data-area-visibility :pressed="groupVisible(group)" :label="groupVisible(group) ? t('Hide {name}', { name: group.title }) : t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)"><UiIcon :name="groupVisible(group) ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
-            <UiButton v-if="group.id !== 'drawn'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
+            <UiButton class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
           </div>
-          <div v-if="menuFor === group.id" class="areas-group__menu">
+          <div v-if="menuFor === group.id && group.id === 'drawn'" class="areas-group__menu">
+            <UiButton variant="action" size="compact" data-area-menu="remove-all" @click="askRemoveAll"><UiIcon name="delete" :size="null" />{{ t('Remove all') }}</UiButton>
+          </div>
+          <div v-else-if="menuFor === group.id" class="areas-group__menu">
             <UiButton variant="action" size="compact" data-area-menu="zoom" @click="fromMenu('flyToGeoImport', group)"><UiIcon name="my_location" :size="null" />{{ t('Zoom to all') }}</UiButton>
             <UiButton variant="action" size="compact" data-area-menu="remove" @click="fromMenu('removeGeoImport', group)"><UiIcon name="close" :size="null" />{{ t('Remove file') }}</UiButton>
+          </div>
+          <div v-if="group.id === 'drawn' && confirming" class="areas-group__menu areas-group__confirm" role="alertdialog" :aria-label="t('Remove all')">
+            <span class="areas-group__ask" data-drawn-ask>{{ t('Remove all drawn shapes?') }}</span>
+            <UiButton variant="action" size="compact" tone="danger" data-drawn-remove-all @click="removeAll">{{ t('Remove all') }}</UiButton>
+            <UiButton variant="action" size="compact" data-drawn-cancel @click="confirming = false">{{ t('Cancel') }}</UiButton>
           </div>
           <template v-if="isOpen(group)">
             <ul v-if="group.rows.length" class="areas-group__rows view-context__block-rows">
