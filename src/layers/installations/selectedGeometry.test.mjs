@@ -46,7 +46,7 @@ const featureKey = (osmKey) => `${osmKey.slice(1)}2`;
  * tile holds the part of an area inside it, and outlines leave out the
  * tile's own edges. `reads` lists every tile asked for.
  */
-function fakeMapTiles(areas, reads, gate = () => null) {
+function fakeMapTiles(areas, reads, gate = () => null, lost = () => false) {
   return {
     clear() {},
     async fetchBounds(box, { zoom, signal, tiles } = {}) {
@@ -55,9 +55,11 @@ function fakeMapTiles(areas, reads, gate = () => null) {
       reads.push(...asked.map((tile) => ({ ...tile })));
       await gate();
       signal?.throwIfAborted();
+      // A tile that fails is left out, and the answer says it is partial.
+      const good = asked.filter((tile, index) => !lost(tile, index));
       return {
-        partial: false,
-        tiles: asked.map(({ x, y }) => {
+        partial: good.length !== asked.length,
+        tiles: good.map(({ x, y }) => {
           const bounds = tileToBBox(zoom, x, y);
           const military = [];
           for (const [osmKey, area] of Object.entries(areas)) {
@@ -130,6 +132,7 @@ function harness(t) {
   const tileReads = [];
   let gate = null;
   let failTiles = false;
+  let loseTile = false;
   ctx.source = createInstallationSource({
     fetchImpl: async () =>
       new Response(JSON.stringify({ code: 'OVERPASS_NOT_CONFIGURED' }), {
@@ -142,7 +145,7 @@ function harness(t) {
     mapTiles: fakeMapTiles(AREAS, tileReads, async () => {
       await gate;
       if (failTiles) throw new Error('tiles unavailable');
-    }),
+    }, (_tile, index) => loseTile && index === 0),
   });
   let box = INSIDE;
   ctx.services.ground.resolveGroundFloorCellsBounded = async () => {};
@@ -183,6 +186,10 @@ function harness(t) {
     },
     failTiles(failing) {
       failTiles = failing;
+    },
+    /** Each read loses its first tile: the answer is partial. */
+    loseTile(losing) {
+      loseTile = losing;
     },
     async load(next) {
       box = next;
@@ -449,6 +456,36 @@ test("a footprint read that fails leaves the view's geometry, kept past the tile
   assert.deepEqual(h.fillBox(), [11.5, 49.3, 12.8, 50.1]);
 });
 
+test('a read that lost a tile is not taken for the whole footprint, and the next refresh repairs it', async (t) => {
+  const h = harness(t);
+  await h.load(INSIDE);
+  h.loseTile(true);
+  await h.select(SELECTED);
+  const open = h.state.recordById.get(SELECTED);
+  assert.equal(h.state.footprintLookup.state, 'failed');
+  assert.equal(open.siteFootprint, true);
+  assert.equal(open.wholeFootprint, false, 'an open outline is not whole');
+  assert.ok(openEnds(open) > 0);
+  assert.ok(h.fills().length > 0, 'what was read is drawn meanwhile');
+  const card = h.card(SELECTED);
+
+  // Still losing a tile: the view's own tiles do not replace what was read.
+  await h.load(EAST_EDGE);
+  assert.equal(h.state.recordById.get(SELECTED).siteFootprint, true);
+  assert.equal(h.state.recordById.get(SELECTED).wholeFootprint, false);
+  assert.ok(h.fills().length > 0, 'the fill does not wait for a repeat read');
+
+  h.loseTile(false);
+  await h.load(INSIDE);
+  assertWhole(h);
+  assert.equal(h.state.footprintLookup.state, 'found');
+  assert.deepEqual(h.card(SELECTED), card);
+  const reads = h.tileReads.length;
+  await h.load(PAST_TILE_CAP);
+  assertWhole(h);
+  assert.equal(h.tileReads.length, reads, 'whole: nothing more is read');
+});
+
 test("a site's footprint is followed across the edge of the tiles its box covers, up to the tile cap", async () => {
   const reads = [];
   const source = createInstallationSource({
@@ -473,6 +510,21 @@ test("a site's footprint is followed across the edge of the tiles its box covers
     box: { west: 10, south: 44, east: 11, north: 45 },
   });
   assert.equal(open.closed, false);
+  assert.equal(open.partial, false, 'the cap, not a failed tile');
+
+  const lossy = createInstallationSource({
+    mapTiles: fakeMapTiles(
+      AREAS,
+      [],
+      () => null,
+      (_tile, index) => index === 0,
+    ),
+  });
+  const lost = await lossy.getSiteFootprint({
+    keys,
+    box: { west: 11.5, south: 49.3, east: 12.6, north: 50.1 },
+  });
+  assert.deepEqual([lost.closed, lost.partial], [false, true]);
 
   assert.equal(
     await source.getSiteFootprint({ keys: new Set(['w1']), box: partial }),

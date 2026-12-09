@@ -6204,11 +6204,16 @@ which embeds the MAP_KEY.
   z12 to z9 that fits 48 tiles, following the polygon into neighbouring
   tiles while it runs on, so the outline closes all the way round. A touching
   site that was not part of the selection is not joined to it. The fill
-  waits for this read rather than draw the view's part first; a site whose
-  read fails keeps the view's geometry and is read again past the cap.
+  waits for this read rather than draw the view's part first. A read that
+  fails leaves the view's geometry; a read that lost a tile draws what it
+  got but is not taken for the whole footprint (`wholeFootprint` is set only
+  once the outline closed), and either is read again with each refresh until
+  it closes. A site too large for the tile cap stays open and is not read
+  again.
   From then on the record is the selection's (`selectedGeometry`): each
   refresh puts it back in place of what the view brought for that site
-  (`retainSelected`), a closer view's tiles never replace it, its drawn items
+  (`retainSelected`), a view's tiles never replace what the site's own read
+  gave (`siteFootprint`), its drawn items
   are not drawn again, and its name, member lines and label point no longer
   follow the view. Every other site still thins to its point. A view that no
   longer holds the site releases it. Deselecting, selecting another entity

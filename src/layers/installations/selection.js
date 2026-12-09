@@ -70,8 +70,9 @@ export function createSelection({
    * where the refresh brought the site as a bare point or left it out: past
    * the tile cap a view holds bundled name points only, and its footprint
    * fill and outline would go with the record. A record that brings its own
-   * geometry stands, unless the kept one is the site's whole footprint: a
-   * view's tiles hold only the part in view, and never replace the whole.
+   * geometry stands, unless the kept one came from the site's own read
+   * (`siteFootprint`): a view's tiles hold only the part in view, and never
+   * replace it.
    * The list stands as it is once the site is out of `box`.
    * @param {Array<object>} records The refresh's records.
    * @param {object} [box] The view box the refresh covers; none checks no view.
@@ -82,6 +83,8 @@ export function createSelection({
     const kept = layerState.selectedGeometry;
     if (!kept || kept.id !== layerState.selectedId) return records;
     if (box && !inView(kept, box)) return records;
+    // A read that failed, or lost a tile, is tried again with each refresh.
+    if (box) resolveFootprint(kept.id, kept);
     const keys = siteKeys(kept);
     const replaced = new Set();
     for (const record of records) {
@@ -94,15 +97,13 @@ export function createSelection({
             break;
           }
       if (!same) continue;
-      if (!kept.wholeFootprint && installationHasGeometry(record))
+      if (!kept.siteFootprint && installationHasGeometry(record))
         return records;
       replaced.add(record);
     }
     // What the kept record stands in for, put back when it is deselected
     // (rendering.js `releaseRetained`).
     layerState.retained = { record: kept, replaced: [...replaced] };
-    // A read that failed is tried again as the view changes.
-    if (box) resolveFootprint(kept.id, kept);
     return [...records.filter((record) => !replaced.has(record)), kept];
   }
 
@@ -175,7 +176,14 @@ export function createSelection({
     earlier?.abort.abort();
     // The elements the site is as selected: the read follows these alone.
     const keys = siteKeys(record);
-    const lookup = { id, abort, state: 'pending', done: null };
+    const lookup = {
+      id,
+      abort,
+      state: 'pending',
+      done: null,
+      // The fill waits for a selection's first read only, not a repeat.
+      first: earlier?.id !== id,
+    };
     layerState.footprintLookup = lookup;
     const apply = (found) => {
       // A refresh may have replaced the record since.
@@ -195,7 +203,11 @@ export function createSelection({
         footprints: found.footprints,
         outlineLines: found.outlineLines,
         tileZoom: found.tileZoom,
-        wholeFootprint: true,
+        // From the site's own read, so no view's tiles replace it; whole
+        // only once its outline closed, so a read that lost a tile is
+        // repaired by the next.
+        siteFootprint: true,
+        wholeFootprint: found.closed === true,
       };
       const retained = layerState.retained;
       layerState.selectedGeometry = whole;
@@ -218,7 +230,14 @@ export function createSelection({
           { keys, box },
           { signal: abort.signal },
         );
-        lookup.state = found ? 'found' : 'missing';
+        // `open`: the tile cap left an edge open, and would again.
+        lookup.state = !found
+          ? 'missing'
+          : found.closed
+            ? 'found'
+            : found.partial
+              ? 'failed'
+              : 'open';
         if (found) apply(found);
       } catch {
         // The site stays as it is: a failed read is not the layer's error.

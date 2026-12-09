@@ -439,9 +439,9 @@ export function createInstallationSource({
      *   keys (`w123`) or tile feature keys, and a box it is known to cover.
      * @param {{signal?: AbortSignal}} [options]
      * @returns {Promise<{footprints: Array, outlineLines: Array,
-     *   tileZoom: number, closed: boolean}|null>} Null when the tiles hold
-     *   none of the site; `closed` false when the cap or a failed tile left
-     *   an edge open.
+     *   tileZoom: number, closed: boolean, partial: boolean}|null>} Null when
+     *   the tiles hold none of the site; `closed` false when the cap or a
+     *   failed tile left an edge open, `partial` true when a tile failed.
      */
     async getSiteFootprint({ keys, box }, { signal } = {}) {
       const { south, west, north, east } = box || {};
@@ -465,6 +465,8 @@ export function createInstallationSource({
       const read = new Set();
       const own = [];
       let closed = true;
+      // A tile that failed: the next read may bring it.
+      let partial = false;
       // Each round reads the tiles the polygon ran on into; the cap ends it.
       for (;;) {
         const pending = [...wanted.values()].filter(
@@ -485,7 +487,7 @@ export function createInstallationSource({
             { zoom, signal, tiles },
           );
           signal?.throwIfAborted();
-          if (result.partial) closed = false;
+          if (result.partial) partial = true;
           for (const tile of tiles) read.add(tileKey(tile));
           for (const tile of result.tiles)
             for (const fragment of tile.military || [])
@@ -514,7 +516,8 @@ export function createInstallationSource({
           (fragment) => fragment.outlineLines || [fragment.footprint],
         ),
         tileZoom: zoom,
-        closed,
+        closed: closed && !partial,
+        partial,
       };
     },
     async searchNearby({ latitude, longitude, radiusM }, { signal } = {}) {

@@ -169,10 +169,10 @@ export function createRendering({
       layerState.selectedGeometry?.id === id
         ? layerState.selectedGeometry
         : null;
-    // A view's tiles never replace the whole footprint once it is read.
+    // A view's tiles never replace the footprint the site's own read gave.
     if (
       installationHasGeometry(record) &&
-      !(kept?.wholeFootprint && !record.wholeFootprint)
+      !(kept?.siteFootprint && !record.siteFootprint)
     )
       layerState.selectedGeometry = record;
     else layerState.selectedGeometry = kept;
@@ -231,6 +231,7 @@ export function createRendering({
       record &&
       !record.wholeFootprint &&
       lookup?.id === record.id &&
+      lookup.first &&
       lookup.state === 'pending';
     if (!record || waiting) {
       removeSelectionFill();
@@ -285,13 +286,27 @@ export function createRendering({
   function renderKey(record) {
     const footprints = footprintsOf(record);
     const outlines = outlinesOf(record);
-    // Point count and coordinate sum: geometry read again for the same site
-    // (a footprint a closer view clipped, then read whole) is another key.
+    // Point count and an ordered FNV-1a hash of the coordinates (to 1e-7°):
+    // geometry read again for the same site (a footprint a closer view
+    // clipped, then read whole) is another key, as are two shapes with the
+    // same points in another order.
     let points = 0;
-    let sum = 0;
+    let hash = 0x811c9dc5;
+    const mix = (value) => {
+      const n = Math.round(value * 1e7);
+      for (let shift = 0; shift < 32; shift += 8) {
+        hash ^= (n >>> shift) & 0xff;
+        hash = Math.imul(hash, 0x01000193);
+      }
+    };
     const add = (line) => {
       points += line.length;
-      for (const [lon, lat] of line) sum += lon + lat;
+      for (const [lon, lat] of line) {
+        mix(lon);
+        mix(lat);
+      }
+      // Where one line ends and the next begins is part of the shape.
+      mix(line.length);
     };
     for (const rings of footprints) for (const ring of rings) add(ring);
     for (const line of outlines) add(line);
@@ -304,7 +319,7 @@ export function createRendering({
       footprints.length,
       outlines.length,
       points,
-      sum.toFixed(6),
+      (hash >>> 0).toString(16),
     ].join('|');
   }
 
