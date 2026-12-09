@@ -6,11 +6,32 @@ Which module owns each part of the UI is in [UI ownership](UI-OWNERSHIP.md).
 Smart Layers (`src/smartLayers/`, `src/ui/smartLayersPresenter.js`,
 `src/ui/views/panels/SmartLayersSwitch.vue`) adapts an allowlisted set of data
 layers across seven altitude bands (`G0` Globe >= 7,000 km down to `G6`
-District < 9 km) with ±12 % hysteresis, a 1.3 s camera settle (2.6 s long dwell
-for heavy/slow `local-firms` and `cctv`), a 1.5 s live/replay settle, pure
-viewport coverage checks (plus a one-shot `cctv.hasCamerasNear` probe), and
-measured session heap budgets (300 MB / max 10 automatic layers on desktop;
-130 MB / max 6 excluding Cameras on constrained devices).
+District < 9 km) with ±12 % hysteresis, a 1.3 s camera settle for every layer,
+a 1.5 s live/replay settle, pure viewport coverage checks (plus a
+`cctv.hasCamerasNear` probe), and measured session heap budgets (300 MB / max
+10 automatic layers on desktop; 130 MB / max 6 excluding Cameras and Data
+Centers on constrained devices). The fifteen automatic layers, loaded cold in
+one page load, come to 276.4 MB.
+Cameras (`cctv`) are switched on at City and District (below 39.6 km coming
+down), kept through Metro and retired at Regional, where a camera is within
+40 km of the view centre (`CCTV_PROBE_RADIUS_KM`; 50 km once they are on,
+`CCTV_KEEP_SLACK_KM`). A probe of a catalog not yet loaded that a camera move
+or a pause stops is made again at the next settled view; one that ran out its
+8 s is not made again that page load, and if the catalog loads after that with
+the camera at rest, Cameras come on without a probe. Data Centers (`local-datacenters`) are
+switched on at Metro and City, kept at Regional and District, over land only
+(`DEFAULT_DATACENTER_LAND_EXTENTS` in `src/smartLayers/coverage.js`), and stay
+on in replay; while Smart Layers has them on they never draw their globe-dot
+tier (`setAutoManaged` in `src/data/localGeojsonCore.js`), so a fast climb
+shows no dots before they are retired. Mapped ALPR Cameras are never automatic.
+During a climb that has not settled, Street Traffic is retired on reaching
+Metro, Cameras on reaching Regional, and Transit, Rail and Data Centers on
+reaching the globe. Heights at which these layers draw come from
+`src/data/viewBands.js`: camera hover previews are in full to 45 km and gone
+by 50.4 km (`CCTV_HOVER_CARD_FADE_START_M`, `CCTV_HOVER_CARD_FADE_END_M` in
+`src/data/cctvCards.js`), and Street Traffic draws up to 8.96 km
+(`ACTIVATION_ALTITUDE` in `src/layers/traffic/policy.js`), the heights a
+climbing view leaves City and District.
 Rain radar and Lightning density fade with camera height only where Smart
 Layers merely keeps them (`radarAltitudeOpacityFactor`,
 `lightningAltitudeOpacityFactor` in `src/layers/weather/index.js`, set from

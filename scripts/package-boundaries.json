@@ -3966,6 +3966,7 @@
       "src/data/trafficFlowStyle.js",
       "src/data/trafficPresetStyle.js",
       "src/data/trafficQueue.js",
+      "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
@@ -4191,6 +4192,7 @@
       "src/data/screenRotation.js",
       "src/data/spriteOrder.js",
       "src/data/trackingClickGesture.js",
+      "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
@@ -10211,6 +10213,11 @@
       "src/i18n/shippedLocales.js",
       "src/maps/labelNames.js"
     ],
+    "external": []
+  },
+  "view-bands": {
+    "exports": ["./data/view-bands"],
+    "modules": ["src/data/viewBands.js"],
     "external": []
   },
   "external-media": {

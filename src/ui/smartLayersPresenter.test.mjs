@@ -272,10 +272,10 @@ test('R3 #11: queued transition behind another toast merges follow-up batches in
   const store = useSmartLayersStore(pinia);
   const statusStore = useStatusStore(pinia);
 
-  // Real controller + presenter end-to-end: District stage 1 (Traffic, Transit,
-  // Bike Share on, Satellites off) arrives while "Link copied" is up, then
-  // stage 2 (long-dwell Cameras) merges into the same queued transition before
-  // "Link copied" clears!
+  // Real controller + presenter end-to-end: the District batch (Cameras,
+  // Transit on, Satellites off) arrives while "Link copied" is up, then slow
+  // Street Traffic merges into the same queued transition before "Link copied"
+  // clears!
   const rows = new Map(
     Object.keys(LAYER_POLICY).map((id) => [
       id,
@@ -290,6 +290,10 @@ test('R3 #11: queued transition behind another toast merges follow-up batches in
   );
   const listeners = new Set();
   const reqListeners = new Set();
+  let releaseTraffic;
+  const trafficLoaded = new Promise((resolve) => {
+    releaseTraffic = resolve;
+  });
   const manager = {
     layers: new Map([['cctv', { module: { hasCamerasNear: () => true } }]]),
     getAll: () => [...rows.values()].map((r) => ({ ...r })),
@@ -311,6 +315,7 @@ test('R3 #11: queued transition behind another toast merges follow-up batches in
           origin,
         });
       }
+      if (id === 'traffic' && next) await trafficLoaded;
       const row = rows.get(id);
       if (row) row.enabled = Boolean(next);
       for (const fn of [...listeners]) {
@@ -360,9 +365,10 @@ test('R3 #11: queued transition behind another toast merges follow-up batches in
   for (let i = 0; i < 10; i++) await Promise.resolve();
   await nextTick();
 
-  // Start District zoom; show "Link copied" right before stage 1 fires, staying
-  // visible across BOTH stage 1 (t=1300) and stage 2 (t=2600), clearing at t=3000
-  // (1700 ms after stage 1, inside the 2500 ms wait window).
+  // Start District zoom; show "Link copied" right before the settle fires,
+  // staying visible across both the first batch (t=1300) and slow Street
+  // Traffic (t=2600), clearing at t=3000 (1700 ms after the first batch,
+  // inside the 2500 ms wait window).
   pose = { lat: 42.36, lon: -71.06, height: 5_000 };
   emitCam('changed');
   t.mock.timers.tick(1_000);
@@ -371,19 +377,22 @@ test('R3 #11: queued transition behind another toast merges follow-up batches in
   await nextTick();
   assert.equal(statusStore.toast.text, 'Link copied');
 
-  // Stage 1 fires at +300 ms (t=1300 ms) -> queued behind "Link copied".
+  // The settle fires at +300 ms (t=1300 ms) -> queued behind "Link copied".
+  // Cameras come with it: there is no later Cameras stage.
   t.mock.timers.tick(300);
   for (let i = 0; i < 15; i++) await Promise.resolve();
   await nextTick();
   assert.equal(statusStore.toast.text, 'Link copied');
-  assert.equal(manager.isEnabled('cctv'), false);
+  assert.equal(manager.isEnabled('cctv'), true);
+  assert.equal(manager.isEnabled('traffic'), false);
 
-  // Stage 2 (long-dwell Cameras) fires at +1300 ms (t=2600 ms) -> merges in place!
+  // Street Traffic finishes loading at t=2600 ms -> merges in place!
   t.mock.timers.tick(LONG_DWELL_MS - SETTLE_MS);
+  releaseTraffic();
   for (let i = 0; i < 15; i++) await Promise.resolve();
   await nextTick();
   assert.equal(statusStore.toast.text, 'Link copied');
-  assert.equal(manager.isEnabled('cctv'), true);
+  assert.equal(manager.isEnabled('traffic'), true);
 
   // "Link copied" clears at +400 ms (t=3000 ms) -> full merged toast appears!
   t.mock.timers.tick(400);
@@ -392,9 +401,10 @@ test('R3 #11: queued transition behind another toast merges follow-up batches in
   assert.equal(statusStore.toast.visible, true);
   assert.match(statusStore.toast.text, /^District view · /);
   assert.match(statusStore.toast.text, /Satellites \+1 off$/);
-  assert.match(statusStore.toast.text, /Street Traffic, Transit \+3 on/);
+  // Cameras are named first.
+  assert.match(statusStore.toast.text, /Cameras, Street Traffic \+3 on/);
 
-  // Clicking Undo reverses EVERY layer from BOTH stage 1 and stage 2 + restores Satellites!
+  // Clicking Undo reverses EVERY layer from BOTH batches + restores Satellites!
   statusStore.toast.action.run();
   for (let i = 0; i < 20; i++) await Promise.resolve();
   await nextTick();

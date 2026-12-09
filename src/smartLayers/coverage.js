@@ -56,6 +56,16 @@ export const DEFAULT_FIRE_LAND_EXTENTS = Object.freeze([
   Object.freeze({ west: 111, south: -48, east: 180, north: 2 }),
 ]);
 
+/**
+ * Coarse landmass envelopes for `local-datacenters`: the fire envelopes, with
+ * Europe reaching west to Iceland.
+ */
+export const DEFAULT_DATACENTER_LAND_EXTENTS = Object.freeze(
+  DEFAULT_FIRE_LAND_EXTENTS.map((rect) =>
+    rect.west === -12 ? Object.freeze({ ...rect, west: -25 }) : rect,
+  ),
+);
+
 function wrapLongitude(lon) {
   let wrapped = ((((lon + 180) % 360) + 360) % 360) - 180;
   if (wrapped === -180 && lon > 0) wrapped = 180;
@@ -202,6 +212,16 @@ export function covers(layerId, lookAt, { on = false, overrides = null } = {}) {
     return insideAnyRect(
       lookAt,
       DEFAULT_FIRE_LAND_EXTENTS,
+      on ? RECT_SLACK_DEG * 2 : 0,
+    );
+  }
+  if (layerId === 'local-datacenters') {
+    // As for fires: an owned layer survives an unknown lookAt, and open
+    // water never starts a load.
+    if (!lookAt) return on;
+    return insideAnyRect(
+      lookAt,
+      DEFAULT_DATACENTER_LAND_EXTENTS,
       on ? RECT_SLACK_DEG * 2 : 0,
     );
   }
