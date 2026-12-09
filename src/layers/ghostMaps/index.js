@@ -24,6 +24,7 @@ import {
 } from '../../overlays/worldOverlayTokens.js';
 import { drawOf, findFrame } from '../../render/rendererOf.js';
 import { readGhostMapsKml } from './kml.js';
+import { imageSize } from '../../data/imageSize.js';
 import {
   fieldLabel,
   GHOSTMAPS_AGE_OPTIONS,
@@ -145,8 +146,9 @@ const drawColor = (rgba, fallback, alpha) =>
 const MARKER_SIZE = [20, 20];
 
 /**
- * An image's own size in pixels, as an icon drew it unsized; null when it
- * cannot be read here (no DOM, or the image does not decode).
+ * An image's own size in pixels, as an icon drew it unsized, by decoding it;
+ * null when it cannot be read here (no DOM, or the image does not decode).
+ * Only for an icon whose header `imageSize` cannot read (SVG).
  */
 async function imageSizeOf(url) {
   if (typeof globalThis.Image !== 'function' || !url) return null;
@@ -349,11 +351,23 @@ export function createGhostMapsLayer({
     );
     // Icons only: ArcGIS exports also pack multi-megabyte photo attachments,
     // which fall back to the product marker instead of being decoded.
+    // Each packed icon's size, read from its header while its bytes are at
+    // hand, so no icon is decoded only to be measured.
+    const packedSizes = new Map();
     const resolveImage = (href) => {
       const path = resolveKmzPath(href, main, entries);
-      return path && entries.get(path).length <= MAX_ICON_BYTES
-        ? resolvePacked(href)
-        : null;
+      if (!path || entries.get(path).length > MAX_ICON_BYTES) return null;
+      const url = resolvePacked(href);
+      if (url && !packedSizes.has(url)) {
+        const size = imageSize(entries.get(path));
+        packedSizes.set(
+          url,
+          size?.width > 0 && size?.height > 0
+            ? [size.width, size.height]
+            : null,
+        );
+      }
+      return url;
     };
     try {
       const parsed = readGhostMapsKml(
@@ -381,7 +395,9 @@ export function createGhostMapsLayer({
             if (image && !sizes.has(image))
               sizes.set(
                 image,
-                image === marker ? MARKER_SIZE : imageSizeOf(image),
+                image === marker
+                  ? MARKER_SIZE
+                  : (packedSizes.get(image) ?? imageSizeOf(image)),
               );
           }
       for (const [image, size] of sizes) sizes.set(image, await size);

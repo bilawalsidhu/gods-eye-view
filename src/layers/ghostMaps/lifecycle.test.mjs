@@ -57,10 +57,8 @@ function documentFixture(reports = [{ name: 'Test report' }]) {
 }
 
 // A stored KMZ with a local icon; the XML DOM double supplies its one point.
-function fixtureKmz() {
-  return new Uint8Array(
-    makeZip({ 'doc.kml': '<kml/>', 'icon.png': 'packed icon' }),
-  );
+function fixtureKmz(icon = 'packed icon') {
+  return new Uint8Array(makeZip({ 'doc.kml': '<kml/>', 'icon.png': icon }));
 }
 
 function fixture(
@@ -71,6 +69,7 @@ function fixture(
     reports,
     now,
     products,
+    icon,
     controls = {},
   } = {},
 ) {
@@ -149,7 +148,7 @@ function fixture(
       }),
       getFile: async () => {
         beforeFileReturns?.(layer);
-        return fixtureKmz();
+        return fixtureKmz(icon);
       },
     },
   });
@@ -233,6 +232,27 @@ test('successful load keeps icons until the product is disabled', async (t) => {
   layer.disable();
   assert.deepEqual(revoked, created);
   assert.equal(mounted.size, 0);
+});
+
+test('a packed icon draws at the size its header gives, without decoding it', async (t) => {
+  // A PNG's signature and IHDR chunk: 48 x 32. No DOM image exists in Node,
+  // so the size can only come from these bytes.
+  const png = new Uint8Array(33);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  png.set(
+    [...'IHDR'].map((char) => char.charCodeAt(0)),
+    12,
+  );
+  new DataView(png.buffer).setUint32(16, 48);
+  new DataView(png.buffer).setUint32(20, 32);
+  const { layer, viewer, draw } = fixture(t, { icon: png });
+  await layer.update(viewer);
+  const pins = [...draw.sets.values()].find(
+    (set) => !set.disposed && set.kind === 'icons',
+  );
+  const [pin] = pins.items.values();
+  assert.equal(pin.image, 'blob:local-0');
+  assert.deepEqual(pin.size, [48, 32]);
 });
 
 const dated = (name, value, label = 'Date') => ({
