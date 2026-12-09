@@ -185,9 +185,15 @@ test('the window: its label, a tick per pass and rows by day', async (t) => {
   assert.deepEqual($$('.run-passes__scale span').map(text).slice(1), ['+12 h', '+24 h']);
 });
 
-test('several satellites name the satellite in each row', async (t) => {
+test('several satellites name the satellite in each row, on a line of its own under the time', async (t) => {
   await mount(t, { evidence: [pass(75, 6), pass(90, 6, { name: 'NOAA 19' })] });
-  assert.match(text($$('.run-passes__time')[1]), /^\d{1,2}:\d\d.* · NOAA 19$/);
+  assert.match(text($$('.run-passes__time')[1]), /^\d{1,2}:\d\d( [AP]M)?$/);
+  assert.equal(text($$('[data-run-pass-row]')[1].querySelector('.run-passes__satellite')), 'NOAA 19');
+});
+
+test('one satellite gives its rows no name line', async (t) => {
+  await mount(t, { evidence: [pass(75, 6), pass(200, 6)] });
+  assert.equal($$('.run-passes__satellite').length, 0);
 });
 
 test('a capped window says how many and until when', async (t) => {

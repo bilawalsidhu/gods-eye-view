@@ -5315,7 +5315,6 @@
     "other": "Найближчі {hours} год · {count} прольоту"
   },
   "+{n} h": "+{n} год",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "Прольоти",
   "All passes in this window are over": "Усі прольоти в цьому вікні вже минули",
   "Passes of {count} matching satellites, soonest first.": {

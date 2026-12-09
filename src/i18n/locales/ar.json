@@ -5547,7 +5547,6 @@
     "other": "الساعات الـ{hours} القادمة · {count} مرور"
   },
   "+{n} h": "+{n} س",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "المرورات",
   "All passes in this window are over": "انتهت كل المرورات في هذه النافذة",
   "Passes of {count} matching satellites, soonest first.": {

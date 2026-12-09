@@ -5199,7 +5199,6 @@
     "other": "Prossime {hours} ore · {count} passaggi"
   },
   "+{n} h": "+{n} h",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "Passaggi",
   "All passes in this window are over": "Tutti i passaggi di questa finestra sono finiti",
   "Passes of {count} matching satellites, soonest first.": {

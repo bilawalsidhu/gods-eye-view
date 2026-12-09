@@ -5083,7 +5083,6 @@
     "other": "Närmaste {hours} timmarna · {count} passager"
   },
   "+{n} h": "+{n} tim",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "Passager",
   "All passes in this window are over": "Alla passager i det här tidsfönstret är över",
   "Passes of {count} matching satellites, soonest first.": {

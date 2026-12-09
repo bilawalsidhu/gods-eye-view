@@ -5199,7 +5199,6 @@
     "other": "{hours} השעות הקרובות · {count} מעברים"
   },
   "+{n} h": "+{n} שע׳",
-  "{time} · {name}": "{time} · {name}",
   "Passes": "מעברים",
   "All passes in this window are over": "כל המעברים בחלון זה הסתיימו",
   "Passes of {count} matching satellites, soonest first.": {
