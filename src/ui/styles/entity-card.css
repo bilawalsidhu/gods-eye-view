@@ -2021,6 +2021,150 @@
   font-size: 0.68rem;
 }
 
+/* The window's bar: a tick per pass (green while it is up), the stretch
+   already gone dimmed. */
+.run-passes__bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+}
+
+.run-passes__tick,
+.run-passes__past {
+  position: absolute;
+  inset-block: 0;
+}
+
+.run-passes__tick {
+  min-width: 3px;
+  background: #7ce3f2;
+}
+
+.run-passes__tick--now {
+  background: #4be3a0;
+}
+
+.run-passes__past {
+  inset-inline-start: 0;
+  z-index: 1;
+  background: rgba(5, 8, 12, 0.55);
+}
+
+.run-passes__scale {
+  position: relative;
+  height: 0.8rem;
+  margin: 0.15rem 0 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+.run-passes__scale span {
+  position: absolute;
+  top: 0;
+}
+
+.run-passes__scale span:nth-child(1) {
+  inset-inline-start: 0;
+}
+
+.run-passes__scale span:nth-child(2) {
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+}
+
+.run-passes__scale span:nth-child(3) {
+  inset-inline-end: 0;
+}
+
+/* Every row on one grid (subgrid all the way down), so the time, peak and
+   countdown columns line up across days. A row's hover and the card's row
+   fill the box edge to edge (`::before`) while its text keeps the box's
+   edges. */
+.run-passes__days {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto auto;
+  column-gap: 0.45rem;
+  margin: 0.2rem 0 0;
+}
+
+.run-passes__day,
+.run-passes__rows,
+.run-passes__rows > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.run-passes__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-passes__day-label {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0.1rem;
+}
+
+.run-passes .run-passes__days .nearby-lists__layer li > button.run-passes__row {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding-inline: 0;
+  font-size: 0.68rem;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.run-passes__row::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -0.6rem;
+  z-index: -1;
+  border-inline-start: 2px solid transparent;
+  border-radius: 4px;
+}
+
+.run-passes__row:hover::before,
+.run-passes__row:focus-visible::before {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.run-passes .nearby-lists__row--nearest .run-passes__row::before {
+  background: rgba(54, 220, 255, 0.07);
+  border-inline-start-color: #36dcff;
+}
+
+.run-passes .run-passes__time {
+  display: block;
+  overflow: hidden;
+  font-weight: 400;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-passes__row .nearby-lists__meta,
+.run-passes__row .nearby-lists__estimate {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-passes .run-passes__left--now {
+  color: #4be3a0;
+}
+
+.run-passes .run-passes__left--past {
+  color: rgba(199, 214, 222, 0.45);
+}
+
 .run-detail__steps summary {
   color: rgba(199, 214, 222, 0.7);
   font-size: 0.62rem;

@@ -166,3 +166,52 @@ test('no pass in the window leaves only the note', async (t) => {
   assert.equal(Boolean($('[data-run-passes]')), false);
   assert.equal(Boolean($('[data-run-next-pass]')), false);
 });
+
+test('the window: its label, a tick per pass and rows by day', async (t) => {
+  await mount(t, { evidence: [pass(75, 6), pass(200, 6), pass(400, 6)] });
+  assert.equal(text($('[data-run-window-label]')), 'Next 24 hours · 3 passes');
+  assert.equal($$('[data-run-window] .run-passes__tick').length, 3);
+  assert.ok($$('[data-run-window] .run-passes__day-label').length >= 1);
+  const rows = $$('[data-run-pass-row]');
+  assert.equal(rows.length, 3);
+  for (const row of rows) {
+    assert.match(text(row.querySelector('.run-passes__time')), /\d{1,2}:\d\d/);
+    assert.equal(text(row.querySelector('.nearby-lists__meta')), '38°');
+    assert.match(text(row.querySelector('.run-passes__left')), /^in /);
+  }
+  assert.equal(rows[0].getAttribute('aria-current'), 'true');
+  assert.equal(rows[0].closest('li').classList.contains('nearby-lists__row--nearest'), true);
+  assert.equal(rows[1].getAttribute('aria-current'), null);
+  assert.deepEqual($$('.run-passes__scale span').map(text).slice(1), ['+12 h', '+24 h']);
+});
+
+test('several satellites name the satellite in each row', async (t) => {
+  await mount(t, { evidence: [pass(75, 6), pass(90, 6, { name: 'NOAA 19' })] });
+  assert.match(text($$('.run-passes__time')[1]), /^\d{1,2}:\d\d.* · NOAA 19$/);
+});
+
+test('a capped window says how many and until when', async (t) => {
+  await mount(t, { evidence: [pass(75, 6), pass(200, 6), pass(400, 6)], capped: true });
+  assert.match(text($('[data-run-window-label]')), /^First 3 passes · until \S/);
+});
+
+test('a row puts its pass in the card and shows its path; clicking it again keeps the path', async (t) => {
+  const h = await mount(t, { evidence: [pass(75, 6), pass(200, 6), pass(400, 6)] });
+  const second = () => $$('[data-run-pass-row]')[1];
+  second().click();
+  await nextTick();
+  assert.equal(text($('[data-run-pass-label]')), 'Pass 2 of 3 · ISS (ZARYA)');
+  assert.equal(h.runs.get(h.runId).pathShown, 1);
+  assert.equal(second().getAttribute('aria-current'), 'true');
+  second().click();
+  await nextTick();
+  assert.equal(h.runs.get(h.runId).pathShown, 1, 'still shown');
+  assert.equal($('[data-run-pass-card] [data-run-action="path"]').getAttribute('aria-pressed'), 'true');
+});
+
+test('a pass under way counts down in its row', async (t) => {
+  await mount(t, { evidence: [pass(-2, 6), pass(200, 6)] });
+  const left = $('[data-run-pass-row] .run-passes__left');
+  assert.match(text(left), /^\d+:\d\d left$/);
+  assert.equal(left.classList.contains('run-passes__left--now'), true);
+});
