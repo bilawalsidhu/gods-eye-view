@@ -41,9 +41,10 @@ const squash = (text) =>
 /**
  * The sensor a name or NORAD number typed into Setup means, or null: a
  * number by NORAD, a name as the catalog writes it ("Sentinel-2C"), or,
- * from four letters, the start of a sensor's constellation or label
- * ("sentinel 2", "Landsat"). Setup uses it to show an imaging satellite's
- * fields; the run judges each satellite by its own entry.
+ * from four letters and without spaces or punctuation, the start of a
+ * sensor's constellation or label ("sentinel 2", "Landsat") or a name that
+ * starts with one ("Sentinel 2C", "landsat9", "SKYSAT C1"). Setup uses it
+ * to show an imaging satellite's fields, and its run follows them.
  * @param {ReturnType<typeof indexImagingSensors>|null|undefined} index
  * @param {string} text
  */
@@ -55,17 +56,17 @@ export function sensorForTyped(index, text) {
   if (named) return named;
   const start = squash(typed);
   if (start.length < 4) return null;
+  const fits = (sensor) =>
+    [sensor.constellation, sensor.label].some((name) => {
+      const whole = squash(name);
+      return (
+        whole.length >= 4 &&
+        (whole.startsWith(start) || start.startsWith(whole))
+      );
+    });
   for (const { sensor } of index.patterns ?? [])
-    if (
-      squash(sensor.constellation).startsWith(start) ||
-      squash(sensor.label).startsWith(start)
-    )
-      return sensor;
+    if (fits(sensor)) return sensor;
   for (const sensor of index.byNorad?.values() ?? [])
-    if (
-      squash(sensor.constellation).startsWith(start) ||
-      squash(sensor.label).startsWith(start)
-    )
-      return sensor;
+    if (fits(sensor)) return sensor;
   return null;
 }

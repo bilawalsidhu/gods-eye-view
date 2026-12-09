@@ -7,5 +7,6 @@
   the track. Show: Every pass overhead lists every pass by elevation
   instead. Stations, radio satellites and satellites without sensor data
   keep the elevation test. The `next_satellite_pass` tool takes `show`
-  (`imaging` or `all`) and `radius_km`, and says in `test` which test it
+  (`imaging`, the default unless a lowest peak or naked-eye passes are
+  asked for, or `all`) and `radius_km`, and says in `test` which test it
   applied (Denis Groshev, @ZloyS).

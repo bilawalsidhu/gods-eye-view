@@ -341,7 +341,9 @@ export const satellitePassWorkflow = defineWorkflow({
       hours: imagingOnly(params)
         ? finite(params.imagingHours, 72)
         : finite(params.hours, 24),
-      show: params.show === 'all' ? 'all' : 'imaging',
+      // The test Setup's fields are for: by elevation wherever it shows the
+      // elevation fields.
+      show: imagingOnly(params) ? 'imaging' : 'all',
       radius_km: scopeRadiusKm(scope),
     };
   },

@@ -884,6 +884,12 @@ test('Next satellite pass Setup: an imaging satellite gets Show and 72 hours, th
     '40697',
     'Landsat',
     'WorldView-3',
+    // Spelled as the search still finds them: no hyphen, a space for one.
+    'Sentinel 2C',
+    'sentinel2c',
+    'Landsat-9',
+    'landsat9',
+    'SKYSAT C1',
   ])
     assert.deepEqual(shown({ ...base, satellite }), imaging, satellite);
   for (const satellite of ['ISS', 'GPS', 'Starlink', 'sen'])
@@ -907,6 +913,19 @@ test('Next satellite pass Setup: an imaging satellite gets Show and 72 hours, th
     24,
   );
   assert.equal(def.toArgs(base, scope).hours, 24, 'the ISS');
+  // The run follows the fields Setup shows: where it shows the elevation
+  // fields (a satellite it cannot tell has sensor data, such as a SkySat by
+  // its NORAD number), the search is by elevation too.
+  assert.equal(def.toArgs(base, scope).show, 'all', 'the ISS');
+  assert.equal(
+    def.toArgs({ ...base, satellite: '41601' }, scope).show,
+    'all',
+    'a number not in the sensor data',
+  );
+  assert.equal(
+    def.toArgs({ ...base, satellite: 'Sentinel-2C', show: 'all' }, scope).show,
+    'all',
+  );
   // The run's settings line leaves out what Setup hides.
   const words = runSettingsText(def, { ...base, satellite: 'Sentinel-2C' });
   assert.doesNotMatch(words, /Lowest peak elevation/);

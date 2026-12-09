@@ -801,7 +801,8 @@ export const nextSatellitePass = defineTool({
     '(up to 24, soonest first, across all the matching satellites; one already ' +
     'under way included, from its true rise) with rise, peak and set times, ' +
     'directions, visibility and ground track. A satellite with sensor data ' +
-    '(show "imaging", the default) is judged as Imaging passes judges it: ' +
+    '(show "imaging", the default unless min_elevation_deg or visible_only ' +
+    'is given) is judged as Imaging passes judges it: ' +
     'only passes that can image the place, in its swath or usual reach and ' +
     'in daylight where the sensor needs it, with their coverage, closest ' +
     'approach, distance from the track, sun and field; show "all", or a ' +
@@ -835,7 +836,7 @@ export const nextSatellitePass = defineTool({
         type: 'string',
         enum: ['imaging', 'all'],
         description:
-          'imaging (default): a satellite with sensor data lists only the passes that can image the place; all: every pass above min_elevation_deg.',
+          'imaging (default, unless min_elevation_deg or visible_only is given): a satellite with sensor data lists only the passes that can image the place; all: every pass above min_elevation_deg.',
       },
       radius_km: {
         type: 'number',
@@ -858,7 +859,15 @@ export const nextSatellitePass = defineTool({
       throw new ToolError('invalid_arguments', candidates.missing);
     const hours = args.hours ?? 24;
     const fromMs = nowMs(services);
-    const show = args.show === 'all' ? 'all' : 'imaging';
+    // A caller that asks for a lowest peak or naked-eye passes asks how high
+    // it rises; otherwise a satellite with sensor data is judged by what it
+    // can image.
+    const show =
+      args.show === 'all' || args.show === 'imaging'
+        ? args.show
+        : args.visible_only === true || args.min_elevation_deg !== undefined
+          ? 'all'
+          : 'imaging';
     if (show === 'imaging') {
       const sensors = await loadImagingSensors().catch(() => null);
       const { judged, without } = sensors

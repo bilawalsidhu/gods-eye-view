@@ -1175,3 +1175,18 @@ test('the ISS keeps the elevation test; a group with and without sensor data jud
   assert.ok(data.passes.every((row) => row.satellite !== 'NONAME-1'));
   assert.match(summary, /1 matching satellite without sensor data/);
 });
+
+test('a caller that asks for a lowest peak or naked-eye passes gets the elevation test, unless it asks for imaging', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const testOf = async (args) =>
+    (await passOf(services, { satellite: '40697', hours: 72, ...args })).data
+      .test;
+  assert.equal(await testOf({}), 'imaging');
+  assert.equal(await testOf({ visible_only: true }), 'elevation');
+  assert.equal(await testOf({ min_elevation_deg: 30 }), 'elevation');
+  assert.equal(
+    await testOf({ min_elevation_deg: 30, show: 'imaging' }),
+    'imaging',
+  );
+  assert.equal(await testOf({ show: 'all' }), 'elevation');
+});
