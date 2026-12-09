@@ -5267,5 +5267,13 @@
   "ΔN": "ΔПн",
   "Markers": "Маркери",
   "Moving traffic markers": "Рухомі маркери трафіку",
-  "Moving traffic markers colored by live flow": "Рухомі маркери трафіку, забарвлені за потоком онлайн"
+  "Moving traffic markers colored by live flow": "Рухомі маркери трафіку, забарвлені за потоком онлайн",
+  "About this run": "Про цей запуск",
+  "Ran": "Запущено",
+  "About this run · {n} notes": {
+    "one": "Про цей запуск · {n} примітка",
+    "few": "Про цей запуск · {n} примітки",
+    "many": "Про цей запуск · {n} приміток",
+    "other": "Про цей запуск · {n} примітки"
+  }
 }

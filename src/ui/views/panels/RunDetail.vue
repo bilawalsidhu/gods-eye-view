@@ -1,17 +1,20 @@
 <script setup>
-// One run: "‹ All runs" back to the list, its name (Rename), its place,
-// time and settings in words, its state, then Run again on a row of its
-// own with Edit, Hide (on map) and Remove below; Cancel takes Run again's
-// place while it runs. A live workflow's run (registry.js `live`) shows its
-// own panel under them; Hide lets go of the map and Show takes it again. A tool run shows a passes list's next pass, then its
-// notes and the evidence it found, each item with Fly to, Open, Path (its
+// One run: "‹ All runs" back to the list, its name (Rename), its state,
+// the notes that change the answer (`tone: 'warning'`), then Run again on a
+// row of its own with Edit, Hide (on map) and Remove below; Cancel takes Run
+// again's place while it runs. A live workflow's run (registry.js `live`)
+// shows its own panel under them; Hide lets go of the map and Show takes it
+// again. A tool run shows a passes list's next pass, then the evidence it
+// found, each item with Fly to, Open, Path (its
 // track drawn with the run's overlays) and Image (that pass's picture in
 // Recent Imagery) where it has them, under a heading per section (a passes
 // list's coming up and recent). Within a section, a constellation's items
 // fold into its first, whose row ends in the constellation's toggle;
 // opened, the others follow as rows of their own, each marked with its
-// name. Every item starts at the same edge. All of it reads the run's
-// record; nothing here calls the workflow again.
+// name. Every item starts at the same edge. At the foot, About this run
+// folds when it ran and where, its settings, the notes that only explain
+// the answer, and Steps. All of it reads the run's record; nothing here
+// calls the workflow again.
 import { computed, nextTick, ref } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { formatRunTime, nextPassOf, runName, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
@@ -40,6 +43,14 @@ const busy = computed(() =>
 const name = computed(() => runName(props.run));
 const placeText = computed(() => (props.run.placeName ? runText(props.run.placeName) : scopeLabel(props.run.resolvedInput.scope)));
 const settingsText = computed(() => runSettingsText(def.value, props.run.resolvedInput.params));
+// Notes that change the answer stay on top; the rest explain it, in About this run.
+const warnings = computed(() => props.run.fallbacks.filter((note) => note?.tone === 'warning'));
+const notes = computed(() => props.run.fallbacks.filter((note) => note?.tone !== 'warning'));
+const aboutTitle = computed(() =>
+  notes.value.length
+    ? tn(notes.value.length, 'About this run · {n} note', 'About this run · {n} notes', { n: formatNumber(notes.value.length) })
+    : t('About this run'),
+);
 // On the map: a live run while it holds it, a tool run while its overlays show.
 const onMap = computed(() => (props.run.live ? Boolean(props.run.liveOn) : Boolean(props.run.artifactsShown)));
 const mapToggle = computed(() => props.run.live || hasOverlays.value);
@@ -137,10 +148,12 @@ const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(p
       <h4 class="run-detail__title">{{ name }}</h4>
       <UiButton variant="action" size="compact" class="run-detail__rename-button" data-run-action="rename" :title="t('Rename this run')" @click="startRename">{{ t('Rename') }}</UiButton>
     </div>
-    <p class="run-detail__scope">{{ placeText }} · <span dir="ltr">{{ formatRunTime(new Date(run.createdAt).toISOString()) }}</span><template v-if="settingsText"> · {{ settingsText }}</template></p>
     <p class="run-detail__status" role="status" aria-live="polite" :data-status="run.status">
       <span v-if="run.liveOn" class="run-detail__live" data-run-live>{{ t('Live') }}</span>{{ status }}
     </p>
+    <ul v-if="warnings.length" class="run-detail__warnings" data-run-warnings :aria-label="t('Notes')">
+      <li v-for="(note, index) in warnings" :key="index"><UiIcon name="warning" :size="14" /><span class="run-detail__note">{{ runText(note) }}</span></li>
+    </ul>
     <div class="run-detail__buttons">
       <div class="run-detail__again">
         <UiButton v-if="active" variant="action" data-run-action="cancel" @click="store.cancel(run.runId)">{{ t('Cancel') }}</UiButton>
@@ -169,9 +182,6 @@ const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(p
       </p>
       <p class="run-detail__meta"><span v-if="nextPass.time" dir="ltr">{{ formatRunTime(nextPass.time) }}</span><template v-if="nextPass.time && nextPass.detail"> · </template>{{ runText(nextPass.detail) }}</p>
     </section>
-    <ul v-if="run.fallbacks.length" class="run-detail__notes" :aria-label="t('Notes')">
-      <li v-for="(note, index) in run.fallbacks" :key="index"><UiIcon name="info" :size="14" /><span class="run-detail__note">{{ runText(note) }}</span></li>
-    </ul>
     <template v-for="group in groups" :key="group.key">
     <h5 v-if="group.heading" class="run-detail__section" :data-section="group.key">{{ group.heading }}</h5>
     <ul class="run-detail__evidence" :data-section="group.key || undefined" :aria-label="group.heading || t('Found')">
@@ -228,12 +238,22 @@ const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(p
       </template>
     </ul>
     </template>
-    <details v-if="run.steps.length" class="run-detail__steps">
-      <summary>{{ t('Steps') }}</summary>
-      <ol>
-        <li v-for="(step, index) in run.steps" :key="index" :data-status="step.status">{{ runText(step.label) }}</li>
-      </ol>
-    </details>
     </template>
+    <details class="run-detail__about" data-run-about>
+      <summary><UiIcon name="info" :size="14" /><span class="run-detail__about-title">{{ aboutTitle }}</span></summary>
+      <div class="run-detail__about-body">
+        <p class="run-detail__about-line"><span class="run-detail__about-label">{{ t('Ran') }}</span> <span dir="ltr">{{ formatRunTime(new Date(run.createdAt).toISOString()) }}</span> · {{ placeText }}</p>
+        <p v-if="settingsText" class="run-detail__about-line"><span class="run-detail__about-label">{{ t('Settings') }}</span> {{ settingsText }}</p>
+        <ul v-if="notes.length" class="run-detail__notes" :aria-label="t('Notes')">
+          <li v-for="(note, index) in notes" :key="index"><UiIcon name="info" :size="14" /><span class="run-detail__note">{{ runText(note) }}</span></li>
+        </ul>
+        <details v-if="run.steps.length" class="run-detail__steps">
+          <summary>{{ t('Steps') }}</summary>
+          <ol>
+            <li v-for="(step, index) in run.steps" :key="index" :data-status="step.status">{{ runText(step.label) }}</li>
+          </ol>
+        </details>
+      </div>
+    </details>
   </div>
 </template>

@@ -5156,5 +5156,12 @@
   "ΔN": "ΔN",
   "Markers": "סמנים",
   "Moving traffic markers": "סמני תנועה נעים",
-  "Moving traffic markers colored by live flow": "סמני תנועה נעים בצבע לפי זרימה חיה"
+  "Moving traffic markers colored by live flow": "סמני תנועה נעים בצבע לפי זרימה חיה",
+  "About this run": "על ההרצה הזו",
+  "Ran": "הורץ",
+  "About this run · {n} notes": {
+    "one": "על ההרצה הזו · הערה {n}",
+    "two": "על ההרצה הזו · {n} הערות",
+    "other": "על ההרצה הזו · {n} הערות"
+  }
 }

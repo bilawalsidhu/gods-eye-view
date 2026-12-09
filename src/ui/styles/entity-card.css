@@ -1627,7 +1627,6 @@
   line-height: 1.2;
 }
 
-.run-detail__scope,
 .run-detail__meta,
 .run-detail__steps li {
   margin: 0;
@@ -1957,6 +1956,73 @@
   cursor: pointer;
 }
 
+/* A note that changes the answer (old orbit data, nothing found) stays on
+   top, in amber; the notes that only explain it fold into About this run. */
+.run-detail__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-detail__warnings li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  color: #ffb86b;
+  font-size: 0.7rem;
+}
+.run-detail__warnings .ui-icon {
+  flex: none;
+  margin-top: 0.05rem;
+}
+
+/* About this run: when it ran, its settings, its notes and Steps, folded
+   into a bar at the panel's foot. Unpainted like Setup's foot: the panel is
+   see-through glass, so what scrolls under it blurs. */
+.run-detail__about {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: auto;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--gev-tool-radius, 4px);
+  /* Context's own sticky paint: the rows it sits on must not show through. */
+  background: rgba(12, 12, 20, 0.96);
+}
+.run-detail__about > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: rgba(199, 214, 222, 0.78);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.run-detail__about[open] > summary {
+  margin-bottom: 0.4rem;
+}
+.run-detail__about-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.run-detail__about-line {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+  font-size: 0.7rem;
+}
+.run-detail__about-label {
+  color: rgba(225, 236, 242, 0.92);
+  font-weight: 600;
+}
+
 /* A list card in Context (kit/ContextListCard.vue): a layer's block, its
    head a heading in the block head's look, then its rows, a pager under
    them. */
@@ -1969,6 +2035,16 @@
 .context-list-card .context-list-card__head {
   margin: 0;
   font-weight: inherit;
+}
+/* A card that is its tab's whole content: the tab names it, so its head is
+   for screen readers only. */
+.context-list-card .context-list-card__head--hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .context-list-card__head .context-list-card__close {

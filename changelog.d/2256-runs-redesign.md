@@ -10,5 +10,9 @@
   changes the same run. "Runs on" in every Setup offers "+ New area…": pick
   one of Draw's shapes from a row of its pictograms and its colour, draw
   it, and Setup comes back with it picked. A passes run's next pass is the
-  soonest one, whichever satellite it is. The line above Setup's Run button is gone (Denis Groshev,
+  soonest one, whichever satellite it is. The line above Setup's Run button
+  is gone. The Runs tab no longer repeats "Runs" over its list, and a run's
+  small print (when it ran, its settings, notes that explain the answer and
+  Steps) folds into "About this run" at its foot; a note that changes the
+  answer, such as old orbit data, stays on top in amber (Denis Groshev,
   @ZloyS).

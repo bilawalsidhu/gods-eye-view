@@ -4934,5 +4934,10 @@
   "ΔN": "ΔN",
   "Markers": "標記",
   "Moving traffic markers": "移動交通標記",
-  "Moving traffic markers colored by live flow": "按實時路況著色的移動交通標記"
+  "Moving traffic markers colored by live flow": "按實時路況著色的移動交通標記",
+  "About this run": "關於此次運行",
+  "Ran": "運行於",
+  "About this run · {n} notes": {
+    "other": "關於此次運行 · {n} 條說明"
+  }
 }

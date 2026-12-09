@@ -5045,5 +5045,11 @@
   "ΔN": "ΔN",
   "Markers": "Markierungen",
   "Moving traffic markers": "Bewegte Verkehrsmarkierungen",
-  "Moving traffic markers colored by live flow": "Bewegte Verkehrsmarkierungen nach Live-Verkehrsfluss gefärbt"
+  "Moving traffic markers colored by live flow": "Bewegte Verkehrsmarkierungen nach Live-Verkehrsfluss gefärbt",
+  "About this run": "Über diesen Lauf",
+  "Ran": "Gelaufen",
+  "About this run · {n} notes": {
+    "one": "Über diesen Lauf · {n} Hinweis",
+    "other": "Über diesen Lauf · {n} Hinweise"
+  }
 }

@@ -155,6 +155,7 @@ export const liveCamerasWorkflow = defineWorkflow({
         text: msg(
           'The camera catalog has no cameras here. It covers selected regions only.',
         ),
+        tone: 'warning',
       });
     if (data.truncated)
       fallbacks.push({
@@ -301,6 +302,7 @@ export const satellitePassWorkflow = defineWorkflow({
     if (data.stale)
       fallbacks.push({
         text: msg('Orbits come from an older copy of the satellite catalog.'),
+        tone: 'warning',
       });
     const evidence = [];
     if (data.satellite)
@@ -327,6 +329,7 @@ export const satellitePassWorkflow = defineWorkflow({
           deg: finite(params.minElevationDeg, 10),
           hours: finite(params.hours, 24),
         },
+        tone: 'warning',
       });
     else
       evidence.push(
@@ -584,6 +587,7 @@ export const satellitePassesWorkflow = defineWorkflow({
     if (data.stale)
       fallbacks.push({
         text: msg('Orbits come from an older copy of the satellite catalog.'),
+        tone: 'warning',
       });
     for (const [side, label] of [
       [upcoming, msg('Coming up')],

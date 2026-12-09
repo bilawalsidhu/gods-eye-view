@@ -4934,5 +4934,10 @@
   "ΔN": "ΔN",
   "Markers": "マーカー",
   "Moving traffic markers": "移動する交通マーカー",
-  "Moving traffic markers colored by live flow": "ライブの交通流で色分けした移動マーカー"
+  "Moving traffic markers colored by live flow": "ライブの交通流で色分けした移動マーカー",
+  "About this run": "この実行について",
+  "Ran": "実行日時",
+  "About this run · {n} notes": {
+    "other": "この実行について · 注記{n}件"
+  }
 }

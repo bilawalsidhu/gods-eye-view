@@ -958,8 +958,9 @@ has gone rather than run somewhere else. Setup keeps what was entered
 workflow that does not fit the place says so (Next satellite pass does not
 start from a moving item: an aircraft, a ship or a satellite), and one
 already running cannot start again. A started run shows in Context ▸ Runs in
-place of Setup: a tab that shows while the session has runs. The list folds
-and has Clear all, which asks first ("Remove all N runs?", which runs leave
+place of Setup: a tab that shows while the session has runs. The tab names
+the list, so the list card's own head is for screen readers only
+(`hideHead`), and the list has Clear all, which asks first ("Remove all N runs?", which runs leave
 the map, and that drawn areas stay). Each row reads the run's name (its
 place and workflow, "Area 3 · Satellite passes", or the name given with
 Rename) over one line: a passes run's next pass counting down, a refused
@@ -967,10 +968,14 @@ run's reason, else when it ran. A row opens the run and frames the camera as
 its workflow says (`frame`: the area for Recent Imagery, the district at its
 radius for Live cameras, the orbit for the passes workflows). One run's
 detail has "‹ All runs", its name with Rename (Enter keeps, Esc drops), its
-place, time and settings in words, its state, Run again on a row of its own
-(Cancel while it runs), and Edit, Hide or Show (on map) and Remove below it; then
-a passes run's next pass in a card, its notes, what it found (Fly to and
-Open each; items in sections under a heading each) and its steps. Edit opens
+state, the notes that change the answer (`tone: 'warning'`, in amber: old
+orbit data, no pass above the limit, no cameras here), Run again on a row of
+its own (Cancel while it runs), and Edit, Hide or Show (on map) and Remove
+below it; then a passes run's next pass in a card and what it found (Fly to
+and Open each; items in sections under a heading each). At its foot, About
+this run (closed until opened, with the count of notes) holds when it ran
+and where, its settings in words, the notes that only explain the answer,
+and Steps. Edit opens
 Setup on the run's own place and settings, titled "Edit · name", with
 "‹ Back to the results" and Update this run, which changes that run, and
 Cancel; Back and Cancel show the run as it was. A run's place name follows

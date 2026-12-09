@@ -1,8 +1,8 @@
 <script setup>
 // Context ▸ Runs: a workflow's Setup while TOOLS has one open, else the
 // session's analysis runs, newest first, and one run's detail
-// (src/workflows/runs.js). The list folds and has Clear all, which asks
-// first. Each row reads the run's name and one line about it: a passes
+// (src/workflows/runs.js). The tab names the list, so the card's own head
+// is for screen readers only, and Clear all asks first. Each row reads the run's name and one line about it: a passes
 // run's next pass, a refused run's reason, else when it ran. A row opens
 // the run and frames the camera as its workflow says.
 import { computed, ref, watch } from 'vue';
@@ -74,7 +74,7 @@ function removeAll() {
     class="workflow-runs"
     :title="t('Runs')"
     icon="play_circle"
-    collapsible
+    hide-head
     detail-close
     :tone="tone"
     :tone-text="toneText"

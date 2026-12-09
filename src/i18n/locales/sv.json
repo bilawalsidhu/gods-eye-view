@@ -5045,5 +5045,11 @@
   "ΔN": "ΔN",
   "Markers": "Markörer",
   "Moving traffic markers": "Rörliga trafikmarkörer",
-  "Moving traffic markers colored by live flow": "Rörliga trafikmarkörer färgade efter trafikflödet live"
+  "Moving traffic markers colored by live flow": "Rörliga trafikmarkörer färgade efter trafikflödet live",
+  "About this run": "Om den här körningen",
+  "Ran": "Kördes",
+  "About this run · {n} notes": {
+    "one": "Om den här körningen · {n} anteckning",
+    "other": "Om den här körningen · {n} anteckningar"
+  }
 }

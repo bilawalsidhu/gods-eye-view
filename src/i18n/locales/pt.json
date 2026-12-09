@@ -5156,5 +5156,12 @@
   "ΔN": "ΔN",
   "Markers": "Marcadores",
   "Moving traffic markers": "Marcadores de tráfego em movimento",
-  "Moving traffic markers colored by live flow": "Marcadores de tráfego em movimento coloridos pelo fluxo ao vivo"
+  "Moving traffic markers colored by live flow": "Marcadores de tráfego em movimento coloridos pelo fluxo ao vivo",
+  "About this run": "Sobre esta execução",
+  "Ran": "Executada",
+  "About this run · {n} notes": {
+    "one": "Sobre esta execução · {n} nota",
+    "many": "Sobre esta execução · {n} de notas",
+    "other": "Sobre esta execução · {n} notas"
+  }
 }

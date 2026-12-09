@@ -41,6 +41,10 @@ const passes = defineTool({
         { section: 'upcoming', label: 'LANDSAT 9', time: soon(200), window: { from: soon(200), to: soon(210) }, detail: 'swath' },
       ],
       artifacts: [{ kind: 'marker', position: { lat: 51.9, lon: 4.1 }, label: 'x' }],
+      fallbacks: [
+        { text: 'Orbits come from an older copy of the satellite catalog.', tone: 'warning' },
+        { text: '3 satellites have no sensor data and are left out.' },
+      ],
     },
   }),
 });
@@ -119,9 +123,16 @@ test('each row reads the run’s name and one line: the next pass, a refusal’s
   assert.ok(text(row(h.imagery.runId).querySelector('[data-run-line]')).length > 0, 'its time');
 });
 
-test('the list folds, and Clear all asks before it removes every run', async (t) => {
+test('the Runs tab names itself once: no second Runs head over the list, and no fold', async (t) => {
+  await twoRuns(t);
+  const head = $('.workflow-runs .context-list-card__head');
+  assert.equal(head.classList.contains('context-list-card__head--hidden'), true, 'kept for screen readers only');
+  assert.equal(Boolean($('.workflow-runs .layer-card__toggle')), false, 'nothing to fold');
+  assert.equal($$('.workflow-runs [data-list-key]').length, 2, 'the rows show');
+});
+
+test('Clear all asks before it removes every run', async (t) => {
   const h = await twoRuns(t);
-  assert.equal(Boolean($('.workflow-runs .layer-card__toggle')), true, 'the list folds');
   $('[data-runs-action="clear-all"]').click();
   await nextTick();
   const ask = $('[data-runs-confirm]');
@@ -157,7 +168,7 @@ test('one run: Run again on its own row, then Edit, Hide on map and Remove; its 
   h.store.select(h.passRun.runId);
   await nextTick();
   assert.match(text($('.run-detail__title')), /Area 3 · Satellite passes/);
-  assert.match(text($('.run-detail__scope')), /Area 3 · .* · Imaging, Hours ahead 24/);
+  assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into About this run');
   const again = $('.run-detail__again [data-run-action="again"]');
   assert.equal(Boolean(again), true);
   assert.deepEqual(
@@ -221,4 +232,28 @@ test('Rename: the field holds the name, Enter keeps the new one, Esc leaves it a
   await nextTick();
   assert.equal(h.runs.get(h.passRun.runId).name, 'Port watch');
   assert.equal(Boolean($('.run-detail__rename input')), false);
+});
+
+test('one run: a warning stays on top; when it ran, its settings, its notes and Steps fold into About this run at the foot', async (t) => {
+  const h = await twoRuns(t);
+  h.store.select(h.passRun.runId);
+  await nextTick();
+  const detail = $('.run-detail');
+  const warnings = $$('[data-run-warnings] .run-detail__note').map(text);
+  assert.deepEqual(warnings, ['Orbits come from an older copy of the satellite catalog.']);
+  const about = $('[data-run-about]');
+  assert.equal(about.tagName, 'DETAILS');
+  assert.equal(about.open, false, 'closed by default');
+  assert.equal(detail.lastElementChild === about, true, 'at the foot');
+  assert.equal(text(about.querySelector('.run-detail__about-title')), 'About this run · 1 note');
+  assert.match(text(about), /Ran .* · Area 3/);
+  assert.match(text(about), /Settings Imaging, Hours ahead 24/);
+  assert.deepEqual($$('[data-run-about] .run-detail__notes .run-detail__note').map(text), ['3 satellites have no sensor data and are left out.']);
+  assert.equal(Boolean(about.querySelector('.run-detail__steps')), true, 'Steps inside');
+  assert.equal($$('.run-detail > .run-detail__notes').length, 0, 'no notes above the answer but the warnings');
+  // A live run has no notes, but its time and settings fold the same way.
+  h.store.select(h.imagery.runId);
+  await nextTick();
+  assert.equal(text($('[data-run-about] .run-detail__about-title')), 'About this run');
+  assert.match(text($('[data-run-about]')), /Ran .* · Area 3/);
 });

@@ -116,6 +116,9 @@ const props = defineProps({
   summaryFilter: { type: Function, default: null },
   /** Let this roster fold away its filters, rows and pager. */
   collapsible: Boolean,
+  /** The head for screen readers only: a card that is a tab's whole content,
+   * whose tab already names it. */
+  hideHead: Boolean,
   /** Keep matching rows open during search. */
   forceOpen: Boolean,
   /** The key of the item whose detail shows, or null for the list. */
@@ -493,6 +496,7 @@ onBeforeUnmount(() => {
     <h4
       :id="headId"
       class="view-context__block-head context-list-card__head"
+      :class="{ 'context-list-card__head--hidden': hideHead }"
       tabindex="-1"
     >
       <i
