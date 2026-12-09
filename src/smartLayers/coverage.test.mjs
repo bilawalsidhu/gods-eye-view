@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { transitFeedsInRange } from '../data/transitFeeds.js';
-import { covers, lookAtPoint } from './coverage.js';
+import {
+  DEFAULT_DATACENTER_LAND_EXTENTS,
+  covers,
+  lookAtPoint,
+} from './coverage.js';
 
 test('transit covers Boston, not London, and slack keeps it on 30 km past the edge', () => {
   const boston = { lat: 42.36, lon: -71.06 };
@@ -146,4 +150,38 @@ test('lookAtPoint uses viewRectangle centre when compact and falls back to pose'
     }),
     { lat: 42.36, lon: -71.06 },
   );
+});
+
+test('local-datacenters is covered over land, Iceland included, and never over open ocean', () => {
+  const covered = (lat, lon, on = false) =>
+    covers('local-datacenters', { lat, lon }, { on });
+  for (const [name, lat, lon] of [
+    ['Ashburn', 39.04, -77.49],
+    ['Austin', 30.27, -97.74],
+    ['Reykjavik', 64.13, -21.9],
+    ['Frankfurt', 50.11, 8.68],
+    ['Singapore', 1.35, 103.82],
+    ['Sydney', -33.87, 151.21],
+    ['Sao Paulo', -23.55, -46.63],
+    ['Johannesburg', -26.2, 28.05],
+  ]) {
+    assert.equal(covered(lat, lon), true, name);
+  }
+  for (const [name, lat, lon] of [
+    ['mid-Atlantic', 35, -40],
+    ['mid-Pacific', -10, -140],
+    ['southern Indian Ocean', -40, 80],
+    ['Southern Ocean', -65, 0],
+  ]) {
+    assert.equal(covered(lat, lon), false, name);
+    assert.equal(covered(lat, lon, true), false, `${name}, already on`);
+  }
+  // Fires keep their own envelope: Iceland is outside it.
+  assert.equal(covers('local-firms', { lat: 64.13, lon: -21.9 }), false);
+  assert.equal(DEFAULT_DATACENTER_LAND_EXTENTS.length, 6);
+  // An owned layer holds 2 degrees past an edge and through an unknown view.
+  assert.equal(covered(35, -51), false);
+  assert.equal(covered(35, -51, true), true);
+  assert.equal(covers('local-datacenters', null), false);
+  assert.equal(covers('local-datacenters', null, { on: true }), true);
 });

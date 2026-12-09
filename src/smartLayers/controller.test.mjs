@@ -279,7 +279,7 @@ test('cold start adopts startLayers with no transition, and nothing runs before 
   ctrl.destroy();
 });
 
-test('long-dwell layers wait 2600 ms from last activity and merge into active toast', async () => {
+test('Cameras arrive with the first settle at District, in one notice, with no second wave at 2600 ms', async () => {
   const { timers, advance } = fakeTimers();
   const fm = fakeManager({
     enabled: ['flights', 'satellites', 'ais-live-vessels'],
@@ -303,22 +303,25 @@ test('long-dwell layers wait 2600 ms from last activity and merge into active to
   });
   await advance(SETTLE_MS);
 
-  // Zoom straight to G6 (5 km): stage 1 at 1300 ms, long-dwell cctv at 2600 ms.
+  // Zoom straight to G6 (5 km): Cameras come with the first settle (1300 ms).
   fc.moveTo({ height: 5_000 });
-  await advance(SETTLE_MS);
-  assert.equal(fm.manager.isEnabled('satellites'), false);
-  assert.equal(fm.manager.isEnabled('traffic'), true);
-  assert.equal(fm.manager.isEnabled('cctv'), false);
-  assert.equal(transitions.length, 1);
-
-  await advance(LONG_DWELL_MS - SETTLE_MS - 1);
+  await advance(SETTLE_MS - 1);
   assert.equal(fm.manager.isEnabled('cctv'), false);
   await advance(1);
+  assert.equal(fm.manager.isEnabled('satellites'), false);
+  assert.equal(fm.manager.isEnabled('traffic'), true);
   assert.equal(fm.manager.isEnabled('cctv'), true);
-  assert.equal(transitions.length, 2);
-  assert.equal(transitions[1].merged, true);
-  assert.ok(transitions[1].enabled.includes('cctv'));
-  assert.ok(transitions[1].retired.includes('satellites'));
+  assert.equal(transitions.length, 1);
+  assert.ok(transitions[0].enabled.includes('cctv'));
+  assert.ok(transitions[0].retired.includes('satellites'));
+  // Cameras lead the layers that arrive at District.
+  assert.deepEqual(transitions[0].enabled.slice(0, 2), ['cctv', 'traffic']);
+
+  // Nothing more happens when the old long dwell would have ended.
+  const callsAfterSettle = fm.calls.length;
+  await advance(LONG_DWELL_MS);
+  assert.equal(transitions.length, 1);
+  assert.equal(fm.calls.length, callsAfterSettle);
   ctrl.destroy();
 });
 
@@ -641,9 +644,7 @@ test('Cameras probe announces only when cameras are near and retires silently ot
     });
     await advance(SETTLE_MS); // start settle at G6
     fc.moveTo({ height: 4_500 });
-    await advance(SETTLE_MS); // stage 1
-    assert.equal(fm.manager.isEnabled('cctv'), false);
-    await advance(LONG_DWELL_MS - SETTLE_MS); // long dwell starts probe
+    await advance(SETTLE_MS); // the first settle starts the probe
     assert.equal(fm.manager.isEnabled('cctv'), true);
     const beforeProbeResolve = transitions.length;
     fm.setCamerasNear(true);
@@ -939,7 +940,7 @@ test('#2 production LayerLifecycle: pausing aborts an in-flight enable before it
   ctrl.destroy();
 });
 
-test('#3 one slow layer does not block first-stage toast or the 2.6 s long-dwell stage', async () => {
+test('#3 one slow layer does not block the first-stage toast or Cameras', async () => {
   const { timers, advance } = fakeTimers();
   const fm = fakeManager({
     enabled: ['flights', 'satellites', 'ais-live-vessels'],
@@ -974,8 +975,8 @@ test('#3 one slow layer does not block first-stage toast or the 2.6 s long-dwell
   });
   await advance(SETTLE_MS);
 
-  // Descend directly to 5 km (G6): satellites retires, traffic hangs,
-  // transit + bikeshare finish immediately, long-dwell cctv waits for 2.6 s.
+  // Descend directly to 5 km (G6): satellites retires, traffic hangs, and
+  // transit and Cameras finish at once.
   fc.moveTo({ height: 5_000 });
   await advance(SETTLE_MS);
   assert.ok(
@@ -984,15 +985,13 @@ test('#3 one slow layer does not block first-stage toast or the 2.6 s long-dwell
   );
   assert.ok(transitions.at(-1).enabled.includes('transit'));
   assert.ok(transitions.at(-1).retired.includes('satellites'));
-  assert.equal(fm.manager.isEnabled('cctv'), false);
-
-  await advance(LONG_DWELL_MS - SETTLE_MS);
   assert.equal(
     fm.manager.isEnabled('cctv'),
     true,
-    'long-dwell Cameras fires at 2.6 s even while traffic is still pending',
+    'Cameras come on at the first settle even while traffic is still pending',
   );
   assert.ok(transitions.at(-1).enabled.includes('cctv'));
+  assert.equal(fm.manager.isEnabled('traffic'), false);
 
   releaseTraffic();
   await advance(10);
@@ -1366,7 +1365,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
   // #15: Production LayerLifecycle where cctv init() invalidates panel before enable() runs.
   {
     const { timers, advance } = fakeTimers();
-    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 300_000 });
     const manager = new LayerLifecycle({});
     const transitions = [];
     let releaseEnable;
@@ -1481,10 +1480,12 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       disableBefore,
       'cancelling probe on pause must not call setEnabled(false) during pause',
     );
-    // After pause ends and settles, unconfirmed probe retires cleanly.
+    // After the pause the settled view probes again (the pause, not the
+    // catalog, ended the first one); left unanswered, it retires cleanly.
     paused = false;
     ctrl.syncPause();
     await advance(SETTLE_MS);
+    await advance(PROBE_TIMEOUT_MS);
     assert.equal(fm.manager.isEnabled('cctv'), false);
     ctrl.destroy();
   }
@@ -1497,7 +1498,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       camerasNear: null,
       cctvLoadImmediate: false,
     });
-    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 300_000 });
     const ctrl = createSmartLayersController({
       manager: fm.manager,
       camera: fc.camera,
@@ -1705,14 +1706,14 @@ test('R3 #1 + priority order: slow first layer announces on success, Undo locks 
     fc.moveTo({ height: 5_000 }); // District: enables traffic + transit, retires weather-radar
     await advance(SETTLE_MS);
     assert.equal(transitions.length, 1);
-    assert.deepEqual(transitions[0].enabled, ['transit']);
+    assert.deepEqual(transitions[0].enabled, ['cctv', 'transit']);
     await advance(400);
     assert.equal(transitions.length, 2);
     assert.equal(transitions[1].id, transitions[0].id);
     assert.ok(transitions[1].merged);
     assert.deepEqual(
       transitions[1].enabled,
-      ['traffic', 'transit'],
+      ['cctv', 'traffic', 'transit'],
       'District toast preserves PRIORITY order even when Live Transit resolves before Traffic',
     );
     assert.deepEqual(transitions[0].retired, [
@@ -2338,13 +2339,12 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
     ctrl.destroy();
   }
 
-  // R4 #2: Enabling Submarine Cables while Regional retirement is pending blocks cold Active Fires.
+  // R4 #2: Enabling Submarine Cables while a District retirement is pending blocks cold Cameras.
   {
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
     const satOff = makeGate();
-    let selected = 'satellites';
     for (const id of [
       ...Object.keys(LAYER_POLICY),
       'telegeography-submarine-cables',
@@ -2370,14 +2370,12 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      selectionLayerId: () => selected,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
     await advance(SETTLE_MS);
     fc.moveTo({ height: 5_000 });
-    await advance(SETTLE_MS);
-    selected = null;
-    await advance(LONG_DWELL_MS - SETTLE_MS); // Stage 2 starts retiring satellites
+    await advance(SETTLE_MS); // The settle starts retiring satellites
+    assert.equal(manager.isEnabled('cctv'), false);
     await manager.setEnabled('telegeography-submarine-cables', true, {
       origin: 'user',
     });
@@ -3847,7 +3845,7 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
   }
 
   // R10 #2: Calling LayerLifecycle.clearSelectedLayers() directly during District dwell
-  // cancels the pending long-dwell Cameras enable while Clear All awaits slow disables.
+  // clears Cameras with the rest while Clear All awaits slow disables.
   {
     const trafficDisable = makeGate();
     let delay = false;
@@ -3893,7 +3891,7 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
     await advance(SETTLE_MS);
     await spin();
     assert.equal(manager.isEnabled('traffic'), true);
-    assert.equal(manager.isEnabled('cctv'), false);
+    assert.equal(manager.isEnabled('cctv'), true);
 
     delay = true;
     const clearPromise = manager.clearSelectedLayers({ origin: 'user' });
@@ -7983,4 +7981,348 @@ test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-ado
     );
     ctrl.destroy();
   }
+});
+
+// HAL-1665: Cameras from City, Data Centers from Metro.
+
+const enablesOf = (fm, id) =>
+  fm.calls.filter((call) => call.id === id && call.enabled === true).length;
+
+test('Cameras come on at City with one notice that names them first', async () => {
+  const { timers, advance } = fakeTimers();
+  const fm = fakeManager({ enabled: ['flights', 'ais-live-vessels'] });
+  const fc = fakeCamera({ ...BOSTON, height: 300_000 });
+  const transitions = [];
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+  ctrl.subscribe((e) => {
+    if (e.type === 'transition') {
+      transitions.push(e.transition);
+      ctrl.notifyToastShown(e.transition.id);
+    }
+  });
+  await advance(SETTLE_MS);
+
+  // Metro (70 km): Data Centers arrive, Cameras do not.
+  fc.moveTo({ height: 70_000 });
+  await advance(SETTLE_MS);
+  assert.equal(fm.manager.isEnabled('local-datacenters'), true);
+  assert.equal(ctrl.isAuto('local-datacenters'), true);
+  assert.equal(fm.manager.isEnabled('cctv'), false);
+  assert.ok(transitions.at(-1).enabled.includes('local-datacenters'));
+
+  // City (22 km): Cameras arrive 1.3 s after the view settles, not 2.6 s.
+  transitions.length = 0;
+  fc.moveTo({ height: 22_000 });
+  await advance(SETTLE_MS - 1);
+  assert.equal(fm.manager.isEnabled('cctv'), false);
+  await advance(1);
+  assert.equal(fm.manager.isEnabled('cctv'), true);
+  assert.equal(ctrl.isAuto('cctv'), true);
+  assert.equal(transitions.length, 1);
+  assert.equal(transitions[0].enabled[0], 'cctv');
+  await advance(LONG_DWELL_MS);
+  assert.equal(transitions.length, 1, 'no second notice');
+
+  // District (3 km): Street Traffic joins; ALPR is never asked for.
+  fc.moveTo({ height: 3_000 });
+  await advance(SETTLE_MS);
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+  assert.equal(fm.manager.isEnabled('local-datacenters'), true);
+  assert.equal(
+    fm.calls.some((call) => call.id === 'alpr-cameras'),
+    false,
+  );
+  ctrl.destroy();
+});
+
+test('a Cameras probe a camera move stopped before the catalog loaded is tried again', async () => {
+  const { timers, advance } = fakeTimers();
+  const fm = fakeManager({
+    enabled: ['flights', 'ais-live-vessels'],
+    camerasNear: null,
+    cctvLoadImmediate: false,
+  });
+  const fc = fakeCamera({ ...BOSTON, height: 300_000 });
+  const transitions = [];
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+  ctrl.subscribe((e) => {
+    if (e.type === 'transition') transitions.push(e.transition);
+  });
+  await advance(SETTLE_MS);
+
+  fc.moveTo({ height: 22_000 });
+  await advance(SETTLE_MS);
+  assert.equal(enablesOf(fm, 'cctv'), 1, 'the first settled City view probes');
+  assert.equal(ctrl.exportSession().cctvColdProbeAttempted, true);
+
+  // A nudge of the camera, catalog still loading: the probe is stopped and
+  // the page is free to probe again.
+  fc.moveTo({ lat: 42.37, lon: -71.05, height: 21_000 });
+  assert.equal(ctrl.exportSession().cctvColdProbeAttempted, false);
+  await advance(SETTLE_MS);
+  assert.equal(enablesOf(fm, 'cctv'), 2, 'the next settled view probes again');
+  assert.equal(
+    transitions.some((t) => t.enabled.includes('cctv')),
+    false,
+    'nothing is announced before the catalog answers',
+  );
+
+  fm.setCamerasNear(true);
+  fm.emitChange({ type: 'data-updated', layerId: 'cctv' });
+  await advance(10);
+  assert.equal(ctrl.isAuto('cctv'), true);
+  assert.ok(transitions.at(-1).enabled.includes('cctv'));
+  ctrl.destroy();
+});
+
+test('a Cameras probe that ran out its time is not tried again', async () => {
+  const { timers, advance } = fakeTimers();
+  const fm = fakeManager({
+    enabled: ['flights', 'ais-live-vessels'],
+    camerasNear: null,
+    cctvLoadImmediate: false,
+  });
+  const fc = fakeCamera({ ...BOSTON, height: 300_000 });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+  await advance(SETTLE_MS);
+  fc.moveTo({ height: 22_000 });
+  await advance(SETTLE_MS + PROBE_TIMEOUT_MS);
+  assert.equal(enablesOf(fm, 'cctv'), 1);
+  assert.equal(fm.manager.isEnabled('cctv'), false);
+  assert.equal(ctrl.exportSession().cctvColdProbeAttempted, true);
+  fc.moveTo({ lat: 42.37, lon: -71.05, height: 21_000 });
+  await advance(SETTLE_MS + PROBE_TIMEOUT_MS);
+  assert.equal(enablesOf(fm, 'cctv'), 1);
+  ctrl.destroy();
+});
+
+test('Cameras are looked for within 40 km, and within 50 km once Smart Layers has them on', async () => {
+  const { timers, advance } = fakeTimers();
+  const fm = fakeManager({ enabled: ['flights', 'ais-live-vessels'] });
+  const radii = [];
+  let nearKm = 30;
+  fm.manager.layers.get('cctv').module.hasCamerasNear = (lat, lon, km) => {
+    radii.push(km);
+    return nearKm <= km;
+  };
+  const fc = fakeCamera({ ...BOSTON, height: 22_000 });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.isAuto('cctv'), true);
+  assert.ok(radii.includes(40));
+
+  // The nearest camera is now 45 km off: outside the probe, inside the keep.
+  radii.length = 0;
+  nearKm = 45;
+  fc.moveTo({ lat: 42.5, lon: -71.3 });
+  await advance(SETTLE_MS);
+  assert.deepEqual([...new Set(radii)], [50]);
+  assert.equal(fm.manager.isEnabled('cctv'), true);
+
+  // 55 km off: retired; and 45 km is then too far to start them again.
+  nearKm = 55;
+  fc.moveTo({ lat: 42.7, lon: -71.6 });
+  await advance(SETTLE_MS + RETIRE_DISSOLVE_MS + 50);
+  assert.equal(fm.manager.isEnabled('cctv'), false);
+  nearKm = 45;
+  radii.length = 0;
+  fc.moveTo({ lat: 42.71, lon: -71.61 });
+  await advance(SETTLE_MS);
+  assert.deepEqual([...new Set(radii)], [40]);
+  assert.equal(fm.manager.isEnabled('cctv'), false);
+  ctrl.destroy();
+});
+
+test('a fast climb retires Street Traffic at Metro, Cameras at Regional and Data Centers at the globe', async () => {
+  const { timers, advance } = fakeTimers();
+  const start = [
+    'flights',
+    'ais-live-vessels',
+    'traffic',
+    'cctv',
+    'local-datacenters',
+  ];
+  const fm = fakeManager({ enabled: start });
+  const fc = fakeCamera({ ...BOSTON, height: 3_000 });
+  const transitions = [];
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: start,
+  });
+  ctrl.subscribe((e) => {
+    if (e.type === 'transition') transitions.push(e.transition);
+  });
+  await advance(SETTLE_MS);
+  for (const id of start) assert.equal(ctrl.isAuto(id), true, id);
+
+  const climbTo = async (height) => {
+    fc.moveTo({ height }, 'changed');
+    await advance(0);
+    await Promise.resolve();
+  };
+  fc.emit('moveStart');
+  await climbTo(20_000); // City
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+  await climbTo(60_000); // Metro
+  assert.equal(fm.manager.isEnabled('traffic'), false);
+  assert.equal(fm.manager.isEnabled('cctv'), true, 'kept through Metro');
+  await climbTo(119_000);
+  assert.equal(fm.manager.isEnabled('cctv'), true);
+  await climbTo(121_000); // Regional
+  assert.equal(fm.manager.isEnabled('cctv'), false);
+  assert.equal(fm.manager.isEnabled('local-datacenters'), true);
+  await climbTo(3_000_000); // Continental
+  assert.equal(fm.manager.isEnabled('local-datacenters'), true);
+  await climbTo(7_500_000); // Globe
+  assert.equal(fm.manager.isEnabled('local-datacenters'), false);
+  assert.deepEqual(transitions, [], 'a climb that only retires says nothing');
+  ctrl.destroy();
+});
+
+test('Data Centers are told they are automatic, stay off over open ocean and stay on in replay', async () => {
+  const { timers, advance } = fakeTimers();
+  const fm = fakeManager({ enabled: ['flights', 'ais-live-vessels'] });
+  const told = [];
+  fm.manager.layers.set('local-datacenters', {
+    module: { setAutoManaged: (flag) => told.push(flag) },
+  });
+  const fc = fakeCamera({ lat: 35, lon: -40, height: 70_000 });
+  const clock = fakeClock();
+  const transitions = [];
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    clock: clock.clock,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+  ctrl.subscribe((e) => {
+    if (e.type === 'transition') transitions.push(e.transition);
+  });
+  await advance(SETTLE_MS);
+
+  // Mid-Atlantic at Metro and City: never asked for.
+  fc.moveTo({ height: 22_000 });
+  await advance(SETTLE_MS);
+  assert.equal(enablesOf(fm, 'local-datacenters'), 0);
+  assert.deepEqual(told, []);
+
+  // Over Boston at Metro: on, and told so.
+  fc.moveTo({ ...BOSTON, height: 70_000 });
+  await advance(SETTLE_MS);
+  assert.equal(fm.manager.isEnabled('local-datacenters'), true);
+  assert.equal(told.at(-1), true);
+
+  // Replay: flights go, Data Centers stay and are not named.
+  transitions.length = 0;
+  clock.setReplay(3_600_000);
+  await advance(TIME_SETTLE_MS + RETIRE_DISSOLVE_MS + 50);
+  assert.equal(fm.manager.isEnabled('flights'), false);
+  assert.equal(fm.manager.isEnabled('local-datacenters'), true);
+  assert.equal(
+    transitions.some((t) => t.retired.includes('local-datacenters')),
+    false,
+  );
+
+  // Pinned by the person: no longer automatic.
+  await ctrl.pin('local-datacenters');
+  assert.equal(told.at(-1), false);
+  ctrl.destroy();
+});
+
+test('Cameras whose catalog loads after the probe ran out its time come on without a camera move', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 300_000 });
+  const manager = new LayerLifecycle({});
+  const transitions = [];
+  let releaseEnable;
+  const enableGate = new Promise((resolve) => {
+    releaseEnable = resolve;
+  });
+  let catalogReady = false;
+  let lastUpdate = null;
+  for (const id of ['flights', 'ais-live-vessels']) {
+    manager.register({
+      id,
+      name: id,
+      init: () => true,
+      enable: () => true,
+      disable: () => true,
+      update: () => true,
+      getStats: () => ({ lastUpdate: 1 }),
+    });
+    await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+  }
+  manager.register({
+    id: 'cctv',
+    name: 'CCTV',
+    init: () => true,
+    enable: async () => {
+      await enableGate;
+      catalogReady = true;
+      lastUpdate = Date.now();
+      return true;
+    },
+    disable: () => true,
+    update: () => true,
+    getStats: () => ({ lastUpdate }),
+    hasCamerasNear: () => (catalogReady ? true : null),
+  });
+  const ctrl = createSmartLayersController({
+    manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+  ctrl.subscribe((e) => {
+    if (e.type === 'transition') transitions.push(e.transition);
+  });
+  await advance(SETTLE_MS);
+
+  // City: the probe starts, and the catalog takes longer than the probe waits.
+  fc.moveTo({ height: 22_000 });
+  await advance(SETTLE_MS + PROBE_TIMEOUT_MS);
+  assert.equal(ctrl.isAuto('cctv'), false);
+  assert.equal(
+    transitions.some((t) => t.enabled.includes('cctv')),
+    false,
+  );
+
+  // The catalog arrives, the camera at rest: Cameras come on and are named.
+  releaseEnable();
+  await advance(10);
+  await advance(SETTLE_MS + 10);
+  assert.equal(manager.isEnabled('cctv'), true);
+  assert.equal(ctrl.isAuto('cctv'), true);
+  assert.ok(transitions.at(-1).enabled.includes('cctv'));
+  ctrl.destroy();
 });
