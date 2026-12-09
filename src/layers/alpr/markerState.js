@@ -93,22 +93,33 @@ const ATLAS_BRACKET_REACH_UNITS = 20;
 const ATLAS_CALLOUT_AIR_PX = 3;
 
 /**
- * How far above its ground anchor (CSS px) the selected atlas marker's
- * callout tick starts: just past the top of its focus brackets, so a
- * straight tick meets the badge and nothing below it. Stemmed, the badge's
- * head stands `h / 2 - w / 2` up its stem (the sprite is symmetric about its
- * ground point); flat (straight down) it sits on the anchor. `w` is the
- * selected width at the marker's distance scale (`markerScale`), as both the
- * GPU icon and the close-in canvas draw it.
+ * How far (CSS px) the selected atlas marker's head stands up its stem from
+ * its ground anchor, along the stem: half the symmetric sprite's height less
+ * half its width (the head's centre), or 0 when the view draws it flat. `w`
+ * is the selected width at the marker's distance scale (`markerScale`), as
+ * both the GPU icon and the close-in canvas draw it.
  * @param {object} sprite The selected sprite drawn now (`atlasSprite(true)`).
  * @param {number} scale The marker's distance scale (`markerScale`).
- * @returns {number} Clearance (CSS px).
+ * @returns {number} The head's rise (CSS px).
+ */
+export function alprAtlasHeadRisePx(sprite, scale) {
+  if (!sprite?.stemUnits) return 0;
+  const width = ALPR_ATLAS_SELECTED_WIDTH_PX * scale;
+  return (width * sprite.heightUnits) / 96 - width / 2;
+}
+
+/**
+ * How far (CSS px) from the selected atlas badge's head its callout's tick
+ * stops, on whichever side the card stands: just past the focus brackets'
+ * reach, the same all round, so a card above, below or beside the head (the
+ * callout's anchor) meets the badge and nothing else.
+ * @param {object} sprite The selected sprite drawn now (`atlasSprite(true)`).
+ * @param {number} scale The marker's distance scale (`markerScale`).
+ * @returns {number} Clearance from the head's centre (CSS px).
  */
 export function alprAtlasCalloutClearancePx(sprite, scale) {
   const width = ALPR_ATLAS_SELECTED_WIDTH_PX * scale;
-  const height = (width * sprite.heightUnits) / 48;
-  const rise = sprite.stemUnits ? height / 2 - width / 2 : 0;
-  return rise + (width * ATLAS_BRACKET_REACH_UNITS) / 48 + ATLAS_CALLOUT_AIR_PX;
+  return (width * ATLAS_BRACKET_REACH_UNITS) / 48 + ATLAS_CALLOUT_AIR_PX;
 }
 
 /** A frozen drawn size for a sprite at a width, shared by every marker. */

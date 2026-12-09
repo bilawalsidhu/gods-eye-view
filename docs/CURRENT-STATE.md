@@ -5896,7 +5896,15 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   dot. The city dots, legend and every other atlas look share one gate (an
   atlas presentation with GPU icon extras): on WebGL 1 all keep the classic
   artwork and copy. A
-  selected camera's callout stands clear of its badge head. With
+  selected camera's callout anchors on its badge head, up the stem from the
+  ground point the follow camera frames (the entity record's
+  `visualPosition`; flat badges anchor on their ground point), and its
+  straight tick stops 3 px past the focus brackets on whichever side the
+  card stands. The badge scale is read at the eye distance to the drawn
+  marker (`alprIconPosition`), so raised ground keeps the clearance right.
+  A still view re-measures nothing: the head and clearance are kept until
+  the projected anchor or vertical moves, and a clearance change publishes
+  the readout once. With
   `ambientDetection: false` no camera is detectable, so no direction pills or
   counts show; the selected badge's brackets and card mark the selection.
 - **Infrastructure**: `stemStyle: 'gossamer'` on a datacenter or dam

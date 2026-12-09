@@ -31,15 +31,32 @@ import {
 import { entityRecord, readEntityRecord } from '../../data/entityRecords.js';
 import {
   alprAtlasCalloutClearancePx,
+  alprAtlasHeadRisePx,
   alprIconPosition,
   alprMarkers,
 } from './markerState.js';
+import { atlasUpAxis } from '../../data/atlasMarkers.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { cameraOf, canvasOf, findQuery } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
 
 /** Change (CSS px) in an atlas callout's clearance that republishes it. */
 const ATLAS_CLEARANCE_EPSILON_PX = 0.75;
+/**
+ * The fixed point up the selected marker's vertical (m) whose projection,
+ * with its anchor's, tells a moved view from a still one.
+ */
+const ATLAS_HEAD_WATCH_M = 20;
+/**
+ * How far up the vertical (m) the head's lift is measured: at least
+ * `ATLAS_HEAD_WATCH_M` and a fraction of the eye distance, as the overlay
+ * measures a stem's lean (`overlay.js` `stemScreenAngle`).
+ */
+const ATLAS_HEAD_PROBE_FRACTION = 0.05;
+/** Projected moves (CSS px) under this leave the selected head as it was. */
+const ATLAS_HEAD_STILL_PX = 1e-3;
+/** `updateSelectedAnchor`'s options when none are given: every frame's. */
+const ANCHOR_DEFAULTS = Object.freeze({});
 
 /** A `#rrggbb` colour as `rgb(r,g,b)`, the form the readout card has always had. */
 function cssRgb(hex) {
@@ -412,23 +429,30 @@ export function createAlprPresentation({ state, services, source }) {
       // at most once per second, through the renderer's height queries.
       marker.displayPosition ??= null;
       entityRecord(carrier).displayPosition = () => marker.displayPosition;
+      // The card's callout anchors on what is drawn: an atlas badge's head,
+      // up its stem from the ground point the follow camera frames.
+      if (markers.atlas)
+        entityRecord(carrier).visualPosition = () => atlasHeadOf(carrier);
       entityRecord(carrier).labelModel = {
         title: alprDisplayId(record),
         details: alprLabelDetails(record, source),
         accent: cssRgb(markers.atlasAccents?.accent ?? ALPR_COLOR),
         cardStyle: 'tactical',
         selected: true,
-        // An atlas badge stands on a stem above its ground anchor: a straight
-        // cardinal tick drops from the callout to just above its focus
-        // brackets (`syncAtlasCalloutClearance` keeps that clearance as the
-        // badge scales and its stem comes and goes). The classic flat badge
+        // An atlas badge's callout anchors on its head (`visualPosition`),
+        // up its stem: a straight cardinal tick stops just outside the focus
+        // brackets on whichever side the card stands (`syncAtlasCallout`
+        // keeps that clearance as the badge scales). The classic flat badge
         // keeps its elbow leader around the badge.
         leaderStyle: markers.atlas ? 'straight' : 'elbow',
         leaderAnimationMs: 440,
         leaderAnimationStartedAt: selected ? selectionStartedAt : 0,
         leaderDrawRatio: 0.68,
+        // Measured for the selected marker only; selecting one measures it.
         anchorRadiusPx: markers.atlas
-          ? atlasCalloutClearance(record)
+          ? selected
+            ? atlasCalloutClearance(carrier)
+            : 0
           : SELECTED_MARKER_ICON_SIZE / 2,
         anchorRadiusScale: null,
       };
@@ -488,7 +512,8 @@ export function createAlprPresentation({ state, services, source }) {
       ? markers.get(state.selectedId)
       : null;
     if (!selectedCarrier) state.selectedId = null;
-    updateSelectedAnchor();
+    // Published once, below, with whatever the anchor update changed.
+    updateSelectedAnchor({ publish: false });
     overlay.sync(visible);
     markers.flush();
     if (selectedCarrier) services.overlays?.refreshReadout?.(selectedCarrier);
@@ -567,6 +592,8 @@ export function createAlprPresentation({ state, services, source }) {
     }
     updateAppearance(carrier, true);
     state.lastAnchorSampleAt = deferDepth ? Date.now() : 0;
+    // The callout's clearance before the card first publishes it.
+    syncAtlasCallout(carrier, false);
     selectEntityContext(carrier);
     updateSelectedAnchor({ allowDepth: !deferDepth });
     overlay.sync(visibleRecords);
@@ -588,40 +615,199 @@ export function createAlprPresentation({ state, services, source }) {
   }
 
   /**
-   * The selected atlas callout's clearance for `record` now: just above its
-   * badge's focus brackets at the badge's distance scale, stemmed or flat as
-   * the view draws it (`alprAtlasCalloutClearancePx`).
+   * The selected atlas badge's head as last measured, and what it was
+   * measured from: the marker, its sprite, and the projections of its ground
+   * anchor and of a fixed point up its vertical. A frame that projects them
+   * where they were reuses it, allocating nothing.
    */
-  function atlasCalloutClearance(record) {
-    const sprite = markers.atlasSprite(true);
-    const pose = state.viewer ? cameraOf(state.viewer).pose() : null;
-    const at = fromDegrees(record.longitude, record.latitude, 0);
-    const scale = pose?.position
-      ? markerScale(distance(pose.position, at))
-      : markerScale(0);
-    return sprite ? alprAtlasCalloutClearancePx(sprite, scale) : 0;
+  const atlasHead = {
+    carrier: null,
+    sprite: null,
+    anchor: { x: Number.NaN, y: Number.NaN, z: Number.NaN },
+    anchorPx: { x: Number.NaN, y: Number.NaN },
+    watchPx: { x: Number.NaN, y: Number.NaN },
+    position: null,
+    clearance: 0,
+  };
+  /** Scratch: the point up the vertical, and projections, reused. */
+  const headProbe = { x: 0, y: 0, z: 0 };
+  const headAnchorPx = { x: 0, y: 0 };
+  const headWatchPx = { x: 0, y: 0 };
+  const headNearPx = { x: 0, y: 0 };
+  const headFarPx = { x: 0, y: 0 };
+  /** Each record's local vertical, computed once. */
+  const headUpAxes = new WeakMap();
+
+  function upAxisFor(record) {
+    let up = headUpAxes.get(record);
+    if (!up) {
+      up = atlasUpAxis(record.longitude, record.latitude);
+      headUpAxes.set(record, up);
+    }
+    return up;
+  }
+
+  /** `anchor` raised `metres` up the vertical `up`, projected into `out`. */
+  function projectUp(query, anchor, up, metres, out) {
+    headProbe.x = anchor.x + up.x * metres;
+    headProbe.y = anchor.y + up.y * metres;
+    headProbe.z = anchor.z + up.z * metres;
+    return query.project(headProbe, out);
+  }
+
+  const near = (a, b) =>
+    Math.abs(a.x - b.x) < ATLAS_HEAD_STILL_PX &&
+    Math.abs(a.y - b.y) < ATLAS_HEAD_STILL_PX;
+
+  /**
+   * Measure the selected atlas badge `carrier` now, or keep the last measure
+   * when the view projects it where it was. The badge is drawn at its icon
+   * position (`alprIconPosition`, as the overlay paints it), scaled by its
+   * eye distance (`markerScale`), its head `alprAtlasHeadRisePx` up the
+   * projected vertical. The head is the point up the vertical that projects
+   * there: a line projects with s(t) = k t / (1 + c t) on screen, and two
+   * samples of it fix k and c, so the lift is exact under perspective too.
+   * @returns {boolean} Whether there is a head (an atlas badge on screen).
+   */
+  function measureAtlasHead(carrier) {
+    const head = atlasHead;
+    const record = alprMarkers.read(carrier)?.record;
+    const anchor = carrier ? alprIconPosition(carrier) : null;
+    const sprite = markers.atlas ? markers.atlasSprite(true) : null;
+    const query = state.viewer && sprite ? findQuery(state.viewer) : null;
+    if (!record || !anchor || !query) return false;
+    const up = upAxisFor(record);
+    const anchorPx = query.project(anchor, headAnchorPx);
+    const watchPx =
+      anchorPx && projectUp(query, anchor, up, ATLAS_HEAD_WATCH_M, headWatchPx);
+    if (!anchorPx || !watchPx) {
+      head.carrier = null;
+      head.position = null;
+      return false;
+    }
+    if (
+      head.carrier === carrier &&
+      head.sprite === sprite &&
+      head.anchor.x === anchor.x &&
+      head.anchor.y === anchor.y &&
+      head.anchor.z === anchor.z &&
+      near(anchorPx, head.anchorPx) &&
+      near(watchPx, head.watchPx)
+    )
+      return true;
+    head.carrier = carrier;
+    head.sprite = sprite;
+    head.anchor.x = anchor.x;
+    head.anchor.y = anchor.y;
+    head.anchor.z = anchor.z;
+    head.anchorPx.x = anchorPx.x;
+    head.anchorPx.y = anchorPx.y;
+    head.watchPx.x = watchPx.x;
+    head.watchPx.y = watchPx.y;
+    const eye = cameraOf(state.viewer).pose()?.position;
+    const distM = eye ? distance(eye, anchor) : 0;
+    const scale = markerScale(Number.isFinite(distM) ? distM : 0);
+    head.clearance = alprAtlasCalloutClearancePx(sprite, scale);
+    const lift = liftFor(
+      query,
+      anchor,
+      anchorPx,
+      up,
+      alprAtlasHeadRisePx(sprite, scale),
+      distM,
+    );
+    head.position =
+      lift > 0
+        ? {
+            x: anchor.x + up.x * lift,
+            y: anchor.y + up.y * lift,
+            z: anchor.z + up.z * lift,
+          }
+        : anchor;
+    return true;
   }
 
   /**
-   * Keep the selected atlas callout's tick just above its badge as the view
-   * zooms or the stem comes and goes: a change past a fraction of a pixel
-   * republishes the readout card, an unchanged view publishes nothing.
+   * How far up the vertical (m) the point lies that projects `risePx` from
+   * `anchorPx` along the projected vertical; 0 for no rise, or when the
+   * vertical projects to a point (straight down: no stem is drawn there).
    */
-  function syncAtlasCalloutClearance(carrier, record) {
-    if (!markers.atlas || !carrier || !record) return;
+  function liftFor(query, anchor, anchorPx, up, risePx, distM) {
+    if (!(risePx > 0)) return 0;
+    const reach = Math.max(
+      ATLAS_HEAD_WATCH_M,
+      Number.isFinite(distM) ? distM * ATLAS_HEAD_PROBE_FRACTION : 0,
+    );
+    const a = projectUp(query, anchor, up, reach, headNearPx);
+    if (!a) return 0;
+    const dx = a.x - anchorPx.x;
+    const dy = a.y - anchorPx.y;
+    const s1 = Math.hypot(dx, dy);
+    if (s1 < ATLAS_HEAD_STILL_PX) return 0;
+    const linear = (risePx * reach) / s1;
+    const b = projectUp(query, anchor, up, reach * 2, headFarPx);
+    if (!b) return linear;
+    // The second sample along the first's direction: s1 = k r / (1 + c r),
+    // s2 = 2 k r / (1 + 2 c r).
+    const s2 = ((b.x - anchorPx.x) * dx + (b.y - anchorPx.y) * dy) / s1;
+    if (!(Math.abs(s1 - s2) > 1e-9)) return linear;
+    const c = (s2 - 2 * s1) / (2 * reach * (s1 - s2));
+    const k = s1 / reach + c * s1;
+    const denominator = k - c * risePx;
+    if (!(denominator > 0) || !Number.isFinite(c)) return linear;
+    return risePx / denominator;
+  }
+
+  /**
+   * The selected atlas badge's head (ECEF), where its readout's callout
+   * anchors; null without one, and the card reads the display position.
+   */
+  function atlasHeadOf(carrier) {
+    return measureAtlasHead(carrier) && atlasHead.carrier === carrier
+      ? atlasHead.position
+      : null;
+  }
+
+  /**
+   * The selected atlas callout's clearance (CSS px) from its badge's head
+   * now: just past the focus brackets at the badge's distance scale
+   * (`alprAtlasCalloutClearancePx`), the same on every side.
+   */
+  function atlasCalloutClearance(carrier) {
+    return measureAtlasHead(carrier) ? atlasHead.clearance : 0;
+  }
+
+  /**
+   * Keep the selected atlas callout's tick just outside its badge's
+   * brackets as the badge scales: a change past a fraction of a pixel
+   * updates the readout's clearance and, with `publish`, republishes it; an
+   * unchanged view writes and publishes nothing.
+   * @returns {boolean} Whether the clearance changed.
+   */
+  function syncAtlasCallout(carrier, publish) {
+    if (!markers.atlas || !carrier) return false;
     const labelModel = readEntityRecord(carrier)?.labelModel;
-    if (!labelModel) return;
-    const next = atlasCalloutClearance(record);
+    if (!labelModel || !measureAtlasHead(carrier)) return false;
+    const next = atlasHead.clearance;
     if (
       Math.abs(next - (labelModel.anchorRadiusPx ?? 0)) <=
       ATLAS_CLEARANCE_EPSILON_PX
     )
-      return;
+      return false;
     labelModel.anchorRadiusPx = next;
-    services.overlays?.refreshReadout?.(carrier);
+    if (publish) services.overlays?.refreshReadout?.(carrier);
+    return true;
   }
 
-  function updateSelectedAnchor({ allowDepth = true } = {}) {
+  /**
+   * Keep the selected marker's readout anchor where the marker is drawn.
+   * @param {object} [options]
+   * @param {boolean} [options.allowDepth] Whether a depth sample may run.
+   * @param {boolean} [options.publish] Whether a changed callout republishes
+   *   the readout now; a caller that publishes it anyway passes false.
+   */
+  function updateSelectedAnchor(options = ANCHOR_DEFAULTS) {
+    const { allowDepth = true, publish = true } = options;
     if (!state.enabled || !state.selectedId) return;
     const selected = getSelectedEntityContext();
     if (selected?.id !== state.selectedId) {
@@ -631,7 +817,7 @@ export function createAlprPresentation({ state, services, source }) {
     const carrier = markers.get(state.selectedId);
     const record = state.recordById.get(state.selectedId);
     const marker = alprMarkers.read(carrier);
-    syncAtlasCalloutClearance(carrier, record);
+    syncAtlasCallout(carrier, publish);
     if (marker?.canvasPosition || marker?.surfacePosition) {
       marker.displayPosition = marker.canvasPosition ?? marker.surfacePosition;
       return;

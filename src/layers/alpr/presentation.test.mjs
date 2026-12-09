@@ -6,24 +6,41 @@ import { setClickCardHitTest } from '../../data/pickRegistry.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
 import {
+  ALPR_ATLAS_SELECTED_WIDTH_PX,
   alprAtlasCalloutClearancePx,
+  alprAtlasHeadRisePx,
+  alprIconPosition,
   createAlprMarkerSet,
 } from './markerState.js';
 import { markerScale } from './visuals.js';
 import { readEntityRecord } from '../../data/entityRecords.js';
 import { SELECTED_MARKER_ICON_SIZE } from './policy.js';
 import { createAlprPresentation } from './presentation.js';
+import { atlasUpAxis } from '../../data/atlasMarkers.js';
+import { placementVariants } from '../../overlays/worldOverlayDraw.js';
 
-/** One camera drawn and painted at (100, 100), over a viewer whose clicks a
- *  label may take. */
-function harness(t, { atlas = null } = {}) {
+const ATLAS = Object.freeze({ accent: '#ff5f87', selectedAccent: '#fff1c2' });
+
+/**
+ * One camera drawn and painted at (100, 100), over a viewer whose clicks a
+ * label may take. `project` replaces the scene's projection, `eye` the
+ * camera's position (counted in `eyeReads`), `floor` the ground floor.
+ */
+function harness(
+  t,
+  { atlas = null, project = null, eye = null, floor = 150 } = {},
+) {
   const previousImage = globalThis.Image;
-  const project = Cesium.SceneTransforms.worldToWindowCoordinates;
+  const sceneProject = Cesium.SceneTransforms.worldToWindowCoordinates;
   globalThis.Image = class {
     complete = true;
     naturalWidth = 128;
   };
-  Cesium.SceneTransforms.worldToWindowCoordinates = () => ({ x: 100, y: 100 });
+  const projections = { count: 0 };
+  Cesium.SceneTransforms.worldToWindowCoordinates = (_scene, position) => {
+    projections.count += 1;
+    return project ? project(position) : { x: 100, y: 100 };
+  };
   const record = {
     id: 'camera:0',
     latitude: 30,
@@ -35,9 +52,16 @@ function harness(t, { atlas = null } = {}) {
   markers.attach(drawPort.icons({ id: 'alpr-cameras:test:markers' }), {
     gpuLod: Boolean(atlas),
   });
+  const eyeAt = {
+    position: eye ?? Cesium.Cartesian3.fromDegrees(-97, 30, 500),
+  };
+  const eyeReads = { count: 0 };
   const viewer = {
     camera: {
-      positionWC: Cesium.Cartesian3.fromDegrees(-97, 30, 500),
+      get positionWC() {
+        eyeReads.count += 1;
+        return eyeAt.position;
+      },
       pickEllipsoid: () => Cesium.Cartesian3.fromDegrees(-97, 30),
     },
     scene: {
@@ -77,7 +101,7 @@ function harness(t, { atlas = null } = {}) {
           selected = { id: carrier.id, layerId: 'alpr-cameras' };
         },
       },
-      groundFloor: { cachedGroundFloor: () => 150 },
+      groundFloor: { cachedGroundFloor: () => floor },
       overlays: {
         registerPaintLane(_lane, painter) {
           paint = painter;
@@ -96,7 +120,7 @@ function harness(t, { atlas = null } = {}) {
     unbind();
     if (previousImage === undefined) delete globalThis.Image;
     else globalThis.Image = previousImage;
-    Cesium.SceneTransforms.worldToWindowCoordinates = project;
+    Cesium.SceneTransforms.worldToWindowCoordinates = sceneProject;
   });
   presentation.renderRecords();
   const ctx = {
@@ -114,9 +138,15 @@ function harness(t, { atlas = null } = {}) {
     translate() {},
     rotate() {},
   };
-  paint({ ctx, width: 800, height: 600 });
+  const paintFrame = () => paint({ ctx, width: 800, height: 600 });
+  paintFrame();
   return {
     state,
+    eyeAt,
+    eyeReads,
+    projections,
+    paintFrame,
+    carrier: () => markers.get(record.id),
     fake,
     at: { x: 100, y: 100 },
     record,
@@ -203,39 +233,262 @@ test('the classic selected callout keeps its elbow leader around the flat badge'
   assert.equal(model.anchorRadiusPx, SELECTED_MARKER_ICON_SIZE / 2);
 });
 
-test('the atlas selected callout drops a straight tick to just above its badge, stemmed or flat', (t) => {
-  const h = harness(t, {
-    atlas: { accent: '#ff5f87', selectedAccent: '#fff1c2' },
-  });
+/** The camera's ground point and local frame (ECEF), as the harness has it. */
+const GROUND = Cesium.Cartesian3.fromDegrees(-97, 30, 150);
+const UP = atlasUpAxis(-97, 30);
+const EAST = {
+  x: -Math.sin((-97 * Math.PI) / 180),
+  y: Math.cos((-97 * Math.PI) / 180),
+  z: 0,
+};
+const NORTH = {
+  x: UP.y * EAST.z - UP.z * EAST.y,
+  y: UP.z * EAST.x - UP.x * EAST.z,
+  z: UP.x * EAST.y - UP.y * EAST.x,
+};
+const add = (p, v, k) => ({
+  x: p.x + v.x * k,
+  y: p.y + v.y * k,
+  z: p.z + v.z * k,
+});
+const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+const cross = (a, b) => ({
+  x: a.y * b.z - a.z * b.y,
+  y: a.z * b.x - a.x * b.z,
+  z: a.x * b.y - a.y * b.x,
+});
+const unit = (v) => {
+  const n = Math.hypot(v.x, v.y, v.z);
+  return { x: v.x / n, y: v.y / n, z: v.z / n };
+};
+
+/**
+ * A perspective (pinhole) view of the camera's ground point from `upM` above
+ * and `backM` south of it, rolled `rollDeg` about the line of sight.
+ */
+function pinholeView({ upM, backM, rollDeg = 0, focalPx = 900 }) {
+  const eye = add(add(GROUND, UP, upM), NORTH, -backM);
+  const forward = unit(sub(GROUND, eye));
+  const right0 = unit(cross(forward, backM > 1 ? UP : NORTH));
+  const up0 = cross(right0, forward);
+  const roll = (rollDeg * Math.PI) / 180;
+  const right = add({ x: 0, y: 0, z: 0 }, right0, Math.cos(roll));
+  const right1 = add(right, up0, Math.sin(roll));
+  const up1 = add(
+    add({ x: 0, y: 0, z: 0 }, up0, Math.cos(roll)),
+    right0,
+    -Math.sin(roll),
+  );
+  const project = (p) => {
+    const d = sub(p, eye);
+    const z = dot(d, forward);
+    if (!(z > 0)) return undefined;
+    return {
+      x: 400 + (focalPx * dot(d, right1)) / z,
+      y: 300 - (focalPx * dot(d, up1)) / z,
+    };
+  };
+  return { eye: new Cesium.Cartesian3(eye.x, eye.y, eye.z), project };
+}
+
+/** Select the harness camera in an atlas view and read its callout. */
+function selectInView(t, view, [variant, street], options = {}) {
+  const h = harness(t, { atlas: ATLAS, ...view, ...options });
+  h.markers.setAtlasView(variant, street);
+  h.markers.flush();
+  h.paintFrame();
+  h.presentation.selectRecord(h.record.id);
+  const carrier = h.carrier();
+  const anchor = alprIconPosition(carrier);
+  const sprite = h.markers.atlasSprite(true);
+  const scale = markerScale(Cesium.Cartesian3.distance(view.eye, anchor));
+  return { h, carrier, anchor, sprite, scale };
+}
+
+test('the selected atlas callout anchors on the badge head: oblique, rolled, sideways and flat', (t) => {
+  const views = [
+    { name: 'oblique', upM: 600, backM: 900, at: ['full', true] },
+    { name: 'rolled', upM: 600, backM: 900, rollDeg: 35, at: ['full', true] },
+    {
+      name: 'sideways',
+      upM: 500,
+      backM: 700,
+      rollDeg: 100,
+      at: ['full', true],
+    },
+    {
+      name: 'metro head',
+      upM: 4_000,
+      backM: 6_000,
+      rollDeg: -20,
+      at: ['full', false],
+    },
+    {
+      name: 'flat nadir',
+      upM: 800,
+      backM: 0.5,
+      rollDeg: 20,
+      at: ['none', true],
+    },
+  ];
+  for (const { name, at, ...camera } of views) {
+    const view = pinholeView(camera);
+    const { h, carrier, anchor, sprite, scale } = selectInView(t, view, at);
+    const head = readEntityRecord(carrier).visualPosition();
+    const rise = alprAtlasHeadRisePx(sprite, scale);
+    // Where the GPU icon and canvas draw the head: `rise` up the projected
+    // vertical from the anchor (the sprite turns about its ground point).
+    const a = view.project(anchor);
+    const tip = view.project(add(anchor, UP, 1));
+    const len = Math.hypot(tip.x - a.x, tip.y - a.y);
+    const expected = {
+      x: a.x + ((tip.x - a.x) / len) * rise,
+      y: a.y + ((tip.y - a.y) / len) * rise,
+    };
+    const got = view.project(head);
+    assert.ok(
+      Math.hypot(got.x - expected.x, got.y - expected.y) < 0.05,
+      `${name}: head at ${got.x},${got.y}, drawn at ${expected.x},${expected.y}`,
+    );
+    if (at[0] === 'none') {
+      assert.equal(rise, 0, `${name}: flat`);
+      assert.equal(head, anchor, `${name}: the flat badge is its anchor`);
+    } else assert.ok(rise > 20, `${name}: stemmed rise ${rise}`);
+    // The tick stops ~3 px past the focus brackets on every side the card
+    // may stand: one symmetric clearance about the head.
+    const clearance = h.labelModel().anchorRadiusPx;
+    const reach = (ALPR_ATLAS_SELECTED_WIDTH_PX * scale * 20) / 48;
+    assert.ok(Math.abs(clearance - reach - 3) < 1e-9, `${name}: ${clearance}`);
+    const placements = placementVariants({
+      anchorX: got.x,
+      anchorY: got.y,
+      width: 180,
+      height: 60,
+      viewportWidth: 4_000,
+      viewportHeight: 4_000,
+      gap: clearance + 10,
+      leaderOffset: clearance,
+      continuous: false,
+    });
+    assert.deepEqual(placements.map((p) => p.corner).sort(), [
+      'above',
+      'below',
+      'left',
+      'right',
+    ]);
+    for (const p of placements) {
+      const vertical = p.corner === 'above' || p.corner === 'below';
+      const startX = p.leadFromX + (vertical ? 0 : p.leaderOffset);
+      const startY = p.leadFromY + (vertical ? p.leaderOffset : 0);
+      const air = Math.hypot(startX - got.x, startY - got.y) - reach;
+      assert.ok(air >= 2.5 && air <= 3.5, `${name} ${p.corner}: ${air} px air`);
+      // On the card's side of the head, heading for the card.
+      const towardCard = vertical
+        ? Math.sign(p.leadToY - got.y) === Math.sign(startY - got.y)
+        : Math.sign(p.leadToX - got.x) === Math.sign(startX - got.x);
+      assert.ok(towardCard, `${name} ${p.corner}: tick faces the card`);
+    }
+  }
+});
+
+test('the atlas callout scales with the eye distance to the drawn marker, on raised ground', (t) => {
+  // Ground 2,600 m up, eye 3,000 m up: the marker is ~400 m away, not 3 km.
+  const eye = Cesium.Cartesian3.fromDegrees(-97, 30, 3_000);
+  const { h, anchor, sprite, scale } = selectInView(
+    t,
+    { eye, project: () => ({ x: 100, y: 100 }) },
+    ['none', true],
+    { floor: 2_600 },
+  );
+  const toMarker = Cesium.Cartesian3.distance(eye, anchor);
+  assert.ok(toMarker < 500, `${toMarker} m to the marker`);
+  const clearance = h.labelModel().anchorRadiusPx;
+  assert.ok(
+    Math.abs(clearance - alprAtlasCalloutClearancePx(sprite, scale)) < 1e-9,
+  );
+  const sea = alprAtlasCalloutClearancePx(
+    sprite,
+    markerScale(
+      Cesium.Cartesian3.distance(
+        eye,
+        Cesium.Cartesian3.fromDegrees(-97, 30, 0),
+      ),
+    ),
+  );
+  assert.ok(clearance - sea > 2, `${clearance} px, not sea level's ${sea}`);
+});
+
+test('an unchanged frame re-reads nothing: no pose, no new head, no publish', (t) => {
+  const view = pinholeView({ upM: 600, backM: 900, rollDeg: 15 });
+  const { h, carrier } = selectInView(t, view, ['full', true]);
+  const visual = readEntityRecord(carrier).visualPosition;
+  h.presentation.updateSelectedAnchor();
+  const head = visual();
+  const published = h.readouts.length;
+  const model = h.labelModel();
+  const eyeReads = h.eyeReads.count;
+  const projections = h.projections.count;
+  for (let frame = 0; frame < 20; frame++) {
+    h.presentation.updateSelectedAnchor();
+    assert.equal(visual(), head, 'the same head object');
+  }
+  assert.equal(h.eyeReads.count, eyeReads, 'no pose read on a still view');
+  // Two projections a look: the anchor and one fixed point up its vertical.
+  assert.ok(h.projections.count - projections <= 20 * 2 * 2);
+  assert.equal(h.readouts.length, published, 'nothing republished');
+  assert.equal(h.labelModel(), model);
+  // A moved view measures again, and the head moves with it.
+  const moved = pinholeView({ upM: 450, backM: 800, rollDeg: 15 });
+  h.eyeAt.position = moved.eye;
+  Cesium.SceneTransforms.worldToWindowCoordinates = (_scene, p) =>
+    moved.project(p);
+  h.presentation.updateSelectedAnchor();
+  assert.notEqual(visual(), head);
+  assert.ok(h.eyeReads.count > eyeReads);
+});
+
+test('a tier and zoom change in renderRecords republishes the readout once', (t) => {
+  const view = pinholeView({ upM: 3_000, backM: 4_000 });
+  const { h } = selectInView(t, view, ['full', false]);
+  const before = h.labelModel().anchorRadiusPx;
+  // Down into the street tier, close enough to grow the badge.
+  const street = pinholeView({ upM: 400, backM: 500 });
+  h.eyeAt.position = street.eye;
+  Cesium.SceneTransforms.worldToWindowCoordinates = (_scene, p) =>
+    street.project(p);
+  h.markers.setAtlasView('full', true);
+  const published = h.readouts.length;
+  h.presentation.renderRecords();
+  assert.equal(h.readouts.length - published, 1, 'one publish');
+  assert.ok(h.labelModel().anchorRadiusPx - before > 0.75);
+});
+
+test('the atlas selected callout drops a straight tick to just past its badge, stemmed or flat', (t) => {
+  const h = harness(t, { atlas: ATLAS });
+  // Only the selected marker measures a callout.
+  assert.equal(h.labelModel().anchorRadiusPx, 0);
+  h.presentation.selectRecord(h.record.id);
   const model = h.labelModel();
   // A straight cardinal tick, never an elbow swinging out beside the badge.
   assert.equal(model.leaderStyle, 'straight');
-  // The eye stands 500 m above the camera (the harness's viewer).
-  const scale = markerScale(500);
-  // Straight down (flat): the tick stops just past the focus brackets.
+  // The eye stands 500 m above the camera's ground (the harness's viewer).
+  const scale = markerScale(
+    Cesium.Cartesian3.distance(h.eyeAt.position, alprIconPosition(h.carrier())),
+  );
   const flat = model.anchorRadiusPx;
   assert.ok(
     Math.abs(
       flat - alprAtlasCalloutClearancePx(h.markers.atlasSprite(true), scale),
-    ) < 1,
+    ) < 1e-9,
   );
   assert.ok(flat > 0 && flat < 25, `flat clearance ${flat}`);
-  // An oblique street view stands the badge on its stem: once selected, the
-  // tick moves up past the raised head, and the readout card republishes.
+  // Standing the badge on its stem moves the anchor (its head), not the
+  // clearance about it: nothing to republish.
   h.markers.setAtlasView('full', true);
-  h.presentation.selectRecord(h.record.id);
-  h.presentation.updateSelectedAnchor();
-  const stemmed = h.labelModel().anchorRadiusPx;
-  const sprite = h.markers.atlasSprite(true);
-  assert.ok(sprite.stemUnits > 0);
-  assert.ok(Math.abs(stemmed - alprAtlasCalloutClearancePx(sprite, scale)) < 1);
-  // Above the head's centre by the brackets' reach, not 80 px off.
-  const width = 32 * scale;
-  const rise = (width * sprite.heightUnits) / 96 - width / 2;
-  assert.ok(stemmed > rise && stemmed < rise + width, `${stemmed} vs ${rise}`);
-  assert.ok(h.readouts.includes(h.record.id));
-  // An unchanged view publishes nothing more.
   const published = h.readouts.length;
   h.presentation.updateSelectedAnchor();
+  assert.ok(h.markers.atlasSprite(true).stemUnits > 0);
+  assert.equal(h.labelModel().anchorRadiusPx, flat);
   assert.equal(h.readouts.length, published);
 });
