@@ -1991,6 +1991,82 @@ body.mobile-shell .workflow-runs__tick {
   color: rgba(199, 214, 222, 0.7);
 }
 
+/* A passes run laid out as a list (RunPassList.vue): a label and a Context
+   block for the card, then for the window. Sizes are Context's own: the
+   label a card's section head, the countdown a card's figures, the facts a
+   card's rows, the buttons a card's Fly to and Pin. */
+.run-passes {
+  display: contents;
+}
+
+.run-passes__label {
+  margin: 0.3rem 0 0;
+}
+
+.run-passes__box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.run-passes__figure {
+  margin: 0;
+  color: rgba(236, 244, 248, 0.95);
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-passes__figure--now {
+  color: #4be3a0;
+}
+
+.run-passes__facts {
+  margin: 0;
+}
+
+.run-passes__facts .mission-card__row {
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  padding: 0.3rem 0;
+}
+
+.run-passes__facts .mission-card__row:first-child {
+  border-top: 0;
+}
+
+.run-passes__facts dt {
+  font-size: 0.68rem;
+}
+
+.run-passes__facts dd {
+  color: rgba(236, 244, 248, 0.9);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.run-passes__actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.run-passes__actions .entity-card__action {
+  flex: 1;
+}
+
+.run-passes__actions .entity-card__action[aria-pressed='true'] {
+  color: var(--gev-tool-on);
+  background: var(--gev-tool-on-fill);
+  border-color: var(--gev-tool-on);
+}
+
+.run-passes__over {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.68rem;
+}
+
 .run-detail__steps summary {
   color: rgba(199, 214, 222, 0.7);
   font-size: 0.62rem;
