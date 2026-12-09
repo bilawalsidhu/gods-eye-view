@@ -4446,7 +4446,11 @@ export function createCesiumDraw({
           draped.get(clampTo).push(...instances);
           continue;
         }
-        if (item.style.kind === 'glow' && !revealed(item) && !aged(item)) {
+        if (
+          (item.style.kind === 'glow' || item.style.kind === 'flow') &&
+          !revealed(item) &&
+          !aged(item)
+        ) {
           if (!glows.has(part.look)) glows.set(part.look, []);
           glows.get(part.look).push({ item, part });
           continue;
@@ -4593,6 +4597,10 @@ export function createCesiumDraw({
       }
     for (const lines of glows.values()) {
       const [{ item, part: first }] = lines;
+      if (item.style.kind === 'flow' && lines.length === 1) {
+        alone.push(lines[0]);
+        continue;
+      }
       const material = lineMaterial(record, item.style);
       const primitive = new Cesium.GroundPolylinePrimitive({
         geometryInstances: lines.map(({ item, part }) =>

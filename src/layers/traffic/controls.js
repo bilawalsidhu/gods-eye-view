@@ -9,6 +9,7 @@ import {
   trafficStyleProfile,
 } from '../../data/trafficPresetStyle.js';
 import { TRAFFIC_TIMING_ENABLED } from './policy.js';
+import { TRAFFIC_DOT_STYLES, TRAFFIC_LINE_STYLES } from './sprites.js';
 import { stableSampleHash } from '../../data/detectionCohort.js';
 import { t, translateKnown } from '../../i18n/index.js';
 import { findFrame } from '../../render/rendererOf.js';
@@ -160,6 +161,29 @@ export function createControls({ state: layerState, parts, source }) {
         for (const dot of layerState._dots) {
           dot.baseMps *= ratio;
           dot.mps *= ratio;
+          dot.dirty = true;
+        }
+        parts.animation?.flushDirtyDots?.();
+      }
+      if (
+        TRAFFIC_DOT_STYLES.includes(params.dotStyle) &&
+        params.dotStyle !== layerState._dotStyle
+      ) {
+        layerState._dotStyle = params.dotStyle;
+        parts.style?.restyleDotsInPlace?.(true);
+      }
+      if (
+        TRAFFIC_LINE_STYLES.includes(params.lineStyle) &&
+        params.lineStyle !== layerState._lineStyle
+      ) {
+        layerState._lineStyle = params.lineStyle;
+        if (layerState._enabled && layerState._showLines) {
+          parts.rendering.rebuildHeatLines(
+            parts.rendering.visibleRoadsForAltitude(
+              layerState._roads,
+              layerState._lastRenderAltitude,
+            ),
+          );
         }
       }
       if (
@@ -207,6 +231,8 @@ export function createControls({ state: layerState, parts, source }) {
         roadMode: layerState._roadMode,
         lines: layerState._showLines,
         dots: layerState._showDots,
+        dotStyle: layerState._dotStyle,
+        lineStyle: layerState._lineStyle,
         densityScale: layerState._densityScale,
         speedScale: layerState._speedScale,
         uncoveredRoads: layerState._uncoveredMode,
@@ -257,6 +283,57 @@ export function createControls({ state: layerState, parts, source }) {
       // Lines need live flow. Dots, once hidden (a live choice, a restore or
       // a share link), stay offered so they can always be shown again.
       const toggles = live ? [lines, dots] : layerState._showDots ? [] : [dots];
+      const flowActive =
+        live &&
+        !layerState._showDots &&
+        layerState._showLines &&
+        layerState._lineStyle === 'pulse';
+      const styleOptions = [
+        {
+          id: 'traffic-style-dots',
+          label: t('Dots'),
+          title: t('GPU-instanced moving dots'),
+          active: !flowActive && layerState._dotStyle === 'dots',
+          params: {
+            dots: true,
+            dotStyle: 'dots',
+            ...(flowActive ? { lines: false, lineStyle: 'solid' } : {}),
+          },
+        },
+        {
+          id: 'traffic-style-streaks',
+          label: t('Streaks'),
+          title: t('Road-aligned luminous light trails'),
+          active: !flowActive && layerState._dotStyle === 'streaks',
+          params: {
+            dots: true,
+            dotStyle: 'streaks',
+            ...(flowActive ? { lines: false, lineStyle: 'solid' } : {}),
+          },
+        },
+        {
+          id: 'traffic-style-vehicles',
+          label: t('Vehicles'),
+          title: t('Top-down overhead micro-vehicles'),
+          active: !flowActive && layerState._dotStyle === 'vehicles',
+          params: {
+            dots: true,
+            dotStyle: 'vehicles',
+            ...(flowActive ? { lines: false, lineStyle: 'solid' } : {}),
+          },
+        },
+        ...(live
+          ? [
+              {
+                id: 'traffic-style-flow',
+                label: t('Flow'),
+                title: t('Animated directional flow-pulse corridors'),
+                active: flowActive,
+                params: { dots: false, lines: true, lineStyle: 'pulse' },
+              },
+            ]
+          : []),
+      ];
       return {
         chips: [
           ...(modes.length > 1
@@ -270,6 +347,12 @@ export function createControls({ state: layerState, parts, source }) {
             : []),
           ...toggles,
         ],
+        segmented: {
+          id: 'traffic-style',
+          label: t('Style'),
+          ariaLabel: t('Traffic visual style'),
+          options: styleOptions,
+        },
       };
     },
 
@@ -305,6 +388,7 @@ export function createControls({ state: layerState, parts, source }) {
           : Math.floor((0x100000000 * maxCount) / total);
       const pool = (layerState._detectPool ??= []);
       const liveMode = layerState._liveMode === true;
+      const now = layerState._gpuDots ? Date.now() : 0;
 
       for (let i = 0; i < total; i++) {
         const dot = layerState._dots[i];
@@ -315,7 +399,9 @@ export function createControls({ state: layerState, parts, source }) {
           stableSampleHash('traffic', dot.id) >= threshold
         )
           continue;
-        const pos = dot.point.pos;
+        const pos = layerState._gpuDots
+          ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
+          : dot.point.pos;
         if (!pos) continue;
         const slot = result.length;
         let entry = pool[slot];
@@ -365,8 +451,10 @@ export function createControls({ state: layerState, parts, source }) {
 
     /** Visit stable dot identities and their owning geometry without allocating snapshots. */
     visitMotionDots(visitor) {
+      const now = layerState._gpuDots ? Date.now() : 0;
       for (let i = 0; i < layerState._dots.length; i++) {
         const dot = layerState._dots[i];
+        if (layerState._gpuDots) parts.animation?.syncDotPosition?.(dot, now);
         visitor(dot.id, dot.road.key, dot.point, dot.road);
       }
     },
@@ -494,6 +582,10 @@ export function createControls({ state: layerState, parts, source }) {
         // Jam-viz prototype diagnostics (additive — harness contract untouched).
         heatLines: layerState._heatLineCount,
         jamViz: layerState._jamViz,
+        dotStyle: layerState._dotStyle,
+        lineStyle: layerState._lineStyle,
+        gpuDots: Boolean(layerState._gpuDots),
+        qualityTier: layerState._qualityTier,
         // Preset-styling diagnostics (additive): active style + profile.
         stylePreset: layerState._stylePreset,
         styleProfile:

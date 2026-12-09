@@ -278,7 +278,7 @@ export function createTiming({ state: layerState, services, parts, source }) {
           heights: geometry.heights,
           coldFloor: geometry.coldFloor,
         });
-        const { waypoints, segmentDist } = geometry;
+        const { waypoints, segmentDist, segmentCourse } = geometry;
         /* TRACE_ONLY_BEGIN */
         _trafficTimingWaypointMaterializationMs +=
           performance.now() - _trafficTimingMaterializeStart;
@@ -297,6 +297,7 @@ export function createTiming({ state: layerState, services, parts, source }) {
             oneway: direction,
             waypoints,
             segmentDist,
+            segmentCourse,
             flow: road.flow || null,
           });
       }

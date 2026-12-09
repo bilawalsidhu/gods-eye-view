@@ -4,9 +4,32 @@ import {
   normalizeRoadModes,
 } from './roadModes.js';
 import { FLOW_BUCKET_COLORS } from './policy.js';
+import { TRAFFIC_DOT_STYLES, TRAFFIC_LINE_STYLES } from './sprites.js';
+
+function readUrlTrafficStyle() {
+  if (typeof location === 'undefined') return {};
+  const params = new URLSearchParams(location.search);
+  const style = params.get('trafficStyle');
+  const lines = params.get('trafficLines');
+  const out = {};
+  if (style === 'flow') {
+    out.dotStyle = 'dots';
+    out.showDots = false;
+    out.showLines = true;
+    out.lineStyle = 'pulse';
+  } else if (TRAFFIC_DOT_STYLES.includes(style)) {
+    out.dotStyle = style;
+  }
+  if (TRAFFIC_LINE_STYLES.includes(lines)) {
+    out.lineStyle = lines;
+    out.showLines = true;
+  }
+  return out;
+}
 
 export function createState({ source }) {
   const layerState = {};
+  const urlStyle = readUrlTrafficStyle();
   /** The host's offered road sources (createTrafficSource `roadModes`). */
   layerState._roadModes = normalizeRoadModes(source?.roadModes);
   layerState._roadMode =
@@ -18,6 +41,21 @@ export function createState({ source }) {
         );
   // The query override is consumed at construction and shields passive restoration.
   layerState._roadModeUrlOverride = layerState._roadMode;
+
+  /** Visual style for individual moving vehicles ('dots' | 'streaks' | 'vehicles'). */
+  layerState._dotStyle = urlStyle.dotStyle || 'dots';
+
+  /** Visual style for flow road lines ('solid' | 'pulse'). */
+  layerState._lineStyle = urlStyle.lineStyle || 'solid';
+
+  /** Whether the active draw set is GPU-instanced (`draw.icons` + `motionSegments`). */
+  layerState._gpuDots = false;
+
+  /** Resolved graphics quality tier ('low'|'balanced'|'high'|'ultra', null = uncoupled/ultra). */
+  layerState._qualityTier = null;
+
+  /** `gev:quality-change` listener bound once per page. */
+  layerState._qualityListenerBound = false;
 
   // ─── Module State ──────────────────────────────────────────
   /** @type {object|null} The scene's viewer. */
@@ -175,8 +213,8 @@ export function createState({ source }) {
    * the surface, and the moving dots. Live mode only for lines — the keyless
    * simulation has no flow to color them with.
    */
-  layerState._showLines = false;
-  layerState._showDots = true;
+  layerState._showLines = urlStyle.showLines ?? false;
+  layerState._showDots = urlStyle.showDots ?? true;
 
   /**
    * Road lines (congestion heat-lines, or the flow lines): a lines draw set

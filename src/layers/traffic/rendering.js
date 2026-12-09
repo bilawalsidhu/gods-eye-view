@@ -13,9 +13,17 @@ import {
   HEAT_JAM_PULSE_ALPHA,
   HEAT_LINE_SLOW_WIDTH,
   TRAFFIC_TIMING_ENABLED,
+  trafficTierBudget,
 } from './policy.js';
 import { distance } from '../../geo/vector.js';
 import { findCamera } from '../../render/rendererOf.js';
+
+/** GPU flow-line pulse parameters per bucket (speed in cells/sec, duty cycle). */
+const PULSE_FLOW_SPEC = Object.freeze({
+  free: Object.freeze({ repeat: 4, duty: 0.28, speed: 0.75, width: 4 }),
+  slow: Object.freeze({ repeat: 5, duty: 0.44, speed: 0.35, width: 4.5 }),
+  jam: Object.freeze({ repeat: 6, duty: 0.64, speed: 0.12, width: 5.5 }),
+});
 
 export function createRendering({ state: layerState, parts }) {
   /**
@@ -41,9 +49,14 @@ export function createRendering({ state: layerState, parts }) {
     if (layerState._heatLineCount) {
       layerState._heatSet?.clear();
       layerState._heatOverSet?.clear();
+      if (layerState._heatAlphaModulated) {
+        layerState._heatSet?.setOptions?.({ alpha: 1 });
+        layerState._heatAlphaModulated = false;
+      }
     }
     layerState._heatJam = [];
     layerState._heatLineCount = 0;
+    layerState._pulseLinesActive = false;
     parts.animation.syncRenderDemand?.();
   }
 
@@ -86,7 +99,11 @@ export function createRendering({ state: layerState, parts }) {
       return;
     }
     const flowLines = layerState._showLines;
-    const cap = flowLines ? FLOW_LINE_CAP : HEAT_LINE_CAP;
+    const pulseFlow = flowLines && layerState._lineStyle === 'pulse';
+    const budget = trafficTierBudget(layerState._qualityTier);
+    const cap = flowLines
+      ? Math.min(FLOW_LINE_CAP, budget.flowLineCap)
+      : Math.min(HEAT_LINE_CAP, budget.heatLineCap);
     const rank = { jam: 0, slow: 1, free: 2 };
     const candidates = [];
     for (const road of roads) {
@@ -112,7 +129,7 @@ export function createRendering({ state: layerState, parts }) {
     let styleFor;
     let widthFor;
     if (flowLines) {
-      // Lines take the dots' active (preset-aware) colors, steady.
+      // Lines take the dots' active (preset-aware) colors.
       const dotColor = (bucket) =>
         layerState._activeBucketColors?.[bucket] || FLOW_BUCKET_COLORS[bucket];
       const level = { jam: 1, slow: 0.7, free: 0.45 };
@@ -121,13 +138,25 @@ export function createRendering({ state: layerState, parts }) {
         const rgb = mono
           ? gray(level[bucket], 1)
           : dotColor(bucket).slice(0, 3);
-        styles[bucket] = {
-          kind: 'solid',
-          color: [rgb[0], rgb[1], rgb[2], FLOW_LINE_ALPHA],
-        };
+        if (pulseFlow) {
+          const spec = PULSE_FLOW_SPEC[bucket];
+          styles[bucket] = {
+            kind: 'flow',
+            color: [rgb[0], rgb[1], rgb[2], Math.min(1, FLOW_LINE_ALPHA + 0.1)],
+            repeat: spec.repeat,
+            duty: spec.duty,
+            speed: spec.speed,
+          };
+        } else {
+          styles[bucket] = {
+            kind: 'solid',
+            color: [rgb[0], rgb[1], rgb[2], FLOW_LINE_ALPHA],
+          };
+        }
       }
       styleFor = (bucket) => styles[bucket];
-      widthFor = () => FLOW_LINE_WIDTH;
+      widthFor = (bucket) =>
+        pulseFlow ? PULSE_FLOW_SPEC[bucket].width : FLOW_LINE_WIDTH;
     } else {
       layerState._heatJamRgb = mono ? [1, 1, 1] : HEAT_JAM_COLOR.slice(0, 3);
       const jamStyle = jamLineStyle(HEAT_JAM_BASE_ALPHA);
@@ -150,10 +179,16 @@ export function createRendering({ state: layerState, parts }) {
     const jam = [];
     for (let i = 0; i < kept.length; i++) {
       const { road, bucket } = kept[i];
+      // For animated flow pulses, orient positions in travel direction so pulses
+      // scroll forward along the road rather than backward on reverse lanes.
+      const rawPoints =
+        pulseFlow && road.oneway < 0
+          ? road.waypoints.slice().reverse()
+          : road.waypoints;
       const item = {
         id: `heat:${i}`,
         // A snapshot of the waypoints, as the renderer's points.
-        positions: road.waypoints.map((p) => ({ x: p.x, y: p.y, z: p.z })),
+        positions: rawPoints.map((p) => ({ x: p.x, y: p.y, z: p.z })),
         widthPx: widthFor(bucket),
         mode: 'draped',
         // Flow lines drape on terrain or tiles; heat-lines on the tiles.
@@ -167,11 +202,16 @@ export function createRendering({ state: layerState, parts }) {
       if (bucket === 'jam' && !flowLines) jam.push(item);
     }
     const items = order.flatMap((bucket) => byBucket[bucket]);
+    if (layerState._heatAlphaModulated) {
+      layerState._heatSet.setOptions?.({ alpha: 1 });
+      layerState._heatAlphaModulated = false;
+    }
     if (items.length || layerState._heatLineCount)
       layerState._heatSet.set(items);
     if (over.length || layerState._heatOverSet?.size())
       layerState._heatOverSet.set(over);
     layerState._heatJam = jam;
+    layerState._pulseLinesActive = Boolean(pulseFlow && kept.length);
 
     layerState._heatLineCount = kept.length;
     parts.animation.syncRenderDemand?.();
@@ -189,20 +229,32 @@ export function createRendering({ state: layerState, parts }) {
     power: 0.25,
   });
 
-  /** Whether jam heat-lines are drawn, which pulse every frame. */
-  const heatPulsing = () => Boolean(layerState._heatJam?.length);
+  /** Whether jam heat-lines or animated flow-pulse lines are drawn. */
+  const heatPulsing = () =>
+    Boolean(layerState._heatJam?.length || layerState._pulseLinesActive);
 
   /**
-   * Throb the jam heat-lines (~1.6 s period): one colour for them all,
-   * each line recoloured where it is, no geometry rebuilt.
+   * Throb the jam heat-lines (~1.6 s period): when jam lines live in their own
+   * set (`_heatOverSet` holds slow lines), modulate the set's alpha uniform in
+   * O(1) without touching individual items; otherwise recolour jam items in place.
    * @param {number} now - Epoch ms.
    */
   function pulseHeatLines(now) {
     const jam = layerState._heatJam;
     if (!jam?.length || !layerState._heatSet) return;
-    const style = jamLineStyle(
-      HEAT_JAM_BASE_ALPHA + HEAT_JAM_PULSE_ALPHA * Math.sin(now / 260),
-    );
+    const alpha =
+      HEAT_JAM_BASE_ALPHA + HEAT_JAM_PULSE_ALPHA * Math.sin(now / 260);
+    if (
+      layerState._heatOverSet &&
+      typeof layerState._heatSet.setOptions === 'function'
+    ) {
+      // Scale base alpha smoothly in O(1) via the set-level alpha option.
+      const factor = Math.max(0, Math.min(1, alpha / HEAT_JAM_BASE_ALPHA));
+      layerState._heatSet.setOptions({ alpha: factor });
+      layerState._heatAlphaModulated = true;
+      return;
+    }
+    const style = jamLineStyle(alpha);
     for (const item of jam) item.style = style;
     layerState._heatSet.upsert(jam);
   }

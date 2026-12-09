@@ -913,16 +913,19 @@ test('the Quality group shows the Auto tier, changes presets, and disables unava
   const radios = [...group.querySelectorAll('[role=radio]')];
   assert.deepEqual(
     radios.map((el) => el.textContent.trim()),
-    ['Auto', 'Balanced', 'High', 'Ultra'],
+    ['Auto', 'Low', 'Balanced', 'High', 'Ultra'],
   );
   assert.equal(radios[0].getAttribute('aria-checked'), 'true');
   assert.equal($('quality-hint').textContent.trim(), 'Auto · Balanced');
-  radios[2].click();
+  radios[3].click();
   await nextTick();
   assert.deepEqual(choices, ['high']);
-  assert.equal(radios[2].getAttribute('aria-checked'), 'true');
+  assert.equal(radios[3].getAttribute('aria-checked'), 'true');
   assert.equal($('quality-hint').textContent.trim(), '');
   assert.equal($('frame-rate-slider').value, '90');
+  store.publishQuality({ preset: 'auto', resolved: 'low', available: true });
+  await nextTick();
+  assert.equal($('quality-hint').textContent.trim(), 'Auto · Low');
   store.publishQuality({ preset: 'auto', resolved: 'high', available: true });
   await nextTick();
   assert.equal($('quality-hint').textContent.trim(), 'Auto · High');

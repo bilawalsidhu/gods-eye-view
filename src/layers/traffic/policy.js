@@ -37,11 +37,63 @@ export const OVERLAP_THRESHOLD = 0.6;
 
 export const MAX_DOTS = 6000;
 
+/**
+ * Per-quality-tier budgets for Street Traffic. Lower tiers scale vehicle count,
+ * synchronous surface-height stations, draped line volume, and idle animation
+ * pace so lower-end Macs and mobile GPUs stay responsive without changing user
+ * controls.
+ */
+export const TRAFFIC_TIER_BUDGETS = Object.freeze({
+  low: Object.freeze({
+    maxDots: 1200,
+    stationCap: 250,
+    flowLineCap: 300,
+    heatLineCap: 150,
+    paceMaxHz: 15,
+    depthPickAttempts: 2,
+    revalidateSurface: false,
+  }),
+  balanced: Object.freeze({
+    maxDots: 2500,
+    stationCap: 500,
+    flowLineCap: 750,
+    heatLineCap: 250,
+    paceMaxHz: 20,
+    depthPickAttempts: 2,
+    revalidateSurface: true,
+  }),
+  high: Object.freeze({
+    maxDots: 4500,
+    stationCap: 800,
+    flowLineCap: 1200,
+    heatLineCap: 350,
+    paceMaxHz: 30,
+    depthPickAttempts: 3,
+    revalidateSurface: true,
+  }),
+  ultra: Object.freeze({
+    maxDots: MAX_DOTS,
+    stationCap: 1000,
+    flowLineCap: 1500,
+    heatLineCap: 400,
+    paceMaxHz: 30,
+    depthPickAttempts: 4,
+    revalidateSurface: true,
+  }),
+});
+
+/** Resolve the traffic budget for a quality tier name (defaults to ultra). */
+export function trafficTierBudget(tier) {
+  return TRAFFIC_TIER_BUDGETS[tier] || TRAFFIC_TIER_BUDGETS.ultra;
+}
+
 /** Keep a dense street view while bounding both dot and surface work at city scale. */
-export function roadDotBudget(altitude) {
+export function roadDotBudget(altitude, maxDots = MAX_DOTS) {
+  const cap = Number.isFinite(maxDots) && maxDots > 0 ? maxDots : MAX_DOTS;
+  const floor = Math.min(400, Math.round(cap * 0.25));
   return Math.max(
-    400,
-    Math.round(MAX_DOTS * Math.pow(1000 / Math.max(1000, altitude), 2)),
+    floor,
+    Math.round(cap * Math.pow(1000 / Math.max(1000, altitude), 2)),
   );
 }
 

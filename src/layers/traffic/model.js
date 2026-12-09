@@ -25,6 +25,24 @@ function chunkHeights(coords, floorAt, fallbackHeight) {
   return { heights, coldFloor };
 }
 
+/** Geographic bearing (degrees clockwise from north) per road segment. */
+export function computeSegmentCourses(coords) {
+  const count = Math.max(0, coords.length - 1);
+  const courses = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const [lon0, lat0] = coords[i];
+    const [lon1, lat1] = coords[i + 1];
+    const cosLat = Math.cos(((lat0 + lat1) * 0.5 * Math.PI) / 180);
+    const dx = (lon1 - lon0) * cosLat;
+    const dy = lat1 - lat0;
+    courses[i] =
+      dx === 0 && dy === 0
+        ? 0
+        : ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+  }
+  return courses;
+}
+
 /** ECEF waypoints at `heights`, and their segment distances in metres. */
 function geometryAt(coords, heights) {
   const waypoints = coords.map(([lng, lat], i) =>
@@ -33,7 +51,8 @@ function geometryAt(coords, heights) {
   const segmentDist = [];
   for (let i = 0; i < waypoints.length - 1; i++)
     segmentDist.push(distance(waypoints[i], waypoints[i + 1]));
-  return { waypoints, segmentDist };
+  const segmentCourse = computeSegmentCourses(coords);
+  return { waypoints, segmentDist, segmentCourse };
 }
 
 /**
@@ -69,6 +88,7 @@ export function copyParsedRoads(parsed, flow, reread = null) {
         : {
             waypoints: road.waypoints.map(({ x, y, z }) => ({ x, y, z })),
             segmentDist: road.segmentDist.slice(),
+            segmentCourse: road.segmentCourse,
           };
       copies.set(road.waypoints, geometry);
     }
@@ -76,6 +96,7 @@ export function copyParsedRoads(parsed, flow, reread = null) {
       ...road,
       waypoints: geometry.waypoints,
       segmentDist: geometry.segmentDist,
+      segmentCourse: geometry.segmentCourse,
       flow,
     };
   });
@@ -130,7 +151,7 @@ export function createModel({ state: layerState, services, parts }) {
           heights: geometry.heights,
           coldFloor: geometry.coldFloor,
         });
-        const { waypoints, segmentDist } = geometry;
+        const { waypoints, segmentDist, segmentCourse } = geometry;
 
         for (const direction of oneway ? [oneway] : [1, -1])
           roads.push({
@@ -145,6 +166,7 @@ export function createModel({ state: layerState, services, parts }) {
             oneway: direction,
             waypoints,
             segmentDist,
+            segmentCourse,
             flow: road.flow || null,
           });
       }
@@ -467,6 +489,7 @@ export function createModel({ state: layerState, services, parts }) {
       if (parts.style.presetProfileActive())
         parts.style.applyOutline(dot.point, bucket);
       dot.mps = dot.baseMps * (flow ? flowSpeedScale(flow.level) : 1);
+      dot.dirty = true;
       // Late flow tags/untags stop-and-go creep + city-scale prominence the
       // same way it rescales speed. Queue *positions* wait for the next
       // natural re-render, like density bunching.
@@ -482,6 +505,7 @@ export function createModel({ state: layerState, services, parts }) {
       }
       layerState._bucketCounts[bucket || 'sim'] += 1;
     }
+    parts.animation?.flushDirtyDots?.(now);
     layerState._count = layerState._dots.length - closedDots;
     layerState._closedRoads = layerState._roads.reduce(
       (n, r) => n + (r.flow?.closure ? 1 : 0),
