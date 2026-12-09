@@ -436,7 +436,7 @@ test('a row with a path shows it with the run’s overlays, one at a time, and h
     data: {
       ...answer.data,
       evidence: [
-        { label: 'Pass A', track },
+        { label: 'Pass A', track, band: [[...track, track[0]]] },
         { label: 'Pass B', track: [...track].reverse() },
         { label: 'No path' },
       ],
@@ -448,6 +448,11 @@ test('a row with a path shows it with the run’s overlays, one at a time, and h
   assert.equal(h.runs.showPath(run.runId, 0), true);
   assert.deepEqual(kinds(), ['marker', 'track']);
   assert.equal([...h.drawn].find((a) => a.kind === 'track').label, 'Pass A');
+  assert.equal(
+    [...h.drawn].find((a) => a.kind === 'track').band.length,
+    1,
+    'its band rides with the path',
+  );
   assert.equal(h.runs.get(run.runId).pathShown, 0);
   assert.equal(
     h.runs.showPath(run.runId, 1),
@@ -456,6 +461,11 @@ test('a row with a path shows it with the run’s overlays, one at a time, and h
   );
   assert.deepEqual(kinds(), ['marker', 'track']);
   assert.equal([...h.drawn].find((a) => a.kind === 'track').label, 'Pass B');
+  assert.equal(
+    'band' in [...h.drawn].find((a) => a.kind === 'track'),
+    false,
+    'a path with no band draws none',
+  );
   assert.equal(h.runs.showPath(run.runId, 1), false, 'the shown one hides it');
   assert.deepEqual(kinds(), ['marker']);
   assert.equal(h.runs.get(run.runId).pathShown, null);
