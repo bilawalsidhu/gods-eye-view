@@ -95,6 +95,15 @@ function makeGpuFixture(t, { withOverSet = true } = {}) {
 test('GPU icon mode schedules lerp segments and skips steady-state frames with zero upserts', (t) => {
   const f = makeGpuFixture(t);
   f.parts.animation.spawnDotsForRoad(f.road, 500, 10);
+  // Pin every spawned dot mid-segment so random placement cannot land within
+  // 16 ms of a segment boundary or road-end fade window.
+  for (const dot of f.state._dots) {
+    dot.segIdx = 0;
+    dot.t = 0.25;
+    dot.direction = 1;
+    dot.dirty = true;
+  }
+  f.parts.animation.flushDirtyDots();
   const record = f.draw.set('traffic:gpu:dots');
   assert.equal(f.state._dots.length, 10);
   assert.equal(record.items.size, 10);
