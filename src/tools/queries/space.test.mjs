@@ -959,6 +959,43 @@ test('visible only keeps the passes to see', async () => {
   for (const pass of seen.data.passes) assert.equal(pass.visible, true);
 });
 
+test('the pass list gives the page a turn between satellites that have no pass, as the soonest search does', async (t) => {
+  // From the South Pole the ISS's orbit never climbs to 10°: no satellite
+  // here has a pass, and each search ends on the no-pass path.
+  const count = 12;
+  let text = '';
+  for (let i = 0; i < count; i += 1)
+    text += elementSet(`POLESAT ${i}`, 91000 + i, { anomaly: i * 30 });
+  const realSetTimeout = globalThis.setTimeout;
+  let yields = 0;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...rest) => {
+    if (!ms) yields += 1;
+    return realSetTimeout(fn, ms, ...rest);
+  });
+  // Every look at the clock finds a slice used up.
+  let fake = 0;
+  t.mock.method(Date, 'now', () => (fake += 13));
+  const { data } = await composeCatalog({
+    tools: coreTools,
+    services: {
+      satellites: {
+        async readGroup() {
+          return { ok: true, status: 200, text };
+        },
+      },
+      clock: CLOCK,
+    },
+  }).call('next_satellite_pass', {
+    location: { lat: -89.9, lon: 0 },
+    satellite: 'POLESAT',
+    group: 'resource',
+    hours: 1,
+  });
+  assert.equal(data.passes.length, 0);
+  // One turn per satellite in the soonest search and one in the list.
+  assert.ok(yields >= 2 * count, `${yields} turns for ${count} satellites`);
+});
+
 test('several satellites: the 24 soonest passes across them, each named, under way included', async () => {
   const sets = [elementSet('TESTSAT 0', 90000)];
   for (let i = 1; i <= 30; i += 1)
