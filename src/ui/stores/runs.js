@@ -277,6 +277,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
     if (display.draw?.active) display.act('toggleDraw');
   }
 
+  /** Every place a run can start from now, with its scope (Areas' Copy). */
+  function placeScopes() {
+    return host?.scopes?.() ?? [];
+  }
+
   /** The workflows that can run on drawn shape `markId`, as it is now. */
   function workflowsForMark(markId) {
     const option = host?.scopes?.().find((entry) => entry.markId === markId);
@@ -483,6 +488,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     openSetup,
     closeSetup,
     workflowsForMark,
+    placeScopes,
     workflowsForScope,
     /** Open a workflow's Setup, or close it when it is the one showing. */
     toggleSetup: (workflowId) =>

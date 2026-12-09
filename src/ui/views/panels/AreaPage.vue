@@ -27,13 +27,16 @@ const areas = useAreasStore();
 const store = useRunsStore();
 const { runs, workflows, scopeOptions } = storeToRefs(store);
 
-const area = computed(() =>
-  areaById(props.areaId, {
+// A drawn shape's run place carries its outline (Copy). The places are
+// published again whenever one changes, so the list is read on each.
+const area = computed(() => {
+  void scopeOptions.value;
+  return areaById(props.areaId, {
     marks: draw.value?.marks ?? [],
     files: geoImport.value?.files ?? [],
-    scopes: scopeOptions.value,
-  }),
-);
+    scopes: store.placeScopes(),
+  });
+});
 const drawn = computed(() => area.value?.source === 'drawn');
 const title = computed(() =>
   drawn.value ? area.value.mark.title : area.value ? featureName(area.value.feature) : '',

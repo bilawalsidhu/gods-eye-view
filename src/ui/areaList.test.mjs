@@ -253,3 +253,25 @@ test('areas look up by id and copy as GeoJSON', () => {
     geometry: square(1),
   });
 });
+
+test('sorting by name compares with one collator, not one built per pair', (t) => {
+  // localeCompare with options builds a collator on every call: a
+  // 20,000-feature file took over a second to sort by name.
+  let calls = 0;
+  const original = String.prototype.localeCompare;
+  String.prototype.localeCompare = function (...args) {
+    calls += 1;
+    return original.apply(this, args);
+  };
+  t.after(() => (String.prototype.localeCompare = original));
+  const names = ['delta', 'Alpha', 'charlie', 'Bravo'];
+  const { groups } = areaGroups({
+    files: [file('i1', 4, (i) => names[i])],
+    sort: 'name',
+  });
+  assert.deepEqual(
+    groups[0].rows.map((row) => row.name),
+    ['Alpha', 'Bravo', 'charlie', 'delta'],
+  );
+  assert.equal(calls, 0);
+});

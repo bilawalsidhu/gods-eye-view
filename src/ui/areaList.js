@@ -148,10 +148,10 @@ function latestText(run) {
     : text;
 }
 
+// One collator: localeCompare with options builds one on every call.
+const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
 const SORTS = {
-  name: (a, b) =>
-    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
-    a.order - b.order,
+  name: (a, b) => byName.compare(a.name, b.name) || a.order - b.order,
   size: (a, b) => b.size - a.size || a.order - b.order,
   // Used first, newest run first; then drawn shapes newest first and a
   // file's features in its own order.

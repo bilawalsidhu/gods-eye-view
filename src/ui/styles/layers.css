@@ -1013,9 +1013,9 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   bottom: 0;
   z-index: 1;
   padding: 8px 0 2px;
-  /* Painted like Context's header and radio foot, so options scroll under
-     it; no line above the button. */
-  background: rgba(12, 12, 20, 0.96);
+  /* Unpainted: the panel is see-through glass, so any paint showed as a
+     bar across the card. Options that scroll under it blur behind Run. */
+  backdrop-filter: blur(6px);
 }
 /* An Edit's foot: Update this run, then Cancel beside it. */
 .run-setup__foot--edit {

@@ -737,6 +737,25 @@ test('the open area is highlighted, and goes with its file', async () => {
   assert.equal(destroyed, 1);
 });
 
+test('hiding a file takes its open area’s highlight; showing it brings it back', async () => {
+  const shown = [];
+  const highlight = {
+    show: (geometry) => shown.push(geometry?.type ?? null),
+    destroy() {},
+  };
+  const t = setup({ load: realLoad(TWIN), highlight });
+  await t.tool.importFiles([file('twin.geojson'), file('other.geojson')]);
+  const [first, second] = t.tool.list();
+  t.act('highlightGeoImportFeature', first.id, 0);
+  t.act('toggleGeoImport', second.id);
+  assert.equal(shown.at(-1), 'MultiPolygon', 'another file hiding keeps it');
+  t.act('toggleGeoImport', first.id);
+  assert.equal(shown.at(-1), null, 'its own file hiding takes it');
+  t.act('toggleGeoImport', first.id);
+  assert.equal(shown.at(-1), 'MultiPolygon', 'shown again, it is back');
+  t.tool.destroy();
+});
+
 test('Zoom on an area flies to that feature', async () => {
   const flights = [];
   const t = setup({

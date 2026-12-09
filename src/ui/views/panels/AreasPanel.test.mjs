@@ -363,7 +363,7 @@ test('a group’s head is one row: its arrow turns as it opens, with no glyph th
 });
 
 test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px controls, one glyph size', async () => {
-  // Context's measured scale (Manju's Context work, Maz's kit): section
+  // Context's measured type scale (the Context panel and the UI kit): section
   // labels 9px mono capitals, actions 9.5px mono capitals, list names
   // 0.68rem, figures 0.6rem mono, glyphs in 30px buttons 1.05rem, search
   // text as Context's own search field.

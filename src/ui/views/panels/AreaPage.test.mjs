@@ -69,7 +69,16 @@ const MARK = {
   actions: [],
 };
 
-function mount(t, areaId) {
+// A drawn shape away from the date line; its run place carries its outline.
+const BOX = { ...MARK, id: 'anno-2', title: 'Box', name: 'Box', summary: { areaM2: 5000, centre: { lat: 51, lon: 4 } } };
+const BOX_PLACE = {
+  key: 'drawn:anno-2',
+  label: 'Box',
+  markId: 'anno-2',
+  scope: { kind: 'aoi', name: 'Box', markId: 'anno-2', outline: SQUARE },
+};
+
+function mount(t, areaId, { scopes = () => [] } = {}) {
   document.body.replaceChildren();
   const registry = createWorkflowRegistry();
   const things = defineTool({
@@ -112,11 +121,11 @@ function mount(t, areaId) {
       },
     ),
   );
-  display.publishDraw({ active: false, marks: [MARK] });
+  display.publishDraw({ active: false, marks: [MARK, BOX] });
   display.publishGeoImport({ rows: [], hint: '', files: [FILE] });
   const store = useRunsStore(pinia);
   // The drawn shape across the date line has no run place.
-  store.connect({ runs, registry, scopes: () => [] });
+  store.connect({ runs, registry, scopes });
   const areas = useAreasStore(pinia);
   areas.openArea(areaId);
   const app = createApp({ render: () => h(AreaPage, { areaId }) });
@@ -260,4 +269,25 @@ test('an imported area is highlighted while its page shows', async (t) => {
   assert.deepEqual(highlights(), [['highlightGeoImportFeature', 'i1', 0]]);
   unmount();
   assert.deepEqual(highlights().at(-1), ['highlightGeoImportFeature', null]);
+});
+
+test('Copy gives a drawn shape as a GeoJSON Feature from its outline', async (t) => {
+  mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+  await settle();
+  const written = [];
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    value: { writeText: async (text) => written.push(text) },
+    configurable: true,
+  });
+  t.after(() => delete globalThis.navigator.clipboard);
+  const copy = $('[data-area-action="copy"]');
+  assert.equal(copy.disabled, false, 'a drawn shape copies');
+  assert.equal($('[data-area-copy-note]'), null, 'and no note says why not');
+  copy.click();
+  await settle();
+  assert.deepEqual(JSON.parse(written[0]), {
+    type: 'Feature',
+    properties: { name: 'Box' },
+    geometry: SQUARE,
+  });
 });

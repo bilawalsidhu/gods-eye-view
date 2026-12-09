@@ -241,6 +241,7 @@ export function initGeoFileImport({
     if (!item) return false;
     item.visible = Boolean(visible);
     showImportedDrawing(item.drawing, item.visible);
+    if (highlighted === id) showHighlight(item);
     if (item.visible) scheduleGround();
     present();
     render();
@@ -407,10 +408,19 @@ export function initGeoFileImport({
   // The area open in Context ▸ Areas, drawn over its file (areaHighlight.js).
   const highlight = givenHighlight ?? createAreaHighlight(viewer);
   let highlighted = null;
+  let highlightedIndex = null;
   function highlightFeature(id, index) {
     const feature =
       id == null ? null : featuresOf(find(id)).find((f) => f.index === index);
     highlighted = feature ? id : null;
+    highlightedIndex = feature ? index : null;
+    highlight.show(feature?.geometry ?? null);
+  }
+  // A hidden file shows no highlight; shown again, its open area has it back.
+  function showHighlight(item) {
+    const feature = item.visible
+      ? featuresOf(item).find((f) => f.index === highlightedIndex)
+      : null;
     highlight.show(feature?.geometry ?? null);
   }
   const disconnect = connect({

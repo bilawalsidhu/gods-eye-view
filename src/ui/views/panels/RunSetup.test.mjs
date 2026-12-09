@@ -298,3 +298,13 @@ test('a text option shows its control’s placeholder as a grey hint, and none w
   assert.equal($('[data-param="satellite"] input').value, '', 'the box stays empty');
   assert.equal($('[data-param="note"] input').hasAttribute('placeholder'), false);
 });
+
+test('Run’s foot is no bar across the card: unpainted, it blurs what scrolls under it', async () => {
+  // The panel is see-through glass over the globe, so no solid paint
+  // matches the card: a painted foot showed as a dark bar above Run.
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/layers.css', import.meta.url), 'utf8');
+  const foot = css.match(/(^|\n)\.run-setup__foot \{[^}]*\}/)?.[0] ?? '';
+  assert.doesNotMatch(foot, /background(-color)?:\s*(?!none)/);
+  assert.match(foot, /backdrop-filter: blur\(/);
+});
