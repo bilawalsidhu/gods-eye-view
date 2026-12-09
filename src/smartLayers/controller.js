@@ -15,7 +15,8 @@ import {
   MAX_AUTO,
   PRIORITY,
   PROBE_TIMEOUT_MS,
-  RETRY_COOLDOWN_MS,
+  RETRY_BACKOFF_MS,
+  retryCooldownMs,
   SETTLE_MS,
   TIME_SETTLE_MS,
   bandFor,
@@ -635,14 +636,16 @@ export function createSmartLayersController({
     paused: isPaused(),
   });
 
+  // A module is told it is automatic every time, not only when that changes
+  // here: a module built after its layer was adopted (a renderer switch hands
+  // the ownership over in `host.session`) has not heard it yet.
   const autoManagedNotified = new Set();
   const syncAutoManagedModules = ({ clearAll = false } = {}) => {
     if (!manager?.layers?.get) return;
     const toCheck = new Set([...autoManagedNotified, ...autoActiveIds]);
     for (const id of toCheck) {
       const next = !clearAll && autoActiveIds.has(id);
-      const was = autoManagedNotified.has(id);
-      if (next === was) continue;
+      if (!next && !autoManagedNotified.has(id)) continue;
       const mod = manager.layers.get(id)?.module ?? null;
       if (typeof mod?.setAutoManaged === 'function') {
         try {
@@ -809,6 +812,7 @@ export function createSmartLayersController({
       }
     }
     enforceDisjoint();
+    if (changed) syncAutoManagedModules();
     return changed;
   };
 
@@ -829,7 +833,65 @@ export function createSmartLayersController({
       }
       changed = true;
     }
+    if (changed) syncAutoManagedModules();
     return changed;
+  };
+
+  // A layer that failed is tried again after a wait that grows with its
+  // failures in a row (`retryCooldownMs`). After the short waits the view is
+  // planned again by itself, so a layer whose source missed one request
+  // arrives without the camera having to move; after the long one it waits
+  // for the next settled view, as every other change does.
+  const cooldownFailures = new Map();
+  let retryTimer = null;
+  const clearRetryTimer = () => {
+    if (retryTimer == null) return;
+    timers.clearTimeout(retryTimer);
+    retryTimer = null;
+  };
+  const scheduleRetry = () => {
+    clearRetryTimer();
+    if (destroyed) return;
+    let next = Infinity;
+    for (const [id, until] of cooldown) {
+      if ((cooldownFailures.get(id) ?? 0) <= RETRY_BACKOFF_MS.length)
+        next = Math.min(next, until);
+    }
+    if (next === Infinity) return;
+    retryTimer = timers.setTimeout(
+      () => {
+        retryTimer = null;
+        activeCooldownIds();
+        scheduleRetry();
+        // A paused, moving or settling view plans itself when it comes to rest.
+        if (
+          destroyed ||
+          !smartEnabled ||
+          phase !== 'active' ||
+          isPaused() ||
+          isClearAllActive() ||
+          cameraMoving ||
+          camera?.flying === true ||
+          settleTimer != null
+        )
+          return;
+        void evaluate('camera');
+      },
+      Math.max(0, next - timers.now()),
+    );
+  };
+  const startCooldown = (id) => {
+    // The lifecycle and the enable both report one failure: it counts once.
+    if ((cooldown.get(id) ?? 0) > timers.now()) return;
+    const failures = (cooldownFailures.get(id) ?? 0) + 1;
+    cooldownFailures.set(id, failures);
+    cooldown.set(id, timers.now() + retryCooldownMs(failures));
+    scheduleRetry();
+  };
+  const clearCooldowns = () => {
+    cooldown.clear();
+    cooldownFailures.clear();
+    clearRetryTimer();
   };
 
   const activeCooldownIds = () => {
@@ -1121,12 +1183,15 @@ export function createSmartLayersController({
       if (!id) continue;
       if (targetLayerId && id !== targetLayerId) continue;
       if (!autoActiveIds.has(id)) continue;
+      // Data arrived: its next failure is a first one again.
+      if (row.enabled === true && row.stats?.lastUpdate != null)
+        cooldownFailures.delete(id);
       if (sessionLockedOn.has(id) || sessionLockedOff.has(id)) continue;
       if (inFlightSmartEnables.has(id) || hasInFlightDisable(id)) continue;
       if (id === 'cctv' && probe) continue;
       if (!isInitialFetchUnavailable(row)) continue;
 
-      cooldown.set(id, timers.now() + RETRY_COOLDOWN_MS);
+      startCooldown(id);
       autoActiveIds.delete(id);
       startupOwnedIds.delete(id);
       changed = true;
@@ -1335,7 +1400,7 @@ export function createSmartLayersController({
       if (pendingHydrationEpochs.get('cctv') === probeHydrationToken) {
         pendingHydrationEpochs.delete('cctv');
       }
-      cooldown.set('cctv', timers.now() + RETRY_COOLDOWN_MS);
+      startCooldown('cctv');
       emitChange();
       return;
     }
@@ -1385,7 +1450,7 @@ export function createSmartLayersController({
       pendingHydrationEpochs.delete(id);
     }
     if (!ok && !sessionLockedOn.has(id)) {
-      cooldown.set(id, timers.now() + RETRY_COOLDOWN_MS);
+      startCooldown(id);
     }
     emitChange();
     return false;
@@ -2981,7 +3046,7 @@ export function createSmartLayersController({
                 autoActiveIds.add(id);
               }
               if (change.type !== 'visibility-cancelled') {
-                cooldown.set(id, timers.now() + RETRY_COOLDOWN_MS);
+                startCooldown(id);
               }
               emitChange();
               if (
@@ -3003,7 +3068,7 @@ export function createSmartLayersController({
                 autoActiveIds.delete(id);
                 abortedEnableIds.delete(id);
                 if (change.type !== 'visibility-cancelled') {
-                  cooldown.set(id, timers.now() + RETRY_COOLDOWN_MS);
+                  startCooldown(id);
                 }
                 if (probe && id === 'cctv') invalidateProbe();
                 emitChange();
@@ -3134,7 +3199,7 @@ export function createSmartLayersController({
       // explicit user-ON (`sessionLockedOn`) and share-restored layers intact.
       sessionLockedOff.clear();
       pruneInactiveLockedOn();
-      cooldown.clear();
+      clearCooldowns();
       band = null;
       // Only re-adopt layers that actually originated from startup defaults or
       // were previously auto-owned; never claim share-restored layers.
@@ -3432,7 +3497,7 @@ export function createSmartLayersController({
         (smartEnabled && phase === 'dormant');
       const prunedLockOn = pruneInactiveLockedOn();
       sessionLockedOff.clear();
-      cooldown.clear();
+      clearCooldowns();
       band = null;
       generation += 1;
       clearAllTimers();
@@ -3817,7 +3882,7 @@ export function createSmartLayersController({
       phase = 'active';
       band = null;
       sessionLockedOff.clear();
-      cooldown.clear();
+      clearCooldowns();
       emitChange();
 
       return {
@@ -3843,6 +3908,7 @@ export function createSmartLayersController({
       pendingClearRetryIds.clear();
       inFlightDisables.clear();
       clearAllTimers();
+      clearRetryTimer();
       cancelAllDissolves({ restoreFull: true });
       syncAutoManagedModules({ clearAll: true });
       for (const cleanup of cleanups.splice(0)) {
