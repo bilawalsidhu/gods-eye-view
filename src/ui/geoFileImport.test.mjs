@@ -9,6 +9,10 @@ import assert from 'node:assert/strict';
 import { initGeoFileImport, summarize } from './geoFileImport.js';
 import { GeoImportError, MAX_IMPORTED_FILES } from '../data/geoFileImport.js';
 import { bindRenderer } from '../render/rendererOf.js';
+import { isReactive, reactive } from 'vue';
+import { createImportedDrawing } from '../data/geoImportPins.js';
+import { readGeoJsonFeatures } from '../data/geoImportFeatures.js';
+import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 
 class FakeClassList {
   constructor() {
@@ -338,7 +342,7 @@ test('destroy removes every file and listener and the window handle', async () =
     assert.equal(t.viewer.container.listeners.length, 0);
     assert.equal(t.document.listeners.length, 0);
     assert.equal(t.actions(), null, 'the view is disconnected');
-    assert.deepEqual(t.shown(), { rows: [], hint: '' });
+    assert.deepEqual(t.shown(), { files: [], rows: [], hint: '' });
     assert.equal(globalThis.window.__gevGeoImport, undefined);
     assert.equal(t.tool.diagnostics().destroyed, true);
   } finally {
@@ -608,4 +612,102 @@ test('a refusal shows its counts in the languageâ€™s numerals, not the browserâ€
     'That file has 60,000 map objects; the limit is 50,000.',
   );
   t.tool.destroy();
+});
+
+/** A load that reads `geojson` and draws it on a renderer double. */
+const realLoad = (geojson) => async (f) => {
+  const viewer = {};
+  bindFakeGroundRenderer(viewer);
+  const drawing = createImportedDrawing(
+    viewer,
+    readGeoJsonFeatures(geojson, '#39d0ff').features,
+  );
+  return {
+    drawing,
+    name: f.name,
+    format: 'geojson',
+    entityCount: 3,
+    removed: 0,
+    revoke() {},
+    mount: () => drawing.mount(),
+  };
+};
+const TWIN = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: { name: 'Twin' },
+      geometry: {
+        type: 'MultiPolygon',
+        coordinates: [
+          [
+            [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+              [0, 0],
+            ],
+          ],
+          [
+            [
+              [5, 0],
+              [6, 0],
+              [6, 1],
+              [5, 0],
+            ],
+          ],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'Point', coordinates: [3, 4] },
+    },
+  ],
+};
+
+test('a hit on an imported shape names its file and feature', async () => {
+  const t = setup({ load: realLoad(TWIN) });
+  await t.tool.importFiles([file('twin.geojson'), file('other.geojson')]);
+  const [first, second] = t.tool.list();
+  const sets = t.tool.drawn(first.id).sets;
+  assert.deepEqual(t.tool.featureAtHit({ set: sets.shapes, id: 's1' }), {
+    importId: first.id,
+    index: 0,
+  });
+  assert.deepEqual(t.tool.featureAtHit({ set: sets.icons, id: 'p2' }), {
+    importId: first.id,
+    index: 1,
+  });
+  assert.deepEqual(
+    t.tool.features(first.id).map((f) => [f.id, f.kind, f.properties]),
+    [
+      [`import:${first.id}:0`, 'polygon', { name: 'Twin' }],
+      [`import:${first.id}:1`, 'point', {}],
+    ],
+  );
+  assert.deepEqual(t.tool.features(first.id)[0].source, {
+    importId: first.id,
+    name: 'twin.geojson',
+  });
+  t.tool.remove(first.id);
+  assert.equal(t.tool.featureAtHit({ set: sets.shapes, id: 's1' }), null);
+  assert.equal(t.tool.featureAtHit({ set: 'flights', id: 's1' }), null);
+  assert.ok(
+    t.tool.featureAtHit({ set: t.tool.drawn(second.id).sets.shapes, id: 's0' }),
+  );
+});
+
+test('published files carry features without making them reactive', async () => {
+  const t = setup({ load: realLoad(TWIN) });
+  await t.tool.importFiles([file('twin.geojson')]);
+  const files = t.shown().files;
+  assert.equal(files.length, 1);
+  assert.equal(files[0].name, 'twin.geojson');
+  assert.equal(files[0].visible, true);
+  assert.equal(files[0].count, 2);
+  assert.equal(files[0].features.length, 2);
+  assert.equal(isReactive(reactive({ files }).files[0].features), false);
 });

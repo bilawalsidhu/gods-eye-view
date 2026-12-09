@@ -9,6 +9,7 @@ import {
   removeImportedDrawing,
   showImportedDrawing,
 } from '../data/geoImportPins.js';
+import { markRaw } from 'vue';
 import { formatNumber, t, tn, translateKnown } from '../i18n/index.js';
 import { flyToFootprint } from './flyToDataSource.js';
 import {
@@ -17,6 +18,19 @@ import {
   findFrame,
   findGlobe,
 } from '../render/rendererOf.js';
+
+/** Every position of a GeoJSON geometry, `[lon, lat, 0]`. */
+function geometryPoints(geometry) {
+  const out = [];
+  const walk = (c) => {
+    if (typeof c?.[0] === 'number') out.push([c[0], c[1], 0]);
+    else if (Array.isArray(c)) for (const kid of c) walk(kid);
+  };
+  if (geometry?.type === 'GeometryCollection')
+    for (const part of geometry.geometries) walk(part.coordinates);
+  else walk(geometry?.coordinates);
+  return out;
+}
 
 /** Fly to the whole footprint of one imported file's drawing. */
 const flyToDrawing = (viewer, drawing, options) =>
@@ -40,11 +54,13 @@ function localizedValues(values) {
  * @param {{viewer: object, load?: Function, document?: Document,
  *   publish?: Function, connect?: Function}} deps
  *   `load(file, {viewer, color})` defaults to `loadGeoFile`; tests pass a double.
- *   `publish({rows, hint})` hands the file list and hint to the view that
- *   renders them. `connect(actions)` answers the view's pick and row buttons
+ *   `publish({files, rows, hint})` hands the files with their features, the
+ *   file list and hint to the views that render them.
+ *   `connect(actions)` answers the view's pick and row buttons
  *   and returns their disconnect.
  * @returns {{destroy: Function, importFiles: Function, list: Function,
  *   setVisible: Function, flyTo: Function, remove: Function, drawn: Function,
+ *   features: Function, featureAtHit: Function, flyToFeature: Function,
  *   diagnostics: Function}|null}
  */
 export function initGeoFileImport({
@@ -139,9 +155,44 @@ export function initGeoFileImport({
       }),
     );
 
+  /**
+   * One file's features as areas: `import:<file>:<index>` ids, the file they
+   * came from, and their name as their only property. Kept per drawing.
+   */
+  function featuresOf(item) {
+    if (!item?.drawing?.features) return [];
+    if (item.features) return item.features;
+    item.features = Object.freeze(
+      item.drawing.features().map((feature) =>
+        Object.freeze({
+          id: `import:${item.id}:${feature.index}`,
+          index: feature.index,
+          kind: feature.kind,
+          geometry: feature.geometry,
+          source: { importId: item.id, name: item.name },
+          properties: feature.name ? { name: feature.name } : {},
+        }),
+      ),
+    );
+    return item.features;
+  }
+
   /** Publish the file list and hint; the view renders them. */
   function present() {
     return publish({
+      // The files with their features, for the Areas tab. The feature lists
+      // stay raw: a file may hold twenty thousand.
+      files: imports.map((item) => {
+        const list = featuresOf(item);
+        return {
+          id: item.id,
+          name: item.name,
+          color: item.color,
+          visible: Boolean(item.visible),
+          count: list.length,
+          features: markRaw([...list]),
+        };
+      }),
       rows: imports.map((item) => ({
         id: item.id,
         name: item.name,
@@ -413,6 +464,33 @@ export function initGeoFileImport({
     setVisible,
     flyTo,
     remove,
+    /** One file's features as areas (see `featuresOf`); empty when gone. */
+    features: (id) => featuresOf(find(id)),
+    /** The file and feature a picked item belongs to, or null. */
+    featureAtHit(hit) {
+      if (!hit || typeof hit.set !== 'string') return null;
+      for (const item of imports) {
+        const ids = item.drawing?.ids;
+        if (!ids || !Object.values(ids).includes(hit.set)) continue;
+        const index = item.drawing.featureOfItem?.(hit.id);
+        return index == null ? null : { importId: item.id, index };
+      }
+      return null;
+    },
+    /** Fly to one feature of a file, as Fly to does for the whole file. */
+    flyToFeature(id, index) {
+      const item = find(id);
+      const feature = featuresOf(item).find((f) => f.index === index);
+      if (!feature) return false;
+      const go = () => {
+        if (!item.visible) setVisible(item.id, true);
+        flyToFootprint(viewer, geometryPoints(feature.geometry), { ground });
+        return true;
+      };
+      if (typeof navigation?.runImmediateNavigation === 'function')
+        return navigation.runImmediateNavigation('file', go) !== false;
+      return go();
+    },
     /** What a file drew: its sets' ids, whether shown, and their items. */
     drawn: (id) => {
       const item = imports.find((entry) => entry.id === id);
