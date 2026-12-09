@@ -11411,7 +11411,8 @@ off the mapped land.
 No marker is drawn at a point the names pack may still replace. Tile polygons
 are still answered at once, ahead of the pack, and outlined; until the pack
 loads they carry `markerPending` and have no dot, and a named point they take
-over keeps its place and title. When the pack loads, each named installation's
+over keeps its place and title. One selected meanwhile keeps its outline and
+its selection, and its card is drawn once the point is known. When the pack loads, each named installation's
 badge appears at its label point and each unnamed area's dot at its own; a
 pack that cannot be read leaves every area its own dot. The Overpass path
 reads the pack alongside the request and answers once both are in hand.

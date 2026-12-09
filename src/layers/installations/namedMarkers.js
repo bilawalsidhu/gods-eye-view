@@ -250,7 +250,12 @@ export function createNamedMarkers({
       : drawOf(viewer).points({ id: setId, horizonCull: true });
     points.show = state.enabled;
     const rawNamed = records
-      .filter((r) => r.namedArea || r.id === state.selectedId)
+      // A polygon answered ahead of the names pack has only a provisional
+      // point (`markerPending`): selected, it keeps its outline and its
+      // selection, and its card waits for the point it will keep.
+      .filter(
+        (r) => (r.namedArea || r.id === state.selectedId) && !r.markerPending,
+      )
       .sort(
         (a, b) =>
           Number(b.id === state.selectedId) -
