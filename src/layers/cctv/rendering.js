@@ -1993,6 +1993,10 @@ export function createRendering({
     applyCctvFocusDeemphasis,
     refreshHorizonCulling,
     atlasTierChanged: (pose) => atlas?.tierChanged(pose) ?? false,
+    /** Whether the Atlas stems are still easing toward the view's. */
+    atlasStemsAnimating: () => atlas?.animating === true,
+    /** Put the Atlas stems back in the ground (the layer was switched on). */
+    resetAtlasStems: () => atlas?.resetStems(),
     atlasBadgeHalfPx: (active) => atlas?.badgeHalfPx(active) ?? 0,
     hideCctvRecordVisuals,
     hideCctvVisuals,

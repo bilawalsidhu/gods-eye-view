@@ -19,8 +19,19 @@
  *   a white glyph, optionally with focus brackets for the selected item.
  *   Street views and selected items draw it flat on the ground point
  *   (`stemUnits: 0`), never turned, so its glyph always stands upright.
- * - `atlasStemVariant`: which stem length a view uses, from its height and
- *   pitch, with hysteresis so a view near a threshold does not flicker.
+ * - `atlasStemVariant`: which named stem length a view uses, from its height
+ *   and pitch, with hysteresis so a view near a threshold does not flicker.
+ *
+ * A stem never pops. `atlasStemFactor` is a continuous curve of eye height
+ * and pitch: 0 above the metro tier, rising to 1 through it, and back to 0
+ * before the street tier takes over, so the flat street badge replaces a head
+ * already on the ground. `createAtlasStemAnimator` eases the drawn stem toward
+ * that curve over about a quarter of a second, so a layer switched on, a
+ * flight's arrival and a wheel detent grow or sink the stem instead of jumping
+ * it. Sprite layers draw the eased stem from a ladder of `ATLAS_STEM_STEPS`
+ * baked lengths (`atlasStemUnits`): the shared GPU icon atlas holds a fixed
+ * number of images and rasterises each once, so the ladder is short and each
+ * length is built only when a view first draws it.
  */
 
 /** Sprite width in SVG units; heads are drawn in the top 48 x 48 square. */
@@ -29,17 +40,46 @@ const UNITS = 48;
 const RASTER = 2;
 
 /**
- * Stem lengths in SVG units below the head centre, by variant. A sprite
- * drawn 24 CSS px wide shows half a unit per pixel, so `full` stands the
- * head 48 px above its ground point, `short` 30 px and `rise` 15 px: the
- * steps a stem grows through as the view descends into the metro tier.
+ * How many baked stem lengths a sprite layer draws between flat and full.
+ * Each is one image in the shared GPU icon atlas per accent (176 images in
+ * all, never evicted), so this stays small: 12 lengths step a 24 px wide
+ * sprite's stem by 4 CSS px.
+ */
+export const ATLAS_STEM_STEPS = 12;
+/** A full stem's length in SVG units below the head centre. */
+const FULL_STEM_UNITS = 96;
+/** SVG units between two neighbouring baked stem lengths. */
+export const ATLAS_STEM_STEP_UNITS = FULL_STEM_UNITS / ATLAS_STEM_STEPS;
+
+/**
+ * Stem lengths in SVG units below the head centre, by named variant, each one
+ * of the baked lengths. A sprite drawn 24 CSS px wide shows half a unit per
+ * pixel, so `full` stands the head 48 px above its ground point, `short`
+ * 32 px and `rise` 16 px.
  */
 export const ATLAS_STEM_UNITS = Object.freeze({
   none: 0,
-  rise: 30,
-  short: 60,
-  full: 96,
+  rise: 4 * ATLAS_STEM_STEP_UNITS,
+  short: 8 * ATLAS_STEM_STEP_UNITS,
+  full: FULL_STEM_UNITS,
 });
+
+/**
+ * The baked stem length nearest a stem factor or a length in SVG units.
+ * @param {number} value A factor (0..1) with `fromFactor`, else SVG units.
+ * @param {boolean} [fromFactor=false] Whether `value` is a factor.
+ * @returns {number} A baked length (SVG units), 0 for none.
+ */
+export function atlasStemUnits(value, fromFactor = false) {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  const steps = fromFactor
+    ? value * ATLAS_STEM_STEPS
+    : value / ATLAS_STEM_STEP_UNITS;
+  return (
+    Math.min(ATLAS_STEM_STEPS, Math.max(0, Math.round(steps))) *
+    ATLAS_STEM_STEP_UNITS
+  );
+}
 
 /** Street badge stem length in SVG units below the badge centre. */
 export const ATLAS_BADGE_STEM_UNITS = 50;
@@ -144,6 +184,156 @@ export function atlasStreetTier(
 ) {
   if (!Number.isFinite(heightM)) return false;
   return heightM < streetM * (previous ? 1.12 : 0.88);
+}
+
+/** Hermite ease of `x` from `from` (0) to `to` (1), clamped outside. */
+function smoothstep(from, to, x) {
+  const t = Math.max(0, Math.min(1, (x - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Where the continuous stem curve (`atlasStemFactor`) rises and collapses.
+ * The collapse ends at the height the street tier lets go of (`streetM` plus
+ * its hysteresis), so a stem is on the ground at every height the flat street
+ * badge can be drawn at, in either direction.
+ */
+export const ATLAS_STEM_CURVE = Object.freeze({
+  /** Stems are full at and below this height (m), down to the collapse. */
+  fullBelowM: 11_000,
+  /** The collapse starts at this multiple of the street tier's ceiling. */
+  collapseFromStreet: 2.2,
+  /** ...and is complete at this multiple: the street tier's release line. */
+  collapseToStreet: 1.12,
+  /** Views steeper than this pitch below the horizon start to shorten. */
+  shortenSteeperRad: (58 * Math.PI) / 180,
+  /** Views at least this steep draw no stem. */
+  noneSteeperRad: (80 * Math.PI) / 180,
+});
+
+/**
+ * How much of its full stem a view draws, 0..1, as a continuous function of
+ * eye height and pitch: 0 at and above the metro tier, rising smoothly to 1
+ * by `fullBelowM`, collapsing smoothly back to 0 on the approach to the
+ * street tier, and attenuated smoothly to 0 as the view steepens toward
+ * straight down. There is no height or pitch where it jumps.
+ * @param {number} heightM Eye height above the ellipsoid (m).
+ * @param {number} pitchRad Camera pitch (radians; -π/2 looks straight down).
+ *   Not finite: judged by height alone.
+ * @param {object} [options]
+ * @param {number} [options.streetM=ATLAS_TIERS.streetM] The street tier's
+ *   ceiling (m).
+ * @param {boolean} [options.collapse=true] Collapse toward the street tier;
+ *   false for a layer that draws no street badge and keeps its stems.
+ * @returns {number} The stem factor, 0..1.
+ */
+export function atlasStemFactor(
+  heightM,
+  pitchRad,
+  { streetM = ATLAS_TIERS.streetM, collapse = true } = {},
+) {
+  if (!Number.isFinite(heightM)) return 0;
+  const curve = ATLAS_STEM_CURVE;
+  const h = Math.max(0, heightM);
+  let factor = 1 - smoothstep(curve.fullBelowM, ATLAS_TIERS.metroM, h);
+  if (collapse)
+    factor *= smoothstep(
+      streetM * curve.collapseToStreet,
+      streetM * curve.collapseFromStreet,
+      h,
+    );
+  if (Number.isFinite(pitchRad))
+    factor *=
+      1 - smoothstep(curve.shortenSteeperRad, curve.noneSteeperRad, -pitchRad);
+  return factor;
+}
+
+/** The stem animation's time constant (ms): 95 % of a move in about 250 ms. */
+export const ATLAS_STEM_EASE_MS = 85;
+/** Largest frame gap (ms) one step eases over, so a still view never jumps. */
+const STEM_EASE_MAX_STEP_MS = 50;
+/** A drawn factor this close to its target has arrived. */
+const STEM_EASE_EPSILON = 0.004;
+
+/**
+ * One layer's stem animation: the drawn stem eases toward the view's stem
+ * factor (`atlasStemFactor`) over time, and the street tier engages only once
+ * the stem has sunk into the ground, so nothing pops however the view gets
+ * there (a continuous zoom, a wheel detent, a flight, the layer switched on).
+ *
+ * `step` is called from a frame hook with the view and a clock; it costs a
+ * few multiplications. While `animating` the layer asks for another frame;
+ * once it is false the layer asks for nothing and a still view does no work.
+ * @param {object} [options]
+ * @param {number} [options.streetM=ATLAS_TIERS.streetM] Street tier ceiling.
+ * @param {boolean} [options.stems=true] Whether the layer draws stems.
+ * @param {boolean} [options.streetBadges=true] Whether it has a street tier.
+ * @param {number} [options.easeMs=ATLAS_STEM_EASE_MS] Time constant (ms).
+ * @returns {{step: (heightM: number, pitchRad: number, nowMs: number) =>
+ *   boolean, reset: () => void, readonly factor: number, readonly units:
+ *   number, readonly street: boolean, readonly animating: boolean}}
+ *   `step` returns whether `units` or `street` changed; `factor` is the eased
+ *   stem (0..1), `units` its baked length, `street` whether street badges
+ *   draw; `reset` puts the stem back in the ground (a layer switched on).
+ */
+export function createAtlasStemAnimator({
+  streetM = ATLAS_TIERS.streetM,
+  stems = true,
+  streetBadges = true,
+  easeMs = ATLAS_STEM_EASE_MS,
+} = {}) {
+  const curve = Object.freeze({ streetM, collapse: streetBadges });
+  let factor = 0;
+  let target = 0;
+  let units = 0;
+  /** The view's street tier, and the one drawn (held while a stem sinks). */
+  let streetView = false;
+  let street = false;
+  let lastMs = Number.NaN;
+  return {
+    step(heightM, pitchRad, nowMs) {
+      streetView =
+        streetBadges && atlasStreetTier(heightM, streetView, streetM);
+      target =
+        stems && !streetView ? atlasStemFactor(heightM, pitchRad, curve) : 0;
+      if (factor !== target) {
+        // The first step eases as one frame would, and one after a pause as
+        // a few; a second step in the same instant eases no further.
+        const elapsed = nowMs - lastMs;
+        const dt = Number.isFinite(elapsed)
+          ? Math.min(Math.max(elapsed, 0), STEM_EASE_MAX_STEP_MS)
+          : 1000 / 60;
+        factor += (target - factor) * (1 - Math.exp(-dt / easeMs));
+        if (Math.abs(target - factor) <= STEM_EASE_EPSILON) factor = target;
+      }
+      lastMs = nowMs;
+      const nextUnits = atlasStemUnits(factor, true);
+      // A street badge takes over only from a head already on the ground.
+      const nextStreet = streetView && nextUnits === 0;
+      const changed = nextUnits !== units || nextStreet !== street;
+      units = nextUnits;
+      street = nextStreet;
+      return changed;
+    },
+    reset() {
+      factor = target = 0;
+      units = 0;
+      streetView = street = false;
+      lastMs = Number.NaN;
+    },
+    get factor() {
+      return factor;
+    },
+    get units() {
+      return units;
+    },
+    get street() {
+      return street;
+    },
+    get animating() {
+      return factor !== target || street !== streetView;
+    },
+  };
 }
 
 /**
@@ -255,7 +445,10 @@ function stemMarkup(id, color, top, bottom, { opacity, width }) {
  * `stem: 'none'` it is a plain 48 x 48 glow dot drawn centred on its anchor.
  * @param {object} options
  * @param {string} options.color Head and stem colour (`#rrggbb`).
- * @param {'none'|'short'|'full'} [options.stem='full'] Stem length.
+ * @param {'none'|'rise'|'short'|'full'} [options.stem='full'] Stem length,
+ *   by named variant.
+ * @param {number} [options.stemUnits] Stem length in SVG units, over `stem`:
+ *   drawn at the nearest baked length (`atlasStemUnits`).
  * @param {number} [options.coreRadius=7.2] Solid core radius (units).
  * @param {number} [options.haloRadius=16] Halo radius (units).
  * @param {number} [options.haloOpacity=0.8] Halo opacity at the core.
@@ -268,6 +461,7 @@ function stemMarkup(id, color, top, bottom, { opacity, width }) {
 export function atlasGlowStemSvg({
   color,
   stem = 'full',
+  stemUnits: givenUnits,
   coreRadius = 7.2,
   haloRadius = 16,
   haloOpacity = 0.8,
@@ -276,7 +470,10 @@ export function atlasGlowStemSvg({
   stemWidth = 1.5,
   hollow = false,
 } = {}) {
-  const stemUnits = ATLAS_STEM_UNITS[stem] ?? ATLAS_STEM_UNITS.full;
+  const stemUnits =
+    givenUnits === undefined
+      ? (ATLAS_STEM_UNITS[stem] ?? ATLAS_STEM_UNITS.full)
+      : atlasStemUnits(givenUnits);
   const key =
     `glow-stem:${color}:${stemUnits}:${coreRadius}:${haloRadius}:` +
     `${haloOpacity}:${pip ? 1 : 0}:${stemOpacity}:${stemWidth}:${hollow ? 1 : 0}`;

@@ -38,7 +38,7 @@ function harness(t) {
   // The builds drawn now: one per five live sets (fills, lines, pins,
   // stems and dots).
   const sources = {
-    get size() { return fake.liveSets().length / 6; },
+    get size() { return fake.liveSets().length / 7; },
     get shown() { return fake.liveSets().every((set) => set.show); },
   };
   const listeners = {

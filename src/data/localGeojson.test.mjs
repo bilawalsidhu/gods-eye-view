@@ -31,10 +31,11 @@ import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { frustumPlanes, sphereOutside } from '../geo/frustum.js';
 
 /** The catalog's services, with the overlay host each test supplies. */
-const createLocalGeoJsonLayer = (options) =>
+const createLocalGeoJsonLayer = ({ services = null, ...options }) =>
   createLayer(options, {
     ...localGeoJsonServices,
     overlayHost: options.overlayHost ?? localGeoJsonServices.overlayHost,
+    ...(services || {}),
   });
 
 /**
@@ -48,6 +49,7 @@ async function createRealLocalLayerHarness({
   sampleHeight = () => null,
   features = null,
   layerOptions = null,
+  windowTarget = null,
 } = {}) {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
@@ -77,7 +79,7 @@ async function createRealLocalLayerHarness({
     text: async () =>
       (features ?? [defaultFeature]).map((f) => JSON.stringify(f)).join('\n'),
   });
-  globalThis.window = { dispatchEvent() {} };
+  globalThis.window = windowTarget ?? { dispatchEvent() {} };
   const overlayHost = {
     setVisible: (...args) => hostCalls.push(['visible', ...args]),
     setEntries: (...args) => hostCalls.push(['entries', ...args]),
@@ -517,7 +519,7 @@ test('a real enabled local layer has no native label graphics at runtime', async
   assert.ok(sets.length > 0, 'runtime guard requires populated sets');
   assert.deepEqual(
     sets.map((record) => record.kind).sort(),
-    ['icons', 'lines', 'lines', 'points', 'shapes', 'shapes'],
+    ['icons', 'lines', 'lines', 'lines', 'points', 'shapes', 'shapes'],
     'labels go through the overlay host, never a set of their own',
   );
   env.layer.destroy(env.viewer);
@@ -873,7 +875,7 @@ test('a post-processing failure rolls the sets back, and the retry does not doub
   assert.ok(Number.isFinite(retried.lastUpdate));
   assert.equal(
     fake.liveSets().length,
-    6,
+    7,
     'the retry must not leave two builds drawn',
   );
   cleanup();
@@ -1338,6 +1340,14 @@ test('disable cancels a pending ground-retry render', async (t) => {
 // governor never gets to sleep. Two gates close that: the scene CAPABILITY
 // (a scene that cannot sample heights must never arm) and a bounded budget of
 // consecutive arms (a sampleable scene with no sampleable surface).
+
+/** Draw `count` frames a 60 Hz frame apart on a fake clock. */
+function runFrames(env, clock, count) {
+  for (let i = 0; i < count; i++) {
+    clock.advance(1000 / 60);
+    env.preRender.raise();
+  }
+}
 
 /** Freeze performance.now so the 450 ms visibility gate is under test control. */
 function installFakeClock(t, startMs = 1_000_000) {
@@ -2002,13 +2012,15 @@ test('atlasTiers: the dot above 25 km, a metro stem, a flat badge below 2.5 km, 
     env.layer.destroy(env.viewer);
     env.cleanup();
   });
+  const clock = installFakeClock(t);
   // An oblique view (35 degrees below the horizon) at `heightM`, while the
-  // camera is still moving: no `moveEnd`, only the next frame.
+  // camera is still moving: no `moveEnd`, only the frames that follow, until
+  // the eased stem has arrived.
   const view = (heightM) => {
     const back = heightM / Math.tan((35 * Math.PI) / 180) / 111_320;
     env.fake.setEye(lon, lat - back, heightM);
     env.fake.lookAt(fromDegrees(lon, lat, 0));
-    env.preRender.raise();
+    runFrames(env, clock, 60);
     const [stem] = env.fake.set('stems').items.values();
     const [pin] = env.fake.set('pins').items.values();
     return { stem, pin };
@@ -2053,14 +2065,29 @@ async function atlasDatacenters(extraOptions = {}) {
       ...extraOptions,
     },
   });
+  const original = performance.now;
+  let nowMs = 2_000_000;
+  performance.now = () => nowMs;
+  const clock = {
+    advance(ms) {
+      nowMs += ms;
+    },
+  };
+  const cleanup = env.cleanup;
+  env.cleanup = () => {
+    performance.now = original;
+    cleanup();
+  };
+  // The view at `heightM`, settled: the frames that follow until the eased
+  // stem has arrived.
   const view = (heightM) => {
     const back = heightM / Math.tan((35 * Math.PI) / 180) / 111_320;
     env.fake.setEye(lon, lat - back, heightM);
     env.fake.lookAt(fromDegrees(lon, lat, 0));
     env.moveEnd.raise();
-    env.preRender.raise();
+    runFrames(env, clock, 60);
   };
-  return { env, features, view };
+  return { env, features, view, clock };
 }
 
 test('atlasTiers: overlapping datacenters stay stemless above 25 km', async (t) => {
@@ -2162,4 +2189,379 @@ test('atlasTiers: a jump from the globe dots straight to the metro line keeps da
   view(24_000);
   for (const stem of env.fake.set('stems').items.values())
     assert.equal(stem.show, false, stem.id);
+});
+
+/** A datacenter campus: one building footprint and one point site, on the Atlas tiers. */
+const ATLAS_CAMPUS = Object.freeze({ lon: -77.46, lat: 39.02 });
+const atlasCampusFeatures = () => [
+  {
+    type: 'Feature',
+    id: 'dc-hall',
+    properties: { name: 'Ashburn Hall' },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [ATLAS_CAMPUS.lon - 0.001, ATLAS_CAMPUS.lat - 0.001],
+          [ATLAS_CAMPUS.lon + 0.001, ATLAS_CAMPUS.lat - 0.001],
+          [ATLAS_CAMPUS.lon + 0.001, ATLAS_CAMPUS.lat + 0.001],
+          [ATLAS_CAMPUS.lon - 0.001, ATLAS_CAMPUS.lat + 0.001],
+          [ATLAS_CAMPUS.lon - 0.001, ATLAS_CAMPUS.lat - 0.001],
+        ],
+      ],
+    },
+  },
+  {
+    type: 'Feature',
+    id: 'dc-site',
+    properties: { name: 'Ashburn Site' },
+    geometry: {
+      type: 'Point',
+      coordinates: [ATLAS_CAMPUS.lon + 0.02, ATLAS_CAMPUS.lat],
+    },
+  },
+];
+
+/**
+ * The campus drawn by a real layer on a fake clock: `view(heightM)` moves
+ * the eye (35 degrees below the horizon) without drawing a frame, `frames(n)`
+ * draws n frames 1/60 s apart, `click(id)` clicks one of its items (or empty
+ * map with no id), and `requests` lists every frame the layer asked for.
+ */
+async function atlasCampus(t, { windowTarget = null, layerOptions = {} } = {}) {
+  const clock = installFakeClock(t);
+  const requests = [];
+  let onClick = null;
+  const env = await createRealLocalLayerHarness({
+    features: atlasCampusFeatures(),
+    windowTarget,
+    layerOptions: {
+      id: 'local-datacenters',
+      color: '#f2b84b',
+      markerStyle: 'badge',
+      badgeGlyph: 'datacenter',
+      stemStyle: 'gossamer',
+      atlasTiers: { metroStemPx: 30 },
+      inputFor: () => ({
+        onClick: (handler) => {
+          onClick = handler;
+          return () => {};
+        },
+        suspendCamera: () => () => {},
+      }),
+      services: {
+        governorRequestRender: (reason) => requests.push(reason),
+      },
+      ...layerOptions,
+    },
+  });
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    getContextStore().selectedEntityId = null;
+    env.cleanup();
+  });
+  const { lon, lat } = ATLAS_CAMPUS;
+  const view = (heightM) => {
+    const back = heightM / Math.tan((35 * Math.PI) / 180) / 111_320;
+    env.fake.setEye(lon, lat - back, heightM);
+    env.fake.lookAt(fromDegrees(lon, lat, 0));
+  };
+  const frames = (count) => runFrames(env, clock, count);
+  const item = (role, id) => env.fake.set(role).items.get(id);
+  /** A record's drawn stem length as a fraction of its eye distance. */
+  const stemRatio = (id) => {
+    const stem = item('stems', id);
+    if (!stem.show) return 0;
+    const [base, tip] = stem.positions;
+    const eye = env.fake.eyePosition();
+    return (
+      Math.hypot(tip.x - base.x, tip.y - base.y, tip.z - base.z) /
+      Math.hypot(eye.x - base.x, eye.y - base.y, eye.z - base.z)
+    );
+  };
+  const click = (id = null, role = 'pins') =>
+    onClick({
+      drawHit: id ? { set: env.fake.set(role).spec.id, id } : null,
+    });
+  return { env, clock, requests, view, frames, item, stemRatio, click };
+}
+
+test('atlasTiers: a stem grows out of the ground over time and asks for no frame once it has arrived', async (t) => {
+  const h = await atlasCampus(t);
+  // Switched on straight into the metro tier: nothing stands yet.
+  h.view(8_000);
+  h.frames(1);
+  const first = h.stemRatio('dc-hall');
+  const ratios = [first];
+  for (let i = 0; i < 40; i++) {
+    h.frames(1);
+    ratios.push(h.stemRatio('dc-hall'));
+  }
+  const full = ratios.at(-1);
+  assert.ok(full > 0, 'the stem arrives');
+  assert.ok(first < full * 0.3, `it starts near the ground: ${first / full}`);
+  for (let i = 1; i < ratios.length; i++) {
+    assert.ok(ratios[i] >= ratios[i - 1] - 1e-12, `frame ${i} never shrinks`);
+    assert.ok(
+      ratios[i] - ratios[i - 1] < full * 0.25,
+      `frame ${i} never jumps: ${(ratios[i] - ratios[i - 1]) / full}`,
+    );
+  }
+  // About a quarter of a second in, it is all but there.
+  assert.ok(ratios[15] > full * 0.9, `eased in 250 ms: ${ratios[15] / full}`);
+  assert.ok(
+    h.requests.some((reason) => reason.startsWith('local-stems:')),
+    'it asked for frames while it grew',
+  );
+  // Settled in a still view: no frame asked for, nothing written.
+  h.frames(30);
+  h.requests.length = 0;
+  const writes = () =>
+    h.env.fake.set('stems').writes + h.env.fake.set('pins').writes;
+  const settled = writes();
+  // Short of the 450 ms walk, which redraws nothing either.
+  h.frames(20);
+  assert.deepEqual(h.requests, [], 'a settled stem asks for nothing');
+  assert.equal(writes(), settled, 'and writes nothing');
+});
+
+test('atlasTiers: a stem sinks into the ground before the street badge takes over, in either direction', async (t) => {
+  const h = await atlasCampus(t);
+  h.view(8_000);
+  h.frames(60);
+  const full = h.stemRatio('dc-hall');
+  const dot = h.item('pins', 'dc-hall').image;
+  // A slow zoom in, a frame every 25 m, and back out.
+  const sweep = [];
+  for (let height = 8_000; height >= 1_200; height -= 25) sweep.push(height);
+  for (let height = 1_200; height <= 8_000; height += 25) sweep.push(height);
+  let previous = full;
+  let wasBadge = false;
+  let sawBadge = false;
+  for (const height of sweep) {
+    h.view(height);
+    h.frames(1);
+    const ratio = h.stemRatio('dc-hall');
+    const badge = h.item('pins', 'dc-hall').image !== dot;
+    assert.ok(
+      Math.abs(ratio - previous) < full * 0.12,
+      `no jump at ${height} m: ${previous / full} -> ${ratio / full}`,
+    );
+    if (badge !== wasBadge) {
+      assert.equal(previous, 0, `the badge changes on a flat stem (${height} m)`);
+      assert.equal(ratio, 0, `and leaves it flat that frame (${height} m)`);
+    }
+    if (badge) {
+      assert.equal(ratio, 0, 'a street badge has no stem');
+      sawBadge = true;
+    }
+    wasBadge = badge;
+    previous = ratio;
+  }
+  assert.equal(sawBadge, true, 'the sweep reached the street tier');
+  h.frames(60);
+  assert.ok(
+    Math.abs(h.stemRatio('dc-hall') - full) < full * 0.02,
+    'and the stem stands full again',
+  );
+});
+
+test('atlasTiers: a wheel jump from the metro tier to the street tier sinks the stem before the badge appears', async (t) => {
+  const h = await atlasCampus(t);
+  h.view(8_000);
+  h.frames(60);
+  const full = h.stemRatio('dc-site');
+  const dot = h.item('pins', 'dc-site').image;
+  // One frame later the eye is in the street tier.
+  h.view(1_500);
+  // The same stem length as a fraction of the eye distance stands for more
+  // pixels up close, so the drawn length in pixels is what must not jump:
+  // the layer sizes it from `metroStemPx`.
+  const seen = [];
+  for (let i = 0; i < 40; i++) {
+    h.frames(1);
+    seen.push({
+      stem: h.item('stems', 'dc-site').show,
+      badge: h.item('pins', 'dc-site').image !== dot,
+    });
+  }
+  assert.equal(seen[0].stem, true, 'the stem is still sinking after a frame');
+  assert.equal(seen[0].badge, false, 'so the badge waits');
+  const badgeAt = seen.findIndex((frame) => frame.badge);
+  assert.ok(badgeAt > 3, `the badge follows the stem down (frame ${badgeAt})`);
+  for (const frame of seen.slice(badgeAt))
+    assert.deepEqual(frame, { stem: false, badge: true });
+  assert.ok(full > 0);
+});
+
+test('a clicked datacenter draws selected: bracket badge, brighter footprint, outline, and LOD retention', async (t) => {
+  const h = await atlasCampus(t);
+  h.view(8_000);
+  h.frames(60);
+  const pinBefore = h.item('pins', 'dc-hall');
+  const fillBefore = h.item('fills', 'dc-hall');
+  assert.equal(h.env.fake.set('selection').items.size, 0);
+  assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), false);
+
+  h.click('dc-hall', 'fills');
+  assert.equal(
+    getContextStore().selectedEntityId,
+    'local-datacenters:dc-hall',
+    'the click still selects through the shared store',
+  );
+  assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), true);
+  // Drawn at once, before the next frame.
+  const pin = h.item('pins', 'dc-hall');
+  assert.notEqual(pin.image, pinBefore.image, 'the bracket badge');
+  assert.match(decodeURIComponent(pin.image.svg), /stroke="#fff1c2"/);
+  assert.equal(pin.imageLod, undefined);
+  assert.equal(pin.scale, 1.18);
+  assert.ok(pin.size[0] > pinBefore.size[0], 'room for the brackets');
+  assert.equal(pin.size[0], pin.size[1], 'flat: no baked stem');
+  const fill = h.item('fills', 'dc-hall');
+  assert.ok(fill.fill[3] > fillBefore.fill[3], 'a brighter footprint');
+  assert.ok(fill.fill[3] <= 0.55, 'still translucent');
+  const outlines = [...h.env.fake.set('selection').items.values()];
+  assert.equal(outlines.length, 1);
+  assert.equal(outlines[0].id, 'dc-hall', 'a click on it is a click on the hall');
+  assert.equal(outlines[0].mode, 'draped');
+  assert.equal(outlines[0].positions.length, 5);
+  assert.ok(outlines[0].widthPx >= 2);
+  assert.equal(outlines[0].style.color[3], 1);
+  // The other site is untouched.
+  assert.equal(h.item('pins', 'dc-site').scale, 1);
+  assert.ok(
+    h.requests.some((reason) => reason.startsWith('local-selection:')),
+    'the highlight asks for its frame',
+  );
+
+  // Through the tiers it stays the bracket badge, in the LOD set.
+  for (const height of [8_000, 1_500, 40_000, 400_000]) {
+    h.view(height);
+    h.env.moveEnd.raise();
+    h.frames(60);
+    const drawn = h.item('pins', 'dc-hall');
+    assert.equal(drawn.image, pin.image, `bracket badge at ${height} m`);
+    assert.equal(drawn.show, true, `shown at ${height} m`);
+    assert.equal(drawn.scale, 1.18);
+    assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), true);
+  }
+});
+
+test('a datacenter selection lets go on empty map, the card close, another entity and another datacenter', async (t) => {
+  const h = await atlasCampus(t);
+  h.view(8_000);
+  h.frames(60);
+  const plainPin = h.item('pins', 'dc-hall').image;
+  const plainFill = h.item('fills', 'dc-hall').fill[3];
+  const assertPlain = (why) => {
+    assert.equal(h.item('pins', 'dc-hall').image, plainPin, why);
+    assert.equal(h.item('pins', 'dc-hall').scale, 1, why);
+    assert.equal(h.item('fills', 'dc-hall').fill[3], plainFill, why);
+    assert.equal(h.env.fake.set('selection').items.size, 0, why);
+    assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), false);
+  };
+  const assertSelected = () => {
+    assert.notEqual(h.item('pins', 'dc-hall').image, plainPin);
+    assert.equal(h.env.fake.set('selection').items.size, 1);
+  };
+
+  // Empty map.
+  h.click('dc-hall');
+  assertSelected();
+  h.click(null);
+  assertPlain('a click on empty map');
+  assert.equal(getContextStore().selectedEntityId, null);
+
+  // The card's close (the bridge asks isSelected, then clearSelection).
+  h.click('dc-hall');
+  assertSelected();
+  h.env.layer.clearSelection('local-datacenters:dc-site');
+  assertSelected();
+  h.env.layer.clearSelection('local-datacenters:dc-hall');
+  assertPlain("the card's close");
+  assert.equal(getContextStore().selectedEntityId, null);
+  // The card names the feature by its Context record's key.
+  h.click('dc-hall');
+  assertSelected();
+  assert.equal(h.env.layer.isSelected('geojson:id:dc-site'), false);
+  assert.equal(h.env.layer.isSelected('geojson:id:dc-hall'), true);
+  h.env.layer.clearSelection('geojson:id:dc-hall');
+  assertPlain("the card's close, by the card's own id");
+  assert.equal(getContextStore().selectedEntityId, null);
+
+  // Another entity takes the shared selection: the next frame clears it.
+  h.click('dc-hall');
+  assertSelected();
+  getContextStore().selectedEntityId = 'some-other-layer:thing';
+  h.frames(1);
+  assertPlain('another entity selected');
+
+  // Another datacenter: the highlight moves, and the card asking about the
+  // old one while the store already holds the new one clears nothing.
+  h.click('dc-hall');
+  h.click('dc-site');
+  assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), false);
+  h.env.layer.clearSelection('local-datacenters:dc-hall');
+  assertPlain('the selection moved on');
+  assert.equal(h.env.layer.isSelected('local-datacenters:dc-site'), true);
+  assert.equal(h.item('pins', 'dc-site').scale, 1.18);
+  assert.equal(
+    h.env.fake.set('selection').items.size,
+    0,
+    'a point has no footprint to outline',
+  );
+  assert.equal(getContextStore().selectedEntityId, 'local-datacenters:dc-site');
+});
+
+test('a datacenter selected or cleared elsewhere is drawn on the selection event, without waiting for a frame', async (t) => {
+  const target = new EventTarget();
+  const h = await atlasCampus(t, { windowTarget: target });
+  h.view(8_000);
+  h.frames(60);
+  const plainPin = h.item('pins', 'dc-hall').image;
+  // Search selects the hall through the shared store.
+  const store = getContextStore();
+  const carrier = store.entities.get('local-datacenters:dc-hall').entity;
+  localGeoJsonServices.selectEntityContext(carrier);
+  assert.notEqual(h.item('pins', 'dc-hall').image, plainPin);
+  assert.equal(h.env.fake.set('selection').items.size, 1);
+  // A deliberate clear from anywhere.
+  localGeoJsonServices.clearSelectedEntityContextForLayer('local-datacenters');
+  assert.equal(h.item('pins', 'dc-hall').image, plainPin);
+  assert.equal(h.env.fake.set('selection').items.size, 0);
+  // A tracked aircraft announces itself before it replaces the selection.
+  localGeoJsonServices.selectEntityContext(carrier);
+  assert.equal(h.env.fake.set('selection').items.size, 1);
+  target.dispatchEvent(
+    new CustomEvent('gev:awareness-subject-selected', {
+      detail: { layerId: 'flights', id: 'abc123' },
+    }),
+  );
+  assert.equal(h.item('pins', 'dc-hall').image, plainPin);
+  assert.equal(h.env.fake.set('selection').items.size, 0);
+  // Switched off, it stops listening.
+  h.env.layer.disable(h.env.viewer);
+  store.selectedEntityId = null;
+});
+
+test('without badges the selected feature draws a larger ringed dot', async (t) => {
+  const h = await atlasCampus(t, {
+    layerOptions: { markerStyle: 'pin', atlasTiers: null },
+  });
+  h.view(8_000);
+  h.env.moveEnd.raise();
+  h.frames(2);
+  const before = h.env.fake.set('dots').items.get('dc-hall');
+  h.click('dc-hall', 'dots');
+  const dot = h.env.fake.set('dots').items.get('dc-hall');
+  assert.ok(dot.pixelSize > before.pixelSize);
+  assert.deepEqual([...dot.outlineColor], [1, 1, 1, 1]);
+  assert.equal(h.env.fake.set('selection').items.size, 1);
+  h.click(null);
+  assert.equal(
+    h.env.fake.set('dots').items.get('dc-hall').pixelSize,
+    before.pixelSize,
+  );
+  assert.equal(h.env.fake.set('selection').items.size, 0);
 });

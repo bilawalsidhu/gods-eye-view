@@ -7,7 +7,13 @@ import {
   createAlprMarkerSet,
 } from './markerState.js';
 import { hexRgbTriple, paintDirectionWedge, wedgeStyleFor } from './visuals.js';
-import { atlasBadgeStemSvg, atlasUpAxis } from '../../data/atlasMarkers.js';
+import {
+  ATLAS_STEM_STEPS,
+  ATLAS_STEM_STEP_UNITS,
+  atlasBadgeStemSvg,
+  atlasUpAxis,
+  createAtlasStemAnimator,
+} from '../../data/atlasMarkers.js';
 import { stemScreenAngle } from './overlay.js';
 import { fromDegrees } from '../../geo/index.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -246,4 +252,112 @@ test('a rolled, off-centre stem keeps its exact lean at the canvas handoff', () 
     wedgeStyleFor('255, 95, 135', true).edge,
     'rgba(255, 95, 135, 0.98)',
   );
+});
+
+test('atlas ALPR stems grow and sink one cached sprite at a time, the foot on its ground point', () => {
+  const { markers, set, item } = markerHarness({ atlas: ATLAS });
+  const sprites = alprAtlasSprites(ATLAS);
+  const stems = createAtlasStemAnimator();
+  const pitch = (-35 * Math.PI) / 180;
+  let ms = 0;
+  /** One frame at `height`, as the layer's frame hook draws it. */
+  const frame = (height) => {
+    ms += 1000 / 60;
+    stems.step(height, pitch, ms);
+    const redrawn = markers.setAtlasView(stems.units, stems.street);
+    markers.flush();
+    const drawn = item();
+    return {
+      redrawn,
+      stemPx: (drawn.size[1] - drawn.size[0]) / 2,
+      badge: drawn.image === sprites.badge.image,
+      drawn,
+    };
+  };
+  const full = (ALPR_ATLAS_WIDTH_PX * 96) / 48;
+  // Bilawal's sweep: 8 km range down through 4.4 km and 3.5 km to 1 km and
+  // back out to 6 km, as eye heights at 35 degrees, 15 m a frame.
+  const heights = [];
+  for (let h = 4_600; h >= 570; h -= 15) heights.push(h);
+  for (let h = 570; h <= 3_450; h += 15) heights.push(h);
+  for (let i = 0; i < 60; i++) frame(4_600);
+  let previous = frame(4_600);
+  assert.ok(previous.stemPx > full * 0.6, `standing at 8 km: ${previous.stemPx}`);
+  const images = new Set();
+  let sawBadge = false;
+  for (const height of heights) {
+    const now = frame(height);
+    assert.ok(
+      Math.abs(now.stemPx - previous.stemPx) <=
+        (ALPR_ATLAS_WIDTH_PX * ATLAS_STEM_STEP_UNITS) / 48 + 1e-9,
+      `one baked length at ${height} m: ${previous.stemPx} -> ${now.stemPx} px`,
+    );
+    if (now.badge !== previous.badge)
+      assert.equal(previous.stemPx, 0, `badge on a flat head (${height} m)`);
+    // Centred on the ground point at every length: the foot never moves.
+    assert.equal(now.drawn.anchor, 'center');
+    assert.equal(now.drawn.pos, previous.drawn.pos);
+    assert.equal(now.drawn.rotationMode, now.stemPx > 0 ? 'axis' : undefined);
+    if (!now.badge) images.add(now.drawn.image);
+    sawBadge ||= now.badge;
+    previous = now;
+  }
+  assert.equal(sawBadge, true, 'the sweep reached the street tier');
+  // A bounded ladder of cached sprites, however many frames drew them.
+  assert.ok(images.size <= ATLAS_STEM_STEPS + 1, `${images.size} sprites`);
+  assert.ok(images.size > 4, 'and several steps, not one pop');
+  // A still view redraws nothing.
+  for (let i = 0; i < 60; i++) frame(3_450);
+  const writes = set.writes;
+  for (let i = 0; i < 60; i++) assert.equal(frame(3_450).redrawn, false);
+  assert.equal(set.writes, writes);
+  assert.equal(stems.animating, false);
+});
+
+test('setAtlasView takes a stem length or a named variant, at the nearest baked length', () => {
+  const { markers, item } = markerHarness({ atlas: ATLAS });
+  const sprites = alprAtlasSprites(ATLAS);
+  assert.equal(markers.setAtlasView(96, false), true);
+  assert.equal(markers.setAtlasView('full', false), false, 'the same stem');
+  markers.flush();
+  assert.equal(item().image, sprites.heads.full.image);
+  // Between two baked lengths: the nearer one, so a sprite is never baked
+  // for an arbitrary length.
+  assert.equal(markers.setAtlasView(ATLAS_STEM_STEP_UNITS * 3 + 1, false), true);
+  markers.flush();
+  assert.equal(item().image, sprites.head(ATLAS_STEM_STEP_UNITS * 3).image);
+  assert.equal(
+    markers.setAtlasView(ATLAS_STEM_STEP_UNITS * 3 - 1, false),
+    false,
+    'the same baked length redraws nothing',
+  );
+  assert.equal(markers.setAtlasView(0, false), true);
+  markers.flush();
+  assert.equal(item().image, sprites.heads.none.image);
+  assert.equal(item().rotationMode, undefined);
+});
+
+test('the first camera into an empty marker set announces it, so stems start from the ground', () => {
+  let populated = 0;
+  const markers = createAlprMarkerSet({
+    atlas: ATLAS,
+    onPopulate: () => populated++,
+  });
+  const drawPort = fakeDrawPort();
+  markers.attach(drawPort.icons({ id: 'alpr:atlas:populate' }), {
+    gpuLod: true,
+  });
+  markers.add('alpr:1');
+  assert.equal(populated, 1);
+  markers.add('alpr:2');
+  assert.equal(populated, 1, 'only the first of a set');
+  markers.remove(['alpr:1']);
+  markers.add('alpr:3');
+  assert.equal(populated, 1, 'cameras were still drawn');
+  markers.remove(['alpr:2', 'alpr:3']);
+  markers.add('alpr:4');
+  assert.equal(populated, 2, 'a new set after an empty one');
+  markers.clear();
+  markers.add('alpr:5');
+  assert.equal(populated, 3);
 });

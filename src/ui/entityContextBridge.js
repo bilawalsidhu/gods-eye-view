@@ -85,6 +85,8 @@ const CARD_HELD_SELECTIONS = new Set([
   'alpr-cameras',
   'fire-perimeters',
   'local-firms',
+  'local-datacenters',
+  'local-dams',
   'weather-cyclones',
 ]);
 

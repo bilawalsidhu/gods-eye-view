@@ -49,7 +49,9 @@ import {
   atlasBadgeStemSvg,
   atlasGlowStemSvg,
   atlasSpriteSize,
+  atlasStemUnits,
   atlasUpAxis,
+  ATLAS_STEM_UNITS,
 } from '../../data/atlasMarkers.js';
 
 export const alprMarkers = createEntityStore();
@@ -122,8 +124,9 @@ function atlasSizeOf(sprite, widthPx) {
 }
 
 /**
- * The atlas sprites an ALPR presentation draws: a rimless glow head on each
- * stem variant (`heads`, metro tier), the camera badge in the layer's accent
+ * The atlas sprites an ALPR presentation draws: a rimless glow head on a stem
+ * of each baked length (`head(units)`, built when a view first draws it;
+ * `heads` names four of them), the camera badge in the layer's accent
  * (street tier) and the selected badge (focus brackets in `selectedAccent`),
  * both flat on the ground point so they sit on the apex of the camera's view
  * wedge, the flat city-coverage dot, and the accents as canvas `'r, g, b'`
@@ -134,7 +137,16 @@ function atlasSizeOf(sprite, widthPx) {
 export function alprAtlasSprites(atlas) {
   const accent = atlas.accent ?? '#52d4ff';
   const selectedAccent = atlas.selectedAccent ?? '#ff6474';
-  const head = (stem) => atlasGlowStemSvg({ color: accent, stem, pip: true });
+  /** The glow head on each baked stem length, by its SVG units. */
+  const byUnits = new Map();
+  const head = (units) => {
+    let sprite = byUnits.get(units);
+    if (!sprite) {
+      sprite = atlasGlowStemSvg({ color: accent, stemUnits: units, pip: true });
+      byUnits.set(units, sprite);
+    }
+    return sprite;
+  };
   // The camera glyph every camera layer draws, told apart by this accent.
   const badge = (brackets) =>
     atlasBadgeStemSvg({
@@ -145,15 +157,24 @@ export function alprAtlasSprites(atlas) {
       stemUnits: 0,
     });
   return Object.freeze({
+    head,
     heads: Object.freeze({
-      none: head('none'),
-      rise: head('rise'),
-      short: head('short'),
-      full: head('full'),
+      get none() {
+        return head(ATLAS_STEM_UNITS.none);
+      },
+      get rise() {
+        return head(ATLAS_STEM_UNITS.rise);
+      },
+      get short() {
+        return head(ATLAS_STEM_UNITS.short);
+      },
+      get full() {
+        return head(ATLAS_STEM_UNITS.full);
+      },
     }),
     badge: badge(false),
     selected: badge(true),
-    cityDot: head('none'),
+    cityDot: head(0),
     accent,
     selectedAccent,
     accentRgb: hexRgbTriple(accent),
@@ -246,17 +267,18 @@ function upAxisOf(marker) {
 /**
  * The atlas sprite a marker draws in a view: the flat selected badge when
  * selected, at any height; the flat camera badge in the street tier; else
- * the glow head on the view's stem variant (flat above the metro tier and
- * straight down). Only the glow head ever stands on a stem.
+ * the glow head on the view's stem (flat above the metro tier, straight
+ * down and on the approach to the street tier). Only the glow head ever
+ * stands on a stem.
  * @param {object} sprites From `alprAtlasSprites`.
- * @param {{variant: string, street: boolean}} view The view's tier.
+ * @param {{units: number, street: boolean}} view The view's stem and tier.
  * @param {boolean} selected Whether the marker is selected.
  * @returns {import('../../data/atlasMarkers.js').AtlasSprite} The sprite.
  */
 export function alprAtlasSpriteFor(sprites, view, selected) {
   if (selected) return sprites.selected;
   if (view.street) return sprites.badge;
-  return sprites.heads[view.variant] ?? sprites.heads.none;
+  return sprites.head(view.units);
 }
 
 /**
@@ -332,15 +354,17 @@ function itemKey(item) {
 /**
  * The layer's markers, drawn as one icon set: carriers by camera id, and
  * the writes to the set, batched until `flush`.
- * @param {{atlas?: object|null}} [options] `atlas`: draw atlas sprites
- *   (`accent`, `selectedAccent`) instead of the badge artwork, where the GPU
- *   icons have their extras (`gpuLod`, WebGL 2).
+ * @param {{atlas?: object|null, onPopulate?: (() => void)|null}} [options]
+ *   `atlas`: draw atlas sprites (`accent`, `selectedAccent`) instead of the
+ *   badge artwork, where the GPU icons have their extras (`gpuLod`, WebGL 2).
+ *   `onPopulate`: called as the first marker joins an empty set, before it is
+ *   drawn, so the layer can start its stems from the ground.
  * @returns {object}
  */
-export function createAlprMarkerSet({ atlas = null } = {}) {
+export function createAlprMarkerSet({ atlas = null, onPopulate = null } = {}) {
   const sprites = atlas ? alprAtlasSprites(atlas) : null;
-  /** The view's Atlas tier: its stem variant and whether it is street level. */
-  const view = { variant: 'none', street: false };
+  /** The view's stem (a baked length, SVG units) and whether it is street level. */
+  const view = { units: 0, street: false };
   const carriers = new Map();
   /** The key of each icon last sent to the set, by id. */
   const sent = new Map();
@@ -405,17 +429,23 @@ export function createAlprMarkerSet({ atlas = null } = {}) {
       return gpuLod && sprites ? sprites.cityDot.image : null;
     },
     /**
-     * Set the view's Atlas tier: its stem variant (`atlasStemVariant`) and
-     * whether it is street level (`atlasStreetTier`). Every marker redraws at
-     * the next `flush` on a change; an unchanged tier changes nothing.
-     * @param {string} variant The stem variant.
+     * Set the view's stem and tier: the stem every glow head stands on, as
+     * the layer's stem animation eases it (`createAtlasStemAnimator`), and
+     * whether street badges draw. Every marker redraws at the next `flush` on
+     * a change; an unchanged stem and tier change nothing.
+     * @param {number|string} stem Stem length in SVG units (drawn at the
+     *   nearest baked length), or a named variant (`ATLAS_STEM_UNITS`).
      * @param {boolean} street Whether the view is in the street tier.
      * @returns {boolean} Whether anything changed.
      */
-    setAtlasView(variant, street) {
+    setAtlasView(stem, street) {
       if (!sprites || !gpuLod) return false;
-      if (view.variant === variant && view.street === street) return false;
-      view.variant = variant;
+      const units =
+        typeof stem === 'number'
+          ? atlasStemUnits(stem)
+          : (ATLAS_STEM_UNITS[stem] ?? 0);
+      if (view.units === units && view.street === street) return false;
+      view.units = units;
       view.street = street;
       for (const carrier of carriers.values()) dirty.add(carrier);
       return true;
@@ -431,6 +461,7 @@ export function createAlprMarkerSet({ atlas = null } = {}) {
     },
     /** A new marker for `id`, drawn at the next `flush`. */
     add(id) {
+      if (carriers.size === 0) onPopulate?.();
       const carrier = { id, show: true };
       carriers.set(id, carrier);
       dirty.add(carrier);

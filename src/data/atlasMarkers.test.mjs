@@ -2,16 +2,24 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ATLAS_BADGE_STEM_UNITS,
+  ATLAS_STEM_CURVE,
   ATLAS_STEM_LIMITS,
+  ATLAS_STEM_STEPS,
+  ATLAS_STEM_STEP_UNITS,
+  ATLAS_STEM_UNITS,
   ATLAS_TIERS,
   atlasBadgeStemSvg,
   atlasGlowStemSvg,
   atlasPosePitch,
   atlasSpriteSize,
+  atlasStemFactor,
+  atlasStemUnits,
   atlasStemVariant,
   atlasStreetTier,
   atlasUpAxis,
+  createAtlasStemAnimator,
 } from './atlasMarkers.js';
+import { MAX_ICON_SLOTS } from './iconAtlas.js';
 import { svgRasterPx } from '../render/cesium/gpuIcons.js';
 
 const deg = (d) => (d * Math.PI) / 180;
@@ -120,4 +128,227 @@ test('badge stem sprites carry the rim, a glyph and optional focus brackets', ()
   assert.ok(!active.image.svg.includes('<linearGradient'));
   const px = svgRasterPx(dataUrl(badge.image.svg));
   assert.ok(px > 0 && px <= 256);
+});
+
+test('atlasStemFactor is a continuous bell: 0 above the metro tier, 1 through it, 0 before the street tier', () => {
+  const oblique = deg(-35);
+  assert.equal(atlasStemFactor(40_000, oblique), 0);
+  assert.equal(atlasStemFactor(ATLAS_TIERS.metroM, oblique), 0);
+  assert.equal(atlasStemFactor(ATLAS_STEM_CURVE.fullBelowM, oblique), 1);
+  assert.equal(atlasStemFactor(8_000, oblique), 1);
+  // On the ground at every height the street badge can be drawn at: the
+  // tier takes over below 0.88 x streetM and lets go above 1.12 x streetM.
+  const release = ATLAS_TIERS.streetM * 1.12;
+  assert.equal(atlasStemFactor(release, oblique), 0);
+  assert.equal(atlasStemFactor(ATLAS_TIERS.streetM, oblique), 0);
+  assert.equal(atlasStemFactor(1_000, oblique), 0);
+  assert.equal(atlasStreetTier(release, true), false);
+  assert.equal(atlasStreetTier(release - 1, true), true);
+  // Partly collapsed in between, and rising in between above.
+  const collapsing = atlasStemFactor(4_000, oblique);
+  assert.ok(collapsing > 0 && collapsing < 1, `${collapsing}`);
+  const rising = atlasStemFactor(18_000, oblique);
+  assert.ok(rising > 0 && rising < 1, `${rising}`);
+  // Not a view: no stem. No pitch: judged by height alone.
+  assert.equal(atlasStemFactor(Number.NaN, oblique), 0);
+  assert.equal(atlasStemFactor(8_000, Number.NaN), 1);
+  // A layer with no street badge keeps its stems to the ground.
+  assert.equal(atlasStemFactor(1_000, oblique, { collapse: false }), 1);
+  // Its own street ceiling moves the collapse with it.
+  assert.equal(atlasStemFactor(4_400, oblique, { streetM: 4_000 }), 0);
+  assert.ok(atlasStemFactor(8_000, oblique, { streetM: 4_000 }) > 0.5);
+});
+
+test('atlasStemFactor never jumps: no cliff in height or in pitch', () => {
+  // A metre of height, anywhere from the globe to the street, moves the
+  // stem by well under a thousandth of its length.
+  let previous = atlasStemFactor(30_000, deg(-35));
+  let steepest = 0;
+  for (let height = 30_000; height >= 0; height -= 1) {
+    const factor = atlasStemFactor(height, deg(-35));
+    steepest = Math.max(steepest, Math.abs(factor - previous));
+    previous = factor;
+  }
+  assert.ok(steepest < 0.001, `steepest step per metre: ${steepest}`);
+  // The old cliff: full at 2,501 m, nothing at 2,499 m.
+  assert.equal(
+    atlasStemFactor(ATLAS_TIERS.streetM + 1, deg(-35)),
+    atlasStemFactor(ATLAS_TIERS.streetM - 1, deg(-35)),
+  );
+  // Tilting toward straight down attenuates smoothly to nothing.
+  previous = atlasStemFactor(8_000, deg(-30));
+  assert.equal(previous, 1);
+  steepest = 0;
+  for (let tenth = 300; tenth <= 900; tenth += 1) {
+    const factor = atlasStemFactor(8_000, deg(-tenth / 10));
+    assert.ok(factor <= previous, `monotonic at ${tenth / 10} deg`);
+    steepest = Math.max(steepest, previous - factor);
+    previous = factor;
+  }
+  assert.equal(previous, 0, 'no stem straight down');
+  assert.ok(steepest < 0.01, `steepest step per 0.1 deg: ${steepest}`);
+});
+
+test('baked stem lengths are a short ladder that fits the shared icon atlas', () => {
+  assert.equal(ATLAS_STEM_STEPS * ATLAS_STEM_STEP_UNITS, ATLAS_STEM_UNITS.full);
+  assert.equal(atlasStemUnits(0, true), 0);
+  assert.equal(atlasStemUnits(1, true), ATLAS_STEM_UNITS.full);
+  assert.equal(atlasStemUnits(2, true), ATLAS_STEM_UNITS.full);
+  assert.equal(atlasStemUnits(-1, true), 0);
+  assert.equal(atlasStemUnits(Number.NaN), 0);
+  const lengths = new Set();
+  for (let i = 0; i <= 1000; i++) lengths.add(atlasStemUnits(i / 1000, true));
+  assert.equal(lengths.size, ATLAS_STEM_STEPS + 1);
+  // The named variants are on the ladder, so they share its sprites.
+  for (const units of Object.values(ATLAS_STEM_UNITS))
+    assert.ok(lengths.has(units), `${units}`);
+  // A sprite is cached per length: asking by units or by name is one image.
+  assert.equal(
+    atlasGlowStemSvg({ color: '#5cc8ff', stemUnits: 97 }),
+    atlasGlowStemSvg({ color: '#5cc8ff', stem: 'full' }),
+  );
+  assert.equal(
+    atlasGlowStemSvg({ color: '#5cc8ff', stemUnits: 3 }),
+    atlasGlowStemSvg({ color: '#5cc8ff', stem: 'none' }),
+  );
+  // Five accents (three camera kinds, plate readers, installations) drawing
+  // every length leave most of the shared atlas to every other layer.
+  assert.ok(5 * (ATLAS_STEM_STEPS + 1) <= MAX_ICON_SLOTS * 0.4);
+  // The foot stays on the sprite's centre at every length, so a stem that
+  // grows or sinks never moves its ground point.
+  for (const units of lengths) {
+    const sprite = atlasGlowStemSvg({ color: '#5cc8ff', stemUnits: units });
+    assert.equal(sprite.stemUnits, units);
+    assert.equal(sprite.heightUnits, units ? 2 * (24 + units) : 48);
+    const px = svgRasterPx(dataUrl(sprite.image.svg));
+    assert.ok(px > 0 && px <= 256, `raster ${px}`);
+  }
+});
+
+/** Step an animator through `frames` 60 Hz frames of one view. */
+function run(animator, height, pitch, frames, clock) {
+  const seen = [];
+  for (let i = 0; i < frames; i++) {
+    clock.ms += 1000 / 60;
+    const changed = animator.step(height, pitch, clock.ms);
+    seen.push({
+      changed,
+      factor: animator.factor,
+      units: animator.units,
+      street: animator.street,
+      animating: animator.animating,
+    });
+  }
+  return seen;
+}
+
+test('the stem animator eases a stem out of the ground in about a quarter second, then idles', () => {
+  const animator = createAtlasStemAnimator();
+  const clock = { ms: 10_000 };
+  assert.equal(animator.units, 0);
+  assert.equal(animator.animating, false);
+  const grow = run(animator, 8_000, deg(-35), 60, clock);
+  assert.ok(grow[0].factor > 0 && grow[0].factor < 0.3, `${grow[0].factor}`);
+  assert.equal(grow[0].animating, true);
+  for (let i = 1; i < grow.length; i++) {
+    assert.ok(grow[i].factor >= grow[i - 1].factor, 'only ever growing');
+    assert.ok(grow[i].factor - grow[i - 1].factor < 0.2, 'never a jump');
+    assert.ok(
+      grow[i].units - grow[i - 1].units <= 2 * ATLAS_STEM_STEP_UNITS,
+      'at most two baked lengths a frame',
+    );
+  }
+  // 95 % there after 250 ms, exactly there and idle well inside a second.
+  assert.ok(grow[14].factor > 0.94, `at 250 ms: ${grow[14].factor}`);
+  const settledAt = grow.findIndex((frame) => !frame.animating);
+  assert.ok(settledAt > 12 && settledAt < 40, `settled at frame ${settledAt}`);
+  assert.equal(grow[settledAt].factor, 1);
+  assert.equal(grow[settledAt].units, ATLAS_STEM_UNITS.full);
+  // Once it has arrived a still view changes nothing and asks for nothing.
+  for (const frame of run(animator, 8_000, deg(-35), 120, clock)) {
+    assert.equal(frame.changed, false);
+    assert.equal(frame.animating, false);
+  }
+  // `step` says when the drawn length changed, and only then.
+  let changes = 0;
+  let last = 0;
+  for (const frame of grow) {
+    assert.equal(frame.changed, frame.units !== last);
+    if (frame.changed) changes++;
+    last = frame.units;
+  }
+  assert.ok(changes <= ATLAS_STEM_STEPS, `${changes} redraws to grow`);
+});
+
+test('the stem animator sinks a stem before the street tier engages, however the view gets there', () => {
+  const animator = createAtlasStemAnimator();
+  const clock = { ms: 0 };
+  run(animator, 8_000, deg(-35), 60, clock);
+  // A wheel detent straight into the street tier: the stem is still up, so
+  // street badges wait.
+  const sink = run(animator, 1_500, deg(-35), 60, clock);
+  assert.equal(sink[0].street, false);
+  assert.ok(sink[0].units > 0);
+  assert.equal(sink[0].animating, true);
+  const streetAt = sink.findIndex((frame) => frame.street);
+  assert.ok(streetAt > 3, `street after the stem sank (frame ${streetAt})`);
+  for (let i = 1; i < sink.length; i++)
+    assert.ok(sink[i].factor <= sink[i - 1].factor, 'only ever sinking');
+  for (const frame of sink)
+    assert.equal(frame.street && frame.units > 0, false, 'never both');
+  assert.equal(sink.at(-1).animating, false);
+  assert.equal(sink.at(-1).factor, 0);
+  // Leaving the street tier lets go at once and the stem grows back.
+  const rise = run(animator, 8_000, deg(-35), 60, clock);
+  assert.equal(rise[0].street, false);
+  assert.equal(rise.at(-1).units, ATLAS_STEM_UNITS.full);
+  // A long pause, then a jump: still eased, never snapped.
+  clock.ms += 60_000;
+  const after = run(animator, 40_000, deg(-35), 3, clock);
+  assert.ok(after[0].factor > 0.4, `eased after a pause: ${after[0].factor}`);
+  // Two steps in the same instant ease once.
+  const once = animator.factor;
+  animator.step(40_000, deg(-35), clock.ms);
+  assert.equal(animator.factor, once);
+});
+
+test('the stem animator follows a slow zoom with no cliff and resets to the ground', () => {
+  const animator = createAtlasStemAnimator();
+  const clock = { ms: 0 };
+  let previous = 0;
+  let sawFull = false;
+  let sawStreet = false;
+  // 30 km down to 1 km and back, 20 m a frame.
+  const heights = [];
+  for (let h = 30_000; h >= 1_000; h -= 20) heights.push(h);
+  for (let h = 1_000; h <= 30_000; h += 20) heights.push(h);
+  for (const height of heights) {
+    clock.ms += 1000 / 60;
+    animator.step(height, deg(-35), clock.ms);
+    assert.ok(
+      Math.abs(animator.units - previous) <= ATLAS_STEM_STEP_UNITS,
+      `one baked length at a time at ${height} m`,
+    );
+    if (animator.street) assert.equal(animator.units, 0);
+    sawFull ||= animator.units === ATLAS_STEM_UNITS.full;
+    sawStreet ||= animator.street;
+    previous = animator.units;
+  }
+  assert.ok(sawFull && sawStreet);
+  // Options: no stems at all; no street tier, so stems reach the ground.
+  const flat = createAtlasStemAnimator({ stems: false });
+  run(flat, 8_000, deg(-35), 60, clock);
+  assert.equal(flat.units, 0);
+  assert.equal(flat.animating, false);
+  const noBadges = createAtlasStemAnimator({ streetBadges: false });
+  run(noBadges, 1_000, deg(-35), 60, clock);
+  assert.equal(noBadges.units, ATLAS_STEM_UNITS.full);
+  assert.equal(noBadges.street, false);
+  // Reset: back in the ground, to grow again.
+  noBadges.reset();
+  assert.equal(noBadges.units, 0);
+  assert.equal(noBadges.factor, 0);
+  assert.equal(noBadges.animating, false);
+  const again = run(noBadges, 1_000, deg(-35), 2, clock);
+  assert.ok(again[0].factor < 0.3);
 });

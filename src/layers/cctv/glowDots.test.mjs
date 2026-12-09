@@ -14,7 +14,7 @@ import {
   IDLE_CAMERA_ICON,
   resolveGlowAltitudeBand,
 } from './policy.js';
-import { ATLAS_ACTIVE_HEX } from './atlasStyles.js';
+import { ATLAS_ACTIVE_HEX, createCctvAtlasStyles } from './atlasStyles.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
@@ -685,6 +685,15 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
   const shown = () =>
     [...iconSet.items.values()].filter((item) => item.show !== false);
+  // The stems ease over time: a settled view is the passes of a second of
+  // frames on a fake clock.
+  const clock = installStemClock(t);
+  const settle = () => {
+    for (let i = 0; i < 60; i++) {
+      clock.advance(1000 / 60);
+      h.layer.refreshHorizonCulling();
+    }
+  };
 
   // Globe band: the plain rimless glow dot, centred, with no stem.
   const globe = shown();
@@ -701,8 +710,8 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   h.layer.refreshHorizonCulling();
   for (const item of shown())
     if (item.id !== 'cam-v1') assert.equal(item.rotationMode, undefined);
-  h.setPose({ height: 12_000 });
-  h.layer.refreshHorizonCulling();
+  h.setPose({ height: 9_000 });
+  settle();
   const metro = shown();
   assert.equal(metro.length, 3);
   for (const item of metro.filter((item) => item.id !== 'cam-v1')) {
@@ -736,7 +745,7 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
 
   // Straight down, the metro heads drop their stems and their rotation.
   h.setPose({ pitch: -Math.PI / 2 });
-  h.layer.refreshHorizonCulling();
+  settle();
   for (const item of shown()) assert.equal(item.rotationMode, undefined);
 
   // Street level: dark circular badges with the feed's rim colour and a
@@ -745,6 +754,10 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   // settle.
   h.setPose({ height: 1_500, pitch: (-30 * Math.PI) / 180 });
   assert.equal(h.raiseCamera('changed'), 1);
+  for (let i = 0; i < 60; i++) {
+    clock.advance(1000 / 60);
+    h.raiseCamera('changed');
+  }
   const streetWrites = iconSet.writes;
   // More movement inside the tier is read and left alone.
   h.setPose({ height: 1_450 });
@@ -779,7 +792,7 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   assert.ok(shown()[0].image.svg.includes('<rect'));
   // Well above it, street cameras return to stemmed glow heads.
   h.setPose({ height: 8_000 });
-  h.layer.refreshHorizonCulling();
+  settle();
   // A glow head keeps the default fixture bracket; the active badge its own.
   const metroTags = h.layer.getDetectableObjects({ maxCount: 8 });
   assert.equal(
@@ -794,6 +807,96 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
     assert.ok(!item.image.svg.includes('<rect'));
     assert.equal(item.rotationMode, 'axis');
   }
+});
+
+/** Freeze `performance.now`, the clock the Atlas stems ease by. */
+function installStemClock(t, startMs = 3_000_000) {
+  const original = performance.now;
+  let nowMs = startMs;
+  performance.now = () => nowMs;
+  t.after(() => {
+    performance.now = original;
+  });
+  return {
+    advance(ms) {
+      nowMs += ms;
+    },
+  };
+}
+
+test('atlas CCTV stems grow, and sink before the street badge, one baked step at a time', (t) => {
+  const clock = installStemClock(t);
+  const requests = [];
+  const styles = createCctvAtlasStyles(
+    { markerMode: 'glow', atlas: { stems: true, streetBadges: true } },
+    () => 'still',
+  );
+  const record = { camera: { id: 'cam', lon: -97.74, lat: 30.27 } };
+  const pitch = (-35 * Math.PI) / 180;
+  /** One frame at `height`: the pass the layer runs when the tier changed. */
+  const frame = (height) => {
+    clock.advance(1000 / 60);
+    const pose = { height, pitch };
+    const changed = styles.tierChanged(pose);
+    if (changed) styles.beginPass(pose);
+    if (styles.animating) requests.push(height);
+    const fields = styles.streetFields(record, 'still', false);
+    return {
+      changed,
+      stemPx: (fields.size[1] - fields.size[0]) / 2,
+      badge: fields.image.svg.includes('<rect'),
+      turned: fields.rotationMode === 'axis',
+    };
+  };
+  // Switched on in the metro tier: the stem grows from the ground.
+  styles.resetStems();
+  const grown = [];
+  for (let i = 0; i < 40; i++) grown.push(frame(8_000));
+  const full = grown.at(-1).stemPx;
+  assert.ok(full > 40, `a full stem: ${full} px`);
+  assert.ok(grown[0].stemPx < full * 0.3);
+  for (let i = 1; i < grown.length; i++) {
+    const step = grown[i].stemPx - grown[i - 1].stemPx;
+    assert.ok(step >= 0 && step <= full * 0.25, `frame ${i}: +${step} px`);
+    assert.equal(grown[i].turned, grown[i].stemPx > 0);
+  }
+  // Settled: no pass, no frame asked for.
+  requests.length = 0;
+  for (let i = 0; i < 30; i++) assert.equal(frame(8_000).changed, false);
+  assert.deepEqual(requests, []);
+  // A slow zoom to the street and back: no cliff, and the badge only ever
+  // replaces a head already on the ground.
+  const heights = [];
+  for (let height = 8_000; height >= 1_200; height -= 25) heights.push(height);
+  for (let height = 1_200; height <= 8_000; height += 25) heights.push(height);
+  let previous = grown.at(-1);
+  let sawBadge = false;
+  for (const height of heights) {
+    const now = frame(height);
+    assert.ok(
+      Math.abs(now.stemPx - previous.stemPx) <= full * 0.1,
+      `no jump at ${height} m: ${previous.stemPx} -> ${now.stemPx} px`,
+    );
+    if (now.badge !== previous.badge)
+      assert.equal(previous.stemPx, 0, `badge on a flat stem (${height} m)`);
+    if (now.badge) {
+      assert.equal(now.stemPx, 0);
+      assert.equal(now.turned, false, 'a glyph is never turned');
+      sawBadge = true;
+    }
+    previous = now;
+  }
+  assert.equal(sawBadge, true);
+  // A wheel jump into the street tier sinks the stem before the badge.
+  for (let i = 0; i < 40; i++) frame(8_000);
+  const jump = [];
+  for (let i = 0; i < 40; i++) jump.push(frame(1_500));
+  assert.equal(jump[0].badge, false, 'the badge waits for the stem');
+  assert.ok(jump[0].stemPx > 0);
+  const badgeAt = jump.findIndex((f) => f.badge);
+  assert.ok(badgeAt > 3, `the badge follows the stem down (frame ${badgeAt})`);
+  for (let i = 1; i <= badgeAt; i++)
+    assert.ok(jump[i].stemPx <= jump[i - 1].stemPx, 'only ever sinking');
 });
 
 test('atlas glow mode stays off where icons cannot turn along an axis (WebGL 1)', async (t) => {

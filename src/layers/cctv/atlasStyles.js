@@ -9,8 +9,11 @@
  * - Above the 25 km metro tier (the globe, continental and outer metro
  *   bands) the plain rimless glow dot.
  * - In the metro tier the glow head stands on a fine gradient stem that grows
- *   as the view descends (`data/atlasMarkers.js`), centred on its ground point
- *   and turned along the local vertical so it leans with perspective.
+ *   as the view descends and sinks back into the ground on the approach to
+ *   the street tier, eased over time so it never pops
+ *   (`createAtlasStemAnimator`, `data/atlasMarkers.js`), centred on its
+ *   ground point and turned along the local vertical so it leans with
+ *   perspective.
  * - Below `streetBadgeMaxM` (the 2.5 km street tier) a dark circular badge with
  *   a rim in its feed colour and a white camera glyph, flat on the ground
  *   point its card, hover card and label anchor to. The active camera draws
@@ -25,9 +28,8 @@ import {
   atlasGlowStemSvg,
   atlasPosePitch,
   atlasSpriteSize,
-  atlasStemVariant,
-  atlasStreetTier,
   atlasUpAxis,
+  createAtlasStemAnimator,
   ATLAS_TIERS,
 } from '../../data/atlasMarkers.js';
 import {
@@ -101,11 +103,11 @@ function sizeOf(sprite, widthPx) {
   return size;
 }
 
-/** The stemmed glow sprite of a feed kind at a stem length. */
-function glowSprite(kind, stem) {
+/** The stemmed glow sprite of a feed kind at a baked stem length (units). */
+function glowSprite(kind, stemUnits) {
   return atlasGlowStemSvg({
     color: KIND_HEX[kind] ?? CCTV_UNKNOWN_HEX,
-    stem,
+    stemUnits,
     pip: kind === 'video',
     // Unverified feeds dim (slate, a quieter halo) but keep the glowing head.
     ...(kind === 'unknown' ? { haloOpacity: 0.3 } : {}),
@@ -138,13 +140,16 @@ function badgeSprite(kind, active) {
  * @param {(camera: object) => string} [kindOf] A camera's feed kind
  *   (`'video'`, `'still'` or `'unknown'`), for the active camera's rim.
  * @param {boolean} [canDraw] Whether the icon set draws axis rotation.
+ * @param {() => number} [now] The clock the stems ease by (ms).
  * @returns {object|null} The styler: `beginPass(pose)`, `tierChanged(pose)`,
- *   `badgeHalfPx(active)`, `bucketFields`, `streetFields` and `activeFields`.
+ *   `animating`, `resetStems()`, `badgeHalfPx(active)`, `bucketFields`,
+ *   `streetFields` and `activeFields`.
  */
 export function createCctvAtlasStyles(
   presentation,
   kindOf = () => 'video',
   canDraw = true,
+  now = () => performance.now(),
 ) {
   const options = presentation?.atlas;
   if (!canDraw || !options || presentation?.markerMode !== 'glow') return null;
@@ -154,7 +159,14 @@ export function createCctvAtlasStyles(
     ? options.streetBadgeMaxM
     : ATLAS_STREET_BADGE_MAX_M;
 
-  let variant = null;
+  /** The stem eased toward the view's, and the street tier it gates. */
+  const animator = createAtlasStemAnimator({
+    stems,
+    streetBadges,
+    streetM: badgeMaxM,
+  });
+  /** What the last pass drew: its baked stem length (units) and badges. */
+  let variant = 0;
   let badges = false;
   /** Plain decorations of the band 0 and 1 styles, by style object. */
   const plain = new WeakMap();
@@ -171,7 +183,7 @@ export function createCctvAtlasStyles(
 
   /**
    * The fields `record` last cached, when they were built for the same shape,
-   * source style, feed kind and stem variant: compared field by field, so a
+   * source style, feed kind and stem length: compared field by field, so a
    * steady pass allocates nothing.
    */
   function cachedFields(record, shape, source, kind) {
@@ -183,7 +195,7 @@ export function createCctvAtlasStyles(
       : null;
   }
 
-  /** Cache `fields` on `record` under its shape, source, kind and variant. */
+  /** Cache `fields` on `record` under its shape, source, kind and stem. */
   function cache(record, shape, source, kind, fields) {
     record._atlasShape = shape;
     record._atlasSource = source;
@@ -248,18 +260,30 @@ export function createCctvAtlasStyles(
 
   return {
     /**
-     * Read the view once per pass: its stem variant and whether street
-     * cameras draw as badges, each held inside its hysteresis band.
+     * Read the view once per pass: the stem its glow heads stand on (eased
+     * one step toward the view's, as a baked length in SVG units) and whether
+     * street cameras draw as badges.
      * @param {object} pose The camera pose of this pass.
-     * @returns {{stem: string, badges: boolean}} This pass's choices.
+     * @returns {{stem: number, badges: boolean}} This pass's choices.
      */
     beginPass(pose) {
-      const height = pose?.height;
-      variant = stems
-        ? atlasStemVariant(height, atlasPosePitch(pose), variant)
-        : 'none';
-      badges = streetBadges && atlasStreetTier(height, badges, badgeMaxM);
+      animator.step(pose?.height, atlasPosePitch(pose), now());
+      variant = animator.units;
+      badges = animator.street;
       return { stem: variant, badges };
+    },
+
+    /**
+     * Whether the stems are still easing toward the view's: the layer asks
+     * for another frame while they are, and for none once they have arrived.
+     */
+    get animating() {
+      return animator.animating;
+    },
+
+    /** Put the stems back in the ground: the layer was switched on. */
+    resetStems() {
+      animator.reset();
     },
 
     /**
@@ -280,22 +304,17 @@ export function createCctvAtlasStyles(
     },
 
     /**
-     * Whether a pass at `pose` would choose another stem variant or badge
-     * tier than the last pass did (each read inside its hysteresis band), so
-     * the layer can run that pass as the view crosses a tier instead of when
-     * the camera settles. Reads only; allocates nothing.
+     * Ease the stems one step toward the view at `pose`, and say whether a
+     * pass would now draw another baked stem length or badge tier than the
+     * last pass did, so the layer runs that pass as the stem reaches it
+     * instead of when the camera settles. Allocates nothing.
      * @param {object} pose A camera pose.
-     * @returns {boolean} Whether the tier changed since the last pass.
+     * @returns {boolean} Whether the drawn stem or tier changed since the
+     *   last pass.
      */
     tierChanged(pose) {
-      const height = pose?.height;
-      const nextVariant = stems
-        ? atlasStemVariant(height, atlasPosePitch(pose), variant)
-        : 'none';
-      return (
-        nextVariant !== variant ||
-        (streetBadges && atlasStreetTier(height, badges, badgeMaxM)) !== badges
-      );
+      animator.step(pose?.height, atlasPosePitch(pose), now());
+      return animator.units !== variant || animator.street !== badges;
     },
 
     /**
@@ -311,7 +330,7 @@ export function createCctvAtlasStyles(
     bucketFields(style, record, band, kind, active) {
       if (band < 2) return plainFields(style);
       if (active) return activeFields(record);
-      if (variant === 'none') return plainFields(style);
+      if (!variant) return plainFields(style);
       const hit = cachedFields(record, 'glow', style, kind);
       if (hit) return hit;
       const sprite = glowSprite(kind, variant);

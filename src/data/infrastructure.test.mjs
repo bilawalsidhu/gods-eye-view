@@ -236,7 +236,7 @@ test('two viewers use their supplied contexts and dispose independently', async 
   assert.equal(hosts[0].records.size, 0);
   assert.equal(hosts[1].records.size, 1);
   assert.equal(instances[0].fake.liveSets().length, 0);
-  assert.equal(instances[1].fake.liveSets().length, 6);
+  assert.equal(instances[1].fake.liveSets().length, 7);
 });
 
 test('consumer build includes only infrastructure code and resolves assets under a non-root base', async () => {
