@@ -315,6 +315,8 @@ test('a fallback administrative region is not replaced by near-view recovery', a
   assert.equal(result.navigationMode, 'region-overview');
   assert.equal(result.outlineUnavailable, undefined);
   assert.equal(viewer.flights.length, 1);
+});
+
 test('a withdrawn place request skips recovery and an active one retains its original view', async () => {
   for (const active of [false, true]) {
     const viewer = alpsViewer();
