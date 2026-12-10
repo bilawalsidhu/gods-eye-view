@@ -98,6 +98,15 @@ export function createQueries({ state, parts }) {
    * @param {{maxCount?: number, seed?: number}} [options]
    * @returns {Array<object>}
    */
+  function currentDetectCamera() {
+    const camera = state._viewer ? findCamera(state._viewer) : null;
+    const camPose = camera?.pose?.() ?? null;
+    const camHeightM = camPose?.height;
+    const pipOnly =
+      Number.isFinite(camHeightM) && camHeightM > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    return { camPose, camHeightM, pipOnly };
+  }
+
   function collectDetectableVehicles(options = defaults) {
     if (!state._enabled || !state._markersShown) return empty;
     if (state._vehicles.size === 0) return empty;
@@ -108,7 +117,9 @@ export function createQueries({ state, parts }) {
 
     requestedMax = maxCount;
     requestedSeed = seed;
-    if (!state._detectCache) refreshDetectCache();
+    const { pipOnly } = currentDetectCamera();
+    if (!state._detectCache || state._detectCache.pipOnly !== pipOnly)
+      refreshDetectCache();
     return state._detectCache?.contacts || empty;
   }
   function refreshDetectCache() {
@@ -117,13 +128,10 @@ export function createQueries({ state, parts }) {
     const now = Date.now();
     const maxCount = requestedMax,
       seed = requestedSeed;
-    if (now - state._detectBuiltAt < 250) return;
+    const { camPose, camHeightM, pipOnly } = currentDetectCamera();
+    const tierChanged = !cache || cache.pipOnly !== pipOnly;
+    if (!tierChanged && now - state._detectBuiltAt < 250) return;
     state._detectBuiltAt = now;
-    const camera = state._viewer ? findCamera(state._viewer) : null;
-    const camPose = camera?.pose?.() ?? null;
-    const camHeightM = camPose?.height;
-    const pipOnly =
-      Number.isFinite(camHeightM) && camHeightM > TRANSIT_DETECT_MAX_ALTITUDE_M;
     if (
       cache &&
       cache.revision === state._detectRevision &&

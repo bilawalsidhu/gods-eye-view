@@ -1470,8 +1470,8 @@ test('a wide oblique view does not hide the fleet that is plainly in it', async 
   assert.equal(shown.length, 2, 'both vehicles are in the view the camera has');
   assert.equal(
     app.layer.getDetectableObjects({ maxCount: 50, seed: 0 }).length,
-    2,
-    'and DETECT can see them',
+    0,
+    'unselected vehicles at 1,500 km stay excluded from DETECT above the altitude gate',
   );
 });
 
