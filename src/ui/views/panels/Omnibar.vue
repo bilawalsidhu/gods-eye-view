@@ -9,6 +9,7 @@ import { announcePlacePick } from '../../placePick.js';
 import { placeIdentity } from '../../placeCard.js';
 import { CONTEXT_SHOW_VIEW_EVENT } from '../../contextEvents.js';
 import { findAirportByCode, isAirportCode } from '../../../data/airports.js';
+import { findMilitaryNames } from '../../../data/militaryNames.js';
 import { lookupMatches } from '../../entityLookup.js';
 import { FEATURE_GUIDES, layerGuide, layerSettingsGuide, startGuide } from '../../omnibarGuide.js';
 import { citiesInRegion, createPlaceSuggester, inExtent, minPlaceChars } from '../../../search/placeSuggestions.js';
@@ -241,6 +242,43 @@ watch(query, async (value) => {
   const airport = await lookup;
   if (codeLookup === lookup) codeLookup = null;
   if (query.value.trim() === text) codeAirport.value = { for: text, airport };
+});
+
+// Bundled named mapped installations (osm_military_names/names.json), looked
+// up locally with no network API calls whenever the layer is registered.
+const bundledInstallations = ref({ for: '', items: [] });
+let installationsLookup = null;
+const INSTALLATION_ENTER_WAIT_MS = 250;
+watch([query, voiceOn], async ([value]) => {
+  const text = value.trim();
+  const hasLayer = Boolean(
+    controls.value?.layers?.().some((layer) => layer.id === 'military-installations'),
+  );
+  const needle = !voiceOn.value && hasLayer ? reader.value.lookupQuery(text) : null;
+  if (!needle || needle.length < 3) {
+    bundledInstallations.value = { for: '', items: [] };
+    installationsLookup = null;
+    return;
+  }
+  const lookup = findMilitaryNames(needle, { limit: 4 })
+    .then((hits) =>
+      hits.map((record) => ({
+        kind: 'installation',
+        id: record.id,
+        name: record.name,
+        lat: record.latitude,
+        lon: record.longitude,
+        bbox: record.bbox,
+        layerId: 'military-installations',
+        distinct: record.distinct,
+      })),
+    )
+    .catch(() => []);
+  installationsLookup = lookup;
+  const items = await lookup;
+  if (installationsLookup === lookup) installationsLookup = null;
+  if (query.value.trim() === text)
+    bundledInstallations.value = { for: text, items: lookupMatches(items) };
 });
 
 // Things anywhere, from the host's lookup when it gives one (the
@@ -772,10 +810,18 @@ const built = computed(() => {
   const text = query.value.trim();
   const card = selected.value;
   void entityCard.layerRevision;
+  const hostFound = foundFor.value === text ? found.value : [];
+  const installationFound =
+    bundledInstallations.value.for === text ? bundledInstallations.value.items : [];
   return reader.value.rows(text, {
     places: placesFor.value === text ? places.value : [],
     airport: codeAirport.value.for === text ? codeAirport.value.airport : null,
-    found: foundFor.value === text ? found.value : [],
+    found:
+      hostFound.length && installationFound.length
+        ? [...hostFound, ...installationFound]
+        : hostFound.length
+          ? hostFound
+          : installationFound,
     entities: (needle, options) => entityCard.search(needle, options),
     selection: card
       ? { title: card.title, layerName: card.layerName, canFollow: entityCard.canFollow(), canCockpit: entityCard.canCockpit() }
@@ -1401,8 +1447,31 @@ function onKeydown(event) {
           if (pendingAirportEnter === current) pendingAirportEnter = null;
           if (current === generation) busy.value = false;
         });
-    } else if (waitsForLookup()) enterAfterLookup();
-    else choose(items.value[active.value], { viaKey: true });
+    } else if (waitsForLookup()) {
+      enterAfterLookup();
+    } else if (installationsLookup && !navigated.value) {
+      supersede();
+      const current = generation;
+      const selection = entityCard.selectionGeneration();
+      busy.value = true;
+      let timer;
+      const deadline = new Promise((resolve) => { timer = setTimeout(resolve, INSTALLATION_ENTER_WAIT_MS); });
+      void Promise.race([installationsLookup, deadline])
+        .finally(() => clearTimeout(timer))
+        .then(() => nextTick())
+        .then(() => {
+          if (current === generation && open.value && !navigated.value && entityCard.selectionGeneration() === selection) {
+            if (waitsForLookup()) {
+              busy.value = false;
+              return enterAfterLookup();
+            }
+            return choose(items.value[active.value], { viaKey: true });
+          }
+        })
+        .finally(() => {
+          if (current === generation && !waitsForLookup()) busy.value = false;
+        });
+    } else choose(items.value[active.value], { viaKey: true });
   } else if (event.key === 'Escape' && !showResults.value && !query.value.trim()) {
     // An empty, closed field lets go, so the app's own keys work again.
     input.value?.blur();

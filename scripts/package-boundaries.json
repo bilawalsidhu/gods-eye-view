@@ -132,6 +132,7 @@
       "src/data/localOnlyLayers.js",
       "src/data/local_data/wikidata_places/files.js",
       "src/data/lru.js",
+      "src/data/militaryNames.js",
       "src/data/missionsByTime.js",
       "src/data/placeBelow.js",
       "src/data/placeNames.js",
