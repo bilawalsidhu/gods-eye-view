@@ -5310,5 +5310,8 @@
     "many": "Afficher {count} de plus · {shown} sur {total}",
     "other": "Afficher {count} de plus · {shown} sur {total}"
   },
-  "Recent Imagery has its picture of that day": "Imagerie récente a son image de ce jour"
+  "Recent Imagery has its picture of that day": "Imagerie récente a son image de ce jour",
+  "Show clouds": "Afficher les nuages",
+  "Hide clouds": "Masquer les nuages",
+  "Clouds can be shown on Sentinel-2 days only": "Les nuages ne s’affichent que les jours Sentinel-2"
 }

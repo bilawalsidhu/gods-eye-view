@@ -5310,5 +5310,8 @@
     "two": "הצגת עוד {count} · {shown} מתוך {total}",
     "other": "הצגת עוד {count} · {shown} מתוך {total}"
   },
-  "Recent Imagery has its picture of that day": "בצילומים אחרונים יש את התמונה שלו מאותו יום"
+  "Recent Imagery has its picture of that day": "בצילומים אחרונים יש את התמונה שלו מאותו יום",
+  "Show clouds": "הצגת עננים",
+  "Hide clouds": "הסתרת עננים",
+  "Clouds can be shown on Sentinel-2 days only": "אפשר להציג עננים רק בימי Sentinel-2"
 }

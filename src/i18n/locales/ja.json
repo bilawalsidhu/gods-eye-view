@@ -5050,5 +5050,8 @@
   "Show {count} more · {shown} of {total}": {
     "other": "さらに{count}件表示 · {total}件中{shown}件"
   },
-  "Recent Imagery has its picture of that day": "最近の衛星画像にその日の画像があります"
+  "Recent Imagery has its picture of that day": "最近の衛星画像にその日の画像があります",
+  "Show clouds": "雲を表示",
+  "Hide clouds": "雲を非表示",
+  "Clouds can be shown on Sentinel-2 days only": "雲は Sentinel-2 の日のみ表示できます"
 }

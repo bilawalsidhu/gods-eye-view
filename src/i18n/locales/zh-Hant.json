@@ -5050,5 +5050,8 @@
   "Show {count} more · {shown} of {total}": {
     "other": "再顯示 {count} 顆 · {shown}/{total}"
   },
-  "Recent Imagery has its picture of that day": "近期影像中有它當天的圖像"
+  "Recent Imagery has its picture of that day": "近期影像中有它當天的圖像",
+  "Show clouds": "顯示雲層",
+  "Hide clouds": "隱藏雲層",
+  "Clouds can be shown on Sentinel-2 days only": "僅在 Sentinel-2 日期可顯示雲層"
 }

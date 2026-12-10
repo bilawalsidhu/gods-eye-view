@@ -24,6 +24,7 @@ function fakeLayer({ box = null, refuse = null } = {}) {
     box,
     boxError: null,
     alpha: 1,
+    showClouds: false,
     params: {
       a: null,
       b: null,
@@ -82,11 +83,16 @@ function fakeLayer({ box = null, refuse = null } = {}) {
       calls.push(['setAlpha', value]);
       state.alpha = value;
     },
+    setShowClouds: (on) => {
+      calls.push(['setShowClouds', on]);
+      state.showClouds = on;
+    },
     getParams: () => ({ ...quantized(), ...state.params, viirs: false }),
     getSnapshot: () => ({
       box: state.box,
       boxError: state.boxError,
       alpha: state.alpha,
+      showClouds: state.showClouds,
     }),
     flyToBox: async () => (calls.push(['flyToBox']), 1000),
     subscribe: (listener) => {
@@ -320,8 +326,38 @@ test('the view state follows the layer', async (t) => {
     split: 40,
     satellite: 'any',
     alpha: 1,
+    clouds: false,
   });
   assert.deepEqual(runs.get(run.runId).viewState, saved.at(-1));
+});
+
+test('a run keeps Show clouds and reopening it restores them', async (t) => {
+  const { layer, runs, saved } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  layer.state.showClouds = true;
+  layer.change({ a: 'S2:2026-12-04' });
+  assert.equal(saved.at(-1).clouds, true);
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  layer.state.showClouds = false;
+  layer.calls.length = 0;
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  assert.deepEqual(
+    layer.calls.filter(([call]) => call === 'setShowClouds'),
+    [['setShowClouds', true]],
+  );
+});
+
+test('a first open starts with clouds hidden', async (t) => {
+  const { layer, runs } = setup(t);
+  layer.state.showClouds = true;
+  const run = start(runs);
+  await runs.done(run.runId);
+  assert.deepEqual(
+    layer.calls.filter(([call]) => call === 'setShowClouds'),
+    [['setShowClouds', false]],
+  );
 });
 
 test('reopening a run restores its view state', async (t) => {

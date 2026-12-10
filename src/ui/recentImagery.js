@@ -376,6 +376,25 @@ export function createRecentImageryPanel({
     tool.start();
   }
 
+  /**
+   * Show clouds: Sentinel-2's cloud map hatched over the shown days. A day
+   * with none keeps the button, unpressable, and says why in its tooltip.
+   */
+  function cloudsView() {
+    const available = Boolean(snapshot.cloudsAvailable);
+    // Left on, it waits for the next day with a cloud map.
+    const shown = available && Boolean(snapshot.showClouds);
+    return {
+      available,
+      shown,
+      label: !available
+        ? t('Clouds can be shown on Sentinel-2 days only')
+        : shown
+          ? t('Hide clouds')
+          : t('Show clouds'),
+    };
+  }
+
   function actionsView() {
     // A workflow run sets the area; its readout has no place buttons.
     if (!placeControls) return [];
@@ -816,6 +835,7 @@ export function createRecentImageryPanel({
         live: Boolean(snapshot.comparison.active),
         pressed: Boolean(snapshot.comparison.active && snapshot.swapped),
       },
+      clouds: cloudsView(),
       exports: exportsView(),
       details: detailsView(),
       // A preview or the box tool to undo: Esc is the readout's, not
@@ -1075,6 +1095,12 @@ export function createRecentImageryPanel({
     }
     if (target?.closest?.('.ri-swap') && !swap.disabled) {
       layer.swapSides?.();
+      return;
+    }
+    const clouds = target?.closest?.('.ri-clouds');
+    if (clouds) {
+      if (clouds.getAttribute('aria-disabled') !== 'true')
+        layer.setShowClouds?.(!snapshot.showClouds);
       return;
     }
     const unpin = target?.closest?.('.ri-unpin');

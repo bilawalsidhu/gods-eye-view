@@ -5310,5 +5310,8 @@
     "many": "Mostrar mais {count} · {shown} de {total}",
     "other": "Mostrar mais {count} · {shown} de {total}"
   },
-  "Recent Imagery has its picture of that day": "Imagens recentes tem a imagem desse dia"
+  "Recent Imagery has its picture of that day": "Imagens recentes tem a imagem desse dia",
+  "Show clouds": "Mostrar nuvens",
+  "Hide clouds": "Ocultar nuvens",
+  "Clouds can be shown on Sentinel-2 days only": "As nuvens só aparecem em dias do Sentinel-2"
 }
