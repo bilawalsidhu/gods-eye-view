@@ -128,8 +128,21 @@ export const TRANSIT_PIP_PICK_PROXY_PX = 24;
 export const TRANSIT_PIP_PICK_PROXY = Object.freeze({
   size: Object.freeze([TRANSIT_PIP_PICK_PROXY_PX, TRANSIT_PIP_PICK_PROXY_PX]),
 });
-/** Above this camera height (m), transit renders as corridor pips without brackets. */
-export const TRANSIT_DETECT_MAX_ALTITUDE_M = 15_000;
+/**
+ * Maximum camera height and per-vehicle slant range (m) at which unselected
+ * transit vehicles enter detection. Strictly inside the full-vehicle-icon band
+ * across every preset (drawnPx >= ~14.4 px > imageLod switchPx and ViewRef
+ * weight >= 0.83 in Normal, 1.00 in CRT/Mono) so detection brackets never
+ * appear around circular corridor glow pips.
+ */
+export const TRANSIT_DETECT_MAX_ALTITUDE_M = 10_000;
+/**
+ * Slant range (m) at or below which unselected transit detection brackets
+ * reach full opacity (matching `TRANSIT_SCALE_BY_DISTANCE.near`, where icons
+ * reach full 20 px size and 100% view-sheet silhouette). Between this and
+ * `TRANSIT_DETECT_MAX_ALTITUDE_M`, brackets fade in smoothly.
+ */
+export const TRANSIT_DETECT_FULL_BRACKET_M = TRANSIT_SCALE_BY_DISTANCE.near;
 
 /**
  * Evaluate a Cesium/WorldFX `NearFarScalar` (`d^2` normalized to the 0.2 power).
@@ -168,6 +181,48 @@ export function transitSilhouetteSwitchPx(markerWidthPx) {
       ? markerWidthPx
       : MARKER_PIXEL_SIZE;
   return TRANSIT_SILHOUETTE_SWITCH_PX * (width / MARKER_PIXEL_SIZE);
+}
+
+/**
+ * Whether an unselected transit vehicle at `slantRangeM` is still in the
+ * circular corridor glow-pip band (either past `TRANSIT_DETECT_MAX_ALTITUDE_M`
+ * or shrunk at or below its GPU `imageLod` silhouette crossover) and must be
+ * excluded from detection.
+ * @param {number} slantRangeM 3D eye-to-vehicle distance (m).
+ * @param {number} [markerWidthPx=MARKER_PIXEL_SIZE]
+ * @returns {boolean}
+ */
+export function transitInPipBand(
+  slantRangeM,
+  markerWidthPx = MARKER_PIXEL_SIZE,
+) {
+  if (!Number.isFinite(slantRangeM)) return false;
+  if (slantRangeM > TRANSIT_DETECT_MAX_ALTITUDE_M) return true;
+  const width =
+    Number.isFinite(markerWidthPx) && markerWidthPx > 0
+      ? markerWidthPx
+      : MARKER_PIXEL_SIZE;
+  return (
+    width * transitDistanceScale(slantRangeM) <=
+    transitSilhouetteSwitchPx(width)
+  );
+}
+
+/**
+ * Smooth distance-based detection bracket opacity for an unselected transit
+ * vehicle: `0` at `TRANSIT_DETECT_MAX_ALTITUDE_M` (10 km), easing smoothly via
+ * smoothstep to `1` at `TRANSIT_DETECT_FULL_BRACKET_M` (8 km).
+ * @param {number} slantRangeM 3D eye-to-vehicle distance (m).
+ * @returns {number}
+ */
+export function transitDetectBracketAlpha(slantRangeM) {
+  if (!Number.isFinite(slantRangeM)) return 1;
+  if (slantRangeM <= TRANSIT_DETECT_FULL_BRACKET_M) return 1;
+  if (slantRangeM >= TRANSIT_DETECT_MAX_ALTITUDE_M) return 0;
+  const t =
+    (TRANSIT_DETECT_MAX_ALTITUDE_M - slantRangeM) /
+    (TRANSIT_DETECT_MAX_ALTITUDE_M - TRANSIT_DETECT_FULL_BRACKET_M);
+  return t * t * (3 - 2 * t);
 }
 /**
  * How often the fleet's screen-space rotations may be recomputed. Projecting a

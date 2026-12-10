@@ -4,5 +4,6 @@
   cross-fade for 3D views), generous 24 px click targets, WebGL 2
   `fadeByDistance` (`45–100 km`) so city fleets recede cleanly beneath regional
   airspace, full visibility preservation for selected and cockpit-followed
-  vehicles, and immediate detection-label gating above `15 km` (Bilawal Sidhu,
-  #2280).
+  vehicles, and per-vehicle slant-range detection gating (`<= 10 km`, smooth
+  bracket fade-in over `10–8 km`) so brackets never appear on circular glow
+  pips (Bilawal Sidhu, #2280).

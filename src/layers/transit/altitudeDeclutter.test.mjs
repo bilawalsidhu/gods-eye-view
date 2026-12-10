@@ -13,14 +13,17 @@ import {
 import { TRANSIT_VIEWS } from '../../data/transitViews.js';
 import {
   MARKER_PIXEL_SIZE,
+  TRANSIT_DETECT_FULL_BRACKET_M,
   TRANSIT_DETECT_MAX_ALTITUDE_M,
   TRANSIT_FADE_BY_DISTANCE,
   TRANSIT_PIP_PICK_PROXY,
   TRANSIT_PIP_PICK_PROXY_PX,
   TRANSIT_SCALE_BY_DISTANCE,
   TRANSIT_SILHOUETTE_SWITCH_PX,
+  transitDetectBracketAlpha,
   transitDistanceFade,
   transitDistanceScale,
+  transitInPipBand,
   transitSilhouetteSwitchPx,
 } from './policy.js';
 
@@ -322,30 +325,61 @@ test('detection labels respect TRANSIT_DETECT_MAX_ALTITUDE_M and never crowd reg
     record: { id: '92', routeId: '92', lat: 0, lon: 0 },
   });
 
-  // Street / city view (5 km <= 15 km): labels & brackets active, full size.
+  // Street / city view (5 km <= 8 km): labels & full-opacity brackets active.
   state._detectBuiltAt = -Infinity;
   let contacts = queries.methods.getDetectableObjects();
   assert.equal(contacts.length, 2);
   for (const contact of contacts) {
     assert.equal(contact.pipLod, false);
     assert.equal(contact.skipLabel, false);
+    assert.equal(contact.bracketAlpha, 1);
   }
   const nearHalfW = contacts[0].bracketHalfWidth;
 
-  // Mid-city view (12 km <= 15 km): labels still active, brackets hug scaled icon.
-  setHeight(12_000);
-  state._detectRevision += 1;
-  state._detectBuiltAt = -Infinity;
-  queries.refreshDetectCache();
+  // Transition band (9 km inside 8–10 km): full vehicle icons are already shown,
+  // brackets hug the scaled icon and ease in smoothly (0 < bracketAlpha < 1).
+  setHeight(9_000);
   contacts = queries.methods.getDetectableObjects();
+  assert.equal(contacts.length, 2);
   assert.equal(contacts[0].pipLod, false);
   assert.equal(contacts[0].skipLabel, false);
   assert.ok(
     contacts[0].bracketHalfWidth < nearHalfW,
     `bracket shrinks with GPU distance scale (${contacts[0].bracketHalfWidth} < ${nearHalfW})`,
   );
+  assert.ok(
+    contacts[0].bracketAlpha > 0 && contacts[0].bracketAlpha < 1,
+    `bracket fades in smoothly at 9 km (alpha=${contacts[0].bracketAlpha})`,
+  );
+  const alphaAt9km = contacts[0].bracketAlpha;
+  setHeight(8_500);
+  const sameArrayAt8_5km = queries.methods.getDetectableObjects();
+  assert.equal(
+    sameArrayAt8_5km,
+    contacts,
+    'in-band descent updates bracketAlpha in place without reallocating contacts',
+  );
+  assert.ok(
+    sameArrayAt8_5km[0].bracketAlpha > alphaAt9km,
+    `bracket opacity increases monotonically on descent (${sameArrayAt8_5km[0].bracketAlpha} > ${alphaAt9km})`,
+  );
 
-  // Select route 92, then climb above TRANSIT_DETECT_MAX_ALTITUDE_M (40 km).
+  // Mid-altitude pip/cross-fade band (12 km & 14.5 km > 10 km): unselected
+  // vehicles never receive detection brackets while still circular glow pips.
+  setHeight(12_000);
+  assert.equal(
+    queries.methods.getDetectableObjects().length,
+    0,
+    'unselected vehicles at 12 km stay excluded while icons are still cross-fading from glow pips',
+  );
+  setHeight(14_500);
+  assert.equal(
+    queries.methods.getDetectableObjects().length,
+    0,
+    'unselected vehicles at 14.5 km stay excluded in the glow-pip band',
+  );
+
+  // Select route 92, then climb above TRANSIT_DETECT_MAX_ALTITUDE_M (35 km).
   state._selectedKey = bus92.key;
   setHeight(TRANSIT_DETECT_MAX_ALTITUDE_M + 25_000);
   state._visibilityAt = -Infinity;
@@ -355,7 +389,7 @@ test('detection labels respect TRANSIT_DETECT_MAX_ALTITUDE_M and never crowd reg
   assert.equal(
     byId.has(bus78.key),
     false,
-    'unselected vehicles are excluded from detection above 15 km so neither labels nor phantom brackets render over faded fleets',
+    'unselected vehicles are excluded from detection above 10 km so neither labels nor phantom brackets render over glow pips or faded fleets',
   );
   assert.equal(
     byId.get(bus92.key).pipLod,
@@ -363,34 +397,118 @@ test('detection labels respect TRANSIT_DETECT_MAX_ALTITUDE_M and never crowd reg
     'selected vehicle stays exempt from high-altitude suppression',
   );
   assert.equal(
+    byId.get(bus92.key).bracketAlpha,
+    1,
+    'selected vehicle keeps full bracket opacity at any altitude',
+  );
+  assert.equal(
     byId.get(bus92.key).skipLabel,
     true,
     'selected vehicle uses its own card instead of ambient label',
   );
 
-  // Small 200 m zoom across the 15 km boundary (below 5% camera threshold, no visibility sweep)
+  // Small 200 m zoom across the 10 km boundary (below 5% camera threshold, no visibility sweep)
   // immediately invalidates the cached detection altitude band even within the 250 ms throttle.
   state._selectedKey = null;
-  setHeight(14_900);
+  setHeight(TRANSIT_DETECT_MAX_ALTITUDE_M - 100);
   state._detectBuiltAt = -Infinity;
   queries.refreshDetectCache();
   assert.equal(
     queries.methods.getDetectableObjects().length,
     2,
-    'both vehicles detectable at 14.9 km',
+    'both vehicles detectable just below 10 km',
   );
-  setHeight(15_100);
+  setHeight(TRANSIT_DETECT_MAX_ALTITUDE_M + 100);
   assert.equal(
     queries.methods.getDetectableObjects().length,
     0,
-    'crossing 14.9 km -> 15.1 km immediately clears unselected detection contacts without waiting for maintenance throttle',
+    'crossing 9.9 km -> 10.1 km immediately clears unselected detection contacts without waiting for maintenance throttle',
   );
-  setHeight(14_900);
+  setHeight(TRANSIT_DETECT_MAX_ALTITUDE_M - 100);
   assert.equal(
     queries.methods.getDetectableObjects().length,
     2,
-    'crossing 15.1 km -> 14.9 km immediately restores unselected detection contacts without waiting for maintenance throttle',
+    'crossing 10.1 km -> 9.9 km immediately restores unselected detection contacts without waiting for maintenance throttle',
   );
+});
+
+test('oblique and off-center vehicles in the glow-pip slant-range band never enter getDetectableObjects', (t) => {
+  const { state, queries, add, setHeight } = setupTransit(t, {
+    capabilities: new Set(['iconTrueSize']),
+    cameraHeightM: 6_000,
+  });
+  const nadirBus = add('mbta:nadir', {
+    mode: 'bus',
+    record: { id: 'nadir', routeId: '1', lat: 0, lon: 0 },
+    toCart: { x: 6_378_137, y: 0, z: 0 },
+  });
+  // Off-center / oblique vehicle 9 km away laterally: at 6 km camera height its
+  // 3D slant range is hypot(6_000, 9_000) ≈ 10_817 m (> 10 km pip threshold).
+  const obliqueBus = add('mbta:oblique', {
+    mode: 'bus',
+    record: { id: 'oblique', routeId: '2', lat: 0, lon: 0.08 },
+    toCart: { x: 6_378_137, y: 9_000, z: 0 },
+  });
+
+  state._detectBuiltAt = -Infinity;
+  let contacts = queries.methods.getDetectableObjects();
+  assert.deepEqual(
+    contacts.map((c) => c.sourceId),
+    [nadirBus.key],
+    'only the nadir full-icon vehicle enters detection; off-center glow pip is excluded',
+  );
+  assert.equal(contacts[0].bracketAlpha, 1);
+
+  // Descending to 3 km brings obliqueBus to slant range hypot(3_000, 9_000) ≈ 9_487 m (<= 10 km).
+  setHeight(3_000);
+  contacts = queries.methods.getDetectableObjects();
+  const byId = new Map(contacts.map((c) => [c.sourceId, c]));
+  assert.equal(byId.has(nadirBus.key), true);
+  assert.equal(byId.has(obliqueBus.key), true);
+  assert.equal(byId.get(nadirBus.key).bracketAlpha, 1);
+  assert.ok(
+    byId.get(obliqueBus.key).bracketAlpha > 0 &&
+      byId.get(obliqueBus.key).bracketAlpha < 1,
+    `newly admitted oblique vehicle fades in smoothly (alpha=${byId.get(obliqueBus.key).bracketAlpha})`,
+  );
+
+  // Climbing back to 6 km pushes obliqueBus back past 10 km slant range:
+  // it is excluded immediately on the very next paint with zero bracket leak.
+  setHeight(6_000);
+  contacts = queries.methods.getDetectableObjects();
+  assert.deepEqual(
+    contacts.map((c) => c.sourceId),
+    [nadirBus.key],
+    'off-center vehicle crossing back into glow-pip slant range is immediately excluded',
+  );
+
+  // Selected off-center vehicles remain exempt even past 10 km slant range.
+  state._selectedKey = obliqueBus.key;
+  state._detectRevision += 1;
+  state._detectBuiltAt = -Infinity;
+  queries.refreshDetectCache();
+  contacts = queries.methods.getDetectableObjects();
+  const selected = contacts.find((c) => c.sourceId === obliqueBus.key);
+  assert.ok(selected, 'selected vehicle stays detectable at any slant range');
+  assert.equal(selected.bracketAlpha, 1);
+});
+
+test('transitInPipBand and transitDetectBracketAlpha keep brackets strictly inside the full-icon band', () => {
+  assert.equal(TRANSIT_DETECT_MAX_ALTITUDE_M, 10_000);
+  assert.equal(TRANSIT_DETECT_FULL_BRACKET_M, TRANSIT_SCALE_BY_DISTANCE.near);
+  assert.equal(transitInPipBand(5_000, 22.5), false);
+  assert.equal(transitInPipBand(8_000, 22.5), false);
+  assert.equal(transitInPipBand(10_000, 22.5), false);
+  assert.equal(transitInPipBand(10_001, 22.5), true);
+  assert.equal(transitInPipBand(12_000, 22.5), true);
+  assert.equal(transitInPipBand(14_900, 22.5), true);
+
+  assert.equal(transitDetectBracketAlpha(5_000), 1);
+  assert.equal(transitDetectBracketAlpha(TRANSIT_DETECT_FULL_BRACKET_M), 1);
+  const at9km = transitDetectBracketAlpha(9_000);
+  assert.ok(Math.abs(at9km - 0.5) < 1e-9, `midpoint at 9 km is 0.5, got ${at9km}`);
+  assert.equal(transitDetectBracketAlpha(TRANSIT_DETECT_MAX_ALTITUDE_M), 0);
+  assert.equal(transitDetectBracketAlpha(15_000), 0);
 });
 
 test('distance scale and regional fade curves decline monotonically across altitude tiers', () => {
