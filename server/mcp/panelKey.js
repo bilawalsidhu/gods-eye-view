@@ -36,9 +36,10 @@ function repairKey(file, tmp, key) {
       const winner = readKey(file);
       if (winner) return winner;
       if (Date.now() >= deadline) {
-        throw Object.assign(new Error('panel key repair is busy'), {
-          code: 'ETIMEDOUT',
-        });
+        throw Object.assign(
+          new Error('panel key repair is busy', { cause: error }),
+          { code: 'ETIMEDOUT' },
+        );
       }
       Atomics.wait(pause, 0, 0, 10);
     }

@@ -63,7 +63,7 @@ export const getGnssIntegrity = defineTool({
       throw new ToolError(
         'retry_later',
         `The GNSS integrity feed is rate limited; ${seconds ? `try again in about ${seconds} s` : 'try again later'}`,
-        { retryAfterSeconds: seconds },
+        { retryAfterSeconds: seconds, cause: error },
       );
     }
     const now = Date.now();

@@ -120,8 +120,13 @@ export function parseGeoJsonText(text) {
   let value;
   try {
     value = JSON.parse(String(text).replace(/^﻿/, ''));
-  } catch {
-    throw new GeoImportError(msg('That file is not valid JSON.'));
+  } catch (cause) {
+    throw new GeoImportError(
+      msg('That file is not valid JSON.'),
+      undefined,
+      undefined,
+      { cause },
+    );
   }
   if (!value || typeof value !== 'object' || !GEOJSON_TYPES.has(value.type))
     throw new GeoImportError(msg('That JSON file is not GeoJSON.'));
@@ -333,6 +338,9 @@ async function inflateRaw(bytes, maxBytes) {
     if (error instanceof GeoImportError) throw error;
     throw new GeoImportError(
       msg('That KMZ is damaged and could not be unpacked.'),
+      undefined,
+      undefined,
+      { cause: error },
     );
   }
   const out = new Uint8Array(total);
@@ -1084,11 +1092,14 @@ function checkLocalImages(doc, entries = new Map(), main = '') {
           Uint8Array.from(raw, (c) => c.charCodeAt(0)),
         );
       }
-    } catch {
+    } catch (cause) {
       throw new GeoImportError(
         msg(
           'That file has an unreadable image or exceeds the 16-megapixel image limit.',
         ),
+        undefined,
+        undefined,
+        { cause },
       );
     }
   }
@@ -1185,6 +1196,7 @@ export async function loadGeoFile(
       `That ${format.toUpperCase()} file could not be read.`,
       msg('That {format} file could not be read.'),
       { format: format.toUpperCase() },
+      { cause: error },
     );
   }
   try {

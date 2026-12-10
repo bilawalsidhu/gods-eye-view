@@ -51,7 +51,7 @@ async function readable(decode) {
   } catch (error) {
     if (error?.name === 'AbortError' || error?.status !== undefined)
       throw error;
-    throw new Error(UNREADABLE_TILE_MESSAGE);
+    throw new Error(UNREADABLE_TILE_MESSAGE, { cause: error });
   }
 }
 

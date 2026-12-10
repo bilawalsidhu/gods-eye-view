@@ -43,10 +43,14 @@ export function createLocalAirQualityFieldSource({
     }
     return response;
   };
-  const notConfigured = () =>
-    Object.assign(new Error('Model field not configured'), {
-      code: 'not_configured',
-    });
+  const notConfigured = ({ cause } = {}) =>
+    Object.assign(
+      new Error(
+        'Model field not configured',
+        cause === undefined ? undefined : { cause },
+      ),
+      { code: 'not_configured' },
+    );
   const source = {
     /**
      * The folder's manifest; a static folder holds one run, whatever `atMs`.
@@ -70,7 +74,7 @@ export function createLocalAirQualityFieldSource({
               !everRead &&
               (error?.status === 404 || error instanceof SyntaxError)
             )
-              throw notConfigured();
+              throw notConfigured({ cause: error });
             throw error;
           }
           if (body?.unavailable === true) {
@@ -139,7 +143,9 @@ export function createLocalAirQualityFieldSource({
             if (error?.status !== 409) throw error;
             if (manifest === held) manifest = null;
             throw Object.assign(
-              new Error('Air-quality field run no longer available'),
+              new Error('Air-quality field run no longer available', {
+                cause: error,
+              }),
               { code: 'run_changed' },
             );
           }

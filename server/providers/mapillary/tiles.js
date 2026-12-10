@@ -33,8 +33,11 @@ export function mapillaryToken() {
 
 /** Mapillary answered with an error status (or a size this proxy refuses). */
 export class TileUpstreamError extends Error {
-  constructor(status, message, retryAfter = null) {
-    super(message || `Mapillary tiles HTTP ${status}`);
+  constructor(status, message, retryAfter = null, { cause } = {}) {
+    super(
+      message || `Mapillary tiles HTTP ${status}`,
+      cause === undefined ? undefined : { cause },
+    );
     this.name = 'TileUpstreamError';
     this.status = status;
     /** Retry-After to return, including any longer active hold for this token. */
@@ -136,7 +139,12 @@ export async function fetchMapillaryTile(
     return await readResponseBytesCapped(response, maxBytes);
   } catch (error) {
     if (error?.code !== 'RESPONSE_TOO_LARGE') throw error;
-    throw new TileUpstreamError(502, 'Mapillary tile exceeds size cap');
+    throw new TileUpstreamError(
+      502,
+      'Mapillary tile exceeds size cap',
+      undefined,
+      { cause: error },
+    );
   }
 }
 

@@ -172,7 +172,12 @@ export function createIngestion({
       return timed ? timedAnswer(snapshot) : true;
     } catch (e) {
       if (updateSignal.aborted || e?.name === 'AbortError') {
-        throw new DOMException(`${label} update aborted`, 'AbortError');
+        // `cause` non-enumerable, as the Error constructor defines it
+        throw Object.defineProperty(
+          new DOMException(`${label} update aborted`, 'AbortError'),
+          'cause',
+          { value: e, configurable: true, writable: true },
+        );
       }
       // An older poll's failure does not mark the fresher data as failed.
       if (superseded()) return SUPERSEDED;

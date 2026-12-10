@@ -22,8 +22,8 @@ const MAX_NAME_CHARS = 120;
 
 /** Error for an upstream body that is not the declared format. */
 export class LibraryFormatError extends Error {
-  constructor(message) {
-    super(message);
+  constructor(message, { cause } = {}) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'LibraryFormatError';
     this.code = 'malformed';
   }
@@ -211,8 +211,8 @@ function geojsonCandidates(payload) {
 export function parseLibraryJson(text) {
   try {
     return JSON.parse(text);
-  } catch {
-    throw new LibraryFormatError('response is not JSON');
+  } catch (cause) {
+    throw new LibraryFormatError('response is not JSON', { cause });
   }
 }
 

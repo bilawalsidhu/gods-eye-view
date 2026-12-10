@@ -34,8 +34,12 @@ export function preferCodexOAuth(environment = process.env) {
   );
 }
 
-function codexOAuthError(message, code = 'CODEX_OAUTH_UNAVAILABLE') {
-  const error = new Error(message);
+function codexOAuthError(
+  message,
+  code = 'CODEX_OAUTH_UNAVAILABLE',
+  { cause } = {},
+) {
+  const error = new Error(message, cause === undefined ? undefined : { cause });
   error.code = code;
   return error;
 }
@@ -51,6 +55,7 @@ export function readCodexOAuthAccessToken({
   let parsed;
   try {
     parsed = JSON.parse(readFile(authPath, 'utf8'));
+    // xray: ignore-next[JS-QUAL-008]  the parse error can quote secret file content; dropped on purpose
   } catch {
     throw codexOAuthError(unavailable);
   }
@@ -80,6 +85,7 @@ export function readCodexOAuthAccessToken({
   let payload;
   try {
     payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    // xray: ignore-next[JS-QUAL-008]  the parse error can quote secret file content; dropped on purpose
   } catch {
     throw codexOAuthError(unavailable);
   }
@@ -95,8 +101,8 @@ export function readCodexOAuthAccessToken({
   } else {
     try {
       expiresAtMs = statFile(authPath).mtimeMs + 60 * 60 * 1000;
-    } catch {
-      throw codexOAuthError(unavailable);
+    } catch (error) {
+      throw codexOAuthError(unavailable, undefined, { cause: error });
     }
   }
   if (!Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs + 60_000) {

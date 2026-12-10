@@ -47,6 +47,7 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
     batched.clear();
     try {
       drawSet?.upsert(list);
+      // xray: ignore-next[JS-QUAL-008]  the first item's own refusal goes on, by design
     } catch (error) {
       // The set refused the write whole: each item is written alone, as
       // unbatched, so only those refused are not drawn (the first refusal

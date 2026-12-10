@@ -150,7 +150,7 @@ async function loadBitmap(url, timeoutMs, resize, failure, signal) {
   } catch (error) {
     // A size refusal stays one: the viewer must not fetch it another way.
     if (error?.tooLarge) throw error;
-    throw new Error(failure);
+    throw new Error(failure, { cause: error });
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener?.('abort', onAbort);

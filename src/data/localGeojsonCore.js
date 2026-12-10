@@ -2689,7 +2689,7 @@ export function createLocalGeoJsonLayer(
         }
         if (!current()) return;
         if (_cachedFeatures === features) _cachedFeatures = previousFeatures;
-        throw new Error(localDatasetError(error));
+        throw new Error(localDatasetError(error), { cause: error });
       }
 
       // A record the new set still has keeps the height sampled under it.
