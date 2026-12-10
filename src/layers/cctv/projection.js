@@ -729,7 +729,10 @@ export function createProjection({
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
         }
-        if (runtime?.plane?.show) syncTitleAnchor(active, runtime);
+        if (runtime?.plane?.show) {
+          syncTitleAnchor(active, runtime);
+          parts.rendering.syncProjectionFrustumOcclusion?.(active);
+        }
         playing =
           !!runtime?.plane?.show &&
           !!video &&

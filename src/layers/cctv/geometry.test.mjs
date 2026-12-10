@@ -5,7 +5,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import { createGeometry } from './geometry.js';
+import {
+  createGeometry,
+  MONITOR_OCCLUDE_BL,
+  MONITOR_OCCLUDE_BR,
+  MONITOR_OCCLUDE_TL,
+  MONITOR_OCCLUDE_TR,
+  MONITOR_OCCLUDE_VOLUME,
+  monitorPlaneFrame,
+  monitorPlaneOcclusionMask,
+} from './geometry.js';
 import { createModel } from './model.js';
 
 function parts() {
@@ -179,4 +188,249 @@ test('the activation probe clamps the range once its ray answers, unless the cam
   state._recordById = new Map([['cam', { ...record }]]);
   await replaced;
   assert.equal(record.probeClampRangeM, null);
+});
+
+/** Build a synthetic orthonormal monitor plane centered at the origin:
+ *  mount at (0, -R, 0), cap at (0, 0, 0), forward = +Y, right = +X, up = +Z. */
+function syntheticPlane({ rangeM = 100, halfW = 40, halfH = 22.5 } = {}) {
+  return {
+    capCenter: { x: 0, y: 0, z: 0 },
+    mount: { x: 0, y: -rangeM, z: 0 },
+    forward: { x: 0, y: 1, z: 0 },
+    right: { x: 1, y: 0, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    halfW,
+    halfH,
+  };
+}
+
+/** Whether open 2D segment from corner (sx, sy) to (u, v) enters (-1, 1)^2. */
+function segmentEntersOpenMonitorQuad(sx, sy, u, v) {
+  // Sample along the segment (convexity + open interior check).
+  for (let i = 1; i < 64; i++) {
+    const t = i / 64;
+    const x = sx + t * (u - sx);
+    const y = sy + t * (v - sy);
+    if (Math.abs(x) < 1 - 1e-9 && Math.abs(y) < 1 - 1e-9) return true;
+  }
+  return false;
+}
+
+test('monitorPlaneOcclusionMask covers front, rear, oblique-rear, and diagonal viewpoints', () => {
+  const plane = syntheticPlane();
+  const ALL_RAYS =
+    MONITOR_OCCLUDE_TL |
+    MONITOR_OCCLUDE_TR |
+    MONITOR_OCCLUDE_BR |
+    MONITOR_OCCLUDE_BL;
+
+  // Front-side (mount side): nothing occluded from center, side, or above.
+  assert.equal(monitorPlaneOcclusionMask({ x: 0, y: -150, z: 10 }, plane), 0);
+  assert.equal(monitorPlaneOcclusionMask({ x: 80, y: -20, z: 5 }, plane), 0);
+  assert.equal(monitorPlaneOcclusionMask({ x: -120, y: -5, z: 60 }, plane), 0);
+
+  // Directly behind monitor plane: all 4 rays and volume occluded.
+  assert.equal(
+    monitorPlaneOcclusionMask({ x: 0, y: 100, z: 0 }, plane),
+    ALL_RAYS | MONITOR_OCCLUDE_VOLUME,
+  );
+  // Slightly off-center behind monitor (mount still projects inside [-1, 1]^2):
+  // eye = (40, 100, 10) -> t = 0.5 -> M_proj = (20, 0, 5) -> u = 0.5, v = 0.22.
+  assert.equal(
+    monitorPlaneOcclusionMask({ x: 40, y: 100, z: 10 }, plane),
+    ALL_RAYS | MONITOR_OCCLUDE_VOLUME,
+  );
+
+  // Oblique-rear right: eye = (160, 100, 0) -> t = 0.5 -> M_proj = (80, 0, 0) -> u = +2, v = 0.
+  // Near-side TR and BR stay visible outside the right edge; TL and BL hide.
+  assert.equal(
+    monitorPlaneOcclusionMask({ x: 160, y: 100, z: 0 }, plane),
+    MONITOR_OCCLUDE_TL | MONITOR_OCCLUDE_BL | MONITOR_OCCLUDE_VOLUME,
+  );
+
+  // Oblique-rear left: u = -2, v = 0 -> TL and BL stay visible; TR and BR hide.
+  assert.equal(
+    monitorPlaneOcclusionMask({ x: -160, y: 100, z: 0 }, plane),
+    MONITOR_OCCLUDE_TR | MONITOR_OCCLUDE_BR | MONITOR_OCCLUDE_VOLUME,
+  );
+
+  // Oblique-rear above: eye = (0, 100, 100) -> t = 0.5 -> M_proj = (0, 0, 50) -> u = 0, v = 2.22.
+  // Top rays TL and TR stay visible above the top edge; BL and BR hide.
+  assert.equal(
+    monitorPlaneOcclusionMask({ x: 0, y: 100, z: 100 }, plane),
+    MONITOR_OCCLUDE_BL | MONITOR_OCCLUDE_BR | MONITOR_OCCLUDE_VOLUME,
+  );
+
+  // Oblique-rear diagonal top-right: u = +2, v = +2.22 -> only BL crosses behind the screen.
+  assert.equal(
+    monitorPlaneOcclusionMask({ x: 160, y: 100, z: 100 }, plane),
+    MONITOR_OCCLUDE_BL | MONITOR_OCCLUDE_VOLUME,
+  );
+});
+
+test('monitorPlaneOcclusionMask never lets any visible ray cross the monitor quad over 360° orbits', () => {
+  const { geometry } = parts();
+  const camera = {
+    id: 'cam-orbit',
+    lon: -122.4194,
+    lat: 37.7749,
+    headingDeg: 42,
+    pitchDeg: -17,
+    fovDeg: 74,
+    rangeM: 180,
+    mountHeightM: 18,
+  };
+  const geom = geometry.computeFrustumGeometry(camera, 10);
+  const at = (p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat, p.alt);
+  const positions = {
+    mount: at(geom.mount),
+    capCenter: at(geom.capCenter),
+    tl: at(geom.corners.tl),
+    tr: at(geom.corners.tr),
+    br: at(geom.corners.br),
+    bl: at(geom.corners.bl),
+  };
+  const plane = monitorPlaneFrame(camera, geom, positions);
+  assert.ok(plane, 'monitorPlaneFrame builds a valid ECEF frame');
+
+  const corners = [
+    [MONITOR_OCCLUDE_TL, -1, 1],
+    [MONITOR_OCCLUDE_TR, 1, 1],
+    [MONITOR_OCCLUDE_BR, 1, -1],
+    [MONITOR_OCCLUDE_BL, -1, -1],
+  ];
+
+  // Orbit 360° around the monitor plane at street-level, elevated, and low rings.
+  for (const elevM of [-15, 0, 25, 90]) {
+    let prevMask = 0;
+    let sawAllVisible = false;
+    let sawAllHidden = false;
+    for (let deg = 0; deg < 360; deg++) {
+      const rad = (deg * Math.PI) / 180;
+      const radius = 140;
+      const eye = {
+        x:
+          plane.capCenter.x +
+          Math.cos(rad) * radius * plane.forward.x +
+          Math.sin(rad) * radius * plane.right.x +
+          elevM * plane.up.x,
+        y:
+          plane.capCenter.y +
+          Math.cos(rad) * radius * plane.forward.y +
+          Math.sin(rad) * radius * plane.right.y +
+          elevM * plane.up.y,
+        z:
+          plane.capCenter.z +
+          Math.cos(rad) * radius * plane.forward.z +
+          Math.sin(rad) * radius * plane.right.z +
+          elevM * plane.up.z,
+      };
+      const mask = monitorPlaneOcclusionMask(eye, plane, prevMask);
+      prevMask = mask;
+
+      const dEye =
+        (eye.x - plane.capCenter.x) * plane.forward.x +
+        (eye.y - plane.capCenter.y) * plane.forward.y +
+        (eye.z - plane.capCenter.z) * plane.forward.z;
+      const dMount =
+        (plane.mount.x - plane.capCenter.x) * plane.forward.x +
+        (plane.mount.y - plane.capCenter.y) * plane.forward.y +
+        (plane.mount.z - plane.capCenter.z) * plane.forward.z;
+
+      if (mask === 0) sawAllVisible = true;
+      if (
+        (mask &
+          (MONITOR_OCCLUDE_TL |
+            MONITOR_OCCLUDE_TR |
+            MONITOR_OCCLUDE_BR |
+            MONITOR_OCCLUDE_BL)) ===
+        (MONITOR_OCCLUDE_TL |
+          MONITOR_OCCLUDE_TR |
+          MONITOR_OCCLUDE_BR |
+          MONITOR_OCCLUDE_BL)
+      )
+        sawAllHidden = true;
+
+      if (dEye > 1e-2) {
+        // On the rear side, volume must be hidden and NO visible ray may pass
+        // through the open interior of the monitor quad.
+        assert.ok(
+          (mask & MONITOR_OCCLUDE_VOLUME) !== 0,
+          `elev=${elevM} deg=${deg}: rear volume must be occluded`,
+        );
+        const t = dEye / (dEye - dMount);
+        const px = eye.x + t * (plane.mount.x - eye.x) - plane.capCenter.x;
+        const py = eye.y + t * (plane.mount.y - eye.y) - plane.capCenter.y;
+        const pz = eye.z + t * (plane.mount.z - eye.z) - plane.capCenter.z;
+        const u =
+          (px * plane.right.x + py * plane.right.y + pz * plane.right.z) /
+          plane.halfW;
+        const v =
+          (px * plane.up.x + py * plane.up.y + pz * plane.up.z) / plane.halfH;
+        for (const [bit, sx, sy] of corners) {
+          if ((mask & bit) === 0) {
+            assert.equal(
+              segmentEntersOpenMonitorQuad(sx, sy, u, v),
+              false,
+              `elev=${elevM} deg=${deg} bit=${bit}: visible ray must not enter monitor quad (u=${u.toFixed(3)}, v=${v.toFixed(3)})`,
+            );
+          }
+        }
+      }
+    }
+    assert.ok(sawAllVisible, `elev=${elevM}: front side shows all 4 rays`);
+    if (Math.abs(elevM) <= 30) {
+      assert.ok(sawAllHidden, `elev=${elevM}: directly behind hides all 4 rays`);
+    }
+  }
+});
+
+test('monitorPlaneOcclusionMask applies grazing hysteresis and handles degenerate mounts safely', () => {
+  const plane = syntheticPlane();
+  // Enter rear occlusion cleanly.
+  const rearMask = monitorPlaneOcclusionMask({ x: 0, y: 100, z: 0 }, plane, 0);
+  assert.ok((rearMask & MONITOR_OCCLUDE_VOLUME) !== 0);
+
+  // Jittering just 0.05° onto the front side keeps previousMask via hysteresis.
+  const grazedFront = { x: 100, y: -0.05, z: 0 };
+  assert.equal(
+    monitorPlaneOcclusionMask(grazedFront, plane, rearMask),
+    rearMask,
+    'grazing front jitter holds state without flicker',
+  );
+  // Stepping clearly onto the front side releases occlusion cleanly.
+  assert.equal(
+    monitorPlaneOcclusionMask({ x: 100, y: -5, z: 0 }, plane, rearMask),
+    0,
+  );
+
+  // Edge-margin hysteresis on u = 1.03: visible stays visible, occluded stays occluded.
+  // eye = (82.4, 100, 0) -> t = 0.5 -> M_proj.x = 41.2 -> u = 1.03, v = 0.
+  const edgeEye = { x: 82.4, y: 100, z: 0 };
+  const fromVisible = monitorPlaneOcclusionMask(edgeEye, plane, 0);
+  assert.equal(
+    fromVisible & MONITOR_OCCLUDE_TR,
+    0,
+    'TR stays visible at u=1.03 when previously visible',
+  );
+  const fromOccluded = monitorPlaneOcclusionMask(edgeEye, plane, rearMask);
+  assert.notEqual(
+    fromOccluded & MONITOR_OCCLUDE_TR,
+    0,
+    'TR stays occluded at u=1.03 when previously occluded',
+  );
+
+  // Degenerate coplanar mount: rear hides all 4 rays + volume without NaN.
+  const coplanar = { ...plane, mount: { x: 0, y: 0, z: 0 } };
+  assert.equal(
+    monitorPlaneOcclusionMask({ x: 0, y: 50, z: 0 }, coplanar),
+    MONITOR_OCCLUDE_TL |
+      MONITOR_OCCLUDE_TR |
+      MONITOR_OCCLUDE_BR |
+      MONITOR_OCCLUDE_BL |
+      MONITOR_OCCLUDE_VOLUME,
+  );
+  assert.equal(monitorPlaneOcclusionMask({ x: 0, y: -50, z: 0 }, coplanar), 0);
+  assert.equal(monitorPlaneOcclusionMask(null, plane), 0);
+  assert.equal(monitorPlaneOcclusionMask({ x: 0, y: 50, z: 0 }, null), 0);
 });
