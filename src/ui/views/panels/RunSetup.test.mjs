@@ -275,6 +275,9 @@ test('Setup filters places once there are more than 10', async (t) => {
   await nextTick();
   // The place picked stays listed, so the choice never goes blank.
   assert.deepEqual(choices().filter((label) => !label.startsWith('+')), ['This view', 'Drawn: Rotterdam port']);
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  field.dispatchEvent(enter);
+  assert.equal(enter.defaultPrevented, true, 'Enter in the filter does not run the place picked before');
 
   setPlaces([VIEW, ...twelve.slice(0, 9)]);
   store.publishScopes([VIEW, ...twelve.slice(0, 9)]);
