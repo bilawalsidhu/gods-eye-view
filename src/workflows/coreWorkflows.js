@@ -540,7 +540,8 @@ function passEvidence(row, section, observer) {
             imaging: {
               coverage: row.coverage,
               closest: row.closest,
-              km: row.closest_km,
+              // The place's near edge, as its row says.
+              km: row.edge_km ?? row.closest_km,
               offNadir: row.off_nadir_deg,
               sun: row.sun_elevation_deg,
               daylight: row.sun_elevation_deg >= IMAGE_SUN_DEG,

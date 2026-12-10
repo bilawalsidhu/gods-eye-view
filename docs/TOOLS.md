@@ -116,7 +116,7 @@ message }`: a tool's own `ToolError` message, else code `internal` with a
 - An evidence item may carry a `section` (consecutive items of one section
   show under its heading: Imaging passes uses `upcoming` and `recent`), a
   `group` (consecutive items of one group fold under its name to the first
-  until opened: Imaging passes' constellations), an
+  until opened; no core workflow gives one now), an
   `imagery` pick, `{ satellite, day }`, which the Image button hands with the
   run's place to `installWorkflows`' `showImagery(place, pick)` option
   (`src/app/workflows.js`), and a `track`, `[{ lat, lon }]`. `showPath(runId, index)` draws item `index`'s

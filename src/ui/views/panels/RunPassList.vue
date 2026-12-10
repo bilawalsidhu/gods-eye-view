@@ -74,10 +74,12 @@ const wholeWindow = computed(() => Boolean(card.value?.pass.before && card.value
 const cardUp = computed(() => Boolean(card.value) && isUp(card.value));
 const label = computed(() => {
   if (card.value?.section === 'recent') return t('Recent pass · {name}', { name: name.value });
-  if (!bySatellite.value && picked.value != null && picked.value === cardIndex.value)
+  // A row picked: its place in the list (with a row per satellite, among
+  // those coming up), whether or not it is the next.
+  if (picked.value != null && picked.value === cardIndex.value)
     return t('Pass {i} of {n} · {name}', {
       i: formatNumber(position.value + 1),
-      n: formatNumber(entries.value.length),
+      n: formatNumber((bySatellite.value ? coming.value : entries.value).length),
       name: name.value,
     });
   if (cardUp.value) return t('Pass under way · {name}', { name: name.value });
@@ -127,7 +129,7 @@ const past = computed(() => {
 });
 // Start, middle and end of the bar: the start's clock time and hours from it,
 // or clock times when a capped list ends the bar early; with a row per
-// satellite, hours from the run's time ("-24 h", "now 7:32 PM", "+24 h").
+// satellite, hours from the run's time ("-24 h", "7:32 PM", "+24 h").
 const scale = computed(() => {
   const { fromMs, toMs } = bounds.value;
   if (bySatellite.value) return [fromMs, (fromMs + toMs) / 2, toMs].map((ms) => scaleMark(ms, runMs.value));

@@ -836,7 +836,8 @@ test('satellite passes lays its run out as a pass list: one row per satellite, w
     imaging: {
       coverage: 'swath',
       closest: base.closest,
-      km: 84.6,
+      // The place's near edge, as its row says.
+      km: 80,
       offNadir: 6.2,
       sun: 31.4,
       daylight: true,
@@ -852,6 +853,52 @@ test('satellite passes lays its run out as a pass list: one row per satellite, w
     fallbacks.some((note) => /the first \{shown\}/.test(note.text)),
     false,
   );
+});
+
+test('a drawn area’s card says how far the track passes its near edge, as its row does', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const row = {
+    satellite: 'SENTINEL-2B',
+    norad: 42063,
+    rise: '2024-01-01T10:00:00.000Z',
+    closest: '2024-01-01T10:04:00.000Z',
+    peak: '2024-01-01T10:04:10.000Z',
+    set: '2024-01-01T10:09:00.000Z',
+    duration_s: 540,
+    max_elevation_deg: 71.6,
+    rise_direction: 'NNE',
+    set_direction: 'S',
+    // 200 km from the area's centre, 100 km from its edge: in the swath.
+    closest_km: 200,
+    edge_km: 100,
+    off_nadir_deg: 12,
+    sun_elevation_deg: 31,
+    coverage: 'swath',
+    sensor: 'Sentinel-2A/B/C',
+    passes: 1,
+    field: { kind: 'swath', inner_km: 0, outer_km: 145, side: null },
+    track: [
+      [29, 49],
+      [32, 52],
+    ],
+  };
+  const { evidence } = def.collect(
+    {
+      data: {
+        show: 'imaging',
+        location: { lat: 50.45, lon: 30.52 },
+        radius_km: 100,
+        upcoming: { total: 1, rows: [row] },
+        recent: { total: 0, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  );
+  const [item] = evidence;
+  assert.equal(item.detail.values.km, 100);
+  assert.equal(item.pass.imaging.km, 100);
 });
 
 test('satellite passes no longer notes a cut list: Show more says how many there are', () => {

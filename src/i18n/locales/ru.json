@@ -5359,7 +5359,6 @@
     "many": "{count} пролётов",
     "other": "{count} пролёта"
   },
-  "now {time}": "сейчас {time}",
   "-{n} h": "-{n} ч",
   "Closest": "Ближе всего",
   "Imaged it": "Снял",

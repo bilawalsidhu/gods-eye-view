@@ -49,7 +49,7 @@ how its sensor images:
 | `needsDaylight` | `true` when its standard mode is reflective optical (visible to shortwave infrared); `false` for thermal, night-band and radar |
 | `usualOffNadirDeg` | Agile optical: the furthest it points in ordinary orders (the operator's default or standard limit), degrees; left out where it equals `maxOffNadirDeg` |
 | `usualIncidenceDeg` | Radar: `[near, far]`, the incidence range of its full-performance or nominal beams, degrees; left out where it equals `incidenceDeg` |
-| `constellation` | The family name the satellite is grouped under in pass lists (`Sentinel-2`, `WorldView`, `COSMO-SkyMed`) |
+| `constellation` | The satellite's family name (`Sentinel-2`, `WorldView`, `COSMO-SkyMed`), given with each of its passes |
 
 Imaging passes counts a pass as in reach only inside the usual limits; a
 pass between them and the maximum is listed as at the edge of reach.

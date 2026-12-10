@@ -4993,7 +4993,6 @@
   "{count} passes": {
     "other": "通過{count}回"
   },
-  "now {time}": "現在 {time}",
   "-{n} h": "-{n}時間",
   "Closest": "最接近",
   "Imaged it": "撮影済み",

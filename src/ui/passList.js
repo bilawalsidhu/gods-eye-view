@@ -69,12 +69,12 @@ export function satelliteLine(item) {
 }
 
 /**
- * A point of a window's bar from the run's time `nowMs`: "now 7:32 PM",
- * "-24 h" or "+24 h".
+ * A point of a window's bar from the run's time `nowMs`: that time ("7:32
+ * PM", not "now": a run opened again later ran then), "-24 h" or "+24 h".
  */
 export function scaleMark(ms, nowMs) {
   if (Math.abs(ms - nowMs) < 60_000)
-    return t('now {time}', { time: passClock(new Date(ms).toISOString()) });
+    return passClock(new Date(ms).toISOString());
   const n = formatNumber(Math.round(Math.abs(ms - nowMs) / 360_000) / 10);
   return ms < nowMs ? t('-{n} h', { n }) : t('+{n} h', { n });
 }

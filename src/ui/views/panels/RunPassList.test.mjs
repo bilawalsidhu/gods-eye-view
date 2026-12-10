@@ -63,14 +63,17 @@ const passTimes = defineTool({
   run: async () => ({ summary: 'passes', data: answer.data }),
 });
 
-async function mount(t, { evidence, fallbacks = [], hours = 24, back = 0, capped = false, layout = 'passList' }) {
+async function mount(t, { evidence, fallbacks = [], hours = 24, back = 0, ranAt = 0, capped = false, layout = 'passList' }) {
   answer = {
     evidence,
     fallbacks,
     layout,
     data: {
       // A window with hours back (Imaging passes) says when the run was.
-      window: back ? { from: at(-back * 60), now: at(0), to: at(hours * 60) } : { from: at(0), to: at(hours * 60) },
+      // `ranAt` minutes from now: a run opened again later.
+      window: back
+        ? { from: at(ranAt - back * 60), now: at(ranAt), to: at(ranAt + hours * 60) }
+        : { from: at(0), to: at(hours * 60) },
       capped,
     },
   };
@@ -475,12 +478,41 @@ test('the bar runs from hours back to hours ahead, with a now line and a tick pe
   });
   const scale = $$('.run-passes__scale span').map(text);
   assert.equal(scale[0], '-24 h');
-  assert.match(scale[1], /^now \d{1,2}:\d\d/);
+  assert.match(scale[1], /^\d{1,2}:\d\d/);
   assert.equal(scale[2], '+24 h');
   assert.equal($$('[data-run-window] .run-passes__tick').length, 2);
   const line = $('[data-run-window] .run-passes__now');
   assert.ok(line, 'a now line');
   assert.match(line.style.insetInlineStart, /^(49|50)(\.|%)/);
+});
+
+test('a run opened again later marks the time it ran mid-bar, not now', async (t) => {
+  await mount(t, {
+    back: 24,
+    ranAt: -120,
+    evidence: [satellite('ICEYE-X66', 10), satellite('ICEYE-X52', -16, { section: 'recent' })],
+  });
+  const scale = $$('.run-passes__scale span').map(text);
+  assert.equal(scale[0], '-24 h');
+  assert.doesNotMatch(scale[1], /now/);
+  assert.match(scale[1], /^\d{1,2}:\d\d( [AP]M)?$/);
+  assert.equal(scale[2], '+24 h');
+});
+
+test('Imaging passes: a later satellite picked is named by its place in the list, not as the next pass', async (t) => {
+  await mount(t, {
+    back: 24,
+    evidence: [
+      satellite('ICEYE-X66', 10),
+      satellite('NOAA 21 (JPSS-2)', 17),
+      satellite('ALOS-4', 40),
+      satellite('ICEYE-X52', -16, { section: 'recent' }),
+    ],
+  });
+  assert.equal(text($('[data-run-pass-label]')), 'Next pass that can image it · ICEYE-X66');
+  $('[data-run-pass-row="2"]').click();
+  await nextTick();
+  assert.equal(text($('[data-run-pass-label]')), 'Pass 3 of 3 · ALOS-4');
 });
 
 test('with nothing coming the card shows the newest recent pass', async (t) => {

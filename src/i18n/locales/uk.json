@@ -5359,7 +5359,6 @@
     "many": "{count} прольотів",
     "other": "{count} прольоту"
   },
-  "now {time}": "зараз {time}",
   "-{n} h": "-{n} год",
   "Closest": "Найближче",
   "Imaged it": "Зняв",
