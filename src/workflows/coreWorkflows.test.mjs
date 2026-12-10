@@ -901,6 +901,31 @@ test('a drawn area’s card says how far the track passes its near edge, as its 
   assert.equal(item.pass.imaging.km, 100);
 });
 
+test('satellites without sensor data, listed by how high they rise instead: the note says so above the results', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const { fallbacks } = def.collect(
+    {
+      data: {
+        show: 'all',
+        no_sensor_data: true,
+        location: { lat: 50.45, lon: 30.52 },
+        radius_km: 0,
+        upcoming: { total: 0, rows: [] },
+        recent: { total: 0, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  );
+  const note = fallbacks.find((item) =>
+    /None of these satellites has sensor data/.test(item.text ?? item),
+  );
+  assert.ok(note, 'the note is there');
+  // It changes the answer, so the run shows it on top, not in About this run.
+  assert.equal(note.tone, 'warning');
+});
+
 test('satellite passes no longer notes a cut list: Show more says how many there are', () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_passes',

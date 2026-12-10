@@ -655,11 +655,14 @@ export const satellitePassesWorkflow = defineWorkflow({
         text: msg('Orbits come from an older copy of the satellite catalog.'),
         tone: 'warning',
       });
+    // It changes the answer (passes by height, not by what they image), so
+    // it shows above the results.
     if (data.no_sensor_data)
       fallbacks.push({
         text: msg(
           'None of these satellites has sensor data, so they are listed by how high they rise.',
         ),
+        tone: 'warning',
       });
     else if (data.show !== 'all' && data.without_sensor_data > 0)
       fallbacks.push({
