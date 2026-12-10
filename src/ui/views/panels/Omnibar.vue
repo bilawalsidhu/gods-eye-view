@@ -1447,6 +1447,8 @@ function onKeydown(event) {
           if (pendingAirportEnter === current) pendingAirportEnter = null;
           if (current === generation) busy.value = false;
         });
+    } else if (waitsForLookup()) {
+      enterAfterLookup();
     } else if (installationsLookup && !navigated.value) {
       supersede();
       const current = generation;
@@ -1459,14 +1461,17 @@ function onKeydown(event) {
         .then(() => nextTick())
         .then(() => {
           if (current === generation && open.value && !navigated.value && entityCard.selectionGeneration() === selection) {
+            if (waitsForLookup()) {
+              busy.value = false;
+              return enterAfterLookup();
+            }
             return choose(items.value[active.value], { viaKey: true });
           }
         })
         .finally(() => {
-          if (current === generation) busy.value = false;
+          if (current === generation && !waitsForLookup()) busy.value = false;
         });
-    } else if (waitsForLookup()) enterAfterLookup();
-    else choose(items.value[active.value], { viaKey: true });
+    } else choose(items.value[active.value], { viaKey: true });
   } else if (event.key === 'Escape' && !showResults.value && !query.value.trim()) {
     // An empty, closed field lets go, so the app's own keys work again.
     input.value?.blur();
