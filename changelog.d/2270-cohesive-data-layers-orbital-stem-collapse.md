@@ -9,4 +9,4 @@
   layer is enabled (`staticLayerPresence.js`), and adds a shared 240 ms
   collapse / 160 ms handoff / 220 ms bloom selection transition with
   `cubicInOut` flights (`createAtlasSelectionCollapse`) (Bilawal Sidhu,
-  @bilawalsidhu, #2269).
+  @bilawalsidhu, #2270).
