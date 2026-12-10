@@ -433,3 +433,40 @@ test('a constellation’s passes fold under its name until it is opened, and Pat
   await settle();
   assert.deepEqual(labels(), ['CSG-3', 'ICEYE-X65', 'NONAME-1']);
 });
+
+test('Path is pressed only while its path is on the map, and draws it again after Hide on map', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  const track = [
+    { lat: 30.2, lon: -97.8 },
+    { lat: 30.4, lon: -97.6 },
+  ];
+  f.pending[0]({
+    ...answer,
+    data: {
+      ...answer.data,
+      evidence: [{ ...answer.data.evidence[0], track }],
+    },
+  });
+  await settle();
+  const path = () => f.$('[data-run-action="path"]');
+  const tracks = () => f.drawn.filter((artifact) => artifact.kind === 'track');
+  assert.equal(path().getAttribute('aria-pressed'), 'false');
+  path().click();
+  await settle();
+  assert.equal(path().getAttribute('aria-pressed'), 'true');
+  assert.equal(tracks().length, 1);
+  f.$('[data-run-action="overlays"]').click();
+  await settle();
+  assert.equal(tracks().length, 0);
+  assert.equal(
+    path().getAttribute('aria-pressed'),
+    'false',
+    'a hidden path is not pressed',
+  );
+  path().click();
+  await settle();
+  assert.equal(tracks().length, 1, 'Path draws it again');
+  assert.equal(path().getAttribute('aria-pressed'), 'true');
+});

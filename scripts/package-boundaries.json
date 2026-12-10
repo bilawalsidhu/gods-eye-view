@@ -9807,6 +9807,11 @@
     ],
     "external": []
   },
+  "geo-distance": {
+    "exports": ["./geo/distance"],
+    "modules": ["src/geoDistance.js"],
+    "external": []
+  },
   "fleet": {
     "exports": ["./fleet"],
     "modules": [

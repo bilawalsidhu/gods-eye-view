@@ -111,6 +111,42 @@ test('a pass path across the antimeridian is drawn whole, its longitudes wrapped
   );
 });
 
+test('a pass’s band is drawn as amber areas under its path, and goes with it', async () => {
+  const board = fakeBoard();
+  const ring = [
+    { lat: 0, lon: 1 },
+    { lat: 1, lon: 1 },
+    { lat: 1, lon: 2 },
+    { lat: 0, lon: 2 },
+    { lat: 0, lon: 1 },
+  ];
+  const remove = annotationOverlay(board)({
+    kind: 'track',
+    label: 'ICEYE-X2',
+    positions: [
+      { lat: -1, lon: 0 },
+      { lat: 2, lon: 0 },
+    ],
+    band: [ring, ring.slice(0, 2)],
+  });
+  await settle();
+  const { specs } = board.calls[0];
+  assert.deepEqual(
+    specs.map((spec) => [spec.type, spec.color]),
+    [
+      ['area', 'amber'],
+      ['route', 'amber'],
+    ],
+    'one band (a two-point ring is no area), then the path over it',
+  );
+  assert.deepEqual(specs[0].ring[1], [1, 1], 'lon, lat');
+  assert.equal(specs[0].label, '');
+  assert.equal(specs[0].measure, false, 'no size on a band');
+  remove();
+  await settle();
+  assert.equal(board.marks.size, 0, 'band and path removed together');
+});
+
 test("a pin the board matched to someone else's mark is not removed with the run", async () => {
   const board = fakeBoard({ duplicateOf: 'users-pin' });
   const remove = annotationOverlay(board)({

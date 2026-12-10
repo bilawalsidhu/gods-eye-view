@@ -150,7 +150,7 @@ function runAgain() {
             variant="action"
             size="compact"
             data-run-action="path"
-            :pressed="run.pathShown === index"
+            :pressed="run.pathShown === index && Boolean(run.artifactsShown)"
             :title="t('Show the path of {name}', { name: runText(item.label) })"
             @click="store.showPath(run.runId, index)"
             ><UiIcon name="timeline" :size="14" />{{ t('Path') }}</UiButton

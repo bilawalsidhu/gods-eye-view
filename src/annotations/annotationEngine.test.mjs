@@ -1889,6 +1889,28 @@ test('hand-drawn areas: the size stays on the label, named or not', async (t) =>
   engine.clear();
 });
 
+test('an area that asks not to be measured carries no size', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const square = [
+    [-97.75, 30.26],
+    [-97.745, 30.26],
+    [-97.745, 30.265],
+    [-97.75, 30.265],
+    [-97.75, 30.26],
+  ];
+  await engine.annotate(
+    [{ type: 'area', manual: true, ring: square, label: '', measure: false }],
+    { persist: true },
+  );
+  const [area] = engine.list();
+  assert.equal(area.label, null, 'no label at all');
+  assert.equal(area.areaM2, undefined);
+});
+
 // A voice area handle (a state, a country) is listed under Draw too, but its
 // outline came from a boundary, often in several parts with holes: no size is
 // put on it from the main ring alone.
