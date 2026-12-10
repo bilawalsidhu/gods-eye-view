@@ -8,6 +8,7 @@ import {
   annotationPill,
   clearPillMarks,
   selectMarkFromLabel,
+  selectOpenedMark,
 } from './index.js';
 import { DRAW_MARK_DETAILS_EVENT } from '../ui/contextEvents.js';
 
@@ -76,4 +77,17 @@ test('the pill’s Clear removes what the pill counts and keeps shapes drawn by 
     marks.filter((mark) => !asked[0].keep(mark)).map(({ id }) => id),
     ['k1', 't1'],
   );
+});
+
+test('a shape opened in Context is the one Delete removes; one that cannot be selected leaves nothing selected', () => {
+  let selectedId = 'a';
+  const engine = {
+    select: (id) => (id === 'hidden' ? false : ((selectedId = id), true)),
+    deselect: () => ((selectedId = null), true),
+    getSelectedId: () => selectedId,
+  };
+  selectOpenedMark(engine, 'b');
+  assert.equal(engine.getSelectedId(), 'b');
+  selectOpenedMark(engine, 'hidden');
+  assert.equal(engine.getSelectedId(), null);
 });

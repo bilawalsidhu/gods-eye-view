@@ -35,6 +35,17 @@ export function selectMarkFromLabel(engine, id, doc = globalThis.document) {
 }
 
 /**
+ * A shape's card opened in Context (from its row, or as it is finished)
+ * selects the shape, so Delete removes the shape whose card is open. A shape
+ * that cannot be selected (hidden) leaves nothing selected.
+ * @param {{select: (id: string) => boolean, deselect: () => boolean}} engine
+ * @param {string} id
+ */
+export function selectOpenedMark(engine, id) {
+  if (!engine.select(id)) engine.deselect();
+}
+
+/**
  * What the annotation pill by the search bar shows for the visible marks:
  * the transient search outline (Keep or Dismiss), and how many outlines
  * from search or voice are kept, in the last one's colour. Shapes drawn by
@@ -238,12 +249,18 @@ export function initAnnotations({
   };
   const doc = typeof document !== 'undefined' ? document : null;
   doc?.addEventListener?.('keydown', onKeydown);
+  const onDetails = (event) => {
+    const id = event?.detail?.id;
+    if (typeof id === 'string') selectOpenedMark(engine, id);
+  };
+  doc?.addEventListener?.(DRAW_MARK_DETAILS_EVENT, onDetails);
 
   const rawDestroy = engine.destroy;
   engine.destroy = () => {
     stopUndoTimer();
     offChange();
     doc?.removeEventListener?.('keydown', onKeydown);
+    doc?.removeEventListener?.(DRAW_MARK_DETAILS_EVENT, onDetails);
     store.connectHudActions(null);
     store.publishHud(null);
     rawDestroy();
