@@ -80,15 +80,19 @@ test('flat maps keep zooming out unlimited', () => {
   assert.equal(controller.maximumZoomDistance, Infinity);
 });
 
-test('the viewer options take multisampling, by default 4, and keep the drawing buffer', async () => {
+test('the viewer options take multisampling, by default 4, enable scene3DOnly, keep the drawing buffer, and disable default canvas antialias', async () => {
   const { applicationViewerOptions } = await import('./applicationViewer.js');
   const credits = {};
   const plain = applicationViewerOptions(credits);
   assert.equal(plain.msaaSamples, 4);
+  assert.equal(plain.scene3DOnly, true);
   assert.equal(plain.contextOptions.webgl.preserveDrawingBuffer, true);
+  assert.equal(plain.contextOptions.webgl.antialias, false);
   const given = applicationViewerOptions(credits, { msaa: 0 });
   assert.equal(given.msaaSamples, 1, 'Cesium’s 1 is off');
+  assert.equal(given.scene3DOnly, true);
   assert.equal(given.contextOptions.webgl.preserveDrawingBuffer, true);
+  assert.equal(given.contextOptions.webgl.antialias, false);
   assert.equal(applicationViewerOptions(credits, { msaa: 8 }).msaaSamples, 8);
 });
 
