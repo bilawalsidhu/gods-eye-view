@@ -15,7 +15,7 @@ import {
 import { CCTV_HELPER_PICK_ID } from './pickIds.js';
 import { isHeadingEstimated } from './headingConfidence.js';
 import { t } from '../../i18n/index.js';
-import { attachCctvVideo } from './videoPlayback.js';
+import { attachCctvVideo, mediaUrlKey } from './videoPlayback.js';
 import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
 import { stableSampleHash } from '../../data/detectionCohort.js';
 
@@ -454,34 +454,72 @@ export function createControls({
     /**
      * A video camera's own stream, for a view that keeps playing it after the
      * layer's projection lets it go (a docked camera with Cameras off). Null
-     * for a still camera, a browser-overlay camera or one the layer does not
-     * hold. The records stay while the layer is off.
+     * for a still camera, a browser-overlay camera, one the layer does not
+     * hold, or one whose source offers no video now (its stills show until
+     * it does). The records stay while the layer is off. `key` names the
+     * video without the parameters that change on every ask (see
+     * `mediaUrlKey`): a source with a new key is another video.
      * @param {string} cameraId
-     * @returns {?{url: string, feedType: string}}
+     * @returns {?{url: string, feedType: string, key: string}}
      */
     streamSourceForCamera(cameraId) {
       const camera = layerState._recordById.get(String(cameraId))?.camera;
       if (!camera || parts.model.isBrowserOverlayCamera(camera)) return null;
       const feedType = parts.model.normalizeFeedType(camera.feedType);
       if (!parts.model.isVideoFeedType(feedType)) return null;
-      return { url: source.getMediaUrl(camera), feedType };
+      const url = source.getMediaUrl(camera);
+      return url ? { url, feedType, key: mediaUrlKey(url) } : null;
     },
 
     /**
      * Play a stream from `streamSourceForCamera` into a muted, inline video
      * element: one connection, released (and its lease returned) by the
-     * handle's `dispose()`; `onFailure` hears a stream that cannot play.
+     * handle's `dispose()`; `onFailure` hears a stream that cannot play,
+     * `onStills` a recorded stream waiting for video to start and `onVideo`
+     * it playing again. A stream attached while the layer's streams are
+     * paused starts paused.
      * @param {HTMLVideoElement} video
      * @param {{url: string, feedType: string}} stream
-     * @param {{onFailure?: () => void}} [options]
+     * @param {{onFailure?: () => void, onStills?: () => void,
+     *   onVideo?: () => void}} [options]
      * @returns {{dispose: () => void}}
      */
-    attachCameraStream(video, stream, { onFailure = () => {} } = {}) {
+    attachCameraStream(
+      video,
+      stream,
+      { onFailure = () => {}, onStills = () => {}, onVideo = () => {} } = {},
+    ) {
       video.muted = true;
       video.playsInline = true;
       video.crossOrigin = 'anonymous';
       video.preload = 'auto';
-      return attachCctvVideo(video, stream.url, stream.feedType, { onFailure });
+      return parts.projection.trackStream(
+        attachCctvVideo(video, stream.url, stream.feedType, {
+          onFailure,
+          onStills,
+          onVideo,
+          paused: layerState._streamsPaused,
+        }),
+      );
+    },
+
+    /**
+     * Pause every attached stream where it is: a recorded one stops loading
+     * and holds its place (its next playlist and its wait for video wait
+     * too); a stream attached meanwhile starts paused.
+     */
+    pauseStreams() {
+      layerState._streamsPaused = true;
+      for (const playback of layerState._streams) playback.pause?.();
+    },
+
+    /**
+     * Resume the streams `pauseStreams` held: a finite or event playlist from
+     * where it stopped, a live one from the time its frozen frame was taken.
+     */
+    resumeStreams() {
+      layerState._streamsPaused = false;
+      for (const playback of layerState._streams) playback.resume?.();
     },
 
     /**

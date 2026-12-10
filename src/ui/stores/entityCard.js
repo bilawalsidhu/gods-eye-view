@@ -29,7 +29,12 @@ import {
   unlistedInScope,
 } from '../inspectorOverhead.js';
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
-import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
+import {
+  contextRadiusKm,
+  DEFAULT_CONTEXT_RADIUS_KM,
+  overheadRangeKm,
+} from '../contextRadius.js';
+import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
 import { showImageryHere } from '../imageryHere.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
@@ -57,6 +62,7 @@ import {
   PLACE_LAYER,
   placeIdentity,
   placeKey,
+  overheadAnchorAltitudeM,
 } from '../placeCard.js';
 
 const LOCAL_SCOPE_LAYERS = new Set([
@@ -76,6 +82,29 @@ const LOCAL_SCOPE_LAYERS = new Set([
   'osm-places',
 ]);
 export const supportsLocalScopes = (id) => LOCAL_SCOPE_LAYERS.has(id);
+/** Whether a layer's Nearby comes from Inspect's local-scope reader. */
+export const readsLocalScope = (id) =>
+  supportsLocalScopes(id) || isOverheadAircraftLayer(id);
+
+/**
+ * null when loaded data covers the radius; 'not-loaded' when opening the place
+ * would load it; else 'unavailable'. The layer's loadedCountArea decides: a
+ * circle must contain the radius, null is worldwide. Without one, Flights under
+ * its regional fallback is 'not-loaded' and other layers count only if in
+ * WORLDWIDE_COUNT_LAYERS.
+ */
+function nearbyCountCoverage(id, stats, center, radius, tone) {
+  const area = stats?.loadedCountArea;
+  if (area === null) return null;
+  if (area) {
+    if (!Number.isFinite(area.radiusKm) || radius > area.radiusKm)
+      return 'unavailable';
+    const distance = greatCircleKm(center, area);
+    return distance + radius <= area.radiusKm ? null : 'not-loaded';
+  }
+  if (id === 'flights' && tone === 'fallback') return 'not-loaded';
+  return WORLDWIDE_COUNT_LAYERS.has(id) ? null : 'unavailable';
+}
 
 /** How Nearby presents an empty layer when its feed is unavailable or loading. */
 export function emptyFeedState(stats) {
@@ -1809,7 +1838,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   // Each keeps one latest projection per layer, independent of the other reader.
   const nearbyCard = { cache: new Map(), last: null };
   const nearbyFiltered = { cache: new Map(), last: null };
-  const nearbyScopes = [nearbyCard, nearbyFiltered];
+  // countNear's reads, so a count and the satellite card keep their own.
+  const nearbyCounted = { cache: new Map(), last: null };
+  const nearbyScopes = [nearbyCard, nearbyFiltered, nearbyCounted];
   /**
    * What each layer that is on has within a radius (see nearbyForLayer),
    * remembered per layer as the in-view answer is (readLayers): the centre,
@@ -1819,7 +1850,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * @param {number} lon
    * @param {{radiusKm?: number, limit?: number, query?: string, excludeKey?: string, excludeLayers?: string[], onlyLayers?: string[], breakdown?: boolean, overheadRange?: boolean, closestFlights?: boolean, beyondLayers?: string[]|null, footprint?: object|null, cache?: boolean}} [options]
    *   `closestFlights` lists Flights' closest three when its radius is empty;
-   *   `cache: false` reads without replacing the remembered answer.
+   *   `cache: false` reads without replacing the remembered answer; `scope`
+   *   (internal) is the remembered answer to read and replace instead of
+   *   the card's or the filtered one.
    * @param {string[]|null} [options.beyondLayers] Layers allowed to return rows outside the radius.
    * @param {object|null} [options.footprint] The view (`corners`, `rect`,
    *   `heightM`) whose ground distance the radius is measured from, instead
@@ -1835,6 +1868,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       beyondLayers = null,
       footprint = null,
       cache = true,
+      scope: ownScope = null,
       ...asked
     } = options;
     // A hemisphere or whole-globe stand-in has no ground footprint: measure
@@ -1847,9 +1881,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const scope =
       cache === false
         ? { cache: new Map(), last: null }
-        : onlyLayers
-          ? nearbyFiltered
-          : nearbyCard;
+        : ownScope || (onlyLayers ? nearbyFiltered : nearbyCard);
     const rows = liveLayers(dm).filter(
       (row) =>
         (!onlyLayers || onlyLayers.includes(row.id)) &&
@@ -1909,6 +1941,122 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
           .filter(Boolean),
       };
     return scope.last.lists;
+  }
+
+  /**
+   * Count a layer's loaded items within Context's Nearby radius of the
+   * selected card, as Context's Nearby reads them. Returns {state:
+   * 'unavailable'|'loading'|'not-loaded'}, or {state: 'count', value,
+   * radius, label} ({…, items} for a strict FIRMS count). Never selects or
+   * moves the camera.
+   */
+  function countNear(layerId, { minFrpExclusive } = {}) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    const row = allLayers().find(({ id }) => id === layerId);
+    const module = layerModule(layerId);
+    const unavailable = { state: 'unavailable' };
+    const loading = { state: 'loading' };
+    if (
+      !row?.enabled ||
+      typeof module?.getAnalystRecords !== 'function' ||
+      module.supportsAnalystRecords === false
+    )
+      return unavailable;
+    const stats = row.stats;
+    // A feed refreshing over loaded data still counts what it has.
+    const loaded =
+      Number(stats?.count) > 0 || Number.isFinite(stats?.lastUpdate);
+    const tone = layerFeedState(loaded ? { ...stats, loading: false } : stats);
+    if (
+      ['unavailable', 'degraded', 'stale'].includes(tone) ||
+      stats?.keyRequired ||
+      stats?.sourceUnavailable ||
+      (tone === 'fallback' &&
+        (stats?.stale || stats?.degraded || stats?.error)) ||
+      Number(stats?.status) >= 400
+    )
+      return unavailable;
+    if (tone === 'loading' || !loaded) return loading;
+    // A partial feed's count is no count of the radius.
+    if (stats?.partial === true) return unavailable;
+
+    const subject = card.value;
+    if (!subject || locationWithheld.value) return unavailable;
+    const center = {
+      lat: subject.lat ?? subject.latitude,
+      lon: subject.lon ?? subject.longitude,
+      altitudeM: overheadAnchorAltitudeM(subject),
+    };
+    if (!Number.isFinite(center.lat) || !Number.isFinite(center.lon))
+      return unavailable;
+    const radius = contextRadiusKm.value;
+    const coverage = nearbyCountCoverage(layerId, stats, center, radius, tone);
+    if (coverage) return { state: coverage };
+
+    const excludeKey = subject.key || '';
+    if (minFrpExclusive !== undefined) {
+      const filter = module.getParams?.();
+      if (filter?.confidence !== 'high' || filter?.minFrp !== minFrpExclusive)
+        return unavailable;
+      try {
+        const group = nearbyForLayer(dataManager(), row, center, {
+          radiusKm: radius,
+          limit: LIST_PAGE_SIZE,
+          minFrpExclusive,
+          excludeKey,
+          throwOnReadError: true,
+        });
+        if (!Number.isFinite(group?.count)) return unavailable;
+        return {
+          state: 'count',
+          value: group.count,
+          radius,
+          items: group.items,
+        };
+      } catch {
+        return unavailable;
+      }
+    }
+    const group =
+      view.value?.center &&
+      selectedScopeOwner.value?.() &&
+      readsLocalScope(layerId)
+        ? inspectorGroup(layerId, radius, {
+            row,
+            anchor: center,
+            excludeKey,
+            limit: LIST_ROWS,
+            beyond: LIST_BEYOND_ROWS,
+            overheadRadius: overheadRangeKm.value,
+            cache: false,
+          })
+        : nearbyLayers(center.lat, center.lon, {
+            onlyLayers: [layerId],
+            radiusKm: radius,
+            excludeKey,
+            limit: LIST_ROWS,
+            beyond: LIST_BEYOND_ROWS,
+            closestFlights: true,
+            scope: nearbyCounted,
+          })[0];
+    if (group?.loading) return loading;
+    if (!group || group.readFailed || !Number.isFinite(group.count))
+      return unavailable;
+    const { count } = composeNearbyRows(module, group, {
+      center,
+      radiusKm: radius,
+      pageSize: LIST_PAGE_SIZE,
+      remembers: true,
+      excludeKey,
+    });
+    return {
+      state: 'count',
+      value: count + (group.overhead?.nearbyCount ?? 0),
+      radius,
+      label: subject.title || subject.name || '',
+    };
   }
 
   function nearbySelected() {
@@ -2743,7 +2891,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     return shell.value.flyTo(target, { explicit: true });
   }
   /** Fly back to a pinned view: the camera as it was (see setView's pose). */
-  const flyToPose = (pose) => shell.value?.flyToPose?.(pose);
+  function flyToPose(pose) {
+    if (!shell.value?.flyToPose) return;
+    noteViewCommand();
+    return shell.value.flyToPose(pose);
+  }
   /** `owned`: whether an open Context view keeps the ring on the item. */
   const setRadiusRing = (centre, radiusKm, options) =>
     shell.value?.setRadiusRing?.(centre, radiusKm, options);
@@ -2902,6 +3054,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     isLocalOnly,
     setLayerParams,
     nearbySelected,
+    countNear,
     alertsAt,
     liveLayers,
     allLayers,

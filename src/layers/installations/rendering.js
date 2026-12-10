@@ -316,6 +316,8 @@ export function createRendering({
       record.class,
       record.kind,
       record.name,
+      // Its dot appears once its marker point is known.
+      record.markerPending ? 'pending' : '',
       footprints.length,
       outlines.length,
       points,
@@ -337,7 +339,8 @@ export function createRendering({
         height: rendered.heightM,
       },
       height: 'clampGround',
-      show: !record.namedArea && !rendered.selected,
+      // No dot at a point the names pack may yet replace (`markerPending`).
+      show: !record.namedArea && !record.markerPending && !rendered.selected,
       pixelSize: useBadgeMarkers ? 5.5 : 9,
       color: colorFor(record),
       ...(useBadgeMarkers
@@ -372,7 +375,7 @@ export function createRendering({
       ? layerState.recordById.get(layerState.selectedId)
       : null;
     const key =
-      record && rendered.selected && !record.namedArea
+      record && rendered.selected && !record.namedArea && !record.markerPending
         ? [record.id, record.longitude, record.latitude, rendered.heightM].join(
             '|',
           )

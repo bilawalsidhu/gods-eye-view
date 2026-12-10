@@ -16,7 +16,7 @@ import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { LIST_BEYOND_ROWS, LIST_ROWS, composeNearbyRows, rememberedRows, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { nearbyGroups, ownLayerFirst, remembersSeen } from '../../nearbyGroups.js';
 import UiButton from '../../kit/UiButton.vue';
-import { LIST_PAGE_SIZE } from '../../kit/ContextListCard.vue';
+import { LIST_PAGE_SIZE } from '../../contextNearby.js';
 import UiIcon from '../../kit/UiIcon.vue';
 import LayerCard from './LayerCard.vue';
 import LayerFilters from './LayerFilters.vue';
