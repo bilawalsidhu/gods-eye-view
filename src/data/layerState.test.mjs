@@ -3645,3 +3645,46 @@ test('desktop profile continues to restore enabled layers concurrently', async (
   await restorePromise;
   coordinator.destroy();
 });
+
+test('constrained serialized restore enables dependencies before dependent layers (Missions and Contacts)', async () => {
+  const order = [];
+  const makeTrack = (id) => ({
+    enable: async () => {
+      order.push(id);
+      return true;
+    },
+  });
+  const manager = productionManager({
+    'rocket-launches': makeTrack('rocket-launches'),
+    satellites: makeTrack('satellites'),
+    'military-awareness': makeTrack('military-awareness'),
+    'military-installations': makeTrack('military-installations'),
+  });
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+    profile: 'constrained',
+  });
+  const shared = createDefaultLayerState();
+  shared.enabledLayerIds = [
+    'rocket-launches',
+    'satellites',
+    'military-awareness',
+    'military-installations',
+  ];
+
+  await coordinator.start({
+    shareLayerState: shared,
+    allowLocalState: false,
+  });
+
+  assert.ok(
+    order.indexOf('satellites') < order.indexOf('rocket-launches'),
+    `satellites must restore before rocket-launches (got ${order.join(', ')})`,
+  );
+  assert.ok(
+    order.indexOf('military-installations') <
+      order.indexOf('military-awareness'),
+    `military-installations must restore before military-awareness (got ${order.join(', ')})`,
+  );
+  coordinator.destroy();
+});

@@ -28,19 +28,35 @@ import { browserStorage } from '../browserStorage.js';
 function defaultProfileOf(env = globalThis) {
   const body = env?.body ?? env?.document?.body ?? null;
   if (body?.classList?.contains?.('mobile-shell')) return 'constrained';
-  const matchMedia =
-    typeof env?.matchMedia === 'function' ? env.matchMedia : null;
-  if (matchMedia?.('(pointer: coarse) and (hover: none)')?.matches)
-    return 'constrained';
-  if (
-    matchMedia?.('(pointer: coarse)')?.matches &&
-    !matchMedia?.('(any-pointer: fine)')?.matches
-  )
-    return 'constrained';
+  if (typeof env?.matchMedia === 'function') {
+    try {
+      if (env.matchMedia('(pointer: coarse) and (hover: none)')?.matches)
+        return 'constrained';
+      if (
+        env.matchMedia('(pointer: coarse)')?.matches &&
+        !env.matchMedia('(any-pointer: fine)')?.matches
+      )
+        return 'constrained';
+    } catch {
+      // Browser or test stubs may disallow matchMedia access.
+    }
+  }
   const deviceMemory = env?.navigator?.deviceMemory;
   if (Number.isFinite(deviceMemory) && deviceMemory <= 4) return 'constrained';
   return 'desktop';
 }
+
+/**
+ * Dependent layers whose `enable()` checks whether their dependency layers are
+ * already enabled to decide dependency ownership (`rocket-launches` ->
+ * `satellites`, `military-awareness` -> contacts dependencies). During
+ * serialized constrained restores, these MUST run after their dependencies so
+ * they never claim ownership of a layer that the same share explicitly enabled.
+ */
+const CONSTRAINED_DEPENDENT_LAYERS = new Set([
+  'rocket-launches',
+  'military-awareness',
+]);
 
 /** Re-check cadence while a shared subject waits for its feed row to arrive. */
 const PENDING_TRACKING_POLL_MS = 1_000;
@@ -567,7 +583,19 @@ export class LayerStateCoordinator {
       // do not spike memory/CPU concurrently. Desktop preserves full fan-out.
       if (this._isConstrainedProfile()) {
         const disables = pending.filter((item) => !item.targetEnabled);
-        const enables = pending.filter((item) => item.targetEnabled);
+        // Stable-partition enables so dependency layers finish restoring before
+        // dependent layers (Missions, Contacts) check whether they are on.
+        const baseEnables = [];
+        const dependentEnables = [];
+        for (const item of pending) {
+          if (!item.targetEnabled) continue;
+          if (CONSTRAINED_DEPENDENT_LAYERS.has(item.entry.id)) {
+            dependentEnables.push(item);
+          } else {
+            baseEnables.push(item);
+          }
+        }
+        const enables = [...baseEnables, ...dependentEnables];
         await Promise.all(
           disables.map(async (item) => {
             results[item.index] = await runVisibilityRestore(item);
