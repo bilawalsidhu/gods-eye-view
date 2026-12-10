@@ -1818,6 +1818,8 @@ export function createRendering({
         layerState._enabled &&
         isActive &&
         !parts.model.isBrowserOverlayCamera(record.camera) &&
+        (parts.model.isExplicitActiveCamera(record.camera.id) ||
+          parts.model.isPrefetchAltitudeAllowed()) &&
         (layerState._showProjection ||
           parts.model.isVideoFeedCamera(record.camera))
       ) {

@@ -1173,7 +1173,9 @@ test('altitude-gated CCTV frame prefetch: orbital/continental skips bulk loading
   };
   hoverParts.model = createModel({
     state: hoverState,
-    services: { focus: { focusPassIsNeeded: () => false, getFocusTarget: () => null } },
+    services: {
+      focus: { focusPassIsNeeded: () => false, getFocusTarget: () => null },
+    },
     parts: hoverParts,
     source: {},
   });
@@ -1195,4 +1197,330 @@ test('altitude-gated CCTV frame prefetch: orbital/continental skips bulk loading
     userGesture: true,
   });
   assert.equal(hoverState._cardFetchCount, 1);
+  layer.destroy(viewer);
+});
+
+test('orbital CCTV enable does not start provisional MP4 video preload and picking current provisional camera wakes projection', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  const videoSrcAssignments = [];
+  const createdVideos = [];
+  class FakeImage {
+    constructor() {
+      this._src = '';
+    }
+    set src(v) {
+      this._src = v;
+    }
+    get src() {
+      return this._src;
+    }
+    removeAttribute(name) {
+      if (name === 'src') this._src = '';
+    }
+  }
+  globalThis.Image = FakeImage;
+  let rafScheduled = 0;
+  globalThis.requestAnimationFrame = () => {
+    rafScheduled += 1;
+    return rafScheduled;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: (tag) => {
+      if (tag === 'video') {
+        const video = {
+          _src: '',
+          paused: true,
+          ended: false,
+          readyState: 0,
+          set src(val) {
+            this._src = val;
+            if (val) videoSrcAssignments.push(val);
+          },
+          get src() {
+            return this._src;
+          },
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          removeAttribute(name) {
+            if (name === 'src') this._src = '';
+          },
+          play: () => Promise.resolve(),
+          pause: () => {},
+          load: () => {},
+        };
+        createdVideos.push(video);
+        return video;
+      }
+      return {
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          fillStyle: '',
+          strokeStyle: '',
+          font: '',
+          strokeRect: () => {},
+          fillRect: () => {},
+          clearRect: () => {},
+          drawImage: () => {},
+          fillText: () => {},
+          beginPath: () => {},
+          moveTo: () => {},
+          lineTo: () => {},
+          stroke: () => {},
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+        }),
+      };
+    },
+  };
+  const fetchedUrls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    fetchedUrls.push(String(url));
+    return new Response(new Uint8Array([1, 2, 3]), {
+      headers: { 'content-type': 'image/jpeg' },
+    });
+  });
+  t.mock.method(URL, 'createObjectURL', () => 'blob:test-frame');
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+  t.after(() => {
+    globalThis.document = prevDocument;
+    globalThis.Image = prevImage;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  });
+
+  const { createCctvLayer } = await import('./index.js');
+  const { fakeDrawPort } = await import('../../testSupport/fakeDrawPort.mjs');
+  const { fromDegrees } = await import('../../geo/ellipsoid.js');
+
+  const fake = fakeDrawPort();
+  let eyeHeightM = 3_000_000;
+  let eyeLon = -97.74;
+  let eyeLat = 30.27;
+  const listeners = new Map();
+  const emitCamera = (event) => {
+    for (const cb of listeners.get(event) || []) cb();
+  };
+  const pose = () => {
+    const position = fromDegrees(eyeLon, eyeLat, eyeHeightM);
+    const len = Math.hypot(position.x, position.y, position.z) || 1;
+    const direction = {
+      x: -position.x / len,
+      y: -position.y / len,
+      z: -position.z / len,
+    };
+    const lonRad = (eyeLon * Math.PI) / 180;
+    const right = { x: -Math.sin(lonRad), y: Math.cos(lonRad), z: 0 };
+    const up = {
+      x: right.y * direction.z - right.z * direction.y,
+      y: right.z * direction.x - right.x * direction.z,
+      z: right.x * direction.y - right.y * direction.x,
+    };
+    return {
+      lat: eyeLat,
+      lon: eyeLon,
+      position,
+      direction,
+      up,
+      right,
+      height: eyeHeightM,
+      pitch: (-45 * Math.PI) / 180,
+      fovy: Math.PI / 3,
+      aspectRatio: 16 / 9,
+    };
+  };
+  const viewer = {
+    isDestroyed: () => false,
+    canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
+  };
+  const unbind = bindRenderer(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    draw: fake,
+    camera: {
+      pose,
+      visiblePoints: () => true,
+      on(event, cb) {
+        let set = listeners.get(event);
+        if (!set) {
+          set = new Set();
+          listeners.set(event, set);
+        }
+        set.add(cb);
+        return () => set.delete(cb);
+      },
+      flyToBounds: () => {},
+    },
+    query: {
+      project: () => ({ x: 400, y: 300 }),
+      pick: () => null,
+    },
+    globe: {
+      isGlobeVisible: () => true,
+      isSettled: () => true,
+      surfaceVersion: () => 1,
+      on: () => () => {},
+    },
+    frame: { requestRender: () => {}, on: () => () => {} },
+    input: { on: () => () => {}, setCameraInputEnabled: () => {} },
+  });
+  t.after(unbind);
+
+  const cameras = [
+    {
+      id: 'mp4-orbital-cam',
+      name: 'Orbital MP4',
+      city: 'Austin',
+      lon: -97.74,
+      lat: 30.27,
+      feedType: 'video',
+      feedKind: 'mp4',
+      streamUrl: 'https://example.test/live.mp4',
+      headingDeg: 0,
+      pitchDeg: -10,
+      fovDeg: 60,
+      rangeM: 120,
+      mountHeightM: 12,
+      groundElevationM: 150,
+      groundHeights: { mount: 150 },
+    },
+    {
+      id: 'still-orbital-cam',
+      name: 'Orbital Still',
+      city: 'Denver',
+      lon: -104.99,
+      lat: 39.74,
+      feedType: 'image',
+      feedKind: 'still',
+      imageUrl: 'https://example.test/still.jpg',
+      headingDeg: 0,
+      pitchDeg: -10,
+      fovDeg: 60,
+      rangeM: 120,
+      mountHeightM: 12,
+      groundElevationM: 1600,
+      groundHeights: { mount: 1600 },
+    },
+  ];
+
+  const layer = createCctvLayer({
+    presentation: {
+      markerMode: 'glow',
+      atlas: { stems: true, streetBadges: true, accent: '#5cc8ff' },
+    },
+    source: {
+      getCatalog: async () => ({ sources: cameras }),
+      getHealth: async () => ({}),
+      getFrameUrl: (c) => c.imageUrl || `/api/cctv/frame?id=${c.id}`,
+      getMediaUrl: (c) => c.streamUrl || '',
+    },
+    services: {
+      overlays: {
+        clearOverlaySource: () => {},
+        hitTestWorldOverlay: () => null,
+        setOverlayEntries: () => {},
+        setOverlaySourceVisible: () => {},
+      },
+      render: {
+        holdContinuousRender: () => {},
+        releaseContinuousRender: () => {},
+        governorRequestRender: () => {},
+      },
+      activation: {
+        CCTV_ACTIVATION_RESULT: {
+          ACTIVATED: 'activated',
+          UNCHANGED: 'unchanged',
+          NOT_FOUND: 'not-found',
+        },
+        activateCctvCameraFromWorldClick: () => {},
+      },
+      picking: {
+        resolvePickId: () => null,
+        findPickOwner: () => null,
+        registerPickOwner: () => {},
+        unregisterPickOwner: () => {},
+        registerClickClaim: () => {},
+        unregisterClickClaim: () => {},
+        clickCard: () => null,
+        isOwnedByOtherLayer: () => false,
+        isUnderOtherCard: () => false,
+      },
+      focus: {
+        focusNowMs: () => 0,
+        getFocusTarget: () => null,
+        focusPassIsNeeded: () => false,
+        advanceSpriteFocus: () => ({
+          factor: 1,
+          active: false,
+          transitioning: false,
+        }),
+        focusAlphaNeedsWrite: () => false,
+        onFocusTargetAppear: () => () => {},
+      },
+      terrain: {
+        resolveEllipsoidalGround: () => 0,
+        geoidUndulationAt: () => 0,
+      },
+      mesh: {
+        sampleMeshFloor: () => null,
+        sampleMeshFloorCells: async () => new Map(),
+        cachedMeshFloor: () => null,
+        resetMeshFloorCache: () => {},
+      },
+      ground: {
+        resolveGroundPriors: async () => null,
+        resolveGroundFloorCells: async () => new Map(),
+        cachedGroundFloor: () => null,
+        floorAltitudeM: () => 0,
+        warmGroundFloor: async () => {},
+      },
+      credits: {
+        addDataCredit: () => {},
+        removeDataCredit: () => {},
+        syncLayerCredits: () => {},
+      },
+      locations: { CITY_POIS: {} },
+      context: {
+        selectEntityContext: () => {},
+        clearSelectedEntityContextForLayer: () => {},
+      },
+      sprites: { spriteDrawOrder: () => 0 },
+    },
+  });
+
+  await layer.init(viewer);
+  layer.enable(viewer);
+  // 1. Provisional MP4 camera at 3,000 km must NOT start preloading video.
+  assert.equal(
+    videoSrcAssignments.length,
+    0,
+    'orbital enable must not start unrequested MP4 video preload',
+  );
+  assert.equal(fetchedUrls.length, 0);
+
+  // 2. Pan over still camera so moveEnd provisionally selects it, then explicitly pick it.
+  eyeLon = -104.99;
+  eyeLat = 39.74;
+  emitCamera('moveEnd');
+  assert.equal(layer.getUIState().activeCameraId, 'still-orbital-cam');
+  assert.equal(fetchedUrls.length, 0);
+  rafScheduled = 0;
+
+  const picked = layer.pickById('still-orbital-cam', { center: false });
+  assert.equal(picked, true);
+  assert.ok(
+    rafScheduled > 0,
+    'picking current provisional camera wakes projection rAF loop',
+  );
+  assert.ok(
+    fetchedUrls.length > 0,
+    'picking current provisional camera requests its first projection frame',
+  );
+  layer.destroy(viewer);
 });

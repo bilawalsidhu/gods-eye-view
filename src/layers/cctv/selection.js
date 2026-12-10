@@ -132,8 +132,27 @@ export function createSelection({
       )
     ) {
       // Picking the camera a settled move re-opened is still a pick: later
-      // settled moves must leave it alone.
+      // settled moves must leave it alone, and if the camera was previously
+      // provisional above the altitude gate, wake its projection runtime/loop.
+      const wasProvisional = layerState._openingCameraProvisional;
       if (!opening) layerState._openingCameraProvisional = false;
+      if (!opening && wasProvisional && layerState._enabled && record) {
+        if (
+          !parts.model.isBrowserOverlayCamera(record.camera) &&
+          (layerState._showProjection ||
+            parts.model.isVideoFeedCamera(record.camera))
+        ) {
+          const runtime = parts.projection.ensureProjectionRuntime(record);
+          if (layerState._showProjection && runtime) {
+            parts.projection.setPlaneVisible(runtime, true);
+          }
+          parts.projection.startProjectionLoop();
+          if (layerState._showProjection) {
+            parts.frames.refreshProjectionImage(record, true);
+          }
+        }
+        parts.presentation.notifyListeners();
+      }
       // Browser-only feeds have a separate player; a reselect retries it
       // without re-running activation or touching the projection geometry.
       if (parts.model.isBrowserOverlayCamera(record.camera)) {
