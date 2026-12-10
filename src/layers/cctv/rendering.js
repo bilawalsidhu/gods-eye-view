@@ -1670,6 +1670,40 @@ export function createRendering({
   // per tick into the scratch buffer and per-record eye cache.
   const _occlusionEyeScratch = new Float64Array(3);
 
+  function writeCachedOcclusionEye(record, ex, ey, ez, frame) {
+    const cachedEye = record.frustumOcclusionEye;
+    const cachedVec = record._frustumOcclusionEyeVec;
+    if (!cachedVec || !cachedEye) {
+      const vec = new Float64Array(3);
+      vec[0] = ex;
+      vec[1] = ey;
+      vec[2] = ez;
+      record._frustumOcclusionEyeVec = vec;
+      record.frustumOcclusionEye = {
+        get x() {
+          return vec[0];
+        },
+        get y() {
+          return vec[1];
+        },
+        get z() {
+          return vec[2];
+        },
+        frame,
+      };
+    } else {
+      cachedVec[0] = ex;
+      cachedVec[1] = ey;
+      cachedVec[2] = ez;
+      if (cachedEye.frame !== frame) cachedEye.frame = frame;
+    }
+  }
+
+  function clearCachedOcclusionEye(record) {
+    record.frustumOcclusionEye = null;
+    record._frustumOcclusionEyeVec = null;
+  }
+
   /**
    * Keep the active camera's 4 frustum corner rays and translucent viewshed
    * volume occluded whenever they lie behind the active monitor plane from the
@@ -1689,8 +1723,7 @@ export function createRendering({
       !parts.model.isBrowserOverlayCamera(record.camera)
     );
     if (!planeShowing) {
-      record.frustumOcclusionEye = null;
-      record._frustumOcclusionEyeVec = null;
+      clearCachedOcclusionEye(record);
       if (!record.frustumOcclusionMask && !record.viewshedOccluded)
         return false;
       return applyRecordFrustumOcclusion(record, 0, false);
@@ -1726,30 +1759,7 @@ export function createRendering({
       cachedVec[2] === ez
     )
       return false;
-    if (!cachedVec || !cachedEye) {
-      const vec = new Float64Array(3);
-      vec[0] = ex;
-      vec[1] = ey;
-      vec[2] = ez;
-      record._frustumOcclusionEyeVec = vec;
-      record.frustumOcclusionEye = {
-        get x() {
-          return vec[0];
-        },
-        get y() {
-          return vec[1];
-        },
-        get z() {
-          return vec[2];
-        },
-        frame,
-      };
-    } else {
-      cachedVec[0] = ex;
-      cachedVec[1] = ey;
-      cachedVec[2] = ez;
-      if (cachedEye.frame !== frame) cachedEye.frame = frame;
-    }
+    writeCachedOcclusionEye(record, ex, ey, ez, frame);
     const previousMask = force ? 0 : record.frustumOcclusionMask || 0;
     const nextMask = monitorPlaneOcclusionMaskXYZ(
       ex,
@@ -1832,15 +1842,16 @@ export function createRendering({
             frame,
             record.frustumOcclusionMask || 0,
           );
-          record.frustumOcclusionEye = {
-            x: viewerEye.x,
-            y: viewerEye.y,
-            z: viewerEye.z,
+          writeCachedOcclusionEye(
+            record,
+            viewerEye.x,
+            viewerEye.y,
+            viewerEye.z,
             frame,
-          };
+          );
         }
       } else {
-        record.frustumOcclusionEye = null;
+        clearCachedOcclusionEye(record);
       }
       record.frustumOcclusionMask = occlusionMask;
       const volumeOccluded =
