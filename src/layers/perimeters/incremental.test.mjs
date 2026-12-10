@@ -334,6 +334,27 @@ test('a snapshot without piece ids is drawn whole every time it changes', async 
   h.layer.destroy();
 });
 
+test('pieces with ids are drawn again when the layer is turned back on', async () => {
+  const fires = [fireAt('a', -120, 38)];
+  const pieces = [piece('a', 'p1', AT), piece('a', 'p2', AT)];
+  const h = harness(() => snapshot(fires, pieces));
+  await h.layer.update();
+  const drawn = {
+    fills: [...h.items('fills').keys()],
+    lines: [...h.items('lines').keys()],
+  };
+  const perimeters = () =>
+    h.renderer.testing.sets().filter((id) => id.startsWith('fire'));
+  h.layer.disable();
+  assert.deepEqual(perimeters(), [], 'disable disposes every set');
+  h.layer.enable();
+  await h.layer.update();
+  assert.deepEqual([...h.items('fills').keys()], drawn.fills);
+  assert.deepEqual([...h.items('lines').keys()], drawn.lines);
+  for (const id of perimeters()) assert.equal(h.sets.get(id).show, true);
+  h.layer.destroy();
+});
+
 test('pieces with ids after pieces without start over in new sets, and back', async () => {
   const fires = [fireAt('a', -120, 38)];
   let pieces = [piece('a', null, AT)];
@@ -357,7 +378,7 @@ test('pieces with ids after pieces without start over in new sets, and back', as
   await h.layer.update();
   assert.deepEqual([...h.items('fills').keys()], ['fire-perimeter:a:0']);
   h.layer.disable();
-  for (const id of perimeters()) assert.equal(h.sets.get(id).show, false);
+  assert.deepEqual(perimeters(), [], 'disable disposes the sets');
   h.layer.destroy();
   assert.deepEqual(
     h.renderer.testing.sets().filter((id) => id.startsWith('fire')),

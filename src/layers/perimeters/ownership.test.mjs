@@ -240,10 +240,22 @@ test("each piece draws as a clamped fill, and its fire's edge as a draped line o
   for (const item of h.fills().items.values())
     assert.deepEqual(item.fill, PERIMETER_FILL);
   assert.equal(h.layer.getStats().count, 2);
+  const drawn = {
+    fills: [...h.fills().items.keys()],
+    lines: [...h.lines().items.keys()],
+    halos: [...h.halos().items.keys()],
+  };
   h.layer.disable();
-  assert.equal(h.fills().show, false);
-  assert.equal(h.lines().show, false);
-  assert.equal(h.halos().show, false);
+  assert.equal(h.fills(), undefined, 'disable disposes the sets');
+  assert.equal(h.lines(), undefined);
+  assert.equal(h.halos(), undefined);
+  // Turned on again, the next read draws everything again, shown.
+  h.layer.enable(h.viewer);
+  await h.layer.update();
+  for (const kind of ['fills', 'lines', 'halos']) {
+    assert.deepEqual([...h[kind]().items.keys()], drawn[kind]);
+    assert.equal(h[kind]().show, true);
+  }
   h.layer.destroy();
   assert.equal(h.fills(), undefined, 'destroy disposes the sets');
   assert.equal(h.lines(), undefined);

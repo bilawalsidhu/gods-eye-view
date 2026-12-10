@@ -520,9 +520,6 @@ export function createFirePerimetersLayer({
 
     enable() {
       _enabled = true;
-      _drawing?.eachSet((set) => {
-        set.show = true;
-      });
       overlayHost?.setVisible?.(PERIMETER_OVERLAY_SOURCE_ID, true);
       overlayHost?.setVisible?.(PERIMETER_LABEL_SOURCE_ID, true);
       if (_fireById.size) publishLabels();
@@ -543,9 +540,11 @@ export function createFirePerimetersLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
-      _drawing?.eachSet((set) => {
-        set.show = false;
-      });
+      // Hidden sets would keep their GPU buffers and primitives: let them
+      // go, and have the next read, when turned on, draw everything again.
+      _drawing?.dispose();
+      _byPieceId = null;
+      _drawnKey = null;
       removeClickHandler();
       _offLocale?.();
       _offLocale = null;

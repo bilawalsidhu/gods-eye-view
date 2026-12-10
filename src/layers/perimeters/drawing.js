@@ -416,11 +416,6 @@ export function createPerimeterDrawing({
     for (const kind of EDGE_KINDS) if (group[kind]) disposeSet(group[kind]);
   }
 
-  function eachSet(fn) {
-    eachPerimeterSet(fn);
-    if (markers) fn(markers);
-  }
-
   /**
    * Drawn by `next` (`drawAll` or `drawChanges`): the sets the other drew
    * go first. Unset until the draw ends, so one cut short starts over.
@@ -806,7 +801,6 @@ export function createPerimeterDrawing({
     drawAll,
     drawChanges,
     drawMarkers,
-    eachSet,
     /** Let go of every set, the markers too. */
     dispose() {
       dropPerimeters();
