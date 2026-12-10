@@ -69,7 +69,7 @@ async function mount(t, { refused = false } = {}) {
   registry.register({
     workflowId: 'satellite_passes',
     tool: 'list_passes',
-    title: 'Satellite passes',
+    title: 'Imaging passes',
     group: 'detect',
     frame: 'orbit',
     appliesTo: { scopes: ['aoi', 'scene'] },
@@ -116,7 +116,7 @@ test('each row reads the run’s name and one line: the next pass, a refusal’s
   h.store.select(null);
   await nextTick();
   const row = (runId) => $(`[data-list-key="${runId}"]`);
-  assert.match(text(row(h.passRun.runId)), /Area 3 · Satellite passes/);
+  assert.match(text(row(h.passRun.runId)), /Area 3 · Imaging passes/);
   assert.match(text(row(h.passRun.runId).querySelector('[data-run-line]')), /^Next pass in /);
   assert.match(text(row(refused.runId)), /This view · Recent imagery/);
   assert.equal(text(row(refused.runId).querySelector('[data-run-line]')), 'View is 4,773 km wide · limit 1,000 km');
@@ -218,7 +218,7 @@ test('one run: Run again on its own row, then Edit, Hide on map and Remove; its 
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);
   await nextTick();
-  assert.match(text($('.run-detail__title')), /Area 3 · Satellite passes/);
+  assert.match(text($('.run-detail__title')), /Area 3 · Imaging passes/);
   assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into About this run');
   const again = $('.run-detail__again [data-run-action="again"]');
   assert.equal(Boolean(again), true);
@@ -267,7 +267,7 @@ test('Rename: the field holds the name, Enter keeps the new one, Esc leaves it a
   $('[data-run-action="rename"]').click();
   await nextTick();
   const field = $('.run-detail__rename input');
-  assert.equal(field.value, 'Area 3 · Satellite passes');
+  assert.equal(field.value, 'Area 3 · Imaging passes');
   field.value = 'Port watch';
   field.dispatchEvent(new Event('input'));
   field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));

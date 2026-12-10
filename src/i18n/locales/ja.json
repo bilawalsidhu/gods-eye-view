@@ -469,7 +469,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / 作成済みショット",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · 施設 {coverage}",
   "{seconds} s": "{seconds} 秒",
-  "{section}: the first {shown} of {total} satellites.": "{section}：{total}機中の最初の{shown}機。",
   "{severity} and above": "{severity}以上",
   "{severity} only": "{severity}のみ",
   "{shown} of {total} days shown": "{total} 日中 {shown} 日を表示",
@@ -1202,7 +1201,6 @@
   "Colour of the new area": "新しいエリアの色",
   "Colour of the next shape": "次の図形の色",
   "Colour: severity · icon: type of event": "色：深刻度 · アイコン：出来事の種類",
-  "Coming up": "これから",
   "Coming up · {n}": "これから · {n}",
   "Command": "コマンド",
   "Command suggestions": "コマンドの候補",
@@ -2816,7 +2814,7 @@
   "Next mission": "次のミッション",
   "Next photo in this sequence (→)": "このシーケンスの次の写真（→）",
   "Next report": "次の記事",
-  "Next satellite pass": "次の衛星通過",
+  "Next pass of a satellite": "衛星の次の通過",
   "Next session: {pendingId} — this session stays on {modelId}": "次回セッション：{pendingId}。このセッションは{modelId}のままです",
   "Next station": "次の局",
   "Next station view": "次のステーションビュー",
@@ -3494,7 +3492,6 @@
   "Recent imagery against the basemap divider": "最近の衛星画像とベースマップの境界線",
   "Recent imagery here": "ここの最近の衛星画像",
   "Recent imagery here · perimeter {date}": "ここの最近の衛星画像 · 火災範囲 {date}",
-  "Recent passes": "最近の通過",
   "Recent speech": "最近の発話",
   "Reclassify as TR-3B": "TR-3Bに再分類",
   "Reclassify the followed aircraft as TR-3B": "追跡中の航空機をTR-3Bに再分類",
@@ -3739,7 +3736,7 @@
   "Satellite operators, owners and purposes": "衛星の運用者、所有者、用途",
   "Satellite orbital view": "衛星軌道ビュー",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "衛星の軌道は CelesTrak の最新の軌道要素から計算します。",
-  "Satellite passes": "衛星の通過",
+  "Imaging passes": "撮影可能な通過",
   "Satellites": "衛星",
   "Satellites in orbit, watched from over Florida, Africa, Tokyo and Paris.": "軌道上の衛星を、フロリダ、アフリカ、東京、パリの上空から見る。",
   "Satellites spotlight": "強調表示中の衛星",
@@ -4984,5 +4981,34 @@
   },
   "{count} passes of {m} satellites in the next {hours} hours": {
     "other": "今後{hours}時間に衛星{m}基の通過{count}回"
-  }
+  },
+  "Images it": "撮影時刻",
+  "Ground track": "地上軌跡",
+  "{km} km away · swath reaches {reach} km": "{km} km離れ · 観測幅は{reach} kmまで",
+  "{km} km away · looks {inner}–{outer} km out": "{km} km離れ · {inner}–{outer} km外側を観測",
+  "{km} km away · {deg}° off nadir": "{km} km離れ · 天底から{deg}°",
+  "{deg}° · daylight": "{deg}° · 日中",
+  "{deg}° · dark": "{deg}° · 夜間",
+  "Next pass that can image it · {name}": "撮影できる次の通過 · {name}",
+  "{count} passes": {
+    "other": "通過{count}回"
+  },
+  "-{n} h": "-{n}時間",
+  "Closest": "最接近",
+  "Imaged it": "撮影済み",
+  "Recent pass · {name}": "最近の通過 · {name}",
+  "Last {back} h and next {ahead} h": "直近{back}時間と今後{ahead}時間",
+  "Next {hours} h": {
+    "other": "今後{hours}時間"
+  },
+  "Coming up · {count} satellites": {
+    "other": "これから · 衛星{count}機"
+  },
+  "Recent · {count} satellites": {
+    "other": "最近 · 衛星{count}機"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "other": "さらに{count}件表示 · {total}件中{shown}件"
+  },
+  "Recent Imagery has its picture of that day": "最近の衛星画像にその日の画像があります"
 }

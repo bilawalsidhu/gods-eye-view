@@ -1,24 +1,82 @@
 /**
- * A passes run laid out as a list (`layout: 'passList'`, Next satellite
- * pass): which pass its card shows and the facts it lists, in the page
- * language. Each pass is an evidence item with a `window` and a `pass`
- * (coreWorkflows.js); RunPassList.vue draws them.
+ * A passes run laid out as a list (`layout: 'passList'`): Next pass of a
+ * satellite, a row per pass, or Imaging passes, a row per satellite. Which pass
+ * its card shows and the facts it lists, in the page language. Each pass is
+ * an evidence item with a `window` and a `pass` (coreWorkflows.js);
+ * RunPassList.vue draws them.
  */
-import { formatDate, formatNumber, t } from '../i18n/index.js';
+import { formatDate, formatNumber, t, tn } from '../i18n/index.js';
 import { formatRunTime } from '../workflows/runText.js';
 import { durationText } from './contextTime.js';
 
 /**
- * The run's passes, soonest first, each with its evidence index.
+ * The run's passes of one section ('upcoming', soonest first, or 'recent',
+ * newest first), each with its evidence index.
  * @returns {Array<{item: object, index: number}>}
  */
-export function passEntries(run) {
+export function passEntries(run, section = 'upcoming') {
   const entries = [];
   (run?.evidence ?? []).forEach((item, index) => {
-    if (item?.section === 'upcoming' && item.window && item.pass)
+    if (item?.section === section && item.window && item.pass)
       entries.push({ item, index });
   });
   return entries;
+}
+
+/**
+ * Whether the list has a row per satellite (Imaging passes): each pass
+ * then says how many the satellite has in the window.
+ */
+export const perSatellite = (entries) =>
+  entries.some(({ item }) => Number.isFinite(item.pass.passes));
+
+/**
+ * Whether a pass can image the place: judged by what it images, in its
+ * swath or reach (not at the edge of reach, nor in the dark).
+ */
+export function imagesIt(item) {
+  const coverage = item.pass.imaging?.coverage;
+  return (
+    Boolean(item.pass.imaging) &&
+    (!coverage || /^(swath|reach)$/.test(coverage))
+  );
+}
+
+/** A row's figure: how far the ground track passes, or how high it gets. */
+export function passFigure(item) {
+  return item.pass.imaging
+    ? t('{n} km', { n: formatNumber(Math.round(item.pass.imaging.km)) })
+    : t('{n}°', { n: formatNumber(Math.round(item.pass.maxDeg)) });
+}
+
+/** The time a satellite's row shows, sorts and is grouped by. */
+export const satelliteTime = (item) => item.time ?? item.window.from;
+
+/**
+ * A satellite's row under its name: when, how far (or how high) and, with
+ * more than one, how many passes it has in the window.
+ */
+export function satelliteLine(item) {
+  const parts = [passClock(satelliteTime(item)), passFigure(item)];
+  const { passes } = item.pass;
+  if (passes > 1)
+    parts.push(
+      tn(passes, '{count} pass', '{count} passes', {
+        count: formatNumber(passes),
+      }),
+    );
+  return parts.join(' · ');
+}
+
+/**
+ * A point of a window's bar from the run's time `nowMs`: that time ("7:32
+ * PM", not "now": a run opened again later ran then), "-24 h" or "+24 h".
+ */
+export function scaleMark(ms, nowMs) {
+  if (Math.abs(ms - nowMs) < 60_000)
+    return passClock(new Date(ms).toISOString());
+  const n = formatNumber(Math.round(Math.abs(ms - nowMs) / 360_000) / 10);
+  return ms < nowMs ? t('-{n} h', { n }) : t('+{n} h', { n });
 }
 
 /**
@@ -67,14 +125,17 @@ export function barTicks(entries, span) {
 }
 
 /**
- * The passes by the day they rise on, in the page's time zone (or
- * `timeZone`), each day with its label ("Wed, Dec 9").
+ * The passes by the day they rise on (or of the time `when` gives), in the
+ * page's time zone (or `timeZone`), each day with its label ("Wed, Dec 9").
  * @returns {Array<{key: string, label: string, entries: Array<{item: object, index: number}>}>}
  */
-export function passDays(entries, { timeZone } = {}) {
+export function passDays(
+  entries,
+  { timeZone, when = (item) => item.window.from } = {},
+) {
   const days = [];
   for (const entry of entries) {
-    const ms = Date.parse(entry.item.window.from);
+    const ms = Date.parse(when(entry.item));
     const key = formatDate(ms, {
       year: 'numeric',
       month: '2-digit',
@@ -121,12 +182,70 @@ function visibleText(pass) {
 }
 
 /**
+ * The facts of a pass judged by what it can image (`pass.imaging`): when
+ * it images the place, how far its ground track passes and what its sensor
+ * reaches (a swath, a radar's look out to one side, a pointing angle), the
+ * sun, its highest point and its sensor.
+ */
+function imagingFacts(item) {
+  const { imaging } = item.pass;
+  const field = imaging.field ?? {};
+  const whole = (value) => formatNumber(Math.round(value));
+  const km = whole(imaging.km);
+  const sun = { deg: whole(imaging.sun) };
+  // A pass at the edge of reach or in the dark only comes closest.
+  const label = !imagesIt(item)
+    ? t('Closest')
+    : item.section === 'recent'
+      ? t('Imaged it')
+      : t('Images it');
+  return [
+    { key: 'images', label, value: formatRunTime(imaging.closest) },
+    {
+      key: 'track',
+      label: t('Ground track'),
+      value:
+        field.kind === 'swath'
+          ? t('{km} km away · swath reaches {reach} km', {
+              km,
+              reach: whole(field.outer_km),
+            })
+          : field.inner_km > 0
+            ? t('{km} km away · looks {inner}–{outer} km out', {
+                km,
+                inner: whole(field.inner_km),
+                outer: whole(field.outer_km),
+              })
+            : t('{km} km away · {deg}° off nadir', {
+                km,
+                deg: whole(imaging.offNadir),
+              }),
+    },
+    {
+      key: 'sun',
+      label: t('Sun'),
+      value: imaging.daylight
+        ? t('{deg}° · daylight', sun)
+        : t('{deg}° · dark', sun),
+    },
+    {
+      key: 'highest',
+      label: t('Highest'),
+      value: t('{n}°', { n: whole(item.pass.maxDeg) }),
+    },
+    { key: 'sensor', label: t('Sensor'), value: imaging.sensor },
+  ];
+}
+
+/**
  * The card's facts for one pass: Rises, Highest, Sets, Lasts, Visible, each
- * `{key, label, value}`. A pass up since before the searched `window`
- * (`{from, to}`, ISO) rises "before" its start; one still up at its end sets
- * "after" it, and lasts "over" what the window holds.
+ * `{key, label, value}` (a pass judged by what it can image has its own). A
+ * pass up since before the searched `window` (`{from, to}`, ISO) rises
+ * "before" its start; one still up at its end sets "after" it, and lasts
+ * "over" what the window holds.
  */
 export function passFacts(item, window) {
+  if (item.pass.imaging) return imagingFacts(item);
   const { pass } = item;
   const cut = pass.before || pass.after;
   return [
@@ -159,6 +278,9 @@ export function passFacts(item, window) {
           }),
     },
     { key: 'lasts', label: t('Lasts'), value: lastsText(item, cut) },
-    { key: 'visible', label: t('Visible'), value: visibleText(pass) },
+    // Imaging passes does not say whether a pass can be seen.
+    ...(pass.visible == null
+      ? []
+      : [{ key: 'visible', label: t('Visible'), value: visibleText(pass) }]),
   ];
 }

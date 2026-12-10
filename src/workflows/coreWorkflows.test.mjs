@@ -433,7 +433,7 @@ test('with only visible passes asked for, none to see says so, not "no pass"', a
   });
 });
 
-test('Next satellite pass does not start from a moving item', () => {
+test('Next pass of a satellite does not start from a moving item', () => {
   const runs = setup();
   assert.throws(
     () =>
@@ -496,7 +496,7 @@ test('satellite passes over a drawn point: coming up and recent rows, each with 
   );
 });
 
-test('satellite passes asks for a category it can list; Starlink and Any are left to Next satellite pass, Telecom has none low enough', async () => {
+test('satellite passes asks for a category it can list; Starlink and Any are left to Next pass of a satellite, Telecom has none low enough', async () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_passes',
   );
@@ -530,6 +530,8 @@ test('satellite passes asks for a category it can list; Starlink and Any are lef
       min_elevation_deg: 10,
       radius_km: 0,
       show: 'imaging',
+      // Every satellite: the list shows them 20 at a time.
+      limit: 1000,
     },
   );
   const shape = {
@@ -589,8 +591,11 @@ test('a passes row says what the pass can do for the place: in its swath, in rea
   );
   assert.equal(summary.values.swath, 2);
   assert.equal(summary.values.reach, 1);
+  const of = (name) => evidence.find((item) => item.label === name);
   assert.deepEqual(
-    evidence.map((item) => item.detail.text),
+    ['SENTINEL-2B', 'ICEYE-X37', 'LANDSAT 9', 'NONAME-1'].map(
+      (name) => of(name).detail.text,
+    ),
     [
       'In its swath · {km} km from its track · sun {sun}°',
       'In reach · {deg}° off nadir · {km} km from its track',
@@ -598,7 +603,11 @@ test('a passes row says what the pass can do for the place: in its swath, in rea
       'Peak {deg}° · {from} to {to} · {minutes} min',
     ],
   );
-  assert.deepEqual(evidence[0].detail.values, { km: 85, deg: 6, sun: 31 });
+  assert.deepEqual(of('SENTINEL-2B').detail.values, {
+    km: 85,
+    deg: 6,
+    sun: 31,
+  });
   // An area's row gives the distance to its near edge, where the angle points.
   const [area] = def.collect(
     {
@@ -616,15 +625,74 @@ test('a passes row says what the pass can do for the place: in its swath, in rea
   ).evidence;
   assert.deepEqual(area.detail.values, { km: 0, deg: 0, sun: 31 });
   assert.equal(
-    evidence[0].time,
+    of('SENTINEL-2B').time,
     base.closest,
     'an imaging pass at its closest',
   );
-  assert.equal(evidence[3].time, base.rise, 'one only overhead at its rise');
+  assert.equal(of('NONAME-1').time, base.rise, 'one only overhead at its rise');
   assert.ok(fallbacks.some((note) => note.values?.n === 3));
 });
 
-test('a constellation’s passes sit together under its name, in the order its first one comes', () => {
+test('satellite passes orders its rows by the time each shows: coming soonest first, recent newest first', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const at = (hhmm) => `2024-01-01T${hhmm}:00.000Z`;
+  const row = (satellite, rise, closest, set, coverage = 'reach') => ({
+    satellite,
+    coverage,
+    norad: 1,
+    rise: at(rise),
+    closest: at(closest),
+    peak: at(closest),
+    set: at(set),
+    duration_s: 600,
+    max_elevation_deg: 40,
+    rise_direction: 'N',
+    set_direction: 'S',
+    closest_km: 300,
+    off_nadir_deg: 20,
+    sun_elevation_deg: 30,
+    track: [],
+  });
+  // As the tool gives them: coming by rise, recent by set.
+  const { evidence } = def.collect(
+    {
+      data: {
+        show: 'all',
+        upcoming: {
+          total: 3,
+          rows: [
+            row('A', '10:00', '10:06', '10:12'),
+            row('B', '10:01', '10:03', '10:05'),
+            row('C', '10:02', '10:07', '10:12', 'overhead'),
+          ],
+        },
+        recent: {
+          total: 2,
+          rows: [
+            row('D', '08:50', '09:02', '09:10'),
+            row('E', '09:00', '09:05', '09:08'),
+          ],
+        },
+      },
+    },
+    { params: {}, scope: null },
+  );
+  assert.deepEqual(
+    evidence.map((item) => [item.label, item.time.slice(11, 16)]),
+    [
+      // One only overhead at its rise.
+      ['C', '10:02'],
+      ['B', '10:03'],
+      ['A', '10:06'],
+      ['E', '09:05'],
+      ['D', '09:02'],
+    ],
+  );
+});
+
+test('satellite passes keeps the tool’s order for rows at the same time, with no constellation groups', () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_passes',
   );
@@ -652,31 +720,30 @@ test('a constellation’s passes sit together under its name, in the order its f
     row('ICEYE-X65', 'ICEYE'),
     row('COSMO-SKYMED 1', 'COSMO-SkyMed', 'edge'),
     row('NONAME-1', null),
-    row('ICEYE-X40', 'ICEYE'),
   ];
   const { evidence, fallbacks } = def.collect(
     {
       data: {
         show: 'all',
         edge_only: 2,
-        upcoming: { total: 5, rows },
-        recent: { total: 0, rows: [] },
+        upcoming: { total: 4, rows },
+        recent: { total: 1, rows: [row('ICEYE-X40', 'ICEYE')] },
       },
     },
     { params: {}, scope: null },
   );
   assert.deepEqual(
-    evidence.map((item) => [item.label, item.group ?? null]),
+    evidence.map((item) => [item.section, item.label, item.group ?? null]),
     [
-      ['CSG-3', 'COSMO-SkyMed'],
-      ['COSMO-SKYMED 1', 'COSMO-SkyMed'],
-      ['ICEYE-X65', 'ICEYE'],
-      ['ICEYE-X40', 'ICEYE'],
-      ['NONAME-1', null],
+      ['upcoming', 'CSG-3', null],
+      ['upcoming', 'ICEYE-X65', null],
+      ['upcoming', 'COSMO-SKYMED 1', null],
+      ['upcoming', 'NONAME-1', null],
+      ['recent', 'ICEYE-X40', null],
     ],
   );
   assert.equal(
-    evidence[1].detail.text,
+    evidence[2].detail.text,
     'Edge of reach · {deg}° off nadir · {km} km from its track',
   );
   // With every pass shown, the edge note has nothing left out to say.
@@ -699,6 +766,183 @@ test('a constellation’s passes sit together under its name, in the order its f
     imaging.fallbacks.some(
       (note) => /only at the edge/.test(note.text) && note.values.n === 2,
     ),
+  );
+});
+
+test('satellite passes lays its run out as a pass list: one row per satellite, with the card’s facts', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const base = {
+    norad: 42063,
+    rise: '2024-01-01T10:00:00.000Z',
+    closest: '2024-01-01T10:04:00.000Z',
+    peak: '2024-01-01T10:04:10.000Z',
+    set: '2024-01-01T10:09:00.000Z',
+    duration_s: 540,
+    max_elevation_deg: 71.6,
+    rise_direction: 'NNE',
+    set_direction: 'S',
+    closest_km: 84.6,
+    edge_km: 80,
+    off_nadir_deg: 6.2,
+    sun_elevation_deg: 31.4,
+    track: [
+      [29, 49],
+      [30.5, 50.5],
+      [32, 52],
+    ],
+  };
+  const swath = {
+    ...base,
+    satellite: 'SENTINEL-2B',
+    coverage: 'swath',
+    sensor: 'Sentinel-2A/B/C',
+    passes: 3,
+    field: { kind: 'swath', inner_km: 0, outer_km: 145, side: null },
+  };
+  const overhead = {
+    ...base,
+    satellite: 'NONAME-1',
+    norad: 99001,
+    coverage: 'overhead',
+    sensor: null,
+    passes: 1,
+    field: null,
+  };
+  const { layout, evidence, fallbacks } = def.collect(
+    {
+      data: {
+        show: 'all',
+        location: { lat: 50.45, lon: 30.52 },
+        radius_km: 0,
+        upcoming: { total: 2, rows: [swath, overhead] },
+        recent: { total: 0, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  );
+  assert.equal(layout, 'passList');
+  const imaging = evidence.find((item) => item.label === 'SENTINEL-2B');
+  const plain = evidence.find((item) => item.label === 'NONAME-1');
+  assert.deepEqual(imaging.window, { from: base.rise, to: base.set });
+  assert.deepEqual(imaging.pass, {
+    peak: base.peak,
+    set: base.set,
+    maxDeg: 71.6,
+    riseDir: 'NNE',
+    setDir: 'S',
+    passes: 3,
+    imaging: {
+      coverage: 'swath',
+      closest: base.closest,
+      // The place's near edge, as its row says.
+      km: 80,
+      offNadir: 6.2,
+      sun: 31.4,
+      daylight: true,
+      sensor: 'Sentinel-2A/B/C',
+      field: swath.field,
+    },
+  });
+  assert.deepEqual(imaging.at, { lat: 50.45, lon: 30.52 });
+  // Without sensor data, only how high it rises.
+  assert.equal(plain.pass.imaging, undefined);
+  assert.equal(plain.pass.passes, 1);
+  assert.equal(
+    fallbacks.some((note) => /the first \{shown\}/.test(note.text)),
+    false,
+  );
+});
+
+test('a drawn area’s card says how far the track passes its near edge, as its row does', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const row = {
+    satellite: 'SENTINEL-2B',
+    norad: 42063,
+    rise: '2024-01-01T10:00:00.000Z',
+    closest: '2024-01-01T10:04:00.000Z',
+    peak: '2024-01-01T10:04:10.000Z',
+    set: '2024-01-01T10:09:00.000Z',
+    duration_s: 540,
+    max_elevation_deg: 71.6,
+    rise_direction: 'NNE',
+    set_direction: 'S',
+    // 200 km from the area's centre, 100 km from its edge: in the swath.
+    closest_km: 200,
+    edge_km: 100,
+    off_nadir_deg: 12,
+    sun_elevation_deg: 31,
+    coverage: 'swath',
+    sensor: 'Sentinel-2A/B/C',
+    passes: 1,
+    field: { kind: 'swath', inner_km: 0, outer_km: 145, side: null },
+    track: [
+      [29, 49],
+      [32, 52],
+    ],
+  };
+  const { evidence } = def.collect(
+    {
+      data: {
+        show: 'imaging',
+        location: { lat: 50.45, lon: 30.52 },
+        radius_km: 100,
+        upcoming: { total: 1, rows: [row] },
+        recent: { total: 0, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  );
+  const [item] = evidence;
+  assert.equal(item.detail.values.km, 100);
+  assert.equal(item.pass.imaging.km, 100);
+});
+
+test('satellites without sensor data, listed by how high they rise instead: the note says so above the results', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const { fallbacks } = def.collect(
+    {
+      data: {
+        show: 'all',
+        no_sensor_data: true,
+        location: { lat: 50.45, lon: 30.52 },
+        radius_km: 0,
+        upcoming: { total: 0, rows: [] },
+        recent: { total: 0, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  );
+  const note = fallbacks.find((item) =>
+    /None of these satellites has sensor data/.test(item.text ?? item),
+  );
+  assert.ok(note, 'the note is there');
+  // It changes the answer, so the run shows it on top, not in About this run.
+  assert.equal(note.tone, 'warning');
+});
+
+test('satellite passes no longer notes a cut list: Show more says how many there are', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const { fallbacks } = def.collect(
+    {
+      data: {
+        show: 'imaging',
+        upcoming: { total: 92, rows: [] },
+        recent: { total: 97, rows: [] },
+      },
+    },
+    { params: {}, scope: null },
+  );
+  assert.equal(
+    fallbacks.some((note) => /\{shown\} of \{total\}/.test(note.text)),
+    false,
   );
 });
 

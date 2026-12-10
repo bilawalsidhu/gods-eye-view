@@ -42,10 +42,10 @@ test('a live workflow’s refusal shows as it came, already in the page’s lang
 });
 
 test('a run’s name: the person’s own, else its place and workflow', () => {
-  const run = { title: 'Satellite passes', placeName: 'Area 3', resolvedInput: { scope: { kind: 'aoi', geometry: 'polygon' } } };
-  assert.equal(runName(run), 'Area 3 · Satellite passes');
+  const run = { title: 'Imaging passes', placeName: 'Area 3', resolvedInput: { scope: { kind: 'aoi', geometry: 'polygon' } } };
+  assert.equal(runName(run), 'Area 3 · Imaging passes');
   assert.equal(runName({ ...run, name: 'Port watch' }), 'Port watch');
-  assert.equal(runName({ ...run, placeName: null }), 'Drawn area · Satellite passes');
+  assert.equal(runName({ ...run, placeName: null }), 'Drawn area · Imaging passes');
 });
 
 test('the next pass is the first coming-up pass not over yet', () => {

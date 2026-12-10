@@ -48,6 +48,16 @@ test('a workflow by its title or phrase, with a place, "here" or nothing', () =>
     assert.equal(ask(line), null, line);
 });
 
+test('the two passes workflows answer to their names, and to the names they had before', () => {
+  for (const [line, expected] of [
+    ['imaging passes over Kyiv', ['satellite_passes', 'Kyiv', true]],
+    ['satellite passes over Kyiv', ['satellite_passes', 'Kyiv', true]],
+    ['next pass of a satellite over Kyiv', ['satellite_pass', 'Kyiv', true]],
+    ['next satellite pass over Kyiv', ['satellite_pass', 'Kyiv', true]],
+  ])
+    assert.deepEqual(ask(line), expected, line);
+});
+
 test('a line that asks outright puts the workflow first and Enter runs it', () => {
   const omnibar = createOmnibar({
     layers: [{ id: 'cctv', name: 'CCTV', enabled: false }],
