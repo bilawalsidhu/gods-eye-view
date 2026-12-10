@@ -2705,8 +2705,6 @@
   "Move up": "上へ移動",
   "Movement": "移動体",
   "Moving": "走行中",
-  "Moving dots": "移動ドット",
-  "Moving dots colored by live flow": "ライブの交通流で色分けした移動ドット",
   "mph": "mph",
   "MSG/S": "MSG/S",
   "Music": "音楽",
@@ -4895,5 +4893,8 @@
   "Zoom to the ISS": "ISSにズーム",
   "Zoom to Tiangong": "天宮にズーム",
   "ΔE": "ΔE",
-  "ΔN": "ΔN"
+  "ΔN": "ΔN",
+  "Markers": "マーカー",
+  "Moving traffic markers": "移動する交通マーカー",
+  "Moving traffic markers colored by live flow": "ライブの交通流で色分けした移動マーカー"
 }

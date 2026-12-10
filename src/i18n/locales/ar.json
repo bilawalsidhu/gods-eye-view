@@ -3195,8 +3195,6 @@
   "Move up": "نقل لأعلى",
   "Movement": "الحركة",
   "Moving": "تتحرك",
-  "Moving dots": "نقاط متحركة",
-  "Moving dots colored by live flow": "نقاط متحركة ملوّنة حسب التدفق المباشر",
   "mph": "ميل/س",
   "MSG/S": "رسالة/ث",
   "Music": "موسيقى",
@@ -5445,5 +5443,8 @@
   "Zoom to the ISS": "تقريب إلى المحطة الدولية",
   "Zoom to Tiangong": "تقريب إلى تيانغونغ",
   "ΔE": "Δق",
-  "ΔN": "Δش"
+  "ΔN": "Δش",
+  "Markers": "علامات",
+  "Moving traffic markers": "علامات حركة مرور متحركة",
+  "Moving traffic markers colored by live flow": "علامات حركة مرور متحركة ملوّنة حسب التدفق المباشر"
 }

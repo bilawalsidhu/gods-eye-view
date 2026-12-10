@@ -2901,8 +2901,6 @@
   "Move up": "הזזה למעלה",
   "Movement": "תנועה",
   "Moving": "נע",
-  "Moving dots": "נקודות נעות",
-  "Moving dots colored by live flow": "נקודות נעות בצבע לפי זרימה חיה",
   "mph": "mph",
   "MSG/S": "MSG/S",
   "Music": "מוזיקה",
@@ -5115,5 +5113,8 @@
   "Zoom to the ISS": "התקרבות לתחנת החלל",
   "Zoom to Tiangong": "התקרבות לטיאנגונג",
   "ΔE": "ΔE",
-  "ΔN": "ΔN"
+  "ΔN": "ΔN",
+  "Markers": "סמנים",
+  "Moving traffic markers": "סמני תנועה נעים",
+  "Moving traffic markers colored by live flow": "סמני תנועה נעים בצבע לפי זרימה חיה"
 }

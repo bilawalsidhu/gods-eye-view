@@ -442,12 +442,12 @@ const OPTION_GROUPS = Object.freeze({
       osm: 'o',
       hybrid: 'h',
     }),
-    // Street Traffic row toggles: glowing flow-colored road lines, moving dots/vehicles.
-    booleanOption('lines', 'l', true),
+    // Street Traffic row toggles: glowing flow-colored road lines, moving markers.
+    booleanOption('lines', 'l', false),
     booleanOption('dots', 'd', true),
-    enumOption('dotStyle', 's', 'dots', ['dots', 'vehicles'], {
-      dots: 'd',
+    enumOption('dotStyle', 's', 'vehicles', ['vehicles', 'dots'], {
       vehicles: 'v',
+      dots: 'd',
     }),
   ]),
   'weather-lightning': Object.freeze([

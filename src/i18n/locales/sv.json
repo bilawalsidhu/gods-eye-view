@@ -2803,8 +2803,6 @@
   "Move up": "Flytta upp",
   "Movement": "Rörelse",
   "Moving": "I rörelse",
-  "Moving dots": "Rörliga punkter",
-  "Moving dots colored by live flow": "Rörliga punkter färgade efter trafikflödet live",
   "mph": "mph",
   "MSG/S": "MEDD./S",
   "Music": "Musik",
@@ -5005,5 +5003,8 @@
   "Zoom to the ISS": "Zooma in på ISS",
   "Zoom to Tiangong": "Zooma in på Tiangong",
   "ΔE": "ΔO",
-  "ΔN": "ΔN"
+  "ΔN": "ΔN",
+  "Markers": "Markörer",
+  "Moving traffic markers": "Rörliga trafikmarkörer",
+  "Moving traffic markers colored by live flow": "Rörliga trafikmarkörer färgade efter trafikflödet live"
 }

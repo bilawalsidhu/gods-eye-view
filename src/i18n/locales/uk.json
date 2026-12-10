@@ -2999,8 +2999,6 @@
   "Move up": "Перемістити вгору",
   "Movement": "Рух",
   "Moving": "У русі",
-  "Moving dots": "Рухомі точки",
-  "Moving dots colored by live flow": "Рухомі точки, забарвлені за потоком онлайн",
   "mph": "миль/год",
   "MSG/S": "ПОВІД./С",
   "Music": "Музика",
@@ -5225,5 +5223,8 @@
   "Zoom to the ISS": "Наблизити до МКС",
   "Zoom to Tiangong": "Наблизити до «Тяньгун»",
   "ΔE": "ΔСх",
-  "ΔN": "ΔПн"
+  "ΔN": "ΔПн",
+  "Markers": "Маркери",
+  "Moving traffic markers": "Рухомі маркери трафіку",
+  "Moving traffic markers colored by live flow": "Рухомі маркери трафіку, забарвлені за потоком онлайн"
 }

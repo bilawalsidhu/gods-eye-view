@@ -217,8 +217,8 @@ export const LANE_HEADWAY_M = Object.freeze({
   jam: 13,
 });
 
-/** Real-world car/SUV length (m) for dynamic ground-plane / view-sheet vehicle rendering. */
-export const VEHICLE_TRUE_SIZE_M = 6.2;
+/** Real-world sedan length (m) for fallback ground-plane vehicle rendering. */
+export const VEHICLE_TRUE_SIZE_M = 5.4;
 
 /** Distance scale curve for symbolic vehicle readability floor at city zoom. */
 export const VEHICLE_SCALE_BY_DISTANCE = Object.freeze({

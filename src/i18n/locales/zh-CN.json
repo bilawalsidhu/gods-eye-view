@@ -2705,8 +2705,6 @@
   "Move up": "上移",
   "Movement": "动态目标",
   "Moving": "行驶中",
-  "Moving dots": "移动圆点",
-  "Moving dots colored by live flow": "按实时路况着色的移动圆点",
   "mph": "mph",
   "MSG/S": "msg/s",
   "Music": "音乐",
@@ -4895,5 +4893,8 @@
   "Zoom to the ISS": "拉近到国际空间站",
   "Zoom to Tiangong": "拉近到天宫",
   "ΔE": "ΔE",
-  "ΔN": "ΔN"
+  "ΔN": "ΔN",
+  "Markers": "标记",
+  "Moving traffic markers": "移动交通标记",
+  "Moving traffic markers colored by live flow": "按实时路况着色的移动交通标记"
 }

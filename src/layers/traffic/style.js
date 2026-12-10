@@ -172,9 +172,6 @@ export function createStyle({ state: layerState, parts }) {
     const next = typeof tier === 'string' && tier ? tier : null;
     if (next === layerState._qualityTier) return;
     layerState._qualityTier = next;
-    if (!layerState._linesUserSet) {
-      layerState._showLines = next !== 'low';
-    }
     parts.animation?.syncRenderDemand?.();
     if (layerState._enabled && layerState._roads.length) {
       restyleDotsInPlace();

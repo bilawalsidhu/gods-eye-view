@@ -136,7 +136,7 @@ test('GPU icon mode schedules lerp segments and skips steady-state frames with z
   assert.equal(record.items.size, 10);
   for (const item of record.items.values()) {
     assert.equal(item.motion.kind, 'lerp');
-    assert.equal(item.rotationMode, 'screen');
+    assert.equal(item.rotationMode, 'course');
     assert.equal(item.disableDepthTest, 0);
   }
 
@@ -175,42 +175,41 @@ test('dot starting at segment end with zero segDurationMs advances instead of st
   );
 });
 
-test('switching Dots/Vehicles, migrating streaks/pulse, and keeping bucket colors with glow lines work in place', (t) => {
-  const f = makeGpuFixture(t, { vehicleSprites: makeMockVehicleSprites() });
+test('switching Vehicles/Dots, migrating streaks/pulse, and keeping bucket colors with glow lines work in place', (t) => {
+  const f = makeGpuFixture(t);
+  f.state._iconTrueSize = true;
   f.parts.animation.spawnDotsForRoad(f.road, 500, 4);
   f.state._roads = [f.road];
 
-  // With lines ON (default), dots keep their bucket congestion color.
+  // Defaults: Vehicles style ON, Lines OFF, bucket colors preserved.
+  assert.equal(f.state._dotStyle, 'vehicles');
+  assert.equal(f.state._showLines, false);
   const dotsRec = f.draw.set('traffic:gpu:dots');
   for (const item of dotsRec.items.values()) {
     assert.deepEqual(item.color, FLOW_BUCKET_COLORS.free);
+    assert.equal(item.rotationMode, 'course');
+    assert.equal(item.alignGroundPlane, true);
+    assert.ok(item.trueSizeM > 4.5 && item.trueSizeM < 6.5);
+    assert.ok(item.scaleByDistance.farValue >= 0.7);
   }
 
-  // Toggling lines OFF keeps bucket colors on dots.
-  f.parts.controls.methods.setParams({ lines: false });
+  // Toggling lines ON keeps bucket colors on vehicles and builds glow lines.
+  f.parts.controls.methods.setParams({ lines: true });
   for (const item of dotsRec.items.values()) {
     assert.deepEqual(item.color, FLOW_BUCKET_COLORS.free);
   }
-
-  // Legacy lineStyle:'pulse' migrates to glow lines ON.
-  f.parts.controls.methods.setParams({ lineStyle: 'pulse' });
-  assert.equal(f.state._showLines, true);
   const heatRec = f.draw.set('traffic:gpu:heat');
   const line = [...heatRec.items.values()][0];
   assert.equal(line.style.kind, 'glow');
   assert.equal(line.widthPx, GLOW_LINE_SPEC.normal.free.widthPx);
 
-  // Switching to Vehicles updates rotationMode & dynamic ground-plane sizing.
-  f.state._iconTrueSize = true;
-  f.parts.controls.methods.setParams({ dotStyle: 'vehicles' });
-  for (const item of dotsRec.items.values()) {
-    assert.equal(item.rotationMode, 'course');
-    assert.equal(item.alignGroundPlane, true);
-    assert.ok(item.trueSizeM > 5 && item.trueSizeM < 8);
-    assert.ok(item.scaleByDistance.farValue >= 0.7);
-  }
+  // Toggling lines OFF then legacy lineStyle:'pulse' migrates to glow lines ON.
+  f.parts.controls.methods.setParams({ lines: false });
+  assert.equal(f.state._showLines, false);
+  f.parts.controls.methods.setParams({ lineStyle: 'pulse' });
+  assert.equal(f.state._showLines, true);
 
-  // Legacy dotStyle:'streaks' migrates cleanly back to 'dots'.
+  // Legacy dotStyle:'streaks' migrates cleanly to 'dots'.
   f.parts.controls.methods.setParams({ dotStyle: 'streaks' });
   assert.equal(f.state._dotStyle, 'dots');
   for (const item of dotsRec.items.values()) {
@@ -285,12 +284,12 @@ test('getDetectableObjects evaluates live GPU-interpolated vehicle positions on 
   );
 });
 
-test('quality tier scales traffic budgets, render pace cap, and defaults lines off on low tier', (t) => {
+test('quality tier scales traffic budgets and render pace cap', (t) => {
   const f = makeGpuFixture(t);
-  assert.equal(f.state._showLines, true);
+  assert.equal(f.state._showLines, false);
   f.parts.style.setQualityTier('low');
   assert.equal(f.state._qualityTier, 'low');
-  assert.equal(f.state._showLines, false, 'low tier defaults lines off unless user overrides');
+  assert.equal(f.state._showLines, false);
   f.parts.animation.spawnDotsForRoad(f.road, 500, 5);
   const lastHold = f.holds.filter((h) => h[0] === 'hold').at(-1);
   assert.ok(
@@ -339,11 +338,10 @@ test('lifecycle initializes GPU icon set with pickable:false when renderer suppo
   lifecycle.methods.destroy(viewer);
 });
 
-test('host-supplied vehicleSprites renders 302-angle car view-sheet and scales brackets with camera zoom', (t) => {
-  const f = makeGpuFixture(t, { vehicleSprites: makeMockVehicleSprites() });
+test('Core default vehicleSprites renders 302-angle car view-sheet and scales brackets with camera zoom', (t) => {
+  const f = makeGpuFixture(t);
   f.state._viewSheets = true;
   f.state._iconTrueSize = true;
-  f.parts.controls.methods.setParams({ dotStyle: 'vehicles' });
 
   // Bind a mock camera + canvas on the fixture viewer so cssMetersPerPixel computes true zoom extent.
   const roadPos = f.road.waypoints[0];
@@ -370,18 +368,22 @@ test('host-supplied vehicleSprites renders 302-angle car view-sheet and scales b
   assert.equal(
     icon.image?.views,
     'aircraft-views',
-    'vehicles use the host-supplied 302-angle car view-sheet when supported',
+    'vehicles use the built-in 302-angle car view-sheet when supported',
   );
-  assert.ok(icon.trueSizeM > 4.5, 'vehicle view-sheet carries real-world trueSizeM');
+  assert.ok(
+    icon.trueSizeM > 4.5 && icon.trueSizeM < 6.0,
+    'vehicle view-sheet carries refined sedan trueSizeM',
+  );
   assert.equal(
     icon.alignGroundPlane,
     undefined,
     'view-sheet frames already encode oblique 3D perspective without flat ground-plane distortion',
   );
 
-  // Far city zoom (~1800 m): brackets stay compact.
+  // Far city zoom (~1800 m): brackets stay compact and high-contrast.
   const farDetected = f.parts.controls.methods.getDetectableObjects();
   assert.equal(farDetected.length, 1);
+  assert.ok(farDetected[0].bracketAlpha >= 0.9);
   const farHalfW = farDetected[0].bracketHalfWidth;
 
   // Close street zoom (~160 m): brackets expand smoothly to hug the drawn car.
@@ -394,12 +396,19 @@ test('host-supplied vehicleSprites renders 302-angle car view-sheet and scales b
   );
 });
 
-test('standalone Core without host vehicleSprites stays dot-only and hides Vehicles toggle', (t) => {
-  const f = makeGpuFixture(t);
-  f.parts.controls.methods.setParams({ dotStyle: 'vehicles' });
-  assert.equal(f.state._dotStyle, 'dots');
+test('host-supplied source.vehicleSprites overrides the built-in sedan provider and controls expose Vehicles first', (t) => {
+  const custom = makeMockVehicleSprites();
+  const f = makeGpuFixture(t, { vehicleSprites: custom });
+  f.state._viewSheets = true;
+  f.state._iconTrueSize = true;
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const icon = f.draw.set(f.state._dotSet.id).items.values().next().value;
+  assert.equal(icon.trueSizeM, 6.2);
   const controls = f.parts.controls.methods.getRowControls();
-  assert.equal(controls.segmented, null);
+  assert.deepEqual(
+    controls.segmented.options.map((o) => o.id),
+    ['traffic-style-vehicles', 'traffic-style-dots'],
+  );
 });
 
 test('jammed vehicles crawl steadily without lockstep stop-and-go freezes', (t) => {

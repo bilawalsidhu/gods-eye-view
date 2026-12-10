@@ -4,7 +4,10 @@ import {
   normalizeRoadModes,
 } from './roadModes.js';
 import { FLOW_BUCKET_COLORS } from './policy.js';
-import { TRAFFIC_DOT_STYLES } from './sprites.js';
+import {
+  TRAFFIC_DOT_STYLES,
+  createDefaultTrafficVehicleSprites,
+} from './sprites.js';
 
 function readUrlTrafficStyle() {
   if (typeof location === 'undefined') return {};
@@ -52,20 +55,14 @@ export function createState({ source }) {
   // The query override is consumed at construction and shields passive restoration.
   layerState._roadModeUrlOverride = layerState._roadMode;
 
-  /** Optional host-injected vehicle sprite provider (absent in standalone Core). */
+  /** Vehicle sprite provider (defaults to Core's 302-angle sedan; host-overridable). */
   layerState._vehicleSprites =
     typeof source?.vehicleSprites?.resolve === 'function'
       ? source.vehicleSprites
-      : null;
+      : createDefaultTrafficVehicleSprites();
 
-  /** Visual style for individual moving traffic marks ('dots' | host 'vehicles'). */
-  layerState._dotStyle =
-    urlStyle.dotStyle === 'vehicles' && layerState._vehicleSprites
-      ? 'vehicles'
-      : 'dots';
-
-  /** Whether the user or URL explicitly chose the `lines` toggle (beats Low-tier default off). */
-  layerState._linesUserSet = Boolean(urlStyle.linesSet);
+  /** Visual style for individual moving traffic marks ('vehicles' | 'dots'). */
+  layerState._dotStyle = urlStyle.dotStyle ?? 'vehicles';
 
   /** Quantized altitude lane-width exaggeration factor (re-plans dots when changed). */
   layerState._laneScale = 1;
@@ -248,11 +245,11 @@ export function createState({ source }) {
 
   /**
    * Row toggles (`lines` / `dots` params): glowing flow-colored road lines draped on
-   * the surface, and the moving dots/vehicles. Live mode only for lines — keyless
-   * simulation has no flow to color them with. Defaults ON on Balanced/High/Ultra
-   * and OFF on Low tier unless explicitly chosen by the user.
+   * the surface, and the moving traffic markers (vehicles or dots). Live mode only
+   * for lines — keyless simulation has no flow to color them with. Lines default OFF
+   * so street-level 3D vehicle streams stay clean and optical.
    */
-  layerState._showLines = urlStyle.showLines ?? true;
+  layerState._showLines = urlStyle.showLines ?? false;
   layerState._showDots = urlStyle.showDots ?? true;
 
   /**

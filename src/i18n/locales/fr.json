@@ -2901,8 +2901,6 @@
   "Move up": "Monter",
   "Movement": "Mouvement",
   "Moving": "En mouvement",
-  "Moving dots": "Points mobiles",
-  "Moving dots colored by live flow": "Points mobiles colorés selon le trafic en direct",
   "mph": "mph",
   "MSG/S": "MSG/S",
   "Music": "Musique",
@@ -5115,5 +5113,8 @@
   "Zoom to the ISS": "Zoomer sur l'ISS",
   "Zoom to Tiangong": "Zoomer sur Tiangong",
   "ΔE": "ΔE",
-  "ΔN": "ΔN"
+  "ΔN": "ΔN",
+  "Markers": "Marqueurs",
+  "Moving traffic markers": "Marqueurs de trafic mobiles",
+  "Moving traffic markers colored by live flow": "Marqueurs de trafic mobiles colorés selon le trafic en direct"
 }

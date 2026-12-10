@@ -22,11 +22,11 @@ import { trafficAnalystRecords } from './records.js';
 
 /** Tier-specific ambient bracket alpha multiplier (no per-tier thinning). */
 const BRACKET_ALPHA = Object.freeze({
-  veh_jam: 0.92,
-  veh_slow: 0.82,
-  veh_free: 0.72,
-  veh_nodata: 0.58,
-  vehicle: 0.72,
+  veh_jam: 1.0,
+  veh_slow: 0.95,
+  veh_free: 0.9,
+  veh_nodata: 0.72,
+  vehicle: 0.88,
 });
 const DOT_BRACKET_HALF_W_PX = 8;
 const DOT_BRACKET_HALF_H_PX = 6;
@@ -151,21 +151,13 @@ export function createControls({ state: layerState, parts, source }) {
           : params.lineStyle === 'pulse'
             ? true
             : undefined;
-      if (typeof linesParam === 'boolean') {
-        const isRestore = origin === 'restore';
-        if (!isRestore) layerState._linesUserSet = true;
-        const effectiveLines =
-          isRestore &&
-          !layerState._linesUserSet &&
-          layerState._qualityTier === 'low'
-            ? false
-            : linesParam;
-        if (effectiveLines !== layerState._showLines) {
-          layerState._showLines = effectiveLines;
-          // Switch dots between white (lines on) and bucket hues (lines off) and rebuild glow lines.
-          if (layerState._enabled) {
-            parts.style?.restyleDotsInPlace?.();
-          }
+      if (
+        typeof linesParam === 'boolean' &&
+        linesParam !== layerState._showLines
+      ) {
+        layerState._showLines = linesParam;
+        if (layerState._enabled) {
+          parts.style?.restyleDotsInPlace?.();
         }
       }
       if (
@@ -302,28 +294,30 @@ export function createControls({ state: layerState, parts, source }) {
       };
       const dots = {
         id: 'dots',
-        label: t('Dots'),
-        title: live ? t('Moving dots colored by live flow') : t('Moving dots'),
+        label: t('Markers'),
+        title: live
+          ? t('Moving traffic markers colored by live flow')
+          : t('Moving traffic markers'),
         active: layerState._showDots,
         params: { dots: !layerState._showDots },
       };
-      // Lines need live flow. Dots, once hidden (a live choice, a restore or
+      // Lines need live flow. Markers, once hidden (a live choice, a restore or
       // a share link), stay offered so they can always be shown again.
       const toggles = live ? [lines, dots] : layerState._showDots ? [] : [dots];
       const styleOptions = [
-        {
-          id: 'traffic-style-dots',
-          label: t('Dots'),
-          title: t('GPU-instanced moving dots'),
-          active: layerState._dotStyle === 'dots',
-          params: { dotStyle: 'dots' },
-        },
         {
           id: 'traffic-style-vehicles',
           label: t('Vehicles'),
           title: t('Top-down overhead micro-vehicles'),
           active: layerState._dotStyle === 'vehicles',
           params: { dotStyle: 'vehicles' },
+        },
+        {
+          id: 'traffic-style-dots',
+          label: t('Dots'),
+          title: t('GPU-instanced moving dots'),
+          active: layerState._dotStyle === 'dots',
+          params: { dotStyle: 'dots' },
         },
       ];
       return {
@@ -433,7 +427,7 @@ export function createControls({ state: layerState, parts, source }) {
               VEHICLE_BRACKET_MIN_HALF_PX,
               Math.min(
                 VEHICLE_BRACKET_MAX_HALF_PX,
-                Math.ceil(drawnPx * 0.44) + 2,
+                Math.ceil(drawnPx * 0.4) + 3,
               ),
             );
             halfW = half;
