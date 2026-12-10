@@ -386,7 +386,12 @@ export function createIngestion({ state, services, parts, source }) {
         seen += 1;
         if (!heard.accepted) continue;
       } else {
-        if (held >= MAX_TRAINS_TOTAL) {
+        const trainCap =
+          Number.isFinite(state._volumeCap?.maxTrains) &&
+          state._volumeCap.maxTrains > 0
+            ? Math.min(MAX_TRAINS_TOTAL, Math.floor(state._volumeCap.maxTrains))
+            : MAX_TRAINS_TOTAL;
+        if (held >= trainCap) {
           capped += 1;
           continue;
         }

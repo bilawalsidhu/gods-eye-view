@@ -5,7 +5,13 @@ import {
   HYSTERESIS,
   LAYER_COST_MB,
   LAYER_POLICY,
+  LIGHT_FLOOR_MB,
+  MAX_HEAVY_AUTO,
+  MOBILE_LAYER_VOLUME_CAPS,
+  SESSION_BUDGET_MB,
   bandFor,
+  costMbOf,
+  mobileVolumeCapFor,
   nextBand,
   planSmartLayers,
   profileOf,
@@ -757,4 +763,112 @@ test('cost table matches benchmark figures, and timeModeOf / profileOf match spe
     }),
     'constrained',
   );
+  // Touch-only (coarse pointer, no fine pointer) matches constrained; coarse + fine (iPad + trackpad) stays desktop.
+  assert.equal(
+    profileOf({
+      matchMedia: (q) => ({ matches: q === '(pointer: coarse)' }),
+    }),
+    'constrained',
+  );
+  assert.equal(
+    profileOf({
+      matchMedia: (q) => ({
+        matches: q === '(pointer: coarse)' || q === '(any-pointer: fine)',
+      }),
+    }),
+    'desktop',
+  );
+  assert.equal(
+    profileOf({
+      matchMedia: () => {
+        throw new Error('blocked');
+      },
+    }),
+    'desktop',
+  );
+});
+
+test('HAL-1704: mobile layer volume caps, constrained heavy cap, and refunded hydratedIds budget recycle without starving AIS', () => {
+  // Desktop gets no mobile volume cap overrides; constrained gets bounded caps.
+  for (const id of Object.keys(MOBILE_LAYER_VOLUME_CAPS)) {
+    assert.equal(mobileVolumeCapFor(id, 'desktop'), null);
+    assert.deepEqual(
+      mobileVolumeCapFor(id, 'constrained'),
+      MOBILE_LAYER_VOLUME_CAPS[id],
+    );
+  }
+  assert.equal(mobileVolumeCapFor('unknown-layer', 'constrained'), null);
+  assert.equal(LIGHT_FLOOR_MB, 12);
+  assert.equal(MAX_HEAVY_AUTO.desktop, Infinity);
+  assert.equal(MAX_HEAVY_AUTO.constrained, 1);
+
+  // Constrained G0 -> G6 -> G0 round-trip with refunded hydratedIds:
+  // plan.reclaim mirrors plan.retire on constrained (empty on desktop), active
+  // hydrated spend stays within 130 MB, AIS is never starved, and AIS + FIRMS
+  // never stack simultaneously on constrained even after refunds free room.
+  const owned = new Set();
+  const hydrated = new Set();
+  const sequence = [0, 1, 2, 3, 4, 5, 6, 3, 0];
+  for (const band of sequence) {
+    const plan = planSmartLayers({
+      band,
+      profile: 'constrained',
+      lookAt: BOSTON,
+      autoActiveIds: owned,
+      enabledIds: owned,
+      hydratedIds: hydrated,
+      registeredIds: ALL_IDS,
+      camerasNear: true,
+      includeLongDwell: true,
+    });
+    assert.deepEqual(plan.reclaim, plan.retire);
+    for (const id of plan.retire) {
+      owned.delete(id);
+      hydrated.delete(id);
+    }
+    for (const id of plan.enable) {
+      owned.add(id);
+      hydrated.add(id);
+    }
+    let activeMb = 0;
+    let heavyCount = 0;
+    for (const id of hydrated) {
+      const cost = costMbOf(id);
+      activeMb += cost;
+      if (cost > LIGHT_FLOOR_MB) heavyCount += 1;
+    }
+    assert.ok(
+      activeMb <= SESSION_BUDGET_MB.constrained,
+      `band G${band} spend ${activeMb} MB must stay <= ${SESSION_BUDGET_MB.constrained} MB`,
+    );
+    assert.ok(
+      heavyCount <= MAX_HEAVY_AUTO.constrained,
+      `band G${band} heavy count ${heavyCount} must stay <= ${MAX_HEAVY_AUTO.constrained}`,
+    );
+    assert.equal(
+      owned.has('ais-live-vessels'),
+      true,
+      `AIS must stay admitted at band G${band}`,
+    );
+    assert.equal(
+      owned.has('local-firms'),
+      false,
+      `local-firms must not stack with AIS on constrained at band G${band}`,
+    );
+  }
+
+  // Desktop plan never requests constrained reclaim and still admits both AIS and local-firms.
+  const desktopG3 = planSmartLayers({
+    band: 3,
+    profile: 'desktop',
+    lookAt: BOSTON,
+    autoActiveIds: ['flights', 'military', 'ais-live-vessels', 'satellites'],
+    enabledIds: ['flights', 'military', 'ais-live-vessels', 'satellites'],
+    hydratedIds: ['flights', 'military', 'ais-live-vessels', 'satellites'],
+    registeredIds: ALL_IDS,
+    includeLongDwell: true,
+  });
+  assert.deepEqual(desktopG3.reclaim, []);
+  assert.ok(desktopG3.retire.includes('satellites'));
+  assert.ok(desktopG3.enable.includes('local-firms'));
 });

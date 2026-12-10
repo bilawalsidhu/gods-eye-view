@@ -290,11 +290,19 @@ export function createIngestion({ state, services, parts, source }) {
           state._heightDirty.add(entry);
         }
       } else {
-        if (state._vehicles.size >= MAX_VEHICLES_TOTAL) {
+        const vehicleCap =
+          Number.isFinite(state._volumeCap?.maxVehicles) &&
+          state._volumeCap.maxVehicles > 0
+            ? Math.min(
+                MAX_VEHICLES_TOTAL,
+                Math.floor(state._volumeCap.maxVehicles),
+              )
+            : MAX_VEHICLES_TOTAL;
+        if (state._vehicles.size >= vehicleCap) {
           if (!state._limitWarned) {
             state._limitWarned = true;
             console.warn(
-              `[Data:Transit] vehicle cap ${MAX_VEHICLES_TOTAL} reached — extra vehicles are not rendered`,
+              `[Data:Transit] vehicle cap ${vehicleCap} reached — extra vehicles are not rendered`,
             );
           }
           continue;

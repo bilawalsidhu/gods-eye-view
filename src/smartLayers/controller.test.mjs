@@ -6939,3 +6939,422 @@ test('beginTourSession owns Step 1 satellites through District retirement, prese
 
   ctrl.destroy();
 });
+
+test('HAL-1704: constrained retirement reclaims memory, refunds hydratedIds across Boston/NYC -> SF -> Global, and preserves AIS/desktop', async () => {
+  const SF = { lat: 37.7749, lon: -122.4194 };
+
+  // 1. Constrained 800m -> SF 800m -> Global 18,000km: retired layers invoke
+  //    releaseMemory() + host.releaseLayerMemory(), refund hydratedIds, push mobile
+  //    volume caps, and never starve AIS.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 18_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    const moduleReleased = [];
+    const hostReleased = [];
+    const volumeCaps = new Map();
+    for (const id of Object.keys(LAYER_POLICY)) {
+      fm.manager.layers.set(id, {
+        module: {
+          releaseMemory() {
+            moduleReleased.push(id);
+            return true;
+          },
+          setVolumeCap(cap) {
+            volumeCaps.set(id, cap);
+          },
+        },
+      });
+    }
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      host: {
+        releaseLayerMemory(id) {
+          hostReleased.push(id);
+        },
+      },
+    });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+    assert.ok(
+      volumeCaps.get('ais-live-vessels')?.maxModels > 0,
+      'constrained profile pushes mobile volume cap to managed layers',
+    );
+
+    // Zoom into Boston 800 m (G6 Street): retires satellites & weather-cyclones,
+    // admits rail, transit, traffic.
+    fc.moveTo({ ...BOSTON, height: 800 });
+    await advance(SETTLE_MS + 100);
+    assert.equal(fm.manager.isEnabled('traffic'), true);
+    assert.equal(fm.manager.isEnabled('transit'), true);
+    assert.equal(fm.manager.isEnabled('rail'), true);
+    assert.equal(fm.manager.isEnabled('satellites'), false);
+    assert.ok(
+      moduleReleased.includes('satellites'),
+      'retired satellites calls module.releaseMemory()',
+    );
+    assert.ok(
+      hostReleased.includes('satellites'),
+      'retired satellites calls host.releaseLayerMemory()',
+    );
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('satellites'),
+      false,
+      'retired satellites is refunded from hydratedIds on constrained',
+    );
+    assert.equal(
+      volumeCaps.get('traffic')?.maxDots,
+      1200,
+      'traffic receives constrained mobile dot cap',
+    );
+
+    // Jump to SF 800 m, then ascend to Global 18,000 km: street/metro layers
+    // retire, reclaim memory, and refund hydratedIds cleanly while AIS stays ON.
+    fc.moveTo({ ...SF, height: 800 });
+    await advance(SETTLE_MS + 100);
+    fc.moveTo({ ...SF, height: 18_000_000 });
+    await advance(SETTLE_MS + 100);
+    assert.equal(fm.manager.isEnabled('traffic'), false);
+    assert.equal(fm.manager.isEnabled('transit'), false);
+    assert.equal(fm.manager.isEnabled('rail'), false);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+    assert.equal(fm.manager.isEnabled('satellites'), true);
+    for (const retiredId of ['traffic', 'transit', 'rail']) {
+      assert.ok(
+        moduleReleased.includes(retiredId),
+        `${retiredId} released memory on Global ascent`,
+      );
+      assert.equal(
+        ctrl.exportSession().hydratedIds.includes(retiredId),
+        false,
+        `${retiredId} refunded from hydratedIds after retirement`,
+      );
+      assert.equal(
+        volumeCaps.get(retiredId),
+        null,
+        `${retiredId} clears mobile volume cap once unmanaged`,
+      );
+    }
+    ctrl.destroy();
+  }
+
+  // 2. Budget recycling: retiring a heavy layer (local-firms, 28 MB) refunds its
+  //    budget so AIS (69.3 MB) can be admitted once available instead of starving.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 1_500_000 });
+    const fm = fakeManager({ enabled: ['flights', 'military'] });
+    let aisAvailable = false;
+    const released = [];
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights', 'military'],
+      releaseLayerMemory(id) {
+        released.push(id);
+        return true;
+      },
+      host: {
+        available: (id) => (id === 'ais-live-vessels' ? aisAvailable : true),
+      },
+    });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('local-firms'), true);
+    assert.ok(ctrl.exportSession().hydratedIds.includes('local-firms'));
+
+    // Pan to mid-Atlantic (no FIRMS coverage) -> retires & refunds local-firms.
+    fc.moveTo({ lat: 35.0, lon: -40.0, height: 1_500_000 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('local-firms'), false);
+    assert.ok(released.includes('local-firms'));
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('local-firms'),
+      false,
+      'retired heavy local-firms is refunded from hydratedIds',
+    );
+
+    // Now AIS becomes available: refunded budget admits AIS (69.3 MB) cleanly.
+    aisAvailable = true;
+    fc.moveTo({ ...BOSTON, height: 18_000_000 });
+    await advance(SETTLE_MS);
+    assert.equal(
+      fm.manager.isEnabled('ais-live-vessels'),
+      true,
+      'AIS is admitted cleanly after local-firms budget refund',
+    );
+    ctrl.destroy();
+  }
+
+  // 3. Failed release hook (returns false) does NOT falsely refund hydratedIds.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights', 'satellites'] });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights', 'satellites'],
+      releaseLayerMemory: () => false,
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 500_000 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('satellites'), false);
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('satellites'),
+      true,
+      'failed reclaim retains layer in hydratedIds so budget never over-commits',
+    );
+    ctrl.destroy();
+  }
+
+  // 4. Desktop profile is unaffected: retirement keeps layers warm in hydratedIds,
+  //    never invokes releaseLayerMemory, and passes null volume caps.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    const released = [];
+    const caps = [];
+    fm.manager.layers.set('satellites', {
+      module: {
+        releaseMemory: () => released.push('satellites'),
+        setVolumeCap: (cap) => caps.push(cap),
+      },
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'desktop',
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      releaseLayerMemory: (id) => released.push(id),
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 500_000 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('satellites'), false);
+    assert.deepEqual(released, [], 'desktop never reclaims retired layers');
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('satellites'),
+      true,
+      'desktop keeps retired layers warm in hydratedIds',
+    );
+    assert.ok(
+      caps.every((c) => c === null),
+      'desktop never applies constrained mobile volume caps',
+    );
+    ctrl.destroy();
+  }
+});
+
+test('HAL-1704: moveStart race aborts stale constrained admissions, cleans up ignored-signal enables, and preserves mid-retire reclaim', async () => {
+  // (a) Constrained moveStart immediately aborts an in-flight admission and
+  //     queued hydration so nothing leaks into the new view or hydratedIds.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const trafficGate = Promise.withResolvers();
+    const trafficSignals = [];
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'traffic' && next) {
+        trafficSignals.push(opts?.signal);
+        await trafficGate.promise;
+        if (opts?.signal?.aborted) return false;
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights'],
+    });
+    await advance(SETTLE_MS);
+
+    fc.moveTo({ height: 800 });
+    await advance(SETTLE_MS);
+    assert.equal(trafficSignals.length, 1);
+    assert.equal(trafficSignals[0].aborted, false);
+
+    // Camera starts moving toward Global before traffic hydration finishes.
+    fc.moveTo({ height: 18_000_000 }, 'moveStart');
+    assert.equal(
+      trafficSignals[0].aborted,
+      true,
+      'constrained moveStart aborts in-flight admission immediately',
+    );
+    trafficGate.resolve();
+    await advance(10);
+    assert.equal(fm.manager.isEnabled('traffic'), false);
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('traffic'),
+      false,
+      'aborted pre-motion admission never charges hydratedIds',
+    );
+    ctrl.destroy();
+  }
+
+  // (b) If a slow/stub layer ignores opts.signal and still resolves ok=true after
+  //     moveStart on constrained, controller disables & reclaims it cleanly.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const trafficGate = Promise.withResolvers();
+    const released = [];
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'traffic' && next) {
+        await trafficGate.promise;
+        // Deliberately ignore opts.signal.aborted to simulate a stubborn layer.
+        return origSetEnabled(id, next, { ...opts, signal: undefined });
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights'],
+      releaseLayerMemory(id) {
+        released.push(id);
+        return true;
+      },
+    });
+    await advance(SETTLE_MS);
+
+    fc.moveTo({ height: 800 });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 18_000_000 }, 'moveStart');
+    trafficGate.resolve();
+    await advance(20);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+
+    assert.equal(
+      fm.manager.isEnabled('traffic'),
+      false,
+      'stubborn pre-motion layer resolving after moveStart is disabled cleanly',
+    );
+    assert.ok(
+      released.includes('traffic'),
+      'stubborn pre-motion layer is reclaimed on constrained',
+    );
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('traffic'),
+      false,
+      'reclaimed stale admission does not remain in hydratedIds',
+    );
+    ctrl.destroy();
+  }
+
+  // (c) moveStart during an awaited retirement still completes constrained
+  //     reclaim and refunds hydratedIds once disable resolves.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights', 'satellites'] });
+    const disableGate = Promise.withResolvers();
+    const released = [];
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'satellites' && !next) {
+        await disableGate.promise;
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights', 'satellites'],
+      releaseLayerMemory(id) {
+        released.push(id);
+        return true;
+      },
+    });
+    await advance(SETTLE_MS);
+    assert.ok(ctrl.exportSession().hydratedIds.includes('satellites'));
+
+    fc.moveTo({ height: 500_000 });
+    await advance(SETTLE_MS);
+    // Camera moves while satellites retirement disable is still awaiting.
+    fc.emit('moveStart');
+    disableGate.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+
+    assert.equal(fm.manager.isEnabled('satellites'), false);
+    assert.ok(
+      released.includes('satellites'),
+      'retirement completing after moveStart still invokes reclaim',
+    );
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('satellites'),
+      false,
+      'retirement completing after moveStart still refunds hydratedIds',
+    );
+    ctrl.destroy();
+  }
+
+  // (d) Mid-ascent retirement on constrained reclaims street layers and refunds
+  //     hydratedIds even before moveEnd, and cancels in-flight street enables.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 800 });
+    const fm = fakeManager({
+      enabled: ['flights', 'ais-live-vessels', 'traffic'],
+    });
+    const released = [];
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights', 'ais-live-vessels', 'traffic'],
+      releaseLayerMemory(id) {
+        released.push(id);
+        return true;
+      },
+    });
+    await advance(SETTLE_MS);
+    assert.ok(ctrl.exportSession().hydratedIds.includes('traffic'));
+
+    fc.emit('moveStart');
+    fc.moveTo({ height: 800_000 }, 'changed');
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+
+    assert.equal(fm.manager.isEnabled('traffic'), false);
+    assert.ok(released.includes('traffic'));
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('traffic'),
+      false,
+      'mid-ascent constrained retirement refunds hydratedIds immediately',
+    );
+    ctrl.destroy();
+  }
+});

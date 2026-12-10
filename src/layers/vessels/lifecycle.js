@@ -249,6 +249,39 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       state.feed.loadingLabel = '';
     },
 
+    /**
+     * Reclaim cached vessel records, GPU icon collections, and 3D fleet models
+     * while the layer is disabled (invoked by Smart Layers on constrained
+     * retirement). Preserves `state.viewer` and runtime listeners so the next
+     * `enable()` re-hydrates cleanly.
+     */
+    releaseMemory() {
+      if (state.feed.enabled) return false;
+      components.rendering.resetRecordVisuals();
+      components.rendering.disposeCollections();
+      components.rendering.destroyModels();
+      vesselState._thinningHashes.clear();
+      if (services.placement) {
+        for (const id of state.records.byId.keys())
+          services.placement.forget(id);
+      }
+      state.records.all = [];
+      state.records.byId = new Map();
+      state.records.unkeyed = [];
+      vesselState.categoryCounts = new Map();
+      state.feed.loaded = false;
+      state.feed.count = 0;
+      state.feed.rawRowCount = 0;
+      state.feed.acceptedRowCount = 0;
+      state.feed.lastUpdate = null;
+      state.feed.loadedCountArea = undefined;
+      state.feed.lastArea = null;
+      state.feed.appliedArea = undefined;
+      state.feed.appliedAtMs = null;
+      state.icons = null;
+      return true;
+    },
+
     destroy(viewer) {
       vesselState.timeline?.stop();
       removeViewListener();

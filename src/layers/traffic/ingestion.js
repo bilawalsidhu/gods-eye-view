@@ -24,7 +24,11 @@ export function cacheRoadSnapshot(
   entries,
   key,
   entry,
-  { retain = true, maxBytes = 24 * 1024 * 1024 } = {},
+  {
+    retain = true,
+    maxEntries = TILE_CACHE_MAX_ENTRIES,
+    maxBytes = 24 * 1024 * 1024,
+  } = {},
 ) {
   entries.delete(key);
   if (!retain) return;
@@ -42,7 +46,11 @@ export function cacheRoadSnapshot(
   entries.set(key, entry);
   let bytes = 0;
   for (const value of entries.values()) bytes += value.cacheBytes || 0;
-  while (entries.size > TILE_CACHE_MAX_ENTRIES || bytes > maxBytes) {
+  const entryCap =
+    Number.isFinite(maxEntries) && maxEntries > 0
+      ? Math.min(TILE_CACHE_MAX_ENTRIES, Math.floor(maxEntries))
+      : TILE_CACHE_MAX_ENTRIES;
+  while (entries.size > entryCap || bytes > maxBytes) {
     const oldest = entries.keys().next().value;
     bytes -= entries.get(oldest).cacheBytes || 0;
     entries.delete(oldest);
@@ -508,6 +516,8 @@ export function createIngestion({
         phaseTiming('parse', parseStart, { roads: cache.major.length });
         cacheRoadSnapshot(layerState._tileCache, cacheKey, cache, {
           retain: retainSnapshot(majorData, cache.major),
+          maxEntries: layerState._volumeCap?.tileCacheMaxEntries,
+          maxBytes: layerState._volumeCap?.tileCacheMaxBytes,
         });
         renderedSomething =
           (await parts.flow.applyFlowThenRender(
@@ -564,6 +574,8 @@ export function createIngestion({
       phaseTiming('parse', parseStart, { roads: cache.full.length });
       cacheRoadSnapshot(layerState._tileCache, cacheKey, cache, {
         retain: retainSnapshot(fullData, cache.full),
+        maxEntries: layerState._volumeCap?.tileCacheMaxEntries,
+        maxBytes: layerState._volumeCap?.tileCacheMaxBytes,
       });
       if (
         !(await parts.flow.applyFlowThenRender(

@@ -177,6 +177,11 @@ export function createLifecycle({ state, services, parts }) {
       }
     },
 
+    /** Set or clear constrained-device vehicle volume cap (null = desktop default). */
+    setVolumeCap(cap) {
+      state._volumeCap = cap && typeof cap === 'object' ? cap : null;
+    },
+
     /**
      * Manager tick (every TRANSIT_POLL_MS): re-poll every active feed, and
      * sweep aged vehicles even when nothing is active, so a layer left over a

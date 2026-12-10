@@ -434,7 +434,12 @@ export function createFlow({ state: layerState, services, parts, source }) {
           minY <= canvas.clientHeight + 100
         );
       });
-    const dotCap = Math.min(MAX_DOTS, tierBudget.maxDots);
+    const volumeDotCap =
+      Number.isFinite(layerState._volumeCap?.maxDots) &&
+      layerState._volumeCap.maxDots > 0
+        ? layerState._volumeCap.maxDots
+        : MAX_DOTS;
+    const dotCap = Math.min(MAX_DOTS, tierBudget.maxDots, volumeDotCap);
     const budgets = parts.model.allocateRoadDotBudgets(
       selected,
       altitude,

@@ -232,6 +232,29 @@ export function createLifecycle({ state: layerState, parts, source }) {
     },
 
     /**
+     * Set or clear constrained-device volume caps (pushed by Smart Layers on
+     * mobile profiles; `null` restores full desktop defaults).
+     */
+    setVolumeCap(cap) {
+      layerState._volumeCap = cap && typeof cap === 'object' ? cap : null;
+    },
+
+    /**
+     * Reclaim cached road tile snapshots, flow tile caches, and draped heat
+     * lines while the layer is disabled so constrained retirement frees memory
+     * while keeping draw-set handles alive for clean re-enable.
+     */
+    releaseMemory() {
+      if (layerState._enabled) return false;
+      parts.rendering.removeHeatLines();
+      layerState._tileCache.clear();
+      resetFlowTileCache();
+      layerState._count = 0;
+      layerState._lastUpdate = null;
+      return true;
+    },
+
+    /**
      * Permanently tear down the layer. Disables it, lets the dots' and
      * heat-lines' draw sets go, and clears the tile cache.
      *

@@ -133,6 +133,31 @@ export function createLifecycle({
       components.viewport.removeLodWatcher();
     },
 
+    /**
+     * Reclaim cached FIRMS detections, grid cell caches, GPU icon sets, and
+     * heatmap imagery while the layer is disabled so constrained/mobile devices
+     * release RAM/VRAM on Smart Layers retirement while remaining re-enableable.
+     */
+    releaseMemory(viewer = layerState._viewer) {
+      if (layerState._enabled || layerState._destroyed) return false;
+      components.rendering.removeDetectionCollections(viewer);
+      layerState._allFires = [];
+      layerState._allFiresPayload = null;
+      layerState._allFiresByFrp = [];
+      layerState._fires = [];
+      layerState._firesByFrp = [];
+      layerState._cellCacheByGrid.clear();
+      clearTimeout(layerState._heatRebuildTimer);
+      layerState._heatRebuildTimer = null;
+      layerState._heatImagery?.destroy();
+      layerState._heatImagery = null;
+      layerState._heatRaster = null;
+      layerState._labelCandidates = [];
+      layerState._pickIndexById.clear();
+      layerState._fireByCardId.clear();
+      return true;
+    },
+
     destroy(viewer = layerState._viewer) {
       layerState.request?.abort();
       layerState.request = null;

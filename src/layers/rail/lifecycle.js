@@ -110,6 +110,11 @@ export function createLifecycle({ state, services, parts, timetable }) {
       }
     },
 
+    /** Set or clear constrained-device train volume cap (null = desktop default). */
+    setVolumeCap(cap) {
+      state._volumeCap = cap && typeof cap === 'object' ? cap : null;
+    },
+
     /** Manager tick (every RAIL_POLL_MS): sweep, then re-poll active feeds. */
     async update() {
       if (!state._enabled) return;
