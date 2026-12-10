@@ -5,7 +5,8 @@ import {
   classifyGoogleMilitaryPlace,
   installationWithinViewport,
 } from './model.js';
-function rememberedKey(id) {
+/** One OSM element's key (`w123`) from either id scheme, else the id. */
+export function rememberedKey(id) {
   const named = /^osm:military:([nwr]\d+)$/.exec(id);
   if (named) return named[1];
   const detailed = /^osm:(node|way|relation):(\d+)$/.exec(id);
@@ -248,6 +249,8 @@ export function createIngestion({
           return;
         if (!payload.wide)
           records = retainNamedHandoff(layerState.records, records, box);
+        // The selected site keeps its footprint through a view that has none.
+        records = parts.selection?.retainSelected(records, box) ?? records;
         layerState.namedInView =
           payload.namedInView ?? records.filter((r) => r.namedArea).length;
         layerState.wide = Boolean(payload.wide);

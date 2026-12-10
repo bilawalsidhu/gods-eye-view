@@ -6269,6 +6269,35 @@ which embeds the MAP_KEY.
 - Click a selected installation again or click elsewhere on the map to clear
   its selection. Clearing the installation does not clear another layer's
   newly selected contact, and refreshes do not revive the cleared site.
+- A selected installation keeps its whole footprint fill and outline at every
+  zoom, and its card keeps its title and lines.
+  A view's tiles hold only the part of a footprint that view covers, and a
+  view too wide for the 16-tile cap loads bundled name points with no
+  footprint at all. So selecting a site reads its whole footprint at once
+  (`getSiteFootprint` in `src/layers/installations/source.js`, started by
+  `resolveFootprint` in `selection.js`): the fragments of the site's own OSM
+  elements, as selected, in the tiles its named box covers, at the finest of
+  z12 to z9 that fits 48 tiles, following the polygon into neighbouring
+  tiles while it runs on, so the outline closes all the way round. A touching
+  site that was not part of the selection is not joined to it. The fill
+  waits for this read rather than draw the view's part first. A read that
+  fails, or lost a tile and found none of the site in the rest, leaves the
+  view's geometry; a read that lost a tile draws what it
+  got but is not taken for the whole footprint (`wholeFootprint` is set only
+  once the outline closed), and either is read again with each refresh until
+  it closes. A site too large for the tile cap stays open and is not read
+  again.
+  From then on the record is the selection's (`selectedGeometry`): each
+  refresh puts it back in place of what the view brought for that site
+  (`retainSelected`), a view's tiles never replace what the site's own read
+  gave (`siteFootprint`), its drawn items
+  are not drawn again, and its name, member lines and label point no longer
+  follow the view. Every other site still thins to its point. A view that no
+  longer holds the site releases it. Deselecting, selecting another entity
+  or turning the layer off drops the kept record at once, aborts a read
+  under way and puts back what the view had. The read is the selected
+  site's alone, never a view's ambient load; a source without
+  `getSiteFootprint` keeps the geometry its view gave.
 - Installation ways and relations without an explicit center use the midpoint
   of finite, ordered bounds spanning at most 10 degrees per axis. Explicit
   coordinates and centers retain precedence; invalid bounds are dropped.

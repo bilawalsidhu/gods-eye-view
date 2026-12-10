@@ -6,8 +6,15 @@ import {
   nameMilitaryFragment,
 } from '../../data/militaryNames.js';
 import { createOpenFreeMapSource } from '../../sources/openFreeMap.js';
-import { mergeMilitaryFragments } from '../../sources/militaryTileGeometry.js';
-import { tilesForBounds } from '../../data/tomtomTiles.js';
+import {
+  mergeMilitaryFragments,
+  militaryOsmKey,
+} from '../../sources/militaryTileGeometry.js';
+import {
+  lonLatToTile,
+  tileToBBox,
+  tilesForBounds,
+} from '../../data/tomtomTiles.js';
 import {
   isUnavailableCapability,
   sourceResponseError,
@@ -30,6 +37,67 @@ export const MILITARY_TILE_MIN_ZOOM = 9;
 
 /** Per-view tile cap for installation tiles. */
 export const MILITARY_TILE_MAX = 16;
+
+/**
+ * Tiles one selected site's whole footprint may be read from: the selected
+ * site alone, never a view's ambient load.
+ */
+export const SITE_FOOTPRINT_TILE_MAX = 48;
+
+/**
+ * Finest tile zoom, z12 down to z9, at which a site's box fits the site
+ * footprint tile cap, or null when even z9 does not.
+ * @param {{south:number, west:number, north:number, east:number}} box Site box.
+ * @returns {number|null} Tile zoom.
+ */
+export function siteFootprintZoom(box) {
+  for (let zoom = 12; zoom >= MILITARY_TILE_MIN_ZOOM; zoom -= 1)
+    if (
+      tilesForBounds(box, zoom, { maxTiles: SITE_FOOTPRINT_TILE_MAX + 1 })
+        .length <= SITE_FOOTPRINT_TILE_MAX
+    )
+      return zoom;
+  return null;
+}
+
+/**
+ * The neighbouring tiles a tile fragment's polygon runs on into: one for each
+ * edge of its tile that the clipped ring lies along.
+ * @param {object} fragment A decoded tile fragment with `tileBounds`.
+ * @returns {Array<{z:number, x:number, y:number}>} Neighbouring tiles.
+ */
+function tilesBeyond(fragment) {
+  const box = fragment.tileBounds;
+  const zoom = fragment.tileZoom;
+  if (!box || !Number.isInteger(zoom)) return [];
+  const { x, y } = lonLatToTile(
+    (box.west + box.east) / 2,
+    (box.south + box.north) / 2,
+    zoom,
+  );
+  const epsilon = 1e-8;
+  const sides = [
+    [0, box.west, -1, 0],
+    [0, box.east, 1, 0],
+    [1, box.south, 0, 1],
+    [1, box.north, 0, -1],
+  ];
+  const beyond = [];
+  for (const [axis, edge, dx, dy] of sides) {
+    const along = (fragment.rings || [fragment.footprint]).some((ring) =>
+      ring.some(
+        (point, i) =>
+          i > 0 &&
+          Math.abs(point[axis] - edge) < epsilon &&
+          Math.abs(ring[i - 1][axis] - edge) < epsilon,
+      ),
+    );
+    const size = 2 ** zoom;
+    const next = { z: zoom, x: (x + dx + size) % size, y: y + dy };
+    if (along && next.y >= 0 && next.y < size) beyond.push(next);
+  }
+  return beyond;
+}
 
 const ACCESS_DENIAL_STATUSES = new Set([401, 403]);
 const ACCESS_DENIAL_CODES = new Set([
@@ -379,6 +447,105 @@ export function createInstallationSource({
         ),
         status: body.status,
         saturated: installationResponseSaturated(body),
+      };
+    },
+    /**
+     * One selected site's whole footprint from map tiles: every fragment of
+     * the given OSM elements in the tiles its box covers, followed across the
+     * edge of those tiles while the polygon runs on, within the site
+     * footprint tile cap. A view's tiles hold only what that view covers;
+     * this reads the site alone, so its outline closes all the way round.
+     * @param {{keys: Set<string>, box: object}} site The site's OSM element
+     *   keys (`w123`) or tile feature keys, and a box it is known to cover.
+     * @param {{signal?: AbortSignal}} [options]
+     * @returns {Promise<{footprints: Array, outlineLines: Array,
+     *   tileZoom: number, closed: boolean, partial: boolean}|null>} Null when
+     *   every tile was read and they hold none of the site; `closed` false
+     *   when the cap or a failed tile left an edge open, `partial` true when
+     *   a tile failed. Rejects when a tile failed and the rest hold none of
+     *   the site.
+     */
+    async getSiteFootprint({ keys, box }, { signal } = {}) {
+      const { south, west, north, east } = box || {};
+      if (
+        !(keys instanceof Set) ||
+        !keys.size ||
+        ![south, west, north, east].every(Number.isFinite) ||
+        north < south ||
+        east < west
+      )
+        throw new TypeError('A selected site and its box are required');
+      signal?.throwIfAborted();
+      const zoom = siteFootprintZoom(box);
+      if (zoom === null) return null;
+      const tileKey = (tile) => `${tile.x}/${tile.y}`;
+      const wanted = new Map(
+        tilesForBounds(box, zoom, { maxTiles: SITE_FOOTPRINT_TILE_MAX }).map(
+          (tile) => [tileKey(tile), tile],
+        ),
+      );
+      const read = new Set();
+      const own = [];
+      let closed = true;
+      // A tile that failed: the next read may bring it.
+      let partial = false;
+      // Each round reads the tiles the polygon ran on into; the cap ends it.
+      for (;;) {
+        const pending = [...wanted.values()].filter(
+          (tile) => !read.has(tileKey(tile)),
+        );
+        if (!pending.length) break;
+        const found = [];
+        for (let i = 0; i < pending.length; i += MILITARY_TILE_MAX) {
+          const tiles = pending.slice(i, i + MILITARY_TILE_MAX);
+          const bounds = tiles.map((tile) => tileToBBox(zoom, tile.x, tile.y));
+          const result = await mapTiles.fetchBounds(
+            {
+              south: Math.min(...bounds.map((b) => b.south)),
+              north: Math.max(...bounds.map((b) => b.north)),
+              west: Math.min(...bounds.map((b) => b.west)),
+              east: Math.max(...bounds.map((b) => b.east)),
+            },
+            { zoom, signal, tiles },
+          );
+          signal?.throwIfAborted();
+          if (result.partial) partial = true;
+          for (const tile of tiles) read.add(tileKey(tile));
+          for (const tile of result.tiles)
+            for (const fragment of tile.military || [])
+              if (
+                keys.has(
+                  militaryOsmKey(fragment.featureKey) ?? fragment.featureKey,
+                )
+              )
+                found.push(fragment);
+        }
+        own.push(...found);
+        // The polygon runs on past a tile not read yet: read that one too.
+        for (const fragment of found)
+          for (const tile of tilesBeyond(fragment)) {
+            if (wanted.has(tileKey(tile))) continue;
+            if (wanted.size >= SITE_FOOTPRINT_TILE_MAX) closed = false;
+            else wanted.set(tileKey(tile), tile);
+          }
+      }
+      // None of the site in the tiles read: with a tile missing that is no
+      // answer (the site may be in that one), so the caller reads again.
+      if (!own.length && partial)
+        throw Object.assign(new Error('Map tiles temporarily unavailable'), {
+          failureReason: 'tiles_unavailable',
+        });
+      if (!own.length) return null;
+      return {
+        footprints: own.map(
+          (fragment) => fragment.rings || [fragment.footprint],
+        ),
+        outlineLines: own.flatMap(
+          (fragment) => fragment.outlineLines || [fragment.footprint],
+        ),
+        tileZoom: zoom,
+        closed: closed && !partial,
+        partial,
       };
     },
     async searchNearby({ latitude, longitude, radiusM }, { signal } = {}) {
