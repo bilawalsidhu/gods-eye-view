@@ -56,6 +56,7 @@ export function createLifecycle({
     noteViewPose();
     parts.geometryQueue.enqueueViewGeometry();
     parts.cards.refreshAmbientCards();
+    parts.projection?.startProjectionLoop?.();
     if (changed || layerState._viewUnpublished) {
       layerState._viewUnpublished = false;
       parts.presentation.notifyListeners();
@@ -593,7 +594,11 @@ export function createLifecycle({
         layerState._openingCameraProvisional = true;
       }
       const activeRecord = parts.selection.getActiveRecord();
-      if (activeRecord) {
+      const allowProjectionNow =
+        Boolean(activeRecord) &&
+        (parts.model.isExplicitActiveCamera?.(activeRecord.camera.id) ||
+          parts.model.isPrefetchAltitudeAllowed?.() !== false);
+      if (allowProjectionNow) {
         parts.projection.ensureProjectionRuntime(activeRecord);
         parts.frames.refreshProjectionImage(activeRecord, true);
       }

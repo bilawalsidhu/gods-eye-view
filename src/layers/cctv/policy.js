@@ -1,5 +1,9 @@
 export { ACTIVE_FRAME_REFRESH_MS } from './sourcePolicy.js';
-import { CCTV_CARD_FETCH_BURST_SPACING_MS } from '../../data/cctvCards.js';
+import {
+  CCTV_CARD_FETCH_BURST_SPACING_MS,
+  CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
+} from '../../data/cctvCards.js';
+export { CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M };
 import { CCTV_AMBIENT_CARD_MAX } from '../../data/cctvLod.js';
 import {
   ATLAS_ORB_RECIPES,

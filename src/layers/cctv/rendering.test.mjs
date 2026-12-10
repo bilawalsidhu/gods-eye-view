@@ -542,7 +542,7 @@ test('hover picks the underlying camera only outside a painted count', () => {
   }
 });
 
-test('active monitor-plane occlusion hides occluded rays and viewshed volume from behind while keeping the cap border', async () => {
+test('active monitor-plane occlusion hides screen-crossing rays and viewshed volume from front, oblique, and rear while keeping the cap border', async () => {
   const { createGeometry } = await import('./geometry.js');
   const { createDrawSets } = await import('./drawSets.js');
   const { createModel } = await import('./model.js');
@@ -599,7 +599,7 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
   parts.rendering = createRendering(ctx);
 
   try {
-    // Build geometry & position viewer in front (mount side) first.
+    // Build geometry & position viewer inside the frustum pyramid first.
     const geom = parts.geometry.computeFrustumGeometry(cam, 0);
     const pos = parts.rendering.frustumCartesians(geom);
     record.frustumGeometry = geom;
@@ -628,6 +628,16 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
         rightM * right.z +
         upM * frame.up.z,
     });
+    const eyeFromMount = (fwdM, rightM = 0, upM = 0) => ({
+      x: pos.mount.x + fwdM * frame.dir.x + rightM * right.x + upM * frame.up.x,
+      y: pos.mount.y + fwdM * frame.dir.y + rightM * right.y + upM * frame.up.y,
+      z: pos.mount.z + fwdM * frame.dir.z + rightM * right.z + upM * frame.up.z,
+    });
+    const insideEye = {
+      x: 0.5 * (pos.mount.x + pos.capCenter.x),
+      y: 0.5 * (pos.mount.y + pos.capCenter.y),
+      z: 0.5 * (pos.mount.z + pos.capCenter.z),
+    };
     const setEye = (p) => {
       camera.setPose({ position: p });
     };
@@ -640,8 +650,8 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
         ]),
       );
 
-    // 1. Front view: all 4 rays, cap border, and viewshed volume are visible.
-    setEye(eyeAt(-220));
+    // 1. Inside-frustum front view: all 4 rays, cap border, and viewshed volume are visible.
+    setEye(insideEye);
     parts.rendering.refreshCoverageStyles();
     assert.deepEqual(rayShow(), {
       'ray-tl': true,
@@ -656,11 +666,38 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
     assert.equal(parts.drawSets.volumeWritesForTest(), 1);
 
     // Stationary tick: zero extra writes.
-    const writesAfterFront = lineSet.writes;
+    const writesAfterInside = lineSet.writes;
     assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), false);
-    assert.equal(lineSet.writes, writesAfterFront);
+    assert.equal(lineSet.writes, writesAfterInside);
 
-    // 2. Orbit directly behind the monitor plane: all 4 rays + volume hide,
+    // 2. Behind-the-camera front view (exact BEFORE angle): top V rays (TL, TR)
+    //    and viewshed hide while bottom tether rays (BL, BR) and cap border stay visible.
+    setEye(eyeFromMount(-50, 0, 20));
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
+    assert.deepEqual(rayShow(), {
+      'ray-tl': false,
+      'ray-tr': false,
+      'ray-br': true,
+      'ray-bl': true,
+      cap: true,
+    });
+    assert.equal(meshSet.items.get(record.viewshedVolume).show, false);
+    assert.equal(parts.drawSets.volumeWritesForTest(), 1);
+
+    // 3. Side-front oblique (right & elevated between mount and monitor):
+    //    only the screen-crossing TR ray hides; silhouette rays TL, BR, BL stay visible.
+    setEye(eyeAt(-60, geom.halfW * 2.2, geom.halfH * 1.4));
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
+    assert.deepEqual(rayShow(), {
+      'ray-tl': true,
+      'ray-tr': false,
+      'ray-br': true,
+      'ray-bl': true,
+      cap: true,
+    });
+    assert.equal(meshSet.items.get(record.viewshedVolume).show, false);
+
+    // 4. Orbit directly behind the monitor plane: all 4 rays + volume hide,
     //    crisp monitor cap border stays visible, zero volume rebuilds.
     setEye(eyeAt(140));
     assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
@@ -679,7 +716,7 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
     assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), false);
     assert.equal(lineSet.writes, writesAfterRear);
 
-    // 3. Orbit to oblique-rear right: near-side rays (TR, BR) reappear outside
+    // 5. Orbit to oblique-rear right: near-side rays (TR, BR) reappear outside
     //    the right edge while far-side rays (TL, BL) stay hidden behind the video.
     setEye(eyeAt(140, geom.halfW * 4));
     assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
@@ -692,8 +729,8 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
     });
     assert.equal(meshSet.items.get(record.viewshedVolume).show, false);
 
-    // 4. Orbit back to front: all 4 rays and viewshed volume return.
-    setEye(eyeAt(-180));
+    // 6. Return inside the frustum cone: all 4 rays and viewshed volume return.
+    setEye(insideEye);
     assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
     assert.deepEqual(rayShow(), {
       'ray-tl': true,
@@ -704,7 +741,7 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
     });
     assert.equal(meshSet.items.get(record.viewshedVolume).show, true);
 
-    // 5. While behind the monitor plane, turning off projection immediately
+    // 7. While behind the monitor plane, turning off projection immediately
     //    restores all 4 rays and the viewshed volume (no plane to occlude them).
     setEye(eyeAt(140));
     parts.rendering.syncProjectionFrustumOcclusion(record);
@@ -720,13 +757,14 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
     });
     assert.equal(meshSet.items.get(record.viewshedVolume).show, true);
 
-    // 6. When camera port exposes positionInto, syncProjectionFrustumOcclusion
-    //    reads the eye without ever calling pose() (zero allocations per tick).
+    // 8. When camera port exposes positionInto, syncProjectionFrustumOcclusion
+    //    reads the eye into its Float64Array scratch without ever calling pose()
+    //    (zero allocations per tick, zero writes when stationary).
     state._showProjection = true;
     parts.rendering.refreshCoverageStyles();
     let poseCalls = 0;
     let positionIntoCalls = 0;
-    let liveEye = eyeAt(120);
+    let liveEye = eyeFromMount(-50, 0, 20);
     const origPose = camera.port.pose;
     camera.port.pose = () => {
       poseCalls += 1;
@@ -734,20 +772,40 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
     };
     camera.port.positionInto = (out) => {
       positionIntoCalls += 1;
-      out.x = liveEye.x;
-      out.y = liveEye.y;
-      out.z = liveEye.z;
+      if (out instanceof Float64Array) {
+        out[0] = liveEye.x;
+        out[1] = liveEye.y;
+        out[2] = liveEye.z;
+      } else {
+        out.x = liveEye.x;
+        out.y = liveEye.y;
+        out.z = liveEye.z;
+      }
       return out;
     };
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
+    assert.deepEqual(rayShow(), {
+      'ray-tl': false,
+      'ray-tr': false,
+      'ray-br': true,
+      'ray-bl': true,
+      cap: true,
+    });
+    const writesAfterStationaryStart = lineSet.writes;
     for (let i = 0; i < 60; i++) {
-      parts.rendering.syncProjectionFrustumOcclusion(record);
+      assert.equal(
+        parts.rendering.syncProjectionFrustumOcclusion(record),
+        false,
+      );
     }
+    assert.equal(lineSet.writes, writesAfterStationaryStart);
     for (let i = 0; i < 60; i++) {
       liveEye = eyeAt(120 + i * 0.1);
       parts.rendering.syncProjectionFrustumOcclusion(record);
     }
     assert.equal(poseCalls, 0, 'positionInto avoids pose() allocations');
-    assert.equal(positionIntoCalls, 120);
+    assert.equal(positionIntoCalls, 121);
+    assert.equal(record.coverageEntities[3].show, false);
   } finally {
     parts.drawSets.dispose();
     unbind();
