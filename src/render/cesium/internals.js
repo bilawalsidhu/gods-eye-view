@@ -114,6 +114,37 @@ export function onEngineWorkCompleted({ RequestScheduler, TaskProcessor }, cb) {
 }
 
 /**
+ * Keeps the building of primitive geometry to `limit` workers. Cesium makes
+ * one `createGeometry` processor per core but one (`Primitive.js`). Each
+ * starts a worker with its first task and keeps it for the page's life, and
+ * a primitive of many instances gives every processor a task. After this,
+ * only the first `limit` of them to take a task start a worker; any other
+ * hands its tasks to those, in turn. A processor of any other work keeps its
+ * own worker. `_workerPath` is the worker a processor was made for.
+ * @param {{TaskProcessor: Function}} cesium The Cesium namespace.
+ * @param {number} limit Workers to build geometry in, 1 or more.
+ * @returns {() => void} Puts Cesium's own scheduling back.
+ */
+export function capGeometryWorkers({ TaskProcessor }, limit) {
+  const schedule = TaskProcessor.prototype.scheduleTask;
+  const kept = [];
+  let turn = 0;
+  function scheduleWithinLimit(parameters, transferableObjects) {
+    let processor = this;
+    if (this._workerPath === 'createGeometry' && !kept.includes(this)) {
+      if (kept.length < limit) kept.push(this);
+      else processor = kept[turn++ % kept.length];
+    }
+    return schedule.call(processor, parameters, transferableObjects);
+  }
+  TaskProcessor.prototype.scheduleTask = scheduleWithinLimit;
+  return () => {
+    if (TaskProcessor.prototype.scheduleTask === scheduleWithinLimit)
+      TaskProcessor.prototype.scheduleTask = schedule;
+  };
+}
+
+/**
  * Runs `fn` at the end of the scene's current tick, drawn or not: Cesium's
  * after-render queue, which every `Scene.render` empties after its draw (if
  * any) and before `postRender`. `fn` must return nothing; a truthy return

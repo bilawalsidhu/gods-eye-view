@@ -8,6 +8,7 @@ import {
   atEndOfTick,
   billboardLoadError,
   cameraFlightActive,
+  capGeometryWorkers,
   commandExtents,
   creditDisplayContents,
   customShaderTexture,
@@ -86,6 +87,7 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Cesium3DTileset.js', '_selectedTilesToStyle'],
     [ENGINE, 'Scene/Cesium3DTileset.js', '_emptyTiles'],
     [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
+    [ENGINE, 'Core/TaskProcessor.js', '_workerPath'],
   ];
   const missing = fields.filter(
     ([root, file, field]) =>
@@ -109,6 +111,17 @@ test('every private field the app reaches is still declared by the installed Ces
   assert.match(
     read('Core/TaskProcessor.js'),
     /\nTaskProcessor\.taskCompletedEvent = /,
+  );
+  // What `capGeometryWorkers` relies on: a processor starts its worker in
+  // `scheduleTask`, and a primitive's geometry is built by `createGeometry`
+  // processors, one per core but one.
+  assert.match(
+    read('Core/TaskProcessor.js'),
+    /TaskProcessor\.prototype\.scheduleTask = function \([^)]*\) \{\s*if \(!defined\(this\._worker\)\) \{\s*this\._worker = createWorker\(this\._workerPath\);/,
+  );
+  assert.match(
+    read('Scene/Primitive.js'),
+    /const numberOfCreationWorkers = Math\.max\(\s*FeatureDetection\.hardwareConcurrency - 1,\s*1,\s*\);[\s\S]{0,2500}?createGeometryTaskProcessors\[i\] = new TaskProcessor\("createGeometry"\);/,
   );
   assert.match(read('Scene/FrameState.js'), /this\.afterRender = \[\]/);
   assert.match(
@@ -229,6 +242,52 @@ test('the helpers read and write exactly those fields', () => {
   off();
   TaskProcessor.taskCompletedEvent.raise();
   assert.equal(calls.length, 2);
+});
+
+test('capGeometryWorkers keeps primitive geometry to the first processors that take a task, which take the others’ tasks in turn', () => {
+  // As Cesium's: a processor starts its worker with its first task.
+  const started = [];
+  function TaskProcessor(workerPath) {
+    this._workerPath = workerPath;
+  }
+  TaskProcessor.prototype.scheduleTask = function (parameters, transferables) {
+    if (!this._worker) {
+      this._worker = {};
+      started.push(this);
+    }
+    return { ranIn: this, parameters, transferables };
+  };
+  const cesiums = TaskProcessor.prototype.scheduleTask;
+  const geometry = Array.from(
+    { length: 5 },
+    () => new TaskProcessor('createGeometry'),
+  );
+  const combine = new TaskProcessor('combineGeometry');
+  const restore = capGeometryWorkers({ TaskProcessor }, 2);
+
+  const buffers = [new ArrayBuffer(8)];
+  const runs = geometry.map((processor, i) =>
+    processor.scheduleTask({ i }, buffers),
+  );
+  assert.deepEqual(
+    runs.map((run) => geometry.indexOf(run.ranIn)),
+    [0, 1, 0, 1, 0],
+  );
+  assert.deepEqual(
+    runs.map((run) => run.parameters),
+    [{ i: 0 }, { i: 1 }, { i: 2 }, { i: 3 }, { i: 4 }],
+  );
+  assert.ok(runs.every((run) => run.transferables === buffers));
+  // Later tasks: the two keep their own, the others' still go to them.
+  assert.equal(geometry[1].scheduleTask({}).ranIn, geometry[1]);
+  assert.equal(geometry[4].scheduleTask({}).ranIn, geometry[1]);
+  // Any other work keeps its own worker.
+  assert.equal(combine.scheduleTask({}).ranIn, combine);
+  assert.deepEqual(started, [geometry[0], geometry[1], combine]);
+
+  restore();
+  assert.equal(TaskProcessor.prototype.scheduleTask, cesiums);
+  assert.equal(geometry[4].scheduleTask({}).ranIn, geometry[4]);
 });
 
 test('private Cesium fields are reached only through internals.js', () => {

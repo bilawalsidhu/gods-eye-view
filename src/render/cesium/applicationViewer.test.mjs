@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import {
+  geometryWorkerLimit,
   guardDegenerateRotation,
   limitZoomOut,
   resetViewportBeforeRender,
@@ -172,4 +173,12 @@ test('every frame starts with the canvas’s viewport, even after a probe in a p
   stop();
   scene.preRender.raiseEvent(scene, 'after');
   assert.equal(uniformState.viewport.width, 1, 'stopped, Cesium’s own again');
+});
+
+test('a phone, a tablet or a device of 4 GB or less builds primitive geometry in two workers; a desktop keeps Cesium’s one per core but one', () => {
+  assert.equal(geometryWorkerLimit({ touchOnly: true }), 2);
+  assert.equal(geometryWorkerLimit({ touchOnly: true, deviceMemory: 8 }), 2);
+  assert.equal(geometryWorkerLimit({ deviceMemory: 4 }), 2);
+  assert.equal(geometryWorkerLimit({ deviceMemory: 8 }), undefined);
+  assert.equal(geometryWorkerLimit(), undefined);
 });
