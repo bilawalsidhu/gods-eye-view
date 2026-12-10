@@ -290,18 +290,26 @@ export function createRendering({ state, services, parts }) {
       delete item.pickProxy;
     } else {
       item.scaleByDistance = TRANSIT_SCALE_BY_DISTANCE;
-      if (state._iconExtras) item.fadeByDistance = TRANSIT_FADE_BY_DISTANCE;
-      else delete item.fadeByDistance;
-      item.pickProxy = TRANSIT_PIP_PICK_PROXY;
-      if (marker.view) {
-        // ViewRef cross-fades on the GPU to its upright luminous pip fallback;
-        // GPU icons forbid combining ViewRef with `imageLod`.
-        item.image = marker.image;
-        delete item.imageLod;
+      if (state._iconExtras) {
+        item.fadeByDistance = TRANSIT_FADE_BY_DISTANCE;
+        item.pickProxy = TRANSIT_PIP_PICK_PROXY;
+        if (marker.view) {
+          // ViewRef cross-fades on the GPU to its upright luminous pip fallback;
+          // GPU icons forbid combining ViewRef with `imageLod`.
+          item.image = marker.image;
+          delete item.imageLod;
+        } else {
+          item.image = marker.pip ?? transitPipIcon(state._stylePreset);
+          if (marker.imageLod) item.imageLod = marker.imageLod;
+          else delete item.imageLod;
+        }
       } else {
-        item.image = marker.pip ?? transitPipIcon(state._stylePreset);
-        if (marker.imageLod) item.imageLod = marker.imageLod;
-        else delete item.imageLod;
+        // WebGL 1 has no GPU screen-rotation path: stay on native BillboardCollection
+        // with `scaleByDistance` intact and omit GPU-icon-only extras.
+        item.image = marker.image;
+        delete item.fadeByDistance;
+        delete item.pickProxy;
+        delete item.imageLod;
       }
     }
     item.show = marker.show;

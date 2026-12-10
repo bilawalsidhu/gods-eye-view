@@ -119,11 +119,17 @@ export function createQueries({ state, parts }) {
       seed = requestedSeed;
     if (now - state._detectBuiltAt < 250) return;
     state._detectBuiltAt = now;
+    const camera = state._viewer ? findCamera(state._viewer) : null;
+    const camPose = camera?.pose?.() ?? null;
+    const camHeightM = camPose?.height;
+    const pipOnly =
+      Number.isFinite(camHeightM) && camHeightM > TRANSIT_DETECT_MAX_ALTITUDE_M;
     if (
       cache &&
       cache.revision === state._detectRevision &&
       cache.maxCount === maxCount &&
-      cache.seed === seed
+      cache.seed === seed &&
+      cache.pipOnly === pipOnly
     ) {
       for (const contact of cache.contacts)
         contact.metric = transitDetectionMetric(
@@ -136,11 +142,6 @@ export function createQueries({ state, parts }) {
     }
     if (cache)
       for (const contact of cache.contacts) contact._entry.detectContact = null;
-    const camera = state._viewer ? findCamera(state._viewer) : null;
-    const camPose = camera?.pose?.() ?? null;
-    const camHeightM = camPose?.height;
-    const pipOnly =
-      Number.isFinite(camHeightM) && camHeightM > TRANSIT_DETECT_MAX_ALTITUDE_M;
     const viewportHeight = Number(canvasOf(state._viewer)?.clientHeight) || 0;
     const visible = [];
     for (const entry of state._visible) {
@@ -148,6 +149,10 @@ export function createQueries({ state, parts }) {
       // A vehicle drawn as its 3D model is present though its marker is hidden.
       if (!marker?.position) continue;
       if (marker.show === false && entry.modelOwnsVisual !== true) continue;
+      // Above TRANSIT_DETECT_MAX_ALTITUDE_M, unselected vehicles draw as
+      // corridor pips and fade out regionally: exclude them from detection so
+      // no route labels or phantom brackets appear over distant/faded fleets.
+      if (pipOnly && entry.key !== state._selectedKey) continue;
       visible.push(entry);
     }
     let chosen = visible;
@@ -245,6 +250,7 @@ export function createQueries({ state, parts }) {
       revision: state._detectRevision,
       maxCount,
       seed,
+      pipOnly,
       contacts,
     };
     return contacts;

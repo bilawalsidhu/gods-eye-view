@@ -196,7 +196,7 @@ test('unselected view-sheet vehicles wire scaleByDistance, fadeByDistance, uprig
   assert.deepEqual(it.pickProxy, TRANSIT_PIP_PICK_PROXY);
 });
 
-test('WebGL 1 renderers without iconTrueSize omit fadeByDistance while keeping scaleByDistance and imageLod', (t) => {
+test('WebGL 1 renderers without iconTrueSize omit GPU-icon-only extras while keeping native scaleByDistance', (t) => {
   const { add, item } = setupTransit(t, {
     capabilities: new Set(['motionSegments']),
   });
@@ -207,11 +207,23 @@ test('WebGL 1 renderers without iconTrueSize omit fadeByDistance while keeping s
   assert.equal(
     it.fadeByDistance,
     undefined,
-    'WebGL 1 GPU icon sets refuse fadeByDistance',
+    'WebGL 1 omits fadeByDistance',
   );
-  assert.equal(it.image, transitPipIcon('normal'));
-  assert.ok(it.imageLod, 'imageLod still swaps silhouettes to corridor pips');
-  assert.deepEqual(it.pickProxy, TRANSIT_PIP_PICK_PROXY);
+  assert.equal(
+    it.imageLod,
+    undefined,
+    'WebGL 1 omits imageLod so turning buses stay on native BillboardCollection without screen-rotation error',
+  );
+  assert.equal(
+    it.pickProxy,
+    undefined,
+    'WebGL 1 omits pickProxy so turning buses stay on native BillboardCollection',
+  );
+  assert.equal(
+    it.image,
+    transitIcon('bus', undefined, { style: 'normal', heading: true }),
+    'WebGL 1 renders directional bus glyph directly with native scaleByDistance',
+  );
 });
 
 test('selected and cockpit-followed vehicles keep full silhouette visibility without shrink or fade-out', async (t) => {
@@ -340,21 +352,48 @@ test('detection labels respect TRANSIT_DETECT_MAX_ALTITUDE_M and never crowd reg
   rendering.refreshVisibility();
   contacts = queries.methods.getDetectableObjects();
   const byId = new Map(contacts.map((c) => [c.sourceId, c]));
-  assert.equal(byId.get(bus78.key).pipLod, true, 'unselected becomes pipLod');
   assert.equal(
-    byId.get(bus78.key).skipLabel,
-    true,
-    'unselected route labels suppressed above detect altitude',
+    byId.has(bus78.key),
+    false,
+    'unselected vehicles are excluded from detection above 15 km so neither labels nor phantom brackets render over faded fleets',
   );
   assert.equal(
     byId.get(bus92.key).pipLod,
     false,
-    'selected vehicle stays exempt from pipLod suppression',
+    'selected vehicle stays exempt from high-altitude suppression',
   );
   assert.equal(
     byId.get(bus92.key).skipLabel,
     true,
     'selected vehicle uses its own card instead of ambient label',
+  );
+
+  // Small 200 m zoom across the 15 km boundary (below 5% camera threshold, no visibility sweep)
+  // immediately invalidates the cached detection altitude band on maintenance refresh.
+  state._selectedKey = null;
+  setHeight(14_900);
+  state._detectBuiltAt = -Infinity;
+  queries.refreshDetectCache();
+  assert.equal(
+    queries.methods.getDetectableObjects().length,
+    2,
+    'both vehicles detectable at 14.9 km',
+  );
+  setHeight(15_100);
+  state._detectBuiltAt = -Infinity;
+  queries.refreshDetectCache();
+  assert.equal(
+    queries.methods.getDetectableObjects().length,
+    0,
+    'crossing 14.9 km -> 15.1 km immediately clears unselected detection contacts',
+  );
+  setHeight(14_900);
+  state._detectBuiltAt = -Infinity;
+  queries.refreshDetectCache();
+  assert.equal(
+    queries.methods.getDetectableObjects().length,
+    2,
+    'crossing 15.1 km -> 14.9 km immediately restores unselected detection contacts',
   );
 });
 
