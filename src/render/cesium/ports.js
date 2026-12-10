@@ -22,6 +22,7 @@ import { gpuIconCapabilities } from './gpuIcons.js';
 import { createCesiumEffects } from './effects.js';
 import { renderNow, willDraw } from './frame.js';
 import { createCesiumGlobe } from './globe.js';
+import { browserMemoryClass, isConstrainedMemoryClass } from './google3d.js';
 import { createCesiumQuery, queryCapabilities } from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
@@ -36,6 +37,18 @@ import {
 
 export { listenerList, toCartesian };
 export { toColor, toImage } from './draw.js';
+
+/**
+ * The scale view sheets are decoded and kept at on a device: half on one
+ * short of memory (`isConstrainedMemoryClass`), whole elsewhere. A sheet's
+ * texture is then a quarter of its size: about 10 MiB in place of 39 for
+ * the aircraft sheet, its cells 32 px in place of 64.
+ * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
+ * @returns {number}
+ */
+export function viewSheetScale(device) {
+  return isConstrainedMemoryClass(device) ? 0.5 : 1;
+}
 
 /**
  * What every Cesium globe does: photoreal tiles, terrain, imagery draped on
@@ -461,6 +474,7 @@ export function createCesiumPorts(
     requestRender: (reason) => frame.requestRender(reason),
     date,
     now: clockNow,
+    viewSheetScale: viewSheetScale(browserMemoryClass()),
   });
   const { port: draw, sets, tilesets } = drawPart;
 

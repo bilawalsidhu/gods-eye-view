@@ -19,9 +19,13 @@ const viewIcon = (id) => ({
   course: 30,
 });
 
-function hostOn(id) {
+function hostOn(id, viewSheetScale) {
   const scene = fakeDrawScene();
-  const part = createCesiumDraw({ scene, report: (e) => assert.fail(e) });
+  const part = createCesiumDraw({
+    scene,
+    report: (e) => assert.fail(e),
+    viewSheetScale,
+  });
   part.port.views(AIRCRAFT_VIEWS.id, {
     ...AIRCRAFT_VIEWS.sheet,
     image: '/sprites/view-sheet-subscribers.webp',
@@ -512,5 +516,68 @@ test('releasing the last reference mid-fetch or mid-decode aborts cleanly with z
   } finally {
     if (savedBitmap === undefined) delete globalThis.createImageBitmap;
     else globalThis.createImageBitmap = savedBitmap;
+  }
+});
+
+test('a halved view sheet is decoded at half its size and uploaded so; a whole decode is kept whole', async (t) => {
+  const width = AIRCRAFT_VIEWS.sheet.columns * AIRCRAFT_VIEWS.sheet.cellPx;
+  const height = AIRCRAFT_VIEWS.sheet.rows * AIRCRAFT_VIEWS.sheet.cellPx;
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async () => new Response('blob'));
+  const saved = globalThis.createImageBitmap;
+  let decoded = null;
+  const decode = t.mock.fn(async (_blob, options) => ({
+    ...(decoded ?? {
+      width: options.resizeWidth,
+      height: options.resizeHeight,
+    }),
+    close() {},
+  }));
+  globalThis.createImageBitmap = decode;
+  const { context, createdTextures } = fakeSheetGpuContext(t);
+  const uploads = [];
+  const { texImage2D } = context._gl;
+  context._gl.texImage2D = (...args) => {
+    uploads.push(args.at(-1));
+    return texImage2D(...args);
+  };
+  try {
+    const { host } = hostOn('gpu:half', 0.5);
+    host._syncViews(context);
+    await settle();
+    assert.deepEqual(decode.mock.calls[0].arguments[1], {
+      premultiplyAlpha: 'none',
+      colorSpaceConversion: 'none',
+      resizeWidth: width / 2,
+      resizeHeight: height / 2,
+    });
+    assert.equal(host.viewsState(), 'ready');
+    assert.equal(createdTextures.length, 1);
+    assert.deepEqual(
+      [uploads[0].width, uploads[0].height],
+      [width / 2, height / 2],
+    );
+    host.destroy();
+
+    // A browser that decodes it whole anyway: the whole sheet is drawn.
+    decoded = { width, height };
+    const whole = hostOn('gpu:half-ignored', 0.5).host;
+    whole._syncViews(context);
+    await settle();
+    assert.equal(whole.viewsState(), 'ready');
+    assert.deepEqual([uploads[1].width, uploads[1].height], [width, height]);
+    whole.destroy();
+
+    // Any other size is still refused.
+    decoded = { width: width / 4, height: height / 4 };
+    const wrong = hostOn('gpu:half-wrong', 0.5).host;
+    wrong._syncViews(context);
+    await settle();
+    assert.equal(wrong.viewsState(), 'failed');
+    assert.equal(createdTextures.length, 2);
+    wrong.destroy();
+  } finally {
+    if (saved === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = saved;
   }
 });

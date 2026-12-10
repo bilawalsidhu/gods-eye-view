@@ -13,7 +13,16 @@ const clean = (value) => String(value || '').trim();
 
 const MIB = 1024 * 1024;
 
-function isConstrainedMemoryClass({ touchOnly = false, deviceMemory } = {}) {
+/**
+ * Whether a device is short of memory: a phone or tablet (touch only), or
+ * one reporting 4 GB of memory or less.
+ * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
+ * @returns {boolean}
+ */
+export function isConstrainedMemoryClass({
+  touchOnly = false,
+  deviceMemory,
+} = {}) {
   return (
     Boolean(touchOnly) || (Number.isFinite(deviceMemory) && deviceMemory <= 4)
   );

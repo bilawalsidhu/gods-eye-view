@@ -734,6 +734,8 @@ function releaseViewSheet(entry, user) {
  * `sheet.colour` is true), keeping mip levels 0 through `VIEW_SHEET_MAX_LOD`
  * only while at least one active primitive holds a reference. Releasing the
  * last holder aborts any in-flight load and destroys the GPU texture.
+ * A sheet with `scale` 0.5 is decoded at half its size, its cells half as
+ * many pixels across; a browser that decodes it whole anyway keeps it whole.
  */
 function acquireViewSheet(context, sheet, user) {
   let byUrl = sheetTextures.get(context);
@@ -742,8 +744,11 @@ function acquireViewSheet(context, sheet, user) {
   const colour = sheet.colour === true;
   const key = colour ? `colour ${url}` : url;
   const { columns, rows, cellPx } = sheet.layout;
-  const width = columns * cellPx;
-  const height = rows * cellPx;
+  const fullWidth = columns * cellPx;
+  const fullHeight = rows * cellPx;
+  const scale = sheet.scale > 0 && sheet.scale < 1 ? sheet.scale : 1;
+  const width = Math.round(fullWidth * scale);
+  const height = Math.round(fullHeight * scale);
   const cached = byUrl.get(key);
   if (
     cached &&
@@ -829,12 +834,14 @@ function acquireViewSheet(context, sheet, user) {
     const bitmap = await createImageBitmap(blob, {
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
+      ...(scale < 1 ? { resizeWidth: width, resizeHeight: height } : {}),
     });
     try {
       if (entry.released || context.isDestroyed?.()) return;
-      if (bitmap.width !== width || bitmap.height !== height)
+      const fits = (w, h) => bitmap.width === w && bitmap.height === h;
+      if (!fits(width, height) && !fits(fullWidth, fullHeight))
         throw new Error(
-          `Image is ${bitmap.width}×${bitmap.height} px, expected ${width}×${height}`,
+          `Image is ${bitmap.width}×${bitmap.height} px, expected ${fullWidth}×${fullHeight}`,
         );
       const gl = webglContext({ context });
       if (!gl || gl.isContextLost?.()) return;

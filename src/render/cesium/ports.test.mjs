@@ -5,9 +5,20 @@ import {
   cesiumCapabilities,
   createCesiumPorts,
   listenerList,
+  viewSheetScale,
 } from './ports.js';
 import { updateCameraChanged } from './internals.js';
 import { createNativeClick } from './nativeClick.js';
+
+test('view sheets are halved on a device short of memory, whole elsewhere', () => {
+  assert.equal(viewSheetScale(), 1);
+  assert.equal(viewSheetScale({ touchOnly: false, deviceMemory: 8 }), 1);
+  assert.equal(viewSheetScale({ deviceMemory: NaN }), 1);
+  assert.equal(viewSheetScale({ touchOnly: true }), 0.5);
+  assert.equal(viewSheetScale({ touchOnly: true, deviceMemory: 8 }), 0.5);
+  assert.equal(viewSheetScale({ deviceMemory: 4 }), 0.5);
+  assert.equal(viewSheetScale({ deviceMemory: 2 }), 0.5);
+});
 
 test('capabilities follow what the scene supports', () => {
   const effects = [
