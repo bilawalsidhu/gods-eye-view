@@ -34,6 +34,9 @@ import {
   isClearDay,
   lookbackWindow,
   olderClearDays,
+  olderDaysToMeasure,
+  siteCloudPct,
+  siteKeyOf,
 } from './model.js';
 import { BOX, candidate } from './testDoubles.mjs';
 import { READOUT_WORDS } from './display.js';
@@ -898,7 +901,7 @@ test('the 200 km limit is measured on the share-rounded box and survives a round
   }
 });
 
-test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
+test('the Sentinel-2 10 m readout names L2A, 10 m and the tile cloud', () => {
   assert.equal(
     formatCandidateReadout(
       groupGranulesByDay([
@@ -912,7 +915,7 @@ test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
       '2026-09-21T12:00:00Z',
       READOUT_WORDS,
     ),
-    'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% scene cloud',
+    'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% tile cloud',
   );
 });
 
@@ -1066,4 +1069,109 @@ test('a day names the satellites that took its granules; the overview is NOAA-21
   ]);
   assert.deepEqual(day.satellites, ['S2B', 'S2C']);
   assert.deepEqual(viirsCandidates('2026-09-21', 1)[0].satellites, ['N21']);
+});
+
+const site = (c, cloudPct) => ({ ...c, siteCloud: { cloudPct, snowPct: 0 } });
+
+test('a site figure makes a 60 % tile day clear', () => {
+  const day = site(candidate('S2', '2026-12-05', 60), 4);
+  assert.equal(isClearDay(day), true);
+  assert.equal(rankLatest([day]).reason, 'clear');
+});
+
+test('a site figure makes a 5 % tile day cloudy', () => {
+  const day = site(candidate('S2', '2026-12-05', 5), 45);
+  assert.equal(isClearDay(day), false);
+  assert.equal(rankLatest([day]).reason, 'cloudy');
+});
+
+test('an unmeasured 10 m day keeps the tile rule', () => {
+  assert.equal(isClearDay(candidate('S2', '2026-12-05', 5)), true);
+  assert.equal(isClearDay(candidate('S2', '2026-12-05', 60)), false);
+  assert.equal(siteCloudPct(candidate('S2', '2026-12-05', 5)), null);
+});
+
+test('a Landsat day ignores siteCloud', () => {
+  const day = site(candidate('L30', '2026-12-05', 60), 4);
+  assert.equal(siteCloudPct(day), null);
+  assert.equal(isClearDay(day), false);
+  assert.equal(withinMaxCloud(day, 20), false);
+});
+
+test('an HLS S30 day is judged by its Sentinel-2 overpass', () => {
+  const day = site(candidate('S30', '2026-12-05', 5), 60);
+  assert.equal(siteKeyOf(day), 'S2:2026-12-05');
+  assert.equal(siteCloudPct(day), 60);
+  assert.equal(isClearDay(day), false);
+  assert.equal(withinMaxCloud(day, 20), false);
+});
+
+test('withinMaxCloud uses the rounded site figure', () => {
+  const tile = candidate('S2', '2026-12-05', 60);
+  assert.equal(withinMaxCloud(site(tile, 20.4), 20), true);
+  assert.equal(withinMaxCloud(site(tile, 20.6), 20), false);
+  assert.equal(
+    withinMaxCloud(site(candidate('S2', '2026-12-05', 5), 70), 20),
+    false,
+  );
+});
+
+test('olderClearDays with siteRequired skips unmeasured 10 m days but keeps HLS', () => {
+  const list = [
+    candidate('S2', '2026-11-05', 10),
+    site(candidate('S2', '2026-11-01', 60), 3),
+    candidate('L30', '2026-10-30', 3),
+    site(candidate('S2', '2026-10-25', 2), 50),
+  ];
+  assert.deepEqual(
+    olderClearDays(list, { siteRequired: true }).map((c) => c.day),
+    ['2026-11-01', '2026-10-30'],
+  );
+  assert.deepEqual(
+    olderClearDays(list).map((c) => c.day),
+    ['2026-11-05', '2026-11-01', '2026-10-30'],
+  );
+});
+
+test('olderDaysToMeasure skips 99 % tiles and stops after keep clear days', () => {
+  const list = [
+    candidate('VIIRS', '2026-11-06'),
+    candidate('S2', '2026-11-05', 99),
+    candidate('S2', '2026-11-04', 30),
+    site(candidate('S2', '2026-11-01', 60), 3),
+    candidate('L30', '2026-10-30', 3),
+    candidate('S2', '2026-10-28', 10),
+    candidate('S30', '2026-10-20', 1),
+    candidate('S2', '2026-10-16', 0),
+  ];
+  assert.deepEqual(olderDaysToMeasure(list), [
+    'S2:2026-11-04',
+    'S2:2026-10-28',
+  ]);
+  assert.deepEqual(olderDaysToMeasure(list, { keep: 1 }), ['S2:2026-11-04']);
+});
+
+test('a 10 m readout says cloud here once measured, tile cloud before', () => {
+  const now = '2026-12-06T12:00:00Z';
+  const day = candidate('S2', '2026-12-05', 12);
+  assert.match(
+    formatCandidateReadout(day, now, READOUT_WORDS),
+    / · 12% tile cloud$/,
+  );
+  assert.match(
+    formatCandidateReadout(
+      { ...day, siteCloud: { cloudPct: 31.4, snowPct: 0 } },
+      now,
+      READOUT_WORDS,
+    ),
+    / · 31% cloud here$/,
+  );
+  assert.match(
+    formatCandidateReadout(
+      candidate('S30', '2026-12-05', 12),
+      now,
+      READOUT_WORDS,
+    ),
+    / · 12% scene cloud$/,
+  );
 });

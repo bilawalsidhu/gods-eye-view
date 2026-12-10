@@ -85,7 +85,11 @@ const CARD_HELD_SELECTIONS = new Set([
   'alpr-cameras',
   'fire-perimeters',
   'local-firms',
+  'local-datacenters',
+  'local-dams',
   'weather-cyclones',
+  // Selects through the context store; closing its card lets the site go.
+  'military-installations',
 ]);
 
 /** Camera distance (m) that frames an item of each kind. */
@@ -114,6 +118,8 @@ const FRAME_RANGE = Object.freeze({
   'bike station': 1_200,
   // A plate reader is a pole at a junction: close enough to see its view.
   'plate reader': 700,
+  // A mapped installation's perimeter sits comfortably inside 18 km (focusById).
+  installation: 18_000,
 });
 const DEFAULT_RANGE = 8_000;
 /** Closest framing (m) of a point item with no height known under it. */

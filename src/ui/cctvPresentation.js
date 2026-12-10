@@ -86,6 +86,8 @@ export function presentCctvPanel(state, enabled) {
     activeCameraId: state?.activeCameraId || '',
     // The map's stream for it waits for video (its plane shows stills).
     activeVideoWaiting: enabled && Boolean(activeCamera?.videoWaiting),
+    // The cameras show the past: a playing picture is a replay, not live.
+    showingPast: Boolean(state?.showingPast),
     activeCameraLabel: [activeCamera?.city, activeCamera?.name]
       .filter(Boolean)
       .join(' · '),

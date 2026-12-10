@@ -25,6 +25,7 @@ import {
   tenMetreAllowed,
   boxSideKm,
   rankLatest,
+  siteCloudPct,
   withinMaxCloud,
 } from '../layers/recentImagery/model.js';
 import {
@@ -423,7 +424,11 @@ export async function findImagery(
     const onMap = snapshot.shown?.a === best.key;
     const product = PRODUCTS[best.product];
     const source = sourceName(product, best.product);
-    const cloudPct = best.cloud ? round(best.cloud.max) : null;
+    // The figure the day was picked by: cloud over the box once measured.
+    const site = siteCloudPct(best);
+    const cloudPct =
+      site !== null ? round(site) : best.cloud ? round(best.cloud.max) : null;
+    const cloudWords = site !== null ? '% cloud here' : '% cloud';
     // The catalog stops at its record cap; say so rather than imply it is all.
     const capped = snapshot.notes?.find((note) => /truncated/i.test(note));
     const date = best.timeRange?.start || best.day;
@@ -440,7 +445,7 @@ export async function findImagery(
         onMap,
       },
       ...(areaName ? { area: areaName } : {}),
-      say: `${source} from ${best.day}${cloudPct !== null ? `, ${cloudPct}% cloud` : ''}${onMap ? '' : ' — still loading'}`,
+      say: `${source} from ${best.day}${cloudPct !== null ? `, ${cloudPct}${cloudWords}` : ''}${onMap ? '' : ' — still loading'}`,
       display: {
         acquired: date,
         window: windowNote,

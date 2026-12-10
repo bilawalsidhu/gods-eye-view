@@ -10,6 +10,11 @@ import { countryName } from '../data/wikidataCities.js';
 // src/ui/omnibarRows.test.mjs.
 
 import { isAirportCountryCode } from '../data/airports.js';
+import {
+  foldInstallationName,
+  isDistinctInstallationName,
+} from '../data/militaryNames.js';
+import { installationElementKey } from './entityLookup.js';
 import { formatNumber, getLocale, msg, t, tn } from '../i18n/index.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
 import { minPlaceChars } from '../search/placeSuggestions.js';
@@ -806,6 +811,8 @@ const LOOKUP_ICONS = {
   aircraft: 'flight',
   vessel: 'directions_boat',
   camera: 'videocam',
+  satellite: 'satellite_alt',
+  installation: 'factory',
 };
 
 // "villages near Manor", "towns around here": answered from the bundled packs.
@@ -1255,12 +1262,18 @@ export function createOmnibar({
     })
       .map((found) => {
         const label = entityTitle(found);
+        const isInstallation =
+          found.identity?.layerId === 'military-installations';
+        const exact =
+          label.toLowerCase() === line.toLowerCase() ||
+          (isInstallation &&
+            foldInstallationName(label) === foldInstallationName(line));
         return {
           key: `entity:${found.key}`,
           kind: 'entity',
           icon: found.icon,
           identity: found.identity,
-          exact: label.toLowerCase() === line.toLowerCase(),
+          exact,
           label,
           hint: found.layerName,
         };
@@ -1269,9 +1282,16 @@ export function createOmnibar({
     if (!rows.length) return list;
     const place = list.findIndex((item) => item.kind === 'place');
     const exact = rows.filter((row) => row.exact);
-    const leads = callsign ? rows : place === -1 ? exact : [];
+    const leadingInstallations = exact.filter(
+      (row) =>
+        row.identity?.layerId === 'military-installations' &&
+        isDistinctInstallationName(row.label),
+    );
+    const leads = callsign ? rows : place === -1 ? exact : leadingInstallations;
     const rest = [
-      ...(callsign || place === -1 ? [] : exact),
+      ...(callsign || place === -1
+        ? []
+        : exact.filter((row) => !leads.includes(row))),
       ...rows.filter((row) => !leads.includes(row) && !exact.includes(row)),
     ];
     const ask = list.findIndex((item) => item.kind === 'ask');
@@ -1942,19 +1962,39 @@ export function createOmnibar({
         .toLowerCase()
         .replace(/[^\p{L}\p{N}]/gu, '');
     const wanted = key(line);
+    const wantedFolded = foldInstallationName(line);
     const coded = CALLSIGN.test(line.replace(/\s+/g, ''));
     const lead = [];
     const others = [];
+    const afterPlace = [];
     let rest = list;
     for (const match of found) {
-      const exact = [match.name, match.id, match.mmsi].some(
-        (value) => value && key(value) === wanted,
-      );
+      const isInstallation = match.kind === 'installation';
+      const foldedName = isInstallation ? foldInstallationName(match.name) : '';
+      const exact =
+        [match.name, match.id, match.mmsi].some(
+          (value) => value && key(value) === wanted,
+        ) ||
+        (isInstallation &&
+          Boolean(foldedName) &&
+          (foldedName === wantedFolded ||
+            (foldedName.startsWith('the ') &&
+              foldedName.slice(4) === wantedFolded) ||
+            foldedName.replace(
+              /^(?:marine corps (?:base|air station))\s+/,
+              '',
+            ) === wantedFolded));
+      const installationLeads =
+        exact &&
+        (match.distinct ?? isDistinctInstallationName(match.name || ''));
+      const matchOsmKey = isInstallation
+        ? installationElementKey(match.id)
+        : null;
       const loaded = rest.find(
         (item) =>
           item.kind === 'entity' &&
           item.identity?.layerId === match.layerId &&
-          [item.identity.id, item.identity.record?.mmsi].some(
+          ([item.identity.id, item.identity.record?.mmsi].some(
             (value) =>
               value != null &&
               [match.id, match.mmsi].some(
@@ -1962,10 +2002,14 @@ export function createOmnibar({
                   wantedId &&
                   String(value).toLowerCase() === wantedId.toLowerCase(),
               ),
-          ),
+          ) ||
+            Boolean(
+              matchOsmKey &&
+              installationElementKey(item.identity.id) === matchOsmKey,
+            )),
       );
       if (loaded) {
-        if (exact) {
+        if (isInstallation ? installationLeads : exact) {
           rest = rest.filter((item) => item !== loaded);
           lead.push(loaded);
         }
@@ -1982,7 +2026,13 @@ export function createOmnibar({
           layers.find((layer) => layer.id === match.layerId)?.name ||
           match.layerId,
       };
-      (exact || (coded && match.kind === 'aircraft') ? lead : others).push(row);
+      if (isInstallation) {
+        (installationLeads ? lead : afterPlace).push(row);
+      } else {
+        (exact || (coded && match.kind === 'aircraft') ? lead : others).push(
+          row,
+        );
+      }
     }
     const place = rest.findIndex((item) => item.kind === 'place');
     const lastEntity = rest.findLastIndex((item) => item.kind === 'entity');
@@ -1995,7 +2045,26 @@ export function createOmnibar({
           : ask !== -1
             ? ask
             : rest.length;
-    return [...lead, ...rest.slice(0, at), ...others, ...rest.slice(at)];
+    const withOthers = [
+      ...lead,
+      ...rest.slice(0, at),
+      ...others,
+      ...rest.slice(at),
+    ];
+    if (!afterPlace.length) return withOthers;
+    const firstPlace = withOthers.findIndex((item) => item.kind === 'place');
+    const firstAsk = withOthers.findIndex((item) => item.kind === 'ask');
+    const afterAt =
+      firstPlace !== -1
+        ? firstPlace + 1
+        : firstAsk !== -1
+          ? firstAsk
+          : withOthers.length;
+    return [
+      ...withOthers.slice(0, afterAt),
+      ...afterPlace,
+      ...withOthers.slice(afterAt),
+    ];
   }
 
   /**

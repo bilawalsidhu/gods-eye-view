@@ -797,3 +797,84 @@ test('a classified satellite from the amateur observers is found by name and in 
     /classified satellite catalog is unavailable/,
   );
 });
+
+test('a host that judges passes its own way gets the pass maths and the satellite lookup from ./tools', async () => {
+  const tools = await import('../index.js');
+  for (const name of [
+    'satelliteCandidates',
+    'findPasses',
+    'passTrack',
+    'coverageOf',
+    'sensorField',
+    'meanAltitudeKm',
+    'elevationAtGroundKm',
+    'offNadirAtGroundKm',
+    'compassOf',
+    'observerSolarElevation',
+    'loadImagingSensors',
+    'matchImagingSensor',
+  ])
+    assert.equal(typeof tools[name], 'function', name);
+  assert.equal(tools.LEO_MIN_REVS_PER_DAY, 11.25);
+  assert.equal(tools.DAYLIGHT_SUN_DEG, 5);
+  const found = await tools.satelliteCandidates(
+    { satellite: 'Tianhe' },
+    { satellites: satellites(), clock: CLOCK },
+  );
+  assert.deepEqual(
+    found.entries.map((entry) => entry.norad),
+    [48274],
+  );
+  const passes = tools.findPasses({
+    satrec: found.entries[0].satrec,
+    lat: 40.7,
+    lon: -74,
+    fromMs: CLOCK.now(),
+    toMs: CLOCK.now() + 86_400_000,
+    minElevDeg: 10,
+    withTrack: false,
+  });
+  assert.ok(passes.length > 0, 'its passes, searched from its orbit');
+});
+
+test('a name searched in a category finds only the satellites of that category', async () => {
+  const stations = {
+    calls: [],
+    async readGroup(group) {
+      this.calls.push(group);
+      // CelesTrak's stations group also carries the CubeSats deployed from
+      // the ISS; the Satellites layer does not count them as stations.
+      return {
+        ok: true,
+        status: 200,
+        text: TLE + elementSet('LEMUR-2-KAREN', 47463, { anomaly: 120 }),
+      };
+    },
+  };
+  const services = { satellites: stations, clock: CLOCK };
+  const { satelliteCandidates } = await import('../index.js');
+  const unnamed = await satelliteCandidates({ category: 'stations' }, services);
+  assert.equal(
+    unnamed.entries.some((entry) => entry.norad === 47463),
+    false,
+    'a CubeSat is no station',
+  );
+  const named = await satelliteCandidates(
+    { satellite: 'LEMUR', category: 'stations' },
+    services,
+  );
+  assert.deepEqual(named.entries, [], 'nor when it is named');
+  assert.match(
+    named.missing,
+    /No satellite matching "LEMUR" is in the stations category/,
+  );
+  const iss = await satelliteCandidates(
+    { satellite: 'ISS', category: 'stations' },
+    services,
+  );
+  assert.deepEqual(
+    iss.entries.map((entry) => entry.norad),
+    [25544],
+    'a station is found by name in its category',
+  );
+});

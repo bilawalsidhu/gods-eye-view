@@ -458,7 +458,7 @@ export function createCesiumQuery({
       if (!ray) return null;
       return { origin: ecef(ray.origin), direction: ecef(ray.direction) };
     },
-    project(position) {
+    project(position, out = undefined) {
       projectedPoint.x = position.x;
       projectedPoint.y = position.y;
       projectedPoint.z = position.z;
@@ -467,7 +467,12 @@ export function createCesiumQuery({
         projectedPoint,
         projectedWindow,
       );
-      return s ? { x: s.x, y: s.y } : null;
+      if (!s) return null;
+      // Written into `out` when given, so a per-frame caller allocates nothing.
+      const at = out !== null && typeof out === 'object' ? out : {};
+      at.x = s.x;
+      at.y = s.y;
+      return at;
     },
     projectMany(source, out) {
       // In 3D the scene's own projection, its arithmetic step for step

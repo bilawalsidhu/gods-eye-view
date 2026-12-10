@@ -4,4 +4,4 @@
   or expired segment, and shows stills where nothing was recorded until video
   starts. A source's media URL is asked again whenever the layer publishes, so
   a new URL (or none) takes effect on the map and the docked camera; the layer
-  gains `pauseStreams()`/`resumeStreams()` (Sameh Khamis, @samehkhamis, #0000).
+  gains `pauseStreams()`/`resumeStreams()` (Sameh Khamis, @samehkhamis, #2240).

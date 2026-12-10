@@ -541,3 +541,273 @@ test('hover picks the underlying camera only outside a painted count', () => {
     unbind();
   }
 });
+
+test('active monitor-plane occlusion hides screen-crossing rays and viewshed volume from front, oblique, and rear while keeping the cap border', async () => {
+  const { createGeometry } = await import('./geometry.js');
+  const { createDrawSets } = await import('./drawSets.js');
+  const { createModel } = await import('./model.js');
+  const { viewshedColors } = await import('../../data/cctvViewshed.js');
+
+  const viewer = {};
+  const camera = fakeCameraPort({
+    pose: { position: { x: 0, y: 0, z: 0 } },
+  });
+  const { draw, unbind } = bindFakeDraw(viewer, { camera: camera.port });
+  const cam = {
+    id: 'cam-1',
+    lon: -122.4194,
+    lat: 37.7749,
+    headingDeg: 0,
+    pitchDeg: -10,
+    fovDeg: 70,
+    rangeM: 160,
+    mountHeightM: 16,
+    feedType: 'image',
+  };
+  const record = {
+    camera: cam,
+    coverageEntities: [],
+    viewshedColors: viewshedColors(120),
+    viewGrouped: false,
+  };
+  const state = {
+    _enabled: true,
+    _viewer: viewer,
+    _records: [record],
+    _recordById: new Map([[cam.id, record]]),
+    _coverageEntities: [],
+    _coverageMode: 'viewshed',
+    _showProjection: true,
+    _activeCameraId: cam.id,
+  };
+  const parts = {};
+  const ctx = {
+    state,
+    services: { ground: {}, mesh: {}, focus: {} },
+    parts,
+  };
+  parts.model = createModel(ctx);
+  parts.geometry = createGeometry(ctx);
+  parts.drawSets = createDrawSets(ctx);
+  parts.ground = { groundPriorAltFor: () => 0, groundAltFor: () => 0 };
+  parts.selection = { getActiveRecord: () => record };
+  parts.projection = {
+    ensureProjectionRuntime() {},
+    setPlaneVisible() {},
+    pauseInactiveProjectionFeeds() {},
+  };
+  parts.rendering = createRendering(ctx);
+
+  try {
+    // Build geometry & position viewer inside the frustum pyramid first.
+    const geom = parts.geometry.computeFrustumGeometry(cam, 0);
+    const pos = parts.rendering.frustumCartesians(geom);
+    record.frustumGeometry = geom;
+    record.frustumPositions = pos;
+    record.position = pos.mount;
+    const frame = parts.geometry.frustumFrameEcef(cam, pos.capCenter);
+    const right = {
+      x: frame.dir.y * frame.up.z - frame.dir.z * frame.up.y,
+      y: frame.dir.z * frame.up.x - frame.dir.x * frame.up.z,
+      z: frame.dir.x * frame.up.y - frame.dir.y * frame.up.x,
+    };
+    const eyeAt = (fwdM, rightM = 0, upM = 0) => ({
+      x:
+        pos.capCenter.x +
+        fwdM * frame.dir.x +
+        rightM * right.x +
+        upM * frame.up.x,
+      y:
+        pos.capCenter.y +
+        fwdM * frame.dir.y +
+        rightM * right.y +
+        upM * frame.up.y,
+      z:
+        pos.capCenter.z +
+        fwdM * frame.dir.z +
+        rightM * right.z +
+        upM * frame.up.z,
+    });
+    const eyeFromMount = (fwdM, rightM = 0, upM = 0) => ({
+      x: pos.mount.x + fwdM * frame.dir.x + rightM * right.x + upM * frame.up.x,
+      y: pos.mount.y + fwdM * frame.dir.y + rightM * right.y + upM * frame.up.y,
+      z: pos.mount.z + fwdM * frame.dir.z + rightM * right.z + upM * frame.up.z,
+    });
+    const insideEye = {
+      x: 0.5 * (pos.mount.x + pos.capCenter.x),
+      y: 0.5 * (pos.mount.y + pos.capCenter.y),
+      z: 0.5 * (pos.mount.z + pos.capCenter.z),
+    };
+    const setEye = (p) => {
+      camera.setPose({ position: p });
+    };
+
+    const rayShow = () =>
+      Object.fromEntries(
+        record.coverageEntities.map((e) => [
+          e.id.replace(`cctv-${cam.id}-`, ''),
+          e.show,
+        ]),
+      );
+
+    // 1. Inside-frustum front view: all 4 rays, cap border, and viewshed volume are visible.
+    setEye(insideEye);
+    parts.rendering.refreshCoverageStyles();
+    assert.deepEqual(rayShow(), {
+      'ray-tl': true,
+      'ray-tr': true,
+      'ray-br': true,
+      'ray-bl': true,
+      cap: true,
+    });
+    const lineSet = [...draw.sets.values()].find((s) => s.kind === 'lines');
+    const meshSet = [...draw.sets.values()].find((s) => s.kind === 'meshes');
+    assert.equal(meshSet.items.get(record.viewshedVolume).show, true);
+    assert.equal(parts.drawSets.volumeWritesForTest(), 1);
+
+    // Stationary tick: zero extra writes.
+    const writesAfterInside = lineSet.writes;
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), false);
+    assert.equal(lineSet.writes, writesAfterInside);
+
+    // 2. Behind-the-camera front view (exact BEFORE angle): top V rays (TL, TR)
+    //    and viewshed hide while bottom tether rays (BL, BR) and cap border stay visible.
+    setEye(eyeFromMount(-50, 0, 20));
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
+    assert.deepEqual(rayShow(), {
+      'ray-tl': false,
+      'ray-tr': false,
+      'ray-br': true,
+      'ray-bl': true,
+      cap: true,
+    });
+    assert.equal(meshSet.items.get(record.viewshedVolume).show, false);
+    assert.equal(parts.drawSets.volumeWritesForTest(), 1);
+
+    // 3. Side-front oblique (right & elevated between mount and monitor):
+    //    only the screen-crossing TR ray hides; silhouette rays TL, BR, BL stay visible.
+    setEye(eyeAt(-60, geom.halfW * 2.2, geom.halfH * 1.4));
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
+    assert.deepEqual(rayShow(), {
+      'ray-tl': true,
+      'ray-tr': false,
+      'ray-br': true,
+      'ray-bl': true,
+      cap: true,
+    });
+    assert.equal(meshSet.items.get(record.viewshedVolume).show, false);
+
+    // 4. Orbit directly behind the monitor plane: all 4 rays + volume hide,
+    //    crisp monitor cap border stays visible, zero volume rebuilds.
+    setEye(eyeAt(140));
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
+    assert.deepEqual(rayShow(), {
+      'ray-tl': false,
+      'ray-tr': false,
+      'ray-br': false,
+      'ray-bl': false,
+      cap: true,
+    });
+    assert.equal(meshSet.items.get(record.viewshedVolume).show, false);
+    assert.equal(parts.drawSets.volumeWritesForTest(), 1);
+
+    // Second tick at the same rear pose: zero extra writes.
+    const writesAfterRear = lineSet.writes;
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), false);
+    assert.equal(lineSet.writes, writesAfterRear);
+
+    // 5. Orbit to oblique-rear right: near-side rays (TR, BR) reappear outside
+    //    the right edge while far-side rays (TL, BL) stay hidden behind the video.
+    setEye(eyeAt(140, geom.halfW * 4));
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
+    assert.deepEqual(rayShow(), {
+      'ray-tl': false,
+      'ray-tr': true,
+      'ray-br': true,
+      'ray-bl': false,
+      cap: true,
+    });
+    assert.equal(meshSet.items.get(record.viewshedVolume).show, false);
+
+    // 6. Return inside the frustum cone: all 4 rays and viewshed volume return.
+    setEye(insideEye);
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
+    assert.deepEqual(rayShow(), {
+      'ray-tl': true,
+      'ray-tr': true,
+      'ray-br': true,
+      'ray-bl': true,
+      cap: true,
+    });
+    assert.equal(meshSet.items.get(record.viewshedVolume).show, true);
+
+    // 7. While behind the monitor plane, turning off projection immediately
+    //    restores all 4 rays and the viewshed volume (no plane to occlude them).
+    setEye(eyeAt(140));
+    parts.rendering.syncProjectionFrustumOcclusion(record);
+    assert.equal(record.coverageEntities[0].show, false);
+    state._showProjection = false;
+    parts.rendering.refreshCoverageStyles();
+    assert.deepEqual(rayShow(), {
+      'ray-tl': true,
+      'ray-tr': true,
+      'ray-br': true,
+      'ray-bl': true,
+      cap: true,
+    });
+    assert.equal(meshSet.items.get(record.viewshedVolume).show, true);
+
+    // 8. When camera port exposes positionInto, syncProjectionFrustumOcclusion
+    //    reads the eye into its Float64Array scratch without ever calling pose()
+    //    (zero allocations per tick, zero writes when stationary).
+    state._showProjection = true;
+    parts.rendering.refreshCoverageStyles();
+    let poseCalls = 0;
+    let positionIntoCalls = 0;
+    let liveEye = eyeFromMount(-50, 0, 20);
+    const origPose = camera.port.pose;
+    camera.port.pose = () => {
+      poseCalls += 1;
+      return origPose();
+    };
+    camera.port.positionInto = (out) => {
+      positionIntoCalls += 1;
+      if (out instanceof Float64Array) {
+        out[0] = liveEye.x;
+        out[1] = liveEye.y;
+        out[2] = liveEye.z;
+      } else {
+        out.x = liveEye.x;
+        out.y = liveEye.y;
+        out.z = liveEye.z;
+      }
+      return out;
+    };
+    assert.equal(parts.rendering.syncProjectionFrustumOcclusion(record), true);
+    assert.deepEqual(rayShow(), {
+      'ray-tl': false,
+      'ray-tr': false,
+      'ray-br': true,
+      'ray-bl': true,
+      cap: true,
+    });
+    const writesAfterStationaryStart = lineSet.writes;
+    for (let i = 0; i < 60; i++) {
+      assert.equal(
+        parts.rendering.syncProjectionFrustumOcclusion(record),
+        false,
+      );
+    }
+    assert.equal(lineSet.writes, writesAfterStationaryStart);
+    for (let i = 0; i < 60; i++) {
+      liveEye = eyeAt(120 + i * 0.1);
+      parts.rendering.syncProjectionFrustumOcclusion(record);
+    }
+    assert.equal(poseCalls, 0, 'positionInto avoids pose() allocations');
+    assert.equal(positionIntoCalls, 121);
+    assert.equal(record.coverageEntities[3].show, false);
+  } finally {
+    parts.drawSets.dispose();
+    unbind();
+  }
+});

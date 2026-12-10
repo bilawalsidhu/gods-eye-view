@@ -405,17 +405,19 @@ export function createRuns({
       if (records.has(runId)) update(runId, { artifactsShown: false });
     },
     /**
-     * Show evidence item `index`'s path (its `track`) with the run's
-     * overlays, in place of any other item's; the shown one hides it again.
-     * Returns whether a path now shows.
+     * Show evidence item `index`'s path (its `track`, with its `band`, the
+     * ground its sensor covers beside it) with the run's overlays, in place
+     * of any other item's; the shown one hides it again, unless Hide on map
+     * took it off, when it draws it again. Returns whether a path now shows.
      */
     showPath(runId, index) {
       const record = records.get(runId);
       const track = record?.evidence[index]?.track;
       if (!artifacts || !record || !Array.isArray(track) || track.length < 2)
         return false;
-      const next = record.pathShown === index ? null : index;
-      const label = record.evidence[index].label;
+      const next =
+        record.pathShown === index && record.artifactsShown ? null : index;
+      const { label, band } = record.evidence[index];
       artifacts.set(runId, [
         ...record.mapArtifacts,
         ...(next === null
@@ -425,6 +427,7 @@ export function createRuns({
                 kind: 'track',
                 positions: track,
                 label: typeof label === 'string' ? label : '',
+                ...(Array.isArray(band) && band.length > 0 && { band }),
               },
             ]),
       ]);

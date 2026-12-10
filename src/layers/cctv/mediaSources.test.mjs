@@ -67,6 +67,7 @@ function harness(t, mediaUrl) {
     _recordById: new Map([['cam-1', record]]),
     _streams: new Set(),
     _streamsPaused: false,
+    _showingPast: false,
   };
   const notices = [];
   const stillsAsked = [];
@@ -332,4 +333,26 @@ test('a stream that fails while waiting for video no longer counts as waiting', 
   parts.presentation.notifyListeners = () => published.push(runtime.waiting);
   attached[0].options.onFailure();
   assert.deepEqual(published, [false], 'published as stills, not waiting');
+});
+
+test('showPast says whether the cameras show the past, publishing once per change', (t) => {
+  const { state, parts } = harness(t, () => '/m?at=5');
+  let notified = 0;
+  const { methods } = createControls({
+    state,
+    services: {
+      render: { holdContinuousRender() {}, releaseContinuousRender() {} },
+      activation: {},
+    },
+    parts: { ...parts, presentation: { notifyListeners: () => notified++ } },
+    source: { getMediaUrl: () => '/clip.mp4' },
+  });
+  assert.equal(state._showingPast, false);
+  methods.showPast(true);
+  methods.showPast(true);
+  assert.equal(state._showingPast, true);
+  assert.equal(notified, 1);
+  methods.showPast(false);
+  assert.equal(state._showingPast, false);
+  assert.equal(notified, 2);
 });

@@ -88,6 +88,9 @@ export function createState({ services }) {
   // holds them paused (pauseStreams/resumeStreams).
   layerState._streams = new Set();
   layerState._streamsPaused = false;
+  // Whether the cameras show the past (`showPast`): a host that plays
+  // recorded footage at the timeline's time says so.
+  layerState._showingPast = false;
 
   layerState._projectionRaf = 0;
 
@@ -206,6 +209,10 @@ export function createState({ services }) {
   // zero-steady-state-work invariant holds.
 
   layerState._horizonCullListener = null;
+  // The Off of the camera's `changed` listener that re-tiers Atlas markers
+  // as the view crosses a tier (event-driven too: it runs only on a move).
+  layerState._atlasTierListener = null;
+  layerState._atlasFrameListener = null;
 
   // Ambient card tier state. The card set is rebuilt only on
   // moveEnd/enable/activation (refreshAmbientCards); frame slots are STABLE

@@ -1457,3 +1457,100 @@ test('aircraft spotlight highlight tints & lifts ONLY in spotlight mode, yields 
     icons._disposeIcons();
   }
 });
+
+test('orbital helicopters drawn at or below VIEW_GLYPH_FADE_MIN_PX step frames without forcing 10 Hz pacing; close or tracked helicopters do', async (t) => {
+  const { nearFarScalarValueAtDistance } = await import('./focusDeemphasis.js');
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const target = fromDegrees(0, 0, 1_500);
+  const orbitalEye = fromDegrees(0, 0, 23_000_000);
+  const closeEye = fromDegrees(0, 0, 200_000);
+  let pose = {
+    position: orbitalEye,
+    direction: { x: -1, y: 0, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    right: { x: 0, y: 1, z: 0 },
+    height: 23_000_000,
+    fovy: Math.PI / 3,
+  };
+  const viewer = { canvas: { clientHeight: 900 } };
+  const { unbind } = bindFakeDraw(viewer, {
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    camera: { pose: () => pose },
+  });
+  t.after(unbind);
+  const records = new Map([['h1', { klass: 'helicopter', onGround: false }]]);
+  const state = {
+    _viewer: viewer,
+    _trackedIcao: null,
+    now: () => Date.now(),
+    _icons: createContactIcons(),
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: {
+      focus: {
+        focusPassIsNeeded: () => false,
+        nearFarScalarValueAtDistance,
+      },
+    },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+        _fleetBillboardScale: () => 0.7,
+      },
+      tracking: { _syncTrackedBillboardImage: () => {} },
+    },
+    layerId: 'military',
+    displayDelay: fixedDelay(0),
+    followsClock: () => false,
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  icons._createIcons(viewer);
+  state._icons.put(
+    { id: 'h1', pos: target, show: true },
+    { expiresAt: Infinity },
+  );
+  icons._applyIconPresentation('h1');
+
+  // 1. At 23,000 km (drawnPx ≈ 7 px <= 10 px): frame still updates on drawn frames,
+  // but rotorDrawnAtMs / rotorDrawnFps stay silent so idle pace drops to 3 Hz.
+  const beforeImg = state._icons.item('h1').image;
+  t.mock.timers.tick(120);
+  icons._turnRotors(Date.now(), Date.now());
+  assert.notEqual(
+    state._icons.item('h1').image,
+    beforeImg,
+    'orbital helicopter still steps frames on frames already being drawn',
+  );
+  assert.equal(
+    icons._rotorDrawnAtMs(),
+    -Infinity,
+    'orbital flat-glyph helicopter must not force 10 Hz pacing',
+  );
+  assert.equal(icons._rotorDrawnFps(), 0);
+
+  // 2. Tracked helicopter ALWAYS paces at 10 Hz even from orbital altitude.
+  state._trackedIcao = 'h1';
+  t.mock.timers.tick(120);
+  icons._turnRotors(Date.now(), Date.now());
+  assert.equal(icons._rotorDrawnAtMs(), Date.now());
+  assert.equal(icons._rotorDrawnFps(), 10);
+
+  // 3. Untracked helicopter zoomed in (drawnPx > 10 px) resumes 10 Hz pacing.
+  state._trackedIcao = null;
+  const trackedAt = icons._rotorDrawnAtMs();
+  pose = { ...pose, position: closeEye, height: 200_000 };
+  t.mock.timers.tick(120);
+  icons._turnRotors(Date.now(), Date.now());
+  assert.ok(
+    icons._rotorDrawnAtMs() > trackedAt,
+    'close-range untracked helicopter (> 10 CSS px) forces 10 Hz rotor pacing',
+  );
+  assert.equal(icons._rotorDrawnFps(), 10);
+  icons._disposeIcons();
+});

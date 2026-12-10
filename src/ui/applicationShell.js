@@ -226,17 +226,35 @@ export class StyleManager extends ShellFacade {
           dataManager: this._dataManager,
           setLayer: (id, enabled) =>
             this._dataManager?.setEnabled(id, enabled, { origin: 'user' }),
-          centre: (lat, lon, { onCancel } = {}) =>
-            this.runImmediateNavigation('target', () =>
+          centre: (lat, lon, { onCancel, bbox, kind } = {}) => {
+            let range = 6000;
+            if (kind === 'installation') {
+              if (Array.isArray(bbox) && bbox.length === 4) {
+                const [west, south, east, north] = bbox;
+                const latM = Math.abs(north - south) * 111_320;
+                const lonM =
+                  Math.abs(east - west) *
+                  111_320 *
+                  Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+                range = Math.min(
+                  45_000,
+                  Math.max(6_000, Math.round(Math.hypot(latM, lonM) * 1.35)),
+                );
+              } else {
+                range = 18_000;
+              }
+            }
+            return this.runImmediateNavigation('target', () =>
               this.services.flyToLandmark?.(this.viewer, lat, lon, {
-                range: 6000,
+                range,
                 pitch: -45,
                 heading: 0,
                 buildingHeight: 0,
                 duration: 2.0,
                 onCancel,
               }),
-            ),
+            );
+          },
           seek: (ms) => worldClock.seek(ms),
           signal,
         }),

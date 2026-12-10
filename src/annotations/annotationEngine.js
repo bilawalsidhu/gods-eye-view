@@ -229,7 +229,7 @@ export function createAnnotationEngine({
   // hidden from Draw's list lets the scene idle.
   function syncAnnotationHold() {
     const visible = [...annotations.values()].some((anno) => !anno.hidden);
-    if (visible) holdContinuousRender('annotations');
+    if (visible) holdContinuousRender('annotations', { maxFps: 30 });
     else releaseContinuousRender('annotations');
   }
 
@@ -1605,10 +1605,13 @@ export function createAnnotationEngine({
     // its size on its label as a drawn line keeps its length. A voice area
     // handle (a state, a country) is not: its outline came from a boundary,
     // often in parts with holes, and the main ring alone would mis-state it.
+    // Nor is an area that asks not to be (`measure: false`): a band a
+    // workflow draws beside a satellite's path, whose size says nothing.
     const measure =
       type === 'area' &&
       spec?.manual === true &&
       spec.origin !== 'area' &&
+      spec.measure !== false &&
       Array.isArray(resolved.ring)
         ? measureDrawnRing(resolved.ring)
         : null;
