@@ -1838,7 +1838,11 @@ test('each day shows its cloud figure and a bar that long', async (t) => {
     node.classList.contains('ri-card-cloudpct'),
   );
   assert.equal(figure.textContent.trim(), '40%');
-  assert.equal(figure.title, '40% cloud', 'the whole line names where it was measured');
+  assert.equal(
+    figure.title,
+    '40% cloud',
+    'the whole line names where it was measured',
+  );
   const fill = day.find((node) =>
     node.classList.contains('ri-card-cloudbar-fill'),
   );
