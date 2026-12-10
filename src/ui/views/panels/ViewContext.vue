@@ -28,6 +28,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 import EntityMark from './EntityMark.vue';
 import ContextRadius from './ContextRadius.vue';
 import LayerCard from './LayerCard.vue';
+import DrawnObjects from './DrawnObjects.vue';
 import LayerFilters from './LayerFilters.vue';
 import { filtersInCard } from '../../entityCardFacts.js';
 import FilteredOut from './FilteredOut.vue';
@@ -915,9 +916,11 @@ async function openImagery(event) {
   if (!held || button.isConnected) return;
   const fell = doc.activeElement;
   if (fell && fell !== doc.body && !(viewBox.value && fell === rowFallback(viewBox.value))) return;
-  // The run's panel shows as soon as it starts: focus waits there, not on
-  // the page, until its days come.
-  const parked = doc.querySelector('[data-context-section="recent-imagery"] button');
+  // The run's panel shows as soon as it starts: focus waits there (on the
+  // panel itself until the readout's buttons arrive), not on the page,
+  // until its days come.
+  const waiting = doc.querySelector('[data-context-section="recent-imagery"]');
+  const parked = waiting?.querySelector('button') ?? waiting;
   parked?.focus({ preventScroll: true });
   await waitForImageryInInspect(IMAGERY_SHOW_WAIT_MS);
   await nextTick();
@@ -931,6 +934,7 @@ async function openImagery(event) {
     imageryDayButton(section) ??
     list ??
     section?.querySelector('button') ??
+    section ??
     (box && rowFallback(box)) ??
     doc.querySelector('#global-context-panel [data-rail-scroller][tabindex]');
   target?.focus({ preventScroll: true });
@@ -1032,6 +1036,7 @@ function openSuggested() {
         </div>
       </div>
       <AltitudeGraph v-if="Number.isFinite(view?.heightM)" class="view-context__camera" :altitude-m="view.heightM" :tick="cameraTick" :label="t('Camera height')" unit="metric" compact />
+      <DrawnObjects v-if="!inlineCamera" />
       <!-- Radio and Cameras count as no layer here, but their lists still show. -->
       <template v-if="!inlineCamera">
         <slot name="lead" />
@@ -1047,6 +1052,9 @@ function openSuggested() {
       <ViewWeather v-if="!inlineCamera" v-bind="weatherCard" />
 
       <ContextRadius v-if="showRange" :label="t('Overhead range')" overhead />
+
+      <!-- The shapes the person drew, before the layers' lists. -->
+      <DrawnObjects v-if="!inlineCamera" />
 
       <h4 v-if="layerCards.length || readingTiles.length || overlayTiles.some((tile) => !isFolded(tile)) || listsOn" class="view-context__label">{{ t('Layers') }}</h4>
       <!-- Search status stays visible when search narrows the cards. The

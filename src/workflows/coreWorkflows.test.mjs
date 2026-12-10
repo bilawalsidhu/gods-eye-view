@@ -367,6 +367,7 @@ test('no pass in the window is a note, not a failure', async () => {
   assert.deepEqual(done.fallbacks.at(-1), {
     text: 'No pass above {deg}° in the next {hours} hours.',
     values: { deg: 80, hours: 1 },
+    tone: 'warning',
   });
   assert.equal(done.evidence.length, 1, 'the satellite row only');
 });
@@ -388,6 +389,7 @@ test('with only visible passes asked for, none to see says so, not "no pass"', a
   assert.deepEqual(done.fallbacks.at(-1), {
     text: 'No visible pass above {deg}° in the next {hours} hours.',
     values: { deg: 80, hours: 1 },
+    tone: 'warning',
   });
   assert.deepEqual(done.summary, {
     text: 'No visible pass in the next {hours} hours',
@@ -719,4 +721,54 @@ test('a past pass in the swath of an open-archive satellite offers its picture o
     ],
     'only past daylight passes in the swath, never one still to come',
   );
+});
+
+test('each core workflow frames its run as it is read: cameras a district, passes the orbit', () => {
+  const frameOf = (id) =>
+    CORE_WORKFLOWS.find((def) => def.workflowId === id).frame;
+  assert.equal(frameOf('live_cameras'), 'district');
+  assert.equal(frameOf('satellite_pass'), 'orbit');
+  assert.equal(frameOf('satellite_passes'), 'orbit');
+});
+
+test('a note that changes the answer is a warning; one that explains it is not', () => {
+  const byId = (id) => CORE_WORKFLOWS.find((def) => def.workflowId === id);
+  const tones = (notes) => notes.map((note) => [note.text, note.tone ?? null]);
+  const cams = byId('live_cameras').collect({ data: { rows: [] } });
+  assert.deepEqual(tones(cams.fallbacks), [
+    [
+      'The camera catalog has no cameras here. It covers selected regions only.',
+      'warning',
+    ],
+  ]);
+  const scope = {
+    kind: 'scene',
+    bounds: { west: 4, south: 51, east: 5, north: 52 },
+  };
+  const pass = byId('satellite_pass').collect(
+    { data: { stale: true, searched: 1, pass: null } },
+    { params: { minElevationDeg: 10, hours: 24 }, scope },
+  );
+  assert.deepEqual(tones(pass.fallbacks), [
+    ['Orbits come from an older copy of the satellite catalog.', 'warning'],
+    ['No pass above {deg}° in the next {hours} hours.', 'warning'],
+  ]);
+  const passes = byId('satellite_passes').collect(
+    {
+      data: {
+        stale: true,
+        upcoming: { total: 0, rows: [] },
+        recent: { total: 0, rows: [] },
+        without_sensor_data: 3,
+      },
+    },
+    { params: {}, scope },
+  );
+  assert.deepEqual(tones(passes.fallbacks), [
+    ['Orbits come from an older copy of the satellite catalog.', 'warning'],
+    [
+      '{n} satellites have no sensor data and are left out; Show ▸ Every pass overhead lists them.',
+      null,
+    ],
+  ]);
 });

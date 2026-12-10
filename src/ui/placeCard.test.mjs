@@ -12,6 +12,7 @@ import { createApp, nextTick } from 'vue';
 import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
+import { useDisplayStore } from './stores/display.js';
 import { usePinnedStore } from './stores/pinned.js';
 import { _setAirportsFetchForTest } from '../data/airports.js';
 import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
@@ -255,6 +256,67 @@ test('a drawn area’s card leads with its own figures: no weather or daylight s
     ...document.querySelectorAll('#entity-card .entity-card__tile span'),
   ].map((label) => label.textContent);
   assert.deepEqual(tiles, ['Area', 'Perimeter', 'Points']);
+});
+
+test('a drawn shape’s card holds its own controls, and its Fly to frames the whole shape', async (t) => {
+  useAirports(t, []);
+  const { $, cards, pinia, flown } = fixture(t);
+  const display = useDisplayStore(pinia);
+  const calls = [];
+  display.connect(
+    new Proxy(
+      {},
+      {
+        get:
+          (_, name) =>
+          (...args) =>
+            calls.push([name, ...args]),
+      },
+    ),
+  );
+  const marks = presentDrawMarks([
+    {
+      id: 'a1',
+      type: 'area',
+      manual: true,
+      name: 'Yard',
+      ring: [
+        [30, 50],
+        [30.02, 50],
+        [30.02, 50.01],
+      ],
+      color: 'primary',
+    },
+    {
+      id: 'p1',
+      type: 'pin',
+      manual: true,
+      name: null,
+      anchor: { lon: 2, lat: 1 },
+      color: 'amber',
+    },
+  ]);
+  display.publishDraw({ active: false, marks });
+  cards.select(drawnPlaceIdentity(marks[0]), { explicit: true });
+  await settle();
+  assert.equal($('.drawn-shape-controls [data-control="name"]').value, 'Yard');
+  const fly = [
+    ...document.querySelectorAll('#entity-card .entity-card__action'),
+  ].find((button) => button.textContent.includes('Fly to'));
+  fly.click();
+  assert.deepEqual(calls, [['flyToDrawMark', 'a1']]);
+  assert.deepEqual(flown, [], 'not to its centre point');
+  cards.select(drawnPlaceIdentity(marks[1]), { explicit: true });
+  await settle();
+  assert.match(
+    $('.entity-card__kind').textContent.trim(),
+    /Drawn point$/,
+    'a pin is a drawn point',
+  );
+  assert.equal(
+    $('.drawn-shape-controls [data-control="name"]').placeholder,
+    'Pin',
+  );
 });
 
 test('a place card uses the same Oslo civil date across UTC midnight', async (t) => {

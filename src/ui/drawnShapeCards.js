@@ -30,12 +30,14 @@ export function useDrawnShapeCards({
     if (row) open(row);
   };
   doc?.addEventListener?.(DRAW_MARK_DETAILS_EVENT, onDetails);
+  // A shape just finished opens its card, unless it was drawn for another
+  // feature that asked for none (the draw tool's `drawOnce`).
   const stopFinished = watch(
-    () => rows().map((row) => row.id),
-    (ids, before) => {
-      if (!before || !display.draw?.active) return;
-      const fresh = ids.find((id) => !before.includes(id));
-      const row = fresh && rowOf(fresh);
+    () => display.draw?.finished?.seq,
+    (seq, before) => {
+      const finished = display.draw?.finished;
+      if (seq === before || !finished?.openCard) return;
+      const row = rowOf(finished.id);
       if (row?.summary) open(row);
     },
   );

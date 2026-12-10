@@ -68,7 +68,7 @@ test('a drawn area is a place at its centre that leads with its area, perimeter 
   assert.equal(factValue(fact('extent')), '1.4 km wide, 1.1 km north to south');
 });
 
-test('a drawn line leads with its length; a pin has no card of its own', () => {
+test('a drawn line leads with its length; a pin is a place that leads with its centre', () => {
   const [line] = rowsOf([ROAD]);
   const card = describePlace(drawnPlaceIdentity(line));
   assert.equal(card.icon, 'timeline');
@@ -91,7 +91,22 @@ test('a drawn line leads with its length; a pin has no card of its own', () => {
       anchor: { lat: 1, lon: 2 },
     },
   ]);
-  assert.equal(drawnPlaceIdentity(pin), null);
+  const identity = drawnPlaceIdentity(pin);
+  assert.equal(identity.id, 'drawn:p');
+  const spot = describePlace(identity);
+  assert.equal(spot.icon, 'location_on');
+  assert.equal(spot.title, 'Camp');
+  assert.deepEqual([spot.lat, spot.lon], [1, 2]);
+  assert.deepEqual(spot.headline, ['centre']);
+  assert.deepEqual(
+    spot.facts.map((f) => f.field),
+    ['centre'],
+    'no size, points or extent',
+  );
+  const [nowhere] = rowsOf([
+    { id: 'q', type: 'pin', manual: true, anchor: { lat: 95, lon: 2 } },
+  ]);
+  assert.equal(drawnPlaceIdentity(nowhere), null, 'a pin off the globe');
 });
 
 function setup(t, { active = true, marks = [] } = {}) {
@@ -118,17 +133,24 @@ function setup(t, { active = true, marks = [] } = {}) {
     stop();
     scope.stop();
   });
-  const publish = (next, { drawing = display.draw.active } = {}) => {
-    display.draw = { active: drawing, marks: rowsOf(next) };
+  const publish = (
+    next,
+    { drawing = display.draw.active, finished = display.draw.finished } = {},
+  ) => {
+    display.draw = { active: drawing, marks: rowsOf(next), finished };
   };
   return { display, cards, opened, shownTabs, publish, cleared: () => cleared };
 }
 
-test('a shape just finished opens its card on Inspect; shapes already there or restored do not', async (t) => {
+test('a shape just finished opens its card on Inspect; shapes already there, restored or drawn for another feature do not', async (t) => {
   const { opened, shownTabs, publish } = setup(t, { marks: [ROAD] });
   await nextTick();
   assert.deepEqual(opened, [], 'the board as it was is not news');
-  publish([ROAD, YARD]);
+  // Draw is already off when the finished shape is published.
+  publish([ROAD, YARD], {
+    drawing: false,
+    finished: { id: 'a1', seq: 1, openCard: true },
+  });
   await nextTick();
   assert.deepEqual(
     opened.map(({ id, options }) => [id, options.explicit]),
@@ -139,14 +161,23 @@ test('a shape just finished opens its card on Inspect; shapes already there or r
     ['inspect'],
     'Inspect comes forward, leaving Runs',
   );
-  publish([ROAD, YARD, { ...YARD, id: 'a2', name: 'Pond' }], {
-    drawing: false,
+  const POND = { ...YARD, id: 'a2', name: 'Pond' };
+  publish([ROAD, YARD, POND]);
+  await nextTick();
+  assert.equal(
+    opened.length,
+    1,
+    'a shape that appears with nothing finished (a restore) opens nothing',
+  );
+  const MOAT = { ...YARD, id: 'a3', name: 'Moat' };
+  publish([ROAD, YARD, POND, MOAT], {
+    finished: { id: 'a3', seq: 2, openCard: false },
   });
   await nextTick();
   assert.equal(
     opened.length,
     1,
-    'a shape that appears while Draw is off (a restore) opens nothing',
+    'a shape drawn once for a feature opens nothing',
   );
 });
 

@@ -604,12 +604,16 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   min-width: 0;
 }
 
-/* TOOLS ▸ Draw: shape icons and colour swatches for the next shape, the
-   hint with Clear, then one row per drawn shape (named and recoloured there) */
+/* Draw's settings in Context (DrawSettings.vue): shape icons and colour
+   swatches for the next shape, then the hint. Each drawn shape is named and
+   recoloured on its card (DrawnShapeControls.vue). */
 #draw-mode-row {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
   row-gap: 6px;
   column-gap: 10px;
+  margin-top: 0.4rem;
 }
 #draw-mode-row .draw-shape-seg {
   flex: 0 0 auto;
@@ -628,7 +632,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   align-items: center;
   gap: 6px;
 }
-#utilities-panel .draw-color {
+:is(.drawn-shape-controls, .draw-settings) .draw-color {
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
@@ -638,24 +642,15 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   cursor: pointer;
 }
 /* The swatch keeps its own colour in every theme; only a ring marks it. */
-#utilities-panel .draw-color:is(.active, :hover, :focus-visible) {
+:is(.drawn-shape-controls, .draw-settings)
+  .draw-color:is(.active, :hover, :focus-visible) {
   border-color: rgba(0, 0, 0, 0.45);
   box-shadow: none;
 }
-#utilities-panel .draw-color.active,
-#utilities-panel .draw-color:focus-visible {
+:is(.drawn-shape-controls, .draw-settings) .draw-color.active,
+:is(.drawn-shape-controls, .draw-settings) .draw-color:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
-}
-#draw-label-row {
-  justify-content: space-between;
-  gap: 8px;
-}
-#draw-label-row .draw-hint {
-  flex: 1 1 auto;
-}
-.draw-mark-row {
-  flex-wrap: wrap;
 }
 .draw-mark-swatch {
   flex: 0 0 10px;
@@ -670,9 +665,8 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-/* The name reads as text until it is clicked into, and gives way so the
-   row's buttons stay on its line. */
-.draw-mark-row .draw-mark-name {
+/* On a shape's card the name reads as text until it is clicked into. */
+.drawn-shape-controls__name-row .draw-mark-name {
   flex: 1 1 0;
   width: 0;
   height: 22px;
@@ -693,17 +687,10 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   border-color: var(--accent);
   background: rgba(255, 255, 255, 0.06);
 }
-.draw-mark-row.hidden-mark .draw-mark-name,
-.draw-mark-row.hidden-mark .draw-mark-swatch {
-  opacity: 0.45;
-}
-/* Under the row: the shape's own size, then what an application's row action
-   said (a count, a confirmation); an empty note takes no room. */
-.draw-mark-measure,
+/* Under an application's actions on a shape's card: what the last one said
+   (a count, a confirmation); an empty note takes no room. */
 .draw-mark-note {
-  order: 2;
-  flex-basis: 100%;
-  padding: 0 0 2px 16px;
+  margin: 0;
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.4px;
@@ -718,14 +705,9 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   opacity: 0.5;
   cursor: progress;
 }
-.draw-mark-colors {
-  /* Right after its swatch for keyboard and screen readers, shown last. */
-  order: 1;
-  flex-basis: 100%;
-  padding: 2px 0 4px 16px;
-}
 .draw-hint {
   flex-basis: 100%;
+  margin: 0;
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 0.6px;
@@ -1061,13 +1043,13 @@ html:not([lang='en']) .param-slider-row {
 
 /* Touch: Draw's swatches keep their small dots but answer a 24px target. */
 @media (pointer: coarse) {
-  #utilities-panel .draw-color,
-  #utilities-panel .draw-mark-swatch {
+  :is(.drawn-shape-controls, .draw-settings) .draw-color,
+  .drawn-shape-controls .draw-mark-swatch {
     position: relative;
   }
 
-  #utilities-panel .draw-color::before,
-  #utilities-panel .draw-mark-swatch::before {
+  :is(.drawn-shape-controls, .draw-settings) .draw-color::before,
+  .drawn-shape-controls .draw-mark-swatch::before {
     position: absolute;
     inset: 50% auto auto 50%;
     width: 24px;

@@ -938,21 +938,53 @@ Workflows lists the registered analysis workflows (docs/TOOLS.md, "Workflows
 and runs") as rows, one per workflow, like Draw's. Pressing a row opens its
 Setup in Context ▸ Runs (`RunSetup.vue`) and keeps the row pressed while it
 shows; pressing it again closes Setup. Setup has "Runs on", the workflow's
-controls and a Run button that stays at the foot of the panel. "Runs on"
+controls and a Run button that stays at the foot of the panel, with no line
+above it; Close (a word, not a ×) closes it. "Runs on"
 picks where a run starts: the selected item when it has a position Context
 may share (not one it withholds or blurs), any shown pin or shape drawn by
 hand (newest first, each with its size), or the view as the camera shows it
-when the run starts. A drawn shape's card opens Setup on that shape. The list
+when the run starts. Its last entry, "+ New area…", shows the Draw shapes
+the workflow can run on in one row of Draw's own pictograms, named in their
+tips (Area, Rectangle and Freehand for an area, Line, Pin), then a circle
+in the new area's colour that opens Draw's five colours in a line (Draw's
+own colour stays as it was); one pressed, Setup waits ("Draw the new area for …", Draw's hint,
+Cancel drawing) while Draw takes one shape, then comes back with that shape
+picked and marked "just drawn". Esc or Cancel drawing gives back the place
+picked before. With nowhere to run, the shapes show at once. A drawn shape's
+card opens Setup on that shape. The list
 follows the selection and the drawings; Run refuses when the place it shows
 has gone rather than run somewhere else. Setup keeps what was entered
 (numbers are held to their limits, and an emptied one takes its default). A
 workflow that does not fit the place says so (Next satellite pass does not
 start from a moving item: an aircraft, a ship or a satellite), and one
 already running cannot start again. A started run shows in Context ▸ Runs in
-place of Setup: a tab that shows while the session has runs, listing each
-with its state, and one run's detail with its summary, notes, what it found
-(Fly to and Open each; items in sections under a heading each), its steps,
-Hide/Show on map for its marks, Run again, Setup and Remove. A run with the
+place of Setup: a tab that shows while the session has runs. The tab names
+the list, so the list card's own head is for screen readers only
+(`hideHead`). A count row under it ("2 runs") has Remove, the kit action
+button in Areas' place for Select: it puts a tick box where each row's
+status tick was (a row click ticks it) and offers Remove, Remove all and
+Cancel. Either removal asks first ("Remove 1 run?" or "Remove all N runs?",
+which runs leave the map, and that drawn areas stay). Each row reads the run's name (its
+place and workflow, "Area 3 · Satellite passes", or the name given with
+Rename) over one line: a passes run's next pass counting down, a refused
+run's reason, else when it ran. A row opens the run and frames the camera as
+its workflow says (`frame`: the area for Recent Imagery, the district at its
+radius for Live cameras, the orbit for the passes workflows). One run's
+detail sits straight on the panel as Inspect's page does (the list card
+drops its frame while it shows, `context-list-card--detail`): a label line
+with "‹ All runs" and, while it holds the map, Live; its name with Rename's
+pencil (Enter keeps, Esc drops); its state, the notes that change the answer (`tone: 'warning'`, in amber: old
+orbit data, no pass above the limit, no cameras here), Run again on a row of
+its own (Cancel while it runs), and Edit, Hide or Show (on map) and Remove
+below it; then a passes run's next pass in a card and what it found (Fly to
+and Open each; items in sections under a heading each). At its foot, About
+this run (closed until opened, with the count of notes) holds when it ran
+and where, its settings in words, the notes that only explain the answer,
+and Steps. Edit opens
+Setup on the run's own place and settings, titled "Edit · name", with
+"‹ Back to the results" and Update this run, which changes that run, and
+Cancel; Back and Cancel show the run as it was. A run's place name follows
+its drawn shape's renames, unless the run was renamed. A run with the
 same settings and place replaces the ended one it repeats, marks and all, so
 Run pressed twice leaves one run. A run's marks belong to the run: they stay
 out of Draw and its mark limit, Clear and Undo leave them, and they never
@@ -10522,8 +10554,12 @@ at the view center as unknown.
   The box actions and notice lead into a paginated `ContextListCard` of
   passes, newest first. Each pass shows its thumbnail, date, sensor, cloud
   cover and assignment controls. Arrow keys move among passes, Enter previews
-  one, and S, A and B assign it. Opacity and acquisition details are behind
-  **Opacity, details**. Share decoding ignores the retired panel token `i`.
+  one, and S, A and B assign it. In a run (Context ▸ Runs) the readout has no
+  frame or heading of its own: labels name its sections (Satellites, Days ·
+  n, Compare, On the map), each day shows its cloud figure and a bar that
+  long, and two icons by Days show the days as pictures or as a list
+  (`gev.recentImagery.dayView` in localStorage). Opacity stays in view; the
+  hint and acquisition details fold under **Details** at its foot. Share decoding ignores the retired panel token `i`.
 - **Share links.** Recent Imagery (token `1`) carries box edges in degrees × 100000, pins `a` and `b` (for example `S20260918` for HLS or `E20260918` for a 10 m day), mode `m` and share-only split percent `p`. The share-only `d` token holds a picked DETAIL tier (10, 30 or 250) or, for a voice choice that matches no tier, the exact sources (`h` HLS, `v` VIIRS, `ev` Sentinel-2 and VIIRS, `hv` HLS and VIIRS, `n` none). Without a pick, DETAIL is 30 m (Sentinel-2 and HLS days), and for a box up to 200 km across START HERE prefers the newest clear 10 m day. Older links with `v` enabled select 250 m. A pin older than the 30-day window searches its own UTC day once the 30-day answer is final: found, it is listed and keeps focus; answered without it, the pin is dropped; a failed search keeps the pin.
 - Regression surface: the colocated `*.test.mjs` beside each module (shared doubles in `src/layers/recentImagery/testDoubles.mjs`; `src/ui/recentImagery.test.mjs` covers the readout DOM, the box controls, keyboard preview and pinning, and details scrolling), `src/ui/layerPanel.test.mjs` (mount), `src/maps/controller.test.mjs` (`subscribe`), `src/data/layerState.test.mjs` (codec), `src/sharelink.celestial.test.mjs` (panel token), and the live gate `scripts/qa-recent-imagery.mjs`, which also measures every control's rect across the transitions within 1 px (the area tools from the bottom of the day list's heading and state line, the controls under the list from the list's bottom, the rest from the panel's top); that measurement is the real layout-shift check. `QA_RECENT_IMAGERY_SLOW_RENDER=1` gives loaded software renderers a 4 s zoom deadline and an 8-sample stability tail; the default is 2 s and 12 samples.
 
