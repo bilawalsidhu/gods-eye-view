@@ -1834,10 +1834,14 @@ the saved FIRMS count survive a restart. The other counts are in memory.
 15,000 people or more from Wikidata (CC0, 1.6 MB): name, position, population,
 country and Wikidata id. `src/data/wikidataCities.js` reads it on the first
 lookup and answers `nearestCity` (the largest city within 12 km, else the
-nearest within 60 km), `citiesAround`, `findPlace` ("Paris, France", or the
+nearest within 60 km), `nearestCities` (the same for many points at once, each
+optionally kept to one country's cities, yielding to the page between slices;
+the Radio panel names its stations' cities with it), `citiesAround`, `findPlace` ("Paris, France", or the
 nearest namesake within 150 km of the view, else the largest; asked to, it
 counts the smaller places of the detail tiles near the view too) and
-`countryName`. Names match without case or accents ("lodz" finds Łódź). The
+`countryName`. The lookups that need no pack (`indexCities`, `citiesWithin`,
+`nearestCityIn`, `foldName`, `countryName`) live in `src/data/cityIndex.js`,
+which `wikidataCities.js` re-exports. Names match without case or accents ("lodz" finds Łódź). The
 app never calls Wikidata for these names; `scripts/build-wikidata-cities.mjs` rebuilds the
 pack and fails if well-known cities are missing or a known grouping such as
 the New York metropolitan area gets in. The Context panel reads names from
