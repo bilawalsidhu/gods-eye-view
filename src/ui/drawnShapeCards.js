@@ -52,7 +52,7 @@ export function useDrawnShapeCards({
       drawn?.points !== row.summary.points ||
       drawn?.areaM2 !== row.summary.areaM2 ||
       drawn?.lengthM !== row.summary.lengthM;
-    if (changed) cards.select(drawnPlaceIdentity(row), { reveal: false });
+    if (changed) cards.reread(drawnPlaceIdentity(row));
   });
   return () => {
     doc?.removeEventListener?.(DRAW_MARK_DETAILS_EVENT, onDetails);

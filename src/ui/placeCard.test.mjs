@@ -1913,3 +1913,34 @@ test('a flight with no reported altitude is judged airport traffic by the height
   assert.equal(guessTraffic(flight(10_000), airport, slowing), null);
   assert.equal(guessTraffic(flight(1_000), airport, slowing), 'unknown');
 });
+
+test('a renamed shape’s card is read again in place, not picked again', async (t) => {
+  const { $, cards } = fixture(t);
+  const shape = (name) =>
+    presentDrawMarks([
+      {
+        id: 'a1',
+        type: 'area',
+        manual: true,
+        name,
+        ring: [
+          [30, 50],
+          [30.02, 50],
+          [30.02, 50.01],
+        ],
+        color: 'primary',
+      },
+    ])[0];
+  cards.select(drawnPlaceIdentity(shape('Yard')), { explicit: true });
+  await settle();
+  const generation = cards.selectionGeneration();
+  assert.equal(cards.reread(drawnPlaceIdentity(shape('Lot'))), true);
+  await settle();
+  assert.equal($('.entity-card__title').textContent, 'Lot');
+  assert.equal(cards.selectionGeneration(), generation);
+  assert.equal(
+    cards.reread(placeIdentity({ name: 'Elsewhere', lat: 30.3, lon: -97.7 })),
+    false,
+    'only the card on show',
+  );
+});

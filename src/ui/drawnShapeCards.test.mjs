@@ -112,12 +112,19 @@ test('a drawn line leads with its length; a pin is a place that leads with its c
 function setup(t, { active = true, marks = [] } = {}) {
   const display = reactive({ draw: { active, marks: rowsOf(marks) } });
   const opened = [];
+  const reread = [];
   const shownTabs = [];
   let cleared = 0;
   const cards = reactive({
     card: null,
     select(identity, options = {}) {
       opened.push({ id: identity.id, label: identity.label, options });
+      this.card = { identity };
+      return true;
+    },
+    reread(identity) {
+      if (this.card?.identity?.id !== identity.id) return false;
+      reread.push(identity.label);
       this.card = { identity };
       return true;
     },
@@ -152,6 +159,7 @@ function setup(t, { active = true, marks = [] } = {}) {
     cards,
     areas,
     opened,
+    reread,
     shownTabs,
     publish,
     cleared: () => cleared,
@@ -193,7 +201,7 @@ test('a shape just finished opens its page in Areas; shapes already there, resto
 });
 
 test('details (a click on the shape) opens its page in Areas; a card opened from there follows a rename and closes when the shape goes', async (t) => {
-  const { opened, publish, cards, cleared, areas } = setup(t, {
+  const { opened, reread, publish, cards, cleared, areas } = setup(t, {
     active: false,
     marks: [ROAD, YARD],
   });
@@ -210,16 +218,11 @@ test('details (a click on the shape) opens its page in Areas; a card opened from
   assert.equal(opened.length, 1);
   publish([ROAD, { ...YARD, name: 'Lot' }]);
   await nextTick();
-  assert.equal(opened.at(-1).label, 'Lot');
-  assert.equal(
-    opened.at(-1).options.reveal,
-    false,
-    'read again in place, not brought forward',
-  );
-  const reads = opened.length;
+  assert.deepEqual(reread, ['Lot'], 'read again in place');
+  assert.equal(opened.length, 1, 'not a new pick, which would bring Inspect forward');
   publish([ROAD, { ...YARD, name: 'Lot', color: 'red' }]);
   await nextTick();
-  assert.equal(opened.length, reads, 'a recolour changes no figure');
+  assert.deepEqual(reread, ['Lot'], 'a recolour changes no figure');
   publish([ROAD]);
   await nextTick();
   assert.equal(cleared(), 1);
