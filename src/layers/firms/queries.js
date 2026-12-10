@@ -706,5 +706,14 @@ export function createQueries({
     },
   };
 
-  return { methods };
+  function resetCaches() {
+    seenMemo.of = null;
+    seenMemo.records = [];
+    outMemo.of = null;
+    outMemo.out = [];
+    outMemo.key = '';
+    outMemo.value = { rows: [], total: 0 };
+  }
+
+  return { methods, resetCaches };
 }

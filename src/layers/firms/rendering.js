@@ -877,6 +877,17 @@ export function createRendering({
     return { query: findQuery(viewer), frame: findFrame(viewer) };
   }
 
+  function resetCaches() {
+    standInSkipped = false;
+    notifiedStandIn = null;
+    notifiedAllFires = null;
+    notifiedSpotlightRev = 0;
+    spotlightReconciled = false;
+    reconciledSpotlightRev = -1;
+    reconciledFiresRef = null;
+    drawnGlows.clear();
+  }
+
   return {
     scenePorts,
     // Brackets follow the actual LOD set. The global FRP index can contain
@@ -895,5 +906,6 @@ export function createRendering({
     setLayerOpacity,
     ensureDetectionCollections,
     removeDetectionCollections,
+    resetCaches,
   };
 }

@@ -89,9 +89,17 @@ export function createRendering({ state: layerState, parts }) {
     const showAllBuckets = Boolean(layerState._showLines);
     const lowTier = layerState._qualityTier === 'low';
     const budget = trafficTierBudget(layerState._qualityTier);
-    const cap = showAllBuckets
-      ? Math.min(FLOW_LINE_CAP, budget.flowLineCap)
-      : Math.min(HEAT_LINE_CAP, budget.heatLineCap);
+    const volumeLineCap = showAllBuckets
+      ? layerState._volumeCap?.flowLineCap
+      : layerState._volumeCap?.heatLineCap;
+    const cap = Math.min(
+      showAllBuckets
+        ? Math.min(FLOW_LINE_CAP, budget.flowLineCap)
+        : Math.min(HEAT_LINE_CAP, budget.heatLineCap),
+      Number.isFinite(volumeLineCap) && volumeLineCap > 0
+        ? volumeLineCap
+        : Infinity,
+    );
 
     // Deduplicate two-way roads sharing one waypoints array (keep worst bucket).
     const byWaypoints = new Map();

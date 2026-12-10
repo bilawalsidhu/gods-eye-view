@@ -4892,3 +4892,29 @@ test('turning the layer off and on never brings a failed catalog forward', async
   await flush();
   assert.equal(asked(), 2);
 });
+
+test('HAL-1704: setVolumeCap reconciles loaded transit vehicles immediately and restores full fleet when cleared', async (t) => {
+  const app = harness(t);
+  const fleet = [1, 2, 3, 4, 5].map((i) =>
+    vehicle(`V${i}`, BOSTON.lat + i * 0.001, BOSTON.lon),
+  );
+  serveMbta(app, () => fleet);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  assert.equal(app.vehicles().length, 5);
+
+  app.layer.setVolumeCap({ maxVehicles: 2 });
+  assert.equal(
+    app.vehicles().length,
+    2,
+    'tightening setVolumeCap trims loaded vehicles immediately',
+  );
+
+  app.layer.setVolumeCap(null);
+  for (let i = 0; i < 6; i += 1) await tickImmediate();
+  assert.equal(
+    app.vehicles().length,
+    5,
+    'clearing setVolumeCap re-polls and restores full transit fleet',
+  );
+});
