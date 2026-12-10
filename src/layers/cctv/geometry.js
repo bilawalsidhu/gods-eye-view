@@ -175,8 +175,28 @@ export function monitorPlaneFrame(camera, geometry, positions) {
  * @returns {number} Bitmask of `MONITOR_OCCLUDE_*` flags.
  */
 export function monitorPlaneOcclusionMask(eye, plane, previousMask = 0) {
+  if (!eye) return 0;
+  return monitorPlaneOcclusionMaskXYZ(eye.x, eye.y, eye.z, plane, previousMask);
+}
+
+/**
+ * Primitive-coordinate variant of `monitorPlaneOcclusionMask` so per-tick
+ * callers backed by Float64Array buffers avoid HeapNumber boxing.
+ * @param {number} eyeX
+ * @param {number} eyeY
+ * @param {number} eyeZ
+ * @param {Object|null} plane
+ * @param {number} [previousMask=0]
+ * @returns {number}
+ */
+export function monitorPlaneOcclusionMaskXYZ(
+  eyeX,
+  eyeY,
+  eyeZ,
+  plane,
+  previousMask = 0,
+) {
   if (
-    !eye ||
     !plane?.capCenter ||
     !plane?.mount ||
     !plane?.forward ||
@@ -201,9 +221,9 @@ export function monitorPlaneOcclusionMask(eye, plane, previousMask = 0) {
   const sign = dMountRaw > COPLANAR_MOUNT_EPS_M ? -1 : 1;
   const signedMount = sign * dMountRaw;
 
-  const ex = eye.x - cx;
-  const ey = eye.y - cy;
-  const ez = eye.z - cz;
+  const ex = eyeX - cx;
+  const ey = eyeY - cy;
+  const ez = eyeZ - cz;
   const eyeDist = Math.hypot(ex, ey, ez);
   if (!(eyeDist > 0)) return 0;
 
@@ -223,9 +243,9 @@ export function monitorPlaneOcclusionMask(eye, plane, previousMask = 0) {
 
   // Perspective projection of `mount` from `eye` onto the monitor plane.
   const t = signedEye / (signedEye - signedMount);
-  const px = eye.x + t * (mount.x - eye.x) - cx;
-  const py = eye.y + t * (mount.y - eye.y) - cy;
-  const pz = eye.z + t * (mount.z - eye.z) - cz;
+  const px = eyeX + t * (mount.x - eyeX) - cx;
+  const py = eyeY + t * (mount.y - eyeY) - cy;
+  const pz = eyeZ + t * (mount.z - eyeZ) - cz;
   const u = (px * right.x + py * right.y + pz * right.z) / halfW;
   const v = (px * up.x + py * up.y + pz * up.z) / halfH;
 
@@ -254,9 +274,9 @@ export function monitorPlaneOcclusionMask(eye, plane, previousMask = 0) {
         } else {
           // Corner lies on or behind the monitor plane: project from eye onto plane.
           const tc = signedEye / (signedEye - signedC);
-          qx = eye.x + tc * (c.x - eye.x) - cx;
-          qy = eye.y + tc * (c.y - eye.y) - cy;
-          qz = eye.z + tc * (c.z - eye.z) - cz;
+          qx = eyeX + tc * (c.x - eyeX) - cx;
+          qy = eyeY + tc * (c.y - eyeY) - cy;
+          qz = eyeZ + tc * (c.z - eyeZ) - cz;
         }
         const u1 = (qx * right.x + qy * right.y + qz * right.z) / halfW;
         const v1 = (qx * up.x + qy * up.y + qz * up.z) / halfH;

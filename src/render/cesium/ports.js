@@ -518,6 +518,12 @@ export function createCesiumPorts(
     cameraPort.positionInto = (out) => {
       const p = camera.positionWC;
       if (!p) return null;
+      if (out instanceof Float64Array) {
+        out[0] = p.x;
+        out[1] = p.y;
+        out[2] = p.z;
+        return out;
+      }
       out.x = p.x;
       out.y = p.y;
       out.z = p.z;

@@ -9,6 +9,7 @@ import {
   MONITOR_OCCLUDE_VOLUME,
   monitorPlaneFrame,
   monitorPlaneOcclusionMask,
+  monitorPlaneOcclusionMaskXYZ,
 } from './geometry.js';
 import {
   ACTIVE_CAMERA_COLOR,
@@ -1665,7 +1666,9 @@ export function createRendering({
     return changed || prevMask !== mask;
   }
 
-  const _occlusionEyeScratch = { x: 0, y: 0, z: 0 };
+  // Float64Array avoids V8 HeapNumber boxing when writing 3 IEEE-754 doubles
+  // per tick into the scratch buffer and per-record eye cache.
+  const _occlusionEyeScratch = new Float64Array(3);
 
   /**
    * Keep the active camera's 4 frustum corner rays and translucent viewshed
@@ -1687,38 +1690,74 @@ export function createRendering({
     );
     if (!planeShowing) {
       record.frustumOcclusionEye = null;
+      record._frustumOcclusionEyeVec = null;
       if (!record.frustumOcclusionMask && !record.viewshedOccluded)
         return false;
       return applyRecordFrustumOcclusion(record, 0, false);
     }
     const cameraPort = findCamera(layerState._viewer);
-    const eye =
-      typeof cameraPort?.positionInto === 'function'
-        ? cameraPort.positionInto(_occlusionEyeScratch)
-        : cameraPort?.pose()?.position;
-    if (!eye) return false;
+    let ex;
+    let ey;
+    let ez;
+    if (typeof cameraPort?.positionInto === 'function') {
+      const filled = cameraPort.positionInto(_occlusionEyeScratch);
+      if (!filled) return false;
+      ex = _occlusionEyeScratch[0];
+      ey = _occlusionEyeScratch[1];
+      ez = _occlusionEyeScratch[2];
+    } else {
+      const eye = cameraPort?.pose()?.position;
+      if (!eye) return false;
+      ex = eye.x;
+      ey = eye.y;
+      ez = eye.z;
+    }
     const frame = ensureMonitorPlaneFrame(record);
     if (!frame) return false;
     const cachedEye = record.frustumOcclusionEye;
+    const cachedVec = record._frustumOcclusionEyeVec;
     if (
       !force &&
       cachedEye &&
+      cachedVec &&
       cachedEye.frame === frame &&
-      cachedEye.x === eye.x &&
-      cachedEye.y === eye.y &&
-      cachedEye.z === eye.z
+      cachedVec[0] === ex &&
+      cachedVec[1] === ey &&
+      cachedVec[2] === ez
     )
       return false;
-    if (!cachedEye) {
-      record.frustumOcclusionEye = { x: eye.x, y: eye.y, z: eye.z, frame };
+    if (!cachedVec || !cachedEye) {
+      const vec = new Float64Array(3);
+      vec[0] = ex;
+      vec[1] = ey;
+      vec[2] = ez;
+      record._frustumOcclusionEyeVec = vec;
+      record.frustumOcclusionEye = {
+        get x() {
+          return vec[0];
+        },
+        get y() {
+          return vec[1];
+        },
+        get z() {
+          return vec[2];
+        },
+        frame,
+      };
     } else {
-      cachedEye.x = eye.x;
-      cachedEye.y = eye.y;
-      cachedEye.z = eye.z;
-      cachedEye.frame = frame;
+      cachedVec[0] = ex;
+      cachedVec[1] = ey;
+      cachedVec[2] = ez;
+      if (cachedEye.frame !== frame) cachedEye.frame = frame;
     }
     const previousMask = force ? 0 : record.frustumOcclusionMask || 0;
-    const nextMask = monitorPlaneOcclusionMask(eye, frame, previousMask);
+    const nextMask = monitorPlaneOcclusionMaskXYZ(
+      ex,
+      ey,
+      ez,
+      frame,
+      previousMask,
+    );
     if (!force && nextMask === (record.frustumOcclusionMask || 0)) return false;
     return applyRecordFrustumOcclusion(record, nextMask, true);
   }
