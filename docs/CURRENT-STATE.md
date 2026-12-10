@@ -10601,7 +10601,13 @@ at the view center as unknown.
   frame or heading of its own: labels name its sections (Satellites, Days ·
   n, Compare, On the map), each day shows its cloud figure and a bar that
   long, and two icons by Days show the days as pictures or as a list
-  (`gev.recentImagery.dayView` in localStorage). Opacity stays in view; the
+  (`gev.recentImagery.dayView` in localStorage). Opacity stays in view, with
+  a cloud button at the end of its row: pressed, the shown day's Sentinel-2
+  cloud map (the classification samples that give its cloud figure) is
+  hatched over the picture, in each slot and both sides of a split, and the
+  run's view keeps the choice. On days without a Sentinel-2 map (Landsat,
+  VIIRS) it cannot be pressed and its tooltip says why; left on, it
+  waits for the next such day. The
   hint and acquisition details fold under **Details** at its foot. Share decoding ignores the retired panel token `i`.
 - **Share links.** Recent Imagery (token `1`) carries box edges in degrees × 100000, pins `a` and `b` (for example `S20260918` for HLS or `E20260918` for a 10 m day), mode `m` and share-only split percent `p`. The share-only `d` token holds a picked DETAIL tier (10, 30 or 250) or, for a voice choice that matches no tier, the exact sources (`h` HLS, `v` VIIRS, `ev` Sentinel-2 and VIIRS, `hv` HLS and VIIRS, `n` none). Without a pick, DETAIL is 30 m (Sentinel-2 and HLS days), and for a box up to 200 km across START HERE prefers the newest clear 10 m day. Older links with `v` enabled select 250 m. A pin older than the 30-day window searches its own UTC day once the 30-day answer is final: found, it is listed and keeps focus; answered without it, the pin is dropped; a failed search keeps the pin.
 - Regression surface: the colocated `*.test.mjs` beside each module (shared doubles in `src/layers/recentImagery/testDoubles.mjs`; `src/ui/recentImagery.test.mjs` covers the readout DOM, the box controls, keyboard preview and pinning, and details scrolling), `src/ui/layerPanel.test.mjs` (mount), `src/maps/controller.test.mjs` (`subscribe`), `src/data/layerState.test.mjs` (codec), `src/sharelink.celestial.test.mjs` (panel token), and the live gate `scripts/qa-recent-imagery.mjs`, which also measures every control's rect across the transitions within 1 px (the area tools from the bottom of the day list's heading and state line, the controls under the list from the list's bottom, the rest from the panel's top); that measurement is the real layout-shift check. `QA_RECENT_IMAGERY_SLOW_RENDER=1` gives loaded software renderers a 4 s zoom deadline and an 8-sample stability tail; the default is 2 s and 12 samples.

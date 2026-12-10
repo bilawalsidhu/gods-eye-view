@@ -761,7 +761,8 @@ function fakeCanvas(size = 256) {
       },
     }),
     alphaAt: (x, y) => put?.data[(y * size + x) * 4 + 3] ?? 0,
-    painted: () => (put ? put.data.some((v, i) => i % 4 === 3 && v > 0) : false),
+    painted: () =>
+      put ? put.data.some((v, i) => i % 4 === 3 && v > 0) : false,
   };
 }
 
@@ -793,7 +794,10 @@ test('a hatch tile outside the box draws nothing', () => {
 
 test('clouds hatch above the slot’s picture with its split and go with it', () => {
   const { renderer, globe } = fixture();
-  renderer.showSlot('a', S30, BOX, { splitDirection: 'left', clouds: LEFT_CLOUD });
+  renderer.showSlot('a', S30, BOX, {
+    splitDirection: 'left',
+    clouds: LEFT_CLOUD,
+  });
   assert.equal(globe.layers.length, 2);
   const [picture, hatch] = globe.layers;
   assert.equal(picture.spec.kind, 'xyz');
@@ -805,8 +809,15 @@ test('clouds hatch above the slot’s picture with its split and go with it', ()
   renderer.setAlpha('a', 0.3);
   assert.equal(picture.alpha, 0.3);
   assert.equal(hatch.alpha, 1);
-  renderer.showSlot('a', S30, BOX, { splitDirection: 'right', clouds: LEFT_CLOUD });
-  assert.deepEqual(globe.layers, [picture, hatch], 'the same mask keeps its layer');
+  renderer.showSlot('a', S30, BOX, {
+    splitDirection: 'right',
+    clouds: LEFT_CLOUD,
+  });
+  assert.deepEqual(
+    globe.layers,
+    [picture, hatch],
+    'the same mask keeps its layer',
+  );
   assert.equal(hatch.split, 'right');
   renderer.showSlot('a', S30, BOX, { splitDirection: 'right', clouds: null });
   assert.equal(hatch.removed, true);
