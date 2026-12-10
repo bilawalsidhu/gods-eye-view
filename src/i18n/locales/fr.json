@@ -3253,7 +3253,6 @@
   "Only what this instance serves": "Seulement ce que propose cette instance",
   "Opacity": "Opacité",
   "OPACITY": "OPACITÉ",
-  "Opacity, details": "Opacité, détails",
   "Open": "Ouvrir",
   "Open {city} airport ({code})": "Ouvrir l’aéroport de {city} ({code})",
   "OPEN {labels}": "OUVRIR {labels}",
@@ -3725,7 +3724,6 @@
   "All runs": "Toutes les exécutions",
   "Run name": "Nom de l’exécution",
   "Rename this run": "Renommer cette exécution",
-  "Rename": "Renommer",
   "Next pass": "Prochain passage",
   "{place} · just drawn": "{place} · tout juste dessinée",
   "+ New area…": "+ Nouvelle zone…",
@@ -5174,5 +5172,11 @@
     "other": "Retirer {n} exécutions ?"
   },
   "{count} of {total} selected": "{count} sur {total} sélectionnées",
-  "Select {name}": "Sélectionner {name}"
+  "Select {name}": "Sélectionner {name}",
+  "Pictures": "Images",
+  "List": "Liste",
+  "Days": "Jours",
+  "Days · {n}": "Jours · {n}",
+  "Show days as": "Afficher les jours en",
+  "Compare": "Comparer"
 }

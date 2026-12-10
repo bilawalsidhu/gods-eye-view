@@ -15,5 +15,10 @@
   is gone. The Runs tab no longer repeats "Runs" over its list, and a run's
   small print (when it ran, its settings, notes that explain the answer and
   Steps) folds into "About this run" at its foot; a note that changes the
-  answer, such as old orbit data, stays on top in amber (Denis Groshev,
+  answer, such as old orbit data, stays on top in amber. An open run sits
+  straight on the panel, as Inspect's page does, with no frame around it:
+  "‹ All runs" and Live on one line, its name with a pencil to rename it.
+  Recent Imagery's run labels its sections (Satellites, Days, Compare, On
+  the map), shows each day's cloud figure with a bar, and can show the days
+  as pictures or as a list, remembered for next time (Denis Groshev,
   @ZloyS).

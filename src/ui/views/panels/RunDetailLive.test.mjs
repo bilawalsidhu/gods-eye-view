@@ -150,3 +150,15 @@ test('startOn runs at once on a listed place with Setup’s last settings', asyn
   assert.deepEqual(request.params, { detail: 'auto', pick: 1 });
   assert.equal(store.selectedRunId, run.runId, 'Context shows the run');
 });
+
+test("a run's head reads like Inspect: All runs and Live on one label line, then the title with Rename as an icon", async (t) => {
+  await mount(t);
+  const line = $('.run-detail__label-line');
+  assert.equal(Boolean(line?.querySelector('[data-run-action="back"]')), true);
+  assert.equal(Boolean(line?.querySelector('[data-run-live]')), true);
+  assert.equal(Boolean($('.run-detail__status [data-run-live]')), false);
+  const rename = $('.run-detail__head-row [data-run-action="rename"]');
+  assert.equal(rename.getAttribute('aria-label'), 'Rename this run');
+  assert.equal(Boolean(rename.querySelector('.ui-icon')), true);
+  assert.equal(rename.textContent.includes('Rename'), false, 'an icon, not a word');
+});

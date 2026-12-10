@@ -3356,7 +3356,6 @@
   "Only what this instance serves": "Только то, что доступно на этом экземпляре",
   "Opacity": "Непрозрачность",
   "OPACITY": "НЕПРОЗР.",
-  "Opacity, details": "Непрозрачность, подробности",
   "Open": "Открыть",
   "Open {city} airport ({code})": "Открыть аэропорт {city} ({code})",
   "OPEN {labels}": "ОТКРЫТЬ {labels}",
@@ -3829,7 +3828,6 @@
   "All runs": "Все запуски",
   "Run name": "Название запуска",
   "Rename this run": "Переименовать этот запуск",
-  "Rename": "Переименовать",
   "Next pass": "Следующий пролёт",
   "{place} · just drawn": "{place} · только что нарисована",
   "+ New area…": "+ Новая область…",
@@ -5288,5 +5286,11 @@
     "other": "Удалить {n} запуска?"
   },
   "{count} of {total} selected": "Выбрано {count} из {total}",
-  "Select {name}": "Выбрать {name}"
+  "Select {name}": "Выбрать {name}",
+  "Pictures": "Снимки",
+  "List": "Список",
+  "Days": "Дни",
+  "Days · {n}": "Дни · {n}",
+  "Show days as": "Показывать дни как",
+  "Compare": "Сравнение"
 }

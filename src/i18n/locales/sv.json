@@ -3150,7 +3150,6 @@
   "Only what this instance serves": "Bara det instansen tillhandahåller",
   "Opacity": "Opacitet",
   "OPACITY": "OPACITET",
-  "Opacity, details": "Opacitet, detaljer",
   "Open": "Öppna",
   "Open {city} airport ({code})": "Öppna flygplatsen i {city} ({code})",
   "OPEN {labels}": "ÖPPNA {labels}",
@@ -3621,7 +3620,6 @@
   "All runs": "Alla körningar",
   "Run name": "Körningens namn",
   "Rename this run": "Byt namn på den här körningen",
-  "Rename": "Byt namn",
   "Next pass": "Nästa passage",
   "{place} · just drawn": "{place} · nyss ritad",
   "+ New area…": "+ Nytt område…",
@@ -5060,5 +5058,11 @@
     "other": "Ta bort {n} körningar?"
   },
   "{count} of {total} selected": "{count} av {total} valda",
-  "Select {name}": "Välj {name}"
+  "Select {name}": "Välj {name}",
+  "Pictures": "Bilder",
+  "List": "Lista",
+  "Days": "Dagar",
+  "Days · {n}": "Dagar · {n}",
+  "Show days as": "Visa dagar som",
+  "Compare": "Jämför"
 }

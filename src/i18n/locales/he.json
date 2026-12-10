@@ -3253,7 +3253,6 @@
   "Only what this instance serves": "רק מה שהמופע הזה מספק",
   "Opacity": "אטימות",
   "OPACITY": "אטימות",
-  "Opacity, details": "אטימות, פרטים",
   "Open": "פתיחה",
   "Open {city} airport ({code})": "פתיחת שדה התעופה {city} ({code})",
   "OPEN {labels}": "פתח {labels}",
@@ -3725,7 +3724,6 @@
   "All runs": "כל ההרצות",
   "Run name": "שם ההרצה",
   "Rename this run": "שינוי שם ההרצה הזו",
-  "Rename": "שינוי שם",
   "Next pass": "המעבר הבא",
   "{place} · just drawn": "{place} · צוירה עכשיו",
   "+ New area…": "+ אזור חדש…",
@@ -5174,5 +5172,11 @@
     "other": "להסיר {n} הרצות?"
   },
   "{count} of {total} selected": "{count} מתוך {total} נבחרו",
-  "Select {name}": "בחירת {name}"
+  "Select {name}": "בחירת {name}",
+  "Pictures": "תמונות",
+  "List": "רשימה",
+  "Days": "ימים",
+  "Days · {n}": "ימים · {n}",
+  "Show days as": "תצוגת הימים",
+  "Compare": "השוואה"
 }

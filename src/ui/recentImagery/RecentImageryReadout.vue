@@ -1,6 +1,6 @@
 <script setup>
-import { computed } from 'vue';
-import { t } from '../../i18n/index.js';
+import { computed, ref } from 'vue';
+import { formatNumber, t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
 import CityFilterChips from '../views/panels/CityFilterChips.vue';
 import UiButton from '../kit/UiButton.vue';
@@ -23,6 +23,45 @@ const props = defineProps({
   // A satellite chip, by its name; '' is All.
   onSetSatellite: { type: Function, default: () => {} },
 });
+// Days as pictures or as a list, as a file browser's views; remembered.
+const DAY_VIEW_KEY = 'gev.recentImagery.dayView';
+function storedDayView() {
+  try {
+    return globalThis.localStorage?.getItem(DAY_VIEW_KEY) === 'list'
+      ? 'list'
+      : 'pictures';
+  } catch {
+    return 'pictures';
+  }
+}
+const dayView = ref(storedDayView());
+function setDayView(value) {
+  dayView.value = value;
+  try {
+    globalThis.localStorage?.setItem(DAY_VIEW_KEY, value);
+  } catch {
+    // Storage off: the choice lasts as long as the page.
+  }
+}
+const dayViewOptions = computed(() => [
+  {
+    value: 'pictures',
+    label: t('Pictures'),
+    icon: 'grid_view',
+    attrs: { 'data-view': 'pictures' },
+  },
+  {
+    value: 'list',
+    label: t('List'),
+    icon: 'view_list',
+    attrs: { 'data-view': 'list' },
+  },
+]);
+const daysLabel = computed(() =>
+  props.view.strip.state === 'ready'
+    ? t('Days · {n}', { n: formatNumber(props.view.strip.cards.length) })
+    : t('Days'),
+);
 const modeOptions = computed(() =>
   props.modes.map(([mode, label]) => ({
     value: mode,
@@ -38,6 +77,7 @@ const modeOptions = computed(() =>
     :aria-label="t('Recent imagery')"
     :hidden="view.hidden"
     :data-mode="view.mode"
+    :data-day-view="dayView"
     :data-days="view.days ?? undefined"
     :data-day-pick="view.dayPick"
     :data-day-pick-shown="view.dayPickShown || undefined"
@@ -93,7 +133,11 @@ const modeOptions = computed(() =>
       "
       :row-button="false"
       :page-size="6"
+      :hide-head="view.inRun"
       ><template #filter
+        ><p v-if="view.inRun && view.satellite" class="ri-label">{{
+          t('Satellites')
+        }}</p
         ><CityFilterChips
           v-if="view.satellite"
           class="ri-satellites ri-satellites--wrap"
@@ -101,7 +145,17 @@ const modeOptions = computed(() =>
           :cities="view.satellite.names"
           :model-value="view.satellite.chosen"
           :label="t('Satellite')"
-          @update:model-value="onSetSatellite" /></template
+          @update:model-value="onSetSatellite" /><div
+          v-if="view.inRun"
+          class="ri-days-head"
+          ><p class="ri-label">{{ daysLabel }}</p
+          ><UiSegmented
+            class="ri-day-view"
+            keyboard="arrows"
+            :label="t('Show days as')"
+            :options="dayViewOptions"
+            :model-value="dayView"
+            @update:model-value="setDayView" /></div></template
       ><template #row="{ item }"><RecentImageryCard :card="item" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty
@@ -130,6 +184,7 @@ const modeOptions = computed(() =>
       class="ri-block ri-selection"
       :aria-label="t('On the map')"
       :data-mode="view.mode"
+      ><p v-if="view.inRun" class="ri-label">{{ t('Compare') }}</p
       ><UiSegmented
         id="ri-mode"
         class="ri-mode"
@@ -158,6 +213,7 @@ const modeOptions = computed(() =>
           :label="slot.unpinLabel"
           :title="slot.unpinLabel" /></div></section
     ><div id="ri-controls" class="ri-block ri-controls"
+      ><p v-if="view.inRun" class="ri-label">{{ t('On the map') }}</p
       ><label class="ri-opacity-label" for="ri-opacity"
         ><span>{{ t('OPACITY') }}</span
         ><span class="ri-opacity-value">{{ view.alpha }}%</span></label

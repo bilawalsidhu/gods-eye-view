@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { readFileSync } from 'node:fs';
 import {
+  cloudPercent,
   cloudText,
   createRecentImageryPanel,
   startHereTitle,
@@ -1825,6 +1826,82 @@ test('without place controls the empty actions row is hidden and takes no room',
   assert.equal(run.byId('ri-actions').hasAttribute('hidden'), true);
 });
 
+test('each day shows its cloud figure and a bar that long', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([candidate('L30', '2026-09-20', 40)]);
+  await settle();
+  const [day] = f.cards();
+  const figure = day.find((node) =>
+    node.classList.contains('ri-card-cloudpct'),
+  );
+  assert.equal(figure.textContent.trim(), '40%');
+  const fill = day.find((node) =>
+    node.classList.contains('ri-card-cloudbar-fill'),
+  );
+  assert.equal(fill.style.width, '40%');
+});
+
+test('the days show as pictures or as a list, and the choice is remembered', async (t) => {
+  const KEY = 'gev.recentImagery.dayView';
+  localStorage.removeItem(KEY);
+  t.after(() => localStorage.removeItem(KEY));
+  const f = fixture(t, { placeControls: false });
+  await f.ready();
+  assert.equal(f.root.dataset.dayView, 'pictures');
+  const list = f.root.find((node) => node.dataset?.view === 'list');
+  list.click();
+  await settle();
+  assert.equal(f.root.dataset.dayView, 'list');
+  assert.equal(list.getAttribute('aria-checked'), 'true');
+  const again = fixture(t, { placeControls: false });
+  await again.ready();
+  assert.equal(
+    again.root.dataset.dayView,
+    'list',
+    'the next readout opens as a list',
+  );
+});
+
+test('in a run the readout names its sections and drops its own heading', async (t) => {
+  const labels = (f) =>
+    f.root
+      .findAll((node) => node.classList.contains('ri-label'))
+      .map((node) => node.textContent.trim());
+  const head = (f) =>
+    f.strip.find((node) => node.classList.contains('context-list-card__head'));
+  const days = [
+    { ...candidate('S30', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('L30', '2026-09-19'), satellites: ['L9'] },
+  ];
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast(days);
+  await settle();
+  assert.deepEqual(labels(run), [
+    'Satellites',
+    'Days · 2',
+    'Compare',
+    'On the map',
+  ]);
+  assert.equal(
+    head(run).classList.contains('context-list-card__head--hidden'),
+    true,
+  );
+  const own = fixture(t);
+  own.layer.enable();
+  own.layer.setBox(BOX);
+  own.catalog.resolveLast(days);
+  await settle();
+  assert.deepEqual(labels(own), [], 'its own place keeps its heading');
+  assert.equal(
+    head(own).classList.contains('context-list-card__head--hidden'),
+    false,
+  );
+});
+
 test('the satellite chips wrap onto more lines, with no expand toggle', async (t) => {
   const f = fixture(t);
   f.layer.enable();
@@ -1901,6 +1978,22 @@ test('a measured 10 m card reads cloud here; unmeasured, the tile figure as the 
   assert.equal(
     cloudText({ ...s2, cloud: { min: 12, max: 40 } }),
     '12–40% tile cloud',
+  );
+});
+
+test('a card’s cloud bar uses the figure its text names, the higher end of a range', () => {
+  const s2 = candidate('S2', '2026-12-05', 12);
+  assert.equal(
+    cloudPercent({ ...s2, siteCloud: { cloudPct: 31.4, snowPct: 0 } }),
+    31,
+  );
+  assert.equal(cloudPercent(s2), 12);
+  assert.equal(cloudPercent({ ...s2, cloud: { min: 12, max: 40 } }), 40);
+  assert.equal(cloudPercent({ ...s2, cloud: null }), null, 'unknown: no bar');
+  assert.equal(
+    cloudPercent({ ...s2, thumbnail: { status: 'empty' } }),
+    null,
+    'no imagery: no bar',
   );
 });
 

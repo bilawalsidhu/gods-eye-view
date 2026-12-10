@@ -174,6 +174,22 @@ export function cloudText(candidate) {
     : t('{min}–{max}% cloud', { min, max });
 }
 
+/**
+ * The cloud figure a card's bar draws, 0–100: the one its text names, the
+ * higher end of a range; null when the day has no imagery or no figure.
+ * Exported for tests.
+ * @param {object} candidate
+ * @returns {number | null}
+ */
+export function cloudPercent(candidate) {
+  if (candidate.thumbnail?.status === 'empty') return null;
+  const here = siteCloudPct(candidate);
+  const value = here ?? candidate.cloud?.max ?? null;
+  return Number.isFinite(value)
+    ? Math.min(100, Math.max(0, Math.round(value)))
+    : null;
+}
+
 /** The tab's count: the days found in the box, none before a search ends. */
 function dayCount(snapshot) {
   return snapshot.box && !snapshot.searching
@@ -460,6 +476,7 @@ export function createRecentImageryPanel({
       date: day,
       sensor: sensorLine(candidate),
       cloud: cloudText(candidate),
+      cloudPct: cloudPercent(candidate),
       chips,
       ariaLabel: [
         day,
@@ -761,6 +778,8 @@ export function createRecentImageryPanel({
       : snapshot.preview.key;
     return {
       hidden: !snapshot.enabled,
+      // In a run (Context ▸ Runs) the readout labels its sections itself.
+      inRun: !placeControls,
       mode: snapshot.mode,
       days: dayCount(snapshot),
       dayPick: dayPickNumber,

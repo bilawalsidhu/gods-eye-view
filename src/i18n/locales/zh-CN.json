@@ -3047,7 +3047,6 @@
   "Only what this instance serves": "仅显示此实例提供的内容",
   "Opacity": "不透明度",
   "OPACITY": "不透明度",
-  "Opacity, details": "不透明度、详情",
   "Open": "打开",
   "Open {city} airport ({code})": "打开{city}机场（{code}）",
   "OPEN {labels}": "打开 {labels}",
@@ -3517,7 +3516,6 @@
   "All runs": "所有运行",
   "Run name": "运行名称",
   "Rename this run": "重命名此运行",
-  "Rename": "重命名",
   "Next pass": "下一次过境",
   "{place} · just drawn": "{place} · 刚绘制",
   "+ New area…": "+ 新区域…",
@@ -4946,5 +4944,11 @@
     "other": "移除 {n} 次运行？"
   },
   "{count} of {total} selected": "已选择 {count}/{total}",
-  "Select {name}": "选择 {name}"
+  "Select {name}": "选择 {name}",
+  "Pictures": "图片",
+  "List": "列表",
+  "Days": "日期",
+  "Days · {n}": "日期 · {n}",
+  "Show days as": "日期显示方式",
+  "Compare": "对比"
 }

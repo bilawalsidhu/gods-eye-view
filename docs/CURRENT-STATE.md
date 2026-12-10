@@ -970,8 +970,10 @@ Rename) over one line: a passes run's next pass counting down, a refused
 run's reason, else when it ran. A row opens the run and frames the camera as
 its workflow says (`frame`: the area for Recent Imagery, the district at its
 radius for Live cameras, the orbit for the passes workflows). One run's
-detail has "‹ All runs", its name with Rename (Enter keeps, Esc drops), its
-state, the notes that change the answer (`tone: 'warning'`, in amber: old
+detail sits straight on the panel as Inspect's page does (the list card
+drops its frame while it shows, `context-list-card--detail`): a label line
+with "‹ All runs" and, while it holds the map, Live; its name with Rename's
+pencil (Enter keeps, Esc drops); its state, the notes that change the answer (`tone: 'warning'`, in amber: old
 orbit data, no pass above the limit, no cameras here), Run again on a row of
 its own (Cancel while it runs), and Edit, Hide or Show (on map) and Remove
 below it; then a passes run's next pass in a card and what it found (Fly to
@@ -10548,8 +10550,12 @@ at the view center as unknown.
   The box actions and notice lead into a paginated `ContextListCard` of
   passes, newest first. Each pass shows its thumbnail, date, sensor, cloud
   cover and assignment controls. Arrow keys move among passes, Enter previews
-  one, and S, A and B assign it. Opacity and acquisition details are behind
-  **Opacity, details**. Share decoding ignores the retired panel token `i`.
+  one, and S, A and B assign it. In a run (Context ▸ Runs) the readout has no
+  frame or heading of its own: labels name its sections (Satellites, Days ·
+  n, Compare, On the map), each day shows its cloud figure and a bar that
+  long, and two icons by Days show the days as pictures or as a list
+  (`gev.recentImagery.dayView` in localStorage). Opacity stays in view; the
+  hint and acquisition details fold under **Details** at its foot. Share decoding ignores the retired panel token `i`.
 - **Share links.** Recent Imagery (token `1`) carries box edges in degrees × 100000, pins `a` and `b` (for example `S20260918` for HLS or `E20260918` for a 10 m day), mode `m` and share-only split percent `p`. The share-only `d` token holds a picked DETAIL tier (10, 30 or 250) or, for a voice choice that matches no tier, the exact sources (`h` HLS, `v` VIIRS, `ev` Sentinel-2 and VIIRS, `hv` HLS and VIIRS, `n` none). Without a pick, DETAIL is 30 m (Sentinel-2 and HLS days), and for a box up to 200 km across START HERE prefers the newest clear 10 m day. Older links with `v` enabled select 250 m. A pin older than the 30-day window searches its own UTC day once the 30-day answer is final: found, it is listed and keeps focus; answered without it, the pin is dropped; a failed search keeps the pin.
 - Regression surface: the colocated `*.test.mjs` beside each module (shared doubles in `src/layers/recentImagery/testDoubles.mjs`; `src/ui/recentImagery.test.mjs` covers the readout DOM, the box controls, keyboard preview and pinning, and details scrolling), `src/ui/layerPanel.test.mjs` (mount), `src/maps/controller.test.mjs` (`subscribe`), `src/data/layerState.test.mjs` (codec), `src/sharelink.celestial.test.mjs` (panel token), and the live gate `scripts/qa-recent-imagery.mjs`, which also measures every control's rect across the transitions within 1 px (the area tools from the bottom of the day list's heading and state line, the controls under the list from the list's bottom, the rest from the panel's top); that measurement is the real layout-shift check. `QA_RECENT_IMAGERY_SLOW_RENDER=1` gives loaded software renderers a 4 s zoom deadline and an 8-sample stability tail; the default is 2 s and 12 samples.
 

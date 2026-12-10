@@ -1,8 +1,8 @@
 <script setup>
 // Recent Imagery's run in Context ▸ Runs: the layer's readout, which
 // ContextView moves here while this shows (src/ui/imageryHost.js). Passes
-// lead, then the compare modes; opacity, the hint and details fold under one
-// button. Shown only while the run holds the map or is starting: the readout
+// lead, then the compare modes and opacity; the hint and details fold under
+// one button at the foot. Shown only while the run holds the map or is starting: the readout
 // is the layer's, so a run that let go of the map has nothing of its own.
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { t } from '../../../i18n/index.js';
@@ -43,12 +43,12 @@ onBeforeUnmount(() => {
     :class="{ 'is-open': more }"
     :aria-label="t('Recent imagery')"
   >
+    <div ref="host" class="view-context__imagery-host"></div>
     <UiButton
       class="view-context__imagery-more context-fold-button"
       :aria-expanded="String(more)"
       @click="more = !more"
-      >{{ t('Opacity, details') }}<UiIcon name="chevron_right" :size="null"
+      >{{ t('Details') }}<UiIcon name="chevron_right" :size="null"
     /></UiButton>
-    <div ref="host" class="view-context__imagery-host"></div>
   </section>
 </template>

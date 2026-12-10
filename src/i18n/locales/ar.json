@@ -3562,7 +3562,6 @@
   "Only what this instance serves": "فقط ما يقدّمه هذا المثيل",
   "Opacity": "العتامة",
   "OPACITY": "العتامة",
-  "Opacity, details": "العتامة، التفاصيل",
   "Open": "فتح",
   "Open {city} airport ({code})": "فتح مطار {city} ({code})",
   "OPEN {labels}": "فتح {labels}",
@@ -4037,7 +4036,6 @@
   "All runs": "كل التشغيلات",
   "Run name": "اسم التشغيل",
   "Rename this run": "إعادة تسمية هذا التشغيل",
-  "Rename": "إعادة تسمية",
   "Next pass": "المرور التالي",
   "{place} · just drawn": "{place} · رُسمت للتو",
   "+ New area…": "+ منطقة جديدة…",
@@ -5516,5 +5514,11 @@
     "other": "إزالة {n} تشغيل؟"
   },
   "{count} of {total} selected": "تم تحديد {count} من {total}",
-  "Select {name}": "تحديد {name}"
+  "Select {name}": "تحديد {name}",
+  "Pictures": "صور",
+  "List": "قائمة",
+  "Days": "الأيام",
+  "Days · {n}": "الأيام · {n}",
+  "Show days as": "عرض الأيام بشكل",
+  "Compare": "مقارنة"
 }

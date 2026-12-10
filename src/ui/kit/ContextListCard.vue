@@ -490,6 +490,7 @@ onBeforeUnmount(() => {
   <section
     ref="root"
     class="view-context__block nearby-lists context-list-card"
+    :class="{ 'context-list-card--detail': detailShown }"
     :data-list-card="id"
     :aria-labelledby="headId"
   >

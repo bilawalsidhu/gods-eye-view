@@ -1656,16 +1656,10 @@
 .run-detail .run-detail__again .ui-button--action {
   font-weight: 600;
 }
-.run-detail .run-detail__rename-button.ui-button--action {
-  flex: none;
-  min-height: 24px;
-  padding: 0 0.5rem;
-  color: var(--gev-tool-text);
-  font-family: var(--font-mono);
-  font-size: var(--gev-tool-font-size);
-  letter-spacing: var(--gev-tool-tracking);
-  text-transform: uppercase;
-  border-radius: var(--gev-tool-radius);
+.run-detail .run-detail__rename-button {
+  display: grid;
+  place-items: center;
+  padding: 0;
 }
 
 .run-detail__status {
@@ -1698,6 +1692,18 @@
   gap: 0.3rem;
 }
 
+/* "‹ All runs" and a live run's Live tag on one line, as Inspect's label
+   line over its title. */
+.run-detail__label-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.run-detail__label-line .run-detail__live {
+  margin-inline-end: 0;
+}
+
 /* "‹ All runs": back to the list, in words, as Context's section labels. */
 .run-detail__back {
   align-self: flex-start;
@@ -1716,7 +1722,8 @@
   color: var(--accent);
 }
 
-/* The run's name with Rename beside it; renaming, a field in its place. */
+/* The run's name with Rename's pencil beside it; renaming, a field in its
+   place. */
 .run-detail__head-row {
   display: flex;
   align-items: flex-start;
@@ -2070,6 +2077,13 @@ body.mobile-shell .workflow-runs__tick {
   margin: 0;
   font-weight: inherit;
 }
+/* An open run is a page, as Inspect's: no list card around it. */
+.workflow-runs.context-list-card--detail {
+  padding-inline: 0;
+  background: none;
+  border: 0;
+}
+
 /* A card that is its tab's whole content: the tab names it, so its head is
    for screen readers only. */
 .context-list-card .context-list-card__head--hidden {
@@ -5730,8 +5744,9 @@ button.airport-link:focus-visible {
   font-size: 0.52rem;
 }
 
-/* Recent Imagery in Inspect: the area tools and its passes lead, then the
-   compare modes; opacity, the hint and details fold under one button. */
+/* Recent Imagery's run, straight on the panel as Inspect's sections: the
+   satellites and days lead, then the compare modes and opacity; the hint and
+   details fold under one button at the foot. */
 /* ContextView's host for the readout: the body stays a grid item of the section. */
 .view-context__imagery-host {
   display: contents;
@@ -5745,10 +5760,7 @@ button.airport-link:focus-visible {
   min-width: 0;
   gap: 0.45rem;
   margin-bottom: 0.6rem;
-  padding: 0.55rem;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(54, 220, 255, 0.22);
-  border-radius: 10px;
+  padding: 0;
 }
 
 .view-context__imagery #ri-notice:empty,
@@ -5761,10 +5773,10 @@ button.airport-link:focus-visible {
   max-height: none;
 }
 
-.view-context__imagery .recent-imagery-readout {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
+/* The readout's blocks join the run's column, so the fold's button can sit
+   between opacity and what it folds. */
+.view-context__imagery .recent-imagery-readout:not([hidden]) {
+  display: contents;
 }
 
 .view-context__imagery :is(#ri-notice, #ri-actions) {
@@ -5781,9 +5793,7 @@ button.airport-link:focus-visible {
   order: 1;
 }
 
-.view-context__imagery
-  .ri-strip
-  > :is(.context-list-card__head, .context-list-card__state) {
+.view-context__imagery .ri-strip > .context-list-card__head {
   order: -2;
 }
 
@@ -5791,16 +5801,29 @@ button.airport-link:focus-visible {
   order: 2;
 }
 
-.view-context__imagery
-  .recent-imagery-readout
-  > :is(#ri-hint, #ri-controls, #ri-details) {
+.view-context__imagery #ri-controls {
   order: 3;
+}
+
+.view-context__imagery > .view-context__imagery-more {
+  order: 4;
+}
+
+.view-context__imagery .recent-imagery-readout > :is(#ri-hint, #ri-details) {
+  order: 5;
 }
 
 .view-context__imagery:not(.is-open)
   .recent-imagery-readout
-  > :is(#ri-hint, #ri-controls, #ri-details) {
+  > :is(#ri-hint, #ri-details) {
   display: none;
+}
+
+/* Compare's modes under its label, with no box of their own. */
+.view-context__imagery #ri-selection {
+  grid-template-rows: auto 26px 20px 20px;
+  padding: 0;
+  border: 0;
 }
 
 .view-context__imagery-more {
@@ -5826,8 +5849,12 @@ button.airport-link:focus-visible {
   width: 100%;
 }
 
+.view-context__imagery #ri-controls > .ri-label {
+  grid-column: 1 / -1;
+}
+
 .view-context__imagery #ri-controls > :is(.ri-swap, .ri-exports) {
-  grid-row: 2;
+  grid-row: 3;
 }
 
 .view-context__imagery #ri-controls .ri-swap {
@@ -5909,14 +5936,100 @@ button.airport-link:focus-visible {
 }
 
 .view-context__imagery .ri-strip .ri-card-open {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: 62px auto auto auto;
+  grid-template-areas:
+    'thumb thumb'
+    'date cloud'
+    'sensor sensor'
+    'bar bar';
 }
 
 .view-context__imagery .ri-strip .ri-card-open .ri-thumb {
-  grid-row: 1;
+  grid-area: thumb;
   width: 100%;
   height: 62px;
+}
+
+.view-context__imagery .ri-strip .ri-card-date {
+  grid-area: date;
+}
+
+.view-context__imagery .ri-strip .ri-card-sensor {
+  grid-area: sensor;
+}
+
+/* The cloud figure and its bar stand for the cloud line. */
+.view-context__imagery .ri-strip .ri-card-cloud {
+  display: none;
+}
+
+.view-context__imagery .ri-strip .ri-card-cloudpct {
+  display: block;
+  grid-area: cloud;
+}
+
+.view-context__imagery .ri-strip .ri-card-cloudbar {
+  display: block;
+  grid-area: bar;
+  align-self: end;
+  margin-top: 2px;
+}
+
+/* The list view: one day a row, its picture small, the words first, the
+   cloud figure and bar at the end, so clear and cloudy days scan down one
+   column. */
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .nearby-lists__layer
+  ul {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-open {
+  grid-template-columns: 34px minmax(0, 1fr) 74px;
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    'thumb date cloud'
+    'thumb sensor bar';
+  column-gap: 8px;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-open
+  .ri-thumb {
+  width: 34px;
+  height: 34px;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-cloudpct {
+  justify-self: end;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-cloudbar {
+  align-self: start;
+  margin-top: 0;
+}
+
+/* A list row's picture is too small for its flags' words. */
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  :is(.ri-card-flag, .ri-card-start) {
+  display: none;
 }
 
 .view-context__imagery .ri-strip .ri-card-flag {

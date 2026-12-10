@@ -140,16 +140,19 @@ const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(p
 
 <template>
   <div class="run-detail" :data-run="run.runId" :data-status="run.status">
-    <UiButton class="run-detail__back" data-run-action="back" data-list-back @click="emit('close')"><span aria-hidden="true">‹</span> {{ t('All runs') }}</UiButton>
+    <div class="run-detail__label-line">
+      <UiButton class="run-detail__back" data-run-action="back" data-list-back @click="emit('close')"><span aria-hidden="true">‹</span> {{ t('All runs') }}</UiButton>
+      <span v-if="run.liveOn" class="run-detail__live" data-run-live>{{ t('Live') }}</span>
+    </div>
     <div v-if="renaming" class="run-detail__rename">
       <input ref="field" v-model="draft" type="text" spellcheck="false" :aria-label="t('Run name')" @keydown="onRenameKey" @blur="renaming = false" />
     </div>
     <div v-else class="run-detail__head-row">
       <h4 class="run-detail__title">{{ name }}</h4>
-      <UiButton variant="action" size="compact" class="run-detail__rename-button" data-run-action="rename" :title="t('Rename this run')" @click="startRename">{{ t('Rename') }}</UiButton>
+      <UiButton variant="icon" class="run-detail__rename-button" data-run-action="rename" :label="t('Rename this run')" @click="startRename"><UiIcon name="edit" :size="14" /></UiButton>
     </div>
     <p class="run-detail__status" role="status" aria-live="polite" :data-status="run.status">
-      <span v-if="run.liveOn" class="run-detail__live" data-run-live>{{ t('Live') }}</span>{{ status }}
+      {{ status }}
     </p>
     <ul v-if="warnings.length" class="run-detail__warnings" data-run-warnings :aria-label="t('Notes')">
       <li v-for="(note, index) in warnings" :key="index"><UiIcon name="warning" :size="14" /><span class="run-detail__note">{{ runText(note) }}</span></li>

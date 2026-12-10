@@ -3356,7 +3356,6 @@
   "Only what this instance serves": "Лише те, що надає цей екземпляр",
   "Opacity": "Непрозорість",
   "OPACITY": "НЕПРОЗОР.",
-  "Opacity, details": "Непрозорість, подробиці",
   "Open": "Відкрити",
   "Open {city} airport ({code})": "Відкрити аеропорт {city} ({code})",
   "OPEN {labels}": "ВІДКРИТИ {labels}",
@@ -3829,7 +3828,6 @@
   "All runs": "Усі запуски",
   "Run name": "Назва запуску",
   "Rename this run": "Перейменувати цей запуск",
-  "Rename": "Перейменувати",
   "Next pass": "Наступний проліт",
   "{place} · just drawn": "{place} · щойно намальована",
   "+ New area…": "+ Нова область…",
@@ -5288,5 +5286,11 @@
     "other": "Видалити {n} запуску?"
   },
   "{count} of {total} selected": "Вибрано {count} з {total}",
-  "Select {name}": "Вибрати {name}"
+  "Select {name}": "Вибрати {name}",
+  "Pictures": "Знімки",
+  "List": "Список",
+  "Days": "Дні",
+  "Days · {n}": "Дні · {n}",
+  "Show days as": "Показувати дні як",
+  "Compare": "Порівняння"
 }

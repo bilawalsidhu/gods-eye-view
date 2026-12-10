@@ -3150,7 +3150,6 @@
   "Only what this instance serves": "Nur was diese Instanz bereitstellt",
   "Opacity": "Deckkraft",
   "OPACITY": "DECKKRAFT",
-  "Opacity, details": "Deckkraft, Details",
   "Open": "Öffnen",
   "Open {city} airport ({code})": "Flughafen {city} ({code}) öffnen",
   "OPEN {labels}": "{labels} ÖFFNEN",
@@ -3621,7 +3620,6 @@
   "All runs": "Alle Läufe",
   "Run name": "Name des Laufs",
   "Rename this run": "Diesen Lauf umbenennen",
-  "Rename": "Umbenennen",
   "Next pass": "Nächster Überflug",
   "{place} · just drawn": "{place} · gerade gezeichnet",
   "+ New area…": "+ Neues Gebiet…",
@@ -5060,5 +5058,11 @@
     "other": "{n} Läufe entfernen?"
   },
   "{count} of {total} selected": "{count} von {total} ausgewählt",
-  "Select {name}": "{name} auswählen"
+  "Select {name}": "{name} auswählen",
+  "Pictures": "Bilder",
+  "List": "Liste",
+  "Days": "Tage",
+  "Days · {n}": "Tage · {n}",
+  "Show days as": "Tage anzeigen als",
+  "Compare": "Vergleich"
 }

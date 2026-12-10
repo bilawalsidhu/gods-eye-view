@@ -3047,7 +3047,6 @@
   "Only what this instance serves": "このインスタンスが提供するもののみ",
   "Opacity": "不透明度",
   "OPACITY": "不透明度",
-  "Opacity, details": "不透明度・詳細",
   "Open": "開く",
   "Open {city} airport ({code})": "{city}空港（{code}）を開く",
   "OPEN {labels}": "{labels}を開く",
@@ -3517,7 +3516,6 @@
   "All runs": "すべての実行",
   "Run name": "実行の名前",
   "Rename this run": "この実行の名前を変更",
-  "Rename": "名前を変更",
   "Next pass": "次の通過",
   "{place} · just drawn": "{place} · 描いたばかり",
   "+ New area…": "+ 新しいエリア…",
@@ -4946,5 +4944,11 @@
     "other": "実行{n}件を削除しますか？"
   },
   "{count} of {total} selected": "{total}件中{count}件を選択",
-  "Select {name}": "{name}を選択"
+  "Select {name}": "{name}を選択",
+  "Pictures": "画像",
+  "List": "リスト",
+  "Days": "日付",
+  "Days · {n}": "日付 · {n}",
+  "Show days as": "日付の表示形式",
+  "Compare": "比較"
 }
