@@ -99,7 +99,13 @@ export function applicationViewerOptions(
     creditViewport: creditContainer,
     // Cesium's 1 is no multisampling.
     msaaSamples: msaa || 1,
-    contextOptions: { webgl: { preserveDrawingBuffer: true } },
+    // The globe is 3D-only; skips 2D/Columbus polyline & geometry duplication.
+    scene3DOnly: true,
+    // Cesium renders into its own MSAA FBO (`msaaSamples`) and blits to the
+    // default canvas backbuffer, so canvas-level antialias is redundant.
+    contextOptions: {
+      webgl: { preserveDrawingBuffer: true, antialias: false },
+    },
     showRenderLoopErrors,
   };
 }
