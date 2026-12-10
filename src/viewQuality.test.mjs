@@ -90,6 +90,85 @@ test('Auto resolves from the boot probe, including mobile, low-end Macs, and des
   }
 });
 
+test('Auto picks Balanced on a desktop screen where High would draw more than 4 megapixels', () => {
+  for (const [browser, resolved, pixelRatio] of [
+    // 1440 x 900 at density 2: High would draw 5.18 Mpx.
+    [{ ...desktop, devicePixelRatio: 2, screen: [1440, 900] }, 'balanced', 1.5],
+    // Density 3 is measured at High's cap of 2: 3.2 Mpx, not 7.2.
+    [{ ...desktop, screen: [1000, 800] }, 'high', 2],
+    [
+      { ...desktop, devicePixelRatio: 2, screen: [1920, 1080] },
+      'balanced',
+      1.5,
+    ],
+    [{ ...desktop, devicePixelRatio: 1, screen: [1920, 1080] }, 'high', 1],
+    [{ ...desktop, devicePixelRatio: 1, screen: [2560, 1440] }, 'high', 1],
+    // Exactly 4 Mpx keeps High.
+    [{ ...desktop, devicePixelRatio: 1, screen: [2000, 2000] }, 'high', 1],
+    // An unknown screen keeps High.
+    [{ ...desktop, devicePixelRatio: 2, screen: [0, 0] }, 'high', 2],
+    // The limit only lowers High: a Low machine stays Low on a large screen.
+    [
+      { ...desktop, deviceMemory: 4, devicePixelRatio: 2, screen: [1440, 900] },
+      'low',
+      1,
+    ],
+    // Chromium page zoom scales the density but not screen.*; the window's
+    // inner/outer width undoes it. 2560 x 1440 at 110 %: 3.69 Mpx; 1920 x
+    // 1080 at 150 %: 2.07 Mpx; 1440 x 900 Retina at 80 %: 5.18 Mpx.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.1,
+        screen: [2560, 1440],
+        window: { innerWidth: 2327, outerWidth: 2560 },
+      },
+      'high',
+      1.1,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.5,
+        screen: [1920, 1080],
+        window: { innerWidth: 1280, outerWidth: 1920 },
+      },
+      'high',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.6,
+        screen: [1440, 900],
+        window: { innerWidth: 1800, outerWidth: 1440 },
+      },
+      'balanced',
+      1.5,
+    ],
+    // A smaller window at 100 % is still measured full-screen.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 2,
+        screen: [1440, 900],
+        window: { innerWidth: 1200, outerWidth: 1200 },
+      },
+      'balanced',
+      1.5,
+    ],
+  ]) {
+    const [width, height] = browser.screen;
+    const { store, applied } = fixture({
+      ...browser,
+      screen: { width, height },
+    });
+    const label = `${width} x ${height} at ${browser.devicePixelRatio}`;
+    assert.equal(store.quality.resolved, resolved, label);
+    assert.deepEqual(applied, [{ ...patches[resolved], pixelRatio }], label);
+  }
+});
+
 test('manual presets and Auto survive reload, with Auto resolved anew on that boot', () => {
   const storage = memoryStorage();
   const { store, view, applied, probes } = fixture(desktop, storage);

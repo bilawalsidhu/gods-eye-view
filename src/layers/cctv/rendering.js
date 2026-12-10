@@ -1706,9 +1706,9 @@ export function createRendering({
 
   /**
    * Keep the active camera's 4 frustum corner rays and translucent viewshed
-   * volume occluded whenever they lie behind the active monitor plane from the
-   * current viewer eye. Early-returns on unchanged eye/frame with zero writes
-   * or allocations.
+   * volume occluded whenever they project across the active monitor video quad
+   * from the current viewer eye (front or rear hemisphere). Early-returns on
+   * unchanged eye/frame with zero writes or allocations.
    * @param {Object|null} record - Active camera record.
    * @param {{force?: boolean}} [options]
    * @returns {boolean} True when occlusion state or visibility changed.
@@ -1818,6 +1818,8 @@ export function createRendering({
         layerState._enabled &&
         isActive &&
         !parts.model.isBrowserOverlayCamera(record.camera) &&
+        (parts.model.isExplicitActiveCamera(record.camera.id) ||
+          parts.model.isPrefetchAltitudeAllowed()) &&
         (layerState._showProjection ||
           parts.model.isVideoFeedCamera(record.camera))
       ) {
@@ -1871,9 +1873,10 @@ export function createRendering({
         // The frustum wireframe is part of the projection representation —
         // force it on for the active camera and let it read through geometry
         // via depthFailMaterial (polylines have no disableDepthTestDistance).
-        // Corner rays that pass behind the active monitor plane from the
-        // current viewpoint stay hidden so translucent/depth-fail lines never
-        // cut across the video quad; the cap border frame always remains shown.
+        // Corner rays that project across the active monitor video quad from
+        // the current viewpoint (front or rear) stay hidden so wireframe or
+        // depth-fail lines never cut across the video feed; the cap border
+        // frame always remains shown.
         const bit = planeShowing ? rayOcclusionBit(entity) : 0;
         entity.show = baseShow && (bit === 0 || (occlusionMask & bit) === 0);
         if (!entity.role) continue;

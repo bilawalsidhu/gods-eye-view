@@ -1,4 +1,5 @@
 import { bytesKey } from '../../data/bytesKey.js';
+import { allowsCctvFramePrefetch } from '../../data/cctvCards.js';
 import { findCamera } from '../../render/rendererOf.js';
 import {
   FRAME_SIGNATURE_W,
@@ -275,6 +276,25 @@ export function createFrames({ state: layerState, services, parts, source }) {
   }
 
   /**
+   * Whether a projection image fetch is allowed at the current camera altitude.
+   * Above the regional/metro card-visibility ceiling, background/provisional
+   * projection prefetches are skipped so orbital and continental views perform
+   * zero unrequested frame fetches; an explicitly user-selected camera still
+   * loads its frame even if the user zooms out.
+   * @param {Object} record - Camera record.
+   * @returns {boolean}
+   */
+  function projectionPrefetchAllowed(record) {
+    const eyeHeight = findCamera(layerState._viewer)?.pose?.()?.height;
+    if (allowsCctvFramePrefetch(eyeHeight)) return true;
+    return (
+      Boolean(record?.camera?.id) &&
+      record.camera.id === layerState._activeCameraId &&
+      !layerState._openingCameraProvisional
+    );
+  }
+
+  /**
    * Triggers a new frame fetch for an image-mode projection if the refresh
    * interval has elapsed. Active cameras refresh more frequently than idle ones.
    * @param {Object} record - Camera record.
@@ -287,6 +307,9 @@ export function createFrames({ state: layerState, services, parts, source }) {
     // Hidden-state gate: no new frame fetch/decode for a canvas nobody can see.
     // The refresh interval re-fills naturally on return.
     if (typeof document !== 'undefined' && document.hidden && !force) return;
+    // Altitude gate: skip before stamping lastImageRefreshAt so descending
+    // below the ceiling resumes fetching on the very next tick.
+    if (!projectionPrefetchAllowed(record)) return;
     // Do not replace an in-flight URL on the 10-second refresh boundary. Slow
     // providers otherwise leave cancelled server requests behind and the plane
     // can remain permanently pending. The proxy bounds each attempt; load/error
