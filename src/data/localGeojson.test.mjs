@@ -614,13 +614,30 @@ test('badge mode decouples globe-dot breadth above 1,500 km and staggers collidi
     env.cleanup();
   });
 
-  // Orbit (2,500 km > 1,500 km): all 4 features glow in globeDots while pins/stems hide.
+  // Orbit (2,500 km > 1,500 km): all 4 features glow in globeDots as shared
+  // luminous radial-glow billboard sprites while pins/stems hide.
   env.fake.setEye(-122.391, 37.79, 2_500_000);
   env.moveEnd.raise();
   env.preRender.raise();
   const globeDots = env.fake.set('globe-dots');
+  assert.equal(globeDots.kind, 'icons');
   assert.equal(globeDots.show, true);
   assert.equal(globeDots.items.size, 4);
+  const globeItems = [...globeDots.items.values()];
+  assert.ok(
+    globeItems[0].image?.svg?.includes('<radialGradient'),
+    'globe-dots render soft radial-glow SVG sprites',
+  );
+  assert.ok(
+    globeItems[0].image.svg.includes('#ffc857'),
+    'globe-dots carry the layer accent hex',
+  );
+  assert.ok(
+    globeItems.every((item) => item.image === globeItems[0].image),
+    'all globe-dots share a single cached sprite reference',
+  );
+  assert.ok(globeItems[0].scaleByDistance, 'globe-dots use smooth GPU scaleByDistance');
+  assert.equal(globeItems[0].rotationMode, undefined);
   assert.equal(env.fake.set('pins').show, false);
   assert.equal(env.fake.set('stems').show, false);
 
