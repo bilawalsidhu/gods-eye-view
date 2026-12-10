@@ -359,12 +359,18 @@ export function createLifecycle({
       // upstream loses the race and the batch applies post-hoc via
       // applyLateGroundPriors instead of hanging init.
       const priorsPromise = parts.ground.resolveGroundPriors(catalog);
+      let priorWaitTimer = 0;
       const priors = await Promise.race([
         priorsPromise,
-        new Promise((resolve) =>
-          setTimeout(() => resolve(null), GROUND_PRIOR_INIT_WAIT_MS),
-        ),
-      ]);
+        new Promise((resolve) => {
+          priorWaitTimer = setTimeout(
+            () => resolve(null),
+            GROUND_PRIOR_INIT_WAIT_MS,
+          );
+        }),
+      ]).finally(() => {
+        clearTimeout(priorWaitTimer);
+      });
       sourceAbort.signal.throwIfAborted();
 
       for (let i = 0; i < catalog.length; i++) {

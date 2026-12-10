@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLifecycle } from './lifecycle.js';
+import { GROUND_PRIOR_INIT_WAIT_MS } from './policy.js';
 import { createControls } from './controls.js';
 import { createSelection } from './selection.js';
 import { ownsCctvPick } from './pickIds.js';
@@ -2100,4 +2101,144 @@ test('setAutoManaged(false) above the prefetch ceiling seeds provisional camera 
   assert.equal(state._openingCameraProvisional, true);
   assert.deepEqual(projectionCalls, []);
   assert.deepEqual(frameCalls, []);
+});
+
+test('cold ground-prior init timeout trims wait to 2 s and applies late ground priors when they arrive', async (t) => {
+  assert.equal(GROUND_PRIOR_INIT_WAIT_MS, 2000);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const noop = () => {};
+  const { viewer } = viewerWithCamera();
+  viewer.scene = { canvas: {}, pick: () => null };
+  const fake = fakeInput(viewer);
+  t.after(() => fake.destroy());
+  let resolvePriors;
+  const priorsPromise = new Promise((resolve) => {
+    resolvePriors = resolve;
+  });
+  const lateApplied = [];
+  const state = {
+    _enabled: false,
+    _records: [],
+    _recordById: new Map(),
+    _listeners: new Set(),
+  };
+  const lifecycle = createLifecycle({
+    state,
+    services: {
+      sprites: {},
+      activation: { activateCctvCameraFromWorldClick: noop },
+      picking: {
+        resolvePickId: () => null,
+        registerPickOwner: noop,
+        unregisterPickOwner: noop,
+        clickCard: () => null,
+        registerClickClaim: noop,
+        unregisterClickClaim: noop,
+      },
+      focus: { onFocusTargetAppear: () => noop },
+      render: { releaseContinuousRender: noop },
+    },
+    parts: {
+      catalog: {
+        loadCameraSources: async () => [],
+        buildCatalogFromSources: () => [
+          {
+            id: 'cam-cold-1',
+            lat: 30.27,
+            lon: -97.74,
+            groundElevationM: 150,
+            mountHeightM: 8,
+            rangeM: 120,
+          },
+        ],
+        seedCatalog: () => [],
+      },
+      calibration: {
+        loadCalibrationStore: () => new Map(),
+        normalizeCalibration: (v) => v,
+      },
+      model: {
+        ensureCameraPose: noop,
+      },
+      ground: {
+        resolveGroundPriors: () => priorsPromise,
+        shippedGroundPrior: () => null,
+        applyLateGroundPriors: (records, late) => {
+          lateApplied.push({ ids: records.map((r) => r.camera.id), late });
+        },
+        currentSurfaceRegime: () => 'google-3d',
+      },
+      rendering: {
+        createCameraIcons: noop,
+        addCameraIcon: noop,
+        refreshHorizonCulling: () => false,
+        refreshCoverageStyles: noop,
+      },
+      geometryQueue: {
+        stopGeometryLoadQueue: noop,
+        enqueueViewGeometry: noop,
+      },
+      cards: {
+        teardownAmbientCards: noop,
+        refreshAmbientCards: noop,
+        handleVisibilityChange: noop,
+      },
+      projection: {
+        clearProjectionOverlay: noop,
+      },
+      selection: {
+        bindCctvWorldClickGesture: () => noop,
+      },
+      hover: {
+        handleHoverMove: noop,
+      },
+      health: {
+        syncHealthState: async () => {},
+      },
+      presentation: {
+        notifyListeners: noop,
+      },
+      navigation: {
+        reopenNearestCamera: noop,
+      },
+    },
+  });
+
+  let initSettled = false;
+  const initPromise = lifecycle.methods.init(viewer).then(() => {
+    initSettled = true;
+  });
+
+  // Flush microtasks through loadCameraSources() so init reaches Promise.race.
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(initSettled, false);
+
+  // Just before 2 s, init is still waiting on the cold ground-prior batch.
+  t.mock.timers.tick(GROUND_PRIOR_INIT_WAIT_MS - 1);
+  await Promise.resolve();
+  assert.equal(initSettled, false);
+
+  // At 2 s (well short of the 8 s probe timeout), init completes on catalog
+  // fallback heights without stalling.
+  t.mock.timers.tick(1);
+  await initPromise;
+  assert.equal(initSettled, true);
+  assert.equal(state._catalogLoaded, true);
+  assert.equal(state._records.length, 1);
+  assert.equal(state._records[0].groundPrior, null);
+  assert.equal(state._records[0].camera.absoluteHeightM, 158);
+  assert.equal(lateApplied.length, 0);
+
+  // When the cold ground-prior upstream resolves later, applyLateGroundPriors
+  // upgrades the initialized records post-hoc.
+  const latePriors = [{ ellipsoid: 162.5, source: 'reearth' }];
+  resolvePriors(latePriors);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(lateApplied, [
+    { ids: ['cam-cold-1'], late: latePriors },
+  ]);
+
+  lifecycle.detachViewListeners();
 });
