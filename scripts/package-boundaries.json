@@ -152,6 +152,7 @@
       "src/data/vesselTypes.js",
       "src/data/viewBands.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/exclusiveSurfaces.js",
       "src/firstRunCopy.js",
       "src/geo/ellipsoid.js",
@@ -1756,6 +1757,7 @@
       "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/data/youtubeApi.js",
       "src/data/youtubeLivePlayer.js",
       "src/exclusiveSurfaces.js",
@@ -4260,6 +4262,7 @@
       "src/data/spriteOrder.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
       "src/geo/frames.js",
@@ -4408,6 +4411,7 @@
       "src/data/unavailableRetry.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
       "src/geo/frames.js",
@@ -5330,6 +5334,7 @@
       "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/data/wind.js",
       "src/data/worldHierarchy.js",
       "src/data/youtubeApi.js",
@@ -6897,6 +6902,7 @@
       "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/data/worldHierarchy.js",
       "src/data/youtubeApi.js",
       "src/geo/celestial.js",
@@ -7774,6 +7780,11 @@
       "src/data/vesselTypes.js",
       "src/i18n/marker.js"
     ],
+    "external": []
+  },
+  "city-index": {
+    "exports": ["./data/city-index"],
+    "modules": ["src/data/cityIndex.js", "src/geoDistance.js"],
     "external": []
   },
   "input": {
