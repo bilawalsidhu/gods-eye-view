@@ -1,6 +1,9 @@
 import { createLocalGeoJsonLayer } from './localGeojsonCore.js';
 import { INFRASTRUCTURE_DATA_URLS } from '../sources/infrastructureData.js';
 
+const farColor = (style, color) =>
+  (style.globeDotsLimit > 0 && style.globeDotColor) || color;
+
 /**
  * Create fresh datacenter and dam layers without starting or loading them.
  * Open Core defaults to neutral pin markers and standard tactical cards while
@@ -18,12 +21,14 @@ export function createInfrastructureLayers(services, presentation = {}) {
   const damsUrl = INFRASTRUCTURE_DATA_URLS['local-dams'];
   const dcStyle = presentation?.datacenters || {};
   const damStyle = presentation?.dams || {};
+  const dcColor = dcStyle.color ?? '#00d4ff';
+  const damColor = damStyle.color ?? '#22b8ff';
   const datacenters = createLocalGeoJsonLayer(
     {
       id: 'local-datacenters',
       url: datacentersUrl,
       name: 'Datacenters',
-      color: dcStyle.color ?? '#00d4ff',
+      color: dcColor,
       icon: '▣',
       source: 'Local',
       labels: true,
@@ -52,7 +57,7 @@ export function createInfrastructureLayers(services, presentation = {}) {
       id: 'local-dams',
       url: damsUrl,
       name: 'Dams',
-      color: damStyle.color ?? '#22b8ff',
+      color: damColor,
       icon: '▰',
       source: 'OpenStreetMap / OpenInfraMap',
       labels: true,
@@ -76,5 +81,9 @@ export function createInfrastructureLayers(services, presentation = {}) {
     services,
   );
 
+  // Each row's swatch: the colour of the layer's dots where it draws the
+  // whole set as dots from far out, else of its pins.
+  datacenters.getMapSwatch = () => [{ color: farColor(dcStyle, dcColor) }];
+  dams.getMapSwatch = () => [{ color: farColor(damStyle, damColor) }];
   return [datacenters, dams];
 }

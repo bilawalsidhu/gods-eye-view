@@ -7,7 +7,9 @@ import { readResponseJsonCapped } from '../httpBody.js';
  *
  * Sources expose getSnapshot(query, { signal }) and optionally
  * getTrack(reference, { signal }). References are opaque to consumers.
- * Snapshots describe coverage and completeness independently of freshness.
+ * Snapshots describe coverage and completeness independently of freshness. A vessel
+ * snapshot's `loadedCountArea` is `null` for worldwide coverage; omitted,
+ * coverage is unknown.
  * Records contain observation data only, with no scene objects or transport data.
  * Every record has a stable `id` (a non-empty string) that keys it across
  * snapshots. A vessel record's `id` is whatever its source gives, such as a

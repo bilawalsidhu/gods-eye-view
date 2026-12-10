@@ -1,12 +1,12 @@
 import { militaryOsmKey } from '../../data/militaryNames.js';
-import { militaryNameInView } from '../../sources/militaryTileGeometry.js';
 import { isUnavailableCapability } from '../../sources/capability.js';
 import { msg } from '../../i18n/index.js';
 import {
   classifyGoogleMilitaryPlace,
   installationWithinViewport,
 } from './model.js';
-function rememberedKey(id) {
+/** One OSM element's key (`w123`) from either id scheme, else the id. */
+export function rememberedKey(id) {
   const named = /^osm:military:([nwr]\d+)$/.exec(id);
   if (named) return named[1];
   const detailed = /^osm:(node|way|relation):(\d+)$/.exec(id);
@@ -34,6 +34,8 @@ export function retainNamedHandoff(previous, records, box) {
         .map((id) => named.get(rememberedKey(id)))
         .filter(Boolean)
         .sort((a, b) => b.areaM2 - a.areaM2)[0];
+    // The named marker it takes over keeps its place: a polygon answered
+    // ahead of the names pack holds only a provisional point of its own.
     return !record.namedArea && prior
       ? {
           ...record,
@@ -41,6 +43,9 @@ export function retainNamedHandoff(previous, records, box) {
           namedArea: true,
           areaM2: prior.areaM2,
           class: prior.class,
+          longitude: prior.longitude,
+          latitude: prior.latitude,
+          markerPending: false,
         }
       : record;
   });
@@ -242,20 +247,10 @@ export function createIngestion({
           !layerState.enabled
         )
           return;
-        if (!payload.wide) {
+        if (!payload.wide)
           records = retainNamedHandoff(layerState.records, records, box);
-          // A subject-anchored load queries a wide 100 km box; keep each
-          // site's marker/label anchored inside the live camera viewport when
-          // its footprint spans the view so selecting a large base never
-          // teleports its marker off-screen behind the camera.
-          if (coverage.kind === 'subject') {
-            const viewBox = parts.viewport.viewportBox?.(layerState.viewer);
-            if (viewBox)
-              records = records.map((record) =>
-                militaryNameInView(record, viewBox),
-              );
-          }
-        }
+        // The selected site keeps its footprint through a view that has none.
+        records = parts.selection?.retainSelected(records, box) ?? records;
         layerState.namedInView =
           payload.namedInView ?? records.filter((r) => r.namedArea).length;
         layerState.wide = Boolean(payload.wide);
@@ -324,12 +319,24 @@ export function createIngestion({
       publish(payload, records);
       payload.enrichment?.then((enriched) => {
         if (
-          !enriched ||
           requestAbort.signal.aborted ||
           layerState.abort !== requestAbort ||
           !layerState.enabled
         )
           return;
+        if (!enriched) {
+          // The names pack could not be read: nothing will name these
+          // polygons, so their own points are their markers after all.
+          publish(
+            payload,
+            records.map((record) =>
+              record.markerPending
+                ? { ...record, markerPending: false }
+                : record,
+            ),
+          );
+          return;
+        }
         const named = enriched.records.filter((record) =>
           installationWithinViewport(record, box),
         );

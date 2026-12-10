@@ -696,6 +696,129 @@ test('badge mode decouples globe-dot breadth above 1,500 km and staggers collidi
   );
 });
 
+/** A badge layer of three data centres over a host that records obstacles. */
+async function createBadgeObstacleHarness(t, { pan }) {
+  const obstacles = [];
+  const entries = [];
+  const env = await createRealLocalLayerHarness({
+    features: [-122.39, -122.3, -122.2].map((lon, i) => ({
+      type: 'Feature',
+      id: `dc-${i}`,
+      properties: { name: `DC ${i}` },
+      geometry: { type: 'Point', coordinates: [lon, 37.79] },
+    })),
+    layerOptions: {
+      id: 'local-datacenters',
+      markerStyle: 'badge',
+      badgeGlyph: 'datacenter',
+      globeDotsLimit: Number.POSITIVE_INFINITY,
+      globeDotMinHeightM: 1_500_000,
+      // Hosted's Data Centers labels: gone above 65 km (cut at 74.75 km).
+      overlayOptions: {
+        variant: 'label',
+        paintLane: 'surface-marker',
+        altitudeFadeStart: 38_000,
+        altitudeFadeEnd: 65_000,
+      },
+      overlayHost: {
+        setVisible() {},
+        setEntries: (_id, list) => entries.push(list.length),
+        clearSource() {},
+        setMarkerObstacles: (id, xy, count, halfExtentPx) =>
+          obstacles.push({
+            id,
+            xy: Array.from(xy.subarray(0, count * 2)),
+            halfExtentPx,
+          }),
+      },
+      // Badge i is 100 px right of the last, the lot shifted by the pan.
+      projectToWindow: (_viewer, position) => ({
+        x: 200 + (toLonLatH(position).lon + 122.39) * 1000 + pan.x,
+        y: 300,
+      }),
+      projectManyToWindow(_viewer, worldXyz, screenXy) {
+        for (let i = 0; i < worldXyz.length / 3; i++) {
+          screenXy[i * 2] = 200 + i * 100 + pan.x;
+          screenXy[i * 2 + 1] = 300;
+        }
+        return true;
+      },
+    },
+  });
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  return { env, obstacles, entries };
+}
+
+test('a pan refreshes the badge obstacles on the next frame, without waiting for the 450 ms visibility walk', async (t) => {
+  const pan = { x: 0 };
+  const { env, obstacles, entries } = await createBadgeObstacleHarness(t, {
+    pan,
+  });
+  env.fake.setEye(-122.3, 37.79, 30_000);
+  env.moveEnd.raise();
+  env.preRender.raise();
+  assert.deepEqual(obstacles.at(-1), {
+    id: 'local-datacenters',
+    xy: [200, 300, 300, 300, 400, 300],
+    halfExtentPx: 16,
+  });
+  const walks = entries.length;
+  assert.ok(walks > 0, 'the walk published the labels');
+
+  // The view pans 37 px and a frame is drawn at once: the walk is not due
+  // for 450 ms, the badges are where the frame draws them.
+  pan.x = 37;
+  env.preRender.raise();
+  assert.equal(entries.length, walks, 'no visibility walk ran');
+  assert.deepEqual(obstacles.at(-1).xy, [237, 300, 337, 300, 437, 300]);
+  pan.x = 81;
+  env.preRender.raise();
+  assert.deepEqual(obstacles.at(-1).xy, [281, 300, 381, 300, 481, 300]);
+});
+
+test("badges drawn above the layer's own label ceiling stay obstacles, and none are given from the globe-dot band or a layer turned off", async (t) => {
+  const { env, obstacles, entries } = await createBadgeObstacleHarness(t, {
+    pan: { x: 0 },
+  });
+  // 100 km: over the Data Centers labels' 74.75 km cut, under the 200 km at
+  // which installation badge labels show. The badges are still drawn.
+  env.fake.setEye(-122.3, 37.79, 100_000);
+  env.moveEnd.raise();
+  env.preRender.raise();
+  assert.equal(entries.at(-1), 0, 'no Data Centers label at 100 km');
+  assert.equal(
+    [...env.fake.set('pins').items.values()].filter((pin) => pin.show).length,
+    3,
+    'its badges are drawn',
+  );
+  assert.deepEqual(obstacles.at(-1), {
+    id: 'local-datacenters',
+    xy: [200, 300, 300, 300, 400, 300],
+    halfExtentPx: 16,
+  });
+
+  // 2,500 km: GPU globe dots, no badge drawn, nothing to keep labels off.
+  env.fake.setEye(-122.3, 37.79, 2_500_000);
+  env.moveEnd.raise();
+  env.preRender.raise();
+  assert.equal(env.fake.set('pins').show, false);
+  assert.deepEqual(obstacles.at(-1).xy, []);
+
+  // Back to drawn badges, then the layer is turned off.
+  env.fake.setEye(-122.3, 37.79, 100_000);
+  env.moveEnd.raise();
+  env.preRender.raise();
+  assert.equal(obstacles.at(-1).xy.length, 6);
+  const given = obstacles.length;
+  env.layer.disable(env.viewer);
+  assert.deepEqual(obstacles.at(-1).xy, [], 'taken back on hide');
+  env.preRender.raise();
+  assert.equal(obstacles.length, given + 1, 'and none given while off');
+});
+
 test('local infrastructure draws through the renderer, with no per-frame geometry callbacks', () => {
   const source = readFileSync(
     new URL('./localGeojsonCore.js', import.meta.url),

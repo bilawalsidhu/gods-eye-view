@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from 'cesium';
 import { createNamedMarkers, namedPointId } from './namedMarkers.js';
+import { createIngestion } from './ingestion.js';
+import { createInstallationSource } from './source.js';
+import { loadMilitaryNames } from '../../data/militaryNames.js';
+import { fromDegrees } from '../../geo/index.js';
 import { createLifecycle } from './lifecycle.js';
 import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -758,4 +762,166 @@ test('atlas installation labels sit above the oblique orb and reset to ground ba
   h.markers.sync([unnamed]);
   assert.equal(item().show, true);
   h.lifecycle.destroy(h.state.viewer);
+});
+
+/**
+ * The layer's loader over tiles holding one piece of Fort Campbell (OSM
+ * relation 130448) far from its label point, drawing through the real named
+ * markers. `cards` is the selected card's place after every render, null
+ * where none is drawn.
+ */
+function coldSelection(t, loadNames) {
+  const h = setup(t);
+  const id = 'osm:military:r130448';
+  const piece = [
+    [-87.5, 36.56],
+    [-87.43, 36.56],
+    [-87.43, 36.68],
+    [-87.5, 36.68],
+    [-87.5, 36.56],
+  ];
+  const tile = { west: -87.54, east: -87.4, south: 36.53, north: 36.7 };
+  const source = createInstallationSource({
+    loadNames,
+    fetchImpl: async () => Response.json({ unavailable: true }),
+    mapTiles: {
+      clear() {},
+      fetchBounds: async () => ({
+        partial: false,
+        tiles: [
+          {
+            military: [
+              {
+                id: 'ofm:12/1052/1599:1304483:0',
+                kind: 'installation',
+                class: 'military_land',
+                name: 'Military area',
+                longitude: -87.465,
+                latitude: 36.62,
+                footprint: piece,
+                rings: [piece],
+                featureKey: '1304483',
+                tileEpsilon: 0.00002,
+                tileBounds: tile,
+                tileZoom: 12,
+                outlineLines: [piece],
+                validation: 'unreviewed',
+                sources: [{ name: 'OpenStreetMap', id: 'tile:12/1052/1599' }],
+              },
+            ],
+          },
+        ],
+      }),
+    },
+  });
+  const cards = [];
+  const card = () =>
+    h.labels.find((entry) => entry.id === id && entry.selected)?.position ??
+    null;
+  const draw = () => {
+    h.markers.sync(h.state.records);
+    cards.push(card());
+  };
+  Object.assign(h.state, { records: [], recordById: new Map() });
+  const ingestion = createIngestion({
+    state: h.state,
+    source,
+    services: {
+      render: { governorRequestRender() {} },
+      ground: { resolveGroundFloorCellsBounded: async () => {} },
+    },
+    parts: {
+      viewport: {
+        loadArea: () => ({
+          box: { west: -87.52, east: -87.42, south: 36.58, north: 36.66 },
+          coverage: {},
+        }),
+        clearUnavailableRetry() {},
+        scheduleUnavailableRetry() {},
+      },
+      rendering: { renderRecords: draw, warmInstallationFloors() {} },
+    },
+  });
+  return {
+    h,
+    id,
+    cards,
+    load: () => ingestion.loadInstallations(),
+    /** What a click on the polygon does to the markers. */
+    select() {
+      h.state.selectedId = id;
+      draw();
+    },
+    record: () => h.state.recordById.get(id),
+    settle: async () => {
+      for (let i = 0; i < 40; i++) await Promise.resolve();
+    },
+  };
+}
+
+const samePoint = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
+
+test('a polygon selected ahead of the names pack gets its card once, at the label point the pack gives it', async (t) => {
+  const names = await loadMilitaryNames();
+  const fort = names.byId.get('r130448');
+  let release;
+  const c = coldSelection(
+    t,
+    () => new Promise((resolve) => (release = resolve)),
+  );
+  await c.load();
+  const cold = c.record();
+  assert.equal(cold.markerPending, true);
+  assert.ok(cold.footprints.length > 0, 'the outline is there to click');
+  // Its own point is kilometres from where the pack will put it.
+  assert.ok(Math.abs(cold.longitude - fort.longitude) > 0.05);
+
+  c.select();
+  assert.equal(c.h.state.selectedId, c.id, 'the selection holds');
+  assert.equal(c.cards.at(-1), null, 'no card at the provisional point');
+  assert.equal(c.h.labels.length, 0);
+
+  release(names);
+  await c.settle();
+  assert.equal(c.record().name, 'Fort Campbell');
+  assert.equal(c.h.state.selectedId, c.id);
+  const drawn = c.cards.filter(Boolean);
+  assert.ok(drawn.length >= 1, 'the card appears with the pack');
+  const label = fromDegrees(fort.longitude, fort.latitude, 0);
+  for (const position of drawn)
+    assert.ok(samePoint(position, label), 'the card stands at the label point');
+  // Once drawn it is not taken away again.
+  assert.equal(c.cards.indexOf(drawn[0]), c.cards.length - drawn.length);
+  c.h.state.abort.abort();
+});
+
+test('a polygon selected ahead of a names pack that cannot be read gets its card once, at its own point', async (t) => {
+  let fail;
+  const c = coldSelection(
+    t,
+    () => new Promise((_, reject) => (fail = reject)),
+  );
+  await c.load();
+  const cold = c.record();
+  assert.equal(cold.markerPending, true);
+
+  c.select();
+  assert.equal(c.cards.at(-1), null, 'no card while the pack may still load');
+
+  fail(new Error('pack unavailable'));
+  await c.settle();
+  const settled = c.record();
+  assert.equal(settled.markerPending, false);
+  assert.equal(c.h.state.selectedId, c.id);
+  const drawn = c.cards.filter(Boolean);
+  assert.ok(drawn.length >= 1, 'the card appears once the pack has failed');
+  const own = fromDegrees(cold.longitude, cold.latitude, 0);
+  for (const position of drawn)
+    assert.ok(samePoint(position, own), 'the card stands at its own point');
+  assert.deepEqual(
+    [settled.longitude, settled.latitude],
+    [cold.longitude, cold.latitude],
+  );
+  assert.equal(c.cards.indexOf(drawn[0]), c.cards.length - drawn.length);
+  c.h.state.abort.abort();
 });

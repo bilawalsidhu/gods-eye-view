@@ -471,6 +471,8 @@ export function createAlprCamerasLayer({
     id: LAYER_ID,
     name: 'ALPR Cameras',
     icon: '📷',
+    /** The row's swatch: the colour the cameras are drawn in. */
+    getMapSwatch: () => [{ color: ALPR_COLOR }],
     // English in layer state; the layer row translates it.
     source: source.label || msg('Mapped camera locations'),
     updateInterval: 0,
