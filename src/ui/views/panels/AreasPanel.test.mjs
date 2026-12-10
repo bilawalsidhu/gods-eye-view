@@ -286,6 +286,26 @@ test('Remove opens tickboxes: tick some, Remove asks once and removes them; Remo
   ]);
 });
 
+test('in Remove mode a row click ticks it, as in Runs, and opens nothing', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('a1'), mark('p1')] });
+  display.publishGeoImport({ rows: [], hint: '', files: [importFile('i1', 3)] });
+  await settle();
+  $('[data-areas-action="remove"]').click();
+  await settle();
+  $('.areas-row[data-area-id="drawn:a1"]').click();
+  await settle();
+  $('[data-area-group="i1"] .areas-row').click();
+  await settle();
+  assert.equal(areas.openId, null);
+  assert.equal($('[data-area-tick="drawn:a1"]').checked, true);
+  assert.equal($('[data-area-tick-file="i1"]').checked, true, 'a feature ticks its file');
+  assert.match($('[data-areas-selecting]').textContent, /2 selected/);
+  $('.areas-row[data-area-id="drawn:a1"]').click();
+  await settle();
+  assert.match($('[data-areas-selecting]').textContent, /1 selected/, 'a second click unticks');
+});
+
 test('while searching, Remove all ticks only the shapes that match, and no file', async (t) => {
   const { display, calls, areas } = mount(t);
   display.publishDraw({ active: false, marks: [mark('a1', 'Harbour'), mark('p1', 'Field')] });

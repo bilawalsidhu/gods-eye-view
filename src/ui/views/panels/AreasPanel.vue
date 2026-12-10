@@ -168,6 +168,13 @@ function setTick(kind, id, on) {
   else next.delete(id);
   set.value = next;
 }
+// A row's click: in Remove mode it ticks the row (a feature, its file), as
+// a Runs row does; otherwise it opens the area's page.
+function rowClick(group, row) {
+  if (!selecting.value) return areas.openArea(row.id);
+  if (group.id === 'drawn') setTick('shape', row.id, !tickedShapes.value.has(row.id));
+  else setTick('file', group.id, !tickedFiles.value.has(group.id));
+}
 // While searching, only the shapes that match; a file goes whole, so never.
 function selectAll() {
   const searching = Boolean(query.value.trim());
@@ -272,7 +279,7 @@ function pick() {
             <ul v-if="group.rows.length" class="areas-group__rows view-context__block-rows">
               <li v-for="row in pageRows(group)" :key="row.id" class="areas-rows__item" :class="{ 'areas-row--hidden': row.hidden }">
                 <UiCheckbox v-if="selecting && group.id === 'drawn'" class="areas-tick" :model-value="tickedShapes.has(row.id)" :input-attrs="{ 'data-area-tick': row.id, 'aria-label': t('Select {name}', { name: row.name }) }" @update:model-value="(on) => setTick('shape', row.id, on)" />
-                <UiButton class="areas-row" :data-area-id="row.id" @click="areas.openArea(row.id)">
+                <UiButton class="areas-row" :data-area-id="row.id" @click="rowClick(group, row)">
                   <span class="areas-row__swatch" :style="{ background: swatch(row.color) }" aria-hidden="true"></span>
                   <UiIcon class="areas-row__kind" :name="row.icon" :size="null" />
                   <span class="areas-row__text">
