@@ -49,6 +49,7 @@ import {
 } from './spatialHierarchy.js';
 import { spriteDrawOrder } from './spriteOrder.js';
 import {
+  ATLAS_ORB_RECIPES,
   atlasBadgeStemSvg,
   atlasGlowStemSvg,
   atlasPosePitch,
@@ -390,6 +391,13 @@ const STEM_ALPHA = 0.72;
  */
 const GOSSAMER_STEM_WIDTH_PX = 1;
 const GOSSAMER_STEM_ALPHA = 0.58;
+/** Smooth orbital/continental scale-by-distance curve for luminous globe-dot orbs. */
+const GLOBE_DOT_SCALE_BY_DISTANCE = Object.freeze({
+  near: 1_500_000,
+  nearValue: 0.82,
+  far: 12_000_000,
+  farValue: 0.56,
+});
 const PIN_SIZE_PX = 8;
 const BLACK = Object.freeze([0, 0, 0, 1]);
 const WHITE = Object.freeze([1, 1, 1, 1]);
@@ -738,10 +746,8 @@ export function createLocalGeoJsonLayer(
     atlasTiers = null,
     globeDotsLimit = 0,
     globeDotColor = null,
-    globeDotSizePx = 3.5,
-    globeDotAlpha = 0.85,
-    globeDotOutlineColor = null,
-    globeDotOutlineWidth = 0,
+    globeDotSizePx = 4.5,
+    globeDotAlpha = 0.95,
     globeDotMinHeightM = 1_500_000,
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
@@ -1280,7 +1286,7 @@ export function createLocalGeoJsonLayer(
         ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
       });
       if (hasGlobeDots) {
-        sets.globeDots = draw.points({
+        sets.globeDots = draw.icons({
           id: `${prefix}:globe-dots`,
           show: false,
           horizonCull: true,
@@ -1500,14 +1506,30 @@ export function createLocalGeoJsonLayer(
       sets.stems.set(built.records.map(stemItem));
       sets.dots.set(useBadgeMarkers ? [] : built.records.map(dotItem));
       if (hasGlobeDots && sets.globeDots) {
-        const dotRgba = withAlpha(
-          (globeDotColor && cssColor(globeDotColor)) || rgba,
-          globeDotAlpha,
-        );
-        const outlineRgba =
-          globeDotOutlineColor && globeDotOutlineWidth > 0
-            ? cssColor(globeDotOutlineColor)
+        const orbitalOrb = ATLAS_ORB_RECIPES.orbital;
+        const globeOrbFor = (hex) =>
+          atlasGlowStemSvg({
+            color: hex,
+            stem: 'none',
+            coreRadius: orbitalOrb.coreRadius,
+            coreOpacity: orbitalOrb.coreOpacity,
+            haloRadius: orbitalOrb.haloRadius,
+            haloOpacity: orbitalOrb.haloOpacity,
+            haloMidOpacity: orbitalOrb.haloMidOpacity,
+            rim: orbitalOrb.rim,
+            rimWidth: orbitalOrb.rimWidth,
+            rimOpacity: orbitalOrb.rimOpacity,
+            pip: orbitalOrb.pip,
+          }).image;
+        const sharedGlobeOrb =
+          globeDotColor || !featureColor
+            ? globeOrbFor(globeDotColor || color)
             : null;
+        const spritePx = Math.max(
+          16,
+          Math.round((globeDotSizePx / (2 * orbitalOrb.coreRadius)) * 48),
+        );
+        const globeDotSize = Object.freeze([spritePx, spritePx]);
         const ordered =
           globeDotsLimit === Number.POSITIVE_INFINITY ||
           built.records.length <= globeDotsLimit
@@ -1520,10 +1542,12 @@ export function createLocalGeoJsonLayer(
           ordered.map((record) => ({
             id: record.id,
             pos: copy(record.base),
-            pixelSize: globeDotSizePx,
-            color: dotRgba,
-            outlineWidth: outlineRgba ? globeDotOutlineWidth : 0,
-            ...(outlineRgba ? { outlineColor: outlineRgba } : {}),
+            image: sharedGlobeOrb ?? globeOrbFor(record.cssColor),
+            size: globeDotSize,
+            scale: 1,
+            alpha: globeDotAlpha,
+            scaleByDistance: GLOBE_DOT_SCALE_BY_DISTANCE,
+            anchor: 'center',
             disableDepthTest: Number.POSITIVE_INFINITY,
             meta: record.carrier,
             show: true,

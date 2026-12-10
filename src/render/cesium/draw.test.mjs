@@ -10397,3 +10397,142 @@ test('lines.upsert honours requestRender: false on both patched and rebuilt writ
 
   set.dispose();
 });
+
+test('beforeRender skips billboard dissolve scans for static icon sets and retires finished dissolves', (t) => {
+  const prevImage = globalThis.Image;
+  const hadImage = 'Image' in globalThis;
+  const prevCanvas = globalThis.OffscreenCanvas;
+  const hadCanvas = 'OffscreenCanvas' in globalThis;
+  globalThis.Image = class {
+    set src(url) {
+      this.url = url;
+    }
+  };
+  globalThis.OffscreenCanvas ??= class {};
+  t.after(() => {
+    if (hadImage) globalThis.Image = prevImage;
+    else delete globalThis.Image;
+    if (hadCanvas) globalThis.OffscreenCanvas = prevCanvas;
+    else delete globalThis.OffscreenCanvas;
+  });
+  const scene = fakeScene();
+  const { draw, frame } = drawOver(scene);
+  const staticSet = draw.icons({ id: 'static-globe-dots', pickable: true });
+  const items = [];
+  for (let i = 0; i < 64; i++) {
+    items.push({
+      id: `dot-${i}`,
+      pos: { lon: -120 + i * 0.5, lat: 35, height: 0 },
+      image: {
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+      },
+      size: [16, 16],
+      color: '#ffc83d',
+      show: true,
+    });
+  }
+  staticSet.set(items);
+  staticSet.show = false;
+  // Spy on billboard color writes: static sets with zero dissolves must do zero work in beforeRender.
+  const collection = scene.added.find(
+    (p) => p instanceof Cesium.BillboardCollection && p.length === 64,
+  );
+  assert.ok(collection, 'billboard collection created');
+  let colorWrites = 0;
+  for (let i = 0; i < collection.length; i++) {
+    const bb = collection.get(i);
+    let val = bb.color;
+    Object.defineProperty(bb, 'color', {
+      get: () => val,
+      set: (next) => {
+        colorWrites += 1;
+        val = next;
+      },
+      configurable: true,
+    });
+  }
+  frame();
+  frame();
+  assert.equal(
+    colorWrites,
+    0,
+    'static icon sets with no dissolves perform zero dissolve color writes in beforeRender',
+  );
+
+  // Adding a dissolve to an already-populated BillboardCollection while its
+  // image warms for GPU promotion animates only that billboard and retires once done.
+  const baseItem = {
+    id: 'c-0',
+    pos: { lon: -120, lat: 35, height: 0 },
+    image: {
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+    },
+    size: [16, 16],
+    color: '#ffc83d',
+    show: true,
+  };
+  const dissolveSet = draw.icons({
+    id: 'warm-dissolve',
+    pickable: true,
+  });
+  dissolveSet.set([baseItem]);
+  const dissolveCol = scene.added.find(
+    (p) =>
+      p instanceof Cesium.BillboardCollection &&
+      p !== collection &&
+      p.length === 1,
+  );
+  assert.ok(dissolveCol, 'billboard collection created before dissolve');
+  let dissolveWrites = 0;
+  const bb0 = dissolveCol.get(0);
+  let val0 = bb0.color;
+  Object.defineProperty(bb0, 'color', {
+    get: () => val0,
+    set: (next) => {
+      dissolveWrites += 1;
+      val0 = next;
+    },
+    configurable: true,
+  });
+  dissolveSet.upsert([
+    {
+      ...baseItem,
+      dissolve: {
+        startedAtMs: Date.now() - 10,
+        durationMs: 500,
+        direction: 'in',
+      },
+    },
+  ]);
+  dissolveWrites = 0;
+  frame();
+  assert.equal(
+    dissolveWrites,
+    1,
+    'active dissolve updates the dissolving billboard',
+  );
+
+  // Once finished (started long ago), one final paint settles alpha and retires it.
+  dissolveSet.upsert([
+    {
+      ...baseItem,
+      dissolve: {
+        startedAtMs: Date.now() - 5_000,
+        durationMs: 500,
+        direction: 'in',
+      },
+    },
+  ]);
+  dissolveWrites = 0;
+  frame();
+  assert.equal(dissolveWrites, 1, 'final frame paints settled alpha');
+  frame();
+  assert.equal(
+    dissolveWrites,
+    1,
+    'finished dissolve is retired and skipped on subsequent frames',
+  );
+
+  dissolveSet.dispose();
+  staticSet.dispose();
+});
