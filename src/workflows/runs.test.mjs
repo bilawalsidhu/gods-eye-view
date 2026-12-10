@@ -779,3 +779,29 @@ test('stopLive takes a live run off the map and keeps it listed', async () => {
   assert.equal(runs.stopLive(run.runId), false);
   assert.equal(runs.list().length, 1);
 });
+
+test('a run keeps the layout its workflow gives, null otherwise', async () => {
+  const h = setup();
+  h.registry.register({
+    workflowId: 'traffic_cctv_list',
+    tool: 'verify_traffic_with_cctv',
+    title: 'Traffic → camera list',
+    group: 'verify',
+    appliesTo: { layers: ['traffic'], scopes: ['entity', 'aoi'] },
+    toArgs: (params, scope) => ({
+      lat: scope.position.lat,
+      lon: scope.position.lon,
+    }),
+    collect: (result) => ({ summary: result.summary, layout: 'passList' }),
+  });
+  const listed = h.runs.start({
+    workflowId: 'traffic_cctv_list',
+    scope: entity,
+  });
+  const plain = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });
+  assert.equal(listed.layout, null, 'nothing to lay out before it ends');
+  await tick();
+  for (const call of h.calls) call.resolve(answer);
+  assert.equal((await h.runs.done(listed.runId)).layout, 'passList');
+  assert.equal((await h.runs.done(plain.runId)).layout, null);
+});

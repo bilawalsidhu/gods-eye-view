@@ -374,6 +374,8 @@ export function createRuns({
         fallbacks: listOf(found?.fallbacks),
         evidence: listOf(found?.evidence),
         mapArtifacts: listOf(found?.artifacts),
+        // How the run's results are laid out ('passList'), when not as a list.
+        layout: typeof found?.layout === 'string' ? found.layout : null,
       });
       if (artifacts && kept.mapArtifacts.length) {
         artifacts.set(runId, kept.mapArtifacts);
@@ -472,6 +474,7 @@ export function createRuns({
           fallbacks: Object.freeze([]),
           evidence: Object.freeze([]),
           mapArtifacts: Object.freeze([]),
+          layout: null,
           artifactsShown: false,
           // The evidence item whose path shows with the overlays, or null.
           pathShown: null,

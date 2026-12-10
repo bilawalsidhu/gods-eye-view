@@ -11,7 +11,9 @@
 // list's coming up and recent). Within a section, a constellation's items
 // fold into its first, whose row ends in the constellation's toggle;
 // opened, the others follow as rows of their own, each marked with its
-// name. Every item starts at the same edge. At the foot, About this run
+// name. Every item starts at the same edge. A passes run laid out as a
+// list (`layout: 'passList'`) shows RunPassList in place of the card and
+// the evidence. At the foot, About this run
 // folds when it ran and where, its settings, the notes that only explain
 // the answer, and Steps. All of it reads the run's record; nothing here
 // calls the workflow again.
@@ -24,6 +26,7 @@ import { countdownText } from '../../contextTime.js';
 import { useNow } from '../../useNow.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import RunPassList from './RunPassList.vue';
 
 const props = defineProps({ run: { type: Object, required: true } });
 const emit = defineEmits(['close']);
@@ -136,8 +139,12 @@ const upNow = (item) => {
   return from <= now.value && now.value <= to;
 };
 
+// A passes run laid out as a list has its own card, window and rows.
+const passList = computed(() => props.run.layout === 'passList');
 // A passes run's next pass, for the card above the list.
-const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(props.run, now.value) : null));
+const nextPass = computed(() =>
+  props.run.status === 'succeeded' && !passList.value ? nextPassOf(props.run, now.value) : null,
+);
 </script>
 
 <template>
@@ -187,7 +194,8 @@ const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(p
       </p>
       <p class="run-detail__meta"><span v-if="nextPass.time" dir="ltr">{{ formatRunTime(nextPass.time) }}</span><template v-if="nextPass.time && nextPass.detail"> · </template>{{ runText(nextPass.detail) }}</p>
     </section>
-    <template v-for="group in groups" :key="group.key">
+    <RunPassList v-if="passList" :run="run" />
+    <template v-for="group in passList ? [] : groups" :key="group.key">
     <h5 v-if="group.heading" class="run-detail__section" :data-section="group.key">{{ group.heading }}</h5>
     <ul class="run-detail__evidence" :data-section="group.key || undefined" :aria-label="group.heading || t('Found')">
       <template v-for="cluster in group.clusters" :key="cluster.key">
