@@ -2654,6 +2654,8 @@ export function createRecentImageryLayer({
           _auto = null;
           const pinned = _assigned.a || _assigned.b;
           if (pinned && candidateFor(pinned)) _focusKey = pinned;
+          // No search is coming to pick a day for an area already listed.
+          if (!pinned && _candidates.length && !_searching) autoPreview();
           changed = true;
         }
         if (changed && _enabled) {
