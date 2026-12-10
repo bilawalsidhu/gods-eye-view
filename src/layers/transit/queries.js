@@ -3,6 +3,7 @@ import {
   transitDetectionClass,
   transitDetectionId,
   transitDetectionMetric,
+  transitDistanceScale,
 } from './policy.js';
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
@@ -179,10 +180,20 @@ export function createQueries({ state, parts }) {
         entry.labelMode = entry.mode;
       }
       const isSelected = entry.key === state._selectedKey;
-      // The box hugs the sprite as drawn: its icon size, grown to the
-      // vehicle's true size up close (#1993, #2026).
-      let drawnW = entry.marker.width;
-      let drawnH = entry.marker.height;
+      // The box hugs the sprite as drawn: scaled by GPU `scaleByDistance` for
+      // unselected vehicles, and grown to the vehicle's true size up close (#1993, #2026).
+      let distScale = 1;
+      if (!isSelected && camPose) {
+        const camPos = camPose.position;
+        const pos = entry.marker.position;
+        const distM =
+          camPos && Number.isFinite(camPos.x) && Number.isFinite(pos?.x)
+            ? Math.hypot(camPos.x - pos.x, camPos.y - pos.y, camPos.z - pos.z)
+            : camHeightM;
+        distScale = transitDistanceScale(distM);
+      }
+      let drawnW = entry.marker.width * distScale;
+      let drawnH = entry.marker.height * distScale;
       const trueSizeM = entry.marker.trueSizeM;
       if (
         trueSizeM > 0 &&
@@ -224,7 +235,7 @@ export function createQueries({ state, parts }) {
             ? entry.record.bearing
             : Number.NaN,
         pipLod: pipOnly && !isSelected,
-        skipLabel: isSelected,
+        skipLabel: isSelected || pipOnly,
         _entry: entry,
       };
       entry.detectContact = contact;

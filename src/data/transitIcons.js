@@ -130,10 +130,11 @@ export const TIMETABLE_RING =
   '<circle cx="0" cy="0" r="42" fill="none" stroke="white" stroke-width="4.5"/>';
 
 /**
- * Compact circular corridor pip used above silhouette range (`imageLod` far
- * image). White fill with a restrained dark edge so mode-colour tinting works
- * identically to `transitIcon` and reads crisply at 5–7 px without jagged
- * rectangular silhouettes.
+ * Soft, borderless luminous corridor glow pip used above silhouette range
+ * (`imageLod` far image and far-zoom `ViewRef` fallback). White fill + radial
+ * gradient glow halo with zero dark rim so mode-colour tinting works
+ * identically to `transitIcon` and harmonises with borderless luminous globe
+ * orbs across Normal, CRT, NVG, FLIR, and Noir presets.
  *
  * @param {string} [style='normal'] Active visual preset id.
  * @returns {string} `data:image/svg+xml;base64,...`
@@ -142,16 +143,28 @@ export function transitPipIcon(style = 'normal') {
   const profile = transitStyleProfile(style);
   let uri = _pipCache.get(profile);
   if (!uri) {
-    const stroke =
-      profile === 'mono'
-        ? 'stroke="#05080C" stroke-opacity="0.95" stroke-width="10"'
-        : profile === 'crt'
-          ? 'stroke="#05080C" stroke-opacity="0.72" stroke-width="8"'
-          : 'stroke="rgba(4,12,20,0.68)" stroke-width="7"';
+    const haloInner =
+      profile === 'crt' ? '0.78' : profile === 'mono' ? '0.68' : '0.72';
+    const haloEdge =
+      profile === 'crt' ? '0.66' : profile === 'mono' ? '0.56' : '0.60';
+    const haloMid =
+      profile === 'crt' ? '0.30' : profile === 'mono' ? '0.24' : '0.26';
+    const coreR = profile === 'normal' ? 21 : 23;
+    const coreOpacity = profile === 'normal' ? '0.96' : '0.98';
+    const pinR = profile === 'normal' ? 10 : 11;
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${FLEET_RASTER_PX}" height="${FLEET_RASTER_PX}" viewBox="0 0 ${VIEW} ${VIEW}">` +
-      `<circle cx="${C}" cy="${C}" r="36" fill="white" ${stroke}/>` +
-      `<circle cx="${C}" cy="${C}" r="20" fill="white" fill-opacity="0.92"/>` +
+      `<defs>` +
+      `<radialGradient id="g" cx="50%" cy="50%" r="50%">` +
+      `<stop offset="0%" stop-color="white" stop-opacity="${haloInner}"/>` +
+      `<stop offset="46%" stop-color="white" stop-opacity="${haloEdge}"/>` +
+      `<stop offset="72%" stop-color="white" stop-opacity="${haloMid}"/>` +
+      `<stop offset="100%" stop-color="white" stop-opacity="0"/>` +
+      `</radialGradient>` +
+      `</defs>` +
+      `<circle cx="${C}" cy="${C}" r="44" fill="url(#g)"/>` +
+      `<circle cx="${C}" cy="${C}" r="${coreR}" fill="white" fill-opacity="${coreOpacity}"/>` +
+      `<circle cx="${C}" cy="${C}" r="${pinR}" fill="white" fill-opacity="0.95"/>` +
       `</svg>`;
     uri = 'data:image/svg+xml;base64,' + _b64(svg);
     _pipCache.set(profile, uri);

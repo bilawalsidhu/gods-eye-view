@@ -123,6 +123,16 @@ test('a model the sheet lacks keeps its flat icon; equal refs are one object', (
     transitViewRef('city_bus', 'other glyph'),
   );
   assert.ok(Object.isFrozen(transitViewRef('tram', 'glyph')));
+  const uprightRef = transitViewRef('city_bus', 'pip', { upright: true });
+  const courseRef = transitViewRef('city_bus', 'pip');
+  assert.equal(uprightRef.upright, true);
+  assert.equal(courseRef.upright, undefined);
+  assert.notEqual(uprightRef, courseRef);
+  assert.equal(
+    uprightRef,
+    transitViewRef('city_bus', 'pip', { upright: true }),
+  );
+  assert.ok(Object.isFrozen(uprightRef));
 });
 
 test('TRANSIT_VIEWS is consistent: a block a subject, every block on the sheet, never seen from below', () => {
