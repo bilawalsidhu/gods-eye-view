@@ -369,7 +369,7 @@ test('detection labels respect TRANSIT_DETECT_MAX_ALTITUDE_M and never crowd reg
   );
 
   // Small 200 m zoom across the 15 km boundary (below 5% camera threshold, no visibility sweep)
-  // immediately invalidates the cached detection altitude band on maintenance refresh.
+  // immediately invalidates the cached detection altitude band even within the 250 ms throttle.
   state._selectedKey = null;
   setHeight(14_900);
   state._detectBuiltAt = -Infinity;
@@ -380,20 +380,16 @@ test('detection labels respect TRANSIT_DETECT_MAX_ALTITUDE_M and never crowd reg
     'both vehicles detectable at 14.9 km',
   );
   setHeight(15_100);
-  state._detectBuiltAt = -Infinity;
-  queries.refreshDetectCache();
   assert.equal(
     queries.methods.getDetectableObjects().length,
     0,
-    'crossing 14.9 km -> 15.1 km immediately clears unselected detection contacts',
+    'crossing 14.9 km -> 15.1 km immediately clears unselected detection contacts without waiting for maintenance throttle',
   );
   setHeight(14_900);
-  state._detectBuiltAt = -Infinity;
-  queries.refreshDetectCache();
   assert.equal(
     queries.methods.getDetectableObjects().length,
     2,
-    'crossing 15.1 km -> 14.9 km immediately restores unselected detection contacts',
+    'crossing 15.1 km -> 14.9 km immediately restores unselected detection contacts without waiting for maintenance throttle',
   );
 });
 
