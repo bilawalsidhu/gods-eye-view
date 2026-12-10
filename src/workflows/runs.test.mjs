@@ -708,6 +708,17 @@ test('replaces forgets the old run without stop', async () => {
   assert.equal(stops.length, 0);
 });
 
+test('a run updated in place keeps the name the person gave it', async () => {
+  const { runs, starts, begin } = liveSetup();
+  const first = begin(AREA);
+  await tick();
+  starts[0].resolve({});
+  await runs.done(first.runId);
+  runs.rename(first.runId, 'Harbour watch');
+  const second = begin(VIEW, { replaces: first.runId });
+  assert.equal(runs.get(second.runId).name, 'Harbour watch');
+});
+
 test('busy applies only while a live start is pending', async () => {
   const { runs, starts, begin } = liveSetup();
   const first = begin(AREA);

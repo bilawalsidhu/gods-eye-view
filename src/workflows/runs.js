@@ -440,6 +440,9 @@ export function createRuns({
         throw new RunError('busy', `${def.title} is already running`, {
           runId: busy.get(workflowId),
         });
+      // An update keeps the name the person gave the run it replaces.
+      const keptName =
+        replaces !== null ? (records.get(replaces)?.name ?? null) : null;
       if (replaces !== null && records.has(replaces)) forget(replaces);
       // Run again, or Run pressed twice: the earlier run and its marks go.
       forgetRepeats(workflowId, resolvedInput);
@@ -452,7 +455,7 @@ export function createRuns({
           title: def.title,
           // The person's own name for the run, or null for the default
           // (runText.js runName: its place and workflow).
-          name: null,
+          name: keptName,
           // Its place's name, which follows a drawn shape's renames.
           placeName: typeof scope.name === 'string' ? scope.name : null,
           origin,
