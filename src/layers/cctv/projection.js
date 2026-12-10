@@ -116,8 +116,13 @@ export function createProjection({
   attachVideo = attachCctvVideo,
 }) {
   const videoConsumers = { card: null, dock: null };
+  const projectionAllowed = (id) =>
+    Boolean(parts.model.isExplicitActiveCamera?.(id)) ||
+    videoConsumers.card === id ||
+    videoConsumers.dock === id ||
+    parts.model.isPrefetchAltitudeAllowed?.() !== false;
   const videoNeeded = (id) =>
-    layerState._showProjection ||
+    (layerState._showProjection && projectionAllowed(id)) ||
     videoConsumers.card === id ||
     videoConsumers.dock === id;
   const { holdContinuousRender, releaseContinuousRender } = services.render;
@@ -632,6 +637,7 @@ export function createProjection({
 
   function ensureProjectionRuntime(record) {
     if (!record) return null;
+    if (!projectionAllowed(record.camera.id)) return null;
     if (
       parts.model.isVideoFeedCamera(record.camera) &&
       !videoNeeded(record.camera.id)

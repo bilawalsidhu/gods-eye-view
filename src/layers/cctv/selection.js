@@ -212,8 +212,13 @@ export function createSelection({
     // any idle neighbor. The following geometry rewrite welds these entities to
     // the current sampled positions.
     parts.geometry.ensureActiveCoverageEntities(record);
-    parts.projection.ensureProjectionRuntime(record);
-    parts.frames.refreshProjectionImage(record, true);
+    if (
+      parts.model.isExplicitActiveCamera?.(record.camera.id) ||
+      parts.model.isPrefetchAltitudeAllowed?.() !== false
+    ) {
+      parts.projection.ensureProjectionRuntime(record);
+      parts.frames.refreshProjectionImage(record, true);
+    }
     // An explicit user (re)select re-arms one real ground sample for the
     // newly-active camera, then freezes. Idle neighbors keep their resolved state.
     // If tiles are ready this real pass applies + re-resolves

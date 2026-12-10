@@ -1224,11 +1224,16 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
   }
   globalThis.Image = FakeImage;
   let rafScheduled = 0;
-  globalThis.requestAnimationFrame = () => {
+  let rafCallback = null;
+  let hasExternalFocus = true;
+  globalThis.requestAnimationFrame = (cb) => {
     rafScheduled += 1;
+    rafCallback = cb;
     return rafScheduled;
   };
-  globalThis.cancelAnimationFrame = () => {};
+  globalThis.cancelAnimationFrame = () => {
+    rafCallback = null;
+  };
   globalThis.document = {
     hidden: false,
     addEventListener: () => {},
@@ -1418,7 +1423,8 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
       getCatalog: async () => ({ sources: cameras }),
       getHealth: async () => ({}),
       getFrameUrl: (c) => c.imageUrl || `/api/cctv/frame?id=${c.id}`,
-      getMediaUrl: (c) => c.streamUrl || '',
+      getMediaUrl: (c) =>
+        c.id === 'mp4-orbital-cam' ? 'https://example.test/live.mp4' : '',
     },
     services: {
       overlays: {
@@ -1453,8 +1459,8 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
       },
       focus: {
         focusNowMs: () => 0,
-        getFocusTarget: () => null,
-        focusPassIsNeeded: () => false,
+        getFocusTarget: () => (hasExternalFocus ? { id: 'other-entity' } : null),
+        focusPassIsNeeded: () => hasExternalFocus,
         advanceSpriteFocus: () => ({
           factor: 1,
           active: false,
@@ -1496,20 +1502,42 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
 
   await layer.init(viewer);
   layer.enable(viewer);
-  // 1. Provisional MP4 camera at 3,000 km must NOT start preloading video.
+  // 1. Provisional MP4 camera at 3,000 km must NOT start preloading video,
+  //    even when another focused entity keeps the animation loop ticking.
+  if (typeof rafCallback === 'function') rafCallback();
   assert.equal(
     videoSrcAssignments.length,
     0,
-    'orbital enable must not start unrequested MP4 video preload',
+    'orbital enable and focus-driven rAF tick must not start unrequested MP4 video preload',
   );
   assert.equal(fetchedUrls.length, 0);
 
-  // 2. Pan over still camera so moveEnd provisionally selects it, then explicitly pick it.
+  // 2. Pan over still camera, then back over MP4 camera at 3,000 km:
+  //    provisional reopening must NOT preload either still frames or MP4 video.
   eyeLon = -104.99;
   eyeLat = 39.74;
   emitCamera('moveEnd');
   assert.equal(layer.getUIState().activeCameraId, 'still-orbital-cam');
   assert.equal(fetchedUrls.length, 0);
+
+  eyeLon = -97.74;
+  eyeLat = 30.27;
+  emitCamera('moveEnd');
+  assert.equal(layer.getUIState().activeCameraId, 'mp4-orbital-cam');
+  if (typeof rafCallback === 'function') rafCallback();
+  assert.equal(
+    videoSrcAssignments.length,
+    0,
+    'provisional moveEnd reopen onto MP4 camera at 3,000 km must not start video preload',
+  );
+
+  // 3. Drop external focus so the loop stops cleanly, then pan to provisional still camera and explicitly pick it: projection wakes.
+  hasExternalFocus = false;
+  if (typeof rafCallback === 'function') rafCallback();
+  eyeLon = -104.99;
+  eyeLat = 39.74;
+  emitCamera('moveEnd');
+  assert.equal(layer.getUIState().activeCameraId, 'still-orbital-cam');
   rafScheduled = 0;
 
   const picked = layer.pickById('still-orbital-cam', { center: false });
@@ -1521,6 +1549,13 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
   assert.ok(
     fetchedUrls.length > 0,
     'picking current provisional camera requests its first projection frame',
+  );
+
+  // 4. Explicitly picking the MP4 camera at 3,000 km starts its video stream.
+  assert.equal(layer.pickById('mp4-orbital-cam', { center: false }), true);
+  assert.ok(
+    videoSrcAssignments.length > 0,
+    'explicitly picking MP4 camera at 3,000 km starts video stream',
   );
   layer.destroy(viewer);
 });
