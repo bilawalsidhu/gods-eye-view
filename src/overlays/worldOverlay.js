@@ -1085,9 +1085,12 @@ function rebuildSourceCohorts(source) {
   const groups = new Map();
   source.demandByDomain.clear();
   let surfaceMarkerCount = 0;
+  let surfaceCanvasCount = 0;
   for (const entry of source.entries.values()) {
-    if (usesSurfaceMarkerCanvas(entry, paintLaneForOverlayEntry(entry))) {
+    const lane = paintLaneForOverlayEntry(entry);
+    if (lane === SURFACE_MARKER_LANE) {
       surfaceMarkerCount++;
+      if (usesSurfaceMarkerCanvas(entry, lane)) surfaceCanvasCount++;
     }
     if (!groups.has(entry.collisionGroup)) groups.set(entry.collisionGroup, []);
     groups.get(entry.collisionGroup).push(entry);
@@ -1099,6 +1102,7 @@ function rebuildSourceCohorts(source) {
     }
   }
   source.surfaceMarkerCount = surfaceMarkerCount;
+  source.surfaceCanvasCount = surfaceCanvasCount;
   let index = 0;
   for (const [domainId, entries] of groups) {
     const incumbentKeys = getOrCreateDomain(domainId).arbiter.selectedKeys;
@@ -1126,6 +1130,7 @@ function getOrCreateSource(sourceId, options = {}) {
       cohortLists: [],
       cohortCount: 0,
       surfaceMarkerCount: 0,
+      surfaceCanvasCount: 0,
       demandByDomain: new Map(),
       visibleIds: new Set(),
       options: normalizeSourceOptions(options),
@@ -1279,6 +1284,7 @@ export function clearOverlaySource(sourceId) {
   source.cohortLists.length = 0;
   source.cohortCount = 0;
   source.surfaceMarkerCount = 0;
+  source.surfaceCanvasCount = 0;
   source.demandByDomain.clear();
   if (_markerObstacles.delete(source.id)) _markerObstacleRevision++;
   updateEntryDiagnostics();
@@ -1716,10 +1722,18 @@ function hasActiveSurfaceMarkerEntries() {
   return false;
 }
 
+function hasActiveSurfaceCanvasEntries() {
+  for (let i = 0; i < _sourceList.length; i++) {
+    const source = _sourceList[i];
+    if (source.surfaceCanvasCount > 0 && sourceActive(source)) return true;
+  }
+  return false;
+}
+
 function surfaceCanvasNeeded() {
   return (
     activeCustomPaintLaneCount(PAINT_TARGET_SURFACE) > 0 ||
-    hasActiveSurfaceMarkerEntries()
+    hasActiveSurfaceCanvasEntries()
   );
 }
 
@@ -2357,7 +2371,8 @@ function prepareCustomPaintFrame(timestamp, keyhole) {
   _customPaintFrame.keyhole = keyhole;
   _customPaintFrame.uiRectCount = _uiOcclusionRects.length;
   _customPaintFrame.layoutRevision = _layoutRevision;
-  _customPaintFrame.hasSurfaceMarkers = surfaceCanvasNeeded();
+  _customPaintFrame.hasSurfaceMarkers =
+    surfaceCanvasNeeded() || hasActiveSurfaceMarkerEntries();
   return viewProjection;
 }
 

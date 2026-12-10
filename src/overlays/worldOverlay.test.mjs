@@ -3074,10 +3074,12 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
 
   const paintOrder = [];
   let calloutOccupied = null;
+  let lastHasSurfaceMarkers = null;
   const bracketLane = registerWorldOverlayPaintLane(
     'detection',
-    () => {
+    (paintFrame) => {
       paintOrder.push('z5-detection-brackets');
+      lastHasSurfaceMarkers = paintFrame.hasSurfaceMarkers;
     },
     { id: 'test-brackets', active: true, target: 'detection' },
   );
@@ -3127,6 +3129,17 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
     false,
     'ambient CCTV thumbnail stays off z4 so z5 traffic brackets cannot paint over it',
   );
+  assert.equal(
+    lastHasSurfaceMarkers,
+    true,
+    'detection still receives hasSurfaceMarkers=true when only ambient CCTV thumbnails are active',
+  );
+  const surfaceCanvas = document.getElementById('world-overlay-surface-canvas');
+  assert.equal(
+    surfaceCanvas.width === 0 && surfaceCanvas.height === 0,
+    true,
+    'lazy z4 surface canvas stays unallocated (0x0) when only ambient CCTV thumbnails are active',
+  );
 
   // Verify the ambient CCTV thumbnail does NOT claim an occupied rect against
   // detection callouts.
@@ -3145,6 +3158,15 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   assert.ok(
     dimmedDrawAlpha > 0 && dimmedDrawAlpha <= 0.36 && normalDrawAlpha > dimmedDrawAlpha * 2,
     `ambient CCTV thumbnail preserves 0.35x live-contact dimming (dimmed=${dimmedDrawAlpha}, normal=${normalDrawAlpha})`,
+  );
+
+  clearOverlaySource('cctv');
+  env.advanceTime(16);
+  env.postRender.raise();
+  assert.equal(
+    lastHasSurfaceMarkers,
+    false,
+    'hasSurfaceMarkers drops back to false once ambient CCTV thumbnails are cleared',
   );
 
   bracketLane.unregister();
