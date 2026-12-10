@@ -10089,6 +10089,16 @@
     "modules": ["src/data/spriteOrder.js"],
     "external": []
   },
+  "installation-names": {
+    "exports": ["./data/installation-names"],
+    "modules": [
+      "src/data/installationNames.js",
+      "src/i18n/marker.js",
+      "src/i18n/shippedLocales.js",
+      "src/maps/labelNames.js"
+    ],
+    "external": []
+  },
   "external-media": {
     "exports": ["./privacy/external-media"],
     "modules": ["src/privacy/externalMedia.js"],
