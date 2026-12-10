@@ -185,8 +185,8 @@ export function bindShellFields(viewer, cesium) {
           : null;
       },
       on(event, cb) {
-        if (event !== 'moveEnd') return () => {};
-        return camera()?.moveEnd?.addEventListener(cb) ?? (() => {});
+        if (event !== 'moveEnd' && event !== 'moveStart') return () => {};
+        return camera()?.[event]?.addEventListener(cb) ?? (() => {});
       },
     },
     frame: {
