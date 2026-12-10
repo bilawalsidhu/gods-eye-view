@@ -1,3 +1,4 @@
+import { bytesKey } from '../../data/bytesKey.js';
 import { findCamera } from '../../render/rendererOf.js';
 import {
   FRAME_SIGNATURE_W,
@@ -10,22 +11,6 @@ import {
   PROJECTION_IDLE_REFRESH_MS,
   PLACEHOLDER_REPAINT_MS,
 } from './policy.js';
-
-/**
- * A frame's bytes as a short key: its length and FNV-1a 32-bit hash. Two
- * different frames sharing one is possible but rare; the frame shown then
- * stays until a later one differs.
- * @param {Uint8Array} bytes
- * @returns {string}
- */
-export function frameBytesKey(bytes) {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < bytes.length; i++) {
-    hash ^= bytes[i];
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `${bytes.length}:${hash >>> 0}`;
-}
 
 /**
  * Whether a frame URL is on the page's own origin, read the way a browser
@@ -375,7 +360,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
     }
     if (runtime.frameRequest === request) runtime.frameRequest = null;
     if (runtime.image !== image || runtime.disposed) return;
-    const key = frameBytesKey(bytes);
+    const key = bytesKey(bytes);
     if (runtime.imageReady && key === runtime.frameBytesKey) {
       runtime.imageLoading = false;
       return;

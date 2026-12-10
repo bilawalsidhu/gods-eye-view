@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bindRenderer } from '../../render/rendererOf.js';
-import { createFrames, fitToProjection, frameBytesKey } from './frames.js';
+import { createFrames, fitToProjection } from './frames.js';
+import { bytesKey } from '../../data/bytesKey.js';
 import {
   FRAME_SIGNATURE_W,
   FRAME_SIGNATURE_H,
@@ -372,11 +373,11 @@ test('a frame request that fails leaves the plane loadable again', async (t) => 
   assert.equal(record.projection.image.src, undefined);
 });
 
-test('frame bytes keys tell different bytes apart', () => {
-  const a = frameBytesKey(new Uint8Array([1, 2, 3]));
-  assert.equal(a, frameBytesKey(new Uint8Array([1, 2, 3])));
-  assert.notEqual(a, frameBytesKey(new Uint8Array([1, 2, 4])));
-  assert.notEqual(a, frameBytesKey(new Uint8Array([1, 2, 3, 0])));
+test('bytes keys tell different bytes apart', () => {
+  const a = bytesKey(new Uint8Array([1, 2, 3]));
+  assert.equal(a, bytesKey(new Uint8Array([1, 2, 3])));
+  assert.notEqual(a, bytesKey(new Uint8Array([1, 2, 4])));
+  assert.notEqual(a, bytesKey(new Uint8Array([1, 2, 3, 0])));
 });
 
 test('a frame from another origin loads straight into the image', (t) => {

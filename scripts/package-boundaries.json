@@ -1388,6 +1388,7 @@
   "cctv-controls": {
     "exports": ["./ui/cctv"],
     "modules": [
+      "src/data/bytesKey.js",
       "src/data/cctvCalibrationWords.js",
       "src/data/headingDegrees.js",
       "src/data/iconOrientation.js",
@@ -1658,6 +1659,7 @@
   "ui-shell": {
     "exports": ["./ui/shell"],
     "modules": [
+      "src/data/bytesKey.js",
       "src/privacy/externalMedia.js",
       "src/app/stateChannel.js",
       "src/bloom.js",
@@ -4065,6 +4067,7 @@
   "cctv-layer": {
     "exports": ["./layers/cctv"],
     "modules": [
+      "src/data/bytesKey.js",
       "src/browserStorage.js",
       "src/data/aircraftRecession.js",
       "src/data/cameraFraming.js",
@@ -4964,6 +4967,7 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/data/bytesKey.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
       "src/privacy/externalMedia.js",
       "scripts/qa-street-level.mjs",
@@ -6600,6 +6604,7 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/data/bytesKey.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
       "src/privacy/externalMedia.js",
       "src/ui/kit/UiButton.vue",
