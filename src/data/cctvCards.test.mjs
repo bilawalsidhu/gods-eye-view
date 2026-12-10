@@ -13,6 +13,9 @@ import {
   CCTV_CARD_FETCH_STEADY_SPACING_MS,
   CCTV_CARD_MIN_SEP_PX,
   CCTV_FRAME_CACHE_MAX,
+  CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
+  CCTV_HOVER_CARD_FADE_END_M,
+  allowsCctvFramePrefetch,
   applyFrameResult,
   cardFetchPolicy,
   createCctvThumbnailOverlayEntry,
@@ -68,7 +71,9 @@ test('thumbnail entry carries the exact shipped contract and stable frame-slot r
   });
   assert.equal(entry.variant, 'thumbnail');
   assert.equal(entry.collisionGroup, 'ambient-card');
-  assert.equal(entry.paintLane, 'thumbnail');
+  assert.equal(entry.paintLane, 'surface-marker');
+  assert.equal(entry.altitudeFadeStart, 1_600);
+  assert.equal(entry.altitudeFadeEnd, 2_000);
   assert.equal(entry.interactive, true);
   assert.equal(entry.image, frameSlot, 'host receives the source-owned stable slot by reference');
   assert.equal(entry.thumbnailWidth, 96);
@@ -96,8 +101,11 @@ test('active CCTV thumbnail is protected while ambient and pinned policies stay 
   const active = createCctvThumbnailOverlayEntry({ ...base, active: true });
   assert.equal(ambient.protected, false);
   assert.equal(ambient.pinned, false);
+  assert.equal(ambient.paintLane, 'surface-marker');
   assert.equal(pinned.pinned, true);
+  assert.equal(pinned.paintLane, 'thumbnail');
   assert.equal(active.protected, true);
+  assert.equal(active.paintLane, 'thumbnail');
   assert.ok(active.priority > pinned.priority && pinned.priority > ambient.priority);
 });
 
@@ -238,4 +246,23 @@ test('planFrameCachePrune: default cap is the exported cache bound', () => {
   assert.equal(drops.length, 5);
   // Oldest stamps go first.
   assert.deepEqual(drops.sort(), ['cam-000', 'cam-001', 'cam-002', 'cam-003', 'cam-004']);
+});
+
+// ─── allowsCctvFramePrefetch ────────────────────────────────────────────────
+
+test('allowsCctvFramePrefetch gates background prefetch above the regional/metro ceiling', () => {
+  assert.equal(CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M, CCTV_HOVER_CARD_FADE_END_M);
+  assert.equal(allowsCctvFramePrefetch(1_500), true);
+  assert.equal(allowsCctvFramePrefetch(20_000), true);
+  assert.equal(allowsCctvFramePrefetch(CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M), true);
+  assert.equal(
+    allowsCctvFramePrefetch(CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M + 1),
+    false,
+  );
+  assert.equal(allowsCctvFramePrefetch(500_000), false);
+  assert.equal(allowsCctvFramePrefetch(3_000_000), false);
+  // Missing / non-finite pose degrades safely to allowed.
+  assert.equal(allowsCctvFramePrefetch(undefined), true);
+  assert.equal(allowsCctvFramePrefetch(null), true);
+  assert.equal(allowsCctvFramePrefetch(NaN), true);
 });

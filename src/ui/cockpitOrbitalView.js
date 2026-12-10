@@ -47,6 +47,12 @@ import {
   updateOrbitalFocus,
 } from './cockpitOrbitalFocus.js';
 import {
+  orbitalLandfall,
+  startOrbitalGeo,
+  stopOrbitalGeo,
+  tickOrbitalGeo,
+} from './cockpitOrbitalGeoOverlay.js';
+import {
   orbitalEyePosition,
   switchOrbitalSatellite,
 } from './cockpitOrbitalSatellites.js';
@@ -112,6 +118,9 @@ export function beginOrbital() {
     placeTracker: null,
     // The Swath and Reach drawn on the ground (src/ui/cockpitOrbitalSwath.js).
     swath: null,
+    // The map overlay: outlines, callouts and the land ahead
+    // (src/ui/cockpitOrbitalGeoOverlay.js).
+    geo: null,
   };
   state.placeTracker = createPlaceTracker({
     lookup: this.services.placeBelow,
@@ -124,6 +133,7 @@ export function beginOrbital() {
   });
   this.orbital = state;
   startOrbitalSwath.call(this);
+  startOrbitalGeo.call(this);
 }
 
 /** End the orbital session: restore the field of view and clear the HUD. */
@@ -131,6 +141,7 @@ export function endOrbital() {
   const state = this.orbital;
   if (!state) return;
   stopOrbitalSwath.call(this);
+  stopOrbitalGeo.call(this);
   this.orbital = null;
   state.placeTracker?.reset();
   // The renderer's own field of view again, following the view's shape.
@@ -389,6 +400,7 @@ export function updateOrbital(nowMs) {
   ) {
     this.lastHudUpdateMs = nowMs;
     trackPlace.call(this, info, nowMs);
+    tickOrbitalGeo.call(this, info, nowMs);
     publishOrbitalView.call(this, info, reading.transition);
   }
   if (
@@ -615,6 +627,10 @@ function publishOrbitalView(info, transition = IDLE_TRANSITION) {
     trackUp,
     northDeg: trackUp ? (360 - info.groundTrackDeg) % 360 : 0,
     place: state.place,
+    // The first land along the ground track while over water, or null
+    // (src/ui/cockpitOrbitalGeo.js): the country, an island it names, how
+    // far and, at the ground speed, how soon.
+    landfall: mount === null ? orbitalLandfall.call(this) : null,
     noradId: card ? null : (info.noradId ?? null),
     cosparId: card ? null : (info.cosparId ?? null),
     tle: card ? null : (info.tle ?? null),

@@ -15,15 +15,20 @@
  * contact a frame or two later without ever waiting on the GPU. This file holds the
  * arithmetic both sides share and the per-contact memory of the answers.
  *
- * Only contacts that opt in with `depthTested: true` are tested: the ones whose
+ * Outside Orbital View only contacts with `depthTested: true` are tested: those whose
  * marker the scene itself hides behind geometry. Everything else keeps its
  * label exactly as before, which covers contacts high above the ground
  * (aircraft, satellites): their markers are drawn on top of the scene by
  * design, their 3D models can fill the very pixel being read, and a label
  * that hid while its marker stayed on screen would be the worse mismatch.
  *
- * This file is plain arithmetic; it never touches the renderer.
+ * In Orbital View the ellipsoid handles the horizon. Only grazing rays use
+ * scene depth, to distinguish a nearer ridge from the visible Earth limb.
  */
+
+const ORBITAL_GRAZING_SIN_SQUARED = Math.sin((15 * Math.PI) / 180) ** 2;
+const ORBITAL_DEPTH_BIAS_FRACTION = 0.00025;
+const ORBITAL_DEPTH_FADE_MS = 120;
 
 /** Never less than this: covers a dot drawn a little above or into its road. */
 export const SURFACE_OCCLUSION_MIN_MARGIN_M = 3;
@@ -331,6 +336,7 @@ export class SurfaceOcclusion {
     this.reappearMs = SURFACE_REAPPEAR_MS;
     this.firstAnswerMs = SURFACE_FIRST_ANSWER_MS;
     this._phase = 0;
+    this._orbitalProbePosition = { x: 0, y: 0, z: 0 };
   }
 
   /**
@@ -362,14 +368,46 @@ export class SurfaceOcclusion {
   }
 
   /**
-   * Whether a contact's bracket and callout should be left out of this frame.
+   * Visibility of a contact's bracket and callout on this frame.
    * Starts a fresh test of the contact when one is due.
    * @param {string} layerId
    * @param {*} sourceId
    * @param {{x: number, y: number, z: number}} position
-   * @returns {boolean}
+   * @param {{x: number, y: number, z: number}|null} orbitalCamera
+   * @returns {number} Paint opacity from zero to one.
    */
-  isHidden(layerId, sourceId, position) {
+  opacity(layerId, sourceId, position, orbitalCamera = null) {
+    if (orbitalCamera) {
+      // The ellipsoid test already removed far-side contacts. Check grazing
+      // rays for foreground terrain near the limb. A nadir contact needs no GPU
+      // answer, even when its street-level marker opts into building depth.
+      const { x, y, z } = position;
+      const dx = orbitalCamera.x - x;
+      const dy = orbitalCamera.y - y;
+      const dz = orbitalCamera.z - z;
+      const dot = x * dx + y * dy + z * dz;
+      // sin(15 degrees)^2. Compare squares to avoid two roots per contact.
+      if (
+        dot > 0 &&
+        dot * dot >
+          ORBITAL_GRAZING_SIN_SQUARED *
+            (x * x + y * y + z * z) *
+            (dx * dx + dy * dy + dz * dz)
+      ) {
+        // If the ray grazes the limb again, an answer from the old view
+        // must not extinguish a marker that was fully visible at nadir.
+        if (this.contacts.size) this.contacts.get(layerId)?.delete(sourceId);
+        return 1;
+      }
+      // Test along the same camera ray, 0.025% of the range in front of
+      // the marker. This absorbs terrain datum and depth-buffer differences
+      // (100 m at 400 km) while a foreground ridge still occludes it.
+      const probePoint = this._orbitalProbePosition;
+      probePoint.x = x + dx * ORBITAL_DEPTH_BIAS_FRACTION;
+      probePoint.y = y + dy * ORBITAL_DEPTH_BIAS_FRACTION;
+      probePoint.z = z + dz * ORBITAL_DEPTH_BIAS_FRACTION;
+      position = probePoint;
+    }
     const now = this.now;
     let layer = this.contacts.get(layerId);
     if (!layer) {
@@ -395,9 +433,11 @@ export class SurfaceOcclusion {
         answered: false,
         firstSeenAt: now,
         seenAt: now,
+        alpha: 1,
       };
       layer.set(sourceId, contact);
     }
+    const frameStep = now - contact.seenAt;
     contact.seenAt = now;
     this.testedCount++;
     if (
@@ -415,17 +455,38 @@ export class SurfaceOcclusion {
     // the pace in force now. A later change of pace must not bring back a
     // "hidden" that has already run out.
     if (contact.lastHiddenAt !== contact.appliedHiddenAt) {
+      // A single sampled depth at a grazing angle can belong to the
+      // neighboring terrain pixel. Confirm it on another scheduled test.
+      if (
+        !orbitalCamera ||
+        contact.lastHiddenAt - contact.appliedHiddenAt <= this.retestMs * 1.5
+      ) {
+        contact.hiddenUntil = contact.lastHiddenAt + this.reappearMs;
+      }
       contact.appliedHiddenAt = contact.lastHiddenAt;
-      contact.hiddenUntil = contact.lastHiddenAt + this.reappearMs;
     }
     const hidden =
       now < contact.hiddenUntil ||
       // Not yet answered: held back while a working probe finds out.
-      (!contact.answered &&
+      (!orbitalCamera &&
+        !contact.answered &&
         this.probe.mode === 'async' &&
         now - contact.firstSeenAt < this.firstAnswerMs);
-    if (hidden) this.hiddenCount++;
-    return hidden;
+    if (orbitalCamera) {
+      const step = frameStep / ORBITAL_DEPTH_FADE_MS;
+      contact.alpha = hidden
+        ? Math.max(0, contact.alpha - step)
+        : Math.min(1, contact.alpha + step);
+    } else {
+      contact.alpha = hidden ? 0 : 1;
+    }
+    if (contact.alpha === 0) this.hiddenCount++;
+    return contact.alpha;
+  }
+
+  /** Whether scene geometry fully conceals a street-level marker. */
+  isHidden(layerId, sourceId, position) {
+    return this.opacity(layerId, sourceId, position) === 0;
   }
 
   /** Forget contacts that are no longer drawn. */

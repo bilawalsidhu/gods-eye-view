@@ -3955,6 +3955,22 @@ test('[AR-MultiLayer] launches, rail, air-quality AQI tiers, traffic JAM/free-fl
           point: { pos: worldAtScreen(790, 450), show: false },
         },
       ],
+      _jamCallouts: [
+        {
+          position: worldAtScreen(760, 450),
+          sourceId: 'jam:300:0:0',
+          id: 'JAM',
+          metric: '25%',
+          type: 'VEH',
+          tier: 'veh_jam',
+          salience: 2,
+          depthTested: false,
+          bracketShape: 'half',
+          bracketHalfWidth: 8,
+          bracketHalfHeight: 8,
+          bracketAlpha: 0.92,
+        },
+      ],
     };
     const trafficMethods = createTrafficControls({
       state: trafficState,
@@ -3963,18 +3979,25 @@ test('[AR-MultiLayer] launches, rail, air-quality AQI tiers, traffic JAM/free-fl
       source: { getFlowSessionStats: () => ({}) },
     }).methods;
     const cars = trafficMethods.getDetectableObjects();
-    assert.equal(cars.length, 2, 'hidden traffic dot must be skipped');
+    assert.equal(cars.length, 3, '2 visible dots + 1 corridor JAM callout (hidden dot skipped)');
     assert.equal(cars[0].id, '', 'free-flow traffic dot stays bracket-only');
     assert.equal(cars[0].tier, 'veh_free');
-    assert.equal(cars[1].id, 'JAM');
-    assert.equal(cars[1].metric, '25%');
-    assert.equal(cars[1].salience, 1);
+    assert.equal(cars[0].bracketHalfWidth, 8);
+    assert.equal(cars[0].bracketHalfHeight, 6);
+    assert.equal(cars[1].id, '', 'jam traffic dot is bracket-only (corridor carries JAM plate)');
     assert.equal(cars[1].tier, 'veh_jam');
-    // Changing speedScale slider must NOT alter JAM callout metric
+    assert.equal(cars[1].salience, 0);
+    assert.equal(cars[2].sourceId, 'jam:300:0:0');
+    assert.equal(cars[2].id, 'JAM');
+    assert.equal(cars[2].metric, '25%');
+    assert.equal(cars[2].salience, 2);
+    assert.equal(cars[2].bracketShape, 'half');
+    assert.equal(cars[2].tier, 'veh_jam');
+    // Changing speedScale slider must NOT alter corridor JAM callout metric
     trafficMethods.setParams({ speedScale: 3.0 });
     const carsAfterScale = trafficMethods.getDetectableObjects();
     assert.equal(
-      carsAfterScale[1].metric,
+      carsAfterScale[2].metric,
       '25%',
       'JAM callout must be invariant to speedScale',
     );
@@ -6566,7 +6589,7 @@ test('an isolated vessel label stays readable through the aperture in both direc
   }
 });
 
-test('Regional paint between solves brackets a new glyph outside the text aperture', () => {
+test('Regional brackets admit a new glyph outside the text aperture at the next solve', () => {
   const env = installHostEnv({ altitudeM: 120_000 });
   const rows = [
     { id: 'selected', type: 'AIR', position: worldAtScreen(800, 450) },
@@ -6596,13 +6619,19 @@ test('Regional paint between solves brackets a new glyph outside the text apertu
       bracketHalfHeight: 9,
     });
     env.ctx.calls.length = 0;
-    env.viewer.camera.viewMatrix[12] += 0.001;
     env.advance(16);
     env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    assert.equal(getDetectionDiagnostics().boxCount, 1);
+    assert.ok(
+      !getDetectionDiagnostics().labeledKeys.includes('flights:arrival'),
+    );
+    env.ctx.calls.length = 0;
+    env.advance(125);
+    env.postRender.raise();
     const diag = getDetectionDiagnostics();
-    assert.equal(diag.didSolve, false);
+    assert.equal(diag.didSolve, true);
     assert.equal(diag.boxCount, 2);
-    assert.ok(!diag.labeledKeys.includes('flights:arrival'));
     const paths = [
       ...new Set(
         env.ctx.calls
@@ -6614,12 +6643,17 @@ test('Regional paint between solves brackets a new glyph outside the text apertu
     // dims to the approved peripheral floor in its own alpha-band Path2D.
     assert.equal(paths.length, 2);
     const arrivalPath = paths.find((p) =>
-      p.points.some((pt) => pt[0] === 93.5 && pt[1] === 191.5),
+      p.points.some(
+        (pt) => Math.abs(pt[0] - 93.5) < 1e-5 && Math.abs(pt[1] - 191.5) < 1e-5,
+      ),
     );
     assert.ok(arrivalPath, 'outside-aperture arrival bracket was painted');
     assert.equal(arrivalPath.points.length, 12);
     assert.ok(
-      arrivalPath.points.some((pt) => pt[0] === 107.5 && pt[1] === 209.5),
+      arrivalPath.points.some(
+        (pt) =>
+          Math.abs(pt[0] - 107.5) < 1e-5 && Math.abs(pt[1] - 209.5) < 1e-5,
+      ),
     );
   } finally {
     env.cleanup();
@@ -7930,5 +7964,162 @@ test('spotlight challengers smoothly displace ordinary same-layer incumbents at 
       crossArbiter.selectedKeys.has(vesselInc.key),
       `flights spotlight challenger must never evict later-layer ${label} incumbent`,
     );
+  }
+});
+
+test('ALPR cluster count badges paint a dark backing pill with brightened numerals and exclude overlapping ALPR labels', () => {
+  const width = 1280;
+  const height = 720;
+  const env = installHostEnv({ width, height, altitudeM: 18_000 });
+  const center = Cesium.Cartesian3.fromDegrees(-97.7431, 30.2672, 150);
+  const enu = Cesium.Transforms.eastNorthUpToFixedFrame(center);
+  const camera = env.viewer.camera;
+  Cesium.Matrix4.computePerspectiveFieldOfView(
+    Math.PI / 3,
+    width / height,
+    1,
+    1e8,
+    camera.frustum.projectionMatrix,
+  );
+  const eye = Cesium.Matrix4.multiplyByPoint(
+    enu,
+    new Cesium.Cartesian3(0, 0, 18_000),
+    new Cesium.Cartesian3(),
+  );
+  camera.positionWC = eye;
+  camera.positionCartographic = Cesium.Cartographic.fromCartesian(eye);
+  Cesium.Matrix4.computeView(
+    eye,
+    Cesium.Cartesian3.normalize(
+      Cesium.Cartesian3.subtract(center, eye, new Cesium.Cartesian3()),
+      new Cesium.Cartesian3(),
+    ),
+    new Cesium.Cartesian3(enu[4], enu[5], enu[6]),
+    new Cesium.Cartesian3(enu[0], enu[1], enu[2]),
+    camera.viewMatrix,
+  );
+  const mpp = (2 * 18_000 * Math.tan(Math.PI / 6)) / height;
+  const cameras = [];
+  for (let i = 0; i < 14; i++) {
+    cameras.push({
+      id: 'ALPR',
+      sourceId: `alpr:${i}`,
+      metric: ['N', 'S', 'E', 'W'][i % 4],
+      type: 'ALPR',
+      tier: 'fixture',
+      tracked: false,
+      position: Cesium.Matrix4.multiplyByPoint(
+        enu,
+        new Cesium.Cartesian3((i % 4) * 5 * mpp, Math.floor(i / 4) * 5 * mpp, 0),
+        new Cesium.Cartesian3(),
+      ),
+      bracketHalfWidth: 10,
+      bracketHalfHeight: 10,
+    });
+  }
+  cameras.push({
+    id: 'ALPR',
+    sourceId: 'alpr:near-1',
+    metric: 'N',
+    type: 'ALPR',
+    tier: 'fixture',
+    tracked: false,
+    position: Cesium.Matrix4.multiplyByPoint(
+      enu,
+      new Cesium.Cartesian3(18 * mpp, 2 * mpp, 0),
+      new Cesium.Cartesian3(),
+    ),
+    bracketHalfWidth: 10,
+    bracketHalfHeight: 10,
+  });
+
+  const textDraws = [];
+  const pillFills = [];
+  const origFillText = env.ctx.fillText.bind(env.ctx);
+  env.ctx.fillText = (text, x, y) => {
+    textDraws.push({
+      text,
+      x,
+      y,
+      fillStyle: env.ctx.fillStyle,
+      alpha: env.ctx.globalAlpha,
+    });
+    origFillText(text, x, y);
+  };
+  const origFill = env.ctx.fill.bind(env.ctx);
+  env.ctx.fill = (...args) => {
+    pillFills.push({
+      fillStyle: env.ctx.fillStyle,
+      alpha: env.ctx.globalAlpha,
+    });
+    origFill(...args);
+  };
+
+  try {
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'alpr-cameras', getDetectableObjects: () => cameras }],
+      () => {},
+    );
+    setMode('BALANCED');
+    setDetectionTuning({ densityPct: 100 });
+
+    for (let f = 0; f < 4; f++) {
+      env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+      textDraws.length = 0;
+      pillFills.length = 0;
+      env.advance(120);
+      env.postRender.raise();
+    }
+
+    const diag = getDetectionDiagnostics();
+    assert.ok(
+      diag.bracketGroups.length > 0,
+      'dense ALPR cluster emits at least one cluster-count badge',
+    );
+    const badge = diag.bracketGroups[0];
+    const badgeDraw = textDraws.find((d) => d.text === String(badge.count));
+    assert.ok(badgeDraw, `expected fillText for count ${badge.count}`);
+    assert.notEqual(
+      badgeDraw.fillStyle,
+      '#7fb6c4',
+      'cluster numeral color should be brightened toward white for daytime contrast',
+    );
+    assert.ok(
+      badgeDraw.alpha >= 0.9,
+      `expected >= 0.9 numeral alpha, got ${badgeDraw.alpha}`,
+    );
+    const hasDarkBacking =
+      pillFills.some(
+        (f) =>
+          String(f.fillStyle || '').startsWith('rgba(6, 12, 20,') &&
+          f.alpha >= 0.85,
+      ) ||
+      env.ctx.calls.some(
+        (c) =>
+          c[0] === 'fillRect' &&
+          String(c[5] || '').startsWith('rgba(6, 12, 20,') &&
+          c[6] >= 0.85,
+      );
+    assert.ok(
+      hasDarkBacking,
+      'cluster badge paints a dark translucent backing pill at high readability alpha',
+    );
+
+    const alprLabelTexts = textDraws.filter((d) => d.text === 'ALPR');
+    for (const label of alprLabelTexts) {
+      for (const bg of diag.bracketGroups) {
+        const overlaps =
+          Math.abs(label.x - bg.x) < 26 && Math.abs(label.y - bg.y) < 16;
+        assert.equal(
+          overlaps,
+          false,
+          `ALPR label at (${label.x}, ${label.y}) must not overlap cluster badge ${bg.count} at (${bg.x}, ${bg.y})`,
+        );
+      }
+    }
+  } finally {
+    env.cleanup();
   }
 });

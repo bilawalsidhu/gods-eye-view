@@ -17,7 +17,7 @@ import { CockpitDisplayPortal } from './cockpitDisplayPortal.js';
 const coreClasses = (el) =>
   [...el.classList].filter((name) => !name.startsWith('ui-')).join(' ');
 
-// UTILITIES' Draw and Import, as the Utilities panel holds them.
+// TOOLS' Draw and Import, as the Tools panel holds them.
 const UtilitiesTools = { render: () => [h(DrawControls), h(GeoImport)] };
 
 function fixture(t, view = DisplayPanel) {
@@ -483,7 +483,7 @@ test('the 3D aircraft group renders what AircraftDisplay shows', async (t) => {
 test('DISPLAY no longer holds Draw or Import', (t) => {
   const { $ } = fixture(t);
   for (const id of ['draw-toggle', 'draw-mode-row', 'geo-import-button'])
-    assert.equal($(id), null, `${id} moved to UTILITIES`);
+    assert.equal($(id), null, `${id} moved to TOOLS`);
 });
 
 test('the Draw controls render what the draw tool publishes', async (t) => {
@@ -689,13 +689,15 @@ test('VisualSettings publishes a style’s parameters and writes a moved slider�
     );
   assert.deepEqual(labels(), ['Contrast', 'Grain', 'Vignette']);
   const grain = $('param-sliders').querySelectorAll('input.param-slider')[1];
-  grain.value = '0.8';
+  assert.equal(grain.max, '2');
+  assert.equal(grain.step, '0.01');
+  grain.value = '1.83';
   grain.dispatchEvent(new Event('input', { bubbles: true }));
   await nextTick();
-  assert.equal(owner.stages.noir.uniforms.grainAmt, 0.8);
+  assert.equal(owner.stages.noir.uniforms.grainAmt, 1.83);
   assert.equal(
     $('param-sliders').querySelectorAll('.param-value')[1].textContent,
-    '0.80',
+    '1.83',
   );
   assert.deepEqual(renders, ['style-param-slider']);
   assert.equal(shared, 1);
@@ -886,4 +888,49 @@ test('a group added to Effects shows its toggles, notes and sliders, and goes', 
   store.publishGroup('conditions', null);
   await nextTick();
   assert.equal($('conditions-group'), null, 'gone once removed');
+});
+
+test('the Quality group shows the Auto tier, changes presets, and disables unavailable choices', async (t) => {
+  const { store, $ } = fixture(t);
+  const choices = [];
+  const show = (preset) =>
+    store.publishQuality({
+      preset,
+      resolved: preset === 'auto' ? 'balanced' : preset,
+      available: true,
+    });
+  store.connect({
+    setQualityPreset(preset) {
+      choices.push(preset);
+      show(preset);
+    },
+  });
+  store.publishFrameRate({ fps: 90, stop: 90, min: 30, max: 250, step: 10 });
+  show('auto');
+  await nextTick();
+  const group = $('quality-group');
+  assert.equal(group.nextElementSibling.id, 'frame-rate-group');
+  const radios = [...group.querySelectorAll('[role=radio]')];
+  assert.deepEqual(
+    radios.map((el) => el.textContent.trim()),
+    ['Auto', 'Low', 'Balanced', 'High', 'Ultra'],
+  );
+  assert.equal(radios[0].getAttribute('aria-checked'), 'true');
+  assert.equal($('quality-hint').textContent.trim(), 'Auto · Balanced');
+  radios[3].click();
+  await nextTick();
+  assert.deepEqual(choices, ['high']);
+  assert.equal(radios[3].getAttribute('aria-checked'), 'true');
+  assert.equal($('quality-hint').textContent.trim(), '');
+  assert.equal($('frame-rate-slider').value, '90');
+  store.publishQuality({ preset: 'auto', resolved: 'low', available: true });
+  await nextTick();
+  assert.equal($('quality-hint').textContent.trim(), 'Auto · Low');
+  store.publishQuality({ preset: 'auto', resolved: 'high', available: true });
+  await nextTick();
+  assert.equal($('quality-hint').textContent.trim(), 'Auto · High');
+  store.publishQuality({ preset: 'auto', resolved: 'high', available: false });
+  await nextTick();
+  assert.ok(radios.every((el) => el.disabled));
+  assert.equal($('quality-hint').textContent.trim(), 'Unavailable');
 });

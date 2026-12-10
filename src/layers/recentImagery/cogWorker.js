@@ -22,6 +22,15 @@ import {
   renderTile,
 } from './cogTiles.js';
 import { clippedShare, isBrightScene, paintReflectance } from './tone.js';
+import { boxKey } from './model.js';
+import {
+  cloudShare,
+  countAt,
+  projectSamples,
+  samplePoints,
+  SCL_NODATA,
+  sclLevel,
+} from './sclCloud.js';
 
 // Eight scenes of a day, each opened as a TCI or as three reflectance bands.
 const OPEN_LIMIT = 24;
@@ -31,6 +40,8 @@ const PREVIEW_SHARES = 256;
 const PREVIEW_DEADLINE_MS = 5_000;
 // Tone decisions of recent days, by their scenes.
 const DAY_TONES = 64;
+/** Days' cloud over a box, by their scenes and the box. */
+const SITE_CLOUDS = 512;
 // Compressed blocks of all open files share 32 MiB. Each read holds the blocks it needs.
 const BLOCK_CACHE_BYTES = 32 * 1024 * 1024;
 // Decoded tiles across all levels share 48 MiB.
@@ -94,9 +105,14 @@ function allSamplesAre(values, expected) {
 
 /**
  * Finest image followed by reduced-resolution overviews sharing its origin:
- * 8-bit RGB, or with `band` one unsigned 16-bit sample (a reflectance band).
+ * 8-bit RGB, with `band` one unsigned 16-bit sample (a reflectance band), or
+ * with `classes` one unsigned 8-bit sample (the scene classification).
  */
-export async function levelsOf(tiff, onImage, { band = false } = {}) {
+export async function levelsOf(
+  tiff,
+  onImage,
+  { band = false, classes = false } = {},
+) {
   const full = await tiff.getImage(0);
   const fullWidth = full.getWidth();
   const [resX, resY] = full.getResolution();
@@ -137,7 +153,7 @@ export async function levelsOf(tiff, onImage, { band = false } = {}) {
     if (![1, 5, 8, 32946].includes(directory.Compression ?? 1))
       throw new Error('Unsupported COG compression');
     if (
-      (band
+      (band || classes
         ? directory.SamplesPerPixel !== 1
         : (directory.SamplesPerPixel ?? 3) < 3) ||
       !allSamplesAre(directory.BitsPerSample ?? 8, band ? 16 : 8) ||
@@ -273,13 +289,22 @@ export function createOpenCache(open, limit = OPEN_LIMIT) {
 
 export function createCogOpener({
   fetchImpl = (...args) => globalThis.fetch(...args),
+  // A cloud mask's few small reads go ahead of queued image reads, so a
+  // large drape cannot hold back the day's cloud figure.
+  urgent = (url) => /\/SCL\.tif$/.test(url),
 } = {}) {
   const blocks = createByteCache(BLOCK_CACHE_BYTES);
   const limiter = createRangeLimiter();
   const pending = new Map();
   return createOpenCache((url) =>
     GeoTIFF.fromSource(
-      createRangeSource(url, { fetchImpl, blocks, limiter, pending }),
+      createRangeSource(url, {
+        fetchImpl,
+        blocks,
+        limiter,
+        pending,
+        urgent: urgent(url),
+      }),
     ),
   );
 }
@@ -506,13 +531,16 @@ export function createCogHandler({
   const prefixes = new WeakMap();
   const shares = createLru(PREVIEW_SHARES);
   const tones = createLru(DAY_TONES);
+  const siteClouds = createLru(SITE_CLOUDS);
   function levelsFor(tiff, url, options) {
     if (!opened.has(tiff)) {
       const value = levelsOf(
         tiff,
         (image, index) => {
           prefixes.set(image, url + '|' + index);
-          cacheDecodedTiles(image, url + '|' + index, decoded);
+          // Class blocks are counted once and let go, never kept decoded.
+          if (!options?.classes)
+            cacheDecodedTiles(image, url + '|' + index, decoded);
         },
         options,
       );
@@ -834,10 +862,71 @@ export function createCogHandler({
     }
   }
 
+  /**
+   * Cloud over the box from the day's SCL files: the first scene with a
+   * class at a sample point decides it. A scene that fails is skipped; with
+   * every scene failed, the first failure is thrown.
+   */
+  async function measureCloud({ box, scenes }, signal) {
+    const masked = (Array.isArray(scenes) ? scenes : []).filter(
+      (granule) => typeof granule?.assets?.scl === 'string',
+    );
+    if (!masked.length) throw new Error('No cloud mask');
+    const key = [...masked.map((granule) => granule.id), boxKey(box)].join('|');
+    const known = siteClouds.get(key);
+    if (known) return { bytes: null, drawn: false, result: known };
+    const points = samplePoints(box);
+    const decided = new Uint8Array(points.count);
+    const failures = [];
+    for (const granule of masked) {
+      signal.throwIfAborted();
+      // Later scenes cannot change a point the earlier ones decided.
+      if (!decided.includes(SCL_NODATA)) break;
+      try {
+        const url = granule.assets.scl;
+        const { epsg, levels } = await levelsFor(await open(url), url, {
+          classes: true,
+        });
+        const xy = projectSamples(points, epsg ?? granule.epsg);
+        if (!xy) throw new Error('Unsupported cloud mask projection');
+        const chosen = sclLevel(levels, xy);
+        if (!chosen) continue;
+        const level = levels[chosen.overview];
+        const [values] = await level.image.readRasters({
+          window: chosen.window,
+          samples: [0],
+          interleave: false,
+          signal,
+        });
+        countAt(
+          points,
+          xy,
+          {
+            window: chosen.window,
+            pixelSize: level.pixelSize,
+            origin: level.origin,
+            values,
+            width: chosen.window[2] - chosen.window[0],
+          },
+          decided,
+        );
+      } catch (error) {
+        if (signal.aborted) throw error;
+        failures.push(error);
+      }
+    }
+    if (failures.length === masked.length) throw failures[0];
+    const result = cloudShare(decided);
+    // A day with a failed scene may be missing points; it is not kept.
+    if (!failures.length) siteClouds.set(key, result);
+    return { bytes: null, drawn: false, result };
+  }
+
   const draws = new Map([
     ['tile', drawTile],
     ['thumbnail', drawThumbnail],
     ['export', drawExport],
+    ['cloud', measureCloud],
   ]);
 
   async function handle(message) {
@@ -854,8 +943,11 @@ export function createCogHandler({
     const controller = new AbortController();
     running.set(id, controller);
     try {
-      const { bytes, drawn } = await draw(message, controller.signal);
-      post({ id, ok: true, bytes, drawn }, bytes ? [bytes] : []);
+      const { bytes, drawn, result } = await draw(message, controller.signal);
+      post(
+        { id, ok: true, bytes, drawn, ...(result && { result }) },
+        bytes ? [bytes] : [],
+      );
     } catch (error) {
       if (controller.signal.aborted) post({ id, ok: false, cancelled: true });
       else post({ id, ok: false, error: String(error?.message ?? error) });

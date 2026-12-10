@@ -98,9 +98,15 @@ export function cesiumCapabilities(scene, only) {
     'cameraChangeThreshold',
     // Every hold and release is told (`onHoldsChange`).
     'holdChanges',
-    // The zoom-out guard reads the scene's own controller and frame events.
+    // The zoom-out guard reads the scene's own controller and preRender.
     ...(scene?.screenSpaceCameraController && scene?.preRender
       ? ['keepEarthFramed']
+      : []),
+    // The north-lock guard also listens on postUpdate.
+    ...(scene?.screenSpaceCameraController &&
+    scene?.preRender &&
+    scene?.postUpdate
+      ? ['northLock']
       : []),
     ...gpuIconCapabilities(scene),
     // Icon sets cluster on screen, on billboards and the GPU (`draw.js`).
@@ -409,6 +415,7 @@ export function createCesiumPorts(
       // The latch stays as Cesium keeps it: a resume before that callback
       // runs keeps the one loop rather than start a second.
       widget.useDefaultRenderLoop = !suspended;
+      effectsPart?.setSuspended?.(suspended);
       if (!suspended) scene.requestRender();
     },
     // Draws even when nothing asked for a frame; throws when it fails.
@@ -487,6 +494,8 @@ export function createCesiumPorts(
       report,
       thresholds: capabilities.has('cameraChangeThreshold'),
       followFrame: capabilities.has('followFrame'),
+      keepEarthFramed: capabilities.has('keepEarthFramed'),
+      northLock: capabilities.has('northLock'),
     });
   const cameraPart = controlled
     ? { port: controlled.port, dispose: () => controlled.dispose() }
@@ -505,6 +514,22 @@ export function createCesiumPorts(
           : {}),
       });
   const cameraPort = cameraPart.port;
+  if (typeof cameraPort.positionInto !== 'function') {
+    cameraPort.positionInto = (out) => {
+      const p = camera.positionWC;
+      if (!p) return null;
+      if (out instanceof Float64Array) {
+        out[0] = p.x;
+        out[1] = p.y;
+        out[2] = p.z;
+        return out;
+      }
+      out.x = p.x;
+      out.y = p.y;
+      out.z = p.z;
+      return out;
+    };
+  }
   if (capabilities.has('pointVisibility'))
     cameraPort.visiblePoints = createPointsVisibility(scene, camera);
   measureCameraChanged = cameraPart.measureChanged ?? null;

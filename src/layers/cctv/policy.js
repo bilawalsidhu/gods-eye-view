@@ -1,6 +1,15 @@
 export { ACTIVE_FRAME_REFRESH_MS } from './sourcePolicy.js';
-import { CCTV_CARD_FETCH_BURST_SPACING_MS } from '../../data/cctvCards.js';
+import {
+  CCTV_CARD_FETCH_BURST_SPACING_MS,
+  CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
+} from '../../data/cctvCards.js';
+export { CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M };
 import { CCTV_AMBIENT_CARD_MAX } from '../../data/cctvLod.js';
+import {
+  ATLAS_ORB_RECIPES,
+  atlasGlowStemSvg,
+} from '../../data/atlasMarkers.js';
+import { hollowDotSvg, microDotSvg } from '../../data/geojsonPins.js';
 import { hexColor } from '../../render/color.js';
 
 // ---------------------------------------------------------------------------
@@ -242,6 +251,27 @@ export const CAMERA_ICON = cameraIcon();
 export const IDLE_CAMERA_ICON = cameraIcon('#ffffff');
 
 /**
+ * Neutral white micro-dot sprites tinted per row in IconSetPrimitive.
+ * On Cesium's `czm_nearFarScalar` (`pow(t, 0.2)`) over `CAMERA_SCALE_BY_DISTANCE`
+ * (near 350 m @ 1.25x -> far 4,000 km @ 0.42x), quad size crosses 26.7 px at
+ * ~44.7 km. With `radius: 7.5` in the 48 px viewBox, the visible dot renders at
+ * ~8.3 px at 45 km, ~6.5 px at 600 km regional, and ~4.5 px (+ dark halo) at
+ * 2,200 km orbit before GPU `imageLod` swaps cleanly to `IDLE_CAMERA_ICON`.
+ */
+export const CCTV_SOLID_DOT_ICON = microDotSvg({
+  fill: '#ffffff',
+  radius: 7.5,
+});
+export const CCTV_HOLLOW_DOT_ICON = hollowDotSvg({
+  stroke: '#ffffff',
+  strokeOpacity: 1,
+  radius: 7.5,
+});
+
+/** CSS pixel threshold where GPU `imageLod` switches micro-dot -> camera icon (~44.7 km). */
+export const CAMERA_LOD_SWITCH_PX = 26.7;
+
+/**
  * Seed camera definitions used when no live sources are available.
  * Each seed references a city from CITY_POIS and a POI index within that city,
  * plus offsets to place the camera near the POI.
@@ -477,15 +507,163 @@ export const CAMERA_SEEDS = [
 // Visual style constants: renderer colours, [r, g, b, a] in 0..1
 // ---------------------------------------------------------------------------
 
-/** Shared accent for idle still cameras and grouped cameras. */
+/**
+ * Shared accent tokens for the glow-dot presentation (`markerMode: 'glow'`):
+ * the glow dots, atlas stems and street badges, the feed filter chips and
+ * the glow summary cards all read them. Live video is a cool luminous cyan,
+ * snapshot stills a soft coral-amber and unverified feeds slate.
+ */
 export const CAMERA_GREEN = '#5dff8f';
+export const CCTV_VIDEO_HEX = '#5cc8ff';
+export const CCTV_STILL_HEX = '#ffa07a';
+export const CCTV_UNKNOWN_HEX = '#94a3b8';
+export const CCTV_COUNT_RING_HEX = 'rgba(169, 212, 238, 0.52)';
+export const CCTV_COUNT_TEXT_HEX = 'rgba(205, 232, 244, 0.88)';
 export const COUNT_CAMERA_ICON = cameraIcon(CAMERA_GREEN);
+/** The classic marker mode's sky-ice still tone, kept apart from the glow tokens. */
+const CLASSIC_STILL_HEX = '#7dd3fc';
+export const COMPACT_COUNT_CAMERA_ICON = cameraIcon(CLASSIC_STILL_HEX);
 
-export const IDLE_CAMERA_COLOR = hexColor(CAMERA_GREEN);
+/**
+ * Baked WebGL luminous glow sprites for zero-numeral CCTV rendering, built
+ * from the unified `atlasGlowStemSvg` generator and `ATLAS_ORB_RECIPES`:
+ * - Video (Continental/Regional): #5cc8ff core (r=6.0, 0.95) + lush halo + white pip
+ * - Still (Continental/Regional): #5cc8ff core (r=6.0, 0.62) + lush halo, no pip
+ * - Unknown: #5cc8ff translucent filled core (0.56) + soft inner highlight + lush halo
+ * - Orbital (Band 0 >= 7,000 km): compact luminous orb (r=4.5, halo r=13.5, no pip)
+ */
+const CONTINENTAL_ORB = ATLAS_ORB_RECIPES.continental;
+const ORBITAL_ORB = ATLAS_ORB_RECIPES.orbital;
+
+export const CCTV_VIDEO_GLOW_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: CONTINENTAL_ORB.coreRadius,
+  coreOpacity: CONTINENTAL_ORB.coreOpacity,
+  rim: CONTINENTAL_ORB.rim,
+  rimWidth: CONTINENTAL_ORB.rimWidth,
+  rimOpacity: CONTINENTAL_ORB.rimOpacity,
+  haloRadius: CONTINENTAL_ORB.haloRadius,
+  haloOpacity: CONTINENTAL_ORB.haloOpacity,
+  haloMidOpacity: CONTINENTAL_ORB.haloMidOpacity,
+  pip: true,
+}).image;
+export const CCTV_STILL_GLOW_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: CONTINENTAL_ORB.coreRadius,
+  coreOpacity: 0.62,
+  rim: CONTINENTAL_ORB.rim,
+  rimWidth: CONTINENTAL_ORB.rimWidth,
+  rimOpacity: CONTINENTAL_ORB.rimOpacity,
+  haloRadius: CONTINENTAL_ORB.haloRadius,
+  haloOpacity: CONTINENTAL_ORB.haloOpacity,
+  haloMidOpacity: CONTINENTAL_ORB.haloMidOpacity,
+  pip: false,
+}).image;
+export const CCTV_UNKNOWN_RING_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: CONTINENTAL_ORB.coreRadius,
+  coreOpacity: CONTINENTAL_ORB.coreOpacity,
+  rim: CONTINENTAL_ORB.rim,
+  rimWidth: CONTINENTAL_ORB.rimWidth,
+  rimOpacity: CONTINENTAL_ORB.rimOpacity,
+  haloRadius: CONTINENTAL_ORB.haloRadius,
+  haloOpacity: CONTINENTAL_ORB.haloOpacity,
+  haloMidOpacity: CONTINENTAL_ORB.haloMidOpacity,
+  pip: false,
+  hollow: true,
+}).image;
+export const CCTV_VIDEO_CRISP_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: ORBITAL_ORB.coreRadius,
+  coreOpacity: ORBITAL_ORB.coreOpacity,
+  rim: ORBITAL_ORB.rim,
+  rimWidth: ORBITAL_ORB.rimWidth,
+  rimOpacity: ORBITAL_ORB.rimOpacity,
+  haloRadius: ORBITAL_ORB.haloRadius,
+  haloOpacity: ORBITAL_ORB.haloOpacity,
+  haloMidOpacity: ORBITAL_ORB.haloMidOpacity,
+  pip: false,
+}).image;
+export const CCTV_STILL_CRISP_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: ORBITAL_ORB.coreRadius,
+  coreOpacity: 0.62,
+  rim: ORBITAL_ORB.rim,
+  rimWidth: ORBITAL_ORB.rimWidth,
+  rimOpacity: ORBITAL_ORB.rimOpacity,
+  haloRadius: ORBITAL_ORB.haloRadius,
+  haloOpacity: ORBITAL_ORB.haloOpacity,
+  haloMidOpacity: ORBITAL_ORB.haloMidOpacity,
+  pip: false,
+}).image;
+export const CCTV_UNKNOWN_CRISP_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: ORBITAL_ORB.coreRadius,
+  coreOpacity: ORBITAL_ORB.coreOpacity,
+  rim: ORBITAL_ORB.rim,
+  rimWidth: ORBITAL_ORB.rimWidth,
+  rimOpacity: ORBITAL_ORB.rimOpacity,
+  haloRadius: ORBITAL_ORB.haloRadius,
+  haloOpacity: ORBITAL_ORB.haloOpacity,
+  haloMidOpacity: ORBITAL_ORB.haloMidOpacity,
+  pip: false,
+  hollow: true,
+}).image;
+
+/** Deterministic altitude thinning bands for WebGL CCTV glow dots. */
+export const GLOW_BAND_MACRO_M = 7_000_000;
+export const GLOW_BAND_REGIONAL_M = 300_000;
+export const GLOW_BAND_CITY_M = 25_000;
+export const GLOW_BAND_MACRO_CELL_PX = 16;
+export const GLOW_BAND_REGIONAL_CELL_PX = 12;
+export const GLOW_BAND_CITY_MIN_SEP_PX = 9;
+export const GLOW_BAND_CITY_MAX_MARKS = 320;
+
+/**
+ * Resolve CCTV glow-dot altitude band (0 = orbital >= 7,000 km, 1 = continental
+ * 300-7,000 km, 2 = regional 25-300 km, 3 = metro/street < 25 km) with +/-10%
+ * hysteresis around each threshold so zooming near a boundary never flickers.
+ * @param {number} eyeHeightM
+ * @param {number} [previousBand=-1]
+ * @returns {0|1|2|3}
+ */
+export function resolveGlowAltitudeBand(eyeHeightM, previousBand = -1) {
+  if (!Number.isFinite(eyeHeightM)) return 1;
+  const h = Math.max(0, eyeHeightM);
+  if (previousBand === 0) {
+    if (h >= GLOW_BAND_MACRO_M * 0.9) return 0;
+  } else if (previousBand === 1) {
+    if (h > GLOW_BAND_MACRO_M * 1.1) return 0;
+    if (h >= GLOW_BAND_REGIONAL_M * 0.9) return 1;
+  } else if (previousBand === 2) {
+    if (h > GLOW_BAND_MACRO_M) return 0;
+    if (h > GLOW_BAND_REGIONAL_M * 1.1) return 1;
+    if (h >= GLOW_BAND_CITY_M * 0.9) return 2;
+  } else if (previousBand === 3) {
+    if (h > GLOW_BAND_MACRO_M) return 0;
+    if (h > GLOW_BAND_REGIONAL_M) return 1;
+    if (h > GLOW_BAND_CITY_M * 1.1) return 2;
+    return 3;
+  }
+  if (h >= GLOW_BAND_MACRO_M) return 0;
+  if (h > GLOW_BAND_REGIONAL_M) return 1;
+  if (h > GLOW_BAND_CITY_M) return 2;
+  return 3;
+}
+
+export const IDLE_CAMERA_COLOR = hexColor(CLASSIC_STILL_HEX, 0.92);
 
 export const ACTIVE_CAMERA_COLOR = hexColor('#ffd97a', 0.95);
 
-export const LIVE_CAMERA_COLOR = hexColor('#b48cff', 0.88);
+export const LIVE_CAMERA_COLOR = hexColor(CAMERA_GREEN, 0.92);
+
+export const UNKNOWN_CAMERA_COLOR = hexColor(CCTV_UNKNOWN_HEX, 0.85);
 
 export const IDLE_COVERAGE_COLOR = hexColor('#2fe0ff', 0.24);
 

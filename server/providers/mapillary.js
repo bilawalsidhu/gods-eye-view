@@ -88,7 +88,7 @@ async function handleTile(req, res, allow) {
     const { bytes, source } = await fetchTile(address, { signal: left.signal });
     res.statusCode = bytes.length ? 200 : 204;
     res.setHeader('Content-Type', 'application/x-protobuf');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader('X-Gev-Cache', source);
     res.end(bytes.length ? bytes : undefined);
   } catch (error) {

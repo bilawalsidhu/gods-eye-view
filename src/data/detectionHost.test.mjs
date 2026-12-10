@@ -37,6 +37,7 @@ import {
   setAwarenessEchoField,
 } from '../awarenessEcho.js';
 import { resolveTier } from './detectionDraw.js';
+import { registerStyleStages } from '../styles/styleStages.js';
 import {
   createFakeDepthScene,
   createFakeGl,
@@ -1380,7 +1381,17 @@ test('pathological detection paint holds alternate frames without freezing share
   const env = installEnvironment({ search: '?detectDebug=1' });
   try {
     initWorldOverlay(env.viewer);
-    initDetection(env.viewer, [detectableLayer()], () => {});
+    const layer = {
+      id: 'fixtures',
+      getDetectableObjects: () => [
+        {
+          type: 'SITE',
+          position: new Cesium.Cartesian3(0, 0, 6_356_752),
+          id: 'FIXED',
+        },
+      ],
+    };
+    initDetection(env.viewer, [layer], () => {});
     setOverlayEntries('valve-card', [
       {
         id: 'ambient-card',
@@ -1889,7 +1900,7 @@ function nextFrame(env) {
   env.postRender.raise();
 }
 
-test('during orbital view scene depth also hides ordinary air brackets', () => {
+test('orbital nadir bypasses street depth for ordinary and depth-tested contacts', () => {
   const env = installEnvironment();
   const depth = installDepthScene(env, () => 3_000_000);
   let changeCockpitMode;
@@ -1903,13 +1914,28 @@ test('during orbital view scene depth also hides ordinary air brackets', () => {
     settleFrame(env);
     assert.equal(getDetectionDiagnostics().surfaceTestedCount, 2);
     changeCockpitMode({ detail: { active: true, layerId: 'satellites' } });
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 1800; i++) {
       depth.gl.finishGpu();
-      settleFrame(env);
+      // Thirty simulated seconds of orbital drift, traversing the normal
+      // moving/at-rest threshold at 6–18 CSS pixels per second.
+      env.viewer.camera.viewMatrix[12] +=
+        (12 + 6 * Math.sin(i / 120)) / (60 * 400);
+      env.ctx.calls.length =
+        env.detectionCtx.calls.length =
+        env.paintTrace.length =
+          0;
+      env.advance(1000 / 60);
+      env.postRender.raise();
+      if (i >= 120 && i % 60 === 0)
+        assert.equal(getDetectionDiagnostics().motionState, 'MOVING');
+      assert.ok(
+        paintedText(env).includes('AIR1'),
+        'bracket and label remain visible at frame ' + i,
+      );
     }
-    assert.equal(getDetectionDiagnostics().surfaceTestedCount, 3);
-    assert.equal(getDetectionDiagnostics().surfaceHiddenCount, 2);
-    assert.ok(!getDetectionDiagnostics().labeledKeys.includes('flights:f1'));
+    assert.equal(getDetectionDiagnostics().surfaceTestedCount, 0);
+    assert.equal(getDetectionDiagnostics().surfaceHiddenCount, 0);
+    assert.ok(getDetectionDiagnostics().labeledKeys.includes('flights:f1'));
   } finally {
     env.cleanup();
   }
@@ -2165,7 +2191,133 @@ test('a WebGL 1 scene reads depth synchronously and reports it once', () => {
   }
 });
 
-test('each paint asks each layer once, with one kept query, and brackets follow every paint', () => {
+test('OFF at boot and after disabling detection performs zero source queries', () => {
+  const env = installEnvironment();
+  let scans = 0,
+    lookups = 0;
+  const layer = {
+    id: 'flights',
+    getDetectableObjects() {
+      scans++;
+      return [];
+    },
+    getDetectableObjectById() {
+      lookups++;
+      return null;
+    },
+  };
+  try {
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, [layer], () => {});
+    const paint = () => {
+      for (let i = 0; i < 10; i++) {
+        env.advance(32);
+        env.viewer.camera.viewMatrix[12] += 0.001;
+        env.postRender.raise();
+      }
+    };
+    assert.equal(getMode(), 'OFF');
+    paint();
+    assert.equal(scans, 0);
+    setMode('BALANCED');
+    paint();
+    assert.ok(scans > 0);
+    setMode('OFF');
+    const before = scans;
+    setDetectionTuning({ densityPct: 75 });
+    paint();
+    setMode('OFF');
+    paint();
+    assert.equal(scans, before);
+    assert.equal(lookups, 0);
+  } finally {
+    env.cleanup();
+  }
+});
+
+for (const dpr of [1, 2])
+  test(`cached regional glyph, tick, plate and text glide together at DPR ${dpr}`, () => {
+    const env = installEnvironment({ width: 800, height: 600, dpr });
+    env.viewer.camera.positionCartographic.height = 120_000;
+    const row = {
+      sourceId: 'moving',
+      id: 'MOVING',
+      type: 'AIR',
+      position: new Cesium.Cartesian3(0, 0, 6_356_752),
+      bracketHalfWidth: 9,
+      bracketHalfHeight: 9,
+    };
+    let scans = 0,
+      lookups = 0,
+      currentX = 0;
+    const layer = {
+      id: 'flights',
+      getDetectableObjects() {
+        scans++;
+        row.position.x = currentX;
+        return [row];
+      },
+      getDetectableObjectById(id) {
+        assert.equal(id, row.sourceId);
+        lookups++;
+        row.position.x = currentX;
+        return row;
+      },
+    };
+    try {
+      initWorldOverlay(env.viewer);
+      initDetection(env.viewer, [layer], () => {});
+      setMode('DENSE');
+      settleFrame(env);
+      settleFrame(env);
+      const before = scans;
+      let previous = null;
+      const revision = getDetectionDiagnostics().solveRevision;
+      for (let i = 1; i <= 4; i++) {
+        currentX = i * 0.0005;
+        env.ctx.calls.length = 0;
+        nextFrame(env);
+        const diag = getDetectionDiagnostics();
+        assert.equal(scans, before);
+        assert.equal(lookups, i);
+        assert.equal(diag.solveRevision, revision);
+        const expected = (1 + currentX) * 400 + 0.5;
+        const plate = diag.calloutRects.find(
+          (rect) => rect.sourceId === 'moving',
+        );
+        const ink = env.ctx.calls.find(
+          ([op, text]) => op === 'fillText' && text === 'MOVING',
+        );
+        assert.ok(plate && ink, 'visible callout is painted');
+        assert.ok(
+          env.ctx.calls.some(
+            ([op, x]) => op === 'moveTo' && Math.abs(x - expected) < 1e-6,
+          ),
+          'tick shares the bracket centre',
+        );
+        if (previous) {
+          const dx = currentX * 400 - previous.origin;
+          assert.ok(Math.abs(plate.x - previous.plate - dx) < 1e-6);
+          assert.ok(Math.abs(ink[2] - previous.ink - dx) < 1e-6);
+        }
+        previous = { origin: currentX * 400, plate: plate.x, ink: ink[2] };
+        const paths = env.ctx.calls.filter(
+          ([op, path]) => op === 'stroke' && path?.points?.length,
+        );
+        assert.ok(
+          paths.some(
+            ([, path]) =>
+              Math.abs((path.points[1][0] + path.points[7][0]) / 2 - expected) <
+              1e-6,
+          ),
+        );
+      }
+    } finally {
+      env.cleanup();
+    }
+  });
+
+test('budgeted globe paints reuse the query and refresh layers without a by-id lookup', () => {
   const env = installEnvironment();
   env.viewer.camera.positionCartographic.height = 3_000_000;
   const position = new Cesium.Cartesian3(0, 0, 6_356_752);
@@ -2313,7 +2465,7 @@ for (const [name, release] of [
   });
 }
 
-test('leaving orbit releases the callout orbital depth suppressed', () => {
+test('leaving a grazing orbital view releases a callout hidden by foreground terrain', () => {
   const env = installEnvironment();
   const depth = installDepthScene(env, () => 3_000_000);
   let changeCockpitMode;
@@ -2339,9 +2491,15 @@ test('leaving orbit releases the callout orbital depth suppressed', () => {
       before.includes('AIR1'),
       `precondition: callout painted (${before})`,
     );
-    // Orbit: the flight goes behind the surface for a few frames, then the view exits.
+    // The camera is now near the horizon as seen from f1. The test scene
+    // draws a substantially nearer surface, modelling a terrain silhouette.
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(
+      3_500_000,
+      0,
+      6_756_752,
+    );
     changeCockpitMode({ detail: { active: true, layerId: 'satellites' } });
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 80; i++) {
       depth.gl.finishGpu();
       env.ctx.calls.length = 0;
       nextFrame(env);
@@ -3348,5 +3506,104 @@ test('a held plate slides to a clear side at the panel and viewport edges', () =
     } finally {
       env.cleanup();
     }
+  }
+});
+
+test('under an NVG or FLIR tube only contacts inside the aperture are drawn or labelled', () => {
+  for (const style of ['surveillance', 'thermal', null]) {
+    const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
+    try {
+      // Both side anchors remain past the cull radius after the NVG lens warp.
+      const objects = [-0.98, 0, 0.98].map((x, index) => ({
+        position: new Cesium.Cartesian3(x, 0, 6_356_752),
+        sourceId: `flight-${index}`,
+        id: `TUBE-${index}`,
+        metric: 'FL120',
+        type: 'AIR',
+      }));
+      initWorldOverlay(env.viewer);
+      const forget = style
+        ? registerStyleStages(env.viewer, {
+            [style]: { enabled: true, uniforms: { intensity: 1 } },
+          })
+        : () => {};
+      initDetection(
+        env.viewer,
+        [{ id: 'flights', getDetectableObjects: () => objects }],
+        () => {},
+      );
+      setDetectionTuning({ densityPct: 25 });
+      setMode('SPARSE');
+      settleFrame(env);
+      settleFrame(env);
+      const diagnostics = getDetectionDiagnostics();
+      if (!style) {
+        // Outside a tube the floors keep the side aircraft on the map.
+        assert.deepEqual(diagnostics.aircraftBracketSectors, {
+          left: 1,
+          front: 1,
+          right: 1,
+        });
+      } else {
+        assert.deepEqual(
+          diagnostics.aircraftBracketSectors,
+          { left: 0, front: 1, right: 0 },
+          `${style}: nothing past the rim, whatever the outside floors say`,
+        );
+        assert.equal(diagnostics.visibleCount, 1);
+        for (const rect of diagnostics.calloutRects ?? []) {
+          const dx = Math.max(Math.abs(rect.x - 450), Math.abs(rect.x + rect.w - 450));
+          const dy = Math.max(Math.abs(rect.y - 300), Math.abs(rect.y + rect.h - 300));
+          assert.ok(Math.hypot(dx, dy) / 300 < 1.31, `${style} callout fits inside the clip`);
+        }
+        assert.ok(
+          env.detectionCtx.calls.some(([name]) => name === 'clip'),
+          'the detection surface is clipped to the aperture',
+        );
+      }
+      forget();
+    } finally {
+      destroyDetection();
+      destroyWorldOverlay();
+      env.cleanup();
+    }
+  }
+});
+
+test('under the NVG lens a contact is bracketed where the tube draws it', () => {
+  const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
+  try {
+    const objects = [
+      {
+        position: new Cesium.Cartesian3(0.5, 0.4, 6_356_752),
+        sourceId: 'flight-lens',
+        id: 'LENS',
+        metric: 'FL120',
+        type: 'AIR',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 25 });
+    setMode('SPARSE');
+    for (let i = 0; i < 4; i++) settleFrame(env);
+    const straight = getDetectionDiagnostics().calloutRects?.[0];
+    const forget = registerStyleStages(env.viewer, {
+      surveillance: { enabled: true, uniforms: { intensity: 1 } },
+    });
+    for (let i = 0; i < 4; i++) settleFrame(env);
+    const warped = getDetectionDiagnostics().calloutRects?.[0];
+    assert.ok(straight && warped, 'the contact is labelled both times');
+    // The lens pulls the scene's off-centre point toward the centre.
+    assert.ok(warped.x + warped.w / 2 < straight.x + straight.w / 2);
+    forget();
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
   }
 });

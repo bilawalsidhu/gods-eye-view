@@ -100,6 +100,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.feed.error = null;
     state.feed.loadingLabel = '';
     state.feed.lastUpdate = null;
+    state.feed.loadedCountArea = undefined;
     state.feed.count = 0;
     vesselState.categoryCounts = new Map();
     state.feed.newestPositionAt = null;
@@ -114,6 +115,9 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.feed.firstConnectDeadline = null;
     state.feed.firstConnectTimer = null;
     state.feed.abort = null;
+    state.feed.lastArea = null;
+    state.feed.appliedArea = undefined;
+    state.feed.appliedAtMs = null;
     state.icons = null;
     if (services.placement)
       for (const id of state.records.byId.keys()) services.placement.forget(id);

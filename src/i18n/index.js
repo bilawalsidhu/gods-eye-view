@@ -417,6 +417,21 @@ export function formatDate(value, options) {
   return cachedFormatter('date', Intl.DateTimeFormat, options).format(value);
 }
 
+const UTC_STAMP = Object.freeze({
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'UTC',
+  timeZoneName: 'short',
+});
+
+/** Date and time in UTC, e.g. "Sep 22, 2026, 10:15 AM UTC". */
+export function formatUtcStamp(value) {
+  return formatDate(value, UTC_STAMP);
+}
+
 const UTC_DAY_MONTH = Object.freeze({
   day: '2-digit',
   month: '2-digit',

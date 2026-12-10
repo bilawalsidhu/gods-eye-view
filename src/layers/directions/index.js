@@ -934,7 +934,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   function syncRenderHold() {
     const shouldHold = _enabled && _routeDrawn;
     if (shouldHold && !_renderHeld) {
-      services.render.holdContinuousRender('directions');
+      services.render.holdContinuousRender('directions', { maxFps: 30 });
       _renderHeld = true;
     } else if (!shouldHold && _renderHeld) {
       services.render.releaseContinuousRender('directions');

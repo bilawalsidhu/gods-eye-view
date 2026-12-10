@@ -808,10 +808,15 @@ test('empty mapped coverage, stale data and a saturated response remain distinct
   }
 });
 
-test('selected readout samples the rendered ground, not zero elevation or the direction line midpoint', async () => {
+test('selected readout samples the rendered ground close-in once, not at wide altitude or every second', async () => {
   const h = cameraHarness();
   try {
     let samples = 0;
+    h.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(
+      -97.7431,
+      30.2672,
+      500,
+    );
     h.viewer.scene.sampleHeightSupported = true;
     h.viewer.scene.sampleHeight = () => {
       samples += 1;
@@ -841,11 +846,15 @@ test('selected readout samples the rendered ground, not zero elevation or the di
     assert.equal(samples, 1, 'no per-frame raycasts');
     h.advance(1000);
     h.viewer.scene.postRender.raiseEvent();
-    assert.equal(samples, 2);
+    assert.equal(
+      samples,
+      1,
+      'accepted surface height is kept without recurring 1 Hz depth passes',
+    );
     h.click(null);
     h.advance(1000);
     h.viewer.scene.postRender.raiseEvent();
-    assert.equal(samples, 2, 'no terrain sampling without a selection');
+    assert.equal(samples, 1, 'no terrain sampling without a selection');
   } finally {
     h.restore();
   }

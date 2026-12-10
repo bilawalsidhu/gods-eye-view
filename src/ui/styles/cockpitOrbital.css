@@ -298,7 +298,7 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  max-width: min(560px, calc(100% - 32px));
+  max-width: min(720px, calc(100% - 32px));
   margin: 0;
   padding: 4px 10px;
   border: 1px solid var(--orbital-faint);
@@ -307,13 +307,41 @@
   transform: translateX(-50%);
   white-space: nowrap;
 }
-.cockpit-orbital-over span {
+.cockpit-orbital-over > span:not(.cockpit-orbital-landfall),
+.cockpit-orbital-landfall > span {
   flex: none;
   color: var(--cockpit-accent, #00dcff);
   font-weight: 700;
   letter-spacing: 0.14em;
 }
+/* Over water, the land ahead on the ground track, after a hairline rule:
+   it gives way (truncates) before the place below does. */
+.cockpit-orbital-landfall {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.cockpit-orbital-over strong + .cockpit-orbital-landfall {
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--orbital-faint);
+}
+.cockpit-orbital-landfall > span {
+  color: rgba(255, 214, 140, 0.92);
+}
+.cockpit-orbital-landfall em {
+  min-width: 0;
+  overflow: hidden;
+  color: rgba(244, 251, 255, 0.82);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+}
 .cockpit-orbital-over strong {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   color: #f4fbff;
@@ -541,4 +569,111 @@ body.cockpit-orbit #view-switcher button {
   border-color: var(--cockpit-accent, #00dcff);
   color: #fff;
   outline: none;
+}
+
+/* The map overlay (src/ui/cockpitOrbitalGeoOverlay.js): hairline outlines on
+   a canvas over the picture, under the reticle and readouts, and upright
+   callouts the Cockpit places on their ground points each frame. Low weight
+   throughout, so detection brackets and the reticle stay on top. */
+.cockpit-orbital-geo,
+.cockpit-orbital-geo-labels {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.cockpit-orbital-geo-labels {
+  overflow: hidden;
+}
+.cockpit-orbital-geo-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  translate: -50% -50%;
+  color: rgba(196, 238, 255, 0.62);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.22em;
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.95),
+    0 1px 4px rgba(0, 0, 0, 0.8);
+  text-transform: uppercase;
+  white-space: nowrap;
+  will-change: transform;
+  animation: cockpit-orbital-geo-in 320ms ease-out;
+}
+.cockpit-orbital-geo-label[data-kind='country'] {
+  color: rgba(226, 246, 255, 0.78);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+}
+.cockpit-orbital-geo-label[data-kind='sea'] {
+  color: rgba(120, 214, 255, 0.58);
+  font-size: 11.5px;
+  font-style: italic;
+  letter-spacing: 0.36em;
+}
+.cockpit-orbital-geo-label[data-kind='island'] {
+  color: rgba(196, 238, 255, 0.6);
+  font-size: 10.5px;
+}
+/* A city: a small ring on its point, its name to the right. */
+.cockpit-orbital-geo-label[data-kind='city'] {
+  translate: -3px -50%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: rgba(226, 246, 255, 0.7);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+}
+.cockpit-orbital-geo-label[data-kind='city']::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 4px;
+  border: 1px solid rgba(150, 230, 255, 0.75);
+  border-radius: 50%;
+}
+/* The land ahead, on its coast: a diamond and the amber of the banner's cue. */
+.cockpit-orbital-geo-label[data-kind='landfall'] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  translate: -50% -5px;
+  color: rgba(255, 214, 140, 0.9);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+}
+.cockpit-orbital-geo-label[data-kind='landfall']::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: 1px solid rgba(255, 214, 140, 0.9);
+  transform: rotate(45deg);
+}
+@keyframes cockpit-orbital-geo-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cockpit-orbital-geo-label {
+    animation: none;
+  }
+}
+@media (max-width: 560px) {
+  .cockpit-orbital-geo-label[data-kind='country'] {
+    font-size: 12px;
+    letter-spacing: 0.24em;
+  }
 }

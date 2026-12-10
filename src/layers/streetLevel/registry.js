@@ -34,10 +34,11 @@ export function filtersOf(provider) {
  * @property {() => {pano: string, sinceMs: number|null}} getFilter   Filter resolved against now; read it on every use so "since N days" keeps up.
  * @property {() => boolean} isActive  Layer enabled and this provider switched on.
  * @property {() => void} notify       Ask the core to publish a new UI snapshot.
- * @property {{openImage: (imageId: string, options?: {frame?: boolean}) => Promise<boolean>, openNearest: (point: {lon: number, lat: number}, sequenceId?: string) => Promise<boolean>, cancelNearest: () => void, reportError: (message: string|null, imageId?: string) => void}} actions
+ * @property {{openImage: (imageId: string, options?: {frame?: boolean}) => Promise<boolean>, openNearest: (point: {lon: number, lat: number}, sequenceId?: string) => Promise<boolean>, cancelNearest: () => void, reportError: (message: string|null, imageId?: string) => void, closeViewer: () => void}} actions
  *   `openNearest` opens this provider's image nearest a point the user picked
  *   (needs `nearestImage`); `cancelNearest` withdraws an overtaken pick.
  *   An image id on `reportError` limits the error to that displayed image.
+ *   `closeViewer` closes this provider's image and destroys its viewer.
  *
  * @typedef {object} ProviderInstance
  * @property {(options?: {signal?: AbortSignal}) => Promise<{configured: boolean}>} status   Whether a usable key is set; the core gives up on a hung answer through `signal`.
@@ -46,7 +47,7 @@ export function filtersOf(provider) {
  * @property {() => void} deactivate                 Detach, clear coverage and selection, hide.
  * @property {(viewer: object) => void} destroy
  * @property {(filter: {pano: string, sinceMs: number|null}) => void} setFilter   The filter changed: redraw (reading `getFilter()`).
- * @property {() => {count: number, loading: boolean, hint: string, error: string|null, keyRequired: boolean, keyRejected?: boolean, tooHigh?: boolean, drawnVersion?: number, loadedAt?: number|null}} coverageStats
+ * @property {() => {count: number, loading: boolean, hint: string, error: string|null, keyRequired: boolean, keyRejected?: boolean, consentRequired?: boolean, tooHigh?: boolean, drawnVersion?: number, loadedAt?: number|null}} coverageStats
  * @property {(point: {lat: number, lon: number}, radiusKm: number, rect?: ?{west: number, east: number, south: number, north: number}, clip?: ?{visible: ?function, crossing?: ?function, key: string}) => Array<{sequenceId: string, lat: number, lon: number, km: number, capturedAt: number, isPano: boolean}>} [coverageNear]   One result per drawn sequence within the radius, nearest first. With rect, use the nearest point inside the viewport and any supplied screen clip.
  * @property {(pickId: string, click?: {groundPoint: () => {lon: number, lat: number}|null}) => boolean} handlePick   The id carries the provider's own prefix; `groundPoint` is where the click met the ground.
  * @property {(sequenceId: string) => Promise<void>} [selectSequence]

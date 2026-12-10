@@ -40,6 +40,7 @@ import { PLACE_LAYER, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
+import DrawnShapeWorkflows from './DrawnShapeWorkflows.vue';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
 import { SUGGESTED_LAYERS_SHOWN } from '../../layerSuggestions.js';
@@ -53,7 +54,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { rideFaceFor } from '../../rideFace.js';
 import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
-import { localizeNotice } from '../../recentImagery/notices.js';
+import { clearDayNote, localizeNotice } from '../../recentImagery/notices.js';
 
 // The Context panel's card for one thing on the map. Every card is the same
 // card, in one order: its top image, then its name with one small line on
@@ -155,6 +156,34 @@ function openImageryHere() {
   const snapshot = store.layerModule(IMAGERY_LAYER)?.getSnapshot?.();
   const said = snapshot?.boxError || (snapshot?.notice === SITE_CENTRED ? SITE_CENTRED : '');
   setFlyNote(said ? { text: localizeNotice(said) } : '');
+  stopClearDay?.();
+  clearDayText.value = '';
+  // A refused site has no box of its own: the layer still holds the last one.
+  if (snapshot?.box && !snapshot.boxError) watchClearDay(store.layerModule(IMAGERY_LAYER), snapshot.box);
+}
+
+// Once the site's search settles, the card says when no clear day was found
+// (or how old the clear one is), for as long as the site's box is the one
+// shown. It shows whenever no passing fly note does, so Fly to keeps it.
+const clearDayText = ref('');
+let stopClearDay = null;
+function watchClearDay(layer, box) {
+  if (typeof layer?.subscribe !== 'function') return;
+  const site = JSON.stringify(box);
+  const check = (snapshot) => {
+    if (JSON.stringify(snapshot?.box ?? null) !== site) {
+      stopClearDay?.();
+      clearDayText.value = '';
+      return;
+    }
+    clearDayText.value = clearDayNote(snapshot);
+  };
+  const unsubscribe = layer.subscribe((snapshot) => check(snapshot ?? layer.getSnapshot()));
+  stopClearDay = () => {
+    unsubscribe();
+    stopClearDay = null;
+  };
+  check(layer.getSnapshot());
 }
 
 // A matching frame can supply a label for the camera card.
@@ -193,9 +222,16 @@ function setFlyNote(text) {
 const flyTo = () => setFlyNote(FLY_HELD[store.flyTo()] || '');
 watch(
   () => card.value?.key,
-  () => setFlyNote(''),
+  () => {
+    stopClearDay?.();
+    clearDayText.value = '';
+    setFlyNote('');
+  },
 );
-onBeforeUnmount(() => clearTimeout(flyNoteTimer));
+onBeforeUnmount(() => {
+  stopClearDay?.();
+  clearTimeout(flyNoteTimer);
+});
 
 // Plays the store's controls cue, also when the card mounts after it.
 const actions = ref(null);
@@ -292,8 +328,19 @@ const orbitTiles = computed(() => {
   if (!Number.isFinite(orbit?.inclinationDeg)) return [];
   return [{ field: 'inclination', label: t('Inclination'), number: `${formatNumber(orbit.inclinationDeg, { maximumFractionDigits: 1 })}°`, unit: '' }];
 });
-// The records keep only a positive sensor width (widestSwathKm).
-const swathKm = computed(() => satellite.value?.sensor?.swathKm ?? null);
+// Only report a swath width when the sensor actually has a drawable ground
+// swath at this altitude (geostationary imagers fall back to Context radius).
+const swathKm = computed(() => {
+  const sensor = satellite.value?.sensor;
+  if (!sensor?.swathKm) return null;
+  if (sensor.imaging) {
+    const altM = Number.isFinite(card.value?.altitudeM)
+      ? card.value.altitudeM
+      : Number(sensor.imaging.altitudeKm) * 1000;
+    if (!store.hasDrawableSwath(sensor.imaging, altM)) return null;
+  }
+  return sensor.swathKm;
+});
 const launchFacts = computed(() => satelliteCardFacts(satellite.value));
 
 // A street-level photo: its source and capture date on the
@@ -617,6 +664,7 @@ const cardMark = computed(() => (card.value ? markKind(card.value.layerId, card.
 const kindLine = computed(() => {
   const current = card.value;
   if (!current) return '';
+  if (current.layerId === PLACE_LAYER && current.place?.drawn) return current.place.drawn.kind === 'line' ? t('Drawn line') : t('Drawn area');
   if (current.layerId === PLACE_LAYER)
     return current.place?.airport ? t('Place · airport') : current.place?.from === 'spot' ? t('Place · spot') : t('Place · from search');
   const layer = current.layerName || '';
@@ -668,6 +716,8 @@ watch(
               <span v-if="subtitle || card.countryCode" class="entity-card__subtitle" :title="subtitle || undefined">
                 <OwnerFlag v-if="card.countryCode" :mark="flag" class="entity-card__flag" picture-class="entity-card__flag--picture" />{{ subtitle }}
               </span>
+              <!-- A simulated contact's card always says so, in the line's own type, never hidden. -->
+              <span v-if="card.simulated" class="entity-card__source-line entity-card__simulated">{{ t('SIM TRACK') }}</span>
               <span v-if="sourceLine" class="entity-card__source-line" :class="`entity-card__source-line--${sourceLine.tone}`">{{ sourceLine.text }}</span>
               <span v-if="card.obscured && position" class="entity-card__source-line entity-card__where">{{ position }}</span>
             </div>
@@ -714,8 +764,9 @@ watch(
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
           </div>
-          <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : '' }}</p>
+          <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
+          <DrawnShapeWorkflows v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>

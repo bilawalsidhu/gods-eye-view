@@ -3,7 +3,9 @@ import { ownerFlagStyle, preloadOwnerFlags } from './ownerFlag.js';
 // its hero, or situational awareness of the layers that are on, over
 // happy-dom.
 import '../testSupport/registerDom.mjs';
+import * as Cesium from 'cesium';
 import test from 'node:test';
+import { createCesiumDraw } from '../render/cesium/draw.js';
 import { readPanelContext } from './panelContext.js';
 import { createGevActionRunner, showStreetLevel } from '../voice/gevActions.js';
 import { styleFixture } from '../testSupport/styleFixture.mjs';
@@ -24,6 +26,7 @@ import {
   watch,
 } from 'vue';
 import ContextView from './views/ContextView.vue';
+import Omnibar from './views/panels/Omnibar.vue';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
 import LayerPanelsView from './views/LayerPanelsView.vue';
 import PhoneTabBar from './views/panels/PhoneTabBar.vue';
@@ -59,6 +62,8 @@ import {
   CONTEXT_SHOW_VIEW_EVENT,
 } from './contextEvents.js';
 import { placeIdentity, placePin } from './placeCard.js';
+import { photonResultTypes } from '../keylessGeocoder.js';
+import { resetPlaceSuggestions } from '../search/placeSuggestions.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { createLayerCounts } from './layerCounts.js';
@@ -69,8 +74,11 @@ import { bindRenderer } from '../render/rendererOf.js';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
-import { toLonLatH } from '../geo/ellipsoid.js';
+import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
+import { worldClock } from '../time/worldClock.js';
 import { greatCircleKm } from '../geoDistance.js';
+import { indexImagingSensors } from '../layers/satellites/sensors.js';
+import imagingSensorsPack from '../data/local_data/imaging_sensors/imaging_sensors.json' with { type: 'json' };
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useRadioStore } from './stores/radio.js';
 import { createRadioLayer } from '../layers/radio/index.js';
@@ -222,6 +230,7 @@ function fixture(
     useInspector = Boolean(fetchImpl || brief),
     draw,
     weatherClock,
+    frame,
     startOpen = true,
     finderControls = true,
     pinia = createPinia(),
@@ -305,6 +314,7 @@ function fixture(
     let pose = {};
     const unbind = bindRenderer(viewer, {
       draw,
+      frame,
       camera: {
         pose: () => pose,
         viewRectangle: () => WHOLE_GLOBE,
@@ -802,6 +812,159 @@ test('the card says why a site gets only its centre, or no box', async (t) => {
       'shown while the card stays open',
     );
   }
+});
+
+/** A fire card pressing "Recent imagery here", with the catalog in hand. */
+async function pressImageryHere(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const catalog = fakeCatalog();
+  const imagery = createRecentImageryLayer({
+    catalog,
+    renderer: fakeRenderer(),
+    thumbnails: fakeThumbnails(),
+    host: () => ({ collection: {}, kind: 'globe' }),
+    now: () => new Date('2026-09-21T15:00:00Z'),
+  });
+  imagery.setParams({ detail: '30m' });
+  const viewer = { camera: { flyTo() {} }, scene: { requestRender() {} } };
+  bindFakeCesiumCamera(viewer, { globe: fakeGlobePort() });
+  imagery.init(viewer);
+  // The fixture's manager reports the layer on; the layer itself must be.
+  imagery.enable();
+  t.after(() => {
+    imagery.destroy();
+    resetContextLists();
+  });
+  const site = [
+    [
+      [
+        [-110, 30],
+        [-109.95, 30],
+        [-109.95, 30.05],
+        [-110, 30.05],
+        [-110, 30],
+      ],
+    ],
+  ];
+  const fire = outlinedFire(Date.UTC(2026, 8, 15), { polygons: site });
+  const imageryRow = {
+    id: 'recent-imagery',
+    name: 'Recent Imagery',
+    enabled: true,
+    stats: {},
+    module: imagery,
+  };
+  const { $, cards } = fixture(t, [fire, imageryRow]);
+  cards.select(
+    { layerId: 'fire-perimeters', id: 'fixture-fire' },
+    { follow: false },
+  );
+  await nextTick();
+  $('[data-imagery-here]').click();
+  await turn();
+  await nextTick();
+  const note = () => $('#entity-card .entity-card__fly-note').textContent;
+  const answer = async (candidates) => {
+    catalog.searches
+      .at(-1)
+      .resolve({ candidates, truncated: false, errors: [] });
+    for (let i = 0; i < 3; i += 1) await turn();
+    await nextTick();
+  };
+  return { imagery, catalog, note, answer };
+}
+
+test('the card says when no clear day was found for its site', async (t) => {
+  const { catalog, note, answer } = await pressImageryHere(t);
+  assert.equal(note(), '', 'nothing to say while searching');
+  await answer([candidate('S30', '2026-09-20', 43)]);
+  assert.equal(catalog.searches.at(-1).request.days, 60, 'the look-back');
+  await answer([]);
+  assert.equal(note(), 'no clear day in 90 days · newest shown, 43% cloud');
+  t.mock.timers.tick(5000);
+  await nextTick();
+  assert.equal(
+    note(),
+    'no clear day in 90 days · newest shown, 43% cloud',
+    'it stays while the box is on screen',
+  );
+});
+
+test('the card line clears when another box is drawn', async (t) => {
+  const { imagery, note, answer } = await pressImageryHere(t);
+  await answer([candidate('S30', '2026-09-20', 43)]);
+  await answer([]);
+  assert.match(note(), /no clear day/);
+  imagery.setBox({ west: -100, south: 40, east: -99.9, north: 40.1 });
+  await turn();
+  await nextTick();
+  assert.equal(note(), '');
+});
+
+async function settledCloudyNote(t) {
+  const context = await pressImageryHere(t);
+  await context.answer([candidate('S30', '2026-09-20', 43)]);
+  await context.answer([]);
+  assert.equal(
+    context.note(),
+    'no clear day in 90 days · newest shown, 43% cloud',
+  );
+  return context;
+}
+
+test('the card line clears when the imagery layer is turned off', async (t) => {
+  const { imagery, note } = await settledCloudyNote(t);
+  imagery.disable();
+  await turn();
+  await nextTick();
+  assert.equal(note(), '');
+});
+
+test('Fly to keeps the card line', async (t) => {
+  const { note } = await settledCloudyNote(t);
+  const flyButton = [...document.querySelectorAll('#entity-card button')].find(
+    (button) => /Fly to/.test(button.textContent),
+  );
+  flyButton.click();
+  await turn();
+  await nextTick();
+  assert.equal(note(), 'no clear day in 90 days · newest shown, 43% cloud');
+});
+
+test('a refused site says why, not the previous site line', async (t) => {
+  const { imagery } = await settledCloudyNote(t);
+  const polygons = [
+    [
+      [
+        [10, 86],
+        [11, 86],
+        [11, 87],
+        [10, 87],
+        [10, 86],
+      ],
+    ],
+  ];
+  const polar = outlinedFire(Date.UTC(2026, 8, 15), { polygons });
+  const imageryRow = {
+    id: 'recent-imagery',
+    name: 'Recent Imagery',
+    enabled: true,
+    stats: {},
+    module: imagery,
+  };
+  const { $, cards } = fixture(t, [polar, imageryRow]);
+  cards.select(
+    { layerId: 'fire-perimeters', id: 'fixture-fire' },
+    { follow: false },
+  );
+  await nextTick();
+  $('[data-imagery-here]').click();
+  await turn();
+  await nextTick();
+  assert.equal(
+    $('#entity-card .entity-card__fly-note').textContent,
+    'Imagery stops at ±85.05° latitude',
+  );
 });
 
 test('a fire card with a date out of range offers its imagery undated', async (t) => {
@@ -10091,6 +10254,41 @@ test('a globe breakdown and count update together when visible records change', 
   );
 });
 
+test('clearing a Flights filter immediately recomputes the Context panel breakdown on post-refill panel invalidation and refreshLayer', async (t) => {
+  const flights = flightsOn([
+    { ...flight('b1', 1, 1), aircraftClass: 'bizjet' },
+    { ...flight('b2', 2, 2), aircraftClass: 'bizjet' },
+  ]);
+  const { $, cards, notifyLayers } = fixture(t, [flights]);
+  cards.setView({ center: { lat: 0, lon: 0 }, heightM: 20_000_000 });
+  await settleInspectorIndex();
+  assert.match(
+    $(
+      '.view-context__block[data-layer="flights"] .view-context__bar',
+    ).getAttribute('aria-label'),
+    /Business jets 2/,
+  );
+
+  // Simulate filter clear: params fires before refill completes, then refill
+  // populates helicopters & airliners and calls refreshLayer('flights').
+  notifyLayers({ type: 'params', layerId: 'flights' });
+  await settleInspectorIndex();
+  flights.records = [
+    ...flights.records,
+    { ...flight('h1', 3, 3), aircraftClass: 'helicopter' },
+    { ...flight('a1', 4, 4), aircraftClass: 'airliner' },
+  ];
+  flights.stats = { count: 4, lastUpdate: Date.now() };
+  cards.refreshLayer('flights');
+  await settleInspectorIndex();
+  const label = $(
+    '.view-context__block[data-layer="flights"] .view-context__bar',
+  ).getAttribute('aria-label');
+  assert.match(label, /Business jets 2/);
+  assert.match(label, /Helicopters 1/);
+  assert.match(label, /Airliners 1/);
+});
+
 test('Bike Share stations use the same identity on the map and in Nearby', async (t) => {
   const stations = [
     { key: 'fixture:1', name: 'Library Dock', bikes: 7, lat: HERE.lat },
@@ -15868,7 +16066,7 @@ test('a folded Flights card with only overhead aircraft counts them under Overhe
     },
     row,
   ]);
-  setContextRadiusKm(10);
+  setContextRadiusKm(25);
   setOverheadRangeKm(50);
   cards.setView(localView());
   cards.select({ layerId: 'earthquakes', id: 'q1' }, { fly: false });
@@ -15878,6 +16076,9 @@ test('a folded Flights card with only overhead aircraft counts them under Overhe
   assert.equal(block.querySelector('strong').textContent, '1');
   assert.match(block.getAttribute('aria-label'), /Overhead within 50 km · 1$/);
   assert.doesNotMatch(block.getAttribute('aria-label'), /None nearby/);
+  const nearby = cards.countNear('flights');
+  assert.equal(nearby.radius, 25);
+  assert.equal(nearby.value, 0);
 });
 
 function worldwideCounts() {
@@ -16204,7 +16405,7 @@ test('a collapsed Context ring follows a landing aircraft down to the ground', a
   assert.equal(ring().mode, 'draped');
 });
 
-test('an airborne radius ring draws nothing behind the surface', async (t) => {
+test('an airborne radius ring stays at its level, drawn over the surface and kept dashed', async (t) => {
   const draw = fakeDrawPort();
   const plane = { ...flight('hgt02', 30, 10), altitudeM: 9000 };
   const { cards } = fixture(t, [flightsOn([plane])], {
@@ -16219,11 +16420,64 @@ test('an airborne radius ring draws nothing behind the surface', async (t) => {
   );
   await nextTick();
   const ring = draw.set('context-radius-ring').items.get('radius');
-  assert.equal(ring.mode, 'geodesic');
-  assert.equal(ring.depthFail, undefined);
+  // Over the surface: never cut by mountains or 3D tiles, and hidden past
+  // the horizon by the renderer, so nothing shows through the far side.
+  assert.equal(ring.mode, 'draped');
+  assert.equal(ring.clampTo, 'overlay');
+  assert.equal(ring.preserveDashOnDepthFail, true);
+  assert.equal(ring.style.kind, 'dash');
+  assert.equal(ring.widthPx, 1.75);
+  assert.equal(ring.depthFail, undefined, 'the renderer styles what is hidden');
+  const vertex = toLonLatH(ring.positions[0]);
+  assert.ok(Math.abs(vertex.height - 9000) < 1, 'at the aircraft level');
+  assert.equal(draw.set('context-sensor-volume'), undefined, 'no volume');
 });
 
-test('a collapsed Context ring follows a moving satellite', async (t) => {
+test('a ground or vessel ring is drawn over the surface and kept dashed', async (t) => {
+  const draw = fakeDrawPort();
+  const records = [
+    { id: 'v2', mmsi: '244000002', name: 'SHIP', lat: 10, lon: 20 },
+  ];
+  const { cards } = fixture(
+    t,
+    [{ id: 'ais-live-vessels', name: 'Vessels', enabled: true, records }],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'ais-live-vessels', id: 'v2' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const ring = draw.set('context-radius-ring').items.get('radius');
+  assert.equal(ring.mode, 'draped');
+  assert.equal(ring.clampTo, 'overlay');
+  assert.equal(ring.preserveDashOnDepthFail, true);
+  assert.ok(Math.abs(toLonLatH(ring.positions[0]).height) < 1, 'on the ground');
+});
+
+/** A satellites layer tracking one satellite, `live` read as it moves. */
+function trackedSatellite(live, extra = {}) {
+  return {
+    id: 'satellites',
+    name: 'Satellites',
+    enabled: true,
+    records: [
+      {
+        id: String(live().noradId),
+        noradId: live().noradId,
+        name: live().name,
+        lat: live().latitude,
+        lon: live().longitude,
+        altitudeM: live().altitudeM,
+      },
+    ],
+    module: { getTrackedInfo: () => live(), ...extra },
+  };
+}
+
+test('a tracked satellite draws one sensor volume, not a ring, and it follows the satellite', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const draw = fakeDrawPort();
   let live = {
@@ -16233,28 +16487,10 @@ test('a collapsed Context ring follows a moving satellite', async (t) => {
     longitude: 20,
     altitudeM: 500_000,
   };
-  const { cards, close } = fixture(
-    t,
-    [
-      {
-        id: 'satellites',
-        name: 'Satellites',
-        enabled: true,
-        records: [
-          {
-            id: '49260',
-            noradId: 49260,
-            name: 'SAT',
-            lat: 10,
-            lon: 20,
-            altitudeM: 500_000,
-          },
-        ],
-        module: { getTrackedInfo: () => live },
-      },
-    ],
-    { useInspector: true, draw },
-  );
+  const { cards, close } = fixture(t, [trackedSatellite(() => live)], {
+    useInspector: true,
+    draw,
+  });
   contextRadiusVisible.value = true;
   setContextRadiusKm(100);
   cards.select(
@@ -16262,17 +16498,224 @@ test('a collapsed Context ring follows a moving satellite', async (t) => {
     { fly: false, follow: false },
   );
   await nextTick();
-  const ring = () => draw.set('context-radius-ring').items.get('radius');
+  const lines = () => draw.set('context-radius-ring');
+  const walls = () => draw.set('context-sensor-volume');
+  assert.equal(lines().items.get('radius'), undefined, 'no flat ring');
+  const footprint = () => lines().items.get('footprint');
+  assert.equal(footprint().mode, 'draped');
+  assert.equal(footprint().clampTo, 'overlay');
+  assert.equal(footprint().preserveDashOnDepthFail, true);
+  assert.equal(footprint().widthPx, 1.5);
+  assert.equal(footprint().style.kind, 'dash');
+  assert.equal(footprint().style.length, 10);
+  const radiusAt = (centre) =>
+    greatCircleKm(centre, toLonLatH(footprint().positions[24]));
+  assert.ok(Math.abs(radiusAt({ lat: 10, lon: 20 }) - 100) < 1, 'nadir cone');
+  // Four gossamer rays from the satellite down to the footprint.
+  const rays = [...lines().items.values()].filter((item) =>
+    item.id.startsWith('ray-'),
+  );
+  assert.equal(rays.length, 4);
+  for (const ray of rays) {
+    assert.equal(ray.mode, '3d');
+    assert.equal(ray.widthPx, 1);
+    assert.deepEqual(ray.style, {
+      kind: 'solid',
+      color: [1, 176 / 255, 32 / 255, 0.72],
+    });
+    assert.equal(ray.positions.length, 2);
+    const [top, foot] = ray.positions.map((p) => toLonLatH(p));
+    assert.ok(Math.abs(top.height - 500_000) < 1, 'from the satellite');
+    assert.ok(Math.abs(foot.height) < 1, 'to the ground');
+  }
+  // Its airy walls: one flat translucent mesh.
+  const mesh = walls().items.get('walls');
+  assert.equal(walls().spec.pickable, false);
+  assert.equal(mesh.flat, true);
+  assert.ok(mesh.color[3] >= 0.12 && mesh.color[3] <= 0.18);
+  assert.equal(mesh.indices.length, 96 * 3, 'a fan round the footprint');
+
+  // The Radius slider sizes the cone.
+  setContextRadiusKm(250);
+  await nextTick();
+  assert.ok(Math.abs(radiusAt({ lat: 10, lon: 20 }) - 250) < 1);
+  assert.notEqual(walls().items.get('walls'), mesh, 'the walls rebuilt');
+
   close();
   await nextTick();
   live = { ...live, longitude: 25 };
   t.mock.timers.tick(4000);
   await nextTick();
-  const vertex = toLonLatH(ring().positions[24]);
   assert.ok(
-    Math.abs(greatCircleKm({ lat: 10, lon: 25 }, vertex) - 100) < 1,
-    'ring centred on the new position',
+    Math.abs(radiusAt({ lat: 10, lon: 25 }) - 250) < 1,
+    'footprint centred on the new position',
   );
+  assert.equal(lines().items.get('radius'), undefined, 'still no ring');
+
+  cards.clear();
+  await nextTick();
+  assert.equal(lines(), undefined, 'deselected: the lines go');
+  assert.equal(walls(), undefined, 'and the walls');
+});
+
+test('each moving frame updates the frustum apex exactly, and a held frame costs no draw writes', async (t) => {
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const live = {
+    noradId: 25544,
+    name: 'ISS',
+    latitude: 0,
+    longitude: 0,
+    altitudeM: 410000,
+  };
+  const position = { x: 6788137, y: 0, z: 0 };
+  const layer = trackedSatellite(() => live, {
+    getCockpitPosition(out, { drawnFor, ground }) {
+      assert.equal(Number(drawnFor), live.noradId);
+      Object.assign(ground, {
+        lat: 0,
+        lon: 0,
+        altitudeM: live.altitudeM,
+        headingDeg: 90,
+      });
+      return Object.assign(out, position);
+    },
+  });
+  const { cards } = fixture(t, [layer], { useInspector: true, draw, frame });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'satellites', id: '25544' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = draw.set('context-radius-ring');
+  const walls = draw.set('context-sensor-volume');
+  const tick = () => {
+    for (const listener of listeners) listener({});
+  };
+  for (let i = 1; i <= 6; i++) {
+    position.y += 0.125;
+    tick();
+    for (let ray = 0; ray < 4; ray++)
+      assert.deepEqual(lines.items.get('ray-' + ray).positions[0], position);
+    assert.equal(walls.items.get('walls').positions[0], position.y);
+  }
+  const writes = [lines.writes, walls.writes];
+  tick();
+  assert.deepEqual([lines.writes, walls.writes], writes);
+  cards.clear();
+  await nextTick();
+  assert.equal(draw.set('context-radius-ring'), undefined);
+});
+
+test("a tracked satellite's known sensor stands its volume on its swath, square to its track", async (t) => {
+  const draw = fakeDrawPort();
+  const { patterns } = indexImagingSensors(imagingSensorsPack);
+  const sensor = patterns.find(({ pattern }) =>
+    pattern.test('RESURS-P 4'),
+  )?.sensor;
+  assert.ok(sensor, 'the pack knows RESURS-P 4');
+  const live = {
+    noradId: 59371,
+    name: 'RESURS-P 4',
+    latitude: 10,
+    longitude: 20,
+    altitudeM: 475_000,
+    groundTrackDeg: 90,
+  };
+  const { cards, pinia } = fixture(
+    t,
+    [
+      trackedSatellite(() => live, {
+        describeSatellite: () => ({
+          sensor: { label: sensor.sensor, swathKm: 38, imaging: sensor },
+        }),
+      }),
+    ],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(400);
+  cards.select(
+    { layerId: 'satellites', id: '59371' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = () => draw.set('context-radius-ring');
+  const footprint = lines().items.get('footprint');
+  const ground = footprint.positions.map((p) => toLonLatH(p));
+  const centre = { lat: 10, lon: 20 };
+  const across = Math.max(...ground.map((p) => greatCircleKm(centre, p)));
+  // A 38 km scene: corners √2 × 19 km from the centre, never the 400 km radius.
+  assert.ok(Math.abs(across - Math.hypot(19, 19)) < 0.5, `corner at ${across}`);
+  // Heading east: the swath runs north-south across the track.
+  const lats = ground.map((p) => p.lat);
+  const span = (Math.max(...lats) - Math.min(...lats)) * 111.2;
+  assert.ok(Math.abs(span - 38) < 0.5, `swath ${span} km`);
+
+  // The Cockpit's orbital view draws its own swath: the volume goes.
+  const cockpit = useCockpitStore(pinia);
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  assert.equal(lines(), undefined);
+  assert.equal(draw.set('context-sensor-volume'), undefined);
+  cockpit.publishPresence({ active: false });
+});
+
+test('a satellite with no ground-track bearing turns its swath to the way it moved', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const draw = fakeDrawPort();
+  const { patterns } = indexImagingSensors(imagingSensorsPack);
+  const sensor = patterns.find(({ pattern }) =>
+    pattern.test('RESURS-P 4'),
+  )?.sensor;
+  let live = {
+    noradId: 59371,
+    name: 'RESURS-P 4',
+    latitude: 10,
+    longitude: 20,
+    altitudeM: 475_000,
+  };
+  const { cards } = fixture(
+    t,
+    [
+      trackedSatellite(() => live, {
+        describeSatellite: () => ({
+          sensor: { label: sensor.sensor, swathKm: 38, imaging: sensor },
+        }),
+      }),
+    ],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(200);
+  cards.select(
+    { layerId: 'satellites', id: '59371' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const farthest = (lat, lon) =>
+    Math.max(
+      ...draw
+        .set('context-radius-ring')
+        .items.get('footprint')
+        .positions.map((p) => greatCircleKm({ lat, lon }, toLonLatH(p))),
+    );
+  // No bearing yet: a nadir cone, as wide as its swath (Context's radius
+  // for a satellite with one).
+  assert.ok(Math.abs(farthest(10, 20) - 19) < 0.5);
+  // Moved north: the swath, square to that way.
+  live = { ...live, latitude: 10.5 };
+  t.mock.timers.tick(4000);
+  await nextTick();
+  assert.ok(Math.abs(farthest(10.5, 20) - Math.hypot(19, 19)) < 0.5);
 });
 
 test('a collapsed Context ring follows a moving vessel', async (t) => {
@@ -17924,4 +18367,1355 @@ test('a search with Recent Imagery in Inspect adds no Recent Imagery item card',
   await settleInspectorIndex();
   const search = ids();
   assert.equal(search.includes('recent-imagery'), false);
+});
+
+test('countNear reports settled zero, loading, unavailable and uncovered feeds separately', async (t) => {
+  const flights = flightsOn([], { lastUpdate: null });
+  const ships = {
+    id: 'ais-live-vessels',
+    name: 'Live Vessels',
+    enabled: true,
+    stats: {
+      count: 0,
+      lastUpdate: Date.now(),
+      loadedCountArea: { lat: 1.29, lon: 103.85, radiusKm: 100 },
+    },
+  };
+  const { cards, notifyLayers } = fixture(t, [flights, ships]);
+  setContextRadiusKm(25);
+  assert.ok(cards.select(placeIdentity({ name: 'Austin', ...HERE })));
+  const count = () => cards.countNear('flights');
+  assert.equal(count().state, 'loading');
+  flights.stats = { count: 0, status: 503 };
+  notifyLayers();
+  assert.equal(count().state, 'unavailable');
+  flights.enabled = false;
+  flights.stats = { count: 0, lastUpdate: Date.now() };
+  notifyLayers();
+  assert.equal(count().state, 'unavailable');
+  flights.enabled = true;
+  notifyLayers();
+  assert.deepEqual(count(), {
+    state: 'count',
+    value: 0,
+    radius: 25,
+    label: 'Austin',
+  });
+  // The vessels' loaded area is at Singapore, not around Austin.
+  assert.equal(cards.countNear(ships.id).state, 'not-loaded');
+  ships.stats.keyRequired = true;
+  assert.equal(cards.countNear(ships.id).state, 'unavailable');
+  ships.stats.keyRequired = false;
+  ships.stats.loadedCountArea = { ...HERE, radiusKm: 10 };
+  assert.equal(
+    cards.countNear(ships.id).state,
+    'unavailable',
+    'moving cannot make the loaded radius larger than the requested radius',
+  );
+  ships.stats.loadedCountArea = { ...HERE, lat: HERE.lat + 0.2, radiusKm: 30 };
+  assert.equal(
+    cards.countNear(ships.id).state,
+    'not-loaded',
+    'the whole circle must be covered',
+  );
+  ships.stats.loadedCountArea = { ...HERE, radiusKm: 30 };
+  assert.equal(cards.countNear(ships.id).value, 0);
+  ships.stats.loadedCountArea = undefined;
+  assert.equal(cards.countNear(ships.id).state, 'unavailable');
+  ships.stats.loadedCountArea = { ...HERE, radiusKm: 30 };
+  ships.stats.partial = true;
+  assert.equal(cards.countNear(ships.id).state, 'unavailable');
+  flights.stats = {
+    ...flights.stats,
+    source: 'adsb.lol',
+    loadedCountArea: { lat: 40, lon: -70, radiusKm: 463 },
+  };
+  assert.equal(
+    count().state,
+    'not-loaded',
+    'panning does not change the applied fallback area',
+  );
+  flights.stats = {
+    ...flights.stats,
+    stale: true,
+    loadedCountArea: { ...HERE, radiusKm: 463 },
+  };
+  assert.equal(
+    count().state,
+    'unavailable',
+    'a stale fallback cannot certify zero',
+  );
+  flights.stats = {
+    ...flights.stats,
+    stale: false,
+    source: 'OpenSky',
+    loadedCountArea: undefined,
+  };
+  cards.setView(localView());
+  await settleInspectorIndex();
+  assert.equal(cards.countNear('flights').value, 0);
+});
+
+test('a strict FIRMS count checks raw confidence and excludes the FRP boundary and unknown readings', (t) => {
+  const fires = {
+    id: 'local-firms',
+    name: 'Active Fires',
+    enabled: true,
+    stats: { count: 5, lastUpdate: Date.now() },
+    records: [
+      { frp: 20, confidence: 0.9 },
+      { frp: 20.1, confidence: 0.9 },
+      { frp: 90, confidence: 0.3 },
+      { frp: 90, confidence: null },
+      { frp: null, confidence: 0.9 },
+    ].map((record, index) => ({ ...HERE, id: String(index), ...record })),
+  };
+  const { cards } = fixture(t, [fires]);
+  assert.ok(cards.select(placeIdentity({ name: 'Austin', ...HERE })));
+  const layer = cards.layerModule(fires.id);
+  layer.getParams = () => ({ confidence: 'high', minFrp: 20 });
+  layer.getNearbyContextPoints = () => ({
+    points: fires.records,
+    recordForPoint: (point) => ({ ...point, confidence: 'Display label' }),
+  });
+  setContextRadiusKm(25);
+  const report = cards.countNear(fires.id, { minFrpExclusive: 20 });
+  assert.equal(report.state, 'count');
+  assert.equal(report.value, 1);
+  assert.equal(report.items[0].identity.record.frp, 20.1);
+  assert.equal(report.items[0].identity.record.confidence, 'Display label');
+  delete layer.getNearbyContextPoints;
+  layer.getAnalystRecords = () => {
+    throw new Error('read failed');
+  };
+  assert.equal(
+    cards.countNear(fires.id, { minFrpExclusive: 20 }).state,
+    'unavailable',
+  );
+});
+
+test('countNear uses a selected entity as the center and leaves it out of its own layer', async (t) => {
+  const flights = flightsOn([
+    flight('alpha', HERE.lat, HERE.lon),
+    flight('bravo', HERE.lat + 0.1, HERE.lon),
+  ]);
+  const { cards } = fixture(t, [flights]);
+  setContextRadiusKm(25);
+  assert.ok(cards.select({ layerId: 'flights', id: 'alpha' }));
+  assert.equal(cards.countNear('flights').value, 1);
+  assert.equal(cards.card.identity.id, 'alpha');
+});
+
+test('the phone Omnibar selects Austin without giving up focus, then shows the same Nearby count as Context', async (t) => {
+  document.body.classList.add('mobile-shell');
+  t.after(() => document.body.classList.remove('mobile-shell'));
+  const flights = flightsOn(
+    [
+      { ...flight('alpha', HERE.lat, HERE.lon), onGround: false },
+      flight('bravo', HERE.lat + 0.1, HERE.lon),
+      flight('far', HERE.lat + 10, HERE.lon),
+    ],
+    { count: 3 },
+  );
+  flights.enabled = false;
+  const asks = [];
+  let photonAsked;
+  const asked = new Promise((resolve) => {
+    photonAsked = resolve;
+  });
+  const { $, cards, pinia, flown, notifyLayers } = fixture(t, [flights], {
+    useInspector: false,
+    openPanel({ reveal }) {
+      if (reveal) document.getElementById('gev-omnibar-input')?.blur();
+    },
+    fetchImpl: async (url) => {
+      const q = new URL(String(url), 'http://localhost').searchParams.get('q');
+      if (!q) return new Response('', { status: 503 });
+      asks.push(q);
+      photonAsked();
+      return Response.json({
+        features: [
+          {
+            geometry: { type: 'Point', coordinates: [HERE.lon, HERE.lat] },
+            properties: {
+              name: 'Austin',
+              country: 'United States',
+              countrycode: 'us',
+              osm_key: 'place',
+              osm_value: 'city',
+            },
+          },
+        ],
+      });
+    },
+  });
+  setContextRadiusKm(25);
+  setOverheadRangeKm(25);
+  cards.setView(localView({ lat: 47, lon: 2 }));
+  const switches = [];
+  const navigate = t.mock.fn(async () => ({ ok: true }));
+  const omnibar = useOmnibarStore(pinia);
+  omnibar.connect({
+    layers: () => [flights],
+    setLayer(id, enabled) {
+      switches.push([id, enabled]);
+      flights.enabled = enabled;
+      flights.stats = { count: 0, loading: true };
+      notifyLayers();
+      return true;
+    },
+  });
+  omnibar.connectRunner(navigate);
+  const host = document.body.appendChild(document.createElement('div'));
+  const app = createApp(Omnibar).use(pinia);
+  app.mount(host);
+  t.after(() => app.unmount());
+  const input = $('#gev-omnibar-input');
+  input.focus();
+  input.value = 'how many flights near Austin?';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  input.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+  );
+  // The count row; Ask GEV leads while the answer only offers a layer.
+  const row = () =>
+    [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].find(
+      (item) => !item.classList.contains('omnibar-item--ask'),
+    );
+  await asked;
+  for (let tries = 0; tries < 20 && !cards.card; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+  }
+  assert.equal(cards.card?.title, 'Austin');
+  assert.equal(document.activeElement, input);
+  assert.deepEqual(asks, ['Austin']);
+  assert.deepEqual(flown, []);
+  assert.equal(navigate.mock.callCount(), 0);
+  assert.deepEqual(switches, []);
+  assert.match(row().textContent, /Turn on Live Flights to count/);
+  row().click();
+  await nextTick();
+  assert.deepEqual(switches, [['flights', true]]);
+  assert.match(row().textContent, /Loading/);
+  flights.stats = {
+    count: 3,
+    lastUpdate: Date.now(),
+    source: 'adsb.lol',
+    loadedCountArea: { lat: 47, lon: 2, radiusKm: 463 },
+  };
+  notifyLayers();
+  await settleInspectorIndex();
+  assert.match(row().textContent, /Open Austin to count/);
+  row().click();
+  await nextTick();
+  assert.equal(navigate.mock.callCount(), 1);
+  assert.equal(
+    input.value,
+    'how many flights near Austin?',
+    'keep the answer open while coverage catches up',
+  );
+  flights.stats.loadedCountArea = { ...HERE, radiusKm: 463 };
+  notifyLayers();
+  await settleInspectorIndex();
+  const tile = $('.spot-conditions .layer-card[data-layer="flights"] strong');
+  assert.equal(tile?.textContent, '2');
+  assert.match(
+    row().textContent,
+    new RegExp(
+      `Live Flights: ${tile.textContent} items within 25 km of Austin`,
+    ),
+  );
+  assert.equal(navigate.mock.callCount(), 1);
+  row().click();
+  await nextTick();
+  assert.deepEqual(navigate.mock.calls[1].arguments.slice(0, 1), [
+    'fly_to_location',
+  ]);
+  assert.equal(navigate.mock.calls[1].arguments[1].latitude, HERE.lat);
+  assert.equal(navigate.mock.calls[1].arguments[1].longitude, HERE.lon);
+  // Framed as the city it is, at its own scale.
+  const types = photonResultTypes({ osm_key: 'place', osm_value: 'city' });
+  assert.ok(types.length);
+  assert.deepEqual(navigate.mock.calls[1].arguments[1].placeTypes, types);
+});
+
+/**
+ * Photon's answer for Austin, as the Omnibar's place lookup reads it;
+ * `asked` settles once the lookup was sent.
+ */
+function austinPhoton() {
+  let sent;
+  const asked = new Promise((resolve) => {
+    sent = resolve;
+  });
+  const fetchImpl = async (url) => {
+    const q = new URL(String(url), 'http://localhost').searchParams.get('q');
+    if (!q) return new Response('', { status: 503 });
+    sent();
+    return Response.json({
+      features: [
+        {
+          geometry: { type: 'Point', coordinates: [HERE.lon, HERE.lat] },
+          properties: {
+            name: 'Austin',
+            country: 'United States',
+            countrycode: 'us',
+            osm_key: 'place',
+            osm_value: 'city',
+          },
+        },
+      ],
+    });
+  };
+  return { fetchImpl, asked };
+}
+
+/** The Omnibar mounted over a Context fixture; `type` enters a line. */
+function mountOmnibar(t, { $, pinia }, controls) {
+  resetPlaceSuggestions();
+  const omnibar = useOmnibarStore(pinia);
+  omnibar.connect(controls);
+  omnibar.connectRunner(async () => ({ ok: true }));
+  const host = document.body.appendChild(document.createElement('div'));
+  const app = createApp(Omnibar).use(pinia);
+  app.mount(host);
+  t.after(() => app.unmount());
+  const input = $('#gev-omnibar-input');
+  return async (line) => {
+    input.focus();
+    input.value = line;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+  };
+}
+
+/** Zero-delay ticks until `done()` holds, at most 40. */
+async function ticksUntil(done) {
+  for (let tries = 0; tries < 40 && !done(); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+  }
+}
+
+test('the Omnibar shows Loading while Cameras turn on, then opens the camera list near Austin', async (t) => {
+  const cameras = {
+    id: 'cctv',
+    name: 'Cameras',
+    enabled: false,
+    records: [{ id: 'cam1', name: 'I-35 @ 12th', ...HERE }],
+  };
+  const photon = austinPhoton();
+  const context = fixture(t, [cameras], {
+    useInspector: false,
+    fetchImpl: photon.fetchImpl,
+  });
+  const shown = [];
+  const listen = (event) => {
+    if (event.detail?.camerasNear) shown.push(event.detail.camerasNear);
+  };
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const switches = [];
+  let finish;
+  const type = mountOmnibar(t, context, {
+    layers: () => [cameras],
+    setLayer(id, enabled) {
+      switches.push([id, enabled]);
+      return new Promise((resolve) => {
+        finish = () => {
+          cameras.enabled = enabled;
+          context.notifyLayers();
+          resolve(true);
+        };
+      });
+    },
+  });
+  await type('Open the public camera list near Austin');
+  await photon.asked;
+  await ticksUntil(() => switches.length);
+  await nextTick();
+  assert.deepEqual(switches, [['cctv', true]]);
+  assert.deepEqual(shown, []);
+  assert.match(
+    document.querySelector('#gev-omnibar-list .omnibar-item--count-near-select')
+      ?.textContent ?? '',
+    /Loading/,
+  );
+  finish();
+  await ticksUntil(() => shown.length);
+  assert.equal(cameras.enabled, true);
+  assert.deepEqual(shown, [{ name: 'Austin', lat: HERE.lat, lon: HERE.lon }]);
+});
+
+test('a refused Cameras switch opens no camera list', async (t) => {
+  const cameras = {
+    id: 'cctv',
+    name: 'Cameras',
+    enabled: false,
+    records: [{ id: 'cam1', name: 'I-35 @ 12th', ...HERE }],
+  };
+  const photon = austinPhoton();
+  const context = fixture(t, [cameras], {
+    useInspector: false,
+    fetchImpl: photon.fetchImpl,
+  });
+  const shown = [];
+  const listen = (event) => {
+    if (event.detail?.camerasNear) shown.push(event.detail.camerasNear);
+  };
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const type = mountOmnibar(t, context, {
+    layers: () => [cameras],
+    setLayer: () => false,
+  });
+  await type('Open the public camera list near Austin');
+  await photon.asked;
+  const error = () => document.getElementById('omnibar-error')?.textContent;
+  await ticksUntil(() => error());
+  assert.deepEqual(shown, []);
+  assert.equal(error(), 'Unable to complete this action. Please try again.');
+});
+
+test('the Omnibar filters high-confidence fire detections above 20 MW near Austin and lists them', async (t) => {
+  const params = {};
+  const fires = {
+    id: 'local-firms',
+    name: 'Active Fires',
+    enabled: false,
+    records: [],
+    stats: { count: 0, lastUpdate: null },
+    module: {
+      getParams: () => ({ ...params }),
+      setParams: (next) => Object.assign(params, next),
+    },
+  };
+  const photon = austinPhoton();
+  const context = fixture(t, [fires], {
+    useInspector: false,
+    fetchImpl: photon.fetchImpl,
+  });
+  setContextRadiusKm(25);
+  const type = mountOmnibar(t, context, {
+    layers: () => [fires],
+    setLayer(id, enabled) {
+      fires.enabled = enabled;
+      context.notifyLayers();
+      return true;
+    },
+  });
+  await type(
+    'Show only high-confidence fire detections above 20 MW near Austin',
+  );
+  await photon.asked;
+  await ticksUntil(() => params.minFrp !== undefined);
+  assert.equal(fires.enabled, true);
+  assert.deepEqual(params, { confidence: 'high', minFrp: 20 });
+  fires.records = [
+    { id: 'hot', ...HERE, frp: 42, confidence: 0.9 },
+    { id: 'weak', ...HERE, frp: 12, confidence: 0.9 },
+  ];
+  fires.stats = { count: 2, lastUpdate: Date.now() };
+  context.notifyLayers();
+  const rows = () =>
+    [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].map(
+      (row) => row.textContent,
+    );
+  await ticksUntil(() => rows().some((text) => /items? within/.test(text)));
+  assert.match(rows()[0], /Active Fires: 1 item within 25 km of Austin/);
+  assert.equal(
+    rows().filter((text) => /42 MW/.test(text)).length,
+    1,
+    'one fire-near row for the detection above 20 MW',
+  );
+});
+
+test('a camerasNear request scopes the camera list until a reset ends it', async (t) => {
+  const near = { name: 'Austin', lat: HERE.lat, lon: HERE.lon };
+  const cameras = {
+    id: 'cctv',
+    name: 'Cameras',
+    enabled: true,
+    records: [
+      { id: 'cam1', name: 'I-35 @ 12th', lat: HERE.lat, lon: HERE.lon + 0.01 },
+      { id: 'cam2', name: 'Far away', lat: HERE.lat + 5, lon: HERE.lon },
+    ],
+  };
+  const flights = flightsOn([flight('alpha', HERE.lat, HERE.lon)]);
+  const { cards, close, open, notifyLayers } = fixture(t, [cameras, flights]);
+  setContextRadiusKm(25);
+  cards.setView(localView());
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) await nextTick();
+  };
+  const scope = () => cards.inspectorLists.cameras?.scope;
+  const scopeTo = async (detail = near) => {
+    globalThis.dispatchEvent(
+      new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+        detail: { camerasNear: detail },
+      }),
+    );
+    await settle();
+  };
+  await scopeTo();
+  assert.equal(scope(), 'near');
+  assert.deepEqual(
+    { ...cards.inspectorLists.cameras.near, radiusKm: 25 },
+    { ...near, radiusKm: 25 },
+  );
+  assert.deepEqual(
+    cards.inspectorLists.cameras.items.map(({ id }) => id),
+    ['cam1'],
+  );
+  const resets = [
+    [
+      'manual camera input',
+      () => cards.setView({ ...localView(), manualInputCount: 1 }),
+    ],
+    ['a navigation', () => cards.noteViewCommand()],
+    [
+      'a non-camera card',
+      () => cards.select({ layerId: 'flights', id: 'alpha' }, { fly: false }),
+    ],
+    [
+      'an explicit card request',
+      () =>
+        globalThis.dispatchEvent(
+          new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+            detail: { inspect: true, card: true },
+          }),
+        ),
+    ],
+    ['Context closing', () => close()],
+    [
+      'Cameras turning off',
+      () => {
+        cameras.enabled = false;
+        notifyLayers();
+      },
+    ],
+  ];
+  for (const [what, reset] of resets) {
+    cards.clear?.();
+    cameras.enabled = true;
+    notifyLayers();
+    open();
+    await settle();
+    await scopeTo();
+    assert.equal(scope(), 'near', `scoped before ${what}`);
+    reset();
+    await settle();
+    cameras.enabled = true;
+    notifyLayers();
+    open();
+    await settle();
+    assert.notEqual(scope(), 'near', `${what} ends the scope`);
+  }
+  // A malformed request scopes nothing.
+  await scopeTo({ name: 1, lat: 'x' });
+  assert.notEqual(scope(), 'near');
+});
+
+test('an airborne aircraft with no reported altitude keeps its ring at the height it is drawn at', async (t) => {
+  const draw = fakeDrawPort();
+  const plane = {
+    ...flight('gps01', 30, 10),
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const live = {
+    icao24: 'gps01',
+    latitude: 30,
+    longitude: 10,
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const { cards } = fixture(
+    t,
+    [{ ...flightsOn([plane]), module: { getTrackedInfo: () => live } }],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const ring = draw.set('context-radius-ring').items.get('radius');
+  assert.equal(ring.mode, 'draped');
+  assert.ok(Math.abs(toLonLatH(ring.positions[0]).height - 3000) < 1);
+});
+
+test('a count question with a time qualifier is not counted around an unrelated place', async (t) => {
+  const POI = { lat: 50.0409525, lon: 18.6981318 };
+  const flights = flightsOn(
+    [{ ...flight('pl1', POI.lat, POI.lon), onGround: false }],
+    { count: 1 },
+  );
+  const asks = [];
+  const context = fixture(t, [flights], {
+    useInspector: false,
+    fetchImpl: async (url) => {
+      const q = new URL(String(url), 'http://localhost').searchParams.get('q');
+      if (!q) return new Response('', { status: 503 });
+      asks.push(q);
+      const city = q.trim().toLowerCase() === 'austin';
+      return Response.json({
+        features: [
+          city
+            ? {
+                geometry: { type: 'Point', coordinates: [HERE.lon, HERE.lat] },
+                properties: {
+                  name: 'Austin',
+                  country: 'United States',
+                  countrycode: 'us',
+                  osm_key: 'place',
+                  osm_value: 'city',
+                },
+              }
+            : {
+                geometry: { type: 'Point', coordinates: [POI.lon, POI.lat] },
+                properties: {
+                  name: 'Right NOW',
+                  country: 'Polska',
+                  countrycode: 'pl',
+                  osm_key: 'amenity',
+                  osm_value: 'language_school',
+                },
+              },
+        ],
+      });
+    },
+  });
+  setContextRadiusKm(25);
+  const type = mountOmnibar(t, context, {
+    layers: () => [flights],
+    setLayer: () => true,
+  });
+  await type('how many flights near Austin right now?');
+  const rows = () =>
+    [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].map(
+      (row) => row.textContent,
+    );
+  for (
+    let i = 0;
+    i < 30 && !rows().some((text) => /items? within/.test(text));
+    i++
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await nextTick();
+  }
+  const card = context.cards.card;
+  assert.ok(
+    !rows().some((text) => /within 25 km of Austin right now/.test(text)),
+    `counted around the Polish POI: ${rows()[0]}`,
+  );
+  assert.ok(
+    !(card && Math.abs(card.lat - POI.lat) < 0.01),
+    'the Polish POI was selected in Context',
+  );
+});
+
+/** Types a count line whose place lookup returns one non-settlement `properties` result at a POI with one flight; waits for the count or "Place not found". */
+async function countNearOneResult(t, line, properties) {
+  const POI = { lat: 50.0409525, lon: 18.6981318 };
+  const flights = flightsOn(
+    [{ ...flight('pl1', POI.lat, POI.lon), onGround: false }],
+    { count: 1 },
+  );
+  const context = fixture(t, [flights], {
+    useInspector: false,
+    fetchImpl: async (url) => {
+      const q = new URL(String(url), 'http://localhost').searchParams.get('q');
+      if (!q) return new Response('', { status: 503 });
+      return Response.json({
+        features: [
+          {
+            geometry: { type: 'Point', coordinates: [POI.lon, POI.lat] },
+            properties,
+          },
+        ],
+      });
+    },
+  });
+  setContextRadiusKm(25);
+  const type = mountOmnibar(t, context, {
+    layers: () => [flights],
+    setLayer: () => true,
+  });
+  await type(line);
+  const rows = () =>
+    [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].map(
+      (row) => row.textContent,
+    );
+  for (
+    let i = 0;
+    i < 30 &&
+    !rows().some(
+      (text) => /Place not found/.test(text) || /items? within/.test(text),
+    );
+    i++
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await nextTick();
+  }
+  return { rows: rows(), card: context.cards.card, POI };
+}
+
+test('a count place is not matched by a result that shares only a joining word', async (t) => {
+  const { rows, card, POI } = await countNearOneResult(
+    t,
+    'how many flights near Isle of Wight?',
+    {
+      name: 'Garden of Eden',
+      country: 'Polska',
+      countrycode: 'pl',
+      osm_key: 'tourism',
+      osm_value: 'artwork',
+    },
+  );
+  assert.ok(
+    !rows.some((text) => /within 25 km of Isle of Wight/.test(text)),
+    `counted around the artwork: ${rows[0]}`,
+  );
+  assert.ok(
+    !(card && Math.abs(card.lat - POI.lat) < 0.01),
+    'the artwork was selected in Context',
+  );
+  assert.ok(
+    rows.some((text) => text.includes('Place not found')),
+    `no Place not found row: ${rows.join(' | ')}`,
+  );
+});
+
+test('a count place is not matched by a result that shares only a word of its tail', async (t) => {
+  const { rows, card, POI } = await countNearOneResult(
+    t,
+    'how many flights near Austin at rush hour?',
+    {
+      name: 'Rush Hour',
+      country: 'Österreich',
+      countrycode: 'at',
+      osm_key: 'amenity',
+      osm_value: 'restaurant',
+    },
+  );
+  assert.ok(
+    !rows.some((text) => /within 25 km of Austin at rush hour/.test(text)),
+    `counted around the restaurant: ${rows[0]}`,
+  );
+  assert.ok(
+    !(card && Math.abs(card.lat - POI.lat) < 0.01),
+    'the restaurant was selected in Context',
+  );
+  assert.ok(
+    rows.some((text) => text.includes('Place not found')),
+    `no Place not found row: ${rows.join(' | ')}`,
+  );
+});
+
+test('a count place typed with its city still matches the landmark', async (t) => {
+  const { rows } = await countNearOneResult(
+    t,
+    'how many flights near Central Park NYC?',
+    {
+      name: 'Central Park',
+      country: 'United States',
+      countrycode: 'us',
+      osm_key: 'leisure',
+      osm_value: 'park',
+    },
+  );
+  assert.ok(
+    rows.some((text) => /1 item within 25 km of Central Park NYC/.test(text)),
+    `Central Park was not counted: ${rows.join(' | ')}`,
+  );
+});
+
+test('a count place typed with a short form still matches the landmark', async (t) => {
+  const { rows } = await countNearOneResult(
+    t,
+    'how many flights near Mt Everest?',
+    {
+      name: 'Mount Everest',
+      country: 'Nepal',
+      countrycode: 'np',
+      osm_key: 'natural',
+      osm_value: 'peak',
+    },
+  );
+  assert.ok(
+    rows.some((text) => /1 item within 25 km of Mt Everest/.test(text)),
+    `Mount Everest was not counted: ${rows.join(' | ')}`,
+  );
+});
+
+test('a count place typed with a leading foreign article still matches the landmark', async (t) => {
+  const { rows } = await countNearOneResult(
+    t,
+    'how many flights near La Sagrada Familia?',
+    {
+      name: 'Sagrada Família',
+      country: 'España',
+      countrycode: 'es',
+      osm_key: 'amenity',
+      osm_value: 'place_of_worship',
+    },
+  );
+  assert.ok(
+    rows.some((text) => /1 item within 25 km of La Sagrada Familia/.test(text)),
+    `Sagrada Família was not counted: ${rows.join(' | ')}`,
+  );
+});
+
+/** A voice connection that records Ask GEV questions in `asked`. */
+function askGevStub(t, { pinia }) {
+  const asked = [];
+  const voice = useVoiceStore(pinia);
+  voice.connect({
+    emit(event, text, done) {
+      if (event === 'chat-ask') {
+        asked.push(text);
+        done?.(true);
+      }
+    },
+  });
+  t.after(() => voice.connect(null));
+  return asked;
+}
+
+test('the Hormuz question on a news server without the hotspot keeps Ask GEV', async (t) => {
+  const calls = [];
+  const news = {
+    id: 'news',
+    name: 'News',
+    enabled: true,
+    records: [],
+    stats: { count: 0, lastUpdate: null },
+    module: {
+      openHotspot(id) {
+        calls.push(id);
+        return false;
+      },
+      hasHotspot: () => false,
+    },
+  };
+  const context = fixture(t, [news], { useInspector: false });
+  const asked = askGevStub(t, context);
+  const type = mountOmnibar(t, context, {
+    layers: () => [news],
+    setLayer: () => true,
+  });
+  const question = 'What are the latest developments on the Strait of Hormuz?';
+  await type(question);
+  await ticksUntil(
+    () =>
+      calls.length ||
+      asked.length ||
+      document.getElementById('omnibar-error')?.textContent,
+  );
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+  }
+  const error = document.getElementById('omnibar-error');
+  assert.ok(
+    !/Unable to complete this action/.test(error?.textContent || ''),
+    `generic retry error after openHotspot(${JSON.stringify(calls)}) returned false`,
+  );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(asked, [question]);
+});
+
+test('choosing Iran–Hormuz opens the News list on the hotspot', async (t) => {
+  const calls = [];
+  const news = {
+    id: 'news',
+    name: 'News',
+    enabled: true,
+    records: [],
+    stats: { count: 0, lastUpdate: null },
+    module: {
+      openHotspot: (id) => (calls.push(id), true),
+      hasHotspot: () => true,
+    },
+  };
+  const context = fixture(t, [news], { useInspector: false });
+  askGevStub(t, context);
+  const lists = [];
+  const listen = (event) => {
+    if (event.detail?.list) lists.push(event.detail.list);
+  };
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const type = mountOmnibar(t, context, {
+    layers: () => [news],
+    setLayer: () => true,
+  });
+  await type('What are the latest developments on the Strait of Hormuz?');
+  await ticksUntil(() => lists.length);
+  assert.deepEqual(calls, ['iran-hormuz']);
+  assert.deepEqual(lists, ['news']);
+});
+
+test('Iran–Hormuz on a news server without it turns News off again', async (t) => {
+  const news = {
+    id: 'news',
+    name: 'News',
+    enabled: false,
+    records: [],
+    stats: { count: 0, lastUpdate: null },
+    module: { openHotspot: () => false, hasHotspot: () => null },
+  };
+  const context = fixture(t, [news], { useInspector: false });
+  askGevStub(t, context);
+  const lists = [];
+  const listen = (event) => {
+    if (event.detail?.list) lists.push(event.detail.list);
+  };
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const switches = [];
+  mountOmnibar(t, context, {
+    layers: () => [news],
+    setLayer(id, enabled) {
+      switches.push([id, enabled]);
+      news.enabled = enabled;
+      context.notifyLayers();
+      return true;
+    },
+  });
+  // Typed without Enter, which would ask GEV (Ask GEV leads with News off).
+  const input = document.getElementById('gev-omnibar-input');
+  input.focus();
+  input.value = 'What are the latest developments on the Strait of Hormuz?';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const row = () => document.querySelector('.omnibar-item--news-hormuz');
+  await ticksUntil(() => row());
+  assert.ok(
+    document
+      .querySelector('#gev-omnibar-list .omnibar-item')
+      .classList.contains('omnibar-item--ask'),
+    'Ask GEV leads with News off',
+  );
+  await ticksUntil(() => row());
+  row().click();
+  const error = () => document.getElementById('omnibar-error')?.textContent;
+  await ticksUntil(() => error());
+  assert.deepEqual(switches, [
+    ['news', true],
+    ['news', false],
+  ]);
+  assert.equal(error(), 'Iran–Hormuz · Unavailable');
+  assert.deepEqual(lists, []);
+});
+
+test('aircraft radius ring stays frame-locked on scrub with zero held writes', async (t) => {
+  t.after(() => worldClock.goLive());
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const baseMs = 1_800_000_000_000;
+  worldClock.pause();
+  worldClock.seek(baseMs);
+  const plane = { ...flight('scr01', 30, 10), altitudeM: 9000 };
+  let onGround = false;
+  // Deterministic aircraft trajectory driven directly by worldClock.now().
+  const aircraftAtClock = () => {
+    const minutes = (worldClock.now() - baseMs) / 60_000;
+    const lat = 30 + minutes * 0.25;
+    const lon = 10 + minutes * 0.5;
+    const altM = onGround ? 0 : 9000 + minutes * 200;
+    return { lat, lon, altM };
+  };
+  const layer = {
+    ...flightsOn([plane]),
+    module: {
+      getTrackedInfo() {
+        const { lat, lon, altM } = aircraftAtClock();
+        return {
+          icao24: 'scr01',
+          latitude: lat,
+          longitude: lon,
+          altitudeM: altM,
+          onGround,
+        };
+      },
+      getTrackedDrawnPosition(out, drawn) {
+        if (drawn?.drawnFor !== undefined && drawn.drawnFor !== 'scr01')
+          return null;
+        const { lat, lon, altM } = aircraftAtClock();
+        const ecef = fromDegrees(lon, lat, altM);
+        if (drawn) drawn.onGround = onGround;
+        return Object.assign(out ?? {}, ecef);
+      },
+    },
+  };
+  const { cards, close } = fixture(t, [layer], {
+    useInspector: true,
+    draw,
+    frame,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = draw.set('context-radius-ring');
+  const firstRing = lines.items.get('radius');
+  assert.ok(firstRing, 'radius ring created');
+  assert.equal(draw.set('context-sensor-volume'), undefined, 'no 3D cone');
+  const initialPositions = firstRing.positions;
+  const tick = () => {
+    for (const listener of listeners) listener({});
+  };
+
+  // Scrub forward and backward across multiple frames: every single frame
+  // must match the exact aircraft centre and altitude with zero lag and reuse
+  // the pre-allocated ring array in place.
+  for (const offsetMin of [1, 2, 3, 1.5, 4]) {
+    worldClock.seek(baseMs + offsetMin * 60_000);
+    const writesBefore = lines.writes;
+    tick();
+    assert.equal(lines.writes, writesBefore + 1, 'updated on this frame');
+    const ring = lines.items.get('radius');
+    assert.equal(ring.positions, initialPositions, 'reused in-place array');
+    assert.equal(ring.mode, 'draped');
+    assert.equal(ring.clampTo, 'overlay');
+    assert.equal(ring.preserveDashOnDepthFail, true);
+    const expected = aircraftAtClock();
+    for (const vertex of [
+      ring.positions[0],
+      ring.positions[24],
+      ring.positions[48],
+      ring.positions[72],
+    ]) {
+      const geo = toLonLatH(vertex);
+      assert.ok(
+        Math.abs(greatCircleKm(expected, geo) - 100) < 0.2,
+        `ring radius at offset ${offsetMin} min`,
+      );
+      assert.ok(
+        Math.abs(geo.height - expected.altM) < 1,
+        `ring height ${geo.height} vs ${expected.altM}`,
+      );
+    }
+  }
+
+  // A held frame (no timeline movement) performs zero draw writes.
+  const heldWrites = lines.writes;
+  tick();
+  assert.equal(lines.writes, heldWrites, 'held frame costs no draw writes');
+
+  // Collapsing Context keeps per-frame lockstep active, and landing drops
+  // the ring cleanly to ground height 0.
+  close();
+  await nextTick();
+  onGround = true;
+  worldClock.seek(baseMs + 5 * 60_000);
+  tick();
+  const landed = aircraftAtClock();
+  const landedGeo = toLonLatH(lines.items.get('radius').positions[0]);
+  assert.ok(Math.abs(greatCircleKm(landed, landedGeo) - 100) < 0.2);
+  assert.ok(landedGeo.height < 1, 'landed ring sits on ground');
+
+  cards.clear();
+  await nextTick();
+  assert.equal(listeners.size, 0, 'preRender listener cleaned up');
+  assert.equal(draw.set('context-radius-ring'), undefined);
+});
+
+test('military aircraft radius ring stays frame-locked on timeline scrub', async (t) => {
+  t.after(() => worldClock.goLive());
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const baseMs = 1_800_000_000_000;
+  worldClock.pause();
+  worldClock.seek(baseMs);
+  const milPlane = {
+    id: 'ae1234',
+    icao24: 'ae1234',
+    callsign: 'RCH01',
+    lat: 35,
+    lon: -100,
+    altitudeM: 8000,
+  };
+  const posAtClock = () => {
+    const step = (worldClock.now() - baseMs) / 60_000;
+    return { lat: 35 + step * 0.2, lon: -100 + step * 0.4, altM: 8000 };
+  };
+  const militaryLayer = {
+    id: 'military',
+    name: 'Military',
+    enabled: true,
+    records: [milPlane],
+    module: {
+      getTrackedDrawnPosition(out, drawn) {
+        if (drawn?.drawnFor !== 'ae1234') return null;
+        const { lat, lon, altM } = posAtClock();
+        if (drawn) drawn.onGround = false;
+        return Object.assign(out ?? {}, fromDegrees(lon, lat, altM));
+      },
+    },
+  };
+  const { cards } = fixture(t, [militaryLayer], {
+    useInspector: true,
+    draw,
+    frame,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(50);
+  cards.select(
+    { layerId: 'military', id: 'ae1234' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = draw.set('context-radius-ring');
+  worldClock.seek(baseMs + 120_000);
+  for (const listener of listeners) listener({});
+  const expected = posAtClock();
+  const geo = toLonLatH(lines.items.get('radius').positions[0]);
+  assert.ok(Math.abs(greatCircleKm(expected, geo) - 50) < 0.2);
+  assert.ok(Math.abs(geo.height - 8000) < 1);
+  assert.equal(draw.set('context-sensor-volume'), undefined, 'no 3D cone');
+});
+
+test('aircraft radius ring emits zero scene.requestRender calls on scrub', async (t) => {
+  t.after(() => worldClock.goLive());
+  let sceneRenderRequests = 0;
+  const added = [];
+  const cesiumScene = {
+    added,
+    preRender: new Cesium.Event(),
+    postRender: new Cesium.Event(),
+    camera: { positionWC: Cesium.Cartesian3.fromDegrees(10, 30, 500_000) },
+    frameState: { mode: Cesium.SceneMode.SCENE3D },
+    primitives: {
+      add: (p) => (added.push(p), p),
+      remove: (p) => {
+        const idx = added.indexOf(p);
+        if (idx >= 0) added.splice(idx, 1);
+        return idx >= 0;
+      },
+      length: 0,
+    },
+    destroyed: false,
+    isDestroyed: () => false,
+    requestRender() {
+      sceneRenderRequests += 1;
+    },
+  };
+  const cesiumDraw = createCesiumDraw({
+    scene: cesiumScene,
+    report: (err) => assert.fail(err),
+  });
+  t.after(() => cesiumDraw.dispose());
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const baseMs = 1_800_000_000_000;
+  worldClock.pause();
+  worldClock.seek(baseMs);
+  const plane = { ...flight('req01', 30, 10), altitudeM: 9000 };
+  const aircraftAtClock = () => {
+    const minutes = (worldClock.now() - baseMs) / 60_000;
+    return { lat: 30 + minutes * 0.25, lon: 10 + minutes * 0.5, altM: 9000 };
+  };
+  const layer = {
+    ...flightsOn([plane]),
+    module: {
+      getTrackedDrawnPosition(out, drawn) {
+        if (drawn?.drawnFor !== undefined && drawn.drawnFor !== 'req01')
+          return null;
+        const { lat, lon, altM } = aircraftAtClock();
+        if (drawn) drawn.onGround = false;
+        return Object.assign(out ?? {}, fromDegrees(lon, lat, altM));
+      },
+    },
+  };
+  const { cards } = fixture(t, [layer], {
+    useInspector: true,
+    draw: cesiumDraw.port,
+    frame,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const requestsAfterInit = sceneRenderRequests;
+
+  // Moving scrub frame inside preRender: ring moves, 0 scene.requestRender calls.
+  worldClock.seek(baseMs + 60_000);
+  for (const listener of listeners) listener({});
+  assert.equal(
+    sceneRenderRequests,
+    requestsAfterInit,
+    'moving scrub frame emits zero scene.requestRender calls',
+  );
+  const movedRing = cesiumDraw.sets
+    .get('context-radius-ring')
+    .items.get('radius');
+  const movedGeo = toLonLatH(movedRing.positions[0]);
+  assert.ok(Math.abs(greatCircleKm(aircraftAtClock(), movedGeo) - 100) < 0.2);
+
+  // Following held frame: 0 scene.requestRender calls.
+  for (const listener of listeners) listener({});
+  assert.equal(
+    sceneRenderRequests,
+    requestsAfterInit,
+    'held frame emits zero scene.requestRender calls',
+  );
+
+  cards.clear();
+  await nextTick();
+});
+
+test('aircraft crossing 30,000 m keeps radius ring height across refreshes', async (t) => {
+  t.after(() => worldClock.goLive());
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const baseMs = 1_800_000_000_000;
+  worldClock.pause();
+  worldClock.seek(baseMs);
+  let state = { lat: 36, lon: -115, altM: 28_000, onGround: false };
+  const plane = { ...flight('hi01', state.lat, state.lon), altitudeM: 28_000 };
+  const layer = {
+    ...flightsOn([plane]),
+    module: {
+      getTrackedInfo() {
+        return {
+          icao24: 'hi01',
+          latitude: state.lat,
+          longitude: state.lon,
+          altitudeM: state.altM,
+          onGround: state.onGround,
+        };
+      },
+      getTrackedDrawnPosition(out, drawn) {
+        if (drawn?.drawnFor !== undefined && drawn.drawnFor !== 'hi01')
+          return null;
+        if (drawn) drawn.onGround = state.onGround;
+        return Object.assign(
+          out ?? {},
+          fromDegrees(state.lon, state.lat, state.altM),
+        );
+      },
+    },
+  };
+  const { cards } = fixture(t, [layer], {
+    useInspector: true,
+    draw,
+    frame,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(75);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const tick = () => {
+    for (const listener of listeners) listener({});
+  };
+  const ringHeight = () =>
+    toLonLatH(draw.set('context-radius-ring').items.get('radius').positions[0])
+      .height;
+
+  assert.ok(Math.abs(ringHeight() - 28_000) < 1);
+  assert.equal(draw.set('context-sensor-volume'), undefined);
+
+  // Climb past 30,000 m on a scrub frame: height stays at 32,500 m (not 0).
+  state = { lat: 36.2, lon: -114.8, altM: 32_500, onGround: false };
+  tick();
+  assert.ok(
+    Math.abs(ringHeight() - 32_500) < 1,
+    'scrubbing above 30,000 m retains airborne height',
+  );
+  assert.equal(
+    draw.set('context-sensor-volume'),
+    undefined,
+    'still no 3D cone',
+  );
+
+  // Full refresh while above 30,000 m: stays a radius ring at 32,500 m (no sensor cone).
+  cards.setRadiusRing(
+    {
+      lat: state.lat,
+      lon: state.lon,
+      altitudeM: state.altM,
+      onGround: false,
+      key: cards.card.key,
+    },
+    75,
+    { owned: true },
+  );
+  assert.ok(
+    draw.set('context-radius-ring').items.has('radius'),
+    'full refresh above 30,000 m keeps radius ring',
+  );
+  assert.ok(Math.abs(ringHeight() - 32_500) < 1);
+  assert.equal(
+    draw.set('context-sensor-volume'),
+    undefined,
+    'full refresh above 30,000 m never creates a 3D sensor cone',
+  );
+
+  // Descend back below 30,000 m on a scrub frame: height tracks back to 27,000 m.
+  state = { lat: 36.4, lon: -114.6, altM: 27_000, onGround: false };
+  tick();
+  assert.ok(
+    Math.abs(ringHeight() - 27_000) < 1,
+    'scrubbing back below 30,000 m tracks drawn height',
+  );
+  assert.equal(draw.set('context-sensor-volume'), undefined);
+
+  // Landing drops the ring to ground height 0.
+  state = { lat: 36.5, lon: -114.5, altM: 200, onGround: true };
+  tick();
+  assert.ok(ringHeight() < 1, 'landing drops ring to ground height 0');
+
+  cards.clear();
+  await nextTick();
 });

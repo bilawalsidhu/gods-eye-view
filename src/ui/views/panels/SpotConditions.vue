@@ -16,7 +16,7 @@ import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { LIST_BEYOND_ROWS, LIST_ROWS, composeNearbyRows, rememberedRows, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { nearbyGroups, ownLayerFirst, remembersSeen } from '../../nearbyGroups.js';
 import UiButton from '../../kit/UiButton.vue';
-import { LIST_PAGE_SIZE } from '../../kit/ContextListCard.vue';
+import { LIST_PAGE_SIZE } from '../../contextNearby.js';
 import UiIcon from '../../kit/UiIcon.vue';
 import LayerCard from './LayerCard.vue';
 import LayerFilters from './LayerFilters.vue';
@@ -379,7 +379,7 @@ watch(
   [contextRadiusVisible, () => props.lat, () => props.lon, radiusKm, () => Boolean(cockpit.presence?.active), () => Boolean(store.locationWithheld), radiusUseful],
   ([draw, lat, lon, radius, inCockpit, withheld, useful]) => {
     const shown = draw && useful && !inCockpit && !withheld;
-    store.setRadiusRing(shown ? { lat, lon, altitudeM: subjectCard.value?.altitudeM, onGround: subjectCard.value ? subjectCard.value.onGround : true, key: props.excludeKey } : null, radius, { owned: true });
+    store.setRadiusRing(shown ? { lat, lon, altitudeM: subjectCard.value?.altitudeM, renderAltitudeM: subjectCard.value?.renderAltitudeM, onGround: subjectCard.value ? subjectCard.value.onGround : true, key: props.excludeKey } : null, radius, { owned: true });
   },
   { immediate: true },
 );

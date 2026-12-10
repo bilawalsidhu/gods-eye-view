@@ -7181,6 +7181,14 @@ fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
         );
         ok(probe.device.maxTextureSize > 0, 'a texture size');
         ok(probe.browser.devicePixelRatio > 0, 'a pixel ratio');
+        const { screen } = probe.browser;
+        ok(
+          Number.isFinite(screen?.width) &&
+            screen.width >= 0 &&
+            Number.isFinite(screen?.height) &&
+            screen.height >= 0,
+          'a screen size, 0 when unknown',
+        );
         equal(typeof probe.browser.touchOnly, 'boolean', 'touch only or not');
         deepEqual(
           probe.knobs.map((k) => k.key),

@@ -80,8 +80,11 @@ import {
   AIR_QUALITY_OVERLAY_SOURCE_ID,
   AIR_QUALITY_OVERLAY_COHORT_LIMIT,
   AIR_QUALITY_OVERLAY_COLLISION_CAPACITY,
+  BIDI_CONTROLS,
   OBSERVATION_MAX_AGE_MS,
   createAirQualityOverlayEntry,
+  currentStationValues,
+  isCurrentObservation,
   mapAnalystRecord,
   newestObservation,
   readingsAreStale,
@@ -104,8 +107,6 @@ const discovering = (coverage) =>
   Number.isFinite(coverage.eligible) &&
   coverage.eligible > 0 &&
   coverage.checked < coverage.eligible;
-/** Bidi controls a source's text may carry: marks, embeddings, overrides, isolates. */
-const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 /** A station name on its map label: without bidi controls, isolated so it cannot reorder the value after it. */
 const labelName = (name) =>
   `\u2068${String(name ?? '').replace(BIDI_CONTROLS, '')}\u2069`;
@@ -820,31 +821,11 @@ export function createAirQualityLayer({
    * hour asked, after which no reading is drawn), whether or not a fetch
    * succeeded since. A reading without a time is not aged.
    */
-  const isCurrent = (ms) => {
-    if (!Number.isFinite(ms)) return true;
-    const at = stationsAt();
-    return at === null
-      ? Date.now() - ms <= OBSERVATION_MAX_AGE_MS
-      : ms <= at && at - ms <= OBSERVATION_MAX_AGE_MS;
-  };
+  const isCurrent = (ms) => isCurrentObservation(ms, { at: stationsAt() });
   /** The time the stations' readings are aged at: now, or the past hour asked. */
   const readingsNow = () => stationsAt() ?? Date.now();
   /** An AQI-view station with its values too old to draw left out. */
-  const currentValuesOf = (station) => {
-    const times = station.valueTimes ?? {};
-    const old = Object.keys(station.values ?? {}).filter(
-      (key) => !isCurrent(times[key]),
-    );
-    if (!old.length)
-      return station.valueTimes ? station : { ...station, valueTimes: times };
-    const values = { ...station.values };
-    const excluded = { ...station.excluded };
-    for (const key of old) {
-      delete values[key];
-      excluded[key] = 'too-old';
-    }
-    return { ...station, values, excluded };
-  };
+  const currentValuesOf = (station) => currentStationValues(station, isCurrent);
   /**
    * One reading as the current view presents it. In the AQI view a station
    * gets its index from its plausible, recent values (`stationIndex`); its

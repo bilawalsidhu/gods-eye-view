@@ -15,7 +15,8 @@ import {
   MAX_AUTO,
   PRIORITY,
   PROBE_TIMEOUT_MS,
-  RETRY_COOLDOWN_MS,
+  RETRY_BACKOFF_MS,
+  retryCooldownMs,
   SETTLE_MS,
   TIME_SETTLE_MS,
   bandFor,
@@ -635,14 +636,16 @@ export function createSmartLayersController({
     paused: isPaused(),
   });
 
+  // A module is told it is automatic every time, not only when that changes
+  // here: a module built after its layer was adopted (a renderer switch hands
+  // the ownership over in `host.session`) has not heard it yet.
   const autoManagedNotified = new Set();
   const syncAutoManagedModules = ({ clearAll = false } = {}) => {
     if (!manager?.layers?.get) return;
     const toCheck = new Set([...autoManagedNotified, ...autoActiveIds]);
     for (const id of toCheck) {
       const next = !clearAll && autoActiveIds.has(id);
-      const was = autoManagedNotified.has(id);
-      if (next === was) continue;
+      if (!next && !autoManagedNotified.has(id)) continue;
       const mod = manager.layers.get(id)?.module ?? null;
       if (typeof mod?.setAutoManaged === 'function') {
         try {
@@ -809,6 +812,7 @@ export function createSmartLayersController({
       }
     }
     enforceDisjoint();
+    if (changed) syncAutoManagedModules();
     return changed;
   };
 
@@ -829,7 +833,79 @@ export function createSmartLayersController({
       }
       changed = true;
     }
+    if (changed) syncAutoManagedModules();
     return changed;
+  };
+
+  // A layer that failed is tried again after a wait that grows with its
+  // failures in a row (`retryCooldownMs`). After the short waits the view is
+  // planned again by itself, so a layer whose source missed one request
+  // arrives without the camera having to move; after the long one it waits
+  // for the next settled view, as every other change does.
+  const cooldownFailures = new Map();
+  // The layers a short wait will plan the view again for. Clear All and
+  // switching Smart Layers off empty it: what the person cleared stays
+  // cleared until the camera next settles somewhere.
+  const idleRetryIds = new Set();
+  let retryTimer = null;
+  const clearRetryTimer = () => {
+    if (retryTimer == null) return;
+    timers.clearTimeout(retryTimer);
+    retryTimer = null;
+  };
+  const scheduleRetry = () => {
+    clearRetryTimer();
+    if (destroyed) return;
+    let next = Infinity;
+    for (const id of [...idleRetryIds]) {
+      const until = cooldown.get(id);
+      if (until == null) idleRetryIds.delete(id);
+      else next = Math.min(next, until);
+    }
+    if (next === Infinity) return;
+    retryTimer = timers.setTimeout(
+      () => {
+        retryTimer = null;
+        const active = activeCooldownIds();
+        for (const id of [...idleRetryIds]) {
+          if (!active.has(id)) idleRetryIds.delete(id);
+        }
+        scheduleRetry();
+        // A paused, moving or settling view plans itself when it comes to rest.
+        if (
+          destroyed ||
+          !smartEnabled ||
+          phase !== 'active' ||
+          isPaused() ||
+          isClearAllActive() ||
+          cameraMoving ||
+          camera?.flying === true ||
+          settleTimer != null
+        )
+          return;
+        void evaluate('camera');
+      },
+      Math.max(0, next - timers.now()),
+    );
+  };
+  const startCooldown = (id) => {
+    // The lifecycle and the enable both report one failure: it counts once.
+    if ((cooldown.get(id) ?? 0) > timers.now()) return;
+    const failures = (cooldownFailures.get(id) ?? 0) + 1;
+    cooldownFailures.set(id, failures);
+    cooldown.set(id, timers.now() + retryCooldownMs(failures));
+    if (failures <= RETRY_BACKOFF_MS.length) idleRetryIds.add(id);
+    else idleRetryIds.delete(id);
+    scheduleRetry();
+  };
+  const cancelIdleRetries = () => {
+    idleRetryIds.clear();
+    clearRetryTimer();
+  };
+  const clearCooldowns = () => {
+    cooldown.clear();
+    cooldownFailures.clear();
+    cancelIdleRetries();
   };
 
   const activeCooldownIds = () => {
@@ -1121,12 +1197,15 @@ export function createSmartLayersController({
       if (!id) continue;
       if (targetLayerId && id !== targetLayerId) continue;
       if (!autoActiveIds.has(id)) continue;
+      // Data arrived: its next failure is a first one again.
+      if (row.enabled === true && row.stats?.lastUpdate != null)
+        cooldownFailures.delete(id);
       if (sessionLockedOn.has(id) || sessionLockedOff.has(id)) continue;
       if (inFlightSmartEnables.has(id) || hasInFlightDisable(id)) continue;
       if (id === 'cctv' && probe) continue;
       if (!isInitialFetchUnavailable(row)) continue;
 
-      cooldown.set(id, timers.now() + RETRY_COOLDOWN_MS);
+      startCooldown(id);
       autoActiveIds.delete(id);
       startupOwnedIds.delete(id);
       changed = true;
@@ -1335,7 +1414,7 @@ export function createSmartLayersController({
       if (pendingHydrationEpochs.get('cctv') === probeHydrationToken) {
         pendingHydrationEpochs.delete('cctv');
       }
-      cooldown.set('cctv', timers.now() + RETRY_COOLDOWN_MS);
+      startCooldown('cctv');
       emitChange();
       return;
     }
@@ -1385,7 +1464,7 @@ export function createSmartLayersController({
       pendingHydrationEpochs.delete(id);
     }
     if (!ok && !sessionLockedOn.has(id)) {
-      cooldown.set(id, timers.now() + RETRY_COOLDOWN_MS);
+      startCooldown(id);
     }
     emitChange();
     return false;
@@ -2513,6 +2592,7 @@ export function createSmartLayersController({
 
   // ── Subscriptions ────────────────────────────────────────────────────────
   const cleanups = [];
+  let activeTourSession = null;
 
   const applyExplicitVisibility = (
     layerId,
@@ -2526,6 +2606,11 @@ export function createSmartLayersController({
   ) => {
     const isOwnUndoRequest =
       undoRequestingContext != null && undoRequestingLayerId === layerId;
+    if (activeTourSession && !isOwnUndoRequest) {
+      activeTourSession.userTouchedLayers.add(layerId);
+      activeTourSession.tourOwnedEnables.delete(layerId);
+      activeTourSession.cancelTourEnable?.(layerId);
+    }
     cancelDissolve(layerId, { restoreFull: true });
     if (supersedeUndo) {
       markUndoSuperseded(layerId, {
@@ -2753,6 +2838,7 @@ export function createSmartLayersController({
           let changed = false;
           if (explicitClear) {
             generation += 1;
+            cancelIdleRetries();
             clearSettleTimers();
             clearTimeTimer();
             timeMode = timeModeOf(clock);
@@ -2975,7 +3061,7 @@ export function createSmartLayersController({
                 autoActiveIds.add(id);
               }
               if (change.type !== 'visibility-cancelled') {
-                cooldown.set(id, timers.now() + RETRY_COOLDOWN_MS);
+                startCooldown(id);
               }
               emitChange();
               if (
@@ -2997,7 +3083,7 @@ export function createSmartLayersController({
                 autoActiveIds.delete(id);
                 abortedEnableIds.delete(id);
                 if (change.type !== 'visibility-cancelled') {
-                  cooldown.set(id, timers.now() + RETRY_COOLDOWN_MS);
+                  startCooldown(id);
                 }
                 if (probe && id === 'cctv') invalidateProbe();
                 emitChange();
@@ -3082,6 +3168,7 @@ export function createSmartLayersController({
     setEnabled(next) {
       if (destroyed) return;
       const value = Boolean(next);
+      if (activeTourSession) activeTourSession.userToggledSmartSwitch = true;
       if (value === smartEnabled) return;
       smartEnabled = value;
       writeSmartLayersEnabled(smartEnabled, storage);
@@ -3096,6 +3183,7 @@ export function createSmartLayersController({
       clearMotionPose = null;
       clearAllTimers();
       if (!smartEnabled) {
+        cancelIdleRetries();
         cancelAllDissolves({ restoreFull: true });
         undoEpoch += 1;
         clearAllUndoAborted();
@@ -3127,7 +3215,7 @@ export function createSmartLayersController({
       // explicit user-ON (`sessionLockedOn`) and share-restored layers intact.
       sessionLockedOff.clear();
       pruneInactiveLockedOn();
-      cooldown.clear();
+      clearCooldowns();
       band = null;
       // Only re-adopt layers that actually originated from startup defaults or
       // were previously auto-owned; never claim share-restored layers.
@@ -3425,7 +3513,7 @@ export function createSmartLayersController({
         (smartEnabled && phase === 'dormant');
       const prunedLockOn = pruneInactiveLockedOn();
       sessionLockedOff.clear();
-      cooldown.clear();
+      clearCooldowns();
       band = null;
       generation += 1;
       clearAllTimers();
@@ -3506,6 +3594,320 @@ export function createSmartLayersController({
         cctvColdProbeAttempted,
       };
     },
+    beginTourSession() {
+      if (destroyed) return null;
+      if (activeTourSession) {
+        activeTourSession.end({ restoreVisibility: true });
+      }
+      const savedVisibleBefore = new Map();
+      for (const row of readRows()) {
+        if (row?.id)
+          savedVisibleBefore.set(row.id, isLayerEnabledOrEnabling(row.id));
+      }
+      const tourInFlightEnables = new Map();
+      const cancelTourEnable = (id) => {
+        const enable = tourInFlightEnables.get(id);
+        if (!enable) return;
+        tourInFlightEnables.delete(id);
+        if (pendingHydrationEpochs.get(id) === enable.hydrationToken) {
+          pendingHydrationEpochs.delete(id);
+        }
+        try {
+          enable.controller.abort('smart-layers-tour-cancelled');
+        } catch {
+          // ignore
+        }
+      };
+      const session = {
+        ended: false,
+        savedSmartEnabled: smartEnabled,
+        savedPhase: phase,
+        savedAutoActiveIds: new Set(autoActiveIds),
+        savedStartupOwnedIds: new Set(startupOwnedIds),
+        savedRememberedAutoIds: new Set(rememberedAutoIds),
+        savedSessionLockedOn: new Set(sessionLockedOn),
+        savedSessionLockedOff: new Set(sessionLockedOff),
+        savedVisibleBefore,
+        tourOwnedEnables: new Set(),
+        userTouchedLayers: new Set(),
+        userToggledSmartSwitch: false,
+        cancelTourEnable,
+        ensureAutoLayers(layerIds = []) {
+          if (destroyed || session.ended || activeTourSession !== session)
+            return;
+          const rowsById = new Map(readRows().map((row) => [row.id, row]));
+          let changed = false;
+          for (const id of layerIds) {
+            if (!id) continue;
+            if (sessionLockedOn.has(id) || session.userTouchedLayers.has(id)) {
+              continue;
+            }
+            const row = rowsById.get(id);
+            if (row && (row.disabled || row.locked)) continue;
+            if (tourInFlightEnables.has(id)) continue;
+            if (isLayerEnabledOrEnabling(id)) {
+              if (
+                !autoActiveIds.has(id) &&
+                (session.savedAutoActiveIds.has(id) ||
+                  session.savedStartupOwnedIds.has(id) ||
+                  startLayerSet.has(id) ||
+                  session.tourOwnedEnables.has(id))
+              ) {
+                autoActiveIds.add(id);
+                changed = true;
+              }
+              continue;
+            }
+            cancelDissolve(id, { restoreFull: true });
+            const enable = {
+              controller: new AbortController(),
+              hydrationToken: nextLocalHydrationToken(),
+              promise: null,
+            };
+            autoActiveIds.add(id);
+            session.tourOwnedEnables.add(id);
+            abortedEnableIds.delete(id);
+            tourInFlightEnables.set(id, enable);
+            pendingHydrationEpochs.set(id, enable.hydrationToken);
+            changed = true;
+            const pending = Promise.resolve(
+              manager?.setEnabled?.(id, true, {
+                origin: SMART_LAYER_ORIGIN,
+                signal: enable.controller.signal,
+              }),
+            )
+              .then((res) => res !== false)
+              .catch(() => false)
+              .then((ok) => {
+                if (tourInFlightEnables.get(id) === enable) {
+                  tourInFlightEnables.delete(id);
+                }
+                if (destroyed || enable.controller.signal.aborted) return;
+                if (ok && autoActiveIds.has(id)) {
+                  hydratedIds.add(id);
+                  if (
+                    pendingHydrationEpochs.get(id) === enable.hydrationToken
+                  ) {
+                    pendingHydrationEpochs.delete(id);
+                  }
+                  emitChange();
+                } else if (!ok && !isLayerEnabledOrEnabling(id)) {
+                  autoActiveIds.delete(id);
+                  session.tourOwnedEnables.delete(id);
+                  if (
+                    pendingHydrationEpochs.get(id) === enable.hydrationToken
+                  ) {
+                    pendingHydrationEpochs.delete(id);
+                  }
+                  emitChange();
+                }
+              });
+            enable.promise = pending;
+          }
+          if (changed) emitChange();
+        },
+        releaseAutoLayers(layerIds = []) {
+          if (destroyed || session.ended || activeTourSession !== session)
+            return;
+          let changed = false;
+          for (const id of layerIds) {
+            if (!id) continue;
+            if (sessionLockedOn.has(id) || session.userTouchedLayers.has(id)) {
+              continue;
+            }
+            const ownedBySmartOrTour =
+              autoActiveIds.has(id) ||
+              session.tourOwnedEnables.has(id) ||
+              inFlightSmartEnables.has(id) ||
+              tourInFlightEnables.has(id);
+            if (!ownedBySmartOrTour) continue;
+            cancelEnable(id);
+            cancelTourEnable(id);
+            if (autoActiveIds.delete(id)) changed = true;
+            session.tourOwnedEnables.delete(id);
+            if (isLayerEnabledOrEnabling(id)) {
+              const disableRec = startDisable(id);
+              void Promise.resolve(
+                manager?.setEnabled?.(id, false, {
+                  origin: SMART_LAYER_ORIGIN,
+                }),
+              )
+                .catch(() => false)
+                .finally(() => finishDisable(disableRec));
+            }
+          }
+          if (changed) emitChange();
+        },
+        evaluateNow() {
+          if (destroyed || session.ended || activeTourSession !== session)
+            return;
+          generation += 1;
+          clearAllTimers();
+          band = null;
+          if (smartEnabled && !isPaused() && !isClearAllActive()) {
+            if (!cameraMoving && camera?.flying !== true) {
+              lastActivityAt = timers.now();
+              void evaluate('camera');
+            } else {
+              scheduleSettle('camera');
+            }
+          }
+        },
+        end({ restoreVisibility = true } = {}) {
+          if (session.ended) return;
+          session.ended = true;
+          if (activeTourSession === session) activeTourSession = null;
+          for (const id of [...tourInFlightEnables.keys()]) {
+            cancelTourEnable(id);
+          }
+          if (destroyed) return;
+          generation += 1;
+          clearAllTimers();
+          invalidateProbe();
+          abortActiveApply();
+          cancelAllDissolves({ restoreFull: true });
+
+          const touchedOn = new Set(
+            [...session.userTouchedLayers].filter((id) =>
+              sessionLockedOn.has(id),
+            ),
+          );
+          const touchedOff = new Set(
+            [...session.userTouchedLayers].filter((id) =>
+              sessionLockedOff.has(id),
+            ),
+          );
+
+          sessionLockedOn.clear();
+          for (const id of session.savedSessionLockedOn) {
+            if (!touchedOff.has(id)) sessionLockedOn.add(id);
+          }
+          for (const id of touchedOn) sessionLockedOn.add(id);
+
+          sessionLockedOff.clear();
+          for (const id of session.savedSessionLockedOff) {
+            if (!touchedOn.has(id)) sessionLockedOff.add(id);
+          }
+          for (const id of touchedOff) sessionLockedOff.add(id);
+
+          const nextSmartEnabled = session.userToggledSmartSwitch
+            ? smartEnabled
+            : session.savedSmartEnabled;
+          smartEnabled = nextSmartEnabled;
+
+          const disableQuietly = (id) => {
+            cancelEnable(id);
+            autoActiveIds.delete(id);
+            if (!isLayerEnabledOrEnabling(id)) return;
+            const disableRec = startDisable(id);
+            void Promise.resolve(
+              manager?.setEnabled?.(id, false, {
+                origin: SMART_LAYER_ORIGIN,
+              }),
+            )
+              .catch(() => false)
+              .finally(() => finishDisable(disableRec));
+          };
+
+          const mustRestoreAll =
+            Boolean(restoreVisibility) || !nextSmartEnabled;
+          if (mustRestoreAll) {
+            const candidateIds = new Set([
+              ...session.savedVisibleBefore.keys(),
+              ...session.tourOwnedEnables,
+              ...autoActiveIds,
+            ]);
+            for (const id of candidateIds) {
+              if (
+                session.userTouchedLayers.has(id) ||
+                sessionLockedOn.has(id)
+              ) {
+                continue;
+              }
+              const wasVisible = Boolean(session.savedVisibleBefore.get(id));
+              if (sessionLockedOff.has(id)) {
+                disableQuietly(id);
+                continue;
+              }
+              const nowVisible = isLayerEnabledOrEnabling(id);
+              if (nowVisible === wasVisible) continue;
+              if (!wasVisible) {
+                disableQuietly(id);
+              } else {
+                void Promise.resolve(
+                  manager?.setEnabled?.(id, true, {
+                    origin: SMART_LAYER_ORIGIN,
+                  }),
+                ).catch(() => false);
+              }
+            }
+          } else {
+            // Natural completion on the full globe: retire tour-only district
+            // layers and any layer the visitor had session-locked OFF.
+            for (const id of new Set([
+              ...session.tourOwnedEnables,
+              ...autoActiveIds,
+            ])) {
+              if (
+                session.userTouchedLayers.has(id) ||
+                sessionLockedOn.has(id)
+              ) {
+                continue;
+              }
+              if (
+                sessionLockedOff.has(id) ||
+                (!startLayerSet.has(id) && !session.savedVisibleBefore.get(id))
+              ) {
+                disableQuietly(id);
+              }
+            }
+          }
+
+          if (!smartEnabled) {
+            autoActiveIds.clear();
+            rememberedAutoIds = new Set(session.savedRememberedAutoIds);
+            phase = 'off';
+            band = null;
+            notify({ type: 'hide-toast' });
+          } else {
+            startupOwnedIds.clear();
+            for (const id of session.savedStartupOwnedIds) {
+              if (!session.userTouchedLayers.has(id)) startupOwnedIds.add(id);
+            }
+            for (const id of [...autoActiveIds]) {
+              if (
+                sessionLockedOn.has(id) ||
+                sessionLockedOff.has(id) ||
+                !isLayerEnabledOrEnabling(id)
+              ) {
+                autoActiveIds.delete(id);
+              }
+            }
+            phase =
+              session.savedPhase === 'off' ? 'active' : session.savedPhase;
+            band = null;
+          }
+          emitChange();
+        },
+      };
+
+      activeTourSession = session;
+      generation += 1;
+      clearAllTimers();
+      smartEnabled = true;
+      phase = 'active';
+      band = null;
+      sessionLockedOff.clear();
+      clearCooldowns();
+      emitChange();
+
+      return {
+        ensureAutoLayers: session.ensureAutoLayers,
+        releaseAutoLayers: session.releaseAutoLayers,
+        evaluateNow: session.evaluateNow,
+        end: session.end,
+      };
+    },
     subscribe(listener) {
       if (typeof listener !== 'function') return () => {};
       subscribers.add(listener);
@@ -3513,6 +3915,7 @@ export function createSmartLayersController({
     },
     destroy() {
       if (destroyed) return;
+      activeTourSession = null;
       destroyed = true;
       generation += 1;
       suppressNextResumeEval = false;
@@ -3521,6 +3924,7 @@ export function createSmartLayersController({
       pendingClearRetryIds.clear();
       inFlightDisables.clear();
       clearAllTimers();
+      cancelIdleRetries();
       cancelAllDissolves({ restoreFull: true });
       syncAutoManagedModules({ clearAll: true });
       for (const cleanup of cleanups.splice(0)) {

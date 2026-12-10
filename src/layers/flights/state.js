@@ -78,6 +78,11 @@ export function createFlightState({ source, services }) {
 
   flightState._icons = null;
 
+  /** Ids of the simulated contacts (`isSimulated`) in the latest snapshot:
+   *  the layer's count leaves out those drawn. */
+
+  flightState._simulatedIds = new Set();
+
   /** Contacts whose latest poll put them on the ground. */
 
   flightState._grounded = new Set();
@@ -256,6 +261,8 @@ export function createFlightState({ source, services }) {
 
   flightState._scratchNearbyPos = { x: 0, y: 0, z: 0 };
 
+  flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
+
   flightState._scratchDrRaw = { x: 0, y: 0, z: 0 };
 
   flightState._scratchWarmupTime = { dayNumber: 0, secondsOfDay: 0 };
@@ -300,6 +307,11 @@ export function createFlightState({ source, services }) {
    *  ends where it is drawn rather than at the layer's display delay. */
 
   flightState._cachedDRPlaced = false;
+
+  /** Sibling of `_cachedDRPlaced`: whether that placement drew it past its
+   *  newest fix, so its trail runs whole to its newest report. */
+
+  flightState._cachedDRPlacedPast = false;
 
   flightState._drCourseHold = false;
 
