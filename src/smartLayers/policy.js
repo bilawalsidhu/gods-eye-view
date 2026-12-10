@@ -39,7 +39,19 @@ export function retryCooldownMs(failures) {
   return RETRY_BACKOFF_MS[failures - 1] ?? RETRY_COOLDOWN_MS;
 }
 export const REPLAY_LIVE_EDGE_MS = 60_000;
-export const CCTV_PROBE_RADIUS_KM = 25;
+/**
+ * How near a camera must be for Smart Layers to switch Cameras on: half the
+ * width of the ground a 16:9 view shows where City begins (39.6 km).
+ */
+export const CCTV_PROBE_RADIUS_KM = 40;
+/** Added to the radius while Smart Layers has Cameras on, so a pan at a metro's edge keeps them. */
+export const CCTV_KEEP_SLACK_KM = 10;
+
+/**
+ * Layers that stay on in replay when no host says which do: Satellites are
+ * computed for any time, and Data Centers do not change with time.
+ */
+export const CORE_REPLAY_LAYERS = new Set(['satellites', 'local-datacenters']);
 
 export const SESSION_BUDGET_MB = Object.freeze({
   desktop: 300,
@@ -173,11 +185,17 @@ export const LAYER_POLICY = Object.freeze({
     constrained: true,
     roles: Object.freeze([null, null, null, 'on', 'on', 'on', 'on']),
   }),
+  'local-datacenters': Object.freeze({
+    costMb: 47.7,
+    dwell: 'short',
+    constrained: false,
+    roles: Object.freeze([null, null, null, 'keep', 'on', 'on', 'keep']),
+  }),
   cctv: Object.freeze({
     costMb: 40,
-    dwell: 'long',
+    dwell: 'short',
     constrained: false,
-    roles: Object.freeze([null, null, null, null, null, 'keep', 'on']),
+    roles: Object.freeze([null, null, null, null, 'keep', 'on', 'on']),
   }),
   traffic: Object.freeze({
     costMb: 10.5,
@@ -228,11 +246,14 @@ export const PRIORITY = Object.freeze([
     'fire-perimeters',
     'weather-radar',
     'rail',
+    'local-datacenters',
     'weather-lightning',
     'earthquakes',
     'weather-cyclones',
     'transit',
   ]),
+  // Metro: Rain radar stays ahead of Transit so a phone's six slots keep it
+  // until its fade ends at City.
   Object.freeze([
     'flights',
     'military',
@@ -241,26 +262,32 @@ export const PRIORITY = Object.freeze([
     'local-firms',
     'rail',
     'weather-radar',
+    'local-datacenters',
     'transit',
-  ]),
-  Object.freeze([
-    'flights',
-    'military',
-    'ais-live-vessels',
-    'transit',
-    'rail',
-    'local-firms',
-    'fire-perimeters',
     'cctv',
   ]),
+  // City and District: Cameras come fourth, so the notice names them first
+  // among the layers that arrive there.
   Object.freeze([
     'flights',
     'military',
     'ais-live-vessels',
+    'cctv',
+    'transit',
+    'rail',
+    'local-datacenters',
+    'local-firms',
+    'fire-perimeters',
+  ]),
+  Object.freeze([
+    'flights',
+    'military',
+    'ais-live-vessels',
+    'cctv',
     'traffic',
     'transit',
     'rail',
-    'cctv',
+    'local-datacenters',
     'local-firms',
     'fire-perimeters',
   ]),
@@ -334,9 +361,9 @@ function toSet(value) {
  * @param {(id: string) => boolean} [input.eligible] Host eligibility check (`false` blocks).
  * @param {(id: string) => boolean} [input.timeCapable] Replay capability check.
  * @param {Record<string, object[]>|null} [input.coverageOverrides] Host coverage extent overrides.
- * @param {boolean|null|undefined} [input.camerasNear] Result of `cctv.hasCamerasNear(lat, lon, 25)`.
+ * @param {boolean|null|undefined} [input.camerasNear] Result of `cctv.hasCamerasNear` within `CCTV_PROBE_RADIUS_KM` (plus `CCTV_KEEP_SLACK_KM` while Smart Layers has Cameras on).
  * @param {boolean} [input.allowCctvProbe=true] Whether a cold Cameras probe is still permitted this page load.
- * @param {boolean} [input.includeLongDwell=false] Whether the 2.6 s long dwell has elapsed.
+ * @param {boolean} [input.includeLongDwell=false] Whether the 2.6 s long dwell has elapsed (no layer has a long dwell today).
  * @param {Iterable<string>} [input.resumeAutoIds] Layers that were auto-owned right before a renderer switch (eligible to restore even when their band role is `'keep'`).
  * @returns {{
  *   enable: string[],
@@ -360,7 +387,7 @@ export function planSmartLayers({
   coolingDownIds = [],
   selectionLayerId = null,
   eligible = () => true,
-  timeCapable = (id) => id === 'satellites',
+  timeCapable = (id) => CORE_REPLAY_LAYERS.has(id),
   coverageOverrides = null,
   camerasNear = undefined,
   allowCctvProbe = true,

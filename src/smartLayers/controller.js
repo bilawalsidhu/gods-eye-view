@@ -8,6 +8,8 @@ import { findDraw } from '../render/rendererOf.js';
 import { lookAtPoint } from './coverage.js';
 import {
   BAND_IDS,
+  CCTV_KEEP_SLACK_KM,
+  CORE_REPLAY_LAYERS,
   CCTV_PROBE_RADIUS_KM,
   LAYER_POLICY,
   LIGHT_FLOOR_MB,
@@ -58,6 +60,7 @@ const LAYER_DRAW_PREFIXES = Object.freeze({
   traffic: ['traffic:'],
   satellites: ['satellites:'],
   'air-quality': ['air-quality:', 'air-quality-shell:'],
+  'local-datacenters': ['local-datacenters:'],
 });
 
 function smoothstep01(t) {
@@ -597,12 +600,18 @@ export function createSmartLayersController({
     }
   };
 
-  const queryCamerasNear = (lookAt) => {
+  // `on` widens the radius by the keep slack: Cameras that Smart Layers has
+  // on stay on while the view pans along a metro's edge.
+  const queryCamerasNear = (lookAt, { on = false } = {}) => {
     const mod = cctvModule();
     if (!mod || typeof mod.hasCamerasNear !== 'function') return undefined;
     if (!lookAt || !Number.isFinite(lookAt.lat) || !Number.isFinite(lookAt.lon))
       return false;
-    return mod.hasCamerasNear(lookAt.lat, lookAt.lon, CCTV_PROBE_RADIUS_KM);
+    return mod.hasCamerasNear(
+      lookAt.lat,
+      lookAt.lon,
+      CCTV_PROBE_RADIUS_KM + (on ? CCTV_KEEP_SLACK_KM : 0),
+    );
   };
 
   const emitHostEvent = (event) => {
@@ -642,9 +651,21 @@ export function createSmartLayersController({
   const autoManagedNotified = new Set();
   const syncAutoManagedModules = ({ clearAll = false } = {}) => {
     if (!manager?.layers?.get) return;
-    const toCheck = new Set([...autoManagedNotified, ...autoActiveIds]);
+    // A layer Smart Layers is switching on, or probing, is told before its
+    // enable runs: what it draws on arrival must already be the automatic
+    // presentation, not the one a person's own toggle gets.
+    const arriving = new Set(inFlightSmartEnables.keys());
+    if (probe || probedCctvPendingReconcile) arriving.add('cctv');
+    const toCheck = new Set([
+      ...autoManagedNotified,
+      ...autoActiveIds,
+      ...arriving,
+    ]);
     for (const id of toCheck) {
-      const next = !clearAll && autoActiveIds.has(id);
+      const next =
+        !clearAll &&
+        (autoActiveIds.has(id) ||
+          (arriving.has(id) && !sessionLockedOn.has(id)));
       if (!next && !autoManagedNotified.has(id)) continue;
       const mod = manager.layers.get(id)?.module ?? null;
       if (typeof mod?.setAutoManaged === 'function') {
@@ -748,6 +769,12 @@ export function createSmartLayersController({
     const current = probe;
     probe = null;
     if (current.timer != null) timers.clearTimeout(current.timer);
+    // A probe stopped by a camera move or a pause before the catalog loaded
+    // has answered nothing: the next settled view may probe again. One that
+    // ran out its time (`PROBE_TIMEOUT_MS`) does not come through here.
+    if (queryCamerasNear(current.lookAt) === null) {
+      cctvColdProbeAttempted = false;
+    }
     if (current.abortController) {
       try {
         current.abortController.abort('smart-layers-probe-cancelled');
@@ -1343,6 +1370,7 @@ export function createSmartLayersController({
       timer: null,
     };
     probe = currentProbe;
+    syncAutoManagedModules();
     const probeHydrationToken = nextLocalHydrationToken();
     pendingHydrationEpochs.set('cctv', probeHydrationToken);
 
@@ -1401,6 +1429,32 @@ export function createSmartLayersController({
         isLayerEnabledOrEnabling('cctv')
       ) {
         probedCctvPendingReconcile = true;
+      }
+      // A probe a camera move cut short can still be loading when the view
+      // next settles, and that settle then passes Cameras over as already
+      // coming on. Once the load has ended, look at the resting view again.
+      // A probe that ran out its time gets that look only if the catalog has
+      // loaded since: the view is then answered without another probe.
+      const timedOut =
+        abortController.signal.reason === 'smart-layers-probe-timeout';
+      if (
+        !destroyed &&
+        smartEnabled &&
+        phase === 'active' &&
+        (!timedOut ||
+          queryCamerasNear(lookAtPoint(camera) || lookAt) != null) &&
+        !probe &&
+        !autoActiveIds.has('cctv') &&
+        !sessionLockedOn.has('cctv') &&
+        !sessionLockedOff.has('cctv') &&
+        !isPaused() &&
+        !isClearAllActive() &&
+        !cameraMoving &&
+        camera?.flying !== true &&
+        settleTimer == null &&
+        longDwellTimer == null
+      ) {
+        scheduleSettle('pan', { delayMs: SETTLE_MS });
       }
       return;
     }
@@ -1965,9 +2019,11 @@ export function createSmartLayersController({
       timeCapable: (id) =>
         typeof host?.timeCapable === 'function'
           ? Boolean(host.timeCapable(id))
-          : id === 'satellites',
+          : CORE_REPLAY_LAYERS.has(id),
       coverageOverrides: host?.coverage ?? null,
-      camerasNear: queryCamerasNear(lookAt),
+      camerasNear: queryCamerasNear(lookAt, {
+        on: autoActiveIds.has('cctv'),
+      }),
       allowCctvProbe: !cctvColdProbeAttempted,
       includeLongDwell,
       resumeAutoIds,
@@ -2332,12 +2388,18 @@ export function createSmartLayersController({
             const firstActiveBand = policy.roles.findIndex(
               (role) => role !== null,
             );
-            // Retire street-level layers (cctv/traffic, firstActiveBand >= 5)
-            // as soon as the camera climbs above City into Metro (curBand <= 4,
-            // >= 45 km on viewBands.js) so regional count swarms never bloom
-            // mid-ascent; keep transit/rail retiring at Globe (curBand <= 0).
+            // Street Traffic (first active at District) retires as soon as the
+            // camera climbs into Metro (curBand <= 4, >= 45 km on
+            // viewBands.js), and Cameras (kept through Metro) as soon as it
+            // climbs into Regional (curBand <= 3, >= 120 km), so regional
+            // count swarms never bloom mid-ascent; Transit, Rail and Data
+            // Centers retire at Globe (curBand <= 0).
             const retireAtOrBelow =
-              firstActiveBand >= 5 ? 4 : firstActiveBand - 3;
+              firstActiveBand >= 5
+                ? 4
+                : firstActiveBand === 4
+                  ? 3
+                  : firstActiveBand - 3;
             if (firstActiveBand < 3 || curBand > retireAtOrBelow) continue;
             if (
               normalizeProtectedIds(selectionLayerId?.()).has(id) ||

@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   BOUNDS_M,
+  CCTV_KEEP_SLACK_KM,
+  CCTV_PROBE_RADIUS_KM,
   HYSTERESIS,
   LAYER_COST_MB,
   LAYER_POLICY,
+  MAX_AUTO,
+  PRIORITY,
+  SESSION_BUDGET_MB,
   bandFor,
   nextBand,
   planSmartLayers,
@@ -133,6 +138,7 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       'military',
       'ais-live-vessels',
       'weather-radar',
+      'local-datacenters',
       'transit',
       'rail',
       'local-firms',
@@ -142,19 +148,22 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       'flights',
       'military',
       'ais-live-vessels',
-      'transit',
-      'rail',
-      'local-firms',
-      'fire-perimeters',
-    ],
-    [
-      'flights',
-      'military',
-      'ais-live-vessels',
-      'traffic',
-      'transit',
-      'rail',
       'cctv',
+      'local-datacenters',
+      'transit',
+      'rail',
+      'local-firms',
+      'fire-perimeters',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'cctv',
+      'traffic',
+      'local-datacenters',
+      'transit',
+      'rail',
       'local-firms',
       'fire-perimeters',
     ],
@@ -312,6 +321,7 @@ test('replay sets match free and paid timeCapable tables', () => {
     'local-firms',
     'fire-perimeters',
     'cctv',
+    'local-datacenters',
   ]);
   const paidReplay = new Set([
     ...freeReplay,
@@ -372,9 +382,9 @@ test('replay sets match free and paid timeCapable tables', () => {
       'weather-lightning',
       'weather-radar',
     ],
-    ['fire-perimeters', 'local-firms', 'weather-radar'],
-    ['fire-perimeters', 'local-firms'],
-    ['cctv', 'fire-perimeters', 'local-firms'],
+    ['fire-perimeters', 'local-datacenters', 'local-firms', 'weather-radar'],
+    ['cctv', 'fire-perimeters', 'local-datacenters', 'local-firms'],
+    ['cctv', 'fire-perimeters', 'local-datacenters', 'local-firms'],
   ]);
 
   assert.deepEqual(runDescent(paidReplay), [
@@ -421,23 +431,27 @@ test('replay sets match free and paid timeCapable tables', () => {
       'ais-live-vessels',
       'fire-perimeters',
       'flights',
+      'local-datacenters',
       'local-firms',
       'military',
       'weather-radar',
     ],
-    [
-      'ais-live-vessels',
-      'fire-perimeters',
-      'flights',
-      'local-firms',
-      'military',
-    ],
-    // With lean local-firms (28 MB), total replay heap stays well under 300 MB so CCTV is admitted at G6.
+    // Total replay heap stays well under 300 MB, so Cameras are admitted at City.
     [
       'ais-live-vessels',
       'cctv',
       'fire-perimeters',
       'flights',
+      'local-datacenters',
+      'local-firms',
+      'military',
+    ],
+    [
+      'ais-live-vessels',
+      'cctv',
+      'fire-perimeters',
+      'flights',
+      'local-datacenters',
       'local-firms',
       'military',
     ],
@@ -757,4 +771,256 @@ test('cost table matches benchmark figures, and timeModeOf / profileOf match spe
     }),
     'constrained',
   );
+});
+
+// HAL-1665: Cameras from City, Data Centers from Metro.
+
+const MID_ATLANTIC = { lat: 35, lon: -40 };
+
+/** Walk `bands` in order over `lookAt`, returning what is owned after each. */
+function walkBands(bands, { profile = 'desktop', lookAt = BOSTON } = {}) {
+  const owned = new Set();
+  const hydrated = new Set();
+  const steps = [];
+  for (const band of bands) {
+    const plan = planSmartLayers({
+      band,
+      profile,
+      lookAt,
+      autoActiveIds: owned,
+      enabledIds: owned,
+      hydratedIds: hydrated,
+      registeredIds: ALL_IDS,
+      camerasNear: true,
+    });
+    for (const id of plan.retire) owned.delete(id);
+    for (const id of plan.enable) {
+      owned.add(id);
+      hydrated.add(id);
+    }
+    const spentMb = [...hydrated].reduce(
+      (sum, id) => sum + LAYER_POLICY[id].costMb,
+      0,
+    );
+    steps.push({ band, owned: new Set(owned), spentMb, plan });
+  }
+  return steps;
+}
+
+test('a full desktop descent loads 276.4 MB of the 300 MB budget and never passes ten layers', () => {
+  const steps = walkBands([0, 1, 2, 3, 4, 5, 6]);
+  const expectedSpentMb = [136.7, 156.8, 167.2, 175.2, 225.9, 265.9, 276.4];
+  const expectedCounts = [6, 9, 10, 10, 9, 9, 10];
+  for (const [index, step] of steps.entries()) {
+    assert.equal(
+      Math.round(step.spentMb * 10) / 10,
+      expectedSpentMb[index],
+      `G${step.band} cold heap`,
+    );
+    assert.equal(step.owned.size, expectedCounts[index], `G${step.band}`);
+    assert.ok(step.owned.size <= MAX_AUTO.desktop);
+    assert.ok(step.spentMb <= SESSION_BUDGET_MB.desktop);
+    assert.deepEqual(
+      step.plan.skipped.filter(
+        (entry) => entry.reason === 'budget' || entry.reason === 'cap',
+      ),
+      [],
+      `G${step.band} turns nothing away for budget or cap`,
+    );
+    assert.deepEqual(step.plan.deferred, [], 'no layer waits a long dwell');
+  }
+  // Every automatic layer, loaded cold in one page load, fits the budget.
+  const everyLayerMb = ALL_IDS.reduce(
+    (sum, id) => sum + LAYER_POLICY[id].costMb,
+    0,
+  );
+  assert.equal(Math.round(everyLayerMb * 10) / 10, 276.4);
+  assert.ok(everyLayerMb <= SESSION_BUDGET_MB.desktop);
+  assert.equal(ALL_IDS.length, 15);
+});
+
+test('Cameras start at City, are kept through Metro and retire at Regional', () => {
+  assert.deepEqual(LAYER_POLICY.cctv.roles, [
+    null,
+    null,
+    null,
+    null,
+    'keep',
+    'on',
+    'on',
+  ]);
+  assert.equal(LAYER_POLICY.cctv.dwell, 'short');
+  assert.equal(LAYER_POLICY.cctv.constrained, false);
+  assert.equal(CCTV_PROBE_RADIUS_KM, 40);
+  assert.equal(CCTV_KEEP_SLACK_KM, 10);
+  for (const id of ALL_IDS) {
+    assert.equal(LAYER_POLICY[id].dwell, 'short', `${id} dwell`);
+  }
+
+  const base = ['flights', 'military', 'ais-live-vessels'];
+  const at = (band, extra = {}) =>
+    planSmartLayers({
+      band,
+      lookAt: BOSTON,
+      autoActiveIds: base,
+      enabledIds: base,
+      registeredIds: ALL_IDS,
+      camerasNear: true,
+      ...extra,
+    });
+  // Metro never starts Cameras; City starts them at the short dwell.
+  assert.equal(at(4).enable.includes('cctv'), false);
+  const city = at(5);
+  assert.ok(city.enable.includes('cctv'));
+  assert.deepEqual(city.deferred, []);
+  assert.ok(at(6).enable.includes('cctv'));
+  // A cold catalog is probed at City, not only at District.
+  assert.deepEqual(at(5, { camerasNear: null }).probe, ['cctv']);
+  assert.deepEqual(at(4, { camerasNear: null }).probe, []);
+  assert.equal(at(5, { camerasNear: false }).enable.includes('cctv'), false);
+
+  // Climbing back: kept at Metro, retired at Regional.
+  const steps = walkBands([0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0]).slice(6);
+  const byBand = new Map(steps.map((step) => [step.band, step]));
+  assert.ok(byBand.get(5).owned.has('cctv'));
+  assert.ok(byBand.get(4).owned.has('cctv'));
+  assert.ok(byBand.get(3).plan.retire.includes('cctv'));
+  assert.equal(byBand.get(5).owned.has('traffic'), false);
+  assert.deepEqual(
+    steps.map((step) => step.owned.size),
+    [10, 9, 9, 9, 9, 9, 6],
+  );
+  for (const step of steps) assert.ok(step.owned.size <= MAX_AUTO.desktop);
+  // Data Centers ride up through Regional and retire at Country.
+  assert.ok(byBand.get(3).owned.has('local-datacenters'));
+  assert.ok(byBand.get(2).plan.retire.includes('local-datacenters'));
+
+  // Cameras come first among the layers that arrive at City and District.
+  assert.equal(PRIORITY[5].indexOf('cctv'), 3);
+  assert.equal(PRIORITY[6].indexOf('cctv'), 3);
+  assert.equal(PRIORITY[6].indexOf('traffic'), 4);
+});
+
+test('Data Centers start at Metro and City, over land only, and never on a constrained device', () => {
+  assert.deepEqual(LAYER_POLICY['local-datacenters'], {
+    costMb: 47.7,
+    dwell: 'short',
+    constrained: false,
+    roles: [null, null, null, 'keep', 'on', 'on', 'keep'],
+  });
+  assert.equal(
+    LAYER_POLICY['local-datacenters'].costMb,
+    LAYER_COST_MB['local-datacenters'],
+  );
+
+  const base = ['flights', 'military', 'ais-live-vessels'];
+  const at = (band, lookAt, extra = {}) =>
+    planSmartLayers({
+      band,
+      lookAt,
+      autoActiveIds: base,
+      enabledIds: base,
+      registeredIds: ALL_IDS,
+      camerasNear: false,
+      ...extra,
+    });
+  for (const band of [4, 5]) {
+    assert.ok(at(band, BOSTON).enable.includes('local-datacenters'));
+    const ocean = at(band, MID_ATLANTIC);
+    assert.equal(ocean.enable.includes('local-datacenters'), false);
+    assert.ok(
+      ocean.skipped.some(
+        (entry) =>
+          entry.id === 'local-datacenters' && entry.reason === 'coverage',
+      ),
+      `G${band} over open ocean`,
+    );
+    const phone = at(band, BOSTON, { profile: 'constrained' });
+    assert.equal(phone.enable.includes('local-datacenters'), false);
+    assert.equal(phone.enable.includes('cctv'), false);
+  }
+  // Regional and District keep an owned layer but never start one.
+  for (const band of [3, 6]) {
+    assert.equal(at(band, BOSTON).enable.includes('local-datacenters'), false);
+    const owned = [...base, 'local-datacenters'];
+    const kept = at(band, BOSTON, { autoActiveIds: owned, enabledIds: owned });
+    assert.equal(kept.retire.includes('local-datacenters'), false);
+  }
+  // An owned layer retires once the view is over open ocean, and at Country.
+  const owned = [...base, 'local-datacenters'];
+  assert.ok(
+    at(4, MID_ATLANTIC, {
+      autoActiveIds: owned,
+      enabledIds: owned,
+    }).retire.includes('local-datacenters'),
+  );
+  assert.ok(
+    at(2, BOSTON, {
+      autoActiveIds: owned,
+      enabledIds: owned,
+    }).retire.includes('local-datacenters'),
+  );
+  // Iceland is land for Data Centers.
+  assert.ok(
+    at(4, { lat: 64.13, lon: -21.9 }).enable.includes('local-datacenters'),
+  );
+  // Replay keeps the static dataset with no host to say so.
+  const replay = at(4, BOSTON, {
+    timeMode: 'replay',
+    autoActiveIds: owned,
+    enabledIds: owned,
+  });
+  assert.equal(replay.retire.includes('local-datacenters'), false);
+  assert.ok(replay.retire.includes('flights'));
+});
+
+test('ALPR cameras and the other manual layers are in no band', () => {
+  const manual = [
+    'alpr-cameras',
+    'telegeography-submarine-cables',
+    'military-installations',
+    'local-dams',
+    'air-quality',
+    'bikeshare',
+    'gnss-integrity',
+    'rocket-launches',
+    'wind',
+    'weather-satellite',
+    'news',
+    'radio',
+    'street-level',
+    'sea-marks',
+    'ski-pistes',
+  ];
+  for (const id of manual) {
+    assert.equal(Object.hasOwn(LAYER_POLICY, id), false, id);
+    for (const order of PRIORITY) assert.equal(order.includes(id), false, id);
+  }
+  const district = planSmartLayers({
+    band: 6,
+    lookAt: BOSTON,
+    registeredIds: [...ALL_IDS, ...manual],
+    camerasNear: true,
+  });
+  for (const id of manual) assert.equal(district.enable.includes(id), false);
+});
+
+test('every band lists exactly the layers that have a role in it', () => {
+  for (let band = 0; band <= 6; band++) {
+    const withRole = ALL_IDS.filter((id) => LAYER_POLICY[id].roles[band]);
+    assert.deepEqual([...PRIORITY[band]].sort(), withRole.sort(), `G${band}`);
+    assert.equal(new Set(PRIORITY[band]).size, PRIORITY[band].length);
+  }
+});
+
+test('a constrained descent is what it was before Cameras and Data Centers moved', () => {
+  const steps = walkBands([0, 1, 2, 3, 4, 5, 6], { profile: 'constrained' });
+  for (const step of steps) {
+    assert.ok(step.owned.size <= MAX_AUTO.constrained);
+    assert.equal(step.owned.has('cctv'), false);
+    assert.equal(step.owned.has('local-datacenters'), false);
+  }
+  // Rain radar holds its slot through Metro, to the end of its fade.
+  assert.ok(steps[4].owned.has('weather-radar'));
+  assert.equal(steps[5].owned.has('weather-radar'), false);
 });

@@ -1,3 +1,7 @@
+import {
+  VIEW_BAND_BOUNDS_M,
+  VIEW_BAND_HYSTERESIS,
+} from '../../data/viewBands.js';
 import { hexColor } from '../../render/color.js';
 
 /**
@@ -6,9 +10,15 @@ import { hexColor } from '../../render/color.js';
  * bounded and camera-driven; animation lerps precomputed ECEF waypoints.
  */
 
-/** @const {number} Meters — hide all traffic dots above this camera altitude */
+/**
+ * @const {number} Meters — hide all traffic dots above this camera altitude:
+ * the height a climbing view leaves District (8.96 km), so the dots are drawn
+ * wherever Smart Layers has Street Traffic on.
+ */
 
-export const ACTIVATION_ALTITUDE = 8000;
+export const ACTIVATION_ALTITUDE = Math.round(
+  VIEW_BAND_BOUNDS_M[5] * (1 + VIEW_BAND_HYSTERESIS),
+);
 
 /**
  * How far the view moves before the camera tells the layer (the camera's
@@ -55,7 +65,7 @@ export const MIN_CENTER_SHIFT_KM = 0.35;
 
 /**
  * @const {number} Km — max great-circle distance the fetch center may sit from
- * the camera nadir. Traffic only activates below ACTIVATION_ALTITUDE (8 km),
+ * the camera nadir. Traffic only activates below ACTIVATION_ALTITUDE (8.96 km),
  * so a look-at ground point farther than this is horizon-gazing and gets
  * pulled back toward nadir (C4 oblique-bounds fix).
  */

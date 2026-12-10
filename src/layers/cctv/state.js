@@ -47,6 +47,12 @@ export function createState({ services }) {
   // the view, so a share flight that lands after enable still opens nearby.
 
   layerState._openingCameraProvisional = false;
+  // True while Smart Layers, not the person, has the layer on. The layer then
+  // opens no camera of its own: no monitor plane, frustum or header until a
+  // camera is chosen. `_openingWithheld` says an opening camera is owed if the
+  // person takes the layer over.
+  layerState._autoManaged = false;
+  layerState._openingWithheld = false;
   // True during notification of a layer-owned activation such as a timed
   // Auto-hop step, a settled-view re-pick or a restored opening camera.
   layerState._quietActivation = false;

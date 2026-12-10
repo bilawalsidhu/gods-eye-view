@@ -3881,6 +3881,7 @@
       "src/data/trafficFlowStyle.js",
       "src/data/trafficPresetStyle.js",
       "src/data/trafficQueue.js",
+      "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
@@ -4095,6 +4096,7 @@
       "src/data/screenRotation.js",
       "src/data/spriteOrder.js",
       "src/data/trackingClickGesture.js",
+      "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
@@ -10000,6 +10002,11 @@
   "sprite-order": {
     "exports": ["./data/sprite-order"],
     "modules": ["src/data/spriteOrder.js"],
+    "external": []
+  },
+  "view-bands": {
+    "exports": ["./data/view-bands"],
+    "modules": ["src/data/viewBands.js"],
     "external": []
   },
   "external-media": {

@@ -763,6 +763,10 @@ export function createLocalGeoJsonLayer(
   let _enabled = false;
   let _inGlobeDotBand = false;
   let _globeDotBandInit = false;
+  /** True while Smart Layers, not the person, has this layer on. */
+  let _autoManaged = false;
+  /** The viewer this layer was last initialised or enabled on. */
+  let _viewer = null;
   let _clickSubscription = null;
   /**
    * The records whose badges are drawn, as the last visibility walk left
@@ -961,7 +965,9 @@ export function createLocalGeoJsonLayer(
     _inGlobeDotBand = nextInBand;
     if (wasInBand && !nextInBand) _stemGeometryDirty = true;
     if (!wasInit || wasInBand !== nextInBand || force) {
-      drawn.sets.globeDots.show = nextInBand;
+      // Smart Layers never shows the globe-dot tier: a layer it still has on
+      // during a fast climb draws nothing up here until it is retired.
+      drawn.sets.globeDots.show = nextInBand && !_autoManaged;
       drawn.sets.pins.show = !nextInBand;
       drawn.sets.stems.show = !nextInBand;
       drawn.sets.fills.show = !nextInBand;
@@ -1374,6 +1380,25 @@ export function createLocalGeoJsonLayer(
 
     init: async (viewer) => {
       // DataLayerManager calls this once
+      _viewer = viewer ?? _viewer;
+    },
+
+    /**
+     * Smart Layers says whether it, not the person, has this layer on. While
+     * it does, the globe-dot tier is not drawn, so a fast climb from Metro to
+     * the globe never shows every site as a dot before the layer is retired.
+     * A layer the person switched on or pinned keeps the tier.
+     * @param {boolean} flag
+     */
+    setAutoManaged(flag) {
+      const next = flag === true;
+      if (next === _autoManaged) return;
+      _autoManaged = next;
+      if (!hasGlobeDots || !_drawn) return;
+      syncGlobeDotBand(_drawn, findCamera(_viewer)?.pose()?.height, {
+        force: true,
+      });
+      findFrame(_viewer)?.requestRender('local-geojson');
     },
 
     update: async (viewer) => {
@@ -1539,6 +1564,7 @@ export function createLocalGeoJsonLayer(
     },
 
     enable: async (viewer) => {
+      _viewer = viewer ?? _viewer;
       if (_destroyed) return;
       _enabled = true;
       _stemGeometryDirty = true;

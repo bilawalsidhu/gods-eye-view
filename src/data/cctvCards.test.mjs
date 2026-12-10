@@ -244,3 +244,27 @@ test('planFrameCachePrune: default cap is the exported cache bound', () => {
   // Oldest stamps go first.
   assert.deepEqual(drops.sort(), ['cam-000', 'cam-001', 'cam-002', 'cam-003', 'cam-004']);
 });
+
+// ─── hover preview ceiling (HAL-1665) ───────────────────────────────────────
+
+test('hover previews are in full across City and fade out by the height City is left', async () => {
+  const { CCTV_HOVER_CARD_FADE_START_M, CCTV_HOVER_CARD_FADE_END_M } =
+    await import('./cctvCards.js');
+  const { VIEW_BAND_BOUNDS_M, VIEW_BAND_HYSTERESIS, nextBand } =
+    await import('./viewBands.js');
+  assert.equal(CCTV_HOVER_CARD_FADE_START_M, VIEW_BAND_BOUNDS_M[4]);
+  assert.equal(CCTV_HOVER_CARD_FADE_START_M, 45_000);
+  assert.equal(
+    CCTV_HOVER_CARD_FADE_END_M,
+    Math.round(VIEW_BAND_BOUNDS_M[4] * (1 + VIEW_BAND_HYSTERESIS)),
+  );
+  assert.equal(CCTV_HOVER_CARD_FADE_END_M, 50_400);
+  // Smart Layers switches Cameras on below 39.6 km: the preview is in full
+  // there, and wherever a climbing view is still in City.
+  const cityEntryM = Math.round(
+    VIEW_BAND_BOUNDS_M[4] * (1 - VIEW_BAND_HYSTERESIS),
+  );
+  assert.ok(cityEntryM < CCTV_HOVER_CARD_FADE_START_M);
+  assert.equal(nextBand(5, CCTV_HOVER_CARD_FADE_END_M), 5);
+  assert.equal(nextBand(5, CCTV_HOVER_CARD_FADE_END_M + 1), 4);
+});
