@@ -363,14 +363,42 @@ test('releasing all references to a view sheet destroys its GPU texture immediat
     assert.equal(hostA.viewsState(), 'ready');
     assert.equal(hostB.viewsState(), 'ready');
 
-    // Disabling setA drops refcount 2 -> 1: shared texture stays alive for setB.
+    // Same-tick host.show = false -> offscreen height query -> host.show = true (query.js)
+    // must NOT release or refetch the active view sheet.
+    const offscreenPass = {
+      commandList: [],
+      passes: { render: true, pick: false, depth: false, offscreen: true },
+    };
+    const renderPass = {
+      commandList: [],
+      passes: { render: true, pick: false, depth: false, offscreen: false },
+    };
+    hostA.show = false;
+    hostB.show = false;
+    hostA.update(offscreenPass);
+    hostB.update(offscreenPass);
+    assert.equal(
+      isDeleted(createdTextures[0]),
+      false,
+      'same-tick height query hide keeps view sheet alive',
+    );
+    hostA.show = true;
+    hostB.show = true;
+    assert.equal(urls.length, 1, 'no refetch after temporary height query hide');
+
+    // Disabling setA on a real render pass drops refcount 2 -> 1: shared texture stays alive for setB.
     setA.show = false;
+    hostA.update(renderPass);
     assert.equal(isDeleted(createdTextures[0]), false, 'kept alive for setB');
     assert.equal(hostB.viewsState(), 'ready');
 
     // Clearing setB drops refcount 1 -> 0: GPU texture destroyed immediately.
     setB.clear();
-    assert.equal(isDeleted(createdTextures[0]), true, 'GPU texture destroyed at refcount 0');
+    assert.equal(
+      isDeleted(createdTextures[0]),
+      true,
+      'GPU texture destroyed at refcount 0',
+    );
     assert.equal(part.sets.get('gpu:rc-b').sheets, null);
 
     // Re-enabling setA demand-loads a fresh GPU texture cleanly.
@@ -462,10 +490,22 @@ test('releasing the last reference mid-fetch or mid-decode aborts cleanly with z
     await settle();
     assert.equal(typeof resolveDecode, 'function', 'decode started');
     set.show = false;
+    host.update({
+      commandList: [],
+      passes: { render: true, pick: false, depth: false, offscreen: false },
+    });
     resolveDecode();
     await settle();
-    assert.equal(bitmapClosed, true, 'decoded bitmap closed when already released');
-    assert.equal(createdTextures.length, 0, 'no GPU texture uploaded after release');
+    assert.equal(
+      bitmapClosed,
+      true,
+      'decoded bitmap closed when already released',
+    );
+    assert.equal(
+      createdTextures.length,
+      0,
+      'no GPU texture uploaded after release',
+    );
     assert.equal(warn.mock.callCount(), 0, 'no warning after decode abort');
 
     set.dispose();

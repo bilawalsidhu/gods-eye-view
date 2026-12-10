@@ -688,11 +688,51 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
   const atlasTex3 = primitive._texture;
   assert.ok(atlasTex3 && !atlasTex3.isDestroyed());
 
-  // 4. Hiding primitive via show = false destroys atlas texture, VAO, buffers, extras, and frees backing canvas.
+  // 4a. Same-tick hide -> offscreen height-query pass -> show (query.js) must NOT tear down resources.
   primitive.show = false;
-  assert.equal(atlasTex3.isDestroyed(), true, 'atlas texture destroyed on hide');
-  assert.equal(vao1.isDestroyed(), true, 'VAO destroyed on hide');
-  assert.equal(extrasTex1.isDestroyed(), true, 'extras texture destroyed on hide');
+  const offscreenFrame = makeFrameState([]);
+  offscreenFrame.passes = {
+    render: true,
+    pick: false,
+    depth: false,
+    offscreen: true,
+  };
+  primitive.update(offscreenFrame);
+  assert.equal(
+    atlasTex3.isDestroyed(),
+    false,
+    'same-tick offscreen height query keeps atlas texture alive',
+  );
+  assert.equal(
+    vao1.isDestroyed(),
+    false,
+    'same-tick offscreen height query keeps VAO alive',
+  );
+  assert.equal(
+    extrasTex1.isDestroyed(),
+    false,
+    'same-tick offscreen height query keeps extras texture alive',
+  );
+  assert.ok(
+    iconAtlas.canvas !== null,
+    'same-tick offscreen height query keeps backing canvas alive',
+  );
+  primitive.show = true;
+
+  // 4b. Hiding primitive on a real render pass destroys atlas texture, VAO, buffers, extras, and frees backing canvas.
+  primitive.show = false;
+  primitive.update(makeFrameState([]));
+  assert.equal(
+    atlasTex3.isDestroyed(),
+    true,
+    'atlas texture destroyed on hidden render pass',
+  );
+  assert.equal(vao1.isDestroyed(), true, 'VAO destroyed on hidden render pass');
+  assert.equal(
+    extrasTex1.isDestroyed(),
+    true,
+    'extras texture destroyed on hidden render pass',
+  );
   assert.equal(primitive._vertexArray, null);
   assert.equal(primitive._extras, null);
   assert.equal(

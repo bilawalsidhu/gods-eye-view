@@ -1083,30 +1083,31 @@ export class IconSetPrimitive {
   }
 
   set show(value) {
-    const next = Boolean(value);
-    if (this._show === next) return;
-    this._show = next;
-    if (!next) this._releaseGpuResources();
+    this._show = Boolean(value);
   }
 
   update(frameState) {
     const set = this.set;
-    if (!this._show || !set.show) {
-      this._releaseGpuResources();
-      return;
-    }
     // Icons are screen overlays, not world surfaces: they stay out of the
     // offscreen ray picks behind pickFromRay and sampleHeight and out of
     // depth-only picks (pickPosition / wheel zoom), so ground probes and the
     // zoom controller always land on the underlying surface, never on an icon.
+    // Check passes BEFORE hidden/empty resource release so synchronous
+    // height-query hides (`query.js` setting `host.show = false` for an
+    // offscreen pass and restoring it in the same tick) never tear down
+    // textures, VAOs, or fleet view sheets.
     if (
       (!frameState.passes.render && !frameState.passes.pick) ||
       frameState.passes.depth ||
       frameState.passes.offscreen
     )
       return;
+    if (!this._show || !set.show) {
+      if (frameState.passes.render) this._releaseGpuResources();
+      return;
+    }
     if (set.count === 0) {
-      this._releaseGpuResources();
+      if (frameState.passes.render) this._releaseGpuResources();
       return;
     }
     const rawAlpha = this._alpha();
