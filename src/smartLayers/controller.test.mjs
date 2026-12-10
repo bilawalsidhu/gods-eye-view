@@ -7358,3 +7358,629 @@ test('HAL-1704: moveStart race aborts stale constrained admissions, cleans up ig
     ctrl.destroy();
   }
 });
+
+test('HAL-1704 review regressions: unhooked modules, release epoch races, cancelled enables, heavy cap, and desktop ascent', async () => {
+  // 1a. A module without a release hook (e.g. Satellites, whose disable() only hides)
+  //     must NOT falsely refund hydratedIds on constrained retirement.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights', 'satellites'] });
+    fm.manager.layers.set('satellites', { module: {} });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights', 'satellites'],
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 500_000 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('satellites'), false);
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('satellites'),
+      true,
+      'module without releaseMemory hook must retain its hydratedIds charge',
+    );
+    ctrl.destroy();
+  }
+
+  // 1b. Async epoch race: a delayed first release finishing after a re-enable
+  //     and a failed second release must NOT remove the second hydration charge
+  //     and must recheck ownership before calling host.releaseLayerMemory.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights', 'satellites'] });
+    const firstRelease = Promise.withResolvers();
+    let releaseCalls = 0;
+    let hostReleaseCalls = 0;
+    fm.manager.layers.set('satellites', {
+      module: {
+        async releaseMemory() {
+          releaseCalls += 1;
+          if (releaseCalls === 1) {
+            await firstRelease.promise;
+            return true;
+          }
+          return false;
+        },
+      },
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights', 'satellites'],
+      host: {
+        releaseLayerMemory(id) {
+          if (id === 'satellites') hostReleaseCalls += 1;
+          return true;
+        },
+      },
+    });
+    await advance(SETTLE_MS);
+
+    // First retirement starts and stalls inside module.releaseMemory().
+    fc.moveTo({ height: 500_000 });
+    await advance(SETTLE_MS);
+    assert.equal(releaseCalls, 1);
+
+    // Ascend back to Globe (re-enables satellites -> epoch 2), then descend again
+    // (second retirement fails releaseMemory() -> stays charged).
+    fc.moveTo({ height: 10_000_000 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('satellites'), true);
+    fc.moveTo({ height: 500_000 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('satellites'), false);
+    assert.equal(releaseCalls, 2);
+
+    // Now the stale first release resolves true: it must NOT call host release
+    // or wipe epoch 2's hydratedIds entry.
+    firstRelease.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('satellites'),
+      true,
+      'stale release from earlier epoch must not refund a newer failed-release hydration',
+    );
+    assert.equal(
+      hostReleaseCalls,
+      1,
+      'stale first release must skip host.releaseLayerMemory once epoch advanced',
+    );
+    ctrl.destroy();
+  }
+
+  // 2a. Confirmed cancellation returning false (matching production LayerLifecycle)
+  //     still invokes releaseMemory on constrained so partial allocations free.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const trafficGate = Promise.withResolvers();
+    const released = [];
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'traffic' && next) {
+        await trafficGate.promise;
+        if (opts?.signal?.aborted) return false;
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights'],
+      releaseLayerMemory(id) {
+        released.push(id);
+        return true;
+      },
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 800 });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 18_000_000 }, 'moveStart');
+    trafficGate.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.ok(
+      released.includes('traffic'),
+      'confirmed constrained enable cancellation returning false still calls releaseMemory',
+    );
+    ctrl.destroy();
+  }
+
+  // 2b. Stale ignored-signal enable resolving AFTER a newer enable succeeded at
+  //     the settled view must NOT disable the newer layer or strip AUTO ownership.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const firstTrafficGate = Promise.withResolvers();
+    let trafficAttempts = 0;
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'traffic' && next) {
+        trafficAttempts += 1;
+        if (trafficAttempts === 1) {
+          await firstTrafficGate.promise;
+          return origSetEnabled(id, next, { ...opts, signal: undefined });
+        }
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights'],
+      releaseLayerMemory: () => true,
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 800 });
+    await advance(SETTLE_MS);
+    assert.equal(trafficAttempts, 1);
+
+    // Move briefly and re-settle at street level: second Traffic enable succeeds.
+    fc.moveTo({ height: 900 }, 'moveStart');
+    fc.moveTo({ height: 800 }, 'moveEnd');
+    await advance(SETTLE_MS);
+    assert.equal(trafficAttempts, 2);
+    assert.equal(fm.manager.isEnabled('traffic'), true);
+    assert.ok(ctrl.getState().autoActiveIds.includes('traffic'));
+
+    // Now the stale first enable resolves ok=true: newer Traffic stays ON and AUTO.
+    firstTrafficGate.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(
+      fm.manager.isEnabled('traffic'),
+      true,
+      'stale first enable must not disable a newer settled Traffic enable',
+    );
+    assert.ok(
+      ctrl.getState().autoActiveIds.includes('traffic'),
+      'stale first enable must not strip AUTO ownership of newer Traffic',
+    );
+    ctrl.destroy();
+  }
+
+  // 3a. Refusing FIRMS disable on constrained prevents AIS admission (never 2 heavy AUTO layers).
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 18_000_000 });
+    const fm = fakeManager({
+      enabled: [
+        'flights',
+        'military',
+        'satellites',
+        'weather-cyclones',
+        'local-firms',
+      ],
+    });
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'local-firms' && !next) return false;
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: [
+        'flights',
+        'military',
+        'satellites',
+        'weather-cyclones',
+        'local-firms',
+      ],
+      releaseLayerMemory: () => true,
+    });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('local-firms'), true);
+    assert.equal(
+      fm.manager.isEnabled('ais-live-vessels'),
+      false,
+      'AIS must not be admitted when FIRMS retirement is refused on constrained',
+    );
+    ctrl.destroy();
+  }
+
+  // 3b. When FIRMS retirement + release succeed at Globe (136.7 -> 108.7 MB), AIS is admitted.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 18_000_000 });
+    const fm = fakeManager({
+      enabled: [
+        'flights',
+        'military',
+        'satellites',
+        'weather-cyclones',
+        'local-firms',
+      ],
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: [
+        'flights',
+        'military',
+        'satellites',
+        'weather-cyclones',
+        'local-firms',
+      ],
+      releaseLayerMemory: () => true,
+    });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('local-firms'), false);
+    assert.equal(
+      fm.manager.isEnabled('ais-live-vessels'),
+      true,
+      'AIS replaces warm FIRMS cleanly once FIRMS retirement and release free budget',
+    );
+    ctrl.destroy();
+  }
+
+  // P2-1. Desktop mid-ascent climb past retirement threshold and return to District
+  //       before settling preserves kept-enable behavior (no spurious abort / double enable).
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const trafficGate = Promise.withResolvers();
+    let trafficEnables = 0;
+    let trafficAborts = 0;
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'traffic' && next) {
+        trafficEnables += 1;
+        opts?.signal?.addEventListener('abort', () => {
+          trafficAborts += 1;
+        });
+        await trafficGate.promise;
+        if (opts?.signal?.aborted) return false;
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'desktop',
+      startLayerIds: ['flights'],
+    });
+    await advance(SETTLE_MS);
+
+    fc.moveTo({ height: 800 });
+    await advance(SETTLE_MS);
+    assert.equal(trafficEnables, 1);
+
+    // Briefly cross Metro retirement altitude during motion, then return to District and settle.
+    fc.emit('moveStart');
+    fc.moveTo({ height: 80_000 }, 'changed');
+    fc.moveTo({ height: 800 }, 'moveEnd');
+    await advance(SETTLE_MS);
+    trafficGate.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+
+    assert.equal(
+      trafficAborts,
+      0,
+      'desktop kept-enable must not be aborted mid-ascent when returning to District',
+    );
+    assert.equal(
+      trafficEnables,
+      1,
+      'desktop kept-enable must not trigger a duplicate Traffic enable',
+    );
+    ctrl.destroy();
+  }
+});
+
+test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-adopt, delayed disable epoch, and tour enrollment', async () => {
+  // P1-1a: Holding FIRMS disable pending while a second camera move settles
+  //        must count FIRMS toward the heavy-slot limit until disable finishes.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 18_000_000 });
+    const fm = fakeManager({
+      enabled: [
+        'flights',
+        'military',
+        'satellites',
+        'weather-cyclones',
+        'local-firms',
+      ],
+    });
+    const firmsDisableGate = Promise.withResolvers();
+    let firmsDisables = 0;
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'local-firms' && !next) {
+        firmsDisables += 1;
+        await firmsDisableGate.promise;
+        return false;
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: [
+        'flights',
+        'military',
+        'satellites',
+        'weather-cyclones',
+        'local-firms',
+      ],
+      releaseLayerMemory: () => true,
+    });
+    await advance(SETTLE_MS);
+    assert.equal(firmsDisables, 1);
+
+    // Second camera settle fires while FIRMS disable is still pending.
+    fc.moveTo({ lat: BOSTON.lat + 1, lon: BOSTON.lon, height: 18_000_000 });
+    await advance(SETTLE_MS);
+    assert.equal(
+      fm.manager.isEnabled('ais-live-vessels'),
+      false,
+      'AIS must not be admitted while FIRMS disable is still pending',
+    );
+
+    // Now FIRMS disable refuses: both layers must never end up active together.
+    firmsDisableGate.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(fm.manager.isEnabled('local-firms'), true);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), false);
+    ctrl.destroy();
+  }
+
+  // P1-1b: When ignored-signal cleanup disable is refused, keep AUTO ownership
+  //        rather than leaving the heavy layer enabled but unmanaged.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const trafficGate = Promise.withResolvers();
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'traffic' && next) {
+        await trafficGate.promise;
+        return origSetEnabled(id, next, { ...opts, signal: undefined });
+      }
+      if (id === 'traffic' && !next) return false;
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights'],
+      releaseLayerMemory: () => true,
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 800 });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 18_000_000 }, 'moveStart');
+    trafficGate.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(fm.manager.isEnabled('traffic'), true);
+    assert.ok(
+      ctrl.getState().autoActiveIds.includes('traffic'),
+      'refused ignored-signal cleanup must keep AUTO ownership instead of leaking unmanaged',
+    );
+    ctrl.destroy();
+  }
+
+  // P1-2: Delayed first disable promise resolving after re-enable + failed second
+  //       release must NOT invoke releaseMemory again or refund the newer epoch.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights', 'satellites'] });
+    const firstDisablePromise = Promise.withResolvers();
+    let disableCalls = 0;
+    let releaseCalls = 0;
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'satellites' && !next) {
+        disableCalls += 1;
+        const res = await origSetEnabled(id, next, opts);
+        if (disableCalls === 1) {
+          await firstDisablePromise.promise;
+        }
+        return res;
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights', 'satellites'],
+      releaseLayerMemory(id) {
+        if (id !== 'satellites') return true;
+        releaseCalls += 1;
+        // Second retirement's release fails (call 1); any stale call would return true.
+        return releaseCalls !== 1;
+      },
+    });
+    await advance(SETTLE_MS);
+
+    // First retirement turns satellites off, then stalls before disable resolves.
+    fc.moveTo({ height: 500_000 });
+    await advance(SETTLE_MS);
+    assert.equal(disableCalls, 1);
+    assert.equal(fm.manager.isEnabled('satellites'), false);
+
+    // Re-enable satellites (epoch 2), then retire again (release fails -> stays charged).
+    fc.moveTo({ height: 10_000_000 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('satellites'), true);
+    fc.moveTo({ height: 500_000 });
+    await advance(SETTLE_MS);
+    assert.equal(disableCalls, 2);
+    assert.equal(releaseCalls, 1);
+    assert.equal(ctrl.exportSession().hydratedIds.includes('satellites'), true);
+
+    // Now the stale first disable resolves: epoch mismatch must skip release entirely.
+    firstDisablePromise.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(
+      releaseCalls,
+      1,
+      'stale disable completion must not invoke releaseMemory for a newer epoch',
+    );
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('satellites'),
+      true,
+      'stale disable completion must not refund a newer hydration',
+    );
+    ctrl.destroy();
+  }
+
+  // P2-1: Stale aborted Traffic enable resolving after beginTourSession().ensureAutoLayers(['traffic'])
+  //       must not disable or strip AUTO ownership from the tour-enrolled layer.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const staleTrafficGate = Promise.withResolvers();
+    let trafficAttempts = 0;
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'traffic' && next) {
+        trafficAttempts += 1;
+        if (trafficAttempts === 1) {
+          await staleTrafficGate.promise;
+          return origSetEnabled(id, next, { ...opts, signal: undefined });
+        }
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights'],
+      releaseLayerMemory: () => true,
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 800 });
+    await advance(SETTLE_MS);
+    assert.equal(trafficAttempts, 1);
+
+    fc.moveTo({ height: 18_000_000 }, 'moveStart');
+    const tour = ctrl.beginTourSession();
+    tour.ensureAutoLayers(['traffic']);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(trafficAttempts, 2);
+    assert.equal(fm.manager.isEnabled('traffic'), true);
+    assert.ok(ctrl.getState().autoActiveIds.includes('traffic'));
+
+    staleTrafficGate.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(
+      fm.manager.isEnabled('traffic'),
+      true,
+      'stale enable must not disable tour-owned Traffic',
+    );
+    assert.ok(
+      ctrl.getState().autoActiveIds.includes('traffic'),
+      'stale enable must not strip AUTO ownership of tour-owned Traffic',
+    );
+    tour.end('complete');
+    ctrl.destroy();
+  }
+
+  // Pass 3 P1: Refused ignored-signal cleanup during a pause must preserve
+  // ownership in pausedAutoIds so resume restores AUTO instead of stacking heavy layers.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 1_500_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    let aisAvailable = false;
+    let pausedFlag = false;
+    const firmsEnableGate = Promise.withResolvers();
+    const firmsDisableGate = Promise.withResolvers();
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (id === 'local-firms' && next) {
+        await firmsEnableGate.promise;
+        return origSetEnabled(id, next, { ...opts, signal: undefined });
+      }
+      if (id === 'local-firms' && !next) {
+        await firmsDisableGate.promise;
+        return false;
+      }
+      return origSetEnabled(id, next, opts);
+    };
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => 'constrained',
+      startLayerIds: ['flights'],
+      paused: () => pausedFlag,
+      host: {
+        available: (id) => (id === 'ais-live-vessels' ? aisAvailable : true),
+      },
+      releaseLayerMemory: () => true,
+    });
+    await advance(SETTLE_MS);
+
+    // Move triggers abort of in-flight FIRMS; FIRMS ignores signal and starts cleanup disable.
+    fc.moveTo({ height: 18_000_000 }, 'moveStart');
+    firmsEnableGate.resolve();
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+
+    // Pause Smart Layers while cleanup disable is pending, then refuse disable.
+    pausedFlag = true;
+    ctrl.syncPause();
+    firmsDisableGate.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+
+    // Resume with AIS available: FIRMS must regain AUTO ownership (never both enabled with FIRMS unmanaged).
+    aisAvailable = true;
+    pausedFlag = false;
+    ctrl.syncPause();
+    fc.moveTo({ height: 18_000_000 }, 'moveEnd');
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('local-firms'), true);
+    assert.ok(
+      ctrl.getState().autoActiveIds.includes('local-firms'),
+      'refused cleanup during pause restores AUTO ownership on resume',
+    );
+    assert.equal(
+      fm.manager.isEnabled('ais-live-vessels'),
+      false,
+      'AIS must not stack alongside unretirable FIRMS after resume',
+    );
+    ctrl.destroy();
+  }
+});

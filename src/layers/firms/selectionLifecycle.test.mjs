@@ -4,6 +4,7 @@ import { fireDetectionKey } from '../../data/firmsLabels.js';
 import { createModel } from './model.js';
 import { createFirmsState } from './state.js';
 import { createIngestion } from './ingestion.js';
+import { createLifecycle } from './lifecycle.js';
 import { createQueries } from './queries.js';
 import { createSelection } from './selection.js';
 
@@ -34,12 +35,15 @@ function harness() {
   layerState._initialized = true;
   layerState._enabled = true;
   const events = [];
+  const contextEntities = new Map();
   const context = {
     selectEntityContext() {},
     clearSelectedEntityContextForLayer: (id, opts) =>
       events.push(opts?.evicted ? 'evicted' : 'cleared'),
-    getContextStore: () => ({ entities: new Map() }),
-    registerEntityContext() {},
+    getContextStore: () => ({ entities: contextEntities }),
+    registerEntityContext(_entity, meta) {
+      contextEntities.set(meta.id, meta);
+    },
   };
   let payload = { fires: RAW };
   const components = {
@@ -61,16 +65,19 @@ function harness() {
     components,
     config: { id: 'firms', name: 'Fires' },
   });
-  const { methods } = createQueries({
+  const queries = createQueries({
     layerState,
     components,
     config: { id: 'firms' },
   });
+  components.queries = queries;
+  const { methods } = queries;
   return {
     layerState,
     methods,
     components,
     events,
+    contextEntities,
     setPayload: (p) => {
       payload = p;
     },
@@ -141,4 +148,67 @@ test('a Context pick of a detection the filter hides draws it and finds its reco
   h.components.selection.clearFireSelection();
   assert.equal(h.layerState._fires.length, 0);
   assert.equal(h.methods.getContextRecord(key), null);
+});
+
+test('HAL-1704: releaseMemory clears seenMemo, rendering caches, and snapshot stats even after getSeenRecords + failed reload', async () => {
+  const h = harness();
+  let renderingReset = 0;
+  h.components.rendering.removeDetectionCollections = () => {};
+  h.components.rendering.resetCaches = () => {
+    renderingReset += 1;
+  };
+  h.components.selection.removeClickHandler = () => {};
+  h.components.viewport = {
+    removeMoveEndWatcher() {},
+    removeLodWatcher() {},
+  };
+  const lifecycle = createLifecycle({
+    layerState: h.layerState,
+    services: {
+      picking: { unregisterPickOwner() {} },
+      context: { clearSelectedEntityContextForLayer() {} },
+    },
+    components: h.components,
+    config: {
+      id: 'firms',
+      overlayHost: { clearSource() {}, setVisible() {} },
+    },
+  });
+
+  await h.components.ingestion.loadHeatmap();
+  h.components.selection.refreshContextRegistrations(h.layerState._fires);
+  assert.equal(
+    h.contextEntities.size,
+    2,
+    'Context store holds registered fires',
+  );
+  const seenBefore = h.methods.getSeenRecords();
+  assert.equal(seenBefore.length, 2, 'Context read populates seenMemo');
+  assert.equal(h.layerState._count, 2);
+  assert.equal(h.layerState._totalCount, 2);
+  assert.notEqual(h.layerState._lastUpdate, null);
+
+  lifecycle.methods.disable();
+  assert.equal(lifecycle.methods.releaseMemory(), true);
+  assert.equal(renderingReset, 1);
+  assert.equal(
+    h.contextEntities.size,
+    0,
+    'releaseMemory clears shared Context registrations',
+  );
+  assert.equal(h.layerState._count, 0);
+  assert.equal(h.layerState._totalCount, 0);
+  assert.equal(h.layerState._lastUpdate, null);
+
+  // Re-enable without a successful snapshot (simulating failed reload):
+  // neither getSeenRecords() nor stats may report discarded detections.
+  h.layerState._enabled = true;
+  assert.deepEqual(
+    h.methods.getSeenRecords(),
+    [],
+    'seenMemo does not retain detections across releaseMemory',
+  );
+  assert.equal(h.methods.getStats().count, 0);
+  assert.equal(h.methods.getStats().total, 0);
+  assert.equal(h.methods.getStats().lastUpdate, null);
 });

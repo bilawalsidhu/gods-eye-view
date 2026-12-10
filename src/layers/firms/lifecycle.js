@@ -141,11 +141,25 @@ export function createLifecycle({
     releaseMemory(viewer = layerState._viewer) {
       if (layerState._enabled || layerState._destroyed) return false;
       components.rendering.removeDetectionCollections(viewer);
+      components.selection.clearContextRegistrations?.();
+      components.queries.resetCaches?.();
+      components.rendering.resetCaches?.();
       layerState._allFires = [];
       layerState._allFiresPayload = null;
       layerState._allFiresByFrp = [];
       layerState._fires = [];
       layerState._firesByFrp = [];
+      layerState._heldFires = [];
+      layerState._revealedKey = null;
+      layerState._count = 0;
+      layerState._totalCount = 0;
+      layerState._cellCount = 0;
+      layerState._lastUpdate = null;
+      layerState._at = null;
+      layerState._currentLodIndex = -1;
+      layerState._lastViewRect = null;
+      layerState._handoffHeat = -1;
+      layerState._camSnapValid = false;
       layerState._cellCacheByGrid.clear();
       clearTimeout(layerState._heatRebuildTimer);
       layerState._heatRebuildTimer = null;

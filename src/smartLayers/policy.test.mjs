@@ -763,7 +763,7 @@ test('cost table matches benchmark figures, and timeModeOf / profileOf match spe
     }),
     'constrained',
   );
-  // Touch-only (coarse pointer, no fine pointer) matches constrained; coarse + fine (iPad + trackpad) stays desktop.
+  // Touch-only (coarse pointer, no fine pointer) matches constrained; coarse + fine (hybrid device with a trackpad) stays desktop.
   assert.equal(
     profileOf({
       matchMedia: (q) => ({ matches: q === '(pointer: coarse)' }),
@@ -774,6 +774,17 @@ test('cost table matches benchmark figures, and timeModeOf / profileOf match spe
     profileOf({
       matchMedia: (q) => ({
         matches: q === '(pointer: coarse)' || q === '(any-pointer: fine)',
+      }),
+    }),
+    'desktop',
+  );
+  assert.equal(
+    profileOf({
+      matchMedia: (q) => ({
+        matches:
+          q === '(pointer: coarse) and (hover: none)' ||
+          q === '(pointer: coarse)' ||
+          q === '(any-pointer: fine)',
       }),
     }),
     'desktop',
@@ -856,6 +867,51 @@ test('HAL-1704: mobile layer volume caps, constrained heavy cap, and refunded hy
       `local-firms must not stack with AIS on constrained at band G${band}`,
     );
   }
+
+  // Constrained replacement planning: when flights, military, satellites,
+  // cyclones, and local-firms are warm at Globe (67.4 MB; +69.3 MB AIS = 136.7 MB > 130 MB),
+  // planner explicitly schedules local-firms retirement (dropping to 108.7 MB)
+  // so AIS is never starved behind a lower-priority heavy layer.
+  const replacePlan = planSmartLayers({
+    band: 0,
+    profile: 'constrained',
+    lookAt: BOSTON,
+    autoActiveIds: [
+      'flights',
+      'military',
+      'satellites',
+      'weather-cyclones',
+      'local-firms',
+    ],
+    enabledIds: [
+      'flights',
+      'military',
+      'satellites',
+      'weather-cyclones',
+      'local-firms',
+    ],
+    hydratedIds: [
+      'flights',
+      'military',
+      'satellites',
+      'weather-cyclones',
+      'local-firms',
+    ],
+    registeredIds: ALL_IDS,
+    includeLongDwell: true,
+  });
+  assert.ok(
+    replacePlan.retire.includes('local-firms'),
+    'planner retires lower-priority heavy local-firms to make room for AIS',
+  );
+  assert.ok(
+    replacePlan.reclaim.includes('local-firms'),
+    'planner schedules constrained reclaim for displaced local-firms',
+  );
+  assert.ok(
+    replacePlan.enable.includes('ais-live-vessels'),
+    'planner admits higher-priority AIS when replacing local-firms fits budget',
+  );
 
   // Desktop plan never requests constrained reclaim and still admits both AIS and local-firms.
   const desktopG3 = planSmartLayers({

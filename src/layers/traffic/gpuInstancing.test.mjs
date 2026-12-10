@@ -425,3 +425,102 @@ test('jammed vehicles crawl steadily without lockstep stop-and-go freezes', (t) 
     'jammed vehicles glide continuously instead of freezing in a lockstep caravan',
   );
 });
+
+test('HAL-1704: mobile maxDots cap bounds retention dot spawning and setVolumeCap prunes tile cache & reconciles dots', (t) => {
+  const rafQueue = [];
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => {
+    rafQueue.push(fn);
+    return rafQueue.length;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    if (origRaf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = origRaf;
+    if (origCancelRaf === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = origCancelRaf;
+  });
+  const drainRetention = (steps = 12) => {
+    for (let i = 0; i < steps && rafQueue.length; i++) {
+      f.advance(200);
+      const batch = rafQueue.splice(0);
+      for (const fn of batch) fn();
+    }
+  };
+
+  const f = makeGpuFixture(t);
+  f.state._qualityTier = 'high';
+  f.state._enabled = true;
+  f.state._lastRenderAltitude = 450;
+  f.state._volumeCap = {
+    maxDots: 1200,
+    flowLineCap: 300,
+    heatLineCap: 150,
+    tileCacheMaxEntries: 2,
+    tileCacheMaxBytes: 1024,
+  };
+
+  // Build 240 primary roads (~500 m each) at 450 m on high quality:
+  // without volume cap in retention, high tier would spawn up to 4,500 dots.
+  const rawRoads = [];
+  for (let i = 0; i < 240; i++) {
+    const lon = -97.75 + (i % 20) * 0.002;
+    const lat = 30.25 + Math.floor(i / 20) * 0.002;
+    rawRoads.push({
+      type: 'primary',
+      oneway: 1,
+      coordinates: [
+        [lon, lat],
+        [lon + 0.005, lat],
+      ],
+      flow: { level: 0.9, closure: false },
+    });
+  }
+  const roads = f.parts.model.parseRoads({ roads: rawRoads });
+  f.parts.retention.reconcile(roads, 450, true);
+  drainRetention(15);
+
+  assert.ok(
+    f.state._dots.length > 0 && f.state._dots.length <= 1200,
+    `expected retention dots (${f.state._dots.length}) to stay <= mobile cap 1200`,
+  );
+
+  // Changing volume cap prunes tile cache immediately and reconciles active dots down.
+  f.state._tileCache.set('a', { cacheBytes: 400 });
+  f.state._tileCache.set('b', { cacheBytes: 400 });
+  f.state._tileCache.set('c', { cacheBytes: 400 });
+  const lifecycle = createLifecycle({
+    state: f.state,
+    parts: {
+      ...f.parts,
+      ingestion: { cancelActiveFetch() {} },
+    },
+    source: { resetFlowTileCache() {} },
+  });
+  lifecycle.methods.setVolumeCap({
+    maxDots: 300,
+    tileCacheMaxEntries: 2,
+    tileCacheMaxBytes: 900,
+  });
+  assert.equal(
+    f.state._tileCache.size,
+    2,
+    'setVolumeCap prunes existing tile cache entries to the new cap',
+  );
+  drainRetention(15);
+  assert.ok(
+    f.state._dots.length <= 300,
+    `expected reconciled dots (${f.state._dots.length}) to shrink <= 300`,
+  );
+
+  // Loosening the cap while an active fetch is in progress queues a post-fetch refresh.
+  f.state._lastBounds = { south: 30.25, west: -97.75, north: 30.27, east: -97.73 };
+  f.state._fetching = true;
+  lifecycle.methods.setVolumeCap(null);
+  assert.equal(
+    f.state._volumeCapRefreshPending,
+    true,
+    'clearing volume cap mid-fetch schedules refresh once active load completes',
+  );
+});

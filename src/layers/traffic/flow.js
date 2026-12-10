@@ -16,7 +16,7 @@ import { matchFlowToRoads } from '../../data/flowMatch.js';
 import {
   DOT_HEIGHT_OFFSET,
   FAST_FETCH_ALTITUDE,
-  MAX_DOTS,
+  effectiveTrafficDotCap,
   roadDotBudget,
   trafficTierBudget,
 } from './policy.js';
@@ -434,12 +434,10 @@ export function createFlow({ state: layerState, services, parts, source }) {
           minY <= canvas.clientHeight + 100
         );
       });
-    const volumeDotCap =
-      Number.isFinite(layerState._volumeCap?.maxDots) &&
-      layerState._volumeCap.maxDots > 0
-        ? layerState._volumeCap.maxDots
-        : MAX_DOTS;
-    const dotCap = Math.min(MAX_DOTS, tierBudget.maxDots, volumeDotCap);
+    const dotCap = effectiveTrafficDotCap(
+      layerState._qualityTier,
+      layerState._volumeCap,
+    );
     const budgets = parts.model.allocateRoadDotBudgets(
       selected,
       altitude,

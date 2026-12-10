@@ -947,6 +947,7 @@ export function createEarthquakesLayer({
       _events = [];
       _eventsByMag = [];
       _detectResult.length = 0;
+      _detectPool.length = 0;
       _eventById = new Map();
       _marksKey = null;
       _count = 0;

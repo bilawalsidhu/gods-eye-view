@@ -1,3 +1,4 @@
+import { createAircraftOverlapThinner } from '../../data/aircraftThinning.js';
 import { VESSEL_OVERLAY_SOURCE_ID } from '../../data/vesselLabels.js';
 import {
   clearSpotlightLayerCount,
@@ -260,6 +261,8 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       components.rendering.resetRecordVisuals();
       components.rendering.disposeCollections();
       components.rendering.destroyModels();
+      vesselState._thinner.clear();
+      vesselState._thinner = createAircraftOverlapThinner();
       vesselState._thinningHashes.clear();
       if (services.placement) {
         for (const id of state.records.byId.keys())

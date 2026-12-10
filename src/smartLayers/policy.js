@@ -357,13 +357,16 @@ export function profileOf(env = globalThis) {
   if (body?.classList?.contains?.('mobile-shell')) return 'constrained';
   if (typeof env?.matchMedia === 'function') {
     try {
-      if (env.matchMedia('(pointer: coarse) and (hover: none)')?.matches)
-        return 'constrained';
+      const hasFinePointer = Boolean(
+        env.matchMedia('(any-pointer: fine)')?.matches,
+      );
       if (
-        env.matchMedia('(pointer: coarse)')?.matches &&
-        !env.matchMedia('(any-pointer: fine)')?.matches
-      )
+        !hasFinePointer &&
+        (env.matchMedia('(pointer: coarse) and (hover: none)')?.matches ||
+          env.matchMedia('(pointer: coarse)')?.matches)
+      ) {
         return 'constrained';
+      }
     } catch {
       // Browser or test stubs may disallow matchMedia access.
     }
@@ -469,6 +472,7 @@ export function planSmartLayers({
   const probe = [];
   const skipped = [];
   const kept = new Set();
+  const creditedDisplaced = new Set();
   let ownedCount = protectedAuto.size;
   let ownedHeavyCount = protectedHeavyCount;
   let projectedSpentMb = spentMb;
@@ -481,6 +485,47 @@ export function planSmartLayers({
       return isOn;
     }
     return covers(id, lookAt, { on: isOn, overrides: coverageOverrides });
+  };
+
+  const canKeepOwned = (otherId) => {
+    const otherPolicy = LAYER_POLICY[otherId];
+    if (!otherPolicy?.roles?.[band]) return false;
+    if (registered && !registered.has(otherId)) return false;
+    if (profile === 'constrained' && !otherPolicy.constrained) return false;
+    if (timeMode === 'replay' && !timeCapable(otherId)) return false;
+    if (eligible(otherId) === false) return false;
+    if (!isCovered(otherId, true)) return false;
+    return true;
+  };
+
+  // On constrained profiles, compute hydrated non-protected auto layers that
+  // will definitely be retired and reclaimed if `candidateId` is admitted
+  // (either ineligible for this band or lower-priority heavy layers bumped by
+  // `maxHeavyAuto`), so higher-priority heavy layers like AIS can plan a clean
+  // replacement instead of starving behind a lower-priority heavy layer.
+  const replaceableAutoFor = (candidateId) => {
+    if (profile !== 'constrained') return { ids: [], mb: 0 };
+    const fillsHeavyCap = ownedHeavyCount + 1 >= maxHeavyAuto;
+    const ids = [];
+    let mb = 0;
+    for (const otherId of auto) {
+      if (otherId === candidateId) continue;
+      if (
+        kept.has(otherId) ||
+        protectedAuto.has(otherId) ||
+        creditedDisplaced.has(otherId) ||
+        !hydrated.has(otherId)
+      ) {
+        continue;
+      }
+      const otherCost = costMbOf(otherId);
+      const bumpedHeavy = fillsHeavyCap && otherCost > LIGHT_FLOOR_MB;
+      if (!canKeepOwned(otherId) || bumpedHeavy) {
+        ids.push(otherId);
+        mb += otherCost;
+      }
+    }
+    return { ids, mb };
   };
 
   for (const id of priority) {
@@ -585,8 +630,15 @@ export function planSmartLayers({
       continue;
     }
     if (!warm && isHeavy && projectedSpentMb + cost > budgetMb) {
-      skipped.push({ id, reason: 'budget' });
-      continue;
+      const replaceable = replaceableAutoFor(id);
+      if (projectedSpentMb - replaceable.mb + cost > budgetMb) {
+        skipped.push({ id, reason: 'budget' });
+        continue;
+      }
+      projectedSpentMb -= replaceable.mb;
+      for (const displacedId of replaceable.ids) {
+        creditedDisplaced.add(displacedId);
+      }
     }
 
     if (policy.dwell === 'long' && !includeLongDwell && !isResuming) {

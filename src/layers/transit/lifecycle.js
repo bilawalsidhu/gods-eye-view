@@ -179,7 +179,24 @@ export function createLifecycle({ state, services, parts }) {
 
     /** Set or clear constrained-device vehicle volume cap (null = desktop default). */
     setVolumeCap(cap) {
+      const prevCap = parts.ingestion.effectiveVehicleCap();
       state._volumeCap = cap && typeof cap === 'object' ? cap : null;
+      const nextCap = parts.ingestion.effectiveVehicleCap();
+      if (nextCap === prevCap) return;
+      if (nextCap < prevCap) {
+        parts.ingestion.reconcileVolumeCap();
+      } else {
+        state._limitWarned = false;
+        if (state._enabled && state._activeFeeds.size > 0) {
+          void methods.update();
+        }
+      }
+    },
+
+    /** Confirm transit caches are released while disabled (`disable()` drops all vehicles and markers). */
+    releaseMemory() {
+      if (state._enabled) return false;
+      return true;
     },
 
     /**
