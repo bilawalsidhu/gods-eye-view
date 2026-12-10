@@ -483,7 +483,7 @@ test('opening a refused run shows why and leaves the live run on', async (t) => 
 
 test("a pass's Image that starts a run keeps Context on that run", async (t) => {
   const { runs, store, host } = withStore(t);
-  // A finished run with a pass to picture, as Satellite passes leaves one.
+  // A finished run with a pass to picture, as Imaging passes leaves one.
   const { run: imaged } = store.start({
     workflowId: RECENT_IMAGERY_WORKFLOW,
     params: {},

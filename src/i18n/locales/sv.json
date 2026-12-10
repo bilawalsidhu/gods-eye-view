@@ -551,7 +551,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / KOMPONERAD TAGNING",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · ANLÄGGNINGAR {coverage}",
   "{seconds} s": "{seconds} s",
-  "{section}: the first {shown} of {total} satellites.": "{section}: de första {shown} av {total} satelliter.",
   "{severity} and above": "{severity} och uppåt",
   "{severity} only": "Endast ”{severity}”",
   "{shown} of {total} days shown": "{shown} av {total} dagar visas",
@@ -1289,7 +1288,6 @@
   "Colour of the new area": "Färg på det nya området",
   "Colour of the next shape": "Färg på nästa form",
   "Colour: severity · icon: type of event": "Färg: allvarlighetsgrad · ikon: typ av händelse",
-  "Coming up": "Kommande",
   "Coming up · {n}": "Kommande · {n}",
   "Command": "Kommando",
   "Command suggestions": "Kommandoförslag",
@@ -2914,7 +2912,7 @@
   "Next mission": "Nästa uppdrag",
   "Next photo in this sequence (→)": "Nästa foto i sekvensen (→)",
   "Next report": "Nästa rapport",
-  "Next satellite pass": "Nästa satellitpassage",
+  "Next pass of a satellite": "Nästa passage för en satellit",
   "Next session: {pendingId} — this session stays on {modelId}": "Nästa session: {pendingId} – den här sessionen fortsätter med {modelId}",
   "Next station": "Nästa station",
   "Next station view": "Nästa stationsvy",
@@ -3597,7 +3595,6 @@
   "Recent imagery against the basemap divider": "Skiljelinje mellan senaste bilder och bakgrundskarta",
   "Recent imagery here": "Senaste bilder här",
   "Recent imagery here · perimeter {date}": "Senaste bilder här · brandområde {date}",
-  "Recent passes": "Senaste passager",
   "Recent speech": "Senast sagt",
   "Reclassify as TR-3B": "Klassa om som TR-3B",
   "Reclassify the followed aircraft as TR-3B": "Klassa om det följda flygplanet som TR-3B",
@@ -3843,7 +3840,7 @@
   "Satellite operators, owners and purposes": "Satelliters operatörer, ägare och syften",
   "Satellite orbital view": "Satellitens omloppsvy",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "Satellitbanorna beräknas från CelesTraks aktuella banelement.",
-  "Satellite passes": "Satellitpassager",
+  "Imaging passes": "Avbildningspassager",
   "Satellites": "Satelliter",
   "Satellites in orbit, watched from over Florida, Africa, Tokyo and Paris.": "Satelliter i omloppsbana, sedda över Florida, Afrika, Tokyo och Paris.",
   "Satellites spotlight": "Markerade satelliter",
@@ -5149,5 +5146,39 @@
   "{count} passes of {m} satellites in the next {hours} hours": {
     "one": "{count} passage av {m} satelliter de närmaste {hours} timmarna",
     "other": "{count} passager av {m} satelliter de närmaste {hours} timmarna"
-  }
+  },
+  "Images it": "Avbildar den",
+  "Ground track": "Markspår",
+  "{km} km away · swath reaches {reach} km": "{km} km bort · stråket når {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "{km} km bort · tittar {inner}–{outer} km ut",
+  "{km} km away · {deg}° off nadir": "{km} km bort · {deg}° från nadir",
+  "{deg}° · daylight": "{deg}° · dagsljus",
+  "{deg}° · dark": "{deg}° · mörker",
+  "Next pass that can image it · {name}": "Nästa passage som kan avbilda den · {name}",
+  "{count} passes": {
+    "one": "{count} passage",
+    "other": "{count} passager"
+  },
+  "-{n} h": "-{n} tim",
+  "Closest": "Närmast",
+  "Imaged it": "Avbildade den",
+  "Recent pass · {name}": "Senaste passage · {name}",
+  "Last {back} h and next {ahead} h": "Senaste {back} tim och närmaste {ahead} tim",
+  "Next {hours} h": {
+    "one": "Närmaste {hours} h",
+    "other": "Närmaste {hours} h"
+  },
+  "Coming up · {count} satellites": {
+    "one": "Kommande · {count} satellit",
+    "other": "Kommande · {count} satelliter"
+  },
+  "Recent · {count} satellites": {
+    "one": "Senaste · {count} satellit",
+    "other": "Senaste · {count} satelliter"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "one": "Visa {count} till · {shown} av {total}",
+    "other": "Visa {count} till · {shown} av {total}"
+  },
+  "Recent Imagery has its picture of that day": "Senaste bilder har dess bild från den dagen"
 }
