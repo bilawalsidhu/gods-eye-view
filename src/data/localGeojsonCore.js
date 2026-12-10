@@ -953,6 +953,8 @@ export function createLocalGeoJsonLayer(
    * @type {string|null}
    */
   let _cachedText = null;
+  let _activeViewer = null;
+  let _groundRetryExhausted = false;
   /**
    * The parsed bundled dataset, kept across disable/enable so a re-enable
    * rebuilds its sets without refetching. The sets themselves are NOT kept:
@@ -1030,13 +1032,21 @@ export function createLocalGeoJsonLayer(
   function scheduleGroundRetryRender(viewer, { deferred = false } = {}) {
     if (!_enabled) return;
     if (!heightsOf(viewer).supported().surface) return;
-    if (_groundRetryArms >= GROUND_SAMPLE_MAX_ARMED_RETRIES) return;
     if (deferred) {
       if (_groundRetryTimer) {
         clearTimeout(_groundRetryTimer);
         _groundRetryTimer = null;
       }
-      governorRequestRender(`local-ground-retry:${id}`);
+      const frame = findFrame(viewer);
+      if (typeof frame?.requestRender === 'function') {
+        frame.requestRender(`local-ground-retry:${id}`);
+      } else {
+        governorRequestRender(`local-ground-retry:${id}`);
+      }
+      return;
+    }
+    if (_groundRetryArms >= GROUND_SAMPLE_MAX_ARMED_RETRIES) {
+      _groundRetryExhausted = true;
       return;
     }
     if (_groundRetryTimer) return;
@@ -1050,6 +1060,7 @@ export function createLocalGeoJsonLayer(
 
   function clearGroundRetryRender() {
     _groundRetryArms = 0;
+    _groundRetryExhausted = false;
     _lastGroundSampleCapability = null;
     _groundBudgetContinuation = false;
     _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
@@ -1258,6 +1269,7 @@ export function createLocalGeoJsonLayer(
 
   const disableLayer = (viewer) => {
     _enabled = false;
+    _activeViewer = null;
     _loadSeq += 1;
     _parseController?.abort();
     _parseController = null;
@@ -1893,10 +1905,12 @@ export function createLocalGeoJsonLayer(
 
     enable: async (viewer) => {
       if (_destroyed) return;
+      _activeViewer = viewer;
       _enabled = true;
       _stemGeometryDirty = true;
       _lastVisibilityUpdate = Number.NEGATIVE_INFINITY;
       _groundRetryArms = 0; // fresh give-up budget per enable-cycle
+      _groundRetryExhausted = false;
       _lastGroundSampleCapability = null;
       _groundBudgetContinuation = false;
       _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
@@ -1908,7 +1922,7 @@ export function createLocalGeoJsonLayer(
       _overlayPublisher.show();
 
       // 1. Build the sets
-      while (_enabled && !_destroyed && !_drawn) {
+      while (_enabled && !_destroyed && !_drawn && _activeViewer === viewer) {
         if (!_loadPromise) {
           const loadSeq = ++_loadSeq;
           const loadPromise = (async () => {
@@ -1965,12 +1979,19 @@ export function createLocalGeoJsonLayer(
                 _cachedText = null;
               }
 
-              if (!_enabled || loadSeq !== _loadSeq) return;
+              if (!_enabled || loadSeq !== _loadSeq || _activeViewer !== viewer)
+                return;
               // The loader drew its pins' symbols before it finished loading.
               await pinMaker.load(markerSymbols(features), {
                 signal: loadController.signal,
               });
-              if (_destroyed || !_enabled || loadSeq !== _loadSeq) return;
+              if (
+                _destroyed ||
+                !_enabled ||
+                loadSeq !== _loadSeq ||
+                _activeViewer !== viewer
+              )
+                return;
               const built = buildDrawn(viewer, features);
               try {
                 registerContexts(built.records);
@@ -1997,6 +2018,10 @@ export function createLocalGeoJsonLayer(
                 (!_enabled && loadSeq !== _loadSeq)
               )
                 return;
+              // A parse/load failure must drop any cached raw response text so
+              // a subsequent enable() fetches fresh data instead of replaying
+              // a malformed body forever.
+              _cachedText = null;
               // The dataset ships with the build, so this is a broken install,
               // not a blip — it has to reach the chip, not just the console.
               // `buildDrawn` let go of its own sets.
@@ -2007,7 +2032,8 @@ export function createLocalGeoJsonLayer(
               console.error(`Failed to load ${id}:`, e);
             }
 
-            if (_destroyed || !_enabled || !_drawn) return;
+            if (_destroyed || !_enabled || !_drawn || _activeViewer !== viewer)
+              return;
             // 2. Install the click handler
             if (!_clickSubscription) {
               const input = inputFor(viewer);
@@ -2241,6 +2267,20 @@ export function createLocalGeoJsonLayer(
                   ? ATLAS_FLUSH_STEM
                   : atlasStemConfig;
             }
+            // Capability can arrive late (a renderer bound after this layer
+            // started). A parked camera has no moveEnd to re-open a spent
+            // budget, so the false→true edge does it.
+            const canSampleGround = heightsOf(viewer).supported().surface;
+            if (canSampleGround && _lastGroundSampleCapability === false) {
+              _groundRetryArms = 0;
+              _groundRetryExhausted = false;
+            }
+            _lastGroundSampleCapability = canSampleGround;
+            const groundSamplePaused =
+              _groundRetryExhausted &&
+              !_groundBudgetContinuation &&
+              !_stemGeometryDirty &&
+              !stemMoved;
             // What this walk changes, written once at its end.
             const moved = new Set();
             const shown = new Set();
@@ -2249,6 +2289,7 @@ export function createLocalGeoJsonLayer(
               canvasHeight: canvasOf(viewer)?.clientHeight || 1080,
               ground: groundOf(viewer),
               groundSampleBudget: groundSampleBudgetFor(viewer, frameTime),
+              groundSamplePaused,
               groundSampleDeferred: false,
               groundSampleProgress: false,
               groundSampleRoundStartMs: _groundRetryRoundStartMs,
@@ -2316,7 +2357,10 @@ export function createLocalGeoJsonLayer(
                 }
               }
               if (moved.size) writeChanges(drawn, moved, shown);
-              if (sizing.groundSampleProgress) _groundRetryArms = 0;
+              if (sizing.groundSampleProgress) {
+                _groundRetryArms = 0;
+                _groundRetryExhausted = false;
+              }
               if (sizing.groundSampleDeferred) {
                 if (!_groundBudgetContinuation) _groundRetryRoundStartMs = now;
                 _groundBudgetContinuation = true;
@@ -2345,17 +2389,6 @@ export function createLocalGeoJsonLayer(
             if (tierChanged || badgeMoved)
               for (const record of _stemRecords) moved.add(record);
 
-            // A scene that cannot sample heights can never ground a record, so it
-            // must never arm a retry (the arm would re-arm on every requested
-            // frame, forever) and must not spend ANY per-record work trying.
-            // Read once per walk, not per record.
-            const canSampleGround = heightsOf(viewer).supported().surface;
-            // Capability can arrive late (a renderer bound after this layer
-            // started). A parked camera has no moveEnd to re-open a spent
-            // budget, so the false→true edge does it.
-            if (canSampleGround && _lastGroundSampleCapability === false)
-              _groundRetryArms = 0;
-            _lastGroundSampleCapability = canSampleGround;
             let groundRetryPending = false;
 
             // --- Globe-LOD: recompute the active-stem set on camera moves. ---
@@ -2507,7 +2540,10 @@ export function createLocalGeoJsonLayer(
             writeChanges(drawn, moved, shown);
             // Tiles ARE streaming in: real progress re-opens the give-up budget
             // so the records still waiting get their own bounded run of retries.
-            if (sizing.groundSampleProgress) _groundRetryArms = 0;
+            if (sizing.groundSampleProgress) {
+              _groundRetryArms = 0;
+              _groundRetryExhausted = false;
+            }
             if (sizing.groundSampleDeferred) {
               groundRetryPending = true;
               if (!_groundBudgetContinuation) _groundRetryRoundStartMs = now;
@@ -2567,16 +2603,17 @@ export function createLocalGeoJsonLayer(
             // and its frames are free, so it re-opens the retry budget that a
             // parked camera may have spent.
             _groundRetryArms = 0;
+            _groundRetryExhausted = false;
             _groundBudgetContinuation = false;
             _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
             findFrame(viewer)?.requestRender('local-geojson');
           }) ?? null;
       }
 
-      // Honor a disable() that landed while we were awaiting the fetch/parse:
-      // disable() runs before `_drawn` exists, so its release is a no-op —
-      // release the finished build here instead of parking it hidden in the
-      // scene (the parsed features stay cached for the next enable).
+      // Honor a disable() or newer enable() that landed while we were awaiting
+      // the fetch/parse: a superseded enable() must never touch the newer
+      // enable's drawn sets or attach listeners to an old viewer.
+      if (_activeViewer !== viewer) return;
       if (!_enabled) {
         releaseDrawn();
         return;
@@ -3152,7 +3189,8 @@ function compareGroundSampleCandidates(a, b) {
 
 function sampleLocalGroundHeight(sizing, record, now) {
   const { ground } = sizing;
-  if (record.groundSampled || !ground.canSample) return false;
+  if (record.groundSampled || !ground.canSample || sizing.groundSamplePaused)
+    return false;
   if (
     Number.isFinite(sizing.groundSampleRoundStartMs) &&
     record.lastGroundSampleMs >= sizing.groundSampleRoundStartMs

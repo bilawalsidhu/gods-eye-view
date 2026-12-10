@@ -412,16 +412,16 @@ test('parked camera converges > 150 pins across consecutive frames without hitti
     sampleHeight: () => 175,
     eye: { lon: -77.45, lat: 38.95, height: 15_000 },
   });
-  renderRequests = 0;
+  env.fake.renders.length = 0;
 
   // Pump parked-camera frames at 16 ms (well below both 450 ms walk throttle and 2 s miss cooldown).
-  // Do NOT tick 2 s timers — convergence must proceed solely from deferred frame requests.
+  // Do NOT tick 2 s timers — convergence must proceed solely from deferred frame requests on the owning viewer.
   let frames = 0;
   const maxFrames = Math.ceil(pinCount / GROUND_SAMPLE_MAX_PER_FRAME) + 2;
   env.fake.preRender.raise();
   frames += 1;
-  while (renderRequests > 0 && frames < maxFrames) {
-    renderRequests = 0;
+  while (env.fake.renders.length > 0 && frames < maxFrames) {
+    env.fake.renders.length = 0;
     clock.advance(16);
     env.fake.preRender.raise();
     frames += 1;
@@ -438,13 +438,18 @@ test('parked camera converges > 150 pins across consecutive frames without hitti
     'convergence takes exactly ceil(N / GROUND_SAMPLE_MAX_PER_FRAME) consecutive frames',
   );
   assert.equal(
-    renderRequests,
+    env.fake.renders.length,
     0,
     'once all visible pins are grounded, no further render frames are requested',
   );
+  assert.equal(
+    renderRequests,
+    0,
+    'unrelated render governor viewer receives zero requests',
+  );
   // Ticking timers afterwards also produces zero late retry renders.
   t.mock.timers.tick(5_000);
-  assert.equal(renderRequests, 0);
+  assert.equal(env.fake.renders.length, 0);
 });
 
 test('when all samples fail, budget sweeps do not exhaust retry arms prematurely and still stop after GROUND_SAMPLE_MAX_ARMED_RETRIES rounds', async (t) => {
@@ -453,17 +458,8 @@ test('when all samples fail, budget sweeps do not exhaust retry arms prematurely
     makePointFeature(`miss-${i}`, -77.45 + i * 0.002, 38.95),
   );
 
-  _resetRenderGovernorForTest();
-  let renderRequests = 0;
-  const governorScene = {
-    requestRender() {
-      renderRequests += 1;
-    },
-  };
-  installRenderGovernor(framePortFor(governorScene));
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const clock = installFakeClock(t);
-  t.after(() => _resetRenderGovernorForTest());
 
   const env = await createBudgetHarness(t, {
     features,
@@ -471,20 +467,42 @@ test('when all samples fail, budget sweeps do not exhaust retry arms prematurely
     sampleHeight: () => null, // tiles never ready
     eye: { lon: -77.45, lat: 38.95, height: 15_000 },
   });
-  renderRequests = 0;
+  env.fake.renders.length = 0;
+
+  _resetRenderGovernorForTest();
+  let governorRenders = 0;
+  let sawGroundRetryReason = false;
+  installRenderGovernor(
+    framePortFor({
+      requestRender(reason) {
+        governorRenders += 1;
+        if (String(reason).startsWith('local-ground-retry:')) {
+          sawGroundRetryReason = true;
+        }
+      },
+    }),
+  );
+  t.after(() => _resetRenderGovernorForTest());
 
   let rounds = 0;
   for (let round = 0; round < GROUND_SAMPLE_MAX_ARMED_RETRIES + 5; round++) {
     // Run the sweep for this round.
     env.fake.preRender.raise();
     let sweepFrames = 1;
-    while (renderRequests > 0 && sweepFrames < 10) {
-      renderRequests = 0;
+    while (env.fake.renders.length > 0 && sweepFrames < 10) {
+      if (
+        env.fake.renders.some((r) =>
+          String(r).startsWith('local-ground-retry:'),
+        )
+      ) {
+        sawGroundRetryReason = true;
+      }
+      env.fake.renders.length = 0;
       clock.advance(16);
       env.fake.preRender.raise();
       sweepFrames += 1;
     }
-    if (round < GROUND_SAMPLE_MAX_ARMED_RETRIES) {
+    if (round <= GROUND_SAMPLE_MAX_ARMED_RETRIES) {
       assert.equal(
         sweepFrames,
         3,
@@ -492,12 +510,13 @@ test('when all samples fail, budget sweeps do not exhaust retry arms prematurely
       );
     }
     // Wait for the 2 s miss-retry timer to fire.
-    renderRequests = 0;
+    env.fake.renders.length = 0;
+    governorRenders = 0;
     clock.advance(2_100);
     t.mock.timers.tick(2_100);
-    if (renderRequests > 0) {
+    if (governorRenders > 0) {
       rounds += 1;
-      renderRequests = 0;
+      governorRenders = 0;
     } else {
       break;
     }
@@ -508,11 +527,7 @@ test('when all samples fail, budget sweeps do not exhaust retry arms prematurely
     GROUND_SAMPLE_MAX_ARMED_RETRIES,
     'failed sweeps must arm exactly GROUND_SAMPLE_MAX_ARMED_RETRIES 2 s retry rounds before going idle',
   );
-  assert.ok(
-    getRenderGovernorDiagnostics().recentRequests.some((entry) =>
-      entry.reason.startsWith('local-ground-retry:'),
-    ),
-  );
+  assert.ok(sawGroundRetryReason);
 });
 
 test('parseGeojsonLinesAsync matches parseGeojsonLines exactly across edge cases', async () => {
@@ -737,4 +752,327 @@ test('parseGeojsonLinesAsync and localGeojsonCore abort cleanly on cancellation/
   assert.equal(layer.getStats().count, 5_000);
   assert.equal(layer.getStats().error, null);
   assert.ok(fake.liveSets().length > 0);
+});
+
+function ensureWindowStub() {
+  const prev = globalThis.window;
+  if (prev !== undefined) return () => {};
+  globalThis.window = {
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+  };
+  return () => {
+    delete globalThis.window;
+  };
+}
+
+test('exhausted parked layer stops consuming shared budget so sibling ready layer converges cleanly', async (t) => {
+  const restoreWindow = ensureWindowStub();
+  const viewer = {};
+  const featuresA = Array.from({ length: 10 }, (_, i) =>
+    makePointFeature(`miss-${i}`, -77.45 + i * 0.0005, 38.95),
+  );
+  const featuresB = Array.from({ length: 20 }, (_, i) =>
+    makePointFeature(`ready-${i}`, -77.45 + i * 0.0005, 38.955),
+  );
+
+  let readbacksA = 0;
+  let readbacksB = 0;
+  const clock = installFakeClock(t, 10_000);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  const fake = bindFakeGroundRenderer(viewer, {
+    sampleHeight: true,
+    eye: { lon: -77.45, lat: 38.95, height: 15_000 },
+    surface: (point) => {
+      clock.advance(5);
+      if (Math.abs(point.lat - 38.955) < 0.002) {
+        readbacksB += 1;
+        return 42;
+      }
+      readbacksA += 1;
+      return null;
+    },
+  });
+  const common = {
+    overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+    projectToWindow: () => ({ x: 400, y: 300 }),
+    inputFor: () => ({
+      onClick: () => () => {},
+      suspendCamera: () => () => {},
+    }),
+  };
+  const layerA = createLocalGeoJsonLayer({
+    ...common,
+    id: 'test-exhaust-a',
+    name: 'Exhaust A',
+    color: '#ff0000',
+    loadFeatures: async () => featuresA,
+  });
+  const layerB = createLocalGeoJsonLayer({
+    ...common,
+    id: 'test-exhaust-b',
+    name: 'Ready B',
+    color: '#00ff00',
+    loadFeatures: async () => featuresB,
+  });
+  t.after(() => {
+    layerA.destroy(viewer);
+    layerB.destroy(viewer);
+    fake.unbind();
+    restoreWindow();
+  });
+
+  await layerA.enable(viewer);
+  await layerB.enable(viewer);
+
+  let frameNo = 1;
+  for (let f = 0; f < 500; f++) {
+    fake.renders.length = 0;
+    clock.advance(500);
+    t.mock.timers.tick(500);
+    fake.preRender.raise({ frameNumber: frameNo++ });
+  }
+  assert.ok(
+    readbacksB >= 20,
+    `sibling ready layer must ground all 20 pins instead of starving (readbacksA=${readbacksA}, readbacksB=${readbacksB})`,
+  );
+  fake.renders.length = 0;
+  clock.advance(5_000);
+  t.mock.timers.tick(5_000);
+  assert.equal(
+    fake.renders.length,
+    0,
+    'parked viewer must settle idle with zero infinite retries',
+  );
+});
+
+test('final retry round finishes deferred pins and routes continuation to owning viewer frame port', async (t) => {
+  const restoreWindow = ensureWindowStub();
+  const viewerA = {};
+  const viewerB = {};
+  const clock = installFakeClock(t, 10_000);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  _resetRenderGovernorForTest();
+  let govRequests = 0;
+  installRenderGovernor(
+    framePortFor({
+      requestRender() {
+        govRequests += 1;
+      },
+    }),
+  );
+  t.after(() => _resetRenderGovernorForTest());
+
+  const features = Array.from({ length: 30 }, (_, i) =>
+    makePointFeature(`pin-${i}`, -77.45 + i * 0.0002, 38.95),
+  );
+  let allowLast25 = false;
+  let grounded = 0;
+  const fakeA = bindFakeGroundRenderer(viewerA, {
+    sampleHeight: true,
+    eye: { lon: -77.45, lat: 38.95, height: 15_000 },
+    surface: (point) => {
+      const idx = Math.round((point.lon + 77.45) / 0.0002);
+      if (allowLast25 && idx >= 5) {
+        grounded += 1;
+        return 33;
+      }
+      return null;
+    },
+  });
+  const fakeB = bindFakeGroundRenderer(viewerB, {
+    sampleHeight: true,
+    eye: { lon: -77.45, lat: 38.95, height: 15_000 },
+    surface: () => null,
+  });
+
+  const layer = createLocalGeoJsonLayer({
+    id: 'test-final-round',
+    name: 'Final Round',
+    color: '#00ffaa',
+    overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+    projectToWindow: () => ({ x: 400, y: 300 }),
+    inputFor: () => ({
+      onClick: () => () => {},
+      suspendCamera: () => () => {},
+    }),
+    loadFeatures: async () => features,
+  });
+  t.after(() => {
+    layer.destroy(viewerA);
+    fakeA.unbind();
+    fakeB.unbind();
+    restoreWindow();
+  });
+
+  await layer.enable(viewerA);
+  let frameNo = 1;
+  for (let round = 0; round < GROUND_SAMPLE_MAX_ARMED_RETRIES; round++) {
+    for (let f = 0; f < 6; f++) {
+      clock.advance(16);
+      fakeA.preRender.raise({ frameNumber: frameNo++ });
+    }
+    clock.advance(2_100);
+    t.mock.timers.tick(2_100);
+  }
+  allowLast25 = true;
+  fakeA.renders.length = 0;
+  fakeB.renders.length = 0;
+  govRequests = 0;
+  for (let f = 0; f < 10; f++) {
+    clock.advance(16);
+    fakeA.preRender.raise({ frameNumber: frameNo++ });
+  }
+  assert.equal(
+    grounded,
+    25,
+    'final retry round must visit and ground all 25 ready pins',
+  );
+  assert.ok(
+    fakeA.renders.length > 0,
+    'deferred continuation must wake owning viewer A',
+  );
+  assert.equal(
+    fakeB.renders.length,
+    0,
+    'unrelated viewer B must receive zero render requests',
+  );
+  assert.equal(
+    govRequests,
+    0,
+    'unrelated governor viewer must receive zero render requests',
+  );
+});
+
+test('superseded enable(A) after disable(A) + enable(B) never installs draw sets on old viewer A', async (t) => {
+  const restoreWindow = ensureWindowStub();
+  const viewerA = {};
+  const viewerB = {};
+  const fakeA = bindFakeGroundRenderer(viewerA, {
+    sampleHeight: true,
+    eye: { lon: -77.45, lat: 38.95, height: 15_000 },
+  });
+  const fakeB = bindFakeGroundRenderer(viewerB, {
+    sampleHeight: true,
+    eye: { lon: -77.45, lat: 38.95, height: 15_000 },
+  });
+  const payload = Array.from({ length: 220 }, (_, i) =>
+    JSON.stringify(makePointFeature(`sw-${i}`, -77.45 + i * 0.0001, 38.95)),
+  ).join('\n');
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => payload,
+  });
+  const layer = createLocalGeoJsonLayer({
+    id: 'test-superseded-enable',
+    name: 'Superseded',
+    color: '#ffaa00',
+    url: '/superseded.geojsonl',
+    overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+    projectToWindow: () => ({ x: 400, y: 300 }),
+    inputFor: () => ({
+      onClick: () => () => {},
+      suspendCamera: () => () => {},
+    }),
+  });
+  t.after(() => {
+    layer.destroy(viewerB);
+    fakeA.unbind();
+    fakeB.unbind();
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  });
+
+  let switched = false;
+  let enableBPromise = null;
+  const savedTimeout = globalThis.setTimeout;
+  const clock = installFakeClock(t, 10_000);
+  const origPerfNow = performance.now;
+  performance.now = () => {
+    clock.advance(5);
+    return origPerfNow();
+  };
+  globalThis.setTimeout = (fn, delay, ...args) => {
+    const id = savedTimeout(fn, delay, ...args);
+    if (!switched) {
+      switched = true;
+      queueMicrotask(() => {
+        layer.disable(viewerA);
+        enableBPromise = layer.enable(viewerB);
+      });
+    }
+    return id;
+  };
+  try {
+    await layer.enable(viewerA);
+    if (enableBPromise) await enableBPromise;
+  } finally {
+    globalThis.setTimeout = savedTimeout;
+    performance.now = origPerfNow;
+  }
+
+  assert.equal(switched, true, 'precondition: switched viewers mid-parse');
+  assert.equal(layer.getStats().count, 220);
+  assert.equal(
+    fakeA.liveSets().length,
+    0,
+    'old viewer A must own zero draw sets',
+  );
+  assert.ok(fakeB.liveSets().length > 0, 'new viewer B must own the draw sets');
+});
+
+test('malformed HTTP 200 body clears raw text cache so subsequent re-enable recovers cleanly', async (t) => {
+  const restoreWindow = ensureWindowStub();
+  const viewer = {};
+  const fake = bindFakeGroundRenderer(viewer, {
+    sampleHeight: true,
+    eye: { lon: -77.45, lat: 38.95, height: 15_000 },
+  });
+  const validPayload = JSON.stringify(makePointFeature('ok-1', -77.45, 38.95));
+
+  let fetches = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    const body = fetches === 1 ? '{"type":"Feature","truncated' : validPayload;
+    return { ok: true, status: 200, text: async () => body };
+  };
+  const layer = createLocalGeoJsonLayer({
+    id: 'test-malformed-recovery',
+    name: 'Malformed Recovery',
+    color: '#00aaff',
+    url: '/malformed.geojsonl',
+    overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+    projectToWindow: () => ({ x: 400, y: 300 }),
+    inputFor: () => ({
+      onClick: () => () => {},
+      suspendCamera: () => () => {},
+    }),
+  });
+  t.after(() => {
+    layer.destroy(viewer);
+    fake.unbind();
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  });
+
+  await layer.enable(viewer);
+  assert.equal(fetches, 1);
+  assert.ok(layer.getStats().error, 'first malformed load reports error');
+  assert.equal(layer.getStats().count, 0);
+
+  layer.disable(viewer);
+  await layer.enable(viewer);
+  assert.equal(
+    fetches,
+    2,
+    're-enable after parse error must re-fetch instead of replaying cached bad body',
+  );
+  assert.equal(layer.getStats().error, null);
+  assert.equal(layer.getStats().count, 1);
 });
