@@ -338,7 +338,8 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Polygon"
   ],
   "es": [
     "1 min/s",
@@ -694,6 +695,7 @@
     "Orthophoto",
     "PACK",
     "PAUSE",
+    "Point {n}",
     "POSITION {age}",
     "PROJ OFF",
     "PROJECTION OFF",
@@ -855,7 +857,8 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Point"
   ],
   "it": [
     "1 min/s",
@@ -871,6 +874,7 @@
     "AIS: {name}",
     "ALT {altitude} FT · GS {speed} KT · TRK {track}",
     "ANIME",
+    "Area {n}",
     "ASIA",
     "AUTO",
     "AUTO HOP OFF",
@@ -1721,7 +1725,8 @@
     "{value} km²",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Polygon"
   ],
   "uk": [
     "1900–1945",

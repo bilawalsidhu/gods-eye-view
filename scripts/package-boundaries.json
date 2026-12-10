@@ -449,7 +449,7 @@
       "src/ui/views/panels/DisplayPanel.vue",
       "src/ui/views/panels/DockedView.vue",
       "src/ui/views/panels/DrawControls.vue",
-      "src/ui/views/panels/DrawMarkList.vue",
+      "src/ui/drawMarkNaming.js",
       "src/ui/views/panels/DrawSwatches.vue",
       "src/ui/views/panels/DrawnShapeWorkflows.vue",
       "src/ui/views/panels/EntityCard.vue",
@@ -539,7 +539,11 @@
       "src/workflows/registry.js",
       "src/workflows/runText.js",
       "src/workflows/place.js",
-      "src/ui/imageryHost.js"
+      "src/ui/imageryHost.js",
+      "src/ui/views/panels/DrawnShapeControls.vue",
+      "src/ui/views/panels/DrawnObjects.vue",
+      "src/ui/drawnObjects.js",
+      "src/ui/views/panels/DrawSettings.vue"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },

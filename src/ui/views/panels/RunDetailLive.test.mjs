@@ -1,6 +1,6 @@
 // src/ui/views/panels/RunDetailLive.test.mjs — a live workflow's run in
 // Context ▸ Runs: its own results panel in place of the evidence list, a
-// Live tag while it holds the map, and Edit and Remove.
+// Live tag while it holds the map, and the buttons every run has.
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -95,7 +95,7 @@ async function mount(t) {
 
 const $ = (selector) => document.querySelector(selector);
 
-test('a live run shows its panel, Live, Edit and Remove', async (t) => {
+test('a live run shows its panel, Live, and the same buttons as any run', async (t) => {
   const { run } = await mount(t);
   const panel = $(`[data-stub-panel="${run.runId}"]`);
   assert.equal(Boolean(panel), true, 'the workflow’s own panel shows');
@@ -103,8 +103,9 @@ test('a live run shows its panel, Live, Edit and Remove', async (t) => {
   assert.equal(Boolean($('.run-detail [data-run-live]')), true);
   assert.equal(Boolean($('[data-run-action="edit"]')), true);
   assert.equal(Boolean($('[data-run-action="clear"]')), true);
-  for (const action of ['again', 'setup', 'overlays'])
-    assert.equal(Boolean($(`[data-run-action="${action}"]`)), false, action);
+  for (const action of ['again', 'overlays'])
+    assert.equal(Boolean($(`[data-run-action="${action}"]`)), true, action);
+  assert.equal(Boolean($('[data-run-action="setup"]')), false);
 });
 
 test('Edit opens Setup on the run’s own place', async (t) => {
@@ -148,4 +149,16 @@ test('startOn runs at once on a listed place with Setup’s last settings', asyn
   assert.deepEqual(request.scope, VIEW.scope);
   assert.deepEqual(request.params, { detail: 'auto', pick: 1 });
   assert.equal(store.selectedRunId, run.runId, 'Context shows the run');
+});
+
+test("a run's head reads like Inspect: All runs and Live on one label line, then the title with Rename as an icon", async (t) => {
+  await mount(t);
+  const line = $('.run-detail__label-line');
+  assert.equal(Boolean(line?.querySelector('[data-run-action="back"]')), true);
+  assert.equal(Boolean(line?.querySelector('[data-run-live]')), true);
+  assert.equal(Boolean($('.run-detail__status [data-run-live]')), false);
+  const rename = $('.run-detail__head-row [data-run-action="rename"]');
+  assert.equal(rename.getAttribute('aria-label'), 'Rename this run');
+  assert.equal(Boolean(rename.querySelector('.ui-icon')), true);
+  assert.equal(rename.textContent.includes('Rename'), false, 'an icon, not a word');
 });

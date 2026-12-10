@@ -708,6 +708,17 @@ test('replaces forgets the old run without stop', async () => {
   assert.equal(stops.length, 0);
 });
 
+test('a run updated in place keeps the name the person gave it', async () => {
+  const { runs, starts, begin } = liveSetup();
+  const first = begin(AREA);
+  await tick();
+  starts[0].resolve({});
+  await runs.done(first.runId);
+  runs.rename(first.runId, 'Harbour watch');
+  const second = begin(VIEW, { replaces: first.runId });
+  assert.equal(runs.get(second.runId).name, 'Harbour watch');
+});
+
 test('busy applies only while a live start is pending', async () => {
   const { runs, starts, begin } = liveSetup();
   const first = begin(AREA);
@@ -720,4 +731,51 @@ test('busy applies only while a live start is pending', async () => {
   await runs.done(first.runId);
   const second = begin(VIEW);
   assert.equal(second.status, 'queued');
+});
+
+// ---- names ----------------------------------------------------------------
+
+test('a run keeps its place name; rename gives it the person’s own, empty text the default again', async () => {
+  const { runs, begin } = liveSetup();
+  const run = begin({ ...AREA, markId: 'mark-3' });
+  assert.equal(run.name, null);
+  assert.equal(run.placeName, 'Area 3');
+  assert.equal(
+    runs.rename(run.runId, '  Rotterdam port  ').name,
+    'Rotterdam port',
+  );
+  assert.equal(runs.get(run.runId).name, 'Rotterdam port');
+  assert.equal(runs.rename(run.runId, '   ').name, null);
+  assert.equal(runs.rename('nope', 'x'), null);
+});
+
+test('a drawn shape renamed renames the place of every run on it', async () => {
+  const { runs, begin, starts } = liveSetup();
+  const first = begin({ ...AREA, markId: 'mark-3' });
+  await tick();
+  starts[0].resolve({});
+  await runs.done(first.runId);
+  const other = begin(VIEW);
+  assert.equal(runs.renamePlace('mark-3', 'Harbour'), 1);
+  assert.equal(runs.get(first.runId).placeName, 'Harbour');
+  assert.equal(runs.get(other.runId).placeName, 'This view');
+  // Unchanged: nothing published, nothing counted.
+  let published = 0;
+  runs.subscribe(() => (published += 1));
+  assert.equal(runs.renamePlace('mark-3', 'Harbour'), 0);
+  assert.equal(published, 0);
+});
+
+test('stopLive takes a live run off the map and keeps it listed', async () => {
+  const { runs, starts, stops, begin } = liveSetup();
+  const run = begin();
+  await tick();
+  starts[0].resolve({});
+  await runs.done(run.runId);
+  assert.equal(runs.stopLive(run.runId), true);
+  assert.equal(stops.length, 1);
+  assert.equal(runs.get(run.runId).liveOn, false);
+  assert.equal(runs.liveRun('recent_imagery'), null);
+  assert.equal(runs.stopLive(run.runId), false);
+  assert.equal(runs.list().length, 1);
 });

@@ -174,6 +174,39 @@ export function cloudText(candidate) {
     : t('{min}–{max}% cloud', { min, max });
 }
 
+/**
+ * The cloud figure a card's bar draws, 0–100: the one its text names, the
+ * higher end of a range; null when the day has no imagery or no figure.
+ * Exported for tests.
+ * @param {object} candidate
+ * @returns {number | null}
+ */
+export function cloudPercent(candidate) {
+  if (candidate.thumbnail?.status === 'empty') return null;
+  const here = siteCloudPct(candidate);
+  const value = here ?? candidate.cloud?.max ?? null;
+  return Number.isFinite(value)
+    ? Math.min(100, Math.max(0, Math.round(value)))
+    : null;
+}
+
+/**
+ * A card's short cloud figure beside its bar: the measured figure, else the
+ * tile or scene range as a range; "?" when unknown; null with no imagery.
+ * The card's title carries the whole line (cloudText). Exported for tests.
+ * @param {object} candidate
+ * @returns {string | null}
+ */
+export function cloudFigure(candidate) {
+  if (candidate.thumbnail?.status === 'empty') return null;
+  const here = siteCloudPct(candidate);
+  if (here !== null) return `${Math.round(here)}%`;
+  if (!candidate.cloud) return '?';
+  const min = Math.round(candidate.cloud.min);
+  const max = Math.round(candidate.cloud.max);
+  return min === max ? `${min}%` : `${min}–${max}%`;
+}
+
 /** The tab's count: the days found in the box, none before a search ends. */
 function dayCount(snapshot) {
   return snapshot.box && !snapshot.searching
@@ -460,6 +493,8 @@ export function createRecentImageryPanel({
       date: day,
       sensor: sensorLine(candidate),
       cloud: cloudText(candidate),
+      cloudPct: cloudPercent(candidate),
+      cloudFigure: cloudFigure(candidate),
       chips,
       ariaLabel: [
         day,
@@ -490,6 +525,8 @@ export function createRecentImageryPanel({
       cards: candidates.map((candidate, index) =>
         cardView(candidate, index, preferred),
       ),
+      // Calendar days: two products on one day are one day.
+      days: new Set(candidates.map((candidate) => candidate.day)).size,
       state: candidates.length
         ? 'ready'
         : snapshot.searching
@@ -761,6 +798,8 @@ export function createRecentImageryPanel({
       : snapshot.preview.key;
     return {
       hidden: !snapshot.enabled,
+      // In a run (Context ▸ Runs) the readout labels its sections itself.
+      inRun: !placeControls,
       mode: snapshot.mode,
       days: dayCount(snapshot),
       dayPick: dayPickNumber,

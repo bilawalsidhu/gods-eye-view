@@ -440,6 +440,9 @@ export function createRuns({
         throw new RunError('busy', `${def.title} is already running`, {
           runId: busy.get(workflowId),
         });
+      // An update keeps the name the person gave the run it replaces.
+      const keptName =
+        replaces !== null ? (records.get(replaces)?.name ?? null) : null;
       if (replaces !== null && records.has(replaces)) forget(replaces);
       // Run again, or Run pressed twice: the earlier run and its marks go.
       forgetRepeats(workflowId, resolvedInput);
@@ -450,6 +453,11 @@ export function createRuns({
           runId,
           workflowId,
           title: def.title,
+          // The person's own name for the run, or null for the default
+          // (runText.js runName: its place and workflow).
+          name: keptName,
+          // Its place's name, which follows a drawn shape's renames.
+          placeName: typeof scope.name === 'string' ? scope.name : null,
           origin,
           requestId,
           resolvedInput,
@@ -537,6 +545,47 @@ export function createRuns({
       const next = state == null ? null : frozenCopy(state);
       if (stableJson(next) === stableJson(record.viewState)) return;
       update(runId, { viewState: next });
+    },
+    /**
+     * Give a run the person's own name; empty text gives it back its
+     * default. The run's record, or null for an unknown run.
+     */
+    rename(runId, name) {
+      if (!records.has(runId)) return null;
+      const next = typeof name === 'string' && name.trim() ? name.trim() : null;
+      return records.get(runId).name === next
+        ? records.get(runId)
+        : update(runId, { name: next });
+    },
+    /**
+     * Drawn shape `markId` is now called `name`: every run on it takes the
+     * new place name. Returns how many changed.
+     */
+    renamePlace(markId, name) {
+      if (typeof name !== 'string' || !name) return 0;
+      const changed = [];
+      for (const [runId, record] of records)
+        if (
+          record.resolvedInput.scope?.markId === markId &&
+          record.placeName !== name
+        ) {
+          records.set(runId, Object.freeze({ ...record, placeName: name }));
+          changed.push(runId);
+        }
+      if (changed.length) publish();
+      return changed.length;
+    },
+    /**
+     * Take a live run off the map (Hide on map): `stop` is called and the
+     * run stays listed, to be opened again. Returns whether it held the map.
+     */
+    stopLive(runId) {
+      const record = records.get(runId);
+      if (!record?.live || holders.get(record.workflowId) !== runId)
+        return false;
+      cancel(runId);
+      letGo(runId);
+      return true;
     },
     /** The run's final record once it ends; null for an unknown run. */
     done(runId) {

@@ -97,6 +97,7 @@ const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 
 export const liveCamerasWorkflow = defineWorkflow({
   workflowId: 'live_cameras',
+  frame: 'district',
   tool: 'find_cctv_cameras',
   title: msg('Live cameras here'),
   summary: msg('Public live cameras in the area, or around a point.'),
@@ -154,6 +155,7 @@ export const liveCamerasWorkflow = defineWorkflow({
         text: msg(
           'The camera catalog has no cameras here. It covers selected regions only.',
         ),
+        tone: 'warning',
       });
     if (data.truncated)
       fallbacks.push({
@@ -206,6 +208,7 @@ const SATELLITE_CATEGORIES = [
 
 export const satellitePassWorkflow = defineWorkflow({
   workflowId: 'satellite_pass',
+  frame: 'orbit',
   tool: 'next_satellite_pass',
   title: msg('Next satellite pass'),
   summary: msg(
@@ -299,6 +302,7 @@ export const satellitePassWorkflow = defineWorkflow({
     if (data.stale)
       fallbacks.push({
         text: msg('Orbits come from an older copy of the satellite catalog.'),
+        tone: 'warning',
       });
     const evidence = [];
     if (data.satellite)
@@ -325,6 +329,7 @@ export const satellitePassWorkflow = defineWorkflow({
           deg: finite(params.minElevationDeg, 10),
           hours: finite(params.hours, 24),
         },
+        tone: 'warning',
       });
     else
       evidence.push(
@@ -490,6 +495,7 @@ function passEvidence(row, section) {
 
 export const satellitePassesWorkflow = defineWorkflow({
   workflowId: 'satellite_passes',
+  frame: 'orbit',
   tool: 'satellite_passes',
   title: msg('Satellite passes'),
   summary: msg(
@@ -581,6 +587,7 @@ export const satellitePassesWorkflow = defineWorkflow({
     if (data.stale)
       fallbacks.push({
         text: msg('Orbits come from an older copy of the satellite catalog.'),
+        tone: 'warning',
       });
     for (const [side, label] of [
       [upcoming, msg('Coming up')],

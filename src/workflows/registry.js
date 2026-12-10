@@ -37,8 +37,17 @@ export const CONTROL_KINDS = Object.freeze([
   'segmented',
   'slider',
 ]);
-/** How opening a run frames the camera: its place, its item, or not at all. */
-export const WORKFLOW_FRAMES = Object.freeze(['place', 'item', 'none']);
+/**
+ * How opening a run from the list frames the camera: its place, the district
+ * around its point, the orbit above it, its item, or not at all.
+ */
+export const WORKFLOW_FRAMES = Object.freeze([
+  'place',
+  'district',
+  'orbit',
+  'item',
+  'none',
+]);
 /** The TOOLS sections that list a workflow's row outside Workflows. */
 export const WORKFLOW_SECTIONS = Object.freeze(['imagery']);
 /** The control kinds that pick among their `options`. */

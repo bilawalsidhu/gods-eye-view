@@ -128,7 +128,7 @@ test('Workflows is a section of rows; a row shows its Setup in Context and stays
   assert.equal(store.shown, true, 'Context comes forward on Runs');
   assert.deepEqual(
     [...document.querySelectorAll('.workflow-scope__select option')].map((o) => o.textContent),
-    ['Selected: Congress at 6th', 'This view'],
+    ['Selected: Congress at 6th', 'This view', '+ New area…'],
   );
   const runButton = $('.run-setup__foot [data-workflow-action="run"]');
   assert.equal(runButton.getAttribute('type'), 'submit');
@@ -138,7 +138,7 @@ test('Workflows is a section of rows; a row shows its Setup in Context and stays
   await choose('satellite_pass');
   assert.equal($('.run-setup'), null, 'the pressed row closes it');
   await choose('live_cameras');
-  $('.run-setup__close').click();
+  $('[data-setup-action="close"]').click();
   await nextTick();
   assert.equal($('.run-setup'), null);
   assert.equal(row('live_cameras').getAttribute('aria-pressed'), 'false');
@@ -245,6 +245,7 @@ test('with nowhere to run, Setup says how to get a place and Run is off', async 
   assert.equal($('[data-param="scope"]'), null);
   assert.match($('.run-setup__hint').textContent, /draw a shape/);
   assert.equal($('.run-setup__foot [data-workflow-action="run"]').disabled, true);
+  assert.equal(Boolean($('[data-new-area-shape="rect"]')), true, 'New area’s shapes show at once');
 });
 
 test('the places follow the store: mounted before workflows connect, the list fills when they do and changes without reopening', async (t) => {
@@ -260,11 +261,11 @@ test('the places follow the store: mounted before workflows connect, the list fi
   await nextTick();
   await choose('live_cameras');
   const labels = () => [...document.querySelectorAll('.workflow-scope__select option')].map((o) => o.textContent);
-  assert.deepEqual(labels(), ['This view']);
+  assert.deepEqual(labels(), ['This view', '+ New area…']);
   now = [SELECTED, VIEW];
   store.publishScopes(now);
   await nextTick();
-  assert.deepEqual(labels(), ['Selected: Congress at 6th', 'This view']);
+  assert.deepEqual(labels(), ['Selected: Congress at 6th', 'This view', '+ New area…']);
   assert.equal($('.workflow-scope__select').value, 'view', 'the place already chosen stays chosen');
   await run('live_cameras');
   assert.equal(runs.list()[0].resolvedInput.scope.kind, 'scene');
@@ -431,6 +432,7 @@ test('Setup opened on a place the app does not list shows it first, runs on it, 
     'Shared area',
     'Selected: Congress at 6th',
     'This view',
+    '+ New area…',
   ]);
   assert.equal($('.workflow-scope__select').value, 'given');
   await run('live_cameras');

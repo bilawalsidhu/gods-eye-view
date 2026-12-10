@@ -1,0 +1,232 @@
+// src/ui/views/panels/RunSetup.test.mjs — Setup as redesigned: an Edit's
+// Setup says so, updates the same run, and its Back and Cancel return to
+// the results unchanged; Runs on offers "+ New area…", which draws one
+// shape and comes back with it picked; Close is a word, not a lone ×.
+import '../../../testSupport/registerDom.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp, h, nextTick } from 'vue';
+import { createPinia } from 'pinia';
+import { composeCatalog, defineTool } from '../../../tools/catalog.js';
+import { createWorkflowRegistry } from '../../../workflows/registry.js';
+import { createRuns } from '../../../workflows/runs.js';
+import { useDisplayStore } from '../../stores/display.js';
+import { useRunsStore } from '../../stores/runs.js';
+import RunsPanel from './RunsPanel.vue';
+
+const VIEW = {
+  key: 'view',
+  label: 'This view',
+  scope: { kind: 'scene', bounds: { west: 4, south: 51, east: 5, north: 52 }, name: 'This view' },
+};
+const drawnOption = (markId, name) => ({
+  key: 'drawn',
+  label: `Drawn: ${name}`,
+  markId,
+  scope: {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 51.9, lon: 4.0 },
+      { lat: 51.9, lon: 4.3 },
+      { lat: 52.0, lon: 4.3 },
+    ],
+    name,
+    markId,
+    drawn: true,
+  },
+});
+
+const found = defineTool({
+  name: 'find_ships',
+  title: 'Ships',
+  description: 'Finds ships.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+  run: async () => ({ summary: 'Found 2', data: {} }),
+});
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function mount(t) {
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'dark_ships',
+    tool: 'find_ships',
+    title: 'Dark ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
+    controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }],
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  const display = useDisplayStore(pinia);
+  let places = [VIEW];
+  store.connect({ runs, registry, scopes: () => places });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  return {
+    store,
+    runs,
+    display,
+    setPlaces: (next) => {
+      places = next;
+    },
+  };
+}
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const text = (el) => el?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+const submit = () => $('.run-setup__form').dispatchEvent(new Event('submit', { cancelable: true }));
+
+test('Setup closes with a word, and no line or × sits in its way', async (t) => {
+  const { store } = mount(t);
+  store.openSetup('dark_ships');
+  await nextTick();
+  assert.equal(Boolean($('.run-setup .ui-close-button, .run-setup__close')), false);
+  const close = $('[data-setup-action="close"]');
+  assert.equal(text(close), 'Close');
+  assert.equal(text($('.run-setup__run-label')), 'Run');
+  close.click();
+  await nextTick();
+  assert.equal(store.setupWorkflowId, null);
+});
+
+test('Edit says what it edits, Update this run changes the same run, and Back and Cancel leave it as it was', async (t) => {
+  const { store, runs } = mount(t);
+  const run = store.start({ workflowId: 'dark_ships', params: { hours: 24 }, scope: VIEW.scope }).run;
+  await runs.done(run.runId);
+  await nextTick();
+  $('[data-run-action="edit"]').click();
+  await nextTick();
+  assert.match(text($('[data-setup-action="back"]')), /Back to the results/);
+  assert.match(text($('.run-setup__head')), /Edit · This view · Dark ships/);
+  assert.equal(text($('.run-setup__run-label')), 'Update this run');
+  $('[data-setup-action="cancel"]').click();
+  await nextTick();
+  assert.equal(store.setupWorkflowId, null);
+  assert.equal(store.selectedRunId, run.runId);
+  assert.equal(store.runs.length, 1);
+
+  $('[data-run-action="edit"]').click();
+  await nextTick();
+  $('[data-setup-action="back"]').click();
+  await nextTick();
+  assert.equal(store.selectedRunId, run.runId);
+
+  $('[data-run-action="edit"]').click();
+  await nextTick();
+  submit();
+  await nextTick();
+  assert.equal(store.runs.length, 1, 'the same run, updated');
+  assert.notEqual(store.runs[0].runId, run.runId);
+});
+
+test('Runs on offers New area with the shapes that fit; it draws one and comes back with it picked, marked just drawn', async (t) => {
+  const { store, display, setPlaces } = mount(t);
+  let finish;
+  const asked = [];
+  display.connect({
+    drawOnce: (options) => {
+      asked.push(options);
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  assert.deepEqual(
+    [...select.options].map((option) => option.textContent),
+    ['This view', '+ New area…'],
+  );
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.equal(store.setupScopeKey, 'view', 'New area is not a place');
+  // Draw's pictograms in one row, each named for screen readers and tips.
+  assert.deepEqual(
+    $$('[data-new-area-shape]').map((el) => [el.dataset.newAreaShape, el.getAttribute('aria-label'), text(el)]),
+    [
+      ['area', 'Area', 'pentagon'],
+      ['rect', 'Rectangle', 'crop_square'],
+      ['free', 'Freehand', 'gesture'],
+    ],
+  );
+  $('[data-new-area-shape="rect"]').click();
+  await nextTick();
+  assert.deepEqual(asked, [{ shape: 'rect', openCard: false }]);
+  const banner = $('[data-setup-drawing]');
+  assert.match(text(banner), /Draw the new area for Dark ships/);
+  assert.equal(Boolean($('[data-setup-action="cancel-drawing"]')), true);
+  assert.equal(Boolean($('.run-setup__form')), false, 'the form waits for the shape');
+
+  setPlaces([drawnOption('m4', 'Area 4'), VIEW]);
+  finish('m4');
+  await tick();
+  await nextTick();
+  assert.equal(Boolean($('[data-setup-drawing]')), false);
+  assert.equal($('.workflow-scope__select').value, 'drawn');
+  assert.match(text($('.workflow-scope__select option[value="drawn"]')), /Area 4 · just drawn/);
+  assert.equal(Boolean($('[data-new-area-shape]')), false, 'the shapes fold away');
+});
+
+test('New area’s colour: a circle at the end of the shapes opens Draw’s colours in a line; one picked closes it', async (t) => {
+  const { store, display } = mount(t);
+  display.publishDraw({ active: false, color: 'primary' });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  const circle = $('.run-setup__new-area-shapes [data-new-area-color]');
+  assert.equal(Boolean(circle), true, 'in the shapes’ row');
+  assert.equal(circle.getAttribute('aria-label'), 'Colour of the new area');
+  assert.equal(circle.getAttribute('aria-expanded'), 'false');
+  assert.equal(Boolean($('.run-setup__colors')), false);
+  circle.click();
+  await nextTick();
+  assert.equal(circle.getAttribute('aria-expanded'), 'true');
+  const swatches = $$('.run-setup__colors [role="radio"]');
+  assert.deepEqual(
+    swatches.map((el) => el.dataset.color),
+    ['primary', 'amber', 'cyan', 'green', 'red'],
+  );
+  $('.run-setup__colors [data-color="green"]').click();
+  await nextTick();
+  assert.equal(store.newAreaColor, 'green');
+  assert.equal(Boolean($('.run-setup__colors')), false, 'the line closes');
+  assert.equal($('[data-new-area-color]').dataset.color, 'green');
+});
+
+test('Cancel drawing puts Setup back on the place it had', async (t) => {
+  const { store, display } = mount(t);
+  let finish;
+  display.connect({
+    drawOnce: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    toggleDraw: () => finish(null),
+  });
+  display.publishDraw({ active: true });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  $('[data-new-area-shape="area"]').click();
+  await nextTick();
+  $('[data-setup-action="cancel-drawing"]').click();
+  await tick();
+  await nextTick();
+  assert.equal(Boolean($('[data-setup-drawing]')), false);
+  assert.equal($('.workflow-scope__select').value, 'view');
+});
