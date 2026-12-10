@@ -110,7 +110,7 @@ export function parseStacItem(item, product) {
       : null;
   };
   const assets = {};
-  for (const name of ['visual', 'thumbnail']) {
+  for (const name of ['visual', 'thumbnail', 'scl']) {
     const href = hrefOf(name);
     if (href) assets[name] = href;
   }

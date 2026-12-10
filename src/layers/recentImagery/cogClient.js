@@ -13,9 +13,10 @@ const defaultWorker = () =>
 /**
  * @param {object} [options]
  * @param {() => Worker} [options.createWorker]
- * @returns {{ tile: Function, thumbnail: Function, exportImage: Function,
- *   close: Function, destroy: Function }} each request `(req, signal?)` resolves
- *   `{ bytes: ArrayBuffer | null, drawn: boolean }`
+ * @returns {{ tile: Function, thumbnail: Function, cloud: Function,
+ *   exportImage: Function, close: Function, destroy: Function }} each request
+ *   `(req, signal?)` resolves `{ bytes: ArrayBuffer | null, drawn: boolean }`,
+ *   and `cloud` also `result`
  */
 export function createCogClient({ createWorker = defaultWorker } = {}) {
   let worker = null;
@@ -54,8 +55,8 @@ export function createCogClient({ createWorker = defaultWorker } = {}) {
       const entry = settle(data?.id);
       if (!entry) return;
       if (data.ok) {
-        const { bytes = null, drawn = false } = data;
-        entry.resolve({ bytes, drawn });
+        const { bytes = null, drawn = false, result } = data;
+        entry.resolve({ bytes, drawn, ...(result && { result }) });
       } else if (data.cancelled) entry.reject(abortError());
       else entry.reject(new Error(data.error || 'COG worker request failed'));
     };
@@ -105,6 +106,8 @@ export function createCogClient({ createWorker = defaultWorker } = {}) {
   return {
     tile: (req, signal) => request('tile', req, signal),
     thumbnail: (req, signal) => request('thumbnail', req, signal),
+    /** Cloud over the box from the day's SCL files: resolves `{ result: { cloudPct, snowPct, validPx } }`. */
+    cloud: (req, signal) => request('cloud', req, signal),
     /** The box at native 10 m, up to about 4,000 px a side (see exportGeometry), with its credit footer, as PNG bytes. */
     exportImage: (req, signal) => request('export', req, signal),
     /** Stops the worker and aborts pending calls. A later call starts a new worker. */

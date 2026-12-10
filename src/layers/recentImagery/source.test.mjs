@@ -844,3 +844,38 @@ test('a Sentinel-2-only search skips CMR and waits for its own answer', async ()
   assert.deepEqual(result.candidates, []);
   assert.deepEqual(result.errors, []);
 });
+
+test("measureCloud sends the day's scenes and the box to the worker", async () => {
+  const box = { west: 10, south: 20, east: 10.05, north: 20.05 };
+  const result = { cloudPct: 12, snowPct: 0, validPx: 2500 };
+  const calls = [];
+  const cog = {
+    cloud: async (req, signal) => {
+      calls.push({ req, signal });
+      return { bytes: null, drawn: false, result };
+    },
+  };
+  const controller = new AbortController();
+  const candidate = s2Candidate(box, [square(9, 19, 13, 23)]);
+  const answer = await createRecentImagerySource({ cog }).measureCloud(
+    candidate,
+    box,
+    { signal: controller.signal },
+  );
+  assert.deepEqual(answer, result);
+  assert.deepEqual(calls[0].req, { box, scenes: candidate.granules });
+  assert.equal(calls[0].signal, controller.signal);
+});
+
+test('measureCloud refuses a day that is not 10 m', async () => {
+  const cog = {
+    cloud: async () => assert.fail('no worker request for an HLS day'),
+  };
+  await assert.rejects(
+    createRecentImagerySource({ cog }).measureCloud(
+      { key: 'S30|2026-12-01', product: 'S30', granules: [] },
+      { west: 10, south: 20, east: 10.05, north: 20.05 },
+    ),
+    /10 m/,
+  );
+});
