@@ -38,7 +38,8 @@ async function closePicker() {
   swatch.value?.$el?.focus?.();
 }
 
-// Escape in an open picker closes it, not the card.
+// Escape in an open picker closes it, not the card (data-owns-escape keeps
+// Context's own Escape away from it and from the name field).
 function onKey(event) {
   if (event.key !== 'Escape' || !picking.value) return;
   event.preventDefault();
@@ -51,9 +52,9 @@ function onKey(event) {
   <section v-if="row" class="drawn-shape-controls" :class="{ 'drawn-shape-controls--hidden': row.hidden }" :data-mark-id="row.id" @keydown="onKey">
     <div class="drawn-shape-controls__name-row">
       <UiButton ref="swatch" class="draw-mark-swatch drawn-shape-controls__swatch" data-control="swatch" :style="{ background: DRAW_COLOR_CSS[row.color] }" :label="row.labels.swatch" :aria-expanded="String(picking)" :aria-controls="`drawn-shape-colors-${row.id}`" @click="picking = !picking" />
-      <input type="text" class="draw-mark-name drawn-shape-controls__name" data-control="name" maxlength="120" autocomplete="off" spellcheck="false" v-field-value="row.name" :placeholder="row.placeholder" :aria-label="row.labels.name" @keydown="naming.onKey(row, $event)" @focusout="naming.commit(row, $event.currentTarget)">
+      <input type="text" class="draw-mark-name drawn-shape-controls__name" data-control="name" data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" v-field-value="row.name" :placeholder="row.placeholder" :aria-label="row.labels.name" @keydown="naming.onKey(row, $event)" @focusout="naming.commit(row, $event.currentTarget)">
     </div>
-    <DrawSwatches v-if="picking" :id="`drawn-shape-colors-${row.id}`" class="drawn-shape-controls__colors" data-control="picker" autofocus :label="row.labels.colors" :model-value="row.color" @update:model-value="recolor" @choose="closePicker" />
+    <DrawSwatches v-if="picking" :id="`drawn-shape-colors-${row.id}`" class="drawn-shape-controls__colors" data-control="picker" data-owns-escape autofocus :label="row.labels.colors" :model-value="row.color" @update:model-value="recolor" @choose="closePicker" />
     <div class="entity-card__action-row">
       <UiButton class="entity-card__action" data-control="toggle" :title="row.labels.toggle" @click="display.act('toggleDrawMark', row.id)">
         <UiIcon :name="row.hidden ? 'visibility' : 'visibility_off'" :size="null" />{{ row.hidden ? t('Show on map') : t('Hide on map') }}

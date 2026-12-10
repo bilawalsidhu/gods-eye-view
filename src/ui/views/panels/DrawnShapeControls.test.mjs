@@ -129,6 +129,17 @@ test('the swatch opens the colours; a colour recolours, and Escape closes them w
   assert.equal(document.activeElement, control('swatch'));
 });
 
+test('Context leaves Escape to the name field and an open picker, and closes the card otherwise', async (t) => {
+  const { store } = mount(t);
+  await show(store, [AREA]);
+  const owner = (el) => el.closest('[data-owns-escape]');
+  assert.ok(owner(control('name')), 'Escape in the name puts the name back');
+  assert.equal(owner(control('swatch')), null);
+  control('swatch').click();
+  await nextTick();
+  assert.ok(owner(control('color-primary')), 'Escape in the picker closes it');
+});
+
 test('a name is saved once on Enter; the same name is sent again after a rename elsewhere', async (t) => {
   const { store, calls, escapes } = mount(t);
   await show(store, [AREA]);
