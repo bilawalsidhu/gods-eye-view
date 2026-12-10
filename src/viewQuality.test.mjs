@@ -9,14 +9,37 @@ import { createViewQuality } from './viewQuality.js';
 const key = 'godsEyeView.qualityPreset';
 const desktop = { touchOnly: false, devicePixelRatio: 3 };
 const patches = {
+  low: {
+    pixelRatio: 1,
+    msaa: 0,
+    tiles3dDetail: 0.35,
+    terrainDetail: 0.4,
+    imageryDetail: 0.5,
+    particles: 0.35,
+    postFx: 'low',
+    milkyWay: 'low',
+  },
   balanced: {
     pixelRatio: 1.5,
     msaa: 2,
     tiles3dDetail: 0.55,
     terrainDetail: 0.6,
+    particles: 0.65,
   },
-  high: { pixelRatio: 2, msaa: 4, tiles3dDetail: 0.85, terrainDetail: 0.85 },
-  ultra: { pixelRatio: 3, msaa: 4, tiles3dDetail: 1, terrainDetail: 1 },
+  high: {
+    pixelRatio: 2,
+    msaa: 4,
+    tiles3dDetail: 0.85,
+    terrainDetail: 0.85,
+    particles: 1,
+  },
+  ultra: {
+    pixelRatio: 3,
+    msaa: 4,
+    tiles3dDetail: 1,
+    terrainDetail: 1,
+    particles: 1,
+  },
 };
 
 function fixture(browser, storage = memoryStorage()) {
@@ -40,11 +63,17 @@ function fixture(browser, storage = memoryStorage()) {
   return { store, view, applied, probes: () => probes };
 }
 
-test('Auto resolves from the boot probe, including desktop browsers without memory or GPU timing', () => {
+test('Auto resolves from the boot probe, including mobile, low-end Macs, and desktop browsers without memory or GPU timing', () => {
   for (const [browser, resolved, pixelRatio] of [
     [desktop, 'high', 2],
-    [{ ...desktop, deviceMemory: 4 }, 'balanced', 1.5],
+    [{ ...desktop, hardwareConcurrency: 12 }, 'high', 2],
+    [{ ...desktop, hardwareConcurrency: 8 }, 'balanced', 1.5],
+    [{ ...desktop, hardwareConcurrency: 4 }, 'low', 1],
+    [{ ...desktop, deviceMemory: 4 }, 'low', 1],
+    [{ ...desktop, deviceMemory: 8 }, 'balanced', 1.5],
     [{ ...desktop, touchOnly: true, deviceMemory: 8 }, 'balanced', 1.5],
+    [{ ...desktop, touchOnly: true, deviceMemory: 4 }, 'low', 1],
+    [{ ...desktop, touchOnly: true }, 'low', 1],
     [{ ...desktop, devicePixelRatio: 1 }, 'high', 1],
     [{ devicePixelRatio: NaN }, 'balanced', 1],
   ]) {
@@ -67,13 +96,23 @@ test('Auto picks Balanced on a desktop screen where High would draw more than 4 
     [{ ...desktop, devicePixelRatio: 2, screen: [1440, 900] }, 'balanced', 1.5],
     // Density 3 is measured at High's cap of 2: 3.2 Mpx, not 7.2.
     [{ ...desktop, screen: [1000, 800] }, 'high', 2],
-    [{ ...desktop, devicePixelRatio: 2, screen: [1920, 1080] }, 'balanced', 1.5],
+    [
+      { ...desktop, devicePixelRatio: 2, screen: [1920, 1080] },
+      'balanced',
+      1.5,
+    ],
     [{ ...desktop, devicePixelRatio: 1, screen: [1920, 1080] }, 'high', 1],
     [{ ...desktop, devicePixelRatio: 1, screen: [2560, 1440] }, 'high', 1],
     // Exactly 4 Mpx keeps High.
     [{ ...desktop, devicePixelRatio: 1, screen: [2000, 2000] }, 'high', 1],
     // An unknown screen keeps High.
     [{ ...desktop, devicePixelRatio: 2, screen: [0, 0] }, 'high', 2],
+    // The limit only lowers High: a Low machine stays Low on a large screen.
+    [
+      { ...desktop, deviceMemory: 4, devicePixelRatio: 2, screen: [1440, 900] },
+      'low',
+      1,
+    ],
     // Chromium page zoom scales the density but not screen.*; the window's
     // inner/outer width undoes it. 2560 x 1440 at 110 %: 3.69 Mpx; 1920 x
     // 1080 at 150 %: 2.07 Mpx; 1440 x 900 Retina at 80 %: 5.18 Mpx.
@@ -140,7 +179,7 @@ test('manual presets and Auto survive reload, with Auto resolved anew on that bo
     apply: (fps) => rates.push(fps),
   });
   store.act('setFrameRate', 120);
-  for (const preset of ['balanced', 'high', 'ultra']) {
+  for (const preset of ['low', 'balanced', 'high', 'ultra']) {
     store.act('setQualityPreset', preset);
     assert.deepEqual(applied.at(-1), patches[preset]);
     assert.equal(storage.getItem(key), preset);
@@ -152,18 +191,18 @@ test('manual presets and Auto survive reload, with Auto resolved anew on that bo
   store.act('setQualityPreset', 'auto');
   store.act('setQualityPreset', 'auto');
   store.act('setQualityPreset', 'targetFps');
-  assert.equal(applied.length, 5);
+  assert.equal(applied.length, 6);
   assert.deepEqual(applied.at(-1), patches.high);
   assert.equal(probes(), 1);
   assert.equal(storage.getItem(key), 'auto');
   const reload = fixture({ ...desktop, touchOnly: true }, storage);
-  assert.equal(reload.store.quality.resolved, 'balanced');
+  assert.equal(reload.store.quality.resolved, 'low');
   assert.deepEqual(rates, [60, 120]);
   assert.equal(store.frameRate.fps, 120);
   view.destroy();
   assert.equal(store.quality, null);
   store.act('setQualityPreset', 'ultra');
-  assert.equal(applied.length, 5);
+  assert.equal(applied.length, 6);
   assert.equal(store.frameRate.fps, 120);
   frame.destroy();
 });

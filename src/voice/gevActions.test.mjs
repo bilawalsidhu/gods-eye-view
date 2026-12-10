@@ -7160,6 +7160,7 @@ function createStreetLevelHarness({
   placeSearch,
   duringMapSwitch = null,
   duringEnable = null,
+  consentRequired = false,
 } = {}) {
   const order = [];
   const lookups = [];
@@ -7216,6 +7217,7 @@ function createStreetLevelHarness({
                 ? `${names[id]} needs its key`
                 : null,
             groundClick: id === 'google',
+            consentRequired: consentRequired && id === 'google',
             billed: id === 'google',
             available: id !== 'google' || stack === 'photoreal',
           }
@@ -7231,6 +7233,7 @@ function createStreetLevelHarness({
           on: params[id] === true,
           configured: !keyRequired,
           keyRequired,
+          consentRequired: consentRequired && id === 'google',
           groundClick: id === 'google',
           filters: id === 'google' ? [] : ['pano', 'since'],
           hint: keyRequired ? `${id} needs its key` : '',
@@ -7922,6 +7925,44 @@ test('show_street_level retires its lookup when the turn is superseded, and says
     order.includes('open:signal:true'),
     'the lookup gets the turn signal',
   );
+});
+
+test('show_street_level tells the host that Google waits for permission and keeps the request for the notice', async () => {
+  const message = 'Google Street View loads only after you allow Google';
+  const options = {
+    enabled: true,
+    activeStack: 'photoreal',
+    consentRequired: true,
+    imageryError: message,
+  };
+  const args = {
+    latitude: 38.5799,
+    longitude: -121.4937,
+    provider: 'google',
+    fly: false,
+  };
+  const harness = createStreetLevelHarness(options);
+  const result = await harness.runner('show_street_level', args);
+  assert.deepEqual(
+    [result.ok, result.stage, result.imageryError, result.consentRequired],
+    [false, 'imagery', true, true],
+  );
+  assert.equal(result.error, message);
+  assert.equal(
+    harness.order.at(-1),
+    'arm:google:250:38.5799,-121.4937',
+    'the refused request waits, armed at its point, for the notice',
+  );
+  assert.match(result.say, /waits for your permission: press Load/);
+
+  // A link's billing arm says that the source waits too.
+  const link = createStreetLevelHarness(options);
+  const armed = await link.runner('show_street_level', {
+    ...args,
+    autoOpen: false,
+  });
+  assert.equal(armed.armed, true);
+  assert.equal(armed.consentRequired, true);
 });
 
 test('show_street_level with autoOpen:false arms a billed source and leaves the load to a click; a free source still opens', async () => {

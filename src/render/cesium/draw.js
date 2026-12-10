@@ -1015,15 +1015,15 @@ export function createCesiumDraw({
     // would draw that frame twice), or its next frame draws the change.
     const ownerFrames = () => spec.motionClock?.frames === 'owner';
     // Changed in place: what height queries see through may have changed.
-    const patched = () => {
+    const patched = (shouldRequest = true) => {
       setsVersion += 1;
-      if (!ownerFrames()) requestRender();
+      if (shouldRequest && !ownerFrames()) requestRender();
     };
     // Icons changed in place: height queries see through the sets' pick
     // ids, which an icon keeps, so only icons added or gone change them.
-    const iconsPatched = (synced) => {
+    const iconsPatched = (synced, shouldRequest = true) => {
       if (synced === ICONS_CHANGED) setsVersion += 1;
-      if (!ownerFrames()) requestRender();
+      if (shouldRequest && !ownerFrames()) requestRender();
     };
     // A shape's pulse the renderer cannot run is refused before anything
     // changes.
@@ -1057,15 +1057,17 @@ export function createCesiumDraw({
         rebuild();
         requestRender();
       },
-      upsert(list) {
+      upsert(list, options) {
+        const shouldRequest = options?.requestRender !== false;
         checkPulses(list);
         // Icons drawn already, with the images they are drawn with, each
         // changed where it is.
-        if (patchDrawnIcons(record, list)) return iconsPatched(ICONS_KEPT);
+        if (patchDrawnIcons(record, list))
+          return iconsPatched(ICONS_KEPT, shouldRequest);
         if (onGpu(record, list)) {
           for (const item of list) items.set(item.id, item);
           record.gpu.write(list);
-          return patched();
+          return patched(shouldRequest);
         }
         // Points restyled, moved or added keep the pick ids they had, so
         // only points added change what height queries see through.
@@ -1073,7 +1075,7 @@ export function createCesiumDraw({
         if (points) {
           for (const item of list) items.set(item.id, item);
           if (points === POINTS_ADDED) setsVersion += 1;
-          requestRender();
+          if (shouldRequest) requestRender();
           return;
         }
         // Models are changed where they are; moved or restyled they keep
@@ -1083,14 +1085,14 @@ export function createCesiumDraw({
           const added = modelSets.upsert(record, list);
           for (const item of list) items.set(item.id, item);
           if (added) setsVersion += 1;
-          requestRender();
+          if (shouldRequest) requestRender();
           return;
         }
         // Lines that only change how they show or where an undraped one
         // runs, and clamped shapes that only show or hide, or a few colour
         // fills that only move (`moveShape`), are changed where they are.
         if (
-          patchLines(record, list) ||
+          patchLines(record, list, shouldRequest) ||
           patchShapes(record, list) ||
           (kind === 'quads' && quadSets.upsert(record, list)) ||
           (kind === 'meshes' && meshSets.upsert(record, list))
@@ -1098,7 +1100,7 @@ export function createCesiumDraw({
           for (const item of list) items.set(item.id, item);
           if (kind === 'lines') noteFlows(record);
           setsVersion += 1;
-          requestRender();
+          if (shouldRequest) requestRender();
           return;
         }
         for (const item of list) items.set(item.id, item);
@@ -1106,9 +1108,9 @@ export function createCesiumDraw({
           record,
           list.map((item) => item.id),
         );
-        if (synced) return iconsPatched(synced);
+        if (synced) return iconsPatched(synced, shouldRequest);
         rebuild();
-        requestRender();
+        if (shouldRequest) requestRender();
       },
       remove(ids) {
         for (const id of ids) items.delete(id);
@@ -1221,6 +1223,8 @@ export function createCesiumDraw({
       dispose() {
         record.stopWarmAtlas?.();
         record.stopWarmAtlas = null;
+        record.gpu?.dispose?.();
+        record.gpu = null;
         if (record.host && !record.host.isDestroyed?.() && live())
           scene.primitives.remove(record.host);
         record.host = null;
@@ -1293,9 +1297,9 @@ export function createCesiumDraw({
         keep(list, given, ms);
         return result;
       };
-      handle.upsert = (list) => {
+      handle.upsert = (list, options) => {
         const { drawn, given, ms } = fixedNow(list);
-        const result = upsert(drawn);
+        const result = upsert(drawn, options);
         keep(list, given, ms);
         return result;
       };
@@ -1387,9 +1391,11 @@ export function createCesiumDraw({
   function promoteToGpu(record) {
     record.stopWarmAtlas?.();
     record.stopWarmAtlas = null;
+    record.gpu?.dispose?.();
     record.gpu = gpu.attach(record);
     record.gpu.host.alpha = setAlphaOf(record);
     record.billboards = null;
+    record.dissolving = null;
     record.billboardHost = null;
     record.placed = [];
     // Icons on the GPU stay out of offscreen passes: height queries never
@@ -1401,15 +1407,52 @@ export function createCesiumDraw({
     if ((record.spec.drawOrder ?? 0) < 0) orderHosts(true);
   }
 
+  /**
+   * Whether `list` takes an icon set onto the GPU, the set then holding
+   * `held`: an item that needs the GPU (motion, true size, LOD images, pick
+   * proxies, views) always does; an item that only prefers it (an
+   * axis-turned icon) does when every held item can draw there and the GPU
+   * set would take them all (`gpu.check`, the shared atlas's room included),
+   * so a mixed set (a KML file with a hot-spot pin among headed ones) or one
+   * whose distinct images would overflow the atlas stays billboards whole
+   * rather than failing. A needed promotion still refuses what it cannot
+   * draw, as before.
+   */
+  function promotes(record, list, held) {
+    if (list.some((item) => gpu.needs(item, item.image))) return true;
+    if (
+      !list.some((item) => gpu.prefers(item)) ||
+      !held.every((item) => gpu.drawable(item))
+    )
+      return false;
+    try {
+      gpu.check(held, record.spec, record);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function onGpu(record, list, replacing = false, force = false) {
     if (record.kind !== 'icons') return false;
     if (
       !record.gpu &&
       !force &&
       !record.spec.recede &&
-      !list.some((item) => gpu.wants(item, item.image))
-    )
+      !promotes(
+        record,
+        list,
+        replacing ? list : [...record.items.values(), ...list],
+      )
+    ) {
+      // What it now holds no longer goes onto the GPU: a promotion still
+      // waiting on images is dropped, so it never warms them into the atlas.
+      if (replacing) {
+        record.stopWarmAtlas?.();
+        record.stopWarmAtlas = null;
+      }
       return false;
+    }
     gpu.check(list, record.spec, record);
     if (record.gpu) return true;
     if (!replacing) gpu.check(record.items.values(), record.spec, record);
@@ -1429,22 +1472,28 @@ export function createCesiumDraw({
       }
       if (existingState === 'loading' || incomingState === 'loading') {
         record.stopWarmAtlas ??= gpu.onAtlasChange(() => {
-          if (sets.get(record.spec.id) !== record || record.gpu || !live()) {
+          // Still the set to promote, and what it holds now still goes onto
+          // the GPU (and fits the shared atlas, for an optional promotion):
+          // checked before warming, so a set replaced meanwhile by one that
+          // does not never takes atlas slots.
+          const now = [...record.items.values()];
+          if (
+            sets.get(record.spec.id) !== record ||
+            record.gpu ||
+            !live() ||
+            !(record.spec.recede || promotes(record, now, now))
+          ) {
             record.stopWarmAtlas?.();
             record.stopWarmAtlas = null;
             return;
           }
-          const state = gpu.warmImages(record, record.items.values());
+          const state = gpu.warmImages(record, now);
           if (state === 'loading') return;
           record.stopWarmAtlas?.();
           record.stopWarmAtlas = null;
           if (state === 'failed') return;
-          if (
-            record.spec.recede ||
-            [...record.items.values()].some((item) =>
-              gpu.wants(item, item.image),
-            )
-          ) {
+          const held = [...record.items.values()];
+          if (record.spec.recede || promotes(record, held, held)) {
             gpu.check(record.items.values(), record.spec, record);
             promoteToGpu(record);
             record.gpu.sync();
@@ -2164,6 +2213,7 @@ export function createCesiumDraw({
     record.atlases = new Set();
     // Each drawn icon's billboard, in the order the collection draws them.
     record.billboards = new Map();
+    record.dissolving = new Set();
     record.billboardHost = host;
     // Every image loaded into the collection's texture atlas, which keeps
     // each until the collection goes.
@@ -2358,18 +2408,41 @@ export function createCesiumDraw({
     }
   }
 
+  /** Whether a billboard item currently carries a wall-clock dissolve. */
+  const hasBillboardDissolve = (item) =>
+    Boolean(
+      item?.dissolve &&
+      item.dissolve.durationMs > 0 &&
+      Number.isFinite(item.dissolve.startedAtMs),
+    );
+
   /** Advance active wall-clock dissolves on non-GPU billboard sets each frame. */
   function runBillboardDissolves() {
     let active = false;
-    const nowMs = Date.now();
+    let nowMs = 0;
     for (const record of sets.values()) {
-      if (record.kind !== 'icons' || !record.billboards || record.gpu) continue;
+      if (
+        record.kind !== 'icons' ||
+        !record.billboards ||
+        record.gpu ||
+        !record.dissolving?.size
+      )
+        continue;
+      if (!nowMs) nowMs = Date.now();
       const setAlpha = setAlphaOf(record);
-      for (const [id, entry] of record.billboards) {
+      for (const id of record.dissolving) {
+        const entry = record.billboards.get(id);
         const item = record.items.get(id);
         const d = item?.dissolve;
-        if (!d || !(d.durationMs > 0) || !Number.isFinite(d.startedAtMs))
+        if (
+          !entry ||
+          !d ||
+          !(d.durationMs > 0) ||
+          !Number.isFinite(d.startedAtMs)
+        ) {
+          record.dissolving.delete(id);
           continue;
+        }
         const alpha = billboardDissolveAlpha(item, nowMs);
         entry.billboard.color = toColor(
           item.color,
@@ -2379,6 +2452,7 @@ export function createCesiumDraw({
             setAlpha,
         );
         if (nowMs < d.startedAtMs + d.durationMs) active = true;
+        else record.dissolving.delete(id);
       }
     }
     return active;
@@ -2603,6 +2677,7 @@ export function createCesiumDraw({
       // What it is drawn as, for `patchIcon`'s quick path.
       style: iconStyleOf(record, item),
     });
+    if (hasBillboardDissolve(item)) record.dissolving?.add(item.id);
   }
 
   /**
@@ -2612,6 +2687,8 @@ export function createCesiumDraw({
    * Cesium's entities do.
    */
   function patchIcon(record, entry, item, image) {
+    if (hasBillboardDissolve(item)) record.dissolving?.add(item.id);
+    else record.dissolving?.delete(item.id);
     const { billboard, placed } = entry;
     // Drawn as it was but for where it is: only that is written, so a set
     // whose icons move every frame costs little more than the moves.
@@ -2794,6 +2871,7 @@ export function createCesiumDraw({
       if (!keeps(id)) {
         host.remove(entry.billboard);
         drawn.delete(id);
+        record.dissolving?.delete(id);
         gone.add(entry.billboard);
       }
     if (gone.size) {
@@ -4444,7 +4522,11 @@ export function createCesiumDraw({
           draped.get(clampTo).push(...instances);
           continue;
         }
-        if (item.style.kind === 'glow' && !revealed(item) && !aged(item)) {
+        if (
+          (item.style.kind === 'glow' || item.style.kind === 'flow') &&
+          !revealed(item) &&
+          !aged(item)
+        ) {
           if (!glows.has(part.look)) glows.set(part.look, []);
           glows.get(part.look).push({ item, part });
           continue;
@@ -4591,6 +4673,10 @@ export function createCesiumDraw({
       }
     for (const lines of glows.values()) {
       const [{ item, part: first }] = lines;
+      if (item.style.kind === 'flow' && lines.length === 1) {
+        alone.push(lines[0]);
+        continue;
+      }
       const material = lineMaterial(record, item.style);
       const primitive = new Cesium.GroundPolylinePrimitive({
         geometryInstances: lines.map(({ item, part }) =>
@@ -4899,7 +4985,7 @@ export function createCesiumDraw({
    * anew in the frame it moves (`drapedPatchable`). False, changing
    * nothing, otherwise.
    */
-  function patchLines(record, list) {
+  function patchLines(record, list, shouldRequest = true) {
     const parts = record.lineParts;
     if (record.kind !== 'lines' || !parts) return false;
     // Draped lines drawn over the surface (`overlaidLine`) are patched as
@@ -4977,7 +5063,7 @@ export function createCesiumDraw({
         continue;
       }
       if (was.polyline || was.parked || was.batched) {
-        patchUndraped(record, was, item, looks[k]);
+        patchUndraped(record, was, item, looks[k], shouldRequest);
         continue;
       }
       if (was.look !== looks[k] && was.deep === undefined) {
@@ -5148,7 +5234,7 @@ export function createCesiumDraw({
    * moves, or whose colour leaves its batch's pass, leaves the batch,
    * hidden there, for the collection, until the set settles again.
    */
-  function patchUndraped(record, was, item, look) {
+  function patchUndraped(record, was, item, look, shouldRequest = true) {
     const show = item.show !== false;
     // The polyline's pick id and the batch instance's are this one.
     was.id.meta = item.meta;
@@ -5192,7 +5278,7 @@ export function createCesiumDraw({
         was.home.remove(was.polyline);
         was.polyline = null;
         was.reveal = null;
-        requestRender();
+        if (shouldRequest) requestRender();
       }
       was.parked = true;
       return;
@@ -5200,7 +5286,7 @@ export function createCesiumDraw({
     if (was.parked) {
       // Back in the collection, as it now is.
       Object.assign(was, addPolyline(record, was.home, item, was.id));
-      requestRender();
+      if (shouldRequest) requestRender();
       return;
     }
     // Only a change a batch would draw unsettles the set: a show is taken
@@ -7179,7 +7265,8 @@ export function createCesiumDraw({
       ? {
           views(id, sheet) {
             const layout = viewLayout(sheet);
-            if (viewSheets.has(id)) {
+            const existed = viewSheets.has(id);
+            if (existed) {
               for (const record of sets.values()) {
                 if (record.kind !== 'icons') continue;
                 for (const item of record.items.values())
@@ -7201,7 +7288,7 @@ export function createCesiumDraw({
                 colour: sheet.colour === true,
               }),
             );
-            scene.requestRender();
+            if (existed) scene.requestRender();
           },
         }
       : {}),

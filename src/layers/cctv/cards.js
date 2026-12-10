@@ -3,7 +3,9 @@ import { findFrame } from '../../render/rendererOf.js';
 import { t, tn } from '../../i18n/index.js';
 import {
   createFrameSlot,
+  allowsCctvFramePrefetch,
   CCTV_AMBIENT_CARD_FADE_END_M,
+  CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
   CCTV_HOVER_CARD_FADE_END_M,
   CCTV_OVERLAY_SOURCE_ID,
   declutterCctvCards,
@@ -32,6 +34,9 @@ export function createCards({
   source,
   presentation = null,
 }) {
+  /** Maps each in-flight card-frame Image to its camera id for selective cancel. */
+  const fetchImageCameraIds = new WeakMap();
+
   /**
    * Configures optional CCTV card presentation without changing card density.
    * The active-camera thumbnail defaults OFF, preserving the shipped behavior
@@ -57,13 +62,37 @@ export function createCards({
 
   /** Arm the frame-fetch pacer only when live cards actually need refreshing. */
   function syncCardFrameLoop() {
+    const eyeHeight = parts.model.eyePose?.()?.height;
+    const activeEligible =
+      layerState._activeCameraCardEnabled &&
+      Boolean(layerState._activeCameraId) &&
+      (parts.model.isExplicitActiveCamera?.(layerState._activeCameraId) ||
+        allowsCctvFramePrefetch(eyeHeight));
     const needed =
-      layerState._enabled &&
-      (layerState._cardIds.size > 0 ||
-        (layerState._activeCameraCardEnabled &&
-          Boolean(layerState._activeCameraId)));
+      layerState._enabled && (layerState._cardIds.size > 0 || activeEligible);
     if (needed) startCardFrameLoop();
     else stopCardFrameTimer();
+  }
+
+  /**
+   * Cancels in-flight background card-frame fetches whose camera id is not in
+   * `keepIds`, preserving explicitly hovered or user-selected active fetches.
+   * @param {Set<string>|null} [keepIds=null]
+   */
+  function cancelBackgroundCardFetches(keepIds = null) {
+    for (const image of [...layerState._cardFetchImages]) {
+      const cameraId = fetchImageCameraIds.get(image);
+      if (keepIds && cameraId && keepIds.has(cameraId)) continue;
+      image.onload = null;
+      image.onerror = null;
+      image.removeAttribute?.('src');
+      layerState._cardFetchImages.delete(image);
+      layerState._cardFetchInFlightCount = Math.max(
+        0,
+        layerState._cardFetchInFlightCount - 1,
+      );
+      if (cameraId) layerState._cardFetchPendingIds.delete(cameraId);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -124,6 +153,17 @@ export function createCards({
       if (layerState._hoverCardId) keepFrames.add(layerState._hoverCardId);
       if (layerState._activeCameraCardEnabled && layerState._activeCameraId)
         keepFrames.add(layerState._activeCameraId);
+      const keepFetches = new Set();
+      if (layerState._hoverCardId) keepFetches.add(layerState._hoverCardId);
+      if (
+        layerState._activeCameraCardEnabled &&
+        layerState._activeCameraId &&
+        (parts.model.isExplicitActiveCamera?.(layerState._activeCameraId) ||
+          allowsCctvFramePrefetch(pose.height))
+      ) {
+        keepFetches.add(layerState._activeCameraId);
+      }
+      cancelBackgroundCardFetches(keepFetches);
       const drops = planFrameCachePrune(
         [...layerState._cardFrameSlots].map(([id, slot]) => ({
           id,
@@ -290,6 +330,8 @@ export function createCards({
 
     const pushGlowSummaryCard = (id, record, cluster) => {
       const isCluster = Boolean(cluster && cluster.count > 1);
+      // A lone camera in the street tier draws a flat Atlas badge here.
+      const badgeHalf = isCluster ? 0 : parts.rendering.atlasBadgeHalfPx(false);
       const kind = isCluster
         ? cluster.majorityKind
         : parts.rendering.cctvVisualFeedKind(record.camera);
@@ -348,8 +390,9 @@ export function createCards({
         edgeFade: 'none',
         horizonCull: true,
         terrainOcclusion: false,
-        gapPx: Math.max(14, CARD_GAP_PX),
-        leaderOffsetPx: 10,
+        // The card and its leader start outside a flat Atlas badge.
+        gapPx: Math.max(14, CARD_GAP_PX, badgeHalf + 6),
+        leaderOffsetPx: Math.max(10, badgeHalf + 1),
         verticalOnly: true,
         stateless: true,
         pinnedBypassesSafeTop: true,
@@ -434,8 +477,20 @@ export function createCards({
   ) {
     if (typeof document !== 'undefined' && document.hidden && !userGesture)
       return;
-    const now = Date.now();
     const cameraId = record.camera.id;
+    const isActiveCard =
+      layerState._activeCameraCardEnabled &&
+      cameraId === layerState._activeCameraId;
+    const explicitActive =
+      isActiveCard && parts.model.isExplicitActiveCamera?.(cameraId);
+    if (!userGesture && !explicitActive) {
+      const eyeHeight = parts.model.eyePose?.()?.height;
+      const ceiling = isActiveCard
+        ? CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M
+        : CCTV_AMBIENT_CARD_FADE_END_M;
+      if (Number.isFinite(eyeHeight) && eyeHeight > ceiling) return;
+    }
+    const now = Date.now();
     layerState._cardFetchInFlightCount += 1;
     layerState._cardFetchPendingIds.add(cameraId);
     if (layerState._cardLastFetchAt > 0 && !userGesture) {
@@ -451,6 +506,7 @@ export function createCards({
     layerState._cardFetchCount += 1;
 
     const image = new Image();
+    fetchImageCameraIds.set(image, cameraId);
     layerState._cardFetchImages.add(image);
     const settle = (ok) => {
       image.onload = null;

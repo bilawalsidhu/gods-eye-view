@@ -243,48 +243,68 @@ const _records = new Map();
  */
 class Position {
   constructor() {
-    this.x = 0.0;
-    this.y = 0.0;
-    this.z = 0.0;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.z = 0.5;
+    this.x = 0;
+    this.y = 0;
+    this.z = 0;
   }
 }
 
 class ScreenPoint {
   constructor() {
-    this.x = 0.0;
-    this.y = 0.0;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.x = 0;
+    this.y = 0;
   }
 }
 
 class PlacementInput {
   constructor() {
-    this.anchorX = 0.0;
-    this.anchorY = 0.0;
-    this.width = 0.0;
-    this.height = 0.0;
+    this.anchorX = 0.5;
+    this.anchorY = 0.5;
+    this.width = 0.5;
+    this.height = 0.5;
     this.viewportWidth = 0;
     this.viewportHeight = 0;
-    this.gap = 12.0;
-    this.gapX = 12.0;
-    this.gapY = 12.0;
+    this.gap = 12.5;
+    this.gapX = 12.5;
+    this.gapY = 12.5;
     this.preferred = 'auto';
-    this.leaderOffset = 0.0;
-    this.leaderOffsetX = 0.0;
-    this.leaderOffsetY = 0.0;
+    this.leaderOffset = 0.5;
+    this.leaderOffsetX = 0.5;
+    this.leaderOffsetY = 0.5;
     this.verticalOnly = false;
-    this.continuous = false;
     this.viewportMargin = 4;
+    this.anchorX = 0;
+    this.anchorY = 0;
+    this.width = 0;
+    this.height = 0;
+    this.gap = 12;
+    this.gapX = 12;
+    this.gapY = 12;
+    this.leaderOffset = 0;
+    this.leaderOffsetX = 0;
+    this.leaderOffsetY = 0;
   }
 }
 
 class PaintRect {
   constructor() {
-    this.anchorX = 0.0;
-    this.anchorY = 0.0;
+    this.anchorX = 0.5;
+    this.anchorY = 0.5;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.w = 0.5;
+    this.h = 0.5;
+    this.anchorX = 0;
+    this.anchorY = 0;
     this.x = 0;
     this.y = 0;
-    this.w = 0.0;
-    this.h = 0.0;
+    this.w = 0;
+    this.h = 0;
     this.sourceId = '';
     this.entryId = '';
     this.entry = null;
@@ -377,6 +397,14 @@ const AMBIENT_TRACK_LANE = PAINT_LANE_INDEX.get('ambient-track');
 const AMBIENT_CARD_LANE = PAINT_LANE_INDEX.get('ambient-card');
 const OBSTACLE_INFLATE_PX = 6;
 const OBSTACLE_ALPHA_MIN = 0.35;
+// Drawn marker discs are obstacles to surface-marker labels only: just over
+// that lane, under every other.
+const MARKER_OBSTACLE_LANE = SURFACE_MARKER_LANE + 0.5;
+/** A marker moves this far on screen (CSS px) before labels are solved again. */
+const MARKER_OBSTACLE_MOVE_PX = 0.5;
+/** Drawn marker discs by source: `{xy, count, halfExtent}`. */
+const _markerObstacles = new Map();
+let _markerObstacleRevision = 0;
 const YIELD_FADE_MS = 150;
 const _domainSolveOrder = [];
 const _domainObstacles = [];
@@ -1240,9 +1268,61 @@ export function clearOverlaySource(sourceId) {
   source.cohortCount = 0;
   source.surfaceMarkerCount = 0;
   source.demandByDomain.clear();
+  if (_markerObstacles.delete(source.id)) _markerObstacleRevision++;
   updateEntryDiagnostics();
   invalidateHost();
   return true;
+}
+
+/**
+ * The markers a source draws this frame, as screen discs no surface-marker
+ * label of any source may be placed over: a label tries its other sides
+ * (above, below, left, right) and is not shown when every side crosses one.
+ * A label's own marker lies inside its `anchorRadiusPx` clearance, so it never
+ * blocks its own label. Selected and tracked cards are placed regardless.
+ *
+ * The centres are copied, so the caller may reuse its buffer; a call whose
+ * discs are where they were solves and paints nothing again.
+ * @param {string} sourceId
+ * @param {ArrayLike<number>} xy Centres as x, y pairs, canvas CSS px. A
+ *   non-finite pair (behind the eye) is skipped.
+ * @param {number} count How many pairs of `xy` to read.
+ * @param {number} halfExtentPx Drawn radius plus clear padding, CSS px.
+ */
+export function setOverlayMarkerObstacles(sourceId, xy, count, halfExtentPx) {
+  if (_destroyed) return;
+  const id = assertSourceId(sourceId);
+  const n = Math.max(0, Math.min(Number(count) | 0, (xy?.length ?? 0) >> 1));
+  const half = Number.isFinite(halfExtentPx) ? Math.max(0, halfExtentPx) : 0;
+  let held = _markerObstacles.get(id);
+  if (!held) {
+    if (n === 0) return;
+    held = { xy: new Float32Array(0), count: 0, halfExtent: 0 };
+    _markerObstacles.set(id, held);
+  }
+  let changed = held.count !== n || held.halfExtent !== half;
+  if (held.xy.length < n * 2) {
+    held.xy = new Float32Array(Math.max(n * 2, held.xy.length * 2));
+    changed = true;
+  }
+  const own = held.xy;
+  for (let i = 0; i < n * 2; i++) {
+    const value = xy[i];
+    // NaN differs from everything, itself included: compare as "both absent".
+    if (
+      !changed &&
+      !(Math.abs(own[i] - value) <= MARKER_OBSTACLE_MOVE_PX) &&
+      !(Number.isNaN(own[i]) && Number.isNaN(value))
+    )
+      changed = true;
+    if (changed) own[i] = value;
+  }
+  held.count = n;
+  held.halfExtent = half;
+  if (!changed) return;
+  _markerObstacleRevision++;
+  _solveDirty = true;
+  requestOverlayRender();
 }
 
 /**
@@ -2349,22 +2429,29 @@ function getProjectionRecord(entry) {
       layerId: entry.source,
       sourceId: entry.id,
       priority: entry.priority,
-      centerDistance: 0.0,
-      keyholeAlpha: 1.0,
+      centerDistance: 0.5,
+      keyholeAlpha: 1.5,
       placements: record.placements,
-      screenX: 0.0,
-      screenY: 0.0,
+      screenX: 0.5,
+      screenY: 0.5,
       frameStamp: 0,
       paintLane: -1,
       ignoreObstacles: entry.yieldToCards === false,
-      minAnchorSeparationPx: 0.0,
+      minAnchorSeparationPx: 0.5,
       stateless: entry.stateless === true,
       // Declared up front so the arbiter's per-solve scalar caches land in
       // stable double fields instead of transitioning the shape every frame.
-      _anchorX: 0.0,
-      _anchorY: 0.0,
+      _anchorX: 0.5,
+      _anchorY: 0.5,
       _record: record,
     };
+    record.candidate.centerDistance = 0;
+    record.candidate.keyholeAlpha = 1;
+    record.candidate.screenX = 0;
+    record.candidate.screenY = 0;
+    record.candidate.minAnchorSeparationPx = 0;
+    record.candidate._anchorX = 0;
+    record.candidate._anchorY = 0;
     _records.set(record.key, record);
   }
   record.entry = entry;
@@ -2723,7 +2810,6 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
     input.leaderOffsetX = entry.leaderOffsetPx;
     input.leaderOffsetY = entry.leaderOffsetPx;
   }
-  input.continuous = nativeCard;
   input.preferred = preferred;
   input.verticalOnly = entry.verticalOnly;
   input.viewportMargin = entry.viewportMargin;
@@ -3191,6 +3277,41 @@ function solveDomains(timestamp, keyhole) {
           box.h = r.h + OBSTACLE_INFLATE_PX * 2;
           box.lane = prev.lane;
           _domainObstacles[boxCount++] = box;
+        }
+      }
+      // Drawn marker discs, for a domain that holds surface-marker labels.
+      if (
+        domain.candidateCount > 0 &&
+        domainMinLane < MARKER_OBSTACLE_LANE &&
+        _markerObstacles.size > 0
+      ) {
+        for (const [markerSourceId, held] of _markerObstacles) {
+          if (_sources.get(markerSourceId)?.options.visible === false) continue;
+          const half = held.halfExtent;
+          const xy = held.xy;
+          for (let m = 0; m < held.count; m++) {
+            const x = xy[m * 2];
+            const y = xy[m * 2 + 1];
+            // NaN, behind the eye, fails every test.
+            if (!(
+              x >= -half &&
+              y >= -half &&
+              x <= _canvasWidth + half &&
+              y <= _canvasHeight + half
+            ))
+              continue;
+            let box = _domainObstaclePool[boxCount];
+            if (!box) {
+              box = { x: 0, y: 0, w: 0, h: 0, lane: 0 };
+              _domainObstaclePool[boxCount] = box;
+            }
+            box.x = x - half;
+            box.y = y - half;
+            box.w = half * 2;
+            box.h = half * 2;
+            box.lane = MARKER_OBSTACLE_LANE;
+            _domainObstacles[boxCount++] = box;
+          }
         }
       }
       const started = nowMs();
@@ -4268,6 +4389,7 @@ export function destroyWorldOverlay() {
   }
   syncPaintVisibility(false);
   _sources.clear();
+  _markerObstacles.clear();
   _sourceList.length = 0;
   for (let i = 0; i < _customPaintLaneList.length; i++) {
     _customPaintLaneList[i].active = false;

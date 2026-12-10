@@ -111,16 +111,30 @@ test('what is not a vessel is known by its MMSI first, then its words', () => {
     // Vessels.
     [{ type: '90', destination: 'STEADY OBJECT' }, null],
     [{ type: '', destination: 'ROTTERDAM STEADY OBJECT' }, null],
-    // Aircraft and distress beacons are known by their MMSI only.
-    [{ type: 'SAR Aircraft' }, null],
+    // Aircraft type text (even with non-standard MMSIs) and Message 9 altitude
+    // classify as aircraft; distress beacons are known by their MMSI only.
+    [{ type: 'SAR Aircraft' }, 'aircraft'],
+    [{ mmsi: '31937', type: 'SAR Aircraft' }, 'aircraft'],
+    [{ type: 'Search and Rescue Aircraft' }, 'aircraft'],
+    [{ type: 'Search & Rescue Aircraft' }, 'aircraft'],
+    [{ type: 'Helicopter' }, 'aircraft'],
+    [{ type: 'SAR Helicopter' }, 'aircraft'],
+    [{ type: 'Aircraft' }, 'aircraft'],
+    [{ type: 'Rotorcraft' }, 'aircraft'],
+    [{ mmsi: '31937', type: '', altitudeM: 450 }, 'aircraft'],
     [{ type: 'EPIRB' }, null],
-    // A ship-type code keeps a ship a ship whatever its station, aid or aircraft prefix; a distress beacon's prefix holds.
+    // A ship-type code keeps a ship a ship whatever its station, aid, aircraft prefix or altitude; a distress beacon's prefix holds.
     [{ mmsi: '2442234', type: '70' }, null],
     [{ mmsi: '992442234', type: '80' }, null],
     [{ mmsi: '111244100', type: '51' }, null],
+    [{ mmsi: '31937', type: '51', altitudeM: 450 }, null],
+    [{ mmsi: '31937', type: '70', altitudeM: 450 }, null],
     [{ mmsi: '974123456', type: '70' }, 'beacon'],
     [{ type: 'Platform Supply Vessel' }, null],
     [{ type: 'Aircraft Carrier' }, null],
+    [{ type: 'Helicopter Carrier' }, null],
+    [{ type: 'Aviation Support' }, null],
+    [{ type: 'Seaplane Tender' }, null],
     [{ type: 'Buoy Tender' }, null],
     [{ type: '70', mmsi: '366999712' }, null],
     [{ type: 'Cargo', mmsi: '99' }, null],
@@ -496,6 +510,75 @@ test('a helicopter landing platform is a station', () => {
     assert.equal(nonVesselKind({ type }), 'station', type);
 });
 
+test('SAR aircraft and helicopters with non-standard MMSIs or Message 9 altitude classify as aircraft, while aircraft-handling ships stay vessels', () => {
+  for (const vessel of [
+    { mmsi: '31937', type: 'SAR Aircraft' },
+    { mmsi: '000031937', type: 'SAR Aircraft' },
+    { mmsi: '31937', type: '', typeBroad: 'SAR Aircraft' },
+    { mmsi: '31937', type: 'Unknown', typeBroad: 'Helicopter' },
+    { type: 'Search and Rescue Aircraft' },
+    { type: 'Search & Rescue Aircraft' },
+    { type: 'SAR Helicopter' },
+    { type: 'Support Helicopter' },
+    { type: 'Air Support Helicopter' },
+    { type: 'Supply Helicopter' },
+    { type: 'Recovery Helicopter' },
+    { type: 'Rescue Helicopter' },
+    { type: 'Helicopter' },
+    { type: 'SAR Rotorcraft' },
+    { type: 'Aircraft' },
+    // AIS Message 9 identity flag and altitude fallback when MMSI and type are missing/non-standard.
+    { mmsi: '31937', sarAircraft: true },
+    { mmsi: '31937', type: '', sarAircraft: true, altitudeM: null },
+    { mmsi: '31937', altitudeM: 320 },
+    { mmsi: '31937', type: '', altitudeM: 0 },
+    { mmsi: '31937', type: 'Unknown', altitudeM: 120 },
+    { mmsi: '31937', type: 'SAR', altitudeM: 450 },
+    { altitudeM: 500 },
+  ]) {
+    assert.equal(nonVesselKind(vessel), 'aircraft', JSON.stringify(vessel));
+    assert.equal(isVessel(vessel), false, JSON.stringify(vessel));
+    assert.equal(vesselCategory(vessel), 'service', JSON.stringify(vessel));
+  }
+  // Ship compounds mentioning aircraft/helicopter and surface SAR ships stay vessels.
+  for (const vessel of [
+    { type: 'Aircraft Carrier' },
+    { type: 'Helicopter Carrier' },
+    { type: 'Anti-Aircraft Warship' },
+    { type: 'Anti-Aircraft Cruiser' },
+    { type: 'Helicopter Support Vessel' },
+    { type: 'Helicopter Support' },
+    { type: 'Helicopter Landing Vessel' },
+    { type: 'Landing Helicopter Dock' },
+    { type: 'Landing Helicopter Assault' },
+    { type: 'Aircraft Rescue Vessel' },
+    { type: 'Aviation Support' },
+    { type: 'Seaplane Tender' },
+    { type: 'Helicopter Support Vessel', typeBroad: 'Helicopter' },
+    { type: 'SAR' },
+    { type: 'Search & Rescue' },
+    { type: 'SAR Vessel' },
+    // Non-finite, negative, or string altitudes do not classify as aircraft.
+    { mmsi: '31937', altitudeM: null },
+    { mmsi: '31937', altitudeM: undefined },
+    { mmsi: '31937', altitudeM: Number.NaN },
+    { mmsi: '31937', altitudeM: Number.POSITIVE_INFINITY },
+    { mmsi: '31937', altitudeM: -1 },
+    { mmsi: '31937', altitudeM: '' },
+    // Numeric AIS ship-type codes keep ships as vessels even with aircraft text, sarAircraft or altitudeM.
+    { type: '70', typeBroad: 'Aircraft' },
+    { type: 'SAR Aircraft', typeBroad: '70' },
+    { type: '51', typeBroad: 'SAR Aircraft' },
+    { mmsi: '31937', type: '70', sarAircraft: true },
+    { mmsi: '31937', type: '51', altitudeM: 450 },
+    { mmsi: '31937', type: '70', altitudeM: 450 },
+    { mmsi: '31937', typeBroad: '70', altitudeM: 450 },
+  ]) {
+    assert.equal(nonVesselKind(vessel), null, JSON.stringify(vessel));
+    assert.equal(isVessel(vessel), true, JSON.stringify(vessel));
+  }
+});
+
 // A broad non-vessel type does not overrule a detailed type that names a
 // working vessel.
 const SHIP = '244123456';
@@ -584,4 +667,17 @@ test('a bulk carrier and an accommodation barge are not tankers', () => {
     vesselCategory({ type: 'Accommodation Barge', typeBroad: 'Other' }),
     'other',
   );
+});
+
+test('AIS unavailable altitude sentinel 4095 does not classify a vessel as aircraft, while sarAircraft stays aircraft', () => {
+  assert.equal(nonVesselKind({ mmsi: '31937', altitudeM: 4095 }), null);
+  assert.equal(isVessel({ mmsi: '31937', altitudeM: 4095 }), true);
+  assert.equal(nonVesselKind({ mmsi: '31937', altitudeM: 4094 }), 'aircraft');
+  assert.equal(nonVesselKind({ mmsi: '31937', altitudeM: 0 }), 'aircraft');
+  assert.equal(
+    nonVesselKind({ mmsi: '31937', sarAircraft: true, altitudeM: 4095 }),
+    'aircraft',
+  );
+  assert.equal(nonVesselKind({ type: 'Helicopter  Support', mmsi: SHIP }), null);
+  assert.equal(nonVesselKind({ type: 'Landing  Helicopter', mmsi: SHIP }), null);
 });

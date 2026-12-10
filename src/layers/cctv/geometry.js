@@ -1,6 +1,6 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { eastNorthUp, frameVector } from '../../geo/frames.js';
-import { clamp, distance, toRadians, vec } from '../../geo/vector.js';
+import { clamp, cross, distance, toRadians, vec } from '../../geo/vector.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import {
   FRUSTUM_GROUND_CLEARANCE_M,
@@ -17,6 +17,402 @@ import {
   projectPoint,
   requiredPlaneLift,
 } from '../../data/cctvFootprint.js';
+
+/** Bitmask flags for `monitorPlaneOcclusionMask`. */
+export const MONITOR_OCCLUDE_TL = 1 << 0;
+export const MONITOR_OCCLUDE_TR = 1 << 1;
+export const MONITOR_OCCLUDE_BR = 1 << 2;
+export const MONITOR_OCCLUDE_BL = 1 << 3;
+export const MONITOR_OCCLUDE_VOLUME = 1 << 4;
+
+const MONITOR_OCCLUDE_ALL_RAYS =
+  MONITOR_OCCLUDE_TL |
+  MONITOR_OCCLUDE_TR |
+  MONITOR_OCCLUDE_BR |
+  MONITOR_OCCLUDE_BL;
+
+/** Cosine threshold (sin of angle to the monitor plane) for strictly coplanar singularity hold. */
+const PLANE_EDGE_ON_EPS = 1e-6;
+/** Half-width (m) of the plane-straddling deadband when the eye sits directly on the monitor quad. */
+const GLASS_STRADDLE_EPS_M = 0.08;
+/** Normalized quad-coordinate margin (+hysteresis) so thick rays never graze the video edge. */
+const RAY_OCCLUDE_ENTER_MARGIN = 0.02;
+const RAY_OCCLUDE_EXIT_MARGIN = 0.05;
+/**
+ * Inset normalized half-extent for the non-planar actual-corner fallback test.
+ * Spherical `projectPoint` vs WGS84 ellipsoid puts actual wireframe corners up
+ * to ~0.56% inside the nominal [-1, 1]^2 quad at high latitudes; 0.99 avoids
+ * false-positive occlusion on unoccluded tether rays at the corner vertex while
+ * catching any off-plane ray that actually cuts into the video screen.
+ */
+const ACTUAL_CORNER_QUAD_HALF = 0.99;
+const COPLANAR_MOUNT_EPS_M = 1e-6;
+
+const MONITOR_CORNER_TESTS = Object.freeze([
+  [MONITOR_OCCLUDE_TL, 'tl', -1, 1],
+  [MONITOR_OCCLUDE_TR, 'tr', 1, 1],
+  [MONITOR_OCCLUDE_BR, 'br', 1, -1],
+  [MONITOR_OCCLUDE_BL, 'bl', -1, -1],
+]);
+
+/**
+ * Whether any positive-length sub-segment of the 3D ray whose homogeneous
+ * forward projection onto the normalized monitor quad is `(u(s), v(s), w(s))`
+ * (`s in (0, 1)`) lies in front of the viewer (`w(s) > 0`) and enters the open
+ * normalized monitor quad `(-half, half) x (-half, half)`.
+ */
+function homogeneousSegmentEntersMonitorQuad(u0, v0, w0, u1, v1, w1, half) {
+  let sMin = 0;
+  let sMax = 1;
+
+  // Clip [sMin, sMax] against `a + s * (b - a) > 0` for each of 5 half-spaces.
+  // 1. w(s) > 0 (forward viewing direction from eye toward the monitor plane)
+  let a = w0;
+  let d = w1 - w0;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
+  } else {
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
+    }
+    if (sMax <= sMin + 1e-6) return false;
+  }
+
+  // 2. u(s) + half * w(s) > 0  (u / w > -half)
+  a = u0 + half * w0;
+  d = u1 + half * w1 - a;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
+  } else {
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
+    }
+    if (sMax <= sMin + 1e-6) return false;
+  }
+
+  // 3. half * w(s) - u(s) > 0  (u / w < +half)
+  a = half * w0 - u0;
+  d = half * w1 - u1 - a;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
+  } else {
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
+    }
+    if (sMax <= sMin + 1e-6) return false;
+  }
+
+  // 4. v(s) + half * w(s) > 0  (v / w > -half)
+  a = v0 + half * w0;
+  d = v1 + half * w1 - a;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
+  } else {
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
+    }
+    if (sMax <= sMin + 1e-6) return false;
+  }
+
+  // 5. half * w(s) - v(s) > 0  (v / w < +half)
+  a = half * w0 - v0;
+  d = half * w1 - v1 - a;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
+  } else {
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
+    }
+    if (sMax <= sMin + 1e-6) return false;
+  }
+
+  return sMax > sMin + 1e-6;
+}
+
+/**
+ * Unit ECEF direction of the frustum view axis (heading/pitch) at a position.
+ * Used by the plane orientation, monitor-plane occlusion and the activation
+ * obstruction probe — all need the UNCLAMPED axis, so it comes from the pose,
+ * not from clamped points.
+ * @param {Object} camera - Camera pose (headingDeg, pitchDeg).
+ * @param {{x: number, y: number, z: number}} atPos - ECEF position defining the local ENU frame.
+ * @returns {{ dir: {x: number, y: number, z: number}, up: {x: number, y: number, z: number} }} View axis + the
+ *   frame's in-plane "up" (both unit, mutually perpendicular).
+ */
+export function frustumFrameEcef(camera, atPos) {
+  const h = toRadians(camera.headingDeg);
+  const p = toRadians(camera.pitchDeg);
+  const enu = eastNorthUp(atPos);
+  // ENU components: view axis + the perpendicular "up" of the pitched cap.
+  const dirEnu = vec(
+    Math.sin(h) * Math.cos(p),
+    Math.cos(h) * Math.cos(p),
+    Math.sin(p),
+  );
+  const upEnu = vec(
+    -Math.sin(p) * Math.sin(h),
+    -Math.sin(p) * Math.cos(h),
+    Math.cos(p),
+  );
+  return {
+    dir: frameVector(enu, dirEnu),
+    up: frameVector(enu, upEnu),
+  };
+}
+
+/**
+ * Cached monitor-plane frame in ECEF for analytical ray-vs-quad occlusion:
+ * `forward` points from mount toward far cap, `right` toward TR/BR (+X) and
+ * `up` toward TL/TR (+Y).
+ * @param {Object} camera
+ * @param {{halfW: number, halfH: number}} geometry
+ * @param {{mount: {x: number, y: number, z: number}, capCenter: {x: number, y: number, z: number}}} positions
+ * @returns {Object|null}
+ */
+export function monitorPlaneFrame(camera, geometry, positions) {
+  if (!camera || !geometry || !positions?.capCenter || !positions?.mount)
+    return null;
+  if (!(geometry.halfW > 0 && geometry.halfH > 0)) return null;
+  const frame = frustumFrameEcef(camera, positions.capCenter);
+  const corners =
+    positions.tl && positions.tr && positions.br && positions.bl
+      ? {
+          tl: positions.tl,
+          tr: positions.tr,
+          br: positions.br,
+          bl: positions.bl,
+        }
+      : null;
+  return {
+    capCenter: positions.capCenter,
+    mount: positions.mount,
+    corners,
+    forward: frame.dir,
+    up: frame.up,
+    right: cross(frame.dir, frame.up),
+    halfW: geometry.halfW,
+    halfH: geometry.halfH,
+  };
+}
+
+/**
+ * Determines which of the active camera's 4 frustum corner rays (and its
+ * translucent viewshed volume) project across the active monitor video quad
+ * from `eye` — from BOTH front and rear hemispheres (360°) — and must be
+ * hidden so wireframe rays and translucent volume faces never slice across the
+ * live video feed.
+ *
+ * The monitor plane lies in the plane through `capCenter` perpendicular to
+ * `forward` with half-extents `(halfW, halfH)` so the video screen occupies
+ * `[-1, 1] x [-1, 1]` in normalized `(right, up)` coordinates. For any 3D
+ * point `X`, its sightline from `eye` meets the monitor plane in the forward
+ * viewing direction (`t > 0`, covering both behind-monitor `0 < t < 1` and
+ * in-front-of-monitor `t > 1` geometry) iff the homogeneous denominator
+ * `W(X) > 0`, at normalized coordinates `(U(X)/W(X), V(X)/W(X))`. Because
+ * each nominal corner ray terminates on `(sx, sy) in {-1, +1}^2`, an interior
+ * portion enters `(-1, 1)^2` iff `sx * U(mount) < W(mount)` and
+ * `sy * V(mount) < W(mount)` uniformly across front, rear, and oblique views.
+ * Rays projecting outside either edge (such as the bottom tether rays when
+ * viewing from behind the camera icon) remain visible without touching a pixel
+ * of the video feed.
+ *
+ * The translucent viewshed volume is hidden whenever `eye` lies on the rear
+ * side or outside the front-side frustum cone (where at least one pyramid side
+ * face projects directly across the monitor video), or whenever any ray is
+ * occluded.
+ *
+ * @param {{x: number, y: number, z: number}|null} eye - Viewer ECEF position.
+ * @param {Object|null} plane - Result of `monitorPlaneFrame`.
+ * @param {number} [previousMask=0] - Previous occlusion mask for edge hysteresis.
+ * @returns {number} Bitmask of `MONITOR_OCCLUDE_*` flags.
+ */
+export function monitorPlaneOcclusionMask(eye, plane, previousMask = 0) {
+  if (!eye) return 0;
+  return monitorPlaneOcclusionMaskXYZ(eye.x, eye.y, eye.z, plane, previousMask);
+}
+
+/**
+ * Primitive-coordinate variant of `monitorPlaneOcclusionMask` so per-tick
+ * callers backed by Float64Array buffers avoid HeapNumber boxing.
+ * @param {number} eyeX
+ * @param {number} eyeY
+ * @param {number} eyeZ
+ * @param {Object|null} plane
+ * @param {number} [previousMask=0]
+ * @returns {number}
+ */
+export function monitorPlaneOcclusionMaskXYZ(
+  eyeX,
+  eyeY,
+  eyeZ,
+  plane,
+  previousMask = 0,
+) {
+  if (
+    !plane?.capCenter ||
+    !plane?.mount ||
+    !plane?.forward ||
+    !plane?.right ||
+    !plane?.up
+  )
+    return 0;
+  if (!(plane.halfW > 0 && plane.halfH > 0)) return 0;
+
+  const { capCenter, mount, forward, right, up, halfW, halfH } = plane;
+  const cx = capCenter.x;
+  const cy = capCenter.y;
+  const cz = capCenter.z;
+  const fx = forward.x;
+  const fy = forward.y;
+  const fz = forward.z;
+
+  const mx = mount.x - cx;
+  const my = mount.y - cy;
+  const mz = mount.z - cz;
+  const dMountRaw = mx * fx + my * fy + mz * fz;
+  // Orient outward normal strictly away from the mount even if extreme ground
+  // lift pushed the cap behind the nominal view ray.
+  const sign = dMountRaw > COPLANAR_MOUNT_EPS_M ? -1 : 1;
+  const signedMount = sign * dMountRaw;
+
+  const ex = eyeX - cx;
+  const ey = eyeY - cy;
+  const ez = eyeZ - cz;
+  const eyeDist = Math.hypot(ex, ey, ez);
+  if (!(eyeDist > 0)) return 0;
+
+  const signedEye = sign * (ex * fx + ey * fy + ez * fz);
+  const absCos = Math.abs(signedEye) / eyeDist;
+
+  // Strictly coplanar edge-on singularity (zero projected screen area):
+  // hold previous state so crossing the monitor plane never flashes rays.
+  if (absCos <= PLANE_EDGE_ON_EPS) {
+    return previousMask;
+  }
+
+  // Degenerate coplanar mount: every ray lies in the monitor plane itself and
+  // crosses the video quad from either side.
+  if (signedMount >= -COPLANAR_MOUNT_EPS_M) {
+    return MONITOR_OCCLUDE_ALL_RAYS | MONITOR_OCCLUDE_VOLUME;
+  }
+
+  const rx = right.x;
+  const ry = right.y;
+  const rz = right.z;
+  const ux = up.x;
+  const uy = up.y;
+  const uz = up.z;
+
+  const eyeU = (ex * rx + ey * ry + ez * rz) / halfW;
+  const eyeV = (ex * ux + ey * uy + ez * uz) / halfH;
+  const mountU = (mx * rx + my * ry + mz * rz) / halfW;
+  const mountV = (mx * ux + my * uy + mz * uz) / halfH;
+
+  // When the eye sits directly over the monitor quad and oscillates within
+  // ±GLASS_STRADDLE_EPS_M of the glass plane itself, keep the rear hemisphere
+  // sign active if all rays were already occluded so ±5 cm plane-crossing
+  // jitter never flickers, while exiting immediately if the eye slides past
+  // the quad edge (|eyeU| or |eyeV| > 1 + RAY_OCCLUDE_EXIT_MARGIN).
+  let effectiveSignedEye = signedEye;
+  if (
+    Math.abs(signedEye) <= GLASS_STRADDLE_EPS_M &&
+    Math.abs(eyeU) <= 1 + RAY_OCCLUDE_EXIT_MARGIN &&
+    Math.abs(eyeV) <= 1 + RAY_OCCLUDE_EXIT_MARGIN &&
+    (previousMask & MONITOR_OCCLUDE_ALL_RAYS) === MONITOR_OCCLUDE_ALL_RAYS
+  ) {
+    effectiveSignedEye = GLASS_STRADDLE_EPS_M;
+  }
+
+  const eyeSign = effectiveSignedEye > 0 ? 1 : -1;
+
+  // Homogeneous forward projection of `mount` onto the normalized monitor quad
+  // uniformly across rear (0 < t < 1) and front (t > 1) viewing hemispheres.
+  const wMount = eyeSign * (effectiveSignedEye - signedMount);
+  const uMount = eyeSign * (effectiveSignedEye * mountU - signedMount * eyeU);
+  const vMount = eyeSign * (effectiveSignedEye * mountV - signedMount * eyeV);
+
+  // Positive margin scale continuous across the mount plane (wMount = 0):
+  // equals wMount on the rear hemisphere and far behind the mount, and
+  // |signedMount| between the mount and monitor planes.
+  const marginScale = Math.max(Math.abs(wMount), -signedMount);
+
+  let mask = 0;
+  const actualCorners = plane.corners;
+  for (let i = 0; i < MONITOR_CORNER_TESTS.length; i++) {
+    const [bit, key, sx, sy] = MONITOR_CORNER_TESTS[i];
+    const margin =
+      (previousMask & bit) !== 0
+        ? RAY_OCCLUDE_EXIT_MARGIN
+        : RAY_OCCLUDE_ENTER_MARGIN;
+    const tol = margin * marginScale;
+    let occluded = sx * uMount - wMount < tol && sy * vMount - wMount < tol;
+    if (!occluded && actualCorners) {
+      const c = actualCorners[key];
+      if (c) {
+        const dx = c.x - cx;
+        const dy = c.y - cy;
+        const dz = c.z - cz;
+        const signedC = sign * (dx * fx + dy * fy + dz * fz);
+        const cornerU = (dx * rx + dy * ry + dz * rz) / halfW;
+        const cornerV = (dx * ux + dy * uy + dz * uz) / halfH;
+        const wCorner = eyeSign * (effectiveSignedEye - signedC);
+        const uCorner =
+          eyeSign * (effectiveSignedEye * cornerU - signedC * eyeU);
+        const vCorner =
+          eyeSign * (effectiveSignedEye * cornerV - signedC * eyeV);
+        if (
+          homogeneousSegmentEntersMonitorQuad(
+            uMount,
+            vMount,
+            wMount,
+            uCorner,
+            vCorner,
+            wCorner,
+            ACTUAL_CORNER_QUAD_HALF,
+          )
+        ) {
+          occluded = true;
+        }
+      }
+    }
+    if (occluded) mask |= bit;
+  }
+
+  // Translucent viewshed volume: visible only when the viewer is strictly
+  // inside the front-side frustum cone (zero pyramid side faces between eye
+  // and video) AND no corner ray crosses the monitor quad.
+  const volMargin =
+    (previousMask & MONITOR_OCCLUDE_VOLUME) !== 0
+      ? RAY_OCCLUDE_EXIT_MARGIN
+      : RAY_OCCLUDE_ENTER_MARGIN;
+  const volBound = -wMount - volMargin * marginScale;
+  const eyeInsideFrustum =
+    effectiveSignedEye < 0 &&
+    mask === 0 &&
+    volBound > 0 &&
+    Math.abs(uMount) < volBound &&
+    Math.abs(vMount) < volBound;
+  if (!eyeInsideFrustum) {
+    mask |= MONITOR_OCCLUDE_VOLUME;
+  }
+
+  return mask;
+}
 
 export function createGeometry({ state: layerState, services, parts, source }) {
   const { warmGroundFloor, cachedGroundFloor } = services.ground;
@@ -252,37 +648,6 @@ export function createGeometry({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Unit ECEF direction of the frustum view axis (heading/pitch) at a position.
-   * Used by the plane orientation and the activation obstruction probe — both
-   * need the UNCLAMPED axis, so it comes from the pose, not from clamped points.
-   * @param {Object} camera - Camera pose (headingDeg, pitchDeg).
-   * @param {{x: number, y: number, z: number}} atPos - ECEF position defining the local ENU frame.
-   * @returns {{ dir: {x: number, y: number, z: number}, up: {x: number, y: number, z: number} }} View axis + the
-   *   frame's in-plane "up" (both unit, mutually perpendicular).
-   */
-
-  function frustumFrameEcef(camera, atPos) {
-    const h = toRadians(camera.headingDeg);
-    const p = toRadians(camera.pitchDeg);
-    const enu = eastNorthUp(atPos);
-    // ENU components: view axis + the perpendicular "up" of the pitched cap.
-    const dirEnu = vec(
-      Math.sin(h) * Math.cos(p),
-      Math.cos(h) * Math.cos(p),
-      Math.sin(p),
-    );
-    const upEnu = vec(
-      -Math.sin(p) * Math.sin(h),
-      -Math.sin(p) * Math.cos(h),
-      Math.cos(p),
-    );
-    return {
-      dir: frameVector(enu, dirEnu),
-      up: frameVector(enu, upEnu),
-    };
-  }
-
-  /**
    * Recomputes the pure frustum geometry from the camera pose + the given ground
    * altitude and writes it into the scene: icon position, the 5 wireframe
    * polylines (4 corner rays + closed far-plane rectangle), and the monitor
@@ -302,6 +667,11 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     const positions = parts.rendering.frustumCartesians(geometry);
     record.frustumGeometry = geometry;
     record.frustumPositions = positions;
+    record.monitorPlaneFrame = monitorPlaneFrame(
+      record.camera,
+      geometry,
+      positions,
+    );
     record.position = positions.mount;
     record.camera.absoluteHeightM = geometry.mount.alt;
     parts.rendering.moveCameraIcon(record);
@@ -323,6 +693,9 @@ export function createGeometry({ state: layerState, services, parts, source }) {
       );
     }
     parts.projection.updatePlanePlacement(record);
+    if (record.camera.id === layerState._activeCameraId) {
+      parts.rendering.syncProjectionFrustumOcclusion?.(record, { force: true });
+    }
     // Gizmo handles track the pose they manipulate: refresh when the ACTIVE
     // camera's geometry rewrites (incl. during its own drag).
     if (

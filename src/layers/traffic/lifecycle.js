@@ -1,7 +1,13 @@
 import { observeTrafficSurface } from './surface.js';
 import { CAMERA_CHANGED_THRESHOLD, TRAFFIC_TIMING_ENABLED } from './policy.js';
 import { resolveRoadMode } from './roadModes.js';
-import { cameraOf, drawOf, frameOf } from '../../render/rendererOf.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
+import {
+  cameraOf,
+  drawOf,
+  frameOf,
+  rendererOf,
+} from '../../render/rendererOf.js';
 
 /** Numbers each layer instance's draw sets apart. */
 let instances = 0;
@@ -21,22 +27,46 @@ export function createLifecycle({ state: layerState, parts, source }) {
       layerState._viewer = viewer;
       const instance = ++instances;
       const draw = drawOf(viewer);
-      layerState._dotSet = draw.points({
-        id: `traffic:${instance}:dots`,
-        blend: 'translucent',
-        show: false,
-      });
+      const caps = rendererOf(viewer)?.capabilities;
+      const gpuDots = Boolean(
+        caps?.has?.('motionSegments') && typeof draw.icons === 'function',
+      );
+      layerState._gpuDots = gpuDots;
+      layerState._courseGlide = Boolean(gpuDots && caps?.has?.('courseGlide'));
+      layerState._iconTrueSize = Boolean(
+        gpuDots && caps?.has?.('iconTrueSize'),
+      );
+      layerState._viewSheets = Boolean(
+        gpuDots && layerState._vehicleSprites?.register?.(draw, caps),
+      );
+      layerState._dotSet = gpuDots
+        ? draw.icons({
+            id: `traffic:${instance}:dots`,
+            blend: 'translucent',
+            pickable: false,
+            drawOrder: spriteDrawOrder('traffic'),
+            motionClock: { kind: 'live', delayMs: 0, frames: 'owner' },
+            show: false,
+          })
+        : draw.points({
+            id: `traffic:${instance}:dots`,
+            blend: 'translucent',
+            pickable: false,
+            show: false,
+          });
       // Heat-lines drape on the 3D tiles only, as the dots' roads are
       // sampled there; flow lines ask for terrain too, item by item.
       layerState._heatSet = draw.lines({
         id: `traffic:${instance}:heat`,
         clampTo: 'tiles',
+        pickable: false,
       });
       // The slow heat-lines, made after the jam ones' set so they draw over
       // them, as their primitive was added after the jam lines'.
       layerState._heatOverSet = draw.lines({
         id: `traffic:${instance}:heat-over`,
         clampTo: 'tiles',
+        pickable: false,
       });
 
       // Preset-aware dot styling: adopt the active post-FX style (persisted
@@ -48,14 +78,31 @@ export function createLifecycle({ state: layerState, parts, source }) {
         layerState._stylePreset =
           document?.documentElement?.dataset?.gevStyle || 'normal';
         if (!layerState._styleListenerBound) {
-          window.addEventListener('gev:style-change', (e) =>
-            parts.style.setStylePreset(e?.detail?.style),
-          );
+          window.addEventListener('gev:style-change', (e) => {
+            if (layerState._cockpitVision) return;
+            parts.style.setStylePreset(e?.detail?.style);
+          });
+          window.addEventListener('gev:vision-change', (e) => {
+            layerState._cockpitVision = e?.detail?.cockpit === true;
+            parts.style.setStylePreset(e?.detail?.style);
+          });
           layerState._styleListenerBound = true;
+        }
+        const initialQuality = document?.documentElement?.dataset?.gevQuality;
+        if (initialQuality) {
+          layerState._qualityTier = initialQuality;
+        }
+        if (!layerState._qualityListenerBound) {
+          window.addEventListener('gev:quality-change', (e) =>
+            parts.style.setQualityTier?.(e?.detail?.resolved),
+          );
+          layerState._qualityListenerBound = true;
         }
       }
       parts.style.refreshBucketColors();
-      console.log('[Data:Traffic] Initialized');
+      console.log(
+        `[Data:Traffic] Initialized (${gpuDots ? 'gpu-icons' : 'points'})`,
+      );
     },
 
     /**

@@ -7405,6 +7405,7 @@ async function requestStreetLevel(
       providerName,
       label,
       armed: true,
+      ...(snapshot.consentRequired === true ? { consentRequired: true } : {}),
       flew: location !== null,
       ...(location ? { location: location.label } : {}),
     };
@@ -7493,6 +7494,26 @@ async function requestStreetLevel(
         location,
         aim: 'sky',
       });
+    // The source waits for the viewer's permission
+    // (src/privacy/externalMedia.js): the request waits too, armed for the
+    // notice, and the host reads why.
+    if (after.consentRequired === true) {
+      if (!dockedReplacement)
+        layerModule.armNearest?.(point, {
+          providerIds: [provider],
+          ...(snapshot.groundClick === true
+            ? { radiusM: STREET_LEVEL_WIDE_RADIUS_M }
+            : {}),
+          waitsForConsent: true,
+        });
+      return fail(
+        'imagery',
+        street.error ||
+          after.error ||
+          `${providerName} imagery could not be opened`,
+        { location, imageryError: true, consentRequired: true },
+      );
+    }
     // The source or the viewer failed: an error, not missing coverage.
     if (street.nearestOutcome !== 'empty')
       return fail(

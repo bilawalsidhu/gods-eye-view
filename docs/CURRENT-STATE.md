@@ -9,15 +9,27 @@ layers across seven altitude bands (`G0` Globe >= 7,000 km down to `G6`
 District < 9 km) with ±12 % hysteresis, a 1.3 s camera settle (2.6 s long dwell
 for heavy/slow `local-firms` and `cctv`), a 1.5 s live/replay settle, pure
 viewport coverage checks (plus a one-shot `cctv.hasCamerasNear` probe), and
-measured session heap budgets (400 MB / max 10 automatic layers on desktop;
-130 MB / max 6 excluding Active Fires and Cameras on constrained devices).
+measured session heap budgets (300 MB / max 10 automatic layers on desktop;
+130 MB / max 6 excluding Cameras on constrained devices).
+Rain radar and Lightning density fade with camera height only where Smart
+Layers merely keeps them (`radarAltitudeOpacityFactor`,
+`lightningAltitudeOpacityFactor` in `src/layers/weather/index.js`, set from
+`src/data/viewBands.js`): radar is drawn in full across Country and Regional
+(2,400 km down to 120 km) and fades across Metro to nothing at 39.6 km, where
+it is retired, and above Country to nothing at 2,688 km; a layer the person
+switched on keeps 55 % outside that window. A layer whose enable or first
+fetch failed is retired in silence and tried again after 15 s, then 60 s
+(both by themselves, the camera at rest), then after 5 min on the next
+settled view (`retryCooldownMs` in `src/smartLayers/policy.js`); data
+arriving, or Smart Layers switched on again, starts the count over.
 Automatic layer changes use the non-explicit origin `'smart'`
 (`SMART_LAYER_ORIGIN`), never write `gev:layer-state:v2`, never appear in share
 links, never touch layers explicitly chosen by the user, and suppress failure /
 block toasts in `contextLayerChanges.js`. Owned layers display a clickable
 `AUTO` chip in the Data Layers row that pins them via origin `'user'`, and each
-settled transition announces a 7 s action toast with `Undo` (paused on hover or
-focus, suppressed during pauses, clean view, recording, start and resume). The
+settled transition announces a 4 s action toast with `Undo` (paused on hover or
+focus, hidden as soon as the camera moves, suppressed during pauses, clean
+view, recording, start and resume). The
 master switch lives at the top of Data Layers and persists in
 `gev:smart-layers:v1`. Panel edge-scroll (`src/ui/railEdgeScroll.js`) bounds
 its edge strip vertically to the rail box and ignores the margin when no panel
@@ -966,7 +978,8 @@ pass until the heading is pressed.
 Each row counts down to its pass ("in 12:34", "Up now · 3:20 left", then its
 age; `countdownText` in `src/ui/contextTime.js`), and has a Path button that
 draws its ground track on the map and flies the camera out above the place
-far enough to show it. A recent swath pass in light of Sentinel-2A, 2B or 2C,
+far enough to show it. Path is pressed while that track is on the map and
+takes it off again; after Hide on map it draws it again. A recent swath pass in light of Sentinel-2A, 2B or 2C,
 Landsat 8 or 9, or NOAA-21 also has an Image button: it turns Recent Imagery
 on over the place, filtered to that satellite, with that day pinned
 (`showPassImagery` in `src/ui/imageryHere.js`), and shows it in Inspect over
@@ -974,9 +987,25 @@ the card) and Next satellite pass (`next_satellite_pass`: the next pass
 over the place of a satellite by name or NORAD number, the ISS by default; a
 name several satellites share, such as Sentinel-2, a constellation, or an
 emptied name with one of the Satellites layer's categories gives the first
-to rise). A typed place or the view gets a pin for the observer, named for
+to rise; a name given with a category finds only the satellites the layer
+puts in it, so the stations group's CubeSats are no stations). A typed place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
+
+An evidence item may also carry a `band`: rings of `{lat, lon}` that Path
+draws under its track as amber areas with no size label (`measure: false` in
+`src/annotations/annotationEngine.js`), such as the ground a sensor covers
+beside the track; they come and go with the path (`showPath` in
+`src/workflows/runs.js`, `annotationOverlay` in `src/app/workflows.js`).
+Core's own workflows give none. For an app that registers workflows of its
+own on the same orbits, `@gods-eye-view/core/tools` exports the satellite
+lookup and pass maths the pass tools use (`satelliteCandidates`,
+`findPasses`, `passTrack`, `coverageOf`, `sensorField`, `meanAltitudeKm`,
+`elevationAtGroundKm`, `offNadirAtGroundKm`, `compassOf`,
+`observerSolarElevation`, `loadImagingSensors`, `matchImagingSensor`,
+`LEO_MIN_REVS_PER_DAY`, `DAYLIGHT_SUN_DEG`), and
+`@gods-eye-view/core/geo/distance` the great-circle helpers
+(`src/geoDistance.js`).
 
 The omnibar offers "Run {workflow}" for a line that names a workflow by its
 title or one of its phrases with a place, "here" or "in this view" ("live
@@ -1615,7 +1644,8 @@ The Cameras, News and Recent Imagery readouts use
 bar, filters, and a caret pager (five rows a page, six for Recent Imagery)
 that remembers the page for the session. A selected item's details can take the list's place; Back returns focus to
 its row. Camera and news controls use the visible order. Recentering preserves
-the camera list’s walking order. With Context
+the camera list’s walking order. A camera list scoped to a place by the
+Omnibar walks the cameras around that place. With Context
 closed, the camera walk falls back to cameras nearest the view. Recent Imagery
 shows days as rows or offers Draw an area.
 The Labels and 3D aircraft settings stay in Visual.
@@ -1676,8 +1706,12 @@ altitude (`swathBands` in `src/cockpitSwath.js`), the footprint is that Swath
 as one scene square to its ground track (off to the look side for a radar);
 otherwise it is a nadir cone of the Context radius, so the Radius slider sizes
 it. Every 4 s the ring reads a moving item's tracked position or latest record,
-including while Context is collapsed; a satellite's volume uses the same drawn position and ground-track bearing
-as its dot on every rendered frame. A held position needs no geometry update. Show range on map (a circle icon) is
+including while Context is collapsed; a satellite's volume uses the same drawn
+position and ground-track bearing as its dot on every rendered frame, and a
+tracked civil or military aircraft's ring updates in place on every rendered
+frame from the same drawn position (`getTrackedDrawnPosition`) so timeline
+scrubbing and playback stay frame-locked with zero lag. A held position needs
+no geometry update. Show range on map (a circle icon) is
 on by default and remembers its state. Only a change in centre, height or
 radius redraws the ring. Collapsing Context keeps the ring with the selection.
 Clean View and recording hide it, also while Context is collapsed. Entering the
@@ -2506,6 +2540,16 @@ local clips use the fallback; the public pack bundles no witness
 clips. Chrome and Safari retain embeds even when visiting a Pinokio-launched
 server. This compatibility fallback does not repair Pinokio's navigation handler.
 
+Where the host asks before third-party media loads
+([APPLICATION.md](APPLICATION.md#third-party-media)), a YouTube, Facebook or
+X source not yet allowed is neither preloaded nor preconnected, and an
+evidence poster on YouTube's server waits too. The source card shows the
+permission notice in the player's place and is shown again with its player
+once the provider is allowed; a refusal turns a playing card back into its
+notice and drops a warmed player. A directed scene treats a card on its
+notice as a source card: the shot keeps its authored dwell, and the clip's
+hold starts once the viewer allows it.
+
 Nepal flood lines classify the active terrain or photoreal surface, and the surge marker follows that surface. Route coordinates stay geographic; dynamic lines do not rely on unsupported depth-failure materials. Later media-only shots keep their completed source-path history throughout arrival and card reveal.
 
 Scene Stop, replacement, seek, and teardown revoke the Upper Valley locator's delayed camera approach and orbit while preserving its visible callout. A revoked timer or camera callback cannot start another flight or interfere with a newer shot.
@@ -2579,7 +2623,9 @@ render services. Selected cards and Data attribution identify OpenStreetMap.
 Layer state and the voice layer tools include `alpr-cameras`.
 The row count explicitly says **nearby**: loaded records can be outside the
 screen. Cyan camera badges use Manjunath's camera artwork; selection switches to a
-larger coral badge with corner brackets and an animated tactical card. Numeric
+larger coral badge with corner brackets and an animated tactical card. A host's
+Atlas presentation replaces the artwork with stemmed atlas badges (see
+[Atlas marker presentation](#atlas-marker-presentation)). Numeric
 mapped bearings draw illustrative 90 m direction wedges (not measured coverage).
 A camera whose OSM `model` tag names known hardware (Motorola Solutions Vigilant,
 Genetec AutoVu, Axis, Verkada, Bosch MIC) gets a `SPEC` line on its card from vendored datasheet records
@@ -2591,7 +2637,10 @@ tags show the G2 (1280x960) record and G3 tags the G3 record. The default
 hourly extract has no `model` field; an Overpass-backed source or a custom
 adapter record's optional `model` fills it.
 The shared overlay paints gradients for at most 64 nearby cameras, promoting the
-selected camera; farther cameras keep native Cesium badges without wedges.
+selected camera; farther cameras keep native Cesium badges without wedges. It
+paints first in the z4 `surface-marker` lane, on the surface canvas, as CCTV
+count markers do: ambient camera thumbnails, detection brackets, every card
+and the selected camera's callout paint above its badges and wedges.
 Wedges are not native ground-clamped geometry: a ground polyline plus a
 classification polygon per camera costs about 40 ms per frame for 200 downtown
 cameras on photoreal tiles. Badges sit on the cached ground floor (validated mesh or DEM,
@@ -2755,6 +2804,35 @@ and viewer pose. With no active camera the panel exposes no stale
 dropdown/FOCUS/calibration target; NEXT starts at the first catalog entry and
 PREVIOUS starts at the last.
 
+A CCTV source's `getMediaUrl(camera)` is asked again each time the layer
+publishes its state (and on each docked-camera read); the projection plane and
+the docked camera replace their stream only when the URL names something else,
+ignoring the `ts` and `lease` parameters the layer adds, and also from the
+stills a failure fell back to. A `null` URL shows the camera's stills until it
+gives one (`src/layers/cctv/projection.js`, `src/ui/dockedCamera.js`).
+
+An HLS media URL may carry a start time, `at=<Unix ms>`. The player
+(`src/layers/cctv/videoPlayback.js`) then reads the variant playlist itself
+and starts at the segment whose program date time holds that time; hls.js's
+first load of that variant is answered with the text read. A finite playlist
+goes on into the next one from its end time. A playlist or segment load that
+fails with 401, 403, 404, 410 or no status reloads at the playhead's capture
+time (a live playlist reloads as given, at its live edge); in a finite or
+event playlist a segment or init segment that answers 410 is moved past. Three failures in a row, with any loaded segment starting the count
+again, fall back to stills; a master playlist's 404 does at once. A variant
+that answers 404 with `{"next": <Unix ms>|null}` shows stills and tries again
+once the clock reaches that time (every minute for `null`); a docked view of
+that camera shows stills too, with no stream of its own, and it and a
+camera card keep the waiting stream so video comes back at `next`. A reload keeps the
+frame shown on the plane (drawn onto its canvas) and in the dock until the new
+source plays. The buffer
+governor paces only a live window; finite and event playlists play at 1x. The
+layer's `pauseStreams()`/`resumeStreams()` hold every attached stream where it
+is: paused, a stream loads nothing, its waits and recoveries stop until
+resume, and one attached meanwhile starts paused on its first frame; a live
+window resumes by reloading with `at=` its frozen frame's capture time, so a
+live source that ignores `at` restarts at its window's oldest segment.
+
 CCTV loops finite video clips (live HLS does not loop) and has color-coded
 viewsheds, save-gated direct-manipulation calibration, `viewshed`/`adjust` voice
 actions, shared-floor E/N drag grounding, and bounded snapshot requests.
@@ -2883,6 +2961,16 @@ the view it was in is hidden), and so does leaving the LIVE page; the view
 now shown offers Play again. Previous, Next and the tabs reach the LIVE page;
 the automatic 9-second cycle never turns to it and waits while it is shown.
 The credit links the owner and the stream's own page.
+A host that asks before third-party media loads
+([APPLICATION.md](APPLICATION.md#third-party-media)) changes Play while
+YouTube is not allowed: the screen shows "This video is from YouTube. Loading
+it lets YouTube set cookies." with Load and Always allow
+(`ExternalMediaNotice.vue`), the status reads "Waiting for your permission",
+and no player is built until the viewer allows YouTube. The stream then
+starts by itself. Hiding the view, or a selection without that stream,
+withdraws the notice, so a later allow plays nothing unseen. When the host
+refuses YouTube again, the player goes whatever it shows, and one loading or
+playing gives way to the notice.
 The model is NASA/JSC IGOAL's current-configuration station, reduced to 3 MB
 with its joints kept as nodes (`public/models/README.md`), fetched only once
 the camera nears its range, and drawn as an item of a `models` set of the
@@ -4214,7 +4302,19 @@ frame, with no ground clamp. Entry opens in the plain optical vision style
 with Google 3D tiles shown, which stay coarse from hundreds of kilometres up,
 the map switches to Esri imagery, and exit puts it back unless the operator
 picked another map meanwhile; another owner already holding the map (an
-imagery comparison) keeps it as it is. While orbit holds the lease, Recent
+imagery comparison) keeps it as it is. The switch shows no blank globe: a
+hidden globe has loaded no terrain or imagery, so the Cesium globe port
+(`beginHandoff` in `src/render/cesium/globe.js`) shows it transparent while
+it loads (`src/render/cesium/globePreload.js`) and keeps the 3D tiles drawn
+until its surface is in, or 4 s have passed; the map stack installs the
+stack's terrain before it shows a hidden globe (`_activateGlobeStack` in
+`src/maps/controller.js`), so that surface is not dropped and loaded twice;
+terrain that takes more than 4 s (`HIDDEN_GLOBE_TERRAIN_WAIT_MS`) is not
+waited for: the globe is shown on the terrain in place and the switch (and
+the lease's `ready`) settles there; the late terrain is installed if it ever
+arrives, unless a newer switch has replaced this one.
+Any switch from Google 3D to a globe stack hands over this way. While orbit
+holds the lease, Recent
 Imagery cannot take it: turned on in orbit, the layer reports the comparison
 in use until, after exit, it is turned off and on again or its shown days
 are cleared and picked again. The Cockpit cloud pass is off in orbit
@@ -4903,6 +5003,24 @@ between paints it instead of owing it again. A ResizeObserver
 catches every other way a panel is
 displayed, before the browser draws it. A list whose presented rows equal the
 ones it shows is not rendered again.
+
+A row whose layer draws its marks in set colours carries them as a swatch: a
+dot per colour at the start of the line under its name, on or off, so the
+name's line gives up no room. The layer names them from the constants it
+draws with, in an optional `getMapSwatch()` returning `[{ color, label? }]`
+(`mapSwatch` in the manager's `getAll()`, `presentMapSwatch` in
+`src/ui/layerPanel.js`; four dots at most, a label is the dot's tooltip, and
+a layer that loads no catalog gives English as `labelKey` with its
+`labelContext`):
+Cameras by feed (live video, snapshot, and unknown as a ring: `hollow`),
+Mapped ALPR Cameras, Mapped Installations by class, Earthquakes by depth
+band (the epicentre markers' colours), and Data
+Centers and Dams, which show their far dots' colour where a presentation
+draws those (`globeDotColor` with `globeDotsLimit`) and their pins' otherwise.
+While a row's own controls show a colour key (a legend, or chips with
+swatches: the Cameras feed chips, ALPR's Camera badges), the swatch gives way
+to it (`controlsKeyColors`), so the colours are never listed twice.
+Submarine Cables has none: each cable is drawn in its own colour.
 
 One interface joins a layer to the panel. A layer describes its row and
 readout as data, `getRowControls()` (a read with no side effects, carrying the
@@ -5796,6 +5914,209 @@ slice at a time. A tile last reached before Cesium's frame number wrapped
 later and unchanged counts costs no pass. Cesium asks for a pruned tileset
 again if the view returns, so what is drawn does not change.
 
+## Atlas marker presentation
+
+A host can draw CCTV, ALPR, infrastructure and installation markers in one
+Atlas visual language through `createApplicationCatalog({ layerPresentation })`.
+Open Core passes none, so its own markers are unchanged. The stemmed styling
+needs GPU icon extras (the `iconTrueSize` capability, WebGL 2); on WebGL 1
+every layer keeps its classic markers, and CCTV glow mode drops the
+`fadeByDistance` WebGL 1 icons refuse.
+
+Every layer follows the same eye-height tiers (`ATLAS_TIERS`,
+`src/data/atlasMarkers.js`):
+
+- **Globe and continental**, above 25 km: plain rimless glow dots, no stems.
+- **Metro**, 25 to 2.5 km: heads stand on fine stems that grow as the view
+  descends (`rise` from 25 km, `short` below 19 km, `full` below 13 km, ±6 %
+  hysteresis). Stems remain upright across normal oblique views (up to 74°
+  below the horizon), shortening smoothly only as the view approaches near-nadir
+  top-down (74°–86° on the continuous curve; 74°/84° on discrete variants).
+- **Street**, below 2.5 km (±12 % hysteresis): dark circular badges flat on
+  their ground points, with no stem. A selected or active item draws its flat
+  focus-bracket badge on the ground at every height (hiding its stem).
+
+Only the rimless glow head ever stands on a stem and turns with it (it is
+rotationally symmetric, so the turn never shows in it). A badge has a glyph
+and is never turned, so it is upright in every view, and it sits where the
+layer's cards, labels and view wedges anchor.
+
+Tiers follow the view while it moves, not only when it settles: each layer
+re-reads its tier on the camera's `changed` event at
+`ATLAS_TIER_CHANGED_THRESHOLD` (1 % of eye height or of half the field of
+view, well inside every hysteresis band), or on its own frame walk, and
+writes only when the tier changed. A continuous zoom crosses each tier as it
+passes; a view inside a band reads the pose and writes nothing.
+
+The glow orb shares one luminous translucent geometry across CCTV, ALPR,
+installations, datacenters and dams via `ATLAS_ORB_RECIPES`
+(`src/data/atlasMarkers.js`), rendered by `atlasGlowStemSvg` with a crisp
+1.6-unit dark contact rim (`#04070b` at 0.55 opacity, 1.2-unit at orbital
+altitude) so stacked markers separate cleanly without blending into solid
+patches. Each layer uses a single accent colour across its Data Layers row
+swatch, feed chips, orbital dots, glow orbs, stems, badge rims, footprints and
+cards (`cctv.atlas.accent`, `alpr.atlas.accent`, `installations.badgeAccent`,
+and `datacenters`/`dams` `badgeAccent`). CCTV distinguishes live video (0.95
+core with white pip), snapshots (0.62 translucent core without pip), and
+unverified feeds (hollow 1.6-unit ring) by shape and luminance inside that
+single hue.
+
+Selecting a stemmed marker plays a shared three-phase collapse-then-zoom
+transition (`createAtlasSelectionCollapse`, `src/data/atlasMarkers.js`) across
+CCTV, ALPR, installations, datacenters and dams:
+- **Collapse** (`ATLAS_SELECT_COLLAPSE_MS = 240 ms`, `easeInOutCubic`): the orb
+  descends its stem to the ground anchor with zero frames showing a flat badge
+  while the stem is still visible.
+- **Handoff** (`ATLAS_SELECT_HANDOFF_MS = 160 ms`): camera flight (`easing:
+  'cubicInOut'`) begins once the orb reaches the ground point; under
+  `prefers-reduced-motion: reduce`, collapse completes in 0 ms and flight starts
+  immediately.
+- **Bloom / Release**: the flat focus-bracket badge blooms over 220 ms at the
+  ground anchor; deselecting above the street tier re-grows the stem over
+  `ATLAS_SELECT_RELEASE_MS = 160 ms` (`easeOutCubic`). Clicking a ground dot or
+  street-tier badge skips collapse and starts the camera flight immediately.
+
+- **Orbital & continental CCTV readability**: `GLOW_BAND_MACRO_M` is 7,000 km
+  with 16 px orbital and 12 px continental cell pitches and a tightened
+  `0.90–1.20` count scale so clustered cameras stay legible. Disabling CCTV
+  calls `hideViewIcons()` before clearing `_viewRecords` and the glow pass
+  skips stemmed sprites at bands `≤ 1`, preventing stale metro sprites from
+  surviving a disable/re-enable across zoom levels.
+- **Altitude-gated flight subordination** (`src/data/staticLayerPresence.js`):
+  whenever any of the five static layers (`cctv`, `alpr`, `datacenters`, `dams`,
+  `installations`) is enabled, live aircraft subordinate smoothly over 250–800 km
+  camera altitude (quantised to 8 log-altitude steps): fleet thinning tightens
+  (`sizeStrength` 0.5→0.8, `overlap` 0.8→2.4, `farScale` 0.75→0.50), fleet alpha
+  reduces to `0.50` (exempting tracked, selected, focused, emergency, military,
+  spotlighted and 3D-model contacts), flight detection callouts cap at 3
+  (`SUBORDINATED_FLIGHT_CALLOUT_CAP`), and ambient flight corner brackets fade
+  out (`1 - s`). With all five static layers disabled, flights render identically
+  to baseline.
+
+The sprites are pre-baked SVG icons, built once per visual key and rasterised
+once into the shared GPU icon atlas; no sprite is drawn on a canvas per frame
+(the close-in ALPR overlay paints its cached badge image there, as it always
+painted its artwork). A stemmed sprite is symmetric about its ground point:
+the head and stem fill its upper half and its lower half is empty, never drawn
+or picked. It is drawn centred on its ground position with
+`rotationMode: 'axis'` along the local vertical. The icon shader turns an
+axis-rotated icon by the screen direction from its projected anchor to a
+projected point up the axis, perspective included, as the stub renderer and the
+ALPR canvas overlay do, so stems lean with perspective like the infrastructure
+stems' 3D lines, and the GPU-to-canvas handoff does not move them. An
+axis-rotated item takes its set onto the GPU icon set where the extras exist
+(a Cesium billboard would turn it by its own aligned-axis angle), but only
+when every item the set would hold can draw there and fits the shared icon
+atlas: a pixel offset that scales with distance (a KML icon's hot spot) only
+billboards draw, so a KML file mixing headed pins with and without hot spots,
+or one with more distinct icons than the atlas holds, stays billboards whole.
+An item that needs the GPU set still refuses what it cannot take. A promotion
+waiting on its images re-checks what the set holds before warming them, and
+is dropped when a replacement no longer qualifies, so it never fills the atlas
+for a set that will stay on billboards. The
+canvas measures the lean to a point up the vertical a twentieth of the eye
+distance away (at least 20 m), so a rolled, off-centre view still projects it
+far enough to read. The query port's `project(position, out)` writes into
+`out` when given, so per-frame callers allocate nothing. The stem
+tapers and fades from under the head to a faint contact pip on the ground.
+Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
+1x DPR on bright imagery.
+
+- **CCTV** (`cctv.atlas`, glow mode only, `src/layers/cctv/atlasStyles.js`):
+  globe-band dots stay plain; metro-tier heads stand on stems; street-tier
+  cameras draw flat badges with a white camera glyph; the active camera draws
+  its flat badge with warm-white focus brackets at every height. A view that
+  crosses a tier mid-move runs the view pass at once (`atlasTierTick`,
+  `src/layers/cctv/lifecycle.js`). A camera's `CAM-*` detection tag takes the
+  flat badge's footprint (`bracketHalfWidth`), so its bracket hugs the badge
+  and its label starts outside it; a lone camera's glow summary card and its
+  leader start outside the badge too. While the active camera's monitor plane
+  shows its title card, the camera's `CAM-*` tag keeps its bracket and drops
+  its label (`skipLabel`), so one name stands by the video, not two. The
+  active badge's disc is opaque, so it writes depth on the near plane and the
+  translucent monitor plane never draws across it. The title card stands
+  above whichever of the plane's label point and four corners projects
+  highest, so a steep or straight-down view, which foreshortens the plane
+  under its own label point, leaves the video quad uncovered; while a view
+  projects that card onto the badge it is anchored on the badge instead,
+  clear of the focus brackets (`cctvTitleAnchor` and `syncTitleAnchor`,
+  `src/layers/cctv/projection.js`; six projections a frame while a camera is
+  active). The slate glow dot of an unverified feed has the same core and
+  halo as the video and still dots. The styler only decorates the fields the glow
+  passes already chose, so thinning, clustering, hover and cards are unchanged,
+  and a steady pan writes and allocates nothing (field sets are cached per
+  record and compared before anything is built). Glow-mode feed colours
+  (`CCTV_VIDEO_HEX`, `CCTV_STILL_HEX`) default to luminous cyan for live video
+  and coral-amber for stills when no single-hex `cctv.atlas.accent` is supplied;
+  when `cctv.atlas.accent` is configured, all three feed kinds draw from that
+  single accent (video: 0.95 core + white pip; still: 0.62 core without pip;
+  unknown: hollow ring) and `getMapSwatch()` renders one dot in that accent.
+  The classic marker mode keeps its own green and sky tones.
+- **ALPR** (`alpr.atlas: { accent, selectedAccent }`): metro-tier glow heads on
+  stems, flat street-tier plate-reader badges in the accent (a crisp white
+  license-plate glyph, distinct from CCTV's camera glyph), and the selected
+  camera's flat plate badge with focus brackets in `selectedAccent` at every
+  height, re-tiered as the view moves
+  and when it settles (one redraw per tier change). The badge is centred on
+  the ground point its direction wedge fans from, so it sits on the wedge's
+  apex. The close-in overlay's cohort follows a moving view too (at most
+  every 200 ms, `followView`), so a camera the view arrives at or orbits to
+  draws its badge and wedge at once, not when the camera stops. Under
+  photoreal tiles with the globe hidden, a camera whose floor cell is still
+  cold takes a provisional anchor (loaded terrain, else a resolved
+  neighbour's ground, else the ellipsoid) instead of waiting for a depth
+  sample; it takes the floor when that resolves, is depth-checked once the
+  camera is still, and its badge and wedge ease across in 220 ms. A stemmed marker is picked where it is drawn; only a flat
+  one keeps the larger pick proxy. The close-in canvas overlay paints the same
+  sprite (a stemmed glow head turned about its ground point), and colours the direction wedges with
+  the accent; it reuses its hit targets, paint entries, probe point,
+  projected points and wedge colour strings (two maps keyed by the colour
+  alone), so a repeated paint allocates nothing per marker. Zoomed out, city coverage draws the flat accent glow
+  dot. The city dots, legend and every other atlas look share one gate (an
+  atlas presentation with GPU icon extras): on WebGL 1 all keep the classic
+  artwork and copy. A
+  selected camera's callout anchors on its flat badge, at the ground point
+  the follow camera frames (the entity record's `visualPosition`), and its
+  straight tick stops 3 px past the focus brackets on whichever side the
+  card stands (the badge is upright, so the brackets reach the same in a
+  rolled view). The badge scale is read at the eye distance to the drawn
+  marker (`alprIconPosition`), so raised ground keeps the clearance right.
+  A still view re-measures nothing: the clearance is kept until
+  the projected anchor, or a fixed point up or east of it, moves (so a zoom
+  straight down onto a centred marker re-measures too), and a clearance
+  change publishes the readout once (an east point behind the eye only
+  misses the cache; the callout stays). A selected native marker on its
+  resolved floor keeps its readout position until it is placed again (floor
+  resolved, surface or coordinate change): still frames read no ground
+  height and build no position. With
+  `ambientDetection: false` no camera is detectable, so no direction pills or
+  counts show; the selected badge's brackets and card mark the selection.
+- **Infrastructure**: `stemStyle: 'gossamer'` on a datacenter or dam
+  presentation draws its stems as a finer hairline (1 px at 0.58 alpha,
+  against 1.25 px at 0.72). It stays a solid line on purpose: only solid lines
+  settle into the renderer's static batch, and a glow line would cost a
+  material and a draw command every frame. `atlasTiers: { metroStemPx }`
+  (badge mode) puts stems and markers on the Atlas tiers: no
+  stem and a luminous radial-glow orb (with bright white inner pip) above 25 km,
+  a stem growing to `metroStemPx` through the metro tier under the glow orb,
+  and the badge flat on its ground point below 2.5 km. A selected datacenter or
+  dam anchors its flat focus-bracket badge directly on the ground site and hides
+  its stem at every height.
+  The tier is read on every frame the view moves, ahead of the walk's own
+  450 ms interval, and a crossing walks at once.
+  A tier change redraws every stem and marker once; records built anew (a
+  re-enable, `replaceFeatures`) take the current tier at once, and the badge
+  stagger lifts badges only in the street tier, so no flushed stem shows above
+  25 km and metro stems stay one height.
+- **Installations** (`installations.atlas: true`, badge mode): the rimless
+  luminous radial-glow orb (with white inner pip) above 25 km (never the badge
+  there), the orb on a growing stem through the metro tier, and the tactical
+  badge flat on its ground point below 2.5 km and whenever the site is selected
+  (with warm-white focus brackets when selected). The tier is read before the first write, so a layer enabled
+  straight into the metro tier draws stems at once, and again on camera moves
+  (at most `MILITARY_POINT_CAP` writes per tier change). `badgeAccent` and
+  `badgeGlyphColor` draw every class in one accent family.
+
 ## Infrastructure marker visibility
 
 Datacenter/dam registration uses fresh reusable factories with the application's
@@ -6155,16 +6476,53 @@ which embeds the MAP_KEY.
   contact", "No mapped sites in view") and tile failures read "Map tiles
   temporarily unavailable". Google Places
   search/classification stays separate. Configured Overpass can
-  supply named sites; a not-configured miss switches to tiles once.
-  Retryable tile/configured-upstream failures use a 30–240 second
-  backoff, extended when Retry-After requires it. The top status and Contacts row explain the
-  outage and scheduled countdown; an active retry says "Retrying mapped
-  sites" and successful recovery clears the previous error. Known upstream
-  rate limits, timeouts, and query failures are distinguished without exposing
-  raw server errors. Failures from other loading layers take precedence.
+  supply named sites; a not-configured miss switches to tiles for the session.
+  Transient Overpass failures (`429`, `502`, `503`, `504`, `rate_limited`,
+  `timeout`, `query_failed`, or transport disconnects/timeouts — never access
+  denials or caller aborts) fall back to map tiles without latching permanent
+  unavailability: when tiles succeed, installations render immediately, the
+  previous error clears, no retry is scheduled, and the next load tries live
+  Overpass again. When both Overpass and tile fallback fail (double failure),
+  the original Overpass error, HTTP status, and `Retry-After` cooldown surface
+  and retryable failures use a 30–240 second backoff, extended when
+  `Retry-After` (delta-seconds or HTTP-date) requires it. The top status and
+  Contacts row explain the outage and scheduled countdown; an active retry says
+  "Retrying mapped sites" and successful recovery clears the previous error.
+  Known upstream rate limits, timeouts, and query failures are distinguished
+  without exposing raw server errors. Failures from other loading layers take
+  precedence.
 - Click a selected installation again or click elsewhere on the map to clear
   its selection. Clearing the installation does not clear another layer's
   newly selected contact, and refreshes do not revive the cleared site.
+- A selected installation keeps its whole footprint fill and outline at every
+  zoom, and its card keeps its title and lines.
+  A view's tiles hold only the part of a footprint that view covers, and a
+  view too wide for the 16-tile cap loads bundled name points with no
+  footprint at all. So selecting a site reads its whole footprint at once
+  (`getSiteFootprint` in `src/layers/installations/source.js`, started by
+  `resolveFootprint` in `selection.js`): the fragments of the site's own OSM
+  elements, as selected, in the tiles its named box covers, at the finest of
+  z12 to z9 that fits 48 tiles, following the polygon into neighbouring
+  tiles while it runs on, so the outline closes all the way round. A touching
+  site that was not part of the selection is not joined to it. The fill
+  waits for this read rather than draw the view's part first. A read that
+  fails, or lost a tile and found none of the site in the rest, leaves the
+  view's geometry; a read that lost a tile draws what it
+  got but is not taken for the whole footprint (`wholeFootprint` is set only
+  once the outline closed), and either is read again with each refresh until
+  it closes. A site too large for the tile cap stays open and is not read
+  again.
+  From then on the record is the selection's (`selectedGeometry`): each
+  refresh puts it back in place of what the view brought for that site
+  (`retainSelected`), a view's tiles never replace what the site's own read
+  gave (`siteFootprint`), its drawn items
+  are not drawn again, and its name, member lines and label point no longer
+  follow the view. Every other site still thins to its point. A view that no
+  longer holds the site releases it. Deselecting, selecting another entity
+  or turning the layer off drops the kept record at once, aborts a read
+  under way and puts back what the view had. The read is the selected
+  site's alone, never a view's ambient load; a source without
+  `getSiteFootprint` keeps the geometry its view gave.
 - Installation ways and relations without an explicit center use the midpoint
   of finite, ordered bounds spanning at most 10 degrees per axis. Explicit
   coordinates and centers retain precedence; invalid bounds are dropped.
@@ -6630,9 +6988,14 @@ ANY live overlay source fires 0 postRender / 5 s, the same as an empty scene.
 Genuine chrome changes (occluder add/remove, own-attribute flips, resizes)
 still invalidate; `qa-cables-overlay.mjs` gates idle at ≤6 / 5 s.
 
-Shared placement records keep the raw anchor plus one signed integer leader
-offset; painters apply that offset without materializing four pairs of
-computed doubles per entry. The arbiter's spread distances and compact
+Shared placement records keep pure subpixel coordinates (`rect.x`, `rect.y`,
+`centerX/Y`, `anchorX/Y`) and the exact fractional signed leader offset for
+every static and dynamic layer (`worldOverlayDraw.js`, `worldOverlay.js`,
+HAL-1638) so labels glide smoothly during pan/drag without integer pixel
+snapping or stop-frame pop; dedicated double-seeded `PlacementRect`,
+`OverlayPlacement`, `PaintRect`, `Position`, `ScreenPoint`, and
+`PlacementInput` shapes keep those coordinates in V8 double fields without
+per-frame heap-number boxing. The arbiter's spread distances and compact
 placement-availability masks live in pooled numeric buffers. Because solve
 occupancy only grows, few-placement identities whose complete set is blocked
 are dismissed once instead of being returned and re-spread; the authoritative
@@ -7255,6 +7618,14 @@ layer's `requiresKeyId` is null and each chip reports its own key.
 Google Street View (`providers/google/`) runs on the Maps JavaScript API with
 the browser `GOOGLE_MAPS_API_KEY`, which needs that API enabled; it is loaded
 on first use (`mapsLoader.js`, CSP `script-src https://maps.googleapis.com`).
+Where the host asks before third-party media loads
+([APPLICATION.md](APPLICATION.md#third-party-media)), the script is not requested until the viewer
+allows Google: the switched-on chip reports `consentRequired`, the row's alert
+line reads "Street View is from Google. Loading it lets Google set cookies."
+with Load and Always allow chips, OPEN and the ground click are withheld, and
+a lookup made anyway fails with "Google Street View loads only after you
+allow Google". A refusal of Google closes an open panorama, and none opens
+until Google is allowed again.
 Its chip starts off (`defaultOn: false`; a link without its switch keeps it off) because every
 panorama load is billed to the key. Google's terms forbid Street View beside
 non-Google maps, so the provider declares `requiresMapStack: 'photoreal'`:
@@ -7506,10 +7877,12 @@ app.
   armed OPEN outlives the old viewer. A replacement stops a playing Mapillary
   sequence.
 - **Outcome.** `noImagery` marks an empty result, `imageryError` a source or
-  viewer failure and `aim: 'sky'` a sky centre (from `street.nearestOutcome`);
-  an empty result names a narrowing 360°/flat or SINCE filter the source
-  honours, as `filter`. A successful photo opens Context on its card. The
-  phone display follows the sheet rule below.
+  viewer failure, with `consentRequired` when the source waits for the viewer's
+  permission (the request is then armed with `waitsForConsent`; an embedded page
+  opens it once the source is allowed) and `aim: 'sky'` a sky centre (from
+  `street.nearestOutcome`); an empty result names a narrowing 360°/flat or SINCE
+  filter the source honours, as `filter`. A successful photo opens Context on
+  its card. The phone display follows the sheet rule below.
 - **Search.** A source without a coverage layer searches up to 250 m
   (`NEAREST_RADIUS_MAX_M`; Google honours it); clicks keep 50 m. Mapillary
   asks for 100 photos within 50 m, its API's most (the API returns them
@@ -8635,7 +9008,7 @@ silently demoting every later lookup for the session.
   - **Mapped installations never reaches that window.** `militaryInstallations.enable()` is synchronous and the manager awaits `update()`, which owns the first mapped-data fetch, so the lifecycle stays `enabling` for the whole fetch (slow or failing) and the `enabling` branch covers it. Its `status: 'idle'` is not what keeps the panel non-numeric — the lifecycle is; the module has no `loading` status at all.
   - Any new dependency that can be slow must report `loading` and `lastUpdate` honestly for the contract to hold, and must be pinned against the shape its own module really returns — a fixture that invents a status the module cannot emit guards nothing.
 - **Presence contract (`hasContact`).** `flights`, `militaryFlights` and `aisLiveVessels` each expose `hasContact(id)`: `true`/`false` in O(1) from the layer's own keyed map, or `null` when the layer holds no data and therefore cannot answer (disabled, or not yet loaded). Presence consumers MUST use it and must never infer absence from `getAllPositions`, which stops at its cap — the live flights layer routinely carries ~11k contacts against a 1,000-row cap, so "not in the returned rows" is not "gone". `null` leaves the previous verdict untouched, so a silent layer can never fabricate a CONTACT LOST cue.
-- The window's edge is drawn on the globe as a 250 km range ring: a 4 px polyline whose outer 1 px, half a pixel on each side, is a dark halo around a 3 px Context-blue core, 2.5 km above the ellipsoid (`AWARENESS_RANGE_RING_STYLE` in `src/layers/awareness/policy.js`). The halo keeps it legible over bright desert and snow, dark ocean and forest, and under the FLIR, NVG and CRT styles. It is one outlined line in an unpickable draw-port line set (`src/layers/awareness/rangeRing.js`), so a click or tap on its edge reaches the contact underneath; the halo is the line's own outline, so the translucent core and halo never darken where they meet; it moves when the subject moves. Three dim sonar pulses (3 px with a dark edge half a pixel wide on each side, same colours, at most 60% opacity), each an outlined line in the same set, grow slowly from the subject at constant speed, one every 3 s and each taking 9 s, and arrive at the ring at about a third of that. Behind each pulse a radial gradient in the same blue fades inward over 35% of the radius: one unpickable flat ellipse 2.5 km up with 270 km semi-axes, filled with a 256-pixel canvas painted with the band (two canvases in turn, each under a new key). The ellipse stands until the subject has moved 20 km from where it was built, the canvas keeping the band concentric with the subject meanwhile, and not at all while the pulses rest. Fronts and band are fixed in the world, so they step every 80 ms however many frames are drawn and look the same whether the camera moves or not; crossing the 2.5 km rim height shows or hides them at once. While the camera is below the band's 2.5 km height, where it would sweep across the sky, the pulses rest: the band and fronts are hidden and there is no ring flash, no echo and no frame request. Terrain or 3D tiles higher than 2.5 km (the Alps, Andes, Rockies) still cut through the band and the ring when seen from above; the height check uses the camera's height above the ellipsoid, not above the ground. While pulses run, the ring dims to 40% and flashes to full strength as each pulse reaches it, fading over 1.8 s. As a pulse front crosses a flight, military aircraft or AIS vessel, the detection overlay draws a second bracket around that contact's own bracket, in the pulse blue on the default detection style and in the style's own line colour under NVG, FLIR and CRT, which spreads outward as it fades over 1.4 s (`AWARENESS_RANGE_ECHO`, read through `src/awarenessEcho.js`; no layer's icon is restyled, and mapped installations have no detection bracket). Pulses are born 5 km out, so the subject itself and anything nearer never echo. Pulses run for 9 s (three ring flashes) after a selection or a camera move, fading in and out over 1.2 s, then rest: the ring stays on screen at full strength, the pulses, gradient and echoes are hidden, and nothing asks for frames, so a parked Contacts view is quiet again. Only a camera move within 1.5 s of the user handling the map (pointer, wheel or touch on the Cesium canvas, which covers a drag's inertia, and a drag or touch begun there keeps counting until its last finger or button lifts, even outside the canvas, unless the window loses focus or the page is hidden first; keys typed elsewhere do not count, nor does input while Cesium's camera controls are off, as in the cockpit view, and a gesture still pending when the cockpit or another owner takes the camera is dropped) wakes them; a moving subject and the app's own camera moves (a tracked aircraft, the cockpit view, an orbit, a fly-to) do not, since they move on every refresh. While they run they never hold continuous rendering: each drawn frame arms one step 80 ms later (the sonar cadence, `CYBER_SONAR_RENDER_INTERVAL_MS`) whose changes ask for the frame that draws them, so a parked view repaints at about 12.5 fps, one frame a step, and never beats the detection lane's 80 ms gate. Under `prefers-reduced-motion`, or on a renderer without frame hooks, there are no pulses or echoes and the ring stays on screen; changing the preference mid-session rebuilds the ring. The ring follows a moving subject once it has moved 250 m.
+- The window's edge is drawn on the globe as a 250 km range ring: a 4 px polyline whose outer 1 px, half a pixel on each side, is a dark halo around a 3 px Context-blue core, 2.5 km above the ellipsoid (`AWARENESS_RANGE_RING_STYLE` in `src/layers/awareness/policy.js`). The halo keeps it legible over bright desert and snow, dark ocean and forest, and under the FLIR, NVG and CRT styles. It is one outlined line in an unpickable draw-port line set (`src/layers/awareness/rangeRing.js`), so a click or tap on its edge reaches the contact underneath; the halo is the line's own outline, so the translucent core and halo never darken where they meet; it moves when the subject moves. Three dim sonar pulses (3 px with a dark edge half a pixel wide on each side, same colours, at most 60% opacity), each an outlined line in the same set, grow slowly from the subject at constant speed, one every 3 s and each taking 9 s, and arrive at the ring at about a third of that. Behind each pulse a radial gradient in the same blue fades inward over 35% of the radius: one unpickable flat ellipse 2.5 km up with 270 km semi-axes, filled with a 256-pixel canvas painted with the band (two canvases in turn, each under a new key). The ellipse stands until the subject has moved 20 km from where it was built, the canvas keeping the band concentric with the subject meanwhile, and not at all while the pulses rest. Fronts and band are fixed in the world, so they step every 80 ms however many frames are drawn and look the same whether the camera moves or not; crossing the 2.5 km rim height shows or hides them at once. While the camera is below the band's 2.5 km height, where it would sweep across the sky, the pulses rest: the band and fronts are hidden and there is no ring flash, no echo and no frame request. Terrain or 3D tiles higher than 2.5 km (the Alps, Andes, Rockies) still cut through the band and the ring when seen from above; the height check uses the camera's height above the ellipsoid, not above the ground. While pulses run, the ring dims to 40% and flashes to full strength as each pulse reaches it, fading over 1.8 s. As a pulse front crosses a flight, military aircraft or AIS vessel, the detection overlay draws a second bracket around that contact's own bracket, in the pulse blue on the default detection style and in the style's own line colour under NVG, FLIR and CRT, which spreads outward as it fades over 1.4 s (`AWARENESS_RANGE_ECHO`, read through `src/awarenessEcho.js`; no layer's icon is restyled, and mapped installations have no detection bracket). Pulses are born 5 km out, so the subject itself and anything nearer never echo. Pulses run for 9 s (three ring flashes) after a selection or a camera move, fading in and out over 1.2 s, then rest: the ring stays on screen at full strength, the pulses, gradient and echoes are hidden, and nothing asks for frames, so a parked Contacts view is quiet again. Only a camera move within 1.5 s of the user handling the map (pointer, wheel or touch on the Cesium canvas, which covers a drag's inertia, and a drag or touch begun there keeps counting until its last finger or button lifts, even outside the canvas, unless the window loses focus or the page is hidden first; keys typed elsewhere do not count, nor does input while Cesium's camera controls are off, as in the cockpit view, and a gesture still pending when the cockpit or another owner takes the camera is dropped) wakes them; a moving subject and the app's own camera moves (a tracked aircraft, the cockpit view, an orbit, a fly-to) do not, since they move on every refresh. While they run they never hold continuous rendering: each drawn frame arms one step 80 ms later (the sonar cadence, `CYBER_SONAR_RENDER_INTERVAL_MS`) whose changes ask for the frame that draws them, so a parked view repaints at about 12.5 fps, one frame a step, and never beats the detection lane's 80 ms gate. Under `prefers-reduced-motion`, or on a renderer without frame hooks, there are no pulses or echoes and the ring stays on screen; changing the preference mid-session rebuilds the ring. The ring follows a moving subject once it has moved 250 m on throttled refreshes, and stays frame-locked on every `preRender` frame to a moving civil or military aircraft's drawn position (`syncVisualPosition`) during playback and timeline scrubbing without waking resting pulses or moving a resting band.
 - For a selected live aircraft or vessel, the context window refreshes from the existing tracker/feed position every 750 ms, so nearest distances and cohort counts follow the subject without introducing a duplicate poll loop.
 - Aircraft cohort membership uses every locally loaded, selectable contact inside the 250 km window, including a plane hidden only by horizon culling or because its 3D model owns the visual. Counts and navigation therefore do not change with the current camera angle or billboard/model handoff.
 - Nearby examples in the context panel are focus controls: they use their owning layer's existing selection/tracking path, then frame that contact. Static-installation distances use ellipsoidal surface distance so the count matches the ground-projected context disk.
@@ -9194,7 +9567,7 @@ down | auth-failed` (plus `missing-key`/`unsupported`) with
   `gev-trail:*` are no-ops. CCTV choices made from the panel dropdown emit no
   cross-layer event and therefore do not clear vessel inspection.
 - **Categories.** The vessels row has one Show/Hide chip per functional category (`VESSEL_CATEGORIES`, `vesselCategory` in `src/data/vesselTypes.js`; labels in `src/data/vesselCategoryLabels.js`, worded with the `vessel category` context as plural category names, apart from the card's ship type words): Tankers, Cargo, Passenger, Fishing, Service, Leisure and Other, all on by default. A record is classed by the first of: what it is when it is not a vessel (`nonVesselKind`, below), the words of its detailed type (`type`, a Datalastic `type_specific` such as `Oil Products Tanker`), the words of its broad type (`typeBroad`, carried beside a detailed one by `src/sources/live/vessels.js`), its AIS ship-type code. Every tanker subtype is Tankers; 40 to 49 and 60 to 69 (passenger ships, ferries, high-speed craft) are Passenger; Service holds tugs and port service (31, 32, 50, 52, 53, pilots, icebreakers), offshore and work vessels (33, 34, 54, dredger, diving, anti-pollution, supply, cable layer, research) and government and safety (35, 51, 55, 58, 59, naval, patrol, coast guard, police, search and rescue); 36, 37 and sailing, pleasure and yacht types are Leisure (a yacht carrier is Cargo). Codes 1 to 29 (reserved and wing-in-ground), 38, 39, 56, 57, 90 to 99, 0 and 100 to 255, a text type no rule places and no type are Other. The drawing kind, colour and the card's type word are unchanged. A hidden category draws no icon, model or card, is not picked, selected, found or followed by id or name, detected, shown on the bridge radar or listed by the layer's analyst records, nearby and positions queries, and leaves the row count. The selected vessel (and so the followed one) and the ship the bridge camera rides stay drawn, selected and counted when their category is hidden, or when a refresh moves them into a hidden one, as a tracked flight does; let go, they hide with their category. A share link's vessel is selected or followed even when its category is hidden (`selectById`/`trackById` with `origin: 'share-restore'`, `src/ui/shareRestoration.js`). The toggles are the layer's params (`getParams`/`setParams`, `src/layers/vessels/controls.js`) and travel in both share-link forms as `ais-live-vessels` options. A shown chip carries a colour dot, a representative colour: the map colour of the kind most of its ships are (`VESSEL_CATEGORY_SWATCH`, `src/data/vesselCategoryLabels.js`, from `VESSEL_KIND_STYLES`: Service the tug colour, Leisure the pleasure-craft one, Other that of untyped vessels). Every contact keeps its own kind's colour, so a category that holds several kinds draws them in theirs (a high-speed craft is Passenger in lime, a sailing vessel Leisure in purple, a military vessel Service in grey, a station Other in the aids' white), and the category's count in the last snapshot, a hidden one neither; the layer counts each category in its visibility pass, which visits every record, repaints the row when a count changes and reads its own count from the same tally. Context splits the loaded vessels by these categories first, one row per shown category with its chip's count, then by ship type.
-- **What is not a vessel** (`nonVesselKind`): an MMSI is read as its nine digits (`normalizeMmsi`; AISStream sends it as a number, so the server pads a 7- or 8-digit MMSI back when it stores the row): `00MIDxxxx` is a coast or AIS base station, `99MIDxxxx` an aid to navigation, `111MIDxxx` a search-and-rescue aircraft, and `970`, `972` and `974` an AIS-SART, man-overboard device and EPIRB. Type words name a station (`VTS`, `Manned VTS`, `base station`, `coast station`, `fixed station`, a helicopter landing platform, helipad or heliport), a platform (`platform`, `rig`, `jack-up`, `offshore structure`, `fixed structure`, `steady object`, unless the type names a supply, support or other vessel that serves or moves one (a jack-up barge, a rig mover, an anchor handler), or a landing platform dock) or an aid (the aid-report kinds, with or without their commas, or an aid's words: `buoy`, `beacon`, `lightship`, `light vessel`, `LANBY` and so on, unless the type names a tender or layer, so a `Lightship Tender` is a vessel). An aid whose kind is a platform's (type code 3, `Fixed structure off shore`, or 31, `Light Vessel / LANBY / Rigs`) is a platform on an aid's MMSI, a ship's or none, and also when virtual (a station's, SAR aircraft's or beacon's MMSI still decides what it is), and platform words never overrule an AIS ship-type code. SAR aircraft and distress beacons are known by their MMSI alone; a station's, aid's or SAR aircraft's prefix gives way to an AIS ship-type code (1 to 99), which only a ship's own reports carry, while a beacon's prefix always holds; a detailed type that names a vessel is not overruled by a broad `Navigation Aid` or `Platform`; a destination of `STEADY OBJECT` makes a platform only of a row that names no type. Stations, platforms and aids are Other; SAR aircraft and distress beacons are Service. Every category shows by default. Every mark reuses an existing sprite (`nonVesselSprite`, `src/data/vesselSprites.js`): a station is the upright ground-station mast of `src/data/aircraftIcons.js` in the aids' bone white, a platform the aids' upright buoy in the same white, a SAR aircraft the turboprop glyph turned with its course in the government grey, and a distress beacon the aids' upright buoy in alarm red (`DISTRESS_BEACON_STYLE`, `#ff3030`). None of them gets a ship model: under the 3D toggle a platform whose type is aid type 3 or 31 (which also mark wind-farm turbines and substations) is the special-mark buoy (`buoy_special`) and a distress beacon the red can, both as built and facing north; any other platform, a virtual one, a station and a SAR aircraft have no model and keep their mark. A coast or base station stands on the drawn ground (`groundFloor`, `src/services/groundFloor.js`, given to the layer by `createApplicationVessels({ surface })`): its icon is drawn the vessels' icon lift (`VESSEL_LIFT_M`, 3 m) above its ground's cell, below the sea surface too where the ground is, and the layer's queries read it there. On the photoreal stack the layer offers the cells of stations with no reading of the drawn 3D tiles to the shared sampler (`meshFloor.sampleMeshFloorCells`, `src/services/meshFloorSampler.js`) once a poll, seeing through its own icons, so a station stands on the tiles rather than on the bare earth; a station placed on one is placed again on the next visibility pass when the ground under it changes (its cell arrives, or a tiles reading replaces the bare earth); a cell whose tiles reading the gate has refused `STATION_FLOOR_MAX_REFUSALS` (3) times is not offered again, and its stations keep the bare earth (a refusal is counted when the sampler's `onRefused` reports it, which can be frames after the poll; the counts are dropped when the layer is turned off, and a refusal reported after that is not counted). Until its cell's ground is known a station is not drawn, picked, carded or found at all, and its cell is asked for again on every poll; a share link's restore does not select or follow it yet (it asks again), and a selected one stays selected but has no card and hands no position to the follow camera (its follow target names no drawn icon then, so the camera holds rather than follow the hidden icon), a share link or the Cockpit. A station has no trail. A SAR aircraft's report carries its altitude (AIS message 9, metres; 4095 is not available) and what gave it (`AltFromBaro`: `barometric`, else `gnss`): the server keeps them as the row's `altitude` and `altitude_source`, `normalizeVesselObservation` (`src/sources/live/vessels.js`) as `altitudeM` and `altitudeDatum` (`sea-surface` for every other row), and the layer draws and finds the aircraft at that altitude above the sea surface, never under the drawn ground (`floorAltitudeM`); one that reports none is drawn at the vessels' height, lifted onto the drawn ground over land. The selected SAR aircraft's trail is drawn at the altitude each fix reported, and the Cockpit reads its height there (`getCockpitSubject`); a fix with no altitude adds no vertex and no head is drawn down to it, and the server's track, which holds no altitude, is not spliced in, so its past is never drawn as a path along the sea. AISStream keeps at most `AISSTREAM_STATION_MAX` (5,000, a tenth of the 50,000-row cache) stations, dropping the one heard longest ago (which comes back with its next report); a full cache drops the row heard longest ago, station or ship. None counts in `vessels_in_area`, and the server lists stations, platforms and aids after every vessel and SAR aircraft and distress beacons ahead of them, up to a tenth of a capped request (`aisStreamRows`). AISStream subscribes to `BaseStationReport` (message 4) and `StandardSearchAndRescueAircraftReport` (message 9) by default. A station's, platform's or beacon's card shows its kind alone (`COAST STATION`, `PLATFORM`, `DISTRESS BEACON · EPIRB` when its type names nothing or something else (`Cargo` on a beacon), on its ambient card too (an aid's stays bare)); a SAR aircraft's card shows its speed and heading.
+- **What is not a vessel** (`nonVesselKind`): an MMSI is read as its nine digits (`normalizeMmsi`; AISStream sends it as a number, so the server pads a 7- or 8-digit MMSI back when it stores the row): `00MIDxxxx` is a coast or AIS base station, `99MIDxxxx` an aid to navigation, `111MIDxxx` a search-and-rescue aircraft, and `970`, `972` and `974` an AIS-SART, man-overboard device and EPIRB. Type words name a station (`VTS`, `Manned VTS`, `base station`, `coast station`, `fixed station`, a helicopter landing platform, helipad or heliport), a platform (`platform`, `rig`, `jack-up`, `offshore structure`, `fixed structure`, `steady object`, unless the type names a supply, support or other vessel that serves or moves one (a jack-up barge, a rig mover, an anchor handler), or a landing platform dock), an aid (the aid-report kinds, with or without their commas, or an aid's words: `buoy`, `beacon`, `lightship`, `light vessel`, `LANBY` and so on, unless the type names a tender or layer, so a `Lightship Tender` is a vessel) or an aircraft (`SAR aircraft`, `search and rescue aircraft`, `helicopter`, `rotorcraft`, `aircraft`, checked after station words so `Helicopter Landing Platform` stays a station, and excluding ship compounds such as `Aircraft Carrier`, `Helicopter Carrier`, `Anti-Aircraft Warship`, `Helicopter Support Vessel`, `Helicopter Landing Vessel` or `Aircraft Rescue Vessel` while keeping modifier phrases like `Support Helicopter` as aircraft). An aid whose kind is a platform's (type code 3, `Fixed structure off shore`, or 31, `Light Vessel / LANBY / Rigs`) is a platform on an aid's MMSI, a ship's or none, and also when virtual (a station's, SAR aircraft's or beacon's MMSI still decides what it is), and platform and aircraft words never overrule an AIS ship-type code. An AIS message 9 SAR aircraft report (`sarAircraft: true`, preserved independently of whether altitude is available) or a finite non-negative message 9 altitude (`altitudeM`) on a row with no AIS ship-type code also classifies it as `aircraft` even when its MMSI and type are missing or non-standard. Distress beacons are known by their MMSI alone; a station's, aid's or SAR aircraft's prefix gives way to an AIS ship-type code (1 to 99), which only a ship's own reports carry, while a beacon's prefix always holds; a detailed type that names a vessel is not overruled by a broad `Navigation Aid`, `Platform` or aircraft label; a destination of `STEADY OBJECT` makes a platform only of a row that names no type. Stations, platforms and aids are Other; SAR aircraft and distress beacons are Service. Every category shows by default. Every mark reuses an existing sprite (`nonVesselSprite`, `src/data/vesselSprites.js`): a station is the upright ground-station mast of `src/data/aircraftIcons.js` in the aids' bone white, a platform the aids' upright buoy in the same white, a SAR aircraft the helicopter glyph when its type names a helicopter or rotorcraft else the turboprop glyph turned with its course in the government grey, and a distress beacon the aids' upright buoy in alarm red (`DISTRESS_BEACON_STYLE`, `#ff3030`). None of them gets a ship model: under the 3D toggle a platform whose type is aid type 3 or 31 (which also mark wind-farm turbines and substations) is the special-mark buoy (`buoy_special`) and a distress beacon the red can, both as built and facing north; any other platform, a virtual one, a station and a SAR aircraft have no model and keep their mark. A coast or base station stands on the drawn ground (`groundFloor`, `src/services/groundFloor.js`, given to the layer by `createApplicationVessels({ surface })`): its icon is drawn the vessels' icon lift (`VESSEL_LIFT_M`, 3 m) above its ground's cell, below the sea surface too where the ground is, and the layer's queries read it there. On the photoreal stack the layer offers the cells of stations with no reading of the drawn 3D tiles to the shared sampler (`meshFloor.sampleMeshFloorCells`, `src/services/meshFloorSampler.js`) once a poll, seeing through its own icons, so a station stands on the tiles rather than on the bare earth; a station placed on one is placed again on the next visibility pass when the ground under it changes (its cell arrives, or a tiles reading replaces the bare earth); a cell whose tiles reading the gate has refused `STATION_FLOOR_MAX_REFUSALS` (3) times is not offered again, and its stations keep the bare earth (a refusal is counted when the sampler's `onRefused` reports it, which can be frames after the poll; the counts are dropped when the layer is turned off, and a refusal reported after that is not counted). Until its cell's ground is known a station is not drawn, picked, carded or found at all, and its cell is asked for again on every poll; a share link's restore does not select or follow it yet (it asks again), and a selected one stays selected but has no card and hands no position to the follow camera (its follow target names no drawn icon then, so the camera holds rather than follow the hidden icon), a share link or the Cockpit. A station has no trail. A SAR aircraft's report carries its altitude (AIS message 9, metres; 4095 is not available) and what gave it (`AltFromBaro`: `barometric`, else `gnss`): the server keeps them as the row's `altitude` and `altitude_source`, `normalizeVesselObservation` (`src/sources/live/vessels.js`) as `altitudeM` and `altitudeDatum` (`sea-surface` for every other row), and the layer draws and finds the aircraft at that altitude above the sea surface, never under the drawn ground (`floorAltitudeM`); one that reports none is drawn at the vessels' height, lifted onto the drawn ground over land. The selected SAR aircraft's trail is drawn at the altitude each fix reported, and the Cockpit reads its height there (`getCockpitSubject`); a fix with no altitude adds no vertex and no head is drawn down to it, and the server's track, which holds no altitude, is not spliced in, so its past is never drawn as a path along the sea. AISStream keeps at most `AISSTREAM_STATION_MAX` (5,000, a tenth of the 50,000-row cache) stations, dropping the one heard longest ago (which comes back with its next report); a full cache drops the row heard longest ago, station or ship. None counts in `vessels_in_area`, and the server lists stations, platforms and aids after every vessel and SAR aircraft and distress beacons ahead of them, up to a tenth of a capped request (`aisStreamRows`). AISStream subscribes to `BaseStationReport` (message 4) and `StandardSearchAndRescueAircraftReport` (message 9) by default. A station's, platform's or beacon's card shows its kind alone (`COAST STATION`, `PLATFORM`, `DISTRESS BEACON · EPIRB` when its type names nothing or something else (`Cargo` on a beacon), on its ambient card too (an aid's stays bare)); a SAR aircraft's card shows its speed and heading.
 
 ### Voice Control
 
@@ -9677,6 +10050,80 @@ code puts them first, and otherwise the place row keeps the top, so
 stays in search. Questions can be sent through Ask GEV, which uses the
 existing typed chat.
 
+"How many flights near Austin?", "number of vessels around Singapore" and
+"count satellites over Japan" run locally. Enter resolves the place and selects
+it in Context without flying. On phones the Omnibar stays open so the answer
+can be tapped. The answer counts records inside the Context Nearby radius. An
+Overhead card uses its own labeled range and can include aircraft farther away.
+Choosing the answer flies to the place. If a layer is off, the question offers
+to enable it, and a direct "count" command enables it on Enter. Counts are for
+the current layer data and filters. A feed that is still loading, unavailable,
+or has no loaded coverage for the full radius shows a status. A view-dependent
+feed can offer to open the place and wait for coverage there. The standalone
+vessel adapter certifies a count only when the provider reports `countScope`
+`worldwide`. The bundled AISStream proxy sends it only for the default world
+box, only after that subscription has been heard for the 30-minute retention
+window (`warming-up` before, and again after every reconnect), and only when
+`maxRows` cut nothing (else `truncated`); a custom `AISSTREAM_BOUNDING_BOXES`
+sends `configured-region`. Vessel counts then show Unavailable. With the
+default `VITE_AIS_LIVE_MAX_ROWS` (12,000) a warm worldwide store is usually
+cut, so vessel counts need a row limit as large as the store (50,000).
+
+The count's place is the words after the preposition ("in the air near Austin"
+reads Austin); "right now", "now", "currently" or "at the moment" after it are
+dropped. A tail that names no place (me, here, home, downtown, the view, the
+airport, the selected flight, the sea, orbit, a vessel status such as "at
+anchor", a callsign), a tail that carries a time (of day, weekday, month, a
+recent span), a height, a fire-power floor, a comparison ("larger than 5"), a
+year, a route or condition ("to Dallas", "with cargo", "on the ground") or
+another clause, and a magnitude floor leave the line an ordinary question for
+Ask GEV. So does a place name holding such words after its first word ("Truth
+or Consequences"). A looked-up result counts only when it is a settlement or
+area, or its name has the first word of the typed place other than a joining
+word (the, of, in…). Coordinates are counted around the point. Only layers that
+can certify the whole radius count: Live Flights, Military Flights,
+Satellites, Earthquakes, Cyclones, Active Fires, and Live Vessels when its
+source certifies coverage. Other layers stay questions. Two layers ("flights
+and vessels") give one row each, and every answer also offers Ask GEV. A count
+status that ends the answer (Unavailable, Place not found) or an offer to turn
+a layer on puts Ask GEV first, so Enter asks GEV; with two layers, only when
+both rows do; when one does and the other can run, that row moves first and
+Enter runs it.
+
+"Show only high-confidence fire detections above 20 MW near X" (only this
+wording and 20 MW) turns Active Fires on and sets its filter to high confidence
+and 20 MW; the filter stays until changed in the layer's Filters and is part of
+a shared link. The answer counts detections with raw FRP above 20 MW and high
+raw confidence, lists up to five, and shows Unavailable while the filter
+differs. The filter's slider keeps 20 MW itself, and a selected fire can stay
+visible outside the filter, so the map may show detections the count leaves
+out.
+
+"Open the public camera list near X" turns Cameras on and opens Context's
+camera list scoped to X and the Nearby radius without moving the map. A search
+lists the whole catalog. The scope ends on manual camera input, a navigation
+(fly-to, voice, Omnibar), a non-camera card, an explicit card request, Cameras
+off or Context closing.
+
+"What are the latest developments on the Strait of Hormuz?" opens News on the
+Iran–Hormuz hotspot with the default category, severity floor and window,
+without flying. The row is offered unless the News layer has read its hotspot
+list and it lacks Iran–Hormuz (Core's built-in news backend lists only
+`worldwide`, so there the question goes to Ask GEV). While News is on and
+reading the list (also after being turned off and on again), the row says
+Loading and runs nothing; if that read fails, the row is not offered and Enter
+asks GEV. With News off, Enter asks
+GEV and the row follows it; choosing it turns News on, and if the list then
+lacks the hotspot the row reports "Iran–Hormuz · Unavailable" and turns News
+off again. With News off, the layer answers from the last hotspot list it read
+in the session, so once News has been on (or the row has failed once), the row
+is not offered while that list lacks Iran–Hormuz.
+
+"When was the selected story published?" and "Which reports share this event
+grouping?" answer from the selected report: its publication time in UTC, or
+one report per other side of its event with the event's source count. Without
+one selected: "Select a report first".
+
 A host that passes `entityLookup` to `createApplicationControls`
 (docs/CODE-BOUNDARIES.md, "Entity lookup provider") also has aircraft,
 ships, cameras and satellites anywhere offered for a bare name, code or
@@ -9722,7 +10169,10 @@ more than eight words, or ten with a number): at most one request every
 500 ms per tab,
 and none for a minute after a refusal. Photon is the keyless geocoder the
 place search already uses; a submitted search is not part of this spacing.
-A line that may be one name ("Satellite Beach") is looked up whole. While
+A line that may be one name ("Satellite Beach") is looked up whole. The place
+of a count question ("how many flights near Austin?") is sent too, never
+coordinates (counted around the point itself), a callsign or words such as
+"me", "here" or "the last hour". While
 its suggestions show, or a recent-place chip that came from them, the
 OpenStreetMap credit shows too; recent chips from the bundled packs credit
 Wikidata. A suggested house is named by its number and its street (or,
@@ -9988,7 +10438,7 @@ request viewbox and continues searching without that geographic preference.
 
 - **What it shows.** Events ▸ **News**: the last 24 hours only, or the fewer hours a server names. Zoomed out, one beacon per hotspot with its count for the window and its trend, and a breathing beacon per developing situation (still under reduced motion). Below 2,500 km (7,500 km with a hotspot chosen), the hotspot outlines with disputed areas dotted and named, and every placed report as a ground-clamped marker: fill is severity (0 grey no physical event, 1 yellow minor, 2 orange significant, 3 red major), the icon is the category, the rim is attestation (solid confirmed, dashed claim, thin single), size grows with sources and the marker fades over the day. Colour never marks a side. Up to ten picture cards (physical events with two or more sources, major or pressing) stand over their markers without overlapping. An app built on Core may draw the picture cards itself: `createApplicationCatalog({ newsOptions: { pictureCards } })` calls `pictureCards(cards, { selectedId })` on each redraw with one card per event on the map that has a picture, single source or not, at every height (zoomed out, where a hotspot stands as one beacon, its reports' pictures still come), most severe then newest first (`{ id, title, lat, lon, publishedAt, severity, color, image, video, credit }`, at the marker), and the selected report's id or null (its own card still stands at its marker); with no cards when the layer turns off; the layer then paints none of its own, and a click on one is `setParams({ reportId, focus: true })`. A selected report's card reads "Source: host ↗" and opens the article.
 - **Time.** The layer reads its time from the world clock (`worldClock.timeFor('news')`, passed as `now` in `src/app/constructCatalog.js`): report ages, the 24-hour window, "today", fading and the pressing and card rules all count from it. Core does not follow the clock for the layer, so this is the wall clock. A host whose news source can answer a past time may follow it for `news`; the layer then shows that time's news as it was then, with ages counted from the timeline.
-- **List.** News's list in Context (`src/ui/newsPanel.js`, `src/ui/news/`; a tab while the layer is on) has two sections and one folded **Filters** row under their chips that reads what is chosen ("Last 24 h · Significant and above · All categories") and opens to its selects: the time window (the server's 24 h, or 12, 6, 3 or 1 h; the hotspot counts are read for the chosen window), the severity floor (Conflicts only; significant and above by default) and the category. The News tab counts the reports currently shown on the map (`feed.mapCount`). In a local view, the News tile in Inspect shows the overlay's status or update age with the caption “On the map”. **Conflicts**: hotspot chips with counts, the chosen event, and a continuous feed, newest first. **Local**, while the camera is below 3,000 km: every report in the area at the view centre, newest first, named at the top ("News from …") and outlined on the globe, which then shows those reports instead of the hotspots' news; at sea, reports within 500 km. A disputed area of the bundled list (11, see `src/data/local_data/natural_earth/README.md`), or a territory Natural Earth gives no country code (Somaliland, Northern Cyprus and others), is named as itself and read from no country's outlets; elsewhere Natural Earth's default country lines apply. Each card shows the publisher's picture when the event has one (hotlinked, no referrer, publisher credited), the headline (a model's English headline marked as such), a mono meta line (severity marker, category, place, sources, age), who reported it, attestation and media chips, and the service it came through ("via GDELT Project"). Open, a card plays the post's clip on request. A click flies the camera straight down from 150 km and selects the report.
+- **List.** News's list in Context (`src/ui/newsPanel.js`, `src/ui/news/`; a tab while the layer is on) has two sections and one folded **Filters** row under their chips that reads what is chosen ("Last 24 h · Significant and above · All categories") and opens to its selects: the time window (the server's 24 h, or 12, 6, 3 or 1 h; the hotspot counts are read for the chosen window), the severity floor (Conflicts only; significant and above by default) and the category. The News tab counts the reports currently shown on the map (`feed.mapCount`). In a local view, the News tile in Inspect shows the overlay's status or update age with the caption “On the map”. **Conflicts**: hotspot chips with counts, the chosen event, and a continuous feed, newest first. **Local**, while the camera is below 3,000 km: every report in the area at the view centre, newest first, named at the top ("News from …") and outlined on the globe, which then shows those reports instead of the hotspots' news; at sea, reports within 500 km. A disputed area of the bundled list (11, see `src/data/local_data/natural_earth/README.md`), or a territory Natural Earth gives no country code (Somaliland, Northern Cyprus and others), is named as itself and read from no country's outlets; elsewhere Natural Earth's default country lines apply. Each card shows the publisher's picture when the event has one (hotlinked, no referrer, publisher credited), the headline (a model's English headline marked as such), a mono meta line (severity marker, category, place, sources, age), who reported it, when it was published (UTC), attestation and media chips, and the service it came through ("via GDELT Project"). Open, a card plays the post's clip on request. A click flies the camera straight down from 150 km and selects the report.
 - **Notices.** A section whose key the server lacks says "{provider} key required" and names the variable; a refused key says "{provider} refused its key"; a spent daily allowance says "{provider} limit reached for today". The other section keeps working.
 - **Source.** `sources.news` (`createNewsSource`, export `./layers/news/source`) reads same-origin `/api/news/*` with a 15 s timeout, a 4 MiB cap and record-by-record validation; `newsQueryAllowed` lets a host admit exactly the client's requests. Core's local server (`server/providers/news.js`) forwards only those GET requests to `GEV_NEWS_ORIGIN` when it is set.
 - **Built-in backend.** With `GEV_NEWS_ORIGIN` unset, Core answers the same routes itself (`server/providers/news/keyed.js`). **Conflicts** needs no key: the last 24 h of GDELT 2.0 event exports (15-minute files on `data.gdeltproject.org`, about 100 KB each), physical violence only (CAMEO roots 18–20), one report per story with copies of one agency story merged, placed at GDELT's location for it (a town the article's words name beats a bare country). Titles are the article's page title from GDELT's GKG export of the same quarter hour (about 6 MB each) for the newest 3 h, else the words of the article's address; GDELT's actor coding is never shown. With `LIVEUAMAP_API_KEY`, Liveuamap's mapped items stand beside GDELT's. **Local** reads World News API (`WORLDNEWSAPI_KEY`) by the source country at the view centre, once per country every 30 minutes (about 1.5 points a read, at most `WORLDNEWSAPI_DAILY_READS` reads a day, default 30), plus the Conflicts reports placed inside the area. A country's own stories keep World News API's category (politics, business, else other) and no severity: the rules read fighting and crises, and everyday headlines mislead them. Areas come from the bundled Natural Earth countries and disputed areas (`server/providers/news/areas.js`). Conflicts' categories, relevance and severity are bundled rules (`categorize.js`); a news server may replace them. A read with nothing current to serve (GDELT's, Liveuamap's or a country's) is waited for at most 10 s, under the client's 15 s timeout, and goes on past that for the next refresh. Meanwhile GDELT serves the exports read so far and Conflicts serves GDELT without Liveuamap; Local in a country answers unavailable (502) until its outlets' read lands, and serves them without the Conflicts reports while those are missing. A section left with nothing answers unavailable, and a refused key stays refused. A country's World News API news is kept for at most 1 hour and then deleted; a request that never reached World News API is not counted against the day's reads. A story with neither a page title nor words in its address is minor (GDELT's code alone), so it is not listed under Conflicts, and the hotspot counts leave minor reports out. The routes sit behind the cross-site gate for key-spending routes (`sameSiteGated`), a request line that is no URL answers 400, and a news server's 503 key states (`no_key`, `key_rejected`, `key_quota`) and `news_not_configured` are relayed as they are.
@@ -11356,6 +11806,37 @@ clears the source and removes marker listeners. Named point ids carry into polyg
 views; wide named points remain until their close polygons publish. Unnamed
 polygons remain “Military area”.
 
+An installation's marker stands at one point at every zoom and from every
+source. A named one stands at its names-pack label point as a wide named
+point, as z9, z10 and z12 tile polygons and as an Overpass way or relation,
+whichever tiles the view loaded; a close view that does not hold that point
+shows the outline without moving the marker into view. An unnamed area keeps
+the first interior point found for it this session, shared by every tile zoom
+and by Overpass, and takes a new one only when a loaded tile shows that point
+off the mapped land.
+
+No marker is drawn at a point the names pack may still replace. Tile polygons
+are still answered at once, ahead of the pack, and outlined; until the pack
+loads they carry `markerPending` and have no dot, and a named point they take
+over keeps its place and title. One selected meanwhile keeps its outline and
+its selection, and its card is drawn once the point is known. When the pack loads, each named installation's
+badge appears at its label point and each unnamed area's dot at its own; a
+pack that cannot be read leaves every area its own dot. The Overpass path
+reads the pack alongside the request and answers once both are in hand.
+
+A named airfield is never merged into the military land that touches or
+contains it: at tile zooms it is its own installation with its own marker at
+its own label point (Campbell Army Airfield inside Fort Campbell), and the
+base does not list it among its parts. A wide view draws a base as one point:
+a named area whose bounds lie inside those of a named area at least four times
+its size (a cantonment, an airfield, a range) is left out, so it never stands
+beside its parent or takes the parent's place; a query that asks for every
+site still lists it. The wide view's display cells are squares of the world, a
+power of two degrees across and counted from 180°W 90°S, at most 32 across the
+view and 16 down. A pan keeps every cell, and a zoom splits each cell in four
+or joins four into one, so a drawn site is never swapped for another in place:
+sites are only added zooming in and only removed zooming out.
+
 Overpass sites: `name` (read by the server, analyst and voice) is OSM
 `name:en`, else the mapped `name`, else the class name. `originalName` is the
 mapped `name`. `localNames` keeps the `name:<lang>` tags for `en` and the
@@ -11371,6 +11852,49 @@ displayed name and also sends the model `dataName` (the data `name`) when it
 differs. Names-pack sites have no `localNames`, and their `name` may not be
 English; close in, ambient labels still come from the names pack, so only the
 selected site's label uses these names.
+
+Detection callouts for named sites are gated by eye altitude
+(`ambientLabelCapFor`, `src/layers/installations/policy.js`): none at or over
+1,000 km, so country-wide, continental and globe views show the dots alone
+under the country, state and city names; from there down to 75 km a cap that
+grows 3, 6, 10, 16 in log altitude, largest site first, on screen only and at
+least 180 px apart; every site in view under 75 km. The cap is worked out again
+only after the altitude moves 8%, so an eye resting on a step does not add and
+drop a callout. `getDetectableObjects` always hands over the selected site.
+
+Where the layer's overlay labels have an altitude band (`overlayOptions`
+`altitudeFadeEnd`, Hosted's badge labels), the overlay alone names sites at
+and under that altitude and Detection is handed none but the selected one: a
+site the overlay declutters away stays an unnamed badge, never a Detection
+callout. Above it only Detection names them. A host that sets
+`altitudeFadeStart` equal to `altitudeFadeEnd` has no altitude at which the
+labels are half faded.
+
+A badge marker's label takes its clearance from the badge as drawn
+(`markerLabelClearance`, `src/data/spatialHierarchy.js`): the overlay entry
+carries `anchorRadiusPx` (12 px, 13.8 px selected) and an 8 px minimum gap, so
+the label stands clear above, below, left or right. Mapped installations, Data
+Centers and Dams share it; pin and point markers keep the entry's own `gapPx`.
+
+Drawn badges are obstacles to labels. Each frame the installation, Data Centers
+and Dams layers give the overlay host the screen centre of every badge they
+draw (`overlayHost.setMarkerObstacles`, `setOverlayMarkerObstacles` in
+`src/overlays/worldOverlay.js`), as squares of the badge radius plus 4 px. A
+`surface-marker` label of any source is not placed over one: the arbiter tries
+its other sides and leaves the badge unnamed when every side crosses a badge.
+A label's own badge lies inside its clearance. Selected and tracked cards and
+labels in other paint lanes are placed as before. Discs that have not moved
+0.5 px solve nothing again. Data Centers and Dams project their drawn badges
+on every rendered frame (`publishBadgeObstacles` in
+`src/data/localGeojsonCore.js`), not at the 450 ms visibility walk's pace, and
+for as long as badges are drawn: above their own labels' altitude cut another
+layer's labels still show over them. None are given from the globe-dot band or
+a layer that is off.
+
+Closing a mapped installation's Context card (its close button or Esc) lets the
+site go on the map: the layer is one of `CARD_HELD_SELECTIONS` in
+`src/ui/entityContextBridge.js`, and its `clearSelection` clears the selected
+site and this layer's shared context only.
 
 ## OpenStreetMap attribution
 

@@ -278,7 +278,9 @@ export function createTiming({ state: layerState, services, parts, source }) {
           heights: geometry.heights,
           coldFloor: geometry.coldFloor,
         });
-        const { waypoints, segmentDist } = geometry;
+        const { waypoints, segmentDist, segmentCourse, vertexRight } = geometry;
+        const paired = !oneway || Boolean(road.paired);
+        const leftHandTraffic = Boolean(road.leftHandTraffic);
         /* TRACE_ONLY_BEGIN */
         _trafficTimingWaypointMaterializationMs +=
           performance.now() - _trafficTimingMaterializeStart;
@@ -292,11 +294,15 @@ export function createTiming({ state: layerState, services, parts, source }) {
             roadProperties: road.roadProperties,
             directFlow: road.directFlow,
             simulatedOnly: road.simulatedOnly,
+            paired,
+            leftHandTraffic,
             coords,
             type,
             oneway: direction,
             waypoints,
             segmentDist,
+            segmentCourse,
+            vertexRight,
             flow: road.flow || null,
           });
       }

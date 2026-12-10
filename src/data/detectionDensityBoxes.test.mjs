@@ -3955,6 +3955,22 @@ test('[AR-MultiLayer] launches, rail, air-quality AQI tiers, traffic JAM/free-fl
           point: { pos: worldAtScreen(790, 450), show: false },
         },
       ],
+      _jamCallouts: [
+        {
+          position: worldAtScreen(760, 450),
+          sourceId: 'jam:300:0:0',
+          id: 'JAM',
+          metric: '25%',
+          type: 'VEH',
+          tier: 'veh_jam',
+          salience: 2,
+          depthTested: false,
+          bracketShape: 'half',
+          bracketHalfWidth: 8,
+          bracketHalfHeight: 8,
+          bracketAlpha: 0.92,
+        },
+      ],
     };
     const trafficMethods = createTrafficControls({
       state: trafficState,
@@ -3963,18 +3979,25 @@ test('[AR-MultiLayer] launches, rail, air-quality AQI tiers, traffic JAM/free-fl
       source: { getFlowSessionStats: () => ({}) },
     }).methods;
     const cars = trafficMethods.getDetectableObjects();
-    assert.equal(cars.length, 2, 'hidden traffic dot must be skipped');
+    assert.equal(cars.length, 3, '2 visible dots + 1 corridor JAM callout (hidden dot skipped)');
     assert.equal(cars[0].id, '', 'free-flow traffic dot stays bracket-only');
     assert.equal(cars[0].tier, 'veh_free');
-    assert.equal(cars[1].id, 'JAM');
-    assert.equal(cars[1].metric, '25%');
-    assert.equal(cars[1].salience, 1);
+    assert.equal(cars[0].bracketHalfWidth, 8);
+    assert.equal(cars[0].bracketHalfHeight, 6);
+    assert.equal(cars[1].id, '', 'jam traffic dot is bracket-only (corridor carries JAM plate)');
     assert.equal(cars[1].tier, 'veh_jam');
-    // Changing speedScale slider must NOT alter JAM callout metric
+    assert.equal(cars[1].salience, 0);
+    assert.equal(cars[2].sourceId, 'jam:300:0:0');
+    assert.equal(cars[2].id, 'JAM');
+    assert.equal(cars[2].metric, '25%');
+    assert.equal(cars[2].salience, 2);
+    assert.equal(cars[2].bracketShape, 'half');
+    assert.equal(cars[2].tier, 'veh_jam');
+    // Changing speedScale slider must NOT alter corridor JAM callout metric
     trafficMethods.setParams({ speedScale: 3.0 });
     const carsAfterScale = trafficMethods.getDetectableObjects();
     assert.equal(
-      carsAfterScale[1].metric,
+      carsAfterScale[2].metric,
       '25%',
       'JAM callout must be invariant to speedScale',
     );

@@ -871,12 +871,21 @@ export interface Columns {
   dirty?: ReadonlyArray<{ start: number; end: number }>;
 }
 
+export interface DrawWriteOptions {
+  /**
+   * Ask the renderer for a frame after writing (default `true`). Pass `false`
+   * when writing inside `preRender` for the frame already being drawn so
+   * moving geometry does not schedule a redundant follow-up frame.
+   */
+  requestRender?: boolean;
+}
+
 export interface DrawSet<T> {
   readonly id: string;
   /** Replace every item. */
   set(items: T[]): void;
   /** Add or replace items by id. */
-  upsert(items: T[]): void;
+  upsert(items: T[], options?: DrawWriteOptions): void;
   remove(ids: string[]): void;
   clear(): void;
   /** `columns`. */

@@ -60,7 +60,10 @@ export async function createCesiumSceneRenderer({
     maximumRenderTimeChange: Infinity,
     msaaSamples: msaa,
     creditContainer: credits,
-    contextOptions: { webgl: { preserveDrawingBuffer: true } },
+    scene3DOnly: true,
+    contextOptions: {
+      webgl: { preserveDrawingBuffer: true, antialias: false },
+    },
   });
   const scene = widget.scene;
   // A fixed time, so lighting is the same in every capture; `setTime`
