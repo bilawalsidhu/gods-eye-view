@@ -990,6 +990,21 @@ to rise). A typed place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
 
+An evidence item may also carry a `band`: rings of `{lat, lon}` that Path
+draws under its track as amber areas with no size label (`measure: false` in
+`src/annotations/annotationEngine.js`), such as the ground a sensor covers
+beside the track; they come and go with the path (`showPath` in
+`src/workflows/runs.js`, `annotationOverlay` in `src/app/workflows.js`).
+Core's own workflows give none. For an app that registers workflows of its
+own on the same orbits, `@gods-eye-view/core/tools` exports the satellite
+lookup and pass maths the pass tools use (`satelliteCandidates`,
+`findPasses`, `passTrack`, `coverageOf`, `sensorField`, `meanAltitudeKm`,
+`elevationAtGroundKm`, `offNadirAtGroundKm`, `compassOf`,
+`observerSolarElevation`, `loadImagingSensors`, `matchImagingSensor`,
+`LEO_MIN_REVS_PER_DAY`, `DAYLIGHT_SUN_DEG`), and
+`@gods-eye-view/core/geo/distance` the great-circle helpers
+(`src/geoDistance.js`).
+
 The omnibar offers "Run {workflow}" for a line that names a workflow by its
 title or one of its phrases with a place, "here" or "in this view" ("live
 cameras in Austin", "next satellite pass over Kyiv", "cameras at 50.45N,

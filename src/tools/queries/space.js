@@ -132,7 +132,7 @@ const ISS_NORAD = 25544;
 const MIN_REVS_PER_DAY = 1.5;
 // Low Earth orbit, a period under 128 minutes. A higher satellite stays up
 // for hours at a time, so a list of passes tells little about it.
-const LEO_MIN_REVS_PER_DAY = 11.25;
+export const LEO_MIN_REVS_PER_DAY = 11.25;
 const COMPASS = [
   'N',
   'NNE',
@@ -335,9 +335,11 @@ async function soonestPass(candidates, options, signal) {
  * The satellites a request is about: those its name means, in the category
  * or group it gives, else in every group; with no name, every satellite of
  * the category or group (other than `stations`, the ISS's default); with
- * neither, the ISS.
+ * neither, the ISS. Exported as `satelliteCandidates` (../index.js) for a
+ * host that searches passes its own way.
+ * @returns {Promise<{entries: Array<{name: string, norad: number, group: string, satrec: object}>, stale: boolean, where: string, missing: string}>}
  */
-async function candidatesFor(args, services, signal) {
+export async function candidatesFor(args, services, signal) {
   const wanted = args.satellite == null ? '' : String(args.satellite).trim();
   const constellation = CONSTELLATIONS[squash(wanted)];
   const category = args.category ?? null;
