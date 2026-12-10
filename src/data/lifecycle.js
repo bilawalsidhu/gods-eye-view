@@ -1,5 +1,6 @@
 import { cancelCameraArrival } from './cameraArrival.js';
 import { libraryEntryIdOf } from './libraryLayerIds.js';
+import { setStaticLayerEnabled } from './staticLayerPresence.js';
 
 function cloneLayerParams(value) {
   if (Array.isArray(value)) return value.map(cloneLayerParams);
@@ -968,6 +969,7 @@ export class LayerLifecycle {
         this._stopUpdateLoop(entry);
       }
       entry.enabled = false;
+      setStaticLayerEnabled(layerId, false);
       entry.lifecycleUncertain = false;
       if (!settleLifecycle() || signal?.aborted)
         return finishCancelledDisable('settle');
@@ -1156,6 +1158,7 @@ export class LayerLifecycle {
       entry.managerRefreshError = null;
 
       entry.enabled = true;
+      setStaticLayerEnabled(layerId, true);
       entry.lifecycleUncertain = false;
       this._setVisibilityIntentPhase(entry, intentEpoch, 'settle');
       if (!settleLifecycle() || signal?.aborted)
@@ -2355,6 +2358,7 @@ export class LayerLifecycle {
         this._stopUpdateLoop(entry);
       }
       entry.enabled = false;
+      setStaticLayerEnabled(layerId, false);
     }
     if (typeof entry.module.destroy === 'function') {
       try {

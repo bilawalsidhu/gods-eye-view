@@ -5932,9 +5932,49 @@ writes only when the tier changed. A continuous zoom crosses each tier as it
 passes; a view inside a band reads the pose and writes nothing.
 
 The glow orb shares one luminous translucent geometry across CCTV, ALPR,
-installations, datacenters and dams (6.4-unit translucent core inside a
-17-unit 3-stop radial halo, with a crisp white inner pip for video cameras,
-plate readers and infrastructure).
+installations, datacenters and dams via `ATLAS_ORB_RECIPES`
+(`src/data/atlasMarkers.js`), rendered by `atlasGlowStemSvg` with a crisp
+1.6-unit dark contact rim (`#04070b` at 0.55 opacity, 1.2-unit at orbital
+altitude) so stacked markers separate cleanly without blending into solid
+patches. Each layer uses a single accent colour across its Data Layers row
+swatch, feed chips, orbital dots, glow orbs, stems, badge rims, footprints and
+cards (`cctv.atlas.accent`, `alpr.atlas.accent`, `installations.badgeAccent`,
+and `datacenters`/`dams` `badgeAccent`). CCTV distinguishes live video (0.95
+core with white pip), snapshots (0.62 translucent core without pip), and
+unverified feeds (hollow 1.6-unit ring) by shape and luminance inside that
+single hue.
+
+Selecting a stemmed marker plays a shared three-phase collapse-then-zoom
+transition (`createAtlasSelectionCollapse`, `src/data/atlasMarkers.js`) across
+CCTV, ALPR, installations, datacenters and dams:
+- **Collapse** (`ATLAS_SELECT_COLLAPSE_MS = 240 ms`, `easeInOutCubic`): the orb
+  descends its stem to the ground anchor with zero frames showing a flat badge
+  while the stem is still visible.
+- **Handoff** (`ATLAS_SELECT_HANDOFF_MS = 160 ms`): camera flight (`easing:
+  'cubicInOut'`) begins once the orb reaches the ground point; under
+  `prefers-reduced-motion: reduce`, collapse completes in 0 ms and flight starts
+  immediately.
+- **Bloom / Release**: the flat focus-bracket badge blooms over 220 ms at the
+  ground anchor; deselecting above the street tier re-grows the stem over
+  `ATLAS_SELECT_RELEASE_MS = 160 ms` (`easeOutCubic`). Clicking a ground dot or
+  street-tier badge skips collapse and starts the camera flight immediately.
+
+- **Orbital & continental CCTV readability**: `GLOW_BAND_MACRO_M` is 7,000 km
+  with 16 px orbital and 12 px continental cell pitches and a tightened
+  `0.90–1.20` count scale so clustered cameras stay legible. Disabling CCTV
+  calls `hideViewIcons()` before clearing `_viewRecords` and the glow pass
+  skips stemmed sprites at bands `≤ 1`, preventing stale metro sprites from
+  surviving a disable/re-enable across zoom levels.
+- **Altitude-gated flight subordination** (`src/data/staticLayerPresence.js`):
+  whenever any of the five static layers (`cctv`, `alpr`, `datacenters`, `dams`,
+  `installations`) is enabled, live aircraft subordinate smoothly over 250–800 km
+  camera altitude (quantised to 8 log-altitude steps): fleet thinning tightens
+  (`sizeStrength` 0.5→0.8, `overlap` 0.8→2.4, `farScale` 0.75→0.50), fleet alpha
+  reduces to `0.50` (exempting tracked, selected, focused, emergency, military,
+  spotlighted and 3D-model contacts), flight detection callouts cap at 3
+  (`SUBORDINATED_FLIGHT_CALLOUT_CAP`), and ambient flight corner brackets fade
+  out (`1 - s`). With all five static layers disabled, flights render identically
+  to baseline.
 
 The sprites are pre-baked SVG icons, built once per visual key and rasterised
 once into the shared GPU icon atlas; no sprite is drawn on a canvas per frame
@@ -5989,9 +6029,12 @@ Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
   passes already chose, so thinning, clustering, hover and cards are unchanged,
   and a steady pan writes and allocates nothing (field sets are cached per
   record and compared before anything is built). Glow-mode feed colours
-  (`CCTV_VIDEO_HEX`, `CCTV_STILL_HEX`) are luminous cyan for live video and
-  coral-amber for stills; unverified feeds are a dimmer slate glow. The
-  classic marker mode keeps its own green and sky tones.
+  (`CCTV_VIDEO_HEX`, `CCTV_STILL_HEX`) default to luminous cyan for live video
+  and coral-amber for stills when no single-hex `cctv.atlas.accent` is supplied;
+  when `cctv.atlas.accent` is configured, all three feed kinds draw from that
+  single accent (video: 0.95 core + white pip; still: 0.62 core without pip;
+  unknown: hollow ring) and `getMapSwatch()` renders one dot in that accent.
+  The classic marker mode keeps its own green and sky tones.
 - **ALPR** (`alpr.atlas: { accent, selectedAccent }`): metro-tier glow heads on
   stems, flat street-tier plate-reader badges in the accent (a crisp white
   license-plate glyph, distinct from CCTV's camera glyph), and the selected

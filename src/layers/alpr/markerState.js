@@ -52,6 +52,7 @@ import {
   atlasStemUnits,
   atlasUpAxis,
   ATLAS_STEM_UNITS,
+  createAtlasSelectionCollapse,
 } from '../../data/atlasMarkers.js';
 
 export const alprMarkers = createEntityStore();
@@ -203,13 +204,27 @@ export function alprIconPosition(carrier) {
  * @param {boolean} gpuLod Whether the draw port supports GPU icon LOD + extras.
  * @returns {import('../../render/contract/draw').IconItem}
  */
-function alprIconItem(carrier, gpuLod, sprites = null, view = null) {
+function alprIconItem(
+  carrier,
+  gpuLod,
+  sprites = null,
+  view = null,
+  collapse = null,
+) {
   const marker = alprMarkers.read(carrier) ?? {};
   const canvas = Boolean(marker.canvasOwned && marker.canvasPosition);
   const surface = !canvas && Boolean(marker.surfacePosition);
   // Axis-turned atlas icons need the GPU icon extras (WebGL 2) `gpuLod` marks.
   if (sprites && gpuLod)
-    return alprAtlasIconItem(carrier, marker, canvas, surface, sprites, view);
+    return alprAtlasIconItem(
+      carrier,
+      marker,
+      canvas,
+      surface,
+      sprites,
+      view,
+      collapse,
+    );
   const size = marker.selected ? SELECTED_MARKER_ICON_SIZE : MARKER_ICON_SIZE;
   const useLod = !canvas && !marker.selected && gpuLod;
   return {
@@ -265,17 +280,21 @@ function upAxisOf(marker) {
 }
 
 /**
- * The atlas sprite a marker draws in a view: the flat selected badge when
- * selected, at any height; the flat camera badge in the street tier; else
- * the glow head on the view's stem (flat above the metro tier, straight
- * down and on the approach to the street tier). Only the glow head ever
- * stands on a stem.
+ * The atlas sprite a marker draws in a view: while collapsing on selection (or
+ * regrowing on deselection), the glow head on the collapse controller's stem;
+ * once down, the flat selected badge; in the street tier, the flat camera
+ * badge; else the glow head on the view's stem.
  * @param {object} sprites From `alprAtlasSprites`.
  * @param {{units: number, street: boolean}} view The view's stem and tier.
  * @param {boolean} selected Whether the marker is selected.
+ * @param {{phase: string, units: number}|null} [collapse=null] Selection collapse state.
  * @returns {import('../../data/atlasMarkers.js').AtlasSprite} The sprite.
  */
-export function alprAtlasSpriteFor(sprites, view, selected) {
+export function alprAtlasSpriteFor(sprites, view, selected, collapse = null) {
+  if (selected && collapse?.phase === 'collapsing')
+    return sprites.head(collapse.units);
+  if (!selected && collapse?.phase === 'releasing' && !view.street)
+    return sprites.head(collapse.units);
   if (selected) return sprites.selected;
   if (view.street) return sprites.badge;
   return sprites.head(view.units);
@@ -288,11 +307,24 @@ export function alprAtlasSpriteFor(sprites, view, selected) {
  * half never is); only a flat one takes the larger pick proxy. While the
  * canvas owns the marker it stays a faint pick target.
  */
-function alprAtlasIconItem(carrier, marker, canvas, surface, sprites, view) {
+function alprAtlasIconItem(
+  carrier,
+  marker,
+  canvas,
+  surface,
+  sprites,
+  view,
+  collapse = null,
+) {
   const selected = Boolean(marker.selected);
-  const sprite = alprAtlasSpriteFor(sprites, view, selected);
+  const sprite = alprAtlasSpriteFor(sprites, view, selected, collapse);
+  const collapsing = selected && collapse?.phase === 'collapsing';
+  const blooming = selected && collapse?.phase === 'blooming';
   const stemmed = sprite.stemUnits > 0;
-  const width = selected ? ALPR_ATLAS_SELECTED_WIDTH_PX : ALPR_ATLAS_WIDTH_PX;
+  const width =
+    selected && !collapsing
+      ? ALPR_ATLAS_SELECTED_WIDTH_PX
+      : ALPR_ATLAS_WIDTH_PX;
   const easingStreet = !selected && view.street;
   return {
     id: carrier.id,
@@ -307,8 +339,8 @@ function alprAtlasIconItem(carrier, marker, canvas, surface, sprites, view) {
     meta: carrier,
     image: sprite.image,
     size: atlasSizeOf(sprite, width),
-    scale: easingStreet ? view.badgeScale : 1,
-    alpha: easingStreet ? view.badgeAlpha : 1,
+    scale: blooming ? collapse.scale : easingStreet ? view.badgeScale : 1,
+    alpha: blooming ? collapse.alpha : easingStreet ? view.badgeAlpha : 1,
     anchor: 'center',
     // Written either way, so a flat redraw clears a stemmed one's turn.
     rotationMode: stemmed ? 'axis' : undefined,
@@ -318,7 +350,9 @@ function alprAtlasIconItem(carrier, marker, canvas, surface, sprites, view) {
       : {
           scaleByDistance: SCALE_BY_DISTANCE,
           ...(selected ? {} : { fadeByDistance: FADE_BY_DISTANCE }),
-          ...(stemmed || selected ? {} : { pickProxy: MARKER_PICK_PROXY }),
+          ...(stemmed || (selected && !collapsing)
+            ? {}
+            : { pickProxy: MARKER_PICK_PROXY }),
         }),
   };
 }
@@ -370,6 +404,10 @@ export function createAlprMarkerSet({ atlas = null, onPopulate = null } = {}) {
   const sprites = atlas ? alprAtlasSprites(atlas) : null;
   /** The view's stem (a baked length, SVG units), street flag and badge ease. */
   const view = { units: 0, street: false, badgeScale: 1, badgeAlpha: 1 };
+  const selectionCollapse = createAtlasSelectionCollapse({
+    selectedScale: 1,
+    streetStartScale: ALPR_ATLAS_WIDTH_PX / ALPR_ATLAS_SELECTED_WIDTH_PX,
+  });
   const carriers = new Map();
   /** The key of each icon last sent to the set, by id. */
   const sent = new Map();
@@ -377,12 +415,21 @@ export function createAlprMarkerSet({ atlas = null, onPopulate = null } = {}) {
   let icons = null;
   let gpuLod = false;
 
+  function markCollapseCarriersDirty(extraIds = []) {
+    for (const id of [...selectionCollapse.trackedIds(), ...extraIds]) {
+      const carrier = carriers.get(id);
+      if (carrier) dirty.add(carrier);
+    }
+  }
+
   function flush() {
     if (!icons || !dirty.size) return;
     const items = [];
     for (const carrier of dirty) {
       if (carriers.get(carrier.id) !== carrier) continue;
-      const item = alprIconItem(carrier, gpuLod, sprites, view);
+      const collapse =
+        gpuLod && sprites ? selectionCollapse.stateFor(carrier.id) : null;
+      const item = alprIconItem(carrier, gpuLod, sprites, view, collapse);
       if (!item.pos) continue;
       const key = itemKey(item);
       if (sent.get(carrier.id) === key) continue;
@@ -413,10 +460,53 @@ export function createAlprMarkerSet({ atlas = null, onPopulate = null } = {}) {
      * @param {boolean} selected Whether the marker is selected.
      * @returns {object|null} The sprite.
      */
-    atlasSprite(selected) {
-      return gpuLod && sprites
-        ? alprAtlasSpriteFor(sprites, view, selected)
-        : null;
+    atlasSprite(selected, id = null) {
+      if (!gpuLod || !sprites) return null;
+      const collapse = id != null ? selectionCollapse.stateFor(id) : null;
+      return alprAtlasSpriteFor(sprites, view, selected, collapse);
+    },
+    /** Begin selection collapse for `id`; fires `onHandoff` at 160 ms (or immediately if flat). */
+    selectAtlas(id, onHandoff = null, { instant = false } = {}) {
+      if (!gpuLod || !sprites) {
+        onHandoff?.();
+        return { ignored: false, token: 0 };
+      }
+      const prevIds = selectionCollapse.trackedIds();
+      const result = selectionCollapse.select(id, {
+        stemUnits: view.units,
+        street: view.street,
+        onHandoff,
+        instant,
+      });
+      if (!result.ignored) markCollapseCarriersDirty(prevIds);
+      return result;
+    },
+    /** Release the active marker so its stem regrows. */
+    deselectAtlas(id = null) {
+      const prevIds = selectionCollapse.trackedIds();
+      if (selectionCollapse.deselect(id)) markCollapseCarriersDirty(prevIds);
+    },
+    /** Reset selection collapse and cancel any unfired handoff (layer disable / clear). */
+    resetAtlasSelection() {
+      const prevIds = selectionCollapse.trackedIds();
+      selectionCollapse.reset();
+      markCollapseCarriersDirty(prevIds);
+    },
+    /** Step selection collapse one frame; marks affected markers dirty when changed. */
+    stepAtlasSelection(nowMs, stemFactor, stemUnits = view.units) {
+      if (!gpuLod || !sprites) return false;
+      const prevIds = selectionCollapse.trackedIds();
+      const changed = selectionCollapse.step(nowMs, stemFactor, stemUnits);
+      if (changed) markCollapseCarriersDirty(prevIds);
+      return changed;
+    },
+    /** Current collapse state for `id`. */
+    atlasSelectionState(id) {
+      return selectionCollapse.stateFor(id);
+    },
+    /** Whether selection collapse, bloom, or release is currently animating. */
+    get atlasSelectionAnimating() {
+      return Boolean(gpuLod && sprites && selectionCollapse.animating);
     },
     /**
      * The atlas accents, `{ accent, selectedAccent, accentRgb }` (null

@@ -60,8 +60,13 @@ export function createSelection({
         ? selected.id
         : null;
     if (next === layerState.selectedId) return;
+    if (!next && layerState.selectedId)
+      parts.namedMarkers?.endSelection?.(layerState.selectedId);
     layerState.selectedId = next;
-    if (next) resolveFootprint(next);
+    if (next) {
+      parts.namedMarkers?.beginSelection?.(next);
+      resolveFootprint(next);
+    }
     parts.rendering.renderRecords();
   }
 
@@ -263,7 +268,14 @@ export function createSelection({
   function selectRecord(id) {
     const record = layerState.recordById.get(id);
     if (!record || !layerState.sets) return false;
+    const phase = parts.namedMarkers?.selectionPhase?.(id);
+    if (
+      layerState.selectedId === id &&
+      (phase === 'collapsing' || phase === 'blooming')
+    )
+      return true;
     layerState.selectedId = id;
+    parts.namedMarkers?.beginSelection?.(id);
     // Before the paint: the fill waits for the whole footprint.
     resolveFootprint(id);
     parts.rendering.renderRecords({ claimSelection: true });
@@ -279,7 +291,9 @@ export function createSelection({
    */
   function clearSelection() {
     if (!layerState.selectedId) return false;
+    const prevId = layerState.selectedId;
     layerState.selectedId = null;
+    parts.namedMarkers?.endSelection?.(prevId);
     clearSelectedEntityContextForLayer(LAYER_ID);
     parts.rendering.renderRecords();
     return true;

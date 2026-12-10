@@ -125,7 +125,9 @@ export function createLifecycle({
       noteViewPose();
       parts.geometryQueue.enqueueViewGeometry();
     }
-    if (parts.rendering.atlasStemsAnimating())
+    if (parts.rendering.atlasSelectionAnimating?.())
+      services.render.governorRequestRender?.('atlas-select');
+    else if (parts.rendering.atlasStemsAnimating())
       services.render.governorRequestRender?.('cctv-stems');
   }
 
@@ -635,7 +637,9 @@ export function createLifecycle({
       // Ambient cards tear down COMPLETELY on disable:
       // source entries, pacer timer, in-flight handlers, and caches.
       parts.cards.teardownAmbientCards();
+      parts.rendering.resetAtlasSelection?.();
       parts.rendering.hideCctvVisuals();
+      parts.rendering.hideViewIcons();
       // Nothing is in view while the layer is off.
       layerState._viewRecords = [];
       parts.presentation.notifyListeners();
@@ -679,6 +683,7 @@ export function createLifecycle({
       parts.geometryQueue.stopGeometryLoadQueue();
       parts.cards.teardownAmbientCards();
       parts.geometry.destroyCoverageEntities();
+      parts.rendering.resetAtlasSelection?.();
       parts.rendering.destroyCameraIcons();
       parts.drawSets.dispose();
       clearRuntimeState();

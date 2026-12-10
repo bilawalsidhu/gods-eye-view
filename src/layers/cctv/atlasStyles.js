@@ -24,15 +24,17 @@
  * record and reused while its inputs hold, so a steady pan writes nothing new.
  */
 import {
+  ATLAS_ORB_RECIPES,
   atlasBadgeStemSvg,
   atlasGlowStemSvg,
   atlasPosePitch,
   atlasSpriteSize,
   atlasUpAxis,
+  createAtlasSelectionCollapse,
   createAtlasStemAnimator,
   ATLAS_TIERS,
 } from '../../data/atlasMarkers.js';
-import { CAMERA_ICON_PX, CCTV_STILL_HEX, CCTV_VIDEO_HEX } from './policy.js';
+import { CAMERA_ICON_PX, CCTV_VIDEO_HEX } from './policy.js';
 
 /** Eye height (m) below which street cameras draw as circular badges. */
 export const ATLAS_STREET_BADGE_MAX_M = ATLAS_TIERS.streetM;
@@ -92,17 +94,30 @@ function sizeOf(sprite, widthPx) {
   return size;
 }
 
-/** Resolve the Atlas accent hex for a camera feed kind. */
-function accentForKind(kind, cyanAccent) {
-  return kind === 'still' ? CCTV_STILL_HEX : cyanAccent;
+/** Resolve the Atlas accent hex for a camera feed kind (one layer, one hex). */
+function accentForKind(_kind, cyanAccent) {
+  return cyanAccent;
 }
 
-/** The stemmed glow sprite of a feed kind at a baked stem length (units). */
-function glowSprite(kind, stemUnits, cyanAccent) {
+/** The glow sprite of a feed kind at a baked stem length and band recipe. */
+function glowSprite(
+  kind,
+  stemUnits,
+  cyanAccent,
+  recipe = ATLAS_ORB_RECIPES.metro,
+) {
   return atlasGlowStemSvg({
     color: accentForKind(kind, cyanAccent),
     stemUnits,
-    pip: true,
+    coreRadius: recipe.coreRadius,
+    coreOpacity: kind === 'still' ? 0.62 : recipe.coreOpacity,
+    rim: true,
+    rimWidth: recipe.rimWidth,
+    haloRadius: recipe.haloRadius,
+    haloOpacity: recipe.haloOpacity,
+    haloMidOpacity: recipe.haloMidOpacity,
+    pip: kind === 'video' && recipe.pip,
+    hollow: kind === 'unknown',
   });
 }
 
@@ -161,12 +176,20 @@ export function createCctvAtlasStyles(
     streetBadges,
     streetM: badgeMaxM,
   });
+  /** Per-selection stem collapse, camera handoff, and badge bloom controller. */
+  const selectionCollapse = createAtlasSelectionCollapse({
+    now,
+    selectedScale: 1.0,
+    streetStartScale: BADGE_WIDTH_PX / ACTIVE_WIDTH_PX,
+  });
   /** What the last pass drew: its baked stem length (units), badges, and badge ramp. */
   let variant = 0;
   let badges = false;
   let badgeStep = 0;
   let badgeScale = 1;
   let badgeAlpha = 1;
+  let selectionRevision = 0;
+  let lastSelectionRevision = 0;
   /** Plain decorations of the band 0 and 1 styles, by style object. */
   const plain = new WeakMap();
 
@@ -246,8 +269,17 @@ export function createCctvAtlasStyles(
   }
 
   /** The active camera's badge fields (see `activeFields`). */
-  function activeFields(record) {
+  function activeFields(record, scale = 1.0, alpha = 1.0, step = null) {
     const kind = kindOf(record.camera);
+    if (step !== null) {
+      return badgeFields(
+        record,
+        badgeSprite(kind, true, cyanAccent),
+        ACTIVE_WIDTH_PX,
+        scale,
+        alpha,
+      );
+    }
     return (
       cachedFields(record, 'active', null, kind) ??
       cache(
@@ -264,6 +296,30 @@ export function createCctvAtlasStyles(
     );
   }
 
+  /** Fields for a camera currently collapsing, blooming, or held active. */
+  function activeIconFields(record, recipe = ATLAS_ORB_RECIPES.metro) {
+    const kind = kindOf(record.camera);
+    const sel = selectionCollapse.stateFor(record.camera.id);
+    if (sel.phase === 'collapsing') {
+      const sprite = glowSprite(kind, sel.units, cyanAccent, recipe);
+      return {
+        show: true,
+        image: sprite.image,
+        imageLod: undefined,
+        color: WHITE,
+        scale: 1.0,
+        alpha: 1.0,
+        scaleByDistance: STREET_GLOW_SCALE_BY_DISTANCE,
+        fadeByDistance: undefined,
+        ...spriteGeometry(sprite, GLOW_WIDTH_PX, record),
+      };
+    }
+    if (sel.phase === 'blooming') {
+      return activeFields(record, sel.scale, sel.alpha, sel.badgeStep);
+    }
+    return activeFields(record);
+  }
+
   return {
     /**
      * Read the view once per pass: the stem its glow heads stand on (eased
@@ -273,21 +329,59 @@ export function createCctvAtlasStyles(
      * @returns {{stem: number, badges: boolean}} This pass's choices.
      */
     beginPass(pose) {
-      animator.step(pose?.height, atlasPosePitch(pose), now());
+      const tNow = now();
+      animator.step(pose?.height, atlasPosePitch(pose), tNow);
+      if (selectionCollapse.step(tNow, animator.factor, animator.units))
+        selectionRevision += 1;
       variant = animator.units;
       badges = animator.street;
       badgeStep = animator.badgeStep;
       badgeScale = animator.badgeScale;
       badgeAlpha = animator.badgeAlpha;
+      lastSelectionRevision = selectionRevision;
       return { stem: variant, badges };
     },
 
     /**
-     * Whether the stems are still easing toward the view's: the layer asks
-     * for another frame while they are, and for none once they have arrived.
+     * Whether the stems or a selection collapse are still animating: the layer
+     * asks for another frame while they are, and for none once settled.
      */
     get animating() {
-      return animator.animating;
+      return animator.animating || selectionCollapse.animating;
+    },
+
+    /** Whether a selection collapse/bloom/release is currently in progress. */
+    get selectionAnimating() {
+      return selectionCollapse.animating;
+    },
+
+    /** Begin selection collapse for `cameraId`. */
+    selectActive(cameraId, onHandoff = null, { instant = false } = {}) {
+      const result = selectionCollapse.select(cameraId, {
+        stemFactor: animator.factor,
+        stemUnits: animator.units,
+        street: animator.street,
+        onHandoff,
+        instant,
+      });
+      if (!result.ignored) selectionRevision += 1;
+      return result;
+    },
+
+    /** Attach a deferred camera handoff callback to the active collapsing camera. */
+    attachHandoff(cameraId, onHandoff) {
+      return selectionCollapse.attachHandoff(cameraId, onHandoff);
+    },
+
+    /** Release the active camera so its stem regrows back to the view's height. */
+    deselectActive(cameraId = null) {
+      if (selectionCollapse.deselect(cameraId)) selectionRevision += 1;
+    },
+
+    /** Cancel any active selection sequence (layer disable or eviction). */
+    resetSelection() {
+      selectionCollapse.reset();
+      selectionRevision += 1;
     },
 
     /** Put the stems back in the ground: the layer was switched on. */
@@ -322,18 +416,22 @@ export function createCctvAtlasStyles(
      *   last pass.
      */
     tierChanged(pose) {
-      animator.step(pose?.height, atlasPosePitch(pose), now());
+      const tNow = now();
+      animator.step(pose?.height, atlasPosePitch(pose), tNow);
+      if (selectionCollapse.step(tNow, animator.factor, animator.units))
+        selectionRevision += 1;
       return (
         animator.units !== variant ||
         animator.street !== badges ||
-        animator.badgeStep !== badgeStep
+        animator.badgeStep !== badgeStep ||
+        selectionRevision !== lastSelectionRevision
       );
     },
 
     /**
-     * Decorate a glow bucket's style for its winning record: plain macro dot
-     * in band 0, luminous radial-glow orb in band 1 and band 2 (with stem when
-     * in the metro tier; the active winner as the active badge in band 2).
+     * Decorate a glow bucket's style for its winning record: rimmed orbital
+     * orb in band 0, continental orb in band 1, regional orb in band 2 (with
+     * stem-collapse sequence on the active camera).
      * @param {object} style The bucket's style.
      * @param {object} record The bucket's winning camera record.
      * @param {number} band The glow altitude band (0-2).
@@ -342,13 +440,91 @@ export function createCctvAtlasStyles(
      * @returns {object} The icon fields to write.
      */
     bucketFields(style, record, band, kind, active) {
-      if (band === 0) return plainFields(style);
-      if (band === 2 && active) return activeFields(record);
-      const stemUnits = band === 2 ? variant : 0;
-      const shape = band === 1 ? 'regional-glow' : 'glow';
+      if (band === 0) {
+        const hit = cachedFields(record, 'orbital-glow', style, kind);
+        if (hit) return hit;
+        const sprite = glowSprite(
+          kind,
+          0,
+          cyanAccent,
+          ATLAS_ORB_RECIPES.orbital,
+        );
+        return cache(record, 'orbital-glow', style, kind, {
+          ...style,
+          image: sprite.image,
+          imageLod: undefined,
+          color: WHITE,
+          alpha: 1.0,
+          ...PLAIN_GEOMETRY,
+        });
+      }
+      if (band === 1) {
+        const hit = cachedFields(record, 'continental-glow', style, kind);
+        if (hit) return hit;
+        const sprite = glowSprite(
+          kind,
+          0,
+          cyanAccent,
+          ATLAS_ORB_RECIPES.continental,
+        );
+        return cache(record, 'continental-glow', style, kind, {
+          ...style,
+          image: sprite.image,
+          imageLod: undefined,
+          color: WHITE,
+          alpha: 1.0,
+          ...PLAIN_GEOMETRY,
+        });
+      }
+      const sel = selectionCollapse.stateFor(record.camera.id);
+      if (active) {
+        if (sel.phase === 'collapsing') {
+          const sprite = glowSprite(
+            kind,
+            sel.units,
+            cyanAccent,
+            ATLAS_ORB_RECIPES.regional,
+          );
+          return {
+            ...style,
+            image: sprite.image,
+            imageLod: undefined,
+            color: WHITE,
+            alpha: 1.0,
+            ...spriteGeometry(sprite, GLOW_WIDTH_PX, record),
+          };
+        }
+        if (sel.phase === 'blooming') {
+          return activeFields(record, sel.scale, sel.alpha, sel.badgeStep);
+        }
+        return activeFields(record);
+      }
+      if (sel.phase === 'releasing') {
+        const sprite = glowSprite(
+          kind,
+          sel.units,
+          cyanAccent,
+          ATLAS_ORB_RECIPES.regional,
+        );
+        return {
+          ...style,
+          image: sprite.image,
+          imageLod: undefined,
+          color: WHITE,
+          alpha: 1.0,
+          ...spriteGeometry(sprite, GLOW_WIDTH_PX, record),
+        };
+      }
+      const stemUnits = variant;
+      const shape = 'glow';
       const hit = cachedFields(record, shape, style, kind);
       if (hit) return hit;
-      const sprite = glowSprite(kind, stemUnits, cyanAccent);
+      const sprite = glowSprite(
+        kind,
+        stemUnits,
+        cyanAccent,
+        ATLAS_ORB_RECIPES.regional,
+      );
       return cache(record, shape, style, kind, {
         ...style,
         image: sprite.image,
@@ -368,7 +544,27 @@ export function createCctvAtlasStyles(
      * @returns {object} The icon fields to write.
      */
     streetFields(record, kind, active) {
-      if (active) return activeFields(record);
+      const sel = selectionCollapse.stateFor(record.camera.id);
+      if (active) return activeIconFields(record, ATLAS_ORB_RECIPES.metro);
+      if (sel.phase === 'releasing' && !badges) {
+        const sprite = glowSprite(
+          kind,
+          sel.units,
+          cyanAccent,
+          ATLAS_ORB_RECIPES.metro,
+        );
+        return {
+          show: true,
+          image: sprite.image,
+          imageLod: undefined,
+          color: WHITE,
+          scale: 1.0,
+          alpha: 1.0,
+          scaleByDistance: STREET_GLOW_SCALE_BY_DISTANCE,
+          fadeByDistance: undefined,
+          ...spriteGeometry(sprite, GLOW_WIDTH_PX, record),
+        };
+      }
       const shape = badges ? 'badge' : 'street-glow';
       const step = badges ? badgeStep : 0;
       const hit = cachedFields(record, shape, null, kind, step);
@@ -388,7 +584,12 @@ export function createCctvAtlasStyles(
           ),
           step,
         );
-      const sprite = glowSprite(kind, variant, cyanAccent);
+      const sprite = glowSprite(
+        kind,
+        variant,
+        cyanAccent,
+        ATLAS_ORB_RECIPES.metro,
+      );
       return cache(record, shape, null, kind, {
         show: true,
         image: sprite.image,
@@ -409,5 +610,7 @@ export function createCctvAtlasStyles(
      * @returns {object} The icon fields to write.
      */
     activeFields,
+    activeIconFields,
+    plainFields,
   };
 }

@@ -264,16 +264,18 @@ function createGlowTestHarness(
 }
 
 test('resolveGlowAltitudeBand switches cleanly across all 4 bands with +/-10% hysteresis', () => {
-  assert.equal(resolveGlowAltitudeBand(4_000_000), 0);
+  assert.equal(resolveGlowAltitudeBand(7_000_000), 0);
+  assert.equal(resolveGlowAltitudeBand(8_000_000), 0);
+  assert.equal(resolveGlowAltitudeBand(3_600_000), 1);
   assert.equal(resolveGlowAltitudeBand(1_000_000), 1);
   assert.equal(resolveGlowAltitudeBand(80_000), 2);
   assert.equal(resolveGlowAltitudeBand(5_000), 3);
 
-  // Hysteresis holds current band inside +/-10% deadband.
-  assert.equal(resolveGlowAltitudeBand(2_850_000, 0), 0);
-  assert.equal(resolveGlowAltitudeBand(2_600_000, 0), 1);
-  assert.equal(resolveGlowAltitudeBand(3_150_000, 1), 1);
-  assert.equal(resolveGlowAltitudeBand(3_400_000, 1), 0);
+  // Hysteresis holds current band inside +/-10% deadband around 7,000 km.
+  assert.equal(resolveGlowAltitudeBand(6_400_000, 0), 0);
+  assert.equal(resolveGlowAltitudeBand(6_200_000, 0), 1);
+  assert.equal(resolveGlowAltitudeBand(7_600_000, 1), 1);
+  assert.equal(resolveGlowAltitudeBand(7_800_000, 1), 0);
   assert.equal(resolveGlowAltitudeBand(26_000, 3), 3);
   assert.equal(resolveGlowAltitudeBand(28_000, 3), 2);
   assert.equal(resolveGlowAltitudeBand(23_500, 2), 2);
@@ -354,7 +356,7 @@ test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count
       groundHeights: { mount: 0 },
     },
   ];
-  const h = createGlowTestHarness(cameras, { eyeHeightM: 4_000_000 });
+  const h = createGlowTestHarness(cameras, { eyeHeightM: 8_000_000 });
   h.layer.setParams({ showProjection: false });
   await h.layer.init(h.viewer, { panel: h.panel });
   await h.layer.enable(h.viewer);
@@ -374,23 +376,25 @@ test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count
   assert.equal(feedChips[2].swatchHollow, true);
   assert.equal(feedChips[2].count, 1);
 
-  // Band 0 (> 3,000 km): all 4 cameras collapse into 1 crisp cyan macro dot (majority = video).
+  // Band 0 (>= 7,000 km): all 4 cameras collapse into 1 orbital rimmed dot (majority = video), never axis-rotated.
   const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
   const shownMacro = [...iconSet.items.values()].filter(
     (item) => item.show !== false,
   );
   assert.equal(shownMacro.length, 1);
   assert.equal(shownMacro[0].image, CCTV_VIDEO_CRISP_ICON);
+  assert.equal(shownMacro[0].rotationMode, undefined);
 
-  // Band 1 (1,000 km): 1 glow dot scaled by log(count), majority = video glow sprite.
-  h.setHeight(1_000_000);
+  // Band 1 (3,600 km continental): 1 glow dot scaled 0.90-1.20 by log(count), never axis-rotated.
+  h.setHeight(3_600_000);
   h.layer.refreshHorizonCulling();
   const shownRegional = [...iconSet.items.values()].filter(
     (item) => item.show !== false,
   );
   assert.equal(shownRegional.length, 1);
   assert.equal(shownRegional[0].image, CCTV_VIDEO_GLOW_ICON);
-  assert.ok(shownRegional[0].scale >= 0.85 && shownRegional[0].scale <= 1.35);
+  assert.ok(shownRegional[0].scale >= 0.9 && shownRegional[0].scale <= 1.2);
+  assert.equal(shownRegional[0].rotationMode, undefined);
 
   // Toggle VIDEO filter OFF -> video cameras hidden, cell flips to STILL glow dot,
   // and getParams() round-trips feedFilters cleanly.
@@ -695,7 +699,9 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
     }
   };
 
-  // Globe band: the plain rimless glow dot, centred, with no stem.
+  // Globe band (>= 7,000 km): the plain rimmed orbital orb, centred, with no stem.
+  h.setPose({ height: 8_000_000 });
+  h.layer.refreshHorizonCulling();
   const globe = shown();
   assert.equal(globe.length, 1);
   assert.equal(globe[0].image, CCTV_VIDEO_CRISP_ICON);
@@ -735,20 +741,20 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   assert.equal(active.anchor, 'center');
   assert.equal(active.size[0], active.size[1]);
   const still = metro.find((item) => item.id === 'cam-s1');
-  assert.ok(still.image.svg.includes(CCTV_STILL_HEX));
   assert.ok(
-    still.image.svg.includes('<radialGradient') &&
-      still.image.svg.includes('fill="#ffffff"'),
-    'still CCTV orb uses the shared luminous radial-glow + white inner pip',
+    still.image.svg.includes(CCTV_VIDEO_HEX) &&
+      still.image.svg.includes('fill-opacity="0.62"') &&
+      !still.image.svg.includes('fill="#ffffff"'),
+    'still CCTV orb shares the layer accent at 0.62 core opacity with no white pip',
   );
   assert.ok(still.size[1] > still.size[0] * 4);
   const unknown = metro.find((item) => item.id === 'cam-u1');
   assert.ok(
     unknown.image.svg.includes(CCTV_VIDEO_HEX) &&
-      unknown.image.svg.includes('<radialGradient') &&
-      unknown.image.svg.includes('stop-opacity="0.78"') &&
-      unknown.image.svg.includes('fill="#ffffff"'),
-    'unverified CCTV orb renders with crisp cyan-blue luminous radial glow and bright white inner pip',
+      unknown.image.svg.includes('fill="none"') &&
+      unknown.image.svg.includes('stroke-width="1.6"') &&
+      !unknown.image.svg.includes('fill="#ffffff"'),
+    'unverified CCTV orb renders as a hollow ring in the layer accent with no pip',
   );
 
   // A steady repeat writes nothing: every field set is reused.
@@ -780,7 +786,7 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   assert.equal(street.length, 3);
   const rimOf = (id) => street.find((item) => item.id === id).image.svg;
   assert.ok(rimOf('cam-v1').includes(`stroke="${ATLAS_ACTIVE_HEX}"`));
-  assert.ok(rimOf('cam-s1').includes(`stroke="${CCTV_STILL_HEX}"`));
+  assert.ok(rimOf('cam-s1').includes(`stroke="${CCTV_VIDEO_HEX}"`));
   assert.ok(rimOf('cam-u1').includes(`stroke="${CCTV_VIDEO_HEX}"`));
   for (const item of street) {
     assert.equal(item.rotationMode, undefined, 'a glyph is never turned');

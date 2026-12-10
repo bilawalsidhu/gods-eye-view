@@ -26,7 +26,6 @@ import {
 } from './policy.js';
 import { createInfrastructureOverlayEntry } from '../../data/infrastructureOverlayEntry.js';
 import {
-  crispDotSvg,
   tacticalBadgeSvg,
   tacticalGlyphMarkup,
 } from '../../data/geojsonPins.js';
@@ -36,6 +35,7 @@ import {
   atlasPosePitch,
   atlasSpriteSize,
   atlasUpAxis,
+  createAtlasSelectionCollapse,
   createAtlasStemAnimator,
 } from '../../data/atlasMarkers.js';
 import {
@@ -94,6 +94,11 @@ export function createNamedMarkers({
    */
   const atlasView = { units: 0, street: false, badgeScale: 1, badgeAlpha: 1 };
   const atlasStems = createAtlasStemAnimator();
+  const selectionCollapse = createAtlasSelectionCollapse({
+    now,
+    selectedScale: 1.15,
+    streetStartScale: 1,
+  });
   /** Frozen drawn sizes of atlas sprites, shared by every marker. */
   const atlasSizes = new WeakMap();
   const layerDrawOrder = spriteDrawOrder(LAYER_ID);
@@ -292,9 +297,34 @@ export function createNamedMarkers({
     refresh();
     services.render.governorRequestRender('installation-names');
   }
+  /** Step selection collapse one frame and redraw any affected markers + labels. */
+  function stepSelectionCollapse() {
+    if (!atlasDrawable || !points) return false;
+    const prevIds = selectionCollapse.trackedIds();
+    const changed = selectionCollapse.step(
+      now(),
+      atlasStems.factor,
+      atlasStems.units,
+    );
+    if (!changed) return false;
+    const affected = new Set([...prevIds, ...selectionCollapse.trackedIds()]);
+    const items = [];
+    let labelsChanged = false;
+    for (const id of affected) {
+      const marker = markers.get(id);
+      if (!marker?.record) continue;
+      items.push(pointItem(marker, marker.record));
+      if (syncLabelOffsets(marker, marker.record.id === state.selectedId))
+        labelsChanged = true;
+    }
+    if (items.length) points.upsert(items);
+    if (labelsChanged && state.enabled) publishLabels();
+    return true;
+  }
+
   /**
-   * Each frame: ease the stems, and ask for the next frame only while they
-   * are still moving, so a still view with settled stems draws nothing.
+   * Each frame: ease the stems and any selection collapse, and ask for the
+   * next frame only while still animating, so a still view draws nothing.
    */
   function frame() {
     const viewer = state.viewer;
@@ -302,7 +332,10 @@ export function createNamedMarkers({
     const pose = cameraOf(viewer).pose();
     if (atlasDrawable) {
       retier(pose);
-      if (atlasStems.animating)
+      stepSelectionCollapse();
+      if (selectionCollapse.animating)
+        services.render.governorRequestRender('atlas-select');
+      else if (atlasStems.animating)
         services.render.governorRequestRender('installation-stems');
     }
     if (viewChanged(viewer, pose)) refresh(pose);
@@ -329,6 +362,7 @@ export function createNamedMarkers({
     cameraChanged();
   }
   function hide() {
+    selectionCollapse.reset();
     removeChanged?.();
     removeEnd?.();
     removeFrame?.();
@@ -369,9 +403,18 @@ export function createNamedMarkers({
     const baseLeader = Number.isFinite(ambientOverlayOptions?.leaderOffsetPx)
       ? ambientOverlayOptions.leaderOffsetPx
       : 0;
+    const collapse = selectionCollapse.stateFor(marker.recordId);
+    const activeUnits =
+      isSelected && collapse.phase === 'collapsing'
+        ? collapse.units
+        : !isSelected && !atlasView.street
+          ? collapse.phase === 'releasing'
+            ? collapse.units
+            : atlasView.units
+          : 0;
     const stemPx =
-      !isSelected && !atlasView.street && atlasView.units > 0
-        ? (atlasView.units / 48) * SPATIAL_FACILITY_MARKER_SIZE_PX
+      activeUnits > 0
+        ? (activeUnits / 48) * SPATIAL_FACILITY_MARKER_SIZE_PX
         : 0;
     const nextGap = Math.round(stemPx + baseGap);
     const nextLeader =
@@ -389,16 +432,23 @@ export function createNamedMarkers({
   }
 
   /**
-   * A marker on the Atlas tiers: the rimless accent glow orb above the metro
+   * A marker on the Atlas tiers: the rimmed accent glow orb above the metro
    * tier (no stem, never the badge); the luminous orb on a stem of the eased
    * length through the metro tier; and its tactical badge flat on the ground
-   * point in the street tier and whenever it is selected (with focus brackets).
+   * point in the street tier and once a selected marker finishes collapsing.
    * Only the stemmed glow orb is turned along the local vertical (it is
    * rotationally symmetric); a badge never is, so its glyph stays upright.
    */
   function atlasPointItem(marker, record, accent, glyphColor, selected) {
-    const badge = atlasView.street || selected;
-    const stemmed = !badge && atlasView.units > 0;
+    const collapse = selectionCollapse.stateFor(marker.recordId);
+    const collapsing = selected && collapse.phase === 'collapsing';
+    const blooming = selected && collapse.phase === 'blooming';
+    const releasing =
+      !selected && !atlasView.street && collapse.phase === 'releasing';
+    const badge = atlasView.street || (selected && !collapsing);
+    const stemUnits =
+      collapsing || releasing ? collapse.units : atlasView.units;
+    const stemmed = !badge && stemUnits > 0;
     const sprite = badge
       ? atlasBadgeStemSvg({
           rim: accent,
@@ -415,7 +465,7 @@ export function createNamedMarkers({
         })
       : atlasGlowStemSvg({
           color: accent,
-          stemUnits: atlasView.units,
+          stemUnits,
           pip: true,
         });
     let size = atlasSizes.get(sprite);
@@ -435,8 +485,24 @@ export function createNamedMarkers({
       image: sprite.image,
       imageLod: undefined,
       size,
-      scale: selected ? 1.15 : atlasView.street ? atlasView.badgeScale : 1,
-      alpha: selected ? 1 : atlasView.street ? atlasView.badgeAlpha : 1,
+      scale: selected
+        ? collapsing
+          ? 1
+          : blooming
+            ? collapse.scale
+            : 1.15
+        : atlasView.street
+          ? atlasView.badgeScale
+          : 1,
+      alpha: selected
+        ? collapsing
+          ? 1
+          : blooming
+            ? collapse.alpha
+            : 1
+        : atlasView.street
+          ? atlasView.badgeAlpha
+          : 1,
       scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
       anchor: 'center',
       rotationMode: stemmed ? 'axis' : undefined,
@@ -459,11 +525,11 @@ export function createNamedMarkers({
       return {
         id: namedPointId(marker.recordId),
         pos: marker.point.position,
-        image: crispDotSvg({
-          fill: accent,
-          fillOpacity: 0.92,
-          radius: 7.5,
-        }),
+        image: atlasGlowStemSvg({
+          color: accent,
+          stemUnits: 0,
+          pip: true,
+        }).image,
         imageLod: {
           near: tacticalBadgeSvg({
             glyph: record.class || 'site',
@@ -735,6 +801,41 @@ export function createNamedMarkers({
     refresh,
     enable,
     hide,
+    beginSelection(id, onHandoff = null, { instant = false } = {}) {
+      if (!atlasDrawable) {
+        onHandoff?.();
+        return { ignored: false, token: 0 };
+      }
+      const marker = markers.get(id);
+      const onScreen = Boolean(marker?.point?.show);
+      const result = selectionCollapse.select(id, {
+        stemFactor: atlasStems.factor,
+        stemUnits: atlasView.units,
+        street: atlasView.street,
+        onHandoff,
+        instant: instant || !onScreen,
+      });
+      if (!result.ignored && selectionCollapse.animating)
+        services.render.governorRequestRender('atlas-select');
+      return result;
+    },
+    attachHandoff(id, onHandoff) {
+      if (!atlasDrawable) {
+        onHandoff?.();
+        return true;
+      }
+      const attached = selectionCollapse.attachHandoff(id, onHandoff);
+      if (attached && selectionCollapse.animating)
+        services.render.governorRequestRender('atlas-select');
+      return attached;
+    },
+    endSelection(id = null) {
+      if (selectionCollapse.deselect(id) && selectionCollapse.animating)
+        services.render.governorRequestRender('atlas-select');
+    },
+    selectionPhase(id) {
+      return selectionCollapse.stateFor(id).phase;
+    },
     stats: () => ({
       namedMarkers: markers.size,
       pointsOnScreen: shownPoints,

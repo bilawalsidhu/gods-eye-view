@@ -602,13 +602,20 @@ export function createAircraftIcons({
   resolveAsset = (url) => url,
   farScale = DEFAULT_FAR_SCALE,
   heightShrink = null,
+  fleetAlpha = null,
 }) {
   const { focusPassIsNeeded } = services.focus;
   const resolveFarScale = () => {
     const v = typeof farScale === 'function' ? farScale() : farScale;
     return Number.isFinite(v) && v > 0 ? v : DEFAULT_FAR_SCALE;
   };
+  const resolveFleetAlpha = () => {
+    if (fleetAlpha == null) return 1;
+    const v = typeof fleetAlpha === 'function' ? fleetAlpha() : fleetAlpha;
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+  };
   let activeFarScale = resolveFarScale();
+  let activeFleetAlpha = resolveFleetAlpha();
   let scaleCurves = fleetScaleCurves(activeFarScale);
   const placement = services.placement ?? null;
   // A live contact's placed position at a wall time, or null.
@@ -720,6 +727,61 @@ export function createAircraftIcons({
     if (recede === sentRecede) return;
     sentRecede = recede;
     liveSet.setOptions({ recede });
+  }
+
+  /** Whether a contact is exempt from flight subordination alpha dimming. */
+  function _isSubordinationExempt(icao24, info) {
+    if (
+      icao24 === state._trackedIcao ||
+      icao24 === state._pendingTrackingRestoreIcao ||
+      icao24 === state._cockpitSubjectId ||
+      state._models?.has(icao24) ||
+      state._focusEvidenceIds?.has(icao24)
+    )
+      return true;
+    const focus = services?.focus?.getFocusTarget?.();
+    if (focus?.ownerLayer === layerId && focus.id === icao24) return true;
+    if (
+      isEmergency(info?.emergency) ||
+      info?.squawk === '7500' ||
+      info?.squawk === '7600' ||
+      info?.squawk === '7700'
+    )
+      return true;
+    if (services?.militaryRegistry?.isMilitaryIcao?.(icao24)) return true;
+    if (isSpotlightHighlighted(layerId, icao24, info)) return true;
+    return false;
+  }
+
+  /** Effective icon alpha for one contact, applying subordination unless exempt. */
+  function _iconAlpha(icao24, info) {
+    const stale = Boolean(
+      state.records.missingPolls.get(icao24) || info?.positionUnconfirmed,
+    );
+    const sub =
+      fleetAlpha == null ||
+      state._cockpitContactMode ||
+      _isSubordinationExempt(icao24, info)
+        ? 1
+        : activeFleetAlpha;
+    return stale ? Math.max(0.2, staleAlpha * sub) : sub;
+  }
+
+  /**
+   * Re-apply alpha to all live fleet icons when the quantised subordination
+   * factor changes. Single comparison on steady frames.
+   */
+  function _syncFleetAlpha() {
+    const next = resolveFleetAlpha();
+    if (next === activeFleetAlpha) return false;
+    activeFleetAlpha = next;
+    const icons = state._icons;
+    if (!icons || state._cockpitContactMode) return true;
+    const data = state.records?.data;
+    for (const id of icons.idList()) {
+      icons.update(id, { alpha: _iconAlpha(id, data?.get(id)) });
+    }
+    return true;
   }
 
   /**
@@ -1669,11 +1731,9 @@ export function createAircraftIcons({
       look.rotationMode = 'screen';
       look.rotation = 0;
     }
-    // Faded after a missed update, and while its position is in doubt.
-    look.alpha =
-      state.records.missingPolls.get(icao24) || info?.positionUnconfirmed
-        ? staleAlpha
-        : 1;
+    // Faded after a missed update, while position is in doubt, or when
+    // subordinated behind static layers (pinned/exempt contacts stay full alpha).
+    look.alpha = _iconAlpha(icao24, info);
     icons.update(icao24, look);
     // An airborne helicopter drawn as its glyph turns its rotor, as a
     // moving contact drawn from its own views steps through their frames.
@@ -1798,6 +1858,7 @@ export function createAircraftIcons({
     _forgetContact,
     _iconIds,
     _syncFarScale,
+    _syncFleetAlpha,
   };
 }
 
