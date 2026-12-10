@@ -753,6 +753,11 @@ test('hiding a file takes its open area’s highlight; showing it brings it back
   assert.equal(shown.at(-1), null, 'its own file hiding takes it');
   t.act('toggleGeoImport', first.id);
   assert.equal(shown.at(-1), 'MultiPolygon', 'shown again, it is back');
+  t.act('toggleGeoImport', first.id);
+  t.act('highlightGeoImportFeature', first.id, 1);
+  assert.equal(shown.at(-1), null, 'an area of a hidden file opens unlit');
+  t.act('toggleGeoImport', first.id);
+  assert.equal(shown.at(-1), 'Point', 'and lights when its file shows');
   t.tool.destroy();
 });
 

@@ -410,11 +410,14 @@ export function initGeoFileImport({
   let highlighted = null;
   let highlightedIndex = null;
   function highlightFeature(id, index) {
-    const feature =
-      id == null ? null : featuresOf(find(id)).find((f) => f.index === index);
+    const item = id == null ? null : find(id);
+    const feature = item
+      ? featuresOf(item).find((f) => f.index === index)
+      : null;
     highlighted = feature ? id : null;
     highlightedIndex = feature ? index : null;
-    highlight.show(feature?.geometry ?? null);
+    if (feature) showHighlight(item);
+    else highlight.show(null);
   }
   // A hidden file shows no highlight; shown again, its open area has it back.
   function showHighlight(item) {
