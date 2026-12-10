@@ -193,7 +193,7 @@ test('values entered in Setup stay when it closes and opens again', async (t) =>
   assert.equal(runs.list()[0].resolvedInput.params.radiusKm, 7);
 });
 
-test('Next satellite pass offers the Satellites layer’s categories, with the ISS as the name', async (t) => {
+test('Next satellite pass offers the Satellites layer’s categories, with an empty name box that hints the ISS', async (t) => {
   const { runs } = mount(t);
   await choose('satellite_pass');
   const form = setup('satellite_pass');
@@ -210,11 +210,13 @@ test('Next satellite pass offers the Satellites layer’s categories, with the I
       'starlink',
     ],
   );
-  assert.equal(form.querySelector('[data-param="satellite"] input').value, 'ISS');
+  const name = form.querySelector('[data-param="satellite"] input');
+  assert.equal(name.value, '');
+  assert.equal(name.getAttribute('placeholder'), 'ISS');
   await run('satellite_pass');
   const [started] = runs.list();
   assert.equal(started.resolvedInput.params.category, 'any');
-  assert.equal(started.resolvedInput.params.satellite, 'ISS');
+  assert.equal(started.resolvedInput.params.satellite, '');
 });
 
 test('Satellite passes asks for a lowest peak only when every pass overhead is shown', async (t) => {
