@@ -293,6 +293,7 @@ function alprAtlasIconItem(carrier, marker, canvas, surface, sprites, view) {
   const sprite = alprAtlasSpriteFor(sprites, view, selected);
   const stemmed = sprite.stemUnits > 0;
   const width = selected ? ALPR_ATLAS_SELECTED_WIDTH_PX : ALPR_ATLAS_WIDTH_PX;
+  const easingStreet = !selected && view.street;
   return {
     id: carrier.id,
     pos: canvas
@@ -306,6 +307,8 @@ function alprAtlasIconItem(carrier, marker, canvas, surface, sprites, view) {
     meta: carrier,
     image: sprite.image,
     size: atlasSizeOf(sprite, width),
+    scale: easingStreet ? view.badgeScale : 1,
+    alpha: easingStreet ? view.badgeAlpha : 1,
     anchor: 'center',
     // Written either way, so a flat redraw clears a stemmed one's turn.
     rotationMode: stemmed ? 'axis' : undefined,
@@ -345,6 +348,8 @@ function itemKey(item) {
     item.pickProxy ? 'proxy' : '',
     item.fadeByDistance ? 'fade' : 'solid',
     item.size[0],
+    item.scale ?? 1,
+    item.alpha ?? 1,
     item.show,
     item.color ? 'pick' : 'badge',
     item.anchor,
@@ -363,8 +368,8 @@ function itemKey(item) {
  */
 export function createAlprMarkerSet({ atlas = null, onPopulate = null } = {}) {
   const sprites = atlas ? alprAtlasSprites(atlas) : null;
-  /** The view's stem (a baked length, SVG units) and whether it is street level. */
-  const view = { units: 0, street: false };
+  /** The view's stem (a baked length, SVG units), street flag and badge ease. */
+  const view = { units: 0, street: false, badgeScale: 1, badgeAlpha: 1 };
   const carriers = new Map();
   /** The key of each icon last sent to the set, by id. */
   const sent = new Map();
@@ -438,15 +443,33 @@ export function createAlprMarkerSet({ atlas = null, onPopulate = null } = {}) {
      * @param {boolean} street Whether the view is in the street tier.
      * @returns {boolean} Whether anything changed.
      */
-    setAtlasView(stem, street) {
+    /** Current street-badge scale ease (0.42..1) for canvas-owned markers. */
+    get atlasBadgeScale() {
+      return view.street ? view.badgeScale : 1;
+    },
+    /** Current street-badge alpha ease (0.50..1) for canvas-owned markers. */
+    get atlasBadgeAlpha() {
+      return view.street ? view.badgeAlpha : 1;
+    },
+    setAtlasView(stem, street, badgeScale = 1, badgeAlpha = 1) {
       if (!sprites || !gpuLod) return false;
       const units =
         typeof stem === 'number'
           ? atlasStemUnits(stem)
           : (ATLAS_STEM_UNITS[stem] ?? 0);
-      if (view.units === units && view.street === street) return false;
+      const nextScale = street ? badgeScale : 1;
+      const nextAlpha = street ? badgeAlpha : 1;
+      if (
+        view.units === units &&
+        view.street === street &&
+        view.badgeScale === nextScale &&
+        view.badgeAlpha === nextAlpha
+      )
+        return false;
       view.units = units;
       view.street = street;
+      view.badgeScale = nextScale;
+      view.badgeAlpha = nextAlpha;
       for (const carrier of carriers.values()) dirty.add(carrier);
       return true;
     },

@@ -736,7 +736,20 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   assert.equal(active.size[0], active.size[1]);
   const still = metro.find((item) => item.id === 'cam-s1');
   assert.ok(still.image.svg.includes(CCTV_STILL_HEX));
+  assert.ok(
+    still.image.svg.includes('<radialGradient') &&
+      still.image.svg.includes('fill="#ffffff"'),
+    'still CCTV orb uses the shared luminous radial-glow + white inner pip',
+  );
   assert.ok(still.size[1] > still.size[0] * 4);
+  const unknown = metro.find((item) => item.id === 'cam-u1');
+  assert.ok(
+    unknown.image.svg.includes(CCTV_VIDEO_HEX) &&
+      unknown.image.svg.includes('<radialGradient') &&
+      unknown.image.svg.includes('stop-opacity="0.78"') &&
+      unknown.image.svg.includes('fill="#ffffff"'),
+    'unverified CCTV orb renders with crisp cyan-blue luminous radial glow and bright white inner pip',
+  );
 
   // A steady repeat writes nothing: every field set is reused.
   const writes = iconSet.writes;
@@ -768,7 +781,7 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   const rimOf = (id) => street.find((item) => item.id === id).image.svg;
   assert.ok(rimOf('cam-v1').includes(`stroke="${ATLAS_ACTIVE_HEX}"`));
   assert.ok(rimOf('cam-s1').includes(`stroke="${CCTV_STILL_HEX}"`));
-  assert.ok(rimOf('cam-u1').includes(`stroke="${CCTV_UNKNOWN_HEX}"`));
+  assert.ok(rimOf('cam-u1').includes(`stroke="${CCTV_VIDEO_HEX}"`));
   for (const item of street) {
     assert.equal(item.rotationMode, undefined, 'a glyph is never turned');
     assert.equal(item.alignedAxis, undefined);

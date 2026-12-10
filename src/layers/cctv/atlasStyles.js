@@ -32,12 +32,7 @@ import {
   createAtlasStemAnimator,
   ATLAS_TIERS,
 } from '../../data/atlasMarkers.js';
-import {
-  CAMERA_ICON_PX,
-  CCTV_STILL_HEX,
-  CCTV_UNKNOWN_HEX,
-  CCTV_VIDEO_HEX,
-} from './policy.js';
+import { CAMERA_ICON_PX, CCTV_STILL_HEX, CCTV_VIDEO_HEX } from './policy.js';
 
 /** Eye height (m) below which street cameras draw as circular badges. */
 export const ATLAS_STREET_BADGE_MAX_M = ATLAS_TIERS.streetM;
@@ -84,12 +79,6 @@ const PLAIN_GEOMETRY = Object.freeze({
   alignedAxis: undefined,
 });
 
-const KIND_HEX = Object.freeze({
-  video: CCTV_VIDEO_HEX,
-  still: CCTV_STILL_HEX,
-  unknown: CCTV_UNKNOWN_HEX,
-});
-
 /** A frozen drawn size for a sprite, shared by every record drawing it. */
 const sizes = new WeakMap();
 function sizeOf(sprite, widthPx) {
@@ -103,14 +92,17 @@ function sizeOf(sprite, widthPx) {
   return size;
 }
 
+/** Resolve the Atlas accent hex for a camera feed kind. */
+function accentForKind(kind, cyanAccent) {
+  return kind === 'still' ? CCTV_STILL_HEX : cyanAccent;
+}
+
 /** The stemmed glow sprite of a feed kind at a baked stem length (units). */
-function glowSprite(kind, stemUnits) {
+function glowSprite(kind, stemUnits, cyanAccent) {
   return atlasGlowStemSvg({
-    color: KIND_HEX[kind] ?? CCTV_UNKNOWN_HEX,
+    color: accentForKind(kind, cyanAccent),
     stemUnits,
-    pip: kind === 'video',
-    // Unverified feeds dim (slate, a quieter halo) but keep the glowing head.
-    ...(kind === 'unknown' ? { haloOpacity: 0.3 } : {}),
+    pip: true,
   });
 }
 
@@ -118,11 +110,11 @@ function glowSprite(kind, stemUnits) {
  * The flat street badge of a feed kind; the active camera's adds warm-white
  * focus brackets around the same rim.
  */
-function badgeSprite(kind, active) {
+function badgeSprite(kind, active, cyanAccent) {
   return atlasBadgeStemSvg({
-    rim: KIND_HEX[kind] ?? CCTV_UNKNOWN_HEX,
+    rim: accentForKind(kind, cyanAccent),
     glyph: 'camera',
-    glyphColor: kind === 'unknown' && !active ? '#d5dde8' : '#ffffff',
+    glyphColor: '#ffffff',
     brackets: active,
     bracketColor: ATLAS_ACTIVE_HEX,
     // Opaque when active: an opaque icon writes depth on the near plane, so
@@ -155,6 +147,10 @@ export function createCctvAtlasStyles(
   if (!canDraw || !options || presentation?.markerMode !== 'glow') return null;
   const stems = options.stems !== false;
   const streetBadges = options.streetBadges !== false;
+  const cyanAccent =
+    typeof options.accent === 'string' && options.accent
+      ? options.accent
+      : CCTV_VIDEO_HEX;
   const badgeMaxM = Number.isFinite(options.streetBadgeMaxM)
     ? options.streetBadgeMaxM
     : ATLAS_STREET_BADGE_MAX_M;
@@ -165,9 +161,12 @@ export function createCctvAtlasStyles(
     streetBadges,
     streetM: badgeMaxM,
   });
-  /** What the last pass drew: its baked stem length (units) and badges. */
+  /** What the last pass drew: its baked stem length (units), badges, and badge ramp. */
   let variant = 0;
   let badges = false;
+  let badgeStep = 0;
+  let badgeScale = 1;
+  let badgeAlpha = 1;
   /** Plain decorations of the band 0 and 1 styles, by style object. */
   const plain = new WeakMap();
 
@@ -183,24 +182,26 @@ export function createCctvAtlasStyles(
 
   /**
    * The fields `record` last cached, when they were built for the same shape,
-   * source style, feed kind and stem length: compared field by field, so a
-   * steady pass allocates nothing.
+   * source style, feed kind, stem length and badge step: compared field by
+   * field, so a steady pass allocates nothing.
    */
-  function cachedFields(record, shape, source, kind) {
+  function cachedFields(record, shape, source, kind, step = 0) {
     return record._atlasShape === shape &&
       record._atlasSource === source &&
       record._atlasKind === kind &&
-      record._atlasVariant === variant
+      record._atlasVariant === variant &&
+      record._atlasBadgeStep === step
       ? record._atlasFields
       : null;
   }
 
-  /** Cache `fields` on `record` under its shape, source, kind and stem. */
-  function cache(record, shape, source, kind, fields) {
+  /** Cache `fields` on `record` under its shape, source, kind, stem and badge step. */
+  function cache(record, shape, source, kind, fields, step = 0) {
     record._atlasShape = shape;
     record._atlasSource = source;
     record._atlasKind = kind;
     record._atlasVariant = variant;
+    record._atlasBadgeStep = step;
     record._atlasFields = Object.freeze(fields);
     return record._atlasFields;
   }
@@ -209,7 +210,7 @@ export function createCctvAtlasStyles(
   function plainFields(style) {
     let fields = plain.get(style);
     if (!fields) {
-      fields = Object.freeze({ ...style, ...PLAIN_GEOMETRY });
+      fields = Object.freeze({ ...style, alpha: 1, ...PLAIN_GEOMETRY });
       plain.set(style, fields);
     }
     return fields;
@@ -230,13 +231,14 @@ export function createCctvAtlasStyles(
   }
 
   /** A street or active badge's fields, scaled for street distances. */
-  function badgeFields(record, sprite, widthPx) {
+  function badgeFields(record, sprite, widthPx, scale = 1.0, alpha = 1.0) {
     return {
       show: true,
       image: sprite.image,
       imageLod: undefined,
       color: WHITE,
-      scale: 1.0,
+      scale,
+      alpha,
       scaleByDistance: STREET_BADGE_SCALE_BY_DISTANCE,
       fadeByDistance: undefined,
       ...spriteGeometry(sprite, widthPx, record),
@@ -253,7 +255,11 @@ export function createCctvAtlasStyles(
         'active',
         null,
         kind,
-        badgeFields(record, badgeSprite(kind, true), ACTIVE_WIDTH_PX),
+        badgeFields(
+          record,
+          badgeSprite(kind, true, cyanAccent),
+          ACTIVE_WIDTH_PX,
+        ),
       )
     );
   }
@@ -270,6 +276,9 @@ export function createCctvAtlasStyles(
       animator.step(pose?.height, atlasPosePitch(pose), now());
       variant = animator.units;
       badges = animator.street;
+      badgeStep = animator.badgeStep;
+      badgeScale = animator.badgeScale;
+      badgeAlpha = animator.badgeAlpha;
       return { stem: variant, badges };
     },
 
@@ -314,12 +323,17 @@ export function createCctvAtlasStyles(
      */
     tierChanged(pose) {
       animator.step(pose?.height, atlasPosePitch(pose), now());
-      return animator.units !== variant || animator.street !== badges;
+      return (
+        animator.units !== variant ||
+        animator.street !== badges ||
+        animator.badgeStep !== badgeStep
+      );
     },
 
     /**
-     * Decorate a glow bucket's style for its winning record: plain in bands
-     * 0 and 1, stemmed in band 2 (the active winner as the active badge).
+     * Decorate a glow bucket's style for its winning record: plain macro dot
+     * in band 0, luminous radial-glow orb in band 1 and band 2 (with stem when
+     * in the metro tier; the active winner as the active badge in band 2).
      * @param {object} style The bucket's style.
      * @param {object} record The bucket's winning camera record.
      * @param {number} band The glow altitude band (0-2).
@@ -328,17 +342,19 @@ export function createCctvAtlasStyles(
      * @returns {object} The icon fields to write.
      */
     bucketFields(style, record, band, kind, active) {
-      if (band < 2) return plainFields(style);
-      if (active) return activeFields(record);
-      if (!variant) return plainFields(style);
-      const hit = cachedFields(record, 'glow', style, kind);
+      if (band === 0) return plainFields(style);
+      if (band === 2 && active) return activeFields(record);
+      const stemUnits = band === 2 ? variant : 0;
+      const shape = band === 1 ? 'regional-glow' : 'glow';
+      const hit = cachedFields(record, shape, style, kind);
       if (hit) return hit;
-      const sprite = glowSprite(kind, variant);
-      return cache(record, 'glow', style, kind, {
+      const sprite = glowSprite(kind, stemUnits, cyanAccent);
+      return cache(record, shape, style, kind, {
         ...style,
         image: sprite.image,
         imageLod: undefined,
         color: WHITE,
+        alpha: 1.0,
         ...spriteGeometry(sprite, GLOW_WIDTH_PX, record),
       });
     },
@@ -354,7 +370,8 @@ export function createCctvAtlasStyles(
     streetFields(record, kind, active) {
       if (active) return activeFields(record);
       const shape = badges ? 'badge' : 'street-glow';
-      const hit = cachedFields(record, shape, null, kind);
+      const step = badges ? badgeStep : 0;
+      const hit = cachedFields(record, shape, null, kind, step);
       if (hit) return hit;
       if (badges)
         return cache(
@@ -362,15 +379,23 @@ export function createCctvAtlasStyles(
           shape,
           null,
           kind,
-          badgeFields(record, badgeSprite(kind, false), BADGE_WIDTH_PX),
+          badgeFields(
+            record,
+            badgeSprite(kind, false, cyanAccent),
+            BADGE_WIDTH_PX,
+            badgeScale,
+            badgeAlpha,
+          ),
+          step,
         );
-      const sprite = glowSprite(kind, variant);
+      const sprite = glowSprite(kind, variant, cyanAccent);
       return cache(record, shape, null, kind, {
         show: true,
         image: sprite.image,
         imageLod: undefined,
         color: WHITE,
         scale: 1.0,
+        alpha: 1.0,
         scaleByDistance: STREET_GLOW_SCALE_BY_DISTANCE,
         fadeByDistance: undefined,
         ...spriteGeometry(sprite, GLOW_WIDTH_PX, record),

@@ -8,6 +8,7 @@ import { colorFor as classColor, installationSourceLabel } from './model.js';
 import { entityRecord } from '../../data/entityRecords.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
+import { hexColor } from '../../render/color.js';
 import { drawOf, findGlobe } from '../../render/rendererOf.js';
 
 let instances = 0;
@@ -37,6 +38,7 @@ export function createRendering({
   presentation = null,
 }) {
   const useBadgeMarkers = presentation?.markerStyle === 'badge';
+  const badgeAccent = presentation?.badgeAccent ?? null;
   const layerDrawOrder = spriteDrawOrder(LAYER_ID);
   const { floorAltitudeM, cachedGroundFloor } = services.ground;
   const {
@@ -95,6 +97,10 @@ export function createRendering({
       }),
       selected: draw.points({ id: `${prefix}:selected`, show: false }),
       outlines: draw.lines({ id: `${prefix}:outlines`, show: false }),
+      selectedOutlines: draw.lines({
+        id: `${prefix}:selected-outlines`,
+        show: false,
+      }),
       fills: draw.shapes({ id: `${prefix}:fills`, show: false }),
     };
   }
@@ -138,10 +144,14 @@ export function createRendering({
 
   let selectedFillKey = null;
   const selectedFillIds = [];
+  const selectedOutlineIds = [];
 
   function clearSelectionFill() {
     if (selectedFillIds.length) layerState.sets?.fills.remove(selectedFillIds);
     selectedFillIds.length = 0;
+    if (selectedOutlineIds.length)
+      layerState.sets?.selectedOutlines?.remove(selectedOutlineIds);
+    selectedOutlineIds.length = 0;
     selectedFillKey = null;
   }
 
@@ -164,7 +174,9 @@ export function createRendering({
     if (key === selectedFillKey) return;
     clearSelectionFill();
     selectedFillKey = key;
-    const fill = colorFor(record, 0.22);
+    const fill = badgeAccent
+      ? hexColor(badgeAccent, 0.3)
+      : colorFor(record, 0.22);
     const meta = { installationId: record.id };
     const items = footprintsOf(record).map((rings, i) => ({
       id: `${record.id}:selected-fill:${i}`,
@@ -179,6 +191,28 @@ export function createRendering({
     }));
     if (items.length) layerState.sets.fills.upsert(items);
     for (const item of items) selectedFillIds.push(item.id);
+    // Crisp highlighted perimeter ring matching Data Centers' selection outline.
+    const outlineColor = badgeAccent
+      ? hexColor('#fff1c2', 0.96)
+      : colorFor(record, 1);
+    const rawOutlines = outlinesOf(record);
+    const selectedLines = rawOutlines.length
+      ? rawOutlines
+      : footprintsOf(record)
+          .map((rings) => rings[0])
+          .filter((ring) => ring?.length >= 2);
+    const outlineItems = selectedLines.map((line, i) => ({
+      id: `${record.id}:selected-outline:${i}`,
+      positions: line.map(([lon, lat]) => fromDegrees(lon, lat)),
+      widthPx: 3,
+      mode: 'draped',
+      clampTo,
+      style: { kind: 'solid', color: outlineColor },
+      meta,
+    }));
+    if (outlineItems.length)
+      layerState.sets.selectedOutlines?.upsert(outlineItems);
+    for (const item of outlineItems) selectedOutlineIds.push(item.id);
     governorRequestRender('installation-selection-fill');
   }
 
@@ -188,6 +222,7 @@ export function createRendering({
       layerState.sets.dots.clear();
       layerState.sets.selected.clear();
       layerState.sets.outlines.clear();
+      layerState.sets.selectedOutlines?.clear();
     }
     selectedDotKey = null;
     layerState.renderedKeys.clear();

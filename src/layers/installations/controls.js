@@ -285,6 +285,17 @@ export function createControls({
     },
 
     /**
+     * Select a mapped installation on the map without moving the camera.
+     * @param {string} id Source-backed installation id.
+     * @returns {boolean} True when the installation was selected.
+     */
+    selectById(id) {
+      const record = layerState.recordById.get(String(id));
+      if (!record || !layerState.sets) return false;
+      return parts.selection.selectRecord(record.id);
+    },
+
+    /**
      * Select and frame a mapped installation from another contextual UI.
      * @param {string} id Source-backed installation id.
      * @returns {boolean} True when an available installation was focused.

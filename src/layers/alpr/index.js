@@ -266,7 +266,12 @@ export function createAlprCamerasLayer({
     if (!state.enabled || !state.viewer) return false;
     const pose = cameraOf(state.viewer).pose();
     atlasStems.step(pose?.height, atlasPosePitch(pose), performance.now());
-    return state.markers.setAtlasView(atlasStems.units, atlasStems.street);
+    return state.markers.setAtlasView(
+      atlasStems.units,
+      atlasStems.street,
+      atlasStems.badgeScale,
+      atlasStems.badgeAlpha,
+    );
   }
 
   /**

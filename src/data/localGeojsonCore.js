@@ -773,7 +773,13 @@ export function createLocalGeoJsonLayer(
    * they are street badges, and `fresh` while new records have yet to take
    * either.
    */
-  const atlasTier = { factor: 0, street: false, fresh: true };
+  const atlasTier = {
+    factor: 0,
+    street: false,
+    badgeScale: 1,
+    badgeAlpha: 1,
+    fresh: true,
+  };
   /** The stem curve of the eased stem, rewritten in place each frame. */
   const atlasStemConfig = {
     streetFlushM: 0,
@@ -1804,6 +1810,7 @@ export function createLocalGeoJsonLayer(
             // one whose street tier changed walks now; any other returns.
             let stemMoved = false;
             let tierChanged = false;
+            let badgeMoved = false;
             if (atlasTiered) {
               atlasStems.step(pose.height, atlasPosePitch(pose), now);
               // The eased stem moved, or stems stand and the eye moved more
@@ -1819,11 +1826,14 @@ export function createLocalGeoJsonLayer(
               tierChanged =
                 (atlasTier.fresh && !(_globeDotBandInit && _inGlobeDotBand)) ||
                 atlasStems.street !== atlasTier.street;
-              // Only while the stem is still on its way: a settled stem in
-              // a still view asks for nothing.
+              badgeMoved =
+                atlasStems.badgeScale !== atlasTier.badgeScale ||
+                atlasStems.badgeAlpha !== atlasTier.badgeAlpha;
+              // Only while the stem or badge is still on its way: a settled
+              // view asks for nothing.
               if (atlasStems.animating)
                 governorRequestRender(`local-stems:${id}`);
-              if (!due && !stemMoved && !tierChanged) return;
+              if (!due && !stemMoved && !tierChanged && !badgeMoved) return;
             }
             const stemsOnly = !due && !tierChanged;
             if (!stemsOnly) _lastVisibilityUpdate = now;
@@ -1868,10 +1878,22 @@ export function createLocalGeoJsonLayer(
             // A changed street tier redraws every stem and marker once.
             if (tierChanged) {
               atlasTier.street = atlasStems.street;
+              atlasTier.badgeScale = atlasStems.badgeScale;
+              atlasTier.badgeAlpha = atlasStems.badgeAlpha;
               atlasTier.fresh = false;
               _stemGeometryDirty = true;
-              for (const record of _stemRecords)
+              for (const record of _stemRecords) {
                 record.atlasStreet = atlasTier.street;
+                record.atlasBadgeScale = atlasTier.badgeScale;
+                record.atlasBadgeAlpha = atlasTier.badgeAlpha;
+              }
+            } else if (atlasTiered && badgeMoved) {
+              atlasTier.badgeScale = atlasStems.badgeScale;
+              atlasTier.badgeAlpha = atlasStems.badgeAlpha;
+              for (const record of _stemRecords) {
+                record.atlasBadgeScale = atlasTier.badgeScale;
+                record.atlasBadgeAlpha = atlasTier.badgeAlpha;
+              }
             }
             let effectiveStemConfig = stemConfig;
             if (atlasTiered) {
@@ -1894,31 +1916,44 @@ export function createLocalGeoJsonLayer(
               ground: groundOf(viewer),
             };
             if (stemsOnly) {
-              // The eased stem moved between walks: re-size the stems drawn
-              // now, in place. Who is drawn, the stagger and the labels wait
-              // for the walk; a label rides its record's tip as it moves.
-              for (let i = 0; i < _stemRecords.length; i++) {
-                const record = _stemRecords[i];
-                if (
-                  record.visible &&
-                  !record.staggerHidden &&
-                  updateLocalStemGeometry(
-                    sizing,
-                    record,
-                    now,
-                    null,
-                    effectiveStemConfig,
+              // The eased stem or street badge moved between walks: re-size
+              // drawn stems or ease visible street badges in place.
+              if (stemMoved) {
+                for (let i = 0; i < _stemRecords.length; i++) {
+                  const record = _stemRecords[i];
+                  if (
+                    record.visible &&
+                    !record.staggerHidden &&
+                    updateLocalStemGeometry(
+                      sizing,
+                      record,
+                      now,
+                      null,
+                      effectiveStemConfig,
+                    )
                   )
-                )
-                  moved.add(record);
+                    moved.add(record);
+                }
+                writeChanges(drawn, moved, shown);
+              } else if (badgeMoved && useBadgeMarkers) {
+                const easedPins = [];
+                for (let i = 0; i < _stemRecords.length; i++) {
+                  const record = _stemRecords[i];
+                  if (
+                    record.visible &&
+                    !record.staggerHidden &&
+                    !record.selected
+                  )
+                    easedPins.push(badgeMarkerItem(record));
+                }
+                if (easedPins.length) drawn.sets.pins.upsert(easedPins);
               }
-              writeChanges(drawn, moved, shown);
               return;
             }
             const visibleOverlayRecords = [];
             const refreshStemGeometry = _stemGeometryDirty || stemMoved;
             const reselectLod = _stemGeometryDirty;
-            if (tierChanged)
+            if (tierChanged || badgeMoved)
               for (const record of _stemRecords) moved.add(record);
 
             // A scene that cannot sample heights can never ground a record, so it
@@ -2420,7 +2455,14 @@ const badgeMarkerItem = (record) => ({
           imageLod: undefined,
         }),
   size: record.selected ? SELECTED_BADGE_SIZE : FACILITY_BADGE_SIZE,
-  scale: record.selected ? SELECTED_MARKER_SCALE : 1,
+  scale: record.selected
+    ? SELECTED_MARKER_SCALE
+    : record.atlasStreet
+      ? (record.atlasBadgeScale ?? 1)
+      : 1,
+  ...(record.atlasStreet && !record.selected
+    ? { alpha: record.atlasBadgeAlpha ?? 1 }
+    : { alpha: 1 }),
   scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
   anchor: 'center',
   disableDepthTest: Number.POSITIVE_INFINITY,

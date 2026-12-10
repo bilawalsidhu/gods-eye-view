@@ -731,3 +731,31 @@ test('atlas installations that arrive in a waiting view grow from the ground, an
   assert.ok(stemPx() < full * 0.3, `the new base grows too: ${stemPx()} px`);
   h.lifecycle.destroy(h.state.viewer);
 });
+
+test('atlas installation labels sit above the oblique orb and reset to ground badge offsets on selection', (t) => {
+  const { h, records, item, stemPx } = atlasAirfield(t, 10_000);
+  h.setX(600);
+  h.markers.sync(records);
+  h.frames(60);
+  const full = stemPx();
+  assert.ok(full >= 46, `expected full stem (~48 px): ${full}`);
+  const label = h.labels.find((entry) => entry.id === records[0].id);
+  assert.ok(label, 'label published');
+  // Unselected oblique stem pushes label gapPx cleanly past the orb above the stem.
+  assert.ok(
+    label.gapPx >= 15 + full - 2,
+    `unselected label gapPx (${label.gapPx}) should clear full stem (${full})`,
+  );
+  assert.ok(label.leaderOffsetPx >= full - 2);
+  // Selecting drops the site to a ground-anchored focus badge and resets label offsets.
+  h.state.selectedId = records[0].id;
+  h.markers.sync(records);
+  assert.equal(label.gapPx, 15);
+  assert.equal(label.leaderOffsetPx, 0);
+  assert.equal(item().show, true);
+  // Even an unnamed record stays visible when selected so its focus badge renders.
+  const unnamed = { ...records[0], namedArea: false };
+  h.markers.sync([unnamed]);
+  assert.equal(item().show, true);
+  h.lifecycle.destroy(h.state.viewer);
+});

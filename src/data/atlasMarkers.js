@@ -250,16 +250,32 @@ export function atlasStemFactor(
 
 /** The stem animation's time constant (ms): 95 % of a move in about 250 ms. */
 export const ATLAS_STEM_EASE_MS = 85;
+/** Street badge scale/alpha ease-in/out duration (ms): smooth ~220 ms handoff. */
+export const ATLAS_BADGE_EASE_MS = 220;
+/** Quantized steps across the street badge handoff ramp (12 steps ≈ 60 fps). */
+export const ATLAS_BADGE_STEPS = 12;
+/** Starting scale of a street badge emerging from a ground glow orb. */
+const BADGE_MIN_SCALE = 0.42;
+/** Starting alpha of a street badge emerging from a ground glow orb. */
+const BADGE_MIN_ALPHA = 0.5;
 /** Largest frame gap (ms) one step eases over, so a still view never jumps. */
 const STEM_EASE_MAX_STEP_MS = 50;
 /** A drawn factor this close to its target has arrived. */
 const STEM_EASE_EPSILON = 0.004;
 
+/** Smoothstep [0, 1] -> [0, 1] for badge handoff easing. */
+function easeBadge(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
 /**
- * One layer's stem animation: the drawn stem eases toward the view's stem
- * factor (`atlasStemFactor`) over time, and the street tier engages only once
- * the stem has sunk into the ground, so nothing pops however the view gets
- * there (a continuous zoom, a wheel detent, a flight, the layer switched on).
+ * One layer's stem and street-badge animation: the drawn stem eases toward the
+ * view's stem factor (`atlasStemFactor`) over time, and the street badge eases
+ * smoothly in and out (~200 ms scale + alpha ramp anchored on the ground point)
+ * only while the stem is on the ground (`units === 0`), so nothing pops in a
+ * single frame in either direction (zoom-in, zoom-out, wheel detent, flight,
+ * or layer toggle).
  *
  * `step` is called from a frame hook with the view and a clock; it costs a
  * few multiplications. While `animating` the layer asks for another frame;
@@ -268,57 +284,78 @@ const STEM_EASE_EPSILON = 0.004;
  * @param {number} [options.streetM=ATLAS_TIERS.streetM] Street tier ceiling.
  * @param {boolean} [options.stems=true] Whether the layer draws stems.
  * @param {boolean} [options.streetBadges=true] Whether it has a street tier.
- * @param {number} [options.easeMs=ATLAS_STEM_EASE_MS] Time constant (ms).
+ * @param {number} [options.easeMs=ATLAS_STEM_EASE_MS] Stem time constant (ms).
+ * @param {number} [options.badgeEaseMs=ATLAS_BADGE_EASE_MS] Street badge ease duration (ms).
  * @returns {{step: (heightM: number, pitchRad: number, nowMs: number) =>
  *   boolean, reset: () => void, readonly factor: number, readonly units:
- *   number, readonly street: boolean, readonly animating: boolean}}
- *   `step` returns whether `units` or `street` changed; `factor` is the eased
- *   stem (0..1), `units` its baked length, `street` whether street badges
- *   draw; `reset` puts the stem back in the ground (a layer switched on).
+ *   number, readonly street: boolean, readonly badgeFactor: number,
+ *   readonly badgeStep: number, readonly badgeScale: number,
+ *   readonly badgeAlpha: number, readonly animating: boolean}}
  */
 export function createAtlasStemAnimator({
   streetM = ATLAS_TIERS.streetM,
   stems = true,
   streetBadges = true,
   easeMs = ATLAS_STEM_EASE_MS,
+  badgeEaseMs = ATLAS_BADGE_EASE_MS,
 } = {}) {
   const curve = Object.freeze({ streetM, collapse: streetBadges });
   let factor = 0;
   let target = 0;
   let units = 0;
-  /** The view's street tier, and the one drawn (held while a stem sinks). */
+  /** The view's street tier, and the drawn badge ramp (0..1, held while stems sink). */
   let streetView = false;
   let street = false;
+  let badge = 0;
+  let badgeTarget = 0;
+  let badgeStep = 0;
   let lastMs = Number.NaN;
   return {
     step(heightM, pitchRad, nowMs) {
       streetView =
         streetBadges && atlasStreetTier(heightM, streetView, streetM);
+      // Stems wait in the ground until a departing street badge has contracted.
       target =
-        stems && !streetView ? atlasStemFactor(heightM, pitchRad, curve) : 0;
+        stems && !streetView && badge === 0
+          ? atlasStemFactor(heightM, pitchRad, curve)
+          : 0;
+      const elapsed = nowMs - lastMs;
+      const dt = Number.isFinite(elapsed)
+        ? Math.min(Math.max(elapsed, 0), STEM_EASE_MAX_STEP_MS)
+        : 1000 / 60;
       if (factor !== target) {
-        // The first step eases as one frame would, and one after a pause as
-        // a few; a second step in the same instant eases no further.
-        const elapsed = nowMs - lastMs;
-        const dt = Number.isFinite(elapsed)
-          ? Math.min(Math.max(elapsed, 0), STEM_EASE_MAX_STEP_MS)
-          : 1000 / 60;
         factor += (target - factor) * (1 - Math.exp(-dt / easeMs));
         if (Math.abs(target - factor) <= STEM_EASE_EPSILON) factor = target;
       }
-      lastMs = nowMs;
       const nextUnits = atlasStemUnits(factor, true);
-      // A street badge takes over only from a head already on the ground.
-      const nextStreet = streetView && nextUnits === 0;
-      const changed = nextUnits !== units || nextStreet !== street;
+      // A street badge blooms only from a ground orb (`nextUnits === 0`) and
+      // contracts smoothly back to the orb before stems rise again.
+      badgeTarget = streetView && nextUnits === 0 ? 1 : 0;
+      if (badge !== badgeTarget) {
+        const delta = badgeEaseMs > 0 ? dt / badgeEaseMs : 1;
+        badge =
+          badgeTarget > badge
+            ? Math.min(1, badge + delta)
+            : Math.max(0, badge - delta);
+      }
+      lastMs = nowMs;
+      const nextStreet = badge > 0;
+      const nextBadgeStep = Math.round(badge * ATLAS_BADGE_STEPS);
+      const changed =
+        nextUnits !== units ||
+        nextStreet !== street ||
+        nextBadgeStep !== badgeStep;
       units = nextUnits;
       street = nextStreet;
+      badgeStep = nextBadgeStep;
       return changed;
     },
     reset() {
       factor = target = 0;
       units = 0;
       streetView = street = false;
+      badge = badgeTarget = 0;
+      badgeStep = 0;
       lastMs = Number.NaN;
     },
     get factor() {
@@ -330,8 +367,26 @@ export function createAtlasStemAnimator({
     get street() {
       return street;
     },
+    get badgeFactor() {
+      return badge;
+    },
+    get badgeStep() {
+      return badgeStep;
+    },
+    get badgeScale() {
+      if (!street) return 1;
+      const eased = easeBadge(badgeStep / ATLAS_BADGE_STEPS);
+      return BADGE_MIN_SCALE + (1 - BADGE_MIN_SCALE) * eased;
+    },
+    get badgeAlpha() {
+      if (!street) return 1;
+      const eased = easeBadge(badgeStep / ATLAS_BADGE_STEPS);
+      return BADGE_MIN_ALPHA + (1 - BADGE_MIN_ALPHA) * eased;
+    },
     get animating() {
-      return factor !== target || street !== streetView;
+      return (
+        factor !== target || badge !== badgeTarget || street !== streetView
+      );
     },
   };
 }

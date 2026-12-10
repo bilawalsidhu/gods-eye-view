@@ -18,9 +18,17 @@
   license-plate glyph in their own accent.
   Tiers follow the view while it moves (the camera's `changed` event), not only
   when it settles, and so does the ALPR close-in overlay, so a camera's
-  direction wedge draws on arrival and through an orbit. A selected CCTV
-  camera shows one title, clear of its video plane and badge in every view. Stemmed sprites turn
-  about their ground point, are picked only where drawn, need WebGL 2 (WebGL 1
-  keeps the classic markers), and write nothing on a steady pan. Glow-mode
-  video is now cyan and stills coral-amber. Open Core's default markers are
-  unchanged (bilawalsidhu, #2237).
+  direction wedge draws on arrival and through an orbit. Street-tier badge
+  handoffs ease smoothly (~200 ms scale and alpha ramp on both zoom-in and
+  zoom-out) anchored on the ground point, with zero steady-frame allocations
+  once settled. Mapped Installations now expose `selectById` for Context
+  selection, preserve viewport marker clamping during subject anchor updates,
+  offset unselected oblique labels cleanly above the stemmed orb, and highlight
+  selected footprints with an amber fill and warm-white perimeter alongside the
+  ground-anchored focus badge and target brackets. A selected CCTV camera shows
+  one title, clear of its video plane and badge in every view. Stemmed sprites
+  turn about their ground point, are picked only where drawn, need WebGL 2
+  (WebGL 1 keeps the classic markers), and write nothing on a steady pan.
+  Glow-mode CCTV renders luminous cyan-blue radial-glow orbs with white inner
+  pips for video and unverified feeds (coral-amber for stills). Open Core's
+  default markers are unchanged (bilawalsidhu, #2237).

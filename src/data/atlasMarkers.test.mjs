@@ -247,6 +247,10 @@ function run(animator, height, pitch, frames, clock) {
       factor: animator.factor,
       units: animator.units,
       street: animator.street,
+      badgeFactor: animator.badgeFactor,
+      badgeScale: animator.badgeScale,
+      badgeAlpha: animator.badgeAlpha,
+      badgeStep: animator.badgeStep,
       animating: animator.animating,
     });
   }
@@ -309,10 +313,30 @@ test('the stem animator sinks a stem before the street tier engages, however the
     assert.equal(frame.street && frame.units > 0, false, 'never both');
   assert.equal(sink.at(-1).animating, false);
   assert.equal(sink.at(-1).factor, 0);
-  // Leaving the street tier lets go at once and the stem grows back.
+  // Street badges ease in smoothly (scale + alpha) once the stem hits zero.
+  assert.ok(
+    sink[streetAt].badgeScale < 0.65 && sink[streetAt].badgeAlpha < 0.7,
+    `badge starts small/translucent on entry: scale=${sink[streetAt].badgeScale} alpha=${sink[streetAt].badgeAlpha}`,
+  );
+  assert.equal(sink.at(-1).badgeScale, 1);
+  assert.equal(sink.at(-1).badgeAlpha, 1);
+  // Leaving the street tier contracts the street badge smoothly (~200 ms)
+  // before releasing street mode and regrowing the stem.
   const rise = run(animator, 8_000, deg(-35), 60, clock);
-  assert.equal(rise[0].street, false);
+  assert.equal(rise[0].street, true);
+  assert.ok(rise[0].badgeScale < 1 && rise[0].badgeScale > 0.7);
+  const releasedAt = rise.findIndex((frame) => !frame.street);
+  assert.ok(
+    releasedAt >= 10 && releasedAt <= 16,
+    `street releases after ~200 ms ease-out (frame ${releasedAt})`,
+  );
+  for (let i = 1; i < releasedAt; i++) {
+    assert.ok(rise[i].badgeScale <= rise[i - 1].badgeScale, 'monotone shrink');
+    assert.ok(rise[i].badgeAlpha <= rise[i - 1].badgeAlpha, 'monotone fade');
+    assert.equal(rise[i].units, 0, 'stem waits while badge contracts');
+  }
   assert.equal(rise.at(-1).units, ATLAS_STEM_UNITS.full);
+  assert.equal(rise.at(-1).animating, false);
   // A long pause, then a jump: still eased, never snapped.
   clock.ms += 60_000;
   const after = run(animator, 40_000, deg(-35), 3, clock);

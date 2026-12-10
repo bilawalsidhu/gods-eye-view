@@ -817,13 +817,19 @@ export function createAlprOverlay({
     ctx,
     { record, origin, selected, image, sprite, angle, alpha, scale },
   ) {
+    const easeScale =
+      selected || sprite.stemUnits ? 1 : markers.atlasBadgeScale;
+    const easeAlpha =
+      selected || sprite.stemUnits ? 1 : markers.atlasBadgeAlpha;
     const width =
-      (selected ? ALPR_ATLAS_SELECTED_WIDTH_PX : ALPR_ATLAS_WIDTH_PX) * scale;
+      (selected ? ALPR_ATLAS_SELECTED_WIDTH_PX : ALPR_ATLAS_WIDTH_PX) *
+      scale *
+      easeScale;
     const height = (width * sprite.heightUnits) / 48;
     // Centred on the ground point and turned about it, as the GPU icon is: a
     // stemmed sprite is symmetric about its ground point.
     ctx.save();
-    ctx.globalAlpha *= alpha;
+    ctx.globalAlpha *= alpha * easeAlpha;
     ctx.translate(origin.x, origin.y);
     ctx.rotate(angle);
     ctx.drawImage(image, -width / 2, -height / 2, width, height);

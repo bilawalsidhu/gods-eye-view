@@ -87,7 +87,7 @@ export function createNamedMarkers({
    * The stem every marker draws now (SVG units, eased toward the view's by
    * `atlasStems`) and whether the view draws street badges.
    */
-  const atlasView = { units: 0, street: false };
+  const atlasView = { units: 0, street: false, badgeScale: 1, badgeAlpha: 1 };
   const atlasStems = createAtlasStemAnimator();
   /** Frozen drawn sizes of atlas sprites, shared by every marker. */
   const atlasSizes = new WeakMap();
@@ -192,6 +192,8 @@ export function createNamedMarkers({
     const changed = atlasStems.step(pose?.height, atlasPosePitch(pose), now());
     atlasView.units = atlasStems.units;
     atlasView.street = atlasStems.street;
+    atlasView.badgeScale = atlasStems.badgeScale;
+    atlasView.badgeAlpha = atlasStems.badgeAlpha;
     return changed;
   }
 
@@ -199,15 +201,22 @@ export function createNamedMarkers({
    * Re-tier the atlas markers from the view: a stem that reached its next
    * baked length, or a street tier that changed, redraws every drawn marker
    * once (at most `MILITARY_POINT_CAP`, each a cached sprite); anything else
-   * writes nothing.
+   * writes nothing. Also keeps unselected label vertical offsets above the
+   * stemmed orb so labels never bisect the stem.
    * @param {object} [pose] The camera pose, when the caller has read it.
    */
   function retier(pose = null) {
     if (!points || !evaluateTier(pose)) return;
     const items = [];
-    for (const marker of ordered)
-      if (marker.record) items.push(pointItem(marker, marker.record));
+    let labelsChanged = false;
+    for (const marker of ordered) {
+      if (!marker.record) continue;
+      items.push(pointItem(marker, marker.record));
+      if (syncLabelOffsets(marker, marker.record.id === state.selectedId))
+        labelsChanged = true;
+    }
     if (items.length) points.upsert(items);
+    if (labelsChanged && state.enabled) publishLabels();
   }
 
   function cameraChanged() {
@@ -244,6 +253,8 @@ export function createNamedMarkers({
     atlasStems.reset();
     atlasView.units = 0;
     atlasView.street = false;
+    atlasView.badgeScale = 1;
+    atlasView.badgeAlpha = 1;
     if (points) points.show = true;
     publishLabels();
     overlayHost.setVisible(LAYER_ID, true);
@@ -270,6 +281,41 @@ export function createNamedMarkers({
 
   /** Focus brackets on the selected badge: a warm white, matching sibling Atlas layers. */
   const ATLAS_SITE_BRACKET_HEX = '#fff1c2';
+
+  /**
+   * Keep an Atlas installation's label cleanly above its glowing orb when
+   * standing on a stem, and grounded right above the badge when selected,
+   * in the street tier, or flat above the metro tier.
+   * @param {object} marker
+   * @param {boolean} isSelected
+   * @returns {boolean} Whether `gapPx` or `leaderOffsetPx` changed.
+   */
+  function syncLabelOffsets(marker, isSelected) {
+    if (!atlasDrawable || !marker?.entry) return false;
+    const baseGap = Number.isFinite(ambientOverlayOptions?.gapPx)
+      ? ambientOverlayOptions.gapPx
+      : 15;
+    const baseLeader = Number.isFinite(ambientOverlayOptions?.leaderOffsetPx)
+      ? ambientOverlayOptions.leaderOffsetPx
+      : 0;
+    const stemPx =
+      !isSelected && !atlasView.street && atlasView.units > 0
+        ? (atlasView.units / 48) * SPATIAL_FACILITY_MARKER_SIZE_PX
+        : 0;
+    const nextGap = Math.round(stemPx + baseGap);
+    const nextLeader =
+      stemPx > 0 || baseLeader > 0 ? Math.round(stemPx + baseLeader) : 0;
+    let changed = false;
+    if (marker.entry.gapPx !== nextGap) {
+      marker.entry.gapPx = nextGap;
+      changed = true;
+    }
+    if ((marker.entry.leaderOffsetPx ?? 0) !== nextLeader) {
+      marker.entry.leaderOffsetPx = nextLeader;
+      changed = true;
+    }
+    return changed;
+  }
 
   /**
    * A marker on the Atlas tiers: the rimless accent glow orb above the metro
@@ -318,13 +364,14 @@ export function createNamedMarkers({
       image: sprite.image,
       imageLod: undefined,
       size,
-      scale: selected ? 1.15 : 1,
+      scale: selected ? 1.15 : atlasView.street ? atlasView.badgeScale : 1,
+      alpha: selected ? 1 : atlasView.street ? atlasView.badgeAlpha : 1,
       scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
       anchor: 'center',
       rotationMode: stemmed ? 'axis' : undefined,
       alignedAxis: stemmed ? marker.upAxis : undefined,
       disableDepthTest: Infinity,
-      show: marker.named,
+      show: marker.named || selected,
       meta: { installationId: marker.recordId },
     };
   }
@@ -541,6 +588,7 @@ export function createNamedMarkers({
       marker.entry.position = position;
       marker.entry.title = installationDisplayName(record);
       marker.entry.priority = record.areaM2 || 0;
+      syncLabelOffsets(marker, isSelected);
       entries.push(marker.entry);
       marker.record = record;
       ordered.push(marker);

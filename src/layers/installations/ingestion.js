@@ -1,4 +1,5 @@
 import { militaryOsmKey } from '../../data/militaryNames.js';
+import { militaryNameInView } from '../../sources/militaryTileGeometry.js';
 import { isUnavailableCapability } from '../../sources/capability.js';
 import { msg } from '../../i18n/index.js';
 import {
@@ -241,8 +242,20 @@ export function createIngestion({
           !layerState.enabled
         )
           return;
-        if (!payload.wide)
+        if (!payload.wide) {
           records = retainNamedHandoff(layerState.records, records, box);
+          // A subject-anchored load queries a wide 100 km box; keep each
+          // site's marker/label anchored inside the live camera viewport when
+          // its footprint spans the view so selecting a large base never
+          // teleports its marker off-screen behind the camera.
+          if (coverage.kind === 'subject') {
+            const viewBox = parts.viewport.viewportBox?.(layerState.viewer);
+            if (viewBox)
+              records = records.map((record) =>
+                militaryNameInView(record, viewBox),
+              );
+          }
+        }
         layerState.namedInView =
           payload.namedInView ?? records.filter((r) => r.namedArea).length;
         layerState.wide = Boolean(payload.wide);
