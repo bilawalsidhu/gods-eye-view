@@ -753,11 +753,14 @@ export function createLifecycle({
    * does, the layer opens no camera of its own, so cameras that arrived with
    * the view show no monitor plane, frustum, active icon or header for a
    * camera nobody chose. A camera the person picks is opened as ever. When
-   * the person takes the layer over (a pin, or switching it on), the opening
-   * camera it would have had is opened.
+   * the person explicitly keeps/pins the layer on (`{ promote: true }`), the
+   * withheld opening camera is restored; ending Smart Layers ownership on a
+   * layer toggle-off, Smart Layers off, Clear All, or retirement leaves no
+   * camera selected and starts no projection or video.
    * @param {boolean} flag
+   * @param {{ promote?: boolean }} [options]
    */
-  function setAutoManaged(flag) {
+  function setAutoManaged(flag, { promote = false } = {}) {
     const next = flag === true;
     if (next === layerState._autoManaged) return;
     layerState._autoManaged = next;
@@ -770,6 +773,7 @@ export function createLifecycle({
       return;
     }
     if (
+      !promote ||
       !layerState._openingWithheld ||
       layerState._activeCameraId ||
       !layerState._records.length

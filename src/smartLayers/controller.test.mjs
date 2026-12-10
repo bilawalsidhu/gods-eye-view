@@ -8712,3 +8712,61 @@ test('cancelling, disabling, clearing, or superseding mid-wave clears pending wa
     ctrl.destroy();
   }
 });
+
+test('setAutoManaged passes promote: true only on explicit pin, never on row toggle OFF, Smart Layers OFF, or destroy', async () => {
+  const setup = async () => {
+    const { timers, advance } = fakeTimers();
+    const fm = fakeManager({
+      enabled: ['flights', 'ais-live-vessels'],
+      camerasNear: true,
+    });
+    const calls = [];
+    fm.manager.layers.get('cctv').module.setAutoManaged = (flag, options) => {
+      calls.push({ flag, promote: options?.promote === true });
+    };
+    const fc = fakeCamera({ ...BOSTON, height: 22_000 });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'ais-live-vessels'],
+    });
+    await advance(SETTLE_MS + WAVE_SETTLE_MS);
+    assert.equal(ctrl.isAuto('cctv'), true);
+    assert.deepEqual(calls.at(-1), { flag: true, promote: false });
+    calls.length = 0;
+    return { fm, ctrl, calls };
+  };
+
+  // 1. Explicit pin promotes.
+  {
+    const { ctrl, calls } = await setup();
+    await ctrl.pin('cctv');
+    assert.deepEqual(calls, [{ flag: false, promote: true }]);
+    ctrl.destroy();
+  }
+
+  // 2. Cameras row toggle OFF does NOT promote.
+  {
+    const { fm, ctrl, calls } = await setup();
+    await fm.manager.setEnabled('cctv', false, { origin: 'user' });
+    assert.deepEqual(calls, [{ flag: false, promote: false }]);
+    ctrl.destroy();
+  }
+
+  // 3. Smart Layers OFF does NOT promote.
+  {
+    const { ctrl, calls } = await setup();
+    ctrl.setEnabled(false);
+    assert.deepEqual(calls, [{ flag: false, promote: false }]);
+    ctrl.destroy();
+  }
+
+  // 4. destroy() does NOT promote.
+  {
+    const { ctrl, calls } = await setup();
+    ctrl.destroy();
+    assert.deepEqual(calls, [{ flag: false, promote: false }]);
+  }
+});

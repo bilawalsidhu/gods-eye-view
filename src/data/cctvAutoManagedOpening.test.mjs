@@ -146,7 +146,7 @@ test('a camera the person picks while Smart Layers has Cameras on is opened as e
     // The choice holds through a settled move and through a pin.
     viewer.eye = { lat: 30.2672, lon: -97.7431, height: 22_000 };
     assert.equal(reopenNearestCamera(), false);
-    cctvLayer.setAutoManaged(false);
+    cctvLayer.setAutoManaged(false, { promote: true });
     assert.equal(ui().activeCameraId, 'lamar');
     assert.equal(ui().openingCamera, false);
   });
@@ -158,7 +158,7 @@ test('a pin gives the layer the opening camera it would have had', () => {
     assert.equal(ui().activeCameraId, null);
     viewer.eye = { lat: 30.2702, lon: -97.7531, height: 3_000 };
 
-    cctvLayer.setAutoManaged(false);
+    cctvLayer.setAutoManaged(false, { promote: true });
     assert.equal(ui().activeCameraId, 'lamar', 'the one nearest the view now');
     assert.equal(ui().openingCamera, true);
     // And it follows the view again until someone chooses.
@@ -172,13 +172,27 @@ test('a pin gives the layer the opening camera it would have had', () => {
   });
 });
 
+test('ending auto-managed ownership without promote leaves no camera selected', () => {
+  withOpenedLayer(({ viewer }) => {
+    cctvLayer.setAutoManaged(true);
+    assert.equal(ui().activeCameraId, null);
+
+    cctvLayer.setAutoManaged(false);
+    assert.equal(ui().activeCameraId, null);
+    assert.equal(ui().openingCamera, false);
+    viewer.eye = { lat: 30.2702, lon: -97.7531, height: 22_000 };
+    assert.equal(reopenNearestCamera(), false);
+    assert.equal(ui().activeCameraId, null);
+  });
+});
+
 test('a camera the person deselected is not opened again by a pin', () => {
   withOpenedLayer(() => {
     cctvLayer.setAutoManaged(true);
     cctvLayer.selectCamera('lamar');
     cctvLayer.setParams({ selectedCameraId: null });
     const afterDeselect = ui().activeCameraId;
-    cctvLayer.setAutoManaged(false);
+    cctvLayer.setAutoManaged(false, { promote: true });
     assert.equal(ui().activeCameraId, afterDeselect);
   });
 });
