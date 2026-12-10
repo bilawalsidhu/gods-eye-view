@@ -432,6 +432,31 @@ camera input stops rotation.
 
 **💬 Or ask from Claude and Codex.** God's Eye View is also an MCP server: ask Claude Desktop, Codex or ChatGPT desktop to show a place, and the live globe opens right in the conversation. Setup takes a minute — see [docs/MCP_SETUP.md](docs/MCP_SETUP.md).
 
+### Agent skills / plugin marketplace
+
+This repository ships an **agent-agnostic** skills marketplace for coding agents, plus Claude Code and Codex plugin manifests that install the same `gods-eye-view` plugin (skills).
+
+**Generic marketplace** (any client that reads `.agents` plugins):
+
+- Catalog: [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json)
+- Plugin: [`plugins/gods-eye-view/`](plugins/gods-eye-view/) (skills under `plugins/gods-eye-view/skills/`)
+
+**Claude Code**
+
+```sh
+claude plugin marketplace add bilawalsidhu/gods-eye-view
+claude plugin install gods-eye-view@gods-eye-view
+```
+
+**Codex**
+
+```sh
+codex plugin marketplace add bilawalsidhu/gods-eye-view
+codex plugin add gods-eye-view@gods-eye-view
+```
+
+The plugin does not bundle the MCP server: it runs from a checkout of this repository against a running app. The `mcp-local-server` skill and [docs/MCP_SETUP.md](docs/MCP_SETUP.md) explain how to register it.
+
 ## 🛰️ What's on the Globe
 
 Layers and map sources. **Most have a keyless path, and most of those need no configuration at all.** Some offer additional capabilities with a provider key. (🟢 no key · 🟡 free key · 🔴 metered.)

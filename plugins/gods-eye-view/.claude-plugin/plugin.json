@@ -1,0 +1,22 @@
+{
+  "name": "gods-eye-view",
+  "version": "0.4.0",
+  "description": "Skills for God's Eye View: run the local app, set up its MCP server, query live public geospatial data, and open the globe from Claude Code.",
+  "author": {
+    "name": "Bilawal Sidhu",
+    "url": "https://github.com/bilawalsidhu"
+  },
+  "homepage": "https://godseyeview.ai",
+  "repository": "https://github.com/bilawalsidhu/gods-eye-view",
+  "license": "MIT",
+  "keywords": [
+    "gods-eye-view",
+    "mcp",
+    "geospatial",
+    "osint",
+    "3d-globe",
+    "cesium",
+    "adsb",
+    "ais"
+  ]
+}
