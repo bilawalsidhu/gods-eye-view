@@ -12,6 +12,38 @@ import {
 } from './policy.js';
 
 /**
+ * A frame's bytes as a short key: its length and FNV-1a 32-bit hash. Two
+ * different frames sharing one is possible but rare; the frame shown then
+ * stays until a later one differs.
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+export function frameBytesKey(bytes) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    hash ^= bytes[i];
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${bytes.length}:${hash >>> 0}`;
+}
+
+/**
+ * Whether a frame URL is on the page's own origin, read the way a browser
+ * reads it (`/\\host` is another host). Outside a page (no `location`), a
+ * path is.
+ * @param {string} url
+ * @returns {boolean}
+ */
+function sameOrigin(url) {
+  const here = globalThis.location?.href || 'http://page.invalid/';
+  try {
+    return new URL(url, here).origin === new URL(here).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Contain-fits a source frame into the projection canvas: scaled to the
  * largest size that fits, centered, with the margins left for the matte fill.
  * Falls back to the full canvas when either dimension is missing or zero.
@@ -297,8 +329,65 @@ export function createFrames({ state: layerState, services, parts, source }) {
     const frameUrl = frameUrlFor(record.camera, refreshMs);
     const sep = frameUrl.includes('?') ? '&' : '?';
     runtime.imageLoading = true;
+    loadProjectionImage(
+      runtime,
+      `${frameUrl}${sep}projTs=${Math.floor(now / refreshMs)}`,
+    );
+  }
+
+  /**
+   * Fetches a projection frame and decodes it only when its bytes differ from
+   * the frame already shown. The URL's refresh tick asks again every 10 s
+   * whether or not the camera published a new picture, and most answers are
+   * the same picture: decoding each one again cost a 1080p image decode for
+   * nothing.
+   * A frame from another origin loads as before, straight into the image: it
+   * may be served without CORS, which an image accepts and a fetch does not.
+   * @param {Object} runtime - Projection runtime holding the `.image`.
+   * @param {string} url - The frame request.
+   */
+  async function loadProjectionImage(runtime, url) {
+    const image = runtime.image;
+    if (!sameOrigin(url)) {
+      runtime.imageReady = false;
+      runtime.frameBytesKey = null;
+      image.src = url;
+      if (runtime.frameObjectUrl) URL.revokeObjectURL(runtime.frameObjectUrl);
+      runtime.frameObjectUrl = null;
+      return;
+    }
+    // Closing the plane cancels the request, as clearing the image's src did.
+    const request = new AbortController();
+    runtime.frameRequest = request;
+    let bytes;
+    let type;
+    try {
+      const response = await fetch(url, { signal: request.signal });
+      if (!response.ok) throw new Error(`frame ${response.status}`);
+      type = response.headers.get('content-type');
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch {
+      if (runtime.frameRequest === request) runtime.frameRequest = null;
+      if (runtime.image !== image || runtime.disposed) return;
+      runtime.imageLoading = false;
+      runtime.imageReady = false;
+      return;
+    }
+    if (runtime.frameRequest === request) runtime.frameRequest = null;
+    if (runtime.image !== image || runtime.disposed) return;
+    const key = frameBytesKey(bytes);
+    if (runtime.imageReady && key === runtime.frameBytesKey) {
+      runtime.imageLoading = false;
+      return;
+    }
+    runtime.frameBytesKey = key;
     runtime.imageReady = false;
-    runtime.image.src = `${frameUrl}${sep}projTs=${Math.floor(now / refreshMs)}`;
+    const previous = runtime.frameObjectUrl;
+    runtime.frameObjectUrl = URL.createObjectURL(
+      new Blob([bytes], type ? { type } : {}),
+    );
+    image.src = runtime.frameObjectUrl;
+    if (previous) URL.revokeObjectURL(previous);
   }
 
   /**
@@ -372,14 +461,16 @@ export function createFrames({ state: layerState, services, parts, source }) {
     refreshProjectionImage(record);
     if (runtime.image && runtime.imageReady) {
       if (runtime.drawnImageStamp !== runtime.imageStamp) {
-        // The frame URL carries a 10s cache-buster tick, so a fresh Image
-        // DECODES every PROJECTION_ACTIVE_REFRESH_MS whether or not the provider
+        // The frame URL carries a 10s cache-buster tick, so a frame arrives
+        // every PROJECTION_ACTIVE_REFRESH_MS whether or not the provider
         // actually published a new picture — measured 2026-07-30: a London
         // camera republished once in 5 minutes, an Austin one not at all.
-        // Redrawing regardless bumped canvasStamp, which forced a buffer swap
-        // and a fresh 1920x1080 texture upload; the plane renders its white
-        // base color (white, alpha .95) for the frame or
-        // two Cesium needs to rebind, which shows as a periodic white flash.
+        // Identical bytes are never decoded (`loadProjectionImage`); a
+        // re-encoded identical picture still is, and is caught here by its
+        // pixels. Redrawing regardless bumped canvasStamp, which forced a
+        // buffer swap and a fresh 1920x1080 texture upload; the plane renders
+        // its white base color (white, alpha .95) for the frame or two Cesium
+        // needs to rebind, which shows as a periodic white flash.
         const fit = fitToProjection(
           runtime.image.naturalWidth,
           runtime.image.naturalHeight,
