@@ -6,6 +6,7 @@ import {
   haloFrame,
   transitIcon,
   transitIconCacheSize,
+  transitPipIcon,
 } from './transitIcons.js';
 
 const decode = (uri) =>
@@ -303,4 +304,32 @@ test('a vehicle with a course shows its front; one without claims no direction',
     transitIcon('bus', 48, { heading: false }),
   );
   assert.equal(transitIcon('bus', 48, { heading: true }), transitIcon('bus'));
+});
+
+test('transitPipIcon renders a soft borderless luminous glow pip with no dark rim across presets', () => {
+  const styles = ['normal', 'retro', 'thermal', 'surveillance', 'noir', 'nvg'];
+  for (const style of styles) {
+    const uri = transitPipIcon(style);
+    assert.ok(uri.startsWith('data:image/svg+xml;base64,'), style);
+    const svg = decode(uri);
+    assert.match(svg, /<radialGradient /, `${style}: luminous radial halo`);
+    assert.match(svg, /stop-opacity="0"/, `${style}: feathered glow edge`);
+    assert.match(svg, /fill="white"/, `${style}: white tintable core`);
+    assert.doesNotMatch(
+      svg,
+      /\bstroke=/,
+      `${style}: borderless glow pip has no hard stroke rim`,
+    );
+    assert.doesNotMatch(
+      svg,
+      /#05080C|rgba\(4,12,20/,
+      `${style}: no dark outline colour`,
+    );
+  }
+  // Same profile shares one cached URI; distinct profiles get distinct tuning.
+  assert.equal(transitPipIcon('thermal'), transitPipIcon('surveillance'));
+  assert.equal(transitPipIcon('thermal'), transitPipIcon('noir'));
+  assert.equal(transitPipIcon('normal'), transitPipIcon('anime'));
+  assert.notEqual(transitPipIcon('normal'), transitPipIcon('retro'));
+  assert.notEqual(transitPipIcon('normal'), transitPipIcon('thermal'));
 });

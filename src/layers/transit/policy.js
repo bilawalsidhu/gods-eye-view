@@ -96,38 +96,78 @@ export const TERRAIN_HEIGHT_CACHE_MAX = 60_000;
 export const MARKER_PIXEL_SIZE = 20;
 /**
  * GPU altitude scaling curve for transit vehicles (Cesium/WorldFX NearFarScalar
- * `rawT^0.2` law): crisp 6.4 px glowing corridor pips above 30 km, smoothly
- * ramping through ~14 km into directional silhouettes and full 20 px at <= 8 km.
+ * `rawT^0.2` law): full 20 px+ directional silhouettes / view-sheets at <= 8 km
+ * (growing to true size at street zoom), smoothly shrinking through ~14 km into
+ * crisp ~6.3 px borderless luminous corridor pips by 35 km across all presets.
  */
 export const TRANSIT_SCALE_BY_DISTANCE = Object.freeze({
   near: 8_000,
   nearValue: 1.0,
-  far: 30_000,
-  farValue: 0.32,
+  far: 35_000,
+  farValue: 0.28,
 });
 /**
- * Drawn CSS px threshold where GPU `imageLod` swaps from a glowing corridor
- * pip to a directional vehicle silhouette (~14.2 km eye range).
+ * GPU regional opacity fade curve for unselected transit vehicles: full opacity
+ * through 45 km metro views, then gracefully receding to invisible by 100 km so
+ * dense city bus fleets never pile into green blobs at regional/continental zoom.
+ */
+export const TRANSIT_FADE_BY_DISTANCE = Object.freeze({
+  near: 45_000,
+  nearValue: 1.0,
+  far: 100_000,
+  farValue: 0.0,
+});
+/**
+ * Drawn CSS px threshold (relative to MARKER_PIXEL_SIZE) where GPU `imageLod`
+ * swaps from a luminous corridor pip to a directional silhouette (~14.5 km).
  */
 export const TRANSIT_SILHOUETTE_SWITCH_PX = 10.5;
 /** Minimum invisible pick target (CSS px) so 6 px corridor pips stay clickable. */
 export const TRANSIT_PIP_PICK_PROXY_PX = 24;
+/** Shared frozen pick proxy for unselected transit icons (zero per-item alloc). */
+export const TRANSIT_PIP_PICK_PROXY = Object.freeze({
+  size: Object.freeze([TRANSIT_PIP_PICK_PROXY_PX, TRANSIT_PIP_PICK_PROXY_PX]),
+});
 /** Above this camera height (m), transit renders as corridor pips without brackets. */
 export const TRANSIT_DETECT_MAX_ALTITUDE_M = 15_000;
 
-/** Mirror Cesium/WorldFX `NearFarScalar` (`d^2` normalized to the 0.2 power). */
-export function transitDistanceScale(distanceM) {
-  if (!Number.isFinite(distanceM)) return 1;
-  const nearSq =
-    TRANSIT_SCALE_BY_DISTANCE.near * TRANSIT_SCALE_BY_DISTANCE.near;
-  const farSq = TRANSIT_SCALE_BY_DISTANCE.far * TRANSIT_SCALE_BY_DISTANCE.far;
+/**
+ * Evaluate a Cesium/WorldFX `NearFarScalar` (`d^2` normalized to the 0.2 power).
+ * @param {{near: number, nearValue: number, far: number, farValue: number}} curve
+ * @param {number} distanceM
+ * @returns {number}
+ */
+function evalNearFarScalar(curve, distanceM) {
+  if (!Number.isFinite(distanceM)) return curve.nearValue;
+  const nearSq = curve.near * curve.near;
+  const farSq = curve.far * curve.far;
   const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
   const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
-  return (
-    TRANSIT_SCALE_BY_DISTANCE.nearValue +
-    (TRANSIT_SCALE_BY_DISTANCE.farValue - TRANSIT_SCALE_BY_DISTANCE.nearValue) *
-      t
-  );
+  return curve.nearValue + (curve.farValue - curve.nearValue) * t;
+}
+
+/** Mirror Cesium/WorldFX `NearFarScalar` for {@link TRANSIT_SCALE_BY_DISTANCE}. */
+export function transitDistanceScale(distanceM) {
+  return evalNearFarScalar(TRANSIT_SCALE_BY_DISTANCE, distanceM);
+}
+
+/** Mirror Cesium/WorldFX `NearFarScalar` for {@link TRANSIT_FADE_BY_DISTANCE}. */
+export function transitDistanceFade(distanceM) {
+  return evalNearFarScalar(TRANSIT_FADE_BY_DISTANCE, distanceM);
+}
+
+/**
+ * Silhouette-to-pip `imageLod.switchPx` scaled to a marker's padded CSS width so
+ * Normal, CRT, and Mono presets all cross over at the same ~14.5 km eye range.
+ * @param {number} markerWidthPx
+ * @returns {number}
+ */
+export function transitSilhouetteSwitchPx(markerWidthPx) {
+  const width =
+    Number.isFinite(markerWidthPx) && markerWidthPx > 0
+      ? markerWidthPx
+      : MARKER_PIXEL_SIZE;
+  return TRANSIT_SILHOUETTE_SWITCH_PX * (width / MARKER_PIXEL_SIZE);
 }
 /**
  * How often the fleet's screen-space rotations may be recomputed. Projecting a

@@ -37,6 +37,10 @@ export function createState({ services }) {
   state._views = false;
   /** Whether the icons grow to their vehicles' true size zoomed in. */
   state._trueSize = false;
+  /** Whether GPU icon extras (`fadeByDistance`, WebGL 2) are supported. */
+  state._iconExtras = true;
+  /** Last altitude pip-LOD flag for immediate detection-cache refresh on crossing. */
+  state._pipLod = false;
   state._visible = new Set();
   state._visibilityTimer = null;
   state._maintenanceTimer = null;

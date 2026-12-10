@@ -137,20 +137,27 @@ const refs = new Map();
 /**
  * The view image of a vehicle drawn as fleet model `model` at icon size:
  * `{views, first, fallback}`, the sheet's id, the first cell of the model's
- * block and the flat icon to draw while the sheet loads, or if it fails.
+ * block and the flat icon to draw while the sheet loads, if it fails, or once
+ * far-zoom distance scaling cross-fades the view down to a corridor pip.
  * Null for a model the sheet lacks: the vehicle keeps its flat icon.
  * @param {string|null|undefined} model Fleet model name (`resolveTransit`).
- * @param {string} fallback The vehicle's flat icon, pointed along its course.
- * @returns {{views: string, first: number, fallback: string}|null}
+ * @param {string} fallback The vehicle's flat icon or corridor pip.
+ * @param {{upright?: boolean}} [options] `upright: true` keeps the fallback
+ *   unrotated on screen (used for rotationally symmetric corridor pips).
+ * @returns {{views: string, first: number, fallback: string, upright?: boolean}|null}
  */
-export function transitViewRef(model, fallback) {
+export function transitViewRef(model, fallback, { upright = false } = {}) {
   if (!model || !Object.hasOwn(TRANSIT_VIEWS.subjects, model)) return null;
   const first = TRANSIT_VIEWS.subjects[model];
   if (!Number.isInteger(first)) return null;
-  const key = `${model}|${fallback}`;
+  const key = `${model}|${upright ? 1 : 0}|${fallback}`;
   let ref = refs.get(key);
   if (!ref) {
-    ref = Object.freeze({ views: TRANSIT_VIEWS.id, first, fallback });
+    ref = Object.freeze(
+      upright
+        ? { views: TRANSIT_VIEWS.id, first, fallback, upright: true }
+        : { views: TRANSIT_VIEWS.id, first, fallback },
+    );
     refs.set(key, ref);
   }
   return ref;
