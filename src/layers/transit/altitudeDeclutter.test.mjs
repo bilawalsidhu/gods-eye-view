@@ -493,6 +493,90 @@ test('oblique and off-center vehicles in the glow-pip slant-range band never ent
   assert.equal(selected.bracketAlpha, 1);
 });
 
+test('moving vehicles crossing the 10 km slant-range boundary under a stationary camera update on maintenance refresh', (t) => {
+  const { state, queries, add } = setupTransit(t, {
+    capabilities: new Set(['iconTrueSize']),
+    cameraHeightM: 6_000,
+  });
+  // Stationary camera at 6,000 m:
+  // - lateral 7,900 m -> slant hypot(6_000, 7_900) ≈ 9,920 m (inside <= 10 km)
+  // - lateral 8,100 m -> slant hypot(6_000, 8_100) ≈ 10,080 m (outside > 10 km)
+  const busA = add('mbta:a', {
+    mode: 'bus',
+    record: { id: 'a', routeId: '1', lat: 0, lon: 0.071 },
+    toCart: { x: 6_378_137, y: 7_900, z: 0 },
+  });
+  const busB = add('mbta:b', {
+    mode: 'bus',
+    record: { id: 'b', routeId: '2', lat: 0, lon: 0.073 },
+    toCart: { x: 6_378_137, y: 8_100, z: 0 },
+  });
+
+  state._detectBuiltAt = -Infinity;
+  let contacts = queries.methods.getDetectableObjects();
+  assert.deepEqual(
+    contacts.map((c) => c.sourceId),
+    [busA.key],
+    'initial query returns only the nearer bus at 9,920 m slant range',
+  );
+
+  // Swap marker positions in place (as playback does) without moving camera or bumping _detectRevision.
+  busA.marker.position.y = 8_100;
+  busB.marker.position.y = 7_900;
+
+  // After the 250 ms maintenance throttle expires, refreshDetectCache re-evaluates slant-range membership.
+  state._detectBuiltAt = -Infinity;
+  queries.refreshDetectCache();
+  contacts = queries.methods.getDetectableObjects();
+  assert.deepEqual(
+    contacts.map((c) => c.sourceId),
+    [busB.key],
+    'inbound bus at 9,920 m is admitted and outbound bus at 10,080 m is evicted under a stationary camera',
+  );
+  assert.ok(
+    contacts[0].bracketAlpha > 0 && contacts[0].bracketAlpha < 1,
+    `inbound bus receives its 9,920 m fade-band bracketAlpha (got ${contacts[0].bracketAlpha})`,
+  );
+
+  // Bring both buses inside (hasSlantFiltered becomes false), then move one outward past 10 km
+  // and move the other within the 8-10 km fade band to verify both eviction and in-place alpha updates.
+  busA.marker.position.y = 0;
+  state._detectBuiltAt = -Infinity;
+  queries.refreshDetectCache();
+  contacts = queries.methods.getDetectableObjects();
+  assert.deepEqual(
+    contacts.map((c) => c.sourceId).sort(),
+    [busA.key, busB.key],
+    'both buses detectable when inside 10 km slant range',
+  );
+
+  busA.marker.position.y = 7_000; // slant hypot(6_000, 7_000) ≈ 9,220 m (fade band)
+  const sameBeforeEvict = contacts;
+  state._detectBuiltAt = -Infinity;
+  queries.refreshDetectCache();
+  contacts = queries.methods.getDetectableObjects();
+  assert.equal(
+    contacts,
+    sameBeforeEvict,
+    'in-band vehicle motion without boundary crossings updates presentation in place',
+  );
+  const movedA = contacts.find((c) => c.sourceId === busA.key);
+  assert.ok(
+    movedA.bracketAlpha > 0 && movedA.bracketAlpha < 1,
+    `moving into the 8-10 km band updates bracketAlpha in place (got ${movedA.bracketAlpha})`,
+  );
+
+  busB.marker.position.y = 8_100; // crosses outward past 10 km while hasSlantFiltered was false
+  state._detectBuiltAt = -Infinity;
+  queries.refreshDetectCache();
+  contacts = queries.methods.getDetectableObjects();
+  assert.deepEqual(
+    contacts.map((c) => c.sourceId),
+    [busA.key],
+    'outbound vehicle crossing 10 km while hasSlantFiltered was false is evicted on maintenance refresh',
+  );
+});
+
 test('transitInPipBand and transitDetectBracketAlpha keep brackets strictly inside the full-icon band', () => {
   assert.equal(TRANSIT_DETECT_MAX_ALTITUDE_M, 10_000);
   assert.equal(TRANSIT_DETECT_FULL_BRACKET_M, TRANSIT_SCALE_BY_DISTANCE.near);

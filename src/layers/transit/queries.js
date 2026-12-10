@@ -141,6 +141,7 @@ export function createQueries({ state, parts }) {
     camHeightM,
     viewportHeight,
   ) {
+    if (entry.marker?.position) contact.position = entry.marker.position;
     // The box hugs the sprite as drawn: scaled by GPU `scaleByDistance` for
     // unselected vehicles, and grown to the vehicle's true size up close (#1993, #2026).
     let distM = camHeightM;
@@ -198,12 +199,9 @@ export function createQueries({ state, parts }) {
     ) {
       for (const contact of cache.contacts) {
         if (contact.sourceId === state._selectedKey) continue;
-        const distM = slantRangeM(
-          cam.camPose,
-          cam.camHeightM,
-          contact.position,
-        );
-        if (transitInPipBand(distM, contact._entry.marker.width)) {
+        const marker = contact._entry.marker;
+        const distM = slantRangeM(cam.camPose, cam.camHeightM, marker.position);
+        if (transitInPipBand(distM, marker.width)) {
           refreshDetectCache(true);
           return state._detectCache?.contacts || empty;
         }
@@ -265,23 +263,53 @@ export function createQueries({ state, parts }) {
         camZ,
         camH,
       ) >= SLANT_CACHE_REFRESH_M;
-    if (
+    const canReuseCache =
       !force &&
       cache &&
       cache.revision === state._detectRevision &&
       cache.maxCount === maxCount &&
       cache.seed === seed &&
       cache.pipOnly === pipOnly &&
-      !buildMoved
-    ) {
-      for (const contact of cache.contacts)
-        contact.metric = transitDetectionMetric(
-          contact._entry,
-          contact._entry.mode,
-          now,
-          feedForEntry(state, contact._entry),
-        );
-      return;
+      !buildMoved &&
+      (pipOnly || !cache.hasSlantFiltered);
+    if (canReuseCache) {
+      let crossedPip = false;
+      if (!pipOnly) {
+        for (const contact of cache.contacts) {
+          if (contact.sourceId === state._selectedKey) continue;
+          const marker = contact._entry.marker;
+          const distM = slantRangeM(camPose, camHeightM, marker.position);
+          if (transitInPipBand(distM, marker.width)) {
+            crossedPip = true;
+            break;
+          }
+        }
+      }
+      if (!crossedPip) {
+        const viewportHeight =
+          Number(canvasOf(state._viewer)?.clientHeight) || 0;
+        for (const contact of cache.contacts) {
+          contact.metric = transitDetectionMetric(
+            contact._entry,
+            contact._entry.mode,
+            now,
+            feedForEntry(state, contact._entry),
+          );
+          syncContactPresentation(
+            contact,
+            contact._entry,
+            contact.sourceId === state._selectedKey,
+            camPose,
+            camHeightM,
+            viewportHeight,
+          );
+        }
+        cache.syncCamX = camX;
+        cache.syncCamY = camY;
+        cache.syncCamZ = camZ;
+        cache.syncCamH = camH;
+        return;
+      }
     }
     if (cache)
       for (const contact of cache.contacts) contact._entry.detectContact = null;
