@@ -525,6 +525,8 @@ export function createRecentImageryPanel({
       cards: candidates.map((candidate, index) =>
         cardView(candidate, index, preferred),
       ),
+      // Calendar days: two products on one day are one day.
+      days: new Set(candidates.map((candidate) => candidate.day)).size,
       state: candidates.length
         ? 'ready'
         : snapshot.searching

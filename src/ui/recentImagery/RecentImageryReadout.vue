@@ -59,7 +59,7 @@ const dayViewOptions = computed(() => [
 ]);
 const daysLabel = computed(() =>
   props.view.strip.state === 'ready'
-    ? t('Days · {n}', { n: formatNumber(props.view.strip.cards.length) })
+    ? t('Days · {n}', { n: formatNumber(props.view.strip.days) })
     : t('Days'),
 );
 const modeOptions = computed(() =>

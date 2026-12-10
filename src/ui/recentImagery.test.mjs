@@ -1866,6 +1866,24 @@ test('the days show as pictures or as a list, and the choice is remembered', asy
   );
 });
 
+test('in a run the Days heading counts calendar days, not products', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20'),
+    candidate('L30', '2026-09-20'),
+    candidate('L30', '2026-09-19'),
+  ]);
+  await settle();
+  const heading = run.root.find(
+    (node) =>
+      node.classList.contains('ri-label') &&
+      node.textContent.startsWith('Days'),
+  );
+  assert.equal(heading.textContent.trim(), 'Days · 2');
+});
+
 test('in a run the readout names its sections and drops its own heading', async (t) => {
   const labels = (f) =>
     f.root
