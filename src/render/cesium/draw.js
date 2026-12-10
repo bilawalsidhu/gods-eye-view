@@ -1395,6 +1395,7 @@ export function createCesiumDraw({
     record.gpu = gpu.attach(record);
     record.gpu.host.alpha = setAlphaOf(record);
     record.billboards = null;
+    record.dissolving = null;
     record.billboardHost = null;
     record.placed = [];
     // Icons on the GPU stay out of offscreen passes: height queries never
@@ -2212,6 +2213,7 @@ export function createCesiumDraw({
     record.atlases = new Set();
     // Each drawn icon's billboard, in the order the collection draws them.
     record.billboards = new Map();
+    record.dissolving = new Set();
     record.billboardHost = host;
     // Every image loaded into the collection's texture atlas, which keeps
     // each until the collection goes.
@@ -2406,18 +2408,41 @@ export function createCesiumDraw({
     }
   }
 
+  /** Whether a billboard item currently carries a wall-clock dissolve. */
+  const hasBillboardDissolve = (item) =>
+    Boolean(
+      item?.dissolve &&
+      item.dissolve.durationMs > 0 &&
+      Number.isFinite(item.dissolve.startedAtMs),
+    );
+
   /** Advance active wall-clock dissolves on non-GPU billboard sets each frame. */
   function runBillboardDissolves() {
     let active = false;
-    const nowMs = Date.now();
+    let nowMs = 0;
     for (const record of sets.values()) {
-      if (record.kind !== 'icons' || !record.billboards || record.gpu) continue;
+      if (
+        record.kind !== 'icons' ||
+        !record.billboards ||
+        record.gpu ||
+        !record.dissolving?.size
+      )
+        continue;
+      if (!nowMs) nowMs = Date.now();
       const setAlpha = setAlphaOf(record);
-      for (const [id, entry] of record.billboards) {
+      for (const id of record.dissolving) {
+        const entry = record.billboards.get(id);
         const item = record.items.get(id);
         const d = item?.dissolve;
-        if (!d || !(d.durationMs > 0) || !Number.isFinite(d.startedAtMs))
+        if (
+          !entry ||
+          !d ||
+          !(d.durationMs > 0) ||
+          !Number.isFinite(d.startedAtMs)
+        ) {
+          record.dissolving.delete(id);
           continue;
+        }
         const alpha = billboardDissolveAlpha(item, nowMs);
         entry.billboard.color = toColor(
           item.color,
@@ -2427,6 +2452,7 @@ export function createCesiumDraw({
             setAlpha,
         );
         if (nowMs < d.startedAtMs + d.durationMs) active = true;
+        else record.dissolving.delete(id);
       }
     }
     return active;
@@ -2651,6 +2677,7 @@ export function createCesiumDraw({
       // What it is drawn as, for `patchIcon`'s quick path.
       style: iconStyleOf(record, item),
     });
+    if (hasBillboardDissolve(item)) record.dissolving?.add(item.id);
   }
 
   /**
@@ -2660,6 +2687,8 @@ export function createCesiumDraw({
    * Cesium's entities do.
    */
   function patchIcon(record, entry, item, image) {
+    if (hasBillboardDissolve(item)) record.dissolving?.add(item.id);
+    else record.dissolving?.delete(item.id);
     const { billboard, placed } = entry;
     // Drawn as it was but for where it is: only that is written, so a set
     // whose icons move every frame costs little more than the moves.
@@ -2842,6 +2871,7 @@ export function createCesiumDraw({
       if (!keeps(id)) {
         host.remove(entry.billboard);
         drawn.delete(id);
+        record.dissolving?.delete(id);
         gone.add(entry.billboard);
       }
     if (gone.size) {

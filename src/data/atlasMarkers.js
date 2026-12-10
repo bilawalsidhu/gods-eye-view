@@ -756,6 +756,18 @@ export function createAtlasStemAnimator({
         factor += (target - factor) * (1 - Math.exp(-dt / easeMs));
         if (Math.abs(target - factor) <= STEM_EASE_EPSILON) factor = target;
       }
+      // Never lag behind the live pitch envelope during fast tilts into nadir:
+      // stems must be flush (`0`) by `noneSteeperRad` even on rapid flips to -90°.
+      if (Number.isFinite(pitchRad)) {
+        const pitchCap =
+          1 -
+          smoothstep(
+            ATLAS_STEM_CURVE.shortenSteeperRad,
+            ATLAS_STEM_CURVE.noneSteeperRad,
+            -pitchRad,
+          );
+        if (factor > pitchCap) factor = pitchCap;
+      }
       const nextUnits = atlasStemUnits(factor, true);
       // A street badge blooms only from a ground orb (`nextUnits === 0`) and
       // contracts smoothly back to the orb before stems rise again.

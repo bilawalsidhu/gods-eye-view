@@ -494,8 +494,12 @@ test('ATLAS_ORB_RECIPES defines lush luminous bands, rimOpacity parameterization
     rim: false,
     hollow: true,
   });
-  assert.ok(unverified.image.svg.includes('fill="#5cc8ff" fill-opacity="0.56"'));
-  assert.ok(unverified.image.svg.includes('fill="#ffffff" fill-opacity="0.34"'));
+  assert.ok(
+    unverified.image.svg.includes('fill="#5cc8ff" fill-opacity="0.56"'),
+  );
+  assert.ok(
+    unverified.image.svg.includes('fill="#ffffff" fill-opacity="0.34"'),
+  );
   assert.ok(!unverified.image.svg.includes('fill="none"'));
   assert.ok(unverified.image.svg.includes('<radialGradient'));
 });
@@ -678,4 +682,40 @@ test('attachHandoff fires once for stemless blooming selections without prior ca
     0,
     'deselecting before 160 ms cancels the attached handoff',
   );
+});
+
+test('createAtlasStemAnimator caps displayed factor by pitch envelope on rapid tilts into nadir', () => {
+  const anim = createAtlasStemAnimator();
+  let t = 0;
+  // Settle stems at 8,000 m, -45° oblique.
+  for (let i = 0; i < 40; i++) {
+    t += 16.67;
+    anim.step(8_000, (-45 * Math.PI) / 180, t);
+  }
+  assert.equal(anim.units, ATLAS_STEM_UNITS.full);
+
+  // Rapid 3°/frame tilt from -45° straight down to -90°.
+  for (let deg = 48; deg <= 90; deg += 3) {
+    t += 16.67;
+    anim.step(8_000, (-deg * Math.PI) / 180, t);
+    if (deg >= 74) {
+      assert.equal(
+        anim.factor,
+        0,
+        `factor must be 0 at -${deg}° pitch even during a rapid tilt`,
+      );
+      assert.equal(
+        anim.units,
+        0,
+        `stem units must be 0 at -${deg}° pitch even during a rapid tilt`,
+      );
+    }
+  }
+  assert.equal(anim.animating, false, 'settled flat at -90° nadir');
+
+  // Tilting back up to -45° still eases stems smoothly upward instead of snapping.
+  t += 16.67;
+  anim.step(8_000, (-45 * Math.PI) / 180, t);
+  assert.ok(anim.factor > 0 && anim.factor < 0.5, 'eases upward from nadir');
+  assert.equal(anim.animating, true);
 });
