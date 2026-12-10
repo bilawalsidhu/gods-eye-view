@@ -111,6 +111,18 @@ const PAINT_LANE_INDEX = new Map(
 const SURFACE_MARKER_LANE = PAINT_LANE_INDEX.get('surface-marker');
 const DETECTION_LANE = PAINT_LANE_INDEX.get('detection');
 
+/**
+ * Whether a `surface-marker` entry paints on the lazy z4 surface canvas
+ * (strictly below z5 detection brackets). Ambient CCTV thumbnails stay in the
+ * `surface-marker` lane so they remain below z6 `detection-callouts`, preserve
+ * 0.35x live-contact dimming, and never occupy callout collision rects, but
+ * paint on the z6 shared canvas before `detection-callouts` so z5 traffic
+ * detection brackets never draw over the camera feed photo.
+ */
+function usesSurfaceMarkerCanvas(entry, lane) {
+  return lane === SURFACE_MARKER_LANE && entry?.variant !== 'thumbnail';
+}
+
 /** @typedef {{x:number,y:number,w:number,h:number}} OverlayRect */
 /**
  * @typedef {object} WorldOverlayEntry
@@ -1074,7 +1086,7 @@ function rebuildSourceCohorts(source) {
   source.demandByDomain.clear();
   let surfaceMarkerCount = 0;
   for (const entry of source.entries.values()) {
-    if (paintLaneForOverlayEntry(entry) === SURFACE_MARKER_LANE) {
+    if (usesSurfaceMarkerCanvas(entry, paintLaneForOverlayEntry(entry))) {
       surfaceMarkerCount++;
     }
     if (!groups.has(entry.collisionGroup)) groups.set(entry.collisionGroup, []);
@@ -3748,7 +3760,7 @@ function paintEntryItem(item, keyhole, sonar, timestamp) {
     }
   }
   const useSurfaceCanvas =
-    item.lane === SURFACE_MARKER_LANE && Boolean(_surfaceCtx);
+    usesSurfaceMarkerCanvas(entry, item.lane) && Boolean(_surfaceCtx);
   // Dim static ambient z4 infrastructure labels cleanly to 0.35 alpha when
   // overlapping a live moving aircraft contact instead of punching holes or
   // blinking them in and out.

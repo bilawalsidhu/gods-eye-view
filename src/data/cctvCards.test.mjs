@@ -71,7 +71,7 @@ test('thumbnail entry carries the exact shipped contract and stable frame-slot r
   });
   assert.equal(entry.variant, 'thumbnail');
   assert.equal(entry.collisionGroup, 'ambient-card');
-  assert.equal(entry.paintLane, 'ambient-card');
+  assert.equal(entry.paintLane, 'surface-marker');
   assert.equal(entry.altitudeFadeStart, 1_600);
   assert.equal(entry.altitudeFadeEnd, 2_000);
   assert.equal(entry.interactive, true);
@@ -101,7 +101,7 @@ test('active CCTV thumbnail is protected while ambient and pinned policies stay 
   const active = createCctvThumbnailOverlayEntry({ ...base, active: true });
   assert.equal(ambient.protected, false);
   assert.equal(ambient.pinned, false);
-  assert.equal(ambient.paintLane, 'ambient-card');
+  assert.equal(ambient.paintLane, 'surface-marker');
   assert.equal(pinned.pinned, true);
   assert.equal(pinned.paintLane, 'thumbnail');
   assert.equal(active.protected, true);
