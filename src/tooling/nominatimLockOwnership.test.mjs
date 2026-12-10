@@ -82,6 +82,19 @@ function holderScript(lockFile) {
   `;
 }
 
+function timedHolderScript(lockFile, holdMs) {
+  return `
+    import { DatabaseSync } from 'node:sqlite';
+    const database = new DatabaseSync(${JSON.stringify(lockFile)});
+    database.exec('BEGIN IMMEDIATE');
+    process.stdout.write('LOCKED\\n');
+    await new Promise((resolve) => setTimeout(resolve, ${holdMs}));
+    database.exec('COMMIT');
+    database.close();
+    process.stdout.write('RELEASED\\n');
+  `;
+}
+
 function contenderScript(stateFile, lockWaitMs) {
   return `
     const { createGateStateStore } = await import(${JSON.stringify(moduleUrl)});
@@ -90,8 +103,8 @@ function contenderScript(stateFile, lockWaitMs) {
       lockWaitMs: ${lockWaitMs},
       onError: () => {},
     });
-    process.stdout.write('ATTEMPTING\\n', () => {
-      const result = store.dispatch(
+    process.stdout.write('ATTEMPTING\\n', async () => {
+      const result = await store.dispatch(
         '2026-10-01',
         { clock: () => 1000, dailyCap: 50, minSpacingMs: 1100 },
         () => Promise.resolve(),
@@ -155,7 +168,7 @@ test('a crashed lock owner cannot delete or bypass a successor lock', async (t) 
   await successorOwner.waitFor('RELEASED');
   assert.equal((await successorOwner.exited).code, 0);
   const released = createGateStateStore({ file: stateFile });
-  const afterRelease = released.dispatch(
+  const afterRelease = await released.dispatch(
     '2026-10-01',
     { clock: () => 2200, dailyCap: 50, minSpacingMs: 1100 },
     () => Promise.resolve(),
@@ -163,6 +176,68 @@ test('a crashed lock owner cannot delete or bypass a successor lock', async (t) 
   assert.equal(afterRelease.status, 'started');
   assert.equal(released.count('2026-10-01'), 1);
   assert.equal(fs.statSync(lockFile).ino, originalLock.ino);
+});
+
+test('a dispatch waits out a lock another process holds and still starts', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-nominatim-wait-'));
+  const stateFile = path.join(dir, 'state.json');
+  const lockFile = `${stateFile}.lock.sqlite`;
+  const children = [];
+  t.after(() => {
+    for (const process of children) {
+      if (process.exitCode == null && process.signalCode == null)
+        process.kill();
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Held well past a short busy timeout, the way a descheduled peer holds it.
+  const holdMs = 1500;
+  const owner = startModule(timedHolderScript(lockFile, holdMs));
+  children.push(owner.child);
+  await owner.waitFor('LOCKED');
+  assert.equal(fs.existsSync(stateFile), false, 'nothing is written yet');
+
+  let sent = 0;
+  // A timer that keeps firing during the wait proves the process is not blocked.
+  let ticks = 0;
+  const ticker = setInterval(() => {
+    ticks += 1;
+  }, 50);
+  t.after(() => clearInterval(ticker));
+  const startedAt = Date.now();
+  const result = await createGateStateStore({ file: stateFile }).dispatch(
+    '2026-10-01',
+    { clock: () => 1000, dailyCap: 50, minSpacingMs: 1100 },
+    () => {
+      sent += 1;
+      return Promise.resolve();
+    },
+  );
+  const waited = Date.now() - startedAt;
+  clearInterval(ticker);
+  await owner.waitFor('RELEASED');
+  assert.equal((await owner.exited).code, 0);
+
+  assert.equal(
+    result.status,
+    'started',
+    'a busy lock is waited out, not refused as unavailable state',
+  );
+  assert.equal(sent, 1, 'the transport starts exactly once');
+  assert.ok(
+    waited >= holdMs - 200,
+    `the dispatch waited for the lock (${waited}ms)`,
+  );
+  assert.ok(
+    ticks >= 10,
+    `the process kept running while the lock was busy (${ticks} ticks)`,
+  );
+  assert.equal(
+    createGateStateStore({ file: stateFile }).count('2026-10-01'),
+    1,
+    'the waited dispatch spent exactly one public slot',
+  );
 });
 
 test('a public pause stays authoritative while another process owns the lock', async (t) => {
@@ -197,7 +272,7 @@ test('a public pause stays authoritative while another process owns the lock', a
     lockWaitMs: 0,
     onError: (error) => errors.push(error),
   });
-  blockedWriter.pauseUntil(9000);
+  await blockedWriter.pauseUntil(9000);
   assert.equal(errors.length, 1, 'the blocked JSON consolidation is reported');
   assert.equal(
     JSON.parse(fs.readFileSync(stateFile, 'utf8')).pausedUntil,
@@ -216,7 +291,7 @@ test('a public pause stays authoritative while another process owns the lock', a
     return Promise.resolve();
   };
   assert.deepEqual(
-    successor.dispatch(
+    await successor.dispatch(
       '2026-10-01',
       { clock: () => 1000, dailyCap: 50, minSpacingMs: 1100 },
       send,
@@ -225,7 +300,7 @@ test('a public pause stays authoritative while another process owns the lock', a
     'a fresh process observes the pending refusal pause',
   );
   assert.equal(sent, 0, 'a paused dispatch never starts the transport');
-  const resumed = successor.dispatch(
+  const resumed = await successor.dispatch(
     '2026-10-01',
     { clock: () => 9001, dailyCap: 50, minSpacingMs: 1100 },
     send,
