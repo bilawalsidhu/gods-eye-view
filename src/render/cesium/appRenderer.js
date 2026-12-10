@@ -32,7 +32,7 @@ import { installFreeLookHeightLimit } from './freeLookLimit.js';
 import { trimStaleSceneCommands } from './sceneCommandRelease.js';
 import { cesiumViewerOf, recordViewer } from './viewers.js';
 import { installRenderFailureNotice } from './renderFailure.js';
-import { cesiumCardPreviews } from './cardPreviews.js';
+import { cesiumCardPreviewsForDevice } from './cardPreviews.js';
 import { cesiumPhotorealOf } from './globe.js';
 
 export { cesiumViewerOf };
@@ -229,8 +229,9 @@ export function createCesiumRendererPlugin({
         renderFailureNotice: (options) =>
           installRenderFailureNotice(viewer, options),
         // The Context card's previews, each in a small scene of its own
-        // (cardPreviews.js).
-        cardPreviews: cesiumCardPreviews,
+        // (cardPreviews.js), omitted on touch-only / <= 4 GB devices to avoid
+        // spawning 3 extra WebGL contexts that evict the main globe on mobile.
+        cardPreviews: cesiumCardPreviewsForDevice(),
       };
     },
   });
