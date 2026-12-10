@@ -1630,6 +1630,7 @@
   "Custom": "Інше",
   "Cyan": "Блакитний",
   "Cyan cameras turn coral when selected. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "Блакитні камери після вибору стають кораловими. Сектори показують напрямок за картою, а не виміряне покриття. Найближчі камери можуть бути за межами екрана.",
+  "Cameras glow on fine stems and become badges close in; a selected camera gains focus brackets. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "Камери світяться на тонких стрижнях і зблизька стають значками; вибрана камера отримує дужки фокуса. Клини показують нанесений на карту напрямок, а не виміряне покриття. Найближчі камери можуть бути за межами екрана.",
   "Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.": "Автоматично гортає сторінки брифінгу кожні 9 секунд (Сигнали → Новини → Місцеві дані). Пауза, доки ви наводите вказівник на панель або вона у фокусі. Дані сигналів у реальному часі однаково оновлюються безперервно.",
   "CYCLE OFF": "ЦИКЛ ВИМК.",
   "CYCLE ON": "ЦИКЛ УВІМК.",

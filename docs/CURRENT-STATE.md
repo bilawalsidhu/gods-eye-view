@@ -2633,7 +2633,9 @@ render services. Selected cards and Data attribution identify OpenStreetMap.
 Layer state and the voice layer tools include `alpr-cameras`.
 The row count explicitly says **nearby**: loaded records can be outside the
 screen. Cyan camera badges use Manjunath's camera artwork; selection switches to a
-larger coral badge with corner brackets and an animated tactical card. Numeric
+larger coral badge with corner brackets and an animated tactical card. A host's
+Atlas presentation replaces the artwork with stemmed atlas badges (see
+[Atlas marker presentation](#atlas-marker-presentation)). Numeric
 mapped bearings draw illustrative 90 m direction wedges (not measured coverage).
 A camera whose OSM `model` tag names known hardware (Motorola Solutions Vigilant,
 Genetec AutoVu, Axis, Verkada, Bosch MIC) gets a `SPEC` line on its card from vendored datasheet records
@@ -2645,7 +2647,10 @@ tags show the G2 (1280x960) record and G3 tags the G3 record. The default
 hourly extract has no `model` field; an Overpass-backed source or a custom
 adapter record's optional `model` fills it.
 The shared overlay paints gradients for at most 64 nearby cameras, promoting the
-selected camera; farther cameras keep native Cesium badges without wedges.
+selected camera; farther cameras keep native Cesium badges without wedges. It
+paints first in the z4 `surface-marker` lane, on the surface canvas, as CCTV
+count markers do: ambient camera thumbnails, detection brackets, every card
+and the selected camera's callout paint above its badges and wedges.
 Wedges are not native ground-clamped geometry: a ground polyline plus a
 classification polygon per camera costs about 40 ms per frame for 200 downtown
 cameras on photoreal tiles. Badges sit on the cached ground floor (validated mesh or DEM,
@@ -5918,6 +5923,166 @@ slice at a time. A tile last reached before Cesium's frame number wrapped
 (from 15,000,000 to 1) counts as old. A tree with nothing left to prune
 later and unchanged counts costs no pass. Cesium asks for a pruned tileset
 again if the view returns, so what is drawn does not change.
+
+## Atlas marker presentation
+
+A host can draw CCTV, ALPR, infrastructure and installation markers in one
+Atlas visual language through `createApplicationCatalog({ layerPresentation })`.
+Open Core passes none, so its own markers are unchanged. The stemmed styling
+needs GPU icon extras (the `iconTrueSize` capability, WebGL 2); on WebGL 1
+every layer keeps its classic markers, and CCTV glow mode drops the
+`fadeByDistance` WebGL 1 icons refuse.
+
+Every layer follows the same eye-height tiers (`ATLAS_TIERS`,
+`src/data/atlasMarkers.js`):
+
+- **Globe and continental**, above 25 km: plain rimless glow dots, no stems.
+- **Metro**, 25 to 2.5 km: heads stand on fine stems that grow as the view
+  descends (`rise` from 25 km, `short` below 19 km, `full` below 13 km, ±6 %
+  hysteresis). Stems remain upright across normal oblique views (up to 74°
+  below the horizon), shortening smoothly only as the view approaches near-nadir
+  top-down (74°–86° on the continuous curve; 74°/84° on discrete variants).
+- **Street**, below 2.5 km (±12 % hysteresis): dark circular badges flat on
+  their ground points, with no stem. A selected or active item draws its flat
+  focus-bracket badge on the ground at every height (hiding its stem).
+
+Only the rimless glow head ever stands on a stem and turns with it (it is
+rotationally symmetric, so the turn never shows in it). A badge has a glyph
+and is never turned, so it is upright in every view, and it sits where the
+layer's cards, labels and view wedges anchor.
+
+Tiers follow the view while it moves, not only when it settles: each layer
+re-reads its tier on the camera's `changed` event at
+`ATLAS_TIER_CHANGED_THRESHOLD` (1 % of eye height or of half the field of
+view, well inside every hysteresis band), or on its own frame walk, and
+writes only when the tier changed. A continuous zoom crosses each tier as it
+passes; a view inside a band reads the pose and writes nothing.
+
+The glow orb shares one luminous translucent geometry across CCTV, ALPR,
+installations, datacenters and dams (6.4-unit translucent core inside a
+17-unit 3-stop radial halo, with a crisp white inner pip for video cameras,
+plate readers and infrastructure).
+
+The sprites are pre-baked SVG icons, built once per visual key and rasterised
+once into the shared GPU icon atlas; no sprite is drawn on a canvas per frame
+(the close-in ALPR overlay paints its cached badge image there, as it always
+painted its artwork). A stemmed sprite is symmetric about its ground point:
+the head and stem fill its upper half and its lower half is empty, never drawn
+or picked. It is drawn centred on its ground position with
+`rotationMode: 'axis'` along the local vertical. The icon shader turns an
+axis-rotated icon by the screen direction from its projected anchor to a
+projected point up the axis, perspective included, as the stub renderer and the
+ALPR canvas overlay do, so stems lean with perspective like the infrastructure
+stems' 3D lines, and the GPU-to-canvas handoff does not move them. An
+axis-rotated item takes its set onto the GPU icon set where the extras exist
+(a Cesium billboard would turn it by its own aligned-axis angle), but only
+when every item the set would hold can draw there and fits the shared icon
+atlas: a pixel offset that scales with distance (a KML icon's hot spot) only
+billboards draw, so a KML file mixing headed pins with and without hot spots,
+or one with more distinct icons than the atlas holds, stays billboards whole.
+An item that needs the GPU set still refuses what it cannot take. A promotion
+waiting on its images re-checks what the set holds before warming them, and
+is dropped when a replacement no longer qualifies, so it never fills the atlas
+for a set that will stay on billboards. The
+canvas measures the lean to a point up the vertical a twentieth of the eye
+distance away (at least 20 m), so a rolled, off-centre view still projects it
+far enough to read. The query port's `project(position, out)` writes into
+`out` when given, so per-frame callers allocate nothing. The stem
+tapers and fades from under the head to a faint contact pip on the ground.
+Badges carry a 1.7 px rim inside a tight dark halo, so the feed colour reads at
+1x DPR on bright imagery.
+
+- **CCTV** (`cctv.atlas`, glow mode only, `src/layers/cctv/atlasStyles.js`):
+  globe-band dots stay plain; metro-tier heads stand on stems; street-tier
+  cameras draw flat badges with a white camera glyph; the active camera draws
+  its flat badge with warm-white focus brackets at every height. A view that
+  crosses a tier mid-move runs the view pass at once (`atlasTierTick`,
+  `src/layers/cctv/lifecycle.js`). A camera's `CAM-*` detection tag takes the
+  flat badge's footprint (`bracketHalfWidth`), so its bracket hugs the badge
+  and its label starts outside it; a lone camera's glow summary card and its
+  leader start outside the badge too. While the active camera's monitor plane
+  shows its title card, the camera's `CAM-*` tag keeps its bracket and drops
+  its label (`skipLabel`), so one name stands by the video, not two. The
+  active badge's disc is opaque, so it writes depth on the near plane and the
+  translucent monitor plane never draws across it. The title card stands
+  above whichever of the plane's label point and four corners projects
+  highest, so a steep or straight-down view, which foreshortens the plane
+  under its own label point, leaves the video quad uncovered; while a view
+  projects that card onto the badge it is anchored on the badge instead,
+  clear of the focus brackets (`cctvTitleAnchor` and `syncTitleAnchor`,
+  `src/layers/cctv/projection.js`; six projections a frame while a camera is
+  active). The slate glow dot of an unverified feed has the same core and
+  halo as the video and still dots. The styler only decorates the fields the glow
+  passes already chose, so thinning, clustering, hover and cards are unchanged,
+  and a steady pan writes and allocates nothing (field sets are cached per
+  record and compared before anything is built). Glow-mode feed colours
+  (`CCTV_VIDEO_HEX`, `CCTV_STILL_HEX`) are luminous cyan for live video and
+  coral-amber for stills; unverified feeds are a dimmer slate glow. The
+  classic marker mode keeps its own green and sky tones.
+- **ALPR** (`alpr.atlas: { accent, selectedAccent }`): metro-tier glow heads on
+  stems, flat street-tier plate-reader badges in the accent (a crisp white
+  license-plate glyph, distinct from CCTV's camera glyph), and the selected
+  camera's flat plate badge with focus brackets in `selectedAccent` at every
+  height, re-tiered as the view moves
+  and when it settles (one redraw per tier change). The badge is centred on
+  the ground point its direction wedge fans from, so it sits on the wedge's
+  apex. The close-in overlay's cohort follows a moving view too (at most
+  every 200 ms, `followView`), so a camera the view arrives at or orbits to
+  draws its badge and wedge at once, not when the camera stops. Under
+  photoreal tiles with the globe hidden, a camera whose floor cell is still
+  cold takes a provisional anchor (loaded terrain, else a resolved
+  neighbour's ground, else the ellipsoid) instead of waiting for a depth
+  sample; it takes the floor when that resolves, is depth-checked once the
+  camera is still, and its badge and wedge ease across in 220 ms. A stemmed marker is picked where it is drawn; only a flat
+  one keeps the larger pick proxy. The close-in canvas overlay paints the same
+  sprite (a stemmed glow head turned about its ground point), and colours the direction wedges with
+  the accent; it reuses its hit targets, paint entries, probe point,
+  projected points and wedge colour strings (two maps keyed by the colour
+  alone), so a repeated paint allocates nothing per marker. Zoomed out, city coverage draws the flat accent glow
+  dot. The city dots, legend and every other atlas look share one gate (an
+  atlas presentation with GPU icon extras): on WebGL 1 all keep the classic
+  artwork and copy. A
+  selected camera's callout anchors on its flat badge, at the ground point
+  the follow camera frames (the entity record's `visualPosition`), and its
+  straight tick stops 3 px past the focus brackets on whichever side the
+  card stands (the badge is upright, so the brackets reach the same in a
+  rolled view). The badge scale is read at the eye distance to the drawn
+  marker (`alprIconPosition`), so raised ground keeps the clearance right.
+  A still view re-measures nothing: the clearance is kept until
+  the projected anchor, or a fixed point up or east of it, moves (so a zoom
+  straight down onto a centred marker re-measures too), and a clearance
+  change publishes the readout once (an east point behind the eye only
+  misses the cache; the callout stays). A selected native marker on its
+  resolved floor keeps its readout position until it is placed again (floor
+  resolved, surface or coordinate change): still frames read no ground
+  height and build no position. With
+  `ambientDetection: false` no camera is detectable, so no direction pills or
+  counts show; the selected badge's brackets and card mark the selection.
+- **Infrastructure**: `stemStyle: 'gossamer'` on a datacenter or dam
+  presentation draws its stems as a finer hairline (1 px at 0.58 alpha,
+  against 1.25 px at 0.72). It stays a solid line on purpose: only solid lines
+  settle into the renderer's static batch, and a glow line would cost a
+  material and a draw command every frame. `atlasTiers: { metroStemPx }`
+  (badge mode) puts stems and markers on the Atlas tiers: no
+  stem and a luminous radial-glow orb (with bright white inner pip) above 25 km,
+  a stem growing to `metroStemPx` through the metro tier under the glow orb,
+  and the badge flat on its ground point below 2.5 km. A selected datacenter or
+  dam anchors its flat focus-bracket badge directly on the ground site and hides
+  its stem at every height.
+  The tier is read on every frame the view moves, ahead of the walk's own
+  450 ms interval, and a crossing walks at once.
+  A tier change redraws every stem and marker once; records built anew (a
+  re-enable, `replaceFeatures`) take the current tier at once, and the badge
+  stagger lifts badges only in the street tier, so no flushed stem shows above
+  25 km and metro stems stay one height.
+- **Installations** (`installations.atlas: true`, badge mode): the rimless
+  luminous radial-glow orb (with white inner pip) above 25 km (never the badge
+  there), the orb on a growing stem through the metro tier, and the tactical
+  badge flat on its ground point below 2.5 km and whenever the site is selected
+  (with warm-white focus brackets when selected). The tier is read before the first write, so a layer enabled
+  straight into the metro tier draws stems at once, and again on camera moves
+  (at most `MILITARY_POINT_CAP` writes per tier change). `badgeAccent` and
+  `badgeGlyphColor` draw every class in one accent family.
 
 ## Infrastructure marker visibility
 

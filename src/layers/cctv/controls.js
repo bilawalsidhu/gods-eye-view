@@ -344,9 +344,9 @@ export function createControls({
             id: '',
             type: 'CAM',
             tier: 'fixture',
+            skipLabel: false,
             cardSourceId: CCTV_OVERLAY_SOURCE_ID,
             cardEntryId: '',
-            skipLabel: false,
           };
           pool[slot] = entry;
         }
@@ -360,13 +360,20 @@ export function createControls({
         );
         entry.type = 'CAM';
         entry.tier = 'fixture';
+        // A flat Atlas badge is wider than the default fixture bracket: give
+        // the tag its footprint, so the bracket hugs the badge and the CAM
+        // label starts outside it (0: the default bracket).
+        const badgeHalf =
+          parts.rendering?.atlasBadgeHalfPx?.(camera.id === activeId) ?? 0;
+        entry.bracketHalfWidth = badgeHalf;
+        entry.bracketHalfHeight = badgeHalf;
+        // The active camera's monitor plane already carries its name on its
+        // title card: a second `CAM-*` banner would cut across the video.
+        entry.skipLabel =
+          camera.id === activeId &&
+          layerState._projectionOverlayOwnerId === String(camera.id);
         entry.cardSourceId = CCTV_OVERLAY_SOURCE_ID;
         entry.cardEntryId = camera.id;
-        // The monitor plane's header already names this camera: a `CAM-*`
-        // pill under it would say the same thing twice.
-        entry.skipLabel =
-          layerState._projectionOverlayOwnerId != null &&
-          layerState._projectionOverlayOwnerId === String(camera.id);
         result.push(entry);
       };
 

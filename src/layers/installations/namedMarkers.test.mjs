@@ -15,7 +15,10 @@ import {
 } from '../../testSupport/fakeCesiumScene.mjs';
 import { createLocalInfrastructureOverlayEntry } from '../../data/localGeojsonCore.js';
 
-function setup(t, { presentation = null } = {}) {
+function setup(t, { presentation = null, capabilities = null } = {}) {
+  /** The clock the Atlas stems ease by, and every frame the layer asked for. */
+  let nowMs = 5_000;
+  const renderRequests = [];
   let labels = [],
     options,
     publications = 0,
@@ -67,18 +70,40 @@ function setup(t, { presentation = null } = {}) {
   };
   const draw = fakeDrawPort();
   bindFakeCesiumCamera(state.viewer, {
+    ...(capabilities ? { capabilities: new Set(capabilities) } : {}),
     draw,
     query: fakeSceneQuery(state.viewer),
     frame: fakeSceneFrame(state.viewer),
   });
   const services = {
-    render: { governorRequestRender() {} },
+    render: {
+      governorRequestRender: (reason) => renderRequests.push(reason),
+    },
     picking: { registerPickOwner() {}, unregisterPickOwner() {} },
     context: { clearSelectedEntityContextForLayer() {} },
   };
   let loads = 0;
-  const parts = { rendering: { attach() {}, setShown() {}, detach() {}, installationSurfaceHeightM: () => 0, clearRendered() {} }, viewport: { scheduleLoad: () => loads++, clearUnavailableRetry() {} }, selection: { installInteraction() {} }, ingestion: { setInstallationStatus() {} } };
-  const ctx = { state, services, parts, source: {}, overlayHost, presentation };
+  const parts = {
+    rendering: {
+      attach() {},
+      setShown() {},
+      detach() {},
+      installationSurfaceHeightM: () => 0,
+      clearRendered() {},
+    },
+    viewport: { scheduleLoad: () => loads++, clearUnavailableRetry() {} },
+    selection: { installInteraction() {} },
+    ingestion: { setInstallationStatus() {} },
+  };
+  const ctx = {
+    state,
+    services,
+    parts,
+    source: {},
+    overlayHost,
+    presentation,
+    now: () => nowMs,
+  };
   parts.namedMarkers = createNamedMarkers(ctx);
   const lifecycle = createLifecycle(ctx).methods;
   lifecycle.init(state.viewer);
@@ -119,6 +144,14 @@ function setup(t, { presentation = null } = {}) {
     },
     publications: () => publications,
     loads: () => loads,
+    renderRequests,
+    /** Draw `count` frames 1/60 s apart on the stems' clock. */
+    frames(count = 1) {
+      for (let i = 0; i < count; i++) {
+        nowMs += 1000 / 60;
+        state.viewer.scene.preRender.raiseEvent();
+      }
+    },
   };
 }
 
@@ -452,7 +485,10 @@ test('badge presentation uses unified circular dark-glass badges and gates ambie
   h.markers.sync(records);
   const iconSet = [...h.draw.sets.values()].find((s) => s.kind === 'icons');
   assert.ok(iconSet, 'badge mode creates an icons draw set');
-  assert.ok(iconSet.spec.drawOrder < 0, 'installations stack below live contacts');
+  assert.ok(
+    iconSet.spec.drawOrder < 0,
+    'installations stack below live contacts',
+  );
   const airfieldItem = iconSet.items.get(namedPointId('osm:airfield:1'));
   assert.ok(airfieldItem.image?.svg?.includes('<circle'), 'macro dot svg');
   assert.ok(
@@ -634,4 +670,258 @@ test('a polygon selected ahead of a names pack that cannot be read gets its card
   );
   assert.equal(c.cards.indexOf(drawn[0]), c.cards.length - drawn.length);
   c.h.state.abort.abort();
+});
+
+test('atlas installations follow the shared tiers: dot, stemmed dot, flat badge', (t) => {
+  const h = setup(t, {
+    capabilities: ['iconTrueSize'],
+    presentation: {
+      markerStyle: 'badge',
+      badgeDiscFill: '#0a0e12',
+      badgeAccent: '#f2b84b',
+      badgeGlyphColor: '#ffe2a8',
+      atlas: true,
+    },
+  });
+  const records = [
+    {
+      ...h.records[0],
+      id: 'osm:airfield:1',
+      name: 'Nellis AFB',
+      class: 'airfield',
+      areaM2: 50_000_000,
+    },
+  ];
+  const item = () =>
+    [...h.draw.sets.values()]
+      .find((s) => s.kind === 'icons')
+      .items.get(namedPointId('osm:airfield:1'));
+  const isBadge = (it) => it.image.svg.includes('fill="#0a0e12"');
+  h.camera.pitch = -0.6;
+  // 32 km (above the 25 km metro tier): the rimless dot, no stem, and never
+  // the badge however near the site.
+  h.camera.positionCartographic = { height: 32_000 };
+  h.markers.sync(records);
+  assert.equal(item().rotationMode, undefined);
+  assert.equal(item().imageLod, undefined);
+  assert.ok(!isBadge(item()));
+  assert.ok(item().image.svg.includes('#f2b84b'));
+  // 10 km (metro tier): the dot on a stem along the local vertical, once
+  // the stem has grown.
+  h.camera.positionCartographic = { height: 10_000 };
+  h.camera.moveEnd.raiseEvent();
+  h.frames(60);
+  const metro = item();
+  assert.equal(metro.rotationMode, 'axis');
+  assert.equal(metro.anchor, 'center');
+  assert.ok(!isBadge(metro));
+  assert.ok(metro.image.svg.includes('<linearGradient'), 'a stem');
+  assert.ok(
+    metro.image.svg.includes('<radialGradient') &&
+      metro.image.svg.includes('fill="#ffffff"'),
+    'luminous radial-glow orb with bright inner pip',
+  );
+  assert.ok(metro.size[1] > metro.size[0] * 3);
+  // Selected in the metro tier: the flat badge with focus brackets, never turned.
+  h.state.selectedId = 'osm:airfield:1';
+  h.markers.sync(records);
+  assert.ok(isBadge(item()));
+  assert.ok(item().image.svg.includes('stroke="#fff1c2"'), 'focus brackets');
+  assert.equal(item().rotationMode, undefined);
+  assert.equal(item().size[0], item().size[1]);
+  h.state.selectedId = null;
+  h.markers.sync(records);
+  assert.equal(item().rotationMode, 'axis');
+  // 1.5 km (street tier): the tactical badge flat on its ground point, once
+  // the stem has sunk.
+  h.camera.positionCartographic = { height: 1_500 };
+  h.camera.moveEnd.raiseEvent();
+  h.frames(60);
+  const street = item();
+  assert.ok(isBadge(street));
+  assert.ok(street.image.svg.includes('stroke="#f2b84b"'));
+  assert.equal(street.rotationMode, undefined, 'a glyph is never turned');
+  assert.equal(street.alignedAxis, undefined);
+  assert.equal(street.anchor, 'center');
+  assert.equal(street.size[0], street.size[1], 'no stem');
+  assert.ok(!street.image.svg.includes('<linearGradient'), 'no stem');
+  // Back above the tier: the dot, its turn cleared.
+  h.camera.positionCartographic = { height: 32_000 };
+  h.camera.moveEnd.raiseEvent();
+  h.frames(60);
+  assert.equal(item().rotationMode, undefined);
+  assert.ok(!isBadge(item()));
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+/** One airfield drawn by an atlas installations layer at `heightM`. */
+function atlasAirfield(t, heightM) {
+  const h = setup(t, {
+    capabilities: ['iconTrueSize'],
+    presentation: { markerStyle: 'badge', atlas: true },
+  });
+  h.camera.positionCartographic = { height: heightM };
+  h.camera.pitch = -0.6;
+  const records = [{ ...h.records[0], class: 'airfield' }];
+  const set = () => [...h.draw.sets.values()].find((s) => s.kind === 'icons');
+  const item = () => set().items.values().next().value;
+  /** The drawn stem in CSS px: the sprite stands as tall above as below. */
+  const stemPx = () => (item().size[1] - item().size[0]) / 2;
+  return { h, records, set, item, stemPx };
+}
+
+test('atlas installations enabled straight into the metro tier grow their stems out of the ground', (t) => {
+  const { h, records, set, item, stemPx } = atlasAirfield(t, 10_000);
+  // No camera move after the first sync: the pin starts at the ground.
+  h.markers.sync(records);
+  const first = stemPx();
+  const lengths = [first];
+  for (let i = 0; i < 40; i++) {
+    h.frames(1);
+    lengths.push(stemPx());
+  }
+  const full = lengths.at(-1);
+  assert.ok(full > 40, `a full stem: ${full} px`);
+  assert.ok(first < full * 0.3, `starts near the ground: ${first} px`);
+  for (let i = 1; i < lengths.length; i++) {
+    assert.ok(lengths[i] >= lengths[i - 1], `frame ${i} never shrinks`);
+    assert.ok(
+      lengths[i] - lengths[i - 1] <= full * 0.25,
+      `frame ${i} never jumps: ${lengths[i - 1]} -> ${lengths[i]} px`,
+    );
+  }
+  assert.ok(lengths[15] >= full * 0.9, `eased in 250 ms: ${lengths[15]} px`);
+  assert.equal(item().rotationMode, 'axis');
+  // The ground point never moves: centred on it at every length.
+  assert.equal(item().anchor, 'center');
+  assert.ok(
+    h.renderRequests.includes('installation-stems'),
+    'it asked for frames while it grew',
+  );
+  // Settled: a still view asks for no frame and writes nothing.
+  h.frames(30);
+  h.renderRequests.length = 0;
+  const writes = set().writes;
+  h.frames(30);
+  assert.deepEqual(h.renderRequests, []);
+  assert.equal(set().writes, writes);
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('atlas installation stems sink into the ground before the street badge, with no cliff either way', (t) => {
+  const { h, records, item, stemPx } = atlasAirfield(t, 8_000);
+  h.markers.sync(records);
+  h.frames(60);
+  const full = stemPx();
+  const isBadge = () => item().image.svg.includes('fill="#0a0e12"');
+  const heights = [];
+  for (let height = 8_000; height >= 1_200; height -= 25) heights.push(height);
+  for (let height = 1_200; height <= 8_000; height += 25) heights.push(height);
+  let previous = full;
+  let wasBadge = false;
+  let sawBadge = false;
+  for (const height of heights) {
+    h.camera.positionCartographic = { height };
+    h.frames(1);
+    const px = stemPx();
+    const badge = isBadge();
+    assert.ok(
+      Math.abs(px - previous) <= full * 0.1,
+      `no jump at ${height} m: ${previous} -> ${px} px`,
+    );
+    if (badge !== wasBadge)
+      assert.equal(
+        previous,
+        0,
+        `the badge changes on a flat stem (${height} m)`,
+      );
+    if (badge) {
+      assert.equal(px, 0, 'a street badge has no stem');
+      sawBadge = true;
+    }
+    wasBadge = badge;
+    previous = px;
+  }
+  assert.equal(sawBadge, true, 'the sweep reached the street tier');
+  h.frames(60);
+  assert.equal(stemPx(), full, 'and the stem stands full again');
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('an atlas installation switched off and on again grows its stem from the ground', (t) => {
+  const { h, records, stemPx } = atlasAirfield(t, 10_000);
+  h.markers.sync(records);
+  h.frames(60);
+  const full = stemPx();
+  h.markers.hide();
+  h.markers.enable();
+  h.markers.sync(records);
+  assert.ok(stemPx() < full * 0.3, `restarts near the ground: ${stemPx()} px`);
+  h.frames(60);
+  assert.equal(stemPx(), full);
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('atlas badges keep the classic LOD without GPU icon extras (WebGL 1)', (t) => {
+  const h = setup(t, {
+    presentation: { markerStyle: 'badge', atlas: true },
+  });
+  h.camera.positionCartographic = { height: 10_000 };
+  h.camera.pitch = -0.6;
+  h.markers.sync([{ ...h.records[0], class: 'airfield' }]);
+  h.camera.moveEnd.raiseEvent();
+  const set = [...h.draw.sets.values()].find((s) => s.kind === 'icons');
+  for (const item of set.items.values())
+    assert.equal(item.rotationMode, undefined);
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('atlas installations that arrive in a waiting view grow from the ground, and a restyle of the same sites does not', (t) => {
+  const { h, records, stemPx } = atlasAirfield(t, 10_000);
+  // The layer is on and the view still for a second before its answer.
+  h.markers.sync([]);
+  h.frames(60);
+  h.markers.sync(records);
+  const arrived = stemPx();
+  h.frames(60);
+  const full = stemPx();
+  assert.ok(full > 40);
+  assert.ok(arrived < full * 0.3, `arrives near the ground: ${arrived} px`);
+  // The same sites drawn again (a selection, a refresh) keep their stems.
+  h.markers.sync(records);
+  assert.equal(stemPx(), full);
+  // Other sites where these were (a flight's arrival at another base).
+  h.markers.sync([
+    { ...records[0], id: 'osm:military:w99', name: 'Elsewhere' },
+  ]);
+  assert.ok(stemPx() < full * 0.3, `the new base grows too: ${stemPx()} px`);
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('atlas installation labels sit above the oblique orb and reset to ground badge offsets on selection', (t) => {
+  const { h, records, item, stemPx } = atlasAirfield(t, 10_000);
+  h.setX(600);
+  h.markers.sync(records);
+  h.frames(60);
+  const full = stemPx();
+  assert.ok(full >= 46, `expected full stem (~48 px): ${full}`);
+  const label = h.labels.find((entry) => entry.id === records[0].id);
+  assert.ok(label, 'label published');
+  // Unselected oblique stem pushes label gapPx cleanly past the orb above the stem.
+  assert.ok(
+    label.gapPx >= 15 + full - 2,
+    `unselected label gapPx (${label.gapPx}) should clear full stem (${full})`,
+  );
+  assert.ok(label.leaderOffsetPx >= full - 2);
+  // Selecting drops the site to a ground-anchored focus badge and resets label offsets.
+  h.state.selectedId = records[0].id;
+  h.markers.sync(records);
+  assert.equal(label.gapPx, 15);
+  assert.equal(label.leaderOffsetPx, 0);
+  assert.equal(item().show, true);
+  // Even an unnamed record stays visible when selected so its focus badge renders.
+  const unnamed = { ...records[0], namedArea: false };
+  h.markers.sync([unnamed]);
+  assert.equal(item().show, true);
+  h.lifecycle.destroy(h.state.viewer);
 });

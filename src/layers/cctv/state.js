@@ -212,6 +212,10 @@ export function createState({ services }) {
   // zero-steady-state-work invariant holds.
 
   layerState._horizonCullListener = null;
+  // The Off of the camera's `changed` listener that re-tiers Atlas markers
+  // as the view crosses a tier (event-driven too: it runs only on a move).
+  layerState._atlasTierListener = null;
+  layerState._atlasFrameListener = null;
 
   // Ambient card tier state. The card set is rebuilt only on
   // moveEnd/enable/activation (refreshAmbientCards); frame slots are STABLE

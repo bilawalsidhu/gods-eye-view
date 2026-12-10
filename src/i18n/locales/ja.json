@@ -1366,6 +1366,7 @@
   "Custom": "カスタム",
   "Cyan": "シアン",
   "Cyan cameras turn coral when selected. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "シアンのカメラは選択するとコーラルに変わります。扇形はマップされた向きを示すもので、実測のカバー範囲ではありません。周辺のカメラが画面外にある場合があります。",
+  "Cameras glow on fine stems and become badges close in; a selected camera gains focus brackets. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "カメラは細い軸の上で光り、近づくとバッジになります。選択したカメラにはフォーカスブラケットが付きます。くさびは地図上の向きを示すもので、測定した範囲ではありません。近くのカメラが画面外にある場合があります。",
   "Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.": "9秒ごとにブリーフィングページを自動で切り替えます（シグナル → ニュース → ローカル）。パネルにカーソルを合わせるかフォーカスしている間は一時停止します。ライブシグナルのデータは、どちらの場合も継続的に更新されます。",
   "CYCLE OFF": "自動切替 オフ",
   "CYCLE ON": "自動切替 オン",
