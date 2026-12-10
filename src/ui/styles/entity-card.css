@@ -5768,9 +5768,10 @@ button.airport-link:focus-visible {
   display: none;
 }
 
+/* The body the readout is teleported into joins the column too: the readout's
+   blocks then order around the fold's button (Details opens under it). */
 .view-context__imagery .context-list__body {
-  overflow: visible;
-  max-height: none;
+  display: contents;
 }
 
 /* The readout's blocks join the run's column, so the fold's button can sit

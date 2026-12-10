@@ -43,3 +43,8 @@ test('the list view stacks the days in one column', () => {
   );
   assert.match(rule, /grid-template-columns: minmax\(0, 1fr\)/);
 });
+
+test("the readout's body joins the run's column, so Details opens under its button", () => {
+  assert.match(block('.view-context__imagery .context-list__body'), /display: contents/);
+  assert.match(block('.view-context__imagery-host'), /display: contents/);
+});
