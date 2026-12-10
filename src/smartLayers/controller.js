@@ -698,7 +698,13 @@ export function createSmartLayersController({
       const mod = manager.layers.get(id)?.module ?? null;
       if (typeof mod?.setAutoManaged === 'function') {
         try {
-          mod.setAutoManaged(next);
+          if (next) {
+            mod.setAutoManaged(true);
+          } else if (!clearAll && sessionLockedOn.has(id)) {
+            mod.setAutoManaged(false, { promote: true });
+          } else {
+            mod.setAutoManaged(false);
+          }
         } catch {
           // Isolate module hooks so Smart Layers never stalls.
         }
