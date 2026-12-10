@@ -746,3 +746,453 @@ test('disable() hides previous view icons so re-enabling at continental height n
   }
   layer.destroy(viewer);
 });
+
+test('altitude-gated CCTV frame prefetch: orbital/continental skips bulk loading, descent resumes, climb cancels & resets counters, explicit selection/hover still loads', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  const createdImages = [];
+  const removedImageSrcs = [];
+  class FakeImage {
+    constructor() {
+      this._src = '';
+      this.onload = null;
+      this.onerror = null;
+      createdImages.push(this);
+    }
+    set src(value) {
+      this._src = value;
+    }
+    get src() {
+      return this._src;
+    }
+    removeAttribute(name) {
+      if (name === 'src') {
+        removedImageSrcs.push(this._src);
+        this._src = '';
+      }
+    }
+  }
+  globalThis.Image = FakeImage;
+  const rafCallbacks = new Map();
+  let nextRafId = 1;
+  globalThis.requestAnimationFrame = (cb) => {
+    const id = nextRafId++;
+    rafCallbacks.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    rafCallbacks.delete(id);
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillStyle: '',
+        strokeStyle: '',
+        font: '',
+        strokeRect: () => {},
+        fillRect: () => {},
+        clearRect: () => {},
+        drawImage: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }),
+    }),
+  };
+  const fetchedUrls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    fetchedUrls.push(String(url));
+    return new Response(new Uint8Array([1, 2, 3]), {
+      headers: { 'content-type': 'image/jpeg' },
+    });
+  });
+  t.mock.method(URL, 'createObjectURL', () => 'blob:test-frame');
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+  t.after(() => {
+    unsubscribe?.();
+    layer?.destroy(viewer);
+    globalThis.document = prevDocument;
+    globalThis.Image = prevImage;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  });
+
+  const { createCctvLayer } = await import('./index.js');
+  const { createCards } = await import('./cards.js');
+  const { createModel } = await import('./model.js');
+  const { fakeDrawPort } = await import('../../testSupport/fakeDrawPort.mjs');
+  const { fromDegrees } = await import('../../geo/ellipsoid.js');
+
+  let layer;
+  let unsubscribe;
+  const fake = fakeDrawPort();
+  let eyeHeightM = 3_000_000;
+  let eyeLon = -98;
+  let eyeLat = 39;
+  const listeners = new Map();
+  const emitCamera = (event) => {
+    for (const cb of listeners.get(event) || []) cb();
+  };
+  const pose = () => {
+    const position = fromDegrees(eyeLon, eyeLat, eyeHeightM);
+    const len = Math.hypot(position.x, position.y, position.z) || 1;
+    const direction = {
+      x: -position.x / len,
+      y: -position.y / len,
+      z: -position.z / len,
+    };
+    const lonRad = (eyeLon * Math.PI) / 180;
+    const right = { x: -Math.sin(lonRad), y: Math.cos(lonRad), z: 0 };
+    const up = {
+      x: right.y * direction.z - right.z * direction.y,
+      y: right.z * direction.x - right.x * direction.z,
+      z: right.x * direction.y - right.y * direction.x,
+    };
+    return {
+      lat: eyeLat,
+      lon: eyeLon,
+      position,
+      direction,
+      up,
+      right,
+      height: eyeHeightM,
+      pitch: (-45 * Math.PI) / 180,
+      fovy: Math.PI / 3,
+      aspectRatio: 16 / 9,
+    };
+  };
+  const viewer = {
+    isDestroyed: () => false,
+    canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
+  };
+  bindRenderer(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    draw: fake,
+    camera: {
+      pose,
+      visiblePoints: () => true,
+      on(event, cb) {
+        let set = listeners.get(event);
+        if (!set) {
+          set = new Set();
+          listeners.set(event, set);
+        }
+        set.add(cb);
+        return () => set.delete(cb);
+      },
+      flyToBounds: () => {},
+    },
+    query: {
+      project: (pos) => {
+        const idx = cameras.findIndex(
+          (cam) =>
+            Math.abs(cam.lat - eyeLat) < 1 &&
+            Math.abs(fromDegrees(cam.lon, cam.lat, 24).x - pos.x) < 100_000,
+        );
+        const col = Math.max(0, idx) % 6;
+        const row = Math.floor(Math.max(0, idx) / 6);
+        return { x: 120 + col * 180, y: 180 + row * 150 };
+      },
+      pick: () => null,
+    },
+    globe: {
+      isGlobeVisible: () => true,
+      isSettled: () => true,
+      surfaceVersion: () => 1,
+      on: () => () => {},
+    },
+    frame: { requestRender: () => {}, on: () => () => {} },
+    input: { on: () => () => {}, setCameraInputEnabled: () => {} },
+  });
+
+  const cameras = Array.from({ length: 18 }, (_, i) => ({
+    id: `na-cam-${i}`,
+    name: `Camera ${i}`,
+    city: 'Test City',
+    lat: 32.72 + Math.floor(i / 6) * 0.002,
+    lon: -117.16 - (i % 6) * 0.002,
+    feedType: 'image',
+    feedKind: 'still',
+    groundHeights: { mount: 0 },
+  }));
+
+  layer = createCctvLayer({
+    presentation: {
+      markerMode: 'glow',
+      atlas: { stems: true, streetBadges: true, accent: '#5cc8ff' },
+    },
+    source: {
+      getCatalog: async () => ({ sources: cameras }),
+      getHealth: async () => ({}),
+      getFrameUrl: (cam) => `/api/cctv/frame?id=${cam.id}`,
+      getMediaUrl: () => '',
+    },
+    services: {
+      overlays: {
+        clearOverlaySource: () => {},
+        hitTestWorldOverlay: () => null,
+        setOverlayEntries: () => {},
+        setOverlaySourceVisible: () => {},
+      },
+      render: {
+        holdContinuousRender: () => {},
+        releaseContinuousRender: () => {},
+        governorRequestRender: () => {},
+      },
+      activation: {
+        CCTV_ACTIVATION_RESULT: {
+          ACTIVATED: 'activated',
+          UNCHANGED: 'unchanged',
+          NOT_FOUND: 'not-found',
+        },
+        activateCctvCameraFromWorldClick: () => {},
+      },
+      picking: {
+        resolvePickId: () => null,
+        findPickOwner: () => null,
+        registerPickOwner: () => {},
+        unregisterPickOwner: () => {},
+        registerClickClaim: () => {},
+        unregisterClickClaim: () => {},
+        clickCard: () => null,
+        isOwnedByOtherLayer: () => false,
+        isUnderOtherCard: () => false,
+      },
+      focus: {
+        focusNowMs: () => 0,
+        getFocusTarget: () => null,
+        focusPassIsNeeded: () => false,
+        advanceSpriteFocus: () => ({
+          factor: 1,
+          active: false,
+          transitioning: false,
+        }),
+        focusAlphaNeedsWrite: () => false,
+        onFocusTargetAppear: () => () => {},
+      },
+      terrain: {
+        resolveEllipsoidalGround: () => 0,
+        geoidUndulationAt: () => 0,
+      },
+      mesh: {
+        sampleMeshFloor: () => null,
+        sampleMeshFloorCells: async () => new Map(),
+        cachedMeshFloor: () => null,
+        resetMeshFloorCache: () => {},
+      },
+      ground: {
+        resolveGroundPriors: async () => null,
+        resolveGroundFloorCells: async () => new Map(),
+        cachedGroundFloor: () => null,
+        floorAltitudeM: () => 0,
+        warmGroundFloor: async () => {},
+      },
+      credits: {
+        addDataCredit: () => {},
+        removeDataCredit: () => {},
+        syncLayerCredits: () => {},
+      },
+      locations: { CITY_POIS: {} },
+      context: {
+        selectEntityContext: () => {},
+        clearSelectedEntityContextForLayer: () => {},
+      },
+      sprites: { spriteDrawOrder: () => 0 },
+    },
+  });
+
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'setInterval', 'Date'],
+    now: 1_000_000,
+  });
+  const observedStates = [];
+  await layer.init(viewer);
+  unsubscribe = layer.subscribe((ui) => observedStates.push(ui));
+
+  // 1. Enable at 3,000 km continental altitude: zero bulk loading, zero frame prefetches.
+  layer.enable(viewer);
+  t.mock.timers.tick(600);
+  assert.deepEqual(layer.getUIState().loading, {
+    active: false,
+    loaded: 0,
+    total: 0,
+  });
+  assert.equal(layer.getStats().loading, false);
+  assert.equal(layer.getStats().loadingTotal, 0);
+  assert.equal(layer.getUIState().ambientCards.count, 0);
+  assert.equal(layer.getUIState().ambientCards.frameFetches, 0);
+  assert.equal(fetchedUrls.length, 0);
+  assert.equal(
+    createdImages.filter((img) => img.src).length,
+    0,
+    '3,000 km view launches zero thumbnail Image fetches',
+  );
+
+  // Also stays silent at 500 km regional altitude on pan/settle.
+  eyeHeightM = 500_000;
+  eyeLon = -117.16;
+  eyeLat = 32.72;
+  emitCamera('moveEnd');
+  t.mock.timers.tick(600);
+  assert.deepEqual(layer.getUIState().loading, {
+    active: false,
+    loaded: 0,
+    total: 0,
+  });
+  assert.equal(layer.getUIState().ambientCards.frameFetches, 0);
+  assert.equal(fetchedUrls.length, 0);
+
+  // 2. Descend below the metro/street threshold (1.5 km) without toggling CCTV off/on:
+  //    ambient card selection, card frame prefetching, and projection fetching resume cleanly.
+  eyeHeightM = 1_500;
+  emitCamera('moveEnd');
+  assert.ok(
+    layer.getUIState().ambientCards.count > 0,
+    'street descent populates ambient cards without toggling the layer',
+  );
+  // Advance pacer ticks so burst ambient card fetches launch.
+  t.mock.timers.tick(1_200);
+  assert.ok(
+    layer.getUIState().ambientCards.frameFetches > 0,
+    'ambient card frame prefetching resumes smoothly below the ceiling',
+  );
+  // Run one projection rAF tick to confirm provisional projection resumes too.
+  for (const [id, cb] of [...rafCallbacks]) {
+    rafCallbacks.delete(id);
+    cb();
+  }
+  assert.ok(
+    fetchedUrls.length > 0,
+    'projection frame prefetch resumes below the ceiling',
+  );
+
+  // 3. Re-enable at 1.5 km so the initial geometry drain (`LOADING FRAMES X/Y`) is mid-flight
+  //    alongside in-flight ambient Image fetches, then climb back above 500 km.
+  layer.disable(viewer);
+  layer.enable(viewer);
+  // Start the first geometry batch without letting the full queue drain.
+  t.mock.timers.tick(10);
+  const midLoad = layer.getUIState().loading;
+  assert.equal(midLoad.active, true, 'street enable enters active loading');
+  assert.ok(midLoad.total > 0, 'street enable reports non-zero loading total');
+  // Launch an in-flight ambient thumbnail fetch that has not yet settled.
+  t.mock.timers.tick(260);
+  assert.ok(
+    layer.getUIState().ambientCards.fetchesInFlight > 0,
+    'at least one ambient frame fetch is in flight before climbing',
+  );
+
+  // Climb back above the regional/metro ceiling to 500 km.
+  observedStates.length = 0;
+  const fetchesBeforeClimb = layer.getUIState().ambientCards.frameFetches;
+  const removedBeforeClimb = removedImageSrcs.length;
+  eyeHeightM = 500_000;
+  emitCamera('moveEnd');
+  assert.deepEqual(
+    layer.getUIState().loading,
+    { active: false, loaded: 0, total: 0 },
+    'climbing above the ceiling clears LOADING FRAMES counters immediately',
+  );
+  assert.ok(
+    observedStates.some(
+      (s) =>
+        s.loading.active === false &&
+        s.loading.loaded === 0 &&
+        s.loading.total === 0,
+    ),
+    'subscribers receive the cleared loading state so the HUD chip hides cleanly',
+  );
+  assert.equal(
+    layer.getUIState().ambientCards.fetchesInFlight,
+    0,
+    'in-flight background ambient fetches are cancelled on climb',
+  );
+  assert.ok(
+    removedImageSrcs.length > removedBeforeClimb,
+    'cancelled ambient Image elements detach their src',
+  );
+  // Further ticks above the ceiling launch zero additional background fetches.
+  t.mock.timers.tick(2_000);
+  assert.equal(
+    layer.getUIState().ambientCards.frameFetches,
+    fetchesBeforeClimb,
+    'no new background card fetches launch above the ceiling',
+  );
+
+  // 4. Explicit user-selected camera still loads its frame even when zoomed out to 3,000 km.
+  eyeHeightM = 3_000_000;
+  const projectionFetchesBeforeSelect = fetchedUrls.length;
+  layer.setCardPresentationOptions({ activeCameraCardEnabled: true });
+  layer.selectCamera('na-cam-3');
+  assert.ok(
+    fetchedUrls.length > projectionFetchesBeforeSelect,
+    'explicitly selected camera fetches its projection frame at 3,000 km',
+  );
+  const cardFetchesBeforeTick = layer.getUIState().ambientCards.frameFetches;
+  t.mock.timers.tick(1_500);
+  assert.ok(
+    layer.getUIState().ambientCards.frameFetches > cardFetchesBeforeTick,
+    'explicitly selected active camera card still fetches its frame at 3,000 km',
+  );
+  // And an actively hovered camera (userGesture: true) still fetches even above the ceiling.
+  const hoverState = {
+    _viewer: viewer,
+    _enabled: true,
+    _activeCameraId: null,
+    _openingCameraProvisional: true,
+    _activeCameraCardEnabled: false,
+    _hoverCardId: 'na-cam-5',
+    _cardIds: new Set(),
+    _cardGraceState: new Map(),
+    _cardFrameSlots: new Map(),
+    _cardFetchTimer: 0,
+    _cardFetchInFlightCount: 0,
+    _cardFetchImages: new Set(),
+    _cardFetchPendingIds: new Set(),
+    _cardFetchCount: 0,
+    _cardLastFetchAt: 0,
+    _cardMinFetchSpacingMs: null,
+    _cardFetchMode: 'steady',
+    _cctvOverlayHost: { setEntries: () => {} },
+    _recordById: new Map(),
+    _records: [],
+  };
+  const hoverParts = {
+    frames: { frameUrlFor: (cam) => `/api/cctv/frame?id=${cam.id}` },
+  };
+  hoverParts.model = createModel({
+    state: hoverState,
+    services: { focus: { focusPassIsNeeded: () => false, getFocusTarget: () => null } },
+    parts: hoverParts,
+    source: {},
+  });
+  const hoverCards = createCards({
+    state: hoverState,
+    services: {},
+    parts: hoverParts,
+    source: {},
+  });
+  const hoverRecord = { camera: cameras[5] };
+  const hoverSlot = hoverCards.ensureCardFrameSlot('na-cam-5');
+  // Background fetch at 3,000 km is blocked:
+  hoverCards.fetchCardFrame(hoverRecord, hoverSlot, 60_000, {
+    userGesture: false,
+  });
+  assert.equal(hoverState._cardFetchCount, 0);
+  // Explicit hover gesture fetch at 3,000 km is allowed:
+  hoverCards.fetchCardFrame(hoverRecord, hoverSlot, 60_000, {
+    userGesture: true,
+  });
+  assert.equal(hoverState._cardFetchCount, 1);
+});
