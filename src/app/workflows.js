@@ -28,7 +28,8 @@ import { useRunsStore } from '../ui/stores/runs.js';
 
 /**
  * Draw a run's overlay on the annotation board: a marker as a pin, an
- * outline as an area, a track (a satellite's path) as a line. The marks
+ * outline as an area, a track (a satellite's path) as a line, with its
+ * `band` (the ground its sensor covers beside it) as amber areas. The marks
  * belong to the workflow, not to the person: they are placed as given (no
  * lookup, no merging with a mark already there), stay out of Draw, the
  * board's mark limit, clear and undo, and never move the camera. Each run
@@ -68,9 +69,23 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
               }
             : null;
     if (!spec || !annotations?.annotate) return null;
+    const bands =
+      artifact.kind === 'track' && Array.isArray(artifact.band)
+        ? artifact.band
+            .filter((ring) => Array.isArray(ring) && ring.length >= 4)
+            .map((ring) => ({
+              type: 'area',
+              manual: true,
+              ring: ring.map((p) => [p.lon, p.lat]),
+              label: '',
+              // No size on it: the band's area says nothing.
+              measure: false,
+              color: 'amber',
+            }))
+        : [];
     const controller = new AbortController();
     const ids = Promise.resolve(
-      annotations.annotate([spec], {
+      annotations.annotate([...bands, spec], {
         persist: true,
         flyTo: false,
         owner: 'workflow',
