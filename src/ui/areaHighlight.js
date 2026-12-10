@@ -54,8 +54,9 @@ export function createAreaHighlight(viewer) {
     const port = drawOf(viewer);
     if (!port) return null;
     sets = {
-      shapes: port.shapes({ id: IDS.shapes, show: true }),
-      lines: port.lines({ id: IDS.lines, show: true }),
+      // Not pickable: a click opens the feature underneath (featureAtHit).
+      shapes: port.shapes({ id: IDS.shapes, show: true, pickable: false }),
+      lines: port.lines({ id: IDS.lines, show: true, pickable: false }),
     };
     return sets;
   }

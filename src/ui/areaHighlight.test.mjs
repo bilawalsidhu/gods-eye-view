@@ -57,3 +57,12 @@ test('the open feature is highlighted once', (t) => {
   assert.equal(draw.set('areas:selected:lines'), undefined);
   assert.equal(draw.set('areas:selected:shapes'), undefined);
 });
+
+test('a click goes through the highlight to the feature under it', (t) => {
+  const viewer = {};
+  const { draw, unbind } = bindFakeDraw(viewer);
+  t.after(unbind);
+  createAreaHighlight(viewer).show(SQUARE);
+  assert.equal(draw.set('areas:selected:shapes').spec.pickable, false);
+  assert.equal(draw.set('areas:selected:lines').spec.pickable, false);
+});
