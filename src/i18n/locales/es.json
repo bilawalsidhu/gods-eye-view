@@ -1542,6 +1542,7 @@
   "Custom": "Personalizado",
   "Cyan": "Cian",
   "Cyan cameras turn coral when selected. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "Las cámaras cian se vuelven coral al seleccionarlas. Las cuñas ilustran la dirección mapeada, no la cobertura medida. Las cámaras cercanas pueden estar fuera de la pantalla.",
+  "Cameras glow on fine stems and become badges close in; a selected camera gains focus brackets. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "Las cámaras brillan sobre tallos finos y se convierten en insignias de cerca; una cámara seleccionada gana corchetes de enfoque. Las cuñas ilustran la dirección cartografiada, no la cobertura medida. Las cámaras cercanas pueden estar fuera de la pantalla.",
   "Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.": "Cambia las páginas de información automáticamente cada 9 segundos (Señales → Noticias → Local). Se pausa mientras pasas el cursor por el panel o lo enfocas. Los datos de señales en vivo se actualizan continuamente de todos modos.",
   "CYCLE OFF": "CICLO: NO",
   "CYCLE ON": "CICLO: SÍ",

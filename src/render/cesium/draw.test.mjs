@@ -4107,8 +4107,12 @@ test('an icon stands off its position by its pixel offset, and back when it has 
   set.dispose();
 });
 
-test('an icon turned about an axis stands along it, restyled in place when the axis changes', () => {
-  const { scene, draw } = drawOver();
+test('on WebGL 1 a billboard turned about an axis stands along it, restyled in place', () => {
+  // With GPU icon extras an axis-turned icon draws on the GPU icon set
+  // (gpuIcons.test.mjs); on WebGL 1 it stays a billboard turned by Cesium.
+  const webgl1 = fakeScene();
+  webgl1.context = { ...webgl1.context, webgl2: false };
+  const { scene, draw } = drawOver(webgl1);
   const set = draw.icons({ id: 'axis-pins' });
   const icon = (alignedAxis) => ({
     id: 'a',

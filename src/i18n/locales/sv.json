@@ -1454,6 +1454,7 @@
   "Custom": "Anpassad",
   "Cyan": "Cyan",
   "Cyan cameras turn coral when selected. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "Cyanfärgade kameror blir korallröda när de väljs. Kilarna visar kartlagd riktning, inte uppmätt täckning. Närliggande kameror kan ligga utanför skärmen.",
+  "Cameras glow on fine stems and become badges close in; a selected camera gains focus brackets. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "Kameror lyser på tunna stjälkar och blir märken på nära håll; en vald kamera får fokushakparenteser. Kilarna visar den kartlagda riktningen, inte uppmätt täckning. Närliggande kameror kan ligga utanför skärmen.",
   "Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.": "Växla genomgångens sidor automatiskt var 9:e sekund (Signaler → Nyheter → Lokalt). Pausar när pekaren är över panelen eller när den har fokus. Livesignaldata uppdateras löpande i båda fallen.",
   "CYCLE OFF": "VÄXLING AV",
   "CYCLE ON": "VÄXLING PÅ",

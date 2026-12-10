@@ -1542,6 +1542,7 @@
   "Custom": "מותאם",
   "Cyan": "טורקיז",
   "Cyan cameras turn coral when selected. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "מצלמות בטורקיז הופכות לאלמוג כשהן נבחרות. המקטעים ממחישים כיוון ממופה, לא כיסוי נמדד. מצלמות סמוכות עשויות להימצא מחוץ למסך.",
+  "Cameras glow on fine stems and become badges close in; a selected camera gains focus brackets. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "מצלמות זוהרות על גבעולים דקים והופכות לתגים מקרוב; מצלמה שנבחרה מקבלת סוגרי מיקוד. הטריזים ממחישים את הכיוון הממופה, לא כיסוי שנמדד. ייתכן שמצלמות קרובות נמצאות מחוץ למסך.",
   "Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.": "מעבר אוטומטי בין עמודי התדריך כל 9 שניות (אותות → חדשות → מקומי). מושהה בזמן ריחוף או מיקוד הפאנל. נתוני האותות החיים מתרעננים כל הזמן בכל מקרה.",
   "CYCLE OFF": "מחזור כבוי",
   "CYCLE ON": "מחזור פעיל",

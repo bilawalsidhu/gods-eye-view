@@ -1223,6 +1223,8 @@ export function createCesiumDraw({
       dispose() {
         record.stopWarmAtlas?.();
         record.stopWarmAtlas = null;
+        record.gpu?.dispose?.();
+        record.gpu = null;
         if (record.host && !record.host.isDestroyed?.() && live())
           scene.primitives.remove(record.host);
         record.host = null;
@@ -1389,6 +1391,7 @@ export function createCesiumDraw({
   function promoteToGpu(record) {
     record.stopWarmAtlas?.();
     record.stopWarmAtlas = null;
+    record.gpu?.dispose?.();
     record.gpu = gpu.attach(record);
     record.gpu.host.alpha = setAlphaOf(record);
     record.billboards = null;
@@ -1403,15 +1406,52 @@ export function createCesiumDraw({
     if ((record.spec.drawOrder ?? 0) < 0) orderHosts(true);
   }
 
+  /**
+   * Whether `list` takes an icon set onto the GPU, the set then holding
+   * `held`: an item that needs the GPU (motion, true size, LOD images, pick
+   * proxies, views) always does; an item that only prefers it (an
+   * axis-turned icon) does when every held item can draw there and the GPU
+   * set would take them all (`gpu.check`, the shared atlas's room included),
+   * so a mixed set (a KML file with a hot-spot pin among headed ones) or one
+   * whose distinct images would overflow the atlas stays billboards whole
+   * rather than failing. A needed promotion still refuses what it cannot
+   * draw, as before.
+   */
+  function promotes(record, list, held) {
+    if (list.some((item) => gpu.needs(item, item.image))) return true;
+    if (
+      !list.some((item) => gpu.prefers(item)) ||
+      !held.every((item) => gpu.drawable(item))
+    )
+      return false;
+    try {
+      gpu.check(held, record.spec, record);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function onGpu(record, list, replacing = false, force = false) {
     if (record.kind !== 'icons') return false;
     if (
       !record.gpu &&
       !force &&
       !record.spec.recede &&
-      !list.some((item) => gpu.wants(item, item.image))
-    )
+      !promotes(
+        record,
+        list,
+        replacing ? list : [...record.items.values(), ...list],
+      )
+    ) {
+      // What it now holds no longer goes onto the GPU: a promotion still
+      // waiting on images is dropped, so it never warms them into the atlas.
+      if (replacing) {
+        record.stopWarmAtlas?.();
+        record.stopWarmAtlas = null;
+      }
       return false;
+    }
     gpu.check(list, record.spec, record);
     if (record.gpu) return true;
     if (!replacing) gpu.check(record.items.values(), record.spec, record);
@@ -1431,22 +1471,28 @@ export function createCesiumDraw({
       }
       if (existingState === 'loading' || incomingState === 'loading') {
         record.stopWarmAtlas ??= gpu.onAtlasChange(() => {
-          if (sets.get(record.spec.id) !== record || record.gpu || !live()) {
+          // Still the set to promote, and what it holds now still goes onto
+          // the GPU (and fits the shared atlas, for an optional promotion):
+          // checked before warming, so a set replaced meanwhile by one that
+          // does not never takes atlas slots.
+          const now = [...record.items.values()];
+          if (
+            sets.get(record.spec.id) !== record ||
+            record.gpu ||
+            !live() ||
+            !(record.spec.recede || promotes(record, now, now))
+          ) {
             record.stopWarmAtlas?.();
             record.stopWarmAtlas = null;
             return;
           }
-          const state = gpu.warmImages(record, record.items.values());
+          const state = gpu.warmImages(record, now);
           if (state === 'loading') return;
           record.stopWarmAtlas?.();
           record.stopWarmAtlas = null;
           if (state === 'failed') return;
-          if (
-            record.spec.recede ||
-            [...record.items.values()].some((item) =>
-              gpu.wants(item, item.image),
-            )
-          ) {
+          const held = [...record.items.values()];
+          if (record.spec.recede || promotes(record, held, held)) {
             gpu.check(record.items.values(), record.spec, record);
             promoteToGpu(record);
             record.gpu.sync();

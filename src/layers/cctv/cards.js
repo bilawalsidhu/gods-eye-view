@@ -290,6 +290,8 @@ export function createCards({
 
     const pushGlowSummaryCard = (id, record, cluster) => {
       const isCluster = Boolean(cluster && cluster.count > 1);
+      // A lone camera in the street tier draws a flat Atlas badge here.
+      const badgeHalf = isCluster ? 0 : parts.rendering.atlasBadgeHalfPx(false);
       const kind = isCluster
         ? cluster.majorityKind
         : parts.rendering.cctvVisualFeedKind(record.camera);
@@ -348,8 +350,9 @@ export function createCards({
         edgeFade: 'none',
         horizonCull: true,
         terrainOcclusion: false,
-        gapPx: Math.max(14, CARD_GAP_PX),
-        leaderOffsetPx: 10,
+        // The card and its leader start outside a flat Atlas badge.
+        gapPx: Math.max(14, CARD_GAP_PX, badgeHalf + 6),
+        leaderOffsetPx: Math.max(10, badgeHalf + 1),
         verticalOnly: true,
         stateless: true,
         pinnedBypassesSafeTop: true,
