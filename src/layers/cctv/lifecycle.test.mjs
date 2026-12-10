@@ -1828,12 +1828,11 @@ test('provisional MP4 runtime created at street zoom never starts video after cl
     'below 35 km with media URL available, video attaches',
   );
   eyeHeightM = 3_000_000;
-  emitCamera('moveEnd');
-  layer.setParams?.({});
+  await layer.update?.();
   assert.equal(
     layer.getActiveVideoElement(),
     null,
-    'climbing to 3,000 km detaches provisional video',
+    'climbing to 3,000 km detaches provisional video while retaining runtime',
   );
   assert.equal(layer.pickById('climb-mp4-cam', { center: false }), true);
   assert.ok(
