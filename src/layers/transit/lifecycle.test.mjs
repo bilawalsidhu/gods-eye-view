@@ -1475,6 +1475,50 @@ test('a wide oblique view does not hide the fleet that is plainly in it', async 
   );
 });
 
+test('oblique city view excludes far vehicles still in the glow-pip slant-range band from DETECT', async (t) => {
+  const app = harness(t, {
+    at: BOSTON,
+    altitude: 6_000,
+    view: {
+      west: BOSTON.lon - 0.3,
+      south: BOSTON.lat - 0.3,
+      east: BOSTON.lon + 0.3,
+      north: BOSTON.lat + 0.3,
+    },
+  });
+  // Supply a real 3D camera position (without frustum culling) so slant range
+  // separates a nadir bus (~6 km) from a distant horizon bus (~14.6 km).
+  const camPosition = Cesium.Cartesian3.fromDegrees(
+    BOSTON.lon,
+    BOSTON.lat,
+    6_000,
+  );
+  app.viewer.camera.view = {
+    position: { x: camPosition.x, y: camPosition.y, z: camPosition.z },
+    heading: 0,
+    pitch: -Math.PI / 4,
+    roll: 0,
+  };
+  const now = Date.now();
+  const nearBus = vehicle('near', BOSTON.lat, BOSTON.lon, now / 1000);
+  // ~0.12° north (~13.3 km laterally) => slant range ≈ 14.6 km (> 10 km pip gate).
+  const farBus = vehicle('far', BOSTON.lat + 0.12, BOSTON.lon, now / 1000);
+  serveMbta(app, () => [nearBus, farBus]);
+
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.settle();
+
+  const shown = app.vehicles().filter((entry) => entry.marker?.show !== false);
+  assert.equal(shown.length, 2, 'both vehicles render on the globe');
+  const detected = app.layer.getDetectableObjects({ maxCount: 50, seed: 0 });
+  assert.deepEqual(
+    detected.map((contact) => contact.sourceId),
+    ['mbta:near'],
+    'only the full-icon near vehicle enters DETECT; far glow-pip vehicle is excluded',
+  );
+});
+
 test('a lone visible vehicle is offered to DETECT out of a large hidden fleet', async (t) => {
   // The stride used to run over the WHOLE fleet and discard the hidden ones
   // afterwards, so one visible bus among thousands could fall outside the
