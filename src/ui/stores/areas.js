@@ -7,6 +7,19 @@ import { ref, shallowRef } from 'vue';
  * opened against their default (a group over AREA_FOLD_AFTER opens folded,
  * areaList.js).
  */
+/**
+ * The drawing whose page opens is the selected mark, so Delete removes the
+ * drawing on screen; an imported feature, or a drawing that cannot be
+ * selected (hidden), leaves none selected.
+ * @param {string | null} id
+ */
+function selectAreaMark(id) {
+  const annotations = globalThis.window?.__gevAnnotations;
+  if (!annotations) return;
+  const markId = id?.startsWith('drawn:') ? id.slice('drawn:'.length) : null;
+  if (!markId || !annotations.select?.(markId)) annotations.deselect?.();
+}
+
 export const useAreasStore = defineStore('gev-areas', () => {
   const shown = ref(false);
   const openId = ref(null);
@@ -30,6 +43,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
   /** Show the tab with one area's page. */
   function openArea(id) {
     openId.value = typeof id === 'string' ? id : null;
+    selectAreaMark(openId.value);
     show();
     revealRevision.value += 1;
   }

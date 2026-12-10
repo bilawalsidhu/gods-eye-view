@@ -65,3 +65,24 @@ test('reveal brings the list forward', () => {
   assert.equal(areas.openId, null);
   assert.equal(areas.revealRevision, before + 1);
 });
+
+test('an opened drawing is the one Delete removes; any other area leaves no drawing selected', (t) => {
+  let selectedId = 'a';
+  globalThis.window ??= globalThis;
+  const before = globalThis.window.__gevAnnotations;
+  globalThis.window.__gevAnnotations = {
+    select: (id) => (id === 'hidden' ? false : ((selectedId = id), true)),
+    deselect: () => ((selectedId = null), true),
+  };
+  t.after(() => {
+    globalThis.window.__gevAnnotations = before;
+  });
+  const areas = store();
+  areas.openArea('drawn:b');
+  assert.equal(selectedId, 'b');
+  areas.openArea('import:import-1:4');
+  assert.equal(selectedId, null);
+  selectedId = 'a';
+  areas.openArea('drawn:hidden');
+  assert.equal(selectedId, null);
+});
