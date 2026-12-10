@@ -1048,6 +1048,16 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
   }
 
+  /**
+   * Read the card on show again from a changed identity (a drawn shape
+   * renamed), in place: not a new pick, so Context stays on its tab.
+   * @returns {boolean} Whether it was the card on show.
+   */
+  function reread(identity) {
+    if (!identity || card.value?.identity?.id !== identity.id) return false;
+    return read(identity);
+  }
+
   function read(identity, options) {
     const next = describeAny(identity, options);
     if (!next) return false;
@@ -3014,6 +3024,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     connect,
     syncDataManager,
     select,
+    reread,
     advance,
     wasDismissed,
     selectionGeneration,

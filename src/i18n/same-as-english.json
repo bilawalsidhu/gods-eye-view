@@ -339,7 +339,8 @@
     "Ⅱ PAUSE",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "Polygon"
+    "Polygon",
+    "Name"
   ],
   "es": [
     "1 min/s",
@@ -1124,7 +1125,9 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Zoom",
+    "{count} files ({features})"
   ],
   "ja": [
     "1090 MHz",
@@ -1449,7 +1452,8 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "Zoom"
   ],
   "ru": [
     "1900–1945",

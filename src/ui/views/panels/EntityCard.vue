@@ -32,6 +32,7 @@ import ItemCharts from './ItemCharts.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
 import { usePinnedStore } from '../../stores/pinned.js';
+import { useAreasStore } from '../../stores/areas.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
@@ -223,8 +224,9 @@ function setFlyNote(text) {
   flyNote.value = text;
 }
 // A drawn shape's Fly to frames the whole shape, as Draw's row does.
+const drawnMarkId = computed(() => card.value?.place?.drawn?.markId ?? null);
 const flyTo = () => {
-  const markId = card.value?.place?.drawn?.markId;
+  const markId = drawnMarkId.value;
   if (markId) display.act('flyToDrawMark', markId);
   else setFlyNote(FLY_HELD[store.flyTo()] || '');
 };
@@ -376,6 +378,7 @@ const camera = computed(() => {
 });
 const docked = useDockedStore();
 const pinned = usePinnedStore();
+const areas = useAreasStore();
 // Every figure a camera can show, each either in the row of figures or under
 // More details, never both. The row has city, field of view and range; a
 // missing one's place goes to facing, refresh, then provider. A row of fewer
@@ -760,7 +763,11 @@ watch(
               <UiButton v-else class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'fly' }" @click="flyTo">
                 <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}
               </UiButton>
-              <UiButton class="entity-card__action entity-card__action--pin" :pressed="isPinned" :disabled="pinWaits" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
+              <!-- A drawn shape lives in Areas, not Pinned: its card opens its page there. -->
+              <UiButton v-if="drawnMarkId" class="entity-card__action" data-entity-action="areas" :title="t('Open {name}', { name: shownTitle })" @click="areas.openArea(`drawn:${drawnMarkId}`)">
+                <UiIcon name="pentagon" :size="null" />{{ t('Areas') }}
+              </UiButton>
+              <UiButton v-else class="entity-card__action entity-card__action--pin" :pressed="isPinned" :disabled="pinWaits" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
                 <UiIcon name="keep" :size="null" />{{ isPinned ? t('Pinned') : t('Pin') }}
               </UiButton>
               <UiButton v-if="cameraDockKey" class="entity-card__action entity-card__action--dock" :pressed="cameraDocked" pressed-class="entity-card__action--on" :title="t('Dock this view bottom right')" @click="toggleCameraDock">

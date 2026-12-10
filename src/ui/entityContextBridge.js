@@ -66,6 +66,7 @@ import {
 import { useOmnibarStore } from './stores/omnibar.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useSceneStore } from './stores/scenes.js';
+import { useAreasStore } from './stores/areas.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import {
   isContextRailCovered,
@@ -201,6 +202,7 @@ export function installEntityContext({
   const chrome = usePanelChromeStore(pinia);
   const scenes = useSceneStore(pinia);
   const spaceMissions = useSpaceMissionsStore(pinia);
+  const areas = useAreasStore(pinia);
   const missionShown = () =>
     Boolean(spaceMissions.enabled && spaceMissions.mission);
   /** Whether Context is open. (readView also reads while the Omnibar is focused.) */
@@ -1911,6 +1913,16 @@ export function installEntityContext({
         if (missionShown()) spaceMissions.layer?.deselectMission?.();
         revealCurrentCard();
       }
+      return;
+    }
+    // A feature of a file the person imported is an area of their own: it
+    // opens its page in Context ▸ Areas (geoFileImport.js names it).
+    const imported = globalThis.window?.__gevGeoImport?.featureAtHit?.(
+      event.hit,
+    );
+    if (imported) {
+      globalThis.window?.__gevAnnotations?.deselect?.();
+      areas.openArea(`import:${imported.importId}:${imported.index}`);
       return;
     }
     const identity = resolvePickedContext(event.hit, {

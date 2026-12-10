@@ -22,6 +22,7 @@ import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
 import { placeIdentity } from './placeCard.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
+import { useAreasStore } from './stores/areas.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { useOmnibarStore } from './stores/omnibar.js';
@@ -243,6 +244,53 @@ test('a click on a drawn shape selects it and asks for its card instead of letti
   marks = [];
   clickAt(30.01, 50.005);
   assert.equal(clears, 2, 'nothing drawn: open ground');
+});
+
+// An imported file's feature is its own area: a click on it opens its page
+// in Context ▸ Areas, and selects nothing.
+test('a click on an imported feature opens its page', (t) => {
+  let picked = null;
+  const viewer = {
+    scene: {
+      pick: () => (picked ? { id: picked } : null),
+      drillPick: () => [],
+    },
+  };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  const previous = globalThis.window.__gevGeoImport;
+  globalThis.window.__gevGeoImport = {
+    featureAtHit: (hit) =>
+      hit?.set === 'geo-import:3:shapes' && hit.id === 's4'
+        ? { importId: 'import-1', index: 4 }
+        : null,
+  };
+  t.after(() => {
+    globalThis.window.__gevGeoImport = previous;
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const named = [];
+  store.select = (identity) => named.push(identity.id);
+  const areas = useAreasStore(pinia);
+  picked = { set: 'geo-import:3:shapes', id: 's4' };
+  input.click();
+  assert.equal(areas.openId, 'import:import-1:4');
+  assert.deepEqual(named, [], 'nothing is selected');
+  areas.closeArea();
+  picked = { set: 'geo-import:3:shapes', id: 's9' };
+  input.click();
+  assert.equal(areas.openId, null, 'an item the file does not name');
 });
 
 // The card offers the orbital view only for a satellite that can be ridden;

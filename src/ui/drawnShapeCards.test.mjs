@@ -112,6 +112,7 @@ test('a drawn line leads with its length; a pin is a place that leads with its c
 function setup(t, { active = true, marks = [] } = {}) {
   const display = reactive({ draw: { active, marks: rowsOf(marks) } });
   const opened = [];
+  const reread = [];
   const shownTabs = [];
   let cleared = 0;
   const cards = reactive({
@@ -121,14 +122,28 @@ function setup(t, { active = true, marks = [] } = {}) {
       this.card = { identity };
       return true;
     },
+    reread(identity) {
+      if (this.card?.identity?.id !== identity.id) return false;
+      reread.push(identity.label);
+      this.card = { identity };
+      return true;
+    },
     clear() {
       cleared += 1;
       this.card = null;
     },
   });
   const pinned = { show: (tab) => shownTabs.push(tab) };
+  const areas = reactive({
+    openId: null,
+    openArea(id) {
+      this.openId = id;
+    },
+  });
   const scope = effectScope();
-  const stop = scope.run(() => useDrawnShapeCards({ display, cards, pinned }));
+  const stop = scope.run(() =>
+    useDrawnShapeCards({ display, cards, pinned, areas }),
+  );
   t.after(() => {
     stop();
     scope.stop();
@@ -139,34 +154,38 @@ function setup(t, { active = true, marks = [] } = {}) {
   ) => {
     display.draw = { active: drawing, marks: rowsOf(next), finished };
   };
-  return { display, cards, opened, shownTabs, publish, cleared: () => cleared };
+  return {
+    display,
+    cards,
+    areas,
+    opened,
+    reread,
+    shownTabs,
+    publish,
+    cleared: () => cleared,
+  };
 }
 
-test('a shape just finished opens its card on Inspect; shapes already there, restored or drawn for another feature do not', async (t) => {
-  const { opened, shownTabs, publish } = setup(t, { marks: [ROAD] });
+test('a shape just finished opens its page in Areas; shapes already there, restored or drawn for another feature do not', async (t) => {
+  const { opened, shownTabs, publish, areas } = setup(t, { marks: [ROAD] });
   await nextTick();
-  assert.deepEqual(opened, [], 'the board as it was is not news');
+  assert.equal(areas.openId, null, 'the board as it was is not news');
   // Draw is already off when the finished shape is published.
   publish([ROAD, YARD], {
     drawing: false,
     finished: { id: 'a1', seq: 1, openCard: true },
   });
   await nextTick();
-  assert.deepEqual(
-    opened.map(({ id, options }) => [id, options.explicit]),
-    [['drawn:a1', true]],
-  );
-  assert.deepEqual(
-    shownTabs,
-    ['inspect'],
-    'Inspect comes forward, leaving Runs',
-  );
+  assert.equal(areas.openId, 'drawn:a1');
+  assert.deepEqual(opened, [], 'no Inspect card');
+  assert.deepEqual(shownTabs, []);
+  areas.openId = null;
   const POND = { ...YARD, id: 'a2', name: 'Pond' };
   publish([ROAD, YARD, POND]);
   await nextTick();
   assert.equal(
-    opened.length,
-    1,
+    areas.openId,
+    null,
     'a shape that appears with nothing finished (a restore) opens nothing',
   );
   const MOAT = { ...YARD, id: 'a3', name: 'Moat' };
@@ -175,40 +194,35 @@ test('a shape just finished opens its card on Inspect; shapes already there, res
   });
   await nextTick();
   assert.equal(
-    opened.length,
-    1,
+    areas.openId,
+    null,
     'a shape drawn once for a feature opens nothing',
   );
 });
 
-test('details opens that shape’s card; the card follows a rename and closes when the shape goes', async (t) => {
-  const { opened, publish, cards, cleared } = setup(t, {
+test('details (a click on the shape) opens its page in Areas; a card opened from there follows a rename and closes when the shape goes', async (t) => {
+  const { opened, reread, publish, cards, cleared, areas } = setup(t, {
     active: false,
     marks: [ROAD, YARD],
   });
   document.dispatchEvent(
     new CustomEvent(DRAW_MARK_DETAILS_EVENT, { detail: { id: 'a1' } }),
   );
-  assert.deepEqual(
-    opened.map(({ id }) => id),
-    ['drawn:a1'],
-  );
+  assert.equal(areas.openId, 'drawn:a1');
   document.dispatchEvent(
     new CustomEvent(DRAW_MARK_DETAILS_EVENT, { detail: { id: 'gone' } }),
   );
-  assert.equal(opened.length, 1, 'an unknown shape opens nothing');
+  assert.equal(areas.openId, 'drawn:a1', 'an unknown shape opens nothing');
+  // The area page's What's inside opens the shape's Inspect card.
+  cards.select(drawnPlaceIdentity(rowsOf([YARD])[0]), { explicit: true });
+  assert.equal(opened.length, 1);
   publish([ROAD, { ...YARD, name: 'Lot' }]);
   await nextTick();
-  assert.equal(opened.at(-1).label, 'Lot');
-  assert.equal(
-    opened.at(-1).options.reveal,
-    false,
-    'read again in place, not brought forward',
-  );
-  const reads = opened.length;
+  assert.deepEqual(reread, ['Lot'], 'read again in place');
+  assert.equal(opened.length, 1, 'not a new pick, which would bring Inspect forward');
   publish([ROAD, { ...YARD, name: 'Lot', color: 'red' }]);
   await nextTick();
-  assert.equal(opened.length, reads, 'a recolour changes no figure');
+  assert.deepEqual(reread, ['Lot'], 'a recolour changes no figure');
   publish([ROAD]);
   await nextTick();
   assert.equal(cleared(), 1);

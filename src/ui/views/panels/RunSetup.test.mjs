@@ -47,7 +47,7 @@ const found = defineTool({
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function mount(t) {
+function mount(t, { controls = [] } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'dark_ships',
@@ -55,7 +55,7 @@ function mount(t) {
     title: 'Dark ships',
     group: 'detect',
     appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
-    controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }],
+    controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }, ...controls],
   });
   const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
   const pinia = createPinia();
@@ -205,6 +205,33 @@ test('New area’s colour: a circle at the end of the shapes opens Draw’s colo
   assert.equal($('[data-new-area-color]').dataset.color, 'green');
 });
 
+test('New area’s colours pop over the row from the circle, as a reaction picker does; a click elsewhere closes them', async (t) => {
+  const { store, display } = mount(t);
+  display.publishDraw({ active: false, color: 'primary' });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  $('[data-new-area-color]').click();
+  await nextTick();
+  const colors = $('.run-setup__colors');
+  assert.ok(colors.closest('.run-setup__new-area-shapes'), 'anchored in the shapes’ row, not a row of its own');
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/layers.css', import.meta.url), 'utf8');
+  const rule = (selector) => css.match(new RegExp(`(^|\\n)${selector.replace(/[.[\]'()]/g, '\\$&')} \\{[^}]*\\}`))?.[0] ?? '';
+  assert.match(rule('.run-setup__colors'), /position: absolute;/, 'floats over what is below');
+  assert.match(rule('.run-setup__new-area-shapes'), /position: relative;/);
+  // The shapes fill the row's width, and the options sit flush with Runs on.
+  assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action'), /flex: 1 1 0;/);
+  assert.match(rule('.run-setup .run-setup__options'), /padding-left: 0;/);
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  await nextTick();
+  assert.equal(Boolean($('.run-setup__colors')), false, 'a click elsewhere closes it');
+  assert.equal(store.newAreaColor, 'primary', 'and picks nothing');
+});
+
 test('Cancel drawing puts Setup back on the place it had', async (t) => {
   const { store, display } = mount(t);
   let finish;
@@ -229,4 +256,58 @@ test('Cancel drawing puts Setup back on the place it had', async (t) => {
   await nextTick();
   assert.equal(Boolean($('[data-setup-drawing]')), false);
   assert.equal($('.workflow-scope__select').value, 'view');
+});
+
+test('Setup filters places once there are more than 10', async (t) => {
+  const { store, setPlaces } = mount(t);
+  // Keyed as workflows.js keys drawn places: the first 'drawn', then by mark.
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ ...drawnOption(`m${i}`, i === 7 ? 'Rotterdam port' : `Area ${i}`), key: i ? `drawn:m${i}` : 'drawn' }));
+  setPlaces([VIEW, ...twelve]);
+  store.publishScopes([VIEW, ...twelve]);
+  store.openSetup('dark_ships');
+  await nextTick();
+  const field = $('[data-setup-place-filter] input');
+  assert.ok(field, 'a filter above Runs on');
+  const choices = () => $$('[data-param="scope"] option').map((el) => text(el));
+  assert.ok(choices().length >= 13);
+  field.value = 'rotter';
+  field.dispatchEvent(new Event('input'));
+  await nextTick();
+  // The place picked stays listed, so the choice never goes blank.
+  assert.deepEqual(choices().filter((label) => !label.startsWith('+')), ['This view', 'Drawn: Rotterdam port']);
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  field.dispatchEvent(enter);
+  assert.equal(enter.defaultPrevented, true, 'Enter in the filter does not run the place picked before');
+
+  setPlaces([VIEW, ...twelve.slice(0, 9)]);
+  store.publishScopes([VIEW, ...twelve.slice(0, 9)]);
+  store.closeSetup();
+  await nextTick();
+  store.openSetup('dark_ships');
+  await nextTick();
+  assert.equal(Boolean($('[data-setup-place-filter]')), false, 'ten or fewer: no filter');
+});
+
+test('a text option shows its control’s placeholder as a grey hint, and none without one', async (t) => {
+  const { store } = mount(t, {
+    controls: [
+      { param: 'satellite', kind: 'text', label: 'Satellite', default: '', placeholder: 'ISS' },
+      { param: 'note', kind: 'text', label: 'Note', default: '' },
+    ],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  assert.equal($('[data-param="satellite"] input').getAttribute('placeholder'), 'ISS');
+  assert.equal($('[data-param="satellite"] input').value, '', 'the box stays empty');
+  assert.equal($('[data-param="note"] input').hasAttribute('placeholder'), false);
+});
+
+test('Run’s foot is no bar across the card: unpainted, it blurs what scrolls under it', async () => {
+  // The panel is see-through glass over the globe, so no solid paint
+  // matches the card: a painted foot showed as a dark bar above Run.
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/layers.css', import.meta.url), 'utf8');
+  const foot = css.match(/(^|\n)\.run-setup__foot \{[^}]*\}/)?.[0] ?? '';
+  assert.doesNotMatch(foot, /background(-color)?:\s*(?!none)/);
+  assert.match(foot, /backdrop-filter: blur\(/);
 });
