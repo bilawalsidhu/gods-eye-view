@@ -145,6 +145,12 @@ export function createSelection({
     layerState._activeCameraId = cameraId;
     layerState._autoHopSuspended = false;
     layerState._openingCameraProvisional = opening;
+    const onScreen = layerState._viewRecords.includes(record);
+    parts.rendering.beginAtlasSelection?.(cameraId, null, {
+      instant: opening || layerState._quietActivation || !onScreen,
+    });
+    if (parts.rendering.atlasSelectionAnimating?.())
+      services.render.governorRequestRender?.('atlas-select');
     // A real activation creates projection work — wake the self-stopping loop.
     parts.projection.startProjectionLoop();
     if (previousActiveRecord && previousActiveRecord !== record) {
@@ -234,6 +240,9 @@ export function createSelection({
     layerState._autoHopSuspended = true;
     layerState._openingCameraProvisional = false;
     record.activationDone = false;
+    parts.rendering.endAtlasSelection?.(record.camera.id);
+    if (parts.rendering.atlasSelectionAnimating?.())
+      services.render.governorRequestRender?.('atlas-select');
     parts.geometry.clearProbeClampOnDeactivation(record, (previous) => {
       parts.geometry.applyFrustumGeometry(
         previous,

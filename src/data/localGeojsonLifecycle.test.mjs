@@ -13,13 +13,27 @@ const createLocalGeoJsonLayer = (options) =>
   });
 
 const dataset = JSON.stringify({
-  type: 'Feature', id: 'dam', properties: { name: 'Test dam' },
-  geometry: { type: 'Polygon', coordinates: [[[0, 0], [0.01, 0], [0, 0.01], [0, 0]]] },
+  type: 'Feature',
+  id: 'dam',
+  properties: { name: 'Test dam' },
+  geometry: {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [0, 0],
+        [0.01, 0],
+        [0, 0.01],
+        [0, 0],
+      ],
+    ],
+  },
 });
 const response = () => ({ ok: true, text: async () => dataset });
 const deferred = () => {
   let resolve;
-  const promise = new Promise(done => { resolve = done; });
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 };
 
@@ -38,35 +52,59 @@ function harness(t) {
   // The builds drawn now: one per five live sets (fills, lines, pins,
   // stems and dots).
   const sources = {
-    get size() { return fake.liveSets().length / 6; },
-    get shown() { return fake.liveSets().every((set) => set.show); },
+    get size() {
+      return fake.liveSets().length / 7;
+    },
+    get shown() {
+      return fake.liveSets().every((set) => set.show);
+    },
   };
   const listeners = {
-    get size() { return fake.preRender.listeners.size + fake.moveEnd.listeners.size; },
+    get size() {
+      return fake.preRender.listeners.size + fake.moveEnd.listeners.size;
+    },
   };
-  const create = () => createLocalGeoJsonLayer({
-    id: 'local-dams', name: 'Dams', color: '#0088ff', url: '/dams.geojsonl',
-    overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
-    inputFor: () => ({
-      onClick() {
-        handlers++;
-        return () => { handlers--; };
-      },
-      suspendCamera: () => () => {},
-    }),
-  });
+  const create = () =>
+    createLocalGeoJsonLayer({
+      id: 'local-dams',
+      name: 'Dams',
+      color: '#0088ff',
+      url: '/dams.geojsonl',
+      overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+      inputFor: () => ({
+        onClick() {
+          handlers++;
+          return () => {
+            handlers--;
+          };
+        },
+        suspendCamera: () => () => {},
+      }),
+    });
   const layer = create();
-  return { layer, create, viewer, fake, sources, listeners, handlers: () => handlers };
+  return {
+    layer,
+    create,
+    viewer,
+    fake,
+    sources,
+    listeners,
+    handlers: () => handlers,
+  };
 }
 
-test('destroy removes context records and permits a fresh replacement', async t => {
+test('destroy removes context records and permits a fresh replacement', async (t) => {
   const env = harness(t);
   t.mock.method(globalThis, 'fetch', async () => response());
   await env.layer.enable(env.viewer);
   const oldEntity = [...getContextStore().entities.values()][0].entity;
   assert.equal(getContextStore().entities.size, 1);
   env.layer.disable(env.viewer);
-  assert.equal(getContextStore().entities.size, 0, 'disable releases its records with the source');
+  assert.equal(
+    getContextStore().entities.size,
+    0,
+    'disable releases its records with the source',
+  );
   assert.equal(env.sources.size, 0, 'disable disposes the built sets');
   env.layer.destroy(env.viewer);
   assert.equal(getContextStore().entities.size, 0);
@@ -76,18 +114,25 @@ test('destroy removes context records and permits a fresh replacement', async t 
   const replacement = env.create();
   await replacement.enable(env.viewer);
   assert.equal(getContextStore().entities.size, 1);
-  assert.notEqual([...getContextStore().entities.values()][0].entity, oldEntity);
+  assert.notEqual(
+    [...getContextStore().entities.values()][0].entity,
+    oldEntity,
+  );
   replacement.destroy(env.viewer);
   await env.layer.enable(env.viewer);
   assert.equal(getContextStore().entities.size, 0);
 });
 
 for (const phase of ['fetch', 'text']) {
-  test(`destroy during ${phase} leaves no late objects or context records`, async t => {
+  test(`destroy during ${phase} leaves no late objects or context records`, async (t) => {
     const env = harness(t);
     const entered = deferred();
     const release = deferred();
-    const pause = async value => { entered.resolve(); await release.promise; return value; };
+    const pause = async (value) => {
+      entered.resolve();
+      await release.promise;
+      return value;
+    };
     let signal;
     t.mock.method(globalThis, 'fetch', async (_url, options) => {
       signal = options.signal;
@@ -105,11 +150,15 @@ for (const phase of ['fetch', 'text']) {
     assert.equal(env.listeners.size, 0);
     assert.equal(env.handlers(), 0);
     assert.equal(getContextStore().entities.size, 0);
-    assert.deepEqual(env.layer.getStats(), { count: 0, lastUpdate: null, error: null });
+    assert.deepEqual(env.layer.getStats(), {
+      count: 0,
+      lastUpdate: null,
+      error: null,
+    });
   });
 }
 
-test('concurrent enable and disable/re-enable share one pending dataset load', async t => {
+test('concurrent enable and disable/re-enable share one pending dataset load', async (t) => {
   const env = harness(t);
   const release = deferred();
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => {
@@ -128,24 +177,35 @@ test('concurrent enable and disable/re-enable share one pending dataset load', a
   assert.equal(env.sources.shown, true);
 });
 
-test('disable during loading releases the completed source; re-enable rebuilds without refetching', async t => {
+test('disable during loading releases the completed source; re-enable rebuilds without refetching', async (t) => {
   const env = harness(t);
   const release = deferred();
-  const fetchMock = t.mock.method(globalThis, 'fetch', async () => { await release.promise; return response(); });
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => {
+    await release.promise;
+    return response();
+  });
   const loading = env.layer.enable(env.viewer);
   env.layer.disable(env.viewer);
   release.resolve();
   await loading;
-  assert.equal(env.sources.size, 0, 'a build that finishes after disable() is released, not parked hidden');
+  assert.equal(
+    env.sources.size,
+    0,
+    'a build that finishes after disable() is released, not parked hidden',
+  );
   assert.equal(env.listeners.size, 0);
   assert.equal(getContextStore().entities.size, 0);
   await env.layer.enable(env.viewer);
   assert.equal(env.sources.size, 1);
   assert.equal(env.sources.shown, true);
-  assert.equal(fetchMock.mock.callCount(), 1, 'the parsed dataset is cached across the toggle');
+  assert.equal(
+    fetchMock.mock.callCount(),
+    1,
+    'the parsed dataset is cached across the toggle',
+  );
 });
 
-test('a toggle-off frees the entities and a toggle-on rebuilds them from the cached dataset', async t => {
+test('a toggle-off frees the entities and a toggle-on rebuilds them from the cached dataset', async (t) => {
   const env = harness(t);
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => response());
   await env.layer.enable(env.viewer);
@@ -153,26 +213,42 @@ test('a toggle-off frees the entities and a toggle-on rebuilds them from the cac
   assert.equal(first.items.size, 1);
   assert.equal(getContextStore().entities.size, 1);
   env.layer.disable(env.viewer);
-  assert.equal(env.sources.size, 0, 'no set stays drawn while the layer is off');
+  assert.equal(
+    env.sources.size,
+    0,
+    'no set stays drawn while the layer is off',
+  );
   assert.equal(getContextStore().entities.size, 0);
   assert.equal(env.layer.getLodDiagnostics().total, 0);
-  assert.equal(env.layer.getStats().count, 1, 'the row keeps reporting the dataset size');
+  assert.equal(
+    env.layer.getStats().count,
+    1,
+    'the row keeps reporting the dataset size',
+  );
   await env.layer.enable(env.viewer);
   const second = env.fake.set('fills');
   assert.notEqual(second, first, 're-enable builds fresh sets');
   assert.equal(env.sources.shown, true);
   assert.equal(second.items.size, 1);
   assert.equal(getContextStore().entities.size, 1);
-  assert.equal(fetchMock.mock.callCount(), 1, 'no second fetch for a bundled dataset');
+  assert.equal(
+    fetchMock.mock.callCount(),
+    1,
+    'no second fetch for a bundled dataset',
+  );
   assert.equal(env.layer.getLodDiagnostics().total, 1);
 });
 
-test('destroy while a pin icon loads cancels it and leaves no late objects', async t => {
+test('destroy while a pin icon loads cancels it and leaves no late objects', async (t) => {
   const saved = {
-    document: globalThis.document, CESIUM_BASE_URL: globalThis.CESIUM_BASE_URL,
+    document: globalThis.document,
+    CESIUM_BASE_URL: globalThis.CESIUM_BASE_URL,
     createImageBitmap: globalThis.createImageBitmap,
   };
-  globalThis.document = { createElement: () => ({ getContext: () => ({}) }), baseURI: 'http://gev.test/' };
+  globalThis.document = {
+    createElement: () => ({ getContext: () => ({}) }),
+    baseURI: 'http://gev.test/',
+  };
   globalThis.CESIUM_BASE_URL = '/cesium/';
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
   t.after(() => {
@@ -185,11 +261,14 @@ test('destroy while a pin icon loads cancels it and leaves no late objects', asy
   const release = deferred();
   let iconSignal;
   const pinned = JSON.stringify({
-    type: 'Feature', id: 'pin', properties: { 'marker-symbol': 'rail' },
+    type: 'Feature',
+    id: 'pin',
+    properties: { 'marker-symbol': 'rail' },
     geometry: { type: 'Point', coordinates: [0, 0] },
   });
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (!String(url).includes('/maki/')) return { ok: true, text: async () => pinned };
+    if (!String(url).includes('/maki/'))
+      return { ok: true, text: async () => pinned };
     iconSignal = options.signal;
     entered.resolve();
     await release.promise;

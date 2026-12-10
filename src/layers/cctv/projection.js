@@ -10,6 +10,20 @@ import {
   PROJECTION_CANVAS_WIDTH,
   PROJECTION_CANVAS_HEIGHT,
 } from './policy.js';
+import { findQuery } from '../../render/rendererOf.js';
+
+/**
+ * The monitor plane's title card as the overlay host lays it out above its
+ * anchor (CSS px): its gap, and width per character plus padding; and how
+ * far a choice of anchor is held before it changes.
+ */
+const TITLE_GAP_PX = 6;
+const TITLE_CHAR_PX = 8.2;
+const TITLE_PAD_PX = 24;
+const TITLE_HOLD_PX = 8;
+/** A higher plane point takes the title once it stands this far above (under
+ * the gap, so the card over the kept point still clears it). */
+const TITLE_POINT_HOLD_PX = 4;
 
 /** The monitor plane's alpha over its frame, as its image material had it. */
 const PLANE_ALPHA = 0.95;
@@ -61,6 +75,39 @@ function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
   };
 }
 
+/**
+ * Where the monitor plane's title card stands so that it covers neither the
+ * video quad nor the active camera's badge. The card stands `TITLE_GAP_PX`
+ * above its anchor, centred on it. `choice` holds the last answer and is
+ * rewritten: `index`, the plane point to anchor on (the highest on screen of
+ * `points`, the label point then the four corners; the last one is kept
+ * until another stands `TITLE_POINT_HOLD_PX` higher, so a turning plane does not
+ * flicker between corners), and `onBadge`, whether the badge would sit in
+ * that card's way, so the title anchors above the badge instead (kept until
+ * the two part by `TITLE_HOLD_PX`).
+ * @param {Array<{x: number, y: number}>} points The plane's label point and
+ *   corners on screen.
+ * @param {{x: number, y: number}} badge The badge's centre on screen.
+ * @param {number} half The badge's half-extent (CSS px).
+ * @param {number} width The title card's width (CSS px).
+ * @param {{index: number, onBadge: boolean}} choice The last answer.
+ * @returns {{index: number, onBadge: boolean}} `choice`.
+ */
+export function cctvTitleAnchor(points, badge, half, width, choice) {
+  let top = 0;
+  for (let i = 1; i < points.length; i++)
+    if (points[i].y < points[top].y) top = i;
+  const kept = points[choice.index];
+  if (!kept || points[top].y < kept.y - TITLE_POINT_HOLD_PX) choice.index = top;
+  const anchor = points[choice.index];
+  const bottom = anchor.y - TITLE_GAP_PX;
+  const reach = half + (choice.onBadge ? TITLE_HOLD_PX : 0);
+  choice.onBadge =
+    Math.abs(badge.x - anchor.x) < width / 2 + reach &&
+    badge.y - reach < bottom;
+  return choice;
+}
+
 export function createProjection({
   state: layerState,
   services,
@@ -101,7 +148,22 @@ export function createProjection({
     placePlane(plane, record.camera, geometry, positions);
     if (runtime.labelPosition)
       copyPosition(positions.label, runtime.labelPosition);
+    setTitlePoints(runtime, positions);
     parts.drawSets.writePlane(plane);
+  }
+
+  /**
+   * The plane points its title may stand above: the label point over the
+   * cap's top edge, then the cap's corners. The title starts on the label.
+   */
+  function setTitlePoints(runtime, positions) {
+    runtime.titlePoints = [
+      runtime.labelPosition,
+      positions.tl,
+      positions.tr,
+      positions.br,
+      positions.bl,
+    ];
   }
 
   /** Pose a plane handle on the frustum's far cap. */
@@ -139,6 +201,69 @@ export function createProjection({
     layerState._projectionOverlayOwnerId = null;
   }
 
+  /** The plane's label point and four corners on screen, then the badge. */
+  const titlePointsPx = Array.from({ length: 5 }, () => ({ x: 0, y: 0 }));
+  const badgePx = { x: 0, y: 0 };
+  const titleChoice = { index: 0, onBadge: false };
+
+  /**
+   * Keep the monitor plane's title card off the video quad and off the
+   * active camera's flat Atlas badge, in every view. The plane is the
+   * frustum's far cap: a steep or straight-down view foreshortens it under
+   * its own label point, and a view from beyond the cap projects it onto the
+   * camera. So the title stands above whichever of the plane's label point
+   * and four corners projects highest, or above the badge (clear of its
+   * focus brackets, `anchorRadiusPx`) when the badge is in that card's way
+   * (`cctvTitleAnchor`). Six projections a frame while a camera is active; an
+   * entry is published only when the title moves between the plane and the
+   * badge, and nothing happens without Atlas badges.
+   * @param {Object} record - The active camera record.
+   * @param {Object} runtime - Its projection runtime.
+   */
+  function syncTitleAnchor(record, runtime) {
+    const half = parts.rendering.atlasBadgeHalfPx?.(true) ?? 0;
+    const points = runtime.titlePoints;
+    if (
+      !half ||
+      !points ||
+      !runtime.overlayEntry ||
+      layerState._projectionOverlayOwnerId !== runtime.cameraId
+    )
+      return;
+    const query = findQuery(layerState._viewer);
+    const mount = record.spreadPosition ?? record.position;
+    if (!query || !mount) return;
+    for (let i = 0; i < points.length; i++)
+      if (!query.project(points[i], titlePointsPx[i])) return;
+    if (!query.project(mount, badgePx)) return;
+    const title = runtime.overlayEntry.title;
+    titleChoice.index = runtime.titlePointIndex ?? 0;
+    titleChoice.onBadge = Boolean(runtime.titleOnBadge);
+    cctvTitleAnchor(
+      titlePointsPx,
+      badgePx,
+      half,
+      TITLE_CHAR_PX * title.length + TITLE_PAD_PX,
+      titleChoice,
+    );
+    runtime.titlePointIndex = titleChoice.index;
+    if (titleChoice.onBadge === Boolean(runtime.titleOnBadge)) return;
+    runtime.titleOnBadge = titleChoice.onBadge;
+    runtime.badgeOverlayEntry ??= {
+      ...createCctvProjectionOverlayEntry({
+        cameraId: runtime.cameraId,
+        name: title,
+        position: () => record.spreadPosition ?? record.position,
+      }),
+      anchorRadiusPx: half,
+    };
+    layerState._cctvOverlayHost.setEntries(
+      CCTV_PROJECTION_OVERLAY_SOURCE_ID,
+      [titleChoice.onBadge ? runtime.badgeOverlayEntry : runtime.overlayEntry],
+      CCTV_PROJECTION_OVERLAY_SOURCE_OPTIONS,
+    );
+  }
+
   /**
    * Shows/hides the monitor plane and its associated shared-host label.
    * @param {Object} runtime - Projection runtime.
@@ -163,6 +288,8 @@ export function createProjection({
           true,
         );
         layerState._projectionOverlayOwnerId = runtime.cameraId;
+        // Published above the plane; `syncTitleAnchor` moves it if needed.
+        runtime.titleOnBadge = false;
       }
     } else if (layerState._projectionOverlayOwnerId === runtime.cameraId) {
       clearProjectionOverlay();
@@ -179,12 +306,18 @@ export function createProjection({
   function createProjectionPlane(record, runtime, geometry, positions) {
     runtime.labelPosition ||= { x: 0, y: 0, z: 0 };
     copyPosition(positions.label, runtime.labelPosition);
+    setTitlePoints(runtime, positions);
     runtime.cameraId = String(record.camera.id);
     runtime.overlayEntry = createCctvProjectionOverlayEntry({
       cameraId: runtime.cameraId,
       name: record.camera.name,
-      position: () => runtime.labelPosition,
+      // The plane point the title stands above (`syncTitleAnchor`): its
+      // label point until a view puts a corner higher.
+      position: () =>
+        runtime.titlePoints?.[runtime.titlePointIndex ?? 0] ??
+        runtime.labelPosition,
     });
+    runtime.badgeOverlayEntry = null;
     const plane = {
       id: `cctv-${record.camera.id}-plane`,
       cameraId: record.camera.id,
@@ -529,6 +662,12 @@ export function createProjection({
       runtime.image.onerror = null;
       runtime.image.src = '';
     }
+    runtime.frameRequest?.abort();
+    runtime.frameRequest = null;
+    if (runtime.frameObjectUrl) {
+      URL.revokeObjectURL(runtime.frameObjectUrl);
+      runtime.frameObjectUrl = null;
+    }
     if (runtime.plane) {
       parts.drawSets.removePlane(runtime.plane);
       runtime.plane = null;
@@ -536,34 +675,43 @@ export function createProjection({
     if (layerState._projectionOverlayOwnerId === runtime.cameraId)
       clearProjectionOverlay();
     runtime.overlayEntry = null;
+    runtime.badgeOverlayEntry = null;
+    runtime.titlePoints = null;
     runtime.labelPosition = null;
     runtime.planeSource = null;
   }
 
   /**
-   * Hold continuous rendering while the active video plays on a shown plane,
-   * so another holder's lower rate does not cap it; let go once it pauses,
-   * stalls, hides or leaves.
-   * @param {boolean} playing
+   * While the active video plays on a shown plane, its quad asks for one
+   * redraw per frame it presents (the draw port's quad sets), so the scene
+   * redraws at the video's own rate, not every display frame. While another
+   * owner holds the scene at a rate of its own, the video holds it too,
+   * uncapped, so a slower holder does not cap it (the scene is redrawn
+   * continuously then anyway); and so does a video that cannot report its
+   * frames. Let go once it pauses, stalls, hides or leaves.
+   * @param {?HTMLVideoElement} video - The playing video, or null.
    */
-  function holdForVideo(playing) {
-    if (playing === videoHeld) return;
-    videoHeld = playing;
-    if (playing) holdContinuousRender('cctv-projection');
+  function holdForVideo(video) {
+    const hold =
+      !!video &&
+      (typeof video.requestVideoFrameCallback !== 'function' ||
+        (services.render.isHeldByOther?.('cctv-projection') ?? false));
+    if (hold === videoHeld) return;
+    videoHeld = hold;
+    if (hold) holdContinuousRender('cctv-projection');
     else releaseContinuousRender('cctv-projection');
   }
 
   function startProjectionLoop() {
     if (layerState._projectionRaf) return;
     if (!parts.model.projectionLoopIsNeeded()) return;
-    // The plane and icon sets request frames for their own updates, and the
-    // video quad the next frame while it plays; a playing video also holds
-    // continuous rendering (holdForVideo).
+    // The plane and icon sets request frames for their own updates, and a
+    // playing video's quad one per frame it presents (holdForVideo).
 
     const tick = () => {
       if (!layerState._viewer || !parts.model.projectionLoopIsNeeded()) {
         layerState._projectionRaf = 0;
-        holdForVideo(false);
+        holdForVideo(null);
         return;
       }
 
@@ -571,6 +719,7 @@ export function createProjection({
 
       const active = parts.selection.getActiveRecord();
       let playing = false;
+      let playingVideo = null;
       if (layerState._enabled && layerState._showProjection && active) {
         const runtime = ensureProjectionRuntime(active);
         const video = runtime?.mode === 'video' ? runtime.video : null;
@@ -580,6 +729,7 @@ export function createProjection({
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
         }
+        if (runtime?.plane?.show) syncTitleAnchor(active, runtime);
         playing =
           !!runtime?.plane?.show &&
           !!video &&
@@ -587,8 +737,9 @@ export function createProjection({
           !video.paused &&
           !video.ended &&
           video.readyState >= 3;
+        if (playing) playingVideo = video;
       }
-      holdForVideo(playing);
+      holdForVideo(playingVideo);
 
       layerState._projectionRaf = requestAnimationFrame(tick);
     };
@@ -603,7 +754,7 @@ export function createProjection({
       cancelAnimationFrame(layerState._projectionRaf);
       layerState._projectionRaf = 0;
     }
-    holdForVideo(false);
+    holdForVideo(null);
   }
 
   /**

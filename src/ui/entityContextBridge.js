@@ -85,7 +85,11 @@ const CARD_HELD_SELECTIONS = new Set([
   'alpr-cameras',
   'fire-perimeters',
   'local-firms',
+  'local-datacenters',
+  'local-dams',
   'weather-cyclones',
+  // Selects through the context store; closing its card lets the site go.
+  'military-installations',
 ]);
 
 /** Camera distance (m) that frames an item of each kind. */

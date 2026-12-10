@@ -201,12 +201,28 @@ export function createControls({
     parts.presentation.notifyListeners();
   }
 
+  const atlasAccent =
+    typeof presentation?.atlas?.accent === 'string' && presentation.atlas.accent
+      ? presentation.atlas.accent
+      : null;
+
   const methods = {
     id: 'cctv',
 
     name: 'CCTV',
 
     icon: '📹',
+
+    /** The row's swatch: one presentation accent when set, else feed colours. */
+    getMapSwatch: () =>
+      atlasAccent
+        ? [{ color: atlasAccent, label: t('Cameras') }]
+        : [
+            { color: CCTV_VIDEO_HEX, label: t('Live video') },
+            { color: CCTV_STILL_HEX, label: t('Snapshot') },
+            // A ring, as the map draws a camera whose feed is not known.
+            { color: CCTV_UNKNOWN_HEX, label: t('Unknown'), hollow: true },
+          ],
 
     source: 'CCTV + Street View fallback',
 
@@ -333,6 +349,7 @@ export function createControls({
             id: '',
             type: 'CAM',
             tier: 'fixture',
+            skipLabel: false,
             cardSourceId: CCTV_OVERLAY_SOURCE_ID,
             cardEntryId: '',
           };
@@ -348,6 +365,18 @@ export function createControls({
         );
         entry.type = 'CAM';
         entry.tier = 'fixture';
+        // A flat Atlas badge is wider than the default fixture bracket: give
+        // the tag its footprint, so the bracket hugs the badge and the CAM
+        // label starts outside it (0: the default bracket).
+        const badgeHalf =
+          parts.rendering?.atlasBadgeHalfPx?.(camera.id === activeId) ?? 0;
+        entry.bracketHalfWidth = badgeHalf;
+        entry.bracketHalfHeight = badgeHalf;
+        // The active camera's monitor plane already carries its name on its
+        // title card: a second `CAM-*` banner would cut across the video.
+        entry.skipLabel =
+          camera.id === activeId &&
+          layerState._projectionOverlayOwnerId === String(camera.id);
         entry.cardSourceId = CCTV_OVERLAY_SOURCE_ID;
         entry.cardEntryId = camera.id;
         result.push(entry);
@@ -766,7 +795,7 @@ export function createControls({
             kind: 'video',
             label: t('VIDEO'),
             title: t('Toggle live video camera feeds'),
-            swatch: CCTV_VIDEO_HEX,
+            swatch: atlasAccent ?? CCTV_VIDEO_HEX,
             swatchHollow: false,
             count: tally.video,
           },
@@ -774,7 +803,7 @@ export function createControls({
             kind: 'still',
             label: t('STILL'),
             title: t('Toggle periodic still-image camera feeds'),
-            swatch: CCTV_STILL_HEX,
+            swatch: atlasAccent ? `${atlasAccent}8c` : CCTV_STILL_HEX,
             swatchHollow: false,
             count: tally.still,
           },
@@ -782,7 +811,7 @@ export function createControls({
             kind: 'unknown',
             label: t('UNKNOWN'),
             title: t('Toggle cameras with unverified feed type'),
-            swatch: CCTV_UNKNOWN_HEX,
+            swatch: atlasAccent ?? CCTV_UNKNOWN_HEX,
             swatchHollow: true,
             count: tally.unknown,
           },
