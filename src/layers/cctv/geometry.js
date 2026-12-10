@@ -31,8 +31,7 @@ const MONITOR_OCCLUDE_ALL_RAYS =
   MONITOR_OCCLUDE_BR |
   MONITOR_OCCLUDE_BL;
 
-/** Cosine threshold (sin of angle to the monitor plane) for edge-on grazing hysteresis. */
-const PLANE_GRAZE_COS = 2e-3;
+/** Cosine threshold (sin of angle to the monitor plane) for strictly coplanar singularity hold. */
 const PLANE_EDGE_ON_EPS = 1e-6;
 /** Normalized quad-coordinate margin (+hysteresis) so thick rays never graze the video edge. */
 const RAY_OCCLUDE_ENTER_MARGIN = 0.02;
@@ -390,13 +389,6 @@ export function monitorPlaneOcclusionMaskXYZ(
     Math.abs(vMount) < volBound;
   if (!eyeInsideFrustum) {
     mask |= MONITOR_OCCLUDE_VOLUME;
-  }
-
-  // Grazing edge-on band: preserve already-occluded flags across tiny
-  // plane-crossing jitters without blocking newly occluded rays during
-  // parallel lateral motion.
-  if (absCos < PLANE_GRAZE_COS) {
-    return mask | previousMask;
   }
 
   return mask;

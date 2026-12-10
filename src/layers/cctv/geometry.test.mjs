@@ -512,15 +512,18 @@ test('monitorPlaneOcclusionMask applies grazing hysteresis and handles degenerat
   const rearMask = monitorPlaneOcclusionMask({ x: 0, y: 100, z: 0 }, plane, 0);
   assert.ok((rearMask & MONITOR_OCCLUDE_VOLUME) !== 0);
 
-  // Jittering just 0.05° onto the front side keeps previousMask via hysteresis.
-  const grazedFront = { x: 100, y: -0.05, z: 0 };
+  // Strictly coplanar eye (zero projected screen area) holds previousMask without flicker.
   assert.equal(
-    monitorPlaneOcclusionMask(grazedFront, plane, rearMask),
+    monitorPlaneOcclusionMask({ x: 100, y: 0, z: 0 }, plane, rearMask),
     rearMask,
-    'grazing front jitter holds state without flicker',
+    'coplanar edge-on singularity holds state without flicker',
   );
   // Stepping clearly onto the side-front (level with monitor center) releases
   // the 4 corner rays while keeping the overlapping viewshed volume occluded.
+  assert.equal(
+    monitorPlaneOcclusionMask({ x: 100, y: -0.05, z: 0 }, plane, rearMask),
+    MONITOR_OCCLUDE_VOLUME,
+  );
   assert.equal(
     monitorPlaneOcclusionMask({ x: 100, y: -5, z: 0 }, plane, rearMask),
     MONITOR_OCCLUDE_VOLUME,
@@ -687,6 +690,19 @@ test('monitorPlaneOcclusionMask updates newly occluded rays during lateral motio
     maskSlide,
     ALL_OCCLUDED,
     'parallel lateral slide in the grazing band must hide newly crossing TR & BR rays',
+  );
+
+  // 4. Reverse lateral slide back to 2 * halfW at 0.1 m rearward: TR & BR must
+  // become visible again rather than staying stuck hidden.
+  const maskReverse = monitorPlaneOcclusionMask(
+    eyeAt(2, 0.1),
+    plane,
+    maskSlide,
+  );
+  assert.equal(
+    maskReverse,
+    LEFT_ONLY,
+    'reverse lateral slide in the grazing band must restore unoccluded TR & BR rays',
   );
 
   // Stationary oscillation across the monitor plane without lateral crossing
