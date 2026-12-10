@@ -8,11 +8,16 @@ import {
   trafficBucketTier,
   trafficStyleProfile,
 } from '../../data/trafficPresetStyle.js';
-import { TRAFFIC_TIMING_ENABLED } from './policy.js';
-import { TRAFFIC_DOT_STYLES } from './sprites.js';
+import {
+  TRAFFIC_TIMING_ENABLED,
+  VEHICLE_SCALE_BY_DISTANCE,
+  VEHICLE_TRUE_SIZE_M,
+} from './policy.js';
+import { spriteScaleForPixelSize, TRAFFIC_DOT_STYLES } from './sprites.js';
 import { stableSampleHash } from '../../data/detectionCohort.js';
+import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
 import { t, translateKnown } from '../../i18n/index.js';
-import { findFrame } from '../../render/rendererOf.js';
+import { canvasOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import { trafficAnalystRecords } from './records.js';
 
 /** Tier-specific ambient bracket alpha multiplier (no per-tier thinning). */
@@ -25,6 +30,21 @@ const BRACKET_ALPHA = Object.freeze({
 });
 const DOT_BRACKET_HALF_W_PX = 8;
 const DOT_BRACKET_HALF_H_PX = 6;
+const VEHICLE_BRACKET_MIN_HALF_PX = 8;
+const VEHICLE_BRACKET_MAX_HALF_PX = 48;
+
+function vehicleDistanceScale(camPos, pos) {
+  if (!camPos || !pos) return VEHICLE_SCALE_BY_DISTANCE.nearValue;
+  const dx = camPos.x - pos.x;
+  const dy = camPos.y - pos.y;
+  const dz = camPos.z - pos.z;
+  const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const { near, nearValue, far, farValue } = VEHICLE_SCALE_BY_DISTANCE;
+  if (dist <= near) return nearValue;
+  if (dist >= far) return farValue;
+  const t = (dist - near) / (far - near);
+  return nearValue + (farValue - nearValue) * t;
+}
 
 export function createControls({ state: layerState, parts, source }) {
   /** One status line: feed, drawn road source, then degraded-coverage notes. */
@@ -181,8 +201,12 @@ export function createControls({ state: layerState, parts, source }) {
         }
         parts.animation?.flushDirtyDots?.();
       }
-      const nextDotStyle =
+      const rawDotStyle =
         params.dotStyle === 'streaks' ? 'dots' : params.dotStyle;
+      const nextDotStyle =
+        rawDotStyle === 'vehicles' && !layerState._vehicleSprites
+          ? 'dots'
+          : rawDotStyle;
       if (
         TRAFFIC_DOT_STYLES.includes(nextDotStyle) &&
         nextDotStyle !== layerState._dotStyle
@@ -315,14 +339,15 @@ export function createControls({ state: layerState, parts, source }) {
             : []),
           ...toggles,
         ],
-        segmented: layerState._showDots
-          ? {
-              id: 'traffic-style',
-              label: t('Style'),
-              ariaLabel: t('Traffic visual style'),
-              options: styleOptions,
-            }
-          : null,
+        segmented:
+          layerState._showDots && layerState._vehicleSprites
+            ? {
+                id: 'traffic-style',
+                label: t('Style'),
+                ariaLabel: t('Traffic visual style'),
+                options: styleOptions,
+              }
+            : null,
       };
     },
 
@@ -359,6 +384,16 @@ export function createControls({ state: layerState, parts, source }) {
             : Math.floor((0x100000000 * dotMax) / total);
         const pool = (layerState._detectPool ??= []);
         const now = layerState._gpuDots ? Date.now() : 0;
+        const isVehicles = layerState._dotStyle === 'vehicles';
+        const camPose =
+          isVehicles && layerState._viewer
+            ? findCamera(layerState._viewer)?.pose?.()
+            : null;
+        const viewportH =
+          isVehicles && camPose
+            ? canvasOf(layerState._viewer)?.clientHeight || 0
+            : 0;
+        const camPos = camPose?.position || null;
 
         for (let i = 0; i < total; i++) {
           const dot = layerState._dots[i];
@@ -375,6 +410,36 @@ export function createControls({ state: layerState, parts, source }) {
             ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
             : dot.point.pos;
           if (!pos) continue;
+
+          let halfW = DOT_BRACKET_HALF_W_PX;
+          let halfH = DOT_BRACKET_HALF_H_PX;
+          if (isVehicles && camPose && viewportH > 0) {
+            const basePx = Math.max(
+              dot.icon?.size?.[0] || 20,
+              dot.icon?.size?.[1] || 20,
+            );
+            const scale =
+              dot.icon?.scale ||
+              spriteScaleForPixelSize('vehicles', dot.nominalSize);
+            const symPx = basePx * scale * vehicleDistanceScale(camPos, pos);
+            const trueSizeM = layerState._iconTrueSize
+              ? dot.icon?.trueSizeM || VEHICLE_TRUE_SIZE_M
+              : 0;
+            const mpp =
+              trueSizeM > 0 ? cssMetersPerPixel(camPose, pos, viewportH) : 0;
+            const drawnPx =
+              mpp > 0 ? iconDrawnPx(symPx, trueSizeM, mpp) : symPx;
+            const half = Math.max(
+              VEHICLE_BRACKET_MIN_HALF_PX,
+              Math.min(
+                VEHICLE_BRACKET_MAX_HALF_PX,
+                Math.ceil(drawnPx * 0.44) + 2,
+              ),
+            );
+            halfW = half;
+            halfH = half;
+          }
+
           const slot = result.length;
           let entry = pool[slot];
           if (!entry) {
@@ -387,8 +452,8 @@ export function createControls({ state: layerState, parts, source }) {
               tier: undefined,
               salience: 0,
               depthTested: true,
-              bracketHalfWidth: DOT_BRACKET_HALF_W_PX,
-              bracketHalfHeight: DOT_BRACKET_HALF_H_PX,
+              bracketHalfWidth: halfW,
+              bracketHalfHeight: halfH,
               bracketAlpha: 1,
             };
             pool[slot] = entry;
@@ -402,8 +467,8 @@ export function createControls({ state: layerState, parts, source }) {
           entry.tier = tier;
           entry.salience = 0;
           entry.depthTested = true;
-          entry.bracketHalfWidth = DOT_BRACKET_HALF_W_PX;
-          entry.bracketHalfHeight = DOT_BRACKET_HALF_H_PX;
+          entry.bracketHalfWidth = halfW;
+          entry.bracketHalfHeight = halfH;
           entry.bracketAlpha = bracketAlpha;
           result.push(entry);
           if (result.length >= dotMax) break;

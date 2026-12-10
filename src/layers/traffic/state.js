@@ -52,8 +52,17 @@ export function createState({ source }) {
   // The query override is consumed at construction and shields passive restoration.
   layerState._roadModeUrlOverride = layerState._roadMode;
 
-  /** Visual style for individual moving vehicles ('dots' | 'vehicles'). */
-  layerState._dotStyle = urlStyle.dotStyle || 'dots';
+  /** Optional host-injected vehicle sprite provider (absent in standalone Core). */
+  layerState._vehicleSprites =
+    typeof source?.vehicleSprites?.resolve === 'function'
+      ? source.vehicleSprites
+      : null;
+
+  /** Visual style for individual moving traffic marks ('dots' | host 'vehicles'). */
+  layerState._dotStyle =
+    urlStyle.dotStyle === 'vehicles' && layerState._vehicleSprites
+      ? 'vehicles'
+      : 'dots';
 
   /** Whether the user or URL explicitly chose the `lines` toggle (beats Low-tier default off). */
   layerState._linesUserSet = Boolean(urlStyle.linesSet);
@@ -73,6 +82,9 @@ export function createState({ source }) {
 
   /** Whether the renderer supports true-size ground-plane icons. */
   layerState._iconTrueSize = false;
+
+  /** Whether the renderer registered the 302-angle shaded 3D car view sheet. */
+  layerState._viewSheets = false;
 
   /** Whether a cockpit vision override (`gev:vision-change`) owns the active style. */
   layerState._cockpitVision = false;

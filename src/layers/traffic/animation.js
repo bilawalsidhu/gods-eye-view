@@ -11,11 +11,10 @@ import { locateAlongRoad } from '../../data/trafficQueue.js';
 import {
   SPEED_MPS,
   MAX_DOTS,
-  CREEP_BURST,
   LANE_HEADWAY_M,
   LANE_SPEED_FACTORS,
-  SHARED_CREEP_MOVE_MS,
-  SHARED_CREEP_STOP_MS,
+  VEHICLE_TRUE_SIZE_M,
+  VEHICLE_SCALE_BY_DISTANCE,
   laneCountForRoad,
   laneOffsetForRoad,
   laneScaleForAltitude,
@@ -35,17 +34,6 @@ const TRAFFIC_MIN_ANIM_HZ = 12;
 const PACE_SAMPLE_CAP = 64;
 /** Clamp boundary overshoot carryover so tab wakes never teleport across roads. */
 const MAX_OVERSHOOT_MS = 250;
-
-const SHARED_CREEP_CYCLE_MS = SHARED_CREEP_MOVE_MS + SHARED_CREEP_STOP_MS;
-
-const VEHICLE_SCALE_BY_DISTANCE = Object.freeze({
-  near: 300,
-  nearValue: 1.0,
-  far: 3000,
-  farValue: 0.72,
-});
-/** Real-world car/SUV length (m) for dynamic ground-plane vehicle rendering. */
-const VEHICLE_TRUE_SIZE_M = 6.2;
 
 function segmentBearing(road, segIdx, direction) {
   const courses = road?.segmentCourse;
@@ -74,18 +62,6 @@ function hashRoadDirection(road, direction) {
   h ^= direction > 0 ? 1 : 2;
   h = Math.imul(h, 16777619) >>> 0;
   return h;
-}
-
-/** Deterministic shared stop-and-go jam creep clock per road+direction. */
-function sharedCreepClock(roadHash, now) {
-  const phase = (roadHash >>> 16) % SHARED_CREEP_CYCLE_MS;
-  const pos =
-    (((now + phase) % SHARED_CREEP_CYCLE_MS) + SHARED_CREEP_CYCLE_MS) %
-    SHARED_CREEP_CYCLE_MS;
-  if (pos < SHARED_CREEP_MOVE_MS) {
-    return { moving: true, until: now + (SHARED_CREEP_MOVE_MS - pos) };
-  }
-  return { moving: false, until: now + (SHARED_CREEP_CYCLE_MS - pos) };
 }
 
 /** Evaluate a laterally offset point along segment `segIdx` at fraction `t`. */
@@ -190,14 +166,8 @@ export function createAnimation({ state: layerState, services, parts }) {
     dot.point.pixelSize = dot.nominalSize * fade;
 
     const hidden = dot.point.show === false;
-    let burst = now < (dot.stoppedUntil || 0) ? 0 : 1;
-    let creepUntil = Infinity;
-    if (burst > 0 && dot.jamCreep) {
-      const clock = sharedCreepClock(dot.roadHash, now);
-      creepUntil = clock.until;
-      if (!clock.moving) burst = 0;
-      else burst *= CREEP_BURST;
-    }
+    // Steady slow bumper-to-bumper jam crawl (no lockstep caravan stops).
+    const burst = now < (dot.stoppedUntil || 0) ? 0 : 1;
 
     const moving = !hidden && burst > 0 && dot.mps > 0;
     let motion;
@@ -212,12 +182,8 @@ export function createAnimation({ state: layerState, services, parts }) {
       dot.segEndT = dot.t;
       dot.fadeWakeMs = 0;
       dot.nextEventMs =
-        !hidden && dot.mps > 0
-          ? now < (dot.stoppedUntil || 0)
-            ? dot.stoppedUntil
-            : dot.jamCreep
-              ? creepUntil
-              : Infinity
+        !hidden && dot.mps > 0 && now < (dot.stoppedUntil || 0)
+          ? dot.stoppedUntil
           : Infinity;
       motion = { kind: 'hold', courseDeg: bearing };
     } else {
@@ -226,13 +192,8 @@ export function createAnimation({ state: layerState, services, parts }) {
       const remFrac = dot.direction > 0 ? 1 - dot.t : dot.t;
       const remM = remFrac * length;
       const segDurMs = (remM / effMps) * 1000;
-      let endMs = now + segDurMs;
-      let endT = dot.direction > 0 ? 1 : 0;
-      if (creepUntil < endMs) {
-        const frac = Math.max(0, (creepUntil - now) / Math.max(1, segDurMs));
-        endMs = creepUntil;
-        endT = dot.t + (endT - dot.t) * frac;
-      }
+      const endMs = now + segDurMs;
+      const endT = dot.direction > 0 ? 1 : 0;
       offsetSegmentPoint(dot.road, dot.segIdx, endT, off, dot.segEndPos);
       dot.segStartMs = now;
       dot.segEndMs = endMs;
@@ -271,11 +232,22 @@ export function createAnimation({ state: layerState, services, parts }) {
       };
     }
 
-    const dotStyle = layerState._dotStyle === 'vehicles' ? 'vehicles' : 'dots';
+    const vehicleProvider =
+      layerState._dotStyle === 'vehicles' ? layerState._vehicleSprites : null;
     const hasHalo = Boolean(dot.point.outlineWidth > 0);
-    const baseScale = spriteScaleForPixelSize(dotStyle, dot.nominalSize);
-    const scale =
-      dotStyle === 'dots' ? baseScale * Math.max(0.05, fade) : baseScale;
+    const vehicleSpec = vehicleProvider
+      ? vehicleProvider.resolve(dot, {
+          hasHalo,
+          viewSheets: layerState._viewSheets,
+          iconTrueSize: layerState._iconTrueSize,
+          nominalSize: dot.nominalSize,
+        })
+      : null;
+    const isVehicle = Boolean(vehicleSpec);
+    const baseScale = isVehicle
+      ? vehicleSpec.scale
+      : spriteScaleForPixelSize('dots', dot.nominalSize);
+    const scale = isVehicle ? baseScale : baseScale * Math.max(0.05, fade);
 
     let icon = dot.icon;
     if (!icon) {
@@ -289,18 +261,21 @@ export function createAnimation({ state: layerState, services, parts }) {
     icon.pos.x = dot.segStartPos.x;
     icon.pos.y = dot.segStartPos.y;
     icon.pos.z = dot.segStartPos.z;
-    icon.image = trafficSpriteRef(dotStyle, hasHalo);
-    icon.size = TRAFFIC_SPRITE_BASE_SIZE[dotStyle];
+    icon.image = isVehicle
+      ? vehicleSpec.image
+      : trafficSpriteRef('dots', hasHalo);
+    icon.size = isVehicle ? vehicleSpec.size : TRAFFIC_SPRITE_BASE_SIZE.dots;
     icon.scale = scale;
     icon.alpha = fade;
     icon.color = dot.point.color;
     icon.show = !hidden && fade > 0;
-    if (dotStyle === 'vehicles') {
-      icon.scaleByDistance = VEHICLE_SCALE_BY_DISTANCE;
+    if (isVehicle) {
+      icon.scaleByDistance =
+        vehicleSpec.scaleByDistance || VEHICLE_SCALE_BY_DISTANCE;
       icon.fadeByDistance = dot.point.fadeByDistance;
       if (layerState._iconTrueSize) {
-        icon.trueSizeM = VEHICLE_TRUE_SIZE_M;
-        icon.alignGroundPlane = true;
+        icon.trueSizeM = vehicleSpec.trueSizeM ?? VEHICLE_TRUE_SIZE_M;
+        icon.alignGroundPlane = vehicleSpec.alignGroundPlane;
       } else {
         icon.trueSizeM = undefined;
         icon.alignGroundPlane = undefined;
@@ -311,14 +286,14 @@ export function createAnimation({ state: layerState, services, parts }) {
       icon.trueSizeM = undefined;
       icon.alignGroundPlane = undefined;
     }
-    icon.rotationMode = dotStyle === 'dots' ? 'screen' : 'course';
+    icon.rotationMode = isVehicle ? 'course' : 'screen';
     icon.course = bearing;
     icon.motion = motion;
     if (
       prevCourse !== null &&
       prevCourse !== bearing &&
       layerState._courseGlide &&
-      dotStyle !== 'dots'
+      isVehicle
     ) {
       icon.courseGlide = { fromCourseDeg: prevCourse, t0: now, rateDps: 360 };
     } else {
@@ -675,11 +650,7 @@ export function createAnimation({ state: layerState, services, parts }) {
         MAX_OVERSHOOT_MS,
         Math.max(0, now - dot.nextEventMs),
       );
-      let burst = now < (dot.stoppedUntil || 0) ? 0 : 1;
-      if (burst > 0 && dot.jamCreep) {
-        const clock = sharedCreepClock(dot.roadHash, now);
-        burst = clock.moving ? CREEP_BURST : 0;
-      }
+      const burst = now < (dot.stoppedUntil || 0) ? 0 : 1;
       // Do not gate on `segDurationMs > 0` — a dot starting at `t = 1` (or `t = 0`
       // reverse) or on a zero-length segment must still advance instead of sticking.
       const atSegmentEnd =
@@ -759,11 +730,7 @@ export function createAnimation({ state: layerState, services, parts }) {
         }
         dot.point.pixelSize = dot.nominalSize * dotFadeFactor(dot, now);
 
-        let burst = now < (dot.stoppedUntil || 0) ? 0 : 1;
-        if (burst > 0 && dot.jamCreep) {
-          const clock = sharedCreepClock(dot.roadHash, now);
-          burst = clock.moving ? CREEP_BURST : 0;
-        }
+        const burst = now < (dot.stoppedUntil || 0) ? 0 : 1;
 
         let travel = dot.mps * burst * dt;
         while (travel > 0) {

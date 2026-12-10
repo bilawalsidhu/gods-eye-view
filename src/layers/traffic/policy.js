@@ -211,10 +211,21 @@ export const LANE_SPEED_FACTORS = Object.freeze([1.1, 1.0, 0.9]);
 
 /** Minimum longitudinal headway (m) between vehicles sharing a lane. */
 export const LANE_HEADWAY_M = Object.freeze({
-  free: 22,
-  sim: 22,
-  slow: 14,
-  jam: 8,
+  free: 34,
+  sim: 34,
+  slow: 22,
+  jam: 13,
+});
+
+/** Real-world car/SUV length (m) for dynamic ground-plane / view-sheet vehicle rendering. */
+export const VEHICLE_TRUE_SIZE_M = 6.2;
+
+/** Distance scale curve for symbolic vehicle readability floor at city zoom. */
+export const VEHICLE_SCALE_BY_DISTANCE = Object.freeze({
+  near: 300,
+  nearValue: 1.0,
+  far: 3000,
+  farValue: 0.72,
 });
 
 /** Shared jam-creep cycle per road+direction (ms): move 2.2 s, stop 3.4 s. */
@@ -277,61 +288,61 @@ export const DARK_CASING_PAD_PX = 3;
 export const GLOW_LINE_SPEC = Object.freeze({
   normal: Object.freeze({
     free: Object.freeze({
-      color: Object.freeze(hexColor('#2ecc71', 0.48)),
-      widthPx: 10,
-      power: 0.18,
+      color: Object.freeze(hexColor('#2ecc71', 0.24)),
+      widthPx: 12,
+      power: 0.2,
       casing: false,
     }),
     slow: Object.freeze({
-      color: Object.freeze(hexColor('#f0b23e', 0.72)),
-      widthPx: 12,
-      power: 0.22,
+      color: Object.freeze(hexColor('#f0b23e', 0.42)),
+      widthPx: 14,
+      power: 0.24,
       casing: false,
     }),
     jam: Object.freeze({
-      color: Object.freeze(hexColor('#e05252', 0.9)),
-      widthPx: 15,
-      power: 0.26,
+      color: Object.freeze(hexColor('#e05252', 0.58)),
+      widthPx: 17,
+      power: 0.28,
       casing: false,
     }),
   }),
   mono: Object.freeze({
     free: Object.freeze({
-      color: Object.freeze([1, 1, 1, 0.32]),
-      widthPx: 8,
-      power: 0.16,
+      color: Object.freeze([1, 1, 1, 0.22]),
+      widthPx: 10,
+      power: 0.18,
       casing: false,
     }),
     slow: Object.freeze({
-      color: Object.freeze([1, 1, 1, 0.62]),
-      widthPx: 11,
-      power: 0.22,
+      color: Object.freeze([1, 1, 1, 0.44]),
+      widthPx: 13,
+      power: 0.24,
       casing: true,
     }),
     jam: Object.freeze({
-      color: Object.freeze([1, 1, 1, 0.96]),
-      widthPx: 15,
+      color: Object.freeze([1, 1, 1, 0.72]),
+      widthPx: 17,
       power: 0.28,
       casing: true,
     }),
   }),
   crt: Object.freeze({
     free: Object.freeze({
-      color: Object.freeze([0, 1, 0.4, 0.6]),
-      widthPx: 11,
-      power: 0.32,
+      color: Object.freeze([0, 1, 0.4, 0.34]),
+      widthPx: 12,
+      power: 0.3,
       casing: true,
     }),
     slow: Object.freeze({
-      color: Object.freeze([1, 179 / 255, 0, 0.8]),
-      widthPx: 13,
-      power: 0.32,
+      color: Object.freeze([1, 179 / 255, 0, 0.52]),
+      widthPx: 14,
+      power: 0.3,
       casing: true,
     }),
     jam: Object.freeze({
-      color: Object.freeze([1, 59 / 255, 48 / 255, 0.96]),
-      widthPx: 16,
-      power: 0.32,
+      color: Object.freeze([1, 59 / 255, 48 / 255, 0.7]),
+      widthPx: 17,
+      power: 0.3,
       casing: true,
     }),
   }),

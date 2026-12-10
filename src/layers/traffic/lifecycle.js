@@ -36,6 +36,9 @@ export function createLifecycle({ state: layerState, parts, source }) {
       layerState._iconTrueSize = Boolean(
         gpuDots && caps?.has?.('iconTrueSize'),
       );
+      layerState._viewSheets = Boolean(
+        gpuDots && layerState._vehicleSprites?.register?.(draw, caps),
+      );
       layerState._dotSet = gpuDots
         ? draw.icons({
             id: `traffic:${instance}:dots`,

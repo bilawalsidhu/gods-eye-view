@@ -19,12 +19,31 @@ import {
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { trafficStyleProfile } from '../../data/trafficPresetStyle.js';
 
-function makeGpuFixture(t, { withOverSet = true } = {}) {
+function makeMockVehicleSprites() {
+  return {
+    register: () => true,
+    resolve: (_dot, { viewSheets }) => ({
+      image: viewSheets
+        ? { views: 'aircraft-views', first: 3624, fallback: 'car' }
+        : { svg: '<svg/>' },
+      size: [20, 20],
+      scale: 0.7,
+      trueSizeM: 6.2,
+      alignGroundPlane: viewSheets ? undefined : true,
+    }),
+  };
+}
+
+function makeGpuFixture(t, { withOverSet = true, vehicleSprites = null } = {}) {
   let now = 100000;
   t.mock.method(Date, 'now', () => now);
   const draw = fakeDrawPort();
   const holds = [];
-  const state = createState({ source: {} });
+  const source = {
+    getFlowSessionStats: () => ({ tilesFetched: 0 }),
+    ...(vehicleSprites ? { vehicleSprites } : {}),
+  };
+  const state = createState({ source });
   state._enabled = true;
   state._liveMode = true;
   state._gpuDots = true;
@@ -59,7 +78,7 @@ function makeGpuFixture(t, { withOverSet = true } = {}) {
       },
     },
     parts,
-    source: { getFlowSessionStats: () => ({ tilesFetched: 0 }) },
+    source,
   };
   parts.style = createStyle(ctx);
   parts.model = createModel(ctx);
@@ -157,7 +176,7 @@ test('dot starting at segment end with zero segDurationMs advances instead of st
 });
 
 test('switching Dots/Vehicles, migrating streaks/pulse, and keeping bucket colors with glow lines work in place', (t) => {
-  const f = makeGpuFixture(t);
+  const f = makeGpuFixture(t, { vehicleSprites: makeMockVehicleSprites() });
   f.parts.animation.spawnDotsForRoad(f.road, 500, 4);
   f.state._roads = [f.road];
 
@@ -318,4 +337,82 @@ test('lifecycle initializes GPU icon set with pickable:false when renderer suppo
   assert.equal(trafficStyleProfile('flir'), 'mono');
   assert.equal(trafficStyleProfile('crt'), 'crt');
   lifecycle.methods.destroy(viewer);
+});
+
+test('host-supplied vehicleSprites renders 302-angle car view-sheet and scales brackets with camera zoom', (t) => {
+  const f = makeGpuFixture(t, { vehicleSprites: makeMockVehicleSprites() });
+  f.state._viewSheets = true;
+  f.state._iconTrueSize = true;
+  f.parts.controls.methods.setParams({ dotStyle: 'vehicles' });
+
+  // Bind a mock camera + canvas on the fixture viewer so cssMetersPerPixel computes true zoom extent.
+  const roadPos = f.road.waypoints[0];
+  let camDist = 1800;
+  f.state._viewer = {};
+  bindRenderer(f.state._viewer, {
+    capabilities: new Set(['motionSegments', 'iconTrueSize', 'viewSheets']),
+    draw: f.draw,
+    frame: { on: () => () => {}, requestRender() {} },
+    camera: {
+      on: () => () => {},
+      pose: () => ({
+        position: { x: roadPos.x, y: roadPos.y, z: roadPos.z + camDist },
+        direction: { x: 0, y: 0, z: -1 },
+        height: camDist,
+        fovy: Math.PI / 3,
+      }),
+    },
+    canvas: { clientHeight: 960, clientWidth: 1536 },
+  });
+
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const icon = f.draw.set(f.state._dotSet.id).items.values().next().value;
+  assert.equal(
+    icon.image?.views,
+    'aircraft-views',
+    'vehicles use the host-supplied 302-angle car view-sheet when supported',
+  );
+  assert.ok(icon.trueSizeM > 4.5, 'vehicle view-sheet carries real-world trueSizeM');
+  assert.equal(
+    icon.alignGroundPlane,
+    undefined,
+    'view-sheet frames already encode oblique 3D perspective without flat ground-plane distortion',
+  );
+
+  // Far city zoom (~1800 m): brackets stay compact.
+  const farDetected = f.parts.controls.methods.getDetectableObjects();
+  assert.equal(farDetected.length, 1);
+  const farHalfW = farDetected[0].bracketHalfWidth;
+
+  // Close street zoom (~160 m): brackets expand smoothly to hug the drawn car.
+  camDist = 160;
+  const nearDetected = f.parts.controls.methods.getDetectableObjects();
+  assert.equal(nearDetected.length, 1);
+  assert.ok(
+    nearDetected[0].bracketHalfWidth > farHalfW + 4,
+    `expected close street bracket (${nearDetected[0].bracketHalfWidth}) to expand well beyond city zoom (${farHalfW})`,
+  );
+});
+
+test('standalone Core without host vehicleSprites stays dot-only and hides Vehicles toggle', (t) => {
+  const f = makeGpuFixture(t);
+  f.parts.controls.methods.setParams({ dotStyle: 'vehicles' });
+  assert.equal(f.state._dotStyle, 'dots');
+  const controls = f.parts.controls.methods.getRowControls();
+  assert.equal(controls.segmented, null);
+});
+
+test('jammed vehicles crawl steadily without lockstep stop-and-go freezes', (t) => {
+  const f = makeGpuFixture(t);
+  f.state._liveMode = true;
+  f.road.flow = { level: 0.2, closure: false };
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 2);
+  const dot = f.state._dots[0];
+  assert.equal(dot.bucket, 'jam');
+  const icon = f.draw.set(f.state._dotSet.id).items.get(dot.point.id);
+  assert.equal(
+    icon.motion.kind,
+    'lerp',
+    'jammed vehicles glide continuously instead of freezing in a lockstep caravan',
+  );
 });
