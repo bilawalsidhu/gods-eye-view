@@ -33,6 +33,8 @@ const MONITOR_OCCLUDE_ALL_RAYS =
 
 /** Cosine threshold (sin of angle to the monitor plane) for strictly coplanar singularity hold. */
 const PLANE_EDGE_ON_EPS = 1e-6;
+/** Half-width (m) of the plane-straddling deadband when the eye sits directly on the monitor quad. */
+const GLASS_STRADDLE_EPS_M = 0.08;
 /** Normalized quad-coordinate margin (+hysteresis) so thick rays never graze the video edge. */
 const RAY_OCCLUDE_ENTER_MARGIN = 0.02;
 const RAY_OCCLUDE_EXIT_MARGIN = 0.05;
@@ -309,7 +311,6 @@ export function monitorPlaneOcclusionMaskXYZ(
     return MONITOR_OCCLUDE_ALL_RAYS | MONITOR_OCCLUDE_VOLUME;
   }
 
-  const eyeSign = signedEye > 0 ? 1 : -1;
   const rx = right.x;
   const ry = right.y;
   const rz = right.z;
@@ -322,11 +323,28 @@ export function monitorPlaneOcclusionMaskXYZ(
   const mountU = (mx * rx + my * ry + mz * rz) / halfW;
   const mountV = (mx * ux + my * uy + mz * uz) / halfH;
 
+  // When the eye sits directly over the monitor quad and oscillates within
+  // ±GLASS_STRADDLE_EPS_M of the glass plane itself, keep the rear hemisphere
+  // sign active if all rays were already occluded so ±5 cm plane-crossing
+  // jitter never flickers, while exiting immediately if the eye slides past
+  // the quad edge (|eyeU| or |eyeV| > 1 + RAY_OCCLUDE_EXIT_MARGIN).
+  let effectiveSignedEye = signedEye;
+  if (
+    Math.abs(signedEye) <= GLASS_STRADDLE_EPS_M &&
+    Math.abs(eyeU) <= 1 + RAY_OCCLUDE_EXIT_MARGIN &&
+    Math.abs(eyeV) <= 1 + RAY_OCCLUDE_EXIT_MARGIN &&
+    (previousMask & MONITOR_OCCLUDE_ALL_RAYS) === MONITOR_OCCLUDE_ALL_RAYS
+  ) {
+    effectiveSignedEye = GLASS_STRADDLE_EPS_M;
+  }
+
+  const eyeSign = effectiveSignedEye > 0 ? 1 : -1;
+
   // Homogeneous forward projection of `mount` onto the normalized monitor quad
   // uniformly across rear (0 < t < 1) and front (t > 1) viewing hemispheres.
-  const wMount = eyeSign * (signedEye - signedMount);
-  const uMount = eyeSign * (signedEye * mountU - signedMount * eyeU);
-  const vMount = eyeSign * (signedEye * mountV - signedMount * eyeV);
+  const wMount = eyeSign * (effectiveSignedEye - signedMount);
+  const uMount = eyeSign * (effectiveSignedEye * mountU - signedMount * eyeU);
+  const vMount = eyeSign * (effectiveSignedEye * mountV - signedMount * eyeV);
 
   // Positive margin scale continuous across the mount plane (wMount = 0):
   // equals wMount on the rear hemisphere and far behind the mount, and
@@ -352,9 +370,11 @@ export function monitorPlaneOcclusionMaskXYZ(
         const signedC = sign * (dx * fx + dy * fy + dz * fz);
         const cornerU = (dx * rx + dy * ry + dz * rz) / halfW;
         const cornerV = (dx * ux + dy * uy + dz * uz) / halfH;
-        const wCorner = eyeSign * (signedEye - signedC);
-        const uCorner = eyeSign * (signedEye * cornerU - signedC * eyeU);
-        const vCorner = eyeSign * (signedEye * cornerV - signedC * eyeV);
+        const wCorner = eyeSign * (effectiveSignedEye - signedC);
+        const uCorner =
+          eyeSign * (effectiveSignedEye * cornerU - signedC * eyeU);
+        const vCorner =
+          eyeSign * (effectiveSignedEye * cornerV - signedC * eyeV);
         if (
           homogeneousSegmentEntersMonitorQuad(
             uMount,
@@ -382,7 +402,7 @@ export function monitorPlaneOcclusionMaskXYZ(
       : RAY_OCCLUDE_ENTER_MARGIN;
   const volBound = -wMount - volMargin * marginScale;
   const eyeInsideFrustum =
-    signedEye < 0 &&
+    effectiveSignedEye < 0 &&
     mask === 0 &&
     volBound > 0 &&
     Math.abs(uMount) < volBound &&

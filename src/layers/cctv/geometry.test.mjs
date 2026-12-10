@@ -706,15 +706,22 @@ test('monitorPlaneOcclusionMask updates newly occluded rays during lateral motio
   );
 
   // Stationary oscillation across the monitor plane without lateral crossing
-  // stays locked without flicker until stepping out of the grazing band.
-  let held = maskGraze;
+  // stays locked without flicker at both 2 * halfW and 0.6 * halfW.
+  let heldOuter = maskGraze;
+  let heldInner = maskSlide;
   for (let i = 0; i < 6; i++) {
     const rearM = i % 2 === 0 ? -0.05 : 0.05;
-    held = monitorPlaneOcclusionMask(eyeAt(2, rearM), plane, held);
+    heldOuter = monitorPlaneOcclusionMask(eyeAt(2, rearM), plane, heldOuter);
     assert.equal(
-      held,
+      heldOuter,
       LEFT_ONLY,
-      `oscillation step ${i} holds grazing state without flicker`,
+      `outer oscillation step ${i} holds grazing state without flicker`,
+    );
+    heldInner = monitorPlaneOcclusionMask(eyeAt(0.6, rearM), plane, heldInner);
+    assert.equal(
+      heldInner,
+      ALL_OCCLUDED,
+      `inner oscillation step ${i} at 0.6 * halfW holds occluded state without flicker`,
     );
   }
 });
