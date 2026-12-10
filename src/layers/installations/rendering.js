@@ -15,6 +15,13 @@ let instances = 0;
 
 const DOT_OUTLINE = Object.freeze([0, 0, 0, 0.8]);
 const SELECTED_DOT = Object.freeze([1, 1, 1, 1]);
+const SELECTED_OUTLINE_LIGHTEN = 0.45;
+const lightened = (rgba, amount) => [
+  rgba[0] + (1 - rgba[0]) * amount,
+  rgba[1] + (1 - rgba[1]) * amount,
+  rgba[2] + (1 - rgba[2]) * amount,
+  1,
+];
 
 /** A record's footprint polygons, each its rings of `[lon, lat]`. */
 const footprintsOf = (record) =>
@@ -71,7 +78,7 @@ export function createRendering({
         installationClassLabel(record.class),
         ...(record.memberNames || []).slice(0, 3),
       ],
-      accent: COLOR_BY_CLASS[record.class] || '#9ca6b0',
+      accent: badgeAccent || COLOR_BY_CLASS[record.class] || '#9ca6b0',
     };
   }
 
@@ -275,7 +282,7 @@ export function createRendering({
     for (const item of items) selectedFillIds.push(item.id);
     // Crisp highlighted perimeter ring matching Data Centers' selection outline.
     const outlineColor = badgeAccent
-      ? hexColor('#fff1c2', 0.96)
+      ? lightened(hexColor(badgeAccent, 1), SELECTED_OUTLINE_LIGHTEN)
       : colorFor(record, 1);
     const rawOutlines = outlinesOf(record);
     const selectedLines = rawOutlines.length
@@ -377,7 +384,7 @@ export function createRendering({
       // No dot at a point the names pack may yet replace (`markerPending`).
       show: !record.namedArea && !record.markerPending && !rendered.selected,
       pixelSize: useBadgeMarkers ? 5.5 : 9,
-      color: colorFor(record),
+      color: badgeAccent ? hexColor(badgeAccent, 1) : colorFor(record),
       ...(useBadgeMarkers
         ? { outlineWidth: 0 }
         : { outlineColor: DOT_OUTLINE, outlineWidth: 1 }),
@@ -529,7 +536,9 @@ export function createRendering({
       };
       layerState.renderedKeys.set(record.id, rendered);
       dots.push(dotItem(record, rendered));
-      const outlineColor = colorFor(record, 0.85);
+      const outlineColor = badgeAccent
+        ? hexColor(badgeAccent, 0.85)
+        : colorFor(record, 0.85);
       const outlineMeta = { installationId: record.id };
       const lines = outlinesOf(record);
       for (let i = 0; i < lines.length; i++) {

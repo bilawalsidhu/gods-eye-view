@@ -263,10 +263,439 @@ const STEM_EASE_MAX_STEP_MS = 50;
 /** A drawn factor this close to its target has arrived. */
 const STEM_EASE_EPSILON = 0.004;
 
+/** Selection stem-collapse duration before blooming into the flat badge (ms). */
+export const ATLAS_SELECT_COLLAPSE_MS = 240;
+/** Elapsed time (ms) from click at which the camera flight is requested. */
+export const ATLAS_SELECT_HANDOFF_MS = 160;
+/** Deselection stem-regrowth duration back to the view's stem length (ms). */
+export const ATLAS_SELECT_RELEASE_MS = 160;
+/** Street-tier badge scale-up duration when already flat on the ground (ms). */
+export const ATLAS_SELECT_STREET_SCALE_MS = 120;
+
 /** Smoothstep [0, 1] -> [0, 1] for badge handoff easing. */
 function easeBadge(t) {
   const c = Math.max(0, Math.min(1, t));
   return c * c * (3 - 2 * c);
+}
+
+/** Cubic ease-in-out [0, 1] -> [0, 1] matching the camera handoff curve. */
+function easeInOutCubic(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 4 * c * c * c : 1 - (-2 * c + 2) ** 3 / 2;
+}
+
+/** Cubic ease-out [0, 1] -> [0, 1] for deselection stem regrowth. */
+function easeOutCubic(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - (1 - c) ** 3;
+}
+
+function defaultReducedMotion() {
+  try {
+    return (
+      globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ===
+      true
+    );
+  } catch {
+    return false;
+  }
+}
+
+const IDLE_COLLAPSE_STATE = Object.freeze({
+  phase: 'idle',
+  factor: 0,
+  units: 0,
+  scale: 1,
+  alpha: 1,
+  badgeStep: 0,
+});
+
+/**
+ * Per-layer selection collapse controller (`IDLE -> COLLAPSING -> BLOOMING -> HELD`
+ * and `RELEASING -> IDLE`), shared by all four Atlas marker layer families.
+ *
+ * Holds at most two markers at a time: the newly selected marker descending its
+ * stem (or blooming flat on the ground) and the previously selected marker
+ * regrowing its stem back to the view's height. The camera flight callback
+ * (`onHandoff`) fires once at `ATLAS_SELECT_HANDOFF_MS` (160 ms) from the
+ * frame step, gated by a monotonic selection token so a cancelled or superseded
+ * selection can never fly.
+ *
+ * @param {object} [options]
+ * @param {() => number} [options.now] Clock (ms).
+ * @param {() => boolean} [options.reducedMotion] Motion-reduction predicate.
+ * @param {number} [options.bloomMs=ATLAS_BADGE_EASE_MS] Badge bloom duration (ms).
+ * @param {number} [options.selectedScale=1] Settled selected badge scale.
+ * @param {number} [options.streetStartScale=1] Initial scale when clicking a street badge.
+ */
+export function createAtlasSelectionCollapse({
+  now = () => globalThis.performance?.now?.() ?? Date.now(),
+  reducedMotion = defaultReducedMotion,
+  bloomMs = ATLAS_BADGE_EASE_MS,
+  selectedScale = 1,
+  streetStartScale = 1,
+} = {}) {
+  let tokenCounter = 0;
+  let active = null;
+  let releasing = null;
+
+  function activeSnapshot(a) {
+    return {
+      phase: a.phase,
+      factor: a.factor,
+      units: a.units,
+      scale: a.scale,
+      alpha: a.alpha,
+      badgeStep: a.badgeStep,
+    };
+  }
+
+  function releaseActive(tNow) {
+    if (!active) return;
+    const prev = active;
+    prev.onHandoff = null;
+    active = null;
+    if (reducedMotion()) {
+      releasing = null;
+      return;
+    }
+    releasing = {
+      id: prev.id,
+      startMs: tNow,
+      startFactor: prev.phase === 'collapsing' ? prev.factor : 0,
+      startUnits: prev.phase === 'collapsing' ? prev.units : 0,
+      factor: prev.phase === 'collapsing' ? prev.factor : 0,
+      units: prev.phase === 'collapsing' ? prev.units : 0,
+    };
+  }
+
+  return {
+    /**
+     * Begin or re-trigger selection for `id`.
+     * @param {string} id Marker identifier.
+     * @param {object} [options]
+     * @param {number} [options.stemFactor=0] Current view stem factor (0..1).
+     * @param {number} [options.stemUnits] Current view stem length (SVG units).
+     * @param {boolean} [options.street=false] Whether the marker is a flat street badge.
+     * @param {(() => void)|null} [options.onHandoff=null] Camera flight callback.
+     * @param {boolean} [options.instant=false] Skip straight to HELD (e.g., off-screen pick).
+     * @returns {{ignored: boolean, token: number}}
+     */
+    select(
+      id,
+      {
+        stemFactor = 0,
+        stemUnits,
+        street = false,
+        onHandoff = null,
+        instant = false,
+      } = {},
+    ) {
+      const tNow = now();
+      if (active && active.id === id) {
+        if (active.phase === 'collapsing' || active.phase === 'blooming') {
+          return { ignored: true, token: active.token };
+        }
+        // Re-click in HELD: fire handoff immediately, nothing animates.
+        if (typeof onHandoff === 'function') onHandoff();
+        return { ignored: false, token: active.token };
+      }
+
+      // If `id` was regrowing, pick up from its current stem length.
+      let effectiveFactor = Number.isFinite(stemFactor)
+        ? Math.max(0, Math.min(1, stemFactor))
+        : 0;
+      let effectiveUnits =
+        stemUnits !== undefined
+          ? atlasStemUnits(stemUnits)
+          : atlasStemUnits(effectiveFactor, true);
+      if (releasing && releasing.id === id) {
+        effectiveFactor = releasing.factor;
+        effectiveUnits = releasing.units;
+        releasing = null;
+      }
+
+      if (active) releaseActive(tNow);
+
+      const token = ++tokenCounter;
+      const reduced = instant || reducedMotion();
+      const hasStem = !street && (effectiveFactor > 0 || effectiveUnits > 0);
+
+      if (reduced) {
+        active = {
+          id,
+          token,
+          phase: 'held',
+          startMs: tNow,
+          startFactor: 0,
+          startUnits: 0,
+          factor: 0,
+          units: 0,
+          scale: selectedScale,
+          alpha: 1,
+          badgeStep: ATLAS_BADGE_STEPS,
+          bloomDurationMs: 0,
+          startScale: selectedScale,
+          startAlpha: 1,
+          handoffFired: true,
+          onHandoff: null,
+        };
+        if (typeof onHandoff === 'function') onHandoff();
+        return { ignored: false, token };
+      }
+
+      if (hasStem) {
+        active = {
+          id,
+          token,
+          phase: 'collapsing',
+          startMs: tNow,
+          startFactor:
+            effectiveFactor > 0
+              ? effectiveFactor
+              : effectiveUnits / FULL_STEM_UNITS,
+          startUnits: effectiveUnits,
+          factor:
+            effectiveFactor > 0
+              ? effectiveFactor
+              : effectiveUnits / FULL_STEM_UNITS,
+          units: effectiveUnits,
+          scale: 1,
+          alpha: 1,
+          badgeStep: 0,
+          bloomDurationMs: bloomMs,
+          startScale: BADGE_MIN_SCALE,
+          startAlpha: BADGE_MIN_ALPHA,
+          handoffFired: false,
+          onHandoff: typeof onHandoff === 'function' ? onHandoff : null,
+        };
+        return { ignored: false, token };
+      }
+
+      // No stem (above 25 km, steep view, or street badge): skip collapse and
+      // hand off at t = 0, then bloom into the selected badge.
+      const isStreet = Boolean(street);
+      const startScale = isStreet ? streetStartScale : BADGE_MIN_SCALE;
+      const startAlpha = isStreet ? 1 : BADGE_MIN_ALPHA;
+      const duration = isStreet ? ATLAS_SELECT_STREET_SCALE_MS : bloomMs;
+      active = {
+        id,
+        token,
+        phase: duration > 0 ? 'blooming' : 'held',
+        startMs: tNow,
+        startFactor: 0,
+        startUnits: 0,
+        factor: 0,
+        units: 0,
+        scale: duration > 0 ? startScale : selectedScale,
+        alpha: duration > 0 ? startAlpha : 1,
+        badgeStep: duration > 0 ? 0 : ATLAS_BADGE_STEPS,
+        bloomDurationMs: duration,
+        startScale,
+        startAlpha,
+        handoffFired: typeof onHandoff === 'function',
+        onHandoff: null,
+      };
+      if (typeof onHandoff === 'function') onHandoff();
+      return { ignored: false, token };
+    },
+
+    /**
+     * Attach or update a flight handoff callback for the active selection
+     * (used when focus is requested right after activation, e.g., via an event).
+     * If no handoff has run yet for a stemless/blooming selection, or the marker
+     * is already held, runs immediately. Ignores duplicates once a real handoff
+     * has already run during collapsing/blooming.
+     */
+    attachHandoff(id, onHandoff) {
+      if (typeof onHandoff !== 'function') return false;
+      if (!active || active.id !== id) {
+        onHandoff();
+        return true;
+      }
+      if (active.phase === 'collapsing' && !active.handoffFired) {
+        active.onHandoff = onHandoff;
+        return true;
+      }
+      if (active.phase === 'held' || !active.handoffFired) {
+        active.handoffFired = true;
+        onHandoff();
+        return true;
+      }
+      // Already fired a real handoff during collapsing or blooming: ignore duplicate.
+      return false;
+    },
+
+    /** Deselect the active marker (or `id` if given), cancelling any pending handoff. */
+    deselect(id = null) {
+      if (!active || (id != null && active.id !== id)) return false;
+      releaseActive(now());
+      return true;
+    },
+
+    /** Reset all state and cancel any unfired handoff (layer disable / eviction). */
+    reset() {
+      if (active) active.onHandoff = null;
+      active = null;
+      releasing = null;
+    },
+
+    /**
+     * Advance collapse, handoff, bloom, and release by one frame.
+     * @param {number} [nowMs] Current frame clock (ms).
+     * @param {number} [viewStemFactor=0] Current view stem factor (0..1).
+     * @param {number} [viewStemUnits] Current view stem length (SVG units).
+     * @returns {boolean} True if visual state changed this frame.
+     */
+    step(
+      nowMs = now(),
+      viewStemFactor = 0,
+      viewStemUnits = atlasStemUnits(viewStemFactor, true),
+    ) {
+      let changed = false;
+      const clampedViewFactor = Number.isFinite(viewStemFactor)
+        ? Math.max(0, Math.min(1, viewStemFactor))
+        : 0;
+      const clampedViewUnits = atlasStemUnits(viewStemUnits);
+
+      if (active && active.phase === 'collapsing') {
+        const currentToken = active.token;
+        const elapsed = Math.max(0, nowMs - active.startMs);
+        if (!active.handoffFired && elapsed >= ATLAS_SELECT_HANDOFF_MS) {
+          const cb = active.onHandoff;
+          active.onHandoff = null;
+          if (typeof cb === 'function') {
+            active.handoffFired = true;
+            cb();
+          }
+        }
+        // Re-check active in case the handoff callback changed selection.
+        if (active && active.token === currentToken) {
+          if (elapsed >= ATLAS_SELECT_COLLAPSE_MS) {
+            active.phase = active.bloomDurationMs > 0 ? 'blooming' : 'held';
+            active.startMs = active.startMs + ATLAS_SELECT_COLLAPSE_MS;
+            active.factor = 0;
+            active.units = 0;
+            active.badgeStep = active.phase === 'held' ? ATLAS_BADGE_STEPS : 0;
+            active.scale =
+              active.phase === 'held' ? selectedScale : active.startScale;
+            active.alpha = active.phase === 'held' ? 1 : active.startAlpha;
+            changed = true;
+          } else {
+            const e = easeInOutCubic(elapsed / ATLAS_SELECT_COLLAPSE_MS);
+            const nextFactor = Math.min(
+              clampedViewFactor,
+              active.startFactor * (1 - e),
+            );
+            const nextUnits = Math.min(
+              clampedViewUnits,
+              atlasStemUnits(active.startUnits * (1 - e)),
+            );
+            if (nextFactor !== active.factor || nextUnits !== active.units) {
+              active.factor = nextFactor;
+              active.units = nextUnits;
+              changed = true;
+            }
+          }
+        }
+      }
+
+      if (active && active.phase === 'blooming') {
+        const elapsed = Math.max(0, nowMs - active.startMs);
+        if (elapsed >= active.bloomDurationMs) {
+          active.phase = 'held';
+          active.badgeStep = ATLAS_BADGE_STEPS;
+          active.scale = selectedScale;
+          active.alpha = 1;
+          changed = true;
+        } else {
+          const raw = elapsed / active.bloomDurationMs;
+          const nextStep = Math.round(raw * ATLAS_BADGE_STEPS);
+          const eased = easeBadge(nextStep / ATLAS_BADGE_STEPS);
+          const nextScale =
+            active.startScale + (selectedScale - active.startScale) * eased;
+          const nextAlpha = active.startAlpha + (1 - active.startAlpha) * eased;
+          if (
+            nextStep !== active.badgeStep ||
+            nextScale !== active.scale ||
+            nextAlpha !== active.alpha
+          ) {
+            active.badgeStep = nextStep;
+            active.scale = nextScale;
+            active.alpha = nextAlpha;
+            changed = true;
+          }
+        }
+      }
+
+      if (releasing) {
+        const elapsed = Math.max(0, nowMs - releasing.startMs);
+        if (
+          elapsed >= ATLAS_SELECT_RELEASE_MS ||
+          (clampedViewFactor <= releasing.startFactor &&
+            clampedViewUnits <= releasing.startUnits)
+        ) {
+          releasing = null;
+          changed = true;
+        } else {
+          const e = easeOutCubic(elapsed / ATLAS_SELECT_RELEASE_MS);
+          const nextFactor =
+            releasing.startFactor +
+            (clampedViewFactor - releasing.startFactor) * e;
+          const nextUnits = atlasStemUnits(
+            releasing.startUnits +
+              (clampedViewUnits - releasing.startUnits) * e,
+          );
+          if (
+            nextFactor !== releasing.factor ||
+            nextUnits !== releasing.units
+          ) {
+            releasing.factor = nextFactor;
+            releasing.units = nextUnits;
+            changed = true;
+          }
+        }
+      }
+
+      return changed;
+    },
+
+    /** Visual state for `id` (IDLE when not tracked by this controller). */
+    stateFor(id) {
+      if (active && active.id === id) return activeSnapshot(active);
+      if (releasing && releasing.id === id) {
+        return {
+          phase: 'releasing',
+          factor: releasing.factor,
+          units: releasing.units,
+          scale: 1,
+          alpha: 1,
+          badgeStep: 0,
+        };
+      }
+      return IDLE_COLLAPSE_STATE;
+    },
+
+    /** IDs currently tracked (at most 2: active and/or releasing). */
+    trackedIds() {
+      const ids = [];
+      if (active) ids.push(active.id);
+      if (releasing) ids.push(releasing.id);
+      return ids;
+    },
+
+    get activeId() {
+      return active?.id ?? null;
+    },
+
+    get releasingId() {
+      return releasing?.id ?? null;
+    },
+
+    get animating() {
+      return Boolean((active && active.phase !== 'held') || releasing);
+    },
+  };
 }
 
 /**
@@ -496,7 +925,62 @@ function stemMarkup(id, color, top, bottom, { opacity, width }) {
 }
 
 /**
- * Cached rimless luminous glow head standing on a fine gradient stem. With
+ * Per-altitude-band luminous orb recipes shared across static point layers.
+ * Units are SVG units in the 48-unit sprite (drawn 24 CSS px wide = 0.5 px/u).
+ * Every band satisfies the structural clump-cap invariants:
+ * - peak halo opacity <= 0.55 and mid halo opacity <= 0.24
+ * - halo radius (CSS px) * maxScale <= 0.9 * cellPitchPx
+ */
+export const ATLAS_ORB_RECIPES = Object.freeze({
+  orbital: Object.freeze({
+    coreRadius: 4.0,
+    coreOpacity: 0.95,
+    rimWidth: 1.2,
+    haloRadius: 10,
+    haloOpacity: 0.34,
+    haloMidOpacity: 0.12,
+    pip: false,
+    cellPitchPx: 16,
+    maxScale: 1.0,
+  }),
+  continental: Object.freeze({
+    coreRadius: 6.0,
+    coreOpacity: 0.95,
+    rimWidth: 1.6,
+    haloRadius: 13,
+    haloOpacity: 0.42,
+    haloMidOpacity: 0.16,
+    pip: true,
+    cellPitchPx: 12,
+    maxScale: 1.2,
+  }),
+  regional: Object.freeze({
+    coreRadius: 6.4,
+    coreOpacity: 0.95,
+    rimWidth: 1.6,
+    haloRadius: 14,
+    haloOpacity: 0.48,
+    haloMidOpacity: 0.2,
+    pip: true,
+    cellPitchPx: 9,
+    maxScale: 1.0,
+  }),
+  metro: Object.freeze({
+    coreRadius: 6.4,
+    coreOpacity: 0.95,
+    rimWidth: 1.6,
+    haloRadius: 15,
+    haloOpacity: 0.55,
+    haloMidOpacity: 0.24,
+    pip: true,
+    cellPitchPx: null,
+    maxScale: 1.0,
+  }),
+});
+
+/**
+ * Cached luminous glow head standing on a fine gradient stem, with a dark
+ * hairline contact rim so dense clusters stay countable on bright ground. With
  * `stem: 'none'` it is a plain 48 x 48 glow dot drawn centred on its anchor.
  * @param {object} options
  * @param {string} options.color Head and stem colour (`#rrggbb`).
@@ -504,9 +988,13 @@ function stemMarkup(id, color, top, bottom, { opacity, width }) {
  *   by named variant.
  * @param {number} [options.stemUnits] Stem length in SVG units, over `stem`:
  *   drawn at the nearest baked length (`atlasStemUnits`).
- * @param {number} [options.coreRadius=6.4] Translucent core radius (units).
- * @param {number} [options.haloRadius=17] Halo radius (units).
- * @param {number} [options.haloOpacity=0.78] Halo opacity at the core.
+ * @param {number} [options.coreRadius=6.4] Core radius (units).
+ * @param {number} [options.coreOpacity=0.95] Core fill opacity.
+ * @param {number} [options.haloRadius=15] Halo radius (units).
+ * @param {number} [options.haloOpacity=0.55] Halo opacity at the core edge.
+ * @param {number} [options.haloMidOpacity] Optional mid-stop halo opacity.
+ * @param {boolean} [options.rim=true] Dark contact ring (`#04070b` @ 0.55).
+ * @param {number} [options.rimWidth=1.6] Contact ring stroke width (units).
  * @param {boolean} [options.pip=false] A white hot-spot in the core.
  * @param {number} [options.stemOpacity=0.85] Stem opacity under the head.
  * @param {number} [options.stemWidth=2] Stem width under the head (units).
@@ -517,9 +1005,13 @@ export function atlasGlowStemSvg({
   color,
   stem = 'full',
   stemUnits: givenUnits,
-  coreRadius = 6.4,
-  haloRadius = 17,
-  haloOpacity = 0.78,
+  coreRadius = ATLAS_ORB_RECIPES.metro.coreRadius,
+  coreOpacity = ATLAS_ORB_RECIPES.metro.coreOpacity,
+  haloRadius = ATLAS_ORB_RECIPES.metro.haloRadius,
+  haloOpacity = ATLAS_ORB_RECIPES.metro.haloOpacity,
+  haloMidOpacity = null,
+  rim = true,
+  rimWidth = ATLAS_ORB_RECIPES.metro.rimWidth,
   pip = false,
   stemOpacity = 0.85,
   stemWidth = 2,
@@ -529,31 +1021,42 @@ export function atlasGlowStemSvg({
     givenUnits === undefined
       ? (ATLAS_STEM_UNITS[stem] ?? ATLAS_STEM_UNITS.full)
       : atlasStemUnits(givenUnits);
+  const midOpacity = Number.isFinite(haloMidOpacity)
+    ? haloMidOpacity
+    : Number((haloOpacity * 0.436).toFixed(3));
+  const effectiveRim = rim !== false && rimWidth > 0 ? rimWidth : 0;
   const key =
-    `glow-stem:${color}:${stemUnits}:${coreRadius}:${haloRadius}:` +
-    `${haloOpacity}:${pip ? 1 : 0}:${stemOpacity}:${stemWidth}:${hollow ? 1 : 0}`;
+    `glow-stem:${color}:${stemUnits}:${coreRadius}:${coreOpacity}:` +
+    `${haloRadius}:${haloOpacity}:${midOpacity}:${effectiveRim}:` +
+    `${pip ? 1 : 0}:${stemOpacity}:${stemWidth}:${hollow ? 1 : 0}`;
   return cached(key, () => {
     // Stemmed: the ground at 24 + stemUnits, mirrored by a transparent half.
     const groundUnits = 24 + stemUnits;
     const heightUnits = stemUnits ? 2 * groundUnits : UNITS;
     const corePct = Math.round((coreRadius / haloRadius) * 100);
+    const rimCircle = effectiveRim
+      ? `<circle cx="24" cy="24" r="${coreRadius + effectiveRim / 2}" ` +
+        `fill="none" stroke="#04070b" stroke-opacity="0.55" ` +
+        `stroke-width="${effectiveRim}"/>`
+      : '';
     const head =
       `<radialGradient id="h" cx="50%" cy="50%" r="50%">` +
       `<stop offset="0%" stop-color="${color}" stop-opacity="${haloOpacity}"/>` +
       `<stop offset="${corePct}%" stop-color="${color}" ` +
       `stop-opacity="${haloOpacity}"/>` +
       `<stop offset="${Math.min(99, corePct + 30)}%" stop-color="${color}" ` +
-      `stop-opacity="${(haloOpacity * 0.44).toFixed(3)}"/>` +
+      `stop-opacity="${midOpacity}"/>` +
       `<stop offset="100%" stop-color="${color}" stop-opacity="0"/>` +
       `</radialGradient>` +
       `<circle cx="24" cy="24" r="${haloRadius}" fill="url(#h)"/>` +
+      rimCircle +
       (hollow
         ? `<circle cx="24" cy="24" r="${coreRadius}" fill="none" ` +
-          `stroke="${color}" stroke-opacity="0.65" stroke-width="1.4"/>`
+          `stroke="${color}" stroke-opacity="${coreOpacity}" stroke-width="1.6"/>`
         : `<circle cx="24" cy="24" r="${coreRadius}" fill="${color}" ` +
-          `fill-opacity="0.86"/>`) +
+          `fill-opacity="${coreOpacity}"/>`) +
       (pip
-        ? `<circle cx="24" cy="24" r="2.1" fill="#ffffff" fill-opacity="0.94"/>`
+        ? `<circle cx="24" cy="24" r="2.0" fill="#ffffff" fill-opacity="0.94"/>`
         : '');
     const body = stemUnits
       ? stemMarkup('s', color, 24 + coreRadius + 0.6, groundUnits, {

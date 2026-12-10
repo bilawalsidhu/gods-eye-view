@@ -565,29 +565,55 @@ export function createAlprPresentation({ state, services, source }) {
       ? toLonLatH(existingSurface)?.height
       : fastGroundHeight(record);
     const center = fromDegrees(record.longitude, record.latitude, height ?? 0);
-    if (!selectRecord(nearest.id, { deferDepth: true, initialHeight: height }))
-      return false;
-    port.flyToBounds(
-      { center, radius: 30 },
-      {
-        durationS: 1.2,
-        offset: {
-          heading: port.pose().heading || 0,
-          pitch: -Math.PI / 4,
-          range: 800,
+    const flyToCamera = () => {
+      if (!state.enabled || !state.viewer || isFollowing(state.viewer)) return;
+      const livePort = cameraOf(state.viewer);
+      livePort.flyToBounds(
+        { center, radius: 30 },
+        {
+          durationS: 1.2,
+          easing: 'cubicInOut',
+          offset: {
+            heading: livePort.pose().heading || 0,
+            pitch: -Math.PI / 4,
+            range: 800,
+          },
         },
-      },
-    );
-    governorRequestRender('alpr-focus');
+      );
+      governorRequestRender('alpr-focus');
+    };
+    if (
+      !selectRecord(nearest.id, {
+        deferDepth: true,
+        initialHeight: height,
+        onHandoff: flyToCamera,
+      })
+    )
+      return false;
     return true;
   }
 
   const MAX_SELECTED_DEPTH_MISSES = 15;
 
-  function selectRecord(id, { deferDepth = false, initialHeight = null } = {}) {
+  function selectRecord(
+    id,
+    { deferDepth = false, initialHeight = null, onHandoff = null } = {},
+  ) {
     const carrier = markers.get(id);
     if (!carrier || !state.recordById.has(id)) return false;
-    clearSelection();
+    // Re-clicking the same marker during COLLAPSING or BLOOMING is ignored.
+    const existingPhase = markers.atlasSelectionState?.(id)?.phase;
+    if (
+      state.selectedId === id &&
+      (existingPhase === 'collapsing' || existingPhase === 'blooming')
+    )
+      return true;
+    const prevSelectedId = state.selectedId;
+    if (prevSelectedId && prevSelectedId !== id) {
+      const prevCarrier = markers.get(prevSelectedId);
+      const prevRecord = state.recordById.get(prevSelectedId);
+      if (prevCarrier && prevRecord) updateAppearance(prevCarrier, false);
+    }
     state.selectedId = id;
     selectionStartedAt = globalThis.performance?.now?.() ?? Date.now();
     const record = state.recordById.get(id);
@@ -606,6 +632,7 @@ export function createAlprPresentation({ state, services, source }) {
         initialHeight,
       );
     }
+    markers.selectAtlas?.(id, onHandoff);
     updateAppearance(carrier, true);
     state.lastAnchorSampleAt = deferDepth ? Date.now() : 0;
     // The callout's clearance before the card first publishes it.
@@ -614,20 +641,26 @@ export function createAlprPresentation({ state, services, source }) {
     updateSelectedAnchor({ allowDepth: !deferDepth });
     overlay.sync(visibleRecords);
     markers.flush();
-    governorRequestRender('alpr-selection');
+    governorRequestRender(
+      markers.atlasSelectionAnimating ? 'atlas-select' : 'alpr-selection',
+    );
     return true;
   }
 
   function clearSelection() {
-    const carrier = state.selectedId ? markers.get(state.selectedId) : null;
-    const record = state.recordById.get(state.selectedId);
+    const prevId = state.selectedId;
+    const carrier = prevId ? markers.get(prevId) : null;
+    const record = state.recordById.get(prevId);
+    if (prevId) markers.deselectAtlas?.(prevId);
     if (carrier && record) updateAppearance(carrier, false);
     state.selectedId = null;
     selectionStartedAt = 0;
     overlay.sync(visibleRecords);
     markers.flush();
     clearSelectedEntityContextForLayer(LAYER_ID);
-    governorRequestRender('alpr-selection');
+    governorRequestRender(
+      markers.atlasSelectionAnimating ? 'atlas-select' : 'alpr-selection',
+    );
   }
 
   /**
@@ -896,12 +929,18 @@ export function createAlprPresentation({ state, services, source }) {
       const id =
         overlay.pick(event.screenPosition) ||
         (hit && hit.set === markers.icons?.id ? hit.id : null);
-      if (
-        id &&
-        state.recordById.has(id) &&
-        (id !== state.selectedId || getSelectedEntityContext()?.id !== id)
-      ) {
-        selectRecord(id);
+      if (id && state.recordById.has(id)) {
+        const phase = markers.atlasSelectionState?.(id)?.phase;
+        if (
+          id === state.selectedId &&
+          (phase === 'collapsing' || phase === 'blooming')
+        )
+          return;
+        if (id !== state.selectedId || getSelectedEntityContext()?.id !== id) {
+          selectRecord(id);
+        } else if (state.selectedId) {
+          clearSelection();
+        }
       } else if (state.selectedId) clearSelection();
     });
   }
