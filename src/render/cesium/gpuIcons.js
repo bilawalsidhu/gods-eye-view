@@ -418,9 +418,9 @@ export function createGpuIcons({
   function check(items, spec = {}, record = null) {
     // Atlas slots these items would take anew: they must all fit.
     const fresh = new Set();
-    // The sheets the set draws views from: its record's, then these items'
-    // in turn, at most MAX_SET_SHEETS.
-    let sheets = record?.sheets ?? null;
+    // The sheets the set currently draws views from: its active record slots,
+    // then these items' in turn, at most MAX_SET_SHEETS.
+    let sheets = record?.sheets ? record.sheets.filter(Boolean) : null;
     for (const item of items) {
       // A row's look as written was checked when it was written.
       if (record?.gpu?.drawsLook(item)) continue;
@@ -532,11 +532,10 @@ export function createGpuIcons({
       translucent: () => spec.blend === 'translucent',
       blend: () => spec.blend,
       drawOrder: () => spec.drawOrder ?? 0,
-      // The set's sheets by index: the first a view drew from, then the
-      // second.
+      // The set's active sheets by index: only slots referenced by live rows.
       views: (index) => {
         const id = record.sheets?.[index];
-        return id === undefined ? null : (viewsOf(id) ?? null);
+        return !id ? null : (viewsOf(id) ?? null);
       },
       // Picked as the draw port's other items are: `{set, id, meta}` as
       // the item now is, hidden row by row for drill picks.
@@ -557,6 +556,40 @@ export function createGpuIcons({
     const clockMs = () => Cesium.JulianDate.toDate(clockTime()).getTime();
     // Rows drawn as part of a cluster, hidden.
     let clustered = new Set();
+    // Active view-sheet slot (0 or 1) per row id, and live row counts per slot.
+    // Dropping a slot to 0 rows clears `record.sheets[slot]` so unused view sheet
+    // textures are released immediately instead of pinned for the set's lifetime.
+    const rowSheet = new Map();
+    const sheetCounts = [0, 0];
+    let sheetDropped = false;
+
+    function setRowSheet(id, slot) {
+      const prev = rowSheet.get(id);
+      if (prev === slot) return;
+      if (prev !== undefined) {
+        sheetCounts[prev] -= 1;
+        if (sheetCounts[prev] === 0 && record.sheets) {
+          record.sheets[prev] = null;
+          if (!record.sheets[0] && !record.sheets[1]) record.sheets = null;
+          sheetDropped = true;
+        }
+      }
+      if (slot >= 0) {
+        rowSheet.set(id, slot);
+        sheetCounts[slot] += 1;
+      } else {
+        rowSheet.delete(id);
+      }
+    }
+
+    function releaseSheetResources() {
+      const dropped = sheetDropped;
+      sheetDropped = false;
+      if (host.isDestroyed?.()) return;
+      if (set.count === 0) host.releaseGpuResources();
+      else if (dropped) host.releaseUnusedViews();
+    }
+
     // What each row's segment was last written from, by id.
     const written = new Map();
     // What each row's look was last written from, by id.
@@ -779,7 +812,16 @@ export function createGpuIcons({
         // First sheet cell and the atlas slot used until the sheet is ready.
         record.sheets ??= [];
         let index = record.sheets.indexOf(item.image.views);
-        if (index < 0) index = record.sheets.push(item.image.views) - 1;
+        if (index < 0) {
+          const free = record.sheets.indexOf(null);
+          if (free >= 0) {
+            record.sheets[free] = item.image.views;
+            index = free;
+          } else {
+            index = record.sheets.push(item.image.views) - 1;
+          }
+        }
+        setRowSheet(item.id, index);
         second = index === 1;
         const fallback =
           item.image.fallback === undefined
@@ -791,6 +833,7 @@ export function createGpuIcons({
         set.setSize(row, width, height);
         writeTurn(row, turnOf(item));
       } else {
+        setRowSheet(item.id, -1);
         const far = slotOf(item.image, item);
         const near = item.imageLod ? slotOf(item.imageLod.near, item) : far;
         writeImageOrHold(
@@ -1039,6 +1082,18 @@ export function createGpuIcons({
       return heights.now(carto, { against: 'terrain' });
     }
 
+    function removeRowState(id) {
+      set.remove(id);
+      written.delete(id);
+      looks.delete(id);
+      held.delete(id);
+      grounded.delete(id);
+      groundQueue.delete(id);
+      unsampled.delete(id);
+      groundKeys.delete(id);
+      setRowSheet(id, -1);
+    }
+
     /** Bring the rows in line with every item. */
     function sync() {
       fresh = false;
@@ -1050,28 +1105,37 @@ export function createGpuIcons({
       looks.clear();
       for (let row = set.count - 1; row >= 0; row--) {
         const id = set.idAt(row);
-        if (!record.items.has(id)) {
-          set.remove(id);
-          written.delete(id);
-          looks.delete(id);
-          held.delete(id);
-        }
+        if (!record.items.has(id)) removeRowState(id);
       }
       if (held.size === 0) {
         stopHeld?.();
         stopHeld = null;
       }
       for (const item of record.items.values()) writeRow(item);
+      releaseSheetResources();
     }
 
     const api = {
       host,
       set,
       sync,
-      /** Release atlas listeners and pending held looks when this set goes. */
+      /** Release atlas listeners, pending held looks and GPU resources when this set goes. */
       dispose() {
         disposed = true;
         clearHeld();
+        rowSheet.clear();
+        sheetCounts[0] = 0;
+        sheetCounts[1] = 0;
+        sheetDropped = false;
+        record.sheets = null;
+        written.clear();
+        looks.clear();
+        confirmed.clear();
+        grounded.clear();
+        groundQueue.clear();
+        unsampled.clear();
+        groundKeys.clear();
+        if (!host.isDestroyed?.()) host.releaseGpuResources();
         if (record.gpu === api) record.gpu = null;
       },
       /** Whether an item would write the look its row was written with. */
@@ -1089,6 +1153,7 @@ export function createGpuIcons({
           if (fresh) return sync();
           columnIds = null;
           for (const item of items) writeRow(record.items.get(item.id) ?? item);
+          releaseSheetResources();
         } finally {
           confirmed.clear();
         }
@@ -1097,17 +1162,13 @@ export function createGpuIcons({
       drop(ids) {
         if (fresh) return sync();
         columnIds = null;
-        for (const id of ids) {
-          set.remove(id);
-          written.delete(id);
-          looks.delete(id);
-          held.delete(id);
-        }
+        for (const id of ids) removeRowState(id);
         if (held.size === 0) {
           stopHeld?.();
           stopHeld = null;
         }
         if (record.items.size === 0) movingUntil = -Infinity;
+        releaseSheetResources();
       },
       /**
        * Columns as rows, as the contract's `Columns`: each column's value
@@ -1128,10 +1189,7 @@ export function createGpuIcons({
           for (const id of [...record.items.keys()])
             if (!keep.has(id)) {
               record.items.delete(id);
-              set.remove(id);
-              written.delete(id);
-              looks.delete(id);
-              held.delete(id);
+              removeRowState(id);
             }
           if (held.size === 0) {
             stopHeld?.();
@@ -1171,6 +1229,7 @@ export function createGpuIcons({
             writeRow(item, { motion });
           }
         columnIds = ids;
+        releaseSheetResources();
       },
       /**
        * After `setOptions`: the cull lift follows `horizonCull`, and every
