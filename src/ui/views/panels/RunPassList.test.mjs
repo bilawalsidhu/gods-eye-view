@@ -1,4 +1,4 @@
-// src/ui/views/panels/RunPassList.test.mjs — a Next satellite pass run in
+// src/ui/views/panels/RunPassList.test.mjs — a Next pass of a satellite run in
 // Context ▸ Runs: a card with the pass to come (or under way), counting
 // down, its facts, Path and Open; then the window's bar and every pass as a
 // row by day, a row's click putting its pass in the card.
@@ -63,18 +63,25 @@ const passTimes = defineTool({
   run: async () => ({ summary: 'passes', data: answer.data }),
 });
 
-async function mount(t, { evidence, fallbacks = [], hours = 24, capped = false, layout = 'passList' }) {
+async function mount(t, { evidence, fallbacks = [], hours = 24, back = 0, ranAt = 0, capped = false, layout = 'passList' }) {
   answer = {
     evidence,
     fallbacks,
     layout,
-    data: { window: { from: at(0), to: at(hours * 60) }, capped },
+    data: {
+      // A window with hours back (Imaging passes) says when the run was.
+      // `ranAt` minutes from now: a run opened again later.
+      window: back
+        ? { from: at(ranAt - back * 60), now: at(ranAt), to: at(ranAt + hours * 60) }
+        : { from: at(0), to: at(hours * 60) },
+      capped,
+    },
   };
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'satellite_pass',
     tool: 'pass_times',
-    title: 'Next satellite pass',
+    title: 'Next pass of a satellite',
     group: 'monitor',
     frame: 'orbit',
     appliesTo: { scopes: ['aoi', 'scene'] },
@@ -96,7 +103,14 @@ async function mount(t, { evidence, fallbacks = [], hours = 24, capped = false, 
   const runs = createRuns({ registry, catalog: composeCatalog({ tools: [passTimes] }), artifacts });
   const pinia = createPinia();
   const store = useRunsStore(pinia);
-  store.connect({ runs, registry, scopes: () => [], frameRun: () => {} });
+  const imagery = [];
+  store.connect({
+    runs,
+    registry,
+    scopes: () => [],
+    frameRun: () => {},
+    showImagery: async (runId, index) => (imagery.push(index), { run: { runId } }),
+  });
   t.after(() => store.connect(null));
   document.body.replaceChildren();
   const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
@@ -106,7 +120,7 @@ async function mount(t, { evidence, fallbacks = [], hours = 24, capped = false, 
   await runs.done(run.runId);
   store.select(run.runId);
   await nextTick();
-  return { store, runs, runId: run.runId };
+  return { store, runs, runId: run.runId, imagery };
 }
 
 const $ = (selector) => document.querySelector(selector);
@@ -274,4 +288,251 @@ test('a pass under way counts down in its row', async (t) => {
   const left = $('[data-run-pass-row] .run-passes__left');
   assert.match(text(left), /^\d+:\d\d left$/);
   assert.equal(left.classList.contains('run-passes__left--now'), true);
+});
+
+test('an imaging pass: the card says when it images the place, how far its track passes and the sun; rows give the distance', async (t) => {
+  const imaging = (rise, km, sun) =>
+    pass(rise, 1, {
+      name: 'SENTINEL-2C',
+      maxDeg: 86,
+      imaging: {
+        coverage: 'swath',
+        closest: at(rise + 0.5),
+        km,
+        offNadir: 3.6,
+        sun,
+        daylight: sun >= 5,
+        sensor: 'Sentinel-2A/B/C',
+        field: { kind: 'swath', inner_km: 0, outer_km: 145, side: null },
+      },
+    });
+  await mount(t, { evidence: [imaging(3757, 50, 46), imaging(4100, 120, 40)], hours: 72 });
+  assert.equal(text($('[data-run-pass-label]')), 'Next pass that can image it · SENTINEL-2C');
+  assert.deepEqual(
+    $$('[data-run-pass-card] dt').map(text),
+    ['Images it', 'Ground track', 'Sun', 'Highest', 'Sensor'],
+  );
+  assert.equal(text($('[data-run-pass-card] [data-fact="track"] dd')), '50 km away · swath reaches 145 km');
+  assert.equal(text($('[data-run-pass-card] [data-fact="sun"] dd')), '46° · daylight');
+  assert.equal(text($('[data-run-pass-card] [data-fact="highest"] dd')), '86°');
+  assert.equal(text($('[data-run-pass-card] [data-fact="sensor"] dd')), 'Sentinel-2A/B/C');
+  assert.equal(text($('[data-run-window-label]')), 'Next 72 hours · 2 passes');
+  assert.deepEqual(
+    $$('[data-run-pass-row] .nearby-lists__meta').map(text),
+    ['50 km', '120 km'],
+  );
+});
+
+test('a radar card says where it looks and that it images in the dark; a tasked one its angle', async (t) => {
+  const looking = pass(30, 1, {
+    name: 'SENTINEL-1A',
+    imaging: {
+      coverage: 'reach',
+      closest: at(30.5),
+      km: 262,
+      offNadir: 31,
+      sun: -20,
+      daylight: false,
+      sensor: 'Sentinel-1A/C/D',
+      field: { kind: 'reach', inner_km: 206, outer_km: 637, side: 'right' },
+    },
+  });
+  const pointing = pass(90, 1, {
+    name: 'WORLDVIEW-3',
+    imaging: {
+      coverage: 'reach',
+      closest: at(90.5),
+      km: 210,
+      offNadir: 18.4,
+      sun: 30,
+      daylight: true,
+      sensor: 'WorldView-3',
+      field: { kind: 'reach', inner_km: 0, outer_km: 651, side: null },
+    },
+  });
+  await mount(t, { evidence: [looking, pointing], hours: 72 });
+  assert.equal(text($('[data-run-pass-card] [data-fact="track"] dd')), '262 km away · looks 206–637 km out');
+  assert.equal(text($('[data-run-pass-card] [data-fact="sun"] dd')), '-20° · dark');
+  $('[data-run-pass-row="1"]').click();
+  await nextTick();
+  assert.equal(text($('[data-run-pass-card] [data-fact="track"] dd')), '210 km away · 18° off nadir');
+});
+
+/**
+ * A satellite's row in an Imaging passes run: its next pass, or its last
+ * (`section: 'recent'`), with how many it has in the window.
+ */
+function satellite(name, rise, { minutes = 8, section = 'upcoming', passes = 1, km = 300, coverage = 'swath', imagery } = {}) {
+  const item = pass(rise, minutes, {
+    name,
+    maxDeg: 61,
+    visible: undefined,
+    sunlit: undefined,
+    observerDark: undefined,
+    passes,
+    imaging: {
+      coverage,
+      closest: at(rise + minutes / 2),
+      km,
+      offNadir: 12,
+      sun: 30,
+      daylight: true,
+      sensor: 'ICEYE',
+      field: { kind: 'reach', inner_km: 0, outer_km: 480, side: null },
+    },
+  });
+  return { ...item, section, time: item.pass.imaging.closest, ...(imagery ? { imagery } : {}) };
+}
+
+test('Imaging passes: a row per satellite, named first, with its time, distance and passes under it', async (t) => {
+  await mount(t, {
+    back: 24,
+    evidence: [
+      satellite('ICEYE-X66', 10, { km: 335 }),
+      satellite('NOAA 21 (JPSS-2)', 17, { km: 561, passes: 4 }),
+      satellite('ICEYE-X52', -16, { section: 'recent', km: 249 }),
+      satellite('ALOS-4', -60, { section: 'recent', km: 390 }),
+    ],
+  });
+  assert.equal(text($('[data-run-pass-label]')), 'Next pass that can image it · ICEYE-X66');
+  assert.equal(text($('[data-run-window-label]')), 'Last 24 h and next 24 h');
+  assert.deepEqual($$('[data-run-section-label]').map(text), ['Coming up · 2 satellites', 'Recent · 2 satellites']);
+  const rows = $$('[data-run-pass-row]');
+  assert.deepEqual(rows.map((row) => text(row.querySelector('.run-passes__name'))), [
+    'ICEYE-X66',
+    'NOAA 21 (JPSS-2)',
+    'ICEYE-X52',
+    'ALOS-4',
+  ]);
+  assert.match(text(rows[0].querySelector('.run-passes__line')), /^\d{1,2}:\d\d( [AP]M)? · 335 km$/);
+  assert.match(text(rows[1].querySelector('.run-passes__line')), / · 561 km · 4 passes$/);
+  assert.match(text(rows[0].querySelector('.run-passes__left')), /^in /);
+  assert.match(text(rows[2].querySelector('.run-passes__left')), / ago$/);
+  assert.equal(rows[0].getAttribute('aria-current'), 'true');
+  assert.equal($$('.run-passes__time').length, 0, 'no time-first rows');
+});
+
+test('Imaging passes: a satellite rising before midnight sits under the day its time is on, with no second group of that day', async (t) => {
+  const toMidnight = (new Date().setHours(24, 0, 0, 0) - Date.now()) / MIN;
+  await mount(t, {
+    back: 24,
+    hours: 48,
+    evidence: [
+      satellite('ICEYE-X1', toMidnight + 1, { minutes: 2 }),
+      satellite('ICEYE-X2', toMidnight - 3, { minutes: 12 }),
+      satellite('ICEYE-X3', toMidnight + 5, { minutes: 2 }),
+    ],
+  });
+  const days = $$('[data-run-section="upcoming"] .run-passes__day');
+  assert.equal(days.length, 1);
+  assert.deepEqual(
+    [...days[0].querySelectorAll('.run-passes__name')].map(text),
+    ['ICEYE-X1', 'ICEYE-X2', 'ICEYE-X3'],
+  );
+});
+
+test('Imaging passes shows 20 satellites at a time; Show more adds the next 20', async (t) => {
+  const many = Array.from({ length: 45 }, (_, i) => satellite(`ICEYE-X${i}`, 10 + i));
+  await mount(t, { back: 24, evidence: [...many, satellite('ALOS-4', -60, { section: 'recent' })] });
+  const coming = () => $$('[data-run-section="upcoming"] [data-run-pass-row]');
+  const more = () => $('[data-run-section="upcoming"] [data-run-more]');
+  assert.equal(coming().length, 20);
+  assert.equal(text(more()), 'Show 20 more · 20 of 45');
+  more().click();
+  await nextTick();
+  assert.equal(coming().length, 40);
+  assert.equal(text(more()), 'Show 5 more · 40 of 45');
+  more().click();
+  await nextTick();
+  assert.equal(coming().length, 45);
+  assert.equal(more(), null);
+  assert.equal($('[data-run-section="recent"] [data-run-more]'), null, 'one recent satellite needs no more');
+});
+
+test('a recent pass picked: the card says when it imaged the place, and Image shows that day in Recent Imagery', async (t) => {
+  const h = await mount(t, {
+    back: 24,
+    evidence: [
+      satellite('ICEYE-X66', 10),
+      satellite('SENTINEL-2B', -300, { section: 'recent', imagery: { satellite: 'S2B', day: '2026-12-09' } }),
+    ],
+  });
+  assert.equal($('[data-run-pass-card] [data-run-action="image"]'), null, 'a pass to come has no picture yet');
+  $('[data-run-pass-row="1"]').click();
+  await nextTick();
+  assert.equal(text($('[data-run-pass-label]')), 'Recent pass · SENTINEL-2B');
+  assert.match(text($('[data-run-pass-countdown]')), / ago$/);
+  assert.equal(text($('[data-run-pass-card] dt')), 'Imaged it');
+  const image = $('[data-run-pass-card] [data-run-action="image"]');
+  assert.equal(words(image), 'Image');
+  image.click();
+  await nextTick();
+  assert.deepEqual(h.imagery, [1]);
+  assert.ok($('[data-run-pass-row="1"] [data-run-pass-image]'), 'its row says Recent Imagery has it');
+});
+
+test('the bar runs from hours back to hours ahead, with a now line and a tick per satellite', async (t) => {
+  await mount(t, {
+    back: 24,
+    evidence: [satellite('ICEYE-X66', 10), satellite('ICEYE-X52', -16, { section: 'recent' })],
+  });
+  const scale = $$('.run-passes__scale span').map(text);
+  assert.equal(scale[0], '-24 h');
+  assert.match(scale[1], /^\d{1,2}:\d\d/);
+  assert.equal(scale[2], '+24 h');
+  assert.equal($$('[data-run-window] .run-passes__tick').length, 2);
+  const line = $('[data-run-window] .run-passes__now');
+  assert.ok(line, 'a now line');
+  assert.match(line.style.insetInlineStart, /^(49|50)(\.|%)/);
+});
+
+test('a run opened again later marks the time it ran mid-bar, not now', async (t) => {
+  await mount(t, {
+    back: 24,
+    ranAt: -120,
+    evidence: [satellite('ICEYE-X66', 10), satellite('ICEYE-X52', -16, { section: 'recent' })],
+  });
+  const scale = $$('.run-passes__scale span').map(text);
+  assert.equal(scale[0], '-24 h');
+  assert.doesNotMatch(scale[1], /now/);
+  assert.match(scale[1], /^\d{1,2}:\d\d( [AP]M)?$/);
+  assert.equal(scale[2], '+24 h');
+});
+
+test('Imaging passes: a later satellite picked is named by its place in the list, not as the next pass', async (t) => {
+  await mount(t, {
+    back: 24,
+    evidence: [
+      satellite('ICEYE-X66', 10),
+      satellite('NOAA 21 (JPSS-2)', 17),
+      satellite('ALOS-4', 40),
+      satellite('ICEYE-X52', -16, { section: 'recent' }),
+    ],
+  });
+  assert.equal(text($('[data-run-pass-label]')), 'Next pass that can image it · ICEYE-X66');
+  $('[data-run-pass-row="2"]').click();
+  await nextTick();
+  assert.equal(text($('[data-run-pass-label]')), 'Pass 3 of 3 · ALOS-4');
+});
+
+test('with nothing coming the card shows the newest recent pass', async (t) => {
+  await mount(t, {
+    back: 24,
+    hours: 0,
+    evidence: [satellite('ICEYE-X52', -16, { section: 'recent' }), satellite('ALOS-4', -60, { section: 'recent' })],
+  });
+  assert.equal(text($('[data-run-pass-label]')), 'Recent pass · ICEYE-X52');
+  assert.equal(text($('[data-run-window-label]')), 'Last 24 h');
+  assert.deepEqual($$('[data-run-section-label]').map(text), ['Recent · 2 satellites']);
+});
+
+test('Every pass overhead: a satellite without sensor data rises and sets, one in the dark or at the edge passes closest', async (t) => {
+  const plain = pass(30, 9, { name: 'NONAME-1', passes: 2, visible: undefined });
+  const dark = satellite('LANDSAT 9', 60, { coverage: 'swath-dark' });
+  await mount(t, { back: 24, evidence: [plain, dark] });
+  assert.deepEqual($$('[data-run-pass-card] dt').map(text), ['Rises', 'Highest', 'Sets', 'Lasts']);
+  assert.equal(text($('[data-run-pass-label]')), 'Next pass · NONAME-1');
+  $('[data-run-pass-row="1"]').click();
+  await nextTick();
+  assert.equal(text($('[data-run-pass-card] dt')), 'Closest');
 });

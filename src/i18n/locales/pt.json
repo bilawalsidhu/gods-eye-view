@@ -633,7 +633,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / PLANO AUTORAL",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · INSTALAÇÕES: {coverage}",
   "{seconds} s": "{seconds} s",
-  "{section}: the first {shown} of {total} satellites.": "{section}: os primeiros {shown} de {total} satélites.",
   "{severity} and above": "{severity} ou superior",
   "{severity} only": "Apenas {severity}",
   "{shown} of {total} days shown": "{shown} de {total} dias mostrados",
@@ -1376,7 +1375,6 @@
   "Colour of the new area": "Cor da nova área",
   "Colour of the next shape": "Cor da próxima forma",
   "Colour: severity · icon: type of event": "Cor: gravidade · ícone: tipo de evento",
-  "Coming up": "Próximas",
   "Coming up · {n}": "Próximas · {n}",
   "Command": "Comando",
   "Command suggestions": "Sugestões de comandos",
@@ -3014,7 +3012,7 @@
   "Next mission": "Próxima missão",
   "Next photo in this sequence (→)": "Próxima foto da sequência (→)",
   "Next report": "Notícia seguinte",
-  "Next satellite pass": "Próxima passagem do satélite",
+  "Next pass of a satellite": "Próxima passagem de um satélite",
   "Next session: {pendingId} — this session stays on {modelId}": "Próxima sessão: {pendingId} — esta sessão continua em {modelId}",
   "Next station": "Estação seguinte",
   "Next station view": "Próxima vista da estação",
@@ -3702,7 +3700,6 @@
   "Recent imagery against the basemap divider": "Divisor entre imagens recentes e o mapa base",
   "Recent imagery here": "Imagens recentes aqui",
   "Recent imagery here · perimeter {date}": "Imagens recentes aqui · perímetro {date}",
-  "Recent passes": "Passagens recentes",
   "Recent speech": "Fala recente",
   "Reclassify as TR-3B": "Reclassificar como TR-3B",
   "Reclassify the followed aircraft as TR-3B": "Reclassificar a aeronave seguida como TR-3B",
@@ -3951,7 +3948,7 @@
   "Satellite operators, owners and purposes": "Operadores, proprietários e finalidades dos satélites",
   "Satellite orbital view": "Vista orbital do satélite",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "As órbitas dos satélites são calculadas a partir dos elementos orbitais atuais da CelesTrak.",
-  "Satellite passes": "Passagens de satélites",
+  "Imaging passes": "Passagens de imageamento",
   "Satellites": "Satélites",
   "Satellites in orbit, watched from over Florida, Africa, Tokyo and Paris.": "Satélites em órbita, vistos sobre a Flórida, a África, Tóquio e Paris.",
   "Satellites spotlight": "Satélites em destaque",
@@ -5226,5 +5223,44 @@
     "one": "{count} passagem de {m} satélites nas próximas {hours} horas",
     "many": "{count} passagens de {m} satélites nas próximas {hours} horas",
     "other": "{count} passagens de {m} satélites nas próximas {hours} horas"
-  }
+  },
+  "Images it": "Imageia-o",
+  "Ground track": "Traço no solo",
+  "{km} km away · swath reaches {reach} km": "A {km} km · a faixa alcança {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "A {km} km · olha a {inner}–{outer} km",
+  "{km} km away · {deg}° off nadir": "A {km} km · {deg}° do nadir",
+  "{deg}° · daylight": "{deg}° · de dia",
+  "{deg}° · dark": "{deg}° · no escuro",
+  "Next pass that can image it · {name}": "Próxima passagem que pode imageá-lo · {name}",
+  "{count} passes": {
+    "one": "{count} passagem",
+    "many": "{count} passagens",
+    "other": "{count} passagens"
+  },
+  "-{n} h": "-{n} h",
+  "Closest": "Mais perto",
+  "Imaged it": "Imageou-o",
+  "Recent pass · {name}": "Passagem recente · {name}",
+  "Last {back} h and next {ahead} h": "Últimas {back} h e próximas {ahead} h",
+  "Next {hours} h": {
+    "one": "Próxima {hours} h",
+    "many": "Próximas {hours} h",
+    "other": "Próximas {hours} h"
+  },
+  "Coming up · {count} satellites": {
+    "one": "Próximas · {count} satélite",
+    "many": "Próximas · {count} satélites",
+    "other": "Próximas · {count} satélites"
+  },
+  "Recent · {count} satellites": {
+    "one": "Recentes · {count} satélite",
+    "many": "Recentes · {count} satélites",
+    "other": "Recentes · {count} satélites"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "one": "Mostrar mais {count} · {shown} de {total}",
+    "many": "Mostrar mais {count} · {shown} de {total}",
+    "other": "Mostrar mais {count} · {shown} de {total}"
+  },
+  "Recent Imagery has its picture of that day": "Imagens recentes tem a imagem desse dia"
 }

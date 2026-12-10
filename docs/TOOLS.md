@@ -114,9 +114,9 @@ message }`: a tool's own `ToolError` message, else code `internal` with a
   `subscribe(fn)` hears each change, and `done(runId)` settles with the ended
   record. The newest 50 ended runs are kept.
 - An evidence item may carry a `section` (consecutive items of one section
-  show under its heading: Satellite passes uses `upcoming` and `recent`), a
+  show under its heading: Imaging passes uses `upcoming` and `recent`), a
   `group` (consecutive items of one group fold under its name to the first
-  until opened: Satellite passes' constellations), an
+  until opened; no core workflow gives one now), an
   `imagery` pick, `{ satellite, day }`, which the Image button hands with the
   run's place to `installWorkflows`' `showImagery(place, pick)` option
   (`src/app/workflows.js`), and a `track`, `[{ lat, lon }]`. `showPath(runId, index)` draws item `index`'s
@@ -131,7 +131,7 @@ In the application, `createApplicationTools` installs workflows only when the
 host passes `workflowCatalog` (a loader of the full catalog; the standalone
 app passes `loadWorkflowCatalog` from `src/standalone/toolCatalog.js`). It
 registers Core's own (`src/workflows/coreWorkflows.js`: Live cameras here,
-Satellite passes and Next satellite pass) and returns `workflows`: `{ registry, runs, scopes, start,
+Imaging passes and Next pass of a satellite) and returns `workflows`: `{ registry, runs, scopes, start,
 destroy }`. A host registers more on `workflows.registry`. Overlays are drawn
 on the annotation board as marks the workflow owns (`annotate(specs, { owner
 })`): placed as given, outside the person's mark limit, Draw, clear and undo,

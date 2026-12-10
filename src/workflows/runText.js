@@ -87,7 +87,7 @@ export function scopeLabel(scope) {
 
 /**
  * A run's name: the person's own, else its place and workflow ("Area 3 ·
- * Satellite passes").
+ * Imaging passes").
  */
 export function runName(run) {
   if (typeof run?.name === 'string' && run.name) return run.name;
