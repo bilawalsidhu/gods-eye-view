@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 import {
   createGeometry,
   MONITOR_OCCLUDE_BL,
@@ -281,7 +282,7 @@ test('monitorPlaneOcclusionMask never lets any visible ray cross the monitor qua
     mountHeightM: 18,
   };
   const geom = geometry.computeFrustumGeometry(camera, 10);
-  const at = (p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat, p.alt);
+  const at = (p) => fromDegrees(p.lon, p.lat, p.alt);
   const positions = {
     mount: at(geom.mount),
     capCenter: at(geom.capCenter),
@@ -294,10 +295,10 @@ test('monitorPlaneOcclusionMask never lets any visible ray cross the monitor qua
   assert.ok(plane, 'monitorPlaneFrame builds a valid ECEF frame');
 
   const corners = [
-    [MONITOR_OCCLUDE_TL, -1, 1],
-    [MONITOR_OCCLUDE_TR, 1, 1],
-    [MONITOR_OCCLUDE_BR, 1, -1],
-    [MONITOR_OCCLUDE_BL, -1, -1],
+    [MONITOR_OCCLUDE_TL, 'tl', -1, 1],
+    [MONITOR_OCCLUDE_TR, 'tr', 1, 1],
+    [MONITOR_OCCLUDE_BR, 'br', 1, -1],
+    [MONITOR_OCCLUDE_BL, 'bl', -1, -1],
   ];
 
   // Orbit 360° around the monitor plane at street-level, elevated, and low rings.
@@ -367,20 +368,46 @@ test('monitorPlaneOcclusionMask never lets any visible ray cross the monitor qua
           plane.halfW;
         const v =
           (px * plane.up.x + py * plane.up.y + pz * plane.up.z) / plane.halfH;
-        for (const [bit, sx, sy] of corners) {
+        for (const [bit, key] of corners) {
           if ((mask & bit) === 0) {
-            assert.equal(
-              segmentEntersOpenMonitorQuad(sx, sy, u, v),
-              false,
-              `elev=${elevM} deg=${deg} bit=${bit}: visible ray must not enter monitor quad (u=${u.toFixed(3)}, v=${v.toFixed(3)})`,
-            );
+            // Sample actual 3D wireframe segment from mount to actual corner.
+            const corner = positions[key];
+            for (let s = 1; s < 32; s++) {
+              const frac = s / 32;
+              const rx = plane.mount.x + frac * (corner.x - plane.mount.x);
+              const ry = plane.mount.y + frac * (corner.y - plane.mount.y);
+              const rz = plane.mount.z + frac * (corner.z - plane.mount.z);
+              const dPt =
+                (rx - plane.capCenter.x) * plane.forward.x +
+                (ry - plane.capCenter.y) * plane.forward.y +
+                (rz - plane.capCenter.z) * plane.forward.z;
+              if (dPt >= 0) continue;
+              const tp = dEye / (dEye - dPt);
+              const qx = eye.x + tp * (rx - eye.x) - plane.capCenter.x;
+              const qy = eye.y + tp * (ry - eye.y) - plane.capCenter.y;
+              const qz = eye.z + tp * (rz - eye.z) - plane.capCenter.z;
+              const pu =
+                (qx * plane.right.x + qy * plane.right.y + qz * plane.right.z) /
+                plane.halfW;
+              const pv =
+                (qx * plane.up.x + qy * plane.up.y + qz * plane.up.z) /
+                plane.halfH;
+              assert.equal(
+                Math.abs(pu) < 1 - 1e-4 && Math.abs(pv) < 1 - 1e-4,
+                false,
+                `elev=${elevM} deg=${deg} key=${key} frac=${frac.toFixed(2)}: visible ray crosses monitor quad at (${pu.toFixed(3)}, ${pv.toFixed(3)})`,
+              );
+            }
           }
         }
       }
     }
     assert.ok(sawAllVisible, `elev=${elevM}: front side shows all 4 rays`);
     if (Math.abs(elevM) <= 30) {
-      assert.ok(sawAllHidden, `elev=${elevM}: directly behind hides all 4 rays`);
+      assert.ok(
+        sawAllHidden,
+        `elev=${elevM}: directly behind hides all 4 rays`,
+      );
     }
   }
 });
@@ -433,4 +460,41 @@ test('monitorPlaneOcclusionMask applies grazing hysteresis and handles degenerat
   assert.equal(monitorPlaneOcclusionMask({ x: 0, y: -50, z: 0 }, coplanar), 0);
   assert.equal(monitorPlaneOcclusionMask(null, plane), 0);
   assert.equal(monitorPlaneOcclusionMask({ x: 0, y: 50, z: 0 }, null), 0);
+});
+
+test('monitorPlaneOcclusionMask occludes non-planar actual corner ray on steep wide-FOV frustum', () => {
+  const { geometry } = parts();
+  const camera = {
+    id: 'cam-steep-wide',
+    lon: -74,
+    lat: 40.7,
+    headingDeg: 90,
+    pitchDeg: -45,
+    fovDeg: 122,
+    rangeM: 400,
+    mountHeightM: 18,
+  };
+  const geom = geometry.computeFrustumGeometry(camera, 0);
+  const at = (p) => fromDegrees(p.lon, p.lat, p.alt);
+  const positions = {
+    mount: at(geom.mount),
+    capCenter: at(geom.capCenter),
+    tl: at(geom.corners.tl),
+    tr: at(geom.corners.tr),
+    br: at(geom.corners.br),
+    bl: at(geom.corners.bl),
+  };
+  const plane = monitorPlaneFrame(camera, geom, positions);
+  const eye = {
+    x: plane.capCenter.x + 2 * plane.forward.x + 1.5 * plane.halfH * plane.up.x,
+    y: plane.capCenter.y + 2 * plane.forward.y + 1.5 * plane.halfH * plane.up.y,
+    z: plane.capCenter.z + 2 * plane.forward.z + 1.5 * plane.halfH * plane.up.z,
+  };
+  const mask = monitorPlaneOcclusionMask(eye, plane, 0);
+  assert.notEqual(
+    mask & MONITOR_OCCLUDE_TR,
+    0,
+    'non-planar TR ray crossing behind the video quad must be occluded',
+  );
+  assert.notEqual(mask & MONITOR_OCCLUDE_VOLUME, 0);
 });

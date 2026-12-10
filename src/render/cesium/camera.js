@@ -573,6 +573,15 @@ export function createCesiumCamera({
       // Each caller gets objects of its own.
       return copyPose(sharedPose());
     },
+    /** Copy the current camera eye position in ECEF into `out` with zero allocations. */
+    positionInto(out) {
+      const p = camera.positionWC;
+      if (!p) return null;
+      out.x = p.x;
+      out.y = p.y;
+      out.z = p.z;
+      return out;
+    },
   };
   /**
    * The pose, read again only when the camera has moved: a frame reads the

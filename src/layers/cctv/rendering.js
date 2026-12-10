@@ -1665,6 +1665,8 @@ export function createRendering({
     return changed || prevMask !== mask;
   }
 
+  const _occlusionEyeScratch = { x: 0, y: 0, z: 0 };
+
   /**
    * Keep the active camera's 4 frustum corner rays and translucent viewshed
    * volume occluded whenever they lie behind the active monitor plane from the
@@ -1688,7 +1690,11 @@ export function createRendering({
         return false;
       return applyRecordFrustumOcclusion(record, 0, false);
     }
-    const eye = findCamera(layerState._viewer)?.pose()?.position;
+    const cameraPort = findCamera(layerState._viewer);
+    const eye =
+      typeof cameraPort?.positionInto === 'function'
+        ? cameraPort.positionInto(_occlusionEyeScratch)
+        : cameraPort?.pose()?.position;
     if (!eye) return false;
     const frame = ensureMonitorPlaneFrame(record);
     if (!frame) return false;

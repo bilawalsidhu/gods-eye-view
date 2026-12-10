@@ -40,11 +40,51 @@ const RAY_OCCLUDE_EXIT = 1.05;
 const COPLANAR_MOUNT_EPS_M = 1e-6;
 
 const MONITOR_CORNER_TESTS = Object.freeze([
-  [MONITOR_OCCLUDE_TL, -1, 1],
-  [MONITOR_OCCLUDE_TR, 1, 1],
-  [MONITOR_OCCLUDE_BR, 1, -1],
-  [MONITOR_OCCLUDE_BL, -1, -1],
+  [MONITOR_OCCLUDE_TL, 'tl', -1, 1],
+  [MONITOR_OCCLUDE_TR, 'tr', 1, 1],
+  [MONITOR_OCCLUDE_BR, 'br', 1, -1],
+  [MONITOR_OCCLUDE_BL, 'bl', -1, -1],
 ]);
+
+/**
+ * Whether any positive-length sub-segment of the 2D segment `(u0, v0) -> (u1, v1)`
+ * enters the open normalized monitor quad `(-half, half) x (-half, half)`.
+ */
+function segmentEntersMonitorQuad(u0, v0, u1, v1, half) {
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  let tMin = 0;
+  let tMax = 1;
+  if (Math.abs(du) < 1e-12) {
+    if (u0 <= -half || u0 >= half) return false;
+  } else {
+    let a = (-half - u0) / du;
+    let b = (half - u0) / du;
+    if (a > b) {
+      const tmp = a;
+      a = b;
+      b = tmp;
+    }
+    if (a > tMin) tMin = a;
+    if (b < tMax) tMax = b;
+    if (tMax <= tMin + 1e-6) return false;
+  }
+  if (Math.abs(dv) < 1e-12) {
+    if (v0 <= -half || v0 >= half) return false;
+  } else {
+    let a = (-half - v0) / dv;
+    let b = (half - v0) / dv;
+    if (a > b) {
+      const tmp = a;
+      a = b;
+      b = tmp;
+    }
+    if (a > tMin) tMin = a;
+    if (b < tMax) tMax = b;
+    if (tMax <= tMin + 1e-6) return false;
+  }
+  return tMax > tMin + 1e-6;
+}
 
 /**
  * Unit ECEF direction of the frustum view axis (heading/pitch) at a position.
@@ -91,9 +131,19 @@ export function monitorPlaneFrame(camera, geometry, positions) {
     return null;
   if (!(geometry.halfW > 0 && geometry.halfH > 0)) return null;
   const frame = frustumFrameEcef(camera, positions.capCenter);
+  const corners =
+    positions.tl && positions.tr && positions.br && positions.bl
+      ? {
+          tl: positions.tl,
+          tr: positions.tr,
+          br: positions.br,
+          bl: positions.bl,
+        }
+      : null;
   return {
     capCenter: positions.capCenter,
     mount: positions.mount,
+    corners,
     forward: frame.dir,
     up: frame.up,
     right: cross(frame.dir, frame.up),
@@ -180,11 +230,40 @@ export function monitorPlaneOcclusionMask(eye, plane, previousMask = 0) {
   const v = (px * up.x + py * up.y + pz * up.z) / halfH;
 
   let mask = MONITOR_OCCLUDE_VOLUME;
+  const actualCorners = plane.corners;
   for (let i = 0; i < MONITOR_CORNER_TESTS.length; i++) {
-    const [bit, sx, sy] = MONITOR_CORNER_TESTS[i];
+    const [bit, key, sx, sy] = MONITOR_CORNER_TESTS[i];
     const limit =
       (previousMask & bit) !== 0 ? RAY_OCCLUDE_EXIT : RAY_OCCLUDE_ENTER;
-    if (sx * u < limit && sy * v < limit) mask |= bit;
+    let occluded = sx * u < limit && sy * v < limit;
+    if (!occluded && actualCorners) {
+      const c = actualCorners[key];
+      if (c) {
+        const signedC =
+          sign * ((c.x - cx) * fx + (c.y - cy) * fy + (c.z - cz) * fz);
+        let qx;
+        let qy;
+        let qz;
+        if (signedC > 0) {
+          // Corner sits slightly on the rear/eye side due to spherical offsets:
+          // clip the behind-plane segment [mount, c] at the monitor plane.
+          const s = -signedMount / (signedC - signedMount);
+          qx = mount.x + s * (c.x - mount.x) - cx;
+          qy = mount.y + s * (c.y - mount.y) - cy;
+          qz = mount.z + s * (c.z - mount.z) - cz;
+        } else {
+          // Corner lies on or behind the monitor plane: project from eye onto plane.
+          const tc = signedEye / (signedEye - signedC);
+          qx = eye.x + tc * (c.x - eye.x) - cx;
+          qy = eye.y + tc * (c.y - eye.y) - cy;
+          qz = eye.z + tc * (c.z - eye.z) - cz;
+        }
+        const u1 = (qx * right.x + qy * right.y + qz * right.z) / halfW;
+        const v1 = (qx * up.x + qy * up.y + qz * up.z) / halfH;
+        if (segmentEntersMonitorQuad(u, v, u1, v1, 1.0)) occluded = true;
+      }
+    }
+    if (occluded) mask |= bit;
   }
   return mask;
 }

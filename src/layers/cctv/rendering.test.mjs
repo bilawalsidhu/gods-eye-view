@@ -719,6 +719,35 @@ test('active monitor-plane occlusion hides occluded rays and viewshed volume fro
       cap: true,
     });
     assert.equal(meshSet.items.get(record.viewshedVolume).show, true);
+
+    // 6. When camera port exposes positionInto, syncProjectionFrustumOcclusion
+    //    reads the eye without ever calling pose() (zero allocations per tick).
+    state._showProjection = true;
+    parts.rendering.refreshCoverageStyles();
+    let poseCalls = 0;
+    let positionIntoCalls = 0;
+    let liveEye = eyeAt(120);
+    const origPose = camera.port.pose;
+    camera.port.pose = () => {
+      poseCalls += 1;
+      return origPose();
+    };
+    camera.port.positionInto = (out) => {
+      positionIntoCalls += 1;
+      out.x = liveEye.x;
+      out.y = liveEye.y;
+      out.z = liveEye.z;
+      return out;
+    };
+    for (let i = 0; i < 60; i++) {
+      parts.rendering.syncProjectionFrustumOcclusion(record);
+    }
+    for (let i = 0; i < 60; i++) {
+      liveEye = eyeAt(120 + i * 0.1);
+      parts.rendering.syncProjectionFrustumOcclusion(record);
+    }
+    assert.equal(poseCalls, 0, 'positionInto avoids pose() allocations');
+    assert.equal(positionIntoCalls, 120);
   } finally {
     parts.drawSets.dispose();
     unbind();
