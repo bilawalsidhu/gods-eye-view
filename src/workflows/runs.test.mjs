@@ -477,3 +477,32 @@ test('a row with a path shows it with the run’s overlays, one at a time, and h
   h.runs.clear(run.runId);
   assert.equal(h.drawn.size, 0, 'clearing the run removes its path too');
 });
+
+test('Path draws the row’s path again after the run was hidden from the map', async () => {
+  const h = setup();
+  const run = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });
+  await tick();
+  const track = [
+    { lat: 30, lon: -98 },
+    { lat: 31, lon: -97 },
+  ];
+  h.calls[0].resolve({
+    ...answer,
+    data: { ...answer.data, evidence: [{ label: 'Pass A', track }] },
+  });
+  await h.runs.done(run.runId);
+  const kinds = () => [...h.drawn].map((artifact) => artifact.kind).sort();
+  assert.equal(h.runs.showPath(run.runId, 0), true);
+  h.runs.hideArtifacts(run.runId);
+  assert.deepEqual(kinds(), [], 'Hide on map takes the path off too');
+  assert.equal(
+    h.runs.showPath(run.runId, 0),
+    true,
+    'Path on the same row draws it again, not hides it',
+  );
+  assert.deepEqual(kinds(), ['marker', 'track']);
+  assert.equal(h.runs.get(run.runId).pathShown, 0);
+  assert.equal(h.runs.get(run.runId).artifactsShown, true);
+  assert.equal(h.runs.showPath(run.runId, 0), false, 'and then hides it');
+  assert.deepEqual(kinds(), ['marker']);
+});
