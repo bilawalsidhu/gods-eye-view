@@ -16,6 +16,8 @@ import { surfaceDistance } from '../../geo/geodesic.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { cameraOf } from '../../render/rendererOf.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { militaryOsmKey } from '../../data/militaryNames.js';
+import { rememberedKey } from './ingestion.js';
 import { approximateSurfaceDistanceM } from './model.js';
 
 /** The type the map label shows (BASE, AIRFIELD) as a card reads it: Base. */
@@ -315,14 +317,71 @@ export function createControls({
     },
 
     /**
+     * Find a loaded mapped installation by its exact id or OSM element key
+     * (reconciling bundled `osm:military:r123`, Overpass `osm:relation:123`,
+     * and merged `aliasIds` / `namedMembers`). Never matches by free-text name.
+     * @param {string} query Source-backed id or OSM element key.
+     * @returns {object|null}
+     */
+    findByQuery(query) {
+      if (!layerState.enabled || query === null || query === undefined)
+        return null;
+      const needle = String(query).trim();
+      if (!needle) return null;
+      const direct = layerState.recordById?.get(needle);
+      if (direct && direct.kind === 'installation') return direct;
+      const wantedKey = rememberedKey(needle);
+      if (!wantedKey) return null;
+      for (const record of layerState.records || []) {
+        if (record.kind !== 'installation') continue;
+        if (
+          rememberedKey(record.id) === wantedKey ||
+          record.osmKey === wantedKey ||
+          (record.aliasIds || []).some(
+            (alias) => rememberedKey(alias) === wantedKey,
+          ) ||
+          (record.namedMembers || []).some(
+            (member) =>
+              member?.osmKey === wantedKey ||
+              rememberedKey(member?.id) === wantedKey,
+          ) ||
+          (record.sources || []).some(
+            (src) =>
+              src?.id === wantedKey || militaryOsmKey(src?.id) === wantedKey,
+          )
+        )
+          return record;
+      }
+      return null;
+    },
+
+    /**
      * Select a mapped installation on the map without moving the camera.
      * @param {string} id Source-backed installation id.
      * @returns {boolean} True when the installation was selected.
      */
     selectById(id) {
-      const record = layerState.recordById.get(String(id));
+      const record =
+        layerState.recordById?.get(String(id)) || methods.findByQuery(id);
       if (!record || !layerState.sets) return false;
       return parts.selection.selectRecord(record.id);
+    },
+
+    /**
+     * Pick a loaded mapped installation by id (for entity lookup and Context
+     * row selection), selecting its draped footprint and optionally framing it.
+     * @param {string} id Source-backed installation id or OSM key.
+     * @param {{origin?: string, center?: boolean}} [options]
+     * @returns {boolean}
+     */
+    pickById(id, { center = true } = {}) {
+      if (!layerState.enabled) return false;
+      const record =
+        layerState.recordById?.get(String(id)) || methods.findByQuery(id);
+      if (!record) return false;
+      return center === false
+        ? methods.selectById(record.id)
+        : methods.focusById(record.id);
     },
 
     /**
