@@ -285,6 +285,21 @@ test('Rename: the field holds the name, Enter keeps the new one, Esc leaves it a
   assert.equal(Boolean($('.run-detail__rename input')), false);
 });
 
+test('Rename: Enter that ends an IME composition leaves the field open', async (t) => {
+  const h = await twoRuns(t);
+  h.store.select(h.passRun.runId);
+  await nextTick();
+  $('[data-run-action="rename"]').click();
+  await nextTick();
+  const field = $('.run-detail__rename input');
+  field.value = 'Port';
+  field.dispatchEvent(new Event('input'));
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
+  await nextTick();
+  assert.equal(Boolean($('.run-detail__rename input')), true);
+  assert.equal(h.runs.get(h.passRun.runId).name, null);
+});
+
 test('one run: a warning stays on top; when it ran, its settings, its notes and Steps fold into About this run at the foot', async (t) => {
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);

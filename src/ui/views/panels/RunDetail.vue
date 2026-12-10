@@ -17,7 +17,7 @@
 // calls the workflow again.
 import { computed, nextTick, ref } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
-import { formatRunTime, nextPassOf, runName, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
+import { formatRunTime, nextPassOf, runName, runRanAt, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
 import { placeOf } from '../../../workflows/place.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { countdownText } from '../../contextTime.js';
@@ -76,6 +76,8 @@ function saveRename() {
   store.rename(props.run.runId, next === fallback ? '' : next);
 }
 function onRenameKey(event) {
+  // Enter that picks an IME conversion is not the end of the name.
+  if (event.isComposing) return;
   if (event.key === 'Enter') {
     event.preventDefault();
     saveRename();
@@ -245,7 +247,7 @@ const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(p
     <details class="run-detail__about" data-run-about>
       <summary><UiIcon name="info" :size="14" /><span class="run-detail__about-title">{{ aboutTitle }}</span></summary>
       <div class="run-detail__about-body">
-        <p class="run-detail__about-line"><span class="run-detail__about-label">{{ t('Ran') }}</span> <span dir="ltr">{{ formatRunTime(new Date(run.createdAt).toISOString()) }}</span> · {{ placeText }}</p>
+        <p class="run-detail__about-line"><span class="run-detail__about-label">{{ t('Ran') }}</span> <span dir="ltr">{{ formatRunTime(new Date(runRanAt(run)).toISOString()) }}</span> · {{ placeText }}</p>
         <p v-if="settingsText" class="run-detail__about-line"><span class="run-detail__about-label">{{ t('Settings') }}</span> {{ settingsText }}</p>
         <ul v-if="notes.length" class="run-detail__notes" :aria-label="t('Notes')">
           <li v-for="(note, index) in notes" :key="index"><UiIcon name="info" :size="14" /><span class="run-detail__note">{{ runText(note) }}</span></li>

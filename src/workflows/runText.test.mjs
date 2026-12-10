@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
-import { nextPassOf, runName, runSettingsText, runStatusText } from './runText.js';
+import { nextPassOf, runName, runRanAt, runSettingsText, runStatusText } from './runText.js';
 
 const failed = (code, message) => ({
   status: 'failed',
@@ -96,4 +96,9 @@ test('a run’s settings in words, in its controls’ order, only those shown', 
   );
   assert.equal(runSettingsText(def, { category: 'radar', night: true }), 'Radar, At night too');
   assert.equal(runSettingsText(null, {}), '');
+});
+
+test('a run ran when it last started; a queued one when it was made', () => {
+  assert.equal(runRanAt({ createdAt: 1000, startedAt: 5000 }), 5000);
+  assert.equal(runRanAt({ createdAt: 1000, startedAt: null }), 1000);
 });

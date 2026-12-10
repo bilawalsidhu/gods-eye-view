@@ -10,7 +10,7 @@
 import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t, tn, formatNumber, translateKnown } from '../../../i18n/index.js';
-import { formatRunTime, nextPassOf, runName, runStatusText, runText } from '../../../workflows/runText.js';
+import { formatRunTime, nextPassOf, runName, runRanAt, runStatusText, runText } from '../../../workflows/runText.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { countdownText } from '../../contextTime.js';
 import { useNow } from '../../useNow.js';
@@ -47,7 +47,7 @@ function lineOf(run) {
     const when = countdownText(now.value, Date.parse(pass.window.from), Date.parse(pass.window.to));
     return t('Next pass {when}', { when });
   }
-  return formatRunTime(new Date(run.createdAt).toISOString());
+  return formatRunTime(new Date(runRanAt(run)).toISOString());
 }
 
 // Remove: a tick box on every row (a row click ticks it), then Remove the

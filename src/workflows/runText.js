@@ -49,6 +49,11 @@ export function formatRunTime(iso) {
   return Number.isFinite(at) ? formatDate(at, TIME) : '';
 }
 
+/** When a run last ran: Run again restarts it; a queued run has only its making. */
+export function runRanAt(run) {
+  return run.startedAt ?? run.createdAt;
+}
+
 const GEOMETRY_NAMES = {
   point: msg('Drawn point'),
   line: msg('Drawn line'),
