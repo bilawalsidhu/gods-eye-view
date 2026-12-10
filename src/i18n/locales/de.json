@@ -5085,6 +5085,7 @@
   "+{n} h": "+{n} Std.",
   "Passes": "Überflüge",
   "All passes in this window are over": "Alle Überflüge in diesem Zeitfenster sind vorbei",
+  "All listed passes are over": "Alle aufgeführten Überflüge sind vorbei",
   "Passes of {count} matching satellites, soonest first.": {
     "one": "Überflüge von {count} passendem Satelliten, die frühesten zuerst.",
     "other": "Überflüge von {count} passenden Satelliten, die frühesten zuerst."
@@ -5092,6 +5093,10 @@
   "{satellite} · {count} passes in the next {hours} hours": {
     "one": "{satellite} · {count} Überflug in den nächsten {hours} Stunden",
     "other": "{satellite} · {count} Überflüge in den nächsten {hours} Stunden"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "one": "{satellite} · erster Überflug ({count}), bis {time}",
+    "other": "{satellite} · erste {count} Überflüge, bis {time}"
   },
   "First {count} passes of {m} satellites, until {time}": {
     "one": "Erster Überflug ({count}) von {m} Satelliten, bis {time}",

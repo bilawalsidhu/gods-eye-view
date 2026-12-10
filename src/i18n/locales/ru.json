@@ -5317,6 +5317,7 @@
   "+{n} h": "+{n} ч",
   "Passes": "Пролёты",
   "All passes in this window are over": "Все пролёты в этом окне уже прошли",
+  "All listed passes are over": "Все пролёты из списка уже прошли",
   "Passes of {count} matching satellites, soonest first.": {
     "one": "Пролёты {count} подходящего спутника, сначала ближайшие.",
     "few": "Пролёты {count} подходящих спутников, сначала ближайшие.",
@@ -5328,6 +5329,12 @@
     "few": "{satellite} · {count} пролёта в ближайшие {hours} ч",
     "many": "{satellite} · {count} пролётов в ближайшие {hours} ч",
     "other": "{satellite} · {count} пролёта в ближайшие {hours} ч"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "one": "{satellite} · первый {count} пролёт, до {time}",
+    "few": "{satellite} · первые {count} пролёта, до {time}",
+    "many": "{satellite} · первые {count} пролётов, до {time}",
+    "other": "{satellite} · первые {count} пролёта, до {time}"
   },
   "First {count} passes of {m} satellites, until {time}": {
     "one": "Первый {count} пролёт {m} спутников, до {time}",

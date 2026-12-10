@@ -5201,6 +5201,7 @@
   "+{n} h": "+{n} שע׳",
   "Passes": "מעברים",
   "All passes in this window are over": "כל המעברים בחלון זה הסתיימו",
+  "All listed passes are over": "כל המעברים ברשימה הסתיימו",
   "Passes of {count} matching satellites, soonest first.": {
     "one": "מעברים של לוויין תואם אחד ({count}), הקרובים קודם.",
     "two": "מעברים של {count} לוויינים תואמים, הקרובים קודם.",
@@ -5210,6 +5211,11 @@
     "one": "{satellite} · מעבר אחד ({count}) ב-{hours} השעות הקרובות",
     "two": "{satellite} · {count} מעברים ב-{hours} השעות הקרובות",
     "other": "{satellite} · {count} מעברים ב-{hours} השעות הקרובות"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "one": "{satellite} · המעבר הראשון ({count}), עד {time}",
+    "two": "{satellite} · {count} המעברים הראשונים, עד {time}",
+    "other": "{satellite} · {count} המעברים הראשונים, עד {time}"
   },
   "First {count} passes of {m} satellites, until {time}": {
     "one": "המעבר הראשון ({count}) של {m} לוויינים, עד {time}",

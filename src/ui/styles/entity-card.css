@@ -2116,8 +2116,9 @@ body.mobile-shell .workflow-runs__tick {
   inset-inline-start: 0;
 }
 
+/* Centred in either direction: a physical left, as the translate is. */
 .run-passes__scale span:nth-child(2) {
-  inset-inline-start: 50%;
+  left: 50%;
   transform: translateX(-50%);
 }
 

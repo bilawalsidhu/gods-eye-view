@@ -849,6 +849,44 @@ test('several satellites: passes of each, soonest first, and the first 24 when t
   assert.match(long.summary, /^First 24 passes of 2 satellites, until /);
 });
 
+test('one satellite with a capped list says its first passes and until when, not the whole window', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const row = (rise) => ({
+    satellite: 'NOAA 21 (JPSS-2)',
+    norad: 54234,
+    rise,
+    peak: rise,
+    set: rise,
+    max_elevation_deg: 40,
+    rise_direction: 'N',
+    set_direction: 'S',
+    visible: false,
+    up_now: false,
+    track: [],
+  });
+  const last = '2026-12-10T20:00:00.000Z';
+  const { summary } = def.collect(
+    {
+      data: {
+        searched: 1,
+        capped: true,
+        window: {
+          from: '2026-12-09T09:00:00.000Z',
+          to: '2026-12-12T09:00:00.000Z',
+        },
+        passes: [row('2026-12-09T10:00:00.000Z'), row(last)],
+      },
+    },
+    { params: { hours: 72 }, scope: null },
+  );
+  assert.equal(
+    summary,
+    `NOAA 21 (JPSS-2) · first 2 passes, until ${formatRunTime(last)}`,
+  );
+});
+
 test('a capped pass list runs until its last listed rise, never before the window opens', () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_pass',

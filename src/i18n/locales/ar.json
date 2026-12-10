@@ -5549,6 +5549,7 @@
   "+{n} h": "+{n} س",
   "Passes": "المرورات",
   "All passes in this window are over": "انتهت كل المرورات في هذه النافذة",
+  "All listed passes are over": "انتهت كل المرورات المدرجة",
   "Passes of {count} matching satellites, soonest first.": {
     "zero": "مرورات {count} قمر صناعي مطابق، الأقرب أولًا.",
     "one": "مرورات قمر صناعي مطابق واحد ({count})، الأقرب أولًا.",
@@ -5564,6 +5565,14 @@
     "few": "{satellite} · {count} مرورات في غضون {hours} س",
     "many": "{satellite} · {count} مرورًا في غضون {hours} س",
     "other": "{satellite} · {count} مرور في غضون {hours} س"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "zero": "{satellite} · أول {count} مرور، حتى {time}",
+    "one": "{satellite} · أول مرور ({count})، حتى {time}",
+    "two": "{satellite} · أول مرورين ({count})، حتى {time}",
+    "few": "{satellite} · أول {count} مرورات، حتى {time}",
+    "many": "{satellite} · أول {count} مرورًا، حتى {time}",
+    "other": "{satellite} · أول {count} مرور، حتى {time}"
   },
   "First {count} passes of {m} satellites, until {time}": {
     "zero": "أول {count} مرور لـ{m} قمر صناعي، حتى {time}",

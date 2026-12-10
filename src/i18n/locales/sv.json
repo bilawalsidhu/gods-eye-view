@@ -5085,6 +5085,7 @@
   "+{n} h": "+{n} tim",
   "Passes": "Passager",
   "All passes in this window are over": "Alla passager i det här tidsfönstret är över",
+  "All listed passes are over": "Alla listade passager är över",
   "Passes of {count} matching satellites, soonest first.": {
     "one": "Passager för {count} matchande satellit, de närmaste först.",
     "other": "Passager för {count} matchande satelliter, de närmaste först."
@@ -5092,6 +5093,10 @@
   "{satellite} · {count} passes in the next {hours} hours": {
     "one": "{satellite} · {count} passage de närmaste {hours} timmarna",
     "other": "{satellite} · {count} passager de närmaste {hours} timmarna"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "one": "{satellite} · första passagen ({count}), till {time}",
+    "other": "{satellite} · första {count} passagerna, till {time}"
   },
   "First {count} passes of {m} satellites, until {time}": {
     "one": "Första passagen ({count}) av {m} satelliter, till {time}",

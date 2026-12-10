@@ -5201,6 +5201,7 @@
   "+{n} h": "+{n} h",
   "Passes": "Passages",
   "All passes in this window are over": "Tous les passages de cette fenêtre sont terminés",
+  "All listed passes are over": "Tous les passages listés sont terminés",
   "Passes of {count} matching satellites, soonest first.": {
     "one": "Passages de {count} satellite correspondant, les plus proches d'abord.",
     "many": "Passages de {count} satellites correspondants, les plus proches d'abord.",
@@ -5210,6 +5211,11 @@
     "one": "{satellite} · {count} passage dans les {hours} prochaines heures",
     "many": "{satellite} · {count} passages dans les {hours} prochaines heures",
     "other": "{satellite} · {count} passages dans les {hours} prochaines heures"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "one": "{satellite} · premier passage ({count}), jusqu'à {time}",
+    "many": "{satellite} · les {count} premiers passages, jusqu'à {time}",
+    "other": "{satellite} · les {count} premiers passages, jusqu'à {time}"
   },
   "First {count} passes of {m} satellites, until {time}": {
     "one": "Premier passage ({count}) de {m} satellites, jusqu'à {time}",

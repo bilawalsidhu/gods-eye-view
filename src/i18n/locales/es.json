@@ -5201,6 +5201,7 @@
   "+{n} h": "+{n} h",
   "Passes": "Pasos",
   "All passes in this window are over": "Todos los pasos de esta ventana han terminado",
+  "All listed passes are over": "Todos los pasos de la lista han terminado",
   "Passes of {count} matching satellites, soonest first.": {
     "one": "Pasos de {count} satélite coincidente, primero los más próximos.",
     "many": "Pasos de {count} satélites coincidentes, primero los más próximos.",
@@ -5210,6 +5211,11 @@
     "one": "{satellite} · {count} paso en las próximas {hours} horas",
     "many": "{satellite} · {count} pasos en las próximas {hours} horas",
     "other": "{satellite} · {count} pasos en las próximas {hours} horas"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "one": "{satellite} · primer paso ({count}), hasta {time}",
+    "many": "{satellite} · primeros {count} pasos, hasta {time}",
+    "other": "{satellite} · primeros {count} pasos, hasta {time}"
   },
   "First {count} passes of {m} satellites, until {time}": {
     "one": "Primer paso ({count}) de {m} satélites, hasta {time}",

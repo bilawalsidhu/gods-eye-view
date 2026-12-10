@@ -366,12 +366,23 @@ export const satellitePassWorkflow = defineWorkflow({
         values: { hours },
       };
     else if (data.searched <= 1)
-      summary = tn(
-        n,
-        '{satellite} · {count} pass in the next {hours} hours',
-        '{satellite} · {count} passes in the next {hours} hours',
-        { ...values, satellite: passes[0].satellite },
-      );
+      summary = data.capped
+        ? tn(
+            n,
+            '{satellite} · first {count} pass, until {time}',
+            '{satellite} · first {count} passes, until {time}',
+            {
+              ...values,
+              satellite: passes[0].satellite,
+              time: listedUntil(passes[n - 1].rise, data.window?.from),
+            },
+          )
+        : tn(
+            n,
+            '{satellite} · {count} pass in the next {hours} hours',
+            '{satellite} · {count} passes in the next {hours} hours',
+            { ...values, satellite: passes[0].satellite },
+          );
     else if (data.capped)
       summary = tn(
         n,

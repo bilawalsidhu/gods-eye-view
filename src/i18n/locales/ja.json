@@ -4969,11 +4969,15 @@
   "+{n} h": "+{n}時間",
   "Passes": "通過一覧",
   "All passes in this window are over": "この期間の通過はすべて終わりました",
+  "All listed passes are over": "一覧の通過はすべて終わりました",
   "Passes of {count} matching satellites, soonest first.": {
     "other": "該当する衛星{count}基の通過、早い順。"
   },
   "{satellite} · {count} passes in the next {hours} hours": {
     "other": "{satellite} · 今後{hours}時間に通過{count}回"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "other": "{satellite} · 最初の通過{count}回、{time}まで"
   },
   "First {count} passes of {m} satellites, until {time}": {
     "other": "衛星{m}基の最初の通過{count}回、{time}まで"

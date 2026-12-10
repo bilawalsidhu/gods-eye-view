@@ -3,6 +3,7 @@
 // down, its facts, Path and Open; then the window's bar and every pass as a
 // row by day, a row's click putting its pass in the card.
 import '../../../testSupport/registerDom.mjs';
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
@@ -155,6 +156,27 @@ test('when every pass is over the card says so', async (t) => {
   await mount(t, { evidence: [pass(-90, 6), pass(-30, 6)] });
   assert.equal(text($('[data-run-passes-over]')), 'All passes in this window are over');
   assert.equal(Boolean($('[data-run-pass-card]')), false);
+});
+
+test('a capped list whose passes are all over says the listed ones are, not every pass in the window', async (t) => {
+  await mount(t, { evidence: [pass(-90, 6), pass(-30, 6)], capped: true });
+  assert.equal(text($('[data-run-passes-over]')), 'All listed passes are over');
+});
+
+test('in a right-to-left page the bar’s scale runs the way its ticks do, each label’s text kept whole', async (t) => {
+  await mount(t, { evidence: [pass(75, 6), pass(200, 6)] });
+  const marks = $$('.run-passes__scale > span');
+  assert.equal(marks.length, 3);
+  for (const mark of marks) {
+    // The positioned label takes the page's direction (its inline start is
+    // the right in Arabic and Hebrew, as the ticks'); only its text is
+    // isolated left to right.
+    assert.equal(mark.getAttribute('dir'), null);
+    assert.equal(mark.querySelector('bdi')?.getAttribute('dir'), 'ltr');
+  }
+  // The middle label is centred on the bar in either direction.
+  const css = fs.readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8');
+  assert.match(css, /\.run-passes__scale span:nth-child\(2\) \{\s*left: 50%;\s*transform: translateX\(-50%\);/);
 });
 
 test('a run without the layout shows as before', async (t) => {

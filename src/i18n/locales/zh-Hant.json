@@ -4969,11 +4969,15 @@
   "+{n} h": "+{n} 小時",
   "Passes": "過境列表",
   "All passes in this window are over": "此時段內的過境均已結束",
+  "All listed passes are over": "列出的過境均已結束",
   "Passes of {count} matching satellites, soonest first.": {
     "other": "{count} 顆匹配衛星的過境，最早的在前。"
   },
   "{satellite} · {count} passes in the next {hours} hours": {
     "other": "{satellite} · 未來 {hours} 小時內 {count} 次過境"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "other": "{satellite} · 前 {count} 次過境，至 {time}"
   },
   "First {count} passes of {m} satellites, until {time}": {
     "other": "{m} 顆衛星的前 {count} 次過境，至 {time}"

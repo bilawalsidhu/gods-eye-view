@@ -133,7 +133,9 @@ function pick(index) {
         </div>
       </div>
     </template>
-    <p v-else class="view-context__block run-passes__over" data-run-passes-over>{{ t('All passes in this window are over') }}</p>
+    <p v-else class="view-context__block run-passes__over" data-run-passes-over>
+      {{ capped ? t('All listed passes are over') : t('All passes in this window are over') }}
+    </p>
     <h5 class="drawn-shape-workflows__head run-passes__label" data-run-window-label>{{ windowLabel }}</h5>
     <div class="view-context__block run-passes__box" data-run-window>
       <div class="run-passes__bar" aria-hidden="true">
@@ -147,7 +149,8 @@ function pick(index) {
         ></span>
       </div>
       <p class="run-passes__scale">
-        <span dir="ltr">{{ scale[0] }}</span><span dir="ltr">{{ scale[1] }}</span><span dir="ltr">{{ scale[2] }}</span>
+        <span><bdi dir="ltr">{{ scale[0] }}</bdi></span><span><bdi dir="ltr">{{ scale[1] }}</bdi></span
+        ><span><bdi dir="ltr">{{ scale[2] }}</bdi></span>
       </p>
       <div class="nearby-lists run-passes__days">
         <div v-for="day in days" :key="day.key" class="nearby-lists__layer run-passes__day">
