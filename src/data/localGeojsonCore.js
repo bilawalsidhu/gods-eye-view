@@ -1045,11 +1045,11 @@ export function createLocalGeoJsonLayer(
       }
       return;
     }
+    if (_groundRetryTimer) return;
     if (_groundRetryArms >= GROUND_SAMPLE_MAX_ARMED_RETRIES) {
       _groundRetryExhausted = true;
       return;
     }
-    if (_groundRetryTimer) return;
     _groundRetryArms += 1;
     _groundRetryTimer = setTimeout(() => {
       _groundRetryTimer = null;
@@ -2120,7 +2120,7 @@ export function createLocalGeoJsonLayer(
         if (_error) break;
       }
 
-      if (_destroyed) return;
+      if (_destroyed || _activeViewer !== viewer) return;
       // 3. Add an incredibly fast pre-render occluder to hide points behind the globe
       if (_enabled && !_preRenderRemover) {
         // With no renderer to run frames (a viewer with no renderer, before it has
@@ -2754,6 +2754,7 @@ export function createLocalGeoJsonLayer(
       _lodComputed = false;
       _lastLodProbeMs = Number.NEGATIVE_INFINITY;
       _groundRetryArms = 0;
+      _groundRetryExhausted = false;
       _groundBudgetContinuation = false;
       _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
       // The new set's contexts took the old ids: a selection it does not

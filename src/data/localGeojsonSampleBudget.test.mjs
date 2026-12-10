@@ -914,8 +914,16 @@ test('final retry round finishes deferred pins and routes continuation to owning
       clock.advance(16);
       fakeA.preRender.raise({ frameNumber: frameNo++ });
     }
-    clock.advance(2_100);
-    t.mock.timers.tick(2_100);
+    if (round === GROUND_SAMPLE_MAX_ARMED_RETRIES - 1) {
+      // An intervening frame while the 30th timer is pending must NOT declare exhaustion early.
+      clock.advance(500);
+      fakeA.preRender.raise({ frameNumber: frameNo++ });
+      clock.advance(1_600);
+      t.mock.timers.tick(2_100);
+    } else {
+      clock.advance(2_100);
+      t.mock.timers.tick(2_100);
+    }
   }
   allowLast25 = true;
   fakeA.renders.length = 0;
@@ -950,13 +958,23 @@ test('superseded enable(A) after disable(A) + enable(B) never installs draw sets
   const restoreWindow = ensureWindowStub();
   const viewerA = {};
   const viewerB = {};
+  let readsA = 0;
+  let readsB = 0;
   const fakeA = bindFakeGroundRenderer(viewerA, {
     sampleHeight: true,
     eye: { lon: -77.45, lat: 38.95, height: 15_000 },
+    surface: () => {
+      readsA += 1;
+      return 25;
+    },
   });
   const fakeB = bindFakeGroundRenderer(viewerB, {
     sampleHeight: true,
     eye: { lon: -77.45, lat: 38.95, height: 15_000 },
+    surface: () => {
+      readsB += 1;
+      return 25;
+    },
   });
   const payload = Array.from({ length: 220 }, (_, i) =>
     JSON.stringify(makePointFeature(`sw-${i}`, -77.45 + i * 0.0001, 38.95)),
@@ -1024,6 +1042,87 @@ test('superseded enable(A) after disable(A) + enable(B) never installs draw sets
     'old viewer A must own zero draw sets',
   );
   assert.ok(fakeB.liveSets().length > 0, 'new viewer B must own the draw sets');
+  // Raising preRender on viewer A must not trigger any work, while viewer B's
+  // preRender + moveEnd listeners are wired and actively ground viewer B's pins.
+  const readsBeforeA = readsA;
+  const readsBeforeB = readsB;
+  clock.advance(500);
+  fakeA.preRender.raise({ frameNumber: 1 });
+  assert.equal(
+    readsA,
+    readsBeforeA,
+    'old viewer A must retain zero active preRender listeners',
+  );
+  clock.advance(500);
+  fakeB.preRender.raise({ frameNumber: 1 });
+  assert.ok(
+    readsB > readsBeforeB,
+    'new viewer B must own active preRender listener and ground its pins',
+  );
+});
+
+test('replaceFeatures resets exhausted ground-retry state so new features retry cleanly', async (t) => {
+  const restoreWindow = ensureWindowStub();
+  const viewer = {};
+  const clock = installFakeClock(t, 10_000);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  _resetRenderGovernorForTest();
+  installRenderGovernor(framePortFor({ requestRender() {} }));
+  t.after(() => _resetRenderGovernorForTest());
+
+  let surfaceReady = false;
+  let readsAfterReplace = 0;
+  let replaced = false;
+  const fake = bindFakeGroundRenderer(viewer, {
+    sampleHeight: true,
+    eye: { lon: -77.45, lat: 38.95, height: 15_000 },
+    surface: () => {
+      if (replaced) readsAfterReplace += 1;
+      return surfaceReady ? 55 : null;
+    },
+  });
+  const layer = createLocalGeoJsonLayer({
+    id: 'test-replace-exhaust',
+    name: 'Replace Exhaust',
+    color: '#00ddff',
+    overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+    projectToWindow: () => ({ x: 400, y: 300 }),
+    inputFor: () => ({
+      onClick: () => () => {},
+      suspendCamera: () => () => {},
+    }),
+    loadFeatures: async () => [makePointFeature('old-1', -77.45, 38.95)],
+  });
+  t.after(() => {
+    layer.destroy(viewer);
+    fake.unbind();
+    restoreWindow();
+  });
+
+  await layer.enable(viewer);
+  let frameNo = 1;
+  for (let i = 0; i < GROUND_SAMPLE_MAX_ARMED_RETRIES + 3; i++) {
+    clock.advance(2_100);
+    t.mock.timers.tick(2_100);
+    fake.preRender.raise({ frameNumber: frameNo++ });
+  }
+
+  replaced = true;
+  await layer.replaceFeatures(viewer, [
+    makePointFeature('new-1', -77.45, 38.95),
+  ]);
+  // First read misses while surfaceReady is still false.
+  clock.advance(500);
+  fake.preRender.raise({ frameNumber: frameNo++ });
+  const readsBeforeSurface = readsAfterReplace;
+  surfaceReady = true;
+  clock.advance(2_100);
+  t.mock.timers.tick(2_100);
+  fake.preRender.raise({ frameNumber: frameNo++ });
+  assert.ok(
+    readsAfterReplace > readsBeforeSurface,
+    'replacement features must retry and ground after prior exhaustion',
+  );
 });
 
 test('malformed HTTP 200 body clears raw text cache so subsequent re-enable recovers cleanly', async (t) => {
