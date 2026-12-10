@@ -1817,5 +1817,28 @@ test('provisional MP4 runtime created at street zoom never starts video after cl
     0,
     'syncMediaSources must not start MP4 playback for a provisional camera at 3,000 km',
   );
+
+  // Also verify stable-URL path: attach below ceiling, climb to 3,000 km (detaches & clears mediaKey),
+  // then explicitly pick the same camera so video reattaches cleanly.
+  eyeHeightM = 1_000;
+  emitCamera('moveEnd');
+  layer.setParams?.({});
+  assert.ok(
+    layer.getActiveVideoElement(),
+    'below 35 km with media URL available, video attaches',
+  );
+  eyeHeightM = 3_000_000;
+  emitCamera('moveEnd');
+  layer.setParams?.({});
+  assert.equal(
+    layer.getActiveVideoElement(),
+    null,
+    'climbing to 3,000 km detaches provisional video',
+  );
+  assert.equal(layer.pickById('climb-mp4-cam', { center: false }), true);
+  assert.ok(
+    layer.getActiveVideoElement(),
+    'explicitly picking the same camera at 3,000 km reattaches video despite unchanged URL',
+  );
   layer.destroy(viewer);
 });

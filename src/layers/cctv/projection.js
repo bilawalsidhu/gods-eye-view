@@ -508,7 +508,10 @@ export function createProjection({
       const record = layerState._recordById?.get(runtime.cameraId);
       if (!record || record.projection !== runtime) continue;
       if (!projectionAllowed(record.camera.id)) {
-        if (runtime.video || runtime.mediaKey) stopVideo(runtime);
+        if (runtime.video || runtime.mediaKey) {
+          stopVideo(runtime);
+          runtime.mediaKey = null;
+        }
         continue;
       }
       const url = parts.frames.mediaUrlFor(record.camera) ?? null;
