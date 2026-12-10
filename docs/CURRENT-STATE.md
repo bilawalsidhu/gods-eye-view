@@ -4982,6 +4982,24 @@ catches every other way a panel is
 displayed, before the browser draws it. A list whose presented rows equal the
 ones it shows is not rendered again.
 
+A row whose layer draws its marks in set colours carries them as a swatch: a
+dot per colour at the start of the line under its name, on or off, so the
+name's line gives up no room. The layer names them from the constants it
+draws with, in an optional `getMapSwatch()` returning `[{ color, label? }]`
+(`mapSwatch` in the manager's `getAll()`, `presentMapSwatch` in
+`src/ui/layerPanel.js`; four dots at most, a label is the dot's tooltip, and
+a layer that loads no catalog gives English as `labelKey` with its
+`labelContext`):
+Cameras by feed (live video, snapshot, and unknown as a ring: `hollow`),
+Mapped ALPR Cameras, Mapped Installations by class, Earthquakes by depth
+band (the epicentre markers' colours), and Data
+Centers and Dams, which show their far dots' colour where a presentation
+draws those (`globeDotColor` with `globeDotsLimit`) and their pins' otherwise.
+While a row's own controls show a colour key (a legend, or chips with
+swatches: the Cameras feed chips, ALPR's Camera badges), the swatch gives way
+to it (`controlsKeyColors`), so the colours are never listed twice.
+Submarine Cables has none: each cable is drawn in its own colour.
+
 One interface joins a layer to the panel. A layer describes its row and
 readout as data, `getRowControls()` (a read with no side effects, carrying the
 readout summary, the news feed and list items) beside `getStats()`. At `init`

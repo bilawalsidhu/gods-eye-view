@@ -44,6 +44,7 @@ import {
   describeEarthquake,
   earthquakeSeverityName,
   earthquakeDepthBandName,
+  earthquakeDepthSwatch,
   earthquakeEventLink,
 } from './model.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
@@ -859,6 +860,8 @@ export function createEarthquakesLayer({
     id: 'earthquakes',
     name: 'Earthquakes (24h)',
     icon: '🌋',
+    /** The row's swatch: the depth bands' colours, shallow to deep. */
+    getMapSwatch: earthquakeDepthSwatch,
     source: 'USGS',
     updateInterval: 60000,
 
