@@ -190,6 +190,23 @@ export function cloudPercent(candidate) {
     : null;
 }
 
+/**
+ * A card's short cloud figure beside its bar: the measured figure, else the
+ * tile or scene range as a range; "?" when unknown; null with no imagery.
+ * The card's title carries the whole line (cloudText). Exported for tests.
+ * @param {object} candidate
+ * @returns {string | null}
+ */
+export function cloudFigure(candidate) {
+  if (candidate.thumbnail?.status === 'empty') return null;
+  const here = siteCloudPct(candidate);
+  if (here !== null) return `${Math.round(here)}%`;
+  if (!candidate.cloud) return '?';
+  const min = Math.round(candidate.cloud.min);
+  const max = Math.round(candidate.cloud.max);
+  return min === max ? `${min}%` : `${min}–${max}%`;
+}
+
 /** The tab's count: the days found in the box, none before a search ends. */
 function dayCount(snapshot) {
   return snapshot.box && !snapshot.searching
@@ -477,6 +494,7 @@ export function createRecentImageryPanel({
       sensor: sensorLine(candidate),
       cloud: cloudText(candidate),
       cloudPct: cloudPercent(candidate),
+      cloudFigure: cloudFigure(candidate),
       chips,
       ariaLabel: [
         day,

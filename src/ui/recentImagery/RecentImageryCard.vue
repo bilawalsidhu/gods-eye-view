@@ -48,9 +48,11 @@ defineProps({
       ><span class="ri-card-date">{{ card.date }}</span
       ><span class="ri-card-sensor">{{ card.sensor }}</span
       ><span class="ri-card-cloud">{{ card.cloud }}</span
-      ><span class="ri-card-cloudpct" :hidden="card.cloudPct === null">{{
-        card.cloudPct === null ? '' : `${card.cloudPct}%`
-      }}</span
+      ><span
+        class="ri-card-cloudpct"
+        :hidden="card.cloudFigure === null"
+        :title="card.cloud"
+        >{{ card.cloudFigure ?? '' }}</span
       ><span
         class="ri-card-cloudbar"
         aria-hidden="true"

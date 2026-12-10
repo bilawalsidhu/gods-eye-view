@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { readFileSync } from 'node:fs';
 import {
+  cloudFigure,
   cloudPercent,
   cloudText,
   createRecentImageryPanel,
@@ -1837,6 +1838,7 @@ test('each day shows its cloud figure and a bar that long', async (t) => {
     node.classList.contains('ri-card-cloudpct'),
   );
   assert.equal(figure.textContent.trim(), '40%');
+  assert.equal(figure.title, '40% cloud', 'the whole line names where it was measured');
   const fill = day.find((node) =>
     node.classList.contains('ri-card-cloudbar-fill'),
   );
@@ -1995,6 +1997,18 @@ test('a card’s cloud bar uses the figure its text names, the higher end of a r
     null,
     'no imagery: no bar',
   );
+});
+
+test('a card’s cloud figure keeps a range a range and shows an unknown figure as unknown', () => {
+  const s2 = candidate('S2', '2026-12-05', 12);
+  assert.equal(
+    cloudFigure({ ...s2, siteCloud: { cloudPct: 31.4, snowPct: 0 } }),
+    '31%',
+  );
+  assert.equal(cloudFigure(s2), '12%');
+  assert.equal(cloudFigure({ ...s2, cloud: { min: 12, max: 80 } }), '12–80%');
+  assert.equal(cloudFigure({ ...s2, cloud: null }), '?');
+  assert.equal(cloudFigure({ ...s2, thumbnail: { status: 'empty' } }), null);
 });
 
 test('an HLS card keeps its cloud figure', () => {
