@@ -3722,6 +3722,7 @@ function _projectGlyph(obj, vp, width, height) {
 }
 
 function _bracketShapeFor(obj) {
+  if (obj.bracketShape === 'half') return BRACKET_SHAPE_HALF;
   if (obj.tier?.startsWith('transit_') === true) return BRACKET_SHAPE_TRANSIT;
   const type = obj.type;
   if (type === 'CAM' || type === 'ALPR' || type === 'BIKE' || type === 'SITE') {
@@ -5041,13 +5042,18 @@ function _drawOverlay(frame) {
           hasRenderLabel ? CALLOUT_BRACKET_FLOOR : AIRCRAFT_BRACKET_ALPHA_FLOOR,
           keyholeAlpha,
         );
+    const bracketMul =
+      typeof obj.bracketAlpha === 'number' && Number.isFinite(obj.bracketAlpha)
+        ? Math.max(0, Math.min(1, obj.bracketAlpha))
+        : 1;
     const subMult = flightBracketMult(layerId, obj, matched);
     const rawAlpha =
       sonar *
       (highlighted && !matched ? 0.35 : 1) *
       glyphRamp *
       surfaceAtten *
-      apertureDim;
+      apertureDim *
+      bracketMul;
     const alpha = rawAlpha * subMult;
     if (alpha <= 0.01) {
       if (subMult < 1 && rawAlpha > 0.01 && hasRenderLabel && state) {
@@ -6982,6 +6988,11 @@ function _drawOverlay(frame) {
           drawW = _t2HalfW(obj.type, drawW, bracketShape);
           drawH = _t2HalfH(obj.type, drawH, bracketShape);
         }
+        const bracketMul =
+          typeof obj.bracketAlpha === 'number' &&
+          Number.isFinite(obj.bracketAlpha)
+            ? Math.max(0, Math.min(1, obj.bracketAlpha))
+            : 1;
         const subMult = flightBracketMult(layerId, obj, isSpotMatchNonSolve);
         const rawAlpha =
           admissionAlpha *
@@ -6989,7 +7000,8 @@ function _drawOverlay(frame) {
           rungAlpha *
           tempAlpha *
           spotDimNonSolve *
-          surfaceAtten;
+          surfaceAtten *
+          bracketMul;
         const alpha = rawAlpha * subMult;
         const nonSolveBracketMap =
           obj.type === 'SAT' || isSpotMatchNonSolve
