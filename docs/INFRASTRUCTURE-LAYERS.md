@@ -74,7 +74,10 @@ heights stand their pin on the stem's tip. Edges follow rhumb lines.
 `createLocalGeoJsonLayer(options, services)` and existing infrastructure overlay
 helpers. Its options also take `loadFeatures({ signal })`, a loader resolving to
 GeoJSON features in place of `url`, and `featureColor(properties)`, a CSS colour
-per feature for its fill, stem, dot, pin and label accent. The layer it returns
+per feature for its fill, stem, dot, pin and label accent, and
+`footprintMaxHeightM`, the camera height at or below which polygon fills are
+built, and then only for visible features in frame (by default `Infinity`:
+every fill once; datacenters use `INFRA_FOOTPRINT_MAX_HEIGHT_M`, 30 km). The layer it returns
 also has `dropCachedFeatures()`, so the next `enable` loads again, and
 `replaceFeatures(viewer, features)`, which draws a new feature set in place of
 the current one: the current one stays drawn until the new one is built, and

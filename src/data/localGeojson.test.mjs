@@ -636,7 +636,10 @@ test('badge mode decouples globe-dot breadth above 1,500 km and staggers collidi
     globeItems.every((item) => item.image === globeItems[0].image),
     'all globe-dots share a single cached sprite reference',
   );
-  assert.ok(globeItems[0].scaleByDistance, 'globe-dots use smooth GPU scaleByDistance');
+  assert.ok(
+    globeItems[0].scaleByDistance,
+    'globe-dots use smooth GPU scaleByDistance',
+  );
   assert.equal(globeItems[0].rotationMode, undefined);
   assert.equal(env.fake.set('pins').show, false);
   assert.equal(env.fake.set('stems').show, false);
@@ -1796,6 +1799,7 @@ test('after the cap a camera-motion frame still samples, and re-opens the budget
 async function createMultiFeatureLodHarness({
   featureCount = 150,
   cameraHeightM = 9_000_000,
+  footprintMaxHeightM,
 } = {}) {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
@@ -1848,6 +1852,7 @@ async function createMultiFeatureLodHarness({
     url: '/lod-fixture.geojsonl',
     name: 'LOD Datacenters',
     color: '#00ffff',
+    ...(footprintMaxHeightM === undefined ? {} : { footprintMaxHeightM }),
     overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
     projectToWindow: () => ({ x: 700, y: 450 }),
     inputFor: () => ({
@@ -1867,6 +1872,12 @@ async function createMultiFeatureLodHarness({
     preRender: fake.preRender,
     moveEnd: fake.moveEnd,
     setCameraHeight: setPos,
+    /** Put the eye over a place. */
+    setEye: (lon, lat, height) => fake.setEye(lon, lat, height),
+    centerLon,
+    centerLat,
+    /** The fills built, by item. */
+    fills: () => [...fake.set('fills').items.values()],
     /** The stems drawn, by item. */
     stems: () => [...fake.set('stems').items.values()],
     /** The tip markers drawn, by item (remain shown when orbit stems sit flush). */
@@ -1976,6 +1987,7 @@ test('getLodDiagnostics reports the active/total split and the band budget', asy
       active: 0,
       budgetLimit: 0,
       computed: false,
+      footprints: 150,
     },
     'before the first walk: materialized but not yet selected',
   );
@@ -2005,6 +2017,77 @@ test('getLodDiagnostics reports the active/total split and the band budget', asy
     regional.budgetLimit >= 150,
     `regional budget widened (${regional.budgetLimit})`,
   );
+});
+
+test('a footprint-gated layer builds fills only near the ground and in frame, and lets them go on the way out', async (t) => {
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 150,
+    cameraHeightM: 5_000_000,
+    footprintMaxHeightM: 30_000,
+  });
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  const walk = () => {
+    env.moveEnd.raise();
+    clock.advance(500);
+    env.preRender.raise();
+  };
+
+  assert.equal(env.fills().length, 0, 'no fill is built before a walk');
+  env.preRender.raise();
+  assert.equal(env.fills().length, 0, 'from 5,000 km: markers only');
+  assert.ok(env.shownCount() > 0, 'the markers still draw');
+  assert.equal(env.layer.getLodDiagnostics().footprints, 0);
+
+  // 8 km straight down over the grid's corner: a 60 degree view spans about
+  // 9 km, so only the halls around it are in frame.
+  env.setEye(env.centerLon + 0.05, env.centerLat + 0.05, 8_000);
+  walk();
+  const near = env.fills();
+  assert.ok(near.length > 0, 'near the ground the halls in frame get fills');
+  assert.ok(
+    near.length < 150,
+    `the rest of the grid is out of frame (${near.length} built)`,
+  );
+  assert.ok(near.every((item) => item.show === true));
+  assert.equal(env.layer.getLodDiagnostics().footprints, near.length);
+
+  // A still camera rebuilds nothing.
+  const writes = env.fake.set('fills').writes;
+  clock.advance(500);
+  env.preRender.raise();
+  assert.equal(env.fake.set('fills').writes, writes, 'no rebuild when still');
+
+  // Just over the gate the fills stay (hysteresis), well over it they go.
+  env.setEye(env.centerLon + 0.05, env.centerLat + 0.05, 32_000);
+  walk();
+  assert.ok(env.fills().length > 0, 'held just past the gate');
+  env.setEye(env.centerLon + 0.05, env.centerLat + 0.05, 5_000_000);
+  walk();
+  assert.equal(env.fills().length, 0, 'zoomed out: every fill is let go');
+  assert.equal(env.layer.getLodDiagnostics().footprints, 0);
+});
+
+test('an ungated layer builds every fill once and keeps them at any height', async (t) => {
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 40,
+    cameraHeightM: 5_000_000,
+  });
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  assert.equal(env.fills().length, 40, 'built with the layer');
+  env.preRender.raise();
+  env.setCameraHeight(8_000);
+  env.moveEnd.raise();
+  clock.advance(500);
+  env.preRender.raise();
+  assert.equal(env.fills().length, 40, 'none dropped near the ground');
 });
 
 test('globe-LOD releases every stem when the layer is disabled', async (t) => {
@@ -2541,6 +2624,27 @@ test('atlasTiers: a wheel jump from the metro tier to the street tier sinks the 
   for (const frame of seen.slice(badgeAt))
     assert.deepEqual(frame, { stem: false, badge: true });
   assert.ok(full > 0);
+});
+
+test('a footprint-gated layer keeps the selected footprint from far out and drops it once let go', async (t) => {
+  const h = await atlasCampus(t, {
+    layerOptions: { footprintMaxHeightM: 30_000 },
+  });
+  h.view(8_000);
+  h.frames(60);
+  assert.ok(h.item('fills', 'dc-hall'), 'near: the hall has its fill');
+  h.click('dc-hall', 'fills');
+  h.frames(35);
+
+  h.view(5_000_000);
+  h.frames(60);
+  const fills = [...h.env.fake.set('fills').items.keys()];
+  assert.deepEqual(fills, ['dc-hall'], 'far out only the selected one stays');
+
+  h.click();
+  h.frames(60);
+  assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), false);
+  assert.equal(h.env.fake.set('fills').items.size, 0, 'let go, it goes too');
 });
 
 test('a clicked datacenter draws selected: bracket badge, brighter footprint, outline, and LOD retention', async (t) => {

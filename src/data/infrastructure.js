@@ -1,4 +1,5 @@
 import { createLocalGeoJsonLayer } from './localGeojsonCore.js';
+import { INFRA_FOOTPRINT_MAX_HEIGHT_M } from './localGeojsonLod.js';
 import { INFRASTRUCTURE_DATA_URLS } from '../sources/infrastructureData.js';
 
 const farColor = (style, color) =>
@@ -48,6 +49,9 @@ export function createInfrastructureLayers(services, presentation = {}) {
       globeDotSizePx: dcStyle.globeDotSizePx ?? 4.5,
       globeDotAlpha: dcStyle.globeDotAlpha ?? 0.95,
       globeDotMinHeightM: dcStyle.globeDotMinHeightM ?? 1_500_000,
+      // 3,500 building footprints: built near the ground, in frame only.
+      footprintMaxHeightM:
+        dcStyle.footprintMaxHeightM ?? INFRA_FOOTPRINT_MAX_HEIGHT_M,
     },
     services,
   );

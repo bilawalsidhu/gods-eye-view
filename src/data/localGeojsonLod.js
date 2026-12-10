@@ -16,6 +16,10 @@
  * Performance must be measured against the current renderer, not inferred
  * from the number of hidden stems.
  *
+ * FOOTPRINTS (below) bound the polygon fills the same way: a layer given a
+ * height gate builds them only near the ground and only for features in
+ * frame, so from far out its polygons cost no ground geometry at all.
+ *
  * Sense is INVERTED relative to `cctvLod.js`: a CCTV metro view earns MORE
  * cards, but a zoomed-out infrastructure view must show FEWER stems — that is
  * exactly the view where every feature piles onto the screen at once. Zoom in
@@ -29,6 +33,8 @@
  *   - EVICTION GRACE: a hysteresis planner (ported from cctvLod) so a stem at
  *     the budget edge does not blink in and out while the camera orbits.
  */
+
+import { sphereOutside } from '../geo/frustum.js';
 
 /* ------------------------------------------------------------------ *
  * BUDGET
@@ -413,4 +419,128 @@ export function shouldRecomputeInfraLod({
       ? motionEpsilonM
       : infraLodMotionEpsilonM(cameraHeightM);
   return { recompute: movedSq > epsilon * epsilon, lastProbeMs: now };
+}
+
+/* ------------------------------------------------------------------ *
+ * FOOTPRINTS
+ * ------------------------------------------------------------------ */
+
+/**
+ * Camera height (m) at or below which a layer draws its polygons' footprints
+ * (ground fills, and outlines where it has them). Above it only the markers
+ * draw. The bundled datacenter halls measure 144 m corner to corner at the
+ * median (90th percentile 360 m); at 30 km a straight-down view spends about
+ * 22 m a CSS pixel on a 900 px canvas, so the median hall is ~6 px across and
+ * its pin already covers it. Higher, a footprint is a sub-pixel smudge under
+ * the marker that still costs its ground geometry in memory.
+ */
+export const INFRA_FOOTPRINT_MAX_HEIGHT_M = 30_000;
+
+/**
+ * How far past the height gate (as a fraction) footprints stay drawn once
+ * drawn, and how far past the distance reach and the frame edge a footprint
+ * already drawn keeps its place: each change of the drawn set rebuilds the
+ * set's ground primitives, so a small zoom or pan must not.
+ */
+export const INFRA_FOOTPRINT_HYSTERESIS = 0.15;
+
+/**
+ * A footprint farther from the camera than this multiple of the height gate
+ * is not drawn even in frame: a tilted view from below the gate still sees
+ * halls tens of kilometres off, where they are as small as from above it.
+ */
+export const INFRA_FOOTPRINT_REACH_RATIO = 2;
+
+/**
+ * Whether the camera is near enough to draw footprints. A gate that is not a
+ * finite number (Infinity) draws them at every height. An unreadable height
+ * draws none: the cheap answer, as in `infraLodBudget`.
+ *
+ * @param {number} cameraHeightM
+ * @param {boolean} wasNear Footprints are drawn now (the gate then opens wider).
+ * @param {number} [maxHeightM]
+ * @returns {boolean}
+ */
+export function infraFootprintsNear(
+  cameraHeightM,
+  wasNear,
+  maxHeightM = INFRA_FOOTPRINT_MAX_HEIGHT_M,
+) {
+  if (maxHeightM === Number.POSITIVE_INFINITY) return true;
+  if (!Number.isFinite(cameraHeightM) || !Number.isFinite(maxHeightM))
+    return false;
+  const limit = wasNear
+    ? maxHeightM * (1 + INFRA_FOOTPRINT_HYSTERESIS)
+    : maxHeightM;
+  return cameraHeightM <= limit;
+}
+
+/**
+ * Whether one footprint is in the frame and within reach. Its bounding sphere
+ * is tested against the view frustum's planes (`geo/frustum.js`, as the
+ * renderer culls); with no planes (no perspective pose) only the reach
+ * counts. A footprint already drawn keeps its place a margin farther out.
+ *
+ * @param {object} input
+ * @param {Array<{normal:{x:number,y:number,z:number}, w:number}>|null} input.planes
+ *   From `frustumPlanes`.
+ * @param {{x:number,y:number,z:number}} input.center Bounding-sphere centre.
+ * @param {number} input.radiusM Bounding-sphere radius.
+ * @param {number} input.distanceM Camera to centre.
+ * @param {boolean} [input.drawn] Drawn now.
+ * @param {number} [input.maxHeightM] The layer's height gate.
+ * @returns {boolean}
+ */
+export function infraFootprintInFrame({
+  planes,
+  center,
+  radiusM,
+  distanceM,
+  drawn = false,
+  maxHeightM = INFRA_FOOTPRINT_MAX_HEIGHT_M,
+}) {
+  const radius = Number.isFinite(radiusM) && radiusM > 0 ? radiusM : 0;
+  if (!Number.isFinite(distanceM)) return false;
+  if (Number.isFinite(maxHeightM)) {
+    const slack = drawn ? 1 + INFRA_FOOTPRINT_HYSTERESIS : 1;
+    const reach = maxHeightM * INFRA_FOOTPRINT_REACH_RATIO * slack;
+    if (distanceM - radius > reach) return false;
+  }
+  if (!planes || !center) return true;
+  const margin =
+    drawn && Number.isFinite(maxHeightM)
+      ? maxHeightM * INFRA_FOOTPRINT_HYSTERESIS
+      : 0;
+  return !sphereOutside(planes, center, radius + margin);
+}
+
+/**
+ * The footprints to draw: the selected feature's always, and near the ground
+ * every visible one in frame. Returns them in candidate order, and whether
+ * they differ from the ones drawn now — the only case that rebuilds the set.
+ *
+ * @param {Array<{id:string, selected?:boolean, visible?:boolean, inFrame?:boolean}>} candidates
+ * @param {object} options
+ * @param {boolean} options.near From `infraFootprintsNear`.
+ * @param {Iterable<string>} [options.drawnIds] Footprints drawn now.
+ * @returns {{ids:string[], changed:boolean}}
+ */
+export function selectInfraFootprints(candidates, { near, drawnIds = [] }) {
+  const drawn = drawnIds instanceof Set ? drawnIds : new Set(drawnIds);
+  const ids = [];
+  const seen = new Set();
+  for (const candidate of Array.isArray(candidates) ? candidates : []) {
+    const id = candidate?.id;
+    if (typeof id !== 'string' || !id || seen.has(id)) continue;
+    const wanted =
+      candidate.selected === true ||
+      (near === true &&
+        candidate.visible === true &&
+        candidate.inFrame === true);
+    if (!wanted) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  const changed = ids.length !== drawn.size || ids.some((id) => !drawn.has(id));
+  return { ids, changed };
 }
