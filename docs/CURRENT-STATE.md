@@ -11534,6 +11534,37 @@ clears the source and removes marker listeners. Named point ids carry into polyg
 views; wide named points remain until their close polygons publish. Unnamed
 polygons remain “Military area”.
 
+An installation's marker stands at one point at every zoom and from every
+source. A named one stands at its names-pack label point as a wide named
+point, as z9, z10 and z12 tile polygons and as an Overpass way or relation,
+whichever tiles the view loaded; a close view that does not hold that point
+shows the outline without moving the marker into view. An unnamed area keeps
+the first interior point found for it this session, shared by every tile zoom
+and by Overpass, and takes a new one only when a loaded tile shows that point
+off the mapped land.
+
+No marker is drawn at a point the names pack may still replace. Tile polygons
+are still answered at once, ahead of the pack, and outlined; until the pack
+loads they carry `markerPending` and have no dot, and a named point they take
+over keeps its place and title. One selected meanwhile keeps its outline and
+its selection, and its card is drawn once the point is known. When the pack loads, each named installation's
+badge appears at its label point and each unnamed area's dot at its own; a
+pack that cannot be read leaves every area its own dot. The Overpass path
+reads the pack alongside the request and answers once both are in hand.
+
+A named airfield is never merged into the military land that touches or
+contains it: at tile zooms it is its own installation with its own marker at
+its own label point (Campbell Army Airfield inside Fort Campbell), and the
+base does not list it among its parts. A wide view draws a base as one point:
+a named area whose bounds lie inside those of a named area at least four times
+its size (a cantonment, an airfield, a range) is left out, so it never stands
+beside its parent or takes the parent's place; a query that asks for every
+site still lists it. The wide view's display cells are squares of the world, a
+power of two degrees across and counted from 180°W 90°S, at most 32 across the
+view and 16 down. A pan keeps every cell, and a zoom splits each cell in four
+or joins four into one, so a drawn site is never swapped for another in place:
+sites are only added zooming in and only removed zooming out.
+
 Overpass sites: `name` (read by the server, analyst and voice) is OSM
 `name:en`, else the mapped `name`, else the class name. `originalName` is the
 mapped `name`. `localNames` keeps the `name:<lang>` tags for `en` and the
