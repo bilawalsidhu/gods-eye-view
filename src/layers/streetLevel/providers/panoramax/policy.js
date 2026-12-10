@@ -140,6 +140,12 @@ export const LINE_CLICK_RADIUS_MAX_M = 400;
 
 /** A full-resolution panorama is only fetched up to this width (memory). */
 export const PANO_HD_MAX_WIDTH = 8_192;
+/** Touch-only / <= 4 GB browsers cap HD panoramas at 4,096 px (32 MB RGBA). */
+export const CONSTRAINED_HD_MAX_WIDTH = 4_096;
+/** Unresized flat HD originals are capped at 12 MP (48 MB RGBA) on desktop. */
+export const FLAT_HD_MAX_PIXELS = 4_096 * 3_072;
+/** Constrained/touch flat photos cap at 4 MP (16 MB RGBA) so SD (2,048 px) stays in use. */
+export const CONSTRAINED_FLAT_HD_MAX_PIXELS = 2_048 * 2_048;
 /** An HD panorama can be several megabytes. */
 export const HD_TIMEOUT_MS = 30_000;
 /** Panoramax's SD derivative is 2,048 px wide, its thumbnail 500 px. */
@@ -278,9 +284,9 @@ export function normalizeItem(item) {
     props['view:azimuth'] === '' || props['view:azimuth'] == null
       ? NaN
       : Number(props['view:azimuth']);
-  const width = Number(
-    props['pers:interior_orientation']?.sensor_array_dimensions?.[0],
-  );
+  const dims = props['pers:interior_orientation']?.sensor_array_dimensions;
+  const width = Number(dims?.[0]);
+  const height = Number(dims?.[1]);
   return {
     id: String(item.id),
     sequenceId: item.collection != null ? String(item.collection) : null,
@@ -295,6 +301,7 @@ export function normalizeItem(item) {
     via: instanceOf(item),
     license: licenseLabel(props.license),
     width: Number.isFinite(width) && width > 0 ? width : null,
+    height: Number.isFinite(height) && height > 0 ? height : null,
     prevId: linkedId(item, 'prev'),
     nextId: linkedId(item, 'next'),
     // Federated instances name these hosts: only public https ones load.
