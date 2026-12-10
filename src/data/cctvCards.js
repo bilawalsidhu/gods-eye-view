@@ -67,6 +67,30 @@ export const CCTV_AMBIENT_CARD_FADE_END_M = 2_000;
 export const CCTV_HOVER_CARD_FADE_START_M = 25_000;
 export const CCTV_HOVER_CARD_FADE_END_M = 35_000;
 
+/**
+ * Highest viewer altitude (metres) where background CCTV frame prefetch and
+ * bulk view-geometry loading run. Matches the hover-card visibility ceiling
+ * (`CCTV_HOVER_CARD_FADE_END_M`, 35 km): above this height no CCTV thumbnail
+ * card can appear, so regional, continental, and orbital views skip bulk
+ * prefetching and avoid showing `LOADING FRAMES X/Y`.
+ */
+export const CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M = CCTV_HOVER_CARD_FADE_END_M;
+
+/**
+ * Whether background/bulk CCTV frame prefetch and view-geometry loading are
+ * allowed at `eyeHeightM`. Non-finite heights (missing camera pose) count as
+ * allowed so contexts without an altitude degrade safely.
+ * @param {number|null|undefined} eyeHeightM
+ * @param {number} [maxAltitudeM=CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M]
+ * @returns {boolean}
+ */
+export function allowsCctvFramePrefetch(
+  eyeHeightM,
+  maxAltitudeM = CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
+) {
+  return !Number.isFinite(eyeHeightM) || eyeHeightM <= maxAltitudeM;
+}
+
 // Frame-fetch pacing.
 /** Steady-state global gate: one card-frame fetch per second. */
 export const CCTV_CARD_FETCH_STEADY_SPACING_MS = 1_000;

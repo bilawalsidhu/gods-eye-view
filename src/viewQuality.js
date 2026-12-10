@@ -33,6 +33,12 @@ const PRESETS = {
     particles: 1,
   },
 };
+/**
+ * Auto takes Balanced where High would draw more pixels than this on a
+ * full-screen canvas. Above density 1.5 Balanced also draws fewer pixels;
+ * at or below it, only antialiasing and tile and terrain detail drop.
+ */
+const AUTO_HIGH_MAX_PIXELS = 4e6;
 
 const isPreset = (value) =>
   typeof value === 'string' &&
@@ -113,9 +119,24 @@ export function createViewQuality({ quality, store, storage }) {
     // The device facts can be inaccessible even when quality can be set.
   }
   const browser = probe?.browser;
-  const auto = resolveAutoQuality(browser);
   const dpr = browser?.devicePixelRatio ?? globalThis.devicePixelRatio;
   const nativeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  // High's full-screen buffer. Page zoom in Chromium and Safari leaves
+  // screen.* in unzoomed pixels; the window's inner/outer width converts
+  // it to this page's CSS pixels. An unknown screen size counts as 0 and
+  // keeps High.
+  const view = browser?.window;
+  const toPage =
+    view?.innerWidth > 0 && view?.outerWidth > 0
+      ? view.innerWidth / view.outerWidth
+      : 1;
+  const highPixels =
+    (browser?.screen?.width || 0) *
+    (browser?.screen?.height || 0) *
+    (toPage * Math.min(nativeDpr, PRESETS.high.dprCap)) ** 2;
+  const tier = resolveAutoQuality(browser);
+  const auto =
+    tier === 'high' && highPixels > AUTO_HIGH_MAX_PIXELS ? 'balanced' : tier;
   const knobs = probe?.knobs ?? quality?.knobs?.();
   let available = typeof quality?.set === 'function';
 

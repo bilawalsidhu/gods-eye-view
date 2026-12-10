@@ -326,6 +326,23 @@ test('device and probe describe the context and the browser', () => {
   assert.deepEqual(probe.knobs, quality.knobs());
 });
 
+test('probe leaves the window widths out inside a frame', (t) => {
+  t.after(() => {
+    delete globalThis.top;
+    delete globalThis.innerWidth;
+    delete globalThis.outerWidth;
+  });
+  Object.assign(globalThis, { innerWidth: 700, outerWidth: 1440 });
+  const { quality } = fixture();
+  globalThis.top = globalThis;
+  assert.deepEqual(quality.probe().browser.window, {
+    innerWidth: 700,
+    outerWidth: 1440,
+  });
+  globalThis.top = {};
+  assert.equal(quality.probe().browser.window, undefined);
+});
+
 test('a disposed port changes nothing and ignores every key', () => {
   const { quality, scene, dispose } = fixture();
   dispose();
