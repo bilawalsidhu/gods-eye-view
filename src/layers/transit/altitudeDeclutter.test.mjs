@@ -596,22 +596,24 @@ test('transitInPipBand and transitDetectBracketAlpha keep brackets strictly insi
 });
 
 test('distance scale and regional fade curves decline monotonically across altitude tiers', () => {
-  // Street / low city: full scale and full opacity.
+  // Street / low city / regional: full scale below 8 km, full opacity through 200 km regional zoom.
   assert.equal(transitDistanceScale(2_000), 1);
   assert.equal(transitDistanceScale(8_000), 1);
   assert.equal(transitDistanceFade(2_000), 1);
   assert.equal(transitDistanceFade(45_000), 1);
+  assert.equal(transitDistanceFade(131_000), 1);
+  assert.equal(transitDistanceFade(200_000), 1);
 
-  // City -> metro transition: smooth shrink to compact pip scale by 35 km.
+  // City -> metro transition: smooth shrink to compact glowing pip scale by 40 km.
   const at14km = transitDistanceScale(14_000);
   assert.ok(at14km > 0.45 && at14km < 0.65, `14 km scale=${at14km}`);
-  assert.equal(transitDistanceScale(35_000), TRANSIT_SCALE_BY_DISTANCE.farValue);
-  assert.equal(transitDistanceScale(90_000), TRANSIT_SCALE_BY_DISTANCE.farValue);
+  assert.equal(transitDistanceScale(40_000), TRANSIT_SCALE_BY_DISTANCE.farValue);
+  assert.equal(transitDistanceScale(131_000), TRANSIT_SCALE_BY_DISTANCE.farValue);
 
-  // Metro -> regional/continental: smooth opacity fade to 0 by 100 km.
-  const at60km = transitDistanceFade(60_000);
-  const at80km = transitDistanceFade(80_000);
-  assert.ok(at60km > at80km && at80km > 0, `60=${at60km}, 80=${at80km}`);
-  assert.equal(transitDistanceFade(100_000), 0);
-  assert.equal(transitDistanceFade(250_000), 0);
+  // Regional -> continental: smooth opacity fade from 200 km to 0 by 900 km.
+  const at300km = transitDistanceFade(300_000);
+  const at500km = transitDistanceFade(500_000);
+  assert.ok(at300km > at500km && at500km > 0, `300=${at300km}, 500=${at500km}`);
+  assert.equal(transitDistanceFade(900_000), 0);
+  assert.equal(transitDistanceFade(1_500_000), 0);
 });

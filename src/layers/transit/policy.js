@@ -97,24 +97,25 @@ export const MARKER_PIXEL_SIZE = 20;
 /**
  * GPU altitude scaling curve for transit vehicles (Cesium/WorldFX NearFarScalar
  * `rawT^0.2` law): full 20 px+ directional silhouettes / view-sheets at <= 8 km
- * (growing to true size at street zoom), smoothly shrinking through ~14 km into
- * crisp ~6.3 px borderless luminous corridor pips by 35 km across all presets.
+ * (growing to true size at street zoom), smoothly shrinking through ~16 km into
+ * crisp ~7.5 px borderless luminous corridor pips by 40 km across all presets.
  */
 export const TRANSIT_SCALE_BY_DISTANCE = Object.freeze({
   near: 8_000,
   nearValue: 1.0,
-  far: 35_000,
-  farValue: 0.28,
+  far: 40_000,
+  farValue: 0.34,
 });
 /**
  * GPU regional opacity fade curve for unselected transit vehicles: full opacity
- * through 45 km metro views, then gracefully receding to invisible by 100 km so
- * dense city bus fleets never pile into green blobs at regional/continental zoom.
+ * through 200 km regional views (matching vessels/flights at regional scale),
+ * then gracefully receding to invisible by 900 km continental zoom with zero
+ * extra CPU or terrain-sampling cost.
  */
 export const TRANSIT_FADE_BY_DISTANCE = Object.freeze({
-  near: 45_000,
+  near: 200_000,
   nearValue: 1.0,
-  far: 100_000,
+  far: 900_000,
   farValue: 0.0,
 });
 /**
@@ -151,7 +152,9 @@ export const TRANSIT_DETECT_FULL_BRACKET_M = TRANSIT_SCALE_BY_DISTANCE.near;
  * @returns {number}
  */
 function evalNearFarScalar(curve, distanceM) {
-  if (!Number.isFinite(distanceM)) return curve.nearValue;
+  if (!Number.isFinite(distanceM) || distanceM <= curve.near)
+    return curve.nearValue;
+  if (distanceM >= curve.far) return curve.farValue;
   const nearSq = curve.near * curve.near;
   const farSq = curve.far * curve.far;
   const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
