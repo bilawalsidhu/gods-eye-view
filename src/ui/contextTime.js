@@ -2,19 +2,6 @@ import { zonedParts } from '../data/railTimeZones.js';
 import { lowPrecisionSun } from '../geo/lowPrecisionSun.js';
 import { formatDate, formatNumber, msg, t } from '../i18n/index.js';
 
-/** Date and time of a hazard observation in UTC. */
-export function utcStamp(ms) {
-  return formatDate(ms, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'UTC',
-    timeZoneName: 'short',
-  });
-}
-
 /** Fire radiative power in MW, to one decimal below 10 MW. */
 export function frpNumber(frp) {
   return formatNumber(frp, { maximumFractionDigits: frp < 10 ? 1 : 0 });
