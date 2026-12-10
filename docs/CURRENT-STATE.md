@@ -955,7 +955,7 @@ card opens Setup on that shape. The list
 follows the selection and the drawings; Run refuses when the place it shows
 has gone rather than run somewhere else. Setup keeps what was entered
 (numbers are held to their limits, and an emptied one takes its default). A
-workflow that does not fit the place says so (Next satellite pass does not
+workflow that does not fit the place says so (Next pass of a satellite does not
 start from a moving item: an aircraft, a ship or a satellite), and one
 already running cannot start again. A started run shows in Context ▸ Runs in
 place of Setup: a tab that shows while the session has runs. The tab names
@@ -965,7 +965,7 @@ button in Areas' place for Select: it puts a tick box where each row's
 status tick was (a row click ticks it) and offers Remove, Remove all and
 Cancel. Either removal asks first ("Remove 1 run?" or "Remove all N runs?",
 which runs leave the map, and that drawn areas stay). Each row reads the run's name (its
-place and workflow, "Area 3 · Satellite passes", or the name given with
+place and workflow, "Area 3 · Imaging passes", or the name given with
 Rename) over one line: a passes run's next pass counting down, a refused
 run's reason, else when it ran. A row opens the run and frames the camera as
 its workflow says (`frame`: the area for Recent Imagery, the district at its
@@ -989,7 +989,7 @@ same settings and place replaces the ended one it repeats, marks and all, so
 Run pressed twice leaves one run. A run's marks belong to the run: they stay
 out of Draw and its mark limit, Clear and Undo leave them, and they never
 move the camera on their own. Core's workflows are Live cameras here (public
-cameras in the area or around the point, `find_cctv_cameras`), Satellite
+cameras in the area or around the point, `find_cctv_cameras`), Imaging
 passes (`satellite_passes`: the low-orbit satellites of a category, imaging
 by default, or matching a name, that can image the place, listed under
 Coming up, its next pass, and Recent, its last. Each row says how, from the
@@ -1021,8 +1021,8 @@ swath pass in light of Sentinel-2A, 2B or 2C, Landsat 8 or 9, or NOAA-21
 has a camera mark in its row, and its card ("Recent pass", "Imaged it") an
 Image button: it turns Recent Imagery on over the place, filtered to that
 satellite, with that day pinned (`showPassImagery` in
-`src/ui/imageryHere.js`), and shows it in Inspect over the card) and Next
-satellite pass (`next_satellite_pass`: the next pass
+`src/ui/imageryHere.js`), and shows it in Inspect over the card) and Next pass
+of a satellite (`next_satellite_pass`: the next pass
 over the place of a satellite by name or NORAD number, the ISS when no name
 is typed and no category picked (Setup's name box starts empty, with a grey
 ISS); a name several satellites share, such as Sentinel-2, a constellation,

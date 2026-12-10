@@ -433,7 +433,7 @@ test('with only visible passes asked for, none to see says so, not "no pass"', a
   });
 });
 
-test('Next satellite pass does not start from a moving item', () => {
+test('Next pass of a satellite does not start from a moving item', () => {
   const runs = setup();
   assert.throws(
     () =>
@@ -496,7 +496,7 @@ test('satellite passes over a drawn point: coming up and recent rows, each with 
   );
 });
 
-test('satellite passes asks for a category it can list; Starlink and Any are left to Next satellite pass, Telecom has none low enough', async () => {
+test('satellite passes asks for a category it can list; Starlink and Any are left to Next pass of a satellite, Telecom has none low enough', async () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_passes',
   );

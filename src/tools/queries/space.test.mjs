@@ -606,7 +606,7 @@ test('satellite passes gives every satellite when asked, past the 200 rows a lis
   assert.equal(chat.data.upcoming.rows.length, 60, 'a chat answer keeps 60');
 });
 
-test('a satellite passes row gives its sensor’s field, as Next satellite pass does', async () => {
+test('a satellite passes row gives its sensor’s field, as Next pass of a satellite does', async () => {
   const services = { satellites: grouped(), clock: CLOCK };
   const { data } = await passesOf(services, {});
   // Sentinel-2 and Landsat image straight down, a swath either side.

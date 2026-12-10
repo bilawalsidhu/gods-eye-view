@@ -1,4 +1,6 @@
-- Satellite passes shows its run as Next satellite pass does, with a row
+- Satellite passes is renamed Imaging passes, and Next satellite pass is
+  renamed Next pass of a satellite; their tools, ids and typed names stay.
+  Imaging passes shows its run as Next pass of a satellite does, with a row
   per satellite. The card holds the soonest pass that can image the place,
   with Path and Open; the bar runs from hours back to hours ahead with a
   line at the current time; Coming up and Recent list every satellite found,

@@ -1,4 +1,4 @@
-// src/ui/views/panels/RunPassList.test.mjs — a Next satellite pass run in
+// src/ui/views/panels/RunPassList.test.mjs — a Next pass of a satellite run in
 // Context ▸ Runs: a card with the pass to come (or under way), counting
 // down, its facts, Path and Open; then the window's bar and every pass as a
 // row by day, a row's click putting its pass in the card.
@@ -69,7 +69,7 @@ async function mount(t, { evidence, fallbacks = [], hours = 24, back = 0, capped
     fallbacks,
     layout,
     data: {
-      // A window with hours back (Satellite passes) says when the run was.
+      // A window with hours back (Imaging passes) says when the run was.
       window: back ? { from: at(-back * 60), now: at(0), to: at(hours * 60) } : { from: at(0), to: at(hours * 60) },
       capped,
     },
@@ -78,7 +78,7 @@ async function mount(t, { evidence, fallbacks = [], hours = 24, back = 0, capped
   registry.register({
     workflowId: 'satellite_pass',
     tool: 'pass_times',
-    title: 'Next satellite pass',
+    title: 'Next pass of a satellite',
     group: 'monitor',
     frame: 'orbit',
     appliesTo: { scopes: ['aoi', 'scene'] },
@@ -356,7 +356,7 @@ test('a radar card says where it looks and that it images in the dark; a tasked 
 });
 
 /**
- * A satellite's row in a Satellite passes run: its next pass, or its last
+ * A satellite's row in an Imaging passes run: its next pass, or its last
  * (`section: 'recent'`), with how many it has in the window.
  */
 function satellite(name, rise, { minutes = 8, section = 'upcoming', passes = 1, km = 300, coverage = 'swath', imagery } = {}) {
@@ -381,7 +381,7 @@ function satellite(name, rise, { minutes = 8, section = 'upcoming', passes = 1, 
   return { ...item, section, time: item.pass.imaging.closest, ...(imagery ? { imagery } : {}) };
 }
 
-test('Satellite passes: a row per satellite, named first, with its time, distance and passes under it', async (t) => {
+test('Imaging passes: a row per satellite, named first, with its time, distance and passes under it', async (t) => {
   await mount(t, {
     back: 24,
     evidence: [
@@ -409,7 +409,7 @@ test('Satellite passes: a row per satellite, named first, with its time, distanc
   assert.equal($$('.run-passes__time').length, 0, 'no time-first rows');
 });
 
-test('Satellite passes: a satellite rising before midnight sits under the day its time is on, with no second group of that day', async (t) => {
+test('Imaging passes: a satellite rising before midnight sits under the day its time is on, with no second group of that day', async (t) => {
   const toMidnight = (new Date().setHours(24, 0, 0, 0) - Date.now()) / MIN;
   await mount(t, {
     back: 24,
@@ -428,7 +428,7 @@ test('Satellite passes: a satellite rising before midnight sits under the day it
   );
 });
 
-test('Satellite passes shows 20 satellites at a time; Show more adds the next 20', async (t) => {
+test('Imaging passes shows 20 satellites at a time; Show more adds the next 20', async (t) => {
   const many = Array.from({ length: 45 }, (_, i) => satellite(`ICEYE-X${i}`, 10 + i));
   await mount(t, { back: 24, evidence: [...many, satellite('ALOS-4', -60, { section: 'recent' })] });
   const coming = () => $$('[data-run-section="upcoming"] [data-run-pass-row]');

@@ -51,7 +51,7 @@ how its sensor images:
 | `usualIncidenceDeg` | Radar: `[near, far]`, the incidence range of its full-performance or nominal beams, degrees; left out where it equals `incidenceDeg` |
 | `constellation` | The family name the satellite is grouped under in pass lists (`Sentinel-2`, `WorldView`, `COSMO-SkyMed`) |
 
-Satellite passes counts a pass as in reach only inside the usual limits; a
+Imaging passes counts a pass as in reach only inside the usual limits; a
 pass between them and the maximum is listed as at the edge of reach.
 
 A radar's `maxOffNadirDeg` is derived, not published: the off-nadir angle η

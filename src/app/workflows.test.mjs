@@ -537,7 +537,7 @@ test('Image on a past pass shows that satellite’s day over the run’s own pla
   const shown = [];
   const passes = defineTool({
     name: 'satellite_passes',
-    title: 'Satellite passes',
+    title: 'Imaging passes',
     description: 'Passes.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: true },
     run: async () => ({

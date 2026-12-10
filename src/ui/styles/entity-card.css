@@ -2224,7 +2224,7 @@ body.mobile-shell .workflow-runs__tick {
   color: rgba(199, 214, 222, 0.45);
 }
 
-/* The current time on a bar that also looks back (Satellite passes); the
+/* The current time on a bar that also looks back (Imaging passes); the
    stretch before it is dimmed, recent ticks with it. */
 .run-passes__now {
   position: absolute;
@@ -2235,7 +2235,7 @@ body.mobile-shell .workflow-runs__tick {
   background: rgba(236, 244, 248, 0.85);
 }
 
-/* A row per satellite (Satellite passes): coming up and recent, each under
+/* A row per satellite (Imaging passes): coming up and recent, each under
    its head and by day, the satellite's name first and its time, distance
    and passes under it, on the same grid as a row per pass. */
 .run-passes__section {

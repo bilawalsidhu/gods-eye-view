@@ -211,7 +211,7 @@ export const satellitePassWorkflow = defineWorkflow({
   workflowId: 'satellite_pass',
   frame: 'orbit',
   tool: 'next_satellite_pass',
-  title: msg('Next satellite pass'),
+  title: msg('Next pass of a satellite'),
   summary: msg(
     'When a satellite next rises over the place: rise, peak and set.',
   ),
@@ -420,7 +420,7 @@ export const satellitePassWorkflow = defineWorkflow({
 });
 
 // A passes list searches a whole category in low orbit; Starlink's
-// thousands and "any" are left to Next satellite pass, and Telecom (GPS,
+// thousands and "any" are left to Next pass of a satellite, and Telecom (GPS,
 // Galileo, GLONASS, geostationary) has no satellite low enough.
 const PASS_LIST_CATEGORIES = SATELLITE_CATEGORIES.filter(
   (option) => !['any', 'starlink', 'nav', 'telecom'].includes(option.value),
@@ -464,7 +464,7 @@ function scopeRadiusKm(scope) {
 const IMAGE_SUN_DEG = 5;
 
 /**
- * Satellites a Satellite passes run asks for: every one it finds, as its
+ * Satellites an Imaging passes run asks for: every one it finds, as its
  * list shows them 20 at a time (the tool's most).
  */
 const EVERY_SATELLITE = 1000;
@@ -474,7 +474,7 @@ const byTime = (items, order) =>
   items.sort((a, b) => order * (Date.parse(a.time) - Date.parse(b.time)));
 
 /**
- * One satellite's row of a Satellite passes run (its next pass, or its last
+ * One satellite's row of an Imaging passes run (its next pass, or its last
  * one in `section` 'recent'), seen from `observer`, and the path it draws.
  */
 function passEvidence(row, section, observer) {
@@ -560,12 +560,13 @@ export const satellitePassesWorkflow = defineWorkflow({
   workflowId: 'satellite_passes',
   frame: 'orbit',
   tool: 'satellite_passes',
-  title: msg('Satellite passes'),
+  title: msg('Imaging passes'),
   summary: msg(
     'The satellites that can image the place, from each sensor’s swath and reach, coming up and recent, each with its path.',
   ),
   icon: 'radar',
-  phrases: ['satellite passes over', 'satellites passing', 'imaging passes'],
+  // Its name before it was Imaging passes still finds it.
+  phrases: ['satellite passes over', 'satellite passes', 'satellites passing'],
   group: 'monitor',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [

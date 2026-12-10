@@ -1,6 +1,6 @@
 /**
- * A passes run laid out as a list (`layout: 'passList'`): Next satellite
- * pass, a row per pass, or Satellite passes, a row per satellite. Which pass
+ * A passes run laid out as a list (`layout: 'passList'`): Next pass of a
+ * satellite, a row per pass, or Imaging passes, a row per satellite. Which pass
  * its card shows and the facts it lists, in the page language. Each pass is
  * an evidence item with a `window` and a `pass` (coreWorkflows.js);
  * RunPassList.vue draws them.
@@ -24,7 +24,7 @@ export function passEntries(run, section = 'upcoming') {
 }
 
 /**
- * Whether the list has a row per satellite (Satellite passes): each pass
+ * Whether the list has a row per satellite (Imaging passes): each pass
  * then says how many the satellite has in the window.
  */
 export const perSatellite = (entries) =>
@@ -278,7 +278,7 @@ export function passFacts(item, window) {
           }),
     },
     { key: 'lasts', label: t('Lasts'), value: lastsText(item, cut) },
-    // Satellite passes does not say whether a pass can be seen.
+    // Imaging passes does not say whether a pass can be seen.
     ...(pass.visible == null
       ? []
       : [{ key: 'visible', label: t('Visible'), value: visibleText(pass) }]),

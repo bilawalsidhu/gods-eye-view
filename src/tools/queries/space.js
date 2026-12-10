@@ -600,7 +600,7 @@ export async function candidatesFor(args, services, signal) {
 
 export const nextSatellitePass = defineTool({
   name: 'next_satellite_pass',
-  title: 'Next satellite pass',
+  title: 'Next pass of a satellite',
   description:
     'When a satellite next rises over an observer, with rise, peak and set ' +
     'times, peak elevation, rise direction and naked-eye visibility. Defaults ' +
@@ -720,14 +720,14 @@ export const nextSatellitePass = defineTool({
 /** Rows each side of a passes answer keeps unless asked for fewer. */
 const PASS_ROWS = 60;
 /**
- * The most a passes answer gives each side: Satellite passes asks for every
+ * The most a passes answer gives each side: Imaging passes asks for every
  * satellite it finds and shows them 20 at a time.
  */
 const PASS_ROWS_MAX = 1000;
 
 export const satellitePasses = defineTool({
   name: 'satellite_passes',
-  title: 'Satellite passes',
+  title: 'Imaging passes',
   description:
     'The low-orbit satellites of a category (default imaging) or matching a ' +
     'name that can image a place, coming up and in the recent past, from ' +
@@ -945,7 +945,7 @@ export const satellitePasses = defineTool({
       side: pass.side,
       altitude_km: round(pass.altKm, 0),
       passes: count,
-      // What the sensor covers beside its track, as Next satellite pass
+      // What the sensor covers beside its track, as Next pass of a satellite
       // gives it; null without sensor data.
       field: field
         ? {

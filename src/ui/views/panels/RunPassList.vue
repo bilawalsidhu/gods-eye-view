@@ -5,8 +5,8 @@
 // a pass judged by what it can image, Images it, Ground track, Sun, Highest,
 // Sensor), then Path, Image and Open. Below it the searched window: a bar
 // with a tick per pass, its scale, and the rows, whose click puts that pass
-// in the card and shows its path. Next satellite pass has a row per pass by
-// day; Satellite passes a row per satellite, its name first, coming up and
+// in the card and shows its path. Next pass of a satellite has a row per pass by
+// day; Imaging passes a row per satellite, its name first, coming up and
 // recent, 20 at a time. Text sizes and edges are Context's: labels as a
 // card's section head, boxes as Context blocks, the countdown as a card's
 // figures, the facts as a card's rows, the buttons as a card's Fly to and
@@ -46,7 +46,7 @@ const PAGE = 20;
 const coming = computed(() => passEntries(props.run, 'upcoming'));
 const recent = computed(() => passEntries(props.run, 'recent'));
 const entries = computed(() => [...coming.value, ...recent.value]);
-// A row per satellite (Satellite passes) rather than per pass.
+// A row per satellite (Imaging passes) rather than per pass.
 const bySatellite = computed(() => perSatellite(entries.value));
 const now = useNow(1000, () => entries.value.length > 0);
 // The searched window, `{from, to}` (ISO; `now` too with hours back), from
@@ -95,7 +95,7 @@ const hasPath = (item) => Array.isArray(item?.track) && item.track.length > 1;
 const capped = computed(() => Boolean(props.run.data?.capped));
 const bounds = computed(() => windowSpan(props.run, entries.value));
 const hours = computed(() => Math.round((Date.parse(searched.value.to) - Date.parse(searched.value.from)) / 3_600_000));
-// When the run was, for a window that also looks back (Satellite passes).
+// When the run was, for a window that also looks back (Imaging passes).
 const runMs = computed(() => Date.parse(searched.value.now ?? searched.value.from));
 const isoAt = (ms) => new Date(ms).toISOString();
 const windowLabel = computed(() => {
