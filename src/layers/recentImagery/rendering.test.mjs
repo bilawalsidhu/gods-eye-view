@@ -785,6 +785,27 @@ test('a hatch tile fills only the cloud cells, in diagonal stripes', () => {
   assert.ok(left > 0 && left < 128 * 256, 'stripes, not a solid fill');
 });
 
+test('hatch stripes run on across neighbouring tiles without a break', () => {
+  // Level 1 tiles 0 and 1 split the western hemisphere; all of it is cloud.
+  const allCloud = { cols: 1, rows: 1, cloud: Uint8Array.from([1]) };
+  const left = fakeCanvas();
+  const right = fakeCanvas();
+  hatchTile(allCloud, WEST_HALF, { x: 0, y: 0, level: 1 }, left);
+  hatchTile(allCloud, WEST_HALF, { x: 1, y: 0, level: 1 }, right);
+  // Side by side the two tiles are one 512 px strip: a stripe that leaves
+  // the left tile's last column enters the right tile's first one.
+  for (let y = 0; y < 256; y++) {
+    const joined = (x) =>
+      x < 256 ? left.alphaAt(x, y) > 0 : right.alphaAt(x - 256, y) > 0;
+    for (let x = 250; x < 262; x++)
+      assert.equal(
+        joined(x),
+        joined(x + 7),
+        `stripe breaks at row ${y}, column ${x}`,
+      );
+  }
+});
+
 test('a hatch tile outside the box draws nothing', () => {
   const canvas = fakeCanvas();
   // Tile 1 at level 0 is the eastern hemisphere.

@@ -123,7 +123,9 @@ export function hatchTile(mask, box, { x, y, level }, canvas) {
     const row = Math.floor(((box.north - lat) / boxHeight) * rows);
     if (row < 0 || row >= rows) continue;
     for (let px = 0; px < size; px++) {
-      if ((px + py) % HATCH_PERIOD >= HATCH_WIDTH) continue;
+      // Phase by the pixel's place in the level, so stripes cross tile edges.
+      if ((x * size + px + y * size + py) % HATCH_PERIOD >= HATCH_WIDTH)
+        continue;
       const lon = west + ((px + 0.5) * span) / size;
       const east = (((lon - box.west) % 360) + 360) % 360;
       const col = Math.floor((east / boxSpan) * cols);
