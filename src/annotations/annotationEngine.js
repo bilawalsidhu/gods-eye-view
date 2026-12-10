@@ -229,7 +229,7 @@ export function createAnnotationEngine({
   // hidden from Draw's list lets the scene idle.
   function syncAnnotationHold() {
     const visible = [...annotations.values()].some((anno) => !anno.hidden);
-    if (visible) holdContinuousRender('annotations');
+    if (visible) holdContinuousRender('annotations', { maxFps: 30 });
     else releaseContinuousRender('annotations');
   }
 

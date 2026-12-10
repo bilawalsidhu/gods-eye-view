@@ -35,6 +35,7 @@ import { hasRealName, vesselIdFromEntry } from './cards.js';
 import {
   VESSEL_LIFT_M,
   STATION_FLOOR_MAX_REFUSALS,
+  DEFAULT_AIS_RUNTIME,
   DEFAULT_RENDER_ROWS,
   DEFAULT_ACTIVE_LABELS,
   VISIBILITY_UPDATE_MS,
@@ -85,7 +86,13 @@ import {
 import { cssColor } from '../../render/color.js';
 
 import { KNOT_MPS } from '../../data/units.js';
-import { PACE_MAX_HZ, PACE_MIN_HZ, PACE_STEP_PX } from '../../renderPace.js';
+import {
+  PACE_MAX_HZ,
+  PACE_MIN_HZ,
+  PACE_STEP_PX,
+  coalescedIdleDelayMs,
+  scheduleCoalescedIdle,
+} from '../../renderPace.js';
 import {
   computeVesselThinningRank,
   contactThinningHash,
@@ -2068,7 +2075,7 @@ export function createRendering({
   }
 
   /** Ask for a vessel frame `waitMs` from now; one already asked for no
-   * later stands. */
+   * later stands. Low-rate waits coalesce onto the shared idle pace grid. */
   function askFrameIn(waitMs) {
     // A frame sooner than the next pass may come would move nothing, then
     // ask again: two frames a move.
@@ -2077,16 +2084,33 @@ export function createRendering({
       PLACEMENT_MIN_WAIT_MS - (performance.now() - placedWallMs),
     );
     const runtime = vesselState._aisRuntime;
-    const dueMs = runtime.now() + waitMs;
+    const isDefaultRuntime = runtime === DEFAULT_AIS_RUNTIME;
+    const clockNow = isDefaultRuntime
+      ? (globalThis.performance?.now() ?? Date.now())
+      : runtime.now();
+    const alignedWaitMs = coalescedIdleDelayMs(waitMs, clockNow);
+    const dueMs = clockNow + alignedWaitMs;
     if (placementFrameTimer !== null) {
       if (placementFrameDueMs <= dueMs) return;
-      runtime.clearTimeout(placementFrameTimer);
+      placementFrameTimer();
+      placementFrameTimer = null;
     }
     placementFrameDueMs = dueMs;
-    placementFrameTimer = runtime.setTimeout(() => {
-      placementFrameTimer = null;
-      if (state.feed.enabled) governorRequestRender('ais-vessels-placement');
-    }, waitMs);
+    placementFrameTimer = scheduleCoalescedIdle(
+      () => {
+        placementFrameTimer = null;
+        if (state.feed.enabled) governorRequestRender('ais-vessels-placement');
+      },
+      waitMs,
+      isDefaultRuntime
+        ? { shared: true }
+        : {
+            setTimeout: runtime.setTimeout,
+            clearTimeout: runtime.clearTimeout,
+            now: runtime.now,
+            shared: false,
+          },
+    );
   }
 
   /** Stop asking for placement frames (the layer turned off or went away). */
@@ -2097,7 +2121,7 @@ export function createRendering({
     drawnBehind = false;
     hiddenFollowedAtWallMs = null;
     if (placementFrameTimer === null) return;
-    vesselState._aisRuntime.clearTimeout(placementFrameTimer);
+    placementFrameTimer();
     placementFrameTimer = null;
   }
 

@@ -799,7 +799,6 @@ export function createSatelliteViewSprites({
   function _stationaryCheck(sig) {
     if (hadDissolving || !lastSig) return false;
     if (
-      sig.worldMs !== lastSig.worldMs ||
       sig.ex !== lastSig.ex ||
       sig.ey !== lastSig.ey ||
       sig.ez !== lastSig.ez ||
@@ -957,7 +956,7 @@ export function createSatelliteViewSprites({
       lastProp: layerState._lastPropagation ?? 0,
       lastReckonMs: Number.isFinite(layerState._lastReckonMs)
         ? layerState._lastReckonMs
-        : -1,
+        : worldMs,
       activeFocusCount: layerState._activeFocusCount ?? 0,
       classSig: _classVisibilitySig(),
       spotlightRev: getSpotlightRevision(),
