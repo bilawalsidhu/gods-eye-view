@@ -2,4 +2,4 @@
   presents, not every display frame: a camera that sends a few frames a second
   no longer keeps the whole globe redrawing at the display's rate. It still
   holds continuous rendering, uncapped, while another owner holds it, so a
-  slower holder does not cap the video (Sameh Khamis, @samehkhamis, #0000).
+  slower holder does not cap the video (Sameh Khamis, @samehkhamis, #2271).
