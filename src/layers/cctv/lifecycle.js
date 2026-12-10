@@ -1,7 +1,12 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { distance, dot } from '../../geo/vector.js';
 import { greatCircleKm } from '../../geoDistance.js';
-import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
+import {
+  canvasOf,
+  findCamera,
+  findFrame,
+  findGlobe,
+} from '../../render/rendererOf.js';
 import { viewshedColors, cameraHue } from '../../data/cctvViewshed.js';
 import {
   CCTV_AMBIENT_CARD_FADE_END_M,
@@ -10,6 +15,7 @@ import {
 import { GIZMO_ID_PREFIX } from '../../data/cctvGizmo.js';
 import { ownsCctvPick } from './pickIds.js';
 import { inputFor } from '../../input/dispatcher.js';
+import { ATLAS_TIER_CHANGED_THRESHOLD } from '../../data/atlasMarkers.js';
 import {
   GROUND_PRIOR_INIT_WAIT_MS,
   CALIBRATION_RANGE_FLOOR_M,
@@ -101,6 +107,28 @@ export function createLifecycle({
     layerState._viewMotionPass = { at: now, ms: performance.now() - now };
   }
 
+  /**
+   * The Atlas stems follow the view: each frame, and on the camera's
+   * `changed` event, ease them one step toward the view's stem and run the
+   * view pass now when they reached their next baked length or the street
+   * tier changed, instead of at the next motion tick or settle. Between
+   * those it reads the pose and returns. While the stems are still easing it
+   * asks for the next frame; once they have arrived it asks for nothing.
+   */
+  function atlasTierTick() {
+    if (!layerState._enabled) return;
+    const pose = findCamera(layerState._viewer)?.pose();
+    if (!pose) return;
+    if (parts.rendering.atlasTierChanged(pose)) {
+      if (parts.rendering.refreshHorizonCulling())
+        layerState._viewUnpublished = true;
+      noteViewPose();
+      parts.geometryQueue.enqueueViewGeometry();
+    }
+    if (parts.rendering.atlasStemsAnimating())
+      services.render.governorRequestRender?.('cctv-stems');
+  }
+
   function startViewMotionTimer() {
     if (layerState._viewMotionTimer) return;
     layerState._viewMotionTimer = setInterval(
@@ -152,8 +180,12 @@ export function createLifecycle({
     ) {
       layerState._horizonCullListener?.();
       layerState._moveStartListener?.();
+      layerState._atlasTierListener?.();
+      layerState._atlasFrameListener?.();
       layerState._horizonCullListener = null;
       layerState._moveStartListener = null;
+      layerState._atlasTierListener = null;
+      layerState._atlasFrameListener = null;
       layerState._cameraMoving = false;
     }
     layerState._viewListenerCamera = viewCamera;
@@ -167,6 +199,13 @@ export function createLifecycle({
         parts.navigation.reopenNearestCamera();
         settleView();
       });
+    }
+    if (presentation?.atlas && !layerState._atlasTierListener && viewCamera) {
+      layerState._atlasTierListener = viewCamera.on('changed', atlasTierTick, {
+        threshold: ATLAS_TIER_CHANGED_THRESHOLD,
+      });
+      layerState._atlasFrameListener =
+        findFrame(layerState._viewer)?.on('preRender', atlasTierTick) ?? null;
     }
     if (!layerState._moveStartListener && viewCamera) {
       // Item B: hover picking pauses while the camera is in motion. A long
@@ -195,6 +234,10 @@ export function createLifecycle({
     layerState._horizonCullListener = null;
     layerState._moveStartListener?.();
     layerState._moveStartListener = null;
+    layerState._atlasTierListener?.();
+    layerState._atlasTierListener = null;
+    layerState._atlasFrameListener?.();
+    layerState._atlasFrameListener = null;
     layerState._cameraMoving = false;
     layerState._viewListenerCamera = null;
     stopViewMotionTimer();
@@ -552,6 +595,8 @@ export function createLifecycle({
         parts.projection.ensureProjectionRuntime(activeRecord);
         parts.frames.refreshProjectionImage(activeRecord, true);
       }
+      // Switched on: Atlas stems grow out of the ground from nothing.
+      parts.rendering.resetAtlasStems?.();
       parts.rendering.refreshHorizonCulling();
       // Re-enabled mid-flight: moveStart has already fired.
       if (layerState._cameraMoving) startViewMotionTimer();

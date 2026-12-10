@@ -1806,6 +1806,7 @@
   "Custom": "مخصص",
   "Cyan": "سماوي",
   "Cyan cameras turn coral when selected. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "تتحول الكاميرات السماوية إلى اللون المرجاني عند تحديدها. توضّح القطاعات الاتجاه المرسوم لا التغطية المقيسة. قد تكون الكاميرات القريبة خارج الشاشة.",
+  "Cameras glow on fine stems and become badges close in; a selected camera gains focus brackets. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "تتوهج الكاميرات على سيقان رفيعة وتتحول إلى شارات عن قرب؛ وتكتسب الكاميرا المحددة أقواس تركيز. توضح الأسافين الاتجاه المرسوم على الخريطة، لا التغطية المقيسة. قد تكون الكاميرات القريبة خارج الشاشة.",
   "Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.": "تدوير صفحات الإحاطة تلقائيًا كل 9 ثوانٍ (الإشارات ← الأخبار ← المحلي). يتوقف أثناء تمرير المؤشر فوق اللوحة أو التركيز عليها. تتجدد بيانات الإشارات المباشرة باستمرار في الحالتين.",
   "CYCLE OFF": "التدوير متوقف",
   "CYCLE ON": "التدوير مفعّل",

@@ -492,12 +492,22 @@ void main() {
   }
 #ifdef ICON_EXTRAS
   else {
-    // Turned as a billboard is: its rotation, and its up along the axis.
+    // Turned by its rotation, and its up along the axis as it projects on
+    // screen at this position, perspective included: the anchor and a point
+    // up the axis are both projected, as the stub renderer and a canvas
+    // drawing the same item do, so all three lean alike.
     float angle = extra0.w;
-    vec4 axis = czm_modelView3D * vec4(extra2.xyz, 0.0);
-    float axisSq = axis.x * axis.x + axis.y * axis.y;
-    if (dot(extra2.xyz, extra2.xyz) > 0.0 && axisSq > 0.0)
-      angle += sign(-axis.x) * acos(sign(axis.y) * axis.y * axis.y / axisSq);
+    if (dot(extra2.xyz, extra2.xyz) > 0.0) {
+      vec3 axisEC = (czm_modelView3D * vec4(extra2.xyz, 0.0)).xyz;
+      // A short step up the axis, scaled with distance to stay well resolved.
+      vec4 tipClip = czm_projection *
+        vec4(positionEC.xyz + axisEC * max(1.0, 0.02 * -positionEC.z), 1.0);
+      if (tipClip.w > 0.0) {
+        vec2 lean = (tipClip.xy / tipClip.w - iconAnchorClip.xy / iconAnchorClip.w) *
+          czm_viewport.zw;
+        if (dot(lean, lean) > 0.0) angle += atan(-lean.x, lean.y);
+      }
+    }
     if (angle != 0.0) {
       float c = cos(angle);
       float s = sin(angle);

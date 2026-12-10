@@ -84,8 +84,12 @@ export interface QueryPort {
   pickGlobe(ray: Ray): Ecef | null;
   /** Null while the canvas has no size (hidden, not laid out yet). */
   pickRay(x: number, y: number): Ray | null;
-  /** Screen position, or null behind the eye (off-screen points still answer). */
-  project(position: Ecef): ScreenXY | null;
+  /**
+   * Screen position, or null behind the eye (off-screen points still answer).
+   * With `out`, the answer is written into it and `out` returned, so a
+   * per-frame caller allocates nothing.
+   */
+  project(position: Ecef, out?: ScreenXY): ScreenXY | null;
   /**
    * Packed `x, y, z` in → packed `x, y` out, CSS pixels; NaN for points
    * behind the eye. For the label overlay's per-frame pass.

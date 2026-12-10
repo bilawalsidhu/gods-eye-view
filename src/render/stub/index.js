@@ -861,7 +861,7 @@ export function createStubRenderer(options = {}) {
     return camera.eye();
   }
 
-  function project(position) {
+  function project(position, out = undefined) {
     const e = eye();
     const v = sub(position, e.position);
     const depth = dot(v, e.direction);
@@ -871,10 +871,10 @@ export function createStubRenderer(options = {}) {
     const tanTheta = e.aspectRatio * tanPhi;
     const x = dot(v, right) / (depth * tanTheta);
     const y = dot(v, e.up) / (depth * tanPhi);
-    return {
-      x: ((x + 1) / 2) * viewport.width,
-      y: ((1 - y) / 2) * viewport.height,
-    };
+    const at = out !== null && typeof out === 'object' ? out : {};
+    at.x = ((x + 1) / 2) * viewport.width;
+    at.y = ((1 - y) / 2) * viewport.height;
+    return at;
   }
 
   function pickRay(x, y) {

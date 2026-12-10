@@ -1366,6 +1366,7 @@
   "Custom": "自定义",
   "Cyan": "青色",
   "Cyan cameras turn coral when selected. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "选中后青色摄像头变为珊瑚色。扇形仅示意已标绘方向，并非实测覆盖范围。附近的摄像头可能不在屏幕内。",
+  "Cameras glow on fine stems and become badges close in; a selected camera gains focus brackets. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": "摄像头在细杆上发光，靠近时变为徽章；选中的摄像头会显示对焦框。楔形表示地图标注的朝向，而非实测覆盖范围。附近的摄像头可能在屏幕之外。",
   "Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.": "每 9 秒自动轮换简报页面（信号 → 新闻 → 本地）。悬停或聚焦面板时暂停。无论是否轮换，实时信号数据都会持续刷新。",
   "CYCLE OFF": "轮换关",
   "CYCLE ON": "轮换开",
