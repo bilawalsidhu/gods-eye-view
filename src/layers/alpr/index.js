@@ -264,24 +264,34 @@ export function createAlprCamerasLayer({
    */
   function readStems() {
     if (!state.enabled || !state.viewer) return false;
+    const nowMs = performance.now();
     const pose = cameraOf(state.viewer).pose();
-    atlasStems.step(pose?.height, atlasPosePitch(pose), performance.now());
-    return state.markers.setAtlasView(
+    atlasStems.step(pose?.height, atlasPosePitch(pose), nowMs);
+    const viewChanged = state.markers.setAtlasView(
       atlasStems.units,
       atlasStems.street,
       atlasStems.badgeScale,
       atlasStems.badgeAlpha,
     );
+    const selectChanged = state.markers.stepAtlasSelection(
+      nowMs,
+      atlasStems.factor,
+      atlasStems.units,
+    );
+    return viewChanged || selectChanged;
   }
 
   /**
-   * Each frame: ease the stems, repaint the close-in overlay when they
-   * changed, and ask for the next frame only while they are still moving.
+   * Each frame: ease the stems and any selection collapse, repaint the
+   * close-in overlay when they changed, and ask for the next frame only while
+   * still moving.
    */
   function stemFrame() {
     if (!state.enabled || !state.markers.atlas) return;
     if (restem()) followView();
-    if (atlasStems.animating) governorRequestRender('alpr-stems');
+    if (state.markers.atlasSelectionAnimating)
+      governorRequestRender('atlas-select');
+    else if (atlasStems.animating) governorRequestRender('alpr-stems');
   }
 
   function scheduleLoad() {
@@ -472,7 +482,15 @@ export function createAlprCamerasLayer({
     name: 'ALPR Cameras',
     icon: '📷',
     /** The row's swatch: the colour the cameras are drawn in. */
-    getMapSwatch: () => [{ color: ALPR_COLOR }],
+    getMapSwatch: () => [
+      {
+        color:
+          state.markers.atlasAccents?.accent ??
+          (!state.markers.icons && presentation?.atlas?.accent
+            ? presentation.atlas.accent
+            : ALPR_COLOR),
+      },
+    ],
     // English in layer state; the layer row translates it.
     source: source.label || msg('Mapped camera locations'),
     updateInterval: 0,
@@ -566,6 +584,7 @@ export function createAlprCamerasLayer({
       state.loading = false;
       state.retrying = false;
       if (state.markers.icons) state.markers.icons.show = false;
+      state.markers.resetAtlasSelection();
       clearSelection();
       clearRendered();
       setAlprStatus('idle');

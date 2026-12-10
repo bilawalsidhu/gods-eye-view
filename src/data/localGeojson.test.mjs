@@ -2542,7 +2542,16 @@ test('a clicked datacenter draws selected: bracket badge, brighter footprint, ou
     'the click still selects through the shared store',
   );
   assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), true);
-  // Drawn at once, before the next frame: flat on the ground, stem hidden.
+  // While collapsing (240 ms), the orb stays on its shortening stem and never
+  // snaps to the flat badge until the stem reaches the ground.
+  assert.equal(h.item('pins', 'dc-hall').image, pinBefore.image);
+  assert.equal(h.item('stems', 'dc-hall').show, true);
+  assert.ok(
+    h.requests.includes('atlas-select'),
+    'collapse asks for frames while descending',
+  );
+  // Step through collapse (240 ms) + bloom (220 ms) -> settled flat bracket badge.
+  h.frames(35);
   const pin = h.item('pins', 'dc-hall');
   const selectedStem = h.item('stems', 'dc-hall');
   assert.notEqual(pin.image, pinBefore.image, 'the bracket badge');
@@ -2573,10 +2582,6 @@ test('a clicked datacenter draws selected: bracket badge, brighter footprint, ou
   assert.equal(outlines[0].style.color[3], 1);
   // The other site is untouched.
   assert.equal(h.item('pins', 'dc-site').scale, 1);
-  assert.ok(
-    h.requests.some((reason) => reason.startsWith('local-selection:')),
-    'the highlight asks for its frame',
-  );
 
   // Through the tiers it stays the bracket badge, grounded with no stem, in the LOD set.
   for (const height of [8_000, 1_500, 40_000, 400_000]) {
@@ -2612,6 +2617,7 @@ test('a datacenter selection lets go on empty map, the card close, another entit
     assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), false);
   };
   const assertSelected = () => {
+    h.frames(35);
     assert.notEqual(h.item('pins', 'dc-hall').image, plainPin);
     assert.equal(h.env.fake.set('selection').items.size, 1);
   };
@@ -2651,6 +2657,7 @@ test('a datacenter selection lets go on empty map, the card close, another entit
   // old one while the store already holds the new one clears nothing.
   h.click('dc-hall');
   h.click('dc-site');
+  h.frames(35);
   assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), false);
   h.env.layer.clearSelection('local-datacenters:dc-hall');
   assertPlain('the selection moved on');
@@ -2670,12 +2677,14 @@ test('a datacenter selected or cleared elsewhere is drawn on the selection event
   h.view(8_000);
   h.frames(60);
   const plainPin = h.item('pins', 'dc-hall').image;
-  // Search selects the hall through the shared store.
+  // Search selects the hall through the shared store: footprint outline draws
+  // immediately on the event and the stemmed orb collapses smoothly to the badge.
   const store = getContextStore();
   const carrier = store.entities.get('local-datacenters:dc-hall').entity;
   localGeoJsonServices.selectEntityContext(carrier);
-  assert.notEqual(h.item('pins', 'dc-hall').image, plainPin);
   assert.equal(h.env.fake.set('selection').items.size, 1);
+  h.frames(35);
+  assert.notEqual(h.item('pins', 'dc-hall').image, plainPin);
   // A deliberate clear from anywhere.
   localGeoJsonServices.clearSelectedEntityContextForLayer('local-datacenters');
   assert.equal(h.item('pins', 'dc-hall').image, plainPin);

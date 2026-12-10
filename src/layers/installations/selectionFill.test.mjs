@@ -88,28 +88,29 @@ test('geometry rebuild and canonical alias migration preserve shared selection b
   } finally { if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow; }
 });
 
-test('atlas badgeAccent tints selected footprint fill amber and draws warm-white perimeter outlines', () => {
+test('atlas badgeAccent tints selected footprint fill and draws 45% lightened perimeter outlines', () => {
   const h = harness({
-    presentation: { markerStyle: 'badge', atlas: true, badgeAccent: '#f2b84b' },
+    presentation: { markerStyle: 'badge', atlas: true, badgeAccent: '#9a7bff' },
   });
   h.parts.rendering.syncSelectionFill();
   const fills = h.fills();
   assert.equal(fills.length, 2);
   for (const fill of fills) {
-    assert.ok(Math.abs(fill.fill[0] - 0xf2 / 255) < 1e-3);
-    assert.ok(Math.abs(fill.fill[1] - 0xb8 / 255) < 1e-3);
-    assert.ok(Math.abs(fill.fill[2] - 0x4b / 255) < 1e-3);
+    assert.ok(Math.abs(fill.fill[0] - 0x9a / 255) < 1e-3);
+    assert.ok(Math.abs(fill.fill[1] - 0x7b / 255) < 1e-3);
+    assert.ok(Math.abs(fill.fill[2] - 0xff / 255) < 1e-3);
     assert.equal(fill.fill[3], 0.3);
   }
   const outlines = h.selectedOutlines();
   assert.equal(outlines.length, 2);
+  const lighten = (c) => c + (1 - c) * 0.45;
   for (const outline of outlines) {
     assert.equal(outline.widthPx, 3);
     assert.equal(outline.clampTo, 'tiles');
-    assert.ok(Math.abs(outline.style.color[0] - 1) < 1e-3);
-    assert.ok(Math.abs(outline.style.color[1] - 0xf1 / 255) < 1e-3);
-    assert.ok(Math.abs(outline.style.color[2] - 0xc2 / 255) < 1e-3);
-    assert.equal(outline.style.color[3], 0.96);
+    assert.ok(Math.abs(outline.style.color[0] - lighten(0x9a / 255)) < 1e-3);
+    assert.ok(Math.abs(outline.style.color[1] - lighten(0x7b / 255)) < 1e-3);
+    assert.ok(Math.abs(outline.style.color[2] - lighten(0xff / 255)) < 1e-3);
+    assert.equal(outline.style.color[3], 1);
   }
   h.state.selectedId = null;
   h.parts.rendering.syncSelectionFill();
