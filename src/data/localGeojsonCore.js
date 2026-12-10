@@ -1942,6 +1942,16 @@ export function createLocalGeoJsonLayer(
                       ? 'atlas-select'
                       : `local-selection:${id}`,
                   );
+                } else if (clickedRecord && useBadgeMarkers) {
+                  // selectEntityContext() synchronously dispatched gev:entity-selected
+                  // and started collapse with no callback; attach `fly` to the active
+                  // collapse controller so the 160 ms handoff stays cancellable.
+                  selectionCollapse.attachHandoff(clickedRecord.id, fly);
+                  governorRequestRender(
+                    selectionCollapse.animating
+                      ? 'atlas-select'
+                      : `local-selection:${id}`,
+                  );
                 } else {
                   // Line or non-badge part with no record selection change: fly immediately.
                   fly();

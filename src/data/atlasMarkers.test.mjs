@@ -557,3 +557,60 @@ test('selection collapse controller enforces phase order, single handoff at >= 1
   assert.equal(reduced.animating, false);
   assert.equal(ATLAS_BADGE_EASE_MS, 220);
 });
+
+test('attachHandoff fires once for stemless blooming selections without prior callback and stays cancellable for stemmed selections', () => {
+  let clock = 2_000;
+  const controller = createAtlasSelectionCollapse({
+    now: () => clock,
+    reducedMotion: () => false,
+    selectedScale: 1.15,
+  });
+
+  // Case 1: Stemless selection (e.g., focusById at 32 km) enters blooming with no callback,
+  // then attachHandoff supplies the first real flight callback -> must fire once, then reject duplicates.
+  controller.select('inst-32km', { stemFactor: 0, stemUnits: 0 });
+  assert.equal(controller.stateFor('inst-32km').phase, 'blooming');
+  let stemlessFlights = 0;
+  assert.equal(
+    controller.attachHandoff('inst-32km', () => {
+      stemlessFlights += 1;
+    }),
+    true,
+  );
+  assert.equal(stemlessFlights, 1, 'first flight callback runs immediately');
+  assert.equal(
+    controller.attachHandoff('inst-32km', () => {
+      stemlessFlights += 1;
+    }),
+    false,
+    'duplicate flight callback during bloom is ignored',
+  );
+  assert.equal(stemlessFlights, 1);
+
+  // Case 2: Stemmed selection started synchronously via store event with no callback,
+  // then attachHandoff supplies the flight -> waits for 160 ms and cancels if deselected at 80 ms.
+  clock = 4_000;
+  controller.select('dc-12km', {
+    stemFactor: 1,
+    stemUnits: ATLAS_STEM_UNITS.full,
+  });
+  let stemmedFlights = 0;
+  assert.equal(
+    controller.attachHandoff('dc-12km', () => {
+      stemmedFlights += 1;
+    }),
+    true,
+  );
+  assert.equal(stemmedFlights, 0, 'does not fly immediately on click');
+  clock = 4_080;
+  controller.step(clock, 1, ATLAS_STEM_UNITS.full);
+  assert.equal(stemmedFlights, 0);
+  controller.deselect('dc-12km');
+  clock = 4_400;
+  controller.step(clock, 1, ATLAS_STEM_UNITS.full);
+  assert.equal(
+    stemmedFlights,
+    0,
+    'deselecting before 160 ms cancels the attached handoff',
+  );
+});

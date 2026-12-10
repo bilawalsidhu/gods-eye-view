@@ -493,7 +493,7 @@ export function createAtlasSelectionCollapse({
         bloomDurationMs: duration,
         startScale,
         startAlpha,
-        handoffFired: true,
+        handoffFired: typeof onHandoff === 'function',
         onHandoff: null,
       };
       if (typeof onHandoff === 'function') onHandoff();
@@ -503,8 +503,9 @@ export function createAtlasSelectionCollapse({
     /**
      * Attach or update a flight handoff callback for the active selection
      * (used when focus is requested right after activation, e.g., via an event).
-     * If handoff already fired or the marker is already blooming/held, runs
-     * immediately unless `id` does not match the active marker.
+     * If no handoff has run yet for a stemless/blooming selection, or the marker
+     * is already held, runs immediately. Ignores duplicates once a real handoff
+     * has already run during collapsing/blooming.
      */
     attachHandoff(id, onHandoff) {
       if (typeof onHandoff !== 'function') return false;
@@ -516,11 +517,12 @@ export function createAtlasSelectionCollapse({
         active.onHandoff = onHandoff;
         return true;
       }
-      if (active.phase === 'held') {
+      if (active.phase === 'held' || !active.handoffFired) {
+        active.handoffFired = true;
         onHandoff();
         return true;
       }
-      // Already fired during collapsing or currently blooming: ignore duplicate.
+      // Already fired a real handoff during collapsing or blooming: ignore duplicate.
       return false;
     },
 
@@ -560,10 +562,12 @@ export function createAtlasSelectionCollapse({
         const currentToken = active.token;
         const elapsed = Math.max(0, nowMs - active.startMs);
         if (!active.handoffFired && elapsed >= ATLAS_SELECT_HANDOFF_MS) {
-          active.handoffFired = true;
           const cb = active.onHandoff;
           active.onHandoff = null;
-          cb?.();
+          if (typeof cb === 'function') {
+            active.handoffFired = true;
+            cb();
+          }
         }
         // Re-check active in case the handoff callback changed selection.
         if (active && active.token === currentToken) {
