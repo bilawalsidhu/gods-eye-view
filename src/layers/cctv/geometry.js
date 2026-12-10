@@ -298,13 +298,10 @@ export function monitorPlaneOcclusionMaskXYZ(
   const signedEye = sign * (ex * fx + ey * fy + ez * fz);
   const absCos = Math.abs(signedEye) / eyeDist;
 
-  // Grazing edge-on band: hold previous state when crossing the monitor plane
-  // so small camera jitters near edge-on never flicker ray visibility.
-  if (previousMask !== 0 && absCos < PLANE_GRAZE_COS) {
-    return previousMask;
-  }
+  // Strictly coplanar edge-on singularity (zero projected screen area):
+  // hold previous state so crossing the monitor plane never flashes rays.
   if (absCos <= PLANE_EDGE_ON_EPS) {
-    return 0;
+    return previousMask;
   }
 
   // Degenerate coplanar mount: every ray lies in the monitor plane itself and
@@ -393,6 +390,13 @@ export function monitorPlaneOcclusionMaskXYZ(
     Math.abs(vMount) < volBound;
   if (!eyeInsideFrustum) {
     mask |= MONITOR_OCCLUDE_VOLUME;
+  }
+
+  // Grazing edge-on band: preserve already-occluded flags across tiny
+  // plane-crossing jitters without blocking newly occluded rays during
+  // parallel lateral motion.
+  if (absCos < PLANE_GRAZE_COS) {
+    return mask | previousMask;
   }
 
   return mask;

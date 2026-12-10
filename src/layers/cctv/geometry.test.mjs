@@ -618,3 +618,87 @@ test('monitorPlaneOcclusionMask occludes non-planar actual corner ray on steep w
   );
   assert.notEqual(mask & MONITOR_OCCLUDE_VOLUME, 0);
 });
+
+test('monitorPlaneOcclusionMask updates newly occluded rays during lateral motion in the grazing band (HAL-1738)', () => {
+  const { geometry } = parts();
+  const camera = {
+    id: 'gdot-1379',
+    lon: -84.15,
+    lat: 33.43,
+    headingDeg: 100,
+    pitchDeg: -14,
+    fovDeg: 68,
+    rangeM: 150,
+    mountHeightM: 14,
+  };
+  const geom = geometry.computeFrustumGeometry(camera, 10);
+  const at = (p) => fromDegrees(p.lon, p.lat, p.alt);
+  const positions = {
+    mount: at(geom.mount),
+    capCenter: at(geom.capCenter),
+    tl: at(geom.corners.tl),
+    tr: at(geom.corners.tr),
+    br: at(geom.corners.br),
+    bl: at(geom.corners.bl),
+  };
+  const plane = monitorPlaneFrame(camera, geom, positions);
+  assert.ok(plane);
+
+  const eyeAt = (rightFactor, rearM) => ({
+    x:
+      plane.capCenter.x +
+      rightFactor * plane.halfW * plane.right.x +
+      rearM * plane.forward.x,
+    y:
+      plane.capCenter.y +
+      rightFactor * plane.halfW * plane.right.y +
+      rearM * plane.forward.y,
+    z:
+      plane.capCenter.z +
+      rightFactor * plane.halfW * plane.right.z +
+      rearM * plane.forward.z,
+  });
+
+  const LEFT_ONLY =
+    MONITOR_OCCLUDE_TL | MONITOR_OCCLUDE_BL | MONITOR_OCCLUDE_VOLUME;
+  const ALL_OCCLUDED =
+    MONITOR_OCCLUDE_TL |
+    MONITOR_OCCLUDE_TR |
+    MONITOR_OCCLUDE_BR |
+    MONITOR_OCCLUDE_BL |
+    MONITOR_OCCLUDE_VOLUME;
+
+  // 1. Start outside the grazing band on the rear-right side: TL & BL hide, TR & BR stay visible.
+  const maskStart = monitorPlaneOcclusionMask(eyeAt(2, 2), plane, 0);
+  assert.equal(maskStart, LEFT_ONLY);
+
+  // 2. Step into the grazing band (0.1 m rearward) carrying previousMask.
+  const maskGraze = monitorPlaneOcclusionMask(eyeAt(2, 0.1), plane, maskStart);
+  assert.equal(maskGraze, LEFT_ONLY);
+
+  // 3. Slide laterally parallel to the monitor to 0.6 * halfW while staying
+  // 0.1 m rearward: TR & BR now cross behind the video quad and must hide.
+  const maskSlide = monitorPlaneOcclusionMask(
+    eyeAt(0.6, 0.1),
+    plane,
+    maskGraze,
+  );
+  assert.equal(
+    maskSlide,
+    ALL_OCCLUDED,
+    'parallel lateral slide in the grazing band must hide newly crossing TR & BR rays',
+  );
+
+  // Stationary oscillation across the monitor plane without lateral crossing
+  // stays locked without flicker until stepping out of the grazing band.
+  let held = maskGraze;
+  for (let i = 0; i < 6; i++) {
+    const rearM = i % 2 === 0 ? -0.05 : 0.05;
+    held = monitorPlaneOcclusionMask(eyeAt(2, rearM), plane, held);
+    assert.equal(
+      held,
+      LEFT_ONLY,
+      `oscillation step ${i} holds grazing state without flicker`,
+    );
+  }
+});
