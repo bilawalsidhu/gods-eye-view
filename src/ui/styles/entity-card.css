@@ -5805,20 +5805,6 @@ button.airport-link:focus-visible {
   order: 3;
 }
 
-.view-context__imagery > .view-context__imagery-more {
-  order: 4;
-}
-
-.view-context__imagery .recent-imagery-readout > :is(#ri-hint, #ri-details) {
-  order: 5;
-}
-
-.view-context__imagery:not(.is-open)
-  .recent-imagery-readout
-  > :is(#ri-hint, #ri-details) {
-  display: none;
-}
-
 /* Compare's modes under its label, with no box of their own. */
 .view-context__imagery #ri-selection {
   grid-template-rows: auto 26px 20px 20px;

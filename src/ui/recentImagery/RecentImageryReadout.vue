@@ -4,6 +4,7 @@ import { formatNumber, t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
 import CityFilterChips from '../views/panels/CityFilterChips.vue';
 import UiButton from '../kit/UiButton.vue';
+import UiIcon from '../kit/UiIcon.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
 import UiSegmented from '../kit/UiSegmented.vue';
 import RailCardBlocks from '../rail/RailCardBlocks.vue';
@@ -35,6 +36,8 @@ function storedDayView() {
   }
 }
 const dayView = ref(storedDayView());
+// In a run, the hint and details fold under Details, after On the map.
+const detailsOpen = ref(false);
 function setDayView(value) {
   dayView.value = value;
   try {
@@ -176,9 +179,12 @@ const modeOptions = computed(() =>
           >{{ view.strip.narrow }}</div
         ></template
       ></ContextListCard
-    ><div id="ri-hint" class="ri-block ri-line ri-hint" :title="view.hint">{{
-      view.hint
-    }}</div
+    ><div
+      v-if="!view.inRun"
+      id="ri-hint"
+      class="ri-block ri-line ri-hint"
+      :title="view.hint"
+      >{{ view.hint }}</div
     ><section
       id="ri-selection"
       class="ri-block ri-selection"
@@ -241,7 +247,22 @@ const modeOptions = computed(() =>
         ><RailCardBlocks
           :blocks="view.exports"
           card-id="recent-imagery" /></div></div
-    ><div id="ri-details" class="ri-details"
+    ><UiButton
+      v-if="view.inRun"
+      id="ri-details-fold"
+      class="view-context__imagery-more context-fold-button"
+      aria-controls="ri-details"
+      :aria-expanded="String(detailsOpen)"
+      @click="detailsOpen = !detailsOpen"
+      >{{ t('Details') }}<UiIcon name="chevron_right" :size="null" /></UiButton
+    ><div
+      v-if="view.inRun"
+      v-show="detailsOpen"
+      id="ri-hint"
+      class="ri-block ri-line ri-hint"
+      :title="view.hint"
+      >{{ view.hint }}</div
+    ><div v-show="!view.inRun || detailsOpen" id="ri-details" class="ri-details"
       ><RailCards
         :cards="view.details"
         card-class-name="ri-details-card"

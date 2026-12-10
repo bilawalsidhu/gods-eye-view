@@ -309,6 +309,36 @@ test('the body is a fixed stack of seven blocks in a fixed order', (t) => {
   );
 });
 
+test('in a run, Details sits after On the map and opens the hint and details under it', async (t) => {
+  const f = fixture(t, { placeControls: false });
+  await f.ready();
+  assert.deepEqual(
+    [...f.root.children].map((node) =>
+      node === f.strip ? 'ri-strip' : node.id || node.className,
+    ),
+    [
+      'ri-actions',
+      'ri-notice',
+      'ri-strip',
+      'ri-selection',
+      'ri-controls',
+      'ri-details-fold',
+      'ri-hint',
+      'ri-details',
+    ],
+  );
+  const fold = f.byId('ri-details-fold');
+  assert.equal(fold.textContent.trim().startsWith('Details'), true);
+  assert.equal(fold.getAttribute('aria-expanded'), 'false');
+  assert.equal(f.byId('ri-hint').style.display, 'none');
+  assert.equal(f.byId('ri-details').style.display, 'none');
+  fold.click();
+  await settle();
+  assert.equal(fold.getAttribute('aria-expanded'), 'true');
+  assert.equal(f.byId('ri-hint').style.display, '');
+  assert.equal(f.byId('ri-details').style.display, '');
+});
+
 /*
  * A DOM-structure guard, not a layout-shift check: the fake DOM has no
  * layout, so this pins what the layout rests on (every control keeps its

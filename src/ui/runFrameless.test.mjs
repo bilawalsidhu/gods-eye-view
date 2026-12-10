@@ -28,15 +28,6 @@ test("Recent Imagery's run has no frame of its own", () => {
   assert.match(rule, /padding: 0/);
 });
 
-test('the fold hides only the hint and details; opacity stays in view', () => {
-  const at = css.indexOf('.view-context__imagery:not(.is-open)');
-  assert.ok(at >= 0);
-  const rule = css.slice(at, css.indexOf('{', at));
-  assert.match(rule, /#ri-hint/);
-  assert.match(rule, /#ri-details/);
-  assert.doesNotMatch(rule, /#ri-controls/);
-});
-
 test('the list view stacks the days in one column', () => {
   const rule = block(
     ".view-context__imagery\n  .recent-imagery-readout[data-day-view='list']\n  .ri-strip\n  .nearby-lists__layer\n  ul",
