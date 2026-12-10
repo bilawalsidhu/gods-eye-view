@@ -44,8 +44,13 @@ import {
   HELICOPTER_VIEW,
   registerAircraftViews,
 } from './aircraftViews.js';
-import { cssMetersPerPixel, iconDrawnPx } from './iconTrueSize.js';
+import {
+  cssMetersPerPixel,
+  iconDrawnPx,
+  VIEW_GLYPH_FADE_MIN_PX,
+} from './iconTrueSize.js';
 import { aircraftRecedeSpec } from './aircraftRecession.js';
+import { recedeFactors, recedeFrame } from '../render/recession.js';
 import { TIMELINE_UNSEEN_MS } from '../time/timelineFixes.js';
 import { fleetColor } from './fleetModelDraw.js';
 import {
@@ -1616,14 +1621,21 @@ export function createAircraftIcons({
     };
   }
 
+  /** Scratch state for `_turnRotors` recession sizing (zero per-frame alloc). */
+  const _rotorRecedeFrame = { active: false, limbM: 1, strength: 0, shrink: 1 };
+  const _rotorRecedeFactors = { scale: 1, alpha: 1, limbRatio: null };
+
   /**
    * Turn the rotors of the airborne helicopters in view: each one's images
    * are written again only when its rotor frame changed (the helicopter's
    * `frames.fps` in the sheet's manifest, run
    * from the fleet pass). One out of view, below the horizon, or hidden for
    * its 3D model keeps its frame. The tracked one is drawn by the tracked
-   * icon, which is given its new images. With no airborne helicopter drawn
-   * this does nothing.
+   * icon, which is given its new images. Standard helicopter icons drawn at
+   * or below `VIEW_GLYPH_FADE_MIN_PX` (orbital flat-glyph scale) still step
+   * their frames on frames already being drawn, without driving the layer's
+   * render pace up to `frames.fps`. With no airborne helicopter drawn this
+   * does nothing.
    * @param {number} nowMs Epoch ms the frame is chosen at.
    * @param {number} t The display instant, epoch ms (where icons are drawn).
    * @param {((position: {x: number, y: number, z: number}) => boolean)|null}
@@ -1633,7 +1645,11 @@ export function createAircraftIcons({
     const icons = state._icons;
     if (!rotors.size || !icons) return;
     let occluder;
+    let pose;
+    let viewportHeight = 0;
+    let recedeSpec;
     let fps = 0;
+    const nearFar = services.focus?.nearFarScalarValueAtDistance;
     for (const [id, rotor] of rotors) {
       const frame = spriteFrame(rotor.subject, id, nowMs, true);
       // Drawn at this frame, or already judged at it: nothing to do.
@@ -1646,9 +1662,57 @@ export function createAircraftIcons({
       if (occluder === undefined) occluder = _occluder();
       if (!_aboveHorizon(position, occluder)) continue;
       if (inView && !inView(position)) continue;
+      let pacesRotor = tracked || rotor.subject !== HELICOPTER_VIEW;
+      if (!pacesRotor) {
+        if (pose === undefined) {
+          const viewer = state._viewer;
+          pose = viewer ? (findCamera(viewer)?.pose() ?? null) : null;
+          viewportHeight =
+            Number(rendererOf(viewer)?.canvas?.clientHeight) || 0;
+          recedeSpec = _recedeSpec();
+          if (pose?.position) {
+            recedeFrame(pose.height, recedeSpec, _rotorRecedeFrame);
+          }
+        }
+        if (!pose?.position || typeof nearFar !== 'function') {
+          pacesRotor = true;
+        } else {
+          const item = icons.item(id);
+          const cameraDistance = distance(pose.position, position);
+          const distanceScale = item?.scaleByDistance
+            ? nearFar(item.scaleByDistance, cameraDistance)
+            : 1;
+          const recedeScale =
+            item?.recede === false
+              ? 1
+              : recedeFactors(
+                  cameraDistance,
+                  _rotorRecedeFrame,
+                  recedeSpec,
+                  _rotorRecedeFactors,
+                ).scale;
+          const baseMax = Math.max(
+            item?.size?.[0] ?? FLEET_ICON_SIZE_PX,
+            item?.size?.[1] ?? FLEET_ICON_SIZE_PX,
+          );
+          const symPx =
+            baseMax * (item?.scale ?? 1) * distanceScale * recedeScale;
+          const mpp =
+            viewportHeight > 0
+              ? cssMetersPerPixel(pose, position, viewportHeight)
+              : 0;
+          const drawnPx =
+            item?.trueSizeM > 0 && mpp > 0
+              ? iconDrawnPx(symPx, item.trueSizeM, mpp)
+              : symPx;
+          pacesRotor = drawnPx > VIEW_GLYPH_FADE_MIN_PX;
+        }
+      }
       rotor.drawn = frame;
-      rotorDrawnAtMs = nowMs;
-      fps = Math.max(fps, rotor.subject.frames.fps);
+      if (pacesRotor) {
+        rotorDrawnAtMs = nowMs;
+        fps = Math.max(fps, rotor.subject.frames.fps);
+      }
       if (tracked) {
         parts.tracking?._syncTrackedBillboardImage?.();
         continue;

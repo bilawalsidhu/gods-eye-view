@@ -1905,19 +1905,27 @@ export function createRendering({
     // over half a pixel a frame would draw every frame.
     const sinceMs = wallMs - placedWallMs;
     if (!placementDue && sinceMs < PLACEMENT_MIN_WAIT_MS) {
-      askFrameIn(PLACEMENT_MIN_WAIT_MS - sinceMs);
+      // Intervening frames from other layers must not replace a longer pending
+      // coalesced timer; only rearm if our own timer fired slightly early.
+      if (placementFrameDue && placementFrameTimer === null) {
+        placementFrameDue = false;
+        askFrameIn(PLACEMENT_MIN_WAIT_MS - sinceMs);
+      }
       return;
     }
     if (!placementDue && underClockStep(nowMs, wallMs)) {
-      askFrameIn(
-        Math.max(
-          0,
-          Math.min(
-            PLACEMENT_FRAME_MS - (wallMs - clockStep.wallMs),
-            VESSEL_STEP_PX / clockStep.pxPerMs - (nowMs - clockStep.atMs),
+      placementFrameDue = false;
+      if (placementFrameTimer === null) {
+        askFrameIn(
+          Math.max(
+            0,
+            Math.min(
+              PLACEMENT_FRAME_MS - (wallMs - clockStep.wallMs),
+              VESSEL_STEP_PX / clockStep.pxPerMs - (nowMs - clockStep.atMs),
+            ),
           ),
-        ),
-      );
+        );
+      }
       return;
     }
     placementDue = false;
@@ -1955,7 +1963,9 @@ export function createRendering({
     } finally {
       const moved = placedIcons;
       placedIcons = null;
-      state.icons?.putMany(moved);
+      // Placement runs inside `preRender` for a frame already being drawn;
+      // suppress the draw set's own render request to avoid drawing twice.
+      state.icons?.putMany(moved, { requestRender: false });
     }
     askMotionFrame(motion);
     noteClockStep(nowMs, motion);
