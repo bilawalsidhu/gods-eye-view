@@ -1559,3 +1559,263 @@ test('orbital CCTV enable does not start provisional MP4 video preload and picki
   );
   layer.destroy(viewer);
 });
+
+test('provisional MP4 runtime created at street zoom never starts video after climbing to 3,000 km and changing media URL', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+  const videoSrcAssignments = [];
+
+  class FakeImage {
+    set src(_) {}
+  }
+  globalThis.Image = FakeImage;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: (tag) => {
+      if (tag === 'video') {
+        const video = {
+          muted: true,
+          loop: true,
+          playsInline: true,
+          preload: 'auto',
+          crossOrigin: 'anonymous',
+          readyState: 0,
+          paused: true,
+          ended: false,
+          _src: '',
+          set src(v) {
+            this._src = v;
+            if (v) videoSrcAssignments.push(v);
+          },
+          get src() {
+            return this._src;
+          },
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          load: () => {},
+          play: () => Promise.resolve(),
+          pause: () => {},
+          removeAttribute: () => {},
+        };
+        return video;
+      }
+      return {
+        width: 320,
+        height: 180,
+        getContext: () => ({
+          fillStyle: '',
+          strokeStyle: '',
+          lineWidth: 1,
+          font: '',
+          textAlign: '',
+          textBaseline: '',
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+          fillRect: () => {},
+          strokeRect: () => {},
+          fillText: () => {},
+          drawImage: () => {},
+          clearRect: () => {},
+          beginPath: () => {},
+          moveTo: () => {},
+          lineTo: () => {},
+          stroke: () => {},
+        }),
+      };
+    },
+  };
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    status: 200,
+    blob: async () => new Blob([]),
+    json: async () => ({}),
+  }));
+  t.after(() => {
+    globalThis.document = prevDocument;
+    globalThis.Image = prevImage;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  });
+
+  const { createCctvLayer } = await import('./index.js');
+  const { fakeDrawPort } = await import('../../testSupport/fakeDrawPort.mjs');
+  const { fromDegrees } = await import('../../geo/ellipsoid.js');
+
+  let eyeHeightM = 1_000;
+  let mediaAvailable = false;
+  const listeners = new Map();
+  const emitCamera = (event) => {
+    for (const cb of listeners.get(event) || []) cb();
+  };
+  const viewer = {
+    isDestroyed: () => false,
+    canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
+  };
+  const unbind = bindRenderer(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    draw: fakeDrawPort(),
+    camera: {
+      pose: () => {
+        const position = fromDegrees(-97.74, 30.27, eyeHeightM);
+        return {
+          lat: 30.27,
+          lon: -97.74,
+          position,
+          direction: { x: 0, y: 0, z: -1 },
+          up: { x: 0, y: 1, z: 0 },
+          right: { x: 1, y: 0, z: 0 },
+          height: eyeHeightM,
+          pitch: (-45 * Math.PI) / 180,
+          fovy: Math.PI / 3,
+          aspectRatio: 16 / 9,
+        };
+      },
+      visiblePoints: () => true,
+      on(event, cb) {
+        let set = listeners.get(event);
+        if (!set) {
+          set = new Set();
+          listeners.set(event, set);
+        }
+        set.add(cb);
+        return () => set.delete(cb);
+      },
+      flyToBounds: () => {},
+    },
+    query: { project: () => ({ x: 400, y: 300 }), pick: () => null },
+    globe: {
+      isGlobeVisible: () => true,
+      isSettled: () => true,
+      surfaceVersion: () => 1,
+      on: () => () => {},
+    },
+    frame: { requestRender: () => {}, on: () => () => {} },
+    input: { on: () => () => {}, setCameraInputEnabled: () => {} },
+  });
+  t.after(unbind);
+
+  const layer = createCctvLayer({
+    presentation: {
+      markerMode: 'glow',
+      atlas: { stems: true, streetBadges: true, accent: '#5cc8ff' },
+    },
+    source: {
+      getCatalog: async () => ({
+        sources: [
+          {
+            id: 'climb-mp4-cam',
+            name: 'Climb MP4',
+            city: 'Austin',
+            lon: -97.74,
+            lat: 30.27,
+            feedType: 'video',
+            feedKind: 'mp4',
+            headingDeg: 0,
+            pitchDeg: -10,
+            fovDeg: 60,
+            rangeM: 120,
+            mountHeightM: 12,
+            groundElevationM: 150,
+            groundHeights: { mount: 150 },
+          },
+        ],
+      }),
+      getHealth: async () => ({}),
+      getFrameUrl: (c) => `/api/cctv/frame?id=${c.id}`,
+      getMediaUrl: () => (mediaAvailable ? 'https://example.test/late.mp4' : ''),
+    },
+    services: {
+      overlays: {
+        clearOverlaySource: () => {},
+        hitTestWorldOverlay: () => null,
+        setOverlayEntries: () => {},
+        setOverlaySourceVisible: () => {},
+      },
+      render: {
+        holdContinuousRender: () => {},
+        releaseContinuousRender: () => {},
+        governorRequestRender: () => {},
+      },
+      activation: {
+        CCTV_ACTIVATION_RESULT: {
+          ACTIVATED: 'activated',
+          UNCHANGED: 'unchanged',
+          NOT_FOUND: 'not-found',
+        },
+        activateCctvCameraFromWorldClick: () => {},
+      },
+      picking: {
+        resolvePickId: () => null,
+        findPickOwner: () => null,
+        registerPickOwner: () => {},
+        unregisterPickOwner: () => {},
+        registerClickClaim: () => {},
+        unregisterClickClaim: () => {},
+        clickCard: () => null,
+        isOwnedByOtherLayer: () => false,
+        isUnderOtherCard: () => false,
+      },
+      focus: {
+        focusNowMs: () => 0,
+        getFocusTarget: () => null,
+        focusPassIsNeeded: () => false,
+        advanceSpriteFocus: () => ({
+          factor: 1,
+          active: false,
+          transitioning: false,
+        }),
+        focusAlphaNeedsWrite: () => false,
+        onFocusTargetAppear: () => () => {},
+      },
+      terrain: {
+        resolveEllipsoidalGround: () => 0,
+        geoidUndulationAt: () => 0,
+      },
+      mesh: {
+        sampleMeshFloor: () => null,
+        sampleMeshFloorCells: async () => new Map(),
+        cachedMeshFloor: () => null,
+        resetMeshFloorCache: () => {},
+      },
+      ground: {
+        resolveGroundPriors: async () => null,
+        resolveGroundFloorCells: async () => new Map(),
+        cachedGroundFloor: () => null,
+        floorAltitudeM: () => 0,
+        warmGroundFloor: async () => {},
+      },
+      credits: {
+        addDataCredit: () => {},
+        removeDataCredit: () => {},
+        syncLayerCredits: () => {},
+      },
+      locations: { CITY_POIS: {} },
+      context: {
+        selectEntityContext: () => {},
+        clearSelectedEntityContextForLayer: () => {},
+      },
+      sprites: { spriteDrawOrder: () => 0 },
+    },
+  });
+
+  await layer.init(viewer);
+  layer.enable(viewer);
+  assert.equal(videoSrcAssignments.length, 0);
+
+  // Climb to 3,000 km without picking, then make media URL available and republish.
+  eyeHeightM = 3_000_000;
+  emitCamera('moveEnd');
+  mediaAvailable = true;
+  layer.setParams?.({});
+  assert.equal(
+    videoSrcAssignments.length,
+    0,
+    'syncMediaSources must not start MP4 playback for a provisional camera at 3,000 km',
+  );
+  layer.destroy(viewer);
+});
