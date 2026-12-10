@@ -9391,7 +9391,10 @@ test('icons moved every frame are each read once, and a new image or a new icon 
 test('the transit layer draws its vehicles as two icon sets, moving a marker between them, on a viewer of its own', async () => {
   const { createRendering } = await import('../../layers/transit/rendering.js');
   const { createState } = await import('../../layers/transit/state.js');
+  // WebGL 1 stays on native BillboardCollection (no GPU icon extras); WebGL 2
+  // promotes to IconSetPrimitive for GPU fadeByDistance / imageLod / pickProxy.
   const scene = fakeScene();
+  scene.context = { webgl2: false };
   const viewer = { scene };
   const noop = () => {};
   const registered = [];

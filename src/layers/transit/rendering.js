@@ -161,12 +161,10 @@ export function createRendering({ state, services, parts }) {
     // Zoomed in, a vehicle's icon grows to its true size, as an aircraft's
     // does, 3D models on or off.
     state._trueSize = capabilities?.has?.('iconTrueSize') === true;
-    // GPU `fadeByDistance` uses WebGL 2 icon extras; omit on WebGL 1 where
-    // the GPU icon set refuses extras.
-    state._iconExtras =
-      rawCapabilities !== null
-        ? rawCapabilities.has('iconTrueSize')
-        : viewer?.scene?.context?.webgl2 !== false;
+    // GPU `fadeByDistance`, `imageLod`, and `pickProxy` use WebGL 2 icon extras
+    // (the same capability gate as `iconTrueSize`); omit on WebGL 1 / native
+    // BillboardCollection viewers where GPU icon extras are unavailable.
+    state._iconExtras = state._trueSize;
     // Emptied, they are drawn now: in the scene at once.
     state._stillIcons.set([]);
     state._movingIcons.set([]);
