@@ -6,11 +6,16 @@ import { createModel } from './model.js';
 import { createAnimation } from './animation.js';
 import { createRetention } from './retention.js';
 import { createRendering } from './rendering.js';
+import { createJamCallouts } from './jamCallouts.js';
 import { createControls } from './controls.js';
 import { createLifecycle } from './lifecycle.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
-import { TRAFFIC_TIER_BUDGETS } from './policy.js';
+import {
+  GLOW_LINE_SPEC,
+  LINES_ON_DOT_COLOR,
+  TRAFFIC_TIER_BUDGETS,
+} from './policy.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { trafficStyleProfile } from '../../data/trafficPresetStyle.js';
 
@@ -59,6 +64,7 @@ function makeGpuFixture(t, { withOverSet = true } = {}) {
   parts.style = createStyle(ctx);
   parts.model = createModel(ctx);
   parts.rendering = createRendering(ctx);
+  parts.jamCallouts = createJamCallouts(ctx);
   parts.animation = createAnimation(ctx);
   parts.retention = createRetention(ctx);
   parts.controls = createControls(ctx);
@@ -97,7 +103,7 @@ function makeGpuFixture(t, { withOverSet = true } = {}) {
 test('GPU icon mode schedules lerp segments and skips steady-state frames with zero upserts', (t) => {
   const f = makeGpuFixture(t);
   f.parts.animation.spawnDotsForRoad(f.road, 500, 10);
-  // Pin every spawned dot mid-segment so random placement cannot land within
+  // Pin every spawned dot mid-segment so placement cannot land within
   // 16 ms of a segment boundary or road-end fade window.
   for (const dot of f.state._dots) {
     dot.segIdx = 0;
@@ -118,8 +124,6 @@ test('GPU icon mode schedules lerp segments and skips steady-state frames with z
   // Advance past 180 ms birth fade so all dots reach steady-state GPU travel.
   f.advance(250);
   const writesAfterFade = record.writes;
-  // Next frame (16 ms later) no dot has reached a segment end or fade window:
-  // zero upserts should be issued to the draw port.
   f.advance(16);
   assert.equal(
     record.writes,
@@ -128,29 +132,91 @@ test('GPU icon mode schedules lerp segments and skips steady-state frames with z
   );
 });
 
-test('switching visual styles updates sprites, rotationMode, and batched pulse flow lines in place', (t) => {
+test('switching Dots/Vehicles, migrating streaks/pulse, and white-over-glow-lines work in place', (t) => {
   const f = makeGpuFixture(t);
   f.parts.animation.spawnDotsForRoad(f.road, 500, 4);
   f.state._roads = [f.road];
 
-  f.parts.controls.methods.setParams({ dotStyle: 'streaks' });
+  // With lines ON (default), dots are crisp white over glowing congestion lines.
   const dotsRec = f.draw.set('traffic:gpu:dots');
   for (const item of dotsRec.items.values()) {
-    assert.equal(item.rotationMode, 'course');
-    assert.equal(item.size[1] > item.size[0], true, 'streaks are elongated');
+    assert.deepEqual(item.color, LINES_ON_DOT_COLOR);
   }
 
+  // Toggling lines OFF restores bucket colors on dots.
+  f.parts.controls.methods.setParams({ lines: false });
+  for (const item of dotsRec.items.values()) {
+    assert.notDeepEqual(item.color, LINES_ON_DOT_COLOR);
+  }
+
+  // Legacy lineStyle:'pulse' migrates to glow lines ON.
+  f.parts.controls.methods.setParams({ lineStyle: 'pulse' });
+  assert.equal(f.state._showLines, true);
+  const heatRec = f.draw.set('traffic:gpu:heat');
+  const line = [...heatRec.items.values()][0];
+  assert.equal(line.style.kind, 'glow');
+  assert.equal(line.widthPx, GLOW_LINE_SPEC.normal.free.widthPx);
+
+  // Switching to Vehicles updates rotationMode & ground-plane sizing.
+  f.state._iconTrueSize = true;
   f.parts.controls.methods.setParams({ dotStyle: 'vehicles' });
   for (const item of dotsRec.items.values()) {
     assert.equal(item.rotationMode, 'course');
+    assert.equal(item.alignGroundPlane, true);
+    assert.ok(item.trueSizeM > 4 && item.trueSizeM < 7);
+    assert.ok(item.fadeByDistance.far <= 2500);
   }
 
-  // Flow-pulse lines mode.
-  f.parts.controls.methods.setParams({ lines: true, lineStyle: 'pulse' });
-  const heatRec = f.draw.set('traffic:gpu:heat');
-  const line = [...heatRec.items.values()][0];
-  assert.equal(line.style.kind, 'flow');
-  assert.ok(line.style.speed > 0);
+  // Legacy dotStyle:'streaks' migrates cleanly back to 'dots'.
+  f.parts.controls.methods.setParams({ dotStyle: 'streaks' });
+  assert.equal(f.state._dotStyle, 'dots');
+  for (const item of dotsRec.items.values()) {
+    assert.equal(item.rotationMode, 'screen');
+    assert.equal(item.alignGroundPlane, undefined);
+  }
+});
+
+test('two-way paired roads laterally separate opposing traffic and maintain equal lane speed', (t) => {
+  const f = makeGpuFixture(t);
+  const twoWay = f.parts.model.parseRoads({
+    roads: [
+      {
+        type: 'primary',
+        oneway: 0,
+        coordinates: [
+          [-97.74, 30.27],
+          [-97.74, 30.275],
+        ],
+        flow: { level: 0.9, closure: false },
+      },
+    ],
+  });
+  assert.equal(twoWay.length, 2);
+  assert.equal(twoWay[0].paired, true);
+  assert.equal(twoWay[1].paired, true);
+  assert.equal(twoWay[0].vertexRight.length, twoWay[0].waypoints.length);
+
+  f.parts.animation.spawnDotsForRoad(twoWay[0], 500, 4);
+  f.parts.animation.spawnDotsForRoad(twoWay[1], 500, 4);
+  const fwd = f.state._dots.filter((d) => d.direction === 1);
+  const rev = f.state._dots.filter((d) => d.direction === -1);
+  assert.equal(fwd.length, 4);
+  assert.equal(rev.length, 4);
+
+  // Opposing directions sit on opposite sides of the centerline (non-zero lateral offset).
+  const center = twoWay[0].waypoints[0];
+  const rVec = twoWay[0].vertexRight[0];
+  const signedLateral = (p) =>
+    (p.x - center.x) * rVec.x +
+    (p.y - center.y) * rVec.y +
+    (p.z - center.z) * rVec.z;
+  assert.ok(signedLateral(fwd[0].segStartPos) > 1.0, 'forward shifts right of travel');
+  assert.ok(signedLateral(rev[0].segStartPos) < -1.0, 'reverse shifts opposite side');
+
+  // Same-lane vehicles share exact speed (no overtaking).
+  const lane0 = fwd.filter((d) => d.lane === 0);
+  assert.ok(lane0.length >= 2);
+  assert.equal(lane0[0].mps, lane0[1].mps);
 });
 
 test('getDetectableObjects evaluates live GPU-interpolated vehicle positions on demand', (t) => {
@@ -166,6 +232,8 @@ test('getDetectableObjects evaluates live GPU-interpolated vehicle positions on 
   f.advance(1000);
   const detected = f.parts.controls.methods.getDetectableObjects();
   assert.equal(detected.length, 1);
+  assert.equal(detected[0].bracketHalfWidth, 6);
+  assert.equal(detected[0].id, '');
   assert.notEqual(
     detected[0].position.x,
     startX,
@@ -173,10 +241,12 @@ test('getDetectableObjects evaluates live GPU-interpolated vehicle positions on 
   );
 });
 
-test('quality tier scales traffic budgets and render pace cap', (t) => {
+test('quality tier scales traffic budgets, render pace cap, and defaults lines off on low tier', (t) => {
   const f = makeGpuFixture(t);
+  assert.equal(f.state._showLines, true);
   f.parts.style.setQualityTier('low');
   assert.equal(f.state._qualityTier, 'low');
+  assert.equal(f.state._showLines, false, 'low tier defaults lines off unless user overrides');
   f.parts.animation.spawnDotsForRoad(f.road, 500, 5);
   const lastHold = f.holds.filter((h) => h[0] === 'hold').at(-1);
   assert.ok(
@@ -223,25 +293,4 @@ test('lifecycle initializes GPU icon set with pickable:false when renderer suppo
   assert.equal(trafficStyleProfile('flir'), 'mono');
   assert.equal(trafficStyleProfile('crt'), 'crt');
   lifecycle.methods.destroy(viewer);
-});
-
-test('streaks attenuate at high altitude and vehicles use ground-plane trueSizeM when supported', (t) => {
-  const f = makeGpuFixture(t);
-  f.state._iconTrueSize = true;
-  f.parts.animation.spawnDotsForRoad(f.road, 500, 4);
-  f.state._roads = [f.road];
-
-  f.parts.controls.methods.setParams({ dotStyle: 'streaks' });
-  const dotsRec = f.draw.set('traffic:gpu:dots');
-  for (const item of dotsRec.items.values()) {
-    assert.ok(item.scaleByDistance.farValue <= 0.3);
-    assert.equal(item.alignGroundPlane, undefined);
-  }
-
-  f.parts.controls.methods.setParams({ dotStyle: 'vehicles' });
-  for (const item of dotsRec.items.values()) {
-    assert.equal(item.alignGroundPlane, true);
-    assert.ok(item.trueSizeM > 4 && item.trueSizeM < 7);
-    assert.ok(item.fadeByDistance.far <= 2500);
-  }
 });

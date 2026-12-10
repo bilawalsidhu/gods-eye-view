@@ -86,7 +86,12 @@ export function createLifecycle({ state: layerState, parts, source }) {
           layerState._styleListenerBound = true;
         }
         const initialQuality = document?.documentElement?.dataset?.gevQuality;
-        if (initialQuality) layerState._qualityTier = initialQuality;
+        if (initialQuality) {
+          layerState._qualityTier = initialQuality;
+          if (initialQuality === 'low' && !layerState._linesUserSet) {
+            layerState._showLines = false;
+          }
+        }
         if (!layerState._qualityListenerBound) {
           window.addEventListener('gev:quality-change', (e) =>
             parts.style.setQualityTier?.(e?.detail?.resolved),

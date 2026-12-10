@@ -10,12 +10,16 @@ import {
   FLOW_BUCKET_COLORS,
   JAM_DOT_FAR_SCALE,
   SIM_DOT_COLOR,
+  LINES_ON_DOT_COLOR,
 } from './policy.js';
 
 export function createStyle({ state: layerState, parts }) {
-  /** The colour of a dot in `bucket` (null: simulated white). */
+  /** The colour of a dot in `bucket` (null: simulated white; crisp white when glow lines carry bucket hue). */
   function dotColor(bucket) {
-    return bucket ? layerState._activeBucketColors[bucket] : SIM_DOT_COLOR;
+    if (!bucket) return SIM_DOT_COLOR;
+    if (layerState._liveMode && layerState._showLines)
+      return LINES_ON_DOT_COLOR;
+    return layerState._activeBucketColors[bucket];
   }
 
   /** Paint a dot's point in its bucket's colour, as a late flow update does. */
@@ -172,8 +176,12 @@ export function createStyle({ state: layerState, parts }) {
     const next = typeof tier === 'string' && tier ? tier : null;
     if (next === layerState._qualityTier) return;
     layerState._qualityTier = next;
+    if (!layerState._linesUserSet) {
+      layerState._showLines = next !== 'low';
+    }
     parts.animation?.syncRenderDemand?.();
     if (layerState._enabled && layerState._roads.length) {
+      restyleDotsInPlace();
       parts.rendering.renderRoadsForAltitude(
         layerState._roads,
         layerState._lastRenderAltitude,

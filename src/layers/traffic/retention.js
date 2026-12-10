@@ -165,6 +165,9 @@ export function createRetention({ state, parts }) {
           ...candidate,
           waypoints: candidate.waypoints.map(({ x, y, z }) => ({ x, y, z })),
           segmentDist: candidate.segmentDist.slice(),
+          vertexRight: candidate.vertexRight,
+          paired: candidate.paired,
+          leftHandTraffic: candidate.leftHandTraffic,
           source: candidate,
           targetWaypoints: candidate.waypoints.map(({ x, y, z }) => ({
             x,

@@ -6219,6 +6219,8 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
     const state = {
       _viewer: {},
       _liveMode: true,
+      _showDots: true,
+      _dots: [{}],
       _presetDots: 'off',
       _heatJam: [],
       _heatLineCount: 0,
@@ -6242,7 +6244,11 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
     const grounds = [...Array(host.length).keys()]
       .map((i) => host.get(i))
       .filter((p) => p instanceof Cesium.GroundPolylinePrimitive);
-    assert.equal(grounds.length, 2, 'the jam lines glowing, the slow ones');
+    assert.equal(
+      grounds.length,
+      2,
+      'the jam lines glowing, the slow ones glowing',
+    );
     assert.ok(
       grounds.every(
         (p) =>
@@ -6250,22 +6256,22 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
       ),
       'draped on the tiles alone',
     );
+    const jamBaseAlpha = policy.GLOW_LINE_SPEC.normal.jam.color[3];
     const glow = grounds.find(
-      (p) => p.appearance?.material?.type === 'PolylineGlow',
+      (p) =>
+        p.appearance?.material?.type === 'PolylineGlow' &&
+        Math.abs(p.appearance.material.uniforms.color.alpha - jamBaseAlpha) <
+          1e-6,
     );
     assert.ok(glow, 'the jam line glows');
-    assert.equal(
-      glow.appearance.material.uniforms.color.alpha,
-      policy.HEAT_JAM_BASE_ALPHA,
-    );
     rendering.pulseHeatLines(260 * (Math.PI / 2));
     assert.equal(scene.added[0], host, 'pulsed where it is');
     assert.ok(!glow.isDestroyed());
+    const pulsedAlpha =
+      jamBaseAlpha * (policy.JAM_GLOW_PULSE_BASE + policy.JAM_GLOW_PULSE_AMP);
     assert.ok(
-      Math.abs(
-        glow.appearance.material.uniforms.color.alpha -
-          (policy.HEAT_JAM_BASE_ALPHA + policy.HEAT_JAM_PULSE_ALPHA),
-      ) < 1e-6,
+      Math.abs(glow.appearance.material.uniforms.color.alpha - pulsedAlpha) <
+        1e-6,
     );
     rendering.removeHeatLines();
     assert.equal(state._heatSet.size(), 0);

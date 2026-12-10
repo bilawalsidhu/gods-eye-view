@@ -7,14 +7,18 @@ import {
   createScreenSpeed,
   paceHzForSpeed,
 } from '../../renderPace.js';
-import { queuePlatoons, locateAlongRoad } from '../../data/trafficQueue.js';
+import { locateAlongRoad } from '../../data/trafficQueue.js';
 import {
   SPEED_MPS,
   MAX_DOTS,
-  JAM_DOT_FAR_SCALE,
-  CREEP_MOVE_MS,
-  CREEP_STOP_MS,
   CREEP_BURST,
+  LANE_HEADWAY_M,
+  LANE_SPEED_FACTORS,
+  SHARED_CREEP_MOVE_MS,
+  SHARED_CREEP_STOP_MS,
+  laneCountForRoad,
+  laneOffsetForRoad,
+  laneScaleForAltitude,
   trafficTierBudget,
 } from './policy.js';
 import {
@@ -25,19 +29,15 @@ import {
 
 /** How often on-screen dot speed is re-measured for adaptive render pacing. */
 const PACE_READ_MS = 250;
-/** Minimum held Hz while traffic vehicles or pulse lines are animating. */
+/** Minimum held Hz while traffic vehicles are animating. */
 const TRAFFIC_MIN_ANIM_HZ = 12;
 /** Max strided moving dots sampled into `createScreenSpeed` per pace tick. */
 const PACE_SAMPLE_CAP = 64;
+/** Clamp boundary overshoot carryover so tab wakes never teleport across roads. */
+const MAX_OVERSHOOT_MS = 250;
 
-/** Altitude-attenuating distance scales so streaks stay razor-thin at 3–5 km
- *  and vehicles stay realistic drone-shot scale close up without clumping. */
-const STREAK_SCALE_BY_DISTANCE = Object.freeze({
-  near: 350,
-  nearValue: 1.0,
-  far: 3200,
-  farValue: 0.24,
-});
+const SHARED_CREEP_CYCLE_MS = SHARED_CREEP_MOVE_MS + SHARED_CREEP_STOP_MS;
+
 const VEHICLE_SCALE_BY_DISTANCE = Object.freeze({
   near: 250,
   nearValue: 1.0,
@@ -59,6 +59,70 @@ function segmentBearing(road, segIdx, direction) {
   return direction > 0 ? raw : (raw + 180) % 360;
 }
 
+/** Deterministic 32-bit FNV-1a hash for road+direction speed jitter & creep phase. */
+function hashRoadDirection(road, direction) {
+  let h = 2166136261 >>> 0;
+  const key = road?.key;
+  if (typeof key === 'string' && key.length) {
+    for (let i = 0; i < key.length; i++) {
+      h ^= key.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+  } else {
+    const a = road?.waypoints?.[0];
+    const b = road?.waypoints?.[road.waypoints.length - 1];
+    const seed = `${Math.round(a?.x || 0)},${Math.round(a?.y || 0)},${Math.round(b?.x || 0)}`;
+    for (let i = 0; i < seed.length; i++) {
+      h ^= seed.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+  }
+  h ^= direction > 0 ? 1 : 2;
+  h = Math.imul(h, 16777619) >>> 0;
+  return h;
+}
+
+/** Deterministic shared stop-and-go jam creep clock per road+direction. */
+function sharedCreepClock(roadHash, now) {
+  const phase = (roadHash >>> 16) % SHARED_CREEP_CYCLE_MS;
+  const pos =
+    (((now + phase) % SHARED_CREEP_CYCLE_MS) + SHARED_CREEP_CYCLE_MS) %
+    SHARED_CREEP_CYCLE_MS;
+  if (pos < SHARED_CREEP_MOVE_MS) {
+    return { moving: true, until: now + (SHARED_CREEP_MOVE_MS - pos) };
+  }
+  return { moving: false, until: now + (SHARED_CREEP_CYCLE_MS - pos) };
+}
+
+/** Evaluate a laterally offset point along segment `segIdx` at fraction `t`. */
+function offsetSegmentPoint(road, segIdx, t, off, out) {
+  const a = road.waypoints[segIdx];
+  const b = road.waypoints[segIdx + 1];
+  const right = road.vertexRight;
+  if (right && off !== 0 && right[segIdx] && right[segIdx + 1]) {
+    const ra = right[segIdx];
+    const rb = right[segIdx + 1];
+    const ax = a.x + ra.x * off;
+    const ay = a.y + ra.y * off;
+    const az = a.z + ra.z * off;
+    const bx = b.x + rb.x * off;
+    const by = b.y + rb.y * off;
+    const bz = b.z + rb.z * off;
+    out.x = ax + (bx - ax) * t;
+    out.y = ay + (by - ay) * t;
+    out.z = az + (bz - az) * t;
+    return out;
+  }
+  return lerpInto(a, b, t, out);
+}
+
+/** Distance along a road polyline from start to `(segIdx, t)`. */
+function arcLengthAt(segmentDist, segIdx, t) {
+  let s = 0;
+  for (let i = 0; i < segIdx; i++) s += segmentDist[i];
+  return s + (segmentDist[segIdx] || 0) * t;
+}
+
 export function createAnimation({ state: layerState, services, parts }) {
   /** The dots' draw items, gathered once a frame (or dirty subset in GPU mode). */
   const frameItems = [];
@@ -69,6 +133,11 @@ export function createAnimation({ state: layerState, services, parts }) {
   const screenSpeed = createScreenSpeed();
   let paceReadMs = -Infinity;
   const sampleEnd = { x: 0, y: 0, z: 0 };
+
+  function dotLateralOffset(dot) {
+    const scale = layerState._laneScale || 1;
+    return dot.direction * laneOffsetForRoad(dot.road, dot.lane || 0, scale);
+  }
 
   /** Evaluate a GPU-animated dot's exact ECEF position and `t` at `now`. */
   function syncDotPosition(dot, now = Date.now()) {
@@ -113,12 +182,11 @@ export function createAnimation({ state: layerState, services, parts }) {
   /**
    * Build or update a dot's GPU `IconItem` and schedule its current road
    * segment (`lerp` or `hold`) so the vertex shader moves it without CPU work
-   * until the next segment boundary, creep toggle, stop-light, or fade window.
+   * until the next segment boundary, shared creep toggle, or fade window.
    */
   function planGpuSegment(dot, now, prevCourse = null) {
-    const a = dot.waypoints[dot.segIdx];
-    const b = dot.waypoints[dot.segIdx + 1];
-    lerpInto(a, b, dot.t, dot.segStartPos);
+    const off = dotLateralOffset(dot);
+    offsetSegmentPoint(dot.road, dot.segIdx, dot.t, off, dot.segStartPos);
     dot.point.pos.x = dot.segStartPos.x;
     dot.point.pos.y = dot.segStartPos.y;
     dot.point.pos.z = dot.segStartPos.z;
@@ -128,14 +196,12 @@ export function createAnimation({ state: layerState, services, parts }) {
     dot.point.pixelSize = dot.nominalSize * fade;
 
     const hidden = dot.point.show === false;
-    let burst = now < dot.stoppedUntil ? 0 : 1;
-    if (dot.creep) {
-      if (now >= dot.creep.until) {
-        dot.creep.moving = !dot.creep.moving;
-        const [lo, hi] = dot.creep.moving ? CREEP_MOVE_MS : CREEP_STOP_MS;
-        dot.creep.until = now + lo + Math.random() * (hi - lo);
-      }
-      if (!dot.creep.moving) burst = 0;
+    let burst = now < (dot.stoppedUntil || 0) ? 0 : 1;
+    let creepUntil = Infinity;
+    if (burst > 0 && dot.jamCreep) {
+      const clock = sharedCreepClock(dot.roadHash, now);
+      creepUntil = clock.until;
+      if (!clock.moving) burst = 0;
       else burst *= CREEP_BURST;
     }
 
@@ -151,11 +217,14 @@ export function createAnimation({ state: layerState, services, parts }) {
       dot.segStartT = dot.t;
       dot.segEndT = dot.t;
       dot.fadeWakeMs = 0;
-      if (hidden || dot.mps <= 0) dot.nextEventMs = Infinity;
-      else if (now < dot.stoppedUntil) dot.nextEventMs = dot.stoppedUntil;
-      else if (dot.creep && !dot.creep.moving)
-        dot.nextEventMs = dot.creep.until;
-      else dot.nextEventMs = Infinity;
+      dot.nextEventMs =
+        !hidden && dot.mps > 0
+          ? now < (dot.stoppedUntil || 0)
+            ? dot.stoppedUntil
+            : dot.jamCreep
+              ? creepUntil
+              : Infinity
+          : Infinity;
       motion = { kind: 'hold', courseDeg: bearing };
     } else {
       const effMps = Math.max(0.01, dot.mps * burst);
@@ -165,15 +234,12 @@ export function createAnimation({ state: layerState, services, parts }) {
       const segDurMs = (remM / effMps) * 1000;
       let endMs = now + segDurMs;
       let endT = dot.direction > 0 ? 1 : 0;
-      if (dot.creep && dot.creep.until < endMs) {
-        const frac = Math.max(
-          0,
-          (dot.creep.until - now) / Math.max(1, segDurMs),
-        );
-        endMs = dot.creep.until;
+      if (creepUntil < endMs) {
+        const frac = Math.max(0, (creepUntil - now) / Math.max(1, segDurMs));
+        endMs = creepUntil;
         endT = dot.t + (endT - dot.t) * frac;
       }
-      lerpInto(a, b, endT, dot.segEndPos);
+      offsetSegmentPoint(dot.road, dot.segIdx, endT, off, dot.segEndPos);
       dot.segStartMs = now;
       dot.segEndMs = endMs;
       dot.segDurationMs = Math.max(0, endMs - now);
@@ -211,14 +277,9 @@ export function createAnimation({ state: layerState, services, parts }) {
       };
     }
 
-    const dotStyle = layerState._dotStyle || 'dots';
+    const dotStyle = layerState._dotStyle === 'vehicles' ? 'vehicles' : 'dots';
     const hasHalo = Boolean(dot.point.outlineWidth > 0);
-    const speedRatio = dot.road?.flow ? flowSpeedScale(dot.road.flow.level) : 1;
-    const baseScale = spriteScaleForPixelSize(
-      dotStyle,
-      dot.nominalSize,
-      speedRatio,
-    );
+    const baseScale = spriteScaleForPixelSize(dotStyle, dot.nominalSize);
     const scale =
       dotStyle === 'dots' ? baseScale * Math.max(0.05, fade) : baseScale;
 
@@ -240,12 +301,7 @@ export function createAnimation({ state: layerState, services, parts }) {
     icon.alpha = fade;
     icon.color = dot.point.color;
     icon.show = !hidden && fade > 0;
-    if (dotStyle === 'streaks') {
-      icon.scaleByDistance = STREAK_SCALE_BY_DISTANCE;
-      icon.fadeByDistance = dot.point.fadeByDistance;
-      icon.trueSizeM = undefined;
-      icon.alignGroundPlane = undefined;
-    } else if (dotStyle === 'vehicles') {
+    if (dotStyle === 'vehicles') {
       icon.scaleByDistance = VEHICLE_SCALE_BY_DISTANCE;
       icon.fadeByDistance = VEHICLE_FADE_BY_DISTANCE;
       if (layerState._iconTrueSize) {
@@ -290,10 +346,21 @@ export function createAnimation({ state: layerState, services, parts }) {
     layerState._dotSet?.upsert(frameItems);
   }
 
-  /** Immediately flush dirty dots in GPU mode (after style/flow/speed changes). */
+  /** Immediately flush dirty dots in GPU mode (after style/flow/speed/zoom changes). */
   function flushDirtyDots(now = Date.now()) {
     if (!layerState._dotSet || !layerState._dots.length) return;
     if (!layerState._gpuDots) {
+      for (const dot of layerState._dots) {
+        if (!dot.dirty) continue;
+        offsetSegmentPoint(
+          dot.road,
+          dot.segIdx,
+          dot.t,
+          dotLateralOffset(dot),
+          dot.point.pos,
+        );
+        dot.dirty = false;
+      }
       flushDots();
       return;
     }
@@ -353,15 +420,12 @@ export function createAnimation({ state: layerState, services, parts }) {
   }
 
   function syncRenderDemand() {
-    // Hidden dots (`dots` off) need no frames; lines need them while jam
-    // heat-lines pulse or animated flow-pulse lines are drawn.
+    // Hidden dots (`dots` off) need no frames; lines-only views idle at 0 Hz.
     const needed = Boolean(
       layerState._enabled &&
       ((layerState._showDots !== false && layerState._dots.length) ||
         parts.rendering.heatPulsing?.()),
     );
-    // Height easing only runs in a held frame. Settle it before releasing, so
-    // a population emptied mid-correction cannot report loading forever.
     if (!needed && layerState._heightPending) parts.retention.finishHeights();
     if (needed === Boolean(layerState._renderHeld)) {
       if (needed && pace) {
@@ -390,22 +454,11 @@ export function createAnimation({ state: layerState, services, parts }) {
   }
 
   /**
-   * Spawn animated dot primitives along a single road.
-   *
-   * Each dot is placed at a random position along the road, assigned a
-   * randomized speed (base +/-30%), and given a direction (alternating
-   * forward/backward to simulate two-way traffic).
-   *
-   * @param {{waypoints:Array<{x:number, y:number, z:number}>, segmentDist:number[], type:string, coords:number[][]}} road
-   *   Parsed road object with pre-computed waypoints.
-   * @param {number} altitude      - Camera altitude (used if budgetCount is null).
-   * @param {number|null} [budgetCount=null] - Pre-allocated dot count. Falls back
-   *   to `computeDotCount` when null.
+   * Spawn animated dot/vehicle primitives along a single road with lateral
+   * lane separation and deterministic per-lane headway & speed (zero
+   * overtaking or opposing-lane collisions).
    */
-
   function spawnDotsForRoad(road, altitude, budgetCount = null) {
-    // Live flow styling (`road.flow` only exists in live mode; keyless path is
-    // byte-identical): closures spawn nothing, congestion colors/slows dots.
     const flow = layerState._liveMode ? road.flow : null;
     if (flow?.closure) return;
     if (layerState._liveMode && !flow && layerState._uncoveredMode === 'hide')
@@ -431,19 +484,36 @@ export function createAnimation({ state: layerState, services, parts }) {
       trafficTierBudget(layerState._qualityTier).maxDots,
     );
 
-    let placements = null;
-    if (bucket === 'jam' && parts.style.jamDensityOn()) {
-      let totalLen = 0;
-      for (const d of road.segmentDist) totalLen += d;
-      const platoons = queuePlatoons(totalLen, count);
-      if (platoons.length) {
-        placements = [];
-        for (let p = 0; p < platoons.length; p++) {
-          const dir = road.oneway ? road.oneway : p % 2 === 0 ? 1 : -1;
-          for (const s of platoons[p]) {
-            const { segIdx, t } = locateAlongRoad(road.segmentDist, s);
-            placements.push({ segIdx, t, direction: dir });
-          }
+    let totalLen = 0;
+    for (const d of road.segmentDist) totalLen += d;
+    const laneScale = layerState._laneScale || laneScaleForAltitude(altitude);
+    const numLanes = laneCountForRoad(road, laneScale);
+    const headway = LANE_HEADWAY_M[bucket || 'sim'] || 26;
+    const capacity = Math.max(1, Math.floor(totalLen / headway));
+    const slotStep = totalLen > 0 ? totalLen / capacity : 0;
+
+    // Collect existing lane-mates on this road so incremental spawns take free
+    // headway slots relative to existing traffic without colliding.
+    const laneState = new Map();
+    for (let i = 0; i < layerState._dots.length; i++) {
+      const existing = layerState._dots[i];
+      if (existing.road !== road || existing.retiring) continue;
+      if (layerState._gpuDots) syncDotPosition(existing, now);
+      const laneKey = `${existing.direction}:${existing.lane || 0}`;
+      let entry = laneState.get(laneKey);
+      const s = arcLengthAt(road.segmentDist, existing.segIdx, existing.t);
+      if (!entry) {
+        entry = { sRef: s, used: new Set([0]), count: 1 };
+        laneState.set(laneKey, entry);
+      } else {
+        entry.count++;
+        if (slotStep > 0) {
+          const idx =
+            Math.round(
+              ((((s - entry.sRef) % totalLen) + totalLen) % totalLen) /
+                slotStep,
+            ) % capacity;
+          entry.used.add(idx);
         }
       }
     }
@@ -452,10 +522,7 @@ export function createAnimation({ state: layerState, services, parts }) {
       near: 100,
       nearValue: 1.5,
       far: layerState._fadeScaleFar,
-      farValue:
-        bucket === 'jam' && parts.style.jamDensityOn()
-          ? JAM_DOT_FAR_SCALE
-          : 0.3,
+      farValue: bucket === 'jam' && parts.style.jamDensityOn() ? 0.55 : 0.3,
     });
     const fadeCurve = Object.freeze({
       near: 100,
@@ -464,36 +531,51 @@ export function createAnimation({ state: layerState, services, parts }) {
       farValue: 0.0,
     });
     const color = parts.style.dotColor(bucket);
+    const jamCreep = Boolean(bucket === 'jam' && parts.style.jamDensityOn());
 
     const spawned = [];
     for (let i = 0; i < count; i++) {
       if (layerState._dots.length >= dotCap) break;
 
-      const segIdx = placements
-        ? placements[i].segIdx
-        : Math.floor(Math.random() * numSegments);
-      const t = placements ? placements[i].t : Math.random();
+      const direction = road.oneway ? road.oneway : i % 2 === 0 ? 1 : -1;
+      const roadHash = hashRoadDirection(road, direction);
+      const lane = Math.floor(road.oneway ? i : i / 2) % numLanes;
+      const laneKey = `${direction}:${lane}`;
+      let entry = laneState.get(laneKey);
+      if (!entry) {
+        const phase =
+          ((((roadHash ^ Math.imul(lane + 1, 2654435761)) >>> 0) % 1000) /
+            1000) *
+          slotStep;
+        entry = { sRef: phase, used: new Set(), count: 0 };
+        laneState.set(laneKey, entry);
+      }
+      let slot = entry.count % capacity;
+      for (let attempt = 0; attempt < capacity; attempt++) {
+        const candidate = (slot + attempt) % capacity;
+        if (!entry.used.has(candidate)) {
+          slot = candidate;
+          break;
+        }
+      }
+      entry.used.add(slot);
+      entry.count++;
 
-      const noisedMps =
-        baseMps * layerState._speedScale * (0.7 + Math.random() * 0.6);
-      const mps = noisedMps * flowSpeed;
+      const s = totalLen > 0 ? (entry.sRef + slot * slotStep) % totalLen : 0;
+      const { segIdx, t } = locateAlongRoad(road.segmentDist, s);
 
-      const direction = placements
-        ? placements[i].direction
-        : road.oneway
-          ? road.oneway
-          : i % 2 === 0
-            ? 1
-            : -1;
+      const laneFactor =
+        LANE_SPEED_FACTORS[Math.min(lane, LANE_SPEED_FACTORS.length - 1)];
+      const roadJitter = 0.9 + ((roadHash & 0xffff) / 0xffff) * 0.2;
+      const laneBaseMps =
+        baseMps * layerState._speedScale * laneFactor * roadJitter;
+      const mps = laneBaseMps * flowSpeed;
 
       const id = layerState._nextDotId++;
+      const off = direction * laneOffsetForRoad(road, lane, laneScale);
       const point = {
         id: `dot:${id}`,
-        pos: lerpInto(road.waypoints[segIdx], road.waypoints[segIdx + 1], t, {
-          x: 0,
-          y: 0,
-          z: 0,
-        }),
+        pos: offsetSegmentPoint(road, segIdx, t, off, { x: 0, y: 0, z: 0 }),
         pixelSize,
         color,
         scaleByDistance: scaleCurve,
@@ -513,6 +595,8 @@ export function createAnimation({ state: layerState, services, parts }) {
         icon: null,
         dirty: false,
         road,
+        roadHash,
+        lane,
         bucket,
         waypoints: road.waypoints,
         segmentDist: road.segmentDist,
@@ -520,13 +604,9 @@ export function createAnimation({ state: layerState, services, parts }) {
         segIdx,
         t,
         mps,
-        baseMps: noisedMps,
+        baseMps: laneBaseMps,
         direction,
-        stoppedUntil: 0,
-        creep:
-          bucket === 'jam' && parts.style.jamDensityOn()
-            ? { moving: Math.random() < 0.4, until: now + Math.random() * 2000 }
-            : null,
+        jamCreep,
         // GPU motion-segment schedule fields (unused in legacy points mode).
         segStartPos: { x: point.pos.x, y: point.pos.y, z: point.pos.z },
         segEndPos: { x: point.pos.x, y: point.pos.y, z: point.pos.z },
@@ -554,6 +634,32 @@ export function createAnimation({ state: layerState, services, parts }) {
     syncRenderDemand();
   }
 
+  /** Advance dot along segments by `travelM` metres (preserving exact headway). */
+  function advanceAlongRoad(dot, travelM, now) {
+    let rem = travelM;
+    while (rem > 0) {
+      const length = Math.max(0.001, dot.segmentDist[dot.segIdx]);
+      const available = (dot.direction > 0 ? 1 - dot.t : dot.t) * length;
+      if (rem < available) {
+        dot.t += (rem / length) * dot.direction;
+        return false;
+      }
+      rem -= available;
+      const next = dot.segIdx + dot.direction;
+      if (next < 0 || next >= dot.numSegments) {
+        dot.segIdx = dot.direction > 0 ? 0 : dot.numSegments - 1;
+        dot.t = dot.direction > 0 ? 0 : 1;
+        dot.id = layerState._nextDotId++;
+        dot.born = now;
+        layerState._motion.recycled++;
+        return true;
+      }
+      dot.segIdx = next;
+      dot.t = dot.direction > 0 ? 0 : 1;
+    }
+    return false;
+  }
+
   /** Advance one dot in GPU mode when a segment/creep/fade/height event fires. */
   function stepGpuDot(dot, now) {
     const prevCourse = dot.course;
@@ -569,12 +675,15 @@ export function createAnimation({ state: layerState, services, parts }) {
       return planGpuSegment(dot, now, null);
     }
 
-    // Only advance past segment boundaries when our scheduled segment finished.
     if (now >= dot.nextEventMs && dot.point.show !== false && dot.mps > 0) {
-      if (dot.creep && now >= dot.creep.until) {
-        dot.creep.moving = !dot.creep.moving;
-        const [lo, hi] = dot.creep.moving ? CREEP_MOVE_MS : CREEP_STOP_MS;
-        dot.creep.until = now + lo + Math.random() * (hi - lo);
+      const overshootMs = Math.min(
+        MAX_OVERSHOOT_MS,
+        Math.max(0, now - dot.nextEventMs),
+      );
+      let burst = 1;
+      if (dot.jamCreep) {
+        const clock = sharedCreepClock(dot.roadHash, now);
+        burst = clock.moving ? CREEP_BURST : 0;
       }
       const atSegmentEnd =
         dot.segDurationMs > 0 &&
@@ -584,7 +693,6 @@ export function createAnimation({ state: layerState, services, parts }) {
         if (next < 0 || next >= dot.numSegments) {
           dot.t = dot.direction > 0 ? 1 : 0;
           dot.recycle = true;
-          // Hold invisible for one tick, then recycle at entry with fade-in.
           const icon = planGpuSegment(dot, now, null);
           icon.alpha = 0;
           icon.show = false;
@@ -593,7 +701,9 @@ export function createAnimation({ state: layerState, services, parts }) {
         }
         dot.segIdx = next;
         dot.t = dot.direction > 0 ? 0 : 1;
-        maybeStopLight(dot, now);
+        if (overshootMs > 0 && burst > 0) {
+          advanceAlongRoad(dot, (overshootMs / 1000) * dot.mps * burst, now);
+        }
       }
     }
 
@@ -604,11 +714,10 @@ export function createAnimation({ state: layerState, services, parts }) {
    * Per-frame animation callback registered on `scene.preRender`.
    *
    * In GPU icons mode, 97–99% of dots are skipped in O(1) while the vertex
-   * shader moves them smoothly along their road segments; only dots crossing a
-   * segment boundary, toggling creep/stop-light, fading, or sitting on easing
-   * road heights are written via dirty-row upserts.
+   * shader moves them smoothly along their offset lane segments; only dots
+   * crossing a segment boundary, toggling shared jam creep, fading, or sitting
+   * on easing road heights are written via dirty-row upserts.
    */
-
   function animate() {
     syncRenderDemand();
     if (!layerState._renderHeld) return;
@@ -652,15 +761,10 @@ export function createAnimation({ state: layerState, services, parts }) {
         }
         dot.point.pixelSize = dot.nominalSize * dotFadeFactor(dot, now);
 
-        let burst = now < dot.stoppedUntil ? 0 : 1;
-        if (dot.creep) {
-          if (now >= dot.creep.until) {
-            dot.creep.moving = !dot.creep.moving;
-            const [lo, hi] = dot.creep.moving ? CREEP_MOVE_MS : CREEP_STOP_MS;
-            dot.creep.until = now + lo + Math.random() * (hi - lo);
-          }
-          if (!dot.creep.moving) burst = 0;
-          else burst *= CREEP_BURST;
+        let burst = now < (dot.stoppedUntil || 0) ? 0 : 1;
+        if (burst > 0 && dot.jamCreep) {
+          const clock = sharedCreepClock(dot.roadHash, now);
+          burst = clock.moving ? CREEP_BURST : 0;
         }
 
         let travel = dot.mps * burst * dt;
@@ -681,46 +785,34 @@ export function createAnimation({ state: layerState, services, parts }) {
           }
           dot.segIdx = next;
           dot.t = dot.direction > 0 ? 0 : 1;
-          maybeStopLight(dot, now);
-          if (now < dot.stoppedUntil) break;
         }
 
-        const a = dot.waypoints[dot.segIdx];
-        const b = dot.waypoints[dot.segIdx + 1];
-        lerpInto(a, b, dot.t, dot.point.pos);
+        offsetSegmentPoint(
+          dot.road,
+          dot.segIdx,
+          dot.t,
+          dotLateralOffset(dot),
+          dot.point.pos,
+        );
       }
       flushDots();
     }
 
     updateRenderPace(now);
 
-    // Jam heat-lines throb (~1.6 s period); steady flow lines never pulse.
+    // Subtle O(1) pulse on jam glow lines while dots hold the render loop.
     parts.rendering.pulseHeatLines?.(now);
 
     layerState._animFrame++;
   }
 
-  /**
-   * Randomly pause a dot near road endpoints to simulate stop-light behaviour.
-   *
-   * @param {Object} dot - The dot state object.
-   * @param {number} now - Current timestamp in milliseconds.
-   */
-
-  function maybeStopLight(dot, now) {
-    const nearEnd = dot.segIdx <= 1 || dot.segIdx >= dot.numSegments - 2;
-    if (nearEnd && Math.random() < 0.008) {
-      dot.stoppedUntil = now + 2000 + Math.random() * 4000;
-    }
-  }
-
   /** Remove all primitives and reset dot/road arrays and counters. */
-
   function clearDots() {
     parts.retention.clear();
     if (layerState._dots.length) layerState._motion.rebuilds++;
     layerState._dotSet?.clear();
     parts.rendering.removeHeatLines();
+    parts.jamCallouts?.clear?.();
     layerState._dots = [];
     layerState._roads = [];
     layerState._count = 0;

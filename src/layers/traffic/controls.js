@@ -9,16 +9,21 @@ import {
   trafficStyleProfile,
 } from '../../data/trafficPresetStyle.js';
 import { TRAFFIC_TIMING_ENABLED } from './policy.js';
-import { TRAFFIC_DOT_STYLES, TRAFFIC_LINE_STYLES } from './sprites.js';
+import { TRAFFIC_DOT_STYLES } from './sprites.js';
 import { stableSampleHash } from '../../data/detectionCohort.js';
 import { t, translateKnown } from '../../i18n/index.js';
 import { findFrame } from '../../render/rendererOf.js';
 import { trafficAnalystRecords } from './records.js';
 
-/** Pre-allocated flow ratio strings ('0%'..'100%') for zero-alloc JAM callouts. */
-const FLOW_PCT_LABELS = Object.freeze(
-  Array.from({ length: 101 }, (_, i) => `${i}%`),
-);
+/** Tier-specific bracket sampling stride and ambient alpha multiplier. */
+const BRACKET_POLICY = Object.freeze({
+  veh_jam: Object.freeze({ stride: 2, alpha: 0.6 }),
+  veh_slow: Object.freeze({ stride: 3, alpha: 0.42 }),
+  veh_free: Object.freeze({ stride: 5, alpha: 0.26 }),
+  veh_nodata: Object.freeze({ stride: 6, alpha: 0.2 }),
+  vehicle: Object.freeze({ stride: 5, alpha: 0.24 }),
+});
+const DOT_BRACKET_HALF_PX = 6;
 
 export function createControls({ state: layerState, parts, source }) {
   /** One status line: feed, drawn road source, then degraded-coverage notes. */
@@ -118,19 +123,29 @@ export function createControls({ state: layerState, parts, source }) {
             parts.viewport.onCameraChanged({ immediate: true });
         }
       }
-      if (
-        typeof params.lines === 'boolean' &&
-        params.lines !== layerState._showLines
-      ) {
-        layerState._showLines = params.lines;
-        // Rebuild in place from the roads on screen: no refetch, no respawn.
-        if (layerState._enabled)
-          parts.rendering.rebuildHeatLines(
-            parts.rendering.visibleRoadsForAltitude(
-              layerState._roads,
-              layerState._lastRenderAltitude,
-            ),
-          );
+      // Migrate removed pulse-flow param onto unified glow lines.
+      const linesParam =
+        typeof params.lines === 'boolean'
+          ? params.lines
+          : params.lineStyle === 'pulse'
+            ? true
+            : undefined;
+      if (typeof linesParam === 'boolean') {
+        const isRestore = origin === 'restore';
+        if (!isRestore) layerState._linesUserSet = true;
+        const effectiveLines =
+          isRestore &&
+          !layerState._linesUserSet &&
+          layerState._qualityTier === 'low'
+            ? false
+            : linesParam;
+        if (effectiveLines !== layerState._showLines) {
+          layerState._showLines = effectiveLines;
+          // Switch dots between white (lines on) and bucket hues (lines off) and rebuild glow lines.
+          if (layerState._enabled) {
+            parts.style?.restyleDotsInPlace?.();
+          }
+        }
       }
       if (
         typeof params.dots === 'boolean' &&
@@ -165,26 +180,14 @@ export function createControls({ state: layerState, parts, source }) {
         }
         parts.animation?.flushDirtyDots?.();
       }
+      const nextDotStyle =
+        params.dotStyle === 'streaks' ? 'dots' : params.dotStyle;
       if (
-        TRAFFIC_DOT_STYLES.includes(params.dotStyle) &&
-        params.dotStyle !== layerState._dotStyle
+        TRAFFIC_DOT_STYLES.includes(nextDotStyle) &&
+        nextDotStyle !== layerState._dotStyle
       ) {
-        layerState._dotStyle = params.dotStyle;
+        layerState._dotStyle = nextDotStyle;
         parts.style?.restyleDotsInPlace?.(true);
-      }
-      if (
-        TRAFFIC_LINE_STYLES.includes(params.lineStyle) &&
-        params.lineStyle !== layerState._lineStyle
-      ) {
-        layerState._lineStyle = params.lineStyle;
-        if (layerState._enabled && layerState._showLines) {
-          parts.rendering.rebuildHeatLines(
-            parts.rendering.visibleRoadsForAltitude(
-              layerState._roads,
-              layerState._lastRenderAltitude,
-            ),
-          );
-        }
       }
       if (
         layerState._densityScale !== previousDensity &&
@@ -232,7 +235,6 @@ export function createControls({ state: layerState, parts, source }) {
         lines: layerState._showLines,
         dots: layerState._showDots,
         dotStyle: layerState._dotStyle,
-        lineStyle: layerState._lineStyle,
         densityScale: layerState._densityScale,
         speedScale: layerState._speedScale,
         uncoveredRoads: layerState._uncoveredMode,
@@ -283,56 +285,21 @@ export function createControls({ state: layerState, parts, source }) {
       // Lines need live flow. Dots, once hidden (a live choice, a restore or
       // a share link), stay offered so they can always be shown again.
       const toggles = live ? [lines, dots] : layerState._showDots ? [] : [dots];
-      const flowActive =
-        live &&
-        !layerState._showDots &&
-        layerState._showLines &&
-        layerState._lineStyle === 'pulse';
       const styleOptions = [
         {
           id: 'traffic-style-dots',
           label: t('Dots'),
           title: t('GPU-instanced moving dots'),
-          active: !flowActive && layerState._dotStyle === 'dots',
-          params: {
-            dots: true,
-            dotStyle: 'dots',
-            ...(flowActive ? { lines: false, lineStyle: 'solid' } : {}),
-          },
-        },
-        {
-          id: 'traffic-style-streaks',
-          label: t('Streaks'),
-          title: t('Road-aligned luminous light trails'),
-          active: !flowActive && layerState._dotStyle === 'streaks',
-          params: {
-            dots: true,
-            dotStyle: 'streaks',
-            ...(flowActive ? { lines: false, lineStyle: 'solid' } : {}),
-          },
+          active: layerState._dotStyle === 'dots',
+          params: { dotStyle: 'dots' },
         },
         {
           id: 'traffic-style-vehicles',
           label: t('Vehicles'),
           title: t('Top-down overhead micro-vehicles'),
-          active: !flowActive && layerState._dotStyle === 'vehicles',
-          params: {
-            dots: true,
-            dotStyle: 'vehicles',
-            ...(flowActive ? { lines: false, lineStyle: 'solid' } : {}),
-          },
+          active: layerState._dotStyle === 'vehicles',
+          params: { dotStyle: 'vehicles' },
         },
-        ...(live
-          ? [
-              {
-                id: 'traffic-style-flow',
-                label: t('Flow'),
-                title: t('Animated directional flow-pulse corridors'),
-                active: flowActive,
-                params: { dots: false, lines: true, lineStyle: 'pulse' },
-              },
-            ]
-          : []),
       ];
       return {
         chips: [
@@ -347,104 +314,106 @@ export function createControls({ state: layerState, parts, source }) {
             : []),
           ...toggles,
         ],
-        segmented: {
-          id: 'traffic-style',
-          label: t('Style'),
-          ariaLabel: t('Traffic visual style'),
-          options: styleOptions,
-        },
+        segmented: layerState._showDots
+          ? {
+              id: 'traffic-style',
+              label: t('Style'),
+              ariaLabel: t('Traffic visual style'),
+              options: styleOptions,
+            }
+          : null,
       };
     },
 
     /**
-     * Return a sub-sampled list of active dot positions for detection overlays
-     * (e.g. CCTV bounding-box rendering).
-     *
-     * Uses a deterministic stride-based sampling so different seeds yield
-     * non-overlapping subsets without sorting or shuffling.
+     * Return compact, thinned detection brackets for moving dots plus stable
+     * corridor-anchored `JAM` callouts (rebuilt only on road/flow updates).
      *
      * @param {Object}  [options]
      * @param {number}  [options.maxCount] - Maximum objects to return (defaults to all).
-     * @param {number}  [options.seed]     - Integer seed to offset the sampling start.
      * @returns {Array<{position:{x:number, y:number, z:number}, id:string, type:string}>}
      */
     getDetectableObjects(options = {}) {
-      // Hidden dots are not on screen to detect.
       const result = (layerState._detectResult ??= []);
       result.length = 0;
-      if (
-        !layerState._enabled ||
-        !layerState._showDots ||
-        layerState._dots.length === 0
-      )
-        return result;
-      const total = layerState._dots.length;
+      if (!layerState._enabled) return result;
+      const liveMode = layerState._liveMode === true;
+      const jamCallouts =
+        liveMode && (layerState._showDots || layerState._showLines)
+          ? layerState._jamCallouts || []
+          : [];
+      const dotsVisible = layerState._showDots && layerState._dots.length > 0;
+      if (!dotsVisible && !jamCallouts.length) return result;
+
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
-        : total;
-      const threshold =
-        maxCount >= total
-          ? 0x100000000
-          : Math.floor((0x100000000 * maxCount) / total);
-      const pool = (layerState._detectPool ??= []);
-      const liveMode = layerState._liveMode === true;
-      const now = layerState._gpuDots ? Date.now() : 0;
+        : Infinity;
+      const dotMax = Math.max(0, maxCount - jamCallouts.length);
 
-      for (let i = 0; i < total; i++) {
-        const dot = layerState._dots[i];
-        // Skip hidden dots (closed roads or hidden uncovered roads).
-        if (dot.point?.show === false) continue;
-        if (
-          threshold < 0x100000000 &&
-          stableSampleHash('traffic', dot.id) >= threshold
-        )
-          continue;
-        const pos = layerState._gpuDots
-          ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
-          : dot.point.pos;
-        if (!pos) continue;
-        const slot = result.length;
-        let entry = pool[slot];
-        if (!entry) {
-          entry = {
-            position: null,
-            sourceId: 0,
-            id: '',
-            metric: '',
-            type: 'VEH',
-            tier: undefined,
-            salience: 0,
-            depthTested: true,
-          };
-          pool[slot] = entry;
-        }
-        const isJam = liveMode && dot.bucket === 'jam';
-        entry.position = pos;
-        entry.sourceId = dot.id;
-        // Free-flow / simulated traffic dots stay bracket-only (no noisy
-        // VEH-0042 serials); jammed live-flow dots surface JAM + measured
-        // TomTom flow ratio (invariant to animation jitter and speedScale).
-        entry.id = isJam ? 'JAM' : '';
-        let metric = '';
-        if (isJam) {
-          const level = dot.road?.flow?.level;
-          if (Number.isFinite(level)) {
-            const pct = Math.max(0, Math.min(100, Math.round(level * 100)));
-            metric = FLOW_PCT_LABELS[pct];
+      if (dotsVisible && dotMax > 0) {
+        const total = layerState._dots.length;
+        const threshold =
+          dotMax >= total
+            ? 0x100000000
+            : Math.floor((0x100000000 * dotMax) / total);
+        const pool = (layerState._detectPool ??= []);
+        const now = layerState._gpuDots ? Date.now() : 0;
+        const thinByTier = total > 8;
+
+        for (let i = 0; i < total; i++) {
+          const dot = layerState._dots[i];
+          if (dot.point?.show === false) continue;
+          const hash = stableSampleHash('traffic', dot.id);
+          if (threshold < 0x100000000 && hash >= threshold) continue;
+          const tier = liveMode
+            ? trafficBucketTier(dot.bucket || 'sim')
+            : undefined;
+          const policy =
+            BRACKET_POLICY[tier || 'vehicle'] || BRACKET_POLICY.vehicle;
+          if (thinByTier && hash % policy.stride !== 0) continue;
+
+          const pos = layerState._gpuDots
+            ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
+            : dot.point.pos;
+          if (!pos) continue;
+          const slot = result.length;
+          let entry = pool[slot];
+          if (!entry) {
+            entry = {
+              position: null,
+              sourceId: 0,
+              id: '',
+              metric: '',
+              type: 'VEH',
+              tier: undefined,
+              salience: 0,
+              depthTested: true,
+              bracketHalfWidth: DOT_BRACKET_HALF_PX,
+              bracketHalfHeight: DOT_BRACKET_HALF_PX,
+              bracketAlpha: 1,
+            };
+            pool[slot] = entry;
           }
+          entry.position = pos;
+          entry.sourceId = dot.id;
+          // Individual dots are bracket-only (corridor callouts carry JAM text).
+          entry.id = '';
+          entry.metric = '';
+          entry.type = 'VEH';
+          entry.tier = tier;
+          entry.salience = 0;
+          entry.depthTested = true;
+          entry.bracketHalfWidth = DOT_BRACKET_HALF_PX;
+          entry.bracketHalfHeight = DOT_BRACKET_HALF_PX;
+          entry.bracketAlpha = policy.alpha;
+          result.push(entry);
+          if (result.length >= dotMax) break;
         }
-        entry.metric = metric;
-        entry.type = 'VEH';
-        entry.salience = isJam ? 1 : 0;
-        entry.depthTested = true;
-        // Live mode: the detection bracket carries the congestion signal —
-        // its canvas sits ABOVE the post-FX chain, so tier colors survive
-        // every preset. Keyless mode leaves tier undefined for stock 'vehicle'.
-        entry.tier = liveMode
-          ? trafficBucketTier(dot.bucket || 'sim')
-          : undefined;
-        result.push(entry);
-        if (result.length >= maxCount) break;
+      }
+
+      // Append corridor-anchored JAM callouts last so they are never sampled out.
+      for (let i = 0; i < jamCallouts.length && result.length < maxCount; i++) {
+        result.push(jamCallouts[i]);
       }
       return result;
     },
@@ -581,9 +550,9 @@ export function createControls({ state: layerState, parts, source }) {
         closedRoads: layerState._closedRoads,
         // Jam-viz prototype diagnostics (additive — harness contract untouched).
         heatLines: layerState._heatLineCount,
+        jamCallouts: layerState._jamCallouts?.length || 0,
         jamViz: layerState._jamViz,
         dotStyle: layerState._dotStyle,
-        lineStyle: layerState._lineStyle,
         gpuDots: Boolean(layerState._gpuDots),
         qualityTier: layerState._qualityTier,
         // Preset-styling diagnostics (additive): active style + profile.

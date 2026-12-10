@@ -4,7 +4,7 @@ import {
   normalizeRoadModes,
 } from './roadModes.js';
 import { FLOW_BUCKET_COLORS } from './policy.js';
-import { TRAFFIC_DOT_STYLES, TRAFFIC_LINE_STYLES } from './sprites.js';
+import { TRAFFIC_DOT_STYLES } from './sprites.js';
 
 function readUrlTrafficStyle() {
   if (typeof location === 'undefined') return {};
@@ -14,15 +14,25 @@ function readUrlTrafficStyle() {
   const out = {};
   if (style === 'flow') {
     out.dotStyle = 'dots';
-    out.showDots = false;
     out.showLines = true;
-    out.lineStyle = 'pulse';
+    out.linesSet = true;
+  } else if (style === 'streaks') {
+    out.dotStyle = 'dots';
   } else if (TRAFFIC_DOT_STYLES.includes(style)) {
     out.dotStyle = style;
   }
-  if (TRAFFIC_LINE_STYLES.includes(lines)) {
-    out.lineStyle = lines;
+  if (
+    lines === '1' ||
+    lines === 'true' ||
+    lines === 'glow' ||
+    lines === 'pulse' ||
+    lines === 'solid'
+  ) {
     out.showLines = true;
+    out.linesSet = true;
+  } else if (lines === '0' || lines === 'false' || lines === 'off') {
+    out.showLines = false;
+    out.linesSet = true;
   }
   return out;
 }
@@ -42,11 +52,18 @@ export function createState({ source }) {
   // The query override is consumed at construction and shields passive restoration.
   layerState._roadModeUrlOverride = layerState._roadMode;
 
-  /** Visual style for individual moving vehicles ('dots' | 'streaks' | 'vehicles'). */
+  /** Visual style for individual moving vehicles ('dots' | 'vehicles'). */
   layerState._dotStyle = urlStyle.dotStyle || 'dots';
 
-  /** Visual style for flow road lines ('solid' | 'pulse'). */
-  layerState._lineStyle = urlStyle.lineStyle || 'solid';
+  /** Whether the user or URL explicitly chose the `lines` toggle (beats Low-tier default off). */
+  layerState._linesUserSet = Boolean(urlStyle.linesSet);
+
+  /** Quantized altitude lane-width exaggeration factor (re-plans dots when changed). */
+  layerState._laneScale = 1;
+
+  /** Stabilized corridor-anchored JAM callouts rebuilt on flow/road updates only. */
+  layerState._jamCallouts = [];
+  layerState._jamTracker = null;
 
   /** Whether the active draw set is GPU-instanced (`draw.icons` + `motionSegments`). */
   layerState._gpuDots = false;
@@ -218,11 +235,12 @@ export function createState({ source }) {
   layerState._jamViz = 'density';
 
   /**
-   * Row toggles (`lines` / `dots` params): flow-colored road lines draped on
-   * the surface, and the moving dots. Live mode only for lines — the keyless
-   * simulation has no flow to color them with.
+   * Row toggles (`lines` / `dots` params): glowing flow-colored road lines draped on
+   * the surface, and the moving dots/vehicles. Live mode only for lines — keyless
+   * simulation has no flow to color them with. Defaults ON on Balanced/High/Ultra
+   * and OFF on Low tier unless explicitly chosen by the user.
    */
-  layerState._showLines = urlStyle.showLines ?? false;
+  layerState._showLines = urlStyle.showLines ?? true;
   layerState._showDots = urlStyle.showDots ?? true;
 
   /**

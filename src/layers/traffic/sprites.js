@@ -2,8 +2,8 @@
  * @file Procedural GPU atlas sprites for Street Traffic visual styles.
  *
  * All variants use a fixed logical raster size per style so the shared icon
- * atlas allocates at most 6 slots total across the entire session (dot,
- * streak, vehicle × plain / dark-halo). Per-road and jam sizing is applied via
+ * atlas allocates at most 4 slots total across the entire session (`dots`,
+ * `vehicles` × plain / dark-halo). Per-road and jam sizing is applied via
  * `IconItem.scale` rather than distinct raster sizes.
  *
  * Sprites are drawn in white (+ black halo for mono/CRT presets) so the GPU
@@ -15,14 +15,9 @@
  * @module layers/traffic/sprites
  */
 
-/** @typedef {'dots'|'streaks'|'vehicles'} TrafficDotStyle */
+/** @typedef {'dots'|'vehicles'} TrafficDotStyle */
 
-export const TRAFFIC_DOT_STYLES = Object.freeze([
-  'dots',
-  'streaks',
-  'vehicles',
-]);
-export const TRAFFIC_LINE_STYLES = Object.freeze(['solid', 'pulse']);
+export const TRAFFIC_DOT_STYLES = Object.freeze(['dots', 'vehicles']);
 
 /**
  * Fixed logical icon sizes in CSS px per style (matched with `scale` so each
@@ -30,7 +25,6 @@ export const TRAFFIC_LINE_STYLES = Object.freeze(['solid', 'pulse']);
  */
 export const TRAFFIC_SPRITE_BASE_SIZE = Object.freeze({
   dots: Object.freeze([20, 20]),
-  streaks: Object.freeze([12, 30]),
   vehicles: Object.freeze([11, 20]),
 });
 
@@ -38,17 +32,10 @@ export const TRAFFIC_SPRITE_BASE_SIZE = Object.freeze({
  * Scale factor converting the legacy `pixelSize` (4..10 px) into a matching
  * `IconItem.scale` for each style's base canvas dimensions.
  */
-export function spriteScaleForPixelSize(dotStyle, pixelSize, speedRatio = 1) {
+export function spriteScaleForPixelSize(dotStyle, pixelSize) {
   const px = Number.isFinite(pixelSize) && pixelSize > 0 ? pixelSize : 5;
-  if (dotStyle === 'streaks') {
-    // Keep a sleek elongated streak aspect even on jammed corridors (>= 0.84)
-    // and cap width so high-altitude highways never merge into thick paint bands.
-    const stretch = 0.84 + Math.min(1, Math.max(0, speedRatio)) * 0.28;
-    return (Math.min(px, 6.2) / 14) * stretch;
-  }
   if (dotStyle === 'vehicles') {
-    // Micro-scale overhead vehicles (~55% smaller than early prototype) so dense
-    // freeways never overlap bumper-to-bumper or lane-to-lane.
+    // Micro-scale overhead vehicles so dense freeways never overlap lane-to-lane.
     return Math.min(px, 5.4) / 15.5;
   }
   // `dots`: inner luminous disc fills ~50% of the 20px canvas so soft glow/halo
@@ -108,81 +95,6 @@ function drawDot(ctx, w, h, halo) {
   ctx.fillStyle = glow;
   ctx.beginPath();
   ctx.arc(cx, cy, r * 0.82, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawStreak(ctx, w, h, halo) {
-  const cx = w / 2;
-  const noseY = h * 0.16;
-  const tailY = h * 0.92;
-  const bodyW = w * 0.25;
-
-  if (halo) {
-    // Dark outline silhouette around the streak for mono/CRT visibility.
-    const haloGrad = ctx.createLinearGradient(
-      cx,
-      noseY - bodyW * 1.4,
-      cx,
-      tailY,
-    );
-    haloGrad.addColorStop(0, 'rgba(0,0,0,0.92)');
-    haloGrad.addColorStop(0.65, 'rgba(0,0,0,0.75)');
-    haloGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = haloGrad;
-    ctx.beginPath();
-    ctx.moveTo(cx, noseY - bodyW * 1.45);
-    ctx.quadraticCurveTo(cx + bodyW * 1.45, noseY, cx + bodyW * 0.85, tailY);
-    ctx.lineTo(cx - bodyW * 0.85, tailY);
-    ctx.quadraticCurveTo(cx - bodyW * 1.45, noseY, cx, noseY - bodyW * 1.45);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Outer soft luminous trail tapering back from nose to tail.
-  const trailGrad = ctx.createLinearGradient(
-    cx,
-    noseY - bodyW * 0.5,
-    cx,
-    tailY,
-  );
-  trailGrad.addColorStop(0, 'rgba(255,255,255,0.95)');
-  trailGrad.addColorStop(0.22, 'rgba(255,255,255,0.72)');
-  trailGrad.addColorStop(0.6, 'rgba(255,255,255,0.28)');
-  trailGrad.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = trailGrad;
-  ctx.beginPath();
-  ctx.moveTo(cx, noseY - bodyW * 0.85);
-  ctx.quadraticCurveTo(
-    cx + bodyW * 1.05,
-    noseY + bodyW * 0.3,
-    cx + bodyW * 0.25,
-    tailY,
-  );
-  ctx.lineTo(cx - bodyW * 0.25, tailY);
-  ctx.quadraticCurveTo(
-    cx - bodyW * 1.05,
-    noseY + bodyW * 0.3,
-    cx,
-    noseY - bodyW * 0.85,
-  );
-  ctx.closePath();
-  ctx.fill();
-
-  // Bright concentrated leading core near the nose.
-  const core = ctx.createRadialGradient(
-    cx,
-    noseY + bodyW * 0.15,
-    0,
-    cx,
-    noseY + bodyW * 0.15,
-    bodyW * 1.05,
-  );
-  core.addColorStop(0, 'rgba(255,255,255,1)');
-  core.addColorStop(0.55, 'rgba(255,255,255,0.92)');
-  core.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = core;
-  ctx.beginPath();
-  ctx.arc(cx, noseY + bodyW * 0.15, bodyW * 1.05, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -272,11 +184,6 @@ function drawVehicle(ctx, w, h, halo) {
 }
 
 function fallbackSvg(dotStyle, halo) {
-  if (dotStyle === 'streaks') {
-    return {
-      svg: `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44"><path d="M22 4 L30 14 L24 40 L20 40 L14 14 Z" fill="#fff"${halo ? ' stroke="#000" stroke-width="2"' : ''}/></svg>`,
-    };
-  }
   if (dotStyle === 'vehicles') {
     return {
       svg: `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36"><rect x="11" y="5" width="14" height="26" rx="5" fill="#fff"${halo ? ' stroke="#000" stroke-width="3"' : ''}/></svg>`,
@@ -312,11 +219,7 @@ export function trafficSpriteRef(dotStyle = 'dots', halo = false) {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, side, side);
-    // Draw centered within the square atlas cell so `size: [bw, bh]` maps
-    // cleanly without distortion (non-square styles stretch width/height on quad,
-    // so draw into the full canvas and let `size: [bw, bh]` set the aspect).
     if (style === 'dots') drawDot(ctx, side, side, halo);
-    else if (style === 'streaks') drawStreak(ctx, side, side, halo);
     else drawVehicle(ctx, side, side, halo);
   }
   entry = Object.freeze({ canvas, key });

@@ -49,6 +49,7 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     stationCap: 250,
     flowLineCap: 300,
     heatLineCap: 150,
+    jamCalloutCap: 4,
     paceMaxHz: 15,
     depthPickAttempts: 2,
     revalidateSurface: false,
@@ -58,6 +59,7 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     stationCap: 500,
     flowLineCap: 750,
     heatLineCap: 250,
+    jamCalloutCap: 6,
     paceMaxHz: 20,
     depthPickAttempts: 2,
     revalidateSurface: true,
@@ -67,6 +69,7 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     stationCap: 800,
     flowLineCap: 1200,
     heatLineCap: 350,
+    jamCalloutCap: 6,
     paceMaxHz: 30,
     depthPickAttempts: 3,
     revalidateSurface: true,
@@ -76,6 +79,7 @@ export const TRAFFIC_TIER_BUDGETS = Object.freeze({
     stationCap: 1000,
     flowLineCap: 1500,
     heatLineCap: 400,
+    jamCalloutCap: 6,
     paceMaxHz: 30,
     depthPickAttempts: 4,
     revalidateSurface: true,
@@ -182,22 +186,203 @@ export const FLOW_BUCKET_COLORS = Object.freeze({
 
 export const SIM_DOT_COLOR = Object.freeze([1, 1, 1, 0.85]);
 
-// ─── Flow road lines (`lines` row toggle, live mode only) ────────────────
+/** @const {number[]} Dot/vehicle colour when glowing congestion lines carry bucket hue. */
+
+export const LINES_ON_DOT_COLOR = Object.freeze([1, 1, 1, 0.92]);
+
+// ─── Lane Separation & Headway by Construction ───────────────────────────────
+
+/** Base lane width (m) before altitude exaggeration. */
+export const LANE_WIDTH_M = 3.4;
+
+/** Per-road-class lane count and maximum lateral half-width (m) from centreline. */
+export const LANE_SPEC = Object.freeze({
+  motorway: Object.freeze({ lanes: 3, maxHalfM: 9 }),
+  trunk: Object.freeze({ lanes: 2, maxHalfM: 7.5 }),
+  primary: Object.freeze({ lanes: 2, maxHalfM: 7 }),
+  secondary: Object.freeze({ lanes: 1, maxHalfM: 4.5 }),
+  tertiary: Object.freeze({ lanes: 1, maxHalfM: 3.5 }),
+  residential: Object.freeze({ lanes: 1, maxHalfM: 2.6 }),
+  unclassified: Object.freeze({ lanes: 1, maxHalfM: 2.6 }),
+});
+
+/** Deterministic lane speed factors from centreline outwards (inner lane faster). */
+export const LANE_SPEED_FACTORS = Object.freeze([1.1, 1.0, 0.9]);
+
+/** Minimum longitudinal headway (m) between vehicles sharing a lane. */
+export const LANE_HEADWAY_M = Object.freeze({
+  free: 26,
+  sim: 26,
+  slow: 16,
+  jam: 8,
+});
+
+/** Shared jam-creep cycle per road+direction (ms): move 2.2 s, stop 3.4 s. */
+export const SHARED_CREEP_MOVE_MS = 2200;
+export const SHARED_CREEP_STOP_MS = 3400;
+
+/** Quantized altitude lane-width exaggeration factor (1.0 .. 3.2 in 0.25 steps). */
+export function laneScaleForAltitude(altitude) {
+  const alt = Number.isFinite(altitude) && altitude > 0 ? altitude : 400;
+  const raw = Math.min(3.2, Math.max(1, alt / 400));
+  return Math.round(raw * 4) / 4;
+}
+
+/** Compute active lane count for a road at `laneScale`. */
+export function laneCountForRoad(road, laneScale = 1) {
+  const spec = LANE_SPEC[road?.type] || LANE_SPEC.unclassified;
+  const w = LANE_WIDTH_M * laneScale;
+  const span = road?.paired ? spec.maxHalfM : spec.maxHalfM * 2;
+  return Math.max(1, Math.min(spec.lanes, Math.floor(span / w)));
+}
+
 /**
- * @const {number} Max flow-colored road lines per render. Jam first, then
- * slow, then free-flow, longest first within a bucket, so a dense city keeps
- * its congestion when the cap trims the free roads.
+ * Lateral offset (m) along `vertexRight * direction` for lane `laneIdx`.
+ * Positive = right of travel; flipped when `road.leftHandTraffic` is true.
  */
+export function laneOffsetForRoad(road, laneIdx, laneScale = 1) {
+  const spec = LANE_SPEC[road?.type] || LANE_SPEC.unclassified;
+  const w = LANE_WIDTH_M * laneScale;
+  const n = laneCountForRoad(road, laneScale);
+  const k = ((laneIdx % n) + n) % n;
+  const base = road?.paired
+    ? Math.min((k + 0.5) * w, spec.maxHalfM)
+    : (k - (n - 1) / 2) * w;
+  return road?.leftHandTraffic ? -base : base;
+}
+
+// ─── Unified Glow Road Lines (live mode only) ────────────────────────────────
+
+/** @const {number} Max flow-colored road lines per render (jam > slow > free, longest first). */
 
 export const FLOW_LINE_CAP = 1500;
 
-/** @const {number} Px — flow road-line width (every bucket). */
+/** @const {number} Px — fallback solid flow road-line width. */
 
 export const FLOW_LINE_WIDTH = 4;
 
-/** @const {number} Flow road-line opacity: the bucket colors, steady. */
+/** @const {number} Fallback solid flow road-line opacity. */
 
 export const FLOW_LINE_ALPHA = 0.8;
+
+/** @const {number} Dark casing opacity and extra width (px) under mono & CRT glow lines. */
+export const DARK_CASING_ALPHA = 0.45;
+export const DARK_CASING_PAD_PX = 3;
+
+/**
+ * Glow line styling per post-FX profile (`normal` | `mono` | `crt`) and bucket.
+ * Every bucket uses Cesium's batched `PolylineGlow` (`kind: 'glow'`) with normal
+ * alpha blending so intersections merge cleanly without additive blowout.
+ */
+export const GLOW_LINE_SPEC = Object.freeze({
+  normal: Object.freeze({
+    free: Object.freeze({
+      color: Object.freeze(hexColor('#2ecc71', 0.38)),
+      widthPx: 7,
+      power: 0.1,
+      casing: false,
+    }),
+    slow: Object.freeze({
+      color: Object.freeze(hexColor('#f0b23e', 0.6)),
+      widthPx: 9,
+      power: 0.14,
+      casing: false,
+    }),
+    jam: Object.freeze({
+      color: Object.freeze(hexColor('#e05252', 0.85)),
+      widthPx: 12,
+      power: 0.2,
+      casing: false,
+    }),
+  }),
+  mono: Object.freeze({
+    free: Object.freeze({
+      color: Object.freeze([1, 1, 1, 0.26]),
+      widthPx: 6,
+      power: 0.1,
+      casing: false,
+    }),
+    slow: Object.freeze({
+      color: Object.freeze([1, 1, 1, 0.55]),
+      widthPx: 9,
+      power: 0.16,
+      casing: true,
+    }),
+    jam: Object.freeze({
+      color: Object.freeze([1, 1, 1, 0.95]),
+      widthPx: 13,
+      power: 0.24,
+      casing: true,
+    }),
+  }),
+  crt: Object.freeze({
+    free: Object.freeze({
+      color: Object.freeze([0, 1, 0.4, 0.55]),
+      widthPx: 9,
+      power: 0.3,
+      casing: true,
+    }),
+    slow: Object.freeze({
+      color: Object.freeze([1, 179 / 255, 0, 0.75]),
+      widthPx: 11,
+      power: 0.3,
+      casing: true,
+    }),
+    jam: Object.freeze({
+      color: Object.freeze([1, 59 / 255, 48 / 255, 0.95]),
+      widthPx: 14,
+      power: 0.3,
+      casing: true,
+    }),
+  }),
+});
+
+/** Low-tier single-primitive solid line fallback (no glow shader, no casing, no pulse). */
+export const LOW_TIER_LINE_SPEC = Object.freeze({
+  normal: Object.freeze({
+    free: Object.freeze({
+      color: Object.freeze(hexColor('#2ecc71', 0.5)),
+      widthPx: 4,
+    }),
+    slow: Object.freeze({
+      color: Object.freeze(hexColor('#f0b23e', 0.65)),
+      widthPx: 4,
+    }),
+    jam: Object.freeze({
+      color: Object.freeze(hexColor('#e05252', 0.8)),
+      widthPx: 5,
+    }),
+  }),
+  mono: Object.freeze({
+    free: Object.freeze({
+      color: Object.freeze([0.45, 0.45, 0.45, 0.5]),
+      widthPx: 4,
+    }),
+    slow: Object.freeze({
+      color: Object.freeze([0.7, 0.7, 0.7, 0.65]),
+      widthPx: 4,
+    }),
+    jam: Object.freeze({ color: Object.freeze([1, 1, 1, 0.85]), widthPx: 5 }),
+  }),
+  crt: Object.freeze({
+    free: Object.freeze({
+      color: Object.freeze([0, 1, 0.4, 0.55]),
+      widthPx: 4,
+    }),
+    slow: Object.freeze({
+      color: Object.freeze([1, 179 / 255, 0, 0.7]),
+      widthPx: 4,
+    }),
+    jam: Object.freeze({
+      color: Object.freeze([1, 59 / 255, 48 / 255, 0.85]),
+      widthPx: 5,
+    }),
+  }),
+});
+
+/** Jam glow set-level alpha modulation: 0.89 + 0.11 * sin(now / 260). */
+export const JAM_GLOW_PULSE_BASE = 0.89;
+export const JAM_GLOW_PULSE_AMP = 0.11;
 
 // ─── Jam-viz prototype (live mode only — see 2026-07-21 design doc) ────────
 /** @const {number} Max congestion heat-line polylines per render (jam first). */

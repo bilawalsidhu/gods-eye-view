@@ -148,14 +148,14 @@ test('Lines and Dots are boolean params that only appear as chips with live flow
     services: { credits: {}, render: {} },
     source: tomtomOnlySource().source,
   });
-  assert.equal(layer.getParams().lines, false);
+  assert.equal(layer.getParams().lines, true);
   assert.equal(layer.getParams().dots, true);
   // Keyless (the status probe has not reported a key): nothing to color.
   assert.deepEqual(layer.getRowControls().chips, []);
-  layer.setParams({ lines: true });
-  assert.equal(layer.getParams().lines, true);
+  layer.setParams({ lines: false });
+  assert.equal(layer.getParams().lines, false);
   layer.setParams({ lines: 'no', dots: 0 });
-  assert.equal(layer.getParams().lines, true, 'non-boolean ignored');
+  assert.equal(layer.getParams().lines, false, 'non-boolean ignored');
   assert.equal(layer.getParams().dots, true, 'non-boolean ignored');
   layer.setParams({ lines: false, dots: false });
   assert.deepEqual(
@@ -163,6 +163,7 @@ test('Lines and Dots are boolean params that only appear as chips with live flow
     [false, false],
   );
   assert.deepEqual(layer.getDetectableObjects(), []);
+  assert.equal(layer.getRowControls().segmented, null);
   // Hidden dots stay recoverable without live flow (restore, share link).
   assert.deepEqual(
     layer.getRowControls().chips.map((chip) => [chip.id, chip.title]),
@@ -196,14 +197,14 @@ test('live chips toggle each control without touching the other', async () => {
     controls.getRowControls().chips.map((entry) => entry.id),
     ['lines', 'dots'],
   );
-  assert.equal(chip('lines').active, false);
+  assert.equal(chip('lines').active, true);
   assert.equal(chip('dots').active, true);
   controls.setParams(chip('lines').params, { origin: 'user' });
-  assert.equal(chip('lines').active, true);
+  assert.equal(chip('lines').active, false);
   assert.equal(chip('dots').active, true);
   controls.setParams(chip('dots').params, { origin: 'user' });
   assert.equal(chip('dots').active, false);
-  assert.equal(chip('lines').active, true);
+  assert.equal(chip('lines').active, false);
   // Every mode keeps its road chips beside the toggles.
   const all = createState({ services: {}, source: {} });
   all._liveMode = true;
@@ -242,20 +243,24 @@ test('hiding dots hides the dots set of an enabled layer', async () => {
 
 test('Lines and Dots persist in layer state and local storage', () => {
   const state = createDefaultLayerState();
-  assert.equal(state.options.traffic.lines, false);
+  assert.equal(state.options.traffic.lines, true);
   assert.equal(state.options.traffic.dots, true);
+  assert.equal(state.options.traffic.dotStyle, 'dots');
   state.enabledLayerIds = ['traffic'];
-  state.options.traffic.lines = true;
+  state.options.traffic.lines = false;
   state.options.traffic.dots = false;
+  state.options.traffic.dotStyle = 'vehicles';
   const params = new URLSearchParams('v=2');
   encodeLayerStateParams(params, state);
   const decoded = decodeLayerStateParams(params).options.traffic;
-  assert.equal(decoded.lines, true);
+  assert.equal(decoded.lines, false);
   assert.equal(decoded.dots, false);
+  assert.equal(decoded.dotStyle, 'vehicles');
   const stored = parseStoredLayerState(serializeStoredLayerState(state)).options
     .traffic;
-  assert.equal(stored.lines, true);
+  assert.equal(stored.lines, false);
   assert.equal(stored.dots, false);
+  assert.equal(stored.dotStyle, 'vehicles');
 });
 
 test('rebuilt lines replace the drawn ones in one set write', async () => {
