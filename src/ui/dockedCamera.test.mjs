@@ -146,7 +146,10 @@ function dock(
     app.mount(document.body.appendChild(document.createElement('div')));
   };
   // Cameras on with this camera active and playing on the map, or off.
-  const camerasOn = (on, { video = true, waiting = false } = {}) => {
+  const camerasOn = (
+    on,
+    { video = true, waiting = false, past = false } = {},
+  ) => {
     layer.enabled = on;
     const active = { id: camera.id, isVideo: video, videoWaiting: waiting };
     cctv.publish(
@@ -158,6 +161,7 @@ function dock(
               cameraIndex: [active],
               activeCameraId: camera.id,
               activeCamera: active,
+              showingPast: past,
             }
           : { enabled: false, count: 1, cameraIndex: [] },
         on,
@@ -289,6 +293,37 @@ test('a docked stream camera keeps playing its own stream after Cameras goes off
   scene.docked.close();
   await settle();
   assert.equal(scene.attached[1].disposed, true, 'released with the dock');
+});
+
+test('a docked camera playing the past says replay, and live again at now', async (t) => {
+  pollClock(t);
+  const scene = dock(t);
+  scene.camerasOn(true, { past: true });
+  scene.open();
+  await settle();
+  decoded(scene.mapVideo);
+  await settle();
+  assert.equal(tag(), 'Docked · replay');
+  assert.equal(dot(), 'replay', 'playing, without the live pulse');
+  assert.deepEqual(
+    scene.docked.feedOf(KEY),
+    { key: KEY, dot: 'replay', text: 'Docked · replay' },
+    'its pin and card say the same',
+  );
+  scene.camerasOn(true);
+  await settle();
+  assert.equal(tag(), 'Docked · live');
+});
+
+test('a docked still camera reads its latest still, so it stays live while the cameras show the past', async (t) => {
+  const scene = dock(t, { stream: null, frameUrl: () => '/frame.jpg' });
+  scene.camerasOn(true, { video: false, past: true });
+  scene.open();
+  await nextTick();
+  $('.docked-view img').dispatchEvent(new Event('load'));
+  await nextTick();
+  assert.equal(tag(), 'Docked · live');
+  assert.equal(dot(), 'live');
 });
 
 test('a docked stream that cannot go on shows only its own last frame, paused', async (t) => {

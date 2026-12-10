@@ -88,6 +88,9 @@ export function createState({ services }) {
   // holds them paused (pauseStreams/resumeStreams).
   layerState._streams = new Set();
   layerState._streamsPaused = false;
+  // Whether the cameras show the past (`showPast`): a host that plays
+  // recorded footage at the timeline's time says so.
+  layerState._showingPast = false;
 
   layerState._projectionRaf = 0;
 
