@@ -258,6 +258,54 @@ function formatCount(n) {
   return String(n);
 }
 
+/** A row shows this many swatch dots at most, ahead of its source line. */
+const MAP_SWATCH_LIMIT = 4;
+
+/**
+ * A row's swatch: the colours the layer's map marks are drawn in, as the
+ * layer names them (`getMapSwatch()`), each with what it stands for as its
+ * tooltip: `label` as given, or `labelKey` (English, with its `labelContext`)
+ * translated here; a `hollow` one is drawn as a ring. Null for a layer that
+ * names none.
+ * @param {Array<{color: string, hollow?: boolean, label?: string, labelKey?: string, labelContext?: string}>|null} [swatch]
+ * @returns {{dots: Array<{color: string, hollow: boolean, title: string}>, label: string}|null}
+ */
+export function presentMapSwatch(swatch) {
+  const dots = (Array.isArray(swatch) ? swatch : [])
+    .filter((entry) => typeof entry?.color === 'string' && entry.color)
+    .slice(0, MAP_SWATCH_LIMIT)
+    .map((entry) => ({
+      color: entry.color,
+      hollow: Boolean(entry.hollow),
+      title: entry.label
+        ? String(entry.label)
+        : entry.labelKey
+          ? t(
+              entry.labelKey,
+              entry.labelContext ? { context: entry.labelContext } : undefined,
+            )
+          : '',
+    }));
+  if (!dots.length) return null;
+  return {
+    dots,
+    label: dots
+      .map((dot) => dot.title)
+      .filter(Boolean)
+      .join(' · '),
+  };
+}
+
+/** Whether a row's shown controls already key its colours: a legend, or chips with swatches. */
+export function controlsKeyColors(controls) {
+  return Boolean(
+    controls &&
+    !controls.hidden &&
+    (controls.legend.length > 0 ||
+      controls.chips.some((chip) => Boolean(chip.swatch))),
+  );
+}
+
 /** Qualify a loaded count when it does not mean items currently on screen. */
 function layerCountText(stats) {
   if (typeof stats.countLabel === 'string' && stats.countLabel.trim())
@@ -828,6 +876,7 @@ export class LayerPanel {
             }),
           }
         : null;
+    const controls = row.controls ? this._presentControls(row, layer) : null;
     return {
       key: layer.id,
       id: layer.id,
@@ -836,11 +885,15 @@ export class LayerPanel {
       libraryEntry: layer.libraryEntryId || null,
       icon: layer.icon,
       name,
+      // The controls' own colour key, while shown, stands in for the swatch.
+      swatch: controlsKeyColors(controls)
+        ? null
+        : presentMapSwatch(layer.mapSwatch),
       auto,
       count: row.count ? presentLayerCount(layer.stats) : null,
       toggle,
       meta: this._buildMetaText(layer),
-      controls: row.controls ? this._presentControls(row, layer) : null,
+      controls,
     };
   }
 

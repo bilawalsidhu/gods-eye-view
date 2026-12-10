@@ -731,7 +731,24 @@ html:not([lang='en'])
   cursor: default;
 }
 
+/* The colours of the layer's map marks, leading the line under its name: no
+   row's name or status gives up room for them. */
+.data-swatch {
+  display: inline-flex;
+  gap: 3px;
+  margin-inline-end: 6px;
+  vertical-align: middle;
+  /* Centred on the 9px capitals beside it, not on their x-height. */
+  position: relative;
+  top: -0.5px;
+}
+
+.data-swatch-dot {
+  display: block;
+}
+
 .data-toggle-legend-swatch,
+.data-swatch-dot,
 .data-toggle-chip-swatch {
   width: 6px;
   height: 6px;

@@ -61,6 +61,47 @@ export const SPATIAL_FACILITY_SCALE_BY_DISTANCE = Object.freeze({
 
 export const SPATIAL_FACILITY_LOD_SWITCH_PX = 18.0;
 
+/** How far a selected facility badge is drawn over its resting size. */
+export const SPATIAL_FACILITY_SELECTED_SCALE = 1.15;
+
+/** The least clear space between a marker's rim and its label, CSS px. */
+export const SPATIAL_MARKER_LABEL_CLEARANCE_PX = 8;
+
+/**
+ * Half the side of the screen square a drawn facility badge keeps clear of
+ * other markers' labels (the overlay host's `setMarkerObstacles`): its resting
+ * radius plus 4 px. Under the 24 px a badge's own label stands from its
+ * centre, so a badge never blocks its own label.
+ */
+export const SPATIAL_FACILITY_OBSTACLE_HALF_EXTENT_PX =
+  SPATIAL_FACILITY_MARKER_SIZE_PX / 2 + 4;
+
+/**
+ * The clearance a label keeps from the marker it names, as the overlay entry
+ * fields the shared host places by: the label's near edge stands
+ * `anchorRadiusPx` plus the larger of that radius and
+ * SPATIAL_MARKER_LABEL_CLEARANCE_PX from the marker's centre, above, below,
+ * left or right of it, and its leader starts on the marker's rim.
+ *
+ * The radius is the marker's largest drawn radius: a badge that
+ * SPATIAL_FACILITY_SCALE_BY_DISTANCE draws smaller from far off only stands
+ * further inside the clearance.
+ * @param {object} [options]
+ * @param {number} [options.radiusPx] The marker's resting radius, CSS px.
+ * @param {boolean} [options.selected] Whether it is drawn at the selected scale.
+ * @returns {{anchorRadiusPx: number, minAnchorGapPx: number}}
+ */
+export function markerLabelClearance({
+  radiusPx = SPATIAL_FACILITY_MARKER_SIZE_PX / 2,
+  selected = false,
+} = {}) {
+  const radius = Number.isFinite(radiusPx) && radiusPx > 0 ? radiusPx : 0;
+  return {
+    anchorRadiusPx: radius * (selected ? SPATIAL_FACILITY_SELECTED_SCALE : 1),
+    minAnchorGapPx: SPATIAL_MARKER_LABEL_CLEARANCE_PX,
+  };
+}
+
 /** Smoothstep [0, 1] -> [0, 1]. */
 function smoothstep01(t) {
   if (t <= 0) return 0;

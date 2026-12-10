@@ -4982,6 +4982,24 @@ catches every other way a panel is
 displayed, before the browser draws it. A list whose presented rows equal the
 ones it shows is not rendered again.
 
+A row whose layer draws its marks in set colours carries them as a swatch: a
+dot per colour at the start of the line under its name, on or off, so the
+name's line gives up no room. The layer names them from the constants it
+draws with, in an optional `getMapSwatch()` returning `[{ color, label? }]`
+(`mapSwatch` in the manager's `getAll()`, `presentMapSwatch` in
+`src/ui/layerPanel.js`; four dots at most, a label is the dot's tooltip, and
+a layer that loads no catalog gives English as `labelKey` with its
+`labelContext`):
+Cameras by feed (live video, snapshot, and unknown as a ring: `hollow`),
+Mapped ALPR Cameras, Mapped Installations by class, Earthquakes by depth
+band (the epicentre markers' colours), and Data
+Centers and Dams, which show their far dots' colour where a presentation
+draws those (`globeDotColor` with `globeDotsLimit`) and their pins' otherwise.
+While a row's own controls show a colour key (a legend, or chips with
+swatches: the Cameras feed chips, ALPR's Camera badges), the swatch gives way
+to it (`controlsKeyColors`), so the colours are never listed twice.
+Submarine Cables has none: each cable is drawn in its own colour.
+
 One interface joins a layer to the panel. A layer describes its row and
 readout as data, `getRowControls()` (a read with no side effects, carrying the
 readout summary, the news feed and list items) beside `getStats()`. At `init`
@@ -11609,6 +11627,49 @@ displayed name and also sends the model `dataName` (the data `name`) when it
 differs. Names-pack sites have no `localNames`, and their `name` may not be
 English; close in, ambient labels still come from the names pack, so only the
 selected site's label uses these names.
+
+Detection callouts for named sites are gated by eye altitude
+(`ambientLabelCapFor`, `src/layers/installations/policy.js`): none at or over
+1,000 km, so country-wide, continental and globe views show the dots alone
+under the country, state and city names; from there down to 75 km a cap that
+grows 3, 6, 10, 16 in log altitude, largest site first, on screen only and at
+least 180 px apart; every site in view under 75 km. The cap is worked out again
+only after the altitude moves 8%, so an eye resting on a step does not add and
+drop a callout. `getDetectableObjects` always hands over the selected site.
+
+Where the layer's overlay labels have an altitude band (`overlayOptions`
+`altitudeFadeEnd`, Hosted's badge labels), the overlay alone names sites at
+and under that altitude and Detection is handed none but the selected one: a
+site the overlay declutters away stays an unnamed badge, never a Detection
+callout. Above it only Detection names them. A host that sets
+`altitudeFadeStart` equal to `altitudeFadeEnd` has no altitude at which the
+labels are half faded.
+
+A badge marker's label takes its clearance from the badge as drawn
+(`markerLabelClearance`, `src/data/spatialHierarchy.js`): the overlay entry
+carries `anchorRadiusPx` (12 px, 13.8 px selected) and an 8 px minimum gap, so
+the label stands clear above, below, left or right. Mapped installations, Data
+Centers and Dams share it; pin and point markers keep the entry's own `gapPx`.
+
+Drawn badges are obstacles to labels. Each frame the installation, Data Centers
+and Dams layers give the overlay host the screen centre of every badge they
+draw (`overlayHost.setMarkerObstacles`, `setOverlayMarkerObstacles` in
+`src/overlays/worldOverlay.js`), as squares of the badge radius plus 4 px. A
+`surface-marker` label of any source is not placed over one: the arbiter tries
+its other sides and leaves the badge unnamed when every side crosses a badge.
+A label's own badge lies inside its clearance. Selected and tracked cards and
+labels in other paint lanes are placed as before. Discs that have not moved
+0.5 px solve nothing again. Data Centers and Dams project their drawn badges
+on every rendered frame (`publishBadgeObstacles` in
+`src/data/localGeojsonCore.js`), not at the 450 ms visibility walk's pace, and
+for as long as badges are drawn: above their own labels' altitude cut another
+layer's labels still show over them. None are given from the globe-dot band or
+a layer that is off.
+
+Closing a mapped installation's Context card (its close button or Esc) lets the
+site go on the map: the layer is one of `CARD_HELD_SELECTIONS` in
+`src/ui/entityContextBridge.js`, and its `clearSelection` clears the selected
+site and this layer's shared context only.
 
 ## OpenStreetMap attribution
 

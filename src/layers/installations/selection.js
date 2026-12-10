@@ -271,6 +271,20 @@ export function createSelection({
     return layerState.selectedId === id;
   }
 
+  /**
+   * Let the selected site go: its badge, label and footprint return to their
+   * resting look. Clears only this layer's shared context, so another layer's
+   * newly selected aircraft or site stays selected.
+   * @returns {boolean} Whether a site was selected.
+   */
+  function clearSelection() {
+    if (!layerState.selectedId) return false;
+    layerState.selectedId = null;
+    clearSelectedEntityContextForLayer(LAYER_ID);
+    parts.rendering.renderRecords();
+    return true;
+  }
+
   /** Whether a draw hit is one of this layer's: a dot, outline, fill or named marker. */
   function ownsHit(hit) {
     return Boolean(
@@ -337,17 +351,15 @@ export function createSelection({
         selectRecord(id);
       } else if (layerState.selectedId) {
         // Clicking the selected site again, empty map, or another contact
-        // releases this layer's selection. Clear only our shared context so a
-        // sibling click handler's newly selected aircraft/site stays intact.
-        layerState.selectedId = null;
-        clearSelectedEntityContextForLayer(LAYER_ID);
-        parts.rendering.renderRecords();
+        // releases this layer's selection.
+        clearSelection();
       }
     });
   }
   return {
     selectRecord,
     retainSelected,
+    clearSelection,
     installInteraction,
     destroy() {
       removeContextListeners?.();

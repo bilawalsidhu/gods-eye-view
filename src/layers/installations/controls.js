@@ -6,6 +6,7 @@ import {
 import { upperFirst } from '../../data/sentenceCase.js';
 import {
   LAYER_ID,
+  COLOR_BY_CLASS,
   DISTANCE_PREFILTER_MARGIN_M,
   ANCHOR_REFRESH_M,
 } from './policy.js';
@@ -20,6 +21,9 @@ import { approximateSurfaceDistanceM } from './model.js';
 /** The type the map label shows (BASE, AIRFIELD) as a card reads it: Base. */
 const typeLabel = (klass) =>
   upperFirst(installationClassLabel(klass).toLocaleLowerCase(getLocale()));
+
+/** The classes the mapped data has; `places_candidate` comes only of a search. */
+const SWATCH_CLASSES = ['airfield', 'naval_base', 'range', 'military_land'];
 
 export function createControls({
   state: layerState,
@@ -70,12 +74,35 @@ export function createControls({
 
     icon: '⌖',
 
+    /** The row's swatch: the colour of each mapped class of site. */
+    getMapSwatch: () =>
+      SWATCH_CLASSES.map((klass) => ({
+        color: COLOR_BY_CLASS[klass],
+        label: typeLabel(klass),
+      })),
+
     source: 'OpenStreetMap + optional Google Maps Places',
 
     updateInterval: 0,
 
     visitNamedMarkers(visitor) {
       parts.namedMarkers.visit(visitor);
+    },
+
+    /** Whether `id` is the site selected on the map. */
+    isSelected(id) {
+      return Boolean(id) && layerState.selectedId === String(id);
+    },
+
+    /**
+     * Let the map's selected site go, as closing its Context card does. With
+     * an `id`, only when that site is the selected one.
+     * @param {string} [id]
+     * @returns {boolean} Whether a selection was cleared.
+     */
+    clearSelection(id) {
+      if (id != null && layerState.selectedId !== String(id)) return false;
+      return parts.selection?.clearSelection() ?? false;
     },
 
     /** Request a one-shot Google Maps Places search around the current map view. */
@@ -368,6 +395,11 @@ export function createControls({
       parts.namedMarkers.visit((recordId, point) => {
         if (detectResult.length >= maxCount) return;
         if (!point?.position || point.show === false) return;
+        // From a wide view only the sites the eye's altitude leaves a callout
+        // are detected (ambientLabelCapFor); the rest stay dots. The selected
+        // site is always detected: its bracket takes the overlay's card.
+        if (point.ambientLabel === false && recordId !== layerState.selectedId)
+          return;
         const record = layerState.recordById.get(recordId);
         const shortName = record
           ? installationDisplayName(record)
