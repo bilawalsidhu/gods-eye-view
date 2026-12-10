@@ -682,29 +682,36 @@ export function createProjection({
   }
 
   /**
-   * Hold continuous rendering while the active video plays on a shown plane,
-   * so another holder's lower rate does not cap it; let go once it pauses,
-   * stalls, hides or leaves.
-   * @param {boolean} playing
+   * While the active video plays on a shown plane, its quad asks for one
+   * redraw per frame it presents (the draw port's quad sets), so the scene
+   * redraws at the video's own rate, not every display frame. While another
+   * owner holds the scene at a rate of its own, the video holds it too,
+   * uncapped, so a slower holder does not cap it (the scene is redrawn
+   * continuously then anyway); and so does a video that cannot report its
+   * frames. Let go once it pauses, stalls, hides or leaves.
+   * @param {?HTMLVideoElement} video - The playing video, or null.
    */
-  function holdForVideo(playing) {
-    if (playing === videoHeld) return;
-    videoHeld = playing;
-    if (playing) holdContinuousRender('cctv-projection');
+  function holdForVideo(video) {
+    const hold =
+      !!video &&
+      (typeof video.requestVideoFrameCallback !== 'function' ||
+        (services.render.isHeldByOther?.('cctv-projection') ?? false));
+    if (hold === videoHeld) return;
+    videoHeld = hold;
+    if (hold) holdContinuousRender('cctv-projection');
     else releaseContinuousRender('cctv-projection');
   }
 
   function startProjectionLoop() {
     if (layerState._projectionRaf) return;
     if (!parts.model.projectionLoopIsNeeded()) return;
-    // The plane and icon sets request frames for their own updates, and the
-    // video quad the next frame while it plays; a playing video also holds
-    // continuous rendering (holdForVideo).
+    // The plane and icon sets request frames for their own updates, and a
+    // playing video's quad one per frame it presents (holdForVideo).
 
     const tick = () => {
       if (!layerState._viewer || !parts.model.projectionLoopIsNeeded()) {
         layerState._projectionRaf = 0;
-        holdForVideo(false);
+        holdForVideo(null);
         return;
       }
 
@@ -712,6 +719,7 @@ export function createProjection({
 
       const active = parts.selection.getActiveRecord();
       let playing = false;
+      let playingVideo = null;
       if (layerState._enabled && layerState._showProjection && active) {
         const runtime = ensureProjectionRuntime(active);
         const video = runtime?.mode === 'video' ? runtime.video : null;
@@ -729,8 +737,9 @@ export function createProjection({
           !video.paused &&
           !video.ended &&
           video.readyState >= 3;
+        if (playing) playingVideo = video;
       }
-      holdForVideo(playing);
+      holdForVideo(playingVideo);
 
       layerState._projectionRaf = requestAnimationFrame(tick);
     };
@@ -745,7 +754,7 @@ export function createProjection({
       cancelAnimationFrame(layerState._projectionRaf);
       layerState._projectionRaf = 0;
     }
-    holdForVideo(false);
+    holdForVideo(null);
   }
 
   /**
