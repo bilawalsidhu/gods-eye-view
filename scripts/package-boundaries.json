@@ -85,6 +85,8 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/layers/turbulence/source.js",
+      "src/layers/turbulence/records.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
       "src/privacy/externalMedia.js",
       "src/ui/views/panels/StreetLevelConsentNotice.vue",
@@ -4964,6 +4966,14 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/app/layers/turbulence.js",
+      "src/layers/turbulence/index.js",
+      "src/layers/turbulence/source.js",
+      "src/layers/turbulence/records.js",
+      "src/layers/turbulence/time.js",
+      "src/layers/turbulence/model.js",
+      "src/layers/turbulence/rendering.js",
+      "src/layers/turbulence/cards.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
       "src/privacy/externalMedia.js",
       "scripts/qa-street-level.mjs",
@@ -6600,6 +6610,14 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/app/layers/turbulence.js",
+      "src/layers/turbulence/index.js",
+      "src/layers/turbulence/source.js",
+      "src/layers/turbulence/records.js",
+      "src/layers/turbulence/time.js",
+      "src/layers/turbulence/model.js",
+      "src/layers/turbulence/rendering.js",
+      "src/layers/turbulence/cards.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
       "src/privacy/externalMedia.js",
       "src/ui/kit/UiButton.vue",
