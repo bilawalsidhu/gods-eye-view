@@ -1865,6 +1865,7 @@ export function createRendering({
    * view has changed size (a pixel then covers another distance).
    */
   function underClockStep(atMs, wallMs) {
+    if (placementFrameDue) return false;
     if (clockStep.atMs === null || !(clockStep.pxPerMs < Infinity))
       return false;
     if (wallMs - clockStep.wallMs >= PLACEMENT_FRAME_MS) return false;
@@ -1920,6 +1921,7 @@ export function createRendering({
       return;
     }
     placementDue = false;
+    placementFrameDue = false;
     placedWallMs = wallMs;
     const motion = startMotionPass();
     placedIcons = [];
@@ -2060,6 +2062,7 @@ export function createRendering({
   // is due (the AIS runtime's clock).
   let placementFrameTimer = null;
   let placementFrameDueMs = 0;
+  let placementFrameDue = false;
   /**
    * While a drawn vessel moves, ask for the next frame when the fastest one
    * will have moved VESSEL_STEP_PX on screen at the speed this pass saw, and
@@ -2099,6 +2102,7 @@ export function createRendering({
     placementFrameTimer = scheduleCoalescedIdle(
       () => {
         placementFrameTimer = null;
+        placementFrameDue = true;
         if (state.feed.enabled) governorRequestRender('ais-vessels-placement');
       },
       waitMs,
@@ -2118,6 +2122,7 @@ export function createRendering({
     motionPassWallMs = null;
     forgetClockStep();
     placementDue = true;
+    placementFrameDue = false;
     drawnBehind = false;
     hiddenFollowedAtWallMs = null;
     if (placementFrameTimer === null) return;

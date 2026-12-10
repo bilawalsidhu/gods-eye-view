@@ -792,3 +792,53 @@ test('a placement pass writes the vessels it moved to the set at once, not one a
   layer.testing.parts.rendering.followPlacements();
   assert.deepEqual(writes, [['111', '222']]);
 });
+
+test('a coalesced idle placement tick moves the vessel even when aligned slightly before PLACEMENT_FRAME_MS', (t) => {
+  let mono = 10_040;
+  t.mock.method(performance, 'now', () => mono);
+  const originalDocument = globalThis.document;
+  globalThis.document = { getElementById: () => null };
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  });
+  let spot = { lat: 51.93, lon: 4.05 };
+  const { layer, camera, requests, timers, advance } = setup({
+    placement: { layer: () => ({ place: () => spot }) },
+  });
+  camera.positionWC = Cesium.Cartesian3.fromDegrees(4.05, 51.93, 200_000);
+  camera.frustum = { fovy: 1 };
+  const record = { mmsi: '111', lat: 51.93, lon: 4.05 };
+  const viewer = { camera, scene: {}, canvas: { clientHeight: 1000 } };
+  bindFakeCesiumScene(viewer);
+  layer.testing._setVesselStateForTest({ viewer, records: [record] });
+  const visual = layer.testing.parts.rendering.prepareRecordVisual(record);
+  visual.visible = true;
+  const at = () => ({ ...visual.position });
+
+  // First two passes establish a slow on-screen speed so askFrameIn schedules a 3 Hz coalesced tick.
+  layer.testing.parts.rendering.followPlacements();
+  mono += 350;
+  spot = { lat: 51.9301, lon: 4.05 };
+  layer.testing.parts.rendering.followPlacements();
+  assert.equal(timers.size, 1, 'slow vessel scheduled a coalesced timer');
+  const drawn = at();
+
+  // Advance to the coalesced timer fire (which lands slightly under 333.3 ms after the prior pass).
+  const [[, timer]] = [...timers];
+  const waitMs = Math.max(1, Math.ceil(timer.at - 10_000));
+  requests.length = 0;
+  advance(waitMs);
+  assert.deepEqual(requests, ['ais-vessels-placement']);
+
+  // The woken frame arrives at < PLACEMENT_FRAME_MS after the prior pass; it must move immediately
+  // rather than skipping underClockStep() and requesting a duplicate frame.
+  mono += 300;
+  spot = { lat: 51.9302, lon: 4.05 };
+  layer.testing.parts.rendering.followPlacements();
+  assert.notDeepEqual(
+    at(),
+    drawn,
+    'coalesced wake moved the vessel on its scheduled frame',
+  );
+});

@@ -47,7 +47,7 @@ function defaultNow() {
  * harmonic subdivisions (6 Hz / 9 Hz) whose ticks still land on the 3 Hz grid.
  */
 export function coalescedIdleDelayMs(waitMs, nowMs) {
-  if (!(waitMs >= IDLE_COALESCE_MIN_MS) || !Number.isFinite(nowMs))
+  if (!(waitMs > IDLE_COALESCE_MIN_MS) || !Number.isFinite(nowMs))
     return waitMs;
   const sub = Math.max(1, Math.round(IDLE_COALESCE_PERIOD_MS / waitMs));
   const step = IDLE_COALESCE_PERIOD_MS / sub;
@@ -57,7 +57,7 @@ export function coalescedIdleDelayMs(waitMs, nowMs) {
 
 /**
  * Schedule `fn` after `waitMs`, coalescing low-rate timers
- * (`waitMs >= IDLE_COALESCE_MIN_MS`) onto a shared phase bucket when default
+ * (`waitMs > IDLE_COALESCE_MIN_MS`) onto a shared phase bucket when default
  * timers are in use. Returns a cancel function.
  * @param {() => void} fn
  * @param {number} waitMs
@@ -80,7 +80,7 @@ export function scheduleCoalescedIdle(
       now === defaultNow,
   } = {},
 ) {
-  if (!(waitMs >= IDLE_COALESCE_MIN_MS)) {
+  if (!(waitMs > IDLE_COALESCE_MIN_MS)) {
     const id = schedule(fn, waitMs);
     return () => unschedule(id);
   }
@@ -103,7 +103,7 @@ export function scheduleCoalescedIdle(
   const bucketKey = (nextSlot * 6) / sub;
   let bucket = buckets.get(bucketKey);
   if (!bucket) {
-    bucket = { callbacks: new Set(), timer: null, unschedule };
+    bucket = { callbacks: new Set(), timer: null };
     buckets.set(bucketKey, bucket);
     bucket.timer = schedule(() => {
       if (buckets.get(bucketKey) === bucket) buckets.delete(bucketKey);
@@ -117,7 +117,7 @@ export function scheduleCoalescedIdle(
     if (!bucket.callbacks.delete(fn)) return;
     if (bucket.callbacks.size === 0 && buckets.get(bucketKey) === bucket) {
       buckets.delete(bucketKey);
-      bucket.unschedule(bucket.timer);
+      unschedule(bucket.timer);
     }
   };
 }

@@ -210,9 +210,10 @@ test('a mark read over less time counts at the speed it moves, not slower', () =
 
 test('coalescedIdleDelayMs aligns staggered 3 Hz timers onto one grid and avoids early-wake double fires', () => {
   const period = 1000 / PACE_MIN_HZ;
-  // Fast waits below IDLE_COALESCE_MIN_MS pass through untouched.
+  // Fast waits up to and including IDLE_COALESCE_MIN_MS (10 Hz rotors) pass through untouched.
   assert.equal(coalescedIdleDelayMs(50, 123), 50);
   assert.equal(coalescedIdleDelayMs(IDLE_COALESCE_MIN_MS - 1, 77), 99);
+  assert.equal(coalescedIdleDelayMs(IDLE_COALESCE_MIN_MS, 77), 100);
 
   // Staggered callers in the first half of a slot land on the exact same tick.
   const due0 = 0 + coalescedIdleDelayMs(period, 0);
@@ -286,4 +287,33 @@ test('scheduleCoalescedIdle coalesces four staggered orbital layers into one sha
   c1();
   c3();
   c4();
+});
+
+test('scheduleCoalescedIdle invokes clearTimeout without a plain-object receiver (browser Illegal invocation guard)', () => {
+  const timers = new Map();
+  let nextId = 1;
+  function strictSetTimeout(fn, ms) {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+    const id = nextId++;
+    timers.set(id, { fn, ms });
+    return id;
+  }
+  function strictClearTimeout(id) {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+    timers.delete(id);
+  }
+  const period = 1000 / PACE_MIN_HZ;
+  const cancel = scheduleCoalescedIdle(() => {}, period, {
+    setTimeout: strictSetTimeout,
+    clearTimeout: strictClearTimeout,
+    now: () => 10,
+    shared: true,
+  });
+  assert.equal(timers.size, 1);
+  assert.doesNotThrow(() => cancel());
+  assert.equal(timers.size, 0);
 });
