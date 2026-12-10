@@ -208,8 +208,6 @@
   "{county} County": "{county} 縣",
   "{datasets} · {tiles} · {packs}": "{datasets} · {tiles} · {packs}",
   "{days}d": "{days} 天",
-  "{deg}° above the horizon": "地平線以上 {deg}°",
-  "{deg}° above the horizon, visible": "地平線以上 {deg}°，肉眼可見",
   "{degraded} of {count} aircraft": {
     "other": "{count} 架飛機中有 {degraded} 架"
   },
@@ -467,7 +465,6 @@
   "{region}, {country}": "{country} {region}",
   "{reported} (feed time)": "{reported}（數據源時間）",
   "{requirement}, or {offer}": "{requirement}，或{offer}",
-  "{satellite} rises at {time}": "{satellite} 將於 {time} 升起",
   "{scene} / {pack}: {status}. File: {path}. {attribution} · {license}": "{scene} / {pack}：{status}。文件：{path}。{attribution} · {license}",
   "{scene} / AUTHORED SHOT": "{scene} / 編排鏡頭",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · 設施 {coverage}",
@@ -2204,7 +2201,6 @@
   "in progress": "進行中",
   "In reach · {deg}° off nadir · {km} km from its track": "可指向 · 偏離天底 {deg}° · 距星下點軌跡 {km} 公里",
   "In reach, in the dark · sun {sun}°": "可指向，夜間 · 太陽 {sun}°",
-  "in the {direction}": "{direction}方向",
   "In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h": "未來 {hoursAhead} 小時，該地位於 {swath} 顆衛星的幅寬內，{reach} 顆可指向它；過去 {hoursBack} 小時有 {back} 顆可以",
   "in view": "視野內",
   "In view": "視野內",
@@ -4356,7 +4352,6 @@
   "The data source is busy. Try again in a moment.": "數據源繁忙。請稍後再試。",
   "The data source is not available right now.": "數據源目前不可用。",
   "The data source sent an answer that could not be read.": "數據源返回了無法讀取的響應。",
-  "The first of the matching satellites to rise.": "匹配衛星中最先升起的一顆。",
   "The flights layer is not enabled": "航班圖層未開啟",
   "the flights layer loads by viewport": "航班圖層按視口加載",
   "The Gemini Live model configuration is invalid": "Gemini Live 模型配置無效",
@@ -4950,5 +4945,44 @@
   "Days": "日期",
   "Days · {n}": "日期 · {n}",
   "Show days as": "日期顯示方式",
-  "Compare": "對比"
+  "Compare": "對比",
+  "over {n} h": "超過 {n} 小時",
+  "over {time}": "超過 {time}",
+  "No, daylight": "否，白天",
+  "No, in Earth's shadow": "否，在地球陰影中",
+  "before {time}": "{time} 之前",
+  "{time} · {direction}": "{time} · {direction}",
+  "{deg}° · {time}": "{deg}° · {time}",
+  "after {time}": "{time} 之後",
+  "Lasts": "持續",
+  "Visible": "肉眼可見",
+  "Pass {i} of {n} · {name}": "第 {i}/{n} 次過境 · {name}",
+  "Pass under way · {name}": "正在過境 · {name}",
+  "Next pass · {name}": "下一次過境 · {name}",
+  "In view the whole window": "整個時段都在上空",
+  "First {count} passes · until {time}": {
+    "other": "前 {count} 次過境 · 至 {time}"
+  },
+  "Next {hours} hours · {count} passes": {
+    "other": "未來 {hours} 小時 · {count} 次過境"
+  },
+  "+{n} h": "+{n} 小時",
+  "Passes": "過境列表",
+  "All passes in this window are over": "此時段內的過境均已結束",
+  "All listed passes are over": "列出的過境均已結束",
+  "Passes of {count} matching satellites, soonest first.": {
+    "other": "{count} 顆匹配衛星的過境，最早的在前。"
+  },
+  "{satellite} · {count} passes in the next {hours} hours": {
+    "other": "{satellite} · 未來 {hours} 小時內 {count} 次過境"
+  },
+  "{satellite} · first {count} passes, until {time}": {
+    "other": "{satellite} · 前 {count} 次過境，至 {time}"
+  },
+  "First {count} passes of {m} satellites, until {time}": {
+    "other": "{m} 顆衛星的前 {count} 次過境，至 {time}"
+  },
+  "{count} passes of {m} satellites in the next {hours} hours": {
+    "other": "未來 {hours} 小時內 {m} 顆衛星共 {count} 次過境"
+  }
 }

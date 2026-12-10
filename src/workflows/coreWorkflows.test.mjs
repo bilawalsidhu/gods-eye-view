@@ -3,6 +3,7 @@ import test from 'node:test';
 import { composeCatalog, coreTools } from '../tools/index.js';
 import { createWorkflowRegistry } from './registry.js';
 import { createRuns } from './runs.js';
+import { formatRunTime, nextPassOf } from './runText.js';
 import {
   CORE_WORKFLOWS,
   pathFrame,
@@ -36,7 +37,13 @@ const TLE = `ISS (ZARYA)
 2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.50377579432414
 `;
 
-function setup({ trimmedPacks = [] } = {}) {
+// The Chinese space station's, for a name that matches two satellites.
+const CSS = `CSS (TIANHE)
+1 48274U 21035A   24001.50000000  .00020137  00000-0  24481-3 0  9993
+2 48274  41.4697 175.8913 0005643 312.8370 141.6893 15.61287398150000
+`;
+
+function setup({ trimmedPacks = [], tle = TLE } = {}) {
   const catalog = composeCatalog({
     tools: coreTools,
     services: {
@@ -47,7 +54,7 @@ function setup({ trimmedPacks = [] } = {}) {
       },
       satellites: {
         async readGroup() {
-          return { ok: true, status: 200, text: TLE };
+          return { ok: true, status: 200, text: tle };
         },
       },
       clock: { now: () => Date.UTC(2024, 0, 1, 12) },
@@ -246,7 +253,7 @@ test('an entity with no position fails the run with a message to show', async ()
   assert.match(done.error.message, /no position/);
 });
 
-test('the next pass over a drawn point: the satellite, rise, peak and set, and no second pin on the drawing', async () => {
+test('the next passes over a drawn point: one row per pass with its window, path and facts', async () => {
   const runs = setup();
   const run = runs.start({
     workflowId: 'satellite_pass',
@@ -261,14 +268,35 @@ test('the next pass over a drawn point: the satellite, rise, peak and set, and n
   });
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
-  const [satellite, rises, highest, sets] = done.evidence;
-  assert.equal(satellite.label, 'ISS (ZARYA)');
-  assert.deepEqual(satellite.open, { layerId: 'satellites', id: '25544' });
-  assert.equal(rises.label.text, 'Rises');
-  assert.match(rises.detail.values.direction.text, /^[NESW]{1,3}$/);
-  assert.ok(Date.parse(rises.time) < Date.parse(highest.time));
-  assert.ok(Date.parse(highest.time) < Date.parse(sets.time));
-  assert.deepEqual(highest.at, { lat: 40.7, lon: -74 });
+  assert.equal(done.layout, 'passList');
+  assert.ok(done.evidence.length >= 3);
+  assert.equal(done.evidence.length, done.data.passes.length);
+  for (const item of done.evidence) {
+    assert.equal(item.section, 'upcoming');
+    assert.equal(item.label, 'ISS (ZARYA)');
+    assert.equal(item.window.from, item.time);
+    assert.ok(Date.parse(item.window.from) < Date.parse(item.pass.peak));
+    assert.ok(Date.parse(item.pass.peak) < Date.parse(item.window.to));
+    assert.equal(item.pass.set, item.window.to);
+    assert.ok(item.track.length > 1);
+    assert.ok(
+      Number.isFinite(item.track[0].lat) && Number.isFinite(item.track[0].lon),
+    );
+    assert.deepEqual(item.open, { layerId: 'satellites', id: '25544' });
+    assert.deepEqual(item.at, { lat: 40.7, lon: -74 });
+    assert.match(item.pass.riseDir, /^[NESW]{1,3}$/);
+    assert.match(item.pass.setDir, /^[NESW]{1,3}$/);
+    assert.ok(Number.isFinite(item.pass.maxDeg));
+    assert.equal(typeof item.pass.visible, 'boolean');
+    assert.equal(item.pass.before, false);
+    assert.equal(item.pass.after, false);
+  }
+  assert.match(
+    done.summary,
+    /^ISS \(ZARYA\) · \d+ passes in the next 24 hours$/,
+  );
+  // The Runs list's line counts down to the first of them.
+  assert.equal(nextPassOf(done, Date.UTC(2024, 0, 1, 12)), done.evidence[0]);
   assert.deepEqual(done.mapArtifacts, []);
 });
 
@@ -308,7 +336,13 @@ test('a typed place gets a pin with its name, the view an unnamed one, a selecte
   );
 });
 
-test('a run with no settings is for the ISS; an emptied name with Any category is refused', async () => {
+test('Setup’s satellite box starts empty with an ISS hint: nothing typed with Any category is the ISS, as a run with no settings is', async () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const box = def.controls.find((control) => control.param === 'satellite');
+  assert.equal(box.default, '');
+  assert.equal(box.placeholder, 'ISS');
   const runs = setup();
   const scope = { kind: 'aoi', geometry: 'point', positions: [austin] };
   const bare = await runs.done(
@@ -323,11 +357,12 @@ test('a run with no settings is for the ISS; an emptied name with Any category i
       scope,
     }).runId,
   );
-  assert.equal(emptied.status, 'failed');
-  assert.deepEqual(emptied.error, {
-    code: 'invalid_arguments',
-    message: 'Give a satellite name or pick a category.',
-  });
+  assert.equal(emptied.status, 'succeeded', JSON.stringify(emptied.error));
+  assert.equal(emptied.evidence[0].label, 'ISS (ZARYA)');
+  // A category picked with the box left empty is that category.
+  const picked = def.toArgs({ category: 'nav', satellite: '' }, scope);
+  assert.equal(picked.category, 'nav');
+  assert.equal(picked.satellite, undefined);
 });
 
 test('Setup’s ISS left in the box with a category other than stations searches the category', () => {
@@ -369,7 +404,8 @@ test('no pass in the window is a note, not a failure', async () => {
     values: { deg: 80, hours: 1 },
     tone: 'warning',
   });
-  assert.equal(done.evidence.length, 1, 'the satellite row only');
+  assert.equal(done.evidence.length, 0);
+  assert.equal(done.layout, 'passList');
 });
 
 test('with only visible passes asked for, none to see says so, not "no pass"', async () => {
@@ -771,4 +807,126 @@ test('a note that changes the answer is a warning; one that explains it is not',
       null,
     ],
   ]);
+});
+
+test('several satellites: passes of each, soonest first, and the first 24 when there are more', async () => {
+  const runs = setup({ tle: TLE + CSS });
+  const spot = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 40.7, lon: -74 }],
+    name: 'Spot',
+    drawn: true,
+  };
+  // "SS" is in both names: ISS (ZARYA) and CSS (TIANHE).
+  const day = await runs.done(
+    runs.start({
+      workflowId: 'satellite_pass',
+      params: { satellite: 'SS' },
+      scope: spot,
+    }).runId,
+  );
+  assert.equal(day.status, 'succeeded', JSON.stringify(day.error));
+  assert.match(
+    day.summary,
+    /^\d+ passes of 2 satellites in the next 24 hours$/,
+  );
+  assert.deepEqual(day.fallbacks, [
+    'Passes of 2 matching satellites, soonest first.',
+  ]);
+  assert.deepEqual(
+    new Set(day.evidence.map((item) => item.label)),
+    new Set(['ISS (ZARYA)', 'CSS (TIANHE)']),
+  );
+  const long = await runs.done(
+    runs.start({
+      workflowId: 'satellite_pass',
+      params: { satellite: 'SS', hours: 72, minElevationDeg: 0 },
+      scope: spot,
+    }).runId,
+  );
+  assert.equal(long.evidence.length, 24);
+  assert.match(long.summary, /^First 24 passes of 2 satellites, until /);
+});
+
+test('one satellite with a capped list says its first passes and until when, not the whole window', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const row = (rise) => ({
+    satellite: 'NOAA 21 (JPSS-2)',
+    norad: 54234,
+    rise,
+    peak: rise,
+    set: rise,
+    max_elevation_deg: 40,
+    rise_direction: 'N',
+    set_direction: 'S',
+    visible: false,
+    up_now: false,
+    track: [],
+  });
+  const last = '2026-12-10T20:00:00.000Z';
+  const { summary } = def.collect(
+    {
+      data: {
+        searched: 1,
+        capped: true,
+        window: {
+          from: '2026-12-09T09:00:00.000Z',
+          to: '2026-12-12T09:00:00.000Z',
+        },
+        passes: [row('2026-12-09T10:00:00.000Z'), row(last)],
+      },
+    },
+    { params: { hours: 72 }, scope: null },
+  );
+  assert.equal(
+    summary,
+    `NOAA 21 (JPSS-2) · first 2 passes, until ${formatRunTime(last)}`,
+  );
+});
+
+test('a capped pass list runs until its last listed rise, never before the window opens', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const from = '2026-12-09T09:00:00.000Z';
+  const row = (rise) => ({
+    satellite: 'GPS BIII-1 (PRN 04)',
+    norad: 43873,
+    rise,
+    peak: rise,
+    set: '2026-12-09T13:00:00.000Z',
+    max_elevation_deg: 40,
+    rise_direction: 'N',
+    set_direction: 'S',
+    visible: false,
+    up_now: true,
+    track: [],
+  });
+  const summaryOf = (rises) =>
+    def.collect(
+      {
+        data: {
+          searched: 92,
+          capped: true,
+          window: { from, to: '2026-12-10T09:00:00.000Z' },
+          passes: rises.map(row),
+        },
+      },
+      { params: { hours: 24 }, scope: null },
+    ).summary;
+  const later = '2026-12-09T09:40:00.000Z';
+  assert.ok(
+    summaryOf(['2026-12-09T08:55:00.000Z', later]).endsWith(
+      `until ${formatRunTime(later)}`,
+    ),
+  );
+  // Every pass already under way: the list is full when the window opens.
+  const under = summaryOf([
+    '2026-12-09T07:10:00.000Z',
+    '2026-12-09T08:55:00.000Z',
+  ]);
+  assert.ok(under.endsWith(`until ${formatRunTime(from)}`), under);
 });
