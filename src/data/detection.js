@@ -75,6 +75,9 @@ import {
   defaultDensityForProfile,
   detectionBracketAlpha,
   detectionHorizontalSector,
+  flightBracketAlphaScale,
+  flightCalloutCapFor,
+  isSubordinatedFlightLayer,
   labelBudgetFor,
   layerWeightFor,
   normalizeAllocationStrategy,
@@ -87,6 +90,10 @@ import {
   wideMapLabelOutsideFloor,
 } from './detectionPolicy.js';
 import { detectionBracketOpacity } from './detectionPresentation.js';
+import {
+  flightSubordinationStrength,
+  hasActiveStaticLayer,
+} from './staticLayerPresence.js';
 import { SurfaceOcclusion } from './detectionOcclusion.js';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
 import {
@@ -943,6 +950,8 @@ const _sweepColor = [];
 const _sweepSourceId = [];
 const _sweepBoxState = [];
 const _layerWeightsMap = new Map();
+const _layerLimitsMap = new Map();
+let _lastFlightSubordination = -1;
 const _demandByLayer = new Map();
 const _boxQuotas = new Map();
 const _boxQuotaWeighted = [];
@@ -3713,6 +3722,7 @@ function _projectGlyph(obj, vp, width, height) {
 }
 
 function _bracketShapeFor(obj) {
+  if (obj.bracketShape === 'half') return BRACKET_SHAPE_HALF;
   if (obj.tier?.startsWith('transit_') === true) return BRACKET_SHAPE_TRANSIT;
   const type = obj.type;
   if (type === 'CAM' || type === 'ALPR' || type === 'BIKE' || type === 'SITE') {
@@ -4976,6 +4986,23 @@ function _drawOverlay(frame) {
 
   // Regional and closer: record every drawn glyph during the existing projection
   // sweep. Label admission still uses its bounded cohort and spatial checks.
+  const flightSub = flightSubordinationStrength(
+    altitude,
+    hasActiveStaticLayer(),
+  );
+  const flightBracketScale = flightBracketAlphaScale(flightSub);
+  if (flightSub !== _lastFlightSubordination) {
+    _lastFlightSubordination = flightSub;
+    _labelSolveDirty = true;
+  }
+  const flightBracketMult = (layerId, obj, matched) =>
+    flightSub > 0 &&
+    isSubordinatedFlightLayer(layerId) &&
+    !matched &&
+    !obj?.alert
+      ? flightBracketScale
+      : 1;
+
   const recordGlyph = (
     obj,
     state,
@@ -5015,13 +5042,25 @@ function _drawOverlay(frame) {
           hasRenderLabel ? CALLOUT_BRACKET_FLOOR : AIRCRAFT_BRACKET_ALPHA_FLOOR,
           keyholeAlpha,
         );
-    const alpha =
+    const bracketMul =
+      typeof obj.bracketAlpha === 'number' && Number.isFinite(obj.bracketAlpha)
+        ? Math.max(0, Math.min(1, obj.bracketAlpha))
+        : 1;
+    const subMult = flightBracketMult(layerId, obj, matched);
+    const rawAlpha =
       sonar *
       (highlighted && !matched ? 0.35 : 1) *
       glyphRamp *
       surfaceAtten *
-      apertureDim;
-    if (alpha <= 0.01) return false;
+      apertureDim *
+      bracketMul;
+    const alpha = rawAlpha * subMult;
+    if (alpha <= 0.01) {
+      if (subMult < 1 && rawAlpha > 0.01 && hasRenderLabel && state) {
+        state.paintedStamp = _paintFrameStamp;
+      }
+      return false;
+    }
     const paths =
       obj.type === 'SAT' || matched ? ambientOrbitalPaths : ambientPaths;
     const glyphColor = _detectionSpotlightColor(
@@ -5501,7 +5540,7 @@ function _drawOverlay(frame) {
           layerIdx = _boxLayerIds.length;
           _boxLayerIds[layerIdx] = layerId;
           _boxLayerIdxById.set(layerId, layerIdx);
-          layerWeight = layerWeightFor(layerId, altitude);
+          layerWeight = layerWeightFor(layerId, altitude, flightSub);
           _layerWeightsMap.set(layerId, layerWeight);
           worldTable = _getOrCreateLayerWorldTable(layerIdx);
           _getOrCreateLayerRankList(layerIdx);
@@ -6342,10 +6381,17 @@ function _drawOverlay(frame) {
     // plate rectangles and waits for clearance before showing the loser again.
     const spotlightChangedNow = _spotlightChanged;
     _spotlightChanged = false;
+    _layerLimitsMap.clear();
+    if (flightSub > 0) {
+      const flightCap = flightCalloutCapFor(effectiveLabelBudget, flightSub);
+      _layerLimitsMap.set('flights', flightCap);
+      _layerLimitsMap.set('local-adsb', flightCap);
+    }
     _labelArbiter.solve(_solveCandidates, {
       capacity: effectiveLabelBudget,
       strategy: _allocationStrategy,
       layerWeights: _layerWeightsMap,
+      limitsByLayer: flightSub > 0 ? _layerLimitsMap : undefined,
       demandByLayer: _demandByLayer,
       now,
       preserveIncumbents: !cameraTeleported && !spotlightChangedNow,
@@ -6466,13 +6512,19 @@ function _drawOverlay(frame) {
           _sweepSpotlight[idx] === 0
             ? surfaceFactor
             : 1;
-        const alpha =
+        const subMult = flightBracketMult(
+          layerId,
+          obj,
+          _sweepSpotlight[idx] === 1,
+        );
+        const rawAlpha =
           boxAlpha *
           _sweepSonarFactor[idx] *
           rungAlpha *
           tempAlpha *
           spotDim *
           surfaceAtten;
+        const alpha = rawAlpha * subMult;
         const targetBracketMap =
           _sweepStratum[idx] >= STRATUM_ORBITAL
             ? ambientOrbitalPaths
@@ -6519,6 +6571,13 @@ function _drawOverlay(frame) {
             ]++;
           if (alpha >= 1) bracketOpacityCounts.full++;
           else bracketOpacityCounts.partial++;
+        } else if (
+          subMult < 1 &&
+          isT1 &&
+          state &&
+          bracketAlphaBand(rawAlpha, BRACKET_ALPHA_STEPS) > 0
+        ) {
+          state.paintedStamp = _paintFrameStamp;
         }
       }
 
@@ -6538,7 +6597,11 @@ function _drawOverlay(frame) {
         const drawW = _t2HalfW(obj.type, _sweepBaseHalfW[i], bracketShape);
         const drawH = _t2HalfH(obj.type, _sweepBaseHalfH[i], bracketShape);
         const alpha =
-          _sweepAdmissionAlpha[i] * _sweepSonarFactor[i] * 0.6 * tempAlpha;
+          _sweepAdmissionAlpha[i] *
+          _sweepSonarFactor[i] *
+          0.6 *
+          tempAlpha *
+          flightBracketMult(layerId, obj, false);
         const fadeBracketMap =
           _sweepStratum[i] >= STRATUM_ORBITAL
             ? ambientOrbitalPaths
@@ -6925,13 +6988,21 @@ function _drawOverlay(frame) {
           drawW = _t2HalfW(obj.type, drawW, bracketShape);
           drawH = _t2HalfH(obj.type, drawH, bracketShape);
         }
-        const alpha =
+        const bracketMul =
+          typeof obj.bracketAlpha === 'number' &&
+          Number.isFinite(obj.bracketAlpha)
+            ? Math.max(0, Math.min(1, obj.bracketAlpha))
+            : 1;
+        const subMult = flightBracketMult(layerId, obj, isSpotMatchNonSolve);
+        const rawAlpha =
           admissionAlpha *
           sonarFactor *
           rungAlpha *
           tempAlpha *
           spotDimNonSolve *
-          surfaceAtten;
+          surfaceAtten *
+          bracketMul;
+        const alpha = rawAlpha * subMult;
         const nonSolveBracketMap =
           obj.type === 'SAT' || isSpotMatchNonSolve
             ? ambientOrbitalPaths
@@ -6976,11 +7047,18 @@ function _drawOverlay(frame) {
             aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
           if (alpha >= 1) bracketOpacityCounts.full++;
           else bracketOpacityCounts.partial++;
+        } else if (
+          subMult < 1 &&
+          liveForRender &&
+          state &&
+          bracketAlphaBand(rawAlpha, BRACKET_ALPHA_STEPS) > 0
+        ) {
+          state.paintedStamp = _paintFrameStamp;
         }
       }
 
       if (liveForRender) {
-        const layerWeight = layerWeightFor(layerId, altitude);
+        const layerWeight = layerWeightFor(layerId, altitude, flightSub);
         const priority = _semanticPriority(
           obj,
           layerWeight,

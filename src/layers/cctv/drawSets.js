@@ -171,6 +171,19 @@ export function createDrawSets({ state: layerState }) {
     volumeWrites += 1;
   }
 
+  /**
+   * Toggle a live viewshed volume's visibility in place without rebuilding its
+   * mesh or counting a geometry rewrite (drawMeshes keeps the primitive when
+   * its shape key is unchanged).
+   */
+  function setVolumeVisible(item, show) {
+    if (!item?.id) return;
+    const next = !!show;
+    if ((item.show !== false) === next) return;
+    item.show = next;
+    live()?.viewshed?.upsert([item]);
+  }
+
   /** Take a viewshed volume out. */
   function removeVolume(id) {
     if (id) live()?.viewshed?.remove([id]);
@@ -189,6 +202,7 @@ export function createDrawSets({ state: layerState }) {
     writePlane,
     removePlane,
     writeVolume,
+    setVolumeVisible,
     removeVolume,
     volumeWritesForTest,
   };

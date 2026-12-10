@@ -3,7 +3,7 @@ import {
   PANO_FOV_DEFAULT_DEG,
   wrapDegrees,
 } from './panorama.js';
-import { imageSize } from './imageSize.js';
+import { imageSize } from '../../data/imageSize.js';
 import { nextViewKey } from './photoViewers.js';
 import { msg, t } from '../../i18n/index.js';
 

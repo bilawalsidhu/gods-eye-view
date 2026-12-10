@@ -18,6 +18,8 @@ import {
   LAYER_POLICY,
   LONG_DWELL_MS,
   PROBE_TIMEOUT_MS,
+  RETRY_BACKOFF_MS,
+  RETRY_COOLDOWN_MS,
   SETTLE_MS,
   TIME_SETTLE_MS,
 } from './policy.js';
@@ -6288,6 +6290,188 @@ test('setAutoManaged syncs on Smart Layers ownership, manual pin, and retirement
   await ctrl.pin('weather-radar');
   assert.equal(radarAutoStates.at(-1), false);
   ctrl.destroy();
+});
+
+// HAL-1643: one failed radar request retired the layer in silence and kept
+// it away for five minutes, whatever the camera did.
+test('a layer that failed once is tried again by itself 15 s later, then 60 s, then only on a settled view after 5 min', async () => {
+  const { timers, advance } = fakeTimers();
+  const failIds = new Set(['weather-radar']);
+  const fm = fakeManager({ enabled: ['flights'], failIds });
+  const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights'],
+  });
+  const attempts = () =>
+    fm.calls.filter((c) => c.id === 'weather-radar' && c.enabled).length;
+  await advance(SETTLE_MS);
+  fc.moveTo({ height: 456_700 });
+  await advance(SETTLE_MS);
+  assert.equal(attempts(), 1);
+  assert.equal(ctrl.isAuto('weather-radar'), false);
+
+  // Still inside the first wait: a pan does not try again.
+  fc.moveTo({ lat: BOSTON.lat + 0.2, height: 456_700 });
+  await advance(SETTLE_MS);
+  assert.equal(attempts(), 1);
+
+  // The camera rests; the first wait ends and the view is planned again.
+  await advance(RETRY_BACKOFF_MS[0]);
+  assert.equal(attempts(), 2, 'tried again without a camera move');
+  // The second wait runs from that try, SETTLE_MS before now.
+  await advance(RETRY_BACKOFF_MS[1] - SETTLE_MS - 1);
+  assert.equal(attempts(), 2);
+  await advance(1);
+  assert.equal(attempts(), 3);
+
+  // Three failures in a row: no more tries by itself.
+  await advance(RETRY_COOLDOWN_MS * 2);
+  assert.equal(attempts(), 3);
+  // The source answers again; the next settled view brings the radar.
+  failIds.clear();
+  fc.moveTo({ lat: BOSTON.lat, height: 456_700 });
+  await advance(SETTLE_MS);
+  assert.equal(attempts(), 4);
+  assert.equal(fm.manager.isEnabled('weather-radar'), true);
+  assert.equal(ctrl.isAuto('weather-radar'), true);
+  ctrl.destroy();
+});
+
+test('a layer whose source answers the second request arrives by itself, and its next failure is a first one again', async () => {
+  const { timers, advance } = fakeTimers();
+  const failIds = new Set(['weather-radar']);
+  const fm = fakeManager({ enabled: ['flights'], failIds });
+  const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights'],
+  });
+  const transitions = [];
+  ctrl.subscribe((event) => {
+    if (event.type === 'transition') transitions.push(event.transition);
+  });
+  await advance(SETTLE_MS);
+  fc.moveTo({ height: 456_700 });
+  await advance(SETTLE_MS);
+  assert.equal(fm.manager.isEnabled('weather-radar'), false);
+  failIds.clear();
+  await advance(RETRY_BACKOFF_MS[0]);
+  assert.equal(fm.manager.isEnabled('weather-radar'), true);
+  assert.equal(ctrl.isAuto('weather-radar'), true);
+  assert.ok(
+    transitions.at(-1)?.enabled.includes('weather-radar'),
+    'the late arrival is announced',
+  );
+  ctrl.destroy();
+});
+
+test('a pending retry does not bring a layer back after Clear All, after Smart Layers is switched off, or after destroy', async () => {
+  const start = async () => {
+    const { timers, advance } = fakeTimers();
+    const failIds = new Set(['weather-radar']);
+    const fm = fakeManager({ enabled: ['flights'], failIds });
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights'],
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 456_700 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('weather-radar'), false);
+    // The source answers from here on: only a retry is missing.
+    failIds.clear();
+    const callsBefore = fm.calls.length;
+    const enabledIds = () =>
+      fm.manager
+        .getAll()
+        .filter((row) => row.enabled)
+        .map((row) => row.id);
+    const enablesSince = () =>
+      fm.calls.slice(callsBefore).filter((c) => c.enabled === true);
+    return { advance, fm, ctrl, enabledIds, enablesSince };
+  };
+
+  // Clear All, as LayerLifecycle.clearSelectedLayers reports it.
+  {
+    const { advance, fm, ctrl, enabledIds, enablesSince } = await start();
+    for (const id of enabledIds())
+      await fm.manager.setEnabled(id, false, { origin: 'user' });
+    fm.emitChange({
+      type: 'selection-cleared',
+      origin: 'user',
+      enabledLayerIds: [],
+    });
+    await advance(RETRY_BACKOFF_MS[0] + RETRY_BACKOFF_MS[1] + SETTLE_MS);
+    assert.deepEqual(enabledIds(), [], 'the view stays empty');
+    assert.deepEqual(enablesSince(), []);
+    ctrl.destroy();
+  }
+
+  // Smart Layers switched off: what is on stays, nothing more arrives.
+  {
+    const { advance, ctrl, enabledIds, enablesSince } = await start();
+    const before = enabledIds();
+    ctrl.setEnabled(false);
+    await advance(RETRY_BACKOFF_MS[0] + RETRY_BACKOFF_MS[1] + SETTLE_MS);
+    assert.deepEqual(enabledIds(), before);
+    assert.deepEqual(enablesSince(), []);
+    ctrl.destroy();
+  }
+
+  // Destroyed: its timer is gone with it.
+  {
+    const { advance, ctrl, enabledIds, enablesSince } = await start();
+    const before = enabledIds();
+    ctrl.destroy();
+    await advance(RETRY_BACKOFF_MS[0] + RETRY_BACKOFF_MS[1] + SETTLE_MS);
+    assert.deepEqual(enabledIds(), before);
+    assert.deepEqual(enablesSince(), []);
+  }
+});
+
+// HAL-1643: after a renderer switch the radar module is new and Smart Layers
+// owns the layer from the first moment, with no ownership change to report;
+// the module must still hear it is automatic, or it draws at the manual floor.
+test('a layer adopted from a renderer-switch session is told it is automatic at once', () => {
+  const { timers } = fakeTimers();
+  const fm = fakeManager({ enabled: ['flights', 'weather-radar'] });
+  const radarAutoStates = [];
+  fm.manager.layers.set('weather-radar', {
+    module: {
+      setAutoManaged(value) {
+        radarAutoStates.push(value);
+      },
+    },
+  });
+  const fc = fakeCamera({ ...BOSTON, height: 456_700 });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    host: {
+      session: {
+        autoActiveIds: ['flights', 'weather-radar'],
+        hydratedIds: ['flights', 'weather-radar'],
+        band: 3,
+      },
+    },
+  });
+  assert.deepEqual(radarAutoStates, [true]);
+  assert.equal(ctrl.isAuto('weather-radar'), true);
+  ctrl.destroy();
+  assert.equal(radarAutoStates.at(-1), false);
 });
 
 test('aborting after parallel retirement dissolves restores opacity on all remaining enabled layers', async () => {

@@ -751,6 +751,26 @@ test('a 10 m refusal does not turn the layer on', async () => {
   assert.equal(catalog.searches.length, searches);
 });
 
+test('a day picked by its cloud over the box is reported by that figure', async () => {
+  const measured = {
+    key: 'S2:2026-09-20',
+    product: 'S2',
+    day: '2026-09-20',
+    granules: [{ cloud: 60, timeStart: '2026-09-20T10:00:00Z' }],
+    cloud: { min: 60, max: 60 },
+    siteCloud: { cloudPct: 8, snowPct: 0 },
+    timeRange: { start: '2026-09-20T10:00:00Z', end: '2026-09-20T10:01:00Z' },
+    availability: 'present',
+    coverage: 'full',
+  };
+  const { value } = deps(fakeLayer({ candidates: [measured] }));
+  const result = await findImagery(value, { maxCloudPct: 20 });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.shown.date, '2026-09-20');
+  assert.equal(result.shown.cloudPct, 8);
+  assert.match(result.say, /, 8% cloud here$/);
+});
+
 test('find_imagery answers the same before and after the look-back settles', async () => {
   const { layer, catalog } = realLayer();
   const first = findImagery(realDeps(layer), {

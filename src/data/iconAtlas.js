@@ -3,7 +3,9 @@
  * @description The images icon sets draw, packed into one canvas. A layer asks for a
  * slot by image URL and raster size and gets a number at once; the image loads and is
  * packed later, and until then its slot is empty and rows using it draw nothing (as a
- * Cesium billboard waits for its image).
+ * Cesium billboard waits for its image). A GPU icon row that already draws a packed
+ * image keeps it until the one it was given next is packed (`gpuIcons`), so a marker
+ * changing image never blanks while the new one decodes.
  *
  * The renderer uploads {@link iconAtlas}.canvas whenever `version` changes and reads
  * each slot's texture rectangle from `rects`.
@@ -64,7 +66,11 @@ const PADDING_PX = 2;
 const START_SIZE_PX = 1024;
 const MAX_SIZE_PX = 4096;
 
-function createAtlas() {
+/**
+ * Create an icon atlas instance. Exported for isolated unit tests alongside
+ * the shared {@link iconAtlas} singleton.
+ */
+export function createAtlas() {
   // By URL, then by size: a URL is hashed once as it is, where a key built
   // from it would be a new string to hash on every look-up (an SVG data URL
   // runs to kilobytes, and a fleet's write looks up two a row).
@@ -101,7 +107,7 @@ function createAtlas() {
           `The icon atlas holds at most ${MAX_ICON_SLOTS} images`,
         );
       const slot = entries.length;
-      const entry = { url, sizePx, image: null, x: 0, y: 0 };
+      const entry = { slot, url, sizePx, image: null, x: 0, y: 0 };
       entries.push(entry);
       if (!bySize) slotsOfUrl.set(url, (bySize = new Map()));
       bySize.set(sizePx, slot);
@@ -123,6 +129,38 @@ function createAtlas() {
     /** Whether a slot's image failed to load, or had no room to pack. */
     failed(slot) {
       return entries[slot]?.failed === true;
+    },
+
+    /**
+     * Release the CPU backing canvas when no GPU icon primitive is active,
+     * keeping all slot assignments, rects and cached images intact so static
+     * glyphs never thrash and can be repacked immediately via `ensureCanvas()`.
+     */
+    releaseCanvas() {
+      const prev = atlas.canvas;
+      if (!prev) return;
+      prev.width = 0;
+      prev.height = 0;
+      atlas.canvas = null;
+      atlas.width = 0;
+      atlas.height = 0;
+    },
+
+    /**
+     * Return the backing canvas, repacking cached loaded images into a fresh
+     * canvas if `releaseCanvas()` previously freed it. Returns `null` when no
+     * images are loaded or no canvas API is available.
+     */
+    ensureCanvas() {
+      if (atlas.canvas) return atlas.canvas;
+      if (
+        typeof document === 'undefined' &&
+        typeof OffscreenCanvas === 'undefined'
+      )
+        return null;
+      if (!entries.some((entry) => entry.image)) return null;
+      pack(false);
+      return atlas.canvas;
     },
 
     /**
@@ -162,8 +200,14 @@ function createAtlas() {
     image.decoding = 'async';
     // A cross-origin image would taint the canvas and every texture upload.
     image.crossOrigin = 'anonymous';
-    image.onload = () => placeLoaded(entry, image);
+    image.onload = () => {
+      image.onload = null;
+      image.onerror = null;
+      placeLoaded(entry, image);
+    };
     image.onerror = () => {
+      image.onload = null;
+      image.onerror = null;
       entry.failed = true;
       console.warn(
         `[iconAtlas] Icon failed to load: ${entry.url.slice(0, 80)}`,
@@ -176,7 +220,7 @@ function createAtlas() {
   // Shelf packing over every loaded image, largest first, growing the canvas
   // until they fit. Rebuilt in full: the set is a few dozen images. Returns false,
   // changing nothing, when they cannot fit at the largest size.
-  function pack() {
+  function pack(notify = true) {
     const loaded = entries.filter((entry) => entry.image);
     loaded.sort((a, b) => b.sizePx - a.sizePx);
     let size = Math.max(atlas.width, START_SIZE_PX);
@@ -185,6 +229,7 @@ function createAtlas() {
       if (size > MAX_SIZE_PX) return false;
     }
     if (!atlas.canvas || atlas.width !== size) {
+      const prev = atlas.canvas;
       atlas.canvas =
         typeof document !== 'undefined'
           ? Object.assign(document.createElement('canvas'), {
@@ -192,6 +237,10 @@ function createAtlas() {
               height: size,
             })
           : new OffscreenCanvas(size, size);
+      if (prev) {
+        prev.width = 0;
+        prev.height = 0;
+      }
       atlas.width = size;
       atlas.height = size;
     }
@@ -200,15 +249,14 @@ function createAtlas() {
     atlas.rects.fill(0);
     for (const entry of loaded) {
       g.drawImage(entry.image, entry.x, entry.y, entry.sizePx, entry.sizePx);
-      const slot = entries.indexOf(entry);
-      const o = slot * 4;
+      const o = entry.slot * 4;
       atlas.rects[o] = entry.x / size;
       atlas.rects[o + 1] = entry.y / size;
       atlas.rects[o + 2] = (entry.x + entry.sizePx) / size;
       atlas.rects[o + 3] = (entry.y + entry.sizePx) / size;
     }
     atlas.version++;
-    for (const listener of listeners) listener();
+    if (notify) for (const listener of listeners) listener();
     return true;
   }
 

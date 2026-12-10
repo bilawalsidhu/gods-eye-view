@@ -1,11 +1,15 @@
 import { createLocalGeoJsonLayer } from './localGeojsonCore.js';
 import { INFRASTRUCTURE_DATA_URLS } from '../sources/infrastructureData.js';
 
+const farColor = (style, color) =>
+  (style.globeDotsLimit > 0 && style.globeDotColor) || color;
+
 /**
  * Create fresh datacenter and dam layers without starting or loading them.
  * Open Core defaults to neutral pin markers and standard tactical cards while
  * exposing clean presentation hooks (`markerStyle`, `badgeGlyph`, `cardStyle`,
- * `stemConfig`) for commercial/hosted products to supply custom styling.
+ * `stemConfig`, `stemStyle: 'solid' | 'gossamer'`, `atlasTiers`) for
+ * commercial/hosted products to supply custom styling.
  *
  * @param {object} services Caller-owned context, overlay and render operations.
  * @param {object} [presentation] Optional per-layer visual overrides (e.g.
@@ -17,12 +21,14 @@ export function createInfrastructureLayers(services, presentation = {}) {
   const damsUrl = INFRASTRUCTURE_DATA_URLS['local-dams'];
   const dcStyle = presentation?.datacenters || {};
   const damStyle = presentation?.dams || {};
+  const dcColor = dcStyle.color ?? '#00d4ff';
+  const damColor = damStyle.color ?? '#22b8ff';
   const datacenters = createLocalGeoJsonLayer(
     {
       id: 'local-datacenters',
       url: datacentersUrl,
       name: 'Datacenters',
-      color: dcStyle.color ?? '#00d4ff',
+      color: dcColor,
       icon: '▣',
       source: 'Local',
       labels: true,
@@ -35,10 +41,12 @@ export function createInfrastructureLayers(services, presentation = {}) {
       cardStyle: dcStyle.cardStyle ?? 'tactical',
       overlayOptions: dcStyle.overlayOptions ?? null,
       stemConfig: dcStyle.stemConfig ?? null,
+      stemStyle: dcStyle.stemStyle ?? 'solid',
+      atlasTiers: dcStyle.atlasTiers ?? null,
       globeDotsLimit: dcStyle.globeDotsLimit ?? 0,
       globeDotColor: dcStyle.globeDotColor ?? null,
-      globeDotSizePx: dcStyle.globeDotSizePx ?? 3.5,
-      globeDotAlpha: dcStyle.globeDotAlpha ?? 0.85,
+      globeDotSizePx: dcStyle.globeDotSizePx ?? 4.5,
+      globeDotAlpha: dcStyle.globeDotAlpha ?? 0.95,
       globeDotMinHeightM: dcStyle.globeDotMinHeightM ?? 1_500_000,
     },
     services,
@@ -49,7 +57,7 @@ export function createInfrastructureLayers(services, presentation = {}) {
       id: 'local-dams',
       url: damsUrl,
       name: 'Dams',
-      color: damStyle.color ?? '#22b8ff',
+      color: damColor,
       icon: '▰',
       source: 'OpenStreetMap / OpenInfraMap',
       labels: true,
@@ -62,14 +70,20 @@ export function createInfrastructureLayers(services, presentation = {}) {
       cardStyle: damStyle.cardStyle ?? 'tactical',
       overlayOptions: damStyle.overlayOptions ?? null,
       stemConfig: damStyle.stemConfig ?? null,
+      stemStyle: damStyle.stemStyle ?? 'solid',
+      atlasTiers: damStyle.atlasTiers ?? null,
       globeDotsLimit: damStyle.globeDotsLimit ?? 0,
       globeDotColor: damStyle.globeDotColor ?? null,
-      globeDotSizePx: damStyle.globeDotSizePx ?? 3.5,
-      globeDotAlpha: damStyle.globeDotAlpha ?? 0.85,
+      globeDotSizePx: damStyle.globeDotSizePx ?? 4.5,
+      globeDotAlpha: damStyle.globeDotAlpha ?? 0.95,
       globeDotMinHeightM: damStyle.globeDotMinHeightM ?? 1_500_000,
     },
     services,
   );
 
+  // Each row's swatch: the colour of the layer's dots where it draws the
+  // whole set as dots from far out, else of its pins.
+  datacenters.getMapSwatch = () => [{ color: farColor(dcStyle, dcColor) }];
+  dams.getMapSwatch = () => [{ color: farColor(damStyle, damColor) }];
   return [datacenters, dams];
 }

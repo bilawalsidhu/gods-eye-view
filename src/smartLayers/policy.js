@@ -23,6 +23,21 @@ export const LONG_DWELL_MS = 2_600;
 export const TIME_SETTLE_MS = 1_500;
 export const PROBE_TIMEOUT_MS = 8_000;
 export const RETRY_COOLDOWN_MS = 300_000;
+/**
+ * Waits before Smart Layers tries a layer again after its first and second
+ * failure in a row; from the third it waits `RETRY_COOLDOWN_MS`. One request
+ * that failed is most often a source that answers the next one.
+ */
+export const RETRY_BACKOFF_MS = Object.freeze([15_000, 60_000]);
+
+/**
+ * The wait after a layer's `failures`th failure in a row (1 for the first).
+ * @param {number} failures
+ * @returns {number}
+ */
+export function retryCooldownMs(failures) {
+  return RETRY_BACKOFF_MS[failures - 1] ?? RETRY_COOLDOWN_MS;
+}
 export const REPLAY_LIVE_EDGE_MS = 60_000;
 export const CCTV_PROBE_RADIUS_KM = 25;
 

@@ -93,6 +93,8 @@ export const PRODUCTS = Object.freeze({
           'assets.red.href',
           'assets.green.href',
           'assets.blue.href',
+          // The scene classification, for cloud over the box (sclCloud.js).
+          'assets.scl.href',
         ]),
         exclude: Object.freeze([
           'links',
@@ -108,7 +110,6 @@ export const PRODUCTS = Object.freeze({
             'rededge1',
             'rededge2',
             'rededge3',
-            'scl',
             'snow',
             'swir16',
             'swir22',
@@ -149,6 +150,8 @@ export const PRODUCTS = Object.freeze({
     format: 'png',
     cmrCollection: 'C2021957295-LPCLOUD',
     overview: false,
+    // The same Sentinel-2 overpass: its 10 m day's cloud over the box holds.
+    sameOverpass: 'S2',
   }),
   L30: Object.freeze({
     label: 'HLS L30', // i18n-ignore: product code
@@ -945,9 +948,38 @@ export function maxCloudPercent(value) {
   return step !== 'any' && MAX_CLOUD_STEPS.includes(step) ? Number(step) : null;
 }
 
+/** Look-back 10 m days this cloudy on every scene are not measured at the site. */
+export const SITE_SKIP_TILE_CLOUD = 99;
+
 /**
- * Whether a day stays listed under a cloud limit: its cloudiest scene, in
- * the whole percent its card shows, is at or under it. The daily overview
+ * The key of the 10 m day whose measurement stands for this day: its own,
+ * or the same overpass's for an HLS S30 day; null for other products.
+ * @param {object} candidate
+ * @returns {string | null}
+ */
+export function siteKeyOf(candidate) {
+  const product = PRODUCTS[candidate?.product];
+  if (product?.cog) return candidate.key;
+  return product?.sameOverpass
+    ? candidateKey(product.sameOverpass, candidate.day)
+    : null;
+}
+
+/**
+ * A day's cloud over the box, measured from its 10 m scenes'
+ * classification (`siteCloud`), or null when it has none.
+ * @param {object} candidate
+ * @returns {number | null}
+ */
+export function siteCloudPct(candidate) {
+  const value = candidate?.siteCloud?.cloudPct;
+  return siteKeyOf(candidate) && finite(value) ? value : null;
+}
+
+/**
+ * Whether a day stays listed under a cloud limit: its cloud over the box
+ * when measured, else its cloudiest scene, in the whole percent its card
+ * shows, is at or under it. The daily overview
  * has no cloud figure and always stays; an optical day with no figure does
  * not, as it cannot be said to be under.
  * @param {object} candidate
@@ -957,6 +989,8 @@ export function maxCloudPercent(value) {
 export function withinMaxCloud(candidate, limit) {
   if (limit === null || limit === undefined) return true;
   if (PRODUCTS[candidate?.product]?.overview) return true;
+  const here = siteCloudPct(candidate);
+  if (here !== null) return Math.round(here) <= limit;
   const max = candidate?.cloud?.max;
   return Number.isFinite(max) && Math.round(max) <= limit;
 }
@@ -972,8 +1006,13 @@ function isOpticalDay(candidate) {
   );
 }
 
-/** Every scene of the day has a known cloud figure at or under `maxCloud`. */
+/**
+ * The day's cloud over the box is at or under `maxCloud` when measured;
+ * else every scene has a known cloud figure at or under it.
+ */
 function isClearSky(candidate, maxCloud) {
+  const here = siteCloudPct(candidate);
+  if (here !== null) return here <= maxCloud;
   return candidate.granules.every((granule) => {
     const cloud = cloudOf(granule);
     return cloud !== null && cloud <= maxCloud;
@@ -1012,21 +1051,69 @@ export function lookbackWindow(now) {
   };
 }
 
+/** A 10 m day not yet measured at the site. */
+const unmeasuredTenMetre = (candidate) =>
+  Boolean(PRODUCTS[candidate?.product]?.cog) &&
+  siteCloudPct(candidate) === null;
+
 /**
  * The newest `keep` clear optical days of a look-back answer, newest first,
- * each copied with `older: true`.
+ * each copied with `older: true`. With `siteRequired`, a 10 m day counts
+ * only once measured clear at the site.
  * @param {object[]} candidates
- * @param {{ maxCloud?: number, keep?: number }} [options]
+ * @param {{ maxCloud?: number, keep?: number, siteRequired?: boolean }} [options]
  * @returns {object[]}
  */
 export function olderClearDays(
   candidates,
-  { maxCloud = MAX_CLOUD_FOR_CLEAR, keep = LOOKBACK_KEEP } = {},
+  {
+    maxCloud = MAX_CLOUD_FOR_CLEAR,
+    keep = LOOKBACK_KEEP,
+    siteRequired = false,
+  } = {},
 ) {
   return mergeCandidates([candidates])
-    .filter((candidate) => isClearDay(candidate, maxCloud))
+    .filter(
+      (candidate) =>
+        !(siteRequired && unmeasuredTenMetre(candidate)) &&
+        isClearDay(candidate, maxCloud),
+    )
     .slice(0, keep)
     .map((candidate) => ({ ...candidate, older: true }));
+}
+
+/**
+ * The look-back's 10 m days to measure at the site, newest first: those
+ * not yet measured whose scenes are under SITE_SKIP_TILE_CLOUD, down to
+ * where `keep` days are clear by the rule of olderClearDays with
+ * `siteRequired`.
+ * @param {object[]} candidates
+ * @param {{ maxCloud?: number, keep?: number }} [options]
+ * @returns {string[]} keys
+ */
+export function olderDaysToMeasure(
+  candidates,
+  { maxCloud = MAX_CLOUD_FOR_CLEAR, keep = LOOKBACK_KEEP } = {},
+) {
+  const keys = [];
+  let clear = 0;
+  for (const candidate of mergeCandidates([candidates])) {
+    if (clear >= keep) break;
+    if (!unmeasuredTenMetre(candidate)) {
+      if (isClearDay(candidate, maxCloud)) clear += 1;
+      continue;
+    }
+    if (
+      isOpticalDay(candidate) &&
+      candidate.coverage !== 'partial' &&
+      candidate.granules.some((granule) => {
+        const cloud = cloudOf(granule);
+        return cloud === null || cloud < SITE_SKIP_TILE_CLOUD;
+      })
+    )
+      keys.push(candidate.key);
+  }
+  return keys;
 }
 
 /**
@@ -1118,7 +1205,12 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
   if (delta !== null) parts.push(words.daysAgo(delta));
   parts.push(words.sensor(product.sensor), words.metres(product.resolutionM));
   if (product.overview) parts.push(words.overview());
-  parts.push(words.cloud(candidate.cloud));
+  parts.push(
+    words.cloud(candidate.cloud, {
+      here: siteCloudPct(candidate),
+      tile: Boolean(product.cog),
+    }),
+  );
   return parts.join(' · ');
 }
 

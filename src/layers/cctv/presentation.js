@@ -268,6 +268,9 @@ export function createPresentation({
       accuracyM: Number.isFinite(camera.accuracyM) ? camera.accuracyM : null,
       positionSource: camera.positionSource || '',
       isVideo,
+      // A recorded stream attached but waiting for video: its plane shows
+      // stills, and a docked view of it does too rather than a second stream.
+      videoWaiting: Boolean(record.projection?.waiting),
       liveSnapshotUrl:
         isVideo && camera.hasSnapshot
           ? parts.frames.frameUrlFor(camera, refreshMs, { snapshotOnly: true })
@@ -362,6 +365,8 @@ export function createPresentation({
         hoverId: layerState._hoverCardId,
       },
       activeCameraId: activeId,
+      // The cameras show the past (`showPast`).
+      showingPast: layerState._showingPast,
       // Layer-owned opening, restored and timed steps leave Context on its
       // current card. A manual or voice step is a pick even with Auto-hop on.
       openingCamera: Boolean(
@@ -393,6 +398,8 @@ export function createPresentation({
   /** Dispatches the current UI state to all registered subscriber callbacks. */
 
   function notifyListeners() {
+    // A video plane follows the URL its source gives now.
+    parts.projection?.syncMediaSources?.();
     // Loading progress and its end show in the layer row too.
     layerState._panel?.invalidate();
     const payload = uiState();

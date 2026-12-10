@@ -210,7 +210,13 @@ export function createAircraftModels({
    */
   function _readIconSpeed(pose) {
     const icons = state._icons;
-    if (!icons || !screenSpeed.begin(pose, _viewport().height)) return 0;
+    if (
+      !icons ||
+      typeof icons.ids !== 'function' ||
+      typeof icons.shown !== 'function' ||
+      !screenSpeed.begin(pose, _viewport().height)
+    )
+      return 0;
     const t = parts.icons._displayMs();
     for (const id of icons.ids()) {
       if (!icons.shown(id)) continue;
@@ -240,8 +246,7 @@ export function createAircraftModels({
       exitingModels.size ||
       trackedExit !== null ||
       (trackedDissolve &&
-        nowMs < trackedDissolve.startedAtMs + trackedDissolve.durationMs) ||
-      _modelRegimeActive(pose)
+        nowMs < trackedDissolve.startedAtMs + trackedDissolve.durationMs)
     )
       return Infinity;
     if (nowMs - paceReadMs >= PACE_READ_MS) {

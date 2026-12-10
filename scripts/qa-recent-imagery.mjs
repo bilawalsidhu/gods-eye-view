@@ -764,6 +764,21 @@ try {
     countText === String(current.candidates.length),
     countText,
   );
+  // START HERE waits for the cloud over the box and may move once measured:
+  // read it after it has held the same day for 3 s.
+  await until(
+    () => {
+      const key = window.__riQa.snap().recommended?.key ?? null;
+      const seen = window.__riQaStartHere;
+      if (!key || seen?.key !== key) {
+        window.__riQaStartHere = { key, since: Date.now() };
+        return false;
+      }
+      return Date.now() - seen.since >= 3000;
+    },
+    null,
+    60000,
+  );
   const recommended = await page.evaluate(
     () => window.__riQa.snap().recommended?.key ?? null,
   );

@@ -2,6 +2,16 @@ import { createCountMarkers } from './countMarkers.js';
 import { addCellCamera, createCameraCell } from '../../data/cctvCellCounts.js';
 import { isHeadingEstimated } from './headingConfidence.js';
 import {
+  MONITOR_OCCLUDE_BL,
+  MONITOR_OCCLUDE_BR,
+  MONITOR_OCCLUDE_TL,
+  MONITOR_OCCLUDE_TR,
+  MONITOR_OCCLUDE_VOLUME,
+  monitorPlaneFrame,
+  monitorPlaneOcclusionMask,
+  monitorPlaneOcclusionMaskXYZ,
+} from './geometry.js';
+import {
   ACTIVE_CAMERA_COLOR,
   CAMERA_ICON,
   CAMERA_ICON_PX,
@@ -39,9 +49,11 @@ import {
   resolveGlowAltitudeBand,
 } from './policy.js';
 import { createIconBook } from '../../render/motion/iconBook.js';
+import { createCctvAtlasStyles } from './atlasStyles.js';
 import { frustumVolumeGeometryData } from '../../data/cctvViewshed.js';
 import {
   canvasOf,
+  drawCapabilitiesOf,
   drawOf,
   findCamera,
   findGlobe,
@@ -207,7 +219,7 @@ const GLOW_HIDE_FIELDS = Object.freeze({ show: false });
  * @param {Object} positions - frustumCartesians shape.
  * @param {number[]} color - Per-camera fill colour (already alpha'd).
  */
-function frustumVolumeItem(id, positions, color) {
+function frustumVolumeItem(id, positions, color, show = true) {
   const { positions: flat, indices } = frustumVolumeGeometryData(positions);
   const origin = positions.mount;
   const frame = eastNorthUp(origin);
@@ -227,7 +239,18 @@ function frustumVolumeItem(id, positions, color) {
     indices,
     color,
     flat: true,
+    show: show !== false,
   };
+}
+
+/** Occlusion bit for one frustum corner ray handle (0 for the cap border). */
+function rayOcclusionBit(entity) {
+  if (entity?.role !== 'edge' || typeof entity.id !== 'string') return 0;
+  if (entity.id.endsWith('-ray-tl')) return MONITOR_OCCLUDE_TL;
+  if (entity.id.endsWith('-ray-tr')) return MONITOR_OCCLUDE_TR;
+  if (entity.id.endsWith('-ray-br')) return MONITOR_OCCLUDE_BR;
+  if (entity.id.endsWith('-ray-bl')) return MONITOR_OCCLUDE_BL;
+  return 0;
 }
 
 export function createRendering({
@@ -237,6 +260,29 @@ export function createRendering({
   source,
   presentation = null,
 }) {
+  /**
+   * Atlas stems and street badges, when the presentation opts in and the
+   * viewer's icons can draw them (set with the icons, `createCameraIcons`).
+   */
+  let atlas = null;
+  /** Whether the icon set draws the GPU icon extras (WebGL 2). */
+  let iconExtras = true;
+  /** Glow styles without the fields WebGL 1 icons refuse, by style. */
+  const webgl1Styles = new WeakMap();
+  /**
+   * A glow style as this viewer's icons can draw it: on WebGL 1 without its
+   * `fadeByDistance`, which the GPU icons there refuse (the whole write would
+   * fail), cached per style so a steady pan reuses it.
+   */
+  function drawableGlowStyle(style) {
+    if (iconExtras || !style?.fadeByDistance) return style;
+    let plain = webgl1Styles.get(style);
+    if (!plain) {
+      plain = Object.freeze({ ...style, fadeByDistance: undefined });
+      webgl1Styles.set(style, plain);
+    }
+    return plain;
+  }
   /**
    * The catalog's camera icons: an icon draw set, and the book the layer reads
    * them back from (`render/motion/iconBook.js`), each item a camera by its id.
@@ -251,6 +297,10 @@ export function createRendering({
   function createCameraIcons(viewer) {
     // A re-init against a new viewer replaces the icons; the old ones go.
     destroyCameraIcons();
+    // Axis-turned icons and distance fades need the GPU icon extras WebGL 2
+    // brings.
+    iconExtras = drawCapabilitiesOf(viewer).has('iconTrueSize');
+    atlas = createCctvAtlasStyles(presentation, cctvVisualFeedKind, iconExtras);
     const set = drawOf(viewer).icons({
       id: `cctv:${++iconSets}:icons`,
       horizonCull: true,
@@ -763,6 +813,9 @@ export function createRendering({
       previous.some((record) => record.viewPass !== pass);
     if (changed) layerState._viewRecords = shown;
     if (coverageChanged) refreshCoverageStyles();
+    else if (layerState._showProjection && activeId) {
+      syncProjectionFrustumOcclusion(layerState._recordById?.get(activeId));
+    }
     if (cardsChanged) parts.cards.pushAmbientCardEntries();
     return changed;
   }
@@ -884,7 +937,7 @@ export function createRendering({
           fadeByDistance: undefined,
         };
       } else if (band === 1) {
-        // Regional 300-3,000 km: core scales 5 -> 8 px by log10(count);
+        // Continental 300-7,000 km: gentle count scale 0.90-1.20 by log10(count);
         // GPU scaleByDistance & fadeByDistance handle oblique falloff with zero JS writes.
         const countFactor = Math.min(
           1,
@@ -895,7 +948,7 @@ export function createRendering({
           image: glowSpriteForKind(majorityKind, false),
           imageLod: undefined,
           color: WHITE_COLOR,
-          scale: Math.round((0.833 + countFactor * 0.5) * 20) / 20,
+          scale: Math.round((0.9 + countFactor * 0.3) * 20) / 20,
           scaleByDistance: GLOW_BAND1_SCALE_BY_DISTANCE,
           fadeByDistance: GLOW_BAND1_FADE_BY_DISTANCE,
         };
@@ -988,6 +1041,7 @@ export function createRendering({
     const previousBand = layerState._glowBand;
     const band = resolveGlowAltitudeBand(pose.height, previousBand);
     layerState._glowBand = band;
+    atlas?.beginPass(pose);
     const filters = layerState._feedFilters;
     const filterMask =
       (filters.video !== false ? 1 : 0) |
@@ -1094,12 +1148,21 @@ export function createRendering({
           }
         }
         record.viewPass = pass;
-        record._glowStyle = bucket.style;
-        record._glowImage = bucket.style.image;
-        record._glowColor = bucket.style.color;
-        record._glowScale = bucket.style.scale;
-        record._glowScaleByDistance = bucket.style.scaleByDistance;
-        record._glowFadeByDistance = bucket.style.fadeByDistance;
+        const style = atlas
+          ? atlas.bucketFields(
+              bucket.style,
+              record,
+              band,
+              bucket.summary.majorityKind,
+              bucket.winnerRank === 99,
+            )
+          : drawableGlowStyle(bucket.style);
+        record._glowStyle = style;
+        record._glowImage = style.image;
+        record._glowColor = style.color;
+        record._glowScale = style.scale;
+        record._glowScaleByDistance = style.scaleByDistance;
+        record._glowFadeByDistance = style.fadeByDistance;
         shown.push(record);
         if (shown.length >= maxMarks) break;
       }
@@ -1174,13 +1237,15 @@ export function createRendering({
         record.viewPass = pass;
         shown.push(record);
         const isActive = record.camera.id === activeId;
-        const streetStyle = isActive
-          ? STREET_ACTIVE_GLOW_STYLE
-          : kind === 'video'
-            ? STREET_VIDEO_GLOW_STYLE
-            : kind === 'still'
-              ? STREET_STILL_GLOW_STYLE
-              : STREET_UNKNOWN_GLOW_STYLE;
+        const streetStyle = atlas
+          ? atlas.streetFields(record, kind, isActive)
+          : isActive
+            ? STREET_ACTIVE_GLOW_STYLE
+            : kind === 'video'
+              ? STREET_VIDEO_GLOW_STYLE
+              : kind === 'still'
+                ? STREET_STILL_GLOW_STYLE
+                : STREET_UNKNOWN_GLOW_STYLE;
         record._glowStyle = streetStyle;
         record._glowImage = streetStyle.image;
         record._glowColor = streetStyle.color;
@@ -1235,6 +1300,21 @@ export function createRendering({
         scaleByDistance: record._glowScaleByDistance,
         fadeByDistance: record._glowFadeByDistance,
       };
+      // Guard: never write a stemmed axis-rotated sprite in orbital/continental
+      // bands (<= 1), preventing stale street-tier sprites from appearing high up.
+      if (band <= 1 && fields.rotationMode === 'axis') {
+        fields = {
+          ...fields,
+          image: glowSpriteForKind(
+            cctvVisualFeedKind(record.camera),
+            band === 0,
+          ),
+          size: [CAMERA_ICON_PX, CAMERA_ICON_PX],
+          anchor: 'center',
+          rotationMode: undefined,
+          alignedAxis: undefined,
+        };
+      }
       if (record.spreadPass === pass) {
         const drawn = layerState._icons?.item(record.camera.id)?.pos;
         if (!drawn || !samePoint(drawn, record.spreadPosition))
@@ -1255,6 +1335,9 @@ export function createRendering({
       previous.some((record) => record.viewPass !== pass);
     if (changed) layerState._viewRecords = shown;
     if (coverageChanged) refreshCoverageStyles();
+    else if (layerState._showProjection && activeId) {
+      syncProjectionFrustumOcclusion(layerState._recordById?.get(activeId));
+    }
     if (cardsChanged) parts.cards.pushAmbientCardEntries();
     return changed;
   }
@@ -1449,6 +1532,9 @@ export function createRendering({
         record.probeClampRangeM = null;
         // A probe still to answer no longer lands.
         record.probeToken = (record.probeToken || 0) + 1;
+        record.frustumOcclusionMask = 0;
+        record.frustumOcclusionEye = null;
+        record.viewshedOccluded = false;
         if (record.camera?.id === activeCameraId) record.activationDone = false;
       }
       for (const entity of record?.coverageEntities || []) entity.show = false;
@@ -1460,6 +1546,21 @@ export function createRendering({
         parts.drawSets.writePlane(plane);
       }
     }
+  }
+
+  function hideViewIcons() {
+    const writes = [];
+    for (const record of layerState._viewRecords) {
+      record.viewGrouped = true;
+      record._glowStyle = null;
+      const fields = record.spreadPosition
+        ? { show: false, pos: copyPoint(record.position) }
+        : GLOW_HIDE_FIELDS;
+      record.spreadOffset = record.spreadPosition = null;
+      const item = patchedCameraIcon(record.camera.id, fields);
+      if (item) writes.push(item);
+    }
+    writeCameraIcons(writes);
   }
 
   function hideCctvVisuals() {
@@ -1475,6 +1576,201 @@ export function createRendering({
   }
 
   /** Applies coverage visibility/style state and lazily builds eligible sets. */
+
+  /**
+   * A shown glow-mode camera's icon fields for the coverage pass: the atlas
+   * fields its glow pass chose (or the active badge), else the active glyph,
+   * else its glow-band style.
+   */
+  function glowIconFields(record, showActiveGlyph) {
+    if (atlas && record._glowStyle)
+      return showActiveGlyph
+        ? atlas.activeIconFields(record)
+        : record._glowStyle;
+    if (showActiveGlyph)
+      return {
+        ...ACTIVE_ICON_STYLE,
+        scale: layerState._glowBand === 3 ? 1.25 : 1.15,
+        scaleByDistance:
+          layerState._glowBand === 3 ? CAMERA_SCALE_BY_DISTANCE : undefined,
+        fadeByDistance: undefined,
+      };
+    if (record._glowImage)
+      return {
+        image: record._glowImage,
+        imageLod: undefined,
+        color: record._glowColor ?? WHITE_COLOR,
+        scale: record._glowScale ?? 1.0,
+        scaleByDistance: record._glowScaleByDistance,
+        fadeByDistance: record._glowFadeByDistance,
+      };
+    return { ...cameraIconStyleFor(record), scale: 1.0 };
+  }
+
+  /** Cache the active monitor plane's ECEF frame for occlusion checks. */
+  function ensureMonitorPlaneFrame(record) {
+    if (!record) return null;
+    if (record.monitorPlaneFrame) return record.monitorPlaneFrame;
+    if (!record.frustumGeometry || !record.frustumPositions) return null;
+    const frame = monitorPlaneFrame(
+      record.camera,
+      record.frustumGeometry,
+      record.frustumPositions,
+    );
+    record.monitorPlaneFrame = frame;
+    return frame;
+  }
+
+  /**
+   * Apply a monitor-plane occlusion mask to a camera record's coverage rays and
+   * viewshed volume, writing only when visibility actually changes. The monitor
+   * cap border (`role === 'cap'`) is never occluded.
+   */
+  function applyRecordFrustumOcclusion(record, mask, planeShowing) {
+    const prevMask = record.frustumOcclusionMask || 0;
+    record.frustumOcclusionMask = mask;
+    let changed = false;
+    const entities = record.coverageEntities || [];
+    if (entities.length) {
+      const coverageOn = layerState._coverageMode !== 'off';
+      const inVisibleSet = Boolean(
+        layerState._coverageVisibleIds?.has(record.camera?.id),
+      );
+      const baseShow = !!(
+        layerState._enabled &&
+        ((coverageOn && inVisibleSet) || planeShowing)
+      );
+      let linesChanged = false;
+      for (const entity of entities) {
+        const bit = planeShowing ? rayOcclusionBit(entity) : 0;
+        const nextShow = baseShow && (bit === 0 || (mask & bit) === 0);
+        if (entity.show !== nextShow) {
+          entity.show = nextShow;
+          linesChanged = true;
+        }
+      }
+      if (linesChanged) {
+        parts.drawSets.writeLines(entities);
+        changed = true;
+      }
+    }
+    const volumeOccluded =
+      planeShowing && (mask & MONITOR_OCCLUDE_VOLUME) !== 0;
+    if (record.viewshedOccluded !== volumeOccluded) {
+      record.viewshedOccluded = volumeOccluded;
+      if (record.viewshedItem) {
+        parts.drawSets.setVolumeVisible?.(record.viewshedItem, !volumeOccluded);
+        changed = true;
+      }
+    }
+    return changed || prevMask !== mask;
+  }
+
+  // Float64Array avoids V8 HeapNumber boxing when writing 3 IEEE-754 doubles
+  // per tick into the scratch buffer and per-record eye cache.
+  const _occlusionEyeScratch = new Float64Array(3);
+
+  function writeCachedOcclusionEye(record, ex, ey, ez, frame) {
+    const cachedEye = record.frustumOcclusionEye;
+    const cachedVec = record._frustumOcclusionEyeVec;
+    if (!cachedVec || !cachedEye) {
+      const vec = new Float64Array(3);
+      vec[0] = ex;
+      vec[1] = ey;
+      vec[2] = ez;
+      record._frustumOcclusionEyeVec = vec;
+      record.frustumOcclusionEye = {
+        get x() {
+          return vec[0];
+        },
+        get y() {
+          return vec[1];
+        },
+        get z() {
+          return vec[2];
+        },
+        frame,
+      };
+    } else {
+      cachedVec[0] = ex;
+      cachedVec[1] = ey;
+      cachedVec[2] = ez;
+      if (cachedEye.frame !== frame) cachedEye.frame = frame;
+    }
+  }
+
+  function clearCachedOcclusionEye(record) {
+    record.frustumOcclusionEye = null;
+    record._frustumOcclusionEyeVec = null;
+  }
+
+  /**
+   * Keep the active camera's 4 frustum corner rays and translucent viewshed
+   * volume occluded whenever they project across the active monitor video quad
+   * from the current viewer eye (front or rear hemisphere). Early-returns on
+   * unchanged eye/frame with zero writes or allocations.
+   * @param {Object|null} record - Active camera record.
+   * @param {{force?: boolean}} [options]
+   * @returns {boolean} True when occlusion state or visibility changed.
+   */
+  function syncProjectionFrustumOcclusion(record, options = null) {
+    if (!record || !layerState._viewer) return false;
+    const force = Boolean(options?.force);
+    const planeShowing = !!(
+      layerState._enabled &&
+      layerState._showProjection &&
+      record.camera?.id === layerState._activeCameraId &&
+      !parts.model.isBrowserOverlayCamera(record.camera)
+    );
+    if (!planeShowing) {
+      clearCachedOcclusionEye(record);
+      if (!record.frustumOcclusionMask && !record.viewshedOccluded)
+        return false;
+      return applyRecordFrustumOcclusion(record, 0, false);
+    }
+    const cameraPort = findCamera(layerState._viewer);
+    let ex;
+    let ey;
+    let ez;
+    if (typeof cameraPort?.positionInto === 'function') {
+      const filled = cameraPort.positionInto(_occlusionEyeScratch);
+      if (!filled) return false;
+      ex = _occlusionEyeScratch[0];
+      ey = _occlusionEyeScratch[1];
+      ez = _occlusionEyeScratch[2];
+    } else {
+      const eye = cameraPort?.pose()?.position;
+      if (!eye) return false;
+      ex = eye.x;
+      ey = eye.y;
+      ez = eye.z;
+    }
+    const frame = ensureMonitorPlaneFrame(record);
+    if (!frame) return false;
+    const cachedEye = record.frustumOcclusionEye;
+    const cachedVec = record._frustumOcclusionEyeVec;
+    if (
+      !force &&
+      cachedEye &&
+      cachedVec &&
+      cachedEye.frame === frame &&
+      cachedVec[0] === ex &&
+      cachedVec[1] === ey &&
+      cachedVec[2] === ez
+    )
+      return false;
+    writeCachedOcclusionEye(record, ex, ey, ez, frame);
+    const previousMask = force ? 0 : record.frustumOcclusionMask || 0;
+    const nextMask = monitorPlaneOcclusionMaskXYZ(
+      ex,
+      ey,
+      ez,
+      frame,
+      previousMask,
+    );
+    if (!force && nextMask === (record.frustumOcclusionMask || 0)) return false;
+    return applyRecordFrustumOcclusion(record, nextMask, true);
+  }
 
   function refreshCoverageStyles() {
     const activeRecord = parts.selection.getActiveRecord();
@@ -1496,6 +1792,7 @@ export function createRendering({
         coverageVisible,
       );
     }
+    const viewerEye = findCamera(layerState._viewer)?.pose()?.position ?? null;
     // Only changed icons are written, in one go after the pass, so across a
     // large catalog only the changed rows upload.
     const glowMode = presentation?.markerMode === 'glow';
@@ -1508,26 +1805,7 @@ export function createRendering({
         const showActiveGlyph =
           isActive && (!glowMode || layerState._glowBand >= 2);
         const iconFields = glowMode
-          ? showActiveGlyph
-            ? {
-                ...ACTIVE_ICON_STYLE,
-                scale: layerState._glowBand === 3 ? 1.25 : 1.15,
-                scaleByDistance:
-                  layerState._glowBand === 3
-                    ? CAMERA_SCALE_BY_DISTANCE
-                    : undefined,
-                fadeByDistance: undefined,
-              }
-            : record._glowImage
-              ? {
-                  image: record._glowImage,
-                  imageLod: undefined,
-                  color: record._glowColor ?? WHITE_COLOR,
-                  scale: record._glowScale ?? 1.0,
-                  scaleByDistance: record._glowScaleByDistance,
-                  fadeByDistance: record._glowFadeByDistance,
-                }
-              : { ...cameraIconStyleFor(record), scale: 1.0 }
+          ? glowIconFields(record, showActiveGlyph)
           : {
               ...cameraIconStyleFor(record),
               scale: isActive ? 1.25 : 1.0,
@@ -1540,6 +1818,8 @@ export function createRendering({
         layerState._enabled &&
         isActive &&
         !parts.model.isBrowserOverlayCamera(record.camera) &&
+        (parts.model.isExplicitActiveCamera(record.camera.id) ||
+          parts.model.isPrefetchAltitudeAllowed()) &&
         (layerState._showProjection ||
           parts.model.isVideoFeedCamera(record.camera))
       ) {
@@ -1555,19 +1835,50 @@ export function createRendering({
         !parts.model.isBrowserOverlayCamera(record.camera)
       );
 
+      let occlusionMask = 0;
+      if (planeShowing && viewerEye) {
+        const frame = ensureMonitorPlaneFrame(record);
+        if (frame) {
+          occlusionMask = monitorPlaneOcclusionMask(
+            viewerEye,
+            frame,
+            record.frustumOcclusionMask || 0,
+          );
+          writeCachedOcclusionEye(
+            record,
+            viewerEye.x,
+            viewerEye.y,
+            viewerEye.z,
+            frame,
+          );
+        }
+      } else {
+        clearCachedOcclusionEye(record);
+      }
+      record.frustumOcclusionMask = occlusionMask;
+      const volumeOccluded =
+        planeShowing && (occlusionMask & MONITOR_OCCLUDE_VOLUME) !== 0;
+      record.viewshedOccluded = volumeOccluded;
+
       const inVisibleSet = coverageVisible.has(record.camera.id);
       // A synthetic bearing (headingConfidence 'low', no human calibration)
       // draws its wireframe dashed so a guessed facing is visibly provisional
       // rather than rendering identically to a surveyed one.
       const bearingEstimated = isHeadingEstimated(record.camera);
+      const baseShow = !!(
+        layerState._enabled &&
+        ((coverageOn && inVisibleSet) || planeShowing)
+      );
       for (const entity of record.coverageEntities || []) {
         // The frustum wireframe is part of the projection representation —
         // force it on for the active camera and let it read through geometry
         // via depthFailMaterial (polylines have no disableDepthTestDistance).
-        entity.show = !!(
-          layerState._enabled &&
-          ((coverageOn && inVisibleSet) || planeShowing)
-        );
+        // Corner rays that project across the active monitor video quad from
+        // the current viewpoint (front or rear) stay hidden so wireframe or
+        // depth-fail lines never cut across the video feed; the cap border
+        // frame always remains shown.
+        const bit = planeShowing ? rayOcclusionBit(entity) : 0;
+        entity.show = baseShow && (bit === 0 || (occlusionMask & bit) === 0);
         if (!entity.role) continue;
         // Viewshed mode swaps the cyan/green scheme for the camera's own hue so
         // adjacent cones read as distinct coverage claims; the
@@ -1618,6 +1929,11 @@ export function createRendering({
       if (wantVolume) {
         if (!record.viewshedVolume || record.viewshedActiveTint !== isActive) {
           rebuildViewshedVolume(record, isActive);
+        } else if (record.viewshedItem) {
+          parts.drawSets.setVolumeVisible?.(
+            record.viewshedItem,
+            !volumeOccluded,
+          );
         }
       } else if (record.viewshedVolume) {
         destroyViewshedVolume(record);
@@ -1706,6 +2022,7 @@ export function createRendering({
       positions = frustumCartesians(geometry);
       record.frustumGeometry = geometry;
       record.frustumPositions = positions;
+      record.monitorPlaneFrame = monitorPlaneFrame(camera, geometry, positions);
       record.position = positions.mount;
       moveCameraIcon(record);
     }
@@ -1885,6 +2202,7 @@ export function createRendering({
     if (record.viewshedVolume)
       parts.drawSets.removeVolume(record.viewshedVolume);
     record.viewshedVolume = null;
+    record.viewshedItem = null;
   }
 
   /**
@@ -1909,15 +2227,16 @@ export function createRendering({
     }
     const colors = record.viewshedColors;
     const id = `cctv-${record.camera.id}-viewshed`;
-    // Replaced where it is: the volume draws in the frame its old one did.
-    parts.drawSets.writeVolume(
-      frustumVolumeItem(
-        id,
-        record.frustumPositions,
-        isActive ? colors.fillActive : colors.fill,
-      ),
+    const item = frustumVolumeItem(
+      id,
+      record.frustumPositions,
+      isActive ? colors.fillActive : colors.fill,
+      !record.viewshedOccluded,
     );
+    // Replaced where it is: the volume draws in the frame its old one did.
+    parts.drawSets.writeVolume(item);
     record.viewshedVolume = id;
+    record.viewshedItem = item;
     record.viewshedActiveTint = !!isActive;
   }
 
@@ -1942,9 +2261,29 @@ export function createRendering({
     refreshCctvFocusStyles,
     applyCctvFocusDeemphasis,
     refreshHorizonCulling,
+    atlasTierChanged: (pose) => atlas?.tierChanged(pose) ?? false,
+    /** Whether the Atlas stems or a selection collapse are still animating. */
+    atlasStemsAnimating: () => atlas?.animating === true,
+    /** Whether a selection collapse/bloom/release is animating. */
+    atlasSelectionAnimating: () => atlas?.selectionAnimating === true,
+    /** Begin selection collapse for `cameraId` when Atlas styling is active. */
+    beginAtlasSelection: (cameraId, onHandoff, options) =>
+      atlas?.selectActive(cameraId, onHandoff, options) ?? null,
+    /** Attach a deferred flight handoff callback to the active selection. */
+    attachAtlasHandoff: (cameraId, onHandoff) =>
+      atlas ? atlas.attachHandoff(cameraId, onHandoff) : false,
+    /** End active selection so the marker regrows its stem. */
+    endAtlasSelection: (cameraId) => atlas?.deselectActive(cameraId),
+    /** Cancel any active selection collapse sequence. */
+    resetAtlasSelection: () => atlas?.resetSelection(),
+    /** Put the Atlas stems back in the ground (the layer was switched on). */
+    resetAtlasStems: () => atlas?.resetStems(),
+    atlasBadgeHalfPx: (active) => atlas?.badgeHalfPx(active) ?? 0,
     hideCctvRecordVisuals,
+    hideViewIcons,
     hideCctvVisuals,
     refreshCoverageStyles,
+    syncProjectionFrustumOcclusion,
     cctvVisualFeedKind,
   };
 }

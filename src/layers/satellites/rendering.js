@@ -2,6 +2,7 @@ import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
 import { toLonLatInto } from '../../geo/ellipsoid.js';
 import { distance } from '../../geo/vector.js';
 import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
+import { worldClock } from '../../time/worldClock.js';
 import { gstime } from 'satellite.js';
 import { reckonEarthFixed, sampleOrbit } from './motion.js';
 import { chevronNear } from './orbitChevrons.js';
@@ -185,6 +186,8 @@ export function createRendering({
   let paceFading = false;
   /** Remaining core satellites to sample after a seek/reveal under round-robin. */
   let coreSeekRemaining = 0;
+  /** Last observed worldClock jump counter, so seeks/scrubs reckon immediately. */
+  let lastClockJumps = -1;
   /** Whether the layer is on and paced: its dots' speed is read. */
   let pacing = false;
 
@@ -1465,11 +1468,21 @@ export function createRendering({
 
     if (layerState._params.showPoints) {
       const worldMs = layerState.now();
+      const clockState = worldClock.getState();
+      const clockJumped =
+        lastClockJumps >= 0 && clockState.jumps !== lastClockJumps;
+      const pausedSeek =
+        !clockState.live &&
+        !clockState.playing &&
+        worldMs !== layerState._lastReckonMs;
       // The dots move at the pace, not on every drawn frame: moving them
       // asks for the next frame, so a frame drawn for any reason would keep
       // the loop drawing; and a drag over the whole globe need not send
       // every dot to the GPU sixty times a second to move it a hair.
-      if (pace.take()) {
+      // Timeline seeks or scrubbing while paused bypass the idle timer wait
+      // so both dots and view sprites update on the very next frame.
+      if (pace.take() || clockJumped || pausedSeek) {
+        lastClockJumps = clockState.jumps;
         const worldStepMs = worldMs - layerState._lastReckonMs;
         if (useCoreRoundRobin) _propagateCoreChunk(worldStepMs);
         parts.catalog._propagateDenseChunk(worldStepMs);

@@ -591,6 +591,24 @@ test('an active video camera is live in the catalog only while its surface plays
   }
 });
 
+test('an active video camera playing the past is a replay in the catalog, not live', async (t) => {
+  const { pinia } = fixture(t);
+  const video = useCctvStore(pinia);
+  video.publish({ activeCameraId: 'cam2', showingPast: true });
+  video.setLive(true);
+  video.setLiveState('playing');
+  await nextTick();
+  const dot = document.querySelector(
+    '[data-list-key="cam2"] .view-context__dot',
+  );
+  assert.equal(dot.getAttribute('aria-label'), 'Replay');
+  assert.ok(dot.classList.contains('view-context__dot--replay'));
+  assert.equal(dot.classList.contains('view-context__dot--nominal'), false);
+  video.setLiveState('stalled');
+  await nextTick();
+  assert.equal(dot.getAttribute('aria-label'), 'Paused');
+});
+
 test('hiding a selected camera unmounts its detail and showing it restores the same pick', async (t) => {
   const { list, store, cctv } = fixture(t);
   await indexReady();

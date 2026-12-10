@@ -267,10 +267,17 @@ onBeforeUnmount(() => {
 });
 
 const detail = (camera) => [camera.city, camera.provider].filter(Boolean).join(' · ');
-// The open camera's dot: live while its video plays, else paused.
+// The open camera's dot: live while its video plays, replay while that video
+// is the past (the host plays recorded footage), else paused.
 const openId = computed(() => cctvView.view?.activeCameraId ?? null);
 const playing = computed(() => cctvView.liveState === 'playing');
-const liveText = computed(() => (playing.value ? t('Live') : t('Paused')));
+const replaying = computed(() => playing.value && Boolean(cctvView.view?.showingPast));
+const liveText = computed(() =>
+  replaying.value ? t('Replay', { context: 'camera feed' }) : playing.value ? t('Live') : t('Paused'),
+);
+const dotClass = computed(() =>
+  replaying.value ? 'view-context__dot--replay' : playing.value ? 'view-context__dot--nominal' : 'view-context__dot--stale',
+);
 
 function openCamera(camera) {
   // Another camera picked while one's card is open steps on from that card.
@@ -312,7 +319,7 @@ function openCamera(camera) {
     <!-- The enlarged frame lives over the map, including while another phone sheet is open. -->
     <template #detail="{ close }"><EntityCard v-if="shown || (contextOpen && cctvView.previewPopups.includes(selected ?? held))" embedded :embedded-close="close" /></template>
     <template #row="{ item: camera }">
-      <i v-if="String(camera.id) === openId" class="view-context__dot" :class="playing ? 'view-context__dot--nominal' : 'view-context__dot--stale'" role="img" :aria-label="liveText" :title="liveText"></i>
+      <i v-if="String(camera.id) === openId" class="view-context__dot" :class="dotClass" role="img" :aria-label="liveText" :title="liveText"></i>
       <span class="camera-list__text">
         <span class="nearby-lists__name" :title="camera.name">{{ camera.name || camera.id }}</span>
         <span v-if="detail(camera)" class="camera-list__detail" :title="detail(camera)">{{ detail(camera) }}</span>

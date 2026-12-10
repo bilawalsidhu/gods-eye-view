@@ -633,7 +633,12 @@ export function composeNearbyRows(
 }
 
 /** Layers whose map shows the card's item selected, with its own label. */
-const MAP_SELECTS = new Set(['bikeshare', 'alpr-cameras', 'drone-airspace']);
+const MAP_SELECTS = new Set([
+  'bikeshare',
+  'alpr-cameras',
+  'drone-airspace',
+  'military-installations',
+]);
 /** How many cards Back can step through. */
 const HISTORY_MAX = 5;
 
