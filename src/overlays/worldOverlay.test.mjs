@@ -3078,13 +3078,21 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   const bracketLane = registerWorldOverlayPaintLane(
     'detection',
     (paintFrame) => {
-      paintOrder.push('z5-detection-brackets');
+      paintOrder.push('z5-detection-sensor');
       lastHasSurfaceMarkers = paintFrame.hasSurfaceMarkers;
     },
     { id: 'test-brackets', active: true, target: 'detection' },
   );
-  const calloutLane = registerWorldOverlayPaintLane(
+  const surfaceBracketLane = registerWorldOverlayPaintLane(
     'detection',
+    (paintFrame) => {
+      paintOrder.push('z6-surface-brackets');
+      paintFrame.ctx.fillText('TRAFFIC_BRACKET', 180, 110);
+    },
+    { id: 'test-surface-brackets', active: true, target: 'shared' },
+  );
+  const calloutLane = registerWorldOverlayPaintLane(
+    'ambient-label',
     (paintFrame) => {
       paintOrder.push('z6-detection-callouts');
       calloutOccupied = paintFrame.occupied;
@@ -3109,20 +3117,25 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   setLiveContactLookup(() => true);
   env.advanceTime(130);
   env.postRender.raise();
+  env.ctx.calls.length = 0;
   env.advanceTime(16);
   env.postRender.raise();
 
+  const trafficBracketIdx = env.ctx.calls.findIndex(
+    (call) => call[0] === 'fillText' && call[1] === 'TRAFFIC_BRACKET',
+  );
   const thumbDrawIdx = env.ctx.calls.findIndex(
     (call) => call[0] === 'drawImage' && call[1] === frame,
   );
   const calloutDrawIdx = env.ctx.calls.findIndex(
     (call) => call[0] === 'fillText' && call[1] === 'UAL123',
   );
+  assert.ok(trafficBracketIdx >= 0, 'surface traffic brackets paint on z6 shared canvas');
   assert.ok(thumbDrawIdx >= 0, 'ambient CCTV thumbnail paints on z6 shared canvas');
   assert.ok(calloutDrawIdx >= 0, 'detection callout paints on z6 shared canvas');
   assert.ok(
-    thumbDrawIdx < calloutDrawIdx,
-    `ambient CCTV thumbnail (${thumbDrawIdx}) paints strictly before z6 detection callout (${calloutDrawIdx})`,
+    trafficBracketIdx < thumbDrawIdx && thumbDrawIdx < calloutDrawIdx,
+    `expected traffic brackets (${trafficBracketIdx}) < ambient CCTV thumbnail (${thumbDrawIdx}) < detection callouts (${calloutDrawIdx})`,
   );
   assert.equal(
     env.surfaceCtx.calls.some((call) => call[0] === 'drawImage'),
@@ -3170,6 +3183,7 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   );
 
   bracketLane.unregister();
+  surfaceBracketLane.unregister();
   calloutLane.unregister();
   setLiveContactLookup(null);
   env.cleanup();

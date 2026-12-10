@@ -372,7 +372,9 @@ let _hostLane = null;
  * additive blending is the whole point. See `paintDetectionCallout`.
  * @type {{surface:HTMLCanvasElement|null,setActive:Function,requestPaint:Function,unregister:Function}|null}
  */
+let _surfaceBracketLane = null;
 let _calloutLane = null;
+const _ambientSurfaceBracketPaths = new Map();
 const _ambientBracketPaths = new Map();
 const _ambientOrbitalPaths = new Map();
 const _protectedBracketPaths = new Map();
@@ -1551,6 +1553,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     );
   }
   _hostLane?.unregister?.();
+  _surfaceBracketLane?.unregister?.();
   _calloutLane?.unregister?.();
   _releaseKeptPaintState();
   _initLayers = Array.isArray(layers) ? layers.slice() : [];
@@ -1564,6 +1567,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     typeof window !== 'undefined' ? window.location?.search : '',
   );
   _hostLayoutRevision = -1;
+  _releaseBandMap(_ambientSurfaceBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
@@ -1576,15 +1580,33 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     target: 'detection',
     shouldPaint: _shouldPaintDetectionLane,
   });
-  // Registered AFTER the sensor lane so it replays the callouts that lane just
-  // solved. Both sit in the 'detection' lane — the host's bottom slot — so
-  // callouts still paint under every ordinary overlay card and under the
-  // tracked readout, exactly where they sat before.
-  _calloutLane = registerWorldOverlayPaintLane('detection', _paintCalloutLane, {
-    id: 'detection-callouts',
-    active: _mode !== MODE_OFF && !_suspended,
-    target: 'shared',
-  });
+  // Surface-stratum ambient brackets (street traffic vehicles, ground markers)
+  // replay in the 'detection' lane BEFORE ambient CCTV thumbnails so dense
+  // traffic brackets stay strictly behind camera preview cards while retaining
+  // normal-blend daytime contrast on the shared canvas.
+  _surfaceBracketLane = registerWorldOverlayPaintLane(
+    'detection',
+    _paintSurfaceBracketLane,
+    {
+      id: 'detection-surface-brackets',
+      active: _mode !== MODE_OFF && !_suspended,
+      target: 'shared',
+    },
+  );
+  // Registered in 'ambient-label' (whose custom painters run strictly AFTER
+  // ambient CCTV thumbnails and strictly BEFORE ambient labels/cards) so live
+  // Flight/Vessel/Satellite brackets, airport cluster badges, and callouts
+  // remain on top of ambient CCTV thumbnails while still sitting below ordinary
+  // overlay labels, cards, hover/active thumbnails, and the tracked readout.
+  _calloutLane = registerWorldOverlayPaintLane(
+    'ambient-label',
+    _paintCalloutLane,
+    {
+      id: 'detection-callouts',
+      active: _mode !== MODE_OFF && !_suspended,
+      target: 'shared',
+    },
+  );
   _hostSurface = _hostLane.surface;
   _cockpitModeListener = (event) => {
     _cockpitActive = event?.detail?.active === true;
@@ -1950,8 +1972,11 @@ export function destroyDetection() {
   if (_hostSurface) _hostSurface.style.display = 'none';
   _hostLane?.unregister?.();
   _hostLane = null;
+  _surfaceBracketLane?.unregister?.();
+  _surfaceBracketLane = null;
   _calloutLane?.unregister?.();
   _calloutLane = null;
+  _releaseBandMap(_ambientSurfaceBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
@@ -2127,9 +2152,11 @@ export function resumeDetection() {
 function _setLanesActive(active) {
   const next = active === true;
   _hostLane?.setActive(next);
+  _surfaceBracketLane?.setActive(next);
   _calloutLane?.setActive(next);
   if (!next) {
     _bracketGroups.clear();
+    _releaseBandMap(_ambientSurfaceBracketPaths);
     _releaseBandMap(_ambientBracketPaths);
     _releaseBandMap(_ambientOrbitalPaths);
     _releaseBandMap(_protectedBracketPaths);
@@ -3052,17 +3079,26 @@ function appendBandedBracket(
   return true;
 }
 
-function _appendGroupedBracket(color, alpha, x, y, hw, hh, shape, orbital) {
-  appendBandedBracket(
-    orbital ? _ambientOrbitalPaths : _ambientBracketPaths,
-    color,
-    alpha,
-    x,
-    y,
-    hw,
-    hh,
-    shape,
-  );
+function _ambientBracketMapForType(type, orbitalOrMatched) {
+  if (orbitalOrMatched || type === 'SAT') return _ambientOrbitalPaths;
+  if (type === 'AIR' || type === 'SEA') return _ambientBracketPaths;
+  return _ambientSurfaceBracketPaths;
+}
+
+function _ambientBracketMapForStratum(stratum) {
+  if (stratum >= STRATUM_ORBITAL) return _ambientOrbitalPaths;
+  if (stratum >= STRATUM_MARITIME) return _ambientBracketPaths;
+  return _ambientSurfaceBracketPaths;
+}
+
+function _appendGroupedBracket(color, alpha, x, y, hw, hh, shape, bucket) {
+  const map =
+    bucket === 2 || bucket === true
+      ? _ambientOrbitalPaths
+      : bucket === 0
+        ? _ambientSurfaceBracketPaths
+        : _ambientBracketPaths;
+  appendBandedBracket(map, color, alpha, x, y, hw, hh, shape);
 }
 
 /**
@@ -3114,6 +3150,24 @@ function eraseHudRegions(ctx, frame) {
   ctx.fillStyle = '#000';
   forEachHudRegion(frame, (x, y, w, h) => ctx.fillRect(x, y, w, h));
   ctx.globalCompositeOperation = 'source-over';
+}
+
+/**
+ * Replay surface-stratum ambient brackets (street traffic vehicles, ground
+ * markers) onto the shared normal-blend canvas in the 'detection' lane so they
+ * sit strictly beneath ambient CCTV thumbnail cards.
+ *
+ * @param {Object} frame Host paint frame.
+ */
+function _paintSurfaceBracketLane(frame) {
+  if (_mode === MODE_OFF || _suspended) return;
+  if (_ambientSurfaceBracketPaths.size === 0) return;
+  const ctx = frame.ctx;
+  if (!ctx) return;
+  _sensor = frame.sensor || NO_SENSOR;
+  _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
+  ctx.globalAlpha = 1;
+  eraseHudRegions(ctx, frame);
 }
 
 /**
@@ -4673,6 +4727,7 @@ function _materializeCandidate(
  * text at every altitude, and ambient brackets above Regional.
  */
 function _drawOverlay(frame) {
+  _releaseBandMap(_ambientSurfaceBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
@@ -5075,8 +5130,7 @@ function _drawOverlay(frame) {
       }
       return false;
     }
-    const paths =
-      obj.type === 'SAT' || matched ? ambientOrbitalPaths : ambientPaths;
+    const paths = _ambientBracketMapForType(obj.type, matched);
     const glyphColor = _detectionSpotlightColor(
       matched,
       obj,
@@ -5107,7 +5161,11 @@ function _drawOverlay(frame) {
         hw,
         hh,
         shape,
-        paths === ambientOrbitalPaths,
+        paths === ambientOrbitalPaths
+          ? 2
+          : paths === _ambientSurfaceBracketPaths
+            ? 0
+            : 1,
       );
     } else if (
       !appendBandedBracket(
@@ -6556,10 +6614,9 @@ function _drawOverlay(frame) {
           surfaceAtten *
           bracketMul;
         const alpha = rawAlpha * subMult;
-        const targetBracketMap =
-          _sweepStratum[idx] >= STRATUM_ORBITAL
-            ? ambientOrbitalPaths
-            : ambientPaths;
+        const targetBracketMap = _ambientBracketMapForStratum(
+          _sweepStratum[idx],
+        );
         if (
           appendBandedBracket(
             targetBracketMap,
@@ -6635,10 +6692,7 @@ function _drawOverlay(frame) {
           0.6 *
           tempAlpha *
           flightBracketMult(layerId, obj, false);
-        const fadeBracketMap =
-          _sweepStratum[i] >= STRATUM_ORBITAL
-            ? ambientOrbitalPaths
-            : ambientPaths;
+        const fadeBracketMap = _ambientBracketMapForStratum(_sweepStratum[i]);
         if (
           appendBandedBracket(
             fadeBracketMap,
@@ -7036,10 +7090,10 @@ function _drawOverlay(frame) {
           surfaceAtten *
           bracketMul;
         const alpha = rawAlpha * subMult;
-        const nonSolveBracketMap =
-          obj.type === 'SAT' || isSpotMatchNonSolve
-            ? ambientOrbitalPaths
-            : ambientPaths;
+        const nonSolveBracketMap = _ambientBracketMapForType(
+          obj.type,
+          isSpotMatchNonSolve,
+        );
         if (
           appendBandedBracket(
             nonSolveBracketMap,
@@ -7213,8 +7267,7 @@ function _drawOverlay(frame) {
     }
     const alpha =
       state.lastAdmissionAlpha * state.lastSonarFactor * 0.6 * tempAlpha;
-    const lostBracketMap =
-      state.lastType === 'SAT' ? ambientOrbitalPaths : ambientPaths;
+    const lostBracketMap = _ambientBracketMapForType(state.lastType, false);
     if (
       appendBandedBracket(
         lostBracketMap,

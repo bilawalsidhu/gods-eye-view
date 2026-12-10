@@ -25,6 +25,7 @@ import {
 import { worldCellKey, worldLevelForResolution, worldCellWidthMeters } from './worldHierarchy.js';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { applyVesselOverlayPolicy } from './vesselLabels.js';
+import { createCctvThumbnailOverlayEntry } from './cctvCards.js';
 import {
   getKeyholeFadeTuning,
   getKeyholeGeometry,
@@ -3601,6 +3602,98 @@ test('under the NVG lens a contact is bracketed where the tube draws it', () => 
     // The lens pulls the scene's off-centre point toward the centre.
     assert.ok(warped.x + warped.w / 2 < straight.x + straight.w / 2);
     forget();
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('street traffic brackets paint strictly behind ambient CCTV thumbnails while live aircraft brackets and callouts stay on top', () => {
+  const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
+  const frame = { id: 'cam-frame-i80', width: 160, height: 90 };
+  try {
+    // Low altitude (1,500 m) matches street-level San Francisco I-80/I-280.
+    env.viewer.camera.positionCartographic.height = 1500;
+    const trafficObjects = [
+      {
+        position: new Cesium.Cartesian3(0.0, 0.0, 6_356_752),
+        sourceId: 'veh-i80',
+        id: '',
+        metric: '',
+        type: 'VEH',
+        color: '#ef4444',
+      },
+    ];
+    const flightObjects = [
+      {
+        position: new Cesium.Cartesian3(0.25, 0.2, 6_356_752),
+        sourceId: 'flight-sfo',
+        id: 'UAL123',
+        metric: 'FL120',
+        type: 'AIR',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'traffic', getDetectableObjects: () => trafficObjects },
+        { id: 'flights', getDetectableObjects: () => flightObjects },
+      ],
+      () => {},
+    );
+    const camEntry = createCctvThumbnailOverlayEntry({
+      id: 'cam-i80',
+      position: new Cesium.Cartesian3(0.02, 0.02, 6_356_752),
+      title: 'TV304 -- I-80',
+      frameSlot: { frame, stamp: 1 },
+    });
+    camEntry.horizonCull = false;
+    camEntry.maxDistance = Number.POSITIVE_INFINITY;
+    setOverlayEntries('cctv', [camEntry], {
+      cohortLimit: 8,
+      collisionCapacity: 8,
+      moving: true,
+      solveIntervalMs: 125,
+    });
+
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    // Settle detection + overlay fade-in, then record one clean single frame.
+    for (let i = 0; i < 4; i++) settleFrame(env);
+    env.ctx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+
+    const calls = env.ctx.calls;
+    const strokeIndices = [];
+    let thumbIdx = -1;
+    let flightCalloutIdx = -1;
+    for (let i = 0; i < calls.length; i++) {
+      const c = calls[i];
+      if (c[0] === 'stroke' && c[1] instanceof MockPath2D) strokeIndices.push(i);
+      if (c[0] === 'drawImage' && c[1] === frame && thumbIdx < 0) thumbIdx = i;
+      if (c[0] === 'fillText' && c[1] === 'UAL123' && flightCalloutIdx < 0)
+        flightCalloutIdx = i;
+    }
+    assert.ok(thumbIdx >= 0, 'ambient CCTV thumbnail drew on z6 shared canvas');
+    assert.ok(
+      flightCalloutIdx >= 0,
+      'live aircraft detection callout drew on z6 shared canvas',
+    );
+    assert.ok(
+      strokeIndices.some((idx) => idx < thumbIdx),
+      `street traffic VEH bracket must stroke BEFORE ambient CCTV thumbnail (strokes=${JSON.stringify(strokeIndices)}, thumb=${thumbIdx})`,
+    );
+    assert.ok(
+      strokeIndices.some((idx) => idx > thumbIdx),
+      `live aircraft AIR bracket must stroke AFTER ambient CCTV thumbnail (strokes=${JSON.stringify(strokeIndices)}, thumb=${thumbIdx})`,
+    );
+    assert.ok(
+      thumbIdx < flightCalloutIdx,
+      `ambient CCTV thumbnail (${thumbIdx}) must paint BEFORE live aircraft callout (${flightCalloutIdx})`,
+    );
   } finally {
     destroyDetection();
     destroyWorldOverlay();

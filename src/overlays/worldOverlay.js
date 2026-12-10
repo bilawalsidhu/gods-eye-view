@@ -113,11 +113,12 @@ const DETECTION_LANE = PAINT_LANE_INDEX.get('detection');
 
 /**
  * Whether a `surface-marker` entry paints on the lazy z4 surface canvas
- * (strictly below z5 detection brackets). Ambient CCTV thumbnails stay in the
- * `surface-marker` lane so they remain below z6 `detection-callouts`, preserve
- * 0.35x live-contact dimming, and never occupy callout collision rects, but
- * paint on the z6 shared canvas before `detection-callouts` so z5 traffic
- * detection brackets never draw over the camera feed photo.
+ * (strictly below z5 detection). Ambient CCTV thumbnails stay logically in the
+ * `surface-marker` lane so they preserve 0.35x live-contact dimming and never
+ * occupy callout collision rects, while `paintFrame` paints them on the z6
+ * shared canvas strictly after `detection` custom lanes (including street-
+ * traffic `detection-surface-brackets`) and strictly before `ambient-label`
+ * custom lanes (`detection-callouts` for live Flights/Vessels/Satellites).
  */
 function usesSurfaceMarkerCanvas(entry, lane) {
   return lane === SURFACE_MARKER_LANE && entry?.variant !== 'thumbnail';
@@ -496,6 +497,7 @@ const _paintedSourceKeys = [];
 // Live lengths of the pooled frame buffers. Pool arrays are never truncated
 // per frame, so their backing stores survive instead of being re-grown.
 let _paintCount = 0;
+const _deferredSurfaceThumbnails = [];
 let _paintRectCount = 0;
 let _hitRectCount = 0;
 
@@ -3192,6 +3194,7 @@ function scheduleOverlayCooldownRetry(targetMs, now) {
 
 function solveDomains(timestamp, keyhole) {
   _paintCount = 0;
+  _deferredSurfaceThumbnails.length = 0;
   _nextDomainCooldownAt = Number.POSITIVE_INFINITY;
   let solveMs = 0;
   let selectedCount = 0;
@@ -4124,13 +4127,35 @@ function paintFrame(keyhole, timestamp) {
   _ctx.save();
   // Nothing paints past an NVG / FLIR tube's rim.
   clipToSensorAperture(_ctx);
+  _deferredSurfaceThumbnails.length = 0;
   let itemIndex = 0;
   for (let lane = 0; lane < WORLD_OVERLAY_PAINT_LANES.length; lane++) {
     // Source-owned painters run first inside their lane. Detection therefore
-    // retains its former z5 position below every ordinary host entry at z6.
+    // retains its z5 sensor pass and z6 surface-bracket pass below ambient
+    // CCTV thumbnails, while detection-callouts run in ambient-label strictly
+    // above ambient CCTV thumbnails and below ambient labels/cards.
     paintCustomLane(lane);
+    if (lane === DETECTION_LANE && _deferredSurfaceThumbnails.length > 0) {
+      for (let d = 0; d < _deferredSurfaceThumbnails.length; d++) {
+        paintEntryItem(
+          _deferredSurfaceThumbnails[d],
+          keyhole,
+          sonar,
+          timestamp,
+        );
+      }
+      _deferredSurfaceThumbnails.length = 0;
+    }
     while (itemIndex < _paintCount && _paintQueue[itemIndex].lane === lane) {
-      paintEntryItem(_paintQueue[itemIndex], keyhole, sonar, timestamp);
+      const item = _paintQueue[itemIndex];
+      if (
+        lane === SURFACE_MARKER_LANE &&
+        !usesSurfaceMarkerCanvas(item.record.entry, lane)
+      ) {
+        _deferredSurfaceThumbnails.push(item);
+      } else {
+        paintEntryItem(item, keyhole, sonar, timestamp);
+      }
       itemIndex++;
     }
   }
@@ -4462,6 +4487,7 @@ export function destroyWorldOverlay() {
   _paintRectByKey.clear();
   _queuedItemBySource.clear();
   _paintCount = 0;
+  _deferredSurfaceThumbnails.length = 0;
   _paintRectCount = 0;
   _hitRectCount = 0;
   setClickCardHitTest(null);
