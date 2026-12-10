@@ -199,3 +199,318 @@ test('a view sheet that stops arriving fails after a minute without data', async
     else globalThis.createImageBitmap = saved;
   }
 });
+
+/** Build a fake WebGL2 Cesium context so real Cesium.Texture runs and records GL allocations/deletes. */
+function fakeSheetGpuContext(t) {
+  const prevMaxTex = Cesium.ContextLimits._maximumTextureSize;
+  Cesium.ContextLimits._maximumTextureSize = 8192;
+  t.after(() => {
+    Cesium.ContextLimits._maximumTextureSize = prevMaxTex;
+  });
+  const createdTextures = [];
+  const deletedTextures = new Set();
+  const gl = {
+    MAX_TEXTURE_SIZE: 0x0d33,
+    TEXTURE_2D: 0x0de1,
+    TEXTURE_MAX_LEVEL: 0x813d,
+    TEXTURE_MAX_LOD: 0x813b,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    ACTIVE_TEXTURE: 0x84e0,
+    TEXTURE0: 0x84c0,
+    UNPACK_ALIGNMENT: 0x0cf5,
+    UNPACK_FLIP_Y_WEBGL: 0x9240,
+    UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
+    UNPACK_COLORSPACE_CONVERSION_WEBGL: 0x9243,
+    NONE: 0,
+    RGBA: 0x1908,
+    LUMINANCE_ALPHA: 0x190a,
+    UNSIGNED_BYTE: 0x1401,
+    getParameter: (param) => (param === 0x0d33 ? 4096 : 0),
+    activeTexture() {},
+    createTexture() {
+      const handle = { id: createdTextures.length + 1 };
+      createdTextures.push(handle);
+      return handle;
+    },
+    deleteTexture(handle) {
+      deletedTextures.add(handle);
+    },
+    bindTexture() {},
+    pixelStorei() {},
+    texImage2D() {},
+    texSubImage2D() {},
+    texParameteri() {},
+    texParameterf() {},
+    hint() {},
+    generateMipmap() {},
+    isContextLost: () => false,
+  };
+  const context = {
+    _gl: gl,
+    defaultTexture: { id: 'default' },
+    webgl2: true,
+    _webgl2: true,
+    floatingPointTexture: true,
+    textureFloatLinear: false,
+    isDestroyed: () => false,
+  };
+  return {
+    context,
+    createdTextures,
+    deletedTextures,
+    isDeleted: (handle) => deletedTextures.has(handle),
+  };
+}
+
+test('draw.views registers metadata only and triggers zero fetch, decode or GPU upload until an active row references it', async (t) => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+    assert.fail('unused view sheet must not fetch'),
+  );
+  const savedBitmap = globalThis.createImageBitmap;
+  const decodeMock = t.mock.fn(async () =>
+    assert.fail('unused view sheet must not decode'),
+  );
+  globalThis.createImageBitmap = decodeMock;
+  const { context, createdTextures } = fakeSheetGpuContext(t);
+  try {
+    const scene = fakeDrawScene();
+    const part = createCesiumDraw({ scene, report: (e) => assert.fail(e) });
+    const rendersBefore = scene.renders;
+    part.port.views(AIRCRAFT_VIEWS.id, {
+      ...AIRCRAFT_VIEWS.sheet,
+      image: '/sprites/unused-demand.webp',
+    });
+    assert.equal(scene.renders, rendersBefore, 'first registration needs no render');
+
+    // Empty GPU icon set (columns of no rows) triggers zero sheet work.
+    const emptySet = part.port.icons({ id: 'gpu:empty-demand' });
+    emptySet.setColumns({ ids: [] });
+    const emptyHost = part.sets.get('gpu:empty-demand').host;
+    emptyHost.update({
+      context,
+      passes: { render: true, pick: false, depth: false, offscreen: false },
+      commandList: [],
+    });
+
+    // Hidden set with a view row also triggers zero fetch/decode/upload.
+    const hiddenSet = part.port.icons({ id: 'gpu:hidden-demand', show: false });
+    hiddenSet.set([viewIcon('h1')]);
+    const hiddenHost = part.sets.get('gpu:hidden-demand').host;
+    hiddenHost.update({
+      context,
+      passes: { render: true, pick: false, depth: false, offscreen: false },
+      commandList: [],
+    });
+
+    await tick();
+    assert.equal(fetchMock.mock.callCount(), 0);
+    assert.equal(decodeMock.mock.callCount(), 0);
+    assert.equal(createdTextures.length, 0);
+
+    emptySet.dispose();
+    hiddenSet.dispose();
+  } finally {
+    if (savedBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = savedBitmap;
+  }
+});
+
+test('releasing all references to a view sheet destroys its GPU texture immediately and re-enabling reloads cleanly', async (t) => {
+  const width = AIRCRAFT_VIEWS.sheet.columns * AIRCRAFT_VIEWS.sheet.cellPx;
+  const height = AIRCRAFT_VIEWS.sheet.rows * AIRCRAFT_VIEWS.sheet.cellPx;
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(url);
+    return new Response(new Uint8Array([1, 2, 3]));
+  });
+  const savedBitmap = globalThis.createImageBitmap;
+  const closed = [];
+  globalThis.createImageBitmap = async () => {
+    const bmp = {
+      width,
+      height,
+      close() {
+        closed.push(bmp);
+      },
+    };
+    return bmp;
+  };
+  const { context, createdTextures, isDeleted } = fakeSheetGpuContext(t);
+  try {
+    const scene = fakeDrawScene();
+    const part = createCesiumDraw({ scene, report: (e) => assert.fail(e) });
+    part.port.views(AIRCRAFT_VIEWS.id, {
+      ...AIRCRAFT_VIEWS.sheet,
+      image: '/sprites/refcount-lifecycle.webp',
+    });
+
+    const setA = part.port.icons({ id: 'gpu:rc-a' });
+    const setB = part.port.icons({ id: 'gpu:rc-b' });
+    setA.set([viewIcon('a')]);
+    setB.set([viewIcon('b')]);
+    const hostA = part.sets.get('gpu:rc-a').host;
+    const hostB = part.sets.get('gpu:rc-b').host;
+
+    hostA._syncViews(context);
+    hostB._syncViews(context);
+    await settle();
+    assert.equal(urls.length, 1, 'shared sheet fetched once');
+    assert.equal(createdTextures.length, 1, 'shared GPU texture allocated once');
+    assert.equal(isDeleted(createdTextures[0]), false);
+    assert.equal(hostA.viewsState(), 'ready');
+    assert.equal(hostB.viewsState(), 'ready');
+
+    // Same-tick host.show = false -> offscreen height query -> host.show = true (query.js)
+    // must NOT release or refetch the active view sheet.
+    const offscreenPass = {
+      commandList: [],
+      passes: { render: true, pick: false, depth: false, offscreen: true },
+    };
+    const renderPass = {
+      commandList: [],
+      passes: { render: true, pick: false, depth: false, offscreen: false },
+    };
+    hostA.show = false;
+    hostB.show = false;
+    hostA.update(offscreenPass);
+    hostB.update(offscreenPass);
+    assert.equal(
+      isDeleted(createdTextures[0]),
+      false,
+      'same-tick height query hide keeps view sheet alive',
+    );
+    hostA.show = true;
+    hostB.show = true;
+    assert.equal(urls.length, 1, 'no refetch after temporary height query hide');
+
+    // Disabling setA on a real render pass drops refcount 2 -> 1: shared texture stays alive for setB.
+    setA.show = false;
+    hostA.update(renderPass);
+    assert.equal(isDeleted(createdTextures[0]), false, 'kept alive for setB');
+    assert.equal(hostB.viewsState(), 'ready');
+
+    // Clearing setB drops refcount 1 -> 0: GPU texture destroyed immediately.
+    setB.clear();
+    assert.equal(
+      isDeleted(createdTextures[0]),
+      true,
+      'GPU texture destroyed at refcount 0',
+    );
+    assert.equal(part.sets.get('gpu:rc-b').sheets, null);
+
+    // Re-enabling setA demand-loads a fresh GPU texture cleanly.
+    setA.show = true;
+    hostA._syncViews(context);
+    await settle();
+    assert.equal(urls.length, 2, 'sheet fetched again on re-enable');
+    assert.equal(createdTextures.length, 2, 'new GPU texture allocated');
+    assert.equal(isDeleted(createdTextures[1]), false);
+    assert.equal(hostA.viewsState(), 'ready');
+
+    // Switching the only view row to a flat icon also releases the sheet immediately.
+    setA.upsert([
+      {
+        id: 'a',
+        pos: { x: AT.x, y: AT.y, z: AT.z },
+        size: [32, 32],
+        image: 'flat-only.png',
+        rotationMode: 'course',
+        course: 30,
+      },
+    ]);
+    assert.equal(isDeleted(createdTextures[1]), true, 'sheet released when no view rows remain');
+    assert.equal(closed.length, 2, 'every decoded ImageBitmap closed');
+
+    setA.dispose();
+    setB.dispose();
+  } finally {
+    if (savedBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = savedBitmap;
+  }
+});
+
+test('releasing the last reference mid-fetch or mid-decode aborts cleanly with zero GPU texture and zero warning', async (t) => {
+  const width = AIRCRAFT_VIEWS.sheet.columns * AIRCRAFT_VIEWS.sheet.cellPx;
+  const height = AIRCRAFT_VIEWS.sheet.rows * AIRCRAFT_VIEWS.sheet.cellPx;
+  const warn = t.mock.method(console, 'warn', () => {});
+  let aborted = false;
+  let resolveDecode;
+  let fetchPhase = 'fetch';
+  t.mock.method(globalThis, 'fetch', async (_url, { signal }) => {
+    if (fetchPhase === 'fetch') {
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => {
+          aborted = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    }
+    return new Response(new Uint8Array([4, 5, 6]));
+  });
+  const savedBitmap = globalThis.createImageBitmap;
+  let bitmapClosed = false;
+  globalThis.createImageBitmap = () =>
+    new Promise((resolve) => {
+      resolveDecode = () =>
+        resolve({
+          width,
+          height,
+          close() {
+            bitmapClosed = true;
+          },
+        });
+    });
+  const { context, createdTextures } = fakeSheetGpuContext(t);
+  try {
+    const scene = fakeDrawScene();
+    const part = createCesiumDraw({ scene, report: (e) => assert.fail(e) });
+    part.port.views(AIRCRAFT_VIEWS.id, {
+      ...AIRCRAFT_VIEWS.sheet,
+      image: '/sprites/abort-in-flight.webp',
+    });
+
+    // 1. Release while fetch is in flight -> AbortSignal fires, no warning, no texture.
+    const set = part.port.icons({ id: 'gpu:abort-sheet' });
+    set.set([viewIcon('a')]);
+    const host = part.sets.get('gpu:abort-sheet').host;
+    host._syncViews(context);
+    set.clear();
+    await settle();
+    assert.equal(aborted, true, 'in-flight fetch aborted');
+    assert.equal(createdTextures.length, 0, 'no GPU texture created');
+    assert.equal(warn.mock.callCount(), 0, 'abort on release logs no warning');
+
+    // 2. Release while createImageBitmap is in flight -> bitmap closed, no texture, no warning.
+    fetchPhase = 'decode';
+    set.set([viewIcon('a')]);
+    host._syncViews(context);
+    await settle();
+    assert.equal(typeof resolveDecode, 'function', 'decode started');
+    set.show = false;
+    host.update({
+      commandList: [],
+      passes: { render: true, pick: false, depth: false, offscreen: false },
+    });
+    resolveDecode();
+    await settle();
+    assert.equal(
+      bitmapClosed,
+      true,
+      'decoded bitmap closed when already released',
+    );
+    assert.equal(
+      createdTextures.length,
+      0,
+      'no GPU texture uploaded after release',
+    );
+    assert.equal(warn.mock.callCount(), 0, 'no warning after decode abort');
+
+    set.dispose();
+  } finally {
+    if (savedBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = savedBitmap;
+  }
+});
