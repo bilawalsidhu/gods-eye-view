@@ -1676,8 +1676,9 @@ export function createRendering({
    * @param {{force?: boolean}} [options]
    * @returns {boolean} True when occlusion state or visibility changed.
    */
-  function syncProjectionFrustumOcclusion(record, { force = false } = {}) {
+  function syncProjectionFrustumOcclusion(record, options = null) {
     if (!record || !layerState._viewer) return false;
+    const force = Boolean(options?.force);
     const planeShowing = !!(
       layerState._enabled &&
       layerState._showProjection &&

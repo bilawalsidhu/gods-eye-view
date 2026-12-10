@@ -514,6 +514,16 @@ export function createCesiumPorts(
           : {}),
       });
   const cameraPort = cameraPart.port;
+  if (typeof cameraPort.positionInto !== 'function') {
+    cameraPort.positionInto = (out) => {
+      const p = camera.positionWC;
+      if (!p) return null;
+      out.x = p.x;
+      out.y = p.y;
+      out.z = p.z;
+      return out;
+    };
+  }
   if (capabilities.has('pointVisibility'))
     cameraPort.visiblePoints = createPointsVisibility(scene, camera);
   measureCameraChanged = cameraPart.measureChanged ?? null;
