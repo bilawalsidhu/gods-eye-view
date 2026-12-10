@@ -119,9 +119,9 @@ export const ATLAS_STEM_LIMITS = Object.freeze({
   /** Above this height (and up to `riseAboveM`) stems are short. */
   shortAboveM: 13_000,
   /** Views steeper than this pitch below the horizon draw no stem. */
-  noneSteeperRad: (84 * Math.PI) / 180,
+  noneSteeperRad: (74 * Math.PI) / 180,
   /** Views steeper than this (up to `noneSteeperRad`) draw short stems. */
-  shortSteeperRad: (74 * Math.PI) / 180,
+  shortSteeperRad: (58 * Math.PI) / 180,
   /** Fractional height hysteresis around each height threshold. */
   heightHysteresis: 0.06,
   /** Pitch hysteresis (radians) around each pitch threshold. */
@@ -206,9 +206,9 @@ export const ATLAS_STEM_CURVE = Object.freeze({
   /** ...and is complete at this multiple: the street tier's release line. */
   collapseToStreet: 1.12,
   /** Views steeper than this pitch below the horizon start to shorten. */
-  shortenSteeperRad: (74 * Math.PI) / 180,
-  /** Views at least this steep draw no stem. */
-  noneSteeperRad: (86 * Math.PI) / 180,
+  shortenSteeperRad: (48 * Math.PI) / 180,
+  /** Views at least this steep draw no stem (before the nadir singularity). */
+  noneSteeperRad: (74 * Math.PI) / 180,
 });
 
 /**
@@ -756,6 +756,18 @@ export function createAtlasStemAnimator({
         factor += (target - factor) * (1 - Math.exp(-dt / easeMs));
         if (Math.abs(target - factor) <= STEM_EASE_EPSILON) factor = target;
       }
+      // Never lag behind the live pitch envelope during fast tilts into nadir:
+      // stems must be flush (`0`) by `noneSteeperRad` even on rapid flips to -90°.
+      if (Number.isFinite(pitchRad)) {
+        const pitchCap =
+          1 -
+          smoothstep(
+            ATLAS_STEM_CURVE.shortenSteeperRad,
+            ATLAS_STEM_CURVE.noneSteeperRad,
+            -pitchRad,
+          );
+        if (factor > pitchCap) factor = pitchCap;
+      }
       const nextUnits = atlasStemUnits(factor, true);
       // A street badge blooms only from a ground orb (`nextUnits === 0`) and
       // contracts smoothly back to the orb before stems rise again.
@@ -925,20 +937,32 @@ function stemMarkup(id, color, top, bottom, { opacity, width }) {
 }
 
 /**
+ * Default contact-rim parameters for `ATLAS_ORB_RECIPES`.
+ * Option A (`rim: false, rimOpacity: 0`): pure borderless luminous glow.
+ * Option B (`rim: true, rimWidth: 1.0, rimOpacity: 0.16`): subtle dark contact rim.
+ */
+const ATLAS_ORB_RIM = Object.freeze({
+  rim: false,
+  rimWidth: 1.0,
+  rimOpacity: 0,
+});
+/** Default contact rim opacity when a caller explicitly passes `rim: true`. */
+const EXPLICIT_RIM_OPACITY = 0.16;
+
+/**
  * Per-altitude-band luminous orb recipes shared across static point layers.
  * Units are SVG units in the 48-unit sprite (drawn 24 CSS px wide = 0.5 px/u).
- * Every band satisfies the structural clump-cap invariants:
- * - peak halo opacity <= 0.55 and mid halo opacity <= 0.24
- * - halo radius (CSS px) * maxScale <= 0.9 * cellPitchPx
  */
 export const ATLAS_ORB_RECIPES = Object.freeze({
   orbital: Object.freeze({
-    coreRadius: 4.0,
+    coreRadius: 4.5,
     coreOpacity: 0.95,
-    rimWidth: 1.2,
-    haloRadius: 10,
-    haloOpacity: 0.34,
-    haloMidOpacity: 0.12,
+    rim: ATLAS_ORB_RIM.rim,
+    rimWidth: ATLAS_ORB_RIM.rimWidth,
+    rimOpacity: ATLAS_ORB_RIM.rimOpacity,
+    haloRadius: 13.5,
+    haloOpacity: 0.56,
+    haloMidOpacity: 0.22,
     pip: false,
     cellPitchPx: 16,
     maxScale: 1.0,
@@ -946,32 +970,38 @@ export const ATLAS_ORB_RECIPES = Object.freeze({
   continental: Object.freeze({
     coreRadius: 6.0,
     coreOpacity: 0.95,
-    rimWidth: 1.6,
-    haloRadius: 13,
-    haloOpacity: 0.42,
-    haloMidOpacity: 0.16,
+    rim: ATLAS_ORB_RIM.rim,
+    rimWidth: ATLAS_ORB_RIM.rimWidth,
+    rimOpacity: ATLAS_ORB_RIM.rimOpacity,
+    haloRadius: 15.5,
+    haloOpacity: 0.64,
+    haloMidOpacity: 0.25,
     pip: true,
     cellPitchPx: 12,
     maxScale: 1.2,
   }),
   regional: Object.freeze({
     coreRadius: 6.4,
-    coreOpacity: 0.95,
-    rimWidth: 1.6,
-    haloRadius: 14,
-    haloOpacity: 0.48,
-    haloMidOpacity: 0.2,
+    coreOpacity: 0.96,
+    rim: ATLAS_ORB_RIM.rim,
+    rimWidth: ATLAS_ORB_RIM.rimWidth,
+    rimOpacity: ATLAS_ORB_RIM.rimOpacity,
+    haloRadius: 16.5,
+    haloOpacity: 0.72,
+    haloMidOpacity: 0.3,
     pip: true,
     cellPitchPx: 9,
     maxScale: 1.0,
   }),
   metro: Object.freeze({
     coreRadius: 6.4,
-    coreOpacity: 0.95,
-    rimWidth: 1.6,
-    haloRadius: 15,
-    haloOpacity: 0.55,
-    haloMidOpacity: 0.24,
+    coreOpacity: 0.96,
+    rim: ATLAS_ORB_RIM.rim,
+    rimWidth: ATLAS_ORB_RIM.rimWidth,
+    rimOpacity: ATLAS_ORB_RIM.rimOpacity,
+    haloRadius: 17,
+    haloOpacity: 0.78,
+    haloMidOpacity: 0.34,
     pip: true,
     cellPitchPx: null,
     maxScale: 1.0,
@@ -979,9 +1009,9 @@ export const ATLAS_ORB_RECIPES = Object.freeze({
 });
 
 /**
- * Cached luminous glow head standing on a fine gradient stem, with a dark
- * hairline contact rim so dense clusters stay countable on bright ground. With
- * `stem: 'none'` it is a plain 48 x 48 glow dot drawn centred on its anchor.
+ * Cached luminous glow head standing on a fine gradient stem, with an optional
+ * hairline contact rim (`rim` / `rimOpacity`). With `stem: 'none'` it is a
+ * plain 48 x 48 glow dot drawn centred on its anchor.
  * @param {object} options
  * @param {string} options.color Head and stem colour (`#rrggbb`).
  * @param {'none'|'rise'|'short'|'full'} [options.stem='full'] Stem length,
@@ -989,16 +1019,21 @@ export const ATLAS_ORB_RECIPES = Object.freeze({
  * @param {number} [options.stemUnits] Stem length in SVG units, over `stem`:
  *   drawn at the nearest baked length (`atlasStemUnits`).
  * @param {number} [options.coreRadius=6.4] Core radius (units).
- * @param {number} [options.coreOpacity=0.95] Core fill opacity.
- * @param {number} [options.haloRadius=15] Halo radius (units).
- * @param {number} [options.haloOpacity=0.55] Halo opacity at the core edge.
+ * @param {number} [options.coreOpacity=0.96] Core fill opacity.
+ * @param {number} [options.haloRadius=17] Halo radius (units).
+ * @param {number} [options.haloOpacity=0.78] Halo opacity at the core edge.
  * @param {number} [options.haloMidOpacity] Optional mid-stop halo opacity.
- * @param {boolean} [options.rim=true] Dark contact ring (`#04070b` @ 0.55).
- * @param {number} [options.rimWidth=1.6] Contact ring stroke width (units).
+ * @param {boolean} [options.rim] Optional dark contact ring (`#04070b`);
+ *   defaults to `ATLAS_ORB_RECIPES.metro.rim`.
+ * @param {number} [options.rimWidth=1.0] Contact ring stroke width (units).
+ * @param {number} [options.rimOpacity] Contact ring stroke opacity (0..1);
+ *   defaults to `ATLAS_ORB_RECIPES.metro.rimOpacity` (or 0.16 when `rim: true`
+ *   is passed without an explicit opacity).
  * @param {boolean} [options.pip=false] A white hot-spot in the core.
  * @param {number} [options.stemOpacity=0.85] Stem opacity under the head.
  * @param {number} [options.stemWidth=2] Stem width under the head (units).
- * @param {boolean} [options.hollow=false] Draw the head as a clean ring.
+ * @param {boolean} [options.hollow=false] Draw an unverified soft translucent
+ *   filled tinted core with a subtle inner highlight and full radial halo.
  * @returns {AtlasSprite} The sprite.
  */
 export function atlasGlowStemSvg({
@@ -1010,8 +1045,9 @@ export function atlasGlowStemSvg({
   haloRadius = ATLAS_ORB_RECIPES.metro.haloRadius,
   haloOpacity = ATLAS_ORB_RECIPES.metro.haloOpacity,
   haloMidOpacity = null,
-  rim = true,
+  rim,
   rimWidth = ATLAS_ORB_RECIPES.metro.rimWidth,
+  rimOpacity,
   pip = false,
   stemOpacity = 0.85,
   stemWidth = 2,
@@ -1024,21 +1060,37 @@ export function atlasGlowStemSvg({
   const midOpacity = Number.isFinite(haloMidOpacity)
     ? haloMidOpacity
     : Number((haloOpacity * 0.436).toFixed(3));
-  const effectiveRim = rim !== false && rimWidth > 0 ? rimWidth : 0;
+  const useRim = rim === undefined ? ATLAS_ORB_RECIPES.metro.rim : Boolean(rim);
+  const resolvedRimOpacity =
+    rimOpacity !== undefined
+      ? Number.isFinite(rimOpacity)
+        ? Math.max(0, Math.min(1, rimOpacity))
+        : 0
+      : rim === true
+        ? EXPLICIT_RIM_OPACITY
+        : ATLAS_ORB_RECIPES.metro.rimOpacity;
+  const effectiveRimWidth =
+    useRim && rimWidth > 0 && resolvedRimOpacity > 0 ? rimWidth : 0;
+  const effectiveRimOpacity = effectiveRimWidth > 0 ? resolvedRimOpacity : 0;
   const key =
     `glow-stem:${color}:${stemUnits}:${coreRadius}:${coreOpacity}:` +
-    `${haloRadius}:${haloOpacity}:${midOpacity}:${effectiveRim}:` +
-    `${pip ? 1 : 0}:${stemOpacity}:${stemWidth}:${hollow ? 1 : 0}`;
+    `${haloRadius}:${haloOpacity}:${midOpacity}:${effectiveRimWidth}:` +
+    `${effectiveRimOpacity}:${pip ? 1 : 0}:${stemOpacity}:${stemWidth}:` +
+    `${hollow ? 1 : 0}`;
   return cached(key, () => {
     // Stemmed: the ground at 24 + stemUnits, mirrored by a transparent half.
     const groundUnits = 24 + stemUnits;
     const heightUnits = stemUnits ? 2 * groundUnits : UNITS;
     const corePct = Math.round((coreRadius / haloRadius) * 100);
-    const rimCircle = effectiveRim
-      ? `<circle cx="24" cy="24" r="${coreRadius + effectiveRim / 2}" ` +
-        `fill="none" stroke="#04070b" stroke-opacity="0.55" ` +
-        `stroke-width="${effectiveRim}"/>`
+    const rimCircle = effectiveRimWidth
+      ? `<circle cx="24" cy="24" r="${coreRadius + effectiveRimWidth / 2}" ` +
+        `fill="none" stroke="#04070b" stroke-opacity="${effectiveRimOpacity}" ` +
+        `stroke-width="${effectiveRimWidth}"/>`
       : '';
+    const innerHighlightR = Math.max(
+      1.4,
+      Number((coreRadius * 0.42).toFixed(1)),
+    );
     const head =
       `<radialGradient id="h" cx="50%" cy="50%" r="50%">` +
       `<stop offset="0%" stop-color="${color}" stop-opacity="${haloOpacity}"/>` +
@@ -1051,8 +1103,11 @@ export function atlasGlowStemSvg({
       `<circle cx="24" cy="24" r="${haloRadius}" fill="url(#h)"/>` +
       rimCircle +
       (hollow
-        ? `<circle cx="24" cy="24" r="${coreRadius}" fill="none" ` +
-          `stroke="${color}" stroke-opacity="${coreOpacity}" stroke-width="1.6"/>`
+        ? `<circle cx="24" cy="24" r="${coreRadius}" fill="${color}" ` +
+          `fill-opacity="0.56" stroke="${color}" stroke-opacity="${coreOpacity}" ` +
+          `stroke-width="1.1"/>` +
+          `<circle cx="24" cy="24" r="${innerHighlightR}" ` +
+          `fill="#ffffff" fill-opacity="0.34"/>`
         : `<circle cx="24" cy="24" r="${coreRadius}" fill="${color}" ` +
           `fill-opacity="${coreOpacity}"/>`) +
       (pip

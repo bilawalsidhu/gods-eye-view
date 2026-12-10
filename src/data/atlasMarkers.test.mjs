@@ -43,10 +43,11 @@ test('atlasStemVariant grows stems below the 25 km metro tier and drops them str
   assert.equal(atlasStemVariant(16_000, deg(-35)), 'short');
   assert.equal(atlasStemVariant(8_000, deg(-35)), 'full');
   assert.equal(atlasStemVariant(1_500, deg(-35)), 'full');
-  // Oblique views stay upright through 72°; shortening starts only near nadir.
-  assert.equal(atlasStemVariant(8_000, deg(-65)), 'full');
-  assert.equal(atlasStemVariant(8_000, deg(-72)), 'full');
-  assert.equal(atlasStemVariant(8_000, deg(-79)), 'short');
+  // Oblique views stay upright through 58°; shortening completes by 74° before nadir.
+  assert.equal(atlasStemVariant(8_000, deg(-45)), 'full');
+  assert.equal(atlasStemVariant(8_000, deg(-55)), 'full');
+  assert.equal(atlasStemVariant(8_000, deg(-65)), 'short');
+  assert.equal(atlasStemVariant(8_000, deg(-76)), 'none');
   assert.equal(atlasStemVariant(8_000, deg(-89)), 'none');
   // Height alone when the pitch is unknown.
   assert.equal(atlasStemVariant(8_000, Number.NaN), 'full');
@@ -184,14 +185,15 @@ test('atlasStemFactor never jumps: no cliff in height or in pitch', () => {
     atlasStemFactor(ATLAS_TIERS.streetM + 1, deg(-35)),
     atlasStemFactor(ATLAS_TIERS.streetM - 1, deg(-35)),
   );
-  // Stems stay full across normal oblique angles (up to 72°), only shortening
-  // gracefully as the view approaches near-nadir top-down (> 74° -> 86°).
-  assert.equal(atlasStemFactor(8_000, deg(-45)), 1);
-  assert.equal(atlasStemFactor(8_000, deg(-65)), 1);
-  assert.equal(atlasStemFactor(8_000, deg(-72)), 1);
-  const nearNadir = atlasStemFactor(8_000, deg(-80));
-  assert.ok(nearNadir > 0.2 && nearNadir < 0.8, `near-nadir: ${nearNadir}`);
-  assert.equal(atlasStemFactor(8_000, deg(-86)), 0);
+  // Stems stay full across oblique angles up to 48°, foreshorten smoothly across
+  // 48° -> 74°, and reach 0 well before the 74°–89° nadir singularity.
+  assert.equal(atlasStemFactor(8_000, deg(-35)), 1);
+  assert.equal(atlasStemFactor(8_000, deg(-48)), 1);
+  const midTilt = atlasStemFactor(8_000, deg(-61));
+  assert.ok(midTilt > 0.45 && midTilt < 0.55, `mid-tilt: ${midTilt}`);
+  assert.equal(atlasStemFactor(8_000, deg(-74)), 0);
+  assert.equal(atlasStemFactor(8_000, deg(-80)), 0);
+  assert.equal(atlasStemFactor(8_000, deg(-89)), 0);
   // Tilting toward straight down attenuates smoothly to nothing.
   previous = atlasStemFactor(8_000, deg(-30));
   assert.equal(previous, 1);
@@ -394,45 +396,112 @@ test('the stem animator follows a slow zoom with no cliff and resets to the grou
   assert.ok(again[0].factor < 0.3);
 });
 
-test('ATLAS_ORB_RECIPES satisfies halo opacity and halo length clump-cap invariants in every band', () => {
-  for (const [band, recipe] of Object.entries(ATLAS_ORB_RECIPES)) {
-    assert.ok(
-      recipe.haloOpacity <= 0.55,
-      `${band} peak halo opacity ${recipe.haloOpacity} <= 0.55`,
-    );
-    assert.ok(
-      recipe.haloMidOpacity <= 0.24,
-      `${band} mid halo opacity ${recipe.haloMidOpacity} <= 0.24`,
-    );
-    assert.equal(recipe.coreOpacity, 0.95, `${band} core opacity`);
-    if (recipe.cellPitchPx !== null) {
-      // Drawn 24 CSS px wide over 48 SVG units = 0.5 CSS px / unit.
-      const haloCssPx = recipe.haloRadius * 0.5;
-      assert.ok(
-        haloCssPx * recipe.maxScale <= 0.9 * recipe.cellPitchPx,
-        `${band} halo reach ${haloCssPx * recipe.maxScale} <= 0.9 * ${recipe.cellPitchPx}`,
-      );
-    }
-  }
+test('ATLAS_ORB_RECIPES defines lush luminous bands, rimOpacity parameterization, and translucent unverified orbs', () => {
+  assert.deepEqual(
+    {
+      coreRadius: ATLAS_ORB_RECIPES.metro.coreRadius,
+      coreOpacity: ATLAS_ORB_RECIPES.metro.coreOpacity,
+      haloRadius: ATLAS_ORB_RECIPES.metro.haloRadius,
+      haloOpacity: ATLAS_ORB_RECIPES.metro.haloOpacity,
+      haloMidOpacity: ATLAS_ORB_RECIPES.metro.haloMidOpacity,
+    },
+    {
+      coreRadius: 6.4,
+      coreOpacity: 0.96,
+      haloRadius: 17,
+      haloOpacity: 0.78,
+      haloMidOpacity: 0.34,
+    },
+  );
+  assert.deepEqual(
+    {
+      coreRadius: ATLAS_ORB_RECIPES.regional.coreRadius,
+      coreOpacity: ATLAS_ORB_RECIPES.regional.coreOpacity,
+      haloRadius: ATLAS_ORB_RECIPES.regional.haloRadius,
+      haloOpacity: ATLAS_ORB_RECIPES.regional.haloOpacity,
+      haloMidOpacity: ATLAS_ORB_RECIPES.regional.haloMidOpacity,
+    },
+    {
+      coreRadius: 6.4,
+      coreOpacity: 0.96,
+      haloRadius: 16.5,
+      haloOpacity: 0.72,
+      haloMidOpacity: 0.3,
+    },
+  );
+  assert.deepEqual(
+    {
+      coreRadius: ATLAS_ORB_RECIPES.continental.coreRadius,
+      coreOpacity: ATLAS_ORB_RECIPES.continental.coreOpacity,
+      haloRadius: ATLAS_ORB_RECIPES.continental.haloRadius,
+      haloOpacity: ATLAS_ORB_RECIPES.continental.haloOpacity,
+      haloMidOpacity: ATLAS_ORB_RECIPES.continental.haloMidOpacity,
+    },
+    {
+      coreRadius: 6.0,
+      coreOpacity: 0.95,
+      haloRadius: 15.5,
+      haloOpacity: 0.64,
+      haloMidOpacity: 0.25,
+    },
+  );
+  assert.deepEqual(
+    {
+      coreRadius: ATLAS_ORB_RECIPES.orbital.coreRadius,
+      coreOpacity: ATLAS_ORB_RECIPES.orbital.coreOpacity,
+      haloRadius: ATLAS_ORB_RECIPES.orbital.haloRadius,
+      haloOpacity: ATLAS_ORB_RECIPES.orbital.haloOpacity,
+      haloMidOpacity: ATLAS_ORB_RECIPES.orbital.haloMidOpacity,
+    },
+    {
+      coreRadius: 4.5,
+      coreOpacity: 0.95,
+      haloRadius: 13.5,
+      haloOpacity: 0.56,
+      haloMidOpacity: 0.22,
+    },
+  );
+
+  // Explicit subtle contact rim (Option B): draws #04070b ring at requested rimOpacity.
   const rimmed = atlasGlowStemSvg({
     color: '#5cc8ff',
     stem: 'none',
-    coreRadius: 6,
-    haloRadius: 13,
-    haloOpacity: 0.42,
-    haloMidOpacity: 0.16,
+    rim: true,
+    rimWidth: 1.0,
+    rimOpacity: 0.16,
   });
   assert.ok(rimmed.image.svg.includes('stroke="#04070b"'));
-  assert.ok(rimmed.image.svg.includes('stroke-opacity="0.55"'));
-  assert.ok(rimmed.image.svg.includes('fill-opacity="0.95"'));
+  assert.ok(rimmed.image.svg.includes('stroke-opacity="0.16"'));
+  assert.ok(rimmed.image.svg.includes('stroke-width="1"'));
+
+  // Rimless pure luminous glow (Option A): zero dark contact ring.
   const unrimmed = atlasGlowStemSvg({
     color: '#5cc8ff',
     stem: 'none',
     rim: false,
+    rimOpacity: 0,
     coreOpacity: 0.62,
   });
   assert.ok(!unrimmed.image.svg.includes('stroke="#04070b"'));
   assert.ok(unrimmed.image.svg.includes('fill-opacity="0.62"'));
+  assert.notEqual(rimmed, unrimmed);
+
+  // Unverified (`hollow: true`) orb renders a translucent filled tinted core
+  // with a soft inner highlight and full radial halo (never an empty `fill="none"` ring).
+  const unverified = atlasGlowStemSvg({
+    color: '#5cc8ff',
+    stem: 'none',
+    rim: false,
+    hollow: true,
+  });
+  assert.ok(
+    unverified.image.svg.includes('fill="#5cc8ff" fill-opacity="0.56"'),
+  );
+  assert.ok(
+    unverified.image.svg.includes('fill="#ffffff" fill-opacity="0.34"'),
+  );
+  assert.ok(!unverified.image.svg.includes('fill="none"'));
+  assert.ok(unverified.image.svg.includes('<radialGradient'));
 });
 
 test('selection collapse controller enforces phase order, single handoff at >= 160 ms, cancellation, release, and reduced motion', () => {
@@ -613,4 +682,40 @@ test('attachHandoff fires once for stemless blooming selections without prior ca
     0,
     'deselecting before 160 ms cancels the attached handoff',
   );
+});
+
+test('createAtlasStemAnimator caps displayed factor by pitch envelope on rapid tilts into nadir', () => {
+  const anim = createAtlasStemAnimator();
+  let t = 0;
+  // Settle stems at 8,000 m, -45° oblique.
+  for (let i = 0; i < 40; i++) {
+    t += 16.67;
+    anim.step(8_000, (-45 * Math.PI) / 180, t);
+  }
+  assert.equal(anim.units, ATLAS_STEM_UNITS.full);
+
+  // Rapid 3°/frame tilt from -45° straight down to -90°.
+  for (let deg = 48; deg <= 90; deg += 3) {
+    t += 16.67;
+    anim.step(8_000, (-deg * Math.PI) / 180, t);
+    if (deg >= 74) {
+      assert.equal(
+        anim.factor,
+        0,
+        `factor must be 0 at -${deg}° pitch even during a rapid tilt`,
+      );
+      assert.equal(
+        anim.units,
+        0,
+        `stem units must be 0 at -${deg}° pitch even during a rapid tilt`,
+      );
+    }
+  }
+  assert.equal(anim.animating, false, 'settled flat at -90° nadir');
+
+  // Tilting back up to -45° still eases stems smoothly upward instead of snapping.
+  t += 16.67;
+  anim.step(8_000, (-45 * Math.PI) / 180, t);
+  assert.ok(anim.factor > 0 && anim.factor < 0.5, 'eases upward from nadir');
+  assert.equal(anim.animating, true);
 });
