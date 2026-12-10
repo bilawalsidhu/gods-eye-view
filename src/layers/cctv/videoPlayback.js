@@ -135,6 +135,32 @@ export function startPositionIn(text, at) {
   return last / 1000;
 }
 
+/** How long a live window's playlist is read for before starting as hls.js would. */
+export const LIVE_READ_TIMEOUT_MS = 8000;
+
+/** How many typical segment lengths behind its newest a live window starts. */
+export const LIVE_START_SEGMENTS = 3;
+
+/**
+ * Where a live window starts playing, in seconds from its start: three typical
+ * segment lengths (the median of its durations) before its end, or its start.
+ * hls.js's own start is three target durations back, and a source that
+ * declares a target far longer than the segments it sends (or sends a few
+ * much longer ones) would play minutes behind.
+ * @param {string} text - The live playlist's text.
+ * @returns {number}
+ */
+export function liveStartIn(text) {
+  const durations = playlistSegments(text)
+    .map(({ d }) => d)
+    .filter((d) => d > 0);
+  if (!durations.length) return 0;
+  const sorted = [...durations].sort((a, b) => a - b);
+  const typical = sorted[Math.floor(sorted.length / 2)];
+  const total = durations.reduce((sum, d) => sum + d, 0);
+  return Math.max(0, total - LIVE_START_SEGMENTS * typical) / 1000;
+}
+
 /**
  * The time to try again from a `404` that says when video starts:
  * `{next: <Unix ms>}`, or `{next: null}` when nothing later is known.
@@ -477,6 +503,49 @@ export function attachCctvVideo(
     whenPlaying(() => hls.startLoad(position));
   };
 
+  /**
+   * Read the variant of a live source, then start three typical segments
+   * before its end (`liveStartIn`); hls.js's own start when it cannot be read.
+   */
+  const startLive = async () => {
+    // Held by a pause: read the window when playing goes on, not now (a
+    // window read before a long pause would start from segments long gone).
+    if (paused && shown) {
+      deferred = () => void startLive();
+      return;
+    }
+    const asked = generation;
+    const variantUrl = hls.levels?.[0]?.uri;
+    let read = null;
+    if (variantUrl) {
+      try {
+        const response = await fetchImpl(variantUrl, {
+          cache: 'no-store',
+          // A read that hangs starts as hls.js would, not after the startup timeout.
+          signal: globalThis.AbortSignal?.timeout?.(LIVE_READ_TIMEOUT_MS),
+        });
+        if (response?.ok)
+          read = {
+            responseUrl: response.url || variantUrl,
+            text: await response.text(),
+          };
+      } catch {
+        read = null;
+      }
+    }
+    if (disposed || asked !== generation) return;
+    if (paused && shown) {
+      deferred = () => void startLive();
+      return;
+    }
+    if (!read) {
+      hls.startLoad();
+      return;
+    }
+    prefetched = { url: variantUrl, ...read };
+    hls.startLoad(liveStartIn(read.text));
+  };
+
   /** hls.js's playlist loader, answering the first load of a variant read here. */
   const prefetchingLoader = (Base) =>
     class PrefetchedPlaylistLoader extends Base {
@@ -643,7 +712,7 @@ export function attachCctvVideo(
       hls.on(Hls.Events.ERROR, (_event, data) => onError(data));
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (disposed) return;
-        if (at === null) whenPlaying(() => hls.startLoad());
+        if (at === null) void startLive();
         else void startRecorded();
       });
       hls.on(Hls.Events.LEVEL_LOADED, (_event, data) => {
