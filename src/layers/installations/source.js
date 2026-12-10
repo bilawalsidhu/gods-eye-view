@@ -1,14 +1,12 @@
 import { waitForSignal } from '../../sources/requestDeadline.js';
 import {
+  anchorMilitaryRecord,
   loadMilitaryNames,
   militaryNamesInView,
   nameMilitaryFragment,
 } from '../../data/militaryNames.js';
 import { createOpenFreeMapSource } from '../../sources/openFreeMap.js';
-import {
-  mergeMilitaryFragments,
-  militaryNameInView,
-} from '../../sources/militaryTileGeometry.js';
+import { mergeMilitaryFragments } from '../../sources/militaryTileGeometry.js';
 import { tilesForBounds } from '../../data/tomtomTiles.js';
 import {
   isUnavailableCapability,
@@ -156,6 +154,9 @@ export function createInstallationSource({
 } = {}) {
   let overpassUnavailable = false;
   const installationIds = new Map();
+  // Marker points of unnamed areas, shared by every tile zoom and by Overpass
+  // so a change of source or zoom never moves a marker.
+  const installationAnchors = new Map();
   async function getNamedSites(box, signal, thinned = true) {
     const names = await waitForSignal(loadNames(), signal).catch((cause) => {
       signal?.throwIfAborted();
@@ -219,8 +220,13 @@ export function createInstallationSource({
         records: mergeMilitaryFragments(
           fragments.slice(0, 2048),
           installationIds,
+          installationAnchors,
         ).map((record) => ({
-          ...militaryNameInView(record, box),
+          ...record,
+          // Polygons are answered at once, ahead of the names pack. Until it
+          // loads, any of them may prove to be a named installation whose
+          // marker belongs at its label point, so none is given a marker yet.
+          ...(names ? {} : { markerPending: true }),
           retrievedAt,
           sources: record.sources.map((source) => ({ ...source, retrievedAt })),
         })),
@@ -251,6 +257,7 @@ export function createInstallationSource({
     destroy() {
       mapTiles.clear();
       installationIds.clear();
+      installationAnchors.clear();
     },
     async getMappedSites(box, { exact = false, thinned = true, signal } = {}) {
       const { south, west, north, east } = box || {};
@@ -277,6 +284,11 @@ export function createInstallationSource({
         ]),
       );
       if (exact) query.set('exact', '1');
+      // The names pack holds each named area's marker point. It is read
+      // alongside Overpass and awaited before the answer, so a site is never
+      // drawn at its bounds midpoint and then moved. A pack that cannot be
+      // read leaves each site at its own point for good.
+      const namesJob = waitForSignal(loadNames(), signal).catch(() => null);
       let response;
       try {
         response = await fetchImpl(`/api/military-installations?${query}`, {
@@ -354,10 +366,16 @@ export function createInstallationSource({
       }
       if (!Array.isArray(body?.elements))
         throw new Error('Malformed installation snapshot');
+      const normalized = normalizeMilitaryInstallations(
+        body,
+        body.retrievedAt || new Date().toISOString(),
+      );
+      const names = await namesJob;
+      signal?.throwIfAborted();
       return {
-        ...normalizeMilitaryInstallations(
-          body,
-          body.retrievedAt || new Date().toISOString(),
+        ...normalized,
+        records: normalized.records.map((record) =>
+          anchorMilitaryRecord(record, names, installationAnchors),
         ),
         status: body.status,
         saturated: installationResponseSaturated(body),

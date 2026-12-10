@@ -33,6 +33,8 @@ export function retainNamedHandoff(previous, records, box) {
         .map((id) => named.get(rememberedKey(id)))
         .filter(Boolean)
         .sort((a, b) => b.areaM2 - a.areaM2)[0];
+    // The named marker it takes over keeps its place: a polygon answered
+    // ahead of the names pack holds only a provisional point of its own.
     return !record.namedArea && prior
       ? {
           ...record,
@@ -40,6 +42,9 @@ export function retainNamedHandoff(previous, records, box) {
           namedArea: true,
           areaM2: prior.areaM2,
           class: prior.class,
+          longitude: prior.longitude,
+          latitude: prior.latitude,
+          markerPending: false,
         }
       : record;
   });
@@ -311,12 +316,24 @@ export function createIngestion({
       publish(payload, records);
       payload.enrichment?.then((enriched) => {
         if (
-          !enriched ||
           requestAbort.signal.aborted ||
           layerState.abort !== requestAbort ||
           !layerState.enabled
         )
           return;
+        if (!enriched) {
+          // The names pack could not be read: nothing will name these
+          // polygons, so their own points are their markers after all.
+          publish(
+            payload,
+            records.map((record) =>
+              record.markerPending
+                ? { ...record, markerPending: false }
+                : record,
+            ),
+          );
+          return;
+        }
         const named = enriched.records.filter((record) =>
           installationWithinViewport(record, box),
         );
