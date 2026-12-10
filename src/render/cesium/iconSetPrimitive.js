@@ -695,19 +695,47 @@ const VIEW_SHEET_IDLE_MS = 60000;
 /** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
 const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
 
-/** Each context's view sheet textures, by URL and grey or colour. */
+/** Each context's ref-counted view sheet textures, by URL and grey or colour. */
 const sheetTextures = new WeakMap();
 
 // Atlas textures shared by sets drawing the same version in a context.
 const atlasTextures = new WeakMap();
 
+// Primitives currently holding an atlas GPU texture across all contexts.
+const activeAtlasPrimitives = new Set();
+
+/** Destroy a Cesium GPU resource once, tolerating already-destroyed handles. */
+function destroyResource(resource) {
+  if (resource && !resource.isDestroyed?.()) resource.destroy();
+}
+
 /**
- * Fetch and decode a shared texture asynchronously, grey and alpha or, for a
- * sheet in colour, red, green, blue and alpha. Keep levels
- * 0 through VIEW_SHEET_MAX_LOD for the life of its context. A load failure,
- * a grid size mismatch or a context texture limit leaves the fallback in use.
+ * Release one primitive's hold on a view sheet entry. When the last active
+ * holder releases it, abort any in-flight fetch/decode, destroy its WebGL
+ * texture immediately, and evict it from the context's cache.
  */
-function viewSheetTexture(context, sheet) {
+function releaseViewSheet(entry, user) {
+  if (!entry?.users) return;
+  entry.users.delete(user);
+  if (entry.users.size > 0) return;
+  entry.released = true;
+  entry.controller?.abort();
+  entry.controller = null;
+  destroyResource(entry.texture);
+  entry.texture = null;
+  entry.listeners?.clear();
+  const byUrl = entry.context ? sheetTextures.get(entry.context) : null;
+  if (byUrl?.get(entry.key) === entry) byUrl.delete(entry.key);
+}
+
+/**
+ * Acquire a demand-loaded, ref-counted view sheet texture for `user`.
+ * Fetches, decodes and uploads asynchronously (grey + alpha, or RGBA when
+ * `sheet.colour` is true), keeping mip levels 0 through `VIEW_SHEET_MAX_LOD`
+ * only while at least one active primitive holds a reference. Releasing the
+ * last holder aborts any in-flight load and destroys the GPU texture.
+ */
+function acquireViewSheet(context, sheet, user) {
   let byUrl = sheetTextures.get(context);
   if (!byUrl) sheetTextures.set(context, (byUrl = new Map()));
   const url = sheet.image;
@@ -717,16 +745,30 @@ function viewSheetTexture(context, sheet) {
   const width = columns * cellPx;
   const height = rows * cellPx;
   const cached = byUrl.get(key);
-  if (cached?.width === width && cached.height === height) return cached;
+  if (
+    cached &&
+    !cached.released &&
+    cached.width === width &&
+    cached.height === height
+  ) {
+    cached.users.add(user);
+    return cached;
+  }
   const entry = {
+    key,
+    context,
     state: 'loading',
     texture: null,
     listeners: new Set(),
+    users: new Set([user]),
     width,
     height,
+    controller: null,
+    released: false,
   };
   byUrl.set(key, entry);
   const settle = (state) => {
+    if (entry.released) return;
     entry.state = state;
     const listeners = [...entry.listeners];
     entry.listeners.clear();
@@ -738,15 +780,21 @@ function viewSheetTexture(context, sheet) {
   }
   async function load() {
     const controller = new AbortController();
+    entry.controller = controller;
     let idle;
+    let stalled = false;
     const wait = () => {
       clearTimeout(idle);
-      idle = setTimeout(() => controller.abort(), VIEW_SHEET_IDLE_MS);
+      idle = setTimeout(() => {
+        stalled = true;
+        controller.abort();
+      }, VIEW_SHEET_IDLE_MS);
     };
     let blob;
     try {
       wait();
       const response = await fetch(url, { signal: controller.signal });
+      if (entry.released) return;
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const reader = response.body.getReader();
       const chunks = [];
@@ -754,6 +802,10 @@ function viewSheetTexture(context, sheet) {
       for (;;) {
         wait();
         const { done, value } = await reader.read();
+        if (entry.released) {
+          reader.cancel().catch(() => {});
+          return;
+        }
         if (done) break;
         bytes += value.byteLength;
         if (bytes > VIEW_SHEET_MAX_BYTES)
@@ -764,25 +816,28 @@ function viewSheetTexture(context, sheet) {
         type: response.headers.get('Content-Type') ?? '',
       });
     } catch (error) {
-      const stalled = controller.signal.aborted;
       controller.abort(); // stops a body still arriving
+      if (entry.released) return;
       throw stalled
         ? new Error(`no data for ${VIEW_SHEET_IDLE_MS / 1000} s`)
         : error;
     } finally {
       clearTimeout(idle);
+      if (entry.controller === controller) entry.controller = null;
     }
+    if (entry.released || context.isDestroyed?.()) return;
     const bitmap = await createImageBitmap(blob, {
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
     });
     try {
-      if (context.isDestroyed?.()) return;
+      if (entry.released || context.isDestroyed?.()) return;
       if (bitmap.width !== width || bitmap.height !== height)
         throw new Error(
           `Image is ${bitmap.width}×${bitmap.height} px, expected ${width}×${height}`,
         );
       const gl = webglContext({ context });
+      if (!gl || gl.isContextLost?.()) return;
       const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       if (Math.max(bitmap.width, bitmap.height) > limit)
         throw new Error(
@@ -804,6 +859,10 @@ function viewSheetTexture(context, sheet) {
         }),
       });
       try {
+        if (entry.released || context.isDestroyed?.()) {
+          destroyResource(texture);
+          return;
+        }
         gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
         gl.texParameteri(
           gl.TEXTURE_2D,
@@ -815,7 +874,7 @@ function viewSheetTexture(context, sheet) {
         texture.generateMipmap();
         entry.texture = texture;
       } catch (error) {
-        texture.destroy();
+        destroyResource(texture);
         throw error;
       }
     } finally {
@@ -824,6 +883,7 @@ function viewSheetTexture(context, sheet) {
     settle('ready');
   }
   load().catch((error) => {
+    if (entry.released) return;
     const shown = String(url).split(/[?#]/, 1)[0];
     console.warn(
       `[iconSetPrimitive] View sheet failed to load: ${shown} (${error.message})`,
@@ -907,12 +967,23 @@ export class IconSetPrimitive {
     this.set = set;
     this.renderTime = renderTime;
     this._requestRender = requestRender ?? null;
-    this._onViewSheet = () => this._requestRender?.();
+    this._onViewSheet = () => {
+      if (!this._destroyed) this._requestRender?.();
+    };
+    this._onAtlasChange = () => {
+      if (this._destroyed) return;
+      if (!this._show || !this.set.show || this.set.count === 0) {
+        this._releaseAtlas();
+        return;
+      }
+      this._requestRender?.();
+    };
     // The set's view sheets (`views(index)`, first and second): what each
     // was last read as, its texture's entry and its layout as uniforms.
     this._views = views ?? (() => null);
     this._viewsFrom = [null, null];
     this._viewEntry = [null, null];
+    this._viewTokens = [{}, {}];
     this._viewGrid = [new Cesium.Cartesian4(), new Cesium.Cartesian4()];
     this._viewRings = Array.from(
       { length: VIEW_RINGS_MAX },
@@ -942,10 +1013,8 @@ export class IconSetPrimitive {
     this._surfaceActive = false;
     this._surfaceDepth = 0;
     this._overDepthBias = overDepthBias(0);
-    this._stopAtlasListener = requestRender
-      ? iconAtlas.onChange(requestRender)
-      : null;
-    this.show = true;
+    this._stopAtlasListener = iconAtlas.onChange(this._onAtlasChange);
+    this._show = true;
     this._tau = 0;
     this._wallTime = 0;
     this._generation = -1;
@@ -954,12 +1023,15 @@ export class IconSetPrimitive {
     this._pickColors = null;
     this._programs = null;
     this._commands = null;
+    this._singleCommand = null;
     this._surfaceCommand = null;
     this._surfacePickCommand = null;
     this._texture = null;
     // The rows' extras, on WebGL 2 (null until allocated, and on WebGL 1).
     this._extras = null;
     this._extrasLine = null;
+    this._atlasEntry = null;
+    this._atlasContext = null;
     this._atlasVersion = -1;
     this._slots = Array.from(
       { length: MAX_ICON_SLOTS },
@@ -977,7 +1049,7 @@ export class IconSetPrimitive {
     this._recession = new Cesium.Cartesian4();
     this._recessionFloors = new Cesium.Cartesian3();
     this._destroyed = false;
-    set.onRelease = (handle) => handle.pickId.destroy();
+    set.onRelease = (handle) => destroyResource(handle?.pickId);
     const primitive = this;
     this._uniforms = {
       u_tau: () => primitive._tau,
@@ -1006,20 +1078,37 @@ export class IconSetPrimitive {
     };
   }
 
+  get show() {
+    return this._show;
+  }
+
+  set show(value) {
+    const next = Boolean(value);
+    if (this._show === next) return;
+    this._show = next;
+    if (!next) this._releaseGpuResources();
+  }
+
   update(frameState) {
     const set = this.set;
+    if (!this._show || !set.show) {
+      this._releaseGpuResources();
+      return;
+    }
     // Icons are screen overlays, not world surfaces: they stay out of the
     // offscreen ray picks behind pickFromRay and sampleHeight and out of
     // depth-only picks (pickPosition / wheel zoom), so ground probes and the
     // zoom controller always land on the underlying surface, never on an icon.
     if (
-      !this.show ||
-      !set.show ||
       (!frameState.passes.render && !frameState.passes.pick) ||
       frameState.passes.depth ||
       frameState.passes.offscreen
     )
       return;
+    if (set.count === 0) {
+      this._releaseGpuResources();
+      return;
+    }
     const rawAlpha = this._alpha();
     const setAlpha = Number.isFinite(rawAlpha)
       ? Math.max(0, Math.min(1, rawAlpha))
@@ -1051,7 +1140,6 @@ export class IconSetPrimitive {
     set.rebase(renderTime);
     if (this._generation !== set.generation) this._allocate(context);
     this._upload(context);
-    if (set.count === 0) return;
 
     this._tau = set.seconds(renderTime);
     this._wallTime = wallClockSeconds();
@@ -1126,12 +1214,14 @@ export class IconSetPrimitive {
 
   _syncAtlas(context) {
     if (
+      context?.isDestroyed?.() ||
       (context === this._atlasContext &&
-        iconAtlas.version === this._atlasVersion) ||
-      !iconAtlas.canvas
+        iconAtlas.version === this._atlasVersion)
     )
       return;
-    this._releaseAtlas();
+    const canvas = iconAtlas.ensureCanvas();
+    if (!canvas) return;
+    this._releaseAtlas(false);
     let versions = atlasTextures.get(context);
     if (!versions) atlasTextures.set(context, (versions = new Map()));
     const version = iconAtlas.version;
@@ -1139,7 +1229,7 @@ export class IconSetPrimitive {
     if (!entry) {
       const texture = new Cesium.Texture({
         context,
-        source: iconAtlas.canvas,
+        source: canvas,
         flipY: false,
         sampler: new Cesium.Sampler({
           wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
@@ -1152,6 +1242,7 @@ export class IconSetPrimitive {
       versions.set(version, entry);
     }
     entry.users.add(this);
+    activeAtlasPrimitives.add(this);
     this._atlasEntry = entry;
     this._atlasContext = context;
     this._atlasVersion = version;
@@ -1160,17 +1251,72 @@ export class IconSetPrimitive {
       Cesium.Cartesian4.unpack(iconAtlas.rects, slot * 4, this._slots[slot]);
   }
 
-  _releaseAtlas() {
+  _releaseAtlas(releaseBacking = true) {
     const entry = this._atlasEntry;
-    if (!entry) return;
-    entry.users.delete(this);
-    if (!entry.users.size) {
-      entry.texture.destroy();
-      atlasTextures.get(this._atlasContext).delete(this._atlasVersion);
+    if (entry) {
+      entry.users.delete(this);
+      if (!entry.users.size) {
+        destroyResource(entry.texture);
+        atlasTextures.get(this._atlasContext)?.delete(this._atlasVersion);
+      }
+      this._atlasEntry = null;
+      this._atlasContext = null;
+      this._atlasVersion = -1;
+      this._texture = null;
     }
-    this._atlasEntry = null;
-    this._atlasContext = null;
-    this._texture = null;
+    if (
+      activeAtlasPrimitives.delete(this) &&
+      releaseBacking &&
+      activeAtlasPrimitives.size === 0
+    ) {
+      iconAtlas.releaseCanvas();
+    }
+  }
+
+  _releaseViewSheet(index) {
+    const entry = this._viewEntry[index];
+    if (entry) {
+      entry.listeners?.delete(this._onViewSheet);
+      releaseViewSheet(entry, this._viewTokens[index]);
+    }
+    this._viewEntry[index] = null;
+    this._viewsFrom[index] = null;
+    if (index === 0) {
+      this._viewsReady.x = 0;
+      this._viewsColour.x = 0;
+    } else {
+      this._viewsReady.y = 0;
+      this._viewsColour.y = 0;
+    }
+  }
+
+  /**
+   * Release any view sheet texture slot that no active row references anymore.
+   */
+  releaseUnusedViews() {
+    if (this._destroyed) return;
+    for (let index = 0; index < 2; index++) {
+      if (this._viewEntry[index] && !this._views(index)) {
+        this._releaseViewSheet(index);
+      }
+    }
+  }
+
+  /**
+   * Release all GPU textures and buffers held by this primitive when hidden,
+   * emptied, or disposed. Re-showing or repopulating re-acquires them cleanly.
+   */
+  releaseGpuResources() {
+    this._releaseGpuResources();
+  }
+
+  _releaseGpuResources() {
+    if (this._destroyed) return;
+    this._releaseViewSheet(0);
+    this._releaseViewSheet(1);
+    this._releaseAtlas(true);
+    this._destroyBuffers();
+    this._blank = null;
   }
 
   /** Follow the set's view sheets: their layouts' uniforms and textures. */
@@ -1184,9 +1330,8 @@ export class IconSetPrimitive {
   _syncSheet(context, index) {
     const sheet = this._views(index);
     if (sheet === this._viewsFrom[index]) return;
-    this._viewEntry[index]?.listeners.delete(this._onViewSheet);
+    this._releaseViewSheet(index);
     this._viewsFrom[index] = sheet;
-    this._viewEntry[index] = null;
     const colour = sheet?.colour === true ? 1 : 0;
     if (index === 0) this._viewsColour.x = colour;
     else this._viewsColour.y = colour;
@@ -1197,7 +1342,7 @@ export class IconSetPrimitive {
     rings.forEach((pair, k) =>
       Cesium.Cartesian4.fromArray(pair, 0, this._viewRings[offset + k]),
     );
-    const entry = viewSheetTexture(context, sheet);
+    const entry = acquireViewSheet(context, sheet, this._viewTokens[index]);
     this._viewEntry[index] = entry;
     if (entry.state === 'loading') entry.listeners.add(this._onViewSheet);
   }
@@ -1605,11 +1750,28 @@ export class IconSetPrimitive {
   }
 
   _destroyBuffers() {
-    this._vertexArray?.destroy(); // destroys its buffers too
+    if (this._commands) {
+      for (const command of [
+        ...this._commands,
+        this._singleCommand,
+        this._surfaceCommand,
+        this._surfacePickCommand,
+      ]) {
+        if (command) command.vertexArray = undefined;
+      }
+    }
+    destroyResource(this._vertexArray); // destroys its buffers too
     this._vertexArray = null;
-    this._extras?.destroy();
-    this._extras = null;
+    if (this._buffers) {
+      for (const buffer of Object.values(this._buffers))
+        destroyResource(buffer);
+    }
     this._buffers = null;
+    destroyResource(this._extras);
+    this._extras = null;
+    this._extrasLine = null;
+    this._pickColors = null;
+    this._generation = -1;
   }
 
   isDestroyed() {
@@ -1617,19 +1779,23 @@ export class IconSetPrimitive {
   }
 
   destroy() {
-    for (const entry of this._viewEntry)
-      entry?.listeners.delete(this._onViewSheet);
+    if (this._destroyed) return undefined;
     this._stopAtlasListener?.();
-    this._destroyBuffers();
-    this._programs?.opaque.destroy();
-    this._programs?.translucent.destroy();
-    this._programs?.single.destroy();
-    this._programs?.surfacePick.destroy();
-    this._releaseAtlas();
+    this._stopAtlasListener = null;
+    this._releaseGpuResources();
+    destroyResource(this._programs?.opaque);
+    destroyResource(this._programs?.translucent);
+    destroyResource(this._programs?.single);
+    destroyResource(this._programs?.surfacePick);
+    this._programs = null;
+    this._commands = null;
+    this._singleCommand = null;
+    this._surfaceCommand = null;
+    this._surfacePickCommand = null;
     // The set outlives its renderer: release only the pick ids this one made.
     const set = this.set;
     for (let row = 0; row < set.count; row++) {
-      set.handleAt(row)?.pickId.destroy();
+      destroyResource(set.handleAt(row)?.pickId);
       set.setHandle(row, undefined);
     }
     set.onRelease = null;

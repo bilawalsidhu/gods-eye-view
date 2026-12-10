@@ -7265,7 +7265,8 @@ export function createCesiumDraw({
       ? {
           views(id, sheet) {
             const layout = viewLayout(sheet);
-            if (viewSheets.has(id)) {
+            const existed = viewSheets.has(id);
+            if (existed) {
               for (const record of sets.values()) {
                 if (record.kind !== 'icons') continue;
                 for (const item of record.items.values())
@@ -7287,7 +7288,7 @@ export function createCesiumDraw({
                 colour: sheet.colour === true,
               }),
             );
-            scene.requestRender();
+            if (existed) scene.requestRender();
           },
         }
       : {}),
