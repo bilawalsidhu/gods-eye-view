@@ -240,6 +240,120 @@ test('a dispatch waits out a lock another process holds and still starts', async
   );
 });
 
+test('an abort during a lock wait never starts the request', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-nominatim-abort-'));
+  const stateFile = path.join(dir, 'state.json');
+  const lockFile = `${stateFile}.lock.sqlite`;
+  const children = [];
+  t.after(() => {
+    for (const process of children) {
+      if (process.exitCode == null && process.signalCode == null)
+        process.kill();
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const holdMs = 1200;
+  const owner = startModule(timedHolderScript(lockFile, holdMs));
+  children.push(owner.child);
+  await owner.waitFor('LOCKED');
+
+  // Abort while the child still owns the lock, so the abort lands during the
+  // wait and dispatch can only see it when it re-checks under the lock.
+  const controller = new AbortController();
+  const aborted = new Promise((resolve) =>
+    setTimeout(() => {
+      controller.abort();
+      resolve();
+    }, 200),
+  );
+  let sent = 0;
+  const startedAt = Date.now();
+  const result = await createGateStateStore({ file: stateFile }).dispatch(
+    '2026-10-01',
+    {
+      clock: () => 1000,
+      dailyCap: 50,
+      minSpacingMs: 1100,
+      latestStartAt: 10_000,
+      signal: controller.signal,
+    },
+    () => {
+      sent += 1;
+      return Promise.resolve();
+    },
+  );
+  const waited = Date.now() - startedAt;
+  await aborted;
+  await owner.waitFor('RELEASED');
+  assert.equal((await owner.exited).code, 0);
+
+  assert.equal(result.status, 'abandoned', 'the abort wins over the lock wait');
+  assert.equal(sent, 0, 'an aborted dispatch never starts the transport');
+  assert.ok(
+    waited >= holdMs - 200,
+    `the dispatch waited for the lock (${waited}ms)`,
+  );
+  assert.equal(
+    createGateStateStore({ file: stateFile }).count('2026-10-01'),
+    0,
+    'an aborted dispatch spends no public slot',
+  );
+  assert.equal(
+    fs.existsSync(stateFile),
+    false,
+    'an aborted dispatch writes no state',
+  );
+});
+
+test('a deadline that passes during a lock wait abandons the request', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-nominatim-late-'));
+  const stateFile = path.join(dir, 'state.json');
+  const lockFile = `${stateFile}.lock.sqlite`;
+  const children = [];
+  t.after(() => {
+    for (const process of children) {
+      if (process.exitCode == null && process.signalCode == null)
+        process.kill();
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const holdMs = 900;
+  const owner = startModule(timedHolderScript(lockFile, holdMs));
+  children.push(owner.child);
+  await owner.waitFor('LOCKED');
+
+  let sent = 0;
+  const result = await createGateStateStore({ file: stateFile }).dispatch(
+    '2026-10-01',
+    {
+      clock: () => 1000,
+      dailyCap: 50,
+      minSpacingMs: 1100,
+      latestStartAt: 950,
+    },
+    () => {
+      sent += 1;
+      return Promise.resolve();
+    },
+  );
+  await owner.waitFor('RELEASED');
+  assert.equal((await owner.exited).code, 0);
+
+  assert.equal(
+    result.status,
+    'abandoned',
+    'the deadline is checked again after the lock wait',
+  );
+  assert.equal(sent, 0, 'a request past its deadline never starts');
+  assert.equal(
+    createGateStateStore({ file: stateFile }).count('2026-10-01'),
+    0,
+    'an abandoned dispatch spends no public slot',
+  );
+});
+
 test('a public pause stays authoritative while another process owns the lock', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-nominatim-pause-'));
   const stateFile = path.join(dir, 'state.json');

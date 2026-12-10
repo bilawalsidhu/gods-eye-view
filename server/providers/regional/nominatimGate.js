@@ -590,7 +590,13 @@ export function createGateStateStore({
     },
     async dispatch(
       day,
-      { clock, dailyCap, minSpacingMs, latestStartAt = Infinity },
+      {
+        clock,
+        dailyCap,
+        minSpacingMs,
+        latestStartAt = Infinity,
+        signal = null,
+      },
       start,
     ) {
       if (!file) {
@@ -621,7 +627,11 @@ export function createGateStateStore({
             writeDisk(state);
             memory = state;
           }
-          if (at > latestStartAt) {
+          // The wait for the lock can outlast the caller's patience, so check
+          // the abort and the deadline again now that nothing else can start
+          // this request. No await follows before `start()`, so an abort cannot
+          // slip in after this check.
+          if (signal?.aborted || at > latestStartAt) {
             result = { status: 'abandoned' };
             return;
           }
@@ -757,7 +767,10 @@ export function createNominatimGate({
     const key = String(config?.endpoint || '');
     if (until > (pausedUntilByEndpoint.get(key) || 0))
       pausedUntilByEndpoint.set(key, until);
-    if (config?.isPublic) void usageStore.pauseUntil(until);
+    // `markPause` already wrote the pause marker synchronously, so the caller
+    // need not wait for the durable consolidation; the store reports its own
+    // errors through `onError`, and the catch keeps a late failure quiet.
+    if (config?.isPublic) void usageStore.pauseUntil(until).catch(() => {});
   }
 
   function pauseEnd(config) {
@@ -897,6 +910,7 @@ export function createNominatimGate({
           dailyCap: config.dailyCap,
           minSpacingMs,
           latestStartAt: queuedAt + maxWaitMs,
+          signal,
         },
         start,
       );
