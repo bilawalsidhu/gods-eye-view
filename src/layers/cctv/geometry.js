@@ -31,12 +31,21 @@ const MONITOR_OCCLUDE_ALL_RAYS =
   MONITOR_OCCLUDE_BR |
   MONITOR_OCCLUDE_BL;
 
-/** Cosine threshold (sin of angle behind the monitor plane) to enter/exit rear occlusion. */
-const REAR_COS_ENTER = 1e-4;
-const REAR_COS_EXIT = -2e-3;
+/** Cosine threshold (sin of angle to the monitor plane) for strictly coplanar singularity hold. */
+const PLANE_EDGE_ON_EPS = 1e-6;
+/** Half-width (m) of the plane-straddling deadband when the eye sits directly on the monitor quad. */
+const GLASS_STRADDLE_EPS_M = 0.08;
 /** Normalized quad-coordinate margin (+hysteresis) so thick rays never graze the video edge. */
-const RAY_OCCLUDE_ENTER = 1.02;
-const RAY_OCCLUDE_EXIT = 1.05;
+const RAY_OCCLUDE_ENTER_MARGIN = 0.02;
+const RAY_OCCLUDE_EXIT_MARGIN = 0.05;
+/**
+ * Inset normalized half-extent for the non-planar actual-corner fallback test.
+ * Spherical `projectPoint` vs WGS84 ellipsoid puts actual wireframe corners up
+ * to ~0.56% inside the nominal [-1, 1]^2 quad at high latitudes; 0.99 avoids
+ * false-positive occlusion on unoccluded tether rays at the corner vertex while
+ * catching any off-plane ray that actually cuts into the video screen.
+ */
+const ACTUAL_CORNER_QUAD_HALF = 0.99;
 const COPLANAR_MOUNT_EPS_M = 1e-6;
 
 const MONITOR_CORNER_TESTS = Object.freeze([
@@ -47,43 +56,92 @@ const MONITOR_CORNER_TESTS = Object.freeze([
 ]);
 
 /**
- * Whether any positive-length sub-segment of the 2D segment `(u0, v0) -> (u1, v1)`
- * enters the open normalized monitor quad `(-half, half) x (-half, half)`.
+ * Whether any positive-length sub-segment of the 3D ray whose homogeneous
+ * forward projection onto the normalized monitor quad is `(u(s), v(s), w(s))`
+ * (`s in (0, 1)`) lies in front of the viewer (`w(s) > 0`) and enters the open
+ * normalized monitor quad `(-half, half) x (-half, half)`.
  */
-function segmentEntersMonitorQuad(u0, v0, u1, v1, half) {
-  const du = u1 - u0;
-  const dv = v1 - v0;
-  let tMin = 0;
-  let tMax = 1;
-  if (Math.abs(du) < 1e-12) {
-    if (u0 <= -half || u0 >= half) return false;
+function homogeneousSegmentEntersMonitorQuad(u0, v0, w0, u1, v1, w1, half) {
+  let sMin = 0;
+  let sMax = 1;
+
+  // Clip [sMin, sMax] against `a + s * (b - a) > 0` for each of 5 half-spaces.
+  // 1. w(s) > 0 (forward viewing direction from eye toward the monitor plane)
+  let a = w0;
+  let d = w1 - w0;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
   } else {
-    let a = (-half - u0) / du;
-    let b = (half - u0) / du;
-    if (a > b) {
-      const tmp = a;
-      a = b;
-      b = tmp;
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
     }
-    if (a > tMin) tMin = a;
-    if (b < tMax) tMax = b;
-    if (tMax <= tMin + 1e-6) return false;
+    if (sMax <= sMin + 1e-6) return false;
   }
-  if (Math.abs(dv) < 1e-12) {
-    if (v0 <= -half || v0 >= half) return false;
+
+  // 2. u(s) + half * w(s) > 0  (u / w > -half)
+  a = u0 + half * w0;
+  d = u1 + half * w1 - a;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
   } else {
-    let a = (-half - v0) / dv;
-    let b = (half - v0) / dv;
-    if (a > b) {
-      const tmp = a;
-      a = b;
-      b = tmp;
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
     }
-    if (a > tMin) tMin = a;
-    if (b < tMax) tMax = b;
-    if (tMax <= tMin + 1e-6) return false;
+    if (sMax <= sMin + 1e-6) return false;
   }
-  return tMax > tMin + 1e-6;
+
+  // 3. half * w(s) - u(s) > 0  (u / w < +half)
+  a = half * w0 - u0;
+  d = half * w1 - u1 - a;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
+  } else {
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
+    }
+    if (sMax <= sMin + 1e-6) return false;
+  }
+
+  // 4. v(s) + half * w(s) > 0  (v / w > -half)
+  a = v0 + half * w0;
+  d = v1 + half * w1 - a;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
+  } else {
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
+    }
+    if (sMax <= sMin + 1e-6) return false;
+  }
+
+  // 5. half * w(s) - v(s) > 0  (v / w < +half)
+  a = half * w0 - v0;
+  d = half * w1 - v1 - a;
+  if (Math.abs(d) <= 1e-12) {
+    if (a <= 0) return false;
+  } else {
+    const s0 = -a / d;
+    if (d > 0) {
+      if (s0 > sMin) sMin = s0;
+    } else if (s0 < sMax) {
+      sMax = s0;
+    }
+    if (sMax <= sMin + 1e-6) return false;
+  }
+
+  return sMax > sMin + 1e-6;
 }
 
 /**
@@ -154,20 +212,29 @@ export function monitorPlaneFrame(camera, geometry, positions) {
 
 /**
  * Determines which of the active camera's 4 frustum corner rays (and its
- * translucent viewshed volume) lie behind the monitor plane from `eye` and
- * must be hidden so translucent/depth-fail geometry never slices across the
- * live video quad.
+ * translucent viewshed volume) project across the active monitor video quad
+ * from `eye` — from BOTH front and rear hemispheres (360°) — and must be
+ * hidden so wireframe rays and translucent volume faces never slice across the
+ * live video feed.
  *
  * The monitor plane lies in the plane through `capCenter` perpendicular to
- * `forward` with half-extents `(halfW, halfH)`. When `eye` is on the mount's
- * side of that plane, every interior point of the 4 corner rays is strictly
- * closer than the plane and nothing is occluded (returns 0). When `eye` is on
- * the opposite (rear) side, projecting `mount` from `eye` onto the plane yields
- * normalized quad coordinates `(u, v)` where the video screen occupies
- * `[-1, 1] x [-1, 1]`. Because each corner ray terminates on a corner
- * `(sx, sy) in {-1, +1}^2` of that quad, the ray crosses behind the video
- * screen iff `sx * u < 1` and `sy * v < 1`; rays outside either edge remain
- * visible beside the monitor frame without touching a pixel of the video feed.
+ * `forward` with half-extents `(halfW, halfH)` so the video screen occupies
+ * `[-1, 1] x [-1, 1]` in normalized `(right, up)` coordinates. For any 3D
+ * point `X`, its sightline from `eye` meets the monitor plane in the forward
+ * viewing direction (`t > 0`, covering both behind-monitor `0 < t < 1` and
+ * in-front-of-monitor `t > 1` geometry) iff the homogeneous denominator
+ * `W(X) > 0`, at normalized coordinates `(U(X)/W(X), V(X)/W(X))`. Because
+ * each nominal corner ray terminates on `(sx, sy) in {-1, +1}^2`, an interior
+ * portion enters `(-1, 1)^2` iff `sx * U(mount) < W(mount)` and
+ * `sy * V(mount) < W(mount)` uniformly across front, rear, and oblique views.
+ * Rays projecting outside either edge (such as the bottom tether rays when
+ * viewing from behind the camera icon) remain visible without touching a pixel
+ * of the video feed.
+ *
+ * The translucent viewshed volume is hidden whenever `eye` lies on the rear
+ * side or outside the front-side frustum cone (where at least one pyramid side
+ * face projects directly across the monitor video), or whenever any ray is
+ * occluded.
  *
  * @param {{x: number, y: number, z: number}|null} eye - Viewer ECEF position.
  * @param {Object|null} plane - Result of `monitorPlaneFrame`.
@@ -214,8 +281,10 @@ export function monitorPlaneOcclusionMaskXYZ(
   const fy = forward.y;
   const fz = forward.z;
 
-  const dMountRaw =
-    (mount.x - cx) * fx + (mount.y - cy) * fy + (mount.z - cz) * fz;
+  const mx = mount.x - cx;
+  const my = mount.y - cy;
+  const mz = mount.z - cz;
+  const dMountRaw = mx * fx + my * fy + mz * fz;
   // Orient outward normal strictly away from the mount even if extreme ground
   // lift pushed the cap behind the nominal view ray.
   const sign = dMountRaw > COPLANAR_MOUNT_EPS_M ? -1 : 1;
@@ -228,63 +297,120 @@ export function monitorPlaneOcclusionMaskXYZ(
   if (!(eyeDist > 0)) return 0;
 
   const signedEye = sign * (ex * fx + ey * fy + ez * fz);
-  const cosRear = signedEye / eyeDist;
-  const wasBehind = (previousMask & MONITOR_OCCLUDE_VOLUME) !== 0;
+  const absCos = Math.abs(signedEye) / eyeDist;
 
-  if (signedEye <= 0) {
-    return wasBehind && cosRear >= REAR_COS_EXIT ? previousMask : 0;
+  // Strictly coplanar edge-on singularity (zero projected screen area):
+  // hold previous state so crossing the monitor plane never flashes rays.
+  if (absCos <= PLANE_EDGE_ON_EPS) {
+    return previousMask;
   }
-  if (!wasBehind && cosRear <= REAR_COS_ENTER) return 0;
 
-  // Degenerate coplanar mount: every ray lies in the monitor plane itself.
+  // Degenerate coplanar mount: every ray lies in the monitor plane itself and
+  // crosses the video quad from either side.
   if (signedMount >= -COPLANAR_MOUNT_EPS_M) {
     return MONITOR_OCCLUDE_ALL_RAYS | MONITOR_OCCLUDE_VOLUME;
   }
 
-  // Perspective projection of `mount` from `eye` onto the monitor plane.
-  const t = signedEye / (signedEye - signedMount);
-  const px = eyeX + t * (mount.x - eyeX) - cx;
-  const py = eyeY + t * (mount.y - eyeY) - cy;
-  const pz = eyeZ + t * (mount.z - eyeZ) - cz;
-  const u = (px * right.x + py * right.y + pz * right.z) / halfW;
-  const v = (px * up.x + py * up.y + pz * up.z) / halfH;
+  const rx = right.x;
+  const ry = right.y;
+  const rz = right.z;
+  const ux = up.x;
+  const uy = up.y;
+  const uz = up.z;
 
-  let mask = MONITOR_OCCLUDE_VOLUME;
+  const eyeU = (ex * rx + ey * ry + ez * rz) / halfW;
+  const eyeV = (ex * ux + ey * uy + ez * uz) / halfH;
+  const mountU = (mx * rx + my * ry + mz * rz) / halfW;
+  const mountV = (mx * ux + my * uy + mz * uz) / halfH;
+
+  // When the eye sits directly over the monitor quad and oscillates within
+  // ±GLASS_STRADDLE_EPS_M of the glass plane itself, keep the rear hemisphere
+  // sign active if all rays were already occluded so ±5 cm plane-crossing
+  // jitter never flickers, while exiting immediately if the eye slides past
+  // the quad edge (|eyeU| or |eyeV| > 1 + RAY_OCCLUDE_EXIT_MARGIN).
+  let effectiveSignedEye = signedEye;
+  if (
+    Math.abs(signedEye) <= GLASS_STRADDLE_EPS_M &&
+    Math.abs(eyeU) <= 1 + RAY_OCCLUDE_EXIT_MARGIN &&
+    Math.abs(eyeV) <= 1 + RAY_OCCLUDE_EXIT_MARGIN &&
+    (previousMask & MONITOR_OCCLUDE_ALL_RAYS) === MONITOR_OCCLUDE_ALL_RAYS
+  ) {
+    effectiveSignedEye = GLASS_STRADDLE_EPS_M;
+  }
+
+  const eyeSign = effectiveSignedEye > 0 ? 1 : -1;
+
+  // Homogeneous forward projection of `mount` onto the normalized monitor quad
+  // uniformly across rear (0 < t < 1) and front (t > 1) viewing hemispheres.
+  const wMount = eyeSign * (effectiveSignedEye - signedMount);
+  const uMount = eyeSign * (effectiveSignedEye * mountU - signedMount * eyeU);
+  const vMount = eyeSign * (effectiveSignedEye * mountV - signedMount * eyeV);
+
+  // Positive margin scale continuous across the mount plane (wMount = 0):
+  // equals wMount on the rear hemisphere and far behind the mount, and
+  // |signedMount| between the mount and monitor planes.
+  const marginScale = Math.max(Math.abs(wMount), -signedMount);
+
+  let mask = 0;
   const actualCorners = plane.corners;
   for (let i = 0; i < MONITOR_CORNER_TESTS.length; i++) {
     const [bit, key, sx, sy] = MONITOR_CORNER_TESTS[i];
-    const limit =
-      (previousMask & bit) !== 0 ? RAY_OCCLUDE_EXIT : RAY_OCCLUDE_ENTER;
-    let occluded = sx * u < limit && sy * v < limit;
+    const margin =
+      (previousMask & bit) !== 0
+        ? RAY_OCCLUDE_EXIT_MARGIN
+        : RAY_OCCLUDE_ENTER_MARGIN;
+    const tol = margin * marginScale;
+    let occluded = sx * uMount - wMount < tol && sy * vMount - wMount < tol;
     if (!occluded && actualCorners) {
       const c = actualCorners[key];
       if (c) {
-        const signedC =
-          sign * ((c.x - cx) * fx + (c.y - cy) * fy + (c.z - cz) * fz);
-        let qx;
-        let qy;
-        let qz;
-        if (signedC > 0) {
-          // Corner sits slightly on the rear/eye side due to spherical offsets:
-          // clip the behind-plane segment [mount, c] at the monitor plane.
-          const s = -signedMount / (signedC - signedMount);
-          qx = mount.x + s * (c.x - mount.x) - cx;
-          qy = mount.y + s * (c.y - mount.y) - cy;
-          qz = mount.z + s * (c.z - mount.z) - cz;
-        } else {
-          // Corner lies on or behind the monitor plane: project from eye onto plane.
-          const tc = signedEye / (signedEye - signedC);
-          qx = eyeX + tc * (c.x - eyeX) - cx;
-          qy = eyeY + tc * (c.y - eyeY) - cy;
-          qz = eyeZ + tc * (c.z - eyeZ) - cz;
+        const dx = c.x - cx;
+        const dy = c.y - cy;
+        const dz = c.z - cz;
+        const signedC = sign * (dx * fx + dy * fy + dz * fz);
+        const cornerU = (dx * rx + dy * ry + dz * rz) / halfW;
+        const cornerV = (dx * ux + dy * uy + dz * uz) / halfH;
+        const wCorner = eyeSign * (effectiveSignedEye - signedC);
+        const uCorner =
+          eyeSign * (effectiveSignedEye * cornerU - signedC * eyeU);
+        const vCorner =
+          eyeSign * (effectiveSignedEye * cornerV - signedC * eyeV);
+        if (
+          homogeneousSegmentEntersMonitorQuad(
+            uMount,
+            vMount,
+            wMount,
+            uCorner,
+            vCorner,
+            wCorner,
+            ACTUAL_CORNER_QUAD_HALF,
+          )
+        ) {
+          occluded = true;
         }
-        const u1 = (qx * right.x + qy * right.y + qz * right.z) / halfW;
-        const v1 = (qx * up.x + qy * up.y + qz * up.z) / halfH;
-        if (segmentEntersMonitorQuad(u, v, u1, v1, 1.0)) occluded = true;
       }
     }
     if (occluded) mask |= bit;
   }
+
+  // Translucent viewshed volume: visible only when the viewer is strictly
+  // inside the front-side frustum cone (zero pyramid side faces between eye
+  // and video) AND no corner ray crosses the monitor quad.
+  const volMargin =
+    (previousMask & MONITOR_OCCLUDE_VOLUME) !== 0
+      ? RAY_OCCLUDE_EXIT_MARGIN
+      : RAY_OCCLUDE_ENTER_MARGIN;
+  const volBound = -wMount - volMargin * marginScale;
+  const eyeInsideFrustum =
+    effectiveSignedEye < 0 &&
+    mask === 0 &&
+    volBound > 0 &&
+    Math.abs(uMount) < volBound &&
+    Math.abs(vMount) < volBound;
+  if (!eyeInsideFrustum) {
+    mask |= MONITOR_OCCLUDE_VOLUME;
+  }
+
   return mask;
 }
 
