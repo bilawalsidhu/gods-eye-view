@@ -35,12 +35,13 @@ export const TRAFFIC_SPRITE_BASE_SIZE = Object.freeze({
 export function spriteScaleForPixelSize(dotStyle, pixelSize) {
   const px = Number.isFinite(pixelSize) && pixelSize > 0 ? pixelSize : 5;
   if (dotStyle === 'vehicles') {
-    // Micro-scale overhead vehicles so dense freeways never overlap lane-to-lane.
-    return Math.min(px, 5.4) / 15.5;
+    // Symbolic readability floor (~10–13 px at city zoom); IconSetPrimitive's
+    // smooth-max grows seamlessly to exact ground-plane scale when zoomed in.
+    return Math.min(px, 6.8) / 9.5;
   }
-  // `dots`: inner luminous disc fills ~50% of the 20px canvas so soft glow/halo
-  // never clips at the quad edge.
-  return Math.min(px, 6.5) / 10.5;
+  // `dots`: bold luminous disc (~6–8.5 px visible core) with dark rim so
+  // bucket-colored dots pop clearly over both glow lines and 3D imagery.
+  return Math.min(px, 7.5) / 7.8;
 }
 
 const cache = new Map();
@@ -86,15 +87,25 @@ function drawDot(ctx, w, h, halo) {
     ctx.fill();
     return;
   }
-  // Crisp luminous drone-shot dot: hot core + subtle anti-aliased bloom skirt.
-  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 0.82);
-  glow.addColorStop(0, 'rgba(255,255,255,1)');
-  glow.addColorStop(0.38, 'rgba(255,255,255,0.96)');
-  glow.addColorStop(0.62, 'rgba(255,255,255,0.45)');
-  glow.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = glow;
+  // Crisp high-contrast dot: subtle dark contrast rim + bright saturated core
+  // so colored dots pop cleanly even directly on top of glowing road lines.
+  const rim = ctx.createRadialGradient(cx, cy, r * 0.44, cx, cy, r * 0.88);
+  rim.addColorStop(0, 'rgba(0,0,0,0.62)');
+  rim.addColorStop(0.68, 'rgba(0,0,0,0.42)');
+  rim.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = rim;
   ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.82, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r * 0.88, 0, Math.PI * 2);
+  ctx.fill();
+
+  const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 0.64);
+  core.addColorStop(0, 'rgba(255,255,255,1)');
+  core.addColorStop(0.68, 'rgba(255,255,255,0.98)');
+  core.addColorStop(0.88, 'rgba(255,255,255,0.68)');
+  core.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.64, 0, Math.PI * 2);
   ctx.fill();
 }
 

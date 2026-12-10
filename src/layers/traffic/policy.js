@@ -211,9 +211,9 @@ export const LANE_SPEED_FACTORS = Object.freeze([1.1, 1.0, 0.9]);
 
 /** Minimum longitudinal headway (m) between vehicles sharing a lane. */
 export const LANE_HEADWAY_M = Object.freeze({
-  free: 26,
-  sim: 26,
-  slow: 16,
+  free: 22,
+  sim: 22,
+  slow: 14,
   jam: 8,
 });
 
@@ -277,61 +277,61 @@ export const DARK_CASING_PAD_PX = 3;
 export const GLOW_LINE_SPEC = Object.freeze({
   normal: Object.freeze({
     free: Object.freeze({
-      color: Object.freeze(hexColor('#2ecc71', 0.38)),
-      widthPx: 7,
-      power: 0.1,
+      color: Object.freeze(hexColor('#2ecc71', 0.48)),
+      widthPx: 10,
+      power: 0.18,
       casing: false,
     }),
     slow: Object.freeze({
-      color: Object.freeze(hexColor('#f0b23e', 0.6)),
-      widthPx: 9,
-      power: 0.14,
+      color: Object.freeze(hexColor('#f0b23e', 0.72)),
+      widthPx: 12,
+      power: 0.22,
       casing: false,
     }),
     jam: Object.freeze({
-      color: Object.freeze(hexColor('#e05252', 0.85)),
-      widthPx: 12,
-      power: 0.2,
+      color: Object.freeze(hexColor('#e05252', 0.9)),
+      widthPx: 15,
+      power: 0.26,
       casing: false,
     }),
   }),
   mono: Object.freeze({
     free: Object.freeze({
-      color: Object.freeze([1, 1, 1, 0.26]),
-      widthPx: 6,
-      power: 0.1,
+      color: Object.freeze([1, 1, 1, 0.32]),
+      widthPx: 8,
+      power: 0.16,
       casing: false,
     }),
     slow: Object.freeze({
-      color: Object.freeze([1, 1, 1, 0.55]),
-      widthPx: 9,
-      power: 0.16,
+      color: Object.freeze([1, 1, 1, 0.62]),
+      widthPx: 11,
+      power: 0.22,
       casing: true,
     }),
     jam: Object.freeze({
-      color: Object.freeze([1, 1, 1, 0.95]),
-      widthPx: 13,
-      power: 0.24,
+      color: Object.freeze([1, 1, 1, 0.96]),
+      widthPx: 15,
+      power: 0.28,
       casing: true,
     }),
   }),
   crt: Object.freeze({
     free: Object.freeze({
-      color: Object.freeze([0, 1, 0.4, 0.55]),
-      widthPx: 9,
-      power: 0.3,
+      color: Object.freeze([0, 1, 0.4, 0.6]),
+      widthPx: 11,
+      power: 0.32,
       casing: true,
     }),
     slow: Object.freeze({
-      color: Object.freeze([1, 179 / 255, 0, 0.75]),
-      widthPx: 11,
-      power: 0.3,
+      color: Object.freeze([1, 179 / 255, 0, 0.8]),
+      widthPx: 13,
+      power: 0.32,
       casing: true,
     }),
     jam: Object.freeze({
-      color: Object.freeze([1, 59 / 255, 48 / 255, 0.95]),
-      widthPx: 14,
-      power: 0.3,
+      color: Object.freeze([1, 59 / 255, 48 / 255, 0.96]),
+      widthPx: 16,
+      power: 0.32,
       casing: true,
     }),
   }),

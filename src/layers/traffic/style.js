@@ -10,16 +10,12 @@ import {
   FLOW_BUCKET_COLORS,
   JAM_DOT_FAR_SCALE,
   SIM_DOT_COLOR,
-  LINES_ON_DOT_COLOR,
 } from './policy.js';
 
 export function createStyle({ state: layerState, parts }) {
-  /** The colour of a dot in `bucket` (null: simulated white; crisp white when glow lines carry bucket hue). */
+  /** The colour of a dot in `bucket` (null: simulated white; keeps bucket hue even with glow lines on). */
   function dotColor(bucket) {
-    if (!bucket) return SIM_DOT_COLOR;
-    if (layerState._liveMode && layerState._showLines)
-      return LINES_ON_DOT_COLOR;
-    return layerState._activeBucketColors[bucket];
+    return bucket ? layerState._activeBucketColors[bucket] : SIM_DOT_COLOR;
   }
 
   /** Paint a dot's point in its bucket's colour, as a late flow update does. */

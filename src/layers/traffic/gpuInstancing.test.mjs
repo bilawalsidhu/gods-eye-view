@@ -12,8 +12,8 @@ import { createLifecycle } from './lifecycle.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 import {
+  FLOW_BUCKET_COLORS,
   GLOW_LINE_SPEC,
-  LINES_ON_DOT_COLOR,
   TRAFFIC_TIER_BUDGETS,
 } from './policy.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
@@ -124,29 +124,53 @@ test('GPU icon mode schedules lerp segments and skips steady-state frames with z
   // Advance past 180 ms birth fade so all dots reach steady-state GPU travel.
   f.advance(250);
   const writesAfterFade = record.writes;
+  const posBefore = f.state._dots[0].point.pos.x;
   f.advance(16);
   assert.equal(
     record.writes,
     writesAfterFade,
     'steady-state GPU frame emits zero dot upserts',
   );
+  assert.notEqual(
+    f.state._dots[0].point.pos.x,
+    posBefore,
+    'steady-state GPU frame keeps dot.point.pos synced in place for zero-lag brackets',
+  );
 });
 
-test('switching Dots/Vehicles, migrating streaks/pulse, and white-over-glow-lines work in place', (t) => {
+test('dot starting at segment end with zero segDurationMs advances instead of sticking', (t) => {
+  const f = makeGpuFixture(t);
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const dot = f.state._dots[0];
+  dot.segIdx = 0;
+  dot.t = 1.0;
+  dot.segDurationMs = 0;
+  dot.direction = 1;
+  dot.dirty = true;
+  f.parts.animation.flushDirtyDots();
+  assert.equal(dot.segDurationMs, 0);
+  f.advance(50);
+  assert.ok(
+    dot.segIdx > 0 || dot.t < 0.99,
+    'dot at segment end advances cleanly onto next segment without sticking',
+  );
+});
+
+test('switching Dots/Vehicles, migrating streaks/pulse, and keeping bucket colors with glow lines work in place', (t) => {
   const f = makeGpuFixture(t);
   f.parts.animation.spawnDotsForRoad(f.road, 500, 4);
   f.state._roads = [f.road];
 
-  // With lines ON (default), dots are crisp white over glowing congestion lines.
+  // With lines ON (default), dots keep their bucket congestion color.
   const dotsRec = f.draw.set('traffic:gpu:dots');
   for (const item of dotsRec.items.values()) {
-    assert.deepEqual(item.color, LINES_ON_DOT_COLOR);
+    assert.deepEqual(item.color, FLOW_BUCKET_COLORS.free);
   }
 
-  // Toggling lines OFF restores bucket colors on dots.
+  // Toggling lines OFF keeps bucket colors on dots.
   f.parts.controls.methods.setParams({ lines: false });
   for (const item of dotsRec.items.values()) {
-    assert.notDeepEqual(item.color, LINES_ON_DOT_COLOR);
+    assert.deepEqual(item.color, FLOW_BUCKET_COLORS.free);
   }
 
   // Legacy lineStyle:'pulse' migrates to glow lines ON.
@@ -157,14 +181,14 @@ test('switching Dots/Vehicles, migrating streaks/pulse, and white-over-glow-line
   assert.equal(line.style.kind, 'glow');
   assert.equal(line.widthPx, GLOW_LINE_SPEC.normal.free.widthPx);
 
-  // Switching to Vehicles updates rotationMode & ground-plane sizing.
+  // Switching to Vehicles updates rotationMode & dynamic ground-plane sizing.
   f.state._iconTrueSize = true;
   f.parts.controls.methods.setParams({ dotStyle: 'vehicles' });
   for (const item of dotsRec.items.values()) {
     assert.equal(item.rotationMode, 'course');
     assert.equal(item.alignGroundPlane, true);
-    assert.ok(item.trueSizeM > 4 && item.trueSizeM < 7);
-    assert.ok(item.fadeByDistance.far <= 2500);
+    assert.ok(item.trueSizeM > 5 && item.trueSizeM < 8);
+    assert.ok(item.scaleByDistance.farValue >= 0.7);
   }
 
   // Legacy dotStyle:'streaks' migrates cleanly back to 'dots'.
@@ -232,7 +256,8 @@ test('getDetectableObjects evaluates live GPU-interpolated vehicle positions on 
   f.advance(1000);
   const detected = f.parts.controls.methods.getDetectableObjects();
   assert.equal(detected.length, 1);
-  assert.equal(detected[0].bracketHalfWidth, 6);
+  assert.equal(detected[0].bracketHalfWidth, 8);
+  assert.equal(detected[0].bracketHalfHeight, 6);
   assert.equal(detected[0].id, '');
   assert.notEqual(
     detected[0].position.x,

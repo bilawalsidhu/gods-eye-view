@@ -3982,7 +3982,8 @@ test('[AR-MultiLayer] launches, rail, air-quality AQI tiers, traffic JAM/free-fl
     assert.equal(cars.length, 3, '2 visible dots + 1 corridor JAM callout (hidden dot skipped)');
     assert.equal(cars[0].id, '', 'free-flow traffic dot stays bracket-only');
     assert.equal(cars[0].tier, 'veh_free');
-    assert.equal(cars[0].bracketHalfWidth, 6);
+    assert.equal(cars[0].bracketHalfWidth, 8);
+    assert.equal(cars[0].bracketHalfHeight, 6);
     assert.equal(cars[1].id, '', 'jam traffic dot is bracket-only (corridor carries JAM plate)');
     assert.equal(cars[1].tier, 'veh_jam');
     assert.equal(cars[1].salience, 0);

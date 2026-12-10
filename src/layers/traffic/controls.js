@@ -15,15 +15,16 @@ import { t, translateKnown } from '../../i18n/index.js';
 import { findFrame } from '../../render/rendererOf.js';
 import { trafficAnalystRecords } from './records.js';
 
-/** Tier-specific bracket sampling stride and ambient alpha multiplier. */
-const BRACKET_POLICY = Object.freeze({
-  veh_jam: Object.freeze({ stride: 2, alpha: 0.6 }),
-  veh_slow: Object.freeze({ stride: 3, alpha: 0.42 }),
-  veh_free: Object.freeze({ stride: 5, alpha: 0.26 }),
-  veh_nodata: Object.freeze({ stride: 6, alpha: 0.2 }),
-  vehicle: Object.freeze({ stride: 5, alpha: 0.24 }),
+/** Tier-specific ambient bracket alpha multiplier (no per-tier thinning). */
+const BRACKET_ALPHA = Object.freeze({
+  veh_jam: 0.92,
+  veh_slow: 0.82,
+  veh_free: 0.72,
+  veh_nodata: 0.58,
+  vehicle: 0.72,
 });
-const DOT_BRACKET_HALF_PX = 6;
+const DOT_BRACKET_HALF_W_PX = 8;
+const DOT_BRACKET_HALF_H_PX = 6;
 
 export function createControls({ state: layerState, parts, source }) {
   /** One status line: feed, drawn road source, then degraded-coverage notes. */
@@ -358,7 +359,6 @@ export function createControls({ state: layerState, parts, source }) {
             : Math.floor((0x100000000 * dotMax) / total);
         const pool = (layerState._detectPool ??= []);
         const now = layerState._gpuDots ? Date.now() : 0;
-        const thinByTier = total > 8;
 
         for (let i = 0; i < total; i++) {
           const dot = layerState._dots[i];
@@ -368,9 +368,8 @@ export function createControls({ state: layerState, parts, source }) {
           const tier = liveMode
             ? trafficBucketTier(dot.bucket || 'sim')
             : undefined;
-          const policy =
-            BRACKET_POLICY[tier || 'vehicle'] || BRACKET_POLICY.vehicle;
-          if (thinByTier && hash % policy.stride !== 0) continue;
+          const bracketAlpha =
+            BRACKET_ALPHA[tier || 'vehicle'] ?? BRACKET_ALPHA.vehicle;
 
           const pos = layerState._gpuDots
             ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
@@ -388,8 +387,8 @@ export function createControls({ state: layerState, parts, source }) {
               tier: undefined,
               salience: 0,
               depthTested: true,
-              bracketHalfWidth: DOT_BRACKET_HALF_PX,
-              bracketHalfHeight: DOT_BRACKET_HALF_PX,
+              bracketHalfWidth: DOT_BRACKET_HALF_W_PX,
+              bracketHalfHeight: DOT_BRACKET_HALF_H_PX,
               bracketAlpha: 1,
             };
             pool[slot] = entry;
@@ -403,9 +402,9 @@ export function createControls({ state: layerState, parts, source }) {
           entry.tier = tier;
           entry.salience = 0;
           entry.depthTested = true;
-          entry.bracketHalfWidth = DOT_BRACKET_HALF_PX;
-          entry.bracketHalfHeight = DOT_BRACKET_HALF_PX;
-          entry.bracketAlpha = policy.alpha;
+          entry.bracketHalfWidth = DOT_BRACKET_HALF_W_PX;
+          entry.bracketHalfHeight = DOT_BRACKET_HALF_H_PX;
+          entry.bracketAlpha = bracketAlpha;
           result.push(entry);
           if (result.length >= dotMax) break;
         }

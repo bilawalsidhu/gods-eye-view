@@ -39,19 +39,13 @@ const MAX_OVERSHOOT_MS = 250;
 const SHARED_CREEP_CYCLE_MS = SHARED_CREEP_MOVE_MS + SHARED_CREEP_STOP_MS;
 
 const VEHICLE_SCALE_BY_DISTANCE = Object.freeze({
-  near: 250,
+  near: 300,
   nearValue: 1.0,
-  far: 1500,
-  farValue: 0.35,
+  far: 3000,
+  farValue: 0.72,
 });
-const VEHICLE_FADE_BY_DISTANCE = Object.freeze({
-  near: 1400,
-  nearValue: 1.0,
-  far: 2400,
-  farValue: 0.0,
-});
-/** Real-world car length (m) for ground-plane micro-vehicle rendering. */
-const VEHICLE_TRUE_SIZE_M = 5.2;
+/** Real-world car/SUV length (m) for dynamic ground-plane vehicle rendering. */
+const VEHICLE_TRUE_SIZE_M = 6.2;
 
 function segmentBearing(road, segIdx, direction) {
   const courses = road?.segmentCourse;
@@ -303,7 +297,7 @@ export function createAnimation({ state: layerState, services, parts }) {
     icon.show = !hidden && fade > 0;
     if (dotStyle === 'vehicles') {
       icon.scaleByDistance = VEHICLE_SCALE_BY_DISTANCE;
-      icon.fadeByDistance = VEHICLE_FADE_BY_DISTANCE;
+      icon.fadeByDistance = dot.point.fadeByDistance;
       if (layerState._iconTrueSize) {
         icon.trueSizeM = VEHICLE_TRUE_SIZE_M;
         icon.alignGroundPlane = true;
@@ -637,7 +631,8 @@ export function createAnimation({ state: layerState, services, parts }) {
   /** Advance dot along segments by `travelM` metres (preserving exact headway). */
   function advanceAlongRoad(dot, travelM, now) {
     let rem = travelM;
-    while (rem > 0) {
+    const maxSteps = dot.numSegments + 2;
+    for (let step = 0; step < maxSteps && rem > 0; step++) {
       const length = Math.max(0.001, dot.segmentDist[dot.segIdx]);
       const available = (dot.direction > 0 ? 1 - dot.t : dot.t) * length;
       if (rem < available) {
@@ -680,14 +675,15 @@ export function createAnimation({ state: layerState, services, parts }) {
         MAX_OVERSHOOT_MS,
         Math.max(0, now - dot.nextEventMs),
       );
-      let burst = 1;
-      if (dot.jamCreep) {
+      let burst = now < (dot.stoppedUntil || 0) ? 0 : 1;
+      if (burst > 0 && dot.jamCreep) {
         const clock = sharedCreepClock(dot.roadHash, now);
         burst = clock.moving ? CREEP_BURST : 0;
       }
+      // Do not gate on `segDurationMs > 0` — a dot starting at `t = 1` (or `t = 0`
+      // reverse) or on a zero-length segment must still advance instead of sticking.
       const atSegmentEnd =
-        dot.segDurationMs > 0 &&
-        (dot.direction > 0 ? dot.t >= 0.9999 : dot.t <= 0.0001);
+        burst > 0 && (dot.direction > 0 ? dot.t >= 0.9999 : dot.t <= 0.0001);
       if (atSegmentEnd) {
         const next = dot.segIdx + dot.direction;
         if (next < 0 || next >= dot.numSegments) {
@@ -701,7 +697,7 @@ export function createAnimation({ state: layerState, services, parts }) {
         }
         dot.segIdx = next;
         dot.t = dot.direction > 0 ? 0 : 1;
-        if (overshootMs > 0 && burst > 0) {
+        if (overshootMs > 0) {
           advanceAlongRoad(dot, (overshootMs / 1000) * dot.mps * burst, now);
         }
       }
@@ -713,10 +709,10 @@ export function createAnimation({ state: layerState, services, parts }) {
   /**
    * Per-frame animation callback registered on `scene.preRender`.
    *
-   * In GPU icons mode, 97–99% of dots are skipped in O(1) while the vertex
-   * shader moves them smoothly along their offset lane segments; only dots
-   * crossing a segment boundary, toggling shared jam creep, fading, or sitting
-   * on easing road heights are written via dirty-row upserts.
+   * In GPU icons mode, 97–99% of dots skip GPU upserts in O(1) while the vertex
+   * shader moves them smoothly along their offset lane segments; we still keep
+   * `dot.point.pos` synced in-place via 3-float lerp (~0.04 ms, zero GPU writes)
+   * so 2D detection brackets stay pixel-locked between 125 ms label solves.
    */
   function animate() {
     syncRenderDemand();
@@ -741,8 +737,10 @@ export function createAnimation({ state: layerState, services, parts }) {
             dot.retiring > 0 ||
             now - dot.born < DOT_FADE_MS ||
             (dot.fadeWakeMs > 0 && now >= dot.fadeWakeMs);
-          if (!dot.dirty && !roadMoved && !fading && now < dot.nextEventMs)
+          if (!dot.dirty && !roadMoved && !fading && now < dot.nextEventMs) {
+            if (dot.point.show !== false) syncDotPosition(dot, now);
             continue;
+          }
           frameItems.push(stepGpuDot(dot, now));
         }
         if (frameItems.length)
