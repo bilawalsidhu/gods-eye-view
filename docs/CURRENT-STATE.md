@@ -978,7 +978,8 @@ pass until the heading is pressed.
 Each row counts down to its pass ("in 12:34", "Up now · 3:20 left", then its
 age; `countdownText` in `src/ui/contextTime.js`), and has a Path button that
 draws its ground track on the map and flies the camera out above the place
-far enough to show it. A recent swath pass in light of Sentinel-2A, 2B or 2C,
+far enough to show it. Path is pressed while that track is on the map and
+takes it off again; after Hide on map it draws it again. A recent swath pass in light of Sentinel-2A, 2B or 2C,
 Landsat 8 or 9, or NOAA-21 also has an Image button: it turns Recent Imagery
 on over the place, filtered to that satellite, with that day pinned
 (`showPassImagery` in `src/ui/imageryHere.js`), and shows it in Inspect over
@@ -986,7 +987,8 @@ the card) and Next satellite pass (`next_satellite_pass`: the next pass
 over the place of a satellite by name or NORAD number, the ISS by default; a
 name several satellites share, such as Sentinel-2, a constellation, or an
 emptied name with one of the Satellites layer's categories gives the first
-to rise). A typed place or the view gets a pin for the observer, named for
+to rise; a name given with a category finds only the satellites the layer
+puts in it, so the stations group's CubeSats are no stations). A typed place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
 

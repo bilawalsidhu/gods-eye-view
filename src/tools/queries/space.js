@@ -399,15 +399,17 @@ export async function candidatesFor(args, services, signal) {
       missing: 'The ISS is not in the stations catalog right now',
     };
   let found = matchSatellites(entries, wanted);
-  // The observers' rocket bodies and covers are debris, as on the globe.
-  if (category === 'classified')
+  // A name in a category keeps to it as the globe draws it: the stations
+  // group's CubeSats are no stations, the observers' rocket bodies and
+  // covers are debris.
+  if (category)
     found = found.filter(
       (entry) =>
         classifySatellite({
           noradId: entry.norad,
           name: entry.name,
           group: entry.group,
-        }) === 'classified',
+        }) === category,
     );
   // Not in the group asked for: the name may well be in another.
   if (!found.length && args.group && !category) {
