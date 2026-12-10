@@ -8,7 +8,7 @@ import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { attachTileTreePruning } from './photorealTilePruning.js';
 
 export { selectMapStartupRoute } from '../../maps/startupRoute.js';
-export { browserMemoryClass } from './memoryClass.js';
+export { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 
 const clean = (value) => String(value || '').trim();
 
