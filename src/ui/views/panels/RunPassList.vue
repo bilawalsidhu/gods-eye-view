@@ -92,10 +92,11 @@ const several = computed(() => new Set(entries.value.map(({ item }) => runText(i
 const peakText = (item) => t('{n}°', { n: formatNumber(Math.round(item.pass.maxDeg)) });
 
 // A row's click puts its pass in the card and shows its path; a path that
-// already shows stays (showPath on the shown one would hide it).
+// is already on the map stays (showPath on the shown one would hide it),
+// and one Hide on map took off is drawn again.
 function pick(index) {
   picked.value = index;
-  if (props.run.pathShown !== index && hasPath(props.run.evidence[index])) store.showPath(props.run.runId, index);
+  if (!(props.run.pathShown === index && props.run.artifactsShown) && hasPath(props.run.evidence[index])) store.showPath(props.run.runId, index);
 }
 </script>
 
@@ -116,7 +117,7 @@ function pick(index) {
             v-if="hasPath(card)"
             class="entity-card__action"
             data-run-action="path"
-            :pressed="run.pathShown === cardIndex"
+            :pressed="run.pathShown === cardIndex && Boolean(run.artifactsShown)"
             :title="t('Show the path of {name}', { name })"
             @click="store.showPath(run.runId, cardIndex)"
             ><UiIcon name="timeline" :size="14" />{{ t('Path') }}</UiButton

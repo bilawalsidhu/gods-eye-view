@@ -229,6 +229,24 @@ test('a row puts its pass in the card and shows its path; clicking it again keep
   assert.equal($('[data-run-pass-card] [data-run-action="path"]').getAttribute('aria-pressed'), 'true');
 });
 
+test('after Hide on map the card’s Path is not pressed, and a row’s click draws its path again', async (t) => {
+  const h = await mount(t, { evidence: [pass(75, 6), pass(200, 6)] });
+  const second = () => $$('[data-run-pass-row]')[1];
+  const path = () => $('[data-run-pass-card] [data-run-action="path"]');
+  second().click();
+  await nextTick();
+  assert.equal(path().getAttribute('aria-pressed'), 'true');
+  h.runs.hideArtifacts(h.runId);
+  await nextTick();
+  assert.equal(path().getAttribute('aria-pressed'), 'false', 'a hidden path is not pressed');
+  second().click();
+  await nextTick();
+  const run = h.runs.get(h.runId);
+  assert.equal(run.pathShown, 1);
+  assert.equal(run.artifactsShown, true, 'the row’s click drew it again');
+  assert.equal(path().getAttribute('aria-pressed'), 'true');
+});
+
 test('a pass under way counts down in its row', async (t) => {
   await mount(t, { evidence: [pass(-2, 6), pass(200, 6)] });
   const left = $('[data-run-pass-row] .run-passes__left');
