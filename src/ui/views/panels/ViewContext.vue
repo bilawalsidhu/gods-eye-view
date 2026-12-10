@@ -916,9 +916,11 @@ async function openImagery(event) {
   if (!held || button.isConnected) return;
   const fell = doc.activeElement;
   if (fell && fell !== doc.body && !(viewBox.value && fell === rowFallback(viewBox.value))) return;
-  // The run's panel shows as soon as it starts: focus waits there, not on
-  // the page, until its days come.
-  const parked = doc.querySelector('[data-context-section="recent-imagery"] button');
+  // The run's panel shows as soon as it starts: focus waits there (on the
+  // panel itself until the readout's buttons arrive), not on the page,
+  // until its days come.
+  const waiting = doc.querySelector('[data-context-section="recent-imagery"]');
+  const parked = waiting?.querySelector('button') ?? waiting;
   parked?.focus({ preventScroll: true });
   await waitForImageryInInspect(IMAGERY_SHOW_WAIT_MS);
   await nextTick();
@@ -932,6 +934,7 @@ async function openImagery(event) {
     imageryDayButton(section) ??
     list ??
     section?.querySelector('button') ??
+    section ??
     (box && rowFallback(box)) ??
     doc.querySelector('#global-context-panel [data-rail-scroller][tabindex]');
   target?.focus({ preventScroll: true });

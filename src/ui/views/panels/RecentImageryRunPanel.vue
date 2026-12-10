@@ -38,6 +38,7 @@ onBeforeUnmount(() => {
     v-if="holds"
     class="view-context__imagery run-imagery"
     data-context-section="recent-imagery"
+    tabindex="-1"
     :aria-label="t('Recent imagery')"
   >
     <div ref="host" class="view-context__imagery-host"></div>
