@@ -266,18 +266,28 @@ export function viewOf(bounds) {
 }
 
 /**
- * Where Recent Imagery looks for a run's place: a drawn line or shape's box
- * or the view's (`bounds`), or the point it runs on (`lat`, `lon`).
+ * Where Recent Imagery looks for a run's place: a drawn line or shape's box,
+ * the view's, or a selected site's outline (`bounds`), or the point it runs
+ * on (`lat`, `lon`).
  * @param {?object} scope
  * @returns {?({bounds: object} | {lat: number, lon: number})}
  */
 export function imageryPlace(scope) {
   if (!scope) return null;
-  const bounds = scopeBox(scope);
+  const bounds = scopeBox(scope) ?? outlineOf(scope);
   if (bounds) return { bounds };
   const at = scopePoint(scope);
   return at && Number.isFinite(at.lat) && Number.isFinite(at.lon)
     ? { lat: at.lat, lon: at.lon }
+    : null;
+}
+
+/** A selected site's outline box (runScopes' `bounds`), or null. */
+function outlineOf(scope) {
+  const box = scope.kind === 'entity' ? scope.bounds : null;
+  return box &&
+    [box.west, box.south, box.east, box.north].every(Number.isFinite)
+    ? { west: box.west, south: box.south, east: box.east, north: box.north }
     : null;
 }
 
@@ -292,9 +302,11 @@ export function imageryPlace(scope) {
  * @param {?() => ?object} [options.currentView] The camera's view as
  *   runScopes reads it, at the moment of asking (see viewOf); without it,
  *   Context's last view.
- * @param {?(place: object, pick: {satellite: string, day: string}) =>
- *   Promise<boolean>} [options.showImagery] Shows a pass's picture in
- *   Recent Imagery (see showPassImagery); without it, Image does nothing.
+ * @param {?(place: object, pick: {satellite: string, day: string},
+ *   scope: object) => Promise<boolean | {run: object}>} [options.showImagery]
+ *   Shows a pass's picture in Recent Imagery over the run's place
+ *   (`imageryPlace`) or its scope, `{run}` when a Recent Imagery run shows
+ *   it; without it, Image does nothing.
  * @returns {{registry: object, runs: object, scopes: () => object[],
  *   start: (request: object) => {run?: object, error?: Error},
  *   destroy: () => void}} `scopes` and `start` as TOOLS ▸ Workflows uses
@@ -350,7 +362,9 @@ export function installWorkflows({
       const record = runs.get(runId);
       const pick = record?.evidence[index]?.imagery;
       const place = pick ? imageryPlace(record.resolvedInput.scope) : null;
-      return place && showImagery ? showImagery(place, pick) : false;
+      return place && showImagery
+        ? showImagery(place, pick, record.resolvedInput.scope)
+        : false;
     },
     open: ({ layerId, id }) => {
       if (layerId === 'cctv')

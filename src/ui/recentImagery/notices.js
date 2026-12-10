@@ -8,6 +8,23 @@ import { formatQuantity } from '../unitLabels.js';
 export const ESRI_NOTE = msg(
   'Imagery on Esri · Google 3D returns when cleared',
 );
+const ESRI_KEPT = msg('Imagery stays on Esri · CLEAR to use Google 3D');
+
+// A run's readout has Remove where the layer's own readout has CLEAR.
+const RUN_WORDING = new Map([
+  [ESRI_NOTE, msg('Imagery on Esri · Google 3D returns on Remove')],
+  [ESRI_KEPT, msg('Imagery stays on Esri · Remove to use Google 3D')],
+]);
+
+/**
+ * A notice as a workflow run's readout says it (English; localizeNotice
+ * translates it).
+ * @param {string} text
+ * @returns {string}
+ */
+export function runWording(text) {
+  return RUN_WORDING.get(text) ?? text;
+}
 
 // The layer keeps its notices and box refusals in English (AI tools read the
 // same snapshot); translate the ones we write, show anything else as it came.
@@ -17,7 +34,8 @@ const LAYER_NOTICES = new Set([
   msg('Search cancelled'),
   msg('Esri map unavailable · no swipe'),
   msg('Swipe needs a globe map'),
-  msg('Imagery stays on Esri · CLEAR to use Google 3D'),
+  ESRI_KEPT,
+  ...RUN_WORDING.values(),
   // Box refusals the layer writes itself (layers/recentImagery/index.js).
   msg('Point the camera at the ground to use the view'),
   msg('That point cannot anchor a box'),
@@ -26,7 +44,7 @@ const LAYER_NOTICES = new Set([
 ]);
 // Refusals with a value in them (layers/recentImagery/model.js and
 // imageryBoxTool.js); fixed refusals there are msg() text for translateKnown.
-const TOO_LARGE = /^(Box|View) is ([\d,]+) km wide · limit ([\d,]+) km$/;
+const TOO_LARGE = /^(Box|View|Area) is ([\d,]+) km wide · limit ([\d,]+) km$/;
 const POLAR = /^Imagery stops at ±([\d.]+)° latitude$/;
 
 /**
@@ -56,9 +74,11 @@ export function localizeNotice(text) {
       useGrouping: true,
     }),
   };
-  return tooLarge[1] === 'Box'
-    ? t('Box is {size} wide · limit {limit}', values)
-    : t('View is {size} wide · limit {limit}', values);
+  if (tooLarge[1] === 'Box')
+    return t('Box is {size} wide · limit {limit}', values);
+  if (tooLarge[1] === 'Area')
+    return t('Area is {size} wide · limit {limit}', values);
+  return t('View is {size} wide · limit {limit}', values);
 }
 
 /**

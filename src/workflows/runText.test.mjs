@@ -28,3 +28,15 @@ test('a failed run gives the tool’s own reason in English and its kind in anot
   assert.equal(runStatusText(failed('mystery', 'Boom')), 'Fehlgeschlagen');
   assert.equal(runStatusText({ status: 'failed' }), 'Fehlgeschlagen');
 });
+
+test('a live workflow’s refusal shows as it came, already in the page’s language', (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('de');
+  assert.equal(
+    runStatusText(
+      failed('refused', 'Box ist 1.200 km breit · Grenze 1.000 km'),
+    ),
+    'Box ist 1.200 km breit · Grenze 1.000 km',
+  );
+  assert.equal(runStatusText(failed('refused', '')), 'Fehlgeschlagen');
+});

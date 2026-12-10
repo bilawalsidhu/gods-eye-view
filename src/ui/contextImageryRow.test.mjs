@@ -25,6 +25,11 @@ import { useDisplayStore } from './stores/display.js';
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
 import { createRecentImageryPanel } from './recentImagery.js';
 import { displayDay } from '../layers/recentImagery/display.js';
+import { composeCatalog } from '../tools/catalog.js';
+import { createWorkflowRegistry } from '../workflows/registry.js';
+import { createRuns } from '../workflows/runs.js';
+import { useRunsStore } from './stores/runs.js';
+import { installRecentImageryWorkflow } from '../app/recentImageryWorkflow.js';
 import {
   candidate,
   fakeCatalog,
@@ -71,8 +76,14 @@ function imageryLayer(clock) {
   return { layer, catalog };
 }
 
-/** Context mounted with the bridge, a camera the test points, and Recent Imagery. */
-function fixture(t, { startOpen = true, clock = { now: NOW } } = {}) {
+/**
+ * Context mounted with the bridge, a camera the test points, and Recent
+ * Imagery; with `workflow`, as the app installs it: a run per way in.
+ */
+function fixture(
+  t,
+  { startOpen = true, clock = { now: NOW }, workflow = false } = {},
+) {
   resetListCardMemory();
   resetContextLists();
   const realFetch = globalThis.fetch;
@@ -142,6 +153,34 @@ function fixture(t, { startOpen = true, clock = { now: NOW } } = {}) {
   });
   chrome.publish(owner, 'global-context-panel', { collapsed: !startOpen });
   chrome.publish(owner, 'data-panel', { collapsed: true });
+  if (workflow) {
+    const registry = createWorkflowRegistry();
+    const runs = createRuns({
+      registry,
+      catalog: composeCatalog({ tools: [] }),
+    });
+    const store = useRunsStore(pinia);
+    store.connect({
+      runs,
+      registry,
+      scopes: () => [
+        {
+          key: 'view',
+          label: 'This view',
+          scope: { kind: 'scene', bounds: { ...rect }, name: 'This view' },
+        },
+      ],
+    });
+    const remove = installRecentImageryWorkflow({
+      workflows: { registry, runs },
+      dataManager: manager,
+      layer,
+    });
+    t.after(() => {
+      remove();
+      store.connect(null);
+    });
+  }
 
   const setCamera = (next, height = CITY_M) => {
     rect = next;
@@ -381,8 +420,8 @@ test('camera motion withdrawing a focused row keeps focus in Context', async (t)
   );
 });
 
-test('Enter on the row hands focus to the Imagery section in Inspect, not the body', async (t) => {
-  const f = fixture(t);
+test('Enter on the row hands focus to the imagery in its run, not the body', async (t) => {
+  const f = fixture(t, { workflow: true });
   await f.point(AUSTIN);
   await f.answer(CLEAR_DAYS);
   const row = f.imageryRow();
@@ -403,7 +442,7 @@ test('Enter on the row hands focus to the Imagery section in Inspect, not the bo
 });
 
 test('Enter on the row lands on the focused day, where arrow keys walk the days', async (t) => {
-  const f = fixture(t);
+  const f = fixture(t, { workflow: true });
   // The readout in its body, as the layer panel mounts it, updated when the
   // layer invalidates it.
   let readout = null;

@@ -16,7 +16,6 @@ import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
 import { listCardMemory } from './kit/ContextListCard.vue';
 import {
   PRODUCTS,
-  creditFor,
   boxKey,
   hhmm,
   nonCrossingBoxes,
@@ -30,6 +29,7 @@ import {
 } from '../data/archiveSatellites.js';
 import {
   ESRI_NOTE,
+  runWording,
   clearDayNote,
   localizeNotice,
 } from './recentImagery/notices.js';
@@ -221,7 +221,7 @@ function revealCard(scroller, card) {
 
 /**
  * Mount the readout into the panel body.
- * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function, onPresence: (state: ?{count: ?number}) => void }} deps
+ * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function, placeControls?: boolean, onPresence: (state: ?{count: ?number}) => void }} deps
  * @returns {{ root: HTMLElement, exportImage: (slot?: 'a' | 'b') => Promise<boolean>, update: () => void, destroy: () => void } | null}
  */
 export function createRecentImageryPanel({
@@ -234,6 +234,7 @@ export function createRecentImageryPanel({
   createObjectUrl = (blob) => URL.createObjectURL(blob),
   revokeObjectUrl = (url) => URL.revokeObjectURL(url),
   requestRender = () => findFrame(viewer)?.requestRender('recent-imagery'),
+  placeControls = true,
   onPresence,
 } = {}) {
   const document = container?.ownerDocument;
@@ -343,6 +344,8 @@ export function createRecentImageryPanel({
   }
 
   function actionsView() {
+    // A workflow run sets the area; its readout has no place buttons.
+    if (!placeControls) return [];
     return [
       {
         id: 'box',
@@ -386,9 +389,9 @@ export function createRecentImageryPanel({
   // ---- notice -----------------------------------------------------------
   function noticeView() {
     const warning = snapshot.boxError || snapshot.error || exportError;
-    const text = localizeNotice(
-      warning || snapshot.notice || (snapshot.borrowedEsri ? ESRI_NOTE : ''),
-    );
+    const raw =
+      warning || snapshot.notice || (snapshot.borrowedEsri ? ESRI_NOTE : '');
+    const text = localizeNotice(placeControls ? raw : runWording(raw));
     return {
       text,
       warn: Boolean(warning),
@@ -707,28 +710,6 @@ export function createRecentImageryPanel({
         text: t('Daily overview shows little detail in a box this small'),
         muted: true,
       });
-    if (
-      snapshot.sources.hls ||
-      snapshot.sources.viirs ||
-      (snapshot.focus && snapshot.focus.product !== 'S2')
-    )
-      lines.push({
-        id: 'credit',
-        text: t(
-          'Imagery: NASA GIBS and Worldview · HLS (Sentinel-2, Landsat 8/9) and VIIRS',
-        ),
-        muted: true,
-      });
-    const s2Day =
-      snapshot.focus?.product === 'S2'
-        ? snapshot.focus.day
-        : snapshot.candidates.find((day) => day.product === 'S2')?.day;
-    if (s2Day)
-      lines.push({
-        id: 'credit-s2',
-        text: creditFor({ product: 'S2', day: s2Day }),
-        muted: true,
-      });
     return lines;
   }
 
@@ -1011,13 +992,25 @@ export function createRecentImageryPanel({
       if (!chip.disabled) pin(chip.dataset.slot, card.dataset.key);
       return;
     }
-    // A day's tile shows it as A; in A / B it previews, and the
-    // A and B chips pick the side.
+    // A day's tile shows it as A. In A / B it pins the first empty side, A
+    // then B, so a satellite filter cannot take it away; with both pinned it
+    // previews, and the A and B chips pick the side.
     if (card && target.closest('.ri-card-open')) {
       exportError = null;
       dropPendingShow();
       const key = card.dataset.key;
       const show = card.querySelector('.ri-chip[data-slot="a"]');
+      const pins = snapshot.pins ?? {};
+      const pinned = [pins.a?.key, pins.b?.key];
+      if (snapshot.mode === 'ab' && show && !show.disabled) {
+        if (pinned.includes(key)) return;
+        const side = !pinned[0] ? 'a' : !pinned[1] ? 'b' : null;
+        if (side) {
+          recordDayPick(key, side);
+          layer.setAssignment(side, key);
+          return;
+        }
+      }
       if (snapshot.mode === 'ab' || !show || show.disabled) {
         recordDayPick(key);
         layer.preview(key);

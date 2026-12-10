@@ -16,20 +16,10 @@ import {
 } from './omnibarGuide.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
-import { t as translate } from '../i18n/index.js';
-import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
-import { escapeRegExp } from './omnibarRows.js';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = (selector) => document.querySelector(selector);
 const until = (t, check) => t.waitFor(check, { timeout: 5000 });
-
-// The walk names the Recent Imagery buttons by the buttons' own labels.
-const USE_VIEW = translate(RI_BUTTON_LABELS.useView);
-const ZOOM_IN = translate(RI_BUTTON_LABELS.zoomIn);
-/** A pattern from a template whose ${} parts match literally. */
-const said = (strings, ...parts) =>
-  new RegExp(String.raw(strings, ...parts.map(escapeRegExp)));
 
 // The walk looks at its step four times a second and moves on 350 ms after
 // a press. To check that it stayed, wait out three looks (or its end) rather
@@ -380,7 +370,10 @@ test('the properties topic walks to the Visual panel’s label settings without 
   assert.doesNotMatch(textsOf(steps), /Properties holds/);
 });
 
-/** Context with its Inspect tab and the imagery list, shown in Inspect. */
+/**
+ * TOOLS with Recent Imagery's workflow row, its Setup, and Context with the
+ * run's imagery readout.
+ */
 function contextWithImagery(t) {
   document.body.replaceChildren();
   const add = (tag, id, parent = document.body) => {
@@ -388,22 +381,32 @@ function contextWithImagery(t) {
     if (id) element.id = id;
     return element;
   };
+  const left = add('nav');
+  left.className = 'ui-rail--left';
+  const toolsButton = add('button', null, left);
+  toolsButton.className = 'ui-rail__item';
+  toolsButton.dataset.railItem = 'utilities-panel';
+  const tools = add('section', 'utilities-panel');
+  tools.dataset.panelId = 'utilities-panel';
+  const row = add('button', null, tools);
+  row.dataset.workflow = 'recent_imagery';
   const rail = add('nav');
   rail.className = 'ui-rail ui-rail--right';
   const contextButton = add('button', null, rail);
   contextButton.className = 'ui-rail__item';
   contextButton.dataset.railItem = 'global-context-panel';
-  const inspectTab = add('button', 'context-tab-inspect');
+  const openSetup = () => {
+    const form = add('form', 'workflow-setup-recent_imagery');
+    const run = add('button', null, form);
+    run.dataset.workflowAction = 'run';
+    return run;
+  };
   const section = add('section');
-  section.className = 'view-context__imagery';
+  section.dataset.contextSection = 'recent-imagery';
   const body = add('div', 'recent-imagery-panel-body', section);
   const readout = add('section', null, body);
   readout.className = 'recent-imagery-readout';
   readout.dataset.mode = 'image';
-  const useView = add('button', null, readout);
-  useView.dataset.actionId = 'use-view';
-  const zoomIn = add('button', 'ri-zoom-in', readout);
-  zoomIn.disabled = true;
   const days = add('section', null, readout);
   days.className = 'ri-strip';
   const rows = add('ul', null, days);
@@ -420,58 +423,57 @@ function contextWithImagery(t) {
     return { card, tile, chip };
   };
   return {
+    toolsButton,
+    row,
+    openSetup,
     contextButton,
-    inspectTab,
     section,
     body,
-    useView,
+    readout,
     days,
     rows,
-    zoomIn,
     slotA,
     addDay,
   };
 }
 
 function imageryWalk(enabled = true) {
-  return layerGuide(
-    { id: 'recent-imagery', shown: 'Recent Imagery' },
-    () => enabled,
-    { readAltitude: () => 0 },
-  );
+  const on = typeof enabled === 'function' ? enabled : () => enabled;
+  return layerGuide({ id: 'recent-imagery', shown: 'Recent Imagery' }, on, {
+    readAltitude: () => 0,
+  });
 }
 
-test('the Recent Imagery walk ends on its section in Context: Inspect, Use view, a day', (t) => {
-  const { contextButton, inspectTab, section, useView, rows, addDay } =
+test('the Recent Imagery walk: TOOLS, its row, Run, then a day in its run', (t) => {
+  const { toolsButton, row, openSetup, contextButton, rows, addDay } =
     contextWithImagery(t);
-  const steps = imageryWalk();
-  const tail = steps.slice(-5);
-  assertSameNode(tail[0].targets()[0], contextButton);
-  // Another tab shows (News's list): Inspect brings the section back.
-  section.remove();
-  assertSameNode(tail[1].targets()[0], inspectTab);
-  assert.match(tail[1].text(), /Inspect/);
-  assert.equal(tail[1].skip(), false);
-  assert.equal(tail[1].done(), false);
-  document.body.append(section);
-  assert.equal(tail[1].done(), true);
-  assert.equal(tail[1].skip(), true, 'already in Inspect');
-  assertSameNode(tail[2].targets()[0], useView);
-  assert.equal(tail[2].done(), false);
-  assert.equal(tail[4].skip(), true);
-  addDay();
-  assert.equal(tail[2].done(), true);
-  assert.equal(tail[3].skip(), true);
-  // The days' rows: the strip itself draws no box in Inspect.
-  assertSameNode(tail[4].targets()[0], rows);
-  assert.equal(tail[4].done(), false);
-  // No "fine-tune" offer: its settings are the list itself.
-  assert.ok(steps.every((step) => !step.offer));
+  let on = false;
+  const steps = imageryWalk(() => on);
+  assertSameNode(steps[0].targets()[0], toolsButton);
   assert.ok(
-    imageryWalk(false)
-      .slice(-4)
-      .every((step) => step.skip()),
+    steps.every((step) => !/search|Type|switch/.test(step.text?.() ?? '')),
+    'no Data layers search and no switch',
   );
+  const rowStep = steps.find((step) => step.targets()[0] === row);
+  assert.ok(rowStep, 'the TOOLS row');
+  assert.match(rowStep.text(), /Recent Imagery/);
+  assert.equal(rowStep.done(), false);
+  const runButton = openSetup();
+  assert.equal(rowStep.done(), true, 'Setup shows');
+  const runStep = steps.find((step) => step.targets()[0] === runButton);
+  assert.ok(runStep, 'Run in Setup');
+  assert.match(runStep.text(), /Run/);
+  assert.equal(runStep.done(), false);
+  on = true;
+  assert.equal(runStep.done(), true);
+  const tail = steps.slice(-2);
+  assertSameNode(tail[0].targets()[0], contextButton);
+  assert.equal(tail[1].skip(), true, 'no day yet');
+  addDay();
+  assertSameNode(tail[1].targets()[0], rows);
+  assert.equal(tail[1].done(), false);
+  // No "fine-tune" offer: its settings are Setup's.
+  assert.ok(steps.every((step) => !step.offer));
   // Other layers still end on the settings offer.
   const flights = layerGuide(
     { id: 'flights', shown: 'Live Flights' },
@@ -481,7 +483,8 @@ test('the Recent Imagery walk ends on its section in Context: Inspect, Use view,
   assert.ok(flights.at(-1).offer);
 });
 
-test('a layer whose row is in TOOLS walks to TOOLS, with no Data layers search', (t) => {
+test('without the workflow, a layer whose row is in TOOLS walks to TOOLS and its switch', (t) => {
+  document.body.replaceChildren();
   document.body.insertAdjacentHTML(
     'beforeend',
     `<nav class="ui-rail--left" id="tmp-rail">
@@ -525,64 +528,6 @@ test('a layer whose row is in TOOLS walks to TOOLS, with no Data layers search',
   );
 });
 
-test('a refused Use view keeps the walk there; Zoom in, then Use view, leads to a day', async (t) => {
-  const { useView, zoomIn, addDay } = contextWithImagery(t);
-  const steps = imageryWalk();
-  const useViewIndex = steps.findIndex((step) =>
-    said`${USE_VIEW}`.test(step.text()),
-  );
-  t.after(() => $('.gev-guide-close')?.click());
-  const looked = walkLooks(t);
-  startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
-  const text = () => $('.gev-guide-text')?.textContent ?? '';
-  await settle();
-  assert.match(text(), said`${USE_VIEW}`);
-  useView.click();
-  await looked();
-  assert.match(text(), said`${USE_VIEW}`);
-  assert.doesNotMatch(text(), /Pick a day/);
-  zoomIn.disabled = false;
-  await until(t, () =>
-    assert.match(text(), said`${ZOOM_IN}, then ${USE_VIEW} again`),
-  );
-  zoomIn.click();
-  await looked();
-  assert.match(text(), said`${ZOOM_IN}`);
-  useView.click();
-  zoomIn.disabled = true;
-  addDay();
-  await until(t, () => assert.match(text(), /Pick a day/));
-});
-
-test('after Zoom in, a search with no day points back at Use view, not the spent Zoom in', async (t) => {
-  const { useView, zoomIn, days } = contextWithImagery(t);
-  const readout = useView.parentNode;
-  const steps = imageryWalk();
-  const useViewIndex = steps.findIndex((step) =>
-    said`${USE_VIEW}`.test(step.text()),
-  );
-  t.after(() => $('.gev-guide-close')?.click());
-  startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
-  const text = () => $('.gev-guide-text')?.textContent ?? '';
-  await settle();
-  zoomIn.disabled = false;
-  await until(t, () =>
-    assert.match(text(), said`${ZOOM_IN}, then ${USE_VIEW} again`),
-  );
-  // Zoomed in, Use view searched again and found nothing.
-  zoomIn.disabled = true;
-  const state = days.appendChild(document.createElement('div'));
-  state.className = 'context-list-card__state';
-  state.textContent = 'No imagery';
-  readout.dataset.days = '0';
-  await until(t, () => assert.match(text(), /No imagery/));
-  assert.match(text(), said`Move or zoom the map, then press ${USE_VIEW}`);
-  assert.doesNotMatch(text(), said`${ZOOM_IN}`);
-  const zoomStep = steps[useViewIndex + 1];
-  assert.equal(zoomStep.targets().length, 1);
-  assertSameNode(zoomStep.targets()[0], useView);
-});
-
 test('paging the day list keeps the day step open', async (t) => {
   const { days, addDay } = contextWithImagery(t);
   addDay();
@@ -612,8 +557,7 @@ test('with the slots pinned, the day step points at the tile of a day not shown'
 });
 
 test('in A / B with both slots pinned, the day step skips the B day’s chips', (t) => {
-  const { useView, slotA, addDay } = contextWithImagery(t);
-  const readout = useView.parentNode;
+  const { readout, slotA, addDay } = contextWithImagery(t);
   readout.dataset.mode = 'ab';
   const slotB = readout.appendChild(document.createElement('div'));
   slotB.id = 'ri-slot-b';
@@ -644,43 +588,4 @@ test('with only the shown day to pick, the day step points at the pager, or is d
   // One page: nothing else to pick, and the shown day is on the map.
   pager.classList.remove('context-list-card__pager--paged');
   assert.equal(day.done(), true);
-});
-
-test('a search that finds no day says why on Use view, and on the day step once its days go', async (t) => {
-  const { useView, days, addDay } = contextWithImagery(t);
-  const readout = useView.parentNode;
-  const steps = imageryWalk();
-  const useViewIndex = steps.findIndex((step) =>
-    said`${USE_VIEW}`.test(step.text()),
-  );
-  t.after(() => $('.gev-guide-close')?.click());
-  startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
-  const text = () => $('.gev-guide-text')?.textContent ?? '';
-  await settle();
-  assert.doesNotMatch(text(), /No imagery/);
-  assert.match(text(), said`Press ${USE_VIEW} to look for images`);
-  const status = $('.gev-guide-status');
-  const announced = status.textContent;
-  // The list's own words for an empty search.
-  const state = days.appendChild(document.createElement('div'));
-  state.className = 'context-list-card__state';
-  state.textContent = 'No imagery';
-  readout.dataset.days = '0';
-  await until(t, () => assert.match(text(), /No imagery/));
-  // The same view would search the same way: move first.
-  assert.match(text(), said`Move or zoom the map, then press ${USE_VIEW}`);
-  // The callout follows the search; the status line keeps the step's words.
-  assert.equal(status.textContent, announced);
-  state.remove();
-  const { card } = addDay();
-  readout.dataset.days = '1';
-  await until(t, () => assert.match(text(), /Pick a day/));
-  // Every day found empty: the cards go and the list says so.
-  card.remove();
-  state.textContent = 'Every day is empty here';
-  days.appendChild(state);
-  readout.dataset.days = '0';
-  await until(t, () => assert.match(text(), /Every day is empty here/));
-  assert.match(text(), said`Move or zoom the map, then press ${USE_VIEW}`);
-  assertSameNode(steps.at(-1).targets()[0], useView);
 });

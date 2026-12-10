@@ -38,6 +38,8 @@ const LAYER_ID = 'recent-imagery';
 const SEARCH_WAIT_MS = 20_000;
 /** How long to wait for the chosen day's pixels before answering anyway. */
 const DRAPE_WAIT_MS = 8_000;
+/** A bound past the layer's own 3 s wait for cloud over the box. */
+const SITE_CLOUD_WAIT_MS = 5_000;
 const DAY_MS = 86_400_000;
 
 const round = (value) => Math.round(value);
@@ -369,6 +371,21 @@ export async function findImagery(
       );
     if (snapshot.error && !snapshot.candidates.length)
       return fail('CATALOG_UNAVAILABLE', snapshot.error);
+    // 10 m days are picked by the cloud over the box, as START HERE picks
+    // them: wait while it is measured (the layer ends that wait in 3 s).
+    if (snapshot.siteWaiting) {
+      const measured = await waitFor(
+        layer,
+        (snap) => !snap.siteWaiting || !isOurs(snap),
+        { timeoutMs: SITE_CLOUD_WAIT_MS, isCurrent: current },
+      );
+      if (measured === 'cancelled')
+        return fail('CANCELLED', 'This request was superseded.', {
+          cancelled: true,
+        });
+      snapshot = layer.getSnapshot();
+      if (!isOurs(snapshot)) return displaced();
+    }
 
     // Voice keeps to the catalog window: the panel's older clear days stay out.
     const inWindow = snapshot.candidates.filter((c) => !c.older);

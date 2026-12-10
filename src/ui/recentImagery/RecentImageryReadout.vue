@@ -42,7 +42,10 @@ const modeOptions = computed(() =>
     :data-day-pick="view.dayPick"
     :data-day-pick-shown="view.dayPickShown || undefined"
     :data-owns-escape="view.ownsEscape || undefined"
-    ><div id="ri-actions" class="ri-block ri-actions-row"
+    ><div
+      id="ri-actions"
+      class="ri-block ri-actions-row"
+      :hidden="!view.actions.length || undefined"
       ><RailCardBlocks :blocks="view.actions" card-id="recent-imagery" /></div
     ><div
       id="ri-notice"
@@ -93,7 +96,8 @@ const modeOptions = computed(() =>
       ><template #filter
         ><CityFilterChips
           v-if="view.satellite"
-          class="ri-satellites"
+          class="ri-satellites ri-satellites--wrap"
+          wrap
           :cities="view.satellite.names"
           :model-value="view.satellite.chosen"
           :label="t('Satellite')"

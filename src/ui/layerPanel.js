@@ -450,6 +450,8 @@ export class LayerPanel {
     this._offTime = null;
     this._recentImageryFactory = null;
     this._recentImageryPanel = null;
+    /** @type {Set<string>} layers whose switch row is left out (setRowHidden) */
+    this._hiddenRows = new Set();
     this._rows = [];
     this._rowViews = new Map();
     this._finderRows = [];
@@ -496,6 +498,19 @@ export class LayerPanel {
       setLayerParams: this.setLayerParams,
     });
     this._mountRecentImagery();
+    this._renderToggles();
+  }
+  /**
+   * Leave a layer's switch row out of the panel, or put it back: a layer a
+   * workflow drives (Recent Imagery) keeps no switch of its own.
+   * @param {string} layerId
+   * @param {boolean} hidden
+   */
+  setRowHidden(layerId, hidden) {
+    if (this._destroyed || this._hiddenRows.has(layerId) === Boolean(hidden))
+      return;
+    if (hidden) this._hiddenRows.add(layerId);
+    else this._hiddenRows.delete(layerId);
     this._renderToggles();
   }
   /**
@@ -699,7 +714,7 @@ export class LayerPanel {
     this._timeFollowers = [];
     let previousGroup = '';
     for (const layer of layers) {
-      if (!layer.showInTogglePanel) continue;
+      if (!layer.showInTogglePanel || this._hiddenRows.has(layer.id)) continue;
       const group = panelGroup(layer);
       const containerId =
         PANEL_ORDER[PANEL_POSITIONS.get(layer.id)]?.containerId;

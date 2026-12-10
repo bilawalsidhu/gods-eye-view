@@ -40,6 +40,7 @@ import { missionCardControl } from '../cardFocus.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
 import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
+import { runImageryHost } from '../imageryHost.js';
 import { cockpitLauncherFocusTarget } from '../cockpitLauncherFocus.js';
 import { useSpaceMissionsStore } from '../stores/spaceMissions.js';
 import {
@@ -74,7 +75,6 @@ const entityCards = useEntityCardStore();
 const { card: entityCard } = storeToRefs(entityCards);
 const cameraListHost = ref(null);
 // Recent Imagery's readout shows in Inspect's section while it is mounted.
-const imageryListHost = ref(null);
 const cameraListMatches = ref(false);
 const cameraListScope = ref(null);
 const radioListMatches = ref(false);
@@ -1223,7 +1223,6 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
                 <template #cameras><div ref="cameraListHost"></div></template>
-                <template #imagery><div ref="imageryListHost" class="view-context__imagery-host"></div></template>
                 <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>
@@ -1243,9 +1242,10 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <UiButton v-for="list in lists" :id="`context-list-tab-${list.id}`" :key="list.id" role="tab" :aria-selected="String(listShown === list.id)" :tabindex="listShown === list.id ? 0 : -1" :aria-controls="`context-list-${list.id}`" @click="showContextList(list.id)">{{ listLabel(list) }}</UiButton>
           </div>
           <div v-for="{ id } in CONTEXT_LISTS" :key="id" v-show="listShown === id" :id="`context-list-${id}`" class="context-list" :role="lists.length > 1 ? 'tabpanel' : undefined" :aria-labelledby="lists.length > 1 ? `context-list-tab-${id}` : undefined">
-            <!-- Recent Imagery's body moves into Inspect's section while it
-                 shows (the selector is only the page markup's target). -->
-            <Teleport v-if="id === 'recent-imagery'" :to="imageryListHost ?? `#context-list-${id}`" :disabled="!imageryListHost"><div id="recent-imagery-panel-body" class="context-list__body ui-scroll"></div></Teleport>
+            <!-- Recent Imagery's body moves into its live run's panel in
+                 Runs while that shows (the selector is only the page
+                 markup's target). -->
+            <Teleport v-if="id === 'recent-imagery'" :to="runImageryHost ?? `#context-list-${id}`" :disabled="!runImageryHost"><div id="recent-imagery-panel-body" class="context-list__body ui-scroll"></div></Teleport>
             <div v-else :id="`${id}-panel-body`" class="context-list__body ui-scroll" :data-news-hidden="id === 'news' && !(listShown === id && contextSurfaceShown) ? '' : null"></div>
           </div>
         </div>
