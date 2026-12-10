@@ -340,8 +340,33 @@ export function createRecentImageryLayer({
 
   const candidateFor = (key) =>
     (key && _candidates.find((candidate) => candidate.key === key)) || null;
+  /**
+   * Auto detail is Sentinel-2 at 10 m and Landsat at 30 m: an HLS S30 day
+   * (Sentinel-2 at 30 m) stays out while the 10 m day of the same date is
+   * listed, unless pinned. A chosen Detail keeps both, and a date the 10 m
+   * search has not listed (loading, failed, over its size limit) keeps S30.
+   */
+  let _tenMetreDays = { from: null, days: new Set() };
+  const tenMetreDays = () => {
+    if (_tenMetreDays.from !== _candidates)
+      _tenMetreDays = {
+        from: _candidates,
+        days: new Set(
+          _candidates.filter((c) => c.product === 'S2').map((c) => c.day),
+        ),
+      };
+    return _tenMetreDays.days;
+  };
+  const tenMetreCopy = (candidate) =>
+    candidate.product === 'S30' &&
+    !_detailManual &&
+    _sources.s2 &&
+    tenMetreDays().has(candidate.day) &&
+    candidate.key !== _assigned.a &&
+    candidate.key !== _assigned.b;
   const sourceOn = (candidate) =>
-    Boolean(candidate && _sources[sourceOf(candidate.product)]);
+    Boolean(candidate && _sources[sourceOf(candidate.product)]) &&
+    !tenMetreCopy(candidate);
 
   // A retry can change the scenes even on a day hidden by the previous probe.
   const thumbnailFor = (candidate) => thumbnails.get(candidate.key, candidate);
@@ -358,6 +383,11 @@ export function createRecentImageryLayer({
     PRODUCTS[candidate?.product]?.cog
       ? siteCloud.get(candidate.key)
       : SITE_UNKNOWN;
+  /** A day whose mask could not be read, or has none. */
+  const siteFailed = (candidate) => {
+    const { status } = siteOf(candidate);
+    return status === 'error' || status === 'none';
+  };
   /**
    * The day with its cloud over the box, once measured; an HLS S30 day takes
    * its Sentinel-2 overpass's figure.
@@ -933,7 +963,10 @@ export function createRecentImageryLayer({
       (c) => !PRODUCTS[c.product]?.overview && sourceOn(c),
     );
     const keys = new Set(
-      olderDaysToMeasure(pool.map(withSite), { maxCloud: clearBar() }),
+      olderDaysToMeasure(pool.map(withSite), {
+        maxCloud: clearBar(),
+        siteFailed,
+      }),
     );
     return pool.filter((c) => keys.has(c.key));
   }
@@ -1074,8 +1107,10 @@ export function createRecentImageryLayer({
         .map(withSite),
       {
         maxCloud: clearBar(),
-        // Older 10 m days join only once measured clear at the site.
+        // Older 10 m days join only once measured clear at the site, or by
+        // the tile figure when the mask cannot be read.
         siteRequired: siteCloud !== NO_SITE_CLOUD,
+        siteFailed,
       },
     );
   }
@@ -2619,6 +2654,8 @@ export function createRecentImageryLayer({
           _auto = null;
           const pinned = _assigned.a || _assigned.b;
           if (pinned && candidateFor(pinned)) _focusKey = pinned;
+          // No search is coming to pick a day for an area already listed.
+          if (!pinned && _candidates.length && !_searching) autoPreview();
           changed = true;
         }
         if (changed && _enabled) {

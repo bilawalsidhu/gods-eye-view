@@ -476,3 +476,40 @@ test('Setup’s given place is Setup’s own: a typed run does not take it, and 
   await nextTick();
   assert.deepEqual(keys(store.scopeOptions), ['selected', 'view']);
 });
+
+test('a workflow with section imagery lists only under Imagery', async (t) => {
+  const registry = createWorkflowRegistry();
+  for (const def of CORE_WORKFLOWS) registry.register(def);
+  registry.register({
+    workflowId: 'recent_imagery',
+    title: 'Recent imagery',
+    group: 'monitor',
+    section: 'imagery',
+    appliesTo: { scopes: ['scene'] },
+    live: { start: async () => ({}), stop() {}, panel: { name: 'Stub' } },
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => [VIEW] });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({
+    render: () => [
+      h('div', { id: 'workflows-home' }, [h(WorkflowsSection)]),
+      h('div', { id: 'imagery-home' }, [h(WorkflowsSection, { section: 'imagery' })]),
+    ],
+  }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  await nextTick();
+  assert.equal(Boolean($('#workflows-home [data-workflow="recent_imagery"]')), false);
+  assert.equal(Boolean($('#workflows-home [data-workflow="satellite_passes"]')), true);
+  const imageryRow = $('#imagery-home [data-workflow="recent_imagery"]');
+  assert.equal(Boolean(imageryRow), true);
+  assert.equal(Boolean($('#imagery-home .tools-heading')), false);
+  assert.equal(Boolean($('#imagery-home [data-workflow="satellite_passes"]')), false);
+  imageryRow.click();
+  await nextTick();
+  assert.equal(store.setupWorkflowId, 'recent_imagery');
+});

@@ -1635,6 +1635,20 @@
   color: #36dcff;
 }
 
+/* A live run's tag while it holds the map. */
+.run-detail__live,
+.workflow-runs__live {
+  margin-inline-end: 6px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  color: #36dcff;
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .run-detail__status[data-status='failed'],
 .run-detail__steps li[data-status='failed'] {
   color: #ffb86b;
@@ -3045,7 +3059,8 @@
   stroke: rgb(151 174 188 / 18%);
   stroke-width: 0.55;
 }
-.satellite-ground__track, .satellite-ground__swath {
+.satellite-ground__track,
+.satellite-ground__swath {
   fill: none;
   stroke: var(--track-gold);
   stroke-linejoin: round;
@@ -3056,7 +3071,8 @@
   stroke-width: 1;
   stroke-dasharray: 2 3;
 }
-.satellite-ground__future, .satellite-ground__arrows {
+.satellite-ground__future,
+.satellite-ground__arrows {
   stroke-width: 1.25;
 }
 .satellite-ground__swath {
@@ -5945,7 +5961,10 @@ button.airport-link:focus-visible {
   position: absolute;
   inset: 0;
   background: var(--layer-filter-track, none);
-  clip-path: var(--layer-filter-steps, polygon(0 78%, 100% 0, 100% 100%, 0 100%));
+  clip-path: var(
+    --layer-filter-steps,
+    polygon(0 78%, 100% 0, 100% 100%, 0 100%)
+  );
   pointer-events: none;
 }
 
@@ -6000,7 +6019,8 @@ button.airport-link:focus-visible {
   color: rgba(225, 236, 242, 0.7);
 }
 
-.layer-filters__ramp .street-card-controls__since::-webkit-slider-runnable-track {
+.layer-filters__ramp
+  .street-card-controls__since::-webkit-slider-runnable-track {
   height: 22px;
   background: transparent;
 }
@@ -6018,7 +6038,9 @@ button.airport-link:focus-visible {
   border: 2px solid rgba(11, 17, 22, 0.9);
   border-radius: 4px;
   background: #fff;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.5);
   cursor: ew-resize;
 }
 
@@ -6028,11 +6050,14 @@ button.airport-link:focus-visible {
   border: 2px solid rgba(11, 17, 22, 0.9);
   border-radius: 4px;
   background: #fff;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.5);
   cursor: ew-resize;
 }
 
-.layer-filters__ramp .street-card-controls__since:focus-visible::-webkit-slider-thumb {
+.layer-filters__ramp
+  .street-card-controls__since:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 3px rgba(96, 205, 255, 0.6);
 }
 
