@@ -552,6 +552,19 @@ export function createControls({
     },
 
     /**
+     * Whether the cameras show the past: a host whose media follows the
+     * timeline sets it while the timeline is away from now, so the docked
+     * camera says "replay" rather than "live".
+     * @param {boolean} on
+     */
+    showPast(on) {
+      const next = Boolean(on);
+      if (layerState._showingPast === next) return;
+      layerState._showingPast = next;
+      parts.presentation.notifyListeners();
+    },
+
+    /**
      * A pinned camera's still with a refresh interval of at least 10 seconds.
      * Québec overlays and streams without a registered snapshot have no still.
      * @param {string} cameraId

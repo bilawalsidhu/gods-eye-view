@@ -1162,6 +1162,12 @@
   background: #ffb547;
 }
 
+/* Replay: playing the past, a hollow green ring as on the dock's dot. */
+.view-context__dot--replay {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #4be3a0;
+}
+
 .view-context__dot--unavailable {
   background: #ff5c6c;
 }
@@ -3996,6 +4002,12 @@
 .feed-dot[data-state='live'] {
   background: #4be3a0;
   animation: feed-dot-pulse 1.6s ease-in-out infinite;
+}
+
+/* Replay: playing, but the past: a hollow green ring, never the live pulse. */
+.feed-dot[data-state='replay'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #4be3a0;
 }
 
 .feed-dot[data-state='paused'] {
