@@ -28,6 +28,99 @@ const PACE_HOLD_HZ = 12;
 const PACE_RELEASE_HZ = 11;
 /** Held rates, each dividing 60 and 120 evenly so draws come at even gaps. */
 const HELD_RATES = [15, 20, 30];
+/** Timers at or above this wait (ms) align onto a shared phase grid so idle
+ *  orbital layers wake on the same tick instead of interleaving draws. */
+export const IDLE_COALESCE_MIN_MS = 100;
+/** Shared idle cadence (ms), matching PACE_MIN_HZ (3 Hz). */
+const IDLE_COALESCE_PERIOD_MS = 1000 / PACE_MIN_HZ;
+/** Active shared idle timer buckets, isolated per `setTimeout` implementation. */
+const sharedIdleBucketsBySchedule = new WeakMap();
+
+function defaultNow() {
+  return globalThis.performance?.now() ?? Date.now();
+}
+
+/**
+ * Grid-aligned wait (ms) from `nowMs` for a low-rate idle timer
+ * (`waitMs >= IDLE_COALESCE_MIN_MS`). Waits faster than `IDLE_COALESCE_MIN_MS`
+ * pass through unchanged; waits between 100 ms and the 3 Hz floor snap to
+ * harmonic subdivisions (6 Hz / 9 Hz) whose ticks still land on the 3 Hz grid.
+ */
+export function coalescedIdleDelayMs(waitMs, nowMs) {
+  if (!(waitMs > IDLE_COALESCE_MIN_MS) || !Number.isFinite(nowMs))
+    return waitMs;
+  const sub = Math.max(1, Math.round(IDLE_COALESCE_PERIOD_MS / waitMs));
+  const step = IDLE_COALESCE_PERIOD_MS / sub;
+  const nextSlot = Math.floor((nowMs + step * 0.5) / step) + 1;
+  return Math.max(1, nextSlot * step - nowMs);
+}
+
+/**
+ * Schedule `fn` after `waitMs`, coalescing low-rate timers
+ * (`waitMs > IDLE_COALESCE_MIN_MS`) onto a shared phase bucket when default
+ * timers are in use. Returns a cancel function.
+ * @param {() => void} fn
+ * @param {number} waitMs
+ * @param {object} [options]
+ * @param {Function} [options.setTimeout]
+ * @param {Function} [options.clearTimeout]
+ * @param {() => number} [options.now]
+ * @param {boolean} [options.shared]
+ * @returns {() => void}
+ */
+export function scheduleCoalescedIdle(
+  fn,
+  waitMs,
+  {
+    setTimeout: schedule = globalThis.setTimeout,
+    clearTimeout: unschedule = globalThis.clearTimeout,
+    now = defaultNow,
+    shared = schedule === globalThis.setTimeout &&
+      unschedule === globalThis.clearTimeout &&
+      now === defaultNow,
+  } = {},
+) {
+  if (!(waitMs > IDLE_COALESCE_MIN_MS)) {
+    const id = schedule(fn, waitMs);
+    return () => unschedule(id);
+  }
+  const at = now();
+  const sub = Math.max(1, Math.round(IDLE_COALESCE_PERIOD_MS / waitMs));
+  const step = IDLE_COALESCE_PERIOD_MS / sub;
+  const nextSlot = Math.floor((at + step * 0.5) / step) + 1;
+  const delayMs = Math.max(1, nextSlot * step - at);
+  if (!shared) {
+    const id = schedule(fn, delayMs);
+    return () => unschedule(id);
+  }
+  let buckets = sharedIdleBucketsBySchedule.get(schedule);
+  if (!buckets) {
+    buckets = new Map();
+    sharedIdleBucketsBySchedule.set(schedule, buckets);
+  }
+  // LCM(1, 2, 3) = 6 maps 3 Hz (sub=1), 6 Hz (sub=2) and 9 Hz (sub=3) onto
+  // shared integer keys so harmonic ticks fire inside the exact same timer turn.
+  const bucketKey = (nextSlot * 6) / sub;
+  let bucket = buckets.get(bucketKey);
+  if (!bucket) {
+    bucket = { callbacks: new Set(), timer: null };
+    buckets.set(bucketKey, bucket);
+    bucket.timer = schedule(() => {
+      if (buckets.get(bucketKey) === bucket) buckets.delete(bucketKey);
+      const callbacks = [...bucket.callbacks];
+      bucket.callbacks.clear();
+      for (const callback of callbacks) callback();
+    }, delayMs);
+  }
+  bucket.callbacks.add(fn);
+  return () => {
+    if (!bucket.callbacks.delete(fn)) return;
+    if (bucket.callbacks.size === 0 && buckets.get(bucketKey) === bucket) {
+      buckets.delete(bucketKey);
+      unschedule(bucket.timer);
+    }
+  };
+}
 
 /** Draws a second for marks crossing the screen at `pxPerSec`. */
 export function paceHzForSpeed(pxPerSec) {
@@ -54,17 +147,21 @@ export function createRenderPace({
   render,
   setTimeout: schedule = globalThis.setTimeout,
   clearTimeout: unschedule = globalThis.clearTimeout,
-  now = () => globalThis.performance?.now() ?? Date.now(),
+  now = defaultNow,
 }) {
   const hold = render?.holdContinuousRender ?? (() => {});
   const release = render?.releaseContinuousRender ?? (() => {});
   const request = render?.governorRequestRender ?? (() => {});
+  const sharedIdle =
+    schedule === globalThis.setTimeout &&
+    unschedule === globalThis.clearTimeout &&
+    now === defaultNow;
   let running = false;
   let hz = PACE_MIN_HZ;
   let held = false;
   /** The rate the hold asked for, or -1 while not held. */
   let heldFps = -1;
-  let timer = null;
+  let cancelTimer = null;
   let timerHz = 0;
   /** Whether the timer's wait ended: the marks move on the next frame. */
   let due = false;
@@ -73,18 +170,28 @@ export function createRenderPace({
 
   function arm() {
     if (!running || held) return;
-    if (timer !== null) {
+    if (cancelTimer !== null) {
       // A pending wait at a much slower rate is cut short.
       if (hz <= timerHz * 1.5) return;
-      unschedule(timer);
+      cancelTimer();
+      cancelTimer = null;
     }
     timerHz = hz;
-    timer = schedule(() => {
-      timer = null;
-      due = true;
-      request(owner);
-      arm();
-    }, 1000 / hz);
+    cancelTimer = scheduleCoalescedIdle(
+      () => {
+        cancelTimer = null;
+        due = true;
+        request(owner);
+        arm();
+      },
+      1000 / hz,
+      {
+        setTimeout: schedule,
+        clearTimeout: unschedule,
+        now,
+        shared: sharedIdle,
+      },
+    );
   }
 
   /**
@@ -105,8 +212,8 @@ export function createRenderPace({
       const maxFps = heldRateFor(hz);
       if (!held || maxFps !== heldFps) hold(owner, { maxFps });
       heldFps = maxFps;
-      if (timer !== null) unschedule(timer);
-      timer = null;
+      if (cancelTimer !== null) cancelTimer();
+      cancelTimer = null;
     } else if (held) {
       release(owner);
       heldFps = -1;
@@ -143,8 +250,8 @@ export function createRenderPace({
 
   function stop() {
     running = false;
-    if (timer !== null) unschedule(timer);
-    timer = null;
+    if (cancelTimer !== null) cancelTimer();
+    cancelTimer = null;
     held = false;
     heldFps = -1;
     due = false;

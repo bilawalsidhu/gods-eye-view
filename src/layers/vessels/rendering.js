@@ -35,6 +35,7 @@ import { hasRealName, vesselIdFromEntry } from './cards.js';
 import {
   VESSEL_LIFT_M,
   STATION_FLOOR_MAX_REFUSALS,
+  DEFAULT_AIS_RUNTIME,
   DEFAULT_RENDER_ROWS,
   DEFAULT_ACTIVE_LABELS,
   VISIBILITY_UPDATE_MS,
@@ -85,7 +86,13 @@ import {
 import { cssColor } from '../../render/color.js';
 
 import { KNOT_MPS } from '../../data/units.js';
-import { PACE_MAX_HZ, PACE_MIN_HZ, PACE_STEP_PX } from '../../renderPace.js';
+import {
+  PACE_MAX_HZ,
+  PACE_MIN_HZ,
+  PACE_STEP_PX,
+  coalescedIdleDelayMs,
+  scheduleCoalescedIdle,
+} from '../../renderPace.js';
 import {
   computeVesselThinningRank,
   contactThinningHash,
@@ -1858,6 +1865,7 @@ export function createRendering({
    * view has changed size (a pixel then covers another distance).
    */
   function underClockStep(atMs, wallMs) {
+    if (placementFrameDue) return false;
     if (clockStep.atMs === null || !(clockStep.pxPerMs < Infinity))
       return false;
     if (wallMs - clockStep.wallMs >= PLACEMENT_FRAME_MS) return false;
@@ -1897,22 +1905,31 @@ export function createRendering({
     // over half a pixel a frame would draw every frame.
     const sinceMs = wallMs - placedWallMs;
     if (!placementDue && sinceMs < PLACEMENT_MIN_WAIT_MS) {
-      askFrameIn(PLACEMENT_MIN_WAIT_MS - sinceMs);
+      // Intervening frames from other layers must not replace a longer pending
+      // coalesced timer; only rearm if our own timer fired slightly early.
+      if (placementFrameDue && placementFrameTimer === null) {
+        placementFrameDue = false;
+        askFrameIn(PLACEMENT_MIN_WAIT_MS - sinceMs);
+      }
       return;
     }
     if (!placementDue && underClockStep(nowMs, wallMs)) {
-      askFrameIn(
-        Math.max(
-          0,
-          Math.min(
-            PLACEMENT_FRAME_MS - (wallMs - clockStep.wallMs),
-            VESSEL_STEP_PX / clockStep.pxPerMs - (nowMs - clockStep.atMs),
+      placementFrameDue = false;
+      if (placementFrameTimer === null) {
+        askFrameIn(
+          Math.max(
+            0,
+            Math.min(
+              PLACEMENT_FRAME_MS - (wallMs - clockStep.wallMs),
+              VESSEL_STEP_PX / clockStep.pxPerMs - (nowMs - clockStep.atMs),
+            ),
           ),
-        ),
-      );
+        );
+      }
       return;
     }
     placementDue = false;
+    placementFrameDue = false;
     placedWallMs = wallMs;
     const motion = startMotionPass();
     placedIcons = [];
@@ -1946,7 +1963,9 @@ export function createRendering({
     } finally {
       const moved = placedIcons;
       placedIcons = null;
-      state.icons?.putMany(moved);
+      // Placement runs inside `preRender` for a frame already being drawn;
+      // suppress the draw set's own render request to avoid drawing twice.
+      state.icons?.putMany(moved, { requestRender: false });
     }
     askMotionFrame(motion);
     noteClockStep(nowMs, motion);
@@ -2053,6 +2072,7 @@ export function createRendering({
   // is due (the AIS runtime's clock).
   let placementFrameTimer = null;
   let placementFrameDueMs = 0;
+  let placementFrameDue = false;
   /**
    * While a drawn vessel moves, ask for the next frame when the fastest one
    * will have moved VESSEL_STEP_PX on screen at the speed this pass saw, and
@@ -2068,7 +2088,7 @@ export function createRendering({
   }
 
   /** Ask for a vessel frame `waitMs` from now; one already asked for no
-   * later stands. */
+   * later stands. Low-rate waits coalesce onto the shared idle pace grid. */
   function askFrameIn(waitMs) {
     // A frame sooner than the next pass may come would move nothing, then
     // ask again: two frames a move.
@@ -2077,16 +2097,34 @@ export function createRendering({
       PLACEMENT_MIN_WAIT_MS - (performance.now() - placedWallMs),
     );
     const runtime = vesselState._aisRuntime;
-    const dueMs = runtime.now() + waitMs;
+    const isDefaultRuntime = runtime === DEFAULT_AIS_RUNTIME;
+    const clockNow = isDefaultRuntime
+      ? (globalThis.performance?.now() ?? Date.now())
+      : runtime.now();
+    const alignedWaitMs = coalescedIdleDelayMs(waitMs, clockNow);
+    const dueMs = clockNow + alignedWaitMs;
     if (placementFrameTimer !== null) {
       if (placementFrameDueMs <= dueMs) return;
-      runtime.clearTimeout(placementFrameTimer);
+      placementFrameTimer();
+      placementFrameTimer = null;
     }
     placementFrameDueMs = dueMs;
-    placementFrameTimer = runtime.setTimeout(() => {
-      placementFrameTimer = null;
-      if (state.feed.enabled) governorRequestRender('ais-vessels-placement');
-    }, waitMs);
+    placementFrameTimer = scheduleCoalescedIdle(
+      () => {
+        placementFrameTimer = null;
+        placementFrameDue = true;
+        if (state.feed.enabled) governorRequestRender('ais-vessels-placement');
+      },
+      waitMs,
+      isDefaultRuntime
+        ? { shared: true }
+        : {
+            setTimeout: runtime.setTimeout,
+            clearTimeout: runtime.clearTimeout,
+            now: runtime.now,
+            shared: false,
+          },
+    );
   }
 
   /** Stop asking for placement frames (the layer turned off or went away). */
@@ -2094,10 +2132,11 @@ export function createRendering({
     motionPassWallMs = null;
     forgetClockStep();
     placementDue = true;
+    placementFrameDue = false;
     drawnBehind = false;
     hiddenFollowedAtWallMs = null;
     if (placementFrameTimer === null) return;
-    vesselState._aisRuntime.clearTimeout(placementFrameTimer);
+    placementFrameTimer();
     placementFrameTimer = null;
   }
 
