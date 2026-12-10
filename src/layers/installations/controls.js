@@ -31,6 +31,7 @@ export function createControls({
   parts,
   source,
   overlayHost,
+  presentation = null,
 }) {
   async function searchNearbyFromRow() {
     if (
@@ -74,12 +75,14 @@ export function createControls({
 
     icon: '⌖',
 
-    /** The row's swatch: the colour of each mapped class of site. */
+    /** The row's swatch: presentation accent when set, else mapped classes. */
     getMapSwatch: () =>
-      SWATCH_CLASSES.map((klass) => ({
-        color: COLOR_BY_CLASS[klass],
-        label: typeLabel(klass),
-      })),
+      presentation?.badgeAccent
+        ? [{ color: presentation.badgeAccent }]
+        : SWATCH_CLASSES.map((klass) => ({
+            color: COLOR_BY_CLASS[klass],
+            label: typeLabel(klass),
+          })),
 
     source: 'OpenStreetMap + optional Google Maps Places',
 
@@ -333,17 +336,25 @@ export function createControls({
       // No camera flight without a real selection: a flight plus a stale subject
       // reads as success to Context navigation and strands NEXT on this item.
       if (!parts.selection.selectRecord(record.id)) return false;
-      cameraOf(layerState.viewer).flyToBounds(
-        {
-          center: fromDegrees(
-            record.longitude,
-            record.latitude,
-            parts.rendering.installationSurfaceHeightM(record),
-          ),
-          radius: 18000,
-        },
-        { durationS: 1.4 },
-      );
+      const fly = () => {
+        if (!layerState.enabled || !layerState.viewer) return;
+        cameraOf(layerState.viewer).flyToBounds(
+          {
+            center: fromDegrees(
+              record.longitude,
+              record.latitude,
+              parts.rendering.installationSurfaceHeightM(record),
+            ),
+            radius: 18000,
+          },
+          { durationS: 1.4, easing: 'cubicInOut' },
+        );
+      };
+      if (parts.namedMarkers?.attachHandoff) {
+        parts.namedMarkers.attachHandoff(record.id, fly);
+      } else {
+        fly();
+      }
       return true;
     },
 

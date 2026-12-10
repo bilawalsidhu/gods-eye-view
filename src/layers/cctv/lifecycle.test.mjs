@@ -531,3 +531,218 @@ test('getDetectableObjects gates auto-seeded active cameras at orbital/regional 
     'a title left over from another camera hides no label',
   );
 });
+
+test('disable() hides previous view icons so re-enabling at continental height never leaks stale street sprites', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  globalThis.Image = class {
+    removeAttribute() {}
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillStyle: '',
+        strokeStyle: '',
+        font: '',
+        strokeRect: () => {},
+        fillRect: () => {},
+        clearRect: () => {},
+        drawImage: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }),
+    }),
+  };
+  t.after(() => {
+    globalThis.document = prevDocument;
+    globalThis.Image = prevImage;
+  });
+  const { createCctvLayer } = await import('./index.js');
+  const { fakeDrawPort } = await import('../../testSupport/fakeDrawPort.mjs');
+  const { fromDegrees } = await import('../../geo/ellipsoid.js');
+  const fake = fakeDrawPort();
+  let eyeHeightM = 8_000;
+  let eyeLon = -117.16;
+  let eyeLat = 32.72;
+  const pose = () => {
+    const position = fromDegrees(eyeLon, eyeLat, eyeHeightM);
+    const len = Math.hypot(position.x, position.y, position.z) || 1;
+    const direction = {
+      x: -position.x / len,
+      y: -position.y / len,
+      z: -position.z / len,
+    };
+    const lonRad = (eyeLon * Math.PI) / 180;
+    const right = { x: -Math.sin(lonRad), y: Math.cos(lonRad), z: 0 };
+    const up = {
+      x: right.y * direction.z - right.z * direction.y,
+      y: right.z * direction.x - right.x * direction.z,
+      z: right.x * direction.y - right.y * direction.x,
+    };
+    return {
+      position,
+      direction,
+      up,
+      right,
+      height: eyeHeightM,
+      pitch: (-35 * Math.PI) / 180,
+      fovy: Math.PI / 3,
+      aspectRatio: 16 / 9,
+    };
+  };
+  const viewer = {
+    isDestroyed: () => false,
+    canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
+  };
+  bindRenderer(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    draw: fake,
+    camera: { pose, on: () => () => {}, flyToBounds: () => {} },
+    query: { project: () => ({ x: 640, y: 360 }), pick: () => null },
+    globe: {
+      isGlobeVisible: () => false,
+      isSettled: () => true,
+      surfaceVersion: () => 1,
+      on: () => () => {},
+    },
+    frame: { requestRender: () => {}, on: () => () => {} },
+    input: { on: () => () => {}, setCameraInputEnabled: () => {} },
+  });
+  const cameras = Array.from({ length: 12 }, (_, i) => ({
+    id: `sd-cam-${i}`,
+    name: `San Diego Cam ${i}`,
+    lat: 32.72 + i * 0.001,
+    lon: -117.16 - i * 0.001,
+    feedType: 'image',
+    feedKind: 'still',
+    groundHeights: { mount: 0 },
+  }));
+  const layer = createCctvLayer({
+    presentation: {
+      markerMode: 'glow',
+      atlas: { stems: true, streetBadges: true, accent: '#5cc8ff' },
+    },
+    source: {
+      getCatalog: async () => ({ sources: cameras }),
+      getHealth: async () => ({}),
+      getFrameUrl: () => '',
+      getMediaUrl: () => '',
+    },
+    services: {
+      overlays: {
+        clearOverlaySource: () => {},
+        hitTestWorldOverlay: () => null,
+        setOverlayEntries: () => {},
+        setOverlaySourceVisible: () => {},
+      },
+      render: {
+        holdContinuousRender: () => {},
+        releaseContinuousRender: () => {},
+        governorRequestRender: () => {},
+      },
+      activation: {
+        CCTV_ACTIVATION_RESULT: {
+          ACTIVATED: 'activated',
+          UNCHANGED: 'unchanged',
+          NOT_FOUND: 'not-found',
+        },
+        activateCctvCameraFromWorldClick: () => {},
+      },
+      picking: {
+        resolvePickId: () => null,
+        findPickOwner: () => null,
+        registerPickOwner: () => {},
+        unregisterPickOwner: () => {},
+        registerClickClaim: () => {},
+        unregisterClickClaim: () => {},
+        clickCard: () => null,
+        isOwnedByOtherLayer: () => false,
+        isUnderOtherCard: () => false,
+      },
+      focus: {
+        focusNowMs: () => 0,
+        getFocusTarget: () => null,
+        focusPassIsNeeded: () => false,
+        advanceSpriteFocus: () => ({
+          factor: 1,
+          active: false,
+          transitioning: false,
+        }),
+        focusAlphaNeedsWrite: () => false,
+        onFocusTargetAppear: () => () => {},
+      },
+      terrain: {
+        resolveEllipsoidalGround: () => 0,
+        geoidUndulationAt: () => 0,
+      },
+      mesh: {
+        sampleMeshFloor: () => null,
+        sampleMeshFloorCells: async () => new Map(),
+        cachedMeshFloor: () => null,
+        resetMeshFloorCache: () => {},
+      },
+      ground: {
+        resolveGroundPriors: async () => null,
+        resolveGroundFloorCells: async () => new Map(),
+        cachedGroundFloor: () => null,
+        floorAltitudeM: () => 0,
+        warmGroundFloor: async () => {},
+      },
+      credits: {
+        addDataCredit: () => {},
+        removeDataCredit: () => {},
+        syncLayerCredits: () => {},
+      },
+      locations: { CITY_POIS: {} },
+      context: {
+        selectEntityContext: () => {},
+        clearSelectedEntityContextForLayer: () => {},
+      },
+      sprites: { spriteDrawOrder: () => 0 },
+    },
+  });
+  layer.setParams({ showProjection: false });
+  await layer.init(viewer);
+  layer.enable(viewer);
+
+  const iconSet = [...fake.sets.values()].find((s) => s.kind === 'icons');
+  const shownStreet = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  assert.equal(shownStreet.length, 12, 'all 12 San Diego street cameras shown');
+
+  // Switch off, move to continental US framing (3,600 km), switch back on.
+  layer.disable(viewer);
+  eyeLon = -98;
+  eyeLat = 39;
+  eyeHeightM = 3_600_000;
+  layer.enable(viewer);
+
+  const shownContinental = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  const viewIds = new Set(layer._viewRecordIdsForTest());
+  assert.equal(
+    shownContinental.length,
+    viewIds.size,
+    'no icon outside the new shown set keeps show: true after disable -> enable',
+  );
+  for (const item of shownContinental) {
+    assert.ok(viewIds.has(item.id), `unexpected stale icon ${item.id}`);
+    assert.equal(
+      item.rotationMode,
+      undefined,
+      'continental band never draws stemmed axis-rotated sprites',
+    );
+  }
+  layer.destroy(viewer);
+});

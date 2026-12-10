@@ -201,6 +201,11 @@ export function createControls({
     parts.presentation.notifyListeners();
   }
 
+  const atlasAccent =
+    typeof presentation?.atlas?.accent === 'string' && presentation.atlas.accent
+      ? presentation.atlas.accent
+      : null;
+
   const methods = {
     id: 'cctv',
 
@@ -208,13 +213,16 @@ export function createControls({
 
     icon: '📹',
 
-    /** The row's swatch: a camera's colour by its feed, live video first. */
-    getMapSwatch: () => [
-      { color: CCTV_VIDEO_HEX, label: t('Live video') },
-      { color: CCTV_STILL_HEX, label: t('Snapshot') },
-      // A ring, as the map draws a camera whose feed is not known.
-      { color: CCTV_UNKNOWN_HEX, label: t('Unknown'), hollow: true },
-    ],
+    /** The row's swatch: one presentation accent when set, else feed colours. */
+    getMapSwatch: () =>
+      atlasAccent
+        ? [{ color: atlasAccent, label: t('Cameras') }]
+        : [
+            { color: CCTV_VIDEO_HEX, label: t('Live video') },
+            { color: CCTV_STILL_HEX, label: t('Snapshot') },
+            // A ring, as the map draws a camera whose feed is not known.
+            { color: CCTV_UNKNOWN_HEX, label: t('Unknown'), hollow: true },
+          ],
 
     source: 'CCTV + Street View fallback',
 
@@ -787,7 +795,7 @@ export function createControls({
             kind: 'video',
             label: t('VIDEO'),
             title: t('Toggle live video camera feeds'),
-            swatch: CCTV_VIDEO_HEX,
+            swatch: atlasAccent ?? CCTV_VIDEO_HEX,
             swatchHollow: false,
             count: tally.video,
           },
@@ -795,7 +803,7 @@ export function createControls({
             kind: 'still',
             label: t('STILL'),
             title: t('Toggle periodic still-image camera feeds'),
-            swatch: CCTV_STILL_HEX,
+            swatch: atlasAccent ? `${atlasAccent}8c` : CCTV_STILL_HEX,
             swatchHollow: false,
             count: tally.still,
           },
@@ -803,7 +811,7 @@ export function createControls({
             kind: 'unknown',
             label: t('UNKNOWN'),
             title: t('Toggle cameras with unverified feed type'),
-            swatch: CCTV_UNKNOWN_HEX,
+            swatch: atlasAccent ?? CCTV_UNKNOWN_HEX,
             swatchHollow: true,
             count: tally.unknown,
           },

@@ -2,11 +2,10 @@ export { ACTIVE_FRAME_REFRESH_MS } from './sourcePolicy.js';
 import { CCTV_CARD_FETCH_BURST_SPACING_MS } from '../../data/cctvCards.js';
 import { CCTV_AMBIENT_CARD_MAX } from '../../data/cctvLod.js';
 import {
-  cleanRingSvg,
-  glowDotSvg,
-  hollowDotSvg,
-  microDotSvg,
-} from '../../data/geojsonPins.js';
+  ATLAS_ORB_RECIPES,
+  atlasGlowStemSvg,
+} from '../../data/atlasMarkers.js';
+import { hollowDotSvg, microDotSvg } from '../../data/geojsonPins.js';
 import { hexColor } from '../../render/color.js';
 
 // ---------------------------------------------------------------------------
@@ -522,81 +521,104 @@ const CLASSIC_STILL_HEX = '#7dd3fc';
 export const COMPACT_COUNT_CAMERA_ICON = cameraIcon(CLASSIC_STILL_HEX);
 
 /**
- * Baked rimless WebGL luminous glow sprites for zero-numeral CCTV rendering
- * (48x48 drawn at 24 px, zero dark border):
- * - Video (Bands 1-2): #5cc8ff cyan core (r=5.8) + 3-stop luminous halo
- *   (r=17.5) + subtle white pip (r=2.0)
- * - Still (Bands 1-2): #ffa07a coral-amber core (r=5.8) + 3-stop luminous halo (r=17.5), no pip
- * - Unknown: #94a3b8 rimless hollow ring (r=5.5, stroke=2.0, alpha=0.85)
- * - Macro (Band 0 > 3,000 km): delicate rimless glow dot (r=4.4, halo r=13.5, 0.50 -> 0.18 -> 0)
+ * Baked WebGL luminous glow sprites for zero-numeral CCTV rendering, built
+ * from the unified `atlasGlowStemSvg` generator and `ATLAS_ORB_RECIPES`:
+ * - Video (Continental/Regional): #5cc8ff core (r=6.0, 0.95) + dark rim + halo + white pip
+ * - Still (Continental/Regional): #5cc8ff core (r=6.0, 0.62) + dark rim + halo, no pip
+ * - Unknown: #5cc8ff hollow ring (stroke=1.6, no fill) + dark rim
+ * - Orbital (Band 0 >= 7,000 km): compact rimmed orb (r=4.0, halo r=10, no pip)
  */
-export const CCTV_VIDEO_GLOW_ICON = glowDotSvg({
-  core: CCTV_VIDEO_HEX,
-  halo: CCTV_VIDEO_HEX,
+const CONTINENTAL_ORB = ATLAS_ORB_RECIPES.continental;
+const ORBITAL_ORB = ATLAS_ORB_RECIPES.orbital;
+
+export const CCTV_VIDEO_GLOW_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: CONTINENTAL_ORB.coreRadius,
+  coreOpacity: CONTINENTAL_ORB.coreOpacity,
+  rim: true,
+  rimWidth: CONTINENTAL_ORB.rimWidth,
+  haloRadius: CONTINENTAL_ORB.haloRadius,
+  haloOpacity: CONTINENTAL_ORB.haloOpacity,
+  haloMidOpacity: CONTINENTAL_ORB.haloMidOpacity,
   pip: true,
-  coreRadius: 5.8,
-  haloRadius: 17.5,
-  edgeOpacity: 0.55,
-  midOpacity: 0.22,
-});
-export const CCTV_STILL_GLOW_ICON = glowDotSvg({
-  core: CCTV_STILL_HEX,
-  halo: CCTV_STILL_HEX,
+}).image;
+export const CCTV_STILL_GLOW_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: CONTINENTAL_ORB.coreRadius,
+  coreOpacity: 0.62,
+  rim: true,
+  rimWidth: CONTINENTAL_ORB.rimWidth,
+  haloRadius: CONTINENTAL_ORB.haloRadius,
+  haloOpacity: CONTINENTAL_ORB.haloOpacity,
+  haloMidOpacity: CONTINENTAL_ORB.haloMidOpacity,
   pip: false,
-  coreRadius: 5.8,
-  haloRadius: 17.5,
-  edgeOpacity: 0.55,
-  midOpacity: 0.22,
-});
-export const CCTV_UNKNOWN_RING_ICON = cleanRingSvg({
-  stroke: CCTV_UNKNOWN_HEX,
-  strokeOpacity: 0.85,
-  radius: 5.5,
-  strokeWidth: 2.0,
-});
-export const CCTV_VIDEO_CRISP_ICON = glowDotSvg({
-  core: CCTV_VIDEO_HEX,
-  halo: CCTV_VIDEO_HEX,
+}).image;
+export const CCTV_UNKNOWN_RING_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: CONTINENTAL_ORB.coreRadius,
+  coreOpacity: CONTINENTAL_ORB.coreOpacity,
+  rim: true,
+  rimWidth: CONTINENTAL_ORB.rimWidth,
+  haloRadius: CONTINENTAL_ORB.haloRadius,
+  haloOpacity: CONTINENTAL_ORB.haloOpacity,
+  haloMidOpacity: CONTINENTAL_ORB.haloMidOpacity,
   pip: false,
-  coreRadius: 4.4,
-  haloRadius: 13.5,
-  edgeOpacity: 0.5,
-  midOpacity: 0.18,
-});
-export const CCTV_STILL_CRISP_ICON = glowDotSvg({
-  core: CCTV_STILL_HEX,
-  halo: CCTV_STILL_HEX,
+  hollow: true,
+}).image;
+export const CCTV_VIDEO_CRISP_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: ORBITAL_ORB.coreRadius,
+  coreOpacity: ORBITAL_ORB.coreOpacity,
+  rim: true,
+  rimWidth: ORBITAL_ORB.rimWidth,
+  haloRadius: ORBITAL_ORB.haloRadius,
+  haloOpacity: ORBITAL_ORB.haloOpacity,
+  haloMidOpacity: ORBITAL_ORB.haloMidOpacity,
   pip: false,
-  coreRadius: 4.4,
-  haloRadius: 13.5,
-  edgeOpacity: 0.5,
-  midOpacity: 0.18,
-});
-// The same core and halo as the video and still dots: slate is the quiet
-// colour, and a smaller, fainter dot of it was lost on pale urban ground.
-export const CCTV_UNKNOWN_CRISP_ICON = glowDotSvg({
-  core: CCTV_UNKNOWN_HEX,
-  halo: CCTV_UNKNOWN_HEX,
+}).image;
+export const CCTV_STILL_CRISP_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: ORBITAL_ORB.coreRadius,
+  coreOpacity: 0.62,
+  rim: true,
+  rimWidth: ORBITAL_ORB.rimWidth,
+  haloRadius: ORBITAL_ORB.haloRadius,
+  haloOpacity: ORBITAL_ORB.haloOpacity,
+  haloMidOpacity: ORBITAL_ORB.haloMidOpacity,
   pip: false,
-  coreRadius: 4.6,
-  haloRadius: 13.5,
-  edgeOpacity: 0.6,
-  midOpacity: 0.22,
-});
+}).image;
+export const CCTV_UNKNOWN_CRISP_ICON = atlasGlowStemSvg({
+  color: CCTV_VIDEO_HEX,
+  stemUnits: 0,
+  coreRadius: ORBITAL_ORB.coreRadius,
+  coreOpacity: ORBITAL_ORB.coreOpacity,
+  rim: true,
+  rimWidth: ORBITAL_ORB.rimWidth,
+  haloRadius: ORBITAL_ORB.haloRadius,
+  haloOpacity: ORBITAL_ORB.haloOpacity,
+  haloMidOpacity: ORBITAL_ORB.haloMidOpacity,
+  pip: false,
+  hollow: true,
+}).image;
 
 /** Deterministic altitude thinning bands for WebGL CCTV glow dots. */
-export const GLOW_BAND_MACRO_M = 3_000_000;
+export const GLOW_BAND_MACRO_M = 7_000_000;
 export const GLOW_BAND_REGIONAL_M = 300_000;
 export const GLOW_BAND_CITY_M = 25_000;
-export const GLOW_BAND_MACRO_CELL_PX = 20;
-export const GLOW_BAND_REGIONAL_CELL_PX = 14;
+export const GLOW_BAND_MACRO_CELL_PX = 16;
+export const GLOW_BAND_REGIONAL_CELL_PX = 12;
 export const GLOW_BAND_CITY_MIN_SEP_PX = 9;
 export const GLOW_BAND_CITY_MAX_MARKS = 320;
 
 /**
- * Resolve CCTV glow-dot altitude band (0 = macro > 3,000 km, 1 = regional
- * 300-3,000 km, 2 = city 25-300 km, 3 = street < 25 km) with +/-10% hysteresis
- * around each threshold so zooming near a boundary never flickers.
+ * Resolve CCTV glow-dot altitude band (0 = orbital >= 7,000 km, 1 = continental
+ * 300-7,000 km, 2 = regional 25-300 km, 3 = metro/street < 25 km) with +/-10%
+ * hysteresis around each threshold so zooming near a boundary never flickers.
  * @param {number} eyeHeightM
  * @param {number} [previousBand=-1]
  * @returns {0|1|2|3}
@@ -619,7 +641,7 @@ export function resolveGlowAltitudeBand(eyeHeightM, previousBand = -1) {
     if (h > GLOW_BAND_CITY_M * 1.1) return 2;
     return 3;
   }
-  if (h > GLOW_BAND_MACRO_M) return 0;
+  if (h >= GLOW_BAND_MACRO_M) return 0;
   if (h > GLOW_BAND_REGIONAL_M) return 1;
   if (h > GLOW_BAND_CITY_M) return 2;
   return 3;

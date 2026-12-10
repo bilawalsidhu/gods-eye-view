@@ -52,6 +52,7 @@ import {
   atlasBadgeStemSvg,
   atlasGlowStemSvg,
   atlasPosePitch,
+  createAtlasSelectionCollapse,
   createAtlasStemAnimator,
 } from './atlasMarkers.js';
 import { analystRecordLimit } from './analystRecordLimit.js';
@@ -739,6 +740,8 @@ export function createLocalGeoJsonLayer(
     globeDotColor = null,
     globeDotSizePx = 3.5,
     globeDotAlpha = 0.85,
+    globeDotOutlineColor = null,
+    globeDotOutlineWidth = 0,
     globeDotMinHeightM = 1_500_000,
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
@@ -891,6 +894,10 @@ export function createLocalGeoJsonLayer(
    * stays in the LOD active set while selected.
    */
   let _selectedFeatureId = null;
+  const selectionCollapse = createAtlasSelectionCollapse({
+    selectedScale: SELECTED_MARKER_SCALE,
+    streetStartScale: 1,
+  });
   let _removeSelectionListeners = null;
   let _lastVisibilityUpdate = 0;
   let _destroyed = false;
@@ -1042,7 +1049,16 @@ export function createLocalGeoJsonLayer(
    * @param {object|null} [selected] The selected context, over the store's.
    * @returns {boolean} Whether the selection changed.
    */
-  function syncSelection(drawn, selected) {
+  function applyRecordCollapse(record) {
+    if (!record) return;
+    const state = selectionCollapse.stateFor(record.id);
+    record.collapsePhase = state.phase;
+    record.collapseFactor = state.factor;
+    record.collapseScale = state.scale;
+    record.collapseAlpha = state.alpha;
+  }
+
+  function syncSelection(drawn, selected, { onHandoff = null } = {}) {
     const next = selectedRecord(drawn, selected);
     const nextId = next?.id ?? null;
     if (nextId === _selectedFeatureId) return false;
@@ -1057,12 +1073,33 @@ export function createLocalGeoJsonLayer(
       // Never evicted, hidden by a neighbour's badge or lifted while selected.
       _activeLodIds.add(next.id);
       if (useBadgeMarkers) {
-        // Anchor the flat focus badge and its label directly on the ground site.
-        next.stemFlush = true;
-        next.baseStemFlush = true;
-        next.baseStemHeightM = 0;
-        Object.assign(next.tip, next.base);
+        const hasStem =
+          !_inGlobeDotBand &&
+          (!atlasTiered || atlasTier.factor > 0) &&
+          !next.stemFlush &&
+          next.baseStemHeightM > 0 &&
+          next.visible &&
+          !next.staggerHidden;
+        selectionCollapse.select(next.id, {
+          stemFactor: hasStem ? 1 : 0,
+          street: Boolean(next.atlasStreet),
+          onHandoff,
+        });
+        applyRecordCollapse(next);
+        if (next.collapsePhase !== 'collapsing') {
+          // Anchor the flat focus badge and its label directly on the ground site.
+          next.stemFlush = true;
+          next.baseStemFlush = true;
+          next.baseStemHeightM = 0;
+          Object.assign(next.tip, next.base);
+        }
+      } else {
+        onHandoff?.();
       }
+      if (previous && useBadgeMarkers) applyRecordCollapse(previous);
+    } else if (previous && useBadgeMarkers) {
+      selectionCollapse.deselect(previous.id);
+      applyRecordCollapse(previous);
     }
     const changed = [previous, next].filter(Boolean);
     if (useBadgeMarkers) {
@@ -1149,6 +1186,7 @@ export function createLocalGeoJsonLayer(
 
   const disableLayer = (viewer) => {
     _enabled = false;
+    selectionCollapse.reset();
     _inGlobeDotBand = false;
     _globeDotBandInit = false;
     clearGroundRetryRender();
@@ -1466,6 +1504,10 @@ export function createLocalGeoJsonLayer(
           (globeDotColor && cssColor(globeDotColor)) || rgba,
           globeDotAlpha,
         );
+        const outlineRgba =
+          globeDotOutlineColor && globeDotOutlineWidth > 0
+            ? cssColor(globeDotOutlineColor)
+            : null;
         const ordered =
           globeDotsLimit === Number.POSITIVE_INFINITY ||
           built.records.length <= globeDotsLimit
@@ -1480,7 +1522,8 @@ export function createLocalGeoJsonLayer(
             pos: copy(record.base),
             pixelSize: globeDotSizePx,
             color: dotRgba,
-            outlineWidth: 0,
+            outlineWidth: outlineRgba ? globeDotOutlineWidth : 0,
+            ...(outlineRgba ? { outlineColor: outlineRgba } : {}),
             disableDepthTest: Number.POSITIVE_INFINITY,
             meta: record.carrier,
             show: true,
@@ -1541,6 +1584,7 @@ export function createLocalGeoJsonLayer(
       { lon: target.lon, lat: target.lat, height: 5000 },
       {
         durationS: 1.5,
+        easing: 'cubicInOut',
         onComplete: releaseCamera,
         onCancel: releaseCamera,
       },
@@ -1862,15 +1906,46 @@ export function createLocalGeoJsonLayer(
                   releaseSelection();
                   return;
                 }
-                if (part.carrier.record) {
-                  part.carrier.record.visible = true;
-                  _activeLodIds.add(part.carrier.record.id);
+                const clickedRecord = part.carrier.record;
+                if (clickedRecord && useBadgeMarkers) {
+                  const phase = selectionCollapse.stateFor(
+                    clickedRecord.id,
+                  ).phase;
+                  if (
+                    clickedRecord.id === _selectedFeatureId &&
+                    (phase === 'collapsing' || phase === 'blooming')
+                  ) {
+                    return;
+                  }
+                  if (
+                    clickedRecord.id === _selectedFeatureId &&
+                    phase === 'held'
+                  ) {
+                    flyToPart(viewer, input, part);
+                    return;
+                  }
                 }
+                if (clickedRecord) {
+                  clickedRecord.visible = true;
+                  _activeLodIds.add(clickedRecord.id);
+                }
+                const fly = () => {
+                  if (_enabled) flyToPart(viewer, input, part);
+                };
                 selectEntityContext(part.carrier);
-                if (syncSelection(_drawn))
-                  governorRequestRender(`local-selection:${id}`);
-                // To the surface base of the stem, or the line's start.
-                flyToPart(viewer, input, part);
+                const selectionChanged = syncSelection(_drawn, undefined, {
+                  onHandoff: fly,
+                });
+                if (selectionChanged) {
+                  governorRequestRender(
+                    selectionCollapse.animating
+                      ? 'atlas-select'
+                      : `local-selection:${id}`,
+                  );
+                } else {
+                  // Line or non-badge part with no record selection change: fly immediately.
+                  fly();
+                }
               });
             }
           })();
@@ -1896,7 +1971,9 @@ export function createLocalGeoJsonLayer(
             // The selection follows the shared store, whoever changed it.
             syncSelection(drawn);
             const due = now - _lastVisibilityUpdate >= VISIBILITY_UPDATE_MS;
-            if (!due && !atlasTiered) return;
+            const collapseActive =
+              useBadgeMarkers && selectionCollapse.animating;
+            if (!due && !atlasTiered && !collapseActive) return;
             const pose = cameraOf(viewer).pose();
             const cameraPos = pose?.position;
             if (!cameraPos) return;
@@ -1906,6 +1983,17 @@ export function createLocalGeoJsonLayer(
             let stemMoved = false;
             let tierChanged = false;
             let badgeMoved = false;
+            let collapseMoved = false;
+            const collapseAffected = new Set();
+            if (useBadgeMarkers && collapseActive) {
+              for (const trackedId of selectionCollapse.trackedIds())
+                collapseAffected.add(trackedId);
+              collapseMoved = selectionCollapse.step(now, 1);
+              for (const trackedId of selectionCollapse.trackedIds())
+                collapseAffected.add(trackedId);
+              if (selectionCollapse.animating)
+                governorRequestRender('atlas-select');
+            }
             if (atlasTiered) {
               atlasStems.step(pose.height, atlasPosePitch(pose), now);
               // The eased stem moved, or stems stand and the eye moved more
@@ -1926,9 +2014,18 @@ export function createLocalGeoJsonLayer(
                 atlasStems.badgeAlpha !== atlasTier.badgeAlpha;
               // Only while the stem or badge is still on its way: a settled
               // view asks for nothing.
-              if (atlasStems.animating)
+              if (atlasStems.animating && !selectionCollapse.animating)
                 governorRequestRender(`local-stems:${id}`);
-              if (!due && !stemMoved && !tierChanged && !badgeMoved) return;
+              if (
+                !due &&
+                !stemMoved &&
+                !tierChanged &&
+                !badgeMoved &&
+                !collapseMoved
+              )
+                return;
+            } else if (!due && !collapseMoved) {
+              return;
             }
             const stemsOnly = !due && !tierChanged;
             if (!stemsOnly) _lastVisibilityUpdate = now;
@@ -2010,9 +2107,26 @@ export function createLocalGeoJsonLayer(
               canvasHeight: canvasOf(viewer)?.clientHeight || 1080,
               ground: groundOf(viewer),
             };
+            if (collapseMoved && collapseAffected.size > 0) {
+              for (const trackedId of collapseAffected) {
+                const record = drawn.parts.get(trackedId)?.carrier.record;
+                if (!record) continue;
+                applyRecordCollapse(record);
+                if (record.visible && !record.staggerHidden) {
+                  updateLocalStemGeometry(
+                    sizing,
+                    record,
+                    now,
+                    null,
+                    effectiveStemConfig,
+                  );
+                  moved.add(record);
+                }
+              }
+            }
             if (stemsOnly) {
-              // The eased stem or street badge moved between walks: re-size
-              // drawn stems or ease visible street badges in place.
+              // The eased stem, selection collapse, or street badge moved
+              // between walks: re-size drawn stems or ease visible badges in place.
               if (stemMoved) {
                 for (let i = 0; i < _stemRecords.length; i++) {
                   const record = _stemRecords[i];
@@ -2029,15 +2143,17 @@ export function createLocalGeoJsonLayer(
                   )
                     moved.add(record);
                 }
-                writeChanges(drawn, moved, shown);
-              } else if (badgeMoved && useBadgeMarkers) {
+              }
+              if (moved.size) writeChanges(drawn, moved, shown);
+              if (badgeMoved && useBadgeMarkers) {
                 const easedPins = [];
                 for (let i = 0; i < _stemRecords.length; i++) {
                   const record = _stemRecords[i];
                   if (
                     record.visible &&
                     !record.staggerHidden &&
-                    !record.selected
+                    !record.selected &&
+                    !moved.has(record)
                   )
                     easedPins.push(badgeMarkerItem(record));
                 }
@@ -2540,40 +2656,53 @@ const pinItem = (record) => ({
  * selected feature draws its focus-bracket badge at every height, a little
  * larger, so it reads as the active one from the metro tier down.
  */
-const badgeMarkerItem = (record) => ({
-  id: record.id,
-  pos: copy(record.selected ? record.base : record.tip),
-  ...(record.selected
-    ? { image: record.selectedIcon, imageLod: undefined }
-    : // On the Atlas tiers the badge shows in the street tier only, else
-      // the dot.
-      record.atlasStreet === undefined
-      ? {
-          image: record.badgeDot,
-          imageLod: {
-            near: record.badgeIcon,
-            switchPx: SPATIAL_FACILITY_LOD_SWITCH_PX,
-          },
-        }
-      : {
-          image: record.atlasStreet ? record.badgeIcon : record.badgeDot,
-          imageLod: undefined,
-        }),
-  size: record.selected ? SELECTED_BADGE_SIZE : FACILITY_BADGE_SIZE,
-  scale: record.selected
-    ? SELECTED_MARKER_SCALE
-    : record.atlasStreet
-      ? (record.atlasBadgeScale ?? 1)
-      : 1,
-  ...(record.atlasStreet && !record.selected
-    ? { alpha: record.atlasBadgeAlpha ?? 1 }
-    : { alpha: 1 }),
-  scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
-  anchor: 'center',
-  disableDepthTest: Number.POSITIVE_INFINITY,
-  meta: record.carrier,
-  show: record.visible && !record.staggerHidden,
-});
+const badgeMarkerItem = (record) => {
+  const collapsing = record.selected && record.collapsePhase === 'collapsing';
+  const blooming = record.selected && record.collapsePhase === 'blooming';
+  const showSelectedBadge = record.selected && !collapsing;
+  return {
+    id: record.id,
+    pos: copy(showSelectedBadge ? record.base : record.tip),
+    ...(showSelectedBadge
+      ? { image: record.selectedIcon, imageLod: undefined }
+      : collapsing
+        ? { image: record.badgeDot, imageLod: undefined }
+        : // On the Atlas tiers the badge shows in the street tier only, else
+          // the dot.
+          record.atlasStreet === undefined
+          ? {
+              image: record.badgeDot,
+              imageLod: {
+                near: record.badgeIcon,
+                switchPx: SPATIAL_FACILITY_LOD_SWITCH_PX,
+              },
+            }
+          : {
+              image: record.atlasStreet ? record.badgeIcon : record.badgeDot,
+              imageLod: undefined,
+            }),
+    size: showSelectedBadge ? SELECTED_BADGE_SIZE : FACILITY_BADGE_SIZE,
+    scale: showSelectedBadge
+      ? blooming
+        ? (record.collapseScale ?? SELECTED_MARKER_SCALE)
+        : SELECTED_MARKER_SCALE
+      : record.atlasStreet && !collapsing
+        ? (record.atlasBadgeScale ?? 1)
+        : 1,
+    alpha: showSelectedBadge
+      ? blooming
+        ? (record.collapseAlpha ?? 1)
+        : 1
+      : record.atlasStreet && !collapsing
+        ? (record.atlasBadgeAlpha ?? 1)
+        : 1,
+    scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+    anchor: 'center',
+    disableDepthTest: Number.POSITIVE_INFINITY,
+    meta: record.carrier,
+    show: record.visible && !record.staggerHidden,
+  };
+};
 
 /**
  * The stem curve (`attenuatedStemPx` config) of a flush Atlas stem: above the
@@ -2673,7 +2802,11 @@ const stemItem = (record) => ({
     record.visible &&
     !record.stemFlush &&
     !record.staggerHidden &&
-    !(record.selected && record.selectedIcon),
+    !(
+      record.selected &&
+      record.selectedIcon &&
+      record.collapsePhase !== 'collapsing'
+    ),
 });
 
 /**
@@ -2856,20 +2989,30 @@ function updateLocalStemGeometry(
   if (away < GROUND_SAMPLE_MAX_DISTANCE_M)
     sampleLocalGroundHeight(sizing, record, now);
   const fov = wideFov(sizing.pose);
+  const selectedFlat =
+    record.selected &&
+    record.selectedIcon &&
+    record.collapsePhase !== 'collapsing';
   const metrics = attenuatedStemMetrics(
     away,
     fov,
     sizing.canvasHeight,
-    record.selected && record.selectedIcon
-      ? ATLAS_FLUSH_STEM
-      : (stemConfig ?? undefined),
+    selectedFlat ? ATLAS_FLUSH_STEM : (stemConfig ?? undefined),
   );
-  const tipHeight = record.groundHeight + metrics.heightM;
-  record.baseStemHeightM = metrics.heightM;
-  record.baseStemFlush = metrics.flush;
+  const collapseModulated =
+    (record.selected && record.collapsePhase === 'collapsing') ||
+    (!record.selected && record.collapsePhase === 'releasing');
+  const scaleFactor = collapseModulated
+    ? Math.max(0, Math.min(1, record.collapseFactor ?? 0))
+    : 1;
+  const effectiveHeightM = metrics.heightM * scaleFactor;
+  const effectiveFlush = metrics.flush || !(effectiveHeightM > 0);
+  const tipHeight = record.groundHeight + effectiveHeightM;
+  record.baseStemHeightM = effectiveHeightM;
+  record.baseStemFlush = effectiveFlush;
   fromDegreesInto(record.lon, record.lat, tipHeight, record.nextTip);
   const baseMoved = record.drawnBaseHeight !== record.groundHeight;
-  const flushChanged = record.stemFlush !== metrics.flush;
+  const flushChanged = record.stemFlush !== effectiveFlush;
   if (
     !baseMoved &&
     !flushChanged &&
@@ -2878,7 +3021,7 @@ function updateLocalStemGeometry(
     return false;
   }
   record.drawnBaseHeight = record.groundHeight;
-  record.stemFlush = metrics.flush;
+  record.stemFlush = effectiveFlush;
   Object.assign(record.tip, record.nextTip);
   return true;
 }

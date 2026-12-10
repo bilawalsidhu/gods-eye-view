@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  ATLAS_BADGE_EASE_MS,
   ATLAS_BADGE_STEM_UNITS,
+  ATLAS_ORB_RECIPES,
+  ATLAS_SELECT_COLLAPSE_MS,
+  ATLAS_SELECT_HANDOFF_MS,
+  ATLAS_SELECT_RELEASE_MS,
   ATLAS_STEM_CURVE,
   ATLAS_STEM_LIMITS,
   ATLAS_STEM_STEPS,
@@ -17,6 +22,7 @@ import {
   atlasStemVariant,
   atlasStreetTier,
   atlasUpAxis,
+  createAtlasSelectionCollapse,
   createAtlasStemAnimator,
 } from './atlasMarkers.js';
 import { MAX_ICON_SLOTS } from './iconAtlas.js';
@@ -386,4 +392,168 @@ test('the stem animator follows a slow zoom with no cliff and resets to the grou
   assert.equal(noBadges.animating, false);
   const again = run(noBadges, 1_000, deg(-35), 2, clock);
   assert.ok(again[0].factor < 0.3);
+});
+
+test('ATLAS_ORB_RECIPES satisfies halo opacity and halo length clump-cap invariants in every band', () => {
+  for (const [band, recipe] of Object.entries(ATLAS_ORB_RECIPES)) {
+    assert.ok(
+      recipe.haloOpacity <= 0.55,
+      `${band} peak halo opacity ${recipe.haloOpacity} <= 0.55`,
+    );
+    assert.ok(
+      recipe.haloMidOpacity <= 0.24,
+      `${band} mid halo opacity ${recipe.haloMidOpacity} <= 0.24`,
+    );
+    assert.equal(recipe.coreOpacity, 0.95, `${band} core opacity`);
+    if (recipe.cellPitchPx !== null) {
+      // Drawn 24 CSS px wide over 48 SVG units = 0.5 CSS px / unit.
+      const haloCssPx = recipe.haloRadius * 0.5;
+      assert.ok(
+        haloCssPx * recipe.maxScale <= 0.9 * recipe.cellPitchPx,
+        `${band} halo reach ${haloCssPx * recipe.maxScale} <= 0.9 * ${recipe.cellPitchPx}`,
+      );
+    }
+  }
+  const rimmed = atlasGlowStemSvg({
+    color: '#5cc8ff',
+    stem: 'none',
+    coreRadius: 6,
+    haloRadius: 13,
+    haloOpacity: 0.42,
+    haloMidOpacity: 0.16,
+  });
+  assert.ok(rimmed.image.svg.includes('stroke="#04070b"'));
+  assert.ok(rimmed.image.svg.includes('stroke-opacity="0.55"'));
+  assert.ok(rimmed.image.svg.includes('fill-opacity="0.95"'));
+  const unrimmed = atlasGlowStemSvg({
+    color: '#5cc8ff',
+    stem: 'none',
+    rim: false,
+    coreOpacity: 0.62,
+  });
+  assert.ok(!unrimmed.image.svg.includes('stroke="#04070b"'));
+  assert.ok(unrimmed.image.svg.includes('fill-opacity="0.62"'));
+});
+
+test('selection collapse controller enforces phase order, single handoff at >= 160 ms, cancellation, release, and reduced motion', () => {
+  assert.equal(ATLAS_SELECT_COLLAPSE_MS, 240);
+  assert.equal(ATLAS_SELECT_HANDOFF_MS, 160);
+  assert.equal(ATLAS_SELECT_RELEASE_MS, 160);
+
+  let clock = 1_000;
+  const controller = createAtlasSelectionCollapse({
+    now: () => clock,
+    reducedMotion: () => false,
+    selectedScale: 1.15,
+  });
+  let handoffs = 0;
+  controller.select('cam-a', {
+    stemFactor: 1,
+    stemUnits: ATLAS_STEM_UNITS.full,
+    onHandoff: () => {
+      handoffs += 1;
+    },
+  });
+  assert.equal(controller.stateFor('cam-a').phase, 'collapsing');
+  assert.equal(controller.animating, true);
+  assert.equal(handoffs, 0);
+
+  // Re-click during COLLAPSING is ignored (no restart, no second flight).
+  clock += 40;
+  const dup = controller.select('cam-a', {
+    stemFactor: 1,
+    stemUnits: ATLAS_STEM_UNITS.full,
+    onHandoff: () => {
+      handoffs += 100;
+    },
+  });
+  assert.equal(dup.ignored, true);
+
+  // Step at 30 FPS (33.3 ms): check monotonic collapse across intermediate
+  // rungs (never a 1-frame snap), bounded by easeInOutCubic's peak slope,
+  // and handoff firing once at >= 160 ms.
+  let prevUnits = controller.stateFor('cam-a').units;
+  const visitedUnits = new Set([prevUnits]);
+  let sawBlooming = false;
+  for (let frame = 1; frame <= 20; frame++) {
+    clock = 1_000 + Math.round((frame * 1000) / 30);
+    controller.step(clock, 1, ATLAS_STEM_UNITS.full);
+    const st = controller.stateFor('cam-a');
+    if (clock - 1_000 < ATLAS_SELECT_HANDOFF_MS) {
+      assert.equal(handoffs, 0, 'no handoff before 160 ms');
+    } else {
+      assert.equal(handoffs, 1, 'handoff fires exactly once at >= 160 ms');
+    }
+    if (st.phase === 'collapsing') {
+      assert.ok(st.units <= prevUnits);
+      assert.ok(
+        prevUnits - st.units <= 5 * ATLAS_STEM_STEP_UNITS,
+        `30 FPS easeInOutCubic step ${prevUnits - st.units} <= 40 u`,
+      );
+      visitedUnits.add(st.units);
+      prevUnits = st.units;
+    } else if (st.phase === 'blooming') {
+      sawBlooming = true;
+      assert.equal(st.units, 0);
+    }
+  }
+  assert.ok(
+    visitedUnits.size >= 4,
+    `expected smooth multi-frame collapse rungs, got ${visitedUnits.size}`,
+  );
+  assert.equal(sawBlooming, true);
+  assert.equal(controller.stateFor('cam-a').phase, 'held');
+  assert.equal(controller.animating, false);
+
+  // Re-click in HELD re-requests handoff immediately without re-animating.
+  controller.select('cam-a', {
+    stemFactor: 1,
+    onHandoff: () => {
+      handoffs += 1;
+    },
+  });
+  assert.equal(handoffs, 2);
+  assert.equal(controller.stateFor('cam-a').phase, 'held');
+
+  // ESC / deselect before handoff cancels token and releases from mid-collapse.
+  clock = 5_000;
+  let cancelledHandoff = 0;
+  controller.select('cam-b', {
+    stemFactor: 1,
+    stemUnits: ATLAS_STEM_UNITS.full,
+    onHandoff: () => {
+      cancelledHandoff += 1;
+    },
+  });
+  // Previous marker cam-a is now releasing.
+  assert.equal(controller.stateFor('cam-a').phase, 'releasing');
+  clock = 5_100;
+  controller.step(clock, 1, ATLAS_STEM_UNITS.full);
+  const midUnits = controller.stateFor('cam-b').units;
+  assert.ok(midUnits > 0 && midUnits < ATLAS_STEM_UNITS.full);
+  controller.deselect('cam-b');
+  assert.equal(controller.stateFor('cam-b').phase, 'releasing');
+  clock = 5_300;
+  controller.step(clock, 1, ATLAS_STEM_UNITS.full);
+  assert.equal(cancelledHandoff, 0, 'cancelled token never flies');
+  assert.equal(controller.stateFor('cam-b').phase, 'idle');
+  assert.equal(controller.animating, false);
+
+  // Reduced motion: zero duration, immediate HELD and immediate handoff.
+  const reduced = createAtlasSelectionCollapse({
+    now: () => 9_000,
+    reducedMotion: () => true,
+  });
+  let reducedHandoffs = 0;
+  reduced.select('cam-c', {
+    stemFactor: 1,
+    stemUnits: ATLAS_STEM_UNITS.full,
+    onHandoff: () => {
+      reducedHandoffs += 1;
+    },
+  });
+  assert.equal(reducedHandoffs, 1);
+  assert.equal(reduced.stateFor('cam-c').phase, 'held');
+  assert.equal(reduced.animating, false);
+  assert.equal(ATLAS_BADGE_EASE_MS, 220);
 });

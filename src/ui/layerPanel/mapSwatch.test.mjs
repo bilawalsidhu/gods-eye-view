@@ -259,3 +259,149 @@ test('a row keeps its swatch while off and yields it to its own colour key while
   );
   panel.destroy();
 });
+
+test('all five static layers report their presentation accent as their row swatch', async () => {
+  const { createCctvLayer } = await import('../../layers/cctv/index.js');
+  const { createAlprCamerasLayer } = await import('../../layers/alpr/index.js');
+  const { createInstallationsLayer } =
+    await import('../../layers/installations/index.js');
+  const { ALPR_COLOR } = await import('../../layers/alpr/policy.js');
+
+  const accents = {
+    cctv: '#5cc8ff',
+    alpr: '#ff52b0',
+    datacenters: '#ffc83d',
+    dams: '#86f0b0',
+    installations: '#9a7bff',
+  };
+
+  const cctv = createCctvLayer({
+    presentation: {
+      markerMode: 'glow',
+      feedFilterChips: true,
+      atlas: { accent: accents.cctv },
+    },
+    source: {
+      getCatalog: async () => [],
+      getHealth: async () => new Map(),
+      getFrameUrl: () => '',
+      getMediaUrl: () => '',
+    },
+    services: {
+      overlays: {},
+      render: {
+        holdContinuousRender() {},
+        releaseContinuousRender() {},
+        governorRequestRender() {},
+      },
+      activation: {
+        CCTV_ACTIVATION_RESULT: {},
+        activateCctvCameraFromWorldClick() {},
+      },
+      picking: {
+        resolvePickId() {},
+        registerPickOwner() {},
+        unregisterPickOwner() {},
+      },
+      focus: { onFocusTargetAppear: () => () => {} },
+      terrain: { resolveEllipsoidalGround: () => 0 },
+      mesh: {
+        sampleMeshFloor: () => null,
+        sampleMeshFloorCells: async () => new Map(),
+        cachedMeshFloor: () => null,
+        resetMeshFloorCache: () => {},
+      },
+      credits: {
+        addDataCredit() {},
+        removeDataCredit() {},
+        syncLayerCredits() {},
+      },
+      locations: { CITY_POIS: {} },
+      context: {
+        selectEntityContext() {},
+        clearSelectedEntityContextForLayer() {},
+      },
+      ground: {},
+      sprites: {},
+    },
+  });
+  assert.equal(cctv.getMapSwatch()[0].color, accents.cctv);
+  assert.equal(cctv.getMapSwatch().length, 1);
+
+  const alpr = createAlprCamerasLayer({
+    presentation: { atlas: { accent: accents.alpr } },
+    source: { fetch: async () => ({ records: [] }) },
+    services: {
+      render: { governorRequestRender() {} },
+      picking: { registerPickOwner() {}, unregisterPickOwner() {} },
+      context: {
+        registerEntityContext() {},
+        selectEntityContext() {},
+        clearSelectedEntityContextForLayer() {},
+        removeEntityContextsForLayer() {},
+        getSelectedEntityContext: () => null,
+      },
+      overlays: {},
+      groundFloor: {},
+    },
+  });
+  assert.deepEqual(alpr.getMapSwatch(), [{ color: accents.alpr }]);
+  // Without an Atlas presentation, ALPR reports classic ALPR_COLOR.
+  const classicAlpr = createAlprCamerasLayer({
+    source: { fetch: async () => ({ records: [] }) },
+    services: {
+      render: { governorRequestRender() {} },
+      picking: { registerPickOwner() {}, unregisterPickOwner() {} },
+      context: {
+        registerEntityContext() {},
+        selectEntityContext() {},
+        clearSelectedEntityContextForLayer() {},
+        removeEntityContextsForLayer() {},
+        getSelectedEntityContext: () => null,
+      },
+      overlays: {},
+      groundFloor: {},
+    },
+  });
+  assert.deepEqual(classicAlpr.getMapSwatch(), [{ color: ALPR_COLOR }]);
+
+  const [datacenters, dams] = createInfrastructureLayers(services, {
+    datacenters: {
+      color: accents.datacenters,
+      globeDotColor: accents.datacenters,
+      globeDotsLimit: Number.POSITIVE_INFINITY,
+    },
+    dams: {
+      color: accents.dams,
+      globeDotColor: accents.dams,
+      globeDotsLimit: 300,
+    },
+  });
+  assert.deepEqual(datacenters.getMapSwatch(), [{ color: accents.datacenters }]);
+  assert.deepEqual(dams.getMapSwatch(), [{ color: accents.dams }]);
+
+  const installations = createInstallationsLayer({
+    presentation: { badgeAccent: accents.installations, markerStyle: 'badge' },
+    source: {
+      getMappedSites: async () => ({ records: [] }),
+      searchNearby: async () => ({ records: [] }),
+    },
+    overlayHost: services.overlayHost,
+    services: {
+      ground: { floorAltitudeM: () => 0, cachedGroundFloor: () => null },
+      context: {
+        registerEntityContext() {},
+        selectEntityContext() {},
+        clearSelectedEntityContextForLayer() {},
+        removeEntityContextsForLayer() {},
+        getSelectedEntityContext: () => null,
+      },
+      render: { governorRequestRender() {} },
+      anchors: { warmFireAnchorFloors() {} },
+      picking: {},
+    },
+  });
+  assert.deepEqual(installations.getMapSwatch(), [
+    { color: accents.installations },
+  ]);
+});

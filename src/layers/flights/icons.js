@@ -35,6 +35,7 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
     cockpitContactSizePx: COCKPIT_CONTACT_SIZE_PX,
     farScale: () => flightThinTuning.farScale,
     heightShrink: () => flightThinTuning.heightShrink,
+    fleetAlpha: () => flightThinTuning.fleetAlpha,
     holdsPlan: (icao24) =>
       flightState._focusEvidenceIds.has(icao24) ||
       flightState._floorPinned.has(icao24),
@@ -61,6 +62,7 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
    */
   function _applyAltitudeThinning(_t, nowMs = Date.now(), pose = null) {
     icons._syncFarScale?.();
+    icons._syncFleetAlpha?.();
     parts.thinning?.refresh(nowMs, pose);
   }
 

@@ -913,7 +913,7 @@ export function createRendering({
           fadeByDistance: undefined,
         };
       } else if (band === 1) {
-        // Regional 300-3,000 km: core scales 5 -> 8 px by log10(count);
+        // Continental 300-7,000 km: gentle count scale 0.90-1.20 by log10(count);
         // GPU scaleByDistance & fadeByDistance handle oblique falloff with zero JS writes.
         const countFactor = Math.min(
           1,
@@ -924,7 +924,7 @@ export function createRendering({
           image: glowSpriteForKind(majorityKind, false),
           imageLod: undefined,
           color: WHITE_COLOR,
-          scale: Math.round((0.833 + countFactor * 0.5) * 20) / 20,
+          scale: Math.round((0.9 + countFactor * 0.3) * 20) / 20,
           scaleByDistance: GLOW_BAND1_SCALE_BY_DISTANCE,
           fadeByDistance: GLOW_BAND1_FADE_BY_DISTANCE,
         };
@@ -1276,6 +1276,21 @@ export function createRendering({
         scaleByDistance: record._glowScaleByDistance,
         fadeByDistance: record._glowFadeByDistance,
       };
+      // Guard: never write a stemmed axis-rotated sprite in orbital/continental
+      // bands (<= 1), preventing stale street-tier sprites from appearing high up.
+      if (band <= 1 && fields.rotationMode === 'axis') {
+        fields = {
+          ...fields,
+          image: glowSpriteForKind(
+            cctvVisualFeedKind(record.camera),
+            band === 0,
+          ),
+          size: [CAMERA_ICON_PX, CAMERA_ICON_PX],
+          anchor: 'center',
+          rotationMode: undefined,
+          alignedAxis: undefined,
+        };
+      }
       if (record.spreadPass === pass) {
         const drawn = layerState._icons?.item(record.camera.id)?.pos;
         if (!drawn || !samePoint(drawn, record.spreadPosition))
@@ -1503,6 +1518,21 @@ export function createRendering({
     }
   }
 
+  function hideViewIcons() {
+    const writes = [];
+    for (const record of layerState._viewRecords) {
+      record.viewGrouped = true;
+      record._glowStyle = null;
+      const fields = record.spreadPosition
+        ? { show: false, pos: copyPoint(record.position) }
+        : GLOW_HIDE_FIELDS;
+      record.spreadOffset = record.spreadPosition = null;
+      const item = patchedCameraIcon(record.camera.id, fields);
+      if (item) writes.push(item);
+    }
+    writeCameraIcons(writes);
+  }
+
   function hideCctvVisuals() {
     hideCctvRecordVisuals(
       layerState._records,
@@ -1524,7 +1554,9 @@ export function createRendering({
    */
   function glowIconFields(record, showActiveGlyph) {
     if (atlas && record._glowStyle)
-      return showActiveGlyph ? atlas.activeFields(record) : record._glowStyle;
+      return showActiveGlyph
+        ? atlas.activeIconFields(record)
+        : record._glowStyle;
     if (showActiveGlyph)
       return {
         ...ACTIVE_ICON_STYLE,
@@ -1993,12 +2025,25 @@ export function createRendering({
     applyCctvFocusDeemphasis,
     refreshHorizonCulling,
     atlasTierChanged: (pose) => atlas?.tierChanged(pose) ?? false,
-    /** Whether the Atlas stems are still easing toward the view's. */
+    /** Whether the Atlas stems or a selection collapse are still animating. */
     atlasStemsAnimating: () => atlas?.animating === true,
+    /** Whether a selection collapse/bloom/release is animating. */
+    atlasSelectionAnimating: () => atlas?.selectionAnimating === true,
+    /** Begin selection collapse for `cameraId` when Atlas styling is active. */
+    beginAtlasSelection: (cameraId, onHandoff, options) =>
+      atlas?.selectActive(cameraId, onHandoff, options) ?? null,
+    /** Attach a deferred flight handoff callback to the active selection. */
+    attachAtlasHandoff: (cameraId, onHandoff) =>
+      atlas ? atlas.attachHandoff(cameraId, onHandoff) : false,
+    /** End active selection so the marker regrows its stem. */
+    endAtlasSelection: (cameraId) => atlas?.deselectActive(cameraId),
+    /** Cancel any active selection collapse sequence. */
+    resetAtlasSelection: () => atlas?.resetSelection(),
     /** Put the Atlas stems back in the ground (the layer was switched on). */
     resetAtlasStems: () => atlas?.resetStems(),
     atlasBadgeHalfPx: (active) => atlas?.badgeHalfPx(active) ?? 0,
     hideCctvRecordVisuals,
+    hideViewIcons,
     hideCctvVisuals,
     refreshCoverageStyles,
     cctvVisualFeedKind,
