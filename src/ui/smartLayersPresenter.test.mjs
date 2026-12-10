@@ -6,7 +6,10 @@ import { createPinia } from 'pinia';
 import { useSmartLayersStore } from './stores/smartLayers.js';
 import { useStatusStore } from './stores/status.js';
 import { createToast } from './toast.js';
-import { createSmartLayersController } from '../smartLayers/controller.js';
+import {
+  ENABLE_WAVE_STAGGER_MS,
+  createSmartLayersController,
+} from '../smartLayers/controller.js';
 import {
   LAYER_POLICY,
   LONG_DWELL_MS,
@@ -360,8 +363,10 @@ test('R3 #11: queued transition behind another toast merges follow-up batches in
     ctrl.destroy();
   });
 
-  // Initial start settle.
+  // Initial start settle (plus wave stagger for startup layers).
   t.mock.timers.tick(SETTLE_MS);
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  t.mock.timers.tick(ENABLE_WAVE_STAGGER_MS * 2);
   for (let i = 0; i < 10; i++) await Promise.resolve();
   await nextTick();
 

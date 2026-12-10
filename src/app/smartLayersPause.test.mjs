@@ -5,7 +5,10 @@ import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import WelcomeView from '../ui/views/WelcomeView.vue';
 import { useFirstRunStore } from '../ui/stores/firstRun.js';
-import { createSmartLayersController } from '../smartLayers/controller.js';
+import {
+  ENABLE_WAVE_STAGGER_MS,
+  createSmartLayersController,
+} from '../smartLayers/controller.js';
 import { LAYER_POLICY, SETTLE_MS } from '../smartLayers/policy.js';
 import {
   isCoreSmartLayersPaused,
@@ -127,6 +130,8 @@ test('R3 #12: hidden WelcomeView launcher does NOT pause Smart Layers, while sho
 
   t.mock.timers.tick(SETTLE_MS);
   for (let i = 0; i < 15; i++) await Promise.resolve();
+  t.mock.timers.tick(ENABLE_WAVE_STAGGER_MS * 2);
+  for (let i = 0; i < 15; i++) await Promise.resolve();
   assert.equal(
     controller.getState().phase,
     'active',
@@ -162,6 +167,8 @@ test('R3 #12: direct DOM removal of #first-run-launcher wakes Smart Layers via M
   for (let i = 0; i < 10; i++) await Promise.resolve();
 
   t.mock.timers.tick(SETTLE_MS);
+  for (let i = 0; i < 15; i++) await Promise.resolve();
+  t.mock.timers.tick(ENABLE_WAVE_STAGGER_MS * 2);
   for (let i = 0; i < 15; i++) await Promise.resolve();
   assert.equal(controller.getState().phase, 'active');
   assert.equal(manager.isEnabled('earthquakes'), true);
