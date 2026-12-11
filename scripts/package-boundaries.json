@@ -152,6 +152,7 @@
       "src/data/vesselTypes.js",
       "src/data/viewBands.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/exclusiveSurfaces.js",
       "src/firstRunCopy.js",
       "src/geo/ellipsoid.js",
@@ -315,6 +316,7 @@
       "src/ui/ownerFlagSheet.js",
       "src/ui/panelEdge.js",
       "src/ui/panelRailGeometry.js",
+      "src/ui/passList.js",
       "src/ui/pinnedStation.js",
       "src/ui/placeCard.js",
       "src/ui/placePick.js",
@@ -449,7 +451,7 @@
       "src/ui/views/panels/DisplayPanel.vue",
       "src/ui/views/panels/DockedView.vue",
       "src/ui/views/panels/DrawControls.vue",
-      "src/ui/views/panels/DrawMarkList.vue",
+      "src/ui/drawMarkNaming.js",
       "src/ui/views/panels/DrawSwatches.vue",
       "src/ui/views/panels/DrawnShapeWorkflows.vue",
       "src/ui/views/panels/EntityCard.vue",
@@ -499,6 +501,7 @@
       "src/ui/views/panels/RouteGlobe.vue",
       "src/ui/views/panels/RouteProfile.vue",
       "src/ui/views/panels/RunDetail.vue",
+      "src/ui/views/panels/RunPassList.vue",
       "src/ui/views/panels/RunSetup.vue",
       "src/ui/views/panels/RunsPanel.vue",
       "src/ui/views/panels/SatelliteGroundView.vue",
@@ -537,7 +540,17 @@
       "src/voice/resultRows.js",
       "src/workflows/placeScope.js",
       "src/workflows/registry.js",
-      "src/workflows/runText.js"
+      "src/workflows/runText.js",
+      "src/workflows/place.js",
+      "src/ui/imageryHost.js",
+      "src/ui/views/panels/DrawnShapeControls.vue",
+      "src/ui/views/panels/DrawSettings.vue",
+      "src/ui/areaList.js",
+      "src/ui/areaHighlight.js",
+      "src/ui/stores/areas.js",
+      "src/ui/views/panels/AreasPanel.vue",
+      "src/ui/views/panels/AreaPage.vue",
+      "src/annotations/drawMode.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -1661,8 +1674,12 @@
   "ui-shell": {
     "exports": ["./ui/shell"],
     "modules": [
+      "src/app/openingState.js",
       "src/data/bytesKey.js",
+      "src/ui/stores/areas.js",
       "src/privacy/externalMedia.js",
+      "src/ui/stores/runs.js",
+      "src/workflows/registry.js",
       "src/app/stateChannel.js",
       "src/bloom.js",
       "src/browserStorage.js",
@@ -1756,6 +1773,7 @@
       "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/data/youtubeApi.js",
       "src/data/youtubeLivePlayer.js",
       "src/exclusiveSurfaces.js",
@@ -2939,6 +2957,7 @@
     "modules": [
       "src/app/atmosphereCompat.js",
       "src/app/errors.js",
+      "src/app/openingState.js",
       "src/cockpitOrbital.js",
       "src/data/aircraftRecession.js",
       "src/data/bundledJson.js",
@@ -3076,6 +3095,7 @@
   "render-cesium-unbound": {
     "exports": ["./render/cesium/unbound"],
     "modules": [
+      "src/app/openingState.js",
       "src/data/aircraftRecession.js",
       "src/data/bundledJson.js",
       "src/data/detectionOcclusion.js",
@@ -3868,6 +3888,7 @@
   "traffic-layer": {
     "exports": ["./layers/traffic"],
     "modules": [
+      "src/app/openingState.js",
       "src/data/aircraftIconArt.js",
       "src/data/aircraftIcons.js",
       "src/data/aircraftRecession.js",
@@ -4082,6 +4103,7 @@
   "cctv-layer": {
     "exports": ["./layers/cctv"],
     "modules": [
+      "src/app/openingState.js",
       "src/data/bytesKey.js",
       "src/browserStorage.js",
       "src/data/aircraftRecession.js",
@@ -4260,6 +4282,7 @@
       "src/data/spriteOrder.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
       "src/geo/frames.js",
@@ -4408,6 +4431,7 @@
       "src/data/unavailableRetry.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
       "src/geo/frames.js",
@@ -4748,6 +4772,7 @@
       "./maps/terrain"
     ],
     "modules": [
+      "src/app/openingState.js",
       "src/data/aircraftRecession.js",
       "src/data/detectionOcclusion.js",
       "src/data/iconAtlas.js",
@@ -4985,6 +5010,9 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/app/openingState.js",
+      "src/ui/stores/areas.js",
+      "src/ui/areaHighlight.js",
       "scripts/qa-street-level.mjs",
       "src/agent/worldPacket.js",
       "src/annotations/annotationEngine.js",
@@ -5330,6 +5358,7 @@
       "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/data/wind.js",
       "src/data/worldHierarchy.js",
       "src/data/youtubeApi.js",
@@ -6596,9 +6625,15 @@
       "src/workflows/placeScope.js",
       "src/workflows/registry.js",
       "src/workflows/runs.js",
+      "src/workflows/runText.js",
       "src/worldFocus.js",
       "src/layers/recentImagery/sclCloud.js",
-      "src/layers/recentImagery/siteCloud.js"
+      "src/layers/recentImagery/siteCloud.js",
+      "src/workflows/place.js",
+      "src/app/recentImageryWorkflow.js",
+      "src/ui/views/panels/RecentImageryRunPanel.vue",
+      "src/ui/imageryHost.js",
+      "src/layers/recentImagery/placeArea.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -6669,6 +6704,7 @@
       "src/app/layers/wildlifeSightings.js",
       "src/app/localGeojsonServices.js",
       "src/app/mapStackEvents.js",
+      "src/app/openingState.js",
       "src/app/sourceComposition.js",
       "src/awarenessEcho.js",
       "src/browserStorage.js",
@@ -6897,6 +6933,7 @@
       "src/data/viewBands.js",
       "src/data/viewSheet.js",
       "src/data/wikidataCities.js",
+      "src/data/cityIndex.js",
       "src/data/worldHierarchy.js",
       "src/data/youtubeApi.js",
       "src/geo/celestial.js",
@@ -7774,6 +7811,11 @@
       "src/data/vesselTypes.js",
       "src/i18n/marker.js"
     ],
+    "external": []
+  },
+  "city-index": {
+    "exports": ["./data/city-index"],
+    "modules": ["src/data/cityIndex.js", "src/geoDistance.js"],
     "external": []
   },
   "input": {
@@ -10045,6 +10087,16 @@
   "sprite-order": {
     "exports": ["./data/sprite-order"],
     "modules": ["src/data/spriteOrder.js"],
+    "external": []
+  },
+  "installation-names": {
+    "exports": ["./data/installation-names"],
+    "modules": [
+      "src/data/installationNames.js",
+      "src/i18n/marker.js",
+      "src/i18n/shippedLocales.js",
+      "src/maps/labelNames.js"
+    ],
     "external": []
   },
   "external-media": {

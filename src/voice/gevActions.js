@@ -33,6 +33,8 @@ import {
 } from '../ui/layerFinderFilter.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { useContextStore } from '../ui/stores/context.js';
+import { useRunsStore } from '../ui/stores/runs.js';
+import { IMAGERY_WORKFLOW } from '../ui/imageryHere.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
 import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
 import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
@@ -1456,6 +1458,15 @@ export function createGevActionRunner({
       return true;
     }
 
+    /** The Recent Imagery run that holds the map, where it is a workflow. */
+    function liveImageryRun() {
+      return (
+        useRunsStore(applicationPinia()).runs.find(
+          (run) => run.workflowId === IMAGERY_WORKFLOW && run.liveOn,
+        ) ?? null
+      );
+    }
+
     // A request refused while Context is covered opens (and saves) nothing.
     async function showContextOverview(
       eventName,
@@ -1574,6 +1585,25 @@ export function createGevActionRunner({
               cancelled: true,
             };
         }
+      } else if (list === 'recent-imagery' && liveImageryRun()) {
+        // Recent Imagery as a workflow: its readout is its live run's.
+        if (styleManager?.getCockpitState?.()?.active)
+          return refuseInCockpit(true);
+        if (isContextRailCovered())
+          return refuse(
+            `Context is covered. Return to the main view to see ${listName}.`,
+          );
+        if (!openContext()) return refuse('There is no panel to open here.');
+        useRunsStore(applicationPinia()).reveal(liveImageryRun().runId);
+        return {
+          ok: true,
+          action: 'set_panel_open',
+          panelId: 'global-context-panel',
+          requestedPanelId: panelId,
+          list,
+          open,
+          say: `Context shows ${listName} in Runs.`,
+        };
       } else if (
         list === 'weather' ? !hasContextWeather() : !imageryInInspect.value
       ) {

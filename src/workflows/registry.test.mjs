@@ -345,3 +345,79 @@ test('a run takes each control’s value cleaned: numbers in range, choices amon
   );
   assert.equal(cleanControlValue({ kind: 'text' }, ' x '), ' x ');
 });
+
+const liveHooks = (extra = {}) => ({
+  start: async () => ({}),
+  stop: () => {},
+  panel: { name: 'Panel' },
+  ...extra,
+});
+const imagery = (extra = {}) => {
+  const fields = cctv({ workflowId: 'recent_imagery', ...extra });
+  if (!('tool' in extra)) delete fields.tool;
+  if (!('live' in extra)) fields.live = liveHooks();
+  return fields;
+};
+
+test('a live definition needs start, stop and panel', () => {
+  assert.throws(
+    () => defineWorkflow(imagery({ live: { start() {}, stop() {} } })),
+    /live needs start, stop and panel/,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ live: liveHooks({ start: 'go' }) })),
+    /live needs start, stop and panel/,
+  );
+  const def = defineWorkflow(imagery());
+  assert.equal(def.tool, undefined);
+  assert.equal(typeof def.live.start, 'function');
+  assert.equal(Object.isFrozen(def.live), true);
+});
+
+test('live.mapToggle must be a boolean when given', () => {
+  assert.equal(defineWorkflow(imagery()).live.mapToggle, true, 'default');
+  assert.equal(
+    defineWorkflow(imagery({ live: liveHooks({ mapToggle: false }) })).live
+      .mapToggle,
+    false,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ live: liveHooks({ mapToggle: 'no' }) })),
+    /mapToggle must be true or false/,
+  );
+});
+
+test('a workflow has a tool or live, not both', () => {
+  assert.throws(
+    () => defineWorkflow(imagery({ tool: 'find_imagery' })),
+    /either a tool or live/,
+  );
+  const neither = cctv();
+  delete neither.tool;
+  assert.throws(() => defineWorkflow(neither), /needs a tool name or live/);
+});
+
+test('live refuses toArgs and collect', () => {
+  assert.throws(
+    () => defineWorkflow(imagery({ toArgs: () => ({}) })),
+    /live workflows take no toArgs or collect/,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ collect: () => ({}) })),
+    /live workflows take no toArgs or collect/,
+  );
+});
+
+test('frame and section are checked', () => {
+  assert.throws(() => defineWorkflow(imagery({ frame: 'map' })), /frame/);
+  assert.throws(
+    () => defineWorkflow(imagery({ section: 'vectors' })),
+    /section/,
+  );
+  const def = defineWorkflow(imagery({ frame: 'place', section: 'imagery' }));
+  assert.equal(def.frame, 'place');
+  assert.equal(def.section, 'imagery');
+  const plain = defineWorkflow(cctv());
+  assert.equal('frame' in plain, false);
+  assert.equal('section' in plain, false);
+});

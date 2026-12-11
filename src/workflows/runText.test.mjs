@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
-import { runStatusText } from './runText.js';
+import { nextPassOf, runName, runRanAt, runSettingsText, runStatusText } from './runText.js';
 
 const failed = (code, message) => ({
   status: 'failed',
@@ -27,4 +27,78 @@ test('a failed run gives the tool’s own reason in English and its kind in anot
   );
   assert.equal(runStatusText(failed('mystery', 'Boom')), 'Fehlgeschlagen');
   assert.equal(runStatusText({ status: 'failed' }), 'Fehlgeschlagen');
+});
+
+test('a live workflow’s refusal shows as it came, already in the page’s language', (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('de');
+  assert.equal(
+    runStatusText(
+      failed('refused', 'Box ist 1.200 km breit · Grenze 1.000 km'),
+    ),
+    'Box ist 1.200 km breit · Grenze 1.000 km',
+  );
+  assert.equal(runStatusText(failed('refused', '')), 'Fehlgeschlagen');
+});
+
+test('a run’s name: the person’s own, else its place and workflow', () => {
+  const run = { title: 'Imaging passes', placeName: 'Area 3', resolvedInput: { scope: { kind: 'aoi', geometry: 'polygon' } } };
+  assert.equal(runName(run), 'Area 3 · Imaging passes');
+  assert.equal(runName({ ...run, name: 'Port watch' }), 'Port watch');
+  assert.equal(runName({ ...run, placeName: null }), 'Drawn area · Imaging passes');
+});
+
+test('the next pass is the first coming-up pass not over yet', () => {
+  const pass = (label, from, to, section = 'upcoming') => ({ label, section, window: { from, to } });
+  const run = {
+    evidence: [
+      pass('OLD', '2026-12-08T09:00:00Z', '2026-12-08T09:10:00Z', 'recent'),
+      pass('DONE', '2026-12-08T10:00:00Z', '2026-12-08T10:10:00Z'),
+      pass('S2C', '2026-12-08T13:40:00Z', '2026-12-08T13:50:00Z'),
+      pass('L9', '2026-12-08T16:00:00Z', '2026-12-08T16:10:00Z'),
+    ],
+  };
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  assert.equal(nextPassOf(run, now).label, 'S2C');
+  assert.equal(nextPassOf(run, Date.parse('2026-12-08T13:45:00Z')).label, 'S2C', 'under way');
+  assert.equal(nextPassOf({ evidence: [] }, now), null);
+});
+
+test('the next pass is the soonest, even when a constellation’s passes are listed together before it', () => {
+  const pass = (label, from, to) => ({ label, section: 'upcoming', window: { from, to } });
+  // The list groups a constellation's satellites, so a lone satellite with an
+  // earlier pass can come after them.
+  const run = {
+    evidence: [
+      pass('S2C', '2026-12-08T13:40:00Z', '2026-12-08T13:50:00Z'),
+      pass('S2B', '2026-12-08T15:40:00Z', '2026-12-08T15:50:00Z'),
+      pass('ICEYE-X27', '2026-12-08T12:20:00Z', '2026-12-08T12:30:00Z'),
+    ],
+  };
+  assert.equal(nextPassOf(run, Date.parse('2026-12-08T12:00:00Z')).label, 'ICEYE-X27');
+  assert.equal(nextPassOf(run, Date.parse('2026-12-08T12:25:00Z')).label, 'ICEYE-X27', 'up now');
+  assert.equal(nextPassOf(run, Date.parse('2026-12-08T12:31:00Z')).label, 'S2C');
+});
+
+test('a run’s settings in words, in its controls’ order, only those shown', () => {
+  const def = {
+    controls: [
+      { param: 'category', kind: 'select', options: [{ value: 'imaging', label: 'Imaging' }, { value: 'radar', label: 'Radar' }] },
+      { param: 'hoursAhead', kind: 'number', label: 'Hours ahead' },
+      { param: 'night', kind: 'toggle', label: 'At night too' },
+      { param: 'kinds', kind: 'chips', options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] },
+      { param: 'minPeak', kind: 'number', label: 'Lowest peak', when: { param: 'category', value: 'radar' } },
+    ],
+  };
+  assert.equal(
+    runSettingsText(def, { category: 'imaging', hoursAhead: 24, night: false, kinds: ['b', 'a'], minPeak: 30 }),
+    'Imaging, Hours ahead 24, Alpha, Beta',
+  );
+  assert.equal(runSettingsText(def, { category: 'radar', night: true }), 'Radar, At night too');
+  assert.equal(runSettingsText(null, {}), '');
+});
+
+test('a run ran when it last started; a queued one when it was made', () => {
+  assert.equal(runRanAt({ createdAt: 1000, startedAt: 5000 }), 5000);
+  assert.equal(runRanAt({ createdAt: 1000, startedAt: null }), 1000);
 });

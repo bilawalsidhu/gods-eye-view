@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAX_SAMPLES_PER_SIDE,
+  cloudMask,
   cloudShare,
   countAt,
   projectSamples,
@@ -155,4 +156,27 @@ test('a box partly off the scene counts only covered points', () => {
 
 test('a projection the UTM helper rejects gives no samples', () => {
   assert.equal(projectSamples(samplePoints(KM1_BOX), 4326), null);
+});
+
+test('the sample grid names its columns and rows', () => {
+  const points = samplePoints(KM1_BOX);
+  assert.equal(points.cols * points.rows, points.count);
+  assert.equal(points.cols, points.rows, "a square box, a square grid");
+  assert.ok(points.cols >= 50 && points.cols <= 51, "about one cell per 20 m");
+  const wide = samplePoints(KM200_BOX);
+  assert.equal(wide.cols, MAX_SAMPLES_PER_SIDE);
+  assert.equal(wide.rows, MAX_SAMPLES_PER_SIDE);
+});
+
+test('the cloud mask marks the cells whose class counts as cloud', () => {
+  // Classes row by row: shadow, vegetation, medium, high, cirrus, snow, no data, water.
+  const decided = Uint8Array.from([3, 4, 8, 9, 10, 11, 0, 6]);
+  const mask = cloudMask(decided, 4, 2);
+  assert.equal(mask.cols, 4);
+  assert.equal(mask.rows, 2);
+  assert.deepEqual([...mask.cloud], [1, 0, 1, 1, 1, 0, 0, 0]);
+  // The figure and the mask count the same cells.
+  const share = cloudShare(decided);
+  const cells = mask.cloud.reduce((sum, value) => sum + value, 0);
+  assert.equal(share.cloudPct, (cells / share.validPx) * 100);
 });

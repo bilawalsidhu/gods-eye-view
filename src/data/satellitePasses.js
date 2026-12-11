@@ -312,12 +312,12 @@ function goldenMin(f, lo, hi, tolMs = 100) {
   return { ms, value: f(ms) };
 }
 
-function trackOf(at, riseMs, setMs) {
+function trackOf(at, riseMs, setMs, stepS = TRACK_STEP_S) {
   const track = [];
   for (
     let ms = riseMs - TRACK_MARGIN_S * 1000;
     ms <= setMs + TRACK_MARGIN_S * 1000;
-    ms += TRACK_STEP_S * 1000
+    ms += stepS * 1000
   ) {
     const point = at(ms);
     if (point) track.push({ lat: point.lat, lon: point.lon });
@@ -326,14 +326,16 @@ function trackOf(at, riseMs, setMs) {
 }
 
 /**
- * A pass's ground track: the satellite's ground point every 20 s from two
- * minutes before its rise to two after its set, longitudes continuous.
+ * A pass's ground track: the satellite's ground point every `stepS`
+ * seconds (20 unless a long pass asks for fewer points) from two minutes
+ * before its rise to two after its set, longitudes continuous.
  */
-export function passTrack(satrec, lat, lon, pass) {
+export function passTrack(satrec, lat, lon, pass, stepS = TRACK_STEP_S) {
   return trackOf(
     (ms) => satelliteStateAt(satrec, ms, lat, lon),
     pass.riseMs,
     pass.setMs,
+    stepS,
   );
 }
 

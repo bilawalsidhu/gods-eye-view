@@ -863,6 +863,46 @@ test('a preview thumbnail draws each scene preview by its grid and posts PNG byt
   assert.ok(fetched.every((f) => f.signal instanceof AbortSignal));
 });
 
+test('a small box’s thumbnail is drawn from the scene’s file, not its 320 m preview', async () => {
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  granule.assets.thumbnail = 'https://example.test/a.jpg';
+  const previews = [];
+  const encoded = [];
+  const posts = [];
+  const handler = createCogHandler({
+    open: async (url) => {
+      if (url !== granule.assets.visual) throw new Error(`no ${url}`);
+      return tiff;
+    },
+    encodePng: async (rgba, width, height) => {
+      encoded.push({ rgba, width, height });
+      return new ArrayBuffer(8);
+    },
+    loadPreview: async (url) => {
+      previews.push(url);
+      return { url };
+    },
+    drawPreviews: async () => new ArrayBuffer(8),
+    post: (message, transfer) => posts.push({ message, transfer }),
+  });
+  // A 2 km box: the preview would give it about six pixels a side.
+  await handler.handle({
+    id: 5,
+    type: 'thumbnail',
+    box: boxFromPin(LON, LAT, 2),
+    size: 256,
+    scenes: [granule],
+  });
+  assert.equal(posts[0].message.ok, true, posts[0].message.error);
+  assert.equal(posts[0].message.drawn, true);
+  assert.deepEqual(previews, [], 'no preview drawn');
+  assert.equal(encoded.length, 1);
+  assert.equal(encoded[0].width, 256);
+  assert.equal(encoded[0].height, 256);
+  const o = (128 * 256 + 128) * 4;
+  assert.deepEqual([...encoded[0].rgba.subarray(o, o + 4)], [10, 20, 30, 255]);
+});
+
 test('a scene whose preview fails is skipped; all failing is an error', async () => {
   const one = previewHandler({ failing: ['https://example.test/a.jpg'] });
   await one.handler.handle({
@@ -1263,6 +1303,22 @@ test('a cloud request counts the mask over the box', async () => {
   );
   assert.ok(Math.abs(message.result.snowPct - 25) < 2, message.result.snowPct);
   assert.ok(message.result.validPx > 0);
+});
+
+test('a cloud request returns the mask its figure counts', async () => {
+  const url = 'https://example.test/m/SCL.tif';
+  const { tiff, granule } = sclScene(url);
+  const { handler, posts } = cloudHandler({ [url]: tiff });
+  await handler.handle({ id: 1, type: 'cloud', box: SITE, scenes: [granule] });
+  const { result } = posts.at(-1);
+  const { cols, rows, cloud } = result.mask;
+  assert.equal(cloud.length, cols * rows);
+  // Cloud fills the north-west quarter: the first cell, never the last.
+  assert.equal(cloud[0], 1);
+  assert.equal(cloud[cols * rows - 1], 0);
+  assert.equal(cloud[cols - 1], 0, 'north-east is vegetation');
+  const cells = cloud.reduce((sum, value) => sum + value, 0);
+  assert.equal(result.cloudPct, (cells / result.validPx) * 100);
 });
 
 test('a cloud request is cached by scene and box', async () => {

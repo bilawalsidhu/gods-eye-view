@@ -35,7 +35,8 @@ import {
   overheadRangeKm,
 } from '../contextRadius.js';
 import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
-import { showImageryHere } from '../imageryHere.js';
+import { showImageryHere, startImageryRun } from '../imageryHere.js';
+import { useRunsStore } from './runs.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
   alertsNear,
@@ -814,10 +815,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
-   * The view becomes the box from the manager's viewer, which works before
-   * the layer's first init. Then the layer turns on as its Data Layers switch does.
+   * A Recent Imagery run on This view (Context ▸ Runs shows it). Without the
+   * workflow, the view becomes the box from the manager's viewer, which works
+   * before the layer's first init, and the layer turns on as its switch does.
    */
   async function openViewImagery() {
+    if (!viewImagery.value) return;
+    if (startImageryRun(useRunsStore(), 'view') !== null) return;
     const dm = dataManager();
     const layer = dm?.layers?.get('recent-imagery')?.module;
     if (!viewImagery.value || !layer?.useCurrentView(dm.viewer)) return;
@@ -1042,6 +1046,16 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Read the card on show again from a changed identity (a drawn shape
+   * renamed), in place: not a new pick, so Context stays on its tab.
+   * @returns {boolean} Whether it was the card on show.
+   */
+  function reread(identity) {
+    if (!identity || card.value?.identity?.id !== identity.id) return false;
+    return read(identity);
   }
 
   function read(identity, options) {
@@ -2952,8 +2966,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       ? shell.value.spotWeather(lat, lon, options)
       : readBrief(lat, lon, options);
   const canFollow = () => Boolean(shell.value?.canFollow?.(card.value));
-  /** Recent Imagery over the card's site (src/ui/imageryHere.js). */
-  const imageryHere = () => showImageryHere(card.value, dataManager());
+  /**
+   * Recent Imagery over the card's site (src/ui/imageryHere.js): a run on
+   * the selected site where the workflow is installed.
+   */
+  const imageryHere = async () =>
+    startImageryRun(useRunsStore(), 'selected') ??
+    showImageryHere(card.value, dataManager());
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
   /**
@@ -3005,6 +3024,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     connect,
     syncDataManager,
     select,
+    reread,
     advance,
     wasDismissed,
     selectionGeneration,

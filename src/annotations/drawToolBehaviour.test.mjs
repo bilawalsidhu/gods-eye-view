@@ -180,7 +180,13 @@ function fakeAnnotations() {
     changed,
     async annotate(specs, options) {
       calls.annotate.push({ specs, options });
-      return { drawn: specs.length };
+      // Ids as the engine gives them; a test adds the marks it lists.
+      const ids = specs.map(() => `drawn-${calls.annotate.length}`);
+      return {
+        drawn: specs.length,
+        ids,
+        results: ids.map((id) => ({ ok: true, id })),
+      };
     },
     clear() {
       calls.clear += 1;
@@ -663,6 +669,7 @@ test('the controls choose the shape and colour the next shape is drawn with; it 
         hint: undefined,
         totalCount: 0,
         marks: [],
+        finished: null,
       },
       'the view shows what the controls chose',
     );
@@ -684,7 +691,13 @@ test('the controls choose the shape and colour the next shape is drawn with; it 
     const spec = h.annotations.calls.annotate[0].specs[0];
     assert.equal(spec.type, 'route', 'a drawn line is a manual route');
     assert.equal(spec.color, 'cyan');
-    assert.ok(!spec.label, 'a shape is named afterwards, in its row');
+    assert.equal(spec.label, 'Line 1', 'a new shape is named by its kind');
+    assert.equal(h.shown.view.active, false, 'Draw goes off after one shape');
+    assert.deepEqual(h.shown.view.finished, {
+      id: 'drawn-1',
+      seq: 1,
+      openCard: true,
+    });
   } finally {
     h.restore();
   }
@@ -1036,12 +1049,12 @@ test('Backspace on the page removes the last vertex', () => {
   }
 });
 
-test("keys on the shape list are the list's, not the drawing's", async () => {
+test("keys on a shape's controls in Context are theirs, not the drawing's", async () => {
   const h = harness();
   try {
     const listButton = new FakeElement('BUTTON');
     listButton.closest = (selector) =>
-      selector === '#draw-mark-list' ? {} : null;
+      selector === '.drawn-shape-controls' ? {} : null;
     const elsewhere = new FakeElement('INPUT', 'gev-omnibar-input');
     h.act('toggleDraw');
     h.tool.addVertex(-97.75, 30.26);
@@ -1193,7 +1206,9 @@ test('a freehand outline follows the pressed pointer and finishes as a smooth ar
     assert.equal(spec.type, 'area');
     assert.ok(spec.ring.length >= 12, `${spec.ring.length} points`);
     assert.deepEqual(spec.ring[0], spec.ring[spec.ring.length - 1]);
-    // A click is no vertex in a drag shape.
+    assert.equal(h.tool.active, false, 'Draw goes off after one shape');
+    // A drag shape again: a click is no vertex in it.
+    h.act('toggleDraw');
     h.input.click({ x: 10, y: 10 });
     assert.equal(h.tool.session.vertices.length, 0);
   } finally {
@@ -1215,16 +1230,16 @@ test('a press after a release the map never reported (a modifier held) closes th
       });
     }
     // Shift-release: no 'up' arrives. The next press finishes the stroke as
-    // drawn and starts a new one.
+    // drawn, and Draw goes off with it, the camera let go.
     h.input.down({ x: 200, y: 200 });
     await settleFinish();
     assert.equal(h.annotations.calls.annotate.length, 1, 'the first stroke');
-    assert.equal(h.tool.session.vertices.length, 1, 'the new stroke');
-    assert.equal(h.tool.diagnostics().cameraHeld, true);
-    h.input.up({ x: 200, y: 200 });
+    assert.equal(h.tool.active, false);
     assert.equal(h.tool.diagnostics().cameraHeld, false);
+    h.input.up({ x: 200, y: 200 });
 
     // A rectangle keeps its first corner; the new press is the opposite one.
+    h.act('toggleDraw');
     h.act('setDrawShape', 'rect');
     h.input.down({ x: 100, y: 100 });
     h.input.move({ x: 300, y: 250 });
@@ -1255,6 +1270,102 @@ test('Esc mid-drag drops the shape and lets the camera go', async () => {
     h.input.up({ x: 520, y: 320 });
     await settleFinish();
     assert.equal(h.annotations.calls.annotate.length, 0);
+  } finally {
+    h.restore();
+  }
+});
+
+/** Finish a two-point line from the page, as Enter does. */
+async function drawLine(h) {
+  h.tool.addVertex(-97.75, 30.26);
+  h.tool.addVertex(-97.74, 30.26);
+  h.documentDouble.emit('keydown', {
+    key: 'Enter',
+    target: h.documentDouble.body,
+  });
+  await settleFinish();
+}
+
+test('drawOnce draws one shape for another feature: its id, no card, and the shape and colour chosen before come back', async () => {
+  const h = harness();
+  try {
+    h.act('setDrawShape', 'pin');
+    h.act('setDrawColor', 'green');
+    const once = h.tool.drawOnce({ shape: 'line', color: 'amber' });
+    assert.equal(h.tool.active, true);
+    assert.equal(h.shown.view.shape, 'line');
+    await drawLine(h);
+    assert.equal(await once, 'drawn-1');
+    const [spec] = h.annotations.calls.annotate[0].specs;
+    assert.deepEqual([spec.type, spec.color], ['route', 'amber']);
+    assert.equal(h.tool.active, false);
+    assert.equal(h.shown.view.finished.openCard, false, 'no card unless asked');
+    assert.deepEqual(
+      [h.shown.view.shape, h.shown.view.color],
+      ['pin', 'green'],
+    );
+    // Asked with a card, it opens one.
+    const carded = h.tool.drawOnce({ shape: 'line', openCard: true });
+    await drawLine(h);
+    assert.equal(await carded, 'drawn-2');
+    assert.equal(h.shown.view.finished.openCard, true);
+  } finally {
+    h.restore();
+  }
+});
+
+test('drawOnce keeps waiting while the board refuses the shape, then takes the next one', async () => {
+  const h = harness();
+  try {
+    const annotate = h.annotations.annotate;
+    h.annotations.annotate = async () => ({ drawn: 0, ids: [], results: [] });
+    const once = h.tool.drawOnce({ shape: 'line' });
+    let settled = false;
+    void once.then(() => (settled = true));
+    await drawLine(h);
+    assert.equal(settled, false);
+    assert.equal(h.tool.active, true, 'Draw stays on to try again');
+    assert.match(h.shown.view.hint, /could not be placed/);
+    h.annotations.annotate = annotate;
+    await drawLine(h);
+    assert.equal(await once, 'drawn-1');
+  } finally {
+    h.restore();
+  }
+});
+
+test('drawOnce ends with no shape when Draw goes off first: Esc, its toggle, another tool, Clear, teardown', async () => {
+  const h = harness();
+  try {
+    const escaped = h.tool.drawOnce({ shape: 'area' });
+    h.documentDouble.emit('keydown', {
+      key: 'Escape',
+      target: h.documentDouble.body,
+      preventDefault() {},
+      stopImmediatePropagation() {},
+    });
+    assert.equal(await escaped, null);
+    const toggled = h.tool.drawOnce();
+    h.act('toggleDraw');
+    assert.equal(await toggled, null);
+    const taken = h.tool.drawOnce();
+    const other = claimPointer('directions');
+    assert.equal(await taken, null);
+    releasePointer(other);
+    const cleared = h.tool.drawOnce();
+    h.tool.clearAll();
+    assert.equal(await cleared, null);
+    assert.equal(h.tool.active, false);
+    const replaced = h.tool.drawOnce();
+    const newer = h.tool.drawOnce({ shape: 'line' });
+    assert.equal(await replaced, null, 'a newer call ends an older one');
+    h.tool.destroy();
+    assert.equal(await newer, null);
+    assert.equal(
+      await h.tool.drawOnce(),
+      null,
+      'a torn-down tool draws nothing',
+    );
   } finally {
     h.restore();
   }

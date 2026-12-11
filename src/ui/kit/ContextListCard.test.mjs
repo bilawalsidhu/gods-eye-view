@@ -251,6 +251,19 @@ test('a row selects; the detail shows in the list’s place, Back returns to the
   assert.equal(focused($('[data-list-key="f7"]')), true, 'and back to the row');
 });
 
+test('the card marks itself while a detail shows, so a page can drop its frame', async (t) => {
+  const { $, state } = mount(t);
+  await settle();
+  const card = $('.context-list-card');
+  assert.equal(card.classList.contains('context-list-card--detail'), false);
+  state.selected = 'f3';
+  await settle();
+  assert.equal(card.classList.contains('context-list-card--detail'), true);
+  state.selected = null;
+  await settle();
+  assert.equal(card.classList.contains('context-list-card--detail'), false);
+});
+
 test('Esc in the detail is the card’s: it goes back, and nothing else takes it', async (t) => {
   const { $, events, state } = mount(t, { selected: 'f2' });
   await settle();

@@ -81,6 +81,7 @@ export function createSiteCloudLoader({ measure, maxInFlight = 2 }) {
           entry.snowPct = Number.isFinite(result?.snowPct)
             ? result.snowPct
             : null;
+          entry.mask = cloudPct === null ? null : (result.mask ?? null);
         },
         () => {
           if (own !== generation) return;
@@ -98,7 +99,11 @@ export function createSiteCloudLoader({ measure, maxInFlight = 2 }) {
   }
 
   return {
-    /** The day's measurement state; `none` is measured without a valid point. */
+    /**
+     * The day's measurement state; `none` is measured without a valid point.
+     * A measured day also carries the grid of cloud cells it was counted
+     * from (`mask`, see cloudMask) when the worker sent one.
+     */
     get(key) {
       const entry = entries.get(key);
       if (!entry || entry.status === 'queued') return UNKNOWN;
@@ -106,6 +111,7 @@ export function createSiteCloudLoader({ measure, maxInFlight = 2 }) {
         status: entry.status,
         cloudPct: entry.cloudPct ?? null,
         snowPct: entry.snowPct ?? null,
+        ...(entry.mask && { mask: entry.mask }),
       };
     },
     /** Queue a day; one queued already moves up to the lower number. */

@@ -1496,7 +1496,9 @@
 
 /* Keep list rows distinct from actions, filters and paging controls. */
 .nearby-lists .nearby-lists__layer li > button,
-.view-context__block-rows li > button {
+.view-context__block-rows li > button,
+.workflow-runs .workflow-runs__open,
+.workflow-runs .workflow-runs__area {
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -1517,6 +1519,10 @@
 
 .nearby-lists .nearby-lists__layer li > button:hover,
 .nearby-lists .nearby-lists__layer li > button:focus-visible,
+.workflow-runs .workflow-runs__open:hover,
+.workflow-runs .workflow-runs__open:focus-visible,
+.workflow-runs .workflow-runs__area:hover,
+.workflow-runs .workflow-runs__area:focus-visible,
 .view-context__block-rows li > button:hover,
 .view-context__block-rows li > button:focus-visible {
   background: rgba(255, 255, 255, 0.06);
@@ -1604,30 +1610,392 @@
   white-space: nowrap;
 }
 
+/* Context's Areas (AreasPanel.vue): search with New area and Import as
+   icon buttons, Draw's settings while drawing, the count and sort, then one
+   group per source (Drawn, each file) with its fold, colour, count, show or
+   hide and more menu, and rows as a Nearby card's: colour, kind, name, the
+   latest run's line, size and how many runs. Text at Context's sizes. */
+.areas-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.2rem 0.4rem 0.4rem;
+  color: rgba(225, 236, 242, 0.88);
+  font-size: 0.7rem;
+}
+.areas-panel__list {
+  display: contents;
+}
+.areas-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.areas-panel__search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Context's own search fields (Areas, Runs, Setup's places): a dark frame
+   as Runs on's, the text as Context's search field, its glyph 17px. */
+:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter) {
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 6px;
+  color: rgba(199, 214, 222, 0.65);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+}
+:is(
+  .areas-panel__search,
+  .workflow-runs__search,
+  .run-setup__place-filter
+):focus-within {
+  border-color: rgba(54, 220, 255, 0.7);
+}
+:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter)
+  .material-symbols-outlined {
+  font-size: 17px;
+}
+:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter)
+  .ui-search-field__input {
+  flex: 1;
+  color: var(--text-primary, #e8eaed);
+  font: inherit;
+  font-size: 0.74rem;
+  outline: 0;
+}
+/* Areas' own buttons are the kit's ghost (no style of its own): plain
+   glyphs and rows that light on hover, as a Nearby list's rows do. */
+.areas-group__fold,
+.areas-group__action,
+.areas-row,
+.area-page__run {
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.areas-group__fold:hover,
+.areas-group__fold:focus-visible,
+.areas-group__action:hover,
+.areas-group__action:focus-visible,
+.areas-row:hover,
+.areas-row:focus-visible,
+.area-page__run:hover,
+.area-page__run:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+/* One glyph size in every 30px button, as Setup's shapes. */
+:is(.areas-panel__icon-button, .areas-group__action, .areas-group__fold)
+  .material-symbols-outlined {
+  font-size: 1.05rem;
+}
+.areas-panel__icon-button,
+.areas-group__action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  justify-content: center;
+  color: var(--gev-tool-text);
+}
+.areas-panel__empty,
+.areas-group__none {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+}
+/* How many, the sort and Select, as a section label: 9px mono capitals;
+   while selecting, the count, Select all, Delete and Done. */
+.areas-panel__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(225, 236, 242, 0.72);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.areas-panel__summary > [data-areas-summary] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Selecting: the count on its line, then Select all, Delete and Cancel
+   sharing the width; Delete's question the same way. */
+.areas-panel__selecting {
+  flex-wrap: wrap;
+}
+.areas-panel__summary > .areas-panel__selected,
+.areas-panel__confirm > .areas-group__ask {
+  flex: 1 1 100%;
+}
+:is(.areas-panel__selecting, .areas-panel__confirm) > .ui-button--action {
+  flex: 1 1 0;
+  justify-content: center;
+}
+.areas-panel__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.areas-rows__item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.areas-tick {
+  flex: none;
+  justify-content: center;
+  width: 1.4rem;
+  min-height: 1.4rem;
+}
+.areas-tick .ui-checkbox__input {
+  accent-color: #36dcff;
+}
+.areas-panel__sort {
+  flex: none;
+  max-width: 9rem;
+  min-height: 24px;
+  padding: 2px 4px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 9.5px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+}
+.areas-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.areas-group__head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.areas-group__fold {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  justify-content: flex-start;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.areas-group__fold > .ui-icon:first-child {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.areas-group__fold[aria-expanded='true'] > .ui-icon:first-child {
+  transform: rotate(90deg);
+}
+.areas-group__swatch,
+.areas-row__swatch {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.areas-group__mark,
+.areas-row__kind {
+  flex: none;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.9rem;
+}
+.areas-group__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.areas-group__count {
+  margin-left: auto;
+  color: rgba(225, 236, 242, 0.72);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 400;
+}
+.areas-group--hidden .areas-group__rows {
+  opacity: 0.5;
+}
+.areas-group__menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 1.4rem;
+}
+.areas-group__ask {
+  color: var(--text-primary);
+  font-size: 0.68rem;
+}
+.areas-group__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.areas-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: 0.68rem;
+  text-align: start;
+}
+.areas-row__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.areas-row__latest {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.areas-row__runs {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: #36dcff;
+}
+.areas-row--hidden .areas-row {
+  opacity: 0.5;
+}
+@media (pointer: coarse) {
+  .areas-panel__icon-button,
+  .areas-group__action {
+    width: 44px;
+    height: 44px;
+  }
+  .areas-group__fold,
+  .areas-row {
+    min-height: 44px;
+  }
+  .areas-tick {
+    width: 44px;
+    min-height: 44px;
+  }
+}
+body.mobile-shell :is(.areas-panel__icon-button, .areas-group__action) {
+  width: 44px;
+  height: 44px;
+}
+body.mobile-shell :is(.areas-group__fold, .areas-row) {
+  min-height: 44px;
+}
+body.mobile-shell .areas-tick {
+  width: 44px;
+  min-height: 44px;
+}
+
+/* An area's page (AreaPage.vue): Back, the title as a card's, what it is,
+   Zoom and Copy GeoJSON, its workflows, and the runs made on it. */
+.area-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.area-page__back {
+  align-self: flex-start;
+}
+.area-page__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02rem;
+  line-height: 1.2;
+}
+.area-page__subtitle,
+.area-page__note {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+  font-size: 0.7rem;
+}
+.area-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.area-page__run-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-page__run {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: start;
+}
+
 /* Context's Runs (RunDetail.vue): one run's title, place and state, its
-   actions, then its notes and what it found, each with Fly to and Open. */
+   actions, then its notes and what it found, each with Fly to and Open.
+   Text at Context's sizes: the title as a card's (entity-card__title), the
+   lines under it as its subtitle, buttons as a card's Fly to and Pin. */
 .run-detail {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.5rem;
   padding: 0.2rem 0.4rem 0.4rem;
   color: rgba(225, 236, 242, 0.88);
-  font-size: 0.68rem;
+  font-size: 0.7rem;
 }
 
 .run-detail__title {
   margin: 0;
-  font-size: 0.78rem;
-  font-weight: 500;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02rem;
+  line-height: 1.2;
 }
 
-.run-detail__scope,
 .run-detail__meta,
 .run-detail__steps li {
   margin: 0;
-  color: rgba(199, 214, 222, 0.55);
+  color: rgba(225, 236, 242, 0.72);
+  font-size: 0.7rem;
+}
+
+/* Clear all, Setup's and Areas' buttons as a
+   Context card's Fly to and Pin: the shared tool tokens, 30px tall. A
+   row's own Fly to, Path, Image and Open keep the kit's compact size. */
+:is(.run-detail, .workflow-runs__tools, .run-setup, .areas-panel)
+  .ui-button--action:not(.ui-button--compact) {
+  min-height: 1.9rem;
+  padding: 0 0.6rem;
+  color: var(--gev-tool-text);
   font-family: var(--font-mono);
-  font-size: 0.6rem;
+  font-size: var(--gev-tool-font-size);
+  letter-spacing: var(--gev-tool-tracking);
+  text-transform: uppercase;
+  background: var(--gev-tool-fill);
+  border-color: var(--gev-tool-border);
+  border-radius: var(--gev-tool-radius);
+}
+.run-detail .run-detail__rename-button {
+  display: grid;
+  place-items: center;
+  padding: 0;
 }
 
 .run-detail__status {
@@ -1635,16 +2003,299 @@
   color: #36dcff;
 }
 
+/* A live run's tag while it holds the map. */
+.run-detail__live,
+.workflow-runs__live {
+  margin-inline-end: 6px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  color: #36dcff;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .run-detail__status[data-status='failed'],
 .run-detail__steps li[data-status='failed'] {
   color: #ffb86b;
 }
 
-.run-detail__actions,
 .run-detail__item-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
+}
+
+/* "‹ All runs" and a live run's Live tag on one line, as Inspect's label
+   line over its title. */
+.run-detail__label-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.run-detail__label-line .run-detail__live {
+  margin-inline-end: 0;
+}
+
+/* "‹ All runs": back to the list, in words, as Context's section labels. */
+.run-detail__back {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: rgba(199, 214, 222, 0.75);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.run-detail__back:hover,
+.run-detail__back:focus-visible {
+  color: var(--accent);
+}
+
+/* The run's name with Rename's pencil beside it, then the actions; when both
+   do not fit (Context's 290px card) the actions wrap to their own line under
+   the name. Renaming, a field takes the name's place. */
+.run-detail__head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 0.5rem;
+}
+.run-detail__name {
+  display: flex;
+  flex: 1 1 10rem;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.run-detail__rename input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+}
+
+/* Run again, Edit, Hide and Remove (Cancel while it runs), each an icon over
+   its word in 8px mono capitals; a long word breaks onto a second line. */
+.run-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+}
+.run-detail__action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 2.4rem;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: rgba(199, 214, 222, 0.85);
+  cursor: pointer;
+}
+.run-detail__caption {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+  max-width: 4.6rem;
+  text-align: center;
+  text-transform: uppercase;
+}
+.run-detail__action:hover:not(:disabled),
+.run-detail__action:focus-visible {
+  color: var(--accent);
+  background: rgba(255, 255, 255, 0.06);
+}
+.run-detail__action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.run-detail__action--danger {
+  color: #ff9a9a;
+}
+.run-detail__action--danger:hover:not(:disabled),
+.run-detail__action--danger:focus-visible {
+  color: #ff7272;
+}
+.run-detail__name .run-detail__title {
+  min-width: 0;
+}
+/* Sized as the name, so leaving the field never moves the actions under the
+   pointer mid-click. */
+.run-detail__rename {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+/* A passes run's next pass, above the list. */
+.run-detail__next {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(0, 212, 255, 0.45);
+  border-radius: 8px;
+  background: rgba(0, 212, 255, 0.08);
+}
+.run-detail__next .run-detail__section {
+  margin: 0;
+  color: #7ce3f2;
+}
+.run-detail__next-head {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* The list: each row's name over one line about it; above them a count row
+   with Remove, in the Areas tab's look (its count row, select row and
+   question: 9px mono capitals, kit action buttons sharing the width). In
+   Remove mode a tick box stands where the status tick was. */
+.workflow-runs__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.workflow-runs__open {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workflow-runs__tick {
+  flex: none;
+  justify-content: center;
+  width: 1.4rem;
+  min-height: 1.4rem;
+}
+.workflow-runs__tick .ui-checkbox__input {
+  accent-color: #36dcff;
+}
+body.mobile-shell .workflow-runs__tick {
+  width: 44px;
+  min-height: 44px;
+}
+/* A run made on an area names it at the row's end, as a link in its
+   colour; the search's matching areas list above the runs. */
+.workflow-runs__search {
+  margin-top: 0.4rem;
+}
+.workflow-runs__areas {
+  margin-top: 0.45rem;
+}
+.workflow-runs__areas ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-runs__area-icon {
+  flex: none;
+  color: var(--area-color, #36dcff);
+}
+.run-place-link {
+  flex: none;
+  align-self: flex-end;
+  max-width: 9rem;
+  padding-block: 0.3rem;
+  padding-inline: 0.2rem 0.75rem;
+  overflow: hidden;
+  color: var(--area-color, #36dcff);
+  font: inherit;
+  font-size: 0.62rem;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-overflow: ellipsis;
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.run-place-link:hover,
+.run-place-link:focus-visible {
+  text-decoration-thickness: 2px;
+}
+.run-setup__place-filter {
+  margin-bottom: 0.35rem;
+}
+@media (pointer: coarse) {
+  .run-place-link,
+  .workflow-runs .workflow-runs__area {
+    min-height: 44px;
+  }
+}
+body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
+  min-height: 44px;
+}
+.workflow-runs__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  text-align: start;
+}
+.workflow-runs__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.workflow-runs__line[data-status='failed'] {
+  color: #ffb86b;
+}
+.workflow-runs__tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0.6rem 0 0.2rem;
+}
+.workflow-runs__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(225, 236, 242, 0.72);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.workflow-runs__summary > [data-runs-summary] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workflow-runs__selecting,
+.workflow-runs__confirm {
+  flex-wrap: wrap;
+}
+.workflow-runs__selected,
+.workflow-runs__ask {
+  flex: 1 1 100%;
+}
+.workflow-runs__confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.workflow-runs__ask {
+  color: var(--text-primary);
+  font-size: 0.68rem;
+}
+:is(.workflow-runs__selecting, .workflow-runs__confirm) > .ui-button--action {
+  flex: 1 1 0;
+  justify-content: center;
 }
 
 .run-detail__item-actions .ui-button--action {
@@ -1689,45 +2340,51 @@
   overflow-wrap: anywhere;
 }
 
-/* A constellation's heading in a run's list: it opens to every satellite. */
-.run-detail__cluster {
-  padding-top: 0.3rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+/* An item's name, then at the line's end its constellation: on the first
+   item a toggle that opens to every satellite, on the others its name. */
+.run-detail__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.run-detail__head .run-detail__label {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .run-detail__cluster-toggle {
-  display: flex;
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 0.35rem;
-  width: 100%;
-  padding: 0.15rem 0;
-  color: rgba(225, 236, 242, 0.92);
-  font: inherit;
-  text-align: start;
-  background: none;
-  border: 0;
+  gap: 0.25rem;
+  padding: 0.05rem 0.4rem 0.05rem 0.15rem;
+  color: rgba(199, 214, 222, 0.78);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
   cursor: pointer;
 }
 
 .run-detail__cluster-toggle:hover,
-.run-detail__cluster-toggle:focus-visible {
+.run-detail__cluster-toggle:focus-visible,
+.run-detail__cluster-toggle[aria-expanded='true'] {
   color: #fff;
+  border-color: rgba(54, 220, 255, 0.45);
 }
 
 .run-detail__cluster-name {
   font-weight: 600;
 }
 
-.run-detail__cluster-count {
-  margin-inline-start: auto;
+.run-detail__cluster-tag {
+  flex: none;
+  color: rgba(199, 214, 222, 0.55);
   font-family: var(--font-mono);
   font-size: 0.58rem;
-  color: rgba(199, 214, 222, 0.7);
-}
-
-.run-detail__item--member {
-  padding-inline-start: 0.7rem;
-  border-top-color: transparent;
 }
 
 /* A section of a run's list (a passes list's coming up and recent). */
@@ -1750,17 +2407,371 @@
 .run-detail__section {
   margin: 0.4rem 0 0;
   font-family: var(--font-mono);
-  font-size: 0.56rem;
+  font-size: 9px;
   font-weight: 400;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: rgba(199, 214, 222, 0.7);
 }
 
+/* A passes run laid out as a list (RunPassList.vue): a label and a Context
+   block for the card, then for the window. Sizes are Context's own: the
+   label a card's section head, the countdown a card's figures, the facts a
+   card's rows, the buttons a card's Fly to and Pin. */
+.run-passes {
+  display: contents;
+}
+
+.run-passes__label {
+  margin: 0.3rem 0 0;
+}
+
+.run-passes__box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.run-passes__figure {
+  margin: 0;
+  color: rgba(236, 244, 248, 0.95);
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-passes__figure--now {
+  color: #4be3a0;
+}
+
+.run-passes__facts {
+  margin: 0;
+}
+
+.run-passes__facts .mission-card__row {
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  padding: 0.3rem 0;
+}
+
+.run-passes__facts .mission-card__row:first-child {
+  border-top: 0;
+}
+
+.run-passes__facts dt {
+  font-size: 0.68rem;
+}
+
+.run-passes__facts dd {
+  color: rgba(236, 244, 248, 0.9);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.run-passes__actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.run-passes__actions .entity-card__action {
+  flex: 1;
+}
+
+.run-passes__actions .entity-card__action[aria-pressed='true'] {
+  color: var(--gev-tool-on);
+  background: var(--gev-tool-on-fill);
+  border-color: var(--gev-tool-on);
+}
+
+.run-passes__over {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.68rem;
+}
+
+/* The window's bar: a tick per pass (green while it is up), the stretch
+   already gone dimmed. */
+.run-passes__bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+}
+
+.run-passes__tick,
+.run-passes__past {
+  position: absolute;
+  inset-block: 0;
+}
+
+.run-passes__tick {
+  min-width: 3px;
+  background: #7ce3f2;
+}
+
+.run-passes__tick--now {
+  background: #4be3a0;
+}
+
+.run-passes__past {
+  inset-inline-start: 0;
+  z-index: 1;
+  background: rgba(5, 8, 12, 0.55);
+}
+
+.run-passes__scale {
+  position: relative;
+  height: 0.8rem;
+  margin: 0.15rem 0 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+.run-passes__scale span {
+  position: absolute;
+  top: 0;
+}
+
+.run-passes__scale span:nth-child(1) {
+  inset-inline-start: 0;
+}
+
+/* Centred in either direction: a physical left, as the translate is. */
+.run-passes__scale span:nth-child(2) {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.run-passes__scale span:nth-child(3) {
+  inset-inline-end: 0;
+}
+
+/* Every row on one grid (subgrid all the way down), so the time, peak and
+   countdown columns line up across days. A row's hover and the card's row
+   fill the box edge to edge (`::before`) while its text keeps the box's
+   edges. */
+.run-passes__days {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto auto;
+  column-gap: 0.45rem;
+  margin: 0.2rem 0 0;
+}
+
+.run-passes__day,
+.run-passes__rows,
+.run-passes__rows > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.run-passes__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-passes__day-label {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0.1rem;
+}
+
+.run-passes .run-passes__days .nearby-lists__layer li > button.run-passes__row {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding-inline: 0;
+  font-size: 0.68rem;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.run-passes__row::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -0.6rem;
+  z-index: -1;
+  border-inline-start: 2px solid transparent;
+  border-radius: 4px;
+}
+
+.run-passes__row:hover::before,
+.run-passes__row:focus-visible::before {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.run-passes .nearby-lists__row--nearest .run-passes__row::before {
+  background: rgba(54, 220, 255, 0.07);
+  border-inline-start-color: #36dcff;
+}
+
+.run-passes .run-passes__time {
+  display: block;
+  overflow: hidden;
+  font-weight: 400;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Several satellites: each row names its satellite on a line of its own, from
+   the time's column to the row's end, so the columns keep their places. */
+.run-passes .run-passes__satellite {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  margin-top: -0.1rem;
+  color: rgba(199, 214, 222, 0.55);
+  white-space: nowrap;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+
+.run-passes__row .nearby-lists__meta,
+.run-passes__row .nearby-lists__estimate {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-passes .run-passes__left--now {
+  color: #4be3a0;
+}
+
+.run-passes .run-passes__left--past {
+  color: rgba(199, 214, 222, 0.45);
+}
+
+/* The current time on a bar that also looks back (Imaging passes); the
+   stretch before it is dimmed, recent ticks with it. */
+.run-passes__now {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  width: 2px;
+  margin-inline-start: -1px;
+  background: rgba(236, 244, 248, 0.85);
+}
+
+/* A row per satellite (Imaging passes): coming up and recent, each under
+   its head and by day, the satellite's name first and its time, distance
+   and passes under it, on the same grid as a row per pass. */
+.run-passes__section {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.run-passes__section + .run-passes__section {
+  margin-top: 0.45rem;
+}
+
+.run-passes__section-label {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0;
+  color: rgba(236, 244, 248, 0.8);
+}
+
+.run-passes .run-passes__name {
+  display: block;
+  grid-column: 2 / 4;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-passes__row--satellite .run-passes__left {
+  grid-column: 4;
+}
+
+.run-passes__image {
+  margin-inline-start: 0.3rem;
+  color: #7ce3f2;
+  vertical-align: -1px;
+}
+
+.run-passes__more {
+  grid-column: 1 / -1;
+  justify-content: center;
+  margin-top: 0.35rem;
+}
+
 .run-detail__steps summary {
   color: rgba(199, 214, 222, 0.7);
   font-size: 0.62rem;
   cursor: pointer;
+}
+
+/* A note that changes the answer (old orbit data, nothing found) stays on
+   top, in amber; the notes that only explain it fold into About this run. */
+.run-detail__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-detail__warnings li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  color: #ffb86b;
+  font-size: 0.7rem;
+}
+.run-detail__warnings .ui-icon {
+  flex: none;
+  margin-top: 0.05rem;
+}
+
+/* About this run: when it ran, its settings, its notes and Steps, folded
+   into a bar at the panel's foot. Unpainted like Setup's foot: the panel is
+   see-through glass, so what scrolls under it blurs. */
+.run-detail__about {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: auto;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--gev-tool-radius, 4px);
+  /* Context's own sticky paint: the rows it sits on must not show through. */
+  background: rgba(12, 12, 20, 0.96);
+}
+.run-detail__about > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: rgba(199, 214, 222, 0.78);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.run-detail__about[open] > summary {
+  margin-bottom: 0.4rem;
+}
+.run-detail__about-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.run-detail__about-line {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+  font-size: 0.7rem;
+}
+.run-detail__about-label {
+  color: rgba(225, 236, 242, 0.92);
+  font-weight: 600;
 }
 
 /* A list card in Context (kit/ContextListCard.vue): a layer's block, its
@@ -1775,6 +2786,23 @@
 .context-list-card .context-list-card__head {
   margin: 0;
   font-weight: inherit;
+}
+/* An open run is a page, as Inspect's: no list card around it. */
+.workflow-runs.context-list-card--detail {
+  padding-inline: 0;
+  background: none;
+  border: 0;
+}
+
+/* A card that is its tab's whole content: the tab names it, so its head is
+   for screen readers only. */
+.context-list-card .context-list-card__head--hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .context-list-card__head .context-list-card__close {
@@ -3045,7 +4073,8 @@
   stroke: rgb(151 174 188 / 18%);
   stroke-width: 0.55;
 }
-.satellite-ground__track, .satellite-ground__swath {
+.satellite-ground__track,
+.satellite-ground__swath {
   fill: none;
   stroke: var(--track-gold);
   stroke-linejoin: round;
@@ -3056,7 +4085,8 @@
   stroke-width: 1;
   stroke-dasharray: 2 3;
 }
-.satellite-ground__future, .satellite-ground__arrows {
+.satellite-ground__future,
+.satellite-ground__arrows {
   stroke-width: 1.25;
 }
 .satellite-ground__swath {
@@ -5424,8 +6454,9 @@ button.airport-link:focus-visible {
   font-size: 0.52rem;
 }
 
-/* Recent Imagery in Inspect: the area tools and its passes lead, then the
-   compare modes; opacity, the hint and details fold under one button. */
+/* Recent Imagery's run, straight on the panel as Inspect's sections: the
+   satellites and days lead, then the compare modes and opacity; the hint and
+   details fold under one button at the foot. */
 /* ContextView's host for the readout: the body stays a grid item of the section. */
 .view-context__imagery-host {
   display: contents;
@@ -5439,10 +6470,7 @@ button.airport-link:focus-visible {
   min-width: 0;
   gap: 0.45rem;
   margin-bottom: 0.6rem;
-  padding: 0.55rem;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(54, 220, 255, 0.22);
-  border-radius: 10px;
+  padding: 0;
 }
 
 .view-context__imagery #ri-notice:empty,
@@ -5455,10 +6483,10 @@ button.airport-link:focus-visible {
   max-height: none;
 }
 
-.view-context__imagery .recent-imagery-readout {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
+/* The readout's blocks join the run's column, so the fold's button can sit
+   between opacity and what it folds. */
+.view-context__imagery .recent-imagery-readout:not([hidden]) {
+  display: contents;
 }
 
 .view-context__imagery :is(#ri-notice, #ri-actions) {
@@ -5475,9 +6503,7 @@ button.airport-link:focus-visible {
   order: 1;
 }
 
-.view-context__imagery
-  .ri-strip
-  > :is(.context-list-card__head, .context-list-card__state) {
+.view-context__imagery .ri-strip > .context-list-card__head {
   order: -2;
 }
 
@@ -5485,16 +6511,15 @@ button.airport-link:focus-visible {
   order: 2;
 }
 
-.view-context__imagery
-  .recent-imagery-readout
-  > :is(#ri-hint, #ri-controls, #ri-details) {
+.view-context__imagery #ri-controls {
   order: 3;
 }
 
-.view-context__imagery:not(.is-open)
-  .recent-imagery-readout
-  > :is(#ri-hint, #ri-controls, #ri-details) {
-  display: none;
+/* Compare's modes under its label, with no box of their own. */
+.view-context__imagery #ri-selection {
+  grid-template-rows: auto 26px 20px 20px;
+  padding: 0;
+  border: 0;
 }
 
 .view-context__imagery-more {
@@ -5505,7 +6530,7 @@ button.airport-link:focus-visible {
 .view-context__imagery #ri-controls {
   display: grid;
   height: auto;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.45rem 0.7rem;
 }
@@ -5520,8 +6545,12 @@ button.airport-link:focus-visible {
   width: 100%;
 }
 
+.view-context__imagery #ri-controls > .ri-label {
+  grid-column: 1 / -1;
+}
+
 .view-context__imagery #ri-controls > :is(.ri-swap, .ri-exports) {
-  grid-row: 2;
+  grid-row: 3;
 }
 
 .view-context__imagery #ri-controls .ri-swap {
@@ -5530,7 +6559,30 @@ button.airport-link:focus-visible {
 }
 
 .view-context__imagery #ri-controls .ri-exports {
-  grid-column: 2;
+  grid-column: 2 / -1;
+}
+
+/* Show clouds ends the opacity row: a square icon toggle. Off, its crossed
+   cloud is see-through; with no cloud map for the day it fades further and
+   only its tooltip says why. */
+.view-context__imagery #ri-controls .ri-clouds {
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+}
+
+.view-context__imagery #ri-controls .ri-clouds .ui-icon {
+  font-size: 18px;
+}
+
+.view-context__imagery #ri-controls .ri-clouds:not(.active) .ui-icon {
+  opacity: 0.55;
+}
+
+.view-context__imagery #ri-controls .ri-clouds[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .view-context__imagery
@@ -5603,14 +6655,100 @@ button.airport-link:focus-visible {
 }
 
 .view-context__imagery .ri-strip .ri-card-open {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: 62px auto auto auto;
+  grid-template-areas:
+    'thumb thumb'
+    'date cloud'
+    'sensor sensor'
+    'bar bar';
 }
 
 .view-context__imagery .ri-strip .ri-card-open .ri-thumb {
-  grid-row: 1;
+  grid-area: thumb;
   width: 100%;
   height: 62px;
+}
+
+.view-context__imagery .ri-strip .ri-card-date {
+  grid-area: date;
+}
+
+.view-context__imagery .ri-strip .ri-card-sensor {
+  grid-area: sensor;
+}
+
+/* The cloud figure and its bar stand for the cloud line. */
+.view-context__imagery .ri-strip .ri-card-cloud {
+  display: none;
+}
+
+.view-context__imagery .ri-strip .ri-card-cloudpct {
+  display: block;
+  grid-area: cloud;
+}
+
+.view-context__imagery .ri-strip .ri-card-cloudbar {
+  display: block;
+  grid-area: bar;
+  align-self: end;
+  margin-top: 2px;
+}
+
+/* The list view: one day a row, its picture small, the words first, the
+   cloud figure and bar at the end, so clear and cloudy days scan down one
+   column. */
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .nearby-lists__layer
+  ul {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-open {
+  grid-template-columns: 34px minmax(0, 1fr) 74px;
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    'thumb date cloud'
+    'thumb sensor bar';
+  column-gap: 8px;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-open
+  .ri-thumb {
+  width: 34px;
+  height: 34px;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-cloudpct {
+  justify-self: end;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-cloudbar {
+  align-self: start;
+  margin-top: 0;
+}
+
+/* A list row's picture is too small for its flags' words. */
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  :is(.ri-card-flag, .ri-card-start) {
+  display: none;
 }
 
 .view-context__imagery .ri-strip .ri-card-flag {
@@ -5945,7 +7083,10 @@ button.airport-link:focus-visible {
   position: absolute;
   inset: 0;
   background: var(--layer-filter-track, none);
-  clip-path: var(--layer-filter-steps, polygon(0 78%, 100% 0, 100% 100%, 0 100%));
+  clip-path: var(
+    --layer-filter-steps,
+    polygon(0 78%, 100% 0, 100% 100%, 0 100%)
+  );
   pointer-events: none;
 }
 
@@ -6000,7 +7141,8 @@ button.airport-link:focus-visible {
   color: rgba(225, 236, 242, 0.7);
 }
 
-.layer-filters__ramp .street-card-controls__since::-webkit-slider-runnable-track {
+.layer-filters__ramp
+  .street-card-controls__since::-webkit-slider-runnable-track {
   height: 22px;
   background: transparent;
 }
@@ -6018,7 +7160,9 @@ button.airport-link:focus-visible {
   border: 2px solid rgba(11, 17, 22, 0.9);
   border-radius: 4px;
   background: #fff;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.5);
   cursor: ew-resize;
 }
 
@@ -6028,11 +7172,14 @@ button.airport-link:focus-visible {
   border: 2px solid rgba(11, 17, 22, 0.9);
   border-radius: 4px;
   background: #fff;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.5);
   cursor: ew-resize;
 }
 
-.layer-filters__ramp .street-card-controls__since:focus-visible::-webkit-slider-thumb {
+.layer-filters__ramp
+  .street-card-controls__since:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 3px rgba(96, 205, 255, 0.6);
 }
 

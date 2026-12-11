@@ -1,9 +1,10 @@
 <script setup>
-import { computed } from 'vue';
-import { t } from '../../i18n/index.js';
+import { computed, ref } from 'vue';
+import { formatNumber, t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
 import CityFilterChips from '../views/panels/CityFilterChips.vue';
 import UiButton from '../kit/UiButton.vue';
+import UiIcon from '../kit/UiIcon.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
 import UiSegmented from '../kit/UiSegmented.vue';
 import RailCardBlocks from '../rail/RailCardBlocks.vue';
@@ -23,6 +24,47 @@ const props = defineProps({
   // A satellite chip, by its name; '' is All.
   onSetSatellite: { type: Function, default: () => {} },
 });
+// Days as pictures or as a list, as a file browser's views; remembered.
+const DAY_VIEW_KEY = 'gev.recentImagery.dayView';
+function storedDayView() {
+  try {
+    return globalThis.localStorage?.getItem(DAY_VIEW_KEY) === 'list'
+      ? 'list'
+      : 'pictures';
+  } catch {
+    return 'pictures';
+  }
+}
+const dayView = ref(storedDayView());
+// In a run, the hint and details fold under Details, after On the map.
+const detailsOpen = ref(false);
+function setDayView(value) {
+  dayView.value = value;
+  try {
+    globalThis.localStorage?.setItem(DAY_VIEW_KEY, value);
+  } catch {
+    // Storage off: the choice lasts as long as the page.
+  }
+}
+const dayViewOptions = computed(() => [
+  {
+    value: 'pictures',
+    label: t('Pictures'),
+    icon: 'grid_view',
+    attrs: { 'data-view': 'pictures' },
+  },
+  {
+    value: 'list',
+    label: t('List'),
+    icon: 'view_list',
+    attrs: { 'data-view': 'list' },
+  },
+]);
+const daysLabel = computed(() =>
+  props.view.strip.state === 'ready'
+    ? t('Days · {n}', { n: formatNumber(props.view.strip.days) })
+    : t('Days'),
+);
 const modeOptions = computed(() =>
   props.modes.map(([mode, label]) => ({
     value: mode,
@@ -38,11 +80,15 @@ const modeOptions = computed(() =>
     :aria-label="t('Recent imagery')"
     :hidden="view.hidden"
     :data-mode="view.mode"
+    :data-day-view="dayView"
     :data-days="view.days ?? undefined"
     :data-day-pick="view.dayPick"
     :data-day-pick-shown="view.dayPickShown || undefined"
     :data-owns-escape="view.ownsEscape || undefined"
-    ><div id="ri-actions" class="ri-block ri-actions-row"
+    ><div
+      id="ri-actions"
+      class="ri-block ri-actions-row"
+      :hidden="!view.actions.length || undefined"
       ><RailCardBlocks :blocks="view.actions" card-id="recent-imagery" /></div
     ><div
       id="ri-notice"
@@ -90,14 +136,29 @@ const modeOptions = computed(() =>
       "
       :row-button="false"
       :page-size="6"
+      :hide-head="view.inRun"
       ><template #filter
+        ><p v-if="view.inRun && view.satellite" class="ri-label">{{
+          t('Satellites')
+        }}</p
         ><CityFilterChips
           v-if="view.satellite"
-          class="ri-satellites"
+          class="ri-satellites ri-satellites--wrap"
+          wrap
           :cities="view.satellite.names"
           :model-value="view.satellite.chosen"
           :label="t('Satellite')"
-          @update:model-value="onSetSatellite" /></template
+          @update:model-value="onSetSatellite" /><div
+          v-if="view.inRun"
+          class="ri-days-head"
+          ><p class="ri-label">{{ daysLabel }}</p
+          ><UiSegmented
+            class="ri-day-view"
+            keyboard="arrows"
+            :label="t('Show days as')"
+            :options="dayViewOptions"
+            :model-value="dayView"
+            @update:model-value="setDayView" /></div></template
       ><template #row="{ item }"><RecentImageryCard :card="item" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty
@@ -118,14 +179,18 @@ const modeOptions = computed(() =>
           >{{ view.strip.narrow }}</div
         ></template
       ></ContextListCard
-    ><div id="ri-hint" class="ri-block ri-line ri-hint" :title="view.hint">{{
-      view.hint
-    }}</div
+    ><div
+      v-if="!view.inRun"
+      id="ri-hint"
+      class="ri-block ri-line ri-hint"
+      :title="view.hint"
+      >{{ view.hint }}</div
     ><section
       id="ri-selection"
       class="ri-block ri-selection"
       :aria-label="t('On the map')"
       :data-mode="view.mode"
+      ><p v-if="view.inRun" class="ri-label">{{ t('Compare') }}</p
       ><UiSegmented
         id="ri-mode"
         class="ri-mode"
@@ -154,6 +219,7 @@ const modeOptions = computed(() =>
           :label="slot.unpinLabel"
           :title="slot.unpinLabel" /></div></section
     ><div id="ri-controls" class="ri-block ri-controls"
+      ><p v-if="view.inRun" class="ri-label">{{ t('On the map') }}</p
       ><label class="ri-opacity-label" for="ri-opacity"
         ><span>{{ t('OPACITY') }}</span
         ><span class="ri-opacity-value">{{ view.alpha }}%</span></label
@@ -166,6 +232,17 @@ const modeOptions = computed(() =>
         step="1"
         :aria-label="t('Imagery opacity')"
         :disabled="!view.opacityEnabled" /><UiButton
+        v-if="view.inRun"
+        id="ri-clouds"
+        class="data-toggle-chip ri-clouds"
+        :pressed="view.clouds.shown"
+        pressed-class="active"
+        :label="view.clouds.label"
+        :aria-disabled="String(!view.clouds.available)"
+        ><UiIcon
+          :name="view.clouds.shown ? 'cloud' : 'cloud_off'"
+          :size="null" /></UiButton
+      ><UiButton
         id="ri-swap"
         :class="[
           'data-toggle-chip ri-swap',
@@ -181,7 +258,22 @@ const modeOptions = computed(() =>
         ><RailCardBlocks
           :blocks="view.exports"
           card-id="recent-imagery" /></div></div
-    ><div id="ri-details" class="ri-details"
+    ><UiButton
+      v-if="view.inRun"
+      id="ri-details-fold"
+      class="view-context__imagery-more context-fold-button"
+      aria-controls="ri-details"
+      :aria-expanded="String(detailsOpen)"
+      @click="detailsOpen = !detailsOpen"
+      >{{ t('Details') }}<UiIcon name="chevron_right" :size="null" /></UiButton
+    ><div
+      v-if="view.inRun"
+      v-show="detailsOpen"
+      id="ri-hint"
+      class="ri-block ri-line ri-hint"
+      :title="view.hint"
+      >{{ view.hint }}</div
+    ><div v-show="!view.inRun || detailsOpen" id="ri-details" class="ri-details"
       ><RailCards
         :cards="view.details"
         card-class-name="ri-details-card"

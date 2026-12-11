@@ -30,6 +30,37 @@ const SHAPE_NAMES = Object.freeze({
   pin: msg('Pin'),
 });
 
+// A new shape's name: its kind and a number.
+const NUMBERED_NAMES = Object.freeze({
+  area: msg('Area {n}'),
+  route: msg('Line {n}'),
+  pin: msg('Point {n}'),
+});
+
+/**
+ * A new shape's name, "Area 3", "Line 1", "Point 2": its kind and one past
+ * the highest number among the board's shapes of that kind so named, so no
+ * two shapes share a name and the map never shows a blank label.
+ * @param {'area'|'route'|'pin'} type
+ * @param {object[]} marks The board's marks.
+ * @returns {string}
+ */
+export function nextDrawMarkName(type, marks = []) {
+  const pattern = NUMBERED_NAMES[type] || NUMBERED_NAMES.pin;
+  // The name around its number in the page's language: "Area " and "".
+  const [before, after = ''] = t(pattern, { n: '\u0000' }).split('\u0000');
+  let highest = 0;
+  for (const mark of marks) {
+    if (mark?.type !== type) continue;
+    const name = String(mark.name ?? mark.label ?? '');
+    if (!name.startsWith(before) || !name.endsWith(after)) continue;
+    const digits = name.slice(before.length, name.length - after.length);
+    if (/^[0-9]{1,6}$/.test(digits))
+      highest = Math.max(highest, Number(digits));
+  }
+  return t(pattern, { n: String(highest + 1) });
+}
+
 /** What a row calls a shape that has no name of its own: its kind. Its size is on the row's measure line. */
 export function drawMarkFallbackName(mark) {
   return t(SHAPE_NAMES[mark?.type] || SHAPE_NAMES.pin);
@@ -128,14 +159,42 @@ export function drawMarkGeometry(mark) {
   return ring ? { type: 'Polygon', coordinates: [ring] } : null;
 }
 
+/** A pin's spot, `{lon, lat}` with the longitude in [-180, 180], or null. */
+function pinSpot(mark) {
+  const [lon, lat] = lonLat(mark?.anchor);
+  return Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lat) <= 90
+    ? { lon: wrapLon(lon), lat }
+    : null;
+}
+
 /**
- * A drawn area's or line's figures for its Context card: its kind, its
- * points (a ring's closing point not counted), the box it fills and that
- * box's centre, width and height on the ground, and the size the engine
- * measured. Null for a pin and for a shape with no geometry
- * (drawMarkGeometry).
+ * A drawn shape's figures for its Context card: its kind (`area`, `line` or
+ * `point`), its points (a ring's closing point not counted), the box it
+ * fills and that box's centre, width and height on the ground, and the size
+ * the engine measured. A pin is one point, its box its spot. Null for a
+ * shape with no geometry (drawMarkGeometry).
  */
 export function drawMarkSummary(mark) {
+  if (mark?.type === 'pin') {
+    const spot = pinSpot(mark);
+    if (!spot) return null;
+    return {
+      kind: 'point',
+      points: 1,
+      centre: { lat: spot.lat, lon: spot.lon },
+      extent: {
+        west: spot.lon,
+        south: spot.lat,
+        east: spot.lon,
+        north: spot.lat,
+      },
+      widthM: 0,
+      heightM: 0,
+      areaM2: null,
+      perimeterM: null,
+      lengthM: null,
+    };
+  }
   const geometry = drawMarkGeometry(mark);
   if (!geometry) return null;
   const line = geometry.type === 'LineString';
@@ -178,6 +237,106 @@ export function drawMarkSummary(mark) {
     perimeterM: line ? null : size(mark.perimeterM),
     lengthM: line ? size(mark.distanceM) : null,
   };
+}
+
+/** Metres in a degree of latitude, on the mean Earth radius. */
+const METRES_PER_DEGREE = (Math.PI / 180) * 6371008.8;
+
+/** Distance from the origin to the segment a–b, in their units. */
+function originToSegment([ax, ay], [bx, by]) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const length2 = dx * dx + dy * dy;
+  const along =
+    length2 > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / length2)) : 0;
+  return Math.hypot(ax + along * dx, ay + along * dy);
+}
+
+/** Distance from the origin to the nearest edge of an open path. */
+function originToPath(path) {
+  let nearest = path.length ? Math.hypot(...path[0]) : Infinity;
+  for (let i = 1; i < path.length; i += 1)
+    nearest = Math.min(nearest, originToSegment(path[i - 1], path[i]));
+  return nearest;
+}
+
+/** Whether the origin lies inside a polygon's rings, holes counted out. */
+function holdsOrigin(rings) {
+  let inside = false;
+  for (const ring of rings)
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if (yi > 0 !== yj > 0 && ((xj - xi) * -yi) / (yj - yi) + xi > 0)
+        inside = !inside;
+    }
+  return inside;
+}
+
+/**
+ * The id of the person's drawn shape at a spot on the ground, or null: the
+ * nearest pin or line within `reachM` of it, else the smallest area that
+ * holds it or whose edge is within `reachM`, so a shape drawn inside another
+ * can still be picked. Hidden shapes, marks owned by a feature and the voice
+ * agent's marks are skipped, and so is a shape with no geometry (one that
+ * crosses the antimeridian). Among equals the one drawn last wins, as it
+ * lies on top.
+ * @param {object[]} marks The engine's `list()`, in the order drawn.
+ * @param {{lon: number, lat: number}} at
+ * @param {number} reachM How far from a pin, a line or an edge still counts.
+ */
+export function drawMarkAt(marks = [], at, reachM = 0) {
+  if (!Number.isFinite(at?.lon) || !Number.isFinite(at?.lat)) return null;
+  const lon0 = wrapLon(at.lon);
+  const east = Math.cos((at.lat * Math.PI) / 180) * METRES_PER_DEGREE;
+  // Metres east and north of the spot. Longitudes stay unwrapped: shapes
+  // with geometry never cross ±180°.
+  const local = ([lon, lat]) => [
+    (lon - lon0) * east,
+    (lat - at.lat) * METRES_PER_DEGREE,
+  ];
+  const reach = reachM > 0 ? reachM : 0;
+  let near = null;
+  let nearM = Infinity;
+  let inside = null;
+  let insideM2 = Infinity;
+  for (const mark of Array.isArray(marks) ? marks : []) {
+    if (mark?.manual !== true || mark.hidden || mark.owner) continue;
+    let distanceM = Infinity;
+    if (mark.type === 'pin') {
+      const spot = pinSpot(mark);
+      if (spot) distanceM = Math.hypot(...local([spot.lon, spot.lat]));
+    } else {
+      const geometry = drawMarkGeometry(mark);
+      if (geometry?.type === 'LineString') {
+        distanceM = originToPath(geometry.coordinates.map(local));
+      } else if (geometry) {
+        const polygons =
+          geometry.type === 'Polygon'
+            ? [geometry.coordinates]
+            : geometry.coordinates;
+        const shapes = polygons.map((rings) =>
+          rings.map((ring) => ring.map(local)),
+        );
+        const holds = shapes.some(
+          (rings) =>
+            holdsOrigin(rings) ||
+            rings.some((ring) => originToPath(ring) <= reach),
+        );
+        const sizeM2 = Number.isFinite(mark.areaM2) ? mark.areaM2 : Infinity;
+        if (holds && sizeM2 <= insideM2) {
+          inside = mark.id;
+          insideM2 = sizeM2;
+        }
+        continue;
+      }
+    }
+    if (distanceM <= reach && distanceM <= nearM) {
+      near = mark.id;
+      nearM = distanceM;
+    }
+  }
+  return near ?? inside;
 }
 
 /**
@@ -248,9 +407,13 @@ function actionLabel(action, title) {
   }
 }
 
+/** A mark's type as a drawn shape's kind: `area`, `line` or `point`. */
+const DRAWN_KIND = Object.freeze({ area: 'area', route: 'line', pin: 'point' });
+
 /**
- * The rows for the hand-drawn marks on the board, in board order. Text is
- * worded here, in the current language; the view only lays it out.
+ * The rows for the hand-drawn marks on the board, in board order, each with
+ * its kind (`area`, `line`, `point`). Text is worded here, in the current
+ * language; the view only lays it out.
  * @param {object[]} marks The engine's `list()`.
  * @param {ReturnType<typeof drawMarkActions>} [actions] The application's row actions.
  * @param {Map<string, {busy: boolean, text: string}>} [notes] What an action said on a shape.
@@ -265,6 +428,7 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
       const offered = drawMarkActionsFor(mark, actions).actions;
       return {
         id: mark.id,
+        kind: DRAWN_KIND[mark.type] || 'point',
         title,
         name: mark.name || '',
         placeholder: fallback,

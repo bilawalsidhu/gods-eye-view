@@ -60,6 +60,7 @@ import {
   drawMarkActions,
   drawMarkActionsFor,
   drawMarkFallbackName,
+  nextDrawMarkName,
   presentDrawMarks,
 } from './drawMarks.js';
 
@@ -147,6 +148,11 @@ export function initDrawTool({
   // the board, leaving draw mode, teardown. An `annotate()` that resolves after
   // one of those must not write its outcome over the newer state.
   let generation = 0;
+  // The shape finished last, `{id, seq, openCard}`: Context opens its card
+  // unless a `drawOnce` asked for none.
+  let finished = null;
+  // A `drawOnce` waiting for its shape: `{resolve, openCard, prior}`.
+  let once = null;
   // Every DOM listener this tool adds (the session's keydown), so teardown is
   // one loop rather than a list that can fall out of step with the bindings.
   const domListeners = [];
@@ -188,7 +194,17 @@ export function initDrawTool({
       hint,
       totalCount: marks.length,
       marks: presentDrawMarks(marks, rowActions, notes),
+      finished,
     });
+  };
+  /** End a waiting `drawOnce` with the shape's id, or null; its shape and colour come back. */
+  const settleOnce = (id) => {
+    const pending = once;
+    if (!pending) return;
+    once = null;
+    shape = pending.prior.shape;
+    color = pending.prior.color;
+    pending.resolve(id);
   };
   // The hint is kept as the call that words it, so a language switch can
   // word it again.
@@ -404,9 +420,10 @@ export function initDrawTool({
       if (reason !== 'too-few') setHint(() => drawHint(session));
       return null;
     }
-    // Named afterwards, in the shape's row.
-    const spec = finishSpec(session, { label: '', color });
+    const spec = finishSpec(session, { color });
     if (!spec) return null;
+    // "Area 3": renamed in its card or row.
+    spec.label = nextDrawMarkName(spec.type, annotations.list?.() || []);
     // Start a fresh session BEFORE awaiting, so a second Enter or the second
     // half of a double-click cannot submit the same shape twice.
     session = createDrawSession(shape);
@@ -419,8 +436,24 @@ export function initDrawTool({
         flyTo: false,
       });
       if (destroyed || attempt !== generation) return result;
-      if (result?.drawn === 0)
+      const id =
+        result?.drawn === 0
+          ? null
+          : (result?.results?.find((entry) => entry?.ok && entry.id)?.id ??
+            null);
+      if (!id) {
+        // Draw stays on to try again, and a `drawOnce` keeps waiting.
         setHint(() => t('That shape could not be placed.'));
+        return result;
+      }
+      finished = {
+        id,
+        seq: (finished?.seq ?? 0) + 1,
+        openCard: once ? once.openCard : true,
+      };
+      settleOnce(id);
+      // One shape per press of Draw.
+      setActive(false);
       return result;
     } catch (error) {
       if (destroyed || attempt !== generation) return null;
@@ -448,8 +481,34 @@ export function initDrawTool({
     if (session) session = createDrawSession(shape);
     annotations.clear();
     syncPreview();
+    // A shape asked for once is not coming: the board it was for is gone.
+    if (once) setActive(false);
     if (!destroyed && !active) setHint(() => t('Board cleared.'));
   };
+
+  /**
+   * Draw one shape for another feature (an area for Recent Imagery): Draw
+   * turns on with `shape` and `color`, and resolves to the new mark's id once
+   * one shape is finished, or null when Draw goes off first (Esc, its
+   * toggle, another tool taking the pointer, Clear, teardown). A shape the
+   * board refuses keeps it waiting. The shape and colour chosen before come
+   * back after; the card opens only with `openCard`. A newer call ends an
+   * older one with null.
+   * @param {{shape?: string, color?: string, openCard?: boolean}} [options]
+   * @returns {Promise<string|null>}
+   */
+  function drawOnce({ shape: next, color: nextColor, openCard = false } = {}) {
+    if (destroyed) return Promise.resolve(null);
+    settleOnce(null);
+    const prior = { shape, color };
+    return new Promise((resolve) => {
+      once = { resolve, openCard: Boolean(openCard), prior };
+      if (DRAW_COLORS.includes(nextColor)) color = nextColor;
+      if (next) chooseShape(next);
+      if (!active && !setActive(true)) settleOnce(null);
+      present();
+    });
+  }
 
   // ---- keys: only while drawing, never while typing in another field ----
   const typingElsewhere = (event) => {
@@ -477,9 +536,9 @@ export function initDrawTool({
   };
   const onKey = (event) => {
     if (!active || destroyed || typingElsewhere(event)) return;
-    // Keys on the shape list's own controls are the list's (Esc closes a
+    // Keys on a shape's own controls in Context are theirs (Esc closes a
     // colour picker there), not the drawing's.
-    if (event.target?.closest?.('#draw-mark-list')) return;
+    if (event.target?.closest?.('.drawn-shape-controls')) return;
     // Enter goes to finish() once a shape has been started; finish() owns the
     // decision and says WHY it refused. Swallowing the key on a degenerate
     // shape left the person pressing Enter at a silent panel. A focused button
@@ -528,6 +587,8 @@ export function initDrawTool({
       bindSceneHandler();
       syncPreview();
     } else {
+      // Off before a shape (Esc, the toggle, another tool): no shape.
+      settleOnce(null);
       generation += 1;
       endDrag();
       session = null;
@@ -675,6 +736,7 @@ export function initDrawTool({
     flyToDrawMark: flyToMark,
     removeDrawMark: (id) => annotations.remove?.(id),
     runDrawMarkAction: runMarkAction,
+    drawOnce,
   });
   // The rows follow the board: a shape drawn, renamed, hidden or removed
   // here, by voice or by a clear.
@@ -696,6 +758,7 @@ export function initDrawTool({
     },
     setActive,
     setShape: chooseShape,
+    drawOnce,
     /** The hand-drawn marks the list shows, as its rows. */
     marks: () =>
       presentDrawMarks(annotations.list?.() || [], rowActions, notes),

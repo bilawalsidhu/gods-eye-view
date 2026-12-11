@@ -19,7 +19,9 @@ import {
   lastLoadedCounts,
   showImageryInInspect,
 } from '../ui/contextLists.js';
-import { showPassImagery } from '../ui/imageryHere.js';
+import { IMAGERY_WORKFLOW, showPassImagery } from '../ui/imageryHere.js';
+import { installRecentImageryWorkflow } from './recentImageryWorkflow.js';
+import { useRunsStore } from '../ui/stores/runs.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
@@ -260,7 +262,14 @@ export function createApplicationTools({
           workflowCatalog({ viewBounds: () => viewBoundsOf(viewer) }),
         run: (name, args) => voiceCommands.runner(name, args, { signal }),
         currentView: () => viewOf(viewBoundsOf(viewer)),
-        showImagery: async (place, pick) => {
+        showImagery: async (place, pick, scope) => {
+          // A run on the pass's own place where Recent Imagery is a workflow.
+          const started = useRunsStore(applicationPinia()).startWith(
+            IMAGERY_WORKFLOW,
+            scope,
+            { pick },
+          );
+          if (started?.run) return { run: started.run };
           const shown = await showPassImagery(place, pick, dataManager);
           if (shown) void showImageryInInspect();
           return shown;
@@ -387,11 +396,24 @@ export function createApplicationTools({
           viewer,
           layer: recentImagery,
           tool: imageryBoxTool,
+          // With workflows a run sets the area (recentImageryWorkflow.js).
+          placeControls: !workflows,
           onPresence: (state) => {
             imageryInInspect.value = Boolean(state);
           },
         })),
     );
+    // TOOLS ▸ Imagery: a run in Context ▸ Runs drives the layer, whose switch
+    // row goes (src/app/recentImageryWorkflow.js).
+    if (workflows) {
+      const removeImageryWorkflow = installRecentImageryWorkflow({
+        workflows,
+        dataManager,
+        layer: recentImagery,
+        presentation: data.presentation,
+      });
+      defer(removeImageryWorkflow);
+    }
     // The live gate's handle (scripts/qa-recent-imagery.mjs).
     const recentImageryHandle = { layer: recentImagery, tool: imageryBoxTool };
     window.__gevRecentImagery = recentImageryHandle;

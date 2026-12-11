@@ -1,0 +1,261 @@
+/**
+ * Recent Imagery as a live workflow (src/workflows/registry.js `live`): TOOLS
+ * ▸ Imagery opens its Setup, and a run sets the layer's area and settings,
+ * turns it on and shows the layer's readout as the run's results in Context
+ * ▸ Runs. The layer stays in the layer manager for share links, voice and
+ * hosts; only its switch row goes while this is installed.
+ *
+ * One guard keeps "imagery on the map" and "one live run" in step: the layer
+ * turned on with no live run (a share link, a reload, voice, the omnibar,
+ * the chat's suggested view, a host's toggle) adopts a run on the layer's
+ * own area; the layer turned off elsewhere releases the live run, which
+ * stays listed. In Runs, only Remove takes the imagery off.
+ */
+import { msg, t } from '../i18n/index.js';
+import { displayMetres } from '../layers/recentImagery/display.js';
+import { dequantizeBox } from '../layers/recentImagery/model.js';
+import { areaForPlace } from '../layers/recentImagery/placeArea.js';
+import {
+  IMAGERY_LAYER,
+  IMAGERY_WORKFLOW,
+  passPickParams,
+} from '../ui/imageryHere.js';
+import { localizeNotice } from '../ui/recentImagery/notices.js';
+import RecentImageryRunPanel from '../ui/views/panels/RecentImageryRunPanel.vue';
+
+export const RECENT_IMAGERY_WORKFLOW = IMAGERY_WORKFLOW;
+
+/** The run's place names for an area the layer already had. */
+const ADOPTED_NAMES = {
+  'share-restore': msg('Shared area'),
+  'local-restore': msg('Saved area'),
+};
+
+/** What a run keeps of the readout, to reopen it as it was left. */
+const VIEW_PARAMS = ['a', 'b', 'mode', 'split', 'satellite'];
+
+/**
+ * @param {object} options
+ * @param {{registry: object, runs: object}} options.workflows
+ *   installWorkflows' registry and runs.
+ * @param {object} options.dataManager The layer manager.
+ * @param {object} options.layer The Recent Imagery layer module.
+ * @param {?{setRowHidden?: Function}} [options.presentation] The layer
+ *   panel's presentation, whose switch row this hides.
+ * @returns {() => void} Uninstall: the definition, the guard and the row.
+ */
+export function installRecentImageryWorkflow({
+  workflows,
+  dataManager,
+  layer,
+  presentation = null,
+}) {
+  const { registry, runs } = workflows;
+  // Runs the guard started on an area the layer already had, until they start.
+  const adopting = new Set();
+  // Turning the layer off for `stop` or a refusal is not "off elsewhere".
+  let ownOff = 0;
+  const turnOff = async () => {
+    if (!dataManager.isEnabled?.(IMAGERY_LAYER)) return;
+    ownOff += 1;
+    try {
+      await dataManager.setEnabled(IMAGERY_LAYER, false, { origin: 'user' });
+    } catch (error) {
+      console.warn(
+        '[RecentImageryWorkflow] turning the layer off failed:',
+        error,
+      );
+    } finally {
+      ownOff -= 1;
+    }
+  };
+  const turnOn = async () => {
+    if (dataManager.isEnabled?.(IMAGERY_LAYER)) return;
+    try {
+      await dataManager.setEnabled(IMAGERY_LAYER, true, { origin: 'user' });
+    } catch (error) {
+      console.warn(
+        '[RecentImageryWorkflow] turning the layer on failed:',
+        error,
+      );
+    }
+  };
+  /** The layer's Detail and Max cloud as the run's settings. */
+  const layerSettings = () => {
+    const { detail, maxCloud } = layer.getParams?.() ?? {};
+    return {
+      detail: ['auto', '10m', '30m', '250m'].includes(detail) ? detail : 'auto',
+      maxCloud: maxCloud ?? 'any',
+    };
+  };
+  /**
+   * Settings through the manager, so the saved state and the share link
+   * follow them; straight to the layer where the manager cannot.
+   */
+  const applyParams = (params) =>
+    dataManager.setLayerParams?.(IMAGERY_LAYER, params, { origin: 'user' }) ||
+    layer.setParams(params);
+  const refusal = () =>
+    layer.getSnapshot?.()?.boxError || msg('That outline cannot anchor a box');
+
+  /** The layer call for an area (placeArea.js `how`); false when refused. */
+  const applyArea = (area) => {
+    if (area.how === 'site') return layer.boxFromOutline(area.outline);
+    if (area.how === 'pin') return layer.boxFromPinAt(area.lon, area.lat);
+    return layer.setBox(area.box);
+  };
+
+  async function start({ place, params, run }) {
+    const label = place?.label || t('This view');
+    const summary = {
+      summary: t('Recent imagery over {place}', { place: label }),
+    };
+    // An area the layer turned on with: keep it, its pins and its settings.
+    if (adopting.delete(run.runId) && dataManager.isEnabled?.(IMAGERY_LAYER)) {
+      if (layer.getSnapshot?.()?.box) return summary;
+      const refused = refusal();
+      void turnOff();
+      return { refused: localizeNotice(refused) };
+    }
+    const area = areaForPlace(place);
+    if (area.refused || !applyArea(area)) {
+      const refused = area.refused ?? refusal();
+      // An earlier run's imagery does not stay on without its run.
+      void turnOff();
+      return { refused: localizeNotice(refused) };
+    }
+    const settings = {};
+    if (typeof params.detail === 'string') settings.detail = params.detail;
+    if (typeof params.maxCloud === 'string')
+      settings.maxCloud = params.maxCloud;
+    // A first open lets START HERE pick; a reopened run is as it was left.
+    const view = run.viewState ?? {
+      a: null,
+      b: null,
+      mode: 0,
+      satellite: 'any',
+    };
+    const { alpha, clouds, ...viewParams } = view;
+    applyParams({ ...settings, ...viewParams });
+    if (Number.isFinite(alpha)) layer.setAlpha?.(alpha);
+    // Show clouds is the run's own: a first open starts with them hidden.
+    layer.setShowClouds?.(clouds === true);
+    if (params.pick && !run.viewState) {
+      const now = layer.getParams();
+      const pick = passPickParams(params.pick, dequantizeBox(now), now.detail);
+      if (pick) applyParams(pick);
+    }
+    await turnOn();
+    // Framing is a courtesy: imagery shows even where the camera cannot fly.
+    try {
+      await layer.flyToBox?.();
+    } catch (error) {
+      console.warn('[RecentImageryWorkflow] framing the area failed:', error);
+    }
+    return summary;
+  }
+
+  const def = {
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    title: msg('Recent imagery'),
+    icon: 'satellite_alt',
+    group: 'monitor',
+    section: 'imagery',
+    frame: 'place',
+    appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
+    controls: [
+      {
+        param: 'detail',
+        kind: 'segmented',
+        label: msg('Detail'),
+        options: [
+          { value: 'auto', label: msg('Auto') },
+          { value: '10m', label: displayMetres(10) },
+          { value: '30m', label: displayMetres(30) },
+          { value: '250m', label: displayMetres(250) },
+        ],
+        default: 'auto',
+      },
+      {
+        param: 'maxCloud',
+        kind: 'slider',
+        label: msg('Max cloud'),
+        options: [
+          { value: 'any', label: msg('Any') },
+          { value: '50', label: '50%' },
+          { value: '20', label: '20%' },
+          { value: '10', label: '10%' },
+        ],
+        default: 'any',
+      },
+    ],
+    live: {
+      start,
+      stop: () => turnOff(),
+      panel: RecentImageryRunPanel,
+    },
+  };
+  const unregister = registry.register(def);
+  presentation?.setRowHidden?.(IMAGERY_LAYER, true);
+
+  // The guard: the layer's switch and the live run move together.
+  const offManager = dataManager.subscribe?.((change) => {
+    if (change?.type !== 'visibility' || change.layerId !== IMAGERY_LAYER)
+      return;
+    if (change.enabled === false) {
+      if (!ownOff) runs.release(RECENT_IMAGERY_WORKFLOW);
+      return;
+    }
+    if (change.enabled !== true || runs.liveRun(RECENT_IMAGERY_WORKFLOW))
+      return;
+    if (!layer.getSnapshot?.()?.box) layer.useCurrentView?.();
+    // A refused view still names the place the run was for; with no ground
+    // in view there is none, and the imagery goes off without a run.
+    const box = layer.getSnapshot?.()?.box ?? layer.viewBox?.();
+    if (!box) {
+      void turnOff();
+      return;
+    }
+    try {
+      const record = runs.start({
+        workflowId: RECENT_IMAGERY_WORKFLOW,
+        params: layerSettings(),
+        scope: {
+          kind: 'scene',
+          bounds: {
+            west: box.west,
+            south: box.south,
+            east: box.east,
+            north: box.north,
+          },
+          name: t(ADOPTED_NAMES[change.origin] ?? 'This view'),
+        },
+        origin: 'ui',
+      });
+      adopting.add(record.runId);
+    } catch (error) {
+      console.warn('[RecentImageryWorkflow] no run for the imagery:', error);
+      void turnOff();
+    }
+  });
+
+  // While a run holds the map, it keeps the readout as the person leaves it.
+  const offLayer = layer.subscribe?.((snapshot) => {
+    const record = runs.liveRun(RECENT_IMAGERY_WORKFLOW);
+    if (!record || record.status !== 'succeeded') return;
+    const params = layer.getParams();
+    const state = Object.fromEntries(
+      VIEW_PARAMS.map((key) => [key, params[key]]),
+    );
+    state.alpha = snapshot?.alpha ?? layer.getSnapshot?.()?.alpha ?? 1;
+    state.clouds = Boolean((snapshot ?? layer.getSnapshot?.())?.showClouds);
+    runs.saveViewState(record.runId, state);
+  });
+
+  return () => {
+    offLayer?.();
+    offManager?.();
+    unregister();
+    presentation?.setRowHidden?.(IMAGERY_LAYER, false);
+  };
+}

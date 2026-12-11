@@ -4,6 +4,7 @@ import {
   TILE_RENDER_REASON,
   createImageryBoxPreview,
   createRecentImageryRenderer,
+  hatchTile,
   minDrapeLevel,
 } from './rendering.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
@@ -741,4 +742,152 @@ test('export of an S2 day asks the worker at native size up to 4096 px', async (
   assert.equal(await renderer.exportImage(S30, BOX), null);
   assert.equal(await renderer.exportImage(VIIRS, BOX), null);
   assert.equal(calls.length, 2);
+});
+
+/** A 2D canvas stand-in: the image data the hatch is put into. */
+function fakeCanvas(size = 256) {
+  let put = null;
+  return {
+    width: size,
+    height: size,
+    getContext: () => ({
+      createImageData: (width, height) => ({
+        width,
+        height,
+        data: new Uint8ClampedArray(width * height * 4),
+      }),
+      putImageData: (image) => {
+        put = image;
+      },
+    }),
+    alphaAt: (x, y) => put?.data[(y * size + x) * 4 + 3] ?? 0,
+    painted: () =>
+      put ? put.data.some((v, i) => i % 4 === 3 && v > 0) : false,
+  };
+}
+
+const WEST_HALF = { west: -180, south: -90, east: 0, north: 90 };
+const LEFT_CLOUD = { cols: 2, rows: 1, cloud: Uint8Array.from([1, 0]) };
+
+test('a hatch tile fills only the cloud cells, in diagonal stripes', () => {
+  // Geographic level 0, tile 0 is exactly the box: its left half is cloud.
+  const canvas = fakeCanvas();
+  hatchTile(LEFT_CLOUD, WEST_HALF, { x: 0, y: 0, level: 0 }, canvas);
+  let left = 0;
+  let right = 0;
+  for (let y = 0; y < 256; y++)
+    for (let x = 0; x < 256; x++) {
+      if (!canvas.alphaAt(x, y)) continue;
+      if (x < 128) left += 1;
+      else right += 1;
+    }
+  assert.equal(right, 0, 'the clear cell stays empty');
+  assert.ok(left > 0 && left < 128 * 256, 'stripes, not a solid fill');
+});
+
+test('hatch stripes run on across neighbouring tiles without a break', () => {
+  // Level 1 tiles 0 and 1 split the western hemisphere; all of it is cloud.
+  const allCloud = { cols: 1, rows: 1, cloud: Uint8Array.from([1]) };
+  const left = fakeCanvas();
+  const right = fakeCanvas();
+  hatchTile(allCloud, WEST_HALF, { x: 0, y: 0, level: 1 }, left);
+  hatchTile(allCloud, WEST_HALF, { x: 1, y: 0, level: 1 }, right);
+  // Side by side the two tiles are one 512 px strip: a stripe that leaves
+  // the left tile's last column enters the right tile's first one.
+  for (let y = 0; y < 256; y++) {
+    const joined = (x) =>
+      x < 256 ? left.alphaAt(x, y) > 0 : right.alphaAt(x - 256, y) > 0;
+    for (let x = 250; x < 262; x++)
+      assert.equal(
+        joined(x),
+        joined(x + 7),
+        `stripe breaks at row ${y}, column ${x}`,
+      );
+  }
+});
+
+test('a hatch tile outside the box draws nothing', () => {
+  const canvas = fakeCanvas();
+  // Tile 1 at level 0 is the eastern hemisphere.
+  hatchTile(LEFT_CLOUD, WEST_HALF, { x: 1, y: 0, level: 0 }, canvas);
+  assert.equal(canvas.painted(), false);
+});
+
+test('clouds hatch above the slot’s picture with its split and go with it', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {
+    splitDirection: 'left',
+    clouds: LEFT_CLOUD,
+  });
+  assert.equal(globe.layers.length, 2);
+  const [picture, hatch] = globe.layers;
+  assert.equal(picture.spec.kind, 'xyz');
+  assert.equal(hatch.spec.kind, 'canvas');
+  assert.equal(hatch.spec.tiling, 'geographic');
+  assert.deepEqual(hatch.spec.rectangle, BOX);
+  assert.equal(hatch.split, 'left');
+  // Opacity dims the picture, never the hatching.
+  renderer.setAlpha('a', 0.3);
+  assert.equal(picture.alpha, 0.3);
+  assert.equal(hatch.alpha, 1);
+  renderer.showSlot('a', S30, BOX, {
+    splitDirection: 'right',
+    clouds: LEFT_CLOUD,
+  });
+  assert.deepEqual(
+    globe.layers,
+    [picture, hatch],
+    'the same mask keeps its layer',
+  );
+  assert.equal(hatch.split, 'right');
+  renderer.showSlot('a', S30, BOX, { splitDirection: 'right', clouds: null });
+  assert.equal(hatch.removed, true);
+  assert.deepEqual(globe.layers, [picture]);
+  renderer.showSlot('a', S30, BOX, { clouds: LEFT_CLOUD });
+  renderer.hideSlot('a');
+  assert.deepEqual(globe.layers, []);
+});
+
+test('an S2 day’s hatching hides with its picture when zoomed out', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S2A, BOX, { clouds: LEFT_CLOUD });
+  const [picture, hatch] = globe.layers;
+  assert.equal(picture.spec.minLevel, 10);
+  // Geographic hatch tiles are twice a Web Mercator tile's size at a level,
+  // so one level up hides them at the same globe level as the picture.
+  assert.equal(hatch.spec.minLevel, 9);
+  assert.equal(hatch.spec.hiddenBelowMinLevel, true);
+  renderer.showSlot('b', S30, BOX, { clouds: LEFT_CLOUD });
+  const s30Hatch = globe.layers.at(-1);
+  assert.equal(s30Hatch.spec.kind, 'canvas');
+  assert.equal(s30Hatch.spec.hiddenBelowMinLevel, undefined);
+});
+
+test('a mask with no cloud cell adds no hatch layer', () => {
+  const { renderer, globe } = fixture();
+  const clear = { cols: 2, rows: 1, cloud: Uint8Array.from([0, 0]) };
+  renderer.showSlot('a', S30, BOX, { clouds: clear });
+  assert.equal(globe.layers.length, 1);
+});
+
+test('a dateline box hatches each side of ±180 above both picture halves', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, FIJI_BOX, { clouds: LEFT_CLOUD });
+  const kinds = globe.layers.map((layer) => layer.spec.kind);
+  assert.deepEqual(kinds, ['xyz', 'xyz', 'canvas', 'canvas']);
+  assert.deepEqual(
+    globe.layers.slice(2).map((layer) => layer.spec.rectangle),
+    nonCrossingBoxes(FIJI_BOX),
+  );
+});
+
+test('a rebuilt globe port gets the hatching back', () => {
+  const { renderer } = fixture();
+  renderer.showSlot('a', S30, BOX, { clouds: LEFT_CLOUD });
+  const next = fakeGlobePort();
+  renderer.rebind({ collection: {}, kind: 'globe', globe: next });
+  assert.deepEqual(
+    next.layers.map((layer) => layer.spec.kind),
+    ['xyz', 'canvas'],
+  );
 });

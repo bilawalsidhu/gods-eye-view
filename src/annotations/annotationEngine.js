@@ -23,6 +23,7 @@ import {
 } from '../sources/phaseTiming.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 import { ANNOTATION_COLORS } from './annotationPalette.js';
+import { drawMarkAt } from './drawMarks.js';
 
 /**
  * Annotation engine — the voice agent's "whiteboard" over the 3D world.
@@ -1675,9 +1676,9 @@ export function createAnnotationEngine({
     return n;
   }
 
-  function snapshotForUndo() {
+  function snapshotForUndo(marks) {
     const out = [];
-    for (const anno of boardMarks()) {
+    for (const anno of marks) {
       const clone = { ...anno };
       clone.selected = false;
       clone.expiring = false;
@@ -1692,6 +1693,12 @@ export function createAnnotationEngine({
     return out;
   }
 
+  /**
+   * Remove the person's marks, keeping a snapshot that `undoClear()` restores.
+   * @param {{recordUndo?: boolean, keep?: (anno: object) => boolean}} [opts]
+   *   `keep` names marks the clear leaves on the board (the search-bar pill
+   *   clears what it counts, not the shapes drawn by hand).
+   */
   function clear(opts = {}) {
     // Bump first so any in-flight annotate() sees itself as superseded, and abort
     // its pending fetches so a slow resolve can never redraw onto the cleared board.
@@ -1699,8 +1706,12 @@ export function createAnnotationEngine({
     abortPending();
     dropQueuedOutlineUpgrades();
     const recordUndo = opts?.recordUndo !== false && !destroyed;
+    const keep =
+      !destroyed && typeof opts?.keep === 'function' ? opts.keep : null;
     // Owned marks stay: their owner removes them. Destroy takes them all.
-    const doomed = destroyed ? Array.from(annotations.values()) : boardMarks();
+    const doomed = destroyed
+      ? Array.from(annotations.values())
+      : boardMarks().filter((anno) => !keep?.(anno));
     if (!doomed.length) {
       if (!recordUndo && undoSnapshot) {
         undoSnapshot = null;
@@ -1708,10 +1719,15 @@ export function createAnnotationEngine({
       }
       return;
     }
-    undoSnapshot = recordUndo ? snapshotForUndo() : null;
-    const prevSelected = selectedId;
-    selectedId = null;
-    for (const anno of annotations.values()) anno.selected = false;
+    undoSnapshot = recordUndo ? snapshotForUndo(doomed) : null;
+    // A clear that keeps marks keeps the selection on one of them.
+    const prevSelected =
+      !keep || doomed.some((anno) => anno.id === selectedId)
+        ? selectedId
+        : null;
+    if (prevSelected != null) selectedId = null;
+    for (const anno of keep ? doomed : annotations.values())
+      anno.selected = false;
     let failure;
     for (const anno of doomed) {
       try {
@@ -2171,6 +2187,12 @@ export function createAnnotationEngine({
      */
     generation: () => generation,
     list: boardMarks,
+    /**
+     * The id of the person's drawn shape at `{lon, lat}`, or null; a pin,
+     * line or area edge within `reachM` metres counts (drawMarkAt). Drawn
+     * shapes take no picks, so a click finds them through this.
+     */
+    drawnMarkAt: (at, reachM) => drawMarkAt(boardMarks(), at, reachM),
 
     /**
      * Subscribe to deferred-outline outcomes. Listener receives
