@@ -553,6 +553,53 @@ for (const scale of [1, 0.5]) {
   });
 }
 
+for (const scale of [1, 0.5]) {
+  test(`two layouts of one image are each checked against it at scale ${scale}`, async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    t.mock.method(globalThis, 'fetch', async () => new Response('blob'));
+    useDecoder(t, specDecoder(128, 128));
+    // Halved, both grids ask for 64×64; only the 2×2 grid of 64 px fits.
+    const fits = { columns: 2, rows: 2, cellPx: 64 };
+    const stale = { columns: 1, rows: 1, cellPx: 127 };
+    const hostOf = (id, layout) => {
+      const part = createCesiumDraw({
+        scene: fakeDrawScene(),
+        report: (e) => assert.fail(e),
+        viewSheetScale: scale,
+      });
+      part.port.views('custom', {
+        image: '/sprites/two-layouts.webp',
+        rings: [1],
+        ringStepDeg: 30,
+        ...layout,
+      });
+      part.port.icons({ id }).set([
+        {
+          ...viewIcon('a'),
+          image: { views: 'custom', first: 0, fallback: 'glyph.png' },
+        },
+      ]);
+      return part.sets.get(id).host;
+    };
+    for (const order of [
+      [fits, stale],
+      [stale, fits],
+    ]) {
+      const { context } = fakeSheetGpuContext(t);
+      const hosts = order.map((layout, i) => hostOf(`gpu:layout-${i}`, layout));
+      for (const host of hosts) {
+        host._syncViews(context);
+        await settle();
+      }
+      assert.deepEqual(
+        hosts.map((host) => host.viewsState()),
+        order.map((layout) => (layout === fits ? 'ready' : 'failed')),
+      );
+      for (const host of hosts) host.destroy();
+    }
+  });
+}
+
 test('a halved view sheet uses level 0 and a whole sheet keeps its mipmap', async (t) => {
   const { columns, rows, cellPx } = AIRCRAFT_VIEWS.sheet;
   const width = columns * cellPx;

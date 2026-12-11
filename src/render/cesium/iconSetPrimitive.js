@@ -695,7 +695,7 @@ const VIEW_SHEET_IDLE_MS = 60000;
 /** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
 const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
 
-/** Each context's ref-counted view sheet textures, by size, URL and grey or colour. */
+/** Each context's ref-counted view sheet textures, by layout size, scale, URL and grey or colour. */
 const sheetTextures = new WeakMap();
 
 // Atlas textures shared by sets drawing the same version in a context.
@@ -753,7 +753,7 @@ function acquireViewSheet(context, sheet, user) {
   const scale = sheet.scale > 0 && sheet.scale < 1 ? sheet.scale : 1;
   const width = Math.round(fullWidth * scale);
   const height = Math.round(fullHeight * scale);
-  const key = `${width}×${height} ${colour ? 'colour ' : ''}${url}`;
+  const key = `${fullWidth}×${fullHeight}×${scale} ${colour ? 'colour ' : ''}${url}`;
   const cached = byUrl.get(key);
   if (cached && !cached.released) {
     cached.users.add(user);
