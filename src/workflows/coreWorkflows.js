@@ -610,6 +610,13 @@ function passEvidence(row, section, observer) {
     open: Number.isFinite(row.norad)
       ? { layerId: 'satellites', id: String(row.norad) }
       : null,
+    // What Group by groups it by: its sensor's constellation, operator and
+    // type; none without sensor data (it goes under Others).
+    groups: {
+      constellation: row.constellation ?? null,
+      operator: row.operator ?? null,
+      type: row.sensor_type ?? null,
+    },
     track,
     at: observer,
     // The card's facts (RunPassList.vue), with how many passes the

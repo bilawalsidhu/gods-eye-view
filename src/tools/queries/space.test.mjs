@@ -579,6 +579,9 @@ test('satellite passes lists each imaging satellite once each side: its next pas
     assert.ok(each.sun_elevation_deg >= 5, 'optical passes in daylight only');
     assert.match(each.sensor, /Sentinel-2|Landsat/);
     assert.match(each.constellation, /^(Sentinel-2|Landsat)$/);
+    // Group by's other keys, from the same sensor entry.
+    assert.match(each.operator, /ESA|NASA/);
+    assert.match(each.sensor_type, /multispectral/);
     assert.ok(Number.isFinite(each.off_nadir_deg));
     assert.ok(Date.parse(each.rise) <= Date.parse(each.closest));
     assert.ok(Date.parse(each.closest) <= Date.parse(each.set) + 1000);

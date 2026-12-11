@@ -894,6 +894,75 @@ test('satellite passes lays its run out as a pass list: one row per satellite, w
   );
 });
 
+test('an imaging pass carries its constellation, operator and sensor type for Group by; one without sensor data carries none', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const base = {
+    norad: 42063,
+    rise: '2024-01-01T10:00:00.000Z',
+    closest: '2024-01-01T10:04:00.000Z',
+    peak: '2024-01-01T10:04:10.000Z',
+    set: '2024-01-01T10:09:00.000Z',
+    duration_s: 540,
+    max_elevation_deg: 71.6,
+    rise_direction: 'NNE',
+    set_direction: 'S',
+    closest_km: 84.6,
+    sun_elevation_deg: 31.4,
+    track: [],
+    passes: 1,
+  };
+  const { evidence } = def.collect(
+    {
+      data: {
+        show: 'all',
+        location: { lat: 50.45, lon: 30.52 },
+        radius_km: 0,
+        upcoming: {
+          total: 2,
+          rows: [
+            {
+              ...base,
+              satellite: 'SENTINEL-2B',
+              coverage: 'swath',
+              sensor: 'Sentinel-2A/B/C',
+              constellation: 'Sentinel-2',
+              operator: 'ESA / EU Copernicus',
+              sensor_type: 'multispectral',
+              field: { kind: 'swath', inner_km: 0, outer_km: 145, side: null },
+            },
+            {
+              ...base,
+              satellite: 'NONAME-1',
+              norad: 99001,
+              coverage: 'overhead',
+              sensor: null,
+              constellation: null,
+              field: null,
+            },
+          ],
+        },
+        recent: { total: 0, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  );
+  assert.deepEqual(
+    evidence.find((item) => item.label === 'SENTINEL-2B').groups,
+    {
+      constellation: 'Sentinel-2',
+      operator: 'ESA / EU Copernicus',
+      type: 'multispectral',
+    },
+  );
+  assert.deepEqual(evidence.find((item) => item.label === 'NONAME-1').groups, {
+    constellation: null,
+    operator: null,
+    type: null,
+  });
+});
+
 test('a drawn area’s card says how far the track passes its near edge, as its row does', () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_passes',

@@ -7,12 +7,13 @@
 // with a tick per pass, its scale, and the rows, whose click puts that pass
 // in the card and shows its path. Next pass of a satellite has a row per pass by
 // day; Imaging passes a row per satellite, its name first, coming up and
-// recent, 20 at a time. Text sizes and edges are Context's: labels as a
+// recent, 20 at a time, which Group by can gather by constellation, operator
+// or sensor type, each group a line that folds open. Text sizes and edges are Context's: labels as a
 // card's section head, boxes as Context blocks, the countdown as a card's
 // figures, the facts as a card's rows, the buttons as a card's Fly to and
 // Pin, and the rows as a layer list's, on one grid so each column lines up
 // on every row.
-import { computed, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { listedUntil, runText } from '../../../workflows/runText.js';
 import { useRunsStore } from '../../stores/runs.js';
@@ -20,6 +21,7 @@ import { countdownText } from '../../contextTime.js';
 import {
   barTicks,
   cardPassIndex,
+  groupPasses,
   imagesIt,
   passClock,
   passDays,
@@ -140,7 +142,8 @@ const scale = computed(() => {
 const days = computed(() => passDays(entries.value));
 const several = computed(() => new Set(entries.value.map(({ item }) => runText(item.label))).size > 1);
 
-// A row per satellite: coming up and recent, each 20 at a time by day.
+// A row per satellite: coming up and recent, each 20 at a time by day, or,
+// grouped, each group 20 at a time by day under its line.
 const shown = reactive({ upcoming: PAGE, recent: PAGE });
 const sectionLabel = (key, n) => {
   const values = { count: formatNumber(n) };
@@ -148,6 +151,40 @@ const sectionLabel = (key, n) => {
     ? tn(n, 'Coming up · {count} satellite', 'Coming up · {count} satellites', values)
     : tn(n, 'Recent · {count} satellite', 'Recent · {count} satellites', values);
 };
+const moreText = (count, total) => {
+  const next = Math.min(PAGE, total - count);
+  return next > 0
+    ? tn(next, 'Show {count} more · {shown} of {total}', 'Show {count} more · {shown} of {total}', {
+        count: formatNumber(next),
+        shown: formatNumber(count),
+        total: formatNumber(total),
+      })
+    : null;
+};
+
+// Group by: one choice for both sections (null: no groups). A group's line
+// opens and folds it; on choosing, each section's soonest group is open.
+const groupBy = ref(null);
+const groupOptions = computed(() => [
+  { value: null, label: t('None') },
+  { value: 'constellation', label: t('Constellation') },
+  { value: 'operator', label: t('Operator') },
+  { value: 'type', label: t('Sensor type') },
+]);
+const groupLabel = computed(() => groupOptions.value.find((option) => option.value === groupBy.value).label);
+const opened = reactive({ upcoming: new Set(), recent: new Set() });
+const shownIn = reactive({});
+const groupKey = (section, name) => `${section}\u0000${name ?? ''}`;
+const groupsOf = (key, list) => groupPasses(list, groupBy.value, now.value);
+// "12 · next in 2:16": the count, then when the group's lead pass comes (or
+// came, in Recent), that time picked out.
+function groupMeta(section, group) {
+  const { item } = group.lead;
+  const when = section === 'recent' || !isUp(item) ? countdownText(now.value, ...span(item), { lead: false }) : t('up now');
+  const values = { count: formatNumber(group.entries.length), when: '\u0000' };
+  const [before, after = ''] = (section === 'recent' ? t('{count} · last {when}', values) : t('{count} · next {when}', values)).split('\u0000');
+  return { before, when, after };
+}
 const sections = computed(() =>
   [
     ['upcoming', coming.value],
@@ -155,26 +192,77 @@ const sections = computed(() =>
   ]
     .filter(([, list]) => list.length)
     .map(([key, list]) => {
+      // Ungrouped, the section is one block with no line of its own.
       const count = Math.min(list.length, shown[key]);
-      const next = Math.min(PAGE, list.length - count);
-      return {
-        key,
-        label: sectionLabel(key, list.length),
-        days: passDays(list.slice(0, count), { when: satelliteTime }),
-        more:
-          next > 0
-            ? tn(next, 'Show {count} more · {shown} of {total}', 'Show {count} more · {shown} of {total}', {
-                count: formatNumber(next),
-                shown: formatNumber(count),
-                total: formatNumber(list.length),
-              })
-            : null,
-      };
+      const blocks = groupBy.value
+        ? groupsOf(key, list).map((group) => {
+            const id = groupKey(key, group.name);
+            const open = opened[key].has(id);
+            const inGroup = Math.min(group.entries.length, shownIn[id] ?? PAGE);
+            return {
+              id,
+              head: true,
+              name: group.name ?? '',
+              label: group.name ?? t('Others'),
+              meta: groupMeta(key, group),
+              open,
+              days: open ? passDays(group.entries.slice(0, inGroup), { when: satelliteTime }) : [],
+              more: open ? moreText(inGroup, group.entries.length) : null,
+            };
+          })
+        : [
+            {
+              id: groupKey(key, null),
+              head: false,
+              open: true,
+              days: passDays(list.slice(0, count), { when: satelliteTime }),
+              more: moreText(count, list.length),
+            },
+          ];
+      return { key, label: sectionLabel(key, list.length), blocks };
     }),
 );
-const showMore = (key) => {
-  shown[key] += PAGE;
-};
+function showMore(section, block) {
+  if (block.head) shownIn[block.id] = (shownIn[block.id] ?? PAGE) + PAGE;
+  else shown[section] += PAGE;
+}
+function toggleGroup(section, id) {
+  if (opened[section].has(id)) opened[section].delete(id);
+  else opened[section].add(id);
+}
+
+// The menu: under the section's Group by, shut by a choice, Escape or a
+// click elsewhere.
+const menuFor = ref(null);
+function choose(value) {
+  menuFor.value = null;
+  if (value === groupBy.value) return;
+  groupBy.value = value;
+  for (const key of Object.keys(shownIn)) delete shownIn[key];
+  if (!value) return;
+  for (const [key, list] of [
+    ['upcoming', coming.value],
+    ['recent', recent.value],
+  ]) {
+    const first = list.length ? groupsOf(key, list)[0] : null;
+    opened[key] = new Set(first ? [groupKey(key, first.name)] : []);
+  }
+}
+function onDocKey(event) {
+  if (event.key === 'Escape') menuFor.value = null;
+}
+function onDocPointer(event) {
+  if (!event.target?.closest?.('[data-run-group-by], [data-run-group-menu]')) menuFor.value = null;
+}
+watch(menuFor, (open) => {
+  const method = open ? 'addEventListener' : 'removeEventListener';
+  document[method]('keydown', onDocKey);
+  document[method]('pointerdown', onDocPointer);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onDocKey);
+  document.removeEventListener('pointerdown', onDocPointer);
+});
 
 // A row's click puts its pass in the card and shows its path; a path that
 // is already on the map stays (showPath on the shown one would hide it),
@@ -248,42 +336,77 @@ function pick(index) {
       </p>
       <div v-if="bySatellite" class="nearby-lists run-passes__days">
         <div v-for="part in sections" :key="part.key" class="run-passes__section" :data-run-section="part.key">
-          <p class="nearby-lists__head run-passes__section-label" data-run-section-label>{{ part.label }}</p>
-          <div v-for="day in part.days" :key="day.key" class="nearby-lists__layer run-passes__day">
-            <p class="nearby-lists__head run-passes__day-label">{{ day.label }}</p>
-            <ul class="run-passes__rows">
-              <li v-for="{ item, index } in day.entries" :key="index" :class="{ 'nearby-lists__row--nearest': index === cardIndex }">
+          <div class="run-passes__section-head">
+            <p class="nearby-lists__head run-passes__section-label" data-run-section-label :title="part.label">{{ part.label }}</p>
+            <div class="run-passes__group-by">
+              <UiButton
+                class="run-passes__group-pill"
+                data-run-group-by
+                aria-haspopup="menu"
+                :aria-expanded="String(menuFor === part.key)"
+                :title="t('Group the satellites by')"
+                @click="menuFor = menuFor === part.key ? null : part.key"
+                >{{ groupBy ? groupLabel : t('Group by') }}<UiIcon name="arrow_drop_down" :size="null"
+              /></UiButton>
+              <div v-if="menuFor === part.key" class="run-passes__group-menu" role="menu" data-run-group-menu :aria-label="t('Group the satellites by')">
                 <UiButton
-                  class="run-passes__row run-passes__row--satellite"
-                  :data-run-pass-row="index"
-                  :aria-current="index === cardIndex ? 'true' : undefined"
-                  @click="pick(index)"
-                >
-                  <EntityMark class="nearby-lists__mark" layer="satellites" icon="satellite_alt" :size="16" />
-                  <span class="nearby-lists__name run-passes__name" dir="auto">{{ runText(item.label) }}</span>
-                  <span
-                    class="nearby-lists__estimate run-passes__left"
-                    :class="{ 'run-passes__left--now': isUp(item), 'run-passes__left--past': isOver(item) }"
-                    >{{ countdownText(now, ...span(item), { lead: false }) }}</span
-                  >
-                  <span class="run-passes__satellite run-passes__line" dir="auto"
-                    >{{ satelliteLine(item)
-                    }}<span
-                      v-if="item.imagery"
-                      class="run-passes__image"
-                      data-run-pass-image
-                      role="img"
-                      :aria-label="t('Recent Imagery has its picture of that day')"
-                      :title="t('Recent Imagery has its picture of that day')"
-                      ><UiIcon name="photo_camera" :size="11" /></span
-                  ></span>
-                </UiButton>
-              </li>
-            </ul>
+                  v-for="option in groupOptions"
+                  :key="option.value ?? 'none'"
+                  class="run-passes__group-option"
+                  role="menuitemradio"
+                  :aria-checked="String(option.value === groupBy)"
+                  @click="choose(option.value)"
+                  >{{ option.label }}<UiIcon v-if="option.value === groupBy" name="check_circle" :size="null"
+                /></UiButton>
+              </div>
+            </div>
           </div>
-          <UiButton v-if="part.more" class="entity-card__action run-passes__more" data-run-more @click="showMore(part.key)">{{
-            part.more
-          }}</UiButton>
+          <template v-for="block in part.blocks" :key="block.id">
+            <UiButton v-if="block.head" class="run-passes__group" :data-run-group="block.name" :aria-expanded="String(block.open)" @click="toggleGroup(part.key, block.id)">
+              <span class="run-passes__group-name" dir="auto">{{ block.label }}</span>
+              <span class="run-passes__group-meta"
+                ><span>{{ block.meta.before }}<span class="run-passes__group-when">{{ block.meta.when }}</span>{{ block.meta.after }}</span
+                ><UiIcon :name="block.open ? 'arrow_drop_down' : 'arrow_right'" :size="null"
+              /></span>
+            </UiButton>
+            <div v-if="block.open" class="run-passes__group-rows" :data-run-group-rows="block.head ? block.name : undefined">
+              <div v-for="day in block.days" :key="day.key" class="nearby-lists__layer run-passes__day">
+                <p class="nearby-lists__head run-passes__day-label">{{ day.label }}</p>
+                <ul class="run-passes__rows">
+                  <li v-for="{ item, index } in day.entries" :key="index" :class="{ 'nearby-lists__row--nearest': index === cardIndex }">
+                    <UiButton
+                      class="run-passes__row run-passes__row--satellite"
+                      :data-run-pass-row="index"
+                      :aria-current="index === cardIndex ? 'true' : undefined"
+                      @click="pick(index)"
+                    >
+                      <EntityMark class="nearby-lists__mark" layer="satellites" icon="satellite_alt" :size="16" />
+                      <span class="nearby-lists__name run-passes__name" dir="auto">{{ runText(item.label) }}</span>
+                      <span
+                        class="nearby-lists__estimate run-passes__left"
+                        :class="{ 'run-passes__left--now': isUp(item), 'run-passes__left--past': isOver(item) }"
+                        >{{ countdownText(now, ...span(item), { lead: false }) }}</span
+                      >
+                      <span class="run-passes__satellite run-passes__line" dir="auto"
+                        >{{ satelliteLine(item)
+                        }}<span
+                          v-if="item.imagery"
+                          class="run-passes__image"
+                          data-run-pass-image
+                          role="img"
+                          :aria-label="t('Recent Imagery has its picture of that day')"
+                          :title="t('Recent Imagery has its picture of that day')"
+                          ><UiIcon name="photo_camera" :size="11" /></span
+                      ></span>
+                    </UiButton>
+                  </li>
+                </ul>
+              </div>
+              <UiButton v-if="block.more" class="entity-card__action run-passes__more" data-run-more @click="showMore(part.key, block)">{{
+                block.more
+              }}</UiButton>
+            </div>
+          </template>
         </div>
       </div>
       <div v-else class="nearby-lists run-passes__days">

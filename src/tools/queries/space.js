@@ -800,7 +800,8 @@ export const satellitePasses = defineTool({
     'The low-orbit satellites of a category (default imaging) or matching a ' +
     'name that can image a place, coming up and in the recent past, from ' +
     "each sensor's swath, pointing reach or radar look side: one row per " +
-    'satellite with its constellation, its next pass (or, for recent, its ' +
+    'satellite with its constellation, operator and sensor type, its next ' +
+    'pass (or, for recent, its ' +
     'last), its coverage (swath: the place is in its swath; reach: it can ' +
     'point or look at it within the angles its operators usually use; edge: ' +
     'only past those, at the furthest they allow; -dark: an optical sensor ' +
@@ -1058,6 +1059,8 @@ export const satellitePasses = defineTool({
         }),
         sensor: sensor?.label ?? null,
         constellation: sensor?.constellation ?? null,
+        operator: sensor?.operator ?? null,
+        sensor_type: sensor?.type ?? null,
         coverage,
         rise: isoTime(pass.riseMs),
         closest: isoTime(Math.round(pass.closestMs / 1000) * 1000),

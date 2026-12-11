@@ -49,6 +49,35 @@ export function passFigure(item) {
     : t('{n}°', { n: formatNumber(Math.round(item.pass.maxDeg)) });
 }
 
+/** What Imaging passes can group its satellites by (an item's `groups`). */
+export const GROUP_KEYS = ['constellation', 'operator', 'type'];
+
+/**
+ * A section's entries grouped by `key` of their `groups`: a group per value,
+ * each led by its first pass not over at `nowMs` (else its first), in the
+ * order those leads have in the section; entries without a value form the
+ * last group, `name: null` (Others). Entries keep their order in a group.
+ * @returns {Array<{name: string|null, entries: Array, lead: object}>}
+ */
+export function groupPasses(entries, key, nowMs) {
+  const byName = new Map();
+  for (const entry of entries) {
+    const name = entry.item.groups?.[key] || null;
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(entry);
+  }
+  const groups = [...byName].map(([name, list]) => ({
+    name,
+    entries: list,
+    lead:
+      list.find(({ item }) => Date.parse(item.window.to) >= nowMs) ?? list[0],
+  }));
+  const at = (group) => entries.indexOf(group.lead);
+  return groups.sort(
+    (a, b) => (a.name === null) - (b.name === null) || at(a) - at(b),
+  );
+}
+
 /** The time a satellite's row shows, sorts and is grouped by. */
 export const satelliteTime = (item) => item.time ?? item.window.from;
 
