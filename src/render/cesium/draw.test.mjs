@@ -9278,9 +9278,8 @@ test('a moved clamped fill keeps drawing when its failed batch is rebuilt', (t) 
     batch._primitive._error = new Error('ground-fill worker failed');
     setAsideFailedBuilds({ primitives: host });
     Object.defineProperty(solo, 'ready', { value: true });
-    solo.getGeometryInstanceAttributes = () => ({
-      show: new Uint8Array([1]),
-    });
+    const attributes = { show: new Uint8Array([1]) };
+    solo.getGeometryInstanceAttributes = () => attributes;
     frame();
     for (let i = 0; i < SETTLE_FRAMES + 2; i++) frame();
     assert.ok(
@@ -9288,8 +9287,12 @@ test('a moved clamped fill keeps drawing when its failed batch is rebuilt', (t) 
       'the replacement builds',
     );
     assert.ok(
-      scene.added.includes(host),
-      'the moved fill stays while it builds',
+      scene.added.includes(host) && host.contains(solo),
+      'the retiring host still holds the moved fill',
+    );
+    assert.ok(
+      host.show && solo.show && attributes.show[0] === 1,
+      'the moved fill stays visible while the replacement builds',
     );
     set.dispose();
   }));
