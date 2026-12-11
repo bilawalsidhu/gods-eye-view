@@ -135,6 +135,24 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
 
+function useDecoder(t, decode) {
+  const saved = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = decode;
+  t.after(() => {
+    if (saved === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = saved;
+  });
+  return decode;
+}
+
+function specDecoder(srcWidth, srcHeight) {
+  return async (source, options = {}) => ({
+    width: options.resizeWidth ?? source?.width ?? srcWidth,
+    height: options.resizeHeight ?? source?.height ?? srcHeight,
+    close() {},
+  });
+}
+
 // A sheet whose body the test feeds; aborting the request errors it.
 function slowSheet(t) {
   let feed;
@@ -519,65 +537,90 @@ test('releasing the last reference mid-fetch or mid-decode aborts cleanly with z
   }
 });
 
-test('a halved view sheet is decoded at half its size and uploaded so; a whole decode is kept whole', async (t) => {
-  const width = AIRCRAFT_VIEWS.sheet.columns * AIRCRAFT_VIEWS.sheet.cellPx;
-  const height = AIRCRAFT_VIEWS.sheet.rows * AIRCRAFT_VIEWS.sheet.cellPx;
-  t.mock.method(console, 'warn', () => {});
-  t.mock.method(globalThis, 'fetch', async () => new Response('blob'));
-  const saved = globalThis.createImageBitmap;
-  let decoded = null;
-  const decode = t.mock.fn(async (_blob, options) => ({
-    ...(decoded ?? {
-      width: options.resizeWidth,
-      height: options.resizeHeight,
-    }),
-    close() {},
-  }));
-  globalThis.createImageBitmap = decode;
-  const { context, createdTextures } = fakeSheetGpuContext(t);
-  const uploads = [];
-  const { texImage2D } = context._gl;
-  context._gl.texImage2D = (...args) => {
-    uploads.push(args.at(-1));
-    return texImage2D(...args);
-  };
-  try {
-    const { host } = hostOn('gpu:half', 0.5);
+for (const scale of [1, 0.5]) {
+  test(`a source one row short of its layout is refused at scale ${scale}`, async (t) => {
+    const { columns, rows, cellPx } = AIRCRAFT_VIEWS.sheet;
+    t.mock.method(console, 'warn', () => {});
+    t.mock.method(globalThis, 'fetch', async () => new Response('blob'));
+    useDecoder(t, specDecoder(columns * cellPx, (rows - 1) * cellPx));
+    const { context, createdTextures } = fakeSheetGpuContext(t);
+    const { host } = hostOn(`gpu:stale-${scale}`, scale);
     host._syncViews(context);
     await settle();
-    assert.deepEqual(decode.mock.calls[0].arguments[1], {
-      premultiplyAlpha: 'none',
-      colorSpaceConversion: 'none',
-      resizeWidth: width / 2,
-      resizeHeight: height / 2,
-    });
-    assert.equal(host.viewsState(), 'ready');
-    assert.equal(createdTextures.length, 1);
-    assert.deepEqual(
-      [uploads[0].width, uploads[0].height],
-      [width / 2, height / 2],
-    );
+    assert.equal(host.viewsState(), 'failed');
+    assert.equal(createdTextures.length, 0);
     host.destroy();
+  });
+}
 
-    // A browser that decodes it whole anyway: the whole sheet is drawn.
-    decoded = { width, height };
-    const whole = hostOn('gpu:half-ignored', 0.5).host;
-    whole._syncViews(context);
-    await settle();
-    assert.equal(whole.viewsState(), 'ready');
-    assert.deepEqual([uploads[1].width, uploads[1].height], [width, height]);
-    whole.destroy();
+test('a halved view sheet uses level 0 and a whole sheet keeps its mipmap', async (t) => {
+  const { columns, rows, cellPx } = AIRCRAFT_VIEWS.sheet;
+  const width = columns * cellPx;
+  const height = rows * cellPx;
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async () => new Response('blob'));
+  const resize = specDecoder(width, height);
+  const decode = useDecoder(
+    t,
+    t.mock.fn(async (...args) => ({
+      ...(await resize(...args)),
+      close: t.mock.fn(),
+    })),
+  );
+  const { context, createdTextures } = fakeSheetGpuContext(t);
+  const gl = context._gl;
+  const levels = t.mock.method(gl, 'texParameteri');
+  const lods = t.mock.method(gl, 'texParameterf');
+  const mipmaps = t.mock.method(gl, 'generateMipmap');
+  const values = (setter, pname) =>
+    setter.mock.calls
+      .filter(({ arguments: args }) => args[1] === pname)
+      .map(({ arguments: args }) => args[2]);
 
-    // Any other size is still refused.
-    decoded = { width: width / 4, height: height / 4 };
-    const wrong = hostOn('gpu:half-wrong', 0.5).host;
-    wrong._syncViews(context);
-    await settle();
-    assert.equal(wrong.viewsState(), 'failed');
-    assert.equal(createdTextures.length, 2);
-    wrong.destroy();
-  } finally {
-    if (saved === undefined) delete globalThis.createImageBitmap;
-    else globalThis.createImageBitmap = saved;
-  }
+  const { host } = hostOn('gpu:half', 0.5);
+  host._syncViews(context);
+  await settle();
+  assert.equal(host.viewsState(), 'ready');
+  assert.equal(createdTextures.length, 1);
+  const texture = host._viewEntry[0].texture;
+  assert.deepEqual([texture.width, texture.height], [width / 2, height / 2]);
+  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0]);
+  assert.deepEqual(values(lods, gl.TEXTURE_MAX_LOD), [0]);
+  assert.equal(mipmaps.mock.callCount(), 0);
+  assert.equal(decode.mock.callCount(), 2);
+  const [natural, resized] = decode.mock.calls;
+  const options = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+  assert.deepEqual(natural.arguments[1], options);
+  const bitmap = await natural.result;
+  assert.equal(resized.arguments[0], bitmap);
+  assert.deepEqual(resized.arguments[1], {
+    ...options,
+    resizeWidth: width / 2,
+    resizeHeight: height / 2,
+  });
+  assert.equal(bitmap.close.mock.callCount(), 1);
+  host.destroy();
+
+  // A decoder that ignores the resize keeps the whole sheet.
+  decode.mock.mockImplementation((source) => resize(source));
+  const whole = hostOn('gpu:half-ignored', 0.5).host;
+  whole._syncViews(context);
+  await settle();
+  assert.equal(whole.viewsState(), 'ready');
+  const wholeTexture = whole._viewEntry[0].texture;
+  assert.deepEqual([wholeTexture.width, wholeTexture.height], [width, height]);
+  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0, 1]);
+  assert.deepEqual(values(lods, gl.TEXTURE_MAX_LOD), [0, 1]);
+  assert.equal(mipmaps.mock.callCount(), 1);
+  whole.destroy();
+
+  decode.mock.mockImplementation(specDecoder(width / 4, height / 4));
+  decode.mock.resetCalls();
+  const wrong = hostOn('gpu:half-wrong', 0.5).host;
+  wrong._syncViews(context);
+  await settle();
+  assert.equal(wrong.viewsState(), 'failed');
+  assert.equal(decode.mock.callCount(), 1);
+  assert.equal(createdTextures.length, 2);
+  wrong.destroy();
 });

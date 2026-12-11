@@ -688,14 +688,14 @@ void main() {
 }
 `;
 
-/** The coarsest mip level a view sheet is sampled at (half-size cells). */
+/** The coarsest mip level a whole view sheet is sampled at (half-size cells); a halved sheet keeps level 0 only. */
 const VIEW_SHEET_MAX_LOD = 1;
 /** How long a view sheet's download may go without a byte before it fails. */
 const VIEW_SHEET_IDLE_MS = 60000;
 /** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
 const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
 
-/** Each context's ref-counted view sheet textures, by URL and grey or colour. */
+/** Each context's ref-counted view sheet textures, by size, URL and grey or colour. */
 const sheetTextures = new WeakMap();
 
 // Atlas textures shared by sets drawing the same version in a context.
@@ -734,28 +734,28 @@ function releaseViewSheet(entry, user) {
  * `sheet.colour` is true), keeping mip levels 0 through `VIEW_SHEET_MAX_LOD`
  * only while at least one active primitive holds a reference. Releasing the
  * last holder aborts any in-flight load and destroys the GPU texture.
- * A sheet with `scale` 0.5 is decoded at half its size, its cells half as
- * many pixels across; a browser that decodes it whole anyway keeps it whole.
+ * A sheet with `scale` below 1 is checked against its layout at full size,
+ * then resized with `createImageBitmap` and kept at mip level 0 only: that
+ * level is as detailed as a whole sheet's level 1, and its own level 1 would
+ * blend neighbouring cells across their border. A browser that ignores the
+ * resize returns the whole sheet, which is uploaded with its mip levels. The
+ * shader reads the sheet's size from `textureSize`, not `cellPx`, so either
+ * size draws.
  */
 function acquireViewSheet(context, sheet, user) {
   let byUrl = sheetTextures.get(context);
   if (!byUrl) sheetTextures.set(context, (byUrl = new Map()));
   const url = sheet.image;
   const colour = sheet.colour === true;
-  const key = colour ? `colour ${url}` : url;
   const { columns, rows, cellPx } = sheet.layout;
   const fullWidth = columns * cellPx;
   const fullHeight = rows * cellPx;
   const scale = sheet.scale > 0 && sheet.scale < 1 ? sheet.scale : 1;
   const width = Math.round(fullWidth * scale);
   const height = Math.round(fullHeight * scale);
+  const key = `${width}×${height} ${colour ? 'colour ' : ''}${url}`;
   const cached = byUrl.get(key);
-  if (
-    cached &&
-    !cached.released &&
-    cached.width === width &&
-    cached.height === height
-  ) {
+  if (cached && !cached.released) {
     cached.users.add(user);
     return cached;
   }
@@ -766,8 +766,6 @@ function acquireViewSheet(context, sheet, user) {
     texture: null,
     listeners: new Set(),
     users: new Set([user]),
-    width,
-    height,
     controller: null,
     released: false,
   };
@@ -831,18 +829,30 @@ function acquireViewSheet(context, sheet, user) {
       if (entry.controller === controller) entry.controller = null;
     }
     if (entry.released || context.isDestroyed?.()) return;
-    const bitmap = await createImageBitmap(blob, {
+    let bitmap = await createImageBitmap(blob, {
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
-      ...(scale < 1 ? { resizeWidth: width, resizeHeight: height } : {}),
     });
     try {
       if (entry.released || context.isDestroyed?.()) return;
-      const fits = (w, h) => bitmap.width === w && bitmap.height === h;
-      if (!fits(width, height) && !fits(fullWidth, fullHeight))
+      if (bitmap.width !== fullWidth || bitmap.height !== fullHeight)
         throw new Error(
           `Image is ${bitmap.width}×${bitmap.height} px, expected ${fullWidth}×${fullHeight}`,
         );
+      if (scale < 1) {
+        const whole = bitmap;
+        try {
+          bitmap = await createImageBitmap(whole, {
+            premultiplyAlpha: 'none',
+            colorSpaceConversion: 'none',
+            resizeWidth: width,
+            resizeHeight: height,
+          });
+        } finally {
+          whole.close();
+        }
+        if (entry.released || context.isDestroyed?.()) return;
+      }
       const gl = webglContext({ context });
       if (!gl || gl.isContextLost?.()) return;
       const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -870,15 +880,12 @@ function acquireViewSheet(context, sheet, user) {
           destroyResource(texture);
           return;
         }
+        const maxLevel = bitmap.width < fullWidth ? 0 : VIEW_SHEET_MAX_LOD;
         gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
-        gl.texParameteri(
-          gl.TEXTURE_2D,
-          gl.TEXTURE_MAX_LEVEL,
-          VIEW_SHEET_MAX_LOD,
-        );
-        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, VIEW_SHEET_MAX_LOD);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLevel);
         gl.bindTexture(gl.TEXTURE_2D, null);
-        texture.generateMipmap();
+        if (maxLevel > 0) texture.generateMipmap();
         entry.texture = texture;
       } catch (error) {
         destroyResource(texture);

@@ -39,10 +39,10 @@ export { listenerList, toCartesian };
 export { toColor, toImage } from './draw.js';
 
 /**
- * The scale view sheets are decoded and kept at on a device: half on one
- * short of memory (`isConstrainedMemoryClass`), whole elsewhere. A sheet's
- * texture is then a quarter of its size: about 10 MiB in place of 39 for
- * the aircraft sheet, its cells 32 px in place of 64.
+ * The scale view sheets are decoded at: 0.5 on a device short of memory
+ * (`isConstrainedMemoryClass`), else 1. A halved sheet keeps no mip levels,
+ * so its texture is about a fifth of the whole one (aircraft: about 8 MiB,
+ * not 39).
  * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
  * @returns {number}
  */

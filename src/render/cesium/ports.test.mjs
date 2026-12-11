@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import test from 'node:test';
+import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
+import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
 import {
   cesiumCapabilities,
   createCesiumPorts,
@@ -18,6 +20,51 @@ test('view sheets are halved on a device short of memory, whole elsewhere', () =
   assert.equal(viewSheetScale({ touchOnly: true, deviceMemory: 8 }), 0.5);
   assert.equal(viewSheetScale({ deviceMemory: 4 }), 0.5);
   assert.equal(viewSheetScale({ deviceMemory: 2 }), 0.5);
+});
+
+test('createCesiumPorts registers view sheets at the scale of the device', (t) => {
+  for (const [deviceMemory, scale] of [
+    [undefined, 1],
+    [4, 0.5],
+  ]) {
+    if (deviceMemory !== undefined) {
+      Object.defineProperty(navigator, 'deviceMemory', {
+        value: deviceMemory,
+        configurable: true,
+      });
+      t.after(() => delete navigator.deviceMemory);
+    }
+    const scene = fakeDrawScene({ events: true });
+    scene.preUpdate = new Cesium.Event();
+    scene.postUpdate = new Cesium.Event();
+    scene.camera.moveStart = new Cesium.Event();
+    scene.camera.moveEnd = new Cesium.Event();
+    scene.camera.pickEllipsoid = () => undefined;
+    const ports = createCesiumPorts(
+      { scene, clock: {} },
+      {
+        capabilities: new Set(['viewSheets']),
+      },
+    );
+    ports.draw.views(AIRCRAFT_VIEWS.id, AIRCRAFT_VIEWS.sheet);
+    ports.draw.icons({ id: 'gpu:scale' }).set([
+      {
+        id: 'a',
+        pos: { x: 6378137, y: 0, z: 0 },
+        size: [32, 32],
+        image: {
+          views: AIRCRAFT_VIEWS.id,
+          first: AIRCRAFT_VIEWS.subjects.widebody,
+          fallback: 'glyph.png',
+        },
+        rotationMode: 'course',
+        course: 30,
+      },
+    ]);
+    const primitive = scene.added.find((p) => typeof p._views === 'function');
+    assert.equal(primitive._views(0).scale, scale);
+    ports.dispose();
+  }
 });
 
 test('capabilities follow what the scene supports', () => {
