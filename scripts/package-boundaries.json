@@ -610,6 +610,7 @@
     "modules": [
       "build/allowedHosts.js",
       "build/embed-framing.js",
+      "build/localeCatalogs.js",
       "build/localeChunks.js",
       "build/panel.js",
       "build/photonEndpoint.js",

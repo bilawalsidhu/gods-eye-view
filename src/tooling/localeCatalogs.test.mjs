@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { localeCatalogsPlugin } from './locale-catalogs.js';
+import { localeCatalogsPlugin } from '../../build/localeCatalogs.js';
 
 /** The plugin's middleware, mounted the way Vite's connect server mounts it. */
 function mount() {

@@ -7,6 +7,7 @@ import { embedFramingPlugin } from './embed-framing.js';
 import { panelBuildPlugin } from './panel.js';
 import { photonEndpointSetting } from './photonEndpoint.js';
 import { localeChunksPlugin } from './localeChunks.js';
+import { localeCatalogsPlugin } from './localeCatalogs.js';
 
 /**
  * The repository root (this file lives at `<root>/build/vite.js`), as a
@@ -165,6 +166,8 @@ export function createBrowserViteConfig({
       // Application views are Vue single-file components.
       vue(VUE_PLUGIN_OPTIONS),
       ...plugins,
+      // Dev only: a catalog's JSON import needs a JSON answer.
+      localeCatalogsPlugin(),
       embedFramingPlugin(),
       panelBuildPlugin(),
       // Only the startup language's catalog loads with the page.

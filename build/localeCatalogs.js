@@ -1,12 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
-const LOCALES_DIR = fileURLToPath(
-  new URL('../../src/i18n/locales/', import.meta.url),
-);
-
-/** A catalog's URL under the mount point: a locale code, then `.json`. */
-const CATALOG_URL = /^\/([A-Za-z]+(?:-[A-Za-z]+)?)\.json$/;
+import { shippedCatalogLocales, shippedCatalogPath } from './localeChunks.js';
 
 /**
  * Serve each translation catalog (src/i18n/locales/<code>.json) as JSON in the
@@ -14,22 +7,31 @@ const CATALOG_URL = /^\/([A-Za-z]+(?:-[A-Za-z]+)?)\.json$/;
  * (src/i18n/index.js), which a browser accepts only with a JSON media type.
  * Vite's dev server would answer that request with a JavaScript module
  * (text/javascript), the browser refuses it, and every language but English
- * stays unavailable. Dev only: a build already emits each catalog as a JSON
- * file.
+ * stays unavailable. Dev only: a build puts each catalog in a JavaScript
+ * chunk of its own (localeChunks.js checks that), so it is unaffected.
  */
 export function localeCatalogsPlugin() {
   const install = (server) => {
     server.middlewares.use('/src/i18n/locales/', (req, res, next) => {
-      const match = CATALOG_URL.exec(String(req.url || '').split('?')[0]);
-      if (!match || (req.method !== 'GET' && req.method !== 'HEAD')) {
+      // Mounted, so the URL is the catalog's name alone: `/zh-CN.json`.
+      const file = String(req.url || '')
+        .split('?')[0]
+        .slice(1);
+      const locale = file.endsWith('.json')
+        ? file.slice(0, -'.json'.length)
+        : '';
+      if (
+        !shippedCatalogLocales().includes(locale) ||
+        (req.method !== 'GET' && req.method !== 'HEAD')
+      ) {
         next();
         return;
       }
       let body;
       try {
-        body = readFileSync(`${LOCALES_DIR}${match[1]}.json`);
+        body = readFileSync(shippedCatalogPath(locale));
       } catch {
-        // No such catalog: leave the request to Vite.
+        // Unreadable: leave the request to Vite.
         next();
         return;
       }
