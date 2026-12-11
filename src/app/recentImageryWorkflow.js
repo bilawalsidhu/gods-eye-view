@@ -117,7 +117,8 @@ export function installRecentImageryWorkflow({
       void turnOff();
       return { refused: localizeNotice(refused) };
     }
-    const area = areaForPlace(place);
+    // A buffered area is already as wide as asked: no padding on top.
+    const area = areaForPlace(place, { padded: !params.buffer_km });
     if (area.refused || !applyArea(area)) {
       const refused = area.refused ?? refusal();
       // An earlier run's imagery does not stay on without its run.

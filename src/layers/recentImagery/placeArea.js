@@ -36,11 +36,13 @@ const boxIsFinite = (box) =>
 
 /**
  * @param {import('../../workflows/place.js').Place | null} place
+ * @param {{padded?: boolean}} [options] `padded: false` for a shape a run's
+ *   buffer already grew (src/workflows/buffer.js): its own box, unpadded.
  * @returns {{how: 'view', box: object} | {how: 'site', outline: object} |
  *   {how: 'pin', lon: number, lat: number} | {how: 'shape', box: object} |
  *   {refused: string}}
  */
-export function areaForPlace(place) {
+export function areaForPlace(place, { padded = true } = {}) {
   const { kind, bbox, point } = place ?? {};
   const pin = () =>
     point && finite(point.lon) && finite(point.lat)
@@ -60,7 +62,16 @@ export function areaForPlace(place) {
   if (kind !== 'shape') return { refused: NO_AREA };
   if (place.outline?.type === 'Point' || !boxIsFinite(bbox)) return pin();
   if (place.crossesAntimeridian) return { refused: DATELINE };
-  return paddedShape(bbox);
+  return padded ? paddedShape(bbox) : ownBox(bbox);
+}
+
+/** A shape's own box, for an area a run's buffer has already grown. */
+function ownBox(bbox) {
+  const { width, height } = boxSideKm(bbox);
+  const longer = Math.max(width, height);
+  return longer <= MAX_BOX_SIDE_KM
+    ? { how: 'shape', box: bbox }
+    : { refused: sizeRefusal('Area', longer) };
 }
 
 function paddedShape(bbox) {

@@ -538,3 +538,18 @@ test("a pass's Image that starts a run keeps Context on that run", async (t) => 
   assert.equal(store.shown, true, 'Context stays open');
   assert.equal(store.selectedRunId, started.run.runId);
 });
+
+test('a buffered run sets the buffered box, with no padding on top', async (t) => {
+  const { layer, runs } = setup(t);
+  const done = await runs.done(start(runs, { buffer_km: 2 }).runId);
+  assert.equal(done.status, 'succeeded', done.error?.message);
+  const [, box] = layer.calls.find(([call]) => call === 'setBox');
+  const dLat = 2 / 111.32;
+  const dLon = 2 / (111.32 * Math.cos((51.95 * Math.PI) / 180));
+  const close = (a, b, what) =>
+    assert.ok(Math.abs(a - b) < 0.002, `${what}: ${a} vs ${b}`);
+  close(box.west, 4.0 - dLon, 'west');
+  close(box.east, 4.3 + dLon, 'east');
+  close(box.south, 51.9 - dLat, 'south');
+  close(box.north, 52.0 + dLat, 'north');
+});
