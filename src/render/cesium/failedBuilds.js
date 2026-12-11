@@ -53,6 +53,14 @@ export function setAsideFailedBuilds(scene) {
   return dropped;
 }
 
+/** Warn about a shape that was left out without logging raw worker data. */
+export function warnFailedBuild(error) {
+  console.warn(
+    '[Render] A shape failed to build and is left out:',
+    describeErrorForLog(error),
+  );
+}
+
 /**
  * After each failed worker task, set aside the builds it failed in `scene`:
  * once the rejection has reached them, at the next `preUpdate` or timer
@@ -72,11 +80,7 @@ export function guardFailedBuilds(
       const timer = setTimeout(fn, 0);
       return () => clearTimeout(timer);
     },
-    logSetAside = (error) =>
-      console.warn(
-        '[Render] A shape failed to build and is left out:',
-        describeErrorForLog(error),
-      ),
+    logSetAside = warnFailedBuild,
   } = {},
 ) {
   let cancelCheck = null;

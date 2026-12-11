@@ -453,8 +453,12 @@ test('a failed raster shell replacement releases the stage and stops asking for 
   assert.deepEqual(h.live(), [original]);
   assert.equal(staged.appearance.material.isDestroyed(), true);
   assert.equal(drawn, 1);
+  assert.equal(h.fields.buildFailed(), true);
+  field.update({ liftM: 1000 });
+  assert.deepEqual(h.live(), [original], 'a lift update does not rebuild');
   field.update({ heightM: 7_000 });
   h.render();
+  assert.equal(h.fields.buildFailed(), false);
   assert.equal(original.isDestroyed(), true);
   assert.equal(drawn, 2);
   field.dispose();

@@ -362,6 +362,8 @@ export function createWindStreamlines({
   }
 
   const ready = () => cells.every((cell) => cell.primitive.ready);
+  const buildFailed = () =>
+    cells.some((cell) => buildWasSetAside(cell.primitive));
   function changed() {
     owed = true;
     changedAt = frameNumber();
@@ -384,7 +386,7 @@ export function createWindStreamlines({
     renders += 1;
     // Nothing built (a rebuild failed) is never told drawn.
     if (!owed || !shown || disposed || !cells.length) return;
-    if (cells.some((cell) => buildWasSetAside(cell.primitive))) {
+    if (buildFailed()) {
       owed = false;
       return;
     }
@@ -400,6 +402,7 @@ export function createWindStreamlines({
 
   return {
     id: spec.id,
+    buildFailed: () => shown && buildFailed(),
     get show() {
       return shown;
     },

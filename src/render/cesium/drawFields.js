@@ -320,6 +320,7 @@ export function createShellSurface({
     isDrawn: () => !destroyed && drawn(),
     /** Whether it needs frames until what it was given has drawn. */
     awake: () => awake && !destroyed,
+    buildFailed: () => buildWasSetAside(primitive),
     tick,
     getDiagnostics() {
       return {
@@ -538,7 +539,7 @@ export function createCesiumFields({
         placed();
         return;
       }
-      if (staged?.key !== key) {
+      if (staged?.key !== key || staged.surface.buildFailed()) {
         staged = drop(staged);
         staged = make(c);
         // Invisible until it takes the drawn one's place.
@@ -615,6 +616,7 @@ export function createCesiumFields({
 
     const handle = {
       id,
+      buildFailed: () => shown && stageFailed,
       get show() {
         return shown;
       },
@@ -673,10 +675,15 @@ export function createCesiumFields({
           drawing?.surface.setCloudKey(cloudKey);
           staged?.surface.setCloudKey(cloudKey);
         }
-        owed = true;
+        const retry =
+          stageFailed &&
+          ['image', 'rectangle', 'heightM', 'detail'].some(
+            (key) => key in patch,
+          );
+        owed = !stageFailed || retry;
         content = next;
-        if (reload || stageFailed) load(content);
-        else placed();
+        if (reload || retry) load(content);
+        else if (!stageFailed) placed();
         requestRender();
       },
       on(event, cb) {
@@ -733,6 +740,10 @@ export function createCesiumFields({
       );
     },
     has: (id) => fields.has(id),
+    buildFailed() {
+      for (const field of fields.values()) if (field.buildFailed()) return true;
+      return false;
+    },
     dispose() {
       gone = true;
       for (const handle of [...fields.values()]) handle.dispose();
