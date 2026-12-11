@@ -1,4 +1,4 @@
-import { terrainRetryAfterMs } from '../../data/terrainHeightsProxy.js';
+import { parseRetryAfterSeconds } from '../../sources/retryAfter.js';
 
 /** Answers a busy or overloaded host gives; worth one more try after a wait. */
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
@@ -62,9 +62,10 @@ export function withRetry(
       }
       started ??= now();
       const left = budgetMs - (now() - started);
-      const asked = response
-        ? terrainRetryAfterMs(response.headers?.get?.('retry-after'), now())
+      const seconds = response
+        ? parseRetryAfterSeconds(response.headers?.get?.('retry-after'), now())
         : null;
+      const asked = seconds === null ? null : Math.max(0, seconds * 1000);
       const backoff = Math.round(
         baseMs * 2 ** (attempt - 1) * (0.75 + random() * 0.5),
       );
