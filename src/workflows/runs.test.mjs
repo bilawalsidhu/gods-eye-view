@@ -1031,3 +1031,100 @@ test("a live run's buffer is drawn dashed too", async () => {
   runs.clear(run.runId);
   assert.equal(drawn.length, 0, 'clearing the run removes it');
 });
+
+/** A live workflow with a buffer that draws on `drawn`, for the map tests. */
+function liveBufferSetup() {
+  const drawn = [];
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'recent_imagery',
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: {
+      start: async () => ({ summary: 'on' }),
+      stop: () => {},
+      panel: { name: 'ImageryPanel' },
+    },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts: createRunArtifacts({
+      apply: (artifact) => {
+        drawn.push(artifact);
+        return () => drawn.splice(drawn.indexOf(artifact), 1);
+      },
+    }),
+  });
+  const begin = (lat) =>
+    runs.start({
+      workflowId: 'recent_imagery',
+      params: { buffer_km: 1 },
+      scope: squareArea(lat, -120, 10),
+    });
+  return { runs, drawn, begin };
+}
+
+test("a live run's buffer leaves the map with the run: Hide on map, a newer run, the layer off", async () => {
+  const hidden = liveBufferSetup();
+  const one = hidden.begin(39);
+  await hidden.runs.done(one.runId);
+  assert.equal(hidden.drawn.length, 1);
+  hidden.runs.stopLive(one.runId);
+  assert.equal(hidden.drawn.length, 0, 'Hide on map takes it off');
+  assert.equal(hidden.runs.get(one.runId).artifactsShown, false);
+  hidden.runs.reopen(one.runId);
+  await hidden.runs.done(one.runId);
+  assert.equal(hidden.drawn.length, 1, 'opened again, it shows again');
+
+  const newer = liveBufferSetup();
+  const first = newer.begin(39);
+  await newer.runs.done(first.runId);
+  const second = newer.begin(41);
+  await newer.runs.done(second.runId);
+  assert.equal(newer.drawn.length, 1, 'only the run that holds the map');
+  assert.equal(newer.runs.get(first.runId).artifactsShown, false);
+
+  const off = liveBufferSetup();
+  const only = off.begin(39);
+  await off.runs.done(only.runId);
+  off.runs.release('recent_imagery');
+  assert.equal(off.drawn.length, 0, 'the layer turned off takes it off');
+});
+
+test('a workflow with the default arguments never hands buffer_km to its tool', async () => {
+  const seen = [];
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'plain',
+    tool: 'plain_tool',
+    title: 'Plain',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi'] },
+    controls: [{ param: 'limit', kind: 'number', default: 5 }],
+  });
+  const tool = defineTool({
+    name: 'plain_tool',
+    title: 'Plain',
+    description: 'Plain.',
+    inputSchema: {
+      type: 'object',
+      properties: { limit: { type: 'number' } },
+      additionalProperties: false,
+    },
+    run: async (args) => (seen.push(args), { summary: 'ok', data: {} }),
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [tool] }),
+  });
+  const run = runs.start({
+    workflowId: 'plain',
+    params: { limit: 5, buffer_km: 2 },
+    scope: squareArea(39, -120, 10),
+  });
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded', done.error?.message);
+  assert.deepEqual(seen, [{ limit: 5 }]);
+});

@@ -141,10 +141,12 @@ export async function runWorkflowAction(
     scope,
     origin,
   });
-  if (error)
-    return error.code === 'busy'
-      ? refusal('BUSY', `${def.title} is already running.`)
-      : refusal('NOT_STARTED', `${def.title} could not start.`);
+  if (error?.code === 'busy')
+    return refusal('BUSY', `${def.title} is already running.`);
+  // The run's own reason (its limits, its step), for the model to say.
+  if (error?.code === 'invalid_request' && 'buffer_km' in params)
+    return refusal('INVALID_BUFFER', `${error.message}.`);
+  if (error) return refusal('NOT_STARTED', `${def.title} could not start.`);
   // A superseded turn stops waiting; the run carries on in Context.
   let stopWaiting = () => {};
   const aborted = new Promise((resolve) => {

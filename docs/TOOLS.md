@@ -126,12 +126,13 @@ message }`: a tool's own `ToolError` message, else code `internal` with a
   track with the run's overlays, or takes it away when it already shows; the
   record's `pathShown` is the item whose path shows, or null.
 - A run's buffer is `params.buffer_km`, in kilometres on a 0.5 km step: −5 to
-  50 for an area, 0 to 50 for a line (`BUFFER_LIMITS`, `bufferable(def,
-scope)` and `bufferProblem(km, geometry)` in
-  `src/workflows/bufferRules.js`). Out of its limits, `start` throws
+  50 for an area, 0 to 50 for a line (`BUFFER_LIMITS`, `bufferable` and
+  `bufferProblem` in `src/workflows/bufferRules.js`). Out of its limits, `start` throws
   `RunError` `invalid_request`; on the view, an item, a point or a workflow
   without buffers it is dropped. The run's stored input keeps the place as
-  given; the tool or live workflow gets the buffered scope (`bufferedScope`
+  given, and the record's `runScope` holds the buffered one (the camera
+  frames it, and a pass's Image looks there); the tool or live workflow gets
+  the buffered scope, and a tool never sees `buffer_km` itself (`bufferedScope`
   in `src/workflows/buffer.js`: the outline grown or shrunk with Clipper2,
   islands kept apart, at most 4,000 points), and the run draws its outline
   dashed with the run's overlays. A buffer that leaves nothing of the area
@@ -164,7 +165,8 @@ Context, from the omnibar
 `areaId`, an area on the map (the id `resolve_area` gave the area it drew, a
 drawn area's `drawn:<markId>` or its mark id), which wins over `place` and
 `where`, and a `buffer_km`; an `areaId` not on the map is refused with code
-`AREA_NOT_FOUND`. Runs from typed chat have origin `chat`, spoken ones
+`AREA_NOT_FOUND`, a buffer out of its limits or step with `INVALID_BUFFER`
+and the run's reason. Runs from typed chat have origin `chat`, spoken ones
 `voice`.
 
 ## Services

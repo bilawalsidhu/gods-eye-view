@@ -262,7 +262,7 @@ function run() {
         <p v-if="chosen?.detail" class="run-setup__place-detail">{{ chosen.detail }}</p>
         <label v-if="bufferKind" class="run-setup__field run-setup__field--buffer" data-param="buffer_km">
           <span>{{ t('Buffer') }}</span>
-          <input v-model.number="bufferKm" type="number" inputmode="decimal" :min="bufferLimits[0]" :max="bufferLimits[1]" :step="BUFFER_LIMITS.step" />
+          <input v-model.number="bufferKm" type="number" :min="bufferLimits[0]" :max="bufferLimits[1]" :step="BUFFER_LIMITS.step" />
           <small class="run-setup__unit">{{ t('km') }}</small>
         </label>
         <p v-if="!scopeOptions.length" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>

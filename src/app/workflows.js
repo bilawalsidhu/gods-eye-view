@@ -293,7 +293,7 @@ const RANGE_CEILING_M = 20_000_000;
 export function runFrame(frame, record) {
   if (frame !== 'place' && frame !== 'district' && frame !== 'orbit')
     return null;
-  const scope = record?.resolvedInput?.scope;
+  const scope = areaOfRun(record);
   if (!scope) return null;
   const box =
     scopeBox(scope) ??
@@ -330,6 +330,10 @@ export function runFrame(frame, record) {
   } else rangeM = Math.max(PLACE_MIN_RANGE_M, spanKm * 1_600);
   return { lat, lon, rangeM: Math.min(RANGE_CEILING_M, Math.round(rangeM)) };
 }
+
+/** The area a run worked on: its buffered area, else its place as given. */
+const areaOfRun = (record) =>
+  record?.runScope ?? record?.resolvedInput?.scope ?? null;
 
 /**
  * Where Recent Imagery looks for a run's place: a drawn line or shape's box,
@@ -369,9 +373,9 @@ function outlineOf(scope) {
  *   runScopes reads it, at the moment of asking (see viewOf); without it,
  *   Context's last view.
  * @param {?(place: object, pick: {satellite: string, day: string},
- *   scope: object) => Promise<boolean | {run: object}>} [options.showImagery]
+ *   scope: object, params: {buffer_km?: number}) => Promise<boolean | {run: object}>} [options.showImagery]
  *   Shows a pass's picture in Recent Imagery over the run's place
- *   (`imageryPlace`) or its scope, `{run}` when a Recent Imagery run shows
+ *   (`imageryPlace`, its buffered area) or its scope with the run's buffer, `{run}` when a Recent Imagery run shows
  *   it; without it, Image does nothing.
  * @returns {{registry: object, runs: object, scopes: () => object[],
  *   start: (request: object) => {run?: object, error?: Error},
@@ -420,16 +424,22 @@ export function installWorkflows({
     framePath: (runId, index) => {
       const record = runs.get(runId);
       return record
-        ? pathFrame(record.resolvedInput.scope, record.evidence[index]?.track)
+        ? pathFrame(areaOfRun(record), record.evidence[index]?.track)
         : null;
     },
     // A pass's picture: its satellite's day over the run's own place.
     showImagery: (runId, index) => {
       const record = runs.get(runId);
       const pick = record?.evidence[index]?.imagery;
-      const place = pick ? imageryPlace(record.resolvedInput.scope) : null;
+      const place = pick ? imageryPlace(areaOfRun(record)) : null;
+      const km = record?.resolvedInput.params?.buffer_km;
       return place && showImagery
-        ? showImagery(place, pick, record.resolvedInput.scope)
+        ? showImagery(
+            place,
+            pick,
+            record.resolvedInput.scope,
+            km ? { buffer_km: km } : {},
+          )
         : false;
     },
     open: ({ layerId, id }) => {

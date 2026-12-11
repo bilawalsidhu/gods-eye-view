@@ -221,12 +221,25 @@ export function createRuns({
     }
   };
 
+  /** A live run off the map: its buffer's outline goes with its imagery. */
+  const offMap = (runId) => {
+    const record = records.get(runId);
+    if (!record) return;
+    const patch = {};
+    if (record.liveOn) patch.liveOn = false;
+    if (record.artifactsShown) {
+      artifacts?.hide(runId);
+      patch.artifactsShown = false;
+    }
+    if (Object.keys(patch).length) update(runId, patch);
+  };
+
   /** The live run `runId` lets go of the map: `stop` once, if it held it. */
   const letGo = (runId) => {
     const record = records.get(runId);
     if (!record?.live || holders.get(record.workflowId) !== runId) return;
     holders.delete(record.workflowId);
-    if (record.liveOn) update(runId, { liveOn: false });
+    offMap(runId);
     const stop = registry.get(record.workflowId)?.live?.stop;
     try {
       const stopping = stop?.(records.get(runId));
@@ -242,8 +255,7 @@ export function createRuns({
   /** Run `runId` takes the map over from its workflow's holder, without `stop`. */
   const hold = (workflowId, runId) => {
     const previous = holders.get(workflowId);
-    if (previous && previous !== runId && records.get(previous)?.liveOn)
-      update(previous, { liveOn: false });
+    if (previous && previous !== runId) offMap(previous);
     holders.set(workflowId, runId);
   };
 
@@ -317,11 +329,13 @@ export function createRuns({
     try {
       const area = await runScope(def, params, scope);
       if (controller.signal.aborted) return;
+      if (area?.buffer) update(runId, { runScope: frozenCopy(area) });
       if (!area) {
         lose();
         return finish(runId, {
           status: 'failed',
           liveOn: false,
+          runScope: null,
           error: NOTHING_LEFT,
         });
       }
@@ -419,7 +433,10 @@ export function createRuns({
       if (controller.signal.aborted) return;
       if (!scope)
         return finish(runId, { status: 'failed', error: NOTHING_LEFT });
-      const args = def.toArgs ? def.toArgs(params, scope) : { ...params };
+      if (scope.buffer) update(runId, { runScope: frozenCopy(scope) });
+      // The buffer is the run's, applied to the scope: a tool never sees it.
+      const { buffer_km: _buffer, ...toolParams } = params;
+      const args = def.toArgs ? def.toArgs(params, scope) : toolParams;
       const result = await client.call(def.tool, args, {
         signal: controller.signal,
       });
@@ -555,6 +572,8 @@ export function createRuns({
           liveOn: false,
           // A live run's own view of its results, kept to reopen it so.
           viewState: null,
+          // The buffered area it ran on, when it took a buffer; else null.
+          runScope: null,
         }),
       );
       const controller = track(runId, workflowId);
@@ -609,7 +628,7 @@ export function createRuns({
       if (entry) {
         entry.controller.abort();
         finish(runId, { status: 'cancelled', liveOn: false });
-      } else if (records.get(runId)?.liveOn) update(runId, { liveOn: false });
+      } else offMap(runId);
       return true;
     },
     /** Keep a live run's view of its results (plain data), to reopen it so. */

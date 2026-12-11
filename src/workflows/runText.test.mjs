@@ -111,3 +111,11 @@ test('a buffered run’s name says how far its place grew or shrank', () => {
   assert.equal(runName(run(2.5)), 'Lake Tahoe + 2.5 km · Recent imagery');
   assert.equal(runName({ ...run(2), name: 'Tahoe watch' }), 'Tahoe watch', 'the person’s own name stays');
 });
+
+test('a run’s settings in words list its buffer', () => {
+  const def = { controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }] };
+  assert.equal(runSettingsText(def, { hours: 24, buffer_km: 2 }), 'Hours 24, Buffer +2 km');
+  assert.equal(runSettingsText(def, { hours: 24, buffer_km: -1.5 }), 'Hours 24, Buffer −1.5 km');
+  assert.equal(runSettingsText(def, { hours: 24, buffer_km: 0 }), 'Hours 24');
+  assert.equal(runSettingsText(def, { hours: 24 }), 'Hours 24');
+});

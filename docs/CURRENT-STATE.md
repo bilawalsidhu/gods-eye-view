@@ -1027,7 +1027,9 @@ imported or found area or line, Buffer (km, after "Runs on") grows the shape
 by that much, or shrinks an area by up to 5 km; the run draws the buffered
 outline dashed and its name says so ("Lake Tahoe + 2 km · Recent imagery").
 The Buffer starts at 0 for each place, Edit shows the run's own, and the
-view, a pin and Next pass of a satellite have none. A drawn shape's
+view, a selected item, a pin and Next pass of a satellite have none. Opening
+the run frames the buffered area, and its outline leaves the map with the
+run (Hide on map, a newer run, the layer turned off). A drawn shape's
 card opens Setup on that shape. The list
 follows the selection and the drawings; Run refuses when the place it shows
 has gone rather than run somewhere else. Setup keeps what was entered

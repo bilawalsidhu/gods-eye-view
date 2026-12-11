@@ -413,3 +413,22 @@ test('typed chat runs say chat; voice runs say voice', async () => {
   );
   assert.equal(voice.started[0].origin, 'voice');
 });
+
+test('a buffer the run refuses says why, for the model to say', async () => {
+  const { workflows } = setup({ scopes: [VIEW, RESOLVED] });
+  const off = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', areaId: 'osm:r42', buffer_km: 0.3 },
+    {},
+  );
+  assert.equal(off.ok, false);
+  assert.equal(off.code, 'INVALID_BUFFER');
+  assert.match(off.say, /0\.5 km/);
+  const far = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', areaId: 'osm:r42', buffer_km: 80 },
+    {},
+  );
+  assert.equal(far.code, 'INVALID_BUFFER');
+  assert.match(far.say, /-5 to 50 km/);
+});

@@ -160,6 +160,11 @@ export function runSettingsText(def, params = {}) {
       if (text) words.push(text);
     } else if (typeof value === 'string' && value) words.push(value);
   }
+  const km = params.buffer_km;
+  if (Number.isFinite(km) && km !== 0)
+    words.push(
+      `${t('Buffer')} ${km > 0 ? '+' : '−'}${formatNumber(Math.abs(km))} ${t('km')}`,
+    );
   return words.join(', ');
 }
 

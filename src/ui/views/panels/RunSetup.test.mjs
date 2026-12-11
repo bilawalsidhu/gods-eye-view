@@ -447,6 +447,8 @@ test('a line’s Buffer has no negative values', async (t) => {
   assert.equal(bufferField().step, '0.5');
   await pick(store, 'l');
   assert.equal(bufferField().min, '0', 'a line only grows');
+  // A decimal keypad on a phone has no minus key: the number keyboard does.
+  assert.equal(bufferField().hasAttribute('inputmode'), false);
 });
 
 test('Run sends buffer_km', async (t) => {
