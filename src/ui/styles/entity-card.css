@@ -2818,6 +2818,16 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   inset-inline-end: 0;
 }
 
+/* "now" on the now line, which runs from the inline start: physical, so
+   mirrored in a right-to-left page. */
+.run-passes__scale span.run-passes__scale-now {
+  left: var(--at);
+}
+
+[dir='rtl'] .run-passes__scale span.run-passes__scale-now {
+  left: calc(100% - var(--at));
+}
+
 /* Every row on one grid (subgrid all the way down), so the time, peak and
    countdown columns line up across days. A row's hover and the card's row
    fill the box edge to edge (`::before`) while its text keeps the box's

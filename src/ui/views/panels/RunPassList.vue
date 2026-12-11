@@ -131,7 +131,8 @@ const past = computed(() => {
 });
 // Start, middle and end of the bar: the start's clock time and hours from it,
 // or clock times when a capped list ends the bar early; with a row per
-// satellite, hours from the run's time ("-24 h", "7:32 PM", "+24 h").
+// satellite, hours from the run's time ("-24 h", "7:32 PM", "+24 h"), the
+// middle then "now 7:32 PM" on the now line while the clock is in the window.
 const scale = computed(() => {
   const { fromMs, toMs } = bounds.value;
   if (bySatellite.value) return [fromMs, (fromMs + toMs) / 2, toMs].map((ms) => scaleMark(ms, runMs.value));
@@ -139,6 +140,17 @@ const scale = computed(() => {
   if (capped.value) return [start, passClock(isoAt((fromMs + toMs) / 2)), passClock(isoAt(toMs))];
   return [start, t('+{n} h', { n: formatNumber(hours.value / 2) }), t('+{n} h', { n: formatNumber(hours.value) })];
 });
+// "now" moves with the clock, its label kept clear of the two ends' labels
+// (centred no further out than 22% from either end); past the window the
+// middle is the run's time again.
+const nowMark = computed(() =>
+  bySatellite.value && past.value > 0 && past.value < 100
+    ? {
+        text: t('now {time}', { time: passClock(isoAt(now.value)) }),
+        at: `${Math.round(Math.min(78, Math.max(22, past.value)) * 10) / 10}%`,
+      }
+    : null,
+);
 const days = computed(() => passDays(entries.value));
 const several = computed(() => new Set(entries.value.map(({ item }) => runText(item.label))).size > 1);
 
@@ -331,8 +343,10 @@ function pick(index) {
         <span v-if="bySatellite && past > 0 && past < 100" class="run-passes__now" :style="{ insetInlineStart: `${past}%` }"></span>
       </div>
       <p class="run-passes__scale">
-        <span><bdi dir="ltr">{{ scale[0] }}</bdi></span><span><bdi dir="ltr">{{ scale[1] }}</bdi></span
-        ><span><bdi dir="ltr">{{ scale[2] }}</bdi></span>
+        <span><bdi dir="ltr">{{ scale[0] }}</bdi></span
+        ><span v-if="nowMark" class="run-passes__scale-now" data-run-scale-now :style="{ '--at': nowMark.at }"
+          ><bdi dir="ltr">{{ nowMark.text }}</bdi></span
+        ><span v-else><bdi dir="ltr">{{ scale[1] }}</bdi></span><span><bdi dir="ltr">{{ scale[2] }}</bdi></span>
       </p>
       <div v-if="bySatellite" class="nearby-lists run-passes__days">
         <div v-for="part in sections" :key="part.key" class="run-passes__section" :data-run-section="part.key">

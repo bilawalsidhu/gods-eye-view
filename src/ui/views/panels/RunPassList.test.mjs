@@ -586,15 +586,16 @@ test('the bar runs from hours back to hours ahead, with a now line and a tick pe
   });
   const scale = $$('.run-passes__scale span').map(text);
   assert.equal(scale[0], '-24 h');
-  assert.match(scale[1], /^\d{1,2}:\d\d/);
+  assert.match(scale[1], /^now \d{1,2}:\d\d( [AP]M)?$/);
   assert.equal(scale[2], '+24 h');
+  assert.match($('[data-run-scale-now]').style.getPropertyValue('--at'), /^(49|50)(\.\d+)?%$/);
   assert.equal($$('[data-run-window] .run-passes__tick').length, 2);
   const line = $('[data-run-window] .run-passes__now');
   assert.ok(line, 'a now line');
   assert.match(line.style.insetInlineStart, /^(49|50)(\.|%)/);
 });
 
-test('a run opened again later marks the time it ran mid-bar, not now', async (t) => {
+test('a run opened again later puts now where the clock is, with the line, not at the time it ran', async (t) => {
   await mount(t, {
     back: 24,
     ranAt: -120,
@@ -602,9 +603,35 @@ test('a run opened again later marks the time it ran mid-bar, not now', async (t
   });
   const scale = $$('.run-passes__scale span').map(text);
   assert.equal(scale[0], '-24 h');
-  assert.doesNotMatch(scale[1], /now/);
+  assert.match(scale[1], /^now \d{1,2}:\d\d( [AP]M)?$/);
+  assert.equal(scale[2], '+24 h');
+  // Two hours into a 48-hour bar that began 24 hours before the run.
+  const at = parseFloat($('[data-run-scale-now]').style.getPropertyValue('--at'));
+  assert.ok(at > 53.5 && at < 55, String(at));
+  assert.ok(Math.abs(parseFloat($('[data-run-window] .run-passes__now').style.insetInlineStart) - at) < 0.5, 'label on the line');
+});
+
+test('near the window’s end the now label stays clear of +24 h; the line keeps the true time', async (t) => {
+  await mount(t, {
+    back: 24,
+    ranAt: -23 * 60,
+    evidence: [satellite('ICEYE-X66', 10), satellite('ICEYE-X52', -16, { section: 'recent' })],
+  });
+  assert.equal($('[data-run-scale-now]').style.getPropertyValue('--at'), '78%');
+  assert.ok(parseFloat($('[data-run-window] .run-passes__now').style.insetInlineStart) > 97);
+});
+
+test('a run opened after its window ended marks the time it ran mid-bar, without now', async (t) => {
+  await mount(t, {
+    back: 24,
+    ranAt: -25 * 60,
+    evidence: [satellite('ICEYE-X52', -26 * 60, { section: 'recent' })],
+  });
+  const scale = $$('.run-passes__scale span').map(text);
+  assert.equal(scale[0], '-24 h');
   assert.match(scale[1], /^\d{1,2}:\d\d( [AP]M)?$/);
   assert.equal(scale[2], '+24 h');
+  assert.equal($('[data-run-scale-now]'), null);
 });
 
 test('Imaging passes: a later satellite picked is named by its place in the list, not as the next pass', async (t) => {
