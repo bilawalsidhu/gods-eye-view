@@ -88,7 +88,11 @@ async function cancelDisable(manager, layer, read) {
     }
   });
   void manager.setEnabled(layer.id, false);
-  await read.started;
+  assert.notEqual(
+    await within(read.started),
+    'waiting',
+    'the cancelled turn-off reads again',
+  );
   return { reenable };
 }
 
