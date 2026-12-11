@@ -195,3 +195,33 @@ test("a capped list's window ends at its last pass", () => {
     toMs: START + 308 * MIN,
   });
 });
+
+test("a radar's card says how far out it looks, even on a standing plan whose ring is its swath", () => {
+  const radar = (field) =>
+    Object.fromEntries(
+      passFacts(
+        passItem(START + 60 * MIN, 6, {
+          imaging: {
+            coverage: 'swath',
+            closest: iso(START + 63 * MIN),
+            km: 0,
+            offNadir: 30,
+            sun: 20,
+            daylight: true,
+            sensor: 'C-SAR',
+            field,
+          },
+        }),
+        WINDOW,
+      ).map((fact) => [fact.key, fact.value]),
+    );
+  assert.equal(
+    radar({ kind: 'swath', inner_km: 343, outer_km: 617, side: 'right' }).track,
+    '0 km away · looks 343–617 km out',
+  );
+  // A swath centred on the track still reads as one.
+  assert.equal(
+    radar({ kind: 'swath', inner_km: 0, outer_km: 145, side: null }).track,
+    '0 km away · swath reaches 145 km',
+  );
+});

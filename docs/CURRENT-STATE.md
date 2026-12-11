@@ -1025,12 +1025,18 @@ by default, or matching a name, that can image the place, listed under
 Coming up, its next pass, and Recent, its last. Each row says how, from the
 sensor data (`src/data/imagingSensors.js`): in its swath, in reach (it can
 point or look at the place within the angles its operator usually uses, with
-the off-nadir angle it needs and how far the place's near edge is from its
-track), at the edge of reach (only past those usual angles, up to its
+the off-nadir angle it needs and how far from its track it would look), at the edge of reach (only past those usual angles, up to its
 maximum: the pack's `usualOffNadirDeg` and `usualIncidenceDeg`), dark (an
 optical sensor with the sun below 5°) or overhead (no sensor data, only how
-high it rises). A drawn shape counts by its farthest corner. Show "Can image
-it", the default, keeps swath and reach passes in light, and a note counts
+high it rises). A drawn line or shape, a site or the view counts by its
+outline: the ground it covers across each pass's track (a view half the
+world wide or reaching a pole by the circle round its centre), and the angle
+and distance on a row are taken where the sensor would look, the place's
+ground nearest the track inside its field; the card's distance is how far
+the track passes the place. A radar on a standing plan (`tasked: false`:
+Sentinel-1, NISAR, RCM, ALOS) has the place in its swath, on the side it
+usually looks to; a radar row gives the incidence there and which side of
+its track the place is on. Show "Can image it", the default, keeps swath and reach passes in light, and a note counts
 the satellites left out because they reach the place only at the edge;
 "Every pass overhead" adds edge and dark passes and satellites without
 sensor data, and only then shows the lowest peak elevation for them. The run
@@ -5494,6 +5500,13 @@ green, white-ringed dot per registry system, 5 km up so terrain never hides
 it, shown only while the layer is on and stations are not drawn. Clicking one
 flies straight down into the city from 20 km, an explicit camera action like
 the other camera controls (`attachShellServices({ runNavigation })`).
+Rail and Transit mark their feeds the same way above their gate: a dot per
+feed the layer can load (the server's feed catalog once it has answered, else
+the bundled feeds), blue for Rail and amber for Transit, white-ringed, 5 km up
+(`src/data/coverageMarkers.js`). Transit now reads its catalog as soon as the
+layer is on, so the catalog's feeds are marked from orbit too. Clicking a dot
+flies straight down over the feed's centre to twice its load radius up (40 km
+to 2,000 km), through the same `runNavigation`.
 
 ## Places and CCTV request bounds
 
