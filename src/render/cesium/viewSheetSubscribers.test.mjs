@@ -581,21 +581,25 @@ for (const scale of [1, 0.5]) {
       ]);
       return part.sets.get(id).host;
     };
-    for (const order of [
-      [fits, stale],
-      [stale, fits],
+    for (const [name, order] of [
+      ['fitting first', [fits, stale]],
+      ['stale first', [stale, fits]],
     ]) {
-      const { context } = fakeSheetGpuContext(t);
-      const hosts = order.map((layout, i) => hostOf(`gpu:layout-${i}`, layout));
-      for (const host of hosts) {
-        host._syncViews(context);
-        await settle();
-      }
-      assert.deepEqual(
-        hosts.map((host) => host.viewsState()),
-        order.map((layout) => (layout === fits ? 'ready' : 'failed')),
-      );
-      for (const host of hosts) host.destroy();
+      await t.test(name, async (t) => {
+        const { context } = fakeSheetGpuContext(t);
+        const hosts = order.map((layout, i) =>
+          hostOf(`gpu:layout-${i}`, layout),
+        );
+        for (const host of hosts) {
+          host._syncViews(context);
+          await settle();
+        }
+        assert.deepEqual(
+          hosts.map((host) => host.viewsState()),
+          order.map((layout) => (layout === fits ? 'ready' : 'failed')),
+        );
+        for (const host of hosts) host.destroy();
+      });
     }
   });
 }
