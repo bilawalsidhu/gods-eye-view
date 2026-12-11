@@ -5968,13 +5968,13 @@ creates its tileset with the cache `photorealCacheBudget`
 cache Cesium's Google helper sets: `cacheBytes` 1536 MiB and
 `maximumCacheOverflowBytes` 1024 MiB. Touch-only devices (a coarse pointer and
 no fine one, as phones and most tablets report) and browsers reporting
-`navigator.deviceMemory` of 4 GB or less get 384 MiB and 128 MiB. iOS Safari
-closes a tab at around 0.5 to 1.5 GB of memory. On an iPhone-sized screen
-(390 x 844 at device pixel ratio 3) the desktop cache grows about 150 MB per
-city view at 500 m, up to its 1,536 MB, while a 256 MiB cache stays near
-255 MB and still draws a street-level city view at full detail; phones get
-384 MiB, half as much again, for headroom when moving between nearby views. A tablet with a trackpad or mouse attached, which reports
-a fine pointer, keeps the desktop cache unless it reports 4 GB or less.
+`navigator.deviceMemory` of 4 GB or less get 160 MiB and 32 MiB (a 192 MiB
+ceiling). iOS Safari closes a tab at around 0.5 to 1.5 GB of memory. On an
+iPhone-sized screen (390 x 844 at device pixel ratio 3) the desktop cache
+grows about 150 MB per city view at 500 m, up to its 1,536 MB, while a
+street-level city view still draws at full detail within the smaller cache.
+A tablet with a trackpad or mouse attached, which reports a fine pointer,
+keeps the desktop cache unless it reports 4 GB or less.
 
 The cache bounds tile content only. Google's tileset is thousands of nested
 tileset files, and Cesium keeps every tile header it has discovered for as
@@ -5994,12 +5994,13 @@ slice at a time. A tile last reached before Cesium's frame number wrapped
 later and unchanged counts costs no pass. Cesium asks for a pruned tileset
 again if the view returns, so what is drawn does not change.
 
-The same devices (`isConstrainedMemoryClass`, `src/render/cesium/memoryClass.js`)
-build Cesium primitive geometry in at most 2 workers instead of one per core
-but one (`capGeometryWorkers` in `src/render/cesium/internals.js`, applied
-once per page by `createApplicationViewer` before its first viewer). The cap
-must come before the first geometry task: Cesium never stops a geometry worker
-it has started.
+Touch-only devices and those reporting 4 GB of memory or less
+(`isConstrainedMemoryClass`, `src/render/cesium/memoryClass.js`) also build
+Cesium primitive geometry in at most 2 workers instead of one fewer than the
+CPU cores, with or without Google 3D (`capGeometryWorkers` in
+`src/render/cesium/internals.js`, applied once per page by
+`createApplicationViewer` before its first viewer). The cap must come before
+the first geometry task: Cesium never stops a geometry worker it has started.
 
 ## Atlas marker presentation
 

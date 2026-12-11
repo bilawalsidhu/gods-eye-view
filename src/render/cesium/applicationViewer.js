@@ -155,7 +155,10 @@ export function applicationViewerOptions(
 
 /**
  * Create the standard globe viewer in caller-owned, visible containers;
- * `msaa` as `applicationViewerOptions` takes it.
+ * `msaa` as `applicationViewerOptions` takes it. On a device short of memory
+ * (`isConstrainedMemoryClass`) the first call caps Cesium's primitive geometry
+ * at 2 workers for the whole Cesium instance, every viewer on it included,
+ * for the rest of the page: destroying the viewer does not lift it.
  */
 export function createApplicationViewer({
   container,

@@ -114,9 +114,9 @@ export function onEngineWorkCompleted({ RequestScheduler, TaskProcessor }, cb) {
 }
 
 /**
- * Caps primitive geometry at `limit` workers. Cesium makes one `createGeometry`
- * processor per core but one (`Primitive.js`); each starts its worker on its
- * first task and keeps it for the page's life. Apply before the first geometry
+ * Caps primitive geometry at `limit` workers. Cesium makes one
+ * `createGeometry` processor for each CPU core but one (`Primitive.js`); each
+ * starts its worker on its first task and keeps it for the page's life. Apply before the first geometry
  * task: a worker started earlier is never stopped. `_workerPath` names a
  * processor's worker script.
  * @param {{TaskProcessor: Function}} cesium The Cesium namespace.
