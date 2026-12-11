@@ -352,6 +352,15 @@ export const useRunsStore = defineStore('gev-runs', () => {
     return option ? startWith(workflowId, option.scope, params) : null;
   }
 
+  /**
+   * Setup on the place listed under `scopeKey` now, nothing run until Run;
+   * null without the workflow or that place.
+   */
+  function openSetupOn(workflowId, scopeKey) {
+    if (!host?.scopes?.().some((entry) => entry.key === scopeKey)) return null;
+    return openSetup(workflowId, { scopeKey }) || null;
+  }
+
   /** Show a run's detail; a live one off the map takes it again. */
   function select(runId) {
     closeSetup();
@@ -484,6 +493,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     },
     startWith,
     startOn,
+    openSetupOn,
     settingsOf,
     openSetup,
     closeSetup,
