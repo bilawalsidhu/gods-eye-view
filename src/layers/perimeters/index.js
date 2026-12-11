@@ -534,8 +534,8 @@ export function createFirePerimetersLayer({
             publishLabels();
         }) ?? null;
       // A turn-off the data manager cancelled has let the drawing go already:
-      // read again before the layer counts as on.
-      if (compensation) return layer.update();
+      // read again. Not awaited, so a later turn-off or destroy aborts it.
+      if (compensation) void layer.update();
     },
 
     disable() {

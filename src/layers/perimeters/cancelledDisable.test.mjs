@@ -34,11 +34,25 @@ const snapshot = () => ({
   ],
 });
 
-test('a cancelled disable restores ON with the drawing', async (t) => {
-  const viewer = { scene: { pick: () => null } };
-  const { draw } = bindFakeDraw(viewer);
+// The first read answers at once; every later one waits for release().
+function slowLayer() {
+  const read = { calls: 0, aborted: false, release: () => {} };
+  let started;
+  read.started = new Promise((r) => (started = r));
   const layer = perimeters.createFirePerimetersLayer({
-    source: { getSnapshot: async () => snapshot() },
+    source: {
+      getSnapshot: async ({ signal } = {}) => {
+        if (++read.calls === 1) return snapshot();
+        started();
+        return new Promise((resolve, reject) => {
+          read.release = () => resolve(snapshot());
+          signal?.addEventListener('abort', () => {
+            read.aborted = true;
+            reject(signal.reason);
+          });
+        });
+      },
+    },
     overlayHost: {
       setEntries() {},
       setVisible() {},
@@ -48,26 +62,19 @@ test('a cancelled disable restores ON with the drawing', async (t) => {
     inciwebSource: { getIndex: async () => [] },
     inciwebPublications: { getPublication: async () => null },
   });
-  const live = (suffix) =>
-    [...draw.sets.values()].find(
-      (r) => !r.disposed && r.spec.id.endsWith(suffix),
-    );
-  const shown = () =>
-    ['fills', 'lines', 'halos', 'markers'].map((k) => {
-      const s = live(':' + k);
-      return s ? `${k}:${s.items.size}:${s.show !== false}` : `${k}:none`;
-    });
-  const manager = new LayerLifecycle(viewer);
-  t.after(() => manager.destroyAll());
-  manager.register(layer);
-  assert.equal(await manager.setEnabled(layer.id, true), true);
-  const before = shown();
-  assert.deepEqual(before, [
-    'fills:1:true',
-    'lines:1:true',
-    'halos:1:true',
-    'markers:1:true',
+  return { layer, read };
+}
+
+const within = (promise, ms = 300) =>
+  Promise.race([
+    promise,
+    new Promise((r) => setTimeout(() => r('waiting'), ms)),
   ]);
+
+// Turns the layer on, then off with a turn-on that cancels the turn-off, and
+// returns that turn-on once the read it starts reaches the source.
+async function cancelDisable(manager, layer, read) {
+  assert.equal(await manager.setEnabled(layer.id, true), true);
   let reenable = null;
   let armed = true;
   manager.subscribe((c) => {
@@ -77,12 +84,58 @@ test('a cancelled disable restores ON with the drawing', async (t) => {
       c.lifecycleState === 'disabling'
     ) {
       armed = false;
-      queueMicrotask(() => {
-        reenable = manager.setEnabled(layer.id, true);
-      });
+      queueMicrotask(() => (reenable = manager.setEnabled(layer.id, true)));
     }
   });
-  await manager.setEnabled(layer.id, false);
-  assert.equal(await reenable, true);
-  assert.deepEqual(shown(), before, 'geometry back when ON settles');
+  void manager.setEnabled(layer.id, false);
+  await read.started;
+  return { reenable };
+}
+
+test('a cancelled disable restores ON, then the drawing once the read lands', async (t) => {
+  const viewer = { scene: { pick: () => null } };
+  const { draw } = bindFakeDraw(viewer);
+  const { layer, read } = slowLayer();
+  const manager = new LayerLifecycle(viewer);
+  t.after(() => {
+    read.release();
+    return manager.destroyAll();
+  });
+  manager.register(layer);
+  const counts = () =>
+    ['fills', 'lines', 'halos', 'markers'].map(
+      (k) =>
+        [...draw.sets.values()].find(
+          (r) => !r.disposed && r.spec.id.endsWith(':' + k),
+        )?.items.size ?? 0,
+    );
+  const { reenable } = await cancelDisable(manager, layer, read);
+  assert.equal(await within(reenable), true, 'ON settles before the read');
+  assert.deepEqual(counts(), [0, 0, 0, 0]);
+  read.release();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(counts(), [1, 1, 1, 1]);
 });
+
+for (const next of ['turn-off', 'destroy'])
+  test(`a ${next} after a cancelled disable aborts its read and does not wait`, async () => {
+    const viewer = { scene: { pick: () => null } };
+    bindFakeDraw(viewer);
+    const { layer, read } = slowLayer();
+    const manager = new LayerLifecycle(viewer);
+    manager.register(layer);
+    try {
+      const { reenable } = await cancelDisable(manager, layer, read);
+      assert.equal(await within(reenable), true, 'ON settles before the read');
+      const settled = await within(
+        next === 'turn-off'
+          ? manager.setEnabled(layer.id, false)
+          : manager.destroyLayer(layer.id),
+      );
+      assert.notEqual(settled, 'waiting', `${next} waits for the source`);
+      assert.equal(read.aborted, true, 'the read is aborted');
+    } finally {
+      read.release();
+      await manager.destroyAll();
+    }
+  });
