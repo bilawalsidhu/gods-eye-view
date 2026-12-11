@@ -70,6 +70,9 @@ const AWARENESS_SECTIONS = [
   },
   {
     key: 'aircraft',
+    // Named apart from the military section above it, so "unavailable" here
+    // does not read as every aircraft feed being down.
+    name: 'Other aircraft',
     tool: 'aircraft_in_area',
     args: (area) => ({ area: area.argument, limit: AWARENESS_LIMIT }),
   },
@@ -112,8 +115,12 @@ function sectionArea(resolved, original) {
   };
 }
 
-/** A section's key as words: "military_aircraft" reads "Military aircraft". */
-function sectionName(key) {
+/**
+ * A section's name in the summary: its own `name`, or its key as words
+ * ("military_aircraft" reads "Military aircraft").
+ */
+function sectionName({ key, name }) {
+  if (name) return name;
   const words = key.replace(/_/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -134,7 +141,8 @@ async function runSections(all, area, { tools, signal }) {
   signal?.throwIfAborted();
   const answers = {};
   const lines = [];
-  sections.forEach(({ key }, index) => {
+  sections.forEach((section, index) => {
+    const { key } = section;
     const result = results[index];
     if (result.status === 'fulfilled') {
       answers[key] = { summary: result.value.summary, data: result.value.data };
@@ -146,8 +154,10 @@ async function runSections(all, area, { tools, signal }) {
         reason: known ? result.reason.message : 'unavailable right now',
       };
       // Said in the summary too, which is what a reader takes first: a
-      // section left out of it reads as nothing to report.
-      lines.push(`${sectionName(key)}: unavailable.`);
+      // section left out of it reads as nothing to report. A known reason
+      // (a missing key, say) follows, so the reader knows what would fix it.
+      const why = known ? ` ${result.reason.message.replace(/\.?$/, '.')}` : '';
+      lines.push(`${sectionName(section)}: unavailable.${why}`);
     }
   });
   return { answers, lines };
