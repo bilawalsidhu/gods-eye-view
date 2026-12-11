@@ -10,6 +10,7 @@ import {
   selectImagery,
 } from './imageryActions.js';
 import { createAreaStore } from '../data/areaStore.js';
+import { presentResult } from './resultDisplay.js';
 
 const NOW = Date.parse('2026-09-23T12:00:00Z');
 
@@ -39,6 +40,7 @@ function fakeLayer({
   error = null,
   tenMetre = 'ok',
   comparison = true,
+  rejectKeys = [],
 } = {}) {
   let snapshot = {
     searching: false,
@@ -114,6 +116,7 @@ function fakeLayer({
     },
     setAssignment(slot, key) {
       calls.push(['setAssignment', slot, key]);
+      if (rejectKeys.includes(key)) return false;
       set({
         pins: { ...snapshot.pins, [slot]: { key, label: `${key} label` } },
       });
@@ -123,10 +126,10 @@ function fakeLayer({
         const both = snapshot.mode === 'ab' && shown.a && shown.b;
         set({
           shown,
-          ...(both && comparison
+          ...(both && comparison === true
             ? { comparison: { active: true, suspended: false } }
             : {}),
-          ...(both && !comparison
+          ...(both && comparison === false
             ? { error: 'Esri map unavailable · no swipe' }
             : {}),
         });
@@ -906,12 +909,12 @@ test('with no earlier day the after day shows alone and the answer says so', asy
 });
 
 test('a bad beforeDate is refused before anything changes', async () => {
-  const layer = fakeLayer();
-  const result = await findImagery(deps(layer).value, {
-    beforeDate: 'last week',
-  });
-  assert.equal(result.code, 'BAD_VALUE');
-  assert.deepEqual(layer.calls, []);
+  for (const beforeDate of ['last week', 'November 5', '2026-9-1']) {
+    const layer = fakeLayer();
+    const result = await findImagery(deps(layer).value, { beforeDate });
+    assert.equal(result.code, 'BAD_VALUE', beforeDate);
+    assert.deepEqual(layer.calls, []);
+  }
 });
 
 test('the real layer shows before and after in its A/B swipe', async () => {
@@ -966,4 +969,69 @@ test('a pick that is itself the only day before beforeDate shows alone, said as 
   assert.equal(result.shown.date, '2026-09-10');
   assert.equal(result.before, null);
   assert.match(result.say, /no day earlier than it up to 2026-09-14/);
+});
+
+test(
+  'a swipe still starting when the wait ends is said to be loading, not refused',
+  async () => {
+    const result = await findImagery(
+      deps(fakeLayer({ comparison: 'pending' })).value,
+      {
+        dateRange: { from: '2026-09-15', to: '2026-09-23' },
+        beforeDate: '2026-09-14',
+      },
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.sideBySide, false);
+    assert.match(result.say, /the swipe is still loading$/);
+  },
+  { timeout: 15_000 },
+);
+
+test('a rejected after pin puts A and the mode back as they were', async () => {
+  const layer = fakeLayer({ rejectKeys: ['S30:2026-09-18'] });
+  const result = await findImagery(deps(layer).value, {
+    dateRange: { from: '2026-09-15', to: '2026-09-23' },
+    beforeDate: '2026-09-14',
+  });
+  assert.equal(result.code, 'PIN_REJECTED');
+  const snapshot = layer.getSnapshot();
+  assert.equal(snapshot.pins.a.key, null);
+  assert.equal(snapshot.mode, 'image');
+});
+
+test("the card names each day's source when before and after differ", () => {
+  const result = {
+    ok: true,
+    action: 'find_imagery',
+    count: 2,
+    total: 2,
+    shown: {
+      date: '2026-09-18',
+      source: 'Sentinel-2 · 10 m',
+      cloudPct: 3,
+      onMap: true,
+    },
+    before: {
+      date: '2026-09-10',
+      source: 'Landsat 8/9',
+      cloudPct: 4,
+      onMap: true,
+    },
+    sideBySide: true,
+    say: '',
+    display: { window: 'the catalog covers the last 30 days' },
+  };
+  assert.equal(
+    presentResult('find_imagery', result).display.title,
+    'Landsat 8/9 · 2026-09-10 → Sentinel-2 · 10 m · 2026-09-18',
+  );
+  const same = {
+    ...result,
+    before: { ...result.before, source: 'Sentinel-2 · 10 m' },
+  };
+  assert.equal(
+    presentResult('find_imagery', same).display.title,
+    'Sentinel-2 · 10 m · 2026-09-10 → 2026-09-18',
+  );
 });

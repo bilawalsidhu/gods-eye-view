@@ -208,10 +208,18 @@ export async function findImagery(
 
   const range = imageryDateRange(args.dateRange, now());
   if (range?.error) return fail('BAD_VALUE', range.error);
+  if (
+    args.beforeDate !== undefined &&
+    args.beforeDate !== null &&
+    !(
+      /^\d{4}-\d{2}-\d{2}$/.test(String(args.beforeDate)) &&
+      Number.isFinite(Date.parse(args.beforeDate))
+    )
+  )
+    return fail('BAD_VALUE', 'beforeDate needs an ISO date (YYYY-MM-DD).');
   const beforeRange = args.beforeDate
     ? imageryDateRange({ to: args.beforeDate }, now())
     : null;
-  if (beforeRange?.error) return fail('BAD_VALUE', beforeRange.error);
   const maxCloudPct =
     args.maxCloudPct === undefined || args.maxCloudPct === null
       ? null
@@ -440,10 +448,17 @@ export async function findImagery(
     const pin = (slot, candidate) =>
       layer.setAssignment(slot, candidate.key) ||
       layer.getSnapshot().pins?.[slot]?.key === candidate.key;
+    const prior = layer.getSnapshot();
     if (earlier) layer.setMode?.('ab');
     const rejected = [pins.a, pins.b].find(
       (candidate, index) => candidate && !pin(index ? 'b' : 'a', candidate),
     );
+    if (rejected && earlier) {
+      // Half a pair is not left behind: A and the mode go back as they were.
+      layer.setAssignment('a', prior.pins?.a?.key ?? null);
+      if (prior.pins?.b?.key) layer.setAssignment('b', prior.pins.b.key);
+      if (prior.mode) layer.setMode?.(prior.mode);
+    }
     owned = panelOwnershipKey(layer.getSnapshot());
     if (rejected)
       return fail(
@@ -504,9 +519,15 @@ export async function findImagery(
     // Both days on the map do not make a swipe: the layer may have no
     // comparison here (no globe map, or the Esri map is unavailable).
     const sideBySide = earlier ? snapshot.comparison?.active === true : null;
+    // Not showing only for a reason the layer gives; otherwise it is starting.
+    const swipeRefused = Boolean(
+      snapshot.comparison?.suspended || snapshot.error,
+    );
     const noSwipe =
       onMapBoth && !sideBySide
-        ? ` — both are pinned, but the swipe is not showing${snapshot.error ? ` (${snapshot.error})` : ''}`
+        ? swipeRefused
+          ? ` — both are pinned, but the swipe is not showing${snapshot.error ? ` (${snapshot.error})` : ''}`
+          : ' — the swipe is still loading'
         : '';
     const daySay = (day, pct, words) =>
       `${day}${pct !== null ? `, ${pct}${words}` : ''}`;
