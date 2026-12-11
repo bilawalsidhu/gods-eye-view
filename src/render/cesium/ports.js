@@ -108,6 +108,8 @@ export function cesiumCapabilities(scene, only) {
     scene?.postUpdate
       ? ['northLock']
       : []),
+    // The anchored wheel zoom reads the scene's own controller.
+    ...(scene?.screenSpaceCameraController ? ['zoomAnchor'] : []),
     ...gpuIconCapabilities(scene),
     // Icon sets cluster on screen, on billboards and the GPU (`draw.js`).
     'cluster',

@@ -165,6 +165,25 @@ camera, and the zoom would stop while an icon is under the centre.
 `QA_BASE_URL=http://localhost:5173 node scripts/qa-zoom-under-icon.mjs` checks
 this against a dev server (`npm run dev`).
 
+The selected thing is the exception (`controls.zoomAnchor`,
+`src/data/selectionZoomAnchor.js`, `src/render/cesium/anchoredZoom.js`). A wheel
+or trackpad-pinch gesture that starts zooming in with the cursor within 48 px
+of where the selected plane, satellite or vessel is shown heads for that thing,
+not the ground under it: the eye moves along its ray to the thing, so the thing
+keeps its pixel, and eases to a stop short of it. The stop is ten seconds of the
+thing's own speed, never under its follow minimum (150 m) or over 100 km: about
+2 km for an airliner at cruise and 76 km for a satellite in low orbit, so a
+moving thing the camera does not follow stays in view a while. The whole gesture
+stays anchored once it starts and never reaches Cesium, so it cannot dive past
+the thing; with collision on it never takes the eye under the ground. The
+selecting layer says where the thing is drawn and how fast it moves (its
+selection's `zoomAnchor`, `src/data/clickSelect.js`): the plane's reported
+ground speed, the satellite's SGP4 speed, the ship's reported speed. A gesture
+that starts elsewhere, zooms out, uses a modifier Cesium does not zoom with
+(Shift+wheel), starts within the stop distance, behind the eye or on a thing
+the Earth hides, and any zoom while Follow or the cockpit holds the camera, is
+Cesium's as above. Touch pinch is not anchored.
+
 Cesium's free look (Shift+drag, which turns the camera in place) works only
 below 1,000 km. Above that height a few drags could turn the whole planet out of
 frame and leave only stars, so Shift+drag does nothing there. Cesium also turns

@@ -35,6 +35,7 @@
  *   there; wheels keep Ctrl, the trackpad pinch.
  */
 import * as Cesium from 'cesium';
+import { installAnchoredZoom } from './anchoredZoom.js';
 import { acquireCameraInput } from './cameraInput.js';
 import { installCommandDrag } from './commandDrag.js';
 import { installTrackpadPinchRelay } from './ctrlWheelZoom.js';
@@ -116,6 +117,7 @@ export function createCesiumControls({
   zoomOutGuard = installZoomOutGuard,
   northLockGuard = installNorthLockGuard,
   commandDrag = installCommandDrag,
+  anchoredZoom = installAnchoredZoom,
 }) {
   const ownController = scene.screenSpaceCameraController;
   const controller = ownController ?? controllerDefaults();
@@ -149,6 +151,9 @@ export function createCesiumControls({
   // `northLocked`, and its guard's disposer while it is installed.
   let northLocked = false;
   let releaseNorthLock = null;
+  // `zoomAnchor`, and the anchored zoom's disposer while it is installed.
+  let zoomAnchor = null;
+  let releaseAnchoredZoom = null;
   const guardable = () =>
     Boolean(
       ownController && widget?.camera && widget?.canvas && scene.preRender,
@@ -299,6 +304,23 @@ export function createCesiumControls({
         releaseGuard = null;
       }
     },
+    get zoomAnchor() {
+      return zoomAnchor;
+    },
+    set zoomAnchor(value) {
+      if (value !== null && typeof value !== 'function')
+        throw new TypeError('zoomAnchor must be a function or null');
+      zoomAnchor = value;
+      if (zoomAnchor && !releaseAnchoredZoom && !disposed && guardable())
+        releaseAnchoredZoom = anchoredZoom(widget, {
+          anchor: () => zoomAnchor?.() ?? null,
+          controller,
+        });
+      else if (!zoomAnchor && releaseAnchoredZoom) {
+        releaseAnchoredZoom();
+        releaseAnchoredZoom = null;
+      }
+    },
     get northLocked() {
       return northLocked;
     },
@@ -335,6 +357,8 @@ export function createCesiumControls({
       releaseGuard = null;
       releaseNorthLock?.();
       releaseNorthLock = null;
+      releaseAnchoredZoom?.();
+      releaseAnchoredZoom = null;
       disposed = true;
       cameraInput?.release();
       cameraInput = null;

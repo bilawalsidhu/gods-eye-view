@@ -1351,6 +1351,13 @@ export function createTracking({
     claimSelection('military', icao24, {
       subject: flightState._followTarget,
       origin,
+      // A wheel zoom on it heads for the plane as drawn, and stops ten
+      // seconds of its reported speed short (data/selectionZoomAnchor.js).
+      zoomAnchor: () => ({
+        position: parts.motion._trackedVisualCached() ?? getTrackedPosition(),
+        minRangeM: FOLLOW_MIN_RANGE_M,
+        speedMps: flightState.records.data.get(icao24)?.speedMps,
+      }),
     });
     refreshTrackedReadout(flightState._trackedEntity);
     if (follow) _followTracked();

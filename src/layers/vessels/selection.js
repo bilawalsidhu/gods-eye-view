@@ -12,6 +12,7 @@ import {
 } from '../../data/clickSelect.js';
 import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { FOLLOW_MIN_RANGE_M } from '../../data/trackedCamera.js';
+import { KNOT_MPS } from '../../data/units.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { vec } from '../../geo/index.js';
 import { inputFor } from '../../input/dispatcher.js';
@@ -159,6 +160,20 @@ export function createSelection({
    * icons itself it follows the drawn item. The ship is read by id, so a
    * refresh that replaces its record keeps the follow on it.
    */
+  /** The selected ship as a wheel-zoom anchor: drawn position and speed. */
+  function vesselZoomAnchor(id) {
+    const now =
+      (state.selectedRecord?.id === id ? state.selectedRecord : null) ||
+      state.records.byId.get(id) ||
+      null;
+    if (!now) return null;
+    return {
+      position: components.rendering.drawnPositionNow(now) ?? null,
+      minRangeM: FOLLOW_MIN_RANGE_M,
+      speedMps: Number.isFinite(now.speed) ? now.speed * KNOT_MPS : undefined,
+    };
+  }
+
   function vesselFollowTarget(record) {
     const id = record.id;
     const current = () =>
@@ -289,7 +304,11 @@ export function createSelection({
     state.selectedRecord = record;
     state.followTarget = followTarget;
     // The one selection: any other layer's selected thing lets go.
-    claimSelection('ais-live-vessels', record.id);
+    // It has no selected-thing card subject, but a wheel zoom on it still
+    // heads for the ship as drawn (data/selectionZoomAnchor.js).
+    claimSelection('ais-live-vessels', record.id, {
+      zoomAnchor: () => vesselZoomAnchor(record.id),
+    });
     record.missedRefreshes = 0;
     components.rendering.syncRecordIcon(record);
     // Rebuild the card set immediately so the full-detail card appears on the
