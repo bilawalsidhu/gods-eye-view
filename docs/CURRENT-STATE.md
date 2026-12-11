@@ -5211,13 +5211,14 @@ Pitfalls:
   ground-line worker loads `approximateTerrainHeights.json` itself, so a lost
   network or server fails it. After each failed worker task,
   `guardFailedBuilds()` (`src/render/cesium/failedBuilds.js`) drops that
-  error before the next frame: the shape draws nothing, a warning is logged,
-  and no notice appears. Retry sets aside any failed build too, so one that
-  stopped the loop without a failed task cannot stop it again. A worker
+  error before the next frame: the failed shape draws nothing and a warning
+  is logged. A failed replacement keeps the previous ready geometry, and
+  static lines keep their existing fallback. Retry also sets aside failed
+  builds that would otherwise stop the restarted loop. A worker
   whose terrain heights failed keeps failing ground lines until the page
   reloads.
 - A failed request, including the classless copy a worker posts back, reads
-  as "Network request failed", or "Request failed (HTTP n)" and the start of
+  as "Cesium network error" or "Cesium HTTP n" and a short preview of
   the reply when one came (`describeError()` in `src/app/errors.js`).
 - When the globe draws again, focus goes back where it was, or to the globe's
   canvas, which the map's keys read as the map; the canvas is focusable only

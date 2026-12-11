@@ -20,7 +20,7 @@
  * left out the same way.
  */
 import * as Cesium from 'cesium';
-import { describeError } from '../../app/errors.js';
+import { describeErrorForLog } from '../../app/errors.js';
 import {
   dropFailedBuildError,
   failedBuildIn,
@@ -46,6 +46,7 @@ export function setAsideFailedBuilds(scene) {
       stack.push(...orderedGroundLayers(item));
       continue;
     }
+    if (item?.handlesWorkerBuildFailure) continue;
     const failed = failedBuildIn(item, Cesium);
     if (failed) dropped.push(dropFailedBuildError(failed));
   }
@@ -74,7 +75,7 @@ export function guardFailedBuilds(
     logSetAside = (error) =>
       console.warn(
         '[Render] A shape failed to build and is left out:',
-        error instanceof Error ? error : describeError(error),
+        describeErrorForLog(error),
       ),
   } = {},
 ) {

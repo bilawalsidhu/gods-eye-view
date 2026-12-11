@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.js';
+
 /**
  * Extract a human-readable error message from any thrown value.
  * Handles Error objects, strings, plain objects with message/error fields,
@@ -17,20 +19,28 @@ export function describeError(error) {
     if (maybeMessage) return maybeMessage;
     // A failed Cesium request (`RequestErrorEvent`), or a copy of one a
     // worker posted back: no message, and a status only if a reply came.
-    if ('statusCode' in error) {
+    if (
+      'statusCode' in error &&
+      'response' in error &&
+      'responseHeaders' in error
+    ) {
       const status = error.statusCode;
       const failed =
         Number.isInteger(status) && status > 0
-          ? `Request failed (HTTP ${status})`
-          : 'Network request failed';
+          ? t('{source} HTTP {status}', { source: 'Cesium', status })
+          : t('{source} network error', { source: 'Cesium' });
       // Bound the work before normalizing a reply on the render thread.
       const response = typeof error.response === 'string' ? error.response : '';
       const prefix = response.slice(0, 512);
-      const body = prefix.replace(/\s+/g, ' ').trim();
+      const body = prefix
+        .replace(/[\uD800-\uDBFF]$/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
       if (!body) return failed;
+      const characters = Array.from(body);
       const preview =
-        body.length > 160 || response.length > prefix.length
-          ? `${body.slice(0, 159)}…`
+        characters.length > 160 || response.length > prefix.length
+          ? `${characters.slice(0, 159).join('')}…`
           : body;
       return `${failed}: ${preview}`;
     }
@@ -42,4 +52,16 @@ export function describeError(error) {
     }
   }
   return String(error);
+}
+
+/** Keep stacks for exceptions without logging raw worker request objects. */
+export function describeErrorForLog(error) {
+  if (error instanceof Error) return error;
+  if (
+    typeof error?.name === 'string' &&
+    typeof error?.message === 'string' &&
+    typeof error?.stack === 'string'
+  )
+    return error.stack.slice(0, 4096);
+  return describeError(error);
 }

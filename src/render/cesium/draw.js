@@ -54,7 +54,7 @@ import {
   restoreFrameCamera,
 } from './heights.js';
 import { createModelSets } from './drawModels.js';
-import { materialTexture } from './internals.js';
+import { buildWasSetAside, materialTexture } from './internals.js';
 import { createMeshSets } from './drawMeshes.js';
 import { createQuadSets } from './drawQuads.js';
 import { createCesiumFields } from './drawFields.js';
@@ -399,6 +399,8 @@ class UnpickableGroundPrimitive extends Cesium.GroundPrimitive {
  * error and draws nothing, where a primitive would throw it every frame.
  */
 class StaticLines extends Cesium.Primitive {
+  handlesWorkerBuildFailure = true;
+
   update(frameState) {
     if (this.failed) return;
     try {
@@ -990,6 +992,7 @@ export function createCesiumDraw({
       // What it drew before its ground primitives were ready, still shown.
       retiring: null,
       pending: null,
+      pendingFailed: false,
       // The host's ground primitives, and the collection beside them.
       ground: null,
       own: null,
@@ -1573,6 +1576,7 @@ export function createCesiumDraw({
     // Hidden one by one: a hidden collection would not build them.
     if (waiting) for (const primitive of waiting) primitive.show = false;
     record.pending = waiting;
+    record.pendingFailed = false;
     record.ground = waiting;
     record.own = waiting ? own : null;
     record.host = host;
@@ -1775,7 +1779,14 @@ export function createCesiumDraw({
   function swapReady() {
     for (const record of sets.values()) {
       const ground = record.pending;
-      if (!ground || ground.some((p) => !p.isDestroyed() && !p.ready)) continue;
+      if (!ground || record.pendingFailed) continue;
+      if (ground.some((p) => !p.isDestroyed() && !p.ready)) continue;
+      // Cesium also marks failed builds ready. Keep the previous geometry
+      // and leave the drawn acknowledgement pending until a new write.
+      if (ground.some((p) => !p.isDestroyed() && buildWasSetAside(p))) {
+        record.pendingFailed = true;
+        continue;
+      }
       showPending(record);
       for (const primitive of ground) primitive.show = true;
       record.pending = null;
@@ -4990,7 +5001,7 @@ export function createCesiumDraw({
    */
   function patchLines(record, list, shouldRequest = true) {
     const parts = record.lineParts;
-    if (record.kind !== 'lines' || !parts) return false;
+    if (record.kind !== 'lines' || !parts || record.pendingFailed) return false;
     // Draped lines drawn over the surface (`overlaidLine`) are patched as
     // those lines, each built anew alone where it changes (as any line with
     // a depth-fail colour is).
@@ -6359,7 +6370,8 @@ export function createCesiumDraw({
   function patchShapes(record, list) {
     const parts = record.shapeParts;
     const solids = record.solidParts;
-    if (record.kind !== 'shapes' || (!parts && !solids)) return false;
+    if (record.kind !== 'shapes' || (!parts && !solids) || record.pendingFailed)
+      return false;
     // Each item's way in: `true` moves it (`moveShape`), `'solid'` changes
     // an unclamped one in place, `'recolour'` recolours a clamped one in
     // place, else it only shows, hides or takes its `meta`.
@@ -7313,7 +7325,9 @@ export function createCesiumDraw({
       return record.gpu.drawnAt(ref.id, aheadMs, time ? { time } : undefined);
     },
     /** Whether a set's ground primitives are still being built. */
-    building: () => anySet((record) => record.pending),
+    building: () => anySet((record) => record.pending && !record.pendingFailed),
+    buildFailed: () =>
+      anySet((record) => record.pendingFailed && record.spec.show !== false),
     /** Each frame, before it draws: the horizon cull. */
     beforeRender() {
       if (surfaceDepthSupported() !== lastSurfaceDepthSupported)

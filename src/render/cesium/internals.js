@@ -428,6 +428,17 @@ export function unloadFailedTiles(tileset) {
   return count;
 }
 
+const setAsideBuilds = new WeakSet();
+
+function findBuildPart(primitive, matches) {
+  let part = primitive;
+  for (let depth = 0; part && depth < 3; depth += 1) {
+    if (matches(part)) return part;
+    part = part._primitive;
+  }
+  return null;
+}
+
 /**
  * The Cesium `Primitive` in `primitive` whose asynchronous build failed and
  * still holds the worker's error, or null. A failed build leaves the
@@ -436,17 +447,22 @@ export function unloadFailedTiles(tileset) {
  * classification primitive builds in an inner `_primitive`, which is
  * followed here. Used by `failedBuilds.js`.
  * @param {object} primitive A Cesium primitive.
- * @param {{PrimitiveState: object}} Cesium The Cesium namespace.
+ * @param {{Primitive: Function, PrimitiveState: object}} Cesium The Cesium namespace.
  * @returns {object|null} The failed Cesium `Primitive`.
  */
-export function failedBuildIn(primitive, { PrimitiveState }) {
-  let part = primitive;
-  for (let depth = 0; part && depth < 3; depth += 1) {
-    if (part._state === PrimitiveState.FAILED && part._error !== undefined)
-      return part;
-    part = part._primitive;
-  }
-  return null;
+export function failedBuildIn(primitive, { Primitive, PrimitiveState }) {
+  return findBuildPart(
+    primitive,
+    (part) =>
+      part instanceof Primitive &&
+      part._state === PrimitiveState.FAILED &&
+      part._error !== undefined,
+  );
+}
+
+/** Whether a ground primitive's build was set aside before it could draw. */
+export function buildWasSetAside(primitive) {
+  return findBuildPart(primitive, (part) => setAsideBuilds.has(part)) !== null;
 }
 
 /**
@@ -463,6 +479,9 @@ export function dropFailedBuildError(primitive) {
   const error = primitive._error;
   primitive._instanceBoundingSpheres ??= [];
   primitive._instanceBoundingSpheresCV ??= [];
+  if (primitive.releaseGeometryInstances)
+    primitive.geometryInstances = undefined;
+  setAsideBuilds.add(primitive);
   primitive._error = undefined;
   return error;
 }

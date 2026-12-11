@@ -70,6 +70,7 @@ test('a failed build stops throwing and has no bounds once set aside', async (t)
 
   for (const complete of frame.afterRender) complete();
   assert.equal(shape.ready, true);
+  assert.equal(shape.geometryInstances, undefined, 'failed input was released');
   const attributes = shape.getGeometryInstanceAttributes('line');
   assert.equal(attributes.boundingSphere, undefined);
   assert.equal(attributes.boundingSphereCV, undefined);
@@ -102,6 +103,17 @@ test('failed builds are found in nested, ground and entity ground collections', 
   for (const error of errors) assert.ok(dropped.includes(error));
 });
 
+test('an application primitive with the same private field names is left alone', () => {
+  const error = new Error('belongs to the application');
+  const custom = { _state: Cesium.PrimitiveState.FAILED, _error: error };
+  const failed = polyline();
+  const failedError = failBuild(failed);
+  const scene = { primitives: collection(custom, failed) };
+  assert.deepEqual(setAsideFailedBuilds(scene), [failedError]);
+  assert.equal(custom._error, error);
+  assert.equal('_instanceBoundingSpheres' in custom, false);
+});
+
 test('a build still under way, or one that drew, is left alone', () => {
   const building = polyline();
   const error = failBuild(building);
@@ -129,21 +141,25 @@ function guarded(scene) {
   return { failed, deferred, logged, stop };
 }
 
-test('after a worker task fails, its failed build is set aside a turn later', () => {
+test('worker failures share a deferred check that sets both builds aside', () => {
   const shape = polyline();
+  const other = polyline();
   const scene = {
-    primitives: collection(shape),
+    primitives: collection(shape, other),
     preUpdate: new Cesium.Event(),
   };
   const { failed, deferred, logged, stop } = guarded(scene);
   failed.raiseEvent();
   // The task's promise reaches the primitive after the event.
   const error = failBuild(shape);
+  failed.raiseEvent();
+  const otherError = failBuild(other);
   assert.equal(deferred.length, 1);
   deferred[0]();
-  assert.deepEqual(logged, [error]);
+  assert.deepEqual(new Set(logged), new Set([error, otherError]));
   assert.equal(deferred.length, 0);
   assert.doesNotThrow(() => shape.update(frameState));
+  assert.doesNotThrow(() => other.update(frameState));
   stop();
 });
 
@@ -171,7 +187,7 @@ test('a failed request warning logs only the reply preview', (t) => {
   assert.equal(warn.mock.callCount(), 1);
   const args = warn.mock.calls[0].arguments;
   assert.equal(args.length, 2);
-  assert.match(args[1], /^Request failed \(HTTP 503\): Service unavailable/);
+  assert.match(args[1], /^Cesium HTTP 503: Service unavailable/);
   assert.ok(args[1].length < 200);
 });
 

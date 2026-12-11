@@ -473,7 +473,9 @@ test('Cesium keeps nested tilesets for good, and reloads a tile put back as befo
 test('failedBuildIn finds a failed build holding an error, inner ones too, and dropFailedBuildError clears it', () => {
   const error = { statusCode: undefined };
   const { FAILED, CREATING } = Cesium.PrimitiveState;
-  const failed = { _state: FAILED, _error: error };
+  const failed = new Cesium.Primitive();
+  failed._state = FAILED;
+  failed._error = error;
   assert.equal(failedBuildIn(failed, Cesium), failed);
   assert.equal(failedBuildIn({ _primitive: failed }, Cesium), failed);
   assert.equal(

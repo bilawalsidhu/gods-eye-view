@@ -197,9 +197,30 @@ test('the renderer listens for failed worker tasks until it is destroyed', async
     container: {},
     signal: new AbortController().signal,
   });
+  t.after(() => renderer.destroy());
   assert.equal(failures.numberOfListeners, before + 1);
   renderer.destroy();
   assert.equal(failures.numberOfListeners, before);
+});
+
+test('a duplicate viewer binding adds no worker-task listener', async (t) => {
+  withDocument(t, fakeDocument());
+  const viewer = fakeViewer([]);
+  const failures = Cesium.TaskProcessor.taskCompletedEvent;
+  const before = failures.numberOfListeners;
+  const plugin = createCesiumRendererPlugin({ createViewer: () => viewer });
+  const renderer = await plugin.create({ container: {} });
+  t.after(() => renderer.destroy());
+  await assert.rejects(
+    plugin.create({ container: {} }),
+    /already has a renderer/,
+  );
+  assert.equal(failures.numberOfListeners, before + 1);
+  assert.equal(
+    viewer.isDestroyed(),
+    false,
+    'the original viewer remains usable',
+  );
 });
 
 test('with the governor installed, the loop ticks at the user’s frame rate, unlimited being the display’s, the renderer’s own holds included', async (t) => {
@@ -343,6 +364,7 @@ test('the transitional renderer lacks exactly the members still to come', async 
   const renderer = await createCesiumRendererPlugin({
     createViewer: () => fakeViewer([]),
   }).create({ container: {}, signal: new AbortController().signal });
+  t.after(() => renderer.destroy());
   // Each phase 2 port shrinks this list; nothing may be faked to shorten it.
   assert.deepEqual(checkRendererShape(renderer).sort(), EXPECTED_MISSING);
 });

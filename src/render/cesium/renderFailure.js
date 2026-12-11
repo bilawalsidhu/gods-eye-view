@@ -1,4 +1,4 @@
-import { describeError } from '../../app/errors.js';
+import { describeError, describeErrorForLog } from '../../app/errors.js';
 import { appRootUrl } from '../../share/shareLinkPath.js';
 import { setAsideFailedBuilds } from './failedBuilds.js';
 import {
@@ -23,7 +23,10 @@ export function installRenderFailureNotice(
     locationRef = globalThis.location,
     allowReload = true,
     logError = (error) =>
-      console.error('[Render] The globe stopped drawing:', error),
+      console.error(
+        '[Render] The globe stopped drawing:',
+        describeErrorForLog(error),
+      ),
   } = {},
 ) {
   const { scene } = viewer;
