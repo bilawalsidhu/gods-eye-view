@@ -93,6 +93,8 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
     [ENGINE, 'Scene/Primitive.js', '_state'],
     [ENGINE, 'Scene/Primitive.js', '_error'],
+    [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheres'],
+    [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheresCV'],
     [ENGINE, 'Scene/GroundPrimitive.js', '_primitive'],
     [ENGINE, 'Scene/GroundPolylinePrimitive.js', '_primitive'],
     [ENGINE, 'Scene/ClassificationPrimitive.js', '_primitive'],

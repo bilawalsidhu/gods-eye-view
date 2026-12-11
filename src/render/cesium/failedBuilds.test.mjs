@@ -14,6 +14,7 @@ const frameState = {
 function polyline() {
   return new Cesium.Primitive({
     geometryInstances: new Cesium.GeometryInstance({
+      id: 'line',
       geometry: new Cesium.PolylineGeometry({
         positions: Cesium.Cartesian3.fromDegreesArray([0, 0, 1, 1]),
       }),
@@ -38,20 +39,40 @@ const collection = (...items) => {
   return made;
 };
 
-test('a failed build throws on every frame until it is set aside', () => {
+test('a failed build stops throwing and has no bounds once set aside', async (t) => {
+  const error = structuredClone(new Cesium.RequestErrorEvent());
+  t.mock.method(Cesium.TaskProcessor.prototype, 'scheduleTask', async () => {
+    throw error;
+  });
+  // Let Cesium build the batch table, skipping its texture upload.
+  t.mock.property(Cesium.ContextLimits, '_maximumVertexTextureImageUnits', 1);
+  t.mock.property(Cesium.ContextLimits, '_maximumTextureSize', 16);
+  t.mock.method(Cesium.BatchTable.prototype, 'update', () => {});
+  const frame = {
+    ...frameState,
+    context: { createPickId: () => ({ color: Cesium.Color.WHITE }) },
+    afterRender: [],
+  };
   const shape = polyline();
-  const error = failBuild(shape);
   const scene = { primitives: collection(shape) };
+  shape.update(frame);
+  await new Promise(setImmediate);
   for (let i = 0; i < 2; i += 1)
     assert.throws(
-      () => shape.update(frameState),
+      () => shape.update(frame),
       (thrown) => thrown === error,
     );
 
   assert.deepEqual(setAsideFailedBuilds(scene), [error]);
-  assert.doesNotThrow(() => shape.update(frameState));
-  assert.doesNotThrow(() => shape.update(frameState));
+  assert.doesNotThrow(() => shape.update(frame));
+  assert.doesNotThrow(() => shape.update(frame));
   assert.deepEqual(setAsideFailedBuilds(scene), [], 'set aside once');
+
+  for (const complete of frame.afterRender) complete();
+  assert.equal(shape.ready, true);
+  const attributes = shape.getGeometryInstanceAttributes('line');
+  assert.equal(attributes.boundingSphere, undefined);
+  assert.equal(attributes.boundingSphereCV, undefined);
 });
 
 test('failed builds are found in nested, ground and entity ground collections', () => {

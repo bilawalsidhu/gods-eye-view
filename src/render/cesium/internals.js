@@ -453,12 +453,16 @@ export function failedBuildIn(primitive, { PrimitiveState }) {
  * Stop a Primitive whose build failed from throwing its error, and return
  * the error. Without `_error`, `Primitive.update` returns early for a FAILED
  * Primitive and draws nothing. Its batch table was made in the update that
- * started the build, so its instance attributes still read once it is ready.
+ * started the build. An early worker failure leaves the bounds arrays unset,
+ * even though Cesium marks the primitive ready. Use empty arrays so entity
+ * bounding sphere lookups return no bounds.
  * @param {object} primitive A Cesium `Primitive` (`failedBuildIn`).
  * @returns {unknown}
  */
 export function dropFailedBuildError(primitive) {
   const error = primitive._error;
+  primitive._instanceBoundingSpheres ??= [];
+  primitive._instanceBoundingSpheresCV ??= [];
   primitive._error = undefined;
   return error;
 }
