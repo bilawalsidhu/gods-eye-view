@@ -66,7 +66,7 @@ const cloudHidden = computed(() => {
   if (strip.state !== 'ready' && strip.state !== 'empty') return null;
   if (strip.maxCloud == null) return null;
   if (!(strip.cloudHiddenDays > 0)) return null;
-  // Two parts, each kept whole: a narrow panel breaks the line between them.
+  // Its own line under DAYS and the switch; each part stays whole.
   return [
     t('{shown} of {total} shown', {
       shown: formatNumber(strip.days),
@@ -163,25 +163,22 @@ const modeOptions = computed(() =>
           :cities="view.satellite.names"
           :model-value="view.satellite.chosen"
           :label="t('Satellite')"
-          @update:model-value="onSetSatellite" /><div
-          v-if="view.inRun"
-          class="ri-days-head"
-          ><p class="ri-label"
-            >{{ daysLabel
-            }}<template v-if="cloudHidden">
-              ·
-              <span class="ri-label__filtered"
-                ><span class="ri-label__part">{{ cloudHidden[0] }}</span> ·
-                <span class="ri-label__part">{{ cloudHidden[1] }}</span></span
-              ></template
-            ></p
+          @update:model-value="onSetSatellite"
+        /><div v-if="view.inRun" class="ri-days-head"
+          ><p class="ri-label">{{ daysLabel }}</p
           ><UiSegmented
             class="ri-day-view"
             keyboard="arrows"
             :label="t('Show days as')"
             :options="dayViewOptions"
             :model-value="dayView"
-            @update:model-value="setDayView" /></div></template
+            @update:model-value="setDayView" /></div
+        ><p
+          v-if="view.inRun && cloudHidden"
+          class="ri-label ri-label__filtered ri-days-hidden"
+          ><span class="ri-label__part">{{ cloudHidden[0] }}</span> ·
+          <span class="ri-label__part">{{ cloudHidden[1] }}</span></p
+        ></template
       ><template #row="{ item }"><RecentImageryCard :card="item" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty

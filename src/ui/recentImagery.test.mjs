@@ -2014,12 +2014,42 @@ test('in a run the Days heading says how many days Max cloud hides, whenever it 
       .textContent.replace(/\s+/g, ' ')
       .trim();
   assert.equal(heading(), 'Days · 3', 'no limit: the plain count');
+  assert.equal(daysHidden(run), undefined, 'no count line without a limit');
   run.layer.setParams({ maxCloud: '20' });
   await settle();
-  assert.equal(heading(), 'Days · 1 of 3 shown · Max cloud 20%');
+  assert.equal(heading(), 'Days', 'the count moves to its own line');
+  assert.equal(daysHidden(run), '1 of 3 shown · Max cloud 20%');
   run.layer.setParams({ maxCloud: 'any' });
   await settle();
   assert.equal(heading(), 'Days · 3');
+  assert.equal(daysHidden(run), undefined);
+});
+
+test('in a run the hidden-days count sits on its own line under Days and the switch', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20', 5),
+    candidate('L30', '2026-09-19', 80),
+  ]);
+  await settle();
+  run.layer.setParams({ maxCloud: '20' });
+  await settle();
+  const line = run.root.find((node) =>
+    node.classList.contains('ri-days-hidden'),
+  );
+  assert.ok(line, 'a separate count line');
+  const head = line.previousElementSibling;
+  assert.ok(
+    head?.classList.contains('ri-days-head'),
+    'right under the Days row',
+  );
+  assert.equal(
+    line.querySelectorAll('.ri-label__part').length,
+    2,
+    'each part stays whole; it breaks only at the dot',
+  );
 });
 
 const daysHeading = (run) =>
@@ -2029,6 +2059,12 @@ const daysHeading = (run) =>
         node.classList.contains('ri-label') &&
         /^(Days|Dias)/.test(node.textContent),
     )
+    ?.textContent.replace(/\s+/g, ' ')
+    .trim();
+
+const daysHidden = (run) =>
+  run.root
+    .find((node) => node.classList.contains('ri-days-hidden'))
     ?.textContent.replace(/\s+/g, ' ')
     .trim();
 
@@ -2047,7 +2083,8 @@ test('in a run the Days heading still counts the days when Max cloud hides all o
   await settle();
   run.layer.setParams({ maxCloud: '20' });
   await settle();
-  assert.equal(daysHeading(run), 'Days · 0 of 3 shown · Max cloud 20%');
+  assert.equal(daysHeading(run), 'Days');
+  assert.equal(daysHidden(run), '0 of 3 shown · Max cloud 20%');
   assert.doesNotMatch(
     run.strip.textContent,
     /0 of 4 days/,
@@ -2070,7 +2107,7 @@ test('in a run the Days total keeps the look-back days a tighter Max cloud drops
   const searches = run.catalog.searches.length;
   run.layer.setParams({ maxCloud: '10' });
   await settle();
-  assert.equal(daysHeading(run), 'Days · 1 of 3 shown · Max cloud 10%');
+  assert.equal(daysHidden(run), '1 of 3 shown · Max cloud 10%');
   assert.equal(run.catalog.searches.length, searches, 'no new catalog request');
 });
 
@@ -2088,7 +2125,7 @@ test('in Portuguese the Days heading does not call the days detections', async (
   await settle();
   run.layer.setParams({ maxCloud: '20' });
   await settle();
-  const heading = daysHeading(run);
+  const heading = daysHidden(run);
   assert.match(heading, /1 de 3/);
   assert.match(heading, /20%/);
   assert.doesNotMatch(heading, /Detecç/);
