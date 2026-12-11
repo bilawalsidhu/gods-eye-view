@@ -10,6 +10,11 @@
  * layer's box limits apply unchanged: a box it refuses is refused here with
  * the layer's own reason.
  *
+ * Before and after: with `beforeDate`, the best day on or before that date and
+ * earlier than the main pick is pinned in A (left of the swipe) and the main
+ * pick in B (right), in the layer's A/B mode, so the two days compare side by
+ * side. With no such day the main pick shows alone and the answer says so.
+ *
  * The panel is the operator's. Voice owns it only from its own box until its
  * pin shows; any hand change in between (box, pins, sources or mode) ends the
  * request without touching the panel again.
@@ -203,6 +208,10 @@ export async function findImagery(
 
   const range = imageryDateRange(args.dateRange, now());
   if (range?.error) return fail('BAD_VALUE', range.error);
+  const beforeRange = args.beforeDate
+    ? imageryDateRange({ to: args.beforeDate }, now())
+    : null;
+  if (beforeRange?.error) return fail('BAD_VALUE', beforeRange.error);
   const maxCloudPct =
     args.maxCloudPct === undefined || args.maxCloudPct === null
       ? null
@@ -389,12 +398,24 @@ export async function findImagery(
 
     // Voice keeps to the catalog window: the panel's older clear days stay out.
     const inWindow = snapshot.candidates.filter((c) => !c.older);
-    const { eligible, best } = selectImagery(inWindow, {
-      ...(range || {}),
+    const ranking = {
       maxCloudPct,
       truncated: snapshot.notes?.some((note) => /truncated/i.test(note)),
       tenMetre: snapshot.detail?.prefer10m ? 'prefer' : 'near',
+    };
+    const { eligible, best } = selectImagery(inWindow, {
+      ...(range || {}),
+      ...ranking,
     });
+    // The before day: the best up to beforeDate, on an earlier day than the
+    // after day, so the swipe always reads earlier on the left.
+    const earlier =
+      best && beforeRange
+        ? selectImagery(
+            inWindow.filter((c) => c.day < best.day),
+            { ...beforeRange, ...ranking },
+          ).best
+        : null;
     const windowNote = 'the catalog covers the last 30 days';
     if (!best) {
       return {
@@ -414,20 +435,32 @@ export async function findImagery(
         cancelled: true,
       });
     if (!isOurs(layer.getSnapshot())) return displaced();
-    const pinned =
-      layer.setAssignment('a', best.key) ||
-      layer.getSnapshot().pins?.a?.key === best.key;
+    // Slot by day: the after day is A alone, or B beside the before day in A.
+    const pins = earlier ? { a: earlier, b: best } : { a: best, b: null };
+    const pin = (slot, candidate) =>
+      layer.setAssignment(slot, candidate.key) ||
+      layer.getSnapshot().pins?.[slot]?.key === candidate.key;
+    if (earlier) layer.setMode?.('ab');
+    const rejected = [pins.a, pins.b].find(
+      (candidate, index) => candidate && !pin(index ? 'b' : 'a', candidate),
+    );
     owned = panelOwnershipKey(layer.getSnapshot());
-    if (!pinned)
+    if (rejected)
       return fail(
         'PIN_REJECTED',
-        `The ${best.day} acquisition could not be shown — it has no pixels over this area.`,
+        `The ${rejected.day} acquisition could not be shown — it has no pixels over this area.`,
       );
-    const pinIsOurs = (snap) => isOurs(snap) && snap.pins?.a?.key === best.key;
-    progress('drape', best.day);
+    const pinIsOurs = (snap) =>
+      isOurs(snap) &&
+      snap.pins?.a?.key === pins.a.key &&
+      (!pins.b || snap.pins?.b?.key === pins.b.key);
+    progress('drape', earlier ? `${earlier.day} → ${best.day}` : best.day);
     const draped = await waitFor(
       layer,
-      (snap) => snap.shown?.a === best.key || !pinIsOurs(snap),
+      (snap) =>
+        (snap.shown?.a === pins.a.key &&
+          (!pins.b || snap.shown?.b === pins.b.key)) ||
+        !pinIsOurs(snap),
       { timeoutMs: DRAPE_WAIT_MS, isCurrent: current },
     );
     if (draped === 'cancelled')
@@ -438,31 +471,47 @@ export async function findImagery(
     // A pin the operator replaced, or the layer dropped as empty, is not "still
     // loading" — it is not ours any more.
     if (!pinIsOurs(snapshot)) return displaced();
-    const onMap = snapshot.shown?.a === best.key;
-    const product = PRODUCTS[best.product];
-    const source = sourceName(product, best.product);
-    // The figure the day was picked by: cloud over the box once measured.
-    const site = siteCloudPct(best);
-    const cloudPct =
-      site !== null ? round(site) : best.cloud ? round(best.cloud.max) : null;
-    const cloudWords = site !== null ? '% cloud here' : '% cloud';
+    const describe = (candidate, slot) => {
+      const product = PRODUCTS[candidate.product];
+      // The figure the day was picked by: cloud over the box once measured.
+      const site = siteCloudPct(candidate);
+      return {
+        date: candidate.day,
+        source: sourceName(product, candidate.product),
+        resolutionM: product?.resolutionM ?? null,
+        cloudPct:
+          site !== null
+            ? round(site)
+            : candidate.cloud
+              ? round(candidate.cloud.max)
+              : null,
+        onMap: snapshot.shown?.[slot] === candidate.key,
+        cloudWords: site !== null ? '% cloud here' : '% cloud',
+      };
+    };
+    const { cloudWords, ...shown } = describe(best, earlier ? 'b' : 'a');
+    const { cloudWords: beforeCloudWords, ...shownBefore } = earlier
+      ? describe(earlier, 'a')
+      : {};
+    const { source, cloudPct, onMap } = shown;
+    const onMapBoth = onMap && (!earlier || shownBefore.onMap);
+    const daySay = (day, pct, words) =>
+      `${day}${pct !== null ? `, ${pct}${words}` : ''}`;
     // The catalog stops at its record cap; say so rather than imply it is all.
     const capped = snapshot.notes?.find((note) => /truncated/i.test(note));
     const date = best.timeRange?.start || best.day;
+    const say = earlier
+      ? `Before: ${shownBefore.source} from ${daySay(earlier.day, shownBefore.cloudPct, beforeCloudWords)}; after: ${source} from ${daySay(best.day, cloudPct, cloudWords)}, side by side${onMapBoth ? '' : ' — still loading'}`
+      : `${source} from ${daySay(best.day, cloudPct, cloudWords)}${onMap ? '' : ' — still loading'}${beforeRange ? ` — no day on or before ${args.beforeDate} in the last 30 days` : ''}`;
     return {
       ok: true,
       action: 'find_imagery',
       count: eligible.length,
       total: inWindow.length,
-      shown: {
-        date: best.day,
-        source,
-        resolutionM: product?.resolutionM ?? null,
-        cloudPct,
-        onMap,
-      },
+      shown,
+      ...(beforeRange ? { before: earlier ? shownBefore : null } : {}),
       ...(areaName ? { area: areaName } : {}),
-      say: `${source} from ${best.day}${cloudPct !== null ? `, ${cloudPct}${cloudWords}` : ''}${onMap ? '' : ' — still loading'}`,
+      say,
       display: {
         acquired: date,
         window: windowNote,

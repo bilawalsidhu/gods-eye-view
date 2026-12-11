@@ -45,8 +45,8 @@ function fakeLayer({
     box: null,
     boxError: null,
     error: null,
-    pins: { a: { key: null } },
-    shown: { a: null },
+    pins: { a: { key: null }, b: { key: null } },
+    shown: { a: null, b: null },
     notes: [],
     sources: { hls: false, viirs: true },
     mode: 'basemap',
@@ -113,8 +113,10 @@ function fakeLayer({
     },
     setAssignment(slot, key) {
       calls.push(['setAssignment', slot, key]);
-      set({ pins: { a: { key, label: `${key} label` } } });
-      setTimeout(() => set({ shown: { a: key } }), 5);
+      set({
+        pins: { ...snapshot.pins, [slot]: { key, label: `${key} label` } },
+      });
+      setTimeout(() => set({ shown: { ...snapshot.shown, [slot]: key } }), 5);
       return true;
     },
     cancelPendingSearch() {
@@ -826,4 +828,97 @@ test('voice picks a 10 m day by the cloud over the area once it is measured', as
   assert.equal(result.ok, true);
   assert.equal(result.shown.date, '2026-09-15');
   assert.equal(layer.getSnapshot().shown.a, 'S2:2026-09-15');
+});
+
+test('beforeDate pins the earlier day in A and the after day in B, side by side', async () => {
+  const layer = fakeLayer();
+  const result = await findImagery(deps(layer).value, {
+    dateRange: { from: '2026-09-15', to: '2026-09-23' },
+    beforeDate: '2026-09-14',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.shown.date, '2026-09-18');
+  assert.equal(result.shown.onMap, true);
+  assert.equal(result.before.date, '2026-09-10');
+  assert.equal(result.before.onMap, true);
+  assert.equal(result.before.cloudPct, 3);
+  assert.match(
+    result.say,
+    /^Before: .*2026-09-10.*after: .*2026-09-18.*side by side$/,
+  );
+  assert.deepEqual(
+    layer.calls.filter((c) => c[0] === 'setMode' || c[0] === 'setAssignment'),
+    [
+      ['setMode', 'image'],
+      ['setMode', 'ab'],
+      ['setAssignment', 'a', 'S30:2026-09-10'],
+      ['setAssignment', 'b', 'S30:2026-09-18'],
+    ],
+  );
+});
+
+test('the before day is always earlier than the after day', async () => {
+  // beforeDate is after the after day: only earlier days qualify.
+  const result = await findImagery(deps(fakeLayer()).value, {
+    dateRange: { from: '2026-09-10', to: '2026-09-23' },
+    beforeDate: '2026-09-23',
+  });
+  assert.equal(result.shown.date, '2026-09-18');
+  assert.equal(result.before.date, '2026-09-10');
+});
+
+test('with no earlier day the after day shows alone and the answer says so', async () => {
+  const layer = fakeLayer();
+  const result = await findImagery(deps(layer).value, {
+    beforeDate: '2026-08-31',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.shown.date, '2026-09-18');
+  assert.equal(result.before, null);
+  assert.match(
+    result.say,
+    /no day on or before 2026-08-31 in the last 30 days/,
+  );
+  assert.equal(
+    layer.calls.some((c) => c[0] === 'setMode' && c[1] === 'ab'),
+    false,
+  );
+  assert.deepEqual(layer.calls.at(-1), [
+    'setAssignment',
+    'a',
+    'S30:2026-09-18',
+  ]);
+});
+
+test('a bad beforeDate is refused before anything changes', async () => {
+  const layer = fakeLayer();
+  const result = await findImagery(deps(layer).value, {
+    beforeDate: 'last week',
+  });
+  assert.equal(result.code, 'BAD_VALUE');
+  assert.deepEqual(layer.calls, []);
+});
+
+test('the real layer shows before and after in its A/B swipe', async () => {
+  const { layer, catalog } = realLayer();
+  const pending = findImagery(realDeps(layer), {
+    areaId: 'osm:r1',
+    dateRange: { from: '2026-09-15', to: '2026-09-23' },
+    beforeDate: '2026-09-14',
+  });
+  await tick();
+  catalog.resolveLast([
+    candidate('S30', '2026-09-18', 3),
+    candidate('L30', '2026-09-10', 4),
+  ]);
+  const result = await pending;
+  assert.equal(result.ok, true);
+  assert.equal(result.before.date, '2026-09-10');
+  assert.equal(result.shown.date, '2026-09-18');
+  const snapshot = layer.getSnapshot();
+  assert.equal(snapshot.mode, 'ab');
+  assert.match(snapshot.pins.a.key, /^L30:2026-09-10/);
+  assert.equal(snapshot.shown.a, snapshot.pins.a.key);
+  assert.equal(snapshot.shown.b, 'S30:2026-09-18');
+  assert.equal(snapshot.shown.swipe, 'ab');
 });
