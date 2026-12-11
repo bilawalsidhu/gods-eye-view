@@ -275,10 +275,13 @@ function fixture(
     // node:test keeps every test's after hook, and this hook closes over the
     // app; pinia keeps it in `_a` and its devtools plugin keeps it in
     // __VUE_DEVTOOLS_PLUGINS__. Without these releases each unmounted app's
-    // component and DOM tree stays alive until the whole run ends.
+    // component and DOM tree stays alive until the whole run ends. `_a` is a
+    // private pinia field, set again by the next `createApp(...).use(pinia)`.
     app = null;
     pinia._a = null;
-    globalThis.__VUE_DEVTOOLS_PLUGINS__.length = 0;
+    // The buffer only exists while pinia registers its devtools plugin, so
+    // an unguarded access would throw in every teardown when it is absent.
+    globalThis.__VUE_DEVTOOLS_PLUGINS__?.splice(0);
   });
   app.mount(host);
   mounted = true;
@@ -14857,13 +14860,14 @@ test('the card store hears layer changes from a data manager that arrives after 
   app.mount(host);
   t.after(() => {
     app.unmount();
-    // The hook is kept for the whole run, and it closes over the app; pinia
-    // holds it in `_a` and its devtools plugin in __VUE_DEVTOOLS_PLUGINS__.
-    app = null;
-    pinia._a = null;
-    globalThis.__VUE_DEVTOOLS_PLUGINS__.length = 0;
     host.remove();
     cards.connect(null);
+    // The hook is kept for the whole run, and it closes over the app; pinia
+    // holds it in `_a` and its devtools plugin in __VUE_DEVTOOLS_PLUGINS__.
+    // `_a` is private, set again by the next `createApp(...).use(pinia)`.
+    app = null;
+    pinia._a = null;
+    globalThis.__VUE_DEVTOOLS_PLUGINS__?.splice(0);
   });
   assert.equal(document.querySelector('#radio-probe').textContent, 'off');
   const listeners = new Set();
