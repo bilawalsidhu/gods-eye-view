@@ -346,7 +346,8 @@ const listeners = new Set();
  *   selecting path's own origin ('voice', 'tool', 'share-restore', ...).
  * @property {(() => object|null)|null} zoomAnchor Where a wheel zoom on the
  *   selected thing heads (src/data/selectionZoomAnchor.js), when the layer
- *   says: its drawn position, follow minimum and speed.
+ *   says: its drawn position, follow minimum, speed and the layer's clock
+ *   (`clockId`, as `worldTimeFor` names it).
  */
 
 /**

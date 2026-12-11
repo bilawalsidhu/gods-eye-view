@@ -42,37 +42,68 @@ export function anchoredStandoffM({ minRangeM, speedMps } = {}) {
 }
 
 /**
- * The distance a Cesium wheel step would cover, as Cesium's own zoom works
- * it out (`CameraEventAggregator` turns the delta into a 7.5°-per-unit arc
- * of screen travel, `ScreenSpaceCameraController` zooms `zoomFactor` times
- * the distance left per screen height of travel), so an anchored notch
- * feels like any other, toward a stand-off instead of the surface.
- * Never past the stand-off: the step eases to a stop there.
- * @param {{distanceM: number, standoffM: number, wheelDelta: number,
- *   zoomFactor: number, heightPx: number}} step `wheelDelta` is Cesium's
- *   (positive zooms in).
+ * Cesium's screen travel for a wheel delta, CSS px (`CameraEventAggregator`
+ * turns each wheel event into a 7.5°-per-unit arc). Positive zooms in.
+ * @param {number} wheelDelta From `cesiumWheelDelta`.
+ * @returns {number}
+ */
+export function cesiumWheelArcPx(wheelDelta) {
+  return Number.isFinite(wheelDelta) ? 7.5 * ((wheelDelta * Math.PI) / 180) : 0;
+}
+
+/**
+ * The screen travel Cesium's zoom inertia replays on a frame `seconds` after
+ * a wheel event of `arcPx` (`ScreenSpaceCameraController`'s
+ * `maintainInertia`: half the event's travel, decaying as
+ * `exp(-(1 - inertiaZoom) * 25 * t)`, until under half a pixel). Zero once
+ * it has died out, and always with `inertiaZoom` at 1 or more (no inertia).
+ * @param {number} arcPx The event's travel (`cesiumWheelArcPx`).
+ * @param {number} seconds Since the event.
+ * @param {number} inertiaZoom The controller's.
+ * @returns {number} Signed px, like `arcPx`.
+ */
+export function cesiumZoomCoastPx(arcPx, seconds, inertiaZoom) {
+  if (!(inertiaZoom < 1) || !(seconds >= 0) || !Number.isFinite(arcPx))
+    return 0;
+  const coast = 0.5 * arcPx * Math.exp(-(1 - inertiaZoom) * 25 * seconds);
+  return Math.abs(coast) < 0.5 ? 0 : coast;
+}
+
+/**
+ * The distance to the thing after one frame of zoom with `arcPx` of screen
+ * travel, as Cesium's own zoom works it out (`ScreenSpaceCameraController`
+ * moves `zoomFactor` times the distance left per screen height of travel,
+ * the travel capped at `maximumMovementRatio` of the screen), so an anchored
+ * zoom feels like any other: inward toward a stand-off instead of the
+ * surface, never past it; outward away from the thing.
+ * @param {{distanceM: number, standoffM: number, arcPx: number,
+ *   zoomFactor?: number, heightPx: number, maximumMovementRatio?: number}} step
+ *   `arcPx` from `cesiumWheelArcPx` or `cesiumZoomCoastPx` (positive zooms in).
  * @returns {number} The distance to the thing after the step, metres.
  */
 export function anchoredZoomDistanceM({
   distanceM,
   standoffM,
-  wheelDelta,
+  arcPx,
   zoomFactor,
   heightPx,
+  maximumMovementRatio,
 }) {
-  if (!(distanceM > standoffM) || !(wheelDelta > 0) || !(heightPx > 0))
+  if (!(distanceM > 0) || !(heightPx > 0) || !Number.isFinite(arcPx) || !arcPx)
     return distanceM;
-  const travelPx = 7.5 * ((wheelDelta * Math.PI) / 180);
-  const fraction = Math.min(
-    0.9,
-    ((zoomFactor > 0 ? zoomFactor : 5) * travelPx) / heightPx,
-  );
-  return distanceM - (distanceM - standoffM) * fraction;
+  const factor = zoomFactor > 0 ? zoomFactor : 5;
+  const cap = maximumMovementRatio > 0 ? maximumMovementRatio : 0.1;
+  const ratio = Math.min(arcPx / heightPx, cap);
+  if (ratio > 0) {
+    if (!(distanceM > standoffM)) return distanceM;
+    return distanceM - (distanceM - standoffM) * Math.min(0.9, factor * ratio);
+  }
+  return distanceM + distanceM * Math.min(1, -factor * ratio);
 }
 
 /**
- * The eye after an anchored step: moved along its ray to `target`, so the
- * target keeps its pixel while the view turns nowhere.
+ * The eye after an anchored step: moved along its ray to `target`, toward
+ * it or away, so the target keeps its pixel while the view turns nowhere.
  * @param {{x: number, y: number, z: number}} eye ECEF.
  * @param {{x: number, y: number, z: number}} target ECEF.
  * @param {number} nextDistanceM From `anchoredZoomDistanceM`.
@@ -80,7 +111,8 @@ export function anchoredZoomDistanceM({
  */
 export function anchoredEye(eye, target, nextDistanceM) {
   const d = distance(eye, target);
-  if (!(d > 0) || !(nextDistanceM < d)) return { x: eye.x, y: eye.y, z: eye.z };
+  if (!(d > 0) || !(nextDistanceM > 0) || !Number.isFinite(nextDistanceM))
+    return { x: eye.x, y: eye.y, z: eye.z };
   return add(eye, scale(normalize(sub(target, eye)), d - nextDistanceM));
 }
 

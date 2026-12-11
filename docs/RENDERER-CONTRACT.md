@@ -260,13 +260,15 @@ optional:
   (`zoomOutGuard.js`). The application turns it on where a renderer has it.
 - `camera.controls.zoomAnchor` (capability `zoomAnchor`) is a function that
   answers the selected thing a wheel zoom can head for (`ZoomAnchor`: where
-  it is drawn, its follow minimum, its speed), or null. A wheel gesture that
-  starts zooming in with the cursor on that point moves the eye along its ray
-  to it, so it keeps its pixel, and eases to a stop short of it
-  (`render/camera/anchoredZoom.js`); any other wheel zooms as before. The
-  Cesium port listens on the canvas ahead of Cesium's own handler
-  (`anchoredZoom.js`). The application sets it to the current selection
-  where a renderer has it.
+  it is drawn, which thing it is, its follow minimum, its speed on screen),
+  or null. A wheel gesture that starts zooming in with the cursor on that
+  point moves the eye along its ray to it, so it keeps its pixel, and eases
+  to a stop short of it (`render/camera/anchoredZoom.js`), staying on that
+  thing until the wheel rests; any other wheel zooms as before. The Cesium
+  port listens on the canvas ahead of Cesium's own handler and holds
+  Cesium's wheel zoom for the anchored gesture, leaving the events to every
+  other listener (`anchoredZoom.js`). The application sets it to the current
+  selection where a renderer has it.
 - `query.occlusionTest()` (capability `occlusionTest`) tests many points
   against the depth of the frames drawn without waiting for the GPU; the
   detection overlay leaves out the street vehicles it finds hidden. The

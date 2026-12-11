@@ -5,7 +5,9 @@ import {
   anchoredEye,
   anchoredStandoffM,
   anchoredZoomDistanceM,
+  cesiumWheelArcPx,
   cesiumWheelDelta,
+  cesiumZoomCoastPx,
   cursorOnAnchor,
 } from './anchoredZoom.js';
 
@@ -26,29 +28,60 @@ test('a step heads for the stand-off and never passes it', () => {
   const base = { standoffM: 2000, zoomFactor: 5, heightPx: 800 };
   let d = 20_000;
   for (let i = 0; i < 200; i += 1) {
-    const next = anchoredZoomDistanceM({ ...base, distanceM: d, wheelDelta: 100 });
+    const next = anchoredZoomDistanceM({
+      ...base,
+      distanceM: d,
+      arcPx: cesiumWheelArcPx(100),
+    });
     assert.ok(next < d, 'every notch moves in');
     assert.ok(next > 2000, 'and stops short of the stand-off');
     d = next;
   }
   assert.ok(d - 2000 < 1, 'it eases onto the stand-off');
-  // A notch is the share of the distance left that Cesium's own zoom takes.
-  const one = anchoredZoomDistanceM({ ...base, distanceM: 12_000, wheelDelta: 100 });
-  const expected = 5 * 7.5 * ((100 * Math.PI) / 180) / 800;
-  assert.ok(Math.abs((12_000 - one) / 10_000 - expected) < 1e-12);
 });
 
-test('zoom out, no height, or already at the stand-off: no step', () => {
+test('a step takes the share of the distance left that Cesium takes', () => {
+  // Cesium (ScreenSpaceCameraController handleZoom): zoomFactor × distance ×
+  // min(travel / height, maximumMovementRatio).
   const base = { standoffM: 2000, zoomFactor: 5, heightPx: 800 };
-  assert.equal(anchoredZoomDistanceM({ ...base, distanceM: 9000, wheelDelta: -100 }), 9000);
-  assert.equal(anchoredZoomDistanceM({ ...base, distanceM: 1500, wheelDelta: 100 }), 1500);
+  const arcPx = cesiumWheelArcPx(100);
+  assert.ok(Math.abs(arcPx - 13.089969389957473) < 1e-12);
+  const one = anchoredZoomDistanceM({ ...base, distanceM: 12_000, arcPx });
+  assert.ok(Math.abs((12_000 - one) / 10_000 - (5 * arcPx) / 800) < 1e-12);
+  // The travel is capped as Cesium caps it: a tenth of the screen by default.
+  const big = anchoredZoomDistanceM({ ...base, distanceM: 12_000, arcPx: 1e6 });
+  assert.ok(Math.abs(big - 7000) < 1e-9);
+  const capped = anchoredZoomDistanceM({
+    ...base,
+    distanceM: 12_000,
+    arcPx: 1e6,
+    maximumMovementRatio: 0.05,
+  });
+  assert.ok(Math.abs(capped - 9500) < 1e-9);
+});
+
+test('zoom out moves away; no travel, no height, or at the stand-off: no step', () => {
+  const base = { standoffM: 2000, zoomFactor: 5, heightPx: 800 };
+  const out = anchoredZoomDistanceM({ ...base, distanceM: 9000, arcPx: -8 });
+  assert.ok(Math.abs(out - 9000 * (1 + (5 * 8) / 800)) < 1e-9);
+  assert.equal(anchoredZoomDistanceM({ ...base, distanceM: 9000, arcPx: 0 }), 9000);
+  assert.equal(anchoredZoomDistanceM({ ...base, distanceM: 1500, arcPx: 13 }), 1500);
   assert.equal(
-    anchoredZoomDistanceM({ ...base, distanceM: 9000, wheelDelta: 100, heightPx: 0 }),
+    anchoredZoomDistanceM({ ...base, distanceM: 9000, arcPx: 13, heightPx: 0 }),
     9000,
   );
-  // A huge delta takes at most nine tenths of the way.
-  const big = anchoredZoomDistanceM({ ...base, distanceM: 12_000, wheelDelta: 1e6 });
-  assert.ok(Math.abs(big - 3000) < 1e-9);
+});
+
+test('the coast is Cesium\'s zoom inertia: half the travel, decaying, then none', () => {
+  const arc = cesiumWheelArcPx(100);
+  assert.ok(Math.abs(cesiumZoomCoastPx(arc, 0, 0.8) - arc / 2) < 1e-12);
+  const later = cesiumZoomCoastPx(arc, 0.1, 0.8);
+  assert.ok(Math.abs(later - (arc / 2) * Math.exp(-0.5)) < 1e-12);
+  assert.ok(cesiumZoomCoastPx(-arc, 0.1, 0.8) < 0, 'outward coasts outward');
+  // Under half a pixel it has died out: ln(arc) / 5 s for inertia 0.8.
+  assert.equal(cesiumZoomCoastPx(arc, Math.log(arc) / 5 + 0.01, 0.8), 0);
+  assert.equal(cesiumZoomCoastPx(arc, 0, 1), 0, 'no inertia');
+  assert.equal(cesiumZoomCoastPx(arc, -1, 0.8), 0);
 });
 
 test('the eye moves along its ray to the target, so the target keeps its pixel', () => {
@@ -68,8 +101,14 @@ test('the eye moves along its ray to the target, so the target keeps its pixel',
     z: (target.z - moved.z) / d,
   };
   for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(after[k] - before[k]) < 1e-12);
-  // Never moves away or through.
-  assert.deepEqual(anchoredEye(eye, target, 6000), eye);
+  // Back along the same ray when zooming out; never through the target.
+  const back = anchoredEye(eye, target, 6000);
+  assert.ok(
+    Math.abs(Math.hypot(target.x - back.x, target.y - back.y) - 6000) < 1e-9,
+  );
+  assert.ok(Math.abs((target.x - back.x) / 6000 - before.x) < 1e-12);
+  assert.deepEqual(anchoredEye(eye, target, 0), eye);
+  assert.deepEqual(anchoredEye(eye, target, Number.NaN), eye);
 });
 
 test('Cesium wheel delta: pixels, lines and pages, positive zooms in', () => {

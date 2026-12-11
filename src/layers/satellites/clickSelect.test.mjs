@@ -644,4 +644,5 @@ test('the selected satellite is a wheel-zoom anchor: where it is drawn, and its 
     'its drawn position',
   );
   assert.equal(anchor.speedMps, 7_600);
+  assert.equal(anchor.clockId, 'satellites');
 });

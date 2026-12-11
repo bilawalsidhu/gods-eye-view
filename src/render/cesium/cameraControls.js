@@ -35,7 +35,10 @@
  *   there; wheels keep Ctrl, the trackpad pinch.
  */
 import * as Cesium from 'cesium';
-import { installAnchoredZoom } from './anchoredZoom.js';
+import {
+  configuredZoomEventTypes,
+  installAnchoredZoom,
+} from './anchoredZoom.js';
 import { acquireCameraInput } from './cameraInput.js';
 import { installCommandDrag } from './commandDrag.js';
 import { installTrackpadPinchRelay } from './ctrlWheelZoom.js';
@@ -259,7 +262,8 @@ export function createCesiumControls({
     },
     get zoomInputs() {
       const names = [];
-      for (const binding of bindingList(controller.zoomEventTypes)) {
+      // As set, also while an anchored wheel zoom holds Cesium's.
+      for (const binding of bindingList(configuredZoomEventTypes(controller))) {
         const name = zoomInputName(binding);
         if (name && !names.includes(name)) names.push(name);
       }
@@ -271,7 +275,7 @@ export function createCesiumControls({
       for (const name of value)
         if (!Object.hasOwn(ZOOM_BINDINGS, name))
           throw new TypeError(`no zoom input '${name}'`);
-      const kept = bindingList(controller.zoomEventTypes).filter(
+      const kept = bindingList(configuredZoomEventTypes(controller)).filter(
         (binding) => zoomInputName(binding) === null,
       );
       controller.zoomEventTypes = [

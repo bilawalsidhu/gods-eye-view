@@ -764,6 +764,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
         position: trackedPosition(),
         ...(minRange > 0 ? { minRangeM: minRange } : {}),
         speedMps,
+        clockId: 'satellites',
       }),
     });
     if (follow) _followTracked();

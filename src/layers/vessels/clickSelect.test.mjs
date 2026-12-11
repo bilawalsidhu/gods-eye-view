@@ -451,4 +451,5 @@ test('the selected vessel is a wheel-zoom anchor: where it is drawn, and its spe
   );
   assert.ok(Math.abs(anchor.speedMps - 12 * 0.514444) < 0.01, '12 kn in m/s');
   assert.equal(anchor.minRangeM, 150);
+  assert.equal(anchor.clockId, 'ais-live-vessels');
 });

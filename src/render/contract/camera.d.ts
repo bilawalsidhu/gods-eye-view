@@ -239,12 +239,13 @@ export interface CameraControls {
   northLocked?: boolean;
   /**
    * `zoomAnchor`: the selected thing a wheel zoom can head for. A wheel
-   * gesture that starts with the cursor on the point it answers zooms toward
-   * that point instead of the surface under the cursor, keeping it on the
-   * same pixel, and stops `render/camera/anchoredZoom.js`'s stand-off short of
-   * it (ten seconds of `speedMps`, never under `minRangeM`). Answer null when
-   * nothing selected can be zoomed on. Null (the default) leaves the wheel
-   * as it is.
+   * gesture that starts zooming in with the cursor on the point it answers
+   * zooms toward that point instead of the surface under the cursor, keeping
+   * it on the same pixel, and stops `render/camera/anchoredZoom.js`'s
+   * stand-off short of it (ten seconds of `speedMps`, never under
+   * `minRangeM`). The gesture stays on the thing it started on (`key`) until
+   * the wheel rests. Answer null when nothing selected can be zoomed on.
+   * Null (the default) leaves the wheel as it is.
    */
   zoomAnchor?: (() => ZoomAnchor | null) | null;
 }
@@ -253,9 +254,14 @@ export interface CameraControls {
 export interface ZoomAnchor {
   /** Where the thing is drawn, ECEF metres. */
   position: Ecef;
+  /**
+   * Which thing it is: a gesture that started on one never heads for
+   * another. Without it a changed selection is not told apart.
+   */
+  key?: string;
   /** The closest the eye should come, metres (the follow minimum). */
   minRangeM?: number;
-  /** How fast it moves, metres per second. */
+  /** How fast it moves on screen, metres per second (at the playback rate). */
   speedMps?: number;
 }
 

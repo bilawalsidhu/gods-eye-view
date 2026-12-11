@@ -154,13 +154,9 @@ export function createSelection({
   let boundViewer = null;
 
   /**
-   * What the camera follows a ship with: where the layer draws it (its
-   * placement, dead-reckoned and blended, or its segment at the world
-   * time), so the eye and the icon never part. Where the renderer moves the
-   * icons itself it follows the drawn item. The ship is read by id, so a
-   * refresh that replaces its record keeps the follow on it.
+   * The selected ship as a wheel-zoom anchor: where it is drawn, and its
+   * reported speed on the layer's clock.
    */
-  /** The selected ship as a wheel-zoom anchor: drawn position and speed. */
   function vesselZoomAnchor(id) {
     const now =
       (state.selectedRecord?.id === id ? state.selectedRecord : null) ||
@@ -171,9 +167,17 @@ export function createSelection({
       position: components.rendering.drawnPositionNow(now) ?? null,
       minRangeM: FOLLOW_MIN_RANGE_M,
       speedMps: Number.isFinite(now.speed) ? now.speed * KNOT_MPS : undefined,
+      clockId: 'ais-live-vessels',
     };
   }
 
+  /**
+   * What the camera follows a ship with: where the layer draws it (its
+   * placement, dead-reckoned and blended, or its segment at the world
+   * time), so the eye and the icon never part. Where the renderer moves the
+   * icons itself it follows the drawn item. The ship is read by id, so a
+   * refresh that replaces its record keeps the follow on it.
+   */
   function vesselFollowTarget(record) {
     const id = record.id;
     const current = () =>

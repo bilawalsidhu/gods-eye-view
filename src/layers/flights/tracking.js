@@ -1453,11 +1453,13 @@ export function createTracking({
       subject: flightState._followTarget,
       origin,
       // A wheel zoom on it heads for the plane as drawn, and stops ten
-      // seconds of its reported ground speed short (data/selectionZoomAnchor.js).
+      // seconds of its reported ground speed, at the layer's clock rate,
+      // short (data/selectionZoomAnchor.js).
       zoomAnchor: () => ({
         position: parts.motion._trackedVisualCached() ?? getTrackedPosition(),
         minRangeM: FOLLOW_MIN_RANGE_M,
         speedMps: flightState.records.data.get(icao24)?.velocity,
+        clockId: 'flights',
       }),
     });
     refreshTrackedReadout(flightState._trackedEntity);
