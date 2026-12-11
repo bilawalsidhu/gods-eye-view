@@ -114,9 +114,9 @@ message }`: a tool's own `ToolError` message, else code `internal` with a
   `subscribe(fn)` hears each change, and `done(runId)` settles with the ended
   record. The newest 50 ended runs are kept.
 - An evidence item may carry a `section` (consecutive items of one section
-  show under its heading: Satellite passes uses `upcoming` and `recent`), a
+  show under its heading: Imaging passes uses `upcoming` and `recent`), a
   `group` (consecutive items of one group fold under its name to the first
-  until opened: Satellite passes' constellations), an
+  until opened; no core workflow gives one now), an
   `imagery` pick, `{ satellite, day }`, which the Image button hands with the
   run's place to `installWorkflows`' `showImagery(place, pick)` option
   (`src/app/workflows.js`), and a `track`, `[{ lat, lon }]`. `showPath(runId, index)` draws item `index`'s
@@ -131,14 +131,17 @@ In the application, `createApplicationTools` installs workflows only when the
 host passes `workflowCatalog` (a loader of the full catalog; the standalone
 app passes `loadWorkflowCatalog` from `src/standalone/toolCatalog.js`). It
 registers Core's own (`src/workflows/coreWorkflows.js`: Live cameras here,
-Satellite passes and Next satellite pass) and returns `workflows`: `{ registry, runs, scopes, start,
+Imaging passes and Next pass of a satellite) and returns `workflows`: `{ registry, runs, scopes, start,
 destroy }`. A host registers more on `workflows.registry`. Overlays are drawn
 on the annotation board as marks the workflow owns (`annotate(specs, { owner
 })`): placed as given, outside the person's mark limit, Draw, clear and undo,
 and never moving the camera on their own: Path frames the place with the
 track it draws (`pathFrame` in `src/workflows/coreWorkflows.js`). A run
 starts from TOOLS ▸ Workflows (a row opens its Setup in Context ▸ Runs, on
-the selected item, a drawn shape or the view), from a drawn shape's card in
+the selected item, a drawn shape or the view), from an area's page in
+Context ▸ Areas (a drawn shape or an imported file's feature, whose scope
+names it: `areaId`, `drawn:<markId>` or `import:<importId>:<index>`; the
+page lists the runs made there), from a drawn shape's card in
 Context, from the omnibar
 ("live cameras in Austin", "run next satellite pass here";
 `src/ui/omnibarWorkflows.js`), or from voice and typed chat with the
@@ -374,7 +377,7 @@ and the development server's internal routes. See SECURITY.md.
 | `find_vessel`                 | `vessels`        | Ships anywhere by MMSI, IMO number or name                                                                                                                                                                                                                                                                                                                                                                                    |
 | `get_vessel_track`            | `vessels`        | Recent positions of one ship by vessel id or MMSI, thinned to 200 points                                                                                                                                                                                                                                                                                                                                                      |
 | `next_satellite_pass`         | `satellites`     | Next pass over a place or point (default the ISS; a name several satellites share, a constellation or a Satellites layer `category` gives the first to rise), with naked-eye visibility                                                                                                                                                                                                                                       |
-| `satellite_passes`            | `satellites`     | Low-orbit satellites of a category (default imaging) or a name that can image a place, by sensor swath or usual pointing reach (edge passes too with every pass): each one's next and last pass, coverage, constellation, off-nadir angle and track                                                                                                                                                                           |
+| `satellite_passes`            | `satellites`     | Low-orbit satellites of a category (default imaging) or a name that can image a place, by sensor swath or usual pointing reach (edge passes too with every pass): each one's next and last pass, coverage, constellation, off-nadir angle (and a radar's incidence and side) and track; with `area`, judged by the place's outline                                                                                            |
 | `satellites_overhead`         | `satellites`     | Satellites in a group (a CelesTrak group, or `classified`: amateur observers' classified satellites) above a place or point now, highest first                                                                                                                                                                                                                                                                                |
 | `find_cctv_cameras`           | `cctv`           | Public cameras in an area, nearest first                                                                                                                                                                                                                                                                                                                                                                                      |
 | `get_cctv_snapshot`           | `cctv`           | An image from one camera, returned as image content; Street View fallbacks are labelled historical                                                                                                                                                                                                                                                                                                                            |

@@ -959,70 +959,151 @@ Tools, the panel that holds its row, and `set_panel_open` reaches it as
 "draw", "drawing" or "import"; the omnibar opens it by the same names. On a
 phone it sits collapsed in the Layers sheet under Data Layers.
 
-A finished drawn area or line opens its own card in Context ▸ Inspect
+Context ▸ Areas (`AreasPanel.vue`, model `src/ui/areaList.js`, state
+`src/ui/stores/areas.js`) is the one list of the places a person made: the
+shapes drawn by hand and every feature of each imported file. The tab
+(`Areas · N`, after Lists) shows while there is an area, or while Draw is
+on. Its head
+has a search, "+" (draws a rectangle and opens it) and an upload pictogram
+(Import's picker); while Draw is on, Draw's settings show here. Groups:
+Drawn first, then one per file in import order, each with its show/hide and
+a file's menu (Zoom to all, Remove file). Remove, as in Runs, puts a tickbox
+on every drawn shape and every file (a file's features go with it) and
+offers Remove (the ticked ones), Remove all (ticks every one first; while
+searching, only the shapes that match) and Cancel; a removal asks once.
+A group of more than 20 opens folded; rows page by ten and sort by
+last used, name or size; the search opens the groups it matches. Area ids
+are `drawn:<markId>` and `import:<importId>:<index>`; a run's scope names
+its area (`areaId`). A row opens the area's page (`AreaPage.vue`): "‹ All
+areas", its name and what it is (Drawn · kind · size, or file · feature i of
+n · kind · size), Zoom, Copy GeoJSON (not for a hidden shape or one across
+±180°, with the reason), for a drawn shape What's inside and its colour,
+name, show/hide and remove controls, the workflows that run on it, and "Runs here",
+each opening its run. A click on an imported feature on the map opens its
+page; the open area is outlined and filled in cyan
+(`src/ui/areaHighlight.js`, points excepted). A finished drawn area or line
+opens its page too; removing the shape or its file returns to the list.
+Inspect no longer lists drawn shapes, and a drawn shape's card has no Pin:
+its Areas button opens the shape's page instead, so a drawn shape lives in
+Areas and Pinned keeps the things the map shows (vessels, places, cameras).
+
+What's inside opens the shape's own card in Context ▸ Inspect
 (`src/ui/drawnShapeCards.js`; a place card of kind `drawn` at the shape's
 centre, `drawnPlaceIdentity` in `src/ui/placeCard.js`). It leads with the
 shape's figures (Area, Perimeter and Points, or Length and Points), then its
 centre and extent, and lists the workflows that can run on it ("Run a
-workflow here"); it has no weather or daylight strip. Each shape's row in
-Draw has a Details button that opens the card again. Renaming or reshaping
+workflow here"); it has no weather or daylight strip. Renaming or reshaping
 the shape reads the card again, and removing the shape closes it.
 
 Workflows lists the registered analysis workflows (docs/TOOLS.md, "Workflows
 and runs") as rows, one per workflow, like Draw's. Pressing a row opens its
 Setup in Context ▸ Runs (`RunSetup.vue`) and keeps the row pressed while it
 shows; pressing it again closes Setup. Setup has "Runs on", the workflow's
-controls and a Run button that stays at the foot of the panel. "Runs on"
+controls and a Run button that stays at the foot of the panel, with no line
+above it; Close (a word, not a ×) closes it. "Runs on"
 picks where a run starts: the selected item when it has a position Context
 may share (not one it withholds or blurs), any shown pin or shape drawn by
 hand (newest first, each with its size), or the view as the camera shows it
-when the run starts. A drawn shape's card opens Setup on that shape. The list
+when the run starts. Its last entry, "+ New area…", shows the Draw shapes
+the workflow can run on in one row of Draw's own pictograms, named in their
+tips (Area, Rectangle and Freehand for an area, Line, Pin), then a circle
+in the new area's colour that opens Draw's five colours in a line (Draw's
+own colour stays as it was); one pressed, Setup waits ("Draw the new area for …", Draw's hint,
+Cancel drawing) while Draw takes one shape, then comes back with that shape
+picked and marked "just drawn". Esc or Cancel drawing gives back the place
+picked before. With nowhere to run, the shapes show at once. A drawn shape's
+card opens Setup on that shape. The list
 follows the selection and the drawings; Run refuses when the place it shows
 has gone rather than run somewhere else. Setup keeps what was entered
 (numbers are held to their limits, and an emptied one takes its default). A
-workflow that does not fit the place says so (Next satellite pass does not
+workflow that does not fit the place says so (Next pass of a satellite does not
 start from a moving item: an aircraft, a ship or a satellite), and one
 already running cannot start again. A started run shows in Context ▸ Runs in
-place of Setup: a tab that shows while the session has runs, listing each
-with its state, and one run's detail with its summary, notes, what it found
-(Fly to and Open each; items in sections under a heading each), its steps,
-Hide/Show on map for its marks, Run again, Setup and Remove. A run with the
+place of Setup: a tab that shows while the session has runs. A search finds
+runs by name and lists the first five areas it matches above them; a run
+made on an area names it at the row's end, a link in the area's colour that
+opens its page. Over ten places, Setup's "Runs on" has a filter. The tab
+names the list, so the list card's own head is for screen readers only
+(`hideHead`). A count row under the search ("2 runs") has Remove, the kit
+action button in the same place as Areas' Remove: it puts a tick box where each
+row's status tick was (a row click ticks it) and offers Remove, Remove all
+and Cancel. Either removal asks first ("Remove 1 run?" or "Remove all N
+runs?", which runs leave the map, and that drawn areas stay). Each row reads the run's name (its
+place and workflow, "Area 3 · Imaging passes", or the name given with
+Rename) over one line: a passes run's next pass counting down, a refused
+run's reason, else when it ran. A row opens the run and frames the camera as
+its workflow says (`frame`: the area for Recent Imagery, the district at its
+radius for Live cameras, the orbit for the passes workflows). One run's
+detail sits straight on the panel as Inspect's page does (the list card
+drops its frame while it shows, `context-list-card--detail`): a label line
+with "‹ All runs" and, while it holds the map, Live; its name with Rename's
+pencil (Enter keeps, Esc drops); its state, the notes that change the answer (`tone: 'warning'`, in amber: old
+orbit data, no pass above the limit, no cameras here), Run again on a row of
+its own (Cancel while it runs), and Edit, Hide or Show (on map) and Remove
+below it; then a passes run's next pass in a card and what it found (Fly to
+and Open each; items in sections under a heading each). At its foot, About
+this run (closed until opened, with the count of notes) holds when it ran
+and where, its settings in words, the notes that only explain the answer,
+and Steps. Edit opens
+Setup on the run's own place and settings, titled "Edit · name", with
+"‹ Back to the results" and Update this run, which changes that run, and
+Cancel; Back and Cancel show the run as it was. A run's place name follows
+its drawn shape's renames, unless the run was renamed. A run with the
 same settings and place replaces the ended one it repeats, marks and all, so
 Run pressed twice leaves one run. A run's marks belong to the run: they stay
 out of Draw and its mark limit, Clear and Undo leave them, and they never
 move the camera on their own. Core's workflows are Live cameras here (public
-cameras in the area or around the point, `find_cctv_cameras`), Satellite
+cameras in the area or around the point, `find_cctv_cameras`), Imaging
 passes (`satellite_passes`: the low-orbit satellites of a category, imaging
 by default, or matching a name, that can image the place, listed under
 Coming up, its next pass, and Recent, its last. Each row says how, from the
 sensor data (`src/data/imagingSensors.js`): in its swath, in reach (it can
 point or look at the place within the angles its operator usually uses, with
-the off-nadir angle it needs and how far the place's near edge is from its
-track), at the edge of reach (only past those usual angles, up to its
+the off-nadir angle it needs and how far from its track it would look), at the edge of reach (only past those usual angles, up to its
 maximum: the pack's `usualOffNadirDeg` and `usualIncidenceDeg`), dark (an
 optical sensor with the sun below 5°) or overhead (no sensor data, only how
-high it rises). A drawn shape counts by its farthest corner. Show "Can image
-it", the default, keeps swath and reach passes in light, and a note counts
+high it rises). A drawn line or shape, a site or the view counts by its
+outline: the ground it covers across each pass's track (a view half the
+world wide or reaching a pole by the circle round its centre), and the angle
+and distance on a row are taken where the sensor would look, the place's
+ground nearest the track inside its field; the card's distance is how far
+the track passes the place. A radar on a standing plan (`tasked: false`:
+Sentinel-1, NISAR, RCM, ALOS) has the place in its swath, on the side it
+usually looks to; a radar row gives the incidence there and which side of
+its track the place is on. Show "Can image it", the default, keeps swath and reach passes in light, and a note counts
 the satellites left out because they reach the place only at the edge;
 "Every pass overhead" adds edge and dark passes and satellites without
-sensor data, and only then shows the lowest peak elevation for them. A
-constellation's passes (the pack's `constellation`: ICEYE, WorldView Legion,
-COSMO-SkyMed) sit together under its name with a count, folded to its first
-pass until the heading is pressed.
-Each row counts down to its pass ("in 12:34", "Up now · 3:20 left", then its
-age; `countdownText` in `src/ui/contextTime.js`), and has a Path button that
-draws its ground track on the map and flies the camera out above the place
-far enough to show it. Path is pressed while that track is on the map and
-takes it off again; after Hide on map it draws it again. A recent swath pass in light of Sentinel-2A, 2B or 2C,
-Landsat 8 or 9, or NOAA-21 also has an Image button: it turns Recent Imagery
-on over the place, filtered to that satellite, with that day pinned
-(`showPassImagery` in `src/ui/imageryHere.js`), and shows it in Inspect over
-the card) and Next satellite pass (`next_satellite_pass`: the next pass
-over the place of a satellite by name or NORAD number, the ISS by default; a
-name several satellites share, such as Sentinel-2, a constellation, or an
-emptied name with one of the Satellites layer's categories gives the first
-to rise; a name given with a category finds only the satellites the layer
-puts in it, so the stations group's CubeSats are no stations). A typed place or the view gets a pin for the observer, named for
+sensor data, and only then shows the lowest peak elevation for them. The run
+asks for every satellite (`limit` up to 1,000; a chat answer keeps 60) and
+shows it in `src/ui/views/panels/RunPassList.vue`, a row per satellite: a
+card for the soonest pass that can image the place (when it images it, how
+far its ground track passes, the sun, its highest point and its sensor),
+with Path, which draws its ground track (pressed while it shows; after Hide
+on map it draws it again), and Open; a
+bar from hours back to hours ahead with a line at the current time; then
+"Coming up · n satellites", soonest first, and "Recent · n satellites",
+newest first, by day, 20 at a time with "Show 20 more". Each row leads with
+the satellite's name and its countdown ("in 12 min", "3:20 left", then its
+age; `countdownText` in `src/ui/contextTime.js`), with its time, distance
+from the track and, past one, how many passes it has in the window under
+it. A row's click puts its pass in the card and shows its path. A recent
+swath pass in light of Sentinel-2A, 2B or 2C, Landsat 8 or 9, or NOAA-21
+has a camera mark in its row, and its card ("Recent pass", "Imaged it") an
+Image button: it turns Recent Imagery on over the place, filtered to that
+satellite, with that day pinned (`showPassImagery` in
+`src/ui/imageryHere.js`), and shows it in Inspect over the card) and Next pass
+of a satellite (`next_satellite_pass`: the next pass
+over the place of a satellite by name or NORAD number, the ISS when no name
+is typed and no category picked (Setup's name box starts empty, with a grey
+ISS); a name several satellites share, such as Sentinel-2, a constellation,
+or an empty name with one of the Satellites layer's categories gives the
+first to rise; a name given with a category finds only the satellites the
+layer puts in it, so the stations group's CubeSats are no stations; the run
+lists every pass of those satellites in the window, the first 24, with a
+pass under way at its true rise, and shows them in
+`src/ui/views/panels/RunPassList.vue`: a card for the next or picked pass
+with Path and Open, a bar for the window and the passes by day). A typed
+place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
 
@@ -1823,10 +1904,14 @@ the saved FIRMS count survive a restart. The other counts are in memory.
 15,000 people or more from Wikidata (CC0, 1.6 MB): name, position, population,
 country and Wikidata id. `src/data/wikidataCities.js` reads it on the first
 lookup and answers `nearestCity` (the largest city within 12 km, else the
-nearest within 60 km), `citiesAround`, `findPlace` ("Paris, France", or the
+nearest within 60 km), `nearestCities` (the same for many points at once, each
+optionally kept to one country's cities, yielding to the page between slices;
+the Radio panel names its stations' cities with it), `citiesAround`, `findPlace` ("Paris, France", or the
 nearest namesake within 150 km of the view, else the largest; asked to, it
 counts the smaller places of the detail tiles near the view too) and
-`countryName`. Names match without case or accents ("lodz" finds Łódź). The
+`countryName`. The lookups that need no pack (`indexCities`, `citiesWithin`,
+`nearestCityIn`, `foldName`, `countryName`) live in `src/data/cityIndex.js`,
+which `wikidataCities.js` re-exports. Names match without case or accents ("lodz" finds Łódź). The
 app never calls Wikidata for these names; `scripts/build-wikidata-cities.mjs` rebuilds the
 pack and fails if well-known cities are missing or a known grouping such as
 the New York metropolitan area gets in. The Context panel reads names from
@@ -5449,6 +5534,13 @@ green, white-ringed dot per registry system, 5 km up so terrain never hides
 it, shown only while the layer is on and stations are not drawn. Clicking one
 flies straight down into the city from 20 km, an explicit camera action like
 the other camera controls (`attachShellServices({ runNavigation })`).
+Rail and Transit mark their feeds the same way above their gate: a dot per
+feed the layer can load (the server's feed catalog once it has answered, else
+the bundled feeds), blue for Rail and amber for Transit, white-ringed, 5 km up
+(`src/data/coverageMarkers.js`). Transit now reads its catalog as soon as the
+layer is on, so the catalog's feeds are marked from orbit too. Clicking a dot
+flies straight down over the feed's centre to twice its load radius up (40 km
+to 2,000 km), through the same `runNavigation`.
 
 ## Places and CCTV request bounds
 
@@ -9194,7 +9286,7 @@ silently demoting every later lookup for the session.
   `activeCameraCardEnabled` presentation option publishes it as a
   protected card. Disable tears the tier down completely.
   The cards do not change coverage or viewshed.
-- **Satellites**: every point moves every frame. Each satellite's SGP4 sample (position, velocity, gravity and its rate of change; `src/layers/satellites/motion.js`) is reckoned forward or back to the world time and turned into the Earth-fixed frame, so points glide at any play speed instead of stepping once a second. Core satellites take a fresh sample every second, or as soon as the world time is 30 s from their sample (fast play, a seek), which keeps every point within about 10 m of SGP4; Starlink extras are sampled round-robin, more per frame the faster time plays, and a point more than two minutes from its sample waits for the next one. Hidden points are not moved until shown. Orbit rings rotate about Earth's Z by ΔGMST every ~1s (exact inertial→ECEF compensation; no SGP4 re-runs); the tracked satellite propagates per frame with one shared epoch for dot/label/camera. The tracked ISS holds <1km perpendicular to its ring. Pass prediction (`src/data/satellitePass.js`; `getNextSatellitePass`, `getNextIssPass`) scans at 20s, bisects rise/set to ~0.2s, fits the peak with a parabola, and marks a pass visible when the satellite is outside a cylindrical Earth shadow while the observer's Sun is at or below −6°. `next_iss_pass` preserves its geometric-pass ordering and appends visibility metadata. General `next_satellite_pass` accepts a NORAD ID or a name, compared without case, spaces or punctuation ("sentinel 2" is SENTINEL-2A and -2B), a constellation (GPS, GLONASS, Galileo, Starlink) or a Satellites layer `category`, and searches every CelesTrak group it loads (Starlink's only when named; a group that fails is skipped while another answers). Several satellites give the one that rises first: one already overhead counts from its next pass, and a satellite under 1.5 revolutions a day (geostationary and other high orbits) never wins. It searches 24 hours and optionally requires estimated visibility. These estimates do not account for weather or satellite brightness.
+- **Satellites**: every point moves every frame. Each satellite's SGP4 sample (position, velocity, gravity and its rate of change; `src/layers/satellites/motion.js`) is reckoned forward or back to the world time and turned into the Earth-fixed frame, so points glide at any play speed instead of stepping once a second. Core satellites take a fresh sample every second, or as soon as the world time is 30 s from their sample (fast play, a seek), which keeps every point within about 10 m of SGP4; Starlink extras are sampled round-robin, more per frame the faster time plays, and a point more than two minutes from its sample waits for the next one. Hidden points are not moved until shown. Orbit rings rotate about Earth's Z by ΔGMST every ~1s (exact inertial→ECEF compensation; no SGP4 re-runs); the tracked satellite propagates per frame with one shared epoch for dot/label/camera. The tracked ISS holds <1km perpendicular to its ring. Pass prediction (`src/data/satellitePass.js`; `getNextSatellitePass`, `getNextIssPass`) scans at 20s, bisects rise/set to ~0.2s, fits the peak with a parabola, and marks a pass visible when the satellite is outside a cylindrical Earth shadow while the observer's Sun is at or below −6°. `next_iss_pass` preserves its geometric-pass ordering and appends visibility metadata. General `next_satellite_pass` accepts a NORAD ID or a name, compared without case, spaces or punctuation ("sentinel 2" is SENTINEL-2A and -2B), a constellation (GPS, GLONASS, Galileo, Starlink) or a Satellites layer `category`, and searches every CelesTrak group it loads (Starlink's only when named; a group that fails is skipped while another answers). Several satellites give the one that rises first: one already overhead counts from its next pass, and a satellite under 1.5 revolutions a day (geostationary and other high orbits) never wins. It searches 24 hours (up to 72) and optionally requires estimated visibility. It also returns `passes`: every pass of the matching satellites in that window, soonest first, the first 24 (`capped` when there are more), each with its rise, peak and set, highest elevation, rise and set directions, visibility and a ground track (a 20 s step, coarser for a long pass). A pass already under way when the search starts is found back to its true rise (up to 12 hours) and marked `up_now`; `rises_before_window` and `sets_after_window` mark a pass that the window cuts, as for a geostationary satellite in view the whole time. These estimates do not account for weather or satellite brightness.
 - **Space Missions (30d)**: recent launches render as bounded shared-host, horizon-occluded mission markers using Launch Library 2 v2.3 detailed records. Enabling the layer opens its missions list in Context's Inspect view. Opening the list preserves an active camera follow, and Back restores the followed card. Satellites follows the dependency rule in Contacts and Space Missions. Disabling Missions removes the roster and restores the dependency changes still owned by Missions. Mission orbit lookup uses the loaded catalog and the active-orbit feed, with an approximate path if neither has a match. An explicit user or voice Satellites OFF requested after Space Missions ON exits Space Missions, including after returning from Stories; scene, story, preset and other programmatic Satellites changes do not. The controls under the Space Missions row cycle through available launches. Selecting a mission isolates its launch-to-orbit transfer and dashed satellite orbit, shows its own card in Inspect with Replay, Fly to and Pin above the fact rows, and animates a small phase-colored marker along the exact displayed Cartesian samples. Marker hit testing drill-picks through photorealistic tiles so the depth-test-free tactical dot remains reliably selectable. Clicking the launch name on the globe selects and focuses the same mission as its dot (in the cockpit, which holds the camera, a mission chosen by its name, its dot or the layer row's arrows is selected without flying to it, also once its orbit arrives); what is drawn beneath the name is not picked, and the other layers still hear the click as one on the name. The name is an interactive world-overlay label, so it is the card on top for every click handler (`clickCard`, `isUnderOtherCard` in `src/data/pickRegistry.js`): no other layer selects, turns on, focuses or opens the link of a contact, card or camera that lies under the name, and their selections stay. The selected pad is the camera's zoom pivot: the overview remains centered on its launch site, wheel zoom approaches that site instead of drifting elsewhere, and camera pitch progressively changes from global nadir to an oblique close 3D view. Its protected shared-host callout remains visible and expands to include both mission and launch-site names. **Fly to** flies directly to a 12 km oblique frame around the selected launch site and retains the same anchored zoom/orbit behavior. **Replay** resets the selected marker at the pad, frames it from an oblique third-person angle, and follows it through the mission-specific compressed ascent directly into one orbital lap at the default `1×` rate. A live `0.25×`–`4×` slider changes ascent and orbit playback speed; adjusting it mid-replay preserves the current path position and historical mission timestamp. Re-entry/recovery cannot be inserted into replay. At orbit insertion the camera smoothly pulls back over the first fifth of the orbital replay and pitches to a globe-scale nadir view while continuing to target the moving replay point. Replay Cancel, mission navigation, deselection, layer disable, and data refresh all release camera ownership. Reconstructed paths are one continuous 128-sample geodetic curve: horizontal departure begins near zero while altitude rises quickly, then the climb progressively bends toward insertion with no hard corner. Unmatched orbit fallbacks are smooth planar inclined rings rather than longitude/latitude ground-track curves. The mission's card lists disclosed payload names, types, operators/manufacturers, mass, multiplicity, and destination when supplied; an empty payload collection shows `PAYLOAD DATA UNAVAILABLE`. Launcher, spacecraft, and recoverable payload stages each get a fact row with serial/flight/reuse details, recovery outcome/type, destination, and final coordinates when those records exist; an empty recovery collection omits the section. Stage recoveries with confirmed coordinates use those coordinates; return-to-launch-site records use the pad; downrange-only records receive an explicitly labeled estimated endpoint along the ascent azimuth. Available endpoints render as static 2 px dashed descent/recovery paths with a fixed final-position dot and an estimated atmospheric-interface segment when applicable. The ascent is geodetically densified above the ellipsoid toward the orbit's nearest insertion point, then rendered with `ArcType.NONE`, so it neither cuts through Earth nor separates from the marker. Because LL2 does not normally supply continuous ascent telemetry, pad-to-insertion paths without upstream trajectory samples are labeled `RECONSTRUCTED ESTIMATE` / `ASCENT ESTIMATE`; only supplied trajectory samples receive the replay wording. Selected-orbit framing fits the complete ring, rear-side linework uses normal scene depth occlusion, and current distance, speed, and callout data come only from a launch-year-validated satellite match. Both the loaded-catalog and active-TLE lookups read the launch year from the TLE international designator through one parser (`src/sources/tle.js`); a blank or malformed designator is an unknown year, which skips the year check rather than rejecting the match. Speed is the magnitude of the SGP4 inertial velocity vector at the same propagation epoch as position, displayed in km/s with km/h available as hover detail. Unavailable operator, site, launch-time, orbit, current-altitude, and speed values omit their detail rows instead of reserving panel space with placeholders. Newly launched payloads absent from the core operational groups use CelesTrak's cached active TLE feed as a lookup-only fallback; weak constellation-name matches are rejected. The replay callout maps compressed animation progress onto Launch Library's mission-relative timeline, showing the historical UTC date/time at the marker's current path position; unavailable timelines remain explicit. Matched live satellite positions propagate at one-second cadence and use a distinct green dot/callout with the current UTC date/time.
   When no mission is selected, the missions list in Context's Inspect view pages through every launch in the rolling window by launch time, with its name and launch date. Hovering or keyboard-focusing a row shows four compact cyan corner brackets on its corresponding globe dot, rotates the globe at the current zoom to center it, and gives its label declutter priority without selecting it; the globe label remains unbracketed. Selecting a row opens the mission's details and keeps any active follow. With no active follow, the row also frames the mission. Picking the globe marker releases an active follow before framing the mission. The replay vehicle is one screen-space SVG/CSS HUD overlay rather than separate Cesium billboard, label, and reticle graphics. It is hidden during ordinary Fly to and manual close views, where the standard selected launch-site label remains visible, and exists only while ascent replay is active. Its fixed pixel scale is shared by ascent and insertion, so camera range never resizes the rocket on screen before the phase boundary. Generic Launch Library pad names are reduced to their identifying suffix, and replay timestamps use a cyan state title over unprefixed white UTC date/time values. **Replay** holds the unframed cyan/white rocket at the pad for a real-time `T−10` countdown, transitions through `LIFTOFF`, and attaches six tapered cyan/white ellipse waves directly below it from liftoff through insertion to convey thrust without adding scene geometry. While replay is active, the single start button is replaced by compact Play, Pause, and Cancel icon controls. Pause freezes countdown or mission time, vehicle/stage positions, camera target, labels, and thrust-wave animation; Play resumes from that exact frame, and Cancel releases replay camera ownership. The rocket and thrust group rotates from the path's live screen-space tangent, so its nose follows the visible ascent curve while the adjacent text remains upright. The camera begins as a close oblique launch chase, then smoothly widens between roughly 120 and 420 km vehicle altitude into a higher oblique context view that keeps the moving rocket targeted while exposing the ascent bend and orbit connection. At insertion the rocket/thrust glyph is replaced by the fixed-size cyan orbit dot, which follows the same orbit path and callout and which the camera follows through the globe-scale orbit pullback. The chase camera limits per-frame yaw changes across heading wraps so it cannot abruptly cross in front of the vehicle and make ascent read in reverse; the replay-speed slider affects mission playback but not countdown duration.
   Mission world text has no native `LabelGraphics`: overview launch markers publish at most 48 ambient candidates for a 24-winner budget, while selecting a mission clears that overview source and publishes its launch-site callout, stage re-entry annotations, live/estimated payload-position readout, and orbit annotation as protected selected-lane entries. Each entry keeps its mission label's text and color. Static anchors reuse the Cartesian values used to build their mission geometry; the moving payload entry reads the layer's per-frame live-position cache; catalog-backed orbit annotation positions are cached in the same one-second matrix update that realigns the orbit primitive. Keyhole edge fade, horizon culling, final collision placement, and UI exclusion are owned by the shared host. Deselect restores the bounded overview, and refresh, disable, and destroy replace or clear both mission sources.
@@ -9853,7 +9945,7 @@ fails closed. screenX/screenY against the crop are mapped back to the canvas. Ha
 
 #### Voice areas and layer actions
 
-Voice areas live in a store owned by the action runner for the page (`src/data/areaStore.js`); the model gets an `areaId`, a rounded bounding box and a summary, never geometry. `resolve_area` (`src/voice/areaActions.js`, `src/data/areaResolver.js`) checks the store, bundled Natural Earth regions, then bundled countries and states by name — a name several prominent units share returns up to four candidates unless the view is inside exactly one — and then the annotation outline ladder (`resolveAnnotationTarget`: bundled counties, Census places and neighborhoods, the guarded `/api/geocode/outline`, and Overpass only when configured). Administrative geometry is stored only when its source identity agrees with the requested unit, by name or by a form the bundled matcher reads as that unit at its level ("State of Texas", "Province of Bagmati", "USA", "UK"; not "Great Britain" or "Korea"); stale, mismatched, synthesized or otherwise unverified administrative boundaries are refused rather than relabelled. A bundled outline carries the level of its unit (a state is `admin1`, a county `admin2`, a Census place `city`, a Who's On First neighborhood `district`), and a `natural` request takes the place at whatever level it is, so "San Francisco" and "Denver" are their Census places; only a level named in the query ("Travis County") or asked for must match. Clarification IDs use the bounded `ne:<kind>:<slug>` grammar and are accepted only from the current resolver's candidate memory. A lookup past 8 s answers `AREA_TIMEOUT` and keeps filling the caches. `around=true` asks the same ladder for the grounds enclosing a landmark (Nominatim, then the OpenFreeMap area holding it) and otherwise stores a 250 m buffer marked approximate. `analyst_query` scopes add `area`, `drawn` (newest draw-tool outline) and `annotation` (newest or named outline); region scopes use the same resolver within 3 s. Drawn outlines are a simplified copy (≤1,200 vertices); counting reads the stored geometry (`src/data/areaGeometry.js`). `find_imagery` (`src/voice/imageryActions.js`) sets the Recent Imagery box from an area, the view or the turn's pointer snapshot and pins the best acquisition; any hand change to the panel or explicit layer OFF while it searches ends the request (`DISPLACED`) without pinning or success narration. `osm_query` asks `/api/osm/features` for one curated preset in a bounded box; the route answers `OVERPASS_NOT_CONFIGURED` without an operator Overpass. Results go to the session-only `osm-places` layer and become the analyst's last answer; a list capped at its limit stays incomplete in follow-ups, which keep its "listed the first N" caveat and report counts as floors. An explicit OSM Places OFF while the provider is pending aborts the work and prevents re-enable, result, credit and follow-up-memory commits. The voice answer deadline also aborts the client provider request, so the caller does not leave a timed-out request without a cancellation owner. The server's whole search (22 s across every configured endpoint, with Overpass told 20 s) ends before that 25 s deadline, because a browser that stops waiting cancels the upstream query and leaves nothing cached for a retry.
+Voice areas live in a store owned by the action runner for the page (`src/data/areaStore.js`); the model gets an `areaId`, a rounded bounding box and a summary, never geometry. `resolve_area` (`src/voice/areaActions.js`, `src/data/areaResolver.js`) checks the store, bundled Natural Earth regions, then bundled countries and states by name — a name several prominent units share returns up to four candidates unless the view is inside exactly one — and then the annotation outline ladder (`resolveAnnotationTarget`: bundled counties, Census places and neighborhoods, the guarded `/api/geocode/outline`, and Overpass only when configured). Administrative geometry is stored only when its source identity agrees with the requested unit, by name or by a form the bundled matcher reads as that unit at its level ("State of Texas", "Province of Bagmati", "USA", "UK"; not "Great Britain" or "Korea"); stale, mismatched, synthesized or otherwise unverified administrative boundaries are refused rather than relabelled. A bundled outline carries the level of its unit (a state is `admin1`, a county `admin2`, a Census place `city`, a Who's On First neighborhood `district`), and a `natural` request takes the place at whatever level it is, so "San Francisco" and "Denver" are their Census places; only a level named in the query ("Travis County") or asked for must match. Clarification IDs use the bounded `ne:<kind>:<slug>` grammar and are accepted only from the current resolver's candidate memory. A lookup past 8 s answers `AREA_TIMEOUT` and keeps filling the caches. `around=true` asks the same ladder for the grounds enclosing a landmark (Nominatim, then the OpenFreeMap area holding it) and otherwise stores a 250 m buffer marked approximate. `analyst_query` scopes add `area`, `drawn` (newest draw-tool outline) and `annotation` (newest or named outline); region scopes use the same resolver within 3 s. Drawn outlines are a simplified copy (≤1,200 vertices); counting reads the stored geometry (`src/data/areaGeometry.js`). `find_imagery` (`src/voice/imageryActions.js`) sets the Recent Imagery box from an area, the view or the turn's pointer snapshot and pins the best acquisition; with `beforeDate` it also picks the best day on or before that date and earlier than the pick, pins it in A and the pick in B, and switches the layer to its A/B swipe (before on the left), or shows the pick alone and says no earlier day was found; any hand change to the panel or explicit layer OFF while it searches ends the request (`DISPLACED`) without pinning or success narration. `osm_query` asks `/api/osm/features` for one curated preset in a bounded box; the route answers `OVERPASS_NOT_CONFIGURED` without an operator Overpass. Results go to the session-only `osm-places` layer and become the analyst's last answer; a list capped at its limit stays incomplete in follow-ups, which keep its "listed the first N" caveat and report counts as floors. An explicit OSM Places OFF while the provider is pending aborts the work and prevents re-enable, result, credit and follow-up-memory commits. The voice answer deadline also aborts the client provider request, so the caller does not leave a timed-out request without a cancellation owner. The server's whole search (22 s across every configured endpoint, with Overpass told 20 s) ends before that 25 s deadline, because a browser that stops waiting cancels the upstream query and leaves nothing cached for a retry.
 
 `createGevActionRunner` routes `control_cctv` enable/disable through the shared
 layer visibility lifecycle. Results distinguish successful changes from
@@ -10449,7 +10541,7 @@ request viewbox and continues searching without that geographic preference.
 ### Manual Whiteboard Drawing
 
 - TOOLS ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Rectangle, Freehand, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. A rectangle is dragged corner to corner, or clicked at two opposite corners; its sides run along meridians and parallels. Freehand is drawn with the button held down and finishes when it is let go: the samples (one per 3 px or more of movement, at most 4,096) are thinned to 0.5% of the outline's size and rounded off with two passes of corner cutting (`freehandRing` in `src/annotations/drawMode.js`). While a drag draws, the camera is held still; a release the map never reports (one with Shift, Ctrl or Alt held) is closed by the next press, which finishes a freehand stroke as drawn or takes a rectangle's opposite corner. Both finish as an area. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex of a clicked shape; Esc cancels the shape in progress, a drag included, and a second Esc — Esc on an empty session — leaves draw mode. Draw has no Clear of its own: the map's marks chip (“● 3 Clear”) wipes the board in one undoable step.
-- **Drawn shapes are listed under Draw like Import's files** (`src/ui/views/panels/DrawMarkList.vue`, rows worded by `presentDrawMarks` in `src/annotations/drawMarks.js`): one row per hand-drawn mark (`manual: true`; voice marks are not listed) with its colour swatch, its name, and show/hide, fly-to and remove. The draw tool publishes the rows with the rest of its controls and answers the row actions (`renameDrawMark`, `recolorDrawMark`, `toggleDrawMark`, `flyToDrawMark`, `removeDrawMark`) through the display store; it republishes on the engine's `onChange`, so a voice clear or an expiry updates the list. Rows are keyed and updated in place: a board change never takes a name being typed (the field keeps its draft while focused) or the button under a click. The name is saved on Enter or on leaving the field, once; Esc restores it, before anything else and with the row's colours open too. Both keep focus in the field, so neither drops it to the page or leaves Draw. The swatch opens the five colours right after it (shown at the end of the row), with the current colour focused; the arrows, Home and End try another, and a click or Esc closes them and returns focus to the swatch. Both colour groups (the next shape's and a row's) are one `DrawSwatches` radio group with a single tab stop, coloured from `DRAW_COLOR_CSS`; on touch screens each dot answers a 24 px target. An unnamed shape's name field shows its kind. Under the name, a line's row shows its length and a drawn area's row its size and perimeter (`26.8 ha · perimeter 2.1 km`; `drawMarkMeasure`), in the page's language and in whole metres below 100 m; a pin shows none. On the map a line's label carries its length and a drawn area's label its size, named or not, and a rename or recolour keeps it (`Ridge walk — 950 m`, `Depot — 26.8 ha`). **Hidden** keeps a mark on the board at alpha 0, and the world renderer takes every one of its entities out (`show = false`), so no material that keeps its own colour (the line's flowing stroke) still paints it; the screen renderer does not project a hidden callout, so it cannot push a visible label aside; `fly_route` skips a hidden route; and with every mark hidden the annotations render hold is released. **Fly to** is an immediate navigation (`runImmediateNavigation('drawing', …)`), like Import's: Cockpit refuses it and a running orbit, follow or track lets go first. A line is framed by its whole path, across the antimeridian too.
+- **Drawn shapes are listed in Context ▸ Areas** (`src/ui/views/panels/AreasPanel.vue`, each shape's controls on its page in `DrawnShapeControls.vue`, rows worded by `presentDrawMarks` in `src/annotations/drawMarks.js`): one row per hand-drawn mark (`manual: true`; voice marks are not listed) with its colour swatch, its name, and show/hide, fly-to and remove. The draw tool publishes the rows with the rest of its controls and answers the row actions (`renameDrawMark`, `recolorDrawMark`, `toggleDrawMark`, `flyToDrawMark`, `removeDrawMark`) through the display store; it republishes on the engine's `onChange`, so a voice clear or an expiry updates the list. Rows are keyed and updated in place: a board change never takes a name being typed (the field keeps its draft while focused) or the button under a click. The name is saved on Enter or on leaving the field, once; Esc restores it, before anything else and with the row's colours open too. Both keep focus in the field, so neither drops it to the page or leaves Draw. The swatch opens the five colours right after it (shown at the end of the row), with the current colour focused; the arrows, Home and End try another, and a click or Esc closes them and returns focus to the swatch. Both colour groups (the next shape's and a row's) are one `DrawSwatches` radio group with a single tab stop, coloured from `DRAW_COLOR_CSS`; on touch screens each dot answers a 24 px target. An unnamed shape's name field shows its kind. Under the name, a line's row shows its length and a drawn area's row its size and perimeter (`26.8 ha · perimeter 2.1 km`; `drawMarkMeasure`), in the page's language and in whole metres below 100 m; a pin shows none. On the map a line's label carries its length and a drawn area's label its size, named or not, and a rename or recolour keeps it (`Ridge walk — 950 m`, `Depot — 26.8 ha`). **Hidden** keeps a mark on the board at alpha 0, and the world renderer takes every one of its entities out (`show = false`), so no material that keeps its own colour (the line's flowing stroke) still paints it; the screen renderer does not project a hidden callout, so it cannot push a visible label aside; `fly_route` skips a hidden route; and with every mark hidden the annotations render hold is released. **Fly to** is an immediate navigation (`runImmediateNavigation('drawing', …)`), like Import's: Cockpit refuses it and a running orbit, follow or track lets go first. A line is framed by its whole path, across the antimeridian too.
 - Runtime entry: `createApplicationTools` (`src/app/tools.js`, behind the `src/standalone/tools.js` shim) calls `initDrawTool({ viewer, annotations, navigation, publish, connect, markActions })` after `initAnnotations` and defers its `destroy()`, so disposing the shell returns every DOM listener, the pointer subscriptions, the preview draw sets, the borrowed click actions and the `window.__gevDrawTool` handle. The live preview (a dashed rubber band, dashed behind the surface too through the line's `depthFail` style, and a dot per vertex) is two sets on the renderer's draw port, so the tool does not reach Cesium; the rubber band follows each move's `pickPosition`, the dispatcher's sensor-corrected pick-buffer point, as clicks do. Its controls are Vue views in the TOOLS panel (`DrawControls.vue`, `DrawMarkList.vue`) that render what the tool publishes to the display store and call its actions. That handle (`setActive`, `setShape`, `addVertex(lon, lat)`, `finish`, `cancel`, `clearAll`, `marks`, `setColor`, `diagnostics`) is the no-mouse test seam.
 - **The pointer, for any other tool.** `createApplicationTools` also returns `pointer` (`data/inputOwnership.js`): `claim(owner, { onLost })` takes the pointer as Draw does, from any tool holding it, and returns its lease; `onLost` is called once when a newer claim takes it, and the tool turns itself off there; `release(lease)` gives it back; `isFree()` lets the application's own click handlers yield, as the layers' do.
 - **Row actions are an application's own.** `createApplicationTools({ drawMarkActions })` hands `initDrawTool` buttons for drawn areas' and lines' rows; the standalone shell passes none, so the open-source build shows no new button and makes no new request. Each action (`drawMarkActions` in `src/annotations/drawMarks.js`) is `{ id, icon, label(name), shapes: ['area', 'line'], accepts?(geometry, shape), run({ id, shape, name, title, geometry }) }`: the icon a Material Symbols name, the label worded by the application, `name` the person's own and `title` the row's (the name, else its kind: `Area`, `Line`), the geometry `drawMarkGeometry`'s `[lon, lat]` `Polygon` (closed; a `MultiPolygon` for an area handle with several parts) or `LineString`, longitudes wrapped into [-180, 180]. A pin, and a shape that crosses the antimeridian or has a part that cannot be given whole, has no geometry and is offered nothing. Malformed actions and repeated ids are dropped once, at construction. What `run` returns or resolves to is a note under the row (`role=status`; past 200 characters it is cut at a word with an ellipsis); the row is busy (`aria-disabled`, no second press) until it settles, a rejection or a throw clears the note and is logged (so an action words its own refusals and resolves with them), and a shape's note goes with the shape, so a late answer never lands on a removed one.
@@ -10552,8 +10644,18 @@ at the view center as unknown.
   The box actions and notice lead into a paginated `ContextListCard` of
   passes, newest first. Each pass shows its thumbnail, date, sensor, cloud
   cover and assignment controls. Arrow keys move among passes, Enter previews
-  one, and S, A and B assign it. Opacity and acquisition details are behind
-  **Opacity, details**. Share decoding ignores the retired panel token `i`.
+  one, and S, A and B assign it. In a run (Context ▸ Runs) the readout has no
+  frame or heading of its own: labels name its sections (Satellites, Days ·
+  n, Compare, On the map), each day shows its cloud figure and a bar that
+  long, and two icons by Days show the days as pictures or as a list
+  (`gev.recentImagery.dayView` in localStorage). Opacity stays in view, with
+  a cloud button at the end of its row: pressed, the shown day's Sentinel-2
+  cloud map (the classification samples that give its cloud figure) is
+  hatched over the picture, in each slot and both sides of a split, and the
+  run's view keeps the choice. On days without a Sentinel-2 map (Landsat,
+  VIIRS) it cannot be pressed and its tooltip says why; left on, it
+  waits for the next such day. The
+  hint and acquisition details fold under **Details** at its foot. Share decoding ignores the retired panel token `i`.
 - **Share links.** Recent Imagery (token `1`) carries box edges in degrees × 100000, pins `a` and `b` (for example `S20260918` for HLS or `E20260918` for a 10 m day), mode `m` and share-only split percent `p`. The share-only `d` token holds a picked DETAIL tier (10, 30 or 250) or, for a voice choice that matches no tier, the exact sources (`h` HLS, `v` VIIRS, `ev` Sentinel-2 and VIIRS, `hv` HLS and VIIRS, `n` none). Without a pick, DETAIL is 30 m (Sentinel-2 and HLS days), and for a box up to 200 km across START HERE prefers the newest clear 10 m day. Older links with `v` enabled select 250 m. A pin older than the 30-day window searches its own UTC day once the 30-day answer is final: found, it is listed and keeps focus; answered without it, the pin is dropped; a failed search keeps the pin.
 - Regression surface: the colocated `*.test.mjs` beside each module (shared doubles in `src/layers/recentImagery/testDoubles.mjs`; `src/ui/recentImagery.test.mjs` covers the readout DOM, the box controls, keyboard preview and pinning, and details scrolling), `src/ui/layerPanel.test.mjs` (mount), `src/maps/controller.test.mjs` (`subscribe`), `src/data/layerState.test.mjs` (codec), `src/sharelink.celestial.test.mjs` (panel token), and the live gate `scripts/qa-recent-imagery.mjs`, which also measures every control's rect across the transitions within 1 px (the area tools from the bottom of the day list's heading and state line, the controls under the list from the list's bottom, the rest from the panel's top); that measurement is the real layout-shift check. `QA_RECENT_IMAGERY_SLOW_RENDER=1` gives loaded software renderers a 4 s zoom deadline and an 8-sample stability tail; the default is 2 s and 12 samples.
 

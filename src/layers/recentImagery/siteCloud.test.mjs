@@ -61,6 +61,18 @@ test('a measured day reads its figure and is not asked again', async () => {
   assert.equal(calls.length, 1);
 });
 
+test('a measured day keeps the cloud mask it was counted from', async () => {
+  const { measure, settle } = stub();
+  const loader = createSiteCloudLoader({ measure });
+  loader.request(day('a'), BOX);
+  const mask = { cols: 2, rows: 1, cloud: Uint8Array.from([1, 0]) };
+  settle('a', { cloudPct: 50, snowPct: 0, validPx: 2, mask });
+  await tick();
+  assert.equal(loader.get('a').mask, mask);
+  loader.reset();
+  assert.equal(loader.get('a').mask, undefined);
+});
+
 test('reset aborts running measurements and drops their results', async () => {
   const { calls, measure, settle } = stub();
   const loader = createSiteCloudLoader({ measure });

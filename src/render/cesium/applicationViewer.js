@@ -63,6 +63,38 @@ export function guardDegenerateRotation(camera) {
   };
 }
 
+/**
+ * Give each frame's uniforms the canvas's viewport before it draws. Cesium
+ * works out the frame's geometric tolerance (`czm_geometricToleranceOverMeter`)
+ * from the viewport of the last draw, before it sets the frame's own. After a
+ * ray pick (`sampleHeight`, `clampToHeight`, `pickFromRay`, drawn into 1×1
+ * pixel) that is ~1000 times too large: ground primitives' shadow volumes
+ * sink tens of kilometres, past the far plane, and a drawn area's fill
+ * vanishes for that frame (CesiumGS/cesium#12017). The reset runs once every
+ * preRender listener has, so a pick made in one is covered too.
+ * @param {Cesium.Scene} scene
+ * @returns {() => void} Stop.
+ */
+export function resetViewportBeforeRender(scene) {
+  const event = scene.preRender;
+  const raise = event.raiseEvent;
+  const full = new Cesium.BoundingRectangle();
+  function raiseThenReset(...args) {
+    const result = raise.apply(this, args);
+    const { context } = scene;
+    if (context?.uniformState) {
+      full.width = context.drawingBufferWidth;
+      full.height = context.drawingBufferHeight;
+      context.uniformState.viewport = full;
+    }
+    return result;
+  }
+  event.raiseEvent = raiseThenReset;
+  return () => {
+    if (event.raiseEvent === raiseThenReset) event.raiseEvent = raise;
+  };
+}
+
 // Dev convenience: expose the app's Cesium instance for console/preview probing
 // (single shared module instance — avoids dual-Cesium state bugs when testing).
 if (typeof window !== 'undefined' && !window.__CESIUM__)
@@ -147,6 +179,8 @@ export function createApplicationViewer({
     limitZoomOut(viewer);
     // Cesium's wheel zoom can ask for a turn about a zero axis.
     guardDegenerateRotation(viewer.camera);
+    // A height probe leaves its 1×1 viewport for the next frame's uniforms.
+    resetViewportBeforeRender(viewer.scene);
     // A narrow view carried along an orbit outruns the imagery under it.
     preloadImageryAhead(viewer);
     // Before any tile builds a draw command: Cesium's per-vertex model

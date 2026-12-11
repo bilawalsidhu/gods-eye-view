@@ -6,13 +6,17 @@ import { twoline2satrec } from 'satellite.js';
 import {
   compassOf,
   coverageOf,
+  crossTrackKm,
   elevationAtGroundKm,
   findPasses,
   groundRangeAtIncidenceKm,
   groundRangeAtOffNadirKm,
+  incidenceAtGroundKm,
   meanAltitudeKm,
   offNadirAtGroundKm,
+  passCoverage,
   passTrack,
+  placeAcrossKm,
   riseRadiusKm,
   satelliteStateAt,
   sensorField,
@@ -401,8 +405,7 @@ test('past the angles operators usually keep to, a pass is at the edge of its re
   };
   assert.ok(
     Math.abs(
-      sensorField(moded, 600).usual.outerKm -
-        groundRangeAtIncidenceKm(600, 45),
+      sensorField(moded, 600).usual.outerKm - groundRangeAtIncidenceKm(600, 45),
     ) < 1e-9,
   );
   // No usual limit, or one as wide as the field: no edge.
@@ -479,4 +482,154 @@ test('a narrow field is never stepped over, and each pass knows its closest appr
       assert.ok(pass.side === 'left' || pass.side === 'right');
     }
   }
+});
+
+test('passTrack takes a coarser step for a long pass', () => {
+  const pass = { riseMs: NOON, setMs: NOON + 3_600_000 };
+  assert.equal(passTrack(ISS, KYIV.lat, KYIV.lon, pass, 600).length, 7);
+  assert.equal(passTrack(ISS, KYIV.lat, KYIV.lon, pass).length, 193);
+});
+
+test('across a track: right of the way it moves is positive, left negative', () => {
+  const northbound = { lat: 0, lon: 0, headingDeg: 0 };
+  const east = { lat: 0, lon: 1 };
+  assert.ok(Math.abs(crossTrackKm(northbound, east) - 111.2) < 0.5);
+  assert.ok(
+    Math.abs(crossTrackKm({ ...northbound, headingDeg: 180 }, east) + 111.2) <
+      0.5,
+  );
+  // Along the track itself is no distance across it.
+  assert.ok(Math.abs(crossTrackKm(northbound, { lat: 5, lon: 0 })) < 1e-6);
+  // Each pass knows its ground point and heading at its closest approach,
+  // and the place lies its closest distance across, on its side.
+  const passes = findPasses({
+    satrec: ISS,
+    ...KYIV,
+    fromMs: NOON,
+    toMs: NOON + 24 * 3_600_000,
+    withTrack: false,
+  });
+  assert.ok(passes.length > 0);
+  for (const pass of passes) {
+    const across = crossTrackKm(pass.ground, KYIV);
+    assert.ok(
+      Math.abs(Math.abs(across) - pass.closestKm) < 2,
+      `${across} vs ${pass.closestKm}`,
+    );
+    assert.equal(across > 0 ? 'right' : 'left', pass.side);
+  }
+});
+
+test('a long shape is judged by the ground it covers across the track, not by a circle round its centre', () => {
+  const field = sensorField(PUSHBROOM, 786);
+  const ground = { lat: 0, lon: 0, headingDeg: 0 };
+  // A line 900 km long running beside the track, 400 km to its right: its
+  // farthest point is 980 km from its centre.
+  const beside = [
+    { lat: -4, lon: 3.6 },
+    { lat: 4, lon: 3.6 },
+  ];
+  const day = { field, sensor: PUSHBROOM, sunDeg: 30 };
+  assert.equal(
+    coverageOf({ ...day, closestKm: 400, radiusKm: 980, side: 'right' }),
+    'swath',
+    'a circle that big takes in the whole swath',
+  );
+  assert.equal(
+    passCoverage({
+      ...day,
+      acrossKm: placeAcrossKm({
+        closestKm: 400,
+        side: 'right',
+        radiusKm: 980,
+        ground,
+        points: beside,
+      }),
+    }),
+    null,
+    'the line itself never comes within 145 km of the track',
+  );
+  // A line across the track is in the swath, right under it.
+  const across = passCoverage({
+    ...day,
+    acrossKm: placeAcrossKm({
+      closestKm: 0,
+      side: 'right',
+      ground,
+      points: [
+        { lat: 0, lon: -2 },
+        { lat: 0, lon: 2 },
+      ],
+    }),
+  });
+  assert.equal(across.coverage, 'swath');
+  assert.equal(across.aimKm, 0);
+  // Without points (or a ground point), the circle stands in.
+  assert.deepEqual(
+    placeAcrossKm({ closestKm: 100, side: 'left', radiusKm: 30 }),
+    [-130, -70],
+  );
+});
+
+test('where a pass would look: the place’s ground nearest the track inside the ring it is judged by', () => {
+  const radar = sensorField(RADAR, 693);
+  const at = (field, acrossKm) =>
+    passCoverage({ field, sensor: RADAR, sunDeg: 30, acrossKm });
+  // From 200 to 400 km right of a right-looking radar: it looks at the
+  // ring's near edge, not at the place's.
+  const right = at(radar, [200, 400]);
+  assert.equal(right.coverage, 'reach');
+  assert.ok(Math.abs(right.aimKm - radar.innerKm) < 1e-9);
+  assert.deepEqual(right.ring, {
+    innerKm: radar.innerKm,
+    outerKm: radar.outerKm,
+  });
+  assert.equal(at(radar, [-500, -300]), null, 'on the side it never looks to');
+  const both = sensorField({ ...RADAR, lookSide: 'both' }, 693);
+  assert.ok(Math.abs(at(both, [-500, -300]).aimKm + both.innerKm) < 1e-9);
+  // In reach of the usual ring: the angle is taken there, not at the edge.
+  const usual = sensorField(
+    { ...RADAR, incidenceDeg: [20, 60], usualIncidenceDeg: [25, 45] },
+    600,
+  );
+  const wide = at(usual, [100, 900]);
+  assert.equal(wide.coverage, 'reach');
+  assert.ok(Math.abs(wide.aimKm - usual.usual.innerKm) < 1e-9);
+  assert.equal(wide.ring.outerKm, usual.usual.outerKm);
+  const edge = at(usual, [usual.usual.outerKm + 20, usual.outerKm]);
+  assert.equal(edge.coverage, 'edge');
+  assert.ok(Math.abs(edge.aimKm - (usual.usual.outerKm + 20)) < 1e-9);
+  assert.equal(edge.ring.outerKm, usual.outerKm, 'the whole ring at the edge');
+  // The incidence there is the off-nadir angle plus the earth's curve.
+  assert.ok(
+    Math.abs(incidenceAtGroundKm(693, groundRangeAtIncidenceKm(693, 35)) - 35) <
+      1e-9,
+  );
+});
+
+test('a radar on a standing plan has a swath: its standard ring on the side it usually looks to', () => {
+  const standing = {
+    ...RADAR,
+    incidenceDeg: [18.3, 47],
+    usualIncidenceDeg: [29.1, 46],
+    modes: [{ swathKm: 80 }, { swathKm: 250, incidenceDeg: [29.1, 46] }],
+    standardMode: 1,
+    tasked: false,
+  };
+  const field = sensorField(standing, 693);
+  assert.equal(field.kind, 'swath');
+  assert.equal(field.side, 'right');
+  assert.ok(
+    Math.abs(field.innerKm - groundRangeAtIncidenceKm(693, 29.1)) < 1e-9,
+  );
+  assert.ok(Math.abs(field.outerKm - groundRangeAtIncidenceKm(693, 46)) < 1e-9);
+  assert.equal('usual' in field, false, 'a standing plan has no edge');
+  // Able to look both ways, it keeps to the side it usually looks to.
+  assert.equal(
+    sensorField({ ...standing, lookSide: 'both', usualLookSide: 'right' }, 693)
+      .side,
+    'right',
+  );
+  // A radar that is pointed where it is tasked still has a reach.
+  assert.equal(sensorField({ ...standing, tasked: true }, 693).kind, 'reach');
 });

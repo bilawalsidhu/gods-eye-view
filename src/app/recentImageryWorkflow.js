@@ -135,9 +135,11 @@ export function installRecentImageryWorkflow({
       mode: 0,
       satellite: 'any',
     };
-    const { alpha, ...viewParams } = view;
+    const { alpha, clouds, ...viewParams } = view;
     applyParams({ ...settings, ...viewParams });
     if (Number.isFinite(alpha)) layer.setAlpha?.(alpha);
+    // Show clouds is the run's own: a first open starts with them hidden.
+    layer.setShowClouds?.(clouds === true);
     if (params.pick && !run.viewState) {
       const now = layer.getParams();
       const pick = passPickParams(params.pick, dequantizeBox(now), now.detail);
@@ -246,6 +248,7 @@ export function installRecentImageryWorkflow({
       VIEW_PARAMS.map((key) => [key, params[key]]),
     );
     state.alpha = snapshot?.alpha ?? layer.getSnapshot?.()?.alpha ?? 1;
+    state.clouds = Boolean((snapshot ?? layer.getSnapshot?.())?.showClouds);
     runs.saveViewState(record.runId, state);
   });
 

@@ -1,4 +1,5 @@
 import { observeTrafficSurface } from './surface.js';
+import { pruneRoadTileCache } from './ingestion.js';
 import { CAMERA_CHANGED_THRESHOLD, TRAFFIC_TIMING_ENABLED } from './policy.js';
 import { resolveRoadMode } from './roadModes.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
@@ -198,6 +199,7 @@ export function createLifecycle({ state: layerState, parts, source }) {
       parts.ingestion.cancelActiveFetch();
       layerState._loadGeneration++;
       layerState._fetching = false;
+      layerState._volumeCapRefreshPending = false;
       layerState._flowPending = 0;
       layerState._roadError = null;
       parts.animation.clearDots();
@@ -229,6 +231,74 @@ export function createLifecycle({ state: layerState, parts, source }) {
       layerState._arrivalRemover?.();
       layerState._arrivalRemover = null;
       if (layerState._dotSet) layerState._dotSet.show = false;
+    },
+
+    /**
+     * Set or clear constrained-device volume caps (pushed by Smart Layers on
+     * mobile profiles; `null` restores full desktop defaults). Reconciles the
+     * tile cache, active dot budgets, heat lines, and parked views immediately.
+     */
+    setVolumeCap(cap) {
+      const prev = layerState._volumeCap;
+      const next = cap && typeof cap === 'object' ? cap : null;
+      const capKeys = [
+        'maxDots',
+        'flowLineCap',
+        'heatLineCap',
+        'tileCacheMaxEntries',
+        'tileCacheMaxBytes',
+      ];
+      if (
+        prev === next ||
+        (prev && next && capKeys.every((key) => prev[key] === next[key]))
+      ) {
+        return;
+      }
+      const val = (obj, key) =>
+        Number.isFinite(obj?.[key]) && obj[key] > 0 ? obj[key] : Infinity;
+      const loosened =
+        val(next, 'maxDots') > val(prev, 'maxDots') ||
+        val(next, 'flowLineCap') > val(prev, 'flowLineCap') ||
+        val(next, 'heatLineCap') > val(prev, 'heatLineCap');
+      layerState._volumeCap = next;
+      pruneRoadTileCache(layerState._tileCache, {
+        maxEntries: next?.tileCacheMaxEntries,
+        maxBytes: next?.tileCacheMaxBytes,
+      });
+      if (!layerState._enabled) return;
+      if (layerState._roads.length) {
+        parts.rendering.renderRoadsForAltitude(
+          layerState._roads,
+          layerState._lastRenderAltitude,
+          'VolumeCap',
+        );
+      }
+      if (loosened && layerState._lastBounds && layerState._viewer) {
+        if (layerState._fetching) {
+          layerState._volumeCapRefreshPending = true;
+        } else {
+          layerState._volumeCapRefreshPending = false;
+          void layerState._loadRoadsForBounds(
+            layerState._lastBounds,
+            layerState._lastRenderAltitude,
+          );
+        }
+      }
+    },
+
+    /**
+     * Reclaim cached road tile snapshots, flow tile caches, and draped heat
+     * lines while the layer is disabled so constrained retirement frees memory
+     * while keeping draw-set handles alive for clean re-enable.
+     */
+    releaseMemory() {
+      if (layerState._enabled) return false;
+      parts.rendering.removeHeatLines();
+      layerState._tileCache.clear();
+      resetFlowTileCache();
+      layerState._count = 0;
+      layerState._lastUpdate = null;
+      return true;
     },
 
     /**

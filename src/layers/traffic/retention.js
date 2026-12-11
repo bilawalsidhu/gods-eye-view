@@ -5,7 +5,7 @@ import {
   lerpInto,
 } from '../../geo/vector.js';
 import { canvasOf, findCamera, findQuery } from '../../render/rendererOf.js';
-import { MAX_DOTS, roadDotBudget, trafficTierBudget } from './policy.js';
+import { effectiveTrafficDotCap, roadDotBudget } from './policy.js';
 
 export const DOT_CHANGE_BUDGET = 768;
 export const DOT_FADE_MS = 180;
@@ -111,9 +111,9 @@ export function createRetention({ state, parts }) {
         budget--;
       }
       if (active < record.target && budget > 0) {
-        const dotCap = Math.min(
-          MAX_DOTS,
-          trafficTierBudget(state._qualityTier).maxDots,
+        const dotCap = effectiveTrafficDotCap(
+          state._qualityTier,
+          state._volumeCap,
         );
         const count = Math.min(
           record.target - active,
@@ -198,10 +198,7 @@ export function createRetention({ state, parts }) {
       if (record.wanted) wanted.push(record.road);
       else record.target = 0;
     }
-    const dotCap = Math.min(
-      MAX_DOTS,
-      trafficTierBudget(state._qualityTier).maxDots,
-    );
+    const dotCap = effectiveTrafficDotCap(state._qualityTier, state._volumeCap);
     const budgets = parts.model.allocateRoadDotBudgets(
       wanted,
       altitude,

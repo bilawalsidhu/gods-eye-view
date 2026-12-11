@@ -2780,9 +2780,12 @@ export function createCesiumDraw({
         record.items.set(list[i].id, list[i]);
         patchIcon(record, entries[i], list[i], images[i]);
       }
-    // Held only for this pass: what it looked up is let go.
-    entries.fill(undefined, 0, n);
-    images.fill(undefined, 0, n);
+    // Held only for this pass: what it looked up is let go. A loop, not
+    // `fill`: on Node 26.14 `fill` gives each list a new backing store.
+    for (let i = 0; i < n; i++) {
+      entries[i] = undefined;
+      images[i] = undefined;
+    }
     return ok;
   }
 

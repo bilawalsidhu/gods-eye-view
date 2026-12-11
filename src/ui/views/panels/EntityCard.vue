@@ -32,6 +32,7 @@ import ItemCharts from './ItemCharts.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
 import { usePinnedStore } from '../../stores/pinned.js';
+import { useAreasStore } from '../../stores/areas.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
@@ -41,6 +42,8 @@ import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
 import DrawnShapeWorkflows from './DrawnShapeWorkflows.vue';
+import DrawnShapeControls from './DrawnShapeControls.vue';
+import { useDisplayStore } from '../../stores/display.js';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
 import { SUGGESTED_LAYERS_SHOWN } from '../../layerSuggestions.js';
@@ -67,6 +70,7 @@ const props = defineProps({
   embeddedClose: { type: Function, default: null },
 });
 const store = useEntityCardStore();
+const display = useDisplayStore();
 
 function closeCard() {
   if (props.embeddedClose) props.embeddedClose();
@@ -219,7 +223,13 @@ function setFlyNote(text) {
   flyNoteTimer = text ? setTimeout(() => setFlyNote(''), FLY_NOTE_MS) : 0;
   flyNote.value = text;
 }
-const flyTo = () => setFlyNote(FLY_HELD[store.flyTo()] || '');
+// A drawn shape's Fly to frames the whole shape, as Draw's row does.
+const drawnMarkId = computed(() => card.value?.place?.drawn?.markId ?? null);
+const flyTo = () => {
+  const markId = drawnMarkId.value;
+  if (markId) display.act('flyToDrawMark', markId);
+  else setFlyNote(FLY_HELD[store.flyTo()] || '');
+};
 watch(
   () => card.value?.key,
   () => {
@@ -368,6 +378,7 @@ const camera = computed(() => {
 });
 const docked = useDockedStore();
 const pinned = usePinnedStore();
+const areas = useAreasStore();
 // Every figure a camera can show, each either in the row of figures or under
 // More details, never both. The row has city, field of view and range; a
 // missing one's place goes to facing, refresh, then provider. A row of fewer
@@ -664,7 +675,10 @@ const cardMark = computed(() => (card.value ? markKind(card.value.layerId, card.
 const kindLine = computed(() => {
   const current = card.value;
   if (!current) return '';
-  if (current.layerId === PLACE_LAYER && current.place?.drawn) return current.place.drawn.kind === 'line' ? t('Drawn line') : t('Drawn area');
+  if (current.layerId === PLACE_LAYER && current.place?.drawn) {
+    const kind = current.place.drawn.kind;
+    return kind === 'line' ? t('Drawn line') : kind === 'point' ? t('Drawn point') : t('Drawn area');
+  }
   if (current.layerId === PLACE_LAYER)
     return current.place?.airport ? t('Place · airport') : current.place?.from === 'spot' ? t('Place · spot') : t('Place · from search');
   const layer = current.layerName || '';
@@ -749,7 +763,11 @@ watch(
               <UiButton v-else class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'fly' }" @click="flyTo">
                 <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}
               </UiButton>
-              <UiButton class="entity-card__action entity-card__action--pin" :pressed="isPinned" :disabled="pinWaits" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
+              <!-- A drawn shape lives in Areas, not Pinned: its card opens its page there. -->
+              <UiButton v-if="drawnMarkId" class="entity-card__action" data-entity-action="areas" :title="t('Open {name}', { name: shownTitle })" @click="areas.openArea(`drawn:${drawnMarkId}`)">
+                <UiIcon name="pentagon" :size="null" />{{ t('Areas') }}
+              </UiButton>
+              <UiButton v-else class="entity-card__action entity-card__action--pin" :pressed="isPinned" :disabled="pinWaits" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
                 <UiIcon name="keep" :size="null" />{{ isPinned ? t('Pinned') : t('Pin') }}
               </UiButton>
               <UiButton v-if="cameraDockKey" class="entity-card__action entity-card__action--dock" :pressed="cameraDocked" pressed-class="entity-card__action--on" :title="t('Dock this view bottom right')" @click="toggleCameraDock">
@@ -764,6 +782,8 @@ watch(
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
           </div>
+          <!-- A drawn shape's own controls: colour, name, Hide on map, Remove. -->
+          <DrawnShapeControls v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
           <DrawnShapeWorkflows v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />

@@ -374,6 +374,19 @@ test('a live definition needs start, stop and panel', () => {
   assert.equal(Object.isFrozen(def.live), true);
 });
 
+test('live.mapToggle must be a boolean when given', () => {
+  assert.equal(defineWorkflow(imagery()).live.mapToggle, true, 'default');
+  assert.equal(
+    defineWorkflow(imagery({ live: liveHooks({ mapToggle: false }) })).live
+      .mapToggle,
+    false,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ live: liveHooks({ mapToggle: 'no' }) })),
+    /mapToggle must be true or false/,
+  );
+});
+
 test('a workflow has a tool or live, not both', () => {
   assert.throws(
     () => defineWorkflow(imagery({ tool: 'find_imagery' })),

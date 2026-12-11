@@ -4,6 +4,7 @@ export function createState({ services }) {
     hitTestWorldOverlay,
     setOverlayEntries,
     setOverlaySourceVisible,
+    setSurfaceBracketMaskQuad,
   } = services.overlays;
   const layerState = {};
 
@@ -257,6 +258,7 @@ export function createState({ services }) {
     clearSource: clearOverlaySource,
     hitTest: hitTestWorldOverlay,
     setEntries: setOverlayEntries,
+    setMaskQuad: setSurfaceBracketMaskQuad,
     setVisible: setOverlaySourceVisible,
   });
 

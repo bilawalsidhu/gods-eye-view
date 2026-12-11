@@ -15391,6 +15391,37 @@ test('opening a News report reveals Lists on the phone and leaving the sheet hid
   assert.ok(host.hasAttribute('data-news-hidden'));
 });
 
+test('Draw’s request opens a folded Context; a plain Inspect request leaves it folded', async (t) => {
+  const { pinia } = fixture(t, [], { startOpen: false });
+  const chrome = usePanelChromeStore(pinia);
+  const calls = [];
+  const token = chrome.connect({
+    toggle: (id) => {
+      calls.push(['toggle', id]);
+      chrome.publish(token, id, { collapsed: false });
+    },
+    reveal: (id) => calls.push(['reveal', id]),
+  });
+  t.after(() => chrome.detach(token));
+  chrome.publish(token, 'global-context-panel', { collapsed: true });
+  await nextTick();
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:context-show-view', { detail: { inspect: true } }),
+  );
+  await nextTick();
+  assert.deepEqual(calls, []);
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:context-show-view', {
+      detail: { inspect: true, overview: true, reveal: true, section: 'drawn' },
+    }),
+  );
+  await nextTick();
+  assert.deepEqual(calls, [
+    ['toggle', 'global-context-panel'],
+    ['reveal', 'global-context-panel'],
+  ]);
+});
+
 for (const sourceUnavailable of [true, false]) {
   test(`a saved card offers no toggle when ${sourceUnavailable ? 'its provider is unavailable' : 'the host cannot enable its layer'}`, async (t) => {
     const layer = flightsOn([], { sourceUnavailable });

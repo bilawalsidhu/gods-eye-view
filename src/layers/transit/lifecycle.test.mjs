@@ -55,10 +55,15 @@ import { fakeSceneQuery } from '../../testSupport/fakeCesiumScene.mjs';
 import { framePortFor } from '../../testSupport/fakeFramePort.mjs';
 import { registerStyleStages } from '../../styles/styleStages.js';
 import {
+  TRANSIT_ENABLED_FEEDS,
   getTransitFeed,
   publicTransitCatalog,
   transitFeedsInRange,
 } from '../../data/transitFeeds.js';
+import {
+  coverageFlyHeightM,
+  coverageMarkerId,
+} from '../../data/coverageMarkers.js';
 import { TIMETABLE_RING } from '../../data/transitIcons.js';
 import { TIMETABLE_POSITION_ALPHA } from '../../data/transitPolicy.js';
 import {
@@ -303,6 +308,8 @@ function harness(
   /** @type {Map<string, (url: string) => {status:number, body?:object, headers?:object}>} */
   const responders = new Map();
   const requested = [];
+  /** Every flight the camera was asked for, in order. */
+  const flights = [];
 
   globalThis.document = Object.assign(new EventTarget(), {
     visibilityState: 'visible',
@@ -519,6 +526,9 @@ function harness(
         followed = target ?? null;
       },
       cancelFlight() {},
+      flyTo(destination, options) {
+        flights.push({ destination, options });
+      },
       pose() {
         const carto = viewer.camera.positionCartographic;
         return {
@@ -585,6 +595,7 @@ function harness(
     overlaySources,
     credits,
     requested,
+    flights,
     serve(feedId, responder) {
       responders.set(feedId, responder);
     },
@@ -4207,7 +4218,11 @@ test('the prompt names the altitude the gate opens at, not 3,000 km', async (t) 
   const app = harness(t, { altitude: 2_900_000 });
   app.layer.enable(app.viewer);
   await app.layer.update();
-  assert.deepEqual(app.requested, [], 'nothing loads over Boston');
+  assert.deepEqual(
+    app.requested.filter((url) => url !== '/api/transit/feeds'),
+    [],
+    'nothing loads over Boston',
+  );
   assert.equal(
     app.layer.getStats().statusMessage,
     'Fly below 2,850 km to a covered region',
@@ -4891,4 +4906,124 @@ test('turning the layer off and on never brings a failed catalog forward', async
   app.advance(1_000);
   await flush();
   assert.equal(asked(), 2);
+});
+
+test('HAL-1704: setVolumeCap reconciles loaded transit vehicles immediately and restores full fleet when cleared', async (t) => {
+  const app = harness(t);
+  const fleet = [1, 2, 3, 4, 5].map((i) =>
+    vehicle(`V${i}`, BOSTON.lat + i * 0.001, BOSTON.lon),
+  );
+  serveMbta(app, () => fleet);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  assert.equal(app.vehicles().length, 5);
+
+  app.layer.setVolumeCap({ maxVehicles: 2 });
+  assert.equal(
+    app.vehicles().length,
+    2,
+    'tightening setVolumeCap trims loaded vehicles immediately',
+  );
+
+  app.layer.setVolumeCap(null);
+  for (let i = 0; i < 6; i += 1) await tickImmediate();
+  assert.equal(
+    app.vehicles().length,
+    5,
+    'clearing setVolumeCap re-polls and restores full transit fleet',
+  );
+});
+
+/** The covered feeds' markers: the live point set whose id ends `:coverage`. */
+function coverageSet(app) {
+  return [...app.draw.sets.values()].find(
+    (set) => !set.disposed && set.spec.id.endsWith(':coverage'),
+  );
+}
+
+test('above the gate every feed has a marker; below it, and with the layer off, none shows', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t, { altitude: 10_000_000 });
+  const set = coverageSet(app);
+  assert.equal(set.show, false, 'hidden while the layer is off');
+  app.layer.enable(app.viewer);
+  assert.equal(set.show, true, 'the globe shows where vehicles are');
+  assert.deepEqual(
+    [...set.items.keys()].sort(),
+    TRANSIT_ENABLED_FEEDS.map((feed) =>
+      coverageMarkerId('transit', feed.id),
+    ).sort(),
+    'one marker per registered feed until the catalog answers',
+  );
+  app.viewer.camera.positionCartographic.height = 4_000;
+  app.lookAt({ west: -71.1, south: 42.3, east: -71.0, north: 42.4 });
+  app.advance(1_000);
+  assert.equal(set.show, false, 'vehicles take over below the gate');
+  app.layer.disable(app.viewer);
+  assert.equal(set.show, false);
+});
+
+test('the catalog is read from orbit and its feeds are marked too', async (t) => {
+  const app = harness(t, { altitude: 10_000_000 });
+  app.serve('feeds', () => ({
+    status: 200,
+    body: { feeds: [...publicTransitCatalog(), SERVER_FEED] },
+  }));
+  app.layer.enable(app.viewer);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.ok(app.requested.includes('/api/transit/feeds'));
+  assert.ok(
+    coverageSet(app).items.has(coverageMarkerId('transit', SERVER_FEED.id)),
+  );
+  assert.deepEqual(
+    app.requested.filter((url) => url !== '/api/transit/feeds'),
+    [],
+    'no feed is polled from orbit',
+  );
+});
+
+test('a marker belongs to the layer and its click flies straight down over its feed', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t, { altitude: 10_000_000 });
+  app.layer.enable(app.viewer);
+  const set = coverageSet(app);
+  const feed = getTransitFeed('mbta');
+  const markerId = coverageMarkerId('transit', feed.id);
+  assert.equal(app.pickOwners.get('transit')(markerId), true);
+  assert.equal(
+    app.pickOwners.get('transit')(coverageMarkerId('transit', 'nowhere')),
+    false,
+  );
+  assert.equal(
+    app.pickOwners.get('transit')(coverageMarkerId('rail', feed.id)),
+    false,
+    "another layer's marker for the same feed id is not Transit's",
+  );
+  const navigated = [];
+  app.layer.attachShellServices({
+    runNavigation: (navigate) => {
+      navigated.push('explicit');
+      return navigate();
+    },
+  });
+  assert.equal(
+    app.layer.recordIdForPick(markerId),
+    null,
+    'a marker opens no card',
+  );
+  app.viewer.scene.pick = () => ({
+    primitive: {},
+    id: { set: set.spec.id, id: markerId },
+  });
+  app.input.click(new Cesium.Cartesian2(500, 400));
+  assert.deepEqual(navigated, ['explicit'], 'an explicit camera action');
+  assert.equal(app.flights.length, 1);
+  const { destination, options } = app.flights[0];
+  assert.deepEqual(destination, {
+    lon: feed.center.lon,
+    lat: feed.center.lat,
+    height: coverageFlyHeightM(feed.loadRadiusKm),
+  });
+  assert.equal(options.orientation.pitch, -Math.PI / 2);
+  assert.equal(app.state()._selectedKey, null, 'nothing is selected');
 });

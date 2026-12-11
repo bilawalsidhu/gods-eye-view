@@ -11,9 +11,11 @@
  *
  * What a pass can do for a place follows from the satellite's sensor (the
  * imaging-sensor pack, src/layers/satellites/sensors.js): the place in its
- * swath, in reach of where it can point or of a radar's ring on the side it
+ * swath (a radar on a standing plan: its standard ring on the side it looks
+ * to), in reach of where it can point or of a radar's ring on the side it
  * looks to, the same in the dark for a sensor that needs daylight, or, with
- * no sensor known, only overhead.
+ * no sensor known, only overhead. A place is judged by the ground it covers
+ * across the pass's track: its outline's points when it has them.
  * Pure: SGP4 from satellite.js, no page state.
  * @module data/satellitePasses
  */
@@ -25,6 +27,7 @@ import {
   ecfToLookAngles,
 } from 'satellite.js';
 import { standardSwathKm } from '../layers/satellites/sensors.js';
+import { initialBearingDeg } from '../geoDistance.js';
 
 const R2D = 180 / Math.PI;
 const D2R = Math.PI / 180;
@@ -279,6 +282,21 @@ function followPass(at, riseMs, minElevDeg, withTrack, place) {
     closestKm: closest,
     closestMs,
     side: here && ahead ? sideOfTrack(here, ahead, place) : null,
+    // The ground point then and the way it moves, for distances across the
+    // track (crossTrackKm).
+    ground:
+      here && ahead
+        ? {
+            lat: here.lat,
+            lon: here.lon,
+            headingDeg: initialBearingDeg(
+              here.lat,
+              here.lon,
+              ahead.lat,
+              ahead.lon,
+            ),
+          }
+        : null,
     altKm: peak.altKm,
     ...(withTrack ? { track: trackOf(at, riseMs, setMs) } : {}),
   };
@@ -312,12 +330,12 @@ function goldenMin(f, lo, hi, tolMs = 100) {
   return { ms, value: f(ms) };
 }
 
-function trackOf(at, riseMs, setMs) {
+function trackOf(at, riseMs, setMs, stepS = TRACK_STEP_S) {
   const track = [];
   for (
     let ms = riseMs - TRACK_MARGIN_S * 1000;
     ms <= setMs + TRACK_MARGIN_S * 1000;
-    ms += TRACK_STEP_S * 1000
+    ms += stepS * 1000
   ) {
     const point = at(ms);
     if (point) track.push({ lat: point.lat, lon: point.lon });
@@ -326,14 +344,16 @@ function trackOf(at, riseMs, setMs) {
 }
 
 /**
- * A pass's ground track: the satellite's ground point every 20 s from two
- * minutes before its rise to two after its set, longitudes continuous.
+ * A pass's ground track: the satellite's ground point every `stepS`
+ * seconds (20 unless a long pass asks for fewer points) from two minutes
+ * before its rise to two after its set, longitudes continuous.
  */
-export function passTrack(satrec, lat, lon, pass) {
+export function passTrack(satrec, lat, lon, pass, stepS = TRACK_STEP_S) {
   return trackOf(
     (ms) => satelliteStateAt(satrec, ms, lat, lon),
     pass.riseMs,
     pass.setMs,
+    stepS,
   );
 }
 
@@ -390,6 +410,13 @@ export function offNadirAtGroundKm(altKm, groundKm) {
   );
 }
 
+/** The incidence (degrees) at which a radar at `altKm` meets the ground `groundKm` from its ground point. */
+export function incidenceAtGroundKm(altKm, groundKm) {
+  return (
+    offNadirAtGroundKm(altKm, groundKm) + (groundKm / EARTH_RADIUS_KM) * R2D
+  );
+}
+
 /** The elevation (degrees) of a satellite at `altKm` whose ground point is `groundKm` away. */
 export function elevationAtGroundKm(altKm, groundKm) {
   const lambda = groundKm / EARTH_RADIUS_KM;
@@ -443,6 +470,18 @@ export function sensorField(sensor, altKm) {
       sensor.lookSide === 'left' || sensor.lookSide === 'right'
         ? sensor.lookSide
         : null;
+    // A radar on a standing plan (Sentinel-1) is not pointed: it images its
+    // standard mode's ring on the side it usually looks to, its swath.
+    if (sensor.tasked === false) {
+      const swath = ring(
+        mode?.incidenceDeg ?? sensor.usualIncidenceDeg ?? sensor.incidenceDeg,
+      );
+      const usualSide =
+        sensor.usualLookSide === 'left' || sensor.usualLookSide === 'right'
+          ? sensor.usualLookSide
+          : null;
+      if (swath) return { kind: 'swath', ...swath, side: side ?? usualSide };
+    }
     const whole = ring(sensor.incidenceDeg ?? mode?.incidenceDeg);
     if (whole)
       return withUsual(
@@ -477,12 +516,111 @@ export function sensorField(sensor, altKm) {
 }
 
 /**
+ * How far `point` lies from a pass's ground track, in km across it: from the
+ * great circle through the ground point `ground` heading `headingDeg`;
+ * positive to the right of the way the satellite moves, negative to its left.
+ */
+export function crossTrackKm(ground, point) {
+  const delta =
+    groundKm(ground.lat, ground.lon, point.lat, point.lon) / EARTH_RADIUS_KM;
+  const bearing = initialBearingDeg(
+    ground.lat,
+    ground.lon,
+    point.lat,
+    point.lon,
+  );
+  return (
+    Math.asin(Math.sin(delta) * Math.sin((bearing - ground.headingDeg) * D2R)) *
+    EARTH_RADIUS_KM
+  );
+}
+
+/**
+ * The ground a place covers across a pass's track, `[low, high]` in km from
+ * the track (negative to its left): its `points` (an outline's, `{lat, lon}`)
+ * measured from the pass's `ground`, or without them its centre `closestKm`
+ * away on `side`, `radiusKm` either way.
+ */
+export function placeAcrossKm({
+  closestKm,
+  side,
+  radiusKm = 0,
+  ground = null,
+  points = null,
+}) {
+  if (ground && points?.length) {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const point of points) {
+      const km = crossTrackKm(ground, point);
+      low = Math.min(low, km);
+      high = Math.max(high, km);
+    }
+    return [low, high];
+  }
+  const centre = side === 'left' ? -closestKm : closestKm;
+  return [centre - radiusKm, centre + radiusKm];
+}
+
+/** A ring's ground across the track, `[from, to]` km each, on `side` or both. */
+function ringAcrossKm({ innerKm, outerKm }, side) {
+  if (side === 'right') return [[innerKm, outerKm]];
+  if (side === 'left') return [[-outerKm, -innerKm]];
+  return innerKm > 0
+    ? [
+        [-outerKm, -innerKm],
+        [innerKm, outerKm],
+      ]
+    : [[-outerKm, outerKm]];
+}
+
+/**
+ * What one pass can do for a place lying `acrossKm` from its track
+ * (placeAcrossKm), with the sun `sunDeg` above it then: `coverage` is 'swath',
+ * 'reach' or 'edge' (in reach only past the angles the operators usually keep
+ * to), each with '-dark' for a sensor that needs daylight in the dark, or
+ * 'overhead' with no field known. `aimKm` is where it would look: the
+ * place's ground nearest the track inside the ring the verdict is about
+ * (`ring`, the usual one when the place reaches it), in km across the track.
+ * Null when the place is out of the field.
+ * @returns {?{coverage: string, aimKm: ?number,
+ *   ring: ?{innerKm: number, outerKm: number}}}
+ */
+export function passCoverage({ field, sensor, acrossKm, sunDeg }) {
+  if (!field) return { coverage: 'overhead', aimKm: null, ring: null };
+  const [low, high] = acrossKm;
+  const aimIn = (ring) => {
+    let aim = null;
+    for (const [from, to] of ringAcrossKm(ring, field.side)) {
+      const near = Math.max(from, low);
+      const far = Math.min(to, high);
+      if (near > far) continue;
+      const km =
+        near <= 0 && far >= 0 ? 0 : Math.abs(near) < Math.abs(far) ? near : far;
+      if (aim === null || Math.abs(km) < Math.abs(aim)) aim = km;
+    }
+    return aim;
+  };
+  const whole = aimIn(field);
+  if (whole === null) return null;
+  const usual = field.usual ? aimIn(field.usual) : whole;
+  const kind = usual === null ? 'edge' : field.kind;
+  const dark =
+    sensor?.needsDaylight === true &&
+    Number.isFinite(sunDeg) &&
+    sunDeg < DAYLIGHT_SUN_DEG;
+  const ring = usual === null || !field.usual ? field : field.usual;
+  return {
+    coverage: dark ? `${kind}-dark` : kind,
+    aimKm: usual ?? whole,
+    ring: { innerKm: ring.innerKm, outerKm: ring.outerKm },
+  };
+}
+
+/**
  * What one pass can do for a place `radiusKm` across (0 for a point) whose
- * centre the ground track comes within `closestKm` of, on `side`, with the
- * sun `sunDeg` above it then: 'swath', 'reach', 'edge' (in reach only past
- * the angles the operators usually keep to), each with '-dark' for a sensor
- * that needs daylight in the dark, 'overhead' with no field known, or null
- * when the place is out of the field.
+ * centre the ground track comes within `closestKm` of, on `side`: the
+ * coverage passCoverage gives, or null when the place is out of the field.
  */
 export function coverageOf({
   field,
@@ -492,19 +630,12 @@ export function coverageOf({
   sunDeg,
   side,
 }) {
-  if (!field) return 'overhead';
-  const nearKm = Math.max(0, closestKm - radiusKm);
-  const farKm = closestKm + radiusKm;
-  const within = ({ innerKm, outerKm }) =>
-    nearKm <= outerKm && farKm >= innerKm;
-  if (!within(field)) return null;
-  // A radar looks to one side: the place must be on it, unless the shape
-  // spans the track.
-  if (field.side && side !== field.side && closestKm > radiusKm) return null;
-  const kind = field.usual && !within(field.usual) ? 'edge' : field.kind;
-  const dark =
-    sensor?.needsDaylight === true &&
-    Number.isFinite(sunDeg) &&
-    sunDeg < DAYLIGHT_SUN_DEG;
-  return dark ? `${kind}-dark` : kind;
+  return (
+    passCoverage({
+      field,
+      sensor,
+      sunDeg,
+      acrossKm: placeAcrossKm({ closestKm, side, radiusKm }),
+    })?.coverage ?? null
+  );
 }
