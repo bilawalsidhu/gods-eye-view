@@ -5500,6 +5500,13 @@ green, white-ringed dot per registry system, 5 km up so terrain never hides
 it, shown only while the layer is on and stations are not drawn. Clicking one
 flies straight down into the city from 20 km, an explicit camera action like
 the other camera controls (`attachShellServices({ runNavigation })`).
+Rail and Transit mark their feeds the same way above their gate: a dot per
+feed the layer can load (the server's feed catalog once it has answered, else
+the bundled feeds), blue for Rail and amber for Transit, white-ringed, 5 km up
+(`src/data/coverageMarkers.js`). Transit now reads its catalog as soon as the
+layer is on, so the catalog's feeds are marked from orbit too. Clicking a dot
+flies straight down over the feed's centre to twice its load radius up (40 km
+to 2,000 km), through the same `runNavigation`.
 
 ## Places and CCTV request bounds
 
