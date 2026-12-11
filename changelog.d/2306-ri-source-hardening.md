@@ -6,4 +6,5 @@
   catalogue searches now name the app in the `Client-Id` header NASA asks for.
   The Data attribution list credits the data behind each NASA day: Copernicus
   for HLS Sentinel-2, the U.S. Geological Survey for HLS Landsat, and NASA
-  LANCE for VIIRS (Denis Groshev, @ZloyS, #PENDING).
+  LANCE for VIIRS. The day-view icons in the run panel fit their buttons
+  again (Denis Groshev, @ZloyS, #2306).
