@@ -595,6 +595,17 @@ export const DATA_CREDITS = [
       '<a href="https://worldnewsapi.com/" target="_blank" rel="noopener">World News API</a>',
   },
   {
+    key: 'historic-weather',
+    html:
+      'Historic Weather: tornado tracks from the ' +
+      '<a href="https://www.spc.noaa.gov/wcm/" target="_blank" rel="noopener">NOAA Storm Prediction Center</a> ' +
+      '(surveyed start and end, Central Time unless marked GMT), storm reports from the ' +
+      '<a href="https://www.ncei.noaa.gov/stormevents/" target="_blank" rel="noopener">NCEI Storm Events Database</a>, ' +
+      'and tropical cyclone best tracks from ' +
+      '<a href="https://www.ncei.noaa.gov/products/international-best-track-archive" target="_blank" rel="noopener">IBTrACS</a> ' +
+      '(worldwide since 1980, North Atlantic before that). US government work. Damage figures are NWS estimates.',
+  },
+  {
     key: 'shipwrecks',
     html:
       'Shipwrecks (Europe): <a href="https://emodnet.ec.europa.eu/en/human-activities" target="_blank" rel="noopener">EMODnet Human Activities</a> ' +

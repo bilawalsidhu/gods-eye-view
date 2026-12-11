@@ -2323,7 +2323,7 @@ the other controls. Scalar changes reuse native wind geometry when the model,
 issue/valid time, grid and U/V values are identical; new or revised wind
 rebuilds. Source and renderer clocks are independent of the shared Cesium clock.
 
-Weather also offers default-off lightning density and cyclone advisories.
+Weather also offers default-off lightning density, cyclone advisories, and Historic Weather. Historic Weather draws surveyed US tornado tracks, hail, flood, severe wind, and winter reports for a chosen date or a span of up to seven days, plus tropical cyclone best tracks: worldwide since 1980, and North Atlantic before that. It keeps its own date, separate from the live observation timeline. NOAA SPC, NCEI Storm Events, and IBTrACS are fetched at runtime with no key.
 Lightning uses NOAA/NWS nowCOAST's public derived 15-minute density product from
 Vaisala NLDN/GLD360, with ten-minute metadata refresh and exact source times.
 Coverage is the Americas/Pacific (110°E across the dateline to 0°, 25°S–80°N),
