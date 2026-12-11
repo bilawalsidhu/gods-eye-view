@@ -84,6 +84,11 @@ export function createControls({ state, parts }) {
   const detectPool = [];
 
   const methods = {
+    /** Coverage markers fly over a feed; only a train opens a card. */
+    recordIdForPick(pickId) {
+      return state._coverage?.feedOf(pickId) ? null : pickId;
+    },
+
     /**
      * Detection-overlay seam: exposes visible drawn trains as pooled records
      * (`tier: 'transit_rail'`), keeping selection coordinated with the rail
