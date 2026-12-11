@@ -21,7 +21,7 @@ const shapeOf = (shape, geometry, icon, label) =>
   Object.freeze({ shape, geometry, icon, label });
 export const NEW_AREA_SHAPES = Object.freeze([
   shapeOf('area', 'polygon', 'pentagon', msg('Area')),
-  shapeOf('rect', 'polygon', 'crop_square', msg('Rectangle')),
+  shapeOf('rect', 'polygon', 'crop_square', msg('Box')),
   shapeOf('free', 'polygon', 'gesture', msg('Freehand')),
   shapeOf('line', 'line', 'timeline', msg('Line')),
   shapeOf('pin', 'point', 'location_on', msg('Pin')),

@@ -154,7 +154,7 @@ test('Runs on offers New area with the shapes that fit; it draws one and comes b
     $$('[data-new-area-shape]').map((el) => [el.dataset.newAreaShape, el.getAttribute('aria-label'), text(el)]),
     [
       ['area', 'Area', 'pentagon'],
-      ['rect', 'Rectangle', 'crop_square'],
+      ['rect', 'Box', 'crop_square'],
       ['free', 'Freehand', 'gesture'],
     ],
   );

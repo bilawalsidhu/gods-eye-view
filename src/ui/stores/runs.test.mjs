@@ -219,7 +219,7 @@ test('New area offers the shapes the workflow can run on, with Draw’s own icon
     shapes('things').map((s) => [s.shape, s.icon, s.label]),
     [
       ['area', 'pentagon', 'Area'],
-      ['rect', 'crop_square', 'Rectangle'],
+      ['rect', 'crop_square', 'Box'],
       ['free', 'gesture', 'Freehand'],
       ['line', 'timeline', 'Line'],
       ['pin', 'location_on', 'Pin'],
