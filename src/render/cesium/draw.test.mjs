@@ -9278,14 +9278,14 @@ test('a moved clamped fill keeps drawing when its failed batch is rebuilt', (t) 
     batch._primitive._error = new Error('ground-fill worker failed');
     setAsideFailedBuilds({ primitives: host });
     Object.defineProperty(solo, 'ready', { value: true });
-    const attributes = { show: new Uint8Array([1]) };
+    const attributes = {
+      show: solo.geometryInstances[0].attributes.show.value.slice(),
+    };
     solo.getGeometryInstanceAttributes = () => attributes;
     frame();
     for (let i = 0; i < SETTLE_FRAMES + 2; i++) frame();
-    assert.ok(
-      scene.added.some((next) => next !== host),
-      'the replacement builds',
-    );
+    const replacement = scene.added.find((next) => next !== host);
+    assert.ok(replacement, 'the replacement builds');
     assert.ok(
       scene.added.includes(host) && host.contains(solo),
       'the retiring host still holds the moved fill',
@@ -9293,6 +9293,27 @@ test('a moved clamped fill keeps drawing when its failed batch is rebuilt', (t) 
     assert.ok(
       host.show && solo.show && attributes.show[0] === 1,
       'the moved fill stays visible while the replacement builds',
+    );
+
+    groundsReadyById(replacement);
+    frame();
+    assert.deepEqual(scene.added, [replacement], 'the retiring host leaves');
+    const ground = firstGround(replacement);
+    const [fill] = ground.geometryInstances;
+    assert.equal(fill.id.id, 'box');
+    assert.ok(
+      replacement.show &&
+        ground.show &&
+        ground.getGeometryInstanceAttributes(fill.id).show[0] === 1,
+      'the replacement fill is visible',
+    );
+    assert.ok(
+      Cesium.Rectangle.equalsEpsilon(
+        fill.geometry._rectangle,
+        Cesium.Rectangle.fromDegrees(0, 0, 1.5, 1),
+        1e-12,
+      ),
+      'the replacement keeps the moved position',
     );
     set.dispose();
   }));
