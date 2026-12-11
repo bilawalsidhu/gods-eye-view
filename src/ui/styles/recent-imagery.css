@@ -414,6 +414,29 @@ html:not([lang='en'])
     inset 0 0 0 1px var(--glass-border),
     inset 0 -2px 0 var(--accent);
 }
+/* SHOW: the app's display presets as wrapping chips; one the day on the map
+   cannot make is dashed (its reason is the title and in the notes). */
+.recent-imagery-readout .ri-show-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.recent-imagery-readout .ri-show-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.recent-imagery-readout .ri-show-row .gev-segment {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--weather-card-border);
+  border-radius: 6px;
+}
+.recent-imagery-readout .ri-show-row .gev-segment:disabled {
+  border-style: dashed;
+  opacity: 0.6;
+}
 /* The kind switch (Optical / Radar): full width, one equal column per kind,
    first under the run title. */
 .recent-imagery-readout .ri-kind {

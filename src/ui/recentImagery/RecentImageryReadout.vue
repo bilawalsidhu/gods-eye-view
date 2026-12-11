@@ -25,6 +25,8 @@ const props = defineProps({
   onSetSatellite: { type: Function, default: () => {} },
   // The kind switch (Optical / Radar), by kind id.
   onSetKind: { type: Function, default: () => {} },
+  // A SHOW preset, by id.
+  onSetShow: { type: Function, default: () => {} },
 });
 // Days as pictures or as a list, as a file browser's views; remembered.
 const DAY_VIEW_KEY = 'gev.recentImagery.dayView';
@@ -243,6 +245,24 @@ const modeOptions = computed(() =>
           >{{ view.strip.narrow }}</div
         ></template
       ></ContextListCard
+    ><section
+      v-if="view.show"
+      id="ri-show"
+      class="ri-block ri-show"
+      :aria-label="t('Show')"
+      ><div class="ri-show-head"
+        ><p class="ri-label">{{ t('Show') }}</p
+        ><p v-if="view.show.day" class="ri-label ri-show-day">{{
+          view.show.day
+        }}</p></div
+      ><UiSegmented
+        class="ri-show-row"
+        item-class="ri-show-btn"
+        keyboard="arrows"
+        :label="t('Show')"
+        :options="view.show.options"
+        :model-value="view.show.value"
+        @update:model-value="onSetShow" /></section
     ><div
       v-if="!view.inRun"
       id="ri-hint"

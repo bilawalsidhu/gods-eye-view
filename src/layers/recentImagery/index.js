@@ -62,6 +62,7 @@ import {
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
 import { imageryExtensions } from '../../data/imageryExtensions.js';
+import { defaultDisplay, displaysFor } from './displays.js';
 import { exportGeometry } from './cogTiles.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
@@ -295,12 +296,16 @@ export function createRecentImageryLayer({
       label: id === 'optical' ? msg('Optical') : (labels[id] ?? id),
     }));
   };
-  /** A display preset id the kind on screen can show, or '' for its default. */
-  const showFor = (kind, id) =>
-    id === '' ||
-    imageryExtensions().displays.some(
-      (display) => display.id === id && display.kinds.includes(kind),
-    );
+  /**
+   * A preset id as kept: '' for the kind's default (links stay short), the
+   * id for another of the kind's presets, undefined for anything else.
+   */
+  const showFor = (kind, id) => {
+    if (id === '' || id === defaultDisplay(kind)?.id) return '';
+    return displaysFor(kind).some((display) => display.id === id)
+      ? id
+      : undefined;
+  };
   /** The kind on screen's own pins and settings, in link form. */
   const kindView = () => ({
     a: _assigned.a,
@@ -2395,6 +2400,21 @@ export function createRecentImageryLayer({
     },
 
     /**
+     * Pick the SHOW preset for the kind on screen (both sides of A / B).
+     * @param {string} id A preset id; '' or the default id is the default.
+     * @returns {boolean} Whether it changed.
+     */
+    setShow(id) {
+      const show = showFor(_kind, id);
+      if (show === undefined || show === _show) return false;
+      _show = show;
+      if (_enabled) syncRender();
+      publish(['show']);
+      notify();
+      return true;
+    },
+
+    /**
      * Switch the mode: `image`, `basemap` (the pinned day against the
      * basemap) or `ab` (two pinned days). Pins survive a mode switch; the
      * B pin only drapes in `ab`.
@@ -2808,9 +2828,13 @@ export function createRecentImageryLayer({
           _focusKey = null;
           changed = true;
         }
-        if (typeof params.show === 'string' && showFor(_kind, params.show)) {
-          changed ||= params.show !== _show;
-          _show = params.show;
+        const show =
+          typeof params.show === 'string'
+            ? showFor(_kind, params.show)
+            : undefined;
+        if (show !== undefined && show !== _show) {
+          _show = show;
+          changed = true;
         }
         const wasManual = _detailManual;
         const incomingBox = BOX_EDGES.every((edge) => params[edge] != null)

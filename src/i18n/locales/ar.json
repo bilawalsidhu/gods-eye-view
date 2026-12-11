@@ -5783,5 +5783,7 @@
   "MOVE": "نقل",
   "Travel mode": "وسيلة التنقل",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)",
-  "Imagery kind": "نوع الصور"
+  "Imagery kind": "نوع الصور",
+  "{name} day": "يوم {name}",
+  "What am I seeing": "ماذا أرى"
 }

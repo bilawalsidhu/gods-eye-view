@@ -5255,5 +5255,7 @@
   "MOVE": "FLYTTA",
   "Travel mode": "Färdsätt",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Vägbeskrivning från A till B, sväng för sväng (OSM-ruttning)",
-  "Imagery kind": "Bildtyp"
+  "Imagery kind": "Bildtyp",
+  "{name} day": "{name}-dag",
+  "What am I seeing": "Vad ser jag"
 }
