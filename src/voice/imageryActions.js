@@ -455,12 +455,18 @@ export async function findImagery(
       snap.pins?.a?.key === pins.a.key &&
       (!pins.b || snap.pins?.b?.key === pins.b.key);
     progress('drape', earlier ? `${earlier.day} → ${best.day}` : best.day);
+    // Two days also wait for the swipe: the layer's comparison starts once
+    // both drape, or reports why it cannot (suspended, or its error).
+    const settled = (snap) =>
+      snap.shown?.a === pins.a.key &&
+      (!pins.b ||
+        (snap.shown?.b === pins.b.key &&
+          Boolean(
+            snap.comparison?.active || snap.comparison?.suspended || snap.error,
+          )));
     const draped = await waitFor(
       layer,
-      (snap) =>
-        (snap.shown?.a === pins.a.key &&
-          (!pins.b || snap.shown?.b === pins.b.key)) ||
-        !pinIsOurs(snap),
+      (snap) => settled(snap) || !pinIsOurs(snap),
       { timeoutMs: DRAPE_WAIT_MS, isCurrent: current },
     );
     if (draped === 'cancelled')
@@ -495,21 +501,33 @@ export async function findImagery(
       : {};
     const { source, cloudPct, onMap } = shown;
     const onMapBoth = onMap && (!earlier || shownBefore.onMap);
+    // Both days on the map do not make a swipe: the layer may have no
+    // comparison here (no globe map, or the Esri map is unavailable).
+    const sideBySide = earlier ? snapshot.comparison?.active === true : null;
+    const noSwipe =
+      onMapBoth && !sideBySide
+        ? ` — both are pinned, but the swipe is not showing${snapshot.error ? ` (${snapshot.error})` : ''}`
+        : '';
     const daySay = (day, pct, words) =>
       `${day}${pct !== null ? `, ${pct}${words}` : ''}`;
     // The catalog stops at its record cap; say so rather than imply it is all.
     const capped = snapshot.notes?.find((note) => /truncated/i.test(note));
     const date = best.timeRange?.start || best.day;
     const say = earlier
-      ? `Before: ${shownBefore.source} from ${daySay(earlier.day, shownBefore.cloudPct, beforeCloudWords)}; after: ${source} from ${daySay(best.day, cloudPct, cloudWords)}, side by side${onMapBoth ? '' : ' — still loading'}`
-      : `${source} from ${daySay(best.day, cloudPct, cloudWords)}${onMap ? '' : ' — still loading'}${beforeRange ? ` — no day on or before ${args.beforeDate} in the last 30 days` : ''}`;
+      ? `Before: ${shownBefore.source} from ${daySay(earlier.day, shownBefore.cloudPct, beforeCloudWords)}; after: ${source} from ${daySay(best.day, cloudPct, cloudWords)}${sideBySide ? ', side by side' : ''}${onMapBoth ? noSwipe : ' — still loading'}`
+      : `${source} from ${daySay(best.day, cloudPct, cloudWords)}${onMap ? '' : ' — still loading'}${beforeRange ? ` — no day earlier than it up to ${args.beforeDate} matches in the last 30 days, so it shows alone` : ''}`;
     return {
       ok: true,
       action: 'find_imagery',
       count: eligible.length,
       total: inWindow.length,
       shown,
-      ...(beforeRange ? { before: earlier ? shownBefore : null } : {}),
+      ...(beforeRange
+        ? {
+            before: earlier ? shownBefore : null,
+            sideBySide: Boolean(sideBySide),
+          }
+        : {}),
       ...(areaName ? { area: areaName } : {}),
       say,
       display: {

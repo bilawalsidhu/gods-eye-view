@@ -38,6 +38,7 @@ function fakeLayer({
   refuse = null,
   error = null,
   tenMetre = 'ok',
+  comparison = true,
 } = {}) {
   let snapshot = {
     searching: false,
@@ -116,7 +117,20 @@ function fakeLayer({
       set({
         pins: { ...snapshot.pins, [slot]: { key, label: `${key} label` } },
       });
-      setTimeout(() => set({ shown: { ...snapshot.shown, [slot]: key } }), 5);
+      setTimeout(() => {
+        const shown = { ...snapshot.shown, [slot]: key };
+        // The layer's comparison starts once both A/B days drape.
+        const both = snapshot.mode === 'ab' && shown.a && shown.b;
+        set({
+          shown,
+          ...(both && comparison
+            ? { comparison: { active: true, suspended: false } }
+            : {}),
+          ...(both && !comparison
+            ? { error: 'Esri map unavailable · no swipe' }
+            : {}),
+        });
+      }, 5);
       return true;
     },
     cancelPendingSearch() {
@@ -846,6 +860,7 @@ test('beforeDate pins the earlier day in A and the after day in B, side by side'
     result.say,
     /^Before: .*2026-09-10.*after: .*2026-09-18.*side by side$/,
   );
+  assert.equal(result.sideBySide, true);
   assert.deepEqual(
     layer.calls.filter((c) => c[0] === 'setMode' || c[0] === 'setAssignment'),
     [
@@ -877,7 +892,7 @@ test('with no earlier day the after day shows alone and the answer says so', asy
   assert.equal(result.before, null);
   assert.match(
     result.say,
-    /no day on or before 2026-08-31 in the last 30 days/,
+    /no day earlier than it up to 2026-08-31 matches in the last 30 days, so it shows alone/,
   );
   assert.equal(
     layer.calls.some((c) => c[0] === 'setMode' && c[1] === 'ab'),
@@ -921,4 +936,34 @@ test('the real layer shows before and after in its A/B swipe', async () => {
   assert.equal(snapshot.shown.a, snapshot.pins.a.key);
   assert.equal(snapshot.shown.b, 'S30:2026-09-18');
   assert.equal(snapshot.shown.swipe, 'ab');
+  assert.equal(snapshot.comparison.active, true);
+  assert.equal(result.sideBySide, true);
+});
+
+test('two days pinned without a swipe are not called side by side', async () => {
+  const result = await findImagery(
+    deps(fakeLayer({ comparison: false })).value,
+    {
+      dateRange: { from: '2026-09-15', to: '2026-09-23' },
+      beforeDate: '2026-09-14',
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.before.date, '2026-09-10');
+  assert.equal(result.sideBySide, false);
+  assert.doesNotMatch(result.say, /side by side/);
+  assert.match(
+    result.say,
+    /both are pinned, but the swipe is not showing \(Esri map unavailable · no swipe\)$/,
+  );
+});
+
+test('a pick that is itself the only day before beforeDate shows alone, said as such', async () => {
+  const result = await findImagery(
+    deps(fakeLayer({ candidates: [hls('2026-09-10', 3)] })).value,
+    { beforeDate: '2026-09-14' },
+  );
+  assert.equal(result.shown.date, '2026-09-10');
+  assert.equal(result.before, null);
+  assert.match(result.say, /no day earlier than it up to 2026-09-14/);
 });
