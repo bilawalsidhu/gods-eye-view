@@ -15,6 +15,7 @@ import {
   defaultView,
   dropFailedBuildError,
   failedBuildIn,
+  forgetWheelMovements,
   globeTilesDrawn,
   lastRenderTime,
   lastSeenCamera,
@@ -24,6 +25,8 @@ import {
   orderedGroundLayers,
   pickOffscreenView,
   renderPending,
+  stopCameraCoasts,
+  surfaceHeight,
   trimGlobeTiles,
   TILE_CONTENT_STATE,
   tileContentState,
@@ -99,6 +102,29 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/GroundPolylinePrimitive.js', '_primitive'],
     [ENGINE, 'Scene/ClassificationPrimitive.js', '_primitive'],
     [ENGINE, 'Scene/OrderedGroundPrimitiveCollection.js', '_collectionsArray'],
+    [ENGINE, 'Scene/ScreenSpaceCameraController.js', '_aggregator'],
+    [
+      ENGINE,
+      'Scene/ScreenSpaceCameraController.js',
+      '_lastInertiaZoomMovement',
+    ],
+    [
+      ENGINE,
+      'Scene/ScreenSpaceCameraController.js',
+      '_lastInertiaSpinMovement',
+    ],
+    [
+      ENGINE,
+      'Scene/ScreenSpaceCameraController.js',
+      '_lastInertiaTranslateMovement',
+    ],
+    [
+      ENGINE,
+      'Scene/ScreenSpaceCameraController.js',
+      '_lastInertiaTiltMovement',
+    ],
+    [ENGINE, 'Scene/CameraEventAggregator.js', '_lastMovement'],
+    [ENGINE, 'Scene/CameraEventAggregator.js', '_update'],
   ];
   const missing = fields.filter(
     ([root, file, field]) =>
@@ -107,6 +133,26 @@ test('every private field the app reaches is still declared by the installed Ces
       ),
   );
   assert.deepEqual(missing, []);
+  // What `stopCameraCoasts` and `forgetWheelMovements` lean on: a coast
+  // runs only while its state is enabled, and replays only a valid last
+  // movement, keyed by event type and modifier.
+  const controllerSource = fs.readFileSync(
+    path.join(ENGINE, 'Scene/ScreenSpaceCameraController.js'),
+    'utf8',
+  );
+  assert.match(controllerSource, /!movementState\.inertiaEnabled/);
+  const aggregatorSource = fs.readFileSync(
+    path.join(ENGINE, 'Scene/CameraEventAggregator.js'),
+    'utf8',
+  );
+  assert.match(aggregatorSource, /if \(lastMovement\.valid\) \{/);
+  assert.match(aggregatorSource, /return !this\._update\[key\];/);
+  assert.match(aggregatorSource, /update\[key\] = false;/);
+  assert.match(aggregatorSource, /key \+= `\+\$\{modifier\}`/);
+  assert.match(
+    fs.readFileSync(path.join(ENGINE, 'Scene/Scene.js'), 'utf8'),
+    /\nScene\.prototype\.getHeight = function \(cartographic, heightReference\)/,
+  );
   const camera = fs.readFileSync(path.join(ENGINE, 'Scene/Camera.js'), 'utf8');
   assert.match(camera, /Camera\.prototype\._updateCameraChanged = function/);
   const billboard = fs.readFileSync(
@@ -523,4 +569,40 @@ test('onEngineTaskFailed hears failed worker tasks only', () => {
   off();
   taskCompletedEvent.raise(new Error('boom'));
   assert.equal(calls, 1);
+});
+
+test('camera coasts stop, and wheel movements are forgotten for every modifier', () => {
+  const controller = {
+    _lastInertiaZoomMovement: { inertiaEnabled: true },
+    _lastInertiaSpinMovement: { inertiaEnabled: true },
+    _lastInertiaTiltMovement: { inertiaEnabled: true },
+    _aggregator: {
+      _lastMovement: {
+        1: { valid: true },
+        '1+2': { valid: true },
+        10: { valid: true },
+        '0+1': { valid: true },
+      },
+      _update: { 1: false, '1+2': false, 10: false },
+    },
+  };
+  stopCameraCoasts(controller);
+  assert.equal(controller._lastInertiaZoomMovement.inertiaEnabled, false);
+  assert.equal(controller._lastInertiaSpinMovement.inertiaEnabled, false);
+  assert.equal(controller._lastInertiaTiltMovement.inertiaEnabled, false);
+  forgetWheelMovements(controller, 1);
+  const last = controller._aggregator._lastMovement;
+  assert.deepEqual(
+    [last[1].valid, last['1+2'].valid, last[10].valid, last['0+1'].valid],
+    [false, false, true, true],
+  );
+  assert.deepEqual(controller._aggregator._update, {
+    1: true,
+    '1+2': true,
+    10: false,
+  });
+  stopCameraCoasts(undefined);
+  forgetWheelMovements({}, 1);
+  assert.equal(surfaceHeight({ getHeight: (c, r) => c.h + r }, { h: 5 }, 2), 7);
+  assert.equal(surfaceHeight({}, { h: 5 }), undefined);
 });

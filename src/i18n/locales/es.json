@@ -5313,5 +5313,11 @@
   "Recent Imagery has its picture of that day": "Imágenes recientes tiene su imagen de ese día",
   "Show clouds": "Mostrar nubes",
   "Hide clouds": "Ocultar nubes",
-  "Clouds can be shown on Sentinel-2 days only": "Las nubes solo se muestran en días de Sentinel-2"
+  "Clouds can be shown on Sentinel-2 days only": "Las nubes solo se muestran en días de Sentinel-2",
+  "In its swath · {inc}° incidence · {km} km right of its track": "En su franja · incidencia {inc}° · a {km} km a la derecha de su traza",
+  "In its swath · {inc}° incidence · {km} km left of its track": "En su franja · incidencia {inc}° · a {km} km a la izquierda de su traza",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "A su alcance · incidencia {inc}°, {deg}° fuera del nadir · a {km} km a la derecha de su traza",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "A su alcance · incidencia {inc}°, {deg}° fuera del nadir · a {km} km a la izquierda de su traza",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Al límite de su alcance · incidencia {inc}°, {deg}° fuera del nadir · a {km} km a la derecha de su traza",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Al límite de su alcance · incidencia {inc}°, {deg}° fuera del nadir · a {km} km a la izquierda de su traza"
 }

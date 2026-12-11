@@ -59,6 +59,7 @@ export const CAPABILITIES = Object.freeze([
   'pointVisibility',
   'keepEarthFramed',
   'northLock',
+  'zoomAnchor',
   'holdChanges',
 ]);
 
@@ -211,6 +212,7 @@ export const PORTS = deepFreeze({
     ['visiblePoints', 'pointVisibility'],
     ['controls.keepEarthFramed', 'keepEarthFramed'],
     ['controls.northLocked', 'northLock'],
+    ['controls.zoomAnchor', 'zoomAnchor'],
   ]),
   query: Object.fromEntries([
     ...required(

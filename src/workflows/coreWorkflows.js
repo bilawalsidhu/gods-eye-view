@@ -9,6 +9,7 @@ import { defineWorkflow } from './registry.js';
 import { listedUntil } from './runText.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { archiveSatelliteByNorad } from '../data/archiveSatellites.js';
+import { placeOf, placePoints } from './place.js';
 
 /** The point a run is about: the entity, the drawn point or shape's centre, the view's centre. */
 export function scopePoint(scope) {
@@ -437,6 +438,33 @@ const COVERAGE_TEXT = {
 };
 
 /**
+ * A radar row's text, by its coverage and the side of its track it would
+ * look to: the incidence there, and for a pointed radar the off-nadir angle.
+ */
+const RADAR_COVERAGE_TEXT = {
+  swath: {
+    right: msg('In its swath · {inc}° incidence · {km} km right of its track'),
+    left: msg('In its swath · {inc}° incidence · {km} km left of its track'),
+  },
+  reach: {
+    right: msg(
+      'In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track',
+    ),
+    left: msg(
+      'In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track',
+    ),
+  },
+  edge: {
+    right: msg(
+      'Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track',
+    ),
+    left: msg(
+      'Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track',
+    ),
+  },
+};
+
+/**
  * How far a run's place reaches from its point, in km: a drawn line or
  * shape's or the view's farthest corner, at most 1,000; 0 for a point.
  */
@@ -478,7 +506,10 @@ const byTime = (items, order) =>
  * one in `section` 'recent'), seen from `observer`, and the path it draws.
  */
 function passEvidence(row, section, observer) {
-  const covered = COVERAGE_TEXT[row.coverage];
+  const radarText = Number.isFinite(row.incidence_deg)
+    ? RADAR_COVERAGE_TEXT[row.coverage]?.[row.aim_side]
+    : null;
+  const covered = radarText ?? COVERAGE_TEXT[row.coverage];
   // A past daylight pass with the place in the swath of a satellite whose
   // images are open: Recent Imagery can show that day's image. A sensor that
   // also images at night (VIIRS) is in its swath in the dark too, but the
@@ -505,10 +536,11 @@ function passEvidence(row, section, observer) {
       ? {
           text: covered,
           values: {
-            // The place's near edge, where the angle points.
+            // Where it would look, as far from its track.
             km: Math.round(row.edge_km ?? row.closest_km),
             deg: Math.round(row.off_nadir_deg),
             sun: Math.round(row.sun_elevation_deg),
+            ...(radarText && { inc: Math.round(row.incidence_deg) }),
           },
         }
       : {
@@ -540,8 +572,8 @@ function passEvidence(row, section, observer) {
             imaging: {
               coverage: row.coverage,
               closest: row.closest,
-              // The place's near edge, as its row says.
-              km: row.edge_km ?? row.closest_km,
+              // How far its track passes the place.
+              km: row.track_km ?? row.edge_km ?? row.closest_km,
               offNadir: row.off_nadir_deg,
               sun: row.sun_elevation_deg,
               daylight: row.sun_elevation_deg >= IMAGE_SUN_DEG,
@@ -626,6 +658,8 @@ export const satellitePassesWorkflow = defineWorkflow({
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
     const satellite = String(params.satellite ?? '').trim();
+    // A shape or a box is judged by its outline, not a circle round its centre.
+    const area = placePoints(placeOf(scope));
     const category = PASS_LIST_CATEGORIES.some(
       (option) => option.value === params.category,
     )
@@ -639,6 +673,7 @@ export const satellitePassesWorkflow = defineWorkflow({
       hours_back: finite(params.hoursBack, 24),
       min_elevation_deg: finite(params.minElevationDeg, 10),
       radius_km: scopeRadiusKm(scope),
+      ...(area.length >= 2 && { area }),
       show: params.show === 'all' ? 'all' : 'imaging',
       limit: EVERY_SATELLITE,
     };

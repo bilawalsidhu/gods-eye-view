@@ -232,6 +232,8 @@ export function createSelection({ state, services, parts }) {
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard(event)) return;
+      // A covered feed's marker: fly down over it.
+      if (state._coverage?.click(hit)) return;
       if (key && key === state._selectedKey) {
         // A click on the selected vehicle follows it, as the card's Follow
         // does; one on the followed vehicle keeps the follow

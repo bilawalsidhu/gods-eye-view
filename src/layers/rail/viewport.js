@@ -141,6 +141,9 @@ export function createViewport({ state, services, parts, source }) {
     state._altitudeGateOpen = state._altitudeGateOpen
       ? altitude <= ACTIVATION_EXIT_ALTITUDE_M
       : altitude <= ACTIVATION_ENTER_ALTITUDE_M;
+    // Too high for trains: the globe marks every feed the layer can load.
+    state._coverage?.place(pollableFeeds());
+    state._coverage?.show(!state._altitudeGateOpen);
     const center = state._altitudeGateOpen ? cameraCenter() : null;
     const desired = new Map();
     if (center) {

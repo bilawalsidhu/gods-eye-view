@@ -5053,5 +5053,11 @@
   "Recent Imagery has its picture of that day": "近期影像中有它當天的圖像",
   "Show clouds": "顯示雲層",
   "Hide clouds": "隱藏雲層",
-  "Clouds can be shown on Sentinel-2 days only": "僅在 Sentinel-2 日期可顯示雲層"
+  "Clouds can be shown on Sentinel-2 days only": "僅在 Sentinel-2 日期可顯示雲層",
+  "In its swath · {inc}° incidence · {km} km right of its track": "在其幅寬內 · 入射角 {inc}° · 星下點軌跡右側 {km} 公里",
+  "In its swath · {inc}° incidence · {km} km left of its track": "在其幅寬內 · 入射角 {inc}° · 星下點軌跡左側 {km} 公里",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "可指向 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡右側 {km} 公里",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "可指向 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡左側 {km} 公里",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向範圍邊緣 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡右側 {km} 公里",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範圍邊緣 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡左側 {km} 公里"
 }

@@ -165,6 +165,40 @@ camera, and the zoom would stop while an icon is under the centre.
 `QA_BASE_URL=http://localhost:5173 node scripts/qa-zoom-under-icon.mjs` checks
 this against a dev server (`npm run dev`).
 
+The selected thing is the exception (`controls.zoomAnchor`,
+`src/data/selectionZoomAnchor.js`, `src/render/cesium/anchoredZoom.js`). A wheel
+or trackpad-pinch gesture that starts zooming in with the cursor within 48 px
+of where the selected plane, satellite or vessel is shown heads for that thing,
+not the ground under it: the eye moves along its ray to the thing, so the thing
+keeps its pixel, and eases to a stop short of it. It moves as Cesium's zoom
+does: each frame the last wheel event's travel, else that event's coast, with
+Cesium's step, movement cap and zoom inertia. The stop
+is ten seconds of the thing's own speed as it moves on screen (times the
+playback rate while the world plays back, none while it is paused), never under
+its follow minimum (150 m) or over 100 km: about 2 km for an airliner at cruise
+and 76 km for a satellite in low orbit, so a moving thing the camera does not
+follow stays in view a while. The gesture's first zoom-in decides it, and the
+whole gesture then stays anchored until the wheel rests: Cesium's own wheel zoom
+is held meanwhile (`zoomEventTypes` reads without its wheel bindings until the
+coast dies out, and what is set meanwhile is kept), the coasts it was running
+stop, and it forgets the anchored wheel events before it takes the wheel back,
+so it cannot dive past the thing or coast on them after. A pinch that turns back
+moves back along the same ray, never farther out than where the gesture
+started. The wheel events still reach every other listener, so anything waiting
+for the user's camera input sees them. A gesture never carries on toward a
+different thing: once the selection changes or is let go mid-gesture, the thing
+goes behind the Earth, or the wheel stops being a zoom binding, the rest of it
+moves nothing. With collision on it never takes the
+eye under the ground or 3D tiles. The selecting layer says where the thing is
+drawn, how fast it moves and on which clock (its selection's `zoomAnchor`,
+`src/data/clickSelect.js`): the plane's reported ground speed, the satellite's
+SGP4 speed, the ship's reported speed. A gesture that starts elsewhere, starts
+zooming out, uses a modifier Cesium does not zoom with (Shift+wheel), starts
+within the stop distance, behind the eye, on a thing the Earth hides or with the
+eye already under the ground, any zoom outside 3D, and any zoom while Follow or
+the cockpit holds the camera, is Cesium's as above. Touch pinch is not
+anchored.
+
 Cesium's free look (Shift+drag, which turns the camera in place) works only
 below 1,000 km. Above that height a few drags could turn the whole planet out of
 frame and leave only stars, so Shift+drag does nothing there. Cesium also turns
@@ -1025,12 +1059,18 @@ by default, or matching a name, that can image the place, listed under
 Coming up, its next pass, and Recent, its last. Each row says how, from the
 sensor data (`src/data/imagingSensors.js`): in its swath, in reach (it can
 point or look at the place within the angles its operator usually uses, with
-the off-nadir angle it needs and how far the place's near edge is from its
-track), at the edge of reach (only past those usual angles, up to its
+the off-nadir angle it needs and how far from its track it would look), at the edge of reach (only past those usual angles, up to its
 maximum: the pack's `usualOffNadirDeg` and `usualIncidenceDeg`), dark (an
 optical sensor with the sun below 5°) or overhead (no sensor data, only how
-high it rises). A drawn shape counts by its farthest corner. Show "Can image
-it", the default, keeps swath and reach passes in light, and a note counts
+high it rises). A drawn line or shape, a site or the view counts by its
+outline: the ground it covers across each pass's track (a view half the
+world wide or reaching a pole by the circle round its centre), and the angle
+and distance on a row are taken where the sensor would look, the place's
+ground nearest the track inside its field; the card's distance is how far
+the track passes the place. A radar on a standing plan (`tasked: false`:
+Sentinel-1, NISAR, RCM, ALOS) has the place in its swath, on the side it
+usually looks to; a radar row gives the incidence there and which side of
+its track the place is on. Show "Can image it", the default, keeps swath and reach passes in light, and a note counts
 the satellites left out because they reach the place only at the edge;
 "Every pass overhead" adds edge and dark passes and satellites without
 sensor data, and only then shows the lowest peak elevation for them. The run
@@ -5511,6 +5551,13 @@ green, white-ringed dot per registry system, 5 km up so terrain never hides
 it, shown only while the layer is on and stations are not drawn. Clicking one
 flies straight down into the city from 20 km, an explicit camera action like
 the other camera controls (`attachShellServices({ runNavigation })`).
+Rail and Transit mark their feeds the same way above their gate: a dot per
+feed the layer can load (the server's feed catalog once it has answered, else
+the bundled feeds), blue for Rail and amber for Transit, white-ringed, 5 km up
+(`src/data/coverageMarkers.js`). Transit now reads its catalog as soon as the
+layer is on, so the catalog's feeds are marked from orbit too. Clicking a dot
+flies straight down over the feed's centre to twice its load radius up (40 km
+to 2,000 km), through the same `runNavigation`.
 
 ## Places and CCTV request bounds
 
@@ -9915,7 +9962,7 @@ fails closed. screenX/screenY against the crop are mapped back to the canvas. Ha
 
 #### Voice areas and layer actions
 
-Voice areas live in a store owned by the action runner for the page (`src/data/areaStore.js`); the model gets an `areaId`, a rounded bounding box and a summary, never geometry. `resolve_area` (`src/voice/areaActions.js`, `src/data/areaResolver.js`) checks the store, bundled Natural Earth regions, then bundled countries and states by name — a name several prominent units share returns up to four candidates unless the view is inside exactly one — and then the annotation outline ladder (`resolveAnnotationTarget`: bundled counties, Census places and neighborhoods, the guarded `/api/geocode/outline`, and Overpass only when configured). Administrative geometry is stored only when its source identity agrees with the requested unit, by name or by a form the bundled matcher reads as that unit at its level ("State of Texas", "Province of Bagmati", "USA", "UK"; not "Great Britain" or "Korea"); stale, mismatched, synthesized or otherwise unverified administrative boundaries are refused rather than relabelled. A bundled outline carries the level of its unit (a state is `admin1`, a county `admin2`, a Census place `city`, a Who's On First neighborhood `district`), and a `natural` request takes the place at whatever level it is, so "San Francisco" and "Denver" are their Census places; only a level named in the query ("Travis County") or asked for must match. Clarification IDs use the bounded `ne:<kind>:<slug>` grammar and are accepted only from the current resolver's candidate memory. A lookup past 8 s answers `AREA_TIMEOUT` and keeps filling the caches. `around=true` asks the same ladder for the grounds enclosing a landmark (Nominatim, then the OpenFreeMap area holding it) and otherwise stores a 250 m buffer marked approximate. `analyst_query` scopes add `area`, `drawn` (newest draw-tool outline) and `annotation` (newest or named outline); region scopes use the same resolver within 3 s. Drawn outlines are a simplified copy (≤1,200 vertices); counting reads the stored geometry (`src/data/areaGeometry.js`). `find_imagery` (`src/voice/imageryActions.js`) sets the Recent Imagery box from an area, the view or the turn's pointer snapshot and pins the best acquisition; any hand change to the panel or explicit layer OFF while it searches ends the request (`DISPLACED`) without pinning or success narration. `osm_query` asks `/api/osm/features` for one curated preset in a bounded box; the route answers `OVERPASS_NOT_CONFIGURED` without an operator Overpass. Results go to the session-only `osm-places` layer and become the analyst's last answer; a list capped at its limit stays incomplete in follow-ups, which keep its "listed the first N" caveat and report counts as floors. An explicit OSM Places OFF while the provider is pending aborts the work and prevents re-enable, result, credit and follow-up-memory commits. The voice answer deadline also aborts the client provider request, so the caller does not leave a timed-out request without a cancellation owner. The server's whole search (22 s across every configured endpoint, with Overpass told 20 s) ends before that 25 s deadline, because a browser that stops waiting cancels the upstream query and leaves nothing cached for a retry.
+Voice areas live in a store owned by the action runner for the page (`src/data/areaStore.js`); the model gets an `areaId`, a rounded bounding box and a summary, never geometry. `resolve_area` (`src/voice/areaActions.js`, `src/data/areaResolver.js`) checks the store, bundled Natural Earth regions, then bundled countries and states by name — a name several prominent units share returns up to four candidates unless the view is inside exactly one — and then the annotation outline ladder (`resolveAnnotationTarget`: bundled counties, Census places and neighborhoods, the guarded `/api/geocode/outline`, and Overpass only when configured). Administrative geometry is stored only when its source identity agrees with the requested unit, by name or by a form the bundled matcher reads as that unit at its level ("State of Texas", "Province of Bagmati", "USA", "UK"; not "Great Britain" or "Korea"); stale, mismatched, synthesized or otherwise unverified administrative boundaries are refused rather than relabelled. A bundled outline carries the level of its unit (a state is `admin1`, a county `admin2`, a Census place `city`, a Who's On First neighborhood `district`), and a `natural` request takes the place at whatever level it is, so "San Francisco" and "Denver" are their Census places; only a level named in the query ("Travis County") or asked for must match. Clarification IDs use the bounded `ne:<kind>:<slug>` grammar and are accepted only from the current resolver's candidate memory. A lookup past 8 s answers `AREA_TIMEOUT` and keeps filling the caches. `around=true` asks the same ladder for the grounds enclosing a landmark (Nominatim, then the OpenFreeMap area holding it) and otherwise stores a 250 m buffer marked approximate. `analyst_query` scopes add `area`, `drawn` (newest draw-tool outline) and `annotation` (newest or named outline); region scopes use the same resolver within 3 s. Drawn outlines are a simplified copy (≤1,200 vertices); counting reads the stored geometry (`src/data/areaGeometry.js`). `find_imagery` (`src/voice/imageryActions.js`) sets the Recent Imagery box from an area, the view or the turn's pointer snapshot and pins the best acquisition; with `beforeDate` it also picks the best day on or before that date and earlier than the pick, pins it in A and the pick in B, and switches the layer to its A/B swipe (before on the left), or shows the pick alone and says no earlier day was found; any hand change to the panel or explicit layer OFF while it searches ends the request (`DISPLACED`) without pinning or success narration. `osm_query` asks `/api/osm/features` for one curated preset in a bounded box; the route answers `OVERPASS_NOT_CONFIGURED` without an operator Overpass. Results go to the session-only `osm-places` layer and become the analyst's last answer; a list capped at its limit stays incomplete in follow-ups, which keep its "listed the first N" caveat and report counts as floors. An explicit OSM Places OFF while the provider is pending aborts the work and prevents re-enable, result, credit and follow-up-memory commits. The voice answer deadline also aborts the client provider request, so the caller does not leave a timed-out request without a cancellation owner. The server's whole search (22 s across every configured endpoint, with Overpass told 20 s) ends before that 25 s deadline, because a browser that stops waiting cancels the upstream query and leaves nothing cached for a retry.
 
 `createGevActionRunner` routes `control_cctv` enable/disable through the shared
 layer visibility lifecycle. Results distinguish successful changes from

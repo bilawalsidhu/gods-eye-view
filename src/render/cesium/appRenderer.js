@@ -136,6 +136,11 @@ export function createCesiumRendererPlugin({
           !(ports.camera.controls && 'northLocked' in ports.camera.controls)
         )
           caps.delete('northLock');
+        if (
+          caps.has('zoomAnchor') &&
+          !(ports.camera.controls && 'zoomAnchor' in ports.camera.controls)
+        )
+          caps.delete('zoomAnchor');
         capabilities = new ReadonlySet(caps);
         input = createCesiumInput(viewer, {
           query: ports.query,

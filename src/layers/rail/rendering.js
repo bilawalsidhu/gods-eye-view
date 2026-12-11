@@ -7,6 +7,7 @@ import {
   rendererOf,
 } from '../../render/rendererOf.js';
 import { heightsOf } from '../../queries/heights.js';
+import { createCoverageMarkers } from '../../data/coverageMarkers.js';
 import {
   fromDegreesInto,
   scaleToGeodeticSurface,
@@ -237,6 +238,17 @@ export function createRendering({ state, services, parts }) {
     );
     state._trueSize = capabilities?.has?.('iconTrueSize') === true;
     state._icons.set([]);
+    // One marker per covered feed, shown while the camera is too high for
+    // trains (viewport.js): the globe shows where the layer has trains.
+    state._coverage = createCoverageMarkers({
+      viewer,
+      id: `rail:${instance}:coverage`,
+      layerId: 'rail',
+      drawOrder: services.sprites?.spriteDrawOrder?.('rail') ?? 0,
+      color: RAIL_CATEGORY_COLORS.national,
+      requestRender: governorRequestRender,
+      navigation: () => state._runNavigation,
+    });
   }
 
   /** Show or hide the train icons (the layer on or off). */
@@ -257,6 +269,8 @@ export function createRendering({ state, services, parts }) {
     removals.length = 0;
     state._icons?.dispose();
     state._icons = null;
+    state._coverage?.dispose();
+    state._coverage = null;
   }
 
   /** The icon item a marker draws as, brought up to date. */

@@ -17,14 +17,17 @@ import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { classifySatellite } from '../../layers/satellites/classify.js';
 import {
-  coverageOf,
   elevationAtGroundKm,
   findPasses,
+  incidenceAtGroundKm,
   meanAltitudeKm,
   offNadirAtGroundKm,
+  passCoverage,
   passTrack,
+  placeAcrossKm,
   sensorField,
 } from '../../data/satellitePasses.js';
+import { greatCircleKm } from '../../geoDistance.js';
 import { loadImagingSensors } from '../../data/imagingSensors.js';
 import { matchImagingSensor } from '../../layers/satellites/sensors.js';
 
@@ -737,11 +740,13 @@ export const satellitePasses = defineTool({
     'point or look at it within the angles its operators usually use; edge: ' +
     'only past those, at the furthest they allow; -dark: an optical sensor ' +
     'with the sun below 5°; overhead: no sensor data, only how high it ' +
-    'rises), closest approach time and distance, the off-nadir angle it ' +
-    "needs, the sun then, rise and set, the sensor's field and the ground " +
-    'track. Default window ' +
-    '24 hours each way; show "all" adds edge and dark passes and satellites ' +
-    'without sensor data.',
+    'rises), closest approach time and distance, where it would look (the ' +
+    "place's ground nearest its track inside its field: distance, side, " +
+    'off-nadir angle and, for a radar, incidence), the sun then, rise and ' +
+    'set, and the ground track. A radar on a standing plan (Sentinel-1) has ' +
+    'a swath, not a reach. With `area` the place is judged by its outline, ' +
+    'not a circle. Default window 24 hours each way; show "all" adds edge ' +
+    'and dark passes and satellites without sensor data.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -769,6 +774,19 @@ export const satellitePasses = defineTool({
         description:
           "How far the place reaches from its point (a shape's farthest corner); default 0.",
       },
+      area: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 256,
+        items: {
+          type: 'array',
+          minItems: 2,
+          maxItems: 2,
+          items: { type: 'number' },
+        },
+        description:
+          "The place's outline as [lon, lat] points (a shape's or a box's corners); each pass is judged by the ground they cover across its track rather than by a circle round location.",
+      },
       show: {
         type: 'string',
         enum: ['imaging', 'all'],
@@ -788,7 +806,20 @@ export const satellitePasses = defineTool({
   requires: ['satellites'],
   async run(args, { services, signal }) {
     const point = await resolvePoint(args.location, { services, signal });
-    const radiusKm = args.radius_km ?? 0;
+    // The outline's points, and how far the farthest is from the point.
+    const outline = (args.area ?? [])
+      .filter(
+        ([lon, lat]) =>
+          Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lat) <= 90,
+      )
+      .map(([lon, lat]) => ({ lat, lon }));
+    const radiusKm = Math.min(
+      1000,
+      Math.max(
+        args.radius_km ?? 0,
+        ...outline.map((each) => greatCircleKm(point, each)),
+      ),
+    );
     const sensors = await loadImagingSensors().catch(() => null);
     const category = args.category ?? (args.satellite ? null : 'imaging');
     const candidates = await candidatesFor(
@@ -864,16 +895,20 @@ export const satellitePasses = defineTool({
       const judged = [];
       let edgeSeen = false;
       for (const pass of passes) {
-        let coverage = field
-          ? coverageOf({
-              field,
-              sensor,
-              closestKm: pass.closestKm,
-              radiusKm,
-              sunDeg: sunAt(pass.closestMs),
-              side: pass.side,
-            })
-          : 'overhead';
+        const acrossKm = placeAcrossKm({
+          closestKm: pass.closestKm,
+          side: pass.side,
+          radiusKm,
+          ground: pass.ground,
+          points: outline,
+        });
+        const verdict = passCoverage({
+          field,
+          sensor,
+          sunDeg: sunAt(pass.closestMs),
+          acrossKm,
+        });
+        let coverage = verdict?.coverage ?? null;
         if (show === 'all' && coverage === null) coverage = 'overhead';
         if (coverage === 'overhead' && pass.maxElevDeg < minElevDeg)
           coverage = null;
@@ -884,7 +919,14 @@ export const satellitePasses = defineTool({
           if (coverage === 'edge') edgeSeen = true;
           continue;
         }
-        judged.push({ pass, coverage });
+        judged.push({
+          pass,
+          coverage,
+          acrossKm,
+          aimKm: coverage === 'overhead' ? null : verdict.aimKm,
+          ring: coverage === 'overhead' ? null : verdict.ring,
+          fieldSide: field?.side ?? null,
+        });
       }
       if (edgeSeen && !judged.length) edgeOnly += 1;
       const coming = judged.filter(({ pass }) => pass.setMs >= now);
@@ -913,52 +955,87 @@ export const satellitePasses = defineTool({
     upcoming.sort((a, b) => a.pass.riseMs - b.pass.riseMs);
     recent.sort((a, b) => b.pass.setMs - a.pass.setMs);
     const limit = args.limit ?? PASS_ROWS;
-    const rowOf = ({ entry, sensor, field, pass, coverage, count }) => ({
-      satellite: entry.name,
-      norad: entry.norad,
-      category: classifySatellite({
-        noradId: entry.norad,
-        name: entry.name,
-        group: entry.group,
-      }),
-      sensor: sensor?.label ?? null,
-      constellation: sensor?.constellation ?? null,
+    const rowOf = ({
+      entry,
+      sensor,
+      pass,
       coverage,
-      rise: isoTime(pass.riseMs),
-      closest: isoTime(Math.round(pass.closestMs / 1000) * 1000),
-      peak: isoTime(pass.peakMs),
-      set: isoTime(pass.setMs),
-      up_now: pass.riseMs <= now && now <= pass.setMs,
-      duration_s: Math.round((pass.setMs - pass.riseMs) / 1000),
-      max_elevation_deg: round(pass.maxElevDeg, 1),
-      rise_direction: compass(pass.riseAzDeg),
-      set_direction: compass(pass.setAzDeg),
-      closest_km: round(pass.closestKm, 0),
-      // To the near edge of a place with a radius: the ground the angle
-      // is pointed at.
-      edge_km: round(Math.max(0, pass.closestKm - radiusKm), 0),
-      off_nadir_deg: round(
-        offNadirAtGroundKm(pass.altKm, Math.max(0, pass.closestKm - radiusKm)),
-        1,
-      ),
-      sun_elevation_deg: round(sunAt(pass.closestMs), 0),
-      side: pass.side,
-      altitude_km: round(pass.altKm, 0),
-      passes: count,
-      // What the sensor covers beside its track, as Next pass of a satellite
-      // gives it; null without sensor data.
-      field: field
-        ? {
-            kind: field.kind,
-            inner_km: round(field.innerKm, 0),
-            outer_km: round(field.outerKm, 0),
-            side: field.side,
-          }
-        : null,
-      track: passTrack(entry.satrec, point.lat, point.lon, pass).map(
-        ({ lat, lon }) => [round(lon, 3), round(lat, 3)],
-      ),
-    });
+      count,
+      aimKm,
+      ring,
+      fieldSide,
+      field,
+      acrossKm,
+    }) => {
+      // Where it would look: the place's ground nearest its track inside its
+      // field, or with no field the near edge of a place with a radius.
+      const aim = Number.isFinite(aimKm)
+        ? Math.abs(aimKm)
+        : Math.max(0, pass.closestKm - radiusKm);
+      const aimSide = aimKm > 0 ? 'right' : aimKm < 0 ? 'left' : null;
+      return {
+        satellite: entry.name,
+        norad: entry.norad,
+        category: classifySatellite({
+          noradId: entry.norad,
+          name: entry.name,
+          group: entry.group,
+        }),
+        sensor: sensor?.label ?? null,
+        constellation: sensor?.constellation ?? null,
+        coverage,
+        rise: isoTime(pass.riseMs),
+        closest: isoTime(Math.round(pass.closestMs / 1000) * 1000),
+        peak: isoTime(pass.peakMs),
+        set: isoTime(pass.setMs),
+        up_now: pass.riseMs <= now && now <= pass.setMs,
+        duration_s: Math.round((pass.setMs - pass.riseMs) / 1000),
+        max_elevation_deg: round(pass.maxElevDeg, 1),
+        rise_direction: compass(pass.riseAzDeg),
+        set_direction: compass(pass.setAzDeg),
+        closest_km: round(pass.closestKm, 0),
+        // How far its track passes the place's ground: 0 when it crosses it.
+        track_km: round(
+          acrossKm[0] <= 0 && acrossKm[1] >= 0
+            ? 0
+            : Math.min(Math.abs(acrossKm[0]), Math.abs(acrossKm[1])),
+          0,
+        ),
+        // Where it would look, as far from its track.
+        edge_km: round(aim, 0),
+        off_nadir_deg: round(offNadirAtGroundKm(pass.altKm, aim), 1),
+        ...(sensor?.imagingMode === 'side_looking_sar' &&
+          ring && {
+            incidence_deg: round(incidenceAtGroundKm(pass.altKm, aim), 1),
+          }),
+        aim_side: aimSide,
+        // What the sensor covers beside its track: the ring the verdict is
+        // about, on the side it would look to (both ways for a field centred
+        // on the track), else its whole field; null without sensor data.
+        field: ring
+          ? {
+              kind: field?.kind ?? null,
+              inner_km: round(ring.innerKm, 0),
+              outer_km: round(ring.outerKm, 0),
+              side: fieldSide ?? (ring.innerKm > 0 ? aimSide : null),
+            }
+          : field
+            ? {
+                kind: field.kind,
+                inner_km: round(field.innerKm, 0),
+                outer_km: round(field.outerKm, 0),
+                side: field.side,
+              }
+            : null,
+        sun_elevation_deg: round(sunAt(pass.closestMs), 0),
+        side: pass.side,
+        altitude_km: round(pass.altKm, 0),
+        passes: count,
+        track: passTrack(entry.satrec, point.lat, point.lon, pass).map(
+          ({ lat, lon }) => [round(lon, 3), round(lat, 3)],
+        ),
+      };
+    };
     // Every row draws its track: with hundreds of satellites the page gets
     // a turn between them, as it does in the search above.
     const rowsOf = async (list) => {
