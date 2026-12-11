@@ -705,6 +705,78 @@ test('satellite passes: "all" adds dark passes and satellites with no sensor dat
   assert.equal(bare.data.searched, 1);
 });
 
+test('satellite passes: a radar on a standing plan has the place in its swath, a pointed one in reach, each with the incidence and side where it would look', async () => {
+  const services = {
+    satellites: {
+      async readGroup(group) {
+        return {
+          ok: true,
+          status: 200,
+          text:
+            group === 'sar'
+              ? elementSet('SENTINEL-1A', 39634, { anomaly: 0 }) +
+                elementSet('ICEYE-X2', 43800, { anomaly: 120 })
+              : '',
+        };
+      },
+    },
+    clock: CLOCK,
+  };
+  const window = { hours_back: 48, hours_ahead: 48 };
+  const { data } = await passesOf(services, window);
+  const rows = [...data.upcoming.rows, ...data.recent.rows];
+  const named = (name) => rows.filter((row) => row.satellite === name);
+  assert.ok(named('SENTINEL-1A').length > 0 && named('ICEYE-X2').length > 0);
+  for (const row of named('SENTINEL-1A')) {
+    assert.equal(row.coverage, 'swath', 'Sentinel-1 is not pointed');
+    assert.equal(row.aim_side, 'right');
+    assert.equal(row.field.side, 'right');
+  }
+  for (const row of named('ICEYE-X2')) assert.equal(row.coverage, 'reach');
+  for (const row of rows)
+    assert.ok(
+      row.track_km >= 0 && row.track_km <= row.edge_km,
+      'its track passes no farther than where it would look',
+    );
+  for (const row of rows) {
+    assert.ok(
+      row.incidence_deg > row.off_nadir_deg,
+      'the incidence adds the earth’s curve to the off-nadir angle',
+    );
+    assert.ok(['left', 'right'].includes(row.aim_side));
+    assert.ok(
+      row.edge_km >= row.field.inner_km - 1 &&
+        row.edge_km <= row.field.outer_km + 1,
+      'it would look inside its ring',
+    );
+  }
+  // An outline with no size is the point; one with size sets the search's reach.
+  const dot = await passesOf(services, {
+    ...window,
+    area: [
+      [-74, 40.7],
+      [-74, 40.7],
+    ],
+  });
+  assert.deepEqual(
+    [...dot.data.upcoming.rows, ...dot.data.recent.rows].map(
+      (row) => `${row.satellite} ${row.coverage} ${row.closest}`,
+    ),
+    rows.map((row) => `${row.satellite} ${row.coverage} ${row.closest}`),
+  );
+  const line = await passesOf(services, {
+    ...window,
+    area: [
+      [-75, 40.7],
+      [-73, 40.7],
+    ],
+  });
+  assert.ok(
+    line.data.radius_km > 80 && line.data.radius_km < 90,
+    `${line.data.radius_km}`,
+  );
+});
+
 test('a classified satellite from the amateur observers is found by name and in its own category', async () => {
   // The ISS orbit under another name and number, served only by `classified`.
   const usa = TLE.split('\n')

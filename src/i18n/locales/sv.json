@@ -5183,5 +5183,11 @@
   "Recent Imagery has its picture of that day": "Senaste bilder har dess bild från den dagen",
   "Show clouds": "Visa moln",
   "Hide clouds": "Dölj moln",
-  "Clouds can be shown on Sentinel-2 days only": "Moln kan bara visas på Sentinel-2-dagar"
+  "Clouds can be shown on Sentinel-2 days only": "Moln kan bara visas på Sentinel-2-dagar",
+  "In its swath · {inc}° incidence · {km} km right of its track": "I dess stråk · infallsvinkel {inc}° · {km} km till höger om banan",
+  "In its swath · {inc}° incidence · {km} km left of its track": "I dess stråk · infallsvinkel {inc}° · {km} km till vänster om banan",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Inom räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till höger om banan",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Inom räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till höger om banan",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan"
 }

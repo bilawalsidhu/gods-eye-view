@@ -5703,5 +5703,11 @@
   "Recent Imagery has its picture of that day": "الصور الحديثة فيها صورته لذلك اليوم",
   "Show clouds": "إظهار السحب",
   "Hide clouds": "إخفاء السحب",
-  "Clouds can be shown on Sentinel-2 days only": "لا يمكن إظهار السحب إلا في أيام Sentinel-2"
+  "Clouds can be shown on Sentinel-2 days only": "لا يمكن إظهار السحب إلا في أيام Sentinel-2",
+  "In its swath · {inc}° incidence · {km} km right of its track": "ضمن نطاق مسحه · زاوية السقوط {inc}° · على بعد {km} كم يمين مساره",
+  "In its swath · {inc}° incidence · {km} km left of its track": "ضمن نطاق مسحه · زاوية السقوط {inc}° · على بعد {km} كم يسار مساره",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "في متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يمين مساره",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "في متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يسار مساره",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "عند حافة متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يمين مساره",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "عند حافة متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يسار مساره"
 }

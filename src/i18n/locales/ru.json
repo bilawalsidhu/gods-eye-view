@@ -5443,5 +5443,11 @@
   "Recent Imagery has its picture of that day": "В «Свежих снимках» есть его снимок за этот день",
   "Show clouds": "Показать облака",
   "Hide clouds": "Скрыть облака",
-  "Clouds can be shown on Sentinel-2 days only": "Облака видны только в дни Sentinel-2"
+  "Clouds can be shown on Sentinel-2 days only": "Облака видны только в дни Sentinel-2",
+  "In its swath · {inc}° incidence · {km} km right of its track": "В полосе съёмки · угол падения {inc}° · {km} км справа от трассы",
+  "In its swath · {inc}° incidence · {km} km left of its track": "В полосе съёмки · угол падения {inc}° · {km} км слева от трассы",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "В зоне досягаемости · угол падения {inc}°, {deg}° от надира · {km} км справа от трассы",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "В зоне досягаемости · угол падения {inc}°, {deg}° от надира · {km} км слева от трассы",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "На краю зоны досягаемости · угол падения {inc}°, {deg}° от надира · {km} км справа от трассы",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зоны досягаемости · угол падения {inc}°, {deg}° от надира · {km} км слева от трассы"
 }

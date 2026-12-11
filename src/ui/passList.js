@@ -204,17 +204,18 @@ function imagingFacts(item) {
     {
       key: 'track',
       label: t('Ground track'),
+      // A radar looks out to one side, even where that ring is its swath.
       value:
-        field.kind === 'swath'
-          ? t('{km} km away · swath reaches {reach} km', {
+        field.inner_km > 0
+          ? t('{km} km away · looks {inner}–{outer} km out', {
               km,
-              reach: whole(field.outer_km),
+              inner: whole(field.inner_km),
+              outer: whole(field.outer_km),
             })
-          : field.inner_km > 0
-            ? t('{km} km away · looks {inner}–{outer} km out', {
+          : field.kind === 'swath'
+            ? t('{km} km away · swath reaches {reach} km', {
                 km,
-                inner: whole(field.inner_km),
-                outer: whole(field.outer_km),
+                reach: whole(field.outer_km),
               })
             : t('{km} km away · {deg}° off nadir', {
                 km,
