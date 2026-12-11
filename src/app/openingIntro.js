@@ -68,6 +68,23 @@ export function openingPlaying() {
   return playing > 0;
 }
 
+/**
+ * Mark an opening as playing until the returned release is called, for one
+ * Core does not play itself (a host's own intro): `openingPlaying()` is true
+ * and subscribers hear it start and end. Releasing twice releases once.
+ */
+export function holdOpening() {
+  playing += 1;
+  notifyOpeningListeners();
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    playing -= 1;
+    notifyOpeningListeners();
+  };
+}
+
 /** Subscribe to opening start/end transitions. */
 export function subscribeOpeningState(listener) {
   if (typeof listener !== 'function') return () => {};
