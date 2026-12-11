@@ -490,6 +490,15 @@ test('a failed raster shell replacement releases the stage and stops asking for 
     true,
     'the decoded stage still has to draw',
   );
+  field.update({ image: 'https://example.test/newer.png' });
+  const failure = new Error('newer decode failed');
+  rejectDecode(failure);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(h.fields.building(), false);
+  assert.equal(h.fields.buildFailed(), true);
+  assert.deepEqual(h.live(), [original]);
+  assert.deepEqual(reports, [failure]);
+  field.update({ image: h.image() });
   h.render();
   assert.equal(h.fields.buildFailed(), false);
   assert.equal(h.fields.building(), false);
