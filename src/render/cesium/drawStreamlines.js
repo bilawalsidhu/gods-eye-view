@@ -402,7 +402,7 @@ export function createWindStreamlines({
 
   return {
     id: spec.id,
-    buildFailed: () => shown && buildFailed(),
+    buildFailed: () => shown && alpha > 0 && buildFailed(),
     get show() {
       return shown;
     },

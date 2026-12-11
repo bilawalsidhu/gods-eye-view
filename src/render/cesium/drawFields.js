@@ -532,6 +532,7 @@ export function createCesiumFields({
     }
     /** Draw `c` with its images decoded. */
     function place(c, image, detailImage) {
+      stageFailed = false;
       const key = keyOf(c);
       if (drawing?.key === key) {
         staged = drop(staged);
@@ -550,7 +551,6 @@ export function createCesiumFields({
       watch();
     }
     function load(c) {
-      stageFailed = false;
       const seq = (contentSeq += 1);
       const refs = [c.image, c.detail?.image].map((ref) =>
         ref == null ? ref : resolveImage(ref),
@@ -676,7 +676,7 @@ export function createCesiumFields({
           staged?.surface.setCloudKey(cloudKey);
         }
         const retry =
-          stageFailed &&
+          (stageFailed || staged?.surface.buildFailed()) &&
           ['image', 'rectangle', 'heightM', 'detail'].some(
             (key) => key in patch,
           );

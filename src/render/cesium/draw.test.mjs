@@ -392,6 +392,13 @@ test('a failed ground replacement keeps the old line and only acknowledges a suc
     assert.equal(hidden.show, false);
     assert.deepEqual(drawn, ['drawn', 'drawn', 'drawn']);
     assert.deepEqual(scene.added, [hiddenHost]);
+    const workingId = healthy.geometryInstances[0].id;
+    healthy.getGeometryInstanceAttributes = () => ({
+      show: new Uint8Array([1]),
+    });
+    set.upsert([{ ...line('before'), meta: 'still visible' }]);
+    assert.deepEqual(scene.added, [hiddenHost], 'healthy writes stay in place');
+    assert.equal(workingId.meta, 'still visible');
     set.dispose();
   }));
 
