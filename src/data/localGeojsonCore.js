@@ -3307,8 +3307,11 @@ function footprintInFrame(record, pose, planes, ground, slack) {
   if (record.groundSampled)
     return !groundVerticalOutside(planes, record, record.groundHeight, slackM);
   if (groundVerticalOutside(planes, record, null, slackM)) return false;
-  // Kept once found: later plans test the same hall without a query.
-  const terrain = (record.footprintTerrainM ??= loadedTerrain(ground, record));
+  // Kept once found: later plans test the same hall without a query. A
+  // hidden globe's terrain is not the ground the fill drapes.
+  const terrain = ground.globeShown
+    ? (record.footprintTerrainM ??= loadedTerrain(ground, record))
+    : null;
   return (
     terrain === null || !groundVerticalOutside(planes, record, terrain, slackM)
   );

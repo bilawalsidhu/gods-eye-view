@@ -2202,6 +2202,13 @@ test('a footprint plan reads the terrain only for halls that may be in frame, on
   clock.advance(500);
   env.preRender.raise();
   assert.equal(reads, before, 'found heights are kept');
+
+  // Once the globe is hidden its terrain no longer narrows the test.
+  const shown = env.fills().length;
+  env.fake.globe.show = false;
+  clock.advance(500);
+  env.preRender.raise();
+  assert.ok(env.fills().length > shown, 'the whole range counts again');
 });
 
 test('an ungated layer builds every fill once and keeps them at any height', async (t) => {
