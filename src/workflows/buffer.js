@@ -1,0 +1,218 @@
+/**
+ * A workflow run's buffer: its area's outline grown (or shrunk) by some
+ * kilometres, so a lake's run covers its shore too.
+ *
+ * The outline is projected to a plane in metres about its own centre
+ * (azimuthal equidistant, true to distance from that centre), offset there
+ * with round corners, and projected back. Over an area up to 1,000 km across
+ * the projection is off by under a percent. The geometry library loads only
+ * when a buffer is asked for.
+ */
+
+/** Kilometres a buffer may take, by the shape it grows: a line only grows. */
+export const BUFFER_LIMITS = Object.freeze({
+  polygon: Object.freeze([-5, 50]),
+  line: Object.freeze([0, 50]),
+  step: 0.5,
+});
+
+const EARTH_RADIUS_M = 6371008.8;
+const RAD = Math.PI / 180;
+/** How far a rounded corner may stray from a true arc, in metres. */
+const ARC_TOLERANCE_M = 50;
+/** The most vertices a buffered outline keeps. */
+const MAX_VERTICES = 4000;
+/** Clipper keeps two decimals: centimetres. */
+const PRECISION = 2;
+
+let library = null;
+const clipper = () => (library ??= import('clipper2-ts'));
+
+const finitePair = (p) =>
+  Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+
+/** Each ring (or the line) of `outline` as [lon, lat] pairs, per polygon. */
+function partsOf(outline) {
+  const { type, coordinates } = outline ?? {};
+  if (type === 'LineString') return [[coordinates]];
+  if (type === 'Polygon') return [coordinates];
+  if (type === 'MultiPolygon') return coordinates;
+  throw new TypeError(`Cannot buffer a ${type ?? 'missing'} outline`);
+}
+
+/**
+ * The plane about the outline's centre: `to` maps [lon, lat] to {x, y} in
+ * metres, `from` maps back. Longitudes are first unwrapped about the first
+ * point, so a shape across ±180° stays one piece.
+ */
+function planeFor(parts) {
+  const first = parts[0]?.[0]?.[0];
+  if (!finitePair(first)) throw new TypeError('The outline has no points');
+  const anchor = first[0];
+  const unwrap = (lon) => lon + 360 * Math.round((anchor - lon) / 360);
+  let west = Infinity;
+  let east = -Infinity;
+  let south = Infinity;
+  let north = -Infinity;
+  for (const rings of parts)
+    for (const ring of rings)
+      for (const point of ring) {
+        if (!finitePair(point))
+          throw new TypeError('The outline has a point that is not a number');
+        const lon = unwrap(point[0]);
+        west = Math.min(west, lon);
+        east = Math.max(east, lon);
+        south = Math.min(south, point[1]);
+        north = Math.max(north, point[1]);
+      }
+  const lon0 = ((west + east) / 2) * RAD;
+  const lat0 = ((south + north) / 2) * RAD;
+  const sin0 = Math.sin(lat0);
+  const cos0 = Math.cos(lat0);
+  const to = ([lonDeg, latDeg]) => {
+    const lat = latDeg * RAD;
+    const dLon = unwrap(lonDeg) * RAD - lon0;
+    const cosC = sin0 * Math.sin(lat) + cos0 * Math.cos(lat) * Math.cos(dLon);
+    const c = Math.acos(Math.max(-1, Math.min(1, cosC)));
+    const k = c === 0 ? 1 : c / Math.sin(c);
+    return {
+      x: EARTH_RADIUS_M * k * Math.cos(lat) * Math.sin(dLon),
+      y:
+        EARTH_RADIUS_M *
+        k *
+        (cos0 * Math.sin(lat) - sin0 * Math.cos(lat) * Math.cos(dLon)),
+    };
+  };
+  const from = ({ x, y }) => {
+    const rho = Math.hypot(x, y);
+    if (rho === 0) return [wrap(lon0 / RAD), lat0 / RAD];
+    const c = rho / EARTH_RADIUS_M;
+    const sinC = Math.sin(c);
+    const cosC = Math.cos(c);
+    const lat = Math.asin(cosC * sin0 + (y * sinC * cos0) / rho);
+    const lon =
+      lon0 + Math.atan2(x * sinC, rho * cos0 * cosC - y * sin0 * sinC);
+    return [wrap(lon / RAD), lat / RAD];
+  };
+  return { to, from };
+}
+
+const wrap = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
+
+/** Drop a ring's closing point: Clipper's paths are implicitly closed. */
+const open = (ring) => {
+  const [a, b] = [ring[0], ring[ring.length - 1]];
+  return ring.length > 1 && a[0] === b[0] && a[1] === b[1]
+    ? ring.slice(0, -1)
+    : ring;
+};
+
+/** Points as GeoJSON will hold them: each ring repeats its first at the end. */
+const countOf = (paths) => paths.reduce((n, path) => n + path.length + 1, 0);
+
+/**
+ * `outline` grown by `km` (shrunk when negative).
+ * @param {{type: 'Polygon'|'MultiPolygon'|'LineString', coordinates: Array}} outline
+ *   GeoJSON in [lon, lat].
+ * @param {number} km Not 0; a line takes only a positive buffer.
+ * @returns {Promise<{type: 'Polygon'|'MultiPolygon', coordinates: Array} | null>}
+ *   Null when the shrink leaves nothing.
+ */
+export async function bufferOutline(outline, km) {
+  if (!Number.isFinite(km) || km === 0)
+    throw new TypeError(`A buffer needs a distance, not ${km}`);
+  const line = outline?.type === 'LineString';
+  if (line && km < 0) throw new TypeError('A line cannot be shrunk');
+  const parts = partsOf(outline);
+  const { to, from } = planeFor(parts);
+  const {
+    ClipType,
+    EndType,
+    FillRule,
+    JoinType,
+    PolyTreeD,
+    areaD,
+    booleanOpDWithPolyTree,
+    inflatePathsD,
+    simplifyPathsD,
+    unionD,
+  } = await clipper();
+  const delta = km * 1000;
+  let grown;
+  if (line) {
+    const path = parts[0][0].map(to);
+    grown = inflatePathsD(
+      [path],
+      delta,
+      JoinType.Round,
+      EndType.Round,
+      2,
+      PRECISION,
+      ARC_TOLERANCE_M,
+    );
+  } else {
+    // Each polygon's outer ring counter-clockwise and its holes clockwise,
+    // so the parts add up under the non-zero rule whatever order they came in.
+    const paths = [];
+    for (const rings of parts)
+      rings.forEach((ring, i) => {
+        const path = open(ring).map(to);
+        if (path.length < 3) return;
+        const outer = i === 0;
+        if (areaD(path) > 0 !== outer) path.reverse();
+        paths.push(path);
+      });
+    const solid = unionD(paths, FillRule.NonZero, PRECISION);
+    grown = inflatePathsD(
+      solid,
+      delta,
+      JoinType.Round,
+      EndType.Polygon,
+      2,
+      PRECISION,
+      ARC_TOLERANCE_M,
+    );
+  }
+  // Fewer vertices when there are too many: drop those closer than
+  // `epsilon` to the line through their neighbours, doubling it until it fits.
+  for (
+    let epsilon = 10;
+    countOf(grown) > MAX_VERTICES && epsilon < 1e6;
+    epsilon *= 2
+  )
+    grown = simplifyPathsD(grown, epsilon, true);
+  const tree = new PolyTreeD();
+  booleanOpDWithPolyTree(
+    ClipType.Union,
+    grown,
+    null,
+    tree,
+    FillRule.NonZero,
+    PRECISION,
+  );
+  const ringOf = (path) => {
+    const ring = path.map(from);
+    ring.push(ring[0]);
+    return ring;
+  };
+  const polygons = [];
+  // An outer ring's children are its holes; a hole's children are islands,
+  // each a polygon of its own.
+  const collect = (node) => {
+    for (let i = 0; i < node.count; i += 1) {
+      const outer = node.child(i);
+      const rings = [ringOf(outer.poly)];
+      for (let j = 0; j < outer.count; j += 1) {
+        const hole = outer.child(j);
+        rings.push(ringOf(hole.poly));
+        collect(hole);
+      }
+      polygons.push(rings);
+    }
+  };
+  collect(tree);
+  if (!polygons.length) return null;
+  return polygons.length === 1
+    ? { type: 'Polygon', coordinates: polygons[0] }
+    : { type: 'MultiPolygon', coordinates: polygons };
+}
