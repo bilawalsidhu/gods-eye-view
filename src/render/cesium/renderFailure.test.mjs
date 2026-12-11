@@ -513,3 +513,10 @@ for (const [name, pick] of Object.entries(FRAME_EVENTS)) {
     }
   });
 }
+
+test('a failed request a worker posted back reads as a failed network request', (t) => {
+  const f = fixture(t);
+  f.frame(structuredClone(new Cesium.RequestErrorEvent()));
+  assert.equal(f.store.renderFailure.reason, 'render-error');
+  assert.equal(f.store.renderFailure.detail, 'Network request failed');
+});

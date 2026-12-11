@@ -427,3 +427,63 @@ export function unloadFailedTiles(tileset) {
   }
   return count;
 }
+
+/**
+ * The Cesium `Primitive` in `primitive` whose asynchronous build failed and
+ * still holds the worker's error, or null. A failed build leaves the
+ * Primitive FAILED with that error (`_state`, `_error`), and
+ * `Primitive.update` throws it on every frame after. A ground or
+ * classification primitive builds in an inner `_primitive`, which is
+ * followed here. Used by `failedBuilds.js`.
+ * @param {object} primitive A Cesium primitive.
+ * @param {{PrimitiveState: object}} Cesium The Cesium namespace.
+ * @returns {object|null} The failed Cesium `Primitive`.
+ */
+export function failedBuildIn(primitive, { PrimitiveState }) {
+  let part = primitive;
+  for (let depth = 0; part && depth < 3; depth += 1) {
+    if (part._state === PrimitiveState.FAILED && part._error !== undefined)
+      return part;
+    part = part._primitive;
+  }
+  return null;
+}
+
+/**
+ * Stop a Primitive whose build failed from throwing its error, and return
+ * the error. Without `_error`, `Primitive.update` returns early for a FAILED
+ * Primitive and draws nothing. Its batch table was made in the update that
+ * started the build, so its instance attributes still read once it is ready.
+ * @param {object} primitive A Cesium `Primitive` (`failedBuildIn`).
+ * @returns {unknown}
+ */
+export function dropFailedBuildError(primitive) {
+  const error = primitive._error;
+  primitive._error = undefined;
+  return error;
+}
+
+/**
+ * The collections inside an `OrderedGroundPrimitiveCollection`, one for each
+ * z-index, where entities keep their ground shapes; empty for anything else.
+ * @param {object} collection
+ * @returns {object[]}
+ */
+export function orderedGroundLayers(collection) {
+  const layers = collection?._collectionsArray;
+  return Array.isArray(layers) ? layers : [];
+}
+
+/**
+ * Calls `cb` each time a Cesium worker task fails, in any scene:
+ * `TaskProcessor.taskCompletedEvent` (marked private) carries the error
+ * then, and nothing on success.
+ * @param {{TaskProcessor: object}} cesium The Cesium namespace.
+ * @param {() => void} cb
+ * @returns {() => void} Removes the listener.
+ */
+export function onEngineTaskFailed({ TaskProcessor }, cb) {
+  return TaskProcessor.taskCompletedEvent.addEventListener((error) => {
+    if (error !== undefined) cb();
+  });
+}

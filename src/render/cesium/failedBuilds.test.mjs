@@ -1,0 +1,241 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
+import { guardFailedBuilds, setAsideFailedBuilds } from './failedBuilds.js';
+import { renderLoopFixture } from './renderLoopFixture.mjs';
+
+// What a frame hands `Primitive.update` up to its failure checks.
+const frameState = {
+  mode: Cesium.SceneMode.SCENE3D,
+  scene3DOnly: false,
+  passes: { render: true, pick: false },
+};
+
+function polyline() {
+  return new Cesium.Primitive({
+    geometryInstances: new Cesium.GeometryInstance({
+      geometry: new Cesium.PolylineGeometry({
+        positions: Cesium.Cartesian3.fromDegreesArray([0, 0, 1, 1]),
+      }),
+    }),
+    appearance: new Cesium.PolylineColorAppearance(),
+  });
+}
+
+// As Cesium leaves a Primitive whose geometry worker failed: FAILED, holding
+// the error the worker posted back (a failed request, copied without its
+// class).
+function failBuild(primitive) {
+  const error = structuredClone(new Cesium.RequestErrorEvent());
+  primitive._state = Cesium.PrimitiveState.FAILED;
+  primitive._error = error;
+  return error;
+}
+
+const collection = (...items) => {
+  const made = new Cesium.PrimitiveCollection({ destroyPrimitives: false });
+  for (const item of items) made.add(item);
+  return made;
+};
+
+test('a failed build throws on every frame until it is set aside', () => {
+  const shape = polyline();
+  const error = failBuild(shape);
+  const scene = { primitives: collection(shape) };
+  for (let i = 0; i < 2; i += 1)
+    assert.throws(
+      () => shape.update(frameState),
+      (thrown) => thrown === error,
+    );
+
+  assert.deepEqual(setAsideFailedBuilds(scene), [error]);
+  assert.doesNotThrow(() => shape.update(frameState));
+  assert.doesNotThrow(() => shape.update(frameState));
+  assert.deepEqual(setAsideFailedBuilds(scene), [], 'set aside once');
+});
+
+test('failed builds are found in nested, ground and entity ground collections', () => {
+  // A ground line or polygon builds in an inner primitive (a ground polygon
+  // through its classification primitive); their constructors need a
+  // browser, so stand-ins hold the inner ones here.
+  const nested = polyline();
+  const groundLine = polyline();
+  const groundPolygon = polyline();
+  const entityShape = polyline();
+  const errors = [nested, groundLine, groundPolygon, entityShape].map(
+    failBuild,
+  );
+  // Where entities keep their ground shapes, one collection per z-index.
+  const entityGround = new Cesium.OrderedGroundPrimitiveCollection();
+  entityGround.add({ _primitive: entityShape }, 2);
+  const scene = {
+    primitives: collection(polyline(), collection(nested)),
+    groundPrimitives: collection(
+      { _primitive: groundLine },
+      { _primitive: { _primitive: groundPolygon } },
+      entityGround,
+    ),
+  };
+  const dropped = setAsideFailedBuilds(scene);
+  assert.equal(dropped.length, 4);
+  for (const error of errors) assert.ok(dropped.includes(error));
+});
+
+test('a build still under way, or one that drew, is left alone', () => {
+  const building = polyline();
+  const error = failBuild(building);
+  building._state = Cesium.PrimitiveState.CREATING;
+  const scene = { primitives: collection(building, polyline()) };
+  assert.deepEqual(setAsideFailedBuilds(scene), []);
+  assert.equal(building._error, error);
+});
+
+function guarded(scene) {
+  const failed = new Cesium.Event();
+  const deferred = [];
+  const logged = [];
+  const stop = guardFailedBuilds(scene, {
+    onTaskFailed: (cb) => failed.addEventListener(cb),
+    defer: (fn) => {
+      deferred.push(fn);
+      return () => {
+        const at = deferred.indexOf(fn);
+        if (at >= 0) deferred.splice(at, 1);
+      };
+    },
+    logSetAside: (error) => logged.push(error),
+  });
+  return { failed, deferred, logged, stop };
+}
+
+test('after a worker task fails, its failed build is set aside a turn later', () => {
+  const shape = polyline();
+  const scene = {
+    primitives: collection(shape),
+    preUpdate: new Cesium.Event(),
+  };
+  const { failed, deferred, logged, stop } = guarded(scene);
+  failed.raiseEvent();
+  // The task's promise reaches the primitive after the event.
+  const error = failBuild(shape);
+  assert.equal(deferred.length, 1);
+  deferred[0]();
+  assert.deepEqual(logged, [error]);
+  assert.equal(deferred.length, 0);
+  assert.doesNotThrow(() => shape.update(frameState));
+  stop();
+});
+
+test('a frame that comes first sets it aside, and the turn is cancelled', () => {
+  const shape = polyline();
+  const scene = {
+    primitives: collection(shape),
+    preUpdate: new Cesium.Event(),
+  };
+  const { failed, deferred, logged, stop } = guarded(scene);
+  failed.raiseEvent();
+  const error = failBuild(shape);
+  scene.preUpdate.raiseEvent(scene);
+  assert.deepEqual(logged, [error]);
+  assert.equal(deferred.length, 0);
+  scene.preUpdate.raiseEvent(scene);
+  assert.equal(logged.length, 1);
+  stop();
+});
+
+test('without a failed task, no frame walks the scene', () => {
+  const shape = polyline();
+  const error = failBuild(shape);
+  const scene = {
+    primitives: collection(shape),
+    preUpdate: new Cesium.Event(),
+  };
+  const { logged, stop } = guarded(scene);
+  scene.preUpdate.raiseEvent(scene);
+  assert.deepEqual(logged, []);
+  assert.equal(shape._error, error);
+  stop();
+});
+
+test('stopping removes the listeners and a check still to come', () => {
+  const scene = { primitives: collection(), preUpdate: new Cesium.Event() };
+  const { failed, deferred, stop } = guarded(scene);
+  failed.raiseEvent();
+  stop();
+  assert.equal(deferred.length, 0);
+  assert.equal(failed.numberOfListeners, 0);
+  assert.equal(scene.preUpdate.numberOfListeners, 0);
+});
+
+// Scene.render's own order: preUpdate first, then an update error is caught
+// and raised on renderError, where the widget stops its loop.
+function primitiveScene() {
+  return {
+    renderError: new Cesium.Event(),
+    preUpdate: new Cesium.Event(),
+    preRender: new Cesium.Event(),
+    postRender: new Cesium.Event(),
+    primitives: collection(),
+    drawn: 0,
+    requestRender() {},
+    initializeFrame() {},
+    render(time) {
+      this.preUpdate.raiseEvent(this, time);
+      try {
+        for (let i = 0; i < this.primitives.length; i += 1)
+          this.primitives.get(i).update(frameState);
+      } catch (error) {
+        this.renderError.raiseEvent(this, error);
+        return;
+      }
+      this.drawn += 1;
+      this.preRender.raiseEvent(this, time);
+      this.postRender.raiseEvent(this, time);
+    },
+  };
+}
+
+test('a shape whose worker build failed does not stop the render loop', () => {
+  const scene = primitiveScene();
+  const { failed, stop } = guarded(scene);
+  const { frames, viewer, store, logged, runFrames, restore } =
+    renderLoopFixture(scene);
+  try {
+    viewer.useDefaultRenderLoop = true;
+    runFrames(2);
+    const shape = polyline();
+    scene.primitives.add(shape);
+    failed.raiseEvent();
+    failBuild(shape);
+    scene.drawn = 0;
+    runFrames(3);
+    assert.equal(scene.drawn, 3, 'the globe draws once a frame');
+    assert.equal(viewer.useDefaultRenderLoop, true);
+    assert.equal(frames.length, 1, 'one render loop');
+    assert.equal(store.renderFailure, null, 'no notice');
+    assert.deepEqual(logged, []);
+  } finally {
+    restore();
+    stop();
+  }
+});
+
+test('Retry sets aside a failed build no failed task announced', () => {
+  const scene = primitiveScene();
+  const { viewer, store, runFrames, restore } = renderLoopFixture(scene);
+  try {
+    viewer.useDefaultRenderLoop = true;
+    const shape = polyline();
+    scene.primitives.add(shape);
+    failBuild(shape);
+    runFrames(1);
+    assert.equal(store.renderFailure?.reason, 'render-error');
+    store.renderFailure.retry();
+    scene.drawn = 0;
+    runFrames(3);
+    assert.equal(scene.drawn, 3, 'the globe draws again');
+    assert.equal(store.renderFailure, null);
+  } finally {
+    restore();
+  }
+});

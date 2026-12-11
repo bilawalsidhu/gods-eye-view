@@ -1,5 +1,6 @@
 import { describeError } from '../../app/errors.js';
 import { appRootUrl } from '../../share/shareLinkPath.js';
+import { setAsideFailedBuilds } from './failedBuilds.js';
 import {
   finishEventRaise,
   markRenderLoopRunning,
@@ -40,6 +41,8 @@ export function installRenderFailureNotice(
       locationRef.reload();
       return;
     }
+    // A failed build can draw nothing again, only stop the restarted loop.
+    setAsideFailedBuilds(scene);
     viewer.useDefaultRenderLoop = true;
     scene.requestRender();
   }

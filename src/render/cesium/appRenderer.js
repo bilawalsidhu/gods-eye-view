@@ -32,6 +32,7 @@ import { installFreeLookHeightLimit } from './freeLookLimit.js';
 import { trimStaleSceneCommands } from './sceneCommandRelease.js';
 import { cesiumViewerOf, recordViewer } from './viewers.js';
 import { installRenderFailureNotice } from './renderFailure.js';
+import { guardFailedBuilds } from './failedBuilds.js';
 import { cesiumCardPreviews } from './cardPreviews.js';
 import { cesiumPhotorealOf } from './globe.js';
 
@@ -107,6 +108,7 @@ export function createCesiumRendererPlugin({
       let input;
       let capabilities;
       let releaseFreeLook = () => {};
+      let releaseFailedBuilds = () => {};
       try {
         viewer = createViewer({
           container,
@@ -116,6 +118,8 @@ export function createCesiumRendererPlugin({
           showRenderLoopErrors: false,
           msaa,
         });
+        // A shape whose worker build failed must not stop the globe.
+        releaseFailedBuilds = guardFailedBuilds(viewer.scene);
         if (Number.isFinite(time))
           viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(time));
         const now = clock ? () => clock.now() : undefined;
@@ -152,6 +156,7 @@ export function createCesiumRendererPlugin({
           );
       } catch (error) {
         releaseFreeLook();
+        releaseFailedBuilds();
         input?.dispose();
         ports?.dispose();
         if (viewer && !viewer.isDestroyed()) viewer.destroy();
@@ -184,6 +189,7 @@ export function createCesiumRendererPlugin({
         destroy() {
           try {
             releaseFreeLook();
+            releaseFailedBuilds();
             input.dispose();
             ports.dispose();
             if (!viewer.isDestroyed()) viewer.destroy();

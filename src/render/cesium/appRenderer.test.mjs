@@ -186,6 +186,22 @@ test('the plugin wraps the viewer it is given, behind the accessor only', async 
   assert.deepEqual(log, ['resize', 'destroy'], 'destroying twice is safe');
 });
 
+test('the renderer listens for failed worker tasks until it is destroyed', async (t) => {
+  withDocument(t, fakeDocument());
+  const failures = Cesium.TaskProcessor.taskCompletedEvent;
+  const before = failures.numberOfListeners;
+  const plugin = createCesiumRendererPlugin({
+    createViewer: () => fakeViewer([]),
+  });
+  const renderer = await plugin.create({
+    container: {},
+    signal: new AbortController().signal,
+  });
+  assert.equal(failures.numberOfListeners, before + 1);
+  renderer.destroy();
+  assert.equal(failures.numberOfListeners, before);
+});
+
 test('with the governor installed, the loop ticks at the user’s frame rate, unlimited being the display’s, the renderer’s own holds included', async (t) => {
   withDocument(t, fakeDocument());
   let viewer;
