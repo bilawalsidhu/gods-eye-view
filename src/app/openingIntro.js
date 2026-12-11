@@ -4,6 +4,15 @@ import { findCamera } from '../render/rendererOf.js';
 import { isEmbedded } from './embed.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
 import { cameraDriver, easeInOutCubic, globeFlight } from '../globeFlight.js';
+import { holdOpening, notifyOpeningListeners } from './openingState.js';
+
+// The opening's state lives in ./openingState.js, which renderer code can
+// import without the camera bridge this module reaches.
+export {
+  holdOpening,
+  openingPlaying,
+  subscribeOpeningState,
+} from './openingState.js';
 
 /**
  * The opening: once the world has loaded, the loading screen's logo turns
@@ -44,36 +53,6 @@ const WINDOW_COVER_MARGIN = 1.15;
 const MAX_FAR_HEIGHT_M = 4e8;
 /** The whole planet in view. */
 const PLANET_HEIGHT_M = START_VIEW.height;
-
-/** Openings in progress on this page. */
-let playing = 0;
-const openingListeners = new Set();
-
-function notifyOpeningListeners() {
-  const active = playing > 0;
-  for (const listener of [...openingListeners]) {
-    try {
-      listener(active);
-    } catch {
-      // ignore subscriber errors
-    }
-  }
-}
-
-/**
- * Whether an opening is playing: the far start shows the globe as a speck,
- * which the globe-in-view recovery would otherwise turn the camera back to.
- */
-export function openingPlaying() {
-  return playing > 0;
-}
-
-/** Subscribe to opening start/end transitions. */
-export function subscribeOpeningState(listener) {
-  if (typeof listener !== 'function') return () => {};
-  openingListeners.add(listener);
-  return () => openingListeners.delete(listener);
-}
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const easeInCubic = (x) => x ** 3;
@@ -249,8 +228,7 @@ export function playOpeningIntro({
   const shutter = eyeShutter(eye);
 
   loadingScreen.classList.add('opening');
-  playing += 1;
-  notifyOpeningListeners();
+  const release = holdOpening();
   // Cancel the logo gaze's offset (src/logoGaze.js): the pupil starts centred.
   for (const element of pupil) element.style.transform = 'none';
   // The globe takes over from the drawn planet inside the blue disc, at its size.
@@ -303,7 +281,8 @@ export function playOpeningIntro({
   function finish({ land = false } = {}) {
     if (finished) return;
     finished = true;
-    playing -= 1;
+    // Ended now; listeners hear it once the cover is hidden (below).
+    release({ notify: false });
     try {
       if (frame) win.cancelAnimationFrame(frame);
       stopCommands();

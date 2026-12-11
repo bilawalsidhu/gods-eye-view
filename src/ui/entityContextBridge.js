@@ -55,6 +55,7 @@ import { cssMetersPerPixel } from '../data/iconTrueSize.js';
 import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
 import { heightsOf } from '../queries/heights.js';
 import { t } from '../i18n/index.js';
+import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useDockedStore } from './stores/docked.js';
@@ -1489,6 +1490,11 @@ export function installEntityContext({
     };
   }
   const readView = ({ settled = !moving && quiet === null } = {}) => {
+    // The opening flies the camera in from far out. Reading the view picks the
+    // screen's centre and corners from the GPU and redraws Context, which cost
+    // its frames time for a view nobody can read yet; it is read once the
+    // opening ends (stopOpeningWatch below).
+    if (openingPlaying()) return;
     const port = camera();
     const inspect = inspectOpen();
     if (!port || (!inspect && doc?.activeElement?.id !== 'gev-omnibar-input'))
@@ -1628,6 +1634,9 @@ export function installEntityContext({
     if (event.target?.id === 'gev-omnibar-input') readView();
   };
   doc?.addEventListener('focusin', onSearchFocus);
+  const stopOpeningWatch = subscribeOpeningState((active) => {
+    if (!active) readView();
+  });
   // Returning to Inspect refreshes its footprint even if the camera is now still.
   const stopViewWatch = watch(inspectOpen, (shown) => {
     if (shown) readView();
@@ -2287,6 +2296,7 @@ export function installEntityContext({
     offFollow();
     offCardFollow();
     stopViewWatch();
+    stopOpeningWatch();
     offCardSelection();
     offRevealedFire();
     doc?.removeEventListener('focusin', onSearchFocus);

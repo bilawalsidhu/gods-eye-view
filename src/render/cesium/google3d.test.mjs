@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as RealCesium from 'cesium';
+import { holdOpening } from '../../app/openingState.js';
 import {
   browserMemoryClass,
+  collideAfterOpening,
   createGoogleDirectTileset,
   createGoogleIonTileset,
   createGoogleTokenTileset,
@@ -484,4 +486,26 @@ test('every Google 3D route enables flight preloading and foveated streaming wit
   assert.equal(Cesium.options[0].cacheBytes, PHONE.cacheBytes);
   assert.equal(Cesium.options[1].cacheBytes, PHONE.cacheBytes);
   assert.equal(Cesium.options[2].cacheBytes, DESKTOP.cacheBytes);
+});
+
+test('the tiles stop the camera except while an opening plays', async () => {
+  const { tileset } = await loadPhotorealisticTileset(fakeCesium(), {
+    googleApiKey: 'key',
+  });
+  tileset.enableCollision = true;
+  assert.equal(tileset.enableCollision, true);
+  const release = holdOpening();
+  assert.equal(tileset.enableCollision, false, 'off while the opening plays');
+  release();
+  assert.equal(tileset.enableCollision, true, 'back on when it ends');
+
+  // A value set during the opening is the one it ends with.
+  let playing = true;
+  const other = collideAfterOpening({ enableCollision: false }, () => playing);
+  other.enableCollision = true;
+  assert.equal(other.enableCollision, false);
+  playing = false;
+  assert.equal(other.enableCollision, true);
+  other.enableCollision = false;
+  assert.equal(other.enableCollision, false);
 });

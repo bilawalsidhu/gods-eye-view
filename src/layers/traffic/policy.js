@@ -91,6 +91,20 @@ export function trafficTierBudget(tier) {
   return TRAFFIC_TIER_BUDGETS[tier] || TRAFFIC_TIER_BUDGETS.ultra;
 }
 
+/**
+ * Effective dot cap combining `MAX_DOTS`, the active quality tier, and any
+ * constrained-device mobile volume cap so road admission, retention targets,
+ * and dot spawning all obey one limit.
+ */
+export function effectiveTrafficDotCap(tier, volumeCap = null) {
+  const tierCap = trafficTierBudget(tier).maxDots;
+  const volumeDotCap =
+    Number.isFinite(volumeCap?.maxDots) && volumeCap.maxDots > 0
+      ? Math.floor(volumeCap.maxDots)
+      : MAX_DOTS;
+  return Math.min(MAX_DOTS, tierCap, volumeDotCap);
+}
+
 /** Keep a dense street view while bounding both dot and surface work at city scale. */
 export function roadDotBudget(altitude, maxDots = MAX_DOTS) {
   const cap = Number.isFinite(maxDots) && maxDots > 0 ? maxDots : MAX_DOTS;
