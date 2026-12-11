@@ -5953,6 +5953,13 @@ slice at a time. A tile last reached before Cesium's frame number wrapped
 later and unchanged counts costs no pass. Cesium asks for a pruned tileset
 again if the view returns, so what is drawn does not change.
 
+The same devices (`isConstrainedMemoryClass`, `src/render/cesium/memoryClass.js`)
+build Cesium primitive geometry in at most 2 workers instead of one per core
+but one (`capGeometryWorkers` in `src/render/cesium/internals.js`, applied
+once per page by `createApplicationViewer` before its first viewer). The cap
+must come before the first geometry task: Cesium never stops a geometry worker
+it has started.
+
 ## Atlas marker presentation
 
 A host can draw CCTV, ALPR, infrastructure and installation markers in one

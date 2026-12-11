@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import {
-  geometryWorkerLimit,
+  createApplicationViewer,
   guardDegenerateRotation,
   limitZoomOut,
   resetViewportBeforeRender,
@@ -175,10 +175,41 @@ test('every frame starts with the canvas’s viewport, even after a probe in a p
   assert.equal(uniformState.viewport.width, 1, 'stopped, Cesium’s own again');
 });
 
-test('a phone, a tablet or a device of 4 GB or less builds primitive geometry in two workers; a desktop keeps Cesium’s one per core but one', () => {
-  assert.equal(geometryWorkerLimit({ touchOnly: true }), 2);
-  assert.equal(geometryWorkerLimit({ touchOnly: true, deviceMemory: 8 }), 2);
-  assert.equal(geometryWorkerLimit({ deviceMemory: 4 }), 2);
-  assert.equal(geometryWorkerLimit({ deviceMemory: 8 }), undefined);
-  assert.equal(geometryWorkerLimit(), undefined);
+test('the first viewer on a phone caps primitive geometry workers for the page; a desktop keeps Cesium’s', () => {
+  const cesiums = Cesium.TaskProcessor.prototype.scheduleTask;
+  const hadMedia = globalThis.matchMedia;
+  // Node has no DOM: the viewer fails to build, after the cap is set.
+  const build = () => {
+    try {
+      createApplicationViewer({ container: {}, creditContainer: {} });
+    } catch {
+      // Expected without a document.
+    }
+  };
+  try {
+    globalThis.matchMedia = (query) => ({
+      matches: query === '(any-pointer: fine)',
+    });
+    build();
+    assert.equal(
+      Cesium.TaskProcessor.prototype.scheduleTask,
+      cesiums,
+      'a desktop',
+    );
+    globalThis.matchMedia = (query) => ({
+      matches: query === '(pointer: coarse)',
+    });
+    build();
+    const capped = Cesium.TaskProcessor.prototype.scheduleTask;
+    assert.notEqual(capped, cesiums, 'a phone');
+    build();
+    assert.equal(
+      Cesium.TaskProcessor.prototype.scheduleTask,
+      capped,
+      'once a page',
+    );
+  } finally {
+    Cesium.TaskProcessor.prototype.scheduleTask = cesiums;
+    globalThis.matchMedia = hadMedia;
+  }
 });

@@ -97,24 +97,13 @@ export function resetViewportBeforeRender(scene) {
   };
 }
 
-/**
- * How many workers Cesium may build primitive geometry in (draped lines and
- * outlines, mostly), or `undefined` for Cesium's own count: one per core
- * but one. A device short of memory (`isConstrainedMemoryClass`) gets 2.
- * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
- * @returns {number|undefined}
- */
-export function geometryWorkerLimit(device) {
-  return isConstrainedMemoryClass(device) ? 2 : undefined;
-}
-
 // The limit is the page's, not a viewer's: Cesium shares its workers.
 let geometryWorkersCapped = false;
 function capGeometryWorkersOnce() {
-  const limit = geometryWorkerLimit(browserMemoryClass());
-  if (!limit || geometryWorkersCapped) return;
+  if (geometryWorkersCapped || !isConstrainedMemoryClass(browserMemoryClass()))
+    return;
   geometryWorkersCapped = true;
-  capGeometryWorkers(Cesium, limit);
+  capGeometryWorkers(Cesium, 2);
 }
 
 // Dev convenience: expose the app's Cesium instance for console/preview probing
@@ -176,7 +165,8 @@ export function createApplicationViewer({
 }) {
   if (!container || !creditContainer)
     throw new TypeError('Viewer and credit containers are required');
-  // Before any primitive builds its geometry.
+  // Before the first primitive: Cesium never stops a geometry worker it
+  // has started.
   capGeometryWorkersOnce();
   const viewer = new Cesium.Viewer(
     container,

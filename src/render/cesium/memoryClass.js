@@ -10,10 +10,7 @@
  * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
  * @returns {boolean}
  */
-export function isConstrainedMemoryClass({
-  touchOnly = false,
-  deviceMemory,
-} = {}) {
+export function isConstrainedMemoryClass({ touchOnly, deviceMemory } = {}) {
   return (
     Boolean(touchOnly) || (Number.isFinite(deviceMemory) && deviceMemory <= 4)
   );

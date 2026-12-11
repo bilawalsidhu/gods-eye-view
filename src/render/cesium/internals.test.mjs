@@ -113,15 +113,15 @@ test('every private field the app reaches is still declared by the installed Ces
     /\nTaskProcessor\.taskCompletedEvent = /,
   );
   // What `capGeometryWorkers` relies on: a processor starts its worker in
-  // `scheduleTask`, and a primitive's geometry is built by `createGeometry`
-  // processors, one per core but one.
+  // `scheduleTask`, and `Primitive.js` makes its `createGeometry` processors
+  // with no task limit.
   assert.match(
     read('Core/TaskProcessor.js'),
     /TaskProcessor\.prototype\.scheduleTask = function \([^)]*\) \{\s*if \(!defined\(this\._worker\)\) \{\s*this\._worker = createWorker\(this\._workerPath\);/,
   );
   assert.match(
     read('Scene/Primitive.js'),
-    /const numberOfCreationWorkers = Math\.max\(\s*FeatureDetection\.hardwareConcurrency - 1,\s*1,\s*\);[\s\S]{0,2500}?createGeometryTaskProcessors\[i\] = new TaskProcessor\("createGeometry"\);/,
+    /new TaskProcessor\("createGeometry"\)/,
   );
   assert.match(read('Scene/FrameState.js'), /this\.afterRender = \[\]/);
   assert.match(
@@ -257,13 +257,12 @@ test('capGeometryWorkers keeps primitive geometry to the first processors that t
     }
     return { ranIn: this, parameters, transferables };
   };
-  const cesiums = TaskProcessor.prototype.scheduleTask;
   const geometry = Array.from(
     { length: 5 },
     () => new TaskProcessor('createGeometry'),
   );
   const combine = new TaskProcessor('combineGeometry');
-  const restore = capGeometryWorkers({ TaskProcessor }, 2);
+  capGeometryWorkers({ TaskProcessor }, 2);
 
   const buffers = [new ArrayBuffer(8)];
   const runs = geometry.map((processor, i) =>
@@ -284,10 +283,6 @@ test('capGeometryWorkers keeps primitive geometry to the first processors that t
   // Any other work keeps its own worker.
   assert.equal(combine.scheduleTask({}).ranIn, combine);
   assert.deepEqual(started, [geometry[0], geometry[1], combine]);
-
-  restore();
-  assert.equal(TaskProcessor.prototype.scheduleTask, cesiums);
-  assert.equal(geometry[4].scheduleTask({}).ranIn, geometry[4]);
 });
 
 test('private Cesium fields are reached only through internals.js', () => {

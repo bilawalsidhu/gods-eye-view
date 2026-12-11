@@ -114,16 +114,13 @@ export function onEngineWorkCompleted({ RequestScheduler, TaskProcessor }, cb) {
 }
 
 /**
- * Keeps the building of primitive geometry to `limit` workers. Cesium makes
- * one `createGeometry` processor per core but one (`Primitive.js`). Each
- * starts a worker with its first task and keeps it for the page's life, and
- * a primitive of many instances gives every processor a task. After this,
- * only the first `limit` of them to take a task start a worker; any other
- * hands its tasks to those, in turn. A processor of any other work keeps its
- * own worker. `_workerPath` is the worker a processor was made for.
+ * Caps primitive geometry at `limit` workers. Cesium makes one `createGeometry`
+ * processor per core but one (`Primitive.js`); each starts its worker on its
+ * first task and keeps it for the page's life. Apply before the first geometry
+ * task: a worker started earlier is never stopped. `_workerPath` names a
+ * processor's worker script.
  * @param {{TaskProcessor: Function}} cesium The Cesium namespace.
  * @param {number} limit Workers to build geometry in, 1 or more.
- * @returns {() => void} Puts Cesium's own scheduling back.
  */
 export function capGeometryWorkers({ TaskProcessor }, limit) {
   const schedule = TaskProcessor.prototype.scheduleTask;
@@ -138,10 +135,6 @@ export function capGeometryWorkers({ TaskProcessor }, limit) {
     return schedule.call(processor, parameters, transferableObjects);
   }
   TaskProcessor.prototype.scheduleTask = scheduleWithinLimit;
-  return () => {
-    if (TaskProcessor.prototype.scheduleTask === scheduleWithinLimit)
-      TaskProcessor.prototype.scheduleTask = schedule;
-  };
 }
 
 /**
