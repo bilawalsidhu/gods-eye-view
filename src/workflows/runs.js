@@ -20,6 +20,8 @@ import { TOOL_ERROR_CODES } from '../tools/catalog.js';
 import { WORKFLOW_GEOMETRY } from './registry.js';
 import { frozenCopy } from './frozenCopy.js';
 import { placeOf } from './place.js';
+import { msg } from '../i18n/marker.js';
+import { bufferable, bufferProblem } from './bufferRules.js';
 
 /** Where a run was started from. */
 export const RUN_ORIGINS = Object.freeze([
@@ -269,6 +271,22 @@ export function createRuns({
     return true;
   };
 
+  /**
+   * The scope a run works on: its area grown by its buffer, or as given.
+   * Null when the buffer leaves nothing; the record keeps the original.
+   */
+  async function runScope(def, params, scope) {
+    const km = params?.buffer_km;
+    if (!km || !bufferable(def, scope)) return scope;
+    const { bufferedScope } = await import('./buffer.js');
+    return bufferedScope(scope, km);
+  }
+
+  const NOTHING_LEFT = Object.freeze({
+    code: 'refused',
+    message: msg('This buffer leaves nothing of the area'),
+  });
+
   /** A live run's start: no tool, the workflow's own `start` over its place. */
   async function executeLive(runId, def, controller) {
     // Settle after the caller has its queued record, as a tool run does.
@@ -281,8 +299,18 @@ export function createRuns({
       if (holders.get(def.workflowId) === runId) holders.delete(def.workflowId);
     };
     try {
+      const area = await runScope(def, params, scope);
+      if (controller.signal.aborted) return;
+      if (!area) {
+        lose();
+        return finish(runId, {
+          status: 'failed',
+          liveOn: false,
+          error: NOTHING_LEFT,
+        });
+      }
       const result = await def.live.start({
-        place: placeOf(scope),
+        place: placeOf(area),
         params,
         run: record,
         signal: controller.signal,
@@ -353,13 +381,17 @@ export function createRuns({
         },
       });
     update(runId, { status: 'running', startedAt: now() });
-    const { params, scope } = records.get(runId).resolvedInput;
+    const { params, scope: given } = records.get(runId).resolvedInput;
     const callStep = (status) => ({
       label: { text: def.title },
       status,
       ms: now() - started,
     });
     try {
+      const scope = await runScope(def, params, given);
+      if (controller.signal.aborted) return;
+      if (!scope)
+        return finish(runId, { status: 'failed', error: NOTHING_LEFT });
       const args = def.toArgs ? def.toArgs(params, scope) : { ...params };
       const result = await client.call(def.tool, args, {
         signal: controller.signal,
@@ -429,9 +461,21 @@ export function createRuns({
         throw new RunError('invalid_request', 'requestId must be text');
       const problem = scopeProblem(def, scope);
       if (problem) throw new RunError('invalid_scope', problem);
+      // A buffer only where it grows an area; elsewhere it is no setting.
+      let runParams = params;
+      if (params && Object.hasOwn(params, 'buffer_km')) {
+        const shape = bufferable(def, scope);
+        if (shape) {
+          const wrong = bufferProblem(params.buffer_km, shape);
+          if (wrong) throw new RunError('invalid_request', wrong);
+        } else {
+          const { buffer_km: _dropped, ...rest } = params;
+          runParams = rest;
+        }
+      }
       let resolvedInput;
       try {
-        resolvedInput = frozenCopy({ params, scope, at: now() });
+        resolvedInput = frozenCopy({ params: runParams, scope, at: now() });
       } catch {
         throw new RunError(
           'invalid_request',

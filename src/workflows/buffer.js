@@ -9,12 +9,9 @@
  * when a buffer is asked for.
  */
 
-/** Kilometres a buffer may take, by the shape it grows: a line only grows. */
-export const BUFFER_LIMITS = Object.freeze({
-  polygon: Object.freeze([-5, 50]),
-  line: Object.freeze([0, 50]),
-  step: 0.5,
-});
+import { BUFFER_LIMITS } from './bufferRules.js';
+
+export { BUFFER_LIMITS };
 
 const EARTH_RADIUS_M = 6371008.8;
 const RAD = Math.PI / 180;
@@ -215,4 +212,42 @@ export async function bufferOutline(outline, km) {
   return polygons.length === 1
     ? { type: 'Polygon', coordinates: polygons[0] }
     : { type: 'MultiPolygon', coordinates: polygons };
+}
+
+/** A run scope's outline: its own, or one drawn through its positions. */
+function scopeOutline(scope) {
+  if (scope.outline?.type && scope.outline.type !== 'Point')
+    return scope.outline;
+  const ring = scope.positions.map(({ lat, lon }) => [lon, lat]);
+  return scope.geometry === 'line'
+    ? { type: 'LineString', coordinates: ring }
+    : { type: 'Polygon', coordinates: [[...ring, ring[0]]] };
+}
+
+/**
+ * A run's area grown (or shrunk) by `km`: a copy of `scope` whose `outline`
+ * is the buffered shape and whose `positions` run round its outer rings, as
+ * a drawn area's do (src/app/workflows.js drawnScopeOf). `buffer` keeps the
+ * distance and the outline it grew from.
+ * @param {{kind: 'aoi', geometry: string, positions: Array<{lat: number, lon: number}>, outline?: object}} scope
+ * @param {number} km
+ * @returns {Promise<object | null>} Null when the shrink leaves nothing.
+ */
+export async function bufferedScope(scope, km) {
+  const original = scopeOutline(scope);
+  const outline = await bufferOutline(original, km);
+  if (!outline) return null;
+  const outers =
+    outline.type === 'Polygon'
+      ? [outline.coordinates[0]]
+      : outline.coordinates.map((polygon) => polygon[0]);
+  return {
+    ...scope,
+    geometry: 'polygon',
+    outline,
+    positions: outers.flatMap((ring) =>
+      ring.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+    ),
+    buffer: { km, original },
+  };
 }

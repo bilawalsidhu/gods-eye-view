@@ -211,6 +211,8 @@ const SATELLITE_CATEGORIES = [
 export const satellitePassWorkflow = defineWorkflow({
   workflowId: 'satellite_pass',
   frame: 'orbit',
+  // Only the place's centre counts, so a buffer would change nothing.
+  buffer: false,
   tool: 'next_satellite_pass',
   title: msg('Next pass of a satellite'),
   summary: msg(

@@ -805,3 +805,177 @@ test('a run keeps the layout its workflow gives, null otherwise', async () => {
   assert.equal((await h.runs.done(listed.runId)).layout, 'passList');
   assert.equal((await h.runs.done(plain.runId)).layout, null);
 });
+
+const KM_PER_DEG = 111.32;
+/** A drawn square `side` km wide at (lat, lon), as `drawnScopeOf` gives it. */
+function squareArea(lat, lon, side, name = 'Lake') {
+  const dLat = side / 2 / KM_PER_DEG;
+  const dLon = side / 2 / (KM_PER_DEG * Math.cos((lat * Math.PI) / 180));
+  const ring = [
+    [lon - dLon, lat - dLat],
+    [lon + dLon, lat - dLat],
+    [lon + dLon, lat + dLat],
+    [lon - dLon, lat + dLat],
+    [lon - dLon, lat - dLat],
+  ];
+  return {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: ring.slice(0, -1).map(([x, y]) => ({ lat: y, lon: x })),
+    outline: { type: 'Polygon', coordinates: [ring] },
+    name,
+  };
+}
+const LINE = {
+  kind: 'aoi',
+  geometry: 'line',
+  positions: [
+    { lat: 39, lon: -120 },
+    { lat: 39, lon: -119.9 },
+  ],
+  name: 'Road',
+};
+
+/** An area workflow whose tool answers at once, keeping the scopes it got. */
+function areaSetup() {
+  const seen = [];
+  const tool = defineTool({
+    name: 'count_area',
+    title: 'Count',
+    description: 'Counts in an area.',
+    inputSchema: {
+      type: 'object',
+      properties: { n: { type: 'number' } },
+      additionalProperties: false,
+    },
+    run: () => ({ summary: 'counted', data: {} }),
+  });
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'count_area',
+    tool: 'count_area',
+    title: 'Count',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'] },
+    toArgs: (params, scope) => {
+      seen.push(scope);
+      return { n: 1 };
+    },
+  });
+  const drawn = [];
+  const artifacts = createRunArtifacts({
+    apply: (artifact) => {
+      drawn.push(artifact);
+      return () => drawn.splice(drawn.indexOf(artifact), 1);
+    },
+  });
+  let id = 0;
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [tool] }),
+    artifacts,
+    newId: () => `run-${(id += 1)}`,
+  });
+  const begin = (scope, params = {}) =>
+    runs.start({ workflowId: 'count_area', params, scope });
+  return { runs, seen, drawn, begin };
+}
+
+test('a tool run gets the buffered scope and keeps the original', async () => {
+  const h = areaSetup();
+  const lake = squareArea(39, -120, 10);
+  const run = h.begin(lake, { buffer_km: 2 });
+  const done = await h.runs.done(run.runId);
+  assert.equal(done.status, 'succeeded');
+  const got = h.seen[0];
+  assert.equal(got.buffer.km, 2);
+  assert.deepEqual(got.buffer.original, lake.outline);
+  assert.ok(got.positions.length > 4, 'the rounded corners have points');
+  const ring = got.outline.coordinates[0];
+  assert.deepEqual(
+    got.positions,
+    ring.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+  );
+  assert.deepEqual(
+    done.resolvedInput.scope,
+    lake,
+    'the run keeps the original',
+  );
+  assert.equal(done.resolvedInput.params.buffer_km, 2);
+});
+
+test("a live run's place is the buffered shape", async () => {
+  const { starts, begin } = liveSetup();
+  const lake = squareArea(39, -120, 10);
+  begin(lake, { params: { buffer_km: 3 } });
+  await tick();
+  await tick();
+  assert.equal(starts.length, 1);
+  const { place } = starts[0];
+  assert.equal(place.kind, 'shape');
+  const dLat = (5 + 3) / KM_PER_DEG;
+  assert.ok(Math.abs(place.bbox.north - (39 + dLat)) < 0.01, 'grown north');
+  assert.ok(Math.abs(place.bbox.south - (39 - dLat)) < 0.01, 'grown south');
+});
+
+test('a buffer that leaves nothing fails the run', async () => {
+  const h = areaSetup();
+  const run = h.begin(squareArea(39, -120, 6), { buffer_km: -5 });
+  const done = await h.runs.done(run.runId);
+  assert.equal(done.status, 'failed');
+  assert.deepEqual(done.error, {
+    code: 'refused',
+    message: 'This buffer leaves nothing of the area',
+  });
+  assert.equal(h.seen.length, 0);
+});
+
+test('running again with the same buffer replaces the first run', async () => {
+  const h = areaSetup();
+  const lake = squareArea(39, -120, 10);
+  const first = h.begin(lake, { buffer_km: 2 });
+  await h.runs.done(first.runId);
+  const again = h.begin(lake, { buffer_km: 2 });
+  await h.runs.done(again.runId);
+  assert.deepEqual(
+    h.runs.list().map((r) => r.runId),
+    [again.runId],
+  );
+  const wider = h.begin(lake, { buffer_km: 4 });
+  await h.runs.done(wider.runId);
+  assert.equal(h.runs.list().length, 2, 'another buffer is another run');
+});
+
+test('a buffer out of range, off the half-kilometre step or shrinking a line is refused', () => {
+  const h = areaSetup();
+  const lake = squareArea(39, -120, 10);
+  for (const km of [60, -6, 0.3, Number.NaN, '2'])
+    assert.throws(
+      () => h.begin(lake, { buffer_km: km }),
+      (error) => error instanceof RunError && error.code === 'invalid_request',
+      String(km),
+    );
+  assert.throws(
+    () => h.begin(LINE, { buffer_km: -1 }),
+    (error) => error instanceof RunError && error.code === 'invalid_request',
+  );
+});
+
+test('a buffer on the view or a point is dropped, and 0 changes nothing', async () => {
+  const h = areaSetup();
+  const view = {
+    kind: 'scene',
+    bounds: { west: 4, south: 51, east: 5, north: 52 },
+    name: 'This view',
+  };
+  const onView = h.begin(view, { buffer_km: 2 });
+  const doneView = await h.runs.done(onView.runId);
+  assert.equal(doneView.status, 'succeeded');
+  assert.equal('buffer_km' in doneView.resolvedInput.params, false);
+  assert.deepEqual(h.seen[0], view);
+  const lake = squareArea(39, -120, 10);
+  const zero = h.begin(lake, { buffer_km: 0 });
+  await h.runs.done(zero.runId);
+  assert.deepEqual(h.seen[1], lake);
+  assert.equal(h.seen[1].buffer, undefined);
+});

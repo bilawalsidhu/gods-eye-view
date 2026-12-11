@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { multiPolygonAreaKm2 } from '../data/areaGeometry.js';
-import { bufferOutline } from './buffer.js';
+import { bufferOutline, bufferedScope } from './buffer.js';
 
 const KM_PER_DEG = 111.32;
 
@@ -140,4 +140,43 @@ test('a negative buffer on a line throws', async () => {
     ),
     TypeError,
   );
+});
+
+test('bufferedScope rebuilds the area and keeps the original', async () => {
+  const outline = polygon(squareRing(39, -120, 10));
+  const scope = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: outline.coordinates[0].slice(0, -1).map(([lon, lat]) => ({
+      lat,
+      lon,
+    })),
+    outline,
+    name: 'Lake',
+  };
+  const grown = await bufferedScope(scope, 2);
+  assert.equal(grown.kind, 'aoi');
+  assert.equal(grown.geometry, 'polygon');
+  assert.equal(grown.name, 'Lake');
+  near(areaOf(grown.outline), areaOf(outline) + 80 + Math.PI * 4, 0.01, 'area');
+  const ring = grown.outline.coordinates[0];
+  assert.deepEqual(
+    grown.positions,
+    ring.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+  );
+  assert.deepEqual(grown.buffer, { km: 2, original: outline });
+  assert.equal(await bufferedScope(scope, -5.5), null);
+});
+
+test('bufferedScope builds an outline from positions when the scope has none', async () => {
+  const ring = squareRing(39, -120, 10).slice(0, -1);
+  const grown = await bufferedScope(
+    {
+      kind: 'aoi',
+      geometry: 'polygon',
+      positions: ring.map(([lon, lat]) => ({ lat, lon })),
+    },
+    1,
+  );
+  near(areaOf(grown.outline), 100 + 40 + Math.PI, 0.02, 'area');
 });
