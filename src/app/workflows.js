@@ -118,7 +118,10 @@ export function drawnScopeOf(mark) {
     ...scope,
     name,
     drawn: true,
-    ...(typeof mark.id === 'string' ? { markId: mark.id } : {}),
+    // The Areas tab finds a run's area by this (areaList.js).
+    ...(typeof mark.id === 'string'
+      ? { markId: mark.id, areaId: `drawn:${mark.id}` }
+      : {}),
   });
   if (mark.type === 'pin') {
     const { lat, lon } = mark.anchor ?? {};
@@ -265,19 +268,85 @@ export function viewOf(bounds) {
     : null;
 }
 
+const KM_PER_DEG = 111.32;
+/** How far the camera stands from a place for each kind of framing. */
+const ORBIT_RANGE_M = 3_500_000;
+const PLACE_MIN_RANGE_M = 2_000;
+const RANGE_CEILING_M = 20_000_000;
+
 /**
- * Where Recent Imagery looks for a run's place: a drawn line or shape's box
- * or the view's (`bounds`), or the point it runs on (`lat`, `lon`).
+ * Where the camera looks when a run opens from the list, by its workflow's
+ * `frame`: `place` fits the run's box (or stands over its point),
+ * `district` frames the point at the run's own radius (`radiusKm`),
+ * `orbit` looks from high above, as a pass's track needs. `{lat, lon,
+ * rangeM}`, or null for `item`, `none`, no frame or no place.
+ * @param {?string} frame
+ * @param {{resolvedInput: {scope: object, params?: object}}} record
+ */
+export function runFrame(frame, record) {
+  if (frame !== 'place' && frame !== 'district' && frame !== 'orbit')
+    return null;
+  const scope = record?.resolvedInput?.scope;
+  if (!scope) return null;
+  const box =
+    scopeBox(scope) ??
+    (scope.kind === 'entity' ? (scope.bounds ?? null) : null);
+  let lat;
+  let lon;
+  let spanKm = 0;
+  if (
+    box &&
+    [box.west, box.south, box.east, box.north].every(Number.isFinite)
+  ) {
+    const width =
+      box.west > box.east ? box.east + 360 - box.west : box.east - box.west;
+    lat = (box.south + box.north) / 2;
+    lon = wrapLon(box.west + width / 2);
+    const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
+    spanKm = Math.max(
+      (box.north - box.south) * KM_PER_DEG,
+      width * KM_PER_DEG * cos,
+    );
+  } else {
+    const at = scopePoint(scope);
+    if (!at || !Number.isFinite(at.lat) || !Number.isFinite(at.lon))
+      return null;
+    ({ lat, lon } = at);
+  }
+  let rangeM;
+  if (frame === 'orbit') rangeM = Math.max(ORBIT_RANGE_M, spanKm * 2_000);
+  else if (frame === 'district') {
+    const radiusKm = Number(record.resolvedInput.params?.radiusKm);
+    rangeM = spanKm
+      ? spanKm * 1_600
+      : (Number.isFinite(radiusKm) && radiusKm > 0 ? radiusKm : 2) * 3_000;
+  } else rangeM = Math.max(PLACE_MIN_RANGE_M, spanKm * 1_600);
+  return { lat, lon, rangeM: Math.min(RANGE_CEILING_M, Math.round(rangeM)) };
+}
+
+/**
+ * Where Recent Imagery looks for a run's place: a drawn line or shape's box,
+ * the view's, or a selected site's outline (`bounds`), or the point it runs
+ * on (`lat`, `lon`).
  * @param {?object} scope
  * @returns {?({bounds: object} | {lat: number, lon: number})}
  */
 export function imageryPlace(scope) {
   if (!scope) return null;
-  const bounds = scopeBox(scope);
+  const bounds = scopeBox(scope) ?? outlineOf(scope);
   if (bounds) return { bounds };
   const at = scopePoint(scope);
   return at && Number.isFinite(at.lat) && Number.isFinite(at.lon)
     ? { lat: at.lat, lon: at.lon }
+    : null;
+}
+
+/** A selected site's outline box (runScopes' `bounds`), or null. */
+function outlineOf(scope) {
+  const box = scope.kind === 'entity' ? scope.bounds : null;
+  return box &&
+    [box.west, box.south, box.east, box.north].every(Number.isFinite)
+    ? { west: box.west, south: box.south, east: box.east, north: box.north }
     : null;
 }
 
@@ -292,9 +361,11 @@ export function imageryPlace(scope) {
  * @param {?() => ?object} [options.currentView] The camera's view as
  *   runScopes reads it, at the moment of asking (see viewOf); without it,
  *   Context's last view.
- * @param {?(place: object, pick: {satellite: string, day: string}) =>
- *   Promise<boolean>} [options.showImagery] Shows a pass's picture in
- *   Recent Imagery (see showPassImagery); without it, Image does nothing.
+ * @param {?(place: object, pick: {satellite: string, day: string},
+ *   scope: object) => Promise<boolean | {run: object}>} [options.showImagery]
+ *   Shows a pass's picture in Recent Imagery over the run's place
+ *   (`imageryPlace`) or its scope, `{run}` when a Recent Imagery run shows
+ *   it; without it, Image does nothing.
  * @returns {{registry: object, runs: object, scopes: () => object[],
  *   start: (request: object) => {run?: object, error?: Error},
  *   destroy: () => void}} `scopes` and `start` as TOOLS ▸ Workflows uses
@@ -350,7 +421,9 @@ export function installWorkflows({
       const record = runs.get(runId);
       const pick = record?.evidence[index]?.imagery;
       const place = pick ? imageryPlace(record.resolvedInput.scope) : null;
-      return place && showImagery ? showImagery(place, pick) : false;
+      return place && showImagery
+        ? showImagery(place, pick, record.resolvedInput.scope)
+        : false;
     },
     open: ({ layerId, id }) => {
       if (layerId === 'cctv')
@@ -361,10 +434,32 @@ export function installWorkflows({
       return run('track_entity', { query: String(id), layerId });
     },
     scopes,
+    // A run opened from the list: the camera frames it as its workflow says.
+    frameRun: (runId) => {
+      const record = runs.get(runId);
+      const frame = record
+        ? runFrame(registry.get(record.workflowId)?.frame, record)
+        : null;
+      if (!frame) return false;
+      void run('fly_to_location', {
+        latitude: frame.lat,
+        longitude: frame.lon,
+        viewMode: 'overview',
+        rangeM: frame.rangeM,
+      });
+      return true;
+    },
   });
   // TOOLS ▸ Workflows lists the places as the selection and the drawn
-  // shapes change.
-  const publish = () => store.publishScopes(scopes());
+  // shapes change; a drawn shape renamed renames its runs' place.
+  const renamePlaces = () => {
+    for (const { mark, scope } of drawnScopes(annotations?.list?.() ?? []))
+      if (typeof mark.id === 'string') runs.renamePlace(mark.id, scope.name);
+  };
+  const publish = () => {
+    renamePlaces();
+    store.publishScopes(scopes());
+  };
   const stopCard = watch(() => [cards.card, cards.locationWithheld], publish);
   const offBoard = annotations?.onChange?.(publish);
   return {

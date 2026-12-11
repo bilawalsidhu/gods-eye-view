@@ -46,8 +46,8 @@ export function listForLayer(layerId) {
 export const contextListPresence = reactive({});
 
 /**
- * Recent Imagery has no tab: its readout shows in Inspect while the layer is
- * on. True while it is.
+ * Recent Imagery has no tab: True while its readout is up, in its live run's
+ * panel where the app has workflows, else in Inspect.
  */
 export const imageryInInspect = ref(false);
 

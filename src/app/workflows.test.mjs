@@ -10,6 +10,7 @@ import {
   drawnScope,
   imageryPlace,
   installWorkflows,
+  runFrame,
   runScopes,
   viewOf,
 } from './workflows.js';
@@ -209,6 +210,7 @@ test('the newest shown hand-drawn shape is the drawn scope, by its name or its k
     name: 'Fence',
     drawn: true,
     markId: 'l1',
+    areaId: 'drawn:l1',
   });
   const scope = drawnScope([
     area({ name: 'Depot' }),
@@ -343,6 +345,7 @@ test('a dropped pin is the drawn place, as a point, and the newest drawing wins'
       name: 'Spot',
       drawn: true,
       markId: 'p',
+      areaId: 'drawn:p',
     },
   });
   assert.equal(drawnScope([area(), pin]).geometry, 'point');
@@ -508,12 +511,35 @@ test('Recent Imagery looks at a drawn shape’s box, the view, or the point a ru
   assert.equal(imageryPlace(null), null);
 });
 
+test('Recent Imagery looks at a selected site’s whole outline, not a box at its centre', () => {
+  const bounds = { west: -120.6, south: 39.7, east: -120.1, north: 40.1 };
+  assert.deepEqual(
+    imageryPlace({
+      kind: 'entity',
+      layer: 'wildfires',
+      id: 'park',
+      position: { lat: 39.9, lon: -120.35 },
+      bounds,
+    }),
+    { bounds },
+  );
+  // An outline with a missing edge is no box: the point stays.
+  assert.deepEqual(
+    imageryPlace({
+      kind: 'entity',
+      position: { lat: 3, lon: 4 },
+      bounds: { west: 1, south: 2, east: 5 },
+    }),
+    { lat: 3, lon: 4 },
+  );
+});
+
 test('Image on a past pass shows that satellite’s day over the run’s own place', async (t) => {
   const pinia = createPinia();
   const shown = [];
   const passes = defineTool({
     name: 'satellite_passes',
-    title: 'Satellite passes',
+    title: 'Imaging passes',
     description: 'Passes.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: true },
     run: async () => ({
@@ -583,4 +609,67 @@ test('Image on a past pass shows that satellite’s day over the run’s own pla
     'an item without a picture asks nothing',
   );
   assert.equal(shown.length, 1);
+});
+
+test('a run opened from the list frames its place by its workflow: the area, the district, the orbit', () => {
+  const box = {
+    kind: 'scene',
+    bounds: { west: 4, south: 51, east: 5, north: 52 },
+  };
+  const record = (scope, params = {}) => ({ resolvedInput: { scope, params } });
+  const place = runFrame('place', record(box));
+  assert.equal(place.lat, 51.5);
+  assert.equal(place.lon, 4.5);
+  // About 111 km tall: the camera stands back enough to see all of it.
+  assert.ok(
+    place.rangeM > 150_000 && place.rangeM < 400_000,
+    String(place.rangeM),
+  );
+  const point = {
+    kind: 'entity',
+    layer: 'cctv',
+    id: 'c1',
+    position: { lat: 30.27, lon: -97.74 },
+  };
+  const district = runFrame('district', record(point, { radiusKm: 2 }));
+  assert.deepEqual([district.lat, district.lon], [30.27, -97.74]);
+  assert.equal(district.rangeM, 6000);
+  const orbit = runFrame('orbit', record(box));
+  assert.ok(orbit.rangeM >= 3_000_000, String(orbit.rangeM));
+  assert.equal(runFrame('none', record(box)), null);
+  assert.equal(runFrame(undefined, record(box)), null);
+  // Over ±180°: the centre is in the middle of the narrow box.
+  const across = runFrame(
+    'place',
+    record({
+      kind: 'scene',
+      bounds: { west: 179, south: 0, east: -179, north: 1 },
+    }),
+  );
+  assert.equal(Math.abs(across.lon), 180);
+});
+
+test('a drawn shape renamed on the board renames its runs’ place', async (t) => {
+  const listeners = new Set();
+  let marks = [area({ name: 'Depot' })];
+  const annotations = {
+    list: () => marks,
+    onChange: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+  const { workflows } = installed(t, { annotations });
+  const scope = workflows
+    .scopes()
+    .find((option) => option.key === 'drawn').scope;
+  const run = workflows.runs.start({
+    workflowId: 'live_cameras',
+    params: {},
+    scope,
+  });
+  assert.equal(workflows.runs.get(run.runId).placeName, 'Depot');
+  marks = [area({ name: 'Harbour' })];
+  for (const fn of listeners) fn();
+  assert.equal(workflows.runs.get(run.runId).placeName, 'Harbour');
 });

@@ -1,6 +1,7 @@
 import { createReferentRegistry } from './referents.js';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 import { test } from 'node:test';
+import { useRunsStore } from '../ui/stores/runs.js';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { fromDegrees } from '../geo/index.js';
@@ -8946,6 +8947,51 @@ test('set_panel_open for the Weather and Recent Imagery panels shows Inspect whi
     }
   }
   resetContextLists();
+});
+
+test('set_panel_open for Recent Imagery shows its live run in Runs', async (t) => {
+  const store = useRunsStore(applicationPinia());
+  const live = {
+    runId: 'run-ri',
+    workflowId: 'recent_imagery',
+    live: true,
+    liveOn: true,
+    status: 'succeeded',
+  };
+  store.connect({
+    runs: { list: () => [live], subscribe: () => () => {}, get: () => live },
+    registry: { list: () => [], subscribe: () => () => {} },
+  });
+  const { calls, runner } = listPanelRig();
+  imageryInInspect.value = true;
+  t.after(() => {
+    store.connect(null);
+    store.leave();
+    imageryInInspect.value = false;
+    runner.dispose();
+    resetContextLists();
+  });
+  store.leave();
+  const views = [];
+  const dispatch = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (event) => views.push(event.type);
+  try {
+    const opened = await runner('set_panel_open', {
+      panelId: 'recent-imagery-panel',
+      open: true,
+    });
+    assert.equal(opened.ok, true);
+    assert.match(opened.say, /in Runs/);
+    assert.equal(store.shown, true);
+    assert.equal(store.selectedRunId, 'run-ri');
+    assert.deepEqual(views, [], 'Inspect is not asked for');
+    assert.deepEqual(calls, [
+      ['global-context-panel', false, { explicit: true }],
+      ['reveal', 'global-context-panel'],
+    ]);
+  } finally {
+    globalThis.dispatchEvent = dispatch;
+  }
 });
 
 test('at globe view Cyclone advisories alone open no Weather and the reply says to zoom in', async (t) => {

@@ -506,3 +506,302 @@ test('Path draws the row’s path again after the run was hidden from the map', 
   assert.equal(h.runs.showPath(run.runId, 0), false, 'and then hides it');
   assert.deepEqual(kinds(), ['marker']);
 });
+
+// ---- live workflows ------------------------------------------------------
+
+const AREA = {
+  kind: 'aoi',
+  geometry: 'polygon',
+  positions: [
+    { lat: 51.9, lon: 4.0 },
+    { lat: 51.9, lon: 4.3 },
+    { lat: 52.0, lon: 4.3 },
+  ],
+  name: 'Area 3',
+};
+const VIEW = {
+  kind: 'scene',
+  bounds: { west: 4, south: 51, east: 5, north: 52 },
+  name: 'This view',
+};
+
+/** A live workflow whose starts the test settles by hand. */
+function liveSetup() {
+  const starts = [];
+  const stops = [];
+  let catalogLoads = 0;
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'recent_imagery',
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi', 'scene', 'entity'] },
+    live: {
+      start: (input) =>
+        new Promise((resolve, reject) => {
+          starts.push({ ...input, resolve, reject });
+        }),
+      stop: (run) => {
+        stops.push(run);
+      },
+      panel: { name: 'ImageryPanel' },
+    },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: () => {
+      catalogLoads += 1;
+      return composeCatalog({ tools: [] });
+    },
+  });
+  const begin = (scope = AREA, extra = {}) =>
+    runs.start({
+      workflowId: 'recent_imagery',
+      params: { detail: 'auto' },
+      scope,
+      ...extra,
+    });
+  return { runs, starts, stops, begin, loads: () => catalogLoads };
+}
+
+test('a live run calls start with its place and succeeds live', async () => {
+  const { runs, starts, begin, loads } = liveSetup();
+  const queued = begin();
+  assert.equal(queued.live, true);
+  await tick();
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].place.kind, 'shape');
+  assert.equal(starts[0].place.label, 'Area 3');
+  assert.deepEqual(starts[0].params, { detail: 'auto' });
+  assert.equal(starts[0].run.runId, queued.runId);
+  starts[0].resolve({ summary: 'Recent imagery over Area 3' });
+  const done = await runs.done(queued.runId);
+  assert.equal(done.status, 'succeeded');
+  assert.equal(done.live, true);
+  assert.equal(done.liveOn, true);
+  assert.equal(done.summary, 'Recent imagery over Area 3');
+  assert.equal(runs.liveRun('recent_imagery').runId, queued.runId);
+  assert.equal(loads(), 0);
+});
+
+test('live start refusal fails the run and keeps no live run', async () => {
+  const { runs, starts, begin } = liveSetup();
+  const run = begin(VIEW);
+  await tick();
+  starts[0].resolve({ refused: 'View is 1,400 km wide' });
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'failed');
+  assert.deepEqual(done.error, {
+    code: 'refused',
+    message: 'View is 1,400 km wide',
+  });
+  assert.equal(done.liveOn, false);
+  assert.equal(runs.liveRun('recent_imagery'), null);
+});
+
+test('a thrown live start fails as internal', async () => {
+  const { runs, starts, begin } = liveSetup();
+  const run = begin();
+  await tick();
+  starts[0].reject(new Error('boom'));
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'failed');
+  assert.equal(done.error.code, 'internal');
+  assert.equal(runs.liveRun('recent_imagery'), null);
+});
+
+test('a second live run takes over without stop', async () => {
+  const { runs, starts, stops, begin } = liveSetup();
+  const first = begin(AREA);
+  await tick();
+  starts[0].resolve({});
+  await runs.done(first.runId);
+  const second = begin(VIEW);
+  await tick();
+  starts[1].resolve({});
+  await runs.done(second.runId);
+  assert.equal(runs.get(first.runId).liveOn, false);
+  assert.equal(runs.get(second.runId).liveOn, true);
+  assert.equal(runs.liveRun('recent_imagery').runId, second.runId);
+  assert.equal(stops.length, 0);
+});
+
+test('clear calls stop once for the live run only', async () => {
+  const { runs, starts, stops, begin } = liveSetup();
+  const first = begin(AREA);
+  await tick();
+  starts[0].resolve({});
+  await runs.done(first.runId);
+  const second = begin(VIEW);
+  await tick();
+  starts[1].resolve({});
+  await runs.done(second.runId);
+  runs.clear(first.runId);
+  assert.equal(stops.length, 0);
+  runs.clear(second.runId);
+  assert.equal(stops.length, 1);
+  assert.equal(stops[0].runId, second.runId);
+  assert.equal(runs.liveRun('recent_imagery'), null);
+});
+
+test('clearing a pending live run stops it once', async () => {
+  const { runs, starts, stops, begin } = liveSetup();
+  const run = begin();
+  await tick();
+  assert.equal(runs.liveRun('recent_imagery').runId, run.runId);
+  runs.clear(run.runId);
+  assert.equal(stops.length, 1);
+  assert.equal(starts[0].signal.aborted, true);
+  starts[0].resolve({});
+  await tick();
+  assert.equal(runs.get(run.runId), null);
+  assert.equal(runs.liveRun('recent_imagery'), null);
+  assert.equal(stops.length, 1);
+});
+
+test('reopen starts a live run again with its view state', async () => {
+  const { runs, starts, begin } = liveSetup();
+  const run = begin();
+  await tick();
+  starts[0].resolve({});
+  await runs.done(run.runId);
+  runs.saveViewState(run.runId, { a: 'S2:2026-12-04', mode: 0 });
+  assert.equal(runs.release('recent_imagery'), true);
+  assert.equal(runs.get(run.runId).liveOn, false);
+  const reopened = runs.reopen(run.runId);
+  assert.equal(reopened.runId, run.runId);
+  assert.equal(reopened.status, 'running');
+  await tick();
+  assert.equal(starts.length, 2);
+  assert.deepEqual(starts[1].run.viewState, { a: 'S2:2026-12-04', mode: 0 });
+  starts[1].resolve({});
+  await runs.done(run.runId);
+  assert.equal(runs.get(run.runId).liveOn, true);
+  assert.equal(runs.liveRun('recent_imagery').runId, run.runId);
+});
+
+test('release marks the live run off without stop', async () => {
+  const { runs, starts, stops, begin } = liveSetup();
+  const run = begin();
+  await tick();
+  starts[0].resolve({});
+  await runs.done(run.runId);
+  assert.equal(runs.release('recent_imagery'), true);
+  assert.equal(runs.get(run.runId).liveOn, false);
+  assert.equal(runs.liveRun('recent_imagery'), null);
+  assert.equal(runs.release('recent_imagery'), false);
+  assert.equal(stops.length, 0);
+});
+
+test('replaces forgets the old run without stop', async () => {
+  const { runs, starts, stops, begin } = liveSetup();
+  const first = begin(AREA);
+  await tick();
+  starts[0].resolve({});
+  await runs.done(first.runId);
+  const second = begin(VIEW, { replaces: first.runId });
+  assert.equal(runs.get(first.runId), null);
+  await tick();
+  starts[1].resolve({});
+  await runs.done(second.runId);
+  assert.equal(runs.list().length, 1);
+  assert.equal(stops.length, 0);
+});
+
+test('a run updated in place keeps the name the person gave it', async () => {
+  const { runs, starts, begin } = liveSetup();
+  const first = begin(AREA);
+  await tick();
+  starts[0].resolve({});
+  await runs.done(first.runId);
+  runs.rename(first.runId, 'Harbour watch');
+  const second = begin(VIEW, { replaces: first.runId });
+  assert.equal(runs.get(second.runId).name, 'Harbour watch');
+});
+
+test('busy applies only while a live start is pending', async () => {
+  const { runs, starts, begin } = liveSetup();
+  const first = begin(AREA);
+  assert.throws(
+    () => begin(VIEW),
+    (error) => error instanceof RunError && error.code === 'busy',
+  );
+  await tick();
+  starts[0].resolve({});
+  await runs.done(first.runId);
+  const second = begin(VIEW);
+  assert.equal(second.status, 'queued');
+});
+
+// ---- names ----------------------------------------------------------------
+
+test('a run keeps its place name; rename gives it the person’s own, empty text the default again', async () => {
+  const { runs, begin } = liveSetup();
+  const run = begin({ ...AREA, markId: 'mark-3' });
+  assert.equal(run.name, null);
+  assert.equal(run.placeName, 'Area 3');
+  assert.equal(
+    runs.rename(run.runId, '  Rotterdam port  ').name,
+    'Rotterdam port',
+  );
+  assert.equal(runs.get(run.runId).name, 'Rotterdam port');
+  assert.equal(runs.rename(run.runId, '   ').name, null);
+  assert.equal(runs.rename('nope', 'x'), null);
+});
+
+test('a drawn shape renamed renames the place of every run on it', async () => {
+  const { runs, begin, starts } = liveSetup();
+  const first = begin({ ...AREA, markId: 'mark-3' });
+  await tick();
+  starts[0].resolve({});
+  await runs.done(first.runId);
+  const other = begin(VIEW);
+  assert.equal(runs.renamePlace('mark-3', 'Harbour'), 1);
+  assert.equal(runs.get(first.runId).placeName, 'Harbour');
+  assert.equal(runs.get(other.runId).placeName, 'This view');
+  // Unchanged: nothing published, nothing counted.
+  let published = 0;
+  runs.subscribe(() => (published += 1));
+  assert.equal(runs.renamePlace('mark-3', 'Harbour'), 0);
+  assert.equal(published, 0);
+});
+
+test('stopLive takes a live run off the map and keeps it listed', async () => {
+  const { runs, starts, stops, begin } = liveSetup();
+  const run = begin();
+  await tick();
+  starts[0].resolve({});
+  await runs.done(run.runId);
+  assert.equal(runs.stopLive(run.runId), true);
+  assert.equal(stops.length, 1);
+  assert.equal(runs.get(run.runId).liveOn, false);
+  assert.equal(runs.liveRun('recent_imagery'), null);
+  assert.equal(runs.stopLive(run.runId), false);
+  assert.equal(runs.list().length, 1);
+});
+
+test('a run keeps the layout its workflow gives, null otherwise', async () => {
+  const h = setup();
+  h.registry.register({
+    workflowId: 'traffic_cctv_list',
+    tool: 'verify_traffic_with_cctv',
+    title: 'Traffic → camera list',
+    group: 'verify',
+    appliesTo: { layers: ['traffic'], scopes: ['entity', 'aoi'] },
+    toArgs: (params, scope) => ({
+      lat: scope.position.lat,
+      lon: scope.position.lon,
+    }),
+    collect: (result) => ({ summary: result.summary, layout: 'passList' }),
+  });
+  const listed = h.runs.start({
+    workflowId: 'traffic_cctv_list',
+    scope: entity,
+  });
+  const plain = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });
+  assert.equal(listed.layout, null, 'nothing to lay out before it ends');
+  await tick();
+  for (const call of h.calls) call.resolve(answer);
+  assert.equal((await h.runs.done(listed.runId)).layout, 'passList');
+  assert.equal((await h.runs.done(plain.runId)).layout, null);
+});

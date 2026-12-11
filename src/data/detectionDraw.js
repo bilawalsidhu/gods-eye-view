@@ -267,6 +267,8 @@ export function paintDetectionBracket(
   color,
   alpha = 1,
   coreWidth = 1.05,
+  casingAlpha = 0.27,
+  casingWidth = 2.15,
 ) {
   ctx.save?.();
   ctx.globalCompositeOperation = 'source-over';
@@ -277,10 +279,10 @@ export function paintDetectionBracket(
   ctx.strokeStyle = color;
   ctx.lineWidth = 4;
   ctx.stroke(path);
-  // Dialed-back dark casing: vanishes on dark ground, holds contrast on white roofs
-  ctx.globalAlpha = alpha * 0.27;
+  // Dark casing: vanishes on dark ground, holds contrast on sunlit concrete/roofs
+  ctx.globalAlpha = alpha * casingAlpha;
   ctx.strokeStyle = '#05080C';
-  ctx.lineWidth = 2.15;
+  ctx.lineWidth = casingWidth;
   ctx.stroke(path);
   // Crisp tier-coloured core
   ctx.globalAlpha = alpha;

@@ -75,3 +75,33 @@ test('a pass counts down to its start, counts what is left while it lasts, then 
   assert.equal(countdownText(from + 10_000, from, to), 'Up now · 9:20 left');
   assert.equal(countdownText(to + 3 * 3_600_000, from, to), '3 h ago');
 });
+
+test('more than an hour left of a pass reads in hours and minutes', () => {
+  const from = Date.UTC(2026, 11, 7, 12);
+  const to = from + 5 * 3_600_000;
+  assert.equal(
+    countdownText(from + (1 * 3600 + 48 * 60) * 1000, from, to),
+    'Up now · 3 h 12 min left',
+  );
+  assert.equal(
+    countdownText(to - 59 * 60_000, from, to),
+    'Up now · 59:00 left',
+  );
+});
+
+test('a row says what is left without the "Up now" lead', () => {
+  const from = Date.UTC(2026, 11, 7, 12);
+  const to = from + 9 * 60_000 + 30_000;
+  assert.equal(
+    countdownText(from + 10_000, from, to, { lead: false }),
+    '9:20 left',
+  );
+  assert.equal(
+    countdownText(from - 5_000, from, to, { lead: false }),
+    'in 0:05',
+  );
+  assert.equal(
+    countdownText(to + 3 * 3_600_000, from, to, { lead: false }),
+    '3 h ago',
+  );
+});

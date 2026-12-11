@@ -199,3 +199,49 @@ test('a Sentinel-2 day over a box past 200 km comes from HLS; nothing else is as
   ])
     assert.equal(await showPassImagery(wide, pick, f.dataManager), false);
 });
+
+test('with the workflow installed, Recent imagery here starts a run on the site', async (t) => {
+  const { createPinia } = await import('pinia');
+  const { composeCatalog } = await import('../tools/catalog.js');
+  const { createWorkflowRegistry } = await import('../workflows/registry.js');
+  const { createRuns } = await import('../workflows/runs.js');
+  const { useRunsStore } = await import('./stores/runs.js');
+  const { startImageryRun, IMAGERY_WORKFLOW } =
+    await import('./imageryHere.js');
+  const store = useRunsStore(createPinia());
+  assert.equal(startImageryRun(store, 'selected'), null, 'no workflow: no run');
+  const registry = createWorkflowRegistry();
+  const places = [];
+  registry.register({
+    workflowId: IMAGERY_WORKFLOW,
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['entity', 'scene'] },
+    live: {
+      start: async ({ place }) => (places.push(place), { summary: 'ok' }),
+      stop() {},
+      panel: {},
+    },
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
+  const site = {
+    kind: 'entity',
+    layer: 'fire-perimeters',
+    id: 'f1',
+    position: { lat: 30.3, lon: -97.7 },
+    name: 'Fire 1',
+    bounds: { west: -97.8, south: 30.2, east: -97.6, north: 30.4 },
+  };
+  store.connect({
+    runs,
+    registry,
+    scopes: () => [{ key: 'selected', label: 'Selected: Fire 1', scope: site }],
+  });
+  t.after(() => store.connect(null));
+  assert.equal(startImageryRun(store, 'selected'), true);
+  const [record] = runs.list();
+  await runs.done(record.runId);
+  assert.deepEqual(record.resolvedInput.scope, site);
+  assert.equal(places[0].kind, 'item');
+  assert.deepEqual(places[0].bbox, site.bounds);
+});

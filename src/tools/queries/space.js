@@ -331,6 +331,171 @@ async function soonestPass(candidates, options, signal) {
   };
 }
 
+/** Passes a list of passes holds at most. */
+const PASS_LIST_MAX = 24;
+// How far back a pass already up is followed to its rise; one still up
+// then (a geostationary satellite) rose "before" the window.
+const RISE_LOOKBACK_MS = 12 * 3_600_000;
+
+/**
+ * When a satellite up at `fromMs` rose above `minElevDeg`, to the second:
+ * `{riseMs, before: false}`, or `{riseMs: fromMs, before: true}` when it was
+ * up all of the 12 hours before.
+ */
+function riseOf(satrec, latDeg, lonDeg, fromMs, minElevDeg) {
+  const up = (ms) =>
+    (lookAnglesAt(satrec, ms, latDeg, lonDeg)?.elevDeg ?? -90) >= minElevDeg;
+  let upMs = fromMs;
+  while (up(upMs - 60_000)) {
+    upMs -= 60_000;
+    if (fromMs - upMs >= RISE_LOOKBACK_MS)
+      return { riseMs: fromMs, before: true };
+  }
+  let downMs = upMs - 60_000;
+  while (upMs - downMs > 1000) {
+    const mid = Math.round((upMs + downMs) / 2);
+    if (up(mid)) upMs = mid;
+    else downMs = mid;
+  }
+  return { riseMs: upMs, before: false };
+}
+
+/**
+ * Every pass of `candidates` in the window, soonest first, up to
+ * PASS_LIST_MAX: one already up counts, from its true rise. Each search stops
+ * at the rise of the soonest pass the list cannot hold, so a large group
+ * costs little more than its first few satellites; a pass cut there, or
+ * under way, is then followed in full. Keeps one more than it lists, to know
+ * whether the list is `capped`.
+ * @returns {Promise<{found: Array<{entry: object, pass: object, upNow: boolean, before: boolean, after: boolean}>, capped: boolean}>}
+ */
+async function passList(candidates, options, signal) {
+  const { fromMs, horizonHours, latDeg, lonDeg, minElevDeg } = options;
+  const endMs = fromMs + horizonHours * 3_600_000;
+  const kept = [];
+  const cutoff = () =>
+    kept.length > PASS_LIST_MAX ? kept[PASS_LIST_MAX].pass.riseMs : endMs;
+  const search = (satrec, startMs, untilMs) =>
+    findNextSatellitePass({
+      ...options,
+      satrec,
+      fromMs: startMs,
+      horizonHours: (untilMs - startMs) / 3_600_000,
+    });
+  let started = Date.now();
+  // A turn for the page once a slice is used, also after a satellite that
+  // had no pass: most of a large group ends there.
+  const breathe = async () => {
+    if (Date.now() - started <= SLICE_MS) return;
+    await yieldToPage();
+    started = Date.now();
+  };
+  const keep = (item) => {
+    const at = kept.findIndex((other) => other.pass.riseMs > item.pass.riseMs);
+    kept.splice(at < 0 ? kept.length : at, 0, item);
+    if (kept.length > PASS_LIST_MAX + 1) kept.pop();
+  };
+  const upAtStart = (satrec) =>
+    (lookAnglesAt(satrec, fromMs, latDeg, lonDeg)?.elevDeg ?? -90) >=
+    minElevDeg;
+  for (const entry of candidates) {
+    if (signal?.aborted) throw signal.reason;
+    let startMs = fromMs;
+    // Up at the start: where it rose decides whether it makes the list, and
+    // its pass is searched once, from there. Visible-only takes the path
+    // below, where the rest of the pass has to be visible.
+    if (!options.requireVisible && upAtStart(entry.satrec)) {
+      const rise = riseOf(entry.satrec, latDeg, lonDeg, fromMs, minElevDeg);
+      if (rise.riseMs >= cutoff()) {
+        await breathe();
+        continue;
+      }
+      const pass = search(
+        entry.satrec,
+        rise.before ? fromMs : rise.riseMs - 1000,
+        endMs,
+      );
+      if (pass && pass.riseMs <= fromMs) {
+        keep({
+          entry,
+          pass,
+          upNow: true,
+          before: rise.before,
+          after: pass.setMs >= endMs - 1000,
+        });
+        startMs = pass.setMs + 1000;
+      }
+    }
+    for (;;) {
+      if (signal?.aborted) throw signal.reason;
+      const untilMs = Math.min(endMs, cutoff());
+      if (untilMs <= startMs) break;
+      let pass = search(entry.satrec, startMs, untilMs);
+      if (!pass) break;
+      const upNow = pass.riseMs <= fromMs;
+      const rise = upNow
+        ? riseOf(entry.satrec, latDeg, lonDeg, fromMs, minElevDeg)
+        : null;
+      const before = Boolean(rise?.before);
+      const followFrom =
+        upNow && !before
+          ? rise.riseMs - 1000
+          : pass.setMs >= untilMs - 1000 && untilMs < endMs
+            ? startMs
+            : null;
+      if (followFrom !== null) {
+        const followed = search(entry.satrec, followFrom, endMs);
+        // Under way, the pass followed is the one up now, not a later one.
+        if (followed && (!upNow || followed.riseMs <= fromMs)) pass = followed;
+      }
+      keep({
+        entry,
+        pass,
+        upNow,
+        before,
+        after: pass.setMs >= endMs - 1000,
+      });
+      startMs = pass.setMs + 1000;
+      await breathe();
+    }
+    await breathe();
+  }
+  return {
+    found: kept.slice(0, PASS_LIST_MAX),
+    capped: kept.length > PASS_LIST_MAX,
+  };
+}
+
+/**
+ * One pass of a list as the tool gives it: ISO times, directions, whether
+ * it is up now, rose before the window or sets after it, and its ground
+ * track (`[lon, lat]`), at most about 120 points however long the pass.
+ */
+function passRow(entry, pass, point, { upNow, before, after }) {
+  const setLook = lookAnglesAt(entry.satrec, pass.setMs, point.lat, point.lon);
+  const stepS = Math.max(20, (pass.setMs - pass.riseMs) / 1000 / 120);
+  return {
+    satellite: entry.name,
+    norad: entry.norad,
+    rise: isoTime(pass.riseMs),
+    peak: isoTime(pass.maxElevMs),
+    set: isoTime(pass.setMs),
+    max_elevation_deg: round(pass.maxElevDeg, 1),
+    rise_direction: compass(pass.riseAzDeg),
+    set_direction: compass(setLook?.azDeg ?? 0),
+    rise_azimuth_deg: roundHeadingDegrees(pass.riseAzDeg),
+    visible: pass.visible,
+    sunlit: pass.sunlit,
+    observer_dark: pass.observerDark,
+    up_now: upNow,
+    rises_before_window: before,
+    sets_after_window: after,
+    track: passTrack(entry.satrec, point.lat, point.lon, pass, stepS).map(
+      ({ lat, lon }) => [round(lon, 3), round(lat, 3)],
+    ),
+  };
+}
+
 /**
  * The satellites a request is about: those its name means, in the category
  * or group it gives, else in every group; with no name, every satellite of
@@ -435,13 +600,16 @@ export async function candidatesFor(args, services, signal) {
 
 export const nextSatellitePass = defineTool({
   name: 'next_satellite_pass',
-  title: 'Next satellite pass',
+  title: 'Next pass of a satellite',
   description:
     'When a satellite next rises over an observer, with rise, peak and set ' +
     'times, peak elevation, rise direction and naked-eye visibility. Defaults ' +
     'to the International Space Station. A name matching several satellites ' +
     '(Sentinel-2), a constellation (GPS, Galileo) or a category without a name ' +
-    'gives the one that rises first.',
+    'gives the one that rises first. passes lists every pass in the window ' +
+    '(up to 24, soonest first, across all the matching satellites; one already ' +
+    'under way included, from its true rise) with rise, peak and set times, ' +
+    'directions, visibility and ground track.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -479,18 +647,25 @@ export const nextSatellitePass = defineTool({
     if (!candidates.entries.length)
       throw new ToolError('invalid_arguments', candidates.missing);
     const hours = args.hours ?? 24;
-    const found = await soonestPass(
-      candidates.entries,
-      {
-        latDeg: point.lat,
-        lonDeg: point.lon,
-        fromMs: nowMs(services),
-        minElevDeg: args.min_elevation_deg ?? 10,
-        horizonHours: hours,
-        requireVisible: args.visible_only === true,
-      },
-      signal,
+    const fromMs = nowMs(services);
+    const options = {
+      latDeg: point.lat,
+      lonDeg: point.lon,
+      fromMs,
+      minElevDeg: args.min_elevation_deg ?? 10,
+      horizonHours: hours,
+      requireVisible: args.visible_only === true,
+    };
+    const found = await soonestPass(candidates.entries, options, signal);
+    const list = await passList(candidates.entries, options, signal);
+    const passes = list.found.map(({ entry, pass, upNow, before, after }) =>
+      passRow(entry, pass, point, { upNow, before, after }),
     );
+    const span = {
+      from: isoTime(fromMs),
+      to: isoTime(fromMs + hours * 3_600_000),
+    };
+    const listed = ` ${passes.length} pass${passes.length === 1 ? '' : 'es'} in the next ${hours} hours${list.capped ? ` (the first ${PASS_LIST_MAX} listed)` : ''}.`;
     const searched = candidates.entries.length;
     const only = searched === 1 ? candidates.entries[0] : null;
     if (!found)
@@ -504,6 +679,9 @@ export const nextSatellitePass = defineTool({
           norad: only?.norad ?? null,
           searched,
           pass: null,
+          passes,
+          capped: list.capped,
+          window: span,
         },
       };
     const { entry: satellite, pass } = found;
@@ -513,7 +691,8 @@ export const nextSatellitePass = defineTool({
       summary:
         `${name}${among} next rises over ${point.label} at ${isoTime(pass.riseMs)} in the ${compass(pass.riseAzDeg)}, ` +
         `peaking at ${Math.round(pass.maxElevDeg)}°` +
-        `${pass.visible ? '; visible to the naked eye' : ''}${staleNote}.`,
+        `${pass.visible ? '; visible to the naked eye' : ''}${staleNote}.` +
+        listed,
       data: {
         view: followSatellite(services, point, satellite),
         stale,
@@ -530,6 +709,9 @@ export const nextSatellitePass = defineTool({
           rise_direction: compass(pass.riseAzDeg),
           visible: pass.visible,
         },
+        passes,
+        capped: list.capped,
+        window: span,
       },
     };
   },
@@ -537,10 +719,15 @@ export const nextSatellitePass = defineTool({
 
 /** Rows each side of a passes answer keeps unless asked for fewer. */
 const PASS_ROWS = 60;
+/**
+ * The most a passes answer gives each side: Imaging passes asks for every
+ * satellite it finds and shows them 20 at a time.
+ */
+const PASS_ROWS_MAX = 1000;
 
 export const satellitePasses = defineTool({
   name: 'satellite_passes',
-  title: 'Satellite passes',
+  title: 'Imaging passes',
   description:
     'The low-orbit satellites of a category (default imaging) or matching a ' +
     'name that can image a place, coming up and in the recent past, from ' +
@@ -551,7 +738,8 @@ export const satellitePasses = defineTool({
     'only past those, at the furthest they allow; -dark: an optical sensor ' +
     'with the sun below 5°; overhead: no sensor data, only how high it ' +
     'rises), closest approach time and distance, the off-nadir angle it ' +
-    'needs, the sun then, rise and set, and the ground track. Default window ' +
+    "needs, the sun then, rise and set, the sensor's field and the ground " +
+    'track. Default window ' +
     '24 hours each way; show "all" adds edge and dark passes and satellites ' +
     'without sensor data.',
   inputSchema: {
@@ -587,7 +775,12 @@ export const satellitePasses = defineTool({
         description:
           'imaging (default): passes that can image the place within the angles operators usually use, in light where the sensor needs it; all: also passes at the edge of reach, dark passes, and satellites without sensor data that rise min_elevation_deg above it.',
       },
-      limit: LIMIT_SCHEMA,
+      limit: {
+        type: 'integer',
+        minimum: 1,
+        maximum: PASS_ROWS_MAX,
+        description: `Most satellites each side lists (default ${PASS_ROWS}, at most ${PASS_ROWS_MAX}).`,
+      },
     },
     required: ['location'],
     additionalProperties: false,
@@ -697,9 +890,21 @@ export const satellitePasses = defineTool({
       const coming = judged.filter(({ pass }) => pass.setMs >= now);
       const gone = judged.filter(({ pass }) => pass.setMs < now);
       if (coming.length && ahead > 0)
-        upcoming.push({ entry, sensor, ...coming[0], count: coming.length });
+        upcoming.push({
+          entry,
+          sensor,
+          field,
+          ...coming[0],
+          count: coming.length,
+        });
       if (gone.length && back > 0)
-        recent.push({ entry, sensor, ...gone.at(-1), count: gone.length });
+        recent.push({
+          entry,
+          sensor,
+          field,
+          ...gone.at(-1),
+          count: gone.length,
+        });
       if (Date.now() - started > SLICE_MS) {
         await yieldToPage();
         started = Date.now();
@@ -708,7 +913,7 @@ export const satellitePasses = defineTool({
     upcoming.sort((a, b) => a.pass.riseMs - b.pass.riseMs);
     recent.sort((a, b) => b.pass.setMs - a.pass.setMs);
     const limit = args.limit ?? PASS_ROWS;
-    const rowOf = ({ entry, sensor, pass, coverage, count }) => ({
+    const rowOf = ({ entry, sensor, field, pass, coverage, count }) => ({
       satellite: entry.name,
       norad: entry.norad,
       category: classifySatellite({
@@ -740,14 +945,38 @@ export const satellitePasses = defineTool({
       side: pass.side,
       altitude_km: round(pass.altKm, 0),
       passes: count,
+      // What the sensor covers beside its track, as Next pass of a satellite
+      // gives it; null without sensor data.
+      field: field
+        ? {
+            kind: field.kind,
+            inner_km: round(field.innerKm, 0),
+            outer_km: round(field.outerKm, 0),
+            side: field.side,
+          }
+        : null,
       track: passTrack(entry.satrec, point.lat, point.lon, pass).map(
         ({ lat, lon }) => [round(lon, 3), round(lat, 3)],
       ),
     });
-    const soon = capRows(upcoming, limit);
-    const past = capRows(recent, limit);
+    // Every row draws its track: with hundreds of satellites the page gets
+    // a turn between them, as it does in the search above.
+    const rowsOf = async (list) => {
+      const rows = [];
+      for (const item of list.slice(0, limit)) {
+        if (signal?.aborted) throw signal.reason;
+        rows.push(rowOf(item));
+        if (Date.now() - started > SLICE_MS) {
+          await yieldToPage();
+          started = Date.now();
+        }
+      }
+      return rows;
+    };
+    const soon = { total: upcoming.length, rows: await rowsOf(upcoming) };
+    const past = { total: recent.length, rows: await rowsOf(recent) };
     const staleNote = stale ? ' (orbit data may be stale)' : '';
-    const first = soon.rows[0];
+    const first = upcoming[0];
     const tally = (list) => {
       const counts = { swath: 0, reach: 0, edge: 0 };
       for (const { coverage } of list)
@@ -777,16 +1006,8 @@ export const satellitePasses = defineTool({
           to: isoTime(now + ahead * 3_600_000),
         },
         min_elevation_deg: minElevDeg,
-        upcoming: {
-          total: soon.total,
-          coverage: coming,
-          rows: soon.rows.map(rowOf),
-        },
-        recent: {
-          total: past.total,
-          coverage: tally(recent),
-          rows: past.rows.map(rowOf),
-        },
+        upcoming: { total: soon.total, coverage: coming, rows: soon.rows },
+        recent: { total: past.total, coverage: tally(recent), rows: past.rows },
       },
     };
   },

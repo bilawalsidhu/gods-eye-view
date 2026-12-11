@@ -2971,13 +2971,25 @@ function _paintBracketMap(ctx, map, coreWidth) {
   for (const bands of map.values()) {
     for (const entry of bands) {
       if (entry) {
-        paintDetectionBracket(
-          ctx,
-          entry.path,
-          entry.color,
-          entry.alpha * _bracketPresentationAlpha,
-          coreWidth,
-        );
+        if (entry.strongCasing) {
+          paintDetectionBracket(
+            ctx,
+            entry.path,
+            entry.color,
+            entry.alpha * _bracketPresentationAlpha,
+            Math.max(coreWidth, 1.2),
+            0.56,
+            2.6,
+          );
+        } else {
+          paintDetectionBracket(
+            ctx,
+            entry.path,
+            entry.color,
+            entry.alpha * _bracketPresentationAlpha,
+            coreWidth,
+          );
+        }
       }
     }
   }
@@ -3017,17 +3029,19 @@ function appendBandedBracket(
   halfH,
   bracketShape,
   steps = AMBIENT_BRACKET_ALPHA_STEPS,
+  strongCasing = false,
 ) {
   const band = bracketAlphaBand(alpha, steps);
   if (band === 0) return false;
-  let bands = map.get(color);
+  const mapKey = strongCasing ? `${color}|hi` : color;
+  let bands = map.get(mapKey);
   if (!bands) {
     bands = _bandArrayPool.pop() || new Array(BRACKET_ALPHA_STEPS + 1);
-    map.set(color, bands);
+    map.set(mapKey, bands);
   }
   let entry = bands[band];
   if (!entry) {
-    entry = { color, alpha: band / steps, path: new Path2D() };
+    entry = { color, alpha: band / steps, strongCasing, path: new Path2D() };
     bands[band] = entry;
   }
   if (bracketShape === BRACKET_SHAPE_HALF) {
@@ -5096,7 +5110,18 @@ function _drawOverlay(frame) {
         paths === ambientOrbitalPaths,
       );
     } else if (
-      !appendBandedBracket(paths, glyphColor, alpha, sx, sy, hw, hh, shape)
+      !appendBandedBracket(
+        paths,
+        glyphColor,
+        alpha,
+        sx,
+        sy,
+        hw,
+        hh,
+        shape,
+        AMBIENT_BRACKET_ALPHA_STEPS,
+        Boolean(obj.bracketCasing),
+      )
     ) {
       bracketOpacityCounts.hidden++;
       return false;
@@ -6512,6 +6537,11 @@ function _drawOverlay(frame) {
           _sweepSpotlight[idx] === 0
             ? surfaceFactor
             : 1;
+        const bracketMul =
+          typeof obj.bracketAlpha === 'number' &&
+          Number.isFinite(obj.bracketAlpha)
+            ? Math.max(0, Math.min(1, obj.bracketAlpha))
+            : 1;
         const subMult = flightBracketMult(
           layerId,
           obj,
@@ -6523,7 +6553,8 @@ function _drawOverlay(frame) {
           rungAlpha *
           tempAlpha *
           spotDim *
-          surfaceAtten;
+          surfaceAtten *
+          bracketMul;
         const alpha = rawAlpha * subMult;
         const targetBracketMap =
           _sweepStratum[idx] >= STRATUM_ORBITAL
@@ -6539,6 +6570,8 @@ function _drawOverlay(frame) {
             drawW,
             drawH,
             bracketShape,
+            AMBIENT_BRACKET_ALPHA_STEPS,
+            Boolean(obj.bracketCasing),
           )
         ) {
           if (state) state.paintedStamp = _paintFrameStamp;
@@ -7017,6 +7050,8 @@ function _drawOverlay(frame) {
             drawW,
             drawH,
             bracketShape,
+            AMBIENT_BRACKET_ALPHA_STEPS,
+            Boolean(obj.bracketCasing),
           )
         ) {
           if (state) state.paintedStamp = _paintFrameStamp;

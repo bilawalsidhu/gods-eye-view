@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { normalizeRadioCountryInput } from '../../../data/radioCountry.js';
-import { loadCities, nearestCityIn } from '../../../data/wikidataCities.js';
+import { nearestCities } from '../../../data/wikidataCities.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { inspectorFeedLabel } from '../../layerRowState.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
@@ -107,7 +107,11 @@ watch([
     (props.ui.acceptedCatalogGeneration != null || Boolean(props.ui.updatedAt)),
 ], async ([list, module, source, settledEmpty], [, lastModule, lastSource], onCleanup) => {
   let current = true;
-  onCleanup(() => { current = false; });
+  const lookup = new AbortController();
+  onCleanup(() => {
+    current = false;
+    lookup.abort();
+  });
   if (!list.length || module !== lastModule || source !== lastSource) {
     cityIndex.value = null;
   }
@@ -115,12 +119,11 @@ watch([
     if (settledEmpty) selectedCity.value = '';
     return;
   }
-  const pack = await loadCities().catch(() => null);
-  if (!pack || !current) return;
-  const points = new Map();
+  // Each station's country and point, then every point not named before in
+  // one lookup, then the stations' cities.
   const countries = new Map();
-  const cities = new Map();
-  const places = new Map();
+  const stations = [];
+  const asked = new Map();
   let deadline = performance.now() + 4;
   for (const station of list) {
     if (performance.now() >= deadline) {
@@ -134,12 +137,23 @@ watch([
       countries.set(providerCountry, normalizeRadioCountryInput(providerCountry).code);
     const country = countries.get(providerCountry);
     if (!country) continue;
+    if (!Number.isFinite(station.lat) || !Number.isFinite(station.lon)) continue;
     const key = `${country}:${station.lat}:${station.lon}`;
-    if (!points.has(key)) {
-      const place = previousPoints.has(key) ? previousPoints.get(key) :
-        nearestCityIn(pack.cells, station.lat, station.lon, { ...STATION_CITY_RANGE, country });
-      points.set(key, place);
-    }
+    stations.push({ station, providerCountry, key });
+    if (!previousPoints.has(key) && !asked.has(key))
+      asked.set(key, { lat: station.lat, lon: station.lon, country });
+  }
+  const found = asked.size
+    ? await nearestCities([...asked.values()], { ...STATION_CITY_RANGE, signal: lookup.signal })
+      .catch(() => null)
+    : [];
+  if (!found || !current) return;
+  const points = new Map();
+  [...asked.keys()].forEach((key, at) => points.set(key, found[at]));
+  const cities = new Map();
+  const places = new Map();
+  for (const { station, providerCountry, key } of stations) {
+    if (!points.has(key)) points.set(key, previousPoints.get(key));
     const place = points.get(key);
     if (place) {
       const id = place.wikidata || `${place.country}:${place.name}:${place.latitude}:${place.longitude}`;
