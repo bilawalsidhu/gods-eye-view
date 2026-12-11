@@ -5522,5 +5522,6 @@
   "Imagery kind": "Тип снимков",
   "Optical": "Оптика",
   "{name} day": "День {name}",
-  "What am I seeing": "Что я вижу"
+  "What am I seeing": "Что я вижу",
+  "true colour": "естественные цвета"
 }

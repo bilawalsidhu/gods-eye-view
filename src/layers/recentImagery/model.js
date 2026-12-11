@@ -1355,10 +1355,11 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
  * @param {string} day `YYYY-MM-DD`
  * @returns {string}
  */
-export function gibsTemplate(product, day) {
+export function gibsTemplate(product, day, layer) {
   const spec = PRODUCTS[product];
   if (!spec) throw new TypeError(`Unknown imagery product: ${product}`);
-  return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
+  // A `layer` display recipe draws another GIBS layer at the product's grid.
+  return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${layer || spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
 }
 
 /**

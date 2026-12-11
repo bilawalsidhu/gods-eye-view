@@ -5125,5 +5125,6 @@
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "从 A 到 B 的街道路线，含逐个转弯指引（OSM 路线规划）",
   "Imagery kind": "影像类型",
   "{name} day": "{name} 日",
-  "What am I seeing": "我看到的是什么"
+  "What am I seeing": "我看到的是什么",
+  "true colour": "真彩色"
 }

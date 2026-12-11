@@ -217,3 +217,21 @@ test('choosing a preset is kept per kind', async (t) => {
   layer.setKind('test');
   assert.equal(layer.getParams().show, 'vh');
 });
+
+test('before/after: the side that cannot make the preset says it shows true colour', async (t) => {
+  register();
+  const { $, layer } = await mount(t, [
+    candidate('S2', '2026-09-18'),
+    candidate('S30', '2026-09-16'),
+  ]);
+  layer.setParams({
+    mode: 2,
+    a: 'S2:2026-09-18',
+    b: 'S30:2026-09-16',
+    show: 'ndvi',
+  });
+  await settle();
+  const text = (slot) => $(`#ri-slot-${slot} .ri-slot-value`).textContent;
+  assert.doesNotMatch(text('a'), /true colour/);
+  assert.match(text('b'), / · true colour/);
+});

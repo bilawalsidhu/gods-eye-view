@@ -25,6 +25,8 @@ import {
   sceneKey,
   tenMetreAllowed,
 } from './model.js';
+import { channelTransform } from './channels.js';
+import { canShow } from './displays.js';
 
 const NO_HOST = Object.freeze({ collection: null, kind: 'none', globe: null });
 
@@ -209,9 +211,13 @@ export function createRecentImageryRenderer({
       });
   }
 
-  /** A layer for one part of `box`; a COG day uses the whole box's cutoff. */
-  function specFor(candidate, part, box = part) {
+  /**
+   * A layer for one part of `box`; a COG day uses the whole box's cutoff.
+   * `display` is the SHOW preset; a day it cannot make draws its own tile.
+   */
+  function specFor(candidate, part, box = part, display = null) {
     const product = PRODUCTS[candidate.product];
+    const recipe = canShow(display, candidate.product) ? display.recipe : null;
     const rectangle = {
       west: part.west,
       south: part.south,
@@ -237,10 +243,21 @@ export function createRecentImageryRenderer({
         }
       : {
           ...base,
-          url: tileTemplate(candidate.product, candidate.day),
+          url: tileTemplate(
+            candidate.product,
+            candidate.day,
+            recipe?.type === 'layer' ? recipe.gibsLayer : undefined,
+          ),
           subdomains: ['a', 'b', 'c'],
+          ...(recipe?.type === 'channels' && {
+            tileTransform: channelTransform(recipe.expr),
+          }),
         };
   }
+
+  /** The preset a slot draws with: its id, or '' for the day's own tile. */
+  const drawnWith = (candidate, display) =>
+    canShow(display, candidate.product) ? display.id : '';
 
   function removeOwned(slotId) {
     const record = owned[slotId];
@@ -304,12 +321,17 @@ export function createRecentImageryRenderer({
     record.hatches = addHatches(record);
   }
 
-  function mount(slotId, { candidate, parts, box, alpha, split, clouds }) {
+  function mount(
+    slotId,
+    { candidate, parts, box, alpha, split, clouds, display },
+  ) {
     if (!parts.length) return false;
     owned[slotId] = {
       layers: parts.map((part) =>
-        host.globe.imagery.add(specFor(candidate, part, box)),
+        host.globe.imagery.add(specFor(candidate, part, box, display)),
       ),
+      display,
+      drawn: drawnWith(candidate, display),
       hatches: [],
       globe: host.globe,
       candidate,
@@ -346,6 +368,7 @@ export function createRecentImageryRenderer({
         availableBoxes = null,
         emptyBoxes = null,
         clouds = null,
+        display = null,
       } = {},
     ) {
       if (destroyed || !candidate?.key || !box) return false;
@@ -361,6 +384,7 @@ export function createRecentImageryRenderer({
         current.globe === host.globe &&
         current.candidate.key === candidate.key &&
         sceneKey(current.candidate) === sceneKey(candidate) &&
+        current.drawn === drawnWith(candidate, display) &&
         parts.length
       ) {
         const partsChanged = partsKey(current.parts) !== partsKey(parts);
@@ -381,7 +405,11 @@ export function createRecentImageryRenderer({
             const layer = previous.get(key);
             previous.delete(key);
             return (
-              layer ?? host.globe.imagery.add(specFor(candidate, part, box), at)
+              layer ??
+              host.globe.imagery.add(
+                specFor(candidate, part, box, current.display),
+                at,
+              )
             );
           });
           for (const layer of previous.values()) layer.remove();
@@ -404,7 +432,7 @@ export function createRecentImageryRenderer({
         return true;
       }
       const removed = removeOwned(slotId);
-      if (!mount(slotId, { candidate, parts, box, clouds, ...look })) {
+      if (!mount(slotId, { candidate, parts, box, clouds, display, ...look })) {
         if (removed) requestRender('recent-imagery-hide');
         return false;
       }

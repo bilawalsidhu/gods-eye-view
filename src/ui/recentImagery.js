@@ -679,6 +679,14 @@ export function createRecentImageryPanel({
     return null;
   }
 
+  /** Whether the SHOW preset is one the day `key` cannot make. */
+  function fallsBack(key) {
+    const kind = snapshot.kind ?? 'optical';
+    const chosen = displayFor(snapshot.show) ?? defaultDisplay(kind);
+    const product = key ? parseCandidateKey(key)?.product : null;
+    return Boolean(chosen && product && !canShow(chosen, product));
+  }
+
   function slotsView() {
     const { mode } = snapshot;
     const ab = mode === 'ab';
@@ -692,6 +700,7 @@ export function createRecentImageryPanel({
         text = [
           image.sourceOff ? t('Source off') : '',
           image.label,
+          fallsBack(image.key) ? t('true colour') : '',
           image.preview
             ? t('preview')
             : image.candidate && !image.drapable && !image.sourceOff

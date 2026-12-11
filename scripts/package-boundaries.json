@@ -3333,7 +3333,8 @@
       "src/layers/recentImagery/sclCloud.js",
       "src/layers/recentImagery/siteCloud.js",
       "src/data/imageryExtensions.js",
-      "src/layers/recentImagery/displays.js"
+      "src/layers/recentImagery/displays.js",
+      "src/layers/recentImagery/channels.js"
     ],
     "external": ["cesium", "geotiff"]
   },
@@ -6738,7 +6739,8 @@
       "src/layers/recentImagery/placeArea.js",
       "src/data/detectionFields.js",
       "src/data/imageryExtensions.js",
-      "src/layers/recentImagery/displays.js"
+      "src/layers/recentImagery/displays.js",
+      "src/layers/recentImagery/channels.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7730,7 +7732,8 @@
       "src/layers/recentImagery/siteCloud.js",
       "src/data/detectionFields.js",
       "src/data/imageryExtensions.js",
-      "src/layers/recentImagery/displays.js"
+      "src/layers/recentImagery/displays.js",
+      "src/layers/recentImagery/channels.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8320,7 +8323,10 @@
       "src/sources/httpBody.js",
       "src/sources/requestDeadline.js",
       "src/layers/recentImagery/sclCloud.js",
-      "src/layers/recentImagery/siteCloud.js"
+      "src/layers/recentImagery/siteCloud.js",
+      "src/layers/recentImagery/channels.js",
+      "src/layers/recentImagery/displays.js",
+      "src/data/imageryExtensions.js"
     ],
     "external": ["geotiff"]
   },

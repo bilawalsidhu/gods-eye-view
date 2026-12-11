@@ -891,3 +891,54 @@ test('a rebuilt globe port gets the hatching back', () => {
     ['xyz', 'canvas'],
   );
 });
+
+// ---- display presets (recipes) ----------------------------------------------
+const preset = (recipe, products = ['S30', 'L30']) => ({
+  id: 'p',
+  label: 'Preset',
+  kinds: ['optical'],
+  products,
+  notes: 'Notes.',
+  recipe,
+});
+
+test('specFor with a layer recipe swaps the GIBS layer', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {
+    display: preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }),
+  });
+  const [layer] = globe.layers;
+  assert.match(layer.spec.url, /\/OTHER_LAYER\/default\/2026-09-18\//);
+  assert.equal(layer.spec.tileTransform, undefined);
+});
+
+test('specFor with a channels recipe adds a tile transform', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {
+    display: preset({ type: 'channels', expr: { grey: 'r' } }),
+  });
+  const [layer] = globe.layers;
+  assert.equal(layer.spec.url, gibsTemplate('S30', '2026-09-18'));
+  assert.equal(typeof layer.spec.tileTransform, 'function');
+});
+
+test('before/after: the side that cannot make the preset draws true colour', () => {
+  const { renderer, globe } = fixture();
+  const display = preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }, ['S30']);
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(a.spec.url, /OTHER_LAYER/);
+  assert.equal(b.spec.url, gibsTemplate('L30', '2026-09-16'));
+});
+
+test('a new preset on the same day redraws the slot', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {});
+  const first = globe.layers[0];
+  renderer.showSlot('a', S30, BOX, {
+    display: preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }),
+  });
+  assert.equal(globe.layers.includes(first), false);
+  assert.match(globe.layers.at(-1).spec.url, /OTHER_LAYER/);
+});

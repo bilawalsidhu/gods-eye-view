@@ -1,6 +1,7 @@
 import { searchCmr } from './catalog.js';
 import {
   CATALOG_DAYS,
+  kindOf,
   coverageFor,
   creditFor,
   gibsTemplate,
@@ -11,6 +12,8 @@ import {
   validateBox,
   wvsSnapshotUrl,
 } from './model.js';
+import { channelImage } from './channels.js';
+import { canShow, defaultDisplay } from './displays.js';
 import { createCogClient } from './cogClient.js';
 import { presenceByHalf } from './cogTiles.js';
 import { searchS2Days } from './stac.js';
@@ -142,8 +145,36 @@ export function createRecentImagerySource({
   cog: suppliedCog,
   stacFetchImpl = withRetry((...args) => globalThis.fetch(...args)),
   preconnect = () => {},
+  recolour = channelImage,
 } = {}) {
   const cog = suppliedCog === undefined ? createCogClient() : suppliedCog;
+  /**
+   * A thumbnail in its kind's default look when that is a channel recipe
+   * (grey radar); the served picture when redrawing fails.
+   */
+  async function inDefaultLook(candidate, response) {
+    const display = defaultDisplay(kindOf(candidate.product));
+    if (
+      display?.recipe.type !== 'channels' ||
+      !canShow(display, candidate.product) ||
+      dataPresent(response) !== 'true'
+    )
+      return response;
+    const served = await response.blob();
+    let body = served;
+    try {
+      body = await recolour(served, display.recipe.expr);
+    } catch (error) {
+      console.warn('[RecentImagery] thumbnail recolour failed:', error);
+    }
+    return withHalves(
+      new Response(body, {
+        status: response.status,
+        headers: response.headers,
+      }),
+      { presentBoxes: response.presentBoxes, emptyBoxes: response.emptyBoxes },
+    );
+  }
   let users = 0;
   return {
     acquire() {
@@ -340,11 +371,14 @@ export function createRecentImagerySource({
       let shown = answers.indexOf('true');
       if (shown < 0) shown = answers.findIndex((answer) => answer !== 'false');
       if (shown < 0) shown = 0;
-      return withHalves(results[shown].value, {
-        presentBoxes: halvesWhere('true'),
-        emptyBoxes: halvesWhere('false'),
-      });
+      return inDefaultLook(
+        candidate,
+        withHalves(results[shown].value, {
+          presentBoxes: halvesWhere('true'),
+          emptyBoxes: halvesWhere('false'),
+        }),
+      );
     },
-    getTileTemplate: (product, day) => gibsTemplate(product, day),
+    getTileTemplate: (product, day, layer) => gibsTemplate(product, day, layer),
   };
 }

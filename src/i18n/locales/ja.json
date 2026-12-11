@@ -5125,5 +5125,6 @@
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "A から B までの道順と曲がり角ごとの案内（OSM ルート検索）",
   "Imagery kind": "画像の種類",
   "{name} day": "{name}の日",
-  "What am I seeing": "何が見えているか"
+  "What am I seeing": "何が見えているか",
+  "true colour": "トゥルーカラー"
 }

@@ -62,7 +62,7 @@ import {
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
 import { imageryExtensions } from '../../data/imageryExtensions.js';
-import { defaultDisplay, displaysFor } from './displays.js';
+import { defaultDisplay, displayFor, displaysFor } from './displays.js';
 import { exportGeometry } from './cogTiles.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
@@ -986,6 +986,9 @@ export function createRecentImageryLayer({
               : 'right',
           availableBoxes,
           emptyBoxes,
+          // One preset for both sides; a day that cannot make it draws its
+          // own tile (rendering.js).
+          display: displayFor(_show) ?? defaultDisplay(_kind),
         });
       } else {
         renderer.hideSlot(slotId);

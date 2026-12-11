@@ -5389,5 +5389,6 @@
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Itinéraire routier de A à B, étape par étape (itinéraire OSM)",
   "Imagery kind": "Type d’imagerie",
   "{name} day": "Jour {name}",
-  "What am I seeing": "Que vois-je"
+  "What am I seeing": "Que vois-je",
+  "true colour": "couleurs réelles"
 }
