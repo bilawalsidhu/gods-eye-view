@@ -55,7 +55,7 @@ import { cssMetersPerPixel } from '../data/iconTrueSize.js';
 import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
 import { heightsOf } from '../queries/heights.js';
 import { t } from '../i18n/index.js';
-import { openingPlaying, subscribeOpeningState } from '../app/openingIntro.js';
+import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useDockedStore } from './stores/docked.js';

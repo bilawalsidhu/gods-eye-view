@@ -1,5 +1,5 @@
 import '../testSupport/registerDom.mjs';
-import { holdOpening } from '../app/openingIntro.js';
+import { holdOpening } from '../app/openingState.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';

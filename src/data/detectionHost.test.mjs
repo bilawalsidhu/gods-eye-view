@@ -45,7 +45,7 @@ import {
   setAwarenessEchoField,
 } from '../awarenessEcho.js';
 import { resolveTier } from './detectionDraw.js';
-import { holdOpening } from '../app/openingIntro.js';
+import { holdOpening } from '../app/openingState.js';
 import { registerStyleStages } from '../styles/styleStages.js';
 import {
   createFakeDepthScene,

@@ -37,7 +37,7 @@ import {
   SKY_PLATE_SCALE,
 } from '../overlays/worldOverlayTokens.js';
 import { skyBackdropFactor } from './iconOrientation.js';
-import { openingPlaying, subscribeOpeningState } from '../app/openingIntro.js';
+import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { paintDetectionCallout } from '../overlays/worldOverlayDraw.js';
 import {
   allocateLayerQuotasInto,
