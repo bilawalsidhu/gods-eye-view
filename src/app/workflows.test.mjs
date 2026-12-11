@@ -673,3 +673,25 @@ test('a drawn shape renamed on the board renames its runs’ place', async (t) =
   for (const fn of listeners) fn();
   assert.equal(workflows.runs.get(run.runId).placeName, 'Harbour');
 });
+
+test('a dashed outline becomes an approximate area with no size', async () => {
+  const board = fakeBoard();
+  const remove = annotationOverlay(board)({
+    kind: 'outline',
+    dashed: true,
+    positions: [
+      { lat: 1, lon: 2 },
+      { lat: 3, lon: 4 },
+      { lat: 5, lon: 6 },
+    ],
+  });
+  await settle();
+  const [spec] = board.calls[0].specs;
+  assert.equal(spec.type, 'area');
+  assert.equal(spec.approximate, true, 'the board draws it dashed');
+  assert.equal(spec.measure, false, 'no size on a buffer');
+  assert.equal(board.calls[0].options.owner, 'workflow');
+  remove();
+  await settle();
+  assert.deepEqual(board.removed, ['m1']);
+});

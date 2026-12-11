@@ -979,3 +979,55 @@ test('a buffer on the view or a point is dropped, and 0 changes nothing', async 
   assert.deepEqual(h.seen[1], lake);
   assert.equal(h.seen[1].buffer, undefined);
 });
+
+test('a buffered run draws its buffer dashed, a run without one draws none', async () => {
+  const h = areaSetup();
+  const lake = squareArea(39, -120, 10);
+  const run = h.begin(lake, { buffer_km: 2 });
+  const done = await h.runs.done(run.runId);
+  const [first] = done.mapArtifacts;
+  assert.equal(first.kind, 'outline');
+  assert.equal(first.dashed, true);
+  assert.ok(first.positions.length > 4);
+  assert.equal(h.drawn.length, 1, 'shown on the map');
+  const plain = h.begin(squareArea(40, -120, 10), {});
+  const plainDone = await h.runs.done(plain.runId);
+  assert.equal(plainDone.mapArtifacts.length, 0);
+});
+
+test("a live run's buffer is drawn dashed too", async () => {
+  const drawn = [];
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'recent_imagery',
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: {
+      start: async () => ({ summary: 'on' }),
+      stop: () => {},
+      panel: { name: 'ImageryPanel' },
+    },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts: createRunArtifacts({
+      apply: (artifact) => {
+        drawn.push(artifact);
+        return () => drawn.splice(drawn.indexOf(artifact), 1);
+      },
+    }),
+  });
+  const run = runs.start({
+    workflowId: 'recent_imagery',
+    params: { buffer_km: 1 },
+    scope: squareArea(39, -120, 10),
+  });
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded');
+  assert.equal(drawn.length, 1);
+  assert.equal(drawn[0].dashed, true);
+  runs.clear(run.runId);
+  assert.equal(drawn.length, 0, 'clearing the run removes it');
+});

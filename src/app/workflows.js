@@ -56,6 +56,9 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
               ring: artifact.positions.map((p) => [p.lon, p.lat]),
               label: artifact.label || '',
               color,
+              // A run's buffer: drawn dashed, as the board draws an
+              // approximate area, with no size on it.
+              ...(artifact.dashed ? { approximate: true, measure: false } : {}),
             }
           : artifact?.kind === 'track'
             ? {

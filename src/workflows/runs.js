@@ -282,6 +282,22 @@ export function createRuns({
     return bufferedScope(scope, km);
   }
 
+  /** A buffered area's outer rings, to draw dashed round the run's place. */
+  const bufferArtifacts = (area) => {
+    if (!area?.buffer) return [];
+    const { type, coordinates } = area.outline;
+    const outers =
+      type === 'Polygon'
+        ? [coordinates[0]]
+        : coordinates.map((polygon) => polygon[0]);
+    return outers.map((ring) => ({
+      kind: 'outline',
+      positions: ring.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+      dashed: true,
+      label: '',
+    }));
+  };
+
   const NOTHING_LEFT = Object.freeze({
     code: 'refused',
     message: msg('This buffer leaves nothing of the area'),
@@ -327,11 +343,22 @@ export function createRuns({
           }),
         });
       }
+      const outlines = bufferArtifacts(area);
+      if (artifacts && outlines.length) {
+        artifacts.set(runId, outlines);
+        artifacts.show(runId);
+      }
       finish(runId, {
         status: 'succeeded',
         liveOn: holders.get(def.workflowId) === runId,
         summary: String(result?.summary ?? ''),
         error: null,
+        ...(outlines.length
+          ? {
+              mapArtifacts: frozenCopy(outlines),
+              artifactsShown: Boolean(artifacts?.shown(runId)),
+            }
+          : {}),
       });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -405,7 +432,7 @@ export function createRuns({
         steps: [callStep('succeeded'), ...listOf(found?.steps)],
         fallbacks: listOf(found?.fallbacks),
         evidence: listOf(found?.evidence),
-        mapArtifacts: listOf(found?.artifacts),
+        mapArtifacts: [...bufferArtifacts(scope), ...listOf(found?.artifacts)],
         // How the run's results are laid out ('passList'), when not as a list.
         layout: typeof found?.layout === 'string' ? found.layout : null,
       });
