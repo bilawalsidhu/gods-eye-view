@@ -3242,7 +3242,6 @@
       "src/data/trackingClickGesture.js",
       "src/data/vesselTypes.js",
       "src/geo/ellipsoid.js",
-      "src/geo/frustum.js",
       "src/geo/vector.js",
       "src/i18n/marker.js",
       "src/layers/earthquakes/index.js",

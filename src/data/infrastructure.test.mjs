@@ -97,6 +97,56 @@ test('infrastructure factory preserves identity and creates independent state wi
   });
 });
 
+test('the datacenter layer gates its footprints by default, and a presentation override lifts the gate', async (t) => {
+  const lines = ['dc-a', 'dc-b']
+    .map((id, i) => {
+      const lon = i * 0.02;
+      return JSON.stringify({
+        type: 'Feature',
+        id,
+        properties: {},
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [lon, 0],
+              [lon + 0.01, 0],
+              [lon + 0.01, 0.01],
+              [lon, 0.01],
+              [lon, 0],
+            ],
+          ],
+        },
+      });
+    })
+    .join('\n');
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    text: async () => lines,
+  }));
+  for (const [presentation, expected] of [
+    [undefined, 0],
+    [{ datacenters: { footprintMaxHeightM: Number.POSITIVE_INFINITY } }, 2],
+  ]) {
+    const [layer] = createInfrastructureLayers(services(), presentation);
+    const viewer = {
+      scene: { screenSpaceCameraController: { enableInputs: true } },
+    };
+    const fake = bindFakeGroundRenderer(viewer, {
+      eye: { lon: 0, lat: 0, height: 5_000_000 },
+    });
+    fakeInput(viewer);
+    t.after(() => {
+      layer.destroy(viewer);
+      fake.unbind();
+    });
+    await layer.enable(viewer);
+    fake.preRender.raise();
+    assert.equal(fake.set('fills').items.size, expected);
+    assert.equal(layer.getLodDiagnostics().footprints, expected);
+  }
+});
+
 test('dataset URLs still name the complete bundled sources', () => {
   for (const [file, count] of [
     ['datacenters', 4352],

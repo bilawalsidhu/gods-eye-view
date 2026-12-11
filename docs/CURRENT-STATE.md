@@ -6323,13 +6323,13 @@ additional GPU samples or timers, when close-up tile detail refines the floor.
 These limits bound active stem work; they do not reduce the materialized entity
 count.
 
-Datacenter building footprints (ground fills) are built only with the camera at
-30 km or lower, held to 34.5 km once built, and only for visible halls in frame
-within 60 km of the camera; the selected hall keeps its footprint at any
-height. Zooming out past the gate or panning a hall well out of frame lets its
-ground geometry go. From farther out datacenters draw markers only, so the
-layer starts no Cesium geometry workers there. Other local GeoJSON layers
-(dams, Data Library layers) still build every fill once.
+Datacenter building footprints (ground fills) are built only for visible
+halls in frame within 60 km of the camera, from 30 km down. Once built, the
+set in frame keeps updating up to 34.5 km. The selected hall keeps its
+footprint at any height. From farther out, with no hall selected,
+datacenters draw markers only and start no Cesium geometry workers. Other
+local GeoJSON layers (dams, Data Library layers) still build every fill
+once.
 
 ## Keyboard interaction and focus
 

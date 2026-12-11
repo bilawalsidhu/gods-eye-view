@@ -38,8 +38,7 @@ import {
   applyInfraEvictionGrace,
   shouldRecomputeInfraLod,
   infraFootprintsNear,
-  infraFootprintInFrame,
-  selectInfraFootprints,
+  infraFootprintSlack,
 } from './localGeojsonLod.js';
 import {
   SPATIAL_FACILITY_LOD_SWITCH_PX,
@@ -788,8 +787,9 @@ export function createLocalGeoJsonLayer(
     globeDotAlpha = 0.95,
     globeDotMinHeightM = 1_500_000,
     // Camera height (m) at or below which polygon fills are built, and then
-    // only for features in frame (`INFRA_FOOTPRINT_MAX_HEIGHT_M`). Infinity
-    // builds every fill once, at any height.
+    // only for visible features in frame. The selected feature's fill is
+    // built at any height. Infinity (the default) builds every fill once.
+    // Datacenters pass INFRA_FOOTPRINT_MAX_HEIGHT_M (30 km).
     footprintMaxHeightM = Number.POSITIVE_INFINITY,
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
@@ -949,6 +949,8 @@ export function createLocalGeoJsonLayer(
   });
   let _removeSelectionListeners = null;
   let _lastVisibilityUpdate = 0;
+  /** When the walks last chose the fills to build. */
+  let _lastFootprintPlanMs = Number.NEGATIVE_INFINITY;
   let _destroyed = false;
   let _loadPromise = null;
   let _loadController = null;
@@ -1134,7 +1136,8 @@ export function createLocalGeoJsonLayer(
    * record let go draws as it did, the one selected takes the focus-bracket
    * badge (or a larger ringed dot or pin) and, a polygon, a brighter fill
    * under a crisp outline of its footprint. One Map read when nothing
-   * changed; a change rewrites the two records' own items and nothing else.
+   * changed. A change rewrites the two records' own items. Selecting a
+   * polygon whose fill has yet to be built also rebuilds its fill set.
    * @param {object} drawn The built sets and parts.
    * @param {object|null} [selected] The selected context, over the store's.
    * @returns {boolean} Whether the selection changed.
@@ -1200,10 +1203,10 @@ export function createLocalGeoJsonLayer(
       const pins = changed.filter((record) => record.part.kind === 'point');
       if (pins.length) drawn.sets.pins.upsert(pins.map(pinItem));
     }
-    // The selected footprint is drawn at any height: built now if it was
-    // not, and left for the next walk to drop once let go.
-    if (next?.part.kind === 'polygon' && !drawn.footprints.has(next.id))
-      drawFootprints(drawn, [...drawn.footprints, next.id]);
+    // The selected footprint is drawn at any height. An unbuilt one joins
+    // the set here so the upsert below adds it. The next walk drops it
+    // once let go.
+    if (next?.part.kind === 'polygon') drawn.footprints.add(next);
     upsertFootprints(drawn, changed);
     drawn.sets.selection.set(next ? selectionOutlineItems(next) : []);
     // The next walk re-reads the LOD set and the badge stagger around it.
@@ -1309,8 +1312,9 @@ export function createLocalGeoJsonLayer(
   };
 
   /**
-   * Build the sets for the parsed features: a fill for each polygon, a
-   * draped line for each line, a pin for each point, and a stem and its dot
+   * Build the sets for the parsed features: a fill for each polygon (with a
+   * finite footprintMaxHeightM the walks build them instead), a draped
+   * line for each line, a pin for each point, and a stem and its dot
    * for each polygon and point. Hidden until the enable finishes, as the
    * loader's data source was. Each record's context is made here and
    * registered by the caller once the build has succeeded.
@@ -1347,10 +1351,9 @@ export function createLocalGeoJsonLayer(
       ),
       count: new Set(parts.map((part) => localFeatureKey(part.feature))).size,
       // The polygon records whose fills are built, and whether the camera
-      // was near enough for footprints when they were chosen.
+      // was near enough for footprints at the last plan.
       footprints: new Set(),
       footprintsNear: false,
-      polygonRecords: [],
     };
     const prefix = `${setPrefix}:${++builds}`;
     try {
@@ -1386,7 +1389,6 @@ export function createLocalGeoJsonLayer(
         });
       }
 
-      const fills = [];
       const lines = [];
       const pins = [];
       for (const part of parts) {
@@ -1575,19 +1577,15 @@ export function createLocalGeoJsonLayer(
           enumerable: true,
         });
         built.records.push(record);
-        if (part.kind === 'polygon') {
-          built.polygonRecords.push(record);
-          // Gated, the walks choose the fills to build.
-          if (!footprintsGated) {
-            fills.push(fillItem(record));
-            built.footprints.add(record.id);
-          }
-        } else if (!useBadgeMarkers) pins.push(pinItem(record));
+        if (part.kind !== 'polygon' && !useBadgeMarkers)
+          pins.push(pinItem(record));
       }
-      if (fills.length) {
-        sets.fills.set(fills.filter((item) => item.height === 'clampGround'));
-        sets.raised.set(fills.filter((item) => item.height !== 'clampGround'));
-      }
+      // Gated, the walks choose the fills to build.
+      if (!footprintsGated)
+        drawFootprints(
+          built,
+          built.records.filter((record) => record.part.kind === 'polygon'),
+        );
       sets.lines.set(lines);
       // On the Atlas tiers, drawn first in the current tier (the dot until a
       // tier is read), never through the legacy badge switch.
@@ -1691,8 +1689,9 @@ export function createLocalGeoJsonLayer(
   }
 
   /**
-   * Show, hide or recolour built fills in place. A record whose fill is not
-   * built is left out: an upsert would add it, and rebuild the set.
+   * Show, hide or recolour the fills of these records in `drawn.footprints`.
+   * To add a fill, put its record in `drawn.footprints` first. The upsert
+   * then adds it and rebuilds its set.
    * @param {object} drawn
    * @param {Iterable<object>} records
    */
@@ -1700,7 +1699,7 @@ export function createLocalGeoJsonLayer(
     const ground = [];
     const raised = [];
     for (const record of records) {
-      if (record.part.kind !== 'polygon' || !drawn.footprints.has(record.id))
+      if (record.part.kind !== 'polygon' || !drawn.footprints.has(record))
         continue;
       (record.part.raised ? raised : ground).push(fillItem(record));
     }
@@ -1709,84 +1708,69 @@ export function createLocalGeoJsonLayer(
   }
 
   /**
-   * Build exactly these fills, letting go of the rest (their ground
-   * geometry with them). A set none of whose fills changed is not touched.
+   * Build the fills of exactly these polygon records and let go of the
+   * rest, with their ground geometry. Each `set` rebuilds that set's
+   * primitives, so a set whose fills stay the same is left alone.
    * @param {object} drawn
-   * @param {Iterable<string>} ids Polygon record ids.
+   * @param {Iterable<object>} records Polygon records.
    */
-  function drawFootprints(drawn, ids) {
-    const next = new Set(ids);
-    const ground = [];
-    const raised = [];
+  function drawFootprints(drawn, records) {
+    const next = new Set(records);
     let groundChanged = false;
     let raisedChanged = false;
-    for (const recordId of new Set([...next, ...drawn.footprints])) {
-      const record = drawn.parts.get(recordId)?.carrier.record;
-      if (!record || record.part.kind !== 'polygon') continue;
-      const keep = next.has(recordId);
-      if (keep !== drawn.footprints.has(recordId)) {
-        if (record.part.raised) raisedChanged = true;
-        else groundChanged = true;
-      }
-      if (keep) (record.part.raised ? raised : ground).push(fillItem(record));
-    }
-    drawn.footprints = new Set(
-      [...next].filter(
-        (recordId) =>
-          drawn.parts.get(recordId)?.carrier.record?.part.kind === 'polygon',
-      ),
-    );
-    if (groundChanged) drawn.sets.fills.set(ground);
-    if (raisedChanged) drawn.sets.raised.set(raised);
+    const note = (record) => {
+      if (record.part.raised) raisedChanged = true;
+      else groundChanged = true;
+    };
+    for (const record of next) if (!drawn.footprints.has(record)) note(record);
+    for (const record of drawn.footprints) if (!next.has(record)) note(record);
+    drawn.footprints = next;
+    if (groundChanged)
+      drawn.sets.fills.set(
+        [...next].filter((record) => !record.part.raised).map(fillItem),
+      );
+    if (raisedChanged)
+      drawn.sets.raised.set(
+        [...next].filter((record) => record.part.raised).map(fillItem),
+      );
   }
 
   /**
-   * Choose the fills a walk leaves built: near the ground, the visible
-   * features in frame; from higher up, the selected one alone.
+   * Leave built the fills a walk wants: the selected feature's at any
+   * height, and near the ground those of the visible features in frame.
    * @param {object} drawn
    * @param {object} pose The walk's camera pose.
-   * @param {object} sizing The walk's sizing, whose frustum planes it shares.
+   * @param {ReturnType<typeof groundOf>} ground
    */
-  function planFootprints(drawn, pose, sizing) {
+  function planFootprints(drawn, pose, ground) {
     if (!footprintsGated) return;
     const near = infraFootprintsNear(
-      pose?.height,
+      pose.height,
       drawn.footprintsNear,
       footprintMaxHeightM,
     );
     drawn.footprintsNear = near;
-    let planes = null;
-    if (near && pose?.position) {
-      sizing.planes ??= viewPlanes(pose);
-      planes = sizing.planes;
-    }
-    const candidates = [];
-    for (const record of drawn.polygonRecords) {
-      if (!record.selected && !(near && record.visible)) continue;
-      const sphere = record.part.sphere;
-      candidates.push({
-        id: record.id,
-        selected: record.selected,
-        visible: record.visible,
-        inFrame:
-          near &&
-          infraFootprintInFrame({
+    const planes = near ? viewPlanes(pose) : null;
+    const held = infraFootprintSlack(footprintMaxHeightM, true);
+    const entering = infraFootprintSlack(footprintMaxHeightM, false);
+    const records = [];
+    for (const record of drawn.records) {
+      if (record.part.kind !== 'polygon') continue;
+      if (
+        record.selected ||
+        (near &&
+          record.visible &&
+          footprintInFrame(
+            record,
+            pose,
             planes,
-            center: sphere?.center,
-            radiusM: sphere?.radius,
-            distanceM: sphere
-              ? distance(pose.position, sphere.center)
-              : Number.NaN,
-            drawn: drawn.footprints.has(record.id),
-            maxHeightM: footprintMaxHeightM,
-          }),
-      });
+            ground,
+            drawn.footprints.has(record) ? held : entering,
+          ))
+      )
+        records.push(record);
     }
-    const plan = selectInfraFootprints(candidates, {
-      near,
-      drawnIds: drawn.footprints,
-    });
-    if (plan.changed) drawFootprints(drawn, plan.ids);
+    drawFootprints(drawn, records);
   }
 
   /** Fly to where a clicked part stands, holding camera input meanwhile. */
@@ -1877,7 +1861,8 @@ export function createLocalGeoJsonLayer(
      * full materialized set. `active < total` means the declutter is engaged.
      * `budgetLimit` is the cap the last camera-height band produced; `computed`
      * is false until the first post-enable walk has run the selection.
-     * @returns {{total:number, active:number, budgetLimit:number, computed:boolean}}
+     * `footprints` is how many polygon fills are built.
+     * @returns {{total:number, active:number, budgetLimit:number, computed:boolean, footprints:number}}
      */
     getLodDiagnostics: () => ({
       total: _stemRecords.length,
@@ -2312,11 +2297,17 @@ export function createLocalGeoJsonLayer(
             }
             const stemsOnly = !due && !tierChanged && !groundContinuation;
             if (!stemsOnly) _lastVisibilityUpdate = now;
+            // Ground sampling may continue every frame. Pace fill planning
+            // separately so forced walks still update the set immediately.
+            const footprintsDue =
+              !stemsOnly &&
+              (due || now - _lastFootprintPlanMs >= VISIBILITY_UPDATE_MS);
+            if (footprintsDue) _lastFootprintPlanMs = now;
 
             if (hasGlobeDots && syncGlobeDotBand(drawn, pose.height)) {
               // Up among the globe dots nothing below is drawn; the walk
               // that follows the descent redraws the tier as it finds it.
-              if (!stemsOnly) planFootprints(drawn, pose, {});
+              if (footprintsDue) planFootprints(drawn, pose, groundOf(viewer));
               _groundBudgetContinuation = false;
               _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
               if (atlasTiered) atlasTier.factor = atlasStems.factor;
@@ -2656,7 +2647,7 @@ export function createLocalGeoJsonLayer(
               );
             }
             writeChanges(drawn, moved, shown);
-            planFootprints(drawn, pose, sizing);
+            if (footprintsDue) planFootprints(drawn, pose, sizing.ground);
             // Tiles ARE streaming in: real progress re-opens the give-up budget
             // so the records still waiting get their own bounded run of retries.
             if (sizing.groundSampleProgress) {
@@ -3239,6 +3230,60 @@ function refreshLocalTerrainFloor(sizing, record) {
 
 const groundSampleLow = { x: 0, y: 0, z: 0 };
 const groundSampleHigh = { x: 0, y: 0, z: 0 };
+const footprintLow = { x: 0, y: 0, z: 0 };
+const footprintHigh = { x: 0, y: 0, z: 0 };
+
+/**
+ * Test a fill within reach against the camera's frame. A clamped fill
+ * drapes the ground, so move its bounding sphere to the sampled height
+ * or the loaded terrain. While both are unknown, test the full range of
+ * heights a ground sample can accept.
+ * @param {object} record A polygon record.
+ * @param {object} pose The walk's camera pose.
+ * @param {ReturnType<typeof viewPlanes>} planes Null means reach alone counts.
+ * @param {ReturnType<typeof groundOf>} ground
+ * @param {{reachM:number, marginM:number}} slack From `infraFootprintSlack`.
+ * @returns {boolean}
+ */
+function footprintInFrame(record, pose, planes, ground, slack) {
+  const { center, radius } = record.part.sphere;
+  if (distance(pose.position, center) - radius > slack.reachM) return false;
+  if (!planes) return true;
+  let low = center;
+  let high = center;
+  if (!record.part.raised) {
+    let height = record.groundSampled ? record.groundHeight : null;
+    if (height === null && ground.globeShown) {
+      const terrain = ground.heights.now(record, { against: 'terrain' });
+      if (
+        terrain !== null &&
+        Math.abs(terrain) <= GROUND_SAMPLE_MAX_ABS_HEIGHT_M
+      )
+        height = terrain;
+    }
+    low = fromDegreesInto(
+      record.lon,
+      record.lat,
+      height ?? -GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
+      footprintLow,
+    );
+    high =
+      height === null
+        ? fromDegreesInto(
+            record.lon,
+            record.lat,
+            GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
+            footprintHigh,
+          )
+        : low;
+  }
+  // The whole vertical, expanded by radius and margin, must miss one plane.
+  const outside = -(radius + slack.marginM);
+  for (const { normal, w } of planes)
+    if (dot(normal, low) + w < outside && dot(normal, high) + w < outside)
+      return false;
+  return true;
+}
 
 /**
  * Whether the camera can see the ground under the record: inside the view

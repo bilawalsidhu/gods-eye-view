@@ -20,6 +20,8 @@ export function fakeDrawPort() {
       show: spec.show !== false,
       disposed: false,
       writes: 0,
+      // How many times set replaced every item (a rebuild in the real port).
+      replaced: 0,
       ready: new Set(),
       loadFailed: new Set(),
     };
@@ -34,6 +36,7 @@ export function fakeDrawPort() {
       set: (items) =>
         write(() => {
           record.items.clear();
+          record.replaced += 1;
           for (const item of items) record.items.set(item.id, item);
         }),
       upsert: (items) =>

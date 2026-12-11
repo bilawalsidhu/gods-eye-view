@@ -74,16 +74,17 @@ heights stand their pin on the stem's tip. Edges follow rhumb lines.
 `createLocalGeoJsonLayer(options, services)` and existing infrastructure overlay
 helpers. Its options also take `loadFeatures({ signal })`, a loader resolving to
 GeoJSON features in place of `url`, and `featureColor(properties)`, a CSS colour
-per feature for its fill, stem, dot, pin and label accent, and
-`footprintMaxHeightM`, the camera height at or below which polygon fills are
-built, and then only for visible features in frame (by default `Infinity`:
-every fill once; datacenters use `INFRA_FOOTPRINT_MAX_HEIGHT_M`, 30 km). The layer it returns
+per feature for its fill, stem, dot, pin and label accent.
+`footprintMaxHeightM` is the camera height at or below which polygon fills
+are built, and then only for visible features in frame. The selected feature's
+fill is built at any height. The default, `Infinity`, builds every fill once.
+Datacenters use `INFRA_FOOTPRINT_MAX_HEIGHT_M` (30 km). The layer it returns
 also has `dropCachedFeatures()`, so the next `enable` loads again, and
 `replaceFeatures(viewer, features)`, which draws a new feature set in place of
 the current one: the current one stays drawn until the new one is built, and
-stays if that fails (the call then rejects). `gods-eye-view/infrastructure/lod` exports the existing LOD policy helpers.
-Consumers use the package exports, which do not import standalone application
-globals.
+stays if that fails (the call then rejects). `gods-eye-view/infrastructure/lod`
+exports the existing LOD policy helpers. Consumers use the package exports,
+which do not import standalone application globals.
 
 Dataset files and source/license notices remain under `src/data/local_data/`.
 Their input counts are 4,352 datacenter features and 706 dam features. A multipart
