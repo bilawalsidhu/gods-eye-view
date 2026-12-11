@@ -7,7 +7,7 @@ import { createAnimation } from './animation.js';
 import { createRetention } from './retention.js';
 import { createRendering } from './rendering.js';
 import { createJamCallouts } from './jamCallouts.js';
-import { createControls } from './controls.js';
+import { createControls, trafficBracketAlphaForAltitude } from './controls.js';
 import { createLifecycle } from './lifecycle.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -380,19 +380,50 @@ test('Core default vehicleSprites renders 302-angle car view-sheet and scales br
     'view-sheet frames already encode oblique 3D perspective without flat ground-plane distortion',
   );
 
-  // Far city zoom (~1800 m): brackets stay compact and high-contrast.
+  // Far city zoom (~1800 m): brackets stay compact and tapered to avoid freeway hash.
   const farDetected = f.parts.controls.methods.getDetectableObjects();
   assert.equal(farDetected.length, 1);
-  assert.ok(farDetected[0].bracketAlpha >= 0.9);
+  assert.ok(
+    farDetected[0].bracketAlpha <= 0.4,
+    `expected city-zoom free-flow bracket alpha to taper (got ${farDetected[0].bracketAlpha})`,
+  );
+  assert.equal(farDetected[0].bracketCasing, false);
   const farHalfW = farDetected[0].bracketHalfWidth;
 
-  // Close street zoom (~160 m): brackets expand smoothly to hug the drawn car.
+  // Close street zoom (~160 m): brackets expand smoothly, hold full contrast, and enable daylight casing.
   camDist = 160;
   const nearDetected = f.parts.controls.methods.getDetectableObjects();
   assert.equal(nearDetected.length, 1);
+  assert.ok(nearDetected[0].bracketAlpha >= 0.9);
+  assert.equal(nearDetected[0].bracketCasing, true);
   assert.ok(
     nearDetected[0].bracketHalfWidth > farHalfW + 4,
     `expected close street bracket (${nearDetected[0].bracketHalfWidth}) to expand well beyond city zoom (${farHalfW})`,
+  );
+
+  // Under NVG/FLIR/CRT presets, daylight dark casing stays off.
+  f.state._stylePreset = 'nvg';
+  assert.equal(
+    f.parts.controls.methods.getDetectableObjects()[0].bracketCasing,
+    false,
+  );
+  // Elevated cities (e.g. Denver 1600 m ground, camera at 1660 m ellipsoid = 60 m AGL)
+  // must still receive street-level casing and near-altitude alpha, not city-overview taper.
+  f.state._stylePreset = 'normal';
+  f.state._viewHeightEstimate = 1600;
+  camDist = 1660;
+  const denverStreet = f.parts.controls.methods.getDetectableObjects();
+  assert.equal(denverStreet.length, 1);
+  assert.equal(denverStreet[0].bracketCasing, true);
+  assert.ok(denverStreet[0].bracketAlpha >= 0.9);
+  f.state._viewHeightEstimate = 0;
+
+  // Jam brackets remain prominent even at city overview while free-flow tapers.
+  assert.ok(trafficBracketAlphaForAltitude('veh_jam', 1200) >= 0.85);
+  assert.ok(trafficBracketAlphaForAltitude('veh_free', 1200) <= 0.4);
+  assert.ok(
+    trafficBracketAlphaForAltitude('veh_free', 750) <
+      trafficBracketAlphaForAltitude('veh_free', 200),
   );
 });
 
