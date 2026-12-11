@@ -232,6 +232,17 @@ const modeOptions = computed(() =>
         step="1"
         :aria-label="t('Imagery opacity')"
         :disabled="!view.opacityEnabled" /><UiButton
+        v-if="view.inRun"
+        id="ri-clouds"
+        class="data-toggle-chip ri-clouds"
+        :pressed="view.clouds.shown"
+        pressed-class="active"
+        :label="view.clouds.label"
+        :aria-disabled="String(!view.clouds.available)"
+        ><UiIcon
+          :name="view.clouds.shown ? 'cloud' : 'cloud_off'"
+          :size="null" /></UiButton
+      ><UiButton
         id="ri-swap"
         :class="[
           'data-toggle-chip ri-swap',

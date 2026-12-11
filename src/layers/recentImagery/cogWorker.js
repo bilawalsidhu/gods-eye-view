@@ -24,6 +24,7 @@ import {
 import { clippedShare, isBrightScene, paintReflectance } from './tone.js';
 import { boxKey, boxSideKm } from './model.js';
 import {
+  cloudMask,
   cloudShare,
   countAt,
   projectSamples,
@@ -899,8 +900,9 @@ export function createCogHandler({
   }
 
   /**
-   * Cloud over the box from the day's SCL files: the first scene with a
-   * class at a sample point decides it. A scene that fails is skipped; with
+   * Cloud over the box from the day's SCL files, with the grid of cloud
+   * cells it counts: the first scene with a class at a sample point decides
+   * it. A scene that fails is skipped; with
    * every scene failed, the first failure is thrown.
    */
   async function measureCloud({ box, scenes }, signal) {
@@ -952,7 +954,10 @@ export function createCogHandler({
       }
     }
     if (failures.length === masked.length) throw failures[0];
-    const result = cloudShare(decided);
+    const result = {
+      ...cloudShare(decided),
+      mask: cloudMask(decided, points.cols, points.rows),
+    };
     // A day with a failed scene may be missing points; it is not kept.
     if (!failures.length) siteClouds.set(key, result);
     return { bytes: null, drawn: false, result };

@@ -6497,7 +6497,7 @@ button.airport-link:focus-visible {
 .view-context__imagery #ri-controls {
   display: grid;
   height: auto;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.45rem 0.7rem;
 }
@@ -6526,7 +6526,30 @@ button.airport-link:focus-visible {
 }
 
 .view-context__imagery #ri-controls .ri-exports {
-  grid-column: 2;
+  grid-column: 2 / -1;
+}
+
+/* Show clouds ends the opacity row: a square icon toggle. Off, its crossed
+   cloud is see-through; with no cloud map for the day it fades further and
+   only its tooltip says why. */
+.view-context__imagery #ri-controls .ri-clouds {
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+}
+
+.view-context__imagery #ri-controls .ri-clouds .ui-icon {
+  font-size: 18px;
+}
+
+.view-context__imagery #ri-controls .ri-clouds:not(.active) .ui-icon {
+  opacity: 0.55;
+}
+
+.view-context__imagery #ri-controls .ri-clouds[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .view-context__imagery
