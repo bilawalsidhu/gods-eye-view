@@ -1022,7 +1022,12 @@ in the new area's colour that opens Draw's five colours in a line (Draw's
 own colour stays as it was); one pressed, Setup waits ("Draw the new area for …", Draw's hint,
 Cancel drawing) while Draw takes one shape, then comes back with that shape
 picked and marked "just drawn". Esc or Cancel drawing gives back the place
-picked before. With nowhere to run, the shapes show at once. A drawn shape's
+picked before. With nowhere to run, the shapes show at once. On a drawn,
+imported or found area or line, Buffer (km, after "Runs on") grows the shape
+by that much, or shrinks an area by up to 5 km; the run draws the buffered
+outline dashed and its name says so ("Lake Tahoe + 2 km · Recent imagery").
+The Buffer starts at 0 for each place, Edit shows the run's own, and the
+view, a pin and Next pass of a satellite have none. A drawn shape's
 card opens Setup on that shape. The list
 follows the selection and the drawings; Run refuses when the place it shows
 has gone rather than run somewhere else. Setup keeps what was entered

@@ -85,7 +85,10 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   `appliesTo.geometry` narrow where it is suggested (`workflowApplies`);
   `appliesTo.moving: false` keeps a moving item (an aircraft, a ship, a
   satellite: an `entity` scope with `moving: true`) from being where it runs.
-  `scopeFits(def, scope)` says whether a scope will do.
+  `scopeFits(def, scope)` says whether a scope will do. A workflow that takes
+  `aoi` takes a buffer (`buffers: true` on the definition) unless it says
+  `buffer: false`, as Next pass of a satellite does: only the place's centre
+  counts there.
   `controls` are Setup form hints, one per argument; `defaultParams(def)` is
   their defaults. A control with `when: { param, value }` shows only while
   another control holds that value. `toArgs(params, scope)` builds the tool's arguments
@@ -122,6 +125,18 @@ message }`: a tool's own `ToolError` message, else code `internal` with a
   (`src/app/workflows.js`), and a `track`, `[{ lat, lon }]`. `showPath(runId, index)` draws item `index`'s
   track with the run's overlays, or takes it away when it already shows; the
   record's `pathShown` is the item whose path shows, or null.
+- A run's buffer is `params.buffer_km`, in kilometres on a 0.5 km step: −5 to
+  50 for an area, 0 to 50 for a line (`BUFFER_LIMITS`, `bufferable(def,
+scope)` and `bufferProblem(km, geometry)` in
+  `src/workflows/bufferRules.js`). Out of its limits, `start` throws
+  `RunError` `invalid_request`; on the view, an item, a point or a workflow
+  without buffers it is dropped. The run's stored input keeps the place as
+  given; the tool or live workflow gets the buffered scope (`bufferedScope`
+  in `src/workflows/buffer.js`: the outline grown or shrunk with Clipper2,
+  islands kept apart, at most 4,000 points), and the run draws its outline
+  dashed with the run's overlays. A buffer that leaves nothing of the area
+  fails the run with code `refused`. Recent Imagery takes a buffered area's
+  own box, with no padding on top.
 - `createRunArtifacts({ apply })` keeps each run's map overlays as plain data.
   `apply(artifact)` draws one and returns its removal. Showing a run's overlays
   again draws what was stored; reopening a run never calls its tool. Cancelling
@@ -145,7 +160,12 @@ page lists the runs made there), from a drawn shape's card in
 Context, from the omnibar
 ("live cameras in Austin", "run next satellite pass here";
 `src/ui/omnibarWorkflows.js`), or from voice and typed chat with the
-`run_workflow` action (`src/voice/workflowActions.js`).
+`run_workflow` action (`src/voice/workflowActions.js`). That action takes an
+`areaId`, an area on the map (the id `resolve_area` gave the area it drew, a
+drawn area's `drawn:<markId>` or its mark id), which wins over `place` and
+`where`, and a `buffer_km`; an `areaId` not on the map is refused with code
+`AREA_NOT_FOUND`. Runs from typed chat have origin `chat`, spoken ones
+`voice`.
 
 ## Services
 
