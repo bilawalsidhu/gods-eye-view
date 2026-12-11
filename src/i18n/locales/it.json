@@ -5320,5 +5320,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "A portata · incidenza {inc}°, {deg}° dal nadir · a {km} km a destra della traccia",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "A portata · incidenza {inc}°, {deg}° dal nadir · a {km} km a sinistra della traccia",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Al limite della portata · incidenza {inc}°, {deg}° dal nadir · a {km} km a destra della traccia",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Al limite della portata · incidenza {inc}°, {deg}° dal nadir · a {km} km a sinistra della traccia"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Al limite della portata · incidenza {inc}°, {deg}° dal nadir · a {km} km a sinistra della traccia",
+  "Buffer: {min} to {max} km, in steps of {step} km": "Margine: da {min} a {max} km, a passi di {step} km",
+  "Buffer": "Margine",
+  "{name} + {km} km": "{name} + {km} km",
+  "{name} − {km} km": "{name} − {km} km",
+  "This buffer leaves nothing of the area": "Questo margine non lascia nulla dell’area"
 }

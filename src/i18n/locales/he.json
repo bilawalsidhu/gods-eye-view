@@ -5320,5 +5320,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "בהישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ מימין למסלול",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "בהישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ משמאל למסלול",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "בקצה ההישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ מימין למסלול",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "בקצה ההישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ משמאל למסלול"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "בקצה ההישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ משמאל למסלול",
+  "Buffer: {min} to {max} km, in steps of {step} km": "שוליים: {min} עד {max} ק״מ, בצעדים של {step} ק״מ",
+  "Buffer": "שוליים",
+  "{name} + {km} km": "{name} + {km} ק״מ",
+  "{name} − {km} km": "{name} − {km} ק״מ",
+  "This buffer leaves nothing of the area": "השוליים האלה לא משאירים דבר מהאזור"
 }

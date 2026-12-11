@@ -47,15 +47,24 @@ const found = defineTool({
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function mount(t, { controls = [] } = {}) {
+function mount(t, { controls = [], geometry = ['polygon'] } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'dark_ships',
     tool: 'find_ships',
     title: 'Dark ships',
     group: 'detect',
-    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
+    appliesTo: { scopes: ['aoi', 'scene'], geometry },
     controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }, ...controls],
+  });
+  // As Next pass of a satellite: only the place's centre counts.
+  registry.register({
+    workflowId: 'next_pass',
+    tool: 'find_ships',
+    title: 'Next pass',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon', 'point'] },
+    buffer: false,
   });
   const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
   const pinia = createPinia();
@@ -355,4 +364,121 @@ test('Setup opened on a place ends a New area still drawing', async (t) => {
   await tick();
   await nextTick();
   assert.equal(store.setupScopeKey, 'view', 'a late shape does not take over');
+});
+
+const placeOf = (key, name, geometry, positions) => ({
+  key,
+  label: name,
+  markId: `m-${key}`,
+  scope: { kind: 'aoi', geometry, positions, name, markId: `m-${key}`, drawn: true },
+});
+const AREA_A = placeOf('a', 'Area A', 'polygon', drawnOption('x', 'A').scope.positions);
+const AREA_B = placeOf('b', 'Area B', 'polygon', drawnOption('x', 'B').scope.positions);
+const LINE = placeOf('l', 'Line 1', 'line', [
+  { lat: 51.9, lon: 4.0 },
+  { lat: 52.0, lon: 4.3 },
+]);
+const PIN = placeOf('p', 'Pin 1', 'point', [{ lat: 51.9, lon: 4.0 }]);
+const bufferField = () => $('[data-param="buffer_km"] input');
+async function pick(store, key) {
+  store.setupScopeKey = key;
+  await nextTick();
+}
+async function typeBuffer(value) {
+  const input = bufferField();
+  input.value = String(value);
+  input.dispatchEvent(new Event('input'));
+  await nextTick();
+}
+
+test('shows Buffer for a drawn area and a line, not for the view or a point', async (t) => {
+  const { store, setPlaces } = mount(t, { geometry: ['polygon', 'line', 'point'] });
+  setPlaces([VIEW, AREA_A, LINE, PIN]);
+  store.publishScopes([VIEW, AREA_A, LINE, PIN]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  assert.ok(bufferField(), 'a drawn area has a Buffer');
+  assert.match(text($('[data-param="buffer_km"]')), /Buffer.*km/);
+  assert.equal(bufferField().value, '0', 'no buffer until one is set');
+  await pick(store, 'l');
+  assert.ok(bufferField(), 'a line has a Buffer');
+  await pick(store, 'view');
+  assert.equal(bufferField(), null, 'the view has none');
+  await pick(store, 'p');
+  assert.equal(bufferField(), null, 'a point has none');
+});
+
+test('Buffer is hidden for Next pass of a satellite', async (t) => {
+  const { store, setPlaces } = mount(t);
+  setPlaces([VIEW, AREA_A]);
+  store.publishScopes([VIEW, AREA_A]);
+  store.openSetup('next_pass', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  assert.equal(bufferField(), null);
+});
+
+test('Buffer resets when the place changes', async (t) => {
+  const { store, setPlaces } = mount(t);
+  setPlaces([VIEW, AREA_A, AREA_B]);
+  store.publishScopes([VIEW, AREA_A, AREA_B]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  await typeBuffer(5);
+  assert.equal(bufferField().value, '5');
+  await pick(store, 'b');
+  assert.equal(bufferField().value, '0', 'a new place starts with no buffer');
+  store.openSetup('dark_ships', { place: { label: 'Lake Tahoe', scope: AREA_A.scope, bufferKm: 2 } });
+  await nextTick();
+  assert.equal(bufferField().value, '2', 'a given place brings its own buffer');
+});
+
+test('a line’s Buffer has no negative values', async (t) => {
+  const { store, setPlaces } = mount(t, { geometry: ['polygon', 'line'] });
+  setPlaces([VIEW, AREA_A, LINE]);
+  store.publishScopes([VIEW, AREA_A, LINE]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  assert.equal(bufferField().min, '-5', 'an area can shrink');
+  assert.equal(bufferField().max, '50');
+  assert.equal(bufferField().step, '0.5');
+  await pick(store, 'l');
+  assert.equal(bufferField().min, '0', 'a line only grows');
+});
+
+test('Run sends buffer_km', async (t) => {
+  const { store, setPlaces } = mount(t);
+  setPlaces([VIEW, AREA_A]);
+  store.publishScopes([VIEW, AREA_A]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  await typeBuffer(5);
+  submit();
+  await nextTick();
+  assert.equal(store.runs.length, 1);
+  assert.equal(store.runs[0].resolvedInput.params.buffer_km, 5);
+  assert.equal(store.runs[0].resolvedInput.params.hours, 24);
+});
+
+test('Run with no buffer sends none, and a buffer out of its limits does not run', async (t) => {
+  const { store, setPlaces } = mount(t);
+  setPlaces([VIEW, AREA_A]);
+  store.publishScopes([VIEW, AREA_A]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  await typeBuffer(80);
+  submit();
+  await nextTick();
+  assert.equal(store.runs.length, 0);
+  assert.match(text($('.workflow-message')), /Buffer.*-5.*50 km/);
+  await typeBuffer(0);
+  submit();
+  await nextTick();
+  assert.equal(store.runs.length, 1);
+  assert.equal('buffer_km' in store.runs[0].resolvedInput.params, false);
 });

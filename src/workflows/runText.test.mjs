@@ -102,3 +102,12 @@ test('a run ran when it last started; a queued one when it was made', () => {
   assert.equal(runRanAt({ createdAt: 1000, startedAt: 5000 }), 5000);
   assert.equal(runRanAt({ createdAt: 1000, startedAt: null }), 1000);
 });
+
+test('a buffered run’s name says how far its place grew or shrank', () => {
+  const run = (km) => ({ title: 'Recent imagery', placeName: 'Lake Tahoe', resolvedInput: { params: { buffer_km: km }, scope: { kind: 'aoi', geometry: 'polygon' } } });
+  assert.equal(runName(run(2)), 'Lake Tahoe + 2 km · Recent imagery');
+  assert.equal(runName(run(-1)), 'Lake Tahoe − 1 km · Recent imagery');
+  assert.equal(runName(run(0)), 'Lake Tahoe · Recent imagery');
+  assert.equal(runName(run(2.5)), 'Lake Tahoe + 2.5 km · Recent imagery');
+  assert.equal(runName({ ...run(2), name: 'Tahoe watch' }), 'Tahoe watch', 'the person’s own name stays');
+});

@@ -341,3 +341,42 @@ test('Setup on a place for a workflow that is not installed keeps a New area bei
   assert.ok(store.drawing, 'the drawing goes on');
   assert.equal(store.setupWorkflowId, 'things');
 });
+
+test('the buffer is not kept as a session setting', async () => {
+  const { store, runs } = setup();
+  const run = store.start({
+    workflowId: 'things',
+    params: { buffer_km: 5 },
+    scope: AREA,
+  }).run;
+  await runs.done(run.runId);
+  const def = store.workflows.find((item) => item.workflowId === 'things');
+  assert.equal('buffer_km' in store.settingsOf(def), false);
+  store.openSetup('things', { params: run.resolvedInput.params });
+  assert.equal(
+    'buffer_km' in store.settingsOf(def),
+    false,
+    'Set up again keeps it out too',
+  );
+});
+
+test('Edit shows the run’s own buffer', async () => {
+  const { store, runs } = setup();
+  const run = store.start({
+    workflowId: 'things',
+    params: { buffer_km: 2 },
+    scope: AREA,
+  }).run;
+  await runs.done(run.runId);
+  store.editRun(run.runId);
+  const given = store.scopeOptions.find((option) => option.key === 'given');
+  assert.equal(given.bufferKm, 2);
+  assert.equal(given.geometry, 'polygon', 'Setup knows the place is an area');
+  store.closeSetup();
+  store.openSetup('things', { place: { label: 'Area 3', scope: AREA } });
+  assert.equal(
+    store.scopeOptions.find((option) => option.key === 'given').bufferKm,
+    0,
+    'no buffer unless given',
+  );
+});

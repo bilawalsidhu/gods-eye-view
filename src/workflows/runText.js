@@ -91,11 +91,21 @@ export function scopeLabel(scope) {
  */
 export function runName(run) {
   if (typeof run?.name === 'string' && run.name) return run.name;
-  const place = run?.placeName
+  const name = run?.placeName
     ? runText(run.placeName)
     : scopeLabel(run?.resolvedInput?.scope);
+  const place = name
+    ? buffered(name, run?.resolvedInput?.params?.buffer_km)
+    : name;
   const title = translateKnown(run?.title ?? '');
   return place ? `${place} · ${title}` : title;
+}
+
+/** A place's name with the buffer its run took: "Lake Tahoe + 2 km". */
+function buffered(name, km) {
+  if (!Number.isFinite(km) || km === 0) return name;
+  const values = { name, km: formatNumber(Math.abs(km)) };
+  return km > 0 ? t('{name} + {km} km', values) : t('{name} − {km} km', values);
 }
 
 /**

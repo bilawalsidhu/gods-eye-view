@@ -5060,5 +5060,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向可能 · 入射角{inc}°、直下から{deg}° · 軌跡の右側{km} km",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向可能 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の右側{km} km",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km",
+  "Buffer: {min} to {max} km, in steps of {step} km": "バッファー: {min}～{max} km、{step} km 刻み",
+  "Buffer": "バッファー",
+  "{name} + {km} km": "{name} + {km} km",
+  "{name} − {km} km": "{name} − {km} km",
+  "This buffer leaves nothing of the area": "このバッファーではエリアが残りません"
 }

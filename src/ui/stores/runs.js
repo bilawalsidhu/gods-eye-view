@@ -108,11 +108,15 @@ export const useRunsStore = defineStore('gev-runs', () => {
     ];
   }
 
-  const optionOf = ({ key, label, detail, markId }) => ({
+  // `geometry`: an area's or line's, so Setup knows whether a buffer fits;
+  // `bufferKm`: the buffer the place comes with (a run's own, on Edit).
+  const optionOf = ({ key, label, detail, markId, scope, bufferKm }) => ({
     key,
     label,
     detail: detail || '',
     markId: markId ?? null,
+    geometry: scope?.kind === 'aoi' ? (scope.geometry ?? null) : null,
+    bufferKm: Number.isFinite(bufferKm) ? bufferKm : 0,
   });
 
   /** Replace the listed places a run can start from, when they changed. */
@@ -128,7 +132,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     const same =
       next.length === scopeOptions.value.length &&
       next.every((option, i) =>
-        ['key', 'label', 'detail', 'markId'].every(
+        ['key', 'label', 'detail', 'markId', 'geometry', 'bufferKm'].every(
           (field) => option[field] === scopeOptions.value[i][field],
         ),
       );
@@ -151,7 +155,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
    * Show a workflow's Setup in Context ▸ Runs. `params` (a run's, to set it
    * up again) replace its settings; `scopeKey` picks where it runs, or
    * `markId` the drawn shape it runs on, or `place` (`{label, scope,
-   * detail?}`, a scope the app does not list) is added first and picked.
+   * detail?, bufferKm?}`, a scope the app does not list, with the buffer it
+   * starts with) is added first and picked.
    * Opened again on the workflow it shows, Setup keeps the place it was
    * given until it closes. `editRunId`: the run this Setup edits; its Run
    * replaces that run.
@@ -179,6 +184,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
             label: place.label,
             detail: place.detail || '',
             scope: place.scope,
+            bufferKm: place.bufferKm,
           }
         : null;
     if (given || workflowId !== setupWorkflowId.value) {
@@ -455,7 +461,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
       workflowId;
     return openSetup(workflowId, {
       params: resolvedInput.params,
-      place: { label: name, scope: resolvedInput.scope },
+      place: {
+        label: name,
+        scope: resolvedInput.scope,
+        bufferKm: resolvedInput.params?.buffer_km,
+      },
       editRunId: runId,
     });
   }

@@ -5450,5 +5450,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "У зоні досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км праворуч від траси",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "У зоні досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км праворуч від траси",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси",
+  "Buffer: {min} to {max} km, in steps of {step} km": "Буфер: від {min} до {max} км, із кроком {step} км",
+  "Buffer": "Буфер",
+  "{name} + {km} km": "{name} + {km} км",
+  "{name} − {km} km": "{name} − {km} км",
+  "This buffer leaves nothing of the area": "Після такого буфера від області нічого не лишається"
 }

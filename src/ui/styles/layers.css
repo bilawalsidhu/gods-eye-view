@@ -1008,6 +1008,12 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   border-radius: 6px;
   padding: 4px 6px;
 }
+/* The Buffer's unit, after its number. */
+.run-setup__unit {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
 .run-setup__foot {
   position: sticky;
   bottom: 0;

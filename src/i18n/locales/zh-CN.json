@@ -5060,5 +5060,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "可指向 · 入射角 {inc}°，偏离天底 {deg}° · 星下点轨迹右侧 {km} 公里",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "可指向 · 入射角 {inc}°，偏离天底 {deg}° · 星下点轨迹左侧 {km} 公里",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向范围边缘 · 入射角 {inc}°，偏离天底 {deg}° · 星下点轨迹右侧 {km} 公里",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向范围边缘 · 入射角 {inc}°，偏离天底 {deg}° · 星下点轨迹左侧 {km} 公里"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向范围边缘 · 入射角 {inc}°，偏离天底 {deg}° · 星下点轨迹左侧 {km} 公里",
+  "Buffer: {min} to {max} km, in steps of {step} km": "缓冲区：{min} 至 {max} km，步长 {step} km",
+  "Buffer": "缓冲区",
+  "{name} + {km} km": "{name} + {km} km",
+  "{name} − {km} km": "{name} − {km} km",
+  "This buffer leaves nothing of the area": "此缓冲区会让该区域什么都不剩"
 }

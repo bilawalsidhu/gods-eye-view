@@ -5190,5 +5190,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Inom räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till höger om banan",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Inom räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till höger om banan",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan",
+  "Buffer: {min} to {max} km, in steps of {step} km": "Buffert: {min} till {max} km, i steg om {step} km",
+  "Buffer": "Buffert",
+  "{name} + {km} km": "{name} + {km} km",
+  "{name} − {km} km": "{name} − {km} km",
+  "This buffer leaves nothing of the area": "Den här bufferten lämnar inget kvar av området"
 }

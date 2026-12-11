@@ -5450,5 +5450,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "В зоне досягаемости · угол падения {inc}°, {deg}° от надира · {km} км справа от трассы",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "В зоне досягаемости · угол падения {inc}°, {deg}° от надира · {km} км слева от трассы",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "На краю зоны досягаемости · угол падения {inc}°, {deg}° от надира · {km} км справа от трассы",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зоны досягаемости · угол падения {inc}°, {deg}° от надира · {km} км слева от трассы"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зоны досягаемости · угол падения {inc}°, {deg}° от надира · {km} км слева от трассы",
+  "Buffer: {min} to {max} km, in steps of {step} km": "Буфер: от {min} до {max} км, с шагом {step} км",
+  "Buffer": "Буфер",
+  "{name} + {km} km": "{name} + {km} км",
+  "{name} − {km} km": "{name} − {km} км",
+  "This buffer leaves nothing of the area": "После такого буфера от области ничего не остаётся"
 }

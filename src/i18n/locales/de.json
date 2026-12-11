@@ -5190,5 +5190,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "In Reichweite · Einfallswinkel {inc}°, {deg}° aus dem Nadir · {km} km rechts der Bahn",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "In Reichweite · Einfallswinkel {inc}°, {deg}° aus dem Nadir · {km} km links der Bahn",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Am Rand der Reichweite · Einfallswinkel {inc}°, {deg}° aus dem Nadir · {km} km rechts der Bahn",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Am Rand der Reichweite · Einfallswinkel {inc}°, {deg}° aus dem Nadir · {km} km links der Bahn"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Am Rand der Reichweite · Einfallswinkel {inc}°, {deg}° aus dem Nadir · {km} km links der Bahn",
+  "Buffer: {min} to {max} km, in steps of {step} km": "Puffer: {min} bis {max} km, in Schritten von {step} km",
+  "Buffer": "Puffer",
+  "{name} + {km} km": "{name} + {km} km",
+  "{name} − {km} km": "{name} − {km} km",
+  "This buffer leaves nothing of the area": "Dieser Puffer lässt nichts vom Gebiet übrig"
 }

@@ -544,6 +544,7 @@
       "src/workflows/placeScope.js",
       "src/workflows/registry.js",
       "src/workflows/runText.js",
+      "src/workflows/bufferRules.js",
       "src/workflows/place.js",
       "src/ui/imageryHost.js",
       "src/ui/views/panels/DrawnShapeControls.vue",

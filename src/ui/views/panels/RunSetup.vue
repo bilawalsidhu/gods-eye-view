@@ -5,10 +5,14 @@
 // picked), its options, and Run at the card's foot, in view however long
 // the options are. A run takes the place's state as it is when Run is
 // pressed. An Edit's Setup says what it edits; Update this run changes that
-// run, and Back to the results and Cancel leave it as it was.
+// run, and Back to the results and Cancel leave it as it was. A drawn,
+// imported or found area or line takes a Buffer in km: the run grows (or
+// shrinks) the shape by that much. The Buffer belongs to the place picked,
+// not to the workflow's settings, so a new place starts with its own.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { t, translateKnown } from '../../../i18n/index.js';
+import { formatNumber, t, translateKnown } from '../../../i18n/index.js';
+import { BUFFER_LIMITS, bufferable, bufferProblem } from '../../../workflows/bufferRules.js';
 import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
 import { runName } from '../../../workflows/runText.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
@@ -144,6 +148,18 @@ function sliderOf(control) {
   };
 }
 
+// The shape a Buffer would grow here ('polygon' or 'line'), or null.
+const bufferKind = computed(() => bufferable(def.value, chosen.value?.geometry ? { kind: 'aoi', geometry: chosen.value.geometry } : null));
+const bufferLimits = computed(() => (bufferKind.value ? BUFFER_LIMITS[bufferKind.value] : [0, 0]));
+const bufferKm = ref(0);
+// A new place, or Setup on another workflow, starts with the place's own
+// buffer: none, or the one a run being edited or a typed command took.
+watch(
+  () => [setupWorkflowId.value, chosen.value?.key, chosen.value?.label, chosen.value?.bufferKm ?? 0].join(' '),
+  () => (bufferKm.value = chosen.value?.bufferKm ?? 0),
+  { immediate: true },
+);
+
 // The select shows the place a run uses: when the chosen one goes, the first.
 watch(
   scopeOptions,
@@ -192,6 +208,16 @@ function run() {
   }
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
+  const kind = bufferable(workflow, scope);
+  const km = bufferKm.value === '' ? 0 : bufferKm.value;
+  if (kind && km !== 0) {
+    if (bufferProblem(km, kind)) {
+      const [min, max] = BUFFER_LIMITS[kind];
+      message.value = t('Buffer: {min} to {max} km, in steps of {step} km', { min: formatNumber(min), max: formatNumber(max), step: formatNumber(BUFFER_LIMITS.step) });
+      return;
+    }
+    clean.buffer_km = km;
+  }
   const doc = globalThis.document;
   const from = doc?.activeElement;
   const held = Boolean(doc?.getElementById(`workflow-setup-${workflow.workflowId}`)?.contains(from));
@@ -234,6 +260,11 @@ function run() {
           </div>
         </div>
         <p v-if="chosen?.detail" class="run-setup__place-detail">{{ chosen.detail }}</p>
+        <label v-if="bufferKind" class="run-setup__field run-setup__field--buffer" data-param="buffer_km">
+          <span>{{ t('Buffer') }}</span>
+          <input v-model.number="bufferKm" type="number" inputmode="decimal" :min="bufferLimits[0]" :max="bufferLimits[1]" :step="BUFFER_LIMITS.step" />
+          <small class="run-setup__unit">{{ t('km') }}</small>
+        </label>
         <p v-if="!scopeOptions.length" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
         <template v-for="control in shownControls" :key="control.param">
           <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="run-setup__field" :data-param="control.param" trailing>
