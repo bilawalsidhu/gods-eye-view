@@ -51,9 +51,11 @@ export function clampUnit(value, fallback = 1) {
 /**
  * Keyless, browser-direct imagery products. HLS products are searched via
  * CMR; the VIIRS overview is a daily global mosaic with no granule catalog.
- * `source` is the on/off group the row chips toggle.
+ * `source` is the on/off group the row chips toggle. Core's four are optical
+ * with a cloud figure; an app may add more (extensions.js, addProducts),
+ * each frozen, after Core's in this record.
  */
-export const PRODUCTS = Object.freeze({
+export const PRODUCTS = {
   S2: Object.freeze({
     label: 'S2 L2A', // i18n-ignore: product code
     name: msg('Sentinel-2'),
@@ -178,7 +180,31 @@ export const PRODUCTS = Object.freeze({
     cmrCollection: null,
     overview: true,
   }),
-});
+};
+const BUILT_IN_PRODUCTS = Object.freeze(Object.keys(PRODUCTS));
+
+/** Whether the key is one of Core's own products. */
+export function isBuiltInProduct(key) {
+  return BUILT_IN_PRODUCTS.includes(key);
+}
+
+/**
+ * Adds products an app registered (extensions.js validates them first).
+ * @param {Record<string, object>} specs Complete product entries.
+ */
+export function addProducts(specs) {
+  for (const [key, spec] of Object.entries(specs)) {
+    if (Object.hasOwn(PRODUCTS, key))
+      throw new TypeError(`Product ${key} already exists`);
+    PRODUCTS[key] = Object.freeze({ ...spec });
+  }
+}
+
+/** Back to Core's own products; for tests. */
+export function resetProductsForTests() {
+  for (const key of Object.keys(PRODUCTS))
+    if (!BUILT_IN_PRODUCTS.includes(key)) delete PRODUCTS[key];
+}
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const toRadians = (degrees) => (degrees * Math.PI) / 180;
