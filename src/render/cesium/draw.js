@@ -1567,7 +1567,9 @@ export function createCesiumDraw({
       groundShown &&
       !record.retiring &&
       !record.pending &&
-      record.ground?.some((primitive) => primitive.show)
+      record.ground &&
+      (!record.pendingFailed ||
+        record.ground.some((primitive) => primitive.show))
     ) {
       record.retiring = old;
       if (record.own) old.remove(record.own);
@@ -4278,7 +4280,12 @@ export function createCesiumDraw({
   /** A pieced line's colours and shows, written in place. */
   function writePieces(part, item) {
     for (const piece of part.pieces) {
-      if (!piece || pieceGone(piece)) continue;
+      if (
+        !piece ||
+        pieceGone(piece) ||
+        (piece.draped && failedGroundBuild(piece.primitive))
+      )
+        continue;
       const style = pieceStyle(item, piece.j, piece.last);
       const material = piece.home
         ? piece.primitive.material
@@ -5094,6 +5101,7 @@ export function createCesiumDraw({
         const previous = record.items.get(item.id);
         if (!previous || !failedLineStyleTick(item, previous, part))
           return false;
+        if (part.pieces) healthy.push(item);
       }
       list = healthy;
     }
@@ -7465,6 +7473,7 @@ export function createCesiumDraw({
     },
     /** Whether a set's ground primitives are still being built. */
     building: () =>
+      fieldPart.building() ||
       anySet(
         (record) =>
           record.spec.show !== false &&

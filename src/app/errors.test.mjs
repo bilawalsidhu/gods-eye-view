@@ -87,3 +87,15 @@ test('logs retain the stack from a serialized worker exception', () => {
     stack,
   );
 });
+
+test('serialized worker exceptions keep their message when the stack has no heading', () => {
+  const error = { name: 'Error', message: 'worker rejected' };
+  assert.equal(
+    describeErrorForLog({ ...error, stack: 'build@worker.js:1:2' }),
+    'Error: worker rejected\nbuild@worker.js:1:2',
+  );
+  assert.equal(
+    describeErrorForLog({ ...error, stack: '' }),
+    'Error: worker rejected',
+  );
+});

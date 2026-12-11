@@ -282,6 +282,84 @@ test('a failed ground outline leaves a healthy fill visible', () => {
   mixed.dispose();
 });
 
+test('a moved draped line stays in view during the next ground handoff', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const draw = createCesiumDraw({ scene });
+    const set = draw.port.lines({ id: 'moved-line' });
+    const line = (lon, widthPx = 3) => ({
+      id: 'line',
+      positions: [
+        { lon: 0, lat: 0 },
+        { lon, lat: 1 },
+      ],
+      widthPx,
+      mode: 'draped',
+      style: { kind: 'dash', color: '#fff', length: 16 },
+    });
+    set.set([line(1)]);
+    const old = scene.added[0];
+    Object.defineProperty(old.get(1), 'ready', { value: true });
+    draw.afterRender();
+    withTerrainHeights(() => set.upsert([line(2)]));
+    const solo = old.get(old.length - 1);
+    assert.ok(solo instanceof Cesium.GroundPolylinePrimitive);
+    set.set([line(2, 5)]);
+    assert.ok(scene.added.includes(old), 'the moved line stays until the swap');
+    assert.equal(solo.isDestroyed(), false);
+    const next = scene.added.find((host) => host !== old);
+    Object.defineProperty(next.get(1), 'ready', { value: true });
+    draw.afterRender();
+    assert.deepEqual(scene.added, [next]);
+    set.dispose();
+  }));
+
+test('updating a draped line styles its healthy run after another run fails', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const draw = createCesiumDraw({
+      scene,
+      capabilities: new Set(['lineBreaks']),
+    });
+    const set = draw.port.lines({ id: 'runs' });
+    const line = {
+      id: 'line',
+      positions: [
+        { lon: 0, lat: 0 },
+        { lon: 1, lat: 1 },
+        { lon: 2, lat: 2 },
+        { lon: 3, lat: 3 },
+      ],
+      breaks: [2],
+      widthPx: 2,
+      mode: 'draped',
+      style: { kind: 'glow', power: 0.25, color: '#fff' },
+      segmentColors: ['#fff', '#fff', '#fff'],
+      segmentShow: [true, true, false],
+    };
+    set.set([line]);
+    const host = scene.added[0];
+    const failed = host.get(1);
+    const healthy = host.get(2);
+    assert.ok(healthy instanceof Cesium.GroundPolylinePrimitive);
+    failed._primitive = new Cesium.Primitive();
+    failed._primitive._state = Cesium.PrimitiveState.FAILED;
+    failed._primitive._error = new Error('first run failed');
+    setAsideFailedBuilds({ primitives: host });
+    Object.defineProperty(healthy, 'ready', { value: true });
+    healthy.getGeometryInstanceAttributes = () => ({
+      show: new Uint8Array([1]),
+    });
+    draw.afterRender();
+    const { uniforms } = healthy.appearance.material;
+    assert.equal(uniforms.color.green, 1);
+    set.upsert([{ ...line, segmentColors: ['#f00', '#f00', '#f00'] }]);
+    assert.deepEqual(scene.added, [host]);
+    assert.equal(uniforms.color.green, 0, 'the healthy run changes color');
+    assert.equal(failed.show, false);
+    set.dispose();
+  }));
+
 test('a failed ground replacement omits that line and only acknowledges a successful retry', () =>
   withImageClasses(() => {
     const scene = fakeScene();

@@ -454,6 +454,7 @@ export function createCesiumFields({
     let drawing = null;
     let staged = null;
     let stageFailed = false;
+    let retrying = false;
     // Each content change, so a late decode of an older one is dropped.
     let contentSeq = 0;
     let placedSeq = -1;
@@ -479,6 +480,7 @@ export function createCesiumFields({
           if (entry !== staged) return;
           staged = drop(staged);
           stageFailed = true;
+          retrying = false;
           owed = false;
         },
         onWake: () => watch(),
@@ -497,6 +499,7 @@ export function createCesiumFields({
     function settled(entry) {
       if (disposed) return;
       if (entry === staged) {
+        retrying = false;
         drop(drawing);
         drawing = staged;
         staged = null;
@@ -535,6 +538,7 @@ export function createCesiumFields({
       stageFailed = false;
       const key = keyOf(c);
       if (drawing?.key === key) {
+        retrying = false;
         staged = drop(staged);
         put(drawing, c, image, detailImage);
         placed();
@@ -551,6 +555,8 @@ export function createCesiumFields({
       watch();
     }
     function load(c) {
+      stageFailed ||= Boolean(staged?.surface.buildFailed());
+      retrying ||= stageFailed;
       const seq = (contentSeq += 1);
       const refs = [c.image, c.detail?.image].map((ref) =>
         ref == null ? ref : resolveImage(ref),
@@ -576,6 +582,7 @@ export function createCesiumFields({
         (error) => {
           // What it drew stays.
           if (disposed || seq !== contentSeq) return;
+          retrying = false;
           report(error);
           if (!busy()) unwatch();
         },
@@ -616,7 +623,8 @@ export function createCesiumFields({
 
     const handle = {
       id,
-      buildFailed: () => shown && stageFailed,
+      buildFailed: () => shown && stageFailed && !retrying,
+      building: () => shown && retrying,
       get show() {
         return shown;
       },
@@ -740,6 +748,10 @@ export function createCesiumFields({
       );
     },
     has: (id) => fields.has(id),
+    building() {
+      for (const field of fields.values()) if (field.building?.()) return true;
+      return false;
+    },
     buildFailed() {
       for (const field of fields.values()) if (field.buildFailed()) return true;
       return false;

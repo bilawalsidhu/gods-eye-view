@@ -74,7 +74,12 @@ export function describeErrorForLog(error) {
     typeof error?.name === 'string' &&
     typeof error?.message === 'string' &&
     typeof error?.stack === 'string'
-  )
-    return error.stack.slice(0, 4096);
+  ) {
+    const heading = `${error.name}: ${error.message}`;
+    const stack = error.stack.startsWith(heading)
+      ? error.stack
+      : [heading, error.stack].filter(Boolean).join('\n');
+    return stack.slice(0, 4096);
+  }
   return describeError(error);
 }

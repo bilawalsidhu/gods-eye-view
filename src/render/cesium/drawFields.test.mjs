@@ -428,7 +428,7 @@ function fieldHarness() {
 }
 const RECT = { west: -100, south: 20, east: -60, north: 40 };
 
-test('a failed raster shell replacement releases the stage and stops asking for frames', () => {
+test('a failed raster shell replacement releases the stage and stops asking for frames', async (t) => {
   const h = fieldHarness();
   const field = h.fields.field({
     kind: 'rasterShell',
@@ -456,9 +456,25 @@ test('a failed raster shell replacement releases the stage and stops asking for 
   assert.equal(h.fields.buildFailed(), true);
   field.update({ liftM: 1000 });
   assert.deepEqual(h.live(), [original], 'a lift update does not rebuild');
-  field.update({ heightM: 7_000 });
+  const Image = globalThis.Image;
+  let finishDecode;
+  globalThis.Image = class {
+    width = 64;
+    height = 32;
+    decode() {
+      return new Promise((resolve) => (finishDecode = resolve));
+    }
+  };
+  t.after(() => (globalThis.Image = Image));
+  field.update({ heightM: 7_000, image: 'https://example.test/retry.png' });
+  assert.equal(h.fields.building(), true);
+  assert.equal(h.fields.buildFailed(), false);
+  field.update({ alpha: 0.4 });
+  finishDecode();
+  await new Promise((resolve) => setTimeout(resolve, 0));
   h.render();
   assert.equal(h.fields.buildFailed(), false);
+  assert.equal(h.fields.building(), false);
   assert.equal(original.isDestroyed(), true);
   assert.equal(drawn, 2);
   field.dispose();
