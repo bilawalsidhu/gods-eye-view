@@ -2060,7 +2060,7 @@ body.mobile-shell .areas-tick {
 
 /* The run's name with Rename's pencil beside it, then the actions; when both
    do not fit (Context's 290px card) the actions wrap to their own line under
-   the name. Renaming, a field takes the whole first line. */
+   the name. Renaming, a field takes the name's place. */
 .run-detail__head-row {
   display: flex;
   flex-wrap: wrap;
@@ -2136,8 +2136,10 @@ body.mobile-shell .areas-tick {
 .run-detail__name .run-detail__title {
   min-width: 0;
 }
+/* Sized as the name, so leaving the field never moves the actions under the
+   pointer mid-click. */
 .run-detail__rename {
-  flex: 1 1 100%;
+  flex: 1 1 10rem;
   min-width: 0;
 }
 

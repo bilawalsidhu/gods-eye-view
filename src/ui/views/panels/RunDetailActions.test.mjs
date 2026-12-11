@@ -157,6 +157,7 @@ test('the head row wraps the actions under the name instead of squeezing it', ()
   assert.match(rule('.run-detail__name'), /min-width: 0;/);
   assert.doesNotMatch(rule('.run-detail__actions'), /flex: none;/);
   assert.match(rule('.run-detail__actions'), /flex-wrap: wrap;/);
-  assert.match(rule('.run-detail__rename'), /flex: 1 1 100%;/);
+  // The field takes the name's size, so the actions stay put when it closes.
+  assert.match(rule('.run-detail__rename'), /flex: 1 1 10rem;/);
   assert.doesNotMatch(rule('.run-detail__caption'), /nowrap/);
 });
