@@ -26,8 +26,8 @@ const CMR_MAX_RECORDS = 2000;
 const CMR_SEARCH_AFTER = 'CMR-Search-After';
 /**
  * CMR asks every client to name itself so its operators can see and reach
- * it. CMR's CORS answer allows the header and lets browsers keep the
- * preflight.
+ * it. CMR's CORS answer allows the header; the browser checks it with one
+ * preflight per new search URL.
  */
 const CMR_CLIENT_ID = 'Client-Id';
 const CLIENT_NAME = 'gods-eye-view';

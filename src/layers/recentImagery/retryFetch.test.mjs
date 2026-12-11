@@ -131,3 +131,26 @@ test('the default wait ends early when the request is aborted', async () => {
   await assert.rejects(pending, (error) => error.name === 'AbortError');
   assert.ok(Date.now() - started < 2000);
 });
+
+test('a 429 whose Retry-After the browser cannot read backs off 2 s, then 4 s', async () => {
+  // Cross-origin answers hide Retry-After unless the host exposes it, and
+  // none of the imagery hosts does: a throttle is waited out longer.
+  const { fetchImpl, calls } = scripted([status(429), status(429), status(200)]);
+  const time = clock();
+  const response = await withRetry(fetchImpl, { ...time, random: () => 0.5 })(
+    'u',
+  );
+  assert.equal(response.status, 200);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(time.slept, [2000, 4000]);
+});
+
+test('a thrown error is tried only once more: a blocker or CORS refusal does not heal', async () => {
+  const blocked = new TypeError('Failed to fetch');
+  const { fetchImpl, calls } = scripted([blocked, blocked, status(200)]);
+  await assert.rejects(
+    withRetry(fetchImpl, { ...clock(), random: () => 0.5 })('u'),
+    blocked,
+  );
+  assert.equal(calls.length, 2);
+});
