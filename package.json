@@ -264,6 +264,7 @@
     "./input": "./src/input/dispatcher.js",
     "./queries/heights": "./src/queries/heights.js",
     "./data/lifecycle": "./src/data/lifecycle.js",
+    "./data/installation-names": "./src/data/installationNames.js",
     "./ui/navigation": "./src/ui/navigationController.js",
     "./ui/share-restoration": "./src/ui/shareRestoration.js",
     "./share/view-codec": "./src/share/viewCodec.js",

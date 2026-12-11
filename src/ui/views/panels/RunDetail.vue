@@ -1,8 +1,8 @@
 <script setup>
 // One run: "‹ All runs" back to the list, its name (Rename), its state,
-// the notes that change the answer (`tone: 'warning'`), then Run again on a
-// row of its own with Edit, Hide (on map) and Remove below; Cancel takes Run
-// again's place while it runs. A live workflow's run (registry.js `live`)
+// the notes that change the answer (`tone: 'warning'`). Its actions sit
+// beside the name, each an icon over its word: Run again, Edit, Hide (on
+// map) and Remove; Cancel takes Run again's place while it runs. A live workflow's run (registry.js `live`)
 // shows its own panel under them; Hide lets go of the map and Show takes it
 // again. A tool run shows a passes list's next pass, then the evidence it
 // found, each item with Fly to, Open, Path (its
@@ -56,7 +56,7 @@ const aboutTitle = computed(() =>
 );
 // On the map: a live run while it holds it, a tool run while its overlays show.
 const onMap = computed(() => (props.run.live ? Boolean(props.run.liveOn) : Boolean(props.run.artifactsShown)));
-const mapToggle = computed(() => props.run.live || hasOverlays.value);
+const mapToggle = computed(() => (props.run.live ? live.value?.mapToggle !== false : hasOverlays.value));
 
 // Rename in place: Enter keeps the name, Esc or leaving the field does not.
 const renaming = ref(false);
@@ -153,12 +153,29 @@ const nextPass = computed(() =>
       <UiButton class="run-detail__back" data-run-action="back" data-list-back @click="emit('close')"><span aria-hidden="true">‹</span> {{ t('All runs') }}</UiButton>
       <span v-if="run.liveOn" class="run-detail__live" data-run-live>{{ t('Live') }}</span>
     </div>
-    <div v-if="renaming" class="run-detail__rename">
-      <input ref="field" v-model="draft" type="text" spellcheck="false" :aria-label="t('Run name')" @keydown="onRenameKey" @blur="renaming = false" />
-    </div>
-    <div v-else class="run-detail__head-row">
-      <h4 class="run-detail__title">{{ name }}</h4>
-      <UiButton variant="icon" class="run-detail__rename-button" data-run-action="rename" :label="t('Rename this run')" @click="startRename"><UiIcon name="edit" :size="14" /></UiButton>
+    <div class="run-detail__head-row">
+      <div v-if="renaming" class="run-detail__rename">
+        <input ref="field" v-model="draft" type="text" spellcheck="false" :aria-label="t('Run name')" @keydown="onRenameKey" @blur="renaming = false" />
+      </div>
+      <div v-else class="run-detail__name">
+        <h4 class="run-detail__title">{{ name }}</h4>
+        <UiButton variant="icon" class="run-detail__rename-button" data-run-action="rename" :label="t('Rename this run')" @click="startRename"><UiIcon name="edit" :size="14" /></UiButton>
+      </div>
+      <div class="run-detail__actions">
+        <UiButton v-if="active" class="run-detail__action" data-run-action="cancel" @click="store.cancel(run.runId)"><UiIcon name="close" :size="18" /><span class="run-detail__caption">{{ t('Cancel') }}</span></UiButton>
+        <UiButton v-else class="run-detail__action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)"><UiIcon name="refresh" :size="18" /><span class="run-detail__caption">{{ t('Run again') }}</span></UiButton>
+        <UiButton class="run-detail__action" data-run-action="edit" @click="store.editRun(run.runId, placeText)"><UiIcon name="tune" :size="18" /><span class="run-detail__caption">{{ t('Edit') }}</span></UiButton>
+        <UiButton
+          v-if="mapToggle"
+          class="run-detail__action"
+          data-run-action="overlays"
+          :disabled="run.live && active"
+          :label="onMap ? t('Hide on map') : t('Show on map')"
+          @click="store.toggleOnMap(run.runId)"
+          ><UiIcon :name="onMap ? 'visibility' : 'visibility_off'" :size="18" /><span class="run-detail__caption">{{ onMap ? t('Hide') : t('Show') }}</span></UiButton
+        >
+        <UiButton class="run-detail__action run-detail__action--danger" data-run-action="clear" @click="store.clear(run.runId)"><UiIcon name="delete" :size="18" /><span class="run-detail__caption">{{ t('Remove') }}</span></UiButton>
+      </div>
     </div>
     <p class="run-detail__status" role="status" aria-live="polite" :data-status="run.status">
       {{ status }}
@@ -166,25 +183,6 @@ const nextPass = computed(() =>
     <ul v-if="warnings.length" class="run-detail__warnings" data-run-warnings :aria-label="t('Notes')">
       <li v-for="(note, index) in warnings" :key="index"><UiIcon name="warning" :size="14" /><span class="run-detail__note">{{ runText(note) }}</span></li>
     </ul>
-    <div class="run-detail__buttons">
-      <div class="run-detail__again">
-        <UiButton v-if="active" variant="action" data-run-action="cancel" @click="store.cancel(run.runId)">{{ t('Cancel') }}</UiButton>
-        <UiButton v-else variant="action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)">{{ t('Run again') }}</UiButton>
-      </div>
-      <div class="run-detail__actions" :data-count="mapToggle ? 3 : 2">
-        <UiButton variant="action" data-run-action="edit" @click="store.editRun(run.runId, placeText)">{{ t('Edit') }}</UiButton>
-        <UiButton
-          v-if="mapToggle"
-          variant="action"
-          data-run-action="overlays"
-          :disabled="run.live && active"
-          :label="onMap ? t('Hide on map') : t('Show on map')"
-          @click="store.toggleOnMap(run.runId)"
-          >{{ onMap ? t('Hide') : t('Show') }}</UiButton
-        >
-        <UiButton variant="action" tone="danger" data-run-action="clear" @click="store.clear(run.runId)">{{ t('Remove') }}</UiButton>
-      </div>
-    </div>
     <component :is="live.panel" v-if="live" :run="run" :place="place" />
     <template v-else>
     <section v-if="nextPass" class="run-detail__next" data-run-next-pass :aria-label="t('Next pass')">
