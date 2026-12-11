@@ -680,7 +680,7 @@ export function createCesiumFields({
           ['image', 'rectangle', 'heightM', 'detail'].some(
             (key) => key in patch,
           );
-        owed = !stageFailed || retry;
+        owed = !stageFailed || retry || placedSeq !== contentSeq;
         content = next;
         if (reload || retry) load(content);
         else if (!stageFailed) placed();

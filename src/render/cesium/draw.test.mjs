@@ -244,7 +244,7 @@ test('draped lines are ground polylines; a rebuild keeps the old ones until the 
   assert.equal(scene.added.length, 0);
 });
 
-test('a failed ground outline leaves a healthy fill visible, and keeps a previous outline during replacement', () => {
+test('a failed ground outline leaves a healthy fill visible', () => {
   const scene = fakeScene();
   const draw = createCesiumDraw({ scene, capabilities: new Set(['setDrawn']) });
   const rectangle = (id, fill) => ({
@@ -280,24 +280,9 @@ test('a failed ground outline leaves a healthy fill visible, and keeps a previou
   assert.equal(outline.show, false);
   assert.equal(drawn, 0);
   mixed.dispose();
-
-  const outlines = draw.port.shapes({ id: 'outlines' });
-  outlines.set([rectangle('original')]);
-  const original = scene.added[0];
-  const originalOutline = original.get(1);
-  Object.defineProperty(originalOutline, 'ready', { value: true });
-  draw.afterRender();
-  outlines.set([{ ...rectangle('original'), outlineWidth: 3 }]);
-  const staged = scene.added.find((host) => host !== original);
-  fail(staged.get(1), staged);
-  draw.afterRender();
-  assert.ok(scene.added.includes(original));
-  assert.equal(originalOutline.show, true);
-  assert.equal(originalOutline.isDestroyed(), false);
-  assert.equal(staged.get(1).show, false);
 });
 
-test('a failed ground replacement keeps the old line and only acknowledges a successful retry', () =>
+test('a failed ground replacement omits that line and only acknowledges a successful retry', () =>
   withImageClasses(() => {
     const scene = fakeScene();
     const draw = createCesiumDraw({
@@ -340,7 +325,10 @@ test('a failed ground replacement keeps the old line and only acknowledges a suc
       ['drawn'],
       'a failed replacement is not acknowledged',
     );
-    assert.ok(scene.added.includes(originalHost), 'the working geometry stays');
+    assert.ok(
+      !scene.added.includes(originalHost),
+      'only current ready shapes remain',
+    );
     assert.equal(
       draw.building(),
       false,
