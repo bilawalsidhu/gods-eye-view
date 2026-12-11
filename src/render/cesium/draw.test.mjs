@@ -314,6 +314,36 @@ test('a moved draped line stays in view during the next ground handoff', () =>
     set.dispose();
   }));
 
+test('resubmitting unchanged segments retries a failed ground line', () => {
+  const scene = fakeScene();
+  const draw = createCesiumDraw({ scene });
+  const set = draw.port.lines({ id: 'retry-segments' });
+  const item = {
+    id: 'line',
+    positions: [
+      { lon: 0, lat: 0 },
+      { lon: 1, lat: 1 },
+    ],
+    mode: 'draped',
+    widthPx: 2,
+    style: { kind: 'solid', color: '#fff' },
+    segmentColors: ['#fff'],
+    segmentShow: [true],
+  };
+  set.set([item]);
+  const failedHost = scene.added[0];
+  const ground = failedHost.get(1);
+  ground._primitive = new Cesium.Primitive();
+  ground._primitive._state = Cesium.PrimitiveState.FAILED;
+  ground._primitive._error = new Error('ground-line worker failed');
+  setAsideFailedBuilds({ primitives: failedHost });
+  draw.afterRender();
+  assert.equal(draw.buildFailed(), true);
+  set.upsert([{ ...item, segmentColors: ['#fff'], segmentShow: [true] }]);
+  assert.ok(scene.added.some((host) => host !== failedHost));
+  set.dispose();
+});
+
 test('updating a draped line styles its healthy run after another run fails', () =>
   withImageClasses(() => {
     const scene = fakeScene();
@@ -9231,6 +9261,38 @@ const firstGround = (host) => {
     if (host.get(i) instanceof Cesium.GroundPrimitive) return host.get(i);
   return null;
 };
+
+test('a moved clamped fill keeps drawing when its failed batch is rebuilt', (t) =>
+  withTerrainHeights(() => {
+    timeFrames(t);
+    const { scene, draw, frame } = drawOver();
+    const set = draw.shapes({ id: 'moving-ground-box' });
+    set.set([groundBox('box', 1)]);
+    const host = scene.added[0];
+    const batch = firstGround(host);
+    set.upsert([groundBox('box', 1.5)]);
+    const solo = host.get(host.length - 1);
+    assert.ok(solo instanceof Cesium.GroundPrimitive && solo !== batch);
+    batch._primitive = new Cesium.Primitive();
+    batch._primitive._state = Cesium.PrimitiveState.FAILED;
+    batch._primitive._error = new Error('ground-fill worker failed');
+    setAsideFailedBuilds({ primitives: host });
+    Object.defineProperty(solo, 'ready', { value: true });
+    solo.getGeometryInstanceAttributes = () => ({
+      show: new Uint8Array([1]),
+    });
+    frame();
+    for (let i = 0; i < SETTLE_FRAMES + 2; i++) frame();
+    assert.ok(
+      scene.added.some((next) => next !== host),
+      'the replacement builds',
+    );
+    assert.ok(
+      scene.added.includes(host),
+      'the moved fill stays while it builds',
+    );
+    set.dispose();
+  }));
 
 test('moved clamped fills go back into a rebuilt batch once they have been still for a while', (t) =>
   withTerrainHeights(() => {

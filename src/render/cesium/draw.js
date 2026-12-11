@@ -1600,8 +1600,10 @@ export function createCesiumDraw({
       record.ground.some((primitive) => liveBuild(primitive) && primitive.show)
     )
       return true;
-    for (const part of record.drawnParts?.values() ?? [])
-      if (part.solo && liveBuild(part.ground) && part.ground.show) return true;
+    for (const parts of [record.drawnParts, record.retiringShapeParts])
+      for (const part of parts?.values() ?? [])
+        if (part.solo && liveBuild(part.ground) && part.ground.show)
+          return true;
     return false;
   }
 
@@ -5035,7 +5037,7 @@ export function createCesiumDraw({
     return recolours;
   }
 
-  function failedLineStyleTick(item, previous, part) {
+  function failedLineStyleTick(item, previous, part, survivingPiece) {
     if (
       item.show !== previous.show ||
       !flatEquals(item.positions, part.positions ?? part.from)
@@ -5058,11 +5060,18 @@ export function createCesiumDraw({
         }) === lineLook(previous)
       );
     }
+    const segmentColorsChanged =
+      item.segmentColors !== previous.segmentColors &&
+      !sameValues(previous.segmentColors, item.segmentColors);
+    const segmentShowChanged =
+      item.segmentShow !== previous.segmentShow &&
+      !sameValues(previous.segmentShow, item.segmentShow);
     return (
       lineLook(item) === part.look &&
       (item.revealFraction !== previous.revealFraction ||
-        item.segmentColors != null ||
-        item.segmentShow != null)
+        segmentColorsChanged ||
+        segmentShowChanged ||
+        (survivingPiece && segmented(item)))
     );
   }
 
@@ -5108,14 +5117,15 @@ export function createCesiumDraw({
           continue;
         }
         const previous = record.items.get(item.id);
-        if (!previous || !failedLineStyleTick(item, previous, part))
-          return false;
+        const survivingPiece = part.pieces?.some(
+          (piece) => piece?.draped && liveBuild(piece.primitive),
+        );
         if (
-          part.pieces?.some(
-            (piece) => piece?.draped && liveBuild(piece.primitive),
-          )
+          !previous ||
+          !failedLineStyleTick(item, previous, part, survivingPiece)
         )
-          healthy.push(item);
+          return false;
+        if (survivingPiece) healthy.push(item);
       }
       list = healthy;
     }
