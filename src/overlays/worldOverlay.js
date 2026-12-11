@@ -1290,8 +1290,17 @@ export function setOverlayEntries(sourceId, entries, options = {}) {
  */
 export function clearOverlaySource(sourceId) {
   if (_destroyed) return false;
-  const source = _sources.get(assertSourceId(sourceId));
-  if (!source) return false;
+  const id = assertSourceId(sourceId);
+  const hadMask = _surfaceBracketMaskSourceId === id;
+  if (hadMask) {
+    _surfaceBracketMaskSourceId = null;
+    _layoutRevision++;
+  }
+  const source = _sources.get(id);
+  if (!source) {
+    if (hadMask) invalidateHost({ solve: false });
+    return hadMask;
+  }
   for (const entry of source.entries.values())
     _records.delete(entry._overlayKey);
   source.entries.clear();
@@ -1302,10 +1311,6 @@ export function clearOverlaySource(sourceId) {
   source.surfaceCanvasCount = 0;
   source.demandByDomain.clear();
   if (_markerObstacles.delete(source.id)) _markerObstacleRevision++;
-  if (_surfaceBracketMaskSourceId === source.id) {
-    _surfaceBracketMaskSourceId = null;
-    _layoutRevision++;
-  }
   updateEntryDiagnostics();
   invalidateHost();
   return true;
@@ -2504,7 +2509,8 @@ function prepareCustomPaintFrame(timestamp, keyhole) {
     ? _sources.get(_surfaceBracketMaskSourceId)
     : null;
   _customPaintFrame.surfaceBracketMaskQuad =
-    _surfaceBracketMaskSourceId && (!maskSource || sourceActive(maskSource))
+    _surfaceBracketMaskSourceId &&
+    (!maskSource || (sourceActive(maskSource) && maskSource.options.alpha > 0))
       ? _surfaceBracketMaskQuad
       : null;
   return viewProjection;

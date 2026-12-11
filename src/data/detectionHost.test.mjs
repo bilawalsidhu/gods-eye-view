@@ -22,6 +22,7 @@ import {
   getOverlayPaintRect,
   initWorldOverlay,
   setOverlayEntries,
+  setOverlaySourceAlpha,
   setSurfaceBracketMaskQuad,
 } from '../overlays/worldOverlay.js';
 import { worldCellKey, worldLevelForResolution, worldCellWidthMeters } from './worldHierarchy.js';
@@ -3839,18 +3840,159 @@ test('active 3D CCTV monitor plane clips background street-traffic brackets whil
       'clearing the 3D monitor plane removes the evenodd clip immediately',
     );
 
-    // Re-registering and clearing via clearOverlaySource also clears the mask.
-    setSurfaceBracketMaskQuad('cctv-projection', monitorCorners);
-    setOverlayEntries('cctv-projection', []);
-    clearOverlaySource('cctv-projection');
+    // Re-registering and clearing via clearOverlaySource on a quad-only source
+    // (never registered with setOverlayEntries) also clears the mask.
+    setSurfaceBracketMaskQuad('cctv-quad-only', monitorCorners);
+    clearOverlaySource('cctv-quad-only');
     env.ctx.calls.length = 0;
     env.advance(16);
     env.postRender.raise();
     assert.equal(
       env.ctx.calls.some((c) => c[0] === 'clip' && c[1] === 'evenodd'),
       false,
-      'clearOverlaySource automatically clears any active 3D monitor plane mask quad',
+      'clearOverlaySource clears a quad-only unregistered source mask immediately',
     );
+
+    // Setting a registered source alpha to 0 suspends its clip immediately.
+    setOverlayEntries('cctv-projection', []);
+    setSurfaceBracketMaskQuad('cctv-projection', monitorCorners);
+    setOverlaySourceAlpha('cctv-projection', 0);
+    env.ctx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(
+      env.ctx.calls.some((c) => c[0] === 'clip' && c[1] === 'evenodd'),
+      false,
+      'setOverlaySourceAlpha(id, 0) suspends the 3D monitor plane mask clip',
+    );
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('3D monitor plane clip rejects fully near-clipped monitors, clips partially near-clipped monitors, and subdivides curved edges under lens warp', () => {
+  const env = installEnvironment({ width: 1000, height: 1000, dpr: 1 });
+  try {
+    // Standard right-handed perspective matrix looking down -Z from eyeZ
+    // above Earth's north pole with near = 1 m, far = 1000 m, 90° FOV.
+    const near = 1;
+    const far = 1000;
+    const eyeZ = 6_356_752 + 100;
+    const persp = Cesium.Matrix4.fromArray([
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, -(far + near) / (far - near), -1,
+      0, 0, -(2 * far * near) / (far - near), 0,
+    ]);
+    env.viewer.camera.positionCartographic.height = 100;
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, eyeZ);
+    env.viewer.camera.position = env.viewer.camera.positionWC;
+    env.viewer.camera.viewMatrix = Cesium.Matrix4.fromTranslation(
+      new Cesium.Cartesian3(0, 0, -eyeZ),
+    );
+    env.viewer.camera.frustum.projectionMatrix = persp;
+    // Place one background traffic vehicle at z = eyeZ - 10 (center of viewport).
+    const trafficObjects = [
+      {
+        position: new Cesium.Cartesian3(0, 0, eyeZ - 10),
+        sourceId: 'veh-bg-near',
+        id: '',
+        metric: '',
+        type: 'VEH',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'traffic', getDetectableObjects: () => trafficObjects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+
+    // 1. Fully between eye (z=eyeZ) and near plane (z=eyeZ-1): z = eyeZ - 0.5
+    // -> z + w < 0. Must NOT clip background brackets.
+    setSurfaceBracketMaskQuad('cctv-projection', {
+      tl: { x: -2, y: 2, z: eyeZ - 0.5 },
+      tr: { x: 2, y: 2, z: eyeZ - 0.5 },
+      br: { x: 2, y: -2, z: eyeZ - 0.5 },
+      bl: { x: -2, y: -2, z: eyeZ - 0.5 },
+    });
+    for (let i = 0; i < 4; i++) settleFrame(env);
+    env.ctx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(
+      env.ctx.calls.some((c) => c[0] === 'clip' && c[1] === 'evenodd'),
+      false,
+      'monitor strictly closer than camera near plane must not emit an evenodd clip',
+    );
+
+    // 2. Partially near-clipped monitor straddling z = eyeZ - 0.5 .. eyeZ - 4.0:
+    // Must emit a valid clip polygon with all vertices inside [0, 1000].
+    setSurfaceBracketMaskQuad('cctv-projection', {
+      tl: { x: -1, y: 1, z: eyeZ - 4 },
+      tr: { x: 1, y: 1, z: eyeZ - 4 },
+      br: { x: 1, y: -1, z: eyeZ - 0.5 },
+      bl: { x: -1, y: -1, z: eyeZ - 0.5 },
+    });
+    env.ctx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    const partialClipIdx = env.ctx.calls.findIndex(
+      (c) => c[0] === 'clip' && c[1] === 'evenodd',
+    );
+    assert.ok(
+      partialClipIdx >= 0,
+      'partially near-clipped monitor still clips its visible portion',
+    );
+    const partialVerts = env.ctx.calls
+      .slice(0, partialClipIdx)
+      .filter((c) => c[0] === 'moveTo' || c[0] === 'lineTo');
+    assert.ok(partialVerts.length >= 3);
+    for (const [, vx, vy] of partialVerts) {
+      assert.ok(
+        vx >= -1e-6 && vx <= 1000 + 1e-6 && vy >= -1e-6 && vy <= 1000 + 1e-6,
+        `clipped vertex (${vx}, ${vy}) stays inside viewport`,
+      );
+    }
+
+    // 3. Under surveillance barrel lens distortion, wide monitor edges must
+    // subdivide so the curved top edge follows the warped monitor (covering
+    // midpoint y=280 instead of chord y=294.6).
+    const forget = registerStyleStages(env.viewer, {
+      surveillance: { enabled: true, uniforms: { intensity: 1 } },
+    });
+    setSurfaceBracketMaskQuad('cctv-projection', {
+      tl: { x: -3.5, y: 2.5, z: eyeZ - 5 },
+      tr: { x: 3.5, y: 2.5, z: eyeZ - 5 },
+      br: { x: 3.5, y: -2.5, z: eyeZ - 5 },
+      bl: { x: -3.5, y: -2.5, z: eyeZ - 5 },
+    });
+    env.ctx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    const warpClipIdx = env.ctx.calls.findIndex(
+      (c) => c[0] === 'clip' && c[1] === 'evenodd',
+    );
+    assert.ok(warpClipIdx >= 0, 'warped monitor emits evenodd clip');
+    const warpVerts = env.ctx.calls
+      .slice(0, warpClipIdx)
+      .filter((c) => c[0] === 'moveTo' || c[0] === 'lineTo');
+    assert.ok(
+      warpVerts.length > 12,
+      `surveillance lens warp subdivides monitor edges (got ${warpVerts.length} vertices)`,
+    );
+    const topMid = warpVerts.find(
+      ([, vx, vy]) => Math.abs(vx - 500) < 30 && vy < 500,
+    );
+    assert.ok(
+      topMid && topMid[2] < 270,
+      `subdivided top edge bows outward to follow lens distortion (topMid=${JSON.stringify(topMid)})`,
+    );
+    forget();
   } finally {
     destroyDetection();
     destroyWorldOverlay();

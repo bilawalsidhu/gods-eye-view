@@ -381,10 +381,12 @@ const _ambientOrbitalPaths = new Map();
 const _protectedBracketPaths = new Map();
 let _activeMaskQuad = null;
 let _activeMaskEyeSign = 0;
-const _maskClipA = new Float64Array(48);
-const _maskClipB = new Float64Array(48);
-const _maskScreenX = new Float64Array(12);
-const _maskScreenY = new Float64Array(12);
+const _maskClipA = new Float64Array(64);
+const _maskClipB = new Float64Array(64);
+const _maskUnwarpedX = new Float64Array(16);
+const _maskUnwarpedY = new Float64Array(16);
+const _maskScreenX = new Float64Array(256);
+const _maskScreenY = new Float64Array(256);
 const _maskWarpPt = { x: 0, y: 0 };
 const _bandArrayPool = [];
 const _bracketGroups = new DetectionBracketGroups();
@@ -3185,11 +3187,12 @@ function eraseHudRegions(ctx, frame) {
   ctx.globalCompositeOperation = 'source-over';
 }
 
-function _clipPlaneEval(plane, x, y, w) {
+function _clipPlaneEval(plane, x, y, z, w) {
   if (plane === 0) return w - 1e-3;
-  if (plane === 1) return x + w;
-  if (plane === 2) return w - x;
-  if (plane === 3) return y + w;
+  if (plane === 1) return z + w;
+  if (plane === 2) return x + w;
+  if (plane === 3) return w - x;
+  if (plane === 4) return y + w;
   return w - y;
 }
 
@@ -3201,14 +3204,14 @@ function _clipMaskPolyAgainstPlane(src, inCount, dst, plane) {
   let py = src[prevIdx + 1];
   let pz = src[prevIdx + 2];
   let pw = src[prevIdx + 3];
-  let prevDist = _clipPlaneEval(plane, px, py, pw);
+  let prevDist = _clipPlaneEval(plane, px, py, pz, pw);
   for (let i = 0; i < inCount; i++) {
     const idx = i * 4;
     const cx = src[idx];
     const cy = src[idx + 1];
     const cz = src[idx + 2];
     const cw = src[idx + 3];
-    const curDist = _clipPlaneEval(plane, cx, cy, cw);
+    const curDist = _clipPlaneEval(plane, cx, cy, cz, cw);
     const prevIn = prevDist >= 0;
     const curIn = curDist >= 0;
     if (prevIn !== curIn) {
@@ -3291,7 +3294,7 @@ function _projectMonitorMaskQuad(frame) {
   let src = _maskClipA;
   let dst = _maskClipB;
   let count = 4;
-  for (let plane = 0; plane < 5; plane++) {
+  for (let plane = 0; plane < 6; plane++) {
     count = _clipMaskPolyAgainstPlane(src, count, dst, plane);
     if (count < 3) return 0;
     const tmp = src;
@@ -3301,27 +3304,49 @@ function _projectMonitorMaskQuad(frame) {
   for (let i = 0; i < count; i++) {
     const o = i * 4;
     const invW = 1 / src[o + 3];
-    let sx = (src[o] * invW * 0.5 + 0.5) * width;
-    let sy = (0.5 - src[o + 1] * invW * 0.5) * height;
-    if (_sensor.warp) {
-      _maskWarpPt.x = sx;
-      _maskWarpPt.y = sy;
-      warpScenePixel(_maskWarpPt, width, height, _sensor.k1, _sensor.k2);
-      sx = _maskWarpPt.x;
-      sy = _maskWarpPt.y;
-    }
+    const sx = (src[o] * invW * 0.5 + 0.5) * width;
+    const sy = (0.5 - src[o + 1] * invW * 0.5) * height;
     if (!Number.isFinite(sx) || !Number.isFinite(sy)) return 0;
-    _maskScreenX[i] = sx;
-    _maskScreenY[i] = sy;
+    _maskUnwarpedX[i] = sx;
+    _maskUnwarpedY[i] = sy;
+  }
+  let outCount = 0;
+  if (_sensor.warp) {
+    for (let i = 0; i < count; i++) {
+      const next = i + 1 < count ? i + 1 : 0;
+      const x0 = _maskUnwarpedX[i];
+      const y0 = _maskUnwarpedY[i];
+      const x1 = _maskUnwarpedX[next];
+      const y1 = _maskUnwarpedY[next];
+      const edgePx = Math.hypot(x1 - x0, y1 - y0);
+      const steps = Math.max(1, Math.min(16, Math.ceil(edgePx / 32)));
+      for (let s = 0; s < steps && outCount < 256; s++) {
+        const t = s / steps;
+        _maskWarpPt.x = x0 + (x1 - x0) * t;
+        _maskWarpPt.y = y0 + (y1 - y0) * t;
+        warpScenePixel(_maskWarpPt, width, height, _sensor.k1, _sensor.k2);
+        if (!Number.isFinite(_maskWarpPt.x) || !Number.isFinite(_maskWarpPt.y))
+          return 0;
+        _maskScreenX[outCount] = _maskWarpPt.x;
+        _maskScreenY[outCount] = _maskWarpPt.y;
+        outCount++;
+      }
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      _maskScreenX[i] = _maskUnwarpedX[i];
+      _maskScreenY[i] = _maskUnwarpedY[i];
+    }
+    outCount = count;
   }
   let area2 = 0;
-  for (let i = 0; i < count; i++) {
-    const next = i + 1 < count ? i + 1 : 0;
+  for (let i = 0; i < outCount; i++) {
+    const next = i + 1 < outCount ? i + 1 : 0;
     area2 +=
       _maskScreenX[i] * _maskScreenY[next] -
       _maskScreenX[next] * _maskScreenY[i];
   }
-  return Math.abs(area2) > 4 ? count : 0;
+  return Math.abs(area2) > 4 ? outCount : 0;
 }
 
 /**
