@@ -268,6 +268,13 @@ export function createRecentImageryRenderer({
     if (!hasCloud(record.clouds)) return [];
     const list = host.globe.imagery.list();
     let at = Math.max(...record.layers.map((layer) => list.indexOf(layer))) + 1;
+    // A 10 m picture hides where its box is a speck; its hatching hides with
+    // it. Geographic tiles are a level coarser than Web Mercator ones.
+    const product = PRODUCTS[record.candidate.product];
+    const floor = product?.cog && {
+      minLevel: Math.max(0, minDrapeLevel(record.box, product.maxLevel) - 1),
+      hiddenBelowMinLevel: true,
+    };
     return record.parts.map((part) => {
       const layer = host.globe.imagery.add(
         {
@@ -280,6 +287,7 @@ export function createRecentImageryRenderer({
             north: part.north,
           },
           maxLevel: HATCH_MAX_LEVEL,
+          ...floor,
           drawTile: (tile, canvas) =>
             hatchTile(record.clouds, record.box, tile, canvas),
         },

@@ -848,6 +848,21 @@ test('clouds hatch above the slot’s picture with its split and go with it', ()
   assert.deepEqual(globe.layers, []);
 });
 
+test('an S2 day’s hatching hides with its picture when zoomed out', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S2A, BOX, { clouds: LEFT_CLOUD });
+  const [picture, hatch] = globe.layers;
+  assert.equal(picture.spec.minLevel, 10);
+  // Geographic hatch tiles are twice a Web Mercator tile's size at a level,
+  // so one level up hides them at the same globe level as the picture.
+  assert.equal(hatch.spec.minLevel, 9);
+  assert.equal(hatch.spec.hiddenBelowMinLevel, true);
+  renderer.showSlot('b', S30, BOX, { clouds: LEFT_CLOUD });
+  const s30Hatch = globe.layers.at(-1);
+  assert.equal(s30Hatch.spec.kind, 'canvas');
+  assert.equal(s30Hatch.spec.hiddenBelowMinLevel, undefined);
+});
+
 test('a mask with no cloud cell adds no hatch layer', () => {
   const { renderer, globe } = fixture();
   const clear = { cols: 2, rows: 1, cloud: Uint8Array.from([0, 0]) };
