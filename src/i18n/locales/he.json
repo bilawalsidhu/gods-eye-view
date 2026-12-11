@@ -636,7 +636,7 @@
   "{severity} and above": "{severity} ומעלה",
   "{severity} only": "{severity} בלבד",
   "{shown} of {total} days shown": "מוצגים {shown} מתוך {total} ימים",
-  "{shown} of {total} shown · Max cloud {max}%": "מוצגים {shown} מתוך {total} · עננות מרבית {max}%",
+  "Max cloud {max}%": "עננות מרבית {max}%",
   "{shown} of {total} shown": "{shown} מתוך {total} מוצגים",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",

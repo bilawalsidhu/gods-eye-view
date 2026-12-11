@@ -882,7 +882,7 @@
   "{severity} and above": "{severity} فأعلى",
   "{severity} only": "{severity} فقط",
   "{shown} of {total} days shown": "{shown} من {total} أيام معروضة",
-  "{shown} of {total} shown · Max cloud {max}%": "{shown} من {total} معروضة · أقصى غيوم {max}%",
+  "Max cloud {max}%": "أقصى غيوم {max}%",
   "{shown} of {total} shown": "المعروضة: {shown} من {total}",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "مصادر {side}",

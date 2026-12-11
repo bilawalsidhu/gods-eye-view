@@ -63,13 +63,16 @@ const dayViewOptions = computed(() => [
 // While Max cloud hides whole days, the heading says how many of how many.
 const cloudHidden = computed(() => {
   const strip = props.view.strip;
-  if (strip.state !== 'ready' || strip.maxCloud == null) return '';
-  if (!(strip.cloudHiddenDays > 0)) return '';
-  return t('{shown} of {total} shown · Max cloud {max}%', {
-    shown: formatNumber(strip.days),
-    total: formatNumber(strip.days + strip.cloudHiddenDays),
-    max: formatNumber(Number(strip.maxCloud)),
-  });
+  if (strip.state !== 'ready' || strip.maxCloud == null) return null;
+  if (!(strip.cloudHiddenDays > 0)) return null;
+  // Two parts, each kept whole: a narrow panel breaks the line between them.
+  return [
+    t('{shown} of {total} shown', {
+      shown: formatNumber(strip.days),
+      total: formatNumber(strip.days + strip.cloudHiddenDays),
+    }),
+    t('Max cloud {max}%', { max: formatNumber(Number(strip.maxCloud)) }),
+  ];
 });
 const daysLabel = computed(() =>
   props.view.strip.state === 'ready' && !cloudHidden.value
@@ -166,9 +169,10 @@ const modeOptions = computed(() =>
             >{{ daysLabel
             }}<template v-if="cloudHidden">
               ·
-              <span class="ri-label__filtered">{{
-                cloudHidden
-              }}</span></template
+              <span class="ri-label__filtered"
+                ><span class="ri-label__part">{{ cloudHidden[0] }}</span> ·
+                <span class="ri-label__part">{{ cloudHidden[1] }}</span></span
+              ></template
             ></p
           ><UiSegmented
             class="ri-day-view"

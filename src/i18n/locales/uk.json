@@ -718,7 +718,7 @@
   "{severity} and above": "{severity} і вище",
   "{severity} only": "Лише {severity}",
   "{shown} of {total} days shown": "Показано днів: {shown} з {total}",
-  "{shown} of {total} shown · Max cloud {max}%": "Показано {shown} з {total} · Макс. хмарність {max}%",
+  "Max cloud {max}%": "Макс. хмарність {max}%",
   "{shown} of {total} shown": "Показано {shown} з {total}",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",

@@ -285,6 +285,10 @@
 .recent-imagery-readout .ri-label__filtered {
   color: rgba(255, 196, 120, 0.95);
 }
+/* Each part stays whole; a narrow panel breaks only at the dots. */
+.recent-imagery-readout .ri-label__part {
+  white-space: nowrap;
+}
 .recent-imagery-readout .ri-selection > .ri-label {
   grid-column: 1 / -1;
 }
