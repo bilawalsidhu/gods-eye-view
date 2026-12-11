@@ -5174,12 +5174,10 @@
   "Feature {n}": "פריט {n}",
   "Areas · {n}": "אזורים · {n}",
   "feature {i} of {n}": "פריט {i} מתוך {n}",
-  "Show the shape on the map to copy it": "יש להציג את הצורה במפה כדי להעתיק אותה",
   "This shape crosses the date line": "הצורה חוצה את קו התאריך",
   "All areas": "כל האזורים",
   "Zoom": "זום",
   "What's inside": "מה בתוכו",
-  "Copy GeoJSON": "העתקת GeoJSON",
   "Copied": "הועתק",
   "Runs here": "הרצות כאן",
   "Runs here · {n}": "הרצות כאן · {n}",
@@ -5332,5 +5330,10 @@
   "Drawing an area: click its corners on the map.": "ציור אזור: לחצו על פינותיו במפה.",
   "Drawing freehand: press and drag round the area.": "ציור חופשי: לחצו וגררו סביב האזור.",
   "Drawing a line: click its points on the map.": "ציור קו: לחצו על נקודותיו במפה.",
-  "Drawing a pin: click where it goes.": "הצבת סיכה: לחצו היכן שהיא תהיה."
+  "Drawing a pin: click where it goes.": "הצבת סיכה: לחצו היכן שהיא תהיה.",
+  "polygon": "מצולע",
+  "line": "קו",
+  "point": "נקודה",
+  "Copy": "העתקה",
+  "Copy as GeoJSON": "העתקה כ-GeoJSON"
 }

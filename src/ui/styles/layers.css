@@ -1181,6 +1181,12 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font: inherit;
   color: var(--text-primary);
 }
+/* An application's actions (Hosted's counts) stack in the column, each as
+   tall as Hide and Remove: a card action's flex: 1 squeezed them there. */
+.drawn-shape-controls .drawn-shape-controls__action {
+  flex: none;
+  height: 2.1rem;
+}
 .drawn-shape-controls--hidden .drawn-shape-controls__swatch,
 .drawn-shape-controls--hidden .drawn-shape-controls__name {
   opacity: 0.45;

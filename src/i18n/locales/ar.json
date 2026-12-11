@@ -5516,12 +5516,10 @@
   "Feature {n}": "عنصر {n}",
   "Areas · {n}": "المناطق · {n}",
   "feature {i} of {n}": "العنصر {i} من {n}",
-  "Show the shape on the map to copy it": "اعرض الشكل على الخريطة لنسخه",
   "This shape crosses the date line": "هذا الشكل يعبر خط التاريخ الدولي",
   "All areas": "كل المناطق",
   "Zoom": "تكبير",
   "What's inside": "ما بداخله",
-  "Copy GeoJSON": "نسخ GeoJSON",
   "Copied": "تم النسخ",
   "Runs here": "التشغيلات هنا",
   "Runs here · {n}": "التشغيلات هنا · {n}",
@@ -5722,5 +5720,10 @@
   "Drawing an area: click its corners on the map.": "رسم منطقة: انقر زواياها على الخريطة.",
   "Drawing freehand: press and drag round the area.": "رسم حر: اضغط واسحب حول المنطقة.",
   "Drawing a line: click its points on the map.": "رسم خط: انقر نقاطه على الخريطة.",
-  "Drawing a pin: click where it goes.": "رسم دبوس: انقر حيث يوضع."
+  "Drawing a pin: click where it goes.": "رسم دبوس: انقر حيث يوضع.",
+  "polygon": "مضلع",
+  "line": "خط",
+  "point": "نقطة",
+  "Copy": "نسخ",
+  "Copy as GeoJSON": "نسخ بصيغة GeoJSON"
 }

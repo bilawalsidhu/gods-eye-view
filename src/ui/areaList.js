@@ -326,19 +326,16 @@ export function importedScopeOf(feature) {
 }
 
 /**
- * One area by id: a drawn shape (`{source:'drawn', id, mark, scope}`, its
- * run place when the runs store offers one) or a file's feature
- * (`{source:'import', id, feature, file, fileName}`); null when gone.
+ * One area by id: a drawn shape (`{source:'drawn', id, mark}`, its Draw row)
+ * or a file's feature (`{source:'import', id, feature, file, fileName}`);
+ * null when gone.
  */
-export function areaById(id, { marks = [], files = [], scopes = [] } = {}) {
+export function areaById(id, { marks = [], files = [] } = {}) {
   if (typeof id !== 'string') return null;
   if (id.startsWith('drawn:')) {
     const markId = id.slice('drawn:'.length);
     const mark = marks.find((entry) => entry?.id === markId);
-    if (!mark) return null;
-    const scope =
-      scopes.find((option) => option?.markId === markId)?.scope ?? null;
-    return { source: 'drawn', id, mark, scope };
+    return mark ? { source: 'drawn', id, mark } : null;
   }
   for (const file of files) {
     const feature = (file.features ?? []).find((entry) => entry.id === id);
@@ -356,11 +353,13 @@ export function areaGeoJson(area) {
       properties: { name: featureName(area.feature) },
       geometry: area.feature.geometry,
     };
-  if (area?.source === 'drawn' && area.scope?.outline)
+  // A drawn shape's Draw row carries its outline (drawMarks.js
+  // presentDrawMarks), so Copy works whether or not workflows are installed.
+  if (area?.source === 'drawn' && area.mark?.geometry)
     return {
       type: 'Feature',
-      properties: { name: area.scope.name ?? area.mark?.title },
-      geometry: area.scope.outline,
+      properties: { name: area.mark.title },
+      geometry: area.mark.geometry,
     };
   return null;
 }

@@ -5060,12 +5060,10 @@
   "Feature {n}": "Objekt {n}",
   "Areas · {n}": "Områden · {n}",
   "feature {i} of {n}": "objekt {i} av {n}",
-  "Show the shape on the map to copy it": "Visa formen på kartan för att kopiera den",
   "This shape crosses the date line": "Formen korsar datumlinjen",
   "All areas": "Alla områden",
   "Zoom": "Zooma",
   "What's inside": "Vad som finns inuti",
-  "Copy GeoJSON": "Kopiera GeoJSON",
   "Copied": "Kopierat",
   "Runs here": "Körningar här",
   "Runs here · {n}": "Körningar här · {n}",
@@ -5202,5 +5200,10 @@
   "Drawing an area: click its corners on the map.": "Ritar ett område: klicka på dess hörn på kartan.",
   "Drawing freehand: press and drag round the area.": "Ritar på fri hand: håll ned och dra runt området.",
   "Drawing a line: click its points on the map.": "Ritar en linje: klicka på dess punkter på kartan.",
-  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara."
+  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara.",
+  "polygon": "polygon",
+  "line": "linje",
+  "point": "punkt",
+  "Copy": "Kopiera",
+  "Copy as GeoJSON": "Kopiera som GeoJSON"
 }

@@ -4946,12 +4946,10 @@
   "Feature {n}": "要素 {n}",
   "Areas · {n}": "區域 · {n}",
   "feature {i} of {n}": "第 {i} 個要素，共 {n} 個",
-  "Show the shape on the map to copy it": "在地圖上顯示該圖形後才能複製",
   "This shape crosses the date line": "該圖形跨越國際日期變更線",
   "All areas": "所有區域",
   "Zoom": "縮放",
   "What's inside": "區域內有什麼",
-  "Copy GeoJSON": "複製 GeoJSON",
   "Copied": "已複製",
   "Runs here": "此處的運行",
   "Runs here · {n}": "此處的運行 · {n}",
@@ -5072,5 +5070,10 @@
   "Drawing an area: click its corners on the map.": "正在繪製區域：在地圖上點擊它的各個角。",
   "Drawing freehand: press and drag round the area.": "正在徒手繪製：按住並沿區域拖動。",
   "Drawing a line: click its points on the map.": "正在繪製線：在地圖上點擊它的各個點。",
-  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。"
+  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。",
+  "polygon": "多邊形",
+  "line": "線",
+  "point": "點",
+  "Copy": "複製",
+  "Copy as GeoJSON": "複製為 GeoJSON"
 }

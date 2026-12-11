@@ -4946,12 +4946,10 @@
   "Feature {n}": "地物 {n}",
   "Areas · {n}": "エリア · {n}",
   "feature {i} of {n}": "{n} 件中 {i} 件目の地物",
-  "Show the shape on the map to copy it": "コピーするには地図上に図形を表示してください",
   "This shape crosses the date line": "この図形は日付変更線をまたいでいます",
   "All areas": "すべてのエリア",
   "Zoom": "ズーム",
   "What's inside": "内側にあるもの",
-  "Copy GeoJSON": "GeoJSON をコピー",
   "Copied": "コピーしました",
   "Runs here": "ここでの実行",
   "Runs here · {n}": "ここでの実行 · {n}",
@@ -5072,5 +5070,10 @@
   "Drawing an area: click its corners on the map.": "範囲を描画中：地図上で角をクリックします。",
   "Drawing freehand: press and drag round the area.": "フリーハンドで描画中：押したまま範囲の周りをドラッグします。",
   "Drawing a line: click its points on the map.": "線を描画中：地図上で点をクリックします。",
-  "Drawing a pin: click where it goes.": "ピンを配置中：置く場所をクリックします。"
+  "Drawing a pin: click where it goes.": "ピンを配置中：置く場所をクリックします。",
+  "polygon": "ポリゴン",
+  "line": "ライン",
+  "point": "ポイント",
+  "Copy": "コピー",
+  "Copy as GeoJSON": "GeoJSON としてコピー"
 }

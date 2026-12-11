@@ -864,7 +864,8 @@
     "▲ {frp} MW",
     "Point",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "point"
   ],
   "it": [
     "1 min/s",
@@ -1743,7 +1744,8 @@
     "▲ {frp} MW",
     "Polygon",
     "{name} + {km} km",
-    "{name} − {km} km"
+    "{name} − {km} km",
+    "polygon"
   ],
   "uk": [
     "1900–1945",

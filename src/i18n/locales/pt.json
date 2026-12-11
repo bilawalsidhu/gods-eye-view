@@ -5174,12 +5174,10 @@
   "Feature {n}": "Elemento {n}",
   "Areas · {n}": "Áreas · {n}",
   "feature {i} of {n}": "elemento {i} de {n}",
-  "Show the shape on the map to copy it": "Mostre a forma no mapa para copiá-la",
   "This shape crosses the date line": "Esta forma cruza a linha internacional de data",
   "All areas": "Todas as áreas",
   "Zoom": "Zoom",
   "What's inside": "O que há dentro",
-  "Copy GeoJSON": "Copiar GeoJSON",
   "Copied": "Copiado",
   "Runs here": "Execuções aqui",
   "Runs here · {n}": "Execuções aqui · {n}",
@@ -5332,5 +5330,10 @@
   "Drawing an area: click its corners on the map.": "Desenhando uma área: clique nos cantos no mapa.",
   "Drawing freehand: press and drag round the area.": "Desenhando à mão livre: pressione e arraste em volta da área.",
   "Drawing a line: click its points on the map.": "Desenhando uma linha: clique nos pontos no mapa.",
-  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica."
+  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica.",
+  "polygon": "polígono",
+  "line": "linha",
+  "point": "ponto",
+  "Copy": "Copiar",
+  "Copy as GeoJSON": "Copiar como GeoJSON"
 }

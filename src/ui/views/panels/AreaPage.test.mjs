@@ -67,18 +67,27 @@ const MARK = {
   summary: { areaM2: 5000, centre: { lat: 0, lon: 180 } },
   labels: {},
   actions: [],
+  geometry: null,
+  crossesDateLine: true,
 };
 
 // A drawn shape away from the date line; its run place carries its outline.
-const BOX = { ...MARK, id: 'anno-2', title: 'Box', name: 'Box', summary: { areaM2: 5000, centre: { lat: 51, lon: 4 } } };
+const BOX = { ...MARK, id: 'anno-2', title: 'Box', name: 'Box', summary: { areaM2: 5000, centre: { lat: 51, lon: 4 } }, geometry: SQUARE, crossesDateLine: false };
 const BOX_PLACE = {
   key: 'drawn:anno-2',
   label: 'Box',
   markId: 'anno-2',
-  scope: { kind: 'aoi', name: 'Box', markId: 'anno-2', outline: SQUARE },
+  scope: {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: SQUARE.coordinates[0].slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+    name: 'Box',
+    markId: 'anno-2',
+    outline: SQUARE,
+  },
 };
 
-function mount(t, areaId, { scopes = () => [] } = {}) {
+function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = true } = {}) {
   document.body.replaceChildren();
   const registry = createWorkflowRegistry();
   const things = defineTool({
@@ -121,11 +130,12 @@ function mount(t, areaId, { scopes = () => [] } = {}) {
       },
     ),
   );
-  display.publishDraw({ active: false, marks: [MARK, BOX] });
+  display.publishDraw({ active: false, marks });
   display.publishGeoImport({ rows: [], hint: '', files: [FILE] });
   const store = useRunsStore(pinia);
   // The drawn shape across the date line has no run place.
-  store.connect({ runs, registry, scopes });
+  // A host without workflows (no catalog) connects no runs at all.
+  if (connect) store.connect({ runs, registry, scopes });
   const areas = useAreasStore(pinia);
   areas.openArea(areaId);
   const app = createApp({ render: () => h(AreaPage, { areaId }) });
@@ -144,19 +154,26 @@ function mount(t, areaId, { scopes = () => [] } = {}) {
   return { store, areas, calls, unmount };
 }
 
-test("an imported feature's Run opens Setup on it", async (t) => {
+test("an imported feature's Run a workflow here opens Setup on it", async (t) => {
   const { store } = mount(t, 'import:i1:0');
   await settle();
   const opened = [];
   store.$onAction(({ name, args }) => {
     if (name === 'openSetup') opened.push(args);
   });
+  const lead = $('[data-area-run-menu]');
+  assert.equal(lead.getAttribute('aria-expanded'), 'false');
+  assert.equal($$('[data-area-workflow]').length, 0, 'the menu opens on a press');
+  lead.click();
+  await settle();
+  assert.equal(lead.getAttribute('aria-expanded'), 'true');
   assert.deepEqual(
     $$('[data-area-workflow]').map((b) => b.dataset.areaWorkflow),
     ['things'],
     'only the workflows that run on a polygon',
   );
   $('[data-area-workflow="things"]').click();
+  await settle();
   assert.equal(opened.length, 1);
   const [workflowId, { place }] = opened[0];
   assert.equal(workflowId, 'things');
@@ -165,6 +182,83 @@ test("an imported feature's Run opens Setup on it", async (t) => {
   assert.equal(place.scope.areaId, 'import:i1:0');
   assert.deepEqual(place.scope.outline, SQUARE);
   assert.match(place.detail, /km²$/);
+  assert.equal($$('[data-area-workflow]').length, 0, 'a pick closes the menu');
+});
+
+test("a drawn area's Run a workflow here opens Setup on the shape", async (t) => {
+  const { store } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+  await settle();
+  const opened = [];
+  store.$onAction(({ name, args }) => {
+    if (name === 'openSetup') opened.push(args);
+  });
+  $('[data-area-run-menu]').click();
+  await settle();
+  $('[data-area-workflow="things"]').click();
+  assert.deepEqual(opened, [['things', { markId: 'anno-2' }]]);
+});
+
+test('with no workflow to run, there is no Run a workflow here', async (t) => {
+  mount(t, 'drawn:anno-2', { connect: false });
+  await settle();
+  assert.equal($('[data-area-run-menu]') === null, true);
+});
+
+test('Zoom, Hide and Copy share one row, in that order, under the lead', async (t) => {
+  const { calls } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+  await settle();
+  const row = $('[data-area-actions]');
+  assert.ok(row?.classList.contains('entity-card__action-row'), "Inspect's row of actions");
+  assert.deepEqual(
+    [...row.querySelectorAll('[data-area-action]')].map((b) => b.dataset.areaAction),
+    ['zoom', 'hide', 'copy'],
+  );
+  for (const button of row.querySelectorAll('[data-area-action]'))
+    assert.ok(button.classList.contains('entity-card__action'), 'the card action look');
+  const page = $('[data-area-page]');
+  const order = [...page.querySelectorAll('[data-area-run-menu], [data-area-actions]')];
+  assert.deepEqual(
+    order.map((el) => (el.matches('[data-area-actions]') ? 'row' : 'lead')),
+    ['lead', 'row'],
+  );
+  $('[data-area-action="hide"]').click();
+  assert.deepEqual(calls.at(-1), ['toggleDrawMark', 'anno-2']);
+  assert.match($('[data-area-action="hide"]').textContent, /Hide/);
+});
+
+test("a hidden drawn area's Hide reads Show, and it still copies", async (t) => {
+  mount(t, 'drawn:anno-2', { marks: [MARK, { ...BOX, hidden: true }] });
+  await settle();
+  assert.match($('[data-area-action="hide"]').textContent, /Show/);
+  assert.equal($('[data-area-action="copy"]').disabled, false);
+  assert.equal($('[data-area-copy-note]') === null, true);
+});
+
+test("an imported feature's Hide hides its file", async (t) => {
+  const { calls } = mount(t, 'import:i1:0');
+  await settle();
+  $('[data-area-action="hide"]').click();
+  assert.deepEqual(calls.at(-1), ['toggleGeoImport', 'i1']);
+});
+
+test("a drawn area's own controls keep rename, colour and Remove; Hide is in the row", async (t) => {
+  mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+  await settle();
+  const controls = $('.drawn-shape-controls');
+  assert.ok(controls?.querySelector('[data-control="name"]'));
+  assert.ok(controls?.querySelector('[data-control="swatch"]'));
+  assert.ok(controls?.querySelector('[data-control="remove"]'));
+  assert.equal(controls.querySelector('[data-control="toggle"]') === null, true);
+  assert.equal($$('[data-control="toggle"], [data-area-action="hide"]').length, 1, 'one Hide');
+  // The workflow list under the controls gave way to the lead menu.
+  assert.equal($('.drawn-shape-workflows__run') === null, true);
+});
+
+test("a drawn area's line names it a polygon, after its colour", async (t) => {
+  mount(t, 'drawn:anno-2');
+  await settle();
+  assert.match($('[data-area-subtitle]').textContent.trim(), /^Drawn · polygon · /);
+  assert.equal(Boolean($('[data-area-subtitle] [data-area-color]')), true, 'its colour dot');
 });
 
 test('the head names the file and where the feature stands in it', async (t) => {
@@ -271,8 +365,9 @@ test('an imported area is highlighted while its page shows', async (t) => {
   assert.deepEqual(highlights().at(-1), ['highlightGeoImportFeature', null]);
 });
 
-test('Copy gives a drawn shape as a GeoJSON Feature from its outline', async (t) => {
-  mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+test('Copy gives a drawn shape as a GeoJSON Feature, with no run places at all', async (t) => {
+  // A host without workflows: no run places, and still a copy.
+  mount(t, 'drawn:anno-2', { connect: false });
   await settle();
   const written = [];
   Object.defineProperty(globalThis.navigator, 'clipboard', {
@@ -282,7 +377,7 @@ test('Copy gives a drawn shape as a GeoJSON Feature from its outline', async (t)
   t.after(() => delete globalThis.navigator.clipboard);
   const copy = $('[data-area-action="copy"]');
   assert.equal(copy.disabled, false, 'a drawn shape copies');
-  assert.equal($('[data-area-copy-note]'), null, 'and no note says why not');
+  assert.equal($('[data-area-copy-note]'), null, 'and no note says it crosses the date line');
   copy.click();
   await settle();
   assert.deepEqual(JSON.parse(written[0]), {

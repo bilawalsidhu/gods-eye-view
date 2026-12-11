@@ -1926,11 +1926,46 @@ body.mobile-shell .areas-tick {
   color: rgba(225, 236, 242, 0.72);
   font-size: 0.7rem;
 }
-.area-page__actions {
+/* Its colour before what it is, as the list's rows show it. */
+.area-page__color {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+}
+/* Run a workflow here leads, full width, with Inspect's lead look; its menu
+   opens under it; Zoom, Hide and Copy share the row under that, as
+   Inspect's Fly to row does. */
+.area-page__lead {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+}
+.area-page .entity-card__action.area-page__run-menu {
+  flex: none;
+  width: 100%;
+  height: 2.1rem;
+}
+/* The caret turns over while the menu shows. */
+.area-page__run-menu[aria-expanded='true'] .area-page__caret {
+  transform: rotate(180deg);
+}
+.area-page__menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.area-page .area-page__menu-item,
+.area-page .area-page__inside {
+  flex: none;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 2.1rem;
+  padding-inline: 10px;
 }
 .area-page__run-list {
   margin: 0;
@@ -3398,7 +3433,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 /* ── Cockpit leads an aircraft's actions ─────────────────────────────── */
 /* The lead action reads as on: cyan outline and text, a faint tint, no
    solid fill. */
-#entity-card .entity-card__action--primary {
+#entity-card .entity-card__action--primary,
+.area-page .entity-card__action--primary {
   width: 100%;
   height: 2.3rem;
   color: var(--gev-tool-on);
@@ -3443,7 +3479,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   height: 2.1rem;
 }
 
-#entity-card .entity-card__action--primary:hover {
+#entity-card .entity-card__action--primary:hover,
+.area-page .entity-card__action--primary:hover {
   color: #7be8ff;
   background: rgba(0, 212, 255, 0.2);
   border-color: #7be8ff;

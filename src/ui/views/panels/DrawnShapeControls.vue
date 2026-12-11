@@ -16,7 +16,11 @@ import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useDisplayStore } from '../../stores/display.js';
 
-const props = defineProps({ markId: { type: String, required: true } });
+const props = defineProps({
+  markId: { type: String, required: true },
+  // Areas' page carries Hide in its own row of actions.
+  hideToggle: { type: Boolean, default: true },
+});
 const display = useDisplayStore();
 const { draw } = storeToRefs(display);
 const rowOf = (id) => (draw.value?.marks ?? []).find((entry) => entry.id === id);
@@ -37,7 +41,7 @@ function recolor(color) {
       <input type="text" class="draw-mark-name drawn-shape-controls__name" data-control="name" data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" v-field-value="row.name" :placeholder="row.placeholder" :aria-label="row.labels.name" @keydown="naming.onKey(row, $event)" @focusout="naming.commit(row, $event.currentTarget)">
     </div>
     <div class="entity-card__action-row">
-      <UiButton class="entity-card__action" data-control="toggle" :title="row.labels.toggle" @click="display.act('toggleDrawMark', row.id)">
+      <UiButton v-if="hideToggle" class="entity-card__action" data-control="toggle" :title="row.labels.toggle" @click="display.act('toggleDrawMark', row.id)">
         <UiIcon :name="row.hidden ? 'visibility' : 'visibility_off'" :size="null" />{{ row.hidden ? t('Show on map') : t('Hide on map') }}
       </UiButton>
       <UiButton class="entity-card__action" data-control="remove" :title="row.labels.remove" @click="display.act('removeDrawMark', row.id)">

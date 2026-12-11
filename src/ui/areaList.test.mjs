@@ -238,15 +238,16 @@ test('areas look up by id and copy as GeoJSON', () => {
   assert.equal(imported.fileName, 'import-1.geojson');
   assert.equal(areaById('import:import-9:0', { marks, files }), null);
   assert.equal(areaById('drawn:gone', { marks, files }), null);
-  // A drawn area's outline comes from its place among the run places.
+  // A drawn area copies its own outline (its Draw row's geometry), with or
+  // without workflows to offer it as a run place.
   const outline = square(7);
-  const scopes = [{ markId: 'anno-1', scope: { name: 'Field', outline } }];
-  assert.deepEqual(areaGeoJson(areaById('drawn:anno-1', { marks, scopes })), {
+  const shaped = [mark('anno-1', { title: 'Field', geometry: outline })];
+  assert.deepEqual(areaGeoJson(areaById('drawn:anno-1', { marks: shaped })), {
     type: 'Feature',
     properties: { name: 'Field' },
     geometry: outline,
   });
-  assert.equal(areaGeoJson(drawn), null, 'no place, nothing to copy');
+  assert.equal(areaGeoJson(drawn), null, 'no outline, nothing to copy');
   assert.deepEqual(areaGeoJson(imported), {
     type: 'Feature',
     properties: { name: 'F1' },

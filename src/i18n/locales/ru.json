@@ -5288,12 +5288,10 @@
   "Feature {n}": "Объект {n}",
   "Areas · {n}": "Области · {n}",
   "feature {i} of {n}": "объект {i} из {n}",
-  "Show the shape on the map to copy it": "Покажите фигуру на карте, чтобы скопировать её",
   "This shape crosses the date line": "Эта фигура пересекает линию перемены дат",
   "All areas": "Все области",
   "Zoom": "Приблизить",
   "What's inside": "Что внутри",
-  "Copy GeoJSON": "Копировать GeoJSON",
   "Copied": "Скопировано",
   "Runs here": "Запуски здесь",
   "Runs here · {n}": "Запуски здесь · {n}",
@@ -5462,5 +5460,10 @@
   "Drawing an area: click its corners on the map.": "Рисуется область: щёлкайте её углы на карте.",
   "Drawing freehand: press and drag round the area.": "Рисование от руки: зажмите и обведите область.",
   "Drawing a line: click its points on the map.": "Рисуется линия: щёлкайте её точки на карте.",
-  "Drawing a pin: click where it goes.": "Ставится метка: щёлкните, где она будет."
+  "Drawing a pin: click where it goes.": "Ставится метка: щёлкните, где она будет.",
+  "polygon": "многоугольник",
+  "line": "линия",
+  "point": "точка",
+  "Copy": "Копировать",
+  "Copy as GeoJSON": "Копировать как GeoJSON"
 }
