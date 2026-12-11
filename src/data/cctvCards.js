@@ -327,10 +327,13 @@ export function createCctvThumbnailOverlayEntry({
     id,
     position,
     variant: 'thumbnail',
-    // Ambient CCTV thumbnails paint on the lazy z4 surface canvas strictly
-    // below detection brackets (z5) and Flights/Vessels/Satellites callouts
-    // (z6). Hover-summoned and active camera cards remain in the interactive
-    // z6 thumbnail lane.
+    // Ambient CCTV thumbnails sit in the `surface-marker` lane so they dim to
+    // 0.35x over live contacts and never claim occupied collision rects
+    // against callouts; `worldOverlay` paints `thumbnail` entries in this lane
+    // on the z6 shared canvas strictly after `detection-surface-brackets`
+    // (street traffic) and strictly before `detection-callouts` (Flights /
+    // Vessels / Satellites). Hover-summoned and active camera cards remain in
+    // the interactive `thumbnail` lane above both.
     paintLane: ambient ? 'surface-marker' : 'thumbnail',
     title,
     details: [],
