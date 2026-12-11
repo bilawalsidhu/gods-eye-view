@@ -3704,7 +3704,7 @@ test('street traffic brackets paint strictly behind ambient CCTV thumbnails whil
   }
 });
 
-test('active 3D CCTV monitor plane clips background street-traffic brackets while keeping foreground vehicles and aircraft unclipped', () => {
+test('active 3D CCTV monitor plane clips all unselected street-traffic brackets while keeping live aircraft unclipped', () => {
   const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
   try {
     // Default test camera sits at (0, 0, 6_356_752 + 1500) looking along -Z.
@@ -3730,9 +3730,11 @@ test('active 3D CCTV monitor plane clips background street-traffic brackets whil
         color: '#22c55e',
       },
       {
-        // Foreground vehicle strictly in front of the 3D monitor plane (z > planeZ + 0.25)
+        // Nearby vehicle on the camera-facing side of the infinite monitor plane
+        // (WebGL draws the translucent 3D monitor quad above traffic:gpu:dots, so
+        // its unselected street-traffic bracket must also clip against the quad).
         position: new Cesium.Cartesian3(0.05, 0.05, planeZ + 5),
-        sourceId: 'veh-fg',
+        sourceId: 'veh-near',
         id: '',
         metric: '',
         type: 'VEH',
@@ -3806,22 +3808,30 @@ test('active 3D CCTV monitor plane clips background street-traffic brackets whil
     const unclippedUniquePaths = [
       ...new Set(unclippedStrokesAfterRestore.map(({ c }) => c[1])),
     ];
-    assert.equal(
-      clippedUniquePaths.length,
-      1,
-      `exactly the single background traffic bracket path paints inside the evenodd monitor clip (got ${clippedUniquePaths.length})`,
+    assert.ok(
+      clippedUniquePaths.length >= 1,
+      `unselected street-traffic brackets must paint inside the evenodd monitor clip (got ${clippedUniquePaths.length})`,
+    );
+    const clippedAllXs = clippedUniquePaths.flatMap((p) =>
+      p.points.map(([x]) => x),
+    );
+    const hasNearX = (xs, target) =>
+      xs.some((x) => Math.abs(x - target) < 20);
+    assert.ok(
+      hasNearX(clippedAllXs, 450),
+      'background traffic vehicle at x≈450 paints inside the evenodd clip',
     );
     assert.ok(
-      Math.abs(pathAvgX(clippedUniquePaths[0]) - 450) < 2,
-      `clipped path must be the background vehicle at x≈450 (got ${pathAvgX(clippedUniquePaths[0])})`,
-    );
-    assert.ok(
-      unclippedUniquePaths.some((p) => Math.abs(pathAvgX(p) - 472.5) < 2),
-      'foreground traffic vehicle at x≈472.5 must paint unclipped after restore',
+      hasNearX(clippedAllXs, 472.5),
+      'nearby traffic vehicle at x≈472.5 also paints inside the evenodd clip (matching WebGL translucent quad over traffic:gpu:dots)',
     );
     assert.ok(
       unclippedUniquePaths.some((p) => Math.abs(pathAvgX(p) - 562.5) < 2),
       'live aircraft bracket at x≈562.5 must paint unclipped after restore',
+    );
+    assert.ok(
+      !unclippedUniquePaths.some((p) => Math.abs(pathAvgX(p) - 472.5) < 2),
+      'unselected traffic vehicles must never paint unclipped over the 3D monitor plane',
     );
     assert.ok(
       flightCalloutIdx > restoreAfterClipIdx,

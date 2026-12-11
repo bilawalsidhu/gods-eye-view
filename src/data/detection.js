@@ -375,12 +375,9 @@ let _hostLane = null;
 let _surfaceBracketLane = null;
 let _calloutLane = null;
 const _ambientSurfaceBracketPaths = new Map();
-const _ambientSurfaceForegroundBracketPaths = new Map();
 const _ambientBracketPaths = new Map();
 const _ambientOrbitalPaths = new Map();
 const _protectedBracketPaths = new Map();
-let _activeMaskQuad = null;
-let _activeMaskEyeSign = 0;
 const _maskClipA = new Float64Array(64);
 const _maskClipB = new Float64Array(64);
 const _maskUnwarpedX = new Float64Array(16);
@@ -1578,12 +1575,9 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   );
   _hostLayoutRevision = -1;
   _releaseBandMap(_ambientSurfaceBracketPaths);
-  _releaseBandMap(_ambientSurfaceForegroundBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
-  _activeMaskQuad = null;
-  _activeMaskEyeSign = 0;
   _calloutCount = 0;
   _resetMotionState();
   _clearBoxStates();
@@ -1990,12 +1984,9 @@ export function destroyDetection() {
   _calloutLane?.unregister?.();
   _calloutLane = null;
   _releaseBandMap(_ambientSurfaceBracketPaths);
-  _releaseBandMap(_ambientSurfaceForegroundBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
-  _activeMaskQuad = null;
-  _activeMaskEyeSign = 0;
   _hasLastPaintedVP = false;
   _currentGlassWeight = 0;
   _primaryColorCache.clear();
@@ -2173,12 +2164,9 @@ function _setLanesActive(active) {
   if (!next) {
     _bracketGroups.clear();
     _releaseBandMap(_ambientSurfaceBracketPaths);
-    _releaseBandMap(_ambientSurfaceForegroundBracketPaths);
     _releaseBandMap(_ambientBracketPaths);
     _releaseBandMap(_ambientOrbitalPaths);
     _releaseBandMap(_protectedBracketPaths);
-    _activeMaskQuad = null;
-    _activeMaskEyeSign = 0;
     _calloutCount = 0;
   }
 }
@@ -3098,41 +3086,25 @@ function appendBandedBracket(
   return true;
 }
 
-const MONITOR_PLANE_FOREGROUND_MARGIN_M = 0.25;
-
-function _isInFrontOfMonitorPlane(pos) {
-  if (!_activeMaskQuad || _activeMaskEyeSign === 0 || !pos) return false;
-  const q = _activeMaskQuad;
-  const side =
-    (pos.x - q.cx) * q.nx + (pos.y - q.cy) * q.ny + (pos.z - q.cz) * q.nz;
-  return side * _activeMaskEyeSign > MONITOR_PLANE_FOREGROUND_MARGIN_M;
-}
-
-function _ambientBracketMapForType(type, orbitalOrMatched, pos) {
+function _ambientBracketMapForType(type, orbitalOrMatched) {
   if (orbitalOrMatched || type === 'SAT') return _ambientOrbitalPaths;
   if (type === 'AIR' || type === 'SEA') return _ambientBracketPaths;
-  return _isInFrontOfMonitorPlane(pos)
-    ? _ambientSurfaceForegroundBracketPaths
-    : _ambientSurfaceBracketPaths;
+  return _ambientSurfaceBracketPaths;
 }
 
-function _ambientBracketMapForStratum(stratum, pos) {
+function _ambientBracketMapForStratum(stratum) {
   if (stratum >= STRATUM_ORBITAL) return _ambientOrbitalPaths;
   if (stratum >= STRATUM_MARITIME) return _ambientBracketPaths;
-  return _isInFrontOfMonitorPlane(pos)
-    ? _ambientSurfaceForegroundBracketPaths
-    : _ambientSurfaceBracketPaths;
+  return _ambientSurfaceBracketPaths;
 }
 
 function _appendGroupedBracket(color, alpha, x, y, hw, hh, shape, bucket) {
   const map =
     bucket === 2 || bucket === true
       ? _ambientOrbitalPaths
-      : bucket === 3
-        ? _ambientSurfaceForegroundBracketPaths
-        : bucket === 0
-          ? _ambientSurfaceBracketPaths
-          : _ambientBracketPaths;
+      : bucket === 0
+        ? _ambientSurfaceBracketPaths
+        : _ambientBracketPaths;
   appendBandedBracket(map, color, alpha, x, y, hw, hh, shape);
 }
 
@@ -3352,48 +3324,41 @@ function _projectMonitorMaskQuad(frame) {
 /**
  * Replay surface-stratum ambient brackets (street traffic vehicles, ground
  * markers) onto the shared normal-blend canvas in the 'detection' lane so they
- * sit strictly beneath ambient CCTV thumbnail cards. Background surface
- * brackets are clipped cleanly around an active 3D CCTV monitor plane's exact
- * projected quad, while foreground vehicles strictly in front of the plane
- * paint unclipped.
+ * sit strictly beneath ambient CCTV thumbnail cards. When an active 3D CCTV
+ * monitor plane is visible, unselected surface brackets are clipped cleanly
+ * around its exact projected quad (matching WebGL compositing where the
+ * translucent monitor quad paints above `traffic:gpu:dots`).
  *
  * @param {Object} frame Host paint frame.
  */
 function _paintSurfaceBracketLane(frame) {
   if (_mode === MODE_OFF || _suspended) return;
-  const hasBg = _ambientSurfaceBracketPaths.size > 0;
-  const hasFg = _ambientSurfaceForegroundBracketPaths.size > 0;
-  if (!hasBg && !hasFg) return;
+  if (_ambientSurfaceBracketPaths.size === 0) return;
   const ctx = frame.ctx;
   if (!ctx) return;
   _sensor = frame.sensor || NO_SENSOR;
-  if (hasBg) {
-    const maskVerts =
-      typeof ctx.clip === 'function' &&
-      typeof ctx.rect === 'function' &&
-      typeof ctx.beginPath === 'function' &&
-      typeof ctx.save === 'function' &&
-      typeof ctx.restore === 'function'
-        ? _projectMonitorMaskQuad(frame)
-        : 0;
-    if (maskVerts >= 3) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, frame.width, frame.height);
-      ctx.moveTo(_maskScreenX[0], _maskScreenY[0]);
-      for (let i = 1; i < maskVerts; i++) {
-        ctx.lineTo(_maskScreenX[i], _maskScreenY[i]);
-      }
-      ctx.closePath();
-      ctx.clip('evenodd');
-      _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
-      ctx.restore();
-    } else {
-      _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
+  const maskVerts =
+    typeof ctx.clip === 'function' &&
+    typeof ctx.rect === 'function' &&
+    typeof ctx.beginPath === 'function' &&
+    typeof ctx.save === 'function' &&
+    typeof ctx.restore === 'function'
+      ? _projectMonitorMaskQuad(frame)
+      : 0;
+  if (maskVerts >= 3) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, frame.width, frame.height);
+    ctx.moveTo(_maskScreenX[0], _maskScreenY[0]);
+    for (let i = 1; i < maskVerts; i++) {
+      ctx.lineTo(_maskScreenX[i], _maskScreenY[i]);
     }
-  }
-  if (hasFg) {
-    _paintBracketMap(ctx, _ambientSurfaceForegroundBracketPaths, 1.05);
+    ctx.closePath();
+    ctx.clip('evenodd');
+    _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
+    ctx.restore();
+  } else {
+    _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
   }
   ctx.globalAlpha = 1;
   eraseHudRegions(ctx, frame);
@@ -4957,37 +4922,15 @@ function _materializeCandidate(
  */
 function _drawOverlay(frame) {
   _releaseBandMap(_ambientSurfaceBracketPaths);
-  _releaseBandMap(_ambientSurfaceForegroundBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
-  _activeMaskQuad = null;
-  _activeMaskEyeSign = 0;
   _orbitalScreenCount = 0;
   _airScreenCount = 0;
   _airRectCount = 0;
   _airScreenHash.reset();
   _protectedBracketByEntity.clear();
   _activeTrackedBracket = null;
-  const maskQuad = frame.surfaceBracketMaskQuad || null;
-  const maskEye = frame.cameraPosition;
-  if (
-    maskQuad &&
-    maskEye &&
-    Number.isFinite(maskEye.x) &&
-    Number.isFinite(maskEye.y) &&
-    Number.isFinite(maskEye.z)
-  ) {
-    const eyeSide =
-      (maskEye.x - maskQuad.cx) * maskQuad.nx +
-      (maskEye.y - maskQuad.cy) * maskQuad.ny +
-      (maskEye.z - maskQuad.cz) * maskQuad.nz;
-    _activeMaskQuad = maskQuad;
-    _activeMaskEyeSign = Math.abs(eyeSide) > 1e-4 ? (eyeSide > 0 ? 1 : -1) : 0;
-  } else {
-    _activeMaskQuad = null;
-    _activeMaskEyeSign = 0;
-  }
   const { width, height } = frame;
   if (!_ctx || width <= 0 || height <= 0) {
     return {
@@ -5381,7 +5324,7 @@ function _drawOverlay(frame) {
       }
       return false;
     }
-    const paths = _ambientBracketMapForType(obj.type, matched, obj.position);
+    const paths = _ambientBracketMapForType(obj.type, matched);
     const glyphColor = _detectionSpotlightColor(
       matched,
       obj,
@@ -5414,11 +5357,9 @@ function _drawOverlay(frame) {
         shape,
         paths === ambientOrbitalPaths
           ? 2
-          : paths === _ambientSurfaceForegroundBracketPaths
-            ? 3
-            : paths === _ambientSurfaceBracketPaths
-              ? 0
-              : 1,
+          : paths === _ambientSurfaceBracketPaths
+            ? 0
+            : 1,
       );
     } else if (
       !appendBandedBracket(
@@ -6869,7 +6810,6 @@ function _drawOverlay(frame) {
         const alpha = rawAlpha * subMult;
         const targetBracketMap = _ambientBracketMapForStratum(
           _sweepStratum[idx],
-          obj.position,
         );
         if (
           appendBandedBracket(
@@ -6946,10 +6886,7 @@ function _drawOverlay(frame) {
           0.6 *
           tempAlpha *
           flightBracketMult(layerId, obj, false);
-        const fadeBracketMap = _ambientBracketMapForStratum(
-          _sweepStratum[i],
-          obj.position,
-        );
+        const fadeBracketMap = _ambientBracketMapForStratum(_sweepStratum[i]);
         if (
           appendBandedBracket(
             fadeBracketMap,
@@ -7350,7 +7287,6 @@ function _drawOverlay(frame) {
         const nonSolveBracketMap = _ambientBracketMapForType(
           obj.type,
           isSpotMatchNonSolve,
-          obj.position,
         );
         if (
           appendBandedBracket(
@@ -7525,11 +7461,7 @@ function _drawOverlay(frame) {
     }
     const alpha =
       state.lastAdmissionAlpha * state.lastSonarFactor * 0.6 * tempAlpha;
-    const lostBracketMap = _ambientBracketMapForType(
-      state.lastType,
-      false,
-      _lostBoxPosition,
-    );
+    const lostBracketMap = _ambientBracketMapForType(state.lastType, false);
     if (
       appendBandedBracket(
         lostBracketMap,

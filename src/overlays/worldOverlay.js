@@ -367,12 +367,6 @@ const _surfaceBracketMaskQuad = {
   tr: { x: 0, y: 0, z: 0 },
   br: { x: 0, y: 0, z: 0 },
   bl: { x: 0, y: 0, z: 0 },
-  cx: 0,
-  cy: 0,
-  cz: 0,
-  nx: 0,
-  ny: 0,
-  nz: 0,
 };
 const _bracketProbeRect = { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
 const _bracketProbe = {
@@ -1387,9 +1381,10 @@ export function setOverlaySourceVisible(sourceId, visible) {
 
 /**
  * Register or clear a world-space 3D quad (`{ tl, tr, br, bl }` in ECEF) that
- * masks background street-traffic/surface detection brackets behind an active
- * 3D monitor plane without affecting foreground vehicles, aircraft, vessels,
- * satellites, or interactive overlays.
+ * masks unselected street-traffic/surface detection brackets across an active
+ * 3D monitor plane (matching WebGL compositing where the translucent monitor
+ * quad draws over `traffic:gpu:dots`) without affecting aircraft, vessels,
+ * satellites, or selected/tracked overlays.
  * @param {string} sourceId
  * @param {{tl:{x:number,y:number,z:number},tr:{x:number,y:number,z:number},br:{x:number,y:number,z:number},bl:{x:number,y:number,z:number}}|null} corners
  */
@@ -1474,12 +1469,6 @@ export function setSurfaceBracketMaskQuad(sourceId, corners) {
   q.bl.x = bl.x;
   q.bl.y = bl.y;
   q.bl.z = bl.z;
-  q.cx = (tl.x + tr.x + br.x + bl.x) * 0.25;
-  q.cy = (tl.y + tr.y + br.y + bl.y) * 0.25;
-  q.cz = (tl.z + tr.z + br.z + bl.z) * 0.25;
-  q.nx = nx / nLen;
-  q.ny = ny / nLen;
-  q.nz = nz / nLen;
   _surfaceBracketMaskSourceId = id;
   _layoutRevision++;
   invalidateHost({ solve: false });
