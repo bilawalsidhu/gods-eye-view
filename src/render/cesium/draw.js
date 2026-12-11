@@ -1568,8 +1568,7 @@ export function createCesiumDraw({
       !record.retiring &&
       !record.pending &&
       record.ground &&
-      (!record.pendingFailed ||
-        record.ground.some((primitive) => primitive.show))
+      (!record.pendingFailed || drawsGround(record))
     ) {
       record.retiring = old;
       if (record.own) old.remove(record.own);
@@ -1594,6 +1593,16 @@ export function createCesiumDraw({
     // A new set's host comes in last, and one that starts or stops holding
     // ground moves to the other group: it takes its place by draw order.
     if (!old || wasGround !== !!waiting) orderHosts();
+  }
+
+  function drawsGround(record) {
+    if (
+      record.ground.some((primitive) => liveBuild(primitive) && primitive.show)
+    )
+      return true;
+    for (const part of record.drawnParts?.values() ?? [])
+      if (part.solo && liveBuild(part.ground) && part.ground.show) return true;
+    return false;
   }
 
   /**
@@ -5052,8 +5061,8 @@ export function createCesiumDraw({
     return (
       lineLook(item) === part.look &&
       (item.revealFraction !== previous.revealFraction ||
-        item.segmentColors !== previous.segmentColors ||
-        item.segmentShow !== previous.segmentShow)
+        item.segmentColors != null ||
+        item.segmentShow != null)
     );
   }
 
@@ -5101,7 +5110,12 @@ export function createCesiumDraw({
         const previous = record.items.get(item.id);
         if (!previous || !failedLineStyleTick(item, previous, part))
           return false;
-        if (part.pieces) healthy.push(item);
+        if (
+          part.pieces?.some(
+            (piece) => piece?.draped && liveBuild(piece.primitive),
+          )
+        )
+          healthy.push(item);
       }
       list = healthy;
     }

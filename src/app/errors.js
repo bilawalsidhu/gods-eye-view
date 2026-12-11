@@ -75,11 +75,15 @@ export function describeErrorForLog(error) {
     typeof error?.message === 'string' &&
     typeof error?.stack === 'string'
   ) {
-    const heading = `${error.name}: ${error.message}`;
-    const stack = error.stack.startsWith(heading)
-      ? error.stack
-      : [heading, error.stack].filter(Boolean).join('\n');
-    return stack.slice(0, 4096);
+    const limit = 4096;
+    const heading =
+      `${error.name.slice(0, limit)}: ${error.message.slice(0, limit)}`.slice(
+        0,
+        limit,
+      );
+    const stack = error.stack.slice(0, limit);
+    if (stack.startsWith(heading)) return stack;
+    return (stack ? `${heading}\n${stack}` : heading).slice(0, limit);
   }
   return describeError(error);
 }

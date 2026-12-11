@@ -500,6 +500,7 @@ export function createCesiumFields({
       if (disposed) return;
       if (entry === staged) {
         retrying = false;
+        stageFailed = false;
         drop(drawing);
         drawing = staged;
         staged = null;
@@ -535,10 +536,8 @@ export function createCesiumFields({
     }
     /** Draw `c` with its images decoded. */
     function place(c, image, detailImage) {
-      stageFailed = false;
       const key = keyOf(c);
       if (drawing?.key === key) {
-        retrying = false;
         staged = drop(staged);
         put(drawing, c, image, detailImage);
         placed();
@@ -602,6 +601,8 @@ export function createCesiumFields({
         return;
       }
       owed = false;
+      retrying = false;
+      stageFailed = false;
       drawnListeners.fire();
     }
     function tick() {
@@ -684,11 +685,12 @@ export function createCesiumFields({
           staged?.surface.setCloudKey(cloudKey);
         }
         const retry =
+          !retrying &&
           (stageFailed || staged?.surface.buildFailed()) &&
           ['image', 'rectangle', 'heightM', 'detail'].some(
             (key) => key in patch,
           );
-        owed = !stageFailed || retry || placedSeq !== contentSeq;
+        owed = !stageFailed || retry || retrying;
         content = next;
         if (reload || retry) load(content);
         else if (!stageFailed) placed();

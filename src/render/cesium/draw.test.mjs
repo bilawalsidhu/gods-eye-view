@@ -353,7 +353,8 @@ test('updating a draped line styles its healthy run after another run fails', ()
     draw.afterRender();
     const { uniforms } = healthy.appearance.material;
     assert.equal(uniforms.color.green, 1);
-    set.upsert([{ ...line, segmentColors: ['#f00', '#f00', '#f00'] }]);
+    line.segmentColors.fill('#f00');
+    set.upsert([line]);
     assert.deepEqual(scene.added, [host]);
     assert.equal(uniforms.color.green, 0, 'the healthy run changes color');
     assert.equal(failed.show, false);

@@ -417,10 +417,10 @@ test('hidden frames do not count towards a pending detail window', () => {
   assert.deepEqual(windowOf(primitive), { x: 0.5, y: 0.25, z: 0.75, w: 0.5 });
 });
 
-function fieldHarness() {
+function fieldHarness(report) {
   const cesium = createShellCesium();
   const scene = createShellScene();
-  const fields = createCesiumFields({ scene, cesium });
+  const fields = createCesiumFields({ scene, cesium, report });
   const image = () => ({ canvas: { width: 64, height: 32 }, key: 'k' });
   const render = (count = 4) => renderShells(cesium, scene, count);
   const live = () => scene.primitives.items.filter((p) => !p.destroyed);
@@ -429,7 +429,8 @@ function fieldHarness() {
 const RECT = { west: -100, south: 20, east: -60, north: 40 };
 
 test('a failed raster shell replacement releases the stage and stops asking for frames', async (t) => {
-  const h = fieldHarness();
+  const reports = [];
+  const h = fieldHarness((error) => reports.push(error));
   const field = h.fields.field({
     kind: 'rasterShell',
     id: 'failed-shell',
@@ -458,20 +459,37 @@ test('a failed raster shell replacement releases the stage and stops asking for 
   assert.deepEqual(h.live(), [original], 'a lift update does not rebuild');
   const Image = globalThis.Image;
   let finishDecode;
+  let rejectDecode;
+  let decodes = 0;
   globalThis.Image = class {
     width = 64;
     height = 32;
     decode() {
-      return new Promise((resolve) => (finishDecode = resolve));
+      decodes++;
+      return new Promise((resolve, reject) => {
+        finishDecode = resolve;
+        rejectDecode = reject;
+      });
     }
   };
   t.after(() => (globalThis.Image = Image));
   field.update({ heightM: 7_000, image: 'https://example.test/retry.png' });
   assert.equal(h.fields.building(), true);
   assert.equal(h.fields.buildFailed(), false);
+  field.update({ heightM: 7_000, image: 'https://example.test/retry.png' });
+  assert.equal(
+    decodes,
+    1,
+    'identical content does not restart an in-flight decode',
+  );
   field.update({ alpha: 0.4 });
   finishDecode();
   await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(
+    h.fields.building(),
+    true,
+    'the decoded stage still has to draw',
+  );
   h.render();
   assert.equal(h.fields.buildFailed(), false);
   assert.equal(h.fields.building(), false);
