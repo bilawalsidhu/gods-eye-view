@@ -63,7 +63,8 @@ const dayViewOptions = computed(() => [
 // While Max cloud hides whole days, the heading says how many of how many.
 const cloudHidden = computed(() => {
   const strip = props.view.strip;
-  if (strip.state !== 'ready' || strip.maxCloud == null) return null;
+  if (strip.state !== 'ready' && strip.state !== 'empty') return null;
+  if (strip.maxCloud == null) return null;
   if (!(strip.cloudHiddenDays > 0)) return null;
   // Two parts, each kept whole: a narrow panel breaks the line between them.
   return [

@@ -549,3 +549,28 @@ test('on a phone, leaving the Context sheet aborts the read and coming back read
   await f.answer(CLEAR_DAYS);
   assert.ok(f.imageryRow());
 });
+
+test('Enter on the row, then on Run, keeps focus in the run’s imagery', async (t) => {
+  const f = fixture(t, { workflow: true });
+  await f.point(AUSTIN);
+  await f.answer(CLEAR_DAYS);
+  const row = f.imageryRow();
+  row.focus();
+  row.click(); // Enter on a native button dispatches a click
+  await f.flush();
+  await f.frame();
+  const run = document.activeElement;
+  assert.ok(run.matches('[data-workflow-action="run"]'));
+  run.click();
+  await f.flush();
+  await f.frame();
+  await f.answer(CLEAR_DAYS);
+  await f.flush();
+  await f.frame();
+  assert.notEqual(document.activeElement, document.body);
+  assert.ok(document.activeElement.isConnected);
+  assert.ok(
+    document.activeElement.closest('[data-context-section="recent-imagery"]'),
+    'focus is in the run’s imagery',
+  );
+});

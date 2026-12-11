@@ -158,6 +158,26 @@ watch(setupWorkflowId, () => {
   pickingColor.value = false;
 });
 
+// The run takes Setup's place: focus that was on Setup goes on into the run,
+// to its section (Recent imagery's), else its first shown button. It waits up
+// to a second for the run to show, and stops if the user moves focus.
+const RUN_FOCUS_WAIT_MS = 1_000;
+async function focusRun(runId, from) {
+  const doc = globalThis.document;
+  const until = Date.now() + RUN_FOCUS_WAIT_MS;
+  await nextTick();
+  for (;;) {
+    const active = doc.activeElement;
+    if (active && active !== doc.body && active.isConnected && active !== from) return;
+    const detail = [...doc.querySelectorAll('.run-detail')].find((el) => el.dataset.run === runId);
+    const section = detail?.querySelector('[data-context-section][tabindex]');
+    const target = section ?? [...(detail?.querySelectorAll('button') ?? [])].find((el) => el.getClientRects().length && !el.disabled);
+    target?.focus({ preventScroll: true });
+    if ((target && doc.activeElement === target) || Date.now() > until) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 function run() {
   const workflow = def.value;
   if (!workflow) return;
@@ -172,7 +192,11 @@ function run() {
   }
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
-  const { error } = store.runFromSetup({ workflowId: workflow.workflowId, params: clean, scope, origin: 'ui' });
+  const doc = globalThis.document;
+  const from = doc?.activeElement;
+  const held = Boolean(doc?.getElementById(`workflow-setup-${workflow.workflowId}`)?.contains(from));
+  const { run: started, error } = store.runFromSetup({ workflowId: workflow.workflowId, params: clean, scope, origin: 'ui' });
+  if (started && held) void focusRun(started.runId, from);
   if (error?.code === 'busy') message.value = t('{name} is already running.', { name: translateKnown(workflow.title) });
   else if (error) message.value = t('{name} could not start.', { name: translateKnown(workflow.title) });
 }

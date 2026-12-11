@@ -564,8 +564,8 @@ export function createRecentImageryPanel({
         ? t('Drag a box on the map (Esc cancels)')
         : snapshot.satelliteHiddenCount
           ? `${satelliteName(snapshot.satellite)} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
-          : snapshot.cloudHiddenCount
-            ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenCount })}`
+          : snapshot.cloudHiddenDays
+            ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenDays })}`
             : snapshot.hiddenCount
               ? t('Every day is empty here')
               : !snapshot.sources.s2 &&

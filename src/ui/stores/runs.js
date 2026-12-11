@@ -354,10 +354,14 @@ export const useRunsStore = defineStore('gev-runs', () => {
 
   /**
    * Setup on the place listed under `scopeKey` now, nothing run until Run;
-   * null without the workflow or that place.
+   * null without the workflow or that place. Setup lists the places as they
+   * are now, and a New area still waiting for its shape ends.
    */
   function openSetupOn(workflowId, scopeKey) {
-    if (!host?.scopes?.().some((entry) => entry.key === scopeKey)) return null;
+    const places = host?.scopes?.() ?? [];
+    if (!places.some((entry) => entry.key === scopeKey)) return null;
+    cancelDrawing();
+    publishScopes(places);
     return openSetup(workflowId, { scopeKey }) || null;
   }
 

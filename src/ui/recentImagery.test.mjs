@@ -13,6 +13,7 @@ import {
   startHereTitle,
 } from './recentImagery.js';
 import { layerGuide, startGuide } from './omnibarGuide.js';
+import { setLocale } from '../i18n/index.js';
 import { nonCrossingBoxes } from '../layers/recentImagery/model.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
@@ -2019,6 +2020,78 @@ test('in a run the Days heading says how many days Max cloud hides, whenever it 
   run.layer.setParams({ maxCloud: 'any' });
   await settle();
   assert.equal(heading(), 'Days · 3');
+});
+
+const daysHeading = (run) =>
+  run.root
+    .find(
+      (node) =>
+        node.classList.contains('ri-label') &&
+        /^(Days|Dias)/.test(node.textContent),
+    )
+    ?.textContent.replace(/\s+/g, ' ')
+    .trim();
+
+test('in a run the Days heading still counts the days when Max cloud hides all of them', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20', 60),
+    candidate('L30', '2026-09-20', 70),
+    candidate('L30', '2026-09-19', 80),
+    candidate('S30', '2026-09-18', 60),
+  ]);
+  await settle();
+  run.catalog.resolveLast([]); // the look-back finds nothing clear
+  await settle();
+  run.layer.setParams({ maxCloud: '20' });
+  await settle();
+  assert.equal(daysHeading(run), 'Days · 0 of 3 shown · Max cloud 20%');
+  assert.doesNotMatch(
+    run.strip.textContent,
+    /0 of 4 days/,
+    'days, not products',
+  );
+});
+
+test('in a run the Days total keeps the look-back days a tighter Max cloud drops', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([candidate('S30', '2026-09-18', 40)]);
+  await settle();
+  run.catalog.resolveLast([
+    candidate('S30', '2026-08-20', 5),
+    candidate('S30', '2026-08-15', 15),
+  ]);
+  await settle();
+  assert.equal(daysHeading(run), 'Days · 3');
+  const searches = run.catalog.searches.length;
+  run.layer.setParams({ maxCloud: '10' });
+  await settle();
+  assert.equal(daysHeading(run), 'Days · 1 of 3 shown · Max cloud 10%');
+  assert.equal(run.catalog.searches.length, searches, 'no new catalog request');
+});
+
+test('in Portuguese the Days heading does not call the days detections', async (t) => {
+  await setLocale('pt');
+  t.after(() => setLocale('en'));
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20', 5),
+    candidate('L30', '2026-09-19', 60),
+    candidate('S30', '2026-09-18', 80),
+  ]);
+  await settle();
+  run.layer.setParams({ maxCloud: '20' });
+  await settle();
+  const heading = daysHeading(run);
+  assert.match(heading, /1 de 3/);
+  assert.match(heading, /20%/);
+  assert.doesNotMatch(heading, /Detecç/);
 });
 
 test('in a run the readout names its sections and drops its own heading', async (t) => {
