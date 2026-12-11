@@ -5,6 +5,7 @@
  */
 import { unloadFailedTiles } from './internals.js';
 import { attachTileTreePruning } from './photorealTilePruning.js';
+import { openingPlaying } from '../../app/openingState.js';
 
 export { selectMapStartupRoute } from '../../maps/startupRoute.js';
 
@@ -180,6 +181,7 @@ export async function loadPhotorealisticTileset(
       const tileset = await attempt.create();
       retryFailedTiles(tileset, requestRender);
       attachTileTreePruning(tileset);
+      collideAfterOpening(tileset);
       return { tileset, route: attempt.route, errors };
     } catch (error) {
       errors.push(error instanceof Error ? error : new Error(String(error)));
@@ -187,6 +189,27 @@ export async function loadPhotorealisticTileset(
   }
 
   return { tileset: null, route: 'osm', errors };
+}
+
+/**
+ * The tiles keep the camera out of buildings (`enableCollision`), but not
+ * while an opening plays: Cesium then finds the height under the camera on
+ * every frame it moves by reading tile geometry back from the GPU, ~150 ms
+ * over a one-second flight from orbit, where there is nothing to hit. The
+ * property reads false while it plays and what was last set otherwise, so a
+ * caller that sets it during the opening (annotations) still gets its value.
+ */
+export function collideAfterOpening(tileset, playing = openingPlaying) {
+  let wanted = tileset.enableCollision === true;
+  Object.defineProperty(tileset, 'enableCollision', {
+    configurable: true,
+    enumerable: true,
+    get: () => wanted && !playing(),
+    set: (value) => {
+      wanted = value === true;
+    },
+  });
+  return tileset;
 }
 
 /** Pass credentials to the source instead of changing SDK-wide defaults. */

@@ -25,7 +25,11 @@ import {
   setOverlaySourceAlpha,
   setSurfaceBracketMaskQuad,
 } from '../overlays/worldOverlay.js';
-import { worldCellKey, worldLevelForResolution, worldCellWidthMeters } from './worldHierarchy.js';
+import {
+  worldCellKey,
+  worldLevelForResolution,
+  worldCellWidthMeters,
+} from './worldHierarchy.js';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { applyVesselOverlayPolicy } from './vesselLabels.js';
 import { createCctvThumbnailOverlayEntry } from './cctvCards.js';
@@ -41,6 +45,7 @@ import {
   setAwarenessEchoField,
 } from '../awarenessEcho.js';
 import { resolveTier } from './detectionDraw.js';
+import { holdOpening } from '../app/openingState.js';
 import { registerStyleStages } from '../styles/styleStages.js';
 import {
   createFakeDepthScene,
@@ -736,6 +741,66 @@ test('callouts stop painting the moment the last detectable object goes away', (
       'an empty field must drop the replay buffer, not strand the last callsign',
     );
   } finally {
+    env.cleanup();
+  }
+});
+
+test('no callouts while the opening plays; they paint on the frame after it ends', () => {
+  const env = installEnvironment();
+  const objects = [
+    {
+      position: new Cesium.Cartesian3(0, 0, 6_356_752),
+      sourceId: 'opening-1',
+      id: 'OPENING1',
+      metric: 'FL120',
+      type: 'AIR',
+    },
+  ];
+  const painted = () =>
+    env.ctx.calls.some(
+      ([name, text]) => name === 'fillText' && text === 'OPENING1',
+    );
+  const release = holdOpening();
+  try {
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setMode('DENSE');
+    for (let i = 0; i < 4; i += 1) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    assert.equal(painted(), false, 'nothing is painted during the opening');
+
+    release();
+    // The first frame after the opening solves, and a newly chosen callout
+    // fades in from zero, so it paints on the frame after that (as any new
+    // callout does).
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(painted(), true, 'the callout shows once the opening ends');
+
+    // An opening that starts after callouts were painted hides them too.
+    const again = holdOpening();
+    env.ctx.calls.length = 0;
+    for (let i = 0; i < 3; i += 1) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    assert.equal(painted(), false, 'nothing is painted during a later opening');
+    again();
+    for (let i = 0; i < 2; i += 1) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    assert.equal(painted(), true, 'and the callout comes back after it');
+  } finally {
+    release();
     env.cleanup();
   }
 });
@@ -3427,7 +3492,10 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
         if (!next.labels.has(id)) lostWhileParked.add(id);
       }
       for (const id of next.labels)
-        assert.ok(!lostWhileParked.has(id), id + ' blinked while parked at 3 km');
+        assert.ok(
+          !lostWhileParked.has(id),
+          id + ' blinked while parked at 3 km',
+        );
       last = next;
     }
     // Under the 7-band Metro regime (120 km), two left-edge harbor ships in
@@ -3556,9 +3624,18 @@ test('under an NVG or FLIR tube only contacts inside the aperture are drawn or l
         );
         assert.equal(diagnostics.visibleCount, 1);
         for (const rect of diagnostics.calloutRects ?? []) {
-          const dx = Math.max(Math.abs(rect.x - 450), Math.abs(rect.x + rect.w - 450));
-          const dy = Math.max(Math.abs(rect.y - 300), Math.abs(rect.y + rect.h - 300));
-          assert.ok(Math.hypot(dx, dy) / 300 < 1.31, `${style} callout fits inside the clip`);
+          const dx = Math.max(
+            Math.abs(rect.x - 450),
+            Math.abs(rect.x + rect.w - 450),
+          );
+          const dy = Math.max(
+            Math.abs(rect.y - 300),
+            Math.abs(rect.y + rect.h - 300),
+          );
+          assert.ok(
+            Math.hypot(dx, dy) / 300 < 1.31,
+            `${style} callout fits inside the clip`,
+          );
         }
         assert.ok(
           env.detectionCtx.calls.some(([name]) => name === 'clip'),
@@ -3675,7 +3752,8 @@ test('street traffic brackets paint strictly behind ambient CCTV thumbnails whil
     let flightCalloutIdx = -1;
     for (let i = 0; i < calls.length; i++) {
       const c = calls[i];
-      if (c[0] === 'stroke' && c[1] instanceof MockPath2D) strokeIndices.push(i);
+      if (c[0] === 'stroke' && c[1] instanceof MockPath2D)
+        strokeIndices.push(i);
       if (c[0] === 'drawImage' && c[1] === frame && thumbIdx < 0) thumbIdx = i;
       if (c[0] === 'fillText' && c[1] === 'UAL123' && flightCalloutIdx < 0)
         flightCalloutIdx = i;
@@ -3710,7 +3788,11 @@ test('active 3D CCTV monitor plane clips all unselected street-traffic brackets 
     // Default test camera sits at (0, 0, 6_356_752 + 1500) looking along -Z.
     // Place the 3D monitor plane at z = 6_356_752 + 20 (horizontal slab facing camera).
     env.viewer.camera.positionCartographic.height = 1500;
-    env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6_356_752 + 1500);
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(
+      0,
+      0,
+      6_356_752 + 1500,
+    );
     env.viewer.camera.position = env.viewer.camera.positionWC;
     const planeZ = 6_356_752 + 20;
     const monitorCorners = {
@@ -3804,7 +3886,9 @@ test('active 3D CCTV monitor plane clips all unselected street-traffic brackets 
     const pathAvgX = (path) =>
       path.points.reduce((sum, [x]) => sum + x, 0) /
       Math.max(1, path.points.length);
-    const clippedUniquePaths = [...new Set(clippedStrokes.map(({ c }) => c[1]))];
+    const clippedUniquePaths = [
+      ...new Set(clippedStrokes.map(({ c }) => c[1])),
+    ];
     const unclippedUniquePaths = [
       ...new Set(unclippedStrokesAfterRestore.map(({ c }) => c[1])),
     ];
@@ -3815,8 +3899,7 @@ test('active 3D CCTV monitor plane clips all unselected street-traffic brackets 
     const clippedAllXs = clippedUniquePaths.flatMap((p) =>
       p.points.map(([x]) => x),
     );
-    const hasNearX = (xs, target) =>
-      xs.some((x) => Math.abs(x - target) < 20);
+    const hasNearX = (xs, target) => xs.some((x) => Math.abs(x - target) < 20);
     assert.ok(
       hasNearX(clippedAllXs, 450),
       'background traffic vehicle at x≈450 paints inside the evenodd clip',
@@ -3891,10 +3974,22 @@ test('3D monitor plane clip rejects fully near-clipped monitors, clips partially
     const far = 1000;
     const eyeZ = 6_356_752 + 100;
     const persp = Cesium.Matrix4.fromArray([
-      1, 0, 0, 0,
-      0, 1, 0, 0,
-      0, 0, -(far + near) / (far - near), -1,
-      0, 0, -(2 * far * near) / (far - near), 0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      -(far + near) / (far - near),
+      -1,
+      0,
+      0,
+      -(2 * far * near) / (far - near),
+      0,
     ]);
     env.viewer.camera.positionCartographic.height = 100;
     env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, eyeZ);

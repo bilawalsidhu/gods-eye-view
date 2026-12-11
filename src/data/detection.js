@@ -37,6 +37,7 @@ import {
   SKY_PLATE_SCALE,
 } from '../overlays/worldOverlayTokens.js';
 import { skyBackdropFactor } from './iconOrientation.js';
+import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { paintDetectionCallout } from '../overlays/worldOverlayDraw.js';
 import {
   allocateLayerQuotasInto,
@@ -954,6 +955,7 @@ let _sweepNextInLayer = new Int32Array(256);
 let _boxLayerHead = new Int32Array(16);
 let _rankListStamp = 0;
 let _unsubscribeSpotlight = null;
+let _unsubscribeOpening = null;
 let _spotlightChanged = false;
 const _sweepColor = [];
 const _sweepSourceId = [];
@@ -1583,7 +1585,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   _clearBoxStates();
   _hostLane = registerWorldOverlayPaintLane('detection', _paintDetectionLane, {
     id: 'detection',
-    active: _mode !== MODE_OFF && !_suspended,
+    active: _lanesWanted(),
     target: 'detection',
     shouldPaint: _shouldPaintDetectionLane,
   });
@@ -1596,7 +1598,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     _paintSurfaceBracketLane,
     {
       id: 'detection-surface-brackets',
-      active: _mode !== MODE_OFF && !_suspended,
+      active: _lanesWanted(),
       target: 'shared',
     },
   );
@@ -1610,7 +1612,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     _paintCalloutLane,
     {
       id: 'detection-callouts',
-      active: _mode !== MODE_OFF && !_suspended,
+      active: _lanesWanted(),
       target: 'shared',
     },
   );
@@ -1643,6 +1645,17 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     _labelSolveDirty = true;
     _hostLane?.requestPaint();
     governorRequestRender('detection-spotlight');
+  });
+
+  // Detection sits out the opening as it does a suspension (_lanesWanted).
+  _unsubscribeOpening?.();
+  _unsubscribeOpening = subscribeOpeningState((active) => {
+    _syncSurfaceVisibility();
+    _setLanesActive(_lanesWanted());
+    if (active) return;
+    _labelSolveDirty = true;
+    _hostLane?.requestPaint();
+    governorRequestRender('detection-opening-ended');
   });
 
   setProtectedBracketLookup(lookupDetectionBracketForEntity);
@@ -1966,6 +1979,8 @@ export function destroyDetection() {
     _unsubscribeSpotlight();
     _unsubscribeSpotlight = null;
   }
+  _unsubscribeOpening?.();
+  _unsubscribeOpening = null;
   if (_cockpitModeListener && typeof window !== 'undefined') {
     window.removeEventListener(
       'gev:cockpit-mode-changed',
@@ -2146,7 +2161,18 @@ export function resumeDetection() {
   _suspended = false;
   _suspendReason = '';
   _syncSurfaceVisibility();
-  _setLanesActive(_mode !== MODE_OFF);
+  _setLanesActive(_lanesWanted());
+}
+
+/**
+ * Whether detection's lanes should paint: a mode is on, nothing suspended it,
+ * and no opening plays. The opening flies in from far out; callouts solved and
+ * painted for contacts racing across its frames would cost those frames time
+ * while nobody can read them, so detection sits it out as it does a suspension
+ * and paints on the frame after it ends (the subscription in initDetection).
+ */
+function _lanesWanted() {
+  return _mode !== MODE_OFF && !_suspended && !openingPlaying();
 }
 
 /**
@@ -2373,7 +2399,7 @@ function _syncSurfaceVisibility() {
   governorRequestRender('detection-visibility');
   if (!_hostSurface) return;
   _hostSurface.style.display = _mode === MODE_OFF ? 'none' : 'block';
-  _hostSurface.style.opacity = _suspended ? '0' : '1';
+  _hostSurface.style.opacity = _suspended || openingPlaying() ? '0' : '1';
 }
 
 /**
@@ -2428,7 +2454,7 @@ function _applyModeState() {
   } else {
     _enableTime = _nowMs(); // restart the subtle fade-in on (re)activation
     _syncSurfaceVisibility();
-    _setLanesActive(!_suspended);
+    _setLanesActive(_lanesWanted());
     _labelSolveDirty = true;
   }
 
@@ -2562,7 +2588,7 @@ function _paintDetectionLane(frame) {
   // idle. See `detectionRenderDemand.js`.
   if (
     detectionNeedsFollowUpFrame({
-      active: _mode !== MODE_OFF && !_suspended,
+      active: _lanesWanted(),
       // The frame's OWN timestamp, not a fresh sample — re-reading the clock here
       // is what dropped the terminal frame of a fade (paint at 219 ms, policy at
       // 220 ms, and the settled alpha never painted).
