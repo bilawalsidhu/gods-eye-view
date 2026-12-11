@@ -61,6 +61,7 @@ import {
   productKeys,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
+import { imageryExtensions } from '../../data/imageryExtensions.js';
 import { exportGeometry } from './cogTiles.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
@@ -102,6 +103,25 @@ const ZOOM_FIT_SECONDS = 1.2;
 const DEFAULT_SPLIT = 0.5;
 const BOX_EDGES = ['west', 'south', 'east', 'north'];
 const OTHER_SLOT = { a: 'b', b: 'a' };
+/** What each imagery kind keeps of its own while another kind is on screen. */
+const KIND_VIEW_KEYS = Object.freeze([
+  'a',
+  'b',
+  'mode',
+  'split',
+  'satellite',
+  'show',
+]);
+const KIND_VIEW_DEFAULTS = Object.freeze({
+  a: null,
+  b: null,
+  mode: 0,
+  split: 50,
+  satellite: 'any',
+  show: '',
+});
+/** Optical, then the kinds an app registered. */
+const kindIds = () => ['optical', ...imageryExtensions().kinds];
 
 const TIER_SOURCES = Object.freeze({
   '10m': Object.freeze({ hls: false, viirs: false }),
@@ -223,6 +243,12 @@ export function createRecentImageryLayer({
   let _maxCloud = null;
   /** The satellite filter, an ARCHIVE_SATELLITES id, or null for Any. */
   let _satellite = null;
+  /** The imagery kind on screen: optical, or one an app registered. */
+  let _kind = 'optical';
+  /** The display preset on screen; '' is the kind's own default view. */
+  let _show = '';
+  /** Each other kind's pins and settings, kept while it is off screen. */
+  let _byKind = {};
   let _truncated = false;
   /** The final answer's Sentinel-2 cutoff: days on or before it may be missing. */
   let _s2Cutoff = null;
@@ -256,7 +282,34 @@ export function createRecentImageryLayer({
     Boolean(tenMetre) && typeof catalog?.search === 'function';
   const tenMetreBox = () =>
     s2Supported && Boolean(_box) && tenMetreAllowed(_box);
-  const s2Eligible = () => _sources.s2 && tenMetreBox();
+  const optical = () => _kind === 'optical';
+  const s2Eligible = () => optical() && _sources.s2 && tenMetreBox();
+  /** Whether the NASA catalogs are asked: always, for a registered kind. */
+  const nasaWanted = () => !optical() || _sources.hls || _sources.viirs;
+  const kindList = () => {
+    const ids = kindIds();
+    if (ids.length < 2) return [];
+    const labels = imageryExtensions().kindLabels;
+    return ids.map((id) => ({
+      id,
+      label: id === 'optical' ? msg('Optical') : (labels[id] ?? id),
+    }));
+  };
+  /** A display preset id the kind on screen can show, or '' for its default. */
+  const showFor = (kind, id) =>
+    id === '' ||
+    imageryExtensions().displays.some(
+      (display) => display.id === id && display.kinds.includes(kind),
+    );
+  /** The kind on screen's own pins and settings, in link form. */
+  const kindView = () => ({
+    a: _assigned.a,
+    b: _assigned.b,
+    mode: MODES.indexOf(_mode),
+    split: Math.round(_split * 100),
+    satellite: _satellite ?? 'any',
+    show: _show,
+  });
   const tiers = DETAIL_TIERS.filter((tier) => tier !== '10m' || s2Supported);
   const search =
     typeof catalog?.search === 'function'
@@ -1155,9 +1208,7 @@ export function createRecentImageryLayer({
     if (!_enabled || !_box) return;
     const needS2 = s2Eligible() && !_s2Found && !(_searching && _searchS2);
     const needNasa =
-      (_sources.hls || _sources.viirs) &&
-      !_nasaListed &&
-      !(_searching && _searchNasa);
+      nasaWanted() && !_nasaListed && !(_searching && _searchNasa);
     if (needS2 || needNasa) void runSearch();
   }
 
@@ -1253,7 +1304,7 @@ export function createRecentImageryLayer({
     let older = [];
     if (_enabled && _answered && !_searching && _box) {
       const askS2 = s2Eligible();
-      const askHls = _sources.hls;
+      const askHls = optical() && _sources.hls;
       const inWindow = sourcedCandidates().filter((c) => !c.older);
       _windowClear = rank(inWindow).reason === 'clear';
       if (siteWaiting()) {
@@ -1476,7 +1527,7 @@ export function createRecentImageryLayer({
   async function runSearch() {
     cancelSearch();
     const askedS2 = s2Eligible();
-    const askedNasa = _sources.hls || _sources.viirs;
+    const askedNasa = nasaWanted();
     // Every source off, or 10 m only over a box too large for it.
     if (!askedS2 && !askedNasa) {
       notify();
@@ -1497,6 +1548,8 @@ export function createRecentImageryLayer({
         signal: abort.signal,
         s2: askedS2,
         nasa: askedNasa,
+        // Another kind searches only its own products.
+        ...(!optical() && { products: productKeys(_kind) }),
         onEarly(early) {
           if (abort.signal.aborted) return;
           adopt(early, { final: false, askedS2, askedNasa });
@@ -2512,6 +2565,10 @@ export function createRecentImageryLayer({
         /** An oversized box or view: the panel offers ZOOM IN. */
         zoomToFit: Boolean(_boxError && _refusalTarget),
         searching: _searching,
+        /** The kinds to switch between; empty unless an app registered one. */
+        kinds: kindList(),
+        kind: _kind,
+        show: _show,
         sources: { ..._sources },
         detail: {
           tier: tierOf(),
@@ -2715,6 +2772,33 @@ export function createRecentImageryLayer({
       _applyingParams = true;
       try {
         let changed = false;
+        // Another kind: keep this one's pins and settings, take that one's
+        // back (the call's own values win), and search its products only.
+        const kindSwitch =
+          typeof params.kind === 'string' &&
+          params.kind !== _kind &&
+          kindIds().includes(params.kind);
+        if (kindSwitch) {
+          _byKind[_kind] = kindView();
+          const kept = _byKind[params.kind] ?? KIND_VIEW_DEFAULTS;
+          delete _byKind[params.kind];
+          _kind = params.kind;
+          _show = '';
+          params = { ...kept, ...params };
+          cancelSearch();
+          clearPending();
+          _followKey = null;
+          _previewKey = null;
+          thumbnails.clear();
+          siteCloud.reset();
+          resetCatalog();
+          _focusKey = null;
+          changed = true;
+        }
+        if (typeof params.show === 'string' && showFor(_kind, params.show)) {
+          changed ||= params.show !== _show;
+          _show = params.show;
+        }
         const wasManual = _detailManual;
         const incomingBox = BOX_EDGES.every((edge) => params[edge] != null)
           ? dequantizeBox(params)
@@ -2819,7 +2903,48 @@ export function createRecentImageryLayer({
         detail: _detailManual ? (tierOf() ?? sourceSet()) : 'auto',
         maxCloud: _maxCloud === null ? 'any' : String(_maxCloud),
         satellite: _satellite ?? 'any',
+        kind: _kind,
+        show: _show,
       };
+    },
+
+    /**
+     * The other kinds' pins and settings (link form), for a run to keep.
+     * @returns {Record<string, object>}
+     */
+    getKindStashes() {
+      return Object.fromEntries(
+        Object.entries(_byKind).map(([kind, view]) => [kind, { ...view }]),
+      );
+    },
+
+    /**
+     * Puts back what a run kept of the kinds not on screen; call after the
+     * kind on screen is set. Unknown kinds and keys are dropped.
+     * @param {Record<string, object> | null | undefined} stashes
+     */
+    restoreKindStashes(stashes) {
+      if (!stashes || typeof stashes !== 'object') return;
+      const known = kindIds();
+      _byKind = Object.fromEntries(
+        Object.entries(stashes)
+          .filter(
+            ([kind, view]) =>
+              kind !== _kind &&
+              known.includes(kind) &&
+              view &&
+              typeof view === 'object',
+          )
+          .map(([kind, view]) => [
+            kind,
+            Object.fromEntries(
+              KIND_VIEW_KEYS.map((key) => [
+                key,
+                view[key] ?? KIND_VIEW_DEFAULTS[key],
+              ]),
+            ),
+          ]),
+      );
     },
 
     /**

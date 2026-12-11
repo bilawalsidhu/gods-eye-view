@@ -41,7 +41,7 @@ const sameBox = (a, b) =>
   );
 
 /** What a run keeps of the readout, to reopen it as it was left. */
-const VIEW_PARAMS = ['a', 'b', 'mode', 'split', 'satellite'];
+const VIEW_PARAMS = ['a', 'b', 'mode', 'split', 'satellite', 'kind', 'show'];
 
 /**
  * @param {object} options
@@ -161,8 +161,10 @@ export function installRecentImageryWorkflow({
       mode: 0,
       satellite: 'any',
     };
-    const { alpha, clouds, ...viewParams } = view;
+    const { alpha, clouds, byKind, ...viewParams } = view;
     applyParams({ ...settings, ...viewParams });
+    // The other kinds come back once the kind on screen is set.
+    if (byKind) layer.restoreKindStashes?.(byKind);
     if (Number.isFinite(alpha)) layer.setAlpha?.(alpha);
     // Show clouds is the run's own: a first open starts with them hidden.
     layer.setShowClouds?.(clouds === true);
@@ -289,6 +291,7 @@ export function installRecentImageryWorkflow({
     const state = Object.fromEntries(
       VIEW_PARAMS.map((key) => [key, params[key]]),
     );
+    state.byKind = layer.getKindStashes?.() ?? {};
     state.alpha = snapshot?.alpha ?? layer.getSnapshot?.()?.alpha ?? 1;
     state.clouds = Boolean((snapshot ?? layer.getSnapshot?.())?.showClouds);
     runs.saveViewState(record.runId, state);

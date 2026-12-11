@@ -660,7 +660,11 @@ export function tenMetreAllowed(box) {
  * @returns {string}
  */
 export function creditFor(candidate) {
-  if (candidate?.product === 'S2') {
+  const product = candidate?.product;
+  // A registered product names its own credit.
+  if (product && !isBuiltInProduct(product) && PRODUCTS[product]?.credit)
+    return PRODUCTS[product].credit;
+  if (product === 'S2') {
     const year = String(candidate.day ?? '').slice(0, 4);
     return `Contains modified Copernicus Sentinel data ${year} · Earth Search`;
   }
