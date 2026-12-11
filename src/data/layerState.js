@@ -442,9 +442,13 @@ const OPTION_GROUPS = Object.freeze({
       osm: 'o',
       hybrid: 'h',
     }),
-    // Street Traffic row toggles: flow-colored road lines, moving dots.
+    // Street Traffic row toggles: glowing flow-colored road lines, moving markers.
     booleanOption('lines', 'l', false),
     booleanOption('dots', 'd', true),
+    enumOption('dotStyle', 's', 'vehicles', ['vehicles', 'dots'], {
+      vehicles: 'v',
+      dots: 'd',
+    }),
   ]),
   'weather-lightning': Object.freeze([
     enumOption('opacity', 'o', 'strong', ['light', 'strong'], {
@@ -532,7 +536,7 @@ const OPTION_GROUPS = Object.freeze({
     Object.freeze({
       key: 'classes',
       token: 'k',
-      defaultValue: 'sitpd',
+      defaultValue: 'sintpd',
       normalize: normalizeSatelliteClassMask,
       encode: (value) => value,
       decode: (value) =>
@@ -592,6 +596,33 @@ const OPTION_GROUPS = Object.freeze({
           's2+viirs': 'ev',
           'hls+viirs': 'hv',
           none: 'n',
+        },
+      ),
+    ),
+    // The Max cloud limit on listed days, in percent.
+    shareOnlyOption(
+      enumOption('maxCloud', 'c', 'any', ['any', '50', '20', '10'], {
+        any: 'a',
+        50: '50',
+        20: '20',
+        10: '10',
+      }),
+    ),
+    // The satellite filter on listed days (src/data/archiveSatellites.js).
+    shareOnlyOption(
+      enumOption(
+        'satellite',
+        'k',
+        'any',
+        ['any', 'S2A', 'S2B', 'S2C', 'L8', 'L9', 'N21'],
+        {
+          any: 'a',
+          S2A: '2a',
+          S2B: '2b',
+          S2C: '2c',
+          L8: 'l8',
+          L9: 'l9',
+          N21: 'n21',
         },
       ),
     ),

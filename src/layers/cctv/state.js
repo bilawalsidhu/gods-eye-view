@@ -4,6 +4,7 @@ export function createState({ services }) {
     hitTestWorldOverlay,
     setOverlayEntries,
     setOverlaySourceVisible,
+    setSurfaceBracketMaskQuad,
   } = services.overlays;
   const layerState = {};
 
@@ -83,6 +84,14 @@ export function createState({ services }) {
   layerState._calibrationById = new Map();
 
   layerState._listeners = new Set();
+
+  // Every attached stream (plane and docked camera), and whether the layer
+  // holds them paused (pauseStreams/resumeStreams).
+  layerState._streams = new Set();
+  layerState._streamsPaused = false;
+  // Whether the cameras show the past (`showPast`): a host that plays
+  // recorded footage at the timeline's time says so.
+  layerState._showingPast = false;
 
   layerState._projectionRaf = 0;
 
@@ -201,6 +210,10 @@ export function createState({ services }) {
   // zero-steady-state-work invariant holds.
 
   layerState._horizonCullListener = null;
+  // The Off of the camera's `changed` listener that re-tiers Atlas markers
+  // as the view crosses a tier (event-driven too: it runs only on a move).
+  layerState._atlasTierListener = null;
+  layerState._atlasFrameListener = null;
 
   // Ambient card tier state. The card set is rebuilt only on
   // moveEnd/enable/activation (refreshAmbientCards); frame slots are STABLE
@@ -245,6 +258,7 @@ export function createState({ services }) {
     clearSource: clearOverlaySource,
     hitTest: hitTestWorldOverlay,
     setEntries: setOverlayEntries,
+    setMaskQuad: setSurfaceBracketMaskQuad,
     setVisible: setOverlaySourceVisible,
   });
 
@@ -275,5 +289,14 @@ export function createState({ services }) {
   // The Off of the camera's moveStart listener.
   layerState._moveStartListener = null;
   layerState._sourceAbort = null;
+
+  // Glow-dot mode: user feed-kind filter pills, hysteresis altitude band,
+  // quantized world-cell bucket cache, cluster summaries, and tally cache.
+  layerState._feedFilters = { video: true, still: true, unknown: true };
+  layerState._glowBand = -1;
+  layerState._glowCellLevel = -1;
+  layerState._glowBucketCache = null;
+  layerState._glowClusters = new Map();
+  layerState._feedTallyCache = null;
   return layerState;
 }

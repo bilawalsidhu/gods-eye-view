@@ -214,6 +214,57 @@ test('satellite getAnalystRecords: a hidden class stays out, the tracked one sta
       satellitesLayer.getAnalystRecords(10).map((r) => r.noradId),
       ['25544', '90001'],
     );
+    // Tracked satellite is emitted first so caps never drop it on expanded catalogs.
+    assert.deepEqual(
+      satellitesLayer.getAnalystRecords(1).map((r) => r.noradId),
+      ['25544'],
+    );
+  } finally {
+    _clearDenseCatalogStateForTest();
+  }
+});
+
+test('satellite analyst record: a classified satellite carries its source for its card', () => {
+  const r = mapAnalystRecord({
+    noradId: 37348,
+    name: 'USA 224',
+    group: 'classified',
+    source: 'Amateur Optical Tracking (SeeSat-L)',
+    satelliteClass: 'imaging',
+  });
+  assert.equal(r.source, 'Amateur Optical Tracking (SeeSat-L)');
+  assert.equal(r.satelliteClass, 'IMAGING');
+  assert.equal('source' in mapAnalystRecord(FULL_RAW), false);
+});
+
+test('satellite getAnalystRecords: a classified satellite row names its source', () => {
+  const satrec = twoline2satrec(ISS_L1, ISS_L2);
+  _setTrackedSatelliteRefreshStateForTest({
+    noradId: ISS_NORAD,
+    name: 'ISS (ZARYA)',
+    satrec,
+    entity: {},
+    point: { pos: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 420_000) },
+    viewer: {},
+    now: () => Date.now(),
+    neighbours: [
+      {
+        noradId: 37348,
+        name: 'USA 224',
+        satrec,
+        group: 'classified',
+        satelliteClass: 'imaging',
+        source: 'Amateur Optical Tracking (SeeSat-L)',
+        point: { pos: Cesium.Cartesian3.fromDegrees(-90, 20, 550_000) },
+      },
+    ],
+  });
+  try {
+    const rows = satellitesLayer.getAnalystRecords(10);
+    const usa = rows.find((row) => row.noradId === '37348');
+    assert.equal(usa.source, 'Amateur Optical Tracking (SeeSat-L)');
+    const iss = rows.find((row) => row.noradId === '25544');
+    assert.equal(iss.source, undefined);
   } finally {
     _clearDenseCatalogStateForTest();
   }

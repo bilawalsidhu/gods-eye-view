@@ -9,7 +9,10 @@ import { t, tn } from '../i18n/index.js';
  * turns a finished session into the SAME annotation spec the engine already
  * accepts (`type: area | route | pin`, geometry supplied, `manual: true`), so a
  * hand-drawn mark renders, persists, de-dups and clears exactly like a spoken
- * one.
+ * one. Two shapes are areas drawn by dragging rather than by clicks: a
+ * rectangle (its two opposite corners, edges along meridians and parallels)
+ * and a freehand outline (the pointer's samples, thinned and smoothed into a
+ * curve when it is finished).
  *
  * A vertex is a lon/lat and nothing more. The world renderer drapes every mark
  * onto the photoreal surface (`clampToGround` + `CESIUM_3D_TILE`), so there is
@@ -22,10 +25,28 @@ import { t, tn } from '../i18n/index.js';
 
 import { greatCircleMeters } from '../geoDistance.js';
 import { wrapLongitude } from '../geo/vector.js';
-import { formatDistanceText } from '../data/distanceFormat.js';
+import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 
-export const DRAW_SHAPES = Object.freeze(['area', 'line', 'pin']);
-export const MIN_VERTICES = Object.freeze({ area: 3, line: 2, pin: 1 });
+export const DRAW_SHAPES = Object.freeze([
+  'area',
+  'rect',
+  'free',
+  'line',
+  'pin',
+]);
+export const MIN_VERTICES = Object.freeze({
+  area: 3,
+  rect: 2,
+  free: 3,
+  line: 2,
+  pin: 1,
+});
+/** The shapes that finish as an area. */
+const AREA_SHAPES = new Set(['area', 'rect', 'free']);
+/** Samples a freehand stroke keeps before it is thinned at finish. */
+export const MAX_FREEHAND_SAMPLES = 4096;
+/** Chaikin passes that round a freehand outline's corners. */
+const FREEHAND_SMOOTHING = 2;
 /**
  * Hard ceiling on vertices in one shape. Every vertex is a live preview entity
  * and a position in the finished geometry, so a stuck mouse button or a script
@@ -38,15 +59,22 @@ const MIN_VERTEX_SEPARATION_M = 0.5;
 const MIN_PATH_LENGTH_M = 1;
 const MIN_AREA_M2 = 1;
 
-/** @param {string} shape @returns {'area'|'line'|'pin'} */
+/** @param {string} shape @returns {'area'|'rect'|'free'|'line'|'pin'} */
 export function normalizeShape(shape) {
   const s = String(shape || '').toLowerCase();
   if (s === 'line' || s === 'path' || s === 'route') return 'line';
   if (s === 'pin' || s === 'point' || s === 'marker') return 'pin';
+  if (s === 'rect' || s === 'rectangle' || s === 'box') return 'rect';
+  if (s === 'free' || s === 'freehand' || s === 'lasso') return 'free';
   return 'area';
 }
 
-/** @param {string} [shape] @returns {{shape: 'area'|'line'|'pin', vertices: Array<{lon:number, lat:number, height?:number}>}} */
+/** Whether a shape is drawn by pressing and dragging rather than by clicks. */
+export function isDragShape(shape) {
+  return shape === 'rect' || shape === 'free';
+}
+
+/** @param {string} [shape] @returns {{shape: 'area'|'rect'|'free'|'line'|'pin', vertices: Array<{lon:number, lat:number, height?:number}>}} */
 export function createDrawSession(shape = 'area') {
   return { shape: normalizeShape(shape), vertices: [] };
 }
@@ -79,8 +107,13 @@ export function addVertex(
     session.vertices = [v];
     return { added: true };
   }
-  if (session.vertices.length >= MAX_VERTICES)
-    return { added: false, reason: 'full' };
+  // A rectangle is its first corner and the one opposite, which moves.
+  if (session.shape === 'rect' && session.vertices.length >= 2) {
+    session.vertices = [session.vertices[0], v];
+    return { added: true };
+  }
+  const cap = session.shape === 'free' ? MAX_FREEHAND_SAMPLES : MAX_VERTICES;
+  if (session.vertices.length >= cap) return { added: false, reason: 'full' };
   const last = session.vertices[session.vertices.length - 1];
   if (last && greatCircleM(last, v) < minSeparationM)
     return { added: false, reason: 'duplicate' };
@@ -127,9 +160,125 @@ export function finishReason(session) {
     pathLengthM(session.vertices) < MIN_PATH_LENGTH_M
   )
     return 'degenerate';
-  if (session.shape === 'area' && ringAreaM2(session.vertices) < MIN_AREA_M2)
+  if (
+    AREA_SHAPES.has(session.shape) &&
+    ringAreaM2(areaVertices(session)) < MIN_AREA_M2
+  )
     return 'degenerate';
   return 'ok';
+}
+
+/**
+ * The outline an area shape stands for: the clicked vertices, a rectangle's
+ * four corners, or a freehand stroke thinned and smoothed.
+ * @returns {Array<{lon:number, lat:number}>}
+ */
+export function areaVertices(session) {
+  const vertices = session?.vertices ?? [];
+  if (session?.shape === 'rect')
+    return vertices.length >= 2
+      ? rectangleRing(vertices[0], vertices[vertices.length - 1])
+      : [];
+  if (session?.shape === 'free') return freehandRing(vertices);
+  return vertices;
+}
+
+/**
+ * A rectangle's four corners from two opposite ones, edges along meridians
+ * and parallels. The longitudes are the corners' own, so a rectangle across
+ * the antimeridian spans it the short way, as its measure does.
+ */
+export function rectangleRing(a, b) {
+  return [
+    { lon: a.lon, lat: a.lat },
+    { lon: b.lon, lat: a.lat },
+    { lon: b.lon, lat: b.lat },
+    { lon: a.lon, lat: b.lat },
+  ];
+}
+
+/**
+ * A freehand stroke as a closed outline: thinned to the points that shape it
+ * (Douglas-Peucker, to half a percent of its size), then its corners rounded
+ * (Chaikin), at most MAX_VERTICES points.
+ * @param {Array<{lon:number, lat:number}>} samples
+ */
+export function freehandRing(samples) {
+  const points = (samples ?? []).filter(isFiniteCoordinate);
+  if (points.length < 3) return points.map(({ lon, lat }) => ({ lon, lat }));
+  const ring = unwrapLongitudes(points);
+  const lat0 = ring.reduce((sum, v) => sum + v.lat, 0) / ring.length;
+  const kx = 111320 * Math.cos((lat0 * Math.PI) / 180);
+  const ky = 111320;
+  let xy = ring.map((v) => [v.lon * kx, v.lat * ky]);
+  const xs = xy.map(([x]) => x);
+  const ys = xy.map(([, y]) => y);
+  const size = Math.hypot(
+    Math.max(...xs) - Math.min(...xs),
+    Math.max(...ys) - Math.min(...ys),
+  );
+  xy = simplifyPath(xy, Math.max(1, size * 0.005));
+  for (let pass = 0; pass < FREEHAND_SMOOTHING && xy.length >= 3; pass += 1)
+    xy = chaikinClosed(xy);
+  if (xy.length > MAX_VERTICES) {
+    const step = xy.length / MAX_VERTICES;
+    xy = Array.from(
+      { length: MAX_VERTICES },
+      (_, i) => xy[Math.floor(i * step)],
+    );
+  }
+  return xy.map(([x, y]) => ({
+    lon: rewrapLongitude(x / kx),
+    lat: Math.max(-90, Math.min(90, y / ky)),
+  }));
+}
+
+/** Douglas-Peucker on an open path of [x, y] metres, keeping both ends. */
+function simplifyPath(points, tolerance) {
+  if (points.length <= 2) return points;
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const stack = [[0, points.length - 1]];
+  while (stack.length) {
+    const [from, to] = stack.pop();
+    const [ax, ay] = points[from];
+    const [bx, by] = points[to];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const length = Math.hypot(dx, dy);
+    let worst = -1;
+    let worstAt = -1;
+    for (let i = from + 1; i < to; i += 1) {
+      const [px, py] = points[i];
+      const distance = length
+        ? Math.abs(dy * px - dx * py + bx * ay - by * ax) / length
+        : Math.hypot(px - ax, py - ay);
+      if (distance > worst) {
+        worst = distance;
+        worstAt = i;
+      }
+    }
+    if (worst > tolerance) {
+      keep[worstAt] = 1;
+      stack.push([from, worstAt], [worstAt, to]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
+}
+
+/** One Chaikin pass over a closed ring: each corner cut at a quarter. */
+function chaikinClosed(points) {
+  const out = [];
+  for (let i = 0; i < points.length; i += 1) {
+    const [ax, ay] = points[i];
+    const [bx, by] = points[(i + 1) % points.length];
+    out.push(
+      [0.75 * ax + 0.25 * bx, 0.75 * ay + 0.25 * by],
+      [0.25 * ax + 0.75 * bx, 0.25 * ay + 0.75 * by],
+    );
+  }
+  return out;
 }
 
 /** @returns {boolean} whether the session can become an annotation right now */
@@ -211,15 +360,8 @@ export function formatMeasure(session) {
   if (session.shape === 'line') {
     return formatDistanceText(pathLengthM(session.vertices)) ?? '';
   }
-  if (session.shape === 'area') {
-    const m2 = ringAreaM2(session.vertices);
-    // Round before each unit cut, as for a line. 9,999.6 m² was "10000 m²".
-    const whole = Math.round(m2);
-    const ha = (m2 / 1e4).toFixed(1);
-    if (whole < 1e4) return `${whole} m²`;
-    if (Number(ha) < 100) return `${ha} ha`;
-    return `${(m2 / 1e6).toFixed(2)} km²`;
-  }
+  if (AREA_SHAPES.has(session.shape))
+    return formatAreaText(ringAreaM2(areaVertices(session))) ?? '';
   return '';
 }
 
@@ -239,8 +381,10 @@ export function formatMeasure(session) {
 export function finishSpec(session, { label = '', color = 'primary' } = {}) {
   if (!canFinish(session)) return null;
   const text = String(label || '').trim();
-  const pts = session.vertices.map((v) => [v.lon, v.lat]);
-  if (session.shape === 'area') {
+  const pts = (
+    AREA_SHAPES.has(session.shape) ? areaVertices(session) : session.vertices
+  ).map((v) => [v.lon, v.lat]);
+  if (AREA_SHAPES.has(session.shape)) {
     // CLOSED explicitly. A polygon fill closes itself, but the outline beside it
     // is a polyline, and an open ring draws every edge except the one back to
     // the first vertex — the shape reads as a shape with one side missing.
@@ -285,6 +429,20 @@ export function closeRing(pairs) {
 export function drawHint(session) {
   if (!session) return t('Pick a shape, then click the map.');
   const n = session.vertices.length;
+  if (session.shape === 'rect') {
+    if (n === 0)
+      return t('Drag a rectangle, or click two opposite corners. Esc cancels.');
+    if (n === 1) return t('Click the opposite corner. Esc cancels.');
+  }
+  if (session.shape === 'free') {
+    if (n === 0)
+      return t('Press and drag round the area; let go to finish. Esc cancels.');
+    if (finishReason(session) !== 'ok')
+      return t('Keep the button down and draw round the area.');
+    return t('{measure} · let go to finish.', {
+      measure: formatMeasure(session),
+    });
+  }
   if (session.shape === 'pin')
     return n
       ? t('Enter to place the pin, Esc to cancel.')
@@ -293,6 +451,8 @@ export function drawHint(session) {
   if (need > 0)
     return tn(need, 'Click {count} more point.', 'Click {count} more points.');
   if (finishReason(session) === 'degenerate') {
+    if (session.shape === 'rect')
+      return t('That rectangle has no area — drag further.');
     return session.shape === 'area'
       ? t('Those points are in a line — move one off it to enclose an area.')
       : t('That line has no length — click somewhere further away.');

@@ -173,15 +173,16 @@ service remain in their existing modules.
 
 ## Satellite and launch providers
 
-`gods-eye-view/server/providers/space` is a Node-only entry for the CelesTrak
-and Launch Library 2 middleware. Separate files under `server/providers/space/`
+`gods-eye-view/server/providers/space` is a Node-only entry for the CelesTrak,
+classified-satellite (Amateur Optical Tracking, SeeSat-L element sets at
+`/api/satellites/classified`) and Launch Library 2 middleware. Separate files under `server/providers/space/`
 own each feed's acquisition, memory/disk cache and error handling. The existing
 local composition mounts them in the same order. Importing the entry performs
 no acquisition; factory calls create independent cache state.
 
 `gods-eye-view/sources/space` owns only fixed upstream URL construction: the
-CelesTrak group/TLE and SATCAT record queries and Launch Library's recent
-30-day detailed feed.
+CelesTrak group/TLE and SATCAT record queries, the amateur observers' zipped
+element-set files and Launch Library's recent 30-day detailed feed.
 Callers supply the group or end date and own validation, credentials, transport,
 response limits and cache policy. The boundary gate checks this portable entry
 separately from the Node providers. Satellite rendering and launch replay remain
@@ -567,21 +568,19 @@ engine as the controller's and `createDefaultMapSources`' `engine` option.
 Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
-The registry can set `cardImagery` for hazard close-ups and satellite ground
-views. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
+The registry can set `cardImagery` for hazard close-ups. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
 `credit` are required: without them the application fails to start. The optional
-`labels` template adds place names to the ground view. Hazard close-ups draw
-them too only with `closeUpLabels: true` (the default Esri look does). While they are drawn,
-the ground view shows `labelsCredit` (expanded, `labelsCreditFull`) in place
+`labels` template adds place names with `closeUpLabels: true` (the default Esri look does). While they are drawn,
+the hazard close-up shows `labelsCredit` (expanded, `labelsCreditFull`) in place
 of `credit`, so it names the providers of both the imagery and the names.
 `creditFull` and `labelsCredit` default to `credit`. For the expanded label
 credit, `labelsCreditFull` falls back to `labelsCredit`, then `creditFull`,
 then `credit`. Each credit is shown as plain text, not as credit markup.
 The cards load these tiles with `crossorigin="anonymous"`, so the `tiles` and
 `labels` servers must allow cross-origin reads (`Access-Control-Allow-Origin`).
-With `cardImagery: null`, hazard cards use the vector card map
-and the ground view shows only its label. Omitting `cardImagery` selects
-Esri World Imagery with Esri's place names on the ground view.
+With `cardImagery: null`, hazard cards use the vector card map. Omitting
+`cardImagery` selects Esri World Imagery with Esri's place names. Satellite
+cards draw their world map from the offline Natural Earth pack.
 Each source has a user-facing `descriptor`, availability/reason, and either an
 `imagery({ signal })` factory or a supplied `tileset`/`createTileset({ signal })`.
 Imagery sources can share a terrain definition with a stable `id` and

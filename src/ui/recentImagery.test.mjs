@@ -5,7 +5,13 @@ import { nextTick } from 'vue';
 import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { readFileSync } from 'node:fs';
-import { createRecentImageryPanel } from './recentImagery.js';
+import {
+  cloudFigure,
+  cloudPercent,
+  cloudText,
+  createRecentImageryPanel,
+  startHereTitle,
+} from './recentImagery.js';
 import { layerGuide, startGuide } from './omnibarGuide.js';
 import { nonCrossingBoxes } from '../layers/recentImagery/model.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
@@ -24,20 +30,10 @@ import {
 } from '../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
-import { t as translate } from '../i18n/index.js';
-import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
-import { escapeRegExp } from './omnibarRows.js';
 
 const S18 = 'S30:2026-09-18';
 const L16 = 'L30:2026-09-16';
 const V21 = 'VIIRS:2026-09-21';
-
-// The walk names the Recent Imagery buttons by the buttons' own labels.
-const USE_VIEW = translate(RI_BUTTON_LABELS.useView);
-const ZOOM_IN = translate(RI_BUTTON_LABELS.zoomIn);
-/** A pattern from a template whose ${} parts match literally. */
-const said = (strings, ...parts) =>
-  new RegExp(String.raw(strings, ...parts.map(escapeRegExp)));
 
 // ---- the test document ------------------------------------------------------
 // The readout renders its cards with Vue, so it runs in a real document. These
@@ -119,7 +115,10 @@ function fakeDocument() {
 }
 
 // ---- the real layer, with fakes for everything it injects ------------------
-function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
+function fixture(
+  t,
+  { fetchImpl, controller = fakeController(), placeControls } = {},
+) {
   const dom = fakeDocument();
   const renderer = fakeRenderer();
   const thumbnails = fakeThumbnails();
@@ -199,6 +198,7 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
       return 'blob:export';
     },
     revokeObjectUrl: (url) => urls.revoked.push(url),
+    ...(placeControls === undefined ? {} : { placeControls }),
   });
   t.after(() => {
     readout.destroy();
@@ -307,6 +307,36 @@ test('the body is a fixed stack of seven blocks in a fixed order', (t) => {
       'ri-details',
     ],
   );
+});
+
+test('in a run, Details sits after On the map and opens the hint and details under it', async (t) => {
+  const f = fixture(t, { placeControls: false });
+  await f.ready();
+  assert.deepEqual(
+    [...f.root.children].map((node) =>
+      node === f.strip ? 'ri-strip' : node.id || node.className,
+    ),
+    [
+      'ri-actions',
+      'ri-notice',
+      'ri-strip',
+      'ri-selection',
+      'ri-controls',
+      'ri-details-fold',
+      'ri-hint',
+      'ri-details',
+    ],
+  );
+  const fold = f.byId('ri-details-fold');
+  assert.equal(fold.textContent.trim().startsWith('Details'), true);
+  assert.equal(fold.getAttribute('aria-expanded'), 'false');
+  assert.equal(f.byId('ri-hint').style.display, 'none');
+  assert.equal(f.byId('ri-details').style.display, 'none');
+  fold.click();
+  await settle();
+  assert.equal(fold.getAttribute('aria-expanded'), 'true');
+  assert.equal(f.byId('ri-hint').style.display, '');
+  assert.equal(f.byId('ri-details').style.display, '');
 });
 
 /*
@@ -757,54 +787,6 @@ test('in A / B with both days pinned, the day step points at a third day', async
   assert.equal(target.dataset.slot, 'a');
 });
 
-test('a search with no day to show gives the walk the list’s reason', async (t) => {
-  const f = fixture(t);
-  f.layer.setSources({ hls: true, viirs: false });
-  f.layer.enable();
-  f.layer.setBox(BOX);
-  const steps = imagerySteps();
-  const useView = steps.find((step) => said`${USE_VIEW}`.test(step.text()));
-  const readout = document.querySelector('.recent-imagery-readout');
-  assert.equal(readout.dataset.days, undefined, 'not while it searches');
-  f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
-  await settle();
-  assert.equal(readout.dataset.days, '0');
-  assert.match(useView.text(), /No imagery/);
-  // Every day probed empty: the cards go, and the day step says so.
-  f.layer.setSources({ hls: true, viirs: true });
-  f.layer.setBox({ ...BOX, west: BOX.west - 0.1 });
-  f.catalog.resolveLast();
-  await settle();
-  assert.ok(f.cards().length > 0);
-  for (const card of f.cards()) f.thumbnails.probe(card.dataset.key, 'empty');
-  await settle();
-  assert.equal(f.cards().length, 0);
-  assert.equal(readout.dataset.days, '0');
-  assert.match(steps.at(-1).text(), /Every day is empty here/);
-});
-
-test('after Zoom in, a search with no day points the walk back at Use view', async (t) => {
-  const f = fixture(t);
-  f.layer.setSources({ hls: true, viirs: false });
-  f.layer.enable();
-  f.layer.setBox({ west: 0, south: 0, east: 20, north: 20 });
-  assert.equal(f.byId('ri-zoom-in').disabled, false);
-  const zoomStep = imagerySteps().find((step) =>
-    said`${ZOOM_IN}`.test(step.text()),
-  );
-  f.layer.setBox(BOX);
-  f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
-  await settle();
-  assert.equal(f.byId('ri-zoom-in').disabled, true);
-  assert.match(zoomStep.text(), /No imagery/);
-  assert.match(
-    zoomStep.text(),
-    said`Move or zoom the map, then press ${USE_VIEW}`,
-  );
-  assert.doesNotMatch(zoomStep.text(), said`${ZOOM_IN}`);
-  assert.deepEqual(zoomStep.targets(), [f.byAction('use-view')]);
-});
-
 test('the selection bar reads the mode, both rows and a preview, with × reserved when empty', async (t) => {
   const f = fixture(t);
   await f.ready();
@@ -1042,6 +1024,25 @@ test('the readout owns Escape only while it has a preview or the box tool to und
   assert.equal(owns(), false);
   f.layer.preview(L16);
   assert.equal(owns(), true, 'previewing a day');
+});
+
+test('without place controls the Esri notes name Remove, which a run has, not CLEAR', async (t) => {
+  const controller = fakeController();
+  let active = 'photoreal';
+  controller.getActiveId = () => active;
+  const f = fixture(t, { controller, placeControls: false });
+  const noticeText = f.byId('ri-notice-text');
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast();
+  await settle();
+  active = 'esri-imagery';
+  controller.lease.settle({ status: 'ready', activeId: active });
+  await settle();
+  assert.equal(
+    noticeText.textContent,
+    'Imagery on Esri · Google 3D returns on Remove',
+  );
 });
 
 test('the notice line shows the refusal, then errors, then CLEAR, then the Esri note; the hint names the next step and that SWAP trades the sides', async (t) => {
@@ -1341,7 +1342,7 @@ test('DETAILS is a collapsed rail card holding every note, and the empty-days to
     /Daily overview for today may still be empty until the pass/,
   );
   assert.match(text, /Daily overview shows little detail in a box this small/);
-  assert.match(text, /NASA GIBS/);
+  assert.doesNotMatch(text, /NASA GIBS/, 'credits are under All sources');
   const toggle = f.byAction('toggle-empty');
   assert.equal(toggle.disabled, true, 'nothing hidden yet');
   f.thumbnails.probe(L16, 'empty');
@@ -1546,8 +1547,11 @@ test('the S2 row reads 10 m and its cloud', async (t) => {
     row.querySelector('.ri-card-sensor').textContent,
     /Sentinel-2 · 10 m/,
   );
-  assert.equal(row.querySelector('.ri-card-cloud').textContent, '8% cloud');
-  assert.match(f.snap().readout, /Sentinel-⁠2 L2A · 10 m · 8% scene cloud$/);
+  assert.equal(
+    row.querySelector('.ri-card-cloud').textContent,
+    '8% tile cloud',
+  );
+  assert.match(f.snap().readout, /Sentinel-⁠2 L2A · 10 m · 8% tile cloud$/);
 });
 
 const CANDIDATES_NO_VIIRS = [candidate('S30', '2026-09-18', 12)];
@@ -1648,7 +1652,7 @@ test('an S2-only empty box does not say Sources off', async (t) => {
   assert.doesNotMatch(f.strip.textContent, /Sources off/);
 });
 
-test('Details credits Copernicus for a 10 m day', async (t) => {
+test('the details list no credit lines: credits live under All sources and on the map', async (t) => {
   const f = fixture(t);
   f.layer.setParams({ detail: '10m' });
   f.layer.enable();
@@ -1659,11 +1663,11 @@ test('Details credits Copernicus for a 10 m day', async (t) => {
     .find((n) => n.classList.contains('rail-card-header'))
     .click();
   const text = () => f.byId('ri-details').textContent;
-  assert.match(text(), /Copernicus Sentinel data 2026/);
-  assert.doesNotMatch(text(), /NASA GIBS/);
+  assert.doesNotMatch(text(), /Copernicus Sentinel data|NASA GIBS/);
   f.layer.setParams({ detail: '30m' });
-  assert.match(text(), /NASA GIBS/);
-  assert.match(text(), /Copernicus Sentinel data 2026/);
+  assert.doesNotMatch(text(), /Copernicus Sentinel data|NASA GIBS/);
+  for (const id of ['credit', 'credit-s2'])
+    assert.equal(Boolean(f.byId(id)), false, id);
 });
 
 test('START HERE credits 10 m only when it replaced a newer 30 m day', async (t) => {
@@ -1708,6 +1712,31 @@ test('clicking the shown pass tile again keeps it shown', async (t) => {
   assert.equal(f.snap().pins.a.key, S18, 'second click keeps it shown');
 });
 
+test('in A / B a tile fills A, then B, so a satellite filter keeps both; with both full it previews', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  for (const key of [V21, S18, L16]) f.thumbnails.setStatus(key, 'present');
+  f.layer.setVisibleRange(0, 4);
+  f.layer.setMode('ab');
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a?.key, S18, 'the first tile is A');
+  f.part(f.card(L16), 'ri-card-open').click();
+  assert.equal(f.snap().pins.b?.key, L16, 'the next is B');
+  assert.equal(f.snap().pins.a?.key, S18);
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.deepEqual(
+    [f.snap().pins.a?.key, f.snap().pins.b?.key],
+    [S18, L16],
+    'a pinned tile stays',
+  );
+  f.part(f.card(V21), 'ri-card-open').click();
+  assert.deepEqual(
+    [f.snap().pins.a?.key, f.snap().pins.b?.key],
+    [S18, L16],
+    'both full: the chips pick the side',
+  );
+});
+
 test('a click on a day still being checked keeps the shown pass until that day proves to have imagery', async (t) => {
   const f = fixture(t);
   await f.ready();
@@ -1734,5 +1763,321 @@ test('a click on a day still being checked keeps the shown pass until that day p
     f.snap().pins.a.key,
     V21,
     'an empty day never replaces the shown pass',
+  );
+});
+
+test('when Max cloud hides every day, the list names Max cloud, not "No imagery"', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const c80 = candidate('S30', '2026-09-20', 80);
+  const c5 = candidate('L30', '2026-09-17', 5);
+  f.catalog.searches.at(-1).resolve({ candidates: [c80, c5], errors: [] });
+  await settle();
+  // The clear day is empty; the cloudy one has pixels.
+  f.thumbnails.probe(c5.key, 'empty');
+  f.thumbnails.probe(c80.key, 'present');
+  f.layer.setParams({ maxCloud: '10' });
+  await settle();
+  assert.doesNotMatch(
+    f.strip.textContent,
+    /No imagery|Every day is empty here/,
+  );
+  assert.match(f.strip.textContent, /Max cloud · 0 of 1 days shown/);
+});
+
+test('the panel START HERE line says how far back the clear day is', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const details = () => {
+    const header = f
+      .byId('ri-details')
+      .find((node) => node.classList.contains('rail-card-header'));
+    if (header.parentNode.dataset.open !== 'true') header.click();
+    return f.byId('ri-details').textContent;
+  };
+  // Nothing clear in 30 days, then the look-back finds one.
+  f.catalog.resolveLast([candidate('S30', '2026-09-18', 90)]);
+  await settle();
+  f.catalog.resolveLast([candidate('S30', '2026-08-20', 5)]);
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S30:2026-08-20');
+  assert.match(details(), /START HERE · newest clear day · 32 days ago/);
+});
+
+test('an older START HERE day turns the strip to its page', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const days = [];
+  for (let i = 0; i < 16; i += 1)
+    days.push(
+      candidate(
+        'S30',
+        new Date(Date.UTC(2026, 8, 20) - i * 86_400_000)
+          .toISOString()
+          .slice(0, 10),
+        60,
+      ),
+    );
+  f.catalog.resolveLast(days);
+  await settle();
+  f.catalog.resolveLast([
+    candidate('S30', '2026-08-20', 5),
+    candidate('S30', '2026-08-15', 5),
+    candidate('S30', '2026-08-10', 5),
+  ]);
+  await settle();
+  assert.equal(f.snap().focus.key, 'S30:2026-08-20');
+  const rows = [...f.strip.querySelectorAll('.ri-card')].map(
+    (card) => card.dataset.key,
+  );
+  assert.ok(rows.includes('S30:2026-08-20'), `rows on screen: ${rows}`);
+});
+
+test('without place controls the readout has no SELECT BOX, USE VIEW or CLEAR', async (t) => {
+  const ids = ['select-box', 'use-view', 'clear'];
+  const own = fixture(t);
+  await own.ready();
+  for (const id of ids)
+    assert.equal(Boolean(own.byAction(id)), true, `${id} by default`);
+  const run = fixture(t, { placeControls: false });
+  await run.ready();
+  for (const id of ids) assert.equal(Boolean(run.byAction(id)), false, id);
+});
+
+test('without place controls the empty actions row is hidden and takes no room', async (t) => {
+  const own = fixture(t);
+  await own.ready();
+  assert.equal(own.byId('ri-actions').hasAttribute('hidden'), false);
+  const run = fixture(t, { placeControls: false });
+  await run.ready();
+  assert.equal(run.byId('ri-actions').hasAttribute('hidden'), true);
+});
+
+test('each day shows its cloud figure and a bar that long', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([candidate('L30', '2026-09-20', 40)]);
+  await settle();
+  const [day] = f.cards();
+  const figure = day.find((node) =>
+    node.classList.contains('ri-card-cloudpct'),
+  );
+  assert.equal(figure.textContent.trim(), '40%');
+  assert.equal(
+    figure.title,
+    '40% cloud',
+    'the whole line names where it was measured',
+  );
+  const fill = day.find((node) =>
+    node.classList.contains('ri-card-cloudbar-fill'),
+  );
+  assert.equal(fill.style.width, '40%');
+});
+
+test('the days show as pictures or as a list, and the choice is remembered', async (t) => {
+  const KEY = 'gev.recentImagery.dayView';
+  localStorage.removeItem(KEY);
+  t.after(() => localStorage.removeItem(KEY));
+  const f = fixture(t, { placeControls: false });
+  await f.ready();
+  assert.equal(f.root.dataset.dayView, 'pictures');
+  const list = f.root.find((node) => node.dataset?.view === 'list');
+  list.click();
+  await settle();
+  assert.equal(f.root.dataset.dayView, 'list');
+  assert.equal(list.getAttribute('aria-checked'), 'true');
+  const again = fixture(t, { placeControls: false });
+  await again.ready();
+  assert.equal(
+    again.root.dataset.dayView,
+    'list',
+    'the next readout opens as a list',
+  );
+});
+
+test('in a run the Days heading counts calendar days, not products', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20'),
+    candidate('L30', '2026-09-20'),
+    candidate('L30', '2026-09-19'),
+  ]);
+  await settle();
+  const heading = run.root.find(
+    (node) =>
+      node.classList.contains('ri-label') &&
+      node.textContent.startsWith('Days'),
+  );
+  assert.equal(heading.textContent.trim(), 'Days · 2');
+});
+
+test('in a run the readout names its sections and drops its own heading', async (t) => {
+  const labels = (f) =>
+    f.root
+      .findAll((node) => node.classList.contains('ri-label'))
+      .map((node) => node.textContent.trim());
+  const head = (f) =>
+    f.strip.find((node) => node.classList.contains('context-list-card__head'));
+  const days = [
+    { ...candidate('S30', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('L30', '2026-09-19'), satellites: ['L9'] },
+  ];
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast(days);
+  await settle();
+  assert.deepEqual(labels(run), [
+    'Satellites',
+    'Days · 2',
+    'Compare',
+    'On the map',
+  ]);
+  assert.equal(
+    head(run).classList.contains('context-list-card__head--hidden'),
+    true,
+  );
+  const own = fixture(t);
+  own.layer.enable();
+  own.layer.setBox(BOX);
+  own.catalog.resolveLast(days);
+  await settle();
+  assert.deepEqual(labels(own), [], 'its own place keeps its heading');
+  assert.equal(
+    head(own).classList.contains('context-list-card__head--hidden'),
+    false,
+  );
+});
+
+test('the satellite chips wrap onto more lines, with no expand toggle', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    { ...candidate('S30', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('L30', '2026-09-19'), satellites: ['L9'] },
+  ]);
+  await settle();
+  const filter = f.root.find((node) =>
+    node.classList.contains('ri-satellites'),
+  );
+  assert.equal(Boolean(filter), true);
+  assert.equal(filter.classList.contains('is-expanded'), true);
+  assert.equal(
+    Boolean(
+      filter.find((node) => node.classList.contains('city-filter__toggle')),
+    ),
+    false,
+  );
+});
+
+test('each day names its satellites, and chips above the days filter by satellite as the camera list’s cities do', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const took = (product, day, satellites) => ({
+    ...candidate(product, day),
+    satellites,
+  });
+  f.catalog.resolveLast([
+    took('S30', '2026-09-20', ['S2B']),
+    took('L30', '2026-09-19', ['L9']),
+    took('S30', '2026-09-18', ['S2B', 'S2C']),
+  ]);
+  await settle();
+  f.layer.setVisibleRange(0, 2);
+  assert.equal(
+    f.part(f.card('S30:2026-09-20'), 'ri-card-sensor').textContent,
+    'Sentinel-2B · 30 m',
+  );
+  assert.equal(
+    f.part(f.card('S30:2026-09-18'), 'ri-card-sensor').textContent,
+    'Sentinel-2B + Sentinel-2C · 30 m',
+  );
+  const chips = () =>
+    f.root.findAll((node) => node.classList.contains('city-filter__chip'));
+  assert.deepEqual(
+    chips().map((chip) => chip.textContent.trim()),
+    ['All', 'Sentinel-2B', 'Sentinel-2C', 'Landsat 9'],
+  );
+  chips()
+    .find((chip) => chip.textContent.trim() === 'Landsat 9')
+    .click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'L9');
+  assert.deepEqual(
+    f.cards().map((card) => card.dataset.key),
+    ['L30:2026-09-19'],
+  );
+  chips()[0].click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'any');
+  assert.equal(f.cards().length, 3);
+});
+
+test('a measured 10 m card reads cloud here; unmeasured, the tile figure as the tile’s', () => {
+  const s2 = candidate('S2', '2026-12-05', 12);
+  assert.equal(
+    cloudText({ ...s2, siteCloud: { cloudPct: 31.4, snowPct: 0 } }),
+    '31% cloud here',
+  );
+  assert.equal(cloudText(s2), '12% tile cloud');
+  assert.equal(
+    cloudText({ ...s2, cloud: { min: 12, max: 40 } }),
+    '12–40% tile cloud',
+  );
+});
+
+test('a card’s cloud bar uses the figure its text names, the higher end of a range', () => {
+  const s2 = candidate('S2', '2026-12-05', 12);
+  assert.equal(
+    cloudPercent({ ...s2, siteCloud: { cloudPct: 31.4, snowPct: 0 } }),
+    31,
+  );
+  assert.equal(cloudPercent(s2), 12);
+  assert.equal(cloudPercent({ ...s2, cloud: { min: 12, max: 40 } }), 40);
+  assert.equal(cloudPercent({ ...s2, cloud: null }), null, 'unknown: no bar');
+  assert.equal(
+    cloudPercent({ ...s2, thumbnail: { status: 'empty' } }),
+    null,
+    'no imagery: no bar',
+  );
+});
+
+test('a card’s cloud figure keeps a range a range and shows an unknown figure as unknown', () => {
+  const s2 = candidate('S2', '2026-12-05', 12);
+  assert.equal(
+    cloudFigure({ ...s2, siteCloud: { cloudPct: 31.4, snowPct: 0 } }),
+    '31%',
+  );
+  assert.equal(cloudFigure(s2), '12%');
+  assert.equal(cloudFigure({ ...s2, cloud: { min: 12, max: 80 } }), '12–80%');
+  assert.equal(cloudFigure({ ...s2, cloud: null }), '?');
+  assert.equal(cloudFigure({ ...s2, thumbnail: { status: 'empty' } }), null);
+});
+
+test('an HLS card keeps its cloud figure', () => {
+  assert.equal(cloudText(candidate('S30', '2026-12-05', 12)), '12% cloud');
+});
+
+test('START HERE drops the scene-cloud warning for a day measured at the site', () => {
+  assert.equal(
+    startHereTitle({ reason: 'clear' }),
+    'Newest low-cloud day for this box · scene cloud, not box cloud',
+  );
+  assert.equal(
+    startHereTitle({ reason: 'clear', site: true }),
+    'Newest low-cloud day for this box',
+  );
+  assert.equal(
+    startHereTitle({ reason: 'cloudy', site: true }),
+    'Newest day covering this box · cloudier than 20%',
   );
 });

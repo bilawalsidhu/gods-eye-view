@@ -9,7 +9,11 @@ import {
   orbitalBaseFovRad,
 } from '../../cockpitOrbital.js';
 import { destinationPoint } from '../../geoDistance.js';
+import { globeMapEngine } from '../../maps/globeEngine.js';
+import { hookProvider, providerFor } from './imagery.js';
 import { preloadImageryAhead } from './imageryLookAhead.js';
+import { createOsmImagery } from './mapImagery.js';
+import { isLookAhead, withTileRequestHook } from './tileRequests.js';
 
 /** A WorldView-3 pass: 617 km up, heading 52° over the ground, at 30° N. */
 const ALTITUDE_M = 617_000;
@@ -193,6 +197,7 @@ test('the pre-load is throttled, at the level Cesium draws, and waits out a tilt
   // Every request may be declined while Cesium is busy with the screen.
   for (const request of view.requestObjects) {
     assert.ok(request instanceof Cesium.Request);
+    assert.ok(isLookAhead(request), 'marked as a look-ahead');
     assert.equal(request.throttle, true);
     assert.equal(request.throttleByServer, true);
     assert.equal(
@@ -285,4 +290,88 @@ test('a camera that holds still asks for nothing ahead', () => {
   }
   assert.ok(camera.positionCartographic);
   assert.deepEqual(view.requests, []);
+});
+
+test('the look-ahead never asks the public OpenStreetMap tile server', () => {
+  const view = orbitingViewer({ zoom: 16 });
+  view.provider.url = 'https://tile.openstreetmap.org/';
+  view.run(ORBITAL_PREFETCH_INTERVAL_MS * 2);
+  assert.deepEqual(view.requests, []);
+  view.provider.url = 'https://a.tile.openstreetmap.org/';
+  view.run(ORBITAL_PREFETCH_INTERVAL_MS * 2);
+  assert.deepEqual(view.requests, []);
+  view.provider.url = '//tile.openstreetmap.org/{z}/{x}/{y}.png';
+  view.run(ORBITAL_PREFETCH_INTERVAL_MS * 2);
+  assert.deepEqual(view.requests, []);
+  view.provider.url = 'https://tile.openstreetmap.org./{z}/{x}/{y}.png';
+  view.run(ORBITAL_PREFETCH_INTERVAL_MS * 2);
+  assert.deepEqual(view.requests, []);
+  view.provider.url = 'https://tiles.example.test/';
+  view.run(ORBITAL_PREFETCH_INTERVAL_MS * 2);
+  assert.ok(view.requests.length > 0, 'another host is asked');
+});
+
+test('the look-ahead never asks OpenStreetMap through the providers the app builds', () => {
+  const ctx = {
+    started() {},
+    settled() {},
+    retrySoon() {},
+    laterFrame: () => Promise.resolve(),
+    signals: new Set(),
+  };
+  const builders = {
+    'globe port': () => {
+      const spec = globeMapEngine.imagery.osm();
+      return hookProvider(providerFor(spec), spec, ctx);
+    },
+    'map engine': createOsmImagery,
+  };
+  for (const [name, build] of Object.entries(builders)) {
+    for (const elsewhere of [false, true]) {
+      let base = build();
+      // The same provider served from another host: the control.
+      if (elsewhere) {
+        base = Object.create(base);
+        Object.defineProperty(base, 'url', {
+          value: 'https://tiles.example.test/{z}/{x}/{y}.png',
+        });
+      }
+      const asked = [];
+      // Recorded, never fetched.
+      const spy = withTileRequestHook(base, {
+        requestImage: (tile) => {
+          asked.push(tile);
+          return Promise.resolve({});
+        },
+      });
+      const view = orbitingViewer({ zoom: 16 });
+      view.viewer.imageryLayers.get = () => ({
+        show: true,
+        alpha: 1,
+        imageryProvider: spy,
+      });
+      view.run(ORBITAL_PREFETCH_INTERVAL_MS * 2);
+      if (elsewhere) assert.ok(asked.length > 0, `${name}: another host is asked`);
+      else assert.deepEqual(asked, [], `${name}: OpenStreetMap is not asked`);
+    }
+  }
+});
+
+test('switching the base map to OpenStreetMap cancels the pending pre-loads', () => {
+  const pending = [];
+  const view = orbitingViewer({
+    zoom: 16,
+    requestImage: (x, y, level, request) => {
+      pending.push(request);
+      return new Promise(() => {});
+    },
+  });
+  view.run(16 * 20);
+  assert.ok(pending.length > 0);
+  view.provider.url = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  view.run(ORBITAL_PREFETCH_INTERVAL_MS);
+  assert.ok(
+    pending.every((request) => request.cancelled === true),
+    'the old map’s requests are cancelled',
+  );
 });

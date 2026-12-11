@@ -1,3 +1,4 @@
+import { archiveSatellite } from '../../data/archiveSatellites.js';
 import { finiteOrNull, isoOrNull, ringOf } from './catalog.js';
 import { readResponseJsonCapped } from '../../sources/httpBody.js';
 import { requestWithDeadline } from '../../sources/requestDeadline.js';
@@ -96,26 +97,38 @@ export function parseStacItem(item, product) {
     )
   )
     return null;
-  const assets = {};
-  for (const name of ['visual', 'thumbnail']) {
+  /** The asset's href when it is a plain URL in this item's own folder. */
+  const hrefOf = (name) => {
     const href = item.assets?.[name]?.href;
-    if (typeof href !== 'string' || !URL.canParse(href)) continue;
+    if (typeof href !== 'string' || !URL.canParse(href)) return null;
     const url = new URL(href);
-    if (
-      !url.username &&
+    return !url.username &&
       !url.password &&
       url.origin === PRODUCTS[product]?.stac?.assetOrigin &&
       url.pathname.split('/').at(-2) === String(item.id)
-    )
-      assets[name] = href;
+      ? href
+      : null;
+  };
+  const assets = {};
+  for (const name of ['visual', 'thumbnail', 'scl']) {
+    const href = hrefOf(name);
+    if (href) assets[name] = href;
   }
   if (PRODUCTS[product]?.cog && !assets.visual) return null;
+  // Reflectance bands (DN / 10,000) only where Earth Search has removed the
+  // offset ESA adds since processing baseline 04.00, and only all three.
+  if (properties['earthsearch:boa_offset_applied'] === true) {
+    const bands = ['red', 'green', 'blue'].map((name) => [name, hrefOf(name)]);
+    if (bands.every(([, href]) => href))
+      Object.assign(assets, Object.fromEntries(bands));
+  }
   return {
     id: String(item.id),
     product,
     timeStart,
     timeEnd: timeStart,
     cloud: finiteOrNull(properties['eo:cloud_cover']),
+    satellite: archiveSatellite(properties.platform),
     footprint,
     footprints,
     grid: gridOf(visual),

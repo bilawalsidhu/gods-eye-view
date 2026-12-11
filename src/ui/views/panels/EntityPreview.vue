@@ -41,6 +41,18 @@ const props = defineProps({
 });
 const card = computed(() => props.card);
 const cards = useEntityCardStore();
+// A satellite's ground track for its ground view, keyed by its NORAD id
+// and the instant it is for (the satellites layer's `groundTrack`).
+const satelliteNoradId = computed(() => (heroKind.value === 'satellite' ? String(card.value?.identity?.id ?? '') || null : null));
+function satelliteGroundTrack() {
+  const id = satelliteNoradId.value;
+  if (!id) return null;
+  try {
+    return cards.layerModule?.('satellites')?.groundTrack?.(id) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 const callouts = computed(() =>
   (card.value?.insights || []).map((item) => ({ label: t(item.label), value: sayWords(item.words, item.value) })),
@@ -63,10 +75,13 @@ const cockpitKnown = computed(
   () => mapsAllowed.value && card.value?.kind === 'aircraft' && hasPosition.value && !cockpitFailed.value,
 );
 // A model shows for any item drawn with a fleet model (card.modelSubject)
-// whose bytes the set holds, or while the set is still loading; it is read
-// again as the card refreshes.
+// whose bytes the set holds, or while the set is still loading, and for one
+// that brings a model of its own; it is read again as the card refreshes.
+const ownModel = computed(() => cards.contactModel(card.value?.layerId, card.value?.modelSubject?.model));
 const modelKnown = computed(
-  () => !modelFailed.value && heroModelReady(card.value?.modelSubject, { set: fleetModelSet(), loading: fleetModelSetLoading() }),
+  () =>
+    !modelFailed.value &&
+    heroModelReady(card.value?.modelSubject, { set: fleetModelSet(), loading: fleetModelSetLoading(), own: ownModel.value }),
 );
 // The view picked, or reached by the turns; null shows the first.
 const chosen = ref(null);
@@ -318,8 +333,7 @@ const contextViewShown = inject('contextViewShown', true);
 const onScreen = ref(true);
 const pageShown = ref(globalThis.document?.visibilityState !== 'hidden');
 const previewVisible = computed(() => unref(contextViewShown) && onScreen.value && pageShown.value);
-// A satellite's ground view takes its still either way; its rings and HUD
-// move only while playing and seen, never with reduced motion.
+// Satellite ground tracks refresh only while their preview is visible.
 const onVisibility = () => (pageShown.value = globalThis.document?.visibilityState !== 'hidden');
 let observer = null;
 watch(heroElement, (element) => {
@@ -424,8 +438,8 @@ onBeforeUnmount(() => {
         {{ photoNotice === 'pending' ? t('Looking for a photo…') : t('No photo available') }}
       </p>
       <RouteGlobe v-if="views.includes('route') && made.has('route')" :key="`route-${card.key}`" class="entity-hero__layer" :class="layerClass('route')" :inert="layerInert('route')" :shown="activeFlightPreview === 'route' && previewVisible" :active="activeFlightPreview === 'route' && playing && previewVisible" :from="card.route.fromAt" :to="card.route.toAt" :at="{ lat: card.lat, lon: card.lon }" @ready="onDrawn('route')" @failed="routeFailed = true" />
-      <AircraftModelHero v-if="modelKnown && made.has('model')" :key="card.key" class="entity-hero__layer" :class="layerClass('model')" :inert="layerInert('model')" :active="activeFlightPreview === 'model' && playing && previewVisible" :subject="card.modelSubject" :heading="card.heading || 0" :callouts="callouts" @pending="drawn.delete('model')" @ready="onDrawn('model')" @failed="modelFailed = true" />
-      <FlightCockpitView v-if="views.includes('cockpit') && made.has('cockpit')" :key="`cockpit-${card.key}`" class="entity-hero__layer" :class="layerClass('cockpit')" :inert="layerInert('cockpit')" :shown="activeFlightPreview === 'cockpit' && previewVisible" :active="activeFlightPreview === 'cockpit' && playing && previewVisible" :lat="card.lat" :lon="card.lon" :altitude-m="card.altitudeM" :on-ground="card.onGround === true" :heading="card.heading" :speed-mps="card.speedMps" @failed="cockpitFailed = true" @ready="onDrawn('cockpit')" />
+      <AircraftModelHero v-if="modelKnown && made.has('model')" :key="card.key" class="entity-hero__layer" :class="layerClass('model')" :inert="layerInert('model')" :active="activeFlightPreview === 'model' && playing && previewVisible" :subject="card.modelSubject" :layer-id="card.layerId" :heading="card.heading || 0" :callouts="callouts" @pending="drawn.delete('model')" @ready="onDrawn('model')" @failed="modelFailed = true" />
+      <FlightCockpitView v-if="views.includes('cockpit') && made.has('cockpit')" :key="`cockpit-${card.key}`" class="entity-hero__layer" :class="layerClass('cockpit')" :inert="layerInert('cockpit')" :shown="activeFlightPreview === 'cockpit' && previewVisible" :active="activeFlightPreview === 'cockpit' && playing && previewVisible" :lat="card.lat" :lon="card.lon" :altitude-m="card.altitudeM" :on-ground="card.onGround === true" :render-altitude-m="card.renderAltitudeM" :heading="card.heading" :speed-mps="card.speedMps" @failed="cockpitFailed = true" @ready="onDrawn('cockpit')" />
       <CloseUpMap v-if="views.includes('map') && made.has('map')" :key="`map-${card.key}`" class="entity-hero__layer" :class="layerClass('map')" :inert="layerInert('map')" :active="activeFlightPreview === 'map' && previewVisible" :lat="card.lat" :lon="card.lon" :card="card" @state="onMapState" @entered="onMapEntered" />
       <div v-if="turns || views.includes('model')" class="entity-card__preview-switch" role="group" :aria-label="t('Preview')">
         <UiButton v-if="views.includes('photo')" :pressed="activeFlightPreview === 'photo'" pressed-class="active" :label="t('Photos')" @click="choosePreview('photo')"><UiIcon name="photo_camera" :size="null" /></UiButton>
@@ -447,7 +461,7 @@ onBeforeUnmount(() => {
     <p v-else-if="heroKind === 'photo'" class="entity-hero__layer entity-hero__photo-state is-shown">
       {{ photoNotice === 'pending' ? t('Looking for a photo…') : t('No photo available') }}
     </p>
-    <SatelliteGroundView v-else-if="heroKind === 'satellite'" :key="`ground-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :swath-km="swathKm" />
+    <SatelliteGroundView v-else-if="heroKind === 'satellite'" :key="`ground-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :swath-km="swathKm" :norad-id="satelliteNoradId" :ground-track="satelliteGroundTrack" />
     <CctvPreview v-else-if="heroKind === 'camera'" :camera-id="card.identity?.id || ''" :shown="contextViewShown && onScreen" :page-shown="pageShown" />
     <StreetViewHero v-else-if="heroKind === 'street'" :card="card" />
     <UiButton v-else-if="heroKind === 'place-street'" :key="`place-street-${placePhoto.id}`" class="entity-hero__layer entity-hero__photo entity-hero__place-street is-shown" :title="t('Street-level photo')" :label="t('Open street-level photo')" :aria-describedby="placePhotoCredit ? 'place-street-credit' : undefined" @click="openPlacePhoto">

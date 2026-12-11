@@ -1,7 +1,8 @@
 import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
+import { getSpotlightState, isSpotlightHidden } from '../../data/spotlight.js';
 import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
-import { t } from '../../i18n/index.js';
+import { formatNumber, t, tn } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
   SATELLITE_CLASS_DISPLAY,
@@ -9,6 +10,7 @@ import {
   mergeClassVisibility,
 } from './classes.js';
 import {
+  AMATEUR_TRACKING_SOURCE,
   ISS_NORAD,
   ISS_OVERLAY_SOURCE_ID,
   POINT_STYLES,
@@ -32,10 +34,10 @@ export function createControls({ state: layerState, services, parts, source }) {
 
   function _pointStyleFor(noradId, group) {
     if (noradId === ISS_NORAD) return POINT_STYLES.iss;
-    return classPointStyle(
-      group,
-      layerState._catalog.get(noradId)?.satelliteClass,
-    );
+    const sat = layerState._catalog.get(noradId);
+    return classPointStyle(group, sat?.satelliteClass, {
+      constellation: sat?.constellation ?? null,
+    });
   }
 
   /** The class-visibility choice, defaults filled in. */
@@ -56,27 +58,78 @@ export function createControls({ state: layerState, services, parts, source }) {
     return _classes()[satelliteClass] === true;
   }
 
+  const _spotlightGeo = { lat: 0, lon: 0 };
+
   /**
-   * Show or hide every point by its class. The tracked satellite's point
-   * stays hidden (its entity draws the dot), as do points a Cockpit hold hid.
-   * The ISS's label goes with its class.
+   * Return the catalog record for spotlight evaluation, attaching propagated
+   * `lat`/`lon`/`latitude`/`longitude` only when the active spotlight carries
+   * a spatial region so global spotlights allocate nothing.
+   * @param {number} noradId
+   * @param {{x: number, y: number, z: number}|null} [posOverride]
+   */
+  function _spotlightRecord(noradId, posOverride = null) {
+    const sat = layerState._catalog?.get(noradId) ?? null;
+    if (!sat) return null;
+    if (!getSpotlightState()?.spec?.region) return sat;
+    const pos =
+      posOverride || parts.rendering?._pointPosition?.(noradId) || null;
+    if (!pos) return sat;
+    toLonLatInto(pos, _spotlightGeo);
+    return {
+      ...sat,
+      lat: _spotlightGeo.lat,
+      lon: _spotlightGeo.lon,
+      latitude: _spotlightGeo.lat,
+      longitude: _spotlightGeo.lon,
+    };
+  }
+
+  /** Whether an untracked satellite should draw given class + Spotlight visibility. */
+  function _pointVisible(noradId, posOverride = null) {
+    if (!_classVisible(noradId)) return false;
+    return !isSpotlightHidden(
+      'satellites',
+      noradId,
+      _spotlightRecord(noradId, posOverride),
+    );
+  }
+
+  /**
+   * Show or hide every point by its class and active Spotlight hide mask. The
+   * tracked satellite's point stays hidden (its entity draws the dot), as do
+   * points a Cockpit hold hid. The ISS's label goes with its visibility.
    */
   function _applyClassVisibility() {
     for (const noradId of layerState._points.keys()) {
       if (noradId === layerState._trackedNorad) continue;
       if (layerState._cockpitHiddenPoints?.has(noradId)) continue;
-      parts.rendering._setPointShown(noradId, _classVisible(noradId));
+      parts.rendering._setPointShown(noradId, _pointVisible(noradId));
     }
     parts.labels._syncIssOverlay();
     layerState._detectionObjects.clear();
+    parts.rendering?._syncSpotlight?.();
   }
 
   /**
-   * The row's info line while the classes rest on old or missing SATCAT
+   * The row's info line for a partial CelesTrak outage or old/missing SATCAT
    * evidence (`_satcatState`), and an empty one otherwise.
    * @returns {{info: string, infoTitle: string}}
    */
   function classEvidenceNotice() {
+    const partial = Number(layerState._partialFailedCount) || 0;
+    if (partial > 0) {
+      return {
+        info: layerState._lastError
+          ? t(layerState._lastError)
+          : tn(
+              partial,
+              '{count} CelesTrak group unavailable',
+              '{count} CelesTrak groups unavailable',
+              { count: formatNumber(partial) },
+            ),
+        infoTitle: '',
+      };
+    }
     const evidence = layerState._satcatState;
     if (evidence !== 'stale' && evidence !== 'unavailable')
       return { info: '', infoTitle: '' };
@@ -213,7 +266,12 @@ export function createControls({ state: layerState, services, parts, source }) {
       const result = (layerState._detectionResult ??= []);
       result.length = 0;
       if (!parts.rendering._pointsShown()) return result;
+      const activeConstellation = layerState._constellationHighlight ?? null;
       // Dense extras are points-only: excluded from the detection overlay.
+      // When a GNSS constellation highlight is active, only the tracked craft,
+      // live same-constellation siblings, and Spotlight highlights emit
+      // detection marks/labels so unrelated background labels/brackets do not
+      // compete with the highlighted constellation.
       const eligibleCount = Math.max(
         1,
         layerState._points.size - layerState._denseIds.length,
@@ -222,22 +280,30 @@ export function createControls({ state: layerState, services, parts, source }) {
         ? Math.max(1, Math.floor(options.maxCount))
         : eligibleCount;
       const seed = Number.isFinite(options.seed) ? Math.floor(options.seed) : 0;
-      const stride = Math.max(1, Math.ceil(eligibleCount / maxCount));
+      const stride = activeConstellation
+        ? 1
+        : Math.max(1, Math.ceil(eligibleCount / maxCount));
       const start = seed % stride;
 
       let idx = 0;
       for (const noradId of layerState._points.keys()) {
-        if (
-          layerState._denseIds.length > 0 &&
-          layerState._catalog.get(noradId)?.group === 'dense'
-        )
-          continue;
+        const cat = layerState._catalog.get(noradId);
+        if (layerState._denseIds.length > 0 && cat?.group === 'dense') continue;
+        const isTracked = noradId === layerState._trackedNorad;
+        if (activeConstellation && !isTracked) {
+          const isSibling =
+            cat?.satelliteClass !== 'debris' &&
+            cat?.constellation === activeConstellation;
+          const isSpotlit = Boolean(
+            parts.rendering._isPointSpotlightHighlighted?.(noradId),
+          );
+          if (!isSibling && !isSpotlit) continue;
+        }
         const shouldTake = (idx - start) % stride === 0;
         idx++;
         if (!shouldTake) continue;
         const position = parts.rendering._pointPosition(noradId);
         if (!position) continue;
-        const isTracked = noradId === layerState._trackedNorad;
         // A hidden class is not on screen, so nothing is bracketed on it.
         if (!isTracked && !_classVisible(noradId)) continue;
         // A docked companion sits at the tracked subject's own position, so its
@@ -245,13 +311,28 @@ export function createControls({ state: layerState, services, parts, source }) {
         // that card instead. Only members of the tracked cluster are affected —
         // unrelated nearby satellites are never suppressed.
         if (!isTracked && layerState._dockedCompanions.has(noradId)) continue;
-        // Up close a station is its 3D model: no mark on it, nor on what is
-        // docked to it.
-        if (modelFor(parts, noradId)?._visualPosition?.()) continue;
+        // Up close a station is its 3D model, and at every altitude docked
+        // companions are consolidated onto the station itself: no duplicate
+        // detection mark on an untracked docked companion. A tracked docked
+        // companion outside Cockpit stays detectable even while the station GLB
+        // is visible.
+        const stationModel = modelFor(parts, noradId);
+        if (
+          stationModel?._visualPosition?.() &&
+          (!isTracked || stationModel.norad === noradId)
+        )
+          continue;
+        if (
+          !isTracked &&
+          Array.isArray(parts.stationModels) &&
+          parts.stationModels.some((model) =>
+            model._suppressesCompanion?.(noradId),
+          )
+        )
+          continue;
         // The Cockpit camera rides a held subject; a bracket on it would sit
         // on the lens.
         if (isTracked && parts.cockpit._cockpitHeld()) continue;
-        const cat = layerState._catalog.get(noradId);
         let object = layerState._detectionObjects.get(noradId);
         if (!object) {
           object = {
@@ -268,12 +349,21 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.klass = satelliteClassText(
           cat?.satelliteClass,
           cat?.group,
-          noradId === ISS_NORAD ? ISS_CLASS_TEXT : OTHER_CLASS_TEXT,
+          cat?.constellation
+            ? {
+                isIss: noradId === ISS_NORAD,
+                constellation: cat.constellation,
+              }
+            : noradId === ISS_NORAD
+              ? ISS_CLASS_TEXT
+              : OTHER_CLASS_TEXT,
         );
         object.salience =
           noradId === ISS_NORAD
             ? 3
-            : cat?.satelliteClass === 'stations'
+            : cat?.satelliteClass === 'stations' ||
+                (activeConstellation &&
+                  cat?.constellation === activeConstellation)
               ? 2
               : 0;
         if (noradId === ISS_NORAD) {
@@ -284,6 +374,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.noradId = noradId;
         object.name = cat?.name || object.id;
         object.group = cat?.group || '';
+        object.groups = cat?.groups || null;
         object.satelliteClass = cat?.satelliteClass || '';
         object.constellation = cat?.constellation || '';
         object.category = cat?.category || cat?.satelliteClass || '';
@@ -576,7 +667,10 @@ export function createControls({ state: layerState, services, parts, source }) {
       if (outcome.status === 'partial') {
         return {
           status: 'source-unavailable',
-          reason: 'partial CelesTrak catalog cannot prove absence',
+          // Only the amateur observers' group missing is not a CelesTrak outage.
+          reason: outcome.failedGroups.every((group) => group === 'classified')
+            ? `partial catalog (${AMATEUR_TRACKING_SOURCE} unavailable) cannot prove absence`
+            : 'partial CelesTrak catalog cannot prove absence',
           refreshEpoch: outcome.epoch,
           failedGroups: [...outcome.failedGroups],
         };
@@ -601,13 +695,22 @@ export function createControls({ state: layerState, services, parts, source }) {
       return true;
     },
 
+    /**
+     * Release follow-camera ownership without clearing the selected satellite,
+     * its orbit path, or its Context subject.
+     * @returns {boolean} Whether a satellite remains selected.
+     */
+    releaseCameraOwnership() {
+      return parts.tracking._releaseCameraOwnership();
+    },
+
     cancelPendingTrackingRestore() {
       parts.tracking._cancelPendingTrackingRestore();
     },
 
     /**
      * Get info about the currently tracked satellite.
-     * @returns {{ noradId: number, name: string, latitude: number, longitude: number, altitudeM: number }|null}
+     * @returns {{ noradId: number, name: string, latitude: number, longitude: number, altitudeM: number, groundTrackDeg: ?number }|null}
      */
     getTrackedInfo() {
       if (
@@ -625,6 +728,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         latitude: pos.latitude,
         longitude: pos.longitude,
         altitudeM: pos.altitude,
+        // Degrees clockwise from north, or null (orbits.js).
+        groundTrackDeg: pos.groundTrackDeg ?? null,
       };
     },
 
@@ -632,7 +737,7 @@ export function createControls({ state: layerState, services, parts, source }) {
      * Runtime params (DataLayerManager.setLayerParams path).
      * catalog: 'core' (default, about 1,300 satellites from the CelesTrak
      * groups) | 'dense' (adds the Starlink shell as points-only extras on a
-     * relaxed propagation budget). classes: which of the six classes show
+     * relaxed propagation budget). classes: which of the seven classes show
      * (src/layers/satellites/classes.js); Starlink's toggle is the dense catalog.
      * @param {{ catalog?: 'core'|'dense', classes?: Record<string, boolean>, showPoints?: boolean, showOrbits?: boolean, selectedSatTrackingId?: number|null }} [params]
      */
@@ -801,19 +906,23 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     getStats() {
       const stale = Boolean(layerState._coreStale || layerState._denseStale);
+      const partial = (Number(layerState._partialFailedCount) || 0) > 0;
+      const unreachable = layerState._lastError === 'CelesTrak unreachable';
+      const degraded =
+        !unreachable && (partial || Boolean(layerState._lastError));
       return {
         count: layerState._count,
         lastUpdate: layerState._lastUpdate,
         stale,
-        status:
-          layerState._lastError === 'CelesTrak unreachable'
-            ? 'unavailable'
-            : layerState._lastError
-              ? 'degraded'
-              : stale
-                ? 'stale'
-                : 'nominal',
-        error: layerState._lastError,
+        degraded,
+        status: unreachable
+          ? 'unavailable'
+          : degraded
+            ? 'degraded'
+            : stale
+              ? 'stale'
+              : 'nominal',
+        error: unreachable ? layerState._lastError : null,
         // SATCAT refines the classes; when it is stale or unavailable the
         // classes rest on UCS, names and groups alone.
         classEvidence: layerState._satcatState,
@@ -825,6 +934,8 @@ export function createControls({ state: layerState, services, parts, source }) {
     _pointStyleFor,
     _notifyRowControls,
     _classVisible,
+    _spotlightRecord,
+    _pointVisible,
     _applyClassVisibility,
     satelliteVisualsVisible,
     satelliteCatalogModeChanged,

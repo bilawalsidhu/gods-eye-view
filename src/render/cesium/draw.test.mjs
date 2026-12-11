@@ -2495,6 +2495,62 @@ test('unclamped points join and leave their collection in place, and keep what h
   set.dispose();
 });
 
+test('a dot is visible in the Cesium vertex buffer after its sprite releases it', (t) => {
+  const { scene, draw } = drawOver();
+  const set = draw.points({ id: 'satellites:points' });
+  const point = {
+    id: 'payload',
+    pos: { x: 7_000_000, y: 0, z: 0 },
+    show: true,
+    pixelSize: 6,
+  };
+  const neighbour = { ...point, id: 'neighbour', pos: { ...point.pos } };
+  set.set([point, neighbour]);
+  const host = scene.added[0];
+  // Let Cesium pack its real vertices. Capture the upload instead of opening WebGL.
+  let vertexShown;
+  t.mock.method(Cesium.VertexArrayFacade.prototype, 'commit', function () {
+    const attribute = this._allBuffers
+      .flatMap((b) => b.arrayViews)
+      .find((v) => v.index === 3);
+    // compressedAttribute1.x packs show above the low byte of near translucency.
+    vertexShown = attribute.view[0] >= 256;
+  });
+  const frame = {
+    mode: Cesium.SceneMode.SCENE3D,
+    passes: { render: true },
+    commandList: [],
+    context: {
+      createPickId: () => ({ color: Cesium.Color.WHITE, destroy() {} }),
+    },
+  };
+  function step(show, alpha) {
+    point.show = show;
+    point.color = [0.8, 0.4, 1, alpha];
+    point.outlineColor = [0, 0, 0, alpha];
+    // Other moving satellites continue to crossfade in the same collection.
+    point.pos.y++;
+    neighbour.pos.y++;
+    neighbour.color = [1, 1, 1, neighbour.pos.y % 2 ? 0.4 : 0.6];
+    neighbour.outlineColor = neighbour.color;
+    set.upsert([point, neighbour]);
+    host.update(frame);
+    return vertexShown;
+  }
+  assert.equal(step(true, 1), true);
+  assert.equal(step(false, 1), false, 'tracked dot takes over');
+  step(false, 1);
+  for (let i = 0; i < 4; i++)
+    assert.equal(step(true, 0), false, 'ambient sprite takes over');
+  const fadingIn = step(true, 0.25);
+  const beyondSpriteBand = step(true, 1);
+  assert.equal(host.get(0).show, true);
+  assert.equal(host.get(0).color.alpha, 1);
+  assert.equal(beyondSpriteBand, true, 'full dot beyond the sprite band');
+  assert.equal(fadingIn, true, 'first frame fading back to the dot');
+  set.dispose();
+});
+
 test('a point moved in place sets only the members of its look that changed', () => {
   const { scene, draw } = drawOver();
   const set = draw.points({ id: 'per-frame' });
@@ -2509,11 +2565,19 @@ test('a point moved in place sets only the members of its look that changed', ()
   set.upsert([item]);
   const point = scene.added[0].get(0);
   const written = [];
-  for (const key of ['color', 'scaleByDistance', 'translucencyByDistance'])
+  for (const key of ['color', 'scaleByDistance', 'translucencyByDistance']) {
+    const original = Object.getOwnPropertyDescriptor(
+      Cesium.PointPrimitive.prototype,
+      key,
+    );
     Object.defineProperty(point, key, {
-      set: () => written.push(key),
-      get: () => undefined,
+      set(value) {
+        written.push(key);
+        original.set.call(this, value);
+      },
+      get: original.get,
     });
+  }
   item.pos.y = 10;
   item.pixelSize = 2;
   set.upsert([item]);
@@ -2669,6 +2733,8 @@ test('points show only within their display range', () => {
 test('the fire perimeters layer draws holed ground fills and draped edges over halos on a viewer of its own', async () => {
   const { createFirePerimetersLayer } =
     await import('../../layers/perimeters/index.js');
+  const { PERIMETER_EDGE, PERIMETER_HALO } =
+    await import('../../layers/perimeters/drawing.js');
   const scene = fakeScene();
   const viewer = { scene };
   const outer = [
@@ -2720,10 +2786,17 @@ test('the fire perimeters layer draws holed ground fills and draped edges over h
   const [halo, line] = of(Cesium.GroundPolylinePrimitive);
   assert.equal(line.classificationType, Cesium.ClassificationType.BOTH);
   assert.equal(line.geometryInstances.length, 2, 'the hole is outlined too');
-  assert.equal(line.geometryInstances[0].geometry.width, 3);
+  assert.equal(
+    line.geometryInstances[0].geometry.width,
+    PERIMETER_EDGE.widthPx,
+  );
   assert.equal(line.geometryInstances[0].id.id, 'fire-perimeter:a:line:0');
   assert.equal(halo.geometryInstances[0].id.id, 'fire-perimeter:a:halo:0');
-  assert.ok(halo.geometryInstances[0].geometry.width > 3);
+  assert.equal(
+    halo.geometryInstances[0].geometry.width,
+    PERIMETER_HALO.widthPx,
+  );
+  assert.ok(halo.geometryInstances[0].geometry.width > PERIMETER_EDGE.widthPx);
   layer.destroy();
   assert.equal(scene.added.length, 0);
 });
@@ -4034,8 +4107,12 @@ test('an icon stands off its position by its pixel offset, and back when it has 
   set.dispose();
 });
 
-test('an icon turned about an axis stands along it, restyled in place when the axis changes', () => {
-  const { scene, draw } = drawOver();
+test('on WebGL 1 a billboard turned about an axis stands along it, restyled in place', () => {
+  // With GPU icon extras an axis-turned icon draws on the GPU icon set
+  // (gpuIcons.test.mjs); on WebGL 1 it stays a billboard turned by Cesium.
+  const webgl1 = fakeScene();
+  webgl1.context = { ...webgl1.context, webgl2: false };
+  const { scene, draw } = drawOver(webgl1);
   const set = draw.icons({ id: 'axis-pins' });
   const icon = (alignedAxis) => ({
     id: 'a',
@@ -6146,6 +6223,8 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
     const state = {
       _viewer: {},
       _liveMode: true,
+      _showDots: true,
+      _dots: [{}],
       _presetDots: 'off',
       _heatJam: [],
       _heatLineCount: 0,
@@ -6169,7 +6248,11 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
     const grounds = [...Array(host.length).keys()]
       .map((i) => host.get(i))
       .filter((p) => p instanceof Cesium.GroundPolylinePrimitive);
-    assert.equal(grounds.length, 2, 'the jam lines glowing, the slow ones');
+    assert.equal(
+      grounds.length,
+      2,
+      'the jam lines glowing, the slow ones glowing',
+    );
     assert.ok(
       grounds.every(
         (p) =>
@@ -6177,22 +6260,22 @@ test('the traffic layer drapes its heat-lines on the tiles and pulses the jam on
       ),
       'draped on the tiles alone',
     );
+    const jamBaseAlpha = policy.GLOW_LINE_SPEC.normal.jam.color[3];
     const glow = grounds.find(
-      (p) => p.appearance?.material?.type === 'PolylineGlow',
+      (p) =>
+        p.appearance?.material?.type === 'PolylineGlow' &&
+        Math.abs(p.appearance.material.uniforms.color.alpha - jamBaseAlpha) <
+          1e-6,
     );
     assert.ok(glow, 'the jam line glows');
-    assert.equal(
-      glow.appearance.material.uniforms.color.alpha,
-      policy.HEAT_JAM_BASE_ALPHA,
-    );
     rendering.pulseHeatLines(260 * (Math.PI / 2));
     assert.equal(scene.added[0], host, 'pulsed where it is');
     assert.ok(!glow.isDestroyed());
+    const pulsedAlpha =
+      jamBaseAlpha * (policy.JAM_GLOW_PULSE_BASE + policy.JAM_GLOW_PULSE_AMP);
     assert.ok(
-      Math.abs(
-        glow.appearance.material.uniforms.color.alpha -
-          (policy.HEAT_JAM_BASE_ALPHA + policy.HEAT_JAM_PULSE_ALPHA),
-      ) < 1e-6,
+      Math.abs(glow.appearance.material.uniforms.color.alpha - pulsedAlpha) <
+        1e-6,
     );
     rendering.removeHeatLines();
     assert.equal(state._heatSet.size(), 0);
@@ -6362,6 +6445,176 @@ test('a draped line clamped as an overlay draws over the surface and hides past 
     scene.camera.positionWC = new Cesium.Cartesian3(-2e7, 0, 0);
     frame();
     assert.equal(line.show, false, 'past the horizon');
+    set.dispose();
+    assert.equal(scene.added.length, 0);
+  }));
+
+test('many plain overlay lines draw in one primitive, each in its colour, built anew when one changes', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const { draw } = drawOver(scene);
+    const set = draw.lines({ id: 'cables', clampTo: 'overlay' });
+    const at = (lon, lat) => Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+    const lines = Array.from({ length: 40 }, (_, i) => ({
+      id: `cable-${i}`,
+      positions: [at(i, 0), at(i + 0.5, 1)],
+      widthPx: 2,
+      mode: 'draped',
+      style: { kind: 'solid', color: [i / 40, 1, 0, 0.92] },
+    }));
+    set.set(lines);
+    const primitives = () => {
+      const all = [];
+      const walk = (p) => {
+        all.push(p);
+        if (typeof p?.get === 'function' && Number.isFinite(p.length))
+          for (let i = 0; i < p.length; i++) walk(p.get(i));
+      };
+      walk(scene.added[0]);
+      return all.filter(
+        (p) => p instanceof Cesium.Primitive && p.depthFailAppearance,
+      );
+    };
+    const [batch, ...others] = primitives();
+    assert.ok(batch, 'drawn where the surface hides it too');
+    assert.equal(others.length, 0, 'one primitive for them all');
+    assert.equal(batch.geometryInstances.length, lines.length);
+    assert.ok(batch.appearance instanceof Cesium.PolylineColorAppearance);
+    assert.match(batch.appearance.fragmentShaderSource, /overlayPastHorizon/);
+    assert.match(
+      batch.depthFailAppearance.fragmentShaderSource,
+      /overlayPastHorizon/,
+    );
+    const [first] = batch.geometryInstances;
+    assert.deepEqual(first.id, {
+      set: 'cables',
+      id: 'cable-0',
+      meta: undefined,
+    });
+    assert.deepEqual(
+      Array.from(first.attributes.color.value),
+      Array.from(first.attributes.depthFailColor.value),
+      'the same colour where the surface hides it',
+    );
+    assert.equal(first.attributes.color.value[3], Math.round(0.92 * 255));
+    set.upsert([
+      { ...lines[3], style: { kind: 'solid', color: [1, 0, 0, 1] } },
+    ]);
+    const [rebuilt, ...more] = primitives();
+    assert.ok(rebuilt && rebuilt !== batch, 'built anew');
+    assert.equal(more.length, 0);
+    assert.deepEqual(
+      Array.from(rebuilt.geometryInstances[3].attributes.color.value),
+      [255, 0, 0, 255],
+    );
+    set.dispose();
+    assert.equal(scene.added.length, 0);
+  }));
+
+test('lines drawn over the surface only because the scene cannot drape keep a primitive each', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    scene.frameState.context = { depthTexture: false };
+    const { draw } = drawOver(scene);
+    const set = draw.lines({ id: 'roads', clampTo: 'tiles' });
+    const at = (lon, lat) => Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+    set.set(
+      Array.from({ length: 40 }, (_, i) => ({
+        id: `road-${i}`,
+        positions: [at(i, 0), at(i + 0.5, 1)],
+        widthPx: 2,
+        mode: 'draped',
+        style: { kind: 'solid', color: [0, 1, 0, 1] },
+      })),
+    );
+    const all = [];
+    const walk = (p) => {
+      all.push(p);
+      if (typeof p?.get === 'function' && Number.isFinite(p.length))
+        for (let i = 0; i < p.length; i++) walk(p.get(i));
+    };
+    walk(scene.added[0]);
+    const deep = all.filter(
+      (p) => p instanceof Cesium.Primitive && p.depthFailAppearance,
+    );
+    assert.equal(deep.length, 40);
+    assert.ok(
+      deep.every(
+        (p) => p.appearance instanceof Cesium.PolylineMaterialAppearance,
+      ),
+    );
+    set.dispose();
+  }));
+
+test('a dashed overlay line is solid where the surface hides it unless it asks to keep its dash', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const { draw, frame } = drawOver(scene);
+    const set = draw.lines({ id: 'rings', clampTo: 'overlay' });
+    const at = (lon) => Cesium.Cartesian3.fromDegrees(lon, 0, 0);
+    const dash = {
+      kind: 'dash',
+      color: [1, 0.69, 0.125, 1],
+      length: 40,
+      pattern16: 0xff00,
+    };
+    const ring = (id, extra = {}) => ({
+      id,
+      positions: [at(0), at(0.01), at(0.02)],
+      widthPx: 1.5,
+      mode: 'draped',
+      style: dash,
+      ...extra,
+    });
+    const primitives = () => {
+      const all = [];
+      const walk = (p) => {
+        all.push(p);
+        if (typeof p?.get === 'function' && Number.isFinite(p.length))
+          for (let i = 0; i < p.length; i++) walk(p.get(i));
+      };
+      for (const host of scene.added) walk(host);
+      return all.filter(
+        (p) => p instanceof Cesium.Primitive && p.depthFailAppearance,
+      );
+    };
+    const behind = (primitive) => primitive.depthFailAppearance.material.type;
+    const inFront = (primitive) => primitive.appearance.material.type;
+    set.set([ring('default'), ring('kept', { preserveDashOnDepthFail: true })]);
+    const [plain, kept] = ['default', 'kept'].map((id) =>
+      primitives().find((p) => p.geometryInstances.id.id === id),
+    );
+    assert.ok(plain && kept, 'both draw over the surface');
+    assert.equal(inFront(plain), Cesium.Material.PolylineDashType);
+    assert.equal(
+      behind(plain),
+      Cesium.Material.ColorType,
+      'solid behind the surface by default, as every draped overlay line was',
+    );
+    assert.equal(inFront(kept), Cesium.Material.PolylineDashType);
+    assert.equal(
+      behind(kept),
+      Cesium.Material.PolylineDashType,
+      'dashed behind the surface on request',
+    );
+    // A solid line asking to keep a dash it does not have stays solid.
+    set.set([
+      {
+        ...ring('solid', { preserveDashOnDepthFail: true }),
+        style: { kind: 'solid', color: [1, 1, 1, 1] },
+      },
+    ]);
+    assert.equal(behind(primitives()[0]), Cesium.Material.ColorType);
+    // Turning the request on rebuilds the line dashed behind the surface.
+    set.set([ring('ring')]);
+    assert.equal(behind(primitives()[0]), Cesium.Material.ColorType);
+    set.upsert([ring('ring', { preserveDashOnDepthFail: true })]);
+    assert.equal(primitives().length, 1);
+    assert.equal(behind(primitives()[0]), Cesium.Material.PolylineDashType);
+    // Still hidden past the horizon, as every overlay line is.
+    scene.camera.positionWC = new Cesium.Cartesian3(-2e7, 0, 0);
+    frame();
+    assert.equal(primitives()[0].show, false, 'past the horizon');
     set.dispose();
     assert.equal(scene.added.length, 0);
   }));
@@ -9898,4 +10151,388 @@ test('trail-order line sets route render and ID-pick commands before Pass.OPAQUE
     assert.equal(depthFailCmd.pass, UNDER_PASS);
     trail.dispose();
   });
+});
+
+test('broken static overlay borders batch into one Primitive per bucket, update both materials on alpha, skip no-op alpha renders, and sort under trails', async () => {
+  const { CARTOGRAPHIC_BORDER_DRAW_ORDER } =
+    await import('../../data/spriteOrder.js');
+  const {
+    UNDER_BASE_SORT_DISTANCE_SQ,
+    UNDER_CASING_SORT_DISTANCE_SQ,
+    UNDER_PASS,
+  } = await import('./setBlend.js');
+  withImageClasses(() => {
+    const scene = fakeScene();
+    scene.frameState = { context: { depthTexture: true } };
+    let renderCalls = 0;
+    const origRequestRender = scene.requestRender.bind(scene);
+    scene.requestRender = (...args) => {
+      renderCalls += 1;
+      return origRequestRender(...args);
+    };
+    const { port, sets } = createCesiumDraw({
+      scene,
+      capabilities: new Set(['lineBreaks']),
+      report: (error) => assert.fail(error),
+    });
+    const borders = port.lines({
+      id: 'cartographic-borders',
+      clampTo: 'overlay',
+      drawOrder: CARTOGRAPHIC_BORDER_DRAW_ORDER,
+      pickable: false,
+      alpha: 0.5,
+    });
+    const run1 = [
+      Cesium.Cartesian3.fromDegrees(0, 10, 0),
+      Cesium.Cartesian3.fromDegrees(10, 10, 0),
+      Cesium.Cartesian3.fromDegrees(10, 20, 0),
+    ];
+    const run2 = [
+      Cesium.Cartesian3.fromDegrees(20, 30, 0),
+      Cesium.Cartesian3.fromDegrees(30, 30, 0),
+    ];
+    const run3 = [
+      Cesium.Cartesian3.fromDegrees(40, 40, 0),
+      Cesium.Cartesian3.fromDegrees(45, 45, 0),
+    ];
+    const allPts = [...run1, ...run2, ...run3];
+    const packed = new Float64Array(allPts.length * 3);
+    allPts.forEach((p, i) => {
+      packed[i * 3] = p.x;
+      packed[i * 3 + 1] = p.y;
+      packed[i * 3 + 2] = p.z;
+    });
+    borders.set([
+      {
+        id: 'bucket-0',
+        positions: packed,
+        breaks: new Uint32Array([3, 5]),
+        widthPx: 1,
+        mode: 'draped',
+        style: { kind: 'solid', color: [1, 1, 1, 1] },
+        pickable: false,
+      },
+    ]);
+
+    const allPrims = (p) =>
+      p instanceof Cesium.PrimitiveCollection
+        ? Array.from({ length: p.length }, (_, i) => p.get(i)).flatMap(allPrims)
+        : [p];
+    const host = sets.get('cartographic-borders').host;
+    const prims = allPrims(host).filter((p) => p instanceof Cesium.Primitive);
+    assert.equal(prims.length, 1, 'all 3 runs batch into one Cesium.Primitive');
+    assert.equal(prims[0].allowPicking, false);
+    assert.equal(
+      (prims[0].geometryInstances ?? prims[0]._geometryInstances).length,
+      3,
+    );
+    assert.ok(
+      Math.abs(prims[0].appearance.material.uniforms.color.alpha - 0.5) < 1e-6,
+    );
+    assert.ok(
+      Math.abs(
+        prims[0].depthFailAppearance.material.uniforms.color.alpha - 0.5,
+      ) < 1e-6,
+    );
+
+    // Identical alpha update must NOT call requestRender (zero idle spin).
+    const beforeNoop = renderCalls;
+    borders.setOptions({ alpha: 0.5 });
+    assert.equal(renderCalls, beforeNoop, 'no-op alpha skips requestRender');
+
+    // Changed alpha updates BOTH normal and depthFail materials in place.
+    borders.setOptions({ alpha: 0.25 });
+    assert.equal(renderCalls, beforeNoop + 1);
+    assert.ok(
+      Math.abs(prims[0].appearance.material.uniforms.color.alpha - 0.25) < 1e-6,
+    );
+    assert.ok(
+      Math.abs(
+        prims[0].depthFailAppearance.material.uniforms.color.alpha - 0.25,
+      ) < 1e-6,
+    );
+
+    // Pass.VOXELS sort distance is UNDER_BASE_SORT_DISTANCE_SQ (behind trails).
+    const realBounds = new Cesium.BoundingSphere(
+      new Cesium.Cartesian3(6_378_137, 0, 0),
+      100_000,
+    );
+    const cmd = new Cesium.DrawCommand({
+      pass: Cesium.Pass.TRANSLUCENT,
+      renderState: Cesium.RenderState.fromCache({
+        depthTest: { enabled: true },
+        depthMask: false,
+        blending: Cesium.BlendingState.ALPHA_BLEND,
+      }),
+      boundingVolume: realBounds,
+    });
+    for (const child of allPrims(host)) child.update = () => {};
+    host.add({ update: (fs) => fs.commandList.push(cmd) });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(cmd.pass, UNDER_PASS);
+    assert.equal(
+      cmd.boundingVolume.distanceSquaredTo(new Cesium.Cartesian3(1e7, 0, 0)),
+      UNDER_BASE_SORT_DISTANCE_SQ,
+    );
+
+    // Casing drawOrder below CARTOGRAPHIC_BORDER_DRAW_ORDER sorts even further back.
+    borders.setOptions({ drawOrder: CARTOGRAPHIC_BORDER_DRAW_ORDER - 1 });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(
+      cmd.boundingVolume.distanceSquaredTo(new Cesium.Cartesian3(1e7, 0, 0)),
+      UNDER_CASING_SORT_DISTANCE_SQ,
+    );
+
+    // Batched overlay buckets are NOT tracked in record.overlayLines so coarse
+    // 32-point horizon probes never falsely cull a visible regional bucket.
+    const record = sets.get('cartographic-borders');
+    assert.equal(
+      record.overlayLines?.size ?? 0,
+      0,
+      'batched broken overlay buckets bypass coarse per-item overlayLines culling',
+    );
+
+    // Upsert on a batched broken overlay item preserves batched runs AND set alpha.
+    borders.setOptions({ alpha: 0.4 });
+    borders.upsert([
+      {
+        id: 'bucket-0',
+        positions: packed,
+        breaks: new Uint32Array([3, 5]),
+        widthPx: 1,
+        mode: 'draped',
+        style: { kind: 'solid', color: [1, 1, 1, 1] },
+        pickable: false,
+      },
+    ]);
+    const updatedPrims = allPrims(record.host).filter(
+      (p) => p instanceof Cesium.Primitive,
+    );
+    assert.equal(
+      updatedPrims.length,
+      1,
+      'upsert stays batched into 1 primitive',
+    );
+    assert.equal(
+      (updatedPrims[0].geometryInstances ?? updatedPrims[0]._geometryInstances)
+        .length,
+      3,
+      'upsert preserves all 3 runs',
+    );
+    assert.ok(
+      Math.abs(updatedPrims[0].appearance.material.uniforms.color.alpha - 0.4) <
+        1e-6,
+      'upsert preserves set alpha on appearance',
+    );
+    assert.ok(
+      Math.abs(
+        updatedPrims[0].depthFailAppearance.material.uniforms.color.alpha - 0.4,
+      ) < 1e-6,
+      'upsert preserves set alpha on depthFailAppearance',
+    );
+    borders.dispose();
+  });
+});
+
+test('lines.upsert honours requestRender: false on both patched and rebuilt writes', (t) => {
+  for (const name of [
+    'HTMLCanvasElement',
+    'HTMLImageElement',
+    'ImageBitmap',
+    'OffscreenCanvas',
+  ]) {
+    const prev = globalThis[name];
+    globalThis[name] ??= class {};
+    t.after(() => {
+      if (prev === undefined) delete globalThis[name];
+      else globalThis[name] = prev;
+    });
+  }
+  const scene = fakeScene();
+  let renderRequests = 0;
+  scene.requestRender = () => {
+    renderRequests += 1;
+  };
+  const { draw } = drawOver(scene);
+  const set = draw.lines({ id: 'ring-silent', pickable: false });
+  const ring = (lonOffset, widthPx = 1.75) => [
+    {
+      id: 'radius',
+      mode: 'draped',
+      clampTo: 'overlay',
+      preserveDashOnDepthFail: true,
+      positions: [
+        Cesium.Cartesian3.fromDegrees(lonOffset, 30, 5000),
+        Cesium.Cartesian3.fromDegrees(lonOffset + 1, 30, 5000),
+        Cesium.Cartesian3.fromDegrees(lonOffset + 1, 31, 5000),
+        Cesium.Cartesian3.fromDegrees(lonOffset, 30, 5000),
+      ],
+      widthPx,
+      style: { kind: 'dash', color: '#ffb020', length: 40, pattern16: 0xff00 },
+    },
+  ];
+
+  set.set(ring(10));
+  assert.equal(renderRequests, 1, 'initial set requests a frame');
+
+  // Patched overlay line move with requestRender: false emits zero requests.
+  set.upsert(ring(11), { requestRender: false });
+  assert.equal(
+    renderRequests,
+    1,
+    'patched upsert with requestRender: false requests no extra frame',
+  );
+
+  // Rebuilt write (e.g. width change) with requestRender: false also emits zero requests.
+  set.upsert(ring(12, 3), { requestRender: false });
+  assert.equal(
+    renderRequests,
+    1,
+    'rebuilt upsert with requestRender: false requests no extra frame',
+  );
+
+  // Default upsert still requests a frame.
+  set.upsert(ring(13, 3));
+  assert.equal(renderRequests, 2, 'default upsert still requests a frame');
+
+  set.dispose();
+});
+
+test('beforeRender skips billboard dissolve scans for static icon sets and retires finished dissolves', (t) => {
+  const prevImage = globalThis.Image;
+  const hadImage = 'Image' in globalThis;
+  const prevCanvas = globalThis.OffscreenCanvas;
+  const hadCanvas = 'OffscreenCanvas' in globalThis;
+  globalThis.Image = class {
+    set src(url) {
+      this.url = url;
+    }
+  };
+  globalThis.OffscreenCanvas ??= class {};
+  t.after(() => {
+    if (hadImage) globalThis.Image = prevImage;
+    else delete globalThis.Image;
+    if (hadCanvas) globalThis.OffscreenCanvas = prevCanvas;
+    else delete globalThis.OffscreenCanvas;
+  });
+  const scene = fakeScene();
+  const { draw, frame } = drawOver(scene);
+  const staticSet = draw.icons({ id: 'static-globe-dots', pickable: true });
+  const items = [];
+  for (let i = 0; i < 64; i++) {
+    items.push({
+      id: `dot-${i}`,
+      pos: { lon: -120 + i * 0.5, lat: 35, height: 0 },
+      image: {
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+      },
+      size: [16, 16],
+      color: '#ffc83d',
+      show: true,
+    });
+  }
+  staticSet.set(items);
+  staticSet.show = false;
+  // Spy on billboard color writes: static sets with zero dissolves must do zero work in beforeRender.
+  const collection = scene.added.find(
+    (p) => p instanceof Cesium.BillboardCollection && p.length === 64,
+  );
+  assert.ok(collection, 'billboard collection created');
+  let colorWrites = 0;
+  for (let i = 0; i < collection.length; i++) {
+    const bb = collection.get(i);
+    let val = bb.color;
+    Object.defineProperty(bb, 'color', {
+      get: () => val,
+      set: (next) => {
+        colorWrites += 1;
+        val = next;
+      },
+      configurable: true,
+    });
+  }
+  frame();
+  frame();
+  assert.equal(
+    colorWrites,
+    0,
+    'static icon sets with no dissolves perform zero dissolve color writes in beforeRender',
+  );
+
+  // Adding a dissolve to an already-populated BillboardCollection while its
+  // image warms for GPU promotion animates only that billboard and retires once done.
+  const baseItem = {
+    id: 'c-0',
+    pos: { lon: -120, lat: 35, height: 0 },
+    image: {
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+    },
+    size: [16, 16],
+    color: '#ffc83d',
+    show: true,
+  };
+  const dissolveSet = draw.icons({
+    id: 'warm-dissolve',
+    pickable: true,
+  });
+  dissolveSet.set([baseItem]);
+  const dissolveCol = scene.added.find(
+    (p) =>
+      p instanceof Cesium.BillboardCollection &&
+      p !== collection &&
+      p.length === 1,
+  );
+  assert.ok(dissolveCol, 'billboard collection created before dissolve');
+  let dissolveWrites = 0;
+  const bb0 = dissolveCol.get(0);
+  let val0 = bb0.color;
+  Object.defineProperty(bb0, 'color', {
+    get: () => val0,
+    set: (next) => {
+      dissolveWrites += 1;
+      val0 = next;
+    },
+    configurable: true,
+  });
+  dissolveSet.upsert([
+    {
+      ...baseItem,
+      dissolve: {
+        startedAtMs: Date.now() - 10,
+        durationMs: 500,
+        direction: 'in',
+      },
+    },
+  ]);
+  dissolveWrites = 0;
+  frame();
+  assert.equal(
+    dissolveWrites,
+    1,
+    'active dissolve updates the dissolving billboard',
+  );
+
+  // Once finished (started long ago), one final paint settles alpha and retires it.
+  dissolveSet.upsert([
+    {
+      ...baseItem,
+      dissolve: {
+        startedAtMs: Date.now() - 5_000,
+        durationMs: 500,
+        direction: 'in',
+      },
+    },
+  ]);
+  dissolveWrites = 0;
+  frame();
+  assert.equal(dissolveWrites, 1, 'final frame paints settled alpha');
+  frame();
+  assert.equal(
+    dissolveWrites,
+    1,
+    'finished dissolve is retired and skipped on subsequent frames',
+  );
+
+  dissolveSet.dispose();
+  staticSet.dispose();
 });

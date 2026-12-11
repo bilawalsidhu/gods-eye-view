@@ -13,11 +13,14 @@ import {
   SCOPE_FEATHER_RATIO_DEFAULT,
   clampScopeTerminusPct,
 } from './scopeMask.js';
+import { getSpotlightState } from './data/spotlight.js';
+import { ShareWireError } from './share/wire.js';
 import { worldClock as pageWorldClock } from './time/worldClock.js';
 import { clampScopeFeatherPct } from './scopeMaskPolicy.js';
 import {
   decodeLayerStateParams,
   encodeLayerStateParams,
+  normalizeLayerState,
 } from './data/layerState.js';
 import { STYLE_URL_NAMES } from './view/index.js';
 import {
@@ -69,6 +72,7 @@ export class ShareLinkManager {
     viewer,
     {
       onRestore,
+      onExplicitHeading,
       isNavigationCurrent,
       cancelOwnedNavigation,
       initialShareCode = null,
@@ -87,6 +91,8 @@ export class ShareLinkManager {
     this.rejectedShareCode = null;
     this._followSubjectProvider = null;
     this._onRestore = onRestore; // callback: ({ style, bloom, sharpen }) => void
+    this._onExplicitHeading =
+      typeof onExplicitHeading === 'function' ? onExplicitHeading : null;
     this._debounceTimer = null;
     this._currentStyle = 'normal';
     this._bloomEnabled = false;
@@ -217,6 +223,19 @@ export class ShareLinkManager {
     }
     const state = toLegacyShareState(result.state);
     state.shareView = result.state.view;
+    if (result.state.spotlight) {
+      state.spotlight = result.state.spotlight;
+      // A filter without a separate layer selection implies its own layers.
+      // An explicitly encoded layer selection retains its exact meaning.
+      if (!result.state.layerState)
+        state.layerState = normalizeLayerState({
+          ...state.layerState,
+          enabledLayerIds: [
+            ...(state.layerState?.enabledLayerIds || []),
+            ...state.spotlight.layers,
+          ],
+        });
+    }
     state.worldTime = result.state.worldTime;
     return state;
   }
@@ -419,6 +438,7 @@ export class ShareLinkManager {
       status: applyCamera ? 'superseded' : 'skipped',
     });
     if (applyCamera && this._isNavigationCurrent(navigationToken)) {
+      this._onExplicitHeading?.(state.heading);
       const restoreGeneration = ++this._restoreGeneration;
       let settleCamera;
       cameraPromise = new Promise((resolve) => {
@@ -684,7 +704,7 @@ export class ShareLinkManager {
    * its creation time, or null before the camera has a position. While the
    * camera follows an entity, the link follows it too.
    */
-  buildLink({ nowMs = Date.now() } = {}) {
+  buildLink({ nowMs = Date.now(), localSnapshot = false } = {}) {
     const params = this._buildHashParams();
     if (!params) return null;
     // The long form is the one description of the live state; the code is
@@ -710,7 +730,28 @@ export class ShareLinkManager {
         followed: subject.followed === true,
       };
     }
-    return shareLinkUrl(encodeShareView(state), window.location.href);
+    const spotlight = getSpotlightState();
+    // Local navigation carries the filter in page memory or history. Its
+    // camera and Follow still travel when the filter cannot fit in a URL.
+    if (spotlight.active && !localSnapshot) {
+      if (!spotlight.spec || spotlight.spec.idScopedOnly) return null;
+      state.spotlight = {
+        ...spotlight.spec,
+        mode: spotlight.mode,
+        layers: spotlight.layers,
+        ...(spotlight.label ? { label: spotlight.label } : {}),
+      };
+    }
+    try {
+      return shareLinkUrl(encodeShareView(state), window.location.href);
+    } catch (error) {
+      if (
+        error instanceof ShareWireError &&
+        error.reason === 'invalid-spotlight'
+      )
+        return null;
+      throw error;
+    }
   }
 
   /** Copy a current-state snapshot with a copy-time timestamp. Returns true on success. */

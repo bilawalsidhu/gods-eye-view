@@ -26,6 +26,16 @@ export const FLIGHT_THIN_TUNING_DEFAULTS = Object.freeze({
   farScale: FLEET_FAR_SCALE,
 });
 
+/** Subordinated targets at s = 1 (when any static layer is active >= 800 km). */
+export const FLIGHT_SUBORDINATION_TARGETS = Object.freeze({
+  sizeStrength: 0.8,
+  overlap: 2.4,
+  farScale: 0.5,
+  fleetAlpha: 0.5,
+});
+
+const lerp = (a, b, t) => a + (b - a) * t;
+
 /**
  * Compute GPU height-shrink parameters for a drawn `sizeStrength` in `[0, 1]`:
  * `0` keeps full size (`shrinkPower = 0, shrinkFloor = 1`), `1` draws icons as
@@ -52,9 +62,15 @@ export function drawnHeightShrink(sizeStrength) {
  * Create a pure runtime flight-thinning tuning controller.
  */
 export function createFlightThinTuning() {
-  let sizeStrength = FLIGHT_THIN_TUNING_DEFAULTS.sizeStrength;
-  let overlap = FLIGHT_THIN_TUNING_DEFAULTS.overlap;
-  let farScale = FLIGHT_THIN_TUNING_DEFAULTS.farScale;
+  let baseSizeStrength = FLIGHT_THIN_TUNING_DEFAULTS.sizeStrength;
+  let baseOverlap = FLIGHT_THIN_TUNING_DEFAULTS.overlap;
+  let baseFarScale = FLIGHT_THIN_TUNING_DEFAULTS.farScale;
+  let subordination = 0;
+
+  let sizeStrength = baseSizeStrength;
+  let overlap = baseOverlap;
+  let farScale = baseFarScale;
+  let fleetAlpha = 1;
   let heightShrink = FLEET_HEIGHT_SHRINK;
   let version = 0;
 
@@ -67,35 +83,90 @@ export function createFlightThinTuning() {
     }
   }
 
+  function recomputeEffective() {
+    const nextSizeStrength =
+      subordination === 0
+        ? baseSizeStrength
+        : lerp(
+            baseSizeStrength,
+            FLIGHT_SUBORDINATION_TARGETS.sizeStrength,
+            subordination,
+          );
+    const nextOverlap =
+      subordination === 0
+        ? baseOverlap
+        : lerp(
+            baseOverlap,
+            FLIGHT_SUBORDINATION_TARGETS.overlap,
+            subordination,
+          );
+    const nextFarScale =
+      subordination === 0
+        ? baseFarScale
+        : lerp(
+            baseFarScale,
+            FLIGHT_SUBORDINATION_TARGETS.farScale,
+            subordination,
+          );
+    const nextFleetAlpha =
+      subordination === 0
+        ? 1
+        : lerp(1, FLIGHT_SUBORDINATION_TARGETS.fleetAlpha, subordination);
+    const changed =
+      nextSizeStrength !== sizeStrength ||
+      nextOverlap !== overlap ||
+      nextFarScale !== farScale ||
+      nextFleetAlpha !== fleetAlpha;
+    if (changed) {
+      sizeStrength = nextSizeStrength;
+      overlap = nextOverlap;
+      farScale = nextFarScale;
+      fleetAlpha = nextFleetAlpha;
+      heightShrink = drawnHeightShrink(sizeStrength);
+    }
+    return changed;
+  }
+
   function apply(next) {
     if (!next || typeof next !== 'object') return;
-    let changed = false;
+    let baseChanged = false;
     if (Number.isFinite(next.sizeStrength)) {
       const clamped = clamp(next.sizeStrength, 0, 1);
-      if (clamped !== sizeStrength) {
-        sizeStrength = clamped;
-        heightShrink = drawnHeightShrink(sizeStrength);
-        changed = true;
+      if (clamped !== baseSizeStrength) {
+        baseSizeStrength = clamped;
+        baseChanged = true;
       }
     }
     if (Number.isFinite(next.overlap)) {
       const clamped = clamp(next.overlap, 0, 3);
-      if (clamped !== overlap) {
-        overlap = clamped;
-        changed = true;
+      if (clamped !== baseOverlap) {
+        baseOverlap = clamped;
+        baseChanged = true;
       }
     }
     if (Number.isFinite(next.farScale)) {
       const clamped = clamp(next.farScale, 0.15, 2);
-      if (clamped !== farScale) {
-        farScale = clamped;
-        changed = true;
+      if (clamped !== baseFarScale) {
+        baseFarScale = clamped;
+        baseChanged = true;
       }
     }
-    if (changed) {
+    if (baseChanged && recomputeEffective()) {
       version += 1;
       notify();
     }
+  }
+
+  function setSubordination(next) {
+    const clamped = clamp(Number.isFinite(next) ? next : 0, 0, 1);
+    if (clamped === subordination) return false;
+    subordination = clamped;
+    if (recomputeEffective()) {
+      version += 1;
+      notify();
+      return true;
+    }
+    return false;
   }
 
   const controller = {
@@ -108,6 +179,12 @@ export function createFlightThinTuning() {
     get farScale() {
       return farScale;
     },
+    get fleetAlpha() {
+      return fleetAlpha;
+    },
+    get subordination() {
+      return subordination;
+    },
     get heightShrink() {
       return heightShrink;
     },
@@ -115,15 +192,18 @@ export function createFlightThinTuning() {
       return version;
     },
 
-    /** Return current tuning parameters. */
+    /** Return current effective tuning parameters. */
     get() {
       return { sizeStrength, overlap, farScale };
     },
 
-    /** Update one or more tuning parameters and trigger an immediate refresh. */
+    /** Update one or more base tuning parameters and trigger an immediate refresh. */
     set(values) {
       apply(values);
     },
+
+    /** Apply altitude-dependent flight subordination strength `s` in `[0, 1]`. */
+    setSubordination,
 
     /** Restore default tuned values (`sizeStrength: 0.5, overlap: 0.8, farScale: 0.75`). */
     reset() {

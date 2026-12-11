@@ -6,6 +6,8 @@
  */
 
 import {
+  GLASS_CALLOUT_THEME_PLATES,
+  glassCalloutPlateForTheme,
   mixColorTowardWhite,
   NATIVE_CARD_STYLE,
   NATIVE_CARD_THEME_PLATES,
@@ -13,7 +15,7 @@ import {
   normalizeOverlayColor,
   WORLD_OVERLAY_STYLE,
 } from './worldOverlayTokens.js';
-import { snapToHalfPixel, snapToPixel } from './pixelSnap.js';
+import { strokeCenter } from './pixelSnap.js';
 
 // Two high-cardinality infrastructure sources share this cache; 1024 avoids
 // repeated O(n) eviction scans while keeping host-lifetime retention bounded.
@@ -33,16 +35,31 @@ let _fontInvalidationGeneration = 0;
 let _observedFontSet = null;
 let _activeThemeName = 'normal';
 let _activeNativeCardPlate = NATIVE_CARD_THEME_PLATES._default;
+let _activeGlassCalloutPlate = GLASS_CALLOUT_THEME_PLATES._default;
+let _activeGlassWeight = 0;
 
 /**
- * Update the active visual theme used by `paintNativeCard` so selected/tracked
- * cards share the exact `calloutPlate` hue family as `paintDetectionCallout`.
+ * Update the active visual theme used by `paintNativeCard` and glass callouts
+ * so selected cards and harmonized ambient callouts share the exact
+ * `calloutPlate` hue family as `paintDetectionCallout`.
  * @param {string|null|undefined} themeName
  */
 export function setWorldOverlayDrawTheme(themeName) {
   const normalized = String(themeName || 'normal').trim() || 'normal';
   _activeThemeName = normalized;
   _activeNativeCardPlate = nativeCardPlateForTheme(normalized);
+  _activeGlassCalloutPlate = glassCalloutPlateForTheme(normalized);
+}
+
+/**
+ * Set the frame-level zoom-adaptive Cockpit Glass weight [0, 1] used by
+ * harmonized `cardStyle: 'glass'` ambient labels and cards.
+ * @param {number} weight
+ */
+export function setWorldOverlayGlassWeight(weight) {
+  _activeGlassWeight = Number.isFinite(weight)
+    ? Math.max(0, Math.min(1, weight))
+    : 0;
 }
 
 /** @returns {string} Currently active overlay theme name. */
@@ -50,26 +67,55 @@ export function getWorldOverlayDrawTheme() {
   return _activeThemeName;
 }
 
-function createPlacementRect() {
-  return { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+function PlacementRect() {
+  this.x = 0.5;
+  this.y = 0.5;
+  this.w = 0.5;
+  this.h = 0.5;
+  this.x = 0;
+  this.y = 0;
+  this.w = 0;
+  this.h = 0;
 }
+// Keep `Object.prototype` so structural equality checks treat rects as plain
+// `{x, y, w, h}` records while preserving a dedicated V8 double-field map.
+PlacementRect.prototype = Object.prototype;
+
+function createPlacementRect() {
+  return new PlacementRect();
+}
+
+function OverlayPlacement() {
+  this.corner = '';
+  this.rect = createPlacementRect();
+  this.centerX = 0.5;
+  this.centerY = 0.5;
+  this.anchorX = 0.5;
+  this.anchorY = 0.5;
+  this.leaderOffset = 0.5;
+  this.leadFromX = 0.5;
+  this.leadFromY = 0.5;
+  this.leadToX = 0.5;
+  this.leadToY = 0.5;
+  this.paintScale = 1.5;
+  this.centerX = 0;
+  this.centerY = 0;
+  this.anchorX = 0;
+  this.anchorY = 0;
+  this.leaderOffset = 0;
+  this.leadFromX = 0;
+  this.leadFromY = 0;
+  this.leadToX = 0;
+  this.leadToY = 0;
+  this.paintScale = 1.0;
+}
+// Keep `Object.prototype` so structural equality checks treat placements as
+// plain records while preserving a dedicated V8 double-field map.
+OverlayPlacement.prototype = Object.prototype;
 
 /** Create a pre-shaped placement object so V8 keeps double fields unboxed. */
 export function createOverlayPlacement() {
-  return {
-    corner: '',
-    rect: createPlacementRect(),
-    centerX: 0.0,
-    centerY: 0.0,
-    anchorX: 0.0,
-    anchorY: 0.0,
-    leaderOffset: 0,
-    leadFromX: 0.0,
-    leadFromY: 0.0,
-    leadToX: 0.0,
-    leadToY: 0.0,
-    paintScale: 1.0,
-  };
+  return new OverlayPlacement();
 }
 
 /** Create a pre-shaped layout object for `measureOverlayEntry`. */
@@ -151,6 +197,8 @@ export function destroyWorldOverlayDraw() {
   _fontInvalidationInstalled = false;
   _activeThemeName = 'normal';
   _activeNativeCardPlate = NATIVE_CARD_THEME_PLATES._default;
+  _activeGlassCalloutPlate = GLASS_CALLOUT_THEME_PLATES._default;
+  _activeGlassWeight = 0;
   clearWorldOverlayTextMeasureCache();
 }
 
@@ -538,11 +586,20 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
   }
 
   const tactical = entry?.cardStyle === 'tactical';
-  const titleFont = WORLD_OVERLAY_STYLE.fontTitle;
+  const glass = entry?.cardStyle === 'glass';
+  const titleFont = glass
+    ? variant === 'label'
+      ? WORLD_OVERLAY_STYLE.fontTrack
+      : WORLD_OVERLAY_STYLE.fontTitle
+    : WORLD_OVERLAY_STYLE.fontTitle;
   let titleWidth = measureWorldOverlayText(
     ctx,
     entry?.title || '',
-    variant === 'label' ? WORLD_OVERLAY_STYLE.fontLabel : titleFont,
+    glass
+      ? titleFont
+      : variant === 'label'
+        ? WORLD_OVERLAY_STYLE.fontLabel
+        : titleFont,
   );
   if (variant === 'track' && details[0]) {
     titleWidth = measureWorldOverlayText(
@@ -559,13 +616,28 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
     );
   }
 
-  out.padX = variant === 'label' || variant === 'track' ? 6 : 9;
-  out.padY = variant === 'label' || variant === 'track' ? 4 : 6;
-  out.titleH = tactical
-    ? 12
-    : variant === 'label' || variant === 'track'
-      ? 11
-      : 13;
+  if (glass && variant === 'label') {
+    // 15 px compact HUD callout silhouette matching `paintDetectionCallout`.
+    out.padX = 5;
+    out.padY = 2;
+    out.titleH = 11;
+    out.lineH = 13;
+    out.dividerH = 0;
+    out.thumbW = 0;
+    out.thumbH = 0;
+    out.w = Math.max(8, Math.ceil(titleWidth) + out.padX * 2);
+    out.h = 15;
+    return out;
+  }
+
+  out.padX = variant === 'label' || variant === 'track' ? 6 : glass ? 8 : 9;
+  out.padY = variant === 'label' || variant === 'track' ? 4 : glass ? 5 : 6;
+  out.titleH =
+    tactical || glass
+      ? 12
+      : variant === 'label' || variant === 'track'
+        ? 11
+        : 13;
   out.lineH = 13;
   out.dividerH = 0;
   out.thumbW = 0;
@@ -599,57 +671,6 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
   return out;
 }
 
-function writePlacement(
-  out,
-  corner,
-  x,
-  y,
-  w,
-  h,
-  anchorX,
-  anchorY,
-  signedLeaderOffset = 0,
-) {
-  const placement = out || createOverlayPlacement();
-  placement.corner = corner;
-  if (!placement.rect) placement.rect = createPlacementRect();
-  placement.rect.x = snapToPixel(x);
-  placement.rect.y = snapToPixel(y);
-  placement.rect.w = w;
-  placement.rect.h = h;
-  placement.centerX = placement.rect.x + w * 0.5;
-  placement.centerY = placement.rect.y + h * 0.5;
-  placement.anchorX = anchorX;
-  placement.anchorY = anchorY;
-  // This value is computed once per entry below and copied into every pooled
-  // placement. Keeping the signed pixel offset a Smi avoids boxing a fresh
-  // `anchor +/- offset` double on every placement write.
-  placement.leaderOffset = signedLeaderOffset;
-  placement.paintScale = 1.0;
-  if (corner === 'above' || corner === 'below') {
-    placement.leadFromX = anchorX;
-    placement.leadFromY = anchorY;
-    // Strictly vertical, always — the shipped leader ran from the anchor's sx to
-    // the card edge at the same sx with no clamp. Clamping the endpoint into the
-    // card rect made the stub visibly diagonal whenever a viewport-edge clamp had
-    // pushed the card sideways off its anchor, which reads as "the card isn't
-    // attached to that camera".
-    placement.leadToX = anchorX;
-    placement.leadToY =
-      corner === 'above' ? placement.rect.y + h : placement.rect.y;
-  } else {
-    placement.leadFromX = anchorX;
-    placement.leadFromY = anchorY;
-    placement.leadToX =
-      corner === 'left' ? placement.rect.x + w : placement.rect.x;
-    placement.leadToY = Math.max(
-      placement.rect.y,
-      Math.min(anchorY, placement.rect.y + h),
-    );
-  }
-  return placement;
-}
-
 const PLACEMENT_ORDERS = Object.freeze({
   above: Object.freeze(['above', 'below', 'right', 'left']),
   below: Object.freeze(['below', 'above', 'right', 'left']),
@@ -661,13 +682,6 @@ const VERTICAL_PLACEMENT_ORDERS = Object.freeze({
   above: Object.freeze(['above', 'below']),
   below: Object.freeze(['below', 'above']),
 });
-
-function clampPlacementCoordinate(value, size, viewportSize, margin = 4) {
-  return Math.max(
-    margin,
-    Math.min(value, Math.max(margin, viewportSize - size - margin)),
-  );
-}
 
 /**
  * Build deterministic above/below/right/left placements, clamped to the live
@@ -714,10 +728,15 @@ export function placementVariants(
   const automatic = anchorY - gapY - height >= 4 ? 'above' : 'below';
   const orders = verticalOnly ? VERTICAL_PLACEMENT_ORDERS : PLACEMENT_ORDERS;
   const order = orders[preferred] || orders[automatic];
-  const posOffsetV = leaderOffsetY !== 0 ? Math.round(leaderOffsetY) : 0;
+  const posOffsetV = leaderOffsetY;
   const negOffsetV = -posOffsetV;
-  const posOffsetH = leaderOffsetX !== 0 ? Math.round(leaderOffsetX) : 0;
+  const posOffsetH = leaderOffsetX;
   const negOffsetH = -posOffsetH;
+  const maxX = Math.max(viewportMargin, viewportWidth - width - viewportMargin);
+  const maxY = Math.max(
+    viewportMargin,
+    viewportHeight - height - viewportMargin,
+  );
   for (let i = 0; i < order.length; i++) {
     const corner = order[i];
     let x = anchorX - width * 0.5;
@@ -735,17 +754,41 @@ export function placementVariants(
       y = anchorY - height * 0.5;
       signedOffset = negOffsetH;
     }
-    out[i] = writePlacement(
-      out[i],
-      corner,
-      clampPlacementCoordinate(x, width, viewportWidth, viewportMargin),
-      clampPlacementCoordinate(y, height, viewportHeight, viewportMargin),
-      width,
-      height,
-      anchorX,
-      anchorY,
-      signedOffset,
-    );
+    const cx = x < viewportMargin ? viewportMargin : x > maxX ? maxX : x;
+    const cy = y < viewportMargin ? viewportMargin : y > maxY ? maxY : y;
+    const placement = out[i] || createOverlayPlacement();
+    placement.corner = corner;
+    let rect = placement.rect;
+    if (!rect) {
+      rect = createPlacementRect();
+      placement.rect = rect;
+    }
+    rect.x = cx;
+    rect.y = cy;
+    rect.w = width;
+    rect.h = height;
+    placement.centerX = cx + width * 0.5;
+    placement.centerY = cy + height * 0.5;
+    placement.anchorX = anchorX;
+    placement.anchorY = anchorY;
+    placement.leaderOffset = signedOffset;
+    placement.paintScale = 1.0;
+    placement.leadFromX = anchorX;
+    placement.leadFromY = anchorY;
+    if (corner === 'above' || corner === 'below') {
+      // Strictly vertical, always — the shipped leader ran from the anchor's sx to
+      // the card edge at the same sx with no clamp. Clamping the endpoint into the
+      // card rect made the stub visibly diagonal whenever a viewport-edge clamp had
+      // pushed the card sideways off its anchor, which reads as "the card isn't
+      // attached to that camera".
+      placement.leadToX = anchorX;
+      placement.leadToY = corner === 'above' ? cy + height : cy;
+    } else {
+      placement.leadToX = corner === 'left' ? cx + width : cx;
+      placement.leadToY =
+        anchorY < cy ? cy : anchorY > cy + height ? cy + height : anchorY;
+    }
+    out[i] = placement;
   }
   out.length = order.length;
   return out;
@@ -967,7 +1010,7 @@ function fitNativeText(ctx, text, font, maxWidth) {
 /**
  * Shared AR Shelf + Cardinal Tick T-junction chrome used by both
  * `paintDetectionCallout` and `paintNativeCard` (and harmonized ambient
- * tactical cards). Builds ONE path for the half-pixel-snapped tick and
+ * tactical cards). Builds ONE path for the continuous tick and
  * target-facing full-width shelf, then strokes dark casing and tier accent
  * hairline on that same path (allocation-free).
  */
@@ -993,10 +1036,10 @@ function drawShelfAndTickChrome(
   drawShelf = true,
   tickProgress = 1,
 ) {
-  const fx = snapToHalfPixel(leadFromX);
-  const fy = snapToHalfPixel(leadFromY);
-  const tx = snapToHalfPixel(leadToX);
-  const ty = snapToHalfPixel(leadToY);
+  const fx = strokeCenter(leadFromX);
+  const fy = strokeCenter(leadFromY);
+  const tx = strokeCenter(leadToX);
+  const ty = strokeCenter(leadToY);
   const reveal = Math.max(0, Math.min(1, Number(tickProgress) || 0));
 
   let shelfX1;
@@ -1010,65 +1053,65 @@ function drawShelfAndTickChrome(
   let elbowClamp = 0;
 
   if (side === 'TOP' || side === 'above') {
-    const sy = snapToHalfPixel(y + h);
-    shelfX1 = snapToHalfPixel(x);
+    const sy = strokeCenter(y + h);
+    shelfX1 = strokeCenter(x);
     shelfY1 = sy;
-    shelfX2 = snapToHalfPixel(x + w);
+    shelfX2 = strokeCenter(x + w);
     shelfY2 = sy;
     tickEndY = sy;
     if (tx < shelfX1 || tx > shelfX2) {
       elbowMode = 1;
       elbowClamp = tx < shelfX1 ? shelfX1 : shelfX2;
-      elbowMid = snapToHalfPixel((fy + sy) * 0.5);
+      elbowMid = (fy + sy) * 0.5;
       tickEndX = elbowClamp;
     }
   } else if (side === 'BOTTOM' || side === 'below') {
-    const sy = snapToHalfPixel(y);
-    shelfX1 = snapToHalfPixel(x);
+    const sy = strokeCenter(y);
+    shelfX1 = strokeCenter(x);
     shelfY1 = sy;
-    shelfX2 = snapToHalfPixel(x + w);
+    shelfX2 = strokeCenter(x + w);
     shelfY2 = sy;
     tickEndY = sy;
     if (tx < shelfX1 || tx > shelfX2) {
       elbowMode = 1;
       elbowClamp = tx < shelfX1 ? shelfX1 : shelfX2;
-      elbowMid = snapToHalfPixel((fy + sy) * 0.5);
+      elbowMid = (fy + sy) * 0.5;
       tickEndX = elbowClamp;
     }
   } else if (side === 'RIGHT' || side === 'right') {
-    const sx = snapToHalfPixel(x);
+    const sx = strokeCenter(x);
     shelfX1 = sx;
-    shelfY1 = snapToHalfPixel(y);
+    shelfY1 = strokeCenter(y);
     shelfX2 = sx;
-    shelfY2 = snapToHalfPixel(y + h);
+    shelfY2 = strokeCenter(y + h);
     tickEndX = sx;
     if (ty < shelfY1 || ty > shelfY2) {
       elbowMode = 2;
       elbowClamp = ty < shelfY1 ? shelfY1 : shelfY2;
-      elbowMid = snapToHalfPixel((fx + sx) * 0.5);
+      elbowMid = (fx + sx) * 0.5;
       tickEndY = elbowClamp;
     }
   } else if (side === 'LEFT' || side === 'left') {
-    const sx = snapToHalfPixel(x + w);
+    const sx = strokeCenter(x + w);
     shelfX1 = sx;
-    shelfY1 = snapToHalfPixel(y);
+    shelfY1 = strokeCenter(y);
     shelfX2 = sx;
-    shelfY2 = snapToHalfPixel(y + h);
+    shelfY2 = strokeCenter(y + h);
     tickEndX = sx;
     if (ty < shelfY1 || ty > shelfY2) {
       elbowMode = 2;
       elbowClamp = ty < shelfY1 ? shelfY1 : shelfY2;
-      elbowMid = snapToHalfPixel((fx + sx) * 0.5);
+      elbowMid = (fx + sx) * 0.5;
       tickEndY = elbowClamp;
     }
   } else {
     const isNorth = leadToY >= y + h * 0.5;
-    const sy = snapToHalfPixel(isNorth ? y + h : y);
+    const sy = strokeCenter(isNorth ? y + h : y);
     const elbowX =
       Math.abs(leadToX - x) <= Math.abs(leadToX - (x + w)) ? x : x + w;
-    shelfX1 = snapToHalfPixel(elbowX);
+    shelfX1 = strokeCenter(elbowX);
     shelfY1 = sy;
-    shelfX2 = snapToHalfPixel(elbowX === x ? x + w : x);
+    shelfX2 = strokeCenter(elbowX === x ? x + w : x);
     shelfY2 = sy;
     tickEndX = shelfX1;
     tickEndY = sy;
@@ -1137,11 +1180,11 @@ function drawShelfAndElbowChrome(
   ctx.beginPath();
 
   if (corner === 'above' || corner === 'below') {
-    const sy = snapToHalfPixel(corner === 'above' ? y + h : y);
-    const cardX = snapToHalfPixel(x + Math.max(18, Math.min(w - 18, w * 0.22)));
+    const sy = strokeCenter(corner === 'above' ? y + h : y);
+    const cardX = strokeCenter(x + Math.max(18, Math.min(w - 18, w * 0.22)));
     const anchorRadius = Math.abs(placement.leaderOffset || 0);
-    const anchorX = snapToHalfPixel(placement.leadFromX - anchorRadius);
-    const anchorY = snapToHalfPixel(placement.leadFromY);
+    const anchorX = strokeCenter(placement.leadFromX - anchorRadius);
+    const anchorY = strokeCenter(placement.leadFromY);
     const horizontalLength = Math.abs(anchorX - cardX);
     const verticalLength = Math.abs(anchorY - sy);
     let remaining = clampedReveal * (horizontalLength + verticalLength);
@@ -1161,16 +1204,16 @@ function drawShelfAndElbowChrome(
       }
     }
     if (drawShelf) {
-      ctx.moveTo(snapToHalfPixel(x), sy);
-      ctx.lineTo(snapToHalfPixel(x + w), sy);
+      ctx.moveTo(strokeCenter(x), sy);
+      ctx.lineTo(strokeCenter(x + w), sy);
     }
   } else {
-    const sx = snapToHalfPixel(corner === 'left' ? x + w : x);
-    const startX = snapToHalfPixel(
+    const sx = strokeCenter(corner === 'left' ? x + w : x);
+    const startX = strokeCenter(
       placement.leadFromX + (placement.leaderOffset || 0),
     );
-    const startY = snapToHalfPixel(placement.leadFromY);
-    const elbowY = snapToHalfPixel(y + Math.min(Math.max(12, h * 0.12), 26));
+    const startY = strokeCenter(placement.leadFromY);
+    const elbowY = strokeCenter(y + Math.min(Math.max(12, h * 0.12), 26));
     const verticalLength = Math.abs(elbowY - startY);
     const horizontalLength = Math.abs(sx - startX);
     let remaining = clampedReveal * (verticalLength + horizontalLength);
@@ -1190,8 +1233,8 @@ function drawShelfAndElbowChrome(
       }
     }
     if (drawShelf) {
-      ctx.moveTo(sx, snapToHalfPixel(y));
-      ctx.lineTo(sx, snapToHalfPixel(y + h));
+      ctx.moveTo(sx, strokeCenter(y));
+      ctx.lineTo(sx, strokeCenter(y + h));
     }
   }
 
@@ -1309,8 +1352,8 @@ export function paintNativeCard(
 ) {
   const cache = resolveNativeCardCache(entry);
   const details = Array.isArray(entry.details) ? entry.details : [];
-  const x = Math.round(placement.rect.x);
-  const y = Math.round(placement.rect.y);
+  const x = placement.rect.x;
+  const y = placement.rect.y;
   const w = Math.round(placement.rect.w);
   const h = Math.round(placement.rect.h);
   const corner = placement.corner || 'above';
@@ -1582,7 +1625,7 @@ export function paintNativeCard(
     // 6. Subtle 1 px divider hairline + 14 px-pitch detail rows (ease in 80-200 ms).
     if (details.length > 0 && detailT > 0.001) {
       const rowAlpha = cardAlpha * detailT;
-      const dividerY = snapToHalfPixel(
+      const dividerY = strokeCenter(
         y + padY + NATIVE_CARD_STYLE.titleHeight + 2.5,
       );
       ctx.globalAlpha = rowAlpha;
@@ -1648,8 +1691,8 @@ export function paintTacticalCard(
   }
   const details = Array.isArray(entry.details) ? entry.details : [];
   const layout = entry._overlayLayout || {};
-  const x = Math.round(placement.rect.x);
-  const y = Math.round(placement.rect.y);
+  const x = placement.rect.x;
+  const y = placement.rect.y;
   const w = Math.round(placement.rect.w);
   const h = Math.round(placement.rect.h);
   const corner = placement.corner || 'above';
@@ -1727,12 +1770,262 @@ export function paintTacticalCard(
   return placement.rect;
 }
 
-/** Paint a compact ambient label. */
-export function paintLabel(ctx, entry, placement, alpha = 1) {
+function cachedGlassAccent(entry) {
+  const raw = entry.accent || WORLD_OVERLAY_STYLE.accent;
+  if (entry._overlayGlassSolidAccent && entry._overlayGlassAccentKey === raw) {
+    return entry._overlayGlassSolidAccent;
+  }
+  const normalized = normalizeOverlayColor(raw);
+  entry._overlayGlassAccentKey = raw;
+  entry._overlayGlassSolidAccent = normalized;
+  return normalized;
+}
+
+/**
+ * Paint a harmonized translucent Cockpit Glass ambient label (`cardStyle: 'glass'`,
+ * `variant: 'label'`), sharing `paintDetectionCallout`'s 15 px silhouette, theme
+ * `calloutPlate`, zoom-adaptive `glassWeight`, `drawShelfAndTickChrome` T-junction,
+ * and subtle dark optical text casing. Allocation-free on steady frames.
+ */
+export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
+  const { x, y, w, h } = placement.rect;
+  const accent = cachedGlassAccent(entry);
+  const paintScale = placement.paintScale || 1;
+  const glassWeight = _activeGlassWeight;
+
+  ctx.save();
+  if (entry?.emphasis === 'spotlight') {
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1 / paintScale;
+    ctx.stroke();
+    ctx.fillStyle = '#06130b';
+    ctx.font = WORLD_OVERLAY_STYLE.fontTrack;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(String(entry.title || ''), x + 5, y + h - 4);
+    ctx.restore();
+    return placement.rect;
+  }
+
+  // 1. Translucent theme-matched smoked glass plate (deepens close-in).
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
+  ctx.fillStyle = _activeGlassCalloutPlate;
+  ctx.fill();
+  if (glassWeight > 0.04) {
+    ctx.globalAlpha = alpha * 0.68 * glassWeight;
+    ctx.fillStyle = '#050a12';
+    ctx.fill();
+    ctx.globalAlpha = alpha * 0.24 * glassWeight;
+    ctx.strokeStyle = NATIVE_CARD_STYLE.borderColor;
+    ctx.lineWidth = 0.85 / paintScale;
+    ctx.stroke();
+  }
+
+  // 2. Target-facing tier hairline shelf + cardinal tick T-junction.
+  const hasLeadCoords =
+    Number.isFinite(placement.leadFromX) &&
+    Number.isFinite(placement.leadFromY) &&
+    Number.isFinite(placement.leadToX) &&
+    Number.isFinite(placement.leadToY);
+  const corner = placement.corner || 'above';
+  let startX = hasLeadCoords ? placement.leadFromX : x + w * 0.5;
+  let startY = hasLeadCoords ? placement.leadFromY : y + h;
+  if (hasLeadCoords && placement.leaderOffset) {
+    if (corner === 'above' || corner === 'below')
+      startY += placement.leaderOffset;
+    else startX += placement.leaderOffset;
+  }
+  drawShelfAndTickChrome(
+    ctx,
+    x,
+    y,
+    w,
+    h,
+    corner,
+    startX,
+    startY,
+    hasLeadCoords ? placement.leadToX : startX,
+    hasLeadCoords ? placement.leadToY : startY,
+    accent,
+    alpha,
+    NATIVE_CARD_STYLE.shelfCasingAlpha,
+    NATIVE_CARD_STYLE.shelfCasingWidth,
+    0.78 + 0.16 * glassWeight,
+    1.05 + 0.3 * glassWeight,
+    paintScale,
+    hasLeadCoords,
+    true,
+    1,
+  );
+
+  // 3. Crisp white-tinted monospace label with dark optical casing.
+  let titleColor = entry._overlayGlassTitleColor;
+  if (!titleColor || entry._overlayGlassTitleAccent !== accent) {
+    titleColor = mixColorTowardWhite(accent, 0.65);
+    entry._overlayGlassTitleAccent = accent;
+    entry._overlayGlassTitleColor = titleColor;
+  }
+  const text = String(entry.title || '');
+  const textX = x + 5;
+  const baseline = y + h - 4;
+  ctx.font = WORLD_OVERLAY_STYLE.fontTrack;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  if (typeof ctx.strokeText === 'function') {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.2 / paintScale;
+    ctx.strokeStyle = '#04080e';
+    ctx.globalAlpha = alpha * 0.78;
+    ctx.strokeText(text, textX, baseline);
+  }
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = titleColor;
+  ctx.fillText(text, textX, baseline);
+  ctx.restore();
+  return placement.rect;
+}
+
+/**
+ * Paint a harmonized translucent Cockpit Glass ambient card (`cardStyle: 'glass'`,
+ * `variant: 'card'`) for infrastructure facilities (Datacenters, Dams), sharing
+ * the same smoked-glass plate + target-facing tier shelf + cardinal tick grammar.
+ */
+export function paintGlassCard(ctx, entry, placement, alpha = 1) {
+  if (entry.selected || entry.variant === 'selected') {
+    return paintNativeCard(ctx, entry, placement, alpha);
+  }
+  const details = Array.isArray(entry.details) ? entry.details : [];
+  const layout = entry._overlayLayout || {};
+  const x = placement.rect.x;
+  const y = placement.rect.y;
+  const w = Math.round(placement.rect.w);
+  const h = Math.round(placement.rect.h);
+  const corner = placement.corner || 'above';
+  const paintScale = placement.paintScale || 1;
+  const glassWeight = _activeGlassWeight;
+  const accent = cachedGlassAccent(entry);
+
+  const hasLeadCoords =
+    Number.isFinite(placement.leadFromX) &&
+    Number.isFinite(placement.leadFromY) &&
+    Number.isFinite(placement.leadToX) &&
+    Number.isFinite(placement.leadToY);
+  let startX = hasLeadCoords ? placement.leadFromX : x + w * 0.5;
+  let startY = hasLeadCoords ? placement.leadFromY : y + h;
+  if (hasLeadCoords && placement.leaderOffset) {
+    if (corner === 'above' || corner === 'below')
+      startY += placement.leaderOffset;
+    else startX += placement.leaderOffset;
+  }
+
   ctx.save();
   ctx.globalAlpha = alpha;
-  drawCardChrome(ctx, entry, placement, false);
+  ctx.beginPath();
+  roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
+  ctx.fillStyle = _activeGlassCalloutPlate;
+  ctx.fill();
+  if (glassWeight > 0.04) {
+    ctx.globalAlpha = alpha * 0.68 * glassWeight;
+    ctx.fillStyle = '#050a12';
+    ctx.fill();
+  }
+  ctx.globalAlpha = alpha * (0.14 + 0.2 * glassWeight);
+  ctx.strokeStyle = NATIVE_CARD_STYLE.borderColor;
+  ctx.lineWidth = NATIVE_CARD_STYLE.borderWidth / paintScale;
+  ctx.stroke();
+
+  drawShelfAndTickChrome(
+    ctx,
+    x,
+    y,
+    w,
+    h,
+    corner,
+    startX,
+    startY,
+    hasLeadCoords ? placement.leadToX : startX,
+    hasLeadCoords ? placement.leadToY : startY,
+    accent,
+    alpha,
+    NATIVE_CARD_STYLE.shelfCasingAlpha,
+    NATIVE_CARD_STYLE.shelfCasingWidth,
+    0.8 + 0.14 * glassWeight,
+    1.05 + 0.25 * glassWeight,
+    paintScale,
+    hasLeadCoords,
+    true,
+    1,
+  );
+
+  const padX = Number.isFinite(layout.padX) ? layout.padX : 8;
+  const padY = Number.isFinite(layout.padY) ? layout.padY : 5;
+  const titleH = Number.isFinite(layout.titleH) ? layout.titleH : 12;
+  const lineH = Number.isFinite(layout.lineH) ? layout.lineH : 13;
+  const titleBaseline = y + padY + titleH - 2;
+  const canStroke = typeof ctx.strokeText === 'function';
+  if (canStroke) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.0 / paintScale;
+    ctx.strokeStyle = '#04080e';
+  }
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = WORLD_OVERLAY_STYLE.fontTitle;
+  const titleText = String(entry.title || '');
+  if (canStroke) {
+    ctx.globalAlpha = alpha * 0.72;
+    ctx.strokeText(titleText, x + padX, titleBaseline);
+  }
+  ctx.globalAlpha = alpha;
   ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
+  ctx.fillText(titleText, x + padX, titleBaseline);
+
+  ctx.fillStyle = WORLD_OVERLAY_STYLE.detail;
+  ctx.font = WORLD_OVERLAY_STYLE.fontDetail;
+  for (let i = 0; i < details.length; i++) {
+    const detailText = String(details[i]);
+    const detailY = titleBaseline + (i + 1) * lineH;
+    if (canStroke) {
+      ctx.lineWidth = 1.8 / paintScale;
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.strokeText(detailText, x + padX, detailY);
+      ctx.globalAlpha = alpha;
+    }
+    ctx.fillText(detailText, x + padX, detailY);
+  }
+  ctx.restore();
+  return placement.rect;
+}
+
+/** Paint a compact ambient label. */
+export function paintLabel(ctx, entry, placement, alpha = 1) {
+  if (entry?.cardStyle === 'glass') {
+    return paintGlassLabel(ctx, entry, placement, alpha);
+  }
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (entry?.emphasis === 'spotlight') {
+    const { x, y, w, h } = placement.rect;
+    const plate = entry.accent || WORLD_OVERLAY_STYLE.accent;
+    ctx.beginPath();
+    roundedRectPath(ctx, x, y, w, h);
+    ctx.fillStyle = plate;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#06130b';
+  } else {
+    drawCardChrome(ctx, entry, placement, false);
+    ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
+  }
   ctx.font = WORLD_OVERLAY_STYLE.fontLabel;
   ctx.textBaseline = 'top';
   ctx.fillText(
@@ -2026,12 +2319,8 @@ export function paintTracked(
  * @param {number} alpha Composed opacity; already folded through every fade.
  */
 export function paintDetectionCallout(ctx, callout, alpha = 1) {
-  // Snap plate origin consistently alongside half-pixel shelf/tick strokes so
-  // slow drags produce zero 1 px text/shelf shimmer.
-  const x = Math.round(callout.x);
-  const y = Math.round(callout.y);
-  const dx = x - callout.x;
-  const dy = y - callout.y;
+  const x = callout.x;
+  const y = callout.y;
   const w = callout.w;
   const h = callout.h;
   const side = callout.side || '';
@@ -2044,22 +2333,22 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   if (callout.emphasis === true) {
     // Promoted emphasis state (Selected / Hovered / Emergency): solid inverse-video
     // chip using the exact same 15 px silhouette so transitions never change shape.
-    const leadFromX = snapToHalfPixel(callout.leadFromX);
-    const leadFromY = snapToHalfPixel(callout.leadFromY);
-    let tickEndX = snapToHalfPixel(callout.leadToX);
-    let tickEndY = snapToHalfPixel(callout.leadToY);
-    if (side === 'TOP') tickEndY = snapToHalfPixel(y + h);
-    else if (side === 'BOTTOM') tickEndY = snapToHalfPixel(y);
-    else if (side === 'RIGHT') tickEndX = snapToHalfPixel(x);
-    else if (side === 'LEFT') tickEndX = snapToHalfPixel(x + w);
+    const leadFromX = strokeCenter(callout.leadFromX);
+    const leadFromY = strokeCenter(callout.leadFromY);
+    let tickEndX = strokeCenter(callout.leadToX);
+    let tickEndY = strokeCenter(callout.leadToY);
+    if (side === 'TOP') tickEndY = strokeCenter(y + h);
+    else if (side === 'BOTTOM') tickEndY = strokeCenter(y);
+    else if (side === 'RIGHT') tickEndX = strokeCenter(x);
+    else if (side === 'LEFT') tickEndX = strokeCenter(x + w);
     else {
       const isNorth = callout.leadToY >= y + h * 0.5;
-      tickEndY = snapToHalfPixel(isNorth ? y + h : y);
+      tickEndY = strokeCenter(isNorth ? y + h : y);
       const elbowX =
         Math.abs(callout.leadToX - x) <= Math.abs(callout.leadToX - (x + w))
           ? x
           : x + w;
-      tickEndX = snapToHalfPixel(elbowX);
+      tickEndX = strokeCenter(elbowX);
     }
 
     // Single beginPath() reused for both dark casing and tier accent strokes.
@@ -2088,15 +2377,11 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
     ctx.fillStyle = '#05080C';
     ctx.font = callout.font;
     if (callout.primary)
-      ctx.fillText(
-        callout.primary,
-        callout.primaryX + dx,
-        callout.baseline + dy,
-      );
+      ctx.fillText(callout.primary, callout.primaryX, callout.baseline);
     if (callout.micro) {
       ctx.globalAlpha = alpha * 0.78;
       ctx.font = callout.microFont;
-      ctx.fillText(callout.micro, callout.microX + dx, callout.baseline + dy);
+      ctx.fillText(callout.micro, callout.microX, callout.baseline);
     }
     return;
   }
@@ -2163,25 +2448,21 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   if (callout.primary) {
     if (canStrokeText) {
       ctx.globalAlpha = alpha * 0.78;
-      ctx.strokeText(
-        callout.primary,
-        callout.primaryX + dx,
-        callout.baseline + dy,
-      );
+      ctx.strokeText(callout.primary, callout.primaryX, callout.baseline);
     }
     ctx.globalAlpha = alpha;
     ctx.fillStyle = callout.primaryColor || callout.label;
-    ctx.fillText(callout.primary, callout.primaryX + dx, callout.baseline + dy);
+    ctx.fillText(callout.primary, callout.primaryX, callout.baseline);
   }
   if (callout.micro) {
     ctx.font = callout.microFont;
     if (canStrokeText) {
       ctx.globalAlpha = alpha * 0.78;
-      ctx.strokeText(callout.micro, callout.microX + dx, callout.baseline + dy);
+      ctx.strokeText(callout.micro, callout.microX, callout.baseline);
     }
     ctx.globalAlpha = alpha * 0.92;
     ctx.fillStyle = callout.label;
-    ctx.fillText(callout.micro, callout.microX + dx, callout.baseline + dy);
+    ctx.fillText(callout.micro, callout.microX, callout.baseline);
   }
 }
 
@@ -2243,6 +2524,9 @@ export function paintOverlayEntry(
     );
   }
   if (entry.variant === 'card') {
+    if (entry.cardStyle === 'glass') {
+      return paintGlassCard(ctx, entry, placement, alpha);
+    }
     return paintCard(
       ctx,
       entry,

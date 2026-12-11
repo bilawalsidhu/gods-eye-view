@@ -75,6 +75,8 @@ function occluded(eye, point) {
  *   Surface heights; default: none loaded.
  * @param {{lon: number, lat: number, height: number}} [options.eye]
  * @param {{width: number, height: number}} [options.canvas]
+ * @param {object|null} [options.draw] A draw port to draw through (default a
+ *   fake one).
  */
 export function bindFakeGroundRenderer(
   viewer,
@@ -83,9 +85,11 @@ export function bindFakeGroundRenderer(
     surface = () => null,
     eye = { lon: 0, lat: 0, height: 1000 },
     canvas = { width: 800, height: 600 },
+    draw: drawPort = null,
   } = {},
 ) {
-  const draw = fakeDrawPort();
+  // A test may draw through a real port (the Cesium draw port) instead.
+  const draw = drawPort ?? fakeDrawPort();
   const preRender = new FakeEvent();
   const moveEnd = new FakeEvent();
   const capabilities = new Set(sampleHeight ? ['sampleHeight'] : []);

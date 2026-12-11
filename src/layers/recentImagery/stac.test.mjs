@@ -94,6 +94,56 @@ test('an Earth Search item becomes a granule', () => {
   });
 });
 
+/** The item with its reflectance bands, as Earth Search lists them since 2022. */
+function withBands(raw = item()) {
+  raw.properties['earthsearch:boa_offset_applied'] = true;
+  for (const [name, file] of [
+    ['red', 'B04'],
+    ['green', 'B03'],
+    ['blue', 'B02'],
+  ])
+    raw.assets[name] = { href: `${COG}/${raw.id}/${file}.tif` };
+  return raw;
+}
+
+test('the reflectance bands are kept when their offset is already removed', () => {
+  const { assets } = parseStacItem(withBands(), 'S2');
+  assert.ok(assets.red.endsWith('/B04.tif'));
+  assert.ok(assets.green.endsWith('/B03.tif'));
+  assert.ok(assets.blue.endsWith('/B02.tif'));
+});
+
+test('the bands are dropped when the offset flag is not true', () => {
+  for (const flag of [false, undefined, 'true']) {
+    const raw = withBands();
+    raw.properties['earthsearch:boa_offset_applied'] = flag;
+    const { assets } = parseStacItem(raw, 'S2');
+    assert.deepEqual(Object.keys(assets).sort(), ['thumbnail', 'visual']);
+  }
+});
+
+test('one unusable band drops all three, and the TCI stays', () => {
+  const raw = withBands();
+  raw.assets.green.href = 'https://elsewhere.example/B03.tif';
+  const granule = parseStacItem(raw, 'S2');
+  assert.deepEqual(Object.keys(granule.assets).sort(), ['thumbnail', 'visual']);
+  const missing = withBands();
+  delete missing.assets.blue;
+  assert.equal(parseStacItem(missing, 'S2').assets.red, undefined);
+});
+
+test('the cloud-mask file is kept under the visual checks', () => {
+  const raw = item('S2B_39RWH_20261129_0_L2A');
+  raw.assets.scl = { href: `${COG}/${raw.id}/SCL.tif` };
+  assert.ok(parseStacItem(raw, 'S2').assets.scl.endsWith('/SCL.tif'));
+  const elsewhere = item('S2B_39RWH_20261129_0_L2A');
+  elsewhere.assets.scl = { href: 'https://elsewhere.example/SCL.tif' };
+  assert.equal(parseStacItem(elsewhere, 'S2').assets.scl, undefined);
+  const otherFolder = item('S2B_39RWH_20261129_0_L2A');
+  otherFolder.assets.scl = { href: `${COG}/S2A_OTHER/SCL.tif` };
+  assert.equal(parseStacItem(otherFolder, 'S2').assets.scl, undefined);
+});
+
 test('proj:code is read when proj:epsg is absent, and cloud may be null', () => {
   const raw = item();
   delete raw.properties['proj:epsg'];
@@ -289,6 +339,7 @@ test('a search asks only for the fields a granule reads, on every page', async (
       'collection',
       'properties.datetime',
       'properties.eo:cloud_cover',
+      'properties.platform',
       'properties.proj:epsg',
       'properties.proj:code',
       'assets.visual.href',
@@ -297,14 +348,21 @@ test('a search asks only for the fields a granule reads, on every page', async (
       'assets.visual.proj:epsg',
       'assets.visual.proj:code',
       'assets.thumbnail.href',
+      'properties.earthsearch:boa_offset_applied',
+      'assets.red.href',
+      'assets.green.href',
+      'assets.blue.href',
+      'assets.scl.href',
     ]);
     // Earth Search keeps every asset an include names none of, so the
     // others are excluded by name.
     assert.ok(body.fields.exclude.includes('links'));
     assert.ok(body.fields.exclude.includes('assets.visual-jp2'));
-    assert.ok(body.fields.exclude.includes('assets.red'));
+    assert.ok(body.fields.exclude.includes('assets.nir'));
     assert.ok(
-      !body.fields.exclude.some((f) => /^assets\.(visual|thumbnail)$/.test(f)),
+      !body.fields.exclude.some((f) =>
+        /^assets\.(visual|thumbnail|red|green|blue|scl)$/.test(f),
+      ),
     );
   }
 });
@@ -512,4 +570,14 @@ test('an asset binds only to the item named by its folder', () => {
   for (const id of ['2026', '39', 'sentinel-s2-l2a-cogs', 'TCI.tif'])
     assert.equal(parseStacItem({ ...item(), id }, 'S2'), null);
   assert.ok(parseStacItem(item(), 'S2'));
+});
+
+test('a granule keeps the satellite that took it, as Earth Search names it', () => {
+  const raw = item();
+  raw.properties.platform = 'sentinel-2c';
+  assert.equal(parseStacItem(raw, 'S2').satellite, 'S2C');
+  raw.properties.platform = 'sentinel-1a';
+  assert.equal(parseStacItem(raw, 'S2').satellite, null);
+  delete raw.properties.platform;
+  assert.equal(parseStacItem(raw, 'S2').satellite, null);
 });

@@ -3726,8 +3726,13 @@ test('sensor clicks map displayed pixels into the pre-shader pick buffer', async
   assert.equal(actual.y, 540);
   preset = 'thermal';
   uniforms.pixelation = 1.5;
+  // Clicks in the black margin outside the FLIR tube are ignored; clicks
+  // inside the circular aperture snap to the thermal pixel grid.
+  actual = null;
   click(new Cesium.Cartesian2(100.9, 200.1));
-  assert.ok(Math.abs(actual.x - 100.5) < 1e-6);
+  assert.equal(actual, null);
+  click(new Cesium.Cartesian2(700.9, 200.1));
+  assert.ok(Math.abs(actual.x - 700.5) < 1e-6);
   assert.ok(Math.abs(actual.y - 201) < 1e-6);
   assert.equal(app.state()._selectedKey, entry.key);
 });
@@ -4886,4 +4891,30 @@ test('turning the layer off and on never brings a failed catalog forward', async
   app.advance(1_000);
   await flush();
   assert.equal(asked(), 2);
+});
+
+test('HAL-1704: setVolumeCap reconciles loaded transit vehicles immediately and restores full fleet when cleared', async (t) => {
+  const app = harness(t);
+  const fleet = [1, 2, 3, 4, 5].map((i) =>
+    vehicle(`V${i}`, BOSTON.lat + i * 0.001, BOSTON.lon),
+  );
+  serveMbta(app, () => fleet);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  assert.equal(app.vehicles().length, 5);
+
+  app.layer.setVolumeCap({ maxVehicles: 2 });
+  assert.equal(
+    app.vehicles().length,
+    2,
+    'tightening setVolumeCap trims loaded vehicles immediately',
+  );
+
+  app.layer.setVolumeCap(null);
+  for (let i = 0; i < 6; i += 1) await tickImmediate();
+  assert.equal(
+    app.vehicles().length,
+    5,
+    'clearing setVolumeCap re-polls and restores full transit fleet',
+  );
 });

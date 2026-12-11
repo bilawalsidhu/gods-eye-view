@@ -133,6 +133,45 @@ export function createLifecycle({
       components.viewport.removeLodWatcher();
     },
 
+    /**
+     * Reclaim cached FIRMS detections, grid cell caches, GPU icon sets, and
+     * heatmap imagery while the layer is disabled so constrained/mobile devices
+     * release RAM/VRAM on Smart Layers retirement while remaining re-enableable.
+     */
+    releaseMemory(viewer = layerState._viewer) {
+      if (layerState._enabled || layerState._destroyed) return false;
+      components.rendering.removeDetectionCollections(viewer);
+      components.selection.clearContextRegistrations?.();
+      components.queries.resetCaches?.();
+      components.rendering.resetCaches?.();
+      layerState._allFires = [];
+      layerState._allFiresPayload = null;
+      layerState._allFiresByFrp = [];
+      layerState._fires = [];
+      layerState._firesByFrp = [];
+      layerState._heldFires = [];
+      layerState._revealedKey = null;
+      layerState._count = 0;
+      layerState._totalCount = 0;
+      layerState._cellCount = 0;
+      layerState._lastUpdate = null;
+      layerState._at = null;
+      layerState._currentLodIndex = -1;
+      layerState._lastViewRect = null;
+      layerState._handoffHeat = -1;
+      layerState._camSnapValid = false;
+      layerState._cellCacheByGrid.clear();
+      clearTimeout(layerState._heatRebuildTimer);
+      layerState._heatRebuildTimer = null;
+      layerState._heatImagery?.destroy();
+      layerState._heatImagery = null;
+      layerState._heatRaster = null;
+      layerState._labelCandidates = [];
+      layerState._pickIndexById.clear();
+      layerState._fireByCardId.clear();
+      return true;
+    },
+
     destroy(viewer = layerState._viewer) {
       layerState.request?.abort();
       layerState.request = null;

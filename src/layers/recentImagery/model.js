@@ -8,17 +8,29 @@ import { msg } from '../../i18n/marker.js';
 
 /** How far back the catalog looks, in UTC days. */
 export const CATALOG_DAYS = 30;
+/** How far back a box with no clear day in CATALOG_DAYS looks for one. */
+export const LOOKBACK_DAYS = 90;
+/** At most this many clear days from before CATALOG_DAYS join the list. */
+export const LOOKBACK_KEEP = 3;
 
-const MAX_BOX_SIDE_KM = 1000;
+export const MAX_BOX_SIDE_KM = 1000;
 /** ZOOM IN lands where the top-down view is this wide, well inside the cap. */
 const FIT_VIEW_KM = 400;
 const FIT_HEIGHT_KM = Object.freeze({ min: 5, max: 400 });
 /** GIBS EPSG:3857 tiles do not exist beyond the Web-Mercator limit. */
-const MERCATOR_LAT_LIMIT = 85.0511;
+export const MERCATOR_LAT_LIMIT = 85.0511;
 const MAX_CLOUD_FOR_CLEAR = 20;
 const PIN_BOX_SIDE_KM = 10;
+/** A site's box reaches past its outline by this share of its span a side. */
+export const SITE_PADDING = 0.075;
+/**
+ * A site's box grows to at least this side. The layer has no minimum of its
+ * own; at 30 m a pixel, 1 km is about 33 pixels, enough to show a building
+ * and what is round it.
+ */
+const MIN_SITE_SIDE_KM = 1;
 const WVS_ENDPOINT = 'https://wvs.earthdata.nasa.gov/api/v1/snapshot';
-const KM_PER_DEG_LAT = 111.32;
+export const KM_PER_DEG_LAT = 111.32;
 const QUANTUM = 100000;
 const DAY_MS = 86_400_000;
 const PRODUCT_ORDER = ['S2', 'S30', 'L30', 'VIIRS'];
@@ -66,6 +78,7 @@ export const PRODUCTS = Object.freeze({
           'collection',
           'properties.datetime',
           'properties.eo:cloud_cover',
+          'properties.platform',
           'properties.proj:epsg',
           'properties.proj:code',
           'assets.visual.href',
@@ -74,25 +87,29 @@ export const PRODUCTS = Object.freeze({
           'assets.visual.proj:epsg',
           'assets.visual.proj:code',
           'assets.thumbnail.href',
+          // The reflectance bands, read instead of the TCI where it clips
+          // (see tone.js).
+          'properties.earthsearch:boa_offset_applied',
+          'assets.red.href',
+          'assets.green.href',
+          'assets.blue.href',
+          // The scene classification, for cloud over the box (sclCloud.js).
+          'assets.scl.href',
         ]),
         exclude: Object.freeze([
           'links',
           ...[
             'aot',
-            'blue',
             'cloud',
             'coastal',
             'granule_metadata',
-            'green',
             'nir',
             'nir08',
             'nir09',
             'product_metadata',
-            'red',
             'rededge1',
             'rededge2',
             'rededge3',
-            'scl',
             'snow',
             'swir16',
             'swir22',
@@ -133,6 +150,8 @@ export const PRODUCTS = Object.freeze({
     format: 'png',
     cmrCollection: 'C2021957295-LPCLOUD',
     overview: false,
+    // The same Sentinel-2 overpass: its 10 m day's cloud over the box holds.
+    sameOverpass: 'S2',
   }),
   L30: Object.freeze({
     label: 'HLS L30', // i18n-ignore: product code
@@ -309,7 +328,8 @@ const formatKm = (km) => Math.round(Number(km) || 0).toLocaleString('en-US');
 
 /**
  * One short line; the panel's hint says what to do about it. `noun` is 'Box'
- * or 'View' (USE VIEW), as src/ui/recentImagery.js reads it back.
+ * or 'View' (USE VIEW) or 'Area' (a workflow's drawn shape, placeArea.js), as
+ * src/ui/recentImagery/notices.js reads it back.
  */
 export function sizeRefusal(noun, sideKm) {
   return `${noun} is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
@@ -329,6 +349,39 @@ export function fitViewHeightM({ width, height, fovy } = {}) {
   const halfWidth = valid ? Math.tan(fovy / 2) * aspect : Math.tan(Math.PI / 6);
   const km = FIT_VIEW_KM / (2 * halfWidth);
   return Math.min(FIT_HEIGHT_KM.max, Math.max(FIT_HEIGHT_KM.min, km)) * 1000;
+}
+
+/** A box's view leaves this much room round it. */
+const BOX_VIEW_MARGIN = 1.2;
+/** No lower than this over a small site. */
+const BOX_VIEW_MIN_KM = 1;
+
+/**
+ * The camera height, in metres, at which a top-down view shows all of `box`
+ * with a little room round it: the box's ground width and height against
+ * the view's half-angles (as `fitViewHeightM`), at least 1 km.
+ * @param {object} box Degrees box (west > east across the dateline).
+ * @param {{ width?: number, height?: number, fovy?: number }} view Canvas size in px, vertical FOV in radians.
+ * @returns {number | null} Null without a valid box.
+ */
+export function boxViewHeightM(box, { width, height, fovy } = {}) {
+  const normalized = normalizeBox(box);
+  if (!normalized) return null;
+  const aspect = Number(width) / Number(height);
+  const valid =
+    Number.isFinite(aspect) && aspect > 0 && fovy > 0 && fovy < Math.PI;
+  const halfTall = valid ? Math.tan(fovy / 2) : Math.tan(Math.PI / 6);
+  const halfWide = valid ? halfTall * aspect : halfTall;
+  const lat = ((normalized.south + normalized.north) / 2) * (Math.PI / 180);
+  const wideKm =
+    lonSpanDeg(normalized.west, normalized.east) *
+    KM_PER_DEG_LAT *
+    Math.cos(lat);
+  const tallKm = (normalized.north - normalized.south) * KM_PER_DEG_LAT;
+  const km =
+    Math.max(wideKm / (2 * halfWide), tallKm / (2 * halfTall)) *
+    BOX_VIEW_MARGIN;
+  return Math.max(BOX_VIEW_MIN_KM, km) * 1000;
 }
 
 /**
@@ -399,6 +452,54 @@ export function boxFromPin(lon, lat, sideKm = PIN_BOX_SIDE_KM) {
     north: clampLat(lat + halfLat),
   });
   return result.ok ? result.box : null;
+}
+
+/**
+ * The box for a site from its outline's degrees box (west > east across the
+ * dateline): padded `SITE_PADDING` a side, each side grown about the centre
+ * to at least `MIN_SITE_SIDE_KM`. A site over the size cap gets the largest
+ * box allowed, centred on it (`centred: true`). A box the layer cannot show
+ * (beyond the latitude limit) is returned for the layer to refuse.
+ * @param {object} outline Degrees box.
+ * @returns {{ box: object, centred: boolean } | null} Null for a nonfinite outline.
+ */
+export function boxForSite(outline) {
+  const site = normalizeBox(outline);
+  if (!site) return null;
+  const centre = boxCentre(site);
+  const cosLat = Math.cos(toRadians(centre.lat));
+  const halfLonSpan =
+    (lonSpanDeg(site.west, site.east) / 2) * (1 + 2 * SITE_PADDING);
+  const halfLatSpan = ((site.north - site.south) / 2) * (1 + 2 * SITE_PADDING);
+  if (
+    2 * halfLonSpan * KM_PER_DEG_LAT * cosLat > MAX_BOX_SIDE_KM ||
+    2 * halfLatSpan * KM_PER_DEG_LAT > MAX_BOX_SIDE_KM
+  ) {
+    // 5 m under the cap: a share link rounds edges to 1e-5° (about 1 m),
+    // which can put the cap itself over it.
+    const box = boxFromPin(centre.lon, centre.lat, MAX_BOX_SIDE_KM - 0.005);
+    if (box) return { box, centred: true };
+  }
+  const minHalfDeg = MIN_SITE_SIDE_KM / 2 / KM_PER_DEG_LAT;
+  const halfLon = Math.max(halfLonSpan, cosLat > 0 ? minHalfDeg / cosLat : 0);
+  const halfLat = Math.max(halfLatSpan, minHalfDeg);
+  // Padding never carries a site inside the latitude limit beyond it.
+  const inside =
+    Math.abs(site.south) <= MERCATOR_LAT_LIMIT &&
+    Math.abs(site.north) <= MERCATOR_LAT_LIMIT;
+  const clampLat = (value) =>
+    inside
+      ? Math.max(-MERCATOR_LAT_LIMIT, Math.min(MERCATOR_LAT_LIMIT, value))
+      : value;
+  return {
+    box: {
+      west: wrapLon(centre.lon - halfLon),
+      south: clampLat(centre.lat - halfLat),
+      east: wrapLon(centre.lon + halfLon),
+      north: clampLat(centre.lat + halfLat),
+    },
+    centred: false,
+  };
 }
 
 function mapBox(box, fn) {
@@ -534,6 +635,10 @@ function buildCandidate(product, day, granules) {
     product,
     day,
     granules,
+    // The satellites that took the day's granules (ARCHIVE_SATELLITES ids).
+    satellites: [
+      ...new Set(granules.map((granule) => granule.satellite).filter(Boolean)),
+    ].sort(),
     cloud: clouds.length
       ? { min: Math.min(...clouds), max: Math.max(...clouds) }
       : null,
@@ -592,6 +697,7 @@ export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
       product: 'VIIRS',
       day,
       granules: [],
+      satellites: ['N21'],
       cloud: null,
       timeRange: null,
       availability: 'unknown',
@@ -829,6 +935,196 @@ export function hlsDaysOver(
   }));
 }
 
+/** The Max cloud stops, Any first; a share link stores one of these. */
+export const MAX_CLOUD_STEPS = Object.freeze(['any', '50', '20', '10']);
+
+/**
+ * The percent a Max cloud value stands for: null for Any or anything that is
+ * not one of the stops.
+ * @param {string | number | null | undefined} value
+ * @returns {number | null}
+ */
+export function maxCloudPercent(value) {
+  const step = String(value ?? '');
+  return step !== 'any' && MAX_CLOUD_STEPS.includes(step) ? Number(step) : null;
+}
+
+/** Look-back 10 m days this cloudy on every scene are not measured at the site. */
+export const SITE_SKIP_TILE_CLOUD = 99;
+
+/**
+ * The key of the 10 m day whose measurement stands for this day: its own,
+ * or the same overpass's for an HLS S30 day; null for other products.
+ * @param {object} candidate
+ * @returns {string | null}
+ */
+export function siteKeyOf(candidate) {
+  const product = PRODUCTS[candidate?.product];
+  if (product?.cog) return candidate.key;
+  return product?.sameOverpass
+    ? candidateKey(product.sameOverpass, candidate.day)
+    : null;
+}
+
+/**
+ * A day's cloud over the box, measured from its 10 m scenes'
+ * classification (`siteCloud`), or null when it has none.
+ * @param {object} candidate
+ * @returns {number | null}
+ */
+export function siteCloudPct(candidate) {
+  const value = candidate?.siteCloud?.cloudPct;
+  return siteKeyOf(candidate) && finite(value) ? value : null;
+}
+
+/**
+ * Whether a day stays listed under a cloud limit: its cloud over the box
+ * when measured, else its cloudiest scene, in the whole percent its card
+ * shows, is at or under it. The daily overview
+ * has no cloud figure and always stays; an optical day with no figure does
+ * not, as it cannot be said to be under.
+ * @param {object} candidate
+ * @param {number | null} limit Percent, or null for Any.
+ * @returns {boolean}
+ */
+export function withinMaxCloud(candidate, limit) {
+  if (limit === null || limit === undefined) return true;
+  if (PRODUCTS[candidate?.product]?.overview) return true;
+  const here = siteCloudPct(candidate);
+  if (here !== null) return Math.round(here) <= limit;
+  const max = candidate?.cloud?.max;
+  return Number.isFinite(max) && Math.round(max) <= limit;
+}
+
+/** A present optical day (not the overview) with at least one scene. */
+function isOpticalDay(candidate) {
+  const product = PRODUCTS[candidate?.product];
+  return Boolean(
+    product &&
+    !product.overview &&
+    candidate.availability !== 'empty' &&
+    candidate.granules?.length > 0,
+  );
+}
+
+/**
+ * The day's cloud over the box is at or under `maxCloud` when measured;
+ * else every scene has a known cloud figure at or under it.
+ */
+function isClearSky(candidate, maxCloud) {
+  const here = siteCloudPct(candidate);
+  if (here !== null) return here <= maxCloud;
+  return candidate.granules.every((granule) => {
+    const cloud = cloudOf(granule);
+    return cloud !== null && cloud <= maxCloud;
+  });
+}
+
+/**
+ * The `clear` tier of `rankLatest`: a present optical day covering the box
+ * whose every scene is at or under `maxCloud` percent.
+ * @param {object} candidate
+ * @param {number} [maxCloud]
+ * @returns {boolean}
+ */
+export function isClearDay(candidate, maxCloud = MAX_CLOUD_FOR_CLEAR) {
+  return (
+    isOpticalDay(candidate) &&
+    candidate.coverage !== 'partial' &&
+    isClearSky(candidate, maxCloud)
+  );
+}
+
+/**
+ * The catalog window before the CATALOG_DAYS one, out to LOOKBACK_DAYS, as
+ * the `now` and `days` of a search. It ends 1 ms before the first UTC
+ * midnight of the CATALOG_DAYS window, so no hour falls between the two.
+ * @param {Date} now
+ * @returns {{ now: Date, days: number }}
+ */
+export function lookbackWindow(now) {
+  const firstDay = Math.floor(
+    (new Date(now).getTime() - (CATALOG_DAYS - 1) * DAY_MS) / DAY_MS,
+  );
+  return {
+    now: new Date(firstDay * DAY_MS - 1),
+    days: LOOKBACK_DAYS - CATALOG_DAYS,
+  };
+}
+
+/**
+ * A 10 m day not yet measured at the site. One whose measurement failed
+ * (`siteFailed`) is read by its tile figure, as window days are.
+ */
+const unmeasuredTenMetre = (candidate, siteFailed = () => false) =>
+  Boolean(PRODUCTS[candidate?.product]?.cog) &&
+  siteCloudPct(candidate) === null &&
+  !siteFailed(candidate);
+
+/**
+ * The newest `keep` clear optical days of a look-back answer, newest first,
+ * each copied with `older: true`. With `siteRequired`, a 10 m day counts
+ * only once measured clear at the site, or by its tile figure once its
+ * measurement failed (`siteFailed`).
+ * @param {object[]} candidates
+ * @param {{ maxCloud?: number, keep?: number, siteRequired?: boolean,
+ *   siteFailed?: (candidate: object) => boolean }} [options]
+ * @returns {object[]}
+ */
+export function olderClearDays(
+  candidates,
+  {
+    maxCloud = MAX_CLOUD_FOR_CLEAR,
+    keep = LOOKBACK_KEEP,
+    siteRequired = false,
+    siteFailed,
+  } = {},
+) {
+  return mergeCandidates([candidates])
+    .filter(
+      (candidate) =>
+        !(siteRequired && unmeasuredTenMetre(candidate, siteFailed)) &&
+        isClearDay(candidate, maxCloud),
+    )
+    .slice(0, keep)
+    .map((candidate) => ({ ...candidate, older: true }));
+}
+
+/**
+ * The look-back's 10 m days to measure at the site, newest first: those
+ * not yet measured whose scenes are under SITE_SKIP_TILE_CLOUD, down to
+ * where `keep` days are clear by the rule of olderClearDays with
+ * `siteRequired`.
+ * @param {object[]} candidates
+ * @param {{ maxCloud?: number, keep?: number,
+ *   siteFailed?: (candidate: object) => boolean }} [options]
+ * @returns {string[]} keys
+ */
+export function olderDaysToMeasure(
+  candidates,
+  { maxCloud = MAX_CLOUD_FOR_CLEAR, keep = LOOKBACK_KEEP, siteFailed } = {},
+) {
+  const keys = [];
+  let clear = 0;
+  for (const candidate of mergeCandidates([candidates])) {
+    if (clear >= keep) break;
+    if (!unmeasuredTenMetre(candidate, siteFailed)) {
+      if (isClearDay(candidate, maxCloud)) clear += 1;
+      continue;
+    }
+    if (
+      isOpticalDay(candidate) &&
+      candidate.coverage !== 'partial' &&
+      candidate.granules.some((granule) => {
+        const cloud = cloudOf(granule);
+        return cloud === null || cloud < SITE_SKIP_TILE_CLOUD;
+      })
+    )
+      keys.push(candidate.key);
+  }
+  return keys;
+}
+
 /**
  * Pick the START HERE day. Coverage first: a present optical day (Sentinel-2
  * 10 m or HLS, with S2 first on the same day) that covers the
@@ -851,20 +1147,12 @@ export function rankLatest(
 ) {
   const sorted = mergeCandidates([candidates]);
   const certain = !truncated;
-  const present = (c) => c.availability !== 'empty';
-  const opticalDay = (c) =>
-    PRODUCTS[c.product] &&
-    !PRODUCTS[c.product].overview &&
-    present(c) &&
-    c.granules.length > 0;
+  const opticalDay = isOpticalDay;
   const coversBox = (c) => c.coverage !== 'partial';
-  const clearSky = (c) =>
-    c.granules.every((granule) => {
-      const cloud = cloudOf(granule);
-      return cloud !== null && cloud <= maxCloud;
-    });
+  const clearSky = (c) => isClearSky(c, maxCloud);
+  const present = (c) => c.availability !== 'empty';
   const tiers = [
-    [(c) => opticalDay(c) && coversBox(c) && clearSky(c), 'clear'],
+    [(c) => isClearDay(c, maxCloud), 'clear'],
     [(c) => opticalDay(c) && coversBox(c), 'cloudy'],
     [(c) => opticalDay(c) && clearSky(c), 'partial'],
     [opticalDay, 'partial'],
@@ -890,7 +1178,7 @@ export function rankLatest(
 }
 
 /** Whole UTC days from `day` to the day of `now`; null when either is invalid. */
-function daysBetween(day, now) {
+export function daysBetween(day, now) {
   const today = utcDay(now);
   if (!today) return null;
   return Math.round(
@@ -926,7 +1214,12 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
   if (delta !== null) parts.push(words.daysAgo(delta));
   parts.push(words.sensor(product.sensor), words.metres(product.resolutionM));
   if (product.overview) parts.push(words.overview());
-  parts.push(words.cloud(candidate.cloud));
+  parts.push(
+    words.cloud(candidate.cloud, {
+      here: siteCloudPct(candidate),
+      tile: Boolean(product.cog),
+    }),
+  );
   return parts.join(' · ');
 }
 

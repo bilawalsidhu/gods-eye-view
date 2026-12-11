@@ -26,6 +26,10 @@ function harness({
   floor = {},
   realRecords = false,
   placement = null,
+  // Whether `prevMeta` is the record as the poll before left it, not this one.
+  previousMeta = false,
+  // The stub records' methods, replaced.
+  records: recordsOverrides = {},
 }) {
   const appended = [];
   const history = [];
@@ -68,15 +72,19 @@ function harness({
   };
   parts.motion = createMotion({ flightState, services, parts, layer: {} });
   let meta = null;
+  let lastMeta = null;
   let fixEpochMs = 0;
   const contexts = [];
   const records = stub({
     receive: (observation, context) => {
       contexts.push(context);
       flightState.records.data.set(ICAO, meta);
-      return { prevMeta: meta, meta, groundFlipped: false, fixEpochMs };
+      const prevMeta = previousMeta ? lastMeta : meta;
+      lastMeta = meta;
+      return { prevMeta, meta, groundFlipped: false, fixEpochMs };
     },
     absence: () => 'retain',
+    ...recordsOverrides,
   });
   // Or the layer's own records, reconciling real feed rows.
   const used = realRecords ? flightState.records : records;
@@ -396,4 +404,61 @@ test("a poll puts the tracked history in its floor batch, samples it with the hi
   assert.equal(steps[1][2].onMissed, onMissed);
   assert.equal(steps[1][2].onRefused, onRefused);
   assert.deepEqual(steps[2][1], []);
+});
+
+test('a simulated contact a snapshot leaves out goes at once, its follow released, though it is tracked', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const cleared = [];
+  const absences = [];
+  const h = harness({
+    tracking: {
+      _clearTracking: (...args) => {
+        cleared.push(args);
+        h.flightState._trackedIcao = null;
+      },
+    },
+    records: { absence: (id) => (absences.push(id), 'retain') },
+  });
+  h.poll({ ...lightAircraft(40, 90), simulated: true }, t0);
+  assert.equal(h.flightState._trackedIcao, ICAO, 'followed');
+  assert.equal(h.flightState._simulatedIds.has(ICAO), true);
+  // The next snapshot leaves it out: no grace, no retention, no stale hold.
+  t.mock.timers.tick(10 * SEC);
+  h.snapshot([], t0 + 10 * SEC);
+  assert.equal(h.flightState._icons.has(ICAO), false);
+  assert.equal(h.flightState._icons.count, 0, 'out of the drawn count');
+  assert.deepEqual(absences, [], 'never judged by the grace rules');
+  assert.deepEqual(cleared, [[false, { evicted: true }]]);
+});
+
+test('a real contact a snapshot leaves out keeps its grace', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const absences = [];
+  const h = harness({
+    records: { absence: (id) => (absences.push(id), 'retain') },
+  });
+  h.poll(lightAircraft(40, 90), t0);
+  t.mock.timers.tick(10 * SEC);
+  h.snapshot([], t0 + 10 * SEC);
+  assert.deepEqual(absences, [ICAO]);
+  assert.equal(h.flightState._icons.has(ICAO), true);
+});
+
+test('a contact whose own model key changes, its type the same, has its model synced again', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const synced = [];
+  const h = harness({
+    rendering: { _syncModelToClass: (id) => synced.push(id) },
+    previousMeta: true,
+  });
+  h.poll({ ...lightAircraft(40, 90), model: 'glider9' }, t0);
+  t.mock.timers.tick(10 * SEC);
+  h.poll({ ...lightAircraft(40, 90), model: 'glider9' }, t0 + 10 * SEC);
+  assert.deepEqual(synced, [], 'the same model: nothing to sync');
+  t.mock.timers.tick(10 * SEC);
+  h.poll({ ...lightAircraft(40, 90), model: 'kite2' }, t0 + 20 * SEC);
+  assert.deepEqual(synced, [ICAO]);
 });

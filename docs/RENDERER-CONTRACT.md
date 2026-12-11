@@ -124,6 +124,11 @@ optional:
 - A line item's `depthFail` style, solid or dashed, draws the parts behind
   the surface (the Draw tool's rubber band is dashed there too); without one
   they are hidden.
+- `LineItem.preserveDashOnDepthFail`: a dashed draped line drawn over the
+  surface (`clampTo: 'overlay'`, or where the renderer cannot drape) keeps
+  its dash where the surface hides it instead of the solid colour it draws
+  there by default (the Context ring over mountains and 3D tiles); it is
+  still hidden past the horizon.
 - `LineItem.ageFade` (capability `lineAgeFade`, `LineAgeFade`) fades a
   line with the age of its points on the scene clock (`frame.setTime`):
   each position has a time, a point's recency is
@@ -302,16 +307,34 @@ optional:
   nothing, a move stretches with `axisScale`, and a slide and a hinge stop
   at their limits. The live layers drive it from each vehicle's record
   (`src/data/modelPartDrivers.js`).
+- `ModelItem.animation` names one of a model's glTF animations, looped by
+  the wall clock for as long as the item has it, so it plays on while the
+  scene's clock is paused or moved. Every renderer reads it, under no
+  capability; one that cannot play glTF animations, and any model without
+  that animation, draws the model still, as its file draws it. The Cesium
+  port adds it to the model's `activeAnimations` once the model is ready
+  (`loopAnimation`, `src/render/cesium/drawModels.js`), playing while the
+  scene's time is paused, and asks for frames while an animated model is in
+  view.
 - `DrawPort.views(id, sheet)` (capability `viewSheets`, type `ViewSheet`)
-  registers a grey sheet of views. Registering the same id again replaces it
+  registers a sheet of views, grey unless it says `colour: true`. A grey
+  sheet's views take the icon's colour; a colour sheet's views keep their
+  own colours, drawn with a white tint (the icon's alpha still applies),
+  while the view's fallback keeps the icon's colour, also as they fade.
+  Registering the same id again replaces it
   unless a live view icon's frames would run past the new layout. In that case
   it throws a `RangeError` and keeps the previous sheet.
   Register the sheet before drawing an icon with a `ViewRef` image
-  (`{views, first, fallback?}`). The icon draws the frame that shows its subject
-  from the eye. It requires `rotationMode: 'course'`, takes no `imageLod`, and
-  shares one sheet with the set's other view icons. Until the sheet loads, and
-  for good if it fails, the icon draws its fallback or nothing if omitted.
-  Cesium offers this on WebGL 2 and keeps the texture for the context's life.
+  (`{views, first, fallback?, upright?}`). The icon draws the frame that shows
+  its subject from the eye. It requires `rotationMode: 'course'` and takes no
+  `imageLod`. A set draws from at most two sheets, the first two its views
+  name; a write with a view of a third is refused whole. Until the sheet
+  loads, and for good if it fails, the icon draws its fallback along its
+  course, upright on screen with `upright: true`, or nothing if omitted.
+  Cesium offers this on WebGL 2 and keeps each texture for the context's
+  life: each icon set holds its two sheets in two textures, a grey one as
+  grey and alpha and a colour one as red, green, blue and alpha, and each
+  row reads its own (`src/render/cesium/iconSetPrimitive.js`).
   Layers send flat images to renderers without the capability.
 
 The Cesium port lists `gpuTiming` where its context has
@@ -575,7 +598,12 @@ The rules that hold everywhere:
 - **Picks see the scene before effects.** A style that moves pixels does not
   move what is picked, so the application maps a pointer through its own
   style first
-  (`src/input/sensorPick.js`). A bounded `drillPick` (`limit`) also bounds
+  (`src/input/sensorPick.js`, through the lens in `src/styles/sensorWarp.js`).
+- **Animated styles may step.** A style with `timeHz` steps its `time` at
+  that rate and asks for one frame a step instead of holding the loop, so an
+  idle scene redraws only that often. A style with `passes` runs them before
+  its own shader over the same frame colour and reads each one's output by
+  its `texture` name (the Cesium port builds one composite stage). A bounded `drillPick` (`limit`) also bounds
   its work: it looks through at most `max(limit, 16)` things under the
   pointer.
 - **Heights are physical.** All heights are metres above the ellipsoid,

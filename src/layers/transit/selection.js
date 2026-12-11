@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   SELECTED_CARD_REFRESH_MS,
   TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
@@ -214,7 +215,7 @@ export function createSelection({ state, services, parts }) {
     // (src/input/sensorPick.js) and skips it while a tool holds the pointer.
     state._clickSubscription = inputFor(viewer).onClick((event) => {
       // A held vehicle keeps the selection until its view lets it go.
-      if (state._cockpitSubjectKey) return;
+      if (state._cockpitSubjectKey || cockpitHoldsCamera()) return;
       const position = event.position;
       // A marker is an item of one of this layer's two sets, by its key.
       const hit = event.drawHit;

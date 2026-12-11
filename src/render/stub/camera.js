@@ -92,6 +92,7 @@ export function createStubCamera({
   drawnPosition = () => null,
   thresholds = true,
   framing = false,
+  northLock = false,
 }) {
   // Local frame values; world values are `frame` applied to them.
   let frame = IDENTITY;
@@ -158,6 +159,7 @@ export function createStubCamera({
   // The stub takes no user input: there is nothing to keep framed, and the
   // setting only reads back.
   if (framing) controls.keepEarthFramed = false;
+  if (northLock) controls.northLocked = false;
 
   function aspectRatio() {
     const { width, height } = viewport();

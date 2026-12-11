@@ -7,13 +7,14 @@ import { nextTick, ref, watch } from 'vue';
 import { OrbitController } from '../orbit.js';
 import { bhoteKoshiPlaceRecords } from '../data/bhoteKoshiLocator.js';
 import { INCIDENT_OVERVIEW_PLACES } from '../data/bhoteKoshiIncidentPlaces.js';
-import { toLonLatH } from '../geo/ellipsoid.js';
+import { fromDegreesInto, toLonLatH } from '../geo/ellipsoid.js';
 import { createControls as createWildlifeControls } from '../layers/wildlifeSightings/controls.js';
 import { normalizeInatObservations } from '../layers/wildlifeSightings/records.js';
 import { LocationSearch } from './locationSearch.js';
 import { NavigationController } from './navigationController.js';
 import { controlCctv } from '../voice/gevActions.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
+import { DRAW_MARK_DETAILS_EVENT } from './contextEvents.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { createLayerCounts } from './layerCounts.js';
 import { announcePlacePick, installPlacePick } from './placePick.js';
@@ -21,6 +22,7 @@ import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
 import { placeIdentity } from './placeCard.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
+import { useAreasStore } from './stores/areas.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { useOmnibarStore } from './stores/omnibar.js';
@@ -34,6 +36,7 @@ import {
   STREET_LEVEL_PHOTO_REQUEST_EVENT,
 } from './streetLevelEvents.js';
 import { fakeInput } from '../input/testDoubles.mjs';
+import { drawMarkAt } from '../annotations/drawMarks.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
@@ -143,6 +146,151 @@ test('Context names nothing under a card painted on top, and keeps its card', (t
   const cleared = clears;
   tap(null, null);
   assert.equal(clears, cleared, 'a card over open map is not open map');
+});
+
+// Drawn shapes take no picks: a click on one lands on the ground under it.
+test('a click on a drawn shape selects it and asks for its card instead of letting go', (t) => {
+  let ground = null;
+  const viewer = {
+    scene: {
+      pick: () => null,
+      drillPick: () => [],
+      pickPositionSupported: true,
+      pickPosition: () => ground,
+      canvas: { clientWidth: 1000, clientHeight: 1000 },
+    },
+  };
+  // 1 km straight above the click with a 90° view 1000 px tall: 2 m a
+  // pixel on the ground.
+  const camera = fakeCameraPort({ pose: { fovy: Math.PI / 2 } });
+  const unbind = bindRenderer(viewer, { camera: camera.port });
+  const clickAt = (lon, lat) => {
+    ground = fromDegreesInto(lon, lat, 0, { x: 0, y: 0, z: 0 });
+    const above = fromDegreesInto(lon, lat, 1000, { x: 0, y: 0, z: 0 });
+    const down = {
+      x: (ground.x - above.x) / 1000,
+      y: (ground.y - above.y) / 1000,
+      z: (ground.z - above.z) / 1000,
+    };
+    camera.setPose({ position: above, direction: down });
+    input.click();
+  };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  const yard = {
+    id: 'a1',
+    type: 'area',
+    manual: true,
+    ring: [
+      [30, 50],
+      [30.02, 50],
+      [30.02, 50.01],
+      [30, 50.01],
+    ],
+  };
+  const road = {
+    id: 'l1',
+    type: 'route',
+    manual: true,
+    path: [
+      [10, 0],
+      [10, 0.01],
+    ],
+  };
+  let marks = [yard, road];
+  const selected = [];
+  let deselected = 0;
+  const previous = globalThis.window.__gevAnnotations;
+  globalThis.window.__gevAnnotations = {
+    count: () => marks.length,
+    drawnMarkAt: (at, reachM) => drawMarkAt(marks, at, reachM),
+    select: (id) => selected.push(id) > 0,
+    deselect: () => deselected++,
+  };
+  const asked = [];
+  const onDetails = (event) => asked.push(event.detail.id);
+  document.addEventListener(DRAW_MARK_DETAILS_EVENT, onDetails);
+  t.after(() => {
+    document.removeEventListener(DRAW_MARK_DETAILS_EVENT, onDetails);
+    globalThis.window.__gevAnnotations = previous;
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  const store = useEntityCardStore(pinia);
+  let clears = 0;
+  store.clear = () => clears++;
+  clickAt(30.01, 50.005);
+  assert.deepEqual(selected, ['a1']);
+  assert.deepEqual(asked, ['a1']);
+  assert.equal(clears, 0, 'the click opens the shape, it does not let go');
+  // A metre of longitude at the equator, in degrees.
+  const metre = 1 / ((Math.PI / 180) * 6371008.8);
+  clickAt(10 + 10 * metre, 0.005);
+  assert.deepEqual(asked, ['a1', 'l1'], '10 m (5 px) off a line picks it');
+  clickAt(10 + 30 * metre, 0.005);
+  assert.deepEqual(asked, ['a1', 'l1'], '30 m (15 px) off it is open ground');
+  assert.equal(clears, 1);
+  assert.equal(deselected, 1);
+  marks = [];
+  clickAt(30.01, 50.005);
+  assert.equal(clears, 2, 'nothing drawn: open ground');
+});
+
+// An imported file's feature is its own area: a click on it opens its page
+// in Context ▸ Areas, and selects nothing.
+test('a click on an imported feature opens its page', (t) => {
+  let picked = null;
+  const viewer = {
+    scene: {
+      pick: () => (picked ? { id: picked } : null),
+      drillPick: () => [],
+    },
+  };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  const previous = globalThis.window.__gevGeoImport;
+  globalThis.window.__gevGeoImport = {
+    featureAtHit: (hit) =>
+      hit?.set === 'geo-import:3:shapes' && hit.id === 's4'
+        ? { importId: 'import-1', index: 4 }
+        : null,
+  };
+  t.after(() => {
+    globalThis.window.__gevGeoImport = previous;
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const named = [];
+  store.select = (identity) => named.push(identity.id);
+  const areas = useAreasStore(pinia);
+  picked = { set: 'geo-import:3:shapes', id: 's4' };
+  input.click();
+  assert.equal(areas.openId, 'import:import-1:4');
+  assert.deepEqual(named, [], 'nothing is selected');
+  areas.closeArea();
+  picked = { set: 'geo-import:3:shapes', id: 's9' };
+  input.click();
+  assert.equal(areas.openId, null, 'an item the file does not name');
 });
 
 // The card offers the orbital view only for a satellite that can be ridden;
@@ -1570,7 +1718,7 @@ test('Ask withholds a pinned wildlife location when its source or exact observat
   assert.equal(store.card.identity.id, sighting.stableId);
 });
 
-test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator pin and plate reader frames', async (t) => {
+test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator pin, plate reader and aircraft frames', async (t) => {
   const nowMs = Date.UTC(2026, 10, 24, 12);
   const [sighting] = normalizeInatObservations(
     [
@@ -1661,6 +1809,27 @@ test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator 
       radius: 1,
       range: 700,
       sampleHeightNow: () => 1500,
+    },
+    {
+      id: 'flights',
+      module: {
+        getAnalystRecords: () => [
+          {
+            id: 'HLJ631',
+            icao24: 'a00001',
+            callsign: 'HLJ631',
+            lat: 30.3,
+            lon: -97.7,
+            onGround: false,
+            altitudeM: null,
+            renderAltitudeM: 10_000,
+          },
+        ],
+      },
+      center: { lat: 30.3, lon: -97.7 },
+      height: 10_000,
+      radius: 1,
+      range: 30_000,
     },
   ]) {
     await t.test(name, (t) => {
@@ -3773,6 +3942,51 @@ test('closing a bike station, airspace zone, ALPR camera or storm card lets its 
   ]);
 });
 
+test('closing a mapped installation card lets that site go on the map, and no other layer or site', (t) => {
+  // The installations module as its layer exposes it: one selected site.
+  let selectedId = 'osm:military:w1';
+  const cleared = [];
+  const installations = {
+    module: {
+      isSelected: (id) => id === selectedId,
+      clearSelection: (id) => {
+        cleared.push(['military-installations', id]);
+        selectedId = null;
+      },
+    },
+  };
+  const quakes = {
+    module: {
+      isSelected: () => true,
+      clearSelection: (id) => cleared.push(['earthquakes', id]),
+    },
+  };
+  const { store } = selectionFixture(
+    t,
+    new Map([
+      ['military-installations', installations],
+      ['earthquakes', quakes],
+    ]),
+  );
+  const site = (id) => ({
+    key: `military-installations:${id}`,
+    layerId: 'military-installations',
+    identity: { id },
+  });
+  store.card = site('osm:military:w1');
+  // The card's close button and Esc both leave no card.
+  store.card = null;
+  assert.deepEqual(cleared, [['military-installations', 'osm:military:w1']]);
+  assert.equal(selectedId, null);
+
+  // A card of a site that is not the map's selected one lets nothing go.
+  selectedId = 'osm:military:w2';
+  store.card = site('osm:military:w1');
+  store.card = null;
+  assert.equal(selectedId, 'osm:military:w2');
+  assert.equal(cleared.length, 1, 'neither the other site nor the earthquake');
+});
+
 test('an explicit reselection of the open camera lets a standalone mission over its card go', (t) => {
   const { store, dismiss, show } = selectionFixture(t);
   store.card = { key: 'cctv:a', layerId: 'cctv', identity: { id: 'a' } };
@@ -3919,4 +4133,392 @@ test('Esc on the globe steps back from a mission opened from another mission', (
   );
   assert.equal(missions.mission.id, 'm1');
   assert.equal(dismiss.mock.callCount(), 0);
+});
+
+test('exiting Orbital View after hopping satellites advances the Context card to the new satellite without reopening a closed panel', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { claimSelection, _resetSelectionForTest } =
+    await import('../data/clickSelect.js');
+  const satellites = [
+    {
+      noradId: 32283,
+      id: '32283',
+      name: 'SAR-LUPE 2',
+      latitude: 12,
+      longitude: 20,
+      altitudeM: 500_000,
+    },
+    {
+      noradId: 68485,
+      id: '68485',
+      name: 'CAPELLA-20 (ACADIA-10)',
+      latitude: 14,
+      longitude: 25,
+      altitudeM: 607_000,
+    },
+  ];
+  let selectedId = '32283';
+  const modules = new Map([
+    [
+      'satellites',
+      {
+        module: {
+          getAnalystRecords: () => satellites,
+          isSelected: (id) => String(id) === selectedId,
+          getTrackedInfo: () =>
+            satellites.find((s) => s.id === selectedId) ?? null,
+        },
+      },
+    ],
+  ]);
+  const { store, pinia } = selectionFixture(t, modules);
+  const cockpit = useCockpitStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const setCollapsed = t.mock.fn();
+  const owner = chrome.connect({ setCollapsed });
+  chrome.publish(owner, 'global-context-panel', { collapsed: true });
+  t.after(() => {
+    store.clear();
+    chrome.detach(owner);
+    _resetSelectionForTest();
+  });
+
+  claimSelection('satellites', '32283', () => {});
+  store.select({ layerId: 'satellites', id: '32283' });
+  assert.equal(store.card?.identity?.id, '32283');
+  const openCallsBefore = setCollapsed.mock.callCount();
+
+  // Enter Orbital View, hop via Next to CAPELLA-20, then exit Orbital View.
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  selectedId = '68485';
+  claimSelection('satellites', '68485', () => {});
+  assert.equal(
+    store.card?.identity?.id,
+    '32283',
+    'card stays frozen in cockpit',
+  );
+
+  cockpit.publishPresence({ active: false });
+  await nextTick();
+  assert.equal(
+    store.card?.identity?.id,
+    '68485',
+    'card reconciles to the hopped satellite on Orbital View exit',
+  );
+  assert.equal(
+    setCollapsed.mock.callCount(),
+    openCallsBefore,
+    'reconciling the card must not open a closed panel',
+  );
+});
+
+test('passive share-link satellite adoption hydrates the 3D sensor cone while Context stays collapsed and hands off cleanly', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const { draw, unbind } = bindFakeDraw(viewer, {
+    frame: { on: () => () => {} },
+    camera: {
+      pose: () => ({ heading: 0, pitch: -1, roll: 0 }),
+      on: () => () => {},
+      followed: null,
+      follow() {},
+      release() {},
+      cancelFlight() {},
+    },
+  });
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  let satellitesEnabled = true;
+  const imagingSat = {
+    noradId: 40697,
+    id: '40697',
+    name: 'SENTINEL-2A',
+    lat: 30.2,
+    lon: -97.7,
+    latitude: 30.2,
+    longitude: -97.7,
+    altitudeM: 786_000,
+    altitudeKm: 786,
+    moving: true,
+    sensor: {
+      swathKm: 290,
+      imaging: {
+        id: 'msi',
+        kind: 'optical',
+        standardMode: 0,
+        modes: [{ swathKm: 290 }],
+        narrowestSwathKm: 290,
+        altitudeKm: 786,
+      },
+    },
+  };
+  const plainSat = {
+    noradId: 25544,
+    id: '25544',
+    name: 'ISS (ZARYA)',
+    lat: 20.0,
+    lon: -40.0,
+    latitude: 20.0,
+    longitude: -40.0,
+    altitudeM: 420_000,
+    altitudeKm: 420,
+    moving: true,
+    sensor: null,
+  };
+  const satList = [imagingSat, plainSat];
+  const satRow = {
+    id: 'satellites',
+    name: 'Satellites',
+    get enabled() {
+      return satellitesEnabled;
+    },
+    module: {
+      getAnalystRecords: () => satList,
+      describeSatellite: (id) =>
+        satList.find((s) => String(s.noradId) === String(id)) ?? null,
+    },
+  };
+  const dataManager = {
+    isEnabled: (id) => id === 'satellites' && satellitesEnabled,
+    layers: new Map([['satellites', satRow]]),
+    getAll: () => [satRow],
+  };
+
+  // Collapsed desktop Context rail button: must NOT be clicked by passive adoption.
+  const panel = document.createElement('div');
+  panel.id = 'global-context-panel';
+  panel.classList.add('collapsed');
+  const rail = document.createElement('button');
+  rail.className = 'panel-collapsed-rail';
+  let railClicks = 0;
+  rail.addEventListener('click', () => {
+    railClicks += 1;
+  });
+  panel.appendChild(rail);
+  document.body.appendChild(panel);
+
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  const store = useEntityCardStore(pinia);
+  const cockpit = useCockpitStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+    panel.remove();
+  });
+
+  // Cold share restore selects satellite passively (openPanel: false).
+  assert.equal(
+    store.select(
+      { layerId: 'satellites', id: '40697' },
+      { fly: false, follow: false, reveal: false, openPanel: false },
+    ),
+    true,
+  );
+  await nextTick();
+
+  assert.equal(railClicks, 0, 'collapsed desktop Context rail is not clicked');
+  const imagingWalls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    imagingWalls,
+    '3D sensor cone walls are hydrated for swath satellite while Context is collapsed',
+  );
+  const swathPositionsBefore = Array.from(imagingWalls.positions);
+  // Measure ground-footprint radius from the cone walls (vertices after the apex).
+  const footprintRadiusM = (positions) => {
+    let maxR = 0;
+    for (let i = 3; i < positions.length; i += 3) {
+      const r = Math.hypot(positions[i], positions[i + 1], positions[i + 2]);
+      if (r > maxR) maxR = r;
+    }
+    return maxR;
+  };
+  const imagingExtentM = footprintRadiusM(swathPositionsBefore);
+
+  // Opening Context (SpotConditions takes ownership with owned:true) keeps one
+  // identical volume with the exact same swath geometry.
+  store.setRadiusRing(
+    {
+      lat: imagingSat.lat,
+      lon: imagingSat.lon,
+      altitudeM: imagingSat.altitudeM,
+      onGround: false,
+      key: store.card.key,
+    },
+    145,
+    { owned: true },
+  );
+  assert.equal(draw.set('context-sensor-volume')?.items.size, 1);
+  assert.deepEqual(
+    Array.from(draw.set('context-sensor-volume').items.get('walls').positions),
+    swathPositionsBefore,
+    'ownership handoff preserves identical swath cone geometry',
+  );
+
+  // Collapsing Context hands ownership back without dropping or altering the cone.
+  store.setRadiusRing(undefined, undefined, { owned: false });
+  assert.deepEqual(
+    Array.from(draw.set('context-sensor-volume').items.get('walls').positions),
+    swathPositionsBefore,
+  );
+
+  // Non-swath satellite (ISS) hydrates a narrower fallback sensor cone while collapsed.
+  assert.equal(
+    store.select(
+      { layerId: 'satellites', id: '25544' },
+      { fly: false, follow: false, reveal: false, openPanel: false },
+    ),
+    true,
+  );
+  await nextTick();
+  assert.equal(
+    railClicks,
+    0,
+    'second passive select still keeps Context closed',
+  );
+  const fallbackWalls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    fallbackWalls,
+    '3D sensor cone walls are hydrated for non-swath satellite too',
+  );
+  const fallbackExtentM = footprintRadiusM(Array.from(fallbackWalls.positions));
+  assert.ok(
+    Math.abs(imagingExtentM - 145_000) < 15_000,
+    `swath cone extent (${imagingExtentM} m) matches 290 km swath half-width (145 km)`,
+  );
+  assert.ok(
+    Math.abs(fallbackExtentM - 250_000) < 15_000,
+    `fallback cone extent (${fallbackExtentM} m) matches default 250 km Context radius`,
+  );
+
+  // Entering Cockpit removes the 3D sensor cone.
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  assert.equal(
+    draw.set('context-sensor-volume')?.items.size ?? 0,
+    0,
+    'Cockpit clears the 3D sensor cone',
+  );
+
+  // Exiting Cockpit re-hydrates the cone while still collapsed.
+  cockpit.publishPresence({ active: false });
+  await nextTick();
+  assert.ok(draw.set('context-sensor-volume')?.items.get('walls'));
+
+  // Turning off the satellites layer removes the 3D sensor cone.
+  satellitesEnabled = false;
+  store.layerRevision += 1;
+  await nextTick();
+  assert.equal(
+    draw.set('context-sensor-volume')?.items.size ?? 0,
+    0,
+    'turning off Satellites clears the 3D sensor cone',
+  );
+});
+
+test('programmatic satellite tracking (trackById / claimSelection) passively adopts WORLDVIEW-3 and hydrates its 3D imaging sensor cone', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const { draw, unbind } = bindFakeDraw(viewer, {
+    frame: { on: () => () => {} },
+    camera: {
+      pose: () => ({ heading: 0, pitch: -1, roll: 0 }),
+      on: () => () => {},
+      followed: null,
+      follow() {},
+      release() {},
+      cancelFlight() {},
+    },
+  });
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const wv3 = {
+    noradId: 40115,
+    id: '40115',
+    name: 'WORLDVIEW-3 (WV-3)',
+    lat: 34.1,
+    lon: -118.2,
+    latitude: 34.1,
+    longitude: -118.2,
+    altitudeM: 622_000,
+    altitudeKm: 622,
+    moving: true,
+    sensor: {
+      swathKm: 13.1,
+      imaging: {
+        id: 'worldview-3',
+        type: 'multispectral',
+        modes: [{ swathKm: 13.1 }],
+        narrowestSwathKm: 13.1,
+        altitudeKm: 617,
+      },
+    },
+  };
+  const satRow = {
+    id: 'satellites',
+    name: 'Satellites',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [wv3],
+      describeSatellite: (id) => (String(id) === '40115' ? wv3 : null),
+    },
+  };
+  const dataManager = {
+    isEnabled: (id) => id === 'satellites',
+    layers: new Map([['satellites', satRow]]),
+    getAll: () => [satRow],
+  };
+
+  const panel = document.createElement('div');
+  panel.id = 'global-context-panel';
+  panel.classList.add('collapsed');
+  const rail = document.createElement('button');
+  rail.className = 'panel-collapsed-rail';
+  let railClicks = 0;
+  rail.addEventListener('click', () => {
+    railClicks += 1;
+  });
+  panel.appendChild(rail);
+  document.body.appendChild(panel);
+
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    _resetSelectionForTest();
+    disconnect();
+    input.destroy();
+    unbind();
+    panel.remove();
+  });
+
+  // Simulate trackById(40115) calling claimSelection('satellites', 40115, { origin: 'programmatic' }).
+  claimSelection('satellites', 40115, { origin: 'programmatic' });
+  await nextTick();
+
+  assert.equal(store.card?.key, 'satellites:40115');
+  assert.equal(
+    railClicks,
+    0,
+    'programmatic trackById must not open collapsed desktop Context',
+  );
+  const walls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    walls,
+    'WORLDVIEW-3 3D imaging sensor cone walls render immediately on trackById',
+  );
+  assert.ok(
+    walls.positions.length > 0,
+    'WORLDVIEW-3 3D imaging sensor cone geometry is populated',
+  );
 });

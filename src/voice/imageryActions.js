@@ -25,6 +25,8 @@ import {
   tenMetreAllowed,
   boxSideKm,
   rankLatest,
+  siteCloudPct,
+  withinMaxCloud,
 } from '../layers/recentImagery/model.js';
 import {
   displacedLayerResult,
@@ -36,6 +38,8 @@ const LAYER_ID = 'recent-imagery';
 const SEARCH_WAIT_MS = 20_000;
 /** How long to wait for the chosen day's pixels before answering anyway. */
 const DRAPE_WAIT_MS = 8_000;
+/** A bound past the layer's own 3 s wait for cloud over the box. */
+const SITE_CLOUD_WAIT_MS = 5_000;
 const DAY_MS = 86_400_000;
 
 const round = (value) => Math.round(value);
@@ -120,10 +124,7 @@ export function selectImagery(
   const last = dayOf(to);
   const inRange = (candidate) =>
     (!first || candidate.day >= first) && (!last || candidate.day <= last);
-  const cloudOk = (candidate) =>
-    maxCloudPct === null ||
-    PRODUCTS[candidate.product]?.overview ||
-    (candidate.cloud && candidate.cloud.max <= maxCloudPct);
+  const cloudOk = (candidate) => withinMaxCloud(candidate, maxCloudPct);
   const eligible = (candidates || []).filter(
     (c) => c.availability !== 'empty' && inRange(c) && cloudOk(c),
   );
@@ -370,8 +371,25 @@ export async function findImagery(
       );
     if (snapshot.error && !snapshot.candidates.length)
       return fail('CATALOG_UNAVAILABLE', snapshot.error);
+    // 10 m days are picked by the cloud over the box, as START HERE picks
+    // them: wait while it is measured (the layer ends that wait in 3 s).
+    if (snapshot.siteWaiting) {
+      const measured = await waitFor(
+        layer,
+        (snap) => !snap.siteWaiting || !isOurs(snap),
+        { timeoutMs: SITE_CLOUD_WAIT_MS, isCurrent: current },
+      );
+      if (measured === 'cancelled')
+        return fail('CANCELLED', 'This request was superseded.', {
+          cancelled: true,
+        });
+      snapshot = layer.getSnapshot();
+      if (!isOurs(snapshot)) return displaced();
+    }
 
-    const { eligible, best } = selectImagery(snapshot.candidates, {
+    // Voice keeps to the catalog window: the panel's older clear days stay out.
+    const inWindow = snapshot.candidates.filter((c) => !c.older);
+    const { eligible, best } = selectImagery(inWindow, {
       ...(range || {}),
       maxCloudPct,
       truncated: snapshot.notes?.some((note) => /truncated/i.test(note)),
@@ -383,7 +401,7 @@ export async function findImagery(
         ok: true,
         action: 'find_imagery',
         count: 0,
-        total: snapshot.candidates.length,
+        total: inWindow.length,
         shown: null,
         say: `No imagery matches${maxCloudPct !== null ? ` under ${maxCloudPct}% cloud` : ''} — ${windowNote}.`,
         display: { window: windowNote },
@@ -423,7 +441,11 @@ export async function findImagery(
     const onMap = snapshot.shown?.a === best.key;
     const product = PRODUCTS[best.product];
     const source = sourceName(product, best.product);
-    const cloudPct = best.cloud ? round(best.cloud.max) : null;
+    // The figure the day was picked by: cloud over the box once measured.
+    const site = siteCloudPct(best);
+    const cloudPct =
+      site !== null ? round(site) : best.cloud ? round(best.cloud.max) : null;
+    const cloudWords = site !== null ? '% cloud here' : '% cloud';
     // The catalog stops at its record cap; say so rather than imply it is all.
     const capped = snapshot.notes?.find((note) => /truncated/i.test(note));
     const date = best.timeRange?.start || best.day;
@@ -431,7 +453,7 @@ export async function findImagery(
       ok: true,
       action: 'find_imagery',
       count: eligible.length,
-      total: snapshot.candidates.length,
+      total: inWindow.length,
       shown: {
         date: best.day,
         source,
@@ -440,7 +462,7 @@ export async function findImagery(
         onMap,
       },
       ...(areaName ? { area: areaName } : {}),
-      say: `${source} from ${best.day}${cloudPct !== null ? `, ${cloudPct}% cloud` : ''}${onMap ? '' : ' — still loading'}`,
+      say: `${source} from ${best.day}${cloudPct !== null ? `, ${cloudPct}${cloudWords}` : ''}${onMap ? '' : ' — still loading'}`,
       display: {
         acquired: date,
         window: windowNote,

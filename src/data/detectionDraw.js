@@ -8,7 +8,7 @@
  * and supplies the actual drawing surface.
  */
 import { formatNumber, t } from '../i18n/index.js';
-import { snapToHalfPixel } from '../overlays/pixelSnap.js';
+import { strokeCenter } from '../overlays/pixelSnap.js';
 
 /** @constant {number} Metres-to-feet conversion factor. */
 const M_TO_FT = 3.28084;
@@ -267,6 +267,8 @@ export function paintDetectionBracket(
   color,
   alpha = 1,
   coreWidth = 1.05,
+  casingAlpha = 0.27,
+  casingWidth = 2.15,
 ) {
   ctx.save?.();
   ctx.globalCompositeOperation = 'source-over';
@@ -277,10 +279,10 @@ export function paintDetectionBracket(
   ctx.strokeStyle = color;
   ctx.lineWidth = 4;
   ctx.stroke(path);
-  // Dialed-back dark casing: vanishes on dark ground, holds contrast on white roofs
-  ctx.globalAlpha = alpha * 0.27;
+  // Dark casing: vanishes on dark ground, holds contrast on sunlit concrete/roofs
+  ctx.globalAlpha = alpha * casingAlpha;
   ctx.strokeStyle = '#05080C';
-  ctx.lineWidth = 2.15;
+  ctx.lineWidth = casingWidth;
   ctx.stroke(path);
   // Crisp tier-coloured core
   ctx.globalAlpha = alpha;
@@ -295,24 +297,12 @@ export function paintTransitBracket(ctx, path, color, alpha = 1) {
   paintDetectionBracket(ctx, path, color, alpha, 1.05);
 }
 
-/** Centre strokes on half-pixels so 1 px cores align cleanly on retina/1x screens. */
+/** Use the same hairline offset as the callout leader. */
 export function appendTransitBracket(sink, sx, sy, halfW, halfH) {
-  appendCornerBracket(
-    sink,
-    snapToHalfPixel(sx),
-    snapToHalfPixel(sy),
-    Math.round(halfW),
-    Math.round(halfH),
-  );
+  appendCornerBracket(sink, strokeCenter(sx), strokeCenter(sy), halfW, halfH);
 }
 
-/** Centre diagonal half-bracket strokes on half-pixels for crisp fixed-fixture ticks. */
+/** Keep diagonal fixture ticks on the same moving origin as full brackets. */
 export function appendSnappedHalfBracket(sink, sx, sy, halfW, halfH) {
-  appendHalfBracket(
-    sink,
-    snapToHalfPixel(sx),
-    snapToHalfPixel(sy),
-    Math.round(halfW),
-    Math.round(halfH),
-  );
+  appendHalfBracket(sink, strokeCenter(sx), strokeCenter(sy), halfW, halfH);
 }

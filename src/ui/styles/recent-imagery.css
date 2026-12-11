@@ -55,6 +55,11 @@
   height: 22px;
 }
 
+/* A workflow run's readout has no place buttons: no row either. */
+.recent-imagery-readout .ri-actions-row[hidden] {
+  display: none;
+}
+
 /* 2 and 3b. One-line notice and hint: always there, empty or not. */
 .recent-imagery-readout .ri-line {
   height: 14px;
@@ -240,6 +245,65 @@
   line-height: 11px;
   letter-spacing: 0;
   color: var(--text-dim);
+}
+/* A day's cloud figure and bar: the run's layout shows them, in place of
+   the cloud line. */
+.recent-imagery-readout .ri-card-cloudpct,
+.recent-imagery-readout .ri-card-cloudbar {
+  display: none;
+}
+.recent-imagery-readout .ri-card-cloudpct {
+  font-size: 9.6px;
+  line-height: 13px;
+  color: var(--text-secondary);
+}
+.recent-imagery-readout .ri-card-cloudbar {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.recent-imagery-readout .ri-card-cloudbar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: rgba(201, 206, 211, 0.85);
+}
+/* A section's label in a run (Satellites, Days, Compare, On the map), as
+   Context's section labels. */
+.recent-imagery-readout .ri-label {
+  margin: 0.35rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(199, 214, 222, 0.7);
+}
+.recent-imagery-readout .ri-selection > .ri-label {
+  grid-column: 1 / -1;
+}
+.recent-imagery-readout .ri-days-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.recent-imagery-readout .ri-day-view {
+  display: flex;
+  flex: none;
+}
+.recent-imagery-readout .ri-day-view .gev-segment {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+}
+.recent-imagery-readout .ri-day-view .ui-icon {
+  font-size: 14px;
 }
 .recent-imagery-readout .ri-card-chips {
   display: grid;

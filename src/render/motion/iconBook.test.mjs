@@ -245,3 +245,27 @@ test('a batch the set refuses whole is written item by item: only the refused ar
   );
   assert.deepEqual(calls, [['c']]);
 });
+
+test('putMany forwards optional draw write options to drawSet.upsert', () => {
+  const calls = [];
+  const set = {
+    id: 'set:opts',
+    show: true,
+    upsert(...args) {
+      calls.push(args);
+    },
+    remove() {},
+    dispose() {},
+  };
+  const book = createIconBook(set);
+  const a = mover({ id: 'a' });
+  const b = mover({ id: 'b' });
+  book.putMany([a]);
+  book.putMany([b], { requestRender: false });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].length, 1);
+  assert.deepEqual(calls[0][0], [a]);
+  assert.equal(calls[1].length, 2);
+  assert.deepEqual(calls[1][0], [b]);
+  assert.deepEqual(calls[1][1], { requestRender: false });
+});

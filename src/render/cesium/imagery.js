@@ -38,7 +38,11 @@ import {
   shownAt,
   videoProvider,
 } from './imageryFrames.js';
-import { withTileRequestHook } from './tileRequests.js';
+import {
+  isLookAhead,
+  scheduleFetch,
+  withTileRequestHook,
+} from './tileRequests.js';
 import { createIonImagery } from './mapImagery.js';
 
 const SPLITS = { none: 'NONE', left: 'LEFT', right: 'RIGHT' };
@@ -281,6 +285,12 @@ function guarded(run) {
  * with none in flight (`busy`), the one `retrySoon` asks for. So layers
  * whose shared budget is full never keep the scene drawing while they
  * wait.
+ *
+ * A `fetchTile` tile is fetched through Cesium's request scheduler and
+ * holds one of its server's slots until it settles, while it defers too;
+ * one the scheduler declines is asked again on a later frame
+ * (`retrySoon`). A look-ahead request (`lookAheadRequest`) to a
+ * `fetchTile` layer only fetches its tile and settles to `undefined`.
  * @param {object} provider
  * @param {import('../contract/globe').ImagerySpec} spec
  * @param {{started: () => void, settled: () => void, retrySoon: () => void,
@@ -292,9 +302,7 @@ export function hookProvider(provider, spec, ctx) {
   const limit =
     spec.maxConcurrentRequests > 0 ? spec.maxConcurrentRequests : Infinity;
   let inFlight = 0;
-  async function fetchVia(tile) {
-    const url = xyzTileUrl(spec, provider.tilingScheme, tile);
-    const controller = new AbortController();
+  async function fetchVia(tile, url, controller, cacheOnly) {
     ctx.signals.add(controller);
     try {
       for (;;) {
@@ -305,8 +313,7 @@ export function hookProvider(provider, spec, ctx) {
         });
         controller.signal.throwIfAborted();
         if (answer?.defer) {
-          // Its budget slot is free while it waits, so a deferred tile
-          // never holds up the others.
+          // Frees its budget slot while it waits; it keeps its server slot.
           inFlight -= 1;
           try {
             await ctx.laterFrame();
@@ -322,6 +329,7 @@ export function hookProvider(provider, spec, ctx) {
           continue;
         }
         if (!answer || answer.missing) throw new MissingTile();
+        if (cacheOnly) return undefined;
         const blob = new Blob(
           [answer.bytes],
           answer.contentType ? { type: answer.contentType } : undefined,
@@ -333,9 +341,20 @@ export function hookProvider(provider, spec, ctx) {
     }
   }
 
+  /** Undefined when the scheduler declines the tile: asked again on a later frame. */
+  function scheduled(tile, request, cacheOnly) {
+    const url = xyzTileUrl(spec, provider.tilingScheme, tile);
+    return scheduleFetch(request, url, (controller) =>
+      fetchVia(tile, url, controller, cacheOnly),
+    );
+  }
+
   return withTileRequestHook(provider, {
     requestImage({ x, y, level, request }, ask) {
       const tile = { x, y, level };
+      // A look-ahead request only warms the cache (the browser's or the
+      // host's): its bytes are neither decoded nor transformed.
+      const cacheOnly = Boolean(spec.fetchTile) && isLookAhead(request);
       // Deferred by the budget: the request in flight asks for a frame as
       // it settles, so none is asked for here.
       let waitsOnBudget = false;
@@ -345,7 +364,20 @@ export function hookProvider(provider, spec, ctx) {
           return undefined;
         }
         waitsOnBudget = false;
-        const started = spec.fetchTile ? fetchVia(tile) : guarded(ask);
+        const started = spec.fetchTile
+          ? guarded(() =>
+              scheduled(
+                tile,
+                request ??
+                  new Cesium.Request({
+                    throttle: false,
+                    throttleByServer: true,
+                    type: Cesium.RequestType.IMAGERY,
+                  }),
+                cacheOnly,
+              ),
+            )
+          : guarded(ask);
         if (!started) {
           // Cesium's own request limits deferred it: one later frame asks
           // again.
@@ -356,7 +388,7 @@ export function hookProvider(provider, spec, ctx) {
         ctx.started();
         if (request) ctx.requests?.add(request);
         let result = Promise.resolve(started);
-        if (spec.tileTransform)
+        if (spec.tileTransform && !cacheOnly)
           result = result.then((image) => transformTile(spec, tile, image));
         return result.finally(() => {
           inFlight -= 1;
@@ -734,6 +766,7 @@ export function createCesiumImagery(
           clock: options.clock === 'own' ? 'own' : 'scene',
           own: null,
           at: null,
+          shownIndex: null,
           announced: null,
           layers: new Map(),
           videos: source.kind === 'video' ? createTileVideos() : null,
@@ -784,6 +817,8 @@ export function createCesiumImagery(
             signals: entry.signals,
             urgency: () =>
               timed.at?.nearest === frame.slot ? 'shown' : 'prefetch',
+            started: record.ctx.started,
+            settled: record.ctx.settled,
           })
         : timed.video
           ? videoProvider(record.spec, frame, timed.videos)
@@ -880,6 +915,38 @@ export function createCesiumImagery(
         : timed.decoded
           ? decodedHeld(timed.decoded, at, timed.prefetch, ms)
           : heldFrames(timed.frames, at, timed.prefetch);
+      // Decoded timed layers keep the last drawn slot visible while a new
+      // target slot loads invisibly at alpha 0, avoiding blank flashes during
+      // scrubs and cold jumps. A gap (`!at`) clears the retained slot.
+      let retained = null;
+      if (timed.decoded) {
+        if (!at) {
+          timed.shownIndex = null;
+          timed.announced = null;
+        } else {
+          const targetSlot = at.nearest;
+          const targetEntry = timed.layers.get(targetSlot);
+          const keptEntry =
+            timed.shownIndex !== null
+              ? timed.layers.get(timed.shownIndex)
+              : null;
+          if (!keptEntry || keptEntry.layer.isDestroyed())
+            timed.shownIndex = null;
+          if (
+            timed.shownIndex !== null &&
+            timed.shownIndex !== targetSlot &&
+            targetEntry &&
+            !targetEntry.layer.isDestroyed() &&
+            frameDrawn(targetEntry)
+          ) {
+            timed.shownIndex = targetSlot;
+          }
+          if (timed.shownIndex !== null && timed.shownIndex !== targetSlot) {
+            retained = timed.shownIndex;
+            if (!held.includes(retained)) held.push(retained);
+          }
+        }
+      }
       for (const [index, entry] of timed.layers)
         if (!held.includes(index) || entry.layer.isDestroyed()) {
           dropFrameLayer(entry);
@@ -888,7 +955,10 @@ export function createCesiumImagery(
       // Frames can drape even while their parent's provider is loading.
       const next = hostFor(record);
       const host = usable(next) ? next : null;
-      const weights = new Map(at?.shown.map((s) => [s.index, s.weight]));
+      const weights =
+        timed.decoded && retained !== null
+          ? new Map([[retained, 1]])
+          : new Map(at?.shown.map((s) => [s.index, s.weight]));
       let place = host ? firstFrameIndex(record, host) : -1;
       for (const index of held.sort((a, b) => a - b)) {
         let entry = timed.layers.get(index);
@@ -901,7 +971,8 @@ export function createCesiumImagery(
         }
         const layer = entry.layer;
         const weight = weights.get(index);
-        // Prefetched frames load unseen: shown, at alpha 0.
+        // Prefetched frames (and an incoming decoded frame staged behind a
+        // retained slot) load unseen: shown, at alpha 0.
         layer.show = record.show;
         layer.alpha = weight === undefined ? 0 : record.alpha * weight;
         layer.splitDirection = Cesium.SplitDirection[SPLITS[record.split]];
@@ -953,6 +1024,17 @@ export function createCesiumImagery(
       if (time === timed.announced) continue;
       if (!timed.at.shown.every((s) => frameDrawn(timed.layers.get(s.index))))
         continue;
+      if (timed.decoded) {
+        const wasRetaining =
+          timed.shownIndex !== null && timed.shownIndex !== time;
+        timed.shownIndex = time;
+        // The candidate just finished at alpha 0 behind the retained frame:
+        // request the frame that swaps it to visible alpha before announcing.
+        if (wasRetaining) {
+          requestRender('imagery');
+          continue;
+        }
+      }
       timed.announced = time;
       record.listeners.frameReady.fire(time);
     }

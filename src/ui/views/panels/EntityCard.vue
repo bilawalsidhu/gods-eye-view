@@ -5,7 +5,7 @@ import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
 import { prefersReducedMotion } from '../../../reducedMotion.js';
-import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
+import { formatDate, formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { contextAgeText, durationText } from '../../contextTime.js';
 import { approximatePosition } from '../../distanceText.js';
 import { factFigure, factLabel, factValue, isCoverageLineCard, missionCardKey, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
@@ -32,6 +32,7 @@ import ItemCharts from './ItemCharts.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
 import { usePinnedStore } from '../../stores/pinned.js';
+import { useAreasStore } from '../../stores/areas.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
@@ -40,6 +41,9 @@ import { PLACE_LAYER, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
+import DrawnShapeWorkflows from './DrawnShapeWorkflows.vue';
+import DrawnShapeControls from './DrawnShapeControls.vue';
+import { useDisplayStore } from '../../stores/display.js';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
 import { SUGGESTED_LAYERS_SHOWN } from '../../layerSuggestions.js';
@@ -52,6 +56,8 @@ import UiEmpty from '../../kit/UiEmpty.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { rideFaceFor } from '../../rideFace.js';
+import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
+import { clearDayNote, localizeNotice } from '../../recentImagery/notices.js';
 
 // The Context panel's card for one thing on the map. Every card is the same
 // card, in one order: its top image, then its name with one small line on
@@ -64,6 +70,7 @@ const props = defineProps({
   embeddedClose: { type: Function, default: null },
 });
 const store = useEntityCardStore();
+const display = useDisplayStore();
 
 function closeCard() {
   if (props.embeddedClose) props.embeddedClose();
@@ -126,6 +133,63 @@ function openPinnedLayer() {
   finder.pick([layer.id]);
 }
 
+// A site with an outline offers Recent Imagery over all of it; a fire's
+// perimeter says how old it is, as the imagery may be newer.
+const imageryHereLabel = computed(() => {
+  const current = card.value;
+  if (!current?.outline) return '';
+  // The published rows first: the card refreshes often, and a full read of
+  // the layers costs more.
+  const row = store.inspectorRows.find(layer => layer.id === IMAGERY_LAYER)
+    ?? omnibar.controls?.layers?.().find(layer => layer.id === IMAGERY_LAYER);
+  if (!offersImageryHere(current, store.layerModule(IMAGERY_LAYER), row)) return '';
+  const at = current.outline.at;
+  // A feed's time outside the Date range is no date either.
+  if (!Number.isFinite(new Date(at ?? NaN).getTime())) return t('Recent imagery here');
+  const otherYear = new Date(at).getUTCFullYear() !== new Date().getUTCFullYear();
+  const date = formatDate(at, { day: 'numeric', month: 'short', ...(otherYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+  return t('Recent imagery here · perimeter {date}', { date });
+});
+// Why a site gets only its centre, or no box: Inspect, which would say so,
+// stays hidden while the card is open.
+const SITE_CENTRED = 'Site is larger than one box covers · showing its centre';
+function openImageryHere() {
+  // The box is chosen before the first await, so the layer's answer is in
+  // its snapshot now, before turning the layer on can replace it.
+  void store.imageryHere();
+  const snapshot = store.layerModule(IMAGERY_LAYER)?.getSnapshot?.();
+  const said = snapshot?.boxError || (snapshot?.notice === SITE_CENTRED ? SITE_CENTRED : '');
+  setFlyNote(said ? { text: localizeNotice(said) } : '');
+  stopClearDay?.();
+  clearDayText.value = '';
+  // A refused site has no box of its own: the layer still holds the last one.
+  if (snapshot?.box && !snapshot.boxError) watchClearDay(store.layerModule(IMAGERY_LAYER), snapshot.box);
+}
+
+// Once the site's search settles, the card says when no clear day was found
+// (or how old the clear one is), for as long as the site's box is the one
+// shown. It shows whenever no passing fly note does, so Fly to keeps it.
+const clearDayText = ref('');
+let stopClearDay = null;
+function watchClearDay(layer, box) {
+  if (typeof layer?.subscribe !== 'function') return;
+  const site = JSON.stringify(box);
+  const check = (snapshot) => {
+    if (JSON.stringify(snapshot?.box ?? null) !== site) {
+      stopClearDay?.();
+      clearDayText.value = '';
+      return;
+    }
+    clearDayText.value = clearDayNote(snapshot);
+  };
+  const unsubscribe = layer.subscribe((snapshot) => check(snapshot ?? layer.getSnapshot()));
+  stopClearDay = () => {
+    unsubscribe();
+    stopClearDay = null;
+  };
+  check(layer.getSnapshot());
+}
+
 // A matching frame can supply a label for the camera card.
 const cctv = useCctvStore();
 const { frame: cctvFrame } = storeToRefs(cctv);
@@ -159,12 +223,25 @@ function setFlyNote(text) {
   flyNoteTimer = text ? setTimeout(() => setFlyNote(''), FLY_NOTE_MS) : 0;
   flyNote.value = text;
 }
-const flyTo = () => setFlyNote(FLY_HELD[store.flyTo()] || '');
+// A drawn shape's Fly to frames the whole shape, as Draw's row does.
+const drawnMarkId = computed(() => card.value?.place?.drawn?.markId ?? null);
+const flyTo = () => {
+  const markId = drawnMarkId.value;
+  if (markId) display.act('flyToDrawMark', markId);
+  else setFlyNote(FLY_HELD[store.flyTo()] || '');
+};
 watch(
   () => card.value?.key,
-  () => setFlyNote(''),
+  () => {
+    stopClearDay?.();
+    clearDayText.value = '';
+    setFlyNote('');
+  },
 );
-onBeforeUnmount(() => clearTimeout(flyNoteTimer));
+onBeforeUnmount(() => {
+  stopClearDay?.();
+  clearTimeout(flyNoteTimer);
+});
 
 // Plays the store's controls cue, also when the card mounts after it.
 const actions = ref(null);
@@ -261,8 +338,19 @@ const orbitTiles = computed(() => {
   if (!Number.isFinite(orbit?.inclinationDeg)) return [];
   return [{ field: 'inclination', label: t('Inclination'), number: `${formatNumber(orbit.inclinationDeg, { maximumFractionDigits: 1 })}°`, unit: '' }];
 });
-// The records keep only a positive sensor width (widestSwathKm).
-const swathKm = computed(() => satellite.value?.sensor?.swathKm ?? null);
+// Only report a swath width when the sensor actually has a drawable ground
+// swath at this altitude (geostationary imagers fall back to Context radius).
+const swathKm = computed(() => {
+  const sensor = satellite.value?.sensor;
+  if (!sensor?.swathKm) return null;
+  if (sensor.imaging) {
+    const altM = Number.isFinite(card.value?.altitudeM)
+      ? card.value.altitudeM
+      : Number(sensor.imaging.altitudeKm) * 1000;
+    if (!store.hasDrawableSwath(sensor.imaging, altM)) return null;
+  }
+  return sensor.swathKm;
+});
 const launchFacts = computed(() => satelliteCardFacts(satellite.value));
 
 // A street-level photo: its source and capture date on the
@@ -290,6 +378,7 @@ const camera = computed(() => {
 });
 const docked = useDockedStore();
 const pinned = usePinnedStore();
+const areas = useAreasStore();
 // Every figure a camera can show, each either in the row of figures or under
 // More details, never both. The row has city, field of view and range; a
 // missing one's place goes to facing, refresh, then provider. A row of fewer
@@ -586,6 +675,10 @@ const cardMark = computed(() => (card.value ? markKind(card.value.layerId, card.
 const kindLine = computed(() => {
   const current = card.value;
   if (!current) return '';
+  if (current.layerId === PLACE_LAYER && current.place?.drawn) {
+    const kind = current.place.drawn.kind;
+    return kind === 'line' ? t('Drawn line') : kind === 'point' ? t('Drawn point') : t('Drawn area');
+  }
   if (current.layerId === PLACE_LAYER)
     return current.place?.airport ? t('Place · airport') : current.place?.from === 'spot' ? t('Place · spot') : t('Place · from search');
   const layer = current.layerName || '';
@@ -637,6 +730,8 @@ watch(
               <span v-if="subtitle || card.countryCode" class="entity-card__subtitle" :title="subtitle || undefined">
                 <OwnerFlag v-if="card.countryCode" :mark="flag" class="entity-card__flag" picture-class="entity-card__flag--picture" />{{ subtitle }}
               </span>
+              <!-- A simulated contact's card always says so, in the line's own type, never hidden. -->
+              <span v-if="card.simulated" class="entity-card__source-line entity-card__simulated">{{ t('SIM TRACK') }}</span>
               <span v-if="sourceLine" class="entity-card__source-line" :class="`entity-card__source-line--${sourceLine.tone}`">{{ sourceLine.text }}</span>
               <span v-if="card.obscured && position" class="entity-card__source-line entity-card__where">{{ position }}</span>
             </div>
@@ -668,7 +763,11 @@ watch(
               <UiButton v-else class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'fly' }" @click="flyTo">
                 <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}
               </UiButton>
-              <UiButton class="entity-card__action entity-card__action--pin" :pressed="isPinned" :disabled="pinWaits" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
+              <!-- A drawn shape lives in Areas, not Pinned: its card opens its page there. -->
+              <UiButton v-if="drawnMarkId" class="entity-card__action" data-entity-action="areas" :title="t('Open {name}', { name: shownTitle })" @click="areas.openArea(`drawn:${drawnMarkId}`)">
+                <UiIcon name="pentagon" :size="null" />{{ t('Areas') }}
+              </UiButton>
+              <UiButton v-else class="entity-card__action entity-card__action--pin" :pressed="isPinned" :disabled="pinWaits" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
                 <UiIcon name="keep" :size="null" />{{ isPinned ? t('Pinned') : t('Pin') }}
               </UiButton>
               <UiButton v-if="cameraDockKey" class="entity-card__action entity-card__action--dock" :pressed="cameraDocked" pressed-class="entity-card__action--on" :title="t('Dock this view bottom right')" @click="toggleCameraDock">
@@ -679,9 +778,15 @@ watch(
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
               </UiButton>
             </div>
+            <UiButton v-if="imageryHereLabel" class="entity-card__action entity-card__action--imagery" data-imagery-here @click="openImageryHere">
+              <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
+            </UiButton>
           </div>
-          <p class="entity-card__fly-note" role="status">{{ flyNote ? t(flyNote) : '' }}</p>
+          <!-- A drawn shape's own controls: colour, name, Hide on map, Remove. -->
+          <DrawnShapeControls v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
+          <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
+          <DrawnShapeWorkflows v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>

@@ -108,6 +108,12 @@
   background: #03080d;
 }
 
+/* The notice is absolutely positioned and gives the box no height. */
+.bhote-embedded-callout-player.is-consent {
+  position: relative;
+  min-height: 150px;
+}
+
 .bhote-embedded-callout.is-youtube {
   width: min(280px, calc(100% - 36px));
   max-height: min(228px, calc(100% - 36px));

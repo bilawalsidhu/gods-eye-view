@@ -246,7 +246,7 @@ test('invalid numerical search options return promptly without unbounded scans',
     { coarseStepSec: 0 },
     { coarseStepSec: -1 },
     { horizonHours: Infinity },
-    { horizonHours: 73 },
+    { horizonHours: 86 },
     { fineStepSec: NaN },
     { latDeg: 91 },
     { fromMs: NaN },
@@ -262,6 +262,131 @@ test('visibility catches a short overlap between shadow exit and dawn', () => {
   );
   assert.equal(
     hasVisibleInterval(0, 5000, (t) => [t >= 2500, t <= 2400]),
+    false,
+  );
+});
+
+test('a slow orbit keeps its long pass exact: rise, set and peak (navigation-like, about 2 orbits a day)', () => {
+  // GPS-like elements for the same 2008 epoch as the ISS above.
+  const satrec = twoline2satrec(
+    '1 24876U 97035A   08264.20231936  .00000024  00000-0  10000-3 0  4392',
+    '2 24876  55.4542 182.2364 0039437 115.0428 245.4086  2.00563208 81375',
+  );
+  const elevAt = (ms) =>
+    lookAnglesAt(satrec, ms, AUSTIN.latDeg, AUSTIN.lonDeg).elevDeg;
+  let pass = findNextSatellitePass({ satrec, ...AUSTIN, fromMs: FROM_MS });
+  // A pass already up at the start is clipped there: take the next whole one.
+  if (pass && pass.riseMs === FROM_MS)
+    pass = findNextSatellitePass({
+      satrec,
+      ...AUSTIN,
+      fromMs: pass.setMs + 1000,
+    });
+  assert.ok(pass && pass.setMs - pass.riseMs > 3_600_000, 'a pass of hours');
+  assert.ok(
+    elevAt(pass.riseMs - 2000) < 10 && elevAt(pass.riseMs + 2000) >= 10,
+  );
+  assert.ok(elevAt(pass.setMs - 2000) >= 10 && elevAt(pass.setMs + 2000) < 10);
+  let best = { ms: pass.riseMs, deg: -90 };
+  for (let ms = pass.riseMs; ms <= pass.setMs; ms += 1000) {
+    const deg = elevAt(ms);
+    if (deg > best.deg) best = { ms, deg };
+  }
+  assert.ok(
+    Math.abs(pass.maxElevDeg - best.deg) < 0.02,
+    `peak ${pass.maxElevDeg}° against ${best.deg}°`,
+  );
+  assert.ok(Math.abs(pass.maxElevMs - best.ms) < 120_000);
+});
+
+test('a slow but eccentric orbit keeps its fast perigee pass exact (Molniya-like, about 2 orbits a day)', () => {
+  const satrec = twoline2satrec(
+    '1 24876U 97035A   08264.20231936  .00000024  00000-0  10000-3 0  4392',
+    '2 24876  63.4000 182.2364 7400000 270.0000 245.4086  2.00600000 81375',
+  );
+  const latDeg = -62;
+  let short = 0;
+  let worst = 0;
+  for (let lonDeg = -180; lonDeg < 180; lonDeg += 20) {
+    const pass = findNextSatellitePass({
+      satrec,
+      latDeg,
+      lonDeg,
+      fromMs: FROM_MS,
+      horizonHours: 48,
+    });
+    if (!pass || pass.setMs - pass.riseMs > 20 * 60_000) continue;
+    short += 1;
+    let best = -90;
+    for (let ms = pass.riseMs; ms <= pass.setMs; ms += 1000)
+      best = Math.max(best, lookAnglesAt(satrec, ms, latDeg, lonDeg).elevDeg);
+    worst = Math.max(worst, Math.abs(pass.maxElevDeg - best));
+  }
+  assert.ok(short >= 3, `${short} perigee passes`);
+  // The 5 s walk is within about 0.05° here; a 30 s one was 6.7° off.
+  assert.ok(worst < 0.1, `peak off by ${worst.toFixed(3)}°`);
+});
+
+test('a slow pass still climbing when the window ends peaks at the window end, not at the last step before it', () => {
+  const satrec = twoline2satrec(
+    '1 24876U 97035A   08264.20231936  .00000024  00000-0  10000-3 0  4392',
+    '2 24876  55.4542 182.2364 0039437 115.0428 245.4086  2.00563208 81375',
+  );
+  let whole = findNextSatellitePass({ satrec, ...AUSTIN, fromMs: FROM_MS });
+  if (whole && whole.riseMs === FROM_MS)
+    whole = findNextSatellitePass({
+      satrec,
+      ...AUSTIN,
+      fromMs: whole.setMs + 1000,
+    });
+  assert.ok(whole && whole.maxElevMs - whole.riseMs > 30 * 60_000);
+  // The window ends 20 min 13 s after the rise, well before the peak.
+  const fromMs = whole.riseMs - 60_000;
+  const endMs = whole.riseMs + 20 * 60_000 + 13_000;
+  const cut = findNextSatellitePass({
+    satrec,
+    ...AUSTIN,
+    fromMs,
+    horizonHours: (endMs - fromMs) / 3_600_000,
+  });
+  const atEnd = lookAnglesAt(satrec, endMs, AUSTIN.latDeg, AUSTIN.lonDeg);
+  assert.equal(cut.setMs, endMs);
+  assert.ok(
+    Math.abs(cut.maxElevMs - endMs) <= 1000,
+    `peak ${Math.round((endMs - cut.maxElevMs) / 1000)} s before the window end`,
+  );
+  assert.ok(Math.abs(cut.maxElevDeg - atEnd.elevDeg) < 0.01);
+});
+
+test('visibility looks at each sampled moment once, every 5 s on a pass of up to an hour', () => {
+  let calls = 0;
+  const never = () => {
+    calls += 1;
+    return [true, false];
+  };
+  assert.equal(hasVisibleInterval(0, 600_000, never), false);
+  assert.equal(calls, 121);
+});
+
+test('visibility on a long pass samples at a step that grows with it, and still finds a short overlap', () => {
+  const hours5 = 5 * 3_600_000;
+  let calls = 0;
+  assert.equal(
+    hasVisibleInterval(0, hours5, () => {
+      calls += 1;
+      return [true, false];
+    }),
+    false,
+  );
+  assert.ok(calls <= 721, `${calls} looks at a 5 h pass`);
+  // Sunlit until the middle, dark from 3 s before it: 3 s of overlap.
+  const middle = hours5 / 2 + 7_000;
+  assert.equal(
+    hasVisibleInterval(0, hours5, (t) => [t <= middle, t >= middle - 3000]),
+    true,
+  );
+  assert.equal(
+    hasVisibleInterval(0, hours5, (t) => [t <= middle - 3000, t >= middle]),
     false,
   );
 });

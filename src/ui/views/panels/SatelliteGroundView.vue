@@ -1,150 +1,118 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { greatCircleKm } from '../../../geoDistance.js';
-import { nearestCity } from '../../../data/wikidataCities.js';
-import { placeBelow } from '../../../data/placeBelow.js';
-import { cardImagery, imageryBlock, imageryCredit, onTileMap } from '../../mapTiles.js';
-import { GROUND_VIEW_WIDTH_PX, groundFrame, swathPaths } from '../../satelliteSwath.js';
+import { createPlaceTracker } from '../../../data/placeBelow.js';
+import { worldClock } from '../../../time/worldClock.js';
+import { groundTrackPaths, swathPath, worldLandPath } from '../../satelliteSwath.js';
 
-// The ground beneath the satellite, from cardImagery(). The still is
-// retaken as the satellite moves, and its tiles load only while the view shows.
-// With a swath, the view stands back so the swath, drawn to scale as a
-// faint outline, takes about half its width, with the coast and
-// places round it. Without one, near a town it looks close in, at
-// street-block scale; over open water or empty land, where a close view
-// would be a blank, it stands well back so coasts and terrain show. The
-// imagery's credit sits at the foot. The long form expands on demand.
 const props = defineProps({
   lat: { type: Number, default: null },
   lon: { type: Number, default: null },
-  /** Whether the view is the one showing; each showing takes a new still. */
-  active: { type: Boolean, default: false },
-  /** The swath it sees, in km: drawn to scale on the ground when known. */
+  active: Boolean,
   swathKm: { type: Number, default: null },
+  noradId: { type: [String, Number], default: null },
+  groundTrack: { type: Function, default: null },
 });
 
-const hasSwath = computed(() => Number.isFinite(props.swathKm) && props.swathKm > 0);
+const land = ref('');
+const track = shallowRef(null);
+const near = ref('');
+const places = createPlaceTracker({
+  onPlace(place) {
+    near.value = place?.near || place?.division || place?.name || '';
+  },
+});
+const marker = computed(() => track.value?.centre ?? (
+  Number.isFinite(props.lat) && Number.isFinite(props.lon) ? { lat: props.lat, lon: props.lon } : null
+));
+const swath = computed(() => marker.value && swathPath(marker.value.lat, marker.value.lon, props.swathKm));
+const coordinates = computed(() => {
+  if (!marker.value) return '';
+  const { lat, lon } = marker.value;
+  return `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
+});
+const satelliteTime = worldClock.timeFor('satellites');
+let lastSample = null;
 
-const CLOSE_ZOOM = 13;
-const WIDE_ZOOM = 4;
-
-const root = ref(null);
-/** The view's laid-out width, or the usual one before layout. */
-function viewWidth() {
-  const width = root.value?.getBoundingClientRect?.().width;
-  return Number.isFinite(width) && width > 0 ? width : GROUND_VIEW_WIDTH_PX;
-}
-
-/** The spot the still was taken at, how close it looks and what is near. */
-const spot = ref(null);
-let taking = 0;
-let takenAt = 0;
-let framedWidth = 0;
-async function take() {
-  if (!Number.isFinite(props.lat) || !Number.isFinite(props.lon)) return;
-  const lat = props.lat;
-  const lon = props.lon;
-  const turn = ++taking;
-  takenAt = Date.now();
-  let city = null;
+function refresh() {
+  lastSample = satelliteTime();
+  let sample;
   try {
-    city = await nearestCity(lat, lon, { radiusKm: 40, nearKm: 15 });
+    sample = props.groundTrack?.();
   } catch {
-    city = null;
+    sample = null;
   }
-  if (turn !== taking) return;
-  framedWidth = hasSwath.value ? viewWidth() : 0;
-  const frame = hasSwath.value ? groundFrame(lat, props.swathKm, framedWidth) : null;
-  const zoom = frame ? frame.zoom : city ? CLOSE_ZOOM : WIDE_ZOOM;
-  spot.value = { lat, lon, zoom, scale: frame?.scale ?? 1, near: city?.name || '' };
-  if (city?.name) return;
-  // The still is already visible while bundled geography names this point.
-  const place = await placeBelow(lat, lon).catch(() => null);
-  if (turn === taking && place?.name) {
-    spot.value = { ...spot.value, near: place.division || place.name };
-  }
+  const own = props.noradId != null && String(sample?.noradId) === String(props.noradId);
+  const paths = own && Array.isArray(sample?.points) && groundTrackPaths(sample.points, sample.atMs);
+  track.value = paths ? { ...paths, noradId: sample.noradId, atMs: sample.atMs } : null;
+  if (marker.value) places.update(marker.value.lat, marker.value.lon, Date.now(), 15);
 }
+
 watch(
-  () => props.active,
-  (shown) => {
-    if (shown) void take();
-    else taking++; // Discard a city lookup that started while this card was visible.
+  () => [props.active, props.noradId, props.groundTrack],
+  ([active], _, onCleanup) => {
+    places.reset();
+    near.value = '';
+    if (!active) {
+      if (String(track.value?.noradId) !== String(props.noradId)) track.value = null;
+      return;
+    }
+    let current = true;
+    worldLandPath().then(
+      path => { if (current) land.value = path; },
+      () => {}, // The marker and track remain usable while land is unavailable.
+    );
+    refresh();
+    let jumps = worldClock.getState().jumps;
+    const off = worldClock.subscribe(state => {
+      if (state.jumps === jumps) return;
+      jumps = state.jumps;
+      places.reset();
+      near.value = '';
+      refresh();
+    });
+    // While visible, sample once a second of wall time. A paused clock needs
+    // no new propagation. Scrubs above refresh even at the same ground point.
+    const timer = setInterval(() => {
+      if (satelliteTime() !== lastSample) refresh();
+    }, 1000);
+    onCleanup(() => {
+      current = false;
+      places.reset();
+      clearInterval(timer);
+      off();
+    });
   },
   { immediate: true },
 );
-// Resizing changes the scale of the current still, not its location or age.
-watch(
-  () => props.active && hasSwath.value && root.value,
-  (element, _, onCleanup) => {
-    if (!element || typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
-      if (!spot.value || !props.active || !hasSwath.value || width <= 0 || width === framedWidth) return;
-      const { zoom, scale } = groundFrame(spot.value.lat, props.swathKm, width);
-      framedWidth = width;
-      spot.value = { ...spot.value, zoom, scale };
-    });
-    observer.observe(element);
-    onCleanup(() => observer.disconnect());
-  },
-);
-// A swath that only becomes known after the still was taken reframes it.
-watch(hasSwath, (now) => now && props.active && take());
-// The ground under the craft moves on (several kilometres a second), so the
-// still is taken again while it shows once the craft has gone a quarter of
-// its swath (25 km without one) from it, at most every RETAKE_MS: the
-// picture and its label stay on the ground it sees now, as Nearby does.
-const RETAKE_MS = 30_000;
-watch(
-  () => [props.lat, props.lon],
-  ([lat, lon]) => {
-    const was = spot.value;
-    if (!props.active || !was || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
-    const reach = hasSwath.value ? props.swathKm / 4 : 25;
-    if (greatCircleKm(was, { lat, lon }) <= reach) return;
-    if (Date.now() - takenAt < RETAKE_MS) return;
-    void take();
-  },
-);
-
-const look = cardImagery();
-const onMap = computed(() => Boolean(look && spot.value) && onTileMap(spot.value.lat));
-const block = computed(() => (spot.value ? imageryBlock(look, spot.value.lat, spot.value.lon, spot.value.zoom) : { tiles: [], labels: [] }));
-const credit = imageryCredit(look);
-
-// The geographic boundary uses the same origin, zoom and scale as the tiles.
-const swath = computed(() => {
-  if (!hasSwath.value || !onMap.value) return null;
-  const { lat, lon, zoom } = spot.value;
-  return swathPaths(lat, lon, props.swathKm, zoom);
-});
-
-const where = computed(() => {
-  if (!spot.value) return '';
-  const { lat, lon } = spot.value;
-  return `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
+// A host may replace its satellite clock independently of the page's clock.
+watch(() => [props.lat, props.lon], ([lat, lon], [wasLat, wasLon]) => {
+  if (!props.active || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  if (!track.value || greatCircleKm({ lat: wasLat, lon: wasLon }, { lat, lon }) > 25) refresh();
 });
 </script>
 
 <template>
-  <div ref="root" class="satellite-ground" :class="{ 'satellite-ground--no-imagery': !look }">
-    <div :key="where" class="satellite-ground__map" aria-hidden="true">
-      <div class="satellite-ground__scale" :style="spot && spot.scale !== 1 ? { transform: `scale(${spot.scale})` } : undefined">
-        <div class="satellite-ground__imagery">
-          <img v-for="tile in block.tiles" crossorigin="anonymous" :key="tile.key" class="satellite-ground__tile" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
-          <img v-for="tile in block.labels" crossorigin="anonymous" :key="`labels-${tile.key}`" class="satellite-ground__tile satellite-ground__tile--labels" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
-        </div>
-        <svg v-if="swath" class="satellite-ground__swath" aria-hidden="true">
-          <path class="satellite-ground__swath-fill" :d="swath.fill" />
-          <path class="satellite-ground__swath-edge" :d="swath.outline" />
-        </svg>
-      </div>
+  <div class="satellite-ground">
+    <div class="satellite-ground__label">
+      <span>{{ near }}</span><strong dir="ltr">{{ coordinates }}</strong>
     </div>
-    <span v-if="onMap" class="satellite-ground__point" aria-hidden="true"></span>
-    <span v-if="spot" class="satellite-ground__label"><strong>{{ spot.near ? `${spot.near} · ${where}` : where }}</strong></span>
-    <details v-if="onMap" class="satellite-ground__credit">
-      <summary class="map-credit">{{ credit.short }}</summary>
-      <small class="map-credit">{{ credit.full }}</small>
-    </details>
+    <svg class="satellite-ground__map" viewBox="-180 -90 360 180" aria-hidden="true">
+      <svg x="-180" y="-90" width="360" height="180" viewBox="-180 -90 360 180" overflow="hidden">
+        <path class="satellite-ground__land" :d="land" />
+        <path class="satellite-ground__grid" d="M-180 -60H180M-180 -30H180M-180 0H180M-180 30H180M-180 60H180M0 -90V90" />
+        <g v-if="track" class="satellite-ground__track" :data-norad-id="track.noradId" :data-at-ms="track.atMs">
+          <path class="satellite-ground__past" :d="track.past" />
+          <path class="satellite-ground__future" :d="track.future" />
+          <path class="satellite-ground__arrows" :d="track.arrows" />
+        </g>
+        <path v-if="swath" class="satellite-ground__swath" :d="swath" />
+        <g v-if="marker" :transform="`translate(${marker.lon} ${-marker.lat})`">
+          <circle class="satellite-ground__halo" r="4.5" />
+          <circle class="satellite-ground__point" r="2" />
+        </g>
+      </svg>
+    </svg>
+    <small v-if="land" class="satellite-ground__credit" translate="no">Natural Earth</small>
   </div>
 </template>

@@ -1,3 +1,4 @@
+import { alignOverlayAnchor } from './pixelSnap.js';
 import {
   HOST_OCCLUDER_SELECTOR,
   HUD_TEXT_SELECTOR,
@@ -11,6 +12,16 @@ import {
   CYBER_SONAR_RENDER_INTERVAL_MS,
 } from '../cyberSonar.js';
 import { getKeyholeFadeTuning, getKeyholeGeometry } from '../celestialRing.js';
+import { styleStagesOf } from '../styles/styleStages.js';
+import {
+  TUBE_ANCHOR_CULL_RADIUS,
+  TUBE_OVERLAY_CLIP_RADIUS,
+  apertureCircle,
+  createSensorOptics,
+  insideAperture,
+  readSensorOptics,
+  warpScenePixel,
+} from '../styles/sensorWarp.js';
 import { BoundedCohort, stableIdentityHash } from '../data/detectionCohort.js';
 import {
   LabelArbiter,
@@ -29,8 +40,10 @@ import {
   paintOverlayEntry,
   placementVariants,
   setWorldOverlayDrawTheme,
+  setWorldOverlayGlassWeight,
   truncateOverlayTitle,
 } from './worldOverlayDraw.js';
+import { overlayGlassWeight } from '../data/spatialHierarchy.js';
 import {
   MAX_SOURCE_COHORT_LIMIT,
   NATIVE_CARD_STYLE,
@@ -55,8 +68,10 @@ import {
 const ROOT_ID = 'world-overlay-root';
 const CANVAS_ID = 'world-overlay-canvas';
 const DETECTION_SURFACE_ID = 'world-overlay-detection-surface';
+const SURFACE_CANVAS_ID = 'world-overlay-surface-canvas';
 const PAINT_TARGET_SHARED = 'shared';
 const PAINT_TARGET_DETECTION = 'detection';
+const PAINT_TARGET_SURFACE = 'surface';
 const OCCLUDER_PADDING_PX = 6;
 const OCCLUDER_REFRESH_MS = 100;
 const DEFAULT_COHORT_LIMIT = 256;
@@ -80,6 +95,7 @@ const VALID_VARIANTS = new Set([
 
 /** Stable logical bottom-to-top paint order across the host-owned surfaces. */
 export const WORLD_OVERLAY_PAINT_LANES = Object.freeze([
+  'surface-marker',
   'detection',
   'ambient-label',
   'ambient-track',
@@ -92,6 +108,21 @@ export const WORLD_OVERLAY_PAINT_LANES = Object.freeze([
 const PAINT_LANE_INDEX = new Map(
   WORLD_OVERLAY_PAINT_LANES.map((lane, index) => [lane, index]),
 );
+const SURFACE_MARKER_LANE = PAINT_LANE_INDEX.get('surface-marker');
+const DETECTION_LANE = PAINT_LANE_INDEX.get('detection');
+
+/**
+ * Whether a `surface-marker` entry paints on the lazy z4 surface canvas
+ * (strictly below z5 detection). Ambient CCTV thumbnails stay logically in the
+ * `surface-marker` lane so they preserve 0.35x live-contact dimming and never
+ * occupy callout collision rects, while `paintFrame` paints them on the z6
+ * shared canvas strictly after `detection` custom lanes (including street-
+ * traffic `detection-surface-brackets`) and strictly before `ambient-label`
+ * custom lanes (`detection-callouts` for live Flights/Vessels/Satellites).
+ */
+function usesSurfaceMarkerCanvas(entry, lane) {
+  return lane === SURFACE_MARKER_LANE && entry?.variant !== 'thumbnail';
+}
 
 /** @typedef {{x:number,y:number,w:number,h:number}} OverlayRect */
 /**
@@ -154,6 +185,10 @@ let _actions = null;
 const _actionsListeners = new Set();
 let _accessibilitySignature = '';
 const _accessibleActivatorByKey = new Map();
+/** @type {HTMLCanvasElement|null} Host-owned surface-marker canvas (z4, below detection z5 & shared z6). */
+let _surfaceCanvas = null;
+/** @type {CanvasRenderingContext2D|null} */
+let _surfaceCtx = null;
 /** @type {HTMLCanvasElement|null} Host-owned detection blend-isolation surface. */
 let _detectionSurface = null;
 /** @type {CanvasRenderingContext2D|null} */
@@ -188,6 +223,7 @@ let _occludersDirty = true;
 let _solveDirty = true;
 let _canvasNeedsClear = true;
 let _detectionSurfaceNeedsClear = true;
+let _surfaceCanvasNeedsClear = true;
 let _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
 let _canvasWidth = 0;
 let _canvasHeight = 0;
@@ -220,47 +256,68 @@ const _records = new Map();
  */
 class Position {
   constructor() {
-    this.x = 0.0;
-    this.y = 0.0;
-    this.z = 0.0;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.z = 0.5;
+    this.x = 0;
+    this.y = 0;
+    this.z = 0;
   }
 }
 
 class ScreenPoint {
   constructor() {
-    this.x = 0.0;
-    this.y = 0.0;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.x = 0;
+    this.y = 0;
   }
 }
 
 class PlacementInput {
   constructor() {
-    this.anchorX = 0.0;
-    this.anchorY = 0.0;
-    this.width = 0.0;
-    this.height = 0.0;
+    this.anchorX = 0.5;
+    this.anchorY = 0.5;
+    this.width = 0.5;
+    this.height = 0.5;
     this.viewportWidth = 0;
     this.viewportHeight = 0;
-    this.gap = 12.0;
-    this.gapX = 12.0;
-    this.gapY = 12.0;
+    this.gap = 12.5;
+    this.gapX = 12.5;
+    this.gapY = 12.5;
     this.preferred = 'auto';
-    this.leaderOffset = 0.0;
-    this.leaderOffsetX = 0.0;
-    this.leaderOffsetY = 0.0;
+    this.leaderOffset = 0.5;
+    this.leaderOffsetX = 0.5;
+    this.leaderOffsetY = 0.5;
     this.verticalOnly = false;
     this.viewportMargin = 4;
+    this.anchorX = 0;
+    this.anchorY = 0;
+    this.width = 0;
+    this.height = 0;
+    this.gap = 12;
+    this.gapX = 12;
+    this.gapY = 12;
+    this.leaderOffset = 0;
+    this.leaderOffsetX = 0;
+    this.leaderOffsetY = 0;
   }
 }
 
 class PaintRect {
   constructor() {
-    this.anchorX = 0.0;
-    this.anchorY = 0.0;
+    this.anchorX = 0.5;
+    this.anchorY = 0.5;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.w = 0.5;
+    this.h = 0.5;
+    this.anchorX = 0;
+    this.anchorY = 0;
     this.x = 0;
     this.y = 0;
-    this.w = 0.0;
-    this.h = 0.0;
+    this.w = 0;
+    this.h = 0;
     this.sourceId = '';
     this.entryId = '';
     this.entry = null;
@@ -302,6 +359,15 @@ class AltitudeOptions {
 
 /** Portable detection-bracket hook: `fn(sourceId, entryId, out)` fills `{ halfW, halfH, side, rect }`. */
 let _protectedBracketLookup = null;
+/** Portable live air/maritime/orbital contact overlap hook: `fn(rect) => boolean`. */
+let _liveContactLookup = null;
+let _surfaceBracketMaskSourceId = null;
+const _surfaceBracketMaskQuad = {
+  tl: { x: 0, y: 0, z: 0 },
+  tr: { x: 0, y: 0, z: 0 },
+  br: { x: 0, y: 0, z: 0 },
+  bl: { x: 0, y: 0, z: 0 },
+};
 const _bracketProbeRect = { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
 const _bracketProbe = {
   halfW: 0.0,
@@ -346,11 +412,19 @@ const _calloutUiRects = [];
 const _emptyAnnotationRects = Object.freeze([]);
 const _annotationCalloutRects = { rects: _emptyAnnotationRects, count: 0 };
 const _uiOcclusionRectPool = [];
-const AMBIENT_LABEL_LANE = 1;
-const AMBIENT_TRACK_LANE = 2;
-const AMBIENT_CARD_LANE = 3;
+const AMBIENT_LABEL_LANE = PAINT_LANE_INDEX.get('ambient-label');
+const AMBIENT_TRACK_LANE = PAINT_LANE_INDEX.get('ambient-track');
+const AMBIENT_CARD_LANE = PAINT_LANE_INDEX.get('ambient-card');
 const OBSTACLE_INFLATE_PX = 6;
 const OBSTACLE_ALPHA_MIN = 0.35;
+// Drawn marker discs are obstacles to surface-marker labels only: just over
+// that lane, under every other.
+const MARKER_OBSTACLE_LANE = SURFACE_MARKER_LANE + 0.5;
+/** A marker moves this far on screen (CSS px) before labels are solved again. */
+const MARKER_OBSTACLE_MOVE_PX = 0.5;
+/** Drawn marker discs by source: `{xy, count, halfExtent}`. */
+const _markerObstacles = new Map();
+let _markerObstacleRevision = 0;
 const YIELD_FADE_MS = 150;
 const _domainSolveOrder = [];
 const _domainObstacles = [];
@@ -374,6 +448,13 @@ let _overlayCooldownAt = Number.POSITIVE_INFINITY;
 let _nextDomainCooldownAt = Number.POSITIVE_INFINITY;
 let _nextRecordUid = 1;
 
+/**
+ * The optics the picture is drawn through this frame (`styles/sensorWarp.js`):
+ * a sensor style's barrel lens, which every projected anchor follows, and the
+ * NVG / FLIR tube, outside which nothing is placed, painted or hit.
+ */
+const _sensor = createSensorOptics();
+
 /** Shared, allocation-free frame contract passed to custom paint lanes. */
 const _customPaintFrame = {
   canvas: null,
@@ -394,9 +475,14 @@ const _customPaintFrame = {
   cameraTeleported: false,
   occluder: null,
   keyhole: null,
+  // The sensor optics: lanes that project their own anchors warp them with
+  // its lens and keep them inside its tube.
+  sensor: _sensor,
   // Anchored custom glyphs yield to the same below-host chrome as entries.
   overlapsHardUi: (rect) =>
     overlayRectIntersectsAnyHard(rect, _uiOcclusionRects),
+  // Static surface-marker lanes yield to live moving air/maritime/orbital contacts.
+  overlapsLiveContact: (rect) => Boolean(_liveContactLookup?.(rect)),
   uiRects: _uiOcclusionRects,
   calloutUiRects: _calloutUiRects,
   annotationCalloutRects: _annotationCalloutRects,
@@ -418,6 +504,7 @@ const _paintedSourceKeys = [];
 // Live lengths of the pooled frame buffers. Pool arrays are never truncated
 // per frame, so their backing stores survive instead of being re-grown.
 let _paintCount = 0;
+const _deferredSurfaceThumbnails = [];
 let _paintRectCount = 0;
 let _hitRectCount = 0;
 
@@ -781,6 +868,10 @@ export function normalizeOverlayEntry(sourceId, entry) {
     thumbnailRadius: entry.thumbnailRadius,
     _overlayTacticalAccentColors: null,
     _overlayNativeCache: null,
+    _overlayGlassAccentKey: null,
+    _overlayGlassSolidAccent: '',
+    _overlayGlassTitleAccent: null,
+    _overlayGlassTitleColor: '',
     _overlayMorphFromRect: false,
     _overlayTrackDisplayTitle: null,
     _overlayTrackDisplayDetail: null,
@@ -1002,7 +1093,14 @@ function getOrCreateDomain(domainId) {
 function rebuildSourceCohorts(source) {
   const groups = new Map();
   source.demandByDomain.clear();
+  let surfaceMarkerCount = 0;
+  let surfaceCanvasCount = 0;
   for (const entry of source.entries.values()) {
+    const lane = paintLaneForOverlayEntry(entry);
+    if (lane === SURFACE_MARKER_LANE) {
+      surfaceMarkerCount++;
+      if (usesSurfaceMarkerCanvas(entry, lane)) surfaceCanvasCount++;
+    }
     if (!groups.has(entry.collisionGroup)) groups.set(entry.collisionGroup, []);
     groups.get(entry.collisionGroup).push(entry);
     if (!isProtected(entry)) {
@@ -1012,6 +1110,8 @@ function rebuildSourceCohorts(source) {
       );
     }
   }
+  source.surfaceMarkerCount = surfaceMarkerCount;
+  source.surfaceCanvasCount = surfaceCanvasCount;
   let index = 0;
   for (const [domainId, entries] of groups) {
     const incumbentKeys = getOrCreateDomain(domainId).arbiter.selectedKeys;
@@ -1038,6 +1138,8 @@ function getOrCreateSource(sourceId, options = {}) {
       cohortDomainIds: [],
       cohortLists: [],
       cohortCount: 0,
+      surfaceMarkerCount: 0,
+      surfaceCanvasCount: 0,
       demandByDomain: new Map(),
       visibleIds: new Set(),
       options: normalizeSourceOptions(options),
@@ -1106,7 +1208,9 @@ export function registerWorldOverlayPaintLane(laneId, painter, options = {}) {
     target:
       options.target === PAINT_TARGET_DETECTION
         ? PAINT_TARGET_DETECTION
-        : PAINT_TARGET_SHARED,
+        : options.target === PAINT_TARGET_SURFACE
+          ? PAINT_TARGET_SURFACE
+          : PAINT_TARGET_SHARED,
     shouldPaint:
       typeof options.shouldPaint === 'function' ? options.shouldPaint : null,
   };
@@ -1126,7 +1230,9 @@ export function registerWorldOverlayPaintLane(laneId, painter, options = {}) {
     get surface() {
       return record.target === PAINT_TARGET_DETECTION
         ? _detectionSurface
-        : _canvas;
+        : record.target === PAINT_TARGET_SURFACE
+          ? _surfaceCanvas
+          : _canvas;
     },
     setActive(active) {
       if (_destroyed || _customPaintLanes.get(id) !== record) return;
@@ -1178,18 +1284,81 @@ export function setOverlayEntries(sourceId, entries, options = {}) {
  */
 export function clearOverlaySource(sourceId) {
   if (_destroyed) return false;
-  const source = _sources.get(assertSourceId(sourceId));
-  if (!source) return false;
+  const id = assertSourceId(sourceId);
+  const hadMask = _surfaceBracketMaskSourceId === id;
+  if (hadMask) {
+    _surfaceBracketMaskSourceId = null;
+    _layoutRevision++;
+  }
+  const source = _sources.get(id);
+  if (!source) {
+    if (hadMask) invalidateHost({ solve: false });
+    return hadMask;
+  }
   for (const entry of source.entries.values())
     _records.delete(entry._overlayKey);
   source.entries.clear();
   source.cohortDomainIds.length = 0;
   source.cohortLists.length = 0;
   source.cohortCount = 0;
+  source.surfaceMarkerCount = 0;
+  source.surfaceCanvasCount = 0;
   source.demandByDomain.clear();
+  if (_markerObstacles.delete(source.id)) _markerObstacleRevision++;
   updateEntryDiagnostics();
   invalidateHost();
   return true;
+}
+
+/**
+ * The markers a source draws this frame, as screen discs no surface-marker
+ * label of any source may be placed over: a label tries its other sides
+ * (above, below, left, right) and is not shown when every side crosses one.
+ * A label's own marker lies inside its `anchorRadiusPx` clearance, so it never
+ * blocks its own label. Selected and tracked cards are placed regardless.
+ *
+ * The centres are copied, so the caller may reuse its buffer; a call whose
+ * discs are where they were solves and paints nothing again.
+ * @param {string} sourceId
+ * @param {ArrayLike<number>} xy Centres as x, y pairs, canvas CSS px. A
+ *   non-finite pair (behind the eye) is skipped.
+ * @param {number} count How many pairs of `xy` to read.
+ * @param {number} halfExtentPx Drawn radius plus clear padding, CSS px.
+ */
+export function setOverlayMarkerObstacles(sourceId, xy, count, halfExtentPx) {
+  if (_destroyed) return;
+  const id = assertSourceId(sourceId);
+  const n = Math.max(0, Math.min(Number(count) | 0, (xy?.length ?? 0) >> 1));
+  const half = Number.isFinite(halfExtentPx) ? Math.max(0, halfExtentPx) : 0;
+  let held = _markerObstacles.get(id);
+  if (!held) {
+    if (n === 0) return;
+    held = { xy: new Float32Array(0), count: 0, halfExtent: 0 };
+    _markerObstacles.set(id, held);
+  }
+  let changed = held.count !== n || held.halfExtent !== half;
+  if (held.xy.length < n * 2) {
+    held.xy = new Float32Array(Math.max(n * 2, held.xy.length * 2));
+    changed = true;
+  }
+  const own = held.xy;
+  for (let i = 0; i < n * 2; i++) {
+    const value = xy[i];
+    // NaN differs from everything, itself included: compare as "both absent".
+    if (
+      !changed &&
+      !(Math.abs(own[i] - value) <= MARKER_OBSTACLE_MOVE_PX) &&
+      !(Number.isNaN(own[i]) && Number.isNaN(value))
+    )
+      changed = true;
+    if (changed) own[i] = value;
+  }
+  held.count = n;
+  held.halfExtent = half;
+  if (!changed) return;
+  _markerObstacleRevision++;
+  _solveDirty = true;
+  requestOverlayRender();
 }
 
 /**
@@ -1203,7 +1372,106 @@ export function setOverlaySourceVisible(sourceId, visible) {
   const next = visible !== false;
   if (source.options.visible === next) return;
   source.options.visible = next;
+  if (!next && _surfaceBracketMaskSourceId === source.id) {
+    _surfaceBracketMaskSourceId = null;
+    _layoutRevision++;
+  }
   invalidateHost();
+}
+
+/**
+ * Register or clear a world-space 3D quad (`{ tl, tr, br, bl }` in ECEF) that
+ * masks unselected street-traffic/surface detection brackets across an active
+ * 3D monitor plane (matching WebGL compositing where the translucent monitor
+ * quad draws over `traffic:gpu:dots`) without affecting aircraft, vessels,
+ * satellites, or selected/tracked overlays.
+ * @param {string} sourceId
+ * @param {{tl:{x:number,y:number,z:number},tr:{x:number,y:number,z:number},br:{x:number,y:number,z:number},bl:{x:number,y:number,z:number}}|null} corners
+ */
+export function setSurfaceBracketMaskQuad(sourceId, corners) {
+  if (_destroyed) return;
+  const id = assertSourceId(sourceId);
+  if (!corners || !corners.tl || !corners.tr || !corners.br || !corners.bl) {
+    if (_surfaceBracketMaskSourceId === id) {
+      _surfaceBracketMaskSourceId = null;
+      _layoutRevision++;
+      invalidateHost({ solve: false });
+    }
+    return;
+  }
+  const { tl, tr, br, bl } = corners;
+  if (
+    !Number.isFinite(tl.x) ||
+    !Number.isFinite(tl.y) ||
+    !Number.isFinite(tl.z) ||
+    !Number.isFinite(tr.x) ||
+    !Number.isFinite(tr.y) ||
+    !Number.isFinite(tr.z) ||
+    !Number.isFinite(br.x) ||
+    !Number.isFinite(br.y) ||
+    !Number.isFinite(br.z) ||
+    !Number.isFinite(bl.x) ||
+    !Number.isFinite(bl.y) ||
+    !Number.isFinite(bl.z)
+  ) {
+    if (_surfaceBracketMaskSourceId === id) {
+      _surfaceBracketMaskSourceId = null;
+      _layoutRevision++;
+      invalidateHost({ solve: false });
+    }
+    return;
+  }
+  const q = _surfaceBracketMaskQuad;
+  if (
+    _surfaceBracketMaskSourceId === id &&
+    q.tl.x === tl.x &&
+    q.tl.y === tl.y &&
+    q.tl.z === tl.z &&
+    q.tr.x === tr.x &&
+    q.tr.y === tr.y &&
+    q.tr.z === tr.z &&
+    q.br.x === br.x &&
+    q.br.y === br.y &&
+    q.br.z === br.z &&
+    q.bl.x === bl.x &&
+    q.bl.y === bl.y &&
+    q.bl.z === bl.z
+  ) {
+    return;
+  }
+  const ux = tr.x - tl.x;
+  const uy = tr.y - tl.y;
+  const uz = tr.z - tl.z;
+  const vx = bl.x - tl.x;
+  const vy = bl.y - tl.y;
+  const vz = bl.z - tl.z;
+  const nx = uy * vz - uz * vy;
+  const ny = uz * vx - ux * vz;
+  const nz = ux * vy - uy * vx;
+  const nLen = Math.hypot(nx, ny, nz);
+  if (!(nLen > 1e-6)) {
+    if (_surfaceBracketMaskSourceId === id) {
+      _surfaceBracketMaskSourceId = null;
+      _layoutRevision++;
+      invalidateHost({ solve: false });
+    }
+    return;
+  }
+  q.tl.x = tl.x;
+  q.tl.y = tl.y;
+  q.tl.z = tl.z;
+  q.tr.x = tr.x;
+  q.tr.y = tr.y;
+  q.tr.z = tr.z;
+  q.br.x = br.x;
+  q.br.y = br.y;
+  q.br.z = br.z;
+  q.bl.x = bl.x;
+  q.bl.y = bl.y;
+  q.bl.z = bl.z;
+  _surfaceBracketMaskSourceId = id;
+  _layoutRevision++;
+  invalidateHost({ solve: false });
 }
 
 /**
@@ -1220,7 +1488,11 @@ export function setOverlaySourceAlpha(sourceId, alpha) {
   const prev = source.options.alpha;
   if (prev === next) return;
   source.options.alpha = next;
-  invalidateHost({ solve: prev <= 0 !== next <= 0 });
+  const crossedZero = prev <= 0 !== next <= 0;
+  if (crossedZero && _surfaceBracketMaskSourceId === source.id) {
+    _layoutRevision++;
+  }
+  invalidateHost({ solve: crossedZero });
 }
 
 /**
@@ -1232,6 +1504,18 @@ export function setOverlaySourceAlpha(sourceId, alpha) {
  */
 export function setProtectedBracketLookup(fn) {
   _protectedBracketLookup = typeof fn === 'function' ? fn : null;
+}
+
+/**
+ * Register a portable overlap check against live air, maritime, and orbital
+ * contacts (`fn(rect) => boolean`) so static surface-marker overlays (CCTV
+ * count pills, ambient infrastructure labels) yield cleanly instead of covering
+ * live moving aircraft icons or targeting reticles.
+ * @param {((rect: OverlayRect) => boolean)|null} fn
+ */
+export function setLiveContactLookup(fn) {
+  _liveContactLookup = typeof fn === 'function' ? fn : null;
+  if (_viewer && overlayHasPaintWork()) invalidateHost({ solve: false });
 }
 
 /**
@@ -1322,6 +1606,12 @@ export function getQueuedOverlayEntryAlpha(sourceId, entryId) {
  */
 export function hitTestWorldOverlay(x, y, options = {}) {
   if (_destroyed || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  // The part of a card clipped by an NVG / FLIR tube's rim is not there.
+  if (
+    _sensor.tube &&
+    !insideAperture(x, y, _canvasWidth, _canvasHeight, TUBE_OVERLAY_CLIP_RADIUS)
+  )
+    return null;
   for (let i = _hitRectCount - 1; i >= 0; i--) {
     const hit = _hitRects[i];
     if (options.sourceId && hit.sourceId !== options.sourceId) continue;
@@ -1487,6 +1777,16 @@ function ensureOverlayDom() {
   // `'screen'`. Paint order is expressed purely by z-index: this surface is
   // z5, the shared card canvas inside the root is z6.
   const detectionParent = _viewer?.container || document.body;
+  _surfaceCanvas =
+    detectionParent.querySelector?.(`#${SURFACE_CANVAS_ID}`) ||
+    document.getElementById(SURFACE_CANVAS_ID);
+  if (!_surfaceCanvas) {
+    _surfaceCanvas = document.createElement('canvas');
+    _surfaceCanvas.id = SURFACE_CANVAS_ID;
+  }
+  if (_surfaceCanvas.parentElement !== detectionParent) {
+    detectionParent.appendChild(_surfaceCanvas);
+  }
   _detectionSurface =
     detectionParent.querySelector?.(`#${DETECTION_SURFACE_ID}`) ||
     document.getElementById(DETECTION_SURFACE_ID);
@@ -1499,6 +1799,7 @@ function ensureOverlayDom() {
   }
   _root.setAttribute('aria-hidden', 'true');
   _canvas.setAttribute('aria-hidden', 'true');
+  _surfaceCanvas.setAttribute('aria-hidden', 'true');
   _detectionSurface.setAttribute('aria-hidden', 'true');
   // Each host owns its action list; a click from an earlier host's list is
   // ignored.
@@ -1508,10 +1809,11 @@ function ensureOverlayDom() {
   // earlier buffer after a frame that only clears, so cards that left stay
   // on screen until something paints over them.
   _ctx = _canvas.getContext('2d', { alpha: true });
+  _surfaceCtx = _surfaceCanvas.getContext('2d', { alpha: true });
   _detectionCtx = _detectionSurface.getContext('2d', { alpha: true });
   // A browser's canvas is 300x150 until sized, the page's or a new one: a new
   // host holds no pixels until its first paint sizes them.
-  for (const surface of [_canvas, _detectionSurface]) {
+  for (const surface of [_canvas, _surfaceCanvas, _detectionSurface]) {
     if (surface.width !== 0) surface.width = 0;
     if (surface.height !== 0) surface.height = 0;
   }
@@ -1531,6 +1833,49 @@ function sizeCanvasSurface(canvas, ctx, width, height, dpr) {
   canvas.style.height = `${height}px`;
   ctx?.setTransform?.(dpr, 0, 0, dpr, 0, 0);
   return changed;
+}
+
+function hasActiveSurfaceMarkerEntries() {
+  for (let i = 0; i < _sourceList.length; i++) {
+    const source = _sourceList[i];
+    if (source.surfaceMarkerCount > 0 && sourceActive(source)) return true;
+  }
+  return false;
+}
+
+function hasActiveSurfaceCanvasEntries() {
+  for (let i = 0; i < _sourceList.length; i++) {
+    const source = _sourceList[i];
+    if (source.surfaceCanvasCount > 0 && sourceActive(source)) return true;
+  }
+  return false;
+}
+
+function surfaceCanvasNeeded() {
+  return (
+    activeCustomPaintLaneCount(PAINT_TARGET_SURFACE) > 0 ||
+    hasActiveSurfaceCanvasEntries()
+  );
+}
+
+function surfaceCanvasSize(width, height) {
+  return surfaceCanvasNeeded() ? { width, height } : { width: 0, height: 0 };
+}
+
+function surfaceCanvasStale() {
+  if (!_surfaceCanvas) return false;
+  const sized = _surfaceCanvas.width > 0 && _surfaceCanvas.height > 0;
+  const wanted = surfaceCanvasNeeded() && _canvasWidth > 0 && _canvasHeight > 0;
+  return sized !== wanted;
+}
+
+function releaseSurfaceCanvas() {
+  if (!_surfaceCanvas) return;
+  if (surfaceCanvasNeeded()) return;
+  if (_surfaceCanvas.width === 0 && _surfaceCanvas.height === 0) return;
+  _surfaceCanvas.width = 0;
+  _surfaceCanvas.height = 0;
+  _surfaceCanvasNeedsClear = false;
 }
 
 /**
@@ -1584,9 +1929,13 @@ function ensureCanvasSize() {
   // CSS pixels on a touch-only device, as the globe is drawn; else the display's.
   const dpr = overlayPixelRatio(globalThis.window);
   const detection = detectionSurfaceSize(width, height);
+  const surface = surfaceCanvasSize(width, height);
   const changed =
     _canvas.width !== Math.round(width * dpr) ||
     _canvas.height !== Math.round(height * dpr) ||
+    (_surfaceCanvas &&
+      (_surfaceCanvas.width !== Math.round(surface.width * dpr) ||
+        _surfaceCanvas.height !== Math.round(surface.height * dpr))) ||
     (_detectionSurface &&
       (_detectionSurface.width !== Math.round(detection.width * dpr) ||
         _detectionSurface.height !== Math.round(detection.height * dpr))) ||
@@ -1595,6 +1944,13 @@ function ensureCanvasSize() {
     _canvasDpr !== dpr;
   _resizeDirty = false;
   if (!changed) return false;
+  sizeCanvasSurface(
+    _surfaceCanvas,
+    _surfaceCtx,
+    surface.width,
+    surface.height,
+    dpr,
+  );
   sizeCanvasSurface(
     _detectionSurface,
     _detectionCtx,
@@ -1612,6 +1968,7 @@ function ensureCanvasSize() {
   _solveDirty = true;
   _canvasNeedsClear = true;
   // Resizing a canvas clears its backing store by definition.
+  _surfaceCanvasNeedsClear = false;
   _detectionSurfaceNeedsClear = false;
   _layoutRevision++;
   return true;
@@ -1787,10 +2144,7 @@ function refreshUiOccluders(timestamp, force = false) {
         _expandedOccluderRect.width = rect.width + pad * 2;
         _expandedOccluderRect.height = rect.bottom - topEdge + pad;
         surfaceRect = targetRect = _expandedOccluderRect;
-      } else if (
-        element.matches?.('.gev-globe-timeline') &&
-        _canvasHeight > 0
-      ) {
+      } else if (element.matches?.('#world-timeline') && _canvasHeight > 0) {
         // Extend the timeline bar exclusion to the viewport bottom so labels
         // never get trapped or clipped in the dead strip beneath the timeline.
         const toBottom = canvasRect.top + _canvasHeight - rect.top;
@@ -1974,8 +2328,12 @@ function clearCanvasSurface(canvas, ctx) {
   ctx.setTransform?.(_canvasDpr, 0, 0, _canvasDpr, 0, 0);
 }
 
-/** Clear either or both host-owned surfaces through the single frame path. */
-function clearCanvas(clearMain = true, clearDetection = true) {
+/** Clear host-owned surfaces through the single frame path. */
+function clearCanvas(
+  clearMain = true,
+  clearDetection = true,
+  clearSurface = true,
+) {
   if (clearMain) {
     clearCanvasSurface(_canvas, _ctx);
     _canvasNeedsClear = false;
@@ -1983,6 +2341,10 @@ function clearCanvas(clearMain = true, clearDetection = true) {
   if (clearDetection) {
     clearCanvasSurface(_detectionSurface, _detectionCtx);
     _detectionSurfaceNeedsClear = false;
+  }
+  if (clearSurface) {
+    clearCanvasSurface(_surfaceCanvas, _surfaceCtx);
+    _surfaceCanvasNeedsClear = false;
   }
 }
 
@@ -2130,6 +2492,16 @@ function prepareCustomPaintFrame(timestamp, keyhole) {
   _customPaintFrame.keyhole = keyhole;
   _customPaintFrame.uiRectCount = _uiOcclusionRects.length;
   _customPaintFrame.layoutRevision = _layoutRevision;
+  _customPaintFrame.hasSurfaceMarkers =
+    surfaceCanvasNeeded() || hasActiveSurfaceMarkerEntries();
+  const maskSource = _surfaceBracketMaskSourceId
+    ? _sources.get(_surfaceBracketMaskSourceId)
+    : null;
+  _customPaintFrame.surfaceBracketMaskQuad =
+    _surfaceBracketMaskSourceId &&
+    (!maskSource || (sourceActive(maskSource) && maskSource.options.alpha > 0))
+      ? _surfaceBracketMaskQuad
+      : null;
   return viewProjection;
 }
 
@@ -2213,22 +2585,29 @@ function getProjectionRecord(entry) {
       layerId: entry.source,
       sourceId: entry.id,
       priority: entry.priority,
-      centerDistance: 0.0,
-      keyholeAlpha: 1.0,
+      centerDistance: 0.5,
+      keyholeAlpha: 1.5,
       placements: record.placements,
-      screenX: 0.0,
-      screenY: 0.0,
+      screenX: 0.5,
+      screenY: 0.5,
       frameStamp: 0,
       paintLane: -1,
       ignoreObstacles: entry.yieldToCards === false,
-      minAnchorSeparationPx: 0.0,
+      minAnchorSeparationPx: 0.5,
       stateless: entry.stateless === true,
       // Declared up front so the arbiter's per-solve scalar caches land in
       // stable double fields instead of transitioning the shape every frame.
-      _anchorX: 0.0,
-      _anchorY: 0.0,
+      _anchorX: 0.5,
+      _anchorY: 0.5,
       _record: record,
     };
+    record.candidate.centerDistance = 0;
+    record.candidate.keyholeAlpha = 1;
+    record.candidate.screenX = 0;
+    record.candidate.screenY = 0;
+    record.candidate.minAnchorSeparationPx = 0;
+    record.candidate._anchorX = 0;
+    record.candidate._anchorY = 0;
     _records.set(record.key, record);
   }
   record.entry = entry;
@@ -2356,6 +2735,44 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
         invW *
         0.5) *
     _canvasHeight;
+  // Under a sensor lens the scene point shows where the lens draws it; points
+  // outside the source texture are black in the shader, and under a tube
+  // nothing outside the aperture is drawn at all.
+  if (_sensor.warp) {
+    if (
+      record.screen.x < 0 ||
+      record.screen.x > _canvasWidth ||
+      record.screen.y < 0 ||
+      record.screen.y > _canvasHeight
+    )
+      return null;
+    warpScenePixel(
+      record.screen,
+      _canvasWidth,
+      _canvasHeight,
+      _sensor.k1,
+      _sensor.k2,
+    );
+  }
+  if (
+    _sensor.tube &&
+    !insideAperture(
+      record.screen.x,
+      record.screen.y,
+      _canvasWidth,
+      _canvasHeight,
+      TUBE_ANCHOR_CULL_RADIUS,
+    )
+  )
+    return null;
+  const nativeCard = isProtected(entry) && isNativeCardEntry(entry);
+  if (nativeCard)
+    alignOverlayAnchor(
+      record.screen,
+      record,
+      _canvasDpr,
+      _customPaintFrame.timestamp,
+    );
   record.projectionStamp = _frameStamp;
   if (
     entry.safeTopRatio > 0 &&
@@ -2479,7 +2896,6 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
   input.viewportWidth = _canvasWidth;
   input.viewportHeight = _canvasHeight;
   let preferred = entry.placement;
-  const nativeCard = isProtected(entry) && isNativeCardEntry(entry);
   if (!nativeCard && !Number.isNaN(record.morphStartedAt)) {
     record.morphStartedAt = Number.NaN;
     record.morphHasFromRect = false;
@@ -2610,7 +3026,10 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
   // placement is exactly the maximum-alpha placement. Evaluate inline without
   // `Math.hypot` or cross-module double boxing, then re-evaluate at paint.
   let keyholeAlpha = 1;
-  if (entry.edgeFade === 'keyhole') {
+  if (_sensor.tube) {
+    // The tube is black past its rim: no outside floor, no feather band.
+    keyholeAlpha = centerDistance < keyhole.radius ? 1 : 0;
+  } else if (entry.edgeFade === 'keyhole') {
     const radius = keyhole.radius;
     if (!(radius > 0) || !Number.isFinite(centerDistance)) {
       keyholeAlpha = 0;
@@ -2902,6 +3321,7 @@ function scheduleOverlayCooldownRetry(targetMs, now) {
 
 function solveDomains(timestamp, keyhole) {
   _paintCount = 0;
+  _deferredSurfaceThumbnails.length = 0;
   _nextDomainCooldownAt = Number.POSITIVE_INFINITY;
   let solveMs = 0;
   let selectedCount = 0;
@@ -3014,6 +3434,41 @@ function solveDomains(timestamp, keyhole) {
           box.h = r.h + OBSTACLE_INFLATE_PX * 2;
           box.lane = prev.lane;
           _domainObstacles[boxCount++] = box;
+        }
+      }
+      // Drawn marker discs, for a domain that holds surface-marker labels.
+      if (
+        domain.candidateCount > 0 &&
+        domainMinLane < MARKER_OBSTACLE_LANE &&
+        _markerObstacles.size > 0
+      ) {
+        for (const [markerSourceId, held] of _markerObstacles) {
+          if (_sources.get(markerSourceId)?.options.visible === false) continue;
+          const half = held.halfExtent;
+          const xy = held.xy;
+          for (let m = 0; m < held.count; m++) {
+            const x = xy[m * 2];
+            const y = xy[m * 2 + 1];
+            // NaN, behind the eye, fails every test.
+            if (!(
+              x >= -half &&
+              y >= -half &&
+              x <= _canvasWidth + half &&
+              y <= _canvasHeight + half
+            ))
+              continue;
+            let box = _domainObstaclePool[boxCount];
+            if (!box) {
+              box = { x: 0, y: 0, w: 0, h: 0, lane: 0 };
+              _domainObstaclePool[boxCount] = box;
+            }
+            box.x = x - half;
+            box.y = y - half;
+            box.w = half * 2;
+            box.h = half * 2;
+            box.lane = MARKER_OBSTACLE_LANE;
+            _domainObstacles[boxCount++] = box;
+          }
         }
       }
       const started = nowMs();
@@ -3158,7 +3613,18 @@ function publishPaintRect(item) {
   rect.key = record.key;
   rect.stamp = _frameStamp;
   _paintRectByKey.set(record.key, rect);
-  if (record.entry.interactive) _hitRects[_hitRectCount++] = rect;
+  if (
+    record.entry.interactive &&
+    (!_sensor.tube ||
+      insideAperture(
+        placement.centerX,
+        placement.centerY,
+        _canvasWidth,
+        _canvasHeight,
+        TUBE_OVERLAY_CLIP_RADIUS,
+      ))
+  )
+    _hitRects[_hitRectCount++] = rect;
 }
 
 /** Publish the action list to every subscriber. */
@@ -3244,29 +3710,58 @@ function syncAccessibleActions() {
 }
 
 let _detectionSurfacePrepared = false;
+let _surfaceCanvasPrepared = false;
+
+/** Clip a context to the tube's aperture while an NVG / FLIR tube draws. */
+function clipToSensorAperture(ctx) {
+  if (!_sensor.tube || typeof ctx?.arc !== 'function') return;
+  const circle = apertureCircle(
+    _canvasWidth,
+    _canvasHeight,
+    TUBE_OVERLAY_CLIP_RADIUS,
+  );
+  ctx.beginPath();
+  ctx.arc(circle.x, circle.y, circle.r, 0, Math.PI * 2);
+  ctx.clip();
+}
 
 function paintCustomLane(lane) {
   for (let i = 0; i < _customPaintLaneList.length; i++) {
     const record = _customPaintLaneList[i];
     if (!record.active || record.lane !== lane) continue;
     const detectionTarget = record.target === PAINT_TARGET_DETECTION;
-    const surface = detectionTarget ? _detectionSurface : _canvas;
-    const ctx = detectionTarget ? _detectionCtx : _ctx;
+    const surfaceTarget = record.target === PAINT_TARGET_SURFACE;
+    const surface = detectionTarget
+      ? _detectionSurface
+      : surfaceTarget
+        ? _surfaceCanvas
+        : _canvas;
+    const ctx = detectionTarget
+      ? _detectionCtx
+      : surfaceTarget
+        ? _surfaceCtx
+        : _ctx;
     if (!surface || !ctx) continue;
     _customPaintFrame.surface = surface;
     _customPaintFrame.ctx = ctx;
     if (record.shouldPaint && record.shouldPaint(_customPaintFrame) === false)
       continue;
     if (detectionTarget && !_detectionSurfacePrepared) {
-      clearCanvas(false, true);
+      clearCanvas(false, true, false);
       _detectionSurfacePrepared = true;
     }
+    if (surfaceTarget && !_surfaceCanvasPrepared) {
+      clearCanvas(false, false, true);
+      _surfaceCanvasPrepared = true;
+    }
     ctx.save();
+    clipToSensorAperture(ctx);
     try {
       // Each custom lane applies the exclusions appropriate to its content.
       // Detection clips bracket strokes against HUD text on the shared lane.
       record.painter(_customPaintFrame);
       if (detectionTarget) _detectionSurfaceNeedsClear = true;
+      if (surfaceTarget) _surfaceCanvasNeedsClear = true;
     } finally {
       ctx.restore();
     }
@@ -3275,6 +3770,18 @@ function paintCustomLane(lane) {
 
 /** Keyhole edge fade of one placed entry (1 for entries that do not fade). */
 function entryKeyholeAlpha(entry, placement, keyhole) {
+  // Under an NVG / FLIR tube every entry, faded or not, shows only inside
+  // the aperture: outside it the picture is black.
+  if (_sensor.tube)
+    return insideAperture(
+      placement.centerX,
+      placement.centerY,
+      _canvasWidth,
+      _canvasHeight,
+      TUBE_OVERLAY_CLIP_RADIUS,
+    )
+      ? 1
+      : 0;
   if (entry.edgeFade !== 'keyhole') return 1;
   const cx = placement.centerX;
   const cy = placement.centerY;
@@ -3397,13 +3904,37 @@ function paintEntryItem(item, keyhole, sonar, timestamp) {
       morphFromRectActive = true;
     }
   }
+  const useSurfaceCanvas =
+    usesSurfaceMarkerCanvas(entry, item.lane) && Boolean(_surfaceCtx);
+  // Dim static ambient z4 infrastructure labels cleanly to 0.35 alpha when
+  // overlapping a live moving aircraft contact instead of punching holes or
+  // blinking them in and out.
+  const paintAlpha =
+    item.lane === SURFACE_MARKER_LANE &&
+    !entry.selected &&
+    !entry.pinned &&
+    !entry.active &&
+    !entry.tracked &&
+    _liveContactLookup?.(activePlacement.rect)
+      ? finalAlpha * 0.35
+      : finalAlpha;
+  const paintCtx = useSurfaceCanvas ? _surfaceCtx : _ctx;
+  if (useSurfaceCanvas && !_surfaceCanvasPrepared) {
+    clearCanvas(false, false, true);
+    _surfaceCanvasPrepared = true;
+  }
+  if (useSurfaceCanvas) {
+    paintCtx.save();
+    clipToSensorAperture(paintCtx);
+    _surfaceCanvasNeedsClear = true;
+  }
   if (morphFromRectActive) entry._overlayMorphFromRect = true;
   if (record.paintScale === 1) {
     paintOverlayEntry(
-      _ctx,
+      paintCtx,
       entry,
       activePlacement,
-      finalAlpha,
+      paintAlpha,
       record.leaderProgress,
       record.contentAlpha,
       morphProgress,
@@ -3415,21 +3946,22 @@ function paintEntryItem(item, keyhole, sonar, timestamp) {
       record.paintScale,
       record.scaledPaintPlacement,
     );
-    _ctx.save();
-    _ctx.translate(activePlacement.rect.x, activePlacement.rect.y);
-    _ctx.scale(record.paintScale, record.paintScale);
+    paintCtx.save();
+    paintCtx.translate(activePlacement.rect.x, activePlacement.rect.y);
+    paintCtx.scale(record.paintScale, record.paintScale);
     paintOverlayEntry(
-      _ctx,
+      paintCtx,
       entry,
       scaled,
-      finalAlpha,
+      paintAlpha,
       record.leaderProgress,
       record.contentAlpha,
       morphProgress,
       detailAlpha,
     );
-    _ctx.restore();
+    paintCtx.restore();
   }
+  if (useSurfaceCanvas) paintCtx.restore();
   if (morphFromRectActive) entry._overlayMorphFromRect = false;
   publishPaintRect(item);
   if (_paintedBySource[entry.source] === undefined) {
@@ -3643,7 +4175,11 @@ function declutterYieldingEntries(timestamp, keyhole) {
   if (activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) > 0) {
     for (let i = 0; i < _paintCount; i++) {
       const item = _paintQueue[i];
-      if (item.lane < 1 || item.collisionHidden || item.yieldAlpha <= 0.001)
+      if (
+        item.lane <= DETECTION_LANE ||
+        item.collisionHidden ||
+        item.yieldAlpha <= 0.001
+      )
         continue;
       const rec = item.record;
       const alpha =
@@ -3696,13 +4232,17 @@ function paintFrame(keyhole, timestamp) {
   const sonar = isCyberSonarActive()
     ? createCyberSonarSampler(_canvasWidth, _canvasHeight, started)
     : null;
-  clearCanvas(true, false);
+  setWorldOverlayGlassWeight(overlayGlassWeight(_eyeHeight, _canvasHeight));
+  clearCanvas(true, false, false);
   _detectionSurfacePrepared = false;
+  _surfaceCanvasPrepared = false;
   if (
     activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) === 0 &&
     _detectionSurfaceNeedsClear
   )
-    clearCanvas(false, true);
+    clearCanvas(false, true, false);
+  if (!surfaceCanvasNeeded() && _surfaceCanvasNeedsClear)
+    clearCanvas(false, false, true);
   _paintRectCount = 0;
   _hitRectCount = 0;
   _activeMorphCount = 0;
@@ -3712,17 +4252,48 @@ function paintFrame(keyhole, timestamp) {
   // by placement, and every occluder composites above this host in the DOM, so
   // the clip could only ever carve voids out of legitimate world content.
   _ctx.save();
+  // Nothing paints past an NVG / FLIR tube's rim.
+  clipToSensorAperture(_ctx);
+  _deferredSurfaceThumbnails.length = 0;
   let itemIndex = 0;
   for (let lane = 0; lane < WORLD_OVERLAY_PAINT_LANES.length; lane++) {
     // Source-owned painters run first inside their lane. Detection therefore
-    // retains its former z5 position below every ordinary host entry at z6.
+    // retains its z5 sensor pass and z6 surface-bracket pass below ambient
+    // CCTV thumbnails, while detection-callouts run in ambient-label strictly
+    // above ambient CCTV thumbnails and below ambient labels/cards.
     paintCustomLane(lane);
+    if (lane === DETECTION_LANE && _deferredSurfaceThumbnails.length > 0) {
+      for (let d = 0; d < _deferredSurfaceThumbnails.length; d++) {
+        paintEntryItem(
+          _deferredSurfaceThumbnails[d],
+          keyhole,
+          sonar,
+          timestamp,
+        );
+      }
+      _deferredSurfaceThumbnails.length = 0;
+    }
     while (itemIndex < _paintCount && _paintQueue[itemIndex].lane === lane) {
-      paintEntryItem(_paintQueue[itemIndex], keyhole, sonar, timestamp);
+      const item = _paintQueue[itemIndex];
+      if (
+        lane === SURFACE_MARKER_LANE &&
+        !usesSurfaceMarkerCanvas(item.record.entry, lane)
+      ) {
+        _deferredSurfaceThumbnails.push(item);
+      } else {
+        paintEntryItem(item, keyhole, sonar, timestamp);
+      }
       itemIndex++;
     }
   }
   _ctx.restore();
+  // Clear stale pixels on the z4 surface canvas when it held pixels from a
+  // prior frame but every surface entry was culled, alpha=0, or clipped.
+  // The detection surface (z5) intentionally preserves pixels across held
+  // frames when an active detection lane skips via `shouldPaint`.
+  if (_surfaceCanvasNeedsClear && !_surfaceCanvasPrepared) {
+    clearCanvas(false, false, true);
+  }
   _diagnostics.paintedCount = _paintRectCount;
   _diagnostics.hitRectCount = _hitRectCount;
   _diagnostics.paintItemPoolSize = _paintItemPool.length;
@@ -3783,17 +4354,24 @@ function drawWorldOverlay() {
     _solveDirty = false;
     _pendingCameraMoveEnd = false;
     clearOverlayCooldownTimer();
-    if (_canvasNeedsClear || _detectionSurfaceNeedsClear) clearCanvas();
-    // A detection lane that went inactive gives its backing store back; the
+    if (
+      _canvasNeedsClear ||
+      _detectionSurfaceNeedsClear ||
+      _surfaceCanvasNeedsClear
+    )
+      clearCanvas();
+    // Inactive secondary surfaces give their backing stores back; the
     // shared canvas is left as it is (a dormant host never sizes it).
     releaseDetectionSurface();
+    releaseSurfaceCanvas();
     // Nothing is painted now, so nothing can be hit.
     _hitRectCount = 0;
     if (_accessibilitySignature) syncAccessibleActions();
     syncPaintVisibility(false);
     return;
   }
-  if (_resizeDirty || detectionSurfaceStale()) ensureCanvasSize();
+  if (_resizeDirty || detectionSurfaceStale() || surfaceCanvasStale())
+    ensureCanvasSize();
   if (_canvasWidth <= 0 || _canvasHeight <= 0) return;
   _frameStamp++;
   refreshUiOccluders(
@@ -3817,6 +4395,13 @@ function drawWorldOverlay() {
     _keyholeOutsideOpacity = fadeTuning.outsideOpacity;
   }
   const keyhole = _keyhole;
+  const lensK1 = _sensor.k1;
+  const lensK2 = _sensor.k2;
+  const tube = _sensor.tube;
+  readSensorOptics(_viewer ? styleStagesOf(_viewer) : null, _sensor);
+  // A lens or tube that changed moved every anchor: place the cards again.
+  if (_sensor.k1 !== lensK1 || _sensor.k2 !== lensK2 || _sensor.tube !== tube)
+    _solveDirty = true;
   const viewProjection = prepareCustomPaintFrame(timestamp, keyhole);
   collectFrameCandidates(keyhole, viewProjection);
   _diagnostics.projectionMs = nowMs() - projectionStarted;
@@ -3916,6 +4501,7 @@ export function initWorldOverlay(viewer) {
   _solveDirty = true;
   _canvasNeedsClear = true;
   _detectionSurfaceNeedsClear = true;
+  _surfaceCanvasNeedsClear = true;
   updateEntryDiagnostics();
   createDevFacade();
 }
@@ -3948,6 +4534,7 @@ export function destroyWorldOverlay() {
   _visionChangeHandler = null;
   _cockpitVisionActive = false;
   _protectedBracketLookup = null;
+  _liveContactLookup = null;
   _activeMorphCount = 0;
   _solveOptions.demandByLayer = null;
   _solveOptions.limitsByLayer = null;
@@ -3969,9 +4556,9 @@ export function destroyWorldOverlay() {
   if (_occluderRefreshTimer != null) clearTimeout(_occluderRefreshTimer);
   _occluderRefreshTimer = null;
   _root?.remove?.();
-  // The detection surface is not a child of `_root` (it lives in the Cesium
-  // container so its `screen` blend reaches the scene), so it has to be torn
-  // down explicitly rather than by the root's removal.
+  // The secondary surfaces are not children of `_root` (they live in the Cesium
+  // container for z4/z5 stacking), so they are torn down explicitly.
+  _surfaceCanvas?.remove?.();
   _detectionSurface?.remove?.();
   if (
     typeof window !== 'undefined' &&
@@ -3981,6 +4568,7 @@ export function destroyWorldOverlay() {
   }
   syncPaintVisibility(false);
   _sources.clear();
+  _markerObstacles.clear();
   _sourceList.length = 0;
   for (let i = 0; i < _customPaintLaneList.length; i++) {
     _customPaintLaneList[i].active = false;
@@ -4026,6 +4614,7 @@ export function destroyWorldOverlay() {
   _paintRectByKey.clear();
   _queuedItemBySource.clear();
   _paintCount = 0;
+  _deferredSurfaceThumbnails.length = 0;
   _paintRectCount = 0;
   _hitRectCount = 0;
   setClickCardHitTest(null);
@@ -4040,6 +4629,8 @@ export function destroyWorldOverlay() {
   _canvas = null;
   _ctx = null;
   if (_actions) presentActions(null);
+  _surfaceCanvas = null;
+  _surfaceCtx = null;
   _detectionSurface = null;
   _detectionCtx = null;
   _occluder = null;
@@ -4061,7 +4652,9 @@ export function destroyWorldOverlay() {
   _solveDirty = true;
   _canvasNeedsClear = true;
   _detectionSurfaceNeedsClear = true;
+  _surfaceCanvasNeedsClear = true;
   _detectionSurfacePrepared = false;
+  _surfaceCanvasPrepared = false;
   _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
   _canvasWidth = 0;
   _canvasHeight = 0;
@@ -4082,6 +4675,9 @@ export function destroyWorldOverlay() {
   _customPaintFrame.keyhole = null;
   _customPaintFrame.uiRectCount = 0;
   _customPaintFrame.layoutRevision = 0;
+  _customPaintFrame.hasSurfaceMarkers = false;
+  _customPaintFrame.surfaceBracketMaskQuad = null;
+  _surfaceBracketMaskSourceId = null;
   for (let i = 0; i < _paintedSourceKeys.length; i++) {
     delete _paintedBySource[_paintedSourceKeys[i]];
   }

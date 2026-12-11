@@ -46,7 +46,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Globe rotation adds one motion; visual keyhole fit and explicit
     // reset guidance/defaults update only move_camera and mode descriptions.
     // S2 GhostMaps extends the generated layer enums.
-    // The Utilities panel (Directions, Draw, Import) adds one panel target.
+    // The Utilities panel, now Tools (Directions, Draw, Import), adds one
+    // panel target.
     // Panel adds named voice targets and timeout; shared Panel/Cockpit guidance
     // is consolidated without changing either feature's arguments.
     // Snow leaves the set_visual_style enum.
@@ -99,7 +100,12 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // analyst_query.spotlight.
     // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
     // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
-    '6fbee116a2e471940a97fd897947fe6d20dba0f9cfea1ad6374e9fc96e4b58d9',
+    // Unified analyst_query.show adds show (list|highlight|only|hide), marks
+    // spotlight_entities and legacy analyst_query.spotlight internal for
+    // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
+    // and clarifies kind="region" vs kind="radius" and sortBy field names.
+    // run_workflow adds one tool.
+    'bb3de4bb41a3fd032292623a2dbe9d53e02c374ebf3f819084da520c6186387f',
   );
 });
 
@@ -202,12 +208,14 @@ test('all legacy action arguments are byte-identical after removing the delibera
         'filter_flights',
         'spotlight_entities',
         'clear_spotlight',
+        'run_workflow',
       ].includes(tool.name),
   );
   // Layer enums are generated from the voice layer manifest and pinned by
   // layerManifest.test.mjs; the two shipped right-rail panels are additive.
   const property = (name) =>
     legacy.find((tool) => tool.name === name).parameters.properties;
+  delete property('analyst_query').show;
   delete property('analyst_query').spotlight;
   delete property('control_cockpit').voicePanel;
   // Cockpit entry can name the aircraft to ride.
@@ -435,10 +443,16 @@ test('set_panel_open accepts the Space Missions panel', () => {
   );
 });
 
-test('semantic spotlight schemas validate spotlight_entities, clear_spotlight, and analyst_query.spotlight', () => {
+test('semantic spotlight schemas validate analyst_query.show, legacy spotlight, internal spotlight_entities, and clear_spotlight', () => {
   const analyst = GEV_ACTION_SCHEMAS.find(
     (tool) => tool.name === 'analyst_query',
   ).parameters;
+  for (const show of ['list', 'highlight', 'only', 'hide']) {
+    assert.deepEqual(validateArgs(analyst, { layers: ['flights'], show }), []);
+  }
+  assert.ok(
+    validateArgs(analyst, { layers: ['flights'], show: 'isolate' }).length > 0,
+  );
   assert.deepEqual(
     validateArgs(analyst, {
       layers: ['flights'],
@@ -448,6 +462,26 @@ test('semantic spotlight schemas validate spotlight_entities, clear_spotlight, a
   );
   assert.ok(
     validateArgs(analyst, { layers: ['flights'], spotlight: 'yes' }).length > 0,
+  );
+
+  // Model-facing tool catalogs omit internal spotlight_entities and legacy
+  // analyst_query.spotlight while exposing analyst_query.show and clear_spotlight.
+  assert.equal(
+    GEV_REALTIME_TOOLS.some((tool) => tool.name === 'spotlight_entities'),
+    false,
+  );
+  const modelAnalyst = GEV_REALTIME_TOOLS.find(
+    (tool) => tool.name === 'analyst_query',
+  );
+  assert.deepEqual(modelAnalyst.parameters.properties.show.enum, [
+    'list',
+    'highlight',
+    'only',
+    'hide',
+  ]);
+  assert.equal(
+    Object.hasOwn(modelAnalyst.parameters.properties, 'spotlight'),
+    false,
   );
 
   const spotlight = GEV_ACTION_SCHEMAS.find(
