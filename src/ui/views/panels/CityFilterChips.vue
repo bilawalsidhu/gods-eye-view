@@ -11,6 +11,8 @@ const props = defineProps({
   label: { type: String, default: '' },
   allSelected: { type: Boolean, default: undefined },
   allDisabled: Boolean,
+  // Every chip in view on more lines, with no expand toggle.
+  wrap: Boolean,
 });
 const emit = defineEmits(['update:modelValue']);
 const expanded = ref(false);
@@ -22,7 +24,7 @@ function focusAll() {
 }
 
 function revealSelection() {
-  if (expanded.value || !strip.value) return;
+  if (props.wrap || expanded.value || !strip.value) return;
   const active = strip.value.ownerDocument.activeElement;
   const pressed = '[aria-pressed="true"]';
   const chip = strip.value.contains(active) && active.matches(pressed)
@@ -48,7 +50,7 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
 <template>
   <div
     class="city-filter"
-    :class="{ 'is-expanded': expanded }"
+    :class="{ 'is-expanded': wrap || expanded }"
     role="group"
     :aria-label="label || t('City')"
   >
@@ -77,7 +79,7 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
       >
     </div>
     <UiButton
-      v-if="cities.length || $slots['before-cities']"
+      v-if="!wrap && (cities.length || $slots['before-cities'])"
       class="city-filter__toggle"
       :label="expanded ? t('Shrink') : t('Expand')"
       :aria-controls="stripId"

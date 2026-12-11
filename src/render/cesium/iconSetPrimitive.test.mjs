@@ -5,6 +5,7 @@ import * as Cesium from 'cesium';
 import { createIconSet } from '../../data/iconSet.js';
 import { writeHoldSegment } from '../../data/iconSegment.js';
 import { IconSetPrimitive, overDepthBias } from './iconSetPrimitive.js';
+import { VIEW_RINGS_MAX, viewLayout } from '../../data/viewSheet.js';
 
 // Node has no WebGL context to report line-width limits.
 Cesium.ContextLimits._minimumAliasedLineWidth = 1;
@@ -377,4 +378,436 @@ test('WebGL 1 keeps 13 vertex attributes and omits ICON_TRUE_SIZE / style4', () 
   } finally {
     Cesium.ShaderProgram.fromCache = fromCache;
   }
+});
+
+test('two view sheets: each row reads its own, a colour one’s views draw white beside a tinted fallback, an upright fallback never turns', () => {
+  const source = fs.readFileSync(
+    new URL('./iconSetPrimitive.js', import.meta.url),
+    'utf8',
+  );
+  const [vertex, fragment] = source
+    .slice(source.indexOf('const VERTEX_SHADER'))
+    .split('const FRAGMENT_SHADER')
+    .map((shader) => shader.replace(/\/\/.*$/gm, ''));
+  // The row's flag picks its sheet, its readiness and its layout.
+  assert.match(vertex, /viewSheet = iconFlag\(flags, \$\{ICON_VIEWS_SECOND\.toFixed\(1\)\}\) \? 1 : 0;/);
+  assert.match(vertex, /u_viewsReady\[viewSheet\]/);
+  assert.match(source, /u_viewRings\[viewSheet \* \$\{VIEW_RINGS_MAX \/ 2\} \+ int\(ring \* 0\.5\)\]/);
+  // A colour sheet's views take a white tint, and only they: the item's
+  // tint stays on the row, so the fallback glyph a view fades with keeps it.
+  assert.doesNotMatch(vertex, /tintRgb = vec3\(1\.0\)/);
+  assert.match(
+    vertex,
+    /v_viewColour = views && u_viewsColour\[viewSheet\] > 0\.5 \? 1\.0 : 0\.0;/,
+  );
+  assert.match(fragment, /bool colourView = v_viewColour > 0\.5;/);
+  // The glyph wears the item's tint against a colour view; the view does not.
+  assert.match(
+    fragment,
+    /if \(colourView\) \{\s*glyphColor = czm_gammaCorrect\(glyphColor\);\s*glyphColor\.rgb \*= itemTint\.rgb;\s*\}/,
+  );
+  assert.doesNotMatch(fragment, /viewColor\.rgb \*= itemTint/);
+  assert.match(fragment, /tinted = colourView;/);
+  // Every other draw wears the tint as before; alpha applies to all.
+  assert.match(
+    fragment,
+    /if \(!tinted\) \{\s*color = czm_gammaCorrect\(color\);\s*color\.rgb \*= itemTint\.rgb;\s*\}\s*color\.a \*= itemTint\.a \* u_setAlpha;/,
+  );
+  // An upright fallback: no turn along the course, nor flattened on the ground.
+  assert.match(vertex, /bool upright = iconFlag\(flags, \$\{ICON_UPRIGHT_FALLBACK\.toFixed\(1\)\}\);/);
+  assert.equal(
+    vertex.match(/!upright && dx \* dx \+ dy \* dy >= 6\.25e-8/g).length,
+    2,
+  );
+  assert.match(vertex, /v_proxy <= 0\.5 && !views && !upright &&/);
+  // The fragment samples the row's sheet.
+  assert.match(fragment, /bool second = v_viewSecond > 0\.5;/);
+  assert.match(
+    source,
+    /second \? textureLod\(u_views1, st, lod\) : textureLod\(u_views0, st, lod\)/,
+  );
+});
+
+test('a set’s two view sheets fill their own uniforms, and a colour sheet says so', () => {
+  const grey = {
+    image: '/sprites/grey.webp',
+    cellPx: 16,
+    columns: 4,
+    rows: 2,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+  };
+  const colour = { ...grey, image: '/sprites/colour.webp', rings: [1, 3] };
+  const sheets = [
+    Object.freeze({
+      image: grey.image,
+      layout: viewLayout(grey),
+      colour: false,
+    }),
+    Object.freeze({
+      image: colour.image,
+      layout: viewLayout(colour),
+      colour: true,
+    }),
+  ];
+  const { primitive } = commandsOf({ views: (index) => sheets[index] ?? null });
+  primitive._syncViews({});
+  // Node decodes no image: both fail, and neither is ready to draw.
+  assert.equal(primitive.viewsState(0), 'failed');
+  assert.equal(primitive.viewsState(1), 'failed');
+  assert.deepEqual([primitive._viewsReady.x, primitive._viewsReady.y], [0, 0]);
+  assert.deepEqual(
+    [primitive._viewsColour.x, primitive._viewsColour.y],
+    [0, 1],
+  );
+  assert.deepEqual(
+    Cesium.Cartesian4.pack(primitive._viewGrid[0], []).slice(0, 2),
+    [4, 2],
+  );
+  assert.equal(primitive._viewGrid[0].w, 3, 'three rings');
+  assert.equal(primitive._viewGrid[1].w, 2, 'two rings');
+  // The second sheet's rings start halfway along: [frames, first, frames, first].
+  const half = VIEW_RINGS_MAX / 2;
+  assert.deepEqual(
+    Cesium.Cartesian4.pack(primitive._viewRings[0], []),
+    [1, 0, 2, 1],
+  );
+  assert.deepEqual(
+    Cesium.Cartesian4.pack(primitive._viewRings[half], []),
+    [1, 0, 3, 1],
+  );
+  // Read again, unchanged: nothing is redone.
+  const entries = [...primitive._viewEntry];
+  primitive._syncViews({});
+  assert.deepEqual(primitive._viewEntry, entries);
+  // The shader reads them through its uniforms, nothing made afresh.
+  const u = primitive._uniforms;
+  assert.equal(u.u_viewsColour(), primitive._viewsColour);
+  assert.equal(u.u_viewGrid(), primitive._viewGrid);
+  assert.equal(u.u_viewRings().length, VIEW_RINGS_MAX);
+  assert.equal(u.u_views1(), primitive._blank);
+  primitive.destroy();
+});
+
+test('stale atlas textures, VAO buffers and extras textures are destroyed on repack, hide, clear and destroy, and recover on re-enable', async (t) => {
+  const createdTextures = [];
+  const deletedTextures = new Set();
+  const createdBuffers = [];
+  const deletedBuffers = new Set();
+  const createdVaos = [];
+  const deletedVaos = new Set();
+  const createdPickIds = [];
+
+  const OrigFromCache = Cesium.ShaderProgram.fromCache;
+  const savedOffscreen = globalThis.OffscreenCanvas;
+  const prevMaxTex = Cesium.ContextLimits._maximumTextureSize;
+  Cesium.ContextLimits._maximumTextureSize = 8192;
+
+  Cesium.ShaderProgram.fromCache = () => ({
+    destroyed: false,
+    isDestroyed() {
+      return this.destroyed;
+    },
+    destroy() {
+      this.destroyed = true;
+    },
+  });
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+    }
+    getContext() {
+      return { clearRect() {}, drawImage() {} };
+    }
+  };
+  t.after(() => {
+    Cesium.ContextLimits._maximumTextureSize = prevMaxTex;
+    Cesium.ShaderProgram.fromCache = OrigFromCache;
+    if (savedOffscreen === undefined) delete globalThis.OffscreenCanvas;
+    else globalThis.OffscreenCanvas = savedOffscreen;
+  });
+
+  const gl = {
+    ARRAY_BUFFER: 0x8892,
+    ELEMENT_ARRAY_BUFFER: 0x8893,
+    STATIC_DRAW: 0x88e4,
+    DYNAMIC_DRAW: 0x88e8,
+    TEXTURE_2D: 0x0de1,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    ACTIVE_TEXTURE: 0x84e0,
+    TEXTURE0: 0x84c0,
+    UNPACK_ALIGNMENT: 0x0cf5,
+    UNPACK_FLIP_Y_WEBGL: 0x9240,
+    UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
+    UNPACK_COLORSPACE_CONVERSION_WEBGL: 0x9243,
+    NONE: 0,
+    RGBA: 0x1908,
+    RGBA32F: 0x8814,
+    FLOAT: 0x1406,
+    UNSIGNED_BYTE: 0x1401,
+    createTexture() {
+      const h = { kind: 'texture', id: createdTextures.length + 1 };
+      createdTextures.push(h);
+      return h;
+    },
+    deleteTexture(h) {
+      deletedTextures.add(h);
+    },
+    createBuffer() {
+      const h = { kind: 'buffer', id: createdBuffers.length + 1 };
+      createdBuffers.push(h);
+      return h;
+    },
+    deleteBuffer(h) {
+      deletedBuffers.add(h);
+    },
+    activeTexture() {},
+    bindTexture() {},
+    pixelStorei() {},
+    texImage2D() {},
+    texSubImage2D() {},
+    texParameteri() {},
+    texParameterf() {},
+    bindBuffer() {},
+    bufferData() {},
+    bufferSubData() {},
+    enableVertexAttribArray() {},
+    vertexAttribPointer() {},
+    isContextLost: () => false,
+  };
+  const context = {
+    _gl: gl,
+    webgl2: true,
+    _webgl2: true,
+    floatingPointTexture: true,
+    halfFloatingPointTexture: true,
+    textureFloatLinear: false,
+    elementIndexUint: true,
+    instancedArrays: true,
+    vertexArrayObject: true,
+    depthTexture: false,
+    defaultTexture: { id: 'blank' },
+    drawingBufferWidth: 1000,
+    drawingBufferHeight: 1000,
+    _vertexAttribDivisors: new Array(16).fill(0),
+    _previousDrawInstanced: false,
+    glCreateVertexArray() {
+      const h = { kind: 'vao', id: createdVaos.length + 1 };
+      createdVaos.push(h);
+      return h;
+    },
+    glBindVertexArray() {},
+    glDeleteVertexArray(h) {
+      deletedVaos.add(h);
+    },
+    glVertexAttribDivisor() {},
+    isDestroyed: () => false,
+    createPickId() {
+      const pick = {
+        color: Cesium.Color.WHITE,
+        destroyed: false,
+        isDestroyed() {
+          return this.destroyed;
+        },
+        destroy() {
+          this.destroyed = true;
+        },
+      };
+      createdPickIds.push(pick);
+      return pick;
+    },
+  };
+  const makeFrameState = (commandList = []) => ({
+    context,
+    camera: {
+      positionWC: new Cesium.Cartesian3(7_000_000, 0, 0),
+      rightWC: new Cesium.Cartesian3(0, 1, 0),
+      upWC: new Cesium.Cartesian3(0, 0, 1),
+      positionCartographic: { height: 600_000 },
+    },
+    passes: { render: true, pick: false, depth: false, offscreen: false },
+    commandList,
+    useLogDepth: true,
+    mode: Cesium.SceneMode.SCENE3D,
+  });
+
+  const { iconAtlas } = await import('../../data/iconAtlas.js');
+  const slotA = iconAtlas.slot('hal1702-a.png', 32, {});
+  const set = createIconSet({ capacity: 4 });
+  const row = set.add('r1');
+  set.setShown(row, true);
+  set.setImage(row, slotA, slotA);
+  writeHoldSegment(
+    set.segments,
+    row,
+    Cesium.Cartesian3.fromDegrees(0, 0, 1000),
+    0,
+  );
+
+  const primitive = new IconSetPrimitive({
+    set,
+    renderTime: () => Cesium.JulianDate.now(),
+  });
+
+  // 1. First render allocates real Cesium atlas texture, VAO, buffers and extras texture.
+  const cmds1 = [];
+  primitive.update(makeFrameState(cmds1));
+  assert.equal(cmds1.length, 2, 'drew opaque + translucent commands');
+  const atlasTex1 = primitive._texture;
+  const extrasTex1 = primitive._extras;
+  const vao1 = primitive._vertexArray;
+  assert.ok(atlasTex1 && !atlasTex1.isDestroyed());
+  assert.ok(extrasTex1 && !extrasTex1.isDestroyed());
+  assert.ok(vao1 && !vao1.isDestroyed());
+
+  // 2. Repacking iconAtlas replaces the atlas texture and destroys the stale GL texture.
+  const slotB = iconAtlas.slot('hal1702-b.png', 32, {});
+  assert.ok(slotB >= 0);
+  const cmds2 = [];
+  primitive.update(makeFrameState(cmds2));
+  assert.equal(atlasTex1.isDestroyed(), true, 'replaced atlas texture destroyed');
+  const atlasTex2 = primitive._texture;
+  assert.notEqual(atlasTex2, atlasTex1);
+  assert.equal(atlasTex2.isDestroyed(), false);
+
+  // 3. Hiding via set.show = false releases stale atlas texture immediately on repack
+  //    even without another update() call.
+  set.show = false;
+  iconAtlas.slot('hal1702-c.png', 32, {});
+  assert.equal(
+    atlasTex2.isDestroyed(),
+    true,
+    'hidden primitive releases stale atlas texture on repack',
+  );
+  set.show = true;
+  primitive.update(makeFrameState([]));
+  const atlasTex3 = primitive._texture;
+  assert.ok(atlasTex3 && !atlasTex3.isDestroyed());
+
+  // 4a. Same-tick hide -> offscreen height-query pass -> show (query.js) must NOT tear down resources.
+  primitive.show = false;
+  const offscreenFrame = makeFrameState([]);
+  offscreenFrame.passes = {
+    render: true,
+    pick: false,
+    depth: false,
+    offscreen: true,
+  };
+  primitive.update(offscreenFrame);
+  assert.equal(
+    atlasTex3.isDestroyed(),
+    false,
+    'same-tick offscreen height query keeps atlas texture alive',
+  );
+  assert.equal(
+    vao1.isDestroyed(),
+    false,
+    'same-tick offscreen height query keeps VAO alive',
+  );
+  assert.equal(
+    extrasTex1.isDestroyed(),
+    false,
+    'same-tick offscreen height query keeps extras texture alive',
+  );
+  assert.ok(
+    iconAtlas.canvas !== null,
+    'same-tick offscreen height query keeps backing canvas alive',
+  );
+  primitive.show = true;
+
+  // 4b. Hiding primitive on a real render pass destroys atlas texture, VAO, buffers, extras, and frees backing canvas.
+  primitive.show = false;
+  primitive.update(makeFrameState([]));
+  assert.equal(
+    atlasTex3.isDestroyed(),
+    true,
+    'atlas texture destroyed on hidden render pass',
+  );
+  assert.equal(vao1.isDestroyed(), true, 'VAO destroyed on hidden render pass');
+  assert.equal(
+    extrasTex1.isDestroyed(),
+    true,
+    'extras texture destroyed on hidden render pass',
+  );
+  assert.equal(primitive._vertexArray, null);
+  assert.equal(primitive._extras, null);
+  assert.equal(
+    primitive._commands[0].vertexArray,
+    undefined,
+    'command detached from destroyed VAO',
+  );
+  assert.equal(
+    iconAtlas.canvas,
+    null,
+    'backing canvas freed when no primitive is active',
+  );
+
+  // 5. Toggling back ON cleanly repacks atlas, re-allocates VAO/extras, and draws again.
+  primitive.show = true;
+  const cmds3 = [];
+  primitive.update(makeFrameState(cmds3));
+  assert.equal(cmds3.length, 2, 'renders cleanly after OFF -> ON toggle');
+  const atlasTex4 = primitive._texture;
+  const extrasTex2 = primitive._extras;
+  const vao2 = primitive._vertexArray;
+  assert.ok(atlasTex4 && !atlasTex4.isDestroyed());
+  assert.ok(extrasTex2 && !extrasTex2.isDestroyed());
+  assert.ok(vao2 && !vao2.isDestroyed());
+  assert.equal(primitive._commands[0].vertexArray, vao2);
+  assert.ok(iconAtlas.canvas !== null, 'backing canvas restored on demand');
+
+  // 6. Clearing the set (count -> 0) releases GPU resources on update and recovers on re-populate.
+  set.clear();
+  const cmds4 = [];
+  primitive.update(makeFrameState(cmds4));
+  assert.equal(cmds4.length, 0);
+  assert.equal(atlasTex4.isDestroyed(), true, 'atlas texture released when empty');
+  assert.equal(vao2.isDestroyed(), true, 'VAO released when empty');
+  assert.equal(extrasTex2.isDestroyed(), true, 'extras released when empty');
+  assert.equal(iconAtlas.canvas, null, 'backing canvas freed when empty');
+
+  const row2 = set.add('r2');
+  set.setShown(row2, true);
+  set.setImage(row2, slotB, slotB);
+  writeHoldSegment(
+    set.segments,
+    row2,
+    Cesium.Cartesian3.fromDegrees(1, 1, 1000),
+    0,
+  );
+  const cmds5 = [];
+  primitive.update(makeFrameState(cmds5));
+  assert.equal(cmds5.length, 2, 're-populating after clear renders cleanly');
+  const atlasTex5 = primitive._texture;
+  const extrasTex3 = primitive._extras;
+  const vao3 = primitive._vertexArray;
+  assert.ok(atlasTex5 && !atlasTex5.isDestroyed());
+  assert.ok(extrasTex3 && !extrasTex3.isDestroyed());
+  assert.ok(vao3 && !vao3.isDestroyed());
+
+  // 7. Destroy cleans up every GL texture, buffer, VAO, pickId, and backing canvas.
+  primitive.destroy();
+  assert.equal(atlasTex5.isDestroyed(), true);
+  assert.equal(extrasTex3.isDestroyed(), true);
+  assert.equal(vao3.isDestroyed(), true);
+  assert.equal(
+    deletedTextures.size,
+    createdTextures.length,
+    'every WebGL texture deleted',
+  );
+  assert.equal(
+    deletedBuffers.size,
+    createdBuffers.length,
+    'every WebGL buffer deleted',
+  );
+  assert.equal(deletedVaos.size, createdVaos.length, 'every WebGL VAO deleted');
+  assert.ok(
+    createdPickIds.every((p) => p.destroyed),
+    'every pickId destroyed',
+  );
+  assert.equal(iconAtlas.canvas, null);
 });

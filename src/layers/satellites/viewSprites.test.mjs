@@ -35,9 +35,13 @@ import { stationFlightAxes } from './stationModel.js';
 import {
   SPOTLIGHT_MATCH_RGBA,
   SPOTLIGHT_MATCH_SCALE_FACTOR,
+  applySpotlight,
   clearSpotlight,
+  getSpotlightLiveCount,
   setSpotlight,
 } from '../../data/spotlight.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { worldClock } from '../../time/worldClock.js';
 
 test('satelliteVelocityCourseDeg agrees with stationFlightAxes forward within 0.5 deg across inclinations', () => {
   // Test equatorial, ISS-like (51.6 deg), and polar orbits across longitudes.
@@ -524,6 +528,29 @@ test('createSatelliteViewSprites enforces declutter, budget, tracked hollow ring
     'hit resolves NORAD id',
   );
 
+  // Spotlight exclude/isolate hide close-range sprites & pick proxies; clear restores.
+  setSpotlight({
+    mode: 'exclude',
+    layers: ['satellites'],
+    matchIdsByLayer: { satellites: ['40003'] },
+  });
+  vs._updateViewSprites(1400);
+  assert.equal(drawn.has('40003'), false);
+  assert.equal(vs._hitSpriteId({ set: setId, id: '40003' }), null);
+
+  setSpotlight({
+    mode: 'isolate',
+    layers: ['satellites'],
+    matchIdsByLayer: { satellites: ['40001'] },
+  });
+  vs._updateViewSprites(1500);
+  assert.equal(drawn.has('40003'), false);
+
+  clearSpotlight();
+  vs._updateViewSprites(1600);
+  vs._updateViewSprites(1900);
+  assert.equal(drawn.has('40003'), true);
+
   vs._destroy();
   assert.equal(ring, null, 'destroy clears tracked ring');
 });
@@ -606,6 +633,7 @@ function makeHarness({
     _points: points,
     _catalogRevision: 1,
     _trackedNorad: null,
+    _cockpitSubjectNorad: null,
     _trackedFrameCartesian: null,
     _trackedFrameGeo: null,
     _trackedDockedToStation: null,
@@ -1470,7 +1498,7 @@ test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, 
     );
     assert.equal(starlink.pixelSize, POINT_STYLES.visual.pixelSize);
 
-    // 2. Isolate mode does NOT apply mint highlight.
+    // 2. Isolate mode does NOT apply mint highlight and hides unmatched untracked dots.
     setSpotlight({
       mode: 'isolate',
       layers: ['satellites'],
@@ -1480,8 +1508,21 @@ test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, 
     rendering._syncSpotlight();
     assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
     assert.equal(iss.pixelSize, POINT_STYLES.iss.pixelSize);
+    assert.equal(iss.show, true);
+    assert.equal(starlink.show, false);
 
-    // 3. Re-highlight then clear cleanly restores base color & pixelSize.
+    // 2b. Exclude mode hides matched untracked dots and keeps unmatched dots shown.
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['satellites'],
+      matchIdsByLayer: { satellites: ['50001'] },
+      label: 'Hide Starlink',
+    });
+    rendering._syncSpotlight();
+    assert.equal(iss.show, true);
+    assert.equal(starlink.show, false);
+
+    // 3. Re-highlight then clear cleanly restores base color, pixelSize, and visibility.
     setSpotlight({
       mode: 'spotlight',
       layers: ['satellites'],
@@ -1490,12 +1531,318 @@ test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, 
     });
     rendering._syncSpotlight();
     assert.deepEqual(iss.color.slice(0, 3), SPOTLIGHT_MATCH_RGBA.slice(0, 3));
+    assert.equal(starlink.show, true);
     clearSpotlight();
     rendering._syncSpotlight();
     assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
     assert.equal(iss.pixelSize, POINT_STYLES.iss.pixelSize);
+    assert.equal(starlink.show, true);
+
+    // 4. Adding a new point while exclude/isolate hides it keeps it hidden immediately.
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['satellites'],
+      matchIdsByLayer: { satellites: ['50002'] },
+      label: 'Hide new point',
+    });
+    rendering._addPoint(
+      50002,
+      { x: 6_800_000, y: 300, z: 0 },
+      POINT_STYLES.visual,
+    );
+    assert.equal(state._points.get(50002).show, false);
   } finally {
     clearSpotlight();
     rendering._detach();
   }
+});
+
+test('satellite _syncSpotlight populates lat/lon from ECEF point.pos for regional spotlight predicates', (t) => {
+  const viewer = {};
+  const eyePos = fromDegrees(56.25, 26.56, 2_000_000);
+  const { draw } = bindFakeDraw(viewer, {
+    camera: { pose: () => ({ position: eyePos }) },
+    query: {
+      project: () => ({ x: 640, y: 360 }),
+      projectMany: (src, out) => out.fill(500, 0, (src.length / 3) * 2),
+    },
+  });
+  const state = {
+    _viewer: viewer,
+    _enabled: true,
+    _trackedNorad: null,
+    _params: { showPoints: true, showOrbits: false },
+    _points: new Map(),
+    _orbitPaths: new Map(),
+    _catalog: new Map([
+      [25544, { noradId: 25544, name: 'ISS (ZARYA)', group: 'stations' }],
+      [50001, { noradId: 50001, name: 'DISTANT SAT', group: 'visual' }],
+    ]),
+    _lastFocusUpdate: 0,
+    _activeFocusCount: 0,
+    now: () => 10_000,
+  };
+  const rendering = createRendering({
+    state,
+    services: { focus: focusDeemphasis },
+    parts: {
+      controls: {
+        _pointStyleFor: (_id, group) =>
+          group === 'stations' ? POINT_STYLES.iss : POINT_STYLES.visual,
+      },
+    },
+  });
+  t.after(() => {
+    clearSpotlight();
+    rendering._detach();
+  });
+
+  rendering._attach(viewer);
+  rendering._addPoint(
+    25544,
+    fromDegrees(56.25, 26.56, 420_000),
+    POINT_STYLES.iss,
+  );
+  rendering._addPoint(
+    50001,
+    fromDegrees(-120.0, -26.0, 550_000),
+    POINT_STYLES.visual,
+  );
+
+  const syncHormuz = (mode) => {
+    applySpotlight({
+      mode,
+      layers: ['satellites'],
+      label: 'Satellites over Hormuz',
+      region: { center: { lat: 26.56, lon: 56.25 }, radiusKm: 500 },
+    });
+    rendering._syncSpotlight();
+  };
+
+  syncHormuz('spotlight');
+  assert.equal(getSpotlightLiveCount(), 1);
+  const iss = state._points.get(25544);
+  const distant = state._points.get(50001);
+  assert.deepEqual(iss.color.slice(0, 3), SPOTLIGHT_MATCH_RGBA.slice(0, 3));
+  assert.deepEqual(
+    distant.color.slice(0, 3),
+    POINT_STYLES.visual.color.slice(0, 3),
+  );
+
+  rendering._updatePointFocus(200);
+  assert.deepEqual(iss.color.slice(0, 3), SPOTLIGHT_MATCH_RGBA.slice(0, 3));
+
+  const pointSet = [...draw.sets.values()].find((s) => s.kind === 'points');
+  for (const [mode, issShown, distantShown] of [
+    ['isolate', true, false],
+    ['exclude', false, true],
+  ]) {
+    syncHormuz(mode);
+    assert.equal(getSpotlightLiveCount(), 1);
+    assert.equal(iss.show, issShown);
+    assert.equal(distant.show, distantShown);
+    assert.equal(pointSet.items.get('25544')?.show, issShown);
+    assert.equal(pointSet.items.get('50001')?.show, distantShown);
+  }
+
+  syncHormuz('spotlight');
+  assert.equal(getSpotlightLiveCount(), 1);
+  assert.equal(iss.show, true);
+  assert.equal(distant.show, true);
+  rendering._movePoint(25544, fromDegrees(-110.0, -30.0, 420_000));
+  rendering._updatePointFocus(400);
+  assert.equal(getSpotlightLiveCount(), 0);
+  assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
+});
+
+test('advancing worldMs between pace ticks skips the 11k sprite scan when _lastReckonMs is unchanged', () => {
+  const h = makeHarness();
+  const t0 = 1_000_000;
+  h.state._lastReckonMs = t0;
+  h.setWorldMs(t0);
+  h.points.set(40001, { x: 7_300_000, y: 0, z: 0 });
+  h.catalog.set(40001, {
+    name: 'SAT-IDLE',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
+
+  h.vs._updateViewSprites(1000);
+  h.vs._updateViewSprites(1300); // finish 220 ms dissolve
+  const upsertsSteady = h.getUpsertCalls();
+
+  // Spy on catalog iteration: advancing worldMs while _lastReckonMs stays
+  // constant (a frame drawn by another layer between 3 Hz pace ticks) must not
+  // scan the catalog at all.
+  let scans = 0;
+  const originalIterator = h.catalog[Symbol.iterator].bind(h.catalog);
+  h.catalog[Symbol.iterator] = () => {
+    scans += 1;
+    return originalIterator();
+  };
+
+  h.setWorldMs(t0 + 16);
+  h.vs._updateViewSprites(1316);
+  h.setWorldMs(t0 + 33);
+  h.vs._updateViewSprites(1333);
+  assert.equal(scans, 0, 'no catalog scan while _lastReckonMs is unchanged');
+  assert.equal(h.getUpsertCalls(), upsertsSteady);
+
+  // Once rendering updates _lastReckonMs, the scan runs immediately.
+  h.state._lastReckonMs = t0 + 333;
+  h.setWorldMs(t0 + 333);
+  h.vs._updateViewSprites(1633);
+  assert.equal(scans, 1, 'catalog rescans once _lastReckonMs advances');
+});
+
+test('timeline scrubbing while paused reckons and updates view sprites immediately with zero lag', (t) => {
+  const t0 = 1_700_000_000_000;
+  worldClock.seek(t0);
+  worldClock.pause();
+  t.after(() => {
+    worldClock.setRate(1);
+    worldClock.goLive();
+  });
+
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer, {
+    capabilities: new Set(['viewSheets']),
+    canvas: { clientWidth: 1200, clientHeight: 1000 },
+    camera: {
+      pose: () => ({
+        position: { x: 6_800_000, y: 0, z: 0 },
+        direction: { x: 1, y: 0, z: 0 },
+        up: { x: 0, y: 0, z: 1 },
+        fovy: Math.PI / 3,
+        aspectRatio: 1.2,
+      }),
+    },
+    frame: { requestRender() {} },
+    query: {
+      project: () => ({ x: 600, y: 500 }),
+      isOccluded: () => false,
+    },
+  });
+
+  const g0 = gstime(new Date(t0));
+  const cosG = Math.cos(g0);
+  const sinG = Math.sin(g0);
+  // TEME state starting at ECEF (7300 km, 0, 0) moving 7.5 km/s sideways.
+  const sample = new Float64Array([
+    t0,
+    7300 * cosG,
+    7300 * sinG,
+    0,
+    -7.5 * sinG,
+    7.5 * cosG,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+  ]);
+  const state = {
+    _enabled: true,
+    _viewer: viewer,
+    _params: {
+      showPoints: true,
+      showOrbits: false,
+      catalog: 'core',
+      classes: { stations: true, imaging: true },
+    },
+    _catalog: new Map([
+      [
+        40001,
+        {
+          name: 'SAT-SCRUB',
+          satelliteClass: 'imaging',
+          group: 'resource',
+          orbitSample: sample,
+        },
+      ],
+    ]),
+    _points: new Map(),
+    _orbitPaths: new Map(),
+    _catalogRevision: 1,
+    _trackedNorad: null,
+    _cockpitSubjectNorad: null,
+    _trackedFrameCartesian: null,
+    _trackedFrameGeo: null,
+    _trackedDockedToStation: null,
+    _dockedCompanions: new Set(),
+    _cockpitHiddenPoints: new Set(),
+    _lastPropagation: Infinity,
+    _lastReckonMs: NaN,
+    _lastFocusUpdate: 0,
+    _activeFocusCount: 0,
+    now: () => worldClock.now(),
+  };
+
+  const parts = {
+    controls: {
+      _classVisible: () => true,
+      _pointStyleFor: () => ({ pixelSize: 6, color: [0.3, 0.85, 1, 1] }),
+    },
+    catalog: { _propagateDenseChunk() {} },
+    tracking: {
+      _getTrackedFramePosition: () => null,
+      _publishTrackedFocusAt() {},
+    },
+    stationPanel: { _syncStationPanel() {} },
+    labels: { _syncIssOverlay() {} },
+    cockpit: { _cockpitHeld: () => false },
+    stationModels: [],
+  };
+  const services = {
+    focus: {
+      focusNowMs: (ms) => ms,
+      getFocusTarget: () => null,
+      focusPassIsNeeded: () => false,
+    },
+    render: {
+      holdContinuousRender() {},
+      releaseContinuousRender() {},
+      governorRequestRender() {},
+    },
+  };
+  parts.rendering = createRendering({ state, services, parts });
+  parts.viewSprites = createSatelliteViewSprites({ state, services, parts });
+  parts.rendering._attach(viewer);
+  parts.rendering._addPoint(
+    40001,
+    { x: 7_300_000, y: 0, z: 0 },
+    POINT_STYLES.visual,
+  );
+  parts.rendering._startPace();
+  t.after(() => parts.rendering._stopPace());
+
+  // First tick settles at t0 while paused.
+  parts.rendering._preRenderTick({ frame: 1 });
+  assert.equal(state._lastReckonMs, t0);
+  const iconSet = [...draw.sets.values()].find(
+    (s) => s.kind === 'icons' && !s.disposed,
+  );
+  const posAtT0 = { ...iconSet.items.get('40001').pos };
+
+  // Scrub the paused timeline forward +30 s immediately (well inside the 333 ms
+  // idle pace window where pace.take() would return false).
+  worldClock.seek(t0 + 30_000);
+  parts.rendering._preRenderTick({ frame: 2 });
+  assert.equal(
+    state._lastReckonMs,
+    t0 + 30_000,
+    'paused seek updates _lastReckonMs immediately',
+  );
+  const posAtT1 = iconSet.items.get('40001').pos;
+  const movedM = Math.hypot(
+    posAtT1.x - posAtT0.x,
+    posAtT1.y - posAtT0.y,
+    posAtT1.z - posAtT0.z,
+  );
+  assert.ok(
+    movedM > 100_000,
+    `view sprite moved immediately on paused timeline scrub (${movedM.toFixed(0)} m)`,
+  );
 });

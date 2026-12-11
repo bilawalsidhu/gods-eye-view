@@ -523,7 +523,7 @@ test('the subject says what it is, which TLE it flies, and who owns and runs it'
 
   f.track(GPS);
   const gps = f.methods.getCockpitSubject();
-  assert.equal(gps.satelliteClass, 'telecom');
+  assert.equal(gps.satelliteClass, 'nav');
   assert.equal(
     gps.cosparId,
     '1998-067A',
@@ -542,7 +542,7 @@ test('the subject says what it is, which TLE it flies, and who owns and runs it'
     { name: 'X', group: 'gps-ops' },
     { latitude: 1, longitude: 2, altitude: 3 },
   );
-  assert.equal(bare.satelliteClass, 'telecom');
+  assert.equal(bare.satelliteClass, 'nav');
   // An imaging satellite CelesTrak lists among the brightest objects names
   // its class, not the 'visual' group it came in.
   const landsat = satelliteCockpitInfo(
@@ -561,7 +561,7 @@ test('a GNSS satellite carries its class and an orbital speed', async (t) => {
   const f = await fixture(t);
   f.track(GPS);
   const subject = f.methods.getCockpitSubject();
-  assert.equal(subject.classLabel, 'TELECOM · GPS');
+  assert.equal(subject.classLabel, 'NAV · GPS');
   assert.ok(subject.altitudeM > 19e6 && subject.altitudeM < 21.5e6);
   assert.ok(subject.velocityMps > 3500 && subject.velocityMps < 4200);
   assert.equal(

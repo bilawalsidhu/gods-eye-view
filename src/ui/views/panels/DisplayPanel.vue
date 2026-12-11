@@ -20,7 +20,7 @@ import VisualPresets from './VisualPresets.vue';
 // The Display panel. VisualSettings presents the HUD, Sonar, Scope,
 // Celestial, detection, bloom and sharpen and AircraftDisplay the 3D group,
 // and each publishes them; until they do, the panel shows its initial markup.
-// Draw and Import live in UTILITIES (LayerPanelsView).
+// Draw and Import live in TOOLS (LayerPanelsView).
 const display = useDisplayStore();
 const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate, quality } = storeToRefs(display);
 // Cockpit borrows these controls while it is open; otherwise they stay here.
@@ -69,6 +69,7 @@ const skyRows = computed(() => [
 ]);
 const qualityOptions = computed(() => [
   { value: 'auto', label: t('Auto') },
+  { value: 'low', label: t('Low', { context: 'Display quality' }) },
   { value: 'balanced', label: t('Balanced') },
   { value: 'high', label: t('High', { context: 'Display quality' }) },
   { value: 'ultra', label: t('Ultra', { context: 'Display quality' }) },
@@ -76,7 +77,9 @@ const qualityOptions = computed(() => [
 const autoTier = computed(() =>
   quality.value?.resolved === 'high'
     ? t('High', { context: 'Display quality' })
-    : t('Balanced'),
+    : quality.value?.resolved === 'low'
+      ? t('Low', { context: 'Display quality' })
+      : t('Balanced'),
 );
 const models3dOn = computed(() => models3d.value?.pressed ?? true);
 const modelsMode = computed(() => models3d.value?.mode ?? 'proximity');

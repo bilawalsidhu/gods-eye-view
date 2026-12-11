@@ -228,6 +228,15 @@ export interface CameraControls {
    * a camera command ends any turn under way. Off by default.
    */
   keepEarthFramed?: boolean;
+  /**
+   * `northLock`: hold heading north-up during Explore-mode user gestures
+   * (grab/pan, tilt/orbit, two-finger twist, turn keys and look-around) while
+   * allowing clean pitch/tilt and panning. Automatically yields in `lookAt` or
+   * follow frames, during flights and programmatic commands, and when user
+   * navigation enters the polar crossing region (unlocking to `false` so
+   * crossing a pole never snaps back). Off by default on raw controls.
+   */
+  northLocked?: boolean;
 }
 
 export type CameraEvent =

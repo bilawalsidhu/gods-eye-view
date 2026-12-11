@@ -12,7 +12,9 @@ import {
   ICON_RECEDES,
   ICON_ROTATES,
   ICON_TINT_TO_MODEL,
+  ICON_UPRIGHT_FALLBACK,
   ICON_VIEWS,
+  ICON_VIEWS_SECOND,
 } from '../../data/iconSet.js';
 import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
 import { viewLayout } from '../../data/viewSheet.js';
@@ -80,6 +82,57 @@ test('a moving item takes its icon set onto the GPU, in its billboards’ place'
   assert.equal(rowsOf.count, 0);
   set.dispose();
   assert.equal(scene.added.length, 0, 'disposed: gone from the scene');
+});
+
+test('an axis-turned still icon goes onto the GPU, which turns it by its projected axis', () => {
+  const { scene, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:axis' });
+  set.set([
+    icon('a', {
+      anchor: 'center',
+      rotationMode: 'axis',
+      alignedAxis: { x: 0, y: 0, z: 1 },
+    }),
+  ]);
+  assert.equal(scene.added.length, 1, 'one host');
+  assert.ok(
+    scene.added[0] instanceof IconSetPrimitive,
+    'not a billboard, whose own aligned-axis angle differs',
+  );
+  set.dispose();
+});
+
+test('a KML pin turned by its heading with a hot spot still mounts on WebGL 2, as a billboard', () => {
+  const { scene, draw } = drawOver();
+  const set = draw.icons({ id: 'kml:pins' });
+  // As geoImportPins.js draws a placemark with a 90 degree heading and a
+  // bottom-centre hot spot: the GPU set has no distance-scaled pixel offsets.
+  assert.doesNotThrow(() =>
+    set.set([
+      icon('kml', {
+        anchor: 'bottom',
+        pixelOffset: { x: 0, y: -8 },
+        offsetScalesByDistance: true,
+        rotationMode: 'axis',
+        alignedAxis: { x: 0, y: 0, z: 1 },
+        rotation: -Math.PI / 2,
+      }),
+    ]),
+  );
+  assert.ok(scene.added[0] instanceof Cesium.BillboardCollection);
+  assert.equal(set.size(), 1);
+  // An atlas stem in a set of its own still goes onto the GPU at first draw.
+  const stems = draw.icons({ id: 'alpr:stems' });
+  stems.set([
+    icon('stem', {
+      anchor: 'center',
+      rotationMode: 'axis',
+      alignedAxis: { x: 0, y: 0, z: 1 },
+    }),
+  ]);
+  assert.ok(scene.added.at(-1) instanceof IconSetPrimitive);
+  set.dispose();
+  stems.dispose();
 });
 
 test('segments draw where the contract’s motion puts them, on the scene clock', () => {
@@ -825,6 +878,25 @@ test('an icon set refuses, changing nothing, images the shared atlas has no room
   assert.equal(rows(part, 'gpu:atlas-room').set.count, 1);
 });
 
+test('an axis-turned icon among more images than the atlas holds keeps its set on billboards', () => {
+  const { scene, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:optional-room' });
+  // The GPU set is only preferred here (one axis-turned icon): its images
+  // would overflow the shared atlas, so the set stays billboards, whole.
+  const many = Array.from({ length: MAX_ICON_SLOTS + 1 }, (_, i) =>
+    icon(`o${i}`, {
+      image: `optional-room-${i}.png`,
+      ...(i === 0
+        ? { rotationMode: 'axis', alignedAxis: { x: 0, y: 0, z: 1 } }
+        : {}),
+    }),
+  );
+  assert.doesNotThrow(() => set.set(many));
+  assert.ok(scene.added[0] instanceof Cesium.BillboardCollection);
+  assert.equal(set.size(), MAX_ICON_SLOTS + 1);
+  set.dispose();
+});
+
 test('focus fades a billboard icon as it fades a GPU one', () => {
   const { scene, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:focus-billboard' });
@@ -1226,7 +1298,7 @@ test('a view takes its set onto the GPU, its row flagged and drawing its subject
   assert.equal(s.imageFar(a), AIRCRAFT_VIEWS.subjects.widebody);
   assert.equal(s.imageNear(a), -1, 'no fallback given');
   assert.equal(s.imageSwitch(a), 0, 'one image at any size');
-  const sheet = host._views();
+  const sheet = host._views(0);
   assert.equal(sheet.image, AIRCRAFT_VIEWS.sheet.image);
   assert.deepEqual(
     sheet.layout.firsts,
@@ -1235,7 +1307,7 @@ test('a view takes its set onto the GPU, its row flagged and drawing its subject
   assert.equal(sheet.layout.frames, AIRCRAFT_VIEWS.frames);
   // Registered again: a new sheet the host reads afresh.
   draw.views(AIRCRAFT_VIEWS.id, AIRCRAFT_VIEWS.sheet);
-  assert.notEqual(host._views(), sheet);
+  assert.notEqual(host._views(0), sheet);
   // A row added once it is registered draws at once.
   const rotorFrame2 =
     AIRCRAFT_VIEWS.subjects.helicopter + 2 * AIRCRAFT_VIEWS.frames;
@@ -1352,16 +1424,25 @@ test('a GPU icon set refuses, changing nothing, views it cannot draw', () => {
       }),
       /views as near images/,
     ],
-    [
-      icon('b', {
-        image: { views: 'other-views', first: 0 },
-        rotationMode: 'course',
-      }),
-      /views from two sheets/,
-    ],
   ];
   for (const [item, pattern] of refused)
     assert.throws(() => set.upsert([item]), pattern, JSON.stringify(item));
+  // A second sheet is taken; a third in the same write is not.
+  draw.views('third-views', AIRCRAFT_VIEWS.sheet);
+  assert.throws(
+    () =>
+      set.upsert([
+        icon('b', {
+          image: { views: 'other-views', first: 0 },
+          rotationMode: 'course',
+        }),
+        icon('c', {
+          image: { views: 'third-views', first: 0 },
+          rotationMode: 'course',
+        }),
+      ]),
+    /views from more than 2 sheets/,
+  );
   assert.equal(set.size(), 1);
   assert.equal(rows(part, 'gpu:view-refuse').set.count, 1);
 
@@ -1385,10 +1466,77 @@ test('a GPU icon set refuses, changing nothing, views it cannot draw', () => {
           image: { views: 'other-views', first: 0 },
           rotationMode: 'course',
         }),
+        icon('c', {
+          image: { views: 'third-views', first: 0 },
+          rotationMode: 'course',
+        }),
       ]),
-    /views from two sheets/,
+    /views from more than 2 sheets/,
   );
   assert.equal(fresh.size(), 0);
+});
+
+test('a set draws from two sheets, each row on its own, and a third is refused', () => {
+  const { part, draw } = drawOver();
+  draw.views(AIRCRAFT_VIEWS.id, AIRCRAFT_VIEWS.sheet);
+  const colourSheet = {
+    image: '/sprites/two-sheets-colour.webp',
+    cellPx: 16,
+    columns: 4,
+    rows: 2,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+    fill: 0.9,
+    colour: true,
+  };
+  draw.views('own-views', colourSheet);
+  draw.views('third-views', AIRCRAFT_VIEWS.sheet);
+  const set = draw.icons({ id: 'gpu:two-sheets' });
+  set.set([
+    viewIcon('a'),
+    icon('b', {
+      image: {
+        views: 'own-views',
+        first: 4,
+        fallback: 'own.png',
+        upright: true,
+      },
+      rotationMode: 'course',
+    }),
+  ]);
+  const { set: s } = rows(part, 'gpu:two-sheets');
+  const host = part.sets.get('gpu:two-sheets').host;
+  const a = s.row('a');
+  const b = s.row('b');
+  assert.equal(s.flags(a) & ICON_VIEWS_SECOND, 0, 'the first sheet');
+  assert.equal(s.flags(a) & ICON_UPRIGHT_FALLBACK, 0);
+  assert.equal(s.flags(b) & ICON_VIEWS, ICON_VIEWS);
+  assert.equal(s.flags(b) & ICON_VIEWS_SECOND, ICON_VIEWS_SECOND, 'the second');
+  assert.equal(s.flags(b) & ICON_UPRIGHT_FALLBACK, ICON_UPRIGHT_FALLBACK);
+  assert.equal(s.imageFar(b), 4);
+  assert.equal(host._views(0).image, AIRCRAFT_VIEWS.sheet.image);
+  assert.equal(host._views(1).image, colourSheet.image);
+  assert.equal(host._views(1).colour, true);
+  assert.equal(host._views(2), null);
+  assert.equal(host.viewsState(1), 'loading');
+  // Each sheet loads on its own: in Node neither can, and both fail.
+  host._syncViews({});
+  assert.equal(host.viewsState(0), 'failed');
+  assert.equal(host.viewsState(1), 'failed');
+  assert.equal(host._viewsColour.y, 1, 'the second sheet is in colour');
+  assert.equal(host._viewsColour.x, 0);
+  assert.throws(
+    () =>
+      set.upsert([
+        icon('c', {
+          image: { views: 'third-views', first: 0 },
+          rotationMode: 'course',
+        }),
+      ]),
+    /views from more than 2 sheets/,
+  );
+  assert.equal(set.size(), 2);
+  set.dispose();
 });
 
 test('without viewSheets the draw port has no views(), and refuses a view', () => {

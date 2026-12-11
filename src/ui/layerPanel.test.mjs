@@ -161,6 +161,43 @@ test('readout rows contain only toggles and metadata; ordinary rows retain contr
   }
 });
 
+test('a hidden row leaves the panel and comes back', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const shown = (id) =>
+    Boolean(container.querySelector(`[data-layer-id="${id}"]`));
+  const layers = ['recent-imagery', 'other'].map((id) => ({
+    id,
+    name: id,
+    icon: '*',
+    source: 'Source',
+    enabled: false,
+    showInTogglePanel: true,
+    stats: {},
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => false,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+  });
+  try {
+    panel.mount(container);
+    assert.equal(shown('recent-imagery'), true);
+    panel.setRowHidden('recent-imagery', true);
+    assert.equal(shown('recent-imagery'), false);
+    assert.equal(shown('other'), true);
+    panel.setRowHidden('recent-imagery', false);
+    assert.equal(shown('recent-imagery'), true);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
 test('Street Level row keeps keyboard focus and announces errors separately from coverage', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   const host = document.body.appendChild(document.createElement('div'));
@@ -390,7 +427,7 @@ test('the unavailable chip may abbreviate, but its accessible name keeps the ful
   assert.match(toggle.ariaLabel, /^Active Fires: UNAVAILABLE\./);
 });
 
-// Directions renders in the Utilities panel's list; Data Layers keeps the rest.
+// Directions renders in the Tools panel's list; Data Layers keeps the rest.
 async function utilitiesFixture({
   withUtilities = true,
   prepare = (list) => document.body.append(list),
@@ -438,7 +475,30 @@ async function utilitiesFixture({
   return { container, utilities, panel, layers, headings, rowIds, restore };
 }
 
-test('Directions renders in the Utilities list without a heading, and Radio under Audio', async () => {
+test('Recent Imagery renders under TOOLS ▸ Imagery; Cameras keep live cameras and street level', async () => {
+  const imagery = document.createElement('div');
+  imagery.id = 'tools-imagery-toggles';
+  const { container, utilities, rowIds, headings, restore } =
+    await utilitiesFixture({
+      ids: ['cctv', 'recent-imagery', 'street-level', 'directions'],
+      prepareUtilities: (list) => document.body.append(list, imagery),
+    });
+  try {
+    assert.deepEqual(rowIds(imagery), ['recent-imagery']);
+    assert.deepEqual(
+      headings(imagery),
+      [],
+      'TOOLS gives the section its heading',
+    );
+    assert.deepEqual(rowIds(utilities), ['directions']);
+    assert.deepEqual(rowIds(container), ['cctv', 'street-level']);
+    assert.deepEqual(headings(container), ['Cameras']);
+  } finally {
+    restore();
+  }
+});
+
+test('Directions renders in the Tools list without a heading, and Radio under Audio', async () => {
   const { container, utilities, panel, headings, rowIds, restore } =
     await utilitiesFixture();
   try {
@@ -459,7 +519,7 @@ test('Directions renders in the Utilities list without a heading, and Radio unde
   }
 });
 
-test('a refresh updates the Directions row in the Utilities list', async () => {
+test('a refresh updates the Directions row in the Tools list', async () => {
   const { utilities, panel, layers, restore } = await utilitiesFixture();
   try {
     const toggle = () =>
@@ -714,7 +774,7 @@ test('a layout pass repaints owed rows only where a list is displayed', async ()
   }
 });
 
-/** Data Layers and Utilities lists, each inside its own panel. */
+/** Data Layers and Tools lists, each inside its own panel. */
 function twoPanels() {
   const panelOf = (id) => {
     const panelEl = document.createElement('div');
@@ -751,18 +811,18 @@ test('opening one panel paints and marks displayed only the lists inside it', as
     layers.find(({ id }) => id === 'flights').enabled = true;
     panel._refreshTogglePanel();
     assert.deepEqual(renders, []);
-    // The panel chrome opens Data Layers; Utilities stays collapsed.
+    // The panel chrome opens Data Layers; Tools stays collapsed.
     flushPanelContent(panels.dataPanel);
     assert.equal(renders.length, 1);
     assertSameNode(renders[0], container);
-    // Utilities was not shown: later refreshes still skip it.
+    // Tools was not shown: later refreshes still skip it.
     layers.find(({ id }) => id === 'directions').enabled = true;
     panel._refreshTogglePanel();
     assert.ok(
       renders.every((element) => element === container),
-      'the collapsed Utilities list is never rendered',
+      'the collapsed Tools list is never rendered',
     );
-    // Opening Utilities paints it then, current.
+    // Opening Tools paints it then, current.
     flushPanelContent(panels.utilitiesPanel);
     assert.ok(renders.includes(utilities));
     assert.ok(
@@ -783,7 +843,7 @@ test('a layout pass presents no rows when no displayed list is owed', async () =
   const { container, utilities, panel, layers, restore } =
     await utilitiesFixture(panels);
   try {
-    // Data Layers is open and current; Utilities is collapsed and owed.
+    // Data Layers is open and current; Tools is collapsed and owed.
     sizes.report(container, 240, 600);
     sizes.report(utilities, 0, 0);
     layers.find(({ id }) => id === 'flights').enabled = true;
@@ -881,13 +941,13 @@ test("destroy and remount disconnect the row lists' observers", async () => {
   }
 });
 
-test('without the Utilities list, Directions stays in Data Layers under Utilities', async () => {
+test('without the Tools list, Directions stays in Data Layers under Tools', async () => {
   const { container, headings, rowIds, restore } = await utilitiesFixture({
     withUtilities: false,
   });
   try {
     assert.deepEqual(rowIds(container), ['flights', 'directions', 'radio']);
-    assert.deepEqual(headings(container), ['Movement', 'Utilities', 'Audio']);
+    assert.deepEqual(headings(container), ['Movement', 'Tools', 'Audio']);
   } finally {
     restore();
   }

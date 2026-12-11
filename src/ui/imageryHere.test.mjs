@@ -12,7 +12,11 @@ import {
 } from '../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
-import { offersImageryHere, showImageryHere } from './imageryHere.js';
+import {
+  offersImageryHere,
+  showImageryHere,
+  showPassImagery,
+} from './imageryHere.js';
 import { styleFixture } from '../testSupport/styleFixture.mjs';
 
 const SITE = { west: -97.8, south: 30.2, east: -97.6, north: 30.4, at: null };
@@ -134,4 +138,110 @@ test('the button’s label wraps onto a second line rather than run past the car
   assert.equal(button.whiteSpace, 'normal');
   assert.equal(button.height, 'auto');
   assert.ok(parseFloat(button.minHeight) > 0, 'one line high at least');
+});
+
+test('a past pass’s picture: the place’s box, that satellite and its day pinned in IMAGE mode', async (t) => {
+  const f = imagery(t);
+  const place = {
+    bounds: { west: 30.5, south: 50.44, east: 30.53, north: 50.46 },
+  };
+  assert.equal(
+    await showPassImagery(
+      place,
+      { satellite: 'S2B', day: '2026-09-20' },
+      f.dataManager,
+    ),
+    true,
+  );
+  const params = f.layer.getParams();
+  assert.equal(params.a, 'S2:2026-09-20', 'Sentinel-2 at 10 m on a small box');
+  assert.equal(params.mode, 0);
+  assert.equal(params.satellite, 'S2B');
+  assert.equal(params.detail, 'auto', 'Detail stays where it lists the day');
+  assert.deepEqual(f.turnedOn, [['recent-imagery', true, 'user']]);
+  assert.equal(f.flights.length, 1);
+});
+
+test('Landsat and NOAA-21 widen Detail to list their day; a point is a pin box', async (t) => {
+  const f = imagery(t, { on: true });
+  f.layer.setParams({ detail: '10m' });
+  await showPassImagery(
+    { lat: 30.3, lon: -97.7 },
+    { satellite: 'L9', day: '2026-09-19' },
+    f.dataManager,
+  );
+  assert.equal(f.layer.getParams().a, 'L30:2026-09-19');
+  assert.equal(f.layer.getParams().detail, '30m');
+  await showPassImagery(
+    { lat: 30.3, lon: -97.7 },
+    { satellite: 'N21', day: '2026-09-18' },
+    f.dataManager,
+  );
+  assert.equal(f.layer.getParams().a, 'VIIRS:2026-09-18');
+  assert.equal(f.layer.getParams().detail, '250m');
+  assert.equal(f.layer.getParams().satellite, 'N21');
+  assert.deepEqual(f.turnedOn, [], 'a layer already on stays as it is');
+});
+
+test('a Sentinel-2 day over a box past 200 km comes from HLS; nothing else is asked', async (t) => {
+  const f = imagery(t);
+  const wide = { bounds: { west: 30, south: 50, east: 33.5, north: 52 } };
+  await showPassImagery(
+    wide,
+    { satellite: 'S2C', day: '2026-09-17' },
+    f.dataManager,
+  );
+  assert.equal(f.layer.getParams().a, 'S30:2026-09-17');
+  for (const pick of [
+    { satellite: 'S1A', day: '2026-09-17' },
+    { satellite: 'S2B', day: '17 Sep' },
+    null,
+  ])
+    assert.equal(await showPassImagery(wide, pick, f.dataManager), false);
+});
+
+test('with the workflow installed, Recent imagery here starts a run on the site', async (t) => {
+  const { createPinia } = await import('pinia');
+  const { composeCatalog } = await import('../tools/catalog.js');
+  const { createWorkflowRegistry } = await import('../workflows/registry.js');
+  const { createRuns } = await import('../workflows/runs.js');
+  const { useRunsStore } = await import('./stores/runs.js');
+  const { startImageryRun, IMAGERY_WORKFLOW } =
+    await import('./imageryHere.js');
+  const store = useRunsStore(createPinia());
+  assert.equal(startImageryRun(store, 'selected'), null, 'no workflow: no run');
+  const registry = createWorkflowRegistry();
+  const places = [];
+  registry.register({
+    workflowId: IMAGERY_WORKFLOW,
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['entity', 'scene'] },
+    live: {
+      start: async ({ place }) => (places.push(place), { summary: 'ok' }),
+      stop() {},
+      panel: {},
+    },
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
+  const site = {
+    kind: 'entity',
+    layer: 'fire-perimeters',
+    id: 'f1',
+    position: { lat: 30.3, lon: -97.7 },
+    name: 'Fire 1',
+    bounds: { west: -97.8, south: 30.2, east: -97.6, north: 30.4 },
+  };
+  store.connect({
+    runs,
+    registry,
+    scopes: () => [{ key: 'selected', label: 'Selected: Fire 1', scope: site }],
+  });
+  t.after(() => store.connect(null));
+  assert.equal(startImageryRun(store, 'selected'), true);
+  const [record] = runs.list();
+  await runs.done(record.runId);
+  assert.deepEqual(record.resolvedInput.scope, site);
+  assert.equal(places[0].kind, 'item');
+  assert.deepEqual(places[0].bbox, site.bounds);
 });

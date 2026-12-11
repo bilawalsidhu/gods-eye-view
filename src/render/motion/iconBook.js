@@ -35,9 +35,10 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
   let pending = null;
   let batches = 0;
   /** Write items to the set, or keep them for the batch's one write. */
-  function draw(list) {
+  function draw(list, options) {
     if (pending) for (const item of list) pending.set(item.id, item);
-    else drawSet?.upsert(list);
+    else if (options === undefined) drawSet?.upsert(list);
+    else drawSet?.upsert(list, options);
   }
   /** Write what the batch has put so far, so what comes next follows it. */
   function flushBatch() {
@@ -160,13 +161,13 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
      * Draw several items at once, as `put` draws one (a restyle: each keeps
      * its motion's expiry), in one write to the set.
      */
-    putMany(list) {
+    putMany(list, options) {
       if (!list.length) return;
       for (const item of list) {
         if (!items.has(item.id)) idList = null;
         items.set(item.id, item);
       }
-      draw(list);
+      draw(list, options);
     },
     /**
      * Run `fn`, writing the items it puts to the set once as it ends, in

@@ -51,7 +51,7 @@ test('the right rail hides while its one panel, Context, is open', async () => {
 test('a rail with more than one entry shows while a panel is open', () => {
   const { wrapper } = mountRail('left', [
     { id: 'data-panel', title: 'DATA LAYERS', open: true, available: true },
-    { id: 'utilities-panel', title: 'UTILITIES', open: false, available: true },
+    { id: 'utilities-panel', title: 'TOOLS', open: false, available: true },
   ]);
   assert.equal(
     wrapper.get('nav').classes().includes('ui-rail--sole-open'),

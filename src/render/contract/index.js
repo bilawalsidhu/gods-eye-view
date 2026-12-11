@@ -58,6 +58,7 @@ export const CAPABILITIES = Object.freeze([
   'occlusionTest',
   'pointVisibility',
   'keepEarthFramed',
+  'northLock',
   'holdChanges',
 ]);
 
@@ -209,6 +210,7 @@ export const PORTS = deepFreeze({
     ['followFrame', 'followFrame'],
     ['visiblePoints', 'pointVisibility'],
     ['controls.keepEarthFramed', 'keepEarthFramed'],
+    ['controls.northLocked', 'northLock'],
   ]),
   query: Object.fromEntries([
     ...required(

@@ -18,7 +18,6 @@ import { h, nextTick, render as renderVue } from 'vue';
 import { t } from '../i18n/index.js';
 import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
 import { LABEL_LAYERS } from './labelLayers.js';
-import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
 import {
   CAMERA_SETTINGS_EVENT,
   ESCAPE_OWNING_DIALOGS,
@@ -29,6 +28,8 @@ const LEFT_RAIL = '.ui-rail--left .ui-rail__item';
 const RIGHT_RAIL = '.ui-rail--right .ui-rail__item';
 const MOBILE_PANELS = {
   'data-panel': 'layers',
+  // The Layers sheet holds TOOLS too (src/ui/mobileSheets.js).
+  'utilities-panel': 'layers',
   'pp-toggles': 'more',
   'global-context-panel': 'context',
 };
@@ -201,11 +202,17 @@ export function layerGuide(
   isEnabled,
   { readAltitude = cameraAltitude } = {},
 ) {
-  const rowSelector = `[data-layer-id="${layer.id}"]`;
-  return [
-    // The walk asks for Data layers to be opened (or skips that when it is
-    // open); it closes no panel the visitor has open.
-    ...openPanelSteps(LEFT_RAIL, 'data-panel', t('Data layers')),
+  // Recent Imagery is a workflow where TOOLS lists it as one: its row opens
+  // Setup, and Run turns it on.
+  const imageryRun =
+    layer.id === 'recent-imagery' && Boolean($(IMAGERY_WORKFLOW_ROW));
+  const rowSelector = imageryRun
+    ? IMAGERY_WORKFLOW_ROW
+    : `[data-layer-id="${layer.id}"]`;
+  // A row in TOOLS (Recent Imagery, Directions) has no finder to search.
+  const inTools =
+    $(rowSelector)?.closest('[data-panel-id]')?.id === 'utilities-panel';
+  const findSteps = [
     {
       // A filter left on from before could hide the row; start from the full list.
       prepare: () => {
@@ -228,13 +235,32 @@ export function layerGuide(
       skip: () => isEnabled(layer.id) || !$(SEARCH_INPUT),
       done: () => hasSearchQuery() && !rowHidden(rowSelector),
     },
-    {
-      prepare: () => $(rowSelector)?.scrollIntoView?.({ block: 'center' }),
-      targets: () => [$(rowSelector), $(`${rowSelector} .data-toggle-btn`)],
-      text: () => t('Turn on {layer} with its switch', { layer: layer.shown }),
-      skip: () => isEnabled(layer.id),
-      done: () => isEnabled(layer.id),
-    },
+  ];
+  return [
+    // The walk asks for the row's panel to be opened (or skips that when it
+    // is open); it closes no panel the visitor has open.
+    ...(inTools
+      ? openPanelSteps(LEFT_RAIL, 'utilities-panel', t('Tools'))
+      : [
+          ...openPanelSteps(LEFT_RAIL, 'data-panel', t('Data layers')),
+          ...findSteps,
+        ]),
+    ...(imageryRun
+      ? imageryRunSteps(layer, () => isEnabled(layer.id))
+      : [
+          {
+            prepare: () =>
+              $(rowSelector)?.scrollIntoView?.({ block: 'center' }),
+            targets: () => [
+              $(rowSelector),
+              $(`${rowSelector} .data-toggle-btn`),
+            ],
+            text: () =>
+              t('Turn on {layer} with its switch', { layer: layer.shown }),
+            skip: () => isEnabled(layer.id),
+            done: () => isEnabled(layer.id),
+          },
+        ]),
     {
       // Too close to see them: zoom out (any way) or press the globe view.
       targets: () => [$('#reset-globe-view')],
@@ -253,8 +279,8 @@ export function layerGuide(
         !VIEW_ALTITUDE[layer.id] || readAltitude() >= VIEW_ALTITUDE[layer.id],
       done: () => readAltitude() >= VIEW_ALTITUDE[layer.id],
     },
-    // The end: Recent Imagery's controls are its section in Context's
-    // Inspect; other layers offer the settings that shape them.
+    // The end: Recent Imagery's days are in its run in Context; other layers
+    // offer the settings that shape them.
     ...(layer.id === 'recent-imagery'
       ? imageryListSteps(() => isEnabled(layer.id))
       : [
@@ -272,35 +298,40 @@ export function layerGuide(
   ];
 }
 
+const IMAGERY_WORKFLOW_ROW = '[data-workflow="recent_imagery"]';
+const IMAGERY_SETUP = '#workflow-setup-recent_imagery';
+
+/** Recent Imagery's TOOLS row opens its Setup; Run searches This view. */
+function imageryRunSteps(layer, isOn) {
+  const setup = () => $(IMAGERY_SETUP);
+  const runButton = () => $(`${IMAGERY_SETUP} [data-workflow-action="run"]`);
+  return [
+    {
+      prepare: () =>
+        $(IMAGERY_WORKFLOW_ROW)?.scrollIntoView?.({ block: 'center' }),
+      targets: () => [$(IMAGERY_WORKFLOW_ROW)],
+      text: () => t('Open {panel}', { panel: layer.shown }),
+      skip: () => isOn() || Boolean(setup()),
+      done: () => isOn() || Boolean(setup()),
+    },
+    {
+      targets: () => [runButton()],
+      text: () =>
+        t('Press {action} to look for images of the area in view', {
+          action: t('Run'),
+        }),
+      skip: () => isOn() || !runButton(),
+      done: isOn,
+    },
+  ];
+}
+
 function imageryListSteps(isOn) {
   const off = () => !isOn();
-  const inspectTab = () => $('#context-tab-inspect');
-  // Its readout is a section of Inspect, there while Inspect shows the view.
-  const inInspect = () =>
-    Boolean($('.view-context__imagery #recent-imagery-panel-body'));
+  // The readout's body, wherever it shows (its run's panel in Runs).
   const inList = (selector) => $(`#recent-imagery-panel-body ${selector}`);
-  const useView = () => inList('[data-action-id="use-view"]');
-  const zoomIn = () => inList('#ri-zoom-in');
-  // Zoom in is offered while the view is refused as too wide.
-  const zoomOffered = () => zoomIn()?.disabled === false;
   const hasDay = () => Boolean(inList('.ri-card'));
   const readout = () => inList('.recent-imagery-readout');
-  // A search that settled with no day to show: the list's own reason.
-  const noDayReason = () =>
-    readout()?.dataset.days === '0' && !zoomOffered()
-      ? inList('.ri-strip .context-list-card__state')?.textContent.trim()
-      : '';
-  const withReason = (text) =>
-    [noDayReason(), text].filter(Boolean).join(' · ');
-  // After an empty search the same view would search the same way.
-  const pressUseView = () =>
-    noDayReason()
-      ? t('Move or zoom the map, then press {action}', {
-          action: t(RI_BUTTON_LABELS.useView),
-        })
-      : t('Press {action} to look for images of the area in view', {
-          action: t(RI_BUTTON_LABELS.useView),
-        });
   let pickOnEntry;
   // With the mode's slots pinned, clicking a day only focuses it.
   const slotsFull = () =>
@@ -310,7 +341,7 @@ function imageryListSteps(isOn) {
   // A pinned day's chip would hide it, or end the A / B comparison.
   const otherDayChip = () =>
     inList('.ri-card:not(.pinned) .ri-chip[data-slot="a"]:not([disabled])');
-  // Outside A / B a day's tile shows it as A, and Inspect hides the chips.
+  // Outside A / B a day's tile shows it as A, and the readout hides the chips.
   const otherDay = () =>
     readout()?.dataset.mode === 'ab'
       ? otherDayChip()
@@ -319,53 +350,15 @@ function imageryListSteps(isOn) {
   return [
     ...openPanelSteps(RIGHT_RAIL, 'global-context-panel', t('Context')),
     {
-      targets: () => [inspectTab()],
-      text: () => t('Open {panel}', { panel: t('Inspect') }),
-      skip: () => off() || !inspectTab() || inInspect(),
-      done: inInspect,
-    },
-    {
-      prepare: () => useView()?.scrollIntoView?.({ block: 'center' }),
-      targets: () => [useView()],
-      text: () => withReason(pressUseView()),
-      liveText: true,
-      skip: () => off() || !useView(),
-      done: () => hasDay() || zoomOffered(),
-    },
-    {
-      // Zoomed in, still no day: zoom in is spent; back to the view button.
-      targets: () => (noDayReason() ? [useView()] : [zoomIn(), useView()]),
-      text: () =>
-        withReason(
-          noDayReason()
-            ? pressUseView()
-            : t('Press {zoom}, then {action} again', {
-                zoom: t(RI_BUTTON_LABELS.zoomIn),
-                action: t(RI_BUTTON_LABELS.useView),
-              }),
-        ),
-      liveText: true,
-      skip: () => off() || !zoomOffered(),
-      done: hasDay,
-    },
-    {
       prepare: () => {
         pickOnEntry = readout()?.dataset.dayPick;
       },
-      // The days' rows (the strip itself draws no box in Inspect); with the
-      // slots pinned, another day, or the next page. When every day goes
-      // (all found empty), back to the view button.
+      // The days' rows; with the slots pinned, another day, or the next
+      // page.
       targets: () => [
-        !hasDay() && noDayReason()
-          ? useView()
-          : slotsFull()
-            ? otherDay() || pager()
-            : inList('.ri-strip ul'),
+        slotsFull() ? otherDay() || pager() : inList('.ri-strip ul'),
       ],
-      text: () =>
-        !hasDay() && noDayReason()
-          ? withReason(pressUseView())
-          : t('Pick a day to show it on the map'),
+      text: () => t('Pick a day to show it on the map'),
       liveText: true,
       skip: () => off() || !hasDay(),
       done: () => {
@@ -539,7 +532,7 @@ export const FEATURE_GUIDES = Object.freeze({
   // Drawing, and measuring with it: a line shows its length and an area its
   // size while it is drawn (src/annotations/drawMode.js).
   draw: () => [
-    ...openPanelSteps(LEFT_RAIL, 'utilities-panel', t('Utilities')),
+    ...openPanelSteps(LEFT_RAIL, 'utilities-panel', t('Tools')),
     {
       prepare: () => $('#draw-group')?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$('#draw-toggle')],

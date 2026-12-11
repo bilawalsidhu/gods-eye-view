@@ -36,7 +36,7 @@ import {
   TRACKED_ICON_PX,
 } from './aircraftIcons.js';
 import { cockpitContactDotImage } from './cockpitContactDot.js';
-import { spriteFrame } from './spriteFrames.js';
+import { spriteFrame, spriteFrameCount } from './spriteFrames.js';
 import { enginesTurn } from './modelPartDrivers.js';
 import {
   aircraftViewQuadDiameterM,
@@ -44,11 +44,19 @@ import {
   HELICOPTER_VIEW,
   registerAircraftViews,
 } from './aircraftViews.js';
-import { cssMetersPerPixel, iconDrawnPx } from './iconTrueSize.js';
+import {
+  cssMetersPerPixel,
+  iconDrawnPx,
+  VIEW_GLYPH_FADE_MIN_PX,
+} from './iconTrueSize.js';
 import { aircraftRecedeSpec } from './aircraftRecession.js';
+import { recedeFactors, recedeFrame } from '../render/recession.js';
 import { TIMELINE_UNSEEN_MS } from '../time/timelineFixes.js';
 import { fleetColor } from './fleetModelDraw.js';
-import { placeAircraftAt } from '../layers/flights/placed.js';
+import {
+  forgetPlacedAircraft,
+  placeAircraftAt,
+} from '../layers/flights/placed.js';
 import { fnv1a } from './fnv1a.js';
 import { isEmergency } from './aircraftEmergency.js';
 import {
@@ -599,19 +607,34 @@ export function createAircraftIcons({
   resolveAsset = (url) => url,
   farScale = DEFAULT_FAR_SCALE,
   heightShrink = null,
+  fleetAlpha = null,
 }) {
   const { focusPassIsNeeded } = services.focus;
   const resolveFarScale = () => {
     const v = typeof farScale === 'function' ? farScale() : farScale;
     return Number.isFinite(v) && v > 0 ? v : DEFAULT_FAR_SCALE;
   };
+  const resolveFleetAlpha = () => {
+    if (fleetAlpha == null) return 1;
+    const v = typeof fleetAlpha === 'function' ? fleetAlpha() : fleetAlpha;
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+  };
   let activeFarScale = resolveFarScale();
+  let activeFleetAlpha = resolveFleetAlpha();
   let scaleCurves = fleetScaleCurves(activeFarScale);
   const placement = services.placement ?? null;
   // A live contact's placed position at a wall time, or null.
   const placeAt = placement
     ? (icao24, wallMs, info, history, out) =>
-        placeAircraftAt(placement, icao24, wallMs, info, history, out)
+        placeAircraftAt(
+          placement,
+          icao24,
+          wallMs,
+          info,
+          history,
+          out,
+          services.groundFloor?.cachedGroundFloor,
+        )
     : null;
   /** The focus pass's scratch position. */
   const focusPosition = { x: 0, y: 0, z: 0 };
@@ -623,15 +646,18 @@ export function createAircraftIcons({
   /** Whether the renderer supports smooth-max true-size handoffs (`iconTrueSize`). */
   let trueSize = false;
   /**
-   * Airborne helicopters drawn as their glyph, whose rotor turns: the rotor
-   * frame each was last drawn at, and the frame it was last judged at
-   * (`_turnRotors`), so one out of view is judged again only once its frame
-   * has stepped on.
-   * @type {Map<string, {drawn: number, checked: number}>}
+   * Airborne helicopters drawn as their glyph, whose rotor turns, and
+   * moving contacts drawn from frames of their own model's views: the
+   * subject whose frames they step through, the frame each was last drawn
+   * at, and the frame it was last judged at (`_turnRotors`), so one out of
+   * view is judged again only once its frame has stepped on.
+   * @type {Map<string, {subject: object, drawn: number, checked: number}>}
    */
   const rotors = new Map();
   /** When a rotor in view was last given a new frame (wall ms). */
   let rotorDrawnAtMs = -Infinity;
+  /** The fastest frame rate of those given a new frame then. */
+  let rotorDrawnFps = 0;
 
   /** The delayed instant (epoch ms) every untracked contact is drawn at. */
   const _displayMs = () =>
@@ -708,6 +734,61 @@ export function createAircraftIcons({
     liveSet.setOptions({ recede });
   }
 
+  /** Whether a contact is exempt from flight subordination alpha dimming. */
+  function _isSubordinationExempt(icao24, info) {
+    if (
+      icao24 === state._trackedIcao ||
+      icao24 === state._pendingTrackingRestoreIcao ||
+      icao24 === state._cockpitSubjectId ||
+      state._models?.has(icao24) ||
+      state._focusEvidenceIds?.has(icao24)
+    )
+      return true;
+    const focus = services?.focus?.getFocusTarget?.();
+    if (focus?.ownerLayer === layerId && focus.id === icao24) return true;
+    if (
+      isEmergency(info?.emergency) ||
+      info?.squawk === '7500' ||
+      info?.squawk === '7600' ||
+      info?.squawk === '7700'
+    )
+      return true;
+    if (services?.militaryRegistry?.isMilitaryIcao?.(icao24)) return true;
+    if (isSpotlightHighlighted(layerId, icao24, info)) return true;
+    return false;
+  }
+
+  /** Effective icon alpha for one contact, applying subordination unless exempt. */
+  function _iconAlpha(icao24, info) {
+    const stale = Boolean(
+      state.records.missingPolls.get(icao24) || info?.positionUnconfirmed,
+    );
+    const sub =
+      fleetAlpha == null ||
+      state._cockpitContactMode ||
+      _isSubordinationExempt(icao24, info)
+        ? 1
+        : activeFleetAlpha;
+    return stale ? Math.max(0.2, staleAlpha * sub) : sub;
+  }
+
+  /**
+   * Re-apply alpha to all live fleet icons when the quantised subordination
+   * factor changes. Single comparison on steady frames.
+   */
+  function _syncFleetAlpha() {
+    const next = resolveFleetAlpha();
+    if (next === activeFleetAlpha) return false;
+    activeFleetAlpha = next;
+    const icons = state._icons;
+    if (!icons || state._cockpitContactMode) return true;
+    const data = state.records?.data;
+    for (const id of icons.idList()) {
+      icons.update(id, { alpha: _iconAlpha(id, data?.get(id)) });
+    }
+    return true;
+  }
+
   /**
    * Re-apply `scaleByDistance` curves to all live fleet icons when a dynamic
    * `farScale` tuning hook changes. Single comparison on steady frames.
@@ -759,6 +840,10 @@ export function createAircraftIcons({
     switchPx = _imageSwitchPx(viewer);
     const capabilities = rendererOf(viewer)?.capabilities ?? null;
     views = registerAircraftViews(drawOf(viewer), capabilities, resolveAsset);
+    // The sheets contacts' own models draw from, at the URLs they give.
+    if (views)
+      for (const { id, sheet } of parts.rendering._ownViewSheets?.() ?? [])
+        drawOf(viewer).views(id, sheet);
     trueSize = capabilities?.has?.('iconTrueSize') === true;
     state._icons = createContactIcons(set, { capabilities });
     return set.id;
@@ -1410,10 +1495,14 @@ export function createAircraftIcons({
    * tracked contact's own icon is drawn with this too, so selecting a contact
    * changes only its alpha. On a renderer with view sheets, a kind with
    * rendered views draws from the aircraft sheet with no near image.
-   * Otherwise it draws the flat glyph.
+   * Otherwise it draws the flat glyph. A contact with a model of its own
+   * that brings views draws them, from its own sheet, where the renderer
+   * draws view sheets; else, if it brings an icon (`rendering._ownModelSpec`),
+   * that icon, as large as its model is long.
    * @param {string} icao24
    * @param {object} [info] Its record.
-   * @param {number} [frame] A helicopter's rotor frame.
+   * @param {number} [frame] A helicopter's rotor frame, or the frame of a
+   *   contact's own views.
    * @returns {{image: string|{views: string, first: number, fallback: string},
    *   imageLod: {near: string, switchPx: number}|undefined,
    *   size: [number, number], scale: number, scaleByDistance: object}}
@@ -1424,6 +1513,9 @@ export function createAircraftIcons({
     frame = _rotorFrameOf(icao24, info, Date.now()),
   ) {
     const rendering = parts.rendering;
+    const own = rendering._ownModelSpec?.(info);
+    if (views && own?.views) return _ownViewLook(icao24, own, frame);
+    if (own?.icon) return _ownLook(icao24, own);
     const kind = rendering._iconKind(icao24, info?.klass);
     const view = views ? aircraftViewRef(kind, frame) : null;
     const trueSizeM = trueSize
@@ -1449,6 +1541,33 @@ export function createAircraftIcons({
     };
   }
 
+  /** The look of a contact drawing the icon its own model brings. */
+  function _ownLook(icao24, own) {
+    return {
+      image: own.icon,
+      imageLod: undefined,
+      pickProxy: undefined,
+      size: FLEET_ICON_SIZE,
+      scale: parts.rendering._fleetBillboardScale(icao24),
+      scaleByDistance: scaleCurves.normal,
+      ...(trueSize && own.length > 0 ? { trueSizeM: own.length } : {}),
+    };
+  }
+
+  /** The look of a contact drawing its own model's views at `frame`. */
+  function _ownViewLook(icao24, own, frame) {
+    const { refs, still, sizeM } = own.views;
+    return {
+      image: refs[frame] ?? refs[still],
+      imageLod: undefined,
+      pickProxy: FLEET_PICK_PROXY,
+      size: FLEET_ICON_SIZE,
+      scale: parts.rendering._fleetBillboardScale(icao24),
+      scaleByDistance: scaleCurves.normal,
+      ...(trueSize ? { trueSizeM: sizeM } : {}),
+    };
+  }
+
   /**
    * Whether a contact's tinted sprite (e.g. military amber or vehicle orange)
    * should blend smoothly toward white PBR shading as perspective true size
@@ -1470,19 +1589,27 @@ export function createAircraftIcons({
   }
 
   /**
-   * The rotor frame a contact draws at `nowMs` (`spriteFrames.js`): a
-   * helicopter's, which holds still on the ground unless it taxis; undefined
-   * for every other kind.
+   * The subject whose frames a contact steps through (`spriteFrames.js`): a
+   * helicopter's rotor, or the views its own model brings where they are
+   * drawn; null for every other contact, and one drawing its own icon.
+   */
+  function _framedSubject(icao24, info) {
+    const own = parts.rendering._ownModelSpec?.(info);
+    if (own) return views && own.views ? own.views.subject : null;
+    return parts.rendering._iconKind(icao24, info?.klass) === 'helicopter'
+      ? HELICOPTER_VIEW
+      : null;
+  }
+
+  /**
+   * The frame a contact draws at `nowMs` (`spriteFrames.js`): a helicopter's
+   * rotor frame, or the frame of its own model's views, which holds still
+   * on the ground unless it taxis; undefined for every other contact.
    */
   function _rotorFrameOf(icao24, info, nowMs) {
-    if (parts.rendering._iconKind(icao24, info?.klass) !== 'helicopter')
-      return undefined;
-    return spriteFrame(
-      HELICOPTER_VIEW,
-      icao24,
-      nowMs,
-      enginesTurn(_rotorState(info)),
-    );
+    const subject = _framedSubject(icao24, info);
+    if (!subject) return undefined;
+    return spriteFrame(subject, icao24, nowMs, enginesTurn(_rotorState(info)));
   }
 
   /** What turns a contact's rotor: whether it is grounded, and its speed (m/s). */
@@ -1494,14 +1621,21 @@ export function createAircraftIcons({
     };
   }
 
+  /** Scratch state for `_turnRotors` recession sizing (zero per-frame alloc). */
+  const _rotorRecedeFrame = { active: false, limbM: 1, strength: 0, shrink: 1 };
+  const _rotorRecedeFactors = { scale: 1, alpha: 1, limbRatio: null };
+
   /**
    * Turn the rotors of the airborne helicopters in view: each one's images
    * are written again only when its rotor frame changed (the helicopter's
    * `frames.fps` in the sheet's manifest, run
    * from the fleet pass). One out of view, below the horizon, or hidden for
    * its 3D model keeps its frame. The tracked one is drawn by the tracked
-   * icon, which is given its new images. With no airborne helicopter drawn
-   * this does nothing.
+   * icon, which is given its new images. Standard helicopter icons drawn at
+   * or below `VIEW_GLYPH_FADE_MIN_PX` (orbital flat-glyph scale) still step
+   * their frames on frames already being drawn, without driving the layer's
+   * render pace up to `frames.fps`. With no airborne helicopter drawn this
+   * does nothing.
    * @param {number} nowMs Epoch ms the frame is chosen at.
    * @param {number} t The display instant, epoch ms (where icons are drawn).
    * @param {((position: {x: number, y: number, z: number}) => boolean)|null}
@@ -1511,8 +1645,13 @@ export function createAircraftIcons({
     const icons = state._icons;
     if (!rotors.size || !icons) return;
     let occluder;
+    let pose;
+    let viewportHeight = 0;
+    let recedeSpec;
+    let fps = 0;
+    const nearFar = services.focus?.nearFarScalarValueAtDistance;
     for (const [id, rotor] of rotors) {
-      const frame = spriteFrame(HELICOPTER_VIEW, id, nowMs, true);
+      const frame = spriteFrame(rotor.subject, id, nowMs, true);
       // Drawn at this frame, or already judged at it: nothing to do.
       if (frame === rotor.drawn || frame === rotor.checked) continue;
       rotor.checked = frame;
@@ -1523,8 +1662,57 @@ export function createAircraftIcons({
       if (occluder === undefined) occluder = _occluder();
       if (!_aboveHorizon(position, occluder)) continue;
       if (inView && !inView(position)) continue;
+      let pacesRotor = tracked || rotor.subject !== HELICOPTER_VIEW;
+      if (!pacesRotor) {
+        if (pose === undefined) {
+          const viewer = state._viewer;
+          pose = viewer ? (findCamera(viewer)?.pose() ?? null) : null;
+          viewportHeight =
+            Number(rendererOf(viewer)?.canvas?.clientHeight) || 0;
+          recedeSpec = _recedeSpec();
+          if (pose?.position) {
+            recedeFrame(pose.height, recedeSpec, _rotorRecedeFrame);
+          }
+        }
+        if (!pose?.position || typeof nearFar !== 'function') {
+          pacesRotor = true;
+        } else {
+          const item = icons.item(id);
+          const cameraDistance = distance(pose.position, position);
+          const distanceScale = item?.scaleByDistance
+            ? nearFar(item.scaleByDistance, cameraDistance)
+            : 1;
+          const recedeScale =
+            item?.recede === false
+              ? 1
+              : recedeFactors(
+                  cameraDistance,
+                  _rotorRecedeFrame,
+                  recedeSpec,
+                  _rotorRecedeFactors,
+                ).scale;
+          const baseMax = Math.max(
+            item?.size?.[0] ?? FLEET_ICON_SIZE_PX,
+            item?.size?.[1] ?? FLEET_ICON_SIZE_PX,
+          );
+          const symPx =
+            baseMax * (item?.scale ?? 1) * distanceScale * recedeScale;
+          const mpp =
+            viewportHeight > 0
+              ? cssMetersPerPixel(pose, position, viewportHeight)
+              : 0;
+          const drawnPx =
+            item?.trueSizeM > 0 && mpp > 0
+              ? iconDrawnPx(symPx, item.trueSizeM, mpp)
+              : symPx;
+          pacesRotor = drawnPx > VIEW_GLYPH_FADE_MIN_PX;
+        }
+      }
       rotor.drawn = frame;
-      rotorDrawnAtMs = nowMs;
+      if (pacesRotor) {
+        rotorDrawnAtMs = nowMs;
+        fps = Math.max(fps, rotor.subject.frames.fps);
+      }
       if (tracked) {
         parts.tracking?._syncTrackedBillboardImage?.();
         continue;
@@ -1536,6 +1724,7 @@ export function createAircraftIcons({
       );
       icons.update(id, { image, imageLod });
     }
+    if (fps > 0) rotorDrawnFps = fps;
   }
 
   /** Image, size, scale, tint and freshness for one row under the current
@@ -1558,9 +1747,13 @@ export function createAircraftIcons({
     else spotlightHighlighted.delete(icao24);
     // A helicopter's rotor frame, chosen once for its look and its rotor.
     const heliFrame = _rotorFrameOf(icao24, info, Date.now());
-    // A ground station's mast stands upright; every other glyph turns
-    // along its course.
-    const station = isStationClass(info?.klass);
+    // A ground station's mast stands upright, as does an icon a contact's
+    // own model brings (drawn in place of its views, or as their fallback);
+    // every other glyph, and every view, turns along its course.
+    const own = rendering._ownModelSpec?.(info);
+    const upright =
+      isStationClass(info?.klass) ||
+      Boolean(own?.icon && !(views && own.views));
     const cockpitDot =
       state._cockpitContactMode &&
       !tracked &&
@@ -1598,23 +1791,23 @@ export function createAircraftIcons({
         look.trueSizeM,
       );
     }
-    if (!cockpitDot && station) {
+    if (!cockpitDot && upright) {
       look.rotationMode = 'screen';
       look.rotation = 0;
     }
-    // Faded after a missed update, and while its position is in doubt.
-    look.alpha =
-      state.records.missingPolls.get(icao24) || info?.positionUnconfirmed
-        ? staleAlpha
-        : 1;
+    // Faded after a missed update, while position is in doubt, or when
+    // subordinated behind static layers (pinned/exempt contacts stay full alpha).
+    look.alpha = _iconAlpha(icao24, info);
     icons.update(icao24, look);
-    // An airborne helicopter drawn as its glyph turns its rotor.
+    // An airborne helicopter drawn as its glyph turns its rotor, as a
+    // moving contact drawn from its own views steps through their frames.
     const frame = cockpitDot ? undefined : heliFrame;
-    if (frame === undefined || !enginesTurn(_rotorState(info))) {
+    const subject = frame === undefined ? null : _framedSubject(icao24, info);
+    if (spriteFrameCount(subject) < 2 || !enginesTurn(_rotorState(info))) {
       // A tracked helicopter that lands shows the still frame at once.
       if (rotors.delete(icao24) && tracked)
         parts.tracking?._syncTrackedBillboardImage?.();
-    } else rotors.set(icao24, { drawn: frame, checked: frame });
+    } else rotors.set(icao24, { subject, drawn: frame, checked: frame });
   }
 
   /** Whether any airborne helicopter's rotor turns (`_turnRotors` has work). */
@@ -1625,6 +1818,11 @@ export function createAircraftIcons({
   /** When a rotor in view was last given a new frame (wall ms), for the pace. */
   function _rotorDrawnAtMs() {
     return rotorDrawnAtMs;
+  }
+
+  /** The frames a second of the fastest rotor given a frame then, for the pace. */
+  function _rotorDrawnFps() {
+    return rotorDrawnFps;
   }
 
   /** Add a row for a new contact, hidden while it is the tracked one. */
@@ -1683,7 +1881,7 @@ export function createAircraftIcons({
     parts.rendering._releaseModel(icao24);
     state.records.forget(icao24);
     // The host-supplied placement, if any, forgets it as well.
-    services.placement?.forget(icao24);
+    forgetPlacedAircraft(services.placement, [icao24]);
     state._positionHistory.delete(icao24);
     state._displayCourse.delete(icao24);
     state._groundSnap.forget(icao24);
@@ -1719,10 +1917,12 @@ export function createAircraftIcons({
     _turnRotors,
     _rotorsTurning,
     _rotorDrawnAtMs,
+    _rotorDrawnFps,
     _addIcon,
     _forgetContact,
     _iconIds,
     _syncFarScale,
+    _syncFleetAlpha,
   };
 }
 

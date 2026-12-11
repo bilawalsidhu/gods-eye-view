@@ -37,3 +37,28 @@ body.ui-embed .sl-viewer-wrap-embed .sl-viewer {
   min-height: 0;
   aspect-ratio: auto;
 }
+
+/* Street View waiting for the viewer's permission: the Data Layers row
+   that offers Load is hidden here, so its notice shows over the globe
+   (StreetLevelConsentNotice.vue). */
+.sl-embed-consent {
+  display: none;
+}
+body.ui-embed .sl-embed-consent {
+  display: block;
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  width: min(320px, calc(100% - 24px));
+  min-height: 150px;
+  z-index: 1000;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  overflow: hidden;
+}
+body.ui-embed.cockpit-mode .sl-embed-consent,
+body.ui-embed.recording-mode .sl-embed-consent,
+body.ui-embed.scene-playback-mode .sl-embed-consent {
+  display: none;
+}

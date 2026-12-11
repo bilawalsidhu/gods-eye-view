@@ -272,15 +272,59 @@ const LAYER_WEIGHT_CURVES = Object.freeze({
   satellites: Object.freeze([0.1, 0.1, 0.2, 0.4, 1.0, 1.87, 1.9]),
 });
 
+/** Whether a detection layer id is a civilian flight layer subject to subordination. */
+export function isSubordinatedFlightLayer(layerId) {
+  return (
+    layerId === 'flights' || layerId === 'local-adsb' || layerId === 'localAdsb'
+  );
+}
+
+/** Hard callout cap for subordinated flight layers: unconstrained at s = 0, 3 at s = 1. */
+export const SUBORDINATED_FLIGHT_CALLOUT_CAP = 3;
+
+/**
+ * Per-layer callout cap for subordinated flight layers, interpolated linearly
+ * from `baseBudget` at `s = 0` (returns `Infinity` so unsubordinated behaviour
+ * is untouched) to `3` at `s = 1`.
+ * @param {number} baseBudget Collective label budget.
+ * @param {number} [subordination=0] Flight subordination strength `s` in `[0, 1]`.
+ * @returns {number}
+ */
+export function flightCalloutCapFor(baseBudget, subordination = 0) {
+  const s = Number.isFinite(subordination)
+    ? Math.max(0, Math.min(1, subordination))
+    : 0;
+  if (s <= 0) return Number.POSITIVE_INFINITY;
+  if (s >= 1) return SUBORDINATED_FLIGHT_CALLOUT_CAP;
+  const budget = Number.isFinite(baseBudget)
+    ? Math.max(SUBORDINATED_FLIGHT_CALLOUT_CAP, baseBudget)
+    : SUBORDINATED_FLIGHT_CALLOUT_CAP;
+  return Math.max(
+    SUBORDINATED_FLIGHT_CALLOUT_CAP,
+    Math.round(budget + (SUBORDINATED_FLIGHT_CALLOUT_CAP - budget) * s),
+  );
+}
+
+/** Corner-bracket alpha multiplier for subordinated flight layers: `1 - s`. */
+export function flightBracketAlphaScale(subordination = 0) {
+  const s = Number.isFinite(subordination)
+    ? Math.max(0, Math.min(1, subordination))
+    : 0;
+  return 1 - s;
+}
+
 /**
  * Continuous log-altitude relevance weight for a detection layer.
  * Piecewise-linear in `log10(altitudeM)` across the seven band anchor heights,
  * plus the 15–25 Mm deep-space satellite handoff for non-satellite layers.
+ * When `subordination > 0`, civilian flight layers (`flights`, `local-adsb`)
+ * are scaled by `(1 - 0.8 * subordination)`.
  * @param {string} layerId
  * @param {number} altitudeM
+ * @param {number} [subordination=0]
  * @returns {number}
  */
-export function layerWeightFor(layerId, altitudeM) {
+export function layerWeightFor(layerId, altitudeM, subordination = 0) {
   const curve = LAYER_WEIGHT_CURVES[layerId];
   const raw = Number(altitudeM);
   const alt = Number.isFinite(raw) ? Math.max(1, raw) : 12_000_000;
@@ -307,7 +351,12 @@ export function layerWeightFor(layerId, altitudeM) {
     const handoff = 1 - deepSpaceSurfaceFactor(alt);
     return base + 0.4 * handoff;
   }
-  return base * deepSpaceSurfaceFactor(alt);
+  let weight = base * deepSpaceSurfaceFactor(alt);
+  if (subordination > 0 && isSubordinatedFlightLayer(layerId)) {
+    const s = Math.max(0, Math.min(1, subordination));
+    weight *= 1 - 0.8 * s;
+  }
+  return weight;
 }
 
 /** Clamp and canonicalize arbitrary input onto the five approved density stops. */

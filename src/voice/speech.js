@@ -739,6 +739,9 @@ function showStreetLevel(result) {
       say = `No ${source} imagery near ${place} with the ${result.filter.label} on.`;
     else if (result?.stage === 'imagery' && result?.noImagery === true)
       say = `No ${source} imagery near ${place}.`;
+    // The source waits for the viewer's permission: its notice offers Load.
+    else if (result?.stage === 'imagery' && result?.consentRequired === true)
+      say = `${source} waits for your permission: press Load on its notice.`;
     // A service or viewer failure is not missing coverage.
     else if (result?.stage === 'imagery')
       say = `${source} could not open imagery near ${place}.`;
@@ -752,6 +755,20 @@ function showStreetLevel(result) {
       },
     };
   }
+  if (result.armed === true && result.consentRequired === true)
+    return {
+      say: sentence(
+        `${source} is ready at ${place}: it waits for your permission, press Load on its notice`,
+      ),
+      display: {
+        title: shownSource,
+        lines: [
+          shown,
+          t('Google Street View loads only after you allow Google'),
+        ],
+        sources: [{ label: shownSource }],
+      },
+    };
   if (result.armed === true)
     return {
       say: sentence(`${source} is ready at ${place}: press OPEN to load it`),
@@ -1120,7 +1137,8 @@ const STEP_TITLES = Object.freeze({
   spotlight_entities: msg('Spotlight matching entities'),
   clear_spotlight: msg('Clear spotlight'),
   next_iss_pass: msg('Next ISS pass'),
-  next_satellite_pass: msg('Next satellite pass'),
+  next_satellite_pass: msg('Next pass of a satellite'),
+  run_workflow: msg('Run a workflow'),
 });
 
 /** A short on-screen label for one tool call in the voice card's plan. */
@@ -1242,6 +1260,8 @@ export function narrationLabel(name, args = {}) {
       return 'the imagery';
     case 'osm_query':
       return spokenLabel(args.what || '', 32);
+    case 'run_workflow':
+      return displayName(args.place || '', 32);
     default:
       return '';
   }

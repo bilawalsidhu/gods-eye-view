@@ -230,13 +230,15 @@ export function renderedRoadHeight(
   lat,
   estimate,
   rendered = currentRenderedFrame(viewer),
+  maxAttempts = 4,
 ) {
   const query = findQuery(viewer);
   const canvas = canvasOf(viewer);
   if (!query || !rendered || !canvas?.clientWidth) return undefined;
   let height = validHeight(estimate) ? estimate : 0;
   const point = { x: 0, y: 0, z: 0 };
-  for (let attempt = 0; attempt < 4; attempt++) {
+  const attempts = Math.max(1, Math.min(4, maxAttempts | 0));
+  for (let attempt = 0; attempt < attempts; attempt++) {
     fromDegreesInto(lon, lat, height, point);
     const screen = query.project(point);
     if (
@@ -292,7 +294,13 @@ export async function prepareRoadSurfaces(
   viewer,
   ground,
   signal,
-  { onReady, onMetrics, frameBudgetMs = 4, revalidate = false } = {},
+  {
+    onReady,
+    onMetrics,
+    frameBudgetMs = 4,
+    revalidate = false,
+    maxAttempts = 4,
+  } = {},
 ) {
   // Cached heights are only as good as the surface and detail they came
   // from: a provider switch drops them all, and a point now seen from a
@@ -320,6 +328,7 @@ export async function prepareRoadSurfaces(
     maxSliceMs: 0,
   };
   let sliceStart = performance.now();
+  let sliceSamples = 0;
   // What the view holds can only change between slices (no frame draws
   // within one), so each slice reads it once.
   let rendered, settled, globe;
@@ -367,12 +376,20 @@ export async function prepareRoadSurfaces(
         if (globe) sampled = heights.now(location, { against: 'terrain' });
         else {
           const estimate = toLonLatH(road.waypoints[i])?.height;
-          sampled = renderedRoadHeight(viewer, lon, lat, estimate, rendered);
+          sampled = renderedRoadHeight(
+            viewer,
+            lon,
+            lat,
+            estimate,
+            rendered,
+            maxAttempts,
+          );
           if (validHeight(sampled)) metrics.depthHits++;
         }
         if (!globe && !validHeight(sampled) && heights.supported().surface) {
           const sampleStart = performance.now();
           metrics.sampleCount++;
+          sliceSamples++;
           // A miss is the local mesh still missing. Draw sets, the dots
           // among them, are seen through.
           sampled = heights.now(location);
@@ -403,13 +420,16 @@ export async function prepareRoadSurfaces(
       }
       stationHeights[i] = height;
       const elapsed = performance.now() - sliceStart;
-      if (elapsed >= frameBudgetMs) {
+      // Yield immediately after a synchronous 3D-tile `sampleHeight` mini-render
+      // so interactive camera drag/zoom never chains multiple pick passes in one frame.
+      if (elapsed >= frameBudgetMs || sliceSamples >= 1) {
         metrics.maxSliceMs = Math.max(metrics.maxSliceMs, elapsed);
         // Before the first local mesh exists, give its tile/worker tasks the
         // normal queue priority instead of repeatedly probing an empty scene.
         await nextSlice();
         readView();
         sliceStart = performance.now();
+        sliceSamples = 0;
       }
     }
     let station = 1;

@@ -1,4 +1,8 @@
-import { satelliteClassColor } from '../../data/satelliteClass.js';
+import {
+  isGnssConstellation,
+  satelliteClassColor,
+  satelliteClassOf,
+} from '../../data/satelliteClass.js';
 import { cssColor, hexColor } from '../../render/color.js';
 import { SATELLITE_CLASS_DISPLAY, SATELLITE_CLASS_IDS } from './classes.js';
 
@@ -7,7 +11,7 @@ import { SATELLITE_CLASS_DISPLAY, SATELLITE_CLASS_IDS } from './classes.js';
  *
  * Loads eleven CelesTrak groups: stations, visual, GPS, GLONASS, Galileo, the
  * geosynchronous belt, and the Earth resources, weather, Planet, SAR and
- * science groups. Each object is filed under one of six classes
+ * science groups. Each object is filed under one of seven classes
  * (src/layers/satellites/classes.js) whose visibility the layer row toggles; dense mode
  * (setParams catalog:'dense', the STARLINK toggle) adds the Starlink shell as
  * points-only extras.
@@ -219,13 +223,22 @@ export const ORBIT_REBAKE_MS = 30 * 60_000;
 export const RING_ROTATION_MS = 1000;
 // re-align baked orbit rings to current GMST every 1s
 
+/** Who the `classified` group's element sets come from, as cards credit it. */
+export const AMATEUR_TRACKING_SOURCE = 'Amateur Optical Tracking (SeeSat-L)';
+
 /**
- * CelesTrak groups loaded as the core catalog, in dedupe-priority order:
- * a satellite that appears in multiple groups keeps the FIRST (most specific)
- * tag. `path` is the upstream GROUP name forwarded by the /api/celestrak
- * proxy; `tag` is the internal group key used for POINT_STYLES lookup.
+ * Groups loaded as the satellite catalog, in dedupe-priority order: a satellite
+ * that appears in multiple groups keeps the FIRST (most specific) tag. `path`
+ * is the upstream GROUP name forwarded by the /api/celestrak proxy; `tag` is
+ * the internal group key used for POINT_STYLES lookup.
  * Note: CelesTrak's GLONASS group is named 'glo-ops' (not
  * 'glonass-operational' — that name 404s upstream).
+ *
+ * `classified` is not a CelesTrak group: classified satellites CelesTrak
+ * leaves out, from amateur observers' element sets (/api/satellites/classified,
+ * server/providers/space/amateurSatellites.js). It comes last, so CelesTrak's
+ * elements win for any object both carry. It has no SATCAT records
+ * (`satcat: false`), and its satellites carry `source` for their cards.
  */
 
 export const CATALOG_GROUPS = [
@@ -242,6 +255,12 @@ export const CATALOG_GROUPS = [
   { tag: 'planet', path: 'planet' },
   { tag: 'sar', path: 'sar' },
   { tag: 'science', path: 'science' },
+  {
+    tag: 'classified',
+    path: 'classified',
+    satcat: false,
+    source: AMATEUR_TRACKING_SOURCE,
+  },
 ];
 
 // Dense-catalog mode (setParams({ catalog: 'dense' })): Starlink shell as
@@ -265,6 +284,78 @@ export const DENSE_CREATE_CHUNK = 1500;
 // satrec builds per macro-task while loading
 
 /**
+ * Non-dense catalog size above which steady-state SGP4 sampling switches from
+ * one full pass to per-frame round-robin chunks so expanded multi-constellation
+ * catalogs (3,000+ objects) keep smooth frame times without 200 ms spikes.
+ */
+export const CORE_ROUND_ROBIN_THRESHOLD = 1500;
+
+/** Target frames for one full steady-state pass over an expanded core catalog (~1 s @ 60 fps). */
+export const CORE_REFRESH_FRAMES = 60;
+
+/** Maximum non-dense round-robin SGP4 samples taken in a single paced tick. */
+export const CORE_SAMPLES_PER_FRAME_MAX = 400;
+
+const VALID_GROUP_PATH = /^[A-Za-z0-9-]+$/;
+
+/**
+ * Normalize optional extra CelesTrak group descriptors into immutable
+ * `{ tag, path, satcat }` entries, deduplicated against `baseGroups`.
+ * @param {Array<string|{tag?: string, path: string, satcat?: boolean}>|null|undefined} extraGroups
+ * @param {Array<{tag: string, path: string, satcat?: boolean}>} [baseGroups]
+ * @returns {ReadonlyArray<{tag: string, path: string, satcat: boolean}>}
+ */
+export function resolveCatalogGroups(extraGroups, baseGroups = CATALOG_GROUPS) {
+  const seenPaths = new Set();
+  const resolved = [];
+  for (const group of baseGroups) {
+    if (!group?.path || seenPaths.has(group.path)) continue;
+    seenPaths.add(group.path);
+    resolved.push(
+      Object.freeze({
+        tag: group.tag || group.path,
+        path: group.path,
+        satcat: group.satcat !== false,
+        ...(group.source ? { source: group.source } : {}),
+      }),
+    );
+  }
+  if (!Array.isArray(extraGroups)) return Object.freeze(resolved);
+  for (const item of extraGroups) {
+    const path =
+      typeof item === 'string'
+        ? item.trim()
+        : typeof item?.path === 'string'
+          ? item.path.trim()
+          : '';
+    if (!path || !VALID_GROUP_PATH.test(path) || seenPaths.has(path)) continue;
+    seenPaths.add(path);
+    const tag =
+      typeof item === 'object' &&
+      typeof item?.tag === 'string' &&
+      item.tag.trim()
+        ? item.tag.trim()
+        : path;
+    const satcat = typeof item === 'object' ? item?.satcat === true : false;
+    const source =
+      typeof item === 'object' &&
+      typeof item?.source === 'string' &&
+      item.source.trim()
+        ? item.source.trim()
+        : null;
+    resolved.push(
+      Object.freeze({
+        tag,
+        path,
+        satcat,
+        ...(source ? { source } : {}),
+      }),
+    );
+  }
+  return Object.freeze(resolved);
+}
+
+/**
  * Tracked-entity camera offset, east-north-up meters (Entity.viewFrom).
  * Magnitude ≈ 726 km — the user-validated "slightly zoomed out" framing for
  * LEO: far enough that per-frame satellite motion doesn't stutter the camera
@@ -276,6 +367,18 @@ export const TRACK_VIEW_FROM_LEO = Object.freeze({
   x: -450000,
   y: -450000,
   z: 350000,
+});
+
+/**
+ * Tracked-entity camera offset for LEO imaging satellites, east-north-up
+ * meters. Magnitude ≈ 2.21 Mm at ~43° elevation so both the spacecraft and
+ * its nadir 3D imaging sensor cone / ground footprint sit cleanly above the
+ * bottom timeline dock.
+ */
+export const TRACK_VIEW_FROM_IMAGING = Object.freeze({
+  x: -1_150_000,
+  y: -1_150_000,
+  z: 1_500_000,
 });
 
 /** The tracked satellite's orbit ring. */
@@ -360,6 +463,42 @@ export const POINT_STYLES = {
     outlineColor: POINT_OUTLINE,
     outlineWidth: 0,
   },
+  beidou: {
+    pixelSize: 6,
+    color: _classColor('beidou'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  oneweb: {
+    pixelSize: 4,
+    color: _classColor('oneweb'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  kuiper: {
+    pixelSize: 4,
+    color: _classColor('kuiper'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  qianfan: {
+    pixelSize: 4,
+    color: _classColor('qianfan'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  'iridium-NEXT': {
+    pixelSize: 5,
+    color: _classColor('iridium-NEXT'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  spire: {
+    pixelSize: 5,
+    color: _classColor('spire'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
   geo: {
     pixelSize: 5,
     color: _classColor('geo'),
@@ -383,18 +522,33 @@ const CLASS_COLORS = Object.fromEntries(
 );
 const _classStyles = new Map();
 
+/** Distinct navigation teal for live GNSS constellations (matches SATELLITE_CLASS_DISPLAY.nav.color). */
+export const GNSS_NAV_COLOR_HEX = SATELLITE_CLASS_DISPLAY.nav.color;
+const GNSS_NAV_COLOR = Object.freeze(cssColor(GNSS_NAV_COLOR_HEX));
+
 /**
  * A satellite's point style: its group's size and outline, in its class's
  * colour (src/layers/satellites/classes.js), so the dots match the class legend and
- * toggles. Styles are shared per group and class.
+ * toggles. Live GNSS navigation satellites (GPS, Galileo, GLONASS, BeiDou) draw
+ * in `GNSS_NAV_COLOR` so they separate cleanly from lavender telecom comsats.
+ * Styles are shared per group, class, and GNSS flag.
  * @param {string|undefined} group Catalog group tag.
  * @param {string|undefined} satelliteClass Class id.
+ * @param {{ constellation?: string|null }} [options]
  */
-export function classPointStyle(group, satelliteClass) {
+export function classPointStyle(
+  group,
+  satelliteClass,
+  { constellation = null } = {},
+) {
   const base = POINT_STYLES[group] || POINT_STYLES.visual;
-  const color = CLASS_COLORS[satelliteClass];
+  const isGnss =
+    satelliteClass !== 'debris' &&
+    (isGnssConstellation(constellation) ||
+      satelliteClassOf(group).klass === 'nav');
+  const color = isGnss ? GNSS_NAV_COLOR : CLASS_COLORS[satelliteClass];
   if (!color) return base;
-  const key = `${group}|${satelliteClass}`;
+  const key = `${group}|${satelliteClass}|${isGnss ? 'gnss' : ''}`;
   let style = _classStyles.get(key);
   if (!style) {
     style = Object.freeze({

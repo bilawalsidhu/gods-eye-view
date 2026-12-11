@@ -23,8 +23,13 @@ import {
 import {
   bhoteEventText,
   createBhoteKoshiEmbeddedMedia,
+  mediaProviderOfUrl,
   resolveEmbeddedMediaSource,
 } from './bhoteKoshiEmbeddedMedia.js';
+import {
+  externalMediaAllowed,
+  onExternalMediaChange,
+} from '../privacy/externalMedia.js';
 import { acquireImageryComparison } from '../maps/imageryComparison.js';
 import { createImagerySplit, globeSplitTarget } from '../ui/imagerySplit.js';
 import { formatDate, t, tn, msg, onLocaleChange } from '../i18n/index.js';
@@ -1468,6 +1473,17 @@ export function createBhoteKoshiEventLayer({
       beatId === _sceneMediaPlaybackBeatId
     )
       return;
+    // A notice plays nothing: the hold starts once the card shows its player.
+    if (_embeddedMedia?.waitsForConsent?.()) {
+      stopSceneMediaPlayback({ pauseMedia: false });
+      _sceneMediaPlaybackTimer =
+        globalThis.window?.setTimeout?.(() => {
+          _sceneMediaPlaybackTimer = null;
+          if (!_enabled || _sceneBeatId !== beatId) return;
+          startSceneMediaPlayback(index);
+        }, 250) ?? null;
+      return;
+    }
     stopSceneMediaPlayback({ pauseMedia: false });
     _sceneMediaPlaybackBeatId = beatId;
     _embeddedMedia?.play?.();
@@ -1574,6 +1590,9 @@ export function createBhoteKoshiEventLayer({
     // A local clip still owns playback; a starting supported provider still waits.
     if (_embeddedMedia?.supportsPlayback === false && !media?.videoPath)
       return null;
+    // A card on its permission notice is a source card too, until the viewer
+    // allows its provider.
+    if (_embeddedMedia?.waitsForConsent?.()) return null;
     return {
       pending:
         _sceneMediaPlaybackCompletedBeatId !== beatId ||
@@ -2539,43 +2558,69 @@ export function createBhoteKoshiEventLayer({
 
   async function loadEvidencePosters(event, signal, generation) {
     const observations = _evidenceTimeline.map((beat) => beat.observation);
-    await Promise.allSettled(
-      observations.map(async (observation, index) => {
-        const posterUrl = observation.media?.posterPath
-          ? eventAsset(observation.media.posterPath)
-          : observation.media?.posterUrl;
-        if (!posterUrl) return;
-        let poster = null;
-        try {
-          poster = await mediaLoader(posterUrl, { signal });
-          if (signal.aborted || !_enabled || generation !== _mediaGeneration) {
-            closeFrame(poster);
-            return;
-          }
-          const slot = _evidenceFrameSlots[index];
-          if (!slot) {
-            closeFrame(poster);
-            return;
-          }
-          closeFrame(slot.poster);
-          slot.poster = poster;
-          poster = null;
-          if (!redrawEvidenceSlot(index)) return;
-          renderHost.request('bhote-koshi-evidence-poster');
-        } catch (error) {
+    async function loadPoster(observation, index) {
+      const posterUrl = observation.media?.posterPath
+        ? eventAsset(observation.media.posterPath)
+        : observation.media?.posterUrl;
+      if (!posterUrl) return;
+      let poster = null;
+      try {
+        poster = await mediaLoader(posterUrl, { signal });
+        if (signal.aborted || !_enabled || generation !== _mediaGeneration) {
           closeFrame(poster);
-          if (
-            error?.name !== 'AbortError' &&
-            error?.message !== 'Evidence poster decoding is unavailable'
-          ) {
-            console.warn(
-              `[Data:BhoteKoshi] Evidence poster failed for ${observation.id}:`,
-              error,
-            );
-          }
+          return;
         }
-      }),
-    );
+        const slot = _evidenceFrameSlots[index];
+        if (!slot) {
+          closeFrame(poster);
+          return;
+        }
+        closeFrame(slot.poster);
+        slot.poster = poster;
+        poster = null;
+        if (!redrawEvidenceSlot(index)) return;
+        renderHost.request('bhote-koshi-evidence-poster');
+      } catch (error) {
+        closeFrame(poster);
+        if (
+          error?.name !== 'AbortError' &&
+          error?.message !== 'Evidence poster decoding is unavailable'
+        ) {
+          console.warn(
+            `[Data:BhoteKoshi] Evidence poster failed for ${observation.id}:`,
+            error,
+          );
+        }
+      }
+    }
+    const held = new Map();
+    const loads = [];
+    observations.forEach((observation, index) => {
+      const media = observation.media;
+      const provider =
+        !media?.posterPath && media?.posterUrl
+          ? mediaProviderOfUrl(media.posterUrl)
+          : null;
+      if (provider && !externalMediaAllowed(provider))
+        held.set(index, { observation, provider });
+      else loads.push(loadPoster(observation, index));
+    });
+    if (held.size) {
+      // A poster on a provider's server waits, as its player does, until
+      // the viewer allows that provider.
+      const off = onExternalMediaChange(() => {
+        if (signal.aborted || generation !== _mediaGeneration)
+          return void off();
+        for (const [index, { observation, provider }] of held)
+          if (externalMediaAllowed(provider)) {
+            held.delete(index);
+            void loadPoster(observation, index);
+          }
+        if (!held.size) off();
+      });
+      signal.addEventListener('abort', off, { once: true });
+    }
+    await Promise.allSettled(loads);
   }
 
   async function prepareEventTerrain(event, signal) {

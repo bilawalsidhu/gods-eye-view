@@ -137,7 +137,7 @@ const PANEL_GROUPS = [
   },
   {
     label: msg('Cameras'),
-    ids: ['cctv', 'recent-imagery', 'street-level'],
+    ids: ['cctv', 'street-level'],
   },
   {
     label: msg('Infrastructure'),
@@ -173,11 +173,17 @@ const PANEL_GROUPS = [
     label: msg('Weather'),
     ids: WEATHER_PANEL_LAYER_IDS,
   },
-  // Directions renders in the Utilities panel, beside Draw and Import, and
-  // needs no heading there.
+  // Recent Imagery and Directions render in the TOOLS panel, under its
+  // Imagery and Vectors headings; without those lists (a host's own panels)
+  // they stay in Data Layers under these headings.
   {
-    label: msg('Utilities'),
-    ids: ['directions', 'osm-places'],
+    label: msg('Imagery'),
+    ids: ['recent-imagery'],
+    containerId: 'tools-imagery-toggles',
+  },
+  {
+    label: msg('Tools'),
+    ids: ['directions'],
     containerId: 'utilities-toggles',
   },
   {
@@ -250,6 +256,54 @@ function formatCount(n) {
       useGrouping: false,
     })}K`;
   return String(n);
+}
+
+/** A row shows this many swatch dots at most, ahead of its source line. */
+const MAP_SWATCH_LIMIT = 4;
+
+/**
+ * A row's swatch: the colours the layer's map marks are drawn in, as the
+ * layer names them (`getMapSwatch()`), each with what it stands for as its
+ * tooltip: `label` as given, or `labelKey` (English, with its `labelContext`)
+ * translated here; a `hollow` one is drawn as a ring. Null for a layer that
+ * names none.
+ * @param {Array<{color: string, hollow?: boolean, label?: string, labelKey?: string, labelContext?: string}>|null} [swatch]
+ * @returns {{dots: Array<{color: string, hollow: boolean, title: string}>, label: string}|null}
+ */
+export function presentMapSwatch(swatch) {
+  const dots = (Array.isArray(swatch) ? swatch : [])
+    .filter((entry) => typeof entry?.color === 'string' && entry.color)
+    .slice(0, MAP_SWATCH_LIMIT)
+    .map((entry) => ({
+      color: entry.color,
+      hollow: Boolean(entry.hollow),
+      title: entry.label
+        ? String(entry.label)
+        : entry.labelKey
+          ? t(
+              entry.labelKey,
+              entry.labelContext ? { context: entry.labelContext } : undefined,
+            )
+          : '',
+    }));
+  if (!dots.length) return null;
+  return {
+    dots,
+    label: dots
+      .map((dot) => dot.title)
+      .filter(Boolean)
+      .join(' · '),
+  };
+}
+
+/** Whether a row's shown controls already key its colours: a legend, or chips with swatches. */
+export function controlsKeyColors(controls) {
+  return Boolean(
+    controls &&
+    !controls.hidden &&
+    (controls.legend.length > 0 ||
+      controls.chips.some((chip) => Boolean(chip.swatch))),
+  );
 }
 
 /** Qualify a loaded count when it does not mean items currently on screen. */
@@ -396,6 +450,8 @@ export class LayerPanel {
     this._offTime = null;
     this._recentImageryFactory = null;
     this._recentImageryPanel = null;
+    /** @type {Set<string>} layers whose switch row is left out (setRowHidden) */
+    this._hiddenRows = new Set();
     this._rows = [];
     this._rowViews = new Map();
     this._finderRows = [];
@@ -420,7 +476,7 @@ export class LayerPanel {
     if (container && !container._vnode) container.replaceChildren();
     this._toggleContainer = container;
     this.finder = layerFinderFor(container) ?? this._ownFinder;
-    // A group with a list of its own (Directions in Utilities) renders there;
+    // A group with a list of its own (Directions in Tools) renders there;
     // without that list it stays in Data Layers under its heading.
     this._groupContainers = new Map();
     for (const { containerId } of PANEL_GROUPS) {
@@ -442,6 +498,19 @@ export class LayerPanel {
       setLayerParams: this.setLayerParams,
     });
     this._mountRecentImagery();
+    this._renderToggles();
+  }
+  /**
+   * Leave a layer's switch row out of the panel, or put it back: a layer a
+   * workflow drives (Recent Imagery) keeps no switch of its own.
+   * @param {string} layerId
+   * @param {boolean} hidden
+   */
+  setRowHidden(layerId, hidden) {
+    if (this._destroyed || this._hiddenRows.has(layerId) === Boolean(hidden))
+      return;
+    if (hidden) this._hiddenRows.add(layerId);
+    else this._hiddenRows.delete(layerId);
     this._renderToggles();
   }
   /**
@@ -645,7 +714,7 @@ export class LayerPanel {
     this._timeFollowers = [];
     let previousGroup = '';
     for (const layer of layers) {
-      if (!layer.showInTogglePanel) continue;
+      if (!layer.showInTogglePanel || this._hiddenRows.has(layer.id)) continue;
       const group = panelGroup(layer);
       const containerId =
         PANEL_ORDER[PANEL_POSITIONS.get(layer.id)]?.containerId;
@@ -822,6 +891,7 @@ export class LayerPanel {
             }),
           }
         : null;
+    const controls = row.controls ? this._presentControls(row, layer) : null;
     return {
       key: layer.id,
       id: layer.id,
@@ -830,11 +900,15 @@ export class LayerPanel {
       libraryEntry: layer.libraryEntryId || null,
       icon: layer.icon,
       name,
+      // The controls' own colour key, while shown, stands in for the swatch.
+      swatch: controlsKeyColors(controls)
+        ? null
+        : presentMapSwatch(layer.mapSwatch),
       auto,
       count: row.count ? presentLayerCount(layer.stats) : null,
       toggle,
       meta: this._buildMetaText(layer),
-      controls: row.controls ? this._presentControls(row, layer) : null,
+      controls,
     };
   }
 

@@ -1,0 +1,29 @@
+/* An embed waiting for the viewer's permission to load its provider
+   (ExternalMediaNotice.vue): the player-box surface of .live-card
+   (live.css), roomier and live to the pointer. */
+.external-media-notice {
+  gap: 10px;
+  color: #f4fbff;
+  pointer-events: auto;
+}
+.external-media-notice__text {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 11px;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+}
+.external-media-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.external-media-notice__always {
+  color: var(--text-primary);
+}
+@media (pointer: coarse) {
+  .external-media-notice__actions :is(.ui-button--action, .ui-button--primary) {
+    min-height: 44px;
+  }
+}

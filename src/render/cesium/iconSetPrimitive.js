@@ -20,10 +20,13 @@
  * above, taken between the heights under its segment's two ends. On WebGL 1
  * the extras are not drawn (the draw port refuses rows that need them).
  *
- * A row flagged `ICON_VIEWS` draws its frame from the set's view sheet
- * (WebGL 2 only, see `data/viewSheet.js`). Until the sheet is ready, and for
- * good if it fails, the row draws its fallback from the atlas (held in the
- * near slot), turned along its course.
+ * A row flagged `ICON_VIEWS` draws its frame from one of the set's view
+ * sheets (WebGL 2 only, see `data/viewSheet.js`): its first, or its second
+ * with `ICON_VIEWS_SECOND`, each a texture of its own with its own layout.
+ * A sheet in colour is kept in colour and its views drawn with a white tint;
+ * a grey one is kept grey. Until the row's sheet is ready, and for good if
+ * it fails, the row draws its fallback from the atlas (held in the near
+ * slot), turned along its course, or upright with `ICON_UPRIGHT_FALLBACK`.
  *
  * This module is the one place the icon sets touch Cesium's renderer internals.
  */
@@ -41,7 +44,9 @@ import {
   ICON_EXTRA_TEXELS,
   ICON_GROUND_PLANE,
   ICON_TINT_TO_MODEL,
+  ICON_UPRIGHT_FALLBACK,
   ICON_VIEWS,
+  ICON_VIEWS_SECOND,
   STYLE_STRIDE,
 } from '../../data/iconSet.js';
 import {
@@ -81,17 +86,19 @@ const ATTRIBUTE_LOCATIONS = Object.freeze({
 
 /**
  * The frame for an eye direction (viewNearest) and a frame's direction and
- * image up (viewFrameAxes). u_viewGrid holds columns, rows, ring step in
- * radians and ring count. u_viewRings holds the frame count and first frame
- * for each ring, two rings per vector.
+ * image up (viewFrameAxes), on the row's sheet (viewSheet: 0 or 1).
+ * u_viewGrid holds each sheet's columns, rows, ring step in radians and ring
+ * count. u_viewRings holds each sheet's frame count and first frame for
+ * each ring, two rings per vector, the first sheet's then the second's.
  */
 const VIEW_SHEET_GLSL = /* glsl */ `
-uniform vec4 u_viewGrid;
-uniform vec4 u_viewRings[${VIEW_RINGS_MAX / 2}];
+uniform vec4 u_viewGrid[2];
+uniform vec4 u_viewRings[${VIEW_RINGS_MAX}];
+int viewSheet = 0;
 
 // A ring's frames and its first frame, from the subject's first cell.
 vec2 viewRing(float ring) {
-  vec4 pair = u_viewRings[int(ring * 0.5)];
+  vec4 pair = u_viewRings[viewSheet * ${VIEW_RINGS_MAX / 2} + int(ring * 0.5)];
   return ring - 2.0 * floor(ring * 0.5) < 0.5 ? pair.xy : pair.zw;
 }
 
@@ -100,8 +107,8 @@ vec2 viewRing(float ring) {
 // mirrored (the eye on the left side).
 vec3 viewNearest(vec3 d) {
   float ring = clamp(
-    floor(acos(clamp(d.z, -1.0, 1.0)) / u_viewGrid.z + 0.5),
-    0.0, u_viewGrid.w - 1.0);
+    floor(acos(clamp(d.z, -1.0, 1.0)) / u_viewGrid[viewSheet].z + 0.5),
+    0.0, u_viewGrid[viewSheet].w - 1.0);
   float span = viewRing(ring).x - 1.0;
   float side = abs(d.y);
   float bearing = side + abs(d.x) > 0.0 ? atan(side, d.x) : 0.0;
@@ -115,7 +122,7 @@ vec3 viewNearest(vec3 d) {
 // right, up; flip 1 for the left side) and the frame's image up.
 void viewFrameAxes(float ring, float index, float flip, out vec3 toEye, out vec3 up) {
   float span = viewRing(ring).x - 1.0;
-  float off = ring * u_viewGrid.z;
+  float off = ring * u_viewGrid[viewSheet].z;
   float turn = span > 0.0 ? index / span * 3.141592653589793 : 0.0;
   toEye = vec3(
     sin(off) * cos(turn),
@@ -127,21 +134,24 @@ void viewFrameAxes(float ring, float index, float flip, out vec3 toEye, out vec3
 `;
 
 /**
- * Reading a view sheet's cells in a fragment shader: `viewCell(cell, uv,
- * lod)` is the colour of a cell at `uv` (0..1 across it, v down) and that
- * level of detail, nothing outside it, from `u_views` over `u_viewGrid`.
+ * Reading a view sheet's cells in a fragment shader: `viewCell(second,
+ * cell, uv, lod)` is the colour of a cell at `uv` (0..1 across it, v down)
+ * and that level of detail, nothing past its edges, from the first sheet
+ * (`u_views0` over `u_viewGrid[0]`) or the second (`u_views1`, `second`).
  */
 const VIEW_SHEET_FRAGMENT_GLSL = /* glsl */ `
-uniform sampler2D u_views;
-uniform vec4 u_viewGrid;
+uniform sampler2D u_views0;
+uniform sampler2D u_views1;
+uniform vec4 u_viewGrid[2];
 
-vec4 viewCell(float cell, vec2 uv, float lod) {
+vec4 viewCell(bool second, float cell, vec2 uv, float lod) {
+  vec4 grid = second ? u_viewGrid[1] : u_viewGrid[0];
   float at = floor(cell + 0.5);
-  float row = floor((at + 0.5) / u_viewGrid.x);
-  float column = at - row * u_viewGrid.x;
+  float row = floor((at + 0.5) / grid.x);
+  float column = at - row * grid.x;
   vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
-  vec4 color = textureLod(
-    u_views, (vec2(column, row) + clamp(uv, 0.0, 1.0)) / u_viewGrid.xy, lod);
+  vec2 st = (vec2(column, row) + clamp(uv, 0.0, 1.0)) / grid.xy;
+  vec4 color = second ? textureLod(u_views1, st, lod) : textureLod(u_views0, st, lod);
   return color * (inside.x * inside.y);
 }
 `;
@@ -178,7 +188,8 @@ uniform float u_heightShrink; // icons' shrink with the eye's height
 uniform vec4 u_slots[ICON_SLOTS]; // ICON_SLOTS: as many as the context addresses
 uniform float u_cull; // 1: hide rows past the ellipsoid's horizon
 uniform float u_pickPass; // 1 while drawing for a pick
-uniform float u_viewsReady; // 1 once the set's view sheet is loaded
+uniform vec2 u_viewsReady; // each sheet: 1 once loaded
+uniform vec2 u_viewsColour; // each sheet: 1 when in colour
 #ifdef ICON_EXTRAS
 uniform highp sampler2D u_extras; // ICON_EXTRA_TEXELS texels a row, ICON_EXTRA_ROWS rows a line
 #endif
@@ -194,6 +205,8 @@ out float v_overDepth; // 1 for a row drawn over depth, on the near plane
 // against the flat fallback glyph (1 = view only, 0..1 = premultiplied blend).
 out float v_viewCell;
 out float v_viewWeight;
+out float v_viewSecond; // 1 for a row on the second sheet
+out float v_viewColour; // 1 for a view from a sheet in colour
 out vec2 v_glyphUv;
 out vec4 v_glyphRect;
 #endif
@@ -256,6 +269,8 @@ void main() {
 #ifdef ICON_VIEW_SHEETS
   v_viewCell = -1.0;
   v_viewWeight = 1.0;
+  v_viewSecond = 0.0;
+  v_viewColour = 0.0;
   v_glyphUv = vec2(0.0);
   v_glyphRect = vec4(0.0);
 #endif
@@ -360,9 +375,13 @@ void main() {
   vec2 viewUv = vec2(0.0);
   vec4 fallbackRect = vec4(0.0);
   float slot = nearImage ? style1.y : style1.x;
+  // A view's fallback drawn upright, never along the course.
+  bool upright = iconFlag(flags, ${ICON_UPRIGHT_FALLBACK.toFixed(1)});
   if (iconFlag(flags, ${ICON_VIEWS.toFixed(1)})) {
 #ifdef ICON_VIEW_SHEETS
-    views = u_viewsReady > 0.5 && style1.x >= 0.0;
+    viewSheet = iconFlag(flags, ${ICON_VIEWS_SECOND.toFixed(1)}) ? 1 : 0;
+    v_viewSecond = float(viewSheet);
+    views = u_viewsReady[viewSheet] > 0.5 && style1.x >= 0.0;
     if (views && style1.y >= 0.0 && style1.y < float(ICON_SLOTS)) {
       vec4 fb = u_slots[int(style1.y)];
       if (fb.z > 0.0) {
@@ -433,7 +452,7 @@ void main() {
         float dy = -dot(forward, u_cameraUp);
         float c = 1.0;
         float s = 0.0;
-        if (dx * dx + dy * dy >= 6.25e-8) {
+        if (!upright && dx * dx + dy * dy >= 6.25e-8) {
           float rot = atan(-dx, -dy);
           c = cos(rot);
           s = sin(rot);
@@ -461,8 +480,9 @@ void main() {
       float dx = dot(forward, u_cameraRight);
       float dy = -dot(forward, u_cameraUp);
       // Heading into or out of the screen: no stable direction, stay upright
-      // (screenProjectedRotation's 0.5 m of a 2 km probe).
-      if (dx * dx + dy * dy >= 6.25e-8) {
+      // (screenProjectedRotation's 0.5 m of a 2 km probe). An upright
+      // fallback never turns.
+      if (!upright && dx * dx + dy * dy >= 6.25e-8) {
         float rotation = atan(-dx, -dy);
         float c = cos(rotation);
         float s = sin(rotation);
@@ -472,12 +492,22 @@ void main() {
   }
 #ifdef ICON_EXTRAS
   else {
-    // Turned as a billboard is: its rotation, and its up along the axis.
+    // Turned by its rotation, and its up along the axis as it projects on
+    // screen at this position, perspective included: the anchor and a point
+    // up the axis are both projected, as the stub renderer and a canvas
+    // drawing the same item do, so all three lean alike.
     float angle = extra0.w;
-    vec4 axis = czm_modelView3D * vec4(extra2.xyz, 0.0);
-    float axisSq = axis.x * axis.x + axis.y * axis.y;
-    if (dot(extra2.xyz, extra2.xyz) > 0.0 && axisSq > 0.0)
-      angle += sign(-axis.x) * acos(sign(axis.y) * axis.y * axis.y / axisSq);
+    if (dot(extra2.xyz, extra2.xyz) > 0.0) {
+      vec3 axisEC = (czm_modelView3D * vec4(extra2.xyz, 0.0)).xyz;
+      // A short step up the axis, scaled with distance to stay well resolved.
+      vec4 tipClip = czm_projection *
+        vec4(positionEC.xyz + axisEC * max(1.0, 0.02 * -positionEC.z), 1.0);
+      if (tipClip.w > 0.0) {
+        vec2 lean = (tipClip.xy / tipClip.w - iconAnchorClip.xy / iconAnchorClip.w) *
+          czm_viewport.zw;
+        if (dot(lean, lean) > 0.0) angle += atan(-lean.x, lean.y);
+      }
+    }
     if (angle != 0.0) {
       float c = cos(angle);
       float s = sin(angle);
@@ -487,7 +517,7 @@ void main() {
 #endif
   vec3 worldOffsetEC = vec3((halfSize + shift) * mpp, 0.0);
 #ifdef ICON_TRUE_SIZE
-  if (v_proxy <= 0.5 && !views && iconFlag(flags, 2.0) && trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_GROUND_PLANE.toFixed(1)})) {
+  if (v_proxy <= 0.5 && !views && !upright && iconFlag(flags, 2.0) && trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_GROUND_PLANE.toFixed(1)})) {
     float planeW = iconTrueSizeTintMix(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)});
     if (planeW > 0.0) {
       vec3 planeRight = cross(courseForward, courseUp);
@@ -521,6 +551,11 @@ void main() {
     ? viewUv
     : mix(rect.xy, rect.zw, vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5));
   vec3 tintRgb = color.rgb;
+#ifdef ICON_VIEW_SHEETS
+  // A sheet in colour draws its views in their own colours: the fragment
+  // shader leaves the tint off them, not off the glyph they fade with.
+  v_viewColour = views && u_viewsColour[viewSheet] > 0.5 ? 1.0 : 0.0;
+#endif
 #ifdef ICON_TRUE_SIZE
   if (trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_TINT_TO_MODEL.toFixed(1)})) {
     float tintMix = iconTrueSizeTintMix(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)});
@@ -542,6 +577,8 @@ uniform float u_overDepthBias;
 ${VIEW_SHEET_FRAGMENT_GLSL}
 in float v_viewCell;
 in float v_viewWeight;
+in float v_viewSecond;
+in float v_viewColour;
 in vec2 v_glyphUv;
 in vec4 v_glyphRect;
 #endif
@@ -554,18 +591,31 @@ in float v_overDepth;
 
 void main() {
   vec4 color = texture(u_atlas, v_uv);
+  vec4 itemTint = czm_gammaCorrect(v_color);
+  // Whether color already wears its tint (a view from a sheet in colour).
+  bool tinted = false;
 #ifdef ICON_VIEW_SHEETS
   // Compute texture derivatives before branching: WebGL requires uniform flow.
-  vec2 texels = v_uv * (float(textureSize(u_views, 0).x) / max(u_viewGrid.x, 1.0));
+  bool second = v_viewSecond > 0.5;
+  float sheetPx = float(second ? textureSize(u_views1, 0).x : textureSize(u_views0, 0).x);
+  vec2 texels = v_uv * (sheetPx / max(second ? u_viewGrid[1].x : u_viewGrid[0].x, 1.0));
   float lod = log2(max(max(length(dFdx(texels)), length(dFdy(texels))), 1.0e-6));
   vec2 gUv = mix(v_glyphRect.xy, v_glyphRect.zw, clamp(v_glyphUv, 0.0, 1.0));
   vec2 gDx = dFdx(gUv);
   vec2 gDy = dFdy(gUv);
   if (v_viewCell >= 0.0) {
-    vec4 viewColor = viewCell(v_viewCell, v_uv, lod);
+    // A view from a sheet in colour keeps its own colours (a white tint);
+    // the fallback glyph it fades with keeps the item's tint.
+    bool colourView = v_viewColour > 0.5;
+    vec4 viewColor = viewCell(second, v_viewCell, v_uv, lod);
+    if (colourView) viewColor = czm_gammaCorrect(viewColor);
     if (v_viewWeight < 0.999) {
       vec2 gIn = step(vec2(0.0), v_glyphUv) * step(v_glyphUv, vec2(1.0));
       vec4 glyphColor = textureGrad(u_atlas, gUv, gDx, gDy) * (gIn.x * gIn.y);
+      if (colourView) {
+        glyphColor = czm_gammaCorrect(glyphColor);
+        glyphColor.rgb *= itemTint.rgb;
+      }
       vec4 pmG = vec4(glyphColor.rgb * glyphColor.a, glyphColor.a);
       vec4 pmV = vec4(viewColor.rgb * viewColor.a, viewColor.a);
       vec4 blended = mix(pmG, pmV, v_viewWeight);
@@ -573,11 +623,14 @@ void main() {
     } else {
       color = viewColor;
     }
+    tinted = colourView;
   }
 #endif
-  color = czm_gammaCorrect(color);
-  color *= czm_gammaCorrect(v_color);
-  color.a *= u_setAlpha;
+  if (!tinted) {
+    color = czm_gammaCorrect(color);
+    color.rgb *= itemTint.rgb;
+  }
+  color.a *= itemTint.a * u_setAlpha;
   // A pick proxy is picked wherever it covers, drawn or not.
   if (v_proxy > 0.5) color = vec4(1.0);
   if (color.a < 0.005) discard;
@@ -642,35 +695,80 @@ const VIEW_SHEET_IDLE_MS = 60000;
 /** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
 const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
 
-/** Each context's view sheet textures, by URL. */
+/** Each context's ref-counted view sheet textures, by URL and grey or colour. */
 const sheetTextures = new WeakMap();
 
 // Atlas textures shared by sets drawing the same version in a context.
 const atlasTextures = new WeakMap();
 
+// Primitives currently holding an atlas GPU texture across all contexts.
+const activeAtlasPrimitives = new Set();
+
+/** Destroy a Cesium GPU resource once, tolerating already-destroyed handles. */
+function destroyResource(resource) {
+  if (resource && !resource.isDestroyed?.()) resource.destroy();
+}
+
 /**
- * Fetch and decode a shared grey-and-alpha texture asynchronously. Keep levels
- * 0 through VIEW_SHEET_MAX_LOD for the life of its context. A load failure,
- * a grid size mismatch or a context texture limit leaves the fallback in use.
+ * Release one primitive's hold on a view sheet entry. When the last active
+ * holder releases it, abort any in-flight fetch/decode, destroy its WebGL
+ * texture immediately, and evict it from the context's cache.
  */
-function viewSheetTexture(context, sheet) {
+function releaseViewSheet(entry, user) {
+  if (!entry?.users) return;
+  entry.users.delete(user);
+  if (entry.users.size > 0) return;
+  entry.released = true;
+  entry.controller?.abort();
+  entry.controller = null;
+  destroyResource(entry.texture);
+  entry.texture = null;
+  entry.listeners?.clear();
+  const byUrl = entry.context ? sheetTextures.get(entry.context) : null;
+  if (byUrl?.get(entry.key) === entry) byUrl.delete(entry.key);
+}
+
+/**
+ * Acquire a demand-loaded, ref-counted view sheet texture for `user`.
+ * Fetches, decodes and uploads asynchronously (grey + alpha, or RGBA when
+ * `sheet.colour` is true), keeping mip levels 0 through `VIEW_SHEET_MAX_LOD`
+ * only while at least one active primitive holds a reference. Releasing the
+ * last holder aborts any in-flight load and destroys the GPU texture.
+ */
+function acquireViewSheet(context, sheet, user) {
   let byUrl = sheetTextures.get(context);
   if (!byUrl) sheetTextures.set(context, (byUrl = new Map()));
   const url = sheet.image;
+  const colour = sheet.colour === true;
+  const key = colour ? `colour ${url}` : url;
   const { columns, rows, cellPx } = sheet.layout;
   const width = columns * cellPx;
   const height = rows * cellPx;
-  const cached = byUrl.get(url);
-  if (cached?.width === width && cached.height === height) return cached;
+  const cached = byUrl.get(key);
+  if (
+    cached &&
+    !cached.released &&
+    cached.width === width &&
+    cached.height === height
+  ) {
+    cached.users.add(user);
+    return cached;
+  }
   const entry = {
+    key,
+    context,
     state: 'loading',
     texture: null,
     listeners: new Set(),
+    users: new Set([user]),
     width,
     height,
+    controller: null,
+    released: false,
   };
-  byUrl.set(url, entry);
+  byUrl.set(key, entry);
   const settle = (state) => {
+    if (entry.released) return;
     entry.state = state;
     const listeners = [...entry.listeners];
     entry.listeners.clear();
@@ -682,15 +780,21 @@ function viewSheetTexture(context, sheet) {
   }
   async function load() {
     const controller = new AbortController();
+    entry.controller = controller;
     let idle;
+    let stalled = false;
     const wait = () => {
       clearTimeout(idle);
-      idle = setTimeout(() => controller.abort(), VIEW_SHEET_IDLE_MS);
+      idle = setTimeout(() => {
+        stalled = true;
+        controller.abort();
+      }, VIEW_SHEET_IDLE_MS);
     };
     let blob;
     try {
       wait();
       const response = await fetch(url, { signal: controller.signal });
+      if (entry.released) return;
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const reader = response.body.getReader();
       const chunks = [];
@@ -698,6 +802,10 @@ function viewSheetTexture(context, sheet) {
       for (;;) {
         wait();
         const { done, value } = await reader.read();
+        if (entry.released) {
+          reader.cancel().catch(() => {});
+          return;
+        }
         if (done) break;
         bytes += value.byteLength;
         if (bytes > VIEW_SHEET_MAX_BYTES)
@@ -708,25 +816,28 @@ function viewSheetTexture(context, sheet) {
         type: response.headers.get('Content-Type') ?? '',
       });
     } catch (error) {
-      const stalled = controller.signal.aborted;
       controller.abort(); // stops a body still arriving
+      if (entry.released) return;
       throw stalled
         ? new Error(`no data for ${VIEW_SHEET_IDLE_MS / 1000} s`)
         : error;
     } finally {
       clearTimeout(idle);
+      if (entry.controller === controller) entry.controller = null;
     }
+    if (entry.released || context.isDestroyed?.()) return;
     const bitmap = await createImageBitmap(blob, {
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
     });
     try {
-      if (context.isDestroyed?.()) return;
+      if (entry.released || context.isDestroyed?.()) return;
       if (bitmap.width !== width || bitmap.height !== height)
         throw new Error(
           `Image is ${bitmap.width}×${bitmap.height} px, expected ${width}×${height}`,
         );
       const gl = webglContext({ context });
+      if (!gl || gl.isContextLost?.()) return;
       const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       if (Math.max(bitmap.width, bitmap.height) > limit)
         throw new Error(
@@ -735,7 +846,9 @@ function viewSheetTexture(context, sheet) {
       const texture = new Cesium.Texture({
         context,
         source: bitmap,
-        pixelFormat: Cesium.PixelFormat.LUMINANCE_ALPHA,
+        pixelFormat: colour
+          ? Cesium.PixelFormat.RGBA
+          : Cesium.PixelFormat.LUMINANCE_ALPHA,
         flipY: false,
         sampler: new Cesium.Sampler({
           wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
@@ -746,6 +859,10 @@ function viewSheetTexture(context, sheet) {
         }),
       });
       try {
+        if (entry.released || context.isDestroyed?.()) {
+          destroyResource(texture);
+          return;
+        }
         gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
         gl.texParameteri(
           gl.TEXTURE_2D,
@@ -757,7 +874,7 @@ function viewSheetTexture(context, sheet) {
         texture.generateMipmap();
         entry.texture = texture;
       } catch (error) {
-        texture.destroy();
+        destroyResource(texture);
         throw error;
       }
     } finally {
@@ -766,6 +883,7 @@ function viewSheetTexture(context, sheet) {
     settle('ready');
   }
   load().catch((error) => {
+    if (entry.released) return;
     const shown = String(url).split(/[?#]/, 1)[0];
     console.warn(
       `[iconSetPrimitive] View sheet failed to load: ${shown} (${error.message})`,
@@ -806,7 +924,7 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
  * @returns {number}
  */
 export function overDepthBias(drawOrder = 0) {
-  const rank = Math.min(32, Math.max(1, drawOrder + 16));
+  const rank = Math.min(32, Math.max(1, drawOrder + 24));
   return rank * 1.5e-6;
 }
 
@@ -849,17 +967,30 @@ export class IconSetPrimitive {
     this.set = set;
     this.renderTime = renderTime;
     this._requestRender = requestRender ?? null;
-    this._onViewSheet = () => this._requestRender?.();
-    // The set's view sheet: what it was last read as, its texture's entry
-    // and its layout as uniforms.
+    this._onViewSheet = () => {
+      if (!this._destroyed) this._requestRender?.();
+    };
+    this._onAtlasChange = () => {
+      if (this._destroyed) return;
+      if (!this._show || !this.set.show || this.set.count === 0) {
+        this._releaseAtlas();
+        return;
+      }
+      this._requestRender?.();
+    };
+    // The set's view sheets (`views(index)`, first and second): what each
+    // was last read as, its texture's entry and its layout as uniforms.
     this._views = views ?? (() => null);
-    this._viewsFrom = null;
-    this._viewEntry = null;
-    this._viewGrid = new Cesium.Cartesian4();
+    this._viewsFrom = [null, null];
+    this._viewEntry = [null, null];
+    this._viewTokens = [{}, {}];
+    this._viewGrid = [new Cesium.Cartesian4(), new Cesium.Cartesian4()];
     this._viewRings = Array.from(
-      { length: VIEW_RINGS_MAX / 2 },
+      { length: VIEW_RINGS_MAX },
       () => new Cesium.Cartesian4(),
     );
+    this._viewsReady = new Cesium.Cartesian2();
+    this._viewsColour = new Cesium.Cartesian2();
     this._blank = null;
     this._cull = cull ?? (() => true);
     this._positionBoundsPaddingPx = positionBoundsPaddingPx;
@@ -882,10 +1013,8 @@ export class IconSetPrimitive {
     this._surfaceActive = false;
     this._surfaceDepth = 0;
     this._overDepthBias = overDepthBias(0);
-    this._stopAtlasListener = requestRender
-      ? iconAtlas.onChange(requestRender)
-      : null;
-    this.show = true;
+    this._stopAtlasListener = iconAtlas.onChange(this._onAtlasChange);
+    this._show = true;
     this._tau = 0;
     this._wallTime = 0;
     this._generation = -1;
@@ -894,12 +1023,15 @@ export class IconSetPrimitive {
     this._pickColors = null;
     this._programs = null;
     this._commands = null;
+    this._singleCommand = null;
     this._surfaceCommand = null;
     this._surfacePickCommand = null;
     this._texture = null;
     // The rows' extras, on WebGL 2 (null until allocated, and on WebGL 1).
     this._extras = null;
     this._extrasLine = null;
+    this._atlasEntry = null;
+    this._atlasContext = null;
     this._atlasVersion = -1;
     this._slots = Array.from(
       { length: MAX_ICON_SLOTS },
@@ -917,7 +1049,7 @@ export class IconSetPrimitive {
     this._recession = new Cesium.Cartesian4();
     this._recessionFloors = new Cesium.Cartesian3();
     this._destroyed = false;
-    set.onRelease = (handle) => handle.pickId.destroy();
+    set.onRelease = (handle) => destroyResource(handle?.pickId);
     const primitive = this;
     this._uniforms = {
       u_tau: () => primitive._tau,
@@ -931,8 +1063,10 @@ export class IconSetPrimitive {
       u_heightShrink: () => primitive._recedeFrame.shrink ?? 1,
       u_slots: () => primitive._slotUniform,
       u_atlas: () => primitive._texture ?? primitive._blank,
-      u_views: () => primitive._viewEntry?.texture ?? primitive._blank,
-      u_viewsReady: () => (primitive._viewEntry?.texture ? 1 : 0),
+      u_views0: () => primitive._viewEntry[0]?.texture ?? primitive._blank,
+      u_views1: () => primitive._viewEntry[1]?.texture ?? primitive._blank,
+      u_viewsReady: () => primitive._viewsReady,
+      u_viewsColour: () => primitive._viewsColour,
       u_viewGrid: () => primitive._viewGrid,
       u_viewRings: () => primitive._viewRings,
       u_extras: () => primitive._extras,
@@ -944,20 +1078,38 @@ export class IconSetPrimitive {
     };
   }
 
+  get show() {
+    return this._show;
+  }
+
+  set show(value) {
+    this._show = Boolean(value);
+  }
+
   update(frameState) {
     const set = this.set;
     // Icons are screen overlays, not world surfaces: they stay out of the
     // offscreen ray picks behind pickFromRay and sampleHeight and out of
     // depth-only picks (pickPosition / wheel zoom), so ground probes and the
     // zoom controller always land on the underlying surface, never on an icon.
+    // Check passes BEFORE hidden/empty resource release so synchronous
+    // height-query hides (`query.js` setting `host.show = false` for an
+    // offscreen pass and restoring it in the same tick) never tear down
+    // textures, VAOs, or fleet view sheets.
     if (
-      !this.show ||
-      !set.show ||
       (!frameState.passes.render && !frameState.passes.pick) ||
       frameState.passes.depth ||
       frameState.passes.offscreen
     )
       return;
+    if (!this._show || !set.show) {
+      if (frameState.passes.render) this._releaseGpuResources();
+      return;
+    }
+    if (set.count === 0) {
+      if (frameState.passes.render) this._releaseGpuResources();
+      return;
+    }
     const rawAlpha = this._alpha();
     const setAlpha = Number.isFinite(rawAlpha)
       ? Math.max(0, Math.min(1, rawAlpha))
@@ -968,7 +1120,7 @@ export class IconSetPrimitive {
     this._syncAtlas(context);
     this._syncViews(context);
     // Nothing to draw from yet: no atlas image packed, no view sheet.
-    if (!this._texture && !this._viewEntry) return;
+    if (!this._texture && !this._viewEntry[0] && !this._viewEntry[1]) return;
     this._blank = context.defaultTexture;
     // Read by the vertex shader for pick proxies (`v_proxy`) right after update.
     this._pickPass = frameState.passes.pick ? 1 : 0;
@@ -989,7 +1141,6 @@ export class IconSetPrimitive {
     set.rebase(renderTime);
     if (this._generation !== set.generation) this._allocate(context);
     this._upload(context);
-    if (set.count === 0) return;
 
     this._tau = set.seconds(renderTime);
     this._wallTime = wallClockSeconds();
@@ -1064,12 +1215,14 @@ export class IconSetPrimitive {
 
   _syncAtlas(context) {
     if (
+      context?.isDestroyed?.() ||
       (context === this._atlasContext &&
-        iconAtlas.version === this._atlasVersion) ||
-      !iconAtlas.canvas
+        iconAtlas.version === this._atlasVersion)
     )
       return;
-    this._releaseAtlas();
+    const canvas = iconAtlas.ensureCanvas();
+    if (!canvas) return;
+    this._releaseAtlas(false);
     let versions = atlasTextures.get(context);
     if (!versions) atlasTextures.set(context, (versions = new Map()));
     const version = iconAtlas.version;
@@ -1077,7 +1230,7 @@ export class IconSetPrimitive {
     if (!entry) {
       const texture = new Cesium.Texture({
         context,
-        source: iconAtlas.canvas,
+        source: canvas,
         flipY: false,
         sampler: new Cesium.Sampler({
           wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
@@ -1090,6 +1243,7 @@ export class IconSetPrimitive {
       versions.set(version, entry);
     }
     entry.users.add(this);
+    activeAtlasPrimitives.add(this);
     this._atlasEntry = entry;
     this._atlasContext = context;
     this._atlasVersion = version;
@@ -1098,41 +1252,106 @@ export class IconSetPrimitive {
       Cesium.Cartesian4.unpack(iconAtlas.rects, slot * 4, this._slots[slot]);
   }
 
-  _releaseAtlas() {
+  _releaseAtlas(releaseBacking = true) {
     const entry = this._atlasEntry;
-    if (!entry) return;
-    entry.users.delete(this);
-    if (!entry.users.size) {
-      entry.texture.destroy();
-      atlasTextures.get(this._atlasContext).delete(this._atlasVersion);
+    if (entry) {
+      entry.users.delete(this);
+      if (!entry.users.size) {
+        destroyResource(entry.texture);
+        atlasTextures.get(this._atlasContext)?.delete(this._atlasVersion);
+      }
+      this._atlasEntry = null;
+      this._atlasContext = null;
+      this._atlasVersion = -1;
+      this._texture = null;
     }
-    this._atlasEntry = null;
-    this._atlasContext = null;
-    this._texture = null;
+    if (
+      activeAtlasPrimitives.delete(this) &&
+      releaseBacking &&
+      activeAtlasPrimitives.size === 0
+    ) {
+      iconAtlas.releaseCanvas();
+    }
   }
 
-  /** Follow the set's view sheet: its layout's uniforms and its texture. */
+  _releaseViewSheet(index) {
+    const entry = this._viewEntry[index];
+    if (entry) {
+      entry.listeners?.delete(this._onViewSheet);
+      releaseViewSheet(entry, this._viewTokens[index]);
+    }
+    this._viewEntry[index] = null;
+    this._viewsFrom[index] = null;
+    if (index === 0) {
+      this._viewsReady.x = 0;
+      this._viewsColour.x = 0;
+    } else {
+      this._viewsReady.y = 0;
+      this._viewsColour.y = 0;
+    }
+  }
+
+  /**
+   * Release any view sheet texture slot that no active row references anymore.
+   */
+  releaseUnusedViews() {
+    if (this._destroyed) return;
+    for (let index = 0; index < 2; index++) {
+      if (this._viewEntry[index] && !this._views(index)) {
+        this._releaseViewSheet(index);
+      }
+    }
+  }
+
+  /**
+   * Release all GPU textures and buffers held by this primitive when hidden,
+   * emptied, or disposed. Re-showing or repopulating re-acquires them cleanly.
+   */
+  releaseGpuResources() {
+    this._releaseGpuResources();
+  }
+
+  _releaseGpuResources() {
+    if (this._destroyed) return;
+    this._releaseViewSheet(0);
+    this._releaseViewSheet(1);
+    this._releaseAtlas(true);
+    this._destroyBuffers();
+    this._blank = null;
+  }
+
+  /** Follow the set's view sheets: their layouts' uniforms and textures. */
   _syncViews(context) {
-    const sheet = this._views();
-    if (sheet === this._viewsFrom) return;
-    this._viewEntry?.listeners.delete(this._onViewSheet);
-    this._viewsFrom = sheet;
-    this._viewEntry = null;
+    this._syncSheet(context, 0);
+    this._syncSheet(context, 1);
+    this._viewsReady.x = this._viewEntry[0]?.texture ? 1 : 0;
+    this._viewsReady.y = this._viewEntry[1]?.texture ? 1 : 0;
+  }
+
+  _syncSheet(context, index) {
+    const sheet = this._views(index);
+    if (sheet === this._viewsFrom[index]) return;
+    this._releaseViewSheet(index);
+    this._viewsFrom[index] = sheet;
+    const colour = sheet?.colour === true ? 1 : 0;
+    if (index === 0) this._viewsColour.x = colour;
+    else this._viewsColour.y = colour;
     if (!sheet) return;
     const { grid, rings } = viewUniforms(sheet.layout);
-    Cesium.Cartesian4.fromArray(grid, 0, this._viewGrid);
+    Cesium.Cartesian4.fromArray(grid, 0, this._viewGrid[index]);
+    const offset = index * (VIEW_RINGS_MAX / 2);
     rings.forEach((pair, k) =>
-      Cesium.Cartesian4.fromArray(pair, 0, this._viewRings[k]),
+      Cesium.Cartesian4.fromArray(pair, 0, this._viewRings[offset + k]),
     );
-    this._viewEntry = viewSheetTexture(context, sheet);
-    if (this._viewEntry.state === 'loading')
-      this._viewEntry.listeners.add(this._onViewSheet);
+    const entry = acquireViewSheet(context, sheet, this._viewTokens[index]);
+    this._viewEntry[index] = entry;
+    if (entry.state === 'loading') entry.listeners.add(this._onViewSheet);
   }
 
-  /** The set's view sheet: `loading`, `failed` or `ready`. */
-  viewsState() {
-    if (this._viewsFrom !== this._views()) return 'loading';
-    return this._viewEntry?.state ?? 'loading';
+  /** A view sheet of the set (first or second): `loading`, `failed` or `ready`. */
+  viewsState(index = 0) {
+    if (this._viewsFrom[index] !== this._views(index)) return 'loading';
+    return this._viewEntry[index]?.state ?? 'loading';
   }
 
   _allocate(context) {
@@ -1532,11 +1751,28 @@ export class IconSetPrimitive {
   }
 
   _destroyBuffers() {
-    this._vertexArray?.destroy(); // destroys its buffers too
+    if (this._commands) {
+      for (const command of [
+        ...this._commands,
+        this._singleCommand,
+        this._surfaceCommand,
+        this._surfacePickCommand,
+      ]) {
+        if (command) command.vertexArray = undefined;
+      }
+    }
+    destroyResource(this._vertexArray); // destroys its buffers too
     this._vertexArray = null;
-    this._extras?.destroy();
-    this._extras = null;
+    if (this._buffers) {
+      for (const buffer of Object.values(this._buffers))
+        destroyResource(buffer);
+    }
     this._buffers = null;
+    destroyResource(this._extras);
+    this._extras = null;
+    this._extrasLine = null;
+    this._pickColors = null;
+    this._generation = -1;
   }
 
   isDestroyed() {
@@ -1544,18 +1780,23 @@ export class IconSetPrimitive {
   }
 
   destroy() {
-    this._viewEntry?.listeners.delete(this._onViewSheet);
+    if (this._destroyed) return undefined;
     this._stopAtlasListener?.();
-    this._destroyBuffers();
-    this._programs?.opaque.destroy();
-    this._programs?.translucent.destroy();
-    this._programs?.single.destroy();
-    this._programs?.surfacePick.destroy();
-    this._releaseAtlas();
+    this._stopAtlasListener = null;
+    this._releaseGpuResources();
+    destroyResource(this._programs?.opaque);
+    destroyResource(this._programs?.translucent);
+    destroyResource(this._programs?.single);
+    destroyResource(this._programs?.surfacePick);
+    this._programs = null;
+    this._commands = null;
+    this._singleCommand = null;
+    this._surfaceCommand = null;
+    this._surfacePickCommand = null;
     // The set outlives its renderer: release only the pick ids this one made.
     const set = this.set;
     for (let row = 0; row < set.count; row++) {
-      set.handleAt(row)?.pickId.destroy();
+      destroyResource(set.handleAt(row)?.pickId);
       set.setHandle(row, undefined);
     }
     set.onRelease = null;

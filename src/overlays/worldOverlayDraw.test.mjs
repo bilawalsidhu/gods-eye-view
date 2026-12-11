@@ -5,6 +5,7 @@ import {
   altitudeScale,
   clearWorldOverlayTextMeasureCache,
   combinedOverlayAlpha,
+  createOverlayPlacement,
   distanceFade,
   distanceScale,
   destroyWorldOverlayDraw,
@@ -1193,4 +1194,98 @@ test('a card follows the projected anchor across a pixel boundary', () => {
   assert.ok(Math.abs(second.y - first.y) < 1e-9);
   // A real move still moves it.
   assert.ok(Math.abs(at(1167, 508.1).y - first.y - 0.6) < 1e-9);
+});
+
+test('paintLabel fills solid spotlight accent plate with dark text ONLY for emphasis === "spotlight"', () => {
+  const placement = { rect: { x: 10, y: 20, w: 48, h: 18 } };
+  const recordFills = (entry) => {
+    const fills = [];
+    const ctx = mockContext();
+    const origFill = ctx.fill.bind(ctx);
+    const origFillText = ctx.fillText.bind(ctx);
+    ctx.fill = (...args) => {
+      fills.push(['fill', ctx.fillStyle]);
+      return origFill(...args);
+    };
+    ctx.fillText = (...args) => {
+      fills.push(['text', ctx.fillStyle]);
+      return origFillText(...args);
+    };
+    paintLabel(ctx, entry, placement, 1);
+    return fills;
+  };
+
+  const spotlightFills = recordFills({
+    title: 'M4.6',
+    accent: '#3bff7a',
+    emphasis: 'spotlight',
+  });
+  assert.deepEqual(spotlightFills, [
+    ['fill', '#3bff7a'],
+    ['text', '#06130b'],
+  ]);
+
+  // Plain labels and other emphasis values (such as boolean true) keep normal chrome.
+  for (const emphasis of [false, true, 'emergency']) {
+    const fills = recordFills({
+      title: 'M4.6',
+      accent: '#ff4444',
+      emphasis,
+    });
+    assert.notEqual(fills[0][1], '#ff4444');
+    assert.notEqual(fills.at(-1)[1], '#06130b');
+  }
+});
+
+test('placementVariants keeps subpixel coords and fractional leader offsets', () => {
+  const stepX = 0.23;
+  const stepY = -0.17;
+  let prev = null;
+  for (let i = 0; i < 8; i++) {
+    const anchorX = 300.13 + i * stepX;
+    const anchorY = 220.41 + i * stepY;
+    const variants = placementVariants({
+      anchorX,
+      anchorY,
+      width: 73,
+      height: 15,
+      viewportWidth: 1280,
+      viewportHeight: 720,
+      gapX: 11.4,
+      gapY: 12.6,
+      leaderOffsetX: 6.35,
+      leaderOffsetY: 5.75,
+    });
+    assert.equal(variants.length, 4);
+    const above = variants.find((v) => v.corner === 'above');
+    const right = variants.find((v) => v.corner === 'right');
+    assert.ok(Math.abs(above.rect.x - (anchorX - 36.5)) < 1e-9);
+    assert.ok(Math.abs(above.rect.y - (anchorY - 12.6 - 15)) < 1e-9);
+    assert.ok(Math.abs(above.leaderOffset - -5.75) < 1e-9);
+    assert.ok(Math.abs(right.rect.x - (anchorX + 11.4)) < 1e-9);
+    assert.ok(Math.abs(right.rect.y - (anchorY - 7.5)) < 1e-9);
+    assert.ok(Math.abs(right.leaderOffset - 6.35) < 1e-9);
+    if (prev) {
+      assert.ok(Math.abs(above.rect.x - prev.aboveX - stepX) < 1e-9);
+      assert.ok(Math.abs(above.rect.y - prev.aboveY - stepY) < 1e-9);
+      assert.ok(Math.abs(right.rect.x - prev.rightX - stepX) < 1e-9);
+      assert.ok(Math.abs(right.rect.y - prev.rightY - stepY) < 1e-9);
+    }
+    prev = {
+      aboveX: above.rect.x,
+      aboveY: above.rect.y,
+      rightX: right.rect.x,
+      rightY: right.rect.y,
+    };
+  }
+});
+
+test('createOverlayPlacement returns plain Object.prototype records', () => {
+  const first = createOverlayPlacement();
+  const second = createOverlayPlacement();
+  assert.notEqual(first, second);
+  assert.notEqual(first.rect, second.rect);
+  assert.equal(Object.getPrototypeOf(first), Object.prototype);
+  assert.equal(Object.getPrototypeOf(first.rect), Object.prototype);
+  assert.deepEqual(first, JSON.parse(JSON.stringify(first)));
 });

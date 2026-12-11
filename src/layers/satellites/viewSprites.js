@@ -7,6 +7,10 @@ import {
   satelliteViewRef,
   satelliteViewSubject,
 } from '../../data/satelliteViews.js';
+import {
+  getSpotlightRevision,
+  isSpotlightHidden,
+} from '../../data/spotlight.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
 import { distance, smoothstep, vec } from '../../geo/vector.js';
 import {
@@ -795,7 +799,6 @@ export function createSatelliteViewSprites({
   function _stationaryCheck(sig) {
     if (hadDissolving || !lastSig) return false;
     if (
-      sig.worldMs !== lastSig.worldMs ||
       sig.ex !== lastSig.ex ||
       sig.ey !== lastSig.ey ||
       sig.ez !== lastSig.ez ||
@@ -826,6 +829,7 @@ export function createSatelliteViewSprites({
       sig.lastReckonMs !== lastSig.lastReckonMs ||
       sig.activeFocusCount !== lastSig.activeFocusCount ||
       sig.classSig !== lastSig.classSig ||
+      sig.spotlightRev !== lastSig.spotlightRev ||
       sig.glbMask !== lastSig.glbMask
     ) {
       return false;
@@ -952,9 +956,10 @@ export function createSatelliteViewSprites({
       lastProp: layerState._lastPropagation ?? 0,
       lastReckonMs: Number.isFinite(layerState._lastReckonMs)
         ? layerState._lastReckonMs
-        : -1,
+        : worldMs,
       activeFocusCount: layerState._activeFocusCount ?? 0,
       classSig: _classVisibilitySig(),
+      spotlightRev: getSpotlightRevision(),
       glbMask,
     };
     if (_stationaryCheck(sig)) return;
@@ -1007,6 +1012,13 @@ export function createSatelliteViewSprites({
         ? trackedPos
         : parts.rendering._pointPosition(noradId);
       if (!dotPos) continue;
+      if (!isTracked) {
+        const satRecord =
+          typeof parts.controls?._spotlightRecord === 'function'
+            ? parts.controls._spotlightRecord(noradId, dotPos)
+            : sat;
+        if (isSpotlightHidden('satellites', noradId, satRecord)) continue;
+      }
       const distM = distance(eye, dotPos);
 
       // Cheap range reject before sampling/projecting.
@@ -1334,6 +1346,17 @@ export function createSatelliteViewSprites({
         (noradId === trackedNorad && cockpitHeld) ||
         layerState._cockpitHiddenPoints?.has(noradId) ||
         (noradId !== trackedNorad && !parts.controls._classVisible(noradId)) ||
+        (noradId !== trackedNorad &&
+          isSpotlightHidden(
+            'satellites',
+            noradId,
+            typeof parts.controls?._spotlightRecord === 'function'
+              ? parts.controls._spotlightRecord(
+                  noradId,
+                  parts.rendering._pointPosition(noradId),
+                )
+              : sat,
+          )) ||
         (prev.isStation && suppressedStations.has(noradId)) ||
         (!prev.isStation &&
           Boolean(owningModel) &&

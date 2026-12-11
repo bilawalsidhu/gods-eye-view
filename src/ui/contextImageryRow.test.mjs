@@ -25,6 +25,11 @@ import { useDisplayStore } from './stores/display.js';
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
 import { createRecentImageryPanel } from './recentImagery.js';
 import { displayDay } from '../layers/recentImagery/display.js';
+import { composeCatalog } from '../tools/catalog.js';
+import { createWorkflowRegistry } from '../workflows/registry.js';
+import { createRuns } from '../workflows/runs.js';
+import { useRunsStore } from './stores/runs.js';
+import { installRecentImageryWorkflow } from '../app/recentImageryWorkflow.js';
 import {
   candidate,
   fakeCatalog,
@@ -71,8 +76,14 @@ function imageryLayer(clock) {
   return { layer, catalog };
 }
 
-/** Context mounted with the bridge, a camera the test points, and Recent Imagery. */
-function fixture(t, { startOpen = true, clock = { now: NOW } } = {}) {
+/**
+ * Context mounted with the bridge, a camera the test points, and Recent
+ * Imagery; with `workflow`, as the app installs it: a run per way in.
+ */
+function fixture(
+  t,
+  { startOpen = true, clock = { now: NOW }, workflow = false } = {},
+) {
   resetListCardMemory();
   resetContextLists();
   const realFetch = globalThis.fetch;
@@ -142,6 +153,34 @@ function fixture(t, { startOpen = true, clock = { now: NOW } } = {}) {
   });
   chrome.publish(owner, 'global-context-panel', { collapsed: !startOpen });
   chrome.publish(owner, 'data-panel', { collapsed: true });
+  if (workflow) {
+    const registry = createWorkflowRegistry();
+    const runs = createRuns({
+      registry,
+      catalog: composeCatalog({ tools: [] }),
+    });
+    const store = useRunsStore(pinia);
+    store.connect({
+      runs,
+      registry,
+      scopes: () => [
+        {
+          key: 'view',
+          label: 'This view',
+          scope: { kind: 'scene', bounds: { ...rect }, name: 'This view' },
+        },
+      ],
+    });
+    const remove = installRecentImageryWorkflow({
+      workflows: { registry, runs },
+      dataManager: manager,
+      layer,
+    });
+    t.after(() => {
+      remove();
+      store.connect(null);
+    });
+  }
 
   const setCamera = (next, height = CITY_M) => {
     rect = next;
@@ -302,25 +341,52 @@ test('opening Context or zooming never turns the layer on', async (t) => {
   assert.equal(f.layer.getSnapshot().enabled, false);
 });
 
-test('with the HLS source off there is no read and no row, and a shown row goes', async (t) => {
-  await t.test('HLS off before settling', async (t) => {
+test('with the 10 m and 30 m sources off there is no read and no row, and a shown row goes', async (t) => {
+  await t.test('both off before settling', async (t) => {
     const f = fixture(t);
-    f.layer.setSources({ hls: false, viirs: true });
+    f.layer.setSources({ s2: false, hls: false, viirs: true });
     await f.point(AUSTIN);
     assert.equal(f.catalog.searches.length, 0);
     assert.equal(f.imageryRow(), null);
   });
-  await t.test('HLS off after a clear day is shown', async (t) => {
-    const f = fixture(t);
-    await f.point(AUSTIN);
-    await f.answer(CLEAR_DAYS);
-    assert.ok(f.imageryRow());
-    f.layer.setSources({ hls: false });
-    f.announce({ type: 'params', layerId: 'recent-imagery' });
-    await f.flush();
-    assert.equal(f.imageryRow(), null);
-    assert.equal(f.catalog.searches.length, 1);
-  });
+  await t.test(
+    'HLS off reads Sentinel-2 alone; both off removes the row',
+    async (t) => {
+      const f = fixture(t);
+      await f.point(AUSTIN);
+      await f.answer(CLEAR_DAYS);
+      assert.ok(f.imageryRow());
+      f.layer.setSources({ hls: false });
+      f.announce({ type: 'params', layerId: 'recent-imagery' });
+      await f.flush();
+      assert.equal(
+        f.catalog.searches.length,
+        2,
+        'the sources changed: read again',
+      );
+      const { request } = f.catalog.searches[1];
+      assert.equal(request.s2, true);
+      assert.equal(request.nasa, false);
+      await f.answer([candidate('S2', '2026-12-02', 3)]);
+      assert.match(f.imageryRow().textContent, /clear 10\sm on Dec\s2/);
+      f.layer.setSources({ s2: false });
+      f.announce({ type: 'params', layerId: 'recent-imagery' });
+      await f.flush();
+      assert.equal(f.imageryRow(), null);
+      assert.equal(f.catalog.searches.length, 2);
+    },
+  );
+});
+
+test('the row names the 10 m day START HERE opens on', async (t) => {
+  const f = fixture(t);
+  await f.point(AUSTIN);
+  assert.equal(f.catalog.searches[0].request.s2, true, 'Earth Search is asked');
+  await f.answer([...CLEAR_DAYS, candidate('S2', '2026-11-29', 2)]);
+  assert.match(
+    f.imageryRow().textContent,
+    /Recent imagery · clear 10\sm on Nov\s29/,
+  );
 });
 
 test('the row goes while the camera moves and returns when it settles', async (t) => {
@@ -354,8 +420,8 @@ test('camera motion withdrawing a focused row keeps focus in Context', async (t)
   );
 });
 
-test('Enter on the row hands focus to the Imagery section in Inspect, not the body', async (t) => {
-  const f = fixture(t);
+test('Enter on the row hands focus to the imagery in its run, not the body', async (t) => {
+  const f = fixture(t, { workflow: true });
   await f.point(AUSTIN);
   await f.answer(CLEAR_DAYS);
   const row = f.imageryRow();
@@ -376,7 +442,7 @@ test('Enter on the row hands focus to the Imagery section in Inspect, not the bo
 });
 
 test('Enter on the row lands on the focused day, where arrow keys walk the days', async (t) => {
-  const f = fixture(t);
+  const f = fixture(t, { workflow: true });
   // The readout in its body, as the layer panel mounts it, updated when the
   // layer invalidates it.
   let readout = null;

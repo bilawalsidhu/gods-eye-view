@@ -792,3 +792,119 @@ test('a placement pass writes the vessels it moved to the set at once, not one a
   layer.testing.parts.rendering.followPlacements();
   assert.deepEqual(writes, [['111', '222']]);
 });
+
+test('a coalesced idle placement tick moves the vessel even when aligned slightly before PLACEMENT_FRAME_MS', (t) => {
+  let mono = 10_040;
+  t.mock.method(performance, 'now', () => mono);
+  const originalDocument = globalThis.document;
+  globalThis.document = { getElementById: () => null };
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  });
+  let spot = { lat: 51.93, lon: 4.05 };
+  const { layer, camera, requests, timers, advance } = setup({
+    placement: { layer: () => ({ place: () => spot }) },
+  });
+  camera.positionWC = Cesium.Cartesian3.fromDegrees(4.05, 51.93, 200_000);
+  camera.frustum = { fovy: 1 };
+  const record = { mmsi: '111', lat: 51.93, lon: 4.05 };
+  const viewer = { camera, scene: {}, canvas: { clientHeight: 1000 } };
+  bindFakeCesiumScene(viewer);
+  layer.testing._setVesselStateForTest({ viewer, records: [record] });
+  const visual = layer.testing.parts.rendering.prepareRecordVisual(record);
+  visual.visible = true;
+  const at = () => ({ ...visual.position });
+
+  // First two passes establish a slow on-screen speed so askFrameIn schedules a 3 Hz coalesced tick.
+  layer.testing.parts.rendering.followPlacements();
+  mono += 350;
+  spot = { lat: 51.9301, lon: 4.05 };
+  layer.testing.parts.rendering.followPlacements();
+  assert.equal(timers.size, 1, 'slow vessel scheduled a coalesced timer');
+  const drawn = at();
+
+  // Advance to the coalesced timer fire (which lands slightly under 333.3 ms after the prior pass).
+  const [[, timer]] = [...timers];
+  const waitMs = Math.max(1, Math.ceil(timer.at - 10_000));
+  requests.length = 0;
+  advance(waitMs);
+  assert.deepEqual(requests, ['ais-vessels-placement']);
+
+  // The woken frame arrives at < PLACEMENT_FRAME_MS after the prior pass; it must move immediately
+  // rather than skipping underClockStep() and requesting a duplicate frame.
+  mono += 300;
+  spot = { lat: 51.9302, lon: 4.05 };
+  layer.testing.parts.rendering.followPlacements();
+  assert.notDeepEqual(
+    at(),
+    drawn,
+    'coalesced wake moved the vessel on its scheduled frame',
+  );
+});
+
+test('intervening frames within PLACEMENT_MIN_WAIT_MS or underClockStep do not replace a pending coalesced timer, and followPlacements writes with requestRender: false', (t) => {
+  let mono = 10_000;
+  t.mock.method(performance, 'now', () => mono);
+  const originalDocument = globalThis.document;
+  globalThis.document = { getElementById: () => null };
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  });
+  let spot = { lat: 51.93, lon: 4.05 };
+  const { layer, camera, requests, timers, advance } = setup({
+    placement: { layer: () => ({ place: () => spot }) },
+  });
+  camera.positionWC = Cesium.Cartesian3.fromDegrees(4.05, 51.93, 23_000_000);
+  camera.frustum = { fovy: 1 };
+  const upsertOptions = [];
+  const icons = createIconBook({
+    id: 'vessels',
+    upsert: (_list, options) => upsertOptions.push(options),
+    remove: noop,
+  });
+  const record = { mmsi: '111', lat: 51.93, lon: 4.05 };
+  const viewer = { camera, scene: {}, canvas: { clientHeight: 1000 } };
+  bindFakeCesiumScene(viewer);
+  layer.testing._setVesselStateForTest({ viewer, records: [record], icons });
+  const visual = layer.testing.parts.rendering.prepareRecordVisual(record);
+  visual.visible = true;
+  icons.put({ id: visual.iconId }, { expiresAt: null });
+
+  // Establish slow orbital speed -> arms a ~333 ms coalesced timer.
+  layer.testing.parts.rendering.followPlacements();
+  mono += 350;
+  spot = { lat: 51.9301, lon: 4.05 };
+  upsertOptions.length = 0;
+  layer.testing.parts.rendering.followPlacements();
+  assert.deepEqual(
+    upsertOptions,
+    [{ requestRender: false }],
+    'in-frame placement write suppresses redundant draw-set render request',
+  );
+  assert.equal(timers.size, 1);
+  const [[initialId, initialTimer]] = [...timers];
+  const initialAt = initialTimer.at;
+
+  // Intervening frame from another layer 16 ms later (< PLACEMENT_MIN_WAIT_MS):
+  // must NOT cancel the 333 ms timer and arm a 17 ms double-wake!
+  mono += 16;
+  advance(16);
+  layer.testing.parts.rendering.followPlacements();
+  assert.equal(timers.size, 1);
+  const [[afterMinWaitId, afterMinWaitTimer]] = [...timers];
+  assert.equal(afterMinWaitId, initialId, 'pending coalesced timer preserved');
+  assert.equal(afterMinWaitTimer.at, initialAt);
+  assert.deepEqual(requests, []);
+
+  // Second intervening frame at +100 ms (hits underClockStep): must also keep pending timer.
+  mono += 84;
+  advance(84);
+  layer.testing.parts.rendering.followPlacements();
+  assert.equal(timers.size, 1);
+  const [[afterUnderStepId, afterUnderStepTimer]] = [...timers];
+  assert.equal(afterUnderStepId, initialId);
+  assert.equal(afterUnderStepTimer.at, initialAt);
+  assert.deepEqual(requests, []);
+});

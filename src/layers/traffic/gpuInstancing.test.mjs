@@ -1,0 +1,557 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createState } from './state.js';
+import { createStyle } from './style.js';
+import { createModel } from './model.js';
+import { createAnimation } from './animation.js';
+import { createRetention } from './retention.js';
+import { createRendering } from './rendering.js';
+import { createJamCallouts } from './jamCallouts.js';
+import { createControls, trafficBracketAlphaForAltitude } from './controls.js';
+import { createLifecycle } from './lifecycle.js';
+import { bindRenderer } from '../../render/rendererOf.js';
+import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
+import {
+  FLOW_BUCKET_COLORS,
+  GLOW_LINE_SPEC,
+  TRAFFIC_TIER_BUDGETS,
+} from './policy.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
+import { trafficStyleProfile } from '../../data/trafficPresetStyle.js';
+
+function makeMockVehicleSprites() {
+  return {
+    register: () => true,
+    resolve: (_dot, { viewSheets }) => ({
+      image: viewSheets
+        ? { views: 'aircraft-views', first: 3624, fallback: 'car' }
+        : { svg: '<svg/>' },
+      size: [20, 20],
+      scale: 0.7,
+      trueSizeM: 6.2,
+      alignGroundPlane: viewSheets ? undefined : true,
+    }),
+  };
+}
+
+function makeGpuFixture(t, { withOverSet = true, vehicleSprites = null } = {}) {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const draw = fakeDrawPort();
+  const holds = [];
+  const source = {
+    getFlowSessionStats: () => ({ tilesFetched: 0 }),
+    ...(vehicleSprites ? { vehicleSprites } : {}),
+  };
+  const state = createState({ source });
+  state._enabled = true;
+  state._liveMode = true;
+  state._gpuDots = true;
+  state._courseGlide = true;
+  state._dotSet = draw.icons({
+    id: 'traffic:gpu:dots',
+    blend: 'translucent',
+    pickable: false,
+    motionClock: { kind: 'live', delayMs: 0, frames: 'owner' },
+  });
+  state._heatSet = draw.lines({
+    id: 'traffic:gpu:heat',
+    clampTo: 'tiles',
+    pickable: false,
+  });
+  state._heatOverSet = withOverSet
+    ? draw.lines({
+        id: 'traffic:gpu:heat-over',
+        clampTo: 'tiles',
+        pickable: false,
+      })
+    : null;
+  state._viewer = {};
+  const parts = {};
+  const ctx = {
+    state,
+    services: {
+      render: {
+        holdContinuousRender: (id, opts) => holds.push(['hold', id, opts]),
+        releaseContinuousRender: (id) => holds.push(['release', id]),
+        governorRequestRender: () => {},
+      },
+    },
+    parts,
+    source,
+  };
+  parts.style = createStyle(ctx);
+  parts.model = createModel(ctx);
+  parts.rendering = createRendering(ctx);
+  parts.jamCallouts = createJamCallouts(ctx);
+  parts.animation = createAnimation(ctx);
+  parts.retention = createRetention(ctx);
+  parts.controls = createControls(ctx);
+  parts.lifecycle = createLifecycle(ctx);
+
+  const road = parts.model.parseRoads({
+    roads: [
+      {
+        type: 'motorway',
+        oneway: 1,
+        coordinates: [
+          [-97.74, 30.27],
+          [-97.73, 30.27],
+          [-97.73, 30.28],
+        ],
+        flow: { level: 0.9, closure: false },
+      },
+    ],
+  })[0];
+
+  const advance = (ms) => {
+    now += ms;
+    parts.animation.animate();
+  };
+
+  t.after(() => {
+    parts.animation.clearDots();
+    state._dotSet.dispose();
+    state._heatSet.dispose();
+    state._heatOverSet?.dispose();
+  });
+
+  return { state, parts, draw, road, holds, advance, setNow: (v) => (now = v) };
+}
+
+test('GPU icon mode schedules lerp segments and skips steady-state frames with zero upserts', (t) => {
+  const f = makeGpuFixture(t);
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 10);
+  // Pin every spawned dot mid-segment so placement cannot land within
+  // 16 ms of a segment boundary or road-end fade window.
+  for (const dot of f.state._dots) {
+    dot.segIdx = 0;
+    dot.t = 0.25;
+    dot.direction = 1;
+    dot.dirty = true;
+  }
+  f.parts.animation.flushDirtyDots();
+  const record = f.draw.set('traffic:gpu:dots');
+  assert.equal(f.state._dots.length, 10);
+  assert.equal(record.items.size, 10);
+  for (const item of record.items.values()) {
+    assert.equal(item.motion.kind, 'lerp');
+    assert.equal(item.rotationMode, 'course');
+    assert.equal(item.disableDepthTest, 0);
+  }
+
+  // Advance past 180 ms birth fade so all dots reach steady-state GPU travel.
+  f.advance(250);
+  const writesAfterFade = record.writes;
+  const posBefore = f.state._dots[0].point.pos.x;
+  f.advance(16);
+  assert.equal(
+    record.writes,
+    writesAfterFade,
+    'steady-state GPU frame emits zero dot upserts',
+  );
+  assert.notEqual(
+    f.state._dots[0].point.pos.x,
+    posBefore,
+    'steady-state GPU frame keeps dot.point.pos synced in place for zero-lag brackets',
+  );
+});
+
+test('dot starting at segment end with zero segDurationMs advances instead of sticking', (t) => {
+  const f = makeGpuFixture(t);
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const dot = f.state._dots[0];
+  dot.segIdx = 0;
+  dot.t = 1.0;
+  dot.segDurationMs = 0;
+  dot.direction = 1;
+  dot.dirty = true;
+  f.parts.animation.flushDirtyDots();
+  assert.equal(dot.segDurationMs, 0);
+  f.advance(50);
+  assert.ok(
+    dot.segIdx > 0 || dot.t < 0.99,
+    'dot at segment end advances cleanly onto next segment without sticking',
+  );
+});
+
+test('switching Vehicles/Dots, migrating streaks/pulse, and keeping bucket colors with glow lines work in place', (t) => {
+  const f = makeGpuFixture(t);
+  f.state._iconTrueSize = true;
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 4);
+  f.state._roads = [f.road];
+
+  // Defaults: Vehicles style ON, Lines OFF, bucket colors preserved.
+  assert.equal(f.state._dotStyle, 'vehicles');
+  assert.equal(f.state._showLines, false);
+  const dotsRec = f.draw.set('traffic:gpu:dots');
+  for (const item of dotsRec.items.values()) {
+    assert.deepEqual(item.color, FLOW_BUCKET_COLORS.free);
+    assert.equal(item.rotationMode, 'course');
+    assert.equal(item.alignGroundPlane, true);
+    assert.ok(item.trueSizeM > 4.5 && item.trueSizeM < 6.5);
+    assert.ok(item.scaleByDistance.farValue >= 0.7);
+  }
+
+  // Toggling lines ON keeps bucket colors on vehicles and builds glow lines.
+  f.parts.controls.methods.setParams({ lines: true });
+  for (const item of dotsRec.items.values()) {
+    assert.deepEqual(item.color, FLOW_BUCKET_COLORS.free);
+  }
+  const heatRec = f.draw.set('traffic:gpu:heat');
+  const line = [...heatRec.items.values()][0];
+  assert.equal(line.style.kind, 'glow');
+  assert.equal(line.widthPx, GLOW_LINE_SPEC.normal.free.widthPx);
+
+  // Toggling lines OFF then legacy lineStyle:'pulse' migrates to glow lines ON.
+  f.parts.controls.methods.setParams({ lines: false });
+  assert.equal(f.state._showLines, false);
+  f.parts.controls.methods.setParams({ lineStyle: 'pulse' });
+  assert.equal(f.state._showLines, true);
+
+  // Legacy dotStyle:'streaks' migrates cleanly to 'dots'.
+  f.parts.controls.methods.setParams({ dotStyle: 'streaks' });
+  assert.equal(f.state._dotStyle, 'dots');
+  for (const item of dotsRec.items.values()) {
+    assert.equal(item.rotationMode, 'screen');
+    assert.equal(item.alignGroundPlane, undefined);
+  }
+});
+
+test('two-way paired roads laterally separate opposing traffic and maintain equal lane speed', (t) => {
+  const f = makeGpuFixture(t);
+  const twoWay = f.parts.model.parseRoads({
+    roads: [
+      {
+        type: 'primary',
+        oneway: 0,
+        coordinates: [
+          [-97.74, 30.27],
+          [-97.74, 30.275],
+        ],
+        flow: { level: 0.9, closure: false },
+      },
+    ],
+  });
+  assert.equal(twoWay.length, 2);
+  assert.equal(twoWay[0].paired, true);
+  assert.equal(twoWay[1].paired, true);
+  assert.equal(twoWay[0].vertexRight.length, twoWay[0].waypoints.length);
+
+  f.parts.animation.spawnDotsForRoad(twoWay[0], 500, 4);
+  f.parts.animation.spawnDotsForRoad(twoWay[1], 500, 4);
+  const fwd = f.state._dots.filter((d) => d.direction === 1);
+  const rev = f.state._dots.filter((d) => d.direction === -1);
+  assert.equal(fwd.length, 4);
+  assert.equal(rev.length, 4);
+
+  // Opposing directions sit on opposite sides of the centerline (non-zero lateral offset).
+  const center = twoWay[0].waypoints[0];
+  const rVec = twoWay[0].vertexRight[0];
+  const signedLateral = (p) =>
+    (p.x - center.x) * rVec.x +
+    (p.y - center.y) * rVec.y +
+    (p.z - center.z) * rVec.z;
+  assert.ok(signedLateral(fwd[0].segStartPos) > 1.0, 'forward shifts right of travel');
+  assert.ok(signedLateral(rev[0].segStartPos) < -1.0, 'reverse shifts opposite side');
+
+  // Same-lane vehicles share exact speed (no overtaking).
+  const lane0 = fwd.filter((d) => d.lane === 0);
+  assert.ok(lane0.length >= 2);
+  assert.equal(lane0[0].mps, lane0[1].mps);
+});
+
+test('getDetectableObjects evaluates live GPU-interpolated vehicle positions on demand', (t) => {
+  const f = makeGpuFixture(t);
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const dot = f.state._dots[0];
+  dot.t = 0;
+  dot.segIdx = 0;
+  dot.dirty = true;
+  f.parts.animation.flushDirtyDots();
+  const startX = dot.point.pos.x;
+
+  f.advance(1000);
+  const detected = f.parts.controls.methods.getDetectableObjects();
+  assert.equal(detected.length, 1);
+  assert.equal(detected[0].bracketHalfWidth, 8);
+  assert.equal(detected[0].bracketHalfHeight, 6);
+  assert.equal(detected[0].id, '');
+  assert.notEqual(
+    detected[0].position.x,
+    startX,
+    'detected position advances smoothly with GPU clock',
+  );
+});
+
+test('quality tier scales traffic budgets and render pace cap', (t) => {
+  const f = makeGpuFixture(t);
+  assert.equal(f.state._showLines, false);
+  f.parts.style.setQualityTier('low');
+  assert.equal(f.state._qualityTier, 'low');
+  assert.equal(f.state._showLines, false);
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 5);
+  const lastHold = f.holds.filter((h) => h[0] === 'hold').at(-1);
+  assert.ok(
+    lastHold && lastHold[2].maxFps <= TRAFFIC_TIER_BUDGETS.low.paceMaxHz,
+    'low tier caps traffic render pace',
+  );
+});
+
+test('lifecycle initializes GPU icon set with pickable:false when renderer supports motionSegments', () => {
+  const draw = fakeDrawPort();
+  const viewer = {};
+  bindRenderer(viewer, {
+    capabilities: new Set(['motionSegments', 'courseGlide']),
+    draw,
+    frame: { on: () => () => {}, requestRender() {} },
+    camera: { on: () => () => {}, pose: () => ({ height: 500 }) },
+  });
+  const state = createState({ source: {} });
+  const parts = {
+    style: {
+      refreshBucketColors() {},
+      setStylePreset() {},
+      setQualityTier() {},
+    },
+    animation: { syncRenderDemand() {}, clearDots() {} },
+    ingestion: { cancelActiveFetch() {} },
+    rendering: { removeHeatLines() {} },
+  };
+  const lifecycle = createLifecycle({
+    state,
+    parts,
+    source: { resetFlowTileCache() {} },
+  });
+  lifecycle.methods.init(viewer);
+  assert.equal(state._gpuDots, true);
+  assert.equal(draw.set(state._dotSet.id).spec.pickable, false);
+  assert.ok(
+    draw.set(state._dotSet.id).spec.drawOrder < spriteDrawOrder('cctv'),
+    'traffic icon set draws strictly below CCTV cards and other sprite layers',
+  );
+  assert.equal(draw.set(state._heatSet.id).spec.pickable, false);
+  assert.equal(draw.set(state._heatOverSet.id).spec.pickable, false);
+  assert.equal(trafficStyleProfile('nvg'), 'mono');
+  assert.equal(trafficStyleProfile('flir'), 'mono');
+  assert.equal(trafficStyleProfile('crt'), 'crt');
+  lifecycle.methods.destroy(viewer);
+});
+
+test('Core default vehicleSprites renders 302-angle car view-sheet and scales brackets with camera zoom', (t) => {
+  const f = makeGpuFixture(t);
+  f.state._viewSheets = true;
+  f.state._iconTrueSize = true;
+
+  // Bind a mock camera + canvas on the fixture viewer so cssMetersPerPixel computes true zoom extent.
+  const roadPos = f.road.waypoints[0];
+  let camDist = 1800;
+  f.state._viewer = {};
+  bindRenderer(f.state._viewer, {
+    capabilities: new Set(['motionSegments', 'iconTrueSize', 'viewSheets']),
+    draw: f.draw,
+    frame: { on: () => () => {}, requestRender() {} },
+    camera: {
+      on: () => () => {},
+      pose: () => ({
+        position: { x: roadPos.x, y: roadPos.y, z: roadPos.z + camDist },
+        direction: { x: 0, y: 0, z: -1 },
+        height: camDist,
+        fovy: Math.PI / 3,
+      }),
+    },
+    canvas: { clientHeight: 960, clientWidth: 1536 },
+  });
+
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const icon = f.draw.set(f.state._dotSet.id).items.values().next().value;
+  assert.equal(
+    icon.image?.views,
+    'aircraft-views',
+    'vehicles use the built-in 302-angle car view-sheet when supported',
+  );
+  assert.ok(
+    icon.trueSizeM > 4.5 && icon.trueSizeM < 6.0,
+    'vehicle view-sheet carries refined sedan trueSizeM',
+  );
+  assert.equal(
+    icon.alignGroundPlane,
+    undefined,
+    'view-sheet frames already encode oblique 3D perspective without flat ground-plane distortion',
+  );
+
+  // Far city zoom (~1800 m): brackets stay compact and tapered to avoid freeway hash.
+  const farDetected = f.parts.controls.methods.getDetectableObjects();
+  assert.equal(farDetected.length, 1);
+  assert.ok(
+    farDetected[0].bracketAlpha <= 0.4,
+    `expected city-zoom free-flow bracket alpha to taper (got ${farDetected[0].bracketAlpha})`,
+  );
+  assert.equal(farDetected[0].bracketCasing, false);
+  const farHalfW = farDetected[0].bracketHalfWidth;
+
+  // Close street zoom (~160 m): brackets expand smoothly, hold full contrast, and enable daylight casing.
+  camDist = 160;
+  const nearDetected = f.parts.controls.methods.getDetectableObjects();
+  assert.equal(nearDetected.length, 1);
+  assert.ok(nearDetected[0].bracketAlpha >= 0.9);
+  assert.equal(nearDetected[0].bracketCasing, true);
+  assert.ok(
+    nearDetected[0].bracketHalfWidth > farHalfW + 4,
+    `expected close street bracket (${nearDetected[0].bracketHalfWidth}) to expand well beyond city zoom (${farHalfW})`,
+  );
+
+  // Under NVG/FLIR/CRT presets, daylight dark casing stays off.
+  f.state._stylePreset = 'nvg';
+  assert.equal(
+    f.parts.controls.methods.getDetectableObjects()[0].bracketCasing,
+    false,
+  );
+  // Elevated cities (e.g. Denver 1600 m ground, camera at 1660 m ellipsoid = 60 m AGL)
+  // must still receive street-level casing and near-altitude alpha, not city-overview taper.
+  f.state._stylePreset = 'normal';
+  f.state._viewHeightEstimate = 1600;
+  camDist = 1660;
+  const denverStreet = f.parts.controls.methods.getDetectableObjects();
+  assert.equal(denverStreet.length, 1);
+  assert.equal(denverStreet[0].bracketCasing, true);
+  assert.ok(denverStreet[0].bracketAlpha >= 0.9);
+  f.state._viewHeightEstimate = 0;
+
+  // Jam brackets remain prominent even at city overview while free-flow tapers.
+  assert.ok(trafficBracketAlphaForAltitude('veh_jam', 1200) >= 0.85);
+  assert.ok(trafficBracketAlphaForAltitude('veh_free', 1200) <= 0.4);
+  assert.ok(
+    trafficBracketAlphaForAltitude('veh_free', 750) <
+      trafficBracketAlphaForAltitude('veh_free', 200),
+  );
+});
+
+test('host-supplied source.vehicleSprites overrides the built-in sedan provider and controls expose Vehicles first', (t) => {
+  const custom = makeMockVehicleSprites();
+  const f = makeGpuFixture(t, { vehicleSprites: custom });
+  f.state._viewSheets = true;
+  f.state._iconTrueSize = true;
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const icon = f.draw.set(f.state._dotSet.id).items.values().next().value;
+  assert.equal(icon.trueSizeM, 6.2);
+  const controls = f.parts.controls.methods.getRowControls();
+  assert.deepEqual(
+    controls.segmented.options.map((o) => o.id),
+    ['traffic-style-vehicles', 'traffic-style-dots'],
+  );
+});
+
+test('jammed vehicles crawl steadily without lockstep stop-and-go freezes', (t) => {
+  const f = makeGpuFixture(t);
+  f.state._liveMode = true;
+  f.road.flow = { level: 0.2, closure: false };
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 2);
+  const dot = f.state._dots[0];
+  assert.equal(dot.bucket, 'jam');
+  const icon = f.draw.set(f.state._dotSet.id).items.get(dot.point.id);
+  assert.equal(
+    icon.motion.kind,
+    'lerp',
+    'jammed vehicles glide continuously instead of freezing in a lockstep caravan',
+  );
+});
+
+test('HAL-1704: mobile maxDots cap bounds retention dot spawning and setVolumeCap prunes tile cache & reconciles dots', (t) => {
+  const rafQueue = [];
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => {
+    rafQueue.push(fn);
+    return rafQueue.length;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    if (origRaf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = origRaf;
+    if (origCancelRaf === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = origCancelRaf;
+  });
+  const drainRetention = (steps = 12) => {
+    for (let i = 0; i < steps && rafQueue.length; i++) {
+      f.advance(200);
+      const batch = rafQueue.splice(0);
+      for (const fn of batch) fn();
+    }
+  };
+
+  const f = makeGpuFixture(t);
+  f.state._qualityTier = 'high';
+  f.state._enabled = true;
+  f.state._lastRenderAltitude = 450;
+  f.state._volumeCap = {
+    maxDots: 1200,
+    flowLineCap: 300,
+    heatLineCap: 150,
+    tileCacheMaxEntries: 2,
+    tileCacheMaxBytes: 1024,
+  };
+
+  // Build 240 primary roads (~500 m each) at 450 m on high quality:
+  // without volume cap in retention, high tier would spawn up to 4,500 dots.
+  const rawRoads = [];
+  for (let i = 0; i < 240; i++) {
+    const lon = -97.75 + (i % 20) * 0.002;
+    const lat = 30.25 + Math.floor(i / 20) * 0.002;
+    rawRoads.push({
+      type: 'primary',
+      oneway: 1,
+      coordinates: [
+        [lon, lat],
+        [lon + 0.005, lat],
+      ],
+      flow: { level: 0.9, closure: false },
+    });
+  }
+  const roads = f.parts.model.parseRoads({ roads: rawRoads });
+  f.parts.retention.reconcile(roads, 450, true);
+  drainRetention(15);
+
+  assert.ok(
+    f.state._dots.length > 0 && f.state._dots.length <= 1200,
+    `expected retention dots (${f.state._dots.length}) to stay <= mobile cap 1200`,
+  );
+
+  // Changing volume cap prunes tile cache immediately and reconciles active dots down.
+  f.state._tileCache.set('a', { cacheBytes: 400 });
+  f.state._tileCache.set('b', { cacheBytes: 400 });
+  f.state._tileCache.set('c', { cacheBytes: 400 });
+  const lifecycle = createLifecycle({
+    state: f.state,
+    parts: {
+      ...f.parts,
+      ingestion: { cancelActiveFetch() {} },
+    },
+    source: { resetFlowTileCache() {} },
+  });
+  lifecycle.methods.setVolumeCap({
+    maxDots: 300,
+    tileCacheMaxEntries: 2,
+    tileCacheMaxBytes: 900,
+  });
+  assert.equal(
+    f.state._tileCache.size,
+    2,
+    'setVolumeCap prunes existing tile cache entries to the new cap',
+  );
+  drainRetention(15);
+  assert.ok(
+    f.state._dots.length <= 300,
+    `expected reconciled dots (${f.state._dots.length}) to shrink <= 300`,
+  );
+
+  // Loosening the cap while an active fetch is in progress queues a post-fetch refresh.
+  f.state._lastBounds = { south: 30.25, west: -97.75, north: 30.27, east: -97.73 };
+  f.state._fetching = true;
+  lifecycle.methods.setVolumeCap(null);
+  assert.equal(
+    f.state._volumeCapRefreshPending,
+    true,
+    'clearing volume cap mid-fetch schedules refresh once active load completes',
+  );
+});

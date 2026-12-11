@@ -1,3 +1,4 @@
+import { archiveSatellite } from '../../data/archiveSatellites.js';
 import { finiteOrNull, isoOrNull, ringOf } from './catalog.js';
 import { readResponseJsonCapped } from '../../sources/httpBody.js';
 import { requestWithDeadline } from '../../sources/requestDeadline.js';
@@ -109,7 +110,7 @@ export function parseStacItem(item, product) {
       : null;
   };
   const assets = {};
-  for (const name of ['visual', 'thumbnail']) {
+  for (const name of ['visual', 'thumbnail', 'scl']) {
     const href = hrefOf(name);
     if (href) assets[name] = href;
   }
@@ -127,6 +128,7 @@ export function parseStacItem(item, product) {
     timeStart,
     timeEnd: timeStart,
     cloud: finiteOrNull(properties['eo:cloud_cover']),
+    satellite: archiveSatellite(properties.platform),
     footprint,
     footprints,
     grid: gridOf(visual),

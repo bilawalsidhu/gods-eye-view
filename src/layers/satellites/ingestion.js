@@ -1,5 +1,12 @@
+import { gstime } from 'satellite.js';
 import { msg } from '../../i18n/index.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
+import {
+  classificationGroupsFor,
+  resolveSatelliteConstellation,
+  resolveSatelliteCountryCode,
+  satelliteOrbitClass,
+} from '../../data/satelliteClass.js';
 import { noradIdFromSatnum } from '../../sources/tle.js';
 import {
   elementsCatalogNumber,
@@ -7,7 +14,8 @@ import {
   elementsLaunchYear,
   satrecFromElements,
 } from '../../sources/orbitalElements.js';
-import { CATALOG_GROUPS, ISS_NORAD } from './policy.js';
+import { reckonEarthFixed, sampleOrbit } from './motion.js';
+import { ISS_NORAD, resolveCatalogGroups } from './policy.js';
 import { classifySatellite, parseSatcatCsv } from './classes.js';
 import { matchImagingSensor } from './sensors.js';
 
@@ -25,12 +33,32 @@ export const SATCAT_WAIT_MS = 3000;
  */
 export const SATCAT_KEEP_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * The status line's text when an update leaves groups out, or null: CelesTrak
+ * groups first (the bulk of the catalog), else the amateur observers' feed.
+ * English data; the panel translates it through FEED_ERROR_PATTERNS
+ * (ui/statusText.js).
+ */
+export function groupOutageText(failed) {
+  const celestrak = failed.filter((group) => group.source == null);
+  // i18n-ignore: English data; the panel shows it through FEED_ERROR_PATTERNS (ui/statusText.js)
+  if (celestrak.length)
+    return `${celestrak.length} CelesTrak group${celestrak.length === 1 ? '' : 's'} unavailable`;
+  const other = failed.find((group) => group.source);
+  // i18n-ignore: English data, as above
+  return other ? `${other.source} feed unavailable` : null;
+}
+
 export function createIngestion({
   state: layerState,
   services,
   parts,
   source,
+  extraGroups = [],
 }) {
+  const catalogGroups = resolveCatalogGroups(
+    extraGroups?.length ? extraGroups : source?.extraGroups,
+  );
   /**
    * The local packs the classes and zoom steps are read from: the UCS pack
    * and the imaging-sensor pack. Neither is needed to render: a failed read
@@ -67,9 +95,11 @@ export function createIngestion({
   }
 
   /**
-   * CelesTrak SATCAT for every core group: type and status, which refine the
-   * classes. A group whose read failed gives null.
-   * @returns {Promise<Array<{records: Map, stale: boolean}|null>>}
+   * CelesTrak SATCAT for every SATCAT-enabled group (not `classified` or
+   * extra groups with `satcat: false`): type and status, which refine the
+   * classes. Groups previously observed returning 400/404 are skipped to
+   * prevent retry storms.
+   * @returns {Promise<Array<{records: Map, stale: boolean}|{unsupported: true}|null>>}
    */
   function _readSatcat(signal) {
     if (typeof source.readSatcat !== 'function') return Promise.resolve([]);
@@ -79,15 +109,29 @@ export function createIngestion({
       Date.now() - layerState._satcatReadAtMs < SATCAT_KEEP_MS
     )
       return Promise.resolve([]);
+    const supported = catalogGroups.filter(
+      (groupDef) =>
+        groupDef.satcat &&
+        !layerState._satcatUnsupportedGroups?.has(groupDef.path),
+    );
+    if (!supported.length) return Promise.resolve([]);
     return Promise.all(
-      CATALOG_GROUPS.map((groupDef) =>
+      supported.map((groupDef) =>
         source
           .readSatcat(groupDef.path, { signal })
-          .then((res) =>
-            res?.ok
-              ? { records: parseSatcatCsv(res.text), stale: Boolean(res.stale) }
-              : null,
-          )
+          .then((res) => {
+            if (res?.ok) {
+              return {
+                records: parseSatcatCsv(res.text),
+                stale: Boolean(res.stale),
+              };
+            }
+            if (res?.status === 400 || res?.status === 404) {
+              layerState._satcatUnsupportedGroups?.add(groupDef.path);
+              return { unsupported: true };
+            }
+            return null;
+          })
           .catch((error) => {
             if (signal.aborted || error?.name === 'AbortError') throw error;
             return null;
@@ -103,7 +147,10 @@ export function createIngestion({
    */
   function _mergeSatcat(groups) {
     let satcatState = 'current';
+    let considered = 0;
     for (const group of groups) {
+      if (group?.unsupported) continue;
+      considered += 1;
       if (!group) {
         satcatState = 'unavailable';
         continue;
@@ -120,7 +167,7 @@ export function createIngestion({
         );
       }
     }
-    if (!groups.length) return;
+    if (!considered) return;
     const changed = layerState._satcatState !== satcatState;
     layerState._satcatState = satcatState;
     layerState._satcatReadAtMs = Date.now();
@@ -137,6 +184,7 @@ export function createIngestion({
    */
   function _reclassifyFromSatcat() {
     let changed = false;
+    let metadataChanged = false;
     for (const [noradId, sat] of layerState._catalog) {
       if (sat.group === 'dense') continue;
       const satcat = layerState._satcat.get(noradId) || null;
@@ -148,11 +196,21 @@ export function createIngestion({
         noradId,
         name: sat.name,
         group: sat.group,
-        groups: sat.groups,
+        groups: classificationGroupsFor(sat.groups),
         ucs: sat.ucs,
         satcat,
         launchYear: sat.launchYear,
       });
+      const nextCountry = resolveSatelliteCountryCode({
+        ucs: sat.ucs,
+        satcat,
+        satelliteClass: next,
+        constellation: sat.constellation,
+      });
+      if (nextCountry !== sat.countryCode) {
+        sat.countryCode = nextCountry;
+        metadataChanged = true;
+      }
       if (next === sat.satelliteClass) continue;
       sat.satelliteClass = next;
       changed = true;
@@ -162,7 +220,10 @@ export function createIngestion({
           parts.controls._pointStyleFor(noradId, sat.group),
         );
     }
-    if (!changed) return;
+    if (!changed) {
+      if (metadataChanged) parts.rendering?._syncSpotlight?.();
+      return;
+    }
     parts.controls._applyClassVisibility();
     layerState._catalogRevision++;
     parts.controls._notifyRowControls();
@@ -186,11 +247,10 @@ export function createIngestion({
   const methods = {
     async update(viewer, { signal = null } = {}) {
       const trackingRefreshEpoch = ++layerState._trackingRefreshEpoch;
-      layerState._lastTrackingRefreshOutcome = {
-        epoch: trackingRefreshEpoch,
-        status: 'source-unavailable',
-        failedGroups: [],
-      };
+      // Do NOT pre-seed `_lastTrackingRefreshOutcome` as `source-unavailable`
+      // while initial CelesTrak group fetches are in flight: an in-flight or
+      // aborted refresh must not trigger a false transient `load failed` /
+      // `source-unavailable` verdict before the group requests settle.
       const resourceController = new AbortController();
       layerState._activeUpdateControllers.add(resourceController);
       const updateSignal = signal
@@ -198,14 +258,14 @@ export function createIngestion({
         : resourceController.signal;
       try {
         updateSignal.throwIfAborted();
-        // Load all core groups in parallel; a failed/empty group degrades
+        // Load all configured groups in parallel; a failed/empty group degrades
         // gracefully (parseTLE of an upstream error body yields []).
         const localEvidence = _readLocalEvidence();
         const satcat = _readSatcat(updateSignal);
         // An abort can reject this before the groups settle and it is awaited.
         satcat.catch(() => {});
         const results = await Promise.all(
-          CATALOG_GROUPS.map(async (groupDef) => {
+          catalogGroups.map(async (groupDef) => {
             try {
               const res = await source.readGroup(groupDef.path, {
                 signal: updateSignal,
@@ -234,17 +294,24 @@ export function createIngestion({
           _waitOrAbort(SATCAT_WAIT_MS, updateSignal),
         ]).catch(() => null);
         updateSignal.throwIfAborted();
+        if (trackingRefreshEpoch !== layerState._trackingRefreshEpoch) return;
         if (satcatInTime) _mergeSatcat(satcatInTime.groups);
         else
           satcat
             .then((groups) => {
-              if (updateSignal.aborted || !layerState._enabled) return;
+              if (
+                updateSignal.aborted ||
+                !layerState._enabled ||
+                trackingRefreshEpoch !== layerState._trackingRefreshEpoch
+              )
+                return;
               _mergeSatcat(groups);
               _reclassifyFromSatcat();
             })
             .catch(() => {});
 
-        const failed = results.filter((r) => !r.ok).map((r) => r.path);
+        const failedGroups = results.filter((r) => !r.ok);
+        const failed = failedGroups.map((r) => r.path);
         if (failed.length > 0) {
           console.warn(
             `[Data:Satellites] Groups failed or empty: ${failed.join(', ')}`,
@@ -259,9 +326,17 @@ export function createIngestion({
         // while the chip still read "just now". Keep the existing (stale)
         // catalog on screen and surface the outage instead — do NOT stamp
         // _lastUpdate.
-        if (results.every((r) => !r.ok)) {
+        // The amateur observers' group alone is not a catalog: CelesTrak's
+        // groups decide.
+        if (results.every((r) => !r.ok || r.source)) {
           // English data (stats reach the voice tools); the panel translates it.
           layerState._lastError = msg('CelesTrak unreachable');
+          layerState._partialFailedCount = 0;
+          layerState._lastTrackingRefreshOutcome = {
+            epoch: trackingRefreshEpoch,
+            status: 'source-unavailable',
+            failedGroups: [...failed],
+          };
           console.warn(
             '[Data:Satellites] All CelesTrak groups failed — keeping existing catalog, surfacing outage',
           );
@@ -269,13 +344,12 @@ export function createIngestion({
           return;
         }
 
-        // At least one group loaded — proceed with a fresh rebuild, but keep the
-        // partial outage visible at the layer control instead of presenting the
-        // reduced catalog as a fully healthy refresh.
-        // i18n-ignore: English data; the panel shows it through FEED_ERROR_PATTERNS (ui/statusText.js)
-        layerState._lastError = failed.length
-          ? `${failed.length} CelesTrak group${failed.length === 1 ? '' : 's'} unavailable`
-          : null;
+        // At least one group loaded — proceed with a fresh rebuild. Keep the
+        // human diagnostic in `_lastError` and mark `_partialFailedCount` so
+        // `getStats()` reports degraded (row-level notice, no `LOAD FAILED`
+        // flash while live satellites are on screen).
+        layerState._lastError = groupOutageText(failedGroups);
+        layerState._partialFailedCount = failedGroups.length;
 
         // Clear existing
         parts.rendering._clearPoints();
@@ -286,6 +360,8 @@ export function createIngestion({
         // group shifts which one wins dedupe), so the cache must go with the
         // catalog or those labels stay stale for the life of the session.
         layerState._detectionObjects.clear();
+        layerState._coreIds = [];
+        layerState._coreCursor = 0;
         layerState._denseIds = [];
         layerState._denseStale = false;
         layerState._denseCursor = 0;
@@ -294,13 +370,20 @@ export function createIngestion({
         layerState._denseLoadToken++; // cancel any in-flight dense load against the old catalog
         parts.labels._syncIssOverlay();
 
-        const now = new Date(layerState.now());
+        const nowMs = layerState.now();
+        const now = new Date(nowMs);
+        const gmst = gstime(now);
 
-        // Process all element sets in CATALOG_GROUPS order
+        // Process all element sets in configured group order
         const allEntries = [];
         for (const r of results) {
           for (const e of r.entries)
-            allEntries.push({ ...e, group: r.tag, stale: r.stale });
+            allEntries.push({
+              ...e,
+              group: r.tag,
+              stale: r.stale,
+              source: r.source,
+            });
         }
 
         // Every group each element set came in, keyed by its catalog number:
@@ -329,48 +412,94 @@ export function createIngestion({
           const launchYear = elementsLaunchYear(entry);
           const ucs = layerState._ucs?.get(noradId) || null;
           const satcat = layerState._satcat.get(noradId) || null;
-          const groups = groupsByNumber.get(elementsCatalogNumber(entry)) || [
-            entry.group,
-          ];
+          // The amateur observers' group says something only of the
+          // satellites it alone carries: where a CelesTrak set won, its
+          // CelesTrak groups classify it (`classified` would make a
+          // geostationary comsat imaging).
+          const groups = (
+            groupsByNumber.get(elementsCatalogNumber(entry)) || [entry.group]
+          ).filter(
+            (group) => group !== 'classified' || entry.group === 'classified',
+          );
+          const constellation = resolveSatelliteConstellation({
+            noradId,
+            name: entry.name,
+            group: entry.group,
+            groups,
+          });
+          const satelliteClass = classifySatellite({
+            noradId,
+            name: entry.name,
+            group: entry.group,
+            groups: classificationGroupsFor(groups),
+            ucs,
+            satcat,
+            launchYear,
+          });
+          const countryCode = resolveSatelliteCountryCode({
+            ucs,
+            satcat,
+            satelliteClass,
+            constellation,
+          });
+          const orbitClass = satelliteOrbitClass(satrec);
+          // Seed the orbit sample right here so the first rendered frame
+          // reckons from it without a redundant full-catalog SGP4 pass.
+          const orbitSample = sampleOrbit(satrec, nowMs);
+          let initialPosition = null;
+          if (orbitSample) {
+            initialPosition = reckonEarthFixed(orbitSample, nowMs, gmst, {
+              x: 0,
+              y: 0,
+              z: 0,
+            });
+          } else {
+            const pos = parts.orbits.propagatePosition(satrec, now);
+            if (pos)
+              initialPosition = fromDegrees(
+                pos.longitude,
+                pos.latitude,
+                pos.altitude,
+              );
+          }
+
           layerState._catalog.set(noradId, {
             name: entry.name,
             satrec,
             group: entry.group,
             groups,
+            constellation,
+            countryCode,
+            orbitClass,
             // satellite.js does not keep the designator the year match reads.
             launchYear,
             // TLE lines only for a cache written before the switch to OMM.
             line1: entry.line1,
             line2: entry.line2,
             cosparId: elementsCosparId(entry),
-            satelliteClass: classifySatellite({
-              noradId,
-              name: entry.name,
-              group: entry.group,
-              groups,
-              ucs,
-              satcat,
-              launchYear,
-            }),
+            satelliteClass,
+            // Who the elements come from, where it is not CelesTrak.
+            ...(entry.source ? { source: entry.source } : {}),
             ucs,
             satcat,
             sensor: matchImagingSensor(layerState._sensors, {
               noradId,
               name: entry.name,
             }),
+            ...(orbitSample ? { orbitSample } : {}),
           });
 
           coreStale ||= entry.stale;
 
-          // Propagate initial position
-          const pos = parts.orbits.propagatePosition(satrec, now);
-          if (!pos) continue;
+          if (!initialPosition) continue;
+
+          layerState._coreIds.push(noradId);
 
           // Add its dot (styling from the shared table, WS-D3)
           // Hidden classes keep their dot, so a toggle needs no rebuild.
           parts.rendering._addPoint(
             noradId,
-            fromDegrees(pos.longitude, pos.latitude, pos.altitude),
+            initialPosition,
             parts.controls._pointStyleFor(noradId, entry.group),
             parts.controls._classVisible(noradId),
           );
@@ -408,11 +537,24 @@ export function createIngestion({
         // the rebuild must not block on that.
         void parts.tracking._reconcileTrackedSubjectContext();
         parts.tracking._applyPendingTrackingRestore();
+        // Suppress docked station companions BEFORE `_syncSpotlight()` flushes
+        // newly rebuilt points to the renderer so companion dots never flash.
+        if (Array.isArray(parts.stationModels)) {
+          for (const model of parts.stationModels)
+            model._reconcileCompanions?.();
+        }
         parts.rendering?._syncSpotlight?.();
         layerState.coverageChanged();
       } catch (e) {
         if (updateSignal.aborted || e?.name === 'AbortError') {
           throw new DOMException('Satellite update aborted', 'AbortError');
+        }
+        if (trackingRefreshEpoch === layerState._trackingRefreshEpoch) {
+          layerState._lastTrackingRefreshOutcome = {
+            epoch: trackingRefreshEpoch,
+            status: 'source-unavailable',
+            failedGroups: [],
+          };
         }
         console.warn('[Data:Satellites] Fetch error:', e);
       } finally {

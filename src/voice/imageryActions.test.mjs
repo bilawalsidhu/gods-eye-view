@@ -487,6 +487,7 @@ import {
   fakeCatalog,
   fakeRenderer,
   fakeThumbnails,
+  fakeSiteCloud,
 } from '../layers/recentImagery/testDoubles.mjs';
 
 const AREA_BOX = { west: 85.2, south: 27.6, east: 85.4, north: 27.8 };
@@ -749,4 +750,80 @@ test('a 10 m refusal does not turn the layer on', async () => {
   assert.equal(result.code, 'TEN_METRE_TOO_LARGE');
   assert.equal(enables, 0);
   assert.equal(catalog.searches.length, searches);
+});
+
+test('a day picked by its cloud over the box is reported by that figure', async () => {
+  const measured = {
+    key: 'S2:2026-09-20',
+    product: 'S2',
+    day: '2026-09-20',
+    granules: [{ cloud: 60, timeStart: '2026-09-20T10:00:00Z' }],
+    cloud: { min: 60, max: 60 },
+    siteCloud: { cloudPct: 8, snowPct: 0 },
+    timeRange: { start: '2026-09-20T10:00:00Z', end: '2026-09-20T10:01:00Z' },
+    availability: 'present',
+    coverage: 'full',
+  };
+  const { value } = deps(fakeLayer({ candidates: [measured] }));
+  const result = await findImagery(value, { maxCloudPct: 20 });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.shown.date, '2026-09-20');
+  assert.equal(result.shown.cloudPct, 8);
+  assert.match(result.say, /, 8% cloud here$/);
+});
+
+test('find_imagery answers the same before and after the look-back settles', async () => {
+  const { layer, catalog } = realLayer();
+  const first = findImagery(realDeps(layer), {
+    areaId: 'osm:r1',
+    maxCloudPct: 20,
+  });
+  await tick();
+  catalog.resolveLast([candidate('S30', '2026-09-20', 43)]);
+  const before = await first;
+  // The look-back finds a clear day 45 days back.
+  catalog.searches.at(-1).resolve({
+    candidates: [candidate('S30', '2026-08-09', 5)],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  const after = await findImagery(realDeps(layer), {
+    areaId: 'osm:r1',
+    maxCloudPct: 20,
+  });
+  assert.equal(after.count, before.count);
+  assert.equal(after.shown, null);
+});
+
+test('voice picks a 10 m day by the cloud over the area once it is measured', async () => {
+  const catalog = fakeCatalog();
+  const siteCloud = fakeSiteCloud();
+  const layer = createRecentImageryLayer({
+    catalog,
+    renderer: fakeRenderer(),
+    thumbnails: fakeThumbnails(),
+    siteCloud,
+    host: () => ({ collection: {}, kind: 'globe' }),
+    now: () => new Date('2026-09-23T12:00:00Z'),
+  });
+  layer.setParams({ detail: '10m' });
+  layer.init({ camera: {} });
+  layer.enable();
+  const pending = findImagery(realDeps(layer), {
+    areaId: 'osm:r1',
+    maxCloud: 20,
+  });
+  await tick();
+  catalog.resolveLast([
+    candidate('S2', '2026-09-20', 5),
+    candidate('S2', '2026-09-15', 5),
+  ]);
+  for (let i = 0; i < 5; i += 1) await tick();
+  siteCloud.answer('S2:2026-09-20', { cloudPct: 85 });
+  siteCloud.answer('S2:2026-09-15', { cloudPct: 2 });
+  const result = await pending;
+  assert.equal(result.ok, true);
+  assert.equal(result.shown.date, '2026-09-15');
+  assert.equal(layer.getSnapshot().shown.a, 'S2:2026-09-15');
 });

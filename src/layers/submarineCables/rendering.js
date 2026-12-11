@@ -1,5 +1,5 @@
 import { claimSelection, releaseSelection } from '../../data/clickSelect.js';
-import { fromDegrees, fromRadians } from '../../geo/ellipsoid.js';
+import { fromDegrees, fromRadians, toLonLatH } from '../../geo/ellipsoid.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { densifyRhumb } from '../../geo/rhumb.js';
 import { distance, toRadians } from '../../geo/vector.js';
@@ -19,19 +19,26 @@ import {
   cableReferencePriority,
 } from './overlay.js';
 import { featureLabel, featureReference, geometryParts } from './geometry.js';
-import { cablePinImage } from './pin.js';
+import { cableNodeImage, cablePinImage } from './pin.js';
 import {
   BASE_CABLE_COLOR,
   BASE_LANDING_COLOR,
-  CABLE_LANDING_REVEALS_PER_FRAME,
+  CABLE_GROUND_FALLBACK_COOLDOWN_MS,
+  CABLE_GROUND_MAX_ALTITUDE_M,
+  CABLE_GROUND_MAX_BATCH,
   CABLE_LAYER_ID,
   CABLE_LINE_GRANULARITY_M,
-  CABLE_PIN_SIZE_PX,
+  CABLE_NODE_COLOR,
+  CABLE_NODE_DISPLAY_RANGE,
+  CABLE_NODE_FADE_BY_DISTANCE,
+  CABLE_NODE_SCALE_BY_DISTANCE,
+  CABLE_NODE_SIZE_PX,
   CABLE_PIN_SIZES,
 } from './policy.js';
 
 const CABLE_RGBA = cssColor(BASE_CABLE_COLOR);
 const LANDING_RGBA = cssColor(BASE_LANDING_COLOR);
+const NODE_RGBA = cssColor(CABLE_NODE_COLOR);
 
 /**
  * The layer's draw sets start with this; each layer has its own
@@ -128,7 +135,19 @@ function rhumbPath(coordinates, granularity = CABLE_LINE_GRANULARITY_M) {
   );
 }
 
-export function createRendering({ state }) {
+export function createRendering({ state, terrain = null }) {
+  /** Cancel all in-flight close-up terrain height requests. */
+  function cancelGroundRequests({ bumpGeneration = false } = {}) {
+    if (bumpGeneration) state._groundGeneration++;
+    for (const controller of state._groundControllers) {
+      controller.abort();
+    }
+    state._groundControllers.clear();
+    for (const entry of state._landingPins) {
+      entry.groundAsked = false;
+      entry.groundController = null;
+    }
+  }
   /** Make the layer's draw sets on the viewer's renderer (once). */
   function attach(viewer) {
     if (state._sets || !viewer) return;
@@ -136,14 +155,18 @@ export function createRendering({ state }) {
     const prefix = `${CABLE_SET_PREFIX}:${++layers}`;
     const show = state._enabled;
     state._sets = {
+      // Cables lie on the ellipsoid (about sea level), drawn over the
+      // terrain and 3D tiles and never into them, and hidden past the
+      // horizon (`overlay`).
       lines: draw.lines({
         id: `${prefix}:lines`,
-        clampTo: state._clampTo,
+        clampTo: 'overlay',
         show,
       }),
       fills: draw.shapes({ id: `${prefix}:fills`, clampTo: 'both', show }),
-      // Pins cull past the horizon each frame, as the sweep culled them;
-      // the globe hides them there anyway.
+      // Pins stand on the ellipsoid (about sea level), drawn over the
+      // surface (`disableDepthTest`), so they cull past the horizon each
+      // frame.
       pins: draw.icons({
         id: `${prefix}:pins`,
         clampTo: 'both',
@@ -183,9 +206,10 @@ export function createRendering({ state }) {
    * `clearSets: false` leaves the sets for detach to dispose during destroy.
    */
   function releaseDrawing({ clearSets = true } = {}) {
+    cancelGroundRequests({ bumpGeneration: true });
     state._referenceRecords = [];
     state._surfaceItems = [];
-    state._pendingLandingReveals = [];
+    state._landingPins = [];
     state._referenceLabelCount = 0;
     state._publishScratch.length = 0;
     state._loaded = false;
@@ -201,18 +225,6 @@ export function createRendering({ state }) {
   }
 
   /**
-   * Re-drape every cable ground line for the active surface. One ground
-   * rebuild per stack switch — never per frame.
-   * @param {'tiles'|'terrain'|'both'} next
-   */
-
-  function applyCableClassification(next) {
-    if (next === undefined || next === state._clampTo) return;
-    state._clampTo = next;
-    state._sets?.lines.setOptions({ clampTo: next });
-  }
-
-  /**
    * The items one source's features draw, by set: lines, fills and pins,
    * each culled by its feature's reference, and a reference stem and point
    * per feature. `kind` is `cable` or `landing-point`.
@@ -220,6 +232,7 @@ export function createRendering({ state }) {
   function buildFeatures(features, kind, out) {
     const cable = kind === 'cable';
     const baseColor = cable ? CABLE_RGBA : LANDING_RGBA;
+    const nodeSprite = cableNodeImage();
     features.forEach((feature, index) => {
       // A feature with no reference still draws, as the GeoJSON loader drew
       // it: unstyled, not picked and never culled.
@@ -235,11 +248,14 @@ export function createRendering({ state }) {
       const keep = (set, item) => {
         if (!reference) return;
         out.picks[set].set(item.id, info);
-        if (set !== 'pins') out.surface.push({ set, item, base });
+        // Areas hide with their reference past the horizon; lines drop
+        // what is past it as they draw.
+        if (set === 'fills') out.surface.push({ item, base });
       };
       const props = feature?.properties || {};
       const parts = geometryParts(feature.geometry);
       const key = `${kind}:${index}`;
+      const featurePins = [];
       parts.lines.forEach((coordinates, part) => {
         const positions = rhumbPath(coordinates);
         if (positions.length < 2) return;
@@ -299,36 +315,81 @@ export function createRendering({ state }) {
       parts.points.forEach((coordinate, part) => {
         const point = lonLat(coordinate);
         if (!point) return;
-        const color =
-          (given(props['marker-color']) && cssColor(props['marker-color'])) ||
-          baseColor;
-        const size = CABLE_PIN_SIZES[props['marker-size']] ?? CABLE_PIN_SIZE_PX;
+        const lon = Number(coordinate[0]);
+        const lat = Number(coordinate[1]);
+        const customColor =
+          given(props['marker-color']) && cssColor(props['marker-color']);
+        const explicitSize = CABLE_PIN_SIZES[props['marker-size']];
         const raised =
           coordinate.length > 2 && Number.isFinite(Number(coordinate[2]));
-        const item = {
-          id: `${key}:pin:${part}`,
-          pos: {
-            lon: Number(coordinate[0]),
-            lat: Number(coordinate[1]),
-            height: raised ? Number(coordinate[2]) : 0,
-          },
-          height: raised ? 'absolute' : 'clampGround',
-          image: cablePinImage(color, size),
-          size: [size, size],
-          anchor: 'bottom',
+        const pos = {
+          lon,
+          lat,
+          height: raised ? Number(coordinate[2]) : 0,
         };
+        // Unraised coastal landing nodes start at sea level (`height: 'absolute'`,
+        // zero terrain reads on initial load), stay hidden past 2,000 km orbit,
+        // and fade smoothly into luminous blue-cyan glow dots on approach.
+        // Explicit `marker-size` GeoJSON points preserve the pin builder path.
+        const item = explicitSize
+          ? {
+              id: `${key}:pin:${part}`,
+              pos,
+              height: 'absolute',
+              ...(raised ? {} : { disableDepthTest: Infinity }),
+              image: cablePinImage(customColor || baseColor, explicitSize),
+              size: [explicitSize, explicitSize],
+              anchor: 'bottom',
+            }
+          : {
+              id: `${key}:pin:${part}`,
+              pos,
+              height: 'absolute',
+              ...(raised ? {} : { disableDepthTest: Infinity }),
+              image: nodeSprite,
+              color: withAlpha(
+                customColor || (cable ? baseColor : NODE_RGBA),
+                0.96,
+              ),
+              size: [CABLE_NODE_SIZE_PX, CABLE_NODE_SIZE_PX],
+              anchor: 'center',
+              scaleByDistance: CABLE_NODE_SCALE_BY_DISTANCE,
+              fadeByDistance: CABLE_NODE_FADE_BY_DISTANCE,
+              displayRange: CABLE_NODE_DISPLAY_RANGE,
+            };
         out.pins.push(item);
         keep('pins', item);
+        if (!cable && !raised) {
+          featurePins.push({
+            item,
+            lon,
+            lat,
+            featureId: info?.featureId ?? null,
+            base: fromDegrees(lon, lat, 0),
+            record: null,
+            ground: null,
+            groundAsked: false,
+            groundController: null,
+            resolvedHeightM: 0,
+            retryAt: -Infinity,
+          });
+        }
       });
-      if (!reference) return;
-      addReference(out, {
-        reference,
-        label,
-        kind,
-        color: baseColor,
-        info,
-        base,
-      });
+      let refRecord = null;
+      if (reference) {
+        refRecord = addReference(out, {
+          reference,
+          label,
+          kind,
+          color: baseColor,
+          info,
+          base,
+        });
+      }
+      for (const pinEntry of featurePins) {
+        pinEntry.record = refRecord;
+        out.landingPins.push(pinEntry);
+      }
     });
   }
 
@@ -339,6 +400,7 @@ export function createRendering({ state }) {
     const record = {
       id,
       base,
+      baseHeightM: 0,
       // Moved in place: the overlay entry anchors to this object.
       tip,
       reference,
@@ -373,20 +435,23 @@ export function createRendering({ state }) {
     out.references.push(record);
     out.picks.stems.set(id, info);
     out.picks.references.set(id, info);
+    return record;
   }
 
   /**
    * Draw both sources' features, replacing what was drawn. Items start
    * culled for the camera as it is, so the first sweep has nothing to redo.
-   * Landing pins go in one batch now and the rest over the next frames.
+   * Landing pins go in one instant sea-level batch with zero terrain reads.
    */
   function drawFeatures(cableFeatures, landingFeatures) {
+    cancelGroundRequests({ bumpGeneration: true });
     // Redrawn features are new records: a card from before puts itself away.
     select(null);
     const out = {
       lines: [],
       fills: [],
       pins: [],
+      landingPins: [],
       references: [],
       surface: [],
       picks: {
@@ -401,7 +466,8 @@ export function createRendering({ state }) {
     buildFeatures(landingFeatures, 'landing-point', out);
     state._referenceRecords = out.references;
     state._surfaceItems = out.surface;
-    sweep({ draw: false });
+    state._landingPins = out.landingPins;
+    sweep({ draw: false, ground: false });
     if (!state._sets) return;
     const sets = state._sets;
     for (const [name, picks] of Object.entries(out.picks)) {
@@ -411,39 +477,10 @@ export function createRendering({ state }) {
     }
     sets.lines.set(out.lines);
     sets.fills.set(out.fills);
-    state._pendingLandingReveals = inViewFirst(out.pins);
-    sets.pins.set(
-      state._pendingLandingReveals.splice(0, CABLE_LANDING_REVEALS_PER_FRAME),
-    );
+    // Pins with no ground to read go in at once.
+    sets.pins.set(out.pins);
     sets.stems.set(out.references.map((record) => record.stem));
     sets.references.set(out.references.map((record) => record.point));
-  }
-
-  /** In view first, judged once from the camera at draw time; later moves do not reorder. */
-  function inViewFirst(pins) {
-    const eye = state._viewer && cameraOf(state._viewer).pose()?.position;
-    if (!eye) return pins;
-    const horizon = horizonFrom(eye);
-    const near = [];
-    const far = [];
-    for (const pin of pins) {
-      const base = fromDegrees(pin.pos.lon, pin.pos.lat, 0);
-      (horizon.isPointVisible(base) ? near : far).push(pin);
-    }
-    return near.concat(far);
-  }
-
-  /**
-   * Add the next few landing pins to their set, once per rendered frame. The
-   * scene renders on demand, so while any are left this asks for the next
-   * frame; otherwise a parked camera would stop the reveal.
-   */
-  function revealLandingMarkers() {
-    const pending = state._pendingLandingReveals;
-    if (!pending.length || !state._sets) return;
-    state._sets.pins.upsert(pending.splice(0, CABLE_LANDING_REVEALS_PER_FRAME));
-    if (pending.length)
-      findFrame(state._viewer)?.requestRender('submarine-cables');
   }
 
   /**
@@ -464,12 +501,232 @@ export function createRendering({ state }) {
   }
 
   /**
+   * Current ECEF anchor for a cable or landing-point reference: uses the
+   * landing station's resolved real terrain elevation when known (or warm in
+   * the terrain cache), otherwise sea level (`0 m`) so clicks never wait.
+   */
+  function referenceAnchor(info) {
+    const { lon, lat } = info.reference;
+    if (info.kind === 'landing-point') {
+      if (info.featureId != null) {
+        for (const entry of state._landingPins) {
+          if (
+            entry.featureId === info.featureId &&
+            entry.ground === 'reearth'
+          ) {
+            return fromDegrees(lon, lat, entry.resolvedHeightM);
+          }
+        }
+      }
+      if (typeof terrain?.cachedRealEllipsoidalGround === 'function') {
+        const cached = terrain.cachedRealEllipsoidalGround(lat, lon);
+        if (Number.isFinite(cached)) return fromDegrees(lon, lat, cached);
+      }
+    }
+    return fromDegrees(lon, lat, 0);
+  }
+
+  /**
+   * Resolve real ellipsoidal terrain heights asynchronously for the prioritized
+   * close-up landing-station cohort. Strictly off the initial load path: runs
+   * only for a selected landing station or visible stations while camera
+   * altitude is below `CABLE_GROUND_MAX_ALTITUDE_M` (50 km), capped at
+   * `CABLE_GROUND_MAX_BATCH` (32). Real `'reearth'` results update the pin dot,
+   * stem base, and selected `"LANDING POINT"` card anchor together; geoid-only
+   * or stale results are ignored cleanly.
+   */
+  async function resolveLandingPins(asking, generation) {
+    const controller = new AbortController();
+    state._groundControllers.add(controller);
+    for (const entry of asking) {
+      entry.groundAsked = true;
+      entry.groundController = controller;
+    }
+    let grounds = null;
+    try {
+      grounds = await terrain.resolveEllipsoidalGround(
+        asking.map((entry) => ({ lat: entry.lat, lon: entry.lon })),
+        { signal: controller.signal },
+      );
+    } catch {
+      grounds = null;
+    } finally {
+      state._groundControllers.delete(controller);
+      for (const entry of asking) {
+        if (entry.groundController === controller) {
+          entry.groundAsked = false;
+          entry.groundController = null;
+        }
+      }
+    }
+    if (
+      controller.signal.aborted ||
+      generation !== state._groundGeneration ||
+      !state._enabled ||
+      !state._loaded ||
+      !state._sets ||
+      !state._viewer ||
+      !Array.isArray(grounds)
+    ) {
+      return;
+    }
+    const pose = cameraOf(state._viewer).pose();
+    const cameraPos = pose?.position;
+    if (!cameraPos) return;
+    const liveEyeHeightM = Math.max(0, toLonLatH(cameraPos).height);
+    const liveClose = liveEyeHeightM < CABLE_GROUND_MAX_ALTITUDE_M;
+    const liveSelectedId =
+      state._selected?.kind === 'landing-point'
+        ? state._selected.featureId
+        : null;
+    const horizon = horizonFrom(cameraPos);
+    const canvasHeight = canvasOf(state._viewer)?.clientHeight || 1080;
+    const fov =
+      pose.aspectRatio > 1
+        ? 2 * Math.atan(Math.tan(pose.fovy / 2) * pose.aspectRatio)
+        : pose.fovy;
+
+    const now = state._sweepClock();
+    const movedPins = [];
+    const movedStems = [];
+    const movedPoints = [];
+    const updatedRecords = new Set();
+    let selectedUpdated = false;
+
+    for (let i = 0; i < asking.length; i++) {
+      const entry = asking[i];
+      const result = grounds[i];
+      const isSelected =
+        liveSelectedId != null && entry.featureId === liveSelectedId;
+      // Discard stale close-cohort results if the camera moved back out of range.
+      if (!isSelected && (!liveClose || !horizon.isPointVisible(entry.base))) {
+        continue;
+      }
+      // Retain original ellipsoid height on geoid-only or unavailable responses.
+      if (result?.source !== 'reearth' || !Number.isFinite(result.ellipsoid)) {
+        entry.retryAt = now + CABLE_GROUND_FALLBACK_COOLDOWN_MS;
+        continue;
+      }
+      const heightM = result.ellipsoid;
+      entry.ground = 'reearth';
+      entry.resolvedHeightM = heightM;
+      entry.retryAt = -Infinity;
+      entry.item.pos = { lon: entry.lon, lat: entry.lat, height: heightM };
+      entry.base = fromDegrees(entry.lon, entry.lat, heightM);
+      movedPins.push(entry.item);
+
+      const rec = entry.record;
+      if (rec && !updatedRecords.has(rec)) {
+        updatedRecords.add(rec);
+        rec.baseHeightM = heightM;
+        rec.base = fromDegrees(rec.reference.lon, rec.reference.lat, heightM);
+        if (rec.visible) {
+          updateCableReferenceStem(rec, cameraPos, canvasHeight, fov);
+        }
+        rec.stem.positions = [rec.base, { ...rec.tip }];
+        rec.point.pos = { ...rec.tip };
+        movedStems.push(rec.stem);
+        movedPoints.push(rec.point);
+      }
+
+      if (isSelected && !selectedUpdated && state._selected?.card?.position) {
+        selectedUpdated = true;
+        const anchor = fromDegrees(entry.lon, entry.lat, heightM);
+        Object.assign(state._selected.card.position, anchor);
+      }
+    }
+
+    if (!movedPins.length) return;
+    state._sets.pins.upsert(movedPins);
+    if (movedStems.length) state._sets.stems.upsert(movedStems);
+    if (movedPoints.length) state._sets.references.upsert(movedPoints);
+    if (selectedUpdated) {
+      resetPublishSignature();
+      updateReferenceVisibility();
+    }
+    findFrame(state._viewer)?.requestRender('submarine-cables-ground');
+  }
+
+  /**
+   * Select up to `CABLE_GROUND_MAX_BATCH` ungrounded coastal landing stations
+   * to resolve asynchronously (selected landing first, then nearest visible
+   * stations while camera altitude is `< CABLE_GROUND_MAX_ALTITUDE_M`).
+   */
+  function scheduleGroundAnchoring(cameraPos, horizon) {
+    if (
+      !terrain?.resolveEllipsoidalGround ||
+      !state._enabled ||
+      !state._loaded ||
+      !state._landingPins.length
+    ) {
+      return;
+    }
+    const eyeHeightM = Math.max(0, toLonLatH(cameraPos).height);
+    const close = eyeHeightM < CABLE_GROUND_MAX_ALTITUDE_M;
+    const selectedFeatureId =
+      state._selected?.kind === 'landing-point'
+        ? state._selected.featureId
+        : null;
+    if (!close && selectedFeatureId == null) {
+      if (state._groundControllers.size) cancelGroundRequests();
+      return;
+    }
+    const now = state._sweepClock();
+    const asking = [];
+    const seen = new Set();
+
+    // 1. Prioritize the currently selected landing station first.
+    if (selectedFeatureId != null) {
+      for (const entry of state._landingPins) {
+        if (
+          entry.featureId === selectedFeatureId &&
+          entry.ground !== 'reearth' &&
+          !entry.groundAsked &&
+          now >= entry.retryAt
+        ) {
+          asking.push(entry);
+          seen.add(entry);
+        }
+      }
+    }
+
+    // 2. Then fill remaining slots with nearest visible close-up stations.
+    if (close && asking.length < CABLE_GROUND_MAX_BATCH) {
+      const nearby = [];
+      for (const entry of state._landingPins) {
+        if (
+          seen.has(entry) ||
+          entry.ground === 'reearth' ||
+          entry.groundAsked ||
+          now < entry.retryAt
+        ) {
+          continue;
+        }
+        if (!horizon.isPointVisible(entry.base)) continue;
+        nearby.push({ entry, distanceM: distance(cameraPos, entry.base) });
+      }
+      nearby.sort(
+        (a, b) =>
+          a.distanceM - b.distanceM ||
+          String(a.entry.item.id).localeCompare(String(b.entry.item.id)),
+      );
+      const remaining = CABLE_GROUND_MAX_BATCH - asking.length;
+      for (let i = 0; i < Math.min(remaining, nearby.length); i++) {
+        asking.push(nearby[i].entry);
+      }
+    }
+
+    if (!asking.length) return;
+    void resolveLandingPins(asking, state._groundGeneration);
+  }
+
+  /**
    * One sweep: cull references and surface items by whether their
    * reference is past the horizon, re-size visible stems, and redraw only
    * what changed (`draw: false` changes the items without drawing them).
    * Returns false when there is no camera to sweep from.
    */
-  function sweep({ draw = true } = {}) {
+  function sweep({ draw = true, ground = draw } = {}) {
     const viewer = state._viewer;
     if (!viewer) return false;
     const pose = cameraOf(viewer).pose();
@@ -502,19 +759,19 @@ export function createRendering({ state }) {
       stems.push(record.stem);
       points.push(record.point);
     }
-    const surface = { lines: [], fills: [] };
+    const fills = [];
     for (const entry of state._surfaceItems) {
       const visible = horizon.isPointVisible(entry.base);
       if (entry.item.show === visible) continue;
       entry.item.show = visible;
-      surface[entry.set].push(entry.item);
+      fills.push(entry.item);
     }
     if (draw && state._sets) {
       if (stems.length) state._sets.stems.upsert(stems);
       if (points.length) state._sets.references.upsert(points);
-      if (surface.lines.length) state._sets.lines.upsert(surface.lines);
-      if (surface.fills.length) state._sets.fills.upsert(surface.fills);
+      if (fills.length) state._sets.fills.upsert(fills);
     }
+    if (ground) scheduleGroundAnchoring(cameraPos, horizon);
     return true;
   }
 
@@ -607,11 +864,10 @@ export function createRendering({ state }) {
     resetPublishSignature,
     releaseDrawing,
     updateVisibility,
-    applyCableClassification,
     drawFeatures,
     onSurface,
     pickInfo,
-    revealLandingMarkers,
+    referenceAnchor,
     select,
     updateReferenceVisibility,
   };

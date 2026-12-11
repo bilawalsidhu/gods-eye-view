@@ -41,9 +41,13 @@ export function createState({ services }) {
 
   state._lastUpdate = null;
 
-  /** @type {string|null} Surfaced feed error (e.g. CelesTrak outage) for the layer chip. */
+  /** @type {string|null} Surfaced fatal feed error (e.g. CelesTrak unreachable). */
 
   state._lastError = null;
+
+  /** @type {number} Number of CelesTrak groups unavailable in the latest partial refresh. */
+
+  state._partialFailedCount = 0;
 
   // Cache provenance belongs to admitted core and dense records separately.
   state._coreStale = false;
@@ -53,6 +57,8 @@ export function createState({ services }) {
   // When _satcatState was last set (Date.now()); a current read is kept
   // SATCAT_KEEP_MS (src/layers/satellites/ingestion.js).
   state._satcatReadAtMs = Number.NEGATIVE_INFINITY;
+  /** Group paths whose SATCAT endpoint returned 400/404 (bounded suppression). */
+  state._satcatUnsupportedGroups = new Set();
   state._denseStale = false;
 
   state._activeUpdateControllers = new Set();
@@ -131,6 +137,15 @@ export function createState({ services }) {
 
   /** The imaging-sensor index, once loaded; null until then or if it failed. */
   state._sensors = null;
+
+  state._coreIds = [];
+  // norad ids of non-dense catalog entries, round-robin order
+
+  state._coreCursor = 0;
+  // next non-dense id to re-propagate in expanded round-robin mode
+
+  /** Canonical GNSS constellation currently highlighted from tracked selection, or null. */
+  state._constellationHighlight = null;
 
   state._denseIds = [];
   // norad ids of dense extras, round-robin order

@@ -72,6 +72,7 @@ function trackedHarness({
   floor,
   head,
   placed = false,
+  placedPast = false,
   warmingUp = false,
 }) {
   const trail = recordingTrail();
@@ -114,6 +115,7 @@ function trackedHarness({
       motion: {
         _isTrackWarmingUp: () => warmingUp,
         _trackedPlaced: () => placed,
+        _trackedPlacedPast: () => placed && placedPast,
         _trackedDisplayCached: () => head ?? null,
         _trackedTrailCached: () => head ?? null,
         _trackedDisplayPosition: () => head ?? null,
@@ -324,4 +326,48 @@ test('a placed military aircraft drawn ahead of the display delay keeps its trai
   assert.ok(drawn.length >= 2);
   assert.ok(Cesium.Cartesian3.distance(drawn[0], body[body.length - 1]) < 1);
   assert.ok(Cesium.Cartesian3.distance(drawn[drawn.length - 1], near) < 1);
+});
+
+test('a placed aircraft coasting past its newest fix over an earlier lap keeps its whole trail', () => {
+  // Circuits: east along 50 N, a turn back, then east along the same line
+  // again; the second pass's newest report is partway along the first.
+  const t0 = Date.UTC(2026, 10, 8, 0, 0);
+  const liveFixes = [
+    [1.0, 50],
+    [1.02, 50],
+    [1.04, 50],
+    [1.06, 50],
+    [1.03, 50.02],
+    [0.98, 50],
+    [1.0, 50],
+    [1.02, 50],
+  ].map(([lon, lat], i) => ({ timeMs: t0 + i * MINUTE, lat, lon }));
+  // Coasting on, the aircraft is right over the first pass's fourth report.
+  const over = Cesium.Cartesian3.fromDegrees(1.06, 50, 9_000);
+  const newest = Cesium.Cartesian3.fromDegrees(1.02, 50, 9_000);
+  const lastBodyPoint = (h) => {
+    const segments = h.trail.last();
+    const body = segments[segments.length - 1];
+    return body[body.length - 1];
+  };
+  const options = {
+    liveFixes,
+    nowMs: t0 + 9 * MINUTE,
+    head: over,
+    placed: true,
+  };
+  // The placement says it is past the newest fix: the body runs to the
+  // newest report and the head joins that to the aircraft.
+  const h = trackedHarness({ ...options, placedPast: true });
+  h.flightState._displayDelay = { currentMs: 0 };
+  h.tracking._startTrail('ae0001');
+  assert.ok(Cesium.Cartesian3.distance(lastBodyPoint(h), newest) < 1);
+  const drawn = h.headPositions();
+  assert.ok(Cesium.Cartesian3.distance(drawn[0], newest) < 1);
+  assert.ok(Cesium.Cartesian3.distance(drawn[drawn.length - 1], over) < 1);
+  // Read only by where it is drawn, it would be taken for the first pass.
+  const byPosition = trackedHarness(options);
+  byPosition.flightState._displayDelay = { currentMs: 0 };
+  byPosition.tracking._startTrail('ae0001');
+  assert.ok(Cesium.Cartesian3.distance(lastBodyPoint(byPosition), over) < 1);
 });
