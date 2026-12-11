@@ -17,8 +17,10 @@ import { listCardMemory } from './kit/ContextListCard.vue';
 import {
   PRODUCTS,
   boxKey,
+  hasCloudFigure,
   hhmm,
   nonCrossingBoxes,
+  productKeys,
   siteCloudPct,
   wvsSnapshotUrl,
 } from '../layers/recentImagery/model.js';
@@ -215,6 +217,22 @@ export function cloudFigure(candidate) {
   return min === max ? `${min}%` : `${min}–${max}%`;
 }
 
+/**
+ * The times a day's passes began, `HH:MMZ` in order, for a product with no
+ * cloud figure (radar sees through cloud): "06:00Z · 17:24Z". Scenes of one
+ * pass share its minute. Exported for tests.
+ * @param {{ granules?: Array<{ timeStart?: string }> }} candidate
+ * @returns {string}
+ */
+export function passTimes(candidate) {
+  const times = new Set(
+    (candidate?.granules ?? [])
+      .map((granule) => utcTime(granule?.timeStart))
+      .filter(Boolean),
+  );
+  return [...times].sort().join(' · ');
+}
+
 /** The tab's count: the days found in the box, none before a search ends. */
 function dayCount(snapshot) {
   return snapshot.box && !snapshot.searching
@@ -342,6 +360,7 @@ export function createRecentImageryPanel({
         onOpenDetails,
         onDrawArea,
         onSetMode: (mode) => layer.setMode(mode),
+        onSetKind: (kind) => layer.setKind(kind),
         onSetSatellite: (name) =>
           layer.setParams({
             satellite:
@@ -389,6 +408,9 @@ export function createRecentImageryPanel({
    * with none keeps the button, unpressable, and says why in its tooltip.
    */
   function cloudsView() {
+    // A kind without cloud figures (radar) has no clouds to show.
+    if (!productKeys(snapshot.kind ?? 'optical').some(hasCloudFigure))
+      return { hidden: true, available: false, shown: false, label: '' };
     const available = Boolean(snapshot.cloudsAvailable);
     // Left on, it waits for the next day with a cloud map.
     const shown = available && Boolean(snapshot.showClouds);
@@ -474,6 +496,13 @@ export function createRecentImageryPanel({
     const flag = candidate.pending && !candidate.preview ? t('LOADING') : '';
     const recommended = snapshot.recommended?.key === candidate.key;
     const empty = status === 'empty';
+    // No cloud figure: the card names when the passes were instead.
+    const passes =
+      PRODUCTS[candidate.product]?.cloud === false
+        ? empty
+          ? null
+          : passTimes(candidate) || '?'
+        : undefined;
     const chips = ['a', 'b'].map((slotId) => {
       const live = slotId === 'a' || ab;
       return {
@@ -521,14 +550,14 @@ export function createRecentImageryPanel({
       date: day,
       sensor: sensorLine(candidate, { short: true }),
       sensorFull: sensorLine(candidate),
-      cloud: cloudText(candidate),
-      cloudPct: cloudPercent(candidate),
-      cloudFigure: cloudFigure(candidate),
+      cloud: passes === undefined ? cloudText(candidate) : '',
+      cloudPct: passes === undefined ? cloudPercent(candidate) : null,
+      cloudFigure: passes === undefined ? cloudFigure(candidate) : passes,
       chips,
       ariaLabel: [
         day,
         sensorLine(candidate),
-        cloudText(candidate),
+        passes === undefined ? cloudText(candidate) : passes,
         ...[recommended ? t('start here') : '', state].filter(Boolean),
       ].join(' · '),
     };
@@ -839,6 +868,12 @@ export function createRecentImageryPanel({
       dayPickShown: dayPick && pickedKey === dayPick.key,
       actions: actionsView(),
       notice: noticeView(),
+      kinds: (snapshot.kinds ?? []).map((kind) => ({
+        value: kind.id,
+        label: t(kind.label),
+        attrs: { 'data-kind': kind.id },
+      })),
+      kind: snapshot.kind ?? 'optical',
       satellite: satelliteView(),
       strip: stripView(),
       hint: hintText(snapshot),

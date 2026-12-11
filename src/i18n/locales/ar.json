@@ -5782,5 +5782,6 @@
   "CLICK THE GLOBE": "انقر على الكرة",
   "MOVE": "نقل",
   "Travel mode": "وسيلة التنقل",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)",
+  "Imagery kind": "نوع الصور"
 }

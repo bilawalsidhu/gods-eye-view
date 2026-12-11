@@ -5518,5 +5518,6 @@
   "CLICK THE GLOBE": "ЩЁЛКНИТЕ ПО ГЛОБУСУ",
   "MOVE": "ПЕРЕНЕСТИ",
   "Travel mode": "Способ передвижения",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут по улицам от A до B с поворотами (маршруты OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут по улицам от A до B с поворотами (маршруты OSM)",
+  "Imagery kind": "Тип снимков"
 }

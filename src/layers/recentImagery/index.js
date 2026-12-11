@@ -2382,6 +2382,19 @@ export function createRecentImageryLayer({
     },
 
     /**
+     * Put another imagery kind on screen (the run's kind switch): its own
+     * days, pins and settings come back, and the saved state follows.
+     * @param {string} kind `'optical'` or a registered kind.
+     * @returns {boolean} Whether the kind changed.
+     */
+    setKind(kind) {
+      if (kind === _kind || !kindIds().includes(kind)) return false;
+      layer.setParams({ kind });
+      publish(['kind', ...KIND_VIEW_KEYS]);
+      return true;
+    },
+
+    /**
      * Switch the mode: `image`, `basemap` (the pinned day against the
      * basemap) or `ab` (two pinned days). Pins survive a mode switch; the
      * B pin only drapes in `ab`.

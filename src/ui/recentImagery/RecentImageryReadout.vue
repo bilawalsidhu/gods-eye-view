@@ -23,6 +23,8 @@ const props = defineProps({
   onSetMode: { type: Function, default: () => {} },
   // A satellite chip, by its name; '' is All.
   onSetSatellite: { type: Function, default: () => {} },
+  // The kind switch (Optical / Radar), by kind id.
+  onSetKind: { type: Function, default: () => {} },
 });
 // Days as pictures or as a list, as a file browser's views; remembered.
 const DAY_VIEW_KEY = 'gev.recentImagery.dayView';
@@ -162,9 +164,18 @@ const modeOptions = computed(() =>
       :hide-head="view.inRun"
       :pager-in-filter="view.inRun"
       ><template #filter="{ pager, turn }"
-        ><p v-if="view.inRun && view.satellite" class="ri-label">{{
-          t('Satellites')
-        }}</p
+        ><UiSegmented
+          v-if="view.kinds.length > 1"
+          class="ri-kind"
+          item-class="ri-kind-btn"
+          keyboard="arrows"
+          :label="t('Imagery kind')"
+          :options="view.kinds"
+          :model-value="view.kind"
+          @update:model-value="onSetKind" /><p
+          v-if="view.inRun && view.satellite"
+          class="ri-label"
+          >{{ t('Satellites') }}</p
         ><CityFilterChips
           v-if="view.satellite"
           class="ri-satellites ri-satellites--wrap"
@@ -285,7 +296,7 @@ const modeOptions = computed(() =>
         step="1"
         :aria-label="t('Imagery opacity')"
         :disabled="!view.opacityEnabled" /><UiButton
-        v-if="view.inRun"
+        v-if="view.inRun && !view.clouds.hidden"
         id="ri-clouds"
         class="data-toggle-chip ri-clouds"
         :pressed="view.clouds.shown"

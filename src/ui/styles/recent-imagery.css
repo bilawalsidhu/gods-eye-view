@@ -414,6 +414,14 @@ html:not([lang='en'])
     inset 0 0 0 1px var(--glass-border),
     inset 0 -2px 0 var(--accent);
 }
+/* The kind switch (Optical / Radar): full width, one equal column per kind,
+   first under the run title. */
+.recent-imagery-readout .ri-kind {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin-bottom: 0.25rem;
+}
 .recent-imagery-readout .ri-selection .data-toggle-chip {
   height: 20px;
 }

@@ -2169,7 +2169,8 @@
       "src/ui/wildlifeSightingCard.js",
       "src/ui/wildlifeSightingPlacement.js",
       "src/view/index.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/data/imageryExtensions.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2263,6 +2264,7 @@
       "src/data/iconSet.js",
       "src/data/iconTrueSize.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/inputOwnership.js",
       "src/data/layerState.js",
       "src/data/layerStateTokenReservations.json",
@@ -2460,6 +2462,7 @@
       "src/data/iconSet.js",
       "src/data/iconTrueSize.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/inputOwnership.js",
       "src/data/layerState.js",
       "src/data/layerStateTokenReservations.json",
@@ -2650,6 +2653,7 @@
       "src/data/iconSet.js",
       "src/data/iconTrueSize.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/inputOwnership.js",
       "src/data/layerState.js",
       "src/data/layerStateTokenReservations.json",
@@ -2803,6 +2807,7 @@
       "src/data/firmsIntensity.js",
       "src/data/iconOrientation.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/inputOwnership.js",
       "src/data/layerState.js",
       "src/data/layerStateCoordinator.js",
@@ -3326,7 +3331,8 @@
       "src/sources/requestDeadline.js",
       "src/ui/unitLabels.js",
       "src/layers/recentImagery/sclCloud.js",
-      "src/layers/recentImagery/siteCloud.js"
+      "src/layers/recentImagery/siteCloud.js",
+      "src/data/imageryExtensions.js"
     ],
     "external": ["cesium", "geotiff"]
   },
@@ -4605,6 +4611,7 @@
       "src/data/iconSet.js",
       "src/data/iconTrueSize.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/inputOwnership.js",
       "src/data/layerState.js",
       "src/data/layerStateTokenReservations.json",
@@ -6728,7 +6735,8 @@
       "src/ui/views/panels/RecentImageryRunPanel.vue",
       "src/ui/imageryHost.js",
       "src/layers/recentImagery/placeArea.js",
-      "src/data/detectionFields.js"
+      "src/data/detectionFields.js",
+      "src/data/imageryExtensions.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7718,7 +7726,8 @@
       "src/worldFocus.js",
       "src/layers/recentImagery/sclCloud.js",
       "src/layers/recentImagery/siteCloud.js",
-      "src/data/detectionFields.js"
+      "src/data/detectionFields.js",
+      "src/data/imageryExtensions.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8049,6 +8058,7 @@
       "src/data/firmsIntensity.js",
       "src/data/followed.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/installationFeedback.js",
       "src/data/layerState.js",
       "src/data/layerStateCoordinator.js",
@@ -8098,6 +8108,7 @@
       "src/cyberSonar.js",
       "src/data/detectionPolicy.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/layerState.js",
       "src/data/layerStateTokenReservations.json",
       "src/data/motionModel.js",
@@ -9402,6 +9413,7 @@
       "src/data/detectionPolicy.js",
       "src/data/firmsIntensity.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/layerState.js",
       "src/data/layerStateTokenReservations.json",
       "src/data/satelliteClassMask.js",
@@ -9655,6 +9667,7 @@
       "src/data/firmsIntensity.js",
       "src/data/headingDegrees.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/imagingSensors.js",
       "src/data/installationFeedback.js",
       "src/data/layerSnapshot.js",
@@ -9858,6 +9871,7 @@
     "modules": [
       "src/data/firmsIntensity.js",
       "src/data/idSwitches.js",
+      "src/data/imageryExtensions.js",
       "src/data/layerState.js",
       "src/data/layerStateTokenReservations.json",
       "src/data/satelliteClassMask.js",
