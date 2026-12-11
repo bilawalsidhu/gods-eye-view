@@ -1,4 +1,4 @@
-import { searchHls } from './catalog.js';
+import { searchCmr } from './catalog.js';
 import {
   CATALOG_DAYS,
   coverageFor,
@@ -180,14 +180,24 @@ export function createRecentImagerySource({
       s2MaxItems,
       preconnect: wantPreconnect = true,
       onEarly,
+      products,
     } = {}) {
       const validated = validateBox(box);
+      // Only these products when given (a kind's own); else Core's optical
+      // ones as `s2` and `nasa` say.
+      const listed = Array.isArray(products) ? products : null;
+      const cmrProducts = listed
+        ? listed.filter((key) => PRODUCTS[key]?.cmrCollection)
+        : ['S30', 'L30'];
+      const overview = listed ? listed.includes('VIIRS') : true;
       const searchS2 =
         wantS2 &&
+        (!listed || listed.includes('S2')) &&
         validated.ok &&
         tenMetreAllowed(validated.box) &&
         Number.isFinite(new Date(now).getTime());
-      const searchNasa = Boolean(wantNasa);
+      const searchNasa =
+        Boolean(wantNasa) && (cmrProducts.length > 0 || overview);
       if (searchS2 && wantPreconnect)
         try {
           preconnect(PRODUCTS.S2.stac.assetOrigin);
@@ -213,7 +223,16 @@ export function createRecentImagerySource({
       };
       s2?.then(settled, settled);
       const found = searchNasa
-        ? await searchHls({ box, days, now, signal, fetchImpl, maxRecords })
+        ? await searchCmr({
+            products: cmrProducts,
+            overview,
+            box,
+            days,
+            now,
+            signal,
+            fetchImpl,
+            maxRecords,
+          })
         : { candidates: [], truncated: false, errors: [] };
       if (!s2) return found;
       signal?.throwIfAborted();

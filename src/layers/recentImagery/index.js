@@ -57,6 +57,8 @@ import {
   siteCloudPct,
   siteKeyOf,
   daysBetween,
+  isBuiltInProduct,
+  productKeys,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
 import { exportGeometry } from './cogTiles.js';
@@ -261,7 +263,16 @@ export function createRecentImageryLayer({
       ? (q) => catalog.search(q)
       : (q) => catalog.searchHls(q);
   const tierSources = (tier) => ({ s2: s2Supported, ...TIER_SOURCES[tier] });
-  const _sources = tierSources('30m');
+  // Detail tiers switch Core's optical sources; a registered product's
+  // source (another kind's, say) is always on.
+  const _sources = {
+    ...Object.fromEntries(
+      productKeys()
+        .filter((key) => !isBuiltInProduct(key))
+        .map((key) => [PRODUCTS[key].source, true]),
+    ),
+    ...tierSources('30m'),
+  };
   const tierOf = () =>
     tiers.find((tier) =>
       Object.entries(tierSources(tier)).every(

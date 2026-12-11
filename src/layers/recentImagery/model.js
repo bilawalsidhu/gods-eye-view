@@ -34,7 +34,6 @@ const WVS_ENDPOINT = 'https://wvs.earthdata.nasa.gov/api/v1/snapshot';
 export const KM_PER_DEG_LAT = 111.32;
 const QUANTUM = 100000;
 const DAY_MS = 86_400_000;
-const PRODUCT_ORDER = ['S2', 'S30', 'L30', 'VIIRS'];
 
 /** Longest box side the 10 m Sentinel-2 product serves. */
 export const TEN_M_MAX_SIDE_KM = 200;
@@ -182,6 +181,27 @@ export const PRODUCTS = {
   }),
 };
 const BUILT_IN_PRODUCTS = Object.freeze(Object.keys(PRODUCTS));
+
+/**
+ * Product keys in list order: Core's, then the registered ones; only those
+ * of `kind` when given.
+ * @param {string} [kind]
+ * @returns {string[]}
+ */
+export function productKeys(kind) {
+  const keys = Object.keys(PRODUCTS);
+  return kind ? keys.filter((key) => kindOf(key) === kind) : keys;
+}
+
+/** A product's kind: `'optical'` for Core's own. */
+export function kindOf(key) {
+  return PRODUCTS[key]?.kind ?? 'optical';
+}
+
+/** Whether a product's days carry a cloud figure (Core's all do). */
+export function hasCloudFigure(key) {
+  return PRODUCTS[key]?.cloud !== false;
+}
 
 /** Whether the key is one of Core's own products. */
 export function isBuiltInProduct(key) {
@@ -702,8 +722,9 @@ function candidateKey(product, day) {
 
 /** Split a candidate key; null when the product is unknown or the day invalid. */
 export function parseCandidateKey(key) {
-  const match = /^(S2|S30|L30|VIIRS):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
-  if (!match || !isValidDay(match[2])) return null;
+  const match = /^([A-Z0-9]{2,6}):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
+  if (!match || !Object.hasOwn(PRODUCTS, match[1]) || !isValidDay(match[2]))
+    return null;
   return { product: match[1], day: match[2] };
 }
 
@@ -828,8 +849,13 @@ export function mergeCandidates(lists) {
       ? a.day < b.day
         ? 1
         : -1
-      : PRODUCT_ORDER.indexOf(a.product) - PRODUCT_ORDER.indexOf(b.product),
+      : productOrder(a.product) - productOrder(b.product),
   );
+}
+
+function productOrder(key) {
+  const index = productKeys().indexOf(key);
+  return index < 0 ? Infinity : index;
 }
 
 export function pointInPolygon(lon, lat, ring) {
@@ -1077,18 +1103,21 @@ export function siteCloudPct(candidate) {
 export function withinMaxCloud(candidate, limit) {
   if (limit === null || limit === undefined) return true;
   if (PRODUCTS[candidate?.product]?.overview) return true;
+  // A day with no cloud figure (radar, say) is never hidden by it.
+  if (!hasCloudFigure(candidate?.product)) return true;
   const here = siteCloudPct(candidate);
   if (here !== null) return Math.round(here) <= limit;
   const max = candidate?.cloud?.max;
   return Number.isFinite(max) && Math.round(max) <= limit;
 }
 
-/** A present optical day (not the overview) with at least one scene. */
+/** A present day with a cloud figure (not the overview) and a scene. */
 function isOpticalDay(candidate) {
   const product = PRODUCTS[candidate?.product];
   return Boolean(
     product &&
     !product.overview &&
+    product.cloud !== false &&
     candidate.availability !== 'empty' &&
     candidate.granules?.length > 0,
   );
@@ -1226,7 +1255,7 @@ export function olderDaysToMeasure(
  * replaced a newer coarser one.
  * @param {Array<object>} candidates
  * @param {{ maxCloud?: number, truncated?: boolean, tenMetre?: 'near' | 'prefer' }} [options]
- * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | null, certain: boolean, finer?: true }}
+ * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | 'latest' | null, certain: boolean, finer?: true }}
  */
 export function rankLatest(
   candidates,
@@ -1244,6 +1273,11 @@ export function rankLatest(
     [(c) => opticalDay(c) && clearSky(c), 'partial'],
     [opticalDay, 'partial'],
     [(c) => c.product === 'VIIRS' && present(c), 'overview'],
+    // Days without a cloud figure are only ever the latest, never clear.
+    [
+      (c) => !hasCloudFigure(c.product) && present(c) && c.granules?.length > 0,
+      'latest',
+    ],
   ];
   for (const [matches, reason] of tiers) {
     const first = sorted.find(matches);
