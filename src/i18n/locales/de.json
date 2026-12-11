@@ -5180,5 +5180,8 @@
     "one": "{count} weiteren zeigen · {shown} von {total}",
     "other": "{count} weitere zeigen · {shown} von {total}"
   },
-  "Recent Imagery has its picture of that day": "Aktuelle Bilddaten hat sein Bild von diesem Tag"
+  "Recent Imagery has its picture of that day": "Aktuelle Bilddaten hat sein Bild von diesem Tag",
+  "Show clouds": "Wolken anzeigen",
+  "Hide clouds": "Wolken ausblenden",
+  "Clouds can be shown on Sentinel-2 days only": "Wolken gibt es nur an Sentinel-2-Tagen"
 }

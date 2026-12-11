@@ -1976,8 +1976,8 @@ body.mobile-shell .areas-tick {
   font-size: 0.7rem;
 }
 
-/* Run again, Edit, Hide, Remove, Clear all, Setup's and Areas' buttons as
-   a Context card's Fly to and Pin: the shared tool tokens, 30px tall. A
+/* Clear all, Setup's and Areas' buttons as a
+   Context card's Fly to and Pin: the shared tool tokens, 30px tall. A
    row's own Fly to, Path, Image and Open keep the kit's compact size. */
 :is(.run-detail, .workflow-runs__tools, .run-setup, .areas-panel)
   .ui-button--action:not(.ui-button--compact) {
@@ -1991,9 +1991,6 @@ body.mobile-shell .areas-tick {
   background: var(--gev-tool-fill);
   border-color: var(--gev-tool-border);
   border-radius: var(--gev-tool-radius);
-}
-.run-detail .run-detail__again .ui-button--action {
-  font-weight: 600;
 }
 .run-detail .run-detail__rename-button {
   display: grid;
@@ -2061,13 +2058,21 @@ body.mobile-shell .areas-tick {
   color: var(--accent);
 }
 
-/* The run's name with Rename's pencil beside it; renaming, a field in its
-   place. */
+/* The run's name with Rename's pencil beside it, then the actions; when both
+   do not fit (Context's 290px card) the actions wrap to their own line under
+   the name. Renaming, a field takes the name's place. */
 .run-detail__head-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  justify-content: space-between;
+  gap: 4px 0.5rem;
+}
+.run-detail__name {
+  display: flex;
+  flex: 1 1 10rem;
+  align-items: flex-start;
   gap: 0.5rem;
+  min-width: 0;
 }
 .run-detail__rename input {
   box-sizing: border-box;
@@ -2082,32 +2087,60 @@ body.mobile-shell .areas-tick {
   font-size: 1rem;
 }
 
-/* Run again on a row of its own; Edit, Hide and Remove below it, each a
-   full-size button with its word. */
-.run-detail__buttons {
+/* Run again, Edit, Hide and Remove (Cancel while it runs), each an icon over
+   its word in 8px mono capitals; a long word breaks onto a second line. */
+.run-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+}
+.run-detail__action {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 2px;
+  min-width: 2.4rem;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: rgba(199, 214, 222, 0.85);
+  cursor: pointer;
 }
-.run-detail__again .ui-button--action {
-  width: 100%;
+.run-detail__caption {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+  max-width: 4.6rem;
+  text-align: center;
+  text-transform: uppercase;
 }
-.run-detail__actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+.run-detail__action:hover:not(:disabled),
+.run-detail__action:focus-visible {
+  color: var(--accent);
+  background: rgba(255, 255, 255, 0.06);
 }
-.run-detail__actions[data-count='2'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.run-detail__action:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
-.run-detail__actions .ui-button--action {
-  padding-inline: 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.run-detail__actions [data-run-action='clear']:not(:hover) {
+.run-detail__action--danger {
   color: #ff9a9a;
-  border-color: rgba(255, 114, 114, 0.45);
+}
+.run-detail__action--danger:hover:not(:disabled),
+.run-detail__action--danger:focus-visible {
+  color: #ff7272;
+}
+.run-detail__name .run-detail__title {
+  min-width: 0;
+}
+/* Sized as the name, so leaving the field never moves the actions under the
+   pointer mid-click. */
+.run-detail__rename {
+  flex: 1 1 10rem;
+  min-width: 0;
 }
 
 /* A passes run's next pass, above the list. */
@@ -6497,7 +6530,7 @@ button.airport-link:focus-visible {
 .view-context__imagery #ri-controls {
   display: grid;
   height: auto;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.45rem 0.7rem;
 }
@@ -6526,7 +6559,30 @@ button.airport-link:focus-visible {
 }
 
 .view-context__imagery #ri-controls .ri-exports {
-  grid-column: 2;
+  grid-column: 2 / -1;
+}
+
+/* Show clouds ends the opacity row: a square icon toggle. Off, its crossed
+   cloud is see-through; with no cloud map for the day it fades further and
+   only its tooltip says why. */
+.view-context__imagery #ri-controls .ri-clouds {
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+}
+
+.view-context__imagery #ri-controls .ri-clouds .ui-icon {
+  font-size: 18px;
+}
+
+.view-context__imagery #ri-controls .ri-clouds:not(.active) .ui-icon {
+  opacity: 0.55;
+}
+
+.view-context__imagery #ri-controls .ri-clouds[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .view-context__imagery

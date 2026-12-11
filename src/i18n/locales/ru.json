@@ -5440,5 +5440,8 @@
     "many": "Показать ещё {count} · {shown} из {total}",
     "other": "Показать ещё {count} · {shown} из {total}"
   },
-  "Recent Imagery has its picture of that day": "В «Свежих снимках» есть его снимок за этот день"
+  "Recent Imagery has its picture of that day": "В «Свежих снимках» есть его снимок за этот день",
+  "Show clouds": "Показать облака",
+  "Hide clouds": "Скрыть облака",
+  "Clouds can be shown on Sentinel-2 days only": "Облака видны только в дни Sentinel-2"
 }

@@ -2,7 +2,7 @@
 // the list counts its runs and has Remove (tick boxes, then Remove or
 // Remove all, each of which asks first), each row reads the
 // run's name and one line about it, a row opens the run and frames it; one
-// run has "‹ All runs", Rename, Run again on its own row with Edit, Hide on
+// run has "‹ All runs", Rename, Run again with Edit, Hide on
 // map and Remove below, its settings in words, and a passes run's next pass.
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
@@ -140,7 +140,7 @@ test('the list counts its runs and has Remove, the same kit action button as Are
   const remove = $('[data-runs-action="remove"]');
   assert.equal(text(remove), 'Remove');
   assert.equal(remove.classList.contains('ui-button--action'), true, 'the kit action button');
-  assert.equal(remove.classList.contains('ui-button--danger'), false, 'it removes nothing yet');
+  assert.equal(remove.classList.contains('run-detail__action--danger'), false, 'it removes nothing yet');
   assert.equal(Boolean($('[data-runs-action="clear-all"]')), false, 'no Clear all');
 });
 
@@ -216,29 +216,29 @@ test('a row opens its run and frames the camera; “‹ All runs” goes back, a
   assert.equal(h.store.selectedRunId, null);
 });
 
-test('one run: Run again on its own row, then Edit, Hide on map and Remove; its settings in words; the next pass', async (t) => {
+test('one run: Run again, Edit, Hide on map and Remove as icons beside its name; its settings in words; the next pass', async (t) => {
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);
   await nextTick();
   assert.match(text($('.run-detail__title')), /Area 3 · Imaging passes/);
   assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into About this run');
-  const again = $('.run-detail__again [data-run-action="again"]');
+  const again = $('.run-detail__actions [data-run-action="again"]');
   assert.equal(Boolean(again), true);
   assert.deepEqual(
     $$('.run-detail__actions [data-run-action]').map((el) => el.dataset.runAction),
-    ['edit', 'overlays', 'clear'],
+    ['again', 'edit', 'overlays', 'clear'],
   );
   // One word fits the narrow panel; its name says what it hides.
-  assert.equal(text($('[data-run-action="overlays"]')), 'Hide');
+  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Hide');
   assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Hide on map');
-  assert.equal($('[data-run-action="clear"]').classList.contains('ui-button--danger'), true);
+  assert.equal($('[data-run-action="clear"]').classList.contains('run-detail__action--danger'), true);
   const card = $('[data-run-next-pass]');
   assert.match(text(card), /Next pass/);
   assert.match(text(card), /SENTINEL-2C/);
   assert.match(text(card), /in 1 h 1\d min|in 1:1\d:\d\d|in 1 h/);
   $('[data-run-action="overlays"]').click();
   await nextTick();
-  assert.equal(text($('[data-run-action="overlays"]')), 'Show');
+  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
   assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
 });
 
@@ -250,12 +250,12 @@ test('a live run has the same buttons: Hide on map lets go of the map, Show on m
   assert.equal(Boolean($('[data-stub-panel]')), true);
   assert.deepEqual(
     $$('.run-detail__actions [data-run-action]').map((el) => el.dataset.runAction),
-    ['edit', 'overlays', 'clear'],
+    ['again', 'edit', 'overlays', 'clear'],
   );
   $('[data-run-action="overlays"]').click();
   await nextTick();
   assert.equal(h.runs.get(run.runId).liveOn, false);
-  assert.equal(text($('[data-run-action="overlays"]')), 'Show');
+  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
   $('[data-run-action="overlays"]').click();
   await h.runs.done(run.runId);
   await nextTick();

@@ -5180,5 +5180,8 @@
     "one": "Visa {count} till · {shown} av {total}",
     "other": "Visa {count} till · {shown} av {total}"
   },
-  "Recent Imagery has its picture of that day": "Senaste bilder har dess bild från den dagen"
+  "Recent Imagery has its picture of that day": "Senaste bilder har dess bild från den dagen",
+  "Show clouds": "Visa moln",
+  "Hide clouds": "Dölj moln",
+  "Clouds can be shown on Sentinel-2 days only": "Moln kan bara visas på Sentinel-2-dagar"
 }
