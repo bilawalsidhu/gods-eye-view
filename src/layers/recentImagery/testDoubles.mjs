@@ -330,11 +330,12 @@ export function fakeSiteCloud() {
     asked() {
       return [...new Set(requests.map(([key]) => key))];
     },
-    answer(key, { cloudPct, snowPct = 0 }) {
+    answer(key, { cloudPct, snowPct = 0, mask }) {
       settle(key, {
         status: cloudPct === null ? 'none' : 'measured',
         cloudPct,
         snowPct: cloudPct === null ? null : snowPct,
+        ...(mask && { mask }),
       });
     },
     fail(key) {

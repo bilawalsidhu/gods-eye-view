@@ -1,4 +1,5 @@
 import '../testSupport/registerDom.mjs';
+import { holdOpening } from '../app/openingState.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
@@ -22,6 +23,7 @@ import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
 import { placeIdentity } from './placeCard.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
+import { useAreasStore } from './stores/areas.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { useOmnibarStore } from './stores/omnibar.js';
@@ -243,6 +245,53 @@ test('a click on a drawn shape selects it and asks for its card instead of letti
   marks = [];
   clickAt(30.01, 50.005);
   assert.equal(clears, 2, 'nothing drawn: open ground');
+});
+
+// An imported file's feature is its own area: a click on it opens its page
+// in Context ▸ Areas, and selects nothing.
+test('a click on an imported feature opens its page', (t) => {
+  let picked = null;
+  const viewer = {
+    scene: {
+      pick: () => (picked ? { id: picked } : null),
+      drillPick: () => [],
+    },
+  };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  const previous = globalThis.window.__gevGeoImport;
+  globalThis.window.__gevGeoImport = {
+    featureAtHit: (hit) =>
+      hit?.set === 'geo-import:3:shapes' && hit.id === 's4'
+        ? { importId: 'import-1', index: 4 }
+        : null,
+  };
+  t.after(() => {
+    globalThis.window.__gevGeoImport = previous;
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const named = [];
+  store.select = (identity) => named.push(identity.id);
+  const areas = useAreasStore(pinia);
+  picked = { set: 'geo-import:3:shapes', id: 's4' };
+  input.click();
+  assert.equal(areas.openId, 'import:import-1:4');
+  assert.deepEqual(named, [], 'nothing is selected');
+  areas.closeArea();
+  picked = { set: 'geo-import:3:shapes', id: 's9' };
+  input.click();
+  assert.equal(areas.openId, null, 'an item the file does not name');
 });
 
 // The card offers the orbital view only for a satellite that can be ridden;
@@ -2644,6 +2693,57 @@ test('the view snapshot carries the screen corners when all four land', (t) => {
   skyUntil = 1;
   events.get('moveEnd')();
   assert.equal(store.view.corners, null);
+});
+
+test('no view reads while the opening plays; one when it ends', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 0, lon: 0, height: 40_000 }),
+      viewRectangle: () => ({ west: -1, east: 1, south: -1, north: 1 }),
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  let picks = 0;
+  const release = holdOpening();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: () => {
+      picks += 1;
+      return { lat: 0, lon: 0 };
+    },
+  });
+  t.after(() => {
+    release();
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  t.mock.timers.tick(0);
+  events.get('moveStart')();
+  events.get('changed')();
+  t.mock.timers.tick(1300);
+  events.get('changed')();
+  t.mock.timers.tick(1300);
+  assert.equal(picks, 0, 'nothing is picked while the opening plays');
+  assert.equal(store.view, null, 'and no view is published');
+  release();
+  assert.ok(picks > 0, 'the view is read when the opening ends');
+  assert.notEqual(store.view, null);
 });
 
 test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnibar still reads its centre', async (t) => {

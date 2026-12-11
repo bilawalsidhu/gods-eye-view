@@ -23,6 +23,7 @@ import {
   fakeCatalog,
   fakeController,
   fakeRenderer,
+  fakeSiteCloud,
   fakeThumbnails,
   manualTimers,
   response,
@@ -117,7 +118,7 @@ function fakeDocument() {
 // ---- the real layer, with fakes for everything it injects ------------------
 function fixture(
   t,
-  { fetchImpl, controller = fakeController(), placeControls } = {},
+  { fetchImpl, controller = fakeController(), placeControls, siteCloud } = {},
 ) {
   const dom = fakeDocument();
   const renderer = fakeRenderer();
@@ -128,6 +129,7 @@ function fixture(
     catalog,
     renderer,
     thumbnails,
+    ...(siteCloud && { siteCloud }),
     host: () => ({ collection: {}, kind: 'globe' }),
     now: () => new Date('2026-09-21T15:00:00Z'),
     setTimeoutImpl: timers.setTimeoutImpl,
@@ -337,6 +339,78 @@ test('in a run, Details sits after On the map and opens the hint and details und
   assert.equal(fold.getAttribute('aria-expanded'), 'true');
   assert.equal(f.byId('ri-hint').style.display, '');
   assert.equal(f.byId('ri-details').style.display, '');
+});
+
+const S2_DAY = candidate('S2', '2026-09-20', 10);
+const L30_DAY = candidate('L30', '2026-09-16', 10);
+const NO_CLOUD_MAP = 'Clouds can be shown on Sentinel-2 days only';
+
+/** A run's readout showing `key`, with clouds measured by a fake loader. */
+async function cloudsFixture(t, key) {
+  const f = fixture(t, { placeControls: false, siteCloud: fakeSiteCloud() });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([S2_DAY, L30_DAY]);
+  await settle();
+  f.layer.setParams({ a: key });
+  await settle();
+  const button = f.byId('ri-clouds');
+  const icon = () => button.textContent.trim();
+  return { ...f, button, icon };
+}
+
+test('in a run, Show clouds ends the opacity row and switches the hatching', async (t) => {
+  const f = await cloudsFixture(t, S2_DAY.key);
+  assertSameNode(f.button.parentNode, f.byId('ri-controls'));
+  assertSameNode(f.byId('ri-opacity').nextElementSibling, f.button);
+  assert.equal(f.icon(), 'cloud_off');
+  assert.equal(f.button.getAttribute('aria-pressed'), 'false');
+  assert.equal(f.button.getAttribute('aria-disabled'), 'false');
+  assert.equal(f.button.getAttribute('aria-label'), 'Show clouds');
+  assert.equal(f.button.title, 'Show clouds');
+  f.button.click();
+  await settle();
+  assert.equal(f.snap().showClouds, true);
+  assert.equal(f.icon(), 'cloud');
+  assert.equal(f.button.getAttribute('aria-pressed'), 'true');
+  assert.equal(f.button.title, 'Hide clouds');
+  f.button.click();
+  await settle();
+  assert.equal(f.snap().showClouds, false);
+});
+
+test('on a day with no cloud map Show clouds cannot be pressed and says why on hover only', async (t) => {
+  const f = await cloudsFixture(t, L30_DAY.key);
+  assert.equal(f.button.getAttribute('aria-disabled'), 'true');
+  assert.equal(f.button.title, NO_CLOUD_MAP);
+  assert.equal(f.icon(), 'cloud_off');
+  f.button.click();
+  await settle();
+  assert.equal(f.snap().showClouds, false);
+  assert.equal(
+    f.root.textContent.includes(NO_CLOUD_MAP),
+    false,
+    'no text on the panel, only the tooltip',
+  );
+});
+
+test('clouds left on show as off on a day with no cloud map, and come back on a Sentinel-2 day', async (t) => {
+  const f = await cloudsFixture(t, S2_DAY.key);
+  f.button.click();
+  await settle();
+  f.layer.setParams({ a: L30_DAY.key });
+  await settle();
+  assert.equal(f.icon(), 'cloud_off');
+  assert.equal(f.button.getAttribute('aria-pressed'), 'false');
+  f.layer.setParams({ a: S2_DAY.key });
+  await settle();
+  assert.equal(f.icon(), 'cloud');
+});
+
+test('outside a run the readout has no Show clouds button', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  assert.equal(f.byId('ri-clouds'), null);
 });
 
 /*

@@ -862,7 +862,7 @@
   "Arachnids": "Spinnentiere",
   "ARCHIVED": "ARCHIVIERT",
   "Area {n}": "Fläche {n}",
-  "Areas": "Flächen",
+  "Areas": "Gebiete",
   "Area": "Fläche",
   "Area around {place}": "Gebiet um {place}",
   "Area around landmark": "Gebiet um einen Ort",
@@ -1631,7 +1631,6 @@
   "Drawn area": "Gezeichnete Fläche",
   "Drawn line": "Gezeichnete Linie",
   "Drawn point": "Gezeichneter Punkt",
-  "Drawn shapes": "Gezeichnete Formen",
   "Drawn: {name}": "Zeichnung: {name}",
   "DREDGER": "BAGGER",
   "Drive": "Auto",
@@ -3671,7 +3670,6 @@
   "Remove {title} from this app's saved keys": "{title} aus den gespeicherten Schlüsseln dieser App entfernen",
   "REMOVE ALL": "ALLE ENTFERNEN",
   "Remove all": "Alle entfernen",
-  "Remove all drawn shapes?": "Alle gezeichneten Formen entfernen?",
   "Remove attachment": "Anhang entfernen",
   "Remove every added entry from Data Layers": "Alle hinzugefügten Einträge aus Datenebenen entfernen",
   "Remove from Data Layers": "Aus Datenebenen entfernen",
@@ -5057,6 +5055,52 @@
   "Days · {n}": "Tage · {n}",
   "Show days as": "Tage anzeigen als",
   "Compare": "Vergleich",
+  "Drawn": "Gezeichnet",
+  "Feature {n}": "Objekt {n}",
+  "Areas · {n}": "Gebiete · {n}",
+  "feature {i} of {n}": "Objekt {i} von {n}",
+  "Show the shape on the map to copy it": "Zeige die Form auf der Karte, um sie zu kopieren",
+  "This shape crosses the date line": "Diese Form überquert die Datumsgrenze",
+  "All areas": "Alle Gebiete",
+  "Zoom": "Zoomen",
+  "What's inside": "Was liegt darin",
+  "Copy GeoJSON": "GeoJSON kopieren",
+  "Copied": "Kopiert",
+  "Runs here": "Läufe hier",
+  "Runs here · {n}": "Läufe hier · {n}",
+  "{n} drawn": "{n} gezeichnet",
+  "{count} files ({features})": {
+    "one": "{count} Datei ({features})",
+    "other": "{count} Dateien ({features})"
+  },
+  "Last used": "Zuletzt genutzt",
+  "Name": "Name",
+  "{matched} of {count}": "{matched} von {count}",
+  "Search areas": "Gebiete suchen",
+  "New area": "Neues Gebiet",
+  "Import a file": "Datei importieren",
+  "Draw an area or import a file": "Zeichne ein Gebiet oder importiere eine Datei",
+  "Sort areas": "Gebiete sortieren",
+  "Fold {name}": "{name} einklappen",
+  "More for {name}": "Mehr zu {name}",
+  "Zoom to all": "Auf alle zoomen",
+  "Remove file": "Datei entfernen",
+  "{count} runs": {
+    "one": "{count} Lauf",
+    "other": "{count} Läufe"
+  },
+  "No matches": "Keine Treffer",
+  "Filter places": "Orte filtern",
+  "Search runs and areas": "Läufe und Gebiete suchen",
+  "No matching runs": "Keine passenden Läufe",
+  "{count} selected": {
+    "one": "{count} ausgewählt",
+    "other": "{count} ausgewählt"
+  },
+  "Remove {count} selected?": {
+    "one": "{count} Ausgewähltes entfernen?",
+    "other": "{count} Ausgewählte entfernen?"
+  },
   "over {n} h": "über {n} Std.",
   "over {time}": "über {time}",
   "No, daylight": "Nein, Tageslicht",
@@ -5136,5 +5180,8 @@
     "one": "{count} weiteren zeigen · {shown} von {total}",
     "other": "{count} weitere zeigen · {shown} von {total}"
   },
-  "Recent Imagery has its picture of that day": "Aktuelle Bilddaten hat sein Bild von diesem Tag"
+  "Recent Imagery has its picture of that day": "Aktuelle Bilddaten hat sein Bild von diesem Tag",
+  "Show clouds": "Wolken anzeigen",
+  "Hide clouds": "Wolken ausblenden",
+  "Clouds can be shown on Sentinel-2 days only": "Wolken gibt es nur an Sentinel-2-Tagen"
 }

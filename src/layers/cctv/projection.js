@@ -155,6 +155,15 @@ export function createProjection({
       copyPosition(positions.label, runtime.labelPosition);
     setTitlePoints(runtime, positions);
     parts.drawSets.writePlane(plane);
+    if (
+      plane.show &&
+      layerState._projectionOverlayOwnerId === runtime.cameraId
+    ) {
+      layerState._cctvOverlayHost.setMaskQuad?.(
+        CCTV_PROJECTION_OVERLAY_SOURCE_ID,
+        runtime.planeCorners,
+      );
+    }
   }
 
   /**
@@ -169,6 +178,12 @@ export function createProjection({
       positions.br,
       positions.bl,
     ];
+    runtime.planeCorners = {
+      tl: positions.tl,
+      tr: positions.tr,
+      br: positions.br,
+      bl: positions.bl,
+    };
   }
 
   /** Pose a plane handle on the frustum's far cap. */
@@ -198,6 +213,10 @@ export function createProjection({
    */
 
   function clearProjectionOverlay() {
+    layerState._cctvOverlayHost.setMaskQuad?.(
+      CCTV_PROJECTION_OVERLAY_SOURCE_ID,
+      null,
+    );
     layerState._cctvOverlayHost.clearSource(CCTV_PROJECTION_OVERLAY_SOURCE_ID);
     layerState._cctvOverlayHost.setVisible(
       CCTV_PROJECTION_OVERLAY_SOURCE_ID,
@@ -295,6 +314,12 @@ export function createProjection({
         layerState._projectionOverlayOwnerId = runtime.cameraId;
         // Published above the plane; `syncTitleAnchor` moves it if needed.
         runtime.titleOnBadge = false;
+      }
+      if (runtime.planeCorners) {
+        layerState._cctvOverlayHost.setMaskQuad?.(
+          CCTV_PROJECTION_OVERLAY_SOURCE_ID,
+          runtime.planeCorners,
+        );
       }
     } else if (layerState._projectionOverlayOwnerId === runtime.cameraId) {
       clearProjectionOverlay();
@@ -690,6 +715,7 @@ export function createProjection({
     runtime.overlayEntry = null;
     runtime.badgeOverlayEntry = null;
     runtime.titlePoints = null;
+    runtime.planeCorners = null;
     runtime.labelPosition = null;
     runtime.planeSource = null;
   }
@@ -742,10 +768,7 @@ export function createProjection({
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
         }
-        if (runtime?.plane?.show) {
-          syncTitleAnchor(active, runtime);
-          parts.rendering.syncProjectionFrustumOcclusion?.(active);
-        }
+        if (runtime?.plane?.show) syncTitleAnchor(active, runtime);
         playing =
           !!runtime?.plane?.show &&
           !!video &&

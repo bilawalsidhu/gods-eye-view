@@ -63,12 +63,12 @@ test('the engine resolves manual geometry before any name resolution', () => {
 
 test('the Draw control markup carries the ids the tool binds to', () => {
   // TOOLS ▸ Draw is its toggle (DrawControls); the rest lives in Context:
-  // Draw's settings (DrawSettings), the shapes' list (DrawnObjects) and
-  // each shape's card (DrawnShapeControls, EntityCard's Fly to).
+  // Draw's settings (DrawSettings), the shapes' list (Areas, AreasPanel) and
+  // each shape's page (AreaPage, with DrawnShapeControls).
   const html = [
     read('src/ui/views/panels/DrawControls.vue'),
     read('src/ui/views/panels/DrawSettings.vue'),
-    read('src/ui/views/panels/DrawnObjects.vue'),
+    read('src/ui/views/panels/AreasPanel.vue'),
     read('src/ui/views/panels/DrawnShapeControls.vue'),
     read('src/ui/views/panels/EntityCard.vue'),
     // A name typed on a shape's card.
@@ -101,10 +101,14 @@ test('the Draw control markup carries the ids the tool binds to', () => {
     'the Tools panel renders Draw',
   );
   assert.ok(
-    read('src/ui/views/panels/DrawnObjects.vue').includes(
+    read('src/ui/views/panels/AreasPanel.vue').includes(
       '<DrawSettings v-if="drawing" />',
     ),
-    'Context’s Drawn shapes holds Draw’s settings while it is on',
+    'Context ▸ Areas holds Draw’s settings while it is on',
+  );
+  assert.ok(
+    !/DrawnObjects/.test(read('src/ui/views/panels/ViewContext.vue')),
+    'Inspect no longer lists drawn shapes: they are in Areas',
   );
   assert.ok(
     !read('src/ui/views/panels/DisplayPanel.vue').includes('draw-toggle'),

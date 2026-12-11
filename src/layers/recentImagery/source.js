@@ -233,8 +233,8 @@ export function createRecentImagerySource({
     },
     /**
      * Cloud over the box for a 10 m day, from its scenes' classification
-     * files: `{ cloudPct, snowPct, validPx }` (null shares with no valid
-     * point).
+     * files: `{ cloudPct, snowPct, validPx, mask }` (null shares with no
+     * valid point; `mask` is the grid of cloud cells, see cloudMask).
      */
     async measureCloud(candidate, box, { signal } = {}) {
       signal?.throwIfAborted();

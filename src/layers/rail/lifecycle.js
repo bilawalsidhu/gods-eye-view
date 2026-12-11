@@ -110,6 +110,29 @@ export function createLifecycle({ state, services, parts, timetable }) {
       }
     },
 
+    /** Set or clear constrained-device train volume cap (null = desktop default). */
+    setVolumeCap(cap) {
+      const prevCap = parts.ingestion.effectiveTrainCap();
+      state._volumeCap = cap && typeof cap === 'object' ? cap : null;
+      const nextCap = parts.ingestion.effectiveTrainCap();
+      if (nextCap === prevCap) return;
+      if (nextCap < prevCap) {
+        parts.ingestion.reconcileVolumeCap();
+      } else {
+        state._capWarned = false;
+        if (state._enabled && state._activeFeeds.size > 0) {
+          void methods.update();
+        }
+      }
+    },
+
+    /** Confirm rail caches are released while disabled (`disable()` drops all trains and models). */
+    releaseMemory() {
+      if (state._enabled) return false;
+      parts.routes.releaseIdleFeeds?.(Infinity);
+      return true;
+    },
+
     /** Manager tick (every RAIL_POLL_MS): sweep, then re-poll active feeds. */
     async update() {
       if (!state._enabled) return;

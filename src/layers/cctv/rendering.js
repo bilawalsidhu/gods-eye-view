@@ -2,16 +2,6 @@ import { createCountMarkers } from './countMarkers.js';
 import { addCellCamera, createCameraCell } from '../../data/cctvCellCounts.js';
 import { isHeadingEstimated } from './headingConfidence.js';
 import {
-  MONITOR_OCCLUDE_BL,
-  MONITOR_OCCLUDE_BR,
-  MONITOR_OCCLUDE_TL,
-  MONITOR_OCCLUDE_TR,
-  MONITOR_OCCLUDE_VOLUME,
-  monitorPlaneFrame,
-  monitorPlaneOcclusionMask,
-  monitorPlaneOcclusionMaskXYZ,
-} from './geometry.js';
-import {
   ACTIVE_CAMERA_COLOR,
   CAMERA_ICON,
   CAMERA_ICON_PX,
@@ -219,7 +209,7 @@ const GLOW_HIDE_FIELDS = Object.freeze({ show: false });
  * @param {Object} positions - frustumCartesians shape.
  * @param {number[]} color - Per-camera fill colour (already alpha'd).
  */
-function frustumVolumeItem(id, positions, color, show = true) {
+function frustumVolumeItem(id, positions, color) {
   const { positions: flat, indices } = frustumVolumeGeometryData(positions);
   const origin = positions.mount;
   const frame = eastNorthUp(origin);
@@ -239,18 +229,7 @@ function frustumVolumeItem(id, positions, color, show = true) {
     indices,
     color,
     flat: true,
-    show: show !== false,
   };
-}
-
-/** Occlusion bit for one frustum corner ray handle (0 for the cap border). */
-function rayOcclusionBit(entity) {
-  if (entity?.role !== 'edge' || typeof entity.id !== 'string') return 0;
-  if (entity.id.endsWith('-ray-tl')) return MONITOR_OCCLUDE_TL;
-  if (entity.id.endsWith('-ray-tr')) return MONITOR_OCCLUDE_TR;
-  if (entity.id.endsWith('-ray-br')) return MONITOR_OCCLUDE_BR;
-  if (entity.id.endsWith('-ray-bl')) return MONITOR_OCCLUDE_BL;
-  return 0;
 }
 
 export function createRendering({
@@ -813,9 +792,6 @@ export function createRendering({
       previous.some((record) => record.viewPass !== pass);
     if (changed) layerState._viewRecords = shown;
     if (coverageChanged) refreshCoverageStyles();
-    else if (layerState._showProjection && activeId) {
-      syncProjectionFrustumOcclusion(layerState._recordById?.get(activeId));
-    }
     if (cardsChanged) parts.cards.pushAmbientCardEntries();
     return changed;
   }
@@ -1335,9 +1311,6 @@ export function createRendering({
       previous.some((record) => record.viewPass !== pass);
     if (changed) layerState._viewRecords = shown;
     if (coverageChanged) refreshCoverageStyles();
-    else if (layerState._showProjection && activeId) {
-      syncProjectionFrustumOcclusion(layerState._recordById?.get(activeId));
-    }
     if (cardsChanged) parts.cards.pushAmbientCardEntries();
     return changed;
   }
@@ -1532,9 +1505,6 @@ export function createRendering({
         record.probeClampRangeM = null;
         // A probe still to answer no longer lands.
         record.probeToken = (record.probeToken || 0) + 1;
-        record.frustumOcclusionMask = 0;
-        record.frustumOcclusionEye = null;
-        record.viewshedOccluded = false;
         if (record.camera?.id === activeCameraId) record.activationDone = false;
       }
       for (const entity of record?.coverageEntities || []) entity.show = false;
@@ -1607,171 +1577,6 @@ export function createRendering({
     return { ...cameraIconStyleFor(record), scale: 1.0 };
   }
 
-  /** Cache the active monitor plane's ECEF frame for occlusion checks. */
-  function ensureMonitorPlaneFrame(record) {
-    if (!record) return null;
-    if (record.monitorPlaneFrame) return record.monitorPlaneFrame;
-    if (!record.frustumGeometry || !record.frustumPositions) return null;
-    const frame = monitorPlaneFrame(
-      record.camera,
-      record.frustumGeometry,
-      record.frustumPositions,
-    );
-    record.monitorPlaneFrame = frame;
-    return frame;
-  }
-
-  /**
-   * Apply a monitor-plane occlusion mask to a camera record's coverage rays and
-   * viewshed volume, writing only when visibility actually changes. The monitor
-   * cap border (`role === 'cap'`) is never occluded.
-   */
-  function applyRecordFrustumOcclusion(record, mask, planeShowing) {
-    const prevMask = record.frustumOcclusionMask || 0;
-    record.frustumOcclusionMask = mask;
-    let changed = false;
-    const entities = record.coverageEntities || [];
-    if (entities.length) {
-      const coverageOn = layerState._coverageMode !== 'off';
-      const inVisibleSet = Boolean(
-        layerState._coverageVisibleIds?.has(record.camera?.id),
-      );
-      const baseShow = !!(
-        layerState._enabled &&
-        ((coverageOn && inVisibleSet) || planeShowing)
-      );
-      let linesChanged = false;
-      for (const entity of entities) {
-        const bit = planeShowing ? rayOcclusionBit(entity) : 0;
-        const nextShow = baseShow && (bit === 0 || (mask & bit) === 0);
-        if (entity.show !== nextShow) {
-          entity.show = nextShow;
-          linesChanged = true;
-        }
-      }
-      if (linesChanged) {
-        parts.drawSets.writeLines(entities);
-        changed = true;
-      }
-    }
-    const volumeOccluded =
-      planeShowing && (mask & MONITOR_OCCLUDE_VOLUME) !== 0;
-    if (record.viewshedOccluded !== volumeOccluded) {
-      record.viewshedOccluded = volumeOccluded;
-      if (record.viewshedItem) {
-        parts.drawSets.setVolumeVisible?.(record.viewshedItem, !volumeOccluded);
-        changed = true;
-      }
-    }
-    return changed || prevMask !== mask;
-  }
-
-  // Float64Array avoids V8 HeapNumber boxing when writing 3 IEEE-754 doubles
-  // per tick into the scratch buffer and per-record eye cache.
-  const _occlusionEyeScratch = new Float64Array(3);
-
-  function writeCachedOcclusionEye(record, ex, ey, ez, frame) {
-    const cachedEye = record.frustumOcclusionEye;
-    const cachedVec = record._frustumOcclusionEyeVec;
-    if (!cachedVec || !cachedEye) {
-      const vec = new Float64Array(3);
-      vec[0] = ex;
-      vec[1] = ey;
-      vec[2] = ez;
-      record._frustumOcclusionEyeVec = vec;
-      record.frustumOcclusionEye = {
-        get x() {
-          return vec[0];
-        },
-        get y() {
-          return vec[1];
-        },
-        get z() {
-          return vec[2];
-        },
-        frame,
-      };
-    } else {
-      cachedVec[0] = ex;
-      cachedVec[1] = ey;
-      cachedVec[2] = ez;
-      if (cachedEye.frame !== frame) cachedEye.frame = frame;
-    }
-  }
-
-  function clearCachedOcclusionEye(record) {
-    record.frustumOcclusionEye = null;
-    record._frustumOcclusionEyeVec = null;
-  }
-
-  /**
-   * Keep the active camera's 4 frustum corner rays and translucent viewshed
-   * volume occluded whenever they project across the active monitor video quad
-   * from the current viewer eye (front or rear hemisphere). Early-returns on
-   * unchanged eye/frame with zero writes or allocations.
-   * @param {Object|null} record - Active camera record.
-   * @param {{force?: boolean}} [options]
-   * @returns {boolean} True when occlusion state or visibility changed.
-   */
-  function syncProjectionFrustumOcclusion(record, options = null) {
-    if (!record || !layerState._viewer) return false;
-    const force = Boolean(options?.force);
-    const planeShowing = !!(
-      layerState._enabled &&
-      layerState._showProjection &&
-      record.camera?.id === layerState._activeCameraId &&
-      !parts.model.isBrowserOverlayCamera(record.camera)
-    );
-    if (!planeShowing) {
-      clearCachedOcclusionEye(record);
-      if (!record.frustumOcclusionMask && !record.viewshedOccluded)
-        return false;
-      return applyRecordFrustumOcclusion(record, 0, false);
-    }
-    const cameraPort = findCamera(layerState._viewer);
-    let ex;
-    let ey;
-    let ez;
-    if (typeof cameraPort?.positionInto === 'function') {
-      const filled = cameraPort.positionInto(_occlusionEyeScratch);
-      if (!filled) return false;
-      ex = _occlusionEyeScratch[0];
-      ey = _occlusionEyeScratch[1];
-      ez = _occlusionEyeScratch[2];
-    } else {
-      const eye = cameraPort?.pose()?.position;
-      if (!eye) return false;
-      ex = eye.x;
-      ey = eye.y;
-      ez = eye.z;
-    }
-    const frame = ensureMonitorPlaneFrame(record);
-    if (!frame) return false;
-    const cachedEye = record.frustumOcclusionEye;
-    const cachedVec = record._frustumOcclusionEyeVec;
-    if (
-      !force &&
-      cachedEye &&
-      cachedVec &&
-      cachedEye.frame === frame &&
-      cachedVec[0] === ex &&
-      cachedVec[1] === ey &&
-      cachedVec[2] === ez
-    )
-      return false;
-    writeCachedOcclusionEye(record, ex, ey, ez, frame);
-    const previousMask = force ? 0 : record.frustumOcclusionMask || 0;
-    const nextMask = monitorPlaneOcclusionMaskXYZ(
-      ex,
-      ey,
-      ez,
-      frame,
-      previousMask,
-    );
-    if (!force && nextMask === (record.frustumOcclusionMask || 0)) return false;
-    return applyRecordFrustumOcclusion(record, nextMask, true);
-  }
-
   function refreshCoverageStyles() {
     const activeRecord = parts.selection.getActiveRecord();
     parts.geometry.ensureActiveCoverageEntities(activeRecord);
@@ -1792,7 +1597,6 @@ export function createRendering({
         coverageVisible,
       );
     }
-    const viewerEye = findCamera(layerState._viewer)?.pose()?.position ?? null;
     // Only changed icons are written, in one go after the pass, so across a
     // large catalog only the changed rows upload.
     const glowMode = presentation?.markerMode === 'glow';
@@ -1835,50 +1639,19 @@ export function createRendering({
         !parts.model.isBrowserOverlayCamera(record.camera)
       );
 
-      let occlusionMask = 0;
-      if (planeShowing && viewerEye) {
-        const frame = ensureMonitorPlaneFrame(record);
-        if (frame) {
-          occlusionMask = monitorPlaneOcclusionMask(
-            viewerEye,
-            frame,
-            record.frustumOcclusionMask || 0,
-          );
-          writeCachedOcclusionEye(
-            record,
-            viewerEye.x,
-            viewerEye.y,
-            viewerEye.z,
-            frame,
-          );
-        }
-      } else {
-        clearCachedOcclusionEye(record);
-      }
-      record.frustumOcclusionMask = occlusionMask;
-      const volumeOccluded =
-        planeShowing && (occlusionMask & MONITOR_OCCLUDE_VOLUME) !== 0;
-      record.viewshedOccluded = volumeOccluded;
-
       const inVisibleSet = coverageVisible.has(record.camera.id);
       // A synthetic bearing (headingConfidence 'low', no human calibration)
       // draws its wireframe dashed so a guessed facing is visibly provisional
       // rather than rendering identically to a surveyed one.
       const bearingEstimated = isHeadingEstimated(record.camera);
-      const baseShow = !!(
-        layerState._enabled &&
-        ((coverageOn && inVisibleSet) || planeShowing)
-      );
       for (const entity of record.coverageEntities || []) {
         // The frustum wireframe is part of the projection representation —
         // force it on for the active camera and let it read through geometry
         // via depthFailMaterial (polylines have no disableDepthTestDistance).
-        // Corner rays that project across the active monitor video quad from
-        // the current viewpoint (front or rear) stay hidden so wireframe or
-        // depth-fail lines never cut across the video feed; the cap border
-        // frame always remains shown.
-        const bit = planeShowing ? rayOcclusionBit(entity) : 0;
-        entity.show = baseShow && (bit === 0 || (occlusionMask & bit) === 0);
+        entity.show = !!(
+          layerState._enabled &&
+          ((coverageOn && inVisibleSet) || planeShowing)
+        );
         if (!entity.role) continue;
         // Viewshed mode swaps the cyan/green scheme for the camera's own hue so
         // adjacent cones read as distinct coverage claims; the
@@ -1929,11 +1702,6 @@ export function createRendering({
       if (wantVolume) {
         if (!record.viewshedVolume || record.viewshedActiveTint !== isActive) {
           rebuildViewshedVolume(record, isActive);
-        } else if (record.viewshedItem) {
-          parts.drawSets.setVolumeVisible?.(
-            record.viewshedItem,
-            !volumeOccluded,
-          );
         }
       } else if (record.viewshedVolume) {
         destroyViewshedVolume(record);
@@ -2022,7 +1790,6 @@ export function createRendering({
       positions = frustumCartesians(geometry);
       record.frustumGeometry = geometry;
       record.frustumPositions = positions;
-      record.monitorPlaneFrame = monitorPlaneFrame(camera, geometry, positions);
       record.position = positions.mount;
       moveCameraIcon(record);
     }
@@ -2202,7 +1969,6 @@ export function createRendering({
     if (record.viewshedVolume)
       parts.drawSets.removeVolume(record.viewshedVolume);
     record.viewshedVolume = null;
-    record.viewshedItem = null;
   }
 
   /**
@@ -2227,16 +1993,15 @@ export function createRendering({
     }
     const colors = record.viewshedColors;
     const id = `cctv-${record.camera.id}-viewshed`;
-    const item = frustumVolumeItem(
-      id,
-      record.frustumPositions,
-      isActive ? colors.fillActive : colors.fill,
-      !record.viewshedOccluded,
-    );
     // Replaced where it is: the volume draws in the frame its old one did.
-    parts.drawSets.writeVolume(item);
+    parts.drawSets.writeVolume(
+      frustumVolumeItem(
+        id,
+        record.frustumPositions,
+        isActive ? colors.fillActive : colors.fill,
+      ),
+    );
     record.viewshedVolume = id;
-    record.viewshedItem = item;
     record.viewshedActiveTint = !!isActive;
   }
 
@@ -2283,7 +2048,6 @@ export function createRendering({
     hideViewIcons,
     hideCctvVisuals,
     refreshCoverageStyles,
-    syncProjectionFrustumOcclusion,
     cctvVisualFeedKind,
   };
 }

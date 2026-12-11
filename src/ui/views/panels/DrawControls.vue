@@ -1,27 +1,23 @@
 <script setup>
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
-import { CONTEXT_SHOW_VIEW_EVENT } from '../../contextEvents.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 
-// TOOLS ▸ Draw: the toggle. Everything else about drawing lives in Context:
-// the shape and colour for the next shape (Inspect ▸ Drawn shapes,
-// DrawSettings), which turning Draw on shows, the drawn shapes' list
-// (DrawnObjects) and each shape's card (DrawnShapeControls).
+// TOOLS ▸ Draw: the toggle. Everything else about drawing lives in Context ▸
+// Areas: the shape and colour for the next shape (DrawSettings), which
+// turning Draw on shows, the drawn shapes' list (AreasPanel) and each
+// shape's page (AreaPage, with DrawnShapeControls).
 const display = useDisplayStore();
+const areas = useAreasStore();
 const { draw } = storeToRefs(display);
 
 function toggle() {
   const starting = !draw.value?.active;
   display.act('toggleDraw');
-  if (starting)
-    globalThis.dispatchEvent?.(
-      new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
-        detail: { inspect: true, overview: true, reveal: true, section: 'drawn' },
-      }),
-    );
+  if (starting) areas.reveal();
 }
 </script>
 

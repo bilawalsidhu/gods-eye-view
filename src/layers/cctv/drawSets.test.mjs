@@ -82,30 +82,9 @@ test('another viewer gets sets of its own; dispose lets them go', () => {
   try {
     const a = line('cctv-cam-ray-tl');
     drawSets.writeLines([a]);
-    const volume = { id: 'cctv-cam-viewshed', show: true };
-    drawSets.writeVolume(volume);
+    drawSets.writeVolume({ id: 'cctv-cam-viewshed' });
     const old = one.draw.find('cctv:');
     assert.equal(drawSets.volumeWritesForTest(), 1);
-    const viewshed = [...one.draw.sets.values()].find(
-      (set) => set.kind === 'meshes',
-    );
-    const writesBeforeToggle = viewshed.writes;
-    drawSets.setVolumeVisible(volume, false);
-    assert.equal(viewshed.items.get(volume.id).show, false);
-    assert.equal(viewshed.writes, writesBeforeToggle + 1);
-    assert.equal(
-      drawSets.volumeWritesForTest(),
-      1,
-      'visibility toggle does not count as a volume rebuild',
-    );
-    drawSets.setVolumeVisible(volume, false);
-    assert.equal(
-      viewshed.writes,
-      writesBeforeToggle + 1,
-      'redundant visibility toggle writes nothing',
-    );
-    drawSets.setVolumeVisible(volume, true);
-    assert.equal(viewshed.items.get(volume.id).show, true);
 
     state._viewer = second;
     assert.deepEqual(drawSets.pickableSetIds(), [], 'none made yet');

@@ -138,7 +138,10 @@ on the annotation board as marks the workflow owns (`annotate(specs, { owner
 and never moving the camera on their own: Path frames the place with the
 track it draws (`pathFrame` in `src/workflows/coreWorkflows.js`). A run
 starts from TOOLS ▸ Workflows (a row opens its Setup in Context ▸ Runs, on
-the selected item, a drawn shape or the view), from a drawn shape's card in
+the selected item, a drawn shape or the view), from an area's page in
+Context ▸ Areas (a drawn shape or an imported file's feature, whose scope
+names it: `areaId`, `drawn:<markId>` or `import:<importId>:<index>`; the
+page lists the runs made there), from a drawn shape's card in
 Context, from the omnibar
 ("live cameras in Austin", "run next satellite pass here";
 `src/ui/omnibarWorkflows.js`), or from voice and typed chat with the

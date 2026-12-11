@@ -544,9 +544,13 @@
       "src/workflows/place.js",
       "src/ui/imageryHost.js",
       "src/ui/views/panels/DrawnShapeControls.vue",
-      "src/ui/views/panels/DrawnObjects.vue",
-      "src/ui/drawnObjects.js",
-      "src/ui/views/panels/DrawSettings.vue"
+      "src/ui/views/panels/DrawSettings.vue",
+      "src/ui/areaList.js",
+      "src/ui/areaHighlight.js",
+      "src/ui/stores/areas.js",
+      "src/ui/views/panels/AreasPanel.vue",
+      "src/ui/views/panels/AreaPage.vue",
+      "src/annotations/drawMode.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -1670,7 +1674,9 @@
   "ui-shell": {
     "exports": ["./ui/shell"],
     "modules": [
+      "src/app/openingState.js",
       "src/data/bytesKey.js",
+      "src/ui/stores/areas.js",
       "src/privacy/externalMedia.js",
       "src/ui/stores/runs.js",
       "src/workflows/registry.js",
@@ -2951,6 +2957,7 @@
     "modules": [
       "src/app/atmosphereCompat.js",
       "src/app/errors.js",
+      "src/app/openingState.js",
       "src/cockpitOrbital.js",
       "src/data/aircraftRecession.js",
       "src/data/bundledJson.js",
@@ -3088,6 +3095,7 @@
   "render-cesium-unbound": {
     "exports": ["./render/cesium/unbound"],
     "modules": [
+      "src/app/openingState.js",
       "src/data/aircraftRecession.js",
       "src/data/bundledJson.js",
       "src/data/detectionOcclusion.js",
@@ -3880,6 +3888,7 @@
   "traffic-layer": {
     "exports": ["./layers/traffic"],
     "modules": [
+      "src/app/openingState.js",
       "src/data/aircraftIconArt.js",
       "src/data/aircraftIcons.js",
       "src/data/aircraftRecession.js",
@@ -4094,6 +4103,7 @@
   "cctv-layer": {
     "exports": ["./layers/cctv"],
     "modules": [
+      "src/app/openingState.js",
       "src/data/bytesKey.js",
       "src/browserStorage.js",
       "src/data/aircraftRecession.js",
@@ -4762,6 +4772,7 @@
       "./maps/terrain"
     ],
     "modules": [
+      "src/app/openingState.js",
       "src/data/aircraftRecession.js",
       "src/data/detectionOcclusion.js",
       "src/data/iconAtlas.js",
@@ -4999,6 +5010,9 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/app/openingState.js",
+      "src/ui/stores/areas.js",
+      "src/ui/areaHighlight.js",
       "scripts/qa-street-level.mjs",
       "src/agent/worldPacket.js",
       "src/annotations/annotationEngine.js",
@@ -6690,6 +6704,7 @@
       "src/app/layers/wildlifeSightings.js",
       "src/app/localGeojsonServices.js",
       "src/app/mapStackEvents.js",
+      "src/app/openingState.js",
       "src/app/sourceComposition.js",
       "src/awarenessEcho.js",
       "src/browserStorage.js",
@@ -10072,6 +10087,16 @@
   "sprite-order": {
     "exports": ["./data/sprite-order"],
     "modules": ["src/data/spriteOrder.js"],
+    "external": []
+  },
+  "installation-names": {
+    "exports": ["./data/installation-names"],
+    "modules": [
+      "src/data/installationNames.js",
+      "src/i18n/marker.js",
+      "src/i18n/shippedLocales.js",
+      "src/maps/labelNames.js"
+    ],
     "external": []
   },
   "external-media": {
