@@ -4,4 +4,4 @@
   where the radar would look and which side of its track the place is on;
   Sentinel-1 and the other radars on a standing plan have the place in their
   swath, and a radar's card says how far out it looks. COSMO-SkyMed and CSG
-  count a pass as in reach only up to 50° incidence (Denis Groshev, @ZloyS).
+  count a pass as in reach only up to 50° incidence (Denis Groshev, @ZloyS, #2304).
