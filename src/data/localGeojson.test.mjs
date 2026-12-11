@@ -2167,6 +2167,43 @@ for (const [
   });
 }
 
+test('a footprint plan reads the terrain only for halls that may be in frame, once each', async (t) => {
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 150,
+    cameraHeightM: 5_000_000,
+    footprintMaxHeightM: 30_000,
+  });
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  let reads = 0;
+  env.fake.globe.terrain = () => {
+    reads += 1;
+    return 0;
+  };
+  env.fake.view.fovy = (40 * Math.PI) / 180;
+  env.fake.view.aspectRatio = 1.6;
+  env.preRender.raise();
+
+  // Straight down over the grid's west edge: the eastern columns, 12-19 km
+  // away, are out of frame at any height a sample accepts.
+  env.fake.setEye(env.centerLon, env.centerLat + 0.12, 8_000);
+  env.moveEnd.raise();
+  clock.advance(500);
+  env.preRender.raise();
+  assert.ok(env.fills().length > 0, 'halls in frame get fills');
+  assert.ok(reads > 0, 'the terrain under halls that may be in frame is read');
+  assert.ok(reads < 100, `only those are read, not all 150 in reach: ${reads}`);
+
+  // A later plan over the same halls reads nothing again.
+  const before = reads;
+  clock.advance(500);
+  env.preRender.raise();
+  assert.equal(reads, before, 'found heights are kept');
+});
+
 test('an ungated layer builds every fill once and keeps them at any height', async (t) => {
   const env = await createMultiFeatureLodHarness({
     featureCount: 40,

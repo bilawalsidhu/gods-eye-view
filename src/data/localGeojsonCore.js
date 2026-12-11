@@ -15,7 +15,7 @@ import {
 } from '../render/rendererOf.js';
 import { cssColor } from '../render/color.js';
 import { fromDegrees, fromDegreesInto, toLonLatH } from '../geo/ellipsoid.js';
-import { frustumPlanes, viewPlanes } from '../geo/frustum.js';
+import { frustumPlanes, sphereOutside, viewPlanes } from '../geo/frustum.js';
 import { horizonFrom } from '../geo/horizon.js';
 import { sphereFromPoints } from '../geo/sphere.js';
 import { densifyRhumb } from '../geo/rhumb.js';
@@ -1493,6 +1493,8 @@ export function createLocalGeoJsonLayer(
           nextTip: copy(tip),
           groundHeight,
           groundSampled: false,
+          // Loaded terrain under an unsampled clamped fill, once found.
+          footprintTerrainM: null,
           lastGroundSampleMs: Number.NEGATIVE_INFINITY,
           baseStemHeightM: 0,
           baseStemFlush: true,
@@ -2235,7 +2237,12 @@ export function createLocalGeoJsonLayer(
             const now = performance.now();
             // The selection follows the shared store, whoever changed it.
             syncSelection(drawn);
-            const due = now - _lastVisibilityUpdate >= VISIBILITY_UPDATE_MS;
+            // A ground-sample walk moves the visibility deadline without
+            // planning fills, so the fill deadline makes a walk due too.
+            const due =
+              now - _lastVisibilityUpdate >= VISIBILITY_UPDATE_MS ||
+              (footprintsGated &&
+                now - _lastFootprintPlanMs >= VISIBILITY_UPDATE_MS);
             const groundContinuation = _groundBudgetContinuation;
             const collapseActive =
               useBadgeMarkers && selectionCollapse.animating;
@@ -3228,16 +3235,62 @@ function refreshLocalTerrainFloor(sizing, record) {
   return true;
 }
 
-const groundSampleLow = { x: 0, y: 0, z: 0 };
-const groundSampleHigh = { x: 0, y: 0, z: 0 };
-const footprintLow = { x: 0, y: 0, z: 0 };
-const footprintHigh = { x: 0, y: 0, z: 0 };
+const verticalLow = { x: 0, y: 0, z: 0 };
+const verticalHigh = { x: 0, y: 0, z: 0 };
 
 /**
- * Test a fill within reach against the camera's frame. A clamped fill
- * drapes the ground, so move its bounding sphere to the sampled height
- * or the loaded terrain. While both are unknown, test the full range of
- * heights a ground sample can accept.
+ * The loaded globe terrain under a record, or null when the globe is hidden,
+ * no tile is loaded there, or the height is beyond what a sample accepts.
+ * @param {ReturnType<typeof groundOf>} ground
+ * @param {object} record
+ * @returns {number|null}
+ */
+function loadedTerrain(ground, record) {
+  if (!ground.globeShown) return null;
+  const terrain = ground.heights.now(record, { against: 'terrain' });
+  return terrain !== null && Math.abs(terrain) <= GROUND_SAMPLE_MAX_ABS_HEIGHT_M
+    ? terrain
+    : null;
+}
+
+/**
+ * Whether the vertical under a record, at `height` or across every height
+ * a sample accepts (null), lies wholly outside one plane widened by
+ * `slackM`: both ends outside the same plane.
+ * @param {ReturnType<typeof frustumPlanes>} planes
+ * @param {object} record
+ * @param {number|null} height
+ * @param {number} slackM
+ * @returns {boolean}
+ */
+function groundVerticalOutside(planes, record, height, slackM) {
+  const low = fromDegreesInto(
+    record.lon,
+    record.lat,
+    height ?? -GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
+    verticalLow,
+  );
+  const high =
+    height === null
+      ? fromDegreesInto(
+          record.lon,
+          record.lat,
+          GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
+          verticalHigh,
+        )
+      : low;
+  for (const { normal, w } of planes)
+    if (dot(normal, low) + w < -slackM && dot(normal, high) + w < -slackM)
+      return true;
+  return false;
+}
+
+/**
+ * Test a fill against the camera's reach and frame. A clamped fill drapes
+ * the ground, so test it at the sampled height. Unsampled, test every
+ * height a sample accepts first, and read the loaded terrain only for a
+ * fill that may still be in frame: the read is a synchronous globe query,
+ * so a height it finds is kept on the record.
  * @param {object} record A polygon record.
  * @param {object} pose The walk's camera pose.
  * @param {ReturnType<typeof viewPlanes>} planes Null means reach alone counts.
@@ -3249,40 +3302,16 @@ function footprintInFrame(record, pose, planes, ground, slack) {
   const { center, radius } = record.part.sphere;
   if (distance(pose.position, center) - radius > slack.reachM) return false;
   if (!planes) return true;
-  let low = center;
-  let high = center;
-  if (!record.part.raised) {
-    let height = record.groundSampled ? record.groundHeight : null;
-    if (height === null && ground.globeShown) {
-      const terrain = ground.heights.now(record, { against: 'terrain' });
-      if (
-        terrain !== null &&
-        Math.abs(terrain) <= GROUND_SAMPLE_MAX_ABS_HEIGHT_M
-      )
-        height = terrain;
-    }
-    low = fromDegreesInto(
-      record.lon,
-      record.lat,
-      height ?? -GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
-      footprintLow,
-    );
-    high =
-      height === null
-        ? fromDegreesInto(
-            record.lon,
-            record.lat,
-            GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
-            footprintHigh,
-          )
-        : low;
-  }
-  // The whole vertical, expanded by radius and margin, must miss one plane.
-  const outside = -(radius + slack.marginM);
-  for (const { normal, w } of planes)
-    if (dot(normal, low) + w < outside && dot(normal, high) + w < outside)
-      return false;
-  return true;
+  const slackM = radius + slack.marginM;
+  if (record.part.raised) return !sphereOutside(planes, center, slackM);
+  if (record.groundSampled)
+    return !groundVerticalOutside(planes, record, record.groundHeight, slackM);
+  if (groundVerticalOutside(planes, record, null, slackM)) return false;
+  // Kept once found: later plans test the same hall without a query.
+  const terrain = (record.footprintTerrainM ??= loadedTerrain(ground, record));
+  return (
+    terrain === null || !groundVerticalOutside(planes, record, terrain, slackM)
+  );
 }
 
 /**
@@ -3300,40 +3329,18 @@ function footprintInFrame(record, pose, planes, ground, slack) {
  */
 function groundSampleInView(sizing, record) {
   const { ground, pose } = sizing;
-  const terrain = ground.globeShown
-    ? ground.heights.now(record, { against: 'terrain' })
-    : null;
-  const known =
-    terrain !== null && Math.abs(terrain) <= GROUND_SAMPLE_MAX_ABS_HEIGHT_M;
-  const low = fromDegreesInto(
-    record.lon,
-    record.lat,
-    known ? terrain : -GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
-    groundSampleLow,
-  );
-  const high = known
-    ? low
-    : fromDegreesInto(
-        record.lon,
-        record.lat,
-        GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
-        groundSampleHigh,
-      );
-  // The vertical is unseen only when both ends are outside the same plane.
+  const terrain = loadedTerrain(ground, record);
   // The planes and the horizon are the walk's: one pose, read once.
   sizing.planes ??= frustumPlanes(pose);
-  for (const { normal, w } of sizing.planes) {
-    if (dot(normal, low) + w < 0 && dot(normal, high) + w < 0) return false;
-  }
+  if (groundVerticalOutside(sizing.planes, record, terrain, 0)) return false;
   // The horizon test hides every point below the ellipsoid from a camera
   // near it, so ground below 0 m (low-geoid coasts, the Dead Sea) is tested
   // at 0 m; unknown ground at the top of the vertical.
-  const horizonHeight = known
-    ? Math.max(terrain, 0)
-    : GROUND_SAMPLE_MAX_ABS_HEIGHT_M;
+  const horizonHeight =
+    terrain === null ? GROUND_SAMPLE_MAX_ABS_HEIGHT_M : Math.max(terrain, 0);
   sizing.horizon ??= horizonFrom(pose.position);
   return sizing.horizon.isPointVisible(
-    fromDegreesInto(record.lon, record.lat, horizonHeight, groundSampleHigh),
+    fromDegreesInto(record.lon, record.lat, horizonHeight, verticalHigh),
   );
 }
 
