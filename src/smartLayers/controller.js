@@ -8,6 +8,8 @@ import { findDraw } from '../render/rendererOf.js';
 import { lookAtPoint } from './coverage.js';
 import {
   BAND_IDS,
+  CCTV_KEEP_SLACK_KM,
+  CORE_REPLAY_LAYERS,
   CCTV_PROBE_RADIUS_KM,
   LAYER_POLICY,
   LIGHT_FLOOR_MB,
@@ -43,6 +45,14 @@ export const ENABLE_DISSOLVE_MS = 380;
 /** Duration of the smooth `1 -> 0` opacity retirement dissolve before Smart Layers disables a layer. */
 export const RETIRE_DISSOLVE_MS = 240;
 
+/**
+ * Stagger delay (ms) between consecutive concurrent light/warm layer enables
+ * in the same settle batch so multi-layer zoom-down transitions spread across
+ * frames instead of piling onto one frame while 3D Tiles stream. Wave 0 runs
+ * immediately (0 ms).
+ */
+export const ENABLE_WAVE_STAGGER_MS = 90;
+
 /** Draw-port set & `rasterShell` field id prefixes owned by each Smart Layer. */
 const LAYER_DRAW_PREFIXES = Object.freeze({
   'local-firms': ['firms:'],
@@ -61,6 +71,7 @@ const LAYER_DRAW_PREFIXES = Object.freeze({
   traffic: ['traffic:'],
   satellites: ['satellites:'],
   'air-quality': ['air-quality:', 'air-quality-shell:'],
+  'local-datacenters': ['local-datacenters:'],
 });
 
 function smoothstep01(t) {
@@ -167,6 +178,7 @@ export function createSmartLayersController({
   // (including Undo and probe retirements), and recently aborted enables.
   const inFlightSmartEnables = new Map();
   const latestEnableById = new Map();
+  const pendingWaveCancels = new Set();
   const inFlightDisables = new Set();
   const pendingClearRetryIds = new Set();
   const abortedEnableIds = new Set();
@@ -615,12 +627,18 @@ export function createSmartLayersController({
     }
   };
 
-  const queryCamerasNear = (lookAt) => {
+  // `on` widens the radius by the keep slack: Cameras that Smart Layers has
+  // on stay on while the view pans along a metro's edge.
+  const queryCamerasNear = (lookAt, { on = false } = {}) => {
     const mod = cctvModule();
     if (!mod || typeof mod.hasCamerasNear !== 'function') return undefined;
     if (!lookAt || !Number.isFinite(lookAt.lat) || !Number.isFinite(lookAt.lon))
       return false;
-    return mod.hasCamerasNear(lookAt.lat, lookAt.lon, CCTV_PROBE_RADIUS_KM);
+    return mod.hasCamerasNear(
+      lookAt.lat,
+      lookAt.lon,
+      CCTV_PROBE_RADIUS_KM + (on ? CCTV_KEEP_SLACK_KM : 0),
+    );
   };
 
   const emitHostEvent = (event) => {
@@ -661,14 +679,32 @@ export function createSmartLayersController({
   const syncAutoManagedModules = ({ clearAll = false } = {}) => {
     if (!manager?.layers?.get) return;
     const activeProfile = readProfile();
-    const toCheck = new Set([...autoManagedNotified, ...autoActiveIds]);
+    // A layer Smart Layers is switching on, or probing, is told before its
+    // enable runs: what it draws on arrival must already be the automatic
+    // presentation, not the one a person's own toggle gets.
+    const arriving = new Set(inFlightSmartEnables.keys());
+    if (probe || probedCctvPendingReconcile) arriving.add('cctv');
+    const toCheck = new Set([
+      ...autoManagedNotified,
+      ...autoActiveIds,
+      ...arriving,
+    ]);
     for (const id of toCheck) {
-      const next = !clearAll && autoActiveIds.has(id);
+      const next =
+        !clearAll &&
+        (autoActiveIds.has(id) ||
+          (arriving.has(id) && !sessionLockedOn.has(id)));
       if (!next && !autoManagedNotified.has(id)) continue;
       const mod = manager.layers.get(id)?.module ?? null;
       if (typeof mod?.setAutoManaged === 'function') {
         try {
-          mod.setAutoManaged(next);
+          if (next) {
+            mod.setAutoManaged(true);
+          } else if (!clearAll && sessionLockedOn.has(id)) {
+            mod.setAutoManaged(false, { promote: true });
+          } else {
+            mod.setAutoManaged(false);
+          }
         } catch {
           // Isolate module hooks so Smart Layers never stalls.
         }
@@ -787,9 +823,17 @@ export function createSmartLayersController({
     return activeAbort.signal;
   };
 
+  const clearWaveTimers = () => {
+    if (pendingWaveCancels.size === 0) return;
+    for (const cancel of [...pendingWaveCancels]) {
+      cancel();
+    }
+  };
+
   const cancelEnable = (id) => {
     const enable = inFlightSmartEnables.get(id);
     if (!enable) return;
+    enable.cancelWave?.();
     inFlightSmartEnables.delete(id);
     if (pendingHydrationEpochs.get(id) === enable.hydrationToken) {
       pendingHydrationEpochs.delete(id);
@@ -814,6 +858,7 @@ export function createSmartLayersController({
   };
 
   const abortRun = () => {
+    clearWaveTimers();
     if (activeAbort) {
       try {
         activeAbort.abort('smart-layers-cancelled');
@@ -864,6 +909,12 @@ export function createSmartLayersController({
     const current = probe;
     probe = null;
     if (current.timer != null) timers.clearTimeout(current.timer);
+    // A probe stopped by a camera move or a pause before the catalog loaded
+    // has answered nothing: the next settled view may probe again. One that
+    // ran out its time (`PROBE_TIMEOUT_MS`) does not come through here.
+    if (queryCamerasNear(current.lookAt) === null) {
+      cctvColdProbeAttempted = false;
+    }
     if (current.abortController) {
       try {
         current.abortController.abort('smart-layers-probe-cancelled');
@@ -1485,6 +1536,7 @@ export function createSmartLayersController({
       timer: null,
     };
     probe = currentProbe;
+    syncAutoManagedModules();
     const probeHydrationToken = nextLocalHydrationToken();
     pendingHydrationEpochs.set('cctv', probeHydrationToken);
 
@@ -1543,6 +1595,32 @@ export function createSmartLayersController({
         isLayerEnabledOrEnabling('cctv')
       ) {
         probedCctvPendingReconcile = true;
+      }
+      // A probe a camera move cut short can still be loading when the view
+      // next settles, and that settle then passes Cameras over as already
+      // coming on. Once the load has ended, look at the resting view again.
+      // A probe that ran out its time gets that look only if the catalog has
+      // loaded since: the view is then answered without another probe.
+      const timedOut =
+        abortController.signal.reason === 'smart-layers-probe-timeout';
+      if (
+        !destroyed &&
+        smartEnabled &&
+        phase === 'active' &&
+        (!timedOut ||
+          queryCamerasNear(lookAtPoint(camera) || lookAt) != null) &&
+        !probe &&
+        !autoActiveIds.has('cctv') &&
+        !sessionLockedOn.has('cctv') &&
+        !sessionLockedOff.has('cctv') &&
+        !isPaused() &&
+        !isClearAllActive() &&
+        !cameraMoving &&
+        camera?.flying !== true &&
+        settleTimer == null &&
+        longDwellTimer == null
+      ) {
+        scheduleSettle('pan', { delayMs: SETTLE_MS });
       }
       return;
     }
@@ -1925,6 +2003,13 @@ export function createSmartLayersController({
       const enablePromises = [];
       let initialFlushDone = false;
       let flushTimer = null;
+      const clearFlushTimer = () => {
+        if (flushTimer != null) {
+          timers.clearTimeout(flushTimer);
+          flushTimer = null;
+        }
+        pendingWaveCancels.delete(clearFlushTimer);
+      };
 
       const announceChanges = (enabledIds, retiredIds, late = false) => {
         if (
@@ -1989,10 +2074,7 @@ export function createSmartLayersController({
       const flushAnnouncement = () => {
         if (initialFlushDone) return;
         initialFlushDone = true;
-        if (flushTimer != null) {
-          timers.clearTimeout(flushTimer);
-          flushTimer = null;
-        }
+        clearFlushTimer();
         announceChanges(readyEnableIds, retired);
       };
 
@@ -2040,6 +2122,7 @@ export function createSmartLayersController({
           heavyCold: !warm && isHeavy,
           run: null,
           promise: null,
+          cancelWave: null,
         };
         autoActiveIds.add(id);
         abortedEnableIds.delete(id);
@@ -2049,6 +2132,9 @@ export function createSmartLayersController({
         enables.push([id, enable]);
         emitChange();
       }
+
+      let lightWaveIndex = 0;
+      let maxLightWaveDelayMs = 0;
 
       for (const [id, enable] of enables) {
         enable.run = run;
@@ -2095,13 +2181,55 @@ export function createSmartLayersController({
           const chained = run.heavyColdChain.then(runEnable);
           run.heavyColdChain = chained.catch(() => {});
           enablePromises.push(chained);
-        } else {
+        } else if (enable.promise) {
+          // Already started in a prior run; attach immediately without consuming a wave slot.
           enablePromises.push(runEnable());
+        } else {
+          const waveIndex = lightWaveIndex++;
+          const delayMs = waveIndex * ENABLE_WAVE_STAGGER_MS;
+          if (delayMs <= 0) {
+            enablePromises.push(runEnable());
+          } else {
+            maxLightWaveDelayMs = Math.max(maxLightWaveDelayMs, delayMs);
+            enablePromises.push(
+              new Promise((resolve) => {
+                let settled = false;
+                let timerId = null;
+                const cleanup = () => {
+                  if (timerId != null) {
+                    timers.clearTimeout(timerId);
+                    timerId = null;
+                  }
+                  pendingWaveCancels.delete(cancel);
+                  if (enable.cancelWave === cancel) {
+                    enable.cancelWave = null;
+                  }
+                };
+                const cancel = () => {
+                  if (settled) return;
+                  settled = true;
+                  cleanup();
+                  resolve();
+                };
+                enable.cancelWave?.();
+                enable.cancelWave = cancel;
+                pendingWaveCancels.add(cancel);
+                timerId = timers.setTimeout(() => {
+                  if (settled) return;
+                  settled = true;
+                  timerId = null;
+                  cleanup();
+                  Promise.resolve(runEnable()).then(resolve, resolve);
+                }, delayMs);
+              }),
+            );
+          }
         }
       }
 
       if (enablePromises.length > 0 || retired.length > 0) {
-        flushTimer = timers.setTimeout(flushAnnouncement, 0);
+        pendingWaveCancels.add(clearFlushTimer);
+        flushTimer = timers.setTimeout(flushAnnouncement, maxLightWaveDelayMs);
       }
 
       // Stage 1 retirements and enable registrations are complete; release any
@@ -2204,10 +2332,7 @@ export function createSmartLayersController({
         !smartEnabled ||
         signal.aborted
       ) {
-        if (flushTimer != null) {
-          timers.clearTimeout(flushTimer);
-          flushTimer = null;
-        }
+        clearFlushTimer();
         return;
       }
 
@@ -2258,9 +2383,11 @@ export function createSmartLayersController({
       timeCapable: (id) =>
         typeof host?.timeCapable === 'function'
           ? Boolean(host.timeCapable(id))
-          : id === 'satellites',
+          : CORE_REPLAY_LAYERS.has(id),
       coverageOverrides: host?.coverage ?? null,
-      camerasNear: queryCamerasNear(lookAt),
+      camerasNear: queryCamerasNear(lookAt, {
+        on: autoActiveIds.has('cctv'),
+      }),
       allowCctvProbe: !cctvColdProbeAttempted,
       includeLongDwell,
       resumeAutoIds,
@@ -2632,12 +2759,18 @@ export function createSmartLayersController({
             const firstActiveBand = policy.roles.findIndex(
               (role) => role !== null,
             );
-            // Retire street-level layers (cctv/traffic, firstActiveBand >= 5)
-            // as soon as the camera climbs above City into Metro (curBand <= 4,
-            // >= 45 km on viewBands.js) so regional count swarms never bloom
-            // mid-ascent; keep transit/rail retiring at Globe (curBand <= 0).
+            // Street Traffic (first active at District) retires as soon as the
+            // camera climbs into Metro (curBand <= 4, >= 45 km on
+            // viewBands.js), and Cameras (kept through Metro) as soon as it
+            // climbs into Regional (curBand <= 3, >= 120 km), so regional
+            // count swarms never bloom mid-ascent; Transit, Rail and Data
+            // Centers retire at Globe (curBand <= 0).
             const retireAtOrBelow =
-              firstActiveBand >= 5 ? 4 : firstActiveBand - 3;
+              firstActiveBand >= 5
+                ? 4
+                : firstActiveBand === 4
+                  ? 3
+                  : firstActiveBand - 3;
             if (firstActiveBand < 3 || curBand > retireAtOrBelow) continue;
             if (
               normalizeProtectedIds(selectionLayerId?.()).has(id) ||
@@ -3573,6 +3706,7 @@ export function createSmartLayersController({
       }
       // Fallback if a minimal manager stub did not fire subscribeVisibilityRequests.
       if (autoActiveIds.has(layerId)) {
+        cancelEnable(layerId);
         autoActiveIds.delete(layerId);
         startupOwnedIds.delete(layerId);
         sessionLockedOff.delete(layerId);

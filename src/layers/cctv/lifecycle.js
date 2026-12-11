@@ -359,12 +359,18 @@ export function createLifecycle({
       // upstream loses the race and the batch applies post-hoc via
       // applyLateGroundPriors instead of hanging init.
       const priorsPromise = parts.ground.resolveGroundPriors(catalog);
+      let priorWaitTimer = 0;
       const priors = await Promise.race([
         priorsPromise,
-        new Promise((resolve) =>
-          setTimeout(() => resolve(null), GROUND_PRIOR_INIT_WAIT_MS),
-        ),
-      ]);
+        new Promise((resolve) => {
+          priorWaitTimer = setTimeout(
+            () => resolve(null),
+            GROUND_PRIOR_INIT_WAIT_MS,
+          );
+        }),
+      ]).finally(() => {
+        clearTimeout(priorWaitTimer);
+      });
       sourceAbort.signal.throwIfAborted();
 
       for (let i = 0; i < catalog.length; i++) {
@@ -588,16 +594,46 @@ export function createLifecycle({
         ownsCctvPick(pickedId, layerState._recordById, GIZMO_ID_PREFIX),
       );
       registerClickClaim?.('cctv', parts.selection.countClickCard);
-      if (!layerState._activeCameraId && layerState._records.length) {
-        layerState._activeCameraId = parts.navigation.openingCameraId();
-        layerState._autoHopSuspended = false;
-        layerState._openingCameraProvisional = true;
+      if (
+        layerState._autoManaged &&
+        layerState._openingCameraProvisional &&
+        layerState._activeCameraId
+      ) {
+        // A prior manual session left behind an unchosen provisional camera.
+        // Drop it before resolving activeRecord so Auto Layers starts clean.
+        const provisionalRecord = layerState._recordById.get(
+          layerState._activeCameraId,
+        );
+        layerState._activeCameraId = null;
+        layerState._openingCameraProvisional = false;
+        layerState._openingWithheld = true;
+        layerState._autoHopSuspended = true;
+        if (provisionalRecord) {
+          provisionalRecord.activationDone = false;
+          parts.geometry?.clearProbeClampOnDeactivation?.(
+            provisionalRecord,
+            (previous) => {
+              parts.geometry.applyFrustumGeometry(
+                previous,
+                parts.ground.groundAltFor(previous),
+              );
+            },
+          );
+        }
+      } else if (!layerState._activeCameraId && layerState._records.length) {
+        if (layerState._autoManaged) {
+          // Smart Layers switched the layer on: nobody asked for a camera.
+          layerState._openingWithheld = true;
+          layerState._autoHopSuspended = true;
+        } else {
+          seedOpeningCamera();
+        }
       }
       const activeRecord = parts.selection.getActiveRecord();
       const allowProjectionNow =
         Boolean(activeRecord) &&
-        (parts.model.isExplicitActiveCamera?.(activeRecord.camera.id) ||
-          parts.model.isPrefetchAltitudeAllowed?.() !== false);
+        (parts.model?.isExplicitActiveCamera?.(activeRecord.camera.id) ||
+          parts.model?.isPrefetchAltitudeAllowed?.() !== false);
       if (allowProjectionNow) {
         parts.projection.ensureProjectionRuntime(activeRecord);
         parts.frames.refreshProjectionImage(activeRecord, true);
@@ -697,11 +733,66 @@ export function createLifecycle({
       layerState._activeCameraId = null;
       layerState._autoHopSuspended = false;
       layerState._openingCameraProvisional = false;
+      layerState._openingWithheld = false;
       // Clear existing subscribers rather than replacing the Set —
       // replacing would silently orphan any unsubscribe() closures
       layerState._listeners.clear();
     },
   };
+
+  /** The layer's own opening camera: the one nearest the view, nobody's choice. */
+  function seedOpeningCamera() {
+    layerState._activeCameraId = parts.navigation.openingCameraId();
+    layerState._autoHopSuspended = false;
+    layerState._openingCameraProvisional = true;
+    layerState._openingWithheld = false;
+  }
+
+  /**
+   * Smart Layers says whether it, not the person, has the layer on. While it
+   * does, the layer opens no camera of its own, so cameras that arrived with
+   * the view show no monitor plane, frustum, active icon or header for a
+   * camera nobody chose. A camera the person picks is opened as ever. When
+   * the person explicitly keeps/pins the layer on (`{ promote: true }`), the
+   * withheld opening camera is restored; ending Smart Layers ownership on a
+   * layer toggle-off, Smart Layers off, Clear All, or retirement leaves no
+   * camera selected and starts no projection or video.
+   * @param {boolean} flag
+   * @param {{ promote?: boolean }} [options]
+   */
+  function setAutoManaged(flag, { promote = false } = {}) {
+    const next = flag === true;
+    if (next === layerState._autoManaged) return;
+    layerState._autoManaged = next;
+    if (!layerState._enabled) return;
+    if (next) {
+      if (layerState._openingCameraProvisional && layerState._activeCameraId) {
+        parts.selection.deactivateActiveCamera();
+        layerState._openingWithheld = true;
+      }
+      return;
+    }
+    if (
+      !promote ||
+      !layerState._openingWithheld ||
+      layerState._activeCameraId ||
+      !layerState._records.length
+    )
+      return;
+    seedOpeningCamera();
+    const activeRecord = parts.selection.getActiveRecord();
+    const allowProjectionNow =
+      Boolean(activeRecord) &&
+      (parts.model?.isExplicitActiveCamera?.(activeRecord.camera.id) ||
+        parts.model?.isPrefetchAltitudeAllowed?.() !== false);
+    if (allowProjectionNow) {
+      parts.projection.ensureProjectionRuntime(activeRecord);
+      parts.frames.refreshProjectionImage(activeRecord, true);
+    }
+    parts.rendering.refreshCoverageStyles();
+    parts.projection.startProjectionLoop();
+    parts.presentation.notifyListeners();
+  }
 
   /**
    * Whether the loaded camera catalog has any camera within `radiusKm` of
@@ -738,6 +829,7 @@ export function createLifecycle({
     attachViewListeners,
     detachViewListeners,
     hasCamerasNear,
+    setAutoManaged,
     methods,
   };
 }

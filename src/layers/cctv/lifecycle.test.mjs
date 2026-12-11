@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLifecycle } from './lifecycle.js';
+import { GROUND_PRIOR_INIT_WAIT_MS } from './policy.js';
 import { createControls } from './controls.js';
 import { createSelection } from './selection.js';
 import { ownsCctvPick } from './pickIds.js';
@@ -437,7 +438,7 @@ test('moveStart immediately releases a hover-pinned camera card so it cannot rid
   lifecycle.detachViewListeners();
 });
 
-test('getDetectableObjects gates auto-seeded active cameras at orbital/regional zoom and compacts agency codes', () => {
+test('getDetectableObjects gates the layer\'s own opening camera by height, whatever the projection setting, and compacts agency codes', () => {
   let heightM = 2_800_000;
   const viewer = {};
   bindRenderer(viewer, {
@@ -455,13 +456,17 @@ test('getDetectableObjects gates auto-seeded active cameras at orbital/regional 
       position: { x: 4, y: 5, z: 6 },
     },
   ];
+  // The layer's real defaults: the projection is on, and the camera enable()
+  // opened is provisional.
   const state = {
     _viewer: viewer,
     _enabled: true,
     _cameraMoving: false,
     _activeCameraId: 'CA-caltrans-d6-d6-88',
     _activeCameraCardEnabled: false,
-    _showProjection: false,
+    _showProjection: true,
+    _openingCameraProvisional: true,
+    _projectionOverlayOwnerId: null,
     _viewRecords: records,
   };
   const controls = createControls({
@@ -473,33 +478,37 @@ test('getDetectableObjects gates auto-seeded active cameras at orbital/regional 
     parts: { navigation: { canStepNearby: () => false } },
     source: {},
     presentation: {
-      detectMaxAltitudeM: 8_000,
+      detectMaxAltitudeM: 8_960,
       detectMaxCount: 8,
       compactDetectIds: true,
     },
   });
+  const ids = () => controls.methods.getDetectableObjects().map((o) => o.id);
 
-  // 2.8 Mm orbit & 22 km regional: auto-seeded active camera emits ZERO stray pills.
-  assert.deepEqual(controls.methods.getDetectableObjects(), []);
+  // An opening camera nobody chose emits no pill above the ceiling: not at
+  // orbit, not at the heights Smart Layers has Cameras on or kept at (88, 58,
+  // 38 and 21 km), not just above the ceiling.
+  for (const h of [2_800_000, 149_000, 88_000, 58_000, 38_000, 21_000, 8_961]) {
+    heightM = h;
+    assert.deepEqual(ids(), [], `${h} m`);
+  }
+  // The same with the card setting on: the camera is still nobody's choice.
+  state._activeCameraCardEnabled = true;
   heightM = 22_000;
-  assert.deepEqual(controls.methods.getDetectableObjects(), []);
+  assert.deepEqual(ids(), []);
+  state._activeCameraCardEnabled = false;
 
   // 3.2 km street zoom: steady even while camera is moving, with clean compact IDs.
   heightM = 3_200;
   state._cameraMoving = true;
-  const street = controls.methods.getDetectableObjects();
-  assert.deepEqual(
-    street.map((item) => item.id),
-    ['CAM-D6-88', 'CAM-D4-808'],
-  );
+  assert.deepEqual(ids(), ['CAM-D6-88', 'CAM-D4-808']);
+  heightM = 8_960;
+  assert.deepEqual(ids(), ['CAM-D6-88', 'CAM-D4-808']);
 
-  // Explicitly user-opened active camera shows at 22 km, still suppressed at 2.8 Mm orbit.
-  state._activeCameraCardEnabled = true;
+  // A camera the person chose shows at 22 km, and is still suppressed at orbit.
+  state._openingCameraProvisional = false;
   heightM = 22_000;
-  assert.deepEqual(
-    controls.methods.getDetectableObjects().map((item) => item.id),
-    ['CAM-D6-88'],
-  );
+  assert.deepEqual(ids(), ['CAM-D6-88']);
   heightM = 2_800_000;
   assert.deepEqual(controls.methods.getDetectableObjects(), []);
 
@@ -530,6 +539,10 @@ test('getDetectableObjects gates auto-seeded active cameras at orbital/regional 
     ],
     'a title left over from another camera hides no label',
   );
+  // With the projection off and no card, nothing says it was opened.
+  state._showProjection = false;
+  heightM = 22_000;
+  assert.deepEqual(ids(), []);
 });
 
 test('disable() hides previous view icons so re-enabling at continental height never leaks stale street sprites', async (t) => {
@@ -1840,4 +1853,810 @@ test('provisional MP4 runtime created at street zoom never starts video after cl
     'explicitly picking the same camera at 3,000 km reattaches video despite unchanged URL',
   );
   layer.destroy(viewer);
+});
+
+test('a camera whose monitor plane header is showing gets no CAM-* label of its own', () => {
+  let heightM = 3_000;
+  const viewer = {};
+  bindRenderer(viewer, { camera: { pose: () => ({ height: heightM }) } });
+  const records = ['a', 'b', 'c'].map((id, i) => ({
+    camera: { id, name: `Camera ${id}` },
+    position: { x: i, y: i, z: i },
+  }));
+  const state = {
+    _viewer: viewer,
+    _enabled: true,
+    _activeCameraId: 'b',
+    _activeCameraCardEnabled: false,
+    _showProjection: true,
+    _openingCameraProvisional: false,
+    _projectionOverlayOwnerId: null,
+    _viewRecords: records,
+  };
+  const controls = createControls({
+    state,
+    services: {
+      render: { holdContinuousRender() {}, releaseContinuousRender() {} },
+      activation: { CCTV_ACTIVATION_RESULT: {} },
+    },
+    parts: { navigation: { canStepNearby: () => false } },
+    source: {},
+    presentation: { detectMaxAltitudeM: 8_960, detectMaxCount: 8 },
+  });
+  const skipped = () =>
+    Object.fromEntries(
+      controls.methods
+        .getDetectableObjects()
+        .map((o) => [o.sourceId, o.skipLabel]),
+    );
+
+  // No header on screen: every camera keeps its label.
+  assert.deepEqual(skipped(), { a: false, b: false, c: false });
+  // The header names camera b: its own label is withdrawn, the others stay.
+  state._projectionOverlayOwnerId = 'b';
+  assert.deepEqual(skipped(), { a: false, b: true, c: false });
+  // At 22 km only the chosen camera is listed, still without a second label.
+  heightM = 22_000;
+  assert.deepEqual(skipped(), { b: true });
+  // Another camera is chosen and takes the header: the pooled entries follow.
+  heightM = 3_000;
+  state._activeCameraId = 'c';
+  state._projectionOverlayOwnerId = 'c';
+  assert.deepEqual(skipped(), { a: false, b: false, c: true });
+  state._projectionOverlayOwnerId = null;
+  assert.deepEqual(skipped(), { a: false, b: false, c: false });
+});
+
+test('auto-managed re-enable drops a retained provisional camera after manual toggle-off while preserving an explicit pick', () => {
+  const noop = () => {};
+  const record = { camera: { id: 'cam-1' }, activationDone: false };
+  const projectionCalls = [];
+  const frameCalls = [];
+  const state = {
+    _enabled: false,
+    _records: [record],
+    _recordById: new Map([['cam-1', record]]),
+    _activeCameraId: null,
+    _autoManaged: false,
+    _openingCameraProvisional: false,
+    _openingWithheld: false,
+    _autoHopSuspended: false,
+    _cameraMoving: false,
+    _calibrationMode: false,
+    _cctvOverlayHost: { setVisible: noop },
+    _viewRecords: [],
+  };
+  const lifecycle = createLifecycle({
+    state,
+    services: {
+      sprites: {},
+      activation: {},
+      picking: {
+        registerPickOwner: noop,
+        unregisterPickOwner: noop,
+        registerClickClaim: noop,
+        unregisterClickClaim: noop,
+      },
+      focus: { onFocusTargetAppear: () => noop },
+      render: { releaseContinuousRender: noop },
+    },
+    parts: {
+      navigation: { openingCameraId: () => 'cam-1' },
+      selection: {
+        countClickCard: () => null,
+        getActiveRecord: () =>
+          state._activeCameraId
+            ? state._recordById.get(state._activeCameraId) || null
+            : null,
+        deactivateActiveCamera: noop,
+      },
+      geometry: {
+        clearProbeClampOnDeactivation: noop,
+        applyFrustumGeometry: noop,
+      },
+      ground: { groundAltFor: () => 0 },
+      projection: {
+        ensureProjectionRuntime: (rec) => projectionCalls.push(rec.camera.id),
+        startProjectionLoop: noop,
+        stopProjectionLoop: noop,
+      },
+      frames: {
+        refreshProjectionImage: (rec) => frameCalls.push(rec.camera.id),
+      },
+      rendering: {
+        refreshHorizonCulling: noop,
+        refreshCoverageStyles: noop,
+        hideCctvVisuals: noop,
+        hideViewIcons: noop,
+      },
+      geometryQueue: {
+        startGeometryLoadQueue: noop,
+        stopGeometryLoadQueue: noop,
+      },
+      cards: {
+        refreshAmbientCards: noop,
+        teardownAmbientCards: noop,
+      },
+      presentation: { notifyListeners: noop },
+    },
+  });
+
+  // 1. Manual enable seeds the provisional opening camera.
+  lifecycle.methods.enable();
+  assert.equal(state._activeCameraId, 'cam-1');
+  assert.equal(state._openingCameraProvisional, true);
+  assert.deepEqual(projectionCalls, ['cam-1']);
+  assert.deepEqual(frameCalls, ['cam-1']);
+
+  // 2. Manual disable retains the provisional ID; Smart Layers then marks
+  // auto-managed while disabled and re-enables the layer.
+  lifecycle.methods.disable();
+  projectionCalls.length = 0;
+  frameCalls.length = 0;
+  lifecycle.setAutoManaged(true);
+  lifecycle.methods.enable();
+
+  assert.equal(state._activeCameraId, null);
+  assert.equal(state._openingCameraProvisional, false);
+  assert.equal(state._openingWithheld, true);
+  assert.equal(state._autoHopSuspended, true);
+  assert.deepEqual(projectionCalls, []);
+  assert.deepEqual(frameCalls, []);
+
+  // 3. Explicit user pick survives manual-off -> auto-managed-on.
+  state._activeCameraId = 'cam-1';
+  state._openingCameraProvisional = false;
+  state._openingWithheld = false;
+  lifecycle.methods.disable();
+  lifecycle.setAutoManaged(false);
+  lifecycle.setAutoManaged(true);
+  lifecycle.methods.enable();
+
+  assert.equal(state._activeCameraId, 'cam-1');
+  assert.equal(state._openingCameraProvisional, false);
+  assert.deepEqual(projectionCalls, ['cam-1']);
+  assert.deepEqual(frameCalls, ['cam-1']);
+});
+
+test('setAutoManaged(false, { promote: true }) above the prefetch ceiling seeds provisional camera without starting orbital projection', () => {
+  const noop = () => {};
+  const record = { camera: { id: 'cam-1' }, activationDone: false };
+  const projectionCalls = [];
+  const frameCalls = [];
+  const state = {
+    _enabled: true,
+    _records: [record],
+    _recordById: new Map([['cam-1', record]]),
+    _activeCameraId: null,
+    _autoManaged: true,
+    _openingCameraProvisional: false,
+    _openingWithheld: true,
+    _autoHopSuspended: true,
+    _cameraMoving: false,
+    _calibrationMode: false,
+    _cctvOverlayHost: { setVisible: noop },
+    _viewRecords: [],
+  };
+  const lifecycle = createLifecycle({
+    state,
+    services: {
+      sprites: {},
+      activation: {},
+      picking: {
+        registerPickOwner: noop,
+        unregisterPickOwner: noop,
+        registerClickClaim: noop,
+        unregisterClickClaim: noop,
+      },
+      focus: { onFocusTargetAppear: () => noop },
+      render: { releaseContinuousRender: noop },
+    },
+    parts: {
+      model: {
+        isExplicitActiveCamera: () => false,
+        isPrefetchAltitudeAllowed: () => false,
+      },
+      navigation: { openingCameraId: () => 'cam-1' },
+      selection: {
+        countClickCard: () => null,
+        getActiveRecord: () =>
+          state._activeCameraId
+            ? state._recordById.get(state._activeCameraId) || null
+            : null,
+        deactivateActiveCamera: noop,
+      },
+      geometry: {
+        clearProbeClampOnDeactivation: noop,
+        applyFrustumGeometry: noop,
+      },
+      ground: { groundAltFor: () => 0 },
+      projection: {
+        ensureProjectionRuntime: (rec) => projectionCalls.push(rec.camera.id),
+        startProjectionLoop: noop,
+        stopProjectionLoop: noop,
+      },
+      frames: {
+        refreshProjectionImage: (rec) => frameCalls.push(rec.camera.id),
+      },
+      rendering: {
+        refreshHorizonCulling: noop,
+        refreshCoverageStyles: noop,
+        hideCctvVisuals: noop,
+        hideViewIcons: noop,
+      },
+      geometryQueue: {
+        startGeometryLoadQueue: noop,
+        stopGeometryLoadQueue: noop,
+      },
+      cards: {
+        refreshAmbientCards: noop,
+        teardownAmbientCards: noop,
+      },
+      presentation: { notifyListeners: noop },
+    },
+  });
+
+  lifecycle.setAutoManaged(false, { promote: true });
+  assert.equal(state._activeCameraId, 'cam-1');
+  assert.equal(state._openingCameraProvisional, true);
+  assert.deepEqual(projectionCalls, []);
+  assert.deepEqual(frameCalls, []);
+});
+
+test('cold ground-prior init timeout trims wait to 2 s and applies late ground priors when they arrive', async (t) => {
+  assert.equal(GROUND_PRIOR_INIT_WAIT_MS, 2000);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const noop = () => {};
+  const { viewer } = viewerWithCamera();
+  viewer.scene = { canvas: {}, pick: () => null };
+  const fake = fakeInput(viewer);
+  t.after(() => fake.destroy());
+  let resolvePriors;
+  const priorsPromise = new Promise((resolve) => {
+    resolvePriors = resolve;
+  });
+  const lateApplied = [];
+  const state = {
+    _enabled: false,
+    _records: [],
+    _recordById: new Map(),
+    _listeners: new Set(),
+  };
+  const lifecycle = createLifecycle({
+    state,
+    services: {
+      sprites: {},
+      activation: { activateCctvCameraFromWorldClick: noop },
+      picking: {
+        resolvePickId: () => null,
+        registerPickOwner: noop,
+        unregisterPickOwner: noop,
+        clickCard: () => null,
+        registerClickClaim: noop,
+        unregisterClickClaim: noop,
+      },
+      focus: { onFocusTargetAppear: () => noop },
+      render: { releaseContinuousRender: noop },
+    },
+    parts: {
+      catalog: {
+        loadCameraSources: async () => [],
+        buildCatalogFromSources: () => [
+          {
+            id: 'cam-cold-1',
+            lat: 30.27,
+            lon: -97.74,
+            groundElevationM: 150,
+            mountHeightM: 8,
+            rangeM: 120,
+          },
+        ],
+        seedCatalog: () => [],
+      },
+      calibration: {
+        loadCalibrationStore: () => new Map(),
+        normalizeCalibration: (v) => v,
+      },
+      model: {
+        ensureCameraPose: noop,
+      },
+      ground: {
+        resolveGroundPriors: () => priorsPromise,
+        shippedGroundPrior: () => null,
+        applyLateGroundPriors: (records, late) => {
+          lateApplied.push({ ids: records.map((r) => r.camera.id), late });
+        },
+        currentSurfaceRegime: () => 'terrain-globe',
+      },
+      rendering: {
+        createCameraIcons: noop,
+        addCameraIcon: noop,
+        refreshHorizonCulling: () => false,
+        refreshCoverageStyles: noop,
+      },
+      geometryQueue: {
+        stopGeometryLoadQueue: noop,
+        enqueueViewGeometry: noop,
+      },
+      cards: {
+        teardownAmbientCards: noop,
+        refreshAmbientCards: noop,
+        handleVisibilityChange: noop,
+      },
+      projection: {
+        clearProjectionOverlay: noop,
+      },
+      selection: {
+        bindCctvWorldClickGesture: () => noop,
+      },
+      hover: {
+        handleHoverMove: noop,
+      },
+      health: {
+        syncHealthState: async () => {},
+      },
+      presentation: {
+        notifyListeners: noop,
+      },
+      navigation: {
+        reopenNearestCamera: noop,
+      },
+    },
+  });
+
+  let initSettled = false;
+  const initPromise = lifecycle.methods.init(viewer).then(() => {
+    initSettled = true;
+  });
+
+  // Flush microtasks through loadCameraSources() so init reaches Promise.race.
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(initSettled, false);
+
+  // Just before 2 s, init is still waiting on the cold ground-prior batch.
+  t.mock.timers.tick(GROUND_PRIOR_INIT_WAIT_MS - 1);
+  await Promise.resolve();
+  assert.equal(initSettled, false);
+
+  // At 2 s (well short of the 8 s probe timeout), init completes on catalog
+  // fallback heights without stalling.
+  t.mock.timers.tick(1);
+  await initPromise;
+  assert.equal(initSettled, true);
+  assert.equal(state._catalogLoaded, true);
+  assert.equal(state._records.length, 1);
+  assert.equal(state._records[0].groundPrior, null);
+  assert.equal(state._records[0].camera.absoluteHeightM, 158);
+  assert.equal(lateApplied.length, 0);
+
+  // When the cold ground-prior upstream resolves later, applyLateGroundPriors
+  // upgrades the initialized records post-hoc.
+  const latePriors = [{ ellipsoid: 162.5, source: 'dem' }];
+  resolvePriors(latePriors);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(lateApplied, [
+    { ids: ['cam-cold-1'], late: latePriors },
+  ]);
+
+  lifecycle.detachViewListeners();
+});
+
+test('auto-managed Cameras over an MP4 camera at 22,000 m starts zero videos on Cameras row OFF and Smart Layers OFF, while pin and explicit pick still open it', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  const videoSrcAssignments = [];
+  let rafCallback = null;
+  globalThis.Image = class FakeImage {
+    set src(_) {}
+  };
+  globalThis.requestAnimationFrame = (cb) => {
+    rafCallback = cb;
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {
+    rafCallback = null;
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: (tag) => {
+      if (tag === 'video') {
+        return {
+          _src: '',
+          paused: true,
+          ended: false,
+          readyState: 0,
+          set src(val) {
+            this._src = val;
+            if (val) videoSrcAssignments.push(val);
+          },
+          get src() {
+            return this._src;
+          },
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          removeAttribute(name) {
+            if (name === 'src') this._src = '';
+          },
+          play: () => Promise.resolve(),
+          pause: () => {},
+          load: () => {},
+        };
+      }
+      return {
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          fillStyle: '',
+          strokeStyle: '',
+          font: '',
+          strokeRect: () => {},
+          fillRect: () => {},
+          clearRect: () => {},
+          drawImage: () => {},
+          fillText: () => {},
+          beginPath: () => {},
+          moveTo: () => {},
+          lineTo: () => {},
+          stroke: () => {},
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+        }),
+      };
+    },
+  };
+  t.after(() => {
+    globalThis.document = prevDocument;
+    globalThis.Image = prevImage;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  });
+
+  const { createCctvLayer } = await import('./index.js');
+  const { LayerLifecycle } = await import('../../data/lifecycle.js');
+  const { createSmartLayersController } = await import(
+    '../../smartLayers/controller.js'
+  );
+  const { SETTLE_MS } = await import('../../smartLayers/policy.js');
+  const { fakeDrawPort } = await import('../../testSupport/fakeDrawPort.mjs');
+  const { fromDegrees } = await import('../../geo/ellipsoid.js');
+
+  const createScenario = async () => {
+    videoSrcAssignments.length = 0;
+    rafCallback = null;
+
+    let now = 1_000;
+    let nextTimerId = 1;
+    const tasks = new Map();
+    const timers = {
+      now: () => now,
+      setTimeout(fn, ms) {
+        const id = nextTimerId++;
+        tasks.set(id, { at: now + Math.max(0, ms || 0), fn });
+        return id;
+      },
+      clearTimeout(id) {
+        tasks.delete(id);
+      },
+    };
+    const advance = async (ms) => {
+      const target = now + ms;
+      while (true) {
+        let earliest = null;
+        for (const [id, task] of tasks) {
+          if (task.at <= target && (!earliest || task.at < earliest.at)) {
+            earliest = { id, ...task };
+          }
+        }
+        if (!earliest) break;
+        tasks.delete(earliest.id);
+        now = earliest.at;
+        earliest.fn();
+        for (let i = 0; i < 8; i++) await Promise.resolve();
+      }
+      now = target;
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    };
+
+    const eyeLat = 30.27;
+    const eyeLon = -97.74;
+    const eyeHeightM = 22_000;
+    const listeners = new Map();
+    const emitCamera = (event) => {
+      for (const cb of listeners.get(event) || []) cb();
+    };
+    const pose = () => {
+      const position = fromDegrees(eyeLon, eyeLat, eyeHeightM);
+      const len = Math.hypot(position.x, position.y, position.z) || 1;
+      const direction = {
+        x: -position.x / len,
+        y: -position.y / len,
+        z: -position.z / len,
+      };
+      const lonRad = (eyeLon * Math.PI) / 180;
+      const right = { x: -Math.sin(lonRad), y: Math.cos(lonRad), z: 0 };
+      const up = {
+        x: right.y * direction.z - right.z * direction.y,
+        y: right.z * direction.x - right.x * direction.z,
+        z: right.x * direction.y - right.y * direction.x,
+      };
+      return {
+        lat: eyeLat,
+        lon: eyeLon,
+        position,
+        direction,
+        up,
+        right,
+        height: eyeHeightM,
+        pitch: (-45 * Math.PI) / 180,
+        fovy: Math.PI / 3,
+        aspectRatio: 16 / 9,
+      };
+    };
+
+    const cameraPort = {
+      pose,
+      visiblePoints: () => true,
+      on(event, cb) {
+        let set = listeners.get(event);
+        if (!set) {
+          set = new Set();
+          listeners.set(event, set);
+        }
+        set.add(cb);
+        return () => set.delete(cb);
+      },
+      flyToBounds: () => {},
+    };
+    const viewer = {
+      isDestroyed: () => false,
+      canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
+    };
+    const unbind = bindRenderer(viewer, {
+      capabilities: new Set(['iconTrueSize']),
+      draw: fakeDrawPort(),
+      camera: cameraPort,
+      query: { project: () => ({ x: 400, y: 300 }), pick: () => null },
+      globe: {
+        isGlobeVisible: () => true,
+        isSettled: () => true,
+        surfaceVersion: () => 1,
+        on: () => () => {},
+      },
+      frame: { requestRender: () => {}, on: () => () => {} },
+      input: { on: () => () => {}, setCameraInputEnabled: () => {} },
+    });
+
+    const cameras = [
+      {
+        id: 'mp4-city-cam',
+        name: 'Austin MP4',
+        city: 'Austin',
+        lon: -97.74,
+        lat: 30.27,
+        feedType: 'video',
+        feedKind: 'mp4',
+        streamUrl: 'https://example.test/city-live.mp4',
+        headingDeg: 0,
+        pitchDeg: -10,
+        fovDeg: 60,
+        rangeM: 120,
+        mountHeightM: 12,
+        groundElevationM: 150,
+        groundHeights: { mount: 150 },
+      },
+    ];
+    const cctvLayer = createCctvLayer({
+      presentation: {
+        markerMode: 'glow',
+        atlas: { stems: true, streetBadges: true, accent: '#5cc8ff' },
+      },
+      source: {
+        getCatalog: async () => ({ sources: cameras }),
+        getHealth: async () => ({}),
+        getFrameUrl: (c) => `/api/cctv/frame?id=${c.id}`,
+        getMediaUrl: (c) =>
+          c.id === 'mp4-city-cam' ? 'https://example.test/city-live.mp4' : '',
+      },
+      services: {
+        overlays: {
+          clearOverlaySource: () => {},
+          hitTestWorldOverlay: () => null,
+          setOverlayEntries: () => {},
+          setOverlaySourceVisible: () => {},
+        },
+        render: {
+          holdContinuousRender: () => {},
+          releaseContinuousRender: () => {},
+          governorRequestRender: () => {},
+        },
+        activation: {
+          CCTV_ACTIVATION_RESULT: {
+            ACTIVATED: 'activated',
+            UNCHANGED: 'unchanged',
+            NOT_FOUND: 'not-found',
+          },
+          activateCctvCameraFromWorldClick: () => {},
+        },
+        picking: {
+          resolvePickId: () => null,
+          findPickOwner: () => null,
+          registerPickOwner: () => {},
+          unregisterPickOwner: () => {},
+          registerClickClaim: () => {},
+          unregisterClickClaim: () => {},
+          clickCard: () => null,
+          isOwnedByOtherLayer: () => false,
+          isUnderOtherCard: () => false,
+        },
+        focus: {
+          focusNowMs: () => 0,
+          getFocusTarget: () => null,
+          focusPassIsNeeded: () => false,
+          advanceSpriteFocus: () => ({
+            factor: 1,
+            active: false,
+            transitioning: false,
+          }),
+          focusAlphaNeedsWrite: () => false,
+          onFocusTargetAppear: () => () => {},
+        },
+        terrain: {
+          resolveEllipsoidalGround: () => 0,
+          geoidUndulationAt: () => 0,
+        },
+        mesh: {
+          sampleMeshFloor: () => null,
+          sampleMeshFloorCells: async () => new Map(),
+          cachedMeshFloor: () => null,
+          resetMeshFloorCache: () => {},
+        },
+        ground: {
+          resolveGroundPriors: async () => null,
+          resolveGroundFloorCells: async () => new Map(),
+          cachedGroundFloor: () => null,
+          floorAltitudeM: () => 0,
+          warmGroundFloor: async () => {},
+        },
+        credits: {
+          addDataCredit: () => {},
+          removeDataCredit: () => {},
+          syncLayerCredits: () => {},
+        },
+        locations: { CITY_POIS: {} },
+        context: {
+          selectEntityContext: () => {},
+          clearSelectedEntityContextForLayer: () => {},
+        },
+        sprites: { spriteDrawOrder: () => 0 },
+      },
+    });
+
+    const manager = new LayerLifecycle(viewer);
+    manager.register(cctvLayer);
+    const store = new Map();
+    const storage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    };
+    const ctrl = createSmartLayersController({
+      manager,
+      camera: cameraPort,
+      timers,
+      storage,
+      startLayerIds: [],
+    });
+
+    const cleanup = async () => {
+      ctrl.destroy();
+      await manager.destroyLayer('cctv');
+      unbind();
+    };
+
+    try {
+      // Settle at City (22,000 m): Smart Layers enables Cameras auto-managed.
+      await advance(SETTLE_MS + 100);
+      await new Promise((r) => setTimeout(r, 0));
+      await advance(100);
+      if (typeof rafCallback === 'function') rafCallback();
+      assert.equal(manager.isEnabled('cctv'), true);
+      assert.equal(ctrl.isAuto('cctv'), true);
+      assert.equal(cctvLayer.getUIState().showProjection, true);
+      assert.equal(cctvLayer.getUIState().activeCameraId, null);
+      assert.deepEqual(videoSrcAssignments, []);
+    } catch (err) {
+      await cleanup();
+      throw err;
+    }
+
+    return {
+      manager,
+      ctrl,
+      cctvLayer,
+      emitCamera,
+      cleanup,
+    };
+  };
+
+  // 1. Cameras row toggle OFF from auto-managed state starts zero videos.
+  {
+    const s = await createScenario();
+    try {
+      await s.manager.setEnabled('cctv', false, { origin: 'user' });
+      if (typeof rafCallback === 'function') rafCallback();
+      assert.equal(s.manager.isEnabled('cctv'), false);
+      assert.equal(s.cctvLayer.getUIState().activeCameraId, null);
+      assert.deepEqual(
+        videoSrcAssignments,
+        [],
+        'turning Cameras row OFF must assign zero video sources',
+      );
+    } finally {
+      await s.cleanup();
+    }
+  }
+
+  // 2. Switching Smart Layers OFF from auto-managed state starts zero videos
+  //    and leaves activeCameraId === null.
+  {
+    const s = await createScenario();
+    try {
+      s.ctrl.setEnabled(false);
+      if (typeof rafCallback === 'function') rafCallback();
+      assert.equal(s.manager.isEnabled('cctv'), true);
+      assert.equal(s.ctrl.isAuto('cctv'), false);
+      assert.equal(s.cctvLayer.getUIState().activeCameraId, null);
+      assert.deepEqual(
+        videoSrcAssignments,
+        [],
+        'switching Smart Layers OFF must assign zero video sources',
+      );
+      // Settled move afterward must not spontaneously open a camera either.
+      s.emitCamera('moveEnd');
+      if (typeof rafCallback === 'function') rafCallback();
+      assert.equal(s.cctvLayer.getUIState().activeCameraId, null);
+      assert.deepEqual(videoSrcAssignments, []);
+    } finally {
+      await s.cleanup();
+    }
+  }
+
+  // 3. Explicitly pinning Cameras below 35 km restores the withheld opening
+  //    camera and starts projection normally.
+  {
+    const s = await createScenario();
+    try {
+      await s.ctrl.pin('cctv');
+      if (typeof rafCallback === 'function') rafCallback();
+      assert.equal(s.ctrl.isAuto('cctv'), false);
+      assert.equal(s.cctvLayer.getUIState().activeCameraId, 'mp4-city-cam');
+      assert.deepEqual(videoSrcAssignments, [
+        'https://example.test/city-live.mp4',
+      ]);
+    } finally {
+      await s.cleanup();
+    }
+  }
+
+  // 4. Explicitly picking a camera while auto-managed opens and projects it.
+  {
+    const s = await createScenario();
+    try {
+      const picked = s.cctvLayer.pickById('mp4-city-cam', { center: false });
+      assert.equal(picked, true);
+      if (typeof rafCallback === 'function') rafCallback();
+      assert.equal(s.cctvLayer.getUIState().activeCameraId, 'mp4-city-cam');
+      assert.deepEqual(videoSrcAssignments, [
+        'https://example.test/city-live.mp4',
+      ]);
+    } finally {
+      await s.cleanup();
+    }
+  }
 });
