@@ -3847,32 +3847,51 @@ Playing, the layer stays a snapshot ahead of the time, and play does not pass a
 snapshot still loading for more than 8 seconds. Those snapshots apply as polls
 do, so contacts move on smoothly: aircraft are drawn at the clock's time
 rather than behind it, and vessels between two fixes move along the great
-circle, never past the newer one. Drawn vessels move again once the fastest
-of them would have moved half a pixel on screen at the speed it last moved,
-at least once a second, and at once when the camera moves or changes height
-by a tenth of its height or the view zooms, with frames asked for as for
-placed live vessels; vessels out of view move on a share of them each frame,
-each within 250 ms, and one that comes into view is moved to the time first. Records, absences and the Layers panel's age
-are judged at the clock's time. Outside the coverage the layer shows no
-contacts and loads nothing; while the coverage is unknown it loads nothing and
-clears nothing. A snapshot that fails clears the time and is asked again after
-5 seconds; one the source drops for a newer request (an `AbortError`) is no
-failure, and nothing is cleared. A layer has one snapshot loading at a time:
-the older is aborted before a newer starts. Moving the view while vessels follow the clock asks for the new
-area at the same time. Back at live the layer polls at once and keeps the
-contacts it shows until that live snapshot answers; it then stands in for every
-contact. A contact it has keeps its icon and model: an aircraft eases from
-where it is drawn onto its live path (unless that is farther than a jump would
-be, 5 km; a placed aircraft over a recovery's time, nose along the way, and a
-new answer while that ease runs eases on from where it is then), and a vessel
-moves to its live fix. A contact it lacks is judged as a live poll judges any
-absence, as last seen at its newest fix rather than when it was loaded: a
-partial snapshot keeps only those fixed within five minutes, the tracked
-aircraft stays only while its newest fix is under ten minutes old and it has
-not landed, the selected vessel is held as a live refresh holds it, and the
-rest go at once (no missed-poll grace); the tracked aircraft's trail goes on. A live poll already out when
-the clock comes back to live is the one that takes over. A live snapshot that fails, or that brings no
-vessels, clears the layer; one dropped for a newer poll clears nothing.
+circle, never past the newer one. Playing up to now, where the end of the
+source's coverage moves on with the wall clock, the layer asks for that end
+about once a second, and never before the previous ask answers. A jump, a move
+back that reloads an older step and a request the source drops reset that
+wait: the end may be asked for again once nothing loads. The layer does not
+hold play between those asks, since a hold at a moving end would stand play
+still until the next ask. While one loads, play waits for it as for any
+snapshot, unless play has already passed where it would wait; then it waits
+only once it reaches the end asked for. So faster than real time, wherever the
+timeline reaches past the layer's coverage (to now, or to a later layer such
+as Satellites), play runs on past a coverage end that moves or grows between
+those asks, and the layer is cleared once play leaves its coverage. A coverage
+end published in steps rather than with the wall clock can also leave play
+just past it at 1x when its snapshot answers, so the layer is cleared and
+loads again once that end moves on. This happened before too, but play now
+trails the wall clock by one answer instead of two, so it reaches such an end
+more often; it stops once play falls an interval of that end behind, and with
+ends far apart it may not stop, as before. Drawn vessels move again once the
+fastest of them would have moved half a pixel on screen at the speed it last
+moved, at least once a second, and at once when the camera moves or changes
+height by a tenth of its height or the view zooms, with frames asked for as
+for placed live vessels; vessels out of view move on a share of them each
+frame, each within 250 ms, and one that comes into view is moved to the time
+first. Records, absences and the Layers panel's age are judged at the clock's
+time. Outside the coverage the layer shows no contacts and loads nothing;
+while the coverage is unknown it loads nothing and clears nothing. A snapshot
+that fails clears the time and is asked again after 5 seconds; one the source
+drops for a newer request (an `AbortError`) is no failure, and nothing is
+cleared. A layer has one snapshot loading at a time: the older is aborted
+before a newer starts. Moving the view while vessels follow the clock asks for
+the new area at the same time. Back at live the layer polls at once and keeps
+the contacts it shows until that live snapshot answers; it then stands in for
+every contact. A contact it has keeps its icon and model: an aircraft eases
+from where it is drawn onto its live path (unless that is farther than a jump
+would be, 5 km; a placed aircraft over a recovery's time, nose along the way,
+and a new answer while that ease runs eases on from where it is then), and a
+vessel moves to its live fix. A contact it lacks is judged as a live poll
+judges any absence, as last seen at its newest fix rather than when it was
+loaded: a partial snapshot keeps only those fixed within five minutes, the
+tracked aircraft stays only while its newest fix is under ten minutes old and
+it has not landed, the selected vessel is held as a live refresh holds it, and
+the rest go at once (no missed-poll grace); the tracked aircraft's trail goes
+on. A live poll already out when the clock comes back to live is the one that
+takes over. A live snapshot that fails, or that brings no vessels, clears the
+layer; one dropped for a newer poll clears nothing.
 
 A timeline may also declare `spanMs`: each record of a snapshot at a time then
 carries `fixes`, `{ atMs, lat, lon, altitudeM?, onGround?, courseDeg?, speedMps? }` in time order, its
@@ -3909,7 +3928,12 @@ Playing on with fixes, the layer asks for the next step 4 seconds of play
 ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead), and play
 holds only a minute short of where the newest snapshot's fixes end (as far as
 nine in ten of its records' fixes reach, at most the declared span; the minute
-at most half of it), not at the step still loading. An aircraft keeps the fixes it holds
+at most half of it), not at the step still loading. Play already past that
+point is not held for a fixed coverage end short of the next step: holding at
+every end asked for would also hold fast play for one more answer at an end
+that moves on. So at any rate, wherever the timeline reaches past the layer's
+coverage, a frame that passes that end while its snapshot still loads steps
+over it, and that snapshot is not shown. An aircraft keeps the fixes it holds
 when the next snapshot's run reaches back over them: only the last of them,
 made again from the new run, and the fixes past it are made and added.
 
