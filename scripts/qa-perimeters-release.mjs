@@ -1,42 +1,31 @@
 #!/usr/bin/env node
 /**
- * qa-perimeters-release.mjs — what the Fire Perimeters layer keeps after it
- * is turned off, over a few on/off cycles, on Cesium.
+ * qa-perimeters-release.mjs — the WebGL buffers and scene primitives the
+ * Fire Perimeters layer leaves after each turn off, over a few on/off
+ * cycles, on Cesium.
  *
- * Drives the real app in headless Chromium against a keyless dev server:
  *   GOOGLE_MAPS_API_KEY= CESIUM_ION_TOKEN= npm run dev -- --port 5199
  *   node scripts/qa-perimeters-release.mjs --url http://localhost:5199
  *
- * The layer is made in the page over the app's viewer, with a source that
- * serves the synthetic peak day (scripts/fixtures/perimeterPeak.mjs), and
- * registered through the dev QA seam, so the data manager turns it on and
- * off as it does a catalog layer (the release trim after a disable
- * included). Smart Layers are off, so nothing else turns a layer on. After
- * each turn on, and each turn off, it waits until no WebGL buffer has
- * changed for `--quiet-ms`, collects garbage and reads:
- * - the WebGL buffers alive and their bytes, counted by wrapping
- *   `bindBuffer`, `bufferData` and `deleteBuffer` before the app starts;
- * - the primitives in the scene (`scene.primitives`, nested collections
- *   counted through);
- * - the page's JS heap after a collection;
- * - the GPU process's footprint (macOS `footprint`, else its RSS).
+ * The layer serves the synthetic peak day (scripts/fixtures/perimeterPeak.mjs)
+ * and is registered through `__gevQaRegisterLayer`, so the data manager
+ * turns it on and off as it does a catalog layer. A read waits until the
+ * layer's primitives are ready and no WebGL buffer has changed for
+ * `--quiet-ms`. A refused turn on or off, a read that times out, or a turn
+ * on that draws nothing ends the run with exit code 1 and no result.
  *
  * Options:
  *   --cycles 3
  *   --height 900000  camera height, metres
- *   --dpr 2          device scale factor
- *   --layer /src/layers/perimeters/index.js
- *                    the layer module the page imports (see
- *                    qa-perimeters-perf.mjs for timing another version)
+ *   --no-ids         pieces without `pieces[].id`, drawn whole
  *   --catalog        the app's own Fire Perimeters layer and its live WFIGS
- *                    feed instead (needs the network; --layer is unused)
+ *                    feed instead (needs the network; --no-ids is unused)
  *   --quiet-ms 3000
  *   --json out.json
  *   --no-sandbox     Chromium without its sandbox, where it cannot start with it
  */
 
 import puppeteer from 'puppeteer';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const argv = process.argv.slice(2);
@@ -48,12 +37,11 @@ const APP_URL = opt('--url', 'http://localhost:5199');
 const CYCLES = Number(opt('--cycles', '3'));
 const QUIET_MS = Number(opt('--quiet-ms', '3000'));
 const HEIGHT = Number(opt('--height', '900000'));
-const DPR = Number(opt('--dpr', '2'));
-const LAYER = opt('--layer', '/src/layers/perimeters/index.js');
+const IDS = !argv.includes('--no-ids');
 const JSON_OUT = opt('--json', null);
 const CATALOG = argv.includes('--catalog');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const MB = (bytes) => Math.round((bytes / 1048576) * 10) / 10;
+const MiB = (bytes) => Math.round((bytes / 1048576) * 10) / 10;
 
 /** Count WebGL buffers alive and their bytes, in `window.__glBuffers`. */
 function countBuffers() {
@@ -107,52 +95,22 @@ function countBuffers() {
   }
 }
 
-/** The GPU process's footprint in bytes (RSS where `footprint` fails). */
-function gpuProcessBytes(browserPid) {
-  const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,rss=,command='], {
-    encoding: 'utf8',
-  })
-    .split('\n')
-    .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/))
-    .filter(Boolean);
-  const gpu = rows.find(
-    ([, , ppid, , command]) =>
-      Number(ppid) === browserPid && command.includes('--type=gpu-process'),
-  );
-  if (!gpu) return null;
-  const pid = gpu[1];
-  try {
-    const out = execFileSync('footprint', ['-p', pid], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    const m = out.match(/Footprint:\s+([\d.]+)\s+(KB|MB|GB)/i);
-    if (m)
-      return {
-        kind: 'footprint',
-        bytes:
-          Number(m[1]) *
-          { KB: 1024, MB: 1048576, GB: 1073741824 }[m[2].toUpperCase()],
-      };
-  } catch {
-    /* RSS below */
-  }
-  return { kind: 'rss', bytes: Number(gpu[3]) * 1024 };
-}
-
 const browser = await puppeteer.launch({
   headless: 'new',
   protocolTimeout: 600_000,
   args: [
     ...(argv.includes('--no-sandbox') ? ['--no-sandbox'] : []),
     '--window-size=1440,900',
-    '--use-angle=metal',
+    ...(process.platform === 'darwin'
+      ? ['--use-angle=metal']
+      : ['--use-gl=angle', '--use-angle=swiftshader']),
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
     '--disable-background-timer-throttling',
   ],
 });
 
+const rows = [];
 try {
   const page = await browser.newPage();
   page.on('pageerror', (e) =>
@@ -165,11 +123,10 @@ try {
   await page.setViewport({
     width: 1440,
     height: 860,
-    deviceScaleFactor: DPR,
+    deviceScaleFactor: 2,
   });
   await page.evaluateOnNewDocument(countBuffers);
-  // Smart Layers off: they would turn the catalog's Fire Perimeters on over
-  // the fires, beside the layer measured here.
+  // Smart Layers would turn Fire Perimeters back on over the fires between reads.
   await page.evaluateOnNewDocument(() => {
     try {
       localStorage.setItem('gev:smart-layers:v1', '0');
@@ -177,8 +134,6 @@ try {
       /* storage unavailable */
     }
   });
-  const cdp = await page.createCDPSession();
-  await cdp.send('Performance.enable');
   await page.goto(`${APP_URL}/?welcome=0`, {
     waitUntil: 'domcontentloaded',
     timeout: 120_000,
@@ -192,16 +147,22 @@ try {
   );
   await sleep(8000);
   await page.keyboard.press('Escape');
-  await page.evaluate(async (height) => {
+  const left = await page.evaluate(async (height) => {
     const gev = window.__godsEyeView;
     const v = gev.viewer;
     v.camera.cancelFlight?.();
+    const refused = [];
     for (const [id, entry] of gev.dataManager.layers)
       if (entry.enabled)
         try {
-          await gev.dataManager.setEnabled(id, false, { origin: 'user' });
+          if (
+            (await gev.dataManager.setEnabled(id, false, {
+              origin: 'user',
+            })) === false
+          )
+            refused.push(id);
         } catch {
-          /* left on */
+          refused.push(id);
         }
     v.camera.setView({
       destination: v.scene.globe.ellipsoid.cartographicToCartesian({
@@ -217,40 +178,96 @@ try {
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
+
+    const all = (collection, out = []) => {
+      for (let i = 0; i < collection.length; i++) {
+        const p = collection.get(i);
+        out.push(p);
+        if (typeof p?.get === 'function' && Number.isFinite(p.length))
+          all(p, out);
+      }
+      return out;
+    };
+    const primitives = () => [
+      ...all(v.scene.primitives),
+      ...all(v.scene.groundPrimitives),
+    ];
+    let before = new WeakSet();
+    // The primitives there before a turn on are not the layer's.
+    window.__qaMarkPrimitives = () => {
+      before = new WeakSet(primitives());
+    };
+    window.__qaPrimitivesReady = () =>
+      primitives().every((p) => before.has(p) || p?.ready !== false);
+    return refused;
   }, HEIGHT);
+  if (left.length) throw new Error(`could not turn off: ${left.join(', ')}`);
 
   const layerId = CATALOG
     ? 'fire-perimeters'
-    : await page.evaluate(async (layerUrl) => {
-        const { createFirePerimetersLayer } = await import(layerUrl);
+    : await page.evaluate(async (ids) => {
+        const { createFirePerimetersLayer } =
+          await import('/src/layers/perimeters/index.js');
         const { overlayHost } = await import('/src/app/layers/overlayHost.js');
         const { perimeterPeak, peakSnapshot } =
           await import('/scripts/fixtures/perimeterPeak.mjs');
         const peak = perimeterPeak();
         const layer = createFirePerimetersLayer({
-          source: { getSnapshot: async () => peakSnapshot(peak, peak.start) },
+          source: {
+            getSnapshot: async () => peakSnapshot(peak, peak.start, { ids }),
+          },
           overlayHost,
         });
         layer.id = 'qa-fire-perimeters-release';
         const gev = window.__godsEyeView;
         return window.__gevQaRegisterLayer(gev.dataManager, layer);
-      }, LAYER);
+      }, IDS);
 
-  /** Wait until no buffer changed for QUIET_MS, collect, and read. */
-  async function read(label) {
+  async function read(label, { turnedOn = false } = {}) {
     const deadline = Date.now() + 120_000;
-    const since = await page.evaluate(() => performance.now());
-    while (Date.now() < deadline) {
-      const idle = await page.evaluate(
-        (since) =>
-          performance.now() - Math.max(since, window.__glBuffers.changedAt),
-        since,
-      );
-      if (idle >= QUIET_MS) break;
-      await sleep(250);
+    let timedOut = false;
+    if (turnedOn) {
+      while (!(await page.evaluate(() => window.__qaPrimitivesReady()))) {
+        if (Date.now() >= deadline) break;
+        await sleep(250);
+      }
+      const remaining = deadline - Date.now();
+      timedOut =
+        remaining <= 0 ||
+        !(await page.evaluate(
+          (remaining) =>
+            new Promise((resolve) => {
+              const scene = window.__godsEyeView.viewer.scene;
+              const off = scene.postRender.addEventListener(() => {
+                clearTimeout(timer);
+                off();
+                resolve(true);
+              });
+              const timer = setTimeout(() => {
+                off();
+                resolve(false);
+              }, remaining);
+              scene.requestRender();
+            }),
+          remaining,
+        ));
     }
-    await cdp.send('HeapProfiler.collectGarbage');
-    await sleep(300);
+    if (!timedOut) {
+      const since = await page.evaluate(() => performance.now());
+      while (true) {
+        const idle = await page.evaluate(
+          (since) =>
+            performance.now() - Math.max(since, window.__glBuffers.changedAt),
+          since,
+        );
+        if (idle >= QUIET_MS) break;
+        if (Date.now() >= deadline) {
+          timedOut = true;
+          break;
+        }
+        await sleep(250);
+      }
+    }
     const page_ = await page.evaluate(() => {
       const scene = window.__godsEyeView.viewer.scene;
       const count = (collection) => {
@@ -270,12 +287,11 @@ try {
         groundPrimitives: count(scene.groundPrimitives),
       };
     });
-    const { metrics } = await cdp.send('Performance.getMetrics');
-    const heap = metrics.find((m) => m.name === 'JSHeapUsedSize')?.value ?? 0;
-    const gpu = gpuProcessBytes(browser.process().pid);
-    const row = { label, ...page_, heap, gpu: gpu?.bytes ?? null };
+    const row = { label, ...page_ };
+    if (timedOut) row.timedOut = true;
+    if (turnedOn && row.buffers <= base.buffers) row.noLoad = true;
     console.log(
-      `${label.padEnd(10)} buffers ${String(row.buffers).padStart(5)} / ${String(MB(row.bufferBytes)).padStart(6)} MB, primitives ${row.primitives}+${row.groundPrimitives} ground, JS heap ${MB(heap)} MB, GPU process ${gpu ? `${MB(gpu.bytes)} MB (${gpu.kind})` : 'n/a'}`,
+      `${label.padEnd(10)} buffers ${String(row.buffers).padStart(5)} / ${String(MiB(row.bufferBytes)).padStart(6)} MiB, primitives ${row.primitives}+${row.groundPrimitives} ground${row.noLoad ? ' (no load)' : ''}${timedOut ? ' (timed out)' : ''}`,
     );
     return row;
   }
@@ -289,22 +305,34 @@ try {
       layerId,
       on,
     );
-    if (done === false) console.warn(`setEnabled(${on}) refused`);
+    if (done === false) throw new Error(`setEnabled(${on}) refused`);
   };
 
-  const rows = [await read('baseline')];
+  const base = await read('baseline');
+  rows.push(base);
   for (let i = 1; i <= CYCLES; i++) {
+    await page.evaluate(() => window.__qaMarkPrimitives());
     await setEnabled(true);
-    rows.push(await read(`on ${i}`));
+    rows.push(await read(`on ${i}`, { turnedOn: true }));
     await setEnabled(false);
     rows.push(await read(`off ${i}`));
   }
-  const base = rows[0];
-  const lastOff = rows.at(-1);
-  console.log(
-    `after ${CYCLES} cycles, off vs baseline: buffers ${lastOff.buffers - base.buffers} (${MB(lastOff.bufferBytes - base.bufferBytes)} MB), primitives ${lastOff.primitives - base.primitives}+${lastOff.groundPrimitives - base.groundPrimitives} ground`,
-  );
-  if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify(rows, null, 2));
+  const problems = [];
+  for (const row of rows) {
+    if (row.timedOut) problems.push(`${row.label} timed out`);
+    if (row.noLoad)
+      problems.push(`${row.label} draws nothing over the baseline`);
+  }
+  if (problems.length) {
+    for (const reason of problems) console.error(`no result: ${reason}`);
+    process.exitCode = 1;
+  } else {
+    const lastOff = rows.at(-1);
+    console.log(
+      `after ${CYCLES} cycles, off vs baseline: buffers ${lastOff.buffers - base.buffers} (${MiB(lastOff.bufferBytes - base.bufferBytes)} MiB), primitives ${lastOff.primitives - base.primitives}+${lastOff.groundPrimitives - base.groundPrimitives} ground`,
+    );
+  }
 } finally {
   await browser.close();
+  if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify(rows, null, 2));
 }

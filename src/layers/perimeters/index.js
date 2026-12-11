@@ -506,7 +506,6 @@ export function createFirePerimetersLayer({
       _drawing = createPerimeterDrawing({
         draw: _draw,
         prefix: _setPrefix,
-        show: () => _enabled,
         gpuMarkers: capabilities.has('iconTrueSize'),
         setDrawn: capabilities.has('setDrawn'),
       });
@@ -518,7 +517,7 @@ export function createFirePerimetersLayer({
       console.log('[Data:FirePerimeters] Initialized');
     },
 
-    enable() {
+    enable(_viewerArg, { compensation = false } = {}) {
       _enabled = true;
       overlayHost?.setVisible?.(PERIMETER_OVERLAY_SOURCE_ID, true);
       overlayHost?.setVisible?.(PERIMETER_LABEL_SOURCE_ID, true);
@@ -534,6 +533,9 @@ export function createFirePerimetersLayer({
           if (_enabled && _fireById.size > MAX_SOURCE_COHORT_LIMIT)
             publishLabels();
         }) ?? null;
+      // A turn-off the data manager cancelled has let the drawing go already:
+      // read again before the layer counts as on.
+      if (compensation) return layer.update();
     },
 
     disable() {
@@ -665,27 +667,16 @@ export function createFirePerimetersLayer({
     },
 
     destroy() {
-      _request?.abort();
-      _request = null;
-      removeClickHandler();
-      _offLocale?.();
-      _offLocale = null;
-      _offCamera?.();
-      _offCamera = null;
-      clearSelection();
+      layer.disable();
       _fireById = new Map();
-      _drawing?.dispose();
       _drawing = null;
       _areaByFire = new Map();
-      _byPieceId = null;
-      _drawnKey = null;
       _at = null;
       _note = null;
       _inciwebIndex = [];
       _indexFetchedAt = 0;
       _linkPublications.clear();
       _viewer = null;
-      _enabled = false;
       _draw = null;
       _lastUpdate = null;
       _lastError = null;

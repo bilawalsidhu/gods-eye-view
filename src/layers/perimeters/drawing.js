@@ -204,14 +204,13 @@ function partsByFire(parts) {
 
 /**
  * The draw sets of one layer, on `draw` (draw.d.ts `DrawPort`), their ids
- * starting `prefix`. `show()` says whether new sets show; `gpuMarkers`,
- * whether the renderer's moving-icon path takes the markers; `setDrawn`,
- * whether its shape and line sets say `drawn` (draw.d.ts `DrawnSet`).
+ * starting `prefix`. `gpuMarkers` says whether the renderer's moving-icon
+ * path takes the markers; `setDrawn`, whether its shape and line sets say
+ * `drawn` (draw.d.ts `DrawnSet`).
  */
 export function createPerimeterDrawing({
   draw,
   prefix,
-  show,
   gpuMarkers = false,
   setDrawn = false,
 }) {
@@ -257,7 +256,6 @@ export function createPerimeterDrawing({
     const spec = {
       id: `${prefix}:${count++}:${kind}`,
       clampTo: 'both',
-      show: show(),
       drawOrder: PERIMETER_DRAW_ORDER[kind],
     };
     return kind === 'fills' ? draw.shapes(spec) : draw.lines(spec);
@@ -789,7 +787,6 @@ export function createPerimeterDrawing({
     if (joined === markersKey) return;
     markers ??= draw.icons({
       id: `${prefix}:${count++}:markers`,
-      show: show(),
       horizonCull: true,
       drawOrder: spriteDrawOrder('fire-perimeters'),
     });
