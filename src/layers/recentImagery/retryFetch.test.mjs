@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { withRetry } from './retryFetch.js';
+
+/** A fetch answering from `answers` in turn, recording each call. */
+function scripted(answers) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    const next = answers[calls.length - 1];
+    if (next instanceof Error) throw next;
+    return typeof next === 'function' ? next() : next;
+  };
+  return { fetchImpl, calls };
+}
+
+function clock() {
+  let at = 0;
+  const slept = [];
+  return {
+    slept,
+    now: () => at,
+    sleep: async (ms) => {
+      slept.push(ms);
+      at += ms;
+    },
+  };
+}
+
+const status = (code, headers = {}) =>
+  new Response(code === 204 ? null : 'x', { status: code, headers });
+
+test('a throttled request waits as long as Retry-After asks and tries again', async () => {
+  const { fetchImpl, calls } = scripted([
+    status(429, { 'Retry-After': '2' }),
+    status(200),
+  ]);
+  const time = clock();
+  const response = await withRetry(fetchImpl, { ...time, random: () => 0.5 })(
+    'https://example.test/a',
+    { headers: { X: '1' } },
+  );
+  assert.equal(response.status, 200);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(time.slept, [2000]);
+  assert.deepEqual(calls[1].init, { headers: { X: '1' } });
+});
+
+test('503, 502, 504 and 500 back off exponentially without a Retry-After', async () => {
+  for (const code of [500, 502, 503, 504]) {
+    const { fetchImpl, calls } = scripted([status(code), status(code), status(206)]);
+    const time = clock();
+    const response = await withRetry(fetchImpl, { ...time, random: () => 0.5 })(
+      'u',
+    );
+    assert.equal(response.status, 206, String(code));
+    assert.equal(calls.length, 3);
+    assert.deepEqual(time.slept, [500, 1000]);
+  }
+});
+
+test('other failures come back at once, without a retry', async () => {
+  for (const code of [400, 403, 404, 416]) {
+    const { fetchImpl, calls } = scripted([status(code), status(200)]);
+    const time = clock();
+    const response = await withRetry(fetchImpl, time)('u');
+    assert.equal(response.status, code);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(time.slept, []);
+  }
+});
+
+test('after the last attempt the last throttled answer is returned for the caller to report', async () => {
+  const { fetchImpl, calls } = scripted([status(503), status(503), status(503)]);
+  const time = clock();
+  const response = await withRetry(fetchImpl, { ...time, random: () => 0.5 })(
+    'u',
+  );
+  assert.equal(response.status, 503);
+  assert.equal(calls.length, 3);
+});
+
+test('a Retry-After longer than the budget left is not waited out', async () => {
+  const { fetchImpl, calls } = scripted([
+    status(429, { 'Retry-After': '3600' }),
+    status(200),
+  ]);
+  const time = clock();
+  const response = await withRetry(fetchImpl, time)('u');
+  assert.equal(response.status, 429);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(time.slept, []);
+});
+
+test('a network failure is tried once more, an abort never', async () => {
+  const net = scripted([new TypeError('Failed to fetch'), status(200)]);
+  const time = clock();
+  const ok = await withRetry(net.fetchImpl, { ...time, random: () => 0.5 })(
+    'u',
+  );
+  assert.equal(ok.status, 200);
+  assert.equal(net.calls.length, 2);
+
+  const abort = new DOMException('stopped', 'AbortError');
+  const aborted = scripted([abort, status(200)]);
+  await assert.rejects(withRetry(aborted.fetchImpl, clock())('u'), abort);
+  assert.equal(aborted.calls.length, 1);
+});
+
+test('an abort during the wait stops the retry', async () => {
+  const controller = new AbortController();
+  const { fetchImpl, calls } = scripted([status(503), status(200)]);
+  const retrying = withRetry(fetchImpl, {
+    sleep: async () => controller.abort(),
+    now: () => 0,
+  });
+  await assert.rejects(
+    retrying('u', { signal: controller.signal }),
+    (error) => error.name === 'AbortError',
+  );
+  assert.equal(calls.length, 1);
+});
+
+test('the default wait ends early when the request is aborted', async () => {
+  const controller = new AbortController();
+  const { fetchImpl } = scripted([status(429, { 'Retry-After': '5' })]);
+  const pending = withRetry(fetchImpl)('u', { signal: controller.signal });
+  setTimeout(() => controller.abort(), 10);
+  const started = Date.now();
+  await assert.rejects(pending, (error) => error.name === 'AbortError');
+  assert.ok(Date.now() - started < 2000);
+});

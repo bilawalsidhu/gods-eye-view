@@ -879,3 +879,36 @@ test('measureCloud refuses a day that is not 10 m', async () => {
     /10 m/,
   );
 });
+
+test('the real fetches wait out a busy NASA or Earth Search answer and ask again', async (t) => {
+  const seen = { stac: 0, cmr: 0 };
+  const busy = new Set();
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const href = String(url);
+    const host = href.startsWith('https://cmr.') ? 'cmr' : 'stac';
+    seen[host] += 1;
+    // The first call to each URL is turned away with "busy, try now".
+    if (!busy.has(href)) {
+      busy.add(href);
+      return new Response('', {
+        status: host === 'cmr' ? 503 : 429,
+        headers: { 'Retry-After': '0' },
+      });
+    }
+    return host === 'cmr'
+      ? new Response(JSON.stringify(cmrDay(href)))
+      : new Response(JSON.stringify({ features: [], links: [] }));
+  });
+  const source = createRecentImagerySource({ cog: null });
+  const result = await source.search({
+    box: STAC_BOX,
+    days: 3,
+    now: '2026-12-01T12:00:00Z',
+  });
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.candidates.some((c) => c.key === 'S30:2026-11-30'));
+  assert.ok(seen.stac >= 2, 'Earth Search was asked again');
+  assert.ok(seen.cmr >= 2, 'CMR was asked again');
+  assert.equal(seen.stac % 2, 0, 'each Earth Search URL twice');
+  assert.equal(seen.cmr % 2, 0, 'each CMR URL twice');
+});
