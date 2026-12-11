@@ -814,21 +814,134 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
-.run-setup__head {
+/* Text at Context's sizes: the heading as a card's title. */
+.run-setup .run-setup__head {
   display: flex;
   align-items: center;
   gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02rem;
 }
-.run-setup__close {
-  margin-left: auto;
+.run-setup__close-word {
+  margin-inline-start: auto;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: rgba(199, 214, 222, 0.75);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.run-setup__close-word:hover,
+.run-setup__close-word:focus-visible {
+  color: var(--accent);
+}
+/* New area: the shapes that fit, then Setup waits while Draw takes one. */
+.run-setup__new-area {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.run-setup__new-area-label {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.run-setup__new-area-shapes {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+/* Draw's pictograms, one row across the card, each named by its tooltip. */
+.run-setup .run-setup__new-area-shapes .ui-button--action {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 1.9rem;
+  padding: 0;
+  justify-content: center;
+}
+.run-setup__new-area-shapes .material-symbols-outlined {
+  font-size: 1.05rem;
+}
+/* New area's colour: a circle after the shapes; open, Draw's five colours
+   float above it, over the card, as a reaction picker does. */
+.run-setup .run-setup__color {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  margin-inline-start: 4px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.run-setup .run-setup__color:is(:hover, [aria-expanded='true']) {
+  border-color: var(--text-primary);
+}
+.run-setup .run-setup__color:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.run-setup__colors {
+  position: absolute;
+  right: -4px;
+  bottom: calc(100% + 6px);
+  z-index: 3;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(12, 12, 20, 0.96);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.run-setup__colors .draw-color {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.run-setup__colors .draw-color:is(.active, :focus-visible) {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+.run-setup__drawing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid rgba(0, 212, 255, 0.45);
+  border-radius: 7px;
+  background: rgba(0, 212, 255, 0.06);
+}
+.run-setup__drawing-head {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.run-setup .run-setup__cancel-drawing {
+  align-self: flex-start;
 }
 .run-setup__summary,
 .run-setup__place-detail,
 .run-setup__hint {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.7rem;
   color: var(--text-secondary);
 }
 .run-setup__place-detail {
@@ -845,7 +958,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   flex-direction: column;
   gap: 8px;
   padding: 4px 0 8px;
-  font-size: 12px;
+  font-size: 0.68rem;
   color: var(--text-secondary);
 }
 .run-setup__field {
@@ -855,12 +968,34 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__field > span {
   flex: 0 1 50%;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
 }
 /* Chips, segmented and slider options: the Data Layers rows' controls, set
    flush with the card's other fields. */
-.run-setup__options {
+.run-setup .run-setup__options {
   padding-left: 0;
   margin-top: 0;
+}
+/* Their text at Context's scale too: labels as Runs on, each option's word
+   as Context's actions, the slider's marks as its labels. */
+.run-setup :is(.data-toggle-segmented-label, .data-toggle-slider-head) {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.run-setup .data-toggle-controls .data-toggle-segmented {
+  max-width: none;
+}
+.run-setup .data-toggle-controls .data-toggle-segment {
+  min-height: 24px;
+  font-size: 9.5px;
+}
+.run-setup .data-toggle-slider-ticks {
+  font-size: 9px;
 }
 .workflow-scope__select,
 .run-setup__field :is(select, input:not([type='checkbox'], [type='range'])) {
@@ -878,9 +1013,15 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   bottom: 0;
   z-index: 1;
   padding: 8px 0 2px;
-  /* Painted like Context's header and radio foot, so options scroll under it. */
-  background: rgba(12, 12, 20, 0.96);
-  border-top: 1px solid var(--glass-border);
+  /* Unpainted: the panel is see-through glass, so any paint showed as a
+     bar across the card. Options that scroll under it blur behind Run. */
+  backdrop-filter: blur(6px);
+}
+/* An Edit's foot: Update this run, then Cancel beside it. */
+.run-setup__foot--edit {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 6px;
 }
 /* The one primary action here: full width, icon and word on one line. */
 #global-context-panel .run-setup__run {
@@ -890,9 +1031,13 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  padding: 8px 12px;
-  font-size: 11px;
-  letter-spacing: 1.4px;
+  min-height: 1.9rem;
+  padding: 0 0.6rem;
+  border-radius: var(--gev-tool-radius);
+  font-family: var(--font-mono);
+  font-size: var(--gev-tool-font-size);
+  font-weight: 600;
+  letter-spacing: var(--gev-tool-tracking);
   text-transform: uppercase;
   color: var(--accent);
   border-color: rgba(0, 212, 255, 0.45);
@@ -900,7 +1045,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 #global-context-panel .run-setup__run .ui-icon,
 #global-context-panel .run-setup__run .material-symbols-outlined {
-  font-size: 16px;
+  font-size: 0.95rem;
 }
 
 /* A drawn shape's card: the workflows that fit it, under its actions. */
@@ -926,6 +1071,39 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   gap: 8px;
   width: 100%;
   padding-inline: 10px;
+}
+/* A drawn shape's own controls on its card: its swatch and name on one
+   line, the five colours under them while open, then Hide on map and
+   Remove. The name reads as text until it is clicked into (controls.css). */
+.drawn-shape-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 2px;
+}
+.drawn-shape-controls__name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.drawn-shape-controls .drawn-shape-controls__swatch {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+}
+.drawn-shape-controls__name-row .drawn-shape-controls__name {
+  height: 26px;
+  padding: 0 6px;
+  font: inherit;
+  color: var(--text-primary);
+}
+.drawn-shape-controls__colors {
+  padding-left: 22px;
+}
+.drawn-shape-controls--hidden .drawn-shape-controls__swatch,
+.drawn-shape-controls--hidden .drawn-shape-controls__name {
+  opacity: 0.45;
 }
 .workflow-hint,
 .workflow-message {

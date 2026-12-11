@@ -1,30 +1,104 @@
 <script setup>
 // Context ▸ Runs ▸ Setup: the workflow chosen in TOOLS, where it runs (the
-// selected item, any drawn pin or shape with its size, the view), its
-// options, and Run at the card's foot, in view however long the options are.
-// A run takes the place's state as it is when Run is pressed.
-import { computed, ref, watch } from 'vue';
+// selected item, any drawn pin or shape with its size, the view, or "+ New
+// area…", which draws one shape of those that fit and comes back with it
+// picked), its options, and Run at the card's foot, in view however long
+// the options are. A run takes the place's state as it is when Run is
+// pressed. An Edit's Setup says what it edits; Update this run changes that
+// run, and Back to the results and Cancel leave it as it was.
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t, translateKnown } from '../../../i18n/index.js';
 import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
+import { runName } from '../../../workflows/runText.js';
+import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
+import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
 import RowSlider from '../../layerPanel/RowSlider.vue';
 import RowSwitch from '../../layerPanel/RowSwitch.vue';
 import RailChips from '../../rail/RailChips.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
-import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import DrawSwatches from './DrawSwatches.vue';
 
 const store = useRunsStore();
-const { workflows, runs, scopeOptions, setupWorkflowId, setupScopeKey } = storeToRefs(store);
+const display = useDisplayStore();
+const { workflows, runs, scopeOptions, setupWorkflowId, setupScopeKey, editingRunId, drawing, justDrawnMarkId } = storeToRefs(store);
 const message = ref('');
+/** The select's entry that opens New area's shapes; never a place. */
+const NEW_AREA = '__new_area';
+const newAreaOpen = ref(false);
 
 const def = computed(() => workflows.value.find((item) => item.workflowId === setupWorkflowId.value) ?? null);
 const values = computed(() => (def.value ? store.settingsOf(def.value) : {}));
 const chosen = computed(() => scopeOptions.value.find((option) => option.key === setupScopeKey.value) ?? scopeOptions.value[0] ?? null);
-const placeChoices = computed(() => scopeOptions.value.map((option) => ({ value: option.key, label: option.label })));
+const shapes = computed(() => store.newAreaShapes(def.value));
+// Over this many places, a filter above Runs on narrows them by name; the
+// place picked stays listed so the choice never goes blank.
+const PLACE_FILTER_AFTER = 10;
+const placeFilter = ref('');
+const filteringPlaces = computed(() => scopeOptions.value.length > PLACE_FILTER_AFTER);
+watch(setupWorkflowId, () => (placeFilter.value = ''));
+const listedPlaces = computed(() => {
+  const needle = filteringPlaces.value ? placeFilter.value.trim().toLowerCase() : '';
+  if (!needle) return scopeOptions.value;
+  return scopeOptions.value.filter((option) => option.key === setupScopeKey.value || String(option.label ?? '').toLowerCase().includes(needle));
+});
+const placeChoices = computed(() => [
+  ...listedPlaces.value.map((option) => ({
+    value: option.key,
+    label: option.markId && option.markId === justDrawnMarkId.value ? t('{place} · just drawn', { place: option.label }) : option.label,
+  })),
+  ...(shapes.value.length ? [{ value: NEW_AREA, label: t('+ New area…') }] : []),
+]);
+function pickPlace(value) {
+  if (value === NEW_AREA) {
+    newAreaOpen.value = true;
+    return;
+  }
+  newAreaOpen.value = false;
+  setupScopeKey.value = value;
+}
+async function drawArea(shape) {
+  newAreaOpen.value = false;
+  pickingColor.value = false;
+  await store.drawNewArea(shape);
+}
+// New area's colour: a circle at the end of the shapes opens Draw's five
+// colours floating over the row, as a reaction picker does; a click on one
+// picks it and closes them.
+const pickingColor = ref(false);
+const colorCircle = ref(null);
+async function closeColors() {
+  pickingColor.value = false;
+  await nextTick();
+  colorCircle.value?.$el?.focus?.();
+}
+// A press anywhere but the picker or its circle closes it, picking nothing.
+function closeColorsOutside(event) {
+  if (!pickingColor.value) return;
+  const target = event.target;
+  if (target?.closest?.('.run-setup__colors') || colorCircle.value?.$el?.contains?.(target)) return;
+  pickingColor.value = false;
+}
+watch(pickingColor, (open) => {
+  if (open) document.addEventListener('pointerdown', closeColorsOutside, true);
+  else document.removeEventListener('pointerdown', closeColorsOutside, true);
+});
+onBeforeUnmount(() => document.removeEventListener('pointerdown', closeColorsOutside, true));
+// Escape in the open picker closes it, not Setup.
+function onColorsKey(event) {
+  if (event.key !== 'Escape' || !pickingColor.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  void closeColors();
+}
+// The run an Edit's Setup changes, while it is listed.
+const editing = computed(() => (editingRunId.value ? runs.value.find((run) => run.runId === editingRunId.value) ?? null : null));
+const heading = computed(() => (editing.value ? t('Edit · {name}', { name: runName(editing.value) }) : translateKnown(def.value?.title ?? '')));
 const running = computed(() => runs.value.some((run) => run.workflowId === setupWorkflowId.value && (run.status === 'queued' || run.status === 'running')));
 // A control with `when` shows only while the control it names holds that value.
 const shownControls = computed(() => (def.value?.controls ?? []).filter((control) => !control.when || values.value[control.when.param] === control.when.value));
@@ -80,6 +154,8 @@ watch(
 );
 watch(setupWorkflowId, () => {
   message.value = '';
+  newAreaOpen.value = false;
+  pickingColor.value = false;
 });
 
 function run() {
@@ -96,26 +172,43 @@ function run() {
   }
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
-  const { error } = store.start({ workflowId: workflow.workflowId, params: clean, scope, origin: 'ui' });
+  const { error } = store.runFromSetup({ workflowId: workflow.workflowId, params: clean, scope, origin: 'ui' });
   if (error?.code === 'busy') message.value = t('{name} is already running.', { name: translateKnown(workflow.title) });
   else if (error) message.value = t('{name} could not start.', { name: translateKnown(workflow.title) });
 }
 </script>
 
 <template>
-  <section v-if="def" class="view-context__block run-setup" :data-workflow="def.workflowId" :aria-labelledby="`run-setup-head-${def.workflowId}`">
+  <section v-if="def" class="view-context__block run-setup" :data-workflow="def.workflowId" :data-editing="editing ? '' : undefined" :aria-labelledby="`run-setup-head-${def.workflowId}`">
+    <UiButton v-if="editing" class="run-detail__back run-setup__back" data-setup-action="back" @click="store.backToResults()"><span aria-hidden="true">‹</span> {{ t('Back to the results') }}</UiButton>
     <h4 :id="`run-setup-head-${def.workflowId}`" class="view-context__block-head run-setup__head">
       <UiIcon class="entity-mark entity-mark--glyph" :name="def.icon ?? 'play_circle'" :size="null" />
-      <span class="view-context__block-name">{{ translateKnown(def.title) }}</span>
-      <UiCloseButton class="run-setup__close" glyph="icon" data-owns-escape :label="t('Close setup')" :title="t('Close setup')" @click="store.closeSetup()" />
+      <span class="view-context__block-name">{{ heading }}</span>
+      <UiButton v-if="!editing" class="run-setup__close-word" data-setup-action="close" data-owns-escape :title="t('Close setup')" @click="store.closeSetup()">{{ t('Close') }}</UiButton>
     </h4>
-    <p v-if="def.summary" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
-    <form :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
+    <p v-if="def.summary && !editing" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
+    <!-- New area: Draw takes one shape; Setup comes back when it is done. -->
+    <div v-if="drawing" class="run-setup__drawing" role="status" data-setup-drawing>
+      <p class="run-setup__drawing-head">{{ t('Draw the new area for {name}', { name: translateKnown(def.title) }) }}</p>
+      <p class="run-setup__hint">{{ display.draw?.hint ? `${display.draw.hint} ` : '' }}{{ t('Setup comes back when it is done.') }}</p>
+      <UiButton variant="action" class="run-setup__cancel-drawing" data-setup-action="cancel-drawing" @click="store.cancelDrawing()">{{ t('Cancel drawing') }}</UiButton>
+    </div>
+    <form v-else :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
       <div class="run-setup__fields">
+        <UiSearchField v-if="filteringPlaces" v-model="placeFilter" class="run-setup__place-filter" data-setup-place-filter @keydown.enter.prevent :label="t('Filter places')" :placeholder="t('Filter places')" autocomplete="off" spellcheck="false" :clear-label="t('Clear search')" />
         <label v-if="scopeOptions.length" class="run-setup__field run-setup__field--place" data-param="scope">
           <span>{{ t('Runs on') }}</span>
-          <UiSelect v-model="setupScopeKey" class="workflow-scope__select" :options="placeChoices" />
+          <UiSelect :model-value="setupScopeKey" class="workflow-scope__select" :options="placeChoices" @update:model-value="pickPlace" />
         </label>
+        <!-- With nowhere listed to run, New area's shapes show at once. -->
+        <div v-if="shapes.length && (newAreaOpen || !scopeOptions.length)" class="run-setup__new-area" data-new-area @keydown="onColorsKey">
+          <span class="run-setup__new-area-label">{{ t('New area as') }}</span>
+          <div class="run-setup__new-area-shapes">
+            <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
+            <UiButton ref="colorCircle" class="run-setup__color" data-new-area-color :data-color="store.newAreaColor" :style="{ background: DRAW_COLOR_CSS[store.newAreaColor] }" :label="t('Colour of the new area')" :aria-expanded="String(pickingColor)" :aria-controls="`run-setup-colors-${def.workflowId}`" @click="pickingColor = !pickingColor" />
+            <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
+          </div>
+        </div>
         <p v-if="chosen?.detail" class="run-setup__place-detail">{{ chosen.detail }}</p>
         <p v-if="!scopeOptions.length" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
         <template v-for="control in shownControls" :key="control.param">
@@ -132,15 +225,16 @@ function run() {
             <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
             <UiSelect v-else-if="control.kind === 'select'" v-model="values[control.param]" :options="choicesOf(control)" />
             <input v-else-if="control.kind === 'date'" v-model="values[control.param]" type="date" />
-            <input v-else v-model="values[control.param]" type="text" spellcheck="false" />
+            <input v-else v-model="values[control.param]" type="text" spellcheck="false" :placeholder="control.placeholder" />
           </label>
         </template>
         <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>
       </div>
-      <div class="run-setup__foot">
+      <div class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }">
         <UiButton type="submit" variant="primary" class="run-setup__run" data-workflow-action="run" :disabled="!scopeOptions.length || running">
-          <UiIcon name="play_arrow" :size="null" /><span>{{ running ? t('Running') : t('Run') }}</span>
+          <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>
+        <UiButton v-if="editing" variant="action" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
       </div>
     </form>
   </section>

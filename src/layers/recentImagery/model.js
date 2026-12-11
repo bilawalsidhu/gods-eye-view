@@ -13,16 +13,16 @@ export const LOOKBACK_DAYS = 90;
 /** At most this many clear days from before CATALOG_DAYS join the list. */
 export const LOOKBACK_KEEP = 3;
 
-const MAX_BOX_SIDE_KM = 1000;
+export const MAX_BOX_SIDE_KM = 1000;
 /** ZOOM IN lands where the top-down view is this wide, well inside the cap. */
 const FIT_VIEW_KM = 400;
 const FIT_HEIGHT_KM = Object.freeze({ min: 5, max: 400 });
 /** GIBS EPSG:3857 tiles do not exist beyond the Web-Mercator limit. */
-const MERCATOR_LAT_LIMIT = 85.0511;
+export const MERCATOR_LAT_LIMIT = 85.0511;
 const MAX_CLOUD_FOR_CLEAR = 20;
 const PIN_BOX_SIDE_KM = 10;
 /** A site's box reaches past its outline by this share of its span a side. */
-const SITE_PADDING = 0.075;
+export const SITE_PADDING = 0.075;
 /**
  * A site's box grows to at least this side. The layer has no minimum of its
  * own; at 30 m a pixel, 1 km is about 33 pixels, enough to show a building
@@ -30,7 +30,7 @@ const SITE_PADDING = 0.075;
  */
 const MIN_SITE_SIDE_KM = 1;
 const WVS_ENDPOINT = 'https://wvs.earthdata.nasa.gov/api/v1/snapshot';
-const KM_PER_DEG_LAT = 111.32;
+export const KM_PER_DEG_LAT = 111.32;
 const QUANTUM = 100000;
 const DAY_MS = 86_400_000;
 const PRODUCT_ORDER = ['S2', 'S30', 'L30', 'VIIRS'];
@@ -328,7 +328,8 @@ const formatKm = (km) => Math.round(Number(km) || 0).toLocaleString('en-US');
 
 /**
  * One short line; the panel's hint says what to do about it. `noun` is 'Box'
- * or 'View' (USE VIEW), as src/ui/recentImagery.js reads it back.
+ * or 'View' (USE VIEW) or 'Area' (a workflow's drawn shape, placeArea.js), as
+ * src/ui/recentImagery/notices.js reads it back.
  */
 export function sizeRefusal(noun, sideKm) {
   return `${noun} is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
@@ -1051,17 +1052,23 @@ export function lookbackWindow(now) {
   };
 }
 
-/** A 10 m day not yet measured at the site. */
-const unmeasuredTenMetre = (candidate) =>
+/**
+ * A 10 m day not yet measured at the site. One whose measurement failed
+ * (`siteFailed`) is read by its tile figure, as window days are.
+ */
+const unmeasuredTenMetre = (candidate, siteFailed = () => false) =>
   Boolean(PRODUCTS[candidate?.product]?.cog) &&
-  siteCloudPct(candidate) === null;
+  siteCloudPct(candidate) === null &&
+  !siteFailed(candidate);
 
 /**
  * The newest `keep` clear optical days of a look-back answer, newest first,
  * each copied with `older: true`. With `siteRequired`, a 10 m day counts
- * only once measured clear at the site.
+ * only once measured clear at the site, or by its tile figure once its
+ * measurement failed (`siteFailed`).
  * @param {object[]} candidates
- * @param {{ maxCloud?: number, keep?: number, siteRequired?: boolean }} [options]
+ * @param {{ maxCloud?: number, keep?: number, siteRequired?: boolean,
+ *   siteFailed?: (candidate: object) => boolean }} [options]
  * @returns {object[]}
  */
 export function olderClearDays(
@@ -1070,12 +1077,13 @@ export function olderClearDays(
     maxCloud = MAX_CLOUD_FOR_CLEAR,
     keep = LOOKBACK_KEEP,
     siteRequired = false,
+    siteFailed,
   } = {},
 ) {
   return mergeCandidates([candidates])
     .filter(
       (candidate) =>
-        !(siteRequired && unmeasuredTenMetre(candidate)) &&
+        !(siteRequired && unmeasuredTenMetre(candidate, siteFailed)) &&
         isClearDay(candidate, maxCloud),
     )
     .slice(0, keep)
@@ -1088,18 +1096,19 @@ export function olderClearDays(
  * where `keep` days are clear by the rule of olderClearDays with
  * `siteRequired`.
  * @param {object[]} candidates
- * @param {{ maxCloud?: number, keep?: number }} [options]
+ * @param {{ maxCloud?: number, keep?: number,
+ *   siteFailed?: (candidate: object) => boolean }} [options]
  * @returns {string[]} keys
  */
 export function olderDaysToMeasure(
   candidates,
-  { maxCloud = MAX_CLOUD_FOR_CLEAR, keep = LOOKBACK_KEEP } = {},
+  { maxCloud = MAX_CLOUD_FOR_CLEAR, keep = LOOKBACK_KEEP, siteFailed } = {},
 ) {
   const keys = [];
   let clear = 0;
   for (const candidate of mergeCandidates([candidates])) {
     if (clear >= keep) break;
-    if (!unmeasuredTenMetre(candidate)) {
+    if (!unmeasuredTenMetre(candidate, siteFailed)) {
       if (isClearDay(candidate, maxCloud)) clear += 1;
       continue;
     }

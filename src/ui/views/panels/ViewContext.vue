@@ -196,7 +196,8 @@ const liveLayers = computed(() => layerRows.value.filter((layer) => {
   // A selected card in the panel has the only Nearby: every item layer and
   // Satellites are read around the item there, never around the view here.
   if (props.inlineSpatialCard && !contextNeedle.value && (layer.id === 'satellites' || supportsLocalScopes(layer.id) || layerKind(layer.id) === 'items')) return false;
-  // Recent Imagery's own section in Inspect stands for its tile and card.
+  // Recent Imagery's readout (its run's panel in Runs) stands for its tile
+  // and card.
   if (imageryInInspect.value && layer.id === 'recent-imagery') return false;
   return layer.id !== 'cctv' && !shownApart(layer.id, missions.enabled);
 }));
@@ -222,8 +223,7 @@ const valueTiles = computed(() => {
   });
 });
 // Keep the non-item layer list stable through ordinary refreshes.
-// Recent Imagery's section in Inspect leaves it out of liveLayers, not out of
-// this list.
+// Recent Imagery's readout leaves it out of liveLayers, not out of this list.
 const nonItemKey = computed(() =>
   [
     ...liveLayers.value
@@ -271,8 +271,6 @@ const localTiles = computed(() =>
   }),
 );
 const merged = computed(() => new Set(localTiles.value.filter((tile) => tile.reading).map((tile) => tile.id)));
-// Opacity, the hint and details fold under one button.
-const imageryMore = ref(false);
 const WEATHER_IDS = new Set(WEATHER_PANEL_LAYER_IDS);
 // Storms have their own list in Layers. Weather shows field readings and status.
 const isFolded = (tile) => tile.id !== 'weather-cyclones' && WEATHER_IDS.has(tile.id);
@@ -900,14 +898,14 @@ const imageryRow = computed(() => {
   return { before: text.slice(0, at), date: displayDay(offer.day), after: text.slice(at + 1) };
 });
 
-// The Imagery readout shows in Inspect on its next panel frame. After the
-// timeout, focus stays where the row's removal put it.
+// The Imagery readout shows in its run's panel (Context ▸ Runs) on its next
+// panel frame. After the timeout, focus stays where the row's removal put it.
 const IMAGERY_SHOW_WAIT_MS = 2_000;
 // The layer's own search lists the days. Focus waits on the day list until
 // then, and moves only if it is still there.
 const IMAGERY_DAY_WAIT_MS = 15_000;
 
-// When the row goes, hand its focus to the Imagery section's days unless the user moved it.
+// When the row goes, hand its focus to the run's imagery days unless the user moved it.
 async function openImagery(event) {
   const button = event.currentTarget;
   const doc = globalThis.document;
@@ -917,17 +915,25 @@ async function openImagery(event) {
   if (!held || button.isConnected) return;
   const fell = doc.activeElement;
   if (fell && fell !== doc.body && !(viewBox.value && fell === rowFallback(viewBox.value))) return;
+  // The run's panel shows as soon as it starts: focus waits there (on the
+  // panel itself until the readout's buttons arrive), not on the page,
+  // until its days come.
+  const waiting = doc.querySelector('[data-context-section="recent-imagery"]');
+  const parked = waiting?.querySelector('button') ?? waiting;
+  parked?.focus({ preventScroll: true });
   await waitForImageryInInspect(IMAGERY_SHOW_WAIT_MS);
   await nextTick();
   const active = doc.activeElement;
-  if (active && active !== doc.body && active !== fell) return;
+  if (active && active !== doc.body && active !== fell && active !== parked) return;
   const box = viewBox.value;
-  const section = box?.querySelector('[data-context-section="recent-imagery"]');
+  // The run's panel in Context ▸ Runs.
+  const section = doc.querySelector('[data-context-section="recent-imagery"]');
   const list = section?.querySelector('.context-list-card__head');
   const target =
     imageryDayButton(section) ??
     list ??
     section?.querySelector('button') ??
+    section ??
     (box && rowFallback(box)) ??
     doc.querySelector('#global-context-panel [data-rail-scroller][tabindex]');
   target?.focus({ preventScroll: true });
@@ -1045,15 +1051,9 @@ function openSuggested() {
 
       <ContextRadius v-if="showRange" :label="t('Overhead range')" overhead />
 
-      <h4 v-if="layerCards.length || readingTiles.length || overlayTiles.some((tile) => !isFolded(tile)) || listsOn || imageryInInspect" class="view-context__label">{{ t('Layers') }}</h4>
-      <!-- Recent Imagery's readout, which ContextView puts here from its
-           list body: passes first, then the compare modes; the rest folds. -->
-      <section v-if="imageryInInspect" class="view-context__imagery" data-context-section="recent-imagery" :class="{ 'is-open': imageryMore }" :aria-label="t('Recent imagery')">
-        <UiButton class="view-context__imagery-more context-fold-button" :aria-expanded="String(imageryMore)" @click="imageryMore = !imageryMore">
-          {{ t('Opacity, details') }}<UiIcon name="chevron_right" :size="null" />
-        </UiButton>
-        <slot name="imagery" />
-      </section>
+      <!-- The shapes the person drew, before the layers' lists. -->
+
+      <h4 v-if="layerCards.length || readingTiles.length || overlayTiles.some((tile) => !isFolded(tile)) || listsOn" class="view-context__label">{{ t('Layers') }}</h4>
       <!-- Search status stays visible when search narrows the cards. The
            cards' box is the focus target when a row goes. -->
       <div class="view-context__blocks" tabindex="-1">

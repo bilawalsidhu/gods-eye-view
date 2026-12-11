@@ -779,6 +779,15 @@ export function createRendering({
 
   function resetRecordVisuals() {
     visualRecords = new WeakMap();
+    worldXyz = new Float64Array(0);
+    screenXy = new Float32Array(0);
+    thinSlots = new Int32Array(0);
+    thinWorldXyz = new Float64Array(0);
+    thinScreenXy = new Float32Array(0);
+    thinDistM = new Float64Array(0);
+    thinMovedMask = new Uint8Array(0);
+    thinMovedLat = new Float64Array(0);
+    thinMovedLon = new Float64Array(0);
   }
 
   const { spriteDrawOrder } = services.sprites;

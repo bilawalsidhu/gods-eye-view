@@ -7,7 +7,7 @@ import { createAnimation } from './animation.js';
 import { createRetention } from './retention.js';
 import { createRendering } from './rendering.js';
 import { createJamCallouts } from './jamCallouts.js';
-import { createControls } from './controls.js';
+import { createControls, trafficBracketAlphaForAltitude } from './controls.js';
 import { createLifecycle } from './lifecycle.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -380,19 +380,50 @@ test('Core default vehicleSprites renders 302-angle car view-sheet and scales br
     'view-sheet frames already encode oblique 3D perspective without flat ground-plane distortion',
   );
 
-  // Far city zoom (~1800 m): brackets stay compact and high-contrast.
+  // Far city zoom (~1800 m): brackets stay compact and tapered to avoid freeway hash.
   const farDetected = f.parts.controls.methods.getDetectableObjects();
   assert.equal(farDetected.length, 1);
-  assert.ok(farDetected[0].bracketAlpha >= 0.9);
+  assert.ok(
+    farDetected[0].bracketAlpha <= 0.4,
+    `expected city-zoom free-flow bracket alpha to taper (got ${farDetected[0].bracketAlpha})`,
+  );
+  assert.equal(farDetected[0].bracketCasing, false);
   const farHalfW = farDetected[0].bracketHalfWidth;
 
-  // Close street zoom (~160 m): brackets expand smoothly to hug the drawn car.
+  // Close street zoom (~160 m): brackets expand smoothly, hold full contrast, and enable daylight casing.
   camDist = 160;
   const nearDetected = f.parts.controls.methods.getDetectableObjects();
   assert.equal(nearDetected.length, 1);
+  assert.ok(nearDetected[0].bracketAlpha >= 0.9);
+  assert.equal(nearDetected[0].bracketCasing, true);
   assert.ok(
     nearDetected[0].bracketHalfWidth > farHalfW + 4,
     `expected close street bracket (${nearDetected[0].bracketHalfWidth}) to expand well beyond city zoom (${farHalfW})`,
+  );
+
+  // Under NVG/FLIR/CRT presets, daylight dark casing stays off.
+  f.state._stylePreset = 'nvg';
+  assert.equal(
+    f.parts.controls.methods.getDetectableObjects()[0].bracketCasing,
+    false,
+  );
+  // Elevated cities (e.g. Denver 1600 m ground, camera at 1660 m ellipsoid = 60 m AGL)
+  // must still receive street-level casing and near-altitude alpha, not city-overview taper.
+  f.state._stylePreset = 'normal';
+  f.state._viewHeightEstimate = 1600;
+  camDist = 1660;
+  const denverStreet = f.parts.controls.methods.getDetectableObjects();
+  assert.equal(denverStreet.length, 1);
+  assert.equal(denverStreet[0].bracketCasing, true);
+  assert.ok(denverStreet[0].bracketAlpha >= 0.9);
+  f.state._viewHeightEstimate = 0;
+
+  // Jam brackets remain prominent even at city overview while free-flow tapers.
+  assert.ok(trafficBracketAlphaForAltitude('veh_jam', 1200) >= 0.85);
+  assert.ok(trafficBracketAlphaForAltitude('veh_free', 1200) <= 0.4);
+  assert.ok(
+    trafficBracketAlphaForAltitude('veh_free', 750) <
+      trafficBracketAlphaForAltitude('veh_free', 200),
   );
 });
 
@@ -423,5 +454,104 @@ test('jammed vehicles crawl steadily without lockstep stop-and-go freezes', (t) 
     icon.motion.kind,
     'lerp',
     'jammed vehicles glide continuously instead of freezing in a lockstep caravan',
+  );
+});
+
+test('HAL-1704: mobile maxDots cap bounds retention dot spawning and setVolumeCap prunes tile cache & reconciles dots', (t) => {
+  const rafQueue = [];
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => {
+    rafQueue.push(fn);
+    return rafQueue.length;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    if (origRaf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = origRaf;
+    if (origCancelRaf === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = origCancelRaf;
+  });
+  const drainRetention = (steps = 12) => {
+    for (let i = 0; i < steps && rafQueue.length; i++) {
+      f.advance(200);
+      const batch = rafQueue.splice(0);
+      for (const fn of batch) fn();
+    }
+  };
+
+  const f = makeGpuFixture(t);
+  f.state._qualityTier = 'high';
+  f.state._enabled = true;
+  f.state._lastRenderAltitude = 450;
+  f.state._volumeCap = {
+    maxDots: 1200,
+    flowLineCap: 300,
+    heatLineCap: 150,
+    tileCacheMaxEntries: 2,
+    tileCacheMaxBytes: 1024,
+  };
+
+  // Build 240 primary roads (~500 m each) at 450 m on high quality:
+  // without volume cap in retention, high tier would spawn up to 4,500 dots.
+  const rawRoads = [];
+  for (let i = 0; i < 240; i++) {
+    const lon = -97.75 + (i % 20) * 0.002;
+    const lat = 30.25 + Math.floor(i / 20) * 0.002;
+    rawRoads.push({
+      type: 'primary',
+      oneway: 1,
+      coordinates: [
+        [lon, lat],
+        [lon + 0.005, lat],
+      ],
+      flow: { level: 0.9, closure: false },
+    });
+  }
+  const roads = f.parts.model.parseRoads({ roads: rawRoads });
+  f.parts.retention.reconcile(roads, 450, true);
+  drainRetention(15);
+
+  assert.ok(
+    f.state._dots.length > 0 && f.state._dots.length <= 1200,
+    `expected retention dots (${f.state._dots.length}) to stay <= mobile cap 1200`,
+  );
+
+  // Changing volume cap prunes tile cache immediately and reconciles active dots down.
+  f.state._tileCache.set('a', { cacheBytes: 400 });
+  f.state._tileCache.set('b', { cacheBytes: 400 });
+  f.state._tileCache.set('c', { cacheBytes: 400 });
+  const lifecycle = createLifecycle({
+    state: f.state,
+    parts: {
+      ...f.parts,
+      ingestion: { cancelActiveFetch() {} },
+    },
+    source: { resetFlowTileCache() {} },
+  });
+  lifecycle.methods.setVolumeCap({
+    maxDots: 300,
+    tileCacheMaxEntries: 2,
+    tileCacheMaxBytes: 900,
+  });
+  assert.equal(
+    f.state._tileCache.size,
+    2,
+    'setVolumeCap prunes existing tile cache entries to the new cap',
+  );
+  drainRetention(15);
+  assert.ok(
+    f.state._dots.length <= 300,
+    `expected reconciled dots (${f.state._dots.length}) to shrink <= 300`,
+  );
+
+  // Loosening the cap while an active fetch is in progress queues a post-fetch refresh.
+  f.state._lastBounds = { south: 30.25, west: -97.75, north: 30.27, east: -97.73 };
+  f.state._fetching = true;
+  lifecycle.methods.setVolumeCap(null);
+  assert.equal(
+    f.state._volumeCapRefreshPending,
+    true,
+    'clearing volume cap mid-fetch schedules refresh once active load completes',
   );
 });

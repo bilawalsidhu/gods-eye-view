@@ -21,6 +21,7 @@ import { useDisplayStore } from '../stores/display.js';
 import { useCockpitStore } from '../stores/cockpit.js';
 import { useRadioStore } from '../stores/radio.js';
 import { useRunsStore } from '../stores/runs.js';
+import { useAreasStore } from '../stores/areas.js';
 import { useDrawnShapeCards } from '../drawnShapeCards.js';
 import BhoteKoshiPanel from './panels/BhoteKoshiPanel.vue';
 import EntityCard from './panels/EntityCard.vue';
@@ -28,6 +29,7 @@ import ViewContext from './panels/ViewContext.vue';
 import MissionDetail from './panels/MissionDetail.vue';
 import PinnedGrid from './panels/PinnedGrid.vue';
 import RunsPanel from './panels/RunsPanel.vue';
+import AreasPanel from './panels/AreasPanel.vue';
 import PinUndoNotice from './panels/PinUndoNotice.vue';
 import RadioStations from './panels/RadioStations.vue';
 import RadioMiniPlayer from './panels/RadioMiniPlayer.vue';
@@ -40,6 +42,7 @@ import { missionCardControl } from '../cardFocus.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
 import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
+import { runImageryHost } from '../imageryHost.js';
 import { cockpitLauncherFocusTarget } from '../cockpitLauncherFocus.js';
 import { useSpaceMissionsStore } from '../stores/spaceMissions.js';
 import {
@@ -74,7 +77,6 @@ const entityCards = useEntityCardStore();
 const { card: entityCard } = storeToRefs(entityCards);
 const cameraListHost = ref(null);
 // Recent Imagery's readout shows in Inspect's section while it is mounted.
-const imageryListHost = ref(null);
 const cameraListMatches = ref(false);
 const cameraListScope = ref(null);
 const radioListMatches = ref(false);
@@ -276,7 +278,7 @@ watch(() => entityCards.isFollowing(), (following) => {
 // A nonempty grid adds the Pinned tab.
 const pinned = usePinnedStore();
 // A drawn shape's card: from Draw's details button or a shape just finished.
-onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned }));
+onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned, areas: useAreasStore() }));
 const { pins, tab: pinnedTab } = storeToRefs(pinned);
 // Weather, News, Recent Imagery add a list while they are on.
 // Their bodies stay mounted while another tab shows. Space Missions
@@ -305,8 +307,21 @@ const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevisio
 const runsTabAvailable = computed(() => workflowRuns.value.length > 0 || Boolean(setupWorkflowId.value));
 const runsShown = computed(() => runsWanted.value && runsTabAvailable.value);
 const runsTabLabel = computed(() => (workflowRuns.value.length ? t('Runs · {n}', { n: formatNumber(workflowRuns.value.length) }) : t('Runs')));
+// Areas: drawn shapes and imported files' features. The tab shows while
+// there is one, or while Draw is on (a new shape has a home); with neither,
+// it stays out of the way of people who never draw or import.
+const areasStore = useAreasStore();
+const { shown: areasWanted, revealRevision: areasRevealRevision } = storeToRefs(areasStore);
+const { draw: drawShown, geoImport: geoImportShown } = storeToRefs(useDisplayStore());
+const areaCount = computed(() =>
+  (drawShown.value?.marks?.length ?? 0) +
+  (geoImportShown.value?.files ?? []).reduce((n, file) => n + (file.count ?? 0), 0),
+);
+const areasTabAvailable = computed(() => areaCount.value > 0 || drawShown.value?.active === true);
+const areasShown = computed(() => areasWanted.value && areasTabAvailable.value);
+const areasTabLabel = computed(() => (areaCount.value ? t('Areas · {n}', { n: formatNumber(areaCount.value) }) : t('Areas')));
 const tab = computed(() =>
-  runsShown.value ? 'runs' : listShown.value ? 'lists' : cameraSettingsShown.value ? 'camera' : pins.value.length ? pinnedTab.value : 'inspect',
+  runsShown.value ? 'runs' : areasShown.value ? 'areas' : listShown.value ? 'lists' : cameraSettingsShown.value ? 'camera' : pins.value.length ? pinnedTab.value : 'inspect',
 );
 const showInspect = computed(() => tab.value === 'inspect');
 const searchAvailable = computed(() => showInspect.value || tab.value === 'camera');
@@ -317,6 +332,7 @@ const tabIds = computed(() => [
   'inspect',
   ...(cameraSettingsAvailable.value ? ['camera'] : []),
   ...(lists.value.length ? ['lists'] : []),
+  ...(areasTabAvailable.value ? ['areas'] : []),
   ...(runsTabAvailable.value ? ['runs'] : []),
   ...(pins.value.length ? ['pinned'] : []),
 ]);
@@ -332,6 +348,8 @@ const listTabLabel = computed(() => (lists.value.length > 1 ? t('Lists') : lists
 function selectTab(id) {
   if (id === 'runs') return showRuns();
   runsStore.leave();
+  if (id === 'areas') return showAreas();
+  areasStore.leave();
   if (id === 'camera') return showCameraSettings();
   settingsCameraId.value = null;
   if (id === 'lists') showContextList(shownList(lists.value, contextListChoice.value));
@@ -350,12 +368,20 @@ async function showCameraSettings() {
   pinned.show('inspect');
   leaveContextLists();
   runsStore.leave();
+  areasStore.leave();
   settingsCameraId.value = card.identity.id;
 }
 function showRuns() {
   settingsCameraId.value = null;
   leaveContextLists();
+  areasStore.leave();
   runsStore.show();
+}
+function showAreas() {
+  settingsCameraId.value = null;
+  leaveContextLists();
+  runsStore.leave();
+  areasStore.show();
 }
 function revealCameraSettings() {
   if (!cameraSettingsAvailable.value) return;
@@ -373,6 +399,7 @@ onBeforeUnmount(
     if (name !== 'show') return;
     leaveContextLists();
     runsStore.leave();
+    areasStore.leave();
     settingsCameraId.value = null;
   }),
 );
@@ -381,6 +408,7 @@ watch(listShown, (shown, previous) => {
   if (shown) {
     settingsCameraId.value = null;
     runsStore.leave();
+    areasStore.leave();
   }
   else if (previous && !lists.value.length) pinned.show('inspect');
 });
@@ -428,6 +456,7 @@ watch(tabIds, (ids, before) => {
     if (id === 'camera') return focused?.closest('#cctv-tools-slot');
     if (id === 'lists') return focused?.closest('#context-lists');
     if (id === 'runs') return focused?.closest('.workflow-runs');
+    if (id === 'areas') return focused?.closest('.areas-panel');
     return false;
   });
   if (!stripGone && !focusLeaving) return;
@@ -706,6 +735,8 @@ function showView(event) {
     showContextList('news');
     openContextPanel();
   } else if (event?.detail?.inspect === true) {
+    // A tool whose settings live here (Draw) opens the panel too.
+    if (event.detail.reveal === true) openContextPanel();
     if (event.detail.overview === true) {
       const doc = globalThis.document;
       const focused = doc?.activeElement;
@@ -844,6 +875,11 @@ watch(runsRevealRevision, () => {
   panelChrome.act('reveal', 'global-context-panel');
   openContext();
   showRuns();
+});
+watch(areasRevealRevision, () => {
+  panelChrome.act('reveal', 'global-context-panel');
+  openContext();
+  showAreas();
 });
 // Keyboard Close returns to Context when visible, or to the phone tab bar.
 function onMiniPlayerClosed(event) {
@@ -1190,6 +1226,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <div ref="tabStrip" class="context-pin-tabs__strip" :class="{ 'is-clipped': tabsClipped }" role="presentation" @scroll.passive="measureTabStrip">
             <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
             <UiButton v-if="lists.length" id="context-tab-lists" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
+            <UiButton v-if="areasTabAvailable" id="context-tab-areas" role="tab" :aria-selected="String(tab === 'areas')" :tabindex="tab === 'areas' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('areas')">{{ areasTabLabel }}</UiButton>
             <UiButton v-if="runsTabAvailable" id="context-tab-runs" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ runsTabLabel }}</UiButton>
             <UiButton v-if="pins.length" id="context-tab-pinned" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
               {{ t('Pinned · {n}', { n: formatNumber(pins.length) }) }}
@@ -1223,7 +1260,6 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
                 <template #cameras><div ref="cameraListHost"></div></template>
-                <template #imagery><div ref="imageryListHost" class="view-context__imagery-host"></div></template>
                 <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>
@@ -1233,6 +1269,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               <p v-else class="context-camera-settings__hint">{{ t('Clear the search to see the camera tools.') }}</p>
             </div>
             <RunsPanel v-else-if="tab === 'runs'" />
+            <AreasPanel v-else-if="tab === 'areas'" />
             <PinnedGrid v-else :radio-on="Boolean(radioUi?.enabled)" />
           </div>
         </div>
@@ -1243,9 +1280,10 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <UiButton v-for="list in lists" :id="`context-list-tab-${list.id}`" :key="list.id" role="tab" :aria-selected="String(listShown === list.id)" :tabindex="listShown === list.id ? 0 : -1" :aria-controls="`context-list-${list.id}`" @click="showContextList(list.id)">{{ listLabel(list) }}</UiButton>
           </div>
           <div v-for="{ id } in CONTEXT_LISTS" :key="id" v-show="listShown === id" :id="`context-list-${id}`" class="context-list" :role="lists.length > 1 ? 'tabpanel' : undefined" :aria-labelledby="lists.length > 1 ? `context-list-tab-${id}` : undefined">
-            <!-- Recent Imagery's body moves into Inspect's section while it
-                 shows (the selector is only the page markup's target). -->
-            <Teleport v-if="id === 'recent-imagery'" :to="imageryListHost ?? `#context-list-${id}`" :disabled="!imageryListHost"><div id="recent-imagery-panel-body" class="context-list__body ui-scroll"></div></Teleport>
+            <!-- Recent Imagery's body moves into its live run's panel in
+                 Runs while that shows (the selector is only the page
+                 markup's target). -->
+            <Teleport v-if="id === 'recent-imagery'" :to="runImageryHost ?? `#context-list-${id}`" :disabled="!runImageryHost"><div id="recent-imagery-panel-body" class="context-list__body ui-scroll"></div></Teleport>
             <div v-else :id="`${id}-panel-body`" class="context-list__body ui-scroll" :data-news-hidden="id === 'news' && !(listShown === id && contextSurfaceShown) ? '' : null"></div>
           </div>
         </div>

@@ -236,6 +236,25 @@ test('older 10 m days join only once measured clear; 99 % tiles are never read',
   assert.equal(f.snap().recommended.key, a.key);
 });
 
+test('an older 10 m day whose mask fails joins by its tile figure', async () => {
+  const f = fixture();
+  const window = candidate('S2', '2026-09-20', 60);
+  await searched(f, [window]);
+  f.siteCloud.answer(window.key, { cloudPct: 80 });
+  await settle();
+  const older = candidate('S2', '2026-08-20', 5);
+  f.answer(1, [older]);
+  await settle();
+  f.siteCloud.fail(older.key);
+  await settle();
+  const listed = f
+    .snap()
+    .candidates.filter((c) => c.older)
+    .map((c) => c.key);
+  assert.deepEqual(listed, [older.key]);
+  assert.equal(f.snap().recommended.key, older.key);
+});
+
 test('a window day measured cloudy at the site starts the look-back', async () => {
   const f = fixture();
   const window = candidate('S2', '2026-09-20', 5);

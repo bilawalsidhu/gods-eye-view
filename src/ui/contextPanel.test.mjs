@@ -2763,30 +2763,23 @@ test('More details starts folded for every new pick', async (t) => {
   assert.equal($('.entity-card__more').open, false);
 });
 
-test('a request for Inspect shows its imagery over the open card, and Back returns to the card', async (t) => {
-  const { imageryInInspect } = await import('./contextLists.js');
-  imageryInInspect.value = true;
-  t.after(() => {
-    imageryInInspect.value = false;
-  });
+test('a request for Inspect shows its overview over the open card, and Back returns to the card', async (t) => {
   const { $, cards } = fixture(t, [flightsOn([flight('test01', 30.3, -97.7)])]);
   cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
   await nextTick();
   assert.ok($('#entity-card'));
-  assertSameNode($('.view-context__imagery'), null);
   globalThis.dispatchEvent(
     new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
       detail: { inspect: true, overview: true },
     }),
   );
   await nextTick();
-  assert.ok($('.view-context__imagery'), 'the imagery shows in Inspect');
+  assert.ok($('.view-context'), 'Inspect shows the view');
   assertSameNode($('#entity-card'), null);
   assert.equal(cards.card?.identity?.id, 'test01', 'the card stays open');
   $('[data-missions-back]').click();
   await nextTick();
   assert.ok($('#entity-card'), 'Back returns to the card');
-  assertSameNode($('.view-context__imagery'), null);
 });
 
 test("a request for Inspect's readouts closes the Context search", async (t) => {
@@ -2812,7 +2805,7 @@ test("a request for Inspect's readouts closes the Context search", async (t) => 
     $('#context-body').classList.contains('context-searching'),
     false,
   );
-  assert.ok($('.view-context__imagery'));
+  assert.ok($('.view-context'));
 });
 
 test('an explicit request for the card takes it back from the Inspect overview', async (t) => {
@@ -3261,7 +3254,7 @@ async function recentImageryInContext(t, { inInspect = false } = {}) {
   return { layer, tool, readout };
 }
 
-test("the Recent Imagery walk opens Inspect, not the News list, and points at boxes Inspect's section draws", async (t) => {
+test("the Recent Imagery day step points at boxes its run's panel draws", async (t) => {
   const style = document.createElement('style');
   // Happy DOM needs a single line for selectors split across lines.
   style.textContent = fs
@@ -3271,31 +3264,21 @@ test("the Recent Imagery walk opens Inspect, not the News list, and points at bo
   t.after(() => style.remove());
   const { $ } = fixture(t, [flightsOn([])]);
   const { layer } = await recentImageryInContext(t, { inInspect: true });
-  setContextListPresence('news', { count: 1 });
-  t.after(() => setContextListPresence('news', null));
-  showContextList('news');
+  // The run's panel, as Context ▸ Runs shows it: the readout moves in.
+  const { default: RecentImageryRunPanel } =
+    await import('./views/panels/RecentImageryRunPanel.vue');
+  const panel = createApp(RecentImageryRunPanel, {
+    run: { runId: 'r1', liveOn: true, status: 'succeeded' },
+  });
+  panel.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => panel.unmount());
   await nextTick();
-  assert.equal($('#context-tab-lists').getAttribute('aria-selected'), 'true');
+  await nextTick();
   const steps = layerGuide(
     { id: 'recent-imagery', shown: 'Recent Imagery' },
     () => true,
     { readAltitude: () => 0 },
   );
-  const open = steps.find((step) =>
-    step.targets?.()[0]?.matches?.('[role="tab"]'),
-  );
-  assertSameNode(open.targets()[0], $('#context-tab-inspect'));
-  assert.equal(open.skip(), false);
-  assert.equal(open.done(), false);
-  open.targets()[0].click();
-  await nextTick();
-  assert.equal(open.done(), true);
-  // USE VIEW is in the Inspect panel now shown.
-  const useView = steps
-    .find((step) => step.targets?.()[0]?.dataset?.actionId === 'use-view')
-    .targets()[0];
-  assert.ok(useView.closest('.view-context__imagery'));
-  assert.equal(useView.closest('[hidden]'), null);
   // The day step rings something with a box of its own: the days with no
   // day pinned, another day's tile with one.
   const drawn = (element) => {
@@ -15408,6 +15391,37 @@ test('opening a News report reveals Lists on the phone and leaving the sheet hid
   assert.ok(host.hasAttribute('data-news-hidden'));
 });
 
+test('Draw’s request opens a folded Context; a plain Inspect request leaves it folded', async (t) => {
+  const { pinia } = fixture(t, [], { startOpen: false });
+  const chrome = usePanelChromeStore(pinia);
+  const calls = [];
+  const token = chrome.connect({
+    toggle: (id) => {
+      calls.push(['toggle', id]);
+      chrome.publish(token, id, { collapsed: false });
+    },
+    reveal: (id) => calls.push(['reveal', id]),
+  });
+  t.after(() => chrome.detach(token));
+  chrome.publish(token, 'global-context-panel', { collapsed: true });
+  await nextTick();
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:context-show-view', { detail: { inspect: true } }),
+  );
+  await nextTick();
+  assert.deepEqual(calls, []);
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:context-show-view', {
+      detail: { inspect: true, overview: true, reveal: true, section: 'drawn' },
+    }),
+  );
+  await nextTick();
+  assert.deepEqual(calls, [
+    ['toggle', 'global-context-panel'],
+    ['reveal', 'global-context-panel'],
+  ]);
+});
+
 for (const sourceUnavailable of [true, false]) {
   test(`a saved card offers no toggle when ${sourceUnavailable ? 'its provider is unavailable' : 'the host cannot enable its layer'}`, async (t) => {
     const layer = flightsOn([], { sourceUnavailable });
@@ -17331,21 +17345,6 @@ test("a search hides the count tiles' pager and fold toggle", async (t) => {
   );
 });
 
-test('a search hides Recent Imagery in Inspect', async (t) => {
-  contextSearchStyles(t);
-  const { imageryInInspect } = await import('./contextLists.js');
-  imageryInInspect.value = true;
-  t.after(() => {
-    imageryInInspect.value = false;
-  });
-  const { $ } = countLayerGrid(t);
-  await settleInspectorIndex();
-  contextSearchOpen.value = true;
-  contextSearchText.value = 'zzz';
-  await nextTick();
-  assert.equal(getComputedStyle($('.view-context__imagery')).display, 'none');
-});
-
 function showPadMission(pinia, pad) {
   const missions = useSpaceMissionsStore(pinia);
   missions.connect({ deselectMission() {} });
@@ -17530,30 +17529,23 @@ test('a remembered item inside the view is listed in view', async (t) => {
   assert.doesNotMatch(card.textContent, /None in view|Beyond the view/);
 });
 
-test("a request for Inspect's imagery covers a standalone mission, and Back returns to the mission", async (t) => {
-  const { imageryInInspect } = await import('./contextLists.js');
-  imageryInInspect.value = true;
-  t.after(() => {
-    imageryInInspect.value = false;
-  });
+test("a request for Inspect's overview covers a standalone mission, and Back returns to the mission", async (t) => {
   const { $, pinia } = fixture(t, [flightsOn([])]);
   showPadMission(pinia, HERE);
   await nextTick();
   assert.ok($('#space-mission-panel'));
-  assertSameNode($('.view-context__imagery'), null);
   const detail = { inspect: true, overview: true };
   globalThis.dispatchEvent(
     new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail }),
   );
   await nextTick();
   assert.equal(detail.shown, true);
-  assert.ok($('.view-context__imagery'));
+  assert.ok($('.view-context'));
   assertSameNode($('#space-mission-panel'), null);
   assert.equal(useSpaceMissionsStore(pinia).mission.id, 'one');
   $('[data-missions-back]').click();
   await nextTick();
   assert.ok($('#space-mission-panel'));
-  assertSameNode($('.view-context__imagery'), null);
 });
 
 test("Inspect's weather or imagery over a street-level photo stops its sequence", async (t) => {
@@ -18312,7 +18304,7 @@ test('worldwide versus loaded: the headline keeps its Total label beside a Loade
   );
 });
 
-test('one globe imagery section', async (t) => {
+test('Inspect shows no Recent Imagery card while its readout is in its run', async (t) => {
   const { imageryInInspect } = await import('./contextLists.js');
   imageryInInspect.value = true;
   t.after(() => {
@@ -18330,12 +18322,10 @@ test('one globe imagery section', async (t) => {
   cards.setView({ center: HERE, heightM: 20_000_000 });
   await settleInspectorIndex();
   await nextTick();
-  const dedicated = document.querySelectorAll('.view-context__imagery').length;
-  const generic = document.querySelectorAll(
-    '[data-layer-id="recent-imagery"], .view-context__block[data-layer="recent-imagery"]',
+  const inInspect = document.querySelectorAll(
+    '.view-context .view-context__imagery, [data-layer-id="recent-imagery"], .view-context__block[data-layer="recent-imagery"]',
   ).length;
-  assert.equal(dedicated, 1, 'the dedicated imagery section shows');
-  assert.equal(generic, 0, 'no second generic Recent Imagery card');
+  assert.equal(inInspect, 0, 'its readout is its run’s, not a card in Inspect');
 });
 
 test('a search with Recent Imagery in Inspect adds no Recent Imagery item card', async (t) => {

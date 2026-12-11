@@ -12,7 +12,9 @@ import { createApp, nextTick } from 'vue';
 import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
+import { useDisplayStore } from './stores/display.js';
 import { usePinnedStore } from './stores/pinned.js';
+import { useAreasStore } from './stores/areas.js';
 import { _setAirportsFetchForTest } from '../data/airports.js';
 import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
 import {
@@ -255,6 +257,102 @@ test('a drawn area’s card leads with its own figures: no weather or daylight s
     ...document.querySelectorAll('#entity-card .entity-card__tile span'),
   ].map((label) => label.textContent);
   assert.deepEqual(tiles, ['Area', 'Perimeter', 'Points']);
+});
+
+test('a drawn shape’s card holds its own controls, and its Fly to frames the whole shape', async (t) => {
+  useAirports(t, []);
+  const { $, cards, pinia, flown } = fixture(t);
+  const display = useDisplayStore(pinia);
+  const calls = [];
+  display.connect(
+    new Proxy(
+      {},
+      {
+        get:
+          (_, name) =>
+          (...args) =>
+            calls.push([name, ...args]),
+      },
+    ),
+  );
+  const marks = presentDrawMarks([
+    {
+      id: 'a1',
+      type: 'area',
+      manual: true,
+      name: 'Yard',
+      ring: [
+        [30, 50],
+        [30.02, 50],
+        [30.02, 50.01],
+      ],
+      color: 'primary',
+    },
+    {
+      id: 'p1',
+      type: 'pin',
+      manual: true,
+      name: null,
+      anchor: { lon: 2, lat: 1 },
+      color: 'amber',
+    },
+  ]);
+  display.publishDraw({ active: false, marks });
+  cards.select(drawnPlaceIdentity(marks[0]), { explicit: true });
+  await settle();
+  assert.equal($('.drawn-shape-controls [data-control="name"]').value, 'Yard');
+  const fly = [
+    ...document.querySelectorAll('#entity-card .entity-card__action'),
+  ].find((button) => button.textContent.includes('Fly to'));
+  fly.click();
+  assert.deepEqual(calls, [['flyToDrawMark', 'a1']]);
+  assert.deepEqual(flown, [], 'not to its centre point');
+  cards.select(drawnPlaceIdentity(marks[1]), { explicit: true });
+  await settle();
+  assert.match(
+    $('.entity-card__kind').textContent.trim(),
+    /Drawn point$/,
+    'a pin is a drawn point',
+  );
+  assert.equal(
+    $('.drawn-shape-controls [data-control="name"]').placeholder,
+    'Pin',
+  );
+});
+
+test('a drawn shape is not pinned: it lives in Areas, and its card opens it there', async (t) => {
+  useAirports(t, []);
+  const { $, cards, pinia } = fixture(t);
+  const display = useDisplayStore(pinia);
+  display.connect(new Proxy({}, { get: () => () => undefined }));
+  const marks = presentDrawMarks([
+    {
+      id: 'a1',
+      type: 'area',
+      manual: true,
+      name: 'Yard',
+      ring: [
+        [30, 50],
+        [30.02, 50],
+        [30.02, 50.01],
+      ],
+      color: 'primary',
+    },
+  ]);
+  display.publishDraw({ active: false, marks });
+  cards.select(drawnPlaceIdentity(marks[0]), { explicit: true });
+  await settle();
+  assert.equal(
+    Boolean($('#entity-card .entity-card__action--pin')),
+    false,
+    'no Pin',
+  );
+  const open = $('#entity-card [data-entity-action="areas"]');
+  assert.equal(Boolean(open), true, 'Areas instead');
+  assert.equal(open.getAttribute('title'), 'Open Yard');
+  open.click();
+  await settle();
+  assert.equal(useAreasStore(pinia).openId, 'drawn:a1');
 });
 
 test('a place card uses the same Oslo civil date across UTC midnight', async (t) => {
@@ -1814,4 +1912,35 @@ test('a flight with no reported altitude is judged airport traffic by the height
   const slowing = () => false;
   assert.equal(guessTraffic(flight(10_000), airport, slowing), null);
   assert.equal(guessTraffic(flight(1_000), airport, slowing), 'unknown');
+});
+
+test('a renamed shape’s card is read again in place, not picked again', async (t) => {
+  const { $, cards } = fixture(t);
+  const shape = (name) =>
+    presentDrawMarks([
+      {
+        id: 'a1',
+        type: 'area',
+        manual: true,
+        name,
+        ring: [
+          [30, 50],
+          [30.02, 50],
+          [30.02, 50.01],
+        ],
+        color: 'primary',
+      },
+    ])[0];
+  cards.select(drawnPlaceIdentity(shape('Yard')), { explicit: true });
+  await settle();
+  const generation = cards.selectionGeneration();
+  assert.equal(cards.reread(drawnPlaceIdentity(shape('Lot'))), true);
+  await settle();
+  assert.equal($('.entity-card__title').textContent, 'Lot');
+  assert.equal(cards.selectionGeneration(), generation);
+  assert.equal(
+    cards.reread(placeIdentity({ name: 'Elsewhere', lat: 30.3, lon: -97.7 })),
+    false,
+    'only the card on show',
+  );
 });

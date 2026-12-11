@@ -3576,3 +3576,14 @@ test('the clear-day read takes one CMR page per collection', async () => {
     assert.deepEqual(requests.sort(), Object.keys(hitsOf));
   }
 });
+
+test('clearing both pins on an area already searched previews START HERE again', async () => {
+  const f = fixture();
+  await f.ready();
+  assert.equal(f.snap().preview.key, S18);
+  // A run opened again re-applies its area and its empty pins.
+  f.layer.setBox(BOX);
+  f.layer.setParams({ a: null, b: null, mode: 0, satellite: 'any' });
+  await settle();
+  assert.equal(f.snap().preview.key, S18);
+});

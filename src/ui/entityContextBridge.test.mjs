@@ -7,13 +7,14 @@ import { nextTick, ref, watch } from 'vue';
 import { OrbitController } from '../orbit.js';
 import { bhoteKoshiPlaceRecords } from '../data/bhoteKoshiLocator.js';
 import { INCIDENT_OVERVIEW_PLACES } from '../data/bhoteKoshiIncidentPlaces.js';
-import { toLonLatH } from '../geo/ellipsoid.js';
+import { fromDegreesInto, toLonLatH } from '../geo/ellipsoid.js';
 import { createControls as createWildlifeControls } from '../layers/wildlifeSightings/controls.js';
 import { normalizeInatObservations } from '../layers/wildlifeSightings/records.js';
 import { LocationSearch } from './locationSearch.js';
 import { NavigationController } from './navigationController.js';
 import { controlCctv } from '../voice/gevActions.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
+import { DRAW_MARK_DETAILS_EVENT } from './contextEvents.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { createLayerCounts } from './layerCounts.js';
 import { announcePlacePick, installPlacePick } from './placePick.js';
@@ -21,6 +22,7 @@ import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
 import { placeIdentity } from './placeCard.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
+import { useAreasStore } from './stores/areas.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { useOmnibarStore } from './stores/omnibar.js';
@@ -34,6 +36,7 @@ import {
   STREET_LEVEL_PHOTO_REQUEST_EVENT,
 } from './streetLevelEvents.js';
 import { fakeInput } from '../input/testDoubles.mjs';
+import { drawMarkAt } from '../annotations/drawMarks.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
@@ -143,6 +146,151 @@ test('Context names nothing under a card painted on top, and keeps its card', (t
   const cleared = clears;
   tap(null, null);
   assert.equal(clears, cleared, 'a card over open map is not open map');
+});
+
+// Drawn shapes take no picks: a click on one lands on the ground under it.
+test('a click on a drawn shape selects it and asks for its card instead of letting go', (t) => {
+  let ground = null;
+  const viewer = {
+    scene: {
+      pick: () => null,
+      drillPick: () => [],
+      pickPositionSupported: true,
+      pickPosition: () => ground,
+      canvas: { clientWidth: 1000, clientHeight: 1000 },
+    },
+  };
+  // 1 km straight above the click with a 90° view 1000 px tall: 2 m a
+  // pixel on the ground.
+  const camera = fakeCameraPort({ pose: { fovy: Math.PI / 2 } });
+  const unbind = bindRenderer(viewer, { camera: camera.port });
+  const clickAt = (lon, lat) => {
+    ground = fromDegreesInto(lon, lat, 0, { x: 0, y: 0, z: 0 });
+    const above = fromDegreesInto(lon, lat, 1000, { x: 0, y: 0, z: 0 });
+    const down = {
+      x: (ground.x - above.x) / 1000,
+      y: (ground.y - above.y) / 1000,
+      z: (ground.z - above.z) / 1000,
+    };
+    camera.setPose({ position: above, direction: down });
+    input.click();
+  };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  const yard = {
+    id: 'a1',
+    type: 'area',
+    manual: true,
+    ring: [
+      [30, 50],
+      [30.02, 50],
+      [30.02, 50.01],
+      [30, 50.01],
+    ],
+  };
+  const road = {
+    id: 'l1',
+    type: 'route',
+    manual: true,
+    path: [
+      [10, 0],
+      [10, 0.01],
+    ],
+  };
+  let marks = [yard, road];
+  const selected = [];
+  let deselected = 0;
+  const previous = globalThis.window.__gevAnnotations;
+  globalThis.window.__gevAnnotations = {
+    count: () => marks.length,
+    drawnMarkAt: (at, reachM) => drawMarkAt(marks, at, reachM),
+    select: (id) => selected.push(id) > 0,
+    deselect: () => deselected++,
+  };
+  const asked = [];
+  const onDetails = (event) => asked.push(event.detail.id);
+  document.addEventListener(DRAW_MARK_DETAILS_EVENT, onDetails);
+  t.after(() => {
+    document.removeEventListener(DRAW_MARK_DETAILS_EVENT, onDetails);
+    globalThis.window.__gevAnnotations = previous;
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  const store = useEntityCardStore(pinia);
+  let clears = 0;
+  store.clear = () => clears++;
+  clickAt(30.01, 50.005);
+  assert.deepEqual(selected, ['a1']);
+  assert.deepEqual(asked, ['a1']);
+  assert.equal(clears, 0, 'the click opens the shape, it does not let go');
+  // A metre of longitude at the equator, in degrees.
+  const metre = 1 / ((Math.PI / 180) * 6371008.8);
+  clickAt(10 + 10 * metre, 0.005);
+  assert.deepEqual(asked, ['a1', 'l1'], '10 m (5 px) off a line picks it');
+  clickAt(10 + 30 * metre, 0.005);
+  assert.deepEqual(asked, ['a1', 'l1'], '30 m (15 px) off it is open ground');
+  assert.equal(clears, 1);
+  assert.equal(deselected, 1);
+  marks = [];
+  clickAt(30.01, 50.005);
+  assert.equal(clears, 2, 'nothing drawn: open ground');
+});
+
+// An imported file's feature is its own area: a click on it opens its page
+// in Context ▸ Areas, and selects nothing.
+test('a click on an imported feature opens its page', (t) => {
+  let picked = null;
+  const viewer = {
+    scene: {
+      pick: () => (picked ? { id: picked } : null),
+      drillPick: () => [],
+    },
+  };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  const previous = globalThis.window.__gevGeoImport;
+  globalThis.window.__gevGeoImport = {
+    featureAtHit: (hit) =>
+      hit?.set === 'geo-import:3:shapes' && hit.id === 's4'
+        ? { importId: 'import-1', index: 4 }
+        : null,
+  };
+  t.after(() => {
+    globalThis.window.__gevGeoImport = previous;
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const named = [];
+  store.select = (identity) => named.push(identity.id);
+  const areas = useAreasStore(pinia);
+  picked = { set: 'geo-import:3:shapes', id: 's4' };
+  input.click();
+  assert.equal(areas.openId, 'import:import-1:4');
+  assert.deepEqual(named, [], 'nothing is selected');
+  areas.closeArea();
+  picked = { set: 'geo-import:3:shapes', id: 's9' };
+  input.click();
+  assert.equal(areas.openId, null, 'an item the file does not name');
 });
 
 // The card offers the orbital view only for a satellite that can be ridden;
