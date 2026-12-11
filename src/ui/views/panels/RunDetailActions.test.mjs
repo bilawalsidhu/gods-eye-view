@@ -1,9 +1,11 @@
 // src/ui/views/panels/RunDetailActions.test.mjs — a run's actions as icons
-// with captions beside its title (Run again, Edit, Hide/Show, Remove; Cancel
-// while it runs), and `live.mapToggle: false` taking Hide/Show away.
+// with captions beside its title, wrapping under it when they do not fit
+// (Run again, Edit, Hide/Show, Remove; Cancel while it runs), and
+// `live.mapToggle: false` taking Hide/Show away.
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createApp, h, nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog } from '../../../tools/catalog.js';
@@ -121,4 +123,40 @@ test('a busy workflow disables Run again but keeps its caption', async (t) => {
   const again = $('[data-run-action="again"]');
   assert.equal(again.disabled, true);
   assert.equal(text(again.querySelector('.run-detail__caption')), tr('Run again'));
+});
+
+test('the name and its pencil share one box beside the actions; renaming, the field takes its place', async (t) => {
+  await mount(t);
+  const row = $('.run-detail__head-row');
+  assert.deepEqual(
+    [...row.children].map((el) => el.className.split(' ')[0]),
+    ['run-detail__name', 'run-detail__actions'],
+  );
+  assert.ok($('.run-detail__name .run-detail__title'));
+  assert.ok($('.run-detail__name [data-run-action="rename"]'));
+  $('[data-run-action="rename"]').click();
+  await nextTick();
+  assert.deepEqual(
+    [...row.children].map((el) => el.className.split(' ')[0]),
+    ['run-detail__rename', 'run-detail__actions'],
+  );
+});
+
+// A layout engine is not available here, so the rules that keep the title
+// readable in Context's 290px card are checked as written; the browser check
+// measured them with the longest shipped captions (es, de, ru).
+test('the head row wraps the actions under the name instead of squeezing it', () => {
+  const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8');
+  const rule = (selector) => {
+    const at = css.indexOf(`\n${selector} {`);
+    assert.notEqual(at, -1, selector);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  assert.match(rule('.run-detail__head-row'), /flex-wrap: wrap;/);
+  assert.match(rule('.run-detail__name'), /flex: 1 1 10rem;/);
+  assert.match(rule('.run-detail__name'), /min-width: 0;/);
+  assert.doesNotMatch(rule('.run-detail__actions'), /flex: none;/);
+  assert.match(rule('.run-detail__actions'), /flex-wrap: wrap;/);
+  assert.match(rule('.run-detail__rename'), /flex: 1 1 100%;/);
+  assert.doesNotMatch(rule('.run-detail__caption'), /nowrap/);
 });

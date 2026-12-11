@@ -2058,13 +2058,21 @@ body.mobile-shell .areas-tick {
   color: var(--accent);
 }
 
-/* The run's name with Rename's pencil beside it; renaming, a field in its
-   place. */
+/* The run's name with Rename's pencil beside it, then the actions; when both
+   do not fit (Context's 290px card) the actions wrap to their own line under
+   the name. Renaming, a field takes the whole first line. */
 .run-detail__head-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  justify-content: space-between;
+  gap: 4px 0.5rem;
+}
+.run-detail__name {
+  display: flex;
+  flex: 1 1 10rem;
+  align-items: flex-start;
   gap: 0.5rem;
+  min-width: 0;
 }
 .run-detail__rename input {
   box-sizing: border-box;
@@ -2079,13 +2087,13 @@ body.mobile-shell .areas-tick {
   font-size: 1rem;
 }
 
-/* Run again, Edit, Hide and Remove (Cancel while it runs) in one row to the
-   right of the name, each an icon over its word in 8px mono capitals. */
+/* Run again, Edit, Hide and Remove (Cancel while it runs), each an icon over
+   its word in 8px mono capitals; a long word breaks onto a second line. */
 .run-detail__actions {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
   gap: 2px;
-  margin-inline-start: auto;
+  max-width: 100%;
 }
 .run-detail__action {
   display: flex;
@@ -2104,9 +2112,10 @@ body.mobile-shell .areas-tick {
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 0.06em;
-  line-height: 1;
+  line-height: 1.15;
+  max-width: 4.6rem;
+  text-align: center;
   text-transform: uppercase;
-  white-space: nowrap;
 }
 .run-detail__action:hover:not(:disabled),
 .run-detail__action:focus-visible {
@@ -2124,11 +2133,11 @@ body.mobile-shell .areas-tick {
 .run-detail__action--danger:focus-visible {
   color: #ff7272;
 }
-.run-detail__head-row .run-detail__title {
+.run-detail__name .run-detail__title {
   min-width: 0;
 }
 .run-detail__rename {
-  flex: 1;
+  flex: 1 1 100%;
   min-width: 0;
 }
 

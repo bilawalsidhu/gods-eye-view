@@ -157,10 +157,10 @@ const nextPass = computed(() =>
       <div v-if="renaming" class="run-detail__rename">
         <input ref="field" v-model="draft" type="text" spellcheck="false" :aria-label="t('Run name')" @keydown="onRenameKey" @blur="renaming = false" />
       </div>
-      <template v-else>
+      <div v-else class="run-detail__name">
         <h4 class="run-detail__title">{{ name }}</h4>
         <UiButton variant="icon" class="run-detail__rename-button" data-run-action="rename" :label="t('Rename this run')" @click="startRename"><UiIcon name="edit" :size="14" /></UiButton>
-      </template>
+      </div>
       <div class="run-detail__actions">
         <UiButton v-if="active" class="run-detail__action" data-run-action="cancel" @click="store.cancel(run.runId)"><UiIcon name="close" :size="18" /><span class="run-detail__caption">{{ t('Cancel') }}</span></UiButton>
         <UiButton v-else class="run-detail__action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)"><UiIcon name="refresh" :size="18" /><span class="run-detail__caption">{{ t('Run again') }}</span></UiButton>
