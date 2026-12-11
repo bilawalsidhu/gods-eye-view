@@ -375,9 +375,17 @@ let _hostLane = null;
 let _surfaceBracketLane = null;
 let _calloutLane = null;
 const _ambientSurfaceBracketPaths = new Map();
+const _ambientSurfaceForegroundBracketPaths = new Map();
 const _ambientBracketPaths = new Map();
 const _ambientOrbitalPaths = new Map();
 const _protectedBracketPaths = new Map();
+let _activeMaskQuad = null;
+let _activeMaskEyeSign = 0;
+const _maskClipA = new Float64Array(48);
+const _maskClipB = new Float64Array(48);
+const _maskScreenX = new Float64Array(12);
+const _maskScreenY = new Float64Array(12);
+const _maskWarpPt = { x: 0, y: 0 };
 const _bandArrayPool = [];
 const _bracketGroups = new DetectionBracketGroups();
 const GROUP_CLICK_SOURCE = 'detection-bracket-group';
@@ -1568,9 +1576,12 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   );
   _hostLayoutRevision = -1;
   _releaseBandMap(_ambientSurfaceBracketPaths);
+  _releaseBandMap(_ambientSurfaceForegroundBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
+  _activeMaskQuad = null;
+  _activeMaskEyeSign = 0;
   _calloutCount = 0;
   _resetMotionState();
   _clearBoxStates();
@@ -1977,9 +1988,12 @@ export function destroyDetection() {
   _calloutLane?.unregister?.();
   _calloutLane = null;
   _releaseBandMap(_ambientSurfaceBracketPaths);
+  _releaseBandMap(_ambientSurfaceForegroundBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
+  _activeMaskQuad = null;
+  _activeMaskEyeSign = 0;
   _hasLastPaintedVP = false;
   _currentGlassWeight = 0;
   _primaryColorCache.clear();
@@ -2157,9 +2171,12 @@ function _setLanesActive(active) {
   if (!next) {
     _bracketGroups.clear();
     _releaseBandMap(_ambientSurfaceBracketPaths);
+    _releaseBandMap(_ambientSurfaceForegroundBracketPaths);
     _releaseBandMap(_ambientBracketPaths);
     _releaseBandMap(_ambientOrbitalPaths);
     _releaseBandMap(_protectedBracketPaths);
+    _activeMaskQuad = null;
+    _activeMaskEyeSign = 0;
     _calloutCount = 0;
   }
 }
@@ -3079,25 +3096,41 @@ function appendBandedBracket(
   return true;
 }
 
-function _ambientBracketMapForType(type, orbitalOrMatched) {
-  if (orbitalOrMatched || type === 'SAT') return _ambientOrbitalPaths;
-  if (type === 'AIR' || type === 'SEA') return _ambientBracketPaths;
-  return _ambientSurfaceBracketPaths;
+const MONITOR_PLANE_FOREGROUND_MARGIN_M = 0.25;
+
+function _isInFrontOfMonitorPlane(pos) {
+  if (!_activeMaskQuad || _activeMaskEyeSign === 0 || !pos) return false;
+  const q = _activeMaskQuad;
+  const side =
+    (pos.x - q.cx) * q.nx + (pos.y - q.cy) * q.ny + (pos.z - q.cz) * q.nz;
+  return side * _activeMaskEyeSign > MONITOR_PLANE_FOREGROUND_MARGIN_M;
 }
 
-function _ambientBracketMapForStratum(stratum) {
+function _ambientBracketMapForType(type, orbitalOrMatched, pos) {
+  if (orbitalOrMatched || type === 'SAT') return _ambientOrbitalPaths;
+  if (type === 'AIR' || type === 'SEA') return _ambientBracketPaths;
+  return _isInFrontOfMonitorPlane(pos)
+    ? _ambientSurfaceForegroundBracketPaths
+    : _ambientSurfaceBracketPaths;
+}
+
+function _ambientBracketMapForStratum(stratum, pos) {
   if (stratum >= STRATUM_ORBITAL) return _ambientOrbitalPaths;
   if (stratum >= STRATUM_MARITIME) return _ambientBracketPaths;
-  return _ambientSurfaceBracketPaths;
+  return _isInFrontOfMonitorPlane(pos)
+    ? _ambientSurfaceForegroundBracketPaths
+    : _ambientSurfaceBracketPaths;
 }
 
 function _appendGroupedBracket(color, alpha, x, y, hw, hh, shape, bucket) {
   const map =
     bucket === 2 || bucket === true
       ? _ambientOrbitalPaths
-      : bucket === 0
-        ? _ambientSurfaceBracketPaths
-        : _ambientBracketPaths;
+      : bucket === 3
+        ? _ambientSurfaceForegroundBracketPaths
+        : bucket === 0
+          ? _ambientSurfaceBracketPaths
+          : _ambientBracketPaths;
   appendBandedBracket(map, color, alpha, x, y, hw, hh, shape);
 }
 
@@ -3152,20 +3185,191 @@ function eraseHudRegions(ctx, frame) {
   ctx.globalCompositeOperation = 'source-over';
 }
 
+function _clipPlaneEval(plane, x, y, w) {
+  if (plane === 0) return w - 1e-3;
+  if (plane === 1) return x + w;
+  if (plane === 2) return w - x;
+  if (plane === 3) return y + w;
+  return w - y;
+}
+
+function _clipMaskPolyAgainstPlane(src, inCount, dst, plane) {
+  if (inCount < 3) return 0;
+  let outCount = 0;
+  let prevIdx = (inCount - 1) * 4;
+  let px = src[prevIdx];
+  let py = src[prevIdx + 1];
+  let pz = src[prevIdx + 2];
+  let pw = src[prevIdx + 3];
+  let prevDist = _clipPlaneEval(plane, px, py, pw);
+  for (let i = 0; i < inCount; i++) {
+    const idx = i * 4;
+    const cx = src[idx];
+    const cy = src[idx + 1];
+    const cz = src[idx + 2];
+    const cw = src[idx + 3];
+    const curDist = _clipPlaneEval(plane, cx, cy, cw);
+    const prevIn = prevDist >= 0;
+    const curIn = curDist >= 0;
+    if (prevIn !== curIn) {
+      const denom = prevDist - curDist;
+      const t = Math.abs(denom) > 1e-12 ? prevDist / denom : 0;
+      const outIdx = outCount * 4;
+      dst[outIdx] = px + (cx - px) * t;
+      dst[outIdx + 1] = py + (cy - py) * t;
+      dst[outIdx + 2] = pz + (cz - pz) * t;
+      dst[outIdx + 3] = pw + (cw - pw) * t;
+      outCount++;
+    }
+    if (curIn) {
+      const outIdx = outCount * 4;
+      dst[outIdx] = cx;
+      dst[outIdx + 1] = cy;
+      dst[outIdx + 2] = cz;
+      dst[outIdx + 3] = cw;
+      outCount++;
+    }
+    px = cx;
+    py = cy;
+    pz = cz;
+    pw = cw;
+    prevDist = curDist;
+  }
+  return outCount;
+}
+
+/**
+ * Project the active 3D CCTV monitor plane's four world-space corners into
+ * clipped CSS screen coordinates for `evenodd` surface-bracket masking.
+ * Uses Sutherland-Hodgman frustum clipping in homogeneous clip space so close
+ * views where one or more quad corners lie behind the near plane never invert.
+ * @param {Object} frame Host paint frame.
+ * @returns {number} Clipped polygon vertex count (`>= 3` when active & visible).
+ */
+function _projectMonitorMaskQuad(frame) {
+  const q = frame.surfaceBracketMaskQuad;
+  const vp = frame.viewProjectionMatrix;
+  const width = frame.width;
+  const height = frame.height;
+  if (!q || !vp || !(width > 0) || !(height > 0)) return 0;
+  const vp0 = vp[0];
+  const vp1 = vp[1];
+  const vp2 = vp[2];
+  const vp3 = vp[3];
+  const vp4 = vp[4];
+  const vp5 = vp[5];
+  const vp6 = vp[6];
+  const vp7 = vp[7];
+  const vp8 = vp[8];
+  const vp9 = vp[9];
+  const vp10 = vp[10];
+  const vp11 = vp[11];
+  const vp12 = vp[12];
+  const vp13 = vp[13];
+  const vp14 = vp[14];
+  const vp15 = vp[15];
+  const p0 = q.tl;
+  _maskClipA[0] = vp0 * p0.x + vp4 * p0.y + vp8 * p0.z + vp12;
+  _maskClipA[1] = vp1 * p0.x + vp5 * p0.y + vp9 * p0.z + vp13;
+  _maskClipA[2] = vp2 * p0.x + vp6 * p0.y + vp10 * p0.z + vp14;
+  _maskClipA[3] = vp3 * p0.x + vp7 * p0.y + vp11 * p0.z + vp15;
+  const p1 = q.tr;
+  _maskClipA[4] = vp0 * p1.x + vp4 * p1.y + vp8 * p1.z + vp12;
+  _maskClipA[5] = vp1 * p1.x + vp5 * p1.y + vp9 * p1.z + vp13;
+  _maskClipA[6] = vp2 * p1.x + vp6 * p1.y + vp10 * p1.z + vp14;
+  _maskClipA[7] = vp3 * p1.x + vp7 * p1.y + vp11 * p1.z + vp15;
+  const p2 = q.br;
+  _maskClipA[8] = vp0 * p2.x + vp4 * p2.y + vp8 * p2.z + vp12;
+  _maskClipA[9] = vp1 * p2.x + vp5 * p2.y + vp9 * p2.z + vp13;
+  _maskClipA[10] = vp2 * p2.x + vp6 * p2.y + vp10 * p2.z + vp14;
+  _maskClipA[11] = vp3 * p2.x + vp7 * p2.y + vp11 * p2.z + vp15;
+  const p3 = q.bl;
+  _maskClipA[12] = vp0 * p3.x + vp4 * p3.y + vp8 * p3.z + vp12;
+  _maskClipA[13] = vp1 * p3.x + vp5 * p3.y + vp9 * p3.z + vp13;
+  _maskClipA[14] = vp2 * p3.x + vp6 * p3.y + vp10 * p3.z + vp14;
+  _maskClipA[15] = vp3 * p3.x + vp7 * p3.y + vp11 * p3.z + vp15;
+  let src = _maskClipA;
+  let dst = _maskClipB;
+  let count = 4;
+  for (let plane = 0; plane < 5; plane++) {
+    count = _clipMaskPolyAgainstPlane(src, count, dst, plane);
+    if (count < 3) return 0;
+    const tmp = src;
+    src = dst;
+    dst = tmp;
+  }
+  for (let i = 0; i < count; i++) {
+    const o = i * 4;
+    const invW = 1 / src[o + 3];
+    let sx = (src[o] * invW * 0.5 + 0.5) * width;
+    let sy = (0.5 - src[o + 1] * invW * 0.5) * height;
+    if (_sensor.warp) {
+      _maskWarpPt.x = sx;
+      _maskWarpPt.y = sy;
+      warpScenePixel(_maskWarpPt, width, height, _sensor.k1, _sensor.k2);
+      sx = _maskWarpPt.x;
+      sy = _maskWarpPt.y;
+    }
+    if (!Number.isFinite(sx) || !Number.isFinite(sy)) return 0;
+    _maskScreenX[i] = sx;
+    _maskScreenY[i] = sy;
+  }
+  let area2 = 0;
+  for (let i = 0; i < count; i++) {
+    const next = i + 1 < count ? i + 1 : 0;
+    area2 +=
+      _maskScreenX[i] * _maskScreenY[next] -
+      _maskScreenX[next] * _maskScreenY[i];
+  }
+  return Math.abs(area2) > 4 ? count : 0;
+}
+
 /**
  * Replay surface-stratum ambient brackets (street traffic vehicles, ground
  * markers) onto the shared normal-blend canvas in the 'detection' lane so they
- * sit strictly beneath ambient CCTV thumbnail cards.
+ * sit strictly beneath ambient CCTV thumbnail cards. Background surface
+ * brackets are clipped cleanly around an active 3D CCTV monitor plane's exact
+ * projected quad, while foreground vehicles strictly in front of the plane
+ * paint unclipped.
  *
  * @param {Object} frame Host paint frame.
  */
 function _paintSurfaceBracketLane(frame) {
   if (_mode === MODE_OFF || _suspended) return;
-  if (_ambientSurfaceBracketPaths.size === 0) return;
+  const hasBg = _ambientSurfaceBracketPaths.size > 0;
+  const hasFg = _ambientSurfaceForegroundBracketPaths.size > 0;
+  if (!hasBg && !hasFg) return;
   const ctx = frame.ctx;
   if (!ctx) return;
   _sensor = frame.sensor || NO_SENSOR;
-  _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
+  if (hasBg) {
+    const maskVerts =
+      typeof ctx.clip === 'function' &&
+      typeof ctx.rect === 'function' &&
+      typeof ctx.beginPath === 'function' &&
+      typeof ctx.save === 'function' &&
+      typeof ctx.restore === 'function'
+        ? _projectMonitorMaskQuad(frame)
+        : 0;
+    if (maskVerts >= 3) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, frame.width, frame.height);
+      ctx.moveTo(_maskScreenX[0], _maskScreenY[0]);
+      for (let i = 1; i < maskVerts; i++) {
+        ctx.lineTo(_maskScreenX[i], _maskScreenY[i]);
+      }
+      ctx.closePath();
+      ctx.clip('evenodd');
+      _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
+      ctx.restore();
+    } else {
+      _paintBracketMap(ctx, _ambientSurfaceBracketPaths, 1.05);
+    }
+  }
+  if (hasFg) {
+    _paintBracketMap(ctx, _ambientSurfaceForegroundBracketPaths, 1.05);
+  }
   ctx.globalAlpha = 1;
   eraseHudRegions(ctx, frame);
 }
@@ -4728,15 +4932,37 @@ function _materializeCandidate(
  */
 function _drawOverlay(frame) {
   _releaseBandMap(_ambientSurfaceBracketPaths);
+  _releaseBandMap(_ambientSurfaceForegroundBracketPaths);
   _releaseBandMap(_ambientBracketPaths);
   _releaseBandMap(_ambientOrbitalPaths);
   _releaseBandMap(_protectedBracketPaths);
+  _activeMaskQuad = null;
+  _activeMaskEyeSign = 0;
   _orbitalScreenCount = 0;
   _airScreenCount = 0;
   _airRectCount = 0;
   _airScreenHash.reset();
   _protectedBracketByEntity.clear();
   _activeTrackedBracket = null;
+  const maskQuad = frame.surfaceBracketMaskQuad || null;
+  const maskEye = frame.cameraPosition;
+  if (
+    maskQuad &&
+    maskEye &&
+    Number.isFinite(maskEye.x) &&
+    Number.isFinite(maskEye.y) &&
+    Number.isFinite(maskEye.z)
+  ) {
+    const eyeSide =
+      (maskEye.x - maskQuad.cx) * maskQuad.nx +
+      (maskEye.y - maskQuad.cy) * maskQuad.ny +
+      (maskEye.z - maskQuad.cz) * maskQuad.nz;
+    _activeMaskQuad = maskQuad;
+    _activeMaskEyeSign = Math.abs(eyeSide) > 1e-4 ? (eyeSide > 0 ? 1 : -1) : 0;
+  } else {
+    _activeMaskQuad = null;
+    _activeMaskEyeSign = 0;
+  }
   const { width, height } = frame;
   if (!_ctx || width <= 0 || height <= 0) {
     return {
@@ -5130,7 +5356,7 @@ function _drawOverlay(frame) {
       }
       return false;
     }
-    const paths = _ambientBracketMapForType(obj.type, matched);
+    const paths = _ambientBracketMapForType(obj.type, matched, obj.position);
     const glyphColor = _detectionSpotlightColor(
       matched,
       obj,
@@ -5163,9 +5389,11 @@ function _drawOverlay(frame) {
         shape,
         paths === ambientOrbitalPaths
           ? 2
-          : paths === _ambientSurfaceBracketPaths
-            ? 0
-            : 1,
+          : paths === _ambientSurfaceForegroundBracketPaths
+            ? 3
+            : paths === _ambientSurfaceBracketPaths
+              ? 0
+              : 1,
       );
     } else if (
       !appendBandedBracket(
@@ -6616,6 +6844,7 @@ function _drawOverlay(frame) {
         const alpha = rawAlpha * subMult;
         const targetBracketMap = _ambientBracketMapForStratum(
           _sweepStratum[idx],
+          obj.position,
         );
         if (
           appendBandedBracket(
@@ -6692,7 +6921,10 @@ function _drawOverlay(frame) {
           0.6 *
           tempAlpha *
           flightBracketMult(layerId, obj, false);
-        const fadeBracketMap = _ambientBracketMapForStratum(_sweepStratum[i]);
+        const fadeBracketMap = _ambientBracketMapForStratum(
+          _sweepStratum[i],
+          obj.position,
+        );
         if (
           appendBandedBracket(
             fadeBracketMap,
@@ -7093,6 +7325,7 @@ function _drawOverlay(frame) {
         const nonSolveBracketMap = _ambientBracketMapForType(
           obj.type,
           isSpotMatchNonSolve,
+          obj.position,
         );
         if (
           appendBandedBracket(
@@ -7267,7 +7500,11 @@ function _drawOverlay(frame) {
     }
     const alpha =
       state.lastAdmissionAlpha * state.lastSonarFactor * 0.6 * tempAlpha;
-    const lostBracketMap = _ambientBracketMapForType(state.lastType, false);
+    const lostBracketMap = _ambientBracketMapForType(
+      state.lastType,
+      false,
+      _lostBoxPosition,
+    );
     if (
       appendBandedBracket(
         lostBracketMap,

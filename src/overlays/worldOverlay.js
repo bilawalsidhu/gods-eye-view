@@ -361,6 +361,19 @@ class AltitudeOptions {
 let _protectedBracketLookup = null;
 /** Portable live air/maritime/orbital contact overlap hook: `fn(rect) => boolean`. */
 let _liveContactLookup = null;
+let _surfaceBracketMaskSourceId = null;
+const _surfaceBracketMaskQuad = {
+  tl: { x: 0, y: 0, z: 0 },
+  tr: { x: 0, y: 0, z: 0 },
+  br: { x: 0, y: 0, z: 0 },
+  bl: { x: 0, y: 0, z: 0 },
+  cx: 0,
+  cy: 0,
+  cz: 0,
+  nx: 0,
+  ny: 0,
+  nz: 0,
+};
 const _bracketProbeRect = { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
 const _bracketProbe = {
   halfW: 0.0,
@@ -1289,6 +1302,10 @@ export function clearOverlaySource(sourceId) {
   source.surfaceCanvasCount = 0;
   source.demandByDomain.clear();
   if (_markerObstacles.delete(source.id)) _markerObstacleRevision++;
+  if (_surfaceBracketMaskSourceId === source.id) {
+    _surfaceBracketMaskSourceId = null;
+    _layoutRevision++;
+  }
   updateEntryDiagnostics();
   invalidateHost();
   return true;
@@ -1356,7 +1373,111 @@ export function setOverlaySourceVisible(sourceId, visible) {
   const next = visible !== false;
   if (source.options.visible === next) return;
   source.options.visible = next;
+  if (!next && _surfaceBracketMaskSourceId === source.id) {
+    _surfaceBracketMaskSourceId = null;
+    _layoutRevision++;
+  }
   invalidateHost();
+}
+
+/**
+ * Register or clear a world-space 3D quad (`{ tl, tr, br, bl }` in ECEF) that
+ * masks background street-traffic/surface detection brackets behind an active
+ * 3D monitor plane without affecting foreground vehicles, aircraft, vessels,
+ * satellites, or interactive overlays.
+ * @param {string} sourceId
+ * @param {{tl:{x:number,y:number,z:number},tr:{x:number,y:number,z:number},br:{x:number,y:number,z:number},bl:{x:number,y:number,z:number}}|null} corners
+ */
+export function setSurfaceBracketMaskQuad(sourceId, corners) {
+  if (_destroyed) return;
+  const id = assertSourceId(sourceId);
+  if (!corners || !corners.tl || !corners.tr || !corners.br || !corners.bl) {
+    if (_surfaceBracketMaskSourceId === id) {
+      _surfaceBracketMaskSourceId = null;
+      _layoutRevision++;
+      invalidateHost({ solve: false });
+    }
+    return;
+  }
+  const { tl, tr, br, bl } = corners;
+  if (
+    !Number.isFinite(tl.x) ||
+    !Number.isFinite(tl.y) ||
+    !Number.isFinite(tl.z) ||
+    !Number.isFinite(tr.x) ||
+    !Number.isFinite(tr.y) ||
+    !Number.isFinite(tr.z) ||
+    !Number.isFinite(br.x) ||
+    !Number.isFinite(br.y) ||
+    !Number.isFinite(br.z) ||
+    !Number.isFinite(bl.x) ||
+    !Number.isFinite(bl.y) ||
+    !Number.isFinite(bl.z)
+  ) {
+    if (_surfaceBracketMaskSourceId === id) {
+      _surfaceBracketMaskSourceId = null;
+      _layoutRevision++;
+      invalidateHost({ solve: false });
+    }
+    return;
+  }
+  const q = _surfaceBracketMaskQuad;
+  if (
+    _surfaceBracketMaskSourceId === id &&
+    q.tl.x === tl.x &&
+    q.tl.y === tl.y &&
+    q.tl.z === tl.z &&
+    q.tr.x === tr.x &&
+    q.tr.y === tr.y &&
+    q.tr.z === tr.z &&
+    q.br.x === br.x &&
+    q.br.y === br.y &&
+    q.br.z === br.z &&
+    q.bl.x === bl.x &&
+    q.bl.y === bl.y &&
+    q.bl.z === bl.z
+  ) {
+    return;
+  }
+  const ux = tr.x - tl.x;
+  const uy = tr.y - tl.y;
+  const uz = tr.z - tl.z;
+  const vx = bl.x - tl.x;
+  const vy = bl.y - tl.y;
+  const vz = bl.z - tl.z;
+  const nx = uy * vz - uz * vy;
+  const ny = uz * vx - ux * vz;
+  const nz = ux * vy - uy * vx;
+  const nLen = Math.hypot(nx, ny, nz);
+  if (!(nLen > 1e-6)) {
+    if (_surfaceBracketMaskSourceId === id) {
+      _surfaceBracketMaskSourceId = null;
+      _layoutRevision++;
+      invalidateHost({ solve: false });
+    }
+    return;
+  }
+  q.tl.x = tl.x;
+  q.tl.y = tl.y;
+  q.tl.z = tl.z;
+  q.tr.x = tr.x;
+  q.tr.y = tr.y;
+  q.tr.z = tr.z;
+  q.br.x = br.x;
+  q.br.y = br.y;
+  q.br.z = br.z;
+  q.bl.x = bl.x;
+  q.bl.y = bl.y;
+  q.bl.z = bl.z;
+  q.cx = (tl.x + tr.x + br.x + bl.x) * 0.25;
+  q.cy = (tl.y + tr.y + br.y + bl.y) * 0.25;
+  q.cz = (tl.z + tr.z + br.z + bl.z) * 0.25;
+  q.nx = nx / nLen;
+  q.ny = ny / nLen;
+  q.nz = nz / nLen;
+  _surfaceBracketMaskSourceId = id;
+  _layoutRevision++;
+  invalidateHost({ solve: false });
 }
 
 /**
@@ -1373,7 +1494,11 @@ export function setOverlaySourceAlpha(sourceId, alpha) {
   const prev = source.options.alpha;
   if (prev === next) return;
   source.options.alpha = next;
-  invalidateHost({ solve: prev <= 0 !== next <= 0 });
+  const crossedZero = prev <= 0 !== next <= 0;
+  if (crossedZero && _surfaceBracketMaskSourceId === source.id) {
+    _layoutRevision++;
+  }
+  invalidateHost({ solve: crossedZero });
 }
 
 /**
@@ -2375,6 +2500,13 @@ function prepareCustomPaintFrame(timestamp, keyhole) {
   _customPaintFrame.layoutRevision = _layoutRevision;
   _customPaintFrame.hasSurfaceMarkers =
     surfaceCanvasNeeded() || hasActiveSurfaceMarkerEntries();
+  const maskSource = _surfaceBracketMaskSourceId
+    ? _sources.get(_surfaceBracketMaskSourceId)
+    : null;
+  _customPaintFrame.surfaceBracketMaskQuad =
+    _surfaceBracketMaskSourceId && (!maskSource || sourceActive(maskSource))
+      ? _surfaceBracketMaskQuad
+      : null;
   return viewProjection;
 }
 
@@ -4549,6 +4681,8 @@ export function destroyWorldOverlay() {
   _customPaintFrame.uiRectCount = 0;
   _customPaintFrame.layoutRevision = 0;
   _customPaintFrame.hasSurfaceMarkers = false;
+  _customPaintFrame.surfaceBracketMaskQuad = null;
+  _surfaceBracketMaskSourceId = null;
   for (let i = 0; i < _paintedSourceKeys.length; i++) {
     delete _paintedBySource[_paintedSourceKeys[i]];
   }

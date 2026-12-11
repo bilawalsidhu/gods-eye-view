@@ -17,10 +17,12 @@ import {
   suspendDetection,
 } from './detection.js';
 import {
+  clearOverlaySource,
   destroyWorldOverlay,
   getOverlayPaintRect,
   initWorldOverlay,
   setOverlayEntries,
+  setSurfaceBracketMaskQuad,
 } from '../overlays/worldOverlay.js';
 import { worldCellKey, worldLevelForResolution, worldCellWidthMeters } from './worldHierarchy.js';
 import { fakeInput } from '../input/testDoubles.mjs';
@@ -3693,6 +3695,161 @@ test('street traffic brackets paint strictly behind ambient CCTV thumbnails whil
     assert.ok(
       thumbIdx < flightCalloutIdx,
       `ambient CCTV thumbnail (${thumbIdx}) must paint BEFORE live aircraft callout (${flightCalloutIdx})`,
+    );
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('active 3D CCTV monitor plane clips background street-traffic brackets while keeping foreground vehicles and aircraft unclipped', () => {
+  const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
+  try {
+    // Default test camera sits at (0, 0, 6_356_752 + 1500) looking along -Z.
+    // Place the 3D monitor plane at z = 6_356_752 + 20 (horizontal slab facing camera).
+    env.viewer.camera.positionCartographic.height = 1500;
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6_356_752 + 1500);
+    env.viewer.camera.position = env.viewer.camera.positionWC;
+    const planeZ = 6_356_752 + 20;
+    const monitorCorners = {
+      tl: { x: -0.2, y: 0.2, z: planeZ },
+      tr: { x: 0.2, y: 0.2, z: planeZ },
+      br: { x: 0.2, y: -0.2, z: planeZ },
+      bl: { x: -0.2, y: -0.2, z: planeZ },
+    };
+    const trafficObjects = [
+      {
+        // Background vehicle strictly behind the 3D monitor plane (z < planeZ)
+        position: new Cesium.Cartesian3(0.0, 0.0, 6_356_752),
+        sourceId: 'veh-bg',
+        id: '',
+        metric: '',
+        type: 'VEH',
+        color: '#22c55e',
+      },
+      {
+        // Foreground vehicle strictly in front of the 3D monitor plane (z > planeZ + 0.25)
+        position: new Cesium.Cartesian3(0.05, 0.05, planeZ + 5),
+        sourceId: 'veh-fg',
+        id: '',
+        metric: '',
+        type: 'VEH',
+        color: '#ef4444',
+      },
+    ];
+    const flightObjects = [
+      {
+        position: new Cesium.Cartesian3(0.25, 0.2, 6_356_752 + 500),
+        sourceId: 'flight-top',
+        id: 'UAL123',
+        metric: 'FL120',
+        type: 'AIR',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'traffic', getDetectableObjects: () => trafficObjects },
+        { id: 'flights', getDetectableObjects: () => flightObjects },
+      ],
+      () => {},
+    );
+    setSurfaceBracketMaskQuad('cctv-projection', monitorCorners);
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    for (let i = 0; i < 4; i++) settleFrame(env);
+
+    // Record one clean single frame with the 3D monitor plane active.
+    env.ctx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+
+    const calls = env.ctx.calls;
+    const clipIdx = calls.findIndex(
+      (c) => c[0] === 'clip' && c[1] === 'evenodd',
+    );
+    assert.ok(
+      clipIdx >= 0,
+      'background street-traffic brackets must apply evenodd clip around active 3D monitor plane',
+    );
+    const restoreAfterClipIdx = calls.findIndex(
+      (c, i) => i > clipIdx && c[0] === 'restore',
+    );
+    assert.ok(restoreAfterClipIdx > clipIdx);
+    const clippedStrokes = calls
+      .map((c, i) => ({ c, i }))
+      .filter(
+        ({ c, i }) =>
+          i > clipIdx &&
+          i < restoreAfterClipIdx &&
+          c[0] === 'stroke' &&
+          c[1] instanceof MockPath2D,
+      );
+    const unclippedStrokesAfterRestore = calls
+      .map((c, i) => ({ c, i }))
+      .filter(
+        ({ c, i }) =>
+          i > restoreAfterClipIdx &&
+          c[0] === 'stroke' &&
+          c[1] instanceof MockPath2D,
+      );
+    const flightCalloutIdx = calls.findIndex(
+      (c) => c[0] === 'fillText' && c[1] === 'UAL123',
+    );
+    const pathAvgX = (path) =>
+      path.points.reduce((sum, [x]) => sum + x, 0) /
+      Math.max(1, path.points.length);
+    const clippedUniquePaths = [...new Set(clippedStrokes.map(({ c }) => c[1]))];
+    const unclippedUniquePaths = [
+      ...new Set(unclippedStrokesAfterRestore.map(({ c }) => c[1])),
+    ];
+    assert.equal(
+      clippedUniquePaths.length,
+      1,
+      `exactly the single background traffic bracket path paints inside the evenodd monitor clip (got ${clippedUniquePaths.length})`,
+    );
+    assert.ok(
+      Math.abs(pathAvgX(clippedUniquePaths[0]) - 450) < 2,
+      `clipped path must be the background vehicle at x≈450 (got ${pathAvgX(clippedUniquePaths[0])})`,
+    );
+    assert.ok(
+      unclippedUniquePaths.some((p) => Math.abs(pathAvgX(p) - 472.5) < 2),
+      'foreground traffic vehicle at x≈472.5 must paint unclipped after restore',
+    );
+    assert.ok(
+      unclippedUniquePaths.some((p) => Math.abs(pathAvgX(p) - 562.5) < 2),
+      'live aircraft bracket at x≈562.5 must paint unclipped after restore',
+    );
+    assert.ok(
+      flightCalloutIdx > restoreAfterClipIdx,
+      'live aircraft callout paints unclipped after monitor clip restore',
+    );
+
+    // Clearing the monitor plane on a stationary camera must immediately drop
+    // the evenodd clip on the very next frame.
+    setSurfaceBracketMaskQuad('cctv-projection', null);
+    env.ctx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(
+      env.ctx.calls.some((c) => c[0] === 'clip' && c[1] === 'evenodd'),
+      false,
+      'clearing the 3D monitor plane removes the evenodd clip immediately',
+    );
+
+    // Re-registering and clearing via clearOverlaySource also clears the mask.
+    setSurfaceBracketMaskQuad('cctv-projection', monitorCorners);
+    setOverlayEntries('cctv-projection', []);
+    clearOverlaySource('cctv-projection');
+    env.ctx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(
+      env.ctx.calls.some((c) => c[0] === 'clip' && c[1] === 'evenodd'),
+      false,
+      'clearOverlaySource automatically clears any active 3D monitor plane mask quad',
     );
   } finally {
     destroyDetection();
