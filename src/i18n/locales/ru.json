@@ -718,6 +718,7 @@
   "{severity} and above": "{severity} и выше",
   "{severity} only": "Только: {severity}",
   "{shown} of {total} days shown": "Показано дней: {shown} из {total}",
+  "{shown} of {total} shown · Max cloud {max}%": "Показано {shown} из {total} · Макс. облачность {max}%",
   "{shown} of {total} shown": "Показано {shown} из {total}",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",

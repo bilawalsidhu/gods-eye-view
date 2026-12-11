@@ -2444,6 +2444,21 @@ export function createRecentImageryLayer({
             : withoutEmpty(
                 _candidates.filter((c) => sourceOn(c) && satelliteOn(c)),
               ).filter((candidate) => !filterListed(candidate)).length,
+        /** Calendar days the cloud limit hides whole, none of them listed. */
+        cloudHiddenDays:
+          _maxCloud === null
+            ? 0
+            : new Set(
+                withoutEmpty(
+                  _candidates.filter((c) => sourceOn(c) && satelliteOn(c)),
+                )
+                  .filter(
+                    (candidate) =>
+                      !filterListed(candidate) &&
+                      !list.some((listed) => listed.day === candidate.day),
+                  )
+                  .map((candidate) => candidate.day),
+              ).size,
         satellite: _satellite,
         /** The satellites the source-on days came from, in display order. */
         satellites: ARCHIVE_SATELLITE_IDS.filter((id) =>

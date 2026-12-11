@@ -554,6 +554,7 @@
   "{severity} and above": "{severity} und höher",
   "{severity} only": "Nur {severity}",
   "{shown} of {total} days shown": "{shown} von {total} Tagen angezeigt",
+  "{shown} of {total} shown · Max cloud {max}%": "{shown} von {total} angezeigt · Max. Wolken {max} %",
   "{shown} of {total} shown": "{shown} von {total} angezeigt",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",

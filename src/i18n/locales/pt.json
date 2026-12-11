@@ -636,6 +636,7 @@
   "{severity} and above": "{severity} ou superior",
   "{severity} only": "Apenas {severity}",
   "{shown} of {total} days shown": "{shown} de {total} dias mostrados",
+  "{shown} of {total} shown · Max cloud {max}%": "{shown} de {total} mostrados · Nuvens máx. {max}%",
   "{shown} of {total} shown": "Detecções exibidas: {shown} de {total}",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "fontes: {side}",

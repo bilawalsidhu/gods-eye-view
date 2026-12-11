@@ -1992,6 +1992,35 @@ test('in a run the Days heading counts calendar days, not products', async (t) =
   assert.equal(heading.textContent.trim(), 'Days · 2');
 });
 
+test('in a run the Days heading says how many days Max cloud hides, whenever it hides any', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20', 5),
+    candidate('L30', '2026-09-20', 10),
+    candidate('L30', '2026-09-19', 80),
+    candidate('S30', '2026-09-18', 60),
+  ]);
+  await settle();
+  const heading = () =>
+    run.root
+      .find(
+        (node) =>
+          node.classList.contains('ri-label') &&
+          node.textContent.startsWith('Days'),
+      )
+      .textContent.replace(/\s+/g, ' ')
+      .trim();
+  assert.equal(heading(), 'Days · 3', 'no limit: the plain count');
+  run.layer.setParams({ maxCloud: '20' });
+  await settle();
+  assert.equal(heading(), 'Days · 1 of 3 shown · Max cloud 20%');
+  run.layer.setParams({ maxCloud: 'any' });
+  await settle();
+  assert.equal(heading(), 'Days · 3');
+});
+
 test('in a run the readout names its sections and drops its own heading', async (t) => {
   const labels = (f) =>
     f.root

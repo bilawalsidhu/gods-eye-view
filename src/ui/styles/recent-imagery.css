@@ -281,6 +281,10 @@
   text-transform: uppercase;
   color: rgba(199, 214, 222, 0.7);
 }
+/* "12 of 18 shown · Max cloud 20%": days the cloud limit hides, in amber. */
+.recent-imagery-readout .ri-label__filtered {
+  color: rgba(255, 196, 120, 0.95);
+}
 .recent-imagery-readout .ri-selection > .ri-label {
   grid-column: 1 / -1;
 }

@@ -546,6 +546,9 @@ export function createRecentImageryPanel({
       ),
       // Calendar days: two products on one day are one day.
       days: new Set(candidates.map((candidate) => candidate.day)).size,
+      // Days Max cloud hides whole; the heading counts them beside the shown.
+      cloudHiddenDays: snapshot.cloudHiddenDays ?? 0,
+      maxCloud: snapshot.maxCloud ?? null,
       state: candidates.length
         ? 'ready'
         : snapshot.searching

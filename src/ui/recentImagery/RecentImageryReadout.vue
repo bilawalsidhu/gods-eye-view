@@ -60,8 +60,19 @@ const dayViewOptions = computed(() => [
     attrs: { 'data-view': 'list' },
   },
 ]);
+// While Max cloud hides whole days, the heading says how many of how many.
+const cloudHidden = computed(() => {
+  const strip = props.view.strip;
+  if (strip.state !== 'ready' || strip.maxCloud == null) return '';
+  if (!(strip.cloudHiddenDays > 0)) return '';
+  return t('{shown} of {total} shown · Max cloud {max}%', {
+    shown: formatNumber(strip.days),
+    total: formatNumber(strip.days + strip.cloudHiddenDays),
+    max: formatNumber(Number(strip.maxCloud)),
+  });
+});
 const daysLabel = computed(() =>
-  props.view.strip.state === 'ready'
+  props.view.strip.state === 'ready' && !cloudHidden.value
     ? t('Days · {n}', { n: formatNumber(props.view.strip.days) })
     : t('Days'),
 );
@@ -151,7 +162,14 @@ const modeOptions = computed(() =>
           @update:model-value="onSetSatellite" /><div
           v-if="view.inRun"
           class="ri-days-head"
-          ><p class="ri-label">{{ daysLabel }}</p
+          ><p class="ri-label"
+            >{{ daysLabel
+            }}<template v-if="cloudHidden">
+              ·
+              <span class="ri-label__filtered">{{
+                cloudHidden
+              }}</span></template
+            ></p
           ><UiSegmented
             class="ri-day-view"
             keyboard="arrows"

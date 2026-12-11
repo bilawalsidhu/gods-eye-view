@@ -472,6 +472,7 @@
   "{severity} and above": "{severity}及以上",
   "{severity} only": "僅{severity}",
   "{shown} of {total} days shown": "顯示 {shown}/{total} 天",
+  "{shown} of {total} shown · Max cloud {max}%": "顯示 {shown}/{total} · 最大雲量 {max}%",
   "{shown} of {total} shown": "顯示 {shown} / {total}",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",

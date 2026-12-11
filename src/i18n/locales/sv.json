@@ -554,6 +554,7 @@
   "{severity} and above": "{severity} och uppåt",
   "{severity} only": "Endast ”{severity}”",
   "{shown} of {total} days shown": "{shown} av {total} dagar visas",
+  "{shown} of {total} shown · Max cloud {max}%": "{shown} av {total} visas · Max moln {max} %",
   "{shown} of {total} shown": "{shown} av {total} visas",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",
