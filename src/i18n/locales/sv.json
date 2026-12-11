@@ -551,7 +551,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / KOMPONERAD TAGNING",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · ANLÄGGNINGAR {coverage}",
   "{seconds} s": "{seconds} s",
-  "{section}: the first {shown} of {total} satellites.": "{section}: de första {shown} av {total} satelliter.",
   "{severity} and above": "{severity} och uppåt",
   "{severity} only": "Endast ”{severity}”",
   "{shown} of {total} days shown": "{shown} av {total} dagar visas",
@@ -1289,7 +1288,6 @@
   "Colour of the new area": "Färg på det nya området",
   "Colour of the next shape": "Färg på nästa form",
   "Colour: severity · icon: type of event": "Färg: allvarlighetsgrad · ikon: typ av händelse",
-  "Coming up": "Kommande",
   "Coming up · {n}": "Kommande · {n}",
   "Command": "Kommando",
   "Command suggestions": "Kommandoförslag",
@@ -1633,7 +1631,6 @@
   "Drawn area": "Ritat område",
   "Drawn line": "Ritad linje",
   "Drawn point": "Ritad punkt",
-  "Drawn shapes": "Ritade former",
   "Drawn: {name}": "Ritat: {name}",
   "DREDGER": "MUDDERVERK",
   "Drive": "Bil",
@@ -2915,7 +2912,7 @@
   "Next mission": "Nästa uppdrag",
   "Next photo in this sequence (→)": "Nästa foto i sekvensen (→)",
   "Next report": "Nästa rapport",
-  "Next satellite pass": "Nästa satellitpassage",
+  "Next pass of a satellite": "Nästa passage för en satellit",
   "Next session: {pendingId} — this session stays on {modelId}": "Nästa session: {pendingId} – den här sessionen fortsätter med {modelId}",
   "Next station": "Nästa station",
   "Next station view": "Nästa stationsvy",
@@ -3598,7 +3595,6 @@
   "Recent imagery against the basemap divider": "Skiljelinje mellan senaste bilder och bakgrundskarta",
   "Recent imagery here": "Senaste bilder här",
   "Recent imagery here · perimeter {date}": "Senaste bilder här · brandområde {date}",
-  "Recent passes": "Senaste passager",
   "Recent speech": "Senast sagt",
   "Reclassify as TR-3B": "Klassa om som TR-3B",
   "Reclassify the followed aircraft as TR-3B": "Klassa om det följda flygplanet som TR-3B",
@@ -3674,7 +3670,6 @@
   "Remove {title} from this app's saved keys": "Ta bort {title} från appens sparade nycklar",
   "REMOVE ALL": "TA BORT ALLA",
   "Remove all": "Ta bort alla",
-  "Remove all drawn shapes?": "Ta bort alla ritade former?",
   "Remove attachment": "Ta bort bilaga",
   "Remove every added entry from Data Layers": "Ta bort alla tillagda poster från Datalager",
   "Remove from Data Layers": "Ta bort från Datalager",
@@ -3845,7 +3840,7 @@
   "Satellite operators, owners and purposes": "Satelliters operatörer, ägare och syften",
   "Satellite orbital view": "Satellitens omloppsvy",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "Satellitbanorna beräknas från CelesTraks aktuella banelement.",
-  "Satellite passes": "Satellitpassager",
+  "Imaging passes": "Avbildningspassager",
   "Satellites": "Satelliter",
   "Satellites in orbit, watched from over Florida, Africa, Tokyo and Paris.": "Satelliter i omloppsbana, sedda över Florida, Afrika, Tokyo och Paris.",
   "Satellites spotlight": "Markerade satelliter",
@@ -5060,6 +5055,52 @@
   "Days · {n}": "Dagar · {n}",
   "Show days as": "Visa dagar som",
   "Compare": "Jämför",
+  "Drawn": "Ritade",
+  "Feature {n}": "Objekt {n}",
+  "Areas · {n}": "Områden · {n}",
+  "feature {i} of {n}": "objekt {i} av {n}",
+  "Show the shape on the map to copy it": "Visa formen på kartan för att kopiera den",
+  "This shape crosses the date line": "Formen korsar datumlinjen",
+  "All areas": "Alla områden",
+  "Zoom": "Zooma",
+  "What's inside": "Vad som finns inuti",
+  "Copy GeoJSON": "Kopiera GeoJSON",
+  "Copied": "Kopierat",
+  "Runs here": "Körningar här",
+  "Runs here · {n}": "Körningar här · {n}",
+  "{n} drawn": "{n} ritade",
+  "{count} files ({features})": {
+    "one": "{count} fil ({features})",
+    "other": "{count} filer ({features})"
+  },
+  "Last used": "Senast använd",
+  "Name": "Namn",
+  "{matched} of {count}": "{matched} av {count}",
+  "Search areas": "Sök områden",
+  "New area": "Nytt område",
+  "Import a file": "Importera en fil",
+  "Draw an area or import a file": "Rita ett område eller importera en fil",
+  "Sort areas": "Sortera områden",
+  "Fold {name}": "Fäll ihop {name}",
+  "More for {name}": "Mer för {name}",
+  "Zoom to all": "Zooma till alla",
+  "Remove file": "Ta bort filen",
+  "{count} runs": {
+    "one": "{count} körning",
+    "other": "{count} körningar"
+  },
+  "No matches": "Inga träffar",
+  "Filter places": "Filtrera platser",
+  "Search runs and areas": "Sök körningar och områden",
+  "No matching runs": "Inga matchande körningar",
+  "{count} selected": {
+    "one": "{count} vald",
+    "other": "{count} valda"
+  },
+  "Remove {count} selected?": {
+    "one": "Ta bort {count} vald?",
+    "other": "Ta bort {count} valda?"
+  },
   "over {n} h": "över {n} tim",
   "over {time}": "över {time}",
   "No, daylight": "Nej, dagsljus",
@@ -5105,5 +5146,42 @@
   "{count} passes of {m} satellites in the next {hours} hours": {
     "one": "{count} passage av {m} satelliter de närmaste {hours} timmarna",
     "other": "{count} passager av {m} satelliter de närmaste {hours} timmarna"
-  }
+  },
+  "Images it": "Avbildar den",
+  "Ground track": "Markspår",
+  "{km} km away · swath reaches {reach} km": "{km} km bort · stråket når {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "{km} km bort · tittar {inner}–{outer} km ut",
+  "{km} km away · {deg}° off nadir": "{km} km bort · {deg}° från nadir",
+  "{deg}° · daylight": "{deg}° · dagsljus",
+  "{deg}° · dark": "{deg}° · mörker",
+  "Next pass that can image it · {name}": "Nästa passage som kan avbilda den · {name}",
+  "{count} passes": {
+    "one": "{count} passage",
+    "other": "{count} passager"
+  },
+  "-{n} h": "-{n} tim",
+  "Closest": "Närmast",
+  "Imaged it": "Avbildade den",
+  "Recent pass · {name}": "Senaste passage · {name}",
+  "Last {back} h and next {ahead} h": "Senaste {back} tim och närmaste {ahead} tim",
+  "Next {hours} h": {
+    "one": "Närmaste {hours} h",
+    "other": "Närmaste {hours} h"
+  },
+  "Coming up · {count} satellites": {
+    "one": "Kommande · {count} satellit",
+    "other": "Kommande · {count} satelliter"
+  },
+  "Recent · {count} satellites": {
+    "one": "Senaste · {count} satellit",
+    "other": "Senaste · {count} satelliter"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "one": "Visa {count} till · {shown} av {total}",
+    "other": "Visa {count} till · {shown} av {total}"
+  },
+  "Recent Imagery has its picture of that day": "Senaste bilder har dess bild från den dagen",
+  "Show clouds": "Visa moln",
+  "Hide clouds": "Dölj moln",
+  "Clouds can be shown on Sentinel-2 days only": "Moln kan bara visas på Sentinel-2-dagar"
 }

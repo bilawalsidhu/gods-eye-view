@@ -20,18 +20,51 @@ import { t, translateKnown } from '../../i18n/index.js';
 import { canvasOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import { trafficAnalystRecords } from './records.js';
 
-/** Tier-specific ambient bracket alpha multiplier (no per-tier thinning). */
-const BRACKET_ALPHA = Object.freeze({
+/** Street-level ambient bracket alpha multiplier (close zoom <= 350 m). */
+const BRACKET_ALPHA_NEAR = Object.freeze({
   veh_jam: 1.0,
-  veh_slow: 0.95,
-  veh_free: 0.9,
+  veh_slow: 0.96,
+  veh_free: 0.92,
   veh_nodata: 0.72,
   vehicle: 0.88,
 });
+/** City-overview ambient bracket alpha floor (>= 1200 m) to prevent freeway hash. */
+const BRACKET_ALPHA_FAR = Object.freeze({
+  veh_jam: 0.85,
+  veh_slow: 0.58,
+  veh_free: 0.36,
+  veh_nodata: 0.28,
+  vehicle: 0.38,
+});
+const BRACKET_TAPER_NEAR_M = 350;
+const BRACKET_TAPER_FAR_M = 1200;
+const BRACKET_DAYLIGHT_CASING_MAX_M = 450;
 const DOT_BRACKET_HALF_W_PX = 8;
 const DOT_BRACKET_HALF_H_PX = 6;
-const VEHICLE_BRACKET_MIN_HALF_PX = 8;
+const VEHICLE_BRACKET_MIN_HALF_PX = 6;
 const VEHICLE_BRACKET_MAX_HALF_PX = 48;
+
+/**
+ * Smoothly taper vehicle bracket opacity with camera altitude so close-up
+ * street reticles stay crisp while city-scale freeways stay calm (jammed
+ * corridors stay prominent).
+ * @param {string|undefined} tier
+ * @param {number|undefined} camHeight Camera altitude (m).
+ * @returns {number}
+ */
+export function trafficBracketAlphaForAltitude(tier, camHeight) {
+  const key = tier || 'vehicle';
+  const nearAlpha = BRACKET_ALPHA_NEAR[key] ?? BRACKET_ALPHA_NEAR.vehicle;
+  if (!Number.isFinite(camHeight) || camHeight <= BRACKET_TAPER_NEAR_M) {
+    return nearAlpha;
+  }
+  const farAlpha = BRACKET_ALPHA_FAR[key] ?? BRACKET_ALPHA_FAR.vehicle;
+  if (camHeight >= BRACKET_TAPER_FAR_M) return farAlpha;
+  const u =
+    (camHeight - BRACKET_TAPER_NEAR_M) /
+    (BRACKET_TAPER_FAR_M - BRACKET_TAPER_NEAR_M);
+  return nearAlpha + (farAlpha - nearAlpha) * u;
+}
 
 function vehicleDistanceScale(camPos, pos) {
   if (!camPos || !pos) return VEHICLE_SCALE_BY_DISTANCE.nearValue;
@@ -379,15 +412,26 @@ export function createControls({ state: layerState, parts, source }) {
         const pool = (layerState._detectPool ??= []);
         const now = layerState._gpuDots ? Date.now() : 0;
         const isVehicles = layerState._dotStyle === 'vehicles';
-        const camPose =
-          isVehicles && layerState._viewer
-            ? findCamera(layerState._viewer)?.pose?.()
-            : null;
+        const camPose = layerState._viewer
+          ? findCamera(layerState._viewer)?.pose?.()
+          : null;
+        const rawCamHeight = camPose?.height;
+        const viewGroundH = Number.isFinite(layerState._viewHeightEstimate)
+          ? layerState._viewHeightEstimate
+          : 0;
+        const camAgl = Number.isFinite(rawCamHeight)
+          ? Math.max(0, rawCamHeight - viewGroundH)
+          : undefined;
         const viewportH =
           isVehicles && camPose
             ? canvasOf(layerState._viewer)?.clientHeight || 0
             : 0;
         const camPos = camPose?.position || null;
+        const bracketCasing = Boolean(
+          layerState._stylePreset === 'normal' &&
+          Number.isFinite(camAgl) &&
+          camAgl < BRACKET_DAYLIGHT_CASING_MAX_M,
+        );
 
         for (let i = 0; i < total; i++) {
           const dot = layerState._dots[i];
@@ -397,8 +441,7 @@ export function createControls({ state: layerState, parts, source }) {
           const tier = liveMode
             ? trafficBucketTier(dot.bucket || 'sim')
             : undefined;
-          const bracketAlpha =
-            BRACKET_ALPHA[tier || 'vehicle'] ?? BRACKET_ALPHA.vehicle;
+          const bracketAlpha = trafficBracketAlphaForAltitude(tier, camAgl);
 
           const pos = layerState._gpuDots
             ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
@@ -449,6 +492,7 @@ export function createControls({ state: layerState, parts, source }) {
               bracketHalfWidth: halfW,
               bracketHalfHeight: halfH,
               bracketAlpha: 1,
+              bracketCasing: false,
             };
             pool[slot] = entry;
           }
@@ -464,6 +508,7 @@ export function createControls({ state: layerState, parts, source }) {
           entry.bracketHalfWidth = halfW;
           entry.bracketHalfHeight = halfH;
           entry.bracketAlpha = bracketAlpha;
+          entry.bracketCasing = bracketCasing;
           result.push(entry);
           if (result.length >= dotMax) break;
         }

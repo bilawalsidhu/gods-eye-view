@@ -118,7 +118,10 @@ export function drawnScopeOf(mark) {
     ...scope,
     name,
     drawn: true,
-    ...(typeof mark.id === 'string' ? { markId: mark.id } : {}),
+    // The Areas tab finds a run's area by this (areaList.js).
+    ...(typeof mark.id === 'string'
+      ? { markId: mark.id, areaId: `drawn:${mark.id}` }
+      : {}),
   });
   if (mark.type === 'pin') {
     const { lat, lon } = mark.anchor ?? {};

@@ -138,6 +138,27 @@ test("days follow the page's time zone", () => {
   assert.match(utc[1].label, /Dec 10/);
 });
 
+test('days can follow the time each row shows, so a pass rising before midnight sits with the day it is shown on', () => {
+  const midnight = Date.UTC(2026, 11, 10);
+  const row = (index, riseMin, shownMin) => ({
+    index,
+    item: {
+      ...passItem(midnight + riseMin * MIN, 10),
+      time: iso(midnight + shownMin * MIN),
+    },
+  });
+  const entries = [row(0, 1, 2), row(1, -3, 3), row(2, 5, 6)];
+  const days = passDays(entries, {
+    timeZone: 'UTC',
+    when: (item) => item.time,
+  });
+  assert.deepEqual(
+    days.map((day) => day.entries.map((entry) => entry.index)),
+    [[0, 1, 2]],
+  );
+  assert.match(days[0].label, /Dec 10/);
+});
+
 test('ticks sit where the passes are in the window', () => {
   const span = { fromMs: START, toMs: START + 24 * 60 * MIN };
   const entries = passEntries({

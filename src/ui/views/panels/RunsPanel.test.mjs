@@ -2,7 +2,7 @@
 // the list counts its runs and has Remove (tick boxes, then Remove or
 // Remove all, each of which asks first), each row reads the
 // run's name and one line about it, a row opens the run and frames it; one
-// run has "‹ All runs", Rename, Run again on its own row with Edit, Hide on
+// run has "‹ All runs", Rename, Run again with Edit, Hide on
 // map and Remove below, its settings in words, and a passes run's next pass.
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
@@ -12,6 +12,8 @@ import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
 import { createRuns } from '../../../workflows/runs.js';
+import { useAreasStore } from '../../stores/areas.js';
+import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
 import RunsPanel from './RunsPanel.vue';
 
@@ -69,7 +71,7 @@ async function mount(t, { refused = false } = {}) {
   registry.register({
     workflowId: 'satellite_passes',
     tool: 'list_passes',
-    title: 'Satellite passes',
+    title: 'Imaging passes',
     group: 'detect',
     frame: 'orbit',
     appliesTo: { scopes: ['aoi', 'scene'] },
@@ -91,7 +93,7 @@ async function mount(t, { refused = false } = {}) {
   const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
-  return { store, runs, framed };
+  return { store, runs, framed, pinia };
 }
 
 const $ = (selector) => document.querySelector(selector);
@@ -116,7 +118,7 @@ test('each row reads the run’s name and one line: the next pass, a refusal’s
   h.store.select(null);
   await nextTick();
   const row = (runId) => $(`[data-list-key="${runId}"]`);
-  assert.match(text(row(h.passRun.runId)), /Area 3 · Satellite passes/);
+  assert.match(text(row(h.passRun.runId)), /Area 3 · Imaging passes/);
   assert.match(text(row(h.passRun.runId).querySelector('[data-run-line]')), /^Next pass in /);
   assert.match(text(row(refused.runId)), /This view · Recent imagery/);
   assert.equal(text(row(refused.runId).querySelector('[data-run-line]')), 'View is 4,773 km wide · limit 1,000 km');
@@ -132,13 +134,13 @@ test('the Runs tab names itself once: no second Runs head over the list, and no 
   assert.equal($$('.workflow-runs [data-list-key]').length, 2, 'the rows show');
 });
 
-test('the list counts its runs and has Remove, a kit action button as Areas’ Select', async (t) => {
+test('the list counts its runs and has Remove, the same kit action button as Areas’ Remove', async (t) => {
   await twoRuns(t);
   assert.equal(text($('[data-runs-summary]')), '2 runs');
   const remove = $('[data-runs-action="remove"]');
   assert.equal(text(remove), 'Remove');
   assert.equal(remove.classList.contains('ui-button--action'), true, 'the kit action button');
-  assert.equal(remove.classList.contains('ui-button--danger'), false, 'it removes nothing yet');
+  assert.equal(remove.classList.contains('run-detail__action--danger'), false, 'it removes nothing yet');
   assert.equal(Boolean($('[data-runs-action="clear-all"]')), false, 'no Clear all');
 });
 
@@ -214,29 +216,29 @@ test('a row opens its run and frames the camera; “‹ All runs” goes back, a
   assert.equal(h.store.selectedRunId, null);
 });
 
-test('one run: Run again on its own row, then Edit, Hide on map and Remove; its settings in words; the next pass', async (t) => {
+test('one run: Run again, Edit, Hide on map and Remove as icons beside its name; its settings in words; the next pass', async (t) => {
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);
   await nextTick();
-  assert.match(text($('.run-detail__title')), /Area 3 · Satellite passes/);
+  assert.match(text($('.run-detail__title')), /Area 3 · Imaging passes/);
   assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into About this run');
-  const again = $('.run-detail__again [data-run-action="again"]');
+  const again = $('.run-detail__actions [data-run-action="again"]');
   assert.equal(Boolean(again), true);
   assert.deepEqual(
     $$('.run-detail__actions [data-run-action]').map((el) => el.dataset.runAction),
-    ['edit', 'overlays', 'clear'],
+    ['again', 'edit', 'overlays', 'clear'],
   );
   // One word fits the narrow panel; its name says what it hides.
-  assert.equal(text($('[data-run-action="overlays"]')), 'Hide');
+  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Hide');
   assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Hide on map');
-  assert.equal($('[data-run-action="clear"]').classList.contains('ui-button--danger'), true);
+  assert.equal($('[data-run-action="clear"]').classList.contains('run-detail__action--danger'), true);
   const card = $('[data-run-next-pass]');
   assert.match(text(card), /Next pass/);
   assert.match(text(card), /SENTINEL-2C/);
   assert.match(text(card), /in 1 h 1\d min|in 1:1\d:\d\d|in 1 h/);
   $('[data-run-action="overlays"]').click();
   await nextTick();
-  assert.equal(text($('[data-run-action="overlays"]')), 'Show');
+  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
   assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
 });
 
@@ -248,12 +250,12 @@ test('a live run has the same buttons: Hide on map lets go of the map, Show on m
   assert.equal(Boolean($('[data-stub-panel]')), true);
   assert.deepEqual(
     $$('.run-detail__actions [data-run-action]').map((el) => el.dataset.runAction),
-    ['edit', 'overlays', 'clear'],
+    ['again', 'edit', 'overlays', 'clear'],
   );
   $('[data-run-action="overlays"]').click();
   await nextTick();
   assert.equal(h.runs.get(run.runId).liveOn, false);
-  assert.equal(text($('[data-run-action="overlays"]')), 'Show');
+  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
   $('[data-run-action="overlays"]').click();
   await h.runs.done(run.runId);
   await nextTick();
@@ -267,7 +269,7 @@ test('Rename: the field holds the name, Enter keeps the new one, Esc leaves it a
   $('[data-run-action="rename"]').click();
   await nextTick();
   const field = $('.run-detail__rename input');
-  assert.equal(field.value, 'Area 3 · Satellite passes');
+  assert.equal(field.value, 'Area 3 · Imaging passes');
   field.value = 'Port watch';
   field.dispatchEvent(new Event('input'));
   field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -322,4 +324,75 @@ test('one run: a warning stays on top; when it ran, its settings, its notes and 
   await nextTick();
   assert.equal(text($('[data-run-about] .run-detail__about-title')), 'About this run');
   assert.match(text($('[data-run-about]')), /Ran .* · Area 3/);
+});
+
+// An imported file's feature, and a run made on it (its scope names the area).
+const EUROMAX = {
+  id: 'import:i1:0',
+  index: 0,
+  kind: 'polygon',
+  geometry: { type: 'Polygon', coordinates: [[[4.0, 51.9], [4.1, 51.9], [4.1, 52.0], [4.0, 51.9]]] },
+  source: { importId: 'i1', name: 'ports.geojson' },
+  properties: { name: 'Euromax terminal' },
+};
+const PORTS = { id: 'i1', name: 'ports.geojson', color: '#ff8a3d', visible: true, count: 1, features: [EUROMAX] };
+const ON_EUROMAX = { ...AREA, name: 'Euromax terminal', drawn: false, areaId: 'import:i1:0' };
+
+async function withAreaRun(t) {
+  const h = await twoRuns(t);
+  const display = useDisplayStore(h.pinia);
+  display.publishGeoImport({ rows: [], hint: '', files: [PORTS] });
+  const onArea = h.store.start({ workflowId: 'satellite_passes', params: { category: 'imaging', hoursAhead: 24 }, scope: ON_EUROMAX }).run;
+  await h.runs.done(onArea.runId);
+  h.store.select(null);
+  await nextTick();
+  return { ...h, display, onArea, areas: useAreasStore(h.pinia) };
+}
+const search = async (value) => {
+  const field = $('[data-runs-search] input');
+  field.value = value;
+  field.dispatchEvent(new Event('input'));
+  await nextTick();
+};
+
+test('Runs search finds areas above runs', async (t) => {
+  const h = await withAreaRun(t);
+  await search('euromax');
+  const areaRows = $$('[data-runs-area]');
+  assert.equal(areaRows.length, 1);
+  assert.match(text(areaRows[0]), /Euromax terminal/);
+  assert.match(text($('[data-runs-areas]')), /Areas · 1/);
+  const rows = $$('.workflow-runs [data-list-key]');
+  assert.deepEqual(rows.map((row) => row.dataset.listKey), [h.onArea.runId]);
+  assert.ok(areaRows[0].compareDocumentPosition(rows[0]) & Node.DOCUMENT_POSITION_FOLLOWING, 'areas come first');
+  areaRows[0].click();
+  await nextTick();
+  assert.equal(h.areas.openId, 'import:i1:0');
+  await search('nothing like it');
+  assert.equal($$('[data-runs-area]').length, 0);
+  assert.match(text($('.workflow-runs')), /No matching runs/);
+});
+
+test('a run’s place opens its area', async (t) => {
+  const h = await withAreaRun(t);
+  const link = $(`[data-list-key="${h.onArea.runId}"] .run-place-link`);
+  assert.equal(text(link), 'Euromax terminal');
+  assert.equal(link.style.getPropertyValue('--area-color'), '#ff8a3d');
+  link.click();
+  await nextTick();
+  assert.equal(h.areas.openId, 'import:i1:0');
+  assert.equal(h.store.selectedRunId, null, 'the row’s own open does not run');
+  assert.deepEqual(h.framed, []);
+  $(`[data-list-key="${h.onArea.runId}"] [data-run-open]`).click();
+  await nextTick();
+  assert.equal(h.store.selectedRunId, h.onArea.runId);
+});
+
+test('a removed area’s run shows its place as plain text', async (t) => {
+  const h = await withAreaRun(t);
+  h.display.publishGeoImport({ rows: [], hint: '', files: [] });
+  await nextTick();
+  const row = $(`[data-list-key="${h.onArea.runId}"]`);
+  assert.equal(Boolean(row.querySelector('.run-place-link')), false);
+  assert.match(text(row), /Euromax terminal · Imaging passes/);
 });

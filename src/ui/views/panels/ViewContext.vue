@@ -28,7 +28,6 @@ import UiIcon from '../../kit/UiIcon.vue';
 import EntityMark from './EntityMark.vue';
 import ContextRadius from './ContextRadius.vue';
 import LayerCard from './LayerCard.vue';
-import DrawnObjects from './DrawnObjects.vue';
 import LayerFilters from './LayerFilters.vue';
 import { filtersInCard } from '../../entityCardFacts.js';
 import FilteredOut from './FilteredOut.vue';
@@ -1036,7 +1035,6 @@ function openSuggested() {
         </div>
       </div>
       <AltitudeGraph v-if="Number.isFinite(view?.heightM)" class="view-context__camera" :altitude-m="view.heightM" :tick="cameraTick" :label="t('Camera height')" unit="metric" compact />
-      <DrawnObjects v-if="!inlineCamera" />
       <!-- Radio and Cameras count as no layer here, but their lists still show. -->
       <template v-if="!inlineCamera">
         <slot name="lead" />
@@ -1054,7 +1052,6 @@ function openSuggested() {
       <ContextRadius v-if="showRange" :label="t('Overhead range')" overhead />
 
       <!-- The shapes the person drew, before the layers' lists. -->
-      <DrawnObjects v-if="!inlineCamera" />
 
       <h4 v-if="layerCards.length || readingTiles.length || overlayTiles.some((tile) => !isFolded(tile)) || listsOn" class="view-context__label">{{ t('Layers') }}</h4>
       <!-- Search status stays visible when search narrows the cards. The

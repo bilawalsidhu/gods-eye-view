@@ -2996,17 +2996,17 @@ test('CCTV stable frame slots gate ambient chrome and wire the exact host hit re
   assert.equal(hit?.entryId, 'cam-a');
   assert.equal(hit?.entry.interactive, true);
   assert.ok(
-    env.surfaceCtx.calls.some(
-      (call) => call[0] === 'drawImage' && call[1] === firstFrame,
-    ),
-    'ambient CCTV thumbnail paints on the z4 surface canvas',
-  );
-  assert.equal(
     env.ctx.calls.some(
       (call) => call[0] === 'drawImage' && call[1] === firstFrame,
     ),
+    'ambient CCTV thumbnail paints on the z6 shared canvas above z5 traffic/detection brackets',
+  );
+  assert.equal(
+    env.surfaceCtx.calls.some(
+      (call) => call[0] === 'drawImage' && call[1] === firstFrame,
+    ),
     false,
-    'ambient CCTV thumbnail never paints on the z6 shared canvas',
+    'ambient CCTV thumbnail does not paint under z5 on the z4 surface canvas',
   );
 
   const secondFrame = { name: 'frame-two' };
@@ -3015,16 +3015,34 @@ test('CCTV stable frame slots gate ambient chrome and wire the exact host hit re
   env.advanceTime(16);
   env.postRender.raise();
   assert.ok(
-    env.surfaceCtx.calls.some(
+    env.ctx.calls.some(
       (call) => call[0] === 'drawImage' && call[1] === secondFrame,
     ),
     'slot mutation reaches paint without republishing the entry',
   );
 
-  // When a surface-marker entry fades to alpha 0 while its source remains
-  // active, the z4 surface canvas must still clear the prior frame's pixels.
+  // When a genuine z4 surface-marker entry fades to alpha 0 while its source
+  // remains active, the z4 surface canvas must still clear the prior frame's pixels.
+  setOverlayEntries('surface-labels', [
+    {
+      id: 'dc-1',
+      position: position(12, 0),
+      variant: 'label',
+      paintLane: 'surface-marker',
+      title: 'US-EAST-1',
+      priority: 10,
+      horizonCull: false,
+      maxDistance: Number.POSITIVE_INFINITY,
+      stateless: true,
+    },
+  ]);
+  env.advanceTime(130);
+  env.postRender.raise();
+  env.advanceTime(16);
+  env.postRender.raise();
   env.surfaceCtx.calls.length = 0;
   setOverlaySourceAlpha('cctv', 0);
+  setOverlaySourceAlpha('surface-labels', 0);
   env.advanceTime(16);
   env.postRender.raise();
   assert.equal(getWorldOverlayDiagnostics().hitRectCount, 0);
@@ -3032,6 +3050,142 @@ test('CCTV stable frame slots gate ambient chrome and wire the exact host hit re
     env.surfaceCtx.calls.some((call) => call[0] === 'clearRect'),
     'z4 surface clears stale pixels when all surface entries are transparent',
   );
+  env.cleanup();
+});
+
+test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection callouts with live-contact dimming and zero occupied-rect theft', () => {
+  const env = installMockEnvironment({ width: 500, height: 400, dpr: 1 });
+  initWorldOverlay(env.viewer);
+  const frame = { name: 'cctv-live' };
+  const entry = createCctvThumbnailOverlayEntry({
+    id: 'cam-i80',
+    position: position(),
+    title: 'TV304 -- I-80',
+    frameSlot: { frame, stamp: 1 },
+  });
+  entry.horizonCull = false;
+  entry.maxDistance = Number.POSITIVE_INFINITY;
+  setOverlayEntries('cctv', [entry], {
+    cohortLimit: 8,
+    collisionCapacity: 8,
+    moving: true,
+    solveIntervalMs: 125,
+  });
+
+  const paintOrder = [];
+  let calloutOccupied = null;
+  let lastHasSurfaceMarkers = null;
+  const bracketLane = registerWorldOverlayPaintLane(
+    'detection',
+    (paintFrame) => {
+      paintOrder.push('z5-detection-sensor');
+      lastHasSurfaceMarkers = paintFrame.hasSurfaceMarkers;
+    },
+    { id: 'test-brackets', active: true, target: 'detection' },
+  );
+  const surfaceBracketLane = registerWorldOverlayPaintLane(
+    'detection',
+    (paintFrame) => {
+      paintOrder.push('z6-surface-brackets');
+      paintFrame.ctx.fillText('TRAFFIC_BRACKET', 180, 110);
+    },
+    { id: 'test-surface-brackets', active: true, target: 'shared' },
+  );
+  const calloutLane = registerWorldOverlayPaintLane(
+    'ambient-label',
+    (paintFrame) => {
+      paintOrder.push('z6-detection-callouts');
+      calloutOccupied = paintFrame.occupied;
+      paintFrame.ctx.fillText('UAL123', 200, 120);
+    },
+    { id: 'test-callouts', active: true, target: 'shared' },
+  );
+
+  // Capture globalAlpha at the exact moment drawImage(frame) paints the thumbnail.
+  let dimmedDrawAlpha = null;
+  let normalDrawAlpha = null;
+  const origDrawImage = env.ctx.drawImage.bind(env.ctx);
+  env.ctx.drawImage = (...args) => {
+    if (args[0] === frame) {
+      if (dimmedDrawAlpha === null) dimmedDrawAlpha = env.ctx.globalAlpha;
+      else normalDrawAlpha = env.ctx.globalAlpha;
+    }
+    return origDrawImage(...args);
+  };
+
+  // Overlap with a live moving aircraft contact triggers 0.35x dimming.
+  setLiveContactLookup(() => true);
+  env.advanceTime(130);
+  env.postRender.raise();
+  env.ctx.calls.length = 0;
+  env.advanceTime(16);
+  env.postRender.raise();
+
+  const trafficBracketIdx = env.ctx.calls.findIndex(
+    (call) => call[0] === 'fillText' && call[1] === 'TRAFFIC_BRACKET',
+  );
+  const thumbDrawIdx = env.ctx.calls.findIndex(
+    (call) => call[0] === 'drawImage' && call[1] === frame,
+  );
+  const calloutDrawIdx = env.ctx.calls.findIndex(
+    (call) => call[0] === 'fillText' && call[1] === 'UAL123',
+  );
+  assert.ok(trafficBracketIdx >= 0, 'surface traffic brackets paint on z6 shared canvas');
+  assert.ok(thumbDrawIdx >= 0, 'ambient CCTV thumbnail paints on z6 shared canvas');
+  assert.ok(calloutDrawIdx >= 0, 'detection callout paints on z6 shared canvas');
+  assert.ok(
+    trafficBracketIdx < thumbDrawIdx && thumbDrawIdx < calloutDrawIdx,
+    `expected traffic brackets (${trafficBracketIdx}) < ambient CCTV thumbnail (${thumbDrawIdx}) < detection callouts (${calloutDrawIdx})`,
+  );
+  assert.equal(
+    env.surfaceCtx.calls.some((call) => call[0] === 'drawImage'),
+    false,
+    'ambient CCTV thumbnail stays off z4 so z5 traffic brackets cannot paint over it',
+  );
+  assert.equal(
+    lastHasSurfaceMarkers,
+    true,
+    'detection still receives hasSurfaceMarkers=true when only ambient CCTV thumbnails are active',
+  );
+  const surfaceCanvas = document.getElementById('world-overlay-surface-canvas');
+  assert.equal(
+    surfaceCanvas.width === 0 && surfaceCanvas.height === 0,
+    true,
+    'lazy z4 surface canvas stays unallocated (0x0) when only ambient CCTV thumbnails are active',
+  );
+
+  // Verify the ambient CCTV thumbnail does NOT claim an occupied rect against
+  // detection callouts.
+  const rect = getOverlayPaintRect('cctv', 'cam-i80');
+  assert.ok(rect);
+  assert.equal(
+    calloutOccupied?.collidesExcludingOwner?.(rect, 'flights', 'UAL123', 4) ?? false,
+    false,
+    'ambient CCTV thumbnail does not block live detection callout placement',
+  );
+
+  // Re-paint without live-contact overlap and compare exact drawImage alpha.
+  setLiveContactLookup(() => false);
+  env.advanceTime(16);
+  env.postRender.raise();
+  assert.ok(
+    dimmedDrawAlpha > 0 && dimmedDrawAlpha <= 0.36 && normalDrawAlpha > dimmedDrawAlpha * 2,
+    `ambient CCTV thumbnail preserves 0.35x live-contact dimming (dimmed=${dimmedDrawAlpha}, normal=${normalDrawAlpha})`,
+  );
+
+  clearOverlaySource('cctv');
+  env.advanceTime(16);
+  env.postRender.raise();
+  assert.equal(
+    lastHasSurfaceMarkers,
+    false,
+    'hasSurfaceMarkers drops back to false once ambient CCTV thumbnails are cleared',
+  );
+
+  bracketLane.unregister();
+  surfaceBracketLane.unregister();
+  calloutLane.unregister();
+  setLiveContactLookup(null);
   env.cleanup();
 });
 

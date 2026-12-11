@@ -303,6 +303,8 @@ export function createRecentImageryLayer({
    */
   let _swapped = false;
   let _alpha = 1;
+  /** Sentinel-2's cloud map hatched over the shown days (Show clouds). */
+  let _showClouds = false;
 
   let _lease = null;
   let _leaseFromPhotoreal = false;
@@ -401,6 +403,27 @@ export function createRecentImageryLayer({
           siteCloud: { cloudPct: state.cloudPct, snowPct: state.snowPct },
         }
       : candidate;
+  };
+  /**
+   * The listed 10 m day whose cloud map a day shows: itself, or an HLS S30
+   * day's Sentinel-2 overpass. Null for a day with no cloud map.
+   */
+  const cloudMapDay = (candidate) => {
+    if (siteCloud === NO_SITE_CLOUD) return null;
+    const day = candidateFor(siteKeyOf(candidate));
+    return PRODUCTS[day?.product]?.cog ? day : null;
+  };
+  /** The mask hatched over a shown day while clouds are shown, else null. */
+  const cloudsOver = (candidate) => {
+    const day = _showClouds ? cloudMapDay(candidate) : null;
+    return day ? (siteCloud.get(day.key).mask ?? null) : null;
+  };
+  /** While clouds are shown, a shown day's cloud map is measured first. */
+  const measureShownClouds = (candidate) => {
+    const day = _showClouds && _box ? cloudMapDay(candidate) : null;
+    const status = day ? siteCloud.get(day.key).status : null;
+    if (status === 'unknown' || status === 'loading')
+      siteCloud.request(day, _box, 0);
   };
   const withAvailability = (candidate) => ({
     ...withSite(candidate),
@@ -857,8 +880,10 @@ export function createRecentImageryLayer({
       const candidate = candidateFor(shown[slotId]);
       if (candidate && _hostInfo.collection) {
         const { availableBoxes, emptyBoxes } = thumbnailFor(candidate) ?? {};
+        measureShownClouds(candidate);
         renderer.showSlot(slotId, candidate, _box, {
           alpha: _alpha,
+          clouds: cloudsOver(candidate),
           splitDirection: !live
             ? 'none'
             : (slotId === 'a') !== _swapped
@@ -996,6 +1021,11 @@ export function createRecentImageryLayer({
       for (const candidate of windowTenMetre()) ask(candidate, 1);
     for (const candidate of lookbackToMeasure()) ask(candidate, 1);
     for (const key of stripKeys) ask(candidateFor(key), 2);
+    if (_showClouds) {
+      const shown = plan();
+      for (const slotId of SLOT_IDS)
+        ask(cloudMapDay(candidateFor(shown[slotId])), 0);
+    }
     siteCloud.retain(keep);
   }
 
@@ -2296,6 +2326,19 @@ export function createRecentImageryLayer({
       return true;
     },
 
+    /**
+     * Hatch Sentinel-2's cloud map over the shown days (or stop). A day
+     * with no cloud map shows none; see `cloudsAvailable`.
+     * @param {boolean} on
+     */
+    setShowClouds(on) {
+      const next = Boolean(on);
+      if (next === _showClouds) return;
+      _showClouds = next;
+      syncRender({ comparison: false });
+      notify('showClouds');
+    },
+
     /** One opacity for both drapes. */
     setAlpha(value) {
       const next = clampUnit(value, _alpha);
@@ -2462,6 +2505,12 @@ export function createRecentImageryLayer({
         },
         shown: { a: shown.a, b: shown.b, swipe: shown.swipe },
         alpha: _alpha,
+        showClouds: _showClouds,
+        // A shown day has a cloud map to hatch (Sentinel-2, or HLS S30
+        // through its Sentinel-2 overpass).
+        cloudsAvailable: SLOT_IDS.some((slotId) =>
+          Boolean(cloudMapDay(candidateFor(shown[slotId]))),
+        ),
         split: _split,
         swapped: _swapped,
         comparison: {

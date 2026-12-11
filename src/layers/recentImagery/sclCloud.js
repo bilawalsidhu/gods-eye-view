@@ -26,7 +26,7 @@ const wrap = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
  * MAX_SAMPLES_PER_SIDE a side. A box with west > east crosses 180°.
  * @param {{ west: number, south: number, east: number, north: number }} box
  * @param {{ cellM?: number }} [options]
- * @returns {{ lons: Float64Array, lats: Float64Array, count: number }}
+ * @returns {{ lons: Float64Array, lats: Float64Array, count: number, cols: number, rows: number }} row by row from the north-west
  */
 export function samplePoints(box, { cellM = 20 } = {}) {
   const { width, height } = boxSideKm(box);
@@ -49,7 +49,7 @@ export function samplePoints(box, { cellM = 20 } = {}) {
       lats[j * nx + i] = lat;
     }
   }
-  return { lons, lats, count };
+  return { lons, lats, count, cols: nx, rows: ny };
 }
 
 /**
@@ -163,4 +163,18 @@ export function cloudShare(decided) {
     snowPct: (snow / valid) * 100,
     validPx: valid,
   };
+}
+
+/**
+ * The decided points as a grid of cloud cells, row by row from the
+ * north-west: 1 where the class counts toward the cloud figure.
+ * @param {Uint8Array} decided one class per point
+ * @param {number} cols
+ * @param {number} rows
+ * @returns {{ cols: number, rows: number, cloud: Uint8Array }}
+ */
+export function cloudMask(decided, cols, rows) {
+  const cloud = new Uint8Array(decided.length);
+  for (let p = 0; p < decided.length; p++) cloud[p] = CLOUD[decided[p]];
+  return { cols, rows, cloud };
 }

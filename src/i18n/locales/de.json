@@ -551,7 +551,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / GESTALTETE AUFNAHME",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · ANLAGEN {coverage}",
   "{seconds} s": "{seconds} s",
-  "{section}: the first {shown} of {total} satellites.": "{section}: die ersten {shown} von {total} Satelliten.",
   "{severity} and above": "{severity} und höher",
   "{severity} only": "Nur {severity}",
   "{shown} of {total} days shown": "{shown} von {total} Tagen angezeigt",
@@ -863,7 +862,7 @@
   "Arachnids": "Spinnentiere",
   "ARCHIVED": "ARCHIVIERT",
   "Area {n}": "Fläche {n}",
-  "Areas": "Flächen",
+  "Areas": "Gebiete",
   "Area": "Fläche",
   "Area around {place}": "Gebiet um {place}",
   "Area around landmark": "Gebiet um einen Ort",
@@ -1289,7 +1288,6 @@
   "Colour of the new area": "Farbe des neuen Gebiets",
   "Colour of the next shape": "Farbe der nächsten Form",
   "Colour: severity · icon: type of event": "Farbe: Schweregrad · Symbol: Art des Ereignisses",
-  "Coming up": "Demnächst",
   "Coming up · {n}": "Demnächst · {n}",
   "Command": "Befehl",
   "Command suggestions": "Befehlsvorschläge",
@@ -1633,7 +1631,6 @@
   "Drawn area": "Gezeichnete Fläche",
   "Drawn line": "Gezeichnete Linie",
   "Drawn point": "Gezeichneter Punkt",
-  "Drawn shapes": "Gezeichnete Formen",
   "Drawn: {name}": "Zeichnung: {name}",
   "DREDGER": "BAGGER",
   "Drive": "Auto",
@@ -2915,7 +2912,7 @@
   "Next mission": "Nächste Mission",
   "Next photo in this sequence (→)": "Nächstes Foto dieser Sequenz (→)",
   "Next report": "Nächste Meldung",
-  "Next satellite pass": "Nächster Satellitenüberflug",
+  "Next pass of a satellite": "Nächster Überflug eines Satelliten",
   "Next session: {pendingId} — this session stays on {modelId}": "Nächste Sitzung: {pendingId}. Diese Sitzung bleibt bei {modelId}",
   "Next station": "Nächster Sender",
   "Next station view": "Nächste Stationsansicht",
@@ -3598,7 +3595,6 @@
   "Recent imagery against the basemap divider": "Trennlinie: aktuelle Bilddaten gegen Basiskarte",
   "Recent imagery here": "Aktuelle Bilddaten hier",
   "Recent imagery here · perimeter {date}": "Aktuelle Bilddaten hier · Brandfläche {date}",
-  "Recent passes": "Letzte Überflüge",
   "Recent speech": "Zuletzt gesagt",
   "Reclassify as TR-3B": "Als TR-3B umklassifizieren",
   "Reclassify the followed aircraft as TR-3B": "Verfolgtes Flugzeug als TR-3B umklassifizieren",
@@ -3674,7 +3670,6 @@
   "Remove {title} from this app's saved keys": "{title} aus den gespeicherten Schlüsseln dieser App entfernen",
   "REMOVE ALL": "ALLE ENTFERNEN",
   "Remove all": "Alle entfernen",
-  "Remove all drawn shapes?": "Alle gezeichneten Formen entfernen?",
   "Remove attachment": "Anhang entfernen",
   "Remove every added entry from Data Layers": "Alle hinzugefügten Einträge aus Datenebenen entfernen",
   "Remove from Data Layers": "Aus Datenebenen entfernen",
@@ -3845,7 +3840,7 @@
   "Satellite operators, owners and purposes": "Betreiber, Eigentümer und Zwecke von Satelliten",
   "Satellite orbital view": "Orbitalansicht vom Satelliten",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "Satellitenbahnen werden aus den aktuellen Bahnelementen von CelesTrak berechnet.",
-  "Satellite passes": "Satellitenüberflüge",
+  "Imaging passes": "Aufnahme-Überflüge",
   "Satellites": "Satelliten",
   "Satellites in orbit, watched from over Florida, Africa, Tokyo and Paris.": "Satelliten im Orbit, beobachtet über Florida, Afrika, Tokio und Paris.",
   "Satellites spotlight": "Hervorgehobene Satelliten",
@@ -5060,6 +5055,52 @@
   "Days · {n}": "Tage · {n}",
   "Show days as": "Tage anzeigen als",
   "Compare": "Vergleich",
+  "Drawn": "Gezeichnet",
+  "Feature {n}": "Objekt {n}",
+  "Areas · {n}": "Gebiete · {n}",
+  "feature {i} of {n}": "Objekt {i} von {n}",
+  "Show the shape on the map to copy it": "Zeige die Form auf der Karte, um sie zu kopieren",
+  "This shape crosses the date line": "Diese Form überquert die Datumsgrenze",
+  "All areas": "Alle Gebiete",
+  "Zoom": "Zoomen",
+  "What's inside": "Was liegt darin",
+  "Copy GeoJSON": "GeoJSON kopieren",
+  "Copied": "Kopiert",
+  "Runs here": "Läufe hier",
+  "Runs here · {n}": "Läufe hier · {n}",
+  "{n} drawn": "{n} gezeichnet",
+  "{count} files ({features})": {
+    "one": "{count} Datei ({features})",
+    "other": "{count} Dateien ({features})"
+  },
+  "Last used": "Zuletzt genutzt",
+  "Name": "Name",
+  "{matched} of {count}": "{matched} von {count}",
+  "Search areas": "Gebiete suchen",
+  "New area": "Neues Gebiet",
+  "Import a file": "Datei importieren",
+  "Draw an area or import a file": "Zeichne ein Gebiet oder importiere eine Datei",
+  "Sort areas": "Gebiete sortieren",
+  "Fold {name}": "{name} einklappen",
+  "More for {name}": "Mehr zu {name}",
+  "Zoom to all": "Auf alle zoomen",
+  "Remove file": "Datei entfernen",
+  "{count} runs": {
+    "one": "{count} Lauf",
+    "other": "{count} Läufe"
+  },
+  "No matches": "Keine Treffer",
+  "Filter places": "Orte filtern",
+  "Search runs and areas": "Läufe und Gebiete suchen",
+  "No matching runs": "Keine passenden Läufe",
+  "{count} selected": {
+    "one": "{count} ausgewählt",
+    "other": "{count} ausgewählt"
+  },
+  "Remove {count} selected?": {
+    "one": "{count} Ausgewähltes entfernen?",
+    "other": "{count} Ausgewählte entfernen?"
+  },
   "over {n} h": "über {n} Std.",
   "over {time}": "über {time}",
   "No, daylight": "Nein, Tageslicht",
@@ -5105,5 +5146,42 @@
   "{count} passes of {m} satellites in the next {hours} hours": {
     "one": "{count} Überflug von {m} Satelliten in den nächsten {hours} Stunden",
     "other": "{count} Überflüge von {m} Satelliten in den nächsten {hours} Stunden"
-  }
+  },
+  "Images it": "Nimmt ihn auf",
+  "Ground track": "Bodenspur",
+  "{km} km away · swath reaches {reach} km": "{km} km entfernt · Aufnahmestreifen reicht {reach} km",
+  "{km} km away · looks {inner}–{outer} km out": "{km} km entfernt · blickt {inner}–{outer} km hinaus",
+  "{km} km away · {deg}° off nadir": "{km} km entfernt · {deg}° vom Nadir",
+  "{deg}° · daylight": "{deg}° · Tageslicht",
+  "{deg}° · dark": "{deg}° · dunkel",
+  "Next pass that can image it · {name}": "Nächster Überflug, der ihn aufnehmen kann · {name}",
+  "{count} passes": {
+    "one": "{count} Überflug",
+    "other": "{count} Überflüge"
+  },
+  "-{n} h": "-{n} Std.",
+  "Closest": "Am nächsten",
+  "Imaged it": "Hat ihn aufgenommen",
+  "Recent pass · {name}": "Letzter Überflug · {name}",
+  "Last {back} h and next {ahead} h": "Letzte {back} h und nächste {ahead} h",
+  "Next {hours} h": {
+    "one": "Nächste {hours} h",
+    "other": "Nächste {hours} h"
+  },
+  "Coming up · {count} satellites": {
+    "one": "Demnächst · {count} Satellit",
+    "other": "Demnächst · {count} Satelliten"
+  },
+  "Recent · {count} satellites": {
+    "one": "Zuletzt · {count} Satellit",
+    "other": "Zuletzt · {count} Satelliten"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "one": "{count} weiteren zeigen · {shown} von {total}",
+    "other": "{count} weitere zeigen · {shown} von {total}"
+  },
+  "Recent Imagery has its picture of that day": "Aktuelle Bilddaten hat sein Bild von diesem Tag",
+  "Show clouds": "Wolken anzeigen",
+  "Hide clouds": "Wolken ausblenden",
+  "Clouds can be shown on Sentinel-2 days only": "Wolken gibt es nur an Sentinel-2-Tagen"
 }

@@ -554,6 +554,27 @@ export function createFirePerimetersLayer({
       clearSelection();
     },
 
+    /**
+     * Reclaim cached perimeter polygons, draw sets, and lookup caches while
+     * the layer is disabled so constrained/mobile retirement frees GPU/JS
+     * memory while keeping the layer cleanly re-enableable.
+     */
+    releaseMemory() {
+      if (_enabled) return false;
+      _drawing?.dispose();
+      _fireById = new Map();
+      _areaByFire = new Map();
+      _byPieceId = null;
+      _drawnKey = null;
+      _at = null;
+      _note = null;
+      _inciwebIndex = [];
+      _indexFetchedAt = 0;
+      _linkPublications.clear();
+      _lastUpdate = null;
+      return true;
+    },
+
     async update(_viewerArg, { signal } = {}) {
       if (!_enabled || !_draw) return false;
       _request?.abort();

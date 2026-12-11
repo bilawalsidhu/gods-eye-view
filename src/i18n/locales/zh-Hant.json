@@ -469,7 +469,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / 編排鏡頭",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · 設施 {coverage}",
   "{seconds} s": "{seconds} 秒",
-  "{section}: the first {shown} of {total} satellites.": "{section}：{total} 顆衛星中的前 {shown} 顆。",
   "{severity} and above": "{severity}及以上",
   "{severity} only": "僅{severity}",
   "{shown} of {total} days shown": "顯示 {shown}/{total} 天",
@@ -778,7 +777,7 @@
   "Arachnids": "蛛形動物",
   "ARCHIVED": "已歸檔",
   "Area {n}": "面 {n}",
-  "Areas": "面",
+  "Areas": "區域",
   "Area": "面",
   "Area around {place}": "{place} 周邊區域",
   "Area around landmark": "地標周邊區域",
@@ -1202,7 +1201,6 @@
   "Colour of the new area": "新區域的顏色",
   "Colour of the next shape": "下一個形狀的顏色",
   "Colour: severity · icon: type of event": "顏色：嚴重程度 · 圖標：事件類型",
-  "Coming up": "即將過境",
   "Coming up · {n}": "即將 · {n}",
   "Command": "命令",
   "Command suggestions": "命令建議",
@@ -1545,7 +1543,6 @@
   "Drawn area": "已繪製的區域",
   "Drawn line": "已繪製的線",
   "Drawn point": "已繪製的點",
-  "Drawn shapes": "已繪製的形狀",
   "Drawn: {name}": "已繪製：{name}",
   "DREDGER": "挖泥船",
   "Drive": "駕車",
@@ -2816,7 +2813,7 @@
   "Next mission": "下一個任務",
   "Next photo in this sequence (→)": "此序列中的下一張照片（→）",
   "Next report": "下一條報道",
-  "Next satellite pass": "下一次衛星過境",
+  "Next pass of a satellite": "某顆衛星的下一次過境",
   "Next session: {pendingId} — this session stays on {modelId}": "下次會話：{pendingId}——本次會話仍使用 {modelId}",
   "Next station": "下一個電臺",
   "Next station view": "下一個空間站視圖",
@@ -3494,7 +3491,6 @@
   "Recent imagery against the basemap divider": "近期影像與底圖對比分割線",
   "Recent imagery here": "此處近期影像",
   "Recent imagery here · perimeter {date}": "此處近期影像 · 火場範圍 {date}",
-  "Recent passes": "最近過境",
   "Recent speech": "最近語音",
   "Reclassify as TR-3B": "重新歸類為 TR-3B",
   "Reclassify the followed aircraft as TR-3B": "將跟隨的飛機重新歸類為 TR-3B",
@@ -3569,7 +3565,6 @@
   "Remove {title} from this app's saved keys": "從本應用已保存的密鑰中移除 {title}",
   "REMOVE ALL": "全部移除",
   "Remove all": "全部移除",
-  "Remove all drawn shapes?": "移除所有繪製的圖形？",
   "Remove attachment": "移除附件",
   "Remove every added entry from Data Layers": "從數據圖層中移除所有已添加條目",
   "Remove from Data Layers": "從數據圖層中移除",
@@ -3739,7 +3734,7 @@
   "Satellite operators, owners and purposes": "衛星運營者、所有者與用途",
   "Satellite orbital view": "衛星軌道視圖",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "衛星軌道根據 CelesTrak 當前的軌道根數推算。",
-  "Satellite passes": "衛星過境",
+  "Imaging passes": "成像過境",
   "Satellites": "衛星",
   "Satellites in orbit, watched from over Florida, Africa, Tokyo and Paris.": "在軌衛星，從佛羅里達、非洲、東京和巴黎上空觀看。",
   "Satellites spotlight": "高亮衛星",
@@ -4946,6 +4941,48 @@
   "Days · {n}": "日期 · {n}",
   "Show days as": "日期顯示方式",
   "Compare": "對比",
+  "Drawn": "已繪製",
+  "Feature {n}": "要素 {n}",
+  "Areas · {n}": "區域 · {n}",
+  "feature {i} of {n}": "第 {i} 個要素，共 {n} 個",
+  "Show the shape on the map to copy it": "在地圖上顯示該圖形後才能複製",
+  "This shape crosses the date line": "該圖形跨越國際日期變更線",
+  "All areas": "所有區域",
+  "Zoom": "縮放",
+  "What's inside": "區域內有什麼",
+  "Copy GeoJSON": "複製 GeoJSON",
+  "Copied": "已複製",
+  "Runs here": "此處的運行",
+  "Runs here · {n}": "此處的運行 · {n}",
+  "{n} drawn": "已繪製 {n} 個",
+  "{count} files ({features})": {
+    "other": "{count} 個文件（{features}）"
+  },
+  "Last used": "最近使用",
+  "Name": "名稱",
+  "{matched} of {count}": "{matched} / {count}",
+  "Search areas": "搜索區域",
+  "New area": "新建區域",
+  "Import a file": "導入文件",
+  "Draw an area or import a file": "繪製區域或導入文件",
+  "Sort areas": "排序區域",
+  "Fold {name}": "摺疊 {name}",
+  "More for {name}": "{name} 的更多操作",
+  "Zoom to all": "縮放到全部",
+  "Remove file": "移除文件",
+  "{count} runs": {
+    "other": "{count} 次運行"
+  },
+  "No matches": "無匹配項",
+  "Filter places": "篩選地點",
+  "Search runs and areas": "搜索運行記錄和區域",
+  "No matching runs": "沒有匹配的運行記錄",
+  "{count} selected": {
+    "other": "已選擇 {count} 項"
+  },
+  "Remove {count} selected?": {
+    "other": "移除所選的 {count} 項?"
+  },
   "over {n} h": "超過 {n} 小時",
   "over {time}": "超過 {time}",
   "No, daylight": "否，白天",
@@ -4984,5 +5021,37 @@
   },
   "{count} passes of {m} satellites in the next {hours} hours": {
     "other": "未來 {hours} 小時內 {m} 顆衛星共 {count} 次過境"
-  }
+  },
+  "Images it": "成像時間",
+  "Ground track": "星下點軌跡",
+  "{km} km away · swath reaches {reach} km": "相距 {km} 公里 · 幅寬覆蓋 {reach} 公里",
+  "{km} km away · looks {inner}–{outer} km out": "相距 {km} 公里 · 觀測 {inner}–{outer} 公里外",
+  "{km} km away · {deg}° off nadir": "相距 {km} 公里 · 偏離天底 {deg}°",
+  "{deg}° · daylight": "{deg}° · 白天",
+  "{deg}° · dark": "{deg}° · 夜間",
+  "Next pass that can image it · {name}": "下一次可拍攝的過境 · {name}",
+  "{count} passes": {
+    "other": "{count} 次過境"
+  },
+  "-{n} h": "-{n} 小時",
+  "Closest": "最接近",
+  "Imaged it": "已成像",
+  "Recent pass · {name}": "近期過境 · {name}",
+  "Last {back} h and next {ahead} h": "過去 {back} 小時和未來 {ahead} 小時",
+  "Next {hours} h": {
+    "other": "未來 {hours} 小時"
+  },
+  "Coming up · {count} satellites": {
+    "other": "即將 · {count} 顆衛星"
+  },
+  "Recent · {count} satellites": {
+    "other": "最近 · {count} 顆衛星"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "other": "再顯示 {count} 顆 · {shown}/{total}"
+  },
+  "Recent Imagery has its picture of that day": "近期影像中有它當天的圖像",
+  "Show clouds": "顯示雲層",
+  "Hide clouds": "隱藏雲層",
+  "Clouds can be shown on Sentinel-2 days only": "僅在 Sentinel-2 日期可顯示雲層"
 }

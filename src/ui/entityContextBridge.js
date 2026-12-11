@@ -55,6 +55,7 @@ import { cssMetersPerPixel } from '../data/iconTrueSize.js';
 import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
 import { heightsOf } from '../queries/heights.js';
 import { t } from '../i18n/index.js';
+import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useDockedStore } from './stores/docked.js';
@@ -66,6 +67,7 @@ import {
 import { useOmnibarStore } from './stores/omnibar.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useSceneStore } from './stores/scenes.js';
+import { useAreasStore } from './stores/areas.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import {
   isContextRailCovered,
@@ -201,6 +203,7 @@ export function installEntityContext({
   const chrome = usePanelChromeStore(pinia);
   const scenes = useSceneStore(pinia);
   const spaceMissions = useSpaceMissionsStore(pinia);
+  const areas = useAreasStore(pinia);
   const missionShown = () =>
     Boolean(spaceMissions.enabled && spaceMissions.mission);
   /** Whether Context is open. (readView also reads while the Omnibar is focused.) */
@@ -1487,6 +1490,11 @@ export function installEntityContext({
     };
   }
   const readView = ({ settled = !moving && quiet === null } = {}) => {
+    // The opening flies the camera in from far out. Reading the view picks the
+    // screen's centre and corners from the GPU and redraws Context, which cost
+    // its frames time for a view nobody can read yet; it is read once the
+    // opening ends (stopOpeningWatch below).
+    if (openingPlaying()) return;
     const port = camera();
     const inspect = inspectOpen();
     if (!port || (!inspect && doc?.activeElement?.id !== 'gev-omnibar-input'))
@@ -1626,6 +1634,9 @@ export function installEntityContext({
     if (event.target?.id === 'gev-omnibar-input') readView();
   };
   doc?.addEventListener('focusin', onSearchFocus);
+  const stopOpeningWatch = subscribeOpeningState((active) => {
+    if (!active) readView();
+  });
   // Returning to Inspect refreshes its footprint even if the camera is now still.
   const stopViewWatch = watch(inspectOpen, (shown) => {
     if (shown) readView();
@@ -1911,6 +1922,16 @@ export function installEntityContext({
         if (missionShown()) spaceMissions.layer?.deselectMission?.();
         revealCurrentCard();
       }
+      return;
+    }
+    // A feature of a file the person imported is an area of their own: it
+    // opens its page in Context ▸ Areas (geoFileImport.js names it).
+    const imported = globalThis.window?.__gevGeoImport?.featureAtHit?.(
+      event.hit,
+    );
+    if (imported) {
+      globalThis.window?.__gevAnnotations?.deselect?.();
+      areas.openArea(`import:${imported.importId}:${imported.index}`);
       return;
     }
     const identity = resolvePickedContext(event.hit, {
@@ -2275,6 +2296,7 @@ export function installEntityContext({
     offFollow();
     offCardFollow();
     stopViewWatch();
+    stopOpeningWatch();
     offCardSelection();
     offRevealedFire();
     doc?.removeEventListener('focusin', onSearchFocus);

@@ -210,6 +210,7 @@ test('the newest shown hand-drawn shape is the drawn scope, by its name or its k
     name: 'Fence',
     drawn: true,
     markId: 'l1',
+    areaId: 'drawn:l1',
   });
   const scope = drawnScope([
     area({ name: 'Depot' }),
@@ -344,6 +345,7 @@ test('a dropped pin is the drawn place, as a point, and the newest drawing wins'
       name: 'Spot',
       drawn: true,
       markId: 'p',
+      areaId: 'drawn:p',
     },
   });
   assert.equal(drawnScope([area(), pin]).geometry, 'point');
@@ -537,7 +539,7 @@ test('Image on a past pass shows that satellite’s day over the run’s own pla
   const shown = [];
   const passes = defineTool({
     name: 'satellite_passes',
-    title: 'Satellite passes',
+    title: 'Imaging passes',
     description: 'Passes.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: true },
     run: async () => ({

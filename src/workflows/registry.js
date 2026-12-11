@@ -152,7 +152,9 @@ function defineControl(id, control) {
  *   until it is removed (see src/workflows/runs.js). `start({place, params,
  *   run, signal})` resolves `{summary?}`, or `{refused}` with the reason the
  *   place cannot be used; `stop(run)` takes it off the map; `panel` is the
- *   component its run shows in place of the evidence list.
+ *   component its run shows in place of the evidence list; `mapToggle`
+ *   (optional boolean, default true) is false where Hide and Show on map
+ *   would mean nothing, and the run card then leaves that action out.
  * - `phrases`: other English names a typed or spoken line may use for it
  *   ("cameras", "satellite pass"); its title always counts.
  * - `summary`: one English sentence on what a run finds, shown with its
@@ -205,6 +207,8 @@ export function defineWorkflow({
       typeof live.panel !== 'object'
     )
       fail(id, 'live needs start, stop and panel');
+    if (live.mapToggle !== undefined && typeof live.mapToggle !== 'boolean')
+      fail(id, 'live.mapToggle must be true or false');
     if (toArgs !== undefined || collect !== undefined)
       fail(id, 'live workflows take no toArgs or collect');
   } else if (typeof tool !== 'string' || !tool)
@@ -254,6 +258,7 @@ export function defineWorkflow({
             start: live.start,
             stop: live.stop,
             panel: live.panel,
+            mapToggle: live.mapToggle ?? true,
           }),
         }
       : { tool }),

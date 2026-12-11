@@ -469,7 +469,6 @@
   "{scene} / AUTHORED SHOT": "{scene} / 作成済みショット",
   "{scope} · INSTALLATIONS {coverage}": "{scope} · 施設 {coverage}",
   "{seconds} s": "{seconds} 秒",
-  "{section}: the first {shown} of {total} satellites.": "{section}：{total}機中の最初の{shown}機。",
   "{severity} and above": "{severity}以上",
   "{severity} only": "{severity}のみ",
   "{shown} of {total} days shown": "{total} 日中 {shown} 日を表示",
@@ -778,7 +777,7 @@
   "Arachnids": "クモガタ類",
   "ARCHIVED": "アーカイブ済み",
   "Area {n}": "範囲 {n}",
-  "Areas": "範囲",
+  "Areas": "エリア",
   "Area": "範囲",
   "Area around {place}": "{place}周辺のエリア",
   "Area around landmark": "ランドマーク周辺のエリア",
@@ -1202,7 +1201,6 @@
   "Colour of the new area": "新しいエリアの色",
   "Colour of the next shape": "次の図形の色",
   "Colour: severity · icon: type of event": "色：深刻度 · アイコン：出来事の種類",
-  "Coming up": "これから",
   "Coming up · {n}": "これから · {n}",
   "Command": "コマンド",
   "Command suggestions": "コマンドの候補",
@@ -1545,7 +1543,6 @@
   "Drawn area": "描いた範囲",
   "Drawn line": "描いた線",
   "Drawn point": "描いた点",
-  "Drawn shapes": "描いた図形",
   "Drawn: {name}": "描いた図形：{name}",
   "DREDGER": "浚渫船",
   "Drive": "車",
@@ -2816,7 +2813,7 @@
   "Next mission": "次のミッション",
   "Next photo in this sequence (→)": "このシーケンスの次の写真（→）",
   "Next report": "次の記事",
-  "Next satellite pass": "次の衛星通過",
+  "Next pass of a satellite": "衛星の次の通過",
   "Next session: {pendingId} — this session stays on {modelId}": "次回セッション：{pendingId}。このセッションは{modelId}のままです",
   "Next station": "次の局",
   "Next station view": "次のステーションビュー",
@@ -3494,7 +3491,6 @@
   "Recent imagery against the basemap divider": "最近の衛星画像とベースマップの境界線",
   "Recent imagery here": "ここの最近の衛星画像",
   "Recent imagery here · perimeter {date}": "ここの最近の衛星画像 · 火災範囲 {date}",
-  "Recent passes": "最近の通過",
   "Recent speech": "最近の発話",
   "Reclassify as TR-3B": "TR-3Bに再分類",
   "Reclassify the followed aircraft as TR-3B": "追跡中の航空機をTR-3Bに再分類",
@@ -3569,7 +3565,6 @@
   "Remove {title} from this app's saved keys": "{title}をこのアプリの保存済みキーから削除",
   "REMOVE ALL": "すべて削除",
   "Remove all": "すべて削除",
-  "Remove all drawn shapes?": "描いた図形をすべて削除しますか？",
   "Remove attachment": "添付を削除",
   "Remove every added entry from Data Layers": "追加したすべての項目をデータレイヤーから削除",
   "Remove from Data Layers": "データレイヤーから削除",
@@ -3739,7 +3734,7 @@
   "Satellite operators, owners and purposes": "衛星の運用者、所有者、用途",
   "Satellite orbital view": "衛星軌道ビュー",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "衛星の軌道は CelesTrak の最新の軌道要素から計算します。",
-  "Satellite passes": "衛星の通過",
+  "Imaging passes": "撮影可能な通過",
   "Satellites": "衛星",
   "Satellites in orbit, watched from over Florida, Africa, Tokyo and Paris.": "軌道上の衛星を、フロリダ、アフリカ、東京、パリの上空から見る。",
   "Satellites spotlight": "強調表示中の衛星",
@@ -4939,13 +4934,55 @@
     "other": "実行{n}件を削除しますか？"
   },
   "{count} of {total} selected": "{total}件中{count}件を選択",
-  "Select {name}": "{name}を選択",
+  "Select {name}": "{name} を選択",
   "Pictures": "画像",
   "List": "リスト",
   "Days": "日付",
   "Days · {n}": "日付 · {n}",
   "Show days as": "日付の表示形式",
   "Compare": "比較",
+  "Drawn": "描いた図形",
+  "Feature {n}": "地物 {n}",
+  "Areas · {n}": "エリア · {n}",
+  "feature {i} of {n}": "{n} 件中 {i} 件目の地物",
+  "Show the shape on the map to copy it": "コピーするには地図上に図形を表示してください",
+  "This shape crosses the date line": "この図形は日付変更線をまたいでいます",
+  "All areas": "すべてのエリア",
+  "Zoom": "ズーム",
+  "What's inside": "内側にあるもの",
+  "Copy GeoJSON": "GeoJSON をコピー",
+  "Copied": "コピーしました",
+  "Runs here": "ここでの実行",
+  "Runs here · {n}": "ここでの実行 · {n}",
+  "{n} drawn": "描いた図形 {n}",
+  "{count} files ({features})": {
+    "other": "{count} 個のファイル（{features}）"
+  },
+  "Last used": "最近使用",
+  "Name": "名前",
+  "{matched} of {count}": "{count} 件中 {matched} 件",
+  "Search areas": "エリアを検索",
+  "New area": "新しいエリア",
+  "Import a file": "ファイルをインポート",
+  "Draw an area or import a file": "エリアを描くかファイルをインポート",
+  "Sort areas": "エリアを並べ替え",
+  "Fold {name}": "{name} を折りたたむ",
+  "More for {name}": "{name} のその他の操作",
+  "Zoom to all": "すべてにズーム",
+  "Remove file": "ファイルを削除",
+  "{count} runs": {
+    "other": "{count} 回の実行"
+  },
+  "No matches": "一致なし",
+  "Filter places": "場所を絞り込む",
+  "Search runs and areas": "実行とエリアを検索",
+  "No matching runs": "一致する実行はありません",
+  "{count} selected": {
+    "other": "{count} 件選択中"
+  },
+  "Remove {count} selected?": {
+    "other": "選択した {count} 件を削除しますか?"
+  },
   "over {n} h": "{n}時間以上",
   "over {time}": "{time}以上",
   "No, daylight": "いいえ、昼間",
@@ -4984,5 +5021,37 @@
   },
   "{count} passes of {m} satellites in the next {hours} hours": {
     "other": "今後{hours}時間に衛星{m}基の通過{count}回"
-  }
+  },
+  "Images it": "撮影時刻",
+  "Ground track": "地上軌跡",
+  "{km} km away · swath reaches {reach} km": "{km} km離れ · 観測幅は{reach} kmまで",
+  "{km} km away · looks {inner}–{outer} km out": "{km} km離れ · {inner}–{outer} km外側を観測",
+  "{km} km away · {deg}° off nadir": "{km} km離れ · 天底から{deg}°",
+  "{deg}° · daylight": "{deg}° · 日中",
+  "{deg}° · dark": "{deg}° · 夜間",
+  "Next pass that can image it · {name}": "撮影できる次の通過 · {name}",
+  "{count} passes": {
+    "other": "通過{count}回"
+  },
+  "-{n} h": "-{n}時間",
+  "Closest": "最接近",
+  "Imaged it": "撮影済み",
+  "Recent pass · {name}": "最近の通過 · {name}",
+  "Last {back} h and next {ahead} h": "直近{back}時間と今後{ahead}時間",
+  "Next {hours} h": {
+    "other": "今後{hours}時間"
+  },
+  "Coming up · {count} satellites": {
+    "other": "これから · 衛星{count}機"
+  },
+  "Recent · {count} satellites": {
+    "other": "最近 · 衛星{count}機"
+  },
+  "Show {count} more · {shown} of {total}": {
+    "other": "さらに{count}件表示 · {total}件中{shown}件"
+  },
+  "Recent Imagery has its picture of that day": "最近の衛星画像にその日の画像があります",
+  "Show clouds": "雲を表示",
+  "Hide clouds": "雲を非表示",
+  "Clouds can be shown on Sentinel-2 days only": "雲は Sentinel-2 の日のみ表示できます"
 }
