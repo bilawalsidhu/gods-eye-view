@@ -473,12 +473,18 @@ export function buildWasSetAside(primitive) {
  * even though Cesium marks the primitive ready. Use empty arrays so entity
  * bounding sphere lookups return no bounds.
  * @param {object} primitive A Cesium `Primitive` (`failedBuildIn`).
+ * @param {object} owner A ground, classification or regular primitive.
  * @returns {unknown}
  */
-export function dropFailedBuildError(primitive) {
+export function dropFailedBuildError(primitive, owner = primitive) {
   const error = primitive._error;
   primitive._instanceBoundingSpheres ??= [];
   primitive._instanceBoundingSpheresCV ??= [];
+  // GroundPrimitive also caches entity bounds on the outer primitive.
+  if (owner !== primitive && Array.isArray(owner._boundingSpheresKeys)) {
+    owner._boundingSpheresKeys.length = 0;
+    owner._boundingSpheres.length = 0;
+  }
   if (primitive.releaseGeometryInstances)
     primitive.geometryInstances = undefined;
   setAsideBuilds.add(primitive);

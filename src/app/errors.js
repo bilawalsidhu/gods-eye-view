@@ -17,33 +17,8 @@ export function describeError(error) {
   if (typeof error === 'object') {
     const maybeMessage = String(error.message || error.error || '').trim();
     if (maybeMessage) return maybeMessage;
-    // A failed Cesium request (`RequestErrorEvent`), or a copy of one a
-    // worker posted back: no message, and a status only if a reply came.
-    if (
-      'statusCode' in error &&
-      'response' in error &&
-      'responseHeaders' in error
-    ) {
-      const status = error.statusCode;
-      const failed =
-        Number.isInteger(status) && status > 0
-          ? t('{source} HTTP {status}', { source: 'Cesium', status })
-          : t('{source} network error', { source: 'Cesium' });
-      // Bound the work before normalizing a reply on the render thread.
-      const response = typeof error.response === 'string' ? error.response : '';
-      const prefix = response.slice(0, 512);
-      const body = prefix
-        .replace(/[\uD800-\uDBFF]$/, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      if (!body) return failed;
-      const characters = Array.from(body);
-      const preview =
-        characters.length > 160 || response.length > prefix.length
-          ? `${characters.slice(0, 159).join('')}…`
-          : body;
-      return `${failed}: ${preview}`;
-    }
+    const requestDetail = requestErrorDescription(error);
+    if (requestDetail) return requestDetail();
     try {
       const serialized = JSON.stringify(error);
       if (serialized && serialized !== '{}') return serialized;
@@ -52,6 +27,44 @@ export function describeError(error) {
     }
   }
   return String(error);
+}
+
+/**
+ * Prepare a failed Cesium request detail. Only the bounded preview and
+ * status are kept so a notice can render it in the current language.
+ */
+export function requestErrorDescription(error) {
+  // RequestErrorEvent and its worker copy have the same three fields.
+  if (
+    !error ||
+    typeof error !== 'object' ||
+    !(
+      'statusCode' in error &&
+      'response' in error &&
+      'responseHeaders' in error
+    )
+  )
+    return null;
+  const status = error.statusCode;
+  // Bound the work before normalizing a reply on the render thread.
+  const response = typeof error.response === 'string' ? error.response : '';
+  const prefix = response.slice(0, 512);
+  const body = prefix
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const characters = Array.from(body);
+  const preview =
+    body && (characters.length > 160 || response.length > prefix.length)
+      ? `${characters.slice(0, 159).join('')}…`
+      : body;
+  return () => {
+    const failed =
+      Number.isInteger(status) && status > 0
+        ? t('{source} HTTP {status}', { source: 'Cesium', status })
+        : t('{source} network error', { source: 'Cesium' });
+    return preview ? `${failed}: ${preview}` : failed;
+  };
 }
 
 /** Keep stacks for exceptions without logging raw worker request objects. */

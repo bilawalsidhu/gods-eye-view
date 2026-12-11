@@ -48,7 +48,7 @@ export function setAsideFailedBuilds(scene) {
     }
     if (item?.handlesWorkerBuildFailure) continue;
     const failed = failedBuildIn(item, Cesium);
-    if (failed) dropped.push(dropFailedBuildError(failed));
+    if (failed) dropped.push(dropFailedBuildError(failed, item));
   }
   return dropped;
 }

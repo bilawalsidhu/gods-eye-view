@@ -6,6 +6,7 @@ import {
   createShellSurface,
   orderShells,
 } from './drawFields.js';
+import { dropFailedBuildError } from './internals.js';
 import {
   createShellCesium,
   createShellScene,
@@ -426,6 +427,38 @@ function fieldHarness() {
   return { cesium, scene, fields, image, render, live };
 }
 const RECT = { west: -100, south: 20, east: -60, north: 40 };
+
+test('a failed raster shell replacement releases the stage and stops asking for frames', () => {
+  const h = fieldHarness();
+  const field = h.fields.field({
+    kind: 'rasterShell',
+    id: 'failed-shell',
+    image: h.image(),
+    rectangle: RECT,
+    heightM: 6_000,
+  });
+  let drawn = 0;
+  field.on('drawn', () => drawn++);
+  h.render();
+  const [original] = h.live();
+  field.update({ heightM: 7_000 });
+  const staged = h.live().find((p) => p !== original);
+  staged.ready = true;
+  dropFailedBuildError(staged);
+  h.scene.postRender.emit();
+  const renders = h.scene.renders;
+  h.scene.postRender.emit();
+  assert.equal(h.scene.renders, renders);
+  assert.equal(h.scene.postRender.size, 0);
+  assert.deepEqual(h.live(), [original]);
+  assert.equal(staged.appearance.material.isDestroyed(), true);
+  assert.equal(drawn, 1);
+  field.update({ heightM: 7_000 });
+  h.render();
+  assert.equal(original.isDestroyed(), true);
+  assert.equal(drawn, 2);
+  field.dispose();
+});
 
 test("a raster shell tells 'drawn' once its content is drawn, once per change", () => {
   const h = fieldHarness();

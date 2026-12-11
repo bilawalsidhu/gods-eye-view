@@ -244,6 +244,59 @@ test('draped lines are ground polylines; a rebuild keeps the old ones until the 
   assert.equal(scene.added.length, 0);
 });
 
+test('a failed ground outline leaves a healthy fill visible, and keeps a previous outline during replacement', () => {
+  const scene = fakeScene();
+  const draw = createCesiumDraw({ scene, capabilities: new Set(['setDrawn']) });
+  const rectangle = (id, fill) => ({
+    id,
+    geometry: {
+      kind: 'rectangle',
+      rect: { west: 0, south: 0, east: 1, north: 1 },
+    },
+    height: 'clampGround',
+    ...(fill ? { fill: '#fff' } : {}),
+    outline: '#fff',
+  });
+  function fail(primitive, host) {
+    primitive._primitive = new Cesium.Primitive();
+    primitive._primitive._state = Cesium.PrimitiveState.FAILED;
+    primitive._primitive._error = new Error('outline worker failed');
+    Object.defineProperty(primitive, 'ready', { value: true });
+    assert.equal(setAsideFailedBuilds({ primitives: host }).length, 1);
+  }
+  const mixed = draw.port.shapes({ id: 'mixed' });
+  let drawn = 0;
+  mixed.on('drawn', () => (drawn += 1));
+  mixed.set([rectangle('fill', true)]);
+  const mixedHost = scene.added[0];
+  const fill = mixedHost.get(1);
+  const outline = mixedHost.get(2);
+  assert.ok(fill instanceof Cesium.GroundPrimitive);
+  assert.ok(outline instanceof Cesium.GroundPolylinePrimitive);
+  Object.defineProperty(fill, 'ready', { value: true });
+  fail(outline, mixedHost);
+  draw.afterRender();
+  assert.equal(fill.show, true);
+  assert.equal(outline.show, false);
+  assert.equal(drawn, 0);
+  mixed.dispose();
+
+  const outlines = draw.port.shapes({ id: 'outlines' });
+  outlines.set([rectangle('original')]);
+  const original = scene.added[0];
+  const originalOutline = original.get(1);
+  Object.defineProperty(originalOutline, 'ready', { value: true });
+  draw.afterRender();
+  outlines.set([{ ...rectangle('original'), outlineWidth: 3 }]);
+  const staged = scene.added.find((host) => host !== original);
+  fail(staged.get(1), staged);
+  draw.afterRender();
+  assert.ok(scene.added.includes(original));
+  assert.equal(originalOutline.show, true);
+  assert.equal(originalOutline.isDestroyed(), false);
+  assert.equal(staged.get(1).show, false);
+});
+
 test('a failed ground replacement keeps the old line and only acknowledges a successful retry', () => {
   const scene = fakeScene();
   const draw = createCesiumDraw({ scene, capabilities: new Set(['setDrawn']) });
@@ -266,7 +319,7 @@ test('a failed ground replacement keeps the old line and only acknowledges a suc
   draw.afterRender();
   assert.deepEqual(drawn, ['drawn']);
 
-  set.set([line('replacement')]);
+  set.set([{ ...line('before'), widthPx: 3 }]);
   const failedHost = scene.added[1];
   const failed = failedHost.get(1);
   const buildError = new Error('ground-line worker failed');
@@ -292,7 +345,7 @@ test('a failed ground replacement keeps the old line and only acknowledges a suc
   assert.equal(draw.buildFailed(), true, 'visible geometry is missing');
   assert.equal(failed.show, false);
 
-  set.upsert([line('replacement')]);
+  set.upsert([{ ...line('before'), widthPx: 3 }]);
   const replacementHost = scene.added.find((host) => host !== originalHost);
   assert.notEqual(
     replacementHost,
@@ -303,7 +356,21 @@ test('a failed ground replacement keeps the old line and only acknowledges a suc
   draw.afterRender();
   assert.deepEqual(drawn, ['drawn', 'drawn']);
   assert.deepEqual(scene.added, [replacementHost]);
-  assert.equal(draw.buildFailed(), false);
+
+  const previousAttributes = { show: new Uint8Array([1]) };
+  replacementHost.get(1).getGeometryInstanceAttributes = () =>
+    previousAttributes;
+  set.set([{ ...line('hidden'), show: false }]);
+  const hiddenHost = scene.added.find((host) => host !== replacementHost);
+  const hidden = hiddenHost.get(1);
+  hidden._primitive = new Cesium.Primitive();
+  hidden._primitive._state = Cesium.PrimitiveState.FAILED;
+  hidden._primitive._error = buildError;
+  Object.defineProperty(hidden, 'ready', { value: true });
+  setAsideFailedBuilds({ primitives: hiddenHost });
+  draw.afterRender();
+  assert.equal(draw.buildFailed(), false, 'no visible item failed');
+  assert.equal(previousAttributes.show[0], 0, 'removed geometry stays hidden');
   set.dispose();
 });
 

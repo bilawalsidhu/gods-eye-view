@@ -26,6 +26,7 @@
  */
 import * as Cesium from 'cesium';
 import { listenerList, uncaught } from './common.js';
+import { buildWasSetAside } from './internals.js';
 import { createWindStreamlines } from './drawStreamlines.js';
 
 const MATERIAL_TYPE = 'DrawRasterShell';
@@ -112,6 +113,7 @@ export function createShellSurface({
   rectangle,
   height,
   onSettled = () => {},
+  onFailed = () => {},
   onWake = null,
 }) {
   registerMaterial(cesium);
@@ -207,6 +209,11 @@ export function createShellSurface({
   // The render governor may idle the scene; request frames only until the
   // asynchronous geometry is ready and the latest images have been drawn.
   function tick() {
+    if (buildWasSetAside(primitive)) {
+      sleep();
+      onFailed();
+      return;
+    }
     // Cesium updates a material only while its primitive is shown, so hidden
     // frames upload nothing and count for nothing.
     if (primitive.ready && primitive.show) {
@@ -222,10 +229,13 @@ export function createShellSurface({
       ask();
       return;
     }
+    sleep();
+    if (drawn()) onSettled();
+  }
+  function sleep() {
     awake = false;
     offRender?.();
     offRender = null;
-    if (drawn()) onSettled();
   }
   function wake() {
     if (destroyed || !primitive.show || image === null || drawn()) return;
@@ -442,6 +452,7 @@ export function createCesiumFields({
     // The surface drawn, and one being built for a new rectangle or height.
     let drawing = null;
     let staged = null;
+    let stageFailed = false;
     // Each content change, so a late decode of an older one is dropped.
     let contentSeq = 0;
     let placedSeq = -1;
@@ -463,6 +474,12 @@ export function createCesiumFields({
         rectangle: cesium.Rectangle.fromDegrees(west, south, east, north),
         height: c.heightM,
         onSettled: () => settled(entry),
+        onFailed: () => {
+          if (entry !== staged) return;
+          staged = drop(staged);
+          stageFailed = true;
+          owed = false;
+        },
         onWake: () => watch(),
       });
       entry.surface.setLift(liftM);
@@ -532,6 +549,7 @@ export function createCesiumFields({
       watch();
     }
     function load(c) {
+      stageFailed = false;
       const seq = (contentSeq += 1);
       const refs = [c.image, c.detail?.image].map((ref) =>
         ref == null ? ref : resolveImage(ref),
@@ -657,7 +675,7 @@ export function createCesiumFields({
         }
         owed = true;
         content = next;
-        if (reload) load(content);
+        if (reload || stageFailed) load(content);
         else placed();
         requestRender();
       },

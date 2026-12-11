@@ -5212,8 +5212,10 @@ Pitfalls:
   network or server fails it. After each failed worker task,
   `guardFailedBuilds()` (`src/render/cesium/failedBuilds.js`) drops that
   error before the next frame: the failed shape draws nothing and a warning
-  is logged. A failed replacement keeps the previous ready geometry, and
-  static lines keep their existing fallback. Retry also sets aside failed
+  is logged. A first draw can still show other built ground shapes. Draw
+  sets preserve previous ready ground geometry during a failed handoff,
+  static lines keep their polyline fallback, and raster shells stop
+  requesting frames for an image that cannot draw. Retry also sets aside failed
   builds that would otherwise stop the restarted loop. A worker
   whose terrain heights failed keeps failing ground lines until the page
   reloads.

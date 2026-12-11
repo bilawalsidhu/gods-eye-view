@@ -1,4 +1,8 @@
-import { describeError, describeErrorForLog } from '../../app/errors.js';
+import {
+  describeError,
+  describeErrorForLog,
+  requestErrorDescription,
+} from '../../app/errors.js';
 import { appRootUrl } from '../../share/shareLinkPath.js';
 import { setAsideFailedBuilds } from './failedBuilds.js';
 import {
@@ -82,13 +86,18 @@ export function installRenderFailureNotice(
     };
   }
 
-  function present(detail) {
+  function present(error) {
+    const requestDetail = requestErrorDescription(error);
+    const fixedDetail = !requestDetail && error ? describeError(error) : '';
+    const detail = () => (requestDetail ? requestDetail() : fixedDetail);
     const reason = contextLost ? 'context-lost' : 'render-error';
     // A loop restarted into the same error keeps the notice as it was.
-    if (notice?.reason === reason && notice.detail === detail) return;
+    if (notice?.reason === reason && notice.detail === detail()) return;
     notice = {
       reason,
-      detail,
+      get detail() {
+        return detail();
+      },
       retry,
       reset: allowReload ? reset : null,
     };
@@ -102,7 +111,7 @@ export function installRenderFailureNotice(
     logError(error);
     // A lost context fails every frame after it; the notice keeps saying why.
     if (contextLost) return;
-    present(error ? describeError(error) : '');
+    present(error);
   };
   const onContextLost = () => {
     contextLost = true;

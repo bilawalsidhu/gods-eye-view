@@ -525,7 +525,7 @@ test('a failed request a worker posted back reads as a failed network request', 
 test('the default render-error log and notice use the localized reply preview', async (t) => {
   const locale = getLocale();
   t.after(() => setLocale(locale));
-  await setLocale('es');
+  await setLocale('en');
   const log = t.mock.method(console, 'error', () => {});
   const f = fixture(t, { logError: undefined });
   f.frame(
@@ -533,10 +533,14 @@ test('the default render-error log and notice use the localized reply preview', 
       detail: 'upstream metadata',
     }),
   );
-  const detail = 'Cesium: HTTP 503: Service unavailable';
-  assert.equal(f.store.renderFailure.detail, detail);
+  const notice = f.store.renderFailure;
+  const detail = 'Cesium HTTP 503: Service unavailable';
+  assert.equal(notice.detail, detail);
   assert.deepEqual(log.mock.calls[0].arguments, [
     '[Render] The globe stopped drawing:',
     detail,
   ]);
+  await setLocale('es');
+  assert.equal(f.store.renderFailure, notice);
+  assert.equal(notice.detail, 'Cesium: HTTP 503: Service unavailable');
 });

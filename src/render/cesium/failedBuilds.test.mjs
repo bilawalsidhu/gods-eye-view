@@ -89,7 +89,12 @@ test('failed builds are found in nested, ground and entity ground collections', 
   );
   // Where entities keep their ground shapes, one collection per z-index.
   const entityGround = new Cesium.OrderedGroundPrimitiveCollection();
-  entityGround.add({ _primitive: entityShape }, 2);
+  const entity = new Cesium.GroundPrimitive();
+  entity._primitive = { _primitive: entityShape };
+  entity._boundingSpheresKeys.push('entity');
+  entity._boundingSpheres.push(new Cesium.BoundingSphere());
+  assert.ok(entity.getBoundingSphere('entity'));
+  entityGround.add(entity, 2);
   const scene = {
     primitives: collection(polyline(), collection(nested)),
     groundPrimitives: collection(
@@ -101,6 +106,7 @@ test('failed builds are found in nested, ground and entity ground collections', 
   const dropped = setAsideFailedBuilds(scene);
   assert.equal(dropped.length, 4);
   for (const error of errors) assert.ok(dropped.includes(error));
+  assert.equal(entity.getBoundingSphere('entity'), undefined);
 });
 
 test('an application primitive with the same private field names is left alone', () => {

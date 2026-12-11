@@ -54,7 +54,11 @@ import {
   restoreFrameCamera,
 } from './heights.js';
 import { createModelSets } from './drawModels.js';
-import { buildWasSetAside, materialTexture } from './internals.js';
+import {
+  buildWasSetAside,
+  failedBuildIn,
+  materialTexture,
+} from './internals.js';
 import { createMeshSets } from './drawMeshes.js';
 import { createQuadSets } from './drawQuads.js';
 import { createCesiumFields } from './drawFields.js';
@@ -1561,8 +1565,7 @@ export function createCesiumDraw({
       waiting &&
       groundShown &&
       !record.retiring &&
-      !record.pending &&
-      record.ground
+      record.ground?.some((primitive) => primitive.show)
     ) {
       record.retiring = old;
       if (record.own) old.remove(record.own);
@@ -1571,6 +1574,7 @@ export function createCesiumDraw({
       // Shapes drawn alone in the host that goes show again where the host
       // still retiring draws them, until the new one is ready.
       showRetiringShapes(record);
+      showRetiringLines(record);
     }
     if (!waiting || !groundShown) retire(record);
     // Hidden one by one: a hidden collection would not build them.
@@ -1768,6 +1772,7 @@ export function createCesiumDraw({
     record.retiring = null;
     record.retiringFlows = null;
     record.retiringParts = null;
+    record.retiringLineShows = null;
     record.retiringShapeParts = null;
     record.retiringHiddenShapes = null;
   }
@@ -1779,14 +1784,25 @@ export function createCesiumDraw({
   function swapReady() {
     for (const record of sets.values()) {
       const ground = record.pending;
-      if (!ground || record.pendingFailed) continue;
-      if (ground.some((p) => !p.isDestroyed() && !p.ready)) continue;
+      if (!ground) continue;
       // Cesium also marks failed builds ready. Keep the previous geometry
-      // and leave the drawn acknowledgement pending until a new write.
-      if (ground.some((p) => !p.isDestroyed() && buildWasSetAside(p))) {
+      // during a replacement. On a first draw, show the healthy siblings.
+      if (record.pendingFailed || ground.some(failedGroundBuild)) {
+        if (!record.pendingFailed && record.retiring) hideRemovedGround(record);
         record.pendingFailed = true;
+        if (!record.retiring) {
+          const ready = ground.filter(
+            (p) => liveBuild(p) && p.ready && !p.show,
+          );
+          if (ready.length) {
+            showPending(record);
+            for (const primitive of ready) primitive.show = true;
+            requestRender();
+          }
+        }
         continue;
       }
+      if (ground.some((p) => !p.isDestroyed() && !p.ready)) continue;
       showPending(record);
       for (const primitive of ground) primitive.show = true;
       record.pending = null;
@@ -2125,7 +2141,22 @@ export function createCesiumDraw({
 
   /** Whether a shown set shows flow lines, which draw on in later frames. */
   const flowing = () =>
-    anySet((record) => record.spec.show !== false && record.flowShown);
+    anySet((record) => {
+      if (record.spec.show === false) return false;
+      if (!record.pendingFailed) return record.flowShown;
+      for (const [id, item] of record.items) {
+        if (item.show === false || item.style?.kind !== 'flow') continue;
+        const part = record.lineParts?.get(id);
+        if (
+          part?.polyline?.show ||
+          (liveBuild(part?.ground) && part.ground.show)
+        )
+          return true;
+        const previous = record.retiringParts?.get(id);
+        if (liveBuild(previous?.ground) && previous.ground.show) return true;
+      }
+      return false;
+    });
 
   /** Whether any set passes `test`, without copying the sets (per frame). */
   function anySet(test) {
@@ -2330,7 +2361,7 @@ export function createCesiumDraw({
           const imageFill =
             typeof part.look.fill === 'object' &&
             !Array.isArray(part.look.fill);
-          if (ground && !ground.isDestroyed()) {
+          if (liveBuild(ground)) {
             if (imageFill) {
               const a =
                 (part.pulse ? pulseAlpha(part.pulse, nowMs) : 1) * setAlpha;
@@ -2374,6 +2405,10 @@ export function createCesiumDraw({
       return;
     }
     if (record.kind === 'lines' && record.lineParts) {
+      for (const part of record.retiringParts?.values() ?? []) {
+        if (part.material && part.style)
+          paintLine(part.material, part.style, setAlpha);
+      }
       paintOverlayBatch(record);
       for (const [id, part] of record.lineParts) {
         const item = record.items.get(id);
@@ -4516,6 +4551,7 @@ export function createCesiumDraw({
         const part = {
           look: lineLook(item),
           shape: lineLook(item, true),
+          style: item.style,
           positions: flatPositions(item.positions),
           clampTo,
           id: pickId(record, item),
@@ -5001,7 +5037,8 @@ export function createCesiumDraw({
    */
   function patchLines(record, list, shouldRequest = true) {
     const parts = record.lineParts;
-    if (record.kind !== 'lines' || !parts || record.pendingFailed) return false;
+    if (record.kind !== 'lines' || !parts || pendingBuildFailed(record))
+      return false;
     // Draped lines drawn over the surface (`overlaidLine`) are patched as
     // those lines, each built anew alone where it changes (as any line with
     // a depth-fail colour is).
@@ -5129,6 +5166,7 @@ export function createCesiumDraw({
         continue;
       }
       was.id.meta = item.meta;
+      was.style = item.style;
       if (was.segments) {
         if (!was.ground) continue;
         // A newer write supersedes one queued while the ground built.
@@ -5564,14 +5602,56 @@ export function createCesiumDraw({
   function hideRetiring(record, id) {
     const part = record.retiring && record.retiringParts?.get(id);
     const ground = part?.ground;
-    if (!ground || ground.isDestroyed() || !ground.ready) return;
-    // A segmented line draws under a pick id a segment.
-    if (part.segments)
-      for (const segment of part.segments) {
-        if (segment) showOn(ground, segment, false);
-      }
-    else showOn(ground, part.id, false);
+    if (!liveBuild(ground) || !ground.ready) return;
+    const hidden = (record.retiringLineShows ??= new Map());
+    if (hidden.has(id)) return;
+    const shown = [];
+    for (const pick of part.segments ?? [part.id]) {
+      if (!pick || !shownOn(ground, pick)) continue;
+      shown.push(pick);
+      showOn(ground, pick, false);
+    }
+    hidden.set(id, shown);
   }
+
+  function showRetiringLines(record) {
+    const hidden = record.retiringLineShows;
+    record.retiringLineShows = null;
+    if (!record.retiring || !hidden) return;
+    for (const [id, picks] of hidden) {
+      const item = record.items.get(id);
+      if (!item || item.show === false) continue;
+      const ground = record.retiringParts?.get(id)?.ground;
+      if (!liveBuild(ground) || !ground.ready) continue;
+      for (const pick of picks) showOn(ground, pick, true);
+    }
+  }
+
+  function hideRemovedGround(record) {
+    for (const id of record.retiringParts?.keys() ?? []) {
+      const item = record.items.get(id);
+      if (!item || item.show === false) hideRetiring(record, id);
+    }
+    for (const [id, part] of record.retiringShapeParts ?? []) {
+      const item = record.items.get(id);
+      if (item && item.show !== false) continue;
+      for (const primitive of [part.ground, part.outlineGround]) {
+        if (liveBuild(primitive) && primitive.ready)
+          showOn(primitive, part.id, false);
+      }
+    }
+  }
+
+  const failedGroundBuild = (primitive) =>
+    primitive &&
+    !primitive.isDestroyed() &&
+    (buildWasSetAside(primitive) || Boolean(failedBuildIn(primitive, Cesium)));
+
+  const liveBuild = (primitive) =>
+    primitive && !primitive.isDestroyed() && !failedGroundBuild(primitive);
+
+  const pendingBuildFailed = (record) =>
+    record.pendingFailed || record.pending?.some(failedGroundBuild);
 
   /** A draped line part's show, on its ready ground primitive. */
   const showPart = (part, show) => showOn(part.ground, part.id, show);
@@ -5590,48 +5670,33 @@ export function createCesiumDraw({
    * and the lines drawn alone since, hidden in their batches.
    */
   function showPending(record) {
+    const ready = (primitive) => liveBuild(primitive) && primitive.ready;
     for (const part of record.shapeParts?.values() ?? []) {
       // A shape drawn alone since it moved stays hidden in its batch.
-      if (part.batchHidden && part.batch && !part.batch.isDestroyed())
+      if (part.batchHidden && ready(part.batch))
         showOn(part.batch, part.id, false);
-      if (
-        part.pendingShow !== undefined &&
-        part.ground &&
-        !part.ground.isDestroyed()
-      ) {
+      if (part.pendingShow !== undefined && ready(part.ground)) {
         showOn(part.ground, part.id, part.pendingShow);
         part.pendingShow = undefined;
       }
-      if (
-        part.pendingColour !== undefined &&
-        part.ground &&
-        !part.ground.isDestroyed()
-      ) {
+      if (part.pendingColour !== undefined && ready(part.ground)) {
         colourOn(part.ground, part.id, part.pendingColour);
         part.pendingColour = undefined;
       }
     }
     for (const part of record.lineParts?.values() ?? []) {
       for (const piece of part.pieces ?? [])
-        if (
-          piece?.pendingShow !== undefined &&
-          !piece.primitive.isDestroyed() &&
-          piece.primitive.ready
-        ) {
+        if (piece?.pendingShow !== undefined && ready(piece.primitive)) {
           showOn(piece.primitive, piece.id, piece.pendingShow);
           piece.pendingShow = undefined;
         }
-      if (part.batchHidden && part.batch && !part.batch.isDestroyed())
+      if (part.batchHidden && ready(part.batch))
         showOn(part.batch, part.id, false);
-      if (
-        part.pendingShow !== undefined &&
-        part.ground &&
-        !part.ground.isDestroyed()
-      ) {
+      if (part.pendingShow !== undefined && ready(part.ground)) {
         showPart(part, part.pendingShow);
         part.pendingShow = undefined;
       }
-      if (part.pendingItem && part.ground && !part.ground.isDestroyed()) {
+      if (part.pendingItem && ready(part.ground)) {
         writeSegments(part, part.pendingItem);
         part.pendingItem = undefined;
       }
@@ -6370,7 +6435,11 @@ export function createCesiumDraw({
   function patchShapes(record, list) {
     const parts = record.shapeParts;
     const solids = record.solidParts;
-    if (record.kind !== 'shapes' || (!parts && !solids) || record.pendingFailed)
+    if (
+      record.kind !== 'shapes' ||
+      (!parts && !solids) ||
+      pendingBuildFailed(record)
+    )
       return false;
     // Each item's way in: `true` moves it (`moveShape`), `'solid'` changes
     // an unclamped one in place, `'recolour'` recolours a clamped one in
@@ -6661,7 +6730,7 @@ export function createCesiumDraw({
           const imageFill =
             typeof part.look.fill === 'object' &&
             !Array.isArray(part.look.fill);
-          if (ground && !ground.isDestroyed() && imageFill) {
+          if (liveBuild(ground) && imageFill) {
             // An image fill, a ground primitive of its own, pulses through
             // its material's colour.
             pulsing = true;
@@ -6669,7 +6738,7 @@ export function createCesiumDraw({
               Cesium.Color.WHITE.withAlpha(
                 pulseAlpha(part.pulse, now) * setAlpha,
               );
-          } else if (ground && !ground.isDestroyed()) {
+          } else if (liveBuild(ground)) {
             // One still building asks for frames, to pulse once it is ready.
             pulsing = true;
             if (ground.ready)
@@ -6695,7 +6764,7 @@ export function createCesiumDraw({
           }
           // A clamped outline pulses through its material's colour.
           const outline = part.outlineGround;
-          if (outline && !outline.isDestroyed() && part.look.outline) {
+          if (liveBuild(outline) && part.look.outline) {
             pulsing = true;
             outline.appearance.material.uniforms.color = baseColour(
               part,
@@ -6825,7 +6894,7 @@ export function createCesiumDraw({
   function hideRetiringShape(record, id) {
     const part = record.retiring && record.retiringShapeParts?.get(id);
     const ground = part?.ground;
-    if (!ground || ground.isDestroyed() || !ground.ready) return;
+    if (!liveBuild(ground) || !ground.ready) return;
     const hidden = (record.retiringHiddenShapes ??= new Set());
     // Only one it drew: one hidden there already stays hidden.
     if (!hidden.has(id) && !shownOn(ground, part.id)) return;
@@ -6847,7 +6916,7 @@ export function createCesiumDraw({
     if (!record.retiring || !hidden) return;
     for (const id of hidden) {
       const ground = record.retiringShapeParts?.get(id)?.ground;
-      if (!ground || ground.isDestroyed() || !ground.ready) continue;
+      if (!liveBuild(ground) || !ground.ready) continue;
       // As it is now: one since hidden or removed stays hidden.
       const item = record.items.get(id);
       if (!item || item.show === false) continue;
@@ -7069,7 +7138,10 @@ export function createCesiumDraw({
       ground,
       host,
       clamped.some(
-        (item) => item.show !== false && item.fill && !item.outlineOnly,
+        (item) =>
+          item.show !== false &&
+          ((item.fill && !item.outlineOnly) ||
+            record.shapeParts.get(item.id)?.outlineGround),
       ),
     );
     if (setAlphaOf(record) < 1) applySetAlpha(record);
@@ -7325,9 +7397,29 @@ export function createCesiumDraw({
       return record.gpu.drawnAt(ref.id, aheadMs, time ? { time } : undefined);
     },
     /** Whether a set's ground primitives are still being built. */
-    building: () => anySet((record) => record.pending && !record.pendingFailed),
+    building: () =>
+      anySet(
+        (record) =>
+          record.spec.show !== false &&
+          record.pending &&
+          !pendingBuildFailed(record),
+      ),
     buildFailed: () =>
-      anySet((record) => record.pendingFailed && record.spec.show !== false),
+      anySet((record) => {
+        if (record.spec.show === false || !pendingBuildFailed(record))
+          return false;
+        for (const [id, item] of record.items) {
+          if (item.show === false) continue;
+          const part = (record.lineParts ?? record.shapeParts)?.get(id);
+          if (
+            failedGroundBuild(part?.ground) ||
+            failedGroundBuild(part?.outlineGround) ||
+            part?.pieces?.some((piece) => failedGroundBuild(piece?.primitive))
+          )
+            return true;
+        }
+        return false;
+      }),
     /** Each frame, before it draws: the horizon cull. */
     beforeRender() {
       if (surfaceDepthSupported() !== lastSurfaceDepthSupported)
