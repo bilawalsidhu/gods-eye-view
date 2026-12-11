@@ -8,7 +8,7 @@ import {
   SELECTED_CARD_SOURCE_OPTIONS,
   selectedCard,
 } from '../../overlays/worldOverlayTokens.js';
-import { spanDates, addUtcDays } from './parse.js';
+import { spanDates, addUtcDays, tornadoTrack } from './parse.js';
 import {
   DERECHO_COLOR,
   honestTitle,
@@ -296,16 +296,13 @@ export function createHistoricWeatherLayer({
         continue;
       const color = tornadoColor(record.mag);
       remember('tornado', record, record.slon, record.slat);
-      const moved =
-        finitePoint(record.elat, record.elon) &&
-        (Math.abs(record.elat - record.slat) > 0.0001 ||
-          Math.abs(record.elon - record.slon) > 0.0001);
-      if (moved) {
+      const track = tornadoTrack(record);
+      if (track) {
         lines.push({
           id: `hw:${record.id}`,
           positions: [
-            fromDegrees(record.slon, record.slat),
-            fromDegrees(record.elon, record.elat),
+            fromDegrees(track.slon, track.slat),
+            fromDegrees(track.elon, track.elat),
           ],
           widthPx:
             record.id === _selectedId

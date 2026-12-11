@@ -7,11 +7,14 @@ import {
   parseTornadoCsv,
   selectHistoric,
   spanDates,
+  tornadoTrack,
 } from './parse.js';
 import {
   clockLabel,
   cycloneClass,
+  damageLine,
   isStrong,
+  laterEndLabel,
   legendItems,
   ratingLabel,
   spcLossLabel,
@@ -19,6 +22,7 @@ import {
   statusCopy,
   tornadoCard,
   tornadoWidthPx,
+  windCard,
   windColor,
 } from './present.js';
 import { normalizeHistoricSnapshot } from './records.js';
@@ -233,7 +237,8 @@ test('cards and colours stay inside the published rules', () => {
   assert.equal(cycloneClass(64).label, 'Category 1');
   assert.equal(cycloneClass(136).label, 'Category 4');
   assert.equal(cycloneClass(137).label, 'Category 5');
-  assert.equal(windColor(0), '#7ec8ff');
+  assert.equal(windColor(0), '#9aa4b2');
+  assert.equal(windColor(40), '#7ec8ff');
   assert.notEqual(windColor(80), windColor(0));
   const card = tornadoCard({
     mag: 5,
@@ -271,6 +276,75 @@ test('cards and colours stay inside the published rules', () => {
     legendItems('2012-06-29', { wind: true }).some((item) => item.label === 'Derecho'),
     true,
   );
+});
+
+test('a blank tornado end is not a line to the Gulf of Guinea', () => {
+  const csv = `om,yr,mo,dy,date,time,tz,st,mag,inj,fat,loss,slat,slon,elat,elon,len,wid
+1003,1990,9,3,1990-09-03,16:15:00,3,ID,0,0,0,0,42.55,-114.50,0,0,0.1,10
+`;
+  const row = parseTornadoCsv(csv)[0];
+  assert.equal(row.elat, 42.55);
+  assert.equal(row.elon, -114.5);
+  assert.equal(tornadoTrack(row), null);
+  assert.equal(tornadoTrack({ slat: 42.55, slon: -114.5, elat: 0, elon: 0 }), null);
+  assert.deepEqual(tornadoTrack({ slat: 35.2, slon: -97.5, elat: 35.6, elon: -97.2 }), {
+    slat: 35.2,
+    slon: -97.5,
+    elat: 35.6,
+    elon: -97.2,
+  });
+});
+
+test('a zero gust or a zero damage amount is not a measurement', () => {
+  assert.equal(reportedMoney('0'), null);
+  assert.equal(reportedMoney('0K'), null);
+  assert.equal(reportedMoney('0.00K'), null);
+  assert.match(reportedMoney('2.00K'), /\$2,000/);
+  assert.match(damageLine('0'), /not reported/);
+  assert.match(damageLine('0.00K'), /not reported/);
+  assert.equal(damageLine(''), null);
+  const card = windCard({
+    type: 'Thunderstorm Wind',
+    mag: 0,
+    beginHms: '16:45:00',
+    endHms: '16:45:00',
+    zone: 'CST',
+    county: 'HAAKON',
+    state: 'SOUTH DAKOTA',
+    deaths: 0,
+    injuries: 0,
+    damageProperty: '0',
+  });
+  const text = card.details.join('\n');
+  assert.match(text, /Gust not reported/);
+  assert.equal(/\b0 kt\b/.test(text), false);
+  assert.match(text, /Damage not reported/);
+  assert.equal(text.includes('$0'), false);
+  assert.equal(laterEndLabel('16:15:00', 'CST', '15:15:00', 'MST'), null);
+  assert.match(laterEndLabel('16:15:00', 'CST', '18:48:00', 'CST'), /6:48 PM CST/);
+  const twin = tornadoCard({
+    mag: 0,
+    date: '1990-09-03',
+    year: 1990,
+    state: 'ID',
+    time: '16:15:00',
+    tz: 3,
+    endTime: '15:15:00',
+    endZone: 'MST',
+    lenMi: 0.1,
+    widYd: 10,
+    fat: 0,
+    inj: 0,
+    loss: 0,
+    reportLoaded: true,
+    damageProperty: '0K',
+    towns: ['Twin Falls'],
+  });
+  const twinText = twin.details.join('\n');
+  assert.match(twinText, /4:15 PM CST/);
+  assert.equal(twinText.includes('Ended'), false);
+  assert.match(twinText, /not reported/);
+  assert.equal(twinText.includes('$0'), false);
 });
 
 test('an empty panel payload is an empty snapshot', () => {

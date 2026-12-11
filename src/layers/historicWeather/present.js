@@ -151,6 +151,55 @@ export function clockLabel(hms, zone) {
   return `${hour}:${match[2]} ${ap}${zone ? ` ${zone}` : ''}`;
 }
 
+const ZONE_HOURS = {
+  EST: -5,
+  EDT: -4,
+  CST: -6,
+  CDT: -5,
+  MST: -7,
+  MDT: -6,
+  PST: -8,
+  PDT: -7,
+  AKST: -9,
+  AKDT: -8,
+  HST: -10,
+  GMT: 0,
+  UTC: 0,
+};
+
+function zoneHours(zone) {
+  const text = String(zone || '')
+    .trim()
+    .toUpperCase();
+  if (!text) return null;
+  const numbered = /^[A-Z]*([+-]\d{1,2})$/.exec(text);
+  if (numbered) return Number(numbered[1]);
+  const name = /^[A-Z]+/.exec(text)?.[0] || '';
+  return Object.prototype.hasOwnProperty.call(ZONE_HOURS, name)
+    ? ZONE_HOURS[name]
+    : null;
+}
+
+function dayMinutes(hms) {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(hms || ''));
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+/** End clock only when it is later than touchdown. The same minute in another zone is not an end. */
+export function laterEndLabel(startHms, startZone, endHms, endZone) {
+  const label = clockLabel(endHms, endZone);
+  if (!label) return null;
+  const start = dayMinutes(startHms);
+  const end = dayMinutes(endHms);
+  const startOff = zoneHours(startZone);
+  const endOff = zoneHours(endZone);
+  if (start == null || end == null || startOff == null || endOff == null)
+    return label;
+  if (end - endOff * 60 <= start - startOff * 60) return null;
+  return label;
+}
+
 export function utcStamp(ms) {
   if (!Number.isFinite(ms)) return null;
   const date = new Date(ms);
@@ -174,16 +223,16 @@ export function cycloneClass(knots) {
 }
 
 export function knotLabel(knots) {
-  if (!Number.isFinite(knots)) return null;
+  if (!Number.isFinite(knots) || knots <= 0) return null;
   return formatQuantity(Math.round(knots), 'kt');
 }
 
-/** Gust color from knots. The breaks are 50, 64, and 87 kt. */
+/** Gust color from knots. The breaks are 50, 64, and 87 kt. Zero is not a gust. */
 export function windColor(knots) {
-  const speed = Number.isFinite(knots) ? knots : 0;
-  if (speed < 50) return '#7ec8ff';
-  if (speed < 64) return '#ffe14a';
-  if (speed < 87) return '#ff9a3c';
+  if (!Number.isFinite(knots) || knots <= 0) return '#9aa4b2';
+  if (knots < 50) return '#7ec8ff';
+  if (knots < 64) return '#ffe14a';
+  if (knots < 87) return '#ff9a3c';
   return '#ff4d4d';
 }
 
@@ -352,8 +401,19 @@ export function reportedMoney(raw) {
   );
   if (!match) return null;
   const mult = { K: 1e3, M: 1e6, B: 1e9 }[match[2]?.toUpperCase()] || 1;
-  const text = dollars(Number(match[1]) * mult);
+  const amount = Number(match[1]) * mult;
+  if (!(amount > 0)) return null;
+  const text = dollars(amount);
   return text ? t('{amount} (NWS estimate)', { amount: text }) : null;
+}
+
+/** A zero in the damage field is an empty amount, not a measurement of $0. */
+export function damageLine(raw) {
+  if (reportedMoney(raw)) return reportedMoney(raw);
+  const text = String(raw ?? '').trim();
+  if (text && /^[0.]+(?:\s*[KMB])?$/i.test(text))
+    return t('Damage not reported');
+  return null;
 }
 
 function peopleLine(killed, injured) {
@@ -381,7 +441,12 @@ export function tornadoCard(record) {
       ? t('Touchdown {time}', { time: start })
       : t('Touchdown time not reported'),
   );
-  const end = clockLabel(record.endTime, record.endZone);
+  const end = laterEndLabel(
+    record.time,
+    tornadoZone(record.tz),
+    record.endTime,
+    record.endZone,
+  );
   if (end) push(lines, t('Ended {time}', { time: end }));
   else if (!record.reportLoaded)
     push(lines, t('End time loads with that year’s storm reports'));
@@ -481,7 +546,7 @@ export function windCard(record) {
   push(lines, reportSpan(record));
   push(lines, [record.county, record.state].filter(Boolean).join(', '));
   push(lines, peopleLine(record.deaths, record.injuries));
-  push(lines, reportedMoney(record.damageProperty));
+  push(lines, damageLine(record.damageProperty));
   push(lines, record.narrative);
   return {
     title: record.derecho
@@ -510,7 +575,7 @@ export function winterCard(record) {
   push(lines, reportSpan(record));
   push(lines, [record.county, record.state].filter(Boolean).join(', '));
   push(lines, peopleLine(record.deaths, record.injuries));
-  push(lines, reportedMoney(record.damageProperty));
+  push(lines, damageLine(record.damageProperty));
   push(lines, record.narrative);
   return {
     title: typeLabel(record.type, msg('Winter storm')),
@@ -536,7 +601,7 @@ export function hailCard(record) {
   push(lines, reportSpan(record));
   push(lines, [record.county, record.state].filter(Boolean).join(', '));
   push(lines, peopleLine(record.deaths, record.injuries));
-  push(lines, reportedMoney(record.damageProperty));
+  push(lines, damageLine(record.damageProperty));
   push(lines, record.narrative);
   return {
     title: t('Hail'),
@@ -552,7 +617,7 @@ export function floodCard(record) {
   push(lines, reportSpan(record));
   push(lines, [record.county, record.state].filter(Boolean).join(', '));
   push(lines, peopleLine(record.deaths, record.injuries));
-  push(lines, reportedMoney(record.damageProperty));
+  push(lines, damageLine(record.damageProperty));
   push(lines, record.narrative);
   return {
     title: typeLabel(record.type, msg('Flood')),

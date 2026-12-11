@@ -164,6 +164,28 @@ function clip(text, max = 600) {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
+/**
+ * The segment to draw. A blank end in this file is latitude 0, longitude 0,
+ * a point in the Gulf of Guinea, so that pair is not a track.
+ */
+export function tornadoTrack(record) {
+  const slat = Number(record?.slat);
+  const slon = Number(record?.slon);
+  const elat = Number(record?.elat);
+  const elon = Number(record?.elon);
+  if (!Number.isFinite(slat) || !Number.isFinite(slon)) return null;
+  if (!Number.isFinite(elat) || !Number.isFinite(elon)) return null;
+  if (elat === 0 && elon === 0) return null;
+  if (Math.abs(elat - slat) <= 0.0001 && Math.abs(elon - slon) <= 0.0001)
+    return null;
+  return { slat, slon, elat, elon };
+}
+
+function tornadoEnds(slat, slon, elat, elon) {
+  if (elat === 0 && elon === 0) return { elat: slat, elon: slon };
+  return { elat: elat ?? slat, elon: elon ?? slon };
+}
+
 /** SPC actual-tornadoes CSV: one surveyed segment, start point to end point. */
 export function parseTornadoCsv(text) {
   const byKey = new Map();
@@ -189,8 +211,7 @@ export function parseTornadoCsv(text) {
       year: num(row.yr),
       slat,
       slon,
-      elat: num(row.elat) ?? slat,
-      elon: num(row.elon) ?? slon,
+      ...tornadoEnds(slat, slon, num(row.elat), num(row.elon)),
       lenMi: num(row.len) ?? 0,
       widYd: num(row.wid) ?? 0,
     };
