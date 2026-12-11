@@ -74,8 +74,7 @@ export function guardFailedBuilds(
     logSetAside = (error) =>
       console.warn(
         '[Render] A shape failed to build and is left out:',
-        describeError(error),
-        error,
+        error instanceof Error ? error : describeError(error),
       ),
   } = {},
 ) {

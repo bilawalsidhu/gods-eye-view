@@ -23,13 +23,16 @@ export function describeError(error) {
         Number.isInteger(status) && status > 0
           ? `Request failed (HTTP ${status})`
           : 'Network request failed';
-      // A reply's body often says why (a refused key, say): keep its start.
-      const body =
-        typeof error.response === 'string'
-          ? error.response.replace(/\s+/g, ' ').trim()
-          : '';
+      // Bound the work before normalizing a reply on the render thread.
+      const response = typeof error.response === 'string' ? error.response : '';
+      const prefix = response.slice(0, 512);
+      const body = prefix.replace(/\s+/g, ' ').trim();
       if (!body) return failed;
-      return `${failed}: ${body.length > 160 ? `${body.slice(0, 159)}…` : body}`;
+      const preview =
+        body.length > 160 || response.length > prefix.length
+          ? `${body.slice(0, 159)}…`
+          : body;
+      return `${failed}: ${preview}`;
     }
     try {
       const serialized = JSON.stringify(error);

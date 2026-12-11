@@ -147,6 +147,34 @@ test('after a worker task fails, its failed build is set aside a turn later', ()
   stop();
 });
 
+test('a failed request warning logs only the reply preview', (t) => {
+  const shape = polyline();
+  const scene = {
+    primitives: collection(shape),
+    preUpdate: new Cesium.Event(),
+  };
+  const failed = new Cesium.Event();
+  const warn = t.mock.method(console, 'warn', () => {});
+  t.after(
+    guardFailedBuilds(scene, {
+      onTaskFailed: (cb) => failed.addEventListener(cb),
+    }),
+  );
+  failed.raiseEvent();
+  const error = failBuild(shape);
+  error.statusCode = 503;
+  error.response = 'Service unavailable. '.repeat(64);
+  error.responseHeaders = { 'x-detail': 'upstream metadata' };
+
+  scene.preUpdate.raiseEvent(scene);
+
+  assert.equal(warn.mock.callCount(), 1);
+  const args = warn.mock.calls[0].arguments;
+  assert.equal(args.length, 2);
+  assert.match(args[1], /^Request failed \(HTTP 503\): Service unavailable/);
+  assert.ok(args[1].length < 200);
+});
+
 test('a frame that comes first sets it aside, and the turn is cancelled', () => {
   const shape = polyline();
   const scene = {

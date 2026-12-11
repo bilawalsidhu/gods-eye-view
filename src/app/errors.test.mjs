@@ -45,6 +45,14 @@ test('a failed request keeps the start of the reply it got', () => {
   );
 });
 
+test('the reply preview does not scan past its prefix', () => {
+  const response = `start${' '.repeat(1024)}end`;
+  assert.equal(
+    describeError(new Cesium.RequestErrorEvent(500, response)),
+    'Request failed (HTTP 500): start…',
+  );
+});
+
 test('errors, strings and objects with a message read as before', () => {
   assert.equal(describeError(new Error(' boom ')), 'boom');
   assert.equal(describeError(new TypeError('')), 'TypeError');
