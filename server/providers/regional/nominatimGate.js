@@ -60,22 +60,13 @@ const DISPATCH_RECLAIM_MS = 10 * 60_000;
  * inside one request's 10 s patience.
  */
 const LOCK_WAIT_MS = 5000;
-/** First pause between lock attempts; it doubles up to LOCK_POLL_MAX_MS. */
-const LOCK_POLL_MS = 10;
-const LOCK_POLL_MAX_MS = 100;
+/** Pause between lock attempts. */
+const LOCK_POLL_MS = 25;
 
 /** Another writer holds the lock: SQLITE_BUSY (5) or SQLITE_LOCKED (6). */
 function isLockBusy(error) {
   if (error?.code !== 'ERR_SQLITE_ERROR') return false;
-  if (error.errcode === 5 || error.errcode === 6) return true;
-  return /\b(busy|locked)\b/i.test(String(error.message || ''));
-}
-
-/** Resolve after `ms` without holding the event loop. */
-function waitAsync(ms) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+  return error.errcode === 5 || error.errcode === 6;
 }
 
 /**
@@ -86,15 +77,17 @@ function waitAsync(ms) {
  */
 async function acquireLock(database, waitMs) {
   const deadline = Date.now() + waitMs;
-  let delay = LOCK_POLL_MS;
   for (;;) {
     try {
       database.exec('BEGIN IMMEDIATE');
       return;
     } catch (error) {
       if (!isLockBusy(error) || Date.now() >= deadline) throw error;
-      await waitAsync(Math.min(delay, Math.max(1, deadline - Date.now())));
-      delay = Math.min(delay * 2, LOCK_POLL_MAX_MS);
+      const pauseMs = Math.min(
+        LOCK_POLL_MS,
+        Math.max(1, deadline - Date.now()),
+      );
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
     }
   }
 }
@@ -768,9 +761,9 @@ export function createNominatimGate({
     if (until > (pausedUntilByEndpoint.get(key) || 0))
       pausedUntilByEndpoint.set(key, until);
     // `markPause` already wrote the pause marker synchronously, so the caller
-    // need not wait for the durable consolidation; the store reports its own
-    // errors through `onError`, and the catch keeps a late failure quiet.
-    if (config?.isPublic) void usageStore.pauseUntil(until).catch(() => {});
+    // need not wait for the durable consolidation. The store reports its own
+    // errors through `onError`, so this promise cannot reject.
+    if (config?.isPublic) void usageStore.pauseUntil(until);
   }
 
   function pauseEnd(config) {

@@ -82,19 +82,6 @@ function holderScript(lockFile) {
   `;
 }
 
-function timedHolderScript(lockFile, holdMs) {
-  return `
-    import { DatabaseSync } from 'node:sqlite';
-    const database = new DatabaseSync(${JSON.stringify(lockFile)});
-    database.exec('BEGIN IMMEDIATE');
-    process.stdout.write('LOCKED\\n');
-    await new Promise((resolve) => setTimeout(resolve, ${holdMs}));
-    database.exec('COMMIT');
-    database.close();
-    process.stdout.write('RELEASED\\n');
-  `;
-}
-
 function contenderScript(stateFile, lockWaitMs) {
   return `
     const { createGateStateStore } = await import(${JSON.stringify(moduleUrl)});
@@ -193,10 +180,12 @@ test('a dispatch waits out a lock another process holds and still starts', async
 
   // Held well past a short busy timeout, the way a descheduled peer holds it.
   const holdMs = 1500;
-  const owner = startModule(timedHolderScript(lockFile, holdMs));
+  const owner = startModule(holderScript(lockFile));
   children.push(owner.child);
   await owner.waitFor('LOCKED');
   assert.equal(fs.existsSync(stateFile), false, 'nothing is written yet');
+  const release = setTimeout(() => owner.child.stdin.end('release\n'), holdMs);
+  t.after(() => clearTimeout(release));
 
   let sent = 0;
   // A timer that keeps firing during the wait proves the process is not blocked.
@@ -216,6 +205,7 @@ test('a dispatch waits out a lock another process holds and still starts', async
   );
   const waited = Date.now() - startedAt;
   clearInterval(ticker);
+  clearTimeout(release);
   await owner.waitFor('RELEASED');
   assert.equal((await owner.exited).code, 0);
 
@@ -254,9 +244,11 @@ test('an abort during a lock wait never starts the request', async (t) => {
   });
 
   const holdMs = 1200;
-  const owner = startModule(timedHolderScript(lockFile, holdMs));
+  const owner = startModule(holderScript(lockFile));
   children.push(owner.child);
   await owner.waitFor('LOCKED');
+  const release = setTimeout(() => owner.child.stdin.end('release\n'), holdMs);
+  t.after(() => clearTimeout(release));
 
   // Abort while the child still owns the lock, so the abort lands during the
   // wait and dispatch can only see it when it re-checks under the lock.
@@ -285,6 +277,7 @@ test('an abort during a lock wait never starts the request', async (t) => {
   );
   const waited = Date.now() - startedAt;
   await aborted;
+  clearTimeout(release);
   await owner.waitFor('RELEASED');
   assert.equal((await owner.exited).code, 0);
 
@@ -320,9 +313,11 @@ test('a deadline that passes during a lock wait abandons the request', async (t)
   });
 
   const holdMs = 900;
-  const owner = startModule(timedHolderScript(lockFile, holdMs));
+  const owner = startModule(holderScript(lockFile));
   children.push(owner.child);
   await owner.waitFor('LOCKED');
+  const release = setTimeout(() => owner.child.stdin.end('release\n'), holdMs);
+  t.after(() => clearTimeout(release));
 
   let sent = 0;
   const result = await createGateStateStore({ file: stateFile }).dispatch(
@@ -338,6 +333,7 @@ test('a deadline that passes during a lock wait abandons the request', async (t)
       return Promise.resolve();
     },
   );
+  clearTimeout(release);
   await owner.waitFor('RELEASED');
   assert.equal((await owner.exited).code, 0);
 
