@@ -5443,5 +5443,11 @@
   "Recent Imagery has its picture of that day": "У «Свіжих знімках» є його знімок за цей день",
   "Show clouds": "Показати хмари",
   "Hide clouds": "Сховати хмари",
-  "Clouds can be shown on Sentinel-2 days only": "Хмари видно лише в дні Sentinel-2"
+  "Clouds can be shown on Sentinel-2 days only": "Хмари видно лише в дні Sentinel-2",
+  "In its swath · {inc}° incidence · {km} km right of its track": "У смузі знімання · кут падіння {inc}° · {km} км праворуч від траси",
+  "In its swath · {inc}° incidence · {km} km left of its track": "У смузі знімання · кут падіння {inc}° · {km} км ліворуч від траси",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "У зоні досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км праворуч від траси",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "У зоні досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км праворуч від траси",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси"
 }

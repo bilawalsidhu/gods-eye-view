@@ -1025,12 +1025,18 @@ by default, or matching a name, that can image the place, listed under
 Coming up, its next pass, and Recent, its last. Each row says how, from the
 sensor data (`src/data/imagingSensors.js`): in its swath, in reach (it can
 point or look at the place within the angles its operator usually uses, with
-the off-nadir angle it needs and how far the place's near edge is from its
-track), at the edge of reach (only past those usual angles, up to its
+the off-nadir angle it needs and how far from its track it would look), at the edge of reach (only past those usual angles, up to its
 maximum: the pack's `usualOffNadirDeg` and `usualIncidenceDeg`), dark (an
 optical sensor with the sun below 5°) or overhead (no sensor data, only how
-high it rises). A drawn shape counts by its farthest corner. Show "Can image
-it", the default, keeps swath and reach passes in light, and a note counts
+high it rises). A drawn line or shape, a site or the view counts by its
+outline: the ground it covers across each pass's track (a view half the
+world wide or reaching a pole by the circle round its centre), and the angle
+and distance on a row are taken where the sensor would look, the place's
+ground nearest the track inside its field; the card's distance is how far
+the track passes the place. A radar on a standing plan (`tasked: false`:
+Sentinel-1, NISAR, RCM, ALOS) has the place in its swath, on the side it
+usually looks to; a radar row gives the incidence there and which side of
+its track the place is on. Show "Can image it", the default, keeps swath and reach passes in light, and a note counts
 the satellites left out because they reach the place only at the edge;
 "Every pass overhead" adds edge and dark passes and satellites without
 sensor data, and only then shows the lowest peak elevation for them. The run

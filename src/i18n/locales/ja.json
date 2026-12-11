@@ -5053,5 +5053,11 @@
   "Recent Imagery has its picture of that day": "最近の衛星画像にその日の画像があります",
   "Show clouds": "雲を表示",
   "Hide clouds": "雲を非表示",
-  "Clouds can be shown on Sentinel-2 days only": "雲は Sentinel-2 の日のみ表示できます"
+  "Clouds can be shown on Sentinel-2 days only": "雲は Sentinel-2 の日のみ表示できます",
+  "In its swath · {inc}° incidence · {km} km right of its track": "観測幅内 · 入射角{inc}° · 軌跡の右側{km} km",
+  "In its swath · {inc}° incidence · {km} km left of its track": "観測幅内 · 入射角{inc}° · 軌跡の左側{km} km",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向可能 · 入射角{inc}°、直下から{deg}° · 軌跡の右側{km} km",
+  "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向可能 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の右側{km} km",
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km"
 }

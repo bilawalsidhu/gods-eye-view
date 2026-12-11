@@ -1174,3 +1174,142 @@ test('a capped pass list runs until its last listed rise, never before the windo
   ]);
   assert.ok(under.endsWith(`until ${formatRunTime(from)}`), under);
 });
+
+test('satellite passes judge a drawn line or area by its outline, a pin or a plain item by its point', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const line = {
+    kind: 'aoi',
+    geometry: 'line',
+    drawn: true,
+    positions: [
+      { lat: 40, lon: -75 },
+      { lat: 40.5, lon: -74 },
+      { lat: 41, lon: -73 },
+    ],
+  };
+  const args = def.toArgs({}, line);
+  assert.equal(args.area.length, 2, 'a straight line folds to its ends');
+  assert.deepEqual(
+    [...args.area].sort((a, b) => a[0] - b[0]),
+    [
+      [-75, 40],
+      [-73, 41],
+    ],
+  );
+  assert.ok(args.radius_km > 100, 'the search still reaches its ends');
+  const pin = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 40.7, lon: -74 }],
+  };
+  assert.equal('area' in def.toArgs({}, pin), false);
+  const item = {
+    kind: 'entity',
+    layer: 'ships',
+    id: '9',
+    position: { lat: 40.7, lon: -74 },
+  };
+  assert.equal('area' in def.toArgs({}, item), false);
+});
+
+test('a radar row gives the incidence where it would look and the side of its track', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  // Northbound along 30° E past a place 1.35° east of the track.
+  const track = Array.from({ length: 21 }, (_, index) => [30, 40 + index]);
+  const radar = {
+    satellite: 'SENTINEL-1A',
+    norad: 39634,
+    coverage: 'swath',
+    rise: '2024-01-01T10:00:00.000Z',
+    closest: '2024-01-01T10:00:20.000Z',
+    peak: '2024-01-01T10:00:20.000Z',
+    set: '2024-01-01T10:00:40.000Z',
+    closest_km: 115,
+    edge_km: 341,
+    off_nadir_deg: 25.9,
+    incidence_deg: 29.1,
+    aim_side: 'right',
+    field: { inner_km: 341, outer_km: 617, side: 'right' },
+    sun_elevation_deg: -20,
+    track,
+  };
+  const reach = {
+    ...radar,
+    satellite: 'ICEYE-X2',
+    norad: 43800,
+    coverage: 'reach',
+    aim_side: 'left',
+    field: { inner_km: 120, outer_km: 450, side: 'left' },
+  };
+  const evidence = def.collect(
+    {
+      data: {
+        show: 'imaging',
+        location: { lat: 50, lon: 31.35 },
+        radius_km: 0,
+        upcoming: {
+          total: 2,
+          coverage: { swath: 1, reach: 1 },
+          rows: [radar, reach],
+        },
+        recent: { total: 0, coverage: {}, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  ).evidence;
+  assert.deepEqual(
+    evidence.map((item) => item.detail.text),
+    [
+      'In its swath · {inc}° incidence · {km} km right of its track',
+      'In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track',
+    ],
+  );
+  assert.deepEqual(evidence[0].detail.values, {
+    km: 341,
+    deg: 26,
+    sun: -20,
+    inc: 29,
+  });
+});
+
+test("an imaging pass's card gives how far its track passes the place, not where a radar looks", () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const row = {
+    satellite: 'CSG-1',
+    norad: 44873,
+    coverage: 'reach',
+    rise: '2024-01-01T10:00:00.000Z',
+    closest: '2024-01-01T10:00:20.000Z',
+    peak: '2024-01-01T10:00:20.000Z',
+    set: '2024-01-01T10:00:40.000Z',
+    closest_km: 12,
+    track_km: 0,
+    edge_km: 204,
+    off_nadir_deg: 22,
+    incidence_deg: 25,
+    aim_side: 'left',
+    field: { kind: 'reach', inner_km: 204, outer_km: 636, side: 'left' },
+    sun_elevation_deg: 20,
+    track: [],
+  };
+  const [item] = def.collect(
+    {
+      data: {
+        show: 'imaging',
+        location: { lat: 50, lon: 30 },
+        upcoming: { total: 1, coverage: { reach: 1 }, rows: [row] },
+        recent: { total: 0, coverage: {}, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  ).evidence;
+  assert.equal(item.pass.imaging.km, 0, 'the track crosses the place');
+  // The row's own text is about where it looks.
+  assert.equal(item.detail.values.km, 204);
+});
