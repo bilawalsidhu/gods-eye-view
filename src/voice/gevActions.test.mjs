@@ -9195,6 +9195,12 @@ test('run_workflow starts the named workflow on the workflows the app passed', a
   assert.equal(result.say, '3 cameras.');
   assert.equal(started[0].workflowId, 'live_cameras');
   assert.equal(started[0].origin, 'voice');
+  await runner(
+    'run_workflow',
+    { workflow: 'live cameras', where: 'view' },
+    { textChat: true },
+  );
+  assert.equal(started[1].origin, 'chat', 'typed chat runs say chat');
 });
 
 test('a partial analyst card shows one partial chip', () => {

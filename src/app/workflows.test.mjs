@@ -8,6 +8,7 @@ import { composeCatalog, defineTool } from '../tools/catalog.js';
 import {
   annotationOverlay,
   drawnScope,
+  drawnScopeOf,
   imageryPlace,
   installWorkflows,
   runFrame,
@@ -694,4 +695,33 @@ test('a dashed outline becomes an approximate area with no size', async () => {
   remove();
   await settle();
   assert.deepEqual(board.removed, ['m1']);
+});
+
+test('a resolved area’s scope keeps its board id', () => {
+  const square = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+    [0, 0],
+  ];
+  const mark = {
+    id: 'm9',
+    type: 'area',
+    manual: true,
+    name: 'Lake Tahoe',
+    polygons: [[square]],
+  };
+  const found = drawnScopeOf({ ...mark, areaId: 'osm:r42' });
+  assert.equal(found.resolvedAreaId, 'osm:r42');
+  assert.equal(
+    found.areaId,
+    'drawn:m9',
+    'Areas still finds the run by its mark',
+  );
+  assert.equal(
+    'resolvedAreaId' in drawnScopeOf(mark),
+    false,
+    'a shape drawn by hand has none',
+  );
 });

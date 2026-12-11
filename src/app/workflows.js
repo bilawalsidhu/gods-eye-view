@@ -125,6 +125,10 @@ export function drawnScopeOf(mark) {
     ...(typeof mark.id === 'string'
       ? { markId: mark.id, areaId: `drawn:${mark.id}` }
       : {}),
+    // The id resolve_area gave the area it drew, for run_workflow's areaId.
+    ...(typeof mark.areaId === 'string' && mark.areaId
+      ? { resolvedAreaId: mark.areaId }
+      : {}),
   });
   if (mark.type === 'pin') {
     const { lat, lon } = mark.anchor ?? {};

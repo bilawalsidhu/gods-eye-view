@@ -312,3 +312,104 @@ test('here, a workflow skips a place it does not take: a moving item is no obser
   );
   assert.equal(workflows.started[1].scope.id, '25544', 'cameras near it do');
 });
+
+const RESOLVED = {
+  key: 'drawn',
+  label: 'Lake Tahoe',
+  markId: 'm7',
+  scope: {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 39.0, lon: -120.1 },
+      { lat: 39.0, lon: -120.0 },
+      { lat: 39.1, lon: -120.0 },
+    ],
+    name: 'Lake Tahoe',
+    markId: 'm7',
+    areaId: 'drawn:m7',
+    resolvedAreaId: 'osm:r42',
+    drawn: true,
+  },
+};
+
+test('runs on the area resolve_area drew, with the buffer asked for', async () => {
+  const workflows = coreWorkflows([VIEW, RESOLVED]);
+  const result = await runWorkflowAction(
+    workflows,
+    {
+      workflow: 'live_cameras',
+      areaId: 'osm:r42',
+      buffer_km: 2,
+      place: 'Reno',
+    },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(
+    workflows.started[0].scope,
+    RESOLVED.scope,
+    'the area drawn, not a place search',
+  );
+  assert.equal(workflows.started[0].params.buffer_km, 2);
+  const byMark = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    byMark,
+    { workflow: 'live_cameras', areaId: 'drawn:m7' },
+    {},
+  );
+  assert.equal(
+    byMark.started[0].scope,
+    RESOLVED.scope,
+    'a drawn area’s own id works too',
+  );
+  assert.equal('buffer_km' in byMark.started[0].params, false);
+});
+
+test('an unknown area is refused', async () => {
+  const workflows = coreWorkflows([VIEW, RESOLVED]);
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', areaId: 'osm:r1' },
+    {},
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'AREA_NOT_FOUND');
+  assert.equal(result.say, 'That area is not on the map: draw it first.');
+  assert.equal(workflows.started.length, 0);
+});
+
+test('buffer_km is dropped for a workflow without buffers, or the view', async () => {
+  const pass = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    pass,
+    { workflow: 'satellite_pass', areaId: 'osm:r42', buffer_km: 3 },
+    {},
+  );
+  assert.equal(pass.started[0].workflowId, 'satellite_pass');
+  assert.equal('buffer_km' in pass.started[0].params, false);
+  const view = coreWorkflows([VIEW]);
+  await runWorkflowAction(
+    view,
+    { workflow: 'live_cameras', where: 'view', buffer_km: 3 },
+    {},
+  );
+  assert.equal('buffer_km' in view.started[0].params, false);
+});
+
+test('typed chat runs say chat; voice runs say voice', async () => {
+  const chat = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    chat,
+    { workflow: 'live_cameras', areaId: 'osm:r42' },
+    { origin: 'chat' },
+  );
+  assert.equal(chat.started[0].origin, 'chat');
+  const voice = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    voice,
+    { workflow: 'live_cameras', areaId: 'osm:r42' },
+    {},
+  );
+  assert.equal(voice.started[0].origin, 'voice');
+});
