@@ -16,7 +16,9 @@ import {
   getActiveTrackedReadoutId,
   initTrackedReadout,
 } from '../../data/trackedReadout.js';
+import { describeEntity } from '../../data/entityContext.js';
 import { readEntityRecord } from '../../data/entityRecords.js';
+import { resolvePickedContext } from '../../data/pickedContext.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import { hexColor } from '../../render/color.js';
@@ -196,6 +198,44 @@ test('markers and ground-clamped lines take the colour of their lane impact', as
   assert.equal(stats.countLabel, '4 work zones');
   assert.equal(layerFeedState(stats), 'nominal');
   assert.ok(picking.findPickOwner('work-zones:mn:closed|line|0'));
+});
+
+test('a click on a zone names it by its road for the entity card, not by its pick id', async (t) => {
+  const h = harness(async () =>
+    snapshot([event('a'), event('b', { roads: [] })]),
+  );
+  t.after(() => h.restore());
+  await h.layer.update();
+  const dataManager = {
+    isEnabled: () => true,
+    getAll: () => [],
+    layers: new Map([['work-zones', { module: h.layer }]]),
+  };
+  const hitOn = (kind, id) => ({ set: h[kind]().spec.id, id });
+  // The marker and each line of an event are one record, as their pick is.
+  for (const [kind, id] of [
+    ['markers', 'work-zones:mn:a'],
+    ['lines', 'work-zones:mn:a|line|0'],
+  ]) {
+    const identity = resolvePickedContext(hitOn(kind, id), { dataManager });
+    assert.equal(identity?.layerId, 'work-zones', id);
+    assert.equal(identity.id, 'work-zones:mn:a', id);
+    assert.equal(identity.label, 'I-94', id);
+    assert.equal(identity.lat, 44.98);
+    assert.equal(identity.lon, -93.25);
+    assert.equal(describeEntity(dataManager, identity).title, 'I-94', id);
+  }
+  const unnamed = resolvePickedContext(hitOn('markers', 'work-zones:mn:b'), {
+    dataManager,
+  });
+  assert.equal(unnamed.label, 'Unnamed road');
+  // A pick of something that is no longer an event names nothing.
+  assert.equal(
+    resolvePickedContext(hitOn('markers', 'work-zones:mn:gone'), {
+      dataManager,
+    }),
+    null,
+  );
 });
 
 test('markers are depth-tested beyond 50 km so the far side of the globe hides them', async (t) => {

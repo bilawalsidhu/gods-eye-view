@@ -33,6 +33,7 @@ const MARKER_OUTLINE = Object.freeze([0, 0, 0, 0.8]);
 let instances = 0;
 
 const markerEntityId = (eventId) => `${ENTITY_PREFIX}${eventId}`;
+const roadLabel = (event) => event.roads.join(' / ') || t('Unnamed road');
 
 /**
  * Own the US work zone display: the shared WZDx snapshot, ground-clamped
@@ -253,7 +254,7 @@ export function createWorkZonesLayer({ source, services } = {}) {
       dataSource: state.sets.markers,
       layerName: 'US Work Zones',
       source: publisher,
-      label: event.roads.join(' / ') || t('Unnamed road'),
+      label: roadLabel(event),
       latitude: event.anchor[1],
       longitude: event.anchor[0],
       properties: {
@@ -449,6 +450,27 @@ export function createWorkZonesLayer({ source, services } = {}) {
 
     update() {
       return load();
+    },
+
+    /**
+     * The context id an item of this layer's sets is picked as: the event's
+     * marker id, for its marker and each of its lines alike. Null for an id
+     * that is not (or no longer) an event.
+     */
+    recordIdForPick(pickId) {
+      const eventId = state.owners.get(pickId);
+      return eventId === undefined ? null : markerEntityId(eventId);
+    },
+
+    /** What the context names an event by: its road and where it is. */
+    findByQuery(id) {
+      const entry = state.events.get(state.owners.get(String(id)));
+      if (!entry) return null;
+      return {
+        name: roadLabel(entry.event),
+        latitude: entry.event.anchor[1],
+        longitude: entry.event.anchor[0],
+      };
     },
 
     destroy() {
