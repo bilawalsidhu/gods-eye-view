@@ -5318,7 +5318,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   display: none;
 }
 
-/* A host's "something new here" on the Areas tab (areas.setAttention). */
+/* A host's "something new here" on the Areas tab (areas.setAttention),
+   amber like a run's "new" badge. */
 .context-tab__dot {
   display: inline-block;
   width: 6px;
@@ -5326,7 +5327,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   margin-inline-start: 0.35rem;
   vertical-align: middle;
   border-radius: 50%;
-  background: var(--accent);
+  background: #ffb800;
 }
 
 .context-pin-tabs__strip.is-clipped {
