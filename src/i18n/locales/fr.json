@@ -5320,5 +5320,55 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "À sa portée · incidence {inc}°, {deg}° hors nadir · à {km} km à droite de sa trace",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "À sa portée · incidence {inc}°, {deg}° hors nadir · à {km} km à gauche de sa trace",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "En limite de portée · incidence {inc}°, {deg}° hors nadir · à {km} km à droite de sa trace",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "En limite de portée · incidence {inc}°, {deg}° hors nadir · à {km} km à gauche de sa trace"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "En limite de portée · incidence {inc}°, {deg}° hors nadir · à {km} km à gauche de sa trace",
+  "30% or more free": "30 % de places libres ou plus",
+  "10–30% free": "10–30 % de places libres",
+  "Under 10% free": "Moins de 10 % de places libres",
+  "No live count": "Pas de comptage en direct",
+  "UNDERGROUND GARAGE": "PARKING SOUTERRAIN",
+  "MULTI-STOREY CAR PARK": "PARKING À ÉTAGES",
+  "SURFACE CAR PARK": "PARKING EN SURFACE",
+  "PARKING": "STATIONNEMENT",
+  "{free} FREE OF {capacity}": "{free} LIBRES SUR {capacity}",
+  "{free} FREE": "{free} LIBRES",
+  "LIVE · UPDATED {age}": "EN DIRECT · MIS À JOUR {age}",
+  "{count} SPACES · NO LIVE COUNT": {
+    "one": "{count} PLACE · PAS DE COMPTAGE EN DIRECT",
+    "many": "{count} DE PLACES · PAS DE COMPTAGE EN DIRECT",
+    "other": "{count} PLACES · PAS DE COMPTAGE EN DIRECT"
+  },
+  "NO LIVE COUNT": "PAS DE COMPTAGE EN DIRECT",
+  "{count} DISABLED SPACES": {
+    "one": "{count} PLACE PMR",
+    "many": "{count} DE PLACES PMR",
+    "other": "{count} PLACES PMR"
+  },
+  "{count} CHARGING SPACES": {
+    "one": "{count} PLACE AVEC BORNE",
+    "many": "{count} DE PLACES AVEC BORNE",
+    "other": "{count} PLACES AVEC BORNE"
+  },
+  "Parking site": "Parking",
+  "Parking source unavailable": "Source des parkings indisponible",
+  "parking|SHOW NEAREST": "LE PLUS PROCHE",
+  "Stop following the current object before navigating to a parking site": "Arrêtez de suivre l'objet actuel avant d'aller vers un parking",
+  "Move to the nearest loaded parking site and show its details": "Aller au parking chargé le plus proche et afficher ses détails",
+  "OPERATOR PAGE": "PAGE DE L'EXPLOITANT",
+  "Open the selected site's page from its operator": "Ouvrir la page de l'exploitant du parking sélectionné",
+  "Select a parking site that publishes a page": "Sélectionnez un parking qui publie une page",
+  "Car parks and garages published by ParkAPI, mostly in Baden-Württemberg. Colour is the share of spaces free where the operator reports a live count; grey sites publish only their capacity. Kerbside street parking is not shown.": "Parkings et garages publiés par ParkAPI, surtout dans le Bade-Wurtemberg. La couleur indique la part de places libres lorsque l'exploitant fournit un comptage en direct ; les sites gris ne publient que leur capacité. Le stationnement le long de la chaussée n'est pas affiché.",
+  "{count} sites · {live} live": {
+    "one": "{count} parking · {live} en direct",
+    "many": "{count} de parkings · {live} en direct",
+    "other": "{count} parkings · {live} en direct"
+  },
+  "{count} sites": {
+    "one": "{count} parking",
+    "many": "{count} de parkings",
+    "other": "{count} parkings"
+  },
+  "loading parking sites": "chargement des parkings",
+  "Zoom in to load parking sites": "Zoomez pour charger les parkings",
+  "No ParkAPI coverage in this view": "ParkAPI ne couvre pas cette vue",
+  "Parking": "Parkings"
 }

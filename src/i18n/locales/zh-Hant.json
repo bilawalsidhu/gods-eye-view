@@ -5060,5 +5060,45 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "可指向 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡右側 {km} 公里",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "可指向 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡左側 {km} 公里",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向範圍邊緣 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡右側 {km} 公里",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範圍邊緣 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡左側 {km} 公里"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範圍邊緣 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡左側 {km} 公里",
+  "30% or more free": "空閒 30% 及以上",
+  "10–30% free": "空閒 10–30%",
+  "Under 10% free": "空閒不足 10%",
+  "No live count": "無實時數據",
+  "UNDERGROUND GARAGE": "地下停車庫",
+  "MULTI-STOREY CAR PARK": "多層停車樓",
+  "SURFACE CAR PARK": "露天停車場",
+  "PARKING": "停車",
+  "{free} FREE OF {capacity}": "空閒 {free} / {capacity}",
+  "{free} FREE": "空閒 {free}",
+  "LIVE · UPDATED {age}": "實時 · 更新於 {age}",
+  "{count} SPACES · NO LIVE COUNT": {
+    "other": "{count} 個車位 · 無實時數據"
+  },
+  "NO LIVE COUNT": "無實時數據",
+  "{count} DISABLED SPACES": {
+    "other": "{count} 個無障礙車位"
+  },
+  "{count} CHARGING SPACES": {
+    "other": "{count} 個充電車位"
+  },
+  "Parking site": "停車場",
+  "Parking source unavailable": "停車場數據源不可用",
+  "parking|SHOW NEAREST": "顯示最近",
+  "Stop following the current object before navigating to a parking site": "請先停止跟蹤當前目標，再前往停車場",
+  "Move to the nearest loaded parking site and show its details": "前往最近已加載的停車場並顯示詳情",
+  "OPERATOR PAGE": "運營方頁面",
+  "Open the selected site's page from its operator": "打開所選停車場的運營方頁面",
+  "Select a parking site that publishes a page": "請選擇發布了頁面的停車場",
+  "Car parks and garages published by ParkAPI, mostly in Baden-Württemberg. Colour is the share of spaces free where the operator reports a live count; grey sites publish only their capacity. Kerbside street parking is not shown.": "ParkAPI 發布的停車場和停車樓，主要位於巴登-符騰堡州。運營方提供實時數據時，顏色表示空閒車位比例；灰色點只公布容量。不顯示路邊停車。",
+  "{count} sites · {live} live": {
+    "other": "{count} 個停車場 · {live} 個實時"
+  },
+  "{count} sites": {
+    "other": "{count} 個停車場"
+  },
+  "loading parking sites": "正在加載停車場",
+  "Zoom in to load parking sites": "放大以加載停車場",
+  "No ParkAPI coverage in this view": "ParkAPI 未覆蓋此視圖",
+  "Parking": "停車場"
 }

@@ -5450,5 +5450,60 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "У зоні досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км праворуч від траси",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "У зоні досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км праворуч від траси",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси",
+  "30% or more free": "Вільно 30 % і більше",
+  "10–30% free": "Вільно 10–30 %",
+  "Under 10% free": "Вільно менше 10 %",
+  "No live count": "Немає даних у реальному часі",
+  "UNDERGROUND GARAGE": "ПІДЗЕМНИЙ ПАРКІНГ",
+  "MULTI-STOREY CAR PARK": "БАГАТОРІВНЕВИЙ ПАРКІНГ",
+  "SURFACE CAR PARK": "НАЗЕМНИЙ ПАРКІНГ",
+  "PARKING": "ПАРКУВАННЯ",
+  "{free} FREE OF {capacity}": "ВІЛЬНО {free} З {capacity}",
+  "{free} FREE": "ВІЛЬНО {free}",
+  "LIVE · UPDATED {age}": "ОНЛАЙН · ОНОВЛЕНО {age}",
+  "{count} SPACES · NO LIVE COUNT": {
+    "one": "{count} МІСЦЕ · НЕМАЄ ДАНИХ У РЕАЛЬНОМУ ЧАСІ",
+    "few": "{count} МІСЦЯ · НЕМАЄ ДАНИХ У РЕАЛЬНОМУ ЧАСІ",
+    "many": "{count} МІСЦЬ · НЕМАЄ ДАНИХ У РЕАЛЬНОМУ ЧАСІ",
+    "other": "{count} МІСЦЯ · НЕМАЄ ДАНИХ У РЕАЛЬНОМУ ЧАСІ"
+  },
+  "NO LIVE COUNT": "НЕМАЄ ДАНИХ У РЕАЛЬНОМУ ЧАСІ",
+  "{count} DISABLED SPACES": {
+    "one": "{count} МІСЦЕ ДЛЯ ОСІБ З ІНВАЛІДНІСТЮ",
+    "few": "{count} МІСЦЯ ДЛЯ ОСІБ З ІНВАЛІДНІСТЮ",
+    "many": "{count} МІСЦЬ ДЛЯ ОСІБ З ІНВАЛІДНІСТЮ",
+    "other": "{count} МІСЦЯ ДЛЯ ОСІБ З ІНВАЛІДНІСТЮ"
+  },
+  "{count} CHARGING SPACES": {
+    "one": "{count} МІСЦЕ ІЗ ЗАРЯДКОЮ",
+    "few": "{count} МІСЦЯ ІЗ ЗАРЯДКОЮ",
+    "many": "{count} МІСЦЬ ІЗ ЗАРЯДКОЮ",
+    "other": "{count} МІСЦЯ ІЗ ЗАРЯДКОЮ"
+  },
+  "Parking site": "Паркінг",
+  "Parking source unavailable": "Джерело даних про паркінги недоступне",
+  "parking|SHOW NEAREST": "ПОКАЗАТИ НАЙБЛИЖЧИЙ",
+  "Stop following the current object before navigating to a parking site": "Припиніть стежити за поточним обʼєктом, перш ніж переходити до паркінгу",
+  "Move to the nearest loaded parking site and show its details": "Перейти до найближчого завантаженого паркінгу й показати його дані",
+  "OPERATOR PAGE": "СТОРІНКА ОПЕРАТОРА",
+  "Open the selected site's page from its operator": "Відкрити сторінку оператора вибраного паркінгу",
+  "Select a parking site that publishes a page": "Виберіть паркінг, що має власну сторінку",
+  "Car parks and garages published by ParkAPI, mostly in Baden-Württemberg. Colour is the share of spaces free where the operator reports a live count; grey sites publish only their capacity. Kerbside street parking is not shown.": "Паркінги й гаражі, опубліковані в ParkAPI, переважно в Баден-Вюртемберзі. Колір показує частку вільних місць там, де оператор передає дані в реальному часі; сірі точки публікують лише місткість. Паркування вздовж вулиць не показано.",
+  "{count} sites · {live} live": {
+    "one": "{count} паркінг · {live} у реальному часі",
+    "few": "{count} паркінги · {live} у реальному часі",
+    "many": "{count} паркінгів · {live} у реальному часі",
+    "other": "{count} паркінгу · {live} у реальному часі"
+  },
+  "{count} sites": {
+    "one": "{count} паркінг",
+    "few": "{count} паркінги",
+    "many": "{count} паркінгів",
+    "other": "{count} паркінгу"
+  },
+  "loading parking sites": "завантаження паркінгів",
+  "Zoom in to load parking sites": "Наблизьте карту, щоб завантажити паркінги",
+  "No ParkAPI coverage in this view": "ParkAPI не охоплює цю ділянку",
+  "Parking": "Паркінги"
 }

@@ -5320,5 +5320,55 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "בהישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ מימין למסלול",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "בהישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ משמאל למסלול",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "בקצה ההישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ מימין למסלול",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "בקצה ההישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ משמאל למסלול"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "בקצה ההישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ משמאל למסלול",
+  "30% or more free": "30% או יותר פנויים",
+  "10–30% free": "10–30% פנויים",
+  "Under 10% free": "פחות מ־10% פנויים",
+  "No live count": "אין ספירה בזמן אמת",
+  "UNDERGROUND GARAGE": "חניון תת־קרקעי",
+  "MULTI-STOREY CAR PARK": "חניון רב־קומות",
+  "SURFACE CAR PARK": "חניון עילי",
+  "PARKING": "חניה",
+  "{free} FREE OF {capacity}": "{free} פנויים מתוך {capacity}",
+  "{free} FREE": "{free} פנויים",
+  "LIVE · UPDATED {age}": "חי · עודכן {age}",
+  "{count} SPACES · NO LIVE COUNT": {
+    "one": "מקום חניה {count} · אין ספירה בזמן אמת",
+    "two": "{count} מקומות חניה · אין ספירה בזמן אמת",
+    "other": "{count} מקומות חניה · אין ספירה בזמן אמת"
+  },
+  "NO LIVE COUNT": "אין ספירה בזמן אמת",
+  "{count} DISABLED SPACES": {
+    "one": "מקום חניה נגיש {count}",
+    "two": "{count} מקומות חניה נגישים",
+    "other": "{count} מקומות חניה נגישים"
+  },
+  "{count} CHARGING SPACES": {
+    "one": "מקום חניה עם טעינה {count}",
+    "two": "{count} מקומות חניה עם טעינה",
+    "other": "{count} מקומות חניה עם טעינה"
+  },
+  "Parking site": "חניון",
+  "Parking source unavailable": "מקור נתוני החניה אינו זמין",
+  "parking|SHOW NEAREST": "הצג את הקרוב",
+  "Stop following the current object before navigating to a parking site": "הפסק עקיבה אחר העצם הנוכחי לפני ניווט אל חניון",
+  "Move to the nearest loaded parking site and show its details": "מעבר אל החניון הקרוב שנטען והצגת פרטיו",
+  "OPERATOR PAGE": "דף המפעיל",
+  "Open the selected site's page from its operator": "פתיחת דף המפעיל של החניון שנבחר",
+  "Select a parking site that publishes a page": "בחר חניון שמפרסם דף",
+  "Car parks and garages published by ParkAPI, mostly in Baden-Württemberg. Colour is the share of spaces free where the operator reports a live count; grey sites publish only their capacity. Kerbside street parking is not shown.": "חניונים וחניות שמפרסם ParkAPI, ברובם בבאדן-וירטמברג. הצבע מראה את חלקם של המקומות הפנויים כשהמפעיל מדווח על ספירה בזמן אמת; נקודות אפורות מפרסמות את הקיבולת בלבד. חניה ברחוב אינה מוצגת.",
+  "{count} sites · {live} live": {
+    "one": "חניון {count} · {live} בזמן אמת",
+    "two": "{count} חניונים · {live} בזמן אמת",
+    "other": "{count} חניונים · {live} בזמן אמת"
+  },
+  "{count} sites": {
+    "one": "חניון {count}",
+    "two": "{count} חניונים",
+    "other": "{count} חניונים"
+  },
+  "loading parking sites": "טוען חניונים",
+  "Zoom in to load parking sites": "התקרב כדי לטעון חניונים",
+  "No ParkAPI coverage in this view": "ParkAPI אינו מכסה את התצוגה הזו",
+  "Parking": "חניונים"
 }

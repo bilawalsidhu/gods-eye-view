@@ -5710,5 +5710,70 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "في متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يمين مساره",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "في متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يسار مساره",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "عند حافة متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يمين مساره",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "عند حافة متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يسار مساره"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "عند حافة متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يسار مساره",
+  "30% or more free": "متاح 30% أو أكثر",
+  "10–30% free": "متاح 10–30%",
+  "Under 10% free": "متاح أقل من 10%",
+  "No live count": "لا يوجد عدّ مباشر",
+  "UNDERGROUND GARAGE": "مرآب تحت الأرض",
+  "MULTI-STOREY CAR PARK": "مرآب متعدد الطوابق",
+  "SURFACE CAR PARK": "موقف سيارات مكشوف",
+  "PARKING": "موقف سيارات",
+  "{free} FREE OF {capacity}": "{free} متاح من {capacity}",
+  "{free} FREE": "{free} متاح",
+  "LIVE · UPDATED {age}": "مباشر · آخر تحديث {age}",
+  "{count} SPACES · NO LIVE COUNT": {
+    "zero": "{count} موقف · لا يوجد عدّ مباشر",
+    "one": "موقف واحد ({count}) · لا يوجد عدّ مباشر",
+    "two": "موقفان ({count}) · لا يوجد عدّ مباشر",
+    "few": "{count} مواقف · لا يوجد عدّ مباشر",
+    "many": "{count} موقفًا · لا يوجد عدّ مباشر",
+    "other": "{count} موقف · لا يوجد عدّ مباشر"
+  },
+  "NO LIVE COUNT": "لا يوجد عدّ مباشر",
+  "{count} DISABLED SPACES": {
+    "zero": "{count} موقف لذوي الإعاقة",
+    "one": "موقف واحد لذوي الإعاقة ({count})",
+    "two": "موقفان لذوي الإعاقة ({count})",
+    "few": "{count} مواقف لذوي الإعاقة",
+    "many": "{count} موقفًا لذوي الإعاقة",
+    "other": "{count} موقف لذوي الإعاقة"
+  },
+  "{count} CHARGING SPACES": {
+    "zero": "{count} موقف شحن",
+    "one": "موقف شحن واحد ({count})",
+    "two": "موقفا شحن ({count})",
+    "few": "{count} مواقف شحن",
+    "many": "{count} موقف شحن",
+    "other": "{count} موقف شحن"
+  },
+  "Parking site": "موقف سيارات",
+  "Parking source unavailable": "مصدر بيانات المواقف غير متاح",
+  "parking|SHOW NEAREST": "عرض الأقرب",
+  "Stop following the current object before navigating to a parking site": "أوقف متابعة العنصر الحالي قبل الانتقال إلى موقف سيارات",
+  "Move to the nearest loaded parking site and show its details": "الانتقال إلى أقرب موقف سيارات محمّل وعرض تفاصيله",
+  "OPERATOR PAGE": "صفحة المشغّل",
+  "Open the selected site's page from its operator": "فتح صفحة المشغّل للموقف المحدد",
+  "Select a parking site that publishes a page": "اختر موقف سيارات ينشر صفحة",
+  "Car parks and garages published by ParkAPI, mostly in Baden-Württemberg. Colour is the share of spaces free where the operator reports a live count; grey sites publish only their capacity. Kerbside street parking is not shown.": "مواقف ومرائب السيارات المنشورة عبر ParkAPI، وأغلبها في بادن-فورتمبيرغ. يوضح اللون نسبة الأماكن الشاغرة حيث يبلّغ المشغّل عن عدّ مباشر؛ أما النقاط الرمادية فتنشر سعتها فقط. لا يُعرض الوقوف على جانب الطريق.",
+  "{count} sites · {live} live": {
+    "zero": "{count} موقف · {live} مباشر",
+    "one": "موقف واحد ({count}) · {live} مباشر",
+    "two": "موقفان ({count}) · {live} مباشر",
+    "few": "{count} مواقف · {live} مباشر",
+    "many": "{count} موقفًا · {live} مباشر",
+    "other": "{count} موقف · {live} مباشر"
+  },
+  "{count} sites": {
+    "zero": "{count} موقف",
+    "one": "موقف واحد ({count})",
+    "two": "موقفان ({count})",
+    "few": "{count} مواقف",
+    "many": "{count} موقفًا",
+    "other": "{count} موقف"
+  },
+  "loading parking sites": "جارٍ تحميل المواقف",
+  "Zoom in to load parking sites": "قرّب الخريطة لتحميل المواقف",
+  "No ParkAPI coverage in this view": "لا تغطي ParkAPI هذا العرض",
+  "Parking": "مواقف السيارات"
 }

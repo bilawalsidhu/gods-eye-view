@@ -5190,5 +5190,50 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Inom räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till höger om banan",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Inom räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till höger om banan",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan",
+  "30% or more free": "30 % eller mer ledigt",
+  "10–30% free": "10–30 % ledigt",
+  "Under 10% free": "Under 10 % ledigt",
+  "No live count": "Ingen liveräkning",
+  "UNDERGROUND GARAGE": "UNDERJORDISKT PARKERINGSGARAGE",
+  "MULTI-STOREY CAR PARK": "PARKERINGSHUS",
+  "SURFACE CAR PARK": "MARKPARKERING",
+  "PARKING": "PARKERING",
+  "{free} FREE OF {capacity}": "{free} LEDIGA AV {capacity}",
+  "{free} FREE": "{free} LEDIGA",
+  "LIVE · UPDATED {age}": "LIVE · UPPDATERAD {age}",
+  "{count} SPACES · NO LIVE COUNT": {
+    "one": "{count} PLATS · INGEN LIVERÄKNING",
+    "other": "{count} PLATSER · INGEN LIVERÄKNING"
+  },
+  "NO LIVE COUNT": "INGEN LIVERÄKNING",
+  "{count} DISABLED SPACES": {
+    "one": "{count} HANDIKAPPPLATS",
+    "other": "{count} HANDIKAPPPLATSER"
+  },
+  "{count} CHARGING SPACES": {
+    "one": "{count} LADDPLATS",
+    "other": "{count} LADDPLATSER"
+  },
+  "Parking site": "Parkering",
+  "Parking source unavailable": "Parkeringskällan är inte tillgänglig",
+  "parking|SHOW NEAREST": "VISA NÄRMASTE",
+  "Stop following the current object before navigating to a parking site": "Sluta följa det aktuella objektet för att kunna gå till en parkering",
+  "Move to the nearest loaded parking site and show its details": "Gå till närmaste laddade parkering och visa dess detaljer",
+  "OPERATOR PAGE": "OPERATÖRENS SIDA",
+  "Open the selected site's page from its operator": "Öppna operatörens sida för den valda parkeringen",
+  "Select a parking site that publishes a page": "Välj en parkering som publicerar en sida",
+  "Car parks and garages published by ParkAPI, mostly in Baden-Württemberg. Colour is the share of spaces free where the operator reports a live count; grey sites publish only their capacity. Kerbside street parking is not shown.": "Parkeringar och garage som ParkAPI publicerar, mest i Baden-Württemberg. Färgen visar andelen lediga platser där operatören rapporterar en liveräkning; grå platser anger bara sin kapacitet. Gatuparkering visas inte.",
+  "{count} sites · {live} live": {
+    "one": "{count} parkering · {live} live",
+    "other": "{count} parkeringar · {live} live"
+  },
+  "{count} sites": {
+    "one": "{count} parkering",
+    "other": "{count} parkeringar"
+  },
+  "loading parking sites": "laddar parkeringar",
+  "Zoom in to load parking sites": "Zooma in för att ladda parkeringar",
+  "No ParkAPI coverage in this view": "ParkAPI täcker inte den här vyn",
+  "Parking": "Parkeringar"
 }

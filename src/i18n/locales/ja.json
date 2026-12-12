@@ -5060,5 +5060,45 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向可能 · 入射角{inc}°、直下から{deg}° · 軌跡の右側{km} km",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向可能 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の右側{km} km",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km",
+  "30% or more free": "空き30%以上",
+  "10–30% free": "空き10–30%",
+  "Under 10% free": "空き10%未満",
+  "No live count": "リアルタイムの空き数なし",
+  "UNDERGROUND GARAGE": "地下駐車場",
+  "MULTI-STOREY CAR PARK": "立体駐車場",
+  "SURFACE CAR PARK": "平面駐車場",
+  "PARKING": "駐車場",
+  "{free} FREE OF {capacity}": "空き {free} / {capacity}",
+  "{free} FREE": "空き {free}",
+  "LIVE · UPDATED {age}": "ライブ · 更新 {age}",
+  "{count} SPACES · NO LIVE COUNT": {
+    "other": "{count} 台分 · リアルタイムの空き数なし"
+  },
+  "NO LIVE COUNT": "リアルタイムの空き数なし",
+  "{count} DISABLED SPACES": {
+    "other": "障害者用 {count} 台分"
+  },
+  "{count} CHARGING SPACES": {
+    "other": "充電対応 {count} 台分"
+  },
+  "Parking site": "駐車場",
+  "Parking source unavailable": "駐車場データのソースを利用できません",
+  "parking|SHOW NEAREST": "最寄りを表示",
+  "Stop following the current object before navigating to a parking site": "駐車場へ移動する前に、現在の対象の追従を停止してください",
+  "Move to the nearest loaded parking site and show its details": "読み込み済みの最寄りの駐車場へ移動して詳細を表示",
+  "OPERATOR PAGE": "運営者ページ",
+  "Open the selected site's page from its operator": "選択した駐車場の運営者のページを開く",
+  "Select a parking site that publishes a page": "ページを公開している駐車場を選択してください",
+  "Car parks and garages published by ParkAPI, mostly in Baden-Württemberg. Colour is the share of spaces free where the operator reports a live count; grey sites publish only their capacity. Kerbside street parking is not shown.": "ParkAPIが公開している駐車場と駐車ビルで、大半はバーデン＝ヴュルテンベルク州にあります。運営者がリアルタイムの台数を報告している場所では、色が空き台数の割合を示し、グレーの地点は収容台数のみを公開しています。路上駐車は表示されません。",
+  "{count} sites · {live} live": {
+    "other": "{count} 件 · リアルタイム {live} 件"
+  },
+  "{count} sites": {
+    "other": "{count} 件"
+  },
+  "loading parking sites": "駐車場を読み込み中",
+  "Zoom in to load parking sites": "拡大すると駐車場を読み込みます",
+  "No ParkAPI coverage in this view": "この範囲はParkAPIの対象外です",
+  "Parking": "駐車場"
 }
