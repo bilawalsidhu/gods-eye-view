@@ -955,3 +955,21 @@ test('a host adds marks to every path while its hook is on', async (t) => {
   await settle();
   assert.equal(dashed().length, 0, 'with the hook off the path is plain');
 });
+
+test('an application lists the workflows for the selected item and opens Setup on it', (t) => {
+  const { workflows, cards, store } = installed(t);
+  assert.deepEqual(workflows.forSelected(), [], 'nothing selected');
+  cards.card = {
+    layerId: 'cctv',
+    title: 'Congress at 6th',
+    lat: 30.27,
+    lon: -97.74,
+    identity: { layerId: 'cctv', id: 'austin-1', lat: 30.27, lon: -97.74 },
+  };
+  const ids = workflows.forSelected().map((def) => def.workflowId);
+  assert.ok(ids.includes('live_cameras'));
+  assert.equal(workflows.openSetup('live_cameras'), true);
+  assert.equal(store.setupWorkflowId, 'live_cameras');
+  assert.equal(store.setupScopeKey, 'selected', 'on the item');
+  assert.equal(workflows.openSetup('no_such_workflow'), false);
+});

@@ -529,6 +529,11 @@ export function installWorkflows({
       pathMarkers.add(marker);
       return () => pathMarkers.delete(marker);
     },
+    /** The workflows that can run on the selected item, as it is now. */
+    forSelected: () => store.workflowsForSelected(),
+    /** Open a workflow's Setup in Context on the selected item. */
+    openSetup: (workflowId) =>
+      store.openSetup(workflowId, { scopeKey: 'selected' }) === true,
     destroy() {
       stopCard();
       offBoard?.();
