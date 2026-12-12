@@ -1,14 +1,21 @@
-import { classifyAircraft } from '../../data/aircraftClass.js';
-import { horizonOccluder } from '../../data/iconOrientation.js';
-import * as Cesium from 'cesium';
+import { classifyAircraft, isStationClass } from '../../data/aircraftClass.js';
+import { fromRadians, toCartographicRadians } from '../../geo/ellipsoid.js';
+import { findCamera } from '../../render/rendererOf.js';
+import { frustumPlanes, sphereOutside } from '../../geo/frustum.js';
+import { horizonFrom } from '../../geo/horizon.js';
+import { copyInto, distanceSquared, vec } from '../../geo/vector.js';
+import { parsePlanespottersPhoto } from '../../data/planespottersPhoto.js';
 import {
-  ENRICH_MAX_INFLIGHT,
-  ENRICH_DISPATCH_GAP_MS,
   ENRICH_AMBIENT_BUDGET_CEIL,
   ENRICH_AMBIENT_REFILL_TOKENS,
   ENRICH_AMBIENT_REFILL_WINDOW_MS,
   ENRICH_AMBIENT_PER_SWEEP,
 } from './policy.js';
+
+/** A contact counts as on screen while a sphere this big around it is (m). */
+const AMBIENT_CULL_RADIUS_M = 1;
+/** Photo lookups whose outcome is remembered per session, oldest dropped first. */
+const PHOTO_CACHE_LIMIT = 500;
 
 export function createEnrichment({
   flightState,
@@ -17,62 +24,99 @@ export function createEnrichment({
   layer,
   resolveAsset,
 }) {
-  function _enqueueEnrich(key, query, onData, priority = false) {
-    if (flightState.lifetime.signal.aborted) return;
-    if (flightState._enrichSeen.has(key)) return;
-    flightState._enrichSeen.add(key);
-    const job = { query, onData };
-    // Priority (tracked / model-eligible) goes to the FRONT so a deep ambient
-    // backlog can never delay the plane the user just clicked or zoomed into.
-    if (priority) flightState._enrichQueue.unshift(job);
-    else flightState._enrichQueue.push(job);
-    _drainEnrich();
+  const { isMilitaryIcao } = services.militaryRegistry;
+  const { isTr3b } = services.aircraftPresentation;
+  const _enqueueEnrich = flightState._enrich.enqueue;
+
+  /**
+   * Put a station on the ground floor under it, when that floor is known: its
+   * record and every fix it is drawn from. Whether it moved.
+   * @param {string} icao24
+   * @returns {boolean}
+   */
+  function _placeStation(icao24) {
+    const grounded = flightState.records.groundStation(icao24);
+    if (!grounded) return false;
+    flightState._grounded.add(icao24);
+    flightState._groundSnap.forget(icao24);
+    // A station is fixed: each fix it was drawn from stands on the ground.
+    for (const entry of flightState._positionHistory.get(icao24) ?? []) {
+      const carto = entry?.position && toCartographicRadians(entry.position);
+      if (!carto) continue;
+      copyInto(fromRadians(carto.lon, carto.lat, grounded.toM), entry.position);
+    }
+    return true;
   }
 
-  function _drainEnrich() {
-    if (flightState.lifetime.signal.aborted) return;
-    while (
-      flightState._enrichActive < ENRICH_MAX_INFLIGHT &&
-      flightState._enrichQueue.length
-    ) {
-      // Drip: at most one dispatch per ENRICH_DISPATCH_GAP_MS. When the gap
-      // hasn't elapsed yet, park a single wake-up timer and stop — completions
-      // and enqueues in the meantime re-enter here harmlessly.
-      const wait =
-        ENRICH_DISPATCH_GAP_MS -
-        (Date.now() - flightState._enrichLastDispatchMs);
-      if (wait > 0) {
-        if (!flightState._enrichDripTimer) {
-          flightState._enrichDripTimer = setTimeout(() => {
-            flightState._enrichDripTimer = null;
-            _drainEnrich();
-          }, wait);
-        }
-        return;
-      }
-      flightState._enrichLastDispatchMs = Date.now();
-      const job = flightState._enrichQueue.shift();
-      flightState._enrichActive += 1;
-      const lifetime = flightState.lifetime;
-      Promise.resolve()
-        .then(() => {
-          lifetime.signal.throwIfAborted();
-          return flightState.feed._source.getEnrichment?.(job.query, {
-            signal: lifetime.signal,
-          });
-        })
-        .then((data) => {
-          if (!lifetime.signal.aborted && data && data.found) job.onData(data);
-        })
-        .catch(() => {
-          /* enrichment never surfaces errors */
-        })
-        .finally(() => {
-          if (lifetime.signal.aborted) return;
-          flightState._enrichActive -= 1;
-          _drainEnrich();
-        });
+  /** Stations waiting for the ground floor under them, by floor cell:
+   *  one request per cell, however many stations stand in it. */
+  const stationFloorWaits = new Map();
+
+  /**
+   * Stand a contact a lookup found to be a ground station on the drawn ground:
+   * its record and every fix it is drawn from move to the ground floor under
+   * it (`FlightRecords.groundStation`). With that floor not yet known, it is
+   * asked for, with no deadline (`resolveGroundFloorCells`), and the station is
+   * placed when it lands, however late; until then it stays where it is drawn.
+   * The wait ends when the layer stops, whether or not the request ever
+   * settles. Whether it moved now.
+   * @param {string} icao24
+   * @returns {boolean}
+   */
+  function _groundStation(icao24) {
+    if (_placeStation(icao24)) return true;
+    const meta = flightState.records.data.get(icao24);
+    const ground = services.groundFloor;
+    const resolve = ground?.resolveGroundFloorCells;
+    if (
+      !meta ||
+      !resolve ||
+      !Number.isFinite(meta.rawLat) ||
+      !Number.isFinite(meta.rawLon) ||
+      Number.isFinite(ground.cachedGroundFloor?.(meta.rawLat, meta.rawLon))
+    )
+      return false;
+    const cell = ground.coarseFloorCoord?.(meta.rawLat, meta.rawLon) ?? {
+      lat: meta.rawLat,
+      lon: meta.rawLon,
+    };
+    const key = `${cell.lat},${cell.lon}`;
+    const waiting = stationFloorWaits.get(key);
+    if (waiting) {
+      waiting.add(icao24);
+      return false;
     }
+    const stations = new Set([icao24]);
+    stationFloorWaits.set(key, stations);
+    const lifetime = flightState.lifetime;
+    const { signal } = lifetime;
+    let onAbort;
+    const stopped = new Promise((done) => {
+      onAbort = done;
+      if (signal.aborted) done();
+      else signal.addEventListener('abort', done, { once: true });
+    });
+    // Not the bounded wait: it gives up while the floor is still on its way.
+    const landed = Promise.resolve()
+      .then(() => resolve([{ lat: meta.rawLat, lon: meta.rawLon }], { signal }))
+      .catch(() => {
+        /* unresolved: the next report places it */
+      });
+    Promise.race([landed, stopped]).then(() => {
+      signal.removeEventListener('abort', onAbort);
+      if (stationFloorWaits.get(key) === stations)
+        stationFloorWaits.delete(key);
+      if (signal.aborted || lifetime !== flightState.lifetime) return;
+      for (const id of stations) {
+        const now = flightState.records.data.get(id);
+        if (!now || !isStationClass(now.klass) || !_placeStation(id)) continue;
+        if (!flightState._icons?.has(id)) continue;
+        parts.icons._applyIconPresentation(id);
+        parts.icons._planIcon(id);
+        parts.rendering._syncModelToClass(id);
+      }
+    });
+    return false;
   }
 
   function _requestTypeEnrichment(icao24, priority = false) {
@@ -82,24 +126,52 @@ export function createEnrichment({
       { kind: 'type', id: icao24.toLowerCase() },
       (data) => {
         const meta = flightState.records.data.get(icao24);
-        if (!meta) return; // evicted while the lookup was in flight
-        meta.typeCode = data.typeCode || meta.typeCode;
+        if (!meta) {
+          // Hidden by its category: its kept airframe takes the answer. Gone
+          // altogether: it may be asked again when it is seen.
+          if (!flightState.records.keepLookedUpType(icao24, data))
+            flightState._enrich.forget(`t:${icao24}`);
+          return;
+        }
+        // A looked-up type outranks the feed's own from now on.
+        if (data.typeCode) {
+          meta.typeCode = data.typeCode;
+          meta.typeLookedUp = true;
+        }
         meta.typeName = data.typeName || meta.typeName;
         meta.registration = data.registration || meta.registration;
         if (meta.typeCode) {
+          // A ground transmitter or a feed's station stays one whatever type
+          // the lookup gives.
           const klass = classifyAircraft({
-            typeCode: meta.typeCode,
+            typeCode: meta.stationType ?? meta.typeCode,
             category: meta.category,
+            callsign: meta.callsign,
+            onGround: meta.onGround,
+            transmitter: meta.transmitter,
           });
           if (klass !== meta.klass) {
+            const previous = meta.klass;
             meta.klass = klass;
-            const bb = flightState._billboards.get(icao24);
-            if (bb)
-              parts.rendering._applyFleetBillboardPresentation(icao24, bb);
-            // Hangar fleet: the class's GLB/scale may have changed — resync the
-            // live model, any in-flight load, and the tracked standalone model.
-            parts.rendering._syncModelToClass(icao24);
+            // Found to be a ground station: it stands on the drawn ground as
+            // soon as the floor under it is known, not at the height it was
+            // reported at until its next report.
+            const grounded = isStationClass(klass) && _groundStation(icao24);
+            // Now in a hidden category: it goes, as at the next poll.
+            if (
+              parts.categories &&
+              !parts.categories.reclassified(icao24, meta, previous)
+            )
+              return;
+            parts.icons._applyIconPresentation(icao24);
+            if (grounded) parts.icons._planIcon(icao24);
           }
+          // A type the airline/type filter leaves out goes too, though its
+          // category is shown.
+          if (parts.categories?.refilter?.(icao24)) return;
+          // The type picks the fleet model and its length — resync the live
+          // model, any in-flight load, and the tracked standalone model.
+          parts.rendering._syncModelToClass(icao24);
         }
         if (icao24 === flightState._trackedIcao && flightState._trackedEntity)
           parts.tracking._updateTrackedLabelModel(icao24);
@@ -119,6 +191,14 @@ export function createEnrichment({
       (data) => {
         const meta = flightState.records.data.get(icao24);
         if (!meta) return;
+        // A late answer for a callsign the plane no longer flies is dropped.
+        if (
+          String(meta.callsign || '')
+            .trim()
+            .toUpperCase() !== cs
+        )
+          return;
+        meta.routeCallsign = cs;
         meta.airline = data.airline || meta.airline;
         if (data.origin && data.destination)
           meta.route = { origin: data.origin, destination: data.destination };
@@ -127,6 +207,87 @@ export function createEnrichment({
       },
       true,
     ); // route lookups only fire for the TRACKED plane — front of the queue
+  }
+
+  /** Hex → `{status, photo?}`: where each aircraft's photo lookup stands
+   *  ('pending', 'found' or 'missing') and the photo it found. */
+  const photoLookups = new Map();
+
+  function _rememberPhoto(id, entry) {
+    photoLookups.delete(id);
+    photoLookups.set(id, entry);
+    if (photoLookups.size > PHOTO_CACHE_LIMIT)
+      photoLookups.delete(photoLookups.keys().next().value);
+  }
+
+  /** Whether the aircraft `id` (lower-case hex) is ever looked up for a photo. */
+  function _photoLookedUp(id) {
+    return /^[0-9a-f]{6}$/.test(id) && !isMilitaryIcao(id) && !isTr3b(id);
+  }
+
+  /** An aircraft's photo from Planespotters, asked once per hex at the front
+   *  of the queue like its route: for the tracked plane, and for an aircraft
+   *  whose card opens. A miss is final; a temporary failure is asked again
+   *  after the cool-down. A military aircraft or a converted TR-3B is never
+   *  looked up. The answer is read with `parsePlanespottersPhoto` whatever
+   *  shape the source returns (the upstream answer, a server's cached shape,
+   *  or an already-read photo), so only a checked photo is ever stored. */
+  function _requestPhotoEnrichment(icao24) {
+    if (!/^[0-9a-f]{6}$/i.test(icao24)) return;
+    const id = icao24.toLowerCase();
+    if (!_photoLookedUp(id) || photoLookups.get(id)?.status === 'found') return;
+    const queued = _enqueueEnrich(
+      `p:${id}`,
+      { kind: 'photo', id },
+      (data) => {
+        const { src, width, height, photographer, link } = data;
+        const photo = { src, width, height, photographer, link };
+        _rememberPhoto(id, { status: 'found', photo });
+        const meta = flightState.records.data.get(id);
+        if (meta) meta.photo = { ...photo };
+      },
+      true,
+      parsePlanespottersPhoto,
+      () => _rememberPhoto(id, { status: 'missing' }),
+    );
+    if (queued) _rememberPhoto(id, { status: 'pending' });
+  }
+
+  /**
+   * An aircraft's checked photo, once its lookup found one; null for a
+   * military aircraft or a converted TR-3B.
+   * @param {string} icao24
+   * @returns {?{src: string, width: ?number, height: ?number,
+   *   photographer: string, link: string}}
+   */
+  function _aircraftPhoto(icao24) {
+    const id = String(icao24 ?? '')
+      .trim()
+      .toLowerCase();
+    if (!_photoLookedUp(id)) return null;
+    const photo =
+      photoLookups.get(id)?.photo ?? flightState.records.data.get(id)?.photo;
+    return photo ? { ...photo } : null;
+  }
+
+  /**
+   * Where an aircraft's photo lookup stands: 'pending', 'found' or
+   * 'missing'; null when it was never asked for, or is never looked up (a
+   * military aircraft, a converted TR-3B).
+   * @param {string} icao24
+   * @returns {?string}
+   */
+  function _aircraftPhotoStatus(icao24) {
+    const id = String(icao24 ?? '')
+      .trim()
+      .toLowerCase();
+    if (!_photoLookedUp(id)) return null;
+    const entry = photoLookups.get(id);
+    if (!entry) return flightState.records.data.get(id)?.photo ? 'found' : null;
+    // A lookup the queue dropped (the layer stopped) did not answer.
+    if (entry.status === 'pending' && !flightState._enrich.held(`p:${id}`))
+      return 'missing';
+    return entry.status;
   }
 
   /** QA seam: headless harnesses (scripts/qa-enrich-ambient.mjs) shrink the
@@ -181,48 +342,54 @@ export function createEnrichment({
     if (
       flightState._enrichAmbientBudget <= 0 ||
       !flightState._viewer ||
-      !flightState._billboardCollection ||
-      !flightState._billboardCollection.show
+      !flightState._icons?.show
     )
       return;
     try {
-      const camera = flightState._viewer.camera;
-      const camPos = camera.positionWC;
-      const occluder = horizonOccluder(camera);
-      const cull = camera.frustum.computeCullingVolume(
-        camPos,
-        camera.directionWC,
-        camera.upWC,
-      );
+      // What is on screen, from the camera's pose: past the limb or outside
+      // the view frustum is not looked at.
+      const pose = findCamera(flightState._viewer)?.pose();
+      if (!pose) return;
+      const camPos = pose.position;
+      const occluder = horizonFrom(camPos);
+      const planes = frustumPlanes(pose);
+      const position = vec();
       const cand = [];
-      for (const [icao24, bb] of flightState._billboards) {
-        if (flightState._enrichSeen.has(`t:${icao24}`)) continue; // answered / queued / negative this session
+      const icons = flightState._icons;
+      const t = parts.icons._displayMs();
+      for (const icao24 of icons.ids()) {
+        // Answered, queued, negative this session, or cooling down after a
+        // failure: never spend a token on it.
+        if (flightState._enrich.held(`t:${icao24}`)) continue;
         if (!/^[0-9a-f]{6}$/i.test(icao24)) continue; // adsbdb keys are 6-char hex only
         if (flightState.records.data.get(icao24)?.onGround) continue; // ground traffic never spends ambient budget (click-to-enrich still works)
-        if (!bb.position || !occluder.isPointVisible(bb.position)) continue; // beyond the limb
-        Cesium.Cartesian3.clone(
-          bb.position,
-          flightState._scratchModelBS.center,
-        );
-        if (
-          cull.computeVisibility(flightState._scratchModelBS) ===
-          Cesium.Intersect.OUTSIDE
-        )
-          continue; // off-screen
-        cand.push([
-          icao24,
-          Cesium.Cartesian3.distanceSquared(camPos, bb.position),
-        ]);
+        if (!icons.position(icao24, t, position)) continue;
+        if (!occluder.isPointVisible(position)) continue; // beyond the limb
+        if (sphereOutside(planes, position, AMBIENT_CULL_RADIUS_M)) continue; // off-screen
+        cand.push([icao24, distanceSquared(camPos, position)]);
+      }
+      // Untyped contacts a hidden category dropped: a type may move them into
+      // a shown one.
+      const hidden = [];
+      for (const [icao24, hiddenPosition] of flightState._hiddenFixes ?? []) {
+        if (flightState._enrich.held(`t:${icao24}`)) continue;
+        if (!/^[0-9a-f]{6}$/i.test(icao24)) continue;
+        if (!occluder.isPointVisible(hiddenPosition)) continue;
+        if (sphereOutside(planes, hiddenPosition, AMBIENT_CULL_RADIUS_M))
+          continue;
+        hidden.push([icao24, distanceSquared(camPos, hiddenPosition)]);
       }
       cand.sort((a, b) => a[1] - b[1]); // nearest first — what the user is looking at resolves first
+      hidden.sort((a, b) => a[1] - b[1]);
+      const queue = [...cand, ...hidden];
       const n = Math.min(
-        cand.length,
+        queue.length,
         ENRICH_AMBIENT_PER_SWEEP,
         flightState._enrichAmbientBudget,
       );
       for (let i = 0; i < n; i++) {
         flightState._enrichAmbientBudget -= 1;
-        _requestTypeEnrichment(cand[i][0]); // non-priority: fills the back of the queue
+        _requestTypeEnrichment(queue[i][0]); // non-priority: fills the back of the queue
       }
     } catch {
       /* ambient enrichment is best-effort — never disturb the poll loop */
@@ -230,11 +397,15 @@ export function createEnrichment({
   }
   return {
     _enqueueEnrich,
-    _drainEnrich,
     _requestTypeEnrichment,
     _requestRouteEnrichment,
+    _requestPhotoEnrichment,
+    _aircraftPhoto,
+    _aircraftPhotoStatus,
     _ambientBudgetKnobs,
-    _refillAmbientBudget,
     _sweepAmbientEnrichment,
+    /** Stations waiting for their ground floor (tests). */
+    _stationFloorWaitCount: () =>
+      [...stationFloorWaits.values()].reduce((n, set) => n + set.size, 0),
   };
 }

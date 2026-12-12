@@ -33,7 +33,9 @@ export const READOUT_WORDS = Object.freeze({
   date: (day) => displayDay(day, LONG_DAY),
   daysAgo: (delta) => {
     const text = formatRelativeTime(delta > 0 ? -delta : 0, 'day');
-    return getLocale() === 'zh-CN' ? text.replace(/(\d)(?=天)/g, '$1 ') : text;
+    return getLocale().startsWith('zh-')
+      ? text.replace(/(\d)(?=天)/g, '$1 ')
+      : text;
   },
   // "Sentinel-2" never breaks at its hyphen: a word joiner follows it
   // (JetBrains Mono has no U+2011 non-breaking hyphen).
@@ -41,10 +43,18 @@ export const READOUT_WORDS = Object.freeze({
     t(sensor).replace(/(?<=[\p{L}\p{N}])-(?=[\p{L}\p{N}])/gu, '-\u2060'),
   metres: displayMetres,
   overview: () => t('overview'),
-  cloud: (cloud) => {
+  // `here` is a 10 m day's cloud over the box; `tile` names a 10 m day's
+  // unmeasured figure as its tile's.
+  cloud: (cloud, { here = null, tile = false } = {}) => {
+    if (here !== null)
+      return t('{percent}% cloud here', { percent: Math.round(here) });
     if (!cloud) return t('cloud unknown');
     const min = Math.round(cloud.min);
     const max = Math.round(cloud.max);
+    if (tile)
+      return min === max
+        ? t('{percent}% tile cloud', { percent: min })
+        : t('{min}–{max}% tile cloud', { min, max });
     return min === max
       ? t('{percent}% scene cloud', { percent: min })
       : t('{min}–{max}% scene cloud', { min, max });

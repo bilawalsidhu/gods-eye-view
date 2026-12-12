@@ -3,11 +3,17 @@ import { LocationNavigation } from './ui/locationNavigation.js';
 import { VisualSettings } from './ui/visualSettings.js';
 import { readShellSource, shellMethod } from './testSupport/readShellSource.mjs';
 import { _claimContextVisualAuthority, setContextMode } from './ui/contextActions.js';
-import { _initGlobalContextPanel } from './ui/contextBindings.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ShareLinkManager, decodeShareCreatedAtMs } from './sharelink.js';
 import { createDefaultLayerState } from './data/layerState.js';
+import { parseSharePath } from './share/shareLinkPath.js';
+import { decodeShareView } from './share/viewCodec.js';
+import { bindFakeCesiumCamera } from './testSupport/fakeCameraPort.mjs';
+
+/** The decoded view of a copied `/share/<code>` link. */
+const sharedState = (href) =>
+  decodeShareView(parseSharePath(new URL(href).pathname).code).state;
 
 const uiSource = readShellSource();
 
@@ -45,7 +51,7 @@ function makeManager(hash = '') {
       roll: 0,
     },
   };
-  return new ShareLinkManager(viewer);
+  return new ShareLinkManager(bindFakeCesiumCamera(viewer));
 }
 
 function installClipboard(writeText) {
@@ -99,6 +105,45 @@ test('Nepal locator token is valid in v2 share links', () => {
   assert.equal(parsed.layerStateInvalid, false);
 });
 
+test('scope feather above 100% survives share parsing and serialization', () => {
+  const manager = makeManager('#v=2&lat=10&lon=20&sc=0&scf=200');
+  const parsed = manager.parseInitialHash();
+  assert.equal(parsed.scopeEnabled, false);
+  assert.equal(parsed.scopeFeatherPct, 200);
+  assert.equal(makeManager('#lat=10&lon=20&scf=175').parseInitialHash().scopeFeatherPct, 175);
+  assert.equal(makeManager('#lat=10&lon=20&scf=999').parseInitialHash().scopeFeatherPct, 200);
+  manager.onToggleChange(false, true, { scopeEnabled: false, scopeFeatherPct: 200 });
+  const params = manager._buildHashParams();
+  assert.equal(params.get('sc'), '0');
+  assert.equal(params.get('scf'), '200');
+  manager.onToggleChange(false, true, { scopeFeatherPct: 999 });
+  assert.equal(manager._buildHashParams().get('scf'), '200');
+  clearTimeout(manager._debounceTimer);
+});
+
+test('scope opacity rides as sco only below full, and through the compact link', () => {
+  // Links without `sco`, every link made before it, open at full opacity.
+  assert.equal(makeManager('#v=2&lat=10&lon=20&scf=35').parseInitialHash().scopeOpacityPct, 100);
+  assert.equal(makeManager('#v=2&lat=10&lon=20&sco=40').parseInitialHash().scopeOpacityPct, 40);
+  assert.equal(makeManager('#v=2&lat=10&lon=20&sco=250').parseInitialHash().scopeOpacityPct, 100);
+  assert.equal(makeManager('#v=2&lat=10&lon=20&sco=-3').parseInitialHash().scopeOpacityPct, 0);
+  assert.equal(makeManager('#v=2&lat=10&lon=20&sco=x').parseInitialHash().scopeOpacityPct, 100);
+
+  const manager = makeManager();
+  manager.onToggleChange(false, true, {});
+  const before = manager._buildHashParams().toString();
+  assert.equal(manager._buildHashParams().has('sco'), false, 'full opacity writes nothing');
+  manager.onToggleChange(false, true, { scopeOpacityPct: 100 });
+  assert.equal(manager._buildHashParams().toString(), before);
+  manager.onToggleChange(false, true, { scopeOpacityPct: 45.4 });
+  assert.equal(manager._buildHashParams().get('sco'), '45');
+  assert.equal(sharedState(manager.buildLink()).scopeOpacityPct, 45);
+  manager.onToggleChange(false, true, { scopeOpacityPct: 100 });
+  assert.equal(manager._buildHashParams().has('sco'), false);
+  assert.equal(sharedState(manager.buildLink()).scopeOpacityPct, 100);
+  clearTimeout(manager._debounceTimer);
+});
+
 test('share-link serialization emits the current celestial state', () => {
   const manager = makeManager();
   manager.onToggleChange(false, false, { celestialRingEnabled: false });
@@ -110,6 +155,37 @@ test('share-link serialization emits the current celestial state', () => {
   clearTimeout(manager._debounceTimer);
   manager._updateHash();
   assert.equal(new URLSearchParams(window.location.hash.slice(1)).get('cr'), '1');
+});
+
+test('Sonar beside the HUD layout rides as hs only when on, and through the compact link', async () => {
+  // Links made before `hs` name no Sonar.
+  assert.equal(makeManager('#v=2&lat=10&lon=20&hud=minimal').parseInitialHash().hudSonar, false);
+  assert.equal(makeManager('#v=2&lat=10&lon=20&hud=minimal&hs=1').parseInitialHash().hudSonar, true);
+
+  const manager = makeManager();
+  manager.onToggleChange(false, false, { hudVariant: 'minimal', hudSonar: false });
+  assert.equal(manager._buildHashParams().has('hs'), false, 'off writes nothing');
+  assert.equal(sharedState(manager.buildLink()).hudSonar, false);
+  manager.onToggleChange(false, false, { hudVariant: 'minimal', hudSonar: true });
+  assert.equal(manager._buildHashParams().get('hs'), '1');
+  const shared = sharedState(manager.buildLink());
+  assert.equal(shared.hudVariant, 'minimal');
+  assert.equal(shared.hudSonar, true);
+  // Tactical with Sonar is written as the Cyber layout code alone.
+  manager.onToggleChange(false, false, { hudVariant: 'cyber', hudSonar: false });
+  assert.equal(manager._buildHashParams().get('hud'), 'cyber');
+  assert.equal(manager._buildHashParams().has('hs'), false);
+  assert.equal(sharedState(manager.buildLink()).hudVariant, 'cyber');
+  clearTimeout(manager._debounceTimer);
+
+  // The restore hands it to the visual settings beside the layout.
+  const opened = makeManager('#v=2&lat=40&lon=-74&hud=minimal&hs=1');
+  let restored = null;
+  opened._onRestore = (state) => { restored = state; };
+  opened._isNavigationCurrent = () => false;
+  await opened.applyState(opened.parseInitialHash(), { navigationToken: 1 });
+  assert.equal(restored.hudVariant, 'minimal');
+  assert.equal(restored.hudSonar, true);
 });
 
 test('generated links are v2 and include deterministic layers, options, style params, and panels', () => {
@@ -182,7 +258,7 @@ test('a collapsed Recent Imagery panel survives the share-link round trip beside
   ] });
 });
 
-test('a collapsed Street Level panel survives the share-link round trip', () => {
+test('the retired Street Level panel keeps its code, so old links still round-trip', () => {
   const manager = makeManager();
   manager.setPanelStateProvider(() => ({ specs: [
     { id: 'cctv-panel', collapsed: false },
@@ -197,6 +273,24 @@ test('a collapsed Street Level panel survives the share-link round trip', () => 
   assert.deepEqual(restored.panelState, { specs: [
     { id: 'cctv-panel', collapsed: false, pinned: null },
     { id: 'street-level-panel', collapsed: true, pinned: null },
+  ] });
+});
+
+test('an open Space Missions panel survives the share-link round trip', () => {
+  const manager = makeManager();
+  manager.setPanelStateProvider(() => ({ specs: [
+    { id: 'global-context-panel', collapsed: true },
+    { id: 'space-missions-panel', collapsed: false },
+  ] }));
+  clearTimeout(manager._debounceTimer);
+  manager._updateHash();
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  assert.equal(params.get('ui'), 'g.c.1_n.c.0');
+  const restored = makeManager(`#v=2&lat=10&lon=20&ui=${params.get('ui')}`)
+    .parseInitialHash();
+  assert.deepEqual(restored.panelState, { specs: [
+    { id: 'global-context-panel', collapsed: true, pinned: null },
+    { id: 'space-missions-panel', collapsed: false, pinned: null },
   ] });
 });
 
@@ -225,8 +319,8 @@ test('camera-only, partial, and malformed panel shares remain valid incoming sta
 // Stack panel. Nothing is owed to a link that carried them — no build with
 // either one ever shipped publicly — so the parser no longer knows them, and
 // each takes the ordinary unknown path: an unrecognized panel token is skipped,
-// and an unrecognized stack id lands on the controller's photoreal fallback
-// (pinned live in `scripts/qa-map-source-tray.mjs`). The camera half of such a
+// and an unrecognized stack id lands on the controller's photoreal fallback.
+// The camera half of such a
 // link must still restore.
 test('a retired-vocabulary link degrades to the unknown paths instead of failing', () => {
   const parsed = makeManager('#v=2&lat=10&lon=20&map=bing-road&ui=k.c.0').parseInitialHash();
@@ -294,8 +388,8 @@ test('copy adds a fresh ephemeral timestamp without aging the live URL', async (
 
   assert.equal(await manager.copyLink({ nowMs: 2_000_000 }), true);
   assert.equal(await manager.copyLink({ nowMs: 2_002_000 }), true);
-  assert.equal(new URL(copied[0]).hash.includes('at=2000'), true);
-  assert.equal(new URL(copied[1]).hash.includes('at=2002'), true);
+  assert.equal(sharedState(copied[0]).sharedAtMs, 2_000_000);
+  assert.equal(sharedState(copied[1]).sharedAtMs, 2_002_000);
   assert.equal(window.location.hash, liveHash);
   assert.equal(new URLSearchParams(window.location.hash.slice(1)).has('at'), false);
 });
@@ -307,8 +401,7 @@ test('copy snapshots current state while incoming hash writes are still suppress
   manager.parseInitialHash();
   assert.equal(manager._initialRestorePending, true);
   assert.equal(await manager.copyLink({ nowMs: 3_000_000 }), true);
-  const params = new URL(copied).hash.slice(1);
-  assert.equal(new URLSearchParams(params).get('at'), '3000');
+  assert.equal(sharedState(copied).sharedAtMs, 3_000_000);
   assert.equal(window.location.hash, '#v=2&lat=10&lon=20&l=e&at=100');
 });
 
@@ -422,7 +515,7 @@ test('share-link restore forces a final stationary render for Google 3D Tiles', 
     },
     scene: { requestRender() { calls.renders += 1; } },
   };
-  const manager = new ShareLinkManager(viewer);
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(viewer));
   manager.applyState({
     lat: 40.7669,
     lon: -73.9909,
@@ -434,12 +527,13 @@ test('share-link restore forces a final stationary render for Google 3D Tiles', 
 
   assert.ok(calls.flyTo, 'restore must start a camera flight');
   assert.equal(typeof calls.flyTo.complete, 'function');
+  const rendersInFlight = calls.renders;
   calls.flyTo.complete();
   assert.deepEqual(calls.setView, {
     destination: calls.flyTo.destination,
     orientation: calls.flyTo.orientation,
   });
-  assert.equal(calls.renders, 1);
+  assert.equal(calls.renders, rendersInFlight + 1, 'one render at rest');
 });
 
 test('newer navigation suppresses delayed share camera while non-camera state still restores', async () => {
@@ -451,7 +545,7 @@ test('newer navigation suppresses delayed share camera while non-camera state st
       flyTo() { flights += 1; },
     },
   };
-  const manager = new ShareLinkManager(viewer, {
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(viewer), {
     onRestore: (state) => { restored = state; },
     isNavigationCurrent: () => false,
   });
@@ -493,31 +587,47 @@ test('newer visual, map, and individual panel actions suppress only their owned 
 
 test('every explicit visual UI gesture claims restore authority before it mutates state', () => {
   const initUi = sourceBlock('  _initUI() {', '  _initMapStackControl() {');
-  const gestureRoutes = [
-    ['toggleHud: () => {', 'toggleOrbit: () =>', 'this.hud.toggle()', 'HUD hotkey'],
-    ['cycleDetection: () => {', 'toggleCctv: () =>', 'cycleDetectionMode()', 'detection hotkey'],
-    ['toggleBloom:', 'setBloomIntensity:', 'this._setBloomEnabled(', 'toggleBloom control'],
-    ['setBloomIntensity:', 'toggleSharpen:', 'this._setBloomIntensity(', 'setBloomIntensity control'],
-    ['toggleSharpen:', 'toggleScope:', 'this._setSharpenEnabled(', 'toggleSharpen control'],
-    ['toggleScope:', 'setScopeFeather:', 'setScopeMaskEnabled(', 'toggleScope control'],
-    ['setScopeFeather:', 'setSharpenIntensity:', 'setScopeMaskFeather(', 'setScopeFeather control'],
-    ['setSharpenIntensity:', 'setHudLayout:', 'this._applySharpenIntensity(', 'setSharpenIntensity control'],
-    ['setHudLayout:', 'toggleCleanView:', 'this._setHudVariant(', 'setHudLayout control'],
-    ['setDensity:', 'setAllocation:', 'this._applyDetectionDensityFromUi()', 'setDensity control'],
-    ['setAllocation:', 'setFade:', 'this._setDetectionAllocation(', 'setAllocation control'],
-    ['setFade:', 'toggleCelestial:', 'this._applyDetectionFadeFromUi()', 'setFade control'],
-  ];
-  for (const [start, end, mutation, label] of gestureRoutes) {
-    const startIndex = initUi.indexOf(start);
-    const endIndex = initUi.indexOf(end, startIndex + start.length);
-    assert.ok(startIndex >= 0 && endIndex > startIndex, `${label} route is missing`);
-    assertClaimsBefore(initUi.slice(startIndex, endIndex), mutation, label);
+  // One wrapper claims the lane, then runs the gesture.
+  assert.match(
+    initUi,
+    /const visual =\s*\(fn\) =>\s*\(\.\.\.args\) =>\s*\{\s*this\.shareLinkManager\?\.claimRestoreLane\('visual'\);\s*fn\(\.\.\.args\);/,
+  );
+  for (const [name, mutation] of [
+    ['toggleHud', 'this.hud.toggle()'],
+    ['cycleDetection', 'cycleDetectionMode()'],
+  ]) {
+    const start = initUi.indexOf(`const ${name} = visual(`);
+    assert.ok(start >= 0, `${name} must be wrapped in visual()`);
+    assert.ok(
+      initUi.slice(start, initUi.indexOf('});', start)).includes(mutation),
+      `${name} mutation marker is missing`,
+    );
   }
-
-  const displayActions = initUi.slice(initUi.indexOf('this._displayControls ='));
-  assertClaimsBefore(displayActions.slice(displayActions.indexOf('toggleHud:'), displayActions.indexOf('cycleDetection:')), 'this.hud.toggle()', 'HUD button');
-  assertClaimsBefore(displayActions.slice(displayActions.indexOf('cycleDetection:'), displayActions.indexOf('toggleModels:')), 'cycleDetectionMode()', 'detection button');
-
+  // The hotkeys and the Display buttons share those two gestures.
+  const shortcuts = initUi.slice(
+    initUi.indexOf('bindApplicationShortcuts('),
+    initUi.indexOf('const token = store.connect('),
+  );
+  const displayActions = initUi.slice(initUi.indexOf('const token = store.connect('));
+  for (const actions of [shortcuts, displayActions]) {
+    assert.match(actions, /\btoggleHud,/);
+    assert.match(actions, /\bcycleDetection,/);
+  }
+  for (const name of [
+    'toggleSonar',
+    'toggleBloom',
+    'setBloomIntensity',
+    'toggleSharpen',
+    'setScopeEnabled',
+    'setScopeFeather',
+    'setSharpenIntensity',
+    'setHudLayout',
+    'setDensity',
+    'setAllocation',
+    'setFade',
+  ]) {
+    assert.match(initUi, new RegExp(`\\b${name}: visual\\(`), `${name} must claim the visual lane`);
+  }
 });
 
 // Contacts OWNS detection while it is active (forced Dense @ 75%). That makes
@@ -548,19 +658,6 @@ test('explicit Context transitions claim the visual restore lane before transiti
   );
 
   assert.match(uiSource, /claimVisualAuthority: \(\) =>\s*this\.shareLinkManager\?\.claimRestoreLane\?\.\('visual'\)/);
-  const contextPanel = _initGlobalContextPanel.toString();
-  for (const [start, end, label] of [
-    ["this.listen(this._globalContextFlightsBtn, 'click'", "this.listen(this._globalContextMissionsBtn, 'click'", 'Contacts tab'],
-    ["this.listen(this._globalContextMissionsBtn, 'click'", 'CONTEXT_PANEL_END', 'Space Missions tab'],
-  ]) {
-    const startIndex = contextPanel.indexOf(start);
-    const endIndex = end === 'CONTEXT_PANEL_END'
-      ? contextPanel.length
-      : contextPanel.indexOf(end, startIndex + start.length);
-    assert.ok(startIndex >= 0 && endIndex > startIndex, `${label} route is missing`);
-    assertContextClaimsBefore(contextPanel.slice(startIndex, endIndex), 'this._selectContextMode(', label);
-  }
-
   // The voice/tool facade validates the mode first, then transitions.
   const facade = setContextMode.toString();
   assertContextClaimsBefore(facade, 'this._selectContextMode(', 'setContextMode facade');
@@ -592,12 +689,8 @@ test('explicit Context transitions claim the visual restore lane before transiti
 // detection: `_detectionUserOverridden` is what suppresses the military-style
 // auto-enable for the rest of the session. Contacts entry is not that.
 test('Context lane claims never set the session detection-override flag', () => {
-  const contextPanel = _initGlobalContextPanel.toString();
   const facade = setContextMode.toString();
-  for (const [block, label] of [
-    [contextPanel, 'Context panel'],
-    [facade, 'setContextMode facade'],
-  ]) {
+  for (const [block, label] of [[facade, 'setContextMode facade']]) {
     assert.ok(
       !block.includes('_detectionUserOverridden = true'),
       `${label} must not flag the operator as having overridden detection`,
@@ -611,7 +704,7 @@ test('every explicit visual control facade claims restore authority before mutat
     ['  setHudLayout(variantName) {', '  getDetectionState() {', 'this._setHudVariant(', 'setHudLayout'],
     ['  setDetection({ enabled, mode, densityPct, allocationStrategy, fadePct, outsideOpacityPct } = {}) {', '  async setMapStack(stackId) {', 'this._setDetectionAllocation(', 'setDetection'],
     ['  setBloom({ enabled, intensityPct } = {}) {', '  setSharpen({ enabled, intensityPct } = {}) {', 'this._setBloomIntensity(', 'setBloom'],
-    ['  setSharpen({ enabled, intensityPct } = {}) {', '  get celestialRingEnabled() {', 'this._applySharpenIntensity(', 'setSharpen'],
+    ['  setSharpen({ enabled, intensityPct } = {}) {', '  get celestialRingEnabled() {', 'this._setSharpenIntensity(', 'setSharpen'],
     ['  setCelestialRingEnabled(enabled, { syncShare = true, focus = false } = {}) {', '  setOrbit(enabled) {', 'this.celestialRing?.setEnabled(', 'setCelestialRingEnabled'],
   ];
   for (const [start, end, mutation, label] of facadeRoutes) {
@@ -620,8 +713,8 @@ test('every explicit visual control facade claims restore authority before mutat
 
   const style = sourceBlock('  setStyle(styleName, {', '  _startTransition(styleName, fromValue, toValue) {');
   assertClaimsBefore(style, 'this.activeStyle = styleName', 'setStyle');
-  const sliders = sourceBlock('  _updateSliderPanel(styleName, { reveal = false } = {}) {', '  _revealStyleParameters() {');
-  assertClaimsBefore(sliders, 'this.stages[styleName].uniforms[uName] = val', 'style parameter slider');
+  const sliders = sourceBlock('  setStyleParameter(name, value) {', '  _revealStyleParameters() {');
+  assertClaimsBefore(sliders, 'this.stages[parameters.style].uniforms[name] = value', 'style parameter slider');
 });
 
 test('public visual facades reject the complete invalid request before authority or mutation', () => {
@@ -681,7 +774,7 @@ test('share apply completion waits for both callback work and camera settlement'
     },
     scene: { requestRender() {} },
   };
-  const manager = new ShareLinkManager(viewer, { onRestore: () => restoreGate });
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(viewer), { onRestore: () => restoreGate });
   let settled = false;
   const applying = manager.applyState({
     lat: 40, lon: -74, alt: 500, heading: 0, pitch: -30, roll: 0,
@@ -710,7 +803,7 @@ test('a later navigation prevents share completion from resetting the final pose
     },
     scene: { requestRender() {} },
   };
-  const manager = new ShareLinkManager(viewer, {
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(viewer), {
     isNavigationCurrent: (token) => token === generation,
   });
   manager.applyState({
@@ -734,7 +827,7 @@ test('destroy cancels only a still-owned share flight and ignores delayed comple
     },
     scene: { requestRender() {} },
   };
-  const manager = new ShareLinkManager(viewer, {
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(viewer), {
     isNavigationCurrent: (token) => token === generation,
     cancelOwnedNavigation: () => { cancellations += 1; flight?.cancel?.(); },
   });
@@ -746,7 +839,7 @@ test('destroy cancels only a still-owned share flight and ignores delayed comple
   assert.equal(cancellations, 1);
   assert.equal(setViews, 0);
 
-  const newerManager = new ShareLinkManager(viewer, {
+  const newerManager = new ShareLinkManager(bindFakeCesiumCamera(viewer), {
     isNavigationCurrent: (token) => token === generation,
     cancelOwnedNavigation: () => { cancellations += 1; },
   });
@@ -767,13 +860,13 @@ test('visual input listeners are revoked before asynchronous UI teardown', () =>
   assert.match(synchronous, /this\._displayBindings\.destroy\(\)/);
   assert.match(synchronous, /this\._visualSettings\.stop\(\)/);
   assert.match(synchronous, /this\._mapSourceControls\?\.destroy\(\)/);
-  assert.match(synchronous, /this\._clearLayersControl\?\.destroy\(\)/);
+  assert.match(synchronous, /this\._releaseGlobeActions\(\)/);
   assert.match(synchronous, /this\._locationNavigation\.destroy\(\)/);
   assert.match(LocationNavigation.prototype.destroy.toString(), /this\._locationControls\?\.destroy\(\)/);
   assert.match(LocationNavigation.prototype.destroy.toString(), /this\._locationLookup\?\.destroy\(\)/);
-  assert.match(DisplayBindings.prototype.destroy.toString(), /this\._displayControls\?\.destroy\(\)/);
+  assert.match(DisplayBindings.prototype.destroy.toString(), /this\._detachDisplayControls\?\.\(\)/);
   assert.match(DisplayBindings.prototype.destroy.toString(), /this\._applicationShortcuts\?\.destroy\(\)/);
-  assert.match(VisualSettings.prototype.stop.toString(), /this\._styleParameters\?\.destroy\(\)/);
+  assert.match(VisualSettings.prototype.stop.toString(), /this\.store\.detach\(this\._parametersToken\)/);
   assert.match(VisualSettings.prototype.stop.toString(), /this\._visualEffects\.stop\(\)/);
 });
 

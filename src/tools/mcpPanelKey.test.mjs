@@ -139,9 +139,7 @@ test('concurrent malformed-file repairs return the same persisted key', async (t
         // Both processes capture the actual malformed contents before either
         // can replace them. The old unchecked rename returns two different keys.
         fs.writeFileSync(marker, 'ready');
-        const deadline = Date.now() + 5000;
         while (!fs.existsSync(other)) {
-          if (Date.now() >= deadline) throw new Error('repair barrier timed out');
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
         }
       }

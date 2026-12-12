@@ -5,10 +5,6 @@ import {
   parseStationInformation,
   parseStationStatus,
 } from '../../sources/gbfsStations.js';
-import {
-  FEED_STALE_AFTER_MS,
-  isStaleVehicleFix,
-} from '../../layers/transit/policy.js';
 import { defineTool, ToolError } from '../catalog.js';
 import {
   AREA_SCHEMA,
@@ -19,6 +15,12 @@ import {
   resolveArea,
 } from '../area.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
+import { roundHeadingDegrees } from '../../data/headingDegrees.js';
+import { isDrawnTransitPositionSource } from '../../data/transitFeeds.js';
+import {
+  FEED_STALE_AFTER_MS,
+  isStaleVehicleFix,
+} from '../../data/transitPolicy.js';
 
 const MAX_SYSTEMS = 3;
 
@@ -207,8 +209,11 @@ export const getTransitVehicles = defineTool({
           response.headers?.get?.('x-gev-cache') === 'STALE-ERROR' ||
           now - answeredAt > FEED_STALE_AFTER_MS;
         const vehicles = snapshot.vehicles || [];
+        // A position from a source the layer does not draw is left out too.
         const current = vehicles.filter(
-          (vehicle) => !isStaleVehicleFix(vehicle, now, fetchedAt),
+          (vehicle) =>
+            isDrawnTransitPositionSource(vehicle) &&
+            !isStaleVehicleFix(vehicle, now, fetchedAt),
         );
         return {
           stale,
@@ -244,7 +249,7 @@ export const getTransitVehicles = defineTool({
         trip_id: vehicle.tripId ?? null,
         lat: vehicle.lat,
         lon: vehicle.lon,
-        bearing_deg: round(vehicle.bearing, 0),
+        bearing_deg: roundHeadingDegrees(vehicle.bearing),
         speed_mps: round(vehicle.speedMps, 1),
         status: vehicle.status ?? null,
         occupancy: vehicle.occupancy ?? null,
@@ -252,6 +257,10 @@ export const getTransitVehicles = defineTool({
           ? isoTime(vehicle.timestamp * 1000)
           : null,
         distance_km: round(distanceKm(center, vehicle), 2),
+        // Placed from its timetable by the server, not reported.
+        ...(vehicle.positionSource === 'schedule'
+          ? { position_source: 'schedule' }
+          : {}),
       }))
       .sort((a, b) => a.distance_km - b.distance_km);
     const failed = results.filter(
@@ -473,11 +482,22 @@ export const getTrafficFlow = defineTool({
           : `No live traffic is reported in ${area.label}.`) +
         (flow.partial
           ? ' Some map tiles did not load, so these figures are partial.'
+          : '') +
+        // Past the daily TomTom budget, or while TomTom fails, the proxy
+        // serves its last copy of a tile however old it is.
+        (flow.stale
+          ? ' Some tiles are cached copies' +
+            (isoTime(flow.oldestTileAt)
+              ? `, the oldest from ${isoTime(flow.oldestTileAt)}`
+              : '') +
+            ', so traffic may be out of date.'
           : ''),
       data: {
         view: suggestView(services, { area, layers: ['traffic'] }),
         area: area.label,
         partial: flow.partial,
+        stale: flow.stale === true,
+        oldest_tile_at: isoTime(flow.oldestTileAt),
         speed_pct_of_free_flow: speedPct,
         measured_km: round(measuredKm, 1),
         congested_km: round(congestedKm, 1),
