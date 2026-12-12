@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PANORAMAX_SOURCES, createPanoramaxViewer } from './viewer.js';
+import {
+  PANORAMAX_SOURCES,
+  createPanoramaxViewer,
+  hdDecodable,
+} from './viewer.js';
+import { tooManyPixels } from '../../photoViewer.js';
 import { normalizeItem } from './policy.js';
 import {
   fakeHost,
@@ -362,4 +367,43 @@ test('a failed replacement can leave the previous picture on screen', async () =
   assert.equal(picture.hidden, false);
   assert.equal(picture.src, previous);
   assert.equal(poses.at(-1).imageId, 'flat');
+});
+
+test('flat Panoramax originals over the pixel budget (e.g. 8192x8192) and touch HD upgrades are capped before load', () => {
+  const giantFlat = {
+    ...PHOTOS.flat,
+    width: 8_192,
+    height: 8_192,
+  };
+  assert.equal(
+    hdDecodable(giantFlat, { flat: true, constrained: false }),
+    false,
+  );
+  assert.equal(PANORAMAX_SOURCES.flatSharp(giantFlat, 3_000), null);
+  assert.deepEqual(
+    PANORAMAX_SOURCES.flatFirst(giantFlat, { expanded: true }).filter(Boolean),
+    [giantFlat.urls.sd, giantFlat.urls.thumb],
+  );
+
+  // Desktop still allows a normal 4000x3000 (12 MP) flat upgrade, while touch-only stays on SD.
+  const desktopFlat = { ...PHOTOS.flat, width: 4_000, height: 3_000 };
+  assert.equal(
+    hdDecodable(desktopFlat, { flat: true, constrained: false }),
+    true,
+  );
+  assert.equal(
+    hdDecodable(desktopFlat, { flat: true, constrained: true }),
+    false,
+  );
+
+  const realMatchMedia = globalThis.matchMedia;
+  try {
+    globalThis.matchMedia = (q) => ({ matches: q === '(pointer: coarse)' });
+    assert.equal(PANORAMAX_SOURCES.flatSharp(desktopFlat, 3_000), null);
+    assert.equal(tooManyPixels(4_096, 4_096), true);
+    assert.equal(tooManyPixels(4_096, 2_048), false);
+    assert.equal(tooManyPixels(8_192, 4_096), true);
+  } finally {
+    globalThis.matchMedia = realMatchMedia;
+  }
 });

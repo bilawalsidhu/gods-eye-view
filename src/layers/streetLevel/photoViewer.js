@@ -30,16 +30,38 @@ export const MAX_IMAGE_BYTES = 48 * 1024 * 1024;
 export const MAX_IMAGE_SIDE = 16_384;
 /** 64 MP: 256 MB once decoded to RGBA. A 16,384 px square is four times that. */
 const MAX_IMAGE_PIXELS = 8_192 * 8_192;
+/** Tighter decode budget on touch-only / <= 4 GB mobile browsers (32 MB RGBA). */
+export const MAX_CONSTRAINED_IMAGE_SIDE = 4_096;
+export const MAX_CONSTRAINED_IMAGE_PIXELS = 4_096 * 2_048;
 /** Where in a file to look for its dimensions (a JPEG's EXIF comes first). */
 const HEADER_BYTES = 256 * 1024;
 
+/** Touch-only (phones/tablets) or <= 4 GB browsers decode within a tighter pixel cap. */
+export function isConstrainedPhotoDevice() {
+  const media = (query) => globalThis.matchMedia?.(query)?.matches === true;
+  if (media('(pointer: coarse)') && !media('(any-pointer: fine)')) return true;
+  const mem = globalThis.navigator?.deviceMemory;
+  return Number.isFinite(mem) && mem <= 4;
+}
+
+/** Current decode dimension & pixel limits for this browser (or an explicit override). */
+export function imageDecodeLimits(constrained = isConstrainedPhotoDevice()) {
+  return constrained
+    ? {
+        maxSide: MAX_CONSTRAINED_IMAGE_SIDE,
+        maxPixels: MAX_CONSTRAINED_IMAGE_PIXELS,
+      }
+    : { maxSide: MAX_IMAGE_SIDE, maxPixels: MAX_IMAGE_PIXELS };
+}
+
 /** Whether a picture this size is past what the viewer decodes. */
-function tooManyPixels(width, height) {
-  return (
-    width > MAX_IMAGE_SIDE ||
-    height > MAX_IMAGE_SIDE ||
-    width * height > MAX_IMAGE_PIXELS
-  );
+export function tooManyPixels(
+  width,
+  height,
+  constrained = isConstrainedPhotoDevice(),
+) {
+  const { maxSide, maxPixels } = imageDecodeLimits(constrained);
+  return width > maxSide || height > maxSide || width * height > maxPixels;
 }
 
 /** Panorama texture widths: enough for a docked viewer, and for an expanded one. */
