@@ -18,6 +18,7 @@ import {
   dequantizeBox,
 } from '../layers/recentImagery/model.js';
 import { areaForPlace } from '../layers/recentImagery/placeArea.js';
+import { mapViewInsets } from '../ui/mapViewInsets.js';
 import {
   IMAGERY_LAYER,
   IMAGERY_WORKFLOW,
@@ -175,7 +176,7 @@ export function installRecentImageryWorkflow({
     await turnOn();
     // Framing is a courtesy: imagery shows even where the camera cannot fly.
     try {
-      await layer.flyToBox?.();
+      await layer.flyToBox?.({ insetsFor: mapViewInsets });
     } catch (error) {
       console.warn('[RecentImageryWorkflow] framing the area failed:', error);
     }

@@ -8,6 +8,7 @@ import { createThumbnailLoader } from './thumbnails.js';
 import {
   boxKey,
   boxViewHeightM,
+  boxViewFrame,
   gibsTemplate,
   nonCrossingBoxes,
 } from './model.js';
@@ -106,6 +107,16 @@ function leasingController({ stuck = false, subscribable = false } = {}) {
       return () => subscribers.delete(listener);
     };
   return controller;
+}
+
+/**
+ * A swipe mode takes its own lease (IMAGE's hands back first); the fake
+ * controller's lease settles when the test says so.
+ */
+async function grantSwipe(f) {
+  await settle();
+  f.controller.lease.settle();
+  await settle();
 }
 
 /** The layer manager's publish hook, recording what the layer adopts. */
@@ -440,10 +451,17 @@ test('VS BASEMAP: the day swipes on the left with no second layer; the preview s
   const f = fixture({ controller });
   await f.ready();
   await settleTimes();
-  assert.equal(controller.getActiveId(), 'esri-imagery', 'a preview borrows');
-  assert.equal(f.snap().borrowedEsri, true);
+  assert.equal(
+    controller.getActiveId(),
+    'photoreal',
+    'IMAGE drapes on Google 3D',
+  );
+  assert.equal(f.snap().borrowedEsri, false);
   assert.equal(f.layer.setMode('basemap'), true);
   assert.equal(f.layer.setMode('basemap'), false);
+  await settleTimes(8);
+  assert.equal(controller.getActiveId(), 'esri-imagery', 'the swipe borrows');
+  assert.equal(f.snap().borrowedEsri, true);
   assert.equal(f.snap().mode, 'basemap');
   assert.deepEqual(f.snap().shown, { a: S18, b: null, swipe: 'basemap' });
   assert.equal(f.snap().comparison.active, true);
@@ -452,10 +470,14 @@ test('VS BASEMAP: the day swipes on the left with no second layer; the preview s
   assert.deepEqual(f.drapes(), { a: `${L16}|left`, b: null });
   assert.equal(f.renderer.ownedCount(), 1);
   assert.deepEqual(f.dataManager.adopted.at(-2)[1], { mode: 1 });
-  // Back to IMAGE: the same pin, no divider.
+  // Back to IMAGE: the same pin, no divider, Google 3D back.
   f.layer.setMode('image');
   assert.deepEqual(f.drapes(), { a: `${L16}|none`, b: null });
   assert.equal(f.snap().comparison.active, false);
+  await settleTimes(8);
+  assert.equal(controller.getActiveId(), 'photoreal');
+  assert.equal(f.snap().borrowedEsri, false);
+  assert.deepEqual(f.drapes(), { a: `${L16}|none`, b: null });
 });
 
 test('A / B: A pins, the focused day previews as B against it, B pins, and a day is in one slot only', async () => {
@@ -464,6 +486,7 @@ test('A / B: A pins, the focused day previews as B against it, B pins, and a day
   f.controller.lease.settle();
   await settle();
   f.layer.setMode('ab');
+  await grantSwipe(f);
   assert.deepEqual(
     f.drapes(),
     { a: `${S18}|none`, b: null },
@@ -497,6 +520,7 @@ test('A / B: A pins, the focused day previews as B against it, B pins, and a day
   f.layer.setMode('image');
   assert.deepEqual(f.drapes(), { a: `${L16}|none`, b: null });
   f.layer.setMode('ab');
+  await grantSwipe(f);
   assert.deepEqual(f.drapes(), { a: `${L16}|left`, b: `${S18}|right` });
   assert.ok(f.renderer.peak() <= 2, 'never more than two layers');
 });
@@ -543,6 +567,7 @@ test('SWAP trades the sides of a live divider, again restores, never publishes a
   assert.equal(f.snap().swapped, false);
   // VS BASEMAP: the image moves to the right half, the basemap shows left.
   f.layer.setMode('basemap');
+  await grantSwipe(f);
   assert.deepEqual(directions(), ['left', undefined]);
   assert.equal(f.layer.swapSides(), true);
   assert.equal(f.snap().swapped, true);
@@ -571,11 +596,14 @@ test('SWAP trades the sides of a live divider, again restores, never publishes a
   assert.equal(f.snap().swapped, false, 'CLEAR resets it');
 });
 
-test('any image on the map holds the Esri lease; the last image cleared hands Google 3D back', async () => {
+test('a swipe mode holds the Esri lease while any image shows; the last image cleared hands Google 3D back', async () => {
   const controller = leasingController();
   const f = fixture({ controller });
   await f.ready();
   await settleTimes();
+  assert.deepEqual(controller.calls, [], 'IMAGE switches nothing');
+  f.layer.setMode('basemap');
+  await settleTimes(8);
   assert.deepEqual(controller.calls, [['setStack', 'esri-imagery']]);
   f.layer.setAssignment('a', S18);
   f.layer.clearPreview();
@@ -725,13 +753,14 @@ test('disable after a re-lease hands Google 3D back and does not take Esri again
 test('a re-lease refused by another owner says so, drapes without a swipe and does not loop', async () => {
   const { controller, f } = await comparingOnEsri();
   const acquire = controller.acquireImageryComparison;
+  const held = controller.acquisitions;
   controller.acquireImageryComparison = function () {
     this.acquisitions += 1;
     throw new Error('Imagery comparison is already held by nepal');
   };
   await controller.setStack('photoreal');
   await settleTimes(8);
-  assert.equal(controller.acquisitions, 2, 'one attempt');
+  assert.equal(controller.acquisitions, held + 1, 'one attempt');
   assert.equal(f.snap().error, 'Comparison in use by another scene');
   assert.notEqual(
     f.snap().notice,
@@ -747,7 +776,7 @@ test('a re-lease refused by another owner says so, drapes without a swipe and do
   f.layer.setMode('basemap');
   f.layer.setMode('ab');
   await settleTimes(8);
-  assert.equal(controller.acquisitions, 2);
+  assert.equal(controller.acquisitions, held + 1);
   assert.deepEqual(controller.calls.at(-1), ['setStack', 'photoreal']);
   controller.acquireImageryComparison = acquire;
 });
@@ -1371,6 +1400,109 @@ test('flyToBox flies top-down to the chosen box, high enough to see all of it', 
     pitch: -Math.PI / 2,
     roll: 0,
   });
+});
+
+test('a new comparison starts its divider over the box as last framed', async () => {
+  const f = fixture({ groundOf: () => 0 });
+  Object.assign(f.viewer, {
+    canvas: {
+      clientWidth: 1000,
+      clientHeight: 500,
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        right: 1000,
+        bottom: 500,
+      }),
+    },
+  });
+  Object.assign(f.viewer.camera, { frustum: { fovy: 1 }, flyTo: () => {} });
+  await f.ready();
+  await f.layer.flyToBox({
+    insetsFor: () => ({ left: 400, right: 0, top: 0, bottom: 0 }),
+  });
+  f.layer.setMode('basemap');
+  assert.equal(f.snap().split, 0.7);
+  assert.deepEqual(f.dataManager.adopted.at(-1)[1], { mode: 1 });
+  // Another box, not framed yet: the canvas's middle.
+  f.layer.setMode('image');
+  f.layer.setBox({ west: 10, south: 50, east: 10.2, north: 50.2 });
+  f.catalog.resolveLast();
+  await settle();
+  f.layer.setMode('basemap');
+  assert.equal(f.snap().split, 0.5);
+});
+
+test('a comparison started while the ground is still loading lines up with the framing', async () => {
+  let answer;
+  const f = fixture({
+    groundOf: () => new Promise((resolve) => (answer = resolve)),
+  });
+  Object.assign(f.viewer, {
+    canvas: {
+      clientWidth: 1000,
+      clientHeight: 500,
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        right: 1000,
+        bottom: 500,
+      }),
+    },
+  });
+  Object.assign(f.viewer.camera, { frustum: { fovy: 1 }, flyTo: () => {} });
+  await f.ready();
+  const flight = f.layer.flyToBox({
+    insetsFor: () => ({ left: 400, right: 0, top: 0, bottom: 0 }),
+  });
+  f.layer.setMode('basemap');
+  assert.equal(f.snap().split, 0.7);
+  answer(0);
+  await flight;
+  assert.equal(f.snap().split, 0.7);
+});
+
+test('of two framings of one box, the newer flies even when its ground comes first', async () => {
+  const answers = [];
+  const f = fixture({
+    groundOf: () => new Promise((resolve) => answers.push(resolve)),
+  });
+  const flights = [];
+  const deg = (rad) => (rad * 180) / Math.PI;
+  Object.assign(f.viewer, {
+    canvas: {
+      clientWidth: 1000,
+      clientHeight: 500,
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        right: 1000,
+        bottom: 500,
+      }),
+    },
+  });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy: 1 },
+    flyTo: (options) => flights.push(options),
+  });
+  await f.ready();
+  const older = f.layer.flyToBox({
+    insetsFor: () => ({ left: 400, right: 0, top: 0, bottom: 0 }),
+  });
+  const newer = f.layer.flyToBox({ insetsFor: () => ({}) });
+  answers[1](0);
+  answers[0](0);
+  assert.equal(await older, null, 'the older framing is dropped');
+  assert.ok((await newer) > 0);
+  assert.equal(flights.length, 1);
+  const landed = Cesium.Ellipsoid.WGS84.cartesianToCartographic(
+    flights[0].destination,
+  );
+  // Over the box's centre: the newer framing had no panels.
+  const centre = (BOX.west + BOX.east) / 2;
+  assert.ok(Math.abs(deg(landed.longitude) - centre) < 1e-3);
+  f.layer.setMode('basemap');
+  assert.equal(f.snap().split, 0.5);
 });
 
 test('flyToBox frames the box from the ground under it, not sea level', async () => {
@@ -2570,7 +2702,8 @@ test('an arrow-key pick waiting out the debounce keeps Esri through an empty aut
   const controller = leasingController();
   const f = fixture({ controller });
   await f.ready();
-  await settleTimes();
+  f.layer.setMode('basemap');
+  await settleTimes(8);
   assert.equal(controller.getActiveId(), 'esri-imagery');
   f.thumbnails.probe(L16, 'present');
   f.thumbnails.probe(V15, 'present');
@@ -2594,7 +2727,8 @@ test('Escape ends a deferred hand-over, and a followed pick keeps Esri through i
   const escapeController = leasingController();
   const f = fixture({ controller: escapeController });
   await f.ready();
-  await settleTimes();
+  f.layer.setMode('basemap');
+  await settleTimes(8);
   f.thumbnails.probe(L16, 'present');
   f.layer.preview(V15);
   f.thumbnails.probe(S18, 'empty');
@@ -2606,7 +2740,8 @@ test('Escape ends a deferred hand-over, and a followed pick keeps Esri through i
   const controller = leasingController();
   const g = fixture({ controller });
   await g.ready();
-  await settleTimes();
+  g.layer.setMode('basemap');
+  await settleTimes(8);
   g.thumbnails.probe(L16, 'present');
   const before = controller.calls.length;
   g.layer.preview(V15);
