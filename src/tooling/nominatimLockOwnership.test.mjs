@@ -4,7 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { createGateStateStore } from '../../server/providers/regional/nominatimGate.js';
+import {
+  createGateStateStore,
+  createNominatimGate,
+  PUBLIC_NOMINATIM_SEARCH,
+} from '../../server/providers/regional/nominatimGate.js';
 
 const moduleUrl = new URL(
   '../../server/providers/regional/nominatimGate.js',
@@ -298,6 +302,73 @@ test('an abort during a lock wait never starts the request', async (t) => {
     fs.existsSync(stateFile),
     false,
     'an aborted dispatch writes no state',
+  );
+});
+
+test('the gate hands its abort signal to the lock wait', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-nominatim-gate-'));
+  const stateFile = path.join(dir, 'state.json');
+  const lockFile = `${stateFile}.lock.sqlite`;
+  const children = [];
+  t.after(() => {
+    for (const process of children) {
+      if (process.exitCode == null && process.signalCode == null)
+        process.kill();
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const holdMs = 1200;
+  const owner = startModule(holderScript(lockFile));
+  children.push(owner.child);
+  await owner.waitFor('LOCKED');
+  const release = setTimeout(() => owner.child.stdin.end('release\n'), holdMs);
+  t.after(() => clearTimeout(release));
+
+  const gate = createNominatimGate({
+    settings: {
+      endpoint: PUBLIC_NOMINATIM_SEARCH,
+      isPublic: true,
+      dailyCap: 50,
+    },
+    usage: createGateStateStore({ file: stateFile, onError: () => {} }),
+    minSpacingMs: 1100,
+    fetchImpl: async () => assert.fail('an abandoned request never fetches'),
+  });
+  // Abort through the gate while the child owns the lock. The gate must pass
+  // the signal into the store, or the wait runs to its 5 s limit.
+  const controller = new AbortController();
+  const aborted = new Promise((resolve) =>
+    setTimeout(() => {
+      controller.abort();
+      resolve();
+    }, 200),
+  );
+  const startedAt = Date.now();
+  await assert.rejects(
+    gate.requestJson((endpoint) => `${endpoint}?q=x`, {
+      signal: controller.signal,
+    }),
+    { code: 'NOMINATIM_ABANDONED' },
+  );
+  const waited = Date.now() - startedAt;
+  await aborted;
+  clearTimeout(release);
+  owner.child.stdin.end('release\n');
+  await owner.waitFor('RELEASED');
+  assert.equal((await owner.exited).code, 0);
+
+  assert.ok(waited >= 150, `the abort landed during the wait (${waited}ms)`);
+  assert.ok(
+    waited < holdMs - 200,
+    `the gate left the lock wait on the abort (${waited}ms)`,
+  );
+  assert.equal(
+    createGateStateStore({ file: stateFile }).count(
+      new Date().toISOString().slice(0, 10),
+    ),
+    0,
+    'the abandoned request spends no public slot',
   );
 });
 
