@@ -1,8 +1,11 @@
 import {
   TRANSIT_DETECT_MAX_ALTITUDE_M,
+  transitDetectBracketAlpha,
   transitDetectionClass,
   transitDetectionId,
   transitDetectionMetric,
+  transitDistanceScale,
+  transitInPipBand,
 } from './policy.js';
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
@@ -97,6 +100,80 @@ export function createQueries({ state, parts }) {
    * @param {{maxCount?: number, seed?: number}} [options]
    * @returns {Array<object>}
    */
+  /** Minimum camera travel (m) before re-admitting slant-range-filtered vehicles. */
+  const SLANT_CACHE_REFRESH_M = 100;
+
+  function currentDetectCamera() {
+    const camera = state._viewer ? findCamera(state._viewer) : null;
+    const camPose = camera?.pose?.() ?? null;
+    const camHeightM = camPose?.height;
+    const camPos = camPose?.position;
+    const camX = Number.isFinite(camPos?.x) ? camPos.x : null;
+    const camY = Number.isFinite(camPos?.y) ? camPos.y : null;
+    const camZ = Number.isFinite(camPos?.z) ? camPos.z : null;
+    const camH = Number.isFinite(camHeightM) ? camHeightM : null;
+    const pipOnly = camH !== null && camH > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    return { camPose, camHeightM, pipOnly, camX, camY, camZ, camH };
+  }
+
+  function slantRangeM(camPose, camHeightM, pos) {
+    const camPos = camPose?.position;
+    if (camPos && Number.isFinite(camPos.x) && Number.isFinite(pos?.x)) {
+      return Math.hypot(camPos.x - pos.x, camPos.y - pos.y, camPos.z - pos.z);
+    }
+    return camHeightM;
+  }
+
+  function cameraMovedM(ax, ay, az, ah, bx, by, bz, bh) {
+    if (ax !== null && bx !== null) {
+      return Math.hypot(ax - bx, ay - by, az - bz);
+    }
+    if (ax !== bx || ay !== by || az !== bz) return Infinity;
+    if (ah !== null && bh !== null) return Math.abs(ah - bh);
+    return ah === bh ? 0 : Infinity;
+  }
+
+  function syncContactPresentation(
+    contact,
+    entry,
+    isSelected,
+    camPose,
+    camHeightM,
+    viewportHeight,
+  ) {
+    if (entry.marker?.position) contact.position = entry.marker.position;
+    // The box hugs the sprite as drawn: scaled by GPU `scaleByDistance` for
+    // unselected vehicles, and grown to the vehicle's true size up close (#1993, #2026).
+    let distM = camHeightM;
+    let distScale = 1;
+    if (!isSelected && camPose) {
+      distM = slantRangeM(camPose, camHeightM, entry.marker.position);
+      distScale = transitDistanceScale(distM);
+    }
+    let drawnW = entry.marker.width * distScale;
+    let drawnH = entry.marker.height * distScale;
+    const trueSizeM = entry.marker.trueSizeM;
+    if (
+      trueSizeM > 0 &&
+      camPose &&
+      viewportHeight > 0 &&
+      entry.marker.position
+    ) {
+      const mpp = cssMetersPerPixel(
+        camPose,
+        entry.marker.position,
+        viewportHeight,
+      );
+      if (mpp > 0) {
+        drawnW = iconDrawnPx(drawnW, trueSizeM, mpp);
+        drawnH = iconDrawnPx(drawnH, trueSizeM, mpp);
+      }
+    }
+    contact.bracketHalfWidth = Math.max(6, Math.ceil(drawnW / 2) + 2);
+    contact.bracketHalfHeight = Math.max(6, Math.ceil(drawnH / 2) + 2);
+    contact.bracketAlpha = isSelected ? 1 : transitDetectBracketAlpha(distM);
+  }
+
   function collectDetectableVehicles(options = defaults) {
     if (!state._enabled || !state._markersShown) return empty;
     if (state._vehicles.size === 0) return empty;
@@ -107,46 +184,155 @@ export function createQueries({ state, parts }) {
 
     requestedMax = maxCount;
     requestedSeed = seed;
-    if (!state._detectCache) refreshDetectCache();
+    const cam = currentDetectCamera();
+    const cache = state._detectCache;
+    if (!cache || cache.pipOnly !== cam.pipOnly) {
+      refreshDetectCache(true);
+      return state._detectCache?.contacts || empty;
+    }
+    if (
+      !cam.pipOnly &&
+      (cache.syncCamX !== cam.camX ||
+        cache.syncCamY !== cam.camY ||
+        cache.syncCamZ !== cam.camZ ||
+        cache.syncCamH !== cam.camH)
+    ) {
+      for (const contact of cache.contacts) {
+        if (contact.sourceId === state._selectedKey) continue;
+        const marker = contact._entry.marker;
+        const distM = slantRangeM(cam.camPose, cam.camHeightM, marker.position);
+        if (transitInPipBand(distM, marker.width)) {
+          refreshDetectCache(true);
+          return state._detectCache?.contacts || empty;
+        }
+      }
+      if (
+        cache.hasSlantFiltered &&
+        cameraMovedM(
+          cache.buildCamX,
+          cache.buildCamY,
+          cache.buildCamZ,
+          cache.buildCamH,
+          cam.camX,
+          cam.camY,
+          cam.camZ,
+          cam.camH,
+        ) >= SLANT_CACHE_REFRESH_M
+      ) {
+        refreshDetectCache(true);
+        return state._detectCache?.contacts || empty;
+      }
+      const viewportHeight = Number(canvasOf(state._viewer)?.clientHeight) || 0;
+      for (const contact of cache.contacts) {
+        syncContactPresentation(
+          contact,
+          contact._entry,
+          contact.sourceId === state._selectedKey,
+          cam.camPose,
+          cam.camHeightM,
+          viewportHeight,
+        );
+      }
+      cache.syncCamX = cam.camX;
+      cache.syncCamY = cam.camY;
+      cache.syncCamZ = cam.camZ;
+      cache.syncCamH = cam.camH;
+    }
     return state._detectCache?.contacts || empty;
   }
-  function refreshDetectCache() {
+  function refreshDetectCache(force = false) {
     if (!state._enabled) return;
     const cache = state._detectCache;
     const now = Date.now();
     const maxCount = requestedMax,
       seed = requestedSeed;
-    if (now - state._detectBuiltAt < 250) return;
+    const cam = currentDetectCamera();
+    const { camPose, camHeightM, pipOnly, camX, camY, camZ, camH } = cam;
+    const tierChanged = !cache || cache.pipOnly !== pipOnly;
+    if (!force && !tierChanged && now - state._detectBuiltAt < 250) return;
     state._detectBuiltAt = now;
-    if (
+    const buildMoved =
+      !cache ||
+      cameraMovedM(
+        cache.buildCamX,
+        cache.buildCamY,
+        cache.buildCamZ,
+        cache.buildCamH,
+        camX,
+        camY,
+        camZ,
+        camH,
+      ) >= SLANT_CACHE_REFRESH_M;
+    const canReuseCache =
+      !force &&
       cache &&
       cache.revision === state._detectRevision &&
       cache.maxCount === maxCount &&
-      cache.seed === seed
-    ) {
-      for (const contact of cache.contacts)
-        contact.metric = transitDetectionMetric(
-          contact._entry,
-          contact._entry.mode,
-          now,
-          feedForEntry(state, contact._entry),
-        );
-      return;
+      cache.seed === seed &&
+      cache.pipOnly === pipOnly &&
+      !buildMoved &&
+      (pipOnly || !cache.hasSlantFiltered);
+    if (canReuseCache) {
+      let crossedPip = false;
+      if (!pipOnly) {
+        for (const contact of cache.contacts) {
+          if (contact.sourceId === state._selectedKey) continue;
+          const marker = contact._entry.marker;
+          const distM = slantRangeM(camPose, camHeightM, marker.position);
+          if (transitInPipBand(distM, marker.width)) {
+            crossedPip = true;
+            break;
+          }
+        }
+      }
+      if (!crossedPip) {
+        const viewportHeight =
+          Number(canvasOf(state._viewer)?.clientHeight) || 0;
+        for (const contact of cache.contacts) {
+          contact.metric = transitDetectionMetric(
+            contact._entry,
+            contact._entry.mode,
+            now,
+            feedForEntry(state, contact._entry),
+          );
+          syncContactPresentation(
+            contact,
+            contact._entry,
+            contact.sourceId === state._selectedKey,
+            camPose,
+            camHeightM,
+            viewportHeight,
+          );
+        }
+        cache.syncCamX = camX;
+        cache.syncCamY = camY;
+        cache.syncCamZ = camZ;
+        cache.syncCamH = camH;
+        return;
+      }
     }
     if (cache)
       for (const contact of cache.contacts) contact._entry.detectContact = null;
-    const camera = state._viewer ? findCamera(state._viewer) : null;
-    const camPose = camera?.pose?.() ?? null;
-    const camHeightM = camPose?.height;
-    const pipOnly =
-      Number.isFinite(camHeightM) && camHeightM > TRANSIT_DETECT_MAX_ALTITUDE_M;
     const viewportHeight = Number(canvasOf(state._viewer)?.clientHeight) || 0;
     const visible = [];
+    let hasSlantFiltered = false;
     for (const entry of state._visible) {
       const marker = entry.marker;
       // A vehicle drawn as its 3D model is present though its marker is hidden.
       if (!marker?.position) continue;
       if (marker.show === false && entry.modelOwnsVisual !== true) continue;
+      const isSelected = entry.key === state._selectedKey;
+      // Exclude unselected vehicles whose eye height or 3D slant range leaves
+      // them in the corridor glow-pip band so brackets and route labels only
+      // ever appear around full elongated vehicle icons.
+      if (!isSelected) {
+        if (pipOnly) continue;
+        const distM = slantRangeM(camPose, camHeightM, marker.position);
+        if (transitInPipBand(distM, marker.width)) {
+          hasSlantFiltered = true;
+          continue;
+        }
+      }
       visible.push(entry);
     }
     let chosen = visible;
@@ -179,31 +365,11 @@ export function createQueries({ state, parts }) {
         entry.labelMode = entry.mode;
       }
       const isSelected = entry.key === state._selectedKey;
-      // The box hugs the sprite as drawn: its icon size, grown to the
-      // vehicle's true size up close (#1993, #2026).
-      let drawnW = entry.marker.width;
-      let drawnH = entry.marker.height;
-      const trueSizeM = entry.marker.trueSizeM;
-      if (
-        trueSizeM > 0 &&
-        camPose &&
-        viewportHeight > 0 &&
-        entry.marker.position
-      ) {
-        const mpp = cssMetersPerPixel(
-          camPose,
-          entry.marker.position,
-          viewportHeight,
-        );
-        if (mpp > 0) {
-          drawnW = iconDrawnPx(drawnW, trueSizeM, mpp);
-          drawnH = iconDrawnPx(drawnH, trueSizeM, mpp);
-        }
-      }
       const contact = {
         position: entry.marker.position,
-        bracketHalfWidth: Math.max(6, Math.ceil(drawnW / 2) + 2),
-        bracketHalfHeight: Math.max(6, Math.ceil(drawnH / 2) + 2),
+        bracketHalfWidth: 6,
+        bracketHalfHeight: 6,
+        bracketAlpha: 1,
         sourceId: entry.key,
         id: entry.labelId,
         type: 'VEH',
@@ -223,10 +389,18 @@ export function createQueries({ state, parts }) {
           : Number.isFinite(entry.record?.bearing)
             ? entry.record.bearing
             : Number.NaN,
-        pipLod: pipOnly && !isSelected,
-        skipLabel: isSelected,
+        pipLod: false,
+        skipLabel: isSelected || pipOnly,
         _entry: entry,
       };
+      syncContactPresentation(
+        contact,
+        entry,
+        isSelected,
+        camPose,
+        camHeightM,
+        viewportHeight,
+      );
       entry.detectContact = contact;
       contacts.push(contact);
     }
@@ -234,6 +408,16 @@ export function createQueries({ state, parts }) {
       revision: state._detectRevision,
       maxCount,
       seed,
+      pipOnly,
+      hasSlantFiltered,
+      buildCamX: camX,
+      buildCamY: camY,
+      buildCamZ: camZ,
+      buildCamH: camH,
+      syncCamX: camX,
+      syncCamY: camY,
+      syncCamZ: camZ,
+      syncCamH: camH,
       contacts,
     };
     return contacts;

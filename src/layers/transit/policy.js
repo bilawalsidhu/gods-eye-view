@@ -96,38 +96,136 @@ export const TERRAIN_HEIGHT_CACHE_MAX = 60_000;
 export const MARKER_PIXEL_SIZE = 20;
 /**
  * GPU altitude scaling curve for transit vehicles (Cesium/WorldFX NearFarScalar
- * `rawT^0.2` law): crisp 6.4 px glowing corridor pips above 30 km, smoothly
- * ramping through ~14 km into directional silhouettes and full 20 px at <= 8 km.
+ * `rawT^0.2` law): full 20 px+ directional silhouettes / view-sheets at <= 8 km
+ * (growing to true size at street zoom), smoothly shrinking through ~16 km into
+ * crisp ~7.5 px borderless luminous corridor pips by 40 km across all presets.
  */
 export const TRANSIT_SCALE_BY_DISTANCE = Object.freeze({
   near: 8_000,
   nearValue: 1.0,
-  far: 30_000,
-  farValue: 0.32,
+  far: 40_000,
+  farValue: 0.34,
 });
 /**
- * Drawn CSS px threshold where GPU `imageLod` swaps from a glowing corridor
- * pip to a directional vehicle silhouette (~14.2 km eye range).
+ * GPU regional opacity fade curve for unselected transit vehicles: full opacity
+ * through 200 km regional views (matching vessels/flights at regional scale),
+ * then gracefully receding to invisible by 900 km continental zoom with zero
+ * extra CPU or terrain-sampling cost.
+ */
+export const TRANSIT_FADE_BY_DISTANCE = Object.freeze({
+  near: 200_000,
+  nearValue: 1.0,
+  far: 900_000,
+  farValue: 0.0,
+});
+/**
+ * Drawn CSS px threshold (relative to MARKER_PIXEL_SIZE) where GPU `imageLod`
+ * swaps from a luminous corridor pip to a directional silhouette (~14.5 km).
  */
 export const TRANSIT_SILHOUETTE_SWITCH_PX = 10.5;
 /** Minimum invisible pick target (CSS px) so 6 px corridor pips stay clickable. */
 export const TRANSIT_PIP_PICK_PROXY_PX = 24;
-/** Above this camera height (m), transit renders as corridor pips without brackets. */
-export const TRANSIT_DETECT_MAX_ALTITUDE_M = 15_000;
+/** Shared frozen pick proxy for unselected transit icons (zero per-item alloc). */
+export const TRANSIT_PIP_PICK_PROXY = Object.freeze({
+  size: Object.freeze([TRANSIT_PIP_PICK_PROXY_PX, TRANSIT_PIP_PICK_PROXY_PX]),
+});
+/**
+ * Maximum camera height and per-vehicle slant range (m) at which unselected
+ * transit vehicles enter detection. Strictly inside the full-vehicle-icon band
+ * across every preset (drawnPx >= ~14.4 px > imageLod switchPx and ViewRef
+ * weight >= 0.83 in Normal, 1.00 in CRT/Mono) so detection brackets never
+ * appear around circular corridor glow pips.
+ */
+export const TRANSIT_DETECT_MAX_ALTITUDE_M = 10_000;
+/**
+ * Slant range (m) at or below which unselected transit detection brackets
+ * reach full opacity (matching `TRANSIT_SCALE_BY_DISTANCE.near`, where icons
+ * reach full 20 px size and 100% view-sheet silhouette). Between this and
+ * `TRANSIT_DETECT_MAX_ALTITUDE_M`, brackets fade in smoothly.
+ */
+export const TRANSIT_DETECT_FULL_BRACKET_M = TRANSIT_SCALE_BY_DISTANCE.near;
 
-/** Mirror Cesium/WorldFX `NearFarScalar` (`d^2` normalized to the 0.2 power). */
-export function transitDistanceScale(distanceM) {
-  if (!Number.isFinite(distanceM)) return 1;
-  const nearSq =
-    TRANSIT_SCALE_BY_DISTANCE.near * TRANSIT_SCALE_BY_DISTANCE.near;
-  const farSq = TRANSIT_SCALE_BY_DISTANCE.far * TRANSIT_SCALE_BY_DISTANCE.far;
+/**
+ * Evaluate a Cesium/WorldFX `NearFarScalar` (`d^2` normalized to the 0.2 power).
+ * @param {{near: number, nearValue: number, far: number, farValue: number}} curve
+ * @param {number} distanceM
+ * @returns {number}
+ */
+function evalNearFarScalar(curve, distanceM) {
+  if (!Number.isFinite(distanceM) || distanceM <= curve.near)
+    return curve.nearValue;
+  if (distanceM >= curve.far) return curve.farValue;
+  const nearSq = curve.near * curve.near;
+  const farSq = curve.far * curve.far;
   const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
   const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
+  return curve.nearValue + (curve.farValue - curve.nearValue) * t;
+}
+
+/** Mirror Cesium/WorldFX `NearFarScalar` for {@link TRANSIT_SCALE_BY_DISTANCE}. */
+export function transitDistanceScale(distanceM) {
+  return evalNearFarScalar(TRANSIT_SCALE_BY_DISTANCE, distanceM);
+}
+
+/** Mirror Cesium/WorldFX `NearFarScalar` for {@link TRANSIT_FADE_BY_DISTANCE}. */
+export function transitDistanceFade(distanceM) {
+  return evalNearFarScalar(TRANSIT_FADE_BY_DISTANCE, distanceM);
+}
+
+/**
+ * Silhouette-to-pip `imageLod.switchPx` scaled to a marker's padded CSS width so
+ * Normal, CRT, and Mono presets all cross over at the same ~14.5 km eye range.
+ * @param {number} markerWidthPx
+ * @returns {number}
+ */
+export function transitSilhouetteSwitchPx(markerWidthPx) {
+  const width =
+    Number.isFinite(markerWidthPx) && markerWidthPx > 0
+      ? markerWidthPx
+      : MARKER_PIXEL_SIZE;
+  return TRANSIT_SILHOUETTE_SWITCH_PX * (width / MARKER_PIXEL_SIZE);
+}
+
+/**
+ * Whether an unselected transit vehicle at `slantRangeM` is still in the
+ * circular corridor glow-pip band (either past `TRANSIT_DETECT_MAX_ALTITUDE_M`
+ * or shrunk at or below its GPU `imageLod` silhouette crossover) and must be
+ * excluded from detection.
+ * @param {number} slantRangeM 3D eye-to-vehicle distance (m).
+ * @param {number} [markerWidthPx=MARKER_PIXEL_SIZE]
+ * @returns {boolean}
+ */
+export function transitInPipBand(
+  slantRangeM,
+  markerWidthPx = MARKER_PIXEL_SIZE,
+) {
+  if (!Number.isFinite(slantRangeM)) return false;
+  if (slantRangeM > TRANSIT_DETECT_MAX_ALTITUDE_M) return true;
+  const width =
+    Number.isFinite(markerWidthPx) && markerWidthPx > 0
+      ? markerWidthPx
+      : MARKER_PIXEL_SIZE;
   return (
-    TRANSIT_SCALE_BY_DISTANCE.nearValue +
-    (TRANSIT_SCALE_BY_DISTANCE.farValue - TRANSIT_SCALE_BY_DISTANCE.nearValue) *
-      t
+    width * transitDistanceScale(slantRangeM) <=
+    transitSilhouetteSwitchPx(width)
   );
+}
+
+/**
+ * Smooth distance-based detection bracket opacity for an unselected transit
+ * vehicle: `0` at `TRANSIT_DETECT_MAX_ALTITUDE_M` (10 km), easing smoothly via
+ * smoothstep to `1` at `TRANSIT_DETECT_FULL_BRACKET_M` (8 km).
+ * @param {number} slantRangeM 3D eye-to-vehicle distance (m).
+ * @returns {number}
+ */
+export function transitDetectBracketAlpha(slantRangeM) {
+  if (!Number.isFinite(slantRangeM)) return 1;
+  if (slantRangeM <= TRANSIT_DETECT_FULL_BRACKET_M) return 1;
+  if (slantRangeM >= TRANSIT_DETECT_MAX_ALTITUDE_M) return 0;
+  const t =
+    (TRANSIT_DETECT_MAX_ALTITUDE_M - slantRangeM) /
+    (TRANSIT_DETECT_MAX_ALTITUDE_M - TRANSIT_DETECT_FULL_BRACKET_M);
+  return t * t * (3 - 2 * t);
 }
 /**
  * How often the fleet's screen-space rotations may be recomputed. Projecting a

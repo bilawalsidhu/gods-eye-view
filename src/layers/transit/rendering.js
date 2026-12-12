@@ -1,4 +1,5 @@
 import {
+  drawCapabilitiesOf,
   drawOf,
   findCamera,
   findFrame,
@@ -26,6 +27,7 @@ import {
   SELECTED_ICON_PX,
   haloFrame,
   transitIcon,
+  transitPipIcon,
 } from '../../data/transitIcons.js';
 import {
   presetSpriteOutlinePx,
@@ -37,8 +39,12 @@ import {
   MARKER_PIXEL_SIZE,
   ROTATION_REFRESH_MS,
   TRANSIT_DETECT_MAX_ALTITUDE_M,
+  TRANSIT_FADE_BY_DISTANCE,
+  TRANSIT_PIP_PICK_PROXY,
+  TRANSIT_SCALE_BY_DISTANCE,
   VISIBILITY_REFRESH_MS,
   TRANSIT_MODE_COLORS,
+  transitSilhouetteSwitchPx,
   vehicleNearView,
 } from './policy.js';
 import {
@@ -147,7 +153,8 @@ export function createRendering({ state, services, parts }) {
     });
     // On a renderer that draws view sheets a vehicle with a course is the
     // view of its model from where the eye is, not the flat glyph.
-    const capabilities = rendererOf(viewer)?.capabilities ?? null;
+    const rawCapabilities = rendererOf(viewer)?.capabilities ?? null;
+    const capabilities = rawCapabilities ?? drawCapabilitiesOf(viewer);
     state._views = registerTransitViews(
       draw,
       capabilities,
@@ -156,6 +163,10 @@ export function createRendering({ state, services, parts }) {
     // Zoomed in, a vehicle's icon grows to its true size, as an aircraft's
     // does, 3D models on or off.
     state._trueSize = capabilities?.has?.('iconTrueSize') === true;
+    // GPU `fadeByDistance`, `imageLod`, and `pickProxy` use WebGL 2 icon extras
+    // (the same capability gate as `iconTrueSize`); omit on WebGL 1 / native
+    // BillboardCollection viewers where GPU icon extras are unavailable.
+    state._iconExtras = state._trueSize;
     // Emptied, they are drawn now: in the scene at once.
     state._stillIcons.set([]);
     state._movingIcons.set([]);
@@ -255,7 +266,9 @@ export function createRendering({ state, services, parts }) {
    */
   function itemOf(entry) {
     const marker = entry.marker;
-    const selected = state._selectedKey === entry.key;
+    const emphasized =
+      state._selectedKey === entry.key ||
+      state._cockpitSubjectKey === entry.key;
     const item = (entry.iconItem ||= {
       id: entry.key,
       pos: marker.position,
@@ -269,7 +282,6 @@ export function createRendering({ state, services, parts }) {
       meta: { layer: 'transit', key: entry.key },
     });
     item.pos = marker.position;
-    item.image = marker.image;
     item.size[0] = marker.width;
     item.size[1] = marker.height;
     item.color = marker.color;
@@ -280,6 +292,38 @@ export function createRendering({ state, services, parts }) {
     } else {
       item.rotationMode = 'screen';
       item.rotation = marker.rotation;
+    }
+    if (emphasized) {
+      // Selected or cockpit-followed vehicles stay full size and fully opaque
+      // regardless of camera pullback — never shrunk to pips or faded out.
+      item.image = marker.image;
+      delete item.imageLod;
+      delete item.scaleByDistance;
+      delete item.fadeByDistance;
+      delete item.pickProxy;
+    } else {
+      item.scaleByDistance = TRANSIT_SCALE_BY_DISTANCE;
+      if (state._iconExtras) {
+        item.fadeByDistance = TRANSIT_FADE_BY_DISTANCE;
+        item.pickProxy = TRANSIT_PIP_PICK_PROXY;
+        if (marker.view) {
+          // ViewRef cross-fades on the GPU to its upright luminous pip fallback;
+          // GPU icons forbid combining ViewRef with `imageLod`.
+          item.image = marker.image;
+          delete item.imageLod;
+        } else {
+          item.image = marker.pip ?? transitPipIcon(state._stylePreset);
+          if (marker.imageLod) item.imageLod = marker.imageLod;
+          else delete item.imageLod;
+        }
+      } else {
+        // WebGL 1 has no GPU screen-rotation path: stay on native BillboardCollection
+        // with `scaleByDistance` intact and omit GPU-icon-only extras.
+        item.image = marker.image;
+        delete item.fadeByDistance;
+        delete item.pickProxy;
+        delete item.imageLod;
+      }
     }
     item.show = marker.show;
     if (marker.trueSizeM > 0) item.trueSizeM = marker.trueSizeM;
@@ -776,6 +820,7 @@ export function createRendering({ state, services, parts }) {
     if (!marker) return;
     const style = state._stylePreset;
     const selected = state._selectedKey === entry.key;
+    const emphasized = selected || state._cockpitSubjectKey === entry.key;
     const basePx = MARKER_PIXEL_SIZE;
     const halo = presetSpriteOutlinePx(style, selected);
     const displayPx = basePx * presetSpriteScale(style, selected);
@@ -797,11 +842,24 @@ export function createRendering({ state, services, parts }) {
         timetable,
       },
     );
+    const pip = transitPipIcon(style);
     const model = timetable ? null : modelOfVehicle(entry, heading);
+    // Unselected view-sheet vehicles use the borderless luminous corridor pip
+    // as their upright far-zoom fallback so the GPU smoothly cross-fades from
+    // 3D views into glowing pips as `scaleByDistance` shrinks past 16 -> 10 px.
     const view =
-      state._views && model ? transitViewRef(model.model, glyph) : null;
+      state._views && model
+        ? emphasized
+          ? transitViewRef(model.model, glyph)
+          : transitViewRef(model.model, pip, { upright: true })
+        : null;
     marker.view = view !== null;
     marker.image = view ?? glyph;
+    marker.pip = pip;
+    marker.imageLod =
+      view === null
+        ? { near: glyph, switchPx: transitSilhouetteSwitchPx(px) }
+        : null;
     marker.trueSizeM =
       state._trueSize && model
         ? transitViewQuadDiameterM(model.model, model.length)
@@ -1367,6 +1425,10 @@ export function createRendering({ state, services, parts }) {
       // A vehicle that came into view or was shown is turned on the next
       // rotation pass, though neither the camera nor a poll changed.
       state._rotationDirty = true;
+      if (pipLodChanged) {
+        state._detectBuiltAt = -Infinity;
+        parts.queries?.refreshDetectCache?.();
+      }
     }
     syncRenderHold();
     governorRequestRender('transit-visibility');

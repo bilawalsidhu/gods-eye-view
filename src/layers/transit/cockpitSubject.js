@@ -147,6 +147,7 @@ export function createTransitCockpitSubject({ state, parts, services }) {
    */
   function repaint(entry) {
     if (!entry?.marker) return;
+    parts.rendering.applySpriteStyle?.(entry);
     parts.rendering.placeSample(entry);
     parts.rendering.flushMarkers();
     parts.rendering.schedulePlayback(entry);
