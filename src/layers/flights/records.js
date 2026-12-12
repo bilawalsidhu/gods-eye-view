@@ -557,7 +557,7 @@ export class FlightRecords {
       // across polls; the type is the feed's own until a lookup answers:
       typeCode,
       typeLookedUp,
-      typeName: airframe?.typeName ?? null,
+      typeName: airframe?.typeName ?? observation.typeName ?? null,
       registration: lookedUpRegistration ?? ownRegistration,
       airline: lookedUpAirline ?? ownOperator,
       ownRegistration,
