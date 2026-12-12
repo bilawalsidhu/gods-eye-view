@@ -19,6 +19,9 @@ The pieces that do not depend on Cesium are exported too, each with its
 own `.d.ts`:
 
 - `gods-eye-view/render/input/router`: the input port's leases and routing;
+- `gods-eye-view/render/camera/anchoredZoom`: the wheel zoom on the selected
+  thing (`controls.zoomAnchor`): when a gesture anchors, its stop short of
+  the thing and its steps, for a camera controller to zoom by the same rule;
 - `gods-eye-view/render/stub/camera`, `.../stub/viewRectangle` and
   `.../stub/harness`: the stub's camera, its view rectangle and its
   conformance harness;
