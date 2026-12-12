@@ -1,58 +1,34 @@
-import { t } from '../i18n/index.js';
+import { onLocaleChange, t } from '../i18n/index.js';
 import {
   internetRadioAudioActive,
   localSdrCardView,
   localSdrFeedLine,
   localSdrFmAudioActive,
-  localSdrGainOptionLabel,
 } from './localSdrPresentation.js';
-
-const ELEMENT_IDS = Object.freeze({
-  card: 'sdr-radio-card',
-  connectionState: 'sdr-connection-state',
-  connect: 'sdr-connect-btn',
-  locate: 'sdr-locate-btn',
-  changeDevice: 'sdr-change-device-btn',
-  modeFm: 'sdr-mode-fm-btn',
-  modeAdsb: 'sdr-mode-adsb-btn',
-  gain: 'sdr-gain-select',
-  stats: 'sdr-adsb-stats',
-  statRate: 'sdr-stat-rate',
-  statHeard: 'sdr-stat-heard',
-  statPositioned: 'sdr-stat-positioned',
-  statIq: 'sdr-stat-iq',
-  frequency: 'sdr-frequency-input',
-  tune: 'sdr-tune-btn',
-  seekBack: 'sdr-seek-back-btn',
-  seekForward: 'sdr-seek-forward-btn',
-  volume: 'sdr-volume',
-  volumeValue: 'sdr-volume-value',
-  status: 'sdr-status',
-  feedStatus: 'sdr-feed-status',
-});
-
-function setText(element, text) {
-  if (element && element.textContent !== text) element.textContent = text;
-}
+import { useRadioStore } from './stores/radio.js';
+import { applicationPinia } from './vueRuntime.js';
 
 /**
- * Local RTL-SDR card in the Radio panel.
+ * Local SDR card in the Radio panel.
  *
- * Owns the card's listeners and its receiver/radio subscriptions. The Radio
- * panel is one listening surface: starting local FM stops internet radio, and
+ * Answers the card's controls and owns its receiver/radio subscriptions; the
+ * Radio view renders the card from what this publishes (`gev-radio` store)
+ * and sends its controls here through the store's act(). The
+ * Radio panel is one listening surface: starting local FM stops internet radio, and
  * starting internet radio stops local FM.
  */
 export class LocalSdrControls {
   /**
    * @param {object} options
    * @param {Document} options.document Document containing the card.
-   * @param {object} options.receiver Local RTL-SDR session.
+   * @param {object} options.receiver Local SDR session.
    * @param {object} [options.feeds] Decoder-feed session (getState,
    *   subscribe, probe); the card shows one read-only line when the server
    *   has feeds configured.
    * @param {object} [options.radio] Internet-radio port (subscribe, stopPlayback).
    * @param {object} [options.actions] Application actions:
    *   setLocalAdsbEnabled(enabled), isLocalAdsbEnabled(), scheduleLayout().
+   * @param {object} [options.store] Store the card's view is published to.
    */
   constructor({
     document: doc,
@@ -60,60 +36,43 @@ export class LocalSdrControls {
     feeds = null,
     radio = null,
     actions = {},
+    store = useRadioStore(applicationPinia()),
   }) {
+    this.store = store;
     this.receiver = receiver;
     this.feeds = feeds;
     this.radio = radio;
     this.actions = actions;
-    this.elements = Object.fromEntries(
-      Object.entries(ELEMENT_IDS).map(([key, id]) => [
-        key,
-        doc?.getElementById?.(id) || null,
-      ]),
-    );
-    this._listeners = new AbortController();
     this._state = receiver.getState();
     this._radioState = null;
     this._fmAudioActive = localSdrFmAudioActive(this._state);
     this._radioAudioActive = false;
     this._renderFrame = null;
     this._destroyed = false;
-    if (!this.elements.card) return;
-    this._labelGainOptions();
-    this._bind();
+    this._view = null;
+    // A page without the card (the Radio view omitted) has no controls.
+    if (!doc?.getElementById?.('sdr-radio-card')) return;
+    this._storeToken = store.connect(this._actions());
     this._receiverUnsubscribe = receiver.subscribe((state) =>
       this._onReceiverState(state),
     );
     this._radioUnsubscribe =
-      radio?.subscribe?.((state) => this._onRadioState(state)) || null;
+      radio?.subscribe?.((state, sourceOrigin) =>
+        this._onRadioState(state, sourceOrigin),
+      ) || null;
     this._feedsUnsubscribe =
       feeds?.subscribe?.(() => this._scheduleRender()) || null;
     // One request, no polling: learn whether the server has decoder feeds.
     void feeds?.probe?.()?.catch?.(() => {});
+    this._offLocale = onLocaleChange(() => this._scheduleRender());
     this._render();
   }
 
-  /** Whether the receiver session is open (keeps the Radio panel expanded). */
-  isActive() {
-    return Boolean(this._state?.connected);
-  }
-
-  /** Numeric gain options read in the page language; values stay numeric. */
-  _labelGainOptions() {
-    for (const option of this.elements.gain?.options || []) {
-      if (option.value !== 'auto')
-        option.textContent = localSdrGainOptionLabel(option.value);
-    }
-  }
-
-  _listen(element, type, handler) {
-    element?.addEventListener(type, handler, {
-      signal: this._listeners.signal,
-    });
-  }
-
   _stopInternetRadio() {
-    if (internetRadioAudioActive(this._radioState))
+    if (
+      this._radioState?.source !== 'internet' &&
+      internetRadioAudioActive(this._radioState)
+    )
       this.radio?.stopPlayback?.({ origin: 'user' });
   }
 
@@ -123,78 +82,102 @@ export class LocalSdrControls {
       await this.actions.setLocalAdsbEnabled?.(true);
   }
 
-  _bind() {
-    const el = this.elements;
-    this._listen(el.connect, 'click', async () => {
-      const before = this.receiver.getState();
-      if (before.connected) {
-        await this.receiver.stop();
-        return;
-      }
-      if (before.mode === 'fm') this._stopInternetRadio();
-      if (await this.receiver.connect(before.mode))
-        await this._enableLayerWhenReceiving();
-    });
-    this._listen(el.locate, 'click', () => {
-      void this.receiver.requestReceiverLocation();
-    });
-    this._listen(el.changeDevice, 'click', async () => {
-      if (this.receiver.getState().mode === 'fm') this._stopInternetRadio();
-      if (await this.receiver.changeDevice())
-        await this._enableLayerWhenReceiving();
-    });
-    this._listen(el.modeFm, 'click', async () => {
-      this._stopInternetRadio();
-      if (this.actions.isLocalAdsbEnabled?.())
-        await this.actions.setLocalAdsbEnabled?.(false);
-      await this.receiver.setMode('fm');
-    });
-    this._listen(el.modeAdsb, 'click', async () => {
-      if (await this.receiver.setMode('adsb'))
-        await this._enableLayerWhenReceiving();
-    });
-    this._listen(el.gain, 'change', () => {
-      void this.receiver.setGain(el.gain.value);
-    });
-    const tune = () => {
-      const mhz = Number(el.frequency?.value);
-      if (!Number.isFinite(mhz)) return;
-      this._stopInternetRadio();
-      void this.receiver.tuneFm(mhz * 1_000_000);
-    };
-    this._listen(el.tune, 'click', tune);
-    this._listen(el.frequency, 'keydown', (event) => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      tune();
-    });
-    for (const [button, direction] of [
-      [el.seekBack, -1],
-      [el.seekForward, 1],
-    ]) {
-      this._listen(button, 'click', () => {
+  /** What the card's controls ask for, by the names the view acts with. */
+  _actions() {
+    return {
+      selectSdrReceiver: (receiverKind) =>
+        this.receiver.selectReceiver(receiverKind),
+      toggleSdrConnection: async () => {
+        const before = this.receiver.getState();
+        if (before.connected) {
+          await this.receiver.stop();
+          return;
+        }
+        if (before.mode === 'fm') this._stopInternetRadio();
+        if (await this.receiver.connect(before.mode))
+          await this._enableLayerWhenReceiving();
+      },
+      locateSdr: () => {
+        void this.receiver.requestReceiverLocation();
+      },
+      changeSdrDevice: async () => {
+        if (this.receiver.getState().mode === 'fm') this._stopInternetRadio();
+        if (await this.receiver.changeDevice())
+          await this._enableLayerWhenReceiving();
+      },
+      setSdrMode: async (mode) => {
+        if (mode === 'fm') {
+          this._stopInternetRadio();
+          if (this.actions.isLocalAdsbEnabled?.())
+            await this.actions.setLocalAdsbEnabled?.(false);
+          await this.receiver.setMode('fm');
+        } else if (await this.receiver.setMode('adsb'))
+          await this._enableLayerWhenReceiving();
+      },
+      setSdrGain: (value) => {
+        void this.receiver.setGain(value);
+      },
+      setHackrfGain: (stage, value) => {
+        void this.receiver.setHackrfGain(stage, value);
+      },
+      tuneSdr: (value) => {
+        const mhz = Number(value);
+        if (!Number.isFinite(mhz)) return;
+        this._stopInternetRadio();
+        void this.receiver.tuneFm(mhz * 1_000_000);
+      },
+      seekSdr: (direction) => {
         this._stopInternetRadio();
         void this.receiver.seekFm(direction);
-      });
-    }
-    this._listen(el.volume, 'input', () => {
-      const value = Number(el.volume.value);
-      this.receiver.setVolume(value / 100);
-      setText(el.volumeValue, `${value}%`);
-    });
+      },
+      setSdrVolume: (percent) => {
+        const value = Number(percent);
+        this.receiver.setVolume(value / 100);
+        if (this._view)
+          this._publish({ ...this._view, volumeText: `${value}%` });
+      },
+    };
   }
 
   _onReceiverState(state) {
     this._state = state;
     const fmAudioActive = localSdrFmAudioActive(state);
-    // Local FM just started: it takes over from internet radio.
-    if (fmAudioActive && !this._fmAudioActive) this._stopInternetRadio();
+    const justStarted = fmAudioActive && !this._fmAudioActive;
     this._fmAudioActive = fmAudioActive;
+    if (justStarted) {
+      // USB setup can finish after the listener switched back to Internet.
+      if (this._radioState?.source === 'internet') this._holdFm();
+      else this._stopInternetRadio();
+    }
     this._scheduleRender();
   }
 
-  _onRadioState(state) {
+  _holdFm() {
+    this.receiver.holdFm?.({
+      message: () => t('Local FM stopped: internet stations chosen'),
+    });
+  }
+
+  _onRadioState(state, sourceOrigin) {
+    const wasSource = this._radioState?.source;
     this._radioState = state;
+    // Radio switched from the local receiver to the internet stations: the
+    // receiver's FM stops and the device stays connected and tuned (its
+    // ADS-B, feeding Local ADS-B, goes on). Back on the local receiver, the
+    // FM it held plays again only on an explicit source choice.
+    if (
+      wasSource === 'local' &&
+      state?.source === 'internet' &&
+      this._fmAudioActive
+    ) {
+      this._holdFm();
+    } else if (
+      sourceOrigin === 'user' &&
+      state?.source === 'local' &&
+      this._state?.status === 'held'
+    ) {
+      this.receiver.resumeFm?.();
+    }
     const radioAudioActive = internetRadioAudioActive(state);
     // Internet radio just started: it takes over from local FM.
     if (radioAudioActive && !this._radioAudioActive && this._fmAudioActive) {
@@ -217,84 +200,41 @@ export class LocalSdrControls {
     });
   }
 
+  _publish(view) {
+    this._view = view;
+    this.store?.publishSdr(view);
+  }
+
   _render() {
-    const el = this.elements;
     const view = localSdrCardView(this._state);
-    const doc = el.card?.ownerDocument;
-    setText(el.connectionState, view.connectionLabel);
-    el.connectionState?.classList.toggle('active', view.connectionActive);
-    if (el.connect) {
-      setText(el.connect, view.connectLabel);
-      el.connect.disabled = view.connectDisabled;
-      el.connect.classList.toggle('active', view.connectPressed);
-      el.connect.setAttribute('aria-pressed', String(view.connectPressed));
-    }
-    for (const [button, active] of [
-      [el.modeFm, view.fmActive],
-      [el.modeAdsb, view.adsbActive],
-    ]) {
-      if (!button) continue;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', String(active));
-      button.disabled = view.modeDisabled;
-    }
-    if (el.locate) {
-      setText(el.locate, view.locateLabel);
-      el.locate.disabled = view.locateDisabled;
-      el.locate.classList.toggle('active', view.locateActive);
-    }
-    if (el.changeDevice) el.changeDevice.disabled = view.changeDeviceDisabled;
-    if (el.gain) {
-      if (doc?.activeElement !== el.gain && el.gain.value !== view.gainValue)
-        el.gain.value = view.gainValue;
-      el.gain.disabled = view.gainDisabled;
-    }
-    if (el.stats) el.stats.hidden = view.statsHidden;
-    setText(el.statRate, view.stats.rate);
-    setText(el.statHeard, view.stats.heard);
-    setText(el.statPositioned, view.stats.positioned);
-    setText(el.statIq, view.stats.iq);
-    if (el.frequency) {
-      el.frequency.disabled = view.frequencyDisabled;
-      if (doc?.activeElement !== el.frequency && view.frequencyValue !== null)
-        el.frequency.value = view.frequencyValue;
-    }
-    if (el.tune) el.tune.disabled = view.tuneDisabled;
-    if (el.seekBack) el.seekBack.disabled = view.seekDisabled;
-    if (el.seekForward) el.seekForward.disabled = view.seekDisabled;
-    if (el.volume) {
-      if (doc?.activeElement !== el.volume)
-        el.volume.value = String(view.volumePercent);
-      el.volume.disabled = view.volumeDisabled;
-    }
-    setText(el.volumeValue, `${view.volumePercent}%`);
-    if (el.status) {
-      setText(el.status, view.statusText);
-      el.status.classList.toggle('error', view.statusError);
-    }
     const feedLine = localSdrFeedLine(this.feeds?.getState?.() || null);
-    if (el.feedStatus) {
-      el.feedStatus.hidden = feedLine === null;
-      setText(el.feedStatus, feedLine || '');
-    }
-    el.card
-      ?.closest?.('#radio-panel')
-      ?.classList.toggle('sdr-connected', view.connectionActive);
+    // The card leaves a focused field, and the FM frequency outside FM, as
+    // they are.
+    this._publish({
+      ...view,
+      gain: view.gainValue,
+      frequency: view.frequencyValue,
+      volume: view.volumePercent,
+      volumeText: `${view.volumePercent}%`,
+      feedLine,
+    });
     // Only structural changes move the rail; per-block text updates do not.
-    const layoutKey = `${view.statsHidden}|${view.connectionActive}|${feedLine === null}`;
+    const layoutKey = `${view.receiverKind}|${view.statsHidden}|${view.connectionActive}|${feedLine === null}`;
     if (layoutKey !== this._layoutKey) {
       this._layoutKey = layoutKey;
       this.actions.scheduleLayout?.();
     }
   }
 
-  /** Release listeners and subscriptions; the receiver session is not closed. */
+  /** Release the controls and subscriptions; the receiver session is not closed. */
   destroy() {
     this._destroyed = true;
-    this._listeners.abort();
+    if (this._storeToken) this.store.detach(this._storeToken);
+    this._storeToken = null;
     this._receiverUnsubscribe?.();
     this._radioUnsubscribe?.();
     this._feedsUnsubscribe?.();
+    this._offLocale?.();
     this._feedsUnsubscribe = null;
     this._receiverUnsubscribe = null;
     this._radioUnsubscribe = null;

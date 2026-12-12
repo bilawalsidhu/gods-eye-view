@@ -124,7 +124,6 @@
   line-height: 1.6;
 }
 
-.hud-top-bar,
 .hud-bottom-bar {
   display: none;
   position: absolute;
@@ -141,22 +140,9 @@
   pointer-events: none;
 }
 
-.hud-top-bar {
-  top: 70px;
-}
-
 .hud-bottom-bar {
   bottom: 110px;
   justify-content: center;
-}
-
-.hud-top-bar-center {
-  opacity: 0.84;
-}
-
-.hud-top-bar-left,
-.hud-top-bar-right {
-  opacity: 0.6;
 }
 
 /* Corner blocks */
@@ -171,6 +157,25 @@
 .hud-top-left {
   top: 120px;
   left: 36px;
+}
+
+@media (min-width: 721px) {
+  /* The panel rail measures this corner. Reserve its compact 3-row space
+     (two-tone header + 2-line telemetry body) so the left rail stays steady
+     across mode and readout changes. */
+  .hud-top-left {
+    inline-size: min(460px, calc(100vw - 72px));
+    block-size: 4.5rem;
+  }
+
+  #intel-hud[data-variant='minimal'] .hud-top-left {
+    inline-size: min(420px, calc(100vw - 72px));
+    block-size: 2.25rem;
+  }
+
+  .hud-top-left .hud-content {
+    min-inline-size: 0;
+  }
 }
 
 .hud-top-right {
@@ -212,44 +217,66 @@
 }
 
 .hud-classification {
-  font-size: 12px;
-  letter-spacing: 2.5px;
+  font-size: 11px;
+  letter-spacing: 0.16em;
   font-weight: 600;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
+  white-space: nowrap;
 }
 
-.hud-system {
-  font-size: 13px;
-  opacity: 0.8;
+.hud-clearance-sep {
+  opacity: 0.45;
+  font-weight: 500;
+  margin-inline: 1px;
 }
 
-.hud-mode {
-  font-size: 16px;
+.hud-clearance-handle {
+  color: #f6f9fd;
   font-weight: 700;
-  letter-spacing: 4px;
-  margin-top: 3px;
+  letter-spacing: 0.15em;
+  text-shadow:
+    0 0 12px rgba(246, 249, 253, 0.28),
+    0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
 .hud-summary-wrap {
   margin-top: 6px;
-  max-width: 420px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.hud-summary-label {
-  font-size: 9px;
-  letter-spacing: 1.8px;
-  opacity: 0.55;
+.hud-where {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.hud-where-primary {
+  color: rgba(238, 244, 250, 0.94);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.hud-where-secondary {
+  color: rgba(168, 186, 204, 0.68);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
 .hud-summary {
-  margin-top: 2px;
+  margin-top: 0;
   min-height: 16px;
-  font-size: 11px;
-  letter-spacing: 1.2px;
-  opacity: 0.88;
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  opacity: 0.92;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
 }
 
 .hud-rec {
@@ -298,60 +325,20 @@
   gap: 20px;
 }
 
-#intel-hud[data-variant='tactical'] .hud-top-bar,
 #intel-hud[data-variant='tactical'] .hud-bottom-bar {
   display: none;
 }
 
-#intel-hud[data-variant='operator'] .hud-top-bar,
-#intel-hud[data-variant='operator'] .hud-bottom-bar {
-  display: flex;
-}
-
-#intel-hud[data-variant='operator'] .hud-top-bar {
-  top: max(10vh, 90px);
-  left: 50%;
-  right: auto;
-  width: min(52vw, 720px);
-  transform: translateX(-50%);
-  border-color: rgba(255, 255, 255, 0.24);
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.56), rgba(8, 26, 34, 0.5));
-  box-shadow: 0 0 24px rgba(0, 255, 255, 0.08);
-}
-
 #intel-hud[data-variant='tactical'] .hud-top-left,
-#intel-hud[data-variant='tactical'] .hud-top-right,
-#intel-hud[data-variant='operator'] .hud-top-left,
-#intel-hud[data-variant='operator'] .hud-top-right {
+#intel-hud[data-variant='tactical'] .hud-top-right {
   top: max(14vh, 136px);
-}
-
-#intel-hud[data-variant='operator'] .hud-bottom-bar {
-  border-color: rgba(255, 255, 255, 0.2);
-  background: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.52),
-    rgba(8, 22, 18, 0.52)
-  );
-}
-
-#intel-hud[data-variant='operator'] .hud-corner {
-  padding: 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.36);
-}
-
-#intel-hud[data-variant='operator'] .hud-bracket {
-  display: none;
 }
 
 #intel-hud[data-variant='minimal'] .hud-top-right,
 #intel-hud[data-variant='minimal'] .hud-bottom-right,
 #intel-hud[data-variant='minimal'] .hud-left-edge,
 #intel-hud[data-variant='minimal'] .hud-right-edge,
-#intel-hud[data-variant='minimal'] .hud-classification,
-#intel-hud[data-variant='minimal'] .hud-system {
+#intel-hud[data-variant='minimal'] .hud-classification {
   display: none;
 }
 
@@ -363,11 +350,126 @@
   bottom: 12vh;
 }
 
+/* Minimal keeps its coordinates in the corner block, where the other layouts
+   have them; the full-width strip would only repeat the same position. */
 #intel-hud[data-variant='minimal'] .hud-bottom-bar {
-  display: flex;
+  display: none;
   bottom: calc(12vh + 4rem);
 }
 
 #intel-hud[data-variant='minimal'] .hud-summary-wrap {
-  max-width: 280px;
+  max-width: 100%;
+}
+
+/* Scope OFF adds text-sized backing; Scope ON retains the original HUD. */
+.hud-readout {
+  display: contents;
+}
+
+/* The cursor line with the mouse off the ground: its place is kept. */
+.hud-cursor-off {
+  visibility: hidden;
+}
+
+:root[data-scope-mask='off']
+  #intel-hud:is([data-variant='minimal'], [data-variant='tactical'])
+  .hud-readout,
+:root[data-scope-mask='off'] .scene-text-holdout {
+  background: rgba(0, 0, 0, 0.7);
+  box-shadow: none;
+  border-radius: 2px;
+  padding-block: 0;
+  padding-inline: 6px;
+  margin-block: 0;
+  margin-inline: -6px;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: content-box;
+  white-space: nowrap;
+}
+
+:root[data-scope-mask='off']
+  #intel-hud:is([data-variant='minimal'], [data-variant='tactical'])
+  .hud-readout {
+  display: block;
+  width: max-content;
+  min-width: 0;
+  box-sizing: content-box;
+  white-space: nowrap;
+}
+
+:root[data-scope-mask='off']
+  #intel-hud:is([data-variant='minimal'], [data-variant='tactical'])
+  :is(.hud-top-right, .hud-bottom-right)
+  .hud-readout,
+:root[data-scope-mask='off'] #style-indicator .scene-text-holdout {
+  margin-inline-start: auto;
+}
+
+/* Preserve glyph opacity without dimming the vertical backplates. */
+:root[data-scope-mask='off'] #intel-hud[data-variant='tactical'] .hud-edge {
+  opacity: 1;
+}
+
+:root[data-scope-mask='off']
+  #intel-hud[data-variant='tactical']
+  .hud-edge
+  .hud-readout
+  > * {
+  opacity: 0.5;
+}
+
+:root[data-scope-mask='off']
+  #intel-hud[data-variant='minimal']
+  .hud-bottom-bar {
+  background: transparent;
+}
+
+:root[data-scope-mask='off']
+  #intel-hud[data-variant='minimal']
+  .hud-bottom-bar {
+  width: fit-content;
+  max-width: calc(100vw - 120px);
+  gap: 24px;
+}
+
+:root[data-scope-mask='off']
+  #intel-hud[data-variant='minimal']
+  .hud-bottom-bar
+  .hud-readout {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:root[data-scope-mask='off'] #title-bar h1::before {
+  content: '';
+  position: absolute;
+  inset: -0.12em -6px;
+  z-index: -1;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.7);
+}
+
+:root[data-scope-mask='off']
+  :is(#title-bar .subtitle, #style-indicator .indicator-label) {
+  color: var(--text-secondary);
+}
+
+:root[data-scope-mask='off'] #title-bar .subtitle {
+  margin-top: 8px;
+}
+
+:root[data-scope-mask='off'] #style-indicator .indicator-value {
+  margin-top: 4px;
+}
+
+:root[data-scope-mask='off']
+  #intel-hud[data-variant='minimal']
+  .hud-readout:has(> .hud-classification) {
+  display: none;
+}
+
+:root[data-scope-mask='off'] #title-bar .frame-rate-readout {
+  margin-top: 6px;
 }

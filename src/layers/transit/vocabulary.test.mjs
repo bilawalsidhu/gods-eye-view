@@ -43,13 +43,57 @@ test('the selection card calls a Toronto 501 a streetcar', () => {
   assert.doesNotMatch(copy.details.join(' | '), /Tram/);
 });
 
+test('the selection card reads a bearing that rounds to north as hdg 0°', () => {
+  const hdg = (bearing) =>
+    buildTransitSelectionCopy(
+      ttc(),
+      { id: '4400', routeId: '501', timestamp: 0, bearing },
+      'tram',
+      0,
+    ).details.find((line) => line.includes('hdg'));
+  assert.equal(hdg(359.4), 'reported hdg 359°');
+  assert.equal(hdg(359.6), 'reported hdg 0°');
+});
+
 test('detection labels carry the operator vocabulary within the field width', () => {
   const klass = transitDetectionClass('tram', ttc());
   assert.equal(klass, 'STREETCAR TTC');
   assert.ok(klass.length <= 20, 'fits the detection class field');
   assert.equal(transitDetectionClass('tram', hsl()), 'TRAM HSL');
-  const metric = transitDetectionMetric({ mode: 'tram' }, 'tram', 0, ttc());
-  assert.match(metric, /^STREETCAR/);
+  // Ambient metric emits stale state only (silence while en route or stopped
+  // at a normal stop/signal, STALE when fix is stale).
+  assert.equal(
+    transitDetectionMetric(
+      { sample: { latestReportAgeMs: 0, phase: 'playing', motion: 'moving' } },
+      'tram',
+      0,
+      ttc(),
+    ),
+    '',
+  );
+  assert.equal(
+    transitDetectionMetric(
+      { sample: { latestReportAgeMs: 0, phase: 'playing', motion: 'stopped' } },
+      'tram',
+      0,
+      ttc(),
+    ),
+    '',
+  );
+  assert.equal(
+    transitDetectionMetric(
+      { sample: { latestReportAgeMs: 300_000, phase: 'playing', motion: 'moving' } },
+      'tram',
+      0,
+      ttc(),
+    ),
+    'STALE',
+  );
+});
+
+test('transit detection strips CR- commuter rail prefixes and suppresses orphan empty ids', () => {
+  assert.equal(transitDetectionId({ id: 'v1', routeId: 'CR-Fitchburg' }), 'FITCHBURG');
+  assert.equal(transitDetectionId({ id: 'v2' }), '');
 });
 
 test('a Guelph vehicle is labelled with the number on the bus, not the database key', () => {

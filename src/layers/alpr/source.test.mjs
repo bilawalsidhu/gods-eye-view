@@ -8,7 +8,7 @@ import {
   createOverpassAlprSource,
   buildOverpassQuery,
 } from './source.js';
-import { validateAlprSnapshot, alprCreditMarkup } from './model.js';
+import { validateAlprSnapshot, alprCredit } from './model.js';
 const box = { south: 30, west: -98, north: 30.1, east: -97.9 };
 test('the source rejects invalid and unbounded queries before fetching', async () => {
   let calls = 0;
@@ -85,6 +85,35 @@ test('extract detail tiles map OSM records and repeated pans reuse decoded tiles
   assert.doesNotMatch(JSON.stringify(source.attribution), /flock/i);
 });
 
+test('partial detail coverage keeps decoded tiles and carries the provider hold', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const reads = [];
+  let refuse = true;
+  const source = createAlprTileSource({
+    tileFetchImpl: async (url) => {
+      if (url.endsWith('.json')) return Response.json(metadata('us'));
+      reads.push(url);
+      return refuse && reads.length > 1
+        ? new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
+        : new Response(fixture);
+    },
+  });
+  t.after(() => source.destroy());
+  const partial = await source.fetch(austin);
+  assert.ok(partial.records.length);
+  assert.equal(partial.saturated, true);
+  assert.equal(partial.retryAfterSec, 60);
+  const count = reads.length;
+  t.mock.timers.tick(30_000);
+  assert.equal((await source.fetch(austin)).retryAfterSec, 30);
+  assert.equal(reads.length, count);
+  refuse = false;
+  t.mock.timers.tick(30_000);
+  const complete = await source.fetch(austin);
+  assert.equal(complete.saturated, false);
+  assert.equal(complete.retryAfterSec, undefined);
+});
+
 test('outside extract coverage is an explicit no-data state without Overpass', async () => {
   const source = createAlprTileSource({
     tileFetchImpl: () => assert.fail('no network expected in Europe'),
@@ -130,19 +159,28 @@ test('source snapshots reject malformed coordinates and duplicate identities', (
   );
 });
 
-test('provider attribution escapes markup and rejects executable links', () => {
-  assert.equal(alprCreditMarkup(null), null);
+test('provider attribution is plain text with a public HTTPS link only', () => {
+  assert.equal(alprCredit(null), null);
   assert.throws(
-    () => alprCreditMarkup({ text: 'test', href: 'javascript:alert(1)' }),
+    () => alprCredit({ text: 'test', href: 'javascript:alert(1)' }),
     /HTTPS/,
   );
-  const html = alprCreditMarkup({
-    text: '<img onerror=alert(1)>',
-    href: 'https://example.org/?a=1&b=2',
-  });
-  assert.ok(html.includes('&lt;img onerror=alert(1)&gt;'));
-  assert.ok(html.includes('?a=1&amp;b=2'));
-  assert.ok(!html.includes('<img'));
+  assert.throws(
+    () => alprCredit({ text: 'test', href: 'https://user:pw@example.org/' }),
+    /HTTPS/,
+  );
+  assert.deepEqual(
+    alprCredit({
+      text: '<img onerror=alert(1)>',
+      href: 'https://example.org/?a=1&b=2',
+    }),
+    {
+      text: 'ALPR: <img onerror=alert(1)>',
+      href: 'https://example.org/?a=1&b=2',
+      inline: false,
+    },
+    'left as text: the credits port escapes it',
+  );
 });
 
 test('wide detail view returns zoom guidance before any fetch and can retry a smaller view', async () => {

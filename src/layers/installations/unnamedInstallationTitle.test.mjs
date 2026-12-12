@@ -5,6 +5,8 @@ import { UNNAMED_MILITARY_AREA } from '../../sources/openFreeMap.js';
 import { setLocale } from '../../i18n/index.js';
 import { installationTitle } from './classLabel.js';
 import { formatAwarenessLabel } from '../../data/militaryAwarenessEngine.js';
+import { describeEntity, recordRow } from '../../data/entityContext.js';
+import { sayWords } from '../../ui/stores/entityCard.js';
 
 // Unnamed installations get an English label in data ("Firing range",
 // "Military land", "Military airfield"; OpenFreeMap polygons: "Military area").
@@ -59,6 +61,18 @@ test('English card titles are unchanged', () => {
   setLocale('en');
   for (const name of names) assert.equal(installationTitle(name), name);
   assert.equal(installationTitle(''), '');
+});
+
+test('Context lists and cards use the same translated unnamed title as the map', (t) => {
+  setLocale('de');
+  t.after(() => setLocale('en'));
+  const record = { ...records[0], lat: 1, lon: 1 };
+  const row = recordRow('military-installations', record);
+  const card = describeEntity(null, row.identity);
+  const shown = installationTitle(record.name);
+  assert.equal(sayWords(row.titleWords, row.title), shown);
+  assert.equal(sayWords(card.titleWords, card.title), shown);
+  assert.equal(card.identity.label, record.name);
 });
 
 test('the Contacts line names an unnamed installation in the UI language', () => {
