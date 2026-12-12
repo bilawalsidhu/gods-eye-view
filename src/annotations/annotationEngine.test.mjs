@@ -1819,6 +1819,33 @@ test('hand-drawn marks: one mark can be hidden, renamed, recoloured, framed and 
   assert.equal(changes, seen, 'an unsubscribed listener hears nothing');
 });
 
+test('a hand-drawn area keeps how it was drawn; other marks have none', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const ring = [
+    [-97.75, 30.26],
+    [-97.73, 30.26],
+    [-97.73, 30.27],
+    [-97.75, 30.26],
+  ];
+  await engine.annotate(
+    [
+      { type: 'area', manual: true, ring, drawnAs: 'rect' },
+      { type: 'area', manual: true, ring, drawnAs: 'free', label: 'B' },
+      { type: 'area', manual: true, ring, drawnAs: 'bogus', label: 'C' },
+      { type: 'route', manual: true, path: ring.slice(0, 2), drawnAs: 'rect' },
+    ],
+    { persist: true },
+  );
+  assert.deepEqual(
+    engine.list().map((mark) => mark.drawnAs),
+    ['rect', 'free', null, null],
+  );
+});
+
 test('a short drawn line is labelled in whole metres, never 0 m', async (t) => {
   installAnimationFrameStubs(t);
   _resetRenderGovernorForTest();

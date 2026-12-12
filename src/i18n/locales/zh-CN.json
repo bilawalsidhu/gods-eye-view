@@ -5080,5 +5080,7 @@
     "other": "已开启 {count} 个图层"
   },
   "Nothing from the layers on is inside": "已开启图层中没有任何内容在区域内",
-  "Turn on a layer to count what is inside": "开启一个图层以统计区域内的内容"
+  "Turn on a layer to count what is inside": "开启一个图层以统计区域内的内容",
+  "rectangle": "矩形",
+  "freehand": "手绘"
 }

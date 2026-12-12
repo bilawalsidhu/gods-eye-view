@@ -5340,5 +5340,7 @@
     "other": "{count} שכבות פעילות"
   },
   "Nothing from the layers on is inside": "אין בתוכו דבר מהשכבות הפעילות",
-  "Turn on a layer to count what is inside": "הפעילו שכבה כדי לספור מה בתוכו"
+  "Turn on a layer to count what is inside": "הפעילו שכבה כדי לספור מה בתוכו",
+  "rectangle": "מלבן",
+  "freehand": "יד חופשית"
 }

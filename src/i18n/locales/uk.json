@@ -5470,5 +5470,7 @@
     "other": "{count} шару ввімкнено"
   },
   "Nothing from the layers on is inside": "Усередині немає нічого з увімкнених шарів",
-  "Turn on a layer to count what is inside": "Увімкніть шар, щоб порахувати, що всередині"
+  "Turn on a layer to count what is inside": "Увімкніть шар, щоб порахувати, що всередині",
+  "rectangle": "прямокутник",
+  "freehand": "від руки"
 }

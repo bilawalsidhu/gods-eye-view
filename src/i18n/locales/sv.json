@@ -5210,5 +5210,7 @@
     "other": "{count} lager på"
   },
   "Nothing from the layers on is inside": "Inget från lagren som är på finns inuti",
-  "Turn on a layer to count what is inside": "Slå på ett lager för att räkna vad som finns inuti"
+  "Turn on a layer to count what is inside": "Slå på ett lager för att räkna vad som finns inuti",
+  "rectangle": "rektangel",
+  "freehand": "frihand"
 }

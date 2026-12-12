@@ -5470,5 +5470,7 @@
     "other": "{count} слоя включено"
   },
   "Nothing from the layers on is inside": "Внутри нет ничего из включённых слоёв",
-  "Turn on a layer to count what is inside": "Включите слой, чтобы посчитать, что внутри"
+  "Turn on a layer to count what is inside": "Включите слой, чтобы посчитать, что внутри",
+  "rectangle": "прямоугольник",
+  "freehand": "от руки"
 }

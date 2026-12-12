@@ -471,6 +471,7 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
       return {
         id: mark.id,
         kind: DRAWN_KIND[mark.type] || 'point',
+        drawnAs: mark.drawnAs ?? null,
         title,
         name: mark.name || '',
         placeholder: fallback,

@@ -5340,5 +5340,7 @@
     "other": "{count} livelli attivi"
   },
   "Nothing from the layers on is inside": "Nulla dei livelli attivi è all’interno",
-  "Turn on a layer to count what is inside": "Attiva un livello per contare cosa contiene"
+  "Turn on a layer to count what is inside": "Attiva un livello per contare cosa contiene",
+  "rectangle": "rettangolo",
+  "freehand": "mano libera"
 }

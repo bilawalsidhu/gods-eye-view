@@ -49,6 +49,10 @@ const KIND_WORDS = {
   polygon: msg('polygon'),
 };
 const kindWord = (kind) => t(KIND_WORDS[kind] ?? KIND_WORDS.polygon);
+// A drawn area says how it was drawn: a box is a rectangle, a stroke freehand.
+const DRAWN_AS_WORDS = { rect: msg('rectangle'), free: msg('freehand') };
+const drawnKindWord = (mark) =>
+  DRAWN_AS_WORDS[mark.drawnAs] ? t(DRAWN_AS_WORDS[mark.drawnAs]) : kindWord(mark.kind);
 const color = computed(() => {
   const found = area.value;
   if (!found) return null;
@@ -58,7 +62,7 @@ const subtitle = computed(() => {
   const found = area.value;
   if (!found) return '';
   const size = areaSizeText(found);
-  if (drawn.value) return [t('Drawn'), kindWord(found.mark.kind), size].filter(Boolean).join(' · ');
+  if (drawn.value) return [t('Drawn'), drawnKindWord(found.mark), size].filter(Boolean).join(' · ');
   const features = found.file.features ?? [];
   return [
     found.fileName,

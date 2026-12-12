@@ -574,6 +574,21 @@ test('row actions are checked once: malformed ones and repeated ids are dropped'
   );
 });
 
+test("a drawn area's row says how it was drawn", () => {
+  const ring = [
+    [30, 50],
+    [30.02, 50],
+    [30.02, 50.01],
+    [30, 50],
+  ];
+  const [box, plain] = presentDrawMarks([
+    { id: 'a1', type: 'area', manual: true, ring, drawnAs: 'rect' },
+    { id: 'a2', type: 'area', manual: true, ring },
+  ]);
+  assert.equal(box.drawnAs, 'rect');
+  assert.equal(plain.drawnAs, null);
+});
+
 test('a new shape is named by its kind and the next number, in the page language', () => {
   assert.equal(nextDrawMarkName('area', []), 'Area 1');
   const board = [

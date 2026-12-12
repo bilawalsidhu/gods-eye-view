@@ -5340,5 +5340,7 @@
     "other": "{count} couches actives"
   },
   "Nothing from the layers on is inside": "Rien des couches actives n’est à l’intérieur",
-  "Turn on a layer to count what is inside": "Activez une couche pour compter ce qu’elle contient"
+  "Turn on a layer to count what is inside": "Activez une couche pour compter ce qu’elle contient",
+  "rectangle": "rectangle",
+  "freehand": "main levée"
 }

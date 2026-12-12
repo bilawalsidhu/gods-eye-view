@@ -314,6 +314,18 @@ test("a drawn area's line names it a polygon; its colour is beside the name", as
   assert.equal(Boolean($('[data-area-subtitle] [data-area-color]')), false, 'no second colour dot');
 });
 
+test("a drawn area's line says how it was drawn: rectangle, freehand or polygon", async (t) => {
+  for (const [drawnAs, word] of [
+    ['rect', 'rectangle'],
+    ['free', 'freehand'],
+    ['area', 'polygon'],
+  ]) {
+    mount(t, 'drawn:anno-2', { marks: [MARK, { ...BOX, drawnAs }] });
+    await settle();
+    assert.match($('[data-area-subtitle]').textContent.trim(), new RegExp(`^Drawn · ${word} · `), drawnAs);
+  }
+});
+
 test('the head names the file and where the feature stands in it', async (t) => {
   mount(t, 'import:i1:1');
   await settle();
