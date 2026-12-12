@@ -436,3 +436,20 @@ test('releaseCameraOwnership stops vessel follow while keeping selection, trail,
   assert.equal(app.selection.followSelected(), true);
   assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
 });
+
+test('the selected vessel is a wheel-zoom anchor: where it is drawn, and its speed', (t) => {
+  const app = vesselsLayer(t);
+  app.vessel.speed = 12;
+  app.drawAt(8);
+  app.click('v1');
+  const anchor = currentSelection()?.zoomAnchor?.();
+  assert.ok(anchor, 'the selection carries an anchor');
+  assert.ok(
+    distance(anchor.position, fromDegrees(app.vessel.lon, app.vessel.lat, 8)) <
+      1e-6,
+    'its drawn position',
+  );
+  assert.ok(Math.abs(anchor.speedMps - 12 * 0.514444) < 0.01, '12 kn in m/s');
+  assert.equal(anchor.minRangeM, 150);
+  assert.equal(anchor.clockId, 'ais-live-vessels');
+});

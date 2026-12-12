@@ -344,19 +344,24 @@ const listeners = new Set();
  *   (a `Followed`, src/data/followed.js), when the layer draws that card.
  * @property {string} origin Who selected it: 'user' for a click, else the
  *   selecting path's own origin ('voice', 'tool', 'share-restore', ...).
+ * @property {(() => object|null)|null} zoomAnchor Where a wheel zoom on the
+ *   selected thing heads (src/data/selectionZoomAnchor.js), when the layer
+ *   says: its drawn position, follow minimum, speed and the layer's clock
+ *   (`clockId`, as `worldTimeFor` names it).
  */
 
 /**
  * Say `layerId` has selected `id`; every other layer lets its selection go.
  * @param {string} layerId
  * @param {string|number|null} id
- * @param {{subject?: object|null, origin?: string}} [options]
+ * @param {{subject?: object|null, origin?: string,
+ *   zoomAnchor?: (() => object|null)|null}} [options]
  * @returns {Selection}
  */
 export function claimSelection(
   layerId,
   id,
-  { subject = null, origin = 'user' } = {},
+  { subject = null, origin = 'user', zoomAnchor = null } = {},
 ) {
   const previous = current;
   if (previous) cancelCentring(previous);
@@ -366,6 +371,7 @@ export function claimSelection(
     id: id === null || id === undefined ? null : String(id),
     subject: subject ?? null,
     origin: String(origin || 'user'),
+    zoomAnchor: typeof zoomAnchor === 'function' ? zoomAnchor : null,
   };
   notify(current, previous);
   return current;

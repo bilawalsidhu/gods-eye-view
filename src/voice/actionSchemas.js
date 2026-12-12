@@ -1047,6 +1047,7 @@ const schemas = [
             days: { type: 'number', minimum: 1, maximum: 30 },
           },
         },
+        beforeDate: { type: 'string', maxLength: 30 },
         maxCloudPct: { type: 'number', minimum: 0, maximum: 100 },
         source: { type: 'string', enum: ['s2', 'hls', 'viirs', 'any'] },
       },
