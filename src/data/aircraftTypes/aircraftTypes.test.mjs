@@ -30,7 +30,7 @@ test('unknown or empty designators have no entry', () => {
 test('class falls back to classifyAircraft for an unknown type', () => {
   assert.equal(aircraftTypeEntry('PA38'), null);
   assert.equal(aircraftTypeClass(' pa38'), 'light');
-  assert.equal(aircraftTypeClass('ZZZZ'), 'airliner');
+  assert.equal(aircraftTypeClass('ZZZZ'), 'unknown');
 });
 
 test('class comes from the catalog where it corrects classifyAircraft', () => {
