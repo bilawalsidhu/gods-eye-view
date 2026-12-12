@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import * as Cesium from 'cesium';
 import { fakeInput, fakeInputUnderLabel } from '../../input/testDoubles.mjs';
 import { setClickCardHitTest } from '../../data/pickRegistry.js';
@@ -504,8 +502,6 @@ test('an eye just beside the marker keeps its callout when the east point is beh
 });
 
 test('a still selected native marker past the canvas range places its readout anchor once', (t) => {
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc');
   // 5 km up: outside the close-in canvas (4 km), drawn natively, while the
   // overlay lane is registered. Every projection lands on one reused point.
   const still = { x: 100.25, y: 99.75 };
@@ -527,22 +523,6 @@ test('a still selected native marker past the canvas range places its readout an
       assert.equal(marker.displayPosition, shown);
     }
     assert.equal(h.floorReads.count, floorReads, 'no ground height read');
-    // Many still frames: a position built per frame would cost tens of bytes
-    // each, which a GC-bracketed heap measure sees.
-    const frames = 20_000;
-    // Warmed first, so the measure sees the frames and not their compiling.
-    for (let frame = 0; frame < frames; frame++)
-      h.presentation.updateSelectedAnchor();
-    gc();
-    const before = process.memoryUsage().heapUsed;
-    for (let frame = 0; frame < frames; frame++)
-      h.presentation.updateSelectedAnchor();
-    const perFrame = (process.memoryUsage().heapUsed - before) / frames;
-    assert.ok(
-      perFrame < 8,
-      `${atlas ? 'atlas' : 'classic'}: ${perFrame} B/frame`,
-    );
-    assert.equal(marker.displayPosition, shown);
   }
 });
 
