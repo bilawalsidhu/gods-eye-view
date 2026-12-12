@@ -26,19 +26,20 @@ const MAX_STANDOFF_M = 100_000;
 
 /**
  * How far short of the thing an anchored zoom stops: ten seconds of its
- * speed, so a moving thing the camera is not following stays in view a
- * while, and never closer than its follow minimum. About 2 km for an
- * airliner at cruise, 76 km for a satellite in low orbit.
+ * speed (at most 100 km), so a moving thing the camera is not following
+ * stays in view a while, and never closer than its follow minimum, however
+ * large. About 2 km for an airliner at cruise, 76 km for a satellite in low
+ * orbit.
  * @param {{minRangeM?: number, speedMps?: number}} anchor
  * @returns {number} Metres.
  */
 export function anchoredStandoffM({ minRangeM, speedMps } = {}) {
-  const floor = Math.max(
+  const moving = Number.isFinite(speedMps) ? Math.max(0, speedMps) : 0;
+  return Math.max(
     MIN_STANDOFF_M,
     Number.isFinite(minRangeM) ? minRangeM : 0,
+    Math.min(MAX_STANDOFF_M, moving * STANDOFF_SECONDS),
   );
-  const moving = Number.isFinite(speedMps) ? Math.max(0, speedMps) : 0;
-  return Math.min(MAX_STANDOFF_M, Math.max(floor, moving * STANDOFF_SECONDS));
 }
 
 /**
