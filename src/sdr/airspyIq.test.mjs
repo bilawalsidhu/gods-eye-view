@@ -141,40 +141,21 @@ test('the existing decoder recovers a Mode S frame spanning two Airspy USB block
       const converter = new AirspyIqConverter(rate, {
         outputRate: AIRSPY_ADSB_OVERSAMPLE_RATE,
       });
-      const decoders = [new AdsbStreamDecoder(), new AdsbStreamDecoder()];
+      const decoder = new AdsbStreamDecoder();
       const boundary = 150 * rawPerChip + 1;
       const samples = block.byteLength / 2;
-      let outputSamples = 0;
       const frames = [];
       for (const part of [
         sliceSamples(block, 0, boundary),
         sliceSamples(block, boundary, samples),
       ]) {
-        const iq = converter.convert(part);
-        for (let phase = 0; phase < decoders.length; phase++) {
-          const bytes = [];
-          for (
-            let i = (phase ^ (outputSamples & 1)) * 2;
-            i < iq.length;
-            i += 4
-          ) {
-            for (const component of [iq[i], iq[i + 1]])
-              bytes.push(
-                Math.round(Math.max(0, Math.min(255, 127.5 + 128 * component))),
-              );
-          }
-          // Bridge each timing phase to the existing unsigned-byte decoder.
-          frames.push(
-            ...decoders[phase].extract(Uint8Array.from(bytes).buffer),
-          );
-        }
-        outputSamples += iq.length / 2;
+        frames.push(...decoder.extractOversampled(converter.convert(part)));
       }
-      assert.ok(
-        frames.length > 0,
+      assert.deepEqual(
+        frames,
+        [bytes],
         `${rate} samples/s, pulse offset ${pulseOffset}`,
       );
-      for (const frame of frames) assert.deepEqual(frame, bytes);
     }
   }
 });

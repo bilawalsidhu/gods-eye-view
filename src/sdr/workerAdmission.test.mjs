@@ -98,6 +98,73 @@ function iqBlock(samples = 32_768, dcI = 0, dcQ = 0) {
   return bytes.buffer;
 }
 
+test('the real worker processes Airspy ADC blocks for FM and ADS-B across a mode switch', async (t) => {
+  const { thread, inbox } = realWorker(t);
+  await until(() => inbox.some((message) => message.type === 'ready'));
+
+  const airspySampleRate = 10_000_000;
+  const rawRate = airspySampleRate * 2;
+  const postBlock = (id, count, level, spectrum = false) => {
+    const data = new DataView(new ArrayBuffer(count * 2));
+    for (let n = 0; n < count; n++)
+      data.setUint16(n * 2, 2048 + Math.round(2048 * level(n)), true);
+    thread.postMessage({ type: 'samples', buffer: data.buffer, id, spectrum }, [
+      data.buffer,
+    ]);
+  };
+  thread.postMessage({
+    type: 'configure',
+    mode: 'fm',
+    tune: 1,
+    airspySampleRate,
+  });
+  thread.postMessage({ type: 'reset', tune: 2 });
+  for (let id = 0; id < 3; id++) {
+    postBlock(
+      id,
+      32_000,
+      (n) =>
+        0.4 * Math.cos(n * (Math.PI / 2 - (2 * Math.PI * 300_000) / rawRate)),
+      true,
+    );
+  }
+  await until(() =>
+    inbox.some((message) => message.type === 'ack' && message.id === 2),
+  );
+  const fm = inbox.filter((message) => message.type === 'fm');
+  assert.equal(fm.length, 3);
+  assert.ok(fm.every(({ samples, tune }) => tune === 2 && samples.length > 0));
+  const { bins } = fm[2];
+  const peak = bins.indexOf(Math.max(...bins));
+  assert.ok(Math.abs((peak / bins.length - 0.5) * 2_000_000 - 300_000) < 2_000);
+
+  const frame = Buffer.from('8D4840D6202CC371C32CE0576098', 'hex');
+  const pulses = new Set([0, 2, 7, 9]);
+  for (let bit = 0; bit < 112; bit++) {
+    const value = (frame[bit >> 3] >> (7 - (bit & 7))) & 1;
+    pulses.add(16 + 2 * bit + (value ? 0 : 1));
+  }
+  const adsb = (n) =>
+    pulses.has(Math.floor(n / 10 - 50.2))
+      ? 0.68 * Math.cos((n * Math.PI) / 2 + 0.3)
+      : 0;
+  thread.postMessage({
+    type: 'configure',
+    mode: 'adsb',
+    tune: 3,
+    airspySampleRate,
+  });
+  postBlock(3, 1501, adsb);
+  postBlock(4, 2099, (n) => adsb(n + 1501));
+  await until(() =>
+    inbox.some((message) => message.type === 'ack' && message.id === 4),
+  );
+  const decoded = inbox.filter((message) => message.type === 'adsb');
+  assert.equal(decoded.length, 1);
+  assert.equal(decoded[0].tune, 3);
+  assert.equal(decoded[0].decodedCount, 1);
+});
+
 test('the real decoder acknowledges every numbered block after its output, in every path', async (t) => {
   const { thread, inbox } = realWorker(t);
   await until(() => inbox.some((m) => m.type === 'ready'));

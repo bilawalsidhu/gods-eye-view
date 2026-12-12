@@ -503,24 +503,28 @@ export function pruneAircraftTracks(
   return removed;
 }
 
-function preambleContrast(power, offset) {
-  const pulseOffsets = [0, 2, 7, 9];
+function preambleContrast(power, offset, stride) {
+  const first = power[offset];
+  const second = power[offset + 2 * stride];
+  const third = power[offset + 7 * stride];
+  const fourth = power[offset + 9 * stride];
   // Only the six defined gaps between Mode S preamble pulses establish the
   // local floor. Samples 10–15 can contain the trailing shape of the last RF
   // pulse on a real 2 Msps receiver and treating them as quiet rejects frames
   // that a clean synthetic fixture does not expose.
-  const quietOffsets = [1, 3, 4, 5, 6, 8];
-  let pulseMean = 0;
-  let quietMean = 0;
-  for (const index of pulseOffsets) pulseMean += power[offset + index];
-  for (const index of quietOffsets) quietMean += power[offset + index];
-  pulseMean /= pulseOffsets.length;
-  quietMean /= quietOffsets.length;
+  const pulseMean = (first + second + third + fourth) / 4;
+  const quietMean =
+    (power[offset + stride] +
+      power[offset + 3 * stride] +
+      power[offset + 4 * stride] +
+      power[offset + 5 * stride] +
+      power[offset + 6 * stride] +
+      power[offset + 8 * stride]) /
+    6;
   const contrast = pulseMean - quietMean;
   if (contrast < 120 || pulseMean < quietMean * 1.8) return 0;
   const decisionLevel = quietMean + contrast * 0.35;
-  if (pulseOffsets.some((index) => power[offset + index] <= decisionLevel))
-    return 0;
+  if (Math.min(first, second, third, fourth) <= decisionLevel) return 0;
   return contrast;
 }
 
@@ -564,16 +568,22 @@ export function extractAdsbMessages(
     power[index] = i * i + q * q;
   }
 
+  return scanAdsbPower(power, 1).messages;
+}
+
+function scanAdsbPower(power, stride) {
   const messages = [];
-  for (let offset = 0; offset <= sampleCount - FRAME_SAMPLES; offset += 1) {
-    const contrast = preambleContrast(power, offset);
+  const span = (FRAME_SAMPLES - 1) * stride + 1;
+  let offset = 0;
+  for (; offset <= power.length - span; offset += 1) {
+    const contrast = preambleContrast(power, offset, stride);
     if (!contrast) continue;
     const bytes = new Uint8Array(14);
     let uncertainBits = 0;
     for (let bitIndex = 0; bitIndex < FRAME_BITS; bitIndex += 1) {
-      const sampleOffset = offset + PREAMBLE_SAMPLES + bitIndex * 2;
+      const sampleOffset = offset + (PREAMBLE_SAMPLES + bitIndex * 2) * stride;
       const first = power[sampleOffset];
-      const second = power[sampleOffset + 1];
+      const second = power[sampleOffset + stride];
       const total = first + second;
       const difference = Math.abs(first - second);
       if (
@@ -585,20 +595,20 @@ export function extractAdsbMessages(
     }
     if (uncertainBits <= 10 && modeSChecksum(bytes) === 0) {
       messages.push(bytes);
-      offset += FRAME_SAMPLES - 1;
+      offset += span - 1;
     }
   }
-  return messages;
+  return { messages, nextOffset: offset };
 }
 
 /** Preserve enough IQ between USB reads to recover frames split at a block edge. */
 export class AdsbStreamDecoder {
-  constructor() {
-    this._carry = new Uint8Array(0);
-  }
+  _carry = new Uint8Array(0);
+  _oversampledCarry = new Float32Array(0);
 
   reset() {
     this._carry = new Uint8Array(0);
+    this._oversampledCarry = new Float32Array(0);
   }
 
   extract(buffer, sampleRate = 2_000_000, options = {}) {
@@ -614,5 +624,22 @@ export class AdsbStreamDecoder {
       Math.max(0, combined.length - STREAM_CARRY_BYTES),
     );
     return extractAdsbMessages(combined.buffer, sampleRate, options);
+  }
+
+  /** Extract Mode S at 4 MS/s, testing both 2 MS/s phases without quantizing IQ. */
+  extractOversampled(iq) {
+    const carry = this._oversampledCarry;
+    const power = new Float32Array(carry.length + iq.length / 2);
+    power.set(carry);
+    for (let index = 0; index < iq.length; index += 2) {
+      // Express power in the same units as the unsigned-byte detector.
+      power[carry.length + index / 2] =
+        (iq[index] ** 2 + iq[index + 1] ** 2) * 128 ** 2;
+    }
+    const { messages, nextOffset } = scanAdsbPower(power, 2);
+    // Keep only unscanned positions, including any needed for a split frame.
+    // This also prevents the other timing phase from reporting a frame twice.
+    this._oversampledCarry = power.slice(nextOffset);
+    return messages;
   }
 }
