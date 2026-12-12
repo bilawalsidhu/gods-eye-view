@@ -6,6 +6,7 @@
 // closes it.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { t } from '../../../i18n/index.js';
+import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 
 const props = defineProps({
@@ -37,7 +38,7 @@ function tick(value, on) {
 async function close() {
   open.value = false;
   await nextTick();
-  field.value?.focus?.();
+  field.value?.$el?.focus?.();
 }
 function onKey(event) {
   if (event.key !== 'Escape' || !open.value) return;
@@ -63,7 +64,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
 
 <template>
   <div ref="root" class="run-setup__picks-wrap" @keydown="onKey" @focusout="onFocusOut">
-    <button ref="field" type="button" class="run-setup__picks" :aria-label="`${props.label}: ${shown}`" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open"><span class="run-setup__picks-text">{{ shown }}</span></button>
+    <UiButton ref="field" class="run-setup__picks" :label="`${props.label}: ${shown}`" :native-title="false" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open"><span class="run-setup__picks-text">{{ shown }}</span></UiButton>
     <div v-if="open" :id="props.id" class="run-setup__picks-list" role="group" :aria-label="props.label" data-owns-escape>
       <UiCheckbox v-for="option in props.options" :key="option.value" class="run-setup__pick" :data-value="option.value" :model-value="props.modelValue.includes(option.value)" @update:model-value="tick(option.value, $event)">
         <span>{{ option.label }}</span>
