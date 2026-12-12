@@ -1,5 +1,19 @@
-import * as Cesium from 'cesium';
+import { isFollowing } from '../../data/followed.js';
 import { isPointerFree } from '../../data/inputOwnership.js';
+import { distance, fromDegrees } from '../../geo/index.js';
+import { inputFor } from '../../input/dispatcher.js';
+import {
+  SELECTED_CARD_SOURCE_OPTIONS,
+  selectedCard,
+} from '../../overlays/worldOverlayTokens.js';
+import {
+  cameraOf,
+  canvasOf,
+  drawOf,
+  findFrame,
+  findQuery,
+} from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { formatCockpitBriefAge } from '../../ui/cockpitPresentation.js';
 import { formatNumber, msg, t, tn } from '../../i18n/index.js';
 import { occupancyBand } from './records.js';
@@ -13,6 +27,8 @@ export {
 } from './source.js';
 
 const LAYER_ID = 'parking';
+/** The overlay source of the selected site's card. */
+const PARKING_OVERLAY_SOURCE_ID = 'parking';
 const REQUEST_DEBOUNCE_MS = 300;
 /**
  * Free counts are re-read this often while the layer is on; ParkAPI's pull
@@ -43,7 +59,7 @@ const TYPE_LABELS = Object.freeze({
   OFF_STREET_PARKING_GROUND: msg('SURFACE CAR PARK'),
 });
 
-/** Bigger garages draw bigger points: 7 px up to 13 px at 2,000+ spaces. */
+/** Bigger garages draw bigger points: 7 px for a handful of spaces, 13 px from about 20,000. */
 function pointSize(record) {
   const capacity = record.capacity || 0;
   return Math.round(
@@ -127,32 +143,35 @@ export function parkingCardDetails(record) {
 }
 
 /**
- * Own one parking display: its viewport requests, point markers, click
- * selection and readout card. A source reads a bounded box with an
- * AbortSignal and resolves { records, zoomIn, partial, saturated, observedAt };
- * records come from `normalizeParkingSite` (plus a `contributor`). Provider
- * decoding stays in the source.
+ * Own one parking display: its viewport requests, the point set, click
+ * selection and the selected site's card. A source reads a bounded box with
+ * an AbortSignal and resolves { records, zoomIn, partial, saturated,
+ * observedAt }; records come from `normalizeParkingSite` (plus a
+ * `contributor`). Provider decoding stays in the source.
+ *
+ * The sites are one point set of the draw port, clicks come from the input
+ * dispatcher and the card is an overlay entry, so the layer holds no engine
+ * object.
  */
 export function createParkingLayer({
   source,
-  services,
-  openLink = (url) => globalThis.open?.(url, '_blank', 'noopener,noreferrer'),
+  overlayHost = null,
+  picking = null,
+  openExternal = null,
+  credits = null,
+  groundFloor = null,
+  // The clicks on the globe: the application's input dispatcher.
+  input = (viewer) => inputFor(viewer),
 } = {}) {
   if (typeof source?.getSites !== 'function')
     throw new TypeError('Parking requires a parking-site source');
-  const { governorRequestRender } = services.render;
-  const { registerPickOwner, unregisterPickOwner } = services.picking;
-  const {
-    clearSelectedEntityContextForLayer,
-    getSelectedEntityContext,
-    registerEntityContext,
-    removeEntityContextsForLayer,
-    selectEntityContext,
-  } = services.context;
 
   const state = {
     viewer: null,
-    dataSource: null,
+    /** The draw port's point set, one item per site. */
+    points: null,
+    /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+    panel: null,
     enabled: false,
     /** Displayed sites by id. */
     records: new Map(),
@@ -162,7 +181,7 @@ export function createParkingLayer({
     debounceTimer: null,
     pollTimer: null,
     moveEndRemove: null,
-    clickHandler: null,
+    removeClicks: null,
     lastUpdate: null,
     /** Newest live reading among the displayed sites. */
     observedAt: null,
@@ -173,167 +192,76 @@ export function createParkingLayer({
     saturated: false,
   };
 
+  const requestRender = (reason) =>
+    state.viewer && findFrame(state.viewer)?.requestRender(reason);
+  const notifyRow = () => state.panel?.invalidate();
+
   /**
    * A box around the ground at the view centre, sized by the camera range.
    * The horizon rectangle of a tilted view spans far past what is legible, so
-   * it is only the fallback for viewers that cannot pick the ellipsoid.
+   * it is only the fallback for a renderer that cannot pick the ellipsoid.
    * @returns {{south:number, west:number, north:number, east:number}|null}
    */
   function viewBox() {
     const viewer = state.viewer;
-    const camera = viewer?.camera;
-    const canvas = viewer?.scene?.canvas;
-    const toDeg = Cesium.Math.toDegrees;
-    if (typeof camera?.pickEllipsoid === 'function' && canvas) {
-      const width = canvas.clientWidth || canvas.width;
-      const height = canvas.clientHeight || canvas.height;
-      if (!width || !height) return null;
-      const focus = camera.pickEllipsoid(
-        new Cesium.Cartesian2(width / 2, height / 2),
-        viewer.scene.globe.ellipsoid,
-      );
+    const camera = cameraOf(viewer);
+    if (
+      typeof findQuery(viewer)?.pickEllipsoid === 'function' &&
+      canvasOf(viewer)
+    ) {
+      const focus = groundAtViewCentre(viewer);
+      // Over sky there is no ground to read around.
       if (!focus) return null;
-      const location = Cesium.Cartographic.fromCartesian(focus);
-      const range = Cesium.Cartesian3.distance(camera.positionWC, focus);
+      const range = distance(camera.pose().position, focus.position);
       const latSpan = Math.max(500, range) / 111_320;
-      const lonSpan = latSpan / Math.cos(location.latitude);
-      const latitude = toDeg(location.latitude);
-      const longitude = toDeg(location.longitude);
+      const lonSpan = latSpan / Math.cos((focus.lat * Math.PI) / 180);
       if (
         !Number.isFinite(latSpan + lonSpan) ||
-        Math.abs(latitude) + latSpan > 85 ||
-        Math.abs(longitude) + lonSpan > 180
+        Math.abs(focus.lat) + latSpan > 85 ||
+        Math.abs(focus.lon) + lonSpan > 180
       )
         return null;
       return {
-        south: latitude - latSpan,
-        west: longitude - lonSpan,
-        north: latitude + latSpan,
-        east: longitude + lonSpan,
+        south: focus.lat - latSpan,
+        west: focus.lon - lonSpan,
+        north: focus.lat + latSpan,
+        east: focus.lon + lonSpan,
       };
     }
-    const rectangle = camera?.computeViewRectangle?.(
-      viewer.scene.globe.ellipsoid,
-    );
-    if (!rectangle) return null;
-    const box = {
-      south: toDeg(rectangle.south),
-      west: toDeg(rectangle.west),
-      north: toDeg(rectangle.north),
-      east: toDeg(rectangle.east),
-    };
+    const box = camera.viewRectangle();
     // A rectangle across the antimeridian is never city-scale.
-    return box.east > box.west ? box : null;
+    return box && box.east > box.west ? box : null;
   }
 
-  function setAppearance(entity, selected) {
-    const record = entity.gevParkingRecord;
-    entity.point.pixelSize = pointSize(record) + (selected ? 4 : 0);
-    entity.point.color = selected
-      ? Cesium.Color.WHITE
-      : Cesium.Color.fromCssColorString(
-          BAND_STYLE[occupancyBand(record)].color,
-        );
-  }
-
-  function registerContext(entity, record) {
-    registerEntityContext(entity, {
+  /** The point a site draws as, white and larger while selected. */
+  function pointOf(record, selected) {
+    return {
       id: record.id,
-      layerId: LAYER_ID,
-      dataSource: state.dataSource,
-      layerName: 'Parking',
-      source: source.attribution?.description || source.label,
-      label: record.name || t('Parking site'),
-      latitude: record.latitude,
-      longitude: record.longitude,
-      properties: {
-        name: record.name,
-        type: record.type,
-        capacity: record.capacity,
-        free: record.free,
-        updatedAt: record.updatedAt,
-      },
-    });
+      pos: fromDegrees(record.longitude, record.latitude),
+      height: 'clampGround',
+      pixelSize: pointSize(record) + (selected ? 4 : 0),
+      color: selected ? '#ffffff' : BAND_STYLE[occupancyBand(record)].color,
+      outlineColor: 'rgba(0, 0, 0, 0.8)',
+      outlineWidth: 1,
+      // The renderer hides the far side of the globe, and terrain must not
+      // swallow a garage: depth testing is off.
+      disableDepthTest: Number.POSITIVE_INFINITY,
+    };
   }
 
-  /** Show `records`, keeping the markers of sites that stay in view. */
-  function renderRecords(records) {
-    const next = new Map(records.map((record) => [record.id, record]));
-    const entities = state.dataSource.entities;
-    entities.suspendEvents();
-    for (const entity of [...entities.values])
-      if (!next.has(entity.id)) entities.remove(entity);
-    for (const record of records) {
-      const position = Cesium.Cartesian3.fromDegrees(
-        record.longitude,
-        record.latitude,
-      );
-      let entity = entities.getById(record.id);
-      if (!entity) {
-        entity = entities.add({
-          id: record.id,
-          position,
-          point: {
-            pixelSize: pointSize(record),
-            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-            outlineColor: Cesium.Color.BLACK.withAlpha(0.8),
-            outlineWidth: 1,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
-        });
-      } else if (
-        entity.gevParkingRecord.latitude !== record.latitude ||
-        entity.gevParkingRecord.longitude !== record.longitude
-      ) {
-        entity.position = position;
-      }
-      entity.gevParkingRecord = record;
-      setAppearance(entity, record.id === state.selectedId);
-      registerContext(entity, record);
-    }
-    entities.resumeEvents();
-    removeEntityContextsForLayer(LAYER_ID, { retainIds: new Set(next.keys()) });
-    state.records = next;
-    // A read without the selected site also closes its card; one that still
-    // has it refreshes the card's free count.
-    if (state.selectedId && !next.has(state.selectedId)) {
-      state.selectedId = null;
-      clearSelectedEntityContextForLayer(LAYER_ID);
-    } else if (state.selectedId) {
-      const entity = entities.getById(state.selectedId);
-      if (entity?.gevLabelModel) {
-        entity.gevLabelModel = {
-          ...entity.gevLabelModel,
-          title: next.get(state.selectedId).name || t('Parking site'),
-          details: parkingCardDetails(next.get(state.selectedId)),
-        };
-        services.readout?.refreshTrackedReadout?.(entity);
-      }
-    }
-    if (next.size)
-      services.credits?.registerDynamicCredit?.(
-        state.viewer,
-        services.credits.PARKING_CREDIT,
-      );
-    governorRequestRender('parking-render');
+  /** Draw one site as selected or not. */
+  function highlight(id, selected) {
+    const record = state.records.get(id);
+    if (record) state.points?.upsert([pointOf(record, selected)]);
   }
 
-  function clearRendered() {
-    state.dataSource?.entities.removeAll();
-    state.records = new Map();
-    if (state.selectedId) clearSelectedEntityContextForLayer(LAYER_ID);
-    state.selectedId = null;
-    removeEntityContextsForLayer(LAYER_ID);
-    governorRequestRender('parking-render');
-  }
-
-  /** The point the readout card leads to: the cached floor, else sea level. */
+  /** The point the card leads to: the cached floor, else sea level. */
   function anchorFor(record) {
-    const floor = services.groundFloor?.cachedGroundFloor?.(
+    const floor = groundFloor?.cachedGroundFloor?.(
       record.latitude,
       record.longitude,
     );
-    return Cesium.Cartesian3.fromDegrees(
+    return fromDegrees(
       record.longitude,
       record.latitude,
       Number.isFinite(floor) && floor >= MIN_FLOOR_M && floor <= MAX_FLOOR_M
@@ -342,75 +270,98 @@ export function createParkingLayer({
     );
   }
 
+  /** Show the selected site's card, or refresh it in place. */
+  function publishCard() {
+    const record = state.records.get(state.selectedId);
+    if (!record || !overlayHost) return;
+    overlayHost.setEntries(
+      PARKING_OVERLAY_SOURCE_ID,
+      [
+        selectedCard({
+          id: `parking-card:${record.id}`,
+          title: record.name || t('Parking site'),
+          details: parkingCardDetails(record),
+          accent: BAND_STYLE[occupancyBand(record)].color,
+          position: anchorFor(record),
+        }),
+      ],
+      SELECTED_CARD_SOURCE_OPTIONS,
+    );
+    overlayHost.setVisible(PARKING_OVERLAY_SOURCE_ID, true);
+    requestRender('parking-card');
+  }
+
+  function releaseSelection() {
+    if (!state.selectedId) return;
+    highlight(state.selectedId, false);
+    state.selectedId = null;
+    overlayHost?.clearSource(PARKING_OVERLAY_SOURCE_ID);
+    notifyRow();
+    requestRender('parking-card');
+  }
+
   function selectRecord(id) {
-    const entity = state.dataSource?.entities.getById(id);
-    const record = state.records.get(id);
-    if (!entity || !record) return false;
-    releaseSelection();
+    if (!state.records.has(id)) return false;
+    if (state.selectedId && state.selectedId !== id)
+      highlight(state.selectedId, false);
     state.selectedId = id;
-    setAppearance(entity, true);
-    const anchor = anchorFor(record);
-    entity.gevTrackedId = id;
-    entity.gevDisplayPosition = () => anchor;
-    entity.gevLabelModel = {
-      title: record.name || t('Parking site'),
-      details: parkingCardDetails(record),
-      accent: BAND_STYLE[occupancyBand(record)].color,
-      cardStyle: 'tactical',
-      selected: true,
-      leaderStyle: 'elbow',
-      anchorRadiusPx: 7,
-      anchorRadiusScale: null,
-    };
-    selectEntityContext(entity);
-    governorRequestRender('parking-selection');
+    highlight(id, true);
+    publishCard();
+    notifyRow();
     return true;
   }
 
-  /** Drop this layer's selection; another layer's newer one stays intact. */
-  function releaseSelection() {
-    const entity = state.selectedId
-      ? state.dataSource?.entities.getById(state.selectedId)
-      : null;
-    if (entity) setAppearance(entity, false);
-    if (!state.selectedId) return;
-    state.selectedId = null;
-    clearSelectedEntityContextForLayer(LAYER_ID);
-    governorRequestRender('parking-selection');
+  /** Show `records`; a card follows its site, or closes with it. */
+  function renderRecords(records) {
+    state.records = new Map(records.map((record) => [record.id, record]));
+    // A read without the selected site closes its card (flying from one city
+    // to another replaces every record); one that still has it refreshes the
+    // card's free count.
+    if (state.selectedId && !state.records.has(state.selectedId))
+      releaseSelection();
+    state.points.set(
+      records.map((record) => pointOf(record, record.id === state.selectedId)),
+    );
+    if (state.selectedId) publishCard();
+    if (state.records.size)
+      credits?.registerDynamicCredit?.(state.viewer, credits.PARKING_CREDIT);
+    requestRender('parking-render');
   }
 
-  /** Another layer or a voice action took the shared selection. */
-  function syncContextSelection() {
-    if (state.selectedId && getSelectedEntityContext()?.id !== state.selectedId)
-      releaseSelection();
+  function clearRendered() {
+    releaseSelection();
+    state.records = new Map();
+    state.points?.set([]);
+    requestRender('parking-render');
   }
 
   function focusNearest() {
-    const camera = state.viewer?.camera;
-    if (!state.enabled || !camera?.positionWC || state.viewer.trackedEntity)
+    if (!state.enabled || !state.viewer || isFollowing(state.viewer))
       return false;
+    const camera = cameraOf(state.viewer);
+    const eye = camera.pose().position;
     let nearest = null,
-      distance = Infinity;
+      best = Infinity;
     for (const record of state.records.values()) {
-      const candidate = Cesium.Cartesian3.distanceSquared(
-        camera.positionWC,
-        Cesium.Cartesian3.fromDegrees(record.longitude, record.latitude),
+      const candidate = distance(
+        eye,
+        fromDegrees(record.longitude, record.latitude),
       );
-      if (candidate < distance) {
+      if (candidate < best) {
         nearest = record;
-        distance = candidate;
+        best = candidate;
       }
     }
     if (!nearest || !selectRecord(nearest.id)) return false;
-    camera.flyToBoundingSphere(
-      new Cesium.BoundingSphere(anchorFor(nearest), 30),
+    camera.flyToBounds(
+      { center: anchorFor(nearest), radius: 30 },
       {
-        duration: 1.2,
-        offset: new Cesium.HeadingPitchRange(
-          camera.heading || 0,
-          -Math.PI / 4,
-          800,
-        ),
+        durationS: 1.2,
+        offset: {
+          heading: camera.pose().heading || 0,
+          pitch: -Math.PI / 4,
+          range: 800,
+        },
       },
     );
     return true;
@@ -418,8 +369,8 @@ export function createParkingLayer({
 
   function openSelectedPage() {
     const url = state.records.get(state.selectedId)?.url;
-    if (!state.enabled || !url) return false;
-    openLink(url);
+    if (!state.enabled || !url || !openExternal) return false;
+    openExternal(url);
     return true;
   }
 
@@ -453,12 +404,14 @@ export function createParkingLayer({
     if (!box) {
       state.loading = false;
       showZoomIn();
+      notifyRow();
       return false;
     }
     const request = new AbortController();
     state.request = request;
     state.loading = true;
-    governorRequestRender('parking-status');
+    notifyRow();
+    requestRender('parking-status');
     try {
       const snapshot = await source.getSites(box, { signal: request.signal });
       // A superseded or aborted request must not touch the scene, and neither
@@ -497,7 +450,8 @@ export function createParkingLayer({
         state.request = null;
         state.loading = false;
       }
-      governorRequestRender('parking-status');
+      notifyRow();
+      requestRender('parking-status');
     }
   }
 
@@ -506,6 +460,37 @@ export function createParkingLayer({
     for (const record of state.records.values())
       counts[occupancyBand(record)] += 1;
     return counts;
+  }
+
+  function onClick(click) {
+    if (!state.enabled || !isPointerFree()) return;
+    // Another layer's card painted on top takes the click: the markers under
+    // it do not act, and the selection stays.
+    if (picking?.isUnderOtherCard(click, [PARKING_OVERLAY_SOURCE_ID])) return;
+    // Read from what is exactly under the click: a touch's wider contact
+    // search would pick a site the tap missed.
+    const pickId = click.topHit ? picking?.resolvePickId(click.topHit) : null;
+    if (typeof pickId === 'string' && state.records.has(pickId)) {
+      // Clicking the selected site again releases it.
+      if (pickId === state.selectedId) releaseSelection();
+      else selectRecord(pickId);
+      return;
+    }
+    // Another layer's object is not empty map: leave the selection alone.
+    if (pickId && picking?.isOwnedByOtherLayer(LAYER_ID, pickId)) return;
+    releaseSelection();
+  }
+
+  function installClickHandler() {
+    if (state.removeClicks || !state.viewer) return;
+    // A viewer with no renderer input bound takes no clicks.
+    let clicks = null;
+    try {
+      clicks = input(state.viewer) ?? null;
+    } catch {
+      clicks = null;
+    }
+    state.removeClicks = clicks?.onClick(onClick) ?? null;
   }
 
   const layer = {
@@ -519,41 +504,28 @@ export function createParkingLayer({
     updateInterval: 0,
     statsRefreshInterval: 1000,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       if (state.viewer) throw new Error('Parking layer is already initialized');
       state.viewer = viewer;
-      state.dataSource = new Cesium.CustomDataSource(LAYER_ID);
-      state.dataSource.show = false;
-      viewer.dataSources.add(state.dataSource);
-      state.moveEndRemove =
-        viewer.camera.moveEnd.addEventListener(scheduleLoad);
-      for (const event of [
-        'gev:entity-selected',
-        'gev:entity-selection-cleared',
-      ])
-        globalThis.window?.addEventListener?.(event, syncContextSelection);
-      state.clickHandler = new Cesium.ScreenSpaceEventHandler(
-        viewer.scene.canvas,
-      );
-      state.clickHandler.setInputAction((click) => {
-        // A tool owns the pointer (src/data/inputOwnership.js): yield the click.
-        if (!isPointerFree() || !state.enabled) return;
-        const picked = viewer.scene.pick(click.position);
-        const id = typeof picked?.id?.id === 'string' ? picked.id.id : null;
-        if (id && state.records.has(id) && id !== state.selectedId)
-          selectRecord(id);
-        // Clicking the selected site again or empty map releases it.
-        else releaseSelection();
-      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+      state.panel = panel;
+      // One set for every site; the renderer hides the far side of the
+      // globe, as the points are drawn with no depth test.
+      state.points = drawOf(viewer).points({
+        id: `${LAYER_ID}:points`,
+        show: false,
+        horizonCull: true,
+      });
+      state.moveEndRemove = cameraOf(viewer).on('moveEnd', scheduleLoad);
     },
 
     enable() {
       if (state.enabled) return;
       state.enabled = true;
-      registerPickOwner(LAYER_ID, (id) => state.records.has(id));
+      picking?.registerPickOwner(LAYER_ID, (id) => state.records.has(id));
+      installClickHandler();
       clearInterval(state.pollTimer);
       state.pollTimer = setInterval(loadSites, PARKING_POLL_MS);
-      if (state.dataSource) state.dataSource.show = true;
+      if (state.points) state.points.show = true;
       // DataLayerManager calls update() right after enable(); it owns the first fetch.
     },
 
@@ -567,10 +539,11 @@ export function createParkingLayer({
       state.debounceTimer = null;
       clearInterval(state.pollTimer);
       state.pollTimer = null;
-      unregisterPickOwner(LAYER_ID);
-      releaseSelection();
+      state.removeClicks?.();
+      state.removeClicks = null;
+      picking?.unregisterPickOwner(LAYER_ID);
       clearRendered();
-      if (state.dataSource) state.dataSource.show = false;
+      if (state.points) state.points.show = false;
       state.status = 'idle';
       state.error = null;
       state.stale = false;
@@ -583,27 +556,19 @@ export function createParkingLayer({
       return loadSites();
     },
 
-    destroy(viewer = state.viewer) {
-      this.disable();
+    destroy() {
+      layer.disable();
       source.destroy?.();
       state.moveEndRemove?.();
       state.moveEndRemove = null;
-      for (const event of [
-        'gev:entity-selected',
-        'gev:entity-selection-cleared',
-      ])
-        globalThis.window?.removeEventListener?.(event, syncContextSelection);
-      state.clickHandler?.destroy();
-      state.clickHandler = null;
-      if (state.dataSource && viewer)
-        viewer.dataSources.remove(state.dataSource, true);
-      state.dataSource = null;
+      state.points?.dispose();
+      state.points = null;
+      state.panel = null;
       state.viewer = null;
       state.lastUpdate = null;
     },
 
     getRowControls() {
-      const count = state.records.size;
       const selected = state.records.get(state.selectedId);
       const counts = bandCounts();
       return {
@@ -611,7 +576,7 @@ export function createParkingLayer({
           {
             id: 'find-parking',
             label: t('SHOW NEAREST', { context: 'parking' }),
-            title: state.viewer?.trackedEntity
+            title: isFollowing(state.viewer)
               ? t(
                   'Stop following the current object before navigating to a parking site',
                 )
@@ -619,7 +584,9 @@ export function createParkingLayer({
                   'Move to the nearest loaded parking site and show its details',
                 ),
             disabled:
-              !state.enabled || !count || Boolean(state.viewer?.trackedEntity),
+              !state.enabled ||
+              !state.records.size ||
+              isFollowing(state.viewer),
             onClick: focusNearest,
           },
           {

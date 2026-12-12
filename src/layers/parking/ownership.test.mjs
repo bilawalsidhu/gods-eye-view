@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as Cesium from 'cesium';
 import {
   createParkingLayer,
   parkingCardDetails,
   PARKING_POLL_MS,
 } from './index.js';
 import { layerFeedState } from '../../data/feedState.js';
+import { fromDegrees, toLonLatH } from '../../geo/index.js';
+import * as picking from '../../data/pickRegistry.js';
+import { fakeInput } from '../../input/testDoubles.mjs';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 
 const READ_AT = Date.UTC(2026, 9, 24, 2, 12);
 /** A live garage unless `extra` says otherwise. */
@@ -39,144 +42,138 @@ const snapshot = (records, extra = {}) => ({
   ...extra,
 });
 
-/**
- * The real layer and Cesium entities over a viewer stand-in. Only the canvas,
- * the view rectangle, picking and the shared context store are substituted.
- */
-function harness(getSites) {
-  const originals = {
-    window: globalThis.window,
-    document: globalThis.document,
-  };
-  globalThis.window = new EventTarget();
-  globalThis.document = { addEventListener() {}, removeEventListener() {} };
-  const added = [];
-  const credits = [];
-  const owners = new Map();
-  const contexts = new Map();
-  const opened = [];
-  const refreshed = [];
-  let selected = null;
-  let picked;
-  let click = null;
-  let destroyed = 0;
+const SET_ID = 'parking:points';
+const CARD_SOURCE = 'parking';
+/** The ground at the middle of the view: central Stuttgart. */
+const FOCUS = fromDegrees(9.18, 48.776, 0);
+// Another layer's picks, as the pick registry names their owner.
+picking.registerPickOwner('flights', (id) => id.startsWith('flight:'));
+
+/** A camera port: a pose, its events, its flights and what it follows. */
+function cameraDouble(height = 2000) {
+  const listeners = new Map();
   const flights = [];
-  const viewer = {
-    trackedEntity: null,
-    camera: {
-      moveEnd: new Cesium.Event(),
-      positionWC: Cesium.Cartesian3.fromDegrees(9.18, 48.776, 2000),
+  const camera = {
+    followed: null,
+    rectangle: null,
+    pose: () => ({
+      position: fromDegrees(9.18, 48.776, height),
       heading: 0,
-      computeViewRectangle: () =>
-        Cesium.Rectangle.fromDegrees(9.15, 48.76, 9.2, 48.79),
-      flyToBoundingSphere: (sphere) => flights.push(sphere),
+      height,
+    }),
+    viewRectangle: () => camera.rectangle,
+    on(event, callback) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(callback);
+      return () => listeners.get(event).delete(callback);
     },
-    scene: {
-      canvas: { addEventListener() {}, removeEventListener() {} },
-      globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
-      pick: () => picked,
-    },
-    dataSources: {
-      add: (value) => added.push(value),
-      remove: (value) => added.splice(added.indexOf(value), 1),
+    flyToBounds(sphere, options) {
+      flights.push({ sphere, options });
     },
   };
-  const layer = createParkingLayer({
-    source: {
-      getSites,
-      destroy: () => destroyed++,
-      label: 'MobiData BW · ParkAPI',
-      attribution: { description: 'MobiData BW · ParkAPI, dl-de/by-2-0' },
-    },
-    openLink: (url) => opened.push(url),
-    services: {
-      render: { governorRequestRender() {} },
-      picking: {
-        registerPickOwner: (id, owns) => owners.set(id, owns),
-        unregisterPickOwner: (id) => owners.delete(id),
-      },
-      context: {
-        registerEntityContext: (entity, record) =>
-          contexts.set(record.id, { ...record, entity }),
-        removeEntityContextsForLayer(layerId, { retainIds } = {}) {
-          for (const [id, record] of contexts)
-            if (record.layerId === layerId && !retainIds?.has(id))
-              contexts.delete(id);
-        },
-        selectEntityContext(entity) {
-          selected = contexts.get(entity.id);
-          globalThis.window.dispatchEvent(new Event('gev:entity-selected'));
-        },
-        clearSelectedEntityContextForLayer(layerId) {
-          if (selected?.layerId === layerId) selected = null;
-        },
-        getSelectedEntityContext: () => selected,
-      },
-      credits: {
-        PARKING_CREDIT: { key: 'mobidata-bw-parkapi', html: 'credit' },
-        registerDynamicCredit: (_viewer, credit) => credits.push(credit.key),
-      },
-      readout: { refreshTrackedReadout: (entity) => refreshed.push(entity.id) },
-      groundFloor: { cachedGroundFloor: () => 245 },
-    },
-  });
-  const setInput = Cesium.ScreenSpaceEventHandler.prototype.setInputAction;
-  Cesium.ScreenSpaceEventHandler.prototype.setInputAction = function (
-    fn,
-    type,
-    modifier,
-  ) {
-    if (type === Cesium.ScreenSpaceEventType.LEFT_CLICK) click = fn;
-    return setInput.call(this, fn, type, modifier);
-  };
-  try {
-    layer.init(viewer);
-  } finally {
-    Cesium.ScreenSpaceEventHandler.prototype.setInputAction = setInput;
-  }
-  layer.enable();
   return {
-    layer,
-    viewer,
-    added,
-    credits,
-    owners,
-    contexts,
+    camera,
     flights,
-    opened,
-    refreshed,
-    get selected() {
-      return selected;
-    },
-    set selected(value) {
-      selected = value;
-    },
-    get destroyed() {
-      return destroyed;
-    },
-    entities: () => added[0]?.entities.values ?? [],
-    entity: (id) => added[0].entities.getById(id),
-    click(id) {
-      const entity = id ? added[0].entities.getById(id) : null;
-      picked = entity ? { id: entity } : undefined;
-      click({ position: new Cesium.Cartesian2() });
-    },
-    restore() {
-      for (const name of ['window', 'document']) {
-        if (originals[name] === undefined) delete globalThis[name];
-        else globalThis[name] = originals[name];
-      }
+    listenerCount: (event) => listeners.get(event)?.size ?? 0,
+    emit: (event) => {
+      for (const callback of [...(listeners.get(event) ?? [])]) callback();
     },
   };
 }
 
-const css = (entity) => entity.point.color.getValue().toCssHexString();
+/**
+ * The real layer over a fake draw port, camera, card host and the
+ * application's input dispatcher on a fake pointer.
+ */
+function harness(
+  getSites,
+  { query = { pickEllipsoid: () => FOCUS }, panel = undefined } = {},
+) {
+  const cards = new Map();
+  const credits = [];
+  const opened = [];
+  const renders = [];
+  const boxes = [];
+  const cardHits = { top: null };
+  let picked;
+  let destroyed = 0;
+  const viewer = { scene: { pick: () => picked } };
+  const rig = cameraDouble();
+  const { draw } = bindFakeDraw(viewer, {
+    canvas: { clientWidth: 800, clientHeight: 600 },
+    camera: rig.camera,
+    query,
+    frame: { requestRender: (reason) => renders.push(reason) },
+  });
+  const input = fakeInput(viewer);
+  picking.setClickCardHitTest(() => cardHits.top);
+  const layer = createParkingLayer({
+    source: {
+      getSites: (box, options) => (boxes.push(box), getSites(box, options)),
+      destroy: () => destroyed++,
+      label: 'MobiData BW · ParkAPI',
+      attribution: { description: 'MobiData BW · ParkAPI, dl-de/by-2-0' },
+    },
+    overlayHost: {
+      setEntries: (id, entries) => cards.set(id, entries),
+      setVisible() {},
+      clearSource: (id) => cards.delete(id),
+    },
+    picking,
+    openExternal: (url) => opened.push(url),
+    credits: {
+      PARKING_CREDIT: { key: 'mobidata-bw-parkapi', html: 'credit' },
+      registerDynamicCredit: (_viewer, credit) => credits.push(credit.key),
+    },
+    groundFloor: { cachedGroundFloor: () => 245 },
+  });
+  layer.init(viewer, { panel });
+  layer.enable();
+  const set = () => draw.set(SET_ID);
+  return {
+    layer,
+    viewer,
+    draw,
+    credits,
+    opened,
+    renders,
+    boxes,
+    flights: rig.flights,
+    camera: rig,
+    cardHits,
+    input,
+    get destroyed() {
+      return destroyed;
+    },
+    set,
+    items: () => [...(set()?.items.values() ?? [])],
+    item: (id) => set()?.items.get(id),
+    card: () => cards.get(CARD_SOURCE)?.[0] ?? null,
+    /** A click on the point of site `id` (or on empty map without one). */
+    click(id) {
+      picked = id ? { id: { set: SET_ID, id } } : undefined;
+      input.tap();
+    },
+    /** A click on a point another layer owns. */
+    clickOther(id) {
+      picked = { id: { set: 'flights:icons', id } };
+      input.tap();
+    },
+    destroy() {
+      layer.destroy();
+      input.destroy();
+      picking.setClickCardHitTest(null);
+    },
+  };
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('the layer requires a parking-site source', () => {
   assert.throws(() => createParkingLayer(), /parking-site source/);
 });
 
-test('a read renders one marker per site, coloured by its free share', async () => {
+test('a read draws one point per site, coloured by its free share', async () => {
   const h = harness(async () =>
     snapshot([
       site('plenty', { free: 150 }),
@@ -187,11 +184,12 @@ test('a read renders one marker per site, coloured by its free share', async () 
   );
   try {
     assert.equal(await h.layer.update(), true);
-    assert.equal(h.entities().length, 4);
-    assert.equal(css(h.entity('parking:plenty')), '#3ddc84');
-    assert.equal(css(h.entity('parking:filling')), '#ffb02e');
-    assert.equal(css(h.entity('parking:full')), '#ff4d4f');
-    assert.equal(css(h.entity('parking:static')), '#9aa4ad');
+    assert.equal(h.items().length, 4);
+    assert.equal(h.item('parking:plenty').color, '#3ddc84');
+    assert.equal(h.item('parking:filling').color, '#ffb02e');
+    assert.equal(h.item('parking:full').color, '#ff4d4f');
+    assert.equal(h.item('parking:static').color, '#9aa4ad');
+    assert.deepEqual(h.item('parking:plenty').pos, fromDegrees(9.18, 48.776));
     const stats = h.layer.getStats();
     assert.equal(stats.count, 4);
     assert.equal(stats.countLabel, '4 sites · 3 live');
@@ -199,14 +197,55 @@ test('a read renders one marker per site, coloured by its free share', async () 
     assert.equal(stats.observedAt, READ_AT);
     assert.equal(layerFeedState(stats), 'nominal');
     assert.deepEqual(h.credits, ['mobidata-bw-parkapi']);
-    assert.equal(h.owners.get('parking')('parking:plenty'), true);
+    assert.equal(picking.findPickOwner('parking:plenty'), 'parking');
     assert.deepEqual(
       h.layer.getRowControls().legend.map((entry) => entry.count),
       [1, 1, 1, 1],
     );
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
+  }
+});
+
+test('bigger garages draw bigger points', async () => {
+  const h = harness(async () =>
+    snapshot([
+      site('small', { capacity: 10 }),
+      site('big', { capacity: 2000 }),
+      site('huge', { capacity: 50_000 }),
+    ]),
+  );
+  try {
+    await h.layer.update();
+    assert.equal(h.item('parking:small').pixelSize, 7);
+    assert.equal(h.item('parking:big').pixelSize, 11);
+    assert.equal(h.item('parking:huge').pixelSize, 13, 'capped at 13 px');
+  } finally {
+    h.destroy();
+  }
+});
+
+test('the renderer hides the far side of the globe: the set culls at the horizon, ignores depth and stands on the ground', async () => {
+  const h = harness(async () =>
+    snapshot([
+      site('near'),
+      // Sydney, on the far side of the globe from Stuttgart.
+      site('farr', { latitude: -33.87, longitude: 151.2 }),
+    ]),
+  );
+  try {
+    assert.equal(h.set().spec.horizonCull, true);
+    assert.equal(h.set().show, true, 'drawn while the layer is on');
+    await h.layer.update();
+    for (const item of h.items()) {
+      assert.equal(item.disableDepthTest, Number.POSITIVE_INFINITY);
+      assert.equal(item.height, 'clampGround');
+    }
+    h.layer.disable();
+    assert.equal(h.set().show, false, 'hidden while the layer is off');
+    assert.equal(h.items().length, 0);
+  } finally {
+    h.destroy();
   }
 });
 
@@ -221,8 +260,7 @@ test('an empty read outside coverage says so honestly', async () => {
     assert.equal(layerFeedState(stats), 'nominal');
     assert.deepEqual(h.credits, []);
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
@@ -243,11 +281,10 @@ test('a response landing after disable cannot redraw the scene', async () => {
     assert.equal(seen.aborted, true, 'disable aborts the request in flight');
     release();
     assert.equal(await pending, false);
-    assert.equal(h.entities().length, 0);
+    assert.equal(h.items().length, 0);
     assert.equal(h.layer.getStats().count, 0);
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
@@ -268,24 +305,24 @@ test('a superseded read never replaces the newer one', async () => {
     assert.equal(await older, false);
     assert.equal(await newer, true);
     assert.deepEqual(
-      h.entities().map((entity) => entity.id),
+      h.items().map((item) => item.id),
       ['parking:new'],
     );
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
-test('a view too wide to read asks to zoom in and clears the markers', async () => {
+test('a view too wide to read asks to zoom in and clears the points and the card', async () => {
   let reply = snapshot([site('a')]);
   const h = harness(async () => reply);
   try {
     await h.layer.update();
     h.click('parking:a');
+    assert.ok(h.card(), 'the card is open');
     reply = snapshot([], { zoomIn: true, observedAt: null });
     await h.layer.update();
-    assert.equal(h.selected, null, 'the card closes with its marker');
+    assert.equal(h.card(), null, 'the card closes with its point');
     const stats = h.layer.getStats();
     assert.equal(stats.status, 'zoom-in');
     assert.equal(stats.count, 0);
@@ -293,10 +330,9 @@ test('a view too wide to read asks to zoom in and clears the markers', async () 
     assert.equal(stats.observedAt, null);
     assert.equal(stats.loadingLabel, 'Zoom in to load parking sites');
     assert.equal(layerFeedState(stats), 'nominal');
-    assert.equal(h.entities().length, 0);
+    assert.equal(h.items().length, 0);
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
@@ -314,7 +350,8 @@ test('a failed refresh keeps earlier sites as stale; with none it is unavailable
     assert.equal(stats.stale, true);
     assert.equal(stats.status, 'stale');
     assert.equal(stats.error, 'ParkAPI HTTP 503');
-    assert.equal(stats.count, 1, 'the markers stay');
+    assert.equal(stats.count, 1, 'the points stay');
+    assert.equal(h.items().length, 1);
     assert.equal(layerFeedState(stats), 'stale');
     assert.equal(stats.loadingLabel, 'Showing cached locations');
     fail = false;
@@ -324,8 +361,7 @@ test('a failed refresh keeps earlier sites as stale; with none it is unavailable
     assert.equal(stats.error, null);
     assert.equal(layerFeedState(stats), 'nominal');
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 
   const empty = harness(async () => {
@@ -338,8 +374,7 @@ test('a failed refresh keeps earlier sites as stale; with none it is unavailable
     assert.equal(stats.status, 'unavailable');
     assert.equal(layerFeedState(stats), 'unavailable');
   } finally {
-    empty.layer.destroy();
-    empty.restore();
+    empty.destroy();
   }
 });
 
@@ -351,8 +386,7 @@ test('a capped read says so', async () => {
     assert.equal(stats.saturated, true);
     assert.equal(stats.loadingLabel, 'Coverage limited — zoom in');
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
@@ -383,11 +417,11 @@ test('a click opens the card with the live count, type and restrictions', async 
   );
   try {
     await h.layer.update();
+    assert.equal(h.card(), null, 'nothing selected yet');
     h.click('parking:a');
-    assert.equal(h.selected?.id, 'parking:a');
-    const entity = h.entity('parking:a');
-    assert.equal(entity.gevLabelModel.title, 'LBBW (Hbf.)');
-    assert.deepEqual(entity.gevLabelModel.details, [
+    let card = h.card();
+    assert.equal(card.title, 'LBBW (Hbf.)');
+    assert.deepEqual(card.details, [
       'PARKING · UNDERGROUND GARAGE',
       '992 FREE OF 1,280',
       'LIVE · UPDATED 4M AGO',
@@ -396,27 +430,40 @@ test('a click opens the card with the live count, type and restrictions', async 
       'Heilbronner Straße 9, 70173 Stuttgart',
       'MobiData BW · ParkAPI, dl-de/by-2-0 · Stadt Stuttgart',
     ]);
-    assert.equal(css(entity), '#ffffff');
+    assert.equal(card.accent, '#3ddc84');
+    // As every selected card: it comes and goes with the click, and hides
+    // behind the planet.
+    assert.equal(card.stateless, true);
+    assert.equal(card.horizonCull, true);
+    assert.equal(h.item('parking:a').color, '#ffffff');
+    assert.equal(h.item('parking:a').pixelSize, 11 + 4, 'selected grows');
     // The card leads to the cached floor, not to sea level.
-    const anchor = Cesium.Cartographic.fromCartesian(
-      entity.gevDisplayPosition(),
-    );
-    assert.ok(Math.abs(anchor.height - 245) < 1e-6);
+    const anchor = toLonLatH(card.position);
+    assert.ok(Math.abs(anchor.height - 245) < 1e-6, String(anchor.height));
+    assert.ok(Math.abs(anchor.lat - 48.776) < 1e-9);
     h.click('parking:b');
-    const unnamed = h.entity('parking:b');
-    assert.equal(unnamed.gevLabelModel.title, 'Parking site');
-    assert.deepEqual(unnamed.gevLabelModel.details, [
+    card = h.card();
+    assert.equal(card.title, 'Parking site');
+    assert.deepEqual(card.details, [
       'PARKING · SURFACE CAR PARK',
       '40 SPACES · NO LIVE COUNT',
       'MobiData BW · ParkAPI, dl-de/by-2-0',
     ]);
-    assert.equal(css(entity), '#3ddc84', 'the first is released');
+    assert.equal(h.item('parking:a').color, '#3ddc84', 'the first is released');
+    assert.equal(h.item('parking:b').color, '#ffffff');
+    h.click('parking:b');
+    assert.equal(
+      h.card(),
+      null,
+      'clicking the selected site again releases it',
+    );
+    assert.equal(h.item('parking:b').color, '#9aa4ad');
+    h.click('parking:a');
     h.click(null);
-    assert.equal(h.selected, null);
-    assert.equal(css(unnamed), '#9aa4ad');
+    assert.equal(h.card(), null, 'empty map releases it');
+    assert.equal(h.item('parking:a').color, '#3ddc84');
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
@@ -443,20 +490,21 @@ test('a poll that keeps the selected site refreshes its card in place', async ()
     h.click('parking:a');
     free = 4;
     await h.layer.update();
-    const entity = h.entity('parking:a');
-    assert.equal(h.selected?.id, 'parking:a');
-    assert.equal(entity.gevLabelModel.details[1], '4 FREE OF 200');
-    assert.deepEqual(h.refreshed, ['parking:a']);
-    assert.equal(css(entity), '#ffffff', 'still drawn as selected');
+    assert.equal(h.card().id, 'parking-card:parking:a');
+    assert.equal(h.card().details[1], '4 FREE OF 200');
+    assert.equal(
+      h.item('parking:a').color,
+      '#ffffff',
+      'still drawn as selected',
+    );
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
 test('a read without the selected site closes its card', async () => {
-  // Flying from one city to another replaces every record; a card left on
-  // the shared selection would point at a site no longer drawn.
+  // Flying from one city to another replaces every record; a card left open
+  // would point at a site no longer drawn.
   let reads = 0;
   const h = harness(async () =>
     snapshot(
@@ -468,27 +516,53 @@ test('a read without the selected site closes its card', async () => {
   try {
     await h.layer.update();
     h.click('parking:a');
-    assert.equal(h.selected?.id, 'parking:a');
+    assert.equal(h.card().title, 'Stuttgart');
     await h.layer.update();
-    assert.equal(h.selected, null);
-    assert.equal(css(h.entity('parking:b')), '#3ddc84');
+    assert.equal(h.card(), null);
+    assert.equal(h.item('parking:b').color, '#3ddc84');
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
-test('another layer taking the selection releases this one', async () => {
+test('another layer’s object or card on top leaves this selection alone; empty map releases it', async () => {
   const h = harness(async () => snapshot([site('a')]));
   try {
     await h.layer.update();
     h.click('parking:a');
-    h.selected = { id: 'flight:abc', layerId: 'flights' };
-    globalThis.window.dispatchEvent(new Event('gev:entity-selected'));
-    assert.equal(css(h.entity('parking:a')), '#3ddc84');
+    h.clickOther('flight:abc');
+    assert.equal(h.card()?.title, 'a', 'another layer’s marker is its click');
+    h.cardHits.top = { sourceId: 'flights', entryId: 'flight-card:abc' };
+    h.click(null);
+    assert.equal(h.card()?.title, 'a', 'another layer’s card takes the click');
+    h.cardHits.top = null;
+    h.click(null);
+    assert.equal(h.card(), null);
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
+  }
+});
+
+test('clicks reach the layer through the input dispatcher only while it is on', async () => {
+  const h = harness(async () => snapshot([site('a')]));
+  try {
+    await h.layer.update();
+    // The dispatcher holds the layer's click handler while it is on.
+    assert.equal(h.input.input.subscriberCount(), 1);
+    h.layer.disable();
+    assert.equal(h.input.input.subscriberCount(), 0);
+    h.click('parking:a');
+    assert.equal(h.card(), null, 'a disabled layer takes no click');
+    h.layer.enable();
+    assert.equal(h.input.input.subscriberCount(), 1);
+    h.layer.enable();
+    assert.equal(
+      h.input.input.subscriberCount(),
+      1,
+      'enable twice listens once',
+    );
+  } finally {
+    h.destroy();
   }
 });
 
@@ -505,13 +579,24 @@ test('SHOW NEAREST selects the closest loaded site and flies to it', async () =>
     assert.equal(chip.label, 'SHOW NEAREST');
     assert.equal(chip.disabled, false);
     assert.equal(chip.onClick(), true);
-    assert.equal(h.selected?.id, 'parking:near');
+    assert.equal(h.card().id, 'parking-card:parking:near');
     assert.equal(h.flights.length, 1);
-    h.viewer.trackedEntity = {};
-    assert.equal(h.layer.getRowControls().chips[0].disabled, true);
+    const { sphere, options } = h.flights[0];
+    assert.equal(sphere.radius, 30);
+    assert.ok(Math.abs(toLonLatH(sphere.center).height - 245) < 1e-6);
+    assert.deepEqual(options.offset, {
+      heading: 0,
+      pitch: -Math.PI / 4,
+      range: 800,
+    });
+    // A followed object keeps the camera: the chip is off and does nothing.
+    h.camera.camera.followed = { key: 'flights:abc' };
+    const followed = h.layer.getRowControls().chips[0];
+    assert.equal(followed.disabled, true);
+    assert.equal(followed.onClick(), false);
+    assert.equal(h.flights.length, 1);
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
@@ -533,8 +618,26 @@ test('OPERATOR PAGE opens only the selected site’s published link', async () =
     assert.equal(page().onClick(), true);
     assert.deepEqual(h.opened, ['https://example.org/garage']);
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
+  }
+});
+
+test('the panel is told when a load settles and when the selection changes', async () => {
+  let invalidations = 0;
+  const h = harness(async () => snapshot([site('a')]), {
+    panel: { invalidate: () => invalidations++ },
+  });
+  try {
+    await h.layer.update();
+    const afterLoad = invalidations;
+    assert.ok(afterLoad >= 1, 'a settled load repaints the row');
+    h.click('parking:a');
+    assert.ok(invalidations > afterLoad, 'a selection repaints the chips');
+    const afterSelect = invalidations;
+    h.click(null);
+    assert.ok(invalidations > afterSelect, 'a release repaints them too');
+  } finally {
+    h.destroy();
   }
 });
 
@@ -549,42 +652,120 @@ test('the layer re-reads free counts on its own poll until disabled', async (t) 
     await h.layer.update();
     assert.equal(reads, 1);
     t.mock.timers.tick(PARKING_POLL_MS);
-    await new Promise((resolve) => setImmediate(resolve));
+    await settle();
     assert.equal(reads, 2);
     assert.equal(h.layer.getStats().count, 1);
     h.layer.disable();
     t.mock.timers.tick(PARKING_POLL_MS * 2);
-    await new Promise((resolve) => setImmediate(resolve));
+    await settle();
     assert.equal(reads, 2, 'no poll after disable');
     // Re-enabling runs one poll, not the old one beside a new one.
     h.layer.enable();
     t.mock.timers.tick(PARKING_POLL_MS);
-    await new Promise((resolve) => setImmediate(resolve));
+    await settle();
     assert.equal(reads, 3);
     // The manager ticks the row itself only for a layer without an interval.
     assert.equal(h.layer.updateInterval, 0);
   } finally {
-    h.layer.destroy();
-    h.restore();
+    h.destroy();
   }
 });
 
-test('destroy releases the data source, listeners, pick owner and source cache', async () => {
+test('the request box follows the ground at the view centre and the camera range', async () => {
+  const h = harness(async () => snapshot([]));
+  try {
+    await h.layer.update();
+    // 2,000 m above the ground: a box 2,000 m / 111,320 m per degree each way.
+    const span = 2000 / 111_320;
+    const [box] = h.boxes;
+    assert.ok(Math.abs(box.south - (48.776 - span)) < 1e-6, box.south);
+    assert.ok(Math.abs(box.north - (48.776 + span)) < 1e-6, box.north);
+    const lonSpan = span / Math.cos((48.776 * Math.PI) / 180);
+    assert.ok(Math.abs(box.west - (9.18 - lonSpan)) < 1e-6, box.west);
+    assert.ok(Math.abs(box.east - (9.18 + lonSpan)) < 1e-6, box.east);
+  } finally {
+    h.destroy();
+  }
+});
+
+test('a renderer that cannot pick the ellipsoid reads the view rectangle; sky reads nothing', async () => {
+  const rectangle = { south: 48.76, west: 9.15, north: 48.79, east: 9.2 };
+  const rectangular = harness(async () => snapshot([site('a')]), {
+    query: {},
+  });
+  try {
+    rectangular.camera.camera.rectangle = rectangle;
+    await rectangular.layer.update();
+    assert.deepEqual(rectangular.boxes, [rectangle]);
+    // A rectangle across the antimeridian is never city-scale.
+    rectangular.camera.camera.rectangle = {
+      ...rectangle,
+      west: 179,
+      east: -179,
+    };
+    await rectangular.layer.update();
+    assert.equal(rectangular.boxes.length, 1, 'no read for that view');
+    assert.equal(rectangular.layer.getStats().status, 'zoom-in');
+  } finally {
+    rectangular.destroy();
+  }
+  const sky = harness(async () => snapshot([site('a')]), {
+    query: { pickEllipsoid: () => null },
+  });
+  try {
+    sky.camera.camera.rectangle = rectangle;
+    assert.equal(await sky.layer.update(), false);
+    assert.equal(sky.boxes.length, 0, 'over sky there is nothing to ask for');
+    assert.equal(sky.layer.getStats().status, 'zoom-in');
+  } finally {
+    sky.destroy();
+  }
+});
+
+test('a camera that settles reads the view once, after the debounce', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness(async () => snapshot([site('a')]));
+  try {
+    h.camera.emit('moveEnd');
+    h.camera.emit('moveEnd');
+    assert.equal(h.boxes.length, 0, 'nothing is asked while it settles');
+    t.mock.timers.tick(299);
+    assert.equal(h.boxes.length, 0);
+    t.mock.timers.tick(1);
+    await settle();
+    assert.equal(h.boxes.length, 1, 'two moves, one read');
+    assert.equal(h.items().length, 1);
+    // A disabled layer reads nothing when the camera settles.
+    h.layer.disable();
+    h.camera.emit('moveEnd');
+    t.mock.timers.tick(1000);
+    await settle();
+    assert.equal(h.boxes.length, 1);
+  } finally {
+    h.destroy();
+  }
+});
+
+test('disable draws nothing and destroy releases the set, listeners, pick owner, click handler and source cache', async () => {
   const h = harness(async () => snapshot([site('a')]));
   try {
     await h.layer.update();
-    assert.equal(h.viewer.camera.moveEnd.numberOfListeners, 1);
+    h.click('parking:a');
+    assert.equal(h.camera.listenerCount('moveEnd'), 1);
+    h.layer.disable();
+    assert.equal(h.card(), null, 'disable closes the card');
+    assert.equal(h.items().length, 0);
+    assert.equal(picking.findPickOwner('parking:a'), null);
     h.layer.destroy();
-    assert.equal(h.added.length, 0);
-    assert.equal(h.viewer.camera.moveEnd.numberOfListeners, 0);
-    assert.equal(h.owners.size, 0);
-    assert.equal(h.contexts.size, 0);
+    assert.equal(h.set(), undefined, 'the set is disposed');
+    assert.equal(h.camera.listenerCount('moveEnd'), 0);
+    assert.equal(h.input.input.subscriberCount(), 0);
     assert.equal(h.destroyed, 1);
     // A fresh init on the same layer is allowed after destroy.
     h.layer.init(h.viewer);
-    assert.equal(h.added.length, 1);
-    h.layer.destroy();
+    assert.equal(h.set()?.show, false);
+    assert.equal(h.camera.listenerCount('moveEnd'), 1);
   } finally {
-    h.restore();
+    h.destroy();
   }
 });
