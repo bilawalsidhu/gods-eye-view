@@ -65,7 +65,16 @@ function recordingTrail() {
   };
 }
 
-function trackedHarness({ liveFixes = [], trace = null, nowMs, floor, head }) {
+function trackedHarness({
+  liveFixes = [],
+  trace = null,
+  nowMs,
+  floor,
+  head,
+  placed = false,
+  placedPast = false,
+  warmingUp = false,
+}) {
   const trail = recordingTrail();
   const svc = services({ trails: trail, floor });
   const flightState = createFlightState({
@@ -104,7 +113,10 @@ function trackedHarness({ liveFixes = [], trace = null, nowMs, floor, head }) {
     services: svc,
     parts: {
       motion: {
-        _isTrackWarmingUp: () => false,
+        _isTrackWarmingUp: () => warmingUp,
+        _trackedPlaced: () => placed,
+        _trackedPlacedPast: () => placed && placedPast,
+        _trackedDisplayCached: () => head ?? null,
         _trackedTrailCached: () => head ?? null,
         _trackedDisplayPosition: () => head ?? null,
         _trackedModelCenterWorld: () => null,
@@ -113,12 +125,10 @@ function trackedHarness({ liveFixes = [], trace = null, nowMs, floor, head }) {
     },
     layer: {},
   });
-  const headPositions = () =>
-    added
-      .find((definition) =>
-        String(definition.id).startsWith('gev-trail:mil-head-'),
-      )
-      .polyline.positions.getValue();
+  // The live head the trail would draw now.
+  const headPositions = () => {
+    return tracking._trailHeadPositions();
+  };
   return { trail, tracking, flightState, headPositions };
 }
 
@@ -164,6 +174,32 @@ test('a multi-leg military trace becomes separate segments with no line across a
   assert.deepEqual(
     trail.last().map((segment) => segment.length),
     [5, 5, 8],
+  );
+});
+
+test('the military trace read on selection replaces the reports seeded from the polls, up to its newest point', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 0, 0);
+  // Where the aircraft was drawn at each poll, 20 s apart over the last two
+  // minutes: not the source's points.
+  const liveFixes = Array.from({ length: 7 }, (_, i) => ({
+    timeMs: t0 + 8 * MINUTE + i * 20_000,
+    lat: 35.001,
+    lon: -106 + (8 * 60 + i * 20) * 0.002,
+  }));
+  // The trace: a point every 5 s for ten minutes, through the polls' span.
+  const trace = Array.from({ length: 121 }, (_, i) =>
+    point(t0 + i * 5_000, 35, -106 + i * 5 * 0.002),
+  );
+  const { flightState, tracking } = trackedHarness({
+    liveFixes,
+    trace,
+    nowMs: t0 + 10 * MINUTE,
+  });
+  tracking._startTrail('ae0001');
+  await settle();
+  assert.deepEqual(
+    flightState._trailFixes.map((fix) => fix.timeMs),
+    trace.map((fix) => fix.observedAtMs),
   );
 });
 
@@ -257,4 +293,81 @@ test('a full 24 h military trace fits within TRAIL_MAX_POINTS without thinning',
   await settle();
   assert.ok(TRAIL_MAX_POINTS >= day + 500);
   assert.equal(flightState._trailFixes.length, day + 1);
+});
+
+test('a placed military aircraft drawn ahead of the display delay keeps its trail joined to it', () => {
+  const t0 = Date.UTC(2026, 10, 8, 0, 0);
+  const liveFixes = [0, 1, 2, 3].map((i) => ({
+    timeMs: t0 + i * MINUTE,
+    lat: 50,
+    lon: 1 + i * 0.12,
+  }));
+  // Warming up by the layer's own delay; the placement draws it between the
+  // third and fourth reports.
+  const near = Cesium.Cartesian3.fromDegrees(1.3, 50, 9_000);
+  const harness = trackedHarness({
+    liveFixes,
+    nowMs: t0 + 3.5 * MINUTE,
+    head: near,
+    placed: true,
+    warmingUp: true,
+  });
+  harness.flightState._displayDelay = { currentMs: 10 * MINUTE };
+  harness.tracking._startTrail('ae0001');
+  const body = harness.trail.last()[0];
+  assert.equal(harness.trail.last().length, 1);
+  assert.ok(
+    Cesium.Cartesian3.distance(
+      body[body.length - 1],
+      Cesium.Cartesian3.fromDegrees(1.24, 50, 9_000),
+    ) < 1,
+  );
+  const drawn = harness.headPositions();
+  assert.ok(drawn.length >= 2);
+  assert.ok(Cesium.Cartesian3.distance(drawn[0], body[body.length - 1]) < 1);
+  assert.ok(Cesium.Cartesian3.distance(drawn[drawn.length - 1], near) < 1);
+});
+
+test('a placed aircraft coasting past its newest fix over an earlier lap keeps its whole trail', () => {
+  // Circuits: east along 50 N, a turn back, then east along the same line
+  // again; the second pass's newest report is partway along the first.
+  const t0 = Date.UTC(2026, 10, 8, 0, 0);
+  const liveFixes = [
+    [1.0, 50],
+    [1.02, 50],
+    [1.04, 50],
+    [1.06, 50],
+    [1.03, 50.02],
+    [0.98, 50],
+    [1.0, 50],
+    [1.02, 50],
+  ].map(([lon, lat], i) => ({ timeMs: t0 + i * MINUTE, lat, lon }));
+  // Coasting on, the aircraft is right over the first pass's fourth report.
+  const over = Cesium.Cartesian3.fromDegrees(1.06, 50, 9_000);
+  const newest = Cesium.Cartesian3.fromDegrees(1.02, 50, 9_000);
+  const lastBodyPoint = (h) => {
+    const segments = h.trail.last();
+    const body = segments[segments.length - 1];
+    return body[body.length - 1];
+  };
+  const options = {
+    liveFixes,
+    nowMs: t0 + 9 * MINUTE,
+    head: over,
+    placed: true,
+  };
+  // The placement says it is past the newest fix: the body runs to the
+  // newest report and the head joins that to the aircraft.
+  const h = trackedHarness({ ...options, placedPast: true });
+  h.flightState._displayDelay = { currentMs: 0 };
+  h.tracking._startTrail('ae0001');
+  assert.ok(Cesium.Cartesian3.distance(lastBodyPoint(h), newest) < 1);
+  const drawn = h.headPositions();
+  assert.ok(Cesium.Cartesian3.distance(drawn[0], newest) < 1);
+  assert.ok(Cesium.Cartesian3.distance(drawn[drawn.length - 1], over) < 1);
+  // Read only by where it is drawn, it would be taken for the first pass.
+  const byPosition = trackedHarness(options);
+  byPosition.flightState._displayDelay = { currentMs: 0 };
+  byPosition.tracking._startTrail('ae0001');
+  assert.ok(Cesium.Cartesian3.distance(lastBodyPoint(byPosition), over) < 1);
 });

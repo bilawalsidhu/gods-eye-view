@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 
 import { getWorldPacket } from './worldPacket.js';
+import { bindRenderer } from '../render/rendererOf.js';
+import { createStubRenderer } from '../render/stub/index.js';
 import { createGevActionRunner } from '../voice/gevActions.js';
 
 function withoutVoicePresentation(result) {
@@ -18,6 +20,9 @@ function harness() {
   const viewer = {
     trackedEntity: undefined,
     clock: { onTick: { addEventListener: () => () => {} } },
+    get canvas() {
+      return this.scene.canvas;
+    },
     scene: {
       canvas: {
         clientWidth: 1200,
@@ -60,6 +65,14 @@ function harness() {
     getCockpitState: () => null,
     getControlState: () => ({ hud: { visible: 'auto' } }),
   };
+  // The packet reads the eye from the camera port of the renderer bound to
+  // the scene object.
+  const renderer = createStubRenderer();
+  renderer.camera.setView({
+    destination: { lon: -97.74, lat: 30.26, height: 500 },
+    orientation: { heading: 0, pitch: Cesium.Math.toRadians(-45), roll: 0 },
+  });
+  bindRenderer(viewer, renderer);
   return { viewer, dataManager, styleManager };
 }
 
@@ -188,9 +201,15 @@ function pinnedHarness() {
       [
         'military-awareness',
         module({
-          getContextSnapshot: () => ({ snapshot: true }),
-          contactsWindowFromSnapshot: (snapshot) =>
-            snapshot ? { windowMin: 30, count: 4 } : null,
+          getContextSnapshot: () => ({
+            subject: { label: 'Fixture subject' },
+            radiusM: 30_000,
+            cohorts: [
+              { id: 'flights', count: 3, complete: true },
+              { id: 'military', count: 1, complete: true },
+              { id: 'ais-live-vessels', count: 2 },
+            ],
+          }),
         }),
       ],
     ]),
@@ -212,10 +231,8 @@ function pinnedHarness() {
   return { viewer, dataManager, styleManager, sceneDirector };
 }
 
-// Captured from main's get_current_view_state before the extraction
-// (bilawalsidhu/gods-eye-view@3d8e1ef0) with Date.now pinned to PINNED_NOW,
-// minus the speech envelope. Key order is part of the contract.
-const PRE_EXTRACTION_PAYLOAD = {
+// get_current_view_state with Date.now pinned to PINNED_NOW, minus the speech envelope. Key order is part of the contract.
+const VIEW_STATE_PAYLOAD = {
   ok: true,
   action: 'get_current_view_state',
   camera: {
@@ -231,7 +248,15 @@ const PRE_EXTRACTION_PAYLOAD = {
     modeInternal: 'flights',
     enteringInternal: null,
     priorModeInternal: null,
-    contactsWindow: { windowMin: 30, count: 4 },
+    contactsWindow: {
+      centeredOn: 'Fixture subject',
+      radiusKm: 30,
+      aircraft: 4,
+      flights: 3,
+      military: 1,
+      vessels: 2,
+      complete: true,
+    },
   },
   cockpit: { active: false },
   controls: { hud: { visible: 'auto' } },
@@ -300,22 +325,15 @@ const PRE_EXTRACTION_PAYLOAD = {
   },
 };
 
-function assertPinnedPayload(actual) {
-  assert.deepEqual(actual, PRE_EXTRACTION_PAYLOAD);
-  // deepEqual ignores key order; the serialized form does not.
-  assert.equal(JSON.stringify(actual), JSON.stringify(PRE_EXTRACTION_PAYLOAD));
-}
-
-test('World Packet matches the pre-extraction get_current_view_state payload', () => {
-  const packet = getWorldPacket({ ...pinnedHarness(), now: PINNED_NOW });
-  assertPinnedPayload(packet);
-});
-
-test('voice get_current_view_state still returns the pre-extraction payload', async (t) => {
+test('get_current_view_state keeps its payload fields and key order', async (t) => {
   t.mock.method(Date, 'now', () => PINNED_NOW);
-  const runner = createGevActionRunner(pinnedHarness());
-  const voice = await runner('get_current_view_state');
-  assertPinnedPayload(withoutVoicePresentation(voice));
+  const voice = await createGevActionRunner(pinnedHarness())(
+    'get_current_view_state',
+  );
+  const packet = withoutVoicePresentation(voice);
+  assert.deepEqual(packet, VIEW_STATE_PAYLOAD);
+  // deepEqual ignores key order; the serialized form does not.
+  assert.equal(JSON.stringify(packet), JSON.stringify(VIEW_STATE_PAYLOAD));
 });
 
 test('World Packet ages feeds against the clock when now is not a finite number', (t) => {

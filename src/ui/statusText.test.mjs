@@ -3,20 +3,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale, t } from '../i18n/index.js';
+import { inLocale } from '../testSupport/inLocale.mjs';
 import {
   translateFeedError,
   translateStatusLine,
   translateStatusMessage,
 } from './statusText.js';
-
-function inLocale(locale, run) {
-  setLocale(locale);
-  try {
-    return run();
-  } finally {
-    setLocale('en');
-  }
-}
 
 const STATUS_LINES = [
   'feed 1090 unreachable',
@@ -32,7 +24,7 @@ test('en: status lines and errors show as they came', () => {
   setLocale('en');
   for (const text of [
     ...STATUS_LINES,
-    'ECCC HTTP 503',
+    'Provider HTTP 503',
     'GNSS feed unavailable (HTTP 503)',
     'Upstream response too large',
   ]) {
