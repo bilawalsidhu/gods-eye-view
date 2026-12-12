@@ -383,6 +383,22 @@ test("Runs here lists the area's runs and opens one", async (t) => {
   assert.deepEqual(opened, [run.runId]);
 });
 
+test('a run in Runs here is a framed card: its workflow icon, name, Live while live, its result, and an arrow', async (t) => {
+  const { store } = mount(t, 'import:i1:0');
+  const { run } = store.start({ workflowId: 'things', scope: importedScopeOf(PORT) });
+  await settle();
+  const card = $(`[data-area-run="${run.runId}"]`);
+  assert.equal(card.classList.contains('area-page__run-card'), true);
+  assert.equal(card.querySelector('.area-page__run-icon').textContent.trim(), 'play_circle', 'a workflow without an icon of its own');
+  assert.match(card.querySelector('.area-page__run-name').textContent, /Things/);
+  assert.equal(card.querySelector('.area-page__run-result').textContent.trim().length > 0, true);
+  assert.equal(card.querySelector('.area-page__run-arrow').textContent.trim(), 'chevron_right');
+  assert.equal(Boolean(card.querySelector('[data-area-run-live]')), false, 'not live');
+  store.runs = store.runs.map((entry) => (entry.runId === run.runId ? { ...entry, liveOn: true } : entry));
+  await settle();
+  assert.equal($(`[data-area-run="${run.runId}"] [data-area-run-live]`).textContent.trim(), 'Live');
+});
+
 test('Back returns to the list, and Zoom flies to the feature', async (t) => {
   const { areas, calls } = mount(t, 'import:i1:0');
   await settle();

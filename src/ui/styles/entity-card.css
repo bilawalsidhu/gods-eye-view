@@ -2070,6 +2070,9 @@ body.mobile-shell .areas-tick {
   text-align: end;
 }
 .area-page__run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2081,6 +2084,59 @@ body.mobile-shell .areas-tick {
   gap: 8px;
   width: 100%;
   text-align: start;
+}
+/* A run in Runs here is a framed card: its workflow's icon, its name over
+   its result, Live while it holds the map, and an arrow to open it. */
+.area-page .area-page__run-card {
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  background: rgba(54, 220, 255, 0.04);
+  border: 1px solid rgba(54, 220, 255, 0.28);
+  border-radius: 8px;
+}
+.area-page .area-page__run-card:hover,
+.area-page .area-page__run-card:focus-visible {
+  background: rgba(54, 220, 255, 0.09);
+  border-color: rgba(54, 220, 255, 0.5);
+}
+.area-page__run-icon {
+  flex: none;
+  color: #36dcff;
+  font-size: 1.15rem;
+}
+.area-page__run-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.area-page__run-name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-page__run-result {
+  overflow: hidden;
+  color: rgba(225, 236, 242, 0.62);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-page__run-card .workflow-runs__live {
+  flex: none;
+  margin-inline-end: 0;
+  align-self: flex-start;
+}
+.area-page__run-arrow {
+  flex: none;
+  color: rgba(225, 236, 242, 0.55);
+  font-size: 1rem;
 }
 
 /* Context's Runs (RunDetail.vue): one run's title, place and state, its

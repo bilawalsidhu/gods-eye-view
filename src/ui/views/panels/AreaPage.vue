@@ -198,6 +198,9 @@ watch(
 onBeforeUnmount(() => display.act('highlightGeoImportFeature', null));
 
 const here = computed(() => areaRuns(props.areaId, runs.value));
+// A run's card shows its workflow's icon.
+const runIcon = (run) =>
+  workflows.value?.find?.((def) => def.workflowId === run.workflowId)?.icon ?? 'play_circle';
 function openRun(run) {
   store.openRun(run.runId);
   store.show();
@@ -241,9 +244,14 @@ function openRun(run) {
       <h4 class="drawn-shape-workflows__head" data-area-runs-head>{{ t('Runs here · {n}', { n: formatNumber(here.length) }) }}</h4>
       <ul class="area-page__run-list">
         <li v-for="run in here" :key="run.runId">
-          <UiButton class="area-page__run" :data-area-run="run.runId" @click="openRun(run)">
-            <span class="nearby-lists__name">{{ runName(run) }}</span>
-            <span class="nearby-lists__meta">{{ runText(runStatusText(run)) }}</span>
+          <UiButton class="area-page__run area-page__run-card" :data-area-run="run.runId" @click="openRun(run)">
+            <UiIcon class="area-page__run-icon" :name="runIcon(run)" :size="null" />
+            <span class="area-page__run-text">
+              <span class="area-page__run-name">{{ runName(run) }}</span>
+              <span class="area-page__run-result">{{ runText(runStatusText(run)) }}</span>
+            </span>
+            <span v-if="run.liveOn" class="workflow-runs__live" data-area-run-live>{{ t('Live') }}</span>
+            <UiIcon class="area-page__run-arrow" name="chevron_right" :size="null" />
           </UiButton>
         </li>
       </ul>
