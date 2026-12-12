@@ -103,6 +103,15 @@ export function createTransitLayer({
         services.render.governorRequestRender('transit-selection');
         return true;
       },
+      /**
+       * Warm the server feed catalog without enabling the layer or starting
+       * snapshots, timers, proximity checks or viewer work.
+       * @param {{ signal?: AbortSignal | null }} [options]
+       * @returns {Promise<ReadonlyArray<object> | undefined>}
+       */
+      prepareCoverage(options) {
+        return parts.viewport.prepareCoverage(options);
+      },
     },
   );
   Object.defineProperty(layer, 'testing', { value: parts.testing });

@@ -47,6 +47,120 @@ export function createViewport({ state, services, parts, source }) {
   }
 
   /**
+   * Resolve and detach every pending `prepareCoverage` caller awaiting `request`.
+   * @param {object} request
+   * @param {ReadonlyArray<object>|undefined} result
+   */
+  function settleWaiters(request, result) {
+    if (!request?.waiters?.size) return;
+    const waiters = [...request.waiters];
+    request.waiters.clear();
+    for (const waiter of waiters) waiter.finish(result);
+  }
+
+  /**
+   * Attach one `prepareCoverage` caller to an in-flight catalog request.
+   * Aborting the caller's signal resolves only that caller with `undefined`,
+   * and aborts the shared fetch only when neither the live layer nor any
+   * remaining caller still needs it.
+   * @param {object} request
+   * @param {AbortSignal|null|undefined} signal
+   * @returns {Promise<ReadonlyArray<object>|undefined>}
+   */
+  function awaitCatalogRequest(request, signal) {
+    if (state._destroyed || signal?.aborted) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        request.waiters.delete(waiter);
+        waiter.finish(undefined);
+        if (
+          state._catalogRequest === request &&
+          !request.layerNeeds &&
+          request.waiters.size === 0
+        ) {
+          state._catalogRequest = null;
+          request.controller.abort();
+        }
+      };
+      const waiter = {
+        finish(result) {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener?.('abort', onAbort);
+          resolve(result);
+        },
+      };
+      request.waiters.add(waiter);
+      signal?.addEventListener?.('abort', onAbort, { once: true });
+    });
+  }
+
+  function beginCatalogRequest({ layerNeeds }) {
+    clearTimeout(state._catalogRetryTimer);
+    state._catalogRetryTimer = null;
+    const request = {
+      controller: new AbortController(),
+      layerNeeds,
+      waiters: new Set(),
+    };
+    state._catalogRequest = request;
+    return request;
+  }
+
+  async function runCatalogRequest(request) {
+    const { controller } = request;
+    try {
+      const catalog = await source.getFeeds({ signal: controller.signal });
+      if (state._destroyed || state._catalogRequest !== request) {
+        settleWaiters(request, undefined);
+        return;
+      }
+      const feeds = transitFeedsWithCatalog(catalog);
+      state._catalogFeeds = feeds;
+      state._catalogFailures = 0;
+      state._catalogRetryAt = 0;
+      state._catalogRequest = null;
+      const added = feeds.length - TRANSIT_ENABLED_FEEDS.length;
+      if (added > 0)
+        console.log(`[Data:Transit] Catalog adds ${added} GTFS-RT feeds`);
+      settleWaiters(request, feeds);
+      if (state._enabled) runProximityCheck();
+    } catch (error) {
+      if (
+        state._destroyed ||
+        controller.signal.aborted ||
+        error?.name === 'AbortError' ||
+        state._catalogRequest !== request
+      ) {
+        settleWaiters(request, undefined);
+        return;
+      }
+      state._catalogRequest = null;
+      state._catalogFailures += 1;
+      const delay = catalogRetryDelayMs(state._catalogFailures);
+      // Kept across disable and enable, so the backoff holds either way.
+      state._catalogRetryAt = Date.now() + delay;
+      console.warn(
+        `[Data:Transit] feed catalog unavailable, trying again in ${Math.round(delay / 1000)}s:`,
+        error?.message || error,
+      );
+      settleWaiters(request, undefined);
+      if (!state._enabled) return;
+      if (state._catalogRetryTimer === null) {
+        state._catalogRetryTimer = setTimeout(() => {
+          state._catalogRetryTimer = null;
+          if (state._enabled && !state._destroyed) loadCatalog();
+        }, delay);
+      }
+    } finally {
+      if (state._catalogRequest === request) state._catalogRequest = null;
+      settleWaiters(request, undefined);
+    }
+  }
+
+  /**
    * Read the server's feed catalog once per layer instance, when the source
    * has one (`getFeeds`), once the layer is on: its feeds are polled below
    * the altitude gate and marked above it. A server may serve feeds this build does not
@@ -57,7 +171,11 @@ export function createViewport({ state, services, parts, source }) {
    * catalogRetryDelayMs while the layer is on.
    */
   function loadCatalog() {
-    if (state._catalogFeeds || state._catalogRequest) return;
+    if (state._destroyed || state._catalogFeeds) return;
+    if (state._catalogRequest) {
+      state._catalogRequest.layerNeeds = true;
+      return;
+    }
     if (typeof source?.getFeeds !== 'function') return;
     // A failed catalog is asked for again only once its backoff is due: a
     // camera move, or turning the layer off and on, never brings it
@@ -67,53 +185,48 @@ export function createViewport({ state, services, parts, source }) {
       if (state._catalogRetryTimer === null && state._enabled)
         state._catalogRetryTimer = setTimeout(() => {
           state._catalogRetryTimer = null;
-          if (state._enabled) loadCatalog();
+          if (state._enabled && !state._destroyed) loadCatalog();
         }, waitMs);
       return;
     }
-    const controller = new AbortController();
-    const request = { controller };
-    state._catalogRequest = request;
-    (async () => {
-      try {
-        const catalog = await source.getFeeds({ signal: controller.signal });
-        if (state._catalogRequest !== request) return;
-        const feeds = transitFeedsWithCatalog(catalog);
-        state._catalogFeeds = feeds;
-        state._catalogFailures = 0;
-        state._catalogRetryAt = 0;
-        state._catalogRequest = null;
-        const added = feeds.length - TRANSIT_ENABLED_FEEDS.length;
-        if (added > 0)
-          console.log(`[Data:Transit] Catalog adds ${added} GTFS-RT feeds`);
-        runProximityCheck();
-      } catch (error) {
-        if (error?.name === 'AbortError' || state._catalogRequest !== request)
-          return;
-        state._catalogFailures += 1;
-        const delay = catalogRetryDelayMs(state._catalogFailures);
-        // Kept across disable and enable, so the backoff holds either way.
-        state._catalogRetryAt = Date.now() + delay;
-        console.warn(
-          `[Data:Transit] feed catalog unavailable, trying again in ${Math.round(delay / 1000)}s:`,
-          error?.message || error,
-        );
-        if (!state._enabled) return;
-        state._catalogRetryTimer = setTimeout(() => {
-          state._catalogRetryTimer = null;
-          if (state._enabled) loadCatalog();
-        }, delay);
-      } finally {
-        if (state._catalogRequest === request) state._catalogRequest = null;
-      }
-    })();
+    const request = beginCatalogRequest({ layerNeeds: true });
+    void runCatalogRequest(request);
   }
 
-  function cancelCatalog() {
-    state._catalogRequest?.controller.abort();
-    state._catalogRequest = null;
+  /**
+   * Metadata-only catalog warm-up for Smart Layers before enabling the layer.
+   * Reuses any loaded catalog or in-flight request, honors retry backoff,
+   * cancellation and layer teardown, and performs no vehicle snapshots,
+   * timers, proximity checks or viewer work while the layer is disabled.
+   * @param {{ signal?: AbortSignal | null }} [options]
+   * @returns {Promise<ReadonlyArray<object> | undefined>}
+   */
+  async function prepareCoverage(options) {
+    const signal = options?.signal;
+    if (state._destroyed || signal?.aborted) return undefined;
+    if (state._catalogFeeds) return state._catalogFeeds;
+    if (typeof source?.getFeeds !== 'function') return pollableFeeds();
+    if (state._catalogRequest) {
+      return awaitCatalogRequest(state._catalogRequest, signal);
+    }
+    if (state._catalogRetryAt - Date.now() > 0) return undefined;
+    const request = beginCatalogRequest({ layerNeeds: state._enabled });
+    const pending = awaitCatalogRequest(request, signal);
+    void runCatalogRequest(request);
+    return pending;
+  }
+
+  function cancelCatalog({ teardown = state._destroyed } = {}) {
     clearTimeout(state._catalogRetryTimer);
     state._catalogRetryTimer = null;
+    const request = state._catalogRequest;
+    if (!request) return;
+    request.layerNeeds = false;
+    if (teardown || request.waiters.size === 0) {
+      state._catalogRequest = null;
+      request.controller.abort();
+      settleWaiters(request, undefined);
+    }
   }
 
   function getCameraAltitude(viewer = state._viewer) {
@@ -258,6 +371,7 @@ export function createViewport({ state, services, parts, source }) {
     runProximityCheck,
     onCameraChanged,
     loadCatalog,
+    prepareCoverage,
     cancelCatalog,
     pollableFeeds,
   };

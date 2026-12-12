@@ -48,6 +48,7 @@ export function createState({ services }) {
   state._cameraRevision = 0;
   state._rotationRevision = -1;
   state._enabled = false;
+  state._destroyed = false;
   state._generation = 0;
 
   /** Removes the camera port listener; null when not listening. */

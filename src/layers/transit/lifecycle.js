@@ -240,6 +240,9 @@ export function createLifecycle({ state, services, parts }) {
      * @param {object} viewer
      */
     destroy(viewer) {
+      // Marked before disable() so cancelCatalog() tears down any
+      // prepareCoverage() metadata request too.
+      state._destroyed = true;
       this.disable(viewer);
       parts.rendering.stopModels(true);
       parts.rendering.destroyMarkers(viewer);
