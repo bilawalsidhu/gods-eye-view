@@ -51,11 +51,14 @@ test("an area page's buttons are one height, 30px, as its name row's icons", () 
     'entity-card__action entity-card__action--primary area-page__run-menu',
   );
   const item = button('entity-card__action area-page__menu-item');
+  // Run a workflow here shares its row with Zoom and Copy, icons sized as
+  // the name row's.
   const row = document.createElement('div');
-  row.className = 'entity-card__action-row';
-  const zoom = button('entity-card__action');
-  const copy = button('entity-card__action');
-  row.append(zoom, copy);
+  row.className = 'area-page__run-row';
+  const zoom = button('area-page__icon-button');
+  const copy = button('area-page__icon-button');
+  const nameIcon = button('area-page__icon-button');
+  row.append(runMenu, zoom, copy);
   const controls = document.createElement('section');
   controls.className = 'drawn-shape-controls';
   const appAction = button(
@@ -63,13 +66,24 @@ test("an area page's buttons are one height, 30px, as its name row's icons", () 
   );
   controls.append(appAction);
   menu.append(item);
-  lead.append(runMenu, menu, row);
-  page.append(lead, controls);
+  lead.append(row, menu);
+  page.append(nameIcon, lead, controls);
   document.body.append(page);
-  for (const el of [runMenu, item, appAction]) {
+  assert.equal(
+    getComputedStyle(runMenu).flexGrow,
+    '1',
+    'the run button fills its row',
+  );
+  for (const el of [item, appAction]) {
     assert.equal(getComputedStyle(el).flexGrow, '0', el.className);
   }
-  for (const el of [runMenu, item, zoom, copy, appAction]) {
+  for (const el of [runMenu, item, appAction]) {
     assert.equal(getComputedStyle(el).height, '30px', el.className);
   }
+  for (const el of [zoom, copy])
+    assert.equal(
+      getComputedStyle(el).height,
+      getComputedStyle(nameIcon).height,
+      'as the name row’s icons',
+    );
 });

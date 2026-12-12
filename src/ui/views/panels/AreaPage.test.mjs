@@ -204,22 +204,36 @@ test('with no workflow to run, there is no Run a workflow here', async (t) => {
   assert.equal($('[data-area-run-menu]') === null, true);
 });
 
-test('Zoom and Copy share one row under the lead; a drawn shape has its Hide beside its name', async (t) => {
+test('Zoom and Copy are icons on Run a workflow here’s row, under Hide and Remove', async (t) => {
   mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
   await settle();
-  const row = $('[data-area-actions]');
-  assert.ok(row?.classList.contains('entity-card__action-row'), "Inspect's row of actions");
+  const row = $('[data-area-run-row]');
+  assert.ok(row, 'one row for Run a workflow here and the icons');
   assert.deepEqual(
-    [...row.querySelectorAll('[data-area-action]')].map((b) => b.dataset.areaAction),
-    ['zoom', 'copy'],
+    [...row.children].map((el) => (el.matches('[data-area-run-menu]') ? 'run' : el.dataset.areaAction)),
+    ['run', 'zoom', 'copy'],
   );
-  for (const button of row.querySelectorAll('[data-area-action]'))
-    assert.ok(button.classList.contains('entity-card__action'), 'the card action look');
-  const page = $('[data-area-page]');
-  const order = [...page.querySelectorAll('[data-area-run-menu], [data-area-actions]')];
+  const zoom = $('[data-area-action="zoom"]');
+  const copy = $('[data-area-action="copy"]');
+  assert.equal(zoom.getAttribute('aria-label'), 'Fly to');
+  assert.equal(copy.getAttribute('aria-label'), 'Copy as GeoJSON');
+  for (const button of [zoom, copy]) {
+    assert.ok(button.classList.contains('area-page__icon-button'), 'the name row’s icon look');
+    assert.equal(button.textContent.trim(), button === zoom ? 'my_location' : 'content_copy', 'icon only');
+  }
+  assert.equal($('[data-area-actions]'), null, 'no row of its own');
+  // Lined up under the name row's last two icons: same size, same gap, both at the end.
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8');
+  assert.match(css, /\.area-page__run-row \{[^}]*display: flex;[^}]*gap: 6px;/);
+});
+
+test('with no workflow to run, Zoom and Copy keep their place at the row’s end', async (t) => {
+  mount(t, 'drawn:anno-2', { connect: false });
+  await settle();
   assert.deepEqual(
-    order.map((el) => (el.matches('[data-area-actions]') ? 'row' : 'lead')),
-    ['lead', 'row'],
+    [...$('[data-area-run-row]').children].map((el) => el.dataset.areaAction),
+    ['zoom', 'copy'],
   );
 });
 
@@ -287,7 +301,7 @@ test("an imported feature's Hide hides its file, from the row; its name has no i
   const { calls } = mount(t, 'import:i1:0');
   await settle();
   assert.deepEqual(
-    [...$('[data-area-actions]').querySelectorAll('[data-area-action]')].map((b) => b.dataset.areaAction),
+    [...$('[data-area-run-row]').querySelectorAll('[data-area-action]')].map((b) => b.dataset.areaAction),
     ['zoom', 'hide', 'copy'],
   );
   assert.equal($$('[data-area-title-row] [data-area-action]').length, 0);
@@ -415,7 +429,7 @@ test("Back returns to the list, and 'Fly to' flies to the feature, in the Contex
   const { areas, calls } = mount(t, 'import:i1:0');
   await settle();
   const fly = $('[data-area-action="zoom"]');
-  assert.equal(fly.textContent.replace('my_location', '').trim(), 'Fly to');
+  assert.equal(fly.getAttribute('aria-label'), 'Fly to');
   $('[data-area-action="zoom"]').click();
   assert.deepEqual(calls.at(-1), ['flyToGeoImportFeature', 'i1', 0]);
   $('[data-area-back]').click();

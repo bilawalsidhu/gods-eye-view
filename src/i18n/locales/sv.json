@@ -5195,7 +5195,6 @@
   "polygon": "polygon",
   "line": "linje",
   "point": "punkt",
-  "Copy": "Kopiera",
   "Copy as GeoJSON": "Kopiera som GeoJSON",
   "Select area…": "Välj område…",
   "Pick an area for {workflow}": "Välj ett område för {workflow}",

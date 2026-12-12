@@ -2035,9 +2035,15 @@ body.mobile-shell .areas-tick {
   gap: 0.35rem;
   margin-top: 0.3rem;
 }
+.area-page__run-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
 .area-page .entity-card__action.area-page__run-menu {
-  flex: none;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 30px;
 }
 .area-page .entity-card__action-row .entity-card__action,

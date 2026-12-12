@@ -5066,7 +5066,6 @@
   "polygon": "多邊形",
   "line": "線",
   "point": "點",
-  "Copy": "複製",
   "Copy as GeoJSON": "複製為 GeoJSON",
   "Select area…": "選擇區域…",
   "Pick an area for {workflow}": "為{workflow}選擇區域",

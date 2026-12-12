@@ -5066,7 +5066,6 @@
   "polygon": "ポリゴン",
   "line": "ライン",
   "point": "ポイント",
-  "Copy": "コピー",
   "Copy as GeoJSON": "GeoJSON としてコピー",
   "Select area…": "エリアを選択…",
   "Pick an area for {workflow}": "{workflow} のエリアを選択",

@@ -1,8 +1,9 @@
 <script setup>
 // One area's page in Context ▸ Areas: back to the list, its name and what
 // it is (a drawn shape, or which feature of which file), Run a workflow here
-// (a menu of the workflows that run on it), then Zoom and Copy as GeoJSON on
-// one row, What's inside now (AreaInside, for an outline), and the runs made
+// (a menu of the workflows that run on it) with Zoom and Copy as GeoJSON as
+// icons at the end of its row (under the name's Hide and Remove), then
+// What's inside now (AreaInside, for an outline), and the runs made
 // on it. A drawn shape's name row carries its colour and Rename, Hide and
 // Remove as small icons; an application's own actions on it follow
 // (DrawnShapeControls). An imported feature has Hide in the row, and hides
@@ -226,18 +227,18 @@ function openRun(run) {
     </div>
     <p class="area-page__subtitle" data-area-subtitle><span v-if="color && !drawn" class="area-page__color" data-area-color :style="{ background: color }" aria-hidden="true"></span>{{ subtitle }}</p>
     <div class="area-page__lead">
+      <div class="area-page__run-row" data-area-run-row>
       <UiButton v-if="fitting.length" class="entity-card__action entity-card__action--primary area-page__run-menu" data-area-run-menu :aria-expanded="String(menuOpen)" :aria-controls="`area-workflows-${areaId}`" @click="menuOpen = !menuOpen">
         <UiIcon name="play_arrow" :size="null" />{{ t('Run a workflow here') }}<UiIcon class="area-page__caret" name="arrow_drop_down" :size="null" />
       </UiButton>
+        <UiButton variant="action" class="area-page__icon-button" data-area-action="zoom" :label="t('Fly to')" @click="zoom"><UiIcon name="my_location" :size="null" /></UiButton>
+        <UiButton v-if="!drawn" variant="action" class="area-page__icon-button" data-area-action="hide" :label="hidden ? t('Show') : t('Hide')" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
+        <UiButton variant="action" class="area-page__icon-button" data-area-action="copy" :label="t('Copy as GeoJSON')" :disabled="!geojson" @click="copy"><UiIcon name="content_copy" :size="null" /></UiButton>
+      </div>
       <div v-if="menuOpen && fitting.length" :id="`area-workflows-${areaId}`" class="area-page__menu" role="group" :aria-label="t('Workflows')">
         <UiButton v-for="def in fitting" :key="def.workflowId" class="entity-card__action area-page__menu-item" :data-area-workflow="def.workflowId" :title="def.summary ? translateKnown(def.summary) : translateKnown(def.title)" @click="runWorkflow(def)">
           <UiIcon :name="def.icon ?? 'play_circle'" :size="null" />{{ translateKnown(def.title) }}
         </UiButton>
-      </div>
-      <div class="entity-card__action-row area-page__actions" data-area-actions>
-        <UiButton class="entity-card__action" data-area-action="zoom" @click="zoom"><UiIcon name="my_location" :size="null" />{{ t('Fly to') }}</UiButton>
-        <UiButton v-if="!drawn" class="entity-card__action" data-area-action="hide" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" />{{ hidden ? t('Show') : t('Hide') }}</UiButton>
-        <UiButton class="entity-card__action" data-area-action="copy" :title="t('Copy as GeoJSON')" :disabled="!geojson" @click="copy"><UiIcon name="content_copy" :size="null" />{{ t('Copy') }}</UiButton>
       </div>
       <p v-if="copied" class="area-page__note" data-area-copied role="status">{{ t('Copied') }}</p>
       <p v-else-if="copyNote" class="area-page__note" data-area-copy-note>{{ copyNote }}</p>
