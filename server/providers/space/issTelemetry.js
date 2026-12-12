@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { clientNetworkKey } from '../common/rate-limit.js';
 import { admitSameSiteKeyless } from '../common/same-site.js';
+import { envProxyAgent } from '../common/env-proxy-agent.js';
 
 /**
  * NASA's public ISS telemetry (the ISSLive feed), relayed as a small snapshot.
@@ -529,6 +530,8 @@ export function issTelemetryProxy({
       ? new WebSocket(FEED_URL, FEED_PROTOCOL, {
           maxPayload: MAX_FRAME_BYTES,
           handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
+          // `ws` takes no proxy from the environment on its own.
+          agent: envProxyAgent(FEED_URL),
         })
       : null;
   },
