@@ -65,6 +65,31 @@ export function createDefaultPlaceSearch({
                 );
               },
             }),
+            // Prefer the local Nominatim proxy before the public Photon service.
+            // Photon can become unreachable and consume the search timeout.
+            createGoogleGeocoder({
+              async request(query, { signal }) {
+                // The app's own route says up front when Nominatim is off.
+                const capability = nominatimConfigured
+                  ? await nominatimConfigured()
+                  : null;
+                // A search cancelled during the probe starts no request.
+                signal?.throwIfAborted();
+                if (capability === false) return null;
+
+                // Nominatim treats bounds as a hard geographic restriction.
+                // Keep this fallback global so a distant country, state, or
+                // city can leave the current view.
+                const params = new URLSearchParams({ q: query });
+                return fetchImpl(
+                  `${endpoints.nominatim || '/api/geocode'}?${params}`,
+                  {
+                    signal,
+                  },
+                );
+              },
+            }),
+            // Keep Photon as the final courtesy-service fallback.
             // `endpoints.photon === null` is the operator's "no Photon".
             ...(endpoints.photon === null
               ? []
@@ -74,28 +99,6 @@ export function createDefaultPlaceSearch({
                     endpoint: endpoints.photon ?? undefined,
                   }),
                 ]),
-            // Last resort: the local Nominatim route, which answers with no key when
-            // neither of the two above did. It speaks the same result shape, so it
-            // rides the existing Google adapter rather than needing its own.
-            createGoogleGeocoder({
-              async request(query, { bias, signal }) {
-                // The app's own route says up front when Nominatim is off.
-                const capability = nominatimConfigured
-                  ? await nominatimConfigured()
-                  : null;
-                // A search cancelled during the probe starts no request.
-                signal?.throwIfAborted();
-                if (capability === false) return null;
-                const params = new URLSearchParams({ q: query });
-                if (bias) params.set('bounds', bias);
-                return fetchImpl(
-                  `${endpoints.nominatim || '/api/geocode'}?${params}`,
-                  {
-                    signal,
-                  },
-                );
-              },
-            }),
           ]),
     ],
   });
