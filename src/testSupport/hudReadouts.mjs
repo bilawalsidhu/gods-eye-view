@@ -6,6 +6,7 @@ const FIELDS = Object.freeze({
   'hud-summary': 'summary',
   'hud-mgrs': 'mgrs',
   'hud-latlon': 'latlon',
+  'hud-cursor': 'cursor',
   'hud-bottom-line': 'bottom',
   'hud-gsd': 'gsd',
   'hud-coll': 'coll',

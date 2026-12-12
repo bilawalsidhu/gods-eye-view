@@ -1,0 +1,576 @@
+/* ── Context expanded ───────────────────────────────────────────────────
+   Expanded, Context becomes a column over the right edge of the screen. */
+:root {
+  --context-dock-width: clamp(360px, 30vw, 460px);
+  /* The column starts below the top-right row (the Stories button and the
+     ACTIVE STYLE readout, both 32px down and up to about 40px tall), so
+     neither ever draws over its header. contextDockLayout.test.mjs pins it
+     against those two. */
+  --context-dock-top: 84px;
+}
+
+/* End level with the desktop Tactical readout when it is shown. */
+:where(:root.hud-tactical-active)
+  body.context-docked:not(
+    .cockpit-mode,
+    .mobile-shell,
+    .scene-playback-mode,
+    .ui-clean-view,
+    .recording-mode
+  ) {
+  --context-dock-bottom: var(--tactical-hud-bottom);
+}
+
+/* The column runs from below the top row to the readout or the viewport floor. */
+body.context-docked #right-context-rail {
+  z-index: 170;
+  top: var(--context-dock-top) !important;
+  right: 0 !important;
+  bottom: var(--context-dock-bottom, 0px) !important;
+  width: var(--context-dock-width) !important;
+  max-height: none !important;
+  height: calc(
+    100vh - var(--context-dock-top) - var(--context-dock-bottom, 0px)
+  ) !important;
+}
+
+/* The map credits stay readable beside the column: their row ends short of
+   it. creditAttribution.test.mjs pins this. `.hud-minimal-active` is a
+   page-root class (src/ui/rail/rootClass.js). */
+body.context-docked:not(.ui-clean-view):not(.recording-mode) #cesium-credits,
+body.context-docked:not(.ui-clean-view):not(.recording-mode) #gev-credits,
+body.context-docked:not(.ui-clean-view):not(.recording-mode):is(
+    .hud-minimal-active *,
+    #intel-hud[data-variant='minimal'].active
+  )
+  #cesium-credits,
+body.context-docked:not(.ui-clean-view):not(.recording-mode):is(
+    .hud-minimal-active *,
+    #intel-hud[data-variant='minimal'].active
+  )
+  #gev-credits {
+  max-width: calc(100vw - 3rem - var(--context-dock-width));
+}
+
+body.context-docked #right-context-rail > .gev-panel-rail {
+  display: none;
+}
+
+/* The Bhote Koshi panel stays beside the expanded column while open so its
+   evidence controls remain accessible. */
+body.context-docked
+  #right-context-rail:not(.bhote-event-active)
+  > :not(#global-context-panel):not(.gev-panel-rail) {
+  display: none !important;
+}
+
+/* The column is already at the screen edge: the shift that moves an open
+   panel over the rail's gutter (panel-edge.css) would push it past the
+   window's right edge. */
+body.context-docked #right-context-rail > #global-context-panel {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+  transform: none !important;
+}
+
+/* Same size as ever; the panel's own glass, border, radius and glow, as
+   the other panels have. */
+body.context-docked #global-context-panel .global-context-panel-inner {
+  height: 100%;
+  padding: 22px 24px 16px;
+  /* A column, so the radio mini player's foot can stand at its bottom. */
+  display: flex;
+  flex-direction: column;
+}
+
+/* The expand button sits beside the collapse button in the header. */
+.context-dock-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-end: 6px;
+  padding: 0;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--btn-radius);
+  cursor: pointer;
+}
+
+.context-dock-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+/* Hover lifts the icon to white as the Data Layers buttons do; only a
+   pressed button (search open, expanded) is lit. */
+.context-dock-btn:hover,
+.context-dock-btn:focus-visible {
+  color: var(--text-primary, #fff);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.context-dock-btn[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent-dim);
+  background: var(--accent-dim);
+}
+
+#global-context-panel {
+  --context-head-height: 28px;
+}
+
+/* Context's header buttons are one size on one line: search, expand, the
+   edge switch and the ▶ that folds it. The header stays at the top while the
+   cards scroll under it, painted like the radio foot at the bottom; the
+   shadow covers the panel's top padding (14 px, 22 px expanded), where cards
+   would show above it. */
+#global-context-panel:not(.collapsed) .panel-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  min-height: var(--context-head-height);
+  align-items: center;
+  background: rgba(12, 12, 20, 0.96);
+  box-shadow: 0 -24px 0 24px rgba(12, 12, 20, 0.96);
+}
+
+/* A card the keyboard scrolls into view stops below the header (its 7 px
+   padding on each side included) and, while it is open, the search field. */
+#global-context-panel:not(.collapsed) .global-context-panel-inner {
+  scroll-padding-top: calc(var(--context-head-height) + 14px + 0.5rem);
+}
+
+#global-context-panel:not(.collapsed)
+  .global-context-panel-inner:has(.context-search) {
+  scroll-padding-top: calc(var(--context-head-height) + 14px + 34px + 1rem);
+}
+
+#global-context-panel:not(.collapsed)
+  .panel-header
+  :is(.ui-panel-edge, .panel-collapse-btn) {
+  display: grid;
+  place-items: center;
+  width: var(--context-head-height);
+  height: var(--context-head-height);
+  margin-block: 0;
+  padding: 0;
+  border-radius: var(--btn-radius);
+  align-self: center;
+}
+
+/* Phones keep their sheets; the dock is a desktop layout. */
+body.mobile-shell .context-dock-btn {
+  display: none;
+}
+
+/* Context's own search field, under the header: narrows what the panel shows.
+   Sized and framed like the tab bar beneath it. */
+/* A UiSearchField (search-field.css). */
+.context-search {
+  position: sticky;
+  top: var(--context-head-height);
+  z-index: 2;
+  flex: none;
+  box-sizing: border-box;
+  gap: 8px;
+  min-height: 34px;
+  margin: 0 0 0.5rem;
+  padding: 0 6px 0 10px;
+  color: rgba(199, 214, 222, 0.65);
+  background: rgba(16, 22, 28, 0.94);
+  border: 1px solid rgba(54, 220, 255, 0.35);
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+}
+
+.context-search:focus-within {
+  color: #7af0ff;
+  border-color: rgba(54, 220, 255, 0.7);
+  box-shadow: 0 0 0 3px rgba(54, 220, 255, 0.1);
+}
+
+.context-search .material-symbols-outlined {
+  font-size: 17px;
+}
+
+.context-search__input::placeholder {
+  color: rgba(199, 214, 222, 0.45);
+}
+
+.context-search__input {
+  flex: 1;
+  height: 100%;
+  padding: 0;
+  color: var(--text-primary, #e8eaed);
+  font: inherit;
+  font-size: 0.74rem;
+  line-height: 32px;
+  outline: 0;
+}
+
+.context-search__input::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* A UiCloseButton (close-button.css). */
+.context-search__clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: rgba(199, 214, 222, 0.65);
+  border-radius: 50%;
+}
+
+.context-search__clear:hover,
+.context-search__clear:focus-visible {
+  color: var(--accent);
+}
+
+.entity-card__no-match {
+  margin: 0 0 0.7rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.66rem;
+}
+
+/* Use the containing field's focus ring instead of the global input outline. */
+.context-search__input:focus,
+.context-search__input:focus-visible {
+  outline: none !important;
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  .context-search:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* During a search, keep the radius and matching rows in view. A layer card
+   with matches keeps its name and count; one without steps aside. The Data
+   Layers pointer stays. */
+.context-searching
+  :is(
+    .layer-card--empty,
+    .spot-conditions__weather,
+    .spot-conditions__loading,
+    .spot-conditions__source,
+    .view-context__tiles,
+    .view-context__counts-head,
+    .view-context__tile-pages,
+    .view-context__imagery,
+    .view-context__label,
+    .view-context__hint,
+    .view-context__problem,
+    .view-context__suggest,
+    .view-context__bar,
+    .view-context__bar-key,
+    .altitude-graph,
+    .route-profile,
+    .entity-card__route,
+    .entity-card__route-stats,
+    .entity-card__route-places,
+    .entity-card__route-note,
+    .entity-card__links
+  ) {
+  display: none;
+}
+
+/* With the minimal HUD the credits sit at the bottom right, where the
+   column is: they move out to its left. */
+body.context-docked:not(.ui-clean-view):not(.recording-mode):is(
+    .hud-minimal-active *,
+    #intel-hud[data-variant='minimal'].active
+  )
+  :is(#cesium-credits, #gev-credits) {
+  right: calc(36px + var(--context-dock-width));
+}
+
+/* Right to left, the rail sits on the left edge (rtl.css), and so does the
+   expanded column; the credits start past it. */
+html[dir='rtl']
+  body.context-docked:not(.ui-clean-view):not(.recording-mode)
+  :is(#cesium-credits, #gev-credits) {
+  left: calc(36px + var(--context-dock-width));
+}
+
+html[dir='rtl']
+  body.context-docked:not(.ui-clean-view):not(.recording-mode):is(
+    .hud-minimal-active *,
+    #intel-hud[data-variant='minimal'].active
+  )
+  :is(#cesium-credits, #gev-credits) {
+  right: 36px;
+  left: auto;
+}
+
+html[dir='rtl'] body.context-docked #right-context-rail {
+  right: auto !important;
+  left: 0 !important;
+}
+
+/* Folded, Context's name is a button that opens it: it looks like the plain
+   title. */
+.context-title-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.context-title-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Expanded, the radio mini player stands at the column's foot, across the
+   panel's content width, while what is above it scrolls; it takes its own
+   room at the end, so the last rows are never under it. */
+.context-mini-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex: none;
+  /* At the column's bottom however short the content above is. */
+  margin-top: auto;
+  padding-block: 0.6rem 0.2rem;
+  background: rgba(12, 12, 20, 0.96);
+  border-top: 1px solid var(--glass-border);
+}
+
+.context-mini-foot:not(:has(> .radio-mini)) {
+  display: none;
+}
+
+.context-mini-foot > .radio-mini {
+  box-shadow: none;
+}
+
+/* Its parts keep their height, so a long Context scrolls the column rather
+   than running under the foot. The panel body lays its own parts out in the
+   column (display: contents), so they are the column's items too. */
+body.context-docked #global-context-panel .global-context-panel-inner > *,
+body.context-docked
+  #global-context-panel
+  .global-context-panel-inner
+  > .cyber-panel-body
+  > * {
+  flex-shrink: 0;
+}
+
+body.context-docked
+  #global-context-panel
+  .global-context-panel-inner:has(.context-mini-foot > .radio-mini) {
+  scroll-padding-bottom: 4rem;
+}
+
+/* Worldwide counts: an even two-column grid of same-height tiles, icon and
+   name on top, the number below, the age quieter under it. */
+.view-context__tiles--counts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 0.4rem;
+  margin-bottom: 0.6rem;
+}
+
+.view-context__tiles--counts .view-context__tile {
+  justify-content: flex-start;
+  gap: 0.3rem;
+  padding: 0.6rem 0.7rem;
+}
+
+.view-context__tiles--counts .view-context__tile-name {
+  font-size: 0.62rem;
+  letter-spacing: 0.02em;
+}
+
+.view-context__tiles--counts
+  .view-context__tile-name
+  .material-symbols-outlined {
+  width: 1rem;
+  font-size: 0.95rem;
+  text-align: center;
+  color: var(--accent, #4fd1e8);
+}
+
+.view-context__tiles--counts .view-context__tile strong {
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* An On or Off mark under the name; a tile whose layer is on opens the layer's
+   card below. */
+.view-context__tiles--counts button.view-context__tile {
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.view-context__tiles--counts button.view-context__tile:hover,
+.view-context__tiles--counts button.view-context__tile:focus-visible {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.view-context__tile-on {
+  flex: none;
+  white-space: nowrap;
+  align-self: flex-start;
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.25rem;
+  background: rgba(79, 209, 232, 0.16);
+  color: #4fd1e8;
+  font-size: 0.5rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.view-context__tile-on[data-on='false'] {
+  background: rgba(199, 214, 222, 0.08);
+  color: rgba(199, 214, 222, 0.55);
+}
+
+.view-context__tiles--counts .view-context__tile--blank {
+  visibility: hidden;
+}
+
+/* Page dots under the count tiles: the current page is a pill. */
+.view-context__tile-pages {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.15rem;
+  margin: -0.2rem 0 0.6rem;
+}
+
+/* Keep each dot small inside its own tap target. */
+.view-context__tile-pages > button {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.view-context__tile-page {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.view-context__tile-page::before {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: rgba(199, 214, 222, 0.28);
+  transition:
+    width 0.2s ease,
+    background 0.2s ease;
+}
+
+.view-context__tile-page[aria-current='page']::before {
+  width: 1.1rem;
+  background: #4fd1e8;
+}
+
+.view-context__tile-page:focus-visible {
+  outline: 2px solid #4fd1e8;
+  outline-offset: 2px;
+}
+
+.view-context__tiles--counts .view-context__tile--pending strong {
+  color: rgba(199, 214, 222, 0.35);
+}
+
+.view-context__tiles--counts .view-context__tile-age {
+  margin-top: auto;
+  color: rgba(199, 214, 222, 0.62);
+  font-size: 0.6rem;
+}
+
+/* ViewContext.vue's TILE_COLUMNS_QUERY must match this query. */
+@media (max-width: 340px) {
+  .view-context__tiles--counts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Small arrows either side of the count tiles' page dots. */
+.view-context__tile-step {
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  background: transparent;
+  font-size: 0.95rem;
+  color: rgba(225, 236, 242, 0.75);
+}
+
+.view-context__tile-step:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.view-context__tile-step:disabled {
+  opacity: 0.3;
+}
+
+.view-context__tile-pages .view-context__tile-step .ui-icon {
+  font-size: inherit;
+}
+
+/* The weather card keeps a gap above what follows it (a camera, the layers). */
+.view-context__weather + .view-context__blocks {
+  margin-top: 0.75rem;
+}
+
+/* A layer's reading as a full-width row: its name at the left, the value
+   at the right, its notes and any list of its own under both. */
+.view-context__tiles--rows {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.view-context__tiles--rows .view-context__tile--value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.6rem;
+  row-gap: 0.15rem;
+  align-items: center;
+}
+
+.view-context__tiles--rows
+  .view-context__tile--value
+  > .view-context__tile-name {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.view-context__tiles--rows .view-context__tile--value > .field-pill {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  max-width: 100%;
+}
+
+.view-context__tiles--rows
+  .view-context__tile--value
+  > :not(.view-context__tile-name):not(.field-pill) {
+  grid-column: 1 / -1;
+}
