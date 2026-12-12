@@ -275,7 +275,7 @@ function describeRecord(
         tr3bAircraftClass: () => null,
       },
       labels: { formatFlightLevel: String },
-      militaryRegistry: {},
+      militaryRegistry: { isMilitaryIcao: () => false },
       focus: {},
       recession: {},
     },
