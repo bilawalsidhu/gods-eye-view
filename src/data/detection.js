@@ -244,19 +244,6 @@ const BITREV4 = Object.freeze([
 ]);
 /** Stable per-layer candidate safety cap; independent of density and camera bearing. */
 const LAYER_CANDIDATE_CAP = 2600;
-/**
- * Layers asked for every contact they draw, never a sample. Their feeds run to
- * tens of thousands worldwide (vessels up to 50,000), and a layer samples its
- * whole list before looking at what is in view, so under the cap only one
- * contact in many on screen got a bracket, and rarely the selected one.
- */
-const UNCAPPED_CANDIDATE_LAYERS = new Set([
-  'flights',
-  'military',
-  'ais-live-vessels',
-  'satellites',
-]);
-
 /** @constant {string} FONT - Monospace font used for callsign/overlay text. */
 const FONT = DETECTION_STYLE.font;
 /** @constant {string} MICRO_FONT - Slightly smaller font for the dim altitude micro-field. */
@@ -340,6 +327,9 @@ let _mode = MODE_OFF;
 let _hostCanvas = null;
 /** @type {HTMLCanvasElement|null} Host-owned scene-blend isolation surface. */
 let _hostSurface = null;
+// Group hits use the painted CSS viewport even when the sensor has no pixels.
+let _hostWidth = 0;
+let _hostHeight = 0;
 /** @type {CanvasRenderingContext2D|null} Current host-owned paint target. */
 let _ctx = null;
 /** @type {Array} Registered data layers that may expose detectable objects */
@@ -411,13 +401,15 @@ function bindGroupClicks(viewer, runNavigation) {
     const at = event.screenPosition;
     if (!at || !_bracketGroups.badges.length) return null;
     // Past an NVG / FLIR tube's rim nothing is drawn, so nothing is hit.
-    const surface = _hostSurface || _hostCanvas;
-    const surfaceW = surface?.clientWidth || surface?.width || 0;
-    const surfaceH = surface?.clientHeight || surface?.height || 0;
     if (
       _sensor.tube &&
-      surfaceW > 0 &&
-      !insideAperture(at.x, at.y, surfaceW, surfaceH, TUBE_OVERLAY_CLIP_RADIUS)
+      !insideAperture(
+        at.x,
+        at.y,
+        _hostWidth,
+        _hostHeight,
+        TUBE_OVERLAY_CLIP_RADIUS,
+      )
     )
       return null;
     const contains = (rect) =>
@@ -859,6 +851,15 @@ const _uncappedQuery = {
   maxCount: Number.POSITIVE_INFINITY,
   seed: 0,
 };
+const _satelliteQuery = { ..._uncappedQuery, betweenSolves: false };
+// These layers sample before projection. Ask for every contact they draw so
+// the viewport and tracked targets aren't starved by a worldwide sample.
+const _uncappedQueries = new Map([
+  ['flights', _uncappedQuery],
+  ['military', _uncappedQuery],
+  ['ais-live-vessels', _uncappedQuery],
+  ['satellites', _satelliteQuery],
+]);
 // Some layer APIs use their default cap for non-finite limits.
 const _allGlyphQuery = {
   mode: '',
@@ -1587,6 +1588,8 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
     id: 'detection',
     active: _lanesWanted(),
     target: 'detection',
+    needsSurface: (now) =>
+      _theme.scanline > 0 || _debugBanner || awarenessEchoActive(now),
     shouldPaint: _shouldPaintDetectionLane,
   });
   // Surface-stratum ambient brackets (street traffic vehicles, ground markers)
@@ -1715,11 +1718,11 @@ function _makeDetectionLayerEntry(mod, explicitId, record) {
     getDetectableObjects: (opts) => mod.getDetectableObjects(opts),
     getDetectableObjectById:
       typeof mod.getDetectableObjectById === 'function'
-        ? (id) => mod.getDetectableObjectById(id)
+        ? (id, paintStamp) => mod.getDetectableObjectById(id, paintStamp)
         : undefined,
     getTrackedDetectableObject:
       typeof mod.getTrackedDetectableObject === 'function'
-        ? () => mod.getTrackedDetectableObject()
+        ? (paintStamp) => mod.getTrackedDetectableObject(paintStamp)
         : undefined,
   };
 }
@@ -2014,6 +2017,7 @@ export function destroyDetection() {
   _onModeChange = null;
   _hostCanvas = null;
   _hostSurface = null;
+  _hostWidth = _hostHeight = 0;
   _ctx = null;
   _mode = MODE_OFF;
   _suspended = false;
@@ -2315,6 +2319,7 @@ export function getDetectionDiagnostics() {
 }
 
 function _publishDiagnostics() {
+  if (!_debugBanner) return;
   if (!_hostCanvas?.dataset || !_lastDiagnostics) return;
   const dataset = _hostCanvas.dataset;
   dataset.profile = _lastDiagnostics.profile || 'OFF';
@@ -2337,9 +2342,6 @@ function _publishDiagnostics() {
   dataset.paintMs = String(_lastDiagnostics.paintMs ?? 0);
   dataset.solveMs = String(_lastDiagnostics.solveMs ?? 0);
   dataset.frameTotalMs = String(_lastDiagnostics.frameTotalMs ?? 0);
-  // Gate heavy JSON DOM serializations behind `?detectDebug=1` so normal
-  // production frames avoid 7× JSON.stringify allocations on every solve.
-  if (!_debugBanner) return;
   dataset.boxesByLayer = JSON.stringify(_lastDiagnostics.boxesByLayer || {});
   dataset.labelsByLayer = JSON.stringify(_lastDiagnostics.labelsByLayer || {});
   dataset.entitlementByLayer = JSON.stringify(
@@ -2525,6 +2527,8 @@ function _paintDetectionLane(frame) {
   if (_mode === MODE_OFF || _suspended) return;
   _ctx = frame.ctx;
   _hostCanvas = frame.canvas;
+  _hostWidth = frame.width;
+  _hostHeight = frame.height;
   if (_hostSurface !== frame.surface) {
     _hostSurface = frame.surface;
     _applySurfaceTheme();
@@ -2621,11 +2625,8 @@ const _nonSolveSeenIds = new Set();
  */
 function _collectNonSolveDetectableObjects(renderIdentities) {
   _collectedAllGlyphs = false;
-  const label = MODE_LABELS[_mode];
   const objects = _collected;
   objects.length = 0;
-  _cappedQuery.mode = label;
-  _uncappedQuery.mode = label;
 
   for (let i = 0; i < _layers.length; i++) {
     const layer = _layers[i];
@@ -2640,7 +2641,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       _nonSolveSeenIds.clear();
       try {
         if (typeof layer.getTrackedDetectableObject === 'function') {
-          const tracked = layer.getTrackedDetectableObject();
+          const tracked = layer.getTrackedDetectableObject(_paintFrameStamp);
           if (tracked && tracked.sourceId != null) {
             tracked._layerId = layerId;
             _nonSolveSeenIds.add(tracked.sourceId);
@@ -2651,7 +2652,10 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
         if (bySource) {
           for (const sourceId of bySource.keys()) {
             if (_nonSolveSeenIds.has(sourceId)) continue;
-            const item = layer.getDetectableObjectById(sourceId);
+            const item = layer.getDetectableObjectById(
+              sourceId,
+              _paintFrameStamp,
+            );
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
@@ -2663,7 +2667,10 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
         if (renderSet) {
           for (const sourceId of renderSet) {
             if (_nonSolveSeenIds.has(sourceId)) continue;
-            const item = layer.getDetectableObjectById(sourceId);
+            const item = layer.getDetectableObjectById(
+              sourceId,
+              _paintFrameStamp,
+            );
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
@@ -2679,7 +2686,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
     if (typeof layer.getDetectableObjects !== 'function') continue;
     try {
       const items = layer.getDetectableObjects(
-        UNCAPPED_CANDIDATE_LAYERS.has(layerId) ? _uncappedQuery : _cappedQuery,
+        _uncappedQueries.get(layerId) ?? _cappedQuery,
       );
       if (items && items.length > 0) {
         for (let j = 0; j < items.length; j++) {
@@ -2696,15 +2703,11 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
 }
 
 function _collectDetectableObjects(allGlyphs = false) {
-  const label = MODE_LABELS[_mode];
-  _allGlyphQuery.mode = label;
   // One array and one options object per cap, reused for each collection. The
   // layers hand back their own kept objects, so a paint's collection makes no
   // garbage of its own.
   const objects = _collected;
   objects.length = 0;
-  _cappedQuery.mode = label;
-  _uncappedQuery.mode = label;
 
   _collectedAllGlyphs = allGlyphs;
   _hasMovingGlyphs = false;
@@ -2718,9 +2721,7 @@ function _collectDetectableObjects(allGlyphs = false) {
       const items = layer.getDetectableObjects(
         allGlyphs
           ? _allGlyphQuery
-          : UNCAPPED_CANDIDATE_LAYERS.has(layer.id)
-            ? _uncappedQuery
-            : _cappedQuery,
+          : (_uncappedQueries.get(layer.id) ?? _cappedQuery),
       );
       if (items && items.length > 0) {
         const layerId = layer.id;
@@ -2764,8 +2765,7 @@ function _collectDetectableObjects(allGlyphs = false) {
  * something keeps rendering, so tying decorative texture to it meant detection
  * had to hold the scene in continuous mode forever to keep its own shimmer
  * alive. Off the clock, the pattern scrolls whenever the scene is rendering for
- * any real reason and simply rests on a parked view. The lines are always
- * painted; only the shimmer pauses.
+ * any real reason and simply rests on a parked view.
  *
  * Opacity is controlled by the theme's scanline property.
  * @param {number} width - Canvas width in pixels.
@@ -5100,7 +5100,15 @@ function _drawOverlay(frame) {
     { includeFading: true, now },
     _renderIdentities,
   );
+  // All by-ID lookups in this paint can share the layer's camera snapshot.
+  _paintFrameStamp++;
   const reuseCollected = allGlyphs && !shouldSolve && _collectedAllGlyphs;
+  const mode = MODE_LABELS[_mode];
+  _cappedQuery.mode = mode;
+  _uncappedQuery.mode = mode;
+  _allGlyphQuery.mode = mode;
+  _satelliteQuery.mode = mode;
+  _satelliteQuery.betweenSolves = !shouldSolve;
   const objects = reuseCollected
     ? _collected
     : allGlyphs ||
@@ -5189,7 +5197,6 @@ function _drawOverlay(frame) {
   _priorLabelKeys.clear();
   for (const key of _labelArbiter.selectedKeys) _priorLabelKeys.add(key);
   _releasePaths.clear();
-  _paintFrameStamp++;
   const occluder = frame.occluder;
   const camPos = frame.cameraPosition;
   const cameraHeadingRad = Number.isFinite(frame.cameraHeading)
@@ -5234,7 +5241,10 @@ function _drawOverlay(frame) {
   const ambientPaths = _ambientBracketPaths;
   const ambientOrbitalPaths = _ambientOrbitalPaths;
   const protectedPaths = _protectedBracketPaths;
-  const echoField = awarenessEchoActive(now) ? getAwarenessEchoField() : null;
+  const echoField =
+    frame.surface.width > 0 && awarenessEchoActive(now)
+      ? getAwarenessEchoField()
+      : null;
   const echoPaths = echoField ? new Array(ECHO_ALPHA_STEPS + 1) : null;
 
   let visibleCount = 0;
@@ -6958,7 +6968,7 @@ function _drawOverlay(frame) {
           (_isTracked(obj) || nearViewport(obj.position, viewProjection))
         ) {
           try {
-            obj = layer.getDetectableObjectById(sourceId);
+            obj = layer.getDetectableObjectById(sourceId, _paintFrameStamp);
           } catch {
             continue;
           }

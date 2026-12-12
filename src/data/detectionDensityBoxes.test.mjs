@@ -92,6 +92,7 @@ import { FIRMS_OVERLAY_SOURCE_ID } from './firmsLabels.js';
 import { CCTV_OVERLAY_SOURCE_ID } from './cctvCards.js';
 import { rendererOf } from '../render/rendererOf.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
+import { getLocale, setLocale, t } from '../i18n/index.js';
 import { worldClock } from '../time/worldClock.js';
 import { LayerBindings } from '../ui/layerBindings.js';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
@@ -1330,6 +1331,106 @@ test('satellites layer assigns salience 3 to ISS and is uncapped by detection', 
   const noaa = list.find((o) => o.sourceId === 43013);
   assert.equal(iss.salience, 3);
   assert.equal(noaa.salience, 0);
+});
+
+test('Globe paints reuse satellite labels and geodesy while tracking live positions and Spotlight', async () => {
+  const env = installHostEnv({ altitudeM: 23_000_000 });
+  const locale = getLocale();
+  const id = 43013;
+  const sat = { name: 'NOAA 20', group: 'weather', satelliteClass: 'imaging' };
+  const position = Cesium.Cartesian3.fromDegrees(0, 80, 550_000);
+  const state = {
+    _points: new Map([[id, position]]),
+    _catalog: new Map([[id, sat]]),
+    _denseIds: [],
+    _dockedCompanions: new Set(),
+    _detectionObjects: new Map(),
+    _params: {},
+  };
+  const layer = createSatellitesControls({
+    state,
+    services: { layerState: {} },
+    parts: {
+      rendering: {
+        _pointsShown: () => true,
+        _pointPosition: (key) => state._points.get(key),
+      },
+      cockpit: { _cockpitHeld: () => false },
+    },
+  }).methods;
+  function paint(ms = 16) {
+    env.advance(ms);
+    env.postRender.raise();
+    return getDetectionDiagnostics();
+  }
+  try {
+    const projection = env.viewer.camera.frustum.projectionMatrix;
+    projection[0] = projection[5] = 1 / 8_000_000;
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, [layer], () => {});
+    setMode('DENSE');
+    const first = paint(250);
+    assert.equal(first.viewRegime, 'globe');
+    assert.equal(first.boxCount, 1);
+    const object = state._detectionObjects.get(id);
+    assert.equal(object.klass, t('IMAGING'));
+    assert.equal(object.lon, 0);
+    // Both satelliteClassText and toLonLatInto write their results here,
+    // including when a redundant computation returns the same value.
+    const writes = [];
+    for (const key of ['klass', 'lon', 'lat']) {
+      let value = object[key];
+      Object.defineProperty(object, key, {
+        get: () => value,
+        set(next) {
+          writes.push(key);
+          value = next;
+        },
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      const frame = paint();
+      assert.equal(frame.didSolve, false);
+      assert.equal(frame.boxCount, 1);
+    }
+    state._trackedNorad = id;
+    const moved = Cesium.Cartesian3.fromDegrees(45, 80, 550_000);
+    state._points.set(id, moved);
+    assert.equal(paint().didSolve, false);
+    assert.equal(object.position, moved);
+    assert.equal(object.skipLabel, true);
+    assert.deepEqual(writes, []);
+
+    state._trackedNorad = null;
+    setSpotlight({
+      layers: ['satellites'],
+      mode: 'isolate',
+      spec: { region: { bbox: [40, 70, 50, 85] } },
+    });
+    assert.equal(paint().boxCount, 1);
+    assert.ok(Math.abs(object.lon - 45) < 1e-6);
+    assert.equal(object.skipLabel, false);
+    writes.length = 0;
+    assert.equal(paint().didSolve, false);
+    assert.deepEqual(writes, []);
+    // Propagation also updates existing position objects in place.
+    Cesium.Cartesian3.clone(position, moved);
+    const outside = paint();
+    assert.equal(outside.didSolve, false);
+    assert.equal(outside.boxCount, 0);
+    assert.equal(object.lon, 0);
+
+    await setLocale('it');
+    paint();
+    assert.equal(object.klass, t('IMAGING'));
+    sat.satelliteClass = 'debris';
+    paint();
+    assert.equal(object.klass, t('DEBRIS'));
+  } finally {
+    clearSpotlight();
+    await setLocale(locale);
+    env.cleanup();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -5890,6 +5991,14 @@ test('a stationary unnamed ground flight at the limb keeps its bracket between s
     }
     assert.ok(flights.getDetectableObjectById('abc001'));
     assert.equal(flights.getDetectableObjectById('abc002'), null);
+    let heightReads = 0;
+    rendererOf(env.viewer).canvas = {
+      clientWidth: width,
+      get clientHeight() {
+        heightReads++;
+        return height;
+      },
+    };
     initWorldOverlay(env.viewer);
     initDetection(env.viewer, [{ ...flights, id: 'flights' }], () => {});
     setDetectionTuning({ densityPct: 100 });
@@ -5922,8 +6031,14 @@ test('a stationary unnamed ground flight at the limb keeps its bracket between s
     for (let i = 0; i < 4; i++) {
       counts.push(paint(125));
       assert.equal(getDetectionDiagnostics().didSolve, true);
+      heightReads = 0;
       counts.push(paint(16));
       assert.equal(getDetectionDiagnostics().didSolve, false);
+      assert.equal(
+        heightReads,
+        1,
+        'the two live aircraft share one viewport read per paint',
+      );
     }
     assert.deepEqual(counts, Array(8).fill(1));
     assert.ok(

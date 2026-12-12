@@ -551,8 +551,10 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
       ),
     );
     assert.ok(
-      env.detectionCtx.calls.some(([name]) => name === 'fillRect'),
-      'scanlines and banner still paint',
+      env.detectionCtx.calls.some(
+        ([name, x, y]) => name === 'fillRect' && x === 12 && y === 12,
+      ),
+      'the debug banner has a backing plate',
     );
     assert.equal(env.detectionCtx.globalCompositeOperation, 'source-over');
     assert.equal(env.detectionCtx.filter, 'none');
@@ -565,7 +567,7 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     // Callsigns paint on the SHARED normal-blend canvas, never on the
     // screen-blended sensor surface: `screen` can only lighten, so a callout's
     // dark backing plate is a no-op over sunlit ground and the text dissolves
-    // into it. Brackets, banner and scanlines stay on the sensor surface.
+    // into it. The banner and scanlines stay on the sensor surface.
     assert.ok(
       env.ctx.calls.some(
         ([name, text]) => name === 'fillText' && text === 'TEST0',
@@ -1172,6 +1174,37 @@ test('surveillance military tier reaches the shared render target as shipped red
   }
 });
 
+test('only sensor styles allocate scanlines, at full DPR on the first frame', () => {
+  const env = installEnvironment({ dpr: 2 });
+  try {
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, [detectableLayer()], () => {});
+    setMode('DENSE');
+    const surface = env.document.getElementById(
+      'world-overlay-detection-surface',
+    );
+    for (const style of ['retro', 'surveillance', 'thermal']) {
+      env.detectionCtx.calls.length = 0;
+      setDetectionStyle(style);
+      env.postRender.raise();
+      assert.deepEqual([surface.width, surface.height], [1600, 1200], style);
+      assert.equal(
+        env.detectionCtx.calls.filter(
+          ([name, x, , w, h]) =>
+            name === 'fillRect' && x === 0 && w === 800 && h === 1,
+        ).length,
+        150,
+        style,
+      );
+      setDetectionStyle('normal');
+      env.postRender.raise();
+      assert.deepEqual([surface.width, surface.height], [0, 0]);
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
 test('Global Context echo brackets reach the canvas in the detection style colour', () => {
   const env = installEnvironment();
   // Fronts every millisecond with a long fade, so the contact is lit on
@@ -1189,22 +1222,57 @@ test('Global Context echo brackets reach the canvas in the detection style colou
         ([name, , , width]) => name === 'stroke' && width === echo.lineWidth,
       )
       .map(([, , style]) => style);
+  let level = 0;
   try {
     setAwarenessEchoField({
       center: Cesium.Cartesian3.fromDegrees(0, 89, 0),
       radiusM: 250_000,
       pulse: { count: 1000, periodMs: 1000, startFraction: 0 },
       echo,
+      level: () => level,
     });
     initWorldOverlay(env.viewer);
     initDetection(env.viewer, [militaryLayer()], () => {});
     setMode('DENSE');
     setDetectionStyle('normal');
     settleFrame(env);
+    const surface = env.document.getElementById(
+      'world-overlay-detection-surface',
+    );
+    assert.equal(surface.parentElement, env.viewer.container);
+    assert.deepEqual([surface.width, surface.height], [0, 0]);
+    assert.ok(env.ctx.calls.some(([name]) => name === 'stroke'));
+    assert.ok(
+      !env.detectionCtx.calls.some(
+        ([name]) => name === 'clearRect' || name === 'fillRect',
+      ),
+    );
+
+    level = 1;
+    env.detectionCtx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    assert.deepEqual([surface.width, surface.height], [1600, 1200]);
+    const firstStroke = env.detectionCtx.calls.findIndex(
+      ([name]) => name === 'stroke',
+    );
+    assert.deepEqual(
+      env.detectionCtx.calls
+        .slice(0, firstStroke)
+        .findLast(([name]) => name === 'setTransform'),
+      ['setTransform', 2, 0, 0, 2, 0, 0],
+    );
     assert.ok(echoStrokes().length > 0, 'the echo bracket is painted');
     assert.ok(echoStrokes().every((style) => style === echo.color));
 
+    level = 0;
+    env.advance(16);
+    env.postRender.raise();
+    assert.deepEqual([surface.width, surface.height], [0, 0]);
+    assert.equal(env.document.getElementById(surface.id), surface);
+
     // CRT, NVG and FLIR keep their own palettes.
+    level = 1;
     for (const style of ['retro', 'surveillance', 'thermal']) {
       env.detectionCtx.calls.length = 0;
       setDetectionStyle(style);
@@ -1346,6 +1414,18 @@ test('under the sonar sweep an echo is never brighter than its own bracket', () 
     setMode('DENSE');
     setDetectionStyle('normal');
     settleFrame(env);
+    env.detectionCtx.calls.length = 0;
+    env.advance(1);
+    env.postRender.raise();
+    assert.equal(
+      env.document.getElementById('world-overlay-detection-surface').width,
+      1600,
+    );
+    assert.deepEqual(
+      env.detectionCtx.calls,
+      [],
+      'a held sonar frame preserves the echo',
+    );
     let dimmed = 0;
     const bands = new Set();
     let compared = 0;
@@ -1608,25 +1688,84 @@ test('the mode banner is absent by default and present behind the flag', () => {
   );
 });
 
-test('detection telemetry stays reachable programmatically with the banner hidden', () => {
-  // Hiding the banner must not remove the numbers — getDetectionDiagnostics()
-  // is the supported way to read them, and is what the QA harnesses use.
-  const env = installEnvironment();
-  try {
-    initWorldOverlay(env.viewer);
-    initDetection(env.viewer, [detectableLayer()], () => {});
-    setMode('DENSE');
-    env.advance(250);
-    env.postRender.raise();
-    const diagnostics = getDetectionDiagnostics();
-    assert.equal(diagnostics.profile, 'DENSE');
-    assert.equal(typeof diagnostics.observationCount, 'number');
-    assert.equal(typeof diagnostics.visibleCount, 'number');
-    assert.equal(typeof diagnostics.densityPct, 'number');
-  } finally {
-    destroyDetection();
-    destroyWorldOverlay();
-    env.cleanup();
+test('solves keep diagnostics current and mirror them to the DOM only in debug mode', () => {
+  const fields = [
+    'profile',
+    'densityPct',
+    'allocationStrategy',
+    'solveRevision',
+    'viewRegime',
+    'boxBudget',
+    'boxCount',
+    'contactCount',
+    'motionState',
+    'labelFill',
+    'labelLimit',
+    'collectiveLabelBudget',
+    'selectedCount',
+    'fadingCount',
+    'paintMs',
+    'solveMs',
+    'frameTotalMs',
+    'boxesByLayer',
+    'labelsByLayer',
+    'entitlementByLayer',
+    'labeledKeys',
+    'labelAlphaByKey',
+    'bracketOpacityCounts',
+    'keyholeRadius',
+    'keyholeFeatherPx',
+    'demandByLayer',
+    'cohortByLayer',
+    'placementBuildCount',
+    'observationCount',
+    'throttleSkipCount',
+  ];
+  for (const search of ['', '?detectDebug=1']) {
+    const env = installEnvironment({ search });
+    try {
+      initWorldOverlay(env.viewer);
+      initDetection(env.viewer, [detectableLayer()], () => {});
+      const canvas = env.document.getElementById('world-overlay-canvas');
+      const surface = env.document.getElementById(
+        'world-overlay-detection-surface',
+      );
+      const writes = [];
+      canvas.dataset = new Proxy(canvas.dataset, {
+        set(target, key, value) {
+          writes.push(key);
+          return Reflect.set(target, key, value);
+        },
+      });
+      setMode('DENSE');
+      let revision = 0;
+      for (let i = 0; i < 2; i++) {
+        writes.length = 0;
+        settleFrame(env);
+        const diagnostics = getDetectionDiagnostics();
+        assert.ok(diagnostics.didSolve && diagnostics.solveRevision > revision);
+        revision = diagnostics.solveRevision;
+        assert.equal(diagnostics.profile, 'DENSE');
+        assert.equal(diagnostics.observationCount, 2);
+        assert.ok(diagnostics.visibleCount > 0);
+        assert.equal(typeof diagnostics.densityPct, 'number');
+        assert.deepEqual(
+          [surface.width, surface.height],
+          search ? [1600, 1200] : [0, 0],
+        );
+        assert.deepEqual(writes.sort(), search ? fields.toSorted() : []);
+        for (const key of writes) {
+          const value = diagnostics[key];
+          assert.equal(
+            canvas.dataset[key],
+            typeof value === 'object' ? JSON.stringify(value) : String(value),
+            key,
+          );
+        }
+      }
+    } finally {
+      env.cleanup();
+    }
   }
 });
 
