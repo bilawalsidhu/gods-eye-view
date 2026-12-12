@@ -132,9 +132,9 @@ export function nextPassOf(run, now = Date.now()) {
 
 /**
  * A run's settings in a few words, in its controls' order: a choice by its
- * label, a number after its label, a toggle by its label when on, chips by
- * their labels. A control hidden by its `when`, or one for unbuffered runs
- * only in a run with a buffer, is left out.
+ * label, a number after its label, a toggle by its label when on, chips and
+ * picks by their labels. A control hidden by its `when`, or one for
+ * unbuffered runs only in a run with a buffer, is left out.
  */
 export function runSettingsText(def, params = {}) {
   const words = [];
@@ -154,7 +154,7 @@ export function runSettingsText(def, params = {}) {
       if (value === true) words.push(label);
     } else if (control.kind === 'number') {
       if (Number.isFinite(value)) words.push(`${label} ${formatNumber(value)}`);
-    } else if (control.kind === 'chips') {
+    } else if (control.kind === 'chips' || control.kind === 'picks') {
       const picked = new Set(Array.isArray(value) ? value : []);
       for (const option of control.options ?? [])
         if (picked.has(option.value))

@@ -115,6 +115,21 @@ test('Setup closes with a word, and no line or × sits in its way', async (t) =>
   assert.equal(store.setupWorkflowId, null);
 });
 
+test('a new Setup says so in its heading: Setup · the workflow', async (t) => {
+  const { store } = mount(t);
+  store.openSetup('dark_ships');
+  await nextTick();
+  assert.equal(text($('.run-setup__head .view-context__block-name')), 'Setup · Dark ships');
+});
+
+test('a long Setup heading wraps onto a second line instead of being cut off', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/layers.css', import.meta.url), 'utf8');
+  const name = css.match(/\.run-setup \.run-setup__head \.view-context__block-name \{[^}]*\}/)?.[0] ?? '';
+  assert.match(name, /white-space: normal;/);
+  assert.match(name, /overflow-wrap: anywhere;/);
+});
+
 test('Edit says what it edits, Update this run changes the same run, and Back and Cancel leave it as it was', async (t) => {
   const { store, runs } = mount(t);
   const run = store.start({ workflowId: 'dark_ships', params: { hours: 24 }, scope: VIEW.scope }).run;
@@ -363,6 +378,137 @@ test('a text option shows its control’s placeholder as a grey hint, and none w
   assert.equal($('[data-param="satellite"] input').getAttribute('placeholder'), 'ISS');
   assert.equal($('[data-param="satellite"] input').value, '', 'the box stays empty');
   assert.equal($('[data-param="note"] input').hasAttribute('placeholder'), false);
+});
+
+test('a Category of ticks: one ticked reads its name, several Selected: N, all or none Any; Run takes the ticks', async (t) => {
+  const options = [
+    { value: 'stations', label: 'Space stations' },
+    { value: 'imaging', label: 'Imaging' },
+    { value: 'probes', label: 'Probes' },
+  ];
+  const { store } = mount(t, {
+    controls: [{ param: 'category', kind: 'picks', label: 'Category', options, default: ['imaging'] }],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const field = () => $('[data-param="category"] .run-setup__picks');
+  assert.equal(text(field()), 'Imaging');
+  assert.equal(field().getAttribute('aria-expanded'), 'false');
+  assert.equal($('[data-param="category"] .run-setup__picks-list'), null);
+  field().click();
+  await nextTick();
+  assert.equal(field().getAttribute('aria-expanded'), 'true');
+  const boxes = () => $$('[data-param="category"] .run-setup__picks-list input[type="checkbox"]');
+  assert.deepEqual(
+    $$('[data-param="category"] .run-setup__picks-list label').map(text),
+    ['Space stations', 'Imaging', 'Probes'],
+  );
+  assert.deepEqual(boxes().map((box) => box.checked), [false, true, false]);
+  boxes()[2].click();
+  await nextTick();
+  assert.equal(text(field()), 'Selected: 2', 'the list stays open for more ticks');
+  assert.ok($('[data-param="category"] .run-setup__picks-list'));
+  boxes()[0].click();
+  await nextTick();
+  assert.equal(text(field()), 'Any', 'all ticked');
+  for (const index of [0, 1, 2]) {
+    boxes()[index].click();
+    await nextTick();
+  }
+  assert.equal(text(field()), 'Any', 'none ticked runs like all');
+  boxes()[1].click();
+  await nextTick();
+  boxes()[0].click();
+  await nextTick();
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  await nextTick();
+  assert.equal($('[data-param="category"] .run-setup__picks-list'), null, 'a press elsewhere closes it');
+  submit();
+  await nextTick();
+
+  assert.deepEqual(store.runs[0].resolvedInput.params.category, ["stations", "imaging"]);
+});
+
+test('Escape in an open Category list closes the list, not Setup', async (t) => {
+  const { store } = mount(t, {
+    controls: [{ param: 'category', kind: 'picks', label: 'Category', options: [{ value: 'a', label: 'A' }], default: [] }],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  $('[data-param="category"] .run-setup__picks').click();
+  await nextTick();
+  const box = $('[data-param="category"] .run-setup__picks-list input');
+  const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  box.dispatchEvent(event);
+  await nextTick();
+  assert.equal(event.defaultPrevented, true);
+  assert.equal($('[data-param="category"] .run-setup__picks-list'), null);
+  assert.equal(store.setupWorkflowId, 'dark_ships', 'Setup stays');
+});
+
+test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escape cancels', async (t) => {
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'dark_ships',
+    tool: 'find_ships',
+    title: 'Dark ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
+    controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }],
+    warning: (params) => (params.hours > 48 ? { title: 'This run checks thousands of ships', detail: 'It can take a minute or more.' } : null),
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => [VIEW] });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  store.openSetup('dark_ships');
+  await nextTick();
+  const hours = $('[data-param="hours"] input');
+  hours.value = '60';
+  hours.dispatchEvent(new Event('input'));
+  await nextTick();
+  submit();
+  await nextTick();
+  const card = $('.run-setup__confirm');
+  assert.ok(card, 'the card shows');
+  assert.equal(card.getAttribute('role'), 'alertdialog');
+  assert.equal(text($('.run-setup__confirm-title')), 'This run checks thousands of ships');
+  assert.equal(text($('.run-setup__confirm-detail')), 'It can take a minute or more.');
+  assert.equal(store.runs.length, 0, 'nothing runs yet');
+  assert.equal(document.activeElement, $('[data-confirm-action="cancel"]'), 'Cancel takes focus');
+  $('[data-confirm-action="cancel"]').click();
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(store.runs.length, 0, 'Cancel runs nothing');
+  submit();
+  await nextTick();
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  $('[data-confirm-action="run"]').dispatchEvent(escape);
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null, 'Escape cancels');
+  assert.equal(store.setupWorkflowId, 'dark_ships', 'and leaves Setup open');
+  submit();
+  await nextTick();
+  $('[data-confirm-action="run"]').click();
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(store.runs.length, 1, 'Run anyway runs');
+  assert.equal(store.runs[0].resolvedInput.params.hours, 60);
+});
+
+test('a run its workflow does not warn about starts at once', async (t) => {
+  const { store } = mount(t);
+  store.openSetup('dark_ships');
+  await nextTick();
+  submit();
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(store.runs.length, 1);
 });
 
 test('Run’s foot is no bar across the card: unpainted, it blurs what scrolls under it', async () => {
@@ -659,4 +805,65 @@ test('the Buffer chosen in an open Setup stays when the Runs tab is left and ope
   await nextTick();
   await pick(store, 'lake');
   assert.equal(bufferValue(), 'None', 'Setup opened again starts afresh');
+});
+
+test('while the slow-run card is open the form behind it is inert, so focus and Escape stay with the card', async (t) => {
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'dark_ships',
+    tool: 'find_ships',
+    title: 'Dark ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
+    controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 60 }],
+    warning: () => ({ title: 'Slow', detail: 'It can take a minute or more.' }),
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => [VIEW] });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  store.openSetup('dark_ships');
+  await nextTick();
+  const behind = () => [$('.run-setup__fields'), $('.run-setup__foot')];
+  assert.deepEqual(behind().map((node) => node.hasAttribute('inert')), [false, false]);
+  submit();
+  await nextTick();
+  assert.ok($('.run-setup__confirm'));
+  assert.deepEqual(behind().map((node) => node.hasAttribute('inert')), [true, true]);
+  $('[data-confirm-action="cancel"]').click();
+  await nextTick();
+  await nextTick();
+  assert.deepEqual(behind().map((node) => node.hasAttribute('inert')), [false, false]);
+  assert.equal(Boolean(document.activeElement?.closest?.('.run-setup__run')), true, 'focus goes back to Run');
+});
+
+test('tabbing out of an open Category list closes it; moving within it keeps it open', async (t) => {
+  const options = [
+    { value: 'a', label: 'A' },
+    { value: 'b', label: 'B' },
+  ];
+  const { store } = mount(t, {
+    controls: [
+      { param: 'category', kind: 'picks', label: 'Category', options, default: [] },
+      { param: 'name', kind: 'text', label: 'Name', default: '' },
+    ],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const field = () => $('[data-param="category"] .run-setup__picks');
+  field().click();
+  await nextTick();
+  const [first, second] = $$('[data-param="category"] .run-setup__picks-list input');
+  first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: second }));
+  await nextTick();
+  assert.equal(Boolean($('[data-param="category"] .run-setup__picks-list')), true, 'still open within the list');
+  second.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: $('[data-param="name"] input') }));
+  await nextTick();
+  assert.equal(Boolean($('[data-param="category"] .run-setup__picks-list')), false, 'closed once focus leaves');
+  assert.equal(field().getAttribute('aria-expanded'), 'false');
 });

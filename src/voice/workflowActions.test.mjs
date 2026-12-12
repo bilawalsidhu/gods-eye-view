@@ -432,3 +432,21 @@ test('a buffer the run refuses says why, for the model to say', async () => {
   assert.equal(far.code, 'INVALID_BUFFER');
   assert.match(far.say, /-5 to 50 km/);
 });
+
+test('an ISS phrase asks for the ISS; another name for the workflow keeps its Setup start', async () => {
+  const workflows = coreWorkflows([VIEW]);
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'next ISS pass' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(workflows.started[0].params.satellite, 'ISS');
+  assert.deepEqual(workflows.started[0].params.category, ['stations']);
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'satellite pass' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(workflows.started[1].params.satellite, '');
+  assert.deepEqual(workflows.started[1].params.category, ['imaging']);
+});

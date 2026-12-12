@@ -29,6 +29,7 @@ import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import SetupPicks from './SetupPicks.vue';
 import DrawSwatches from './DrawSwatches.vue';
 
 const store = useRunsStore();
@@ -130,7 +131,7 @@ function onColorsKey(event) {
 }
 // The run an Edit's Setup changes, while it is listed.
 const editing = computed(() => (editingRunId.value ? runs.value.find((run) => run.runId === editingRunId.value) ?? null : null));
-const heading = computed(() => (editing.value ? t('Edit · {name}', { name: runName(editing.value) }) : translateKnown(def.value?.title ?? '')));
+const heading = computed(() => (editing.value ? t('Edit · {name}', { name: runName(editing.value) }) : t('Setup · {name}', { name: translateKnown(def.value?.title ?? '') })));
 const running = computed(() => runs.value.some((run) => run.workflowId === setupWorkflowId.value && (run.status === 'queued' || run.status === 'running')));
 // A control with `when` shows only while the control it names holds that value.
 // A control for unbuffered runs only (a point's radius) hides while a Buffer
@@ -291,11 +292,37 @@ function run() {
   const doc = globalThis.document;
   const from = doc?.activeElement;
   const held = Boolean(doc?.getElementById(`workflow-setup-${workflow.workflowId}`)?.contains(from));
-  const { run: started, error } = store.runFromSetup({ workflowId: workflow.workflowId, params: clean, scope, origin: 'ui' });
-  if (started && held) void focusRun(started.runId, from);
+  const go = () => startRun(workflow, clean, scope, held ? from : null);
+  // A slow run asks first: a card over Setup, Cancel or Run anyway.
+  const warning = workflow.warning?.(clean) ?? null;
+  if (!warning) return go();
+  confirming.value = { ...warning, go };
+  void nextTick(() => document.querySelector('[data-confirm-action="cancel"]')?.focus?.());
+}
+function startRun(workflow, params, scope, from) {
+  const { run: started, error } = store.runFromSetup({ workflowId: workflow.workflowId, params, scope, origin: 'ui' });
+  if (started && from) void focusRun(started.runId, from);
   if (error?.code === 'busy') message.value = t('{name} is already running.', { name: translateKnown(workflow.title) });
   else if (error) message.value = t('{name} could not start.', { name: translateKnown(workflow.title) });
 }
+// The card a slow run shows before it starts: { title, detail, go }.
+const confirming = ref(null);
+function cancelConfirm() {
+  confirming.value = null;
+  void nextTick(() => document.querySelector('.run-setup__run')?.focus?.());
+}
+function confirmRun() {
+  const pending = confirming.value;
+  confirming.value = null;
+  pending?.go();
+}
+function onConfirmKey(event) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  cancelConfirm();
+}
+watch(setupWorkflowId, () => (confirming.value = null));
 </script>
 
 <template>
@@ -308,7 +335,7 @@ function run() {
     </h4>
     <p v-if="def.summary && !editing" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
     <form :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
-      <div class="run-setup__fields">
+      <div class="run-setup__fields" :inert="confirming ? true : undefined">
         <UiSearchField v-if="filteringPlaces" v-model="placeFilter" class="run-setup__place-filter" data-setup-place-filter @keydown.enter.prevent :label="t('Filter places')" :placeholder="t('Filter places')" autocomplete="off" spellcheck="false" :clear-label="t('Clear search')" />
         <label v-if="scopeOptions.length" class="run-setup__field run-setup__field--place" data-param="scope">
           <span>{{ t('Runs on') }}</span>
@@ -342,6 +369,10 @@ function run() {
             <RowSwitch v-else-if="control.kind === 'segmented'" :segmented="segmentedOf(control)" :on-select="(value) => (values[control.param] = value)" />
             <RowSlider v-else :slider="sliderOf(control)" :on-input="(index) => (values[control.param] = control.options[index]?.value ?? control.default)" />
           </div>
+          <div v-else-if="control.kind === 'picks'" class="run-setup__field" :data-param="control.param">
+            <span aria-hidden="true">{{ labelOf(control) }}</span>
+            <SetupPicks :id="`run-setup-picks-${def.workflowId}-${control.param}`" v-model="values[control.param]" :options="choicesOf(control)" :label="labelOf(control)" />
+          </div>
           <label v-else class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
             <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
@@ -353,11 +384,21 @@ function run() {
         <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>
         </template>
       </div>
-      <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }">
+      <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }" :inert="confirming ? true : undefined">
         <UiButton type="submit" variant="primary" class="run-setup__run" data-workflow-action="run" :disabled="!scopeOptions.length || running">
           <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>
         <UiButton v-if="editing" variant="action" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
+      </div>
+      <div v-if="confirming" class="run-setup__veil" @keydown="onConfirmKey">
+        <div class="run-setup__confirm" role="alertdialog" aria-modal="true" data-owns-escape :aria-labelledby="`run-setup-confirm-${def.workflowId}`" :aria-describedby="`run-setup-confirm-detail-${def.workflowId}`">
+          <p :id="`run-setup-confirm-${def.workflowId}`" class="run-setup__confirm-title">{{ confirming.title }}</p>
+          <p :id="`run-setup-confirm-detail-${def.workflowId}`" class="run-setup__confirm-detail">{{ confirming.detail }}</p>
+          <div class="run-setup__confirm-actions">
+            <UiButton variant="action" data-confirm-action="cancel" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
+            <UiButton variant="action" class="run-setup__confirm-run" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
+          </div>
+        </div>
       </div>
     </form>
   </section>
