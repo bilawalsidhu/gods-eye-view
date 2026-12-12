@@ -187,6 +187,8 @@ const layerRows = computed(() =>
         ? ''
         : [...new Set([source, words, status, error].filter(Boolean))].join(' · '),
       statusText: typeof stats.status === 'string' && stats.status !== 'ok' ? status : '',
+      // A layer that counts the whole world itself gives its own count (ownWorldwideCount).
+      stats: row.enabled ? row.stats : null,
     };
   }),
 );
@@ -433,7 +435,7 @@ const tiles = computed(() => {
         const group = displayedByLayer.value.get(layer.id);
         if (!group && (INCIDENT_SCENES.has(layer.id) || layerKind(layer.id) !== 'items'))
           return { ...layer, count: null, state: stateText(layer) };
-        const known = worldwideCountOf(counts, layer.id, layer.tone);
+        const known = worldwideCountOf(counts, layer.id, layer.tone, layer.stats);
         const total = known?.count;
         const count = total ?? group?.count ?? null;
         return {
