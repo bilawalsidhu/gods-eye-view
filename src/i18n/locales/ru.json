@@ -5461,5 +5461,6 @@
   "Select area…": "Выбрать область…",
   "Pick an area for {workflow}": "Выберите область для «{workflow}»",
   "Select all": "Выбрать все",
-  "Deselect all": "Снять выбор"
+  "Deselect all": "Снять выбор",
+  "Rename": "Переименовать"
 }

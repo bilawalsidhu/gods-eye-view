@@ -5074,5 +5074,6 @@
   "Select area…": "エリアを選択…",
   "Pick an area for {workflow}": "{workflow} のエリアを選択",
   "Select all": "すべて選択",
-  "Deselect all": "すべて選択解除"
+  "Deselect all": "すべて選択解除",
+  "Rename": "名前を変更"
 }

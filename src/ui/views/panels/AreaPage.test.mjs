@@ -204,14 +204,14 @@ test('with no workflow to run, there is no Run a workflow here', async (t) => {
   assert.equal($('[data-area-run-menu]') === null, true);
 });
 
-test('Zoom, Hide and Copy share one row, in that order, under the lead', async (t) => {
-  const { calls } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+test('Zoom and Copy share one row under the lead; a drawn shape has its Hide beside its name', async (t) => {
+  mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
   await settle();
   const row = $('[data-area-actions]');
   assert.ok(row?.classList.contains('entity-card__action-row'), "Inspect's row of actions");
   assert.deepEqual(
     [...row.querySelectorAll('[data-area-action]')].map((b) => b.dataset.areaAction),
-    ['zoom', 'hide', 'copy'],
+    ['zoom', 'copy'],
   );
   for (const button of row.querySelectorAll('[data-area-action]'))
     assert.ok(button.classList.contains('entity-card__action'), 'the card action look');
@@ -221,44 +221,97 @@ test('Zoom, Hide and Copy share one row, in that order, under the lead', async (
     order.map((el) => (el.matches('[data-area-actions]') ? 'row' : 'lead')),
     ['lead', 'row'],
   );
-  $('[data-area-action="hide"]').click();
+});
+
+test("a drawn shape's name has its colour before it and Rename, Hide and Remove as small icons after it", async (t) => {
+  const { calls } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+  await settle();
+  const head = $('[data-area-title-row]');
+  assert.ok(head, 'one row for the name');
+  assert.ok(head.querySelector('[data-control="swatch"]'), 'the colour, before the name');
+  assert.equal(head.querySelector('[data-area-title]').textContent, 'Box');
+  const buttons = [...head.querySelectorAll('[data-area-action]')];
+  assert.deepEqual(
+    buttons.map((b) => [b.dataset.areaAction, b.getAttribute('aria-label'), b.textContent.trim()]),
+    [
+      ['rename', 'Rename', 'edit'],
+      ['hide', 'Hide', 'visibility_off'],
+      ['remove', 'Remove', 'delete'],
+    ],
+    'icons only, named for screen readers',
+  );
+  for (const button of buttons) assert.ok(button.classList.contains('area-page__icon-button'));
+  $('[data-area-title-row] [data-area-action="hide"]').click();
   assert.deepEqual(calls.at(-1), ['toggleDrawMark', 'anno-2']);
-  assert.match($('[data-area-action="hide"]').textContent, /Hide/);
+  $('[data-area-title-row] [data-area-action="remove"]').click();
+  assert.deepEqual(calls.at(-1), ['removeDrawMark', 'anno-2']);
+});
+
+test('Rename: the name becomes a field; Enter keeps the new name, Esc leaves it as it was', async (t) => {
+  const { calls } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+  await settle();
+  $('[data-area-action="rename"]').click();
+  await settle();
+  let field = $('[data-area-rename]');
+  assert.ok(field, 'a field in place of the name');
+  assert.equal(field.value, 'Box');
+  assert.equal(document.activeElement, field);
+  assert.equal(Boolean($('[data-area-title]')), false);
+  field.value = 'Port';
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await settle();
+  assert.deepEqual(calls.at(-1), ['renameDrawMark', 'anno-2', 'Port']);
+  assert.equal(Boolean($('[data-area-rename]')), false, 'the name shows again');
+  const before = calls.length;
+  $('[data-area-action="rename"]').click();
+  await settle();
+  field = $('[data-area-rename]');
+  field.value = 'Other';
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await settle();
+  assert.equal(calls.length, before, 'nothing renamed');
+  assert.equal($('[data-area-title]').textContent, 'Box');
 });
 
 test("a hidden drawn area's Hide reads Show, and it still copies", async (t) => {
   mount(t, 'drawn:anno-2', { marks: [MARK, { ...BOX, hidden: true }] });
   await settle();
-  assert.match($('[data-area-action="hide"]').textContent, /Show/);
+  const hide = $('[data-area-action="hide"]');
+  assert.equal(hide.getAttribute('aria-label'), 'Show');
+  assert.equal(hide.textContent.trim(), 'visibility');
   assert.equal($('[data-area-action="copy"]').disabled, false);
   assert.equal($('[data-area-copy-note]') === null, true);
 });
 
-test("an imported feature's Hide hides its file", async (t) => {
+test("an imported feature's Hide hides its file, from the row; its name has no icons", async (t) => {
   const { calls } = mount(t, 'import:i1:0');
   await settle();
+  assert.deepEqual(
+    [...$('[data-area-actions]').querySelectorAll('[data-area-action]')].map((b) => b.dataset.areaAction),
+    ['zoom', 'hide', 'copy'],
+  );
+  assert.equal($$('[data-area-title-row] [data-area-action]').length, 0);
   $('[data-area-action="hide"]').click();
   assert.deepEqual(calls.at(-1), ['toggleGeoImport', 'i1']);
 });
 
-test("a drawn area's own controls keep rename, colour and Remove; Hide is in the row", async (t) => {
+test("a drawn area's page has one name, one colour, one Hide and one Remove", async (t) => {
   mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
   await settle();
-  const controls = $('.drawn-shape-controls');
-  assert.ok(controls?.querySelector('[data-control="name"]'));
-  assert.ok(controls?.querySelector('[data-control="swatch"]'));
-  assert.ok(controls?.querySelector('[data-control="remove"]'));
-  assert.equal(controls.querySelector('[data-control="toggle"]') === null, true);
+  assert.equal($$('[data-control="name"], [data-area-rename]').length, 0, 'no name field until Rename');
+  assert.equal($$('[data-control="swatch"]').length, 1);
   assert.equal($$('[data-control="toggle"], [data-area-action="hide"]').length, 1, 'one Hide');
+  assert.equal($$('[data-control="remove"], [data-area-action="remove"]').length, 1, 'one Remove');
+  assert.equal(Boolean($('.drawn-shape-controls')), false, 'no empty block when the app adds no actions of its own');
   // The workflow list under the controls gave way to the lead menu.
   assert.equal($('.drawn-shape-workflows__run') === null, true);
 });
 
-test("a drawn area's line names it a polygon, after its colour", async (t) => {
+test("a drawn area's line names it a polygon; its colour is beside the name", async (t) => {
   mount(t, 'drawn:anno-2');
   await settle();
   assert.match($('[data-area-subtitle]').textContent.trim(), /^Drawn · polygon · /);
-  assert.equal(Boolean($('[data-area-subtitle] [data-area-color]')), true, 'its colour dot');
+  assert.equal(Boolean($('[data-area-subtitle] [data-area-color]')), false, 'no second colour dot');
 });
 
 test('the head names the file and where the feature stands in it', async (t) => {

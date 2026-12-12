@@ -18,8 +18,11 @@ import { useDisplayStore } from '../../stores/display.js';
 
 const props = defineProps({
   markId: { type: String, required: true },
-  // Areas' page carries Hide in its own row of actions.
+  // Areas' page carries the colour, the name, Hide and Remove in its own
+  // name row.
   hideToggle: { type: Boolean, default: true },
+  nameRow: { type: Boolean, default: true },
+  removeButton: { type: Boolean, default: true },
 });
 const display = useDisplayStore();
 const { draw } = storeToRefs(display);
@@ -36,15 +39,15 @@ function recolor(color) {
 
 <template>
   <section v-if="row" class="drawn-shape-controls" :class="{ 'drawn-shape-controls--hidden': row.hidden }" :data-mark-id="row.id">
-    <div class="drawn-shape-controls__name-row">
+    <div v-if="nameRow" class="drawn-shape-controls__name-row">
       <ColorBubble :id="`drawn-shape-colors-${row.id}`" class="drawn-shape-controls__swatch" data-control="swatch" align="start" :label="row.labels.swatch" :colors-label="row.labels.colors" :model-value="row.color" @update:model-value="recolor" />
       <input type="text" class="draw-mark-name drawn-shape-controls__name" data-control="name" data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" v-field-value="row.name" :placeholder="row.placeholder" :aria-label="row.labels.name" @keydown="naming.onKey(row, $event)" @focusout="naming.commit(row, $event.currentTarget)">
     </div>
-    <div class="entity-card__action-row">
+    <div v-if="hideToggle || removeButton" class="entity-card__action-row">
       <UiButton v-if="hideToggle" class="entity-card__action" data-control="toggle" :title="row.labels.toggle" @click="display.act('toggleDrawMark', row.id)">
         <UiIcon :name="row.hidden ? 'visibility' : 'visibility_off'" :size="null" />{{ row.hidden ? t('Show on map') : t('Hide on map') }}
       </UiButton>
-      <UiButton class="entity-card__action" data-control="remove" :title="row.labels.remove" @click="display.act('removeDrawMark', row.id)">
+      <UiButton v-if="removeButton" class="entity-card__action" data-control="remove" :title="row.labels.remove" @click="display.act('removeDrawMark', row.id)">
         <UiIcon name="delete" :size="null" />{{ t('Remove') }}
       </UiButton>
     </div>

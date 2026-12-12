@@ -5332,5 +5332,6 @@
   "Select area…": "Elegir zona…",
   "Pick an area for {workflow}": "Elige una zona para {workflow}",
   "Select all": "Seleccionar todo",
-  "Deselect all": "Deseleccionar todo"
+  "Deselect all": "Deseleccionar todo",
+  "Rename": "Cambiar el nombre"
 }

@@ -420,7 +420,7 @@ test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px contro
   assert.match(rule(cards, '.areas-group__fold'), /font-size: 0\.68rem;/);
   assert.match(rule(cards, '.areas-group__count'), /font-family: var\(--font-mono\);[^}]*font-size: 0\.6rem;/);
   assert.match(rule(cards, '.areas-row'), /font-size: 0\.68rem;/);
-  assert.match(rule(cards, ':is(.areas-panel__icon-button, .workflow-runs__icon-button, .areas-group__action, .areas-group__fold) .material-symbols-outlined'), /font-size: 1\.05rem;/);
+  assert.match(rule(cards, ':is(.areas-panel__icon-button, .workflow-runs__icon-button, .area-page__icon-button, .areas-group__action, .areas-group__fold) .material-symbols-outlined'), /font-size: 1\.05rem;/);
   assert.match(rule(layers, '.run-setup__field > span'), label);
   assert.match(rule(layers, '.run-setup :is(.data-toggle-segmented-label, .data-toggle-slider-head)'), label);
   assert.match(rule(layers, '.run-setup .data-toggle-controls .data-toggle-segment'), /font-size: 9\.5px;/);

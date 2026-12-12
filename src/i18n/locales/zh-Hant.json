@@ -5074,5 +5074,6 @@
   "Select area…": "選擇區域…",
   "Pick an area for {workflow}": "為{workflow}選擇區域",
   "Select all": "全選",
-  "Deselect all": "取消全選"
+  "Deselect all": "取消全選",
+  "Rename": "重命名"
 }

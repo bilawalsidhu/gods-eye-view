@@ -1,11 +1,12 @@
 <script setup>
 // One area's page in Context ▸ Areas: back to the list, its name and what
 // it is (a drawn shape, or which feature of which file), Run a workflow here
-// (a menu of the workflows that run on it), then Zoom, Hide and Copy as
-// GeoJSON on one row, and the runs made on it. A drawn shape keeps its own
-// controls (DrawnShapeControls: name, colour, remove, an application's own
-// actions); its Hide is the row's. An imported feature hides with its file.
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+// (a menu of the workflows that run on it), then Zoom and Copy as GeoJSON on
+// one row, and the runs made on it. A drawn shape's name row carries its
+// colour and Rename, Hide and Remove as small icons; an application's own
+// actions on it follow (DrawnShapeControls). An imported feature has Hide in
+// the row, and hides with its file.
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { runName, runStatusText, runText } from '../../../workflows/runText.js';
@@ -20,6 +21,8 @@ import { useEntityCardStore } from '../../stores/entityCard.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { openDrawnShapeCard } from '../../drawnShapeCards.js';
 import DrawnShapeControls from './DrawnShapeControls.vue';
+import ColorBubble from './ColorBubble.vue';
+import { drawMarkNaming } from '../../drawMarkNaming.js';
 
 const props = defineProps({ areaId: { type: String, required: true } });
 const display = useDisplayStore();
@@ -119,6 +122,44 @@ function toggleHidden() {
   else display.act('toggleGeoImport', found.file.id);
 }
 
+// A drawn shape's name row: its colour, then Rename, Hide and Remove as small
+// icons. Rename turns the name into a field: Enter or leaving it keeps the
+// new name, Esc keeps the old one; focus goes back to Rename.
+const markRow = (id) => (draw.value?.marks ?? []).find((entry) => entry.id === id);
+const naming = drawMarkNaming(display, markRow);
+const renaming = ref(false);
+const renameField = ref(null);
+const renameButton = ref(null);
+async function startRename() {
+  renaming.value = true;
+  await nextTick();
+  renameField.value?.focus();
+  renameField.value?.select();
+}
+async function finishRename(input, keep) {
+  if (!renaming.value) return;
+  renaming.value = false;
+  if (keep && input && area.value?.mark) naming.commit(area.value.mark, input);
+  await nextTick();
+  renameButton.value?.$el?.focus();
+}
+function onRenameKey(event) {
+  // Enter that picks an IME conversion is not the end of the name.
+  if (event.isComposing) return;
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    finishRename(event.currentTarget, true);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    finishRename(null, false);
+  }
+}
+function recolor(color) {
+  const mark = area.value?.mark;
+  if (mark && color !== mark.color) display.act('recolorDrawMark', mark.id, color);
+}
+
 // Copy as GeoJSON. Only a drawn shape across ±180° has nothing to copy.
 const geojson = computed(() => areaGeoJson(area.value));
 const copyNote = computed(() =>
@@ -168,8 +209,17 @@ function openRun(run) {
 <template>
   <div v-if="area" class="area-page" :data-area-page="areaId">
     <UiButton class="context-list-card__back area-page__back" data-area-back @click="areas.closeArea()"><span aria-hidden="true">‹</span> {{ t('All areas') }}</UiButton>
-    <h3 class="area-page__title" data-area-title>{{ title }}</h3>
-    <p class="area-page__subtitle" data-area-subtitle><span v-if="color" class="area-page__color" data-area-color :style="{ background: color }" aria-hidden="true"></span>{{ subtitle }}</p>
+    <div class="area-page__title-row" data-area-title-row>
+      <ColorBubble v-if="drawn" :id="`area-page-colors-${area.mark.id}`" class="area-page__swatch" data-control="swatch" align="start" :label="area.mark.labels?.swatch" :colors-label="area.mark.labels?.colors" :model-value="area.mark.color" @update:model-value="recolor" />
+      <input v-if="drawn && renaming" ref="renameField" type="text" class="area-page__rename" data-area-rename data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" :value="area.mark.name" :placeholder="area.mark.placeholder" :aria-label="area.mark.labels?.name || t('Name')" @keydown="onRenameKey" @focusout="finishRename($event.currentTarget, true)" />
+      <h3 v-else class="area-page__title" data-area-title>{{ title }}</h3>
+      <template v-if="drawn">
+        <UiButton ref="renameButton" variant="action" class="area-page__icon-button" data-area-action="rename" :label="t('Rename')" @click="startRename"><UiIcon name="edit" :size="null" /></UiButton>
+        <UiButton variant="action" class="area-page__icon-button" data-area-action="hide" :label="hidden ? t('Show') : t('Hide')" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
+        <UiButton variant="action" tone="danger" class="area-page__icon-button" data-area-action="remove" :label="t('Remove')" :title="area.mark.labels?.remove" @click="display.act('removeDrawMark', area.mark.id)"><UiIcon name="delete" :size="null" /></UiButton>
+      </template>
+    </div>
+    <p class="area-page__subtitle" data-area-subtitle><span v-if="color && !drawn" class="area-page__color" data-area-color :style="{ background: color }" aria-hidden="true"></span>{{ subtitle }}</p>
     <div class="area-page__lead">
       <UiButton v-if="fitting.length" class="entity-card__action entity-card__action--primary area-page__run-menu" data-area-run-menu :aria-expanded="String(menuOpen)" :aria-controls="`area-workflows-${areaId}`" @click="menuOpen = !menuOpen">
         <UiIcon name="play_arrow" :size="null" />{{ t('Run a workflow here') }}<UiIcon class="area-page__caret" name="arrow_drop_down" :size="null" />
@@ -181,14 +231,14 @@ function openRun(run) {
       </div>
       <div class="entity-card__action-row area-page__actions" data-area-actions>
         <UiButton class="entity-card__action" data-area-action="zoom" @click="zoom"><UiIcon name="my_location" :size="null" />{{ t('Zoom') }}</UiButton>
-        <UiButton class="entity-card__action" data-area-action="hide" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" />{{ hidden ? t('Show') : t('Hide') }}</UiButton>
+        <UiButton v-if="!drawn" class="entity-card__action" data-area-action="hide" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" />{{ hidden ? t('Show') : t('Hide') }}</UiButton>
         <UiButton class="entity-card__action" data-area-action="copy" :title="t('Copy as GeoJSON')" :disabled="!geojson" @click="copy"><UiIcon name="content_copy" :size="null" />{{ t('Copy') }}</UiButton>
       </div>
       <p v-if="copied" class="area-page__note" data-area-copied role="status">{{ t('Copied') }}</p>
       <p v-else-if="copyNote" class="area-page__note" data-area-copy-note>{{ copyNote }}</p>
     </div>
     <template v-if="drawn">
-      <DrawnShapeControls :mark-id="area.mark.id" :hide-toggle="false" />
+      <DrawnShapeControls v-if="area.mark.actions?.length" :mark-id="area.mark.id" :hide-toggle="false" :name-row="false" :remove-button="false" />
       <UiButton class="entity-card__action area-page__inside" data-area-action="inside" @click="inside"><UiIcon name="travel_explore" :size="null" />{{ t("What's inside") }}</UiButton>
     </template>
     <section v-if="here.length" class="area-page__runs" :aria-label="t('Runs here')">

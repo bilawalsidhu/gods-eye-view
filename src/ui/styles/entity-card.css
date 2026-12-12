@@ -1692,6 +1692,7 @@
 :is(
     .areas-panel__icon-button,
     .workflow-runs__icon-button,
+    .area-page__icon-button,
     .areas-group__action,
     .areas-group__fold
   )
@@ -1700,6 +1701,7 @@
 }
 .areas-panel__icon-button,
 .workflow-runs__icon-button,
+.area-page__icon-button,
 .areas-group__action {
   display: inline-flex;
   flex: none;
@@ -1884,6 +1886,7 @@
 @media (pointer: coarse) {
   .areas-panel__icon-button,
   .workflow-runs__icon-button,
+  .area-page__icon-button,
   .areas-group__action {
     width: 44px;
     height: 44px;
@@ -1901,6 +1904,7 @@ body.mobile-shell
   :is(
     .areas-panel__icon-button,
     .workflow-runs__icon-button,
+    .area-page__icon-button,
     .areas-group__action
   ) {
   width: 44px;
@@ -1923,6 +1927,29 @@ body.mobile-shell .areas-tick {
 }
 .area-page__back {
   align-self: flex-start;
+}
+/* A drawn shape's name row: colour, name, then Rename, Hide and Remove. */
+.area-page__title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.area-page__title-row > .area-page__title,
+.area-page__rename {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.area-page__rename {
+  box-sizing: border-box;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
 }
 .area-page__title {
   margin: 0;
