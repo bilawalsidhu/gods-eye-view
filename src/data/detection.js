@@ -105,6 +105,7 @@ import {
   warpScenePixel,
 } from '../styles/sensorWarp.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
+import { Rect } from '../geo/vector.js';
 import { inputFor } from '../input/dispatcher.js';
 import {
   registerClickClaim,
@@ -582,7 +583,7 @@ function _recordAirScreen(sx, sy, r) {
   const rIdx = _airRectCount++;
   let rect = _airRectPool[rIdx];
   if (!rect) {
-    rect = { x: 0, y: 0, w: 0, h: 0 };
+    rect = new Rect();
     _airRectPool[rIdx] = rect;
   }
   rect.x = sx - r;

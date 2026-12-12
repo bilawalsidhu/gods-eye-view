@@ -30,6 +30,18 @@ export class Vec3 {
     this.z = z;
   }
 }
+/**
+ * An `{x, y, w, h}` rectangle of a shape its own, for the reason given on
+ * `Vec3`: a pooled rectangle rewritten for every item of every frame.
+ */
+export class Rect {
+  constructor(x = 0, y = 0, w = 0, h = 0) {
+    this.x = x;
+    this.y = y;
+    this.w = w;
+    this.h = h;
+  }
+}
 export const clone = (a) => ({ x: a.x, y: a.y, z: a.z });
 export const add = (a, b) => vec(a.x + b.x, a.y + b.y, a.z + b.z);
 export const sub = (a, b) => vec(a.x - b.x, a.y - b.y, a.z - b.z);
