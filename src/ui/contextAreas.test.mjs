@@ -333,7 +333,10 @@ test("a host's attention shows as a dot on the Areas tab, said in its name", asy
   await settle();
   const tab = f.$('#context-tab-areas');
   assert.ok(tab.querySelector('.context-tab__dot'));
-  assert.equal(tab.querySelector('.context-tab__dot').getAttribute('aria-hidden'), 'true');
+  assert.equal(
+    tab.querySelector('.context-tab__dot').getAttribute('aria-hidden'),
+    'true',
+  );
   assert.equal(tab.getAttribute('aria-label'), 'Areas · 1, with something new');
   f.areas.setAttention(false);
   await settle();
