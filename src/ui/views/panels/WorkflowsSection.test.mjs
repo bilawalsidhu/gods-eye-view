@@ -534,3 +534,49 @@ test('a workflow with section imagery lists only under Imagery', async (t) => {
   await nextTick();
   assert.equal(store.setupWorkflowId, 'recent_imagery');
 });
+
+const TRAFFIC_CAMERAS = {
+  workflowId: 'traffic_cameras',
+  tool: 'find_cctv_cameras',
+  title: 'Traffic cameras',
+  group: 'verify',
+  appliesTo: { scopes: ['entity'], layers: ['traffic'] },
+};
+
+test('the workflows for the selected item: those its place fits, a layer’s own only on its items, none without an item', (t) => {
+  const road = {
+    key: 'selected',
+    label: 'Selected: I-35',
+    scope: { kind: 'entity', layer: 'traffic', id: 'seg-9', position: { lat: 30.3, lon: -97.7 }, name: 'I-35' },
+  };
+  const ship = {
+    key: 'selected',
+    label: 'Selected: Ever Given',
+    scope: { kind: 'entity', layer: 'ais-live-vessels', id: '353136000', position: { lat: 30, lon: 32.5 }, name: 'Ever Given', moving: true },
+  };
+  const scopes = [SELECTED, DRAWN, VIEW];
+  const { store } = mount(t, { scopes, extra: [TRAFFIC_CAMERAS] });
+  const ids = () => store.workflowsForSelected().map((def) => def.workflowId);
+  assert.ok(ids().includes('live_cameras'));
+  assert.equal(ids().includes('traffic_cameras'), false, 'not another layer’s');
+  assert.equal(ids().includes('dark_ships'), false, 'not an area’s');
+  scopes.splice(0, scopes.length, road, VIEW);
+  assert.ok(ids().includes('traffic_cameras'));
+  scopes.splice(0, scopes.length, ship, VIEW);
+  assert.deepEqual(ids(), ['live_cameras'], 'a moving item is no observer');
+  scopes.splice(0, scopes.length, DRAWN, VIEW);
+  assert.deepEqual(store.workflowsForSelected(), []);
+});
+
+test('Setup opened on the selected item runs on it, even when it was picked after Setup last listed the places', async (t) => {
+  const scopes = [VIEW];
+  const { store, runs } = mount(t, { scopes });
+  store.openSetup('live_cameras', { scopeKey: 'view' });
+  await nextTick();
+  scopes.unshift(SELECTED);
+  store.openSetup('live_cameras', { scopeKey: 'selected' });
+  await nextTick();
+  assert.equal($('.workflow-scope__select').value, 'selected');
+  await run('live_cameras');
+  assert.equal(runs.list()[0].resolvedInput.scope.id, 'austin-1');
+});

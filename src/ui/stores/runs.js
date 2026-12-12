@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia';
 import { msg } from '../../i18n/index.js';
 import { computed, markRaw, reactive, ref, shallowRef } from 'vue';
-import { defaultParams, scopeFits } from '../../workflows/registry.js';
+import {
+  defaultParams,
+  scopeFits,
+  workflowApplies,
+} from '../../workflows/registry.js';
 import { useDisplayStore } from './display.js';
 
 /**
@@ -214,12 +218,14 @@ export const useRunsStore = defineStore('gev-runs', () => {
       showPlaces();
     }
     if (given) scopeKey = GIVEN_PLACE_KEY;
-    if (markId) {
-      // The places as they are now: a shape drawn a moment ago is listed.
+    if (markId || (scopeKey && scopeKey !== GIVEN_PLACE_KEY)) {
+      // The places as they are now: a shape drawn or an item picked a
+      // moment ago is listed.
       publishScopes(host?.scopes?.() ?? []);
-      scopeKey =
-        scopeOptions.value.find((option) => option.markId === markId)?.key ??
-        scopeKey;
+      if (markId)
+        scopeKey =
+          scopeOptions.value.find((option) => option.markId === markId)?.key ??
+          scopeKey;
     }
     if (scopeKey) setupScopeKey.value = scopeKey;
     setupBuffer.value = null;
@@ -327,6 +333,25 @@ export const useRunsStore = defineStore('gev-runs', () => {
     const option = host?.scopes?.().find((entry) => entry.markId === markId);
     return option
       ? workflows.value.filter((def) => scopeFits(def, option.scope))
+      : [];
+  }
+
+  /**
+   * The workflows that can run on the selected item, as it is now: those
+   * its kind of place fits (a moving item is no observer) and, where a
+   * workflow names layers, those of the item's layer.
+   */
+  function workflowsForSelected() {
+    const option = host?.scopes?.().find((entry) => entry.key === 'selected');
+    return option
+      ? workflows.value.filter(
+          (def) =>
+            scopeFits(def, option.scope) &&
+            workflowApplies(def, {
+              scope: 'entity',
+              layer: option.scope.layer,
+            }),
+        )
       : [];
   }
 
@@ -554,6 +579,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     openSetup,
     closeSetup,
     workflowsForMark,
+    workflowsForSelected,
     workflowsForScope,
     /** Open a workflow's Setup, or close it when it is the one showing. */
     toggleSetup: (workflowId) =>

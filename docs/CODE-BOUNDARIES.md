@@ -487,7 +487,11 @@ these components; initial state and action results retain their existing shape.
 
 `ui/context/card` lets a custom layer open and close the Context panel's item
 card, and hear when the map selection changes
-(`openContextCard`, `closeContextCard`, `onMapSelectionChanged`). It imports
+(`openContextCard`, `closeContextCard`, `onMapSelectionChanged`). An
+application built on the app can also add a section of its own under every
+item card's actions (`addContextCardSection(component)`, which returns its
+removal); the component gets the card's `item` as `{layerId, id, label, lat,
+lon}`. A drawn shape's card keeps its own workflows instead. It imports
 nothing: the app's Context connects the card and the selection to it when it
 starts, and until then nothing opens and nothing is heard.
 
