@@ -8195,6 +8195,7 @@
   "military-flight-ingestion": {
     "exports": ["./layers/military/ingestion"],
     "modules": [
+      "src/data/approxDistance.js",
       "src/i18n/marker.js",
       "src/layers/flights/ingestion.js",
       "src/layers/flights/recordPolicy.js",
