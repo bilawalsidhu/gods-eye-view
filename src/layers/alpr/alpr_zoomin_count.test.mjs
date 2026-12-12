@@ -92,7 +92,6 @@ test('zoomIn answer after a partial empty read keeps the saved ALPR count', asyn
     );
 
   await layer.update();
-  await new Promise((r) => setTimeout(r, 30));
   record();
   assert.equal(
     lastLoadedCounts.get('alpr-cameras')?.count,
@@ -104,7 +103,6 @@ test('zoomIn answer after a partial empty read keeps the saved ALPR count', asyn
   step = 1;
   box = { south: 31.26, west: -96.75, north: 31.28, east: -96.73 };
   await layer.update();
-  await new Promise((r) => setTimeout(r, 30));
   const s1 = layer.getStats();
   assert.equal(s1.partial, true);
   record();
@@ -118,7 +116,6 @@ test('zoomIn answer after a partial empty read keeps the saved ALPR count', asyn
   step = 2;
   box = { south: 32.26, west: -95.75, north: 32.28, east: -95.73 };
   await layer.update();
-  await new Promise((r) => setTimeout(r, 30));
   const s2 = layer.getStats();
   console.log('zoom-in stats', {
     count: s2.count,

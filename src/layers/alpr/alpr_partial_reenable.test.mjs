@@ -7,6 +7,7 @@ import { createApplicationAlpr } from '../../app/layers/alprCameras.js';
 import { defaultSurface } from '../../data/surfaceServices.js';
 import { normalizeAlprNode } from './records.js';
 import { recordLoadedCounts, lastLoadedCounts } from '../../ui/contextLists.js';
+import { until } from '../../testSupport/until.mjs';
 
 const node = (id, lat, lon = -97.7431) => ({
   type: 'node',
@@ -93,17 +94,14 @@ test('re-enabling over a reused partial empty read keeps the saved ALPR count', 
       [{ id: 'alpr-cameras', enabled: true, stats: layer.getStats() }],
       () => true,
     );
-  const settle = () => new Promise((r) => setTimeout(r, 30));
 
   await layer.update();
-  await settle();
   record();
   assert.equal(lastLoadedCounts.get('alpr-cameras')?.count, 50);
 
   now += 1000;
   box = { south: 31.26, west: -96.75, north: 31.28, east: -96.73 };
   await layer.update();
-  await settle();
   record();
   assert.equal(layer.getStats().partial, true);
   assert.equal(
@@ -116,7 +114,8 @@ test('re-enabling over a reused partial empty read keeps the saved ALPR count', 
   now += 1000;
   layer.enable();
   const u = layer.update();
-  await settle();
+  // The re-enabled read is in flight, held until `pending` answers it.
+  await until(() => pending);
   const s = layer.getStats();
   console.log('re-enabled', {
     fetches,

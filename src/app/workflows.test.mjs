@@ -8,6 +8,7 @@ import { composeCatalog, defineTool } from '../tools/catalog.js';
 import {
   annotationOverlay,
   drawnScope,
+  drawnScopeOf,
   imageryPlace,
   installWorkflows,
   runFrame,
@@ -335,7 +336,8 @@ test('a dropped pin is the drawn place, as a point, and the newest drawing wins'
   assert.deepEqual(alone[0], {
     key: 'drawn',
     label: 'Drawn: Spot',
-    detail: '',
+    // Where it is, as an area's detail says how big it is.
+    detail: '50.0000° N, 30.0000° E',
     markId: 'p',
     scope: {
       kind: 'aoi',
@@ -611,6 +613,97 @@ test('Image on a past pass shows that satellite’s day over the run’s own pla
   assert.equal(shown.length, 1);
 });
 
+test('a buffered run frames and images its buffered area', async (t) => {
+  const pinia = createPinia();
+  const shown = [];
+  const passes = defineTool({
+    name: 'satellite_passes',
+    title: 'Imaging passes',
+    description: 'Passes.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+    run: async () => ({
+      summary: 'Passes.',
+      data: {
+        show: 'imaging',
+        upcoming: { total: 0, rows: [] },
+        recent: {
+          total: 1,
+          rows: [
+            {
+              satellite: 'SENTINEL-2B',
+              norad: 42063,
+              coverage: 'swath',
+              rise: '2026-12-06T09:00:00Z',
+              closest: '2026-12-06T09:04:00Z',
+              peak: '2026-12-06T09:04:00Z',
+              set: '2026-12-06T09:08:00Z',
+              duration_s: 480,
+              max_elevation_deg: 80,
+              rise_direction: 'N',
+              set_direction: 'S',
+              closest_km: 10,
+              off_nadir_deg: 1,
+              sun_elevation_deg: 20,
+              track: [],
+            },
+          ],
+        },
+      },
+    }),
+  });
+  const workflows = installWorkflows({
+    pinia,
+    annotations: null,
+    catalog: composeCatalog({ tools: [passes] }),
+    run: async () => ({}),
+    showImagery: async (place, pick, scope, params) =>
+      shown.push({ place, pick, scope, params }) > 0,
+  });
+  t.after(() => workflows.destroy());
+  const store = useRunsStore(pinia);
+  const scope = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 50.44, lon: 30.5 },
+      { lat: 50.46, lon: 30.5 },
+      { lat: 50.46, lon: 30.53 },
+    ],
+    drawn: true,
+  };
+  const { run } = store.start({
+    workflowId: 'satellite_passes',
+    scope,
+    params: { buffer_km: 5 },
+  });
+  for (let i = 0; i < 5; i += 1) await settle();
+  assert.equal(workflows.runs.get(run.runId).status, 'succeeded');
+  assert.equal(await store.showImagery(run.runId, 0), true);
+  const { bounds } = shown[0].place;
+  // 5 km round a box 30.5–30.53° E, 50.44–50.46° N.
+  assert.ok(
+    bounds.west < 30.5 - 0.06 && bounds.east > 30.53 + 0.06,
+    JSON.stringify(bounds),
+  );
+  assert.ok(
+    bounds.south < 50.44 - 0.04 && bounds.north > 50.46 + 0.04,
+    JSON.stringify(bounds),
+  );
+  assert.deepEqual(
+    shown[0].scope,
+    scope,
+    'a Recent Imagery run takes the place as given',
+  );
+  assert.deepEqual(shown[0].params, { buffer_km: 5 }, 'with its buffer');
+  const record = workflows.runs.get(run.runId);
+  const framed = runFrame('place', record);
+  const plain = runFrame('place', { resolvedInput: { scope, params: {} } });
+  assert.ok(
+    framed.rangeM > plain.rangeM * 3,
+    `${framed.rangeM} vs ${plain.rangeM}`,
+  );
+});
+
 test('a run opened from the list frames its place by its workflow: the area, the district, the orbit', () => {
   const box = {
     kind: 'scene',
@@ -672,4 +765,55 @@ test('a drawn shape renamed on the board renames its runs’ place', async (t) =
   marks = [area({ name: 'Harbour' })];
   for (const fn of listeners) fn();
   assert.equal(workflows.runs.get(run.runId).placeName, 'Harbour');
+});
+
+test('a dashed outline becomes an approximate area with no size', async () => {
+  const board = fakeBoard();
+  const remove = annotationOverlay(board)({
+    kind: 'outline',
+    dashed: true,
+    positions: [
+      { lat: 1, lon: 2 },
+      { lat: 3, lon: 4 },
+      { lat: 5, lon: 6 },
+    ],
+  });
+  await settle();
+  const [spec] = board.calls[0].specs;
+  assert.equal(spec.type, 'area');
+  assert.equal(spec.approximate, true, 'the board draws it dashed');
+  assert.equal(spec.measure, false, 'no size on a buffer');
+  assert.equal(board.calls[0].options.owner, 'workflow');
+  remove();
+  await settle();
+  assert.deepEqual(board.removed, ['m1']);
+});
+
+test('a resolved area’s scope keeps its board id', () => {
+  const square = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+    [0, 0],
+  ];
+  const mark = {
+    id: 'm9',
+    type: 'area',
+    manual: true,
+    name: 'Lake Tahoe',
+    polygons: [[square]],
+  };
+  const found = drawnScopeOf({ ...mark, areaId: 'osm:r42' });
+  assert.equal(found.resolvedAreaId, 'osm:r42');
+  assert.equal(
+    found.areaId,
+    'drawn:m9',
+    'Areas still finds the run by its mark',
+  );
+  assert.equal(
+    'resolvedAreaId' in drawnScopeOf(mark),
+    false,
+    'a shape drawn by hand has none',
+  );
 });

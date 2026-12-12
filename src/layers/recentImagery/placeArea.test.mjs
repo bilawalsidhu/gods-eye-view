@@ -178,3 +178,16 @@ test('padding stops at the imagery latitude limit, north and south', () => {
     );
   }
 });
+
+test('a buffered shape is not padded again', () => {
+  const bbox = boxKm(100, 100);
+  const area = areaForPlace(shape(bbox), { padded: false });
+  assert.equal(area.how, 'shape');
+  const { width, height } = boxSideKm(area.box);
+  near(width, 100, 'width');
+  near(height, 100, 'height');
+  assert.ok(
+    'refused' in areaForPlace(shape(boxKm(100, 1100)), { padded: false }),
+    'the size limit still holds',
+  );
+});

@@ -224,15 +224,20 @@ for (const [label, answer] of [
 }
 
 test('synchronous abort inside an abort-ignoring fetch settles immediately', async () => {
+  // The half deadlines never run out, so only the abort can settle it.
+  const timers = manualTimers();
   const controller = new AbortController();
   const source = createRecentImagerySource({
     thumbnailUrl: () => 'https://example.invalid/',
     halfDeadlineMs: 10000,
+    setTimeoutImpl: timers.setTimeoutImpl,
+    clearTimeoutImpl: timers.clearTimeoutImpl,
     fetchImpl: () => {
       controller.abort();
       return new Promise(() => {});
     },
   });
+  // Settled before the next turn of the event loop: no clock involved.
   const outcome = await Promise.race([
     source
       .getThumbnail(JPEG_CANDIDATE, NARROW_WEST, { signal: controller.signal })
@@ -240,7 +245,7 @@ test('synchronous abort inside an abort-ignoring fetch settles immediately', asy
         () => 'resolved',
         (error) => error.name,
       ),
-    new Promise((resolve) => setTimeout(() => resolve('stalled'), 50)),
+    new Promise((resolve) => setImmediate(() => resolve('stalled'))),
   ]);
   assert.equal(outcome, 'AbortError');
 });

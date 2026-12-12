@@ -24,7 +24,7 @@ import { t, tn } from '../i18n/index.js';
  */
 
 import { greatCircleMeters } from '../geoDistance.js';
-import { wrapLongitude } from '../geo/vector.js';
+import { hypot2, wrapLongitude } from '../geo/vector.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 
 export const DRAW_SHAPES = Object.freeze([
@@ -213,7 +213,7 @@ export function freehandRing(samples) {
   let xy = ring.map((v) => [v.lon * kx, v.lat * ky]);
   const xs = xy.map(([x]) => x);
   const ys = xy.map(([, y]) => y);
-  const size = Math.hypot(
+  const size = hypot2(
     Math.max(...xs) - Math.min(...xs),
     Math.max(...ys) - Math.min(...ys),
   );
@@ -246,14 +246,14 @@ function simplifyPath(points, tolerance) {
     const [bx, by] = points[to];
     const dx = bx - ax;
     const dy = by - ay;
-    const length = Math.hypot(dx, dy);
+    const length = hypot2(dx, dy);
     let worst = -1;
     let worstAt = -1;
     for (let i = from + 1; i < to; i += 1) {
       const [px, py] = points[i];
       const distance = length
         ? Math.abs(dy * px - dx * py + bx * ay - by * ax) / length
-        : Math.hypot(px - ax, py - ay);
+        : hypot2(px - ax, py - ay);
       if (distance > worst) {
         worst = distance;
         worstAt = i;
@@ -431,7 +431,7 @@ export function drawHint(session) {
   const n = session.vertices.length;
   if (session.shape === 'rect') {
     if (n === 0)
-      return t('Drag a rectangle, or click two opposite corners. Esc cancels.');
+      return t('Drag a box, or click two opposite corners. Esc cancels.');
     if (n === 1) return t('Click the opposite corner. Esc cancels.');
   }
   if (session.shape === 'free') {
@@ -452,7 +452,7 @@ export function drawHint(session) {
     return tn(need, 'Click {count} more point.', 'Click {count} more points.');
   if (finishReason(session) === 'degenerate') {
     if (session.shape === 'rect')
-      return t('That rectangle has no area — drag further.');
+      return t('That box has no area — drag further.');
     return session.shape === 'area'
       ? t('Those points are in a line — move one off it to enclose an area.')
       : t('That line has no length — click somewhere further away.');
