@@ -587,7 +587,12 @@ columns, a JSON record list read from `source.records` with named or guessed
 lat/lon fields, or a paged ArcGIS FeatureServer query) renders through the same
 GeoJSON layer as Datacenters and Dams, with the manifest's label, up to two
 card fields and an optional `rank` field that orders a capped set and feeds the
-layer's level-of-detail priority (0–600, below the named/unnamed gap). A capped
+layer's level-of-detail priority (0–600, below the named/unnamed gap).
+`display.formats` scales numeric label and card values (a frequency in Hz reads
+as MHz) without changing the feature's own value. Before the cap,
+`source.match` keeps only features whose properties equal the manifest's values
+and `source.clipToCoverage` keeps only those touching `coverage.bbox`, so
+regional entries can share one worldwide feed (HearHam repeaters). A capped
 dataset reads PARTIAL. A dataset with `source.view` is view-bounded,
 for layers too large to load whole (FEMA USA Structures: ~135 million
 footprints): below `view.maxAltitudeM` it queries ArcGIS for what intersects a
