@@ -44,6 +44,7 @@ import {
   corridorPathLatLon,
 } from '../../data/motionModel.js';
 import { placeLiveAircraft } from './placed.js';
+import { floorNearEye } from './recordPolicy.js';
 import { approxDistanceKm } from '../../data/approxDistance.js';
 import {
   modelVisualAnchor,
@@ -1178,9 +1179,15 @@ export function createMotion({
    *
    * @param {Array<{lat: number, lon: number}>} out - This poll's warm points.
    * @param {number|null} viewerLat @param {number|null} viewerLon - Viewer subpoint.
+   * @param {number} [viewerHeightKm] - The camera's height: from high up no floor shows.
    */
 
-  function _collectDisplayCorridorCells(out, viewerLat, viewerLon) {
+  function _collectDisplayCorridorCells(
+    out,
+    viewerLat,
+    viewerLon,
+    viewerHeightKm = 0,
+  ) {
     if (viewerLat == null || viewerLon == null) return;
     // Cells the poll already collected (grounded + low-airborne fix cells).
     const seen = new Set();
@@ -1196,9 +1203,18 @@ export function createMotion({
       if (parts.rendering._modelOwnsVisual(icao24)) continue;
       if (!Number.isFinite(info.rawLat) || !Number.isFinite(info.rawLon))
         continue;
+      // Within the corridor radius along the ground, and near enough the
+      // camera, its height counted, for the floor to show (floorNearEye).
       if (
         approxDistanceKm(viewerLat, viewerLon, info.rawLat, info.rawLon) >
-        DISPLAY_CORRIDOR_RADIUS_KM
+          DISPLAY_CORRIDOR_RADIUS_KM ||
+        !floorNearEye(
+          viewerLat,
+          viewerLon,
+          viewerHeightKm,
+          info.rawLat,
+          info.rawLon,
+        )
       )
         continue;
       const dr = _deadReckon(icao24, flightState._scratchCorridorPos);
