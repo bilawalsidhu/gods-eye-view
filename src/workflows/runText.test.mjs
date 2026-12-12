@@ -41,6 +41,23 @@ test('a live workflow’s refusal shows as it came, already in the page’s lang
   assert.equal(runStatusText(failed('refused', '')), 'Fehlgeschlagen');
 });
 
+test('a shrink that leaves nothing names its buffer in the page’s language', (t) => {
+  t.after(() => setLocale('en'));
+  const run = {
+    status: 'failed',
+    error: {
+      code: 'refused',
+      message: 'A −0.5 km buffer leaves nothing of this area',
+      text: 'A {km} km buffer leaves nothing of this area',
+      values: { km: -0.5 },
+    },
+  };
+  setLocale('en');
+  assert.equal(runStatusText(run), 'A −0.5 km buffer leaves nothing of this area');
+  setLocale('de');
+  assert.equal(runStatusText(run), 'Ein Puffer von −0,5 km lässt nichts von diesem Gebiet übrig');
+});
+
 test('a run’s name: the person’s own, else its place and workflow', () => {
   const run = { title: 'Imaging passes', placeName: 'Area 3', resolvedInput: { scope: { kind: 'aoi', geometry: 'polygon' } } };
   assert.equal(runName(run), 'Area 3 · Imaging passes');

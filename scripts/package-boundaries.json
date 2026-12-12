@@ -1689,6 +1689,7 @@
       "src/render/cesium/anchoredZoom.js",
       "src/ui/stores/runs.js",
       "src/workflows/registry.js",
+      "src/workflows/bufferRules.js",
       "src/app/stateChannel.js",
       "src/bloom.js",
       "src/browserStorage.js",

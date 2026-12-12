@@ -5325,5 +5325,5 @@
   "Buffer": "Marge",
   "{name} + {km} km": "{name} + {km} km",
   "{name} − {km} km": "{name} − {km} km",
-  "This buffer leaves nothing of the area": "Cette marge ne laisse rien de la zone"
+  "A {km} km buffer leaves nothing of this area": "Une marge de {km} km ne laisse rien de cette zone"
 }

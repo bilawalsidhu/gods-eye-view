@@ -336,7 +336,8 @@ test('a dropped pin is the drawn place, as a point, and the newest drawing wins'
   assert.deepEqual(alone[0], {
     key: 'drawn',
     label: 'Drawn: Spot',
-    detail: '',
+    // Where it is, as an area's detail says how big it is.
+    detail: '50.0000° N, 30.0000° E',
     markId: 'p',
     scope: {
       kind: 'aoi',

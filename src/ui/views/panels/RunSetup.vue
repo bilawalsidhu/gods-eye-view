@@ -6,13 +6,14 @@
 // the options are. A run takes the place's state as it is when Run is
 // pressed. An Edit's Setup says what it edits; Update this run changes that
 // run, and Back to the results and Cancel leave it as it was. A drawn,
-// imported or found area or line takes a Buffer in km: the run grows (or
-// shrinks) the shape by that much. The Buffer belongs to the place picked,
-// not to the workflow's settings, so a new place starts with its own.
+// imported or found area, line or point takes a Buffer in km, a slider like
+// Max cloud's: the run grows (or shrinks) the shape by that much. The Buffer
+// belongs to the place picked, not to the workflow's settings, so a new place
+// starts with its own.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t, translateKnown } from '../../../i18n/index.js';
-import { BUFFER_LIMITS, bufferable, bufferProblem } from '../../../workflows/bufferRules.js';
+import { BUFFER_LIMITS, bufferable, bufferProblem, bufferStart, bufferStops } from '../../../workflows/bufferRules.js';
 import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
 import { runName } from '../../../workflows/runText.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
@@ -148,17 +149,47 @@ function sliderOf(control) {
   };
 }
 
-// The shape a Buffer would grow here ('polygon' or 'line'), or null.
+// The shape a Buffer would grow here ('polygon', 'line' or 'point'), or null.
 const bufferKind = computed(() => bufferable(def.value, chosen.value?.geometry ? { kind: 'aoi', geometry: chosen.value.geometry } : null));
-const bufferLimits = computed(() => (bufferKind.value ? BUFFER_LIMITS[bufferKind.value] : [0, 0]));
 const bufferKm = ref(0);
 // A new place, or Setup on another workflow, starts with the place's own
-// buffer: none, or the one a run being edited or a typed command took.
+// buffer: the one a run being edited or a typed command took, else none for
+// an area and +1 km for a line or a point.
 watch(
-  () => [setupWorkflowId.value, chosen.value?.key, chosen.value?.label, chosen.value?.bufferKm ?? 0].join(' '),
-  () => (bufferKm.value = chosen.value?.bufferKm ?? 0),
+  () => [setupWorkflowId.value, chosen.value?.key, chosen.value?.label, chosen.value?.bufferKm ?? 0, bufferKind.value].join('\0'),
+  () => (bufferKm.value = chosen.value?.bufferKm || (bufferKind.value ? bufferStart(bufferKind.value) : 0)),
   { immediate: true },
 );
+// The slider's stops: the shape's, less the shrinks that would swallow the
+// area, plus the place's own buffer when a command gave one between them.
+const bufferChoices = computed(() => {
+  if (!bufferKind.value) return [];
+  const stops = bufferStops(bufferKind.value, chosen.value?.roomKm ?? null);
+  const given = chosen.value?.bufferKm;
+  return given && !stops.includes(given) ? [...stops, given].sort((a, b) => a - b) : stops;
+});
+const signedKm = (km) => `${km < 0 ? '−' : '+'}${formatNumber(Math.abs(km))}`;
+const bufferText = (km) => (km === 0 ? t('None') : `${signedKm(km)} ${t('km')}`);
+// Ticks name the ends, None and +5, as Max cloud's name a few of its stops.
+const bufferSlider = computed(() => {
+  const stops = bufferChoices.value;
+  const last = stops.length - 1;
+  const index = Math.max(0, stops.indexOf(bufferKm.value));
+  const named = [...new Set([0, stops.indexOf(0), stops.indexOf(5), last])].filter((at) => at >= 0).sort((a, b) => a - b);
+  const tickText = (km, at) => (at === last ? bufferText(km) : km === 0 ? t('None') : signedKm(km));
+  const label = t('Buffer');
+  return {
+    id: 'buffer_km',
+    label,
+    ariaLabel: label,
+    valueText: bufferText(stops[index] ?? 0),
+    min: 0,
+    max: last,
+    step: 1,
+    value: index,
+    ticks: named.map((at) => ({ at: last ? at / last : 0, label: tickText(stops[at], at) })),
+  };
+});
 
 // The select shows the place a run uses: when the chosen one goes, the first.
 watch(
@@ -209,7 +240,7 @@ function run() {
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
   const kind = bufferable(workflow, scope);
-  const km = bufferKm.value === '' ? 0 : bufferKm.value;
+  const km = bufferKm.value;
   if (kind && km !== 0) {
     if (bufferProblem(km, kind)) {
       const [min, max] = BUFFER_LIMITS[kind];
@@ -260,11 +291,9 @@ function run() {
           </div>
         </div>
         <p v-if="chosen?.detail" class="run-setup__place-detail">{{ chosen.detail }}</p>
-        <label v-if="bufferKind" class="run-setup__field run-setup__field--buffer" data-param="buffer_km">
-          <span>{{ t('Buffer') }}</span>
-          <input v-model.number="bufferKm" type="number" :min="bufferLimits[0]" :max="bufferLimits[1]" :step="BUFFER_LIMITS.step" />
-          <small class="run-setup__unit">{{ t('km') }}</small>
-        </label>
+        <div v-if="bufferKind" class="data-toggle-controls run-setup__options" data-param="buffer_km" data-control-kind="slider">
+          <RowSlider :slider="bufferSlider" :on-input="(index) => (bufferKm = bufferChoices[index] ?? bufferKm)" />
+        </div>
         <p v-if="!scopeOptions.length" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
         <template v-for="control in shownControls" :key="control.param">
           <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="run-setup__field" :data-param="control.param" trailing>

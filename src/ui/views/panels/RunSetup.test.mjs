@@ -379,34 +379,52 @@ const LINE = placeOf('l', 'Line 1', 'line', [
   { lat: 52.0, lon: 4.3 },
 ]);
 const PIN = placeOf('p', 'Pin 1', 'point', [{ lat: 51.9, lon: 4.0 }]);
-const bufferField = () => $('[data-param="buffer_km"] input');
+const bufferRow = () => $('[data-param="buffer_km"]');
+const bufferSlider = () => $('[data-param="buffer_km"] input[type="range"]');
+const bufferValue = () => text($('[data-param="buffer_km"] .data-toggle-slider-value'));
+const bufferTicks = () => $$('[data-param="buffer_km"] .data-toggle-slider-tick').map(text);
 async function pick(store, key) {
   store.setupScopeKey = key;
   await nextTick();
 }
-async function typeBuffer(value) {
-  const input = bufferField();
-  input.value = String(value);
+/** Slide the Buffer to its stop at `index`. */
+async function slideBuffer(index) {
+  const input = bufferSlider();
+  input.value = String(index);
   input.dispatchEvent(new Event('input'));
   await nextTick();
 }
+/** A drawn square `side` km wide near Rotterdam. */
+function squarePlace(key, name, side) {
+  const dLat = side / 2 / 111.32;
+  const dLon = side / 2 / (111.32 * Math.cos((52 * Math.PI) / 180));
+  return placeOf(key, name, 'polygon', [
+    { lat: 52 - dLat, lon: 4 - dLon },
+    { lat: 52 - dLat, lon: 4 + dLon },
+    { lat: 52 + dLat, lon: 4 + dLon },
+    { lat: 52 + dLat, lon: 4 - dLon },
+  ]);
+}
+const LAKE = squarePlace('lake', 'Lake', 16);
+const POND = squarePlace('pond', 'Pond', 3);
 
-test('shows Buffer for a drawn area and a line, not for the view or a point', async (t) => {
+test('shows Buffer for a drawn area, a line and a point, not for the view', async (t) => {
   const { store, setPlaces } = mount(t, { geometry: ['polygon', 'line', 'point'] });
   setPlaces([VIEW, AREA_A, LINE, PIN]);
   store.publishScopes([VIEW, AREA_A, LINE, PIN]);
   store.openSetup('dark_ships', { scopeKey: 'a' });
   await nextTick();
   await pick(store, 'a');
-  assert.ok(bufferField(), 'a drawn area has a Buffer');
-  assert.match(text($('[data-param="buffer_km"]')), /Buffer.*km/);
-  assert.equal(bufferField().value, '0', 'no buffer until one is set');
+  assert.ok(bufferSlider(), 'a drawn area has a Buffer');
+  assert.equal(bufferRow().dataset.controlKind, 'slider', 'the Data Layers slider row');
+  assert.match(text($('[data-param="buffer_km"] .data-toggle-slider-label')), /^Buffer$/);
+  assert.equal(bufferValue(), 'None', 'no buffer until one is set');
   await pick(store, 'l');
-  assert.ok(bufferField(), 'a line has a Buffer');
-  await pick(store, 'view');
-  assert.equal(bufferField(), null, 'the view has none');
+  assert.ok(bufferSlider(), 'a line has a Buffer');
   await pick(store, 'p');
-  assert.equal(bufferField(), null, 'a point has none');
+  assert.ok(bufferSlider(), 'a point has a Buffer');
+  await pick(store, 'view');
+  assert.equal(bufferSlider(), null, 'the view has none');
 });
 
 test('Buffer is hidden for Next pass of a satellite', async (t) => {
@@ -416,71 +434,111 @@ test('Buffer is hidden for Next pass of a satellite', async (t) => {
   store.openSetup('next_pass', { scopeKey: 'a' });
   await nextTick();
   await pick(store, 'a');
-  assert.equal(bufferField(), null);
+  assert.equal(bufferSlider(), null);
 });
 
-test('Buffer resets when the place changes', async (t) => {
+test('an area’s Buffer steps −5 … +50 km through None, the value on the right', async (t) => {
+  const { store, setPlaces } = mount(t);
+  setPlaces([VIEW, LAKE]);
+  store.publishScopes([VIEW, LAKE]);
+  store.openSetup('dark_ships', { scopeKey: 'lake' });
+  await nextTick();
+  await pick(store, 'lake');
+  assert.equal(bufferSlider().min, '0');
+  assert.equal(bufferSlider().max, '9', 'ten stops');
+  assert.equal(bufferSlider().value, '3', 'None');
+  assert.deepEqual(bufferTicks(), ['−5', 'None', '+5', '+50 km']);
+  await slideBuffer(5);
+  assert.equal(bufferValue(), '+2 km');
+  await slideBuffer(0);
+  assert.equal(bufferValue(), '−5 km');
+});
+
+test('shrink stops that would swallow the area drop out: a 3 km pond’s smallest is −1 km', async (t) => {
+  const { store, setPlaces } = mount(t);
+  setPlaces([VIEW, POND]);
+  store.publishScopes([VIEW, POND]);
+  store.openSetup('dark_ships', { scopeKey: 'pond' });
+  await nextTick();
+  await pick(store, 'pond');
+  assert.equal(bufferSlider().max, '7', 'eight stops');
+  assert.deepEqual(bufferTicks(), ['−1', 'None', '+5', '+50 km']);
+  await slideBuffer(0);
+  assert.equal(bufferValue(), '−1 km');
+});
+
+test('a line and a point have no None and start at +1 km', async (t) => {
+  const { store, setPlaces } = mount(t, { geometry: ['polygon', 'line', 'point'] });
+  setPlaces([VIEW, LINE, PIN]);
+  store.publishScopes([VIEW, LINE, PIN]);
+  store.openSetup('dark_ships', { scopeKey: 'l' });
+  await nextTick();
+  for (const key of ['l', 'p']) {
+    await pick(store, key);
+    assert.equal(bufferValue(), '+1 km', key);
+    assert.equal(bufferSlider().max, '6', `${key}: seven stops`);
+    assert.deepEqual(bufferTicks(), ['+0.5', '+5', '+50 km'], key);
+  }
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.buffer_km, 1, 'a point runs on +1 km');
+});
+
+test('Buffer resets when the place changes, and a given place brings its own', async (t) => {
   const { store, setPlaces } = mount(t);
   setPlaces([VIEW, AREA_A, AREA_B]);
   store.publishScopes([VIEW, AREA_A, AREA_B]);
   store.openSetup('dark_ships', { scopeKey: 'a' });
   await nextTick();
   await pick(store, 'a');
-  await typeBuffer(5);
-  assert.equal(bufferField().value, '5');
+  // Area A is too narrow for −5 km: its stops start at −2.
+  await slideBuffer(4);
+  assert.equal(bufferValue(), '+2 km');
   await pick(store, 'b');
-  assert.equal(bufferField().value, '0', 'a new place starts with no buffer');
+  assert.equal(bufferValue(), 'None', 'a new place starts with no buffer');
   store.openSetup('dark_ships', { place: { label: 'Lake Tahoe', scope: AREA_A.scope, bufferKm: 2 } });
   await nextTick();
-  assert.equal(bufferField().value, '2', 'a given place brings its own buffer');
+  assert.equal(bufferValue(), '+2 km', 'a given place brings its own buffer');
 });
 
-test('a line’s Buffer has no negative values', async (t) => {
-  const { store, setPlaces } = mount(t, { geometry: ['polygon', 'line'] });
-  setPlaces([VIEW, AREA_A, LINE]);
-  store.publishScopes([VIEW, AREA_A, LINE]);
-  store.openSetup('dark_ships', { scopeKey: 'a' });
+test('a typed half kilometre shows on the slider and runs as given', async (t) => {
+  const { store } = mount(t);
+  store.openSetup('dark_ships', { place: { label: 'Lake Tahoe', scope: LAKE.scope, bufferKm: 2.5 } });
   await nextTick();
-  await pick(store, 'a');
-  assert.equal(bufferField().min, '-5', 'an area can shrink');
-  assert.equal(bufferField().max, '50');
-  assert.equal(bufferField().step, '0.5');
-  await pick(store, 'l');
-  assert.equal(bufferField().min, '0', 'a line only grows');
-  // A decimal keypad on a phone has no minus key: the number keyboard does.
-  assert.equal(bufferField().hasAttribute('inputmode'), false);
-});
-
-test('Run sends buffer_km', async (t) => {
-  const { store, setPlaces } = mount(t);
-  setPlaces([VIEW, AREA_A]);
-  store.publishScopes([VIEW, AREA_A]);
-  store.openSetup('dark_ships', { scopeKey: 'a' });
-  await nextTick();
-  await pick(store, 'a');
-  await typeBuffer(5);
+  assert.equal(bufferValue(), '+2.5 km');
+  assert.equal(bufferSlider().max, '10', 'its own stop among the ten');
   submit();
   await nextTick();
-  assert.equal(store.runs.length, 1);
-  assert.equal(store.runs[0].resolvedInput.params.buffer_km, 5);
-  assert.equal(store.runs[0].resolvedInput.params.hours, 24);
+  assert.equal(store.runs[0].resolvedInput.params.buffer_km, 2.5);
 });
 
-test('Run with no buffer sends none, and a buffer out of its limits does not run', async (t) => {
-  const { store, setPlaces } = mount(t);
+test('Run sends the Buffer, and None sends none', async (t) => {
+  const { store, runs, setPlaces } = mount(t);
   setPlaces([VIEW, AREA_A]);
   store.publishScopes([VIEW, AREA_A]);
   store.openSetup('dark_ships', { scopeKey: 'a' });
   await nextTick();
   await pick(store, 'a');
-  await typeBuffer(80);
+  submit();
+  await nextTick();
+  assert.equal('buffer_km' in store.runs[0].resolvedInput.params, false);
+  await runs.done(store.runs[0].runId);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await slideBuffer(4);
+  submit();
+  await nextTick();
+  const last = store.runs.find((run) => run.resolvedInput.params.buffer_km === 2);
+  assert.ok(last, 'a run with +2 km');
+  assert.equal(last.resolvedInput.params.hours, 24);
+});
+
+test('a given buffer out of its limits does not run', async (t) => {
+  const { store } = mount(t);
+  store.openSetup('dark_ships', { place: { label: 'Lake Tahoe', scope: LAKE.scope, bufferKm: 80 } });
+  await nextTick();
   submit();
   await nextTick();
   assert.equal(store.runs.length, 0);
   assert.match(text($('.workflow-message')), /Buffer.*-5.*50 km/);
-  await typeBuffer(0);
-  submit();
-  await nextTick();
-  assert.equal(store.runs.length, 1);
-  assert.equal('buffer_km' in store.runs[0].resolvedInput.params, false);
 });

@@ -5455,5 +5455,5 @@
   "Buffer": "Буфер",
   "{name} + {km} km": "{name} + {km} км",
   "{name} − {km} km": "{name} − {km} км",
-  "This buffer leaves nothing of the area": "Після такого буфера від області нічого не лишається"
+  "A {km} km buffer leaves nothing of this area": "Після буфера {km} км від цієї області нічого не лишається"
 }

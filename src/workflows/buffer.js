@@ -15,8 +15,12 @@ export { BUFFER_LIMITS };
 
 const EARTH_RADIUS_M = 6371008.8;
 const RAD = Math.PI / 180;
-/** How far a rounded corner may stray from a true arc, in metres. */
+/**
+ * How far a rounded corner may stray from a true arc, in metres: a share of
+ * the distance, so a small disc is still round, up to 50 m.
+ */
 const ARC_TOLERANCE_M = 50;
+const ARC_TOLERANCE_SHARE = 0.002;
 /** The most vertices a buffered outline keeps. */
 const MAX_VERTICES = 4000;
 /** Clipper keeps two decimals: centimetres. */
@@ -31,6 +35,7 @@ const finitePair = (p) =>
 /** Each ring (or the line) of `outline` as [lon, lat] pairs, per polygon. */
 function partsOf(outline) {
   const { type, coordinates } = outline ?? {};
+  if (type === 'Point') return [[[coordinates]]];
   if (type === 'LineString') return [[coordinates]];
   if (type === 'Polygon') return [coordinates];
   if (type === 'MultiPolygon') return coordinates;
@@ -109,17 +114,17 @@ const countOf = (paths) => paths.reduce((n, path) => n + path.length + 1, 0);
 
 /**
  * `outline` grown by `km` (shrunk when negative).
- * @param {{type: 'Polygon'|'MultiPolygon'|'LineString', coordinates: Array}} outline
- *   GeoJSON in [lon, lat].
- * @param {number} km Not 0; a line takes only a positive buffer.
+ * @param {{type: 'Polygon'|'MultiPolygon'|'LineString'|'Point', coordinates: Array}} outline
+ *   GeoJSON in [lon, lat]; a point grows into a disc.
+ * @param {number} km Not 0; a line or a point takes only a positive buffer.
  * @returns {Promise<{type: 'Polygon'|'MultiPolygon', coordinates: Array} | null>}
  *   Null when the shrink leaves nothing.
  */
 export async function bufferOutline(outline, km) {
   if (!Number.isFinite(km) || km === 0)
     throw new TypeError(`A buffer needs a distance, not ${km}`);
-  const line = outline?.type === 'LineString';
-  if (line && km < 0) throw new TypeError('A line cannot be shrunk');
+  const line = outline?.type === 'LineString' || outline?.type === 'Point';
+  if (line && km < 0) throw new TypeError(`A ${outline.type} cannot be shrunk`);
   const parts = partsOf(outline);
   const { to, from } = planeFor(parts);
   const {
@@ -135,6 +140,10 @@ export async function bufferOutline(outline, km) {
     unionD,
   } = await clipper();
   const delta = km * 1000;
+  const arcTolerance = Math.min(
+    ARC_TOLERANCE_M,
+    Math.abs(delta) * ARC_TOLERANCE_SHARE,
+  );
   let grown;
   if (line) {
     const path = parts[0][0].map(to);
@@ -145,7 +154,7 @@ export async function bufferOutline(outline, km) {
       EndType.Round,
       2,
       PRECISION,
-      ARC_TOLERANCE_M,
+      arcTolerance,
     );
   } else {
     // Each polygon's outer ring counter-clockwise and its holes clockwise,
@@ -167,7 +176,7 @@ export async function bufferOutline(outline, km) {
       EndType.Polygon,
       2,
       PRECISION,
-      ARC_TOLERANCE_M,
+      arcTolerance,
     );
   }
   // Fewer vertices when there are too many: drop those closer than
@@ -216,9 +225,11 @@ export async function bufferOutline(outline, km) {
 
 /** A run scope's outline: its own, or one drawn through its positions. */
 function scopeOutline(scope) {
-  if (scope.outline?.type && scope.outline.type !== 'Point')
+  const point = scope.geometry === 'point';
+  if (scope.outline?.type && (scope.outline.type === 'Point') === point)
     return scope.outline;
   const ring = scope.positions.map(({ lat, lon }) => [lon, lat]);
+  if (point) return { type: 'Point', coordinates: ring[0] };
   return scope.geometry === 'line'
     ? { type: 'LineString', coordinates: ring }
     : { type: 'Polygon', coordinates: [[...ring, ring[0]]] };

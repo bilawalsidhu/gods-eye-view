@@ -127,7 +127,7 @@ export async function runWorkflowAction(
       );
   }
   const params = defaultParams(def);
-  // A buffer only where it applies: an area or line, on a workflow that
+  // A buffer only where it applies: an area, line or pin, on a workflow that
   // takes one; the run checks its limits.
   if (
     typeof args.buffer_km === 'number' &&

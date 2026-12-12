@@ -5065,5 +5065,5 @@
   "Buffer": "バッファー",
   "{name} + {km} km": "{name} + {km} km",
   "{name} − {km} km": "{name} − {km} km",
-  "This buffer leaves nothing of the area": "このバッファーではエリアが残りません"
+  "A {km} km buffer leaves nothing of this area": "{km} km のバッファーではこのエリアが残りません"
 }

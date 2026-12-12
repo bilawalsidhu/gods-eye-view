@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { msg } from '../../i18n/index.js';
 import { computed, markRaw, reactive, ref, shallowRef } from 'vue';
+import { shrinkRoomKm } from '../../workflows/bufferRules.js';
 import { defaultParams, scopeFits } from '../../workflows/registry.js';
 import { useDisplayStore } from './display.js';
 
@@ -108,14 +109,16 @@ export const useRunsStore = defineStore('gev-runs', () => {
     ];
   }
 
-  // `geometry`: an area's or line's, so Setup knows whether a buffer fits;
-  // `bufferKm`: the buffer the place comes with (a run's own, on Edit).
+  // `geometry`: an area's, line's or point's, so Setup knows whether a
+  // buffer fits; `roomKm`: how far an area can shrink, for the Buffer's
+  // stops; `bufferKm`: the buffer the place comes with (a run's own, on Edit).
   const optionOf = ({ key, label, detail, markId, scope, bufferKm }) => ({
     key,
     label,
     detail: detail || '',
     markId: markId ?? null,
     geometry: scope?.kind === 'aoi' ? (scope.geometry ?? null) : null,
+    roomKm: scope?.kind === 'aoi' ? shrinkRoomKm(scope) : null,
     bufferKm: Number.isFinite(bufferKm) ? bufferKm : 0,
   });
 

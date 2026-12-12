@@ -13,6 +13,7 @@ import {
 } from '../annotations/drawMarks.js';
 import { entityKind } from '../data/entityContext.js';
 import { wrapLon } from '../geoDistance.js';
+import { formatCoordinateLabel } from '../search/coordinateParser.js';
 import {
   CORE_WORKFLOWS,
   pathFrame,
@@ -227,11 +228,14 @@ export function runScopes({ card, view, marks } = {}) {
   }
   // Every drawn shape, the newest under its own key `drawn`: the one whose
   // card is open first, marked `selected`, then newest first; each carries
-  // its size for Setup to show.
+  // its size, or a pin where it is, for Setup to show.
   const drawn = drawnScopes(marks).map(({ mark, scope }, index) => ({
     key: index === 0 ? 'drawn' : `drawn:${mark.id}`,
     label: t('Drawn: {name}', { name: scope.name }),
-    detail: drawMarkMeasure(mark),
+    detail:
+      scope.geometry === 'point'
+        ? formatCoordinateLabel(scope.positions[0].lat, scope.positions[0].lon)
+        : drawMarkMeasure(mark),
     markId: mark.id,
     ...(mark.id === selectedMarkId ? { selected: true } : {}),
     scope,

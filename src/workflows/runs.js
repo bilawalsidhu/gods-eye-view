@@ -20,7 +20,7 @@ import { TOOL_ERROR_CODES } from '../tools/catalog.js';
 import { WORKFLOW_GEOMETRY } from './registry.js';
 import { frozenCopy } from './frozenCopy.js';
 import { placeOf } from './place.js';
-import { msg } from '../i18n/marker.js';
+import { englishText, msg } from '../i18n/marker.js';
 import { bufferable, bufferProblem } from './bufferRules.js';
 
 /** Where a run was started from. */
@@ -310,9 +310,18 @@ export function createRuns({
     }));
   };
 
-  const NOTHING_LEFT = Object.freeze({
+  /**
+   * A run whose shrink leaves nothing, saying which buffer: English in
+   * `message`, and `text` with `values` for the page language (runText.js).
+   */
+  const NOTHING_LEFT = msg('A {km} km buffer leaves nothing of this area');
+  const nothingLeft = (km) => ({
     code: 'refused',
-    message: msg('This buffer leaves nothing of the area'),
+    message: englishText(NOTHING_LEFT, {
+      km: `${km < 0 ? '−' : '+'}${Math.abs(km)}`,
+    }),
+    text: NOTHING_LEFT,
+    values: { km },
   });
 
   /** A live run's start: no tool, the workflow's own `start` over its place. */
@@ -336,7 +345,7 @@ export function createRuns({
           status: 'failed',
           liveOn: false,
           runScope: null,
-          error: NOTHING_LEFT,
+          error: nothingLeft(params.buffer_km),
         });
       }
       const result = await def.live.start({
@@ -432,7 +441,10 @@ export function createRuns({
       const scope = await runScope(def, params, given);
       if (controller.signal.aborted) return;
       if (!scope)
-        return finish(runId, { status: 'failed', error: NOTHING_LEFT });
+        return finish(runId, {
+          status: 'failed',
+          error: nothingLeft(params.buffer_km),
+        });
       if (scope.buffer) update(runId, { runScope: frozenCopy(scope) });
       // The buffer is the run's, applied to the scope: a tool never sees it.
       const { buffer_km: _buffer, ...toolParams } = params;

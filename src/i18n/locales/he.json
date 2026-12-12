@@ -5325,5 +5325,5 @@
   "Buffer": "שוליים",
   "{name} + {km} km": "{name} + {km} ק״מ",
   "{name} − {km} km": "{name} − {km} ק״מ",
-  "This buffer leaves nothing of the area": "השוליים האלה לא משאירים דבר מהאזור"
+  "A {km} km buffer leaves nothing of this area": "שוליים של {km} ק״מ לא משאירים דבר מהאזור הזה"
 }

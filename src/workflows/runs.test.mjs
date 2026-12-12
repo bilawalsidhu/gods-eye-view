@@ -925,7 +925,9 @@ test('a buffer that leaves nothing fails the run', async () => {
   assert.equal(done.status, 'failed');
   assert.deepEqual(done.error, {
     code: 'refused',
-    message: 'This buffer leaves nothing of the area',
+    message: 'A −5 km buffer leaves nothing of this area',
+    text: 'A {km} km buffer leaves nothing of this area',
+    values: { km: -5 },
   });
   assert.equal(h.seen.length, 0);
 });
@@ -961,7 +963,28 @@ test('a buffer out of range, off the half-kilometre step or shrinking a line is 
   );
 });
 
-test('a buffer on the view or a point is dropped, and 0 changes nothing', async () => {
+test("a pin's buffer grows it into a disc the run works on", async () => {
+  const h = areaSetup();
+  const pin = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 39, lon: -120 }],
+    outline: { type: 'Point', coordinates: [-120, 39] },
+    name: 'Pin 1',
+  };
+  const run = h.begin(pin, { buffer_km: 1 });
+  const done = await h.runs.done(run.runId);
+  assert.equal(done.status, 'succeeded');
+  assert.equal(h.seen[0].geometry, 'polygon');
+  assert.ok(h.seen[0].positions.length > 20, 'a round disc');
+  assert.deepEqual(done.resolvedInput.scope, pin, 'the run keeps the pin');
+  assert.throws(
+    () => h.begin(pin, { buffer_km: -1 }),
+    (error) => error instanceof RunError && error.code === 'invalid_request',
+  );
+});
+
+test('a buffer on the view is dropped, and 0 changes nothing', async () => {
   const h = areaSetup();
   const view = {
     kind: 'scene',

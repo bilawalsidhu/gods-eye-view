@@ -1023,11 +1023,18 @@ own colour stays as it was); one pressed, Setup waits ("Draw the new area for �
 Cancel drawing) while Draw takes one shape, then comes back with that shape
 picked and marked "just drawn". Esc or Cancel drawing gives back the place
 picked before. With nowhere to run, the shapes show at once. On a drawn,
-imported or found area or line, Buffer (km, after "Runs on") grows the shape
-by that much, or shrinks an area by up to 5 km; the run draws the buffered
-outline dashed and its name says so ("Lake Tahoe + 2 km · Recent imagery").
-The Buffer starts at 0 for each place, Edit shows the run's own, and the
-view, a selected item, a pin and Next pass of a satellite have none. Opening
+imported or found area, line or pin, Buffer (after "Runs on", a slider like
+Max cloud's) grows the shape by that much, or shrinks an area; the run draws
+the buffered outline dashed and its name says so ("Lake Tahoe + 2 km ·
+Recent imagery"). An area's stops are −5, −2, −1, None, +1, +2, +5, +10, +25
+and +50 km, less the shrinks of twice its size over its edge or more, which
+would leave nothing (`bufferStops`, `shrinkRoomKm` in
+`src/workflows/bufferRules.js`); a line or a pin has no area of its own, so
+its stops run +0.5 to +50 km and start at +1 km, and a pin grows into a disc.
+An area starts at None; Edit shows the run's own, and a value a command gave
+between the stops (+2.5 km) is a stop of its own. A shrink that leaves
+nothing fails the run with its value ("A −5 km buffer leaves nothing of this
+area"). The view, a selected item and Next pass of a satellite have none. Opening
 the run frames the buffered area, and its outline leaves the map with the
 run (Hide on map, a newer run, the layer turned off). A drawn shape's
 card opens Setup on that shape. The list

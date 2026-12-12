@@ -180,3 +180,27 @@ test('bufferedScope builds an outline from positions when the scope has none', a
   );
   near(areaOf(grown.outline), 100 + 40 + Math.PI, 0.02, 'area');
 });
+
+test('a point becomes a disc, and cannot be shrunk', async () => {
+  const point = { type: 'Point', coordinates: [-120, 39] };
+  const disc = await bufferOutline(point, 1);
+  assert.equal(disc.type, 'Polygon');
+  near(areaOf(disc), Math.PI, 0.01, 'area');
+  await assert.rejects(bufferOutline(point, -1), TypeError);
+});
+
+test("bufferedScope grows a dropped pin into an area round it", async () => {
+  const pin = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 39, lon: -120 }],
+    outline: { type: 'Point', coordinates: [-120, 39] },
+  };
+  const grown = await bufferedScope(pin, 2);
+  assert.equal(grown.geometry, 'polygon');
+  near(areaOf(grown.outline), Math.PI * 4, 0.01, 'area');
+  assert.deepEqual(grown.buffer.original, pin.outline);
+  // A pin with positions only grows the same way.
+  const bare = await bufferedScope({ ...pin, outline: undefined }, 2);
+  near(areaOf(bare.outline), Math.PI * 4, 0.01, 'area');
+});

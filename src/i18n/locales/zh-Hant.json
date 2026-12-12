@@ -5065,5 +5065,5 @@
   "Buffer": "緩衝區",
   "{name} + {km} km": "{name} + {km} km",
   "{name} − {km} km": "{name} − {km} km",
-  "This buffer leaves nothing of the area": "此緩衝區會讓該區域什麼都不剩"
+  "A {km} km buffer leaves nothing of this area": "{km} 公里的緩衝區會讓該區域什麼都不剩"
 }

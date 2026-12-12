@@ -5715,5 +5715,5 @@
   "Buffer": "منطقة عازلة",
   "{name} + {km} km": "{name} + {km} كم",
   "{name} − {km} km": "{name} − {km} كم",
-  "This buffer leaves nothing of the area": "لا يترك هذا النطاق العازل شيئًا من المنطقة"
+  "A {km} km buffer leaves nothing of this area": "لا يترك نطاق عازل قدره {km} كم شيئًا من هذه المنطقة"
 }

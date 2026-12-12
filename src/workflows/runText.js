@@ -185,6 +185,16 @@ const FAILED = msg('Failed');
  * workflow's refusal comes in the page's language and shows as it is.
  */
 function failureText(error) {
+  // A refusal of the run's own, as English text with values (a buffer's km).
+  if (error?.code === 'refused' && error.text && error.values) {
+    const { km } = error.values;
+    return t(error.text, {
+      ...error.values,
+      ...(Number.isFinite(km)
+        ? { km: `${km < 0 ? '−' : '+'}${formatNumber(Math.abs(km))}` }
+        : {}),
+    });
+  }
   if (error?.code === 'refused' && error.message) return error.message;
   if (/^en\b/i.test(getLocale() || 'en') && error?.message)
     return error.message;
