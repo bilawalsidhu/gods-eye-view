@@ -235,7 +235,7 @@ function openRun(run) {
         </UiButton>
       </div>
       <div class="entity-card__action-row area-page__actions" data-area-actions>
-        <UiButton class="entity-card__action" data-area-action="zoom" @click="zoom"><UiIcon name="my_location" :size="null" />{{ t('Zoom') }}</UiButton>
+        <UiButton class="entity-card__action" data-area-action="zoom" @click="zoom"><UiIcon name="my_location" :size="null" />{{ t('Fly to') }}</UiButton>
         <UiButton v-if="!drawn" class="entity-card__action" data-area-action="hide" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" />{{ hidden ? t('Show') : t('Hide') }}</UiButton>
         <UiButton class="entity-card__action" data-area-action="copy" :title="t('Copy as GeoJSON')" :disabled="!geojson" @click="copy"><UiIcon name="content_copy" :size="null" />{{ t('Copy') }}</UiButton>
       </div>

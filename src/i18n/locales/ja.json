@@ -4943,7 +4943,6 @@
   "feature {i} of {n}": "{n} 件中 {i} 件目の地物",
   "This shape crosses the date line": "この図形は日付変更線をまたいでいます",
   "All areas": "すべてのエリア",
-  "Zoom": "ズーム",
   "Copied": "コピーしました",
   "Runs here": "ここでの実行",
   "Runs here · {n}": "ここでの実行 · {n}",

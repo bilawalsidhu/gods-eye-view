@@ -411,9 +411,11 @@ test('a run in Runs here is a framed card: its workflow icon, name, Live while l
   assert.equal($(`[data-area-run="${run.runId}"] [data-area-run-live]`).textContent.trim(), 'Live');
 });
 
-test('Back returns to the list, and Zoom flies to the feature', async (t) => {
+test("Back returns to the list, and 'Fly to' flies to the feature, in the Context card's words", async (t) => {
   const { areas, calls } = mount(t, 'import:i1:0');
   await settle();
+  const fly = $('[data-area-action="zoom"]');
+  assert.equal(fly.textContent.replace('my_location', '').trim(), 'Fly to');
   $('[data-area-action="zoom"]').click();
   assert.deepEqual(calls.at(-1), ['flyToGeoImportFeature', 'i1', 0]);
   $('[data-area-back]').click();
