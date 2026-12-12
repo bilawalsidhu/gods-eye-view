@@ -1186,6 +1186,8 @@ const schemas = [
         workflow: { type: 'string' },
         place: { type: 'string' },
         where: { type: 'string', enum: ['here', 'selected', 'drawn', 'view'] },
+        areaId: { type: 'string' },
+        buffer_km: { type: 'number', minimum: -5, maximum: 50 },
       },
     },
   },

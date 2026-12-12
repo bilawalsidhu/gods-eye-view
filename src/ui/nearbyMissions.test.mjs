@@ -16,7 +16,7 @@ import { createSelection as createMissionSelection } from '../layers/launches/se
 import { bindRenderer } from '../render/rendererOf.js';
 import { followedOf, stopFollowing } from '../data/followed.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
-import { until } from '../testSupport/until.mjs';
+import { turns, until } from '../testSupport/until.mjs';
 import { toLonLatH } from '../geo/ellipsoid.js';
 import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -803,11 +803,7 @@ test('a row opens its mission’s card in Inspect’s place; its close returns t
   assert.ok($(LIST), 'the list is back');
   assert.equal(range(), '6–10 of 12', 'the same page');
   // The rescheduled mission left this page, so focus stays on the list.
-  await t.waitFor(
-    () =>
-      assert.ok(document.activeElement?.closest(LIST), 'and back on the list'),
-    { timeout: 5000 },
-  );
+  await until(() => document.activeElement?.closest(LIST));
   cards.setView({ center: HERE, heightM: 40_000, manualInputCount: 1 });
   await settle();
   assert.notDeepEqual(
@@ -1464,15 +1460,30 @@ test('focus the user moved after a mission closed stays where it is', async (t) 
   const gone = updated.entries.find((e) => e.id === row.dataset.listKey);
   gone.launchAt = Date.now() + 60_000;
   await missionsWith(updated);
+  // ContextView looks for the row again every 16 ms for up to 10 frames:
+  // those frames run on mock time.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   close.click();
   await nextTick();
-  await new Promise((r) => setTimeout(r, 20));
+  // Focus lands on the list first, the row having moved off the page.
+  await until(() => {
+    const active = document.activeElement;
+    return (
+      active &&
+      active !== document.body &&
+      active.isConnected &&
+      !active.closest('#space-mission-panel')
+    );
+  });
   // The user moves on during the wait, e.g. to the pager.
   const chosen = $(`${LIST} [data-list-prev]`) ?? $(`${LIST} [data-list-next]`);
   assert.ok(chosen, 'a pager control');
   chosen.focus();
   assert.equal(document.activeElement, chosen);
-  await new Promise((r) => setTimeout(r, 250));
+  for (let frame = 0; frame < 16; frame += 1) {
+    t.mock.timers.tick(16);
+    await turns(1);
+  }
   assert.equal(missions.mission, null);
   const active = document.activeElement;
   assert.ok(active === chosen, 'focus stays on the control the user chose');

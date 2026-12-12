@@ -23,6 +23,7 @@ import {
 import { fromDegreesInto } from '../../geo/ellipsoid.js';
 import { KNOT_MPS } from '../../data/units.js';
 import { EARTH_RADIUS_M } from '../../geoDistance.js';
+import { hypot2 } from '../../geo/vector.js';
 
 /** Heard positions kept per aircraft for its trail: 10 minutes, 600 fixes. */
 export const LOCAL_ADSB_HISTORY_MS = 10 * 60_000;
@@ -265,7 +266,7 @@ export class LocalAdsbMotion {
           ? before.altitudeFt - after.altitudeFt
           : 0;
       this.correction =
-        Math.hypot(north, east) > LOCAL_ADSB_SNAP_M
+        hypot2(north, east) > LOCAL_ADSB_SNAP_M
           ? null
           : { east, north, upFt: up, startAt: nowMs };
     }

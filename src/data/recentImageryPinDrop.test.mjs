@@ -76,10 +76,7 @@ test('dropping an unavailable shared pin leaves the saved layer state alone', as
     a: 'S30:2026-07-01',
   };
   try {
-    await Promise.race([
-      coordinator.start({ shareLayerState: share }),
-      new Promise((resolve) => setTimeout(resolve, 1500)),
-    ]);
+    await coordinator.start({ shareLayerState: share });
     // The pinned day is older than the catalog window: its own day is
     // searched, and the catalog no longer has it.
     catalog.searches

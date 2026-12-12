@@ -23,6 +23,7 @@ import {
   layerSnapshots,
   provenanceTag,
 } from './data/layerSnapshot.js';
+import { hypot3 } from './geo/vector.js';
 
 /** Hard character budget per Top-Left Keyhole HUD line. */
 export const HUD_MAX_LINE_CHARS = 44;
@@ -291,7 +292,7 @@ export function euclideanDistanceM(a, b) {
   const magA = a.x * a.x + a.y * a.y + a.z * a.z;
   const magB = b.x * b.x + b.y * b.y + b.z * b.z;
   if (magA === 0 || magB === 0) return null;
-  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  return hypot3(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 
 /**
@@ -600,7 +601,7 @@ function unitDirection(vec) {
   if (!vec) return null;
   const { x, y, z } = vec;
   if (![x, y, z].every(Number.isFinite)) return null;
-  const len = Math.hypot(x, y, z);
+  const len = hypot3(x, y, z);
   if (!(len > 1e-6)) return null;
   return { x: x / len, y: y / len, z: z / len };
 }

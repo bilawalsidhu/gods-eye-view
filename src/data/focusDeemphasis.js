@@ -5,6 +5,7 @@ import {
   isSpotlightMatch,
   subscribeSpotlight,
 } from './spotlight.js';
+import { hypot3 } from '../geo/vector.js';
 
 /**
  * Focus-aware sprite treatment shared by the live contact layers.
@@ -279,7 +280,7 @@ export function publishFocusTargetAt({
     ownerLayer,
     id,
     screen: query.project(displayPosition),
-    cameraDistance: Math.hypot(
+    cameraDistance: hypot3(
       displayPosition.x - eye.x,
       displayPosition.y - eye.y,
       displayPosition.z - eye.z,
