@@ -5320,5 +5320,30 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "À sa portée · incidence {inc}°, {deg}° hors nadir · à {km} km à droite de sa trace",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "À sa portée · incidence {inc}°, {deg}° hors nadir · à {km} km à gauche de sa trace",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "En limite de portée · incidence {inc}°, {deg}° hors nadir · à {km} km à droite de sa trace",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "En limite de portée · incidence {inc}°, {deg}° hors nadir · à {km} km à gauche de sa trace"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "En limite de portée · incidence {inc}°, {deg}° hors nadir · à {km} km à gauche de sa trace",
+  "River discharge outlook": "Prévision de débit fluvial",
+  "m³/s": "m³/s",
+  "RIVER DISCHARGE OUTLOOK · MODELLED": "PRÉVISION DE DÉBIT FLUVIAL · MODÈLE",
+  "{days}-day forecast peak {value} {unit} on {day}": "Pic prévu sur {days} jours : {value} {unit} le {day}",
+  "Today {value} {unit}": "Aujourd'hui {value} {unit}",
+  "Ensemble on peak day: middle half {low}–{high}, highest member {max} {unit}": "Ensemble au jour du pic : moitié centrale {low}–{high}, membre le plus élevé {max} {unit}",
+  "{from}–{to} daily flow: median {p50} · 90th {p90} · 99th {p99} {unit}": "Débit journalier {from}–{to} : médiane {p50} · 90e centile {p90} · 99e centile {p99} {unit}",
+  "Model outlook, not an observed flood or an official warning": "Prévision d'un modèle, pas une crue observée ni une alerte officielle",
+  "River discharge outlook unavailable": "Prévision de débit fluvial indisponible",
+  "Open-Meteo · GloFAS model": "Open-Meteo · modèle GloFAS",
+  "Modelled GloFAS outlook at {count} river points · not observed flooding or an official warning": "Prévision du modèle GloFAS en {count} points de rivière · pas des crues observées ni des alertes officielles",
+  "Each point is a GloFAS river cell on a major river. Its colour compares the highest daily discharge forecast over the next 7 days with that cell’s own reanalysis flow over ten years. Model output can miss or overstate floods; follow your national hydrological service for warnings.": "Chaque point est une cellule fluviale GloFAS sur un grand cours d'eau. Sa couleur compare le débit journalier le plus élevé prévu sur les 7 prochains jours au débit de réanalyse de cette cellule sur dix ans. Un modèle peut manquer ou exagérer des crues ; suivez le service hydrologique national pour les alertes.",
+  "Percentiles of the point’s own daily flow over ten years of GloFAS reanalysis. Above the 99th is a flow reached on about 4 days a year.": "Centiles du débit journalier propre au point sur dix ans de réanalyse GloFAS. Au-dessus du 99e centile, c'est un débit atteint environ 4 jours par an.",
+  "{count} river points": {
+    "one": "{count} point de rivière",
+    "many": "{count} de points de rivière",
+    "other": "{count} points de rivière"
+  },
+  "loading river discharge outlook": "chargement de la prévision de débit fluvial",
+  "Showing an earlier forecast": "Affichage d'une prévision plus ancienne",
+  "No river outlook points in this view": "Aucun point de prévision fluviale dans cette vue",
+  "Below the 90th percentile": "Sous le 90e centile",
+  "Above the 90th percentile": "Au-dessus du 90e centile",
+  "Above the 99th percentile": "Au-dessus du 99e centile",
+  "No forecast": "Aucune prévision"
 }

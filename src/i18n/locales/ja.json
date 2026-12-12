@@ -5060,5 +5060,28 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向可能 · 入射角{inc}°、直下から{deg}° · 軌跡の右側{km} km",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向可能 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の右側{km} km",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範囲の端 · 入射角{inc}°、直下から{deg}° · 軌跡の左側{km} km",
+  "River discharge outlook": "河川流量の見通し",
+  "m³/s": "m³/s",
+  "RIVER DISCHARGE OUTLOOK · MODELLED": "河川流量の見通し · モデル",
+  "{days}-day forecast peak {value} {unit} on {day}": "{days} 日間予測のピーク {value} {unit}（{day}）",
+  "Today {value} {unit}": "今日 {value} {unit}",
+  "Ensemble on peak day: middle half {low}–{high}, highest member {max} {unit}": "ピーク日のアンサンブル: 中央の半分 {low}–{high}、最大メンバー {max} {unit}",
+  "{from}–{to} daily flow: median {p50} · 90th {p90} · 99th {p99} {unit}": "{from}–{to} の日流量: 中央値 {p50} · 第90百分位 {p90} · 第99百分位 {p99} {unit}",
+  "Model outlook, not an observed flood or an official warning": "モデルによる見通しであり、観測された洪水でも公式の警報でもありません",
+  "River discharge outlook unavailable": "河川流量の見通しを利用できません",
+  "Open-Meteo · GloFAS model": "Open-Meteo · GloFAS モデル",
+  "Modelled GloFAS outlook at {count} river points · not observed flooding or an official warning": "河川 {count} 地点の GloFAS モデルによる見通し · 観測された洪水や公式の警報ではありません",
+  "Each point is a GloFAS river cell on a major river. Its colour compares the highest daily discharge forecast over the next 7 days with that cell’s own reanalysis flow over ten years. Model output can miss or overstate floods; follow your national hydrological service for warnings.": "各点は主要河川上の GloFAS 河川セルです。色は、今後 7 日間の予測日流量の最大値を、そのセル自身の 10 年分の再解析流量と比較したものです。モデルは洪水を見逃したり過大評価したりすることがあります。警報は各国の水文機関の情報に従ってください。",
+  "Percentiles of the point’s own daily flow over ten years of GloFAS reanalysis. Above the 99th is a flow reached on about 4 days a year.": "この地点自身の日流量について、GloFAS 再解析 10 年分から求めた百分位です。第99百分位を超える流量は、年に約 4 日の頻度で発生します。",
+  "{count} river points": {
+    "other": "河川 {count} 地点"
+  },
+  "loading river discharge outlook": "河川流量の見通しを読み込み中",
+  "Showing an earlier forecast": "以前の予測を表示中",
+  "No river outlook points in this view": "この表示範囲に河川の見通し地点はありません",
+  "Below the 90th percentile": "第90百分位を下回る",
+  "Above the 90th percentile": "第90百分位を上回る",
+  "Above the 99th percentile": "第99百分位を上回る",
+  "No forecast": "予測なし"
 }

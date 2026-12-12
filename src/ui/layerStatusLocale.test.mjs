@@ -85,6 +85,16 @@ const cases = [
   [
     'river-discharge',
     {
+      count: 12,
+      countLabel: '',
+      source: 'Open-Meteo · GloFAS model',
+      lastUpdate: now,
+    },
+    'GloFAS model',
+  ],
+  [
+    'river-discharge',
+    {
       count: 0,
       error: 'Malformed Open-Meteo response',
       source: 'Open-Meteo · GloFAS model',
