@@ -162,7 +162,7 @@ test('processes sharing state count public sends and cap atomically', async (t) 
     const latestStartAt = Date.now() + 10000;
     let sentAt = null;
     for (;;) {
-      const result = store.dispatch(
+      const result = await store.dispatch(
         '2026-09-29',
         { clock: Date.now, dailyCap: ${dailyCap}, minSpacingMs: 300, latestStartAt },
         () => {
@@ -315,7 +315,7 @@ test('independent public gates sharing state enforce spacing and cap', async (t)
   assert.equal(sent, 1);
 });
 
-test('a persistence failure is reported and never lowers the count', (t) => {
+test('a persistence failure is reported and never lowers the count', async (t) => {
   const dir = tempDir(t);
   const blocker = path.join(dir, 'not-a-dir');
   fs.writeFileSync(blocker, 'x');
@@ -324,8 +324,8 @@ test('a persistence failure is reported and never lowers the count', (t) => {
     file: path.join(blocker, 'state.json'),
     onError: (error) => errors.push(error),
   });
-  store.increment('2026-09-29');
-  store.increment('2026-09-29');
+  await store.increment('2026-09-29');
+  await store.increment('2026-09-29');
   assert.equal(store.count('2026-09-29'), 2);
   assert.equal(store.status().persisted, false);
   assert.ok(store.status().error);
@@ -469,10 +469,12 @@ test('parseable but invalid public usage state fails closed', async (t) => {
   );
   const migrated = createGateStateStore({ file });
   assert.equal(
-    migrated.dispatch(
-      '2026-09-30',
-      { clock: () => 1000, dailyCap: 50, minSpacingMs: 1100 },
-      () => Promise.resolve(),
+    (
+      await migrated.dispatch(
+        '2026-09-30',
+        { clock: () => 1000, dailyCap: 50, minSpacingMs: 1100 },
+        () => Promise.resolve(),
+      )
     ).status,
     'started',
     'the original state format without nextStartAt remains supported',

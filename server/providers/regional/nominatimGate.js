@@ -52,6 +52,46 @@ const OUTAGE_BACKOFF_MS = 30_000;
 /** How old an unfinished dispatch must be before the next lock owner reclaims it. */
 const DISPATCH_RECLAIM_MS = 10 * 60_000;
 
+/**
+ * How long a store may wait for another process to release the state lock.
+ * The wait is a timer between attempts, never a block inside SQLite, so the
+ * process keeps serving requests while it waits. A peer can be descheduled
+ * while it holds the lock, so this is far longer than a normal hold, and still
+ * inside one request's 10 s patience.
+ */
+const LOCK_WAIT_MS = 5000;
+/** Pause between lock attempts. */
+const LOCK_POLL_MS = 25;
+
+/** Another writer holds the lock: SQLITE_BUSY (5) or SQLITE_LOCKED (6). */
+function isLockBusy(error) {
+  if (error?.code !== 'ERR_SQLITE_ERROR') return false;
+  return error.errcode === 5 || error.errcode === 6;
+}
+
+/**
+ * Take the write lock, waiting out a busy peer. Each attempt fails at once
+ * inside SQLite (timeout 0) and the pause between attempts is a timer, so no
+ * request, timer or socket in this process is held up. A lock still busy at
+ * `waitMs` throws, and the caller answers `unavailable`.
+ */
+async function acquireLock(database, waitMs) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      database.exec('BEGIN IMMEDIATE');
+      return;
+    } catch (error) {
+      if (!isLockBusy(error) || Date.now() >= deadline) throw error;
+      const pauseMs = Math.min(
+        LOCK_POLL_MS,
+        Math.max(1, deadline - Date.now()),
+      );
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    }
+  }
+}
+
 const DISABLED_VALUES = new Set(['', 'off', 'none', 'disabled', '0']);
 
 /**
@@ -254,7 +294,9 @@ function utcDay(ms) {
  *
  * Every change is a read-modify-write under an OS-owned SQLite transaction,
  * and the JSON file is replaced atomically, so two dev servers sharing a
- * checkout add to one count instead of overwriting each other. A process exit
+ * checkout add to one count instead of overwriting each other. A lock another
+ * process holds is waited out with timers, so `dispatch`, `increment` and
+ * `pauseUntil` are async and never hold the event loop. A process exit
  * releases only that process's transaction; there is no stale path to delete
  * and therefore no stale reclaimer that can remove a successor's live lock.
  * Memory keeps the highest values this process has seen, so a failed or
@@ -263,7 +305,7 @@ function utcDay(ms) {
  */
 export function createGateStateStore({
   file = null,
-  lockWaitMs = 500,
+  lockWaitMs = LOCK_WAIT_MS,
   onError = (error) =>
     console.warn(
       `[Nominatim] could not persist usage state: ${error?.message || error}`,
@@ -453,17 +495,19 @@ export function createGateStateStore({
     return memory;
   }
 
-  function withLock(work) {
+  async function withLock(work) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const waitMs = Number.isFinite(lockWaitMs)
       ? Math.max(0, Math.floor(lockWaitMs))
-      : 500;
+      : LOCK_WAIT_MS;
+    // SQLite gets no busy timeout of its own: that wait would hold this thread.
+    // The lock is polled with timers instead, so the process stays responsive.
     const database = new (sqliteModule().DatabaseSync)(`${file}.lock.sqlite`, {
-      timeout: waitMs,
+      timeout: 0,
     });
     let transactionOpen = false;
     try {
-      database.exec('BEGIN IMMEDIATE');
+      await acquireLock(database, waitMs);
       transactionOpen = true;
       const result = work();
       database.exec('COMMIT');
@@ -503,13 +547,13 @@ export function createGateStateStore({
   }
 
   /** Apply `change` to the freshest state and persist it atomically. */
-  function update(change) {
+  async function update(change) {
     if (!file) {
       memory = merge(memory, change(memory));
       return memory;
     }
     try {
-      withLock(() => {
+      await withLock(() => {
         const next = merge(memory, change(current()));
         writeDisk(next);
         memory = next;
@@ -528,17 +572,24 @@ export function createGateStateStore({
       const state = current();
       return state.day === day ? state.count : 0;
     },
-    increment(day) {
-      return update((state) => ({
+    async increment(day) {
+      const next = await update((state) => ({
         day,
         count: state.day === day ? state.count + 1 : 1,
         pausedUntil: state.pausedUntil,
         nextStartAt: state.nextStartAt,
-      })).count;
+      }));
+      return next.count;
     },
-    dispatch(
+    async dispatch(
       day,
-      { clock, dailyCap, minSpacingMs, latestStartAt = Infinity },
+      {
+        clock,
+        dailyCap,
+        minSpacingMs,
+        latestStartAt = Infinity,
+        signal = null,
+      },
       start,
     ) {
       if (!file) {
@@ -551,7 +602,7 @@ export function createGateStateStore({
       let value;
       try {
         let result;
-        withLock(() => {
+        await withLock(() => {
           const reclaimed = reclaimDispatches(clock());
           const disk = readDisk({ strict: true });
           if (disk) memory = merge(memory, disk);
@@ -569,7 +620,11 @@ export function createGateStateStore({
             writeDisk(state);
             memory = state;
           }
-          if (at > latestStartAt) {
+          // The wait for the lock can outlast the caller's patience, so check
+          // the abort and the deadline again now that nothing else can start
+          // this request. No await follows before `start()`, so an abort cannot
+          // slip in after this check.
+          if (signal?.aborted || at > latestStartAt) {
             result = { status: 'abandoned' };
             return;
           }
@@ -638,7 +693,7 @@ export function createGateStateStore({
     pausedUntil() {
       return current().pausedUntil || 0;
     },
-    pauseUntil(at) {
+    async pauseUntil(at) {
       if (file) {
         try {
           at = markPause(at);
@@ -646,7 +701,7 @@ export function createGateStateStore({
           report(error);
         }
       }
-      update((state) => ({ ...state, pausedUntil: at }));
+      await update((state) => ({ ...state, pausedUntil: at }));
     },
     status: () => {
       const dispatchPending = pendingDispatches().length > 0;
@@ -705,7 +760,10 @@ export function createNominatimGate({
     const key = String(config?.endpoint || '');
     if (until > (pausedUntilByEndpoint.get(key) || 0))
       pausedUntilByEndpoint.set(key, until);
-    if (config?.isPublic) usageStore.pauseUntil(until);
+    // `markPause` already wrote the pause marker synchronously, so the caller
+    // need not wait for the durable consolidation. The store reports its own
+    // errors through `onError`, so this promise cannot reject.
+    if (config?.isPublic) void usageStore.pauseUntil(until);
   }
 
   function pauseEnd(config) {
@@ -838,13 +896,14 @@ export function createNominatimGate({
           return { value: Promise.reject(error) };
         }
       }
-      const reserved = usageStore.dispatch(
+      const reserved = await usageStore.dispatch(
         utcDay(now()),
         {
           clock: now,
           dailyCap: config.dailyCap,
           minSpacingMs,
           latestStartAt: queuedAt + maxWaitMs,
+          signal,
         },
         start,
       );
