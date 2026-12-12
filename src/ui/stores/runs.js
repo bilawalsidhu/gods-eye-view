@@ -359,6 +359,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
    */
   function openSetupOn(workflowId, scopeKey) {
     const places = host?.scopes?.() ?? [];
+    if (!workflows.value.some((item) => item.workflowId === workflowId))
+      return null;
     if (!places.some((entry) => entry.key === scopeKey)) return null;
     cancelDrawing();
     publishScopes(places);

@@ -329,3 +329,15 @@ test('Cancel drawing switches Draw off; Setup closing while drawing does too', a
   assert.equal(store.setupWorkflowId, null);
   await tick();
 });
+
+test('Setup on a place for a workflow that is not installed keeps a New area being drawn', async () => {
+  const { store, display } = setup();
+  display.connect({ drawOnce: () => new Promise(() => {}), toggleDraw() {} });
+  display.publishDraw({ active: false });
+  store.openSetup('things');
+  store.drawNewArea('rect');
+  assert.ok(store.drawing);
+  assert.equal(store.openSetupOn('not_installed', 'view'), null);
+  assert.ok(store.drawing, 'the drawing goes on');
+  assert.equal(store.setupWorkflowId, 'things');
+});

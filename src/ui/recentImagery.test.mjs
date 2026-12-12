@@ -1862,6 +1862,22 @@ test('when Max cloud hides every day, the list names Max cloud, not "No imagery"
   assert.match(f.strip.textContent, /Max cloud · 0 of 1 days shown/);
 });
 
+test('with a satellite chosen, days Max cloud hides are named as Max cloud, not as other satellites', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const l9 = { ...candidate('L30', '2026-09-19', 80), satellites: ['L9'] };
+  const a = { ...candidate('S30', '2026-09-20', 5), satellites: ['S2B'] };
+  const b = { ...candidate('S30', '2026-09-18', 5), satellites: ['S2B'] };
+  f.catalog.searches.at(-1).resolve({ candidates: [l9, a, b], errors: [] });
+  await settle();
+  f.layer.setParams({ satellite: 'L9', maxCloud: '10' });
+  await settle();
+  assert.doesNotMatch(f.strip.textContent, /Landsat 9 · 0 of 2/);
+  assert.match(f.strip.textContent, /Max cloud · 0 of 1 days shown/);
+});
+
 test('the panel START HERE line says how far back the clear day is', async (t) => {
   const f = fixture(t);
   f.layer.enable();
