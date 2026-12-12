@@ -84,6 +84,9 @@ const DRAW_FROM_CALLER = new Set([
   './layers/street-level/kartaview',
   './layers/street-level/panoramax',
   './layers/air-quality',
+  // Its wave field draws as a raster shell or globe imagery through the
+  // draw and globe ports; it asks the frame port to render.
+  './layers/sea-state',
   './layers/directions',
   // Its icons, wireframes, volumes, plane and gizmo draw through `drawOf`;
   // it picks, projects and reads the eye and the globe through the ports.
