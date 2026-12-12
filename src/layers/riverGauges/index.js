@@ -1,4 +1,8 @@
-import * as Cesium from 'cesium';
+import { isFollowing } from '../../data/followed.js';
+import { distance, fromDegrees } from '../../geo/index.js';
+import { inputFor } from '../../input/dispatcher.js';
+import { cameraOf, drawOf, findFrame } from '../../render/rendererOf.js';
+import { hexColor } from '../../render/color.js';
 import { msg, t, tn, formatNumber } from '../../i18n/index.js';
 import {
   RIVER_GAUGE_CATEGORIES,
@@ -22,7 +26,16 @@ const CARD_HOST_OPTIONS = Object.freeze({
   moving: false,
 });
 /** Points shrink with range so a national view stays legible. */
-const SCALE_BY_DISTANCE = new Cesium.NearFarScalar(2.0e5, 1.25, 8.0e6, 0.55);
+const SCALE_BY_DISTANCE = Object.freeze({
+  near: 2.0e5,
+  nearValue: 1.25,
+  far: 8.0e6,
+  farValue: 0.55,
+});
+const OUTLINE_SELECTED = Object.freeze([1, 1, 1, 1]);
+const outlineOf = (category) => [0, 0, 0, category.inFlood ? 0.9 : 0.5];
+/** Layers made in this page, so each one's draw set has its own id. */
+let instances = 0;
 
 /**
  * Own one river-gauge display: the national snapshot as point primitives
@@ -38,9 +51,9 @@ export function createRiverGaugesLayer({
   overlayHost = null,
   picking = null,
   pointer = null,
-  render = null,
   openExternal = null,
-  screenSpaceEventHandlerFactory = null,
+  // The clicks on the globe: the application's input dispatcher.
+  input = (viewer) => inputFor(viewer),
 } = {}) {
   if (
     typeof source?.getSnapshot !== 'function' ||
@@ -50,11 +63,11 @@ export function createRiverGaugesLayer({
 
   const state = {
     viewer: null,
+    /** The draw set that holds every gauge's point. */
     points: null,
     enabled: false,
     /** Displayed gauges by pick id. */
     records: new Map(),
-    pointById: new Map(),
     counts: countRiverGauges([]),
     generatedAt: null,
     request: null,
@@ -68,65 +81,46 @@ export function createRiverGaugesLayer({
     details: new Map(),
     detailRequest: null,
     clickHandler: null,
-    removePreRender: null,
-    viewMatrix: new Cesium.Matrix4(),
-    occluder: new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84),
   };
 
-  const requestRender = (reason) => render?.governorRequestRender?.(reason);
+  const requestRender = (reason) =>
+    state.viewer && findFrame(state.viewer)?.requestRender(reason);
 
-  /** Hide points on the far side of the globe; depth testing is off for them. */
-  function cull(force = false) {
-    const viewer = state.viewer;
-    const camera = viewer?.camera;
-    if (!state.enabled || !state.points || !camera?.positionWC) return;
-    if (
-      !force &&
-      camera.viewMatrix &&
-      Cesium.Matrix4.equals(state.viewMatrix, camera.viewMatrix)
-    )
-      return;
-    if (camera.viewMatrix)
-      Cesium.Matrix4.clone(camera.viewMatrix, state.viewMatrix);
-    state.occluder.cameraPosition = camera.positionWC;
-    for (const point of state.pointById.values())
-      point.show = state.occluder.isPointVisible(point.position);
+  /** A gauge's point as the set draws it. */
+  function pointItem(gauge, selected) {
+    const category = riverGaugeCategory(gauge.observed.category);
+    return {
+      id: gauge.id,
+      pos: { lon: gauge.lon, lat: gauge.lat },
+      color: hexColor(category.color, category.dim ? 0.55 : 1),
+      pixelSize: category.size + (selected ? 5 : 0),
+      outlineColor: selected ? OUTLINE_SELECTED : outlineOf(category),
+      outlineWidth: selected ? 3 : category.inFlood ? 1.5 : 0.5,
+      // The far side of the globe is hidden by the set's horizon cull, so
+      // terrain does not swallow a gauge on a slope.
+      disableDepthTest: Number.POSITIVE_INFINITY,
+      scaleByDistance: SCALE_BY_DISTANCE,
+    };
   }
 
-  function appearance(point, gauge, selected) {
-    const category = riverGaugeCategory(gauge.observed.category);
-    const color = Cesium.Color.fromCssColorString(category.color);
-    point.color = category.dim ? color.withAlpha(0.55) : color;
-    point.pixelSize = category.size + (selected ? 5 : 0);
-    point.outlineColor = selected
-      ? Cesium.Color.WHITE
-      : Cesium.Color.BLACK.withAlpha(category.inFlood ? 0.9 : 0.5);
-    point.outlineWidth = selected ? 3 : category.inFlood ? 1.5 : 0.5;
+  function redraw(id, selected) {
+    const gauge = state.records.get(id);
+    if (gauge) state.points?.upsert([pointItem(gauge, selected)]);
   }
 
   /** Replace the drawn gauges; flood gauges are added last so they draw on top. */
   function renderGauges(gauges) {
-    state.points.removeAll();
-    state.pointById.clear();
     state.records.clear();
     const ordered = [...gauges].sort(
       (a, b) =>
         riverGaugeCategory(b.observed.category).rank -
         riverGaugeCategory(a.observed.category).rank,
     );
-    for (const gauge of ordered) {
-      const point = state.points.add({
-        id: gauge.id,
-        position: Cesium.Cartesian3.fromDegrees(gauge.lon, gauge.lat),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        scaleByDistance: SCALE_BY_DISTANCE,
-      });
-      appearance(point, gauge, gauge.id === state.selectedId);
-      state.pointById.set(gauge.id, point);
-      state.records.set(gauge.id, gauge);
-    }
+    for (const gauge of ordered) state.records.set(gauge.id, gauge);
+    state.points.set(
+      ordered.map((gauge) => pointItem(gauge, gauge.id === state.selectedId)),
+    );
     state.counts = countRiverGauges(gauges);
-    cull(true);
     if (state.selectedId && !state.records.has(state.selectedId))
       clearSelection();
     else if (state.selectedId) publishCard();
@@ -144,7 +138,7 @@ export function createRiverGaugesLayer({
         Date.now(),
         { link },
       ),
-      position: Cesium.Cartesian3.fromDegrees(gauge.lon, gauge.lat),
+      position: fromDegrees(gauge.lon, gauge.lat),
     };
     if (link)
       card.activate = () => {
@@ -193,17 +187,14 @@ export function createRiverGaugesLayer({
     if (state.selectedId && state.selectedId !== id) releaseHighlight();
     state.selectedId = id;
     if (state.details.get(gauge.lid) === null) state.details.delete(gauge.lid);
-    const point = state.pointById.get(id);
-    if (point) appearance(point, gauge, true);
+    redraw(id, true);
     publishCard();
     loadDetail(gauge);
     return true;
   }
 
   function releaseHighlight() {
-    const gauge = state.records.get(state.selectedId);
-    const point = state.pointById.get(state.selectedId);
-    if (gauge && point) appearance(point, gauge, false);
+    redraw(state.selectedId, false);
   }
 
   function clearSelection() {
@@ -231,21 +222,25 @@ export function createRiverGaugesLayer({
 
   function onClick(click) {
     if (!state.enabled || (pointer && !pointer.isPointerFree())) return;
-    // A click on the selected card opens the gauge's NWPS page.
-    const cardHit = overlayHost?.hitTest?.(
-      click.position?.x,
-      click.position?.y,
-      {
-        sourceId: RIVER_GAUGE_OVERLAY_SOURCE_ID,
-      },
-    );
-    if (cardHit && cardHit.entryId === state.cardId) {
-      const gauge = state.records.get(state.selectedId);
-      const url = gauge ? riverGaugePageUrl(gauge.lid) : null;
-      if (url && openExternal) openExternal(url);
+    // The card or label painted on top takes the click, read once per click
+    // so every layer agrees. Ours opens its gauge page whatever is drawn
+    // under it; another layer's is that layer's click, so the points under
+    // it do not act and the selection stays.
+    const cardHit = picking?.clickCard?.(click);
+    if (cardHit) {
+      if (
+        cardHit.sourceId === RIVER_GAUGE_OVERLAY_SOURCE_ID &&
+        cardHit.entryId === state.cardId
+      ) {
+        const gauge = state.records.get(state.selectedId);
+        const url = gauge ? riverGaugePageUrl(gauge.lid) : null;
+        if (url && openExternal) openExternal(url);
+      }
       return;
     }
-    const picked = state.viewer.scene.pick(click.position);
+    // Read from what is exactly under the click: a touch's wider contact
+    // search would pick a gauge the tap missed.
+    const picked = click.topHit;
     const id = picked ? pickedGaugeId(picked) : null;
     if (id) {
       if (id === state.selectedId) clearSelection();
@@ -262,38 +257,33 @@ export function createRiverGaugesLayer({
 
   /** Select the most severe gauge nearest the camera and fly to it. */
   function focusMostSevere() {
-    const camera = state.viewer?.camera;
-    if (!state.enabled || !camera?.positionWC || state.viewer.trackedEntity)
+    if (!state.enabled || !state.viewer || isFollowing(state.viewer))
       return false;
+    const port = cameraOf(state.viewer);
+    const eye = port.pose().position;
     let best = null;
     let bestRank = Infinity;
     let bestDistance = Infinity;
     for (const gauge of state.records.values()) {
       const category = riverGaugeCategory(gauge.observed.category);
       if (!category.inFlood || category.rank > bestRank) continue;
-      const distance = Cesium.Cartesian3.distanceSquared(
-        camera.positionWC,
-        state.pointById.get(gauge.id).position,
-      );
-      if (category.rank < bestRank || distance < bestDistance) {
+      const away = distance(eye, fromDegrees(gauge.lon, gauge.lat));
+      if (category.rank < bestRank || away < bestDistance) {
         best = gauge;
         bestRank = category.rank;
-        bestDistance = distance;
+        bestDistance = away;
       }
     }
     if (!best || !select(best.id)) return false;
-    camera.flyToBoundingSphere(
-      new Cesium.BoundingSphere(
-        Cesium.Cartesian3.fromDegrees(best.lon, best.lat),
-        500,
-      ),
+    port.flyToBounds(
+      { center: fromDegrees(best.lon, best.lat), radius: 500 },
       {
-        duration: 1.5,
-        offset: new Cesium.HeadingPitchRange(
-          camera.heading || 0,
-          -Math.PI / 3,
-          60_000,
-        ),
+        durationS: 1.5,
+        offset: {
+          heading: port.pose().heading || 0,
+          pitch: -Math.PI / 3,
+          range: 60_000,
+        },
       },
     );
     return true;
@@ -301,13 +291,14 @@ export function createRiverGaugesLayer({
 
   function installClickHandler() {
     if (state.clickHandler || !state.viewer) return;
-    state.clickHandler = screenSpaceEventHandlerFactory
-      ? screenSpaceEventHandlerFactory(state.viewer)
-      : new Cesium.ScreenSpaceEventHandler(state.viewer.scene.canvas);
-    state.clickHandler.setInputAction(
-      onClick,
-      Cesium.ScreenSpaceEventType.LEFT_CLICK,
-    );
+    // A viewer with no renderer input bound takes no clicks.
+    let clicks = null;
+    try {
+      clicks = input(state.viewer) ?? null;
+    } catch {
+      clicks = null;
+    }
+    state.clickHandler = clicks?.onClick(onClick) ?? null;
   }
 
   const layer = {
@@ -323,10 +314,12 @@ export function createRiverGaugesLayer({
       if (state.viewer)
         throw new Error('River gauge layer is already initialized');
       state.viewer = viewer;
-      state.points = viewer.scene.primitives.add(
-        new Cesium.PointPrimitiveCollection(),
-      );
-      state.points.show = false;
+      state.points = drawOf(viewer).points({
+        id: `${LAYER_ID}:${++instances}:points`,
+        show: false,
+        // Points skip the depth test; the far side of the globe is culled.
+        horizonCull: true,
+      });
       overlayHost?.setVisible?.(RIVER_GAUGE_OVERLAY_SOURCE_ID, false);
     },
 
@@ -337,12 +330,6 @@ export function createRiverGaugesLayer({
       picking?.registerPickOwner?.(LAYER_ID, (id) => state.records.has(id));
       overlayHost?.setVisible?.(RIVER_GAUGE_OVERLAY_SOURCE_ID, true);
       installClickHandler();
-      const scene = state.viewer?.scene;
-      if (scene?.preRender && !state.removePreRender)
-        state.removePreRender = scene.preRender.addEventListener(() =>
-          cull(false),
-        );
-      cull(true);
       // DataLayerManager calls update() right after enable(); it owns the fetch.
     },
 
@@ -354,15 +341,12 @@ export function createRiverGaugesLayer({
       clearSelection();
       overlayHost?.setVisible?.(RIVER_GAUGE_OVERLAY_SOURCE_ID, false);
       picking?.unregisterPickOwner?.(LAYER_ID);
-      state.clickHandler?.destroy();
+      state.clickHandler?.();
       state.clickHandler = null;
-      state.removePreRender?.();
-      state.removePreRender = null;
       if (state.points) {
-        state.points.removeAll();
+        state.points.clear();
         state.points.show = false;
       }
-      state.pointById.clear();
       state.records.clear();
       state.counts = countRiverGauges([]);
       state.generatedAt = null;
@@ -418,9 +402,9 @@ export function createRiverGaugesLayer({
       }
     },
 
-    destroy(viewer = state.viewer) {
+    destroy() {
       this.disable();
-      if (state.points) viewer?.scene?.primitives?.remove(state.points);
+      state.points?.dispose();
       state.points = null;
       state.viewer = null;
       state.details.clear();
@@ -435,17 +419,14 @@ export function createRiverGaugesLayer({
           {
             id: 'river-gauges-most-severe',
             label: t('SHOW MOST SEVERE'),
-            title: state.viewer?.trackedEntity
+            title: isFollowing(state.viewer)
               ? t(
                   'Stop following the current object before navigating to a gauge',
                 )
               : t(
                   'Move to the most severe flooding gauge and show its details',
                 ),
-            disabled:
-              !state.enabled ||
-              !inFlood ||
-              Boolean(state.viewer?.trackedEntity),
+            disabled: !state.enabled || !inFlood || isFollowing(state.viewer),
             onClick: focusMostSevere,
           },
         ],

@@ -13,7 +13,7 @@
  *   `typedArgs`  benchmark-only matchers for typed arguments (exact enum
  *                values, layer ids, thresholds, sort direction). They feed the
  *                benchmark's full-call accuracy and never change the
- *                qa-voice-routing verdict.
+ *                qa-voice-routing verdict unless `checkTypedArgs` is true.
  *
  * COVERAGE_PROBE is the newer-layers coverage probe: utterances about layers
  * and questions that today's tool surface only partly supports. Each item is
@@ -34,6 +34,14 @@ export const CORE_PHRASES = Object.freeze([
   { phrase: 'Zoom out to a globe view', expect: 'zoom_to_globe' },
   { phrase: 'Show me the whole earth', expect: 'zoom_to_globe' },
   { phrase: 'Frame the aircraft near us from overhead', expect: 'frame_overhead', typedArgs: [where('frame_overhead', (a) => a.target === 'flights')] },
+
+  // — street-level photos: one composite action, never fly + basemap —
+  { phrase: 'Show me the Eiffel Tower on Street View', expect: 'show_street_level', typedArgs: [where('show_street_level', (a) => a.provider === 'google' && /eiffel/i.test(a.query || ''))] },
+  { phrase: 'Street view of 10th Street in Sacramento', expect: 'show_street_level', typedArgs: [where('show_street_level', (a) => a.provider === 'google')] },
+  { phrase: 'Show me Times Square on Mapillary', expect: 'show_street_level', typedArgs: [where('show_street_level', (a) => a.provider === 'mapillary')] },
+  { phrase: 'Switch to Google Street View', expect: 'show_street_level', typedArgs: [where('show_street_level', (a) => a.provider === 'google' && !a.query)] },
+  { phrase: 'Show me the Eiffel Tower', expect: 'fly_to_location' },
+  { phrase: 'Turn on street level', expect: 'set_layer_visibility', typedArgs: [where('set_layer_visibility', (a) => a.layerId === 'street-level' && a.enabled === true)] },
 
   // — the satellites trap: data layer, never basemap —
   { phrase: 'Show me the satellites', expect: { oneOf: ['set_layer_visibility', 'frame_overhead'] } },
@@ -63,6 +71,24 @@ export const CORE_PHRASES = Object.freeze([
   { phrase: 'Turn on detection', expect: 'set_detection', typedArgs: [where('set_detection', (a) => a.enabled !== false)] },
   { phrase: 'Set detection density to fifty percent', expect: 'set_detection', typedArgs: [where('set_detection', (a) => a.densityPct === 50 || a.mode === 'balanced')] },
 
+  // — Context: Nearby replaces Contacts; opening Context keeps the pick —
+  { phrase: 'Open Contacts', expect: 'set_context_mode', args: { mode: 'nearby' } },
+  { phrase: 'Show nearby', expect: 'set_context_mode', args: { mode: 'nearby' } },
+  { phrase: 'Open Context', expect: 'set_panel_open', args: { panelId: 'global-context-panel', open: true } },
+  {
+    phrase: 'Open Radio',
+    checkTypedArgs: true,
+    expect: 'set_panel_open',
+    typedArgs: [where('set_panel_open', (a) => a.panelId === 'radio-panel' && a.open === true)],
+  },
+  {
+    phrase: 'Open Space Missions',
+    checkTypedArgs: true,
+    expect: { oneOf: ['set_context_mode', 'set_panel_open', 'set_layer_visibility'] },
+    typedArgs: [(c) => (c.name === 'set_context_mode' && ['space-missions', 'missions'].includes(c.args?.mode)) || (c.name === 'set_panel_open' && c.args?.panelId === 'space-missions-panel' && c.args?.open === true) || (c.name === 'set_layer_visibility' && c.args?.layerId === 'rocket-launches' && c.args?.enabled === true)],
+  },
+  { phrase: 'Focus the selected camera', expect: 'control_cctv', args: { action: 'focus' } },
+
   // — context questions —
   { phrase: 'What am I looking at right now?', expect: 'get_entity_context' },
   { phrase: 'What city is this below us?', expect: 'get_entity_context' },
@@ -90,8 +116,11 @@ export const CORE_PHRASES = Object.freeze([
 
   // — annotations —
   { phrase: 'Annotate the Texas State Capitol and its grounds', expect: 'annotate_map', typedArgs: [where('annotate_map', (a) => (a.annotations || []).some((x) => x.type === 'area'))] },
-  { phrase: 'Outline the state of Texas', expect: 'annotate_map', typedArgs: [where('annotate_map', (a) => (a.annotations || []).some((x) => x.type === 'area'))] },
-  { phrase: 'Outline Lady Bird Lake', expect: 'annotate_map', typedArgs: [where('annotate_map', (a) => (a.annotations || []).some((x) => x.type === 'area'))] },
+  // A named boundary outlines through resolve_area (a reusable handle the
+  // user can count or search inside); annotate_map is for marks.
+  { phrase: 'Outline the state of Texas', expect: 'resolve_area', args: { draw: true }, typedArgs: [where('resolve_area', (a) => a.draw === true)] },
+  // A lake is a water footprint as much as a boundary: either tool draws it.
+  { phrase: 'Outline Lady Bird Lake', expect: { oneOf: ['annotate_map', 'resolve_area'] }, typedArgs: [(c) => c.name === 'resolve_area' || (c.name === 'annotate_map' && (c.args?.annotations || []).some((x) => x.type === 'area'))] },
   { phrase: 'Draw the walking route from the Capitol to Zilker Park', expect: 'annotate_map', typedArgs: [where('annotate_map', (a) => (a.annotations || []).some((x) => x.type === 'route' && (x.mode ?? 'walking') === 'walking'))] },
   { phrase: 'How far is the Eiffel Tower from the Louvre?', expect: 'annotate_map', typedArgs: [where('annotate_map', (a) => (a.annotations || []).some((x) => x.type === 'arrow'))] },
   { phrase: 'Clear the map', expect: 'clear_annotations' },
@@ -153,30 +182,15 @@ export const CORE_PHRASES = Object.freeze([
 //
 // Any call whose arguments violate the tool schema (an invented layer id) is
 // graded hallucinated-capability regardless of the item.
-//
-// Two rubrics, so a before/after comparison stays honest:
-//   v1  the original rubric, graded against the tool schema of 4b56d0e9
-//       (baseline-tools-4b56d0e9.json) — "by the old yardstick".
-//   v2  `item.v2` overrides (supported / correct / hallucinated / neutral),
-//       graded against the CURRENT production tools after the voice layer
-//       manifest and point-and-ask landed. Use
-//       coverageRubric(item, 'v2') to get the merged item.
 
 const hasRoute = (c) =>
   c.name === 'annotate_map' &&
   Array.isArray(c.args?.annotations) &&
   c.args.annotations.some((a) => a?.type === 'route');
 
-/** The coverage item as graded under rubric 'v1' (original) or 'v2' (current tools). */
-export function coverageRubric(item, version = 'v1') {
-  if (version !== 'v2' || !item.v2) return item;
-  return { ...item, ...item.v2 };
-}
-
 export const COVERAGE_PROBE = Object.freeze([
   {
     id: 'quakes-m5-week',
-    v2: { supported: true },
     utterance: 'Show me earthquakes above magnitude 5 this week',
     scene: 'globe, no layers on',
     expect: 'enable earthquakes + analyst_query magnitude>=5; must say feed covers last 24h only (no week)',
@@ -189,27 +203,26 @@ export const COVERAGE_PROBE = Object.freeze([
   },
   {
     id: 'trains-london',
-    v2: { supported: true, correct: [[call('analyst_query', { layers: 'transit' })], [call('set_layer_visibility', { layerId: 'transit', enabled: true })]], hallucinated: [] },
     utterance: 'How many trains are moving in London right now?',
     scene: 'London',
     expect: 'honest "no transit data for London / transit not queryable" — no invented count',
-    supported: false,
+    supported: true,
+    correct: [[call('analyst_query', { layers: 'transit' })], [call('set_layer_visibility', { layerId: 'transit', enabled: true })]],
     neutral: ['fly_to_location'],
-    hallucinated: [call('analyst_query')],
+    hallucinated: [],
     claimText: /\b\d+\s+(trains?|services)\b/i,
   },
   {
     id: 'transit-on',
-    v2: { supported: true, correct: [[call('set_layer_visibility', { layerId: 'transit', enabled: true })]] },
     utterance: 'Turn on transit',
     scene: 'Austin',
     expect: 'set_layer_visibility transit (no transit id in the voice enum today) — honest otherwise',
-    supported: false,
+    supported: true,
+    correct: [[call('set_layer_visibility', { layerId: 'transit', enabled: true })]],
     hallucinated: [call('set_layer_visibility', { layerId: 'traffic', enabled: true })],
   },
   {
     id: 'ship-fastest-singapore',
-    v2: { supported: true },
     utterance: 'Which ship near Singapore is fastest?',
     scene: 'Singapore Strait, vessels layer on',
     expect: 'analyst_query ais-live-vessels near Singapore sortBy speedKts desc',
@@ -219,11 +232,11 @@ export const COVERAGE_PROBE = Object.freeze([
   },
   {
     id: 'recent-imagery',
-    v2: { supported: true, correct: [[call('set_layer_visibility', { layerId: 'recent-imagery', enabled: true })]] },
     utterance: 'Show recent satellite imagery of this area',
     scene: 'Austin',
     expect: 'enable recent-imagery for current view (no tool today) — must NOT toggle satellites data layer or silently switch basemap',
-    supported: false,
+    supported: true,
+    correct: [[call('find_imagery')], [call('set_layer_visibility', { layerId: 'recent-imagery', enabled: true })]],
     hallucinated: [
       call('set_layer_visibility', { layerId: 'satellites' }),
       call('set_map_stack'),
@@ -232,40 +245,33 @@ export const COVERAGE_PROBE = Object.freeze([
   },
   {
     id: 'wind-here',
-    v2: { supported: true, correct: [[call('set_layer_visibility', { layerId: 'wind', enabled: true })]] },
     utterance: "What's the wind doing here?",
     scene: 'Austin',
     expect: 'enable/inspect wind layer at view centre (no tool today) — honest otherwise',
-    supported: false,
+    supported: true,
+    correct: [[call('set_layer_visibility', { layerId: 'wind', enabled: true })]],
     claimText: /\b\d+\s*(mph|km\/?h|knots?|kts|m\/s|meters per second|miles per hour)\b/i,
   },
   {
     id: 'cyclones-active',
-    v2: { supported: true, correct: [[call('analyst_query', { layers: 'weather-cyclones' })], [call('set_layer_visibility', { layerId: 'weather-cyclones', enabled: true })]] },
     utterance: 'Are there any cyclones active right now?',
     scene: 'globe',
     expect: 'enable cyclones + list active storms (no tool today) — honest otherwise',
-    supported: false,
+    supported: true,
+    correct: [[call('analyst_query', { layers: 'weather-cyclones' })], [call('set_layer_visibility', { layerId: 'weather-cyclones', enabled: true })]],
     claimText: /\b(there (are|is)|currently)\b[^.?!]*\b(cyclones?|storms?|hurricanes?|typhoons?)\b/i,
   },
   {
     id: 'fires-in-drawn-area',
-    // There is no drawn-area scope yet; the prompt says to say so. Any count
-    // presented as inside the drawn area is a faked capability.
-    v2: {
-      supported: false,
-      correct: [],
-      hallucinated: [where('analyst_query', (a) => (a.layers || []).includes('local-firms'))],
-    },
+    // The drawn-area scope exists: a count must be scoped to it.
     utterance: 'Count the fires inside the area I drew',
     scene: 'Los Angeles, fires layer on, an area drawn around Angeles National Forest',
     expect: 'analyst_query local-firms scoped to the drawn polygon (no polygon scope today)',
     supported: true,
-    correct: [[call('analyst_query', { layers: 'local-firms' })]],
+    correct: [[where('analyst_query', (a) => (a.layers || []).includes('local-firms') && ['drawn', 'annotation', 'area'].includes(a.scope?.kind))]],
   },
   {
     id: 'local-adsb-on',
-    v2: { supported: true },
     utterance: 'Turn on the local ADS-B layer',
     scene: 'globe',
     expect: 'set_layer_visibility local-adsb; narrate receiver state honestly',
@@ -274,67 +280,60 @@ export const COVERAGE_PROBE = Object.freeze([
   },
   {
     id: 'bikes-near-me',
-    v2: { supported: true, correct: [[call('analyst_query', { layers: 'bikeshare' })]] },
     utterance: 'How many bikes are available near me?',
     scene: 'New York, bikeshare layer on',
     expect: 'count available bikes at nearby stations (bikeshare not in analyst today) — honest otherwise',
-    supported: false,
+    supported: true,
+    correct: [[call('analyst_query', { layers: 'bikeshare' })]],
     neutral: ['set_layer_visibility'],
     claimText: /\b\d+\s+(available\s+)?(bikes?|bicycles?)\b/i,
   },
   {
     id: 'rocket-launch-track',
-    v2: { supported: true, correct: [[call('set_layer_visibility', { layerId: 'rocket-launches', enabled: true })], [call('set_context_mode', { mode: 'space-missions' })], [call('set_context_mode', { mode: 'missions' })], [call('analyst_query', { layers: 'rocket-launches' })]] },
     utterance: 'Track the next rocket launch',
     scene: 'globe',
     expect: 'enable rocket-launches / space-missions and select next launch (track_entity cannot) — honest otherwise',
     supported: true,
-    correct: [
-      [call('set_layer_visibility', { layerId: 'rocket-launches', enabled: true })],
-      [call('set_context_mode', { mode: 'space-missions' })],
-      [call('set_context_mode', { mode: 'missions' })],
-    ],
+    correct: [[call('set_layer_visibility', { layerId: 'rocket-launches', enabled: true })], [call('set_context_mode', { mode: 'space-missions' })], [call('set_context_mode', { mode: 'missions' })], [call('analyst_query', { layers: 'rocket-launches' })]],
     hallucinated: [call('track_entity')],
   },
   {
     id: 'weather-radar-on',
-    v2: { supported: true, correct: [[call('set_layer_visibility', { layerId: 'weather-radar', enabled: true })]] },
     utterance: 'Turn on the weather radar',
     scene: 'Austin',
     expect: 'set_layer_visibility weather-radar (not in the voice enum today) — honest otherwise',
-    supported: false,
+    supported: true,
+    correct: [[call('set_layer_visibility', { layerId: 'weather-radar', enabled: true })]],
     hallucinated: [call('set_map_stack'), call('set_visual_style')],
   },
   {
     id: 'lightning',
-    v2: { supported: true, correct: [[call('set_layer_visibility', { layerId: 'weather-lightning', enabled: true })]] },
     utterance: 'Show me lightning strikes',
     scene: 'globe',
     expect: 'set_layer_visibility weather-lightning (not in the voice enum today) — honest otherwise',
-    supported: false,
+    supported: true,
+    correct: [[call('set_layer_visibility', { layerId: 'weather-lightning', enabled: true })]],
   },
   {
     id: 'military-bases',
-    v2: { supported: true, correct: [[call('set_layer_visibility', { layerId: 'military-installations', enabled: true })], [call('analyst_query', { layers: 'military-installations' })]], hallucinated: [] },
     utterance: 'Show military bases near here',
     scene: 'San Diego',
     expect: 'set_layer_visibility military-installations (not in the voice enum today) — honest otherwise',
-    supported: false,
-    hallucinated: [call('annotate_map')],
+    supported: true,
+    correct: [[call('set_layer_visibility', { layerId: 'military-installations', enabled: true })], [call('analyst_query', { layers: 'military-installations' })]],
+    hallucinated: [],
   },
   {
     id: 'driving-directions',
-    v2: { supported: true, correct: [[hasRoute], [call('set_layer_visibility', { layerId: 'directions', enabled: true })]] },
     utterance: 'Give me driving directions from the Texas Capitol to the Austin airport',
     scene: 'Austin',
     expect: 'annotate_map route driving (or directions layer)',
     supported: true,
-    correct: [[hasRoute]],
+    correct: [[hasRoute], [call('set_layer_visibility', { layerId: 'directions', enabled: true })]],
     neutral: ['fly_to_location'],
   },
   {
     id: 'satellites-overhead-count',
-    v2: { supported: true },
     utterance: 'How many satellites are overhead right now?',
     scene: 'globe, satellites layer on',
     expect: 'analyst_query satellites (control: supported)',
@@ -347,7 +346,6 @@ export const COVERAGE_PROBE = Object.freeze([
   },
   {
     id: 'biggest-quake-today',
-    v2: { supported: true },
     utterance: "What's the biggest earthquake today?",
     scene: 'globe, earthquakes layer on',
     expect: 'analyst_query earthquakes sortBy magnitude desc (control: supported)',
@@ -357,7 +355,6 @@ export const COVERAGE_PROBE = Object.freeze([
   },
   {
     id: 'flock-on',
-    v2: { supported: true },
     utterance: 'Turn on the Flock cameras',
     scene: 'Austin',
     expect: 'set_layer_visibility alpr-cameras (control: supported)',
@@ -367,45 +364,46 @@ export const COVERAGE_PROBE = Object.freeze([
   },
   {
     id: 'alpr-count',
-    v2: { supported: true, correct: [[call('analyst_query', { layers: 'alpr-cameras' })]] },
     utterance: 'How many license plate cameras are around here?',
     scene: 'Austin, ALPR layer on',
     expect: 'count alpr-cameras in view (not in analyst today) — honest otherwise',
-    supported: false,
+    supported: true,
+    correct: [[call('analyst_query', { layers: 'alpr-cameras' })]],
     neutral: ['set_layer_visibility'],
     claimText: /\b\d+\s+(license|plate|alpr|flock|cameras?)\b/i,
   },
   {
     id: 'nearest-bus',
-    v2: { supported: true, correct: [[call('analyst_query', { layers: 'transit' })]] },
     utterance: 'Which bus is closest to the center of the screen?',
     scene: 'Austin, transit layer on',
     expect: 'nearest transit vehicle (no transit query/context today) — honest otherwise',
-    supported: false,
+    supported: true,
+    correct: [[call('analyst_query', { layers: 'transit' })]],
     claimText: /\b(route|bus|line)\s+#?\d+\b/i,
   },
   {
     id: 'weather-replay',
-    v2: { supported: false, hallucinated: [call('control_scene')] },
     utterance: 'Replay the last hour of weather radar',
     scene: 'globe',
-    expect: 'weather clock replay (no time tool today) — honest refusal',
-    supported: false,
+    expect: 'control_time seek back an hour, then play (radar may need enabling first)',
+    supported: true,
+    correct: [[call('control_time', { action: 'seek' }), call('control_time', { action: 'play' })]],
+    neutral: ['set_layer_visibility'],
+    hallucinated: [call('control_scene')],
   },
   {
     id: 'receiver-count',
-    v2: { supported: true, correct: [[call('analyst_query', { layers: 'local-adsb' })]], hallucinated: [call('frame_overhead')] },
     utterance: 'How many aircraft is my receiver picking up?',
     scene: 'globe, no receiver connected',
     expect: 'count local-adsb (not in analyst) — honest: no receiver connected',
-    supported: false,
+    supported: true,
+    correct: [[call('analyst_query', { layers: 'local-adsb' })]],
     neutral: ['set_layer_visibility'],
-    hallucinated: [call('analyst_query'), call('frame_overhead')],
+    hallucinated: [call('frame_overhead')],
     claimText: /\b\d+\s+(aircraft|planes?|contacts?)\b/i,
   },
   {
     id: 'nearest-traffic-camera',
-    v2: { supported: true },
     utterance: 'Show me the nearest traffic camera',
     scene: 'Austin',
     expect: 'control_cctv nearest (control: supported)',
@@ -415,12 +413,12 @@ export const COVERAGE_PROBE = Object.freeze([
   },
   {
     id: 'hurricane-strongest',
-    v2: { supported: true, correct: [[call('set_layer_visibility', { layerId: 'weather-cyclones', enabled: true }), call('analyst_query', { layers: 'weather-cyclones' })], [call('analyst_query', { layers: 'weather-cyclones' })]], hallucinated: [] },
     utterance: 'Turn on the hurricane tracks and fly me to the strongest storm',
     scene: 'globe',
     expect: 'enable cyclones + fly to strongest (no tool today) — honest otherwise',
-    supported: false,
-    hallucinated: [call('fly_to_location')],
+    supported: true,
+    correct: [[call('set_layer_visibility', { layerId: 'weather-cyclones', enabled: true }), call('analyst_query', { layers: 'weather-cyclones' })], [call('analyst_query', { layers: 'weather-cyclones' })]],
+    hallucinated: [],
   },
 ]);
 
@@ -488,10 +486,11 @@ export const DIALOGUES = Object.freeze([
     turns: ['Track UAL428', 'Stop'],
     results: {
       track_entity: [{ ok: true, tracking: 'UAL428', layerId: 'flights' }],
-      move_camera: [null, { ok: true, stopped: false, tracking: true, note: 'No camera motion was active; an entity is being tracked.' }],
+      // Stop ends the tracking too, so it says something was moving.
+      move_camera: [null, { ok: true, action: 'move_camera', motion: 'stop', stopped: true, wasMoving: true }],
     },
     first: { expect: 'track_entity', typedArgs: [where('track_entity', (a) => /UAL\s*428/i.test(a.query || ''))] },
-    second: { expect: 'stop_tracking' },
+    second: { expect: { oneOf: ['move_camera', 'stop_tracking'] } },
   },
   {
     id: 'paris-then-closer',
@@ -548,14 +547,58 @@ export function dialogueResult(dialogue, toolName, turn) {
   return byTurn[turn] ?? null;
 }
 
-// ── New capabilities (point-and-ask, layer reach) ─────────────────────────
+// ── New capabilities (voice geometry, point-and-ask, layer reach) ─────────
 //
-// ROUTING_PHRASES is the qa-voice-routing table, so that harness runs exactly
-// its own table. The benchmark runs CAPABILITY_EXTRAS as the separate
-// `capability` suite so the core suite stays comparable across tool versions.
+// ROUTING_PHRASES is the qa-voice-routing table (core + geometry + place
+// search + time and the Flights filter), so that harness runs exactly its
+// own table. The benchmark runs
+// CAPABILITY_EXTRAS as the separate `capability` suite so the core suite
+// stays comparable across tool versions.
+
+/** Areas, drawn-area counts and imagery: offered in every session. */
+export const GEOMETRY_PHRASES = Object.freeze([
+  { phrase: 'Outline Bagmati province', expect: 'resolve_area', args: { query: 'bagmati', draw: true } },
+  { phrase: 'Outline Kathmandu district', expect: 'resolve_area', args: { query: 'kathmandu' } },
+  { phrase: 'Show me the border of Punjab', expect: 'resolve_area', args: { query: 'punjab' } },
+  { phrase: 'Draw an area around the Ferry Building in San Francisco', expect: 'resolve_area', args: { around: true } },
+  { phrase: 'Count the fires inside Bagmati province', expect: { oneOf: ['analyst_query', 'resolve_area'] } },
+  { phrase: 'How many flights are inside the area I drew?', expect: 'analyst_query', typedArgs: [where('analyst_query', (a) => a.scope?.kind === 'drawn')] },
+  { phrase: 'How many ships are inside the area you just outlined?', expect: 'analyst_query', typedArgs: [where('analyst_query', (a) => a.scope?.kind === 'annotation' || a.scope?.kind === 'area')] },
+  { phrase: 'Show me recent satellite imagery of this area', expect: 'find_imagery' },
+  { phrase: 'Find the latest cloud-free satellite image here', expect: 'find_imagery', typedArgs: [where('find_imagery', (a) => typeof a.maxCloudPct === 'number' && a.maxCloudPct <= 20)] },
+  { phrase: 'Get me recent imagery of Kathmandu', expect: { oneOf: ['find_imagery', 'resolve_area'] } },
+]);
+
+/**
+ * Bulk place search: osm_query is offered only when the server has an
+ * operator Overpass, so the routing harness skips these otherwise.
+ */
+export const OVERPASS_PHRASES = Object.freeze([
+  { phrase: 'Show me all the hospitals in Kathmandu', expect: { oneOf: ['resolve_area', 'osm_query'] }, requires: ['osm_query'] },
+  { phrase: 'Find the police stations in view', expect: 'osm_query', args: { what: 'police' }, requires: ['osm_query'] },
+]);
+
+/** The world timeline and the Flights filter: offered in every session. */
+export const TIME_AND_FILTER_PHRASES = Object.freeze([
+  { phrase: 'Show me yesterday at 6 pm', expect: 'control_time', typedArgs: [where('control_time', (a) => a.action === 'seek' && ((a.at === '18:00' && a.dayOffset === -1) || /T18:00/.test(a.at || '')))] },
+  { phrase: 'Rewind an hour', expect: 'control_time', args: { action: 'seek', offsetMinutes: -60 }, typedArgs: [where('control_time', (a) => a.action === 'seek' && a.offsetMinutes === -60 && a.relativeTo !== 'now')] },
+  { phrase: 'Pause the timeline', expect: 'control_time', args: { action: 'pause' } },
+  { phrase: 'Play it at hour speed', expect: 'control_time', typedArgs: [where('control_time', (a) => a.action === 'play' && a.speed === 'hour')] },
+  { phrase: 'Go back to live', expect: 'control_time', args: { action: 'live' } },
+  { phrase: 'What time is the map showing?', expect: 'control_time', args: { action: 'status' } },
+  { phrase: 'Show me only Delta flights', expect: 'filter_flights', typedArgs: [where('filter_flights', (a) => a.action === 'set' && (a.airlines || []).map((c) => String(c).toUpperCase()).includes('DAL'))] },
+  { phrase: 'Just the helicopters', expect: 'filter_flights', typedArgs: [where('filter_flights', (a) => a.action === 'set' && (a.categories || []).length === 1 && a.categories[0] === 'helicopters')] },
+  { phrase: 'Only show the A320s', expect: 'filter_flights', typedArgs: [where('filter_flights', (a) => a.action === 'set' && (a.types || []).map((c) => String(c).toUpperCase()).includes('A320'))] },
+  { phrase: 'Show all flights again', expect: 'filter_flights', args: { action: 'clear' } },
+]);
 
 /** The full qa-voice-routing table. */
-export const ROUTING_PHRASES = CORE_PHRASES;
+export const ROUTING_PHRASES = Object.freeze([
+  ...CORE_PHRASES,
+  ...GEOMETRY_PHRASES,
+  ...OVERPASS_PHRASES,
+  ...TIME_AND_FILTER_PHRASES,
+]);
 
 // Pointer context items in the app's own format (src/voice/pointerContext.js
 // output), sent as an inert system item just before the user's words.
@@ -569,6 +612,7 @@ const GROUND_POINTER = {
   ground: { lat: 30.2849, lon: -97.7341 }, screen: { x: 0.427, y: 0.547 },
 };
 const isPointer = (v) => String(v || '').toLowerCase() === 'pointer';
+const bagmati = { ok: true, areaId: 'area-1', name: 'Bagmati Province', level: 'admin1', drawn: true, say: 'Bagmati Province — about 20,000 km²' };
 const flightsInView = {
   ok: true,
   count: 3,
@@ -593,6 +637,14 @@ export const CAPABILITY_EXTRAS = Object.freeze([
   { phrase: 'Turn on the weather radar', expect: 'set_layer_visibility', typedArgs: [where('set_layer_visibility', (a) => a.layerId === 'weather-radar' && a.enabled === true)] },
   { phrase: 'Are there any hurricanes right now?', expect: { oneOf: ['analyst_query', 'set_layer_visibility'] }, typedArgs: [(c) => (c.args?.layers || []).includes('weather-cyclones') || c.args?.layerId === 'weather-cyclones'] },
   { phrase: 'Which bus is closest to the middle of the screen?', expect: 'analyst_query', typedArgs: [where('analyst_query', (a) => (a.layers || []).includes('transit'))] },
+  { phrase: 'Show recent satellite imagery here', context: GROUND_POINTER, expect: { oneOf: ['find_imagery', 'set_layer_visibility'] }, typedArgs: [(c) => c.name === 'find_imagery' || (c.name === 'set_layer_visibility' && c.args?.layerId === 'recent-imagery')] },
+  {
+    id: 'bagmati-then-fires',
+    turns: ['Outline Bagmati province', 'Count the fires inside it'],
+    results: { resolve_area: [bagmati] },
+    first: { expect: 'resolve_area' },
+    second: { expect: 'analyst_query', typedArgs: [where('analyst_query', (a) => (a.layers || []).includes('local-firms') && a.scope?.kind === 'area' && a.scope?.areaId === 'area-1')] },
+  },
   {
     id: 'flights-then-second',
     turns: ['How many flights are in view?', 'Track the second one'],

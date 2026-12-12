@@ -2,33 +2,48 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Cesium from 'cesium';
 import {
+  coverageZoom,
   createLineCoverage,
   freshCoverage,
   ZOOM_IN_HINT,
 } from './lineCoverage.js';
 import { resolveFilter } from './filter.js';
+import { approxDistanceM } from '../../data/approxDistance.js';
+import { viewSummaryForLayer } from '../../data/entityContext.js';
 import { encodeCoverageTile } from './providers/mapillary/coverageFixture.mjs';
 import { decodeCoverageTile } from './providers/mapillary/decode.js';
-import { rayCamera } from '../../testSupport/streetLevelFakes.mjs';
+import {
+  drawnLineSets,
+  rayCamera,
+  streetPorts,
+} from '../../testSupport/streetLevelFakes.mjs';
+import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
+import { until } from '../../testSupport/until.mjs';
+import { createCesiumDraw } from '../../render/cesium/draw.js';
+import { bindRenderer } from '../../render/rendererOf.js';
 import {
   COLORS,
   COVERAGE_TUNING,
+  COVERAGE_ZOOMS,
   KEY_REJECTED_MESSAGE,
   PICK_PREFIX,
   RATE_LIMITED_MESSAGE,
 } from './providers/mapillary/policy.js';
 import {
-  coverageZoomForHeight,
   lonToTileX,
   latToTileY,
   tileBounds,
+  zoomForHeight,
 } from './tileMath.js';
+import { lastLoadedCounts, recordLoadedCounts } from '../../ui/contextLists.js';
+
+const mapillaryZoomFor = (h) => zoomForHeight(h, COVERAGE_ZOOMS);
 
 const { maxSequences: COVERAGE_MAX_SEQUENCES, maxTiles: COVERAGE_MAX_TILES } =
   COVERAGE_TUNING;
 
 /** Line coverage as the Mapillary provider builds it, over `source`. */
-function createCoverage({ state, source }) {
+function createCoverage({ state, source, zoomFor = mapillaryZoomFor }) {
   return createLineCoverage({
     state,
     fetchTile: async (tile, { signal }) =>
@@ -36,7 +51,7 @@ function createCoverage({ state, source }) {
         await source.getTile('coverage', tile.z, tile.x, tile.y, { signal }),
         tile,
       ),
-    zoomFor: coverageZoomForHeight,
+    zoomFor,
     colors: COLORS,
     pickPrefix: PICK_PREFIX.sequence,
     renderKey: 'mapillary-coverage',
@@ -50,25 +65,10 @@ function createCoverage({ state, source }) {
 
 const RAD = Math.PI / 180;
 // Node has no WebGL context to report line-width limits; a browser's
-// context sets these on startup, and appearances validate against them.
+// context sets these on startup, and the renderer's lines validate against them.
 Cesium.ContextLimits._minimumAliasedLineWidth = 1;
 Cesium.ContextLimits._maximumAliasedLineWidth = 10;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-/** A scene collection that remembers what is on the globe. */
-function collection() {
-  const items = new Set();
-  return {
-    items,
-    add(primitive) {
-      items.add(primitive);
-      return primitive;
-    },
-    remove(primitive) {
-      return items.delete(primitive);
-    },
-  };
-}
 
 /** The centre of the z14 tile holding a point, so a small view is one tile. */
 function tileCentre(lon, lat) {
@@ -82,15 +82,14 @@ function tileCentre(lon, lat) {
   };
 }
 
-/** A viewer looking straight down on a 0.004° square around `view`. */
-function fakeViewer(view) {
-  return {
+/** A viewer looking straight down on a 0.004° square around `view`, drawing on a fake draw port. */
+function fakeViewer(view, { draw = fakeDrawPort() } = {}) {
+  const viewer = {
     view,
+    draw,
     scene: {
       canvas: { clientWidth: 100, clientHeight: 100 },
       globe: { show: false, ellipsoid: Cesium.Ellipsoid.WGS84 },
-      groundPrimitives: collection(),
-      primitives: collection(),
     },
     camera: {
       get positionCartographic() {
@@ -100,7 +99,11 @@ function fakeViewer(view) {
           height: view.height,
         };
       },
+      get positionWC() {
+        return Cesium.Cartesian3.fromDegrees(view.lon, view.lat, view.height);
+      },
       pickEllipsoid(point) {
+        if (view.sky) return undefined;
         return Cesium.Cartesian3.fromDegrees(
           view.lon - 0.002 + (point.x / 100) * 0.004,
           view.lat + 0.002 - (point.y / 100) * 0.004,
@@ -108,6 +111,8 @@ function fakeViewer(view) {
       },
     },
   };
+  bindRenderer(viewer, streetPorts(viewer, { camera: true, draw }));
+  return viewer;
 }
 
 /** A source whose tile requests the test resolves, one call at a time. */
@@ -123,9 +128,12 @@ function deferredSource() {
   };
 }
 
-function setup() {
+function setup({ zoomFor, draw } = {}) {
   const centre = tileCentre(-121.4944, 38.5816);
-  const viewer = fakeViewer({ lon: centre.lon, lat: centre.lat, height: 900 });
+  const viewer = fakeViewer(
+    { lon: centre.lon, lat: centre.lat, height: 900 },
+    draw ? { draw } : {},
+  );
   const source = deferredSource();
   const state = {
     viewer,
@@ -140,13 +148,12 @@ function setup() {
     },
     coverage: {
       ...freshCoverage(),
-      // The key status is in; skip Cesium's one-time terrain table download.
+      // The key status is in.
       blocked: null,
-      terrainReady: Promise.resolve(),
     },
     sequence: { selectedId: null },
   };
-  const coverage = createCoverage({ state, source });
+  const coverage = createCoverage({ state, source, zoomFor });
   const bytes = encodeCoverageTile(centre.tile, {
     sequences: [
       {
@@ -162,8 +169,8 @@ function setup() {
   });
   const tileKey = `14/${centre.tile.x}/${centre.tile.y}`;
   const onGlobe = () =>
-    viewer.scene.groundPrimitives.items.size +
-    viewer.scene.primitives.items.size;
+    drawnLineSets(viewer, { empty: true }).filter((set) => set.items.size)
+      .length;
   return { viewer, source, state, coverage, bytes, tileKey, onGlobe, centre };
 }
 
@@ -204,18 +211,59 @@ test('a superseded tile request cannot strand lines on the globe', async () => {
 });
 
 test('sequence lines are draped on the globe and on 3D tiles alike', async () => {
-  const { viewer, source, coverage, bytes } = setup();
+  const { viewer, source, coverage, bytes, centre } = setup();
   coverage.refresh();
   source.calls[0].resolve(bytes);
   await settle();
-  const { groundPrimitives, primitives } = viewer.scene;
-  assert.equal(primitives.items.size, 0);
-  assert.equal(groundPrimitives.items.size, 1);
-  const [line] = groundPrimitives.items;
-  assert.ok(line instanceof Cesium.GroundPolylinePrimitive);
-  assert.equal(line.classificationType, Cesium.ClassificationType.BOTH);
+  const sets = drawnLineSets(viewer, { empty: true });
+  assert.equal(sets.length, 1);
+  const [line] = sets[0].items.values();
+  assert.equal(
+    line.id,
+    `${PICK_PREFIX.sequence}seq-1`,
+    'it picks its sequence',
+  );
+  assert.equal(line.meta.pick, `${PICK_PREFIX.sequence}seq-1`);
+  assert.equal(line.mode, 'draped');
+  assert.equal(line.clampTo, 'both');
+  assert.equal(line.widthPx, COVERAGE_TUNING.lineWidthPx);
+  assert.equal(line.style.kind, 'solid');
+  assert.equal(line.style.color[3], 0.92);
+  assert.equal(line.positions.length, 2);
+  const start = Cesium.Cartesian3.fromDegrees(centre.lon - 0.001, centre.lat);
+  // Within the tile encoding's rounding.
+  assert.ok(Cesium.Cartesian3.distance(line.positions[0], start) < 1);
   coverage.clear();
-  assert.equal(groundPrimitives.items.size, 0);
+  assert.equal(drawnLineSets(viewer, { empty: true }).length, 0);
+});
+
+test("a sequence's parts are drawn apart, every one picking the sequence", async () => {
+  const { viewer, source, coverage, centre } = setup();
+  coverage.refresh();
+  const part = (dLat) => [
+    [centre.lon - 0.001, centre.lat + dLat],
+    [centre.lon + 0.001, centre.lat + dLat],
+  ];
+  source.calls[0].resolve(
+    encodeCoverageTile(centre.tile, {
+      sequences: [{ id: 'seq-1', parts: [part(0), part(0.0005)] }],
+    }),
+  );
+  await settle();
+  const items = [...drawnLineSets(viewer, { empty: true })[0].items.values()];
+  const pick = `${PICK_PREFIX.sequence}seq-1`;
+  assert.deepEqual(
+    items.map(({ id, meta }) => [id, meta.pick]),
+    [
+      [pick, pick],
+      [`${pick}#1`, pick],
+    ],
+  );
+  assert.ok(
+    items[1].meta.coordinates[0][1] > items[0].meta.coordinates[0][1],
+    'each hit carries only its own decoded part',
+  );
+  coverage.clear();
 });
 
 test('panning off a tile that is still loading stops counting it as loading', async () => {
@@ -239,21 +287,86 @@ test('panning off a tile that is still loading stops counting it as loading', as
   coverage.clear();
 });
 
+test('a view with a failed tile is no confirmed empty read, whatever loads after it', async () => {
+  const { viewer, source, coverage, centre } = setup();
+  // On the tile's east edge the view needs two tiles.
+  viewer.view.lon = tileBounds(centre.tile.x, centre.tile.y, 14).east;
+  coverage.refresh();
+  await settle();
+  assert.ok(source.calls.length >= 2, `tiles asked: ${source.calls.length}`);
+  const [failing, ...rest] = source.calls;
+  failing.reject(new Error('Mapillary tiles HTTP 500'));
+  await settle();
+  for (const call of rest)
+    call.resolve(encodeCoverageTile(centre.tile, { sequences: [] }));
+  await settle();
+  const after = coverage.stats();
+  assert.deepEqual(
+    { loading: after.loading, count: after.count, error: after.error },
+    { loading: false, count: 0, error: 'Mapillary tiles HTTP 500' },
+  );
+  const asked = source.calls.length;
+  coverage.refresh();
+  const again = source.calls.slice(asked);
+  assert.deepEqual(
+    again.map((call) => call.key),
+    [failing.key],
+    'only the failed tile is asked again',
+  );
+  again[0].resolve(encodeCoverageTile(centre.tile, { sequences: [] }));
+  await settle();
+  assert.equal(coverage.stats().error, null);
+  coverage.clear();
+});
+
+test('a zoomFor in the older {zoom, kind} shape still draws its lines', async () => {
+  // Providers written before the core went slim (#1139's Vegbilder) answer
+  // an object: it must not ask for no tiles and say nothing.
+  const { source, coverage, bytes, onGlobe } = setup({
+    zoomFor: (height) => {
+      const zoom = mapillaryZoomFor(height);
+      return zoom == null ? null : { zoom, kind: 'sequence' };
+    },
+  });
+  coverage.refresh();
+  assert.equal(source.calls.length, 1, 'the tile is asked for');
+  assert.equal(source.calls[0].z, 14);
+  source.calls[0].resolve(bytes);
+  await settle();
+  assert.equal(onGlobe(), 1, 'its line drawn');
+  assert.equal(coverage.stats().hint, '');
+  coverage.clear();
+});
+
+test('a zoom level is read from either shape; an overview or a bad answer draws nothing', () => {
+  assert.equal(coverageZoom(14), 14);
+  assert.equal(coverageZoom({ zoom: 15, kind: 'sequence' }), 15);
+  assert.equal(coverageZoom({ zoom: 12 }), 12);
+  assert.equal(coverageZoom({ zoom: 5, kind: 'overview' }), null, 'orbit');
+  assert.equal(coverageZoom(null), null);
+  assert.equal(coverageZoom(undefined), null);
+  assert.equal(coverageZoom({}), null);
+  assert.equal(coverageZoom(14.5), null);
+  assert.equal(coverageZoom('14'), null);
+});
+
 test('from orbit nothing is requested or drawn, and the hint says to zoom in', async () => {
-  const { viewer, source, state, coverage, bytes } = setup();
+  const { viewer, source, state, coverage, bytes, onGlobe } = setup();
   coverage.refresh();
   source.calls[0].resolve(bytes);
   await settle();
-  assert.ok(viewer.scene.groundPrimitives.items.size > 0, 'street lines');
+  assert.ok(onGlobe() > 0, 'street lines');
   viewer.view.height = 20_000_000;
   coverage.refresh();
   assert.equal(source.calls.length, 1, 'no tile is asked for');
-  assert.equal(viewer.scene.groundPrimitives.items.size, 0, 'nothing drawn');
+  assert.equal(onGlobe(), 0, 'nothing drawn');
   assert.equal(state.coverage.zoom, null);
   assert.equal(coverage.stats().hint, ZOOM_IN_HINT);
+  assert.equal(coverage.stats().tooHigh, true);
   viewer.view.height = 900;
   coverage.refresh();
   assert.equal(coverage.stats().hint, '', 'back at street zoom');
+  assert.equal(coverage.stats().tooHigh, false);
   assert.equal(source.calls.length, 2);
   coverage.clear();
 });
@@ -380,6 +493,15 @@ test('the per-tile cap applies after the imagery filter, so a dense tile keeps i
   assert.equal(entry.sequences.size, cap, 'all imagery is capped as before');
   assert.ok(entry.sequences.has('flat-699'), 'the newest flat line is drawn');
   assert.equal(entry.sequences.has('pano-299'), false, 'over the cap');
+  const visible = () =>
+    coverage.linesNear(centre, 1).some((row) => row.sequenceId === 'pano-299');
+  assert.equal(visible(), false);
+  const before = coverage.stats().drawnVersion;
+  coverage.highlight('pano-299');
+  assert.ok(coverage.stats().drawnVersion > before);
+  assert.equal(visible(), true);
+  coverage.highlight(null);
+  assert.equal(visible(), false);
   coverage.clear();
 });
 
@@ -413,6 +535,284 @@ test('a sequence that crosses a tile edge is counted once', async () => {
   await settle();
   assert.equal(coverage.stats().count, 3, 'across, plus one per tile');
   coverage.clear();
+});
+
+test('the lines near a point: each sequence once, at its nearest point, within the radius, nearest first', async () => {
+  const { viewer, source, coverage, centre } = setup();
+  const { east } = tileBounds(centre.tile.x, centre.tile.y, 14);
+  viewer.view.lon = east;
+  coverage.refresh();
+  // One line crosses the edge (in both tiles), one is 0.002° east of it.
+  const across = [
+    [
+      [east - 0.001, centre.lat],
+      [east + 0.001, centre.lat],
+    ],
+  ];
+  const beyond = [
+    [
+      [east + 0.002, centre.lat],
+      [east + 0.003, centre.lat],
+    ],
+  ];
+  for (const call of source.calls) {
+    const [, x, y] = call.key.split('/').map(Number);
+    call.resolve(
+      encodeCoverageTile(
+        { x, y, z: 14 },
+        {
+          sequences: [
+            { id: 'across', parts: across },
+            ...(x === centre.tile.x ? [] : [{ id: 'beyond', parts: beyond }]),
+          ],
+        },
+      ),
+    );
+  }
+  await settle();
+  assert.equal(coverage.stats().count, 2);
+  const here = { lat: centre.lat, lon: east - 0.001 };
+  const near = coverage.linesNear(here, 1);
+  assert.deepEqual(
+    near.map((line) => line.sequenceId),
+    ['across', 'beyond'],
+    'every line the Data Layers row counts, once each, nearest first',
+  );
+  assert.ok(near[0].km < 0.001, 'at the point of the line nearest here');
+  assert.ok(Math.abs(near[1].lon - (east + 0.002)) < 1e-6);
+  assert.equal(
+    coverage.linesNear(here, 1),
+    near,
+    'the same question is not worked out again',
+  );
+  assert.deepEqual(
+    coverage.linesNear(here, 0.1).map((line) => line.sequenceId),
+    ['across'],
+    'a line past the radius is left out',
+  );
+  coverage.clear();
+  assert.deepEqual(
+    coverage.linesNear(here, 1),
+    [],
+    'nothing drawn, nothing near',
+  );
+});
+
+test('the nearest point can lie inside the segment between chunks across the dateline', () => {
+  const { state, coverage } = setup();
+  const sequence = {
+    id: 'cross',
+    parts: [[...Array(32).fill([179.998, 0]), [-179.998, 0]]],
+  };
+  state.coverage.tiles.set('tile', {
+    sequences: new Map([['cross', sequence]]),
+  });
+  const [line] = coverage.linesNear({ lon: 180, lat: 0.0001 }, 0.05);
+  assert.ok(line && Math.abs(line.km - 0.011132) < 0.00001);
+  assert.equal(Math.abs(line.lon), 180);
+  assert.equal(line.lat, 0);
+  const rect = { west: 179.999, east: -179.999, south: -0.001, north: 0.001 };
+  const [visible] = coverage.linesNear(
+    { lon: 179.998, lat: 0 },
+    Infinity,
+    rect,
+  );
+  assert.equal(visible?.sequenceId, 'cross');
+  assert.ok(Math.abs(visible.lon - rect.west) < 1e-8);
+  assert.deepEqual(
+    coverage.linesNear({ lon: 0, lat: 0 }, Infinity, {
+      ...rect,
+      west: -1,
+      east: 1,
+    }),
+    [],
+  );
+});
+
+test('repeated sequence features keep all drawn parts and count once', async () => {
+  const { source, coverage, centre } = setup();
+  coverage.refresh();
+  const part = (offset) => [
+    [centre.lon - 0.001, centre.lat + offset],
+    [centre.lon + 0.001, centre.lat + offset],
+  ];
+  for (const call of source.calls) {
+    const [z, x, y] = call.key.split('/').map(Number);
+    call.resolve(
+      encodeCoverageTile(
+        { z, x, y },
+        {
+          sequences: [
+            { id: 'same', capturedAt: 1700000000000, parts: [part(0)] },
+            { id: 'same', capturedAt: 1700000000000, parts: [part(0.003)] },
+          ],
+        },
+      ),
+    );
+  }
+  await settle();
+  const rect = {
+    west: centre.lon - 0.002,
+    east: centre.lon + 0.002,
+    south: centre.lat - 0.001,
+    north: centre.lat + 0.001,
+  };
+  const visible = () => coverage.linesNear(centre, Infinity, rect);
+  assert.deepEqual(
+    visible().map((row) => row.sequenceId),
+    ['same'],
+  );
+  assert.ok(visible()[0].km < 0.01);
+  coverage.highlight('same');
+  assert.deepEqual(
+    visible().map((row) => row.sequenceId),
+    ['same'],
+  );
+  assert.equal(coverage.stats().count, 1);
+  coverage.clear();
+});
+
+test('counts a drawn sequence clipped to a viewport edge', () => {
+  const { state, coverage } = setup();
+  const id = 'on-edge';
+  const sequence = {
+    id,
+    parts: [
+      [
+        [0.0009737485572230071, 51.476025415544398],
+        [-0.00018275678581558172, 51.477969294237439],
+      ],
+    ],
+  };
+  state.coverage.tiles.set('tile', { sequences: new Map([[id, sequence]]) });
+  const layer = { id: 'street-level', name: 'Street Level', enabled: true };
+  const module = {
+    getViewRecords(_, { center, rect }) {
+      return coverage.linesNear(center, Infinity, rect).map((line) => ({
+        ...line,
+        id: line.sequenceId,
+      }));
+    },
+  };
+  const dm = { layers: new Map([[layer.id, { module }]]) };
+  const rect = { west: 0.0003, east: 0.0023, south: 51.477, north: 51.479 };
+  const center = { lat: 51.478, lon: 0.0013 };
+  const visible = viewSummaryForLayer(dm, layer, rect, center, {
+    includeEmpty: true,
+    includeDrawnCoverage: true,
+  });
+  assert.equal(visible.count, 1);
+  assert.equal(visible.items[0].identity.record.lon, rect.west);
+});
+
+test('drawn-line lookup matches point-only parts and preserves their distance bound for connected lines', () => {
+  const state = { coverage: freshCoverage({ keyless: true }), services: {} };
+  let seed = 1234567;
+  const random = () => (seed = (1664525 * seed + 1013904223) >>> 0) / 2 ** 32;
+  const sequences = Array.from({ length: 30 }, (_, id) => ({
+    id: String(id),
+    capturedAt: id,
+    isPano: id % 2 === 0,
+    parts: Array.from({ length: 2 }, () =>
+      Array.from({ length: 97 }, () => [
+        170 + random() * 30,
+        id < 15 ? 85 + random() * 5 : -90 + random() * 5,
+      ]),
+    ),
+  }));
+  // The closest point can arrive late, after a whole distant chunk.
+  sequences.push({
+    id: 'late',
+    parts: [
+      Array.from({ length: 64 }, (_, i) =>
+        i < 32 ? [170, 85] : [180.5 + (i - 32) * 0.0001, 89.5],
+      ),
+    ],
+  });
+  // A tie spanning chunk boundaries keeps the first point, including -180/180.
+  sequences.push({
+    id: 'tie',
+    parts: [Array.from({ length: 65 }, (_, i) => [i === 0 ? -180 : 180, 89])],
+  });
+  const entries = [sequences.slice(0, 20), sequences.slice(10)];
+  entries.forEach((rows, i) =>
+    state.coverage.tiles.set(String(i), {
+      sequences: new Map(rows.map((sequence) => [sequence.id, sequence])),
+    }),
+  );
+  const coverage = createLineCoverage({
+    state,
+    tuning: { maxTiles: 2, maxSequences: 100 },
+    messages: {},
+    colors: {},
+  });
+  const reference = (point, radiusKm) => {
+    const best = new Map();
+    for (const rows of entries)
+      for (const sequence of rows) {
+        let closest = best.get(sequence.id)?.metres ?? Infinity;
+        let at = null;
+        for (const part of sequence.parts)
+          for (const [lon, lat] of part) {
+            const metres = approxDistanceM(point, { lat, lon });
+            if (metres < closest) {
+              closest = metres;
+              at = { lat, lon };
+            }
+          }
+        if (at && closest <= radiusKm * 1000)
+          best.set(sequence.id, { sequence, metres: closest, ...at });
+      }
+    return [...best.values()]
+      .sort((a, b) => a.metres - b.metres)
+      .map(({ sequence, metres, lat, lon }) => ({
+        sequenceId: sequence.id,
+        lat,
+        lon,
+        km: metres / 1000,
+        capturedAt: sequence.capturedAt || 0,
+        isPano: sequence.isPano === true,
+      }));
+  };
+  const isolatedState = {
+    ...state,
+    coverage: freshCoverage({ keyless: true }),
+  };
+  for (const [id, entry] of state.coverage.tiles) {
+    isolatedState.coverage.tiles.set(id, {
+      sequences: new Map(
+        [...entry.sequences].map(([key, seq]) => [
+          key,
+          {
+            ...seq,
+            parts: seq.parts.flatMap((part) => part.map((vertex) => [vertex])),
+          },
+        ]),
+      ),
+    });
+  }
+  const isolated = createLineCoverage({
+    state: isolatedState,
+    tuning: { maxTiles: 2, maxSequences: 100 },
+    messages: {},
+    colors: {},
+  });
+  for (const point of [
+    { lat: 89, lon: -180 },
+    { lat: 89.5, lon: -179.5 },
+    { lat: -89.5, lon: 181 },
+    { lat: 90, lon: 0 },
+  ]) {
+    for (const radius of [1, 100, 1000]) {
+      const vertices = reference(point, radius);
+      assert.deepEqual(isolated.linesNear(point, radius), vertices);
+      const lines = new Map(
+        coverage.linesNear(point, radius).map((row) => [row.sequenceId, row]),
+      );
+      for (const vertex of vertices)
+        assert.ok(lines.get(vertex.sequenceId)?.km <= vertex.km + 1e-10);
+    }
+  }
 });
 
 /** A camera over a 100×100 canvas with a 60°×40° view (see rayCamera). */
@@ -499,22 +899,112 @@ test('the selected sequence is drawn over the coverage, and goes with the select
   coverage.refresh();
   source.calls[0].resolve(bytes);
   await settle();
-  const lines = () => [...viewer.scene.groundPrimitives.items];
+  const lines = () => drawnLineSets(viewer, { empty: true });
   assert.equal(lines().length, 1, 'the coverage');
+  const [tile] = lines();
+  const own = () => [...tile.items.values()][0];
+  const writes = tile.writes;
   coverage.highlight('seq-1');
   assert.equal(lines().length, 2);
   const highlight = lines().at(-1);
-  assert.equal(state.coverage.highlight, highlight, 'drawn last, on top');
-  assert.equal(highlight.classificationType, Cesium.ClassificationType.BOTH);
+  assert.equal(state.coverage.highlight.set.id, highlight.spec.id);
+  const [line] = highlight.items.values();
+  assert.equal(line.mode, 'draped');
+  assert.equal(line.clampTo, 'both');
+  assert.equal(line.widthPx, COVERAGE_TUNING.lineWidthPx + 1);
+  assert.equal(line.style.color, COLORS.selected);
+  assert.equal(line.meta.pick, `${PICK_PREFIX.sequence}seq-1`);
+  // The tile hides its own line of it, whichever set draws over which.
+  assert.equal(own().show, false, 'hidden under the highlight');
+  assert.equal(tile.writes, writes + 1, 'one write: only its show changed');
+  // Selected again: the one highlight, redrawn in place.
+  coverage.highlight('seq-1');
+  assert.equal(lines().at(-1), highlight, 'the same set');
   coverage.highlight('not-drawn');
   assert.equal(lines().length, 1, 'nothing to highlight off the map');
+  assert.equal(own().show, true, 'the tile draws it again');
+  coverage.highlight('seq-1');
   coverage.highlight(null);
   assert.equal(state.coverage.highlight, null);
+  assert.equal(own().show, true);
   coverage.clear();
   assert.equal(lines().length, 0);
 });
 
-test('a tile that lands with the selected sequence draws the highlight again, on top', async () => {
+test('parts and repeated ids each keep their own line', async () => {
+  const { viewer, source, coverage, centre } = setup();
+  coverage.refresh();
+  const part = (dLat) => [
+    [centre.lon - 0.001, centre.lat + dLat],
+    [centre.lon + 0.001, centre.lat + dLat],
+  ];
+  source.calls[0].resolve(
+    encodeCoverageTile(centre.tile, {
+      sequences: [
+        { id: 'a', parts: [part(0), part(0.0002)] },
+        // Its id is what a second part of `a` would be numbered.
+        { id: 'a#1', parts: [part(0.0004)] },
+      ],
+    }),
+  );
+  await settle();
+  const items = [...drawnLineSets(viewer, { empty: true })[0].items.values()];
+  assert.equal(items.length, 3, 'no line drawn over another');
+  assert.deepEqual(items.map(({ meta }) => meta.sequenceId).sort(), [
+    'a',
+    'a',
+    'a#1',
+  ]);
+  coverage.clear();
+});
+
+test('a rebuild draws in place, with a set more or fewer as the batches need', async () => {
+  const { viewer, source, state, coverage, centre } = setup();
+  const line = (n) => [
+    [
+      [centre.lon - 0.001, centre.lat + n * 1e-6],
+      [centre.lon + 0.001, centre.lat + n * 1e-6],
+    ],
+  ];
+  const sequences = Array.from({ length: 130 }, (_, i) => ({
+    id: `s-${i}`,
+    parts: line(i),
+    capturedAt: 1_000 + i,
+    isPano: i === 0,
+  }));
+  coverage.refresh();
+  source.calls[0].resolve(encodeCoverageTile(centre.tile, { sequences }));
+  await settle();
+  const sets = () => drawnLineSets(viewer, { empty: true });
+  const [first] = sets();
+  assert.equal(sets().length, 2, '120 parts, then 10');
+  state.sequence.selectedId = 's-0';
+  coverage.highlight();
+  // 360° only: one line left, in the first set, redrawn in place.
+  state.filter = { pano: 'pano', sinceDays: 0 };
+  coverage.rebuild();
+  assert.deepEqual(
+    sets().map((set) => set.spec.id),
+    [first.spec.id, state.coverage.highlight.set.id],
+    'the second set goes; the first draws in place',
+  );
+  assert.equal(first.items.get(`${PICK_PREFIX.sequence}s-0`).show, false);
+  // Everything again: a set more for the second batch.
+  state.filter = { pano: 'all', sinceDays: 0 };
+  coverage.rebuild();
+  assert.equal(sets().length, 3);
+  assert.equal(sets()[0], first);
+  const own = sets()
+    .filter((set) => set.spec.id !== state.coverage.highlight.set.id)
+    .map((set) => set.items.get(`${PICK_PREFIX.sequence}s-0`))
+    .filter(Boolean);
+  assert.equal(own.length, 1, 'drawn once, oldest last');
+  assert.equal(own[0].show, false, 'still hidden under the highlight');
+  coverage.clear();
+  assert.equal(sets().length, 0);
+});
+
+test('a tile that lands with the selected sequence is highlighted, its own line hidden', async () => {
   const { viewer, source, state, coverage, bytes } = setup();
   state.sequence.selectedId = 'seq-1';
   coverage.refresh();
@@ -522,9 +1012,12 @@ test('a tile that lands with the selected sequence draws the highlight again, on
   source.calls[0].resolve(bytes);
   await settle();
   assert.ok(state.coverage.highlight, 'highlighted once its tile is in');
+  const [tile, highlight] = drawnLineSets(viewer, { empty: true });
+  assert.equal(highlight.spec.id, state.coverage.highlight.set.id);
   assert.equal(
-    [...viewer.scene.groundPrimitives.items].at(-1),
-    state.coverage.highlight,
+    tile.items.get(`${PICK_PREFIX.sequence}seq-1`).show,
+    false,
+    'the tile hides its own line of it',
   );
   coverage.clear();
 });
@@ -534,12 +1027,12 @@ test("a zoom change drops the old zoom's lines", async () => {
   coverage.refresh();
   source.calls[0].resolve(bytes);
   await settle();
-  const [old] = viewer.scene.groundPrimitives.items;
+  const [old] = drawnLineSets(viewer, { empty: true });
   assert.ok(old, 'the z14 lines are drawn');
   viewer.view.height = 3000; // zoom out to z13
   coverage.refresh();
   assert.equal(state.coverage.zoom, 13);
-  assert.equal(viewer.scene.groundPrimitives.items.has(old), false);
+  assert.equal(old.disposed, true);
   assert.ok(state.coverage.pending.size > 0, 'the new zoom is loading');
   coverage.clear();
 });
@@ -568,12 +1061,8 @@ test('a rate limit holds every refresh inside its wait, not only the first', asy
   coverage.unblock();
 });
 
-test('a tile that fails before the terrain table loads is reported at once, never unhandled', async () => {
+test('a tile that fails is reported at once, never unhandled', async () => {
   const { source, state, coverage, tileKey } = setup();
-  let terrainLoaded;
-  state.coverage.terrainReady = new Promise((resolve) => {
-    terrainLoaded = resolve;
-  });
   const unhandled = [];
   const onUnhandled = (reason) => unhandled.push(reason);
   process.on('unhandledRejection', onUnhandled);
@@ -582,12 +1071,12 @@ test('a tile that fails before the terrain table loads is reported at once, neve
     source.calls
       .find((call) => call.key === tileKey)
       .reject(new Error('Mapillary tiles HTTP 500'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => state.coverage.lastError);
+    // A turn past the report: an unhandled rejection would be raised by now.
+    await settle();
     assert.equal(state.coverage.lastError, 'Mapillary tiles HTTP 500');
     assert.deepEqual(unhandled, []);
   } finally {
-    terrainLoaded();
-    await settle();
     process.off('unhandledRejection', onUnhandled);
   }
 });
@@ -621,4 +1110,203 @@ test('the selected sequence is drawn and highlighted even past the per-tile cap'
   coverage.highlight('old');
   assert.ok(state.coverage.highlight, 'the selected line is highlighted');
   coverage.clear();
+});
+
+test('on the Cesium renderer the lines drape on terrain and tiles, and the highlight stays on top', async () => {
+  const added = [];
+  const scene = {
+    camera: { positionWC: new Cesium.Cartesian3(2e7, 0, 0) },
+    frameState: { mode: Cesium.SceneMode.SCENE3D },
+    primitives: {
+      add: (primitive) => (added.push(primitive), primitive),
+      remove: (primitive) => {
+        const at = added.indexOf(primitive);
+        if (at >= 0) added.splice(at, 1);
+        return at >= 0;
+      },
+      get length() {
+        return added.length;
+      },
+      get: (i) => added[i],
+    },
+    requestRender() {},
+  };
+  const { port } = createCesiumDraw({
+    scene,
+    report: (error) => assert.fail(error),
+  });
+  const { source, state, coverage, bytes } = setup({ draw: port });
+  state.sequence.selectedId = 'seq-1';
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  const grounds = () => added.map((host) => host.get(host.length - 1));
+  const [tile, highlight] = grounds();
+  assert.equal(state.coverage.lastError, null);
+  assert.equal(added.length, 2, 'the tile, then the highlight over it');
+  assert.ok(tile instanceof Cesium.GroundPolylinePrimitive);
+  assert.equal(tile.classificationType, Cesium.ClassificationType.BOTH);
+  const [instance] = tile.geometryInstances;
+  assert.equal(instance.id.id, `${PICK_PREFIX.sequence}seq-1`);
+  assert.equal(instance.id.meta.pick, `${PICK_PREFIX.sequence}seq-1`);
+  assert.equal(
+    highlight.geometryInstances[0].geometry.width,
+    COVERAGE_TUNING.lineWidthPx + 1,
+  );
+  assert.equal(
+    added.at(-1).drawSetId,
+    state.coverage.highlight.set.id,
+    'drawn last, on top',
+  );
+  coverage.clear();
+  assert.equal(added.length, 0, 'nothing left in the scene');
+});
+
+test('a new selection hands the highlight over; a filter that hides it lets the tiles go back', async () => {
+  const { viewer, source, state, coverage, centre } = setup();
+  const line = (dLat) => [
+    [
+      [centre.lon - 0.001, centre.lat + dLat],
+      [centre.lon + 0.001, centre.lat + dLat],
+    ],
+  ];
+  coverage.refresh();
+  source.calls[0].resolve(
+    encodeCoverageTile(centre.tile, {
+      sequences: [
+        { id: 'a', parts: line(0), isPano: true },
+        { id: 'b', parts: line(0.0005) },
+      ],
+    }),
+  );
+  await settle();
+  const [tile] = drawnLineSets(viewer, { empty: true });
+  // An item drawn without a `show` shows.
+  const shown = (id) =>
+    tile.items.get(`${PICK_PREFIX.sequence}${id}`)?.show !== false;
+  coverage.highlight('a');
+  assert.deepEqual([shown('a'), shown('b')], [false, true]);
+  coverage.highlight('b');
+  assert.deepEqual([shown('a'), shown('b')], [true, false], 'a back, b hidden');
+  const highlight = drawnLineSets(viewer).at(-1);
+  assert.equal(
+    [...highlight.items.values()][0].meta.sequenceId,
+    'b',
+    'the one set now draws b',
+  );
+  // 360° only: b is filtered out, so nothing is highlighted or hidden.
+  state.sequence.selectedId = 'b';
+  state.filter = { pano: 'pano', sinceDays: 0 };
+  coverage.rebuild();
+  assert.equal(state.coverage.highlight, null);
+  assert.equal(shown('a'), true, 'the tile draws a itself again');
+  coverage.clear();
+});
+
+test('a coverage line is placed at its nearest visible point', () => {
+  const { state, coverage } = setup();
+  const sequence = {
+    id: 'cross',
+    parts: [
+      [
+        [-1, 0],
+        [1, 0],
+      ],
+    ],
+  };
+  state.coverage.tiles.set('tile', {
+    sequences: new Map([[sequence.id, sequence]]),
+  });
+  const point = { lat: 0.5, lon: 0 };
+  const rect = { west: -1, east: 1, south: -1, north: 1 };
+  assert.equal(coverage.linesNear(point, Infinity, rect)[0].lon, 0);
+  const [line] = coverage.linesNear(point, Infinity, rect, {
+    visible: (at) => at.lon > 0.4,
+    key: 'east',
+  });
+  assert.ok(line.lon > 0.4 && line.lon < 0.41);
+});
+
+test('a coverage tile that loads empty still dates the read', async () => {
+  const { source, coverage, centre } = setup();
+  assert.equal(coverage.stats().loadedAt, null);
+  coverage.refresh();
+  await settle();
+  source.calls[0].resolve(encodeCoverageTile(centre.tile, { sequences: [] }));
+  await settle();
+  assert.equal(coverage.stats().count, 0);
+  assert.ok(Number.isFinite(coverage.stats().loadedAt));
+});
+
+// Turning the camera to the sky after a partial read (one tile empty, one
+// failed) must not turn that read into a confirmed zero that erases the
+// remembered Inspect count.
+test('sky after a partial read keeps the remembered count', async () => {
+  const x = lonToTileX(-121.4944, 14);
+  const y = latToTileY(38.5816, 14);
+  const b = tileBounds(x, y, 14);
+  // On the west edge of the tile: the view spans two tiles.
+  const view = { lon: b.west, lat: (b.south + b.north) / 2, height: 900 };
+  const viewer = fakeViewer(view);
+  const source = deferredSource();
+  const { calls } = source;
+  const tileOf = (call) => {
+    const [z, tx, ty] = call.key.split('/').map(Number);
+    return { x: tx, y: ty, z };
+  };
+  const state = {
+    viewer,
+    services: {},
+    enabled: true,
+    providerOn: true,
+    filter: { pano: 'all', sinceDays: 0 },
+    context: {
+      getFilter: () => resolveFilter(state.filter),
+      isActive: () => state.enabled && state.providerOn,
+      notify() {},
+    },
+    coverage: { ...freshCoverage(), blocked: null },
+    sequence: { selectedId: null },
+  };
+  const coverage = createCoverage({ state, source });
+  lastLoadedCounts.clear();
+  const id = 'streetLevel';
+  const record = () =>
+    recordLoadedCounts(
+      [{ id, enabled: true, stats: coverage.stats() }],
+      () => true,
+    );
+  // A positive count remembered from an earlier view.
+  lastLoadedCounts.set(id, {
+    count: 7,
+    at: Date.now() - 60_000,
+    seenAt: Date.now() - 60_000,
+  });
+  coverage.refresh();
+  await settle();
+  assert.equal(calls.length, 2, 'two tiles wanted');
+  calls[0].resolve(encodeCoverageTile(tileOf(calls[0]), { sequences: [] }));
+  await settle();
+  calls[1].reject(Object.assign(new Error('HTTP 500'), { status: 500 }));
+  await settle();
+  const partial = coverage.stats();
+  assert.equal(partial.loading, false);
+  assert.ok(partial.error, 'the failed tile shows an error');
+  record();
+  assert.equal(
+    lastLoadedCounts.get(id)?.count,
+    7,
+    'partial view keeps the count',
+  );
+  // Camera turns to the sky: nothing wanted, no new read.
+  view.sky = true;
+  coverage.refresh();
+  await settle();
+  assert.equal(calls.length, 2, 'no further request');
+  record();
+  assert.equal(
+    lastLoadedCounts.get(id)?.count,
+    7,
+    'no new read: the remembered count stays',
+  );
 });
