@@ -127,6 +127,12 @@ const DRAW_FROM_CALLER = new Set([
   // Its layer draws and reads the view through the ports alone, and its mesh
   // floor sampler asks the camera, globe and query ports.
   './layers/transit/standalone',
+  // A layer's contact trails draw through `findDraw`, and none until the
+  // caller's viewer has its draw port.
+  './data/contact-trail-renderer',
+  // Its coverage outlines draw through `drawOf`; it reads the eye through
+  // `cameraOf`.
+  './data/coverage-markers',
   // Its badges, density glow and privacy cells draw through `drawOf`; it
   // takes clicks, projects and reads the eye and the globe through the ports.
   './layers/wildlife-sightings',
@@ -229,6 +235,9 @@ const CAMERA_FROM_CALLER = new Set([
   './ui/share-restoration',
   // It reads the eye from the camera port's pose, and none without one.
   './agent/world-packet',
+  // It shows its data's credits through `findCredits`, and none without the
+  // caller's port.
+  './data/data-credits',
 ]);
 
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
