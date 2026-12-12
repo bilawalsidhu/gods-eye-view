@@ -2014,6 +2014,9 @@ Query timestamps outside the representable Date range are reported as null, pres
 and `gods-eye-view/tools/mcp` exposes a composed catalog over the Model Context
 Protocol. `npm run mcp` serves Core's tools over stdio to a local MCP client,
 reading from a running app's `/api` routes (default `http://localhost:4173`).
+When it cannot connect to that app or to a feed it fetches itself, such as
+USGS for earthquakes, a tool answers `unavailable` with the host it could not
+reach and Node's reason, instead of a generic failure.
 The development and preview servers also serve the tools over HTTP at `/mcp`,
 accepting only direct local requests: a loopback host on the port reached,
 an `Origin` (when sent) from that same host, no proxy forwarding headers, and

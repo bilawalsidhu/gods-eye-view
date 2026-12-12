@@ -68,7 +68,12 @@ tools) is at its size budget.
 
 Expected failures throw `ToolError` with one of `invalid_arguments`,
 `unavailable`, `unsupported`, `malformed` or `retry_later`. Other errors are
-reported to clients without details.
+reported to clients without details. The local MCP server's fetch turns a
+failure to connect into `unavailable` naming the host it could not reach and
+why (name lookup, refused, reset, timed out, or an untrusted HTTPS
+certificate); for the app's own `/api` routes it says to check that the app is
+running at `--api-base`. Other fetch failures, such as a refused redirect after
+the host answered, pass through unchanged. Paths and queries are never named.
 
 ## Workflows and runs
 
