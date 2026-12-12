@@ -1,0 +1,407 @@
+/**
+ * ESRI Shapefile reading for the session-local file import, with no
+ * dependency: geometry from the `.shp`, a feature name from the `.dbf`, the
+ * text encoding from the `.cpg`, and a check from the `.prj` that the
+ * coordinates are longitude and latitude. The `.shx` index is not needed:
+ * records are read in order. Projected coordinates are refused, not
+ * reprojected.
+ */
+import { GeoImportError } from './geoImportShared.js';
+import { msg } from '../i18n/marker.js';
+
+/** The files of one Shapefile, by extension. */
+export const SHAPEFILE_PARTS = Object.freeze([
+  'shp',
+  'shx',
+  'dbf',
+  'prj',
+  'cpg',
+]);
+
+const PROJECTED = msg(
+  'That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.',
+);
+const LONE_PART = msg(
+  'That file is part of a Shapefile: import it with its .shp file, or zip them together.',
+);
+
+// Shape types by their kind of geometry. Z and M variants add measures after
+// the same x/y layout, which the import does not use.
+const SHAPE_KINDS = new Map([
+  [1, 'point'],
+  [11, 'point'],
+  [21, 'point'],
+  [8, 'multipoint'],
+  [18, 'multipoint'],
+  [28, 'multipoint'],
+  [3, 'line'],
+  [13, 'line'],
+  [23, 'line'],
+  [5, 'polygon'],
+  [15, 'polygon'],
+  [25, 'polygon'],
+]);
+
+/**
+ * The Shapefile part a file name ends in, or null.
+ * @param {string} name
+ * @returns {string|null}
+ */
+export function shapefilePart(name) {
+  const ext = /\.([a-z]+)$/i.exec(String(name || ''))?.[1]?.toLowerCase();
+  return SHAPEFILE_PARTS.includes(ext) ? ext : null;
+}
+
+/** The refusal for a `.dbf`, `.shx`, `.prj` or `.cpg` chosen without its `.shp`. */
+export function lonePartError() {
+  return new GeoImportError(LONE_PART);
+}
+
+/**
+ * Fold the parts of each Shapefile among `files` into one item, so a person
+ * can pick or drop the `.shp` with its `.dbf` and `.prj` together. A `.shp`
+ * with companions becomes `{name, size, shapefileParts}`; a lone `.shp`, a
+ * part without its `.shp` and every other file pass through unchanged.
+ * @param {Array<File>} files
+ * @returns {Array<File|{name: string, size: number, shapefileParts: object}>}
+ */
+export function bundleShapefileFiles(files) {
+  const groups = new Map();
+  const baseOf = (file) =>
+    String(file?.name || '')
+      .slice(0, -4)
+      .toLowerCase();
+  for (const file of files) {
+    const part = shapefilePart(file?.name);
+    if (!part) continue;
+    const base = baseOf(file);
+    if (!groups.has(base)) groups.set(base, {});
+    groups.get(base)[part] ??= file;
+  }
+  return files.flatMap((file) => {
+    const part = shapefilePart(file?.name);
+    if (!part) return [file];
+    const parts = groups.get(baseOf(file));
+    if (!parts.shp || Object.keys(parts).length === 1) return [file];
+    if (parts[part] !== file) return [];
+    if (part !== 'shp') return [];
+    return [
+      {
+        name: parts.shp.name,
+        size: Object.values(parts).reduce((sum, item) => sum + item.size, 0),
+        shapefileParts: parts,
+      },
+    ];
+  });
+}
+
+/**
+ * The Shapefiles in a zip archive's entries, each as its parts' bytes. Mac
+ * resource forks (`__MACOSX/`, `._name`) are skipped.
+ * @param {Map<string, Uint8Array>} entries Entry path → contents.
+ * @returns {Array<{shp: Uint8Array, dbf?: Uint8Array, prj?: Uint8Array, cpg?: Uint8Array}>}
+ */
+export function shapefilesInZip(entries) {
+  const byLowerPath = new Map();
+  for (const [path, bytes] of entries) {
+    if (/(^|\/)(__MACOSX\/|\._)/.test(path)) continue;
+    byLowerPath.set(path.toLowerCase(), bytes);
+  }
+  const found = [];
+  for (const [path, shp] of byLowerPath) {
+    if (!path.endsWith('.shp')) continue;
+    const base = path.slice(0, -4);
+    const parts = { shp };
+    for (const part of ['dbf', 'prj', 'cpg']) {
+      const bytes = byLowerPath.get(`${base}.${part}`);
+      if (bytes) parts[part] = bytes;
+    }
+    found.push(parts);
+  }
+  return found;
+}
+
+/**
+ * What a `.prj` says about its coordinates: true for a projected system,
+ * false for a geographic one, null when the text names neither.
+ * @param {string} text Well-known text.
+ * @returns {boolean|null}
+ */
+export function prjIsProjected(text) {
+  const head = String(text || '')
+    .replace(/^﻿/, '')
+    .trimStart()
+    .toUpperCase();
+  if (/^(PROJCS|PROJCRS|PROJECTEDCRS)\s*\[/.test(head)) return true;
+  if (/^(GEOGCS|GEOGCRS|GEOGRAPHICCRS)\s*\[/.test(head)) return false;
+  return null;
+}
+
+/**
+ * Read the geometries of a `.shp`, one per record (null for a null shape),
+ * as GeoJSON geometries in longitude and latitude. Stops once more than
+ * `maxPositions` points have been read and reports `over`. A malformed file
+ * throws a plain Error; coordinates outside longitude and latitude throw the
+ * projected-coordinates refusal.
+ * @param {Uint8Array} bytes
+ * @param {{maxPositions?: number}} [options]
+ * @returns {{geometries: Array<object|null>, positions: number, over: boolean}}
+ */
+export function readShpGeometries(bytes, { maxPositions = Infinity } = {}) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 100 || view.getInt32(0, false) !== 9994)
+    throw new Error('Not a Shapefile');
+  const fileType = view.getInt32(32, true);
+  if (fileType !== 0 && !SHAPE_KINDS.has(fileType))
+    throw new Error(`Unsupported shape type ${fileType}`);
+  const end = Math.min(bytes.length, view.getInt32(24, false) * 2);
+  const geometries = [];
+  let positions = 0;
+  let offset = 100;
+  while (offset + 8 <= end) {
+    const start = offset + 8;
+    const length = view.getInt32(offset + 4, false) * 2;
+    offset = start + length;
+    if (length < 4 || offset > end) throw new Error('Truncated record');
+    const type = view.getInt32(start, true);
+    if (type === 0) {
+      geometries.push(null);
+      continue;
+    }
+    const kind = SHAPE_KINDS.get(type);
+    if (!kind) throw new Error(`Unsupported shape type ${type}`);
+    const readPoints = (at, count) => {
+      if (count < 0 || at + count * 16 > offset)
+        throw new Error('Truncated points');
+      positions += count;
+      const points = new Array(count);
+      for (let i = 0; i < count; i++) points[i] = position(view, at + i * 16);
+      return points;
+    };
+    let geometry;
+    if (kind === 'point') {
+      geometry = { type: 'Point', coordinates: readPoints(start + 4, 1)[0] };
+    } else if (kind === 'multipoint') {
+      if (start + 40 > offset) throw new Error('Truncated record');
+      const points = readPoints(start + 40, view.getInt32(start + 36, true));
+      geometry = points.length
+        ? { type: 'MultiPoint', coordinates: points }
+        : null;
+    } else {
+      if (start + 44 > offset) throw new Error('Truncated record');
+      const partCount = view.getInt32(start + 36, true);
+      const pointCount = view.getInt32(start + 40, true);
+      const pointsAt = start + 44 + partCount * 4;
+      if (partCount < 1 || pointsAt > offset) throw new Error('Bad parts');
+      const starts = [];
+      for (let i = 0; i < partCount; i++)
+        starts.push(view.getInt32(start + 44 + i * 4, true));
+      const points = readPoints(pointsAt, pointCount);
+      const parts = starts.map((from, i) => {
+        const to = i + 1 < starts.length ? starts[i + 1] : pointCount;
+        if (from < 0 || to < from || to > pointCount)
+          throw new Error('Bad parts');
+        return points.slice(from, to);
+      });
+      geometry = kind === 'line' ? lineGeometry(parts) : polygonGeometry(parts);
+    }
+    if (positions > maxPositions) return { geometries, positions, over: true };
+    geometries.push(geometry);
+  }
+  return { geometries, positions, over: false };
+}
+
+/** One x/y pair, checked to be longitude and latitude. */
+function position(view, at) {
+  const x = view.getFloat64(at, true);
+  const y = view.getFloat64(at + 8, true);
+  if (!Number.isFinite(x) || !Number.isFinite(y))
+    throw new Error('Non-finite coordinate');
+  if (Math.abs(x) > 180 || Math.abs(y) > 90)
+    throw new GeoImportError(PROJECTED);
+  return [x, y];
+}
+
+function lineGeometry(parts) {
+  const lines = parts.filter((part) => part.length >= 2);
+  if (!lines.length) return null;
+  return lines.length === 1
+    ? { type: 'LineString', coordinates: lines[0] }
+    : { type: 'MultiLineString', coordinates: lines };
+}
+
+/** Twice the signed area: positive counter-clockwise, negative clockwise. */
+function signedArea(ring) {
+  let sum = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+    sum += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
+  return sum;
+}
+
+function ringContains(ring, [x, y]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
+      inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Shapefile rings are clockwise outside and counter-clockwise for holes.
+ * Each hole joins the first outer ring that contains it; a hole inside none
+ * is drawn as an outer ring. Rings come out in GeoJSON's (RFC 7946) order:
+ * outer counter-clockwise, holes clockwise.
+ */
+function polygonGeometry(parts) {
+  const outers = [];
+  const holes = [];
+  for (const ring of parts) {
+    if (ring.length < 4) continue;
+    const area = signedArea(ring);
+    if (area < 0) outers.push([ring.slice().reverse()]);
+    else if (area > 0) holes.push(ring);
+  }
+  for (const hole of holes) {
+    const owner = outers.find((polygon) => ringContains(polygon[0], hole[0]));
+    if (owner) owner.push(hole.slice().reverse());
+    else outers.push([hole]);
+  }
+  if (!outers.length) return null;
+  return outers.length === 1
+    ? { type: 'Polygon', coordinates: outers[0] }
+    : { type: 'MultiPolygon', coordinates: outers };
+}
+
+/** The `.cpg` encoding label as a TextDecoder label: `1252` → `windows-1252`. */
+function decoderFor(cpg) {
+  const label = new TextDecoder().decode(cpg || new Uint8Array()).trim();
+  const codePage = /^(?:ANSI\s*|CP\s*)?(\d{3,4})$/i.exec(label)?.[1];
+  try {
+    if (codePage) return new TextDecoder(`windows-${codePage}`);
+    if (label) return new TextDecoder(label);
+  } catch {
+    // An encoding the platform does not know: guess as below.
+  }
+  return null;
+}
+
+/**
+ * The text field a feature's name is read from: `NAME` itself, else the
+ * first character field with NAME in it (`LGA_NAME24`, `NAME_EN`), else
+ * `LABEL` or `TITLE`.
+ */
+function nameField(fields) {
+  const text = fields.filter((field) => field.type === 'C');
+  return (
+    text.find((field) => /^name$/i.test(field.name)) ||
+    text.find((field) => /name/i.test(field.name)) ||
+    text.find((field) => /^(label|title)$/i.test(field.name)) ||
+    null
+  );
+}
+
+/**
+ * Read each record's name from a `.dbf`, and which records are deleted.
+ * Without a `.cpg`, text is read as UTF-8, or as Windows-1252 when it is not
+ * valid UTF-8.
+ * @param {Uint8Array} bytes
+ * @param {Uint8Array} [cpg]
+ * @returns {{names: Array<string|undefined>, deleted: boolean[]}}
+ */
+export function readDbfNames(bytes, cpg) {
+  const names = [];
+  const deleted = [];
+  if (!bytes || bytes.length < 32) return { names, deleted };
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const count = view.getUint32(4, true);
+  const headerLength = view.getUint16(8, true);
+  const recordLength = view.getUint16(10, true);
+  const fields = [];
+  let at = 1;
+  for (
+    let offset = 32;
+    offset + 32 <= Math.min(headerLength, bytes.length) &&
+    bytes[offset] !== 0x0d;
+    offset += 32
+  ) {
+    const raw = bytes.subarray(offset, offset + 11);
+    const nul = raw.indexOf(0);
+    const name = String.fromCharCode(...(nul < 0 ? raw : raw.subarray(0, nul)));
+    const length = bytes[offset + 16];
+    fields.push({
+      name,
+      type: String.fromCharCode(bytes[offset + 11]),
+      at,
+      length,
+    });
+    at += length;
+  }
+  const field = nameField(fields);
+  const given = decoderFor(cpg);
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  const latin = new TextDecoder('windows-1252');
+  for (let i = 0; i < count; i++) {
+    const record = headerLength + i * recordLength;
+    if (record + recordLength > bytes.length) break;
+    deleted.push(bytes[record] === 0x2a);
+    if (!field) {
+      names.push(undefined);
+      continue;
+    }
+    const value = bytes.subarray(
+      record + field.at,
+      record + field.at + field.length,
+    );
+    let text;
+    if (given) text = given.decode(value);
+    else {
+      try {
+        text = utf8.decode(value);
+      } catch {
+        text = latin.decode(value);
+      }
+    }
+    names.push(text.replace(/\u0000/g, '').trim() || undefined);
+  }
+  return { names, deleted };
+}
+
+/**
+ * Convert Shapefiles to one GeoJSON FeatureCollection, the feature names
+ * read from each `.dbf`. Refuses a `.prj` that names a projected system
+ * before reading any geometry. Stops at `maxPositions` points in all and
+ * reports `over`.
+ * @param {Array<{shp: Uint8Array, dbf?: Uint8Array, prj?: Uint8Array, cpg?: Uint8Array}>} shapefiles
+ * @param {{maxPositions?: number}} [options]
+ * @returns {{geojson: object, over: boolean}}
+ */
+export function shapefilesToGeoJson(
+  shapefiles,
+  { maxPositions = Infinity } = {},
+) {
+  for (const { prj } of shapefiles) {
+    if (prj && prjIsProjected(new TextDecoder().decode(prj)))
+      throw new GeoImportError(PROJECTED);
+  }
+  const features = [];
+  let remaining = maxPositions;
+  for (const { shp, dbf, cpg } of shapefiles) {
+    const read = readShpGeometries(shp, { maxPositions: remaining });
+    if (read.over)
+      return { geojson: { type: 'FeatureCollection', features }, over: true };
+    remaining -= read.positions;
+    const { names, deleted } = readDbfNames(dbf, cpg);
+    read.geometries.forEach((geometry, i) => {
+      if (!geometry || deleted[i]) return;
+      features.push({
+        type: 'Feature',
+        properties: names[i] ? { name: names[i] } : {},
+        geometry,
+      });
+    });
+  }
+  return { geojson: { type: 'FeatureCollection', features }, over: false };
+}
