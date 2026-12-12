@@ -1478,7 +1478,10 @@ export function createRendering({
     // The stations as 3D models up close. Placed from the current frame's
     // tracked sample (either taken by the follow camera above, or refreshed
     // here) so the model, tracked dot and card share one orbital instant.
-    for (const model of parts.stationModels ?? []) model._updateStationModel();
+    const modelOptions = inPreRender ? { requestRender: false } : undefined;
+    for (const model of parts.stationModels ?? []) {
+      if (model._updateStationModel(modelOptions)) smoothMotion = true;
+    }
 
     const showPoints = pointsShown && layerState._params.showPoints;
     const interval = layerState._trackedNorad ? 200 : POSITION_UPDATE_MS;
