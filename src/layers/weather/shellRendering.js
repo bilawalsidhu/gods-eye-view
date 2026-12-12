@@ -16,9 +16,12 @@ import { followShellLift, WEATHER_SHELL_HEIGHTS } from './shellPlacement.js';
 
 // Decoded canvases per renderer, full-extent and detail images alike: the shown
 // frame and the warmed next frame, each full-extent and detail (four 4096×2048
-// canvases); nothing older survives them. The renderer holds the shown
-// canvases in any case.
+// canvases on desktop; capped at 2048×1024 and 32 MiB per product on
+// constrained/mobile devices so radar + lightning stay within ~64 MiB combined).
+// Nothing older survives them. The renderer holds the shown canvases in any case.
 export const WEATHER_SHELL_CACHE_BYTES = 128 * 1024 * 1024;
+export const WEATHER_SHELL_CONSTRAINED_CACHE_BYTES = 32 * 1024 * 1024;
+export const WEATHER_SHELL_CONSTRAINED_MAX_TEXTURE_SIZE = 2048;
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 // Detail windows, in degrees.
 const DETAIL_MIN_WIDTH = 6;
@@ -37,6 +40,55 @@ function fitTexture({ width, height }, limit) {
     height /= 2;
   }
   return { width, height };
+}
+
+/**
+ * Detect whether the device should use the constrained weather shell texture
+ * cap and decoded-image cache budget. Mirrors Core's constrained profile
+ * (`mobile-shell`, touch-only pointer media queries, or `deviceMemory <= 4`),
+ * checking the renderer's quality probe when present.
+ * @param {object} [viewer]
+ * @param {{ body?: Element|null, document?: { body?: Element|null },
+ *   matchMedia?: (q: string) => { matches: boolean },
+ *   navigator?: { deviceMemory?: number } }} [env]
+ * @returns {boolean}
+ */
+export function isConstrainedWeatherDevice(viewer, env = globalThis) {
+  const browser = rendererOf(viewer)?.quality?.probe?.()?.browser;
+  if (browser?.touchOnly === true) return true;
+  if (Number.isFinite(browser?.deviceMemory) && browser.deviceMemory <= 4)
+    return true;
+  const body = env?.body ?? env?.document?.body ?? null;
+  if (body?.classList?.contains?.('mobile-shell')) return true;
+  const matchMedia =
+    typeof env?.matchMedia === 'function' ? env.matchMedia : null;
+  if (matchMedia?.('(pointer: coarse) and (hover: none)')?.matches) return true;
+  if (
+    matchMedia?.('(pointer: coarse)')?.matches &&
+    !matchMedia?.('(any-pointer: fine)')?.matches
+  )
+    return true;
+  const deviceMemory = env?.navigator?.deviceMemory;
+  if (Number.isFinite(deviceMemory) && deviceMemory <= 4) return true;
+  return false;
+}
+
+/** Release a cached ImageBitmap/VideoFrame or zero a canvas backing store. */
+function releaseImage(image) {
+  if (!image) return;
+  try {
+    image.close?.();
+  } catch {
+    // Ignore already-closed ImageBitmap/VideoFrame instances.
+  }
+  if (typeof image.width === 'number' && typeof image.height === 'number') {
+    try {
+      image.width = 0;
+      image.height = 0;
+    } catch {
+      // Ignore read-only dimensions on non-canvas textures.
+    }
+  }
 }
 
 /** The detail window for a view footprint over product bounds (both in degrees;
@@ -158,11 +210,12 @@ export function createWeatherShell({
   fetchImpl = (...args) => globalThis.fetch(...args),
   decodeImage,
   createCanvas = () => document.createElement('canvas'),
-  cacheBytes = WEATHER_SHELL_CACHE_BYTES,
+  cacheBytes,
   drawOf = findDraw,
   cameraOf = findCamera,
   frameOf = findFrame,
   maxTextureSize,
+  constrained,
   frameSource = null,
 }) {
   if (!Object.hasOwn(WEATHER_IMAGE_SIZES, product))
@@ -170,10 +223,25 @@ export function createWeatherShell({
   // Read in the body, not as the parameter's default: an optional method call
   // in a default parameter is compiled for older browsers into code that
   // throws (esbuild).
-  const textureLimit =
+  const isConstrained =
+    constrained === undefined
+      ? isConstrainedWeatherDevice(viewer)
+      : Boolean(constrained);
+  const rawTextureLimit =
     maxTextureSize === undefined
       ? (rendererOf(viewer)?.quality?.device?.().maxTextureSize ?? 0)
       : maxTextureSize;
+  const textureLimit = isConstrained
+    ? rawTextureLimit > 0
+      ? Math.min(rawTextureLimit, WEATHER_SHELL_CONSTRAINED_MAX_TEXTURE_SIZE)
+      : WEATHER_SHELL_CONSTRAINED_MAX_TEXTURE_SIZE
+    : rawTextureLimit;
+  const cacheLimit =
+    cacheBytes === undefined
+      ? isConstrained
+        ? WEATHER_SHELL_CONSTRAINED_CACHE_BYTES
+        : WEATHER_SHELL_CACHE_BYTES
+      : cacheBytes;
   const size = fitTexture(WEATHER_IMAGE_SIZES[product], textureLimit);
   const detailSize = fitTexture(WEATHER_DETAIL_SIZE, textureLimit);
   const infrared = product === 'clouds' || product === 'clouds-regional';
@@ -212,6 +280,8 @@ export function createWeatherShell({
   let detail = null;
   let detailJob = null;
   let offCamera = null;
+  let offCameraStart = null;
+  let cameraMoving = false;
 
   const suspended = () => imageryHostStatus(getHost()) !== null;
   const visible = () => !hidden && !suspended();
@@ -293,13 +363,30 @@ export function createWeatherShell({
     update({ detail: next });
   }
 
+  const isReferencedImage = (image) =>
+    image != null &&
+    (image === fieldImage?.canvas ||
+      image === fieldDetail?.image?.canvas ||
+      image === incoming?.image?.canvas ||
+      image === incoming?.keptDetail?.image?.canvas ||
+      image === detail?.image);
+
   function evict(keep = []) {
-    const kept = new Set([...keep, current?.key, detail?.key]);
+    const kept = new Set([
+      ...keep,
+      current?.key,
+      detail?.key,
+      incoming?.key,
+      fieldImage?.key,
+      fieldDetail?.image?.key,
+      incoming?.keptDetail?.image?.key,
+    ]);
     for (const [key, entry] of images) {
-      if (imageBytes <= cacheBytes) return;
+      if (imageBytes <= cacheLimit) return;
       if (kept.has(key)) continue;
       images.delete(key);
       imageBytes -= entry.bytes;
+      if (!isReferencedImage(entry.image)) releaseImage(entry.image);
     }
   }
   async function acquire(
@@ -329,9 +416,19 @@ export function createWeatherShell({
       frameSource,
     });
     // An aborted decode may still finish; never repopulate a cleared instance.
-    signal.throwIfAborted();
+    if (signal.aborted) {
+      releaseImage(result.texture);
+      signal.throwIfAborted();
+    }
     const previous = images.get(key);
-    if (previous) imageBytes -= previous.bytes;
+    if (previous) {
+      imageBytes -= previous.bytes;
+      if (
+        previous.image !== result.texture &&
+        !isReferencedImage(previous.image)
+      )
+        releaseImage(previous.image);
+    }
     images.delete(key);
     const bytes = result.texture.width * result.texture.height * 4;
     images.set(key, { image: result.texture, bytes });
@@ -412,7 +509,7 @@ export function createWeatherShell({
     }
     // Another frame's detail: the next commit drops it unless replaced first.
     if (detail) detail.stale = true;
-    if (!visible()) {
+    if (!visible() || cameraMoving) {
       cancelDetail();
       return;
     }
@@ -442,9 +539,16 @@ export function createWeatherShell({
   }
   function watchCamera() {
     if (offCamera || !detailed) return;
+    const camera = cameraOf(viewer);
+    offCameraStart =
+      camera?.on?.('moveStart', () => {
+        cameraMoving = true;
+      }) ?? null;
     offCamera =
-      cameraOf(viewer)?.on?.('moveEnd', () => {
-        if (current && computeView()) refreshDetail();
+      camera?.on?.('moveEnd', () => {
+        const wasMoving = cameraMoving;
+        cameraMoving = false;
+        if (current && (computeView() || wasMoving)) refreshDetail();
       }) ?? null;
   }
   function watch(frame, signal) {
@@ -482,12 +586,14 @@ export function createWeatherShell({
     const frame = incoming;
     incoming = null;
     close(frame);
+    evict();
     frame.resolve(false);
   }
   function fail(frame) {
     if (incoming !== frame) return;
     incoming = null;
     close(frame);
+    evict();
     lastError = msg('Weather tiles unavailable · previous frame retained');
     frame.resolve(false);
     requestRender();
@@ -592,9 +698,16 @@ export function createWeatherShell({
           !snapshot.times.includes(time)
         )
           return false;
-        // Warm the next frame's detail window too while the window stays put.
+        // Warm the next frame's detail window too on desktop while the camera
+        // is stationary and the window stays put; constrained/mobile devices
+        // and active camera motion defer next-frame detail preload.
         const box =
-          view && viewBounds === boundsKey(snapshot.bounds) ? view : null;
+          !isConstrained &&
+          !cameraMoving &&
+          view &&
+          viewBounds === boundsKey(snapshot.bounds)
+            ? view
+            : null;
         const coarse = cacheKey(time);
         const key = cacheKey(time, box);
         return await prefetches.run(key, (signal) =>
@@ -690,6 +803,9 @@ export function createWeatherShell({
       cancelDetail();
       offCamera?.();
       offCamera = null;
+      offCameraStart?.();
+      offCameraStart = null;
+      cameraMoving = false;
       dropDetail();
       dropField();
       current = null;
@@ -697,6 +813,7 @@ export function createWeatherShell({
       viewBounds = null;
       hidden = false;
       lastError = null;
+      for (const entry of images.values()) releaseImage(entry.image);
       images.clear();
       imageBytes = 0;
       requestRender();
