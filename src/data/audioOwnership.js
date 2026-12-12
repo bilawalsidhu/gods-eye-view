@@ -60,7 +60,9 @@ let nextLeaseId = 1;
  * @param {string} owner Stable identifier for the producer, e.g. 'radio', 'atc'.
  * @param {{onRevoked?: () => void, renew?: AudioLease|null}} [options]
  *   `onRevoked` is called when a LATER claim takes the audio away; it is not
- *   called when this owner releases voluntarily, nor when it renews.
+ *   called when this owner releases voluntarily, nor when it renews. A
+ *   renewal that leaves it out keeps the callback the owner already
+ *   registered; one that supplies it replaces that callback.
  *   `renew` is the caller's current lease, if it has one. A lease issued to
  *   a different owner is ignored: that claim is a takeover and revokes it.
  * @returns {AudioLease|null} The lease to release with, or null when `owner`
@@ -81,7 +83,12 @@ export function claimAudio(owner, options = {}) {
   // one — and so its stale lease can no longer release anything.
   const issued = Object.freeze({ owner: name, id: nextLeaseId++ });
   currentLease = issued;
-  currentOnRevoked = typeof onRevoked === 'function' ? onRevoked : null;
+  // A renewal that names no callback is the same producer carrying on, so its
+  // stop path stays registered; dropping it would leave the next claimant
+  // unable to tell this producer to stop. A claim that is not a renewal never
+  // inherits the previous owner's callback.
+  if (typeof onRevoked === 'function') currentOnRevoked = onRevoked;
+  else if (!continuation || onRevoked !== undefined) currentOnRevoked = null;
   if (hadOwner && typeof revoked === 'function') {
     try {
       revoked();

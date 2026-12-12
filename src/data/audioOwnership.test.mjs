@@ -266,3 +266,46 @@ test("another owner's live lease is not a renewal", () => {
   assert.equal(isAudioLeaseCurrent(cctv), true);
   assert.equal(isAudioLeaseCurrent(radio), false);
 });
+
+test('a renewal that names no callback keeps the producer stoppable', () => {
+  // Radio renews its own lease without repeating `onRevoked`. The lease it
+  // holds is still the audio, so the next claimant must still be able to tell
+  // it to stop; losing the callback would leave both producers audible.
+  let radioStops = 0;
+  const first = claimAudio('radio', {
+    onRevoked: () => {
+      radioStops += 1;
+    },
+  });
+  const second = claimAudio('radio', { renew: first });
+  assert.equal(radioStops, 0, 'renewing must not revoke the renewer');
+  claimAudio('cctv');
+  assert.equal(radioStops, 1, 'the radio must be told it lost the audio');
+  assert.equal(isAudioLeaseCurrent(second), false);
+});
+
+test('a renewal that names a callback replaces the old one', () => {
+  // The producer rebuilt its stop path (a new element, a new closure). Only the
+  // callback it last supplied runs.
+  const calls = [];
+  const first = claimAudio('radio', { onRevoked: () => calls.push('old') });
+  claimAudio('radio', { renew: first, onRevoked: () => calls.push('new') });
+  claimAudio('cctv');
+  assert.deepEqual(calls, ['new']);
+});
+
+test('a claim that is not a renewal does not inherit the incumbent callback', () => {
+  // `cctv` names no callback and is not renewing: it must not be handed the
+  // radio's stop function, which would stop the radio a second time on the
+  // next takeover and leave cctv with nothing to run.
+  let radioStops = 0;
+  const radio = claimAudio('radio', {
+    onRevoked: () => {
+      radioStops += 1;
+    },
+  });
+  claimAudio('cctv', { renew: radio });
+  assert.equal(radioStops, 1);
+  claimAudio('atc');
+  assert.equal(radioStops, 1, 'the radio is told once, not again for cctv');
+});

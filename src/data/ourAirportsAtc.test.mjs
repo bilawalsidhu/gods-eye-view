@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
+import { greatCircleKm } from '../geoDistance.js';
 import {
   ADVISORY_CLASSES,
   AREA_CLASSES,
@@ -261,6 +262,56 @@ test('the longitude window wraps the antimeridian instead of rejecting across it
     Math.round(provideniya.distanceKm) === 432,
     'and at its real distance',
   );
+});
+
+test('the longitude window is wide enough near the poles', async () => {
+  // ENSB (Svalbard, 78.2461°N 15.4656°E) is 496.745 km from 78°N 37.2656°E, so
+  // a 500 km search must find it. The two points are 21.8° of longitude apart;
+  // a window of maxKm / (111 * cos(lat)) is only 21.665° there and rejected it
+  // before the distance was measured. A circle of radius r around latitude φ
+  // reaches asin(sin(r / R) / cos φ) of longitude, which grows faster than
+  // 1 / cos φ as the circle approaches a pole.
+  const hits = await nearestAirportsWithFrequencies(78, 37.2656, {
+    maxKm: 500,
+    limit: 50,
+  });
+  const ensb = hits.find((a) => a.ident === 'ENSB');
+  assert.ok(ensb, 'an airport inside the radius must not be filtered out');
+  assert.equal(Math.round(ensb.distanceKm * 1000) / 1000, 496.745);
+});
+
+test('the bounding prefilter never drops an airport the distance would keep', async () => {
+  // The prefilter is an optimisation; its answer must equal a plain scan with
+  // only the great-circle check. Sweep latitudes into the polar caps, a few
+  // radii and longitudes on both sides of the antimeridian, and compare.
+  const { airports } = await loadAtcFrequencies();
+  const brute = (lat, lon, maxKm) =>
+    airports
+      .filter((a) => greatCircleKm({ lat, lon }, a) <= maxKm)
+      .map((a) => a.ident)
+      .sort();
+  let compared = 0;
+  for (const lat of [0, 45, 62, 70, 76, 78, 80, 84, 88, 90, -62, -78, -90]) {
+    for (const lon of [-179.5, -90, 0, 15.4656, 37.2656, 90, 179.5]) {
+      for (const maxKm of [50, 250, 500, 1500]) {
+        const found = (
+          await nearestAirportsWithFrequencies(lat, lon, {
+            maxKm,
+            limit: Number.MAX_SAFE_INTEGER,
+          })
+        )
+          .map((a) => a.ident)
+          .sort();
+        assert.deepEqual(
+          found,
+          brute(lat, lon, maxKm),
+          `${lat}, ${lon} within ${maxKm} km`,
+        );
+        compared += 1;
+      }
+    }
+  }
+  assert.equal(compared, 13 * 7 * 4);
 });
 
 test('a nonsense position returns nothing rather than throwing', async () => {

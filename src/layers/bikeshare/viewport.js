@@ -1,4 +1,7 @@
-import * as Cesium from 'cesium';
+import { rectangleCenter } from '../../geo/rectangle.js';
+import { toDegrees, toRadians } from '../../geo/vector.js';
+import { findCamera } from '../../render/rendererOf.js';
+import { greatCircleKm } from '../../geoDistance.js';
 import { GBFS_CITY_REGISTRY } from './registry.js';
 import {
   ACTIVATION_EXIT_ALTITUDE_M,
@@ -7,49 +10,37 @@ import {
   CAMERA_DEBOUNCE_MS,
 } from './policy.js';
 
-export function createViewport({ state: layerState, services, parts, source }) {
+export function createViewport({ state: layerState, services, parts }) {
   const { governorRequestRender } = services.render;
 
   /**
    * Get the camera's current altitude in meters above the ellipsoid.
-   * @param {Cesium.Viewer} viewer - Cesium viewer instance.
+   * @param {object} viewer - The viewer the layer draws on.
    * @returns {number} Altitude in meters, or Infinity if unavailable.
    */
 
   function getCameraAltitude(viewer) {
-    const carto = viewer?.camera?.positionCartographic;
-    return carto && Number.isFinite(carto.height) ? carto.height : Infinity;
+    const height = findCamera(viewer)?.pose().height;
+    return Number.isFinite(height) ? height : Infinity;
   }
 
-  /**
-   * Determine the lat/lon the camera is currently looking at.
-   * Prefers the center of the computed view rectangle; falls back to the
-   * camera's own cartographic position when the rectangle is unavailable.
-   * @param {Cesium.Viewer} viewer - Cesium viewer instance.
-   * @returns {{ lat: number, lon: number }|null} Center coordinates in degrees, or null.
-   */
-
+  /** Where the camera looks: its view rectangle's middle, else under the eye. */
   function getCameraCenterLatLon(viewer) {
-    // Try view rectangle center first (more accurate for tilted views)
-    const rect = viewer?.camera?.computeViewRectangle?.(
-      viewer.scene.globe?.ellipsoid,
-    );
+    const camera = findCamera(viewer);
+    const rect = camera?.viewRectangle();
     if (rect) {
-      const center = Cesium.Rectangle.center(rect);
-      return {
-        lat: Cesium.Math.toDegrees(center.latitude),
-        lon: Cesium.Math.toDegrees(center.longitude),
-      };
+      const center = rectangleCenter({
+        west: toRadians(rect.west),
+        south: toRadians(rect.south),
+        east: toRadians(rect.east),
+        north: toRadians(rect.north),
+      });
+      return { lat: toDegrees(center.lat), lon: toDegrees(center.lon) };
     }
 
-    // Fallback: use the camera's own position
-    const carto = viewer?.camera?.positionCartographic;
-    if (carto) {
-      return {
-        lat: Cesium.Math.toDegrees(carto.latitude),
-        lon: Cesium.Math.toDegrees(carto.longitude),
-      };
-    }
+    const pose = camera?.pose();
+    if (pose && Number.isFinite(pose.lat) && Number.isFinite(pose.lon))
+      return { lat: pose.lat, lon: pose.lon };
 
     return null;
   }
@@ -91,12 +82,10 @@ export function createViewport({ state: layerState, services, parts, source }) {
     if (!center) return active;
 
     for (const city of GBFS_CITY_REGISTRY) {
-      const distance = parts.model.haversineKm(
-        center.lat,
-        center.lon,
-        city.centerLat,
-        city.centerLon,
-      );
+      const distance = greatCircleKm(center, {
+        lat: city.centerLat,
+        lon: city.centerLon,
+      });
       const radius = Math.max(CITY_RANGE_BASE_KM, city.loadRadiusKm);
       if (distance <= radius) active.add(city.id);
     }
@@ -116,9 +105,21 @@ export function createViewport({ state: layerState, services, parts, source }) {
     parts.rendering.removeCityPoints(cityId);
   }
 
+  /**
+   * Show the covered cities' markers, or hide them: shown while the layer is
+   * on and the camera is too high for stations.
+   * @param {boolean} shown
+   */
+  function showCoverage(shown) {
+    const set = layerState._coverageSet;
+    if (!set || set.show === shown) return;
+    set.show = shown;
+    governorRequestRender('bikeshare-coverage');
+  }
+
   /** Repaint the row now: it follows the camera, the manager tick is 60 s. */
   function refreshRow() {
-    layerState._dataManager?.refreshLayerStats?.('bikeshare');
+    layerState._panel?.invalidate();
   }
 
   /** Deactivate all currently active cities and clear the active set. */
@@ -146,10 +147,7 @@ export function createViewport({ state: layerState, services, parts, source }) {
     if (!layerState._enabled || !layerState._activeCityIds.has(cityId)) return;
 
     try {
-      const stationMap = await parts.ingestion.loadCityStationInfo(
-        cityId,
-        generation,
-      );
+      const stationMap = await parts.ingestion.loadCityStationInfo(cityId);
       // Bail if context changed during fetch
       if (
         !layerState._enabled ||
@@ -166,10 +164,7 @@ export function createViewport({ state: layerState, services, parts, source }) {
         parts.rendering.applyStatusToPoints(cityId, cachedStatus);
       }
 
-      const statusMap = await parts.ingestion.loadCityStationStatus(
-        cityId,
-        generation,
-      );
+      const statusMap = await parts.ingestion.loadCityStationStatus(cityId);
       if (
         !layerState._enabled ||
         !layerState._activeCityIds.has(cityId) ||
@@ -213,11 +208,13 @@ export function createViewport({ state: layerState, services, parts, source }) {
     const wasGateEnabled = layerState._altitudeGateEnabled;
     // Altitude gate: disable all cities when camera is too high
     if (!shouldActivateAtAltitude(altitude)) {
+      showCoverage(true);
       deactivateAllCities();
       if (wasGateEnabled) refreshRow();
       return;
     }
 
+    showCoverage(false);
     const center = getCameraCenterLatLon(layerState._viewer);
     if (!center) return;
 
@@ -280,15 +277,10 @@ export function createViewport({ state: layerState, services, parts, source }) {
     scheduleProximityCheck();
   }
   return {
-    getCameraAltitude,
-    getCameraCenterLatLon,
-    shouldActivateAtAltitude,
     computeInRangeCities,
-    deactivateCity,
     deactivateAllCities,
-    activateCity,
     runProximityCheck,
-    scheduleProximityCheck,
+    showCoverage,
     onCameraChanged,
   };
 }
