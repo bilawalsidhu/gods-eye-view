@@ -555,7 +555,7 @@ test('a refresh updates the Directions row in the Tools list', async () => {
   }
 });
 
-test('the panel lists Transit and Rail between Street Traffic and Bike Share, and Wildlife between Events and Weather, once each', async () => {
+test('the panel lists Transit and Rail between Street Traffic and Bike Share, US Work Zones after Bike Share, and Wildlife between Events and Weather, once each', async () => {
   // Deliberately shuffled.
   const { container, headings, rowIds, restore } = await utilitiesFixture({
     ids: [
@@ -564,6 +564,7 @@ test('the panel lists Transit and Rail between Street Traffic and Bike Share, an
       'news',
       'rail',
       'wildlife-sightings',
+      'work-zones',
       'traffic',
       'transit',
       'earthquakes',
@@ -576,6 +577,7 @@ test('the panel lists Transit and Rail between Street Traffic and Bike Share, an
       'transit',
       'rail',
       'bikeshare',
+      'work-zones',
       'earthquakes',
       'news',
       'wildlife-sightings',

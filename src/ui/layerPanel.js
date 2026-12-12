@@ -133,6 +133,7 @@ const PANEL_GROUPS = [
       'transit',
       'rail',
       'bikeshare',
+      'work-zones',
     ],
   },
   {

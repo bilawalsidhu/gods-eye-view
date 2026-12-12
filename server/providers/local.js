@@ -43,6 +43,7 @@ import { inaturalistProxy } from './inaturalist/observations.js';
 import { acartiaProxy } from './acartia.js';
 import { cycloneProxy } from './cyclones.js';
 import { windProxy } from './wind.js';
+import { wzdxProxy } from './wzdx.js';
 import { libraryProxy } from './library.js';
 import { layerCountsEndpoint } from './common/layerCounts.js';
 
@@ -100,6 +101,7 @@ function localProviderPlugins({
     airQualityModelProxy(),
     mapillaryProxy(),
     firePerimetersProxy(),
+    wzdxProxy(),
     gnssIntegrityProxy(),
     libraryProxy(),
     ghostMapsProxy(),

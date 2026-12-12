@@ -71,6 +71,26 @@ const cases = [
     },
     'provider unavailable',
   ],
+  [
+    'work-zones',
+    {
+      count: 0,
+      error: 'WZDx network error',
+      source: 'WZDx · US state DOTs',
+      lastUpdate: now,
+    },
+    'US state DOTs',
+  ],
+  [
+    'work-zones',
+    {
+      count: 0,
+      error: 'WZDx network error',
+      source: 'WZDx · US state DOTs',
+      lastUpdate: now,
+    },
+    'network error',
+  ],
 ];
 
 for (const locale of ['es', 'ru']) {

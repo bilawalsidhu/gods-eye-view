@@ -210,6 +210,14 @@ export const DATA_CREDITS = [
       ' (prohibited and restricted zones; informational only)',
   },
   {
+    key: 'wzdx',
+    html:
+      'US work zones (WZDx, CC0 1.0): Minnesota DOT · Indiana DOT · Kansas DOT · ' +
+      'North Dakota DOT · Maryland DOT SHA · Kentucky Transportation Cabinet · ' +
+      'Mississippi DOT · Maricopa County DOT · ' +
+      '<a href="https://github.com/usdot-jpo-ode/wzdx" target="_blank" rel="noopener">WZDx specification (USDOT)</a>',
+  },
+  {
     key: 'inaturalist',
     html: 'Wildlife sightings: <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a> contributors (licences per record; photos credited on each card)',
   },

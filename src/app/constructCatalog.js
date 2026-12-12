@@ -32,6 +32,7 @@ import { createApplicationFirms } from './layers/firms.js';
 import { createApplicationEarthquakes } from './layers/earthquakes.js';
 import { createApplicationAirQuality } from './layers/airQuality.js';
 import { createApplicationFirePerimeters } from './layers/perimeters.js';
+import { createApplicationWorkZones } from './layers/workZones.js';
 import { createGnssIntegrityLayer } from '../layers/gnss/index.js';
 import { createApplicationGhostMaps } from './layers/ghostMaps.js';
 import { createApplicationShipwrecks } from './layers/shipwrecks.js';
@@ -205,6 +206,10 @@ export function createApplicationCatalog({
           surface,
           source: sources.alpr,
           presentation: layerPresentation?.alpr ?? null,
+        }),
+        createApplicationWorkZones({
+          surface,
+          source: sources['work-zones'],
         }),
         createApplicationStreetLevel({
           surface,
