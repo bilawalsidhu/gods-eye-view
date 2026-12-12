@@ -1015,14 +1015,35 @@ above it; Close (a word, not a ×) closes it. "Runs on"
 picks where a run starts: the selected item when it has a position Context
 may share (not one it withholds or blurs), any shown pin or shape drawn by
 hand (newest first, each with its size), or the view as the camera shows it
-when the run starts. Its last entry, "+ New area…", shows the Draw shapes
-the workflow can run on in one row of Draw's own pictograms, named in their
-tips (Area, Box and Freehand for an area, Line, Pin), then a circle
-in the new area's colour that opens Draw's five colours in a line (Draw's
-own colour stays as it was); one pressed, Setup waits ("Draw the new area for …", Draw's hint,
-Cancel drawing) while Draw takes one shape, then comes back with that shape
-picked and marked "just drawn". Esc or Cancel drawing gives back the place
-picked before. With nowhere to run, the shapes show at once. A drawn shape's
+when the run starts. Its last entry, "+ New area…", starts drawing the
+first shape the workflow can run on at once (a Box where areas fit) and
+shows the shapes in one row of Draw's own pictograms, named in their tips
+(Box, Area and Freehand for an area, Line, Pin), the one being drawn
+pressed, then a circle in the new area's colour that opens Draw's five
+colours in a line (Draw's own colour stays as it was). Another shape
+pressed switches Draw to it. While Draw takes the one shape, Runs on shows
+"+ New area…", the options and Run wait, and a line says how to start
+("Drawing a box: drag on the map.", then Draw's hint once a point is down)
+beside Cancel; Setup then comes back with the shape picked and marked "just
+drawn". Esc or Cancel gives back the place picked before. With nowhere to
+run, the shapes show at once. On a drawn,
+imported or found area, line or pin, Buffer (after "Runs on", a slider like
+Max cloud's) grows the shape by that much, or shrinks an area; the run draws
+the buffered outline dashed and its name says so ("Lake Tahoe + 2 km ·
+Recent imagery"). An area's stops are −5, −2, −1, None, +1, +2, +5, +10, +25
+and +50 km (`bufferStops` in `src/workflows/bufferRules.js`); a line or a
+pin has no area of its own, so its stops run +0.5 to +50 km and start at
++1 km, a pin grows into a disc, and a track or a set of points imported in
+pieces grows round each piece. An area starts at None; Edit shows the run's
+own (None for a line or pin run that had none), and a value a command gave
+between the stops (+2.5 km) is a stop of its own. The Buffer picked stays
+while Setup is open, through other Context tabs. A shrink that leaves
+nothing fails the run with its value ("A −5 km buffer leaves nothing of this
+area"). A buffered pin keeps Recent imagery's 10 km pin box until its disc
+is wider, and Live cameras searches the disc, with no point radius beside
+it. The view, a selected item and Next pass of a satellite have none. Opening
+the run frames the buffered area, and its outline leaves the map with the
+run (Hide on map, a newer run, the layer turned off). A drawn shape's
 card opens Setup on that shape. The list
 follows the selection and the drawings; Run refuses when the place it shows
 has gone rather than run somewhere else. Setup keeps what was entered
@@ -10627,7 +10648,7 @@ request viewbox and continues searching without that geographic preference.
 
 ### Manual Whiteboard Drawing
 
-- TOOLS ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Rectangle, Freehand, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. A rectangle is dragged corner to corner, or clicked at two opposite corners; its sides run along meridians and parallels. Freehand is drawn with the button held down and finishes when it is let go: the samples (one per 3 px or more of movement, at most 4,096) are thinned to 0.5% of the outline's size and rounded off with two passes of corner cutting (`freehandRing` in `src/annotations/drawMode.js`). While a drag draws, the camera is held still; a release the map never reports (one with Shift, Ctrl or Alt held) is closed by the next press, which finishes a freehand stroke as drawn or takes a rectangle's opposite corner. Both finish as an area. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex of a clicked shape; Esc cancels the shape in progress, a drag included, and a second Esc — Esc on an empty session — leaves draw mode. Draw has no Clear of its own: the map's marks chip (“● 3 Clear”) wipes the board in one undoable step.
+- TOOLS ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Box, Freehand, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. A rectangle is dragged corner to corner, or clicked at two opposite corners; its sides run along meridians and parallels. Freehand is drawn with the button held down and finishes when it is let go: the samples (one per 3 px or more of movement, at most 4,096) are thinned to 0.5% of the outline's size and rounded off with two passes of corner cutting (`freehandRing` in `src/annotations/drawMode.js`). While a drag draws, the camera is held still; a release the map never reports (one with Shift, Ctrl or Alt held) is closed by the next press, which finishes a freehand stroke as drawn or takes a rectangle's opposite corner. Both finish as an area. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex of a clicked shape; Esc cancels the shape in progress, a drag included, and a second Esc — Esc on an empty session — leaves draw mode. Draw has no Clear of its own: the map's marks chip (“● 3 Clear”) wipes the board in one undoable step.
 - **Drawn shapes are listed in Context ▸ Areas** (`src/ui/views/panels/AreasPanel.vue`, each shape's controls on its page in `DrawnShapeControls.vue`, rows worded by `presentDrawMarks` in `src/annotations/drawMarks.js`): one row per hand-drawn mark (`manual: true`; voice marks are not listed) with its colour swatch, its name, and show/hide, fly-to and remove. The draw tool publishes the rows with the rest of its controls and answers the row actions (`renameDrawMark`, `recolorDrawMark`, `toggleDrawMark`, `flyToDrawMark`, `removeDrawMark`) through the display store; it republishes on the engine's `onChange`, so a voice clear or an expiry updates the list. Rows are keyed and updated in place: a board change never takes a name being typed (the field keeps its draft while focused) or the button under a click. The name is saved on Enter or on leaving the field, once; Esc restores it, before anything else and with the row's colours open too. Both keep focus in the field, so neither drops it to the page or leaves Draw. The swatch opens the five colours right after it (shown at the end of the row), with the current colour focused; the arrows, Home and End try another, and a click or Esc closes them and returns focus to the swatch. Both colour groups (the next shape's and a row's) are one `DrawSwatches` radio group with a single tab stop, coloured from `DRAW_COLOR_CSS`; on touch screens each dot answers a 24 px target. An unnamed shape's name field shows its kind. Under the name, a line's row shows its length and a drawn area's row its size and perimeter (`26.8 ha · perimeter 2.1 km`; `drawMarkMeasure`), in the page's language and in whole metres below 100 m; a pin shows none. On the map a line's label carries its length and a drawn area's label its size, named or not, and a rename or recolour keeps it (`Ridge walk — 950 m`, `Depot — 26.8 ha`). **Hidden** keeps a mark on the board at alpha 0, and the world renderer takes every one of its entities out (`show = false`), so no material that keeps its own colour (the line's flowing stroke) still paints it; the screen renderer does not project a hidden callout, so it cannot push a visible label aside; `fly_route` skips a hidden route; and with every mark hidden the annotations render hold is released. **Fly to** is an immediate navigation (`runImmediateNavigation('drawing', …)`), like Import's: Cockpit refuses it and a running orbit, follow or track lets go first. A line is framed by its whole path, across the antimeridian too.
 - Runtime entry: `createApplicationTools` (`src/app/tools.js`, behind the `src/standalone/tools.js` shim) calls `initDrawTool({ viewer, annotations, navigation, publish, connect, markActions })` after `initAnnotations` and defers its `destroy()`, so disposing the shell returns every DOM listener, the pointer subscriptions, the preview draw sets, the borrowed click actions and the `window.__gevDrawTool` handle. The live preview (a dashed rubber band, dashed behind the surface too through the line's `depthFail` style, and a dot per vertex) is two sets on the renderer's draw port, so the tool does not reach Cesium; the rubber band follows each move's `pickPosition`, the dispatcher's sensor-corrected pick-buffer point, as clicks do. Its controls are Vue views in the TOOLS panel (`DrawControls.vue`, `DrawMarkList.vue`) that render what the tool publishes to the display store and call its actions. That handle (`setActive`, `setShape`, `addVertex(lon, lat)`, `finish`, `cancel`, `clearAll`, `marks`, `setColor`, `diagnostics`) is the no-mouse test seam.
 - **The pointer, for any other tool.** `createApplicationTools` also returns `pointer` (`data/inputOwnership.js`): `claim(owner, { onLost })` takes the pointer as Draw does, from any tool holding it, and returns its lease; `onLost` is called once when a newer claim takes it, and the tool turns itself off there; `release(lease)` gives it back; `isFree()` lets the application's own click handlers yield, as the layers' do.

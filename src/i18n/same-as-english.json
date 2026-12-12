@@ -343,7 +343,9 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Polygon",
-    "Name"
+    "Name",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "es": [
     "1 min/s",
@@ -566,7 +568,9 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "fr": [
     "1 min/s",
@@ -866,7 +870,9 @@
     "Ⅱ PAUSE",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "Point"
+    "Point",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "it": [
     "1 min/s",
@@ -1136,7 +1142,9 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Zoom",
-    "{count} files ({features})"
+    "{count} files ({features})",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "ja": [
     "1090 MHz",
@@ -1240,7 +1248,9 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "pt": [
     "1 min/s",
@@ -1467,7 +1477,9 @@
     "▲ {frp} MW",
     "{n} ha",
     "{n} km²",
-    "Zoom"
+    "Zoom",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "ru": [
     "1900–1945",
@@ -1748,7 +1760,9 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "Polygon"
+    "Polygon",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "uk": [
     "1900–1945",
@@ -1897,7 +1911,9 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1995,7 +2011,9 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "he": [
     "1090 MHz",

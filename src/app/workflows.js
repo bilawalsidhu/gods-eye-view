@@ -13,6 +13,7 @@ import {
 } from '../annotations/drawMarks.js';
 import { entityKind } from '../data/entityContext.js';
 import { wrapLon } from '../geoDistance.js';
+import { formatCoordinateLabel } from '../search/coordinateParser.js';
 import {
   CORE_WORKFLOWS,
   pathFrame,
@@ -56,6 +57,9 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
               ring: artifact.positions.map((p) => [p.lon, p.lat]),
               label: artifact.label || '',
               color,
+              // A run's buffer: drawn dashed, as the board draws an
+              // approximate area, with no size on it.
+              ...(artifact.dashed ? { approximate: true, measure: false } : {}),
             }
           : artifact?.kind === 'track'
             ? {
@@ -121,6 +125,10 @@ export function drawnScopeOf(mark) {
     // The Areas tab finds a run's area by this (areaList.js).
     ...(typeof mark.id === 'string'
       ? { markId: mark.id, areaId: `drawn:${mark.id}` }
+      : {}),
+    // The id resolve_area gave the area it drew, for run_workflow's areaId.
+    ...(typeof mark.areaId === 'string' && mark.areaId
+      ? { resolvedAreaId: mark.areaId }
       : {}),
   });
   if (mark.type === 'pin') {
@@ -220,11 +228,14 @@ export function runScopes({ card, view, marks } = {}) {
   }
   // Every drawn shape, the newest under its own key `drawn`: the one whose
   // card is open first, marked `selected`, then newest first; each carries
-  // its size for Setup to show.
+  // its size, or a pin where it is, for Setup to show.
   const drawn = drawnScopes(marks).map(({ mark, scope }, index) => ({
     key: index === 0 ? 'drawn' : `drawn:${mark.id}`,
     label: t('Drawn: {name}', { name: scope.name }),
-    detail: drawMarkMeasure(mark),
+    detail:
+      scope.geometry === 'point'
+        ? formatCoordinateLabel(scope.positions[0].lat, scope.positions[0].lon)
+        : drawMarkMeasure(mark),
     markId: mark.id,
     ...(mark.id === selectedMarkId ? { selected: true } : {}),
     scope,
@@ -286,7 +297,7 @@ const RANGE_CEILING_M = 20_000_000;
 export function runFrame(frame, record) {
   if (frame !== 'place' && frame !== 'district' && frame !== 'orbit')
     return null;
-  const scope = record?.resolvedInput?.scope;
+  const scope = areaOfRun(record);
   if (!scope) return null;
   const box =
     scopeBox(scope) ??
@@ -323,6 +334,10 @@ export function runFrame(frame, record) {
   } else rangeM = Math.max(PLACE_MIN_RANGE_M, spanKm * 1_600);
   return { lat, lon, rangeM: Math.min(RANGE_CEILING_M, Math.round(rangeM)) };
 }
+
+/** The area a run worked on: its buffered area, else its place as given. */
+const areaOfRun = (record) =>
+  record?.runScope ?? record?.resolvedInput?.scope ?? null;
 
 /**
  * Where Recent Imagery looks for a run's place: a drawn line or shape's box,
@@ -362,9 +377,9 @@ function outlineOf(scope) {
  *   runScopes reads it, at the moment of asking (see viewOf); without it,
  *   Context's last view.
  * @param {?(place: object, pick: {satellite: string, day: string},
- *   scope: object) => Promise<boolean | {run: object}>} [options.showImagery]
+ *   scope: object, params: {buffer_km?: number}) => Promise<boolean | {run: object}>} [options.showImagery]
  *   Shows a pass's picture in Recent Imagery over the run's place
- *   (`imageryPlace`) or its scope, `{run}` when a Recent Imagery run shows
+ *   (`imageryPlace`, its buffered area) or its scope with the run's buffer, `{run}` when a Recent Imagery run shows
  *   it; without it, Image does nothing.
  * @returns {{registry: object, runs: object, scopes: () => object[],
  *   start: (request: object) => {run?: object, error?: Error},
@@ -413,16 +428,22 @@ export function installWorkflows({
     framePath: (runId, index) => {
       const record = runs.get(runId);
       return record
-        ? pathFrame(record.resolvedInput.scope, record.evidence[index]?.track)
+        ? pathFrame(areaOfRun(record), record.evidence[index]?.track)
         : null;
     },
     // A pass's picture: its satellite's day over the run's own place.
     showImagery: (runId, index) => {
       const record = runs.get(runId);
       const pick = record?.evidence[index]?.imagery;
-      const place = pick ? imageryPlace(record.resolvedInput.scope) : null;
+      const place = pick ? imageryPlace(areaOfRun(record)) : null;
+      const km = record?.resolvedInput.params?.buffer_km;
       return place && showImagery
-        ? showImagery(place, pick, record.resolvedInput.scope)
+        ? showImagery(
+            place,
+            pick,
+            record.resolvedInput.scope,
+            km ? { buffer_km: km } : {},
+          )
         : false;
     },
     open: ({ layerId, id }) => {
