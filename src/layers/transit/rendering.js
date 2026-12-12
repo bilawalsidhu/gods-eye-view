@@ -628,12 +628,29 @@ export function createRendering({ state, services, parts }) {
       entry.endpointToSeq !== entry.sample.toSeq
     )
       refreshEndpoints(entry);
-    const known = parts.trails.samplePosition(
+    let known = parts.trails.samplePosition(
       entry,
       entry.sample,
       state._scratchCartesian,
       nearGround,
     );
+    // Between the terrain warm-up and the detailed vehicle view, a cold
+    // path can still draw its far pip. Never substitute a floor for a
+    // selected vehicle, cockpit, or close-range vehicle.
+    if (
+      !known &&
+      nearGround &&
+      cameraHeightM() > TRANSIT_DETECT_MAX_ALTITUDE_M &&
+      entry.key !== state._selectedKey &&
+      entry.key !== state._cockpitSubjectKey
+    ) {
+      known = parts.trails.samplePosition(
+        entry,
+        entry.sample,
+        state._scratchCartesian,
+        false,
+      );
+    }
     entry.surfaceReady = !!known;
     entry.heightPending = !known;
     // A vehicle a first-person view rides keeps moving, unseen.
@@ -1327,6 +1344,7 @@ export function createRendering({ state, services, parts }) {
     forgetView();
     const pose = cameraPose();
     if (!pose) return 0;
+    parts.height.syncGroundGate();
     const pipLod =
       Number.isFinite(pose.height) &&
       pose.height > TRANSIT_DETECT_MAX_ALTITUDE_M;

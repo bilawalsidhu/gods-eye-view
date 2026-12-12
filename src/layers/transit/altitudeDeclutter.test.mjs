@@ -88,7 +88,7 @@ function setupTransit(
   };
 
   const parts = {
-    height: { nearGround: () => false },
+    height: { nearGround: () => false, syncGroundGate() {} },
     trails: { update: noop, style: noop },
     selection: { refreshSelectedCard: noop },
     controls: { shownCounts: () => ({ total: 0, byFeed: new Map() }) },

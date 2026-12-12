@@ -655,9 +655,19 @@ test('glow-dot steady-altitude pan keeps stable world-cell winners and emits zer
   dense.layer.refreshHorizonCulling();
   const automatic = winners();
   assert.ok(automatic.length > 0 && automatic.length < manual.length);
+  const fades = () =>
+    winners()
+      .map((id) => icons.items.get(id).fadeByDistance)
+      .filter(Boolean);
+  assert.ok(fades().length > 0);
+  for (const fade of fades()) {
+    assert.ok(fade.far <= 58_000 && fade.farValue < 0.2);
+    assert.ok(fade.nearValue > 0.8);
+  }
   dense.layer.setAutoManaged(false);
   dense.layer.refreshHorizonCulling();
   assert.deepEqual(winners(), manual);
+  for (const fade of fades()) assert.ok(fade.near >= 120_000);
 });
 
 test('atlas glow mode stands metro cameras on stems and lays street badges flat', async (t) => {

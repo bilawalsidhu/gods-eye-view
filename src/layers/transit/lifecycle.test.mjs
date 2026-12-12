@@ -994,6 +994,53 @@ test('with the camera above the height gate, a held vehicle with one floor unkno
   }
 });
 
+test('a regional fleet keeps its pips and warms the ground on descent between polls', async (t) => {
+  let ready = false;
+  const app = harness(t, {
+    altitude: 300_000,
+    floorAt: () => (ready ? 47 : undefined),
+  });
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  const [entry] = app.vehicles();
+  app.run(8_000, 250);
+  assert.equal(app.state()._floorTimer, null);
+  assert.equal(app.ground._warmed.length, 0);
+  assert.equal(entry.marker.show, true);
+
+  const requests = app.requested.slice();
+  function descend(height) {
+    app.viewer.camera.positionCartographic.height = height;
+    app.lookAt({});
+    app.run(400, 50);
+  }
+  descend(26_000);
+  assert.equal(
+    entry.marker.show,
+    true,
+    'the distant pip survives a cold floor',
+  );
+  assert.ok(
+    app.ground._warmed.length > 0,
+    'the next feed poll is still seconds away',
+  );
+  const pending = app.state()._floorTimer;
+  descend(20_000);
+  assert.equal(
+    app.state()._floorTimer,
+    pending,
+    'no fresh cycle on every move',
+  );
+  descend(4_000);
+  assert.equal(entry.marker.show, false, 'street detail requires a real floor');
+  ready = true;
+  app.run(2_000, 100);
+  assert.equal(entry.marker.show, true);
+  assert.equal(entry.heightM, 48.5);
+  assert.deepEqual(app.requested, requests);
+});
+
 test('a vehicle waits for its floor rather than standing on the ellipsoid', async (t) => {
   // The shared ground-floor system answers from the rendered mesh cell or the
   // real DEM cell; until one of them is warm there is no honest height to draw
@@ -4115,7 +4162,10 @@ test('parked transit reprojects held and reported courses at the bounded camera 
       },
       ground: { GROUND_FLOOR_LIFT_M: 0 },
     },
-    parts: { height: { nearGround: () => false }, trails: { update: noop } },
+    parts: {
+      height: { nearGround: () => false, syncGroundGate() {} },
+      trails: { update: noop },
+    },
   });
   rendering.onPreRender();
   const before = [held.marker.rotation, reportedOnly.marker.rotation];

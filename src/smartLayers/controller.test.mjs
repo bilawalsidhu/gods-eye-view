@@ -6262,7 +6262,31 @@ test('a CCTV probe that times out and cannot retire leaves the layer visible, ne
   ctrl.destroy();
 });
 
-test('calm notices: a zoom that only turns layers off says nothing, and a notice goes when the camera moves', async () => {
+test('a queued notice cannot appear after moving away', async () => {
+  const { timers, advance } = fakeTimers();
+  const fm = fakeManager({ enabled: ['flights'] });
+  const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights'],
+  });
+  await advance(SETTLE_MS);
+  const events = [];
+  ctrl.subscribe((e) => {
+    if (e.type === 'hide-toast') events.push(e);
+  });
+  ctrl.notifyToastQueued(1);
+  fc.emit('moveStart');
+  assert.equal(events.length, 1);
+  fc.emit('moveEnd');
+  assert.equal(events.length, 1);
+  ctrl.destroy();
+});
+
+test('calm notices: a zoom that only turns layers off says nothing, and visible Undo lasts through a movement and closes at the next stop', async () => {
   const { timers, advance } = fakeTimers();
   const fm = fakeManager({
     enabled: ['flights', 'satellites', 'ais-live-vessels'],
@@ -6290,17 +6314,18 @@ test('calm notices: a zoom that only turns layers off says nothing, and a notice
   // As the presenter does when it shows the notice.
   ctrl.notifyToastQueued(arrived.at(-1).transition.id);
   ctrl.notifyToastShown?.(arrived.at(-1).transition.id);
-  // The camera moves again: the notice for the view it left goes at once.
   events.length = 0;
   fc.moveTo({ height: 3_400_000 }, 'moveStart');
+  assert.deepEqual(events, [], 'motion does not cut off a visible Undo');
+  assert.equal(ctrl.getLastTransition().id, arrived.at(-1).transition.id);
+  // Back up to Globe: retire the old notice before the next plan.
+  fc.moveTo({ height: 12_000_000 });
+  fc.emit('moveEnd');
   assert.deepEqual(
     events.map((e) => e.type),
     ['hide-toast'],
   );
-  // Back up to Globe: Continental's layers retire, and nothing is announced.
   events.length = 0;
-  fc.moveTo({ height: 12_000_000 });
-  fc.emit('moveEnd');
   await advance(SETTLE_MS + LONG_DWELL_MS + 600);
   await advance(10);
   assert.ok(

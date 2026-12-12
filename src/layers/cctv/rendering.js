@@ -195,6 +195,14 @@ const GLOW_BAND2_FADE_BY_DISTANCE = Object.freeze({
   far: 900_000,
   farValue: 0.38,
 });
+// Keep automatic cameras resident for a reversal, but let transit read
+// through them as the view pulls back past the camera hover range.
+const AUTO_CAMERA_FADE_BY_DISTANCE = Object.freeze({
+  near: 25_000,
+  nearValue: 0.85,
+  far: 55_000,
+  farValue: 0.12,
+});
 const EMPTY_GLOW_CLUSTERS = new Map();
 const GLOW_HIDE_FIELDS = Object.freeze({ show: false });
 
@@ -824,6 +832,7 @@ export function createRendering({
    */
   function getGlowWorldBuckets(band, level, filterMask, activeId) {
     const records = layerState._records;
+    const automatic = band === 2 && layerState._autoManaged;
     const activeKey = band === 2 ? activeId || '' : '';
     const cached = layerState._glowBucketCache;
     if (
@@ -832,6 +841,7 @@ export function createRendering({
       cached.level === level &&
       cached.filterMask === filterMask &&
       cached.activeKey === activeKey &&
+      cached.automatic === automatic &&
       cached.records === records &&
       cached.length === records.length
     ) {
@@ -947,7 +957,9 @@ export function createRendering({
           color: WHITE_COLOR,
           scale: 1.0,
           scaleByDistance: GLOW_BAND2_SCALE_BY_DISTANCE,
-          fadeByDistance: GLOW_BAND2_FADE_BY_DISTANCE,
+          fadeByDistance: automatic
+            ? AUTO_CAMERA_FADE_BY_DISTANCE
+            : GLOW_BAND2_FADE_BY_DISTANCE,
         };
       }
     }
@@ -972,6 +984,7 @@ export function createRendering({
       level,
       filterMask,
       activeKey,
+      automatic,
       records,
       length: records.length,
       buckets,

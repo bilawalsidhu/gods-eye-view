@@ -38,6 +38,22 @@ export function createHeight({ state, services, parts }) {
     return parts.rendering.cameraHeightM() <= HEIGHT_SAMPLE_MAX_ALTITUDE_M;
   }
 
+  // A regional poll can finish all its retries before the descent. Wake
+  // the existing bounded cycle once on entry, off the camera/render path.
+  let wasNearGround = null;
+  function syncGroundGate() {
+    const near = nearGround();
+    const entering = near && wasNearGround === false;
+    wasNearGround = near;
+    if (!entering || !state._vehicles.size) return;
+    if (state._floorTimer) {
+      // Reuse a pending pass on rapid reversals instead of queuing more.
+      state._floorAttempts = 0;
+      return;
+    }
+    state._floorTimer = setTimeout(anchorFloors, 0);
+  }
+
   const terrainPoint = { lon: 0, lat: 0 };
   const AGAINST_TERRAIN = Object.freeze({ against: 'terrain' });
   /** Point key → `{ h, at }`: the height read there and when. */
@@ -419,6 +435,7 @@ export function createHeight({ state, services, parts }) {
   }
 
   function clear() {
+    wasNearGround = null;
     budgetAt = -Infinity;
     cellCursors = new WeakMap();
     demUsed.clear();
@@ -434,6 +451,7 @@ export function createHeight({ state, services, parts }) {
 
   return {
     nearGround,
+    syncGroundGate,
     requestHeight,
     anchorFloors,
     rereadFloors,

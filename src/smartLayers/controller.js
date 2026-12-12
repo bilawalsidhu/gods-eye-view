@@ -497,6 +497,12 @@ export function createSmartLayersController({
   // or queued behind another toast, so stage 2 (long dwell) or a Cameras probe
   // merges into the same Undo transition.
   let activeToastTransitionId = null;
+  let visibleToastId = null;
+  const dismissMotionToast = () => {
+    if (activeToastTransitionId == null) return;
+    activeToastTransitionId = null;
+    notify({ type: 'hide-toast' });
+  };
 
   let lastClockJumps =
     typeof clock?.getState === 'function'
@@ -2798,12 +2804,10 @@ export function createSmartLayersController({
     // off so toggling back on never acts mid-motion or stalls after moveEnd.
     const hadStart = sawMoveStart;
     if (kind === 'moveStart') {
-      // The notice describes the view the camera just left: it goes as soon
-      // as the camera moves, and nothing merges into it afterwards.
-      if (activeToastTransitionId != null) {
-        activeToastTransitionId = null;
-        notify({ type: 'hide-toast' });
-      }
+      // Keep a visible Undo reachable through the gesture, until its
+      // original timeout or the next stop. Never surface a queued notice
+      // after leaving the view, or carry an action into the next plan.
+      if (activeToastTransitionId !== visibleToastId) dismissMotionToast();
       cameraMoving = true;
       sampleMotion();
       sawMoveStart = true;
@@ -2815,6 +2819,7 @@ export function createSmartLayersController({
       suppressCurrentMotionEnd = false;
       clearMotionPose = null;
     } else if (kind === 'moveEnd') {
+      if (hadStart) dismissMotionToast();
       cameraMoving = false;
       sampleMotion();
       sawMoveStart = false;
@@ -2954,6 +2959,11 @@ export function createSmartLayersController({
             ) {
               continue;
             }
+            if (
+              activeToastTransitionId != null &&
+              lastTransition?.enabled.includes(id)
+            )
+              dismissMotionToast();
             if (inFlightSmartEnables.has(id)) {
               if (readProfile() !== 'constrained') continue;
               cancelEnable(id);
@@ -4197,12 +4207,16 @@ export function createSmartLayersController({
       }
     },
     notifyToastQueued(transitionId) {
+      visibleToastId = null;
       activeToastTransitionId = transitionId ?? null;
     },
     notifyToastShown(transitionId) {
+      visibleToastId = transitionId ?? null;
       activeToastTransitionId = transitionId ?? null;
     },
     notifyToastDismissed(transitionId) {
+      if (transitionId == null || transitionId === visibleToastId)
+        visibleToastId = null;
       if (transitionId == null || activeToastTransitionId === transitionId) {
         activeToastTransitionId = null;
       }
