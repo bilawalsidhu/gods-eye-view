@@ -1091,6 +1091,7 @@
   "scripts/qa-weather-teardown.mjs",
   "src/layers/weather/display.test.mjs",
   "src/sdr/adsbDecoder.test.mjs",
+  "src/sdr/airspyIq.test.mjs",
   "src/sdr/airspyR2.test.mjs",
   "src/sdr/controller.test.mjs",
   "src/sdr/gain.test.mjs",
