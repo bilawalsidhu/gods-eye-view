@@ -5202,5 +5202,30 @@
   "Drawing an area: click its corners on the map.": "Ritar ett område: klicka på dess hörn på kartan.",
   "Drawing freehand: press and drag round the area.": "Ritar på fri hand: håll ned och dra runt området.",
   "Drawing a line: click its points on the map.": "Ritar en linje: klicka på dess punkter på kartan.",
-  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara."
+  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara.",
+  "Loading the last 72 hours…": "Läser in de senaste 72 timmarna…",
+  "Last 72 hours unavailable": "De senaste 72 timmarna är inte tillgängliga",
+  "No readings in the last 72 hours": "Inga mätvärden de senaste 72 timmarna",
+  "Last 72 h: low {min} · high {max}": "Senaste 72 h: lägst {min} · högst {max}",
+  "Level flat over the last 72 hours": "Jämn nivå de senaste 72 timmarna",
+  "Latest {value} is at {percent}% of that range": "Senaste värdet {value} ligger på {percent} % av intervallet",
+  "SEA LEVEL STATION · IOC {code}": "HAVSNIVÅSTATION · IOC {code}",
+  "Last reading {value} · {age}": "Senaste mätvärde {value} · {age}",
+  "No reading reported": "Inget mätvärde rapporterat",
+  "Sensor {sensor} · {time} UTC": "Sensor {sensor} · {time} UTC",
+  "Levels are against this gauge’s own datum; never compare stations": "Nivåerna avser mätarens egen referensnivå; jämför aldrig stationer",
+  "Raw data, not quality controlled": "Rådata, inte kvalitetskontrollerade",
+  "IOC station page ↗ · click card to open": "IOC:s stationssida ↗ · klicka på kortet för att öppna",
+  "Open {name} on the IOC station page": "Öppna {name} på IOC:s stationssida",
+  "IOC / VLIZ · RAW": "IOC / VLIZ · RÅDATA",
+  "Sea level source unavailable": "Havsnivåkällan är inte tillgänglig",
+  "Colour shows how recently each tide gauge reported, never the level: every gauge has its own datum. Raw data, not quality controlled. Click a station for its last 72 hours.": "Färgen visar hur nyligen varje vattenståndsmätare rapporterade, aldrig nivån: varje mätare har sin egen referensnivå. Rådata, inte kvalitetskontrollerade. Klicka på en station för de senaste 72 timmarna.",
+  "{count} reporting": {
+    "one": "{count} rapporterar",
+    "other": "{count} rapporterar"
+  },
+  "Reporting (within 3 h)": "Rapporterar (inom 3 h)",
+  "Late (3 to 24 h)": "Sena (3 till 24 h)",
+  "Silent (over 24 h)": "Tysta (över 24 h)",
+  "Sea level stations": "Havsnivåstationer"
 }

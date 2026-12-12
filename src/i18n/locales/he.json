@@ -5332,5 +5332,31 @@
   "Drawing an area: click its corners on the map.": "ציור אזור: לחצו על פינותיו במפה.",
   "Drawing freehand: press and drag round the area.": "ציור חופשי: לחצו וגררו סביב האזור.",
   "Drawing a line: click its points on the map.": "ציור קו: לחצו על נקודותיו במפה.",
-  "Drawing a pin: click where it goes.": "הצבת סיכה: לחצו היכן שהיא תהיה."
+  "Drawing a pin: click where it goes.": "הצבת סיכה: לחצו היכן שהיא תהיה.",
+  "Loading the last 72 hours…": "טוען את 72 השעות האחרונות…",
+  "Last 72 hours unavailable": "72 השעות האחרונות אינן זמינות",
+  "No readings in the last 72 hours": "אין קריאות ב־72 השעות האחרונות",
+  "Last 72 h: low {min} · high {max}": "72 שעות אחרונות: נמוך {min} · גבוה {max}",
+  "Level flat over the last 72 hours": "המפלס יציב ב־72 השעות האחרונות",
+  "Latest {value} is at {percent}% of that range": "הערך האחרון {value} נמצא ב־{percent}% מהטווח",
+  "SEA LEVEL STATION · IOC {code}": "תחנת מפלס ים · IOC {code}",
+  "Last reading {value} · {age}": "קריאה אחרונה {value} · {age}",
+  "No reading reported": "לא דווחה קריאה",
+  "Sensor {sensor} · {time} UTC": "חיישן {sensor} · {time} UTC",
+  "Levels are against this gauge’s own datum; never compare stations": "המפלסים נמדדים לפי נקודת הייחוס של כל מד בנפרד; אין להשוות בין תחנות",
+  "Raw data, not quality controlled": "נתונים גולמיים, ללא בקרת איכות",
+  "IOC station page ↗ · click card to open": "דף התחנה ב־IOC ↗ · לחצו על הכרטיס כדי לפתוח",
+  "Open {name} on the IOC station page": "פתחו את {name} בדף התחנה של IOC",
+  "IOC / VLIZ · RAW": "IOC / VLIZ · גולמי",
+  "Sea level source unavailable": "מקור מפלס הים אינו זמין",
+  "Colour shows how recently each tide gauge reported, never the level: every gauge has its own datum. Raw data, not quality controlled. Click a station for its last 72 hours.": "הצבע מראה מתי כל מד גאות דיווח לאחרונה, לא את המפלס: לכל מד יש נקודת ייחוס משלו. נתונים גולמיים, ללא בקרת איכות. לחצו על תחנה כדי לראות את 72 השעות האחרונות.",
+  "{count} reporting": {
+    "one": "{count} מדווחת",
+    "two": "{count} מדווחות",
+    "other": "{count} מדווחות"
+  },
+  "Reporting (within 3 h)": "מדווחות (עד 3 שעות)",
+  "Late (3 to 24 h)": "מאחרות (3 עד 24 שעות)",
+  "Silent (over 24 h)": "שותקות (מעל 24 שעות)",
+  "Sea level stations": "תחנות מפלס ים"
 }

@@ -5072,5 +5072,29 @@
   "Drawing an area: click its corners on the map.": "正在繪製區域：在地圖上點擊它的各個角。",
   "Drawing freehand: press and drag round the area.": "正在徒手繪製：按住並沿區域拖動。",
   "Drawing a line: click its points on the map.": "正在繪製線：在地圖上點擊它的各個點。",
-  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。"
+  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。",
+  "Loading the last 72 hours…": "正在加載最近 72 小時…",
+  "Last 72 hours unavailable": "最近 72 小時數據不可用",
+  "No readings in the last 72 hours": "最近 72 小時無讀數",
+  "Last 72 h: low {min} · high {max}": "最近 72 小時：最低 {min} · 最高 {max}",
+  "Level flat over the last 72 hours": "最近 72 小時水位無變化",
+  "Latest {value} is at {percent}% of that range": "最新讀數 {value} 位於該範圍的 {percent}%",
+  "SEA LEVEL STATION · IOC {code}": "海平面站 · IOC {code}",
+  "Last reading {value} · {age}": "最新讀數 {value} · {age}",
+  "No reading reported": "未報告讀數",
+  "Sensor {sensor} · {time} UTC": "傳感器 {sensor} · {time} UTC",
+  "Levels are against this gauge’s own datum; never compare stations": "水位以該驗潮站自身的基準面為準；請勿在站點之間比較",
+  "Raw data, not quality controlled": "原始數據，未經質量控制",
+  "IOC station page ↗ · click card to open": "IOC 站點頁面 ↗ · 點擊卡片打開",
+  "Open {name} on the IOC station page": "在 IOC 站點頁面打開 {name}",
+  "IOC / VLIZ · RAW": "IOC / VLIZ · 原始",
+  "Sea level source unavailable": "海平面數據源不可用",
+  "Colour shows how recently each tide gauge reported, never the level: every gauge has its own datum. Raw data, not quality controlled. Click a station for its last 72 hours.": "顏色表示各驗潮站最近一次報告的時間，而非水位：每個驗潮站都有自己的基準面。原始數據，未經質量控制。點擊站點查看其最近 72 小時。",
+  "{count} reporting": {
+    "other": "{count} 個在報"
+  },
+  "Reporting (within 3 h)": "在報（3 小時內）",
+  "Late (3 to 24 h)": "延遲（3 至 24 小時）",
+  "Silent (over 24 h)": "靜默（超過 24 小時）",
+  "Sea level stations": "海平面站"
 }

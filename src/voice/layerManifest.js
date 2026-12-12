@@ -506,6 +506,8 @@ export const VOICE_OFF_LAYERS = Object.freeze({
   'wildlife-sightings':
     'community observation layer; no room in the prompt budget',
   rail: 'train layer; no room in the prompt budget, and "trains" still names transit',
+  'sea-level-stations':
+    'raw tide gauge readings on local datums; no room in the prompt budget',
 });
 
 const TYPE_NAMES = Object.freeze({

@@ -5072,5 +5072,29 @@
   "Drawing an area: click its corners on the map.": "範囲を描画中：地図上で角をクリックします。",
   "Drawing freehand: press and drag round the area.": "フリーハンドで描画中：押したまま範囲の周りをドラッグします。",
   "Drawing a line: click its points on the map.": "線を描画中：地図上で点をクリックします。",
-  "Drawing a pin: click where it goes.": "ピンを配置中：置く場所をクリックします。"
+  "Drawing a pin: click where it goes.": "ピンを配置中：置く場所をクリックします。",
+  "Loading the last 72 hours…": "過去 72 時間を読み込み中…",
+  "Last 72 hours unavailable": "過去 72 時間のデータを利用できません",
+  "No readings in the last 72 hours": "過去 72 時間の観測値はありません",
+  "Last 72 h: low {min} · high {max}": "過去 72 時間: 最低 {min} · 最高 {max}",
+  "Level flat over the last 72 hours": "過去 72 時間、水位は変化なし",
+  "Latest {value} is at {percent}% of that range": "最新値 {value} はその範囲の {percent}% の位置",
+  "SEA LEVEL STATION · IOC {code}": "海面水位観測所 · IOC {code}",
+  "Last reading {value} · {age}": "最新の観測値 {value} · {age}",
+  "No reading reported": "観測値の報告なし",
+  "Sensor {sensor} · {time} UTC": "センサー {sensor} · {time} UTC",
+  "Levels are against this gauge’s own datum; never compare stations": "水位は各験潮所固有の基準面に対する値です。観測所どうしを比較しないでください",
+  "Raw data, not quality controlled": "未加工データ、品質管理なし",
+  "IOC station page ↗ · click card to open": "IOC 観測所ページ ↗ · カードをクリックで開く",
+  "Open {name} on the IOC station page": "IOC 観測所ページで {name} を開く",
+  "IOC / VLIZ · RAW": "IOC / VLIZ · 未加工",
+  "Sea level source unavailable": "海面水位のデータソースを利用できません",
+  "Colour shows how recently each tide gauge reported, never the level: every gauge has its own datum. Raw data, not quality controlled. Click a station for its last 72 hours.": "色は各験潮所が最後に報告した時刻の新しさを示し、水位は示しません。験潮所ごとに基準面が異なります。未加工データで品質管理は行われていません。観測所をクリックすると過去 72 時間を表示します。",
+  "{count} reporting": {
+    "other": "{count} 件が報告中"
+  },
+  "Reporting (within 3 h)": "報告中（3 時間以内）",
+  "Late (3 to 24 h)": "遅延（3〜24 時間）",
+  "Silent (over 24 h)": "無報告（24 時間超）",
+  "Sea level stations": "海面水位観測所"
 }

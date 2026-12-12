@@ -21,6 +21,7 @@ import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWindSource } from '../layers/wind/source.js';
 import { createFirmsSource } from '../layers/firms/source.js';
 import { createGhostMapsSource } from '../layers/ghostMaps/source.js';
+import { createSeaLevelSource } from '../layers/seaLevel/source.js';
 import { createNewsSource } from '../layers/news/source.js';
 import { createShipwrecksSource } from '../layers/shipwrecks/source.js';
 import { createMapillarySource } from '../layers/streetLevel/providers/mapillary/source.js';
@@ -88,6 +89,7 @@ export function createStandaloneLayerSources(
     alpr: createAlprTileSource(),
     firms: createFirmsSource(),
     's2-ghostmaps': createGhostMapsSource(),
+    'sea-level-stations': createSeaLevelSource(),
     // Same-origin /api/news: the local server proxies GEV_NEWS_ORIGIN and,
     // without it, answers "not configured", which the layer shows as
     // unavailable without retrying.

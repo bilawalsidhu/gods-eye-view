@@ -171,7 +171,7 @@ const PANEL_GROUPS = [
   },
   {
     label: msg('Weather'),
-    ids: WEATHER_PANEL_LAYER_IDS,
+    ids: [...WEATHER_PANEL_LAYER_IDS, 'sea-level-stations'],
   },
   // Recent Imagery and Directions render in the TOOLS panel, under its
   // Imagery and Vectors headings; without those lists (a host's own panels)

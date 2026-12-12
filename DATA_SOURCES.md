@@ -21,6 +21,7 @@ How to read this:
 | **NOAA nowCOAST lightning density** (`nowcoast.noaa.gov/geoserver/observations/lightning_detection/ows`) | Lightning density: 15-minute accumulated strike density on an approximately 8 km grid, Americas and Pacific. Keyless; layer metadata refreshed every 10 minutes, exact-time images cached for up to 24 hours | NOAA Level-5 derived product from Vaisala NLDN/GLD360; the [product description](https://ocean.weather.gov/lightning/lightning_pdd.php) permits public distribution of this density product, not of raw Vaisala detections | "NOAA/NWS nowCOAST; derived from Vaisala NLDN/GLD360" |
 | **NOAA NHC / CPHC advisories** (`www.nhc.noaa.gov/CurrentStorms.json` + the `mapservices.weather.noaa.gov` tropical weather summary MapServer) | Cyclone advisories: storm positions, forecast tracks, points and cones for the Atlantic and eastern/central North Pacific. Keyless through `/api/cyclones`; cached for 5 minutes | [NWS public-data terms](https://www.weather.gov/disclaimer); no endorsement implied | "NOAA/NWS NHC / CPHC" |
 | **Joint Typhoon Warning Center (JTWC) warnings** (`www.metoc.navy.mil/jtwc/rss/jtwc.rss`, each storm's `.tcw` and `.kmz`) | Cyclone advisories for the western North Pacific, North Indian Ocean and Southern Hemisphere: positions, forecast tracks and 34-knot wind danger areas. Keyless through `/api/cyclones`, read beside NHC | US government work (U.S. Navy / U.S. Air Force); not the official regional warning; no endorsement implied | "Joint Typhoon Warning Center" |
+| **IOC Sea Level Station Monitoring Facility** (UNESCO-IOC with VLIZ, `www.ioc-sealevelmonitoring.org/service.php`) | Sea level stations: measured water level at tide gauges worldwide (GLOSS core network and regional tsunami warning networks), each station's last reading and, on selection, its last 72 hours. Keyless; fetched only by the server through `/api/sea-level/stations` (station list, cached 10 minutes) and `/api/sea-level/station/<code>` (cached 10 minutes) | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) — **non-commercial**, DOI [10.14284/482](https://doi.org/10.14284/482). Raw data, not quality controlled | "Flanders Marine Institute (VLIZ); Intergovernmental Oceanographic Commission (IOC) (<year>): Sea level station monitoring facility. Accessed at https://www.ioc-sealevelmonitoring.org on <date> at VLIZ. DOI: 10.14284/482" — shown in-app |
 | **Mapillary** (vector tiles, Graph API, MapillaryJS) | Street Level: coverage lines, image cones and the embedded viewer. Coverage tiles stay in server memory for 24 h. For globe-view city markers, `GET /api/mapillary/overview` aggregates up to 64 zoom-3 tiles. Complete results are cached for 6 h and partial results for 1 h. A failed build triggers a 5-minute cooldown. The overview and tile routes share the upstream rate-limit hold | Imagery [CC BY-SA 4.0](https://www.mapillary.com/terms); API under the Mapillary terms with a client token | "© Mapillary contributors, CC BY-SA 4.0", shown on the globe while the provider is on |
 | **Google Street View** (Maps JavaScript API) | Street Level, on the Google 3D map only (Google's terms): Google's panorama viewer and nearest-panorama lookups; panorama dates and addresses kept for the session only | Google Maps Platform ToS (your own key + billing; every panorama load is billed) | "Street View imagery © Google" on the globe while the provider is on, and Google's logo and terms in the viewer |
 | **KartaView** (`api.kartaview.org` coverage tiles and photo API, `cdn.kartaview.org` image proxy, `storage*.openstreetcam.org` photos) | Street Level: coverage lines (z13–14 JSON tiles; with the imagery filter on, KartaView's filtered PNG tiles as a mask), nearest-photo lookups, the photo's sequence and the photo itself, fetched by the browser. City markers probe up to 40 of the largest catalog cities for imagery; those probes send the catalog's fixed city coordinates with the chosen imagery type and date cutoff, and ask `cdn.kartaview.org` for the files of up to six nearby candidate photos to check they can be shown. A nearest-photo lookup sends the clicked point, to seven decimals. Keyless; nothing cached beyond the session | Imagery [CC BY-SA 4.0](https://kartaview.org/terms) (KartaView terms §4); the public API needs no token | "© KartaView contributors, CC BY-SA 4.0", shown on the globe while the provider is on |
@@ -215,6 +216,7 @@ eligible feeds and refresh rules.
 
 - **Google Maps Platform.** You supply your own API key and are bound by [Google's ToS](https://cloud.google.com/maps-platform/terms). Google Maps Content (tiles, geocodes, places) **may not be cached, stored, rehosted, or committed** — this app only ever uses it live, which is the compliant pattern. The "Google" attribution is displayed on the globe and must stay visible. Restrict your key (see [SECURITY.md](SECURITY.md)).
 - **Sea Marks and Ski Pistes (#10).** Two keyless raster overlay layers under Infrastructure, OpenSeaMap sea marks and OpenSnowMap ski pistes, requested tile by tile as the camera views them, with no prefetch, bulk download or caching on our side (OpenSnowMap forbids bulk tile download without prior agreement). They drape on the globe on the OSM and Bing stacks and on the Google Photorealistic tileset on Google 3D (see `src/maps/imageryHost.js`). OpenRailwayMap and OpenInfraMap, also requested in #10, are not included: OpenRailwayMap's tile server only answers requests whose Referer is its own site, and OpenInfraMap serves vector tiles that need a vector rendering pipeline.
+- **IOC Sea Level Station Monitoring Facility.** The dataset is **CC BY-NC 4.0 (non-commercial)**. Like OpenSky and TeleGeography, it is not covered by the MIT grant: commercial users must turn the Sea level stations layer off and remove `server/providers/seaLevel.js` from `server/providers/local.js`, or obtain their own terms from VLIZ/IOC. The layer is a toggle and is off by default. The facility asks to be cited as "Flanders Marine Institute (VLIZ); Intergovernmental Oceanographic Commission (IOC) (<year>): Sea level station monitoring facility. Accessed at https://www.ioc-sealevelmonitoring.org on <date> at VLIZ. DOI: 10.14284/482"; the in-app credit carries it, and any published figure or export should carry it with the access date.
 - **OpenSky Network.** Its license is **non-commercial**, and operational use of the REST API in a live product can require a prior written agreement with OpenSky — even for non-profit/government use. If you deploy this commercially, contact OpenSky for your own terms. The flights layer is a toggle and runs anonymously by default.
 - **adsb.lol flight fallback.** When OpenSky is unavailable and no last-good OpenSky response exists, the server requests a cached, capped 250 nm adsb.lol point snapshot around the current camera subpoint. This is regional observed context, not worldwide completeness; provenance is exposed in the Flights stats/context row. Military ICAOs remain reconciled through the existing dedicated military registry rather than duplicated.
 <a id="gnss-integrity"></a>
@@ -738,6 +740,32 @@ This implementation is original; those contributions have not been merged here.
 - **Delivery:** keyless same-origin `/api/cyclones`, five-minute singleflight cache,
   fixed upstream endpoints, bounded bodies/geometry/deadline, explicit unavailable/stale states.
   Direct status fetching is unsuitable in browsers because NHC does not advertise CORS.
+
+### Sea level stations: IOC Sea Level Station Monitoring Facility
+
+- **Source:** the facility's [web service](https://www.ioc-sealevelmonitoring.org/service.php)
+  (`query=stationlist&showall=all` for every sensor's last value and time;
+  `query=data&code=<code>` for one station's readings), keyless.
+- **Rights/credit:** Flanders Marine Institute (VLIZ) and UNESCO's Intergovernmental
+  Oceanographic Commission (IOC); [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/),
+  DOI [10.14284/482](https://doi.org/10.14284/482). Non-commercial: see the carve-out in the notes above.
+- **Meaning:** raw, real-time readings as the gauges send them, **not quality controlled**:
+  spikes, gaps, offsets and clock errors pass through. Each gauge measures against its own local
+  datum, so a level is only meaningful against the same gauge's own record; the layer never
+  compares levels between stations and never colours by level. Points show how recently each
+  station reported (within 3 hours, 3 to 24 hours, or silent for longer); the card gives the last
+  reading, its time and sensor, and the low, high and position of the latest reading within the
+  station's own last 72 hours. Not a storm-surge measure: that needs a tide prediction per station.
+- **Delivery:** the station list (about 2.4 MB, one row per sensor) is read by the server at most
+  every 10 minutes, one read at a time, and trimmed to one entry per station: the water-level
+  sensor with the most recent reading (battery and air-pressure channels excluded; a `-999`
+  value is no reading; ties broken by a fixed sensor order, radar first). Battery channels
+  keep reporting at some stations whose level sensor has stopped, so a count of stations with
+  any recent row is higher than the count of stations reporting a level. A failed read serves the previous list, marked stale,
+  for up to 6 hours, then the route answers 503. A station's series is read on selection, its
+  code checked against letters and digits before any request, cached for 10 minutes and reduced
+  to 10-minute means; low and high come from every raw reading. The browser never calls the
+  facility and never supplies a URL.
 
 ### Weather: JTWC cyclone warnings
 
