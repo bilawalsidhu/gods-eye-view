@@ -70,14 +70,45 @@ function isLockBusy(error) {
 }
 
 /**
+ * The wait ended because the caller gave up, not because the lock or the state
+ * was unusable. `dispatch()` reports this as `abandoned`, not `unavailable`.
+ */
+function lockWaitAbandoned() {
+  return Object.assign(new Error('Nominatim state lock wait abandoned'), {
+    abandoned: true,
+  });
+}
+
+/** Pause between lock attempts, ending early when `signal` aborts. */
+function lockPause(ms, signal) {
+  if (!signal) return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+/**
  * Take the write lock, waiting out a busy peer. Each attempt fails at once
  * inside SQLite (timeout 0) and the pause between attempts is a timer, so no
- * request, timer or socket in this process is held up. A lock still busy at
- * `waitMs` throws, and the caller answers `unavailable`.
+ * request, timer or socket in this process is held up. The wait stops as soon
+ * as the caller aborts or its deadline passes, so a search nobody waits for
+ * does not hold the queue. A lock still busy at `waitMs` throws, and the caller
+ * answers `unavailable`.
  */
-async function acquireLock(database, waitMs) {
+async function acquireLock(
+  database,
+  waitMs,
+  { signal = null, clock = Date.now, latestStartAt = Infinity } = {},
+) {
   const deadline = Date.now() + waitMs;
   for (;;) {
+    if (signal?.aborted || clock() > latestStartAt) throw lockWaitAbandoned();
     try {
       database.exec('BEGIN IMMEDIATE');
       return;
@@ -87,7 +118,7 @@ async function acquireLock(database, waitMs) {
         LOCK_POLL_MS,
         Math.max(1, deadline - Date.now()),
       );
-      await new Promise((resolve) => setTimeout(resolve, pauseMs));
+      await lockPause(pauseMs, signal);
     }
   }
 }
@@ -495,7 +526,7 @@ export function createGateStateStore({
     return memory;
   }
 
-  async function withLock(work) {
+  async function withLock(work, options = {}) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const waitMs = Number.isFinite(lockWaitMs)
       ? Math.max(0, Math.floor(lockWaitMs))
@@ -507,7 +538,7 @@ export function createGateStateStore({
     });
     let transactionOpen = false;
     try {
-      await acquireLock(database, waitMs);
+      await acquireLock(database, waitMs, options);
       transactionOpen = true;
       const result = work();
       database.exec('COMMIT');
@@ -602,6 +633,9 @@ export function createGateStateStore({
       let value;
       try {
         let result;
+        // The wait must end when this caller is gone or out of time, so it
+        // polls the same signal and deadline the dispatch re-checks.
+        const lockOptions = { signal, clock, latestStartAt };
         await withLock(() => {
           const reclaimed = reclaimDispatches(clock());
           const disk = readDisk({ strict: true });
@@ -680,12 +714,15 @@ export function createGateStateStore({
           fs.unlinkSync(marker);
           clearPersistedPauses(after.pausedUntil);
           lastError = null;
-        });
+        }, lockOptions);
         return result;
       } catch (error) {
         // The caller aborts its transport on admission failure. Observe a started
         // promise even when persistence failed, without masking the store error.
         if (value?.then) Promise.resolve(value).catch(() => {});
+        // A wait the caller gave up on is not a state failure, so it is not
+        // reported as one. The caller hears `abandoned`.
+        if (error?.abandoned) return { status: 'abandoned' };
         report(error);
         return { status: 'unavailable', error };
       }

@@ -251,7 +251,7 @@ test('an abort during a lock wait never starts the request', async (t) => {
   t.after(() => clearTimeout(release));
 
   // Abort while the child still owns the lock, so the abort lands during the
-  // wait and dispatch can only see it when it re-checks under the lock.
+  // wait itself: dispatch must leave the wait, not sit it out to the deadline.
   const controller = new AbortController();
   const aborted = new Promise((resolve) =>
     setTimeout(() => {
@@ -278,14 +278,16 @@ test('an abort during a lock wait never starts the request', async (t) => {
   const waited = Date.now() - startedAt;
   await aborted;
   clearTimeout(release);
+  owner.child.stdin.end('release\n');
   await owner.waitFor('RELEASED');
   assert.equal((await owner.exited).code, 0);
 
   assert.equal(result.status, 'abandoned', 'the abort wins over the lock wait');
   assert.equal(sent, 0, 'an aborted dispatch never starts the transport');
+  assert.ok(waited >= 150, `the abort landed during the wait (${waited}ms)`);
   assert.ok(
-    waited >= holdMs - 200,
-    `the dispatch waited for the lock (${waited}ms)`,
+    waited < holdMs - 200,
+    `the abort ended the wait before the owner released (${waited}ms)`,
   );
   assert.equal(
     createGateStateStore({ file: stateFile }).count('2026-10-01'),
@@ -319,28 +321,38 @@ test('a deadline that passes during a lock wait abandons the request', async (t)
   const release = setTimeout(() => owner.child.stdin.end('release\n'), holdMs);
   t.after(() => clearTimeout(release));
 
+  // The deadline runs on the same clock the wait polls, so it must pass while
+  // the child still holds the lock: it is 250 ms out, the hold is 900 ms.
+  const startedAt = Date.now();
   let sent = 0;
   const result = await createGateStateStore({ file: stateFile }).dispatch(
     '2026-10-01',
     {
-      clock: () => 1000,
+      clock: () => Date.now(),
       dailyCap: 50,
       minSpacingMs: 1100,
-      latestStartAt: 950,
+      latestStartAt: startedAt + 250,
     },
     () => {
       sent += 1;
       return Promise.resolve();
     },
   );
+  const waited = Date.now() - startedAt;
   clearTimeout(release);
+  owner.child.stdin.end('release\n');
   await owner.waitFor('RELEASED');
   assert.equal((await owner.exited).code, 0);
 
   assert.equal(
     result.status,
     'abandoned',
-    'the deadline is checked again after the lock wait',
+    'a deadline that passes during the lock wait abandons the request',
+  );
+  assert.ok(waited >= 200, `the wait ran past the deadline (${waited}ms)`);
+  assert.ok(
+    waited < holdMs - 200,
+    `the deadline ended the wait before the owner released (${waited}ms)`,
   );
   assert.equal(sent, 0, 'a request past its deadline never starts');
   assert.equal(
