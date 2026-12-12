@@ -2382,7 +2382,6 @@
   "Import failed: {error}": "Échec de l'importation : {error}",
   "Import was not applied. The current project may have changed.": "L'importation n'a pas été appliquée. Le projet actuel a peut-être changé.",
   "Imported {file}": "Importé : {file}",
-  "Imported files": "Fichiers importés",
   "Importing project": "Importation du projet",
   "In {area}": "Zone : {area}",
   "In {place}": "Dans la zone de {place}",

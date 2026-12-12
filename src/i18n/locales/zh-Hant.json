@@ -2194,7 +2194,6 @@
   "Import failed: {error}": "導入失敗：{error}",
   "Import was not applied. The current project may have changed.": "未執行導入。當前項目可能已發生變化。",
   "Imported {file}": "已導入 {file}",
-  "Imported files": "已導入的文件",
   "Importing project": "正在導入項目",
   "In {area}": "位於 {area}",
   "In {place}": "{place}境內",

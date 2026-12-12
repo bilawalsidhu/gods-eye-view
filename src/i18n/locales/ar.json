@@ -2664,7 +2664,6 @@
   "Import failed: {error}": "فشل الاستيراد: {error}",
   "Import was not applied. The current project may have changed.": "لم يُطبَّق الاستيراد. ربما تغيّر المشروع الحالي.",
   "Imported {file}": "تم استيراد {file}",
-  "Imported files": "الملفات المستوردة",
   "Importing project": "جارٍ استيراد المشروع",
   "In {area}": "في {area}",
   "In {place}": "داخل {place}",

@@ -2476,7 +2476,6 @@
   "Import failed: {error}": "Помилка імпорту: {error}",
   "Import was not applied. The current project may have changed.": "Імпорт не застосовано. Можливо, поточний проєкт змінився.",
   "Imported {file}": "Імпортовано: {file}",
-  "Imported files": "Імпортовані файли",
   "Importing project": "Імпорт проєкту",
   "In {area}": "Територія: {area}",
   "In {place}": "Місця в {place}",

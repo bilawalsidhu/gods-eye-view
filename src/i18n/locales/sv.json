@@ -2288,7 +2288,6 @@
   "Import failed: {error}": "Importen misslyckades: {error}",
   "Import was not applied. The current project may have changed.": "Importen tillämpades inte. Det aktuella projektet kan ha ändrats.",
   "Imported {file}": "{file} importerad",
-  "Imported files": "Importerade filer",
   "Importing project": "Importerar projekt",
   "In {area}": "I {area}",
   "In {place}": "I {place}",

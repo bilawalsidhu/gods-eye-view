@@ -2194,7 +2194,6 @@
   "Import failed: {error}": "インポートに失敗しました：{error}",
   "Import was not applied. The current project may have changed.": "インポートは適用されませんでした。現在のプロジェクトが変更された可能性があります。",
   "Imported {file}": "{file}をインポートしました",
-  "Imported files": "インポートしたファイル",
   "Importing project": "プロジェクトをインポート中",
   "In {area}": "{area}内",
   "In {place}": "{place}の範囲内",

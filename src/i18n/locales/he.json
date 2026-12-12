@@ -2382,7 +2382,6 @@
   "Import failed: {error}": "הייבוא נכשל: {error}",
   "Import was not applied. The current project may have changed.": "הייבוא לא הוחל. ייתכן שהפרויקט הנוכחי השתנה.",
   "Imported {file}": "יובא {file}",
-  "Imported files": "קבצים שיובאו",
   "Importing project": "מייבא פרויקט",
   "In {area}": "ב-{area}",
   "In {place}": "בתוך {place}",

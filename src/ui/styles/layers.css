@@ -780,9 +780,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-#utilities-panel
-  .utilities-tools
-  :is(.pp-slider-row, .geo-import-list, .geo-import-hint) {
+#utilities-panel .utilities-tools :is(.pp-slider-row, .geo-import-hint) {
   margin-left: 34px;
   margin-right: 10px;
 }
