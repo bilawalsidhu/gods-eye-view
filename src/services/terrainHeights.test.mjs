@@ -250,3 +250,88 @@ test('a synchronous read of an ordinary coordinate formats no numbers', async (t
   toFixed.mock.restore();
   assert.equal(toFixed.mock.callCount(), 0);
 });
+
+test('a queued terrain request observes a 429 cooldown before reaching the source', async () => {
+  let calls = 0;
+  let rejectFirst;
+  let firstStarted;
+  const started = new Promise((resolve) => {
+    firstStarted = resolve;
+  });
+  const blocked = new Promise((_, reject) => {
+    rejectFirst = reject;
+  });
+
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(points) {
+        calls += 1;
+        if (calls === 1) {
+          firstStarted();
+          return blocked;
+        }
+        return points.map((point) => ({
+          ellipsoid: heightAt(point.lon),
+        }));
+      },
+    },
+  });
+
+  const first = terrain.resolveEllipsoidalGround([pointAt(1)]);
+  await started;
+
+  const second = terrain.resolveEllipsoidalGround([pointAt(2)]);
+
+  rejectFirst(
+    Object.assign(new Error('rate limited'), {
+      status: 429,
+      retryAfterMs: 60_000,
+    }),
+  );
+
+  const [firstResult, secondResult] = await Promise.all([first, second]);
+
+  assert.equal(calls, 1, 'the queued request never reaches the source');
+  assert.equal(firstResult[0].source, 'geoid-fallback');
+  assert.equal(secondResult[0].source, 'geoid-fallback');
+});
+
+test('a queued terrain request observes a transient gateway cooldown', async () => {
+  let calls = 0;
+  let rejectFirst;
+  let firstStarted;
+  const started = new Promise((resolve) => {
+    firstStarted = resolve;
+  });
+  const blocked = new Promise((_, reject) => {
+    rejectFirst = reject;
+  });
+
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(points) {
+        calls += 1;
+        if (calls === 1) {
+          firstStarted();
+          return blocked;
+        }
+        return points.map((point) => ({
+          ellipsoid: heightAt(point.lon),
+        }));
+      },
+    },
+  });
+
+  const first = terrain.resolveEllipsoidalGround([pointAt(3)]);
+  await started;
+
+  const second = terrain.resolveEllipsoidalGround([pointAt(4)]);
+
+  rejectFirst(Object.assign(new Error('gateway unavailable'), { status: 503 }));
+
+  const [firstResult, secondResult] = await Promise.all([first, second]);
+
+  assert.equal(calls, 1, 'the queued request stays off the failing gateway');
+  assert.equal(firstResult[0].source, 'geoid-fallback');
+  assert.equal(secondResult[0].source, 'geoid-fallback');
+});
