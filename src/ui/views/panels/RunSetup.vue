@@ -1,8 +1,9 @@
 <script setup>
 // Context ▸ Runs ▸ Setup: the workflow chosen in TOOLS, where it runs (the
 // selected item, any drawn pin or shape with its size, the view, or "+ New
-// area…", which draws one shape of those that fit and comes back with it
-// picked), its options, and Run at the card's foot, in view however long
+// area…", which starts drawing a Box at once, the other shapes that fit a
+// click away, and comes back with the shape picked), its options, and Run at
+// the card's foot, in view however long
 // the options are. A run takes the place's state as it is when Run is
 // pressed. An Edit's Setup says what it edits; Update this run changes that
 // run, and Back to the results and Cancel leave it as it was. A drawn,
@@ -12,7 +13,8 @@
 // starts with its own.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { formatNumber, t, translateKnown } from '../../../i18n/index.js';
+import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
+import { drawHint } from '../../../annotations/drawMode.js';
 import { BUFFER_LIMITS, bufferable, bufferProblem, bufferStart, bufferStops } from '../../../workflows/bufferRules.js';
 import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
 import { runName } from '../../../workflows/runText.js';
@@ -62,16 +64,39 @@ const placeChoices = computed(() => [
 function pickPlace(value) {
   if (value === NEW_AREA) {
     newAreaOpen.value = true;
+    // The first shape that fits starts at once: a Box where areas fit.
+    if (shapes.value.length && !drawing.value) void drawArea(shapes.value[0].shape);
     return;
   }
   newAreaOpen.value = false;
   setupScopeKey.value = value;
 }
+// A shape pressed while one is drawn switches to it; otherwise it starts.
 async function drawArea(shape) {
-  newAreaOpen.value = false;
   pickingColor.value = false;
+  if (drawing.value) {
+    store.switchDrawingShape(shape);
+    return;
+  }
+  newAreaOpen.value = true;
   await store.drawNewArea(shape);
+  newAreaOpen.value = false;
 }
+// What New area's banner says: how to start the shape, then Draw's own
+// hint once the first point is down.
+const DRAWING_START = {
+  rect: msg('Drawing a box: drag on the map.'),
+  area: msg('Drawing an area: click its corners on the map.'),
+  free: msg('Drawing freehand: press and drag round the area.'),
+  line: msg('Drawing a line: click its points on the map.'),
+  pin: msg('Drawing a pin: click where it goes.'),
+};
+const drawingText = computed(() => {
+  const shape = drawing.value?.shape;
+  const hint = display.draw?.hint;
+  const started = Boolean(hint) && display.draw?.shape === shape && hint !== drawHint({ shape, vertices: [] });
+  return started ? hint : t(DRAWING_START[shape] ?? DRAWING_START.rect);
+});
 // New area's colour: a circle at the end of the shapes opens Draw's five
 // colours floating over the row, as a reaction picker does; a click on one
 // picks it and closes them.
@@ -268,28 +293,27 @@ function run() {
       <UiButton v-if="!editing" class="run-setup__close-word" data-setup-action="close" data-owns-escape :title="t('Close setup')" @click="store.closeSetup()">{{ t('Close') }}</UiButton>
     </h4>
     <p v-if="def.summary && !editing" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
-    <!-- New area: Draw takes one shape; Setup comes back when it is done. -->
-    <div v-if="drawing" class="run-setup__drawing" role="status" data-setup-drawing>
-      <p class="run-setup__drawing-head">{{ t('Draw the new area for {name}', { name: translateKnown(def.title) }) }}</p>
-      <p class="run-setup__hint">{{ display.draw?.hint ? `${display.draw.hint} ` : '' }}{{ t('Setup comes back when it is done.') }}</p>
-      <UiButton variant="action" class="run-setup__cancel-drawing" data-setup-action="cancel-drawing" @click="store.cancelDrawing()">{{ t('Cancel drawing') }}</UiButton>
-    </div>
-    <form v-else :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
+    <form :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
       <div class="run-setup__fields">
         <UiSearchField v-if="filteringPlaces" v-model="placeFilter" class="run-setup__place-filter" data-setup-place-filter @keydown.enter.prevent :label="t('Filter places')" :placeholder="t('Filter places')" autocomplete="off" spellcheck="false" :clear-label="t('Clear search')" />
         <label v-if="scopeOptions.length" class="run-setup__field run-setup__field--place" data-param="scope">
           <span>{{ t('Runs on') }}</span>
-          <UiSelect :model-value="setupScopeKey" class="workflow-scope__select" :options="placeChoices" @update:model-value="pickPlace" />
+          <UiSelect :model-value="drawing ? NEW_AREA : setupScopeKey" class="workflow-scope__select" :options="placeChoices" @update:model-value="pickPlace" />
         </label>
         <!-- With nowhere listed to run, New area's shapes show at once. -->
-        <div v-if="shapes.length && (newAreaOpen || !scopeOptions.length)" class="run-setup__new-area" data-new-area @keydown="onColorsKey">
+        <div v-if="shapes.length && (newAreaOpen || drawing || !scopeOptions.length)" class="run-setup__new-area" data-new-area @keydown="onColorsKey">
           <span class="run-setup__new-area-label">{{ t('New area as') }}</span>
           <div class="run-setup__new-area-shapes">
-            <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
+            <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" :pressed="drawing?.shape === entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
             <UiButton ref="colorCircle" class="run-setup__color" data-new-area-color :data-color="store.newAreaColor" :style="{ background: DRAW_COLOR_CSS[store.newAreaColor] }" :label="t('Colour of the new area')" :aria-expanded="String(pickingColor)" :aria-controls="`run-setup-colors-${def.workflowId}`" @click="pickingColor = !pickingColor" />
             <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
           </div>
         </div>
+        <!-- New area: Draw takes one shape; Setup comes back when it is done. -->
+        <p v-if="drawing" class="run-setup__drawing" role="status" data-setup-drawing>
+          {{ drawingText }} <UiButton class="run-setup__cancel-drawing" data-setup-action="cancel-drawing" @click="store.cancelDrawing()">{{ t('Cancel') }}</UiButton>
+        </p>
+        <template v-else>
         <p v-if="chosen?.detail" class="run-setup__place-detail">{{ chosen.detail }}</p>
         <div v-if="bufferKind" class="data-toggle-controls run-setup__options" data-param="buffer_km" data-control-kind="slider">
           <RowSlider :slider="bufferSlider" :on-input="(index) => (bufferKm = bufferChoices[index] ?? bufferKm)" />
@@ -313,8 +337,9 @@ function run() {
           </label>
         </template>
         <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>
+        </template>
       </div>
-      <div class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }">
+      <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }">
         <UiButton type="submit" variant="primary" class="run-setup__run" data-workflow-action="run" :disabled="!scopeOptions.length || running">
           <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>

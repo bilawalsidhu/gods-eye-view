@@ -431,7 +431,7 @@ export function drawHint(session) {
   const n = session.vertices.length;
   if (session.shape === 'rect') {
     if (n === 0)
-      return t('Drag a rectangle, or click two opposite corners. Esc cancels.');
+      return t('Drag a box, or click two opposite corners. Esc cancels.');
     if (n === 1) return t('Click the opposite corner. Esc cancels.');
   }
   if (session.shape === 'free') {
@@ -452,7 +452,7 @@ export function drawHint(session) {
     return tn(need, 'Click {count} more point.', 'Click {count} more points.');
   if (finishReason(session) === 'degenerate') {
     if (session.shape === 'rect')
-      return t('That rectangle has no area — drag further.');
+      return t('That box has no area — drag further.');
     return session.shape === 'area'
       ? t('Those points are in a line — move one off it to enclose an area.')
       : t('That line has no length — click somewhere further away.');

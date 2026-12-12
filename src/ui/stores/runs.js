@@ -15,14 +15,15 @@ import { useDisplayStore } from './display.js';
 export const GIVEN_PLACE_KEY = 'given';
 
 /**
- * The Draw shapes New area offers, in Draw's order, with Draw's own
- * pictograms and names (DrawSettings.vue) and the geometry each finishes as.
+ * The Draw shapes New area offers, Box first (it starts at once), with
+ * Draw's own pictograms and names (DrawSettings.vue) and the geometry each
+ * finishes as.
  */
 const shapeOf = (shape, geometry, icon, label) =>
   Object.freeze({ shape, geometry, icon, label });
 export const NEW_AREA_SHAPES = Object.freeze([
-  shapeOf('area', 'polygon', 'pentagon', msg('Area')),
   shapeOf('rect', 'polygon', 'crop_square', msg('Box')),
+  shapeOf('area', 'polygon', 'pentagon', msg('Area')),
   shapeOf('free', 'polygon', 'gesture', msg('Freehand')),
   shapeOf('line', 'line', 'timeline', msg('Line')),
   shapeOf('pin', 'point', 'location_on', msg('Pin')),
@@ -273,9 +274,24 @@ export const useRunsStore = defineStore('gev-runs', () => {
     return null;
   }
 
-  /** New area's colour, from Draw's swatches (Draw ignores any other). */
+  /**
+   * Draw the waiting New area as another `shape` instead: Draw switches and
+   * keeps waiting for the one shape.
+   */
+  function switchDrawingShape(shape) {
+    if (!drawing.value || drawing.value.shape === shape) return;
+    drawing.value = { ...drawing.value, shape };
+    display.act('setDrawShape', shape);
+  }
+
+  /**
+   * New area's colour, from Draw's swatches (Draw ignores any other); a
+   * shape being drawn takes it too.
+   */
   function setNewAreaColor(color) {
-    if (typeof color === 'string' && color) pickedColor.value = color;
+    if (typeof color !== 'string' || !color) return;
+    pickedColor.value = color;
+    if (drawing.value) display.act('setDrawColor', color);
   }
 
   /** Stop a New area that waits for its shape: Draw switches off. */
@@ -497,6 +513,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     newAreaColor,
     setNewAreaColor,
     drawNewArea,
+    switchDrawingShape,
     cancelDrawing,
     clearAll,
     runAgain,

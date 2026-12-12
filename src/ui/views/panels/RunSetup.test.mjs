@@ -135,10 +135,11 @@ test('Edit says what it edits, Update this run changes the same run, and Back an
   assert.notEqual(store.runs[0].runId, run.runId);
 });
 
-test('Runs on offers New area with the shapes that fit; it draws one and comes back with it picked, marked just drawn', async (t) => {
+test('Runs on offers New area: a Box starts at once, the other shapes that fit a click away; it comes back with the shape picked, marked just drawn', async (t) => {
   const { store, display, setPlaces } = mount(t);
   let finish;
   const asked = [];
+  const switched = [];
   display.connect({
     drawOnce: (options) => {
       asked.push(options);
@@ -146,6 +147,7 @@ test('Runs on offers New area with the shapes that fit; it draws one and comes b
         finish = resolve;
       });
     },
+    setDrawShape: (shape) => switched.push(shape),
   });
   store.openSetup('dark_ships');
   await nextTick();
@@ -158,22 +160,29 @@ test('Runs on offers New area with the shapes that fit; it draws one and comes b
   select.dispatchEvent(new Event('change'));
   await nextTick();
   assert.equal(store.setupScopeKey, 'view', 'New area is not a place');
-  // Draw's pictograms in one row, each named for screen readers and tips.
+  assert.deepEqual(asked, [{ shape: 'rect', openCard: false }], 'a Box starts at once');
+  assert.equal($('.workflow-scope__select').value, '__new_area', 'Runs on shows New area while it draws');
+  // Draw's pictograms in one row, Box first, each named for screen readers and tips.
   assert.deepEqual(
-    $$('[data-new-area-shape]').map((el) => [el.dataset.newAreaShape, el.getAttribute('aria-label'), text(el)]),
+    $$('[data-new-area-shape]').map((el) => [el.dataset.newAreaShape, el.getAttribute('aria-label'), text(el), el.getAttribute('aria-pressed')]),
     [
-      ['area', 'Area', 'pentagon'],
-      ['rect', 'Box', 'crop_square'],
-      ['free', 'Freehand', 'gesture'],
+      ['rect', 'Box', 'crop_square', 'true'],
+      ['area', 'Area', 'pentagon', 'false'],
+      ['free', 'Freehand', 'gesture', 'false'],
     ],
   );
-  $('[data-new-area-shape="rect"]').click();
-  await nextTick();
-  assert.deepEqual(asked, [{ shape: 'rect', openCard: false }]);
   const banner = $('[data-setup-drawing]');
-  assert.match(text(banner), /Draw the new area for Dark ships/);
-  assert.equal(Boolean($('[data-setup-action="cancel-drawing"]')), true);
-  assert.equal(Boolean($('.run-setup__form')), false, 'the form waits for the shape');
+  assert.equal(text(banner), 'Drawing a box: drag on the map. Cancel');
+  assert.equal(text($('[data-setup-action="cancel-drawing"]')), 'Cancel');
+  assert.equal(Boolean($('.run-setup__foot')), false, 'Run waits for the shape');
+  assert.equal(Boolean($('[data-param="hours"]')), false, 'and so do the options');
+  // Another shape is one click away: Draw switches to it and keeps waiting.
+  $('[data-new-area-shape="area"]').click();
+  await nextTick();
+  assert.deepEqual(switched, ['area']);
+  assert.equal(asked.length, 1, 'the same drawing, not a new one');
+  assert.equal($('[data-new-area-shape="area"]').getAttribute('aria-pressed'), 'true');
+  assert.match(text($('[data-setup-drawing]')), /^Drawing an area: click its corners on the map\./);
 
   setPlaces([drawnOption('m4', 'Area 4'), VIEW]);
   finish('m4');
@@ -235,6 +244,10 @@ test('New area’s colours pop over the row from the circle, as a reaction picke
   // The shapes fill the row's width, and the options sit flush with Runs on.
   assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action'), /flex: 1 1 0;/);
   assert.match(rule('.run-setup .run-setup__options'), /padding-left: 0;/);
+  // The shape being drawn is pressed in the accent, as Detail's pick is;
+  // Cancel is a word in the banner's line.
+  assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed'), /background: var\(--accent\);/);
+  assert.match(rule('.run-setup .run-setup__cancel-drawing'), /text-decoration: underline;/);
   document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
   await nextTick();
   assert.equal(Boolean($('.run-setup__colors')), false, 'a click elsewhere closes it');
@@ -257,8 +270,6 @@ test('Cancel drawing puts Setup back on the place it had', async (t) => {
   const select = $('.workflow-scope__select');
   select.value = '__new_area';
   select.dispatchEvent(new Event('change'));
-  await nextTick();
-  $('[data-new-area-shape="area"]').click();
   await nextTick();
   $('[data-setup-action="cancel-drawing"]').click();
   await tick();

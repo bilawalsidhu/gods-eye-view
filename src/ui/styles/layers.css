@@ -874,6 +874,12 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__new-area-shapes .material-symbols-outlined {
   font-size: 1.05rem;
 }
+/* The shape being drawn, pressed in the accent as Detail's pick is. */
+.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-dark);
+}
 /* New area's colour: a circle after the shapes; open, Draw's five colours
    float above it, over the card, as a reaction picker does. */
 .run-setup .run-setup__color {
@@ -919,23 +925,26 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
 }
+/* New area drawing: how to start the shape, and Cancel, in one line. */
 .run-setup__drawing {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  margin: 0;
+  padding: 8px 10px;
   border: 1px solid rgba(0, 212, 255, 0.45);
   border-radius: 7px;
   background: rgba(0, 212, 255, 0.06);
-}
-.run-setup__drawing-head {
-  margin: 0;
-  color: var(--accent);
-  font-size: 0.7rem;
-  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  line-height: 1.4;
 }
 .run-setup .run-setup__cancel-drawing {
-  align-self: flex-start;
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .run-setup__summary,
 .run-setup__place-detail,

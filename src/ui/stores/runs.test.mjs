@@ -213,13 +213,13 @@ test('New area offers the shapes the workflow can run on, with Draw’s own icon
     store.newAreaShapes(store.workflows.find((def) => def.workflowId === id));
   assert.deepEqual(
     shapes('recent_imagery').map((s) => s.shape),
-    ['area', 'rect', 'free'],
+    ['rect', 'area', 'free'],
   );
   assert.deepEqual(
     shapes('things').map((s) => [s.shape, s.icon, s.label]),
     [
-      ['area', 'pentagon', 'Area'],
       ['rect', 'crop_square', 'Box'],
+      ['area', 'pentagon', 'Area'],
       ['free', 'gesture', 'Freehand'],
       ['line', 'timeline', 'Line'],
       ['pin', 'location_on', 'Pin'],

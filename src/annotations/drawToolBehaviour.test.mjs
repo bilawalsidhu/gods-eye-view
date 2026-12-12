@@ -1136,7 +1136,7 @@ test('a rectangle is dragged corner to corner, with the camera held only while t
   try {
     h.act('toggleDraw');
     h.act('setDrawShape', 'rect');
-    assert.match(h.shown.view.hint, /Drag a rectangle/);
+    assert.match(h.shown.view.hint, /Drag a box/);
     h.input.down({ x: 100, y: 100 });
     assert.equal(h.tool.diagnostics().cameraHeld, true);
     h.input.move({ x: 300, y: 250 });
