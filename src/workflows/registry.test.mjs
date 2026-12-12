@@ -421,3 +421,20 @@ test('frame and section are checked', () => {
   assert.equal('frame' in plain, false);
   assert.equal('section' in plain, false);
 });
+
+test('buffers is on for area workflows and off when a definition says buffer: false', () => {
+  assert.equal(defineWorkflow(cctv()).buffers, true);
+  assert.equal(
+    defineWorkflow(cctv({ appliesTo: { scopes: ['entity'] } })).buffers,
+    false,
+    'no area, no buffer',
+  );
+  assert.equal(defineWorkflow(cctv({ buffer: false })).buffers, false);
+  assert.throws(() => defineWorkflow(cctv({ buffer: 'yes' })), TypeError);
+  const pass = CORE_WORKFLOWS.find((d) => d.workflowId === 'satellite_pass');
+  assert.equal(pass.buffers, false, 'it uses only the centre');
+  const imaging = CORE_WORKFLOWS.find(
+    (d) => d.workflowId === 'satellite_passes',
+  );
+  assert.equal(imaging.buffers, true);
+});

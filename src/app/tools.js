@@ -262,12 +262,13 @@ export function createApplicationTools({
           workflowCatalog({ viewBounds: () => viewBoundsOf(viewer) }),
         run: (name, args) => voiceCommands.runner(name, args, { signal }),
         currentView: () => viewOf(viewBoundsOf(viewer)),
-        showImagery: async (place, pick, scope) => {
-          // A run on the pass's own place where Recent Imagery is a workflow.
+        showImagery: async (place, pick, scope, params = {}) => {
+          // A run on the pass's own place, with its buffer, where Recent
+          // Imagery is a workflow.
           const started = useRunsStore(applicationPinia()).startWith(
             IMAGERY_WORKFLOW,
             scope,
-            { pick },
+            { ...params, pick },
           );
           if (started?.run) return { run: started.run };
           const shown = await showPassImagery(place, pick, dataManager);
