@@ -459,6 +459,10 @@
     "./data/vessel-sprites": "./src/data/vesselSprites.js",
     "./data/vessel-views": "./src/data/vesselViews.js",
     "./render-pace": "./src/renderPace.js",
-    "./data/input-ownership": "./src/data/inputOwnership.js"
+    "./data/input-ownership": "./src/data/inputOwnership.js",
+    "./data/aircraft-model-lighting": "./src/data/aircraftModelLighting.js",
+    "./data/model-eligibility": "./src/data/modelEligibility.js",
+    "./services/ground-floor": "./src/services/groundFloor.js",
+    "./services/terrain-heights": "./src/services/terrainHeights.js"
   }
 }
