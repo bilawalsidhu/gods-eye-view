@@ -69,11 +69,11 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * `contactModels`: the models a Flights contact may bring of its own, by
  * key (`contactModelSpecs` in ../layers/flights/modelSpec.js), or null.
  * `layerFactories`: a host's own constructors for the Flights, Vessels,
- * Transit and Rail layers (`flights`, `vessels`, `transit`, `rail`), each
- * called with the arguments this catalog's own constructor
- * (`createApplicationFlights`, `createApplicationVessels`,
- * `createApplicationTransit`, `createApplicationRail`) takes, and with
- * `placementProvider`, the
+ * Transit, Rail and Satellites layers (`flights`, `vessels`, `transit`,
+ * `rail`, `satellites`), each called with the arguments this catalog's own
+ * constructor (`createApplicationFlights`, `createApplicationVessels`,
+ * `createApplicationTransit`, `createApplicationRail`,
+ * `createApplicationSatellites`) takes, and with `placementProvider`, the
  * provider the layer's guarded `placement` was made from (`placement` here),
  * for a host that guards it itself; each returns a layer of the same shape.
  * A layer without one is built by this catalog's own.
@@ -157,7 +157,7 @@ export function createApplicationCatalog({
       source: sources.installations,
       presentation: layerPresentation?.installations ?? null,
     });
-    const satellites = createApplicationSatellites({
+    const satellites = hostOr('satellites', createApplicationSatellites, {
       source: sources.satellites,
       ...(resolveAsset ? { resolveAsset } : {}),
     });
