@@ -3438,6 +3438,16 @@ military layers keep on its entity record (`groundSets`).
   station, and one a share link selects or follows, is asked for from any
   height.
 
+- **Search-and-rescue aircraft ask for their ground as Flights' aircraft do.**
+  The vessels layer draws an AIS search-and-rescue aircraft at its reported
+  altitude, never below the ground under it, or with no altitude on that
+  ground. Its ground cell is asked for only when it is selected or within
+  150 km of the camera (`floorNearEye`, `src/layers/flights/recordPolicy.js`):
+  its height counted for one reporting an altitude, along the ground for one
+  that does not. A whole-globe view asks for none far off; the visibility pass
+  asks once each time the camera comes near (`aircraftGroundWanted`,
+  `src/layers/vessels/rendering.js`).
+
 - **A grounded contact HOLDS its floor through a terrain outage:**
   when the Re:Earth proxy fails, the floor cells a grounded contact stands on
   never warm, and the un-clamped render height for a contact reporting no
