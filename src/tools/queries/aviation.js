@@ -20,6 +20,7 @@ import {
   thinEvenly,
 } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
+import { nNumberToIcao24 } from '../../data/nNumber.js';
 
 const ICAO24_SCHEMA = Object.freeze({
   type: 'string',
@@ -209,8 +210,9 @@ export const findAircraft = defineTool({
   title: 'Find an aircraft',
   description:
     'Find aircraft currently reported anywhere by callsign, ICAO 24-bit ' +
-    'address or registration. Registrations are known only for aircraft in ' +
-    'the military feed.',
+    'address or registration. A US registration (N-number, such as N628TS) ' +
+    'is found in every feed by the address it maps to; other registrations ' +
+    'are known only for aircraft in the military feed.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -233,14 +235,31 @@ export const findAircraft = defineTool({
       );
     const [key] = given;
     const wanted = args[key].trim().toUpperCase();
+    // A US registration is its ICAO address by the FAA's fixed scheme, so it
+    // is looked for by address in every feed, as well as by registration. A
+    // US light aircraft flies with its tail number as its callsign, so one
+    // given as a callsign is looked for by its address too.
+    const address =
+      key === 'registration' || key === 'callsign'
+        ? nNumberToIcao24(wanted)?.toUpperCase()
+        : null;
     const field = {
       callsign: 'callsign',
       icao24: 'id',
       registration: 'registration',
     }[key];
-    // Only the military feed reports registrations.
+    const isWanted = (record) =>
+      String(record[field] || '')
+        .trim()
+        .toUpperCase() === wanted ||
+      (address != null &&
+        String(record.id || '')
+          .trim()
+          .toUpperCase() === address);
+    // Only the military feed reports registrations; an N-number's address
+    // is in every feed.
     const feeds = [
-      ...(key === 'registration'
+      ...(key === 'registration' && !address
         ? []
         : [{ name: 'civil', feed: services.aircraft }]),
       { name: 'military', feed: services.military },
@@ -269,12 +288,7 @@ export const findAircraft = defineTool({
             }))
           : [],
       )
-      .filter(
-        ({ record }) =>
-          String(record[field] || '')
-            .trim()
-            .toUpperCase() === wanted,
-      )
+      .filter(({ record }) => isWanted(record))
       .filter(({ record }) => !seen.has(record.id) && seen.add(record.id));
     const rows = matches.map(({ record }) => aircraftRow(record));
     // One match is shown followed; several are not framed.
@@ -291,8 +305,8 @@ export const findAircraft = defineTool({
     return {
       summary:
         (rows.length
-          ? `Found ${countNoun(rows.length, 'aircraft', 'aircraft')} with ${key} ${wanted}.`
-          : `No aircraft with ${key} ${wanted} is currently reported.`) +
+          ? `Found ${countNoun(rows.length, 'aircraft', 'aircraft')} with ${key} ${wanted}${address ? ` (ICAO address ${address.toLowerCase()})` : ''}.`
+          : `No aircraft with ${key} ${wanted}${address ? ` (ICAO address ${address.toLowerCase()})` : ''} is currently reported.`) +
         (unavailable.length
           ? ` The ${unavailable.join(' and ')} feed did not answer.`
           : '') +
@@ -310,6 +324,7 @@ export const findAircraft = defineTool({
               },
             })
           : null,
+        ...(address ? { icao24: address.toLowerCase() } : {}),
         ...capRows(rows, args.limit),
         unavailable_feeds: unavailable,
         stale_feeds: stale,
