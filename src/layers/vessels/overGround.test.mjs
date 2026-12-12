@@ -190,7 +190,7 @@ test('from a whole-globe view no station asks for its ground; coming down asks, 
   assert.equal(layer.selectById('002320001', restore), true);
 });
 
-test('a station picked from a whole-globe view asks for its ground at once, and is picked once it lands', async () => {
+test('a station picked from a whole-globe view is picked at once, asks for its ground, and is drawn on it once it lands', async () => {
   const ground = scriptedGround();
   const camera = cameraOver(54.5, 10.2, 23_000_000);
   const { layer, icons } = await setupVesselLayer(
@@ -198,11 +198,11 @@ test('a station picked from a whole-globe view asks for its ground at once, and 
     { groundFloor: ground.groundFloor, camera },
   );
   assert.equal(ground.asked.length, 0);
-  assert.equal(layer.pickById('002320001', { center: false }), false);
+  // A search or Context row picks it at once; its ground is asked for then.
+  assert.equal(layer.pickById('002320001', { center: false }), true);
+  assert.equal(layer.getSelectedInfo()?.id, '002320001');
   assert.equal(ground.asked.length, 1, 'asked when picked');
   ground.set(54.5, 10.2, 40);
-  layer.testing.parts.rendering.updateVisibility(true);
-  assert.equal(layer.pickById('002320001', { center: false }), true);
   layer.testing.parts.rendering.updateVisibility(true);
   assert.equal(icons.item('002320001').show, true, 'drawn selected from orbit');
   near(
