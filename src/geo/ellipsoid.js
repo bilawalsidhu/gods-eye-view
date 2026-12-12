@@ -19,6 +19,7 @@
 import {
   add,
   dot,
+  hypot2,
   magnitude,
   normalize,
   scale,
@@ -269,7 +270,7 @@ const RAD_TO_DEG = 180 / Math.PI;
  * @param {{lon?: number, lat?: number}} out
  */
 export function toLonLatInto(p, out) {
-  const r = Math.hypot(p.x, p.y);
+  const r = hypot2(p.x, p.y);
   if (r === 0 && p.z === 0) {
     out.lon = Number.NaN;
     out.lat = Number.NaN;

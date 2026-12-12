@@ -105,6 +105,7 @@ import {
   warpScenePixel,
 } from '../styles/sensorWarp.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
+import { hypot2, Rect } from '../geo/vector.js';
 import { inputFor } from '../input/dispatcher.js';
 import {
   registerClickClaim,
@@ -582,7 +583,7 @@ function _recordAirScreen(sx, sy, r) {
   const rIdx = _airRectCount++;
   let rect = _airRectPool[rIdx];
   if (!rect) {
-    rect = { x: 0, y: 0, w: 0, h: 0 };
+    rect = new Rect();
     _airRectPool[rIdx] = rect;
   }
   rect.x = sx - r;
@@ -3323,7 +3324,7 @@ function _projectMonitorMaskQuad(frame) {
       const y0 = _maskUnwarpedY[i];
       const x1 = _maskUnwarpedX[next];
       const y1 = _maskUnwarpedY[next];
-      const edgePx = Math.hypot(x1 - x0, y1 - y0);
+      const edgePx = hypot2(x1 - x0, y1 - y0);
       const steps = Math.max(1, Math.min(16, Math.ceil(edgePx / 32)));
       for (let s = 0; s < steps && outCount < 256; s++) {
         const t = s / steps;
@@ -3668,7 +3669,7 @@ function _updateCameraMotion(frame, now, altitude, width, height) {
     const r = Math.sqrt(
       _prevCamX * _prevCamX + _prevCamY * _prevCamY + _prevCamZ * _prevCamZ,
     );
-    const maxPanPx = Math.hypot(width, height) * 2;
+    const maxPanPx = hypot2(width, height) * 2;
     const minVisX = -width * 0.25;
     const maxVisX = width * 1.25;
     const minVisY = -height * 0.25;
@@ -3802,7 +3803,7 @@ function _updateCameraMotion(frame, now, altitude, width, height) {
             );
             if (periphPx > panPx) {
               panPx = periphPx;
-              if (Math.hypot(dx, dy) <= 0.5) {
+              if (hypot2(dx, dy) <= 0.5) {
                 dx = pdx;
                 dy = pdy;
               }
