@@ -22,8 +22,6 @@
   "Selected: {count}": "Selecionadas: {count}",
   "Setup · {name}": "Configuração · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Só a Starlink tem milhares de satélites · esta execução pode levar um minuto ou mais.",
-  "These categories hold about {count} satellites · this run can take a minute or more.": "Estas categorias têm cerca de {count} satélites · esta execução pode levar um minuto ou mais.",
-  "This run checks about {count} satellites": "Esta execução verifica cerca de {count} satélites",
   "This run checks thousands of satellites": "Esta execução verifica milhares de satélites",
   "… PLAYING SCENE": "… REPRODUZINDO CENA",
   "… PLAYING SHOT": "… REPRODUZINDO PLANO",

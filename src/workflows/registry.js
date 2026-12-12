@@ -166,6 +166,8 @@ function defineControl(id, control) {
  *   would mean nothing, and the run card then leaves that action out.
  * - `phrases`: other English names a typed or spoken line may use for it
  *   ("cameras", "satellite pass"); its title always counts.
+ * - `phraseParams`: `{phrase: params}`, phrases that also set params ("iss
+ *   pass" asks for the ISS); each counts as a phrase (see defaultParams).
  * - `summary`: one English sentence on what a run finds, shown with its
  *   Setup (optional; `msg()`-marked for translation).
  * - `icon`: a Material Symbols name for its row (optional).
@@ -202,6 +204,7 @@ export function defineWorkflow({
   summary,
   icon,
   phrases = [],
+  phraseParams = {},
   group,
   appliesTo,
   controls = [],
@@ -244,6 +247,20 @@ export function defineWorkflow({
     phrases.some((p) => typeof p !== 'string' || !p.trim())
   )
     fail(id, 'phrases must list words');
+  if (
+    !phraseParams ||
+    typeof phraseParams !== 'object' ||
+    Object.values(phraseParams).some((p) => !p || typeof p !== 'object')
+  )
+    fail(id, 'phraseParams must map phrases to params');
+  const presets = Object.fromEntries(
+    Object.entries(phraseParams).map(([p, values]) => [
+      phraseKey(p),
+      Object.freeze({ ...values }),
+    ]),
+  );
+  if (Object.keys(presets).some((p) => !p))
+    fail(id, 'phraseParams must map phrases to params');
   if (!WORKFLOW_GROUPS.includes(group))
     fail(id, `group must be one of ${WORKFLOW_GROUPS.join(', ')}`);
   const scopes = nameList(
@@ -285,8 +302,9 @@ export function defineWorkflow({
     ...(summary ? { summary } : {}),
     ...(icon ? { icon } : {}),
     phrases: Object.freeze([
-      ...new Set(phrases.map((p) => p.trim().toLowerCase())),
+      ...new Set([...phrases.map(phraseKey), ...Object.keys(presets)]),
     ]),
+    phraseParams: Object.freeze(presets),
     group,
     appliesTo: Object.freeze({
       layers: nameList(id, appliesTo?.layers, null, 'appliesTo.layers'),
@@ -317,10 +335,7 @@ export function defineWorkflow({
  * cameras"), its English title or one of its phrases, in any case.
  */
 export function findWorkflow(defs, name) {
-  const wanted = String(name ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
+  const wanted = phraseKey(name);
   if (!wanted) return null;
   return (
     defs.find(
@@ -347,19 +362,30 @@ export function scopeFits(def, scope) {
   return !(scope.moving === true && def.appliesTo.moving === false);
 }
 
+/** A phrase as phrases are kept: trimmed, lowercase, single spaces. */
+function phraseKey(phrase) {
+  return String(phrase ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
 /**
  * A workflow's params as its controls start: each control's `default` (a
- * list as a copy the form may replace).
+ * list as a copy the form may replace), with the params of the phrase the
+ * line used, when it sets any.
  */
-export function defaultParams(def) {
-  return Object.fromEntries(
+export function defaultParams(def, phrase) {
+  const copy = (value) => (Array.isArray(value) ? [...value] : value);
+  const params = Object.fromEntries(
     (def?.controls ?? [])
       .filter((control) => control.default !== undefined)
-      .map((control) => [
-        control.param,
-        Array.isArray(control.default) ? [...control.default] : control.default,
-      ]),
+      .map((control) => [control.param, copy(control.default)]),
   );
+  const preset = phrase ? def?.phraseParams?.[phraseKey(phrase)] : null;
+  for (const [param, value] of Object.entries(preset ?? {}))
+    params[param] = copy(value);
+  return params;
 }
 
 /**

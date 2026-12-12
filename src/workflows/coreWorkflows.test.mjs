@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { composeCatalog, coreTools } from '../tools/index.js';
-import { createWorkflowRegistry } from './registry.js';
+import { createWorkflowRegistry, defaultParams } from './registry.js';
 import { createRuns } from './runs.js';
 import { formatRunTime, nextPassOf } from './runText.js';
 import {
@@ -364,24 +364,64 @@ test('Setup’s satellite box starts empty with no hint: nothing typed searches 
   assert.equal(picked.satellite, undefined);
 });
 
-test('Setup’s ISS left in the box with a category other than stations searches the category', () => {
+test('a typed ISS is the ISS whatever is ticked; another name with the starting or every tick searches every satellite', () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_pass',
   );
   const scope = { kind: 'aoi', geometry: 'point', positions: [austin] };
-  const named = (params) => def.toArgs(params, scope).satellite ?? null;
-  assert.equal(named({ category: 'imaging', satellite: 'ISS' }), null);
-  assert.equal(named({ category: 'starlink', satellite: ' iss ' }), null);
+  const args = (category, satellite) =>
+    def.toArgs({ category, satellite }, scope);
+  // The ISS typed searches the ISS among the stations, never another category.
+  for (const category of [
+    ['imaging'],
+    ['starlink'],
+    ['imaging', 'probes'],
+    'imaging',
+    [],
+  ]) {
+    const sent = args(category, ' iss ');
+    assert.equal(sent.satellite, 'ISS', JSON.stringify(category));
+    assert.equal(sent.category, 'stations', JSON.stringify(category));
+    assert.equal(sent.categories, undefined, JSON.stringify(category));
+  }
+  const every = def.controls
+    .find((each) => each.param === 'category')
+    .options.map((option) => option.value);
+  // Setup's starting tick (Imaging), nothing or everything: the name alone.
+  for (const category of [['imaging'], 'imaging', [], every]) {
+    const sent = args(category, 'Tianhe');
+    assert.equal(sent.satellite, 'Tianhe', JSON.stringify(category));
+    assert.equal(sent.category, undefined, JSON.stringify(category));
+    assert.equal(sent.categories, undefined, JSON.stringify(category));
+  }
+  // Other ticks narrow the name.
+  assert.equal(args(['nav'], 'GPS').category, 'nav');
+  assert.deepEqual(args(['nav', 'probes'], 'GPS').categories, [
+    'nav',
+    'probes',
+  ]);
+  // Nothing typed still searches the ticks.
+  assert.equal(args(['imaging'], '').category, 'imaging');
+  // Starlink ticked with the ISS typed is no slow run: the ISS is searched.
+  assert.equal(def.warning({ category: ['starlink'], satellite: 'ISS' }), null);
+});
+
+test('the ISS phrases start a search for the ISS, typed or spoken', () => {
+  const def = CORE_WORKFLOWS.find(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const scope = { kind: 'aoi', geometry: 'point', positions: [austin] };
+  for (const phrase of ['iss pass', 'next iss pass', ' Next  ISS pass ']) {
+    const sent = def.toArgs(defaultParams(def, phrase), scope);
+    assert.equal(sent.satellite, 'ISS', phrase);
+    assert.equal(sent.category, 'stations', phrase);
+  }
+  // Another phrase keeps Setup's start.
   assert.equal(
-    def.toArgs({ category: 'imaging', satellite: 'ISS' }, scope).category,
+    def.toArgs(defaultParams(def, 'satellite pass'), scope).category,
     'imaging',
   );
-  assert.equal(named({ category: 'stations', satellite: 'ISS' }), 'ISS');
-  assert.equal(named({ category: 'any', satellite: 'ISS' }), 'ISS');
-  assert.equal(
-    named({ category: 'imaging', satellite: 'Sentinel-2' }),
-    'Sentinel-2',
-  );
+  assert.equal(def.toArgs(defaultParams(def), scope).category, 'imaging');
 });
 
 test('no pass in the window is a note, not a failure', async () => {
@@ -1376,8 +1416,8 @@ test('Category ticks any number of categories, Imaging at first; nothing or ever
     assert.deepEqual(args.categories, every, JSON.stringify(any));
     assert.equal(args.satellite, undefined);
   }
-  // The ISS typed is kept only when Space stations is ticked.
-  assert.equal(passArgs(['imaging', 'probes'], 'ISS').satellite, undefined);
+  // The ISS typed is the ISS, searched among the stations.
+  assert.equal(passArgs(['imaging', 'probes'], 'ISS').category, 'stations');
   assert.equal(passArgs(['stations', 'probes'], 'ISS').satellite, 'ISS');
   // A run saved before, or a host's own start, still gives one category.
   assert.equal(passArgs('nav').category, 'nav');
@@ -1402,7 +1442,7 @@ test('Category ticks any number of categories, Imaging at first; nothing or ever
   );
 });
 
-test('Next pass of a satellite warns before a run of more than a thousand satellites, and only with no name typed', () => {
+test('Next pass of a satellite warns before a run with Starlink or every category, and only with no name typed', () => {
   const pass = CORE_WORKFLOWS.find(
     (item) => item.workflowId === 'satellite_pass',
   );
@@ -1422,15 +1462,15 @@ test('Next pass of a satellite warns before a run of more than a thousand satell
     .find((each) => each.param === 'category')
     .options.map((option) => option.value);
   assert.match(warn(every).title, /thousands of satellites/);
-  const two = warn(['imaging', 'telecom']);
-  assert.match(two.title, /about 1,100 satellites/);
-  assert.match(two.detail, /These categories hold about 1,100 satellites/);
+  // Telecom's satellites are all too high to rise and set, so they add none.
+  assert.equal(warn(['imaging', 'telecom']), null);
+  assert.equal(warn(['imaging', 'telecom', 'classified', 'nav']), null);
   assert.equal(
     warn(['starlink'], 'STARLINK-1007'),
     null,
     'a name searches only what it means',
   );
-  for (const detail of [warn([]).detail, warn(['starlink']).detail, two.detail])
+  for (const detail of [warn([]).detail, warn(['starlink']).detail])
     assert.match(detail, /this run can take a minute or more/);
   const list = CORE_WORKFLOWS.find(
     (item) => item.workflowId === 'satellite_passes',

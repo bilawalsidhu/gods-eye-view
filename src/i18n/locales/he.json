@@ -22,8 +22,6 @@
   "Selected: {count}": "נבחרו: {count}",
   "Setup · {name}": "הגדרה · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "ב־Starlink לבדו יש אלפי לוויינים · ההרצה עשויה להימשך דקה או יותר.",
-  "These categories hold about {count} satellites · this run can take a minute or more.": "בקטגוריות האלה יש כ־{count} לוויינים · ההרצה עשויה להימשך דקה או יותר.",
-  "This run checks about {count} satellites": "ההרצה הזו בודקת כ־{count} לוויינים",
   "This run checks thousands of satellites": "ההרצה הזו בודקת אלפי לוויינים",
   "… PLAYING SCENE": "… סצנה בנגינה",
   "… PLAYING SHOT": "… שוט בנגינה",

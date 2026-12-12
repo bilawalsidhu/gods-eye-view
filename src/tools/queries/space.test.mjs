@@ -1284,3 +1284,49 @@ test('a geostationary satellite is in view the whole window, its track thinned',
     `${pass.track.length} points`,
   );
 });
+
+test('satellite passes decides the no-sensor fallback per category: stations keep their rows beside imaging', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const norads = (result) =>
+    [...result.data.upcoming.rows, ...result.data.recent.rows].map(
+      (row) => row.norad,
+    );
+  const alone = await passesOf(services, { categories: ['stations'] });
+  assert.ok(norads(alone).includes(25544), 'the ISS alone is listed');
+  const both = await passesOf(services, {
+    categories: ['stations', 'imaging'],
+  });
+  assert.ok(norads(both).includes(25544), 'and beside imaging');
+  assert.ok(
+    norads(both).some((norad) => [40697, 42063, 49260].includes(norad)),
+    'with the imaging satellites',
+  );
+});
+
+test('one category whose catalog is down leaves the others searched; all down is unavailable', async () => {
+  const { satelliteCandidates } = await import('../index.js');
+  const services = { satellites: grouped(['stations']), clock: CLOCK };
+  const both = await satelliteCandidates(
+    { categories: ['imaging', 'stations'] },
+    services,
+  );
+  assert.ok(both.entries.length > 0);
+  assert.equal(
+    both.entries.some((entry) => entry.norad === 25544),
+    false,
+  );
+  const pass = await passOf(services, { categories: ['stations', 'imaging'] });
+  assert.equal(pass.data.searched, both.entries.length);
+  const down = {
+    satellites: {
+      async readGroup() {
+        return { ok: false, status: 503, text: '' };
+      },
+    },
+    clock: CLOCK,
+  };
+  await assert.rejects(
+    passOf(down, { categories: ['stations', 'imaging'] }),
+    (error) => error.code === 'unavailable',
+  );
+});

@@ -22,8 +22,6 @@
   "Selected: {count}": "Valda: {count}",
   "Setup · {name}": "Inställning · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Starlink ensamt har tusentals satelliter · körningen kan ta en minut eller mer.",
-  "These categories hold about {count} satellites · this run can take a minute or more.": "De här kategorierna har omkring {count} satelliter · körningen kan ta en minut eller mer.",
-  "This run checks about {count} satellites": "Den här körningen kontrollerar omkring {count} satelliter",
   "This run checks thousands of satellites": "Den här körningen kontrollerar tusentals satelliter",
   "… PLAYING SCENE": "… SPELAR SCEN",
   "… PLAYING SHOT": "… SPELAR TAGNING",

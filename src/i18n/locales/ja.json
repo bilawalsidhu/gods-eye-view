@@ -22,8 +22,6 @@
   "Selected: {count}": "選択中：{count}",
   "Setup · {name}": "設定 · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Starlinkだけで数千基の衛星があります · この実行には1分以上かかることがあります。",
-  "These categories hold about {count} satellites · this run can take a minute or more.": "これらのカテゴリには約{count}基の衛星があります · この実行には1分以上かかることがあります。",
-  "This run checks about {count} satellites": "この実行は約{count}基の衛星を調べます",
   "This run checks thousands of satellites": "この実行は数千基の衛星を調べます",
   "… PLAYING SCENE": "… シーン再生中",
   "… PLAYING SHOT": "… ショット再生中",

@@ -231,17 +231,20 @@ function passCategories(value) {
     ? picked
     : SATELLITE_CATEGORIES.map((option) => option.value);
 }
-// Roughly how many satellites each category holds, for the warning before a
-// slow run (CelesTrak's groups, 12 Dec 2026; Starlink is counted apart).
-const CATEGORY_SIZE = Object.freeze({
-  stations: 17,
-  imaging: 513,
-  nav: 92,
-  telecom: 550,
-  probes: 44,
-  classified: 251,
-  starlink: 0,
-});
+/**
+ * What Next pass searches: a typed ISS among the stations, whatever is
+ * ticked; another name alone with Setup's starting tick (Imaging) or every
+ * category, as the name may be in any; otherwise the name within the ticks.
+ */
+function passSearch(params) {
+  const typed = String(params.satellite ?? '').trim();
+  if (/^iss$/i.test(typed)) return { satellite: 'ISS', picked: ['stations'] };
+  const picked = passCategories(params.category);
+  const open =
+    picked.length === SATELLITE_CATEGORIES.length ||
+    (picked.length === 1 && picked[0] === 'imaging');
+  return { satellite: typed, picked: typed && open ? [] : picked };
+}
 /** One category goes as `category`, several as `categories`. */
 const categoryArgs = (picked) =>
   picked.length === 1
@@ -266,9 +269,11 @@ export const satellitePassWorkflow = defineWorkflow({
     'satellite pass',
     'satellite passes',
     'next pass',
-    'iss pass',
-    'next iss pass',
   ],
+  phraseParams: {
+    'iss pass': { satellite: 'ISS', category: ['stations'] },
+    'next iss pass': { satellite: 'ISS', category: ['stations'] },
+  },
   group: 'monitor',
   // The observer stands still: a selected aircraft or satellite is not one.
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
@@ -314,12 +319,7 @@ export const satellitePassWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
-    const typed = String(params.satellite ?? '').trim();
-    const picked = passCategories(params.category);
-    // An ISS typed without Space stations ticked is dropped: the ISS is in
-    // no other, so the categories were asked for.
-    const satellite =
-      !picked.includes('stations') && /^iss$/i.test(typed) ? '' : typed;
+    const { satellite, picked } = passSearch(params);
     return {
       location: { lat, lon },
       ...(satellite ? { satellite } : {}),
@@ -330,8 +330,8 @@ export const satellitePassWorkflow = defineWorkflow({
     };
   },
   warning(params) {
-    if (String(params.satellite ?? '').trim()) return null;
-    const picked = passCategories(params.category);
+    const { satellite, picked } = passSearch(params);
+    if (satellite) return null;
     if (picked.length === SATELLITE_CATEGORIES.length)
       return {
         title: t('This run checks thousands of satellites'),
@@ -346,16 +346,7 @@ export const satellitePassWorkflow = defineWorkflow({
           'Starlink alone holds thousands of satellites · this run can take a minute or more.',
         ),
       };
-    const count = picked.reduce((sum, value) => sum + CATEGORY_SIZE[value], 0);
-    if (count <= 1000) return null;
-    const about = formatNumber(Math.round(count / 100) * 100);
-    return {
-      title: t('This run checks about {count} satellites', { count: about }),
-      detail: t(
-        'These categories hold about {count} satellites · this run can take a minute or more.',
-        { count: about },
-      ),
-    };
+    return null;
   },
   collect(result, { params, scope }) {
     const data = result?.data ?? {};

@@ -22,8 +22,6 @@
   "Selected: {count}": "Выбрано: {count}",
   "Setup · {name}": "Настройка · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "Только в Starlink тысячи спутников · запуск может занять минуту или больше.",
-  "These categories hold about {count} satellites · this run can take a minute or more.": "В этих категориях около {count} спутников · запуск может занять минуту или больше.",
-  "This run checks about {count} satellites": "Этот запуск проверяет около {count} спутников",
   "This run checks thousands of satellites": "Этот запуск проверяет тысячи спутников",
   "… PLAYING SCENE": "… ИДЁТ СЦЕНА",
   "… PLAYING SHOT": "… ИДЁТ КАДР",

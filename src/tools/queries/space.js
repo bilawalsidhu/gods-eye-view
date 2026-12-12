@@ -534,22 +534,37 @@ const andList = (items) =>
 export async function candidatesFor(args, services, signal) {
   const wanted = args.satellite == null ? '' : String(args.satellite).trim();
   const categories = categoriesOf(args);
-  // Several categories: each searched as it would be alone, then together.
+  // Several categories: each searched as it would be alone, then together,
+  // each entry marked with its category. One whose catalog is unavailable is
+  // skipped while another answers, as readCatalogs does with groups.
   if (categories.length > 1) {
-    const parts = [];
-    for (const category of categories)
-      parts.push(
-        await candidatesFor(
+    const reads = await Promise.allSettled(
+      categories.map((category) =>
+        candidatesFor(
           { ...args, categories: undefined, category },
           services,
           signal,
         ),
-      );
+      ),
+    );
+    if (signal?.aborted) throw signal.reason;
+    const read = categories.filter((_, i) => reads[i].status === 'fulfilled');
+    if (!read.length) throw reads[0].reason;
+    const parts = reads.flatMap((outcome, i) =>
+      outcome.status === 'fulfilled'
+        ? [{ ...outcome.value, category: categories[i] }]
+        : [],
+    );
     const seen = new Set();
-    const where = `the ${andList(categories)} categories`;
+    const where =
+      read.length > 1
+        ? `the ${andList(read)} categories`
+        : `the ${read[0]} category`;
     return {
       entries: parts
-        .flatMap((part) => part.entries)
+        .flatMap((part) =>
+          part.entries.map((entry) => ({ ...entry, category: part.category })),
+        )
         .filter((entry) => !seen.has(entry.norad) && seen.add(entry.norad)),
       stale: parts.some((part) => part.stale),
       where,
@@ -903,12 +918,17 @@ export const satellitePasses = defineTool({
     const altitudes = new Map(
       lowOrbitEntries.map((entry) => [entry, meanAltitudeKm(entry.satrec)]),
     );
-    // With no sensor data for any of them (the space stations), what they
-    // image cannot be said: list them by how high they rise instead.
-    const noneKnown = !lowOrbitEntries.some((entry) =>
-      sensorField(sensorOf(entry), altitudes.get(entry)),
+    // With no sensor data for any satellite of a category (the space
+    // stations), what they image cannot be said: that category is listed by
+    // how high they rise instead, whatever the others show.
+    const known = new Set(
+      lowOrbitEntries
+        .filter((entry) => sensorField(sensorOf(entry), altitudes.get(entry)))
+        .map((entry) => entry.category),
     );
+    const noneKnown = known.size === 0;
     const show = noneKnown ? 'all' : (args.show ?? 'imaging');
+    const showOf = (entry) => (known.has(entry.category) ? show : 'all');
     const upcoming = [];
     const recent = [];
     let searched = 0;
@@ -922,7 +942,8 @@ export const satellitePasses = defineTool({
       const sensor = sensorOf(entry);
       const field = sensorField(sensor, altKm);
       // Without sensor data there is no saying what it images.
-      if (!field && show !== 'all') continue;
+      const shown = showOf(entry);
+      if (!field && shown !== 'all') continue;
       searched += 1;
       // Search out to the field's edge past the place's own edge, with room
       // for the orbit's height to vary; "all" also to the lowest peak.
@@ -941,7 +962,7 @@ export const satellitePasses = defineTool({
         minElevDeg:
           fieldElevDeg === null
             ? minElevDeg
-            : show === 'all'
+            : shown === 'all'
               ? Math.min(fieldElevDeg, minElevDeg)
               : fieldElevDeg,
         withTrack: false,
@@ -963,12 +984,12 @@ export const satellitePasses = defineTool({
           acrossKm,
         });
         let coverage = verdict?.coverage ?? null;
-        if (show === 'all' && coverage === null) coverage = 'overhead';
+        if (shown === 'all' && coverage === null) coverage = 'overhead';
         if (coverage === 'overhead' && pass.maxElevDeg < minElevDeg)
           coverage = null;
         if (
           coverage === null ||
-          (show !== 'all' && coverage !== 'swath' && coverage !== 'reach')
+          (shown !== 'all' && coverage !== 'swath' && coverage !== 'reach')
         ) {
           if (coverage === 'edge') edgeSeen = true;
           continue;

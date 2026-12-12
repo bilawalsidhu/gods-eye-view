@@ -806,3 +806,64 @@ test('the Buffer chosen in an open Setup stays when the Runs tab is left and ope
   await pick(store, 'lake');
   assert.equal(bufferValue(), 'None', 'Setup opened again starts afresh');
 });
+
+test('while the slow-run card is open the form behind it is inert, so focus and Escape stay with the card', async (t) => {
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'dark_ships',
+    tool: 'find_ships',
+    title: 'Dark ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
+    controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 60 }],
+    warning: () => ({ title: 'Slow', detail: 'It can take a minute or more.' }),
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => [VIEW] });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  store.openSetup('dark_ships');
+  await nextTick();
+  const behind = () => [$('.run-setup__fields'), $('.run-setup__foot')];
+  assert.deepEqual(behind().map((node) => node.hasAttribute('inert')), [false, false]);
+  submit();
+  await nextTick();
+  assert.ok($('.run-setup__confirm'));
+  assert.deepEqual(behind().map((node) => node.hasAttribute('inert')), [true, true]);
+  $('[data-confirm-action="cancel"]').click();
+  await nextTick();
+  await nextTick();
+  assert.deepEqual(behind().map((node) => node.hasAttribute('inert')), [false, false]);
+  assert.equal(Boolean(document.activeElement?.closest?.('.run-setup__run')), true, 'focus goes back to Run');
+});
+
+test('tabbing out of an open Category list closes it; moving within it keeps it open', async (t) => {
+  const options = [
+    { value: 'a', label: 'A' },
+    { value: 'b', label: 'B' },
+  ];
+  const { store } = mount(t, {
+    controls: [
+      { param: 'category', kind: 'picks', label: 'Category', options, default: [] },
+      { param: 'name', kind: 'text', label: 'Name', default: '' },
+    ],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const field = () => $('[data-param="category"] .run-setup__picks');
+  field().click();
+  await nextTick();
+  const [first, second] = $$('[data-param="category"] .run-setup__picks-list input');
+  first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: second }));
+  await nextTick();
+  assert.equal(Boolean($('[data-param="category"] .run-setup__picks-list')), true, 'still open within the list');
+  second.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: $('[data-param="name"] input') }));
+  await nextTick();
+  assert.equal(Boolean($('[data-param="category"] .run-setup__picks-list')), false, 'closed once focus leaves');
+  assert.equal(field().getAttribute('aria-expanded'), 'false');
+});

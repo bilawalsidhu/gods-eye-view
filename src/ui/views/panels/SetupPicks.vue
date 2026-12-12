@@ -45,6 +45,11 @@ function onKey(event) {
   event.stopPropagation();
   void close();
 }
+// Tabbing on past the list closes it, leaving focus where it went.
+function onFocusOut(event) {
+  const to = event.relatedTarget;
+  if (open.value && to && !root.value?.contains?.(to)) open.value = false;
+}
 function closeOutside(event) {
   if (root.value?.contains?.(event.target)) return;
   open.value = false;
@@ -57,7 +62,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
 </script>
 
 <template>
-  <div ref="root" class="run-setup__picks-wrap" @keydown="onKey">
+  <div ref="root" class="run-setup__picks-wrap" @keydown="onKey" @focusout="onFocusOut">
     <button ref="field" type="button" class="run-setup__picks" :aria-label="`${props.label}: ${shown}`" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open"><span class="run-setup__picks-text">{{ shown }}</span></button>
     <div v-if="open" :id="props.id" class="run-setup__picks-list" role="group" :aria-label="props.label" data-owns-escape>
       <UiCheckbox v-for="option in props.options" :key="option.value" class="run-setup__pick" :data-value="option.value" :model-value="props.modelValue.includes(option.value)" @update:model-value="tick(option.value, $event)">

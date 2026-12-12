@@ -335,7 +335,7 @@ watch(setupWorkflowId, () => (confirming.value = null));
     </h4>
     <p v-if="def.summary && !editing" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
     <form :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
-      <div class="run-setup__fields">
+      <div class="run-setup__fields" :inert="confirming ? true : undefined">
         <UiSearchField v-if="filteringPlaces" v-model="placeFilter" class="run-setup__place-filter" data-setup-place-filter @keydown.enter.prevent :label="t('Filter places')" :placeholder="t('Filter places')" autocomplete="off" spellcheck="false" :clear-label="t('Clear search')" />
         <label v-if="scopeOptions.length" class="run-setup__field run-setup__field--place" data-param="scope">
           <span>{{ t('Runs on') }}</span>
@@ -384,7 +384,7 @@ watch(setupWorkflowId, () => (confirming.value = null));
         <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>
         </template>
       </div>
-      <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }">
+      <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }" :inert="confirming ? true : undefined">
         <UiButton type="submit" variant="primary" class="run-setup__run" data-workflow-action="run" :disabled="!scopeOptions.length || running">
           <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>

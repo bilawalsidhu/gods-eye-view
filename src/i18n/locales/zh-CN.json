@@ -22,8 +22,6 @@
   "Selected: {count}": "已选：{count}",
   "Setup · {name}": "设置 · {name}",
   "Starlink alone holds thousands of satellites · this run can take a minute or more.": "仅 Starlink 就有数千颗卫星 · 此次运行可能需要一分钟或更久。",
-  "These categories hold about {count} satellites · this run can take a minute or more.": "这些类别约有 {count} 颗卫星 · 此次运行可能需要一分钟或更久。",
-  "This run checks about {count} satellites": "此次运行会检查约 {count} 颗卫星",
   "This run checks thousands of satellites": "此次运行会检查数千颗卫星",
   "… PLAYING SCENE": "… 场景播放中",
   "… PLAYING SHOT": "… 镜头播放中",
