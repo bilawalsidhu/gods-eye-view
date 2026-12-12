@@ -23,11 +23,13 @@ import {
   INFRA_LOD_MOTION_EPSILON_MIN_M,
   infraLodMotionEpsilonM,
   shouldRecomputeInfraLod,
-  INFRA_FOOTPRINT_MAX_HEIGHT_M,
+  INFRA_FOOTPRINT_MIN_PX,
   INFRA_FOOTPRINT_HYSTERESIS,
-  INFRA_FOOTPRINT_REACH_RATIO,
-  infraFootprintsNear,
-  infraFootprintSlack,
+  INFRA_FOOTPRINT_MARGIN_RATIO,
+  infraMetresPerPxPerM,
+  infraFootprintPx,
+  infraFootprintBigEnough,
+  infraFootprintMarginM,
 } from './localGeojsonLod.js';
 
 /**
@@ -367,28 +369,41 @@ test('shouldRecomputeInfraLod opens on first use and tolerates missing / malform
 
 /* ---------------------------- footprints -------------------------- */
 
-test('infraFootprintsNear: the height gate and its hysteresis', () => {
-  const gate = INFRA_FOOTPRINT_MAX_HEIGHT_M;
-  const held = gate * (1 + INFRA_FOOTPRINT_HYSTERESIS);
-  assert.equal(infraFootprintsNear(5_000_000, false, gate), false, 'far: markers only');
-  assert.equal(infraFootprintsNear(gate, false, gate), true, 'at the gate');
-  assert.equal(infraFootprintsNear(gate + 1, false, gate), false, 'just over, not yet');
-  assert.equal(infraFootprintsNear(gate + 1, true, gate), true, 'once drawn, held');
-  assert.equal(infraFootprintsNear(held, true, gate), true);
-  assert.equal(infraFootprintsNear(held + 1, true, gate), false, 'past the hold');
-  assert.equal(infraFootprintsNear(100, false, 50), false, "the layer's own gate");
+// A 1440 x 900 canvas seen with a 60 degree horizontal field of view.
+const DESKTOP_FOVY = 2 * Math.atan(Math.tan(Math.PI / 6) / 1.6);
+
+test('infraFootprintPx: the median hall is the minimum size from 30 km on a desktop canvas', () => {
+  const perPx = infraMetresPerPxPerM(DESKTOP_FOVY, 900);
+  assert.ok(Math.abs(perPx * 30_000 - 24.06) < 0.01, 'about 24 m a CSS pixel from 30 km');
+  const median = infraFootprintPx(144, 30_000, perPx);
+  assert.ok(Math.abs(median - INFRA_FOOTPRINT_MIN_PX) < 0.05, `median hall: ${median} px`);
+  // A 90th-percentile hall is 15 px there, so it is built from much higher.
+  assert.ok(infraFootprintPx(360, 30_000, perPx) > 14.9);
+  assert.equal(infraFootprintBigEnough(infraFootprintPx(360, 70_000, perPx), INFRA_FOOTPRINT_MIN_PX, false), true);
+  assert.equal(infraFootprintBigEnough(infraFootprintPx(144, 40_000, perPx), INFRA_FOOTPRINT_MIN_PX, false), false);
+  // Half the canvas height, half the size.
+  assert.ok(Math.abs(infraFootprintPx(144, 30_000, infraMetresPerPxPerM(DESKTOP_FOVY, 450)) - median / 2) < 1e-9);
+  // The camera inside a footprint's bounds counts as 1 m away.
+  assert.equal(infraFootprintPx(100, -5, 0.001), infraFootprintPx(100, 1, 0.001));
+  // Unreadable view or canvas: a 60 degree view over 1080 px.
+  assert.equal(infraMetresPerPxPerM(Number.NaN, 0), infraMetresPerPxPerM(Math.PI / 3, 1080));
 });
 
-test('infraFootprintSlack: reach and frame margin, wider for a footprint already drawn', () => {
-  const gate = INFRA_FOOTPRINT_MAX_HEIGHT_M;
-  const entering = infraFootprintSlack(gate, false);
-  assert.ok(entering.marginM > 0, 'build just before the hall comes into view');
-  assert.deepEqual(entering, {
-    reachM: gate * INFRA_FOOTPRINT_REACH_RATIO,
-    marginM: (gate * INFRA_FOOTPRINT_HYSTERESIS) / 2,
-  });
-  assert.deepEqual(infraFootprintSlack(gate, true), {
-    reachM: gate * INFRA_FOOTPRINT_REACH_RATIO * (1 + INFRA_FOOTPRINT_HYSTERESIS),
-    marginM: gate * INFRA_FOOTPRINT_HYSTERESIS,
-  });
+test('infraFootprintBigEnough: built at the minimum, held down to the minimum over 1.15', () => {
+  const min = INFRA_FOOTPRINT_MIN_PX;
+  const hold = min / (1 + INFRA_FOOTPRINT_HYSTERESIS);
+  assert.equal(infraFootprintBigEnough(min, min, false), true, 'at the minimum');
+  assert.equal(infraFootprintBigEnough(min - 0.01, min, false), false, 'just under, not yet');
+  assert.equal(infraFootprintBigEnough(min - 0.01, min, true), true, 'once built, held');
+  assert.equal(infraFootprintBigEnough(hold, min, true), true);
+  assert.equal(infraFootprintBigEnough(hold - 0.01, min, true), false, 'past the hold');
+});
+
+test('infraFootprintMarginM: a fraction of the camera height, half for a footprint not yet built', () => {
+  assert.equal(infraFootprintMarginM(30_000, true), 30_000 * INFRA_FOOTPRINT_MARGIN_RATIO);
+  assert.equal(infraFootprintMarginM(30_000, true), 4_500);
+  assert.equal(infraFootprintMarginM(30_000, false), 2_250);
+  assert.equal(infraFootprintMarginM(2_000, true), 300, 'scales with the view');
+  assert.equal(infraFootprintMarginM(-10, true), 0);
+  assert.equal(infraFootprintMarginM(Number.NaN, false), 0);
 });

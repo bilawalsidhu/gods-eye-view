@@ -97,7 +97,7 @@ test('infrastructure factory preserves identity and creates independent state wi
   });
 });
 
-test('the datacenter layer gates its footprints by default, and a presentation override lifts the gate', async (t) => {
+test('the datacenter layer builds footprints by their size on screen by default, and a presentation override builds them all', async (t) => {
   const lines = ['dc-a', 'dc-b']
     .map((id, i) => {
       const lon = i * 0.02;
@@ -126,7 +126,7 @@ test('the datacenter layer gates its footprints by default, and a presentation o
   }));
   for (const [presentation, expected] of [
     [undefined, 0],
-    [{ datacenters: { footprintMaxHeightM: Number.POSITIVE_INFINITY } }, 2],
+    [{ datacenters: { footprintMinPx: 0 } }, 2],
   ]) {
     const [layer] = createInfrastructureLayers(services(), presentation);
     const viewer = {

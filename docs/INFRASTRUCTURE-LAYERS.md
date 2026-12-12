@@ -75,10 +75,19 @@ heights stand their pin on the stem's tip. Edges follow rhumb lines.
 helpers. Its options also take `loadFeatures({ signal })`, a loader resolving to
 GeoJSON features in place of `url`, and `featureColor(properties)`, a CSS colour
 per feature for its fill, stem, dot, pin and label accent.
-`footprintMaxHeightM` is the camera height at or below which polygon fills
-are built, and then only for visible features in frame. The selected feature's
-fill is built at any height. The default, `Infinity`, builds every fill once.
-Datacenters use `INFRA_FOOTPRINT_MAX_HEIGHT_M` (30 km). The layer it returns
+`footprintMinPx` is the smallest size on screen, in CSS pixels across, at
+which a polygon's fill is built, and then only for a visible feature in frame
+(the frame widened by 15 % of the camera's height, half that for a fill not yet
+built). Its size is its bounding sphere's diameter over the distance from the
+camera to its nearest point, by the camera's vertical field of view and the
+canvas's CSS height. Once built, a fill is held until it shrinks to the minimum
+over 1.15. The selected feature's fill is built at any size. The default, `0`,
+builds every fill once. Datacenters use `INFRA_FOOTPRINT_MIN_PX` (6 px: the
+median hall, 144 m corner to corner, is 6 px across from 30 km straight down
+on a 1440 × 900 canvas with a 60° view; a 360 m hall from about 75 km). A
+presentation can set `datacenters.footprintMinPx`. `getLodDiagnostics()` reports
+`footprints` (fills built) and `footprintsMeasured` (footprints the last plan
+measured; none from where even the largest is too small). The layer it returns
 also has `dropCachedFeatures()`, so the next `enable` loads again, and
 `replaceFeatures(viewer, features)`, which draws a new feature set in place of
 the current one: the current one stays drawn until the new one is built, and

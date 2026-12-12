@@ -37,8 +37,10 @@ import {
   selectInfraLod,
   applyInfraEvictionGrace,
   shouldRecomputeInfraLod,
-  infraFootprintsNear,
-  infraFootprintSlack,
+  infraFootprintBigEnough,
+  infraFootprintMarginM,
+  infraFootprintPx,
+  infraMetresPerPxPerM,
 } from './localGeojsonLod.js';
 import {
   SPATIAL_FACILITY_LOD_SWITCH_PX,
@@ -786,11 +788,11 @@ export function createLocalGeoJsonLayer(
     globeDotSizePx = 4.5,
     globeDotAlpha = 0.95,
     globeDotMinHeightM = 1_500_000,
-    // Camera height (m) at or below which polygon fills are built, and then
-    // only for visible features in frame. The selected feature's fill is
-    // built at any height. Infinity (the default) builds every fill once.
-    // Datacenters pass INFRA_FOOTPRINT_MAX_HEIGHT_M (30 km).
-    footprintMaxHeightM = Number.POSITIVE_INFINITY,
+    // Smallest on-screen size (CSS px across) at which a polygon's fill is
+    // built, and then only for a visible feature in frame. The selected
+    // feature's fill is built at any size. 0 (the default) builds every
+    // fill once. Datacenters pass INFRA_FOOTPRINT_MIN_PX (6 px).
+    footprintMinPx = 0,
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
       findQuery(viewer)?.project(position) ?? null,
@@ -816,7 +818,7 @@ export function createLocalGeoJsonLayer(
   const hasGlobeDots =
     (Number.isFinite(globeDotsLimit) && globeDotsLimit > 0) ||
     globeDotsLimit === Number.POSITIVE_INFINITY;
-  const footprintsGated = footprintMaxHeightM !== Number.POSITIVE_INFINITY;
+  const footprintsGated = footprintMinPx > 0;
   const layerDrawOrder = spriteDrawOrder(id);
   const setPrefix = `${id}:${++layerInstances}`;
   /** Builds made so far: each draws under set ids of its own. */
@@ -1313,7 +1315,7 @@ export function createLocalGeoJsonLayer(
 
   /**
    * Build the sets for the parsed features: a fill for each polygon (with a
-   * finite footprintMaxHeightM the walks build them instead), a draped
+   * footprintMinPx the walks build them instead), a draped
    * line for each line, a pin for each point, and a stem and its dot
    * for each polygon and point. Hidden until the enable finishes, as the
    * loader's data source was. Each record's context is made here and
@@ -1350,10 +1352,15 @@ export function createLocalGeoJsonLayer(
         () => `geojson:anonymous:${setPrefix}:${++anonymousSequence}`,
       ),
       count: new Set(parts.map((part) => localFeatureKey(part.feature))).size,
-      // The polygon records whose fills are built, and whether the camera
-      // was near enough for footprints at the last plan.
+      // The polygon records whose fills are built.
       footprints: new Set(),
-      footprintsNear: false,
+      // The largest footprint's diameter, and the highest any footprint's
+      // nearest point can stand: no plan tests halls one by one from where
+      // even the largest is too small to build.
+      footprintLargestM: 0,
+      footprintTopM: 0,
+      // How many footprints the last plan measured on screen.
+      footprintsMeasured: 0,
     };
     const prefix = `${setPrefix}:${++builds}`;
     try {
@@ -1459,6 +1466,17 @@ export function createLocalGeoJsonLayer(
             ),
           );
           part.sphere = sphere;
+          built.footprintLargestM = Math.max(
+            built.footprintLargestM,
+            2 * sphere.radius,
+          );
+          // Clamped, it drapes ground at most this high.
+          built.footprintTopM = Math.max(
+            built.footprintTopM,
+            raised
+              ? toLonLatH(sphere.center).height + sphere.radius
+              : GROUND_SAMPLE_MAX_ABS_HEIGHT_M + sphere.radius,
+          );
           const center = toLonLatH(sphere.center);
           lon = center.lon;
           lat = center.lat;
@@ -1739,39 +1757,69 @@ export function createLocalGeoJsonLayer(
 
   /**
    * Leave built the fills a walk wants: the selected feature's at any
-   * height, and near the ground those of the visible features in frame.
+   * size, and those of the visible features in frame that are at least
+   * `footprintMinPx` across on screen (a built one is held down to that
+   * over 1.15). The frame is widened by a fraction of the camera's height.
+   * From where even the layer's largest footprint is too small, no
+   * feature is tested.
    * @param {object} drawn
    * @param {object} pose The walk's camera pose.
    * @param {ReturnType<typeof groundOf>} ground
+   * @param {number} canvasHeightPx The canvas's CSS height.
    */
-  function planFootprints(drawn, pose, ground) {
+  function planFootprints(drawn, pose, ground, canvasHeightPx) {
     if (!footprintsGated) return;
-    const near = infraFootprintsNear(
-      pose.height,
-      drawn.footprintsNear,
-      footprintMaxHeightM,
+    const perPx = infraMetresPerPxPerM(pose.fovy, canvasHeightPx);
+    const any = infraFootprintBigEnough(
+      infraFootprintPx(
+        drawn.footprintLargestM,
+        pose.height - drawn.footprintTopM,
+        perPx,
+      ),
+      footprintMinPx,
+      true,
     );
-    drawn.footprintsNear = near;
-    const planes = near ? viewPlanes(pose) : null;
-    const held = infraFootprintSlack(footprintMaxHeightM, true);
-    const entering = infraFootprintSlack(footprintMaxHeightM, false);
+    const planes = any ? viewPlanes(pose) : null;
+    const heldMarginM = infraFootprintMarginM(pose.height, true);
+    const enteringMarginM = infraFootprintMarginM(pose.height, false);
     const records = [];
+    let measured = 0;
     for (const record of drawn.records) {
       if (record.part.kind !== 'polygon') continue;
+      if (record.selected) {
+        records.push(record);
+        continue;
+      }
+      if (!any || !record.visible) continue;
+      measured += 1;
+      const built = drawn.footprints.has(record);
+      const { center, radius } = record.part.sphere;
+      // Its nearest point, lifted onto ground known under a clamped fill.
+      const lift = record.part.raised
+        ? 0
+        : Math.max(
+            0,
+            record.groundSampled
+              ? record.groundHeight
+              : (record.footprintTerrainM ?? 0),
+          );
+      const px = infraFootprintPx(
+        2 * radius,
+        distance(pose.position, center) - radius - lift,
+        perPx,
+      );
       if (
-        record.selected ||
-        (near &&
-          record.visible &&
-          footprintInFrame(
-            record,
-            pose,
-            planes,
-            ground,
-            drawn.footprints.has(record) ? held : entering,
-          ))
+        infraFootprintBigEnough(px, footprintMinPx, built) &&
+        footprintInFrame(
+          record,
+          planes,
+          ground,
+          built ? heldMarginM : enteringMarginM,
+        )
       )
         records.push(record);
     }
+    drawn.footprintsMeasured = measured;
     drawFootprints(drawn, records);
   }
 
@@ -1863,8 +1911,10 @@ export function createLocalGeoJsonLayer(
      * full materialized set. `active < total` means the declutter is engaged.
      * `budgetLimit` is the cap the last camera-height band produced; `computed`
      * is false until the first post-enable walk has run the selection.
-     * `footprints` is how many polygon fills are built.
-     * @returns {{total:number, active:number, budgetLimit:number, computed:boolean, footprints:number}}
+     * `footprints` is how many polygon fills are built, and
+     * `footprintsMeasured` how many footprints the last plan measured on
+     * screen (none from where even the largest is too small to build).
+     * @returns {{total:number, active:number, budgetLimit:number, computed:boolean, footprints:number, footprintsMeasured:number}}
      */
     getLodDiagnostics: () => ({
       total: _stemRecords.length,
@@ -1872,6 +1922,7 @@ export function createLocalGeoJsonLayer(
       budgetLimit: _lastLodBudgetLimit,
       computed: _lodComputed,
       footprints: _drawn?.footprints.size ?? 0,
+      footprintsMeasured: _drawn?.footprintsMeasured ?? 0,
     }),
 
     /** Its analyst records are every item it holds, for the nearest beyond the view. */
@@ -2314,7 +2365,13 @@ export function createLocalGeoJsonLayer(
             if (hasGlobeDots && syncGlobeDotBand(drawn, pose.height)) {
               // Up among the globe dots nothing below is drawn; the walk
               // that follows the descent redraws the tier as it finds it.
-              if (footprintsDue) planFootprints(drawn, pose, groundOf(viewer));
+              if (footprintsDue)
+                planFootprints(
+                  drawn,
+                  pose,
+                  groundOf(viewer),
+                  canvasOf(viewer)?.clientHeight || 1080,
+                );
               _groundBudgetContinuation = false;
               _groundRetryRoundStartMs = Number.NEGATIVE_INFINITY;
               if (atlasTiered) atlasTier.factor = atlasStems.factor;
@@ -2654,7 +2711,8 @@ export function createLocalGeoJsonLayer(
               );
             }
             writeChanges(drawn, moved, shown);
-            if (footprintsDue) planFootprints(drawn, pose, sizing.ground);
+            if (footprintsDue)
+              planFootprints(drawn, pose, sizing.ground, sizing.canvasHeight);
             // Tiles ARE streaming in: real progress re-opens the give-up budget
             // so the records still waiting get their own bounded run of retries.
             if (sizing.groundSampleProgress) {
@@ -3286,23 +3344,22 @@ function groundVerticalOutside(planes, record, height, slackM) {
 }
 
 /**
- * Test a fill against the camera's reach and frame. A clamped fill drapes
- * the ground, so test it at the sampled height. Unsampled, test every
- * height a sample accepts first, and read the loaded terrain only for a
- * fill that may still be in frame: the read is a synchronous globe query,
+ * Test a fill against the camera's frame, widened by `marginM`. A clamped
+ * fill drapes the ground, so test it at the sampled height. Unsampled, test
+ * every height a sample accepts first, and read the loaded terrain only for
+ * a fill that may still be in frame: the read is a synchronous globe query,
  * so a height it finds is kept on the record.
  * @param {object} record A polygon record.
- * @param {object} pose The walk's camera pose.
- * @param {ReturnType<typeof viewPlanes>} planes Null means reach alone counts.
+ * @param {ReturnType<typeof viewPlanes>} planes Null (no perspective
+ *   frustum) counts every fill in frame.
  * @param {ReturnType<typeof groundOf>} ground
- * @param {{reachM:number, marginM:number}} slack From `infraFootprintSlack`.
+ * @param {number} marginM From `infraFootprintMarginM`.
  * @returns {boolean}
  */
-function footprintInFrame(record, pose, planes, ground, slack) {
-  const { center, radius } = record.part.sphere;
-  if (distance(pose.position, center) - radius > slack.reachM) return false;
+function footprintInFrame(record, planes, ground, marginM) {
   if (!planes) return true;
-  const slackM = radius + slack.marginM;
+  const { center, radius } = record.part.sphere;
+  const slackM = radius + marginM;
   if (record.part.raised) return !sphereOutside(planes, center, slackM);
   if (record.groundSampled)
     return !groundVerticalOutside(planes, record, record.groundHeight, slackM);

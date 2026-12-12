@@ -1796,7 +1796,9 @@ test('after the cap a camera-motion frame still samples, and re-opens the budget
 async function createMultiFeatureLodHarness({
   featureCount = 150,
   cameraHeightM = 9_000_000,
-  footprintMaxHeightM,
+  footprintMinPx,
+  // Each triangle's legs, in degrees, by feature index.
+  sizeDeg = () => 0.004,
 } = {}) {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
@@ -1807,6 +1809,7 @@ async function createMultiFeatureLodHarness({
   const lines = Array.from({ length: featureCount }, (_, i) => {
     const lon = centerLon + (i % 12) * 0.02;
     const lat = centerLat + Math.floor(i / 12) * 0.02;
+    const size = sizeDeg(i);
     return JSON.stringify({
       type: 'Feature',
       id: `dc-${i}`,
@@ -1822,8 +1825,8 @@ async function createMultiFeatureLodHarness({
         coordinates: [
           [
             [lon, lat],
-            [lon + 0.004, lat],
-            [lon + 0.004, lat + 0.004],
+            [lon + size, lat],
+            [lon + size, lat + size],
             [lon, lat],
           ],
         ],
@@ -1849,7 +1852,7 @@ async function createMultiFeatureLodHarness({
     url: '/lod-fixture.geojsonl',
     name: 'LOD Datacenters',
     color: '#00ffff',
-    ...(footprintMaxHeightM === undefined ? {} : { footprintMaxHeightM }),
+    ...(footprintMinPx === undefined ? {} : { footprintMinPx }),
     overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
     projectToWindow: () => ({ x: 700, y: 450 }),
     inputFor: () => ({
@@ -1983,6 +1986,7 @@ test('getLodDiagnostics reports the active/total split and the band budget', asy
       budgetLimit: 0,
       computed: false,
       footprints: 150,
+      footprintsMeasured: 0,
     },
     'before the first walk: materialized but not yet selected',
   );
@@ -2014,11 +2018,11 @@ test('getLodDiagnostics reports the active/total split and the band budget', asy
   );
 });
 
-test('a footprint-gated layer builds fills only near the ground and in frame, and lets them go on the way out', async (t) => {
+test('a footprint-gated layer builds fills only for halls in frame and big enough on screen, and lets them go on the way out', async (t) => {
   const env = await createMultiFeatureLodHarness({
     featureCount: 150,
     cameraHeightM: 5_000_000,
-    footprintMaxHeightM: 30_000,
+    footprintMinPx: 6,
   });
   env.fake.globe.terrain = () => 0; // Known ground, so the frame test is exact.
   const ids = () => new Set(env.fills().map((item) => item.id));
@@ -2065,19 +2069,114 @@ test('a footprint-gated layer builds fills only near the ground and in frame, an
   assert.ok(ids().has('dc-117'), 'panning builds the hall now below the eye');
   assert.ok(!ids().has('dc-26'), 'the old hall is past the hold margin');
 
-  // Just over the gate the fills stay (hysteresis), well over it they go.
-  env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 32_000);
+  // These 587 m halls are 6 px across from about 76 km here (a 60 degree
+  // view over 900 px), and held to about 88 km.
+  env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 82_000);
   walk();
-  assert.ok(env.fills().length > 0, 'held just past the gate');
+  assert.ok(env.fills().length > 0, 'held while still 5.2 px or more');
   env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 5_000_000);
   walk();
   assert.equal(env.fills().length, 0, 'zoomed out: every fill is let go');
   assert.equal(env.layer.getLodDiagnostics().footprints, 0);
 });
 
+/** A 1440 x 900 canvas seen with a 60 degree horizontal field of view. */
+function desktopView(fake) {
+  fake.view.fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / 1.6);
+  fake.view.aspectRatio = 1.6;
+}
+
+/**
+ * Two halls 2 km apart: a median one (132 m corner to corner) and a large
+ * one (441 m), seen straight down on a desktop canvas from above the point
+ * between them.
+ */
+async function twoHalls(t) {
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 2,
+    cameraHeightM: 5_000_000,
+    footprintMinPx: 6,
+    sizeDeg: (i) => (i === 0 ? 0.0009 : 0.003),
+  });
+  env.fake.globe.terrain = () => 0;
+  desktopView(env.fake);
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  const at = (heightM) => {
+    env.fake.setEye(env.centerLon + 0.01, env.centerLat + 0.001, heightM);
+    env.moveEnd.raise();
+    clock.advance(500);
+    env.preRender.raise();
+  };
+  const ids = () =>
+    env
+      .fills()
+      .map((item) => item.id)
+      .sort();
+  return { env, at, ids };
+}
+
+test('a footprint-gated layer builds a large hall from far higher than a median one', async (t) => {
+  const { env, at, ids } = await twoHalls(t);
+  env.preRender.raise();
+  // From 40 km the large hall is 14 px across and the median one 4 px.
+  at(40_000);
+  assert.deepEqual(ids(), ['dc-1'], 'only the large hall from 40 km');
+  // The median hall is 6 px across from about 27.5 km, as under its marker.
+  at(28_500);
+  assert.deepEqual(ids(), ['dc-1'], 'the median hall is 5.8 px: not yet');
+  at(20_000);
+  assert.deepEqual(ids(), ['dc-0', 'dc-1'], 'from 20 km both');
+  // The large one stays to about 105 km (5.2 px).
+  at(100_000);
+  assert.deepEqual(ids(), ['dc-1']);
+  at(120_000);
+  assert.deepEqual(ids(), [], 'past its hold the large one goes too');
+});
+
+test('a built footprint is held until it shrinks to the minimum over 1.15', async (t) => {
+  const { env, at, ids } = await twoHalls(t);
+  env.preRender.raise();
+  at(29_500);
+  assert.ok(!ids().includes('dc-0'), 'coming down: 5.6 px is not enough');
+  at(20_000);
+  assert.ok(ids().includes('dc-0'));
+  at(29_500);
+  assert.ok(ids().includes('dc-0'), 'once built, 5.6 px holds it');
+  at(31_000);
+  assert.ok(ids().includes('dc-0'), 'and 5.3 px');
+  at(34_000);
+  assert.ok(!ids().includes('dc-0'), 'under 5.2 px it goes');
+});
+
+test('a footprint-gated layer measures no hall from where even its largest is too small', async (t) => {
+  const { env, at } = await twoHalls(t);
+  env.preRender.raise();
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 0);
+  at(40_000);
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 2);
+  // From 200 km the large hall, even 9 km up, is under 5.2 px.
+  at(200_000);
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 0);
+  assert.equal(env.fills().length, 0);
+  at(5_000_000);
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 0);
+});
+
 for (const [
   name,
-  { terrainM, eyeHeightM, pitchDeg, aheadM, globeShown = true, sampleM },
+  {
+    terrainM,
+    eyeHeightM,
+    pitchDeg,
+    aheadM,
+    globeShown = true,
+    sampleM,
+    minPx = 6,
+  },
 ] of [
   [
     'mid-frame over a 1.6 km plateau',
@@ -2109,6 +2208,9 @@ for (const [
       eyeHeightM: 5_000,
       pitchDeg: -15,
       aheadM: 1_866,
+      // The 590 m hall is 23 px across from 31 km, where it is sampled:
+      // too small for this minimum, so it is not yet built there.
+      minPx: 30,
     },
   ],
 ]) {
@@ -2116,7 +2218,7 @@ for (const [
     const env = await createMultiFeatureLodHarness({
       featureCount: 150,
       cameraHeightM: 5_000_000,
-      footprintMaxHeightM: 30_000,
+      footprintMinPx: minPx,
     });
     const clock = installFakeClock(t);
     t.after(() => {
@@ -2133,7 +2235,7 @@ for (const [
     const lon = env.centerLon + 0.002;
     const lat = env.centerLat + 0.002;
     if (sampleM !== undefined) {
-      // Sample the hall from above while the footprint gate is still closed.
+      // Sample the hall from above while it is still too small to build.
       env.fake.capabilities.add('sampleHeight');
       env.fake.setSurface(() => sampleM);
       env.fake.setEye(lon, lat, 31_000);
@@ -2171,7 +2273,7 @@ test('a footprint plan reads the terrain only for halls that may be in frame, on
   const env = await createMultiFeatureLodHarness({
     featureCount: 150,
     cameraHeightM: 5_000_000,
-    footprintMaxHeightM: 30_000,
+    footprintMinPx: 6,
   });
   const clock = installFakeClock(t);
   t.after(() => {
@@ -2771,7 +2873,7 @@ test('atlasTiers: a wheel jump from the metro tier to the street tier sinks the 
 
 test('a footprint-gated layer keeps the selected footprint from far out and drops it once let go', async (t) => {
   const h = await atlasCampus(t, {
-    layerOptions: { footprintMaxHeightM: 30_000 },
+    layerOptions: { footprintMinPx: 6 },
   });
   h.view(8_000);
   h.frames(60);
@@ -2792,7 +2894,7 @@ test('a footprint-gated layer keeps the selected footprint from far out and drop
 
 test("a footprint-gated layer builds the selected hall's fill at once from far out", async (t) => {
   const h = await atlasCampus(t, {
-    layerOptions: { footprintMaxHeightM: 30_000 },
+    layerOptions: { footprintMinPx: 6 },
   });
   h.view(5_000_000);
   h.frames(60);

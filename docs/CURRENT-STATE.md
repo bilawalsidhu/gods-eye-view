@@ -6324,12 +6324,16 @@ These limits bound active stem work; they do not reduce the materialized entity
 count.
 
 Datacenter building footprints (ground fills) are built only for visible
-halls in frame within 60 km of the camera, from 30 km down. Once built, the
-set in frame keeps updating up to 34.5 km. The selected hall keeps its
-footprint at any height. From farther out, with no hall selected,
-datacenters draw markers only and start no Cesium geometry workers. Other
-local GeoJSON layers (dams, Data Library layers) still build every fill
-once.
+halls in frame that are at least 6 CSS px across on screen, by each hall's own
+size and distance. The median hall (144 m) switches near 30 km straight down
+on a 1440 × 900 canvas, a 360 m hall near 75 km and a 1 km campus near 200 km,
+so no hall's fill appears or goes while it is larger than about 6 px. Once
+built, a fill is held down to 5.2 px. The frame is widened by 15 % of the
+camera's height for built fills and half that for new ones. The selected hall
+keeps its footprint at any height. From where even the largest hall is under
+the minimum, with no hall selected, datacenters draw markers only, test no hall
+against the frame and start no Cesium geometry workers. Other local GeoJSON
+layers (dams, Data Library layers) still build every fill once.
 
 ## Keyboard interaction and focus
 

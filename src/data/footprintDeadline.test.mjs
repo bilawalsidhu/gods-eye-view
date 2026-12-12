@@ -66,7 +66,7 @@ async function panGaps(t, sampleHeight) {
       url: '/x.geojsonl',
       name: 'DC',
       color: '#0ff',
-      footprintMaxHeightM: 30_000,
+      footprintMinPx: 6,
       overlayHost: host,
       projectToWindow: () => ({ x: 700, y: 450 }),
       inputFor: () => ({

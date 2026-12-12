@@ -28,9 +28,10 @@
  *     does not batch-swap on small camera moves.
  *   - EVICTION GRACE: a hysteresis planner (ported from cctvLod) so a stem at
  *     the budget edge does not blink in and out while the camera orbits.
- *   - FOOTPRINTS: a layer given a height gate builds its polygon fills only
- *     near the ground and only for features in frame. The selected feature
- *     keeps its fill at any height. The frame test is in `localGeojsonCore.js`.
+ *   - FOOTPRINTS: a layer given a minimum footprint size builds its polygon
+ *     fills only for features in frame that are at least that many pixels
+ *     across on screen. The selected feature keeps its fill at any height.
+ *     The frame test is in `localGeojsonCore.js`.
  */
 
 /* ------------------------------------------------------------------ *
@@ -423,63 +424,88 @@ export function shouldRecomputeInfraLod({
  * ------------------------------------------------------------------ */
 
 /**
- * Camera height (m) at or below which a layer draws its polygons' footprints
- * (ground fills, and outlines where it has them). Above it only the markers
- * draw. The bundled datacenter halls measure 144 m corner to corner at the
- * median (90th percentile 360 m). From 30 km straight down, a 60 degree view
- * across a 1440 px wide canvas spends about 24 m a CSS pixel, so the median
- * hall is ~6 px across, under its marker. Higher, a footprint is a sub-pixel
- * smudge that still costs its ground geometry in memory.
+ * Smallest on-screen size (CSS px across) at which a layer builds a
+ * polygon's footprint (its ground fill). Smaller, its marker covers it and
+ * only the marker draws. A straight-down view on a 1440 x 900 canvas with a
+ * 60 degree horizontal field of view (39.7 degrees vertical) spends
+ * 2 * 30 km * tan(19.8 degrees) / 900 = 24 m a CSS pixel from 30 km, so the
+ * median bundled datacenter hall, 144 m corner to corner, is 6 px across
+ * there: it switches where it did under a 30 km height gate. A 360 m hall
+ * (90th percentile) switches near 75 km and a 1 km campus near 200 km.
  */
-export const INFRA_FOOTPRINT_MAX_HEIGHT_M = 30_000;
+export const INFRA_FOOTPRINT_MIN_PX = 6;
 
 /**
- * Hysteresis, as a fraction of the height gate. Once footprints are drawn
- * the gate opens to 1.15 times its height (34.5 km for 30 km). A drawn
- * footprint is held this fraction past the reach, and this fraction of the
- * gate's height (4.5 km) past the frame edge. One not yet drawn gets half
- * that margin to come in. Each change of the drawn set rebuilds its ground
- * primitives, so a small zoom or pan must not change it.
+ * Hysteresis, as a fraction. A built footprint is held until it shrinks to
+ * the minimum size over 1.15 (5.2 px for 6 px). Each change of the built
+ * set rebuilds its ground primitives, so a small zoom must not change it.
  */
 export const INFRA_FOOTPRINT_HYSTERESIS = 0.15;
 
 /**
- * A footprint farther from the camera than this multiple of the height gate
- * is not drawn even in frame: a tilted view from below the gate still sees
- * halls tens of kilometres off, where they are as small as from above it.
+ * How far past the frame edge a footprint may sit and still be built, as a
+ * fraction of the camera's height: 4.5 km from 30 km. A footprint not yet
+ * built gets half that margin to come in, so small pans do not rebuild the
+ * set and halls about to enter are built just before they do.
  */
-export const INFRA_FOOTPRINT_REACH_RATIO = 2;
+export const INFRA_FOOTPRINT_MARGIN_RATIO = 0.15;
 
 /**
- * How far a footprint may be and still be drawn. reachM is the distance
- * from the camera to its nearest point. marginM extends the frame edge so
- * a fill is built just before it comes into view and held farther once drawn.
+ * Metres a CSS pixel spans per metre of distance from the camera, along
+ * the vertical of a `canvasHeightPx` tall canvas seen with a `fovy`
+ * (vertical, radians) field of view.
  *
- * @param {number} maxHeightM The layer's height gate.
- * @param {boolean} drawn Drawn now.
- * @returns {{reachM:number, marginM:number}}
+ * @param {number} fovy
+ * @param {number} canvasHeightPx
+ * @returns {number}
  */
-export function infraFootprintSlack(maxHeightM, drawn) {
-  const marginM = maxHeightM * INFRA_FOOTPRINT_HYSTERESIS;
-  const reachM = maxHeightM * INFRA_FOOTPRINT_REACH_RATIO;
-  return drawn
-    ? { reachM: reachM * (1 + INFRA_FOOTPRINT_HYSTERESIS), marginM }
-    : { reachM, marginM: marginM / 2 };
+export function infraMetresPerPxPerM(fovy, canvasHeightPx) {
+  const angle = Number.isFinite(fovy) && fovy > 0 ? fovy : Math.PI / 3;
+  const height =
+    Number.isFinite(canvasHeightPx) && canvasHeightPx > 0
+      ? canvasHeightPx
+      : 1080;
+  return (2 * Math.tan(angle / 2)) / height;
 }
 
 /**
- * Whether the camera is near enough to draw footprints. An Infinity gate
- * draws them at every height. Any other non-finite gate, or an unreadable
- * height, draws none.
+ * How many CSS px across a footprint `diameterM` wide is, `distanceM` from
+ * the camera to its nearest point. A distance under 1 m counts as 1 m (the
+ * camera inside the footprint's bounds sees it very large).
  *
- * @param {number} cameraHeightM
- * @param {boolean} wasNear Footprints are drawn now (the gate then opens wider).
- * @param {number} maxHeightM The layer's height gate.
+ * @param {number} diameterM
+ * @param {number} distanceM
+ * @param {number} metresPerPxPerM From `infraMetresPerPxPerM`.
+ * @returns {number}
+ */
+export function infraFootprintPx(diameterM, distanceM, metresPerPxPerM) {
+  return diameterM / (Math.max(distanceM, 1) * metresPerPxPerM);
+}
+
+/**
+ * Whether a footprint this many px across is big enough to build: at least
+ * `minPx`, or, once built, at least `minPx` over 1.15.
+ *
+ * @param {number} px From `infraFootprintPx`.
+ * @param {number} minPx The layer's minimum.
+ * @param {boolean} built Built now.
  * @returns {boolean}
  */
-export function infraFootprintsNear(cameraHeightM, wasNear, maxHeightM) {
-  const limit = wasNear
-    ? maxHeightM * (1 + INFRA_FOOTPRINT_HYSTERESIS)
-    : maxHeightM;
-  return cameraHeightM <= limit;
+export function infraFootprintBigEnough(px, minPx, built) {
+  return px >= (built ? minPx / (1 + INFRA_FOOTPRINT_HYSTERESIS) : minPx);
+}
+
+/**
+ * How far past the frame edge a footprint may sit and still be built, from
+ * a camera `cameraHeightM` up.
+ *
+ * @param {number} cameraHeightM
+ * @param {boolean} built Built now (a wider margin holds it).
+ * @returns {number} Metres.
+ */
+export function infraFootprintMarginM(cameraHeightM, built) {
+  const margin =
+    Math.max(Number.isFinite(cameraHeightM) ? cameraHeightM : 0, 0) *
+    INFRA_FOOTPRINT_MARGIN_RATIO;
+  return built ? margin : margin / 2;
 }

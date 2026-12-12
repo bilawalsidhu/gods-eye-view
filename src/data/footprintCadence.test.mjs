@@ -59,7 +59,7 @@ test('the footprint set is rebuilt at most once per 450 ms while ground sampling
       url: '/x.geojsonl',
       name: 'DC',
       color: '#0ff',
-      footprintMaxHeightM: 30_000,
+      footprintMinPx: 6,
       overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
       projectToWindow: () => ({ x: 700, y: 450 }),
       inputFor: () => ({
