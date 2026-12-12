@@ -38,7 +38,10 @@ const NEXT_PATH = fileURLToPath(
   new URL('../../scripts/next-layer-state-token.mjs', import.meta.url),
 );
 // Every token published up to this snapshot. A layer added later is checked
-// against it by the allocation rules instead of being listed here.
+// against it by the allocation rules instead of being listed here. A
+// maintainer adds a layer's row when its pull request merges; a layer's own
+// pull request leaves this list alone, so layer pull requests do not conflict
+// here.
 const PUBLISHED_LAYER_STATE_TOKENS = Object.freeze({
   ...LEGACY_LAYER_STATE_TOKENS,
   'street-level': '0',
@@ -51,6 +54,7 @@ const PUBLISHED_LAYER_STATE_TOKENS = Object.freeze({
   'wildlife-sightings': '9',
   news: '00',
   shipwrecks: '01',
+  rail: '02',
 });
 const reservationRows = JSON.parse(
   readFileSync(
@@ -206,6 +210,30 @@ test('reservation ledger is complete, pinned, and rejects duplicate or malformed
     () => parseLayerStateTokenReservations([...reservationRows, ['future']]),
     /Invalid layer-state token ledger row/,
   );
+});
+
+test('a published token cannot be reassigned or dropped, Rail included', () => {
+  assert.ok(
+    Object.hasOwn(PUBLISHED_LAYER_STATE_TOKENS, 'rail'),
+    "the snapshot holds Rail's published token",
+  );
+  for (const id of Object.keys(PUBLISHED_LAYER_STATE_TOKENS)) {
+    const changed = {
+      ...LAYER_STATE_TOKEN_RESERVATIONS,
+      [id]: nextLayerStateToken(),
+    };
+    const dropped = { ...LAYER_STATE_TOKEN_RESERVATIONS };
+    delete dropped[id];
+    for (const candidate of [changed, dropped])
+      assert.throws(
+        () =>
+          validateLayerStateAllocations(
+            PUBLISHED_LAYER_STATE_TOKENS,
+            candidate,
+          ),
+        new RegExp(`changed or removed: ${id}$`),
+      );
+  }
 });
 
 test('published retired digits and competing PRs advance the merge-time allocation', () => {
