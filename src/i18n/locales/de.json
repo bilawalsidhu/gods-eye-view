@@ -5251,5 +5251,12 @@
   "up now": "jetzt oben",
   "{count} · last {when}": "{count} · zuletzt {when}",
   "{count} · next {when}": "{count} · nächster {when}",
-  "Back to the run": "Zurück zum Lauf"
+  "Back to the run": "Zurück zum Lauf",
+  "Start": "Start",
+  "Click the globe to place the start · OSM routing": "Auf den Globus klicken, um den Start zu setzen · OSM-Routing",
+  "Click the globe to place the destination · OSM routing": "Auf den Globus klicken, um das Ziel zu setzen · OSM-Routing",
+  "CLICK THE GLOBE": "AUF DEN GLOBUS KLICKEN",
+  "MOVE": "VERSCHIEBEN",
+  "Travel mode": "Verkehrsmittel",
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Straßenroute von A nach B mit Abbiegehinweisen (OSM-Routing)"
 }

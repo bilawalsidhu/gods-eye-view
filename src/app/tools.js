@@ -21,6 +21,7 @@ import {
 } from '../ui/contextLists.js';
 import { IMAGERY_WORKFLOW, showPassImagery } from '../ui/imageryHere.js';
 import { installRecentImageryWorkflow } from './recentImageryWorkflow.js';
+import { installDirectionsTool } from './directionsTool.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
@@ -300,6 +301,15 @@ export function createApplicationTools({
     markActions: drawMarkActions,
   });
   defer(() => drawTool?.destroy());
+  // TOOLS ▸ Directions: a switch like Draw; its settings are a card at the
+  // top of Context ▸ Inspect, presented from the layer's snapshot.
+  const directionsTool = installDirectionsTool({
+    dataManager,
+    presentation: data.presentation,
+    publish: (view) => displayStore.publishDirections(view),
+    connect: connectDisplay,
+  });
+  defer(() => directionsTool?.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
   // own data source. They live for the page session, so the application
   // lifetime removes them and the drop listeners on the viewer container.

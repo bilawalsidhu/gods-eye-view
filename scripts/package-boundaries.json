@@ -455,6 +455,8 @@
       "src/ui/views/panels/DisplayPanel.vue",
       "src/ui/views/panels/DockedView.vue",
       "src/ui/views/panels/DrawControls.vue",
+      "src/ui/views/panels/DirectionsControls.vue",
+      "src/ui/views/panels/DirectionsCard.vue",
       "src/ui/drawMarkNaming.js",
       "src/ui/views/panels/DrawSwatches.vue",
       "src/ui/views/panels/ColorBubble.vue",
@@ -6713,6 +6715,8 @@
       "src/layers/recentImagery/siteCloud.js",
       "src/workflows/place.js",
       "src/app/recentImageryWorkflow.js",
+      "src/app/directionsTool.js",
+      "src/ui/directionsCard.js",
       "src/ui/views/panels/RecentImageryRunPanel.vue",
       "src/ui/imageryHost.js",
       "src/layers/recentImagery/placeArea.js"
