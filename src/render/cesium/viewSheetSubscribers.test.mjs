@@ -314,11 +314,7 @@ test('draw.views registers metadata only and triggers zero fetch, decode or GPU 
       ...AIRCRAFT_VIEWS.sheet,
       image: '/sprites/unused-demand.webp',
     });
-    assert.equal(
-      scene.renders,
-      rendersBefore,
-      'first registration needs no render',
-    );
+    assert.equal(scene.renders, rendersBefore, 'first registration needs no render');
 
     // Empty GPU icon set (columns of no rows) triggers zero sheet work.
     const emptySet = part.port.icons({ id: 'gpu:empty-demand' });
@@ -393,11 +389,7 @@ test('releasing all references to a view sheet destroys its GPU texture immediat
     hostB._syncViews(context);
     await settle();
     assert.equal(urls.length, 1, 'shared sheet fetched once');
-    assert.equal(
-      createdTextures.length,
-      1,
-      'shared GPU texture allocated once',
-    );
+    assert.equal(createdTextures.length, 1, 'shared GPU texture allocated once');
     assert.equal(isDeleted(createdTextures[0]), false);
     assert.equal(hostA.viewsState(), 'ready');
     assert.equal(hostB.viewsState(), 'ready');
@@ -423,11 +415,7 @@ test('releasing all references to a view sheet destroys its GPU texture immediat
     );
     hostA.show = true;
     hostB.show = true;
-    assert.equal(
-      urls.length,
-      1,
-      'no refetch after temporary height query hide',
-    );
+    assert.equal(urls.length, 1, 'no refetch after temporary height query hide');
 
     // Disabling setA on a real render pass drops refcount 2 -> 1: shared texture stays alive for setB.
     setA.show = false;
@@ -464,11 +452,7 @@ test('releasing all references to a view sheet destroys its GPU texture immediat
         course: 30,
       },
     ]);
-    assert.equal(
-      isDeleted(createdTextures[1]),
-      true,
-      'sheet released when no view rows remain',
-    );
+    assert.equal(isDeleted(createdTextures[1]), true, 'sheet released when no view rows remain');
     assert.equal(closed.length, 2, 'every decoded ImageBitmap closed');
 
     setA.dispose();

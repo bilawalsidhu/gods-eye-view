@@ -15,7 +15,7 @@
 
 /**
  * Rows of the half-size sheet made per strip: a 4096 px wide sheet reads
- * 128 rows (2 MiB) a strip, about 2 ms of work on a desktop.
+ * 128 source rows (2 MiB) a strip.
  */
 export const HALVE_STRIP_ROWS = 64;
 
@@ -65,10 +65,24 @@ export function halveRows(source, sourceWidth, rows, out, outRow, channels) {
   }
 }
 
-const nextTask = () =>
-  globalThis.scheduler?.yield
-    ? globalThis.scheduler.yield()
-    : new Promise((resolve) => setTimeout(resolve, 0));
+/**
+ * Yield to the page's other work. A message port, not a timer, where there
+ * is no `scheduler.yield`: a hidden tab runs timers about once a second, and
+ * the decoded sheet would be held all that while.
+ */
+function nextTask() {
+  if (globalThis.scheduler?.yield) return globalThis.scheduler.yield();
+  if (typeof MessageChannel !== 'function')
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
 
 /**
  * Halve a decoded sheet (straight alpha, even width and height).
@@ -93,6 +107,8 @@ export async function halveSheet(bitmap, { channels, cancelled }) {
   try {
     const g = canvas.getContext('2d', { willReadFrequently: true });
     if (!g) throw new Error('No 2D context to halve the sheet');
+    // Strips are copied 1:1: nothing is to be filtered on the way.
+    g.imageSmoothingEnabled = false;
     out = new Uint8Array(width * height * channels);
     for (let row = 0; row < height; row += stripRows) {
       const rows = Math.min(stripRows, height - row);
