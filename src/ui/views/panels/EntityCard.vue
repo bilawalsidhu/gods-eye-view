@@ -41,8 +41,6 @@ import { PLACE_LAYER, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
-import DrawnShapeWorkflows from './DrawnShapeWorkflows.vue';
-import DrawnShapeControls from './DrawnShapeControls.vue';
 import { useDisplayStore } from '../../stores/display.js';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
@@ -763,9 +761,10 @@ watch(
               <UiButton v-else class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'fly' }" @click="flyTo">
                 <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}
               </UiButton>
-              <!-- A drawn shape lives in Areas, not Pinned: its card opens its page there. -->
+              <!-- A drawn shape lives in Areas, not Pinned: Edit opens its page there,
+                   the one home of its name, colour, Hide, Remove and workflows. -->
               <UiButton v-if="drawnMarkId" class="entity-card__action" data-entity-action="areas" :title="t('Open {name}', { name: shownTitle })" @click="areas.openArea(`drawn:${drawnMarkId}`)">
-                <UiIcon name="pentagon" :size="null" />{{ t('Areas') }}
+                <UiIcon name="pentagon" :size="null" />{{ t('Edit') }}
               </UiButton>
               <UiButton v-else class="entity-card__action entity-card__action--pin" :pressed="isPinned" :disabled="pinWaits" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
                 <UiIcon name="keep" :size="null" />{{ isPinned ? t('Pinned') : t('Pin') }}
@@ -782,11 +781,8 @@ watch(
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
           </div>
-          <!-- A drawn shape's own controls: colour, name, Hide on map, Remove. -->
-          <DrawnShapeControls v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
-          <DrawnShapeWorkflows v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>

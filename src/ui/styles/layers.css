@@ -1134,14 +1134,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-size: 0.95rem;
 }
 
-/* A drawn shape's card: the workflows that fit it, under its actions. */
-/* One full-width row per workflow, as Draw lists its shapes. */
-.drawn-shape-workflows {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 10px 0 4px;
-}
+/* A small mono head over a list in Context (Runs here, a run's passes). */
 .drawn-shape-workflows__head {
   margin: 0 0 2px;
   font-family: var(--font-mono);
@@ -1150,13 +1143,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   letter-spacing: 1.2px;
   text-transform: uppercase;
   color: var(--text-secondary);
-}
-.drawn-shape-workflows .drawn-shape-workflows__run {
-  flex: none;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding-inline: 10px;
 }
 /* A drawn shape's own controls on its card: its swatch and name on one
    line, the five colours under them while open, then Hide on map and

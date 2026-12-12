@@ -457,7 +457,7 @@
       "src/ui/views/panels/DrawControls.vue",
       "src/ui/drawMarkNaming.js",
       "src/ui/views/panels/DrawSwatches.vue",
-      "src/ui/views/panels/DrawnShapeWorkflows.vue",
+      "src/ui/views/panels/ColorBubble.vue",
       "src/ui/views/panels/EntityCard.vue",
       "src/ui/views/panels/EntityMark.vue",
       "src/ui/views/panels/EntityPreview.vue",
