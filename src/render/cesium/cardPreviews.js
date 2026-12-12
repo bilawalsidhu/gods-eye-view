@@ -14,6 +14,7 @@
  * made calls its `onFailed`.
  */
 import * as Cesium from 'cesium';
+import { browserMemoryClass } from './google3d.js';
 import { webglContext } from './internals.js';
 import { createEsriImagery } from './mapImagery.js';
 import { loopAnimation } from './drawModels.js';
@@ -825,6 +826,22 @@ function cockpitPreview(
 }
 
 /**
+ * Whether a device can safely open extra Cesium WebGL scenes inside the
+ * Context card. Touch-only devices (phones/tablets) and low-memory browsers
+ * (<= 4 GB) skip the 3 extra WebGL contexts (model, route globe, cockpit) so
+ * WebKit/mobile GPUs do not evict the main globe's context or hit Jetsam.
+ * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
+ * @returns {boolean}
+ */
+export function allowCardPreviews(device = browserMemoryClass()) {
+  if (device?.touchOnly) return false;
+  if (Number.isFinite(device?.deviceMemory) && device.deviceMemory <= 4) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * The card previews, as the `cardPreviews` application hook hands them.
  * @type {Readonly<{model: typeof modelPreview, route: typeof routePreview,
  *   cockpit: typeof cockpitPreview}>}
@@ -834,3 +851,13 @@ export const cesiumCardPreviews = Object.freeze({
   route: routePreview,
   cockpit: cockpitPreview,
 });
+
+/**
+ * Return the Cesium card previews hook on capable desktop devices, or
+ * `undefined` on touch-only / <= 4 GB devices so cards fall back to photos
+ * and the 2D close-up map without allocating extra WebGL contexts.
+ * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
+ */
+export function cesiumCardPreviewsForDevice(device = browserMemoryClass()) {
+  return allowCardPreviews(device) ? cesiumCardPreviews : undefined;
+}
