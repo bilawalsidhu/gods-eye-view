@@ -5731,5 +5731,6 @@
   "Nothing from the layers on is inside": "لا شيء من الطبقات المفعّلة بداخله",
   "Turn on a layer to count what is inside": "فعّل طبقة لعدّ ما بداخله",
   "rectangle": "مستطيل",
-  "freehand": "رسم حر"
+  "freehand": "رسم حر",
+  "{from}–{to}": "{from}–{to}"
 }

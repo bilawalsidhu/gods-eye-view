@@ -5081,5 +5081,6 @@
   "Nothing from the layers on is inside": "已開啟圖層中沒有任何內容在區域內",
   "Turn on a layer to count what is inside": "開啟一個圖層以統計區域內的內容",
   "rectangle": "矩形",
-  "freehand": "手繪"
+  "freehand": "手繪",
+  "{from}–{to}": "第 {from}–{to} 項"
 }

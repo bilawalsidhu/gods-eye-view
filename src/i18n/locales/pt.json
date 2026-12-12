@@ -5341,5 +5341,6 @@
   "Nothing from the layers on is inside": "Nada das camadas ativas está dentro",
   "Turn on a layer to count what is inside": "Ative uma camada para contar o que há dentro",
   "rectangle": "retângulo",
-  "freehand": "mão livre"
+  "freehand": "mão livre",
+  "{from}–{to}": "{from}–{to}"
 }

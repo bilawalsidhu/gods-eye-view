@@ -5211,5 +5211,6 @@
   "Nothing from the layers on is inside": "Nichts aus den aktiven Ebenen liegt darin",
   "Turn on a layer to count what is inside": "Schalten Sie eine Ebene ein, um zu zählen, was darin liegt",
   "rectangle": "Rechteck",
-  "freehand": "Freihand"
+  "freehand": "Freihand",
+  "{from}–{to}": "{from}–{to}"
 }

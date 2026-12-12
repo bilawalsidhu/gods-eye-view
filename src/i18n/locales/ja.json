@@ -5081,5 +5081,6 @@
   "Nothing from the layers on is inside": "オンのレイヤーのものは内側にありません",
   "Turn on a layer to count what is inside": "レイヤーをオンにすると内側にあるものを数えます",
   "rectangle": "長方形",
-  "freehand": "フリーハンド"
+  "freehand": "フリーハンド",
+  "{from}–{to}": "{from}–{to}"
 }

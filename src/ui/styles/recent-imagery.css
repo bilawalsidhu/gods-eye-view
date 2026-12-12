@@ -299,8 +299,39 @@
 .recent-imagery-readout .ri-days-head {
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
   gap: 0.5rem;
+}
+.recent-imagery-readout .ri-days-head > .ri-label {
+  flex: 1;
+  min-width: 0;
+}
+/* Previous and Next end the Days line, after the pictures / list switch:
+   a joined pair in the switch's frame, each button the switch's size. */
+.recent-imagery-readout .ri-days-pager {
+  display: flex;
+  flex: none;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+}
+.recent-imagery-readout .ri-days-pager .context-list-card__page-button {
+  width: 24px;
+  height: 20px;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.recent-imagery-readout
+  .ri-days-pager
+  .context-list-card__page-button
+  + .context-list-card__page-button {
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+}
+.recent-imagery-readout .ri-days-pager .ui-icon {
+  font-size: 14px;
 }
 .recent-imagery-readout .ri-day-view {
   display: flex;

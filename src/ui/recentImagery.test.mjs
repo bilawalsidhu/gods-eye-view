@@ -2057,6 +2057,63 @@ test('in a run the Days heading says how many days Max cloud hides, whenever it 
   assert.equal(daysHidden(run), undefined);
 });
 
+test('in a run the day paging sits on the Days line after the switch, with the range in the heading', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  const days = Array.from({ length: 8 }, (_, i) =>
+    candidate('S30', `2026-09-${21 - i}`),
+  );
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast(days);
+  await settle();
+  const head = run.root.find((node) => node.classList.contains('ri-days-head'));
+  const text = () => head.querySelector('.ri-label').textContent.replace(/\s+/g, ' ').trim();
+  assert.equal(text(), 'Days · 8 · 1–6');
+  const pager = head.querySelector('.ri-days-pager');
+  assert.ok(pager, 'the arrows are on the Days line');
+  assert.ok(
+    head.querySelector('.ri-day-view').compareDocumentPosition(pager) & Node.DOCUMENT_POSITION_FOLLOWING,
+    'after the pictures / list switch',
+  );
+  assert.equal(run.strip.querySelectorAll('.nearby-lists__layer nav').length, 0, 'none under the days');
+  const icons = [...pager.querySelectorAll('.ui-icon')].map((icon) => icon.textContent.trim());
+  assert.deepEqual(icons, ['chevron_left', 'chevron_right']);
+  pager.querySelector('[data-list-next]').click();
+  await settle();
+  assert.equal(text(), 'Days · 8 · 7–8');
+  assert.equal(pager.querySelector('[data-list-next]').getAttribute('aria-disabled'), 'true');
+});
+
+test('in a run with two pictures on one day the range names its own total', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  const days = Array.from({ length: 6 }, (_, i) =>
+    candidate('S30', `2026-09-${21 - i}`),
+  );
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([...days, candidate('L30', '2026-09-21')]);
+  await settle();
+  const head = run.root.find((node) => node.classList.contains('ri-days-head'));
+  assert.equal(
+    head.querySelector('.ri-label').textContent.replace(/\s+/g, ' ').trim(),
+    'Days · 6 · 1–6 of 7',
+  );
+});
+
+test("the day arrows are the switch's size: 24 by 20 with 14 px icons", () => {
+  const css = readFileSync(new URL('./styles/recent-imagery.css', import.meta.url), 'utf8');
+  const rule = (selector) => {
+    const at = css.indexOf(`${selector} {`);
+    assert.ok(at >= 0, selector);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  const button = rule('.recent-imagery-readout .ri-days-pager .context-list-card__page-button');
+  assert.match(button, /width: 24px;/);
+  assert.match(button, /height: 20px;/);
+  assert.match(rule('.recent-imagery-readout .ri-days-pager .ui-icon'), /font-size: 14px;/);
+  assert.match(rule('.recent-imagery-readout .ri-days-pager'), /gap: 0;/, 'a joined pair, as the switch');
+});
+
 test('in a run the hidden-days count sits on its own line under Days and the switch', async (t) => {
   const run = fixture(t, { placeControls: false });
   run.layer.enable();
