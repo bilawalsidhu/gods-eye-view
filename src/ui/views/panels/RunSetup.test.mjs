@@ -115,6 +115,21 @@ test('Setup closes with a word, and no line or × sits in its way', async (t) =>
   assert.equal(store.setupWorkflowId, null);
 });
 
+test('a new Setup says so in its heading: Setup · the workflow', async (t) => {
+  const { store } = mount(t);
+  store.openSetup('dark_ships');
+  await nextTick();
+  assert.equal(text($('.run-setup__head .view-context__block-name')), 'Setup · Dark ships');
+});
+
+test('a long Setup heading wraps onto a second line instead of being cut off', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/layers.css', import.meta.url), 'utf8');
+  const name = css.match(/\.run-setup \.run-setup__head \.view-context__block-name \{[^}]*\}/)?.[0] ?? '';
+  assert.match(name, /white-space: normal;/);
+  assert.match(name, /overflow-wrap: anywhere;/);
+});
+
 test('Edit says what it edits, Update this run changes the same run, and Back and Cancel leave it as it was', async (t) => {
   const { store, runs } = mount(t);
   const run = store.start({ workflowId: 'dark_ships', params: { hours: 24 }, scope: VIEW.scope }).run;

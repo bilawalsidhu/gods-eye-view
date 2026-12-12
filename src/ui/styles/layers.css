@@ -826,6 +826,13 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-weight: 600;
   letter-spacing: 0.02rem;
 }
+/* "Setup · Next pass of a satellite" does not fit the panel: it wraps
+   rather than losing the workflow's name. */
+.run-setup .run-setup__head .view-context__block-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
 .run-setup__close-word {
   margin-inline-start: auto;
   padding: 2px 4px;

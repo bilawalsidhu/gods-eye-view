@@ -8,6 +8,7 @@ import {
   CORE_WORKFLOWS,
   pathFrame,
   scopeBox,
+  satellitePassWorkflow,
   scopePoint,
 } from './coreWorkflows.js';
 
@@ -1331,4 +1332,9 @@ test('live cameras round a buffered pin search the disc, not its box', async () 
       limit: 25,
     },
   );
+});
+
+test('Next pass of a satellite says it lists every pass in the window, not only the next', () => {
+  assert.match(satellitePassWorkflow.summary, /every pass/i);
+  assert.doesNotMatch(satellitePassWorkflow.summary, /next rises/);
 });

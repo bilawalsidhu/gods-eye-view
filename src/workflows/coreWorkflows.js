@@ -224,7 +224,7 @@ export const satellitePassWorkflow = defineWorkflow({
   tool: 'next_satellite_pass',
   title: msg('Next pass of a satellite'),
   summary: msg(
-    'When a satellite next rises over the place: rise, peak and set.',
+    'Every pass of a satellite over the place in the time window: rise, peak and set.',
   ),
   icon: 'satellite_alt',
   phrases: [
