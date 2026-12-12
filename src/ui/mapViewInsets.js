@@ -8,8 +8,9 @@ const MAP_PANEL_SELECTORS = Object.freeze([
 /**
  * The CSS pixels the open panels cover on each side of the map canvas, for
  * framing a place in the part they leave clear. Each panel counts against
- * the canvas edge it is cheapest to keep clear of: a side rail against its
- * side, a bar along the bottom against the bottom.
+ * the canvas edge it takes the smallest share of the canvas to keep clear
+ * of: a side rail against its side, a bar or a phone sheet along the bottom
+ * against the bottom.
  * @param {{ left: number, top: number, right: number, bottom: number }} canvas
  *   The canvas's client rect.
  * @param {Document} [doc]
@@ -32,14 +33,18 @@ export function mapViewInsets(canvas, doc = globalThis.document) {
       rect.top >= canvas.bottom
     )
       continue;
+    const width = canvas.right - canvas.left;
+    const height = canvas.bottom - canvas.top;
     const cost = {
       left: rect.right - canvas.left,
       right: canvas.right - rect.left,
       top: rect.bottom - canvas.top,
       bottom: canvas.bottom - rect.top,
     };
+    const share = (key) =>
+      cost[key] / (key === 'left' || key === 'right' ? width : height);
     const side = Object.keys(cost).reduce((a, b) =>
-      cost[b] < cost[a] ? b : a,
+      share(b) < share(a) ? b : a,
     );
     insets[side] = Math.max(insets[side], cost[side]);
   }

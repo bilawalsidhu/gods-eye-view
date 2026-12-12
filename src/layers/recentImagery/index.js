@@ -2026,12 +2026,13 @@ export function createRecentImageryLayer({
         fovy,
         insets,
       });
+      // Known before the ground: a comparison started meanwhile lines up.
+      _framed = { box, x: frame.x };
       // A site on a plateau: framed from sea level the camera would land
       // inside the ground.
       const ground = await groundOf(_viewer, centre);
       if (_box !== box || _destroyed) return null;
       const height = frame.viewM + (ground ?? UNKNOWN_GROUND_M);
-      _framed = { box, x: frame.x };
       port.flyTo(
         fromDegrees(
           frame.lon,

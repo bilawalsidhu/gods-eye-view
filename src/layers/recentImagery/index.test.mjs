@@ -1433,6 +1433,35 @@ test('a new comparison starts its divider over the box as last framed', async ()
   assert.equal(f.snap().split, 0.5);
 });
 
+test('a comparison started while the ground is still loading lines up with the framing', async () => {
+  let answer;
+  const f = fixture({
+    groundOf: () => new Promise((resolve) => (answer = resolve)),
+  });
+  Object.assign(f.viewer, {
+    canvas: {
+      clientWidth: 1000,
+      clientHeight: 500,
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        right: 1000,
+        bottom: 500,
+      }),
+    },
+  });
+  Object.assign(f.viewer.camera, { frustum: { fovy: 1 }, flyTo: () => {} });
+  await f.ready();
+  const flight = f.layer.flyToBox({
+    insetsFor: () => ({ left: 400, right: 0, top: 0, bottom: 0 }),
+  });
+  f.layer.setMode('basemap');
+  assert.equal(f.snap().split, 0.7);
+  answer(0);
+  await flight;
+  assert.equal(f.snap().split, 0.7);
+});
+
 test('flyToBox frames the box from the ground under it, not sea level', async () => {
   const asked = [];
   let ground = 3600;

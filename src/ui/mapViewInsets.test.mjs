@@ -34,6 +34,12 @@ test('mapViewInsets counts each open panel against the edge cheapest to keep cle
   assert.deepEqual(insets, { left: 368, right: 380, top: 0, bottom: 80 });
 });
 
+test('a phone sheet counts against the bottom, not the side it nearly spans', () => {
+  const phone = { left: 0, top: 0, right: 390, bottom: 844 };
+  const insets = mapViewInsets(phone, docWith([panel(10, 280, 370, 496)]));
+  assert.deepEqual(insets, { left: 0, right: 0, top: 0, bottom: 564 });
+});
+
 test('mapViewInsets skips hidden, empty and off-canvas panels', () => {
   const insets = mapViewInsets(
     canvas,
