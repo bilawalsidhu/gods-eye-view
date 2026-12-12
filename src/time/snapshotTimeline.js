@@ -16,6 +16,15 @@ export const SNAPSHOT_HOLD_MARGIN_MS = 60_000;
  * at a high rate it asks several steps before the time needs them.
  */
 export const SNAPSHOT_PREFETCH_MS = 4_000;
+/**
+ * The least real time, by the monotonic clock, between two asks for a
+ * coverage's end short of the next step in steady play (see
+ * createSnapshotTimeline for what resets it). Playing up to now, that end moves
+ * on with the wall clock: with no wait each answer would ask for it again at
+ * once, and answers that come straight back would chain without end and freeze
+ * the page.
+ */
+export const SNAPSHOT_END_ASK_MS = 1_000;
 
 /**
  * What a layer's `load` answers once it applied `snapshot`: `{ reachMs }`,
@@ -47,6 +56,13 @@ export function snapshotAnswer(snapshot) {
  *   step as the clock nears the newest it has, and play does not pass a
  *   snapshot still loading (for at most SNAPSHOT_WAIT_MS). Those snapshots
  *   are applied as polls are (`replace: false`), so contacts move on smoothly.
+ *   A coverage end short of the next step is asked for about once every
+ *   SNAPSHOT_END_ASK_MS in steady play, and never before the previous ask
+ *   answers. A jump, a move back that reloads an older step and a request the
+ *   source drops reset that wait: the end may be asked for again once nothing
+ *   loads. Play is not held meanwhile (a gate at a moving end would stand play
+ *   still until the next ask), so faster than real time it can run past an end
+ *   that moves on wherever the timeline reaches past the coverage.
  * - When the source's timeline declares `spanMs`, its records carry their
  *   fixes from `spanMs` before a snapshot's time to `spanMs` after it, and
  *   the layer places each contact on them by the clock. Playing on, it asks
@@ -116,6 +132,8 @@ export function createSnapshotTimeline({
   // Play waited its longest on the snapshot loading: it goes on without it.
   let capped = false;
   let gated;
+  // Earliest time to ask again for a coverage end short of the next step.
+  let endAskUntil = -Infinity;
   let failedUntil = -Infinity;
   let retryTimer = null;
   // Each return to live; an answer to an older one is dropped.
@@ -177,6 +195,7 @@ export function createSnapshotTimeline({
     inflight?.settle(false);
     inflight = null;
     capped = false;
+    endAskUntil = -Infinity;
     stopWaiting();
     stopRetry();
   };
@@ -188,7 +207,8 @@ export function createSnapshotTimeline({
 
   // `quiet`: a move within the loaded fixes, which shows the contacts
   // already: play does not wait for it, and its failure clears nothing.
-  function request(atMs, replace, quiet = false) {
+  // `end`: a coverage end short of the next step (see SNAPSHOT_END_ASK_MS).
+  function request(atMs, replace, { quiet = false, end = false } = {}) {
     // One load at a time: an older one is dropped before a newer starts.
     inflight?.controller.abort();
     inflight?.settle(false);
@@ -200,7 +220,7 @@ export function createSnapshotTimeline({
     const done = new Promise((resolve) => {
       settle = resolve;
     });
-    inflight = { atMs, controller, quiet, done, settle };
+    inflight = { atMs, controller, quiet, end, done, settle };
     const failed = () => {
       settle(false);
       inflight = null;
@@ -224,6 +244,7 @@ export function createSnapshotTimeline({
       settle(false);
       inflight = null;
       if (quiet) scrubbed = null;
+      endAskUntil = -Infinity;
       stopRetry();
       retryTimer = setTimeout(() => {
         retryTimer = null;
@@ -344,7 +365,12 @@ export function createSnapshotTimeline({
     if (step < lead) {
       if (step !== scrubbed && now() >= failedUntil) {
         scrubbed = step;
-        if (inflight?.atMs !== step) request(step, true, true);
+        if (inflight?.atMs !== step) {
+          // Replacing the older step drops newer contacts. Clear the wait
+          // so the next end ask can go out as soon as it is due.
+          endAskUntil = -Infinity;
+          request(step, true, { quiet: true });
+        }
       }
       return;
     }
@@ -385,9 +411,14 @@ export function createSnapshotTimeline({
     }
     const hold = lead === null ? null : holdAt(covered);
     if (inflight) {
-      // With fixes past the newest snapshot, play waits only at their end.
+      // With fixes past the newest snapshot, wait at the hold point; for an
+      // end ask that play has already passed the hold point for, wait only on
+      // reaching the end asked for. That holds while the end moves on, but a
+      // frame that passes a fixed end drops its snapshot instead.
       const waitsAt =
-        timeline.spanMs > 0 && hold !== null ? hold : inflight.atMs;
+        timeline.spanMs > 0 && hold !== null && !(inflight.end && timeMs > hold)
+          ? hold
+          : inflight.atMs;
       if (playsOn(state) && timeMs >= waitsAt && !inflight.quiet)
         startWaiting();
       return;
@@ -406,19 +437,26 @@ export function createSnapshotTimeline({
       setGate(hold);
       return;
     }
-    const next = Math.min(
-      covered.end,
-      Math.max(lead + step, stepAtOrBefore(timeMs) + step),
-    );
+    const wanted = Math.max(lead + step, stepAtOrBefore(timeMs) + step);
+    const next = Math.min(covered.end, wanted);
     if (next <= lead) {
       setGate(null);
       return;
     }
+    const end = next < wanted;
+    if (end && now() < endAskUntil) {
+      // Play continues until the end can be asked for again.
+      setGate(null);
+      return;
+    }
     setGate(capped ? null : timeline.spanMs > 0 ? hold : next);
+    if (end) endAskUntil = now() + SNAPSHOT_END_ASK_MS;
     // Past what the loaded fixes reach (play went on without waiting), the
     // contacts have no fixes for the time between: the step stands in for
     // them all.
-    request(next, timeline.spanMs > 0 && next > lead + 2 * timeline.spanMs);
+    request(next, timeline.spanMs > 0 && next > lead + 2 * timeline.spanMs, {
+      end,
+    });
   }
 
   // Where play holds while the next snapshot loads: the newest loaded,
