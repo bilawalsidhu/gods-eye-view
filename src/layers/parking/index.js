@@ -402,10 +402,13 @@ export function createParkingLayer({
     state.request = null;
     const box = viewBox();
     if (!box) {
+      // Over sky, or a view too wide to hold a city: the row asks to zoom
+      // in. That is a state of the layer, not a failed update, so enabling
+      // it from a whole-Earth view works.
       state.loading = false;
       showZoomIn();
       notifyRow();
-      return false;
+      return true;
     }
     const request = new AbortController();
     state.request = request;

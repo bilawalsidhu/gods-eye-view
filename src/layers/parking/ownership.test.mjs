@@ -87,7 +87,11 @@ function cameraDouble(height = 2000) {
  */
 function harness(
   getSites,
-  { query = { pickEllipsoid: () => FOCUS }, panel = undefined } = {},
+  {
+    query = { pickEllipsoid: () => FOCUS },
+    panel = undefined,
+    height = 2000,
+  } = {},
 ) {
   const cards = new Map();
   const credits = [];
@@ -98,7 +102,7 @@ function harness(
   let picked;
   let destroyed = 0;
   const viewer = { scene: { pick: () => picked } };
-  const rig = cameraDouble();
+  const rig = cameraDouble(height);
   const { draw } = bindFakeDraw(viewer, {
     canvas: { clientWidth: 800, clientHeight: 600 },
     camera: rig.camera,
@@ -714,11 +718,27 @@ test('a renderer that cannot pick the ellipsoid reads the view rectangle; sky re
   });
   try {
     sky.camera.camera.rectangle = rectangle;
-    assert.equal(await sky.layer.update(), false);
+    assert.equal(await sky.layer.update(), true, 'zoom in is not a failure');
     assert.equal(sky.boxes.length, 0, 'over sky there is nothing to ask for');
     assert.equal(sky.layer.getStats().status, 'zoom-in');
   } finally {
     sky.destroy();
+  }
+});
+
+test('switching the layer on from a whole-Earth view is not a failed update', async () => {
+  // The manager turns a layer off again when its first update answers false.
+  // A view no city fits in is a state the row names, not a failure.
+  const h = harness(async () => snapshot([site('a')]), { height: 2e7 });
+  try {
+    assert.equal(await h.layer.update(), true);
+    assert.equal(h.boxes.length, 0, 'no request for a view that wide');
+    const stats = h.layer.getStats();
+    assert.equal(stats.status, 'zoom-in');
+    assert.equal(stats.loadingLabel, 'Zoom in to load parking sites');
+    assert.equal(layerFeedState(stats), 'nominal');
+  } finally {
+    h.destroy();
   }
 });
 
