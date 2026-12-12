@@ -1,55 +1,17 @@
 import { destroyTrack } from '../../data/contactPlayback.js';
-import * as Cesium from 'cesium';
-import {
-  claimCameraSensitivity,
-  releaseCameraSensitivity,
-} from '../../data/cameraSensitivity.js';
-import {
-  CAMERA_PERCENTAGE_CHANGED,
-  TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
-} from './policy.js';
+import { TRANSIT_SELECTED_OVERLAY_SOURCE_ID } from './policy.js';
 import { TRANSIT_ENABLED_FEEDS } from '../../data/transitFeeds.js';
 
 /**
  * Init / enable / disable / update / destroy for one Transit layer instance.
- * Everything acquired here is released here — primitives, listeners, the sprite
- * registration, the pick owner, the render hold, and the camera sensitivity
- * this layer borrowed.
+ * Everything acquired here is released here — primitives, listeners, the
+ * pick owner, the render hold, and the camera listener.
  * @param {object} context
  * @returns {object}
  */
 export function createLifecycle({ state, services, parts }) {
-  const {
-    registerSpriteCollection,
-    unregisterSpriteCollection,
-    restoreSpriteOrder,
-  } = services.sprites;
   const { registerPickOwner, unregisterPickOwner } = services.picking;
   const { releaseContinuousRender } = services.render;
-
-  /**
-   * Borrow the camera's change sensitivity through the shared claim ledger.
-   *
-   * `camera.changed` fires on a percentage of the view moving, and this layer
-   * needs a finer trigger than the default to notice it has entered a feed's
-   * coverage. It is a single shared number, so the claim is registered by name
-   * rather than written directly: comparing the VALUE on the way out could not
-   * tell this layer's 0.05 from anybody else's, and handing back the coarse
-   * default while Bikeshare was still relying on a fine one was exactly the
-   * bug that produced.
-   */
-  function borrowCameraSensitivity(viewer) {
-    claimCameraSensitivity(
-      viewer?.camera,
-      'transit',
-      CAMERA_PERCENTAGE_CHANGED,
-    );
-  }
-
-  /** Give the claim up. The camera keeps whatever anyone else still asks for. */
-  function returnCameraSensitivity(viewer) {
-    releaseCameraSensitivity(viewer?.camera, 'transit');
-  }
 
   /**
    * Follow the active post-FX style so the sprites can be restyled for it.
@@ -122,45 +84,26 @@ export function createLifecycle({ state, services, parts }) {
     source: 'GTFS-RT',
 
     /**
-     * Create the point collection. Called once at bootstrap.
-     * @param {Cesium.Viewer} viewer
+     * The shell's services: `runNavigation(navigate)` runs a covered feed's
+     * flight as an explicit camera action, as the other camera controls are.
+     * @param {{ runNavigation?: Function }|null} shellServices
      */
-    init(viewer) {
+    attachShellServices(shellServices) {
+      state._runNavigation =
+        typeof shellServices?.runNavigation === 'function'
+          ? shellServices.runNavigation
+          : null;
+    },
+
+    /**
+     * Create the point collection. Called once at bootstrap.
+     * @param {object} viewer
+     */
+    init(viewer, { panel = null } = {}) {
       state._viewer = viewer;
-      state._markers = new Cesium.BillboardCollection({
-        blendOption: Cesium.BlendOption.TRANSLUCENT,
-      });
-      viewer.scene.primitives.add(state._markers);
-      registerSpriteCollection('transit', state._markers);
-      state._animatedMarkers = new Cesium.BillboardCollection({
-        blendOption: Cesium.BlendOption.TRANSLUCENT,
-      });
-      viewer.scene.primitives.add(state._animatedMarkers);
-      registerSpriteCollection('transit-motion', state._animatedMarkers);
-      state._animatedMarkers.show = false;
-      state._markers.show = false;
-      state._enabled = false;
-      state._activeFeeds.clear();
-      state._feedStatus.clear();
-      state._inFlight.clear();
-      for (const entry of state._vehicles.values()) {
-        entry.detectContact = null;
-        parts.rendering.cancelWake(entry);
-        destroyTrack(entry.track);
-      }
-      state._vehicles.clear();
-      parts.height.clear();
-      state._selectedKey = null;
-      state._lastUpdate = null;
-      state._error = null;
-      state._limitWarned = false;
-      state._altitudeGateOpen = false;
-      state._moving.clear();
-      state._heightDirty.clear();
-      state._rotationPose = null;
-      state._rotationDirty = false;
+      state._panel = panel;
+      parts.rendering.createMarkers(viewer);
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, false);
-      restoreSpriteOrder(viewer);
       bindStyleEvents();
       console.log(
         `[Data:Transit] Initialized with ${TRANSIT_ENABLED_FEEDS.length} GTFS-RT feeds`,
@@ -169,39 +112,38 @@ export function createLifecycle({ state, services, parts }) {
 
     /**
      * Show vehicles, watch the camera, and poll every feed in range.
-     * @param {Cesium.Viewer} viewer
+     * @param {object} viewer
      */
     enable(viewer) {
       state._enabled = true;
       bindVisibility();
       state._generation += 1;
       state._error = null;
-      state._markers.show = true;
-      state._animatedMarkers.show = true;
+      parts.rendering.showMarkers();
       state._maintenanceTimer = setInterval(
         parts.rendering.maintainPresentation,
         250,
       );
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
-      registerPickOwner('transit', (pickedId) => state._vehicles.has(pickedId));
-      if (!state._cameraChangedAttached) {
-        viewer.camera.changed.addEventListener(parts.viewport.onCameraChanged);
-        borrowCameraSensitivity(viewer);
-        state._cameraChangedAttached = true;
-      }
-      if (!state._preRenderRemove) {
-        state._preRenderRemove = viewer.scene.preRender.addEventListener(
-          parts.rendering.onPreRender,
-        );
-      }
+      registerPickOwner(
+        'transit',
+        (pickedId) =>
+          state._vehicles.has(pickedId) ||
+          state._coverage?.feedOf(pickedId) != null,
+      );
+      // Skip when already listening; watchCamera attaches only when the viewer
+      // has a camera, so a later enable retries.
+      if (!state._cameraChangedOff)
+        parts.rendering.watchCamera(viewer, parts.viewport.onCameraChanged);
+      parts.rendering.startFrames(viewer);
+      parts.rendering.startModels();
       parts.viewport.runProximityCheck();
-      restoreSpriteOrder(viewer);
     },
 
     /**
      * Hide everything, stop polling, drop all vehicles.
-     * @param {Cesium.Viewer} viewer
+     * @param {object} viewer
      */
     disable(viewer) {
       state._enabled = false;
@@ -218,21 +160,16 @@ export function createLifecycle({ state, services, parts }) {
       state._visible.clear();
       clearTimeout(state._cameraDebounceTimer);
       state._cameraDebounceTimer = null;
+      // A hold ends with the layer (cockpitSubject.js).
+      state._cockpitSubjectKey = null;
       parts.selection.clearSelection();
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, false);
       parts.selection.removeClickHandler();
       unregisterPickOwner('transit');
-      if (state._cameraChangedAttached) {
-        viewer.camera.changed.removeEventListener(
-          parts.viewport.onCameraChanged,
-        );
-        returnCameraSensitivity(viewer);
-        state._cameraChangedAttached = false;
-      }
-      if (state._preRenderRemove) {
-        state._preRenderRemove();
-        state._preRenderRemove = null;
-      }
+      // Unconditional: whatever watching started, none of it outlives this.
+      parts.rendering.unwatchCamera();
+      parts.rendering.stopFrames();
+      parts.viewport.cancelCatalog();
       parts.ingestion.abortAllInFlight();
       state._activeFeeds.clear();
       state._feedStatus.clear();
@@ -240,13 +177,13 @@ export function createLifecycle({ state, services, parts }) {
         entry.detectContact = null;
         parts.rendering.cancelWake(entry);
         destroyTrack(entry.track);
+        entry.placement?.forget(entry.key);
       }
       state._vehicles.clear();
+      parts.rendering.stopModels();
       parts.height.clear();
-      state._markers?.removeAll();
-      state._animatedMarkers?.removeAll();
-      if (state._animatedMarkers) state._animatedMarkers.show = false;
-      if (state._markers) state._markers.show = false;
+      parts.rendering.clearMarkers();
+      state._coverage?.show(false);
       state._altitudeGateOpen = false;
       state._moving.clear();
       state._heightDirty.clear();
@@ -256,6 +193,28 @@ export function createLifecycle({ state, services, parts }) {
         releaseContinuousRender('transit');
         state._renderHeld = false;
       }
+    },
+
+    /** Set or clear constrained-device vehicle volume cap (null = desktop default). */
+    setVolumeCap(cap) {
+      const prevCap = parts.ingestion.effectiveVehicleCap();
+      state._volumeCap = cap && typeof cap === 'object' ? cap : null;
+      const nextCap = parts.ingestion.effectiveVehicleCap();
+      if (nextCap === prevCap) return;
+      if (nextCap < prevCap) {
+        parts.ingestion.reconcileVolumeCap();
+      } else {
+        state._limitWarned = false;
+        if (state._enabled && state._activeFeeds.size > 0) {
+          void methods.update();
+        }
+      }
+    },
+
+    /** Confirm transit caches are released while disabled (`disable()` drops all vehicles and markers). */
+    releaseMemory() {
+      if (state._enabled) return false;
+      return true;
     },
 
     /**
@@ -278,24 +237,16 @@ export function createLifecycle({ state, services, parts }) {
 
     /**
      * Tear down the collection entirely and release every shared registration.
-     * @param {Cesium.Viewer} viewer
+     * @param {object} viewer
      */
     destroy(viewer) {
       this.disable(viewer);
-      if (state._markers) {
-        unregisterSpriteCollection('transit', state._markers);
-        viewer?.scene?.primitives?.remove(state._markers);
-        state._markers = null;
-      }
-      if (state._animatedMarkers) {
-        unregisterSpriteCollection('transit-motion', state._animatedMarkers);
-        viewer?.scene?.primitives?.remove(state._animatedMarkers);
-        state._animatedMarkers = null;
-      }
+      parts.rendering.stopModels(true);
+      parts.rendering.destroyMarkers(viewer);
       state._overlayHost.clearSource(TRANSIT_SELECTED_OVERLAY_SOURCE_ID);
       parts.height.clear();
       unbindStyleEvents();
-      state._dataManager = null;
+      state._panel = null;
       state._viewer = null;
     },
   };

@@ -14,9 +14,8 @@ let sampleRate = 2_048_000;
 let receiverLocation = null;
 let demodulator = null;
 let blockCount = 0;
+let removeDc = false;
 let tune = 0;
-// True while handling a block the controller stamped for diagnostics.
-let timedBlock = false;
 const aircraft = new Map();
 // Positions refused by the decoder's speed check since the last clear.
 const decoderStats = { positionsRejected: 0 };
@@ -100,36 +99,16 @@ self.onmessage = (event) => {
     handleMessage(message);
     return;
   }
-  // Diagnostic mode only: the controller stamped the block, so time it here.
-  const timed = Number.isFinite(message.postedAt);
-  const receivedAt = timed ? absoluteNow() : 0;
-  const started = timed ? performance.now() : 0;
-  timedBlock = timed;
   try {
     handleMessage(message);
   } finally {
-    timedBlock = false;
-    self.postMessage(
-      timed
-        ? {
-            type: 'ack',
-            id: message.id,
-            receivedAt,
-            computeMs: performance.now() - started,
-            ackPostedAt: absoluteNow(),
-          }
-        : { type: 'ack', id: message.id },
-    );
+    self.postMessage({ type: 'ack', id: message.id });
   }
 };
 
-/** Wall-aligned milliseconds comparable across the page and its workers. */
-function absoluteNow() {
-  return performance.timeOrigin + performance.now();
-}
-
 function handleMessage(message) {
   if (message.type === 'configure') {
+    removeDc = message.removeDc === true;
     if (Number.isSafeInteger(message.tune)) tune = message.tune;
     configure(message.mode, message.sampleRate, message.location);
     return;
@@ -157,7 +136,7 @@ function handleMessage(message) {
     // Only seek reads spectra: skip the FFT and its transfer otherwise.
     const bins =
       message.spectrum === true && blockCount % 3 === 0
-        ? analyzeSpectrum(message.buffer)
+        ? analyzeSpectrum(message.buffer, { removeDc })
         : null;
     const { i, q, iqLevelDbfs } = normalizedIq(message.buffer);
     const decoded = demodulator.demodulate(i, q, 0);
@@ -167,7 +146,6 @@ function handleMessage(message) {
     self.postMessage(
       {
         type: 'fm',
-        ...(timedBlock ? { workerPostedAt: absoluteNow() } : {}),
         samples,
         bins,
         tune,
@@ -191,7 +169,9 @@ function handleMessage(message) {
 
   const now = Date.now();
   let decodedCount = 0;
-  for (const bytes of adsbStream.extract(message.buffer, sampleRate)) {
+  for (const bytes of adsbStream.extract(message.buffer, sampleRate, {
+    removeDc,
+  })) {
     const decoded = decodeAdsbMessage(bytes, { receivedAt: now });
     if (!decoded) continue;
     updateAircraftTrack(aircraft, decoded, receiverLocation, decoderStats);

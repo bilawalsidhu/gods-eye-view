@@ -1,3 +1,4 @@
+import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,18 +10,20 @@ import { R820T_GAIN_STEPS_DB } from '../sdr/gain.js';
 const html = await renderApplicationHtml(
   readFileSync(new URL('../../index.html', import.meta.url), 'utf8'),
 );
-const css = readFileSync(
-  new URL('./styles/radio.css', import.meta.url),
-  'utf8',
-);
 
-test('the Local RTL-SDR card lives inside the Radio panel with every control', () => {
-  const radioStart = html.indexOf('id="radio-panel"');
-  const cardStart = html.indexOf('id="sdr-radio-card"');
-  const radioEnd = html.indexOf('</section>', radioStart);
-  assert.ok(radioStart >= 0 && cardStart > radioStart && cardStart < radioEnd);
+test('the Local SDR card lives in its own home, not Radio’s fold, with every control', () => {
+  const markup = new DOMParser().parseFromString(html, 'text/html');
+  const fold = markup.querySelector('details#radio-panel');
+  const homes = markup.querySelectorAll('.sdr-card-home[hidden]');
+  const cards = markup.querySelectorAll('#sdr-radio-card');
+  assert.ok(fold, 'the Radio fold exists');
+  assert.equal(homes.length, 1, 'the receiver has one hidden home');
+  assert.equal(cards.length, 1, 'there is one receiver card');
+  assert.ok(homes[0].contains(cards[0]), 'the hidden home contains the card');
+  assert.equal(fold.contains(cards[0]), false, 'the fold does not contain it');
   for (const id of [
     'sdr-connection-state',
+    'sdr-receiver-select',
     'sdr-connect-btn',
     'sdr-locate-btn',
     'sdr-change-device-btn',
@@ -42,8 +45,10 @@ test('the Local RTL-SDR card lives inside the Radio panel with every control', (
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), `${id} is missing`);
   }
-  assert.match(html, /id="sdr-status"[^>]*>Connect an RTL-SDR to begin\.</);
-  assert.match(css, /\.sdr-radio-card\s*\{/);
+  assert.match(
+    html,
+    /id="sdr-status"[^>]*>Connect an SDR receiver to begin\.</,
+  );
 });
 
 test('the gain control offers AUTO plus every R820T step', () => {

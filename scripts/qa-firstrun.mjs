@@ -33,7 +33,7 @@ const TEETH = args.includes('--teeth');
 const HEADFUL = args.includes('--headful');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SHOT_DIR = path.join(ROOT, 'qa-shots', 'firstrun');
+const SHOT_DIR = process.env.QA_OUTPUT_DIR || path.join(ROOT, 'qa-shots', 'firstrun');
 
 const CHROME_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -109,7 +109,7 @@ const appState = (page) => page.evaluate(() => {
   const gev = window.__godsEyeView || {};
   const sm = gev.styleManager;
   const dm = gev.dataManager;
-  const carto = sm?.viewer?.camera?.positionCartographic;
+  const carto = gev.viewer?.camera?.positionCartographic;
   const layers = {};
   const counts = {};
   const all = dm?.getAll?.() || [];
@@ -136,62 +136,20 @@ const appState = (page) => page.evaluate(() => {
   };
 });
 
-/**
- * Click a mission tile, wait for the launcher to close, then let the layers it
- * asked for actually settle. Asserting (or screenshotting) before the feeds have
- * drawn measures the harness's own impatience, not the mission.
- */
-/**
- * Start recording every state the GLOBAL loading chip passes through. The chip
- * is transient — sampling it once after a mission would miss a failure banner
- * that flashed and cleared — so this watches it continuously instead.
- */
-async function watchLoadingChip(page) {
-  await page.evaluate(() => {
-    window.__chipSeen = [];
-    const el = document.getElementById('global-loading-status');
-    if (!el) return;
-    const sample = () => {
-      const label = document.getElementById('global-loading-label')?.textContent?.trim() || '';
-      const state = el.dataset.state || '';
-      const hidden = el.hidden;
-      const last = window.__chipSeen[window.__chipSeen.length - 1];
-      const entry = `${hidden ? 'hidden' : 'shown'}:${state}:${label}`;
-      if (entry !== last) window.__chipSeen.push(entry);
-    };
-    sample();
-    window.__chipObserver?.disconnect();
-    window.__chipObserver = new MutationObserver(sample);
-    window.__chipObserver.observe(el, {
-      attributes: true, childList: true, subtree: true, characterData: true,
-    });
-  }).catch(() => {});
-}
-
-const readLoadingChip = (page) => page.evaluate(() => window.__chipSeen || []);
-
-async function pick(page, choice, { timeout = 40000, settle = [] } = {}) {
-  await page.click(`[data-first-run-choice="${choice}"]`);
+async function launchKeyhole(page, { timeout = 40000 } = {}) {
+  await page.click('[data-first-run-primary]');
   await page.waitForFunction(
     (sel) => !document.querySelector(sel) || !document.querySelector(sel).classList.contains('visible'),
     { timeout },
     LAUNCHER,
   ).catch(() => {});
-  if (settle.length) {
-    await page.evaluate(async (ids) => {
-      const dm = window.__godsEyeView?.dataManager;
-      await Promise.all(ids.map((id) => dm?.waitForLayerSettled?.(id)));
-    }, settle).catch(() => {});
-  }
-  // Plus a render beat: settled data still has to reach the framebuffer.
-  await sleep(settle.length ? 3500 : 1500);
+  await sleep(1200);
 }
 
 /** Every section the run is expected to reach; the teeth verdict requires all. */
 const EXPECTED_SECTIONS = [
   'show-policy', 'esc-arbitration',
-  'mission-environmental', 'mission-contacts', 'mission-space', 'mission-explore',
-  'viewports', 'console',
+  'launch-keyhole', 'backdrop', 'viewports', 'console',
 ];
 
 /*
@@ -382,7 +340,8 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
       observer.observe(document, { childList: true, subtree: true });
     });
     try {
-      await page.goto(`${APP_URL}/?welcome=1`, { waitUntil: 'domcontentloaded' });
+      // Disable the opening so only the cockpit holds the launcher back.
+      await page.goto(`${APP_URL}/?welcome=1&intro=0`, { waitUntil: 'domcontentloaded' });
     } finally {
       await page.removeScriptToEvaluateOnNewDocument(earlyCockpitBlocker.identifier);
     }
@@ -482,8 +441,8 @@ async function main() {
       record('a fresh session gets the launcher', freshVisible);
       if (freshVisible) shots.push(await shoot(page, 'launcher-desktop'));
 
-      const focused = await page.evaluate(() => document.activeElement?.dataset?.firstRunChoice ?? null);
-      record('focus lands on the first mission tile', focused === 'contacts', `activeElement=${focused}`);
+      const focusedDialog = await page.evaluate(() => document.activeElement?.id === 'first-run-launcher');
+      record('auto-reveal focuses the dialog container without haloing the primary CTA', focusedDialog === true, `activeElement=${focusedDialog}`);
 
       // The card is a flex column (so its list can scroll on short viewports),
       // and an author `display` on this id outranks the UA's `[hidden]` rule.
@@ -500,11 +459,12 @@ async function main() {
       record('the hidden attribute still hides the flex card', hiddenHonored === 'none',
         `computed display while hidden = ${hiddenHonored}`);
 
-      const tiles = await page.$$eval('[data-first-run-choice]', (nodes) => nodes.map((n) => n.dataset.firstRunChoice));
+      const tips = await page.$$eval('.first-run-tips .first-run-tip strong', (nodes) => nodes.map((n) => n.textContent.trim()));
       record(
-        'four tiles in the owner\'s order',
-        JSON.stringify(tiles) === JSON.stringify(['contacts', 'space-missions', 'environmental', 'explore']),
-        tiles.join(' · '),
+        'single screen renders Keyhole hero and all three quick tips',
+        tips.length === 3 && (await page.$('[data-first-run-mode="god"]')) !== null
+          && (await page.$('[data-first-run-primary]')) !== null,
+        tips.join(' · '),
       );
 
       // ESC dismisses. Stated as a TRANSITION (was up, now gone) — "not visible"
@@ -556,239 +516,87 @@ async function main() {
 
     await runArbitrationSection(page, { shots, consoleErrors });
 
-    // ── Mission outcomes ────────────────────────────────────────────────────
-    // One section PER MISSION: a throw in one (a tile that never rendered under
-    // --teeth, say) must not take the other four down with it, or the teeth
-    // tally reports "reached" for assertions that never ran.
-    let state;
-    let before;
-    await section('mission-environmental', async () => {
-    // Full clear, not just the session: layer enables are DURABLE, so without it
-    // an earlier mission's layers ride along and this stops measuring
-    // Environmental alone (and its screenshot stops showing it alone).
-    await open(page, { query: "?welcome=1", errorSink: consoleErrors });
-    before = await appState(page);
-    await watchLoadingChip(page);
-    await pick(page, 'environmental', { settle: ['earthquakes', 'local-firms'] });
-    state = await appState(page);
-    record('ENVIRONMENTAL leaves the detection override untouched',
-      state.detectionOverridden === false, `_detectionUserOverridden=${state.detectionOverridden}`);
-    record('a mission never auto-suppresses itself', state.durable === null, `durable=${state.durable}`);
-    record('a mission never writes the detection-allocation pref',
-      state.allocation === before.allocation, `${before.allocation} → ${state.allocation}`);
-    record('ENVIRONMENTAL enables BOTH of its feeds', state.layers.earthquakes && state.layers['local-firms'],
-      `quakes=${state.layers.earthquakes} fires=${state.layers['local-firms']}`);
-    record('ENVIRONMENTAL loads real quake records', (state.counts.earthquakes ?? 0) > 0,
-      `${state.counts.earthquakes} quakes`);
-    record('ENVIRONMENTAL reaches the full-earth camera', state.heightKm !== null && state.heightKm > 12000,
-      `${state.heightKm} km`);
-
-    /*
-     * The tile optimizes for the FULLY CONFIGURED app, so the assertion splits
-     * on what this server actually has rather than pretending one answer fits
-     * both. The branch is reported, so a green run always says which one it was.
-     *
-     *   KEYED   — both datasets must actually arrive, and a failure banner in
-     *             that state is a real defect, so the chip IS asserted.
-     *   KEYLESS — only the LAYER ROW is asserted: FIRMS reports KEY REQUIRED,
-     *             which is the honest surface a keyless visitor is judged on.
-     *             The GLOBAL chip is deliberately NOT asserted in either
-     *             direction here: it has no key-required terminal state and
-     *             folds that row into a misleading LOAD FAILED. That
-     *             aggregation is a defect in the shared state machine
-     *             (`src/loadingFeedback.js`), LEDGERED post-launch — it is not
-     *             a desirable outcome and not this tile's contract.
-     */
-    const keyless = state.firmsError === 'KEY REQUIRED';
-    console.log(`  \x1b[2m   FIRMS key state: ${keyless ? 'KEYLESS' : 'KEYED'} `
-      + `(row="${state.firmsError ?? 'none'}", count=${state.firmsCount})\x1b[0m`);
-    if (keyless) {
-      record(
-        'KEYLESS: the FIRMS row tells the visitor the truth (KEY REQUIRED)',
-        state.firmsError === 'KEY REQUIRED',
-        `layer row reports "${state.firmsError}"`,
-      );
-      record(
-        'KEYLESS: the quakes half of the tile still delivers in full',
-        (state.counts.earthquakes ?? 0) > 0,
-        `${state.counts.earthquakes} quakes`,
-      );
-    } else {
-      record(
-        'KEYED: both datasets actually arrive',
-        (state.counts.earthquakes ?? 0) > 0 && (state.firmsCount ?? 0) > 0,
-        `${state.counts.earthquakes} quakes · ${state.firmsCount} fire detections`,
-      );
-      const chip = await readLoadingChip(page);
-      const failed = chip.filter((entry) => /LOAD FAILED/i.test(entry));
-      // A STALE served-from-cache FIRMS payload is degraded, not failed, and it
-      // still carries data — so the failure test is the banner, not any
-      // non-empty error string.
-      record(
-        'KEYED: no unexpected global failure while the mission runs',
-        failed.length === 0,
-        failed.length
-          ? `chip showed: ${failed.join(' | ')}`
-          : `firms row="${state.firmsError ?? 'none'}"; chip states seen: ${chip.join(' → ') || 'none'}`,
-      );
-    }
-    record(
-      'no mission turns on the bundled infrastructure layers any more',
-      !state.layers['local-datacenters'] && !state.layers['local-dams']
-        && !state.layers['telegeography-submarine-cables'],
-      'the removed tile left nothing enabling ~5,700 entities at globe scale',
-    );
-    shots.push(await shoot(page, 'mission-environmental'));
+    // ── Single-click launch outcome ─────────────────────────────────────────
+    await section('launch-keyhole', async () => {
+      await open(page, { query: '?welcome=1', errorSink: consoleErrors });
+      await page.evaluate(() => {
+        const camera = window.__godsEyeView.viewer.camera;
+        camera.cancelFlight();
+        camera.setView({ destination: camera.position.constructor.fromDegrees(-97.7431, 30.2672, 100000) });
+      });
+      const beforeLaunch = await appState(page);
+      await launchKeyhole(page);
+      const state = await appState(page);
+      record('ENTER KEYHOLE closes the welcome card and writes the session flag only',
+        !(await launcherVisible(page)) && state.session !== null && state.durable === null,
+        `session=${state.session} durable=${state.durable}`);
+      record('ENTER KEYHOLE leaves layers, context mode, and detection untouched',
+        Object.values(state.layers).every((on) => !on) && state.contextMode === null && state.detectionOverridden === false,
+        `contextMode=${state.contextMode} detectionOverridden=${state.detectionOverridden}`);
+      record('ENTER KEYHOLE never commandeers the camera',
+        beforeLaunch.heightKm === 100 && state.heightKm === beforeLaunch.heightKm,
+        `${beforeLaunch.heightKm} → ${state.heightKm} km (expected 100 → 100 km)`);
+      shots.push(await shoot(page, 'launch-keyhole'));
     });
 
-    await section('mission-contacts', async () => {
-    await open(page, { query: "?welcome=1", errorSink: consoleErrors });
-    await pick(page, 'contacts');
-    state = await appState(page);
-    record('LIVE CONTACTS activates the Contacts context mode', state.contextMode === 'flights',
-      `contextMode=${state.contextMode}`);
-    const panelOpen = await page.evaluate(() => {
-      const panel = document.getElementById('global-context-panel');
-      return !!panel && !panel.classList.contains('collapsed');
-    });
-    record('LIVE CONTACTS reveals the Context panel', panelOpen);
-    record('LIVE CONTACTS still leaves the detection override untouched',
-      state.detectionOverridden === false, `_detectionUserOverridden=${state.detectionOverridden}`);
-    shots.push(await shoot(page, 'mission-contacts'));
-    });
-
-    await section('mission-space', async () => {
-    await open(page, { query: "?welcome=1", errorSink: consoleErrors });
-    await pick(page, 'space-missions');
-    state = await appState(page);
-    record('SPACE MISSIONS activates its context mode', state.contextMode === 'space-missions',
-      `contextMode=${state.contextMode}`);
-    shots.push(await shoot(page, 'mission-space-missions'));
-    });
-
-    await section('mission-explore', async () => {
-    await open(page, { query: "?welcome=1", errorSink: consoleErrors });
-    const beforeExplore = await appState(page);
-    await pick(page, 'explore');
-    state = await appState(page);
-    record('EXPLORE MANUALLY enables no layer and no context mode',
-      Object.values(state.layers).every((on) => !on) && state.contextMode === null,
-      Object.entries(state.layers).filter(([, on]) => on).map(([id]) => id).join(', ') || 'nothing enabled');
-    // The real claim is that Explore issues no camera command of its own: the
-    // arrival fly-in owns the camera and must still be heading down, not out.
-    record('EXPLORE MANUALLY never commandeers the camera',
-      (state.heightKm ?? 0) < 12000 && (state.heightKm ?? 1e9) <= (beforeExplore.heightKm ?? 1e9),
-      `${beforeExplore.heightKm} → ${state.heightKm} km (globe would be 18000)`);
-    shots.push(await shoot(page, 'mission-explore'));
+    await section('backdrop', async () => {
+      await open(page, { query: '?welcome=1', errorSink: consoleErrors });
+      const backdrop = await page.evaluate(() => {
+        const el = document.querySelector('.first-run-backdrop');
+        if (!el) return null;
+        const style = getComputedStyle(el);
+        return {
+          filter: style.backdropFilter || style.webkitBackdropFilter || 'none',
+          background: style.backgroundColor,
+          pointerEvents: style.pointerEvents,
+        };
+      });
+      record('the welcome backdrop softens the rails without blocking pointer input',
+        !!backdrop && backdrop.filter !== 'none' && backdrop.background !== 'rgba(0, 0, 0, 0)'
+          && backdrop.pointerEvents === 'none',
+        JSON.stringify(backdrop));
     });
 
     // ── Viewports ───────────────────────────────────────────────────────────
     await section('viewports', async () => {
-    // Portrait phone, LANDSCAPE phone (the short viewport that clipped the card
-    // at both ends before it grew a max-height), and a small desktop window.
     const VIEWPORTS = [
-      { name: 'mobile-375', width: 375, height: 812, dpr: 2, label: '375 x 812 portrait phone' },
+      { name: 'mobile-390', width: 390, height: 844, dpr: 2, label: '390 x 844 portrait phone' },
       { name: 'landscape-667', width: 667, height: 390, dpr: 2, label: '667 x 390 landscape phone' },
       { name: 'desktop-800', width: 800, height: 600, dpr: 1, label: '800 x 600 small desktop' },
     ];
     for (const vp of VIEWPORTS) {
       await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: vp.dpr });
-      await open(page, { query: "?welcome=1", errorSink: consoleErrors });
+      await open(page, { query: '?welcome=1', errorSink: consoleErrors });
       const box = await page.evaluate((sel) => {
         const node = document.querySelector(sel);
         if (!node) return null;
         const rect = node.getBoundingClientRect();
         const list = node.querySelector('.first-run-choices');
         const checkbox = node.querySelector('[data-first-run-suppress]');
+        const primary = node.querySelector('[data-first-run-primary]');
+        const hero = node.querySelector('.first-run-preview--god');
         const cb = checkbox?.getBoundingClientRect();
+        const pb = primary?.getBoundingClientRect();
+        const hb = hero?.getBoundingClientRect();
         return {
           top: Math.round(rect.top), bottom: Math.round(rect.bottom),
           left: Math.round(rect.left), right: Math.round(rect.right),
           vw: window.innerWidth, vh: window.innerHeight,
           listScrolls: !!list && list.scrollHeight > list.clientHeight + 1,
-          // The checkbox and the status line live OUTSIDE the scrolling list, so
-          // they must be on screen at every height, scrollable list or not.
           checkboxOnScreen: !!cb && cb.top >= 0 && cb.bottom <= window.innerHeight,
+          primaryOnScreen: !!pb && pb.top >= 0 && pb.bottom <= window.innerHeight,
+          heroVisible: !!hb && hb.height >= 90,
         };
       }, LAUNCHER);
       const fits = !!box && box.top >= 0 && box.bottom <= box.vh
         && box.left >= 0 && box.right <= box.vw;
       record(
-        `the launcher fits a ${vp.label} with no clipping`,
+        `card fits a ${vp.label} with no clipping`,
         fits,
         box ? `${box.left},${box.top} → ${box.right},${box.bottom} in ${box.vw}x${box.vh}${box.listScrolls ? ' (list scrolls)' : ''}` : 'absent',
       );
-      record(`"Don't show this again" stays on screen at ${vp.width}x${vp.height}`,
-        !!box?.checkboxOnScreen);
-
-      // Discoverability: if the list scrolls, the LAST tile must still peek
-      // above the fold. A fold that lands exactly between tiles looks like a
-      // complete list of four, and the fifth mission is simply never found.
-      const peek = await page.evaluate((sel) => {
-        const node = document.querySelector(sel);
-        const list = node?.querySelector('.first-run-choices');
-        if (!list) return null;
-        list.scrollTop = 0;
-        const tiles = [...list.querySelectorAll('[data-first-run-choice]')];
-        const last = tiles[tiles.length - 1];
-        if (!last) return null;
-        const listBox = list.getBoundingClientRect();
-        const lastBox = last.getBoundingClientRect();
-        const visible = Math.max(0, Math.min(listBox.bottom, lastBox.bottom) - Math.max(listBox.top, lastBox.top));
-        return {
-          scrolls: list.scrollHeight > list.clientHeight + 1,
-          fraction: lastBox.height ? visible / lastBox.height : 0,
-          label: last.dataset.firstRunChoice,
-        };
-      }, LAUNCHER);
-      record(
-        `the last mission is discoverable at ${vp.width}x${vp.height}`,
-        !!peek && (!peek.scrolls || peek.fraction >= 0.25),
-        peek
-          ? `${peek.label} ${(peek.fraction * 100).toFixed(0)}% visible${peek.scrolls ? ' (list scrolls)' : ' (no scroll needed)'}`
-          : 'absent',
-      );
-
-      // Every tile plus the checkbox must still be reachable by Tab when the
-      // list scrolls — and reaching one must bring it into view.
-      const reach = await page.evaluate(async (sel) => {
-        const node = document.querySelector(sel);
-        if (!node) return null;
-        const targets = [...node.querySelectorAll('[data-first-run-choice], [data-first-run-suppress]')];
-        const offscreen = [];
-        for (const target of targets) {
-          target.focus();
-          await new Promise((resolve) => requestAnimationFrame(resolve));
-          const rect = target.getBoundingClientRect();
-          const host = node.getBoundingClientRect();
-          if (document.activeElement !== target
-            || rect.bottom <= host.top || rect.top >= host.bottom) {
-            offscreen.push(target.dataset.firstRunChoice || 'suppress-checkbox');
-          }
-        }
-        return { count: targets.length, offscreen };
-      }, LAUNCHER);
-      // Derived, not a magic number: every rendered tile plus the checkbox.
-      // A hardcoded count silently turns into a failure the day the menu
-      // changes, which is exactly what it did when a tile was removed.
-      const expectedFocusable = await page.$$eval(
-        '[data-first-run-choice]', (nodes) => nodes.length,
-      ) + 1;
-      record(
-        `every tile and the checkbox are keyboard-reachable at ${vp.width}x${vp.height}`,
-        !!reach && reach.count === expectedFocusable && reach.offscreen.length === 0,
-        reach
-          ? `${reach.count}/${expectedFocusable} focusable${reach.offscreen.length ? `, unreachable: ${reach.offscreen.join(', ')}` : ''}`
-          : 'absent',
-      );
-      // The reachability probe above tabs to the last tile and scrolls the list
-      // with it. Put it back to the top so the taste-pass shot shows what a
-      // visitor actually opens on.
-      await page.evaluate((sel) => {
-        const list = document.querySelector(sel)?.querySelector('.first-run-choices');
-        if (list) list.scrollTop = 0;
-        document.activeElement?.blur?.();
-      }, LAUNCHER);
+      record(`checkbox, CTA, and Keyhole hero stay visible at ${vp.width}x${vp.height}`,
+        !!box?.checkboxOnScreen && !!box?.primaryOnScreen && !!box?.heroVisible);
       await sleep(250);
       shots.push(await shoot(page, `launcher-${vp.name}`));
     }

@@ -2,15 +2,84 @@ import {
   normalizeRoadMode,
   resolveRoadMode,
   roadModesSimulate,
+  trafficSourceLabel,
 } from './roadModes.js';
 import {
   trafficBucketTier,
   trafficStyleProfile,
 } from '../../data/trafficPresetStyle.js';
-import { TRAFFIC_TIMING_ENABLED } from './policy.js';
+import {
+  TRAFFIC_TIMING_ENABLED,
+  VEHICLE_SCALE_BY_DISTANCE,
+  VEHICLE_TRUE_SIZE_M,
+} from './policy.js';
+import { spriteScaleForPixelSize, TRAFFIC_DOT_STYLES } from './sprites.js';
+import { stableSampleHash } from '../../data/detectionCohort.js';
+import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
 import { t, translateKnown } from '../../i18n/index.js';
+import { canvasOf, findCamera, findFrame } from '../../render/rendererOf.js';
+import { trafficAnalystRecords } from './records.js';
 
-export function createControls({ state: layerState, services, parts, source }) {
+/** Street-level ambient bracket alpha multiplier (close zoom <= 350 m). */
+const BRACKET_ALPHA_NEAR = Object.freeze({
+  veh_jam: 1.0,
+  veh_slow: 0.96,
+  veh_free: 0.92,
+  veh_nodata: 0.72,
+  vehicle: 0.88,
+});
+/** City-overview ambient bracket alpha floor (>= 1200 m) to prevent freeway hash. */
+const BRACKET_ALPHA_FAR = Object.freeze({
+  veh_jam: 0.85,
+  veh_slow: 0.58,
+  veh_free: 0.36,
+  veh_nodata: 0.28,
+  vehicle: 0.38,
+});
+const BRACKET_TAPER_NEAR_M = 350;
+const BRACKET_TAPER_FAR_M = 1200;
+const BRACKET_DAYLIGHT_CASING_MAX_M = 450;
+const DOT_BRACKET_HALF_W_PX = 8;
+const DOT_BRACKET_HALF_H_PX = 6;
+const VEHICLE_BRACKET_MIN_HALF_PX = 6;
+const VEHICLE_BRACKET_MAX_HALF_PX = 48;
+
+/**
+ * Smoothly taper vehicle bracket opacity with camera altitude so close-up
+ * street reticles stay crisp while city-scale freeways stay calm (jammed
+ * corridors stay prominent).
+ * @param {string|undefined} tier
+ * @param {number|undefined} camHeight Camera altitude (m).
+ * @returns {number}
+ */
+export function trafficBracketAlphaForAltitude(tier, camHeight) {
+  const key = tier || 'vehicle';
+  const nearAlpha = BRACKET_ALPHA_NEAR[key] ?? BRACKET_ALPHA_NEAR.vehicle;
+  if (!Number.isFinite(camHeight) || camHeight <= BRACKET_TAPER_NEAR_M) {
+    return nearAlpha;
+  }
+  const farAlpha = BRACKET_ALPHA_FAR[key] ?? BRACKET_ALPHA_FAR.vehicle;
+  if (camHeight >= BRACKET_TAPER_FAR_M) return farAlpha;
+  const u =
+    (camHeight - BRACKET_TAPER_NEAR_M) /
+    (BRACKET_TAPER_FAR_M - BRACKET_TAPER_NEAR_M);
+  return nearAlpha + (farAlpha - nearAlpha) * u;
+}
+
+function vehicleDistanceScale(camPos, pos) {
+  if (!camPos || !pos) return VEHICLE_SCALE_BY_DISTANCE.nearValue;
+  const dx = camPos.x - pos.x;
+  const dy = camPos.y - pos.y;
+  const dz = camPos.z - pos.z;
+  const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const { near, nearValue, far, farValue } = VEHICLE_SCALE_BY_DISTANCE;
+  if (dist <= near) return nearValue;
+  if (dist >= far) return farValue;
+  const t = (dist - near) / (far - near);
+  return nearValue + (farValue - nearValue) * t;
+}
+
+export function createControls({ state: layerState, parts, source }) {
   /** One status line: feed, drawn road source, then degraded-coverage notes. */
   function roadStatusLabel(feed) {
     const source = layerState._roadSource;
@@ -62,7 +131,7 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     icon: '🚗',
 
-    source: 'OpenStreetMap / TomTom',
+    source: source?.label ?? trafficSourceLabel(layerState._roadModes),
 
     /** @type {number} Zero — layer is self-managed via camera listener + preRender */
     updateInterval: 0,
@@ -108,19 +177,21 @@ export function createControls({ state: layerState, services, parts, source }) {
             parts.viewport.onCameraChanged({ immediate: true });
         }
       }
+      // Migrate removed pulse-flow param onto unified glow lines.
+      const linesParam =
+        typeof params.lines === 'boolean'
+          ? params.lines
+          : params.lineStyle === 'pulse'
+            ? true
+            : undefined;
       if (
-        typeof params.lines === 'boolean' &&
-        params.lines !== layerState._showLines
+        typeof linesParam === 'boolean' &&
+        linesParam !== layerState._showLines
       ) {
-        layerState._showLines = params.lines;
-        // Rebuild in place from the roads on screen: no refetch, no respawn.
-        if (layerState._enabled)
-          parts.rendering.rebuildHeatLines(
-            parts.rendering.visibleRoadsForAltitude(
-              layerState._roads,
-              layerState._lastRenderAltitude,
-            ),
-          );
+        layerState._showLines = linesParam;
+        if (layerState._enabled) {
+          parts.style?.restyleDotsInPlace?.();
+        }
       }
       if (
         typeof params.dots === 'boolean' &&
@@ -128,10 +199,11 @@ export function createControls({ state: layerState, services, parts, source }) {
       ) {
         layerState._showDots = params.dots;
         // Hidden dots are kept, so showing them again is instant.
-        if (layerState._enabled && layerState._pointCollection)
-          layerState._pointCollection.show = params.dots;
+        if (layerState._enabled && layerState._dotSet)
+          layerState._dotSet.show = params.dots;
         parts.animation.syncRenderDemand();
-        layerState._viewer?.scene?.requestRender?.();
+        if (layerState._viewer)
+          findFrame(layerState._viewer)?.requestRender?.('traffic');
       }
       if (typeof params.densityScale === 'number') {
         layerState._densityScale = Math.max(
@@ -150,7 +222,22 @@ export function createControls({ state: layerState, services, parts, source }) {
         for (const dot of layerState._dots) {
           dot.baseMps *= ratio;
           dot.mps *= ratio;
+          dot.dirty = true;
         }
+        parts.animation?.flushDirtyDots?.();
+      }
+      const rawDotStyle =
+        params.dotStyle === 'streaks' ? 'dots' : params.dotStyle;
+      const nextDotStyle =
+        rawDotStyle === 'vehicles' && !layerState._vehicleSprites
+          ? 'dots'
+          : rawDotStyle;
+      if (
+        TRAFFIC_DOT_STYLES.includes(nextDotStyle) &&
+        nextDotStyle !== layerState._dotStyle
+      ) {
+        layerState._dotStyle = nextDotStyle;
+        parts.style?.restyleDotsInPlace?.(true);
       }
       if (
         layerState._densityScale !== previousDensity &&
@@ -197,6 +284,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         roadMode: layerState._roadMode,
         lines: layerState._showLines,
         dots: layerState._showDots,
+        dotStyle: layerState._dotStyle,
         densityScale: layerState._densityScale,
         speedScale: layerState._speedScale,
         uncoveredRoads: layerState._uncoveredMode,
@@ -239,14 +327,32 @@ export function createControls({ state: layerState, services, parts, source }) {
       };
       const dots = {
         id: 'dots',
-        label: t('Dots'),
-        title: live ? t('Moving dots colored by live flow') : t('Moving dots'),
+        label: t('Markers'),
+        title: live
+          ? t('Moving traffic markers colored by live flow')
+          : t('Moving traffic markers'),
         active: layerState._showDots,
         params: { dots: !layerState._showDots },
       };
-      // Lines need live flow. Dots, once hidden (a live choice, a restore or
+      // Lines need live flow. Markers, once hidden (a live choice, a restore or
       // a share link), stay offered so they can always be shown again.
       const toggles = live ? [lines, dots] : layerState._showDots ? [] : [dots];
+      const styleOptions = [
+        {
+          id: 'traffic-style-vehicles',
+          label: t('Vehicles'),
+          title: t('Top-down overhead micro-vehicles'),
+          active: layerState._dotStyle === 'vehicles',
+          params: { dotStyle: 'vehicles' },
+        },
+        {
+          id: 'traffic-style-dots',
+          label: t('Dots'),
+          title: t('GPU-instanced moving dots'),
+          active: layerState._dotStyle === 'dots',
+          params: { dotStyle: 'dots' },
+        },
+      ];
       return {
         chips: [
           ...(modes.length > 1
@@ -260,65 +366,167 @@ export function createControls({ state: layerState, services, parts, source }) {
             : []),
           ...toggles,
         ],
+        segmented:
+          layerState._showDots && layerState._vehicleSprites
+            ? {
+                id: 'traffic-style',
+                label: t('Style'),
+                ariaLabel: t('Traffic visual style'),
+                options: styleOptions,
+              }
+            : null,
       };
     },
 
     /**
-     * Return a sub-sampled list of active dot positions for detection overlays
-     * (e.g. CCTV bounding-box rendering).
-     *
-     * Uses a deterministic stride-based sampling so different seeds yield
-     * non-overlapping subsets without sorting or shuffling.
+     * Return compact, thinned detection brackets for moving dots plus stable
+     * corridor-anchored `JAM` callouts (rebuilt only on road/flow updates).
      *
      * @param {Object}  [options]
      * @param {number}  [options.maxCount] - Maximum objects to return (defaults to all).
-     * @param {number}  [options.seed]     - Integer seed to offset the sampling start.
-     * @returns {Array<{position:Cesium.Cartesian3, id:string, type:string}>}
+     * @returns {Array<{position:{x:number, y:number, z:number}, id:string, type:string}>}
      */
     getDetectableObjects(options = {}) {
-      // Hidden dots are not on screen to detect.
-      if (
-        !layerState._enabled ||
-        !layerState._showDots ||
-        layerState._dots.length === 0
-      )
-        return [];
+      const result = (layerState._detectResult ??= []);
+      result.length = 0;
+      if (!layerState._enabled) return result;
+      const liveMode = layerState._liveMode === true;
+      const jamCallouts =
+        liveMode && (layerState._showDots || layerState._showLines)
+          ? layerState._jamCallouts || []
+          : [];
+      const dotsVisible = layerState._showDots && layerState._dots.length > 0;
+      if (!dotsVisible && !jamCallouts.length) return result;
+
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
-        : layerState._dots.length;
-      const seed = Number.isFinite(options.seed) ? Math.floor(options.seed) : 0;
-      // Stride-based sampling: step through dots evenly to get ~maxCount samples
-      const stride = Math.max(1, Math.ceil(layerState._dots.length / maxCount));
-      const start = seed % stride;
+        : Infinity;
+      const dotMax = Math.max(0, maxCount - jamCallouts.length);
 
-      const result = [];
-      for (let i = start; i < layerState._dots.length; i += stride) {
-        const pos = layerState._dots[i].point.position;
-        if (!pos) continue;
-        const entry = {
-          position: pos,
-          id: `VEH-${String(layerState._dots[i].id).padStart(4, '0')}`,
-          type: 'VEH',
-        };
-        // Live mode: the detection bracket carries the congestion signal —
-        // its canvas sits ABOVE the post-FX chain, so tier colors survive
-        // every preset (owner round 2: "bounding boxes do the heavy
-        // lifting"). Keyless mode sets no tier: contacts keep the stock
-        // 'vehicle' bracket and the keyless experience stays untouched.
-        if (layerState._liveMode) {
-          const tier = trafficBucketTier(layerState._dots[i].bucket || 'sim');
-          if (tier) entry.tier = tier;
+      if (dotsVisible && dotMax > 0) {
+        const total = layerState._dots.length;
+        const threshold =
+          dotMax >= total
+            ? 0x100000000
+            : Math.floor((0x100000000 * dotMax) / total);
+        const pool = (layerState._detectPool ??= []);
+        const now = layerState._gpuDots ? Date.now() : 0;
+        const isVehicles = layerState._dotStyle === 'vehicles';
+        const camPose = layerState._viewer
+          ? findCamera(layerState._viewer)?.pose?.()
+          : null;
+        const rawCamHeight = camPose?.height;
+        const viewGroundH = Number.isFinite(layerState._viewHeightEstimate)
+          ? layerState._viewHeightEstimate
+          : 0;
+        const camAgl = Number.isFinite(rawCamHeight)
+          ? Math.max(0, rawCamHeight - viewGroundH)
+          : undefined;
+        const viewportH =
+          isVehicles && camPose
+            ? canvasOf(layerState._viewer)?.clientHeight || 0
+            : 0;
+        const camPos = camPose?.position || null;
+        const bracketCasing = Boolean(
+          layerState._stylePreset === 'normal' &&
+          Number.isFinite(camAgl) &&
+          camAgl < BRACKET_DAYLIGHT_CASING_MAX_M,
+        );
+
+        for (let i = 0; i < total; i++) {
+          const dot = layerState._dots[i];
+          if (dot.point?.show === false) continue;
+          const hash = stableSampleHash('traffic', dot.id);
+          if (threshold < 0x100000000 && hash >= threshold) continue;
+          const tier = liveMode
+            ? trafficBucketTier(dot.bucket || 'sim')
+            : undefined;
+          const bracketAlpha = trafficBracketAlphaForAltitude(tier, camAgl);
+
+          const pos = layerState._gpuDots
+            ? parts.animation?.syncDotPosition?.(dot, now) || dot.point.pos
+            : dot.point.pos;
+          if (!pos) continue;
+
+          let halfW = DOT_BRACKET_HALF_W_PX;
+          let halfH = DOT_BRACKET_HALF_H_PX;
+          if (isVehicles && camPose && viewportH > 0) {
+            const basePx = Math.max(
+              dot.icon?.size?.[0] || 20,
+              dot.icon?.size?.[1] || 20,
+            );
+            const scale =
+              dot.icon?.scale ||
+              spriteScaleForPixelSize('vehicles', dot.nominalSize);
+            const symPx = basePx * scale * vehicleDistanceScale(camPos, pos);
+            const trueSizeM = layerState._iconTrueSize
+              ? dot.icon?.trueSizeM || VEHICLE_TRUE_SIZE_M
+              : 0;
+            const mpp =
+              trueSizeM > 0 ? cssMetersPerPixel(camPose, pos, viewportH) : 0;
+            const drawnPx =
+              mpp > 0 ? iconDrawnPx(symPx, trueSizeM, mpp) : symPx;
+            const half = Math.max(
+              VEHICLE_BRACKET_MIN_HALF_PX,
+              Math.min(
+                VEHICLE_BRACKET_MAX_HALF_PX,
+                Math.ceil(drawnPx * 0.4) + 3,
+              ),
+            );
+            halfW = half;
+            halfH = half;
+          }
+
+          const slot = result.length;
+          let entry = pool[slot];
+          if (!entry) {
+            entry = {
+              position: null,
+              sourceId: 0,
+              id: '',
+              metric: '',
+              type: 'VEH',
+              tier: undefined,
+              salience: 0,
+              depthTested: true,
+              bracketHalfWidth: halfW,
+              bracketHalfHeight: halfH,
+              bracketAlpha: 1,
+              bracketCasing: false,
+            };
+            pool[slot] = entry;
+          }
+          entry.position = pos;
+          entry.sourceId = dot.id;
+          // Individual dots are bracket-only (corridor callouts carry JAM text).
+          entry.id = '';
+          entry.metric = '';
+          entry.type = 'VEH';
+          entry.tier = tier;
+          entry.salience = 0;
+          entry.depthTested = true;
+          entry.bracketHalfWidth = halfW;
+          entry.bracketHalfHeight = halfH;
+          entry.bracketAlpha = bracketAlpha;
+          entry.bracketCasing = bracketCasing;
+          result.push(entry);
+          if (result.length >= dotMax) break;
         }
-        result.push(entry);
-        if (result.length >= maxCount) break;
+      }
+
+      // Append corridor-anchored JAM callouts last so they are never sampled out.
+      for (let i = 0; i < jamCallouts.length && result.length < maxCount; i++) {
+        result.push(jamCallouts[i]);
       }
       return result;
     },
 
     /** Visit stable dot identities and their owning geometry without allocating snapshots. */
     visitMotionDots(visitor) {
+      const now = layerState._gpuDots ? Date.now() : 0;
       for (let i = 0; i < layerState._dots.length; i++) {
         const dot = layerState._dots[i];
+        if (layerState._gpuDots) parts.animation?.syncDotPosition?.(dot, now);
         visitor(dot.id, dot.road.key, dot.point, dot.road);
       }
     },
@@ -364,6 +572,11 @@ export function createControls({ state: layerState, services, parts, source }) {
       };
     },
 
+    /** The drawn road segments as plain records (records.js). */
+    getAnalystRecords(maxCount = Infinity) {
+      return trafficAnalystRecords(layerState, maxCount);
+    },
+
     getStats() {
       // Outstanding flow work counts as loading: the paint race can leave a
       // TomTom request in flight after the roads have settled, and the shared
@@ -402,6 +615,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         motion: { ...layerState._motion },
         surfaceBudgetOmitted: layerState._surfaceBudgetOmitted || 0,
         lastUpdate: layerState._lastUpdate,
+        recordsRevision: layerState._flowRevision,
         loading,
         mode: feed.mode,
         // Cached proxy tiles (TomTom budget spent or upstream failing): the
@@ -439,7 +653,11 @@ export function createControls({ state: layerState, services, parts, source }) {
         closedRoads: layerState._closedRoads,
         // Jam-viz prototype diagnostics (additive — harness contract untouched).
         heatLines: layerState._heatLineCount,
+        jamCallouts: layerState._jamCallouts?.length || 0,
         jamViz: layerState._jamViz,
+        dotStyle: layerState._dotStyle,
+        gpuDots: Boolean(layerState._gpuDots),
+        qualityTier: layerState._qualityTier,
         // Preset-styling diagnostics (additive): active style + profile.
         stylePreset: layerState._stylePreset,
         styleProfile:

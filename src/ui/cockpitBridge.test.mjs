@@ -6,15 +6,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, nextTick } from 'vue';
-import { CockpitViewController } from './cockpitController.js';
+import { CockpitCoordinator } from './cockpitCoordinator.js';
+import { setLocale } from '../i18n/index.js';
 import { useCockpitStore } from './stores/cockpit.js';
+import { radarNames } from './cockpitRadarChart.js';
 import CockpitView from './views/CockpitView.vue';
-import ContextView from './views/ContextView.vue';
+import IntelHudView from './views/IntelHudView.vue';
 import * as Cesium from 'cesium';
+import {
+  bindFakeCesiumCamera,
+  followEntity,
+  followedEntity,
+} from '../testSupport/fakeCameraPort.mjs';
+import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
+import { withEntityRecord } from '../data/entityRecords.js';
 import { vesselCockpitInfo } from '../layers/vessels/cockpitSubject.js';
 import { VesselRecords } from '../layers/vessels/records.js';
+import { recordingContext } from '../testSupport/recordingCanvas.mjs';
 
 const RECORD = Object.freeze({
+  id: '211000000',
   mmsi: '211000000',
   name: 'NORDIC STAR',
   type: '70',
@@ -65,21 +76,64 @@ function vesselLayer(record) {
       enabled && selected
         ? { ...vesselCockpitInfo(selected), seaSurfaceHeightM: 0 }
         : null,
-    setCockpitSubject(mmsi) {
-      calls.push(['subject', mmsi]);
-      subject = mmsi;
+    setCockpitSubject(id) {
+      calls.push(['subject', id]);
+      subject = id;
       return true;
     },
     // Like the layer, leaves out the ship whose bridge the Cockpit rides.
+    bridgeNeighbours(
+      lat,
+      lon,
+      { excludeIds = [], beyondM = null, beyondLimit = 0 } = {},
+    ) {
+      return {
+        next:
+          [NEIGHBOUR, record].find(
+            ({ id }) => id !== subject && !excludeIds.includes(id),
+          ) ?? null,
+        beyond:
+          Number.isFinite(beyondM) && beyondLimit > 0
+            ? [
+                {
+                  id: 'outside-scope',
+                  name: 'Far ferry',
+                  distanceM: 20_000,
+                  stale: true,
+                },
+              ]
+            : [],
+      };
+    },
     getRadarContacts(lat, lon, rangeM, maxCount) {
       radarQueries.push({ lat, lon, rangeM, maxCount });
       const own = {
         ...NEIGHBOUR,
-        id: record.mmsi,
+        id: record.id,
         latitude: record.lat,
         longitude: record.lon,
       };
       return [own, NEIGHBOUR].filter((contact) => contact.id !== subject);
+    },
+    hasContact: (id) => id === record.id || id === NEIGHBOUR.id,
+    bridgeSelectable: (id) =>
+      id !== subject && (id === record.id || id === NEIGHBOUR.id),
+    selectBridgeVessel(id) {
+      if (id === record.id) selected = record;
+      else if (id === NEIGHBOUR.id)
+        selected = {
+          ...NEIGHBOUR,
+          lat: NEIGHBOUR.latitude,
+          lon: NEIGHBOUR.longitude,
+        };
+      else return false;
+      return true;
+    },
+    /** Whether trackById follows (a layer that cannot follow says false). */
+    followable: true,
+    trackById(id) {
+      calls.push(['track', id]);
+      return this.followable;
     },
     focusSelectedVessel() {
       calls.push(['focus']);
@@ -88,15 +142,68 @@ function vesselLayer(record) {
   };
 }
 
+/**
+ * The query port over the test's fake scene, as the Cesium adapter answers
+ * it: a position is drawn where `scene.cartesianToCanvasCoordinates` says;
+ * heights come from `scene.sampleHeight` (loaded tiles, at once) and
+ * `scene.sampleHeightMostDetailed` (the full-detail read), per probe.
+ */
+/** The surfaces the bridge's height reads asked for, in order. */
+const surfacesAsked = [];
+
+function sceneQuery(viewer, ports) {
+  const scene = () => viewer.scene;
+  const cartographic = ({ lon, lat }) =>
+    Cesium.Cartographic.fromDegrees(lon, lat);
+  return {
+    ...ports.query,
+    project: (position) =>
+      scene().cartesianToCanvasCoordinates?.(position, {}) ?? null,
+    sampleHeightNow(point, options = {}) {
+      surfacesAsked.push(options.against ?? 'surface');
+      const height = scene().sampleHeight?.(cartographic(point));
+      return Number.isFinite(height) ? height : null;
+    },
+    sampleHeight(points, { mostDetailed = false, against = 'surface' } = {}) {
+      surfacesAsked.push(against);
+      if (
+        !mostDetailed ||
+        typeof scene().sampleHeightMostDetailed !== 'function'
+      )
+        return Promise.resolve(points.map(() => null));
+      // Answered as soon as the scene's read lands, as the adapter does.
+      return scene()
+        .sampleHeightMostDetailed(points.map(cartographic))
+        .then((sampled) =>
+          (sampled || []).map((position) =>
+            Number.isFinite(position?.height)
+              ? {
+                  height: position.height,
+                  confidence: 1,
+                  source: 'tiles',
+                  lod: 'finest',
+                }
+              : null,
+          ),
+        );
+    },
+  };
+}
+
 function fixture(
   t,
-  { bridgeAllowed = true, record = RECORD, aircraftInfo = null } = {},
+  {
+    bridgeAllowed = true,
+    record = RECORD,
+    aircraftInfo = null,
+    services: extraServices = {},
+  } = {},
 ) {
   document.body.replaceChildren();
   const host = document.body.appendChild(document.createElement('div'));
   const pinia = createPinia();
   const app = createApp(
-    defineComponent(() => () => [h(ContextView), h(CockpitView)]),
+    defineComponent(() => () => [h(IntelHudView), h(CockpitView)]),
   ).use(pinia);
   app.mount(host);
   const store = useCockpitStore(pinia);
@@ -114,7 +221,6 @@ function fixture(
   // Each placed camera: where it is and where it looks.
   const shots = [];
   const viewer = {
-    trackedEntity: undefined,
     clock: { currentTime: null },
     camera: {
       cancelFlight() {},
@@ -141,7 +247,14 @@ function fixture(
   const disableFlights = () => {
     flightsEnabled = false;
   };
-  const cockpit = new CockpitViewController(viewer, {
+  // The Cockpit drives the camera, reads frames and queries the scene
+  // through ports: the Cesium camera port over the fake camera, and a query
+  // that answers from the test's scene (`sceneQuery`).
+  const ports = fakeScenePorts(viewer);
+  bindFakeCesiumCamera(viewer, { ...ports, query: sceneQuery(viewer, ports) });
+  const coordinator = new CockpitCoordinator({
+    viewer,
+    cockpitStore: store,
     services: {
       flightsLayer: {
         getTrackedInfo: () => (flightsEnabled ? aircraftInfo : null),
@@ -158,17 +271,43 @@ function fixture(
       // Open water: no rendered floor above the sea surface.
       cachedGroundFloor: () => null,
       GROUND_FLOOR_LIFT_M: 0,
+      ...extraServices,
     },
-    // The aircraft gate stays shut: the bridge must not depend on Contacts.
-    isEntryAllowed: () => Boolean(aircraftInfo),
-    isBridgeEntryAllowed: () => bridgeAllowed,
-    publish: {
-      presence: (view) => store.publishPresence(view),
-      instruments: (view) => store.publishInstruments(view),
-      route: (view) => store.publishRoute(view),
-      radar: (view) => store.publishRadar(view),
+    operations: {
+      publishCockpit: {
+        presence: store.publishPresence,
+        instruments: store.publishInstruments,
+        route: store.publishRoute,
+        radar: store.publishRadar,
+      },
+      _stampNavigation() {},
     },
+    // The coordinator reads the chart's layers (Sea Marks, the loaded
+    // cables) from the data manager; a chart fixture's `chartLayers` answers.
+    readDataManager: () => ({
+      isEnabled: (layerId) =>
+        layerId === 'ais-live-vessels'
+          ? bridgeAllowed
+          : layerId === 'sea-marks'
+            ? extraServices.chartLayers?.().seaMarks === true
+            : layerId === 'flights' && flightsEnabled && Boolean(aircraftInfo),
+      layers: new Map([
+        [
+          'telegeography-submarine-cables',
+          {
+            module: {
+              loadedCables: () => extraServices.chartLayers?.().cables ?? null,
+            },
+          },
+        ],
+      ]),
+    }),
+    readContext: () => null,
+    readActiveStyle: () => 'normal',
+    enterPanels() {},
+    exitPanels() {},
   });
+  const { cockpitView: cockpit } = coordinator;
   // The briefing and signals have their own tests; the bridge keeps only
   // what it shows and owns.
   Object.assign(cockpit, {
@@ -185,7 +324,7 @@ function fixture(
   if (aircraftInfo)
     Object.assign(cockpit, { updateContext() {}, updateRoute() {} });
   t.after(() => {
-    cockpit.stop();
+    coordinator.stop();
     app.unmount();
     document.body.classList.remove('cockpit-mode');
   });
@@ -230,22 +369,55 @@ async function settle() {
   await Promise.resolve();
 }
 
-test('a selected vessel offers a BRIDGE entry without Contacts', async (t) => {
-  const { $, cockpit } = fixture(t);
+test('a selected vessel offers a bridge entry without Contacts', async (t) => {
+  const { cockpit } = fixture(t);
   cockpit.syncEntry();
   await nextTick();
-  const entry = $('#cockpit-entry');
-  assert.equal(entry.hidden, false);
-  assert.match(entry.textContent, /directions_boat/);
-  assert.match(entry.textContent, /BRIDGE/);
-  assert.equal($('#tr3b-toggle').hidden, true, 'TR-3B stays aircraft-only');
+  assert.equal(cockpit.presence.entryAvailable, true);
+  assert.equal(cockpit.presence.entryKind, 'vessel');
+  assert.equal(
+    cockpit.presence.entryLayerId,
+    'ais-live-vessels',
+    'its card offers the bridge view',
+  );
+  assert.equal(cockpit.presence.tr3b, null, 'TR-3B stays aircraft-only');
 });
 
-test('a shut bridge gate keeps the entry hidden', async (t) => {
-  const { $, cockpit } = fixture(t, { bridgeAllowed: false });
+test('card entry rejects a changed candidate and presence follows same-layer selection', (t) => {
+  const { cockpit, vessels, store } = fixture(t);
+  cockpit.syncEntry();
+  assert.equal(cockpit.presence.entryId, RECORD.id);
+  const next = { ...RECORD, id: '211000002', name: 'SECOND SHIP' };
+  vessels.select(next);
+  store.act('enter', {
+    layerId: 'ais-live-vessels',
+    id: RECORD.id,
+  });
+  assert.equal(
+    cockpit.active,
+    false,
+    'a stale card cannot enter the new selected ship',
+  );
+  assert.deepEqual(vessels.calls, []);
+  cockpit.syncEntry();
+  assert.equal(
+    cockpit.presence.entryId,
+    next.id,
+    'same-layer selection republishes its identity',
+  );
+  store.act('enter', {
+    layerId: 'ais-live-vessels',
+    id: next.id,
+  });
+  assert.equal(cockpit.active, true);
+  assert.deepEqual(vessels.calls, [['subject', next.id]]);
+});
+
+test('a shut bridge gate offers no entry', async (t) => {
+  const { cockpit } = fixture(t, { bridgeAllowed: false });
   cockpit.syncEntry();
   await nextTick();
-  assert.equal($('#cockpit-entry').hidden, true);
+  assert.equal(cockpit.presence.entryAvailable, false);
   assert.equal(cockpit.enter(), false);
 });
 
@@ -253,11 +425,11 @@ test('entering the bridge hides the vessel and shows bridge readouts', async (t)
   const { $, cockpit, vessels } = fixture(t);
   cockpit.syncEntry();
   await nextTick();
-  $('#cockpit-entry').click();
+  cockpit.enter();
   await settle();
   assert.equal(cockpit.active, true);
   assert.equal(cockpit.subjectKind, 'vessel');
-  assert.deepEqual(vessels.calls, [['subject', RECORD.mmsi]]);
+  assert.deepEqual(vessels.calls, [['subject', RECORD.id]]);
   assert.equal(document.body.classList.contains('cockpit-mode'), true);
 
   assert.equal(
@@ -294,7 +466,7 @@ test('entering the bridge names Live AIS Vessels as the ridden layer', async (t)
   assert.deepEqual(rides, ['ais-live-vessels']);
 });
 
-test('exiting the bridge releases the vessel and returns to its map view', async (t) => {
+test('exiting the bridge releases the vessel and follows it again', async (t) => {
   const { $, cockpit, vessels } = fixture(t);
   cockpit.enter();
   await settle();
@@ -303,11 +475,59 @@ test('exiting the bridge releases the vessel and returns to its map view', async
   assert.equal(cockpit.active, false);
   assert.equal(cockpit.subjectKind, null);
   assert.deepEqual(vessels.calls, [
-    ['subject', RECORD.mmsi],
+    ['subject', RECORD.id],
     ['subject', null],
-    ['focus'],
+    ['track', RECORD.id],
   ]);
   assert.match($('#map-view-switch').textContent, /EXIT COCKPIT/);
+});
+
+test('a vessel that cannot be followed after the bridge gets its map view', async (t) => {
+  const { cockpit, vessels } = fixture(t);
+  cockpit.enter();
+  await settle();
+  vessels.followable = false;
+  cockpit.exit();
+  await settle();
+  assert.deepEqual(vessels.calls, [
+    ['subject', RECORD.id],
+    ['subject', null],
+    ['track', RECORD.id],
+    ['focus'],
+  ]);
+});
+
+test('an exit that keeps the camera neither follows nor focuses the vessel', async (t) => {
+  const { cockpit, vessels } = fixture(t);
+  cockpit.enter();
+  await settle();
+  cockpit.exit({ restoreTracking: false });
+  await settle();
+  assert.deepEqual(vessels.calls, [
+    ['subject', RECORD.id],
+    ['subject', null],
+  ]);
+});
+
+test('bridge radar controls ride the closest vessel and return without leaving the cockpit', async (t) => {
+  const { $, cockpit, store } = fixture(t);
+  cockpit.enter();
+  await settle();
+  const next = $('#cockpit-radar button[aria-label="Next"]');
+  const previous = $('#cockpit-radar button[aria-label="Previous"]');
+  assert.equal(previous.disabled, true);
+  assert.equal(next.disabled, false);
+  next.click();
+  await settle();
+  assert.equal(cockpit.subjectId, NEIGHBOUR.id);
+  assert.equal(cockpit.active, true);
+  assert.equal(previous.disabled, false);
+  assert.equal(next.disabled, true);
+  assert.ok(!store.radar.contacts.some(({ id }) => id === NEIGHBOUR.id));
+  previous.click();
+  await settle();
+  assert.equal(cockpit.subjectId, RECORD.id);
+  assert.equal(previous.disabled, true);
 });
 
 test('the bridge radar shows nearby ships without its own and steps its range', async (t) => {
@@ -337,6 +557,11 @@ test('the bridge radar shows nearby ships without its own and steps its range', 
   assert.equal($('#cockpit-radar-range').textContent.trim(), '3 NM');
   assert.equal($('.cockpit-radar-count').textContent.trim(), '1 CONTACT');
   assert.equal(document.querySelectorAll('.cockpit-radar-contact').length, 1);
+  assert.match(
+    $('.cockpit-radar-beyond').textContent,
+    /Beyond radar range.*Far ferry.*Stale.*20\s*KM/s,
+  );
+  assert.equal(store.radar.beyond.length, 1);
 
   $('#cockpit-radar-range').click();
   await settle();
@@ -354,6 +579,331 @@ test('the bridge radar shows nearby ships without its own and steps its range', 
   assert.ok(!$('#cockpit-radar') || $('#cockpit-radar').hidden);
 });
 
+test('the radar range and ring spacing agree with their distance (ru)', async (t) => {
+  const { $, cockpit } = fixture(t);
+  t.after(() => setLocale('en'));
+  setLocale('ru');
+  cockpit.enter();
+  await settle();
+  const shown = () => [
+    $('#cockpit-radar-range').textContent.trim(),
+    $('.cockpit-radar-rings').textContent.trim(),
+  ];
+  // The ring spacing is a fraction at the short ranges: Intl.PluralRules
+  // gives 0.75 and 1.5 the form of their own.
+  const expected = [
+    ['3 МОР. МИЛИ', 'КОЛЬЦА 0,75 МОР. МИЛИ'],
+    ['6 МОР. МИЛЬ', 'КОЛЬЦА 1,5 МОР. МИЛИ'],
+    ['12 МОР. МИЛЬ', 'КОЛЬЦА 3 МОР. МИЛИ'],
+    ['24 МОР. МИЛИ', 'КОЛЬЦА 6 МОР. МИЛЬ'],
+  ];
+  for (const [index, labels] of expected.entries()) {
+    if (index) {
+      $('#cockpit-radar-range').click();
+      await settle();
+    }
+    assert.deepEqual(shown(), labels);
+  }
+});
+
+/**
+ * Chart services whose tiles the test answers by hand, and a canvas that
+ * records what the chart paints (happy-dom has no 2D context).
+ */
+function chartFixture(t, { seaMarks = false } = {}) {
+  const requests = { water: [], seamark: [] };
+  let cleared = 0;
+  const loader = (kind) => (z, x, y, signal) =>
+    new Promise((resolve, reject) => {
+      requests[kind].push({ z, x, y, signal, resolve, reject });
+    });
+  const layers = { seaMarks, cables: null };
+  const canvases = [];
+  // The scope's canvas and the painter's north-up one (an OffscreenCanvas)
+  // record what is drawn on them.
+  const prototypes = [HTMLCanvasElement.prototype, OffscreenCanvas.prototype];
+  const getContexts = prototypes.map((prototype) => prototype.getContext);
+  for (const prototype of prototypes)
+    prototype.getContext = function () {
+      this._recording ??= recordingContext();
+      if (!canvases.includes(this)) canvases.push(this);
+      return this._recording;
+    };
+  // happy-dom lays nothing out: the scope's canvas is given its 240 px.
+  Object.defineProperty(HTMLCanvasElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() {
+      return 240;
+    },
+  });
+  t.after(() => {
+    prototypes.forEach((prototype, index) => {
+      prototype.getContext = getContexts[index];
+    });
+    delete HTMLCanvasElement.prototype.clientWidth;
+  });
+  // The scope's canvas is in the page; the north-up chart's is not.
+  const calls = (shown) =>
+    canvases
+      .filter((canvas) => Boolean(canvas.isConnected) === shown)
+      .flatMap((canvas) => canvas._recording.calls);
+  return {
+    requests,
+    layers,
+    cleared: () => cleared,
+    /** Each chart paint starts by clearing the scope's canvas. */
+    paints: () =>
+      calls(true).filter((call) => call.name === 'clearRect').length,
+    /** Sea marks are drawn on the north-up chart. */
+    images: () =>
+      calls(false).filter((call) => call.name === 'drawImage').length,
+    services: {
+      chartSources: {
+        fetchWater: loader('water'),
+        loadSeamark: loader('seamark'),
+        clear() {
+          cleared += 1;
+        },
+      },
+      chartLayers: () => ({ ...layers }),
+    },
+  };
+}
+
+test('the radar chart starts on with names off; CHART repaints once, NAMES not at all', async (t) => {
+  const chart = chartFixture(t);
+  const { $, cockpit, store } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  const chartButton = $('#cockpit-radar-chart');
+  const namesButton = $('#cockpit-radar-names');
+  assert.equal(chartButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(namesButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(store.radar.chartOn, true);
+  assert.equal(store.radar.namesOn, false);
+  assert.ok(chart.requests.water.length > 0, 'the chart asks for its water');
+  assert.match($('.cockpit-radar-credit').textContent, /OpenStreetMap/);
+  assert.doesNotMatch($('.cockpit-radar-credit').textContent, /OpenSeaMap/);
+  assert.equal(document.querySelectorAll('.cockpit-radar-name').length, 0);
+  const tick = async () => {
+    cockpit.updateRadar(cockpit.lastSubjectInfo);
+    await settle();
+  };
+  await tick();
+  const painted = chart.paints();
+  assert.ok(painted >= 1, 'the chart is painted');
+  await tick();
+  assert.equal(chart.paints(), painted, 'nothing changed: no repaint');
+
+  chartButton.click();
+  await settle();
+  assert.equal(store.radar.chartOn, false);
+  assert.equal(chartButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(chart.paints(), painted + 1, 'CHART repaints once');
+  assert.equal($('.cockpit-radar-credit'), null, 'no credit without a chart');
+  await tick();
+  assert.equal(chart.paints(), painted + 1);
+
+  namesButton.click();
+  await settle();
+  assert.equal(store.radar.namesOn, true);
+  assert.equal(namesButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(chart.paints(), painted + 1, 'NAMES repaints nothing');
+  const names = document.querySelectorAll('.cockpit-radar-name');
+  assert.equal(names.length, 1);
+  assert.equal(names[0].textContent.trim(), NEIGHBOUR.name);
+  await tick();
+  assert.equal(chart.paints(), painted + 1);
+  assert.equal(
+    $('.cockpit-radar-contact').getAttribute('title'),
+    NEIGHBOUR.name,
+    'an echo names its ship on hover',
+  );
+});
+
+test('a landed tile repaints the chart on the next tick, once', async (t) => {
+  const chart = chartFixture(t);
+  const { cockpit } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  const painted = chart.paints();
+  chart.requests.water[0].resolve([[0, 0, 1, 0, 1, 1]]);
+  await settle();
+  assert.equal(chart.paints(), painted, 'not before the tick');
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(chart.paints(), painted + 1);
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(chart.paints(), painted + 1);
+});
+
+test('leaving the bridge empties the chart tiles and cancels their requests', async (t) => {
+  const chart = chartFixture(t);
+  const { cockpit } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  const pending = chart.requests.water.slice();
+  assert.ok(pending.length > 0);
+  cockpit.exit();
+  await settle();
+  assert.equal(chart.cleared(), 1, 'the water source is cleared');
+  assert.ok(pending.every((request) => request.signal.aborted));
+  const asked = chart.requests.water.length;
+  cockpit.updateRadar(null);
+  assert.equal(chart.requests.water.length, asked, 'nothing asked after');
+});
+
+test('Sea Marks turned off while its tiles load paints no sea mark', async (t) => {
+  const chart = chartFixture(t, { seaMarks: true });
+  const { $, cockpit } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  assert.match($('.cockpit-radar-credit').textContent, /OpenSeaMap/);
+  const [first, ...rest] = chart.requests.seamark;
+  assert.ok(rest.length > 0, 'sea-mark tiles asked for');
+  first.resolve({ width: 256, height: 256 });
+  await settle();
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(chart.images(), 1, 'a landed sea mark is drawn');
+  chart.layers.seaMarks = false;
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  const drawn = chart.images();
+  for (const request of rest) request.resolve({ width: 256, height: 256 });
+  await settle();
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(chart.images(), drawn, 'no sea mark after Sea Marks is off');
+  assert.doesNotMatch($('.cockpit-radar-credit').textContent, /OpenSeaMap/);
+});
+
+test('a failed TileJSON leaves the plain radar: no land, no water', async (t) => {
+  const chart = chartFixture(t);
+  const { cockpit, store } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  assert.equal(store.radar.chart.show.water, true);
+  const down = Object.assign(new Error('Chart water unavailable'), {
+    sourceDown: true,
+  });
+  for (const request of chart.requests.water) request.reject(down);
+  await settle();
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(store.radar.chart.show.water, false);
+  assert.equal(store.radar.chart.show.chart, true, 'cables and marks stay');
+});
+
+/** Names chosen with the scope laid out `px` wide. */
+function namesAt(px, contacts) {
+  document.body.replaceChildren();
+  const radar = document.body.appendChild(document.createElement('section'));
+  radar.id = 'cockpit-radar';
+  const scope = radar.appendChild(document.createElement('div'));
+  scope.className = 'cockpit-radar-scope';
+  Object.defineProperty(scope, 'clientWidth', { get: () => px });
+  const names = radarNames.call({ radarNamesOn: true }, contacts);
+  document.body.replaceChildren();
+  return names;
+}
+
+test('names keep inside the round scope at 240, 192 and 152 px, with no label over another', () => {
+  // Label geometry as cockpitRadar.css sets it: 8px monospace capitals
+  // (about 5 px each), 11px lines, 5px off the echo.
+  const box = (contact, side, radius) => {
+    const x = contact.x * radius;
+    const y = -contact.y * radius;
+    const width = contact.name.length * 5.12;
+    return side === 'right'
+      ? { left: x + 5, right: x + 5 + width, top: y - 5.5, bottom: y + 5.5 }
+      : { left: x - 5 - width, right: x - 5, top: y - 5.5, bottom: y + 5.5 };
+  };
+  const contacts = Array.from({ length: 40 }, (_, index) => {
+    const angle = index * 2.39996;
+    const reach = Math.sqrt((index + 0.5) / 40) * 0.95;
+    return {
+      id: `c${index}`,
+      name: ['EVER GIVEN', 'MSC GULSUN', 'ALPHA', 'NORDIC STAR'][index % 4],
+      x: Math.sin(angle) * reach,
+      y: Math.cos(angle) * reach,
+      distanceNm: reach * 3,
+    };
+  });
+  for (const px of [240, 192, 152]) {
+    const radius = px / 2;
+    const names = namesAt(px, contacts);
+    assert.ok(names.length > 0, `${px} px: some names`);
+    const boxes = names.map(({ id, side }) =>
+      box(
+        contacts.find((contact) => contact.id === id),
+        side,
+        radius,
+      ),
+    );
+    for (const b of boxes)
+      for (const [x, y] of [
+        [b.left, b.top],
+        [b.right, b.top],
+        [b.left, b.bottom],
+        [b.right, b.bottom],
+      ])
+        assert.ok(
+          Math.hypot(x, y) <= radius,
+          `${px} px: a label corner at ${Math.hypot(x, y).toFixed(1)} px`,
+        );
+    boxes.forEach((a, i) =>
+      boxes
+        .slice(i + 1)
+        .forEach((b) =>
+          assert.ok(
+            !(
+              a.left < b.right &&
+              b.left < a.right &&
+              a.top < b.bottom &&
+              b.top < a.bottom
+            ),
+            `${px} px: two labels overlap`,
+          ),
+        ),
+    );
+  }
+  // The scope's real size counts: a name that fits to the right at 240 px
+  // has to go left at 152.
+  const ship = [
+    { id: 'ever', name: 'EVER GIVEN', x: 0.3, y: 0, distanceNm: 1 },
+  ];
+  assert.deepEqual(namesAt(240, ship), [{ id: 'ever', side: 'right' }]);
+  assert.deepEqual(namesAt(152, ship), [{ id: 'ever', side: 'left' }]);
+  // Two ships 12 px apart at 240 px are 7.6 px apart at 152: one flips.
+  const pair = [
+    { id: 'a', name: 'ALPHA', x: -0.2, y: 0, distanceNm: 1 },
+    { id: 'b', name: 'BRAVO', x: -0.2, y: 0.1, distanceNm: 2 },
+  ];
+  assert.deepEqual(
+    namesAt(240, pair).map((name) => name.side),
+    ['right', 'right'],
+  );
+  assert.deepEqual(
+    namesAt(152, pair).map((name) => name.side),
+    ['right', 'left'],
+  );
+});
+
+test('with no position the chart asks for nothing', async (t) => {
+  const chart = chartFixture(t);
+  const { cockpit } = fixture(t, { services: chart.services });
+  cockpit.updateRadar({
+    ...vesselCockpitInfo(RECORD),
+    latitude: NaN,
+    longitude: NaN,
+  });
+  cockpit.updateRadar(null);
+  assert.equal(chart.requests.water.length, 0);
+  assert.equal(chart.requests.seamark.length, 0);
+});
+
 test('contact navigation does not jump ship from the bridge', async (t) => {
   const { cockpit, navigations } = fixture(t);
   cockpit.enter();
@@ -368,15 +918,27 @@ test('tracking an aircraft from the bridge ends it without refocusing the vessel
   const { cockpit, viewer, vessels, aircraft } = fixture(t);
   cockpit.enter();
   await settle();
-  viewer.trackedEntity = aircraft;
+  followEntity(viewer, aircraft);
   cockpit.update();
   assert.equal(cockpit.active, false);
-  assert.equal(viewer.trackedEntity, aircraft, 'the aircraft keeps tracking');
+  assert.equal(followedEntity(viewer), aircraft, 'the aircraft keeps tracking');
   assert.equal(aircraft.show, true, 'the aircraft was never adopted');
   assert.deepEqual(vessels.calls, [
-    ['subject', RECORD.mmsi],
+    ['subject', RECORD.id],
     ['subject', null],
   ]);
+});
+
+test('following a satellite or a site from the bridge ends it too', async (t) => {
+  const { cockpit, viewer, vessels } = fixture(t);
+  cockpit.enter();
+  await settle();
+  // A satellite's or an installation's follow carrier has no position of
+  // its own (the camera reads the follow target's).
+  followEntity(viewer, { id: 'satellites:25544', noradId: 25544 });
+  cockpit.update();
+  assert.equal(cockpit.active, false);
+  assert.deepEqual(vessels.calls.at(-1), ['subject', null]);
 });
 
 test('a vessel that leaves the selection ends the bridge', async (t) => {
@@ -414,7 +976,7 @@ test("turning off the ridden aircraft's layer ends the cockpit", async (t) => {
   const { cockpit, viewer, aircraft, disableFlights } = fixture(t, {
     aircraftInfo,
   });
-  viewer.trackedEntity = aircraft;
+  followEntity(viewer, aircraft);
   assert.equal(cockpit.enter({ kind: 'aircraft' }), true);
   await settle();
   cockpit.update();
@@ -424,15 +986,102 @@ test("turning off the ridden aircraft's layer ends the cockpit", async (t) => {
   assert.equal(cockpit.active, false);
 });
 
-test('BRIDGE enters the selected vessel bridge and aircraft-only entry refuses it', async (t) => {
-  const { $, cockpit } = fixture(t);
+test('an aircraft Cockpit publishes its subject on entry and on a handoff, and clears it on exit', async (t) => {
+  const details = [];
+  const onMode = (e) => details.push(e.detail);
+  window.addEventListener('gev:cockpit-mode-changed', onMode);
+  t.after(() => window.removeEventListener('gev:cockpit-mode-changed', onMode));
+  const aircraftInfo = {
+    icao24: 'ABC123',
+    callsign: 'TEST1',
+    latitude: 54.5,
+    longitude: 10.2,
+    altitudeM: 3000,
+    velocityMps: 200,
+    track: 45,
+    onGround: false,
+    layerId: 'flights',
+  };
+  const { cockpit, viewer, aircraft } = fixture(t, { aircraftInfo });
+  followEntity(viewer, aircraft);
+  assert.equal(cockpit.enter({ kind: 'aircraft' }), true);
+  await settle();
+  assert.deepEqual(details.at(-1), {
+    active: true,
+    subjectId: 'abc123',
+    layerId: 'flights',
+  });
+
+  const otherPosition = Cesium.Cartesian3.fromDegrees(10.3, 54.6, 3000);
+  const other = {
+    position: {
+      getValue: (time, result) =>
+        Cesium.Cartesian3.clone(otherPosition, result),
+    },
+    show: true,
+    gevTrackedId: 'flights:def456',
+  };
+  // Following another aircraft from the cockpit hands the cockpit over to it.
+  aircraftInfo.icao24 = 'def456';
+  followEntity(viewer, other);
+  assert.equal(cockpit.trackedEntity, other);
+  assert.deepEqual(details.at(-1), {
+    active: true,
+    subjectId: 'def456',
+    layerId: 'flights',
+  });
+
+  cockpit.exit({ restoreTracking: false });
+  assert.deepEqual(details.at(-1), {
+    active: false,
+    subjectId: null,
+    layerId: null,
+  });
+});
+
+test('entry rides the selected vessel bridge and aircraft-only entry refuses it', async (t) => {
+  const { cockpit } = fixture(t);
   assert.equal(cockpit.enter({ kind: 'aircraft' }), false);
   cockpit.syncEntry();
   await settle();
-  $('#cockpit-entry').click();
+  cockpit.enter();
   await settle();
   assert.equal(cockpit.active, true);
   assert.equal(cockpit.subjectKind, 'vessel');
+});
+
+test('an aircraft card cannot enter Cockpit on a different followed aircraft', async (t) => {
+  const { cockpit, viewer, aircraft, store } = fixture(t, {
+    aircraftInfo: {
+      icao24: 'abc123',
+      callsign: 'TEST1',
+      latitude: 54.5,
+      longitude: 10.2,
+      altitudeM: 3000,
+      velocityMps: 200,
+      track: 45,
+      onGround: false,
+    },
+  });
+  followEntity(
+    viewer,
+    withEntityRecord(aircraft, { trackedId: 'flights:abc123' }),
+  );
+  store.act('enter', {
+    layerId: 'military',
+    id: 'abc123',
+  });
+  store.act('enter', {
+    layerId: 'flights',
+    id: 'abc124',
+  });
+  assert.equal(cockpit.active, false);
+  store.act('enter', {
+    layerId: 'flights',
+    id: 'abc123',
+  });
+  assert.equal(cockpit.active, true);
+  await settle();
 });
 
 test('C neither enters nor leaves the bridge; it stays the CCTV shortcut', async (t) => {
@@ -817,7 +1466,7 @@ test('arrows do nothing new in an aircraft cockpit', async (t) => {
   const { cockpit, viewer, aircraft, shots, store } = fixture(t, {
     aircraftInfo,
   });
-  viewer.trackedEntity = aircraft;
+  followEntity(viewer, aircraft);
   assert.equal(cockpit.enter({ kind: 'aircraft' }), true);
   await settle();
   assert.equal(cockpit.subjectKind, 'aircraft');
@@ -838,7 +1487,7 @@ test('arrows do nothing new in an aircraft cockpit', async (t) => {
   near(after.pitchDeg, before.pitchDeg, 'the aircraft pitch', 1e-6);
   assert.deepEqual(cockpit.lookTarget, { yawDeg: 0, pitchDeg: -2 });
   assert.equal(store.instruments.look.offset, false);
-  assert.equal(document.querySelector('.cockpit-look'), null);
+  assert.equal(document.querySelector('.cockpit-look') === null, true);
   // The tape stays on the aircraft's heading, with no bow or stern marks.
   const centre = store.instruments.compass.find(
     (division) => division.slot === 0,
@@ -848,7 +1497,10 @@ test('arrows do nothing new in an aircraft cockpit', async (t) => {
     prograde: null,
     retrograde: null,
   });
-  assert.equal(document.querySelector('.cockpit-compass-marker'), null);
+  assert.equal(
+    document.querySelector('.cockpit-compass-marker') === null,
+    true,
+  );
   assert.doesNotMatch(
     document.querySelector('.cockpit-help').textContent,
     /ARROWS LOOK/,
@@ -867,7 +1519,7 @@ test('C neither enters nor leaves an aircraft cockpit', async (t) => {
     onGround: false,
   };
   const { cockpit, viewer, aircraft } = fixture(t, { aircraftInfo });
-  viewer.trackedEntity = aircraft;
+  followEntity(viewer, aircraft);
   const outside = press(cockpit, 'c');
   await settle();
   assert.equal(cockpit.active, false, 'C does not enter');
@@ -905,6 +1557,7 @@ test('a bridge on a river above sea level rides the water, not the geoid', async
   clock.set(START_MS);
   const record = { ...RECORD, lastPositionEpoch: START_MS / 1000 };
   const river = fixture(t, { record });
+  surfacesAsked.length = 0;
   const probed = [];
   // The ship's own model reads 40 m; the ring finds the river at 27 m and
   // a quay at 33 m.
@@ -928,6 +1581,10 @@ test('a bridge on a river above sea level rides the water, not the geoid', async
     0.5,
   );
   assert.equal(probed[0], 9, 'the ship and eight probes around it');
+  // The drawn surface, the globe's terrain included, as the scene's own
+  // sample read it.
+  assert.ok(surfacesAsked.length > 0);
+  assert.deepEqual([...new Set(surfacesAsked)], ['surface']);
   const reads = probed.length;
   frames(river.cockpit, clock, river.shots, 20);
   await settle();
@@ -1200,23 +1857,18 @@ test('a ship with no true heading is held, and labelled, on its course', async (
     signals.some(([, , , detail]) => /COURSE 095°/.test(detail)),
     JSON.stringify(signals),
   );
-});
-
-test('both entries name the subject the same way', async () => {
-  const { cockpitEntryFace } = await import('./cockpitPresentation.js');
-  assert.deepEqual(cockpitEntryFace('vessel'), {
-    icon: 'directions_boat',
-    label: 'BRIDGE',
-  });
-  assert.deepEqual(cockpitEntryFace('satellite'), {
-    icon: 'satellite_alt',
-    label: 'ORBIT',
-  });
-  assert.deepEqual(cockpitEntryFace('aircraft'), {
-    icon: 'flight',
-    label: 'COCKPIT',
-  });
-  assert.deepEqual(cockpitEntryFace(null), cockpitEntryFace('aircraft'));
+  // A ship's course has a word of its own: pt RUMO, an aircraft's CURSO.
+  t.after(() => setLocale('en'));
+  setLocale('pt');
+  signals.length = 0;
+  cockpit.exit();
+  await settle();
+  cockpit.enter();
+  await settle();
+  assert.ok(
+    signals.some(([, , , detail]) => /· RUMO 095°$/.test(detail)),
+    JSON.stringify(signals),
+  );
 });
 
 test('a ship with neither heading nor course makes up no direction', async (t) => {
@@ -1247,7 +1899,10 @@ test('a ship with neither heading nor course makes up no direction', async (t) =
     prograde: null,
     retrograde: null,
   });
-  assert.equal(document.querySelector('.cockpit-compass-marker'), null);
+  assert.equal(
+    document.querySelector('.cockpit-compass-marker') === null,
+    true,
+  );
   assert.match(
     $('.cockpit-visor-status-right').textContent,
     /NO HEADING · AIS/,
@@ -1474,7 +2129,7 @@ test('a fix the feed keeps re-serving goes on ageing into a stale feed', async (
       effects,
     );
   poll();
-  const record = records.byMmsi.get(RECORD.mmsi);
+  const record = records.byId.get(RECORD.id);
   const { $, cockpit, shots } = fixture(t, { record });
   cockpit.enter();
   await settle();
@@ -1503,7 +2158,7 @@ test('a followed aircraft keeps its own double-click hit area', async (t) => {
     onGround: false,
   };
   const { cockpit, viewer, aircraft } = fixture(t, { aircraftInfo });
-  viewer.trackedEntity = aircraft;
+  followEntity(viewer, aircraft);
   heightSensitiveProjection(viewer);
   // Drawn at (400, -2700) as the press begins, at (600, -2700) by the
   // double-click: a click there is not on the aircraft.
@@ -1529,7 +2184,7 @@ test("a ship's double-click memory does not carry over to an aircraft followed s
   // The press finds the ship at (400, 300).
   cockpit.onScenePointerDown(1000);
   // Within the memory, an aircraft is followed, drawn elsewhere.
-  viewer.trackedEntity = aircraft;
+  followEntity(viewer, aircraft);
   heightSensitiveProjection(viewer, { x: 900 });
   assert.equal(cockpit.onSceneDoubleClick({ x: 400, y: 300 }, 1250), false);
   assert.equal(cockpit.active, false);
@@ -1540,7 +2195,12 @@ test("a ship's double-click memory does not carry over to another ship", async (
   heightSensitiveProjection(viewer);
   cockpit.onScenePointerDown(1000);
   // Within the memory another ship is selected, drawn elsewhere.
-  vessels.select({ ...RECORD, mmsi: '211000009', name: 'OTHER' });
+  vessels.select({
+    ...RECORD,
+    id: '211000009',
+    mmsi: '211000009',
+    name: 'OTHER',
+  });
   heightSensitiveProjection(viewer, { x: 900 });
   assert.equal(cockpit.onSceneDoubleClick({ x: 400, y: 300 }, 1250), false);
   assert.equal(cockpit.active, false);
@@ -1559,4 +2219,27 @@ test("a double-click's second press keeps the first press's picture of the ship"
   assert.equal(cockpit.onSceneDoubleClick({ x: 400, y: 300 }, 1250), true);
   await settle();
   assert.equal(store.presence.active, true);
+});
+
+test('bridge Next names the new vessel in TRACK ACQUIRED', async (t) => {
+  const { $, cockpit } = fixture(t);
+  const pushes = [];
+  cockpit.pushCockpitSignal = (key, tone, title, detail) =>
+    pushes.push({ key, title, detail });
+  cockpit.enter();
+  await settle();
+  assert.ok(
+    pushes.some(
+      (p) => p.key === 'track' && String(p.detail).includes(RECORD.name),
+    ),
+    'entry names the first vessel',
+  );
+  $('#cockpit-radar button[aria-label="Next"]').click();
+  await settle();
+  assert.equal(cockpit.subjectId, NEIGHBOUR.id);
+  const track = pushes.filter((p) => p.key === 'track').at(-1);
+  assert.ok(
+    String(track.detail).includes(NEIGHBOUR.name),
+    `TRACK ACQUIRED still reads: ${track.detail}`,
+  );
 });

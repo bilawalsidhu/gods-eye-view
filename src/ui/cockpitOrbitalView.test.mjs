@@ -12,21 +12,25 @@ import { CockpitViewController } from './cockpitController.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useHudStore } from './stores/hud.js';
 import CockpitView from './views/CockpitView.vue';
-import ContextView from './views/ContextView.vue';
 import IntelHudView from './views/IntelHudView.vue';
 import {
-  ORBITAL_PREFETCH_INTERVAL_MS,
-  ORBITAL_PREFETCH_MAX_TILES,
   ORBITAL_SETTLE_BLUR_PX,
   ORBITAL_SETTLE_MAX_MS,
   ORBITAL_ZOOM_TRANSITION_MS,
-  cesiumFrustumFovRad,
   fovForZoom,
   orbitalBaseFovRad,
 } from '../cockpitOrbital.js';
 import { vesselCockpitInfo } from '../layers/vessels/cockpitSubject.js';
-import { prefetchImageryAhead } from './cockpitOrbitalView.js';
 import { claimPointer, releasePointer } from '../data/inputOwnership.js';
+import {
+  bindFakeCesiumCamera,
+  followEntity,
+  followedEntity,
+} from '../testSupport/fakeCameraPort.mjs';
+import { followedOf } from '../data/followed.js';
+import { cameraOf, findDraw } from '../render/rendererOf.js';
+import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
+import { fakeInput } from '../input/testDoubles.mjs';
 
 const ISS = Object.freeze({
   kind: 'satellite',
@@ -76,6 +80,23 @@ function satelliteLayer(subject) {
       calls.push(['refocus', noradId]);
       return true;
     },
+    /** The windows the ground track was asked for. */
+    trackWindows: [],
+    /** A northbound track through the subject, 0.4° a step. */
+    getCockpitGroundTrack(window) {
+      this.trackWindows.push(window);
+      if (!current) return null;
+      const points = [];
+      for (let atMs = window.fromMs; atMs <= window.toMs; atMs += window.stepMs)
+        points.push({
+          latitude:
+            current.latitude +
+            ((atMs - window.fromMs) / window.stepMs - 80) * 0.4,
+          longitude: current.longitude,
+          atMs,
+        });
+      return points;
+    },
   };
 }
 
@@ -97,7 +118,7 @@ function stockEventHandler(viewer) {
   };
   actions.set(DOUBLE_CLICK, () => {
     handler.stockCalls += 1;
-    viewer.trackedEntity = undefined;
+    followEntity(viewer, null);
   });
   return handler;
 }
@@ -116,11 +137,7 @@ function fixture(
   const host = document.body.appendChild(document.createElement('div'));
   const pinia = createPinia();
   const app = createApp(
-    defineComponent(() => () => [
-      h(ContextView),
-      h(IntelHudView),
-      h(CockpitView),
-    ]),
+    defineComponent(() => () => [h(IntelHudView), h(CockpitView)]),
   ).use(pinia);
   app.mount(host);
   useHudStore(pinia);
@@ -141,10 +158,18 @@ function fixture(
     gevTrackedId: aircraftInfo ? `flights:${aircraftInfo.icao24}` : '',
   };
   const viewer = {
-    trackedEntity: undefined,
     clock: { currentTime: null },
     camera: {
-      frustum: { fov: SAVED_FOV, aspectRatio: ASPECT },
+      // Cesium's frustum: `fov` the wider angle, `fovy` the vertical one.
+      frustum: {
+        fov: SAVED_FOV,
+        aspectRatio: ASPECT,
+        get fovy() {
+          return this.aspectRatio > 1
+            ? 2 * Math.atan(Math.tan(this.fov / 2) / this.aspectRatio)
+            : this.fov;
+        },
+      },
       cancelFlight() {},
       setView({ destination, orientation }) {
         shots.push({
@@ -164,6 +189,26 @@ function fixture(
   // Cesium's Viewer installs a double-click that untracks on any pick that
   // is not an Entity; the Cockpit routes it.
   viewer.screenSpaceEventHandler = stockEventHandler(viewer);
+  // The Cockpit drives the camera, reads frames and the globe through ports:
+  // the Cesium camera port over the fake camera, and a globe whose imagery
+  // has loaded unless the test's `scene.globe` says otherwise.
+  const ports = fakeScenePorts(viewer);
+  bindFakeCesiumCamera(viewer, {
+    ...ports,
+    // Where the test's scene says a position is drawn.
+    query: {
+      ...ports.query,
+      project: (position) =>
+        viewer.scene.cartesianToCanvasCoordinates?.(position, {}) ?? null,
+    },
+    globe: {
+      isGlobeVisible: () => viewer.scene.globe?.show !== false,
+      isSettled: () => viewer.scene.globe?.tilesLoaded !== false,
+    },
+  });
+  // The scene's input; the renderer's own double-click follow runs unless
+  // something holds it off, as `stockEventHandler` counts it.
+  const input = fakeInput(viewer);
   const satellites = satelliteLayer(satellite);
   const cockpit = new CockpitViewController(viewer, {
     services: {
@@ -213,12 +258,22 @@ function fixture(
     updateContext() {},
     updateRoute() {},
   });
+  let stockHolds = 0;
+  cockpit.holdStockFollow = () => {
+    stockHolds += 1;
+    let held = true;
+    return () => {
+      if (held) stockHolds -= 1;
+      held = false;
+    };
+  };
   const events = [];
   const onMode = (event) => events.push(event.detail);
   window.addEventListener('gev:cockpit-mode-changed', onMode);
   t.after(() => {
     window.removeEventListener('gev:cockpit-mode-changed', onMode);
     cockpit.stop();
+    input.destroy();
     app.unmount();
     globalThis.matchMedia = previousMatchMedia;
     document.body.classList.remove(
@@ -232,6 +287,8 @@ function fixture(
     $,
     cockpit,
     viewer,
+    input,
+    stockHeld: () => stockHolds > 0,
     satellites,
     store,
     shots,
@@ -292,6 +349,10 @@ const satellitePosition = (subject = ISS) =>
     subject.altitudeM,
   );
 
+// Cesium's frustum.fov: horizontal on a landscape canvas.
+const cesiumFrustumFovRad = (vertical, aspect) =>
+  aspect > 1 ? 2 * Math.atan(Math.tan(vertical / 2) * aspect) : vertical;
+
 /** The field of view Cesium should hold at a zoom, as `frustum.fov`. */
 const frustumFovAt = (zoom, altitudeM = ISS.altitudeM) =>
   cesiumFrustumFovRad(fovForZoom(orbitalBaseFovRad(altitudeM), zoom), ASPECT);
@@ -316,35 +377,30 @@ async function orbitAt(t, options) {
   return { ...scene, clock };
 }
 
-test('a tracked satellite offers an ORBIT entry in Contacts and the readout', async (t) => {
-  const { $, cockpit } = fixture(t);
+test('a tracked satellite offers the orbital entry', async (t) => {
+  const { cockpit } = fixture(t);
   cockpit.syncEntry();
   await nextTick();
-  for (const selector of ['#cockpit-entry', '#cockpit-entry-readout']) {
-    const entry = $(selector);
-    assert.equal(entry.hidden, false, selector);
-    assert.match(entry.textContent, /satellite_alt/);
-    assert.match(entry.textContent, /ORBIT/);
-  }
-  assert.equal($('#tr3b-toggle').hidden, true, 'TR-3B stays aircraft-only');
+  assert.equal(cockpit.presence.entryAvailable, true);
+  assert.equal(cockpit.presence.entryKind, 'satellite');
+  assert.equal(cockpit.presence.tr3b, null, 'TR-3B stays aircraft-only');
 });
 
-test('a shut orbit gate keeps the entry hidden and refuses entry', async (t) => {
-  const { $, cockpit } = fixture(t, { orbitAllowed: false });
+test('a shut orbit gate offers no entry and refuses entry', async (t) => {
+  const { cockpit } = fixture(t, { orbitAllowed: false });
   cockpit.syncEntry();
   await nextTick();
-  assert.equal($('#cockpit-entry').hidden, true);
-  assert.equal($('#cockpit-entry-readout').hidden, true);
+  assert.equal(cockpit.presence.entryAvailable, false);
   assert.equal(cockpit.enter(), false);
   assert.equal(cockpit.active, false);
 });
 
-test('ORBIT enters the orbital view; voice-style aircraft entry refuses it', async (t) => {
+test('entry rides the orbital view; voice-style aircraft entry refuses it', async (t) => {
   const { $, cockpit } = fixture(t);
   assert.equal(cockpit.enter({ kind: 'aircraft' }), false);
   cockpit.syncEntry();
   await nextTick();
-  $('#cockpit-entry').click();
+  cockpit.enter();
   assert.equal(cockpit.active, true);
   assert.equal(cockpit.subjectKind, 'satellite');
   $('#map-view-switch').click();
@@ -368,7 +424,7 @@ test('entering takes the camera and shows only the orbital HUD', async (t) => {
   assert.equal(cockpit.subjectKind, 'satellite');
   assert.equal(cockpit.subjectId, ISS.noradId);
   assert.deepEqual(satellites.calls, [['subject', ISS.noradId]]);
-  assert.equal(viewer.trackedEntity, undefined);
+  assert.equal(followedOf(viewer), null);
   assert.equal(viewer.scene.screenSpaceCameraController.enableInputs, false);
   assert.ok(document.body.classList.contains('cockpit-mode'));
   assert.ok(document.body.classList.contains('cockpit-orbit'));
@@ -718,11 +774,11 @@ test('losing the satellite ends the view without refocusing it', async (t) => {
 
 test('tracking an aircraft from orbit ends the view and keeps that tracking', async (t) => {
   const { cockpit, viewer, satellites, aircraft, clock } = await orbitAt(t);
-  viewer.trackedEntity = aircraft;
+  followEntity(viewer, aircraft);
   clock.advance(16);
   cockpit.update();
   assert.equal(cockpit.active, false);
-  assert.equal(viewer.trackedEntity, aircraft);
+  assert.equal(followedEntity(viewer), aircraft);
   assert.ok(!satellites.calls.some(([call]) => call === 'refocus'));
 });
 
@@ -744,7 +800,7 @@ test('+ and − mean nothing new in an aircraft cockpit or on a bridge', async (
     onGround: false,
   };
   const air = fixture(t, { satellite: null, aircraftInfo });
-  air.viewer.trackedEntity = air.aircraft;
+  followEntity(air.viewer, air.aircraft);
   assert.equal(air.cockpit.enter({ kind: 'aircraft' }), true);
   for (const key of ['+', '=', '-', '_'])
     assert.equal(press(air.cockpit, key).defaultPrevented, false, key);
@@ -829,44 +885,71 @@ test('a map already leased elsewhere does not keep orbit out', async (t) => {
  * A double-click `offsetPx` from where the followed satellite is drawn, at
  * (400, 300) on the canvas, through Cesium's double-click handler.
  */
-function doubleClickNearSatellite(viewer, offsetPx) {
+function doubleClickNearSatellite(scene, offsetPx) {
+  const { viewer, input, stockHeld } = scene;
   viewer.scene.cartesianToCanvasCoordinates = (position, result) =>
     position ? Object.assign(result, { x: 400, y: 300 }) : undefined;
   const handler = viewer.screenSpaceEventHandler;
   const before = handler.stockCalls;
-  handler.doubleClick({ x: 400 + offsetPx, y: 300 });
+  const position = { x: 400 + offsetPx, y: 300 };
+  input.tap(position);
+  input.down(position);
+  input.up(position);
+  // The renderer's own follow runs unless the second press held it off.
+  if (!stockHeld()) handler.doubleClick(position);
+  input.dblclick(position);
   return { stock: handler.stockCalls > before };
 }
 
+function followIss(scene) {
+  cameraOf(scene.viewer).follow({
+    key: `satellites:${ISS.noradId}`,
+    position: () => scene.satellites.getCockpitPosition(),
+    frame: 'enu',
+  });
+}
+
 test('double-clicking the followed satellite enters the orbital view', async (t) => {
-  const { viewer, store } = fixture(t);
-  const miss = doubleClickNearSatellite(viewer, 60);
+  const scene = fixture(t);
+  const { store } = scene;
+  const miss = doubleClickNearSatellite(scene, 60);
   assert.equal(miss.stock, true, 'a double-click elsewhere goes to Cesium');
   assert.equal(store.orbital, null);
-  const hit = doubleClickNearSatellite(viewer, 20);
+  doubleClickNearSatellite(scene, 20);
+  await settle();
+  assert.equal(
+    store.orbital,
+    null,
+    'a selected-only satellite stays on the map',
+  );
+  followIss(scene);
+  const hit = doubleClickNearSatellite(scene, 20);
   assert.equal(hit.stock, false, 'Cesium never sees it');
   await settle();
   assert.ok(store.orbital, 'the orbital HUD is up');
   assert.equal(
-    doubleClickNearSatellite(viewer, 0).stock,
+    doubleClickNearSatellite(scene, 0).stock,
     true,
     'inside, a double-click is not the entry',
   );
 });
 
 test('a double-click a tool owns, or one the gate refuses, does not enter', async (t) => {
-  const { cockpit, viewer, store } = fixture(t, { orbitAllowed: false });
+  const scene = fixture(t, { orbitAllowed: false });
+  const { cockpit, store } = scene;
   // On the track but refused: no entry, and no untracking either.
-  assert.equal(doubleClickNearSatellite(viewer, 0).stock, false);
+  followIss(scene);
+  assert.equal(doubleClickNearSatellite(scene, 0).stock, false);
   assert.equal(store.orbital, null);
   cockpit.isOrbitEntryAllowed = () => true;
   // Drawing ends a shape with a double-click.
   const lease = claimPointer('draw');
   t.after(() => releasePointer(lease));
-  doubleClickNearSatellite(viewer, 0);
+  doubleClickNearSatellite(scene, 0);
   assert.equal(store.orbital, null);
   releasePointer(lease);
-  doubleClickNearSatellite(viewer, 0);
+  followIss(scene);
+  doubleClickNearSatellite(scene, 0);
   await settle();
   assert.ok(store.orbital);
 });
@@ -882,20 +965,22 @@ test('a double-click on the followed aircraft model enters instead of untracking
     track: 45,
     onGround: false,
   };
-  const { viewer, aircraft, store } = fixture(t, { aircraftInfo });
-  viewer.trackedEntity = aircraft;
+  const scene = fixture(t, { aircraftInfo });
+  const { viewer, aircraft, store } = scene;
+  followEntity(viewer, aircraft);
   // The model is a primitive, not an Entity: Cesium's own double-click
   // would untrack it.
-  doubleClickNearSatellite(viewer, 0);
+  doubleClickNearSatellite(scene, 0);
   await settle();
   assert.equal(viewer.screenSpaceEventHandler.stockCalls, 0);
   assert.equal(store.presence.active, true, 'the cockpit is entered');
 });
 
 test('the Cockpit hands the double-click back to Cesium when it stops', async (t) => {
-  const { cockpit, viewer } = fixture(t);
+  const scene = fixture(t);
+  const { cockpit, viewer } = scene;
   cockpit.stop();
-  doubleClickNearSatellite(viewer, 0);
+  doubleClickNearSatellite(scene, 0);
   assert.equal(viewer.screenSpaceEventHandler.stockCalls, 1);
 });
 
@@ -994,7 +1079,7 @@ test('a place that lands after the exit is dropped', async (t) => {
   assert.equal(store.orbital, null, 'no HUD comes back for a stale answer');
 });
 
-test('a tracked aircraft takes entry before a tracked satellite', async (t) => {
+test('an aircraft and a satellite first seen in one sync: the aircraft takes entry, by the fixed order', async (t) => {
   const aircraftInfo = {
     icao24: 'abc123',
     callsign: 'TEST1',
@@ -1006,7 +1091,10 @@ test('a tracked aircraft takes entry before a tracked satellite', async (t) => {
     onGround: false,
   };
   const { cockpit, viewer, aircraft, store } = fixture(t, { aircraftInfo });
-  viewer.trackedEntity = aircraft;
+  followEntity(viewer, aircraft);
+  // The satellite and the aircraft are both new to this sync; the fixed order
+  // decides between subjects first seen together. Selected one after the
+  // other, the later one takes entry (cockpitEntryGate.test.mjs).
   cockpit.syncEntry();
   assert.equal(store.presence.entryKind, 'aircraft');
 });
@@ -1043,6 +1131,36 @@ const LANDSAT = Object.freeze({
   }),
 });
 
+test('the Swath and Reach are drawn on the ground, and go with the view', async (t) => {
+  const satellite = {
+    ...WORLDVIEW,
+    atMs: START_MS,
+    sensor: {
+      ...WORLDVIEW.sensor,
+      id: 'worldview-3',
+      imagingMode: 'tasked_agile',
+      modes: [{ swathKm: 13.1 }],
+      maxOffNadirDeg: 45,
+      tasked: true,
+      needsDaylight: false,
+    },
+  };
+  const { cockpit, satellites, viewer } = await orbitAt(t, { satellite });
+  assert.equal(satellites.trackWindows.length, 1, 'built on the first frame');
+  const draw = findDraw(viewer);
+  const ids = [
+    'cockpit-swath-fill',
+    'cockpit-reach-fill',
+    'cockpit-swath-edge',
+    'cockpit-reach-edge',
+  ];
+  for (const id of ids) assert.ok(draw.set(id).items.size > 0, id);
+  cockpit.update();
+  assert.equal(satellites.trackWindows.length, 1, 'not rebuilt every frame');
+  cockpit.exit();
+  for (const id of ids) assert.equal(draw.set(id), undefined, `${id} gone`);
+});
+
 test('an imaging satellite zooms past 8x as far as its sensor swath', async (t) => {
   const { $, cockpit, store } = await orbitAt(t, { satellite: WORLDVIEW });
   assert.equal(store.orbital.maxZoom, 64);
@@ -1052,13 +1170,10 @@ test('an imaging satellite zooms past 8x as far as its sensor swath', async (t) 
   await settle();
   assert.equal($('#cockpit-orbital-zoom-in').disabled, true);
   assert.match($('.cockpit-orbital-zoom').textContent, /64×/);
-  // The swath, to scale: 13.1 km of a ~20 km view.
   assert.match(
     $('.cockpit-orbital-sensor-swath').textContent,
     /SENSOR SWATH 13\.1 KM/,
   );
-  const width = parseFloat($('.cockpit-orbital-sensor-strip').style.width);
-  assert.ok(width > 50 && width < 100, String(width));
   // The swath is narrower than the 64x view: no SENSOR step to take.
   assert.equal($('#cockpit-orbital-sensor'), null);
 });
@@ -1086,27 +1201,25 @@ test("the SENSOR step frames a wide sensor's swath", async (t) => {
   assert.equal(store.orbital.zoom, zoom, 'the button takes it again');
 });
 
-test('off nadir the sensor strip stays and its swath reads approximate', async (t) => {
+test('off nadir the sensor swath reads the width drawn on the ground', async (t) => {
   const { $, cockpit, store } = await orbitAt(t, { satellite: LANDSAT });
   await settle();
   assert.equal(
     $('.cockpit-orbital-sensor-swath').textContent,
     'SENSOR SWATH 185 KM',
   );
-  const nadirWidth = $('.cockpit-orbital-sensor-strip').style.width;
   press(cockpit, 'ArrowRight');
   press(cockpit, 'ArrowRight');
   await settle();
   assert.equal(store.orbital.look.offset, true);
-  // Across the frame by 10°: 185 km / cos² 10° ≈ 190.8 km.
-  const text = $('.cockpit-orbital-sensor-swath').textContent;
-  const km = Number(text.match(/^SENSOR SWATH ≈ ([\d.]+) KM$/)[1]);
-  assert.ok(Math.abs(km - 185 / Math.cos((10 * Math.PI) / 180) ** 2) < 0.1);
+  // The Swath on the ground does not move with the view: still 185 km,
+  // while the view's own footprint scales with the tilt.
   assert.equal(
-    $('.cockpit-orbital-sensor-strip').style.width,
-    nadirWidth,
-    'the strip keeps its share of the view',
+    $('.cockpit-orbital-sensor-swath').textContent,
+    'SENSOR SWATH 185 KM',
   );
+  assert.equal(store.orbital.sensor.swathKm, 185);
+  assert.ok(store.orbital.look.swathScale > 1, 'the view footprint scales');
   assert.equal($('#cockpit-orbital-sensor'), null, 'no SENSOR step tilted');
   press(cockpit, 'Home');
   await settle();
@@ -1131,132 +1244,6 @@ test('S does nothing in an orbital view, even with a SENSOR step', async (t) => 
     /SENSOR/,
     'no key hint',
   );
-});
-
-/** A globe draping one Web Mercator imagery layer that records requests. */
-function imageryGlobe(viewer, { requestImage } = {}) {
-  const requests = [];
-  const requestObjects = [];
-  const provider = {
-    tilingScheme: new Cesium.WebMercatorTilingScheme(),
-    tileWidth: 256,
-    maximumLevel: 19,
-    requestImage:
-      requestImage ??
-      ((x, y, level, request) => {
-        requests.push(`${level}/${x}/${y}`);
-        requestObjects.push(request);
-        return Promise.resolve({});
-      }),
-  };
-  viewer.scene.globe = { show: true, tilesLoaded: true };
-  viewer.scene.canvas = { clientWidth: 1600, clientHeight: 900 };
-  viewer.imageryLayers = {
-    length: 1,
-    get: () => ({ show: true, alpha: 1, imageryProvider: provider }),
-  };
-  return { requests, requestObjects, provider };
-}
-
-const WORLDVIEW_ON_TRACK = Object.freeze({ ...WORLDVIEW, groundTrackDeg: 52 });
-
-test('the sensor strip follows the view through a zoom step, not ahead of it', async (t) => {
-  const { cockpit, store, clock } = await orbitAt(t, {
-    satellite: WORLDVIEW,
-    reducedMotion: false,
-  });
-  const strip = () => store.orbital.sensor.stripFraction;
-  const atOne = strip();
-  assert.ok(atOne > 0 && atOne < 1);
-  press(cockpit, '+');
-  cockpit.update();
-  near(strip(), atOne, 'the step starts at 1x, and so does the strip');
-  clock.advance(ORBITAL_ZOOM_TRANSITION_MS / 2);
-  cockpit.update();
-  const midway = strip();
-  clock.advance(ORBITAL_ZOOM_TRANSITION_MS + 1000);
-  cockpit.update();
-  const atTwo = strip();
-  assert.ok(atTwo > atOne * 1.5, 'twice the zoom, about twice the share');
-  assert.ok(midway > atOne && midway < atTwo, 'part-way through the step');
-});
-
-test('from 16x the imagery ahead of the ground track is pre-loaded', async (t) => {
-  const { cockpit, viewer, store, clock } = await orbitAt(t, {
-    satellite: WORLDVIEW_ON_TRACK,
-  });
-  const { requests } = imageryGlobe(viewer);
-  for (const zoom of [2, 4, 8]) {
-    press(cockpit, '+');
-    assert.equal(store.orbital.zoom, zoom);
-    clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-    cockpit.update();
-  }
-  assert.deepEqual(requests, [], 'nothing below 16x');
-  press(cockpit, '+');
-  assert.equal(store.orbital.zoom, 16);
-  clock.advance(16);
-  cockpit.update();
-  assert.ok(requests.length > 0, 'tiles ahead are asked for');
-  assert.ok(requests.length <= ORBITAL_PREFETCH_MAX_TILES, 'bounded');
-  assert.equal(new Set(requests.map((key) => key.split('/')[0])).size, 1);
-  const first = requests.length;
-  // Not again until the interval has passed, and never the same tile twice.
-  clock.advance(16);
-  cockpit.update();
-  assert.equal(requests.length, first);
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  assert.equal(new Set(requests).size, requests.length, 'no repeats');
-  // A tighter zoom needs a finer level.
-  press(cockpit, '+');
-  assert.equal(store.orbital.zoom, 32);
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  const levels = requests.map((key) => Number(key.split('/')[0]));
-  assert.equal(levels.at(-1), levels[0] + 1);
-  // Back below 16x, and after the exit: no more work.
-  const before = requests.length;
-  press(cockpit, '-');
-  press(cockpit, '-');
-  assert.equal(store.orbital.zoom, 8);
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  assert.equal(requests.length, before, 'stops below 16x');
-  press(cockpit, '+');
-  cockpit.exit();
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  assert.equal(
-    prefetchImageryAhead.call(cockpit, WORLDVIEW_ON_TRACK, Infinity),
-    0,
-  );
-  assert.equal(requests.length, before, 'stops after the exit');
-});
-
-test('the pre-load skips a hidden globe and a provider that cannot fetch', async (t) => {
-  const { cockpit, viewer, store, clock } = await orbitAt(t, {
-    satellite: WORLDVIEW_ON_TRACK,
-  });
-  const { requests, provider } = imageryGlobe(viewer);
-  for (let i = 0; i < 4; i += 1) press(cockpit, '+');
-  assert.equal(store.orbital.zoom, 16);
-  // Google 3D tiles drawn, the globe hidden: nothing to pre-load.
-  viewer.scene.globe.show = false;
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  assert.deepEqual(requests, []);
-  viewer.scene.globe.show = true;
-  // No requestImage, or one that throws: no error, nothing remembered.
-  delete provider.requestImage;
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  assert.doesNotThrow(() => cockpit.update());
-  provider.requestImage = () => {
-    throw new Error('offline');
-  };
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  assert.doesNotThrow(() => cockpit.update());
-  assert.equal(store.orbital.zoom, 16, 'the view carries on');
 });
 
 test('an unconfirmed sensor swath is drawn but adds no zoom steps', async (t) => {
@@ -1434,45 +1421,6 @@ test('the readout says OFF-NADIR while the view is tilted', async (t) => {
   );
 });
 
-test('the pre-load is throttled, at the level Cesium draws, and waits out a tilt', async (t) => {
-  const { cockpit, viewer, store, clock } = await orbitAt(t, {
-    satellite: WORLDVIEW_ON_TRACK,
-  });
-  const { requests, requestObjects } = imageryGlobe(viewer);
-  for (let i = 0; i < 4; i += 1) press(cockpit, '+');
-  assert.equal(store.orbital.zoom, 16);
-  // Tilted off nadir the view looks away from the track: nothing asked.
-  press(cockpit, 'ArrowRight');
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  assert.deepEqual(requests, [], 'nothing while tilted');
-  press(cockpit, 'Home');
-  for (let frame = 0; frame < 30; frame += 1) {
-    clock.advance(16);
-    cockpit.update();
-  }
-  assert.ok(requests.length > 0, 'back at nadir it pre-loads');
-  // Every request may be declined while Cesium is busy with the screen.
-  for (const request of requestObjects) {
-    assert.ok(request instanceof Cesium.Request);
-    assert.equal(request.throttle, true);
-    assert.equal(request.throttleByServer, true);
-    assert.equal(
-      request.priority,
-      Number.MAX_VALUE,
-      'never ahead of the screen',
-    );
-    assert.equal(request.type, Cesium.RequestType.IMAGERY);
-  }
-  // The level Cesium's own selection takes for this view, worked by hand:
-  // at 16x from 617 km the 900 px canvas is ~49.5 m a pixel. The ellipsoid
-  // terrain's level-zero error is 6378137 · 2π / 4 / 128 ≈ 78,272 m; it first
-  // meets Cesium's screen-space error of 2 px (≤ 99 m) at level 10, 76.4 m.
-  // A Web Mercator level-zero texel at 30° is 6378137 · 2π · cos 30° / 256
-  // ≈ 135,570 m, so the imagery level is round(log2(135,570 / 76.4)) = 11.
-  assert.equal(Number(requests[0].split('/')[0]), 11);
-});
-
 test('the TLE age is measured from the time the satellite is shown at', async (t) => {
   const DAY = 86_400_000;
   const { store } = await orbitAt(t, {
@@ -1502,99 +1450,248 @@ const GEO_IMAGER = Object.freeze({
   }),
 });
 
-test('looking past the limb shows no sensor swath; a GEO view draws no strip', async (t) => {
+test('looking past the limb shows no sensor swath; a GEO view reaches nowhere', async (t) => {
   const { cockpit, store } = await orbitAt(t, { satellite: GEO_IMAGER });
   assert.ok(store.orbital.sensor, 'the sensor reads at nadir');
-  assert.equal(
-    store.orbital.sensor.stripFraction,
-    null,
-    'no ground track, no strip',
-  );
+  assert.equal(store.orbital.sensor.reachKm, null, 'nothing drawn from GEO');
   for (let step = 0; step < 3; step += 1) press(cockpit, 'ArrowRight');
   await settle();
   assert.equal(store.orbital.look.swathKm, null);
   assert.equal(store.orbital.sensor, null, 'nothing below to sense');
 });
 
-test('a SAR swath reads but draws no strip under nadir', async (t) => {
-  const { store } = await orbitAt(t, {
-    satellite: {
-      ...WORLDVIEW,
-      sensor: { ...WORLDVIEW.sensor, type: 'SAR', label: 'SAR' },
-    },
-  });
-  assert.ok(store.orbital.sensor.swathKm > 0);
-  assert.equal(store.orbital.sensor.stripFraction, null);
+test('no strip fraction is published', async (t) => {
+  for (const satellite of [
+    WORLDVIEW,
+    LANDSAT,
+    { ...WORLDVIEW, sensor: { ...WORLDVIEW.sensor, type: 'SAR' } },
+  ]) {
+    const { $, store } = await orbitAt(t, { satellite });
+    await settle();
+    assert.ok(store.orbital.sensor.swathKm > 0);
+    assert.equal('stripFraction' in store.orbital.sensor, false);
+    assert.equal($('.cockpit-orbital-sensor-strip'), null, 'none on screen');
+  }
 });
 
-test('exit cancels pending pre-loads, and a dropped one is asked again', async (t) => {
-  const { cockpit, viewer, store, clock } = await orbitAt(t, {
-    satellite: WORLDVIEW_ON_TRACK,
-  });
-  const asked = [];
-  let fail = true;
-  const pending = [];
-  imageryGlobe(viewer, {
-    requestImage: (x, y, level, request) => {
-      asked.push(`${level}/${x}/${y}`);
-      // Cesium's scheduler drops a request by rejecting with no error.
-      if (fail) return Promise.reject(undefined);
-      pending.push(request);
-      return new Promise(() => {});
+/** Sentinel-1: the strip is IW, 250 km; its narrowest standard swath is SM. */
+const SENTINEL_1 = Object.freeze({
+  ...ISS,
+  id: '39634',
+  noradId: 39634,
+  name: 'SENTINEL-1A',
+  satelliteClass: 'imaging',
+  classLabel: 'IMAGING',
+  altitudeM: 693_000,
+  groundTrackDeg: 190,
+  sensor: Object.freeze({
+    label: 'Sentinel-1A/C/D',
+    type: 'SAR',
+    modes: [
+      { name: 'C-SAR · Stripmap (SM)', swathKm: 80 },
+      { name: 'C-SAR · Interferometric Wide (IW)', swathKm: 250 },
+      { name: 'C-SAR · Extra Wide (EW)', swathKm: 400 },
+    ],
+    narrowestSwathKm: 80,
+    swathConfirmed: true,
+    imagingMode: 'side_looking_sar',
+    lookSide: 'right',
+    incidenceDeg: [18.3, 47],
+    standardMode: 1,
+    maxOffNadirDeg: 41.3,
+    tasked: false,
+    needsDaylight: false,
+    unverified: ['maxOffNadirDeg derived from incidenceDeg'],
+  }),
+});
+
+test("the HUD swath is the standard mode's width", async (t) => {
+  const { $, store } = await orbitAt(t, { satellite: SENTINEL_1 });
+  await settle();
+  assert.equal(store.orbital.sensor.swathKm, 250, 'IW, as drawn on the ground');
+  assert.equal(
+    $('.cockpit-orbital-sensor-swath').textContent,
+    'SENSOR SWATH 250 KM',
+  );
+  // The SENSOR step still frames the finest swath, and says which.
+  assert.equal(store.orbital.sensor.zoomMode, 'Stripmap (SM)');
+  const narrow = await orbitAt(t, {
+    satellite: {
+      ...SENTINEL_1,
+      sensor: { ...SENTINEL_1.sensor, standardMode: 0 },
     },
   });
-  for (let i = 0; i < 4; i += 1) press(cockpit, '+');
-  assert.equal(store.orbital.zoom, 16);
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  await settle();
-  const firstAsk = asked.slice();
-  assert.ok(firstAsk.length > 0);
-  fail = false;
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  assert.deepEqual(asked.slice(firstAsk.length), firstAsk, 'asked again');
-  assert.ok(pending.length > 0);
-  cockpit.exit();
+  assert.equal(narrow.store.orbital.sensor.swathKm, 80);
+  assert.equal(narrow.store.orbital.sensor.zoomMode, null, 'the same mode');
+  assert.equal(store.orbital.sensor.zoom, narrow.store.orbital.sensor.zoom);
+  // A right-looking radar reaches out to its far incidence, to one side.
   assert.ok(
-    pending.every((request) => request.cancelled === true),
-    'cancelled on exit',
+    store.orbital.sensor.reachKm > 600 && store.orbital.sensor.reachKm < 800,
+  );
+  assert.equal(store.orbital.sensor.reachSide, 'right');
+  assert.equal(
+    $('.cockpit-orbital-sensor-reach').textContent,
+    `REACH RIGHT ${Math.round(store.orbital.sensor.reachKm)} KM`,
   );
 });
 
-test('the pre-load waits while the world clock is away from now', async (t) => {
-  const { cockpit, viewer, store, clock } = await orbitAt(t, {
-    satellite: { ...WORLDVIEW_ON_TRACK, atMs: START_MS - 3_600_000 },
-  });
-  const { requests } = imageryGlobe(viewer);
-  for (let i = 0; i < 4; i += 1) press(cockpit, '+');
-  assert.equal(store.orbital.zoom, 16);
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  assert.deepEqual(requests, []);
-});
-
-test('a tile that fails to load is not asked again', async (t) => {
-  const { cockpit, viewer, store, clock } = await orbitAt(t, {
-    satellite: WORLDVIEW_ON_TRACK,
-  });
-  const asked = [];
-  imageryGlobe(viewer, {
-    requestImage: (x, y, level) => {
-      asked.push(`${level}/${x}/${y}`);
-      return Promise.reject(new Error('404'));
+test('an agile subject publishes a reach and the tasked note', async (t) => {
+  const agile = {
+    ...WORLDVIEW,
+    sensor: {
+      ...WORLDVIEW.sensor,
+      modes: [{ name: 'Nadir', swathKm: 13.1 }],
+      imagingMode: 'tasked_agile',
+      maxOffNadirDeg: 45,
+      tasked: true,
+      needsDaylight: true,
+      unverified: [],
+    },
+  };
+  const { $, store } = await orbitAt(t, { satellite: agile });
+  await settle();
+  const { sensor } = store.orbital;
+  assert.ok(Math.abs(sensor.reachKm - 651) < 2, String(sensor.reachKm));
+  assert.equal(sensor.reachSide, 'both');
+  assert.equal(sensor.tasked, true);
+  assert.equal($('.cockpit-orbital-sensor-reach').textContent, 'REACH ±651 KM');
+  assert.equal(
+    $('.cockpit-orbital-sensor-reach').title,
+    'Reach: where it can point',
+  );
+  assert.equal(
+    $('.cockpit-orbital-sensor-swath').title,
+    'Swath: what the sensor sees in its standard mode (straight down for optical)\nNot where it is imaging now',
+  );
+  // A limit no source confirmed reads as approximate.
+  const rough = await orbitAt(t, {
+    satellite: {
+      ...agile,
+      sensor: {
+        ...agile.sensor,
+        swathConfirmed: false,
+        unverified: ['maxOffNadirDeg (not confirmed)'],
+      },
     },
   });
-  for (let i = 0; i < 4; i += 1) press(cockpit, '+');
-  assert.equal(store.orbital.zoom, 16);
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
   await settle();
-  const first = asked.length;
-  assert.ok(first > 0);
-  clock.advance(ORBITAL_PREFETCH_INTERVAL_MS);
-  cockpit.update();
-  assert.equal(new Set(asked).size, asked.length, 'none asked twice');
+  assert.equal(
+    rough.$('.cockpit-orbital-sensor-reach').textContent,
+    'REACH ±~651 KM',
+  );
+  assert.equal(
+    rough.$('.cockpit-orbital-sensor-swath').textContent,
+    'SENSOR SWATH ~13.1 KM',
+  );
+  // Imaging on a standing plan: no tasked note; no limit, no reach.
+  const plan = await orbitAt(t, {
+    satellite: {
+      ...agile,
+      sensor: { ...agile.sensor, tasked: false, maxOffNadirDeg: null },
+    },
+  });
+  await settle();
+  assert.equal(plan.store.orbital.sensor.reachKm, null);
+  assert.equal(plan.$('.cockpit-orbital-sensor-reach'), null);
+  assert.doesNotMatch(
+    plan.$('.cockpit-orbital-sensor-swath').title,
+    /Not where it is imaging now/,
+  );
+});
+
+test('a sensor with a Reach and no published swath reads its Reach only', async (t) => {
+  // BlackSky: tasked, ±30° from a 450 km orbit, no swath found.
+  const blacksky = {
+    ...WORLDVIEW,
+    altitudeM: 450_000,
+    sensor: {
+      label: 'BlackSky Global',
+      type: 'multispectral',
+      modes: [{ name: 'Global · Frame', swathKm: null }],
+      narrowestSwathKm: null,
+      swathConfirmed: false,
+      imagingMode: 'tasked_agile',
+      maxOffNadirDeg: 30,
+      tasked: true,
+      needsDaylight: true,
+      unverified: [
+        'narrowestSwathKm',
+        'maxOffNadirDeg (not published by BlackSky; 30° as resellers list it)',
+      ],
+    },
+  };
+  const { $, store } = await orbitAt(t, { satellite: blacksky });
+  await settle();
+  const { sensor } = store.orbital;
+  assert.ok(sensor, 'the HUD reads the Reach drawn');
+  assert.equal(sensor.swathKm, null);
+  assert.ok(
+    sensor.reachKm > 240 && sensor.reachKm < 270,
+    String(sensor.reachKm),
+  );
+  assert.equal(sensor.reachSide, 'both');
+  assert.equal(sensor.zoom, null);
+  assert.equal($('.cockpit-orbital-sensor-swath'), null, 'no swath line');
+  assert.equal(
+    $('.cockpit-orbital-sensor-reach').textContent,
+    `REACH ±~${Math.round(sensor.reachKm)} KM`,
+  );
+  assert.equal($('#cockpit-orbital-sensor'), null, 'no SENSOR step');
+  // Neither a swath nor a Reach: no sensor line at all.
+  const none = await orbitAt(t, {
+    satellite: {
+      ...blacksky,
+      sensor: { ...blacksky.sensor, maxOffNadirDeg: null },
+    },
+  });
+  assert.equal(none.store.orbital.sensor, null);
+});
+
+test("a note on a radar mode's incidence does not mark its swath approximate", async (t) => {
+  // RCM: the standard mode's incidence is its first beam's; its 350 km
+  // swath is confirmed.
+  const rcm = {
+    ...SENTINEL_1,
+    sensor: {
+      ...SENTINEL_1.sensor,
+      unverified: [
+        'standardMode incidence (the mode’s first beam, SC50MA)',
+        'maxOffNadirDeg derived from incidenceDeg',
+      ],
+    },
+  };
+  const { $ } = await orbitAt(t, { satellite: rcm });
+  await settle();
+  assert.equal(
+    $('.cockpit-orbital-sensor-swath').textContent,
+    'SENSOR SWATH 250 KM',
+  );
+  assert.doesNotMatch($('.cockpit-orbital-sensor-reach').textContent, /~/);
+  // A note on the standard mode itself, or on how its range was converted,
+  // does.
+  for (const [note, selector] of [
+    [
+      'standardMode (not stated on the cited pages)',
+      '.cockpit-orbital-sensor-swath',
+    ],
+    [
+      'incidenceDeg converted from the published look angles',
+      '.cockpit-orbital-sensor-reach',
+    ],
+    [
+      'incidenceDeg (90° minus the published grazing range)',
+      '.cockpit-orbital-sensor-reach',
+    ],
+  ]) {
+    const rough = await orbitAt(t, {
+      satellite: {
+        ...SENTINEL_1,
+        sensor: { ...SENTINEL_1.sensor, unverified: [note] },
+      },
+    });
+    await settle();
+    assert.match(rough.$(selector).textContent, /~/, note);
+  }
 });
 
 test('back to nadir from past the limb, the sensor waits for the view', async (t) => {
@@ -1620,4 +1717,536 @@ test('back to nadir from past the limb, the sensor waits for the view', async (t
   }
   await settle();
   assert.ok(store.orbital.sensor, 'back on the Earth');
+});
+
+/** A mount on the station: 20 m from the satellite's position, looking along the track. */
+function stationMount() {
+  const centre = satellitePosition();
+  const enu = Cesium.Transforms.eastNorthUpToFixedFrame(centre);
+  const axis = (x, y, z) =>
+    Cesium.Matrix4.multiplyByPointAsVector(
+      enu,
+      new Cesium.Cartesian3(x, y, z),
+      new Cesium.Cartesian3(),
+    );
+  const direction = axis(0, 1, 0);
+  const up = axis(0, 0, 1);
+  return {
+    position: Cesium.Cartesian3.add(
+      centre,
+      Cesium.Cartesian3.multiplyByScalar(up, 20, new Cesium.Cartesian3()),
+      new Cesium.Cartesian3(),
+    ),
+    direction,
+    up,
+    right: Cesium.Cartesian3.cross(direction, up, new Cesium.Cartesian3()),
+    label: 'ZARYA',
+  };
+}
+
+test('the station is ridden from its mount: the camera sits there and looks along it', async (t) => {
+  const { $, cockpit, satellites, shots, store, clock } = await orbitAt(t);
+  const mount = stationMount();
+  satellites.getCockpitMount = () => mount;
+  clock.advance(16);
+  cockpit.update();
+  await settle();
+  const shot = shots.at(-1);
+  assert.ok(
+    Cesium.Cartesian3.equalsEpsilon(shot.destination, mount.position, 1e-9),
+    'the camera is at the mount, not at the satellite',
+  );
+  near(
+    angleDeg(shot.direction, mount.direction),
+    0,
+    'looks along the mount',
+    1e-9,
+  );
+  near(angleDeg(shot.up, mount.up), 0, 'the mount is upright', 1e-9);
+
+  // The HUD names the view and drops what describes the nadir picture.
+  assert.equal(store.orbital.mount, 'ZARYA');
+  assert.equal(store.orbital.footprintKm, null);
+  assert.equal(store.orbital.sensor, null);
+  assert.equal(
+    $('.cockpit-orbital-kicker').textContent,
+    'STATION VIEW · ZARYA',
+  );
+  assert.equal($('.cockpit-orbital-reticle'), null);
+  assert.equal($('.cockpit-orbital-north'), null);
+  assert.match($('.cockpit-help').textContent, /ARROWS LOOK/);
+  assert.match($('.cockpit-help').textContent, /HOME RESET/);
+  assert.doesNotMatch($('.cockpit-help').textContent, /NADIR/);
+
+  // The arrows turn the view about the mount's own frame, and Home returns.
+  press(cockpit, 'ArrowRight');
+  clock.advance(16);
+  cockpit.update();
+  await settle();
+  const turned = shots.at(-1);
+  near(angleDeg(turned.direction, mount.direction), 5, 'one step is 5°', 1e-6);
+  assert.ok(
+    Cesium.Cartesian3.dot(turned.direction, mount.right) > 0,
+    'right turns toward the mount’s right',
+  );
+  assert.ok(
+    Cesium.Cartesian3.equalsEpsilon(turned.destination, mount.position, 1e-9),
+  );
+  assert.equal($('#cockpit-orbital-nadir').textContent, 'RESET');
+  assert.equal($('#cockpit-orbital-look-readout').textContent, '');
+  press(cockpit, 'Home');
+  clock.advance(16);
+  cockpit.update();
+  near(angleDeg(shots.at(-1).direction, mount.direction), 0, 'Home', 1e-9);
+});
+
+test('without a mount the same satellite keeps the nadir picture, and gets it back', async (t) => {
+  const { $, cockpit, satellites, shots, store, clock } = await orbitAt(t);
+  const position = satellitePosition();
+  const toCentre = Cesium.Cartesian3.negate(
+    Cesium.Cartesian3.normalize(position, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+  const signals = [];
+  cockpit.pushCockpitSignal = (key, kind, title, detail) =>
+    signals.push(detail);
+  // The model has not loaded yet: straight down, as for any satellite.
+  satellites.getCockpitMount = () => null;
+  clock.advance(16);
+  cockpit.update();
+  await settle();
+  assert.deepEqual(signals, [], 'nothing changed: nothing to say');
+  near(angleDeg(shots.at(-1).direction, toCentre), 0, 'nadir', 1e-9);
+  assert.equal(store.orbital.mount, null);
+  assert.equal(
+    $('.cockpit-orbital-kicker').textContent,
+    'ORBITAL VIEW · NADIR',
+  );
+  assert.ok($('.cockpit-orbital-reticle'));
+
+  // It loads: the view moves to the mount. It goes again: back to nadir.
+  const mount = stationMount();
+  satellites.getCockpitMount = () => mount;
+  clock.advance(1000);
+  cockpit.update();
+  await settle();
+  assert.equal(store.orbital.mount, 'ZARYA');
+  near(angleDeg(shots.at(-1).direction, mount.direction), 0, 'mount', 1e-9);
+  // The TRACK ACQUIRED line follows the picture, once per change.
+  cockpit.update();
+  assert.deepEqual(signals, ['ISS (ZARYA) · STATION VIEW']);
+  satellites.getCockpitMount = () => null;
+  clock.advance(1000);
+  cockpit.update();
+  await settle();
+  assert.deepEqual(signals, [
+    'ISS (ZARYA) · STATION VIEW',
+    'ISS (ZARYA) · NADIR VIEW',
+  ]);
+  assert.equal(store.orbital.mount, null);
+  near(angleDeg(shots.at(-1).direction, toCentre), 0, 'nadir again', 1e-9);
+  assert.ok(
+    Cesium.Cartesian3.equalsEpsilon(shots.at(-1).destination, position, 1e-6),
+  );
+});
+
+/** The station's views as the satellites layer offers them, by key. */
+function stationViews({ docked = true } = {}) {
+  const views = [
+    { key: 'nauka', label: 'NAUKA' },
+    { key: 'zarya', label: 'ZARYA' },
+    ...(docked ? [{ key: 'docked', label: 'PROGRESS-MS 34' }] : []),
+  ];
+  const base = stationMount();
+  // Each view sits a different distance above the satellite's position.
+  const heights = { nauka: 10, zarya: 20, docked: 30 };
+  const asked = [];
+  return {
+    asked,
+    views,
+    heightOf(shot) {
+      return Math.round(
+        Cesium.Cartesian3.distance(shot.destination, satellitePosition()),
+      );
+    },
+    getCockpitMount(key) {
+      asked.push(key);
+      const view = views.find((entry) => entry.key === key) ?? views[0];
+      return {
+        ...base,
+        position: Cesium.Cartesian3.add(
+          satellitePosition(),
+          Cesium.Cartesian3.multiplyByScalar(
+            base.up,
+            heights[view.key],
+            new Cesium.Cartesian3(),
+          ),
+          new Cesium.Cartesian3(),
+        ),
+        key: view.key,
+        label: view.label,
+        views,
+      };
+    },
+  };
+}
+
+test('the station opens on its first view and the arrows step through the rest', async (t) => {
+  const { $, cockpit, satellites, shots, store, clock } = await orbitAt(t);
+  const station = stationViews();
+  satellites.getCockpitMount = station.getCockpitMount;
+  const frame = async () => {
+    clock.advance(16);
+    cockpit.update();
+    await settle();
+  };
+  await frame();
+  // Nothing was chosen: the layer is asked for its first view, Nauka's,
+  // though the entry ridden is ISS (ZARYA).
+  assert.equal(station.asked[0], null);
+  assert.equal(store.orbital.mount, 'NAUKA');
+  assert.equal(store.orbital.mountViews, 3);
+  assert.equal(station.heightOf(shots.at(-1)), 10);
+  assert.equal(
+    $('.cockpit-orbital-kicker').textContent,
+    'STATION VIEW · NAUKA',
+  );
+  assert.equal(
+    $('#cockpit-orbital-view-next').getAttribute('aria-label'),
+    'Next station view',
+  );
+  assert.equal(
+    $('#cockpit-orbital-view-previous').getAttribute('aria-label'),
+    'Previous station view',
+  );
+  assert.equal($('#cockpit-orbital-view-name').textContent, 'NAUKA');
+
+  // A look off to one side is dropped by the step: each view looks its own way.
+  press(cockpit, 'ArrowRight');
+  await frame();
+  assert.equal(store.orbital.look.offset, true);
+
+  // The button, as a click anywhere inside it.
+  $('#cockpit-orbital-view-next').dispatchEvent(
+    new Event('click', { bubbles: true }),
+  );
+  await settle();
+  assert.equal(store.orbital.mount, 'ZARYA', 'named at once, before a frame');
+  await frame();
+  assert.equal(station.asked.at(-1), 'zarya');
+  assert.equal(station.heightOf(shots.at(-1)), 20);
+  assert.equal(store.orbital.look.offset, false);
+  near(
+    angleDeg(shots.at(-1).direction, stationMount().direction),
+    0,
+    'reset',
+    1e-9,
+  );
+  assert.equal(
+    $('.cockpit-orbital-kicker').textContent,
+    'STATION VIEW · ZARYA',
+  );
+
+  assert.equal(cockpit.nextOrbitalView(), true);
+  await frame();
+  assert.equal(store.orbital.mount, 'PROGRESS-MS 34');
+  assert.equal(station.heightOf(shots.at(-1)), 30);
+  // Round again to the first.
+  assert.equal(cockpit.nextOrbitalView(), true);
+  await frame();
+  assert.equal(store.orbital.mount, 'NAUKA');
+  assert.equal(station.heightOf(shots.at(-1)), 10);
+});
+
+test('the chosen view is kept while the model is away, and one view has no arrows', async (t) => {
+  const { $, cockpit, satellites, store, clock } = await orbitAt(t);
+  const station = stationViews({ docked: false });
+  satellites.getCockpitMount = station.getCockpitMount;
+  // A second per frame: the HUD republishes on its own cadence.
+  const frame = async () => {
+    clock.advance(1000);
+    cockpit.update();
+    await settle();
+  };
+  await frame();
+  assert.equal(store.orbital.mountViews, 2);
+  cockpit.nextOrbitalView();
+  await frame();
+  assert.equal(store.orbital.mount, 'ZARYA');
+  // The model goes: nadir, no control, nothing to step.
+  satellites.getCockpitMount = () => null;
+  await frame();
+  assert.equal(store.orbital.mount, null);
+  assert.equal(store.orbital.mountViews, 0);
+  assert.equal($('#cockpit-orbital-view-next'), null);
+  assert.equal($('#cockpit-orbital-view-previous'), null);
+  assert.equal(cockpit.nextOrbitalView(), false);
+  // It comes back: the same view is asked for again.
+  satellites.getCockpitMount = station.getCockpitMount;
+  await frame();
+  assert.equal(station.asked.at(-1), 'zarya');
+  assert.equal(store.orbital.mount, 'ZARYA');
+
+  // A station offering a single view shows no control.
+  station.views.length = 1;
+  await frame();
+  assert.equal(store.orbital.mount, 'NAUKA', 'the view on offer');
+  assert.equal(store.orbital.mountViews, 1);
+  assert.equal($('#cockpit-orbital-view-next'), null);
+  assert.equal($('#cockpit-orbital-view-previous'), null);
+  assert.equal(cockpit.nextOrbitalView(), false);
+});
+
+test('the view arrows do nothing outside a station view', async (t) => {
+  const { cockpit, clock } = await orbitAt(t);
+  clock.advance(16);
+  cockpit.update();
+  assert.equal(cockpit.nextOrbitalView(), false);
+  assert.equal(cockpit.previousOrbitalView(), false);
+  cockpit.exit();
+  assert.equal(cockpit.nextOrbitalView(), false);
+  assert.equal(cockpit.previousOrbitalView(), false);
+});
+
+test('each station view rides its own entry, so the card describes that module', async (t) => {
+  const { $, cockpit, satellites, store, clock } = await orbitAt(t);
+  // The layer, as it behaves: tracking another entry makes it the subject.
+  const names = {
+    25544: 'ISS (ZARYA)',
+    49044: 'ISS (NAUKA)',
+    36086: 'POISK',
+    68837: 'PROGRESS-MS 34',
+  };
+  let subject = { ...ISS, noradId: 68837, id: '68837', name: names[68837] };
+  const tracked = [];
+  satellites.getCockpitSubject = () => ({ ...subject });
+  satellites.trackById = (noradId) => {
+    tracked.push(Number(noradId));
+    const id = Number(noradId);
+    subject = { ...ISS, noradId: id, id: String(id), name: names[id] };
+    return true;
+  };
+  cockpit.subjectId = 68837;
+  const base = stationMount();
+  const views = [
+    { key: 'nauka', label: 'NAUKA', noradId: 49044 },
+    { key: 'zarya', label: 'ZARYA', noradId: 25544 },
+    { key: 'poisk', label: 'POISK', noradId: 36086 },
+    { key: 'docked', label: 'PROGRESS-MS 34', noradId: 68837 },
+  ];
+  satellites.getCockpitMount = (key) => {
+    const view = views.find((entry) => entry.key === key) ?? views[0];
+    return { ...base, ...view, views };
+  };
+  const frame = async () => {
+    clock.advance(1000);
+    cockpit.update();
+    await settle();
+  };
+  // Entered on the Progress; the view opens on Nauka and rides Nauka.
+  await frame();
+  await frame();
+  assert.deepEqual(tracked, [49044]);
+  assert.equal(cockpit.subjectId, 49044);
+  assert.equal(store.orbital.name, 'ISS (NAUKA)');
+  assert.equal($('.cockpit-orbital-name').textContent, 'ISS (NAUKA)');
+  assert.equal(store.orbital.mount, 'NAUKA');
+
+  // Each step rides the next view's entry.
+  for (const [noradId, name] of [
+    [25544, 'ISS (ZARYA)'],
+    [36086, 'POISK'],
+    [68837, 'PROGRESS-MS 34'],
+    [49044, 'ISS (NAUKA)'],
+  ]) {
+    assert.equal(cockpit.nextOrbitalView(), true);
+    await frame();
+    await frame();
+    assert.equal(cockpit.subjectId, noradId);
+    assert.equal(store.orbital.name, name);
+    assert.equal($('.cockpit-orbital-name').textContent, name);
+  }
+  assert.deepEqual(tracked, [49044, 25544, 36086, 68837, 49044]);
+});
+
+test('a view with no entry, or one that cannot be ridden, keeps the subject', async (t) => {
+  const { cockpit, satellites, store, clock } = await orbitAt(t);
+  const base = stationMount();
+  let views = [
+    { key: 'nauka', label: 'NAUKA', noradId: null },
+    { key: 'zarya', label: 'ZARYA', noradId: 25544 },
+  ];
+  satellites.getCockpitMount = (key) => {
+    const view = views.find((entry) => entry.key === key) ?? views[0];
+    return { ...base, ...view, views };
+  };
+  let asked = 0;
+  satellites.trackById = () => {
+    asked += 1;
+    return false;
+  };
+  const frame = async () => {
+    clock.advance(1000);
+    cockpit.update();
+    await settle();
+  };
+  // No entry for Nauka: the ISS stays the subject, and nothing is tracked.
+  await frame();
+  assert.equal(asked, 0);
+  assert.equal(cockpit.subjectId, 25544);
+  assert.equal(store.orbital.mount, 'NAUKA');
+  // An entry the layer will not track: asked once, not every frame.
+  views = [
+    { key: 'nauka', label: 'NAUKA', noradId: 49044 },
+    { key: 'zarya', label: 'ZARYA', noradId: 25544 },
+  ];
+  await frame();
+  await frame();
+  await frame();
+  assert.equal(asked, 1);
+  assert.equal(cockpit.subjectId, 25544);
+  assert.equal(document.body.classList.contains('cockpit-orbit'), true);
+});
+
+const CUPOLA_CARD = Object.freeze({
+  name: 'CUPOLA',
+  classLabel: 'OBSERVATION MODULE · ISS',
+  operator: 'European Space Agency (ESA)',
+  facts: ['7 WINDOWS', 'LAUNCHED 8 FEB 2010 · STS-130'],
+});
+
+test('a view with a card of its own shows it in place of the entry’s identity', async (t) => {
+  const { $, cockpit, satellites, store, clock } = await orbitAt(t);
+  const base = stationMount();
+  const views = [
+    { key: 'zarya', label: 'ZARYA', noradId: 25544, card: null },
+    { key: 'cupola', label: 'CUPOLA', noradId: 25544, card: CUPOLA_CARD },
+  ];
+  satellites.getCockpitMount = (key) => {
+    const view = views.find((entry) => entry.key === key) ?? views[0];
+    return { ...base, ...view, views };
+  };
+  const frame = async () => {
+    clock.advance(1000);
+    cockpit.update();
+    await settle();
+  };
+  await frame();
+  assert.equal(store.orbital.name, 'ISS (ZARYA)');
+  assert.equal(store.orbital.noradId, 25544);
+  assert.equal(store.orbital.facts, null);
+
+  cockpit.nextOrbitalView();
+  await frame();
+  // Same entry ridden (nothing to switch), the Cupola's own card shown.
+  assert.equal(cockpit.subjectId, 25544);
+  assert.equal(store.orbital.mount, 'CUPOLA');
+  assert.equal(store.orbital.name, 'CUPOLA');
+  assert.equal($('.cockpit-orbital-name').textContent, 'CUPOLA');
+  assert.equal(store.orbital.classLabel, 'OBSERVATION MODULE · ISS');
+  assert.equal(store.orbital.operator, 'European Space Agency (ESA)');
+  assert.equal(store.orbital.noradId, null);
+  assert.equal(store.orbital.tle, null);
+  assert.equal(store.orbital.owner, null);
+  assert.equal(
+    $('.cockpit-orbital-ident-text').textContent,
+    '7 WINDOWS · LAUNCHED 8 FEB 2010 · STS-130',
+  );
+  assert.equal($('#cockpit-orbital-tle-toggle'), null);
+  // Altitude, velocity and the sub-satellite point are the station's still.
+  assert.ok($('.cockpit-orbital-altitude').textContent.length > 0);
+
+  // Back round to Zarya: the entry's own card again.
+  cockpit.nextOrbitalView();
+  await frame();
+  assert.equal(store.orbital.name, 'ISS (ZARYA)');
+  assert.equal(store.orbital.noradId, 25544);
+  assert.equal(store.orbital.facts, null);
+});
+
+test('leaving a station view selects Nauka; leaving any other keeps the satellite', async (t) => {
+  const { cockpit, satellites, clock } = await orbitAt(t);
+  const names = { 25544: 'ISS (ZARYA)', 49044: 'ISS (NAUKA)' };
+  let subject = { ...ISS };
+  const tracked = [];
+  satellites.getCockpitSubject = () => ({ ...subject });
+  satellites.trackById = (noradId) => {
+    const id = Number(noradId);
+    tracked.push(id);
+    subject = { ...ISS, noradId: id, id: String(id), name: names[id] };
+    return true;
+  };
+  const base = stationMount();
+  const views = [
+    { key: 'nauka', label: 'NAUKA', noradId: 49044, card: null },
+    { key: 'cupola', label: 'CUPOLA', noradId: 25544, card: CUPOLA_CARD },
+  ];
+  satellites.getCockpitMount = (key) => {
+    const view = views.find((entry) => entry.key === key) ?? views[0];
+    return { ...base, ...view, views };
+  };
+  const frame = async () => {
+    clock.advance(1000);
+    cockpit.update();
+    await settle();
+  };
+  await frame();
+  await frame();
+  // On the Cupola, riding the ISS's entry, when the Cockpit is left.
+  cockpit.nextOrbitalView();
+  await frame();
+  await frame();
+  assert.equal(cockpit.subjectId, 25544);
+  satellites.calls.length = 0;
+  tracked.length = 0;
+  assert.equal(cockpit.exit(), true);
+  assert.deepEqual(tracked, [49044], 'Nauka is selected');
+  assert.deepEqual(satellites.calls, [
+    ['subject', null],
+    ['refocus', 49044],
+  ]);
+});
+
+test('leaving the plain orbital view refocuses the satellite ridden', async (t) => {
+  const { cockpit, satellites } = await orbitAt(t);
+  const tracked = [];
+  satellites.trackById = (noradId) => {
+    tracked.push(noradId);
+    return true;
+  };
+  satellites.calls.length = 0;
+  assert.equal(cockpit.exit(), true);
+  assert.deepEqual(tracked, []);
+  assert.deepEqual(satellites.calls, [
+    ['subject', null],
+    ['refocus', 25544],
+  ]);
+});
+
+test('the left arrow steps back through the views, wrapping round', async (t) => {
+  const { $, cockpit, satellites, shots, store, clock } = await orbitAt(t);
+  const station = stationViews();
+  satellites.getCockpitMount = station.getCockpitMount;
+  const frame = async () => {
+    clock.advance(16);
+    cockpit.update();
+    await settle();
+  };
+  await frame();
+  assert.equal(store.orbital.mount, 'NAUKA');
+  // From the first view back to the last.
+  $('#cockpit-orbital-view-previous').dispatchEvent(
+    new Event('click', { bubbles: true }),
+  );
+  await settle();
+  assert.equal(store.orbital.mount, 'PROGRESS-MS 34');
+  await frame();
+  // The camera is at the docked vehicle's view (30 m up in this stand-in).
+  assert.equal(station.heightOf(shots.at(-1)), 30);
+  assert.equal(cockpit.previousOrbitalView(), true);
+  await frame();
+  assert.equal(store.orbital.mount, 'ZARYA');
+  assert.equal(cockpit.nextOrbitalView(), true);
+  await frame();
+  assert.equal(store.orbital.mount, 'PROGRESS-MS 34');
 });
