@@ -1,1 +1,0 @@
-- Vessels: coast and base stations ask for the ground they stand on only once the camera is low enough to draw them, so a whole-globe view no longer downloads terrain under every station on Earth (Sameh Khamis).
