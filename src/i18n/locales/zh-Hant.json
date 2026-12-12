@@ -5059,5 +5059,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "可指向 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡右側 {km} 公里",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "可指向 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡左側 {km} 公里",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "指向範圍邊緣 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡右側 {km} 公里",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範圍邊緣 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡左側 {km} 公里"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "指向範圍邊緣 · 入射角 {inc}°，偏離天底 {deg}° · 星下點軌跡左側 {km} 公里",
+  "NOAA SWPC solar wind": "NOAA SWPC 太陽風",
+  "extrapolated": "外推",
+  "Solar wind feed unavailable": "太陽風數據源不可用",
+  "Field lines not re-traced · previous lines kept": "磁力線未重新追蹤 · 保留先前的磁力線",
+  "Magnetosphere": "磁層"
 }

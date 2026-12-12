@@ -5709,5 +5709,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "في متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يمين مساره",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "في متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يسار مساره",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "عند حافة متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يمين مساره",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "عند حافة متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يسار مساره"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "عند حافة متناوله · زاوية السقوط {inc}°، بانحراف {deg}° عن النظير · على بعد {km} كم يسار مساره",
+  "NOAA SWPC solar wind": "الرياح الشمسية من NOAA SWPC",
+  "extrapolated": "مستقرأ",
+  "Solar wind feed unavailable": "تغذية الرياح الشمسية غير متاحة",
+  "Field lines not re-traced · previous lines kept": "لم تُعَد خطوط المجال · أُبقيت الخطوط السابقة",
+  "Magnetosphere": "الغلاف المغناطيسي"
 }
