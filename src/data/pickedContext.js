@@ -18,7 +18,8 @@ import { findPickOwner, resolvePickId } from './pickRegistry.js';
  *     `findByQuery` supplies a live descriptor.
  *
  * Trails claim their pick ids only to make clicks inert, and air-quality
- * stations select through their layer's card, so neither resolves. Disabled
+ * stations and river gauges select through their layer's card, so none of
+ * them resolves. Disabled
  * layers never resolve: what the user cannot see is not what they are
  * pointing at.
  */
@@ -34,10 +35,10 @@ const KIND_BY_LAYER = Object.freeze({
 
 /**
  * Owners whose picks Context never names: trails claim theirs only to make
- * clicks inert; air-quality stations and groups select through the layer's
- * own card.
+ * clicks inert; air-quality stations and groups, and river gauges, select
+ * through the layer's own card.
  */
-const IGNORED_OWNERS = new Set(['trails', 'air-quality']);
+const IGNORED_OWNERS = new Set(['trails', 'air-quality', 'river-gauges']);
 
 function text(value) {
   return String(value ?? '').trim();
