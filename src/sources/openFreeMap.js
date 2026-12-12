@@ -451,6 +451,10 @@ export function openFreeMapTileJsonUrl(
 /**
  * Construct an immutable-version road/military tile source without starting I/O.
  *
+ * Without a `tileJsonUrl` the source reads the address the page was built with
+ * (`openFreeMapTileJsonUrl()`), so every consumer follows `OPENFREEMAP_TILEJSON_URL`
+ * and a new one cannot miss it.
+ *
  * `allowedOrigin` is deliberately not set here: `createVectorTileSource`
  * derives it from whichever `tileJsonUrl` is in effect, so a caller that
  * repoints only `tileJsonUrl` gets tiles from that host or a named error —
@@ -460,7 +464,7 @@ export function openFreeMapTileJsonUrl(
 export function createOpenFreeMapSource(options = {}) {
   const {
     projection = null,
-    tileJsonUrl = OPENFREEMAP_TILEJSON_URL,
+    tileJsonUrl = openFreeMapTileJsonUrl(),
     decode,
     sharedDecodedCache,
     selectDecoded,

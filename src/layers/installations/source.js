@@ -16,10 +16,7 @@ export {
   loadMilitaryNames,
   searchMilitaryNames,
 };
-import {
-  createOpenFreeMapSource,
-  openFreeMapTileJsonUrl,
-} from '../../sources/openFreeMap.js';
+import { createOpenFreeMapSource } from '../../sources/openFreeMap.js';
 import {
   mergeMilitaryFragments,
   militaryOsmKey,
@@ -229,10 +226,8 @@ export function createInstallationSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
   tileFetchImpl = (...args) => globalThis.fetch(...args),
   loadNames = loadMilitaryNames,
-  tileJsonUrl = openFreeMapTileJsonUrl(),
   mapTiles = createOpenFreeMapSource({
     fetchImpl: tileFetchImpl,
-    tileJsonUrl,
     selectDecoded: ({ military }) => ({ military }),
   }),
 } = {}) {

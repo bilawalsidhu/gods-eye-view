@@ -9507,13 +9507,15 @@ and unreachable upstream (502/504) separately from road geometry.
 
 ### Optional OpenFreeMap tile endpoint
 
-Street Traffic, Mapped Installations and voice outlines read OpenFreeMap vector
-tiles through the TileJSON at `https://tiles.openfreemap.org/planet`.
+Street Traffic, Mapped Installations, voice outlines, the close-up card maps and
+the bridge chart's water read OpenFreeMap vector tiles through the TileJSON at
+`https://tiles.openfreemap.org/planet`.
 `OPENFREEMAP_TILEJSON_URL` is an optional build-time setting that replaces that
 address, for an operator who runs an OpenFreeMap-compatible tile server. It is
 read with the other server variables, validated in `build/vite.js` and handed to
 the page as `import.meta.env.OPENFREEMAP_TILEJSON_URL`, the way `PHOTON_URL` is.
-Unset or empty keeps the public address. A value is accepted only as an absolute
+`createOpenFreeMapSource` takes its default address from that setting, so each
+reader follows it and a new one cannot miss it. Unset or empty keeps the public address. A value is accepted only as an absolute
 `https` URL or a path on the page's own origin (resolved against the page), with
 no credentials, query or fragment. Any other value stops `npm run dev`,
 `npm run build` and `npm run preview` with an error that names the variable,
@@ -9523,8 +9525,8 @@ be on the same origin as the TileJSON, so a mirror has to serve its own
 TileJSON, not upstream's verbatim. The page's `connect-src` allows `https:` but
 no plain `http:` origin, so a tile host on another origin needs `https`; behind
 the app's own reverse proxy use a same-origin path. `src/tooling/viteBuild.test.mjs`
-loads the traffic, installations, outline and standalone sources through Vite
-with the setting applied and asserts the TileJSON each one requests.
+loads each of those readers through Vite with the setting applied and asserts the
+TileJSON it requests.
 
 ### Share-link v2 layer state
 

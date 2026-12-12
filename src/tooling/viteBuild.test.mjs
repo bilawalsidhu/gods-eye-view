@@ -275,34 +275,53 @@ async function requestedTileJsons(setting) {
   const originalLocation = globalThis.location;
   globalThis.location = { origin: 'https://globe.example.test' };
   try {
-    const [traffic, installations, outlines, layerSources, openFreeMap] =
-      await Promise.all(
-        [
-          '/src/layers/traffic/source.js',
-          '/src/layers/installations/source.js',
-          '/src/sources/openFreeMapOutlines.js',
-          '/src/standalone/layerSources.js',
-          '/src/sources/openFreeMap.js',
-        ].map((id) => server.ssrLoadModule(id)),
-      );
+    const [
+      traffic,
+      installations,
+      outlines,
+      cardMap,
+      chart,
+      layerSources,
+      openFreeMap,
+    ] = await Promise.all(
+      [
+        '/src/layers/traffic/source.js',
+        '/src/layers/installations/source.js',
+        '/src/sources/openFreeMapOutlines.js',
+        '/src/sources/openFreeMapCardMap.js',
+        '/src/ui/cockpitChartSources.js',
+        '/src/standalone/layerSources.js',
+        '/src/sources/openFreeMap.js',
+      ].map((id) => server.ssrLoadModule(id)),
+    );
+    const stopAfterTileJson = (asked) => async (url) => {
+      asked.push(String(url));
+      throw new Error('stop after the TileJSON request');
+    };
     const firstRequest = async (run) => {
       const asked = [];
-      const fetchImpl = async (url) => {
-        asked.push(String(url));
-        throw new Error('stop after the TileJSON request');
-      };
-      await run(fetchImpl).catch(() => {});
+      await run(stopAfterTileJson(asked)).catch(() => {});
       return asked[0];
     };
-    const mapTileOptions = [];
+    // The two tile sources the standalone catalog builds for traffic and
+    // installations, each asked for its TileJSON.
+    const standaloneAsked = [];
+    const standaloneTiles = [];
     layerSources.createStandaloneLayerSources(
       {},
       {
-        createMapTiles(options) {
-          mapTileOptions.push(options.tileJsonUrl);
-          return openFreeMap.createOpenFreeMapSource(options);
+        createMapTiles: (options) => {
+          const source = openFreeMap.createOpenFreeMapSource({
+            ...options,
+            fetchImpl: stopAfterTileJson(standaloneAsked),
+          });
+          standaloneTiles.push(source);
+          return source;
         },
       },
+    );
+    await Promise.all(
+      standaloneTiles.map((tiles) => tiles.getMetadata().catch(() => {})),
     );
     return {
       traffic: await firstRequest((tileFetchImpl) =>
@@ -329,7 +348,13 @@ async function requestedTileJsons(setting) {
       outlines: await firstRequest((fetchImpl) =>
         outlines.createOpenFreeMapOutlineSource({ fetchImpl }).getMetadata(),
       ),
-      standalone: mapTileOptions,
+      cardMap: await firstRequest((fetchImpl) =>
+        cardMap.createCardMapSource({ fetchImpl }).getMetadata(),
+      ),
+      chart: await firstRequest((fetchImpl) =>
+        chart.createChartTileSources({ fetchImpl }).fetchWater(10, 1, 1),
+      ),
+      standalone: standaloneAsked,
     };
   } finally {
     globalThis.location = originalLocation;
@@ -337,7 +362,7 @@ async function requestedTileJsons(setting) {
   }
 }
 
-test('traffic, installations, outlines and the standalone catalog follow the OpenFreeMap TileJSON setting', async () => {
+test('every OpenFreeMap consumer follows the TileJSON setting: traffic, installations, outlines, the card map, the chart water and the standalone catalog', async () => {
   const publicTileJson = 'https://tiles.openfreemap.org/planet';
   const expectAll = (found, expected, label) => {
     assert.deepEqual(
@@ -346,6 +371,8 @@ test('traffic, installations, outlines and the standalone catalog follow the Ope
         traffic: expected,
         installations: expected,
         outlines: expected,
+        cardMap: expected,
+        chart: expected,
         standalone: [expected, expected],
       },
       label,

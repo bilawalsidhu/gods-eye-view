@@ -1,9 +1,6 @@
 import { createDirectionsSource } from '../layers/directions/source.js';
 import { createRecentImagerySource } from '../layers/recentImagery/source.js';
-import {
-  createOpenFreeMapSource,
-  openFreeMapTileJsonUrl,
-} from '../sources/openFreeMap.js';
+import { createOpenFreeMapSource } from '../sources/openFreeMap.js';
 import {
   createFlightSource,
   createMilitarySource,
@@ -54,19 +51,14 @@ export function preconnectOrigin(origin, documentRef = globalThis.document) {
 /** Select standalone providers without starting their acquisition. */
 export function createStandaloneLayerSources(
   overrides = {},
-  {
-    createMapTiles = createOpenFreeMapSource,
-    tileJsonUrl = openFreeMapTileJsonUrl(),
-  } = {},
+  { createMapTiles = createOpenFreeMapSource } = {},
 ) {
   if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides))
     throw new TypeError('Source overrides must be an object');
   const trafficTiles = createMapTiles({
-    tileJsonUrl,
     selectDecoded: ({ roads }) => ({ roads }),
   });
   const installationTiles = createMapTiles({
-    tileJsonUrl,
     selectDecoded: ({ military }) => ({ military }),
   });
   const defaults = {
