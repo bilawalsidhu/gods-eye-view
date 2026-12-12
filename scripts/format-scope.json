@@ -642,6 +642,8 @@
   "src/render/cesium/renderFailure.test.mjs",
   "src/ui/renderFailureView.test.mjs",
   "src/app/renderFailureInlineRetry.test.mjs",
+  "src/render/cesium/failedBuilds.test.mjs",
+  "src/app/errors.test.mjs",
   "src/render/cesium/renderLoopFixture.mjs",
   "src/layers/cctv/lifecycle.js",
   "src/layers/cctv/controls.js",

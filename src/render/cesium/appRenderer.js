@@ -24,7 +24,7 @@
 import * as Cesium from 'cesium';
 import { createApplicationViewer } from './applicationViewer.js';
 import { CONTRACT_VERSION } from '../contract/index.js';
-import { bindRenderer } from '../rendererOf.js';
+import { bindRenderer, rendererOf } from '../rendererOf.js';
 import { FREE_LOOK_MAX_HEIGHT_METERS } from '../../globeInView.js';
 import { createCesiumInput } from './input.js';
 import { cesiumCapabilities, createCesiumPorts } from './ports.js';
@@ -32,6 +32,7 @@ import { installFreeLookHeightLimit } from './freeLookLimit.js';
 import { trimStaleSceneCommands } from './sceneCommandRelease.js';
 import { cesiumViewerOf, recordViewer } from './viewers.js';
 import { installRenderFailureNotice } from './renderFailure.js';
+import { guardFailedBuilds } from './failedBuilds.js';
 import { cesiumCardPreviews } from './cardPreviews.js';
 import { cesiumPhotorealOf } from './globe.js';
 
@@ -107,8 +108,9 @@ export function createCesiumRendererPlugin({
       let input;
       let capabilities;
       let releaseFreeLook = () => {};
+      let releaseFailedBuilds = () => {};
       try {
-        viewer = createViewer({
+        const createdViewer = createViewer({
           container,
           creditContainer,
           // The application's notice (`renderFailureNotice`) replaces
@@ -116,6 +118,9 @@ export function createCesiumRendererPlugin({
           showRenderLoopErrors: false,
           msaa,
         });
+        if (rendererOf(createdViewer))
+          throw new Error('This scene already has a renderer');
+        viewer = createdViewer;
         if (Number.isFinite(time))
           viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(time));
         const now = clock ? () => clock.now() : undefined;
@@ -189,6 +194,7 @@ export function createCesiumRendererPlugin({
         destroy() {
           try {
             releaseFreeLook();
+            releaseFailedBuilds();
             input.dispose();
             ports.dispose();
             if (!viewer.isDestroyed()) viewer.destroy();
@@ -202,6 +208,8 @@ export function createCesiumRendererPlugin({
       });
       recordViewer(renderer, viewer);
       unbind = bindRenderer(viewer, renderer);
+      // Install only after binding succeeds; a failed create has no disposer.
+      releaseFailedBuilds = guardFailedBuilds(viewer.scene);
       return renderer;
     },
     /**

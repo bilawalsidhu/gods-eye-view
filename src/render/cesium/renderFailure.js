@@ -1,5 +1,10 @@
-import { describeError } from '../../app/errors.js';
+import {
+  describeError,
+  describeErrorForLog,
+  requestErrorDescription,
+} from '../../app/errors.js';
 import { appRootUrl } from '../../share/shareLinkPath.js';
+import { setAsideFailedBuilds, warnFailedBuild } from './failedBuilds.js';
 import {
   finishEventRaise,
   markRenderLoopRunning,
@@ -22,7 +27,10 @@ export function installRenderFailureNotice(
     locationRef = globalThis.location,
     allowReload = true,
     logError = (error) =>
-      console.error('[Render] The globe stopped drawing:', error),
+      console.error(
+        '[Render] The globe stopped drawing:',
+        describeErrorForLog(error),
+      ),
   } = {},
 ) {
   const { scene } = viewer;
@@ -40,6 +48,8 @@ export function installRenderFailureNotice(
       locationRef.reload();
       return;
     }
+    // A failed build can draw nothing again, only stop the restarted loop.
+    for (const error of setAsideFailedBuilds(scene)) warnFailedBuild(error);
     viewer.useDefaultRenderLoop = true;
     scene.requestRender();
   }
@@ -76,13 +86,18 @@ export function installRenderFailureNotice(
     };
   }
 
-  function present(detail) {
+  function present(error) {
+    const requestDetail = requestErrorDescription(error);
+    const fixedDetail = !requestDetail && error ? describeError(error) : '';
+    const detail = () => (requestDetail ? requestDetail() : fixedDetail);
     const reason = contextLost ? 'context-lost' : 'render-error';
     // A loop restarted into the same error keeps the notice as it was.
-    if (notice?.reason === reason && notice.detail === detail) return;
+    if (notice?.reason === reason && notice.detail === detail()) return;
     notice = {
       reason,
-      detail,
+      get detail() {
+        return detail();
+      },
       retry,
       reset: allowReload ? reset : null,
     };
@@ -96,7 +111,7 @@ export function installRenderFailureNotice(
     logError(error);
     // A lost context fails every frame after it; the notice keeps saying why.
     if (contextLost) return;
-    present(error ? describeError(error) : '');
+    present(error);
   };
   const onContextLost = () => {
     contextLost = true;

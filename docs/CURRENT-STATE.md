@@ -5291,6 +5291,23 @@ Pitfalls:
   (`src/app/tools.js`) before that frame starts no second loop.
 - After a lost context, later render errors are only logged, so the notice
   keeps saying why. The listener neither prevents nor restores the loss.
+- A shape whose build fails in a Cesium web worker keeps the worker's error
+  and would throw it on every frame, stopping the loop for good. The
+  ground-line worker loads `approximateTerrainHeights.json` itself, so a lost
+  network or server fails it. After each failed worker task,
+  `guardFailedBuilds()` (`src/render/cesium/failedBuilds.js`) drops that
+  error before the next frame: the failed shape draws nothing and a warning
+  is logged. During a ground handoff the previous host still draws while
+  the replacement builds. Once the build finishes, built shapes draw and
+  failed shapes are left out. Static lines keep their polyline fallback,
+  and raster shells stop requesting frames for an image that cannot draw.
+  Retry also sets aside failed builds that would otherwise stop the
+  restarted loop. A worker
+  whose terrain heights failed keeps failing ground lines until the page
+  reloads.
+- A failed request, including the classless copy a worker posts back, reads
+  as "Cesium network error" or "Cesium HTTP n" and a short preview of
+  the reply when one came (`describeError()` in `src/app/errors.js`).
 - When the globe draws again, focus goes back where it was, or to the globe's
   canvas, which the map's keys read as the map; the canvas is focusable only
   until focus leaves or the globe is pressed. Focus the user moved stays put.

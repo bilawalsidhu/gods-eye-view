@@ -26,6 +26,7 @@
  */
 import * as Cesium from 'cesium';
 import { listenerList, uncaught } from './common.js';
+import { buildWasSetAside } from './internals.js';
 import { createWindStreamlines } from './drawStreamlines.js';
 
 const MATERIAL_TYPE = 'DrawRasterShell';
@@ -112,6 +113,7 @@ export function createShellSurface({
   rectangle,
   height,
   onSettled = () => {},
+  onFailed = () => {},
   onWake = null,
 }) {
   registerMaterial(cesium);
@@ -207,6 +209,11 @@ export function createShellSurface({
   // The render governor may idle the scene; request frames only until the
   // asynchronous geometry is ready and the latest images have been drawn.
   function tick() {
+    if (buildWasSetAside(primitive)) {
+      sleep();
+      onFailed();
+      return;
+    }
     // Cesium updates a material only while its primitive is shown, so hidden
     // frames upload nothing and count for nothing.
     if (primitive.ready && primitive.show) {
@@ -222,10 +229,13 @@ export function createShellSurface({
       ask();
       return;
     }
+    sleep();
+    if (drawn()) onSettled();
+  }
+  function sleep() {
     awake = false;
     offRender?.();
     offRender = null;
-    if (drawn()) onSettled();
   }
   function wake() {
     if (destroyed || !primitive.show || image === null || drawn()) return;
@@ -310,6 +320,7 @@ export function createShellSurface({
     isDrawn: () => !destroyed && drawn(),
     /** Whether it needs frames until what it was given has drawn. */
     awake: () => awake && !destroyed,
+    buildFailed: () => buildWasSetAside(primitive),
     tick,
     getDiagnostics() {
       return {
@@ -442,6 +453,8 @@ export function createCesiumFields({
     // The surface drawn, and one being built for a new rectangle or height.
     let drawing = null;
     let staged = null;
+    let stageFailed = false;
+    let retrying = false;
     // Each content change, so a late decode of an older one is dropped.
     let contentSeq = 0;
     let placedSeq = -1;
@@ -463,6 +476,13 @@ export function createCesiumFields({
         rectangle: cesium.Rectangle.fromDegrees(west, south, east, north),
         height: c.heightM,
         onSettled: () => settled(entry),
+        onFailed: () => {
+          if (entry !== staged) return;
+          staged = drop(staged);
+          stageFailed = true;
+          retrying = false;
+          owed = false;
+        },
         onWake: () => watch(),
       });
       entry.surface.setLift(liftM);
@@ -479,6 +499,8 @@ export function createCesiumFields({
     function settled(entry) {
       if (disposed) return;
       if (entry === staged) {
+        retrying = false;
+        stageFailed = false;
         drop(drawing);
         drawing = staged;
         staged = null;
@@ -521,7 +543,7 @@ export function createCesiumFields({
         placed();
         return;
       }
-      if (staged?.key !== key) {
+      if (staged?.key !== key || staged.surface.buildFailed()) {
         staged = drop(staged);
         staged = make(c);
         // Invisible until it takes the drawn one's place.
@@ -532,6 +554,8 @@ export function createCesiumFields({
       watch();
     }
     function load(c) {
+      stageFailed ||= Boolean(staged?.surface.buildFailed());
+      retrying ||= stageFailed;
       const seq = (contentSeq += 1);
       const refs = [c.image, c.detail?.image].map((ref) =>
         ref == null ? ref : resolveImage(ref),
@@ -557,6 +581,7 @@ export function createCesiumFields({
         (error) => {
           // What it drew stays.
           if (disposed || seq !== contentSeq) return;
+          retrying = false;
           report(error);
           if (!busy()) unwatch();
         },
@@ -576,6 +601,8 @@ export function createCesiumFields({
         return;
       }
       owed = false;
+      retrying = false;
+      stageFailed = false;
       drawnListeners.fire();
     }
     function tick() {
@@ -597,6 +624,8 @@ export function createCesiumFields({
 
     const handle = {
       id,
+      buildFailed: () => shown && stageFailed && !retrying,
+      building: () => shown && retrying,
       get show() {
         return shown;
       },
@@ -655,10 +684,16 @@ export function createCesiumFields({
           drawing?.surface.setCloudKey(cloudKey);
           staged?.surface.setCloudKey(cloudKey);
         }
-        owed = true;
+        const retry =
+          !retrying &&
+          (stageFailed || staged?.surface.buildFailed()) &&
+          ['image', 'rectangle', 'heightM', 'detail'].some(
+            (key) => key in patch,
+          );
+        owed = !stageFailed || retry || retrying;
         content = next;
-        if (reload) load(content);
-        else placed();
+        if (reload || retry) load(content);
+        else if (!stageFailed) placed();
         requestRender();
       },
       on(event, cb) {
@@ -715,6 +750,14 @@ export function createCesiumFields({
       );
     },
     has: (id) => fields.has(id),
+    building() {
+      for (const field of fields.values()) if (field.building?.()) return true;
+      return false;
+    },
+    buildFailed() {
+      for (const field of fields.values()) if (field.buildFailed()) return true;
+      return false;
+    },
     dispose() {
       gone = true;
       for (const handle of [...fields.values()]) handle.dispose();

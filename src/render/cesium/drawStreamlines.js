@@ -28,6 +28,7 @@ import {
   groupWindPaths,
 } from '../../layers/wind/streamlines.js';
 import { listenerList, uncaught } from './common.js';
+import { buildWasSetAside } from './internals.js';
 
 // How fast the highlight runs along a path, in path lengths per second.
 const TIP_SPEED = 0.16;
@@ -315,6 +316,7 @@ export function createWindStreamlines({
     for (const cell of cells) {
       cell.primitive.show = Boolean(
         draws &&
+        !buildWasSetAside(cell.primitive) &&
         occluder.isBoundingSphereVisible(cell.sphere) &&
         volume.computeVisibility(cell.sphere) !== C.Intersect.OUTSIDE,
       );
@@ -360,6 +362,8 @@ export function createWindStreamlines({
   }
 
   const ready = () => cells.every((cell) => cell.primitive.ready);
+  const buildFailed = () =>
+    cells.some((cell) => buildWasSetAside(cell.primitive));
   function changed() {
     owed = true;
     changedAt = frameNumber();
@@ -382,6 +386,10 @@ export function createWindStreamlines({
     renders += 1;
     // Nothing built (a rebuild failed) is never told drawn.
     if (!owed || !shown || disposed || !cells.length) return;
+    if (buildFailed()) {
+      owed = false;
+      return;
+    }
     if (!ready() || frameNumber() <= changedAt) {
       requestRender();
       return;
@@ -394,6 +402,7 @@ export function createWindStreamlines({
 
   return {
     id: spec.id,
+    buildFailed: () => shown && alpha > 0 && buildFailed(),
     get show() {
       return shown;
     },
