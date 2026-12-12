@@ -607,7 +607,11 @@ export function createRendering({
     if (!groundFloor) return airM;
     const groundM = groundFloor.cachedGroundFloor(lat, lon);
     if (!Number.isFinite(groundM)) {
-      groundFloor.warmGroundFloor([{ lat, lon }]);
+      // A station hidden at this camera height (`isAidCulled`) is not asked
+      // for: from a whole-globe view none is drawn, so no terrain is fetched
+      // for one. Coming down asks for them (`updateVisibility`).
+      if (!(kind === 'station' && stationGroundHeld(record)))
+        groundFloor.warmGroundFloor([{ lat, lon }]);
       return airM;
     }
     return aircraft
@@ -1118,6 +1122,56 @@ export function createRendering({
   }
 
   let lastAidsHidden = false;
+
+  /** When `stationGroundHeld` last read the camera, and what it read. */
+  let heldReadAtMs = Number.NEGATIVE_INFINITY;
+  let heldRead = false;
+
+  /**
+   * Whether a station placed now is hidden at the camera's height (as
+   * `isAidCulled`, read from the camera itself at most every 50 ms rather
+   * than the last visibility pass, which can be from before a climb), so it
+   * does not ask for its ground: from a whole-globe view none is drawn.
+   * Coming down asks for them (`updateVisibility`).
+   */
+  function stationGroundHeld(record) {
+    if (record === state.selectedRecord) return false;
+    const nowMs = performance.now();
+    if (nowMs - heldReadAtMs > 50) {
+      heldReadAtMs = nowMs;
+      try {
+        heldRead = areAidsHidden();
+      } catch {
+        heldRead = lastAidsHidden;
+      }
+    }
+    return heldRead;
+  }
+
+  /**
+   * Ask for the ground under stations not known yet (`noteGround`): on
+   * coming down to where they are drawn, the ones the layer holds; for a
+   * share link's restore, its own station. Their cells arriving draws them
+   * (the visibility pass places them again).
+   * @param {Iterable<object>} records
+   */
+  function warmStationGround(records) {
+    if (!groundFloor) return;
+    const points = [];
+    for (const record of records) {
+      if (!onGround(record)) continue;
+      const visual = visualRecords.get(record);
+      if (visual?.groundUnknown !== true) continue;
+      // A row moved with no poll behind it has no drawn place (NaN).
+      const drawn =
+        Number.isFinite(visual.drawnLat) && Number.isFinite(visual.drawnLon);
+      points.push({
+        lat: drawn ? visual.drawnLat : record.lat,
+        lon: drawn ? visual.drawnLon : record.lon,
+      });
+    }
+    if (points.length) groundFloor.warmGroundFloor(points);
+  }
 
   /** Whether `record` is hidden as a wide-altitude unselected aid/buoy. */
   function isAidCulled(record, aidsHidden = lastAidsHidden, cls = null) {
@@ -2241,7 +2295,11 @@ export function createRendering({
       // Icons cull and rotate on the GPU; this pass only picks the cards and
       // remembers which vessels the horizon leaves in view for focus.
       if (pose) vesselState._lastCamPoseSig = poseSignature(pose);
+      const aidsWereHidden = lastAidsHidden;
       lastAidsHidden = areAidsHidden(pose);
+      // Down to where stations are drawn: their ground is asked for now.
+      if (aidsWereHidden && !lastAidsHidden)
+        warmStationGround(state.records.all);
       const occluder = makeOccluder(pose);
       const labelCandidates = [];
       // The time the clock pass drew (a playing clock's time moves on within
@@ -2802,6 +2860,7 @@ export function createRendering({
   }
   return {
     getVisual,
+    warmStationGround,
     iconPosition,
     drawnPositionNow,
     forgetClockStep,

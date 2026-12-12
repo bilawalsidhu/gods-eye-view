@@ -3429,6 +3429,15 @@ military layers keep on its entity record (`groundSets`).
   along the ground and the camera test. The selected contact's floor is always
   warmed.
 
+- **Coast and base stations ask for their ground only where they are drawn.**
+  Stations are hidden, like aids to navigation, while the camera is above
+  45 km (`AID_MAX_ALTITUDE_M`, `src/layers/vessels/rendering.js`); a station
+  placed then does not ask for the ground cell it will stand on. Coming below
+  45 km asks for every station whose ground is not known (`warmStationGround`),
+  and each is drawn once its cell arrives, never at sea level. A selected
+  station, and one a share link selects or follows, is asked for from any
+  height.
+
 - **A grounded contact HOLDS its floor through a terrain outage:**
   when the Re:Earth proxy fails, the floor cells a grounded contact stands on
   never warm, and the un-clamped render height for a contact reporting no

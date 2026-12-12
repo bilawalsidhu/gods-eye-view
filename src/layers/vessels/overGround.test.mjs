@@ -9,7 +9,7 @@ import {
   vesselSnapshot,
 } from '../../sources/live/vessels.js';
 import { nonVesselKind } from '../../data/vesselTypes.js';
-import { toLonLatH } from '../../geo/ellipsoid.js';
+import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import * as Cesium from 'cesium';
 import { STATION_FLOOR_MAX_REFUSALS, VESSEL_LIFT_M } from './policy.js';
 import { headlessCamera } from '../../render/cesium/cameraGoldens.js';
@@ -116,6 +116,99 @@ test('a station is not drawn until its ground is known, then stands on it', asyn
     heightOf(layer.findByQuery('002320001').position),
     85 + VESSEL_LIFT_M,
     'found at',
+  );
+});
+
+/** A camera port looking straight down from `heightM` (`at`, which a test moves). */
+const cameraOver = (lat, lon, heightM) => {
+  const poseAt = (h) => ({
+    lat,
+    lon,
+    height: h,
+    position: fromDegrees(lon, lat, h),
+    heading: 0,
+    pitch: -Math.PI / 2,
+    roll: 0,
+  });
+  return {
+    followed: null,
+    follow(target) {
+      this.followed = target;
+    },
+    cancelFlight() {},
+    heightM,
+    pose() {
+      return poseAt(this.heightM);
+    },
+  };
+};
+
+test('from a whole-globe view no station asks for its ground; coming down asks, and it stands on it', async () => {
+  const ground = scriptedGround();
+  const camera = cameraOver(54.5, 10.2, 23_000_000);
+  const { layer, icons, refresh } = await setupVesselLayer(
+    [observation('002320001', { type: 'Coast Station', speedMps: 0 })],
+    { groundFloor: ground.groundFloor, camera },
+  );
+  const asks = () =>
+    ground.asked.filter(
+      (cell) =>
+        Math.abs(cell.lat - 54.5) < 1e-6 && Math.abs(cell.lon - 10.2) < 1e-6,
+    ).length;
+  assert.equal(asks(), 0, 'no terrain asked for from orbit');
+  await refresh(
+    [
+      observation('002320001', {
+        type: 'Coast Station',
+        speedMps: 0,
+        observedAtMs: 600,
+      }),
+    ],
+    600,
+  );
+  assert.equal(asks(), 0, 'nor at the next poll');
+  assert.equal(icons.item('002320001').show, false);
+  // A share link's restore asks for its ground, and is refused until it lands.
+  const restore = { origin: 'share-restore' };
+  assert.equal(layer.selectById('002320001', restore), false);
+  assert.equal(asks(), 1, 'the restore asks for it');
+  // That lookup finds nothing.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // Down to where stations are drawn: its ground is asked for again.
+  camera.heightM = 20_000;
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.equal(asks(), 2, 'asked on coming down');
+  assert.equal(icons.item('002320001').show, false, 'not at sea level');
+  ground.set(54.5, 10.2, 85);
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.equal(icons.item('002320001').show, true);
+  near(
+    heightOf(icons.item('002320001').pos),
+    85 + VESSEL_LIFT_M,
+    'on its ground',
+  );
+  assert.equal(layer.selectById('002320001', restore), true);
+});
+
+test('a station picked from a whole-globe view is picked at once, asks for its ground, and is drawn on it once it lands', async () => {
+  const ground = scriptedGround();
+  const camera = cameraOver(54.5, 10.2, 23_000_000);
+  const { layer, icons } = await setupVesselLayer(
+    [observation('002320001', { type: 'Coast Station', speedMps: 0 })],
+    { groundFloor: ground.groundFloor, camera },
+  );
+  assert.equal(ground.asked.length, 0);
+  // A search or Context row picks it at once; its ground is asked for then.
+  assert.equal(layer.pickById('002320001', { center: false }), true);
+  assert.equal(layer.getSelectedInfo()?.id, '002320001');
+  assert.equal(ground.asked.length, 1, 'asked when picked');
+  ground.set(54.5, 10.2, 40);
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.equal(icons.item('002320001').show, true, 'drawn selected from orbit');
+  near(
+    heightOf(icons.item('002320001').pos),
+    40 + VESSEL_LIFT_M,
+    'on its ground',
   );
 });
 
@@ -334,11 +427,14 @@ test('a non-standard MMSI SAR aircraft or helicopter lifts over land and renders
   assert.equal(matchesVesselCategory(detectable, 'service'), true);
   assert.equal(matchesVesselCategory(detectable, 'other'), false);
   // Cached classification invalidates when altitudeM arrives on a later refresh.
-  const { layer: refreshedLayer, icons: refreshedIcons, refresh } =
-    await setupVesselLayer(
-      [observation('31940', { name: 'SAR LATE', type: '', latitude: 54.5 })],
-      { groundFloor: ground.groundFloor },
-    );
+  const {
+    layer: refreshedLayer,
+    icons: refreshedIcons,
+    refresh,
+  } = await setupVesselLayer(
+    [observation('31940', { name: 'SAR LATE', type: '', latitude: 54.5 })],
+    { groundFloor: ground.groundFloor },
+  );
   assert.equal(
     refreshedLayer.testing.parts.rendering.isAirborneMark(
       refreshedLayer.testing.vesselState.state.records.byId.get('31940'),
@@ -462,10 +558,7 @@ test('with iconTrueSize enabled a length-bearing SAR aircraft keeps its symbol w
   await layer.update();
   const shipItem = layer.testing.vesselState.state.icons.item('366000002');
   const sarItem = layer.testing.vesselState.state.icons.item('31937');
-  assert.ok(
-    shipItem?.trueSizeM > 200,
-    `ship trueSizeM=${shipItem?.trueSizeM}`,
-  );
+  assert.ok(shipItem?.trueSizeM > 200, `ship trueSizeM=${shipItem?.trueSizeM}`);
   assert.equal(shipItem?.alignGroundPlane, true);
   assert.equal(sarItem?.trueSizeM, undefined);
   assert.equal(sarItem?.alignGroundPlane, undefined);
