@@ -207,12 +207,13 @@ const groupLabel = computed(() => groupOptions.value.find((option) => option.val
 const groupKey = (section, name) => `${section}\u0000${name ?? ''}`;
 const groupsOf = (key, list) => groupPasses(list, groupBy.value, now.value);
 // "12 · next in 2:16": the count, then when the group's lead pass comes (or
-// came, in Recent), that time picked out.
+// came, in Recent or once all its passes are over), that time picked out.
 function groupMeta(section, group) {
   const { item } = group.lead;
-  const when = section === 'recent' || !isUp(item) ? countdownText(now.value, ...span(item), { lead: false }) : t('up now');
+  const past = section === 'recent' || group.over;
+  const when = past || !isUp(item) ? countdownText(now.value, ...span(item), { lead: false }) : t('up now');
   const values = { count: formatNumber(group.entries.length), when: '\u0000' };
-  const [before, after = ''] = (section === 'recent' ? t('{count} · last {when}', values) : t('{count} · next {when}', values)).split('\u0000');
+  const [before, after = ''] = (past ? t('{count} · last {when}', values) : t('{count} · next {when}', values)).split('\u0000');
   return { before, when, after };
 }
 const sections = computed(() =>

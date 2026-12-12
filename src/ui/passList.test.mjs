@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   barTicks,
   cardPassIndex,
+  groupPasses,
   passDays,
   passEntries,
   passFacts,
@@ -223,5 +224,28 @@ test("a radar's card says how far out it looks, even on a standing plan whose ri
   assert.equal(
     radar({ kind: 'swath', inner_km: 0, outer_km: 145, side: null }).track,
     '0 km away · swath reaches 145 km',
+  );
+});
+
+test('in Coming up, a group with a pass still to come leads one whose passes are all over', () => {
+  const at = (hhmm) => `2026-12-12T${hhmm}:00Z`;
+  const entry = (index, operator, from, to) => ({
+    index,
+    item: { section: 'upcoming', groups: { operator }, window: { from: at(from), to: at(to) }, time: at(from) },
+  });
+  const list = [
+    entry(0, 'A', '11:40', '11:50'), // over: the run is looked at again at 12:00
+    entry(1, 'B', '12:10', '12:20'),
+    entry(2, null, '12:30', '12:40'),
+  ];
+  const groups = groupPasses(list, 'operator', Date.parse(at('12:00')));
+  assert.deepEqual(
+    groups.map((g) => [g.name, g.over]),
+    [
+      ['B', false],
+      ['A', true],
+      [null, false],
+    ],
+    'the group with the next pass comes first (and so opens); Others last',
   );
 });

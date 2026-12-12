@@ -688,3 +688,18 @@ test('Group by menu by keyboard: arrows reach the options, and a choice returns 
   await nextTick();
   assert.equal(document.activeElement, groupBy(), 'choosing returns focus to the pill');
 });
+
+test('an Upcoming group whose only pass has ended does not call it next', async (t) => {
+  // Run made 30 min ago; STRIX-1 was coming up then, rose 20 min ago and set 12 min ago.
+  await mount(t, {
+    back: 24,
+    ranAt: -30,
+    evidence: [satellite('STRIX-1', -20, { minutes: 8, groups: STRIX }), satellite('ICEYE-X1', 30, { groups: ICEYE })],
+  });
+  await chooseGroup('Operator');
+  const meta = heads().map(headMeta);
+  assert.ok(!meta.some((line) => /next .* ago$/.test(line)), `no group reads "next … ago": ${JSON.stringify(meta)}`);
+  assert.match(meta[1], /^1 · last /, 'the ended group says when its pass was');
+  assert.equal(heads()[0].getAttribute('aria-expanded'), 'true');
+  assert.equal(headName(heads()[0]), 'ICEYE', 'the group with a pass still to come leads and opens');
+});

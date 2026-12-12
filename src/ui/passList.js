@@ -54,10 +54,11 @@ export const GROUP_KEYS = ['constellation', 'operator', 'type'];
 
 /**
  * A section's entries grouped by `key` of their `groups`: a group per value,
- * each led by its first pass not over at `nowMs` (else its first), in the
- * order those leads have in the section; entries without a value form the
- * last group, `name: null` (Others). Entries keep their order in a group.
- * @returns {Array<{name: string|null, entries: Array, lead: object}>}
+ * each led by its first pass not over at `nowMs` (else its first, `over`),
+ * groups with a pass still to come first, each part in the order its leads
+ * have in the section; entries without a value form the last group,
+ * `name: null` (Others). Entries keep their order in a group.
+ * @returns {Array<{name: string|null, entries: Array, lead: object, over: boolean}>}
  */
 export function groupPasses(entries, key, nowMs) {
   const byName = new Map();
@@ -66,15 +67,16 @@ export function groupPasses(entries, key, nowMs) {
     if (!byName.has(name)) byName.set(name, []);
     byName.get(name).push(entry);
   }
-  const groups = [...byName].map(([name, list]) => ({
-    name,
-    entries: list,
-    lead:
-      list.find(({ item }) => Date.parse(item.window.to) >= nowMs) ?? list[0],
-  }));
+  const groups = [...byName].map(([name, list]) => {
+    const next = list.find(({ item }) => Date.parse(item.window.to) >= nowMs);
+    return { name, entries: list, lead: next ?? list[0], over: !next };
+  });
   const at = (group) => entries.indexOf(group.lead);
   return groups.sort(
-    (a, b) => (a.name === null) - (b.name === null) || at(a) - at(b),
+    (a, b) =>
+      (a.name === null) - (b.name === null) ||
+      a.over - b.over ||
+      at(a) - at(b),
   );
 }
 
