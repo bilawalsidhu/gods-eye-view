@@ -506,7 +506,6 @@ export function createFirePerimetersLayer({
       _drawing = createPerimeterDrawing({
         draw: _draw,
         prefix: _setPrefix,
-        show: () => _enabled,
         gpuMarkers: capabilities.has('iconTrueSize'),
         setDrawn: capabilities.has('setDrawn'),
       });
@@ -518,11 +517,8 @@ export function createFirePerimetersLayer({
       console.log('[Data:FirePerimeters] Initialized');
     },
 
-    enable() {
+    enable(_viewerArg, { compensation = false } = {}) {
       _enabled = true;
-      _drawing?.eachSet((set) => {
-        set.show = true;
-      });
       overlayHost?.setVisible?.(PERIMETER_OVERLAY_SOURCE_ID, true);
       overlayHost?.setVisible?.(PERIMETER_LABEL_SOURCE_ID, true);
       if (_fireById.size) publishLabels();
@@ -537,15 +533,20 @@ export function createFirePerimetersLayer({
           if (_enabled && _fireById.size > MAX_SOURCE_COHORT_LIMIT)
             publishLabels();
         }) ?? null;
+      // A turn-off the data manager cancelled has let the drawing go already:
+      // read again. Not awaited, so a later turn-off or destroy aborts it.
+      if (compensation) void layer.update();
     },
 
     disable() {
       _request?.abort();
       _request = null;
       _enabled = false;
-      _drawing?.eachSet((set) => {
-        set.show = false;
-      });
+      // Hidden sets would keep their GPU buffers and primitives: let them
+      // go, and have the next read, when turned on, draw everything again.
+      _drawing?.dispose();
+      _byPieceId = null;
+      _drawnKey = null;
       removeClickHandler();
       _offLocale?.();
       _offLocale = null;
@@ -687,27 +688,16 @@ export function createFirePerimetersLayer({
     },
 
     destroy() {
-      _request?.abort();
-      _request = null;
-      removeClickHandler();
-      _offLocale?.();
-      _offLocale = null;
-      _offCamera?.();
-      _offCamera = null;
-      clearSelection();
+      layer.disable();
       _fireById = new Map();
-      _drawing?.dispose();
       _drawing = null;
       _areaByFire = new Map();
-      _byPieceId = null;
-      _drawnKey = null;
       _at = null;
       _note = null;
       _inciwebIndex = [];
       _indexFetchedAt = 0;
       _linkPublications.clear();
       _viewer = null;
-      _enabled = false;
       _draw = null;
       _lastUpdate = null;
       _lastError = null;
