@@ -5327,5 +5327,16 @@
   "Drawing an area: click its corners on the map.": "Disegno di un’area: fai clic sui suoi angoli sulla mappa.",
   "Drawing freehand: press and drag round the area.": "Disegno a mano libera: tieni premuto e trascina intorno all’area.",
   "Drawing a line: click its points on the map.": "Disegno di una linea: fai clic sui suoi punti sulla mappa.",
-  "Drawing a pin: click where it goes.": "Posa di un segnaposto: fai clic dove va."
+  "Drawing a pin: click where it goes.": "Posa di un segnaposto: fai clic dove va.",
+  "EV charging station": "Stazione di ricarica per veicoli elettrici",
+  "EV CHARGING · OSM MAPPED": "RICARICA EV · MAPPATA SU OSM",
+  "EV charging source unavailable": "Fonte delle stazioni di ricarica non disponibile",
+  "Stop following the current object before navigating to a charging station": "Smetti di seguire l'oggetto attuale prima di spostarti su una stazione di ricarica",
+  "Move to the nearest loaded charging station and show its details": "Spostati sulla stazione di ricarica caricata più vicina e mostrane i dettagli",
+  "Charging stations": "Stazioni di ricarica",
+  "Stations mapped in OpenStreetMap turn white when selected. The map data names them; it carries no sockets, power or live availability.": "Le stazioni mappate su OpenStreetMap diventano bianche quando sono selezionate. I dati della mappa ne indicano il nome, ma non prese, potenza o disponibilità in tempo reale.",
+  "loading charging stations": "caricamento delle stazioni di ricarica",
+  "Zoom in to load charging stations": "Ingrandisci per caricare le stazioni di ricarica",
+  "No charging stations mapped in this area": "Nessuna stazione di ricarica mappata in quest'area",
+  "EV Charging": "Ricarica EV"
 }

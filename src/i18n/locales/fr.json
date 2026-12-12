@@ -5327,5 +5327,16 @@
   "Drawing an area: click its corners on the map.": "Tracé d’une zone : cliquez ses coins sur la carte.",
   "Drawing freehand: press and drag round the area.": "Tracé à main levée : maintenez et tracez autour de la zone.",
   "Drawing a line: click its points on the map.": "Tracé d’une ligne : cliquez ses points sur la carte.",
-  "Drawing a pin: click where it goes.": "Pose d’une épingle : cliquez là où elle va."
+  "Drawing a pin: click where it goes.": "Pose d’une épingle : cliquez là où elle va.",
+  "EV charging station": "Borne de recharge pour véhicules électriques",
+  "EV CHARGING · OSM MAPPED": "RECHARGE VE · CARTOGRAPHIÉ OSM",
+  "EV charging source unavailable": "Source des bornes de recharge indisponible",
+  "Stop following the current object before navigating to a charging station": "Arrêtez de suivre l'objet actuel avant d'aller vers une borne de recharge",
+  "Move to the nearest loaded charging station and show its details": "Aller à la borne de recharge la plus proche parmi celles chargées et afficher ses détails",
+  "Charging stations": "Bornes de recharge",
+  "Stations mapped in OpenStreetMap turn white when selected. The map data names them; it carries no sockets, power or live availability.": "Les bornes cartographiées dans OpenStreetMap deviennent blanches une fois sélectionnées. Les données de la carte les nomment, mais n'indiquent ni prises, ni puissance, ni disponibilité en temps réel.",
+  "loading charging stations": "chargement des bornes de recharge",
+  "Zoom in to load charging stations": "Zoomez pour charger les bornes de recharge",
+  "No charging stations mapped in this area": "Aucune borne de recharge cartographiée dans cette zone",
+  "EV Charging": "Recharge VE"
 }

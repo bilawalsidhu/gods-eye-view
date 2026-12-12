@@ -5717,5 +5717,16 @@
   "Drawing an area: click its corners on the map.": "رسم منطقة: انقر زواياها على الخريطة.",
   "Drawing freehand: press and drag round the area.": "رسم حر: اضغط واسحب حول المنطقة.",
   "Drawing a line: click its points on the map.": "رسم خط: انقر نقاطه على الخريطة.",
-  "Drawing a pin: click where it goes.": "رسم دبوس: انقر حيث يوضع."
+  "Drawing a pin: click where it goes.": "رسم دبوس: انقر حيث يوضع.",
+  "EV charging station": "محطة شحن للمركبات الكهربائية",
+  "EV CHARGING · OSM MAPPED": "شحن المركبات الكهربائية · مرسوم في OSM",
+  "EV charging source unavailable": "مصدر محطات الشحن غير متاح",
+  "Stop following the current object before navigating to a charging station": "أوقف متابعة العنصر الحالي قبل الانتقال إلى محطة شحن",
+  "Move to the nearest loaded charging station and show its details": "الانتقال إلى أقرب محطة شحن محمّلة وعرض تفاصيلها",
+  "Charging stations": "محطات الشحن",
+  "Stations mapped in OpenStreetMap turn white when selected. The map data names them; it carries no sockets, power or live availability.": "تتحول المحطات المرسومة في OpenStreetMap إلى اللون الأبيض عند تحديدها. تذكر بيانات الخريطة أسماءها ولا تتضمن المقابس أو القدرة أو التوافر الفوري.",
+  "loading charging stations": "جارٍ تحميل محطات الشحن",
+  "Zoom in to load charging stations": "قرّب الخريطة لتحميل محطات الشحن",
+  "No charging stations mapped in this area": "لا توجد محطات شحن مرسومة في هذه المنطقة",
+  "EV Charging": "شحن المركبات الكهربائية"
 }

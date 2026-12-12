@@ -5067,5 +5067,16 @@
   "Drawing an area: click its corners on the map.": "正在繪製區域：在地圖上點擊它的各個角。",
   "Drawing freehand: press and drag round the area.": "正在徒手繪製：按住並沿區域拖動。",
   "Drawing a line: click its points on the map.": "正在繪製線：在地圖上點擊它的各個點。",
-  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。"
+  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。",
+  "EV charging station": "電動汽車充電站",
+  "EV CHARGING · OSM MAPPED": "電動汽車充電 · OSM 標註",
+  "EV charging source unavailable": "充電站數據源不可用",
+  "Stop following the current object before navigating to a charging station": "請先停止跟蹤當前目標，再前往充電站",
+  "Move to the nearest loaded charging station and show its details": "前往最近已加載的充電站並顯示詳情",
+  "Charging stations": "充電站",
+  "Stations mapped in OpenStreetMap turn white when selected. The map data names them; it carries no sockets, power or live availability.": "OpenStreetMap 中標註的充電站選中後變為白色。地圖數據只提供名稱，不含接口、功率或實時空閒情況。",
+  "loading charging stations": "正在加載充電站",
+  "Zoom in to load charging stations": "放大以加載充電站",
+  "No charging stations mapped in this area": "此區域沒有地圖標註的充電站",
+  "EV Charging": "電動汽車充電"
 }

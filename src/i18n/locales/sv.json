@@ -5197,5 +5197,16 @@
   "Drawing an area: click its corners on the map.": "Ritar ett område: klicka på dess hörn på kartan.",
   "Drawing freehand: press and drag round the area.": "Ritar på fri hand: håll ned och dra runt området.",
   "Drawing a line: click its points on the map.": "Ritar en linje: klicka på dess punkter på kartan.",
-  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara."
+  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara.",
+  "EV charging station": "Laddstation för elfordon",
+  "EV CHARGING · OSM MAPPED": "ELFORDONSLADDNING · KARTLAGD I OSM",
+  "EV charging source unavailable": "Källan för laddstationer är inte tillgänglig",
+  "Stop following the current object before navigating to a charging station": "Sluta följa det aktuella objektet för att kunna gå till en laddstation",
+  "Move to the nearest loaded charging station and show its details": "Gå till den närmaste inlästa laddstationen och visa dess detaljer",
+  "Charging stations": "Laddstationer",
+  "Stations mapped in OpenStreetMap turn white when selected. The map data names them; it carries no sockets, power or live availability.": "Laddstationer som är kartlagda i OpenStreetMap blir vita när de väljs. Kartdata anger namnen, men inga kontakter, effekt eller aktuell tillgänglighet.",
+  "loading charging stations": "laddar laddstationer",
+  "Zoom in to load charging stations": "Zooma in för att ladda laddstationer",
+  "No charging stations mapped in this area": "Inga laddstationer kartlagda i området",
+  "EV Charging": "Elfordonsladdning"
 }

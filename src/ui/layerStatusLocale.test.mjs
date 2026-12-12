@@ -1,5 +1,5 @@
 // The DATA LAYERS row shows the English status texts that GNSS, Transit,
-// CelesTrak and Air quality produce in the UI language.
+// CelesTrak, Air quality and EV charging produce in the UI language.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
@@ -70,6 +70,16 @@ const cases = [
       lastUpdate: now,
     },
     'provider unavailable',
+  ],
+  [
+    'ev-charging',
+    {
+      count: 0,
+      error: 'OpenFreeMap network error',
+      source: 'OpenStreetMap · community mapped',
+      lastUpdate: now,
+    },
+    'network error',
   ],
 ];
 

@@ -5067,5 +5067,16 @@
   "Drawing an area: click its corners on the map.": "範囲を描画中：地図上で角をクリックします。",
   "Drawing freehand: press and drag round the area.": "フリーハンドで描画中：押したまま範囲の周りをドラッグします。",
   "Drawing a line: click its points on the map.": "線を描画中：地図上で点をクリックします。",
-  "Drawing a pin: click where it goes.": "ピンを配置中：置く場所をクリックします。"
+  "Drawing a pin: click where it goes.": "ピンを配置中：置く場所をクリックします。",
+  "EV charging station": "EV充電ステーション",
+  "EV CHARGING · OSM MAPPED": "EV充電 · OSM収録",
+  "EV charging source unavailable": "充電ステーションのデータソースを利用できません",
+  "Stop following the current object before navigating to a charging station": "充電ステーションへ移動する前に、現在の対象の追従を停止してください",
+  "Move to the nearest loaded charging station and show its details": "読み込み済みの最寄りの充電ステーションへ移動して詳細を表示",
+  "Charging stations": "充電ステーション",
+  "Stations mapped in OpenStreetMap turn white when selected. The map data names them; it carries no sockets, power or live availability.": "OpenStreetMapにマップされた充電ステーションは、選択すると白くなります。地図データには名称のみが含まれ、コネクター、出力、リアルタイムの空き状況は含まれません。",
+  "loading charging stations": "充電ステーションを読み込み中",
+  "Zoom in to load charging stations": "ズームインして充電ステーションを読み込み",
+  "No charging stations mapped in this area": "この地域にマップ済みの充電ステーションはありません",
+  "EV Charging": "EV充電"
 }
