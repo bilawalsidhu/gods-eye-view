@@ -211,7 +211,8 @@ const modeOptions = computed(() =>
           ><span class="ri-label__part">{{ cloudHidden[0] }}</span> ·
           <span class="ri-label__part">{{ cloudHidden[1] }}</span></p
         ></template
-      ><template #row="{ item }"><RecentImageryCard :card="item" /></template
+      ><template #row="{ item }"
+        ><RecentImageryCard :card="item" :list="dayView === 'list'" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty
         ><UiButton

@@ -496,11 +496,16 @@ export function createRecentImageryPanel({
       : candidate.preview
         ? t('preview')
         : '';
+    // On the map: the previewed day, else the shown one; in A / B each pinned day.
+    const previewing = snapshot.candidates.some((other) => other.preview);
+    const onMap =
+      candidate.preview || (Boolean(candidate.pinned) && (ab || !previewing));
     return {
       key: candidate.key,
       focused,
       pinned: Boolean(candidate.pinned),
       preview: Boolean(candidate.preview),
+      onMap: Boolean(onMap),
       status,
       image: imaged.has(candidate.key)
         ? { src: shown ? objectUrl : '', hidden: !shown }

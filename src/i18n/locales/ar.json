@@ -5732,5 +5732,6 @@
   "rectangle": "مستطيل",
   "freehand": "رسم حر",
   "{from}–{to}": "{from}–{to}",
-  "Vs basemap": "مقابل الخريطة"
+  "Vs basemap": "مقابل الخريطة",
+  "{day} · on the map": "{day} · على الخريطة"
 }

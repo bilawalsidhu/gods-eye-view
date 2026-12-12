@@ -5342,5 +5342,6 @@
   "rectangle": "retângulo",
   "freehand": "mão livre",
   "{from}–{to}": "{from}–{to}",
-  "Vs basemap": "Vs mapa base"
+  "Vs basemap": "Vs mapa base",
+  "{day} · on the map": "{day} · no mapa"
 }

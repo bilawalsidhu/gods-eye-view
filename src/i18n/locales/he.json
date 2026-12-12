@@ -5342,5 +5342,6 @@
   "rectangle": "מלבן",
   "freehand": "יד חופשית",
   "{from}–{to}": "{from}–{to}",
-  "Vs basemap": "מול מפת הבסיס"
+  "Vs basemap": "מול מפת הבסיס",
+  "{day} · on the map": "{day} · על המפה"
 }

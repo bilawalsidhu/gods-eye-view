@@ -5472,5 +5472,6 @@
   "rectangle": "прямоугольник",
   "freehand": "от руки",
   "{from}–{to}": "{from}–{to}",
-  "Vs basemap": "С подложкой"
+  "Vs basemap": "С подложкой",
+  "{day} · on the map": "{day} · на карте"
 }

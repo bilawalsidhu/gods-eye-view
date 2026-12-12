@@ -5082,5 +5082,6 @@
   "rectangle": "矩形",
   "freehand": "手绘",
   "{from}–{to}": "第 {from}–{to} 项",
-  "Vs basemap": "对比底图"
+  "Vs basemap": "对比底图",
+  "{day} · on the map": "{day} · 地图上"
 }

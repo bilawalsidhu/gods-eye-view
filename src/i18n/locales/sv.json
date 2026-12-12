@@ -5212,5 +5212,6 @@
   "rectangle": "rektangel",
   "freehand": "frihand",
   "{from}–{to}": "{from}–{to}",
-  "Vs basemap": "Jfr karta"
+  "Vs basemap": "Jfr karta",
+  "{day} · on the map": "{day} · på kartan"
 }

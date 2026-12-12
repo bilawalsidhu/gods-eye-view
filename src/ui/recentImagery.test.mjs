@@ -1989,6 +1989,29 @@ test('each day shows its cloud figure and a bar that long', async (t) => {
   assert.equal(fill.style.width, '40%');
 });
 
+test("in the list the day on the map reads '· on the map' and names its satellites in full", async (t) => {
+  const KEY = 'gev.recentImagery.dayView';
+  localStorage.removeItem(KEY);
+  t.after(() => localStorage.removeItem(KEY));
+  const f = fixture(t, { placeControls: false });
+  await f.ready();
+  f.layer.setVisibleRange(0, 3);
+  f.layer.focus(1);
+  await settle();
+  const date = (key) => f.part(f.card(key), 'ri-card-date').textContent.trim();
+  const sensor = (key) => f.part(f.card(key), 'ri-card-sensor').textContent.trim();
+  assert.equal(date(S18), 'Sep 18', 'pictures: the date alone');
+  assert.equal(sensor(S18), 'S-2 · 30 m');
+  f.root.find((node) => node.dataset?.view === 'list').click();
+  await settle();
+  assert.equal(date(S18), 'Sep 18 · on the map', 'the previewed day');
+  assert.equal(sensor(S18), 'Sentinel-2 · 30 m', 'the list has room for the full name');
+  assert.equal(date(L16).includes('on the map'), false, 'a day not shown');
+  f.chip(S18, 'a').click();
+  await settle();
+  assert.equal(date(S18), 'Sep 18 · on the map', 'the shown day');
+});
+
 test('the days show as pictures or as a list, and the choice is remembered', async (t) => {
   const KEY = 'gev.recentImagery.dayView';
   localStorage.removeItem(KEY);
