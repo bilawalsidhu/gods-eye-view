@@ -1975,6 +1975,11 @@ test('a line can ask to be dashed and to carry no length', async (t) => {
   const [dashed, plain] = added;
   assert.equal(dashed.label || null, null, 'no length on it');
   assert.match(plain.label, /km|m$/, 'a plain line keeps its length');
+  // Draw lists the line, and a rename keeps it bare.
+  engine.restyle(dashed.id, { name: 'Renamed' });
+  assert.equal(added.at(-1).label, 'Renamed', 'no length comes back on rename');
+  engine.restyle(plain.id, { name: 'Plain' });
+  assert.match(added.at(-1).label, /^Plain — /, 'a plain line keeps its length on rename');
 });
 
 // A voice area handle (a state, a country) is listed under Draw too, but its

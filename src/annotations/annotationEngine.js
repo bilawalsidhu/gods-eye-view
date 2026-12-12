@@ -1592,6 +1592,8 @@ export function createAnnotationEngine({
               ),
         // A line that asks to be dashed draws dashed (worldAnnotationRenderer).
         dashed: spec?.dashed === true,
+        // Kept so a rename keeps the label bare too (restyle).
+        ...(spec?.measure === false ? { unmeasured: true } : {}),
         anchor: path[0],
         to: null,
         path,
@@ -1964,7 +1966,7 @@ export function createAnnotationEngine({
     if (name !== undefined) {
       anno.name = cleanLabel(name) || null;
       anno.label =
-        anno.type === 'route'
+        anno.type === 'route' && !anno.unmeasured
           ? composeRouteLabel(anno.name, anno.distanceM, null, 'manual', false)
           : Number.isFinite(anno.areaM2)
             ? composeAreaLabel(anno.name, anno.areaM2)
