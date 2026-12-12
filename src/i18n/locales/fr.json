@@ -5360,5 +5360,12 @@
   "Group name": "Nom du groupe",
   "Move to {name}": "Déplacer vers {name}",
   "Take out of {name}": "Retirer de {name}",
-  "Move areas here from a row’s ⋮": "Déplacez des zones ici depuis le ⋮ d’une ligne"
+  "Move areas here from a row’s ⋮": "Déplacez des zones ici depuis le ⋮ d’une ligne",
+  "Open on Inspect": "Ouvrir dans Inspecter",
+  "Remove group": "Supprimer le groupe",
+  "All of {name}: {count} features": {
+    "one": "Tout {name} : {count} élément",
+    "many": "Tout {name} : {count} éléments",
+    "other": "Tout {name} : {count} éléments"
+  }
 }

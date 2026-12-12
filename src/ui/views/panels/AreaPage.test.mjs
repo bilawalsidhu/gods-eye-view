@@ -237,7 +237,7 @@ test('with no workflow to run, Zoom and Copy keep their place at the row’s end
   );
 });
 
-test("a drawn shape's name has its colour before it and Rename, Hide and Remove as small icons after it", async (t) => {
+test("a drawn shape's name has its colour before it and Open on Inspect, Rename, Hide and Remove as small icons after it", async (t) => {
   const { calls } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
   await settle();
   const head = $('[data-area-title-row]');
@@ -248,6 +248,7 @@ test("a drawn shape's name has its colour before it and Rename, Hide and Remove 
   assert.deepEqual(
     buttons.map((b) => [b.dataset.areaAction, b.getAttribute('aria-label'), b.textContent.trim()]),
     [
+      ['inspect', 'Open on Inspect', 'info'],
       ['rename', 'Rename', 'edit'],
       ['hide', 'Hide', 'visibility_off'],
       ['remove', 'Remove', 'delete'],
@@ -540,4 +541,129 @@ test('Copy gives a drawn shape as a GeoJSON Feature, with no run places at all',
     properties: { name: 'Box' },
     geometry: SQUARE,
   });
+});
+
+test('a run update while renaming keeps the typed name', async (t) => {
+  const { store } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+  await settle();
+  $('[data-area-action="rename"]').click();
+  await settle();
+  const field = $('[data-area-rename]');
+  assert.ok(document.activeElement === field);
+  field.value = 'North yard';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  // A run on this area starts (its card appears) while the field has focus.
+  store.start({ workflowId: 'things', scope: BOX_PLACE.scope });
+  await settle();
+  assert.ok($('[data-area-run]'), 'the run card rendered');
+  assert.ok($('[data-area-rename]') === field, 'same field');
+  assert.equal(field.value, 'North yard', 'typed text kept');
+});
+
+test('leaving the name field for another control keeps focus there; Enter and Esc return it to Rename', async (t) => {
+  const { calls } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
+  await settle();
+  const rename = () => $('[data-area-action="rename"]');
+  rename().click();
+  await settle();
+  let field = $('[data-area-rename]');
+  field.value = 'North yard';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  const zoom = $('[data-area-action="zoom"]');
+  zoom.focus();
+  field.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: zoom }));
+  await settle();
+  assert.deepEqual(calls.at(-1), ['renameDrawMark', 'anno-2', 'North yard'], 'leaving keeps the name');
+  assert.ok(document.activeElement === zoom, 'focus stays where it went');
+  rename().click();
+  await settle();
+  field = $('[data-area-rename]');
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await settle();
+  assert.ok(document.activeElement === rename(), 'Enter returns to Rename');
+  rename().click();
+  await settle();
+  field = $('[data-area-rename]');
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await settle();
+  assert.ok(document.activeElement === rename(), 'Esc returns to Rename');
+});
+
+test("a drawn area's Open on Inspect selects its place card and shows Inspect", async (t) => {
+  mount(t, 'drawn:anno-2');
+  await settle();
+  const pinia = getActivePinia();
+  const selected = [];
+  const tabs = [];
+  // Doubles: a real card would start the place's lookups.
+  useEntityCardStore(pinia).select = (identity, options) => selected.push([identity.id, options?.explicit]) > 0;
+  usePinnedStore(pinia).show = (tab) => tabs.push(tab);
+  const open = $('[data-area-title-row] [data-area-action="inspect"]');
+  assert.equal(open.getAttribute('aria-label'), 'Open on Inspect');
+  open.click();
+  assert.deepEqual(selected, [['drawn:anno-2', true]]);
+  assert.deepEqual(tabs, ['inspect']);
+});
+
+test('an imported area has no Open on Inspect', async (t) => {
+  mount(t, 'import:i1:0');
+  await settle();
+  assert.equal($('[data-area-action="inspect"]'), null);
+});
+
+test("What's inside now reads again every few seconds while its page shows", async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { unmount } = mount(t, 'import:i1:0');
+  const cards = useEntityCardStore(getActivePinia());
+  let count = 1;
+  let reads = 0;
+  cards.countInside = () => {
+    reads += 1;
+    return { on: 1, rows: [{ layerId: 'local-adsb', name: 'Local ADS-B', count }], waiting: [] };
+  };
+  await settle();
+  assert.equal($('.area-inside__count').textContent.trim(), '1');
+  count = 2;
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.equal($('.area-inside__count').textContent.trim(), '2', 'an aircraft that crossed in is counted');
+  unmount();
+  const after = reads;
+  t.mock.timers.tick(15000);
+  await settle();
+  assert.equal(reads, after, 'no reads once the page is gone');
+});
+
+test("What's inside now says a layer is still loading or unavailable, not that nothing is inside", async (t) => {
+  mount(t, 'import:i1:0');
+  const cards = useEntityCardStore(getActivePinia());
+  let answer = {
+    on: 3,
+    rows: [{ layerId: 'vessels', name: 'Vessels', count: 4 }],
+    waiting: [
+      { layerId: 'flights', name: 'Flights', state: 'loading' },
+      { layerId: 'quakes', name: 'Earthquakes', state: 'unavailable' },
+    ],
+  };
+  cards.countInside = () => {
+    void cards.layerRevision;
+    return answer;
+  };
+  await settle();
+  const rows = $$('[data-area-inside-layer]').map((row) => [
+    row.dataset.areaInsideLayer,
+    row.querySelector('.area-inside__name').textContent.trim(),
+    row.querySelector('.area-inside__count').textContent.trim(),
+  ]);
+  assert.deepEqual(rows, [
+    ['vessels', 'Vessels', '4'],
+    ['flights', 'Flights', 'Loading'],
+    ['quakes', 'Earthquakes', 'Unavailable'],
+  ]);
+  assert.equal($('[data-area-inside-note]'), null, 'no note that nothing is inside');
+  answer = { on: 1, rows: [], waiting: [{ layerId: 'flights', name: 'Flights', state: 'loading' }] };
+  cards.layerRevision += 1;
+  await settle();
+  assert.equal($('[data-area-inside-note]'), null);
+  assert.equal($('[data-area-inside-layer="flights"] .area-inside__count').textContent.trim(), 'Loading');
 });

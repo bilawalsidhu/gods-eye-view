@@ -3,7 +3,9 @@
 // colours over what is beneath, as a reaction picker does, never as a row
 // of their own; the arrows try a colour, a click picks it and closes the
 // bubble, and the circle takes the colour. Escape or a press anywhere else
-// closes it without picking. Class and data attributes go to the circle;
+// closes it without picking; while open, the bubble owns its Escape
+// (data-owns-escape), so Draw keeps an unfinished shape. Class and data
+// attributes go to the circle;
 // `id` names the colours, which the circle controls.
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
@@ -52,5 +54,5 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
 </script>
 
 <template>
-  <span ref="root" class="color-bubble" @keydown="onKey"><UiButton ref="circle" v-bind="$attrs" class="color-bubble__circle" :data-color="props.modelValue" :style="{ background: DRAW_COLOR_CSS[props.modelValue] }" :label="props.label" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open" /><DrawSwatches v-if="open" :id="props.id" class="color-bubble__colors" :class="[`color-bubble__colors--${props.align}`, props.bubbleClass]" data-owns-escape autofocus :label="props.colorsLabel || props.label" :model-value="props.modelValue" @update:model-value="emit('update:modelValue', $event)" @choose="close" /></span>
+  <span ref="root" class="color-bubble" :data-owns-escape="open || undefined" @keydown="onKey"><UiButton ref="circle" v-bind="$attrs" class="color-bubble__circle" :data-color="props.modelValue" :style="{ background: DRAW_COLOR_CSS[props.modelValue] }" :label="props.label" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open" /><DrawSwatches v-if="open" :id="props.id" class="color-bubble__colors" :class="[`color-bubble__colors--${props.align}`, props.bubbleClass]" data-owns-escape autofocus :label="props.colorsLabel || props.label" :model-value="props.modelValue" @update:model-value="emit('update:modelValue', $event)" @choose="close" /></span>
 </template>

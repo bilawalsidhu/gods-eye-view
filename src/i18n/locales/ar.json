@@ -5756,5 +5756,15 @@
   "Group name": "اسم المجموعة",
   "Move to {name}": "نقل إلى {name}",
   "Take out of {name}": "إخراج من {name}",
-  "Move areas here from a row’s ⋮": "انقل المناطق إلى هنا من ⋮ في الصف"
+  "Move areas here from a row’s ⋮": "انقل المناطق إلى هنا من ⋮ في الصف",
+  "Open on Inspect": "افتح في الفحص",
+  "Remove group": "إزالة المجموعة",
+  "All of {name}: {count} features": {
+    "zero": "كل {name}: {count} عناصر",
+    "one": "كل {name}: عنصر واحد ({count})",
+    "two": "كل {name}: عنصران ({count})",
+    "few": "كل {name}: {count} عناصر",
+    "many": "كل {name}: {count} عنصرًا",
+    "other": "كل {name}: {count} عنصر"
+  }
 }

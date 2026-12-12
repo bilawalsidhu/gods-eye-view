@@ -5492,5 +5492,13 @@
   "Group name": "Название группы",
   "Move to {name}": "Переместить в {name}",
   "Take out of {name}": "Убрать из {name}",
-  "Move areas here from a row’s ⋮": "Перемещайте области сюда через ⋮ строки"
+  "Move areas here from a row’s ⋮": "Перемещайте области сюда через ⋮ строки",
+  "Open on Inspect": "Открыть в «Осмотре»",
+  "Remove group": "Удалить группу",
+  "All of {name}: {count} features": {
+    "one": "Весь {name}: {count} объект",
+    "few": "Весь {name}: {count} объекта",
+    "many": "Весь {name}: {count} объектов",
+    "other": "Весь {name}: {count} объекта"
+  }
 }

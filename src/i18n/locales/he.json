@@ -5360,5 +5360,12 @@
   "Group name": "שם הקבוצה",
   "Move to {name}": "העברה אל {name}",
   "Take out of {name}": "הוצאה מ־{name}",
-  "Move areas here from a row’s ⋮": "העבירו אזורים לכאן דרך ⋮ של שורה"
+  "Move areas here from a row’s ⋮": "העבירו אזורים לכאן דרך ⋮ של שורה",
+  "Open on Inspect": "פתיחה בבדיקה",
+  "Remove group": "הסרת הקבוצה",
+  "All of {name}: {count} features": {
+    "one": "כל {name}: פריט {count}",
+    "two": "כל {name}: {count} פריטים",
+    "other": "כל {name}: {count} פריטים"
+  }
 }

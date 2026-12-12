@@ -2170,7 +2170,7 @@ test("the day arrows are the switch's size: 24 by 20 with 14 px icons", () => {
   );
 });
 
-test("Compare is the kit's tray, as What's there's switch: a track, the chosen option raised and underlined", () => {
+test('Compare is a segmented tray: a track, the chosen option raised and underlined', () => {
   const css = readFileSync(
     new URL('./styles/recent-imagery.css', import.meta.url),
     'utf8',
@@ -2475,4 +2475,32 @@ test('START HERE drops the scene-cloud warning for a day measured at the site', 
     startHereTitle({ reason: 'cloudy', site: true }),
     'Newest day covering this box · cloudier than 20%',
   );
+});
+
+test('a retained B pin in Image mode is not labelled on the map', async (t) => {
+  const KEY = 'gev.recentImagery.dayView';
+  localStorage.removeItem(KEY);
+  t.after(() => localStorage.removeItem(KEY));
+  const f = fixture(t, { placeControls: false });
+  await f.ready();
+  f.layer.setVisibleRange(0, 3);
+  await settle();
+  f.root.find((node) => node.dataset?.view === 'list').click();
+  await settle();
+  f.layer.setMode('ab');
+  f.layer.setAssignment('a', S18);
+  f.layer.setAssignment('b', L16);
+  await settle();
+  const date = (key) => f.part(f.card(key), 'ri-card-date').textContent.trim();
+  assert.equal(date(L16), 'Sep 16 · on the map', 'in A / B the B day is shown');
+  f.layer.setMode('image');
+  await settle();
+  assert.equal(
+    f.snap().shown.b,
+    null,
+    'precondition: B is not rendered in Image mode',
+  );
+  assert.equal(f.snap().pins.b.key, L16, 'precondition: the B pin is retained');
+  assert.equal(date(S18), 'Sep 18 · on the map', 'A is shown');
+  assert.equal(date(L16), 'Sep 16', 'the retained B day is not on the map');
 });

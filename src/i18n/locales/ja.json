@@ -5096,5 +5096,10 @@
   "Group name": "グループ名",
   "Move to {name}": "{name} に移動",
   "Take out of {name}": "{name} から外す",
-  "Move areas here from a row’s ⋮": "行の ⋮ からエリアをここへ移動"
+  "Move areas here from a row’s ⋮": "行の ⋮ からエリアをここへ移動",
+  "Open on Inspect": "「調べる」で開く",
+  "Remove group": "グループを削除",
+  "All of {name}: {count} features": {
+    "other": "{name} 全体: {count} 件"
+  }
 }

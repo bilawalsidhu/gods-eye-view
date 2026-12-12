@@ -4,9 +4,9 @@
 // (a menu of the workflows that run on it) with Zoom and Copy as GeoJSON as
 // icons at the end of its row (under the name's Hide and Remove), then
 // What's inside now (AreaInside, for an outline), and the runs made
-// on it. A drawn shape's name row carries its colour and Rename, Hide and
-// Remove as small icons; an application's own actions on it follow
-// (DrawnShapeControls). An imported feature has Hide in the row, and hides
+// on it. A drawn shape's name row carries its colour and Open on Inspect,
+// Rename, Hide and Remove as small icons; an application's own actions on it
+// follow (DrawnShapeControls). An imported feature has Hide in the row, and hides
 // with its file.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
@@ -19,6 +19,9 @@ import UiIcon from '../../kit/UiIcon.vue';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
+import { useEntityCardStore } from '../../stores/entityCard.js';
+import { usePinnedStore } from '../../stores/pinned.js';
+import { drawnPlaceIdentity } from '../../placeCard.js';
 import DrawnShapeControls from './DrawnShapeControls.vue';
 import AreaInside from './AreaInside.vue';
 import ColorBubble from './ColorBubble.vue';
@@ -126,24 +129,37 @@ function toggleHidden() {
   else display.act('toggleGeoImport', found.file.id);
 }
 
-// A drawn shape's name row: its colour, then Rename, Hide and Remove as small
-// icons. Rename turns the name into a field: Enter or leaving it keeps the
-// new name, Esc keeps the old one; focus goes back to Rename.
+// A drawn shape's card on Inspect (its figures, box and Nearby), opened from
+// the name row.
+const cards = useEntityCardStore();
+const pinned = usePinnedStore();
+function openOnInspect() {
+  const identity = drawn.value ? drawnPlaceIdentity(area.value.mark) : null;
+  if (identity && cards.select(identity, { explicit: true }) !== false) pinned.show('inspect');
+}
+
+// A drawn shape's name row: its colour, then Open on Inspect, Rename, Hide and
+// Remove as small icons. Rename turns the name into a field: Enter or leaving
+// it keeps the new name, Esc keeps the old one; after Enter or Esc focus goes
+// back to Rename. What is typed is kept while the page draws again.
 const markRow = (id) => (draw.value?.marks ?? []).find((entry) => entry.id === id);
 const naming = drawMarkNaming(display, markRow);
 const renaming = ref(false);
+const draftName = ref('');
 const renameField = ref(null);
 const renameButton = ref(null);
 async function startRename() {
+  draftName.value = area.value?.mark?.name ?? '';
   renaming.value = true;
   await nextTick();
   renameField.value?.focus();
   renameField.value?.select();
 }
-async function finishRename(input, keep) {
+async function finishRename(input, keep, refocus) {
   if (!renaming.value) return;
   renaming.value = false;
   if (keep && input && area.value?.mark) naming.commit(area.value.mark, input);
+  if (!refocus) return;
   await nextTick();
   renameButton.value?.$el?.focus();
 }
@@ -152,11 +168,11 @@ function onRenameKey(event) {
   if (event.isComposing) return;
   if (event.key === 'Enter') {
     event.preventDefault();
-    finishRename(event.currentTarget, true);
+    finishRename(event.currentTarget, true, true);
   } else if (event.key === 'Escape') {
     event.preventDefault();
     event.stopPropagation();
-    finishRename(null, false);
+    finishRename(null, false, true);
   }
 }
 function recolor(color) {
@@ -217,9 +233,10 @@ function openRun(run) {
     <UiButton class="area-page__back" data-area-back @click="areas.closeArea()"><UiIcon name="chevron_left" :size="null" />{{ t('All areas') }}</UiButton>
     <div class="area-page__title-row" data-area-title-row>
       <ColorBubble v-if="drawn" :id="`area-page-colors-${area.mark.id}`" class="area-page__swatch" data-control="swatch" align="start" :label="area.mark.labels?.swatch" :colors-label="area.mark.labels?.colors" :model-value="area.mark.color" @update:model-value="recolor" />
-      <input v-if="drawn && renaming" ref="renameField" type="text" class="area-page__rename" data-area-rename data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" :value="area.mark.name" :placeholder="area.mark.placeholder" :aria-label="area.mark.labels?.name || t('Name')" @keydown="onRenameKey" @focusout="finishRename($event.currentTarget, true)" />
+      <input v-if="drawn && renaming" ref="renameField" type="text" class="area-page__rename" data-area-rename data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" v-model="draftName" :placeholder="area.mark.placeholder" :aria-label="area.mark.labels?.name || t('Name')" @keydown="onRenameKey" @focusout="finishRename($event.currentTarget, true, false)" />
       <h3 v-else class="area-page__title" data-area-title>{{ title }}</h3>
       <template v-if="drawn">
+        <UiButton variant="action" class="area-page__icon-button" data-area-action="inspect" :label="t('Open on Inspect')" @click="openOnInspect"><UiIcon name="info" :size="null" /></UiButton>
         <UiButton ref="renameButton" variant="action" class="area-page__icon-button" data-area-action="rename" :label="t('Rename')" @click="startRename"><UiIcon name="edit" :size="null" /></UiButton>
         <UiButton variant="action" class="area-page__icon-button" data-area-action="hide" :label="hidden ? t('Show') : t('Hide')" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
         <UiButton variant="action" tone="danger" class="area-page__icon-button" data-area-action="remove" :label="t('Remove')" :title="area.mark.labels?.remove" @click="display.act('removeDrawMark', area.mark.id)"><UiIcon name="delete" :size="null" /></UiButton>

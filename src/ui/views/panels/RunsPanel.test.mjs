@@ -412,3 +412,36 @@ test('a removed area’s run shows its place as plain text', async (t) => {
   assert.equal(Boolean(row.querySelector('.run-place-link')), false);
   assert.match(text(row), /Euromax terminal · Imaging passes/);
 });
+
+test('Select all during a search ticks only the runs it shows, and Remove removes only those', async (t) => {
+  const h = await twoRuns(t);
+  await search('passes');
+  assert.deepEqual(
+    $$('.workflow-runs [data-list-key]').map((row) => row.dataset.listKey),
+    [h.passRun.runId],
+  );
+  $('[data-runs-action="remove"]').click();
+  await nextTick();
+  $('[data-runs-action="select-all"]').click();
+  await nextTick();
+  assert.equal(text($('[data-runs-action="select-all"]')), 'Deselect all');
+  assert.equal(text($('[data-runs-selected]')), '1 of 1 selected');
+  $('[data-runs-action="remove-ticked"]').click();
+  await nextTick();
+  assert.match(text($('[data-runs-ask]')), /^Remove 1 run\?/);
+  $('[data-runs-action="confirm-remove"]').click();
+  await nextTick();
+  assert.deepEqual(
+    h.store.runs.map((run) => run.runId),
+    [h.imagery.runId],
+    'the run the search hid stays',
+  );
+});
+
+test('Select all is disabled when the search matches no run', async (t) => {
+  await twoRuns(t);
+  $('[data-runs-action="remove"]').click();
+  await nextTick();
+  await search('nothing like it');
+  assert.equal($('[data-runs-action="select-all"]').disabled, true);
+});

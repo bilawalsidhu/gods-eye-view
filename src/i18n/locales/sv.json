@@ -5228,5 +5228,11 @@
   "Group name": "Gruppnamn",
   "Move to {name}": "Flytta till {name}",
   "Take out of {name}": "Ta ut ur {name}",
-  "Move areas here from a row’s ⋮": "Flytta hit områden via en rads ⋮"
+  "Move areas here from a row’s ⋮": "Flytta hit områden via en rads ⋮",
+  "Open on Inspect": "Öppna i Granska",
+  "Remove group": "Ta bort gruppen",
+  "All of {name}: {count} features": {
+    "one": "Hela {name}: {count} objekt",
+    "other": "Hela {name}: {count} objekt"
+  }
 }

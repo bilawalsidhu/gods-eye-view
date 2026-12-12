@@ -303,6 +303,18 @@ export function areaGroups({
     });
   });
   const groups = [];
+  const fileGroup = (file, rows) =>
+    groupOf(
+      {
+        id: file.id,
+        type: 'file',
+        title: file.name,
+        color: file.color ?? null,
+        icon: 'category',
+      },
+      rows,
+      rowSort,
+    );
   if (byKind) {
     const every = [...drawnRows, ...fileRows.flat()];
     for (const [kind, title] of KIND_GROUPS) {
@@ -321,6 +333,10 @@ export function areaGroups({
           ),
         );
     }
+    // A file with nothing to list (a ground overlay only) keeps its own
+    // group, so it can still be hidden, zoomed to and removed.
+    for (const file of files)
+      if (!file.features?.length) groups.push(fileGroup(file, []));
   } else {
     const own = folders.length > 0;
     const loose = drawnRows.filter((row) => !row.folderId);
@@ -353,16 +369,9 @@ export function areaGroups({
       );
     files.forEach((file, i) =>
       groups.push(
-        groupOf(
-          {
-            id: file.id,
-            type: 'file',
-            title: file.name,
-            color: file.color ?? null,
-            icon: 'category',
-          },
+        fileGroup(
+          file,
           fileRows[i].filter((row) => !row.folderId),
-          rowSort,
         ),
       ),
     );

@@ -382,9 +382,8 @@ html:not([lang='en'])
   border: 1px solid var(--weather-card-border);
   border-radius: 6px;
 }
-/* Compare is the kit's tray, as What's there's switch (shared/ui UiSegmented
-   in Hosted's theme): a faint track, the chosen option raised, its words
-   bright cyan over a cyan underline; normal case. */
+/* Compare is a segmented tray: a faint track, the chosen option raised, its
+   words bright cyan over a cyan underline; normal case. */
 .recent-imagery-readout .ri-mode {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

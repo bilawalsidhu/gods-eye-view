@@ -702,17 +702,25 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   transform: translateX(-50%) rotate(45deg);
   content: '';
 }
-/* From the circle's start or end: the point stays over the circle. */
+/* From the circle's start or end, in the reading direction: the point stays
+   over the circle. */
 .color-bubble__colors--start {
   --tail: 24px;
-  left: -13px;
+  left: auto;
+  inset-inline-start: -13px;
   transform: none;
 }
 .color-bubble__colors--end {
   --tail: calc(100% - 24px);
-  right: -13px;
   left: auto;
+  inset-inline-end: -13px;
   transform: none;
+}
+[dir='rtl'] .color-bubble__colors--start {
+  --tail: calc(100% - 24px);
+}
+[dir='rtl'] .color-bubble__colors--end {
+  --tail: 24px;
 }
 .color-bubble .color-bubble__colors .draw-color {
   width: 24px;

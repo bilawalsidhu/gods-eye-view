@@ -7,6 +7,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createApp, h, nextTick, ref } from 'vue';
 import ColorBubble from './ColorBubble.vue';
+import { initDrawTool } from '../../../annotations/drawTool.js';
+import { fakeInput } from '../../../input/testDoubles.mjs';
+import { bindFakeDraw } from '../../../testSupport/fakeDrawPort.mjs';
 
 function mount(t, props = {}) {
   const host = document.createElement('div');
@@ -83,6 +86,52 @@ test('Escape closes the bubble, picks nothing and goes no further', async (t) =>
   assert.equal(reached, false, 'Context does not also close');
 });
 
+test('Escape in the open bubble while drawing closes the bubble and keeps the unfinished shape', async (t) => {
+  // The real draw tool, listening on this document, with a viewer double.
+  const toggle = document.body.appendChild(document.createElement('button'));
+  toggle.id = 'draw-toggle';
+  const canvas = document.createElement('canvas');
+  const viewer = {
+    scene: { canvas, requestRender() {} },
+    screenSpaceEventHandler: { getInputAction() {}, setInputAction() {}, removeInputAction() {} },
+  };
+  const input = fakeInput(viewer);
+  const { unbind } = bindFakeDraw(viewer, { canvas });
+  let actions = null;
+  const tool = initDrawTool({
+    viewer,
+    annotations: {
+      list: () => [],
+      onChange: () => () => {},
+      annotate: async () => ({ drawn: 0, ids: [], results: [] }),
+      clear() {},
+    },
+    publish() {},
+    connect: (next) => ((actions = next), () => (actions = null)),
+  });
+  t.after(() => {
+    tool.destroy?.();
+    input.destroy();
+    unbind();
+    toggle.remove();
+  });
+  mount(t);
+  actions.toggleDraw();
+  tool.addVertex(-97.75, 30.26);
+  tool.addVertex(-97.74, 30.26);
+  $('.color-bubble__circle').click();
+  await nextTick();
+  $('#test-colors [data-color="primary"]').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  );
+  await nextTick();
+  assert.equal(Boolean($('#test-colors')), false, 'the bubble closes');
+  assert.equal(tool.session?.vertices.length, 2, 'the unfinished shape stays');
+  assert.equal(tool.active, true, 'and Draw stays on');
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  assert.equal(tool.session?.vertices.length ?? 0, 0, 'Escape elsewhere still cancels the shape');
+});
+
 test('a press anywhere else closes the bubble and picks nothing', async (t) => {
   const { picked } = mount(t);
   $('.color-bubble__circle').click();
@@ -109,4 +158,16 @@ test('the bubble is a rounded pill with a point towards the circle, floating ove
   assert.match(bubble, /border-radius: 999px;/);
   assert.match(rule('.color-bubble__colors::after'), /rotate\(45deg\)/);
   assert.match(rule('.color-bubble__circle'), /border-radius: 50%;/);
+});
+
+test('the start and end bubbles follow the reading direction, and their point mirrors in right-to-left', () => {
+  const css = readFileSync(new URL('../../styles/controls.css', import.meta.url), 'utf8');
+  const rule = (selector) => css.match(new RegExp(`(^|\\n)${selector.replace(/[.[\]'()*:-]/g, '\\$&')} \\{[^}]*\\}`))?.[0] ?? '';
+  const start = rule('.color-bubble__colors--start');
+  const end = rule('.color-bubble__colors--end');
+  assert.match(start, /inset-inline-start: -13px;/);
+  assert.match(end, /inset-inline-end: -13px;/);
+  for (const variant of [start, end]) assert.doesNotMatch(variant, /(^|\s)(left|right): -13px;/, 'no physical side');
+  assert.match(rule("[dir='rtl'] .color-bubble__colors--start"), /--tail: calc\(100% - 24px\);/);
+  assert.match(rule("[dir='rtl'] .color-bubble__colors--end"), /--tail: 24px;/);
 });

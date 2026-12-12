@@ -5096,5 +5096,10 @@
   "Group name": "分组名称",
   "Move to {name}": "移到 {name}",
   "Take out of {name}": "移出 {name}",
-  "Move areas here from a row’s ⋮": "通过某行的 ⋮ 把区域移到这里"
+  "Move areas here from a row’s ⋮": "通过某行的 ⋮ 把区域移到这里",
+  "Open on Inspect": "在“查看”中打开",
+  "Remove group": "删除分组",
+  "All of {name}: {count} features": {
+    "other": "整个 {name}：{count} 项"
+  }
 }

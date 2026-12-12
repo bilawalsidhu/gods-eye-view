@@ -126,10 +126,51 @@ test('groups of your own: made, named, filled, and kept for the next visit', (t)
   areas.moveToFolder('import:import-1:0', null);
   assert.equal(areas.folders[0].name, 'Port survey');
   assert.deepEqual(areas.members, { 'drawn:anno-1': id });
+  // After a reload the folder stays, empty: drawings and imports live only
+  // for the page, and their ids start again, so a new one must not inherit.
   const again = store();
   assert.deepEqual(again.folders, [{ id, name: 'Port survey' }]);
-  assert.deepEqual(again.members, { 'drawn:anno-1': id });
-  assert.ok(data.has('gev.areaGroups'));
+  assert.deepEqual(again.members, {});
+  assert.deepEqual(JSON.parse(data.get('gev.areaGroups')), {
+    folders: [{ id, name: 'Port survey' }],
+  });
+});
+
+test('members saved by an older visit are ignored on load', (t) => {
+  fakeStorage(t, {
+    'gev.areaGroups': JSON.stringify({
+      folders: [{ id: 'g1', name: 'Ops' }],
+      members: { 'drawn:anno-1': 'g1', 'import:import-1:0': 'g1' },
+    }),
+  });
+  const areas = store();
+  assert.deepEqual(areas.folders, [{ id: 'g1', name: 'Ops' }]);
+  assert.deepEqual(areas.members, {});
+});
+
+test('an area that is gone leaves its group', (t) => {
+  fakeStorage(t);
+  const areas = store();
+  const id = areas.createFolder('Ops');
+  areas.moveToFolder('drawn:anno-1', id);
+  areas.moveToFolder('import:import-1:0', id);
+  areas.reconcile(new Set(['import:import-1:0']));
+  assert.deepEqual(areas.members, { 'import:import-1:0': id });
+});
+
+test('removing a group drops it and its members', (t) => {
+  const data = fakeStorage(t);
+  const areas = store();
+  const keep = areas.createFolder('Keep');
+  const drop = areas.createFolder('Drop');
+  areas.moveToFolder('drawn:anno-1', drop);
+  areas.moveToFolder('drawn:anno-2', keep);
+  areas.removeFolder(drop);
+  assert.deepEqual(areas.folders, [{ id: keep, name: 'Keep' }]);
+  assert.deepEqual(areas.members, { 'drawn:anno-2': keep });
+  assert.deepEqual(JSON.parse(data.get('gev.areaGroups')).folders, [
+    { id: keep, name: 'Keep' },
+  ]);
 });
 
 test('unreadable saved groups start empty', (t) => {

@@ -1964,14 +1964,59 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
+   * Whether a layer's feed has a count to give, from its stats: `state` is
+   * 'unavailable', 'loading', or null when it counts; `tone` its feed state.
+   */
+  function feedCountState(stats) {
+    // A feed refreshing over loaded data still counts what it has.
+    const loaded =
+      Number(stats?.count) > 0 || Number.isFinite(stats?.lastUpdate);
+    const tone = layerFeedState(loaded ? { ...stats, loading: false } : stats);
+    if (
+      ['unavailable', 'degraded', 'stale'].includes(tone) ||
+      stats?.keyRequired ||
+      stats?.sourceUnavailable ||
+      (tone === 'fallback' &&
+        (stats?.stale || stats?.degraded || stats?.error)) ||
+      Number(stats?.status) >= 400
+    )
+      return { tone, state: 'unavailable' };
+    if (tone === 'loading' || !loaded) return { tone, state: 'loading' };
+    return { tone, state: null };
+  }
+
+  /**
    * What each layer that is on has inside an outline now (layerCountsInside),
-   * read again as the layers change. For an area's page in Areas.
+   * read again as the layers change. For an area's page in Areas. `waiting`
+   * lists the layers with items that have no count yet, as countNear reads
+   * their feeds: `{layerId, name, state: 'loading'|'unavailable'}`.
    */
   function countInside(geometry) {
     void managerVersion.value;
     void layerRevision.value;
     void inspectorPulse.value;
-    return layerCountsInside(dataManager(), geometry, { shownLayerName });
+    const dm = dataManager();
+    const counted = layerCountsInside(dm, geometry, { shownLayerName });
+    const listed = new Set(counted.rows.map((row) => row.layerId));
+    const waiting = [];
+    for (const row of liveLayers(dm)) {
+      const module = layerModule(row.id);
+      if (
+        listed.has(row.id) ||
+        typeof module?.getAnalystRecords !== 'function' ||
+        module.supportsAnalystRecords === false
+      )
+        continue;
+      const { state } = feedCountState(row.stats);
+      if (!state) continue;
+      const name = row.name || module.name || row.id;
+      waiting.push({
+        layerId: row.id,
+        name: shownLayerName ? shownLayerName(name, row.id) : name,
+        state,
+      });
+    }
+    return { ...counted, waiting };
   }
 
   /**
@@ -1996,20 +2041,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     )
       return unavailable;
     const stats = row.stats;
-    // A feed refreshing over loaded data still counts what it has.
-    const loaded =
-      Number(stats?.count) > 0 || Number.isFinite(stats?.lastUpdate);
-    const tone = layerFeedState(loaded ? { ...stats, loading: false } : stats);
-    if (
-      ['unavailable', 'degraded', 'stale'].includes(tone) ||
-      stats?.keyRequired ||
-      stats?.sourceUnavailable ||
-      (tone === 'fallback' &&
-        (stats?.stale || stats?.degraded || stats?.error)) ||
-      Number(stats?.status) >= 400
-    )
-      return unavailable;
-    if (tone === 'loading' || !loaded) return loading;
+    const { tone, state: feed } = feedCountState(stats);
+    if (feed === 'unavailable') return unavailable;
+    if (feed === 'loading') return loading;
     // A partial feed's count is no count of the radius.
     if (stats?.partial === true) return unavailable;
 

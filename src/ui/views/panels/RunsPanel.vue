@@ -62,24 +62,33 @@ function lineOf(run) {
 
 // Remove: a tick box on every row (a row click ticks it) and Select all /
 // Deselect all; the trash icon asks first: how many go, and what leaves the
-// map with them. A ticked run that is gone leaves the count.
+// map with them. A ticked run that is gone leaves the count. While searching,
+// all of this works on the runs the search shows.
 const removing = ref(false);
 const ticked = ref(new Set());
-const asking = ref(false);
-const tickedIds = computed(() => runs.value.map((run) => run.runId).filter((id) => ticked.value.has(id)));
-const allTicked = computed(() => runs.value.length > 0 && tickedIds.value.length === runs.value.length);
+// The ids the confirmation asks about, fixed when it opens; null when closed.
+const askingIds = ref(null);
+const asking = computed(() => askingIds.value !== null);
+const shownRuns = computed(() => (needle.value ? runs.value.filter(matchesRun) : runs.value));
+const tickedIds = computed(() => shownRuns.value.map((run) => run.runId).filter((id) => ticked.value.has(id)));
+const allTicked = computed(() => shownRuns.value.length > 0 && tickedIds.value.length === shownRuns.value.length);
 function toggleAll() {
-  ticked.value = allTicked.value ? new Set() : new Set(runs.value.map((run) => run.runId));
+  const next = new Set(ticked.value);
+  for (const run of shownRuns.value) {
+    if (allTicked.value) next.delete(run.runId);
+    else next.add(run.runId);
+  }
+  ticked.value = next;
 }
 function startRemoving() {
   removing.value = true;
   ticked.value = new Set();
-  asking.value = false;
+  askingIds.value = null;
 }
 function stopRemoving() {
   removing.value = false;
   ticked.value = new Set();
-  asking.value = false;
+  askingIds.value = null;
 }
 function setTick(runId, on) {
   const next = new Set(ticked.value);
@@ -93,12 +102,11 @@ watch(
     if (!count) stopRemoving();
   },
 );
-const going = computed(() => runs.value.filter((run) => ticked.value.has(run.runId)));
+const going = computed(() => runs.value.filter((run) => askingIds.value?.includes(run.runId)));
 const leavingMap = computed(() => [...new Set(going.value.filter((run) => run.liveOn).map((run) => translateKnown(run.title)))]);
 const askText = computed(() => tn(going.value.length, 'Remove {n} run?', 'Remove {n} runs?', { n: formatNumber(going.value.length) }));
 function confirmRemove() {
-  if (allTicked.value) store.clearAll();
-  else for (const run of going.value) store.clear(run.runId);
+  for (const run of going.value) store.clear(run.runId);
   stopRemoving();
 }
 
@@ -158,17 +166,17 @@ const swatch = (color) => DRAW_COLOR_CSS[color] ?? color ?? undefined;
           <UiButton variant="action" class="workflow-runs__icon-button" data-runs-action="remove" :label="t('Remove')" @click="startRemoving"><UiIcon name="delete" :size="null" /></UiButton>
         </div>
         <div v-else class="workflow-runs__summary workflow-runs__selecting" data-runs-selecting>
-          <span class="workflow-runs__selected" data-runs-selected>{{ t('{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(runs.length) }) }}</span>
+          <span class="workflow-runs__selected" data-runs-selected>{{ t('{count} of {total} selected', { count: formatNumber(tickedIds.length), total: formatNumber(shownRuns.length) }) }}</span>
           <template v-if="!asking">
-            <UiButton variant="action" data-runs-action="select-all" @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
-            <UiButton variant="action" tone="danger" class="workflow-runs__icon-button" data-runs-action="remove-ticked" :label="t('Remove')" :disabled="!tickedIds.length" @click="asking = true"><UiIcon name="delete" :size="null" /></UiButton>
+            <UiButton variant="action" data-runs-action="select-all" :disabled="!shownRuns.length" @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
+            <UiButton variant="action" tone="danger" class="workflow-runs__icon-button" data-runs-action="remove-ticked" :label="t('Remove')" :disabled="!tickedIds.length" @click="askingIds = [...tickedIds]"><UiIcon name="delete" :size="null" /></UiButton>
             <UiButton variant="action" data-runs-action="cancel" @click="stopRemoving">{{ t('Cancel') }}</UiButton>
           </template>
         </div>
         <div v-if="removing && asking" class="workflow-runs__confirm" role="alertdialog" data-runs-confirm :aria-label="t('Remove')">
           <span class="workflow-runs__ask" data-runs-ask>{{ askText }} <template v-for="name in leavingMap" :key="name">{{ t('{name} leaves the map.', { name }) }} </template>{{ t('Drawn areas stay.') }}</span>
           <UiButton variant="action" tone="danger" data-runs-action="confirm-remove" @click="confirmRemove">{{ t('Remove') }}</UiButton>
-          <UiButton variant="action" data-runs-action="keep" @click="asking = false">{{ t('Cancel') }}</UiButton>
+          <UiButton variant="action" data-runs-action="keep" @click="askingIds = null">{{ t('Cancel') }}</UiButton>
         </div>
       </div>
     </template>

@@ -5228,5 +5228,11 @@
   "Group name": "Gruppenname",
   "Move to {name}": "Nach {name} verschieben",
   "Take out of {name}": "Aus {name} nehmen",
-  "Move areas here from a row’s ⋮": "Gebiete über das ⋮ einer Zeile hierher verschieben"
+  "Move areas here from a row’s ⋮": "Gebiete über das ⋮ einer Zeile hierher verschieben",
+  "Open on Inspect": "In Prüfen öffnen",
+  "Remove group": "Gruppe entfernen",
+  "All of {name}: {count} features": {
+    "one": "Ganz {name}: {count} Objekt",
+    "other": "Ganz {name}: {count} Objekte"
+  }
 }

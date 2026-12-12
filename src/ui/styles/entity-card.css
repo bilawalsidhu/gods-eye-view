@@ -1928,13 +1928,25 @@
 .areas-group__name:focus-visible {
   border-color: #36dcff;
 }
+/* A finger needs the ⋮ 44px wide; these beat the list's narrow width above. */
 @media (pointer: coarse) {
   .areas-row__more {
     opacity: 1;
   }
+  .view-context__block-rows .areas-rows__item > .areas-row__more {
+    width: 44px;
+    min-inline-size: 44px;
+  }
 }
 body.mobile-shell .areas-row__more {
   opacity: 1;
+}
+body.mobile-shell
+  .view-context__block-rows
+  .areas-rows__item
+  > .areas-row__more {
+  width: 44px;
+  min-inline-size: 44px;
 }
 @media (pointer: coarse) {
   .areas-panel__icon-button,
@@ -6484,6 +6496,12 @@ button.airport-link:focus-visible {
 }
 
 :root[dir='rtl'] .entity-card__back .material-symbols-outlined {
+  transform: scaleX(-1);
+}
+
+:root[dir='rtl']
+  :is(.run-detail__back, .area-page__back)
+  .material-symbols-outlined {
   transform: scaleX(-1);
 }
 

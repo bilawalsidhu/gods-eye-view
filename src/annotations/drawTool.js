@@ -538,8 +538,10 @@ export function initDrawTool({
   const onKey = (event) => {
     if (!active || destroyed || typingElsewhere(event)) return;
     // Keys on a shape's own controls in Context are theirs (Esc closes a
-    // colour picker there), not the drawing's.
+    // colour picker there), not the drawing's; so are keys inside anything
+    // that owns its Escape, such as an open colour bubble.
     if (event.target?.closest?.('.drawn-shape-controls')) return;
+    if (event.target?.closest?.('[data-owns-escape]')) return;
     // Enter goes to finish() once a shape has been started; finish() owns the
     // decision and says WHY it refused. Swallowing the key on a degenerate
     // shape left the person pressing Enter at a silent panel. A focused button

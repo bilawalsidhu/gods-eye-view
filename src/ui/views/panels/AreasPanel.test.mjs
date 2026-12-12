@@ -574,3 +574,196 @@ test('in Remove mode a drawn shape in your group ticks itself, a feature its fil
   $('[data-areas-confirm-remove]').click();
   assert.deepEqual(calls.filter(([n]) => n.startsWith('remove')), [['removeGeoImport', 'import-1']]);
 });
+
+test('a row’s ⋮ is 44px wide for a finger, over the list’s narrow width', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  const narrow = css.indexOf('.view-context__block-rows .areas-rows__item > .areas-row__more {');
+  assert.ok(narrow >= 0, 'the list’s narrow rule (specificity 0,3,0)');
+  // Coarse pointers: the same selector, later in the file, so it wins.
+  const coarse = [...css.matchAll(/@media \(pointer: coarse\) \{ ((?:[^{}]*\{[^}]*\} )*)\}/g)]
+    .filter((m) => m.index > narrow)
+    .map((m) => m[1])
+    .join(' ');
+  assert.match(coarse, /\.view-context__block-rows \.areas-rows__item > \.areas-row__more \{[^}]*width: 44px;/);
+  // The mobile shell: higher specificity still.
+  assert.match(css, /body\.mobile-shell \.view-context__block-rows \.areas-rows__item > \.areas-row__more \{[^}]*width: 44px;/);
+});
+
+test('a shape that is gone leaves your group', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1'), mark('anno-2')] });
+  await settle();
+  const id = areas.createFolder('Ops');
+  areas.moveToFolder('drawn:anno-1', id);
+  areas.moveToFolder('drawn:anno-2', id);
+  display.publishDraw({ active: false, marks: [mark('anno-2')] });
+  await settle();
+  assert.deepEqual(areas.members, { 'drawn:anno-2': id });
+});
+
+test('a file with no listed features keeps its group and ⋮, beside the empty text', async (t) => {
+  const { display, calls, areas } = mount(t);
+  const overlay = { id: 'ov', name: 'overlay.kmz', color: '#39d0ff', visible: true, count: 0, features: [] };
+  display.publishGeoImport({ rows: [], hint: '', files: [overlay] });
+  await settle();
+  assert.ok($('[data-areas-empty]'), 'nothing to list');
+  assert.ok($('[data-area-group="ov"]'), 'the file still shows');
+  $('[data-area-group="ov"] [data-area-visibility]').click();
+  $('[data-area-group="ov"] [data-area-more]').click();
+  await settle();
+  $('[data-area-menu="zoom"]').click();
+  await settle();
+  $('[data-area-group="ov"] [data-area-more]').click();
+  await settle();
+  $('[data-area-menu="remove"]').click();
+  assert.deepEqual(calls, [
+    ['toggleGeoImport', 'ov'],
+    ['flyToGeoImport', 'ov'],
+    ['removeGeoImport', 'ov'],
+  ]);
+  // Grouped by kind, too, and with Draw on.
+  areas.sort = 'kind';
+  display.publishDraw({ active: true, marks: [] });
+  await settle();
+  assert.ok($('[data-area-group="ov"] [data-area-more]'));
+});
+
+test('grouped by kind, a feature ticks its whole file: every row of it shows ticked and the question names the file', async (t) => {
+  const { display, calls, areas } = mount(t);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [
+      {
+        id: 'mixed',
+        name: 'mixed.geojson',
+        color: '#39d0ff',
+        visible: true,
+        count: 2,
+        features: [
+          { id: 'import:mixed:0', index: 0, kind: 'point', geometry: { type: 'Point', coordinates: [1, 1] }, properties: { name: 'Gate' } },
+          { id: 'import:mixed:1', index: 1, kind: 'polygon', geometry: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] }, properties: { name: 'Yard' } },
+        ],
+      },
+    ],
+  });
+  areas.sort = 'kind';
+  await settle();
+  $('[data-areas-action="remove"]').click();
+  await settle();
+  $('[data-area-id="import:mixed:0"]').click();
+  await settle();
+  const ticks = () => $$('[data-area-tick-row-file="mixed"]');
+  assert.equal(ticks().length, 2, 'Gate and Yard both carry the file’s tick');
+  assert.ok(ticks().every((box) => box.checked));
+  assert.equal(ticks()[0].getAttribute('aria-label'), 'Select mixed.geojson');
+  $('[data-areas-remove]').click();
+  await settle();
+  assert.deepEqual(
+    $$('[data-areas-ask-file]').map((line) => line.textContent.trim()),
+    ['All of mixed.geojson: 2 features'],
+  );
+  // Unticking one row unticks the file.
+  $('[data-areas-keep]').click();
+  await settle();
+  const yard = ticks()[1];
+  yard.checked = false;
+  yard.dispatchEvent(new Event('change'));
+  await settle();
+  assert.ok(ticks().every((box) => !box.checked));
+  assert.deepEqual(calls, []);
+});
+
+test('a group of your own: its ⋮ renames it or removes it', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1')] });
+  await settle();
+  const id = areas.createFolder('Gruop 1');
+  areas.moveToFolder('drawn:anno-1', id);
+  await settle();
+  const more = () => $(`[data-area-group="folder:${id}"] [data-area-more]`);
+  assert.equal(more().getAttribute('aria-label'), 'More for Gruop 1');
+  more().click();
+  await settle();
+  assert.deepEqual(
+    $$(`[data-area-group="folder:${id}"] [data-area-menu]`).map((b) => b.dataset.areaMenu),
+    ['rename', 'remove-group'],
+  );
+  assert.match($('[data-area-menu="rename"]').textContent, /Rename$/);
+  assert.match($('[data-area-menu="remove-group"]').textContent, /Remove group$/);
+  $('[data-area-menu="rename"]').click();
+  await settle();
+  const input = $('[data-area-group-name]');
+  assert.equal(input.value, 'Gruop 1');
+  assert.equal(document.activeElement, input);
+  input.value = 'Group 1';
+  input.dispatchEvent(new Event('input'));
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  await settle();
+  assert.deepEqual(areas.folders, [{ id, name: 'Group 1' }]);
+  more().click();
+  await settle();
+  $('[data-area-menu="remove-group"]').click();
+  await settle();
+  assert.deepEqual(areas.folders, []);
+  assert.deepEqual(areas.members, {});
+  assert.equal($(`[data-area-group="folder:${id}"]`), null);
+  assert.ok($('[data-area-group="drawn"] [data-area-id="drawn:anno-1"]'), 'its area goes back to Drawn');
+});
+
+test('Select all reads and acts on what the search shows, by which are ticked', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('a1', 'Alpha'), mark('b1', 'Beta')] });
+  await settle();
+  $('[data-areas-action="remove"]').click();
+  await settle();
+  const box = $('[data-area-tick="drawn:a1"]');
+  box.checked = true;
+  box.dispatchEvent(new Event('change'));
+  await settle();
+  areas.query = 'Beta';
+  await settle();
+  assert.equal($('[data-areas-select-all]').textContent.trim(), 'Select all', 'Beta is not ticked');
+  $('[data-areas-select-all]').click();
+  await settle();
+  assert.equal($('[data-area-tick="drawn:b1"]').checked, true);
+  assert.equal($('[data-areas-select-all]').textContent.trim(), 'Deselect all');
+  $('[data-areas-select-all]').click();
+  await settle();
+  assert.equal($('[data-area-tick="drawn:b1"]').checked, false);
+  assert.equal($('[data-areas-select-all]').textContent.trim(), 'Select all');
+});
+
+test('the new group’s name field keeps Escape and Enter to itself, and waits for a composition', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1')] });
+  await settle();
+  const seen = [];
+  const listen = (event) => seen.push(event.key);
+  document.body.addEventListener('keydown', listen);
+  t.after(() => document.body.removeEventListener('keydown', listen));
+  $('[data-areas-action="group"]').click();
+  await settle();
+  const input = $('[data-area-group-name]');
+  assert.ok(input.hasAttribute('data-owns-escape'));
+  input.value = '港';
+  input.dispatchEvent(new Event('input'));
+  const composing = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true });
+  input.dispatchEvent(composing);
+  await settle();
+  assert.ok($('[data-area-group-name]'), 'still naming while the composition runs');
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  input.dispatchEvent(escape);
+  await settle();
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal($('[data-area-group-name]'), null);
+  assert.equal(areas.folders[0].name, 'Group 1');
+  $('[data-areas-action="group"]').click();
+  await settle();
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  $('[data-area-group-name]').dispatchEvent(enter);
+  await settle();
+  assert.equal(enter.defaultPrevented, true);
+  assert.deepEqual(seen, ['Enter'], 'only the composing Enter reached the page');
+});

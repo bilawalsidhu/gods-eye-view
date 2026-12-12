@@ -46,11 +46,11 @@ const model = computed(() =>
     members: members.value,
   }),
 );
-// An open area that is removed (its shape, or its file) gives the list back.
+// An open area that is removed (its shape, or its file) gives the list back,
+// and an area that is gone leaves its group.
 watch(
   () => [draw.value?.marks, geoImport.value?.files],
   () => {
-    if (!openId.value) return;
     const ids = new Set((draw.value?.marks ?? []).map((mark) => `drawn:${mark.id}`));
     for (const file of geoImport.value?.files ?? []) for (const feature of file.features ?? []) ids.add(feature.id);
     areas.reconcile(ids);
@@ -162,9 +162,23 @@ async function newGroup() {
   input?.focus();
   input?.select?.();
 }
+async function renameGroup(group) {
+  menuFor.value = null;
+  nameDraft.value = group.title;
+  naming.value = group.folderId;
+  await nextTick();
+  const input = document.querySelector('[data-area-group-name]');
+  input?.focus();
+  input?.select?.();
+}
+// The field keeps its keys: Escape must not fold the Context panel, and an
+// Enter that ends a composition (Japanese, Chinese) does not close it.
 function nameKey(event) {
-  if (event.key === 'Enter') finishNaming(true);
-  else if (event.key === 'Escape') finishNaming(false);
+  if (event.isComposing) return;
+  if (event.key !== 'Enter' && event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  finishNaming(event.key === 'Enter');
 }
 function finishNaming(keep) {
   const id = naming.value;
@@ -197,6 +211,10 @@ function toggleMenu(group) {
 function fromMenu(action, group) {
   menuFor.value = null;
   display.act(action, group.id);
+}
+function removeGroup(group) {
+  menuFor.value = null;
+  areas.removeFolder(group.folderId);
 }
 
 // Remove, as in Runs: a tickbox on every drawn shape and on every file (a
@@ -265,29 +283,38 @@ function cancelPick() {
   areas.endPick();
   if (pick) runsStore.openSetup(pick.workflowId, editOf(pick));
 }
-// While searching, only the shapes that match; a file goes whole, so never.
-// Shapes are found in whichever group holds them.
-function selectAll() {
-  const searching = Boolean(query.value.trim());
+// What Select all reaches: while searching, only the shapes that match (a
+// file goes whole, so none); shapes are found in whichever group holds them.
+const eligible = computed(() => {
   const shapes = new Set();
   for (const group of model.value.groups)
     for (const row of group.rows) if (row.source === 'drawn') shapes.add(row.id);
-  tickedShapes.value = shapes;
-  tickedFiles.value = new Set(searching ? [] : (geoImport.value?.files ?? []).map((file) => file.id));
-}
-// Select all reads Deselect all once everything it would tick is ticked.
+  const files = new Set(query.value.trim() ? [] : (geoImport.value?.files ?? []).map((file) => file.id));
+  return { shapes, files };
+});
+// Select all reads Deselect all once every one it reaches is ticked; each
+// ticks or unticks just those, whatever else is ticked.
 const allTicked = computed(() => {
-  const searching = Boolean(query.value.trim());
-  let total = searching ? 0 : (geoImport.value?.files ?? []).length;
-  for (const group of model.value.groups)
-    for (const row of group.rows) if (row.source === 'drawn') total += 1;
-  return total > 0 && selectedCount.value >= total;
+  const { shapes, files } = eligible.value;
+  return (
+    shapes.size + files.size > 0 &&
+    [...shapes].every((id) => tickedShapes.value.has(id)) &&
+    [...files].every((id) => tickedFiles.value.has(id))
+  );
 });
 function toggleAll() {
-  if (allTicked.value) {
-    tickedShapes.value = new Set();
-    tickedFiles.value = new Set();
-  } else selectAll();
+  const on = !allTicked.value;
+  const { shapes, files } = eligible.value;
+  const apply = (ticked, ids) => {
+    const next = new Set(ticked.value);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    ticked.value = next;
+  };
+  apply(tickedShapes, shapes);
+  apply(tickedFiles, files);
 }
 function deleteSelected() {
   const shapes = selectedShapes.value;
@@ -298,6 +325,19 @@ function deleteSelected() {
 }
 const selectedText = computed(() =>
   tn(selectedCount.value, '{count} selected', '{count} selected', { count: formatNumber(selectedCount.value) }),
+)
+// A ticked file goes whole: the question names it and how many it holds.
+const fileOf = (id) => (geoImport.value?.files ?? []).find((file) => file.id === id);
+const fileName = (id) => fileOf(id)?.name ?? '';
+const selectedFileLines = computed(() =>
+  selectedFiles.value.map((id) => {
+    const file = fileOf(id);
+    const count = file?.count ?? file?.features?.length ?? 0;
+    return {
+      id,
+      text: tn(count, 'All of {name}: {count} feature', 'All of {name}: {count} features', { name: file?.name ?? '', count: formatNumber(count) }),
+    };
+  }),
 )
 
 async function newArea() {
@@ -335,7 +375,8 @@ function pick() {
       </div>
       <DrawSettings v-if="drawing" />
       <p v-if="empty" class="areas-panel__empty" data-areas-empty>{{ t('Draw an area or import a file') }}</p>
-      <template v-else>
+      <!-- A file with nothing to list (a ground overlay only) still shows. -->
+      <template v-if="!empty || model.fileCount">
         <div v-if="picking" class="areas-panel__summary areas-panel__picking" data-areas-picking>
           <span class="areas-panel__selected">{{ t('Pick an area for {workflow}', { workflow: picking.label }) }}</span>
           <UiButton variant="action" data-areas-pick-cancel @click="cancelPick">{{ t('Cancel') }}</UiButton>
@@ -355,13 +396,14 @@ function pick() {
         </div>
         <div v-if="selecting && confirming" class="areas-panel__confirm" role="alertdialog" :aria-label="t('Remove')">
           <span class="areas-group__ask" data-areas-ask>{{ tn(selectedCount, 'Remove {count} selected?', 'Remove {count} selected?', { count: formatNumber(selectedCount) }) }}</span>
+          <span v-for="line in selectedFileLines" :key="line.id" class="areas-group__ask" data-areas-ask-file>{{ line.text }}</span>
           <UiButton variant="action" tone="danger" data-areas-confirm-remove @click="deleteSelected">{{ t('Remove') }}</UiButton>
           <UiButton variant="action" data-areas-keep @click="confirming = false">{{ t('Cancel') }}</UiButton>
         </div>
         <section v-for="group in model.groups" :key="group.id" class="areas-group" :data-area-group="group.id" :class="{ 'areas-group--hidden': !groupVisible(group) }">
           <div class="areas-group__head">
             <UiCheckbox v-if="selecting && group.type === 'file'" class="areas-tick" :model-value="tickedFiles.has(group.id)" :input-attrs="{ 'data-area-tick-file': group.id, 'aria-label': t('Select {name}', { name: group.title }) }" @update:model-value="(on) => setTick('file', group.id, on)" />
-            <input v-if="naming && group.folderId === naming" v-model="nameDraft" class="areas-group__name" data-area-group-name :aria-label="t('Group name')" maxlength="80" @keydown="nameKey" @blur="finishNaming(true)">
+            <input v-if="naming && group.folderId === naming" v-model="nameDraft" class="areas-group__name" data-area-group-name data-owns-escape :aria-label="t('Group name')" maxlength="80" @keydown="nameKey" @blur="finishNaming(true)">
             <UiButton v-else class="areas-group__fold" data-area-fold :aria-expanded="String(isOpen(group))" :label="isOpen(group) ? t('Fold {name}', { name: group.title }) : t('Open {name}', { name: group.title })" @click="areas.toggleGroup(group.id, group.foldedByDefault)">
               <UiIcon name="chevron_right" :size="null" />
               <UiIcon class="areas-group__mark" :name="group.icon" :size="null" />
@@ -369,9 +411,13 @@ function pick() {
               <span class="areas-group__count">{{ countText(group) }}</span>
             </UiButton>
             <UiButton class="areas-group__action" data-area-visibility :pressed="groupVisible(group)" :label="groupVisible(group) ? t('Hide {name}', { name: group.title }) : t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)"><UiIcon :name="groupVisible(group) ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
-            <UiButton v-if="group.type === 'file'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
+            <UiButton v-if="group.type === 'file' || group.type === 'folder'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
           </div>
-          <div v-if="menuFor === group.id" class="areas-group__menu">
+          <div v-if="menuFor === group.id && group.type === 'folder'" class="areas-group__menu">
+            <UiButton variant="action" data-area-menu="rename" @click="renameGroup(group)"><UiIcon name="edit" :size="null" />{{ t('Rename') }}</UiButton>
+            <UiButton variant="action" data-area-menu="remove-group" @click="removeGroup(group)"><UiIcon name="close" :size="null" />{{ t('Remove group') }}</UiButton>
+          </div>
+          <div v-else-if="menuFor === group.id" class="areas-group__menu">
             <UiButton variant="action" data-area-menu="zoom" @click="fromMenu('flyToGeoImport', group)"><UiIcon name="my_location" :size="null" />{{ t('Zoom to all') }}</UiButton>
             <UiButton variant="action" data-area-menu="remove" @click="fromMenu('removeGeoImport', group)"><UiIcon name="close" :size="null" />{{ t('Remove file') }}</UiButton>
           </div>
@@ -379,6 +425,8 @@ function pick() {
             <ul v-if="group.rows.length" class="areas-group__rows view-context__block-rows">
               <li v-for="row in pageRows(group)" :key="row.id" class="areas-rows__item" :class="{ 'areas-row--hidden': row.hidden }">
                 <UiCheckbox v-if="selecting && row.source === 'drawn'" class="areas-tick" :model-value="tickedShapes.has(row.id)" :input-attrs="{ 'data-area-tick': row.id, 'aria-label': t('Select {name}', { name: row.name }) }" @update:model-value="(on) => setTick('shape', row.id, on)" />
+                <!-- Away from its file's group, a feature shows its file's tick: the file goes whole. -->
+                <UiCheckbox v-else-if="selecting && group.type !== 'file'" class="areas-tick" :model-value="tickedFiles.has(row.importId)" :input-attrs="{ 'data-area-tick-row-file': row.importId, 'aria-label': t('Select {name}', { name: fileName(row.importId) }) }" @update:model-value="(on) => setTick('file', row.importId, on)" />
                 <UiButton class="areas-row" :data-area-id="row.id" @click="rowClick(group, row)">
                   <span class="areas-row__swatch" :style="{ background: swatch(row.color) }" aria-hidden="true"></span>
                   <UiIcon class="areas-row__kind" :name="row.icon" :size="null" />
@@ -397,7 +445,7 @@ function pick() {
                 </div>
               </li>
             </ul>
-            <p v-else class="areas-group__none">{{ group.type === 'folder' && group.count === 0 ? t('Move areas here from a row’s ⋮') : t('No matches') }}</p>
+            <p v-else-if="group.type !== 'file' || group.count > 0" class="areas-group__none">{{ group.type === 'folder' && group.count === 0 ? t('Move areas here from a row’s ⋮') : t('No matches') }}</p>
             <nav v-if="paged(group)" class="context-list-card__pager context-list-card__pager--paged" :aria-label="t('Pages')">
               <UiButton class="context-list-card__page-button" data-list-previous :label="t('Previous')" :aria-disabled="String(pageOf(group) === 0)" @click="turn(group, -1)"><UiIcon name="chevron_left" :size="null" /></UiButton>
               <span class="context-list-card__range" data-list-range>{{ rangeText(group) }}</span>

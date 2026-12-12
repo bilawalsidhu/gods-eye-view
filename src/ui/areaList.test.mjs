@@ -362,3 +362,19 @@ test('a member of a group that no longer exists stays where it was', () => {
   );
   assert.equal(model.groups[0].rows[0].folderId, null);
 });
+
+test('grouped by kind, a file with nothing to list keeps a group of its own', () => {
+  const overlay = { ...file('import-2', 0), name: 'overlay.kmz' };
+  const model = areaGroups({
+    marks: [mark('anno-1')],
+    files: [file('import-1', 1), overlay],
+    sort: 'kind',
+  });
+  assert.deepEqual(
+    model.groups.map((g) => [g.id, g.type, g.count]),
+    [
+      ['kind:area', 'kind', 2],
+      ['import-2', 'file', 0],
+    ],
+  );
+});
