@@ -1925,9 +1925,6 @@ body.mobile-shell .areas-tick {
   flex-direction: column;
   gap: 0.45rem;
 }
-.area-page__back {
-  align-self: flex-start;
-}
 /* A drawn shape's name row: colour, name, then Rename, Hide and Remove. */
 .area-page__title-row {
   display: flex;
@@ -2233,8 +2230,12 @@ body.mobile-shell .areas-tick {
   margin-inline-end: 0;
 }
 
-/* "‹ All runs": back to the list, in words, as Context's section labels. */
-.run-detail__back {
+/* "All runs" and "All areas": back to the list, in words, as Context's
+   section labels, after the kit's chevron. */
+:is(.run-detail__back, .area-page__back) {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   align-self: flex-start;
   padding: 2px 0;
   border: 0;
@@ -2246,8 +2247,11 @@ body.mobile-shell .areas-tick {
   text-transform: uppercase;
   cursor: pointer;
 }
-.run-detail__back:hover,
-.run-detail__back:focus-visible {
+:is(.run-detail__back, .area-page__back) .material-symbols-outlined {
+  font-size: 12px;
+}
+:is(.run-detail__back, .area-page__back):hover,
+:is(.run-detail__back, .area-page__back):focus-visible {
   color: var(--accent);
 }
 

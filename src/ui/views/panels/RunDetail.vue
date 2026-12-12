@@ -150,7 +150,7 @@ const nextPass = computed(() =>
 <template>
   <div class="run-detail" :data-run="run.runId" :data-status="run.status">
     <div class="run-detail__label-line">
-      <UiButton class="run-detail__back" data-run-action="back" data-list-back @click="emit('close')"><span aria-hidden="true">‹</span> {{ t('All runs') }}</UiButton>
+      <UiButton class="run-detail__back" data-run-action="back" data-list-back @click="emit('close')"><UiIcon name="chevron_left" :size="null" />{{ t('All runs') }}</UiButton>
       <span v-if="run.liveOn" class="run-detail__live" data-run-live>{{ t('Live') }}</span>
     </div>
     <div class="run-detail__head-row">

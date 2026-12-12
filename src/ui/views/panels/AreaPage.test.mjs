@@ -409,6 +409,23 @@ test('Back returns to the list, and Zoom flies to the feature', async (t) => {
   assert.equal(areas.shown, true);
 });
 
+test("'All areas' is a plain link in capitals, as Runs' 'All runs', with the kit's chevron", async (t) => {
+  mount(t, 'import:i1:0');
+  await settle();
+  const back = $('[data-area-back]');
+  assert.equal(back.classList.contains('context-list-card__back'), false, 'no outlined button');
+  assert.equal(back.classList.contains('area-page__back'), true);
+  assert.equal(back.querySelector('.material-symbols-outlined')?.textContent.trim(), 'chevron_left');
+  assert.equal(back.textContent.includes('‹'), false);
+  assert.match(back.textContent, /All areas/);
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8');
+  const rule = css.match(/(^|\n):is\(\.run-detail__back, \.area-page__back\) \{[^}]*\}/)?.[0] ?? '';
+  assert.match(rule, /border: 0;/);
+  assert.match(rule, /background: none;/);
+  assert.match(rule, /text-transform: uppercase;/);
+});
+
 test("an area's page counts what each layer has inside it now, in place of a button to Inspect", async (t) => {
   mount(t, 'drawn:anno-2');
   const cards = useEntityCardStore(getActivePinia());

@@ -209,7 +209,7 @@ function openRun(run) {
 
 <template>
   <div v-if="area" class="area-page" :data-area-page="areaId">
-    <UiButton class="context-list-card__back area-page__back" data-area-back @click="areas.closeArea()"><span aria-hidden="true">‹</span> {{ t('All areas') }}</UiButton>
+    <UiButton class="area-page__back" data-area-back @click="areas.closeArea()"><UiIcon name="chevron_left" :size="null" />{{ t('All areas') }}</UiButton>
     <div class="area-page__title-row" data-area-title-row>
       <ColorBubble v-if="drawn" :id="`area-page-colors-${area.mark.id}`" class="area-page__swatch" data-control="swatch" align="start" :label="area.mark.labels?.swatch" :colors-label="area.mark.labels?.colors" :model-value="area.mark.color" @update:model-value="recolor" />
       <input v-if="drawn && renaming" ref="renameField" type="text" class="area-page__rename" data-area-rename data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" :value="area.mark.name" :placeholder="area.mark.placeholder" :aria-label="area.mark.labels?.name || t('Name')" @keydown="onRenameKey" @focusout="finishRename($event.currentTarget, true)" />

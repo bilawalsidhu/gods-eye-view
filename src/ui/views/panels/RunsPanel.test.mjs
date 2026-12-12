@@ -225,6 +225,8 @@ test('a row opens its run and frames the camera; “‹ All runs” goes back, a
   assert.equal(Boolean($('.workflow-runs .context-list-card__close')), false);
   const back = $('[data-run-action="back"]');
   assert.match(text(back), /All runs/);
+  assert.equal(back.querySelector('.material-symbols-outlined')?.textContent.trim(), 'chevron_left', 'a Material Symbol, not a text arrow');
+  assert.equal(text(back).includes('‹'), false);
   back.click();
   await nextTick();
   assert.equal(h.store.selectedRunId, null);
