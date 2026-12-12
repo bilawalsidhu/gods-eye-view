@@ -5057,7 +5057,6 @@
   "This shape crosses the date line": "Diese Form überquert die Datumsgrenze",
   "All areas": "Alle Gebiete",
   "Zoom": "Zoomen",
-  "What's inside": "Was liegt darin",
   "Copied": "Kopiert",
   "Runs here": "Läufe hier",
   "Runs here · {n}": "Läufe hier · {n}",
@@ -5204,5 +5203,12 @@
   "Pick an area for {workflow}": "Gebiet für {workflow} auswählen",
   "Select all": "Alle auswählen",
   "Deselect all": "Auswahl aufheben",
-  "Rename": "Umbenennen"
+  "Rename": "Umbenennen",
+  "What's inside now": "Was jetzt darin liegt",
+  "{count} layers on": {
+    "one": "{count} Ebene an",
+    "other": "{count} Ebenen an"
+  },
+  "Nothing from the layers on is inside": "Nichts aus den aktiven Ebenen liegt darin",
+  "Turn on a layer to count what is inside": "Schalten Sie eine Ebene ein, um zu zählen, was darin liegt"
 }

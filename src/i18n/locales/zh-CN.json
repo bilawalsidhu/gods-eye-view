@@ -4944,7 +4944,6 @@
   "This shape crosses the date line": "该图形跨越国际日期变更线",
   "All areas": "所有区域",
   "Zoom": "缩放",
-  "What's inside": "区域内有什么",
   "Copied": "已复制",
   "Runs here": "此处的运行",
   "Runs here · {n}": "此处的运行 · {n}",
@@ -5075,5 +5074,11 @@
   "Pick an area for {workflow}": "为{workflow}选择区域",
   "Select all": "全选",
   "Deselect all": "取消全选",
-  "Rename": "重命名"
+  "Rename": "重命名",
+  "What's inside now": "区域内现在有什么",
+  "{count} layers on": {
+    "other": "已开启 {count} 个图层"
+  },
+  "Nothing from the layers on is inside": "已开启图层中没有任何内容在区域内",
+  "Turn on a layer to count what is inside": "开启一个图层以统计区域内的内容"
 }

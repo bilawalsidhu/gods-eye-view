@@ -5283,7 +5283,6 @@
   "This shape crosses the date line": "Эта фигура пересекает линию перемены дат",
   "All areas": "Все области",
   "Zoom": "Приблизить",
-  "What's inside": "Что внутри",
   "Copied": "Скопировано",
   "Runs here": "Запуски здесь",
   "Runs here · {n}": "Запуски здесь · {n}",
@@ -5462,5 +5461,14 @@
   "Pick an area for {workflow}": "Выберите область для «{workflow}»",
   "Select all": "Выбрать все",
   "Deselect all": "Снять выбор",
-  "Rename": "Переименовать"
+  "Rename": "Переименовать",
+  "What's inside now": "Что внутри сейчас",
+  "{count} layers on": {
+    "one": "{count} слой включён",
+    "few": "{count} слоя включены",
+    "many": "{count} слоёв включено",
+    "other": "{count} слоя включено"
+  },
+  "Nothing from the layers on is inside": "Внутри нет ничего из включённых слоёв",
+  "Turn on a layer to count what is inside": "Включите слой, чтобы посчитать, что внутри"
 }

@@ -5057,7 +5057,6 @@
   "This shape crosses the date line": "Formen korsar datumlinjen",
   "All areas": "Alla områden",
   "Zoom": "Zooma",
-  "What's inside": "Vad som finns inuti",
   "Copied": "Kopierat",
   "Runs here": "Körningar här",
   "Runs here · {n}": "Körningar här · {n}",
@@ -5204,5 +5203,12 @@
   "Pick an area for {workflow}": "Välj ett område för {workflow}",
   "Select all": "Markera alla",
   "Deselect all": "Avmarkera alla",
-  "Rename": "Byt namn"
+  "Rename": "Byt namn",
+  "What's inside now": "Vad som finns inuti nu",
+  "{count} layers on": {
+    "one": "{count} lager på",
+    "other": "{count} lager på"
+  },
+  "Nothing from the layers on is inside": "Inget från lagren som är på finns inuti",
+  "Turn on a layer to count what is inside": "Slå på ett lager för att räkna vad som finns inuti"
 }

@@ -45,6 +45,7 @@ import {
   formatFact,
   inViewTest,
   layerBreakdown,
+  layerCountsInside,
   nearbyForLayer,
   layerRecordsNear,
   nearestRecordPoint,
@@ -1963,6 +1964,17 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
+   * What each layer that is on has inside an outline now (layerCountsInside),
+   * read again as the layers change. For an area's page in Areas.
+   */
+  function countInside(geometry) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    return layerCountsInside(dataManager(), geometry, { shownLayerName });
+  }
+
+  /**
    * Count a layer's loaded items within Context's Nearby radius of the
    * selected card, as Context's Nearby reads them. Returns {state:
    * 'unavailable'|'loading'|'not-loaded'}, or {state: 'count', value,
@@ -3080,6 +3092,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     setLayerParams,
     nearbySelected,
     countNear,
+    countInside,
     alertsAt,
     liveLayers,
     allLayers,

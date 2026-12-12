@@ -393,19 +393,60 @@ test('Back returns to the list, and Zoom flies to the feature', async (t) => {
   assert.equal(areas.shown, true);
 });
 
-test("a drawn area's What's inside opens its card on Inspect", async (t) => {
-  mount(t, 'drawn:anno-1');
+test("an area's page counts what each layer has inside it now, in place of a button to Inspect", async (t) => {
+  mount(t, 'drawn:anno-2');
+  const cards = useEntityCardStore(getActivePinia());
+  const asked = [];
+  cards.countInside = (geometry) => {
+    asked.push(geometry);
+    return {
+      on: 4,
+      rows: [
+        { layerId: 'vessels', name: 'Vessels', count: 14 },
+        { layerId: 'cameras', name: 'Cameras', count: 2 },
+      ],
+    };
+  };
   await settle();
-  const pinia = getActivePinia();
-  const selected = [];
-  const tabs = [];
-  // Doubles: a real card would start the place's lookups.
-  useEntityCardStore(pinia).select = (identity) => selected.push(identity.id) > 0;
-  usePinnedStore(pinia).show = (tab) => tabs.push(tab);
-  $('[data-area-action="inside"]').click();
-  assert.deepEqual(selected, ['drawn:anno-1']);
-  assert.deepEqual(tabs, ['inspect']);
-  assert.equal($('[data-area-action="inside"][data-imported]'), null);
+  assert.equal(Boolean($('[data-area-action="inside"]')), false, 'no button to Inspect');
+  assert.deepEqual(asked.at(-1), SQUARE, 'counted inside its own outline');
+  assert.match($('[data-area-inside] [data-area-inside-head]').textContent, /What.s inside now/);
+  assert.equal($('[data-area-inside] [data-area-inside-on]').textContent.trim(), '4 layers on');
+  const rows = $$('[data-area-inside-layer]').map((row) => [
+    row.dataset.areaInsideLayer,
+    row.querySelector('.area-inside__name').textContent.trim(),
+    row.querySelector('.area-inside__count').textContent.trim(),
+    row.querySelector('.area-inside__fill').style.width,
+  ]);
+  assert.deepEqual(rows, [
+    ['vessels', 'Vessels', '14', '100%'],
+    ['cameras', 'Cameras', '2', `${(2 / 14) * 100}%`],
+  ]);
+});
+
+test("What's inside now says why it lists nothing: no layers on, or nothing inside", async (t) => {
+  mount(t, 'import:i1:0');
+  const cards = useEntityCardStore(getActivePinia());
+  let answer = { on: 0, rows: [] };
+  cards.countInside = () => {
+    void cards.layerRevision;
+    return answer;
+  };
+  await settle();
+  assert.equal(Boolean($('[data-area-inside-on]')), false);
+  assert.equal($('[data-area-inside-note]').textContent.trim(), 'Turn on a layer to count what is inside');
+  answer = { on: 2, rows: [] };
+  cards.layerRevision += 1;
+  await settle();
+  assert.equal($('[data-area-inside-note]').textContent.trim(), 'Nothing from the layers on is inside');
+});
+
+test("a line or a point has no What's inside now", async (t) => {
+  const LINE = { ...BOX, id: 'anno-3', kind: 'line', geometry: { type: 'LineString', coordinates: [[4, 51], [4.1, 51]] } };
+  mount(t, 'drawn:anno-3', { marks: [MARK, BOX, LINE] });
+  useEntityCardStore(getActivePinia()).countInside = () => ({ on: 1, rows: [] });
+  await settle();
+  assert.equal(Boolean($('[data-area-inside]')), false);
 });
 
 test('an imported area is highlighted while its page shows', async (t) => {

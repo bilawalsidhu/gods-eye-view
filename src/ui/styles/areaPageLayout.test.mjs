@@ -56,7 +56,6 @@ test("an area page's buttons are one height, 30px, as its name row's icons", () 
   const zoom = button('entity-card__action');
   const copy = button('entity-card__action');
   row.append(zoom, copy);
-  const inside = button('entity-card__action area-page__inside');
   const controls = document.createElement('section');
   controls.className = 'drawn-shape-controls';
   const appAction = button(
@@ -65,12 +64,12 @@ test("an area page's buttons are one height, 30px, as its name row's icons", () 
   controls.append(appAction);
   menu.append(item);
   lead.append(runMenu, menu, row);
-  page.append(lead, inside, controls);
+  page.append(lead, controls);
   document.body.append(page);
-  for (const el of [runMenu, item, inside, appAction]) {
+  for (const el of [runMenu, item, appAction]) {
     assert.equal(getComputedStyle(el).flexGrow, '0', el.className);
   }
-  for (const el of [runMenu, item, zoom, copy, inside, appAction]) {
+  for (const el of [runMenu, item, zoom, copy, appAction]) {
     assert.equal(getComputedStyle(el).height, '30px', el.className);
   }
 });

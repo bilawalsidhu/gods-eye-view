@@ -2,10 +2,11 @@
 // One area's page in Context ▸ Areas: back to the list, its name and what
 // it is (a drawn shape, or which feature of which file), Run a workflow here
 // (a menu of the workflows that run on it), then Zoom and Copy as GeoJSON on
-// one row, and the runs made on it. A drawn shape's name row carries its
-// colour and Rename, Hide and Remove as small icons; an application's own
-// actions on it follow (DrawnShapeControls). An imported feature has Hide in
-// the row, and hides with its file.
+// one row, What's inside now (AreaInside, for an outline), and the runs made
+// on it. A drawn shape's name row carries its colour and Rename, Hide and
+// Remove as small icons; an application's own actions on it follow
+// (DrawnShapeControls). An imported feature has Hide in the row, and hides
+// with its file.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
@@ -17,10 +18,8 @@ import UiIcon from '../../kit/UiIcon.vue';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
-import { useEntityCardStore } from '../../stores/entityCard.js';
-import { usePinnedStore } from '../../stores/pinned.js';
-import { openDrawnShapeCard } from '../../drawnShapeCards.js';
 import DrawnShapeControls from './DrawnShapeControls.vue';
+import AreaInside from './AreaInside.vue';
 import ColorBubble from './ColorBubble.vue';
 import { drawMarkNaming } from '../../drawMarkNaming.js';
 
@@ -179,12 +178,11 @@ async function copy() {
   }
 }
 
-// A drawn shape's card on Inspect: its figures and what is near it.
-const cards = useEntityCardStore();
-const pinned = usePinnedStore();
-function inside() {
-  if (drawn.value) openDrawnShapeCard(area.value.mark, { cards, pinned });
-}
+// What's inside now counts inside an outline; a line or a point has none.
+const outline = computed(() => {
+  const geometry = geojson.value?.geometry;
+  return geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon' ? geometry : null;
+});
 
 // An imported area shows thick and filled on the map while its page shows;
 // a drawn one has the annotation engine's own selection look.
@@ -237,10 +235,8 @@ function openRun(run) {
       <p v-if="copied" class="area-page__note" data-area-copied role="status">{{ t('Copied') }}</p>
       <p v-else-if="copyNote" class="area-page__note" data-area-copy-note>{{ copyNote }}</p>
     </div>
-    <template v-if="drawn">
-      <DrawnShapeControls v-if="area.mark.actions?.length" :mark-id="area.mark.id" :hide-toggle="false" :name-row="false" :remove-button="false" />
-      <UiButton class="entity-card__action area-page__inside" data-area-action="inside" @click="inside"><UiIcon name="travel_explore" :size="null" />{{ t("What's inside") }}</UiButton>
-    </template>
+    <DrawnShapeControls v-if="drawn && area.mark.actions?.length" :mark-id="area.mark.id" :hide-toggle="false" :name-row="false" :remove-button="false" />
+    <AreaInside v-if="outline" :geometry="outline" />
     <section v-if="here.length" class="area-page__runs" :aria-label="t('Runs here')">
       <h4 class="drawn-shape-workflows__head" data-area-runs-head>{{ t('Runs here · {n}', { n: formatNumber(here.length) }) }}</h4>
       <ul class="area-page__run-list">

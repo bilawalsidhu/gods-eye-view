@@ -5170,7 +5170,6 @@
   "This shape crosses the date line": "Cette forme traverse la ligne de changement de date",
   "All areas": "Toutes les zones",
   "Zoom": "Zoomer",
-  "What's inside": "Ce qu’elle contient",
   "Copied": "Copié",
   "Runs here": "Exécutions ici",
   "Runs here · {n}": "Exécutions ici · {n}",
@@ -5333,5 +5332,13 @@
   "Pick an area for {workflow}": "Choisissez une zone pour {workflow}",
   "Select all": "Tout sélectionner",
   "Deselect all": "Tout désélectionner",
-  "Rename": "Renommer"
+  "Rename": "Renommer",
+  "What's inside now": "Ce qu’elle contient maintenant",
+  "{count} layers on": {
+    "one": "{count} couche active",
+    "many": "{count} de couches actives",
+    "other": "{count} couches actives"
+  },
+  "Nothing from the layers on is inside": "Rien des couches actives n’est à l’intérieur",
+  "Turn on a layer to count what is inside": "Activez une couche pour compter ce qu’elle contient"
 }

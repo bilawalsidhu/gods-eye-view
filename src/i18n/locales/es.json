@@ -5170,7 +5170,6 @@
   "This shape crosses the date line": "Esta forma cruza la línea de cambio de fecha",
   "All areas": "Todas las áreas",
   "Zoom": "Acercar",
-  "What's inside": "Qué hay dentro",
   "Copied": "Copiado",
   "Runs here": "Ejecuciones aquí",
   "Runs here · {n}": "Ejecuciones aquí · {n}",
@@ -5333,5 +5332,13 @@
   "Pick an area for {workflow}": "Elige una zona para {workflow}",
   "Select all": "Seleccionar todo",
   "Deselect all": "Deseleccionar todo",
-  "Rename": "Cambiar el nombre"
+  "Rename": "Cambiar el nombre",
+  "What's inside now": "Qué hay dentro ahora",
+  "{count} layers on": {
+    "one": "{count} capa activa",
+    "many": "{count} de capas activas",
+    "other": "{count} capas activas"
+  },
+  "Nothing from the layers on is inside": "No hay nada de las capas activas dentro",
+  "Turn on a layer to count what is inside": "Activa una capa para contar lo que hay dentro"
 }

@@ -4944,7 +4944,6 @@
   "This shape crosses the date line": "この図形は日付変更線をまたいでいます",
   "All areas": "すべてのエリア",
   "Zoom": "ズーム",
-  "What's inside": "内側にあるもの",
   "Copied": "コピーしました",
   "Runs here": "ここでの実行",
   "Runs here · {n}": "ここでの実行 · {n}",
@@ -5075,5 +5074,11 @@
   "Pick an area for {workflow}": "{workflow} のエリアを選択",
   "Select all": "すべて選択",
   "Deselect all": "すべて選択解除",
-  "Rename": "名前を変更"
+  "Rename": "名前を変更",
+  "What's inside now": "いま内側にあるもの",
+  "{count} layers on": {
+    "other": "オンのレイヤー {count}"
+  },
+  "Nothing from the layers on is inside": "オンのレイヤーのものは内側にありません",
+  "Turn on a layer to count what is inside": "レイヤーをオンにすると内側にあるものを数えます"
 }

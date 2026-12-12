@@ -5170,7 +5170,6 @@
   "This shape crosses the date line": "הצורה חוצה את קו התאריך",
   "All areas": "כל האזורים",
   "Zoom": "זום",
-  "What's inside": "מה בתוכו",
   "Copied": "הועתק",
   "Runs here": "הרצות כאן",
   "Runs here · {n}": "הרצות כאן · {n}",
@@ -5333,5 +5332,13 @@
   "Pick an area for {workflow}": "בחרו אזור עבור {workflow}",
   "Select all": "בחירת הכול",
   "Deselect all": "ביטול בחירת הכול",
-  "Rename": "שינוי שם"
+  "Rename": "שינוי שם",
+  "What's inside now": "מה בתוכו עכשיו",
+  "{count} layers on": {
+    "one": "{count} שכבה פעילה",
+    "two": "{count} שכבות פעילות",
+    "other": "{count} שכבות פעילות"
+  },
+  "Nothing from the layers on is inside": "אין בתוכו דבר מהשכבות הפעילות",
+  "Turn on a layer to count what is inside": "הפעילו שכבה כדי לספור מה בתוכו"
 }

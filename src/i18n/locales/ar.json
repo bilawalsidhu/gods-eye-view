@@ -5509,7 +5509,6 @@
   "This shape crosses the date line": "هذا الشكل يعبر خط التاريخ الدولي",
   "All areas": "كل المناطق",
   "Zoom": "تكبير",
-  "What's inside": "ما بداخله",
   "Copied": "تم النسخ",
   "Runs here": "التشغيلات هنا",
   "Runs here · {n}": "التشغيلات هنا · {n}",
@@ -5720,5 +5719,16 @@
   "Pick an area for {workflow}": "اختر منطقة لـ {workflow}",
   "Select all": "تحديد الكل",
   "Deselect all": "إلغاء تحديد الكل",
-  "Rename": "إعادة تسمية"
+  "Rename": "إعادة تسمية",
+  "What's inside now": "ما بداخله الآن",
+  "{count} layers on": {
+    "zero": "{count} طبقة مفعّلة",
+    "one": "{count} طبقة مفعّلة",
+    "two": "{count} طبقة مفعّلة",
+    "few": "{count} طبقات مفعّلة",
+    "many": "{count} طبقة مفعّلة",
+    "other": "{count} طبقة مفعّلة"
+  },
+  "Nothing from the layers on is inside": "لا شيء من الطبقات المفعّلة بداخله",
+  "Turn on a layer to count what is inside": "فعّل طبقة لعدّ ما بداخله"
 }
