@@ -3,6 +3,13 @@ import { createImportImageBudget } from './geoImportImages.js';
 import { readGeoJsonFeatures, readKmlFeatures } from './geoImportFeatures.js';
 import { settleImportedDrawing } from './geoImportPins.js';
 import {
+  bundleShapefileFiles,
+  lonePartError,
+  shapefilePart,
+  shapefilesInZip,
+  shapefilesToGeoJson,
+} from './geoImportShapefile.js';
+import {
   GeoImportError,
   MAX_IMPORT_ENTITIES,
   boundedImport,
@@ -10,7 +17,12 @@ import {
 } from './geoImportShared.js';
 import { msg } from '../i18n/marker.js';
 
-export { GeoImportError, MAX_IMPORT_ENTITIES, importFeatureName };
+export {
+  GeoImportError,
+  MAX_IMPORT_ENTITIES,
+  bundleShapefileFiles,
+  importFeatureName,
+};
 
 /** Largest file accepted, in bytes. */
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
@@ -23,7 +35,8 @@ export const MAX_IMPORT_POSITIONS = 250_000;
 /** Most normalized style definitions and local image links in one KML/KMZ. */
 const MAX_KML_LINKS = 2_000;
 /** What the file picker offers. */
-export const GEO_FILE_ACCEPT = '.geojson,.json,.kml,.kmz,.gpx';
+export const GEO_FILE_ACCEPT =
+  '.geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg';
 
 const GEOJSON_TYPES = new Set([
   'FeatureCollection',
@@ -67,15 +80,17 @@ const KML_REMOVED_ELEMENTS = new Set([
 ]);
 
 /**
- * The format of a file, from its name first and its first bytes second.
+ * The format of a file, from its name first and its first bytes second. A
+ * `.zip` may hold a KML document or Shapefiles; the loader looks inside.
  * @param {string} name File name.
  * @param {Uint8Array} [head] The first bytes of the file.
- * @returns {'geojson'|'kml'|'kmz'|'gpx'|null}
+ * @returns {'geojson'|'kml'|'kmz'|'gpx'|'zip'|'shp'|null}
  */
 export function detectGeoFileFormat(name, head) {
   const ext = /\.([a-z0-9]+)$/i.exec(String(name || ''))?.[1]?.toLowerCase();
   if (ext === 'geojson') return 'geojson';
   if (ext === 'kml' || ext === 'kmz' || ext === 'gpx') return ext;
+  if (ext === 'zip' || ext === 'shp') return ext;
   if (!head?.length) return ext === 'json' ? 'geojson' : null;
   if (
     head[0] === 0x50 &&
@@ -84,6 +99,9 @@ export function detectGeoFileFormat(name, head) {
     head[3] === 0x04
   )
     return 'kmz';
+  // A Shapefile's main file starts with the big-endian file code 9994.
+  if (head[0] === 0 && head[1] === 0 && head[2] === 0x27 && head[3] === 0x0a)
+    return 'shp';
   const text = new TextDecoder()
     .decode(head.subarray(0, 1024))
     .replace(/^﻿/, '')
@@ -1118,11 +1136,22 @@ export async function loadGeoFile(
       msg('That file is larger than {size} MiB.'),
       { size: MAX_IMPORT_BYTES / 1024 / 1024 },
     );
-  let bytes = new Uint8Array(await boundedImport(file.arrayBuffer(), signal));
-  const format = detectGeoFileFormat(file.name, bytes.subarray(0, 1024));
+  let bytes = null;
+  let format;
+  // A .shp picked or dropped with its .dbf and .prj (bundleShapefileFiles).
+  let shapefiles = null;
+  if (file.shapefileParts) {
+    shapefiles = [await readShapefileParts(file.shapefileParts, signal)];
+    format = 'shp';
+  } else {
+    const part = shapefilePart(file.name);
+    if (part && part !== 'shp') throw lonePartError();
+    bytes = new Uint8Array(await boundedImport(file.arrayBuffer(), signal));
+    format = detectGeoFileFormat(file.name, bytes.subarray(0, 1024));
+  }
   if (!format)
     throw new GeoImportError(
-      msg('Only GeoJSON, KML, KMZ and GPX files can be imported.'),
+      msg('Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.'),
     );
   const urls = [];
   let drawn;
@@ -1134,9 +1163,36 @@ export async function loadGeoFile(
   let read;
   let removed = 0;
   try {
-    if (format === 'geojson' || format === 'gpx') {
+    let entries;
+    let main;
+    if (format === 'kmz' || format === 'zip') {
+      entries = await readZipEntries(bytes);
+      main = kmzMainDocument(entries);
+      if (main) format = 'kmz';
+      else {
+        shapefiles = shapefilesInZip(entries);
+        if (!shapefiles.length)
+          throw new GeoImportError(
+            format === 'kmz'
+              ? msg('That KMZ holds no KML document.')
+              : msg('That zip holds no KML document or Shapefile.'),
+          );
+        entries.clear();
+        format = 'shp';
+      }
+    } else if (format === 'shp') {
+      shapefiles ??= [{ shp: bytes }];
+    }
+    if (format === 'geojson' || format === 'gpx' || format === 'shp') {
       let geojson;
-      if (format === 'gpx') {
+      if (format === 'shp') {
+        const converted = shapefilesToGeoJson(shapefiles, {
+          maxPositions: MAX_IMPORT_POSITIONS,
+        });
+        if (converted.over) throw overLimitError({ over: 'positions' });
+        geojson = converted.geojson;
+        shapefiles = null;
+      } else if (format === 'gpx') {
         geojson = gpxToGeoJson(parseXml(decodeXml(bytes), 'GPX'));
       } else {
         geojson = parseGeoJsonText(new TextDecoder().decode(bytes));
@@ -1150,14 +1206,8 @@ export async function loadGeoFile(
       read = readGeoJsonFeatures(geojson, color);
     } else {
       let text;
-      let entries;
-      let main;
       let resolveLocal = () => null;
       if (format === 'kmz') {
-        entries = await readZipEntries(bytes);
-        main = kmzMainDocument(entries);
-        if (!main)
-          throw new GeoImportError(msg('That KMZ holds no KML document.'));
         text = decodeXml(entries.get(main));
         resolveLocal = kmzImageResolver(entries, main, (url) => urls.push(url));
       } else {
@@ -1205,4 +1255,16 @@ export async function loadGeoFile(
     mount: () => drawn.drawing.mount(),
     refreshGround: drawn.refreshGround,
   };
+}
+
+/** The bytes of a picked Shapefile's parts, read within the import's deadline. */
+async function readShapefileParts(parts, signal) {
+  const bytes = {};
+  for (const part of ['shp', 'dbf', 'prj', 'cpg']) {
+    if (parts[part])
+      bytes[part] = new Uint8Array(
+        await boundedImport(parts[part].arrayBuffer(), signal),
+      );
+  }
+  return bytes;
 }
