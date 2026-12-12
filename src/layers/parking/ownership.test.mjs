@@ -168,6 +168,24 @@ function harness(
   const renders = [];
   const boxes = [];
   const cardHits = { top: null };
+  // The shared selection store, as the application's context store behaves:
+  // records by id, one selection, and a cleared event with its reason.
+  const store = { entities: new Map(), selectedId: null };
+  const cleared = [];
+  const context = {
+    registerEntityContext: (carrier, metadata) => {
+      carrier.contextId = metadata.id;
+      store.entities.set(metadata.id, metadata);
+    },
+    selectEntityContext: (carrier) => {
+      store.selectedId = carrier.contextId;
+    },
+    clearSelectedEntityContextForLayer: (layerId, options) => {
+      store.selectedId = null;
+      cleared.push({ layerId, ...options });
+    },
+    getContextStore: () => store,
+  };
   let picked;
   let destroyed = 0;
   const viewer = { scene: { pick: () => picked } };
@@ -199,6 +217,7 @@ function harness(
       registerDynamicCredit: (_viewer, credit) => credits.push(credit.key),
     },
     groundFloor: { cachedGroundFloor: () => 245 },
+    context,
   });
   layer.init(viewer, { panel });
   layer.enable();
@@ -215,6 +234,8 @@ function harness(
     camera: rig,
     cardHits,
     input,
+    store,
+    cleared,
     get destroyed() {
       return destroyed;
     },
@@ -623,6 +644,57 @@ test('a poll that keeps the selected site refreshes its card in place', async ()
       '#ffffff',
       'still drawn as selected',
     );
+  } finally {
+    h.destroy();
+  }
+});
+
+test('the selected site is published to the shared context, refreshed in place and withdrawn with it', async () => {
+  let free = 120;
+  let sites = [site('a', { name: 'Stuttgart', free }), site('b')];
+  const h = harness(async () => snapshot(sites));
+  try {
+    await h.layer.update();
+    assert.equal(h.store.entities.size, 0, 'nothing is selected yet');
+    h.click('parking:a');
+    const record = h.store.entities.get('parking:a');
+    assert.equal(h.store.selectedId, 'parking:a');
+    assert.equal(record.layerId, 'parking');
+    assert.equal(record.label, 'Stuttgart');
+    assert.equal(record.source, 'MobiData BW · ParkAPI, dl-de/by-2-0');
+    assert.deepEqual(record.properties, {
+      name: 'Stuttgart',
+      type: 'UNDERGROUND',
+      capacity: 200,
+      free: 120,
+      updatedAt: READ_AT,
+    });
+    assert.equal(record.dataSource.id, SET_ID, 'hidden with the point set');
+    assert.equal(record.dataSource.show, true);
+    // A poll that keeps the site refreshes its readings and does not select it again.
+    h.store.selectedId = null;
+    sites = [site('a', { name: 'Stuttgart', free: 4 }), site('b')];
+    await h.layer.update();
+    assert.equal(h.store.entities.get('parking:a').properties.free, 4);
+    assert.equal(h.store.selectedId, null, 'a refresh is not a selection');
+    // Letting go: the selection clears, deliberately, and so does the record.
+    h.click('parking:a');
+    h.click(null);
+    assert.deepEqual(h.cleared.at(-1), { layerId: 'parking', evicted: false });
+    assert.equal(h.store.entities.size, 0);
+    assert.equal(h.store.selectedId, null);
+    // A read without the site takes it away: evicted, not let go.
+    h.click('parking:a');
+    sites = [site('c', { latitude: 49.01, longitude: 8.4 })];
+    await h.layer.update();
+    assert.deepEqual(h.cleared.at(-1), { layerId: 'parking', evicted: true });
+    assert.equal(h.store.entities.size, 0);
+    // Switching the layer off withdraws a selection too.
+    h.click('parking:c');
+    assert.equal(h.store.selectedId, 'parking:c');
+    h.layer.disable();
+    assert.equal(h.store.selectedId, null);
+    assert.equal(h.store.entities.size, 0);
   } finally {
     h.destroy();
   }

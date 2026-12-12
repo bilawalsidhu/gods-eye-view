@@ -7649,7 +7649,10 @@ age, disabled and charging space counts, operator, address and the dl-de/by-2-0
 credit with the source's contributor from `/v3/sources` when it names one; a
 poll that keeps the site refreshes the card, and one that drops it closes the
 card. **OPERATOR PAGE** opens the selected site's `public_url` (http(s) only) in
-a new tab. The layer takes no voice tools and publishes no Context entries.
+a new tab. The selected site is also published to the shared selection (the
+Context panel and "what's selected"), refreshed with each poll and withdrawn when
+it is released, dropped by a read or the layer is switched off; the layer takes no
+voice tools and is listed in `VOICE_OFF_LAYERS`.
 `getStats().observedAt` is the newest operator reading among the sites shown.
 Failures read `ParkAPI HTTP <status>`, `ParkAPI rate limited`, `ParkAPI network
 error` (also a 15 s timeout) or `Malformed ParkAPI response`; sites already shown
