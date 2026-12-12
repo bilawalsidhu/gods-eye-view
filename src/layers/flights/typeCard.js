@@ -1,13 +1,12 @@
 import { aircraftTypeEntry } from '../../data/aircraftTypes/index.js';
-import { airlineForCallsign } from '../../data/airlines/index.js';
-import { countryForIcao24 } from '../../data/countries/index.js';
+import { aircraftCountryCode } from '../../data/aircraftCountry.js';
 
 /**
  * @module typeCard
  * @description Pure model behind the selected-aircraft type card: what kind of
  * aircraft the tracked contact is (name, specs, a licensed photo of the TYPE)
- * plus its live telemetry, the operator airline and the country of registry.
- * The library imports live only here.
+ * plus its live telemetry, the operator and the country of registry. The
+ * library imports live only here.
  */
 
 const finiteOrNull = (value) => (Number.isFinite(value) ? value : null);
@@ -41,7 +40,8 @@ function photoOf(entry) {
 /**
  * @param {object} record Tracked-contact descriptor as `getTrackedInfo()`
  *   returns it (callsign, registration, icao24, typeCode, altitudeM,
- *   velocityMps, track, latitude, longitude, origin, destination).
+ *   velocityMps, track, latitude, longitude, origin, destination, airline or
+ *   operator, originCountry).
  * @param {{isMilitary: boolean}} options Faction of the contact.
  * @returns {{
  *   faction: 'civil'|'military',
@@ -55,12 +55,12 @@ function photoOf(entry) {
  *   telemetry: {altitudeM: number|null, speedMs: number|null,
  *     headingDeg: number|null, lat: number|null, lon: number|null,
  *     origin: string|null, destination: string|null},
- *   operator: {name: string, icao: string, iata: string|null,
- *     callsign: string|null, tailColor: string|null}|null,
- *   country: {iso2: string, name: string, flag: string}|null,
+ *   operator: string|null,
+ *   countryCode: string|null,
  * }} `type`, `specs` and `photo` are null for a type the library lacks.
- *   `operator` is null when the callsign names no airline, and `country` is
- *   null when the ICAO 24-bit address sits in no allocated block.
+ *   `operator` is the airline or operator the record carries, as the Context
+ *   card shows it. `countryCode` is the ISO 3166-1 alpha-2 code of the
+ *   country of registry, from the same rule as the Context card's flag.
  */
 export function aircraftTypeCardModel(record, { isMilitary }) {
   const info = record ?? {};
@@ -91,21 +91,7 @@ export function aircraftTypeCardModel(record, { isMilitary }) {
       origin: textOrNull(info.origin),
       destination: textOrNull(info.destination),
     },
-    operator: (() => {
-      const a = airlineForCallsign(info.callsign);
-      return a
-        ? {
-            name: a.name,
-            icao: a.icao,
-            iata: a.iata,
-            callsign: a.callsign,
-            tailColor: a.tailColor,
-          }
-        : null;
-    })(),
-    country: (() => {
-      const c = countryForIcao24(info.icao24);
-      return c ? { iso2: c.iso2, name: c.name, flag: c.flag } : null;
-    })(),
+    operator: textOrNull(info.airline ?? info.operator),
+    countryCode: aircraftCountryCode(info),
   };
 }

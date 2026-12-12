@@ -1057,6 +1057,27 @@ test('civil label chain: the cockpit descriptor exposes a trimmed registration',
   assert.equal(flightsLayer.getTrackedInfo()?.registration, null);
 });
 
+test('the tracked descriptor publishes the airline and the reported origin country', () => {
+  // The selected-aircraft card names the operator and the country of registry
+  // from the descriptor alone, by the rule the Context card uses.
+  seedLabelContact({
+    callsign: 'BMU100',
+    registration: null,
+    tracked: true,
+    meta: { airline: 'Bermudair', originCountry: 'Bermuda' },
+  });
+  assert.equal(flightsLayer.getTrackedInfo()?.airline, 'Bermudair');
+  assert.equal(flightsLayer.getTrackedInfo()?.originCountry, 'Bermuda');
+  seedLabelContact({
+    callsign: 'BMU100',
+    registration: null,
+    tracked: true,
+    meta: { airline: undefined, originCountry: undefined },
+  });
+  assert.equal(flightsLayer.getTrackedInfo()?.airline, null);
+  assert.equal(flightsLayer.getTrackedInfo()?.originCountry, null);
+});
+
 test('the tracked descriptor publishes the reported vertical rate', () => {
   // `mapAnalystRecord` has always published `verticalRateMps`; the tracked
   // seam did not, so a consumer that needs climb/descent (a flight-phase

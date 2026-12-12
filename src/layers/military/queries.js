@@ -137,6 +137,8 @@ export function createQueries({
       // getTrackedSubject and the voice narration can read it straight off the
       // descriptor instead of reaching back into `_flightData`.
       registration: _toCleanText(info?.registration) || null,
+      // The operator the feed lists, as the civil descriptor's `airline`.
+      operator: _toCleanText(info?.operator) || null,
       position: clone(basePos),
       latitude: carto.lat,
       longitude: carto.lon,

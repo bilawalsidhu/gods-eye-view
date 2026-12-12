@@ -1,7 +1,9 @@
 <script setup>
 import { computed } from 'vue';
-import { formatNumber, msg, t } from '../../../i18n/index.js';
+import { formatNumber, getLocale, msg, t } from '../../../i18n/index.js';
 import { roundHeadingDegrees } from '../../../data/headingDegrees.js';
+import { countryName } from '../../../data/wikidataCities.js';
+import OwnerFlag, { useShownOwnerMark } from './OwnerFlag.vue';
 
 const props = defineProps({
   /** Output of `aircraftTypeCardModel`. */
@@ -51,6 +53,17 @@ const classLine = computed(() => {
   const label = CLASS_LABELS[props.model.type?.class];
   return label ? `${faction} · ${t(label)}` : faction;
 });
+// The flag is the Context card's: a picture from one sheet, since Windows
+// draws no flag emoji. Until it loads, the country's name stands alone.
+const flag = useShownOwnerMark(
+  () => ({ countryCode: props.model.countryCode }),
+  () => props.model.identity.icao24,
+);
+const countryLabel = computed(() =>
+  props.model.countryCode
+    ? countryName(props.model.countryCode, getLocale(), props.model.countryCode)
+    : null,
+);
 const footer = computed(() =>
   props.model.type
     ? t('Photo shows the aircraft type, not the tracked airframe.')
@@ -149,13 +162,9 @@ const telemetryRows = computed(() => {
     </template>
     <h2>{{ title }}</h2>
     <div class="cls">{{ classLine }}</div>
-    <div v-if="model.operator" class="operator" :title="t('Operator')">
-      <span v-if="model.operator.tailColor" class="swatch" :style="{ background: model.operator.tailColor }"></span>
-      {{ model.operator.name }}
-    </div>
-    <div v-if="model.country" class="country" :title="t('Country of registry')">
-      <span aria-hidden="true">{{ model.country.flag }}</span>
-      {{ model.country.name }}
+    <div v-if="model.operator" class="operator" :title="t('Operator')">{{ model.operator }}</div>
+    <div v-if="countryLabel" class="country" :title="t('Country of registry')">
+      <OwnerFlag v-if="flag?.kind === 'flag'" :mark="flag" picture-class="flag" />{{ countryLabel }}
     </div>
     <dl>
       <div v-for="row in specRows" :key="row.key" :class="{ wide: row.wide }">
@@ -233,22 +242,16 @@ const telemetryRows = computed(() => {
   text-shadow: 0 0 10px color-mix(in srgb, var(--acc) 60%, transparent);
 }
 .gev-type-card .cls { margin: 2px 12px 0; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--acc); }
-.gev-type-card .operator {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 6px 12px 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #eaffff;
-}
-.gev-type-card .operator .swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border: 1px solid color-mix(in srgb, var(--acc) 60%, transparent);
-}
+.gev-type-card .operator { margin: 6px 12px 0; font-size: 13px; font-weight: 600; color: #eaffff; }
 .gev-type-card .country { margin: 2px 12px 0; font-size: 12px; color: #b9dde8; }
+.gev-type-card .flag {
+  display: inline-block;
+  width: 20px;
+  height: 15px;
+  margin-inline-end: 6px;
+  vertical-align: middle;
+  background-repeat: no-repeat;
+}
 .gev-type-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 10px 12px 12px; }
 .gev-type-card dt { font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #7fa9b8; }
 .gev-type-card dd { margin: 0; font-size: 14px; color: #eaffff; }

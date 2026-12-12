@@ -948,6 +948,50 @@ test('the military tracked descriptor publishes the reported vertical rate', () 
   }
 });
 
+test('the military tracked descriptor publishes the operator its feed lists', () => {
+  // The selected-aircraft card reads the operator off the descriptor, as it
+  // reads the civil descriptor's `airline`.
+  const seedOperator = (operator) =>
+    _setTrackedMilitaryRefreshStateForTest({
+      icao24: 'ae7f01',
+      entity: withEntityRecord(
+        {},
+        { labelModel: { title: 'TEST', details: [] } },
+      ),
+      icon: {
+        position: Cesium.Cartesian3.fromDegrees(-97.0, 31.0, 8_000),
+        color: Cesium.Color.WHITE,
+        show: true,
+      },
+      iconLayer: { show: true, remove() {} },
+      viewer: { camera: { positionCartographic: null }, scene: {} },
+      meta: {
+        callsign: 'RCH512',
+        rawLat: 31,
+        rawLon: -97,
+        altitudeFt: 26_000,
+        speedMps: 220,
+        track: 95,
+        onGround: false,
+        operator,
+      },
+    });
+
+  seedOperator(' Air Mobility Command ');
+  assert.equal(
+    militaryFlightsLayer.getTrackedInfo()?.operator,
+    'Air Mobility Command',
+  );
+  for (const missing of [undefined, null, '   ']) {
+    seedOperator(missing);
+    assert.equal(
+      militaryFlightsLayer.getTrackedInfo()?.operator,
+      null,
+      `operator ${JSON.stringify(missing)} must publish as null`,
+    );
+  }
+});
+
 test('military analyst record: a position in doubt is marked, and only then', () => {
   const plain = mapAnalystRecord('ae01ce', FULL_INFO);
   assert.equal(Object.hasOwn(plain, 'positionUnconfirmed'), false);

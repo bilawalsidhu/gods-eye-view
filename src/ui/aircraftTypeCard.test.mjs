@@ -6,6 +6,7 @@ import { aircraftTypeCardModel } from '../layers/flights/typeCard.js';
 import { applicationI18n } from './i18n.js';
 import { createUiRuntime } from './vueRuntime.js';
 import { createAircraftTypeCard } from './aircraftTypeCard.js';
+import { ownerFlagStyle } from './ownerFlag.js';
 import AircraftTypeCard from './views/panels/AircraftTypeCard.vue';
 
 const TRACKED = {
@@ -84,25 +85,51 @@ test('the component renders the type name, photo and civil class line', (t) => {
   );
 });
 
-test('the card names the operator with its tail colour and the country with its flag', (t) => {
-  const root = render(TRACKED, t);
+// The flag sheet loads through `new Image()`; this one lets a test decide when.
+// A failed load is forgotten, so the failing test comes before the loading one.
+const sheets = [];
+globalThis.Image = class {
+  constructor() {
+    sheets.push(this);
+  }
+};
+const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+};
+
+test('the card names the operator and the country, with no flag until the sheet loads', async (t) => {
+  const root = render(
+    { ...TRACKED, airline: 'Swiss International Air Lines' },
+    t,
+  );
+  sheets.at(-1).onerror();
+  await settle();
   const operator = root.querySelector('.operator');
   assert.equal(text(operator), 'Swiss International Air Lines');
   assert.equal(operator.getAttribute('title'), 'Operator');
-  assert.match(
-    operator.querySelector('.swatch').getAttribute('style'),
-    /background:\s*(#E30613|rgb\(227,\s*6,\s*19\))/i,
-  );
   const country = root.querySelector('.country');
-  assert.equal(text(country), '\u{1F1E8}\u{1F1ED} Switzerland');
+  assert.equal(text(country), 'Switzerland');
   assert.equal(country.getAttribute('title'), 'Country of registry');
+  assert.equal(country.querySelector('.flag'), null);
+});
+
+test('the country carries the Context card flag once the sheet has loaded', async (t) => {
+  const root = render(TRACKED, t);
+  sheets.at(-1).onload();
+  await settle();
+  const flag = root.querySelector('.country .flag');
+  assert.ok(flag, 'a picture of the flag beside the name');
+  assert.equal(
+    flag.style.backgroundPosition,
+    ownerFlagStyle('CH').backgroundPosition,
+  );
+  assert.equal(flag.getAttribute('aria-label'), 'Switzerland');
+  assert.equal(text(root.querySelector('.country')), 'Switzerland');
 });
 
 test('the operator and country lines are absent when the contact has neither', (t) => {
-  const root = render(
-    { ...TRACKED, callsign: 'N123AB', icao24: 'ffffff' },
-    t,
-  );
+  const root = render({ ...TRACKED, airline: null, icao24: 'ffffff' }, t);
   assert.equal(root.querySelector('.operator'), null);
   assert.equal(root.querySelector('.country'), null);
 });
