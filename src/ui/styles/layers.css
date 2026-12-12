@@ -812,6 +812,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 /* Context ▸ Runs ▸ Setup: the place, the options, and Run held at the foot
    of the panel while the options scroll above it. */
 .run-setup {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -825,6 +826,13 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-size: 1rem;
   font-weight: 600;
   letter-spacing: 0.02rem;
+}
+/* "Setup · Next pass of a satellite" does not fit the panel: it wraps
+   rather than losing the workflow's name. */
+.run-setup .run-setup__head .view-context__block-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 .run-setup__close-word {
   margin-inline-start: auto;
@@ -874,6 +882,12 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__new-area-shapes .material-symbols-outlined {
   font-size: 1.05rem;
 }
+/* The shape being drawn, pressed in the accent as Detail's pick is. */
+.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-dark);
+}
 /* New area's colour: a circle after the shapes; open, Draw's five colours
    float above it, over the card, as a reaction picker does. */
 .run-setup .run-setup__color {
@@ -919,23 +933,26 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
 }
+/* New area drawing: how to start the shape, and Cancel, in one line. */
 .run-setup__drawing {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  margin: 0;
+  padding: 8px 10px;
   border: 1px solid rgba(0, 212, 255, 0.45);
   border-radius: 7px;
   background: rgba(0, 212, 255, 0.06);
-}
-.run-setup__drawing-head {
-  margin: 0;
-  color: var(--accent);
-  font-size: 0.7rem;
-  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  line-height: 1.4;
 }
 .run-setup .run-setup__cancel-drawing {
-  align-self: flex-start;
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .run-setup__summary,
 .run-setup__place-detail,
@@ -1007,6 +1024,116 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 6px;
   padding: 4px 6px;
+}
+/* A dropdown of ticks (SetupPicks.vue): a field like a select; its list
+   floats over the fields beneath, flush with the field's end. */
+.run-setup__picks-wrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.run-setup__picks {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.run-setup__picks[aria-expanded='true'] {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.run-setup__picks-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-setup__picks::after {
+  flex: none;
+  font-size: 10px;
+  color: var(--text-secondary);
+  content: '▾';
+}
+.run-setup__picks-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 130px;
+  padding: 6px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: #151a1f;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.run-setup__picks-list .run-setup__pick {
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.run-setup__picks-list .run-setup__pick:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.run-setup__picks-list .ui-checkbox__input {
+  accent-color: var(--accent);
+}
+/* A slow run's card: Setup dims behind it; Cancel or Run anyway. */
+.run-setup__veil {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border-radius: inherit;
+  background: rgba(6, 9, 12, 0.6);
+}
+.run-setup__confirm {
+  width: 100%;
+  max-width: 270px;
+  padding: 14px 14px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: #151a1f;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+}
+.run-setup__confirm-title {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-primary);
+}
+.run-setup__confirm-detail {
+  margin: 0 0 12px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.run-setup__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.run-setup .run-setup__confirm .ui-button--action.run-setup__confirm-run {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .run-setup__foot {
   position: sticky;

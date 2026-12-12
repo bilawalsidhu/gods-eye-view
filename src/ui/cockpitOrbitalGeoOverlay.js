@@ -39,6 +39,7 @@ import {
   selectGeoLabels,
   traceGeoPaths,
 } from './cockpitOrbitalGeo.js';
+import { hypot2 } from '../geo/vector.js';
 
 /** The overlay's canvas and callout layer, as CockpitOrbital.vue names them. */
 export const GEO_CANVAS_ID = 'cockpit-orbital-geo';
@@ -203,7 +204,7 @@ function roughKm(a, b) {
   let dLon = b.longitude - a.longitude;
   dLon -= 360 * Math.round(dLon / 360);
   const cos = Math.cos(((a.latitude + b.latitude) / 2) * (Math.PI / 180));
-  return Math.hypot(dLat, dLon * cos) * 111.2;
+  return hypot2(dLat, dLon * cos) * 111.2;
 }
 
 /** The overlay's elements, found again after the HUD re-renders. */

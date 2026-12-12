@@ -1,5 +1,5 @@
 import { EARTH_RADIUS_KM, greatCircleKm } from '../geoDistance.js';
-import { unitVector } from '../geo/vector.js';
+import { hypot2, unitVector } from '../geo/vector.js';
 import {
   CONTEXT_AREA,
   CONTEXT_FEATURE,
@@ -38,7 +38,7 @@ export function inspectorScopeLabel(scope, radius, item) {
 export function inspectorViewScale(view) {
   const height = Math.max(0, (view.heightM || 0) / 1000);
   const ground = view.eye ? greatCircleKm(view.eye, view.center) : 0;
-  return Math.sqrt(height * Math.hypot(height, ground));
+  return Math.sqrt(height * hypot2(height, ground));
 }
 
 /**

@@ -5,7 +5,7 @@
  * listed, only `manual` ones.
  */
 import { msg, t } from '../i18n/index.js';
-import { wrapLongitude } from '../geo/vector.js';
+import { hypot2, wrapLongitude } from '../geo/vector.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { areaParts, distanceParts } from '../data/distanceFormat.js';
 import { formatQuantity } from '../ui/unitLabels.js';
@@ -249,7 +249,7 @@ function originToSegment([ax, ay], [bx, by]) {
   const length2 = dx * dx + dy * dy;
   const along =
     length2 > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / length2)) : 0;
-  return Math.hypot(ax + along * dx, ay + along * dy);
+  return hypot2(ax + along * dx, ay + along * dy);
 }
 
 /** Distance from the origin to the nearest edge of an open path. */

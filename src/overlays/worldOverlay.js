@@ -57,6 +57,7 @@ import {
   findFrame,
   findQuery,
 } from '../render/rendererOf.js';
+import { hypot3 } from '../geo/vector.js';
 
 /**
  * @module worldOverlay
@@ -1448,7 +1449,7 @@ export function setSurfaceBracketMaskQuad(sourceId, corners) {
   const nx = uy * vz - uz * vy;
   const ny = uz * vx - ux * vz;
   const nz = ux * vy - uy * vx;
-  const nLen = Math.hypot(nx, ny, nz);
+  const nLen = hypot3(nx, ny, nz);
   if (!(nLen > 1e-6)) {
     if (_surfaceBracketMaskSourceId === id) {
       _surfaceBracketMaskSourceId = null;

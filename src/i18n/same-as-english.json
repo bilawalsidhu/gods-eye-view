@@ -348,7 +348,9 @@
     "ATIS",
     "CTAF",
     "UNICOM",
-    "AFIS"
+    "AFIS",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "es": [
     "1 min/s",
@@ -573,7 +575,9 @@
     "ATIS",
     "CTAF",
     "UNICOM",
-    "AFIS"
+    "AFIS",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "fr": [
     "1 min/s",
@@ -874,7 +878,9 @@
     "ATIS",
     "CTAF",
     "UNICOM",
-    "AFIS"
+    "AFIS",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "it": [
     "1 min/s",
@@ -1146,7 +1152,9 @@
     "ATIS",
     "CTAF",
     "UNICOM",
-    "AFIS"
+    "AFIS",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "ja": [
     "1090 MHz",
@@ -1252,7 +1260,9 @@
     "ATIS",
     "CTAF",
     "UNICOM",
-    "AFIS"
+    "AFIS",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "pt": [
     "1 min/s",
@@ -1480,7 +1490,9 @@
     "ATIS",
     "CTAF",
     "UNICOM",
-    "AFIS"
+    "AFIS",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "ru": [
     "1900–1945",
@@ -1765,7 +1777,9 @@
     "ATIS",
     "CTAF",
     "UNICOM",
-    "AFIS"
+    "AFIS",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "uk": [
     "1900–1945",
@@ -1919,7 +1933,9 @@
     "ATIS",
     "CTAF",
     "UNICOM",
-    "AFIS"
+    "AFIS",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2019,7 +2035,9 @@
     "ATIS",
     "CTAF",
     "UNICOM",
-    "AFIS"
+    "AFIS",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "he": [
     "1090 MHz",

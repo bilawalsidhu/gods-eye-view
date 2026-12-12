@@ -1,5 +1,5 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { distance, smoothstep } from '../../geo/vector.js';
+import { distance, hypot2, smoothstep } from '../../geo/vector.js';
 import { findCamera, findFrame } from '../../render/rendererOf.js';
 import { hexColor } from '../../render/color.js';
 import { LAUNCH_PAD_ZONE_RADIUS_M } from './policy.js';
@@ -56,7 +56,7 @@ function launchPadZoneImage() {
   const half = ZONE_IMAGE_PX / 2;
   for (let y = 0; y < ZONE_IMAGE_PX; y++)
     for (let x = 0; x < ZONE_IMAGE_PX; x++) {
-      const r = Math.hypot(x + 0.5 - half, y + 0.5 - half) / half;
+      const r = hypot2(x + 0.5 - half, y + 0.5 - half) / half;
       const colour = launchPadZoneColour(r);
       const at = (y * ZONE_IMAGE_PX + x) * 4;
       for (let k = 0; k < 4; k++)
