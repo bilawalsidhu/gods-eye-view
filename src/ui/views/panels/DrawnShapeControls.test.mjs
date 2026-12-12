@@ -109,14 +109,17 @@ test('a shape the board no longer has shows no controls', async (t) => {
 test('the swatch opens the colours; a colour recolours, and Escape closes them without closing the card', async (t) => {
   const { store, calls, escapes } = mount(t);
   await show(store, [AREA]);
+  assert.ok(control('swatch').classList.contains('color-bubble__circle'), 'one round circle');
   control('swatch').click();
   await nextTick();
   assert.equal(control('swatch').getAttribute('aria-expanded'), 'true');
+  const bubble = document.getElementById('drawn-shape-colors-a1');
+  assert.ok(bubble.classList.contains('color-bubble__colors--start'), 'a bubble from the circle, not a row');
   control('color-red').click();
   await nextTick();
   await nextTick();
   assert.deepEqual(calls, [['recolorDrawMark', 'a1', 'red']]);
-  assert.equal(control('picker'), null, 'choosing closes the picker');
+  assert.equal(document.getElementById('drawn-shape-colors-a1'), null, 'choosing closes the picker');
   assert.equal(document.activeElement, control('swatch'));
   control('swatch').click();
   await nextTick();
@@ -125,7 +128,7 @@ test('the swatch opens the colours; a colour recolours, and Escape closes them w
   assert.deepEqual(escapes, [], 'the card never hears it');
   await nextTick();
   await nextTick();
-  assert.equal(control('picker'), null);
+  assert.equal(document.getElementById('drawn-shape-colors-a1'), null);
   assert.equal(document.activeElement, control('swatch'));
 });
 

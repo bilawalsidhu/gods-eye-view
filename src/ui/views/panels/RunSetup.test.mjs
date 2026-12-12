@@ -265,8 +265,8 @@ test('New area’s colours pop over the row from the circle, as a reaction picke
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../../styles/layers.css', import.meta.url), 'utf8');
   const rule = (selector) => css.match(new RegExp(`(^|\\n)${selector.replace(/[.[\]'()]/g, '\\$&')} \\{[^}]*\\}`))?.[0] ?? '';
-  assert.match(rule('.run-setup__colors'), /position: absolute;/, 'floats over what is below');
-  assert.match(rule('.run-setup__new-area-shapes'), /position: relative;/);
+  assert.ok(colors.classList.contains('color-bubble__colors'), 'the same bubble as Draw’s, floating over what is below');
+  assert.ok(colors.classList.contains('color-bubble__colors--end'), 'from the circle at the row’s end');
   // The shapes fill the row's width, and the options sit flush with Runs on.
   assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action'), /flex: 1 1 0;/);
   assert.match(rule('.run-setup .run-setup__options'), /padding-left: 0;/);

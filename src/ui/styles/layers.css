@@ -891,47 +891,8 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 /* New area's colour: a circle after the shapes; open, Draw's five colours
    float above it, over the card, as a reaction picker does. */
 .run-setup .run-setup__color {
-  flex: 0 0 auto;
   align-self: center;
-  width: 22px;
-  height: 22px;
   margin-inline-start: 4px;
-  padding: 0;
-  border: 2px solid rgba(255, 255, 255, 0.55);
-  border-radius: 50%;
-  cursor: pointer;
-}
-.run-setup .run-setup__color:is(:hover, [aria-expanded='true']) {
-  border-color: var(--text-primary);
-}
-.run-setup .run-setup__color:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.run-setup__colors {
-  position: absolute;
-  right: -4px;
-  bottom: calc(100% + 6px);
-  z-index: 3;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  background: rgba(12, 12, 20, 0.96);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-}
-.run-setup__colors .draw-color {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.45);
-  border-radius: 50%;
-  cursor: pointer;
-}
-.run-setup__colors .draw-color:is(.active, :focus-visible) {
-  outline: 2px solid var(--text-primary);
-  outline-offset: 2px;
 }
 /* New area drawing: how to start the shape, and Cancel, in one line. */
 .run-setup__drawing {
@@ -1214,19 +1175,11 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   gap: 8px;
   min-width: 0;
 }
-.drawn-shape-controls .drawn-shape-controls__swatch {
-  flex: 0 0 14px;
-  width: 14px;
-  height: 14px;
-}
 .drawn-shape-controls__name-row .drawn-shape-controls__name {
   height: 26px;
   padding: 0 6px;
   font: inherit;
   color: var(--text-primary);
-}
-.drawn-shape-controls__colors {
-  padding-left: 22px;
 }
 .drawn-shape-controls--hidden .drawn-shape-controls__swatch,
 .drawn-shape-controls--hidden .drawn-shape-controls__name {
