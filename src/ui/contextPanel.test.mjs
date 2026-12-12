@@ -12556,6 +12556,27 @@ test('hiding or replacing the mounted Inspector cancels its weather and count re
   assert.equal(weatherRequests.length, transitions.length + 1);
 });
 
+test('an overlay at a past time says how old its frame was then, not how old it is now', async (t) => {
+  const at = Date.now() - 365 * 86_400_000;
+  const { $, cards } = fixture(t, [
+    {
+      id: 'weather-radar',
+      name: 'Rain radar',
+      enabled: true,
+      stats: { lastUpdate: at - 4 * 60_000, atMs: at },
+      module: { getAnalystRecords: undefined },
+    },
+  ]);
+  cards.setView(localView());
+  await nextTick();
+  assert.match(
+    $(
+      '.view-context__tile--value[data-layer="weather-radar"], .view-context__weather-layers [data-layer="weather-radar"] strong',
+    ).textContent,
+    /Updated 4 min ago/,
+  );
+});
+
 test('a map overlay gets a tile with its state and how fresh it is, at a city and at the globe; Directions, a tool, gets none', async (t) => {
   const { $, cards } = fixture(t, [
     flightsOn([flight('near01', 30.28, -97.74)]),
