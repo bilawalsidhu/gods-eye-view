@@ -20,6 +20,48 @@ export function createLifecycle({
   const { ensureGeoidReady } = services.geoid;
   const { registerPickOwner, unregisterPickOwner } = services.picking;
 
+  /**
+   * Let go of every contact: its icon, record, fixes, course and floors, the
+   * tallies and the last poll's ids. Of the records still held, the airframe
+   * facts stay (`records.reset`). The next poll draws the fleet from nothing.
+   * @param {'unavailable'|'destroyed'} status What a shared Follow target is
+   *   told until a poll answers.
+   */
+  function forgetContacts(status) {
+    parts.icons._clearIcons();
+    flightState._simulatedIds.clear();
+    flightState._grounded.clear();
+    flightState._floorPinned.clear();
+    flightState._iconFocusActive = 0;
+    flightState._detectionObjects.clear();
+    flightState._detectionResult.length = 0;
+    flightState.records.reset();
+    flightState.records.geoidNCache.clear();
+    forgetPlacedAircraft(
+      services.placement,
+      flightState._positionHistory.keys(),
+    );
+    flightState._positionHistory.clear();
+    flightState._displayCourse.clear();
+    flightState._groundSnap.clear();
+    flightState._displayFloorState.clear();
+    flightState._thinningHashes.clear();
+    flightState._lastCamPoseSig = '';
+    parts.categories?.clear();
+    flightState._focusEvidenceIds.clear();
+    flightState._cockpitNearContacts = new Set();
+    flightState.feed._count = 0;
+    flightState.feed._lastUpdate = null;
+    flightState.feed._trackingRefreshEpoch += 1;
+    flightState.feed._lastTrackingRefreshOutcome = {
+      epoch: flightState.feed._trackingRefreshEpoch,
+      status,
+      ids: new Set(),
+      source: flightState.feed._lastSource,
+      coverage: flightState.feed._lastCoverage,
+    };
+  }
+
   const methods = {
     /** Configure the source before initialization; an active layer keeps its owner. */
     setSource(source) {
@@ -197,8 +239,9 @@ export function createLifecycle({
     },
 
     /**
-     * Hide all flight icons and tear down click/keyboard handlers.
-     * Also clears any active flight tracking so the camera is released.
+     * Hide the icon set, tear down click/keyboard handlers and free every
+     * contact. Also clears any active flight tracking so the camera is
+     * released.
      * @param {object} viewer
      */
     disable(viewer) {
@@ -248,6 +291,14 @@ export function createLifecycle({
       }
       parts.thinning?.reset();
       flightState._thinningDirty = true;
+      // A lookup is asked once per session, so an aircraft that was asked
+      // about keeps its airframe facts: dropped, they would not come back.
+      const { data } = flightState.records;
+      for (const [icao24, meta] of data) {
+        if (!meta.routeCallsign && !flightState._enrich.held(`t:${icao24}`))
+          data.delete(icao24);
+      }
+      forgetContacts('unavailable');
     },
 
     /**
@@ -309,43 +360,16 @@ export function createLifecycle({
         flightState._staticPresenceUnsub = null;
       }
       parts.thinning?.reset();
-      flightState._thinningHashes.clear();
       flightState._thinningDirty = true;
       parts.rendering._releaseModels();
       parts.icons._disposeIcons();
       parts.tracking._disposeTrackedIcon();
       parts.rendering._disposeModelSets();
-      flightState._grounded.clear();
-      flightState._floorPinned.clear();
-      flightState._iconFocusActive = 0;
-      flightState._detectionObjects.clear();
-      flightState._detectionResult.length = 0;
       flightState.records.data.clear();
-      forgetPlacedAircraft(
-        services.placement,
-        flightState._positionHistory.keys(),
-      );
-      flightState._positionHistory.clear();
-      flightState._displayCourse.clear();
-      flightState._groundSnap.clear();
-      flightState._displayFloorState.clear();
-      flightState.records.missingPolls.clear();
-      parts.categories?.clear();
+      forgetContacts('destroyed');
       flightState._restoreCandidate = null;
-      flightState._focusEvidenceIds.clear();
-      flightState.feed._count = 0;
-      flightState.feed._lastUpdate = null;
       flightState._cockpitContactMode = false;
-      flightState._cockpitNearContacts = new Set();
       flightState._cockpitSubjectId = null;
-      flightState.feed._trackingRefreshEpoch += 1;
-      flightState.feed._lastTrackingRefreshOutcome = {
-        epoch: flightState.feed._trackingRefreshEpoch,
-        status: 'destroyed',
-        ids: new Set(),
-        source: flightState.feed._lastSource,
-        coverage: flightState.feed._lastCoverage,
-      };
       parts.tracking._resetTrackedSelectionState(); // the next lifecycle starts a fresh selection
       flightState._viewer = null;
     },

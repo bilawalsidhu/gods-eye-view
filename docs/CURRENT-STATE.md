@@ -3887,6 +3887,11 @@ messages; arbitrary HTTP response bodies are not surfaced as diagnostics.
 Sources receive cancellation signals and check them after body parsing. The
 layer's lifecycle and selection guards reject late work.
 
+Turning Live Flights off frees its contacts: icons, records, position history
+and the last poll's ids. An aircraft a type or route lookup was asked about
+keeps its airframe facts, since a lookup is asked once. The next enable draws
+the contacts again from its first read.
+
 ### Following the world clock
 
 A source may declare a timeline: it can answer a snapshot at a given time.
