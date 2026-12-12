@@ -4,6 +4,7 @@ import { retainedRowPanelId } from './rowPanelPlacement.js';
 import RailChips from '../rail/RailChips.vue';
 import RailRowList from '../rail/RailRowList.vue';
 import RowPanel from './RowPanel.vue';
+import RowFields from './RowFields.vue';
 import RowRange from './RowRange.vue';
 import RowSlider from './RowSlider.vue';
 import RowSwitch from './RowSwitch.vue';
@@ -23,6 +24,7 @@ const props = defineProps({
   onListItem: { type: Function, default: () => {} },
   onSlider: { type: Function, default: () => {} },
   onRange: { type: Function, default: () => {} },
+  onField: { type: Function, default: () => {} },
 });
 
 function rowPanel(item) {
@@ -154,6 +156,10 @@ onBeforeUpdate(() => {
             :on-input="
               (value) => onSlider(item.id, item.controls.slider.id, value)
             "
+          /><RowFields
+            v-if="item.controls.fields?.length"
+            :fields="item.controls.fields"
+            :on-field="(fieldId, value) => onField(item.id, fieldId, value)"
           /><RowRange
             v-if="item.controls.range"
             :range="item.controls.range"

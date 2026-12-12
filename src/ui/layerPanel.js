@@ -866,6 +866,8 @@ export class LayerPanel {
           this._moveSlider(layerId, sliderId, value, generation),
         onRange: (layerId, rangeId, end, value) =>
           this._pickRangeEnd(layerId, rangeId, end, value, generation),
+        onField: (layerId, fieldId, value) =>
+          this._editField(layerId, fieldId, value, generation),
       }),
       container,
     );
@@ -949,6 +951,7 @@ export class LayerPanel {
     const segmented = (!inCard && controls?.segmented) || null;
     const slider = (!inCard && controls?.slider) || null;
     const range = controls?.range || null;
+    const fields = Array.isArray(controls?.fields) ? controls.fields : [];
     // An element of the page lent to the row while it shows (RowPanel.vue).
     const panel = typeof controls?.panel === 'string' ? controls.panel : null;
     // The info line, once shown, stays in place and hides when empty.
@@ -962,12 +965,14 @@ export class LayerPanel {
         !segmented &&
         !slider &&
         !range &&
-        !panel,
+        !panel &&
+        fields.length === 0,
       chips,
       panel,
       segmented,
       slider,
       range,
+      fields,
       legend,
       alert,
       info: row.info
@@ -1064,6 +1069,16 @@ export class LayerPanel {
     )
       return;
     this.setLayerParams(id, range.params(end, value), { origin: 'user' });
+  }
+
+  _editField(id, fieldId, value, generation = this._generation) {
+    if (this._destroyed || this._generation !== generation) return;
+    const field = this._rowControlsFor(id)?.fields?.find(
+      (entry) => entry.id === fieldId,
+    );
+    if (!field || typeof field.params !== 'function' || !this.isEnabled(id))
+      return;
+    this.setLayerParams(id, field.params(value), { origin: 'user' });
   }
 
   _selectListItem(id, itemId, generation = this._generation) {

@@ -65,7 +65,8 @@
     "{source} HTTP {status}",
     "{speed} {direction}",
     "{utc} UTC",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "<50 kt"
   ],
   "de": [
     "1 min/s",
@@ -340,7 +341,21 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Polygon",
-    "Name"
+    "Name",
+    "Katrina",
+    "Haiyan",
+    "Camille",
+    "Labor Day 1935",
+    "Galveston 1900",
+    "Tornado",
+    "Derecho",
+    "Winter",
+    "Katrina, Haiyan, Camille",
+    "April",
+    "August",
+    "September",
+    "November",
+    "<50 kt"
   ],
   "es": [
     "1 min/s",
@@ -561,7 +576,17 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "Katrina",
+    "Haiyan",
+    "Camille",
+    "Labor Day 1935",
+    "Galveston 1900",
+    "Tornado",
+    "Derecho",
+    "Katrina, Haiyan, Camille",
+    "<50 kt",
+    "{count} tornadoes"
   ],
   "fr": [
     "1 min/s",
@@ -859,7 +884,17 @@
     "Ⅱ PAUSE",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "Point"
+    "Point",
+    "Katrina",
+    "Haiyan",
+    "Camille",
+    "Labor Day 1935",
+    "Galveston 1900",
+    "Derecho",
+    "Date",
+    "Katrina, Haiyan, Camille",
+    "Blizzard",
+    "<50 kt"
   ],
   "it": [
     "1 min/s",
@@ -1127,7 +1162,17 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "Zoom",
-    "{count} files ({features})"
+    "{count} files ({features})",
+    "Katrina",
+    "Haiyan",
+    "Camille",
+    "Labor Day 1935",
+    "Galveston 1900",
+    "Tornado",
+    "Derecho",
+    "Katrina, Haiyan, Camille",
+    "<50 kt",
+    "{count} tornadoes"
   ],
   "ja": [
     "1090 MHz",
@@ -1229,7 +1274,8 @@
     "≥ {value} MW",
     "▲ {frp} MW",
     "{n} ha",
-    "{n} km²"
+    "{n} km²",
+    "<50 kt"
   ],
   "pt": [
     "1 min/s",
@@ -1453,7 +1499,17 @@
     "▲ {frp} MW",
     "{n} ha",
     "{n} km²",
-    "Zoom"
+    "Zoom",
+    "Katrina",
+    "Haiyan",
+    "Camille",
+    "Labor Day 1935",
+    "Galveston 1900",
+    "Tornado",
+    "Derecho",
+    "Katrina, Haiyan, Camille",
+    "<50 kt",
+    "{count} tornadoes"
   ],
   "ru": [
     "1900–1945",
@@ -1509,7 +1565,8 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
-    "{utc} UTC"
+    "{utc} UTC",
+    "<50 kt"
   ],
   "sv": [
     "1 min/s",
@@ -1730,7 +1787,17 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "Polygon"
+    "Polygon",
+    "Katrina",
+    "Haiyan",
+    "Camille",
+    "Labor Day 1935",
+    "Galveston 1900",
+    "Tornado",
+    "Derecho",
+    "Katrina, Haiyan, Camille",
+    "<50 kt",
+    "{count} tornadoes"
   ],
   "uk": [
     "1900–1945",
@@ -1780,7 +1847,8 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
-    "{utc} UTC"
+    "{utc} UTC",
+    "<50 kt"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1876,7 +1944,8 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "<50 kt"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1972,7 +2041,8 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "<50 kt"
   ],
   "he": [
     "1090 MHz",
@@ -2096,6 +2166,7 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "<50 kt"
   ]
 }

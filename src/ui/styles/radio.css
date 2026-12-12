@@ -775,6 +775,14 @@ html:not([lang='en'])
   display: none;
 }
 
+/* The list sits inside the controls, which are already inset. A full row
+   keeps storm names from sharing a line with the colour key. */
+.data-toggle-controls > .data-row-list {
+  flex-basis: 100%;
+  padding-left: 0;
+  margin-top: 6px;
+}
+
 .data-row-list-item {
   counter-increment: gev-step;
   display: flex;
@@ -970,6 +978,54 @@ html:not([lang='en']) .data-row-list-text {
   min-width: 0;
   min-height: 24px;
   font: 10px/1 var(--font-mono);
+}
+
+/* Date and name fields on a layer row. Glass, like the rest of the rail. */
+.data-toggle-fields {
+  flex-basis: 100%;
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.data-toggle-field {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.data-toggle-field-label {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 1.1px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+.data-toggle-field-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.16));
+  background: rgba(8, 14, 24, 0.45);
+  color: var(--text-primary, #e8eef8);
+  font: 12px/1.2 var(--font-mono);
+  color-scheme: dark;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.data-toggle-field-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: rgba(12, 20, 34, 0.72);
+}
+
+.data-toggle-field-input::placeholder {
+  color: var(--text-dim);
 }
 
 /* Optional per-layer quantitative slider (Active Fires minimum FRP). The

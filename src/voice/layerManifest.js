@@ -502,6 +502,8 @@ export const VOICE_OFF_LAYERS = Object.freeze({
     'informational airspace layer; no room in the prompt budget',
   // Same budget: a historical wreck archive waits for room too.
   shipwrecks: 'historical shipwreck archive; no room in the prompt budget',
+  'historic-weather':
+    'historic storm archive; the row has its own date, and the prompt has no room',
   news: 'browsed in the News panel; voice tools are a later step',
   'wildlife-sightings':
     'community observation layer; no room in the prompt budget',
