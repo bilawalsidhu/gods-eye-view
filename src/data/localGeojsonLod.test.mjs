@@ -24,12 +24,15 @@ import {
   infraLodMotionEpsilonM,
   shouldRecomputeInfraLod,
   INFRA_FOOTPRINT_MIN_PX,
+  INFRA_FOOTPRINT_UNCOVERED_MIN_PX,
   INFRA_FOOTPRINT_HYSTERESIS,
   INFRA_FOOTPRINT_MARGIN_RATIO,
   infraMetresPerPxPerM,
   infraFootprintPx,
   infraFootprintBigEnough,
   infraFootprintMarginM,
+  infraFrameCornerCos,
+  infraFootprintCovered,
 } from './localGeojsonLod.js';
 
 /**
@@ -406,4 +409,21 @@ test('infraFootprintMarginM: a fraction of the camera height, half for a footpri
   assert.equal(infraFootprintMarginM(2_000, true), 300, 'scales with the view');
   assert.equal(infraFootprintMarginM(-10, true), 0);
   assert.equal(infraFootprintMarginM(Number.NaN, false), 0);
+});
+
+test('infraFrameCornerCos: the frame corner of a desktop view is 34 degrees off its axis', () => {
+  const cos = infraFrameCornerCos(DESKTOP_FOVY, 1.6);
+  assert.ok(Math.abs(cos - 0.8266) < 1e-3, `${cos}`);
+  // A 90 degree square view: the corner's tangent is the square root of 2.
+  assert.ok(Math.abs(infraFrameCornerCos(Math.PI / 2, 1) - 1 / Math.sqrt(3)) < 1e-12);
+  // Unreadable: a 60 degree square view.
+  assert.equal(infraFrameCornerCos(Number.NaN, Number.NaN), infraFrameCornerCos(Math.PI / 3, 1));
+});
+
+test('infraFootprintCovered: the fill disc inside the marker disc', () => {
+  assert.equal(infraFootprintCovered(0, 3, 7), true, 'a 6 px fill under a 14 px dot, straight down');
+  assert.equal(infraFootprintCovered(4, 3, 7), true, 'just inside');
+  assert.equal(infraFootprintCovered(4.5, 3, 7), false, 'past its edge');
+  assert.equal(infraFootprintCovered(28, 2.5, 7), false, 'beside a tilted stem');
+  assert.ok(INFRA_FOOTPRINT_UNCOVERED_MIN_PX < INFRA_FOOTPRINT_MIN_PX);
 });

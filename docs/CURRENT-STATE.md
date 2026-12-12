@@ -6324,19 +6324,22 @@ These limits bound active stem work; they do not reduce the materialized entity
 count.
 
 Datacenter building footprints (ground fills) are built only for visible
-halls in frame that are at least 6 CSS px across on screen, by each hall's own
-size and distance. The median hall (144 m) switches near 30 km straight down
-on a 1440 × 900 canvas, a 360 m hall near 75 km and a 1 km campus near 200 km,
-so no hall's fill appears or goes while it is larger than about 6 px. Once
-built, a fill is held down to 5.2 px. The frame is widened by 15 % of the
-camera's height for built fills and half that for new ones. The selected hall
-keeps its footprint at any height. From where even the largest hall is under
-the minimum, with no hall selected, datacenters draw markers only, test no hall
-against the frame and start no Cesium geometry workers. A fill rebuild still
-building is not replaced by the next: changes made meanwhile come in one
-rebuild once it is drawn, so on a slow device a long pan still brings new halls
-in. Other local GeoJSON layers (dams, Data Library layers) still build every
-fill once.
+halls in frame that are big enough on screen, by each hall's own size and depth
+along the view. A hall whose fill lies under its marker (straight down, where
+the stem is a point) needs 6 CSS px: the median hall (144 m) switches near
+30 km on a 1440 × 900 canvas, a 360 m hall near 75 km and a 1 km campus near
+200 km. Tilted, the marker stands on a stem tip beside the hall, so a fill it
+does not cover is built from 1 px and no visible fill is dropped. Once built,
+a fill is held down to its minimum over 1.15. A hall on high ground not yet
+sampled is measured on the loaded terrain while the globe is shown. The frame
+is widened by 15 % of the camera's height for built fills and half that for
+new ones. The selected hall keeps its footprint at any height. Among the globe
+dots, and from where even the largest hall is under 1 px anywhere in frame,
+with no hall selected, datacenters draw markers only, test no hall against the
+frame and start no Cesium geometry workers. A fill rebuild still building is
+not replaced by the next: changes made meanwhile come in one rebuild once it
+is drawn, so on a slow device a long pan still brings new halls in. Other local
+GeoJSON layers (dams, Data Library layers) still build every fill once.
 
 ## Keyboard interaction and focus
 

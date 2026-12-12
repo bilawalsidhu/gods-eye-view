@@ -425,8 +425,10 @@ export function shouldRecomputeInfraLod({
 
 /**
  * Smallest on-screen size (CSS px across) at which a layer builds a
- * polygon's footprint (its ground fill). Smaller, its marker covers it and
- * only the marker draws. A straight-down view on a 1440 x 900 canvas with a
+ * polygon's footprint (its ground fill) while its marker covers it: the
+ * fill's disc on screen lies inside the marker's (the stem's offset on
+ * screen plus the fill's radius is at most the marker's radius, as from
+ * straight above). Smaller, only the marker shows there. A straight-down view on a 1440 x 900 canvas with a
  * 60 degree horizontal field of view (39.7 degrees vertical) spends
  * 2 * 30 km * tan(19.8 degrees) / 900 = 24 m a CSS pixel from 30 km, so the
  * median bundled datacenter hall, 144 m corner to corner, is 6 px across
@@ -434,6 +436,14 @@ export function shouldRecomputeInfraLod({
  * (90th percentile) switches near 75 km and a 1 km campus near 200 km.
  */
 export const INFRA_FOOTPRINT_MIN_PX = 6;
+
+/**
+ * Smallest on-screen size (CSS px across) at which a footprint its marker
+ * does not cover is built. Tilted, the marker stands on a stem tip tens of
+ * pixels off the hall, so a 5 px fill beside the stem's foot shows: only
+ * one under a pixel across is lost in the picture.
+ */
+export const INFRA_FOOTPRINT_UNCOVERED_MIN_PX = 1;
 
 /**
  * Hysteresis, as a fraction. A built footprint is held until it shrinks to
@@ -451,15 +461,18 @@ export const INFRA_FOOTPRINT_HYSTERESIS = 0.15;
 export const INFRA_FOOTPRINT_MARGIN_RATIO = 0.15;
 
 /**
- * Metres a CSS pixel spans per metre of distance from the camera, along
- * the vertical of a `canvasHeightPx` tall canvas seen with a `fovy`
- * (vertical, radians) field of view.
+ * Metres a CSS pixel spans per metre of depth (distance along the camera's
+ * forward axis, which is what perspective divides by), along the vertical
+ * of a `canvasHeightPx` tall canvas seen with a `fovy` (vertical, radians)
+ * field of view.
  *
  * @param {number} fovy
  * @param {number} canvasHeightPx
  * @returns {number}
  */
 export function infraMetresPerPxPerM(fovy, canvasHeightPx) {
+  // Unreadable, a 60 degree vertical field of view, as the pose's `fovy`
+  // always is (vertical), not the wider angle the stems are sized by.
   const angle = Number.isFinite(fovy) && fovy > 0 ? fovy : Math.PI / 3;
   const height =
     Number.isFinite(canvasHeightPx) && canvasHeightPx > 0
@@ -469,17 +482,51 @@ export function infraMetresPerPxPerM(fovy, canvasHeightPx) {
 }
 
 /**
- * How many CSS px across a footprint `diameterM` wide is, `distanceM` from
- * the camera to its nearest point. A distance under 1 m counts as 1 m (the
- * camera inside the footprint's bounds sees it very large).
+ * How many CSS px across a footprint `diameterM` wide is, its nearest point
+ * `depthM` deep along the camera's forward axis. A depth under 1 m counts
+ * as 1 m (the camera inside the footprint's bounds sees it very large).
  *
  * @param {number} diameterM
- * @param {number} distanceM
+ * @param {number} depthM
  * @param {number} metresPerPxPerM From `infraMetresPerPxPerM`.
  * @returns {number}
  */
-export function infraFootprintPx(diameterM, distanceM, metresPerPxPerM) {
-  return diameterM / (Math.max(distanceM, 1) * metresPerPxPerM);
+export function infraFootprintPx(diameterM, depthM, metresPerPxPerM) {
+  return diameterM / (Math.max(depthM, 1) * metresPerPxPerM);
+}
+
+/**
+ * The cosine of the angle between the camera's forward axis and a corner of
+ * its frame: every point in frame at range `r` is at least `r` times this
+ * deep. Unreadable angles count as a 60 degree square view.
+ *
+ * @param {number} fovy Vertical field of view, radians.
+ * @param {number} aspectRatio Width over height.
+ * @returns {number}
+ */
+export function infraFrameCornerCos(fovy, aspectRatio) {
+  const tanY = Math.tan(
+    Number.isFinite(fovy) && fovy > 0 && fovy < Math.PI
+      ? fovy / 2
+      : Math.PI / 6,
+  );
+  const tanX =
+    tanY * (Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1);
+  return 1 / Math.sqrt(1 + tanX * tanX + tanY * tanY);
+}
+
+/**
+ * Whether a marker covers a footprint on screen: the footprint's disc
+ * (`fillRadiusPx`, its centre `offsetPx` from the marker's) lies inside the
+ * marker's disc (`markerRadiusPx`).
+ *
+ * @param {number} offsetPx
+ * @param {number} fillRadiusPx
+ * @param {number} markerRadiusPx
+ * @returns {boolean}
+ */
+export function infraFootprintCovered(offsetPx, fillRadiusPx, markerRadiusPx) {
+  return offsetPx + fillRadiusPx <= markerRadiusPx;
 }
 
 /**

@@ -2096,13 +2096,13 @@ function desktopView(fake) {
  * one (441 m), seen straight down on a desktop canvas from above the point
  * between them.
  */
-async function twoHalls(t, { capabilities = [] } = {}) {
+async function twoHalls(t, { layerOptions = {} } = {}) {
   const env = await createMultiFeatureLodHarness({
     featureCount: 2,
     cameraHeightM: 5_000_000,
     footprintMinPx: 6,
     sizeDeg: (i) => (i === 0 ? 0.0009 : 0.003),
-    capabilities,
+    layerOptions,
   });
   env.fake.globe.terrain = () => 0;
   desktopView(env.fake);
@@ -2122,7 +2122,15 @@ async function twoHalls(t, { capabilities = [] } = {}) {
       .fills()
       .map((item) => item.id)
       .sort();
-  return { env, at, ids };
+  /** Walk twice where the eye is: the stems stand from the first. */
+  const walk = () => {
+    for (let i = 0; i < 2; i++) {
+      env.moveEnd.raise();
+      clock.advance(500);
+      env.preRender.raise();
+    }
+  };
+  return { env, at, ids, walk };
 }
 
 test('a footprint-gated layer builds a large hall from far higher than a median one', async (t) => {
@@ -2141,6 +2149,100 @@ test('a footprint-gated layer builds a large hall from far higher than a median 
   assert.deepEqual(ids(), ['dc-1']);
   at(120_000);
   assert.deepEqual(ids(), [], 'past its hold the large one goes too');
+});
+
+test('a tilted view measures a hall below the eye that the height alone would skip', async (t) => {
+  const { env, walk } = await twoHalls(t);
+  // A 90 degree square view, tilted 40 degrees: the ground straight below
+  // is near the frame's lower edge, 0.77 times the height deep.
+  env.fake.view.fovy = Math.PI / 2;
+  env.fake.view.aspectRatio = 1;
+  env.preRender.raise();
+  const heightM = 240_000;
+  const lon = env.centerLon + 0.0215;
+  const lat = env.centerLat + 0.0015;
+  env.fake.setEye(lon, lat, heightM);
+  env.fake.lookAt(
+    fromDegrees(
+      lon,
+      lat + (heightM * Math.tan((40 * Math.PI) / 180)) / 110_850,
+      0,
+    ),
+  );
+  walk();
+  // 230.8 km deep the 441 m hall would be 0.86 px; 0.77 times as deep it
+  // is 1.1 px, so the plan must measure it.
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 2);
+});
+
+for (const markerStyle of ['pin', 'badge']) {
+  test(`a fill its ${markerStyle} marker covers from straight above needs 6 px; tilted, beside the stem, 1 px`, async (t) => {
+    const { env, ids, walk } = await twoHalls(t, {
+      layerOptions: { markerStyle },
+    });
+    env.preRender.raise();
+    const lon = env.centerLon + 0.00045;
+    const lat = env.centerLat + 0.00045;
+    // Straight above the 132 m hall from 30 km: 5.5 px, under the marker.
+    env.fake.setEye(lon, lat, 30_000);
+    walk();
+    assert.ok(!ids().includes('dc-0'), 'covered: too small');
+    // Tilted 45 degrees, as deep (30 km along the view): 5.5 px beside
+    // the stem's foot.
+    const sideM = 30_000 / Math.SQRT2;
+    env.fake.setEye(lon, lat - sideM / 110_850, sideM);
+    env.fake.lookAt(fromDegrees(lon, lat, 0));
+    walk();
+    assert.ok(ids().includes('dc-0'), 'uncovered: built');
+  });
+}
+
+test('a hall is measured by its depth along the view, not its range', async (t) => {
+  const { env, ids, walk } = await twoHalls(t);
+  // A 90 degree square view straight down: a hall 40 degrees off the axis
+  // is as deep as the camera is high, and 1.3 times as far.
+  env.fake.view.fovy = Math.PI / 2;
+  env.fake.view.aspectRatio = 1;
+  env.preRender.raise();
+  const heightM = 169_000;
+  const offM = heightM * Math.tan((40 * Math.PI) / 180);
+  env.fake.setEye(
+    env.centerLon + 0.0215,
+    env.centerLat + 0.0015 - offM / 110_850,
+    heightM,
+  );
+  walk();
+  // 1.17 px by depth, 0.90 px by range: built.
+  assert.ok(ids().includes('dc-1'));
+});
+
+test('a clamped hall on high ground the walk has not sampled is measured where it stands', async (t) => {
+  const { env, ids, walk } = await twoHalls(t);
+  let reads = 0;
+  env.fake.globe.terrain = () => {
+    reads += 1;
+    return 4_000;
+  };
+  const over = (heightM) => {
+    env.fake.setEye(env.centerLon + 0.00045, env.centerLat + 0.00045, heightM);
+    walk();
+  };
+  env.preRender.raise();
+  // The globe hidden, the fill drapes the ellipsoid: from 30 km straight
+  // above, the 132 m hall is 5.5 px under its marker.
+  env.fake.globe.show = false;
+  over(30_000);
+  assert.ok(!ids().includes('dc-0'));
+  assert.equal(reads, 0, 'no terrain to read');
+  // Shown, on its 4 km plateau it is 26 km deep: 6.3 px.
+  env.fake.globe.show = true;
+  over(30_000);
+  assert.ok(reads > 0, 'the terrain under it is read');
+  assert.ok(ids().includes('dc-0'), 'built where it stands');
+  // Hidden again, its kept height no longer counts: 5.1 px from 32 km.
+  env.fake.globe.show = false;
+  over(32_000);
+  assert.ok(!ids().includes('dc-0'));
 });
 
 test('a built footprint is held until it shrinks to the minimum over 1.15', async (t) => {
@@ -2164,8 +2266,11 @@ test('a footprint-gated layer measures no hall from where even its largest is to
   assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 0);
   at(40_000);
   assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 2);
-  // From 200 km the large hall, even 9 km up, is under 5.2 px.
-  at(200_000);
+  // Even uncovered (1 px, held to 0.87 px), the 441 m hall 9 km up and at
+  // the frame's corner (cosine 0.83) is measured only from below 773 km.
+  at(700_000);
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 2);
+  at(900_000);
   assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 0);
   assert.equal(env.fills().length, 0);
   at(5_000_000);
@@ -2174,15 +2279,7 @@ test('a footprint-gated layer measures no hall from where even its largest is to
 
 for (const [
   name,
-  {
-    terrainM,
-    eyeHeightM,
-    pitchDeg,
-    aheadM,
-    globeShown = true,
-    sampleM,
-    minPx = 6,
-  },
+  { terrainM, eyeHeightM, pitchDeg, aheadM, globeShown = true, sampleM },
 ] of [
   [
     'mid-frame over a 1.6 km plateau',
@@ -2214,9 +2311,6 @@ for (const [
       eyeHeightM: 5_000,
       pitchDeg: -15,
       aheadM: 1_866,
-      // The 590 m hall is 23 px across from 31 km, where it is sampled:
-      // too small for this minimum, so it is not yet built there.
-      minPx: 30,
     },
   ],
 ]) {
@@ -2224,7 +2318,7 @@ for (const [
     const env = await createMultiFeatureLodHarness({
       featureCount: 150,
       cameraHeightM: 5_000_000,
-      footprintMinPx: minPx,
+      footprintMinPx: 6,
     });
     const clock = installFakeClock(t);
     t.after(() => {
@@ -2241,7 +2335,9 @@ for (const [
     const lon = env.centerLon + 0.002;
     const lat = env.centerLat + 0.002;
     if (sampleM !== undefined) {
-      // Sample the hall from above while it is still too small to build.
+      // Sample the hall from above. Its fill, 23 px across there and not
+      // under its 14 px dot, is built at once; the tilted view below must
+      // keep it, framed at the sampled height.
       env.fake.capabilities.add('sampleHeight');
       env.fake.setSurface(() => sampleM);
       env.fake.setEye(lon, lat, 31_000);
@@ -2249,11 +2345,6 @@ for (const [
       clock.advance(500);
       env.preRender.raise();
       assert.ok(env.fake.sampleCalls.count > 0, 'the surface was sampled');
-      assert.equal(
-        env.fills().length,
-        0,
-        'the hall must enter on the next walk',
-      );
     }
     const eyeLat = lat - aheadM / 110_850;
     env.fake.setEye(lon, eyeLat, eyeHeightM);
