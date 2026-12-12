@@ -1,27 +1,9 @@
 import { DEFAULT_AIS_RUNTIME } from './policy.js';
+import { createIconBook } from '../../render/motion/iconBook.js';
 
-export function createTesting({
-  vesselState,
-  services,
-  parts: components,
-  layer,
-  options,
-}) {
+export function createTesting({ vesselState, parts: components, layer }) {
   const { state } = vesselState;
   const aisLiveVesselsLayer = layer;
-
-  /**
-   * Bind the production interaction callbacks to mockable viewer/handler
-   * surfaces. Test-only seam; behavior is shared with installInteraction().
-   * @param {Object} viewer - Viewer-like object with scene.pick().
-   * @param {Object} handler - Handler-like object with setInputAction().
-   * @param {Object} keyTarget - EventTarget-like object with add/removeEventListener().
-   * @returns {void}
-   */
-
-  function _bindVesselInteractionForTest(viewer, handler, keyTarget) {
-    components.selection.bindVesselInteraction(viewer, handler, keyTarget);
-  }
 
   /**
    * Prime the minimum live state needed by interaction/lifecycle wire tests.
@@ -32,6 +14,11 @@ export function createTesting({
   function _setVesselStateForTest(options = {}) {
     components.lifecycle.resetState();
     const records = Array.isArray(options.records) ? options.records : [];
+    // A test record that names no id is keyed by its MMSI, as an AIS feed's
+    // own rows are (see normalizeVessel).
+    for (const record of [...records, options.selectedRecord])
+      if (record && typeof record === 'object' && record.id === undefined)
+        record.id = String(record.mmsi || '').trim();
     state.viewer = options.viewer || null;
     state.feed.enabled = options.enabled !== false;
     state.feed.loaded = options.loaded === true;
@@ -42,18 +29,21 @@ export function createTesting({
     state.feed.lastUpdate = options.lastUpdate ?? null;
     state.records.all = records;
     state.feed.count = records.length;
-    state.records.byMmsi = new Map(
+    state.records.byId = new Map(
       records
-        .filter((record) => record?.mmsi)
-        .map((record) => [record.mmsi, record]),
+        .filter((record) => record?.id)
+        .map((record) => [record.id, record]),
     );
     state.selectedRecord = options.selectedRecord || null;
-    state.billboardCollection = options.billboardCollection || { remove() {} };
+    // `icons: null` leaves the layer to make its own draw set.
+    state.icons =
+      options.icons === null ? null : options.icons || createIconBook();
     state.trail = options.trail || null;
-    state.trailMmsi = options.trailMmsi || null;
+    state.trailId = options.trailId || null;
     state.trailPositions = Array.isArray(options.trailPositions)
       ? [...options.trailPositions]
       : [];
+    state.trailTimes = state.trailPositions.map(() => Number.NaN);
     state.feed.transportStatus = options.transportStatus || null;
     state.feed.lastMessageAt = options.lastMessageAt ?? null;
     state.feed.rawRowCount = Number.isFinite(options.rawRowCount)
@@ -65,50 +55,7 @@ export function createTesting({
     state.feed.firstConnectPhase = options.firstConnectPhase || 'idle';
     state.feed.firstConnectStartedAt = options.firstConnectStartedAt ?? null;
     state.feed.firstConnectDeadline = options.firstConnectDeadline ?? null;
-    state.interactionHandlerFactory = options.interactionHandlerFactory || null;
-    state.interactionKeyTarget = options.interactionKeyTarget || null;
-  }
-
-  /** Inject a host recorder for lifecycle/contract tests; null restores production. */
-
-  function _setVesselOverlayHostForTest(host = null) {
-    vesselState._vesselOverlayHost =
-      host || vesselState.DEFAULT_VESSEL_OVERLAY_HOST;
-  }
-
-  /** Exercise the production selector/publisher through a test-owned state. */
-
-  function _updateVesselCardsForTest(records = []) {
-    components.rendering.updateClusteredLabels(records);
-  }
-
-  /**
-   * Reconcile AIS rows through the production lifecycle. Test-only seam.
-   * @param {Object} viewer - Viewer-like object.
-   * @param {Array<Object>} rows - Raw AIS rows.
-   * @returns {void}
-   */
-
-  function _reconcileVesselsForTest(viewer, rows) {
-    components.snapshots.reconcileVessels(viewer, rows);
-  }
-
-  /** Apply one server snapshot through the production pre-reconcile health gate. */
-
-  function _applyAisFeedSnapshotForTest(viewer, payload) {
-    return components.ingestion.applyAisFeedSnapshot(viewer, payload);
-  }
-
-  /** Exercise the request-owned live loader with a test-controlled fetch. */
-
-  function _loadLivePositionsForTest(viewer) {
-    return components.ingestion.loadLivePositions(viewer);
-  }
-
-  /** Start the production first-connect grace state without installing UI. */
-
-  function _beginAisSessionForTest() {
-    components.lifecycle.beginAisSession();
+    if (options.panel) vesselState._panel = options.panel;
   }
 
   /** Inject a deterministic clock/scheduler; null restores production runtime. */
@@ -141,8 +88,8 @@ export function createTesting({
       lastMessageAt: state.feed.lastMessageAt,
       rawRowCount: state.feed.rawRowCount,
       acceptedRowCount: state.feed.acceptedRowCount,
-      selectedMmsi: state.selectedRecord?.mmsi || null,
-      trailMmsi: state.trailMmsi,
+      selectedId: state.selectedRecord?.id || null,
+      trailId: state.trailId,
       trailPositionCount: state.trailPositions.length,
       sessionId: state.feed.sessionId,
       firstConnectPhase: state.feed.firstConnectPhase,
@@ -151,30 +98,48 @@ export function createTesting({
     };
   }
 
+  /** Run one world-clock pass at world time `atMs`. Test-only seam. */
+
+  function _runClockPassForTest(atMs) {
+    vesselState.worldNow = () => atMs;
+    components.rendering.followClock();
+  }
+
+  /**
+   * Follow the world clock, standing at world time `atMs`; `null` goes back
+   * to live. `knows`: whether the snapshots loaded tell who was there then
+   * (snapshotTimeline's `knowsAt`). Test-only seam.
+   */
+
+  function _followClockForTest(atMs, knows = true) {
+    vesselState.timeline = {
+      active: () => atMs !== null,
+      knowsAt: () => knows,
+    };
+    vesselState.worldNow = () => atMs ?? 0;
+  }
+
   /**
    * Read lifecycle ownership state without exposing the mutable state object.
    * Test-only seam.
-   * @returns {{trailMmsi: string|null, trailPositionCount: number, vesselCount: number}}
+   * @returns {{trailId: string|null, trailPositionCount: number, vesselCount: number}}
    */
 
   function _getVesselStateForTest() {
     return {
-      trailMmsi: state.trailMmsi,
+      trailId: state.trailId,
       trailPositionCount: state.trailPositions.length,
-      vesselCount: state.records.byMmsi.size,
+      vesselCount: state.records.byId.size,
     };
   }
   return {
-    _bindVesselInteractionForTest,
+    vesselState,
+    parts: components,
     _setVesselStateForTest,
-    _setVesselOverlayHostForTest,
-    _updateVesselCardsForTest,
-    _reconcileVesselsForTest,
-    _applyAisFeedSnapshotForTest,
-    _loadLivePositionsForTest,
-    _beginAisSessionForTest,
+    _followClockForTest,
     _setAisRuntimeForTest,
     _getVesselFeedStateForTest,
     _getVesselStateForTest,
+    _runClockPassForTest,
   };
 }

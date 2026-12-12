@@ -9,15 +9,7 @@ import { createVoiceSession } from './session.js';
 import { createRealtimeSession } from './realtimeSession.js';
 import { realtimeSessionEvent } from './realtimeEvents.js';
 import { createVoiceCommands } from './sessionCommands.js';
-import { describeUnsavedWork } from '../i18n/index.js';
-
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 
 function fixture(
   runner = async (name, args) => ({ ok: true, name, ...args }),
@@ -109,7 +101,7 @@ test('alternate protocol shares session events and action execution without Real
 
 test('stop, interruption and lifetime abort cancel actions and suppress stale results', async () => {
   for (const cancel of ['stop', 'interruption', 'lifetime']) {
-    const result = deferred();
+    const result = Promise.withResolvers();
     const lifetime = new AbortController();
     let observed;
     const f = fixture(async (_name, _args, options) => {
@@ -137,7 +129,7 @@ test('stop, interruption and lifetime abort cancel actions and suppress stale re
 });
 
 test('caller cancellation and sibling actions preserve independent ownership', async () => {
-  const first = deferred();
+  const first = Promise.withResolvers();
   const f = fixture(async (name) =>
     name === 'first' ? first.promise : { ok: true },
   );
@@ -242,26 +234,17 @@ test('common button and annotation bindings work with an alternate adapter and c
   const previous = globalThis.window;
   globalThis.window = {};
   try {
-    const button = new EventTarget();
-    button.setAttribute = () => {};
     let removed = 0;
     let subscribed = null;
     let calls = 0;
     const events = [];
-    const ui = {
-      button,
-      root: {
-        dataset: {},
-        remove() {
-          removed++;
-        },
-      },
-      status: {},
-      detail: {},
-      tierButton: {},
-      costValue: {},
-      helpDetail: {},
+    const ui = createTestVoiceUi();
+    // Count removals but keep the control, so a click after cleanup still
+    // reaches any listener the binder failed to release.
+    ui.remove = () => {
+      removed++;
     };
+    const click = () => ui.emit('button');
     const lifetime = new AbortController();
     const controls = createVoiceCommands({
       runner: async () => {
@@ -294,31 +277,26 @@ test('common button and annotation bindings work with an alternate adapter and c
         };
       },
     });
-    button.dispatchEvent(new Event('click'));
+    click();
     await new Promise((done) => setTimeout(done, 0));
     assert.equal(calls, 1);
-    assert.equal(ui.tierButton.hidden, true);
-    assert.equal(ui.costValue.hidden, true);
-    assert.equal(ui.helpDetail.textContent, 'Activate to toggle voice');
-    assert.equal(ui.status.textContent, 'LISTENING');
-    assert.equal(ui.detail.textContent, 'Ready');
-    // Switching language (a reload) asks first during a session.
-    assert.deepEqual(describeUnsavedWork(), ['the active voice session']);
+    assert.equal(ui.state.tier.hidden, true);
+    assert.equal(ui.state.cost.hidden, true);
+    assert.equal(ui.state.help.text, 'Activate to toggle voice');
+    assert.equal(ui.state.status.text, 'LISTENING');
+    assert.equal(ui.state.detail.text, 'Ready');
     subscribed({ status: 'resolved' });
     assert.deepEqual(events, [
       { type: 'map_annotation_outline', status: 'resolved' },
     ]);
-    button.dispatchEvent(new Event('click'));
+    click();
     assert.equal(controls.state, 'idle');
-    assert.deepEqual(describeUnsavedWork(), []);
-    button.dispatchEvent(new Event('click'));
+    click();
     await new Promise((done) => setTimeout(done, 0));
-    assert.deepEqual(describeUnsavedWork(), ['the active voice session']);
     lifetime.abort();
-    assert.deepEqual(describeUnsavedWork(), [], 'disposal unregisters');
     assert.equal(subscribed, null);
     assert.equal(removed, 1);
-    button.dispatchEvent(new Event('click'));
+    click();
     assert.equal(calls, 2);
   } finally {
     globalThis.window = previous;
@@ -443,12 +421,13 @@ test('a late rejection cannot settle a newer turn card', async () => {
   f.session.destroy();
 });
 
-function startReentrancyFixture() {
+function startReentrancyFixture(canStart) {
   let starts = 0;
   let stops = 0;
   const settings = [];
   const session = createVoiceSession({
     runner: async () => ({ ok: true }),
+    canStart,
     createAdapter: ({ emit }) => ({
       async start(options) {
         starts++;
@@ -542,6 +521,28 @@ test('ordinary start forwards caller settings once and remains stoppable', async
   f.session.destroy();
 });
 
+test('start admission rejects microphone use before connecting and allows typed chat', async () => {
+  const f = startReentrancyFixture((options) => options?.textOnly === true);
+  const states = [];
+  f.session.subscribe((event) => {
+    if (event.type === 'state') states.push(event.state);
+  });
+  await f.session.start({ pushToTalk: true });
+  assert.equal(f.starts(), 0);
+  assert.equal(f.session.state, 'idle');
+  assert.equal(states.includes('connecting'), false);
+
+  const settings = { textOnly: true };
+  await f.session.start(settings);
+  assert.equal(f.settings.length, 1);
+  assert.equal(f.settings[0], settings);
+  assert.equal(f.starts(), 1);
+  assert.equal(f.session.state, 'listening');
+  f.session.stop();
+  assert.equal(f.session.state, 'idle');
+  f.session.destroy();
+});
+
 for (const emitsIdle of [false, true]) {
   for (const outcome of ['normal', 'preserveStatus', 'throw']) {
     test(`stop preserves custom adapter contract: emitsIdle=${emitsIdle}, ${outcome}`, async (t) => {
@@ -598,16 +599,7 @@ for (const emitsIdle of [false, true]) {
 
 test('actual default OpenAI adapter stop publishes one common idle', (t) => {
   const events = [];
-  const ui = {
-    root: {
-      dataset: {},
-      querySelectorAll: () => [],
-      classList: { remove() {} },
-      remove() {},
-    },
-    status: {},
-    detail: {},
-  };
+  const ui = createTestVoiceUi();
   const runner = async () => ({});
   const session = createVoiceSession({
     runner,
@@ -627,4 +619,143 @@ test('actual default OpenAI adapter stop publishes one common idle', (t) => {
   );
   assert.equal(session.state, 'idle');
   assert.equal(session.adapter.controller.status, 'idle');
+});
+
+test('OpenAI composite starts HTTP chat without Realtime and restores voice keyboard routing', async () => {
+  const events = [];
+  let starts = 0,
+    requests = 0;
+  const controller = {
+    _input: {},
+    _radio: {},
+    isActive: () => true,
+    start: async () => {
+      starts++;
+    },
+    stop: () => {},
+    sendTextCommand: () => 'voice',
+    notifyMapEvent: () => 'voice-event',
+  };
+  const adapter = createRealtimeSession({
+    emit: (e) => events.push(e),
+    runAction: async () => ({ ok: true }),
+    createController: () => controller,
+    fetchImpl: async (url) => {
+      requests++;
+      assert.equal(url, '/api/openai/chat');
+      return Response.json({
+        content: { role: 'assistant', content: 'Hello' },
+        finishReason: 'stop',
+      });
+    },
+  });
+  await adapter.start({ textOnly: true });
+  assert.equal(starts, 0);
+  assert.equal(adapter.getStartOptions().textOnly, true);
+  assert.equal(controller._radio.isActive(), false);
+  assert.equal(adapter.sendText('Hello'), true);
+  for (let i = 0; i < 5; i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(requests, 1);
+  assert.ok(events.some((e) => e.type === 'completion'));
+  adapter.stop();
+  await controller._input.start({ pushToTalk: true });
+  assert.equal(starts, 1);
+  assert.equal(adapter.getStartOptions().textOnly, undefined);
+  assert.equal(adapter.sendText('Hello'), 'voice');
+  adapter.stop();
+});
+
+test('OpenAI composite chat Stop cancels only the reply in progress', async () => {
+  const requests = [];
+  let pendingSignal;
+  const controller = {
+    _input: {},
+    _radio: {},
+    isActive: () => true,
+    start: async () => {},
+    stop: () => {},
+    sendTextCommand: () => 'voice',
+    notifyMapEvent: () => 'voice-event',
+  };
+  const adapter = createRealtimeSession({
+    emit: () => {},
+    runAction: async () => ({ ok: true }),
+    createController: () => controller,
+    fetchImpl: (_url, options) => {
+      requests.push(JSON.parse(options.body));
+      if (requests.length !== 2)
+        return Response.json({
+          content: { role: 'assistant', content: 'Hello' },
+          finishReason: 'stop',
+        });
+      pendingSignal = options.signal;
+      return new Promise(() => {});
+    },
+  });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++)
+      await new Promise((resolve) => setImmediate(resolve));
+  };
+  await adapter.start({ textOnly: true });
+  adapter.sendText('First');
+  await settle();
+  adapter.sendText('Second');
+  await settle();
+  assert.equal(adapter.cancelTurn(), true);
+  assert.equal(pendingSignal.aborted, true);
+  assert.equal(adapter.sendText('Third'), true);
+  await settle();
+  assert.deepEqual(
+    requests[2].messages.map((m) => m.content),
+    ['First', 'Hello', 'Third'],
+  );
+  adapter.stop();
+  await controller._input.start({ pushToTalk: true });
+  assert.equal(adapter.cancelTurn(), false);
+  adapter.stop();
+});
+
+test('runAction enforces actionTimeoutMs, emits action-result before aborting, and settles cleanly', async () => {
+  let hooks;
+  const events = [];
+  let actionSignal;
+  const session = createVoiceSession({
+    actionTimeoutMs: 25,
+    createAdapter: (h) => {
+      hooks = h;
+      return {
+        start: async () => hooks.emit({ type: 'state', state: 'listening' }),
+        stop: () => {},
+        sendText: () => true,
+        sendMapEvent: () => true,
+      };
+    },
+    runner: (_name, _args, { signal }) => {
+      actionSignal = signal;
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    },
+  });
+  session.subscribe((event) => events.push(event));
+  await session.start();
+  const result = await hooks.runAction(
+    'fly_to_location',
+    { query: 'Istanbul' },
+    { callId: 'call_timeout' },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.timedOut, true);
+  assert.equal(result.tool, 'fly_to_location');
+  assert.equal(actionSignal.aborted, true);
+  const settled = events.filter((e) => e.type === 'action-result');
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].callId, 'call_timeout');
+  assert.equal(settled[0].result.timedOut, true);
+  session.stop();
 });

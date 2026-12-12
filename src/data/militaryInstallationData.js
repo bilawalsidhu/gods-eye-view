@@ -1,6 +1,7 @@
 import {
   UNNAMED_INSTALLATION_FALLBACK,
   UNNAMED_INSTALLATION_LABEL_BY_CLASS,
+  installationNameLanguages,
 } from './installationNames.js';
 
 /**
@@ -18,9 +19,7 @@ const CLASS_BY_MILITARY_TAG = {
 };
 
 /**
- * How an UNNAMED feature reads on the map (owner playtest 2026-08-18: the old
- * fallback surfaced "range (10981656305)" — an OSM primary key shown to a human
- * as if it were a place name).
+ * An unnamed feature displays its class name. The OSM primary key is not a place name.
  *
  * Only the classes CLASS_BY_MILITARY_TAG can actually produce need an entry;
  * anything else title-cases its class, which already reads correctly for plain
@@ -64,15 +63,9 @@ function pointFrom(element) {
   if (finiteLatitude(lat) && finiteLongitude(longitude))
     return { latitude: lat, longitude };
 
-  // Bounds midpoint fallback (field test 2026-08-28, Warendorf: nothing drawn).
-  // The proxy asks for `out center tags geom`, but Overpass takes the LAST
-  // geometry mode only — `geom` wins and no `center` is ever emitted. Every
-  // way and relation therefore arrived point-less and was dropped here, so the
-  // layer rendered nodes and nothing else (San Diego: 149 of 228 kept, all the
-  // ways and relations gone; Warendorf has no nodes at all, hence an empty
-  // screen over a mapped Bundeswehr barracks). `bounds` accompanies exactly
-  // those elements — including relations, which carry no `geometry` — so it
-  // recovers all of them without touching the query or the footprint path.
+  // Bounds midpoint fallback. The proxy asks for `out center tags geom` but Overpass
+  // honours only the last geometry mode. Ways and relations arrive without `center`. Both
+  // carry `bounds`, even relations without `geometry`.
   const bounds = element?.bounds;
   // JSON nulls, booleans, and empty strings must not coerce to a false 0,0 site.
   if (
@@ -104,6 +97,16 @@ function pointFrom(element) {
     return { latitude: (south + north) / 2, longitude: (west + east) / 2 };
   }
   return null;
+}
+
+/** A feature's `name:<lang>` tags for installationNameLanguages, by language. */
+function localNamesFrom(tags) {
+  const names = {};
+  for (const language of installationNameLanguages) {
+    const value = String(tags[`name:${language}`] || '').trim();
+    if (value) names[language] = value;
+  }
+  return names;
 }
 
 function footprintFrom(element) {
@@ -159,6 +162,8 @@ export function normalizeMilitaryInstallations(
       continue;
     }
     ids.add(id);
+    const originalName = String(tags.name || '').trim() || null;
+    const localNames = localNamesFrom(tags);
     records.push({
       id,
       kind: 'installation',
@@ -166,9 +171,12 @@ export function normalizeMilitaryInstallations(
       // geometry, while a footprint-less way/relation has unknown extent.
       osmType: type,
       class: klass,
-      name:
-        String(tags.name || tags['name:en'] || '').trim() ||
-        humanizeInstallationClass(klass),
+      // English first: the server, AI tools and voice read `name`. The map,
+      // card and Contacts show the UI language's name (installationDisplayName).
+      name: localNames.en || originalName || humanizeInstallationClass(klass),
+      // The name as mapped, in its own script, for the card.
+      originalName,
+      localNames,
       ...point,
       footprint: footprintFrom(element),
       sources: [{ name: 'OpenStreetMap', id: `${type}/${osmId}`, retrievedAt }],

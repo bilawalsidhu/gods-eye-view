@@ -16,6 +16,8 @@ function recorder(reply) {
   return { calls, fetchImpl };
 }
 
+const deadline = () => AbortSignal.timeout(5_000);
+
 const completed = (steps) =>
   Response.json({ id: 'int_1', status: 'completed', steps });
 
@@ -34,6 +36,7 @@ test('one stateless request: key in a header, never in the URL', async () => {
     model: 'gemini-3.5-flash-lite',
     systemInstruction: 'Write a caption.',
     input: '{"view":1}',
+    signal: deadline(),
     maxOutputTokens: 64,
     thinkingLevel: 'minimal',
     fetchImpl,
@@ -117,6 +120,7 @@ test('an interaction that did not complete is not an answer, even with partial t
       model: 'gemini-3.5-flash-lite',
       systemInstruction: 's',
       input: 'u',
+      signal: deadline(),
       fetchImpl,
     });
     assert.deepEqual(result, { ok: false, status: 502, text: '' }, status);
@@ -135,6 +139,7 @@ test('an HTTP failure keeps the status and drops the provider text', async () =>
     model: 'gemini-3.5-flash-lite',
     systemInstruction: 's',
     input: 'u',
+    signal: deadline(),
     fetchImpl,
   });
   assert.deepEqual(result, { ok: false, status: 429, text: '' });
@@ -167,6 +172,7 @@ test('model ids: a models/ prefix is accepted, anything that could reshape the r
       model: 'gemini?alt=sse',
       systemInstruction: 's',
       input: 'u',
+      signal: deadline(),
       fetchImpl,
     }),
     /Invalid Gemini model id/,
@@ -181,7 +187,72 @@ test('without a thinking level the model keeps its own default', async () => {
     model: 'gemini-3.8-flash',
     systemInstruction: 's',
     input: 'u',
+    signal: deadline(),
     fetchImpl,
   });
   assert.deepEqual(calls[0].body.generation_config, { max_output_tokens: 100 });
+});
+
+test('a response schema asks for a JSON object; the reply text comes back for the caller to parse', async () => {
+  const schema = {
+    type: 'object',
+    properties: { summary: { type: 'string' } },
+    required: ['summary'],
+  };
+  const { calls, fetchImpl } = recorder(
+    completed([
+      {
+        type: 'model_output',
+        content: [{ type: 'text', text: '{"summary":"Austin"}' }],
+      },
+    ]),
+  );
+  const result = await createGeminiInteractionText({
+    apiKey: 'k',
+    model: 'gemini-3.8-flash',
+    systemInstruction: 's',
+    input: 'u',
+    signal: deadline(),
+    responseSchema: schema,
+    fetchImpl,
+  });
+  assert.equal(result.text, '{"summary":"Austin"}');
+  assert.deepEqual(calls[0].body.response_format, {
+    type: 'text',
+    mime_type: 'application/json',
+    schema,
+  });
+});
+
+test('a reply that runs past the byte cap is not an answer', async () => {
+  const { fetchImpl } = recorder(
+    new Response(`{"status":"completed","pad":"${'x'.repeat(300 * 1024)}"}`),
+  );
+  const result = await createGeminiInteractionText({
+    apiKey: 'k',
+    model: 'gemini-3.8-flash',
+    systemInstruction: 's',
+    input: 'u',
+    signal: deadline(),
+    fetchImpl,
+  });
+  assert.deepEqual(result, { ok: false, status: 502, text: '' });
+});
+
+test('the callers deadline ends the call', async () => {
+  const controller = new AbortController();
+  const fetchImpl = (_url, { signal }) =>
+    new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+    });
+  const pending = createGeminiInteractionText({
+    apiKey: 'k',
+    model: 'gemini-3.8-flash',
+    systemInstruction: 's',
+    input: 'u',
+    signal: controller.signal,
+    fetchImpl,
+  });
+  controller.abort(new Error('deadline'));
+  await assert.rejects(pending, /deadline/);
 });

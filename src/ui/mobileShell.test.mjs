@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { StyleManager } from './applicationShell.js';
-import { ContextControls } from './contextControls.js';
 import {
   MOBILE_SHEET_PANELS,
   MOBILE_TABS,
@@ -10,6 +9,7 @@ import {
   nextSheet,
   sheetForPanelId,
 } from './mobileShell.js';
+import { onPanelOpening } from './rail/panelContent.js';
 
 function element(tag, document) {
   const node = new EventTarget();
@@ -95,8 +95,10 @@ function element(tag, document) {
     getBoundingClientRect: () => ({ top: 0, height: 0 }),
     getClientRects: () => (node.hidden ? [] : [{}]),
     matches: (selector) =>
-      selector === '.panel-collapse-btn' &&
-      node.className.split(' ').includes('panel-collapse-btn'),
+      (selector === '.panel-collapse-btn' &&
+        node.className.split(' ').includes('panel-collapse-btn')) ||
+      (selector.startsWith('input, textarea') &&
+        ['INPUT', 'TEXTAREA'].includes(node.tagName)),
     focus() {
       document.activeElement = node;
     },
@@ -113,7 +115,10 @@ const PANEL_IDS = [...new Set(Object.values(MOBILE_SHEET_PANELS).flat())];
 function fixture({
   mobile = true,
   expanded = [],
-  onTabOpened = () => {},
+  afterPublish,
+  visualViewport = null,
+  canStepBack,
+  stepBack,
 } = {}) {
   const document = new EventTarget();
   document.ids = new Map();
@@ -129,11 +134,12 @@ function fixture({
         : null;
   document.body = element('body', document);
   document.activeElement = document.body;
-  const search = element('input', document);
-  search.id = 'location-search';
-  document.body.append(search);
+  // A field outside the sheets, such as the Omnibar's.
+  const field = element('input', document);
+  field.id = 'outside-field';
+  document.body.append(field);
   const rails = {};
-  for (const id of ['left-panel-stack', 'right-context-rail', 'command-dock']) {
+  for (const id of ['left-panel-stack', 'right-context-rail']) {
     rails[id] = element('div', document);
     rails[id].id = id;
     document.body.append(rails[id]);
@@ -149,14 +155,42 @@ function fixture({
     const collapse = element('button', document);
     collapse.className = 'panel-collapse-btn';
     panel.append(toggle, collapse, element('button', document));
-    const root =
-      id === 'data-panel'
-        ? 'left-panel-stack'
-        : ['location-bar', 'control-panel'].includes(id)
-          ? 'command-dock'
-          : 'right-context-rail';
+    const root = ['data-panel', 'pp-toggles'].includes(id)
+      ? 'left-panel-stack'
+      : 'right-context-rail';
     rails[root].append(panel);
   }
+
+  // Core's dock renders the tab bar and backdrop while the shell publishes;
+  // this applies what it publishes the way that component does.
+  const backdrop = element('div', document);
+  backdrop.id = 'mobile-sheet-backdrop';
+  backdrop.hidden = true;
+  const tabBar = element('nav', document);
+  tabBar.id = 'mobile-tab-bar';
+  for (const { sheet } of MOBILE_TABS) {
+    const button = element('button', document);
+    button.dataset.mobileSheet = sheet;
+    button.setAttribute('aria-expanded', 'false');
+    tabBar.append(button);
+  }
+  document.body.append(backdrop, tabBar);
+  const views = [];
+  const publish = (view) => {
+    views.push(view);
+    if (!view) {
+      backdrop.remove();
+      tabBar.remove();
+      return;
+    }
+    backdrop.hidden = !view.sheet;
+    tabBar.setAttribute('aria-hidden', String(!view.enabled));
+    for (const button of tabBar.children)
+      button.setAttribute(
+        'aria-expanded',
+        String(button.dataset.mobileSheet === view.sheet),
+      );
+  };
 
   const media = new EventTarget();
   media.matches = mobile;
@@ -175,7 +209,11 @@ function fixture({
   }
   const shell = initMobileShell({
     documentRef: document,
-    onTabOpened,
+    publish,
+    afterPublish,
+    visualViewport,
+    canStepBack,
+    stepBack,
     matchMedia: () => media,
     MutationObserverImpl: FakeMutationObserver,
     ResizeObserverImpl: null,
@@ -197,7 +235,7 @@ function fixture({
   const press = (sheet) => {
     const event = new Event('click', { cancelable: true });
     Object.defineProperty(event, 'target', { value: tab(sheet) });
-    document.getElementById('mobile-tab-bar').dispatchEvent(event);
+    document.dispatchEvent(event);
   };
   const resize = (matches) => {
     media.matches = matches;
@@ -215,6 +253,7 @@ function fixture({
   return {
     document,
     shell,
+    views,
     calls,
     runFrames,
     closedCount: () => closedCount,
@@ -222,7 +261,7 @@ function fixture({
     tab,
     resize,
     viewport,
-    search,
+    field,
     setBodyClass,
     collapsed,
   };
@@ -235,6 +274,8 @@ test('every tab names a sheet and every sheet panel maps back to its sheet', () 
   );
   for (const [sheet, panels] of Object.entries(MOBILE_SHEET_PANELS))
     for (const panelId of panels) assert.equal(sheetForPanelId(panelId), sheet);
+  // Radio has no panel of its own: its stations show inside Context.
+  assert.equal(sheetForPanelId('radio-panel'), null);
   assert.equal(sheetForPanelId('unknown-panel'), null);
 });
 
@@ -265,16 +306,14 @@ test('one sheet at a time, presented with aria-expanded and a backdrop', () => {
 });
 
 test('sheets borrow panels and put them back exactly as they were', () => {
-  // The user left Data Layers and Presets open on desktop.
-  const kept = ['data-panel', 'control-panel'];
+  // The user left Data Layers and Visual open on desktop.
+  const kept = ['data-panel', 'pp-toggles'];
   const { calls, press, collapsed } = fixture({ expanded: kept });
-  press('cameras');
-  assert.equal(collapsed('cctv-panel'), false);
-  assert.equal(collapsed('street-level-panel'), false);
-  press('search');
-  assert.equal(collapsed('cctv-panel'), true, 'Cameras put back on switch');
-  assert.equal(collapsed('location-bar'), false);
-  press('search');
+  press('context');
+  assert.equal(collapsed('global-context-panel'), false);
+  press('layers');
+  assert.equal(collapsed('global-context-panel'), true);
+  press('layers');
   for (const id of PANEL_IDS)
     assert.equal(collapsed(id), !kept.includes(id), `${id} is back as it was`);
   // Nothing a sheet does is the user's choice, persisted or shared.
@@ -288,33 +327,70 @@ test('sheets borrow panels and put them back exactly as they were', () => {
   assert.ok(!calls.some(({ panelId }) => kept.includes(panelId)));
 });
 
+test('a sheet repaints owed content of an already expanded panel before it is measured or focused', () => {
+  const { document, press, calls } = fixture({ expanded: ['data-panel'] });
+  press('more');
+  const dataPanel = document.getElementById('data-panel');
+  const rail = document.getElementById('left-panel-stack');
+  // Rows a refresh skipped while Data Layers sat behind the More sheet.
+  let rows = 'old';
+  const events = [];
+  const off = onPanelOpening(dataPanel, () => {
+    rows = 'current';
+    events.push('flush');
+  });
+  rail.getBoundingClientRect = () => {
+    events.push(`measure:${rows}`);
+    return { top: 0, height: 0 };
+  };
+  const query = dataPanel.querySelectorAll;
+  dataPanel.querySelectorAll = (selector) => {
+    events.push(`focus:${rows}`);
+    return query(selector);
+  };
+  try {
+    calls.length = 0;
+    press('layers');
+    // Already expanded: the sheet presents nothing through the panel chrome.
+    assert.deepEqual(
+      calls.filter(({ panelId }) => panelId === 'data-panel'),
+      [],
+    );
+    assert.equal(events[0], 'flush');
+    assert.ok(events.includes('measure:current'));
+    assert.ok(events.includes('focus:current'));
+    assert.ok(!events.some((event) => event.endsWith(':old')));
+  } finally {
+    off();
+  }
+});
+
 test('a panel the user changes inside a sheet stays as they left it', () => {
   const { press, collapsed, document } = fixture();
-  press('cameras');
-  // The user collapses CCTV inside the sheet (their own, persisted choice).
-  document.getElementById('cctv-panel').classList.add('collapsed');
-  press('cameras');
-  assert.equal(collapsed('cctv-panel'), true, 'their collapse is kept');
-  assert.equal(
-    collapsed('street-level-panel'),
-    true,
-    'the borrowed one is put back',
-  );
+  press('layers');
+  // The user collapses Data Layers inside the sheet (their own, persisted
+  // choice).
+  document.getElementById('data-panel').classList.add('collapsed');
+  press('layers');
+  assert.equal(collapsed('data-panel'), true, 'their collapse is kept');
 
   // Expanding one in a sheet is kept too, and later sheets respect it.
+  press('context');
+  press('context');
   press('layers');
-  document.getElementById('cctv-panel').classList.remove('collapsed');
+  document.getElementById('global-context-panel').classList.remove('collapsed');
   press('more');
   press('more');
-  assert.equal(collapsed('cctv-panel'), false);
+  assert.equal(collapsed('global-context-panel'), false);
 });
 
 test('focus moves into the sheet and returns to the tab on close', () => {
-  const { document, press, search, tab } = fixture();
-  press('search');
-  assert.equal(document.activeElement, search);
-  press('search');
-  assert.equal(document.activeElement, tab('search'));
+  const { document, press, tab } = fixture();
+  press('more');
+  const visual = document.getElementById('pp-toggles');
+  assert.equal(document.activeElement, visual.children[2]);
+  press('more');
+  assert.equal(document.activeElement, tab('more'));
 
   press('layers');
   const dataPanel = document.getElementById('data-panel');
@@ -329,17 +405,17 @@ test('focus moves into the sheet and returns to the tab on close', () => {
 
 test('the share link keeps the state from before the sheets', () => {
   const { shell, press, document, closedCount } = fixture({
-    expanded: ['street-level-panel'],
+    expanded: ['global-context-panel'],
   });
   assert.equal(shell.sharedCollapsed('data-panel'), undefined);
   press('layers');
   // Data Layers is open only because the sheet borrowed it.
   assert.equal(shell.sharedCollapsed('data-panel'), true);
-  assert.equal(shell.sharedCollapsed('street-level-panel'), false);
+  assert.equal(shell.sharedCollapsed('global-context-panel'), false);
   assert.equal(shell.sharedCollapsed('unrelated-panel'), undefined);
   // A user change inside the sheet is theirs to share.
-  document.getElementById('cctv-panel').classList.remove('collapsed');
-  assert.equal(shell.sharedCollapsed('cctv-panel'), false);
+  document.getElementById('pp-toggles').classList.remove('collapsed');
+  assert.equal(shell.sharedCollapsed('pp-toggles'), false);
   press('more');
   assert.equal(closedCount(), 0, 'switching sheets is not closing');
   press('more');
@@ -373,14 +449,14 @@ test('Escape closes the sheet only when nothing else took it', () => {
 
 test('share state and restores follow the preference, not layout collapse', () => {
   const { shell, press, collapsed, document } = fixture();
-  // Layout collapsed Street Level only for space; the user left it open.
-  const street = document.getElementById('street-level-panel');
-  street.classList.add('layout-auto-collapsed');
-  press('cameras');
-  assert.equal(shell.sharedCollapsed('street-level-panel'), false);
-  press('cameras');
+  // Layout collapsed Context only for space; the user left it open.
+  const context = document.getElementById('global-context-panel');
+  context.classList.add('layout-auto-collapsed');
+  press('context');
+  assert.equal(shell.sharedCollapsed('global-context-panel'), false);
+  press('context');
   assert.equal(
-    collapsed('street-level-panel'),
+    collapsed('global-context-panel'),
     false,
     'not turned into a real collapse',
   );
@@ -388,22 +464,65 @@ test('share state and restores follow the preference, not layout collapse', () =
 
 test('layout settling after a sheet opens is part of opening', () => {
   const { press, runFrames, collapsed, document } = fixture({
-    expanded: ['street-level-panel'],
+    expanded: ['global-context-panel'],
   });
-  press('cameras');
-  // A rail layout pass on the next frame collapses Street Level.
-  document.getElementById('street-level-panel').classList.add('collapsed');
+  press('context');
+  // A rail layout pass on the next frame collapses Context.
+  document.getElementById('global-context-panel').classList.add('collapsed');
   runFrames();
-  press('cameras');
-  assert.equal(collapsed('street-level-panel'), false, 'put back as it was');
+  press('context');
+  assert.equal(collapsed('global-context-panel'), false, 'put back as it was');
+});
+
+test('only taps on a tab toggle sheets', () => {
+  const { document, shell, press, tab } = fixture();
+  const click = (target) => {
+    const event = new Event('click', { cancelable: true });
+    Object.defineProperty(event, 'target', { value: target });
+    document.dispatchEvent(event);
+  };
+  press('layers');
+  // While a sheet is open the body carries data-mobile-sheet too, which the
+  // DOM mirrors in its dataset.
+  document.body.dataset.mobileSheet = 'layers';
+  click(document.getElementById('data-panel'));
+  assert.equal(shell.getSheet(), 'layers');
+  click(document.getElementById('mobile-tab-bar'));
+  assert.equal(shell.getSheet(), 'layers');
+  // A tap usually lands on the tab's icon or label.
+  const label = document.createElement('span');
+  tab('more').append(label);
+  click(label);
+  assert.equal(shell.getSheet(), 'more');
+});
+
+test('focus that moved before the tab bar renders stays where it went', () => {
+  const pending = [];
+  const { document, shell, press, tab } = fixture({
+    afterPublish: (callback) => pending.push(callback),
+  });
+  tab('layers').focus();
+  press('layers');
+  const elsewhere = document.getElementById('outside-field');
+  press('layers');
+  elsewhere.focus();
+  pending.splice(0).forEach((callback) => callback());
+  assert.equal(document.activeElement === elsewhere, true);
+  press('layers');
+  press('layers');
+  pending.splice(0).forEach((callback) => callback());
+  assert.equal(document.activeElement === tab('layers'), true);
+  assert.equal(shell.getSheet(), null);
 });
 
 test('the backdrop closes the open sheet', () => {
   const { document, shell, press } = fixture();
   press('context');
-  document
-    .getElementById('mobile-sheet-backdrop')
-    .dispatchEvent(new Event('click'));
+  const event = new Event('click');
+  Object.defineProperty(event, 'target', {
+    value: document.getElementById('mobile-sheet-backdrop'),
+  });
+  document.dispatchEvent(event);
   assert.equal(shell.getSheet(), null);
 });
 
@@ -434,25 +553,50 @@ test('desktop widths never see the shell; crossing to desktop restores it', () =
     'width=device-width, initial-scale=1.0',
   );
 
-  const phone = fixture({ expanded: ['street-level-panel'] });
+  const phone = fixture({ expanded: ['global-context-panel'] });
   assert.match(phone.viewport.getAttribute('content'), /viewport-fit=cover$/);
-  phone.press('cameras');
+  phone.press('context');
   phone.resize(false);
   assert.equal(phone.shell.getSheet(), null);
   assert.equal(phone.document.body.classList.contains('mobile-shell'), false);
-  assert.equal(phone.collapsed('cctv-panel'), true);
-  assert.equal(phone.collapsed('street-level-panel'), false);
+  assert.equal(phone.collapsed('global-context-panel'), false);
   assert.equal(
     phone.viewport.getAttribute('content'),
     'width=device-width, initial-scale=1.0',
   );
 });
 
+test('the shell publishes whether it is on and which sheet is open', () => {
+  const phone = fixture();
+  assert.deepEqual(phone.views.at(-1), {
+    enabled: true,
+    sheet: null,
+    tabs: MOBILE_TABS,
+  });
+  phone.press('context');
+  assert.deepEqual(phone.views.at(-1), {
+    enabled: true,
+    sheet: 'context',
+    tabs: MOBILE_TABS,
+  });
+  phone.resize(false);
+  assert.deepEqual(phone.views.at(-1), {
+    enabled: false,
+    sheet: null,
+    tabs: MOBILE_TABS,
+  });
+  const desktop = fixture({ mobile: false });
+  assert.deepEqual(desktop.views, [
+    { enabled: false, sheet: null, tabs: MOBILE_TABS },
+  ]);
+});
+
 test('destroy puts panels back and removes the shell', () => {
-  const { document, shell, press, viewport, collapsed } = fixture();
+  const { document, shell, views, press, viewport, collapsed } = fixture();
   press('layers');
   shell.destroy();
   assert.equal(collapsed('data-panel'), true);
+  assert.equal(views.at(-1), null);
   assert.equal(document.getElementById('mobile-tab-bar'), null);
   assert.equal(document.getElementById('mobile-sheet-backdrop'), null);
   assert.equal(document.body.classList.contains('mobile-shell'), false);
@@ -482,37 +626,101 @@ test('the phone shell keeps the required attribution visible', () => {
   };
   const lift = (block) =>
     Number(
-      /bottom: calc\(var\(--mobile-tab-space\) \+ (\d+)px\)/.exec(block)?.[1],
+      /bottom: calc\(var\(--mobile-tab-space\) \+ (\d+)px \+ var\(--world-timeline-lift, 0px\)\)/.exec(
+        block,
+      )?.[1],
     );
   const z = (block) => Number(/z-index: (\d+);/.exec(block)?.[1]);
   const idleCredit = rule(
     'body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #cesium-credits',
   );
-  const dock = rule('body.mobile-shell #command-dock');
-  const voice = rule('body.mobile-shell #command-dock #gev-voice-control');
-  const voiceHeightPx = Number(/height: ([\d.]+)rem/.exec(voice)[1]) * 16;
-  // Idle: the credit line clears the voice bar, which clears the tab bar.
-  assert.ok(lift(idleCredit) > lift(dock) + voiceHeightPx);
+  const idleUnifiedCredit = rule(
+    'body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #gev-credits',
+  );
+  // The dock (omnibar-dock.css, 56px tall) floats over the tab bar and the
+  // unified attribution footer band, rising over the World Timeline together.
+  const floor = Number(
+    /--omnibar-dock-bottom: calc\(var\(--mobile-tab-space\) \+ (\d+)px\);/.exec(
+      css,
+    )?.[1],
+  );
+  assert.match(
+    css,
+    /--omnibar-dock-raised: max\(calc\(var\(--omnibar-dock-bottom\) \+ var\(--world-timeline-lift, 0px\)\),/,
+  );
+  // Idle: unified attribution (#gev-credits) sits cleanly inside the footer
+  // band beneath the dock with Google's >=5dp bottom and >=10dp top clear
+  // space; legacy #cesium-credits clears above the dock.
+  assert.ok(floor > 0);
+  assert.ok(lift(idleUnifiedCredit) >= 5);
+  assert.ok(lift(idleUnifiedCredit) + 16 + 10 <= floor);
+  assert.match(idleUnifiedCredit, /\) !important;/);
+  assert.doesNotMatch(
+    idleUnifiedCredit,
+    /display:\s*none|visibility:\s*hidden|opacity:\s*0|scale:/,
+  );
+  assert.ok(lift(idleCredit) >= floor + 56 + 6);
   // It must beat the dock's :has() placements, so the offset is !important.
   assert.match(idleCredit, /\) !important;/);
   assert.doesNotMatch(
     idleCredit,
     /display:\s*none|visibility:\s*hidden|opacity:\s*0/,
   );
+  // A long credit line (map plus outline credits) wraps inside the screen:
+  // it wraps, and the box gets a real width, set before the 0.8 scale, so it
+  // is divided by it.
+  assert.match(idleCredit, /white-space: normal;/);
+  assert.match(
+    idleCredit,
+    /[^-]width: calc\(\(100vw - 20px\) \/ 0\.8\) !important;/,
+  );
+  assert.match(idleCredit, /max-width: none !important;/);
+  assert.match(idleCredit, /scale: 0\.8;/);
+  // Keyboard open: unified attribution lifts above the raised Omnibar dock.
+  const keyboardCredit = rule(
+    'body.mobile-shell.mobile-keyboard-open:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #gev-credits',
+  );
+  assert.match(
+    keyboardCredit,
+    /bottom: calc\(var\(--omnibar-dock-raised,.+\) \+ 56px \+ 6px\) !important;/,
+  );
   // Open sheet: above everything the sheet covers, drawn above the sheets.
   const sheetCredit = rule(
     'body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #cesium-credits',
+  );
+  const sheetUnifiedCredit = rule(
+    'body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #gev-credits',
   );
   assert.match(
     sheetCredit,
     /bottom: calc\(var\(--mobile-sheet-cover, 0px\) \+ 6px\) !important;/,
   );
-  const openDock = rule('body.mobile-shell[data-mobile-sheet] #command-dock');
-  const railSheet = rule(
-    "body.mobile-shell[data-mobile-sheet='more'] #right-context-rail",
+  assert.match(
+    sheetUnifiedCredit,
+    /bottom: calc\(var\(--mobile-sheet-cover, 0px\) \+ 6px\) !important;/,
   );
-  assert.ok(z(sheetCredit) > z(openDock));
+  // An open sheet puts the dock away rather than covering or crowding it.
+  assert.match(
+    css,
+    /&\[data-mobile-sheet\] :is\(#command-dock, #gev-omnibar\) \{ display: none; \}/,
+  );
+  const railSheet = rule(
+    "body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack",
+  );
   assert.ok(z(sheetCredit) > z(railSheet));
+  assert.ok(z(sheetUnifiedCredit) > z(railSheet));
+});
+
+test("a place card's line, figures and lists take the full width of the phone card", () => {
+  const css = readFileSync(
+    new URL('./styles/mobile-shell.css', import.meta.url),
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  const selector = 'body.mobile-shell #entity-card > .place-details--ordered > * {';
+  const start = css.indexOf(selector);
+  assert.notEqual(start, -1, 'missing rule for the place card wrappers');
+  const block = css.slice(start, css.indexOf('}', start));
+  assert.ok(block.includes('grid-column: 1 / -1'), block);
 });
 
 function touchEvent(
@@ -621,7 +829,7 @@ test('native controls and custom sliders keep touch gestures', () => {
     if (tag === 'editable') control.setAttribute('contenteditable', 'true');
     const child = document.createElement('span');
     control.append(child);
-    document.getElementById('control-panel').append(control);
+    document.getElementById('pp-toggles').append(control);
     touchEvent(document, 'touchstart', child);
     assert.equal(
       touchEvent(document, 'touchmove', child, { y: 120 }).defaultPrevented,
@@ -688,156 +896,17 @@ test('touches outside the active sheet and destroyed listeners cannot dismiss or
   assert.equal(shell.getSheet(), null);
 });
 
-test('the tab-open callback reports only a successful manual opening', () => {
-  const opened = [];
-  const phone = fixture({ onTabOpened: (sheet) => opened.push(sheet) });
-  phone.shell.setSheet('context');
-  assert.deepEqual(opened, []);
+test('opening the Context tab only presents its panel and starts no Context mode', () => {
+  const phone = fixture();
   phone.press('context');
-  assert.deepEqual(opened, [], 'closing is not a new context request');
-  phone.press('context');
-  assert.deepEqual(opened, ['context']);
-  phone.setBodyClass('cockpit-mode');
-  phone.press('context');
+  assert.equal(phone.shell.getSheet(), 'context');
   assert.deepEqual(
-    opened,
-    ['context'],
-    'blocked sheets cannot activate a mode',
+    phone.calls.map(({ panelId, collapsed }) => ({ panelId, collapsed })),
+    [{ panelId: 'global-context-panel', collapsed: false }],
   );
+  // The application shell no longer starts Contacts when the tab opens.
+  assert.equal(StyleManager.prototype._onMobileTabOpened, undefined);
   phone.shell.destroy();
-});
-
-test('manual Context opens the existing transaction without disabling the tracked aircraft', async () => {
-  const calls = [];
-  const tracked = { layerId: 'flights', icao24: 'abc123', callsign: 'EJA225' };
-  const viewer = { trackedEntity: { gevTrackedId: 'flights:abc123' } };
-  const entity = viewer.trackedEntity;
-  const enabled = new Set(['flights', 'weather']);
-  const controls = new ContextControls({
-    elements: {},
-    installations: {},
-    actions: {
-      getCockpit: () => null,
-      claimVisualAuthority: () => calls.push('claim'),
-      syncDetection() {},
-      scheduleLayout() {},
-      showToast() {},
-    },
-  });
-  controls.connect({
-    layers: new Map(
-      ['flights', 'weather', 'military-awareness'].map((id) => [id, {}]),
-    ),
-    getEnabledLayerIds: () => [...enabled],
-    getLayerParams: () => ({}),
-    isEffectivelyEnabled: (id) => enabled.has(id),
-    isEnabled: (id) => enabled.has(id),
-    setLayerParams: (id, params) => calls.push({ id, params }),
-    setEnabled: async (id, value) => {
-      calls.push({ id, value });
-      if (!value) enabled.delete(id);
-      if (id === 'flights' && !value) viewer.trackedEntity = null;
-      return true;
-    },
-    _setEnabledWithIntent: (id, value) => {
-      calls.push({ id, value });
-      enabled.add(id);
-      return { intentEpoch: 1, promise: Promise.resolve(true) };
-    },
-  });
-  const shell = {
-    cockpitView: {
-      readAircraftInfo: () => (viewer.trackedEntity ? tracked : null),
-    },
-    getAircraftTrackingTarget: StyleManager.prototype.getAircraftTrackingTarget,
-    getContextModeState: () => controls.getContextModeState(),
-    setContextMode: (mode) => controls.setContextMode(mode),
-    _showToast: () => assert.fail('successful entry must not report a failure'),
-  };
-  try {
-    assert.equal(
-      await StyleManager.prototype._onMobileTabOpened.call(shell, 'context'),
-      true,
-    );
-    assert.equal(controls.getContextModeState().mode, 'flights');
-    assert.equal(viewer.trackedEntity, entity);
-    assert.deepEqual(shell.getAircraftTrackingTarget(), {
-      layerId: 'flights',
-      id: 'abc123',
-    });
-    assert.ok(enabled.has('flights'));
-    assert.ok(
-      calls.some(
-        (call) => call.id === 'military-awareness' && call.value === true,
-      ),
-    );
-    assert.ok(!calls.some((call) => call.id === 'flights'));
-    const count = calls.length;
-    assert.equal(
-      await StyleManager.prototype._onMobileTabOpened.call(shell, 'context'),
-      false,
-    );
-    assert.equal(
-      calls.length,
-      count,
-      'an already active Contacts session is not restarted',
-    );
-  } finally {
-    controls.stop();
-    controls.disconnect();
-  }
-});
-
-test('manual Context respects Space Missions, busy transitions, missing tracks and disposal', async () => {
-  for (const state of [
-    { mode: 'space-missions' },
-    { mode: 'flights' },
-    { changing: true },
-    { entering: 'space-missions' },
-    { noTrack: true },
-    { disposed: true },
-    { sheet: 'layers' },
-  ]) {
-    const shell = {
-      _disposed: state.disposed,
-      getContextModeState: () => state,
-      getAircraftTrackingTarget: () =>
-        state.noTrack ? null : { layerId: 'flights', id: 'abc123' },
-      setContextMode: () =>
-        assert.fail('guarded tab must not mutate Context or tracking'),
-    };
-    assert.equal(
-      await StyleManager.prototype._onMobileTabOpened.call(
-        shell,
-        state.sheet || 'context',
-      ),
-      false,
-    );
-  }
-});
-
-test('failed mobile Contacts entry uses the existing notice and cancelled/disposed entries stay quiet', async () => {
-  for (const outcome of ['failure', 'throw', 'cancelled', 'disposed']) {
-    const notices = [];
-    const shell = {
-      getContextModeState: () => ({ mode: null }),
-      getAircraftTrackingTarget: () => ({ layerId: 'flights', id: 'abc123' }),
-      setContextMode: async () => {
-        if (outcome === 'throw') throw new Error('source unavailable');
-        if (outcome === 'disposed') shell._disposed = true;
-        return { ok: false, cancelled: outcome === 'cancelled' };
-      },
-      _showToast: (message) => notices.push(message),
-    };
-    assert.equal(
-      await StyleManager.prototype._onMobileTabOpened.call(shell, 'context'),
-      false,
-    );
-    assert.equal(
-      notices.length,
-      ['failure', 'throw'].includes(outcome) ? 1 : 0,
-    );
-  }
 });
 
 test('a slow downward pull is claimed before Android native scroll takes ownership', () => {
@@ -862,4 +931,85 @@ test('a slow downward pull is claimed before Android native scroll takes ownersh
   touchEvent(document, 'touchend', panel, { y: 175 });
   assert.equal(shell.getSheet(), null);
   shell.destroy();
+});
+
+test('the phone tab bar routes Space Missions through Context', () => {
+  assert.equal(sheetForPanelId('space-missions-panel'), null);
+  assert.deepEqual(
+    MOBILE_TABS.map((tab) => tab.sheet),
+    ['layers', 'context', 'more'],
+  );
+});
+
+test('a phone keyboard lifts the dock by the height it covers', () => {
+  const viewport = new EventTarget();
+  Object.assign(viewport, { height: 844, offsetTop: 0 });
+  const innerHeight = globalThis.innerHeight;
+  globalThis.innerHeight = 844;
+  try {
+    const { document, field, shell, resize, runFrames } = fixture({
+      visualViewport: viewport,
+    });
+    const inset = () =>
+      document.body.style.values.get('--mobile-keyboard-inset');
+    assert.equal(inset(), '0px');
+    field.focus();
+    document.dispatchEvent(new Event('focusin'));
+    viewport.height = 500;
+    viewport.dispatchEvent(new Event('resize'));
+    assert.equal(inset(), '344px');
+    assert.equal(
+      document.body.classList.contains('mobile-keyboard-open'),
+      true,
+    );
+    // The page scrolled under the keyboard: the cover is what is below.
+    viewport.offsetTop = 40;
+    viewport.dispatchEvent(new Event('scroll'));
+    assert.equal(inset(), '304px');
+    // Without a field in focus (a pinch zoom), nothing is covered.
+    field.blur();
+    document.dispatchEvent(new Event('focusout'));
+    runFrames();
+    assert.equal(inset(), '0px');
+    assert.equal(
+      document.body.classList.contains('mobile-keyboard-open'),
+      false,
+    );
+    resize(false);
+    assert.equal(inset(), undefined);
+    resize(true);
+    shell.destroy();
+    assert.equal(inset(), undefined);
+  } finally {
+    globalThis.innerHeight = innerHeight;
+  }
+});
+
+// The phone's back gesture on the Context sheet: a swipe across it steps back
+// through the cards opened from a card, even scrolled down; without a card
+// to return to, the swipe stays the page's.
+test('a rightward swipe on the Context sheet steps back to the previous card', () => {
+  for (const [history, scrolledTop, expected] of [
+    [true, 0, 1],
+    [true, 60, 1],
+    [false, 0, 0],
+  ]) {
+    let steps = 0;
+    const { document, shell, press } = fixture({
+      canStepBack: () => history,
+      stepBack: () => {
+        steps += 1;
+      },
+    });
+    press('context');
+    const panel = document.getElementById('global-context-panel');
+    document.getElementById('right-context-rail').scrollTop = scrolledTop;
+    touchEvent(document, 'touchstart', panel);
+    const move = touchEvent(document, 'touchmove', panel, { x: 90, y: 14 });
+    assert.equal(move.defaultPrevented, history);
+    touchEvent(document, 'touchend', panel, { x: 90, y: 14 });
+    assert.equal(steps, expected);
+    assert.equal(shell.getSheet(), 'context', 'the sheet stays open');
+    shell.destroy();
+  }
 });

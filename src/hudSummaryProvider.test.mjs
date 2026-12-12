@@ -6,7 +6,12 @@ import {
   handleHudSummary,
   resolveHudSummaryProvider,
 } from '../server/providers/openai/hud-summary.js';
-import { HUD_SUMMARY_INSTRUCTIONS } from './hudSummaryResponse.js';
+import {
+  HUD_SUMMARY_INSTRUCTIONS,
+  HUD_SUMMARY_RESPONSE_FORMAT,
+  hudSummaryInput,
+  hudSummaryInstructions,
+} from './hudSummaryResponse.js';
 import { KEY_SETUP_KEYS } from './keySetupCore.mjs';
 
 /** Set an env var for one test and put the old value back afterwards. */
@@ -34,12 +39,16 @@ function stubFetch(t, reply) {
   return calls;
 }
 
-function request(handler, remoteAddress) {
+function request(
+  handler,
+  remoteAddress,
+  { method = 'POST', url = '/', context = { view: 'Austin' } } = {},
+) {
   return new Promise((resolve, reject) => {
-    const req = Readable.from([Buffer.from('{"view":"Austin"}')]);
+    const req = Readable.from([Buffer.from(JSON.stringify(context))]);
     Object.assign(req, {
-      method: 'POST',
-      url: '/',
+      method,
+      url,
       headers: { host: 'localhost:4173', 'content-type': 'application/json' },
       socket: { remoteAddress },
     });
@@ -129,7 +138,10 @@ test('a Gemini-only install gets its HUD summary from one stateless interaction'
           content: [
             {
               type: 'text',
-              text: 'Austin downtown, traffic flowing, nominal.',
+              text: JSON.stringify({
+                summary: 'Austin downtown, traffic flowing, nominal.',
+                feedState: null,
+              }),
             },
           ],
         },
@@ -139,7 +151,11 @@ test('a Gemini-only install gets its HUD summary from one stateless interaction'
   const result = await request(handleHudSummary, '10.0.0.1');
   assert.deepEqual(result, {
     status: 200,
-    body: { summary: 'Austin downtown traffic flowing nominal', error: null },
+    body: {
+      summary: 'Austin downtown traffic flowing nominal',
+      feedState: null,
+      error: null,
+    },
   });
   assert.equal(calls.length, 1);
   assert.equal(
@@ -151,10 +167,66 @@ test('a Gemini-only install gets its HUD summary from one stateless interaction'
     'fixture-gemini-secret',
   );
   assert.equal(calls[0].body.model, GEMINI_HUD_SUMMARY_MODEL_DEFAULT);
+  assert.equal(calls[0].init.redirect, 'error');
   assert.equal(calls[0].body.system_instruction, HUD_SUMMARY_INSTRUCTIONS);
   assert.equal(calls[0].body.input, '{"view":"Austin"}');
   assert.equal(calls[0].body.store, false);
-  assert.equal(calls[0].body.generation_config.thinking_level, 'minimal');
+  assert.deepEqual(calls[0].body.generation_config, {
+    max_output_tokens: 200,
+    thinking_level: 'minimal',
+    thinking_summaries: 'none',
+  });
+  // The same {summary, feedState} object the OpenAI request asks for.
+  assert.deepEqual(calls[0].body.response_format, {
+    type: 'text',
+    mime_type: 'application/json',
+    schema: HUD_SUMMARY_RESPONSE_FORMAT.schema,
+  });
+});
+
+test('Gemini gets the view language and returns the canonical feed state', async (t) => {
+  keys(t, { gemini: 'g' });
+  const context = { view: 'Austin', locale: 'de' };
+  const calls = stubFetch(t, () =>
+    Response.json({
+      status: 'completed',
+      steps: [
+        {
+          type: 'model_output',
+          content: [
+            {
+              type: 'text',
+              text: '{"summary":"Austin Innenstadt Verkehr","feedState":"stale"}',
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  const result = await request(handleHudSummary, '10.0.0.6', { context });
+  assert.deepEqual(result.body, {
+    summary: 'Austin Innenstadt Verkehr',
+    feedState: 'stale',
+    error: null,
+  });
+  assert.equal(calls[0].body.system_instruction, hudSummaryInstructions('de'));
+  assert.equal(calls[0].body.input, hudSummaryInput(context));
+});
+
+test('the capability probe is true for a Gemini-only install and false for a pinned provider without its key', async (t) => {
+  const probe = async () =>
+    (
+      await request(handleHudSummary, '10.0.0.7', {
+        method: 'GET',
+        url: '/status',
+      })
+    ).body.configured;
+  keys(t, { gemini: 'g' });
+  assert.equal(await probe(), true);
+  keys(t, { openai: 'o', provider: 'gemini' });
+  assert.equal(await probe(), false);
+  keys(t, {});
+  assert.equal(await probe(), false);
 });
 
 test('a Gemini failure keeps its status and never relays Google wording', async (t) => {
@@ -168,7 +240,11 @@ test('a Gemini failure keeps its status and never relays Google wording', async 
   const result = await request(handleHudSummary, '10.0.0.2');
   assert.deepEqual(result, {
     status: 429,
-    body: { summary: null, error: 'Gemini HUD summary request failed' },
+    body: {
+      summary: null,
+      feedState: null,
+      error: 'Gemini HUD summary request failed',
+    },
   });
 });
 
@@ -186,19 +262,28 @@ test('an unusable GEMINI_HUD_SUMMARY_MODEL fails closed before any request', asy
 test('with both keys the existing OpenAI request is what goes out', async (t) => {
   keys(t, { openai: 'o', gemini: 'g' });
   const calls = stubFetch(t, () =>
-    Response.json({ output_text: 'Austin skyline clear nominal feeds' }),
+    Response.json({
+      output_text:
+        '{"summary":"Austin skyline clear nominal feeds","feedState":null}',
+    }),
   );
   const result = await request(handleHudSummary, '10.0.0.4');
-  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, {
+    summary: 'Austin skyline clear nominal feeds',
+    feedState: null,
+    error: null,
+  });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://api.openai.com/v1/responses');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer o');
+  assert.equal(calls[0].init.redirect, 'error');
   assert.deepEqual(calls[0].body, {
     model: 'gpt-5-nano',
     instructions: HUD_SUMMARY_INSTRUCTIONS,
     input: '{"view":"Austin"}',
+    text: { format: HUD_SUMMARY_RESPONSE_FORMAT },
     reasoning: { effort: 'minimal' },
-    max_output_tokens: 100,
+    max_output_tokens: 200,
   });
 });
 

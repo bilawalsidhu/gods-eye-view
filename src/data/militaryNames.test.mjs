@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import {
+  anchorMilitaryRecord,
+  MILITARY_PARENT_AREA_RATIO,
   loadMilitaryNames,
   militaryOsmKey,
   nameMilitaryFragment,
@@ -12,10 +14,7 @@ import {
 } from './militaryNames.js';
 import { decodeOpenFreeMapMilitaryTile } from '../sources/openFreeMap.js';
 import { createControls } from '../layers/installations/controls.js';
-import {
-  mergeMilitaryFragments,
-  militaryNameInView,
-} from '../sources/militaryTileGeometry.js';
+import { mergeMilitaryFragments } from '../sources/militaryTileGeometry.js';
 
 const sites = [
   ['w27894251', 'Camp Mabry'],
@@ -166,56 +165,153 @@ test('wide views rank and thin names within a bounded viewport, including the da
   }
 });
 
-test('a close view keeps the parent name inside its polygon when the usual label is off-screen', () => {
-  const record = {
-    id: 'osm:military:w1',
-    namedArea: true,
-    name: 'Parent base',
-    longitude: 1,
-    latitude: 1,
-    footprints: [
-      [
-        [
-          [0, 0],
-          [10, 0],
-          [10, 10],
-          [0, 10],
-          [0, 0],
-        ],
-      ],
-    ],
+test('an Overpass way or relation stands at its names-pack label point, and an unnamed one at its remembered point', async () => {
+  const names = await loadMilitaryNames();
+  const fort = names.byId.get('r130448');
+  const anchors = new Map();
+  // Overpass gives a relation only its bounds midpoint.
+  const relation = {
+    id: 'osm:relation:130448',
+    name: 'Fort Campbell',
+    longitude: -87.6139,
+    latitude: 36.63115,
   };
-  const visible = militaryNameInView(record, {
-    west: 5,
-    south: 5,
-    east: 6,
-    north: 6,
+  const anchored = anchorMilitaryRecord(relation, names, anchors);
+  assert.equal(anchored.id, relation.id);
+  assert.deepEqual(
+    [anchored.longitude, anchored.latitude],
+    [fort.longitude, fort.latitude],
+  );
+  // Before the pack loads the record keeps its own point, which a later
+  // loaded pack still overrides.
+  assert.equal(anchorMilitaryRecord(relation, null, anchors), relation);
+  assert.deepEqual(
+    [
+      anchorMilitaryRecord(relation, names, anchors).longitude,
+      anchorMilitaryRecord(relation, names, anchors).latitude,
+    ],
+    [fort.longitude, fort.latitude],
+  );
+
+  const way = { id: 'osm:way:900000001', longitude: 5, latitude: 6 };
+  assert.equal(anchorMilitaryRecord(way, names, anchors), way);
+  assert.deepEqual(anchors.get('w900000001'), [5, 6]);
+  // A later answer with another midpoint does not move it.
+  const later = anchorMilitaryRecord(
+    { ...way, longitude: 5.5, latitude: 6.5 },
+    names,
+    anchors,
+  );
+  assert.deepEqual([later.longitude, later.latitude], [5, 6]);
+  // A point a tile view already found for the same way wins.
+  anchors.set('w900000002', [1, 2]);
+  const drawn = anchorMilitaryRecord(
+    { id: 'osm:way:900000002', longitude: 9, latitude: 9 },
+    names,
+    anchors,
+  );
+  assert.deepEqual([drawn.longitude, drawn.latitude], [1, 2]);
+  // A node is a point already.
+  const node = { id: 'osm:node:130448', longitude: 3, latitude: 4 };
+  assert.equal(anchorMilitaryRecord(node, names, anchors), node);
+  assert.equal(anchors.has('n130448'), false);
+});
+
+test('a wide view draws a base as one point: the areas within it never stand beside it or in its place', async () => {
+  const names = await loadMilitaryNames();
+  const fort = names.byId.get('r130448');
+  // Fort Campbell's cantonment and airfields lie within its bounds.
+  for (const child of ['r11893888', 'r4675387', 'r12094616']) {
+    assert.equal(names.byId.get(child).within, 'r130448');
+    assert.ok(
+      fort.areaM2 >= names.byId.get(child).areaM2 * MILITARY_PARENT_AREA_RATIO,
+    );
+  }
+  assert.equal(fort.within, undefined);
+  const parts = new Set(
+    names.records.filter((r) => r.within === 'r130448').map((r) => r.id),
+  );
+  assert.ok(parts.size >= 3);
+  // Every wide zoom and pan that holds the base's point draws the base and
+  // none of its parts.
+  for (const halfWidth of [5.5, 7, 10, 14, 20])
+    for (const [dx, dy] of [
+      [0, 0],
+      [3, 1],
+      [-4, -2],
+    ]) {
+      const box = {
+        west: fort.longitude + dx - halfWidth,
+        east: fort.longitude + dx + halfWidth,
+        south: fort.latitude + dy - halfWidth * 0.6,
+        north: fort.latitude + dy + halfWidth * 0.6,
+      };
+      const drawn = militaryNamesInView(names, box).records;
+      assert.ok(
+        drawn.some((r) => r.id === fort.id),
+        `Fort Campbell is drawn at ${halfWidth}° (${dx}, ${dy})`,
+      );
+      assert.deepEqual(
+        drawn.filter((r) => parts.has(r.id)),
+        [],
+      );
+    }
+  // A query still lists every site.
+  const all = militaryNamesInView(
+    names,
+    { west: -88, south: 36.4, east: -87.3, north: 36.8 },
+    Infinity,
+    false,
+  ).records;
+  assert.ok(all.some((r) => r.id === 'osm:military:r4675387'));
+  assert.ok(all.some((r) => r.id === fort.id));
+});
+
+test('display cells belong to the world: a pan swaps no drawn site and a zoom only adds or only removes', async () => {
+  const names = await loadMilitaryNames();
+  const view = (longitude, latitude, halfWidth) => ({
+    west: longitude - halfWidth,
+    east: longitude + halfWidth,
+    south: latitude - halfWidth * 0.6,
+    north: latitude + halfWidth * 0.6,
   });
-  assert.equal(visible.id, record.id);
-  assert.deepEqual([visible.longitude, visible.latitude], [5.5, 5.5]);
-  assert.equal(
-    militaryNameInView(record, { west: 0, south: 0, east: 2, north: 2 }),
-    record,
-  );
-  const hole = {
-    ...record,
-    footprints: [
-      [
-        record.footprints[0][0],
-        [
-          [4, 4],
-          [7, 4],
-          [7, 7],
-          [4, 7],
-          [4, 4],
-        ],
-      ],
-    ],
-  };
-  assert.equal(
-    militaryNameInView(hole, { west: 5, south: 5, east: 6, north: 6 }),
-    hole,
-  );
+  const inside = (record, box) =>
+    record.longitude >= box.west &&
+    record.longitude <= box.east &&
+    record.latitude >= box.south &&
+    record.latitude <= box.north;
+  const drawnIn = (box) =>
+    new Map(militaryNamesInView(names, box).records.map((r) => [r.id, r]));
+  // Pans of a twentieth of the view: what both views hold is drawn the same.
+  let previousBox = view(-87.6, 36.6, 6);
+  let previous = drawnIn(previousBox);
+  for (let step = 1; step <= 12; step++) {
+    const box = view(-87.6 + step * 0.6, 36.6 + step * 0.2, 6);
+    const drawn = drawnIn(box);
+    for (const [id, record] of drawn)
+      if (inside(record, previousBox))
+        assert.ok(previous.has(id), `${record.name} appeared without moving`);
+    for (const [id, record] of previous)
+      if (inside(record, box))
+        assert.ok(drawn.has(id), `${record.name} vanished without moving`);
+    previousBox = box;
+    previous = drawn;
+  }
+  // Zooming out: no site is drawn in the area the closer view already held
+  // unless it was drawn there before. Zooming in: none drawn before and
+  // still in view is dropped.
+  const widths = [5.2, 5.6, 6, 7, 8, 9, 11, 13, 16, 20];
+  for (let i = 1; i < widths.length; i++) {
+    const near = view(-87.6, 36.6, widths[i - 1]);
+    const closer = drawnIn(near);
+    const wider = drawnIn(view(-87.6, 36.6, widths[i]));
+    for (const [id, record] of wider)
+      if (inside(record, near))
+        assert.ok(
+          closer.has(id),
+          `${record.name} replaced another site zooming out to ${widths[i]}°`,
+        );
+  }
 });
 
 test('queries can take every named site in a box instead of one per display cell', async () => {

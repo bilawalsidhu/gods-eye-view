@@ -9,11 +9,12 @@ import {
 } from '../testSupport/geminiNativeHarness.mjs';
 import { createGevActionRunner } from './gevActions.js';
 import { createVoiceSession } from './session.js';
-import { DataLayerManager } from '../data/manager.js';
+import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 
 const viewerFixture = () => ({
   clock: { onTick: { addEventListener: () => () => {} } },
   camera: { moveEnd: { addEventListener() {} } },
+  canvas: { addEventListener() {}, removeEventListener() {} },
   scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
 });
 const request = (ws, id, name, args = {}) =>
@@ -592,8 +593,8 @@ for (const phase of ['prepared', 'preflight', 'settling']) {
       assert.equal(playCalls, phase === 'preflight' ? 2 : 1);
       assert.equal(
         h.c.isActive(),
-        false,
-        'fresh typed Radio handoff alone ends voice',
+        true,
+        'voice stays open while the fresh Radio handoff plays',
       );
     } finally {
       settleResult.resolve();

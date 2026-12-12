@@ -1,11 +1,11 @@
 import { retroShader } from '../styles/retro.js';
 import { animeShader } from '../styles/anime.js';
 import { noirShader } from '../styles/noir.js';
-import { snowShader } from '../styles/snow.js';
 import { nightVisionShader } from '../styles/surveillance.js';
 import { thermalShader } from '../styles/thermal.js';
 import { BLOOM_INTENSITY_DEFAULT } from '../bloom.js';
-import { msg } from '../i18n/index.js';
+import { msg } from '../i18n/marker.js';
+import { STYLE_ORDER } from './styleOrder.js';
 
 /** Duration (ms) for shader intensity crossfade between style presets. */
 export const TRANSITION_DURATION_MS = 500;
@@ -16,18 +16,102 @@ export const STYLES = {
   thermal: thermalShader,
   anime: animeShader,
   noir: noirShader,
-  snow: snowShader,
 };
+
+export { STYLE_ORDER, STYLE_KEYS } from './styleOrder.js';
+
+/**
+ * The Look panel's buttons, in STYLE_ORDER. English source text: render
+ * through t().
+ */
+export const STYLE_PRESET_BUTTONS = Object.freeze(
+  [
+    {
+      name: 'normal',
+      icon: '◯',
+      label: msg('Normal'),
+      title: msg('Show the globe without a visual filter.'),
+    },
+    {
+      name: 'thermal',
+      icon: '◈',
+      label: msg('FLIR'),
+      title: msg(
+        'Simulate FLIR-style thermal contrast. Turn up Ironbow for color.',
+      ),
+    },
+    {
+      name: 'surveillance',
+      icon: '☾',
+      label: msg('NVG'),
+      title: msg(
+        'Simulate night-vision goggles with green intensification and a tube vignette.',
+      ),
+    },
+    {
+      name: 'retro',
+      icon: '▦',
+      label: msg('CRT'),
+      title: msg(
+        'Emulate a green phosphor CRT with scanlines and screen curvature.',
+      ),
+    },
+    {
+      name: 'noir',
+      icon: '◐',
+      label: msg('Noir'),
+      title: msg('Apply high-contrast monochrome film-noir grading.'),
+    },
+    {
+      name: 'anime',
+      icon: '✦',
+      label: msg('Anime'),
+      title: msg('Apply bright cel-shaded color and illustrated outlines.'),
+    },
+  ]
+    .sort((a, b) => STYLE_ORDER.indexOf(a.name) - STYLE_ORDER.indexOf(b.name))
+    .map((button) =>
+      Object.freeze({
+        ...button,
+        key: String(STYLE_ORDER.indexOf(button.name) + 1),
+      }),
+    ),
+);
+
+/**
+ * A style's canonical parameters: its shader's defaults. Every way into a
+ * style (the Look panel, the 1-6 keys, Cockpit's vision selector) starts
+ * from these, so the picture never depends on how it was entered.
+ * @param {string} styleName
+ * @returns {Record<string, number>}
+ */
+export function canonicalStyleParams(styleName) {
+  const uniforms = STYLES[styleName]?.uniforms;
+  if (!uniforms) return {};
+  return Object.fromEntries(
+    Object.entries(uniforms).map(([key, meta]) => [key, meta.default]),
+  );
+}
+
+/**
+ * The parameters a style shows on entry: its canonical ones, with the
+ * values the user set by hand (a slider, a share link) kept.
+ * @param {string} styleName
+ * @param {Record<string, number> | null | undefined} overrides
+ * @returns {Record<string, number>}
+ */
+export function resolveStyleParams(styleName, overrides) {
+  const params = canonicalStyleParams(styleName);
+  for (const [key, value] of Object.entries(overrides || {}))
+    if (Object.hasOwn(params, key) && Number.isFinite(value))
+      params[key] = value;
+  return params;
+}
 
 /**
  * The tactical detection look: Dense at 75%.
  *
- * Owner playtest 2026-08-18: "detection mode… 75% weighted, with the 16% fade
- * and 5% outside, whatever we had. I want that as the default. It should just
- * happen." Fade and outside opacity live in GLOBAL_POST_DEFAULTS, so "whatever
- * we had" still needs nothing here — but they are 7% and 1% now, the outside
- * default having moved 5 → 3 → 1 as the owner locked final tuning after field trials (2026-08-24). What the quote asked for is the
- * baseline of the day, not the two numbers it happened to name.
+ * Fade and outside opacity live in GLOBAL_POST_DEFAULTS.
  *
  * ONE object, shared by the first-load baseline below, by every military style,
  * AND by the Contacts context mode (which OWNS detection while active and
@@ -47,8 +131,7 @@ export const GLOBAL_POST_DEFAULTS = {
   sharpen: { enabled: true, intensity: 49 },
   hudVariant: 'tactical',
   hudVisible: true,
-  // Detection is ON for EVERY style on a first run, Normal included (owner
-  // directive 2026-08-22: "detect should also be on by default"). It is the
+  // Detection is on for every style on a first run, Normal included. It is the
   // same preset object the military styles and Contacts already apply, so there
   // is one tactical look, not several that can drift.
   //
@@ -60,24 +143,20 @@ export const GLOBAL_POST_DEFAULTS = {
   // suppresses the military-style auto-enable for the rest of the session.
   detectionMode: MILITARY_DETECTION_PRESET.mode.toUpperCase(),
   detectionDensity: MILITARY_DETECTION_PRESET.densityPct,
-  detectionAllocation: 'ELASTIC',
+  detectionAllocation: 'WEIGHTED',
   detectionFadePct: 7,
   detectionOutsideOpacityPct: 1,
   celestialRing: false,
 };
 
 // Tactical style defaults applied when users select military style presets.
+// Their parameters are the shaders' own defaults (`canonicalStyleParams`), so
+// a style looks the same however it is entered.
 export const STYLE_PRESET_DEFAULTS = {
   retro: {
     bloom: { enabled: false, intensity: BLOOM_INTENSITY_DEFAULT },
     sharpen: { enabled: true, intensity: 49 },
-    styleParams: {
-      retro: {
-        pixelation: 1.0,
-        distortion: 0,
-        instability: 0.42,
-      },
-    },
+    styleParams: { retro: canonicalStyleParams('retro') },
     hudVariant: 'tactical',
     hudVisible: true,
     detection: MILITARY_DETECTION_PRESET,
@@ -85,14 +164,7 @@ export const STYLE_PRESET_DEFAULTS = {
   surveillance: {
     bloom: { enabled: false, intensity: BLOOM_INTENSITY_DEFAULT },
     sharpen: { enabled: true, intensity: 49 },
-    styleParams: {
-      surveillance: {
-        gain: 0.18,
-        bloom: 0.22,
-        scanlineStr: 0.96,
-        pixelation: 1.0,
-      },
-    },
+    styleParams: { surveillance: canonicalStyleParams('surveillance') },
     hudVariant: 'tactical',
     hudVisible: true,
     detection: MILITARY_DETECTION_PRESET,
@@ -100,14 +172,7 @@ export const STYLE_PRESET_DEFAULTS = {
   thermal: {
     bloom: { enabled: false, intensity: BLOOM_INTENSITY_DEFAULT },
     sharpen: { enabled: true, intensity: 49 },
-    styleParams: {
-      thermal: {
-        sensitivity: 0.85,
-        bloom: 0.2,
-        mode: 0.33,
-        pixelation: 1.0,
-      },
-    },
+    styleParams: { thermal: canonicalStyleParams('thermal') },
     hudVariant: 'tactical',
     hudVisible: true,
     detection: MILITARY_DETECTION_PRESET,
@@ -156,5 +221,4 @@ export const STYLE_STATUS_LABELS = {
   thermal: msg('FLIR'),
   anime: msg('ANIME'),
   noir: msg('NOIR'),
-  snow: msg('SNOW'),
 };

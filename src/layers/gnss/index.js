@@ -1,28 +1,37 @@
-import * as Cesium from 'cesium';
-import { formatNumber, msg, t } from '../../i18n/index.js';
+import { greatCircleKm } from '../../geoDistance.js';
+import { insertRanked } from '../../data/insertRanked.js';
+import { rayEllipsoid, toLonLatH } from '../../geo/ellipsoid.js';
+import { rectangleCenter } from '../../geo/rectangle.js';
+import { toDegrees, toRadians } from '../../geo/vector.js';
+import { drawOf, findCamera } from '../../render/rendererOf.js';
+import { hexColor } from '../../render/color.js';
+import { formatNumber, msg, t, tn } from '../../i18n/index.js';
+// The bands in short, beside the score's name (LEVEL_MEASURE).
+import { GNSS_BAND_WORDS } from '../../data/layerCodeWords.js';
 import { translateFeedError } from '../../ui/statusText.js';
 import {
   GNSS_LEVEL_COLORS,
-  GNSS_MIN_AIRCRAFT,
   GNSS_WINDOW_MS,
   accumulateGnssObservations,
   binGnssCells,
+  gnssAreaRecord,
+  gnssCellKey,
+  gnssCellRing,
   gnssProvenance,
   pruneGnssObservations,
 } from './records.js';
+/** Farthest a sampled area answers for a point it does not cover (km). */
+const NEAREST_SAMPLE_KM = 400;
+
 export * from './records.js';
 export { createAdsbGnssSource } from './source.js';
 
 /**
- * GroundPrimitive allowPicking:false suppresses ids but still submits stencil
- * commands in Cesium's pick pass, erasing picks of overlapping ground geometry.
- * This fill participates only in rendering, so sibling polygons remain pickable.
+ * The draw set the cells are drawn in starts with this; each layer has its
+ * own (`gnss-integrity:1`, …), so several can share a renderer.
  */
-class GnssGroundFill extends Cesium.GroundPrimitive {
-  update(frameState) {
-    if (!frameState.passes.pick) super.update(frameState);
-  }
-}
+const GNSS_SET_PREFIX = 'gnss-integrity';
+let instances = 0;
 
 /** Low stays visible over land so coverage reads apart from no data. */
 const FILL_ALPHA = Object.freeze({ low: 0.3, medium: 0.42, high: 0.55 });
@@ -31,30 +40,55 @@ const LEVEL_LABELS = Object.freeze({
   medium: msg('Low-accuracy score 2–10%'),
   high: msg('Low-accuracy score > 10%'),
 });
+const LEVEL_MEASURE = msg('Low-accuracy score');
+const EMPTY_POPULATION = Object.freeze([]);
+/** Worst first. */
+const LEVEL_RANK = Object.freeze({ high: 2, medium: 1, low: 0 });
 
-/** Degrees at the centre of the current view, or null before the camera settles. */
+function compareAreas(a, b) {
+  return (
+    LEVEL_RANK[b.level] - LEVEL_RANK[a.level] ||
+    b.percentDegraded - a.percentDegraded ||
+    b.degraded - a.degraded ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+/** The middle of a degree rectangle, across the antimeridian too. */
+function degreesCentre(rect) {
+  const { lon, lat } = rectangleCenter({
+    west: toRadians(rect.west),
+    south: toRadians(rect.south),
+    east: toRadians(rect.east),
+    north: toRadians(rect.north),
+  });
+  return { lon: toDegrees(lon), lat: toDegrees(lat) };
+}
+
+/**
+ * Degrees at the centre of the current view, or null before the camera
+ * settles: where the eye's line of sight (the ray through the screen
+ * centre) meets the ellipsoid, else the middle of the view rectangle, else
+ * the point under the eye.
+ */
 export function defaultGnssViewAnchor(viewer) {
-  const canvas = viewer?.scene?.canvas;
-  const ellipsoid = viewer?.scene?.globe?.ellipsoid;
+  const camera = findCamera(viewer);
+  if (!camera) return null;
+  const pose = camera.pose();
   // At globe scale the visible rectangle can be the whole world, whose
   // midpoint is unrelated to the place under the screen centre.
-  const centre =
-    canvas?.clientWidth > 0 &&
-    canvas.clientHeight > 0 &&
-    viewer.camera?.pickEllipsoid?.(
-      new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2),
-      ellipsoid,
-    );
-  const rectangle =
-    !centre && viewer?.camera?.computeViewRectangle?.(ellipsoid);
-  const carto = centre
-    ? (ellipsoid || Cesium.Ellipsoid.WGS84).cartesianToCartographic(centre)
+  const centre = rayEllipsoid({
+    origin: pose.position,
+    direction: pose.direction,
+  });
+  const rectangle = !centre && camera.viewRectangle();
+  const at = centre
+    ? toLonLatH(centre)
     : rectangle
-      ? Cesium.Rectangle.center(rectangle)
-      : viewer?.camera?.positionCartographic;
-  if (!carto) return null;
-  const latitude = Cesium.Math.toDegrees(carto.latitude);
-  const longitude = Cesium.Math.toDegrees(carto.longitude);
+      ? degreesCentre(rectangle)
+      : pose;
+  const latitude = at?.lat;
+  const longitude = at?.lon;
   return Number.isFinite(latitude) && Number.isFinite(longitude)
     ? { latitude, longitude }
     : null;
@@ -62,20 +96,28 @@ export function defaultGnssViewAnchor(viewer) {
 
 /**
  * Own one GNSS navigation-integrity display: rolling integrity observations
- * around the views the user visits, binned into cells coloured by the
+ * around the views the user visits, binned into H3 hexagons coloured by the
  * gpsjam low-accuracy score. Share links retain token 3.
  */
 export function createGnssIntegrityLayer({
   source,
   viewAnchor = defaultGnssViewAnchor,
   now = () => Date.now(),
+  // The end of the window shown; retries and receipt times stay on `now`.
+  worldNow = now,
   monotonicNow = () => performance.now(),
-  windowMs = GNSS_WINDOW_MS,
+  windowMs: requestedWindowMs,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('GNSS integrity layer requires a snapshot source');
+  // A source may set its own evidence window; anything but a positive finite
+  // duration keeps the default.
+  const windowMs =
+    Number.isFinite(requestedWindowMs) && requestedWindowMs > 0
+      ? requestedWindowMs
+      : GNSS_WINDOW_MS;
   let _viewer = null;
-  let _primitives = null;
+  let _fills = null;
   let _request = null;
   let _enabled = false;
   let _cells = [];
@@ -103,7 +145,7 @@ export function createGnssIntegrityLayer({
       : null;
 
   function scheduleCameraRefresh() {
-    if (!_enabled || !_primitives) return;
+    if (!_enabled || !_fills) return;
     if (now() < _retryAt) return;
     const key = queryKey(viewAnchor(_viewer));
     if (!key || key === _lastQueryKey) return;
@@ -157,7 +199,7 @@ export function createGnssIntegrityLayer({
 
   /** Age the store without new evidence, so expired cells leave the globe. */
   function expire() {
-    pruneGnssObservations(_observations, now(), { windowMs });
+    pruneGnssObservations(_observations, worldNow(), { windowMs });
     _cells = binGnssCells(_observations);
     render();
   }
@@ -169,44 +211,21 @@ export function createGnssIntegrityLayer({
     );
     if (signature === _signature) return;
     _signature = signature;
-    _primitives.removeAll();
-    if (_cells.length) {
-      _primitives.add(
-        new GnssGroundFill({
-          geometryInstances: _cells.map(
-            (cell) =>
-              new Cesium.GeometryInstance({
-                id: `${layer.id}:${cell.id}`,
-                geometry: new Cesium.RectangleGeometry({
-                  rectangle: Cesium.Rectangle.fromDegrees(
-                    cell.west,
-                    cell.south,
-                    cell.east,
-                    cell.north,
-                  ),
-                  vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
-                }),
-                attributes: {
-                  color: Cesium.ColorGeometryInstanceAttribute.fromColor(
-                    Cesium.Color.fromCssColorString(
-                      GNSS_LEVEL_COLORS[cell.level],
-                    ).withAlpha(FILL_ALPHA[cell.level]),
-                  ),
-                },
-              }),
-          ),
-          appearance: new Cesium.PerInstanceColorAppearance({
-            flat: true,
-            translucent: true,
-          }),
-          classificationType: Cesium.ClassificationType.BOTH,
-          allowPicking: false,
-          // Retain the compact rectangle descriptors for inspection, not Entity visualizers.
-          releaseGeometryInstances: false,
-        }),
-      );
-    }
-    _viewer?.scene?.requestRender?.();
+    _fills.set(
+      _cells.map((cell) => {
+        const ring = gnssCellRing(cell);
+        const positions = [];
+        for (let i = 0; i < ring.length; i += 2)
+          positions.push({ lon: ring[i], lat: ring[i + 1] });
+        return {
+          id: `${layer.id}:${cell.id}`,
+          // H3 edges are great-circle arcs, as a polygon's edges are drawn.
+          geometry: { kind: 'polygon', rings: [positions] },
+          fill: hexColor(GNSS_LEVEL_COLORS[cell.level], FILL_ALPHA[cell.level]),
+          height: 'clampGround',
+        };
+      }),
+    );
   }
 
   const layer = {
@@ -225,25 +244,30 @@ export function createGnssIntegrityLayer({
     init(viewer) {
       if (_viewer)
         throw new Error('GNSS integrity layer is already initialized');
+      // The cells never take part in picks: ground geometry under them
+      // (another layer's polygons) stays pickable. They are an overlay:
+      // drawn flat over the 3D tiles and terrain, never draped onto the
+      // tiles (where a cell hundreds of kilometres wide streaks through
+      // them) nor hidden under them, and hidden past the horizon.
+      _fills = drawOf(viewer).shapes({
+        id: `${GNSS_SET_PREFIX}:${++instances}`,
+        clampTo: 'overlay',
+        pickable: false,
+        show: false,
+      });
       _viewer = viewer;
-      _primitives = new Cesium.PrimitiveCollection();
-      _primitives.id = layer.id;
-      _primitives.show = false;
-      viewer.scene.groundPrimitives.add(_primitives);
-      _removeCameraEnd = viewer.camera?.moveEnd?.addEventListener(
-        scheduleCameraRefresh,
-      );
-      _removeCameraChanged = viewer.camera?.changed?.addEventListener(
-        scheduleCameraRefresh,
-      );
+      const camera = findCamera(viewer);
+      _removeCameraEnd = camera?.on('moveEnd', scheduleCameraRefresh) ?? null;
+      _removeCameraChanged =
+        camera?.on('changed', scheduleCameraRefresh) ?? null;
     },
 
     enable() {
       _enabled = true;
       // Cells left from before a long disable must not reappear past the window.
-      if (_primitives) {
+      if (_fills) {
         expire();
-        _primitives.show = true;
+        _fills.show = true;
       }
     },
 
@@ -257,11 +281,11 @@ export function createGnssIntegrityLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
-      if (_primitives) _primitives.show = false;
+      if (_fills) _fills.show = false;
     },
 
     async update(_viewerArg, { signal } = {}) {
-      if (!_enabled || !_primitives || signal?.aborted) return false;
+      if (!_enabled || !_fills || signal?.aborted) return false;
       if (now() < _retryAt) {
         expire();
         scheduleRetry();
@@ -346,7 +370,7 @@ export function createGnssIntegrityLayer({
       }
     },
 
-    destroy(viewer = _viewer) {
+    destroy() {
       layer.disable();
       _removeCameraEnd?.();
       _removeCameraChanged?.();
@@ -355,10 +379,8 @@ export function createGnssIntegrityLayer({
       _observations.clear();
       _cells = [];
       _signature = null;
-      if (_primitives) {
-        viewer.scene.groundPrimitives.remove(_primitives);
-        _primitives = null;
-      }
+      _fills?.dispose();
+      _fills = null;
       _viewer = null;
       _lastUpdate = null;
       _lastError = null;
@@ -375,7 +397,8 @@ export function createGnssIntegrityLayer({
         chips: [],
         info:
           t(
-            'Regional sample · 250 nm radius · cells from visited views over 30 min',
+            'Regional sample · 250 nm radius · cells from visited views over {minutes} min',
+            { minutes: formatNumber(provenance.window.minutes) },
           ) +
           (_lastError && _retryAt
             ? ` · ${translateFeedError(_lastError)} · ${
@@ -387,7 +410,7 @@ export function createGnssIntegrityLayer({
               }`
             : ''),
         infoTitle: t(
-          'Updates automatically after pan or zoom and once a minute. The public feed covers a 250-nautical-mile circle around the view centre; zooming out does not make it a worldwide snapshot. Blank cells are outside sampled coverage or have insufficient observations.',
+          'Updates automatically after pan or zoom and once a minute. The public feed covers a 250-nautical-mile circle around the view centre; zooming out does not make it a worldwide snapshot. Blank areas had no aircraft reporting navigation accuracy in the window.',
         ),
         legend: ['high', 'medium', 'low'].map((level, index) => ({
           label: t(LEVEL_LABELS[level]),
@@ -396,15 +419,136 @@ export function createGnssIntegrityLayer({
           ...(index === 0
             ? {
                 blurb: t(
-                  'Low-accuracy score = 100 × max(0, bad − 1) / total: one aircraft is discounted, so this is not the raw share. Cells need {aircraft} aircraft over {minutes} minutes. Navigation-integrity anomalies are not a detection of jamming or spoofing.',
-                  {
-                    aircraft: formatNumber(GNSS_MIN_AIRCRAFT),
-                    minutes: formatNumber(provenance.window.minutes),
-                  },
+                  'Low-accuracy score = 100 × max(0, bad − 1) / total: one aircraft is discounted, so this is not the raw share. Navigation-integrity anomalies are not a detection of jamming or spoofing.',
                 ),
               }
             : {}),
         })),
+      };
+    },
+
+    /**
+     * The navigation-accuracy score band (its legend label, level and
+     * colour) and raw report counts for the already-binned cell under a
+     * point, or for the nearest sampled area within 400 km, marked
+     * `nearest: true` with its distance in `detail`. Null while off or when
+     * no sample lies within 400 km.
+     */
+    getValueAt(lat, lon) {
+      if (!_enabled || !_cells.length) return null;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+      if (Math.abs(lat) > 90) return null;
+      let id;
+      try {
+        id = gnssCellKey(lat, lon);
+      } catch {
+        return null;
+      }
+      let cell = _cells.find((candidate) => candidate.id === id);
+      // No sample here: the nearest sampled area within reach, said so.
+      let nearestKm = null;
+      if (!cell) {
+        for (const candidate of _cells) {
+          const km = greatCircleKm({ lat, lon }, candidate);
+          if (
+            km <= NEAREST_SAMPLE_KM &&
+            (nearestKm === null || km < nearestKm)
+          ) {
+            cell = candidate;
+            nearestKm = km;
+          }
+        }
+        if (!cell) return null;
+      }
+      return {
+        value: t(LEVEL_LABELS[cell.level]),
+        detail:
+          nearestKm === null
+            ? tn(
+                cell.aircraft,
+                '{degraded} of {count} aircraft reported low accuracy',
+                '{degraded} of {count} aircraft reported low accuracy',
+                { degraded: formatNumber(cell.degraded) },
+              )
+            : t('Nearest sample · {n} km away', {
+                n: formatNumber(Math.max(1, Math.round(nearestKm))),
+              }),
+        ...(nearestKm !== null && { nearest: true }),
+        at: cell.observedAt,
+        // The legend band and its colour, so a reading can match the map,
+        // and the band in short beside the score's name.
+        level: cell.level,
+        color: GNSS_LEVEL_COLORS[cell.level],
+        short: t(GNSS_BAND_WORDS[cell.level]),
+        measure: t(LEVEL_MEASURE),
+      };
+    },
+
+    /**
+     * A sampled area's card record by its cell id; null once it has left
+     * the window or while the layer is off.
+     */
+    getContextRecord(id) {
+      const cell = _enabled && _cells.find((candidate) => candidate.id === id);
+      return cell
+        ? gnssAreaRecord(cell, { windowMs, source: layer.source })
+        : null;
+    },
+
+    /** Sampled cells for spatial filtering, empty while the layer is off. */
+    getContextPopulation() {
+      return _enabled ? _cells : EMPTY_POPULATION;
+    },
+
+    /**
+     * What Context shows of the layer at globe view: the areas sampled, by
+     * band, the worst of them, and that they are a regional sample. Null
+     * while off.
+     */
+    getContextSummary({ population }) {
+      if (!_enabled) return null;
+      const counts = { low: 0, medium: 0, high: 0 };
+      const worst = [];
+      for (const cell of population) {
+        counts[cell.level]++;
+        if (LEVEL_RANK[cell.level] > 0)
+          insertRanked(worst, cell, 3, compareAreas);
+      }
+      const n = counts.low + counts.medium + counts.high;
+      return {
+        ...(_lastUpdate !== null &&
+          (!_lastError || _cells.length > 0) && {
+            headline: tn(n, '{n} area', '{n} areas', {
+              n: formatNumber(n),
+            }),
+          }),
+        bands: ['low', 'medium', 'high'].map((level) => ({
+          id: level,
+          label: GNSS_BAND_WORDS[level],
+          color: GNSS_LEVEL_COLORS[level],
+          count: counts[level],
+        })),
+        // Without areas worse than the best band, the layer's own name heads it.
+        ...(worst.length
+          ? { itemsLabel: t('Least accurate sampled areas') }
+          : {}),
+        items: worst.map((area) => ({
+          key: `gnss-integrity:${area.id}`,
+          lead: t(GNSS_BAND_WORDS[area.level]),
+          level: area.level,
+          color: GNSS_LEVEL_COLORS[area.level],
+          text: tn(
+            area.aircraft,
+            '{degraded} of {count} aircraft',
+            '{degraded} of {count} aircraft',
+            { degraded: formatNumber(area.degraded) },
+          ),
+          lat: area.lat,
+          lon: area.lon,
+          // Opens the area's own card.
+          record: gnssAreaRecord(area, { windowMs, source: layer.source }),
+        })),
+        note: t('Sampled around views you visited'),
       };
     },
 

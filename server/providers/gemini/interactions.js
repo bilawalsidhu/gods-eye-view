@@ -10,14 +10,13 @@
  * `x-goog-api-key` header, never in a URL that a proxy or log could keep.
  */
 
+import { readResponseJsonCapped } from '../common/http.js';
+
 const GEMINI_INTERACTIONS_URL =
   'https://generativelanguage.googleapis.com/v1beta/interactions';
 
-/**
- * Upper bound on one call. The HUD abandons its summary request after 5 s
- * (src/hud.js), so waiting longer only spends quota on an answer nobody reads.
- */
-const GEMINI_TEXT_TIMEOUT_MS = 5_000;
+/** A short text answer is a few hundred bytes; a body past this is not one. */
+const GEMINI_TEXT_MAX_RESPONSE_BYTES = 256 * 1024;
 
 /**
  * Accept a plain Gemini model id, with or without the `models/` prefix.
@@ -55,9 +54,13 @@ function extractGeminiInteractionText(data) {
  * example the output budget ran out mid-thought) can still carry a fragment,
  * and a fragment is not something to show as a summary.
  *
+ * `signal` is the caller's deadline and covers the call through the last
+ * byte of the reply. `responseSchema` (a JSON Schema) makes the model answer
+ * with a JSON object of that shape, returned as text for the caller to parse.
+ *
  * @param {{ apiKey: string, model: string, systemInstruction: string,
- *   input: string, maxOutputTokens?: number,
- *   thinkingLevel?: 'minimal'|'low'|'medium'|'high', timeoutMs?: number,
+ *   input: string, signal: AbortSignal, maxOutputTokens?: number,
+ *   thinkingLevel?: 'minimal'|'low'|'medium'|'high', responseSchema?: object,
  *   fetchImpl?: typeof fetch }} options
  * @returns {Promise<{ ok: boolean, status: number, text: string }>}
  */
@@ -66,9 +69,10 @@ async function createGeminiInteractionText({
   model,
   systemInstruction,
   input,
+  signal,
   maxOutputTokens = 100,
   thinkingLevel,
-  timeoutMs = GEMINI_TEXT_TIMEOUT_MS,
+  responseSchema,
   fetchImpl = fetch,
 }) {
   const modelId = normalizeGeminiTextModel(model);
@@ -85,16 +89,27 @@ async function createGeminiInteractionText({
       'Content-Type': 'application/json',
     },
     redirect: 'error',
-    signal: AbortSignal.timeout(timeoutMs),
+    signal,
     body: JSON.stringify({
       model: modelId,
       system_instruction: systemInstruction,
       input,
       store: false,
       generation_config: generationConfig,
+      ...(responseSchema && {
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: responseSchema,
+        },
+      }),
     }),
   });
-  const data = await response.json().catch(() => ({}));
+  const data = await readResponseJsonCapped(
+    response,
+    GEMINI_TEXT_MAX_RESPONSE_BYTES,
+    signal,
+  ).catch(() => ({}));
   if (!response.ok) return { ok: false, status: response.status, text: '' };
   if (data?.status !== 'completed') return { ok: false, status: 502, text: '' };
   return {
@@ -106,7 +121,6 @@ async function createGeminiInteractionText({
 
 export {
   GEMINI_INTERACTIONS_URL,
-  GEMINI_TEXT_TIMEOUT_MS,
   createGeminiInteractionText,
   extractGeminiInteractionText,
   normalizeGeminiTextModel,
