@@ -27,30 +27,31 @@ const layer = createTransitLayer({
       neighborFloorM,
       warmGroundFloor,
     },
-    // The legacy sampler over the same legacy floor, so this standalone
-    // module warms its own mesh floors the way the application layer does.
+    // The module-scoped sampler shares the module-scoped floor (./groundFloor.js,
+    // ./meshFloorSampler.js), so standalone transit warms its own mesh floors.
     mesh: { sampleMeshFloorCells },
   },
 });
 
 export const _setTransitOverlayHostForTest =
-  layer._setTransitOverlayHostForTest;
-export const _transitStateForTest = layer._transitStateForTest;
+  layer.testing._setTransitOverlayHostForTest;
+export const _transitStateForTest = layer.testing._transitStateForTest;
+export { createTransitLayer } from '../layers/transit/index.js';
 export {
   TRANSIT_MODE_COLORS,
   TRANSIT_POLL_MS,
   TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
   TRANSIT_SELECTED_OVERLAY_SOURCE_OPTIONS,
-  aggregateTransitFeedHealth,
   buildTransitSelectionCopy,
   createTransitSelectedOverlayEntry,
-  interpolatedVehiclePosition,
-  isStaleVehicleFix,
   transitDetectionClass,
   transitDetectionId,
   transitDetectionMetric,
   transitVehicleKey,
+} from '../layers/transit/policy.js';
+export {
+  aggregateTransitFeedHealth,
+  isStaleVehicleFix,
   vehicleFixAgeMs,
-  createTransitLayer,
-} from '../layers/transit/index.js';
+} from './transitPolicy.js';
 export default layer;

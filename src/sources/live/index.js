@@ -16,4 +16,5 @@ export {
   createFlightSource,
   createMilitarySource,
   createVesselSource,
+  fetchCommonsVesselPhoto,
 } from './standalone.js';
