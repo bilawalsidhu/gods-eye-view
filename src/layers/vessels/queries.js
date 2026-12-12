@@ -826,7 +826,12 @@ export function createQueries({
     pickById(id, { center = true } = {}) {
       if (id === null || id === undefined) return false;
       const record = recordFor(String(id).trim());
-      if (!record || !state.feed.enabled || !shown(record)) return false;
+      if (!record || !state.feed.enabled) return false;
+      if (groundPending(record)) {
+        components.rendering.warmStationGround?.([record]);
+        return false;
+      }
+      if (!shown(record)) return false;
       if (center) return components.selection.selectAndFocusVessel(record);
       if (state.selectedRecord?.id !== record.id)
         components.selection.selectVessel(record);
@@ -849,9 +854,14 @@ export function createQueries({
       const target = String(id).trim();
       if (!target) return false;
       const record = recordFor(target);
-      if (!record || (!shown(record) && origin !== 'share-restore'))
+      if (!record) return false;
+      // A station whose ground is not known is hidden: its ground is asked
+      // for, so a later try (a share link's restore asks again) finds it drawn.
+      if (groundPending(record)) {
+        components.rendering.warmStationGround?.([record]);
         return false;
-      if (groundPending(record)) return false;
+      }
+      if (!shown(record) && origin !== 'share-restore') return false;
       components.selection.selectVessel(record);
       return true;
     },
@@ -870,9 +880,12 @@ export function createQueries({
     trackById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined || !state.feed.enabled) return false;
       const record = recordFor(String(id).trim());
-      if (!record || (!shown(record) && origin !== 'share-restore'))
+      if (!record) return false;
+      if (groundPending(record)) {
+        components.rendering.warmStationGround?.([record]);
         return false;
-      if (groundPending(record)) return false;
+      }
+      if (!shown(record) && origin !== 'share-restore') return false;
       if (state.selectedRecord?.id !== record.id)
         components.selection.selectVessel(record);
       return components.selection.followSelected();
