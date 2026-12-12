@@ -1,4 +1,4 @@
-import { ERROR_BACKOFF_INTERVAL } from './recordPolicy.js';
+import { ERROR_BACKOFF_INTERVAL, isSimulated } from './recordPolicy.js';
 
 // Marks English the Layers panel translates when it shows the error. Kept
 // local: this module stays free of browser globals (package boundaries).
@@ -163,7 +163,7 @@ export function createIngestion({
       // layer hides one: the world's count (layerCounts ownWorldwideCount).
       feed._worldwideCount =
         feed._loadedCountArea === null && Array.isArray(snapshot.records)
-          ? snapshot.records.length
+          ? countReal(snapshot.records)
           : null;
       // Freshness belongs to the source snapshot, not the moment this browser
       // received a cached 200 response.
@@ -244,4 +244,11 @@ export function createFlightFeed(source) {
     coverage: null,
   };
   return feed;
+}
+
+/** Records that are real aircraft: a simulated one is never counted (isSimulated). */
+export function countReal(records) {
+  let count = 0;
+  for (const record of records) if (!isSimulated(record)) count++;
+  return count;
 }
