@@ -7,10 +7,17 @@ import { localProviderPlugins } from '../../server/providers/local.js';
 import { apiNotFoundPlugin } from '../../server/standalone/api-not-found.js';
 import { makeFixtureRoot } from './fixtureRoot.mjs';
 
+const nominatimStorageDir = await makeFixtureRoot('gev-preview-composition-');
+test.after(() => rm(nominatimStorageDir, { recursive: true, force: true }));
+
 test('data providers have both hooks; credential editing stays development-only', () => {
-  const plugins = localProviderPlugins();
+  const plugins = localProviderPlugins({ nominatimStorageDir });
   assert.ok(plugins.some(({ name }) => name === 'fire-perimeters'));
   assert.ok(plugins.some(({ name }) => name === 'gnss-integrity'));
+  assert.ok(plugins.some(({ name }) => name === 'ghostmaps'));
+  assert.ok(plugins.some(({ name }) => name === 'drone-airspace'));
+  assert.ok(plugins.some(({ name }) => name === 'inaturalist'));
+  assert.ok(plugins.some(({ name }) => name === 'acartia'));
   for (const plugin of plugins) {
     if (plugin.name === 'gev-key-setup') {
       assert.equal(plugin.configurePreviewServer, undefined);
@@ -41,6 +48,7 @@ test('real dev and built-preview servers serve provider JSON and terminate unkno
   for (const [name, value] of Object.entries({
     AISSTREAM_API_KEY: '',
     FIRMS_MAP_KEY: '',
+    OPENAQ_API_KEY: '',
     FIRMS_API_KEY: '',
     TOMTOM_API_KEY: '',
     GOOGLE_MAPS_API_KEY: '',
@@ -88,7 +96,10 @@ test('real dev and built-preview servers serve provider JSON and terminate unkno
   for (const isPreview of [false, true]) {
     const config = {
       ...base,
-      plugins: [...localProviderPlugins(), apiNotFoundPlugin()],
+      plugins: [
+        ...localProviderPlugins({ nominatimStorageDir }),
+        apiNotFoundPlugin(),
+      ],
       server: { host: '127.0.0.1', port: 0, hmr: false },
       preview: { host: '127.0.0.1', port: 0 },
     };
@@ -103,12 +114,17 @@ test('real dev and built-preview servers serve provider JSON and terminate unkno
         ['/api/military', 200],
         ['/api/adsbdb/type/invalid', 400],
         ['/api/firms/status', 200],
+        ['/api/air-quality/openaq', 428],
         ['/api/fire-perimeters/inciweb/publication/invalid', 400],
         ['/api/gnss-integrity?lat=invalid', 400],
+        ['/api/ghostmaps/unknown', 404],
+        ['/api/inaturalist/unknown', 404],
+        ['/api/acartia/unknown', 404],
         ['/api/terrain/heights?points=invalid', 400],
         ['/api/overpass', 405],
         ['/api/overpass/status', 200],
         ['/api/cctv/sources', 200],
+        ['/api/layer-counts', 200],
         ['/api/gbfs/', 400],
         ['/api/tomtom/status', 200],
         // The Street Level QA gate intercepts these in the browser; this is
@@ -116,6 +132,9 @@ test('real dev and built-preview servers serve provider JSON and terminate unkno
         ['/api/mapillary/status', 200],
         ['/api/mapillary/tiles/coverage/14/1/2', 503],
         ['/api/radio/unknown', 404],
+        ['/api/library/catalog', 200],
+        ['/api/library/tile/nasa-black-marble/0/0/0', 404],
+        ['/api/library/tile/gvp-holocene-volcanoes/0/0/0', 404],
         ['/api/setup/status', isPreview ? 404 : 200],
         ['/api/setup/update', 404],
         ['/api/does-not-exist', 404],
@@ -135,6 +154,10 @@ test('real dev and built-preview servers serve provider JSON and terminate unkno
         const body = await response.json();
         if (route === '/api/cctv/sources')
           assert.equal(body.sources[0].id, 'fixture');
+        if (route === '/api/layer-counts') {
+          assert.ok(Array.isArray(body.counts), route);
+          assert.equal(response.headers.get('cache-control'), 'no-store');
+        }
         if (route === '/api/mapillary/status')
           assert.deepEqual(body, { configured: false }, route);
         if (route.startsWith('/api/mapillary/tiles'))

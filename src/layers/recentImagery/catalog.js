@@ -2,6 +2,7 @@
  * NASA CMR granule catalog for the HLS products, folded with the VIIRS
  * overview days into one candidate list.
  */
+import { archiveSatellite } from '../../data/archiveSatellites.js';
 import {
   CATALOG_DAYS,
   PRODUCTS,
@@ -15,7 +16,7 @@ import {
 
 const CMR_ENDPOINT = 'https://cmr.earthdata.nasa.gov/search';
 const DAY_MS = 86_400_000;
-const CMR_PAGE_SIZE = 200;
+export const CMR_PAGE_SIZE = 200;
 /**
  * Most records read per collection. A 1,000 km box can touch hundreds of HLS
  * tiles a day; past this cap the newest days (the sort order) are kept and
@@ -23,6 +24,13 @@ const CMR_PAGE_SIZE = 200;
  */
 const CMR_MAX_RECORDS = 2000;
 const CMR_SEARCH_AFTER = 'CMR-Search-After';
+/**
+ * CMR asks every client to name itself so its operators can see and reach
+ * it. CMR's CORS answer allows the header; the browser checks it with one
+ * preflight per new search URL.
+ */
+const CMR_CLIENT_ID = 'Client-Id';
+const CLIENT_NAME = 'gods-eye-view';
 
 /**
  * Read one product's granules across CMR pages, sending back each response's
@@ -45,8 +53,8 @@ export async function fetchCmrPages({
   let capped = 0;
   let cursor = null;
   for (;;) {
-    const init = { signal };
-    if (cursor) init.headers = { [CMR_SEARCH_AFTER]: cursor };
+    const init = { signal, headers: { [CMR_CLIENT_ID]: CLIENT_NAME } };
+    if (cursor) init.headers[CMR_SEARCH_AFTER] = cursor;
     const response = await fetchImpl(url, init);
     if (!response?.ok)
       throw new Error(`HTTP ${response?.status ?? 'error'} from CMR`);
@@ -73,19 +81,19 @@ export async function fetchCmrPages({
   return { granules, truncated: hits > readCount || capped > 0 };
 }
 
-function finiteOrNull(value) {
+export function finiteOrNull(value) {
   if (value === null || value === undefined || value === '') return null;
   const numeric = Number(value);
   return Number.isFinite(numeric) ? numeric : null;
 }
 
-function isoOrNull(value) {
+export function isoOrNull(value) {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
     ? value
     : null;
 }
 
-function ringOf(points) {
+export function ringOf(points) {
   const ring = points
     .map(([lon, lat]) => [finiteOrNull(lon), finiteOrNull(lat)])
     .filter(([lon, lat]) => lon !== null && lat !== null);
@@ -142,6 +150,9 @@ export function parseCmrUmm(json, product) {
       timeStart,
       timeEnd: isoOrNull(range.EndingDateTime) || timeStart,
       cloud: finiteOrNull(cloud),
+      satellite: archiveSatellite(
+        Array.isArray(umm.Platforms) ? umm.Platforms[0]?.ShortName : null,
+      ),
       footprint: footprintOf(
         umm.SpatialExtent?.HorizontalSpatialDomain?.Geometry,
       ),
@@ -175,8 +186,10 @@ export function cmrSearchUrl({ product, box, startIso, endIso }) {
  * Search both HLS collections concurrently and fold the results with the
  * VIIRS overview days. One product failing still yields the other's days plus
  * an `errors` entry; an invalid box or clock throws a TypeError.
- * @param {{ box: object, days?: number, now?: Date, fetchImpl?: typeof fetch, signal?: AbortSignal }} request
- * @returns {Promise<{ candidates: Array<object>, truncated: boolean, errors: Array<{ product: string, message: string }> }>}
+ * @param {{ box: object, days?: number, now?: Date, fetchImpl?: typeof fetch, signal?: AbortSignal, maxRecords?: number }} request
+ *   maxRecords: most records per collection; default 2,000.
+ * @returns {Promise<{ candidates: Array<object>, truncated: boolean, truncatedProducts: Array<'S30'|'L30'>, errors: Array<{ product: string, message: string }> }>}
+ *   truncatedProducts names the collections whose read was capped.
  */
 export async function searchHls({
   box,
@@ -184,6 +197,7 @@ export async function searchHls({
   now = new Date(),
   fetchImpl = globalThis.fetch,
   signal,
+  maxRecords,
 } = {}) {
   const validated = validateBox(box);
   if (!validated.ok) throw new TypeError(validated.message);
@@ -201,16 +215,17 @@ export async function searchHls({
         url: cmrSearchUrl({ product, box: validated.box, startIso, endIso }),
         fetchImpl,
         signal,
+        maxRecords,
       }),
     ),
   );
   const granules = [];
   const errors = [];
-  let truncated = false;
+  const truncatedProducts = [];
   settled.forEach((result, index) => {
     if (result.status === 'fulfilled') {
       granules.push(...result.value.granules);
-      truncated ||= result.value.truncated;
+      if (result.value.truncated) truncatedProducts.push(products[index]);
     } else {
       errors.push({
         product: products[index],
@@ -224,7 +239,8 @@ export async function searchHls({
   }));
   return {
     candidates: mergeCandidates([hls, viirsCandidates(endIso, days)]),
-    truncated,
+    truncated: truncatedProducts.length > 0,
+    truncatedProducts,
     errors,
   };
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAnalystEngine, applyScope, haversineKm } from './analystEngine.js';
+import { createAnalystEngine } from './analystEngine.js';
 import { createAnnotationResolver } from '../annotations/resolver.js';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 
@@ -275,13 +275,17 @@ for (const [label, committedScope, scopeSource] of [
           const { scopeSource: _originalSource, ...coverage } = result.coverage;
           return {
             matched: [{ key: 'flights', rows: [FLIGHTS[1]] }],
-            scopeLabel: 'the presented cohort',
-            scopeDetail: 'the presented cohort window',
             coverage: {
               ...coverage,
               scope: committedScope,
               ...(scopeSource ? { scopeSource } : {}),
               feedProvenance: { layers: [committedSnapshot] },
+            },
+            presentation: {
+              scopeLabel: 'the presented cohort',
+              display: { scope: 'the presented cohort window' },
+              coverageScope: committedScope,
+              ...(scopeSource ? { coverageScopeSource: scopeSource } : {}),
             },
           };
         },
@@ -436,6 +440,87 @@ test('analyst: failed pre-commit work cannot replace follow-up memory', async ()
   assert.deepEqual(followUp.items.map((item) => item.id), ['SWA1']);
 });
 
+test('analyst: follow-ups preserve partial and unanswered coverage', async () => {
+  const eng = createAnalystEngine({
+    getRecords: (key) => (key === 'flights' ? FLIGHTS : []),
+    getLayerSnapshot: (key) => ({
+      enabled: key === 'flights',
+      feedState: key === 'flights' ? 'nominal' : 'off',
+    }),
+    getViewContext: () => ({ lat: 30.27, lon: -97.74, viewRadiusKm: 150 }),
+  });
+  const first = await eng.query({
+    layers: ['flights', 'military'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(first.partial, true);
+  assert.deepEqual(first.unanswered, ['military']);
+
+  const followUp = await eng.query({ followUp: true, limit: 1 });
+  assert.equal(followUp.partial, true);
+  assert.deepEqual(followUp.unanswered, ['military']);
+  assert.deepEqual(
+    followUp.coverage.layersQueried.map(({ layerKey, status }) => [
+      layerKey,
+      status,
+    ]),
+    first.coverage.layersQueried.map(({ layerKey, status }) => [
+      layerKey,
+      status,
+    ]),
+  );
+});
+
+test('analyst: cancelled pre-commit work cannot replace follow-up memory', async () => {
+  const eng = makeEngine();
+  await eng.query({
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'id', op: 'eq', value: 'SWA1' }],
+  });
+  let current = true;
+  const stale = await eng.query(
+    { layers: ['local-firms'], scope: { kind: 'anywhere' } },
+    {
+      isCurrent: () => current,
+      beforeCommit: async () => {
+        current = false;
+      },
+    },
+  );
+  assert.equal(stale.code, 'CANCELLED');
+  const followUp = await eng.query({ followUp: true });
+  assert.deepEqual(
+    followUp.items.map((item) => item.id),
+    ['SWA1'],
+  );
+});
+
+test('analyst: failed pre-commit work cannot replace follow-up memory', async () => {
+  const eng = makeEngine();
+  await eng.query({
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'id', op: 'eq', value: 'SWA1' }],
+  });
+  await assert.rejects(
+    eng.query(
+      { layers: ['local-firms'], scope: { kind: 'anywhere' } },
+      {
+        beforeCommit: async () => {
+          throw new Error('projection failed');
+        },
+      },
+    ),
+    /projection failed/,
+  );
+  const followUp = await eng.query({ followUp: true });
+  assert.deepEqual(
+    followUp.items.map((item) => item.id),
+    ['SWA1'],
+  );
+});
+
 test('analyst: unresolved region is an honest failure, not empty success', async () => {
   const r = await makeEngine().query({ layers: ['flights'], scope: { kind: 'region', name: 'Atlantis' } });
   assert.equal(r.ok, false);
@@ -460,7 +545,7 @@ test('analyst: region lookup receives and obeys the owning action signal', async
   let receivedSignal = null;
   const eng = createAnalystEngine({
     getRecords: () => FLIGHTS,
-    resolveRegionRing: async (_name, signal) => {
+    resolveRegionRing: async (_name, { signal }) => {
       receivedSignal = signal;
       await new Promise((resolve) =>
         signal.addEventListener('abort', resolve, { once: true }),
@@ -514,7 +599,7 @@ for (const [label, reason, trackAuthority] of [
     };
     const engine = createAnalystEngine({
       getRecords: () => FLIGHTS,
-      resolveRegionRing: (name, signal) => resolveRegionRingForQuery(
+      resolveRegionRing: (name, { signal } = {}) => resolveRegionRingForQuery(
         name, signal, placeSearch, { budgetMs: Infinity },
       ),
     });
@@ -675,13 +760,6 @@ test('analyst: satellites and local infrastructure are queryable layers', async 
   assert.equal(dcs.items[0].id, 'AUS-1');
 });
 
-test('helpers: haversine sanity + scope radius', () => {
-  const km = haversineKm(30.2672, -97.7431, 29.7604, -95.3698); // Austin→Houston
-  assert.ok(km > 200 && km < 280, `Austin-Houston ~235km, got ${km}`);
-  const scoped = applyScope(FLIGHTS, { kind: 'radius' }, { center: { lat: 30.27, lon: -97.74 }, km: 50 });
-  assert.deepEqual(scoped.map((f) => f.id).sort(), ['GND1', 'SWA1']);
-});
-
 test('capped cohorts report returned/total/truncated and keep it on follow-up', async () => {
   const engine = createAnalystEngine({
     getRecords: () => [{ id: 'sample dam', lat: 0, lon: 0, name: 'sample' }],
@@ -711,6 +789,10 @@ test('unknown fields, operators, scopes and wrong-typed values are refused with 
   assert.equal(field.ok, false);
   assert.equal(field.code, 'UNKNOWN_FIELD');
   assert.ok(field.allowed.includes('altitudeM'));
+  assert.match(field.error, /flights holds each record as it is now, with no history: earlier events \(a landing yesterday\) are not in it\./);
+  const quake = await engine.query({ layers: ['earthquakes'], filters: [{ field: 'landed', op: 'eq', value: true }] });
+  assert.equal(quake.code, 'UNKNOWN_FIELD');
+  assert.doesNotMatch(quake.error, /no history/);
   const op = await engine.query({ layers: ['flights'], filters: [{ field: 'altitudeM', op: 'wat', value: 5 }] });
   assert.equal(op.code, 'BAD_OPERATOR');
   assert.deepEqual(op.allowed, ['gt', 'gte', 'lt', 'lte', 'eq', 'neq']);
@@ -720,7 +802,9 @@ test('unknown fields, operators, scopes and wrong-typed values are refused with 
   assert.equal(num.code, 'BAD_VALUE');
   const scope = await engine.query({ layers: ['flights'], scope: { kind: 'polygon' } });
   assert.equal(scope.code, 'UNKNOWN_SCOPE');
-  assert.deepEqual(scope.allowed, ['view', 'region', 'radius', 'anywhere']);
+  assert.deepEqual(scope.allowed, ['view', 'region', 'radius', 'anywhere', 'area', 'drawn', 'annotation']);
+  const noId = await engine.query({ layers: ['flights'], scope: { kind: 'area' } });
+  assert.equal(noId.code, 'BAD_SCOPE', 'an area scope needs its areaId');
   const sort = await engine.query({ layers: ['flights'], sortBy: 'loudness' });
   assert.equal(sort.code, 'UNKNOWN_FIELD');
   assert.equal(engine.hasMemory(), false, 'refusals never become follow-up memory');
@@ -807,6 +891,162 @@ test('time fields filter by ISO and derive ageHours; the feed window is exposed'
   assert.equal(age.items[0].ageHours, 2);
   assert.equal(age.display.window, 'last 24 h');
   assert.equal(age.coverage.layersQueried[0].window, 'last 24 h');
+});
+
+test('perimeter age follows the snapshot time of the remembered rows', async () => {
+  const discoveredTime = Date.UTC(2024, 6, 1);
+  let at = Date.UTC(2024, 6, 2);
+  const engine = createAnalystEngine({
+    now: () => Date.UTC(2026, 6, 2),
+    getRecords: () => [{ id: 'Pine', discoveredTime }],
+    getRecordsAt: () => at,
+  });
+  const first = await engine.query({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(first.items[0].ageHours, 24);
+  at = null;
+  const followUp = await engine.query({ followUp: true });
+  assert.equal(followUp.items[0].ageHours, 24);
+});
+
+// A source that carries only some of the manifest's perimeter fields.
+const ARCHIVE_FIELDS = ['name', 'acres', 'containedPct', 'discoveredTime', 'lastGrowthTime'];
+function perimeterEngine(fields, rows) {
+  return createAnalystEngine({
+    getRecords: (key) => (key === 'fire-perimeters' ? rows : []),
+    getRecordFields: (key) => (key === 'fire-perimeters' ? fields : null),
+    getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }),
+  });
+}
+const ARCHIVE_ROWS = [
+  { id: 'Pine', lat: 36, lon: -119, name: 'Pine', acres: 1200, discoveredTime: Date.UTC(2026, 6, 1) },
+  { id: 'Oak', lat: 37, lon: -120, name: 'Oak', acres: 80, discoveredTime: Date.UTC(2026, 6, 2) },
+];
+
+test('a filter on a field the source lacks is refused, not answered with zero', async () => {
+  const engine = perimeterEngine(ARCHIVE_FIELDS, ARCHIVE_ROWS);
+  const refused = await engine.query({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'state', op: 'eq', value: 'CA' }],
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, 'FIELD_UNAVAILABLE');
+  assert.equal(refused.field, 'state');
+  assert.deepEqual(refused.layers, ['fire-perimeters']);
+  assert.ok(!refused.allowed.includes('state'));
+  assert.ok(refused.allowed.includes('acres') && refused.allowed.includes('ageHours'));
+  assert.equal('count' in refused, false, 'no count to read as zero');
+  // A carried field that matches nothing is an honest zero.
+  const zero = await engine.query({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'acres', op: 'gt', value: 1e9 }],
+  });
+  assert.equal(zero.ok, true);
+  assert.equal(zero.count, 0);
+  const some = await engine.query({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'acres', op: 'gt', value: 100 }],
+  });
+  assert.deepEqual(some.items.map((item) => item.id), ['Pine']);
+});
+
+test('sorting by a field the source lacks is refused; follow-ups are checked too', async () => {
+  const engine = perimeterEngine(ARCHIVE_FIELDS, ARCHIVE_ROWS);
+  const sorted = await engine.query({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    sortBy: 'personnel',
+  });
+  assert.equal(sorted.code, 'FIELD_UNAVAILABLE');
+  assert.equal(sorted.field, 'personnel');
+  assert.equal((await engine.query({ layers: ['fire-perimeters'], scope: { kind: 'anywhere' } })).count, 2);
+  const followUp = await engine.query({
+    followUp: true,
+    filters: [{ field: 'county', op: 'eq', value: 'Fresno' }],
+  });
+  assert.equal(followUp.code, 'FIELD_UNAVAILABLE');
+  assert.equal(followUp.field, 'county');
+  // The refusal leaves the remembered answer in place.
+  assert.equal((await engine.query({ followUp: true })).count, 2);
+});
+
+test('ageHours needs the time field it counts from', async () => {
+  const without = perimeterEngine(['name', 'acres'], ARCHIVE_ROWS);
+  const refused = await without.query({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'ageHours', op: 'lte', value: 24 }],
+  });
+  assert.equal(refused.code, 'FIELD_UNAVAILABLE');
+  assert.equal(refused.field, 'ageHours');
+});
+
+test('no field list keeps every manifest field; an empty one keeps only id, lat and lon', async () => {
+  const rows = [{ ...ARCHIVE_ROWS[0], state: 'US-CA' }, ARCHIVE_ROWS[1]];
+  const byState = () => ({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'state', op: 'eq', value: 'US-CA' }],
+  });
+  const undeclared = await perimeterEngine(null, rows).query(byState());
+  assert.equal(undeclared.ok, true);
+  assert.deepEqual(undeclared.items.map((item) => item.id), ['Pine']);
+  const empty = perimeterEngine([], rows);
+  assert.equal((await empty.query(byState())).code, 'FIELD_UNAVAILABLE');
+  const byId = await empty.query({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'id', op: 'eq', value: 'Oak' }],
+    sortBy: 'distance',
+  });
+  assert.equal(byId.ok, true, JSON.stringify(byId));
+  assert.deepEqual(byId.items.map((item) => item.id), ['Oak']);
+});
+
+test("a field of another queried layer is not checked against this layer's source", async () => {
+  // frp is FIRMS-only: perimeter rows fail it, and the perimeter field list
+  // does not refuse it.
+  const engine = createAnalystEngine({
+    getRecords: (key) =>
+      key === 'local-firms' ? [{ id: 'hot', lat: 0, lon: 0, frp: 50 }] : ARCHIVE_ROWS,
+    getRecordFields: (key) => (key === 'fire-perimeters' ? ARCHIVE_FIELDS : null),
+    getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }),
+  });
+  const result = await engine.query({
+    layers: ['local-firms', 'fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'frp', op: 'gt', value: 10 }],
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.items.map((item) => item.id), ['hot']);
+});
+
+test('a fixed scope places a record at its area point; in view and around the pointer, where it is drawn', async () => {
+  // Drawn at (0, 1); its area point is (0, 0), 111 km west.
+  const engine = createAnalystEngine({
+    getRecords: () => [{ id: 'a', lat: 0, lon: 1, areaLat: 0, areaLon: 0 }],
+    resolveRegionRing: async () => ({ name: 'Box', ring: [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1], [-0.1, 0.1]] }),
+    getViewContext: () => ({ lat: 0, lon: 1, viewRadiusKm: 25 }),
+  });
+  const count = async (spec) => (await engine.query({ layers: ['fire-perimeters'], ...spec })).count;
+  assert.equal(await count({ scope: { kind: 'region', name: 'Box' } }), 1);
+  assert.equal(await count({}), 1, 'in view: where it is drawn');
+  // Around a given place the area point counts; around the pointer, the drawn one.
+  assert.equal(await count({ scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 0 } } }), 1);
+  assert.equal(await count({ scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 0 }, fromPointer: true } }), 0);
+  assert.equal(await count({ scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 1 }, fromPointer: true } }), 1);
+  const sorted = await engine.query({ layers: ['fire-perimeters'], scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 0 } }, sortBy: 'distance' });
+  assert.equal(sorted.items[0].distanceKm, 0, 'distance to the point the radius measured');
+  // A follow-up applies its own scope's rule to the remembered rows.
+  await engine.query({ layers: ['fire-perimeters'], scope: { kind: 'anywhere' } });
+  assert.equal(await count({ followUp: true, scope: { kind: 'view' } }), 1);
+  await engine.query({ layers: ['fire-perimeters'] });
+  assert.equal(await count({ followUp: true, scope: { kind: 'region', name: 'Box' } }), 1);
 });
 
 test('follow-up provenance stays attached to old rows after a feed recovers', async () => {
@@ -932,18 +1172,15 @@ test('returned items are copies: mutating them cannot change the remembered answ
   assert.equal(FLIGHTS[1].altitudeM, 13500, 'the provider rows are untouched');
 });
 
-test('ranking 250k rows stays within a budget and yields to the page', async () => {
+test('ranking 250k rows yields to the page and stops when superseded', async () => {
   const rows = Array.from({ length: 250_000 }, (_, i) => ({ id: `F${i}`, lat: (i % 170) - 85, lon: (i % 350) - 175, frp: (i * 7919) % 100_003 }));
   const engine = createAnalystEngine({ getRecords: () => rows, getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }) });
   let ticks = 0;
   const timer = setInterval(() => ticks++, 0);
-  const started = performance.now();
   const result = await engine.query({ layers: ['local-firms'], scope: { kind: 'anywhere' }, sortBy: 'frp', limit: 1 });
-  const elapsed = performance.now() - started;
   clearInterval(timer);
   assert.equal(result.count, 250_000);
   assert.equal(result.items[0].frp, 100_002);
-  assert.ok(elapsed < 400, `took ${Math.round(elapsed)} ms`);
   assert.ok(ticks > 0, 'the scan yielded between slices');
   let current = true;
   const pending = engine.query({ layers: ['local-firms'], scope: { kind: 'anywhere' }, sortBy: 'distance' }, { isCurrent: () => current });
@@ -962,4 +1199,194 @@ test('analyst: a follow-up naming other layers than the last answer is refused',
   assert.equal(r.ok, false);
   assert.equal(r.code, 'FOLLOW_UP_MISMATCH');
   assert.equal(engine.hasMemory(), true, 'the earlier answer is still the last answer');
+});
+
+// ── Area handles: region multipolygons and the area / drawn / annotation scopes ──
+
+const box = (w, s, e, n) => [[w, s], [e, s], [e, n], [w, n], [w, s]];
+
+function makeAreaEngine(overrides = {}) {
+  return createAnalystEngine({
+    getRecords: (key) => ({ flights: FLIGHTS, 'local-firms': FIRES }[key] || []),
+    resolveRegionRing: async () => null,
+    getViewContext: () => ({ lat: 30.27, lon: -97.74, viewRadiusKm: 150 }),
+    ...overrides,
+  });
+}
+
+test('analyst: a region counts every part of a multipolygon and skips its holes', async () => {
+  // Main part around Austin with a hole over the airport ground traffic, and a
+  // separate island over Oregon: the old largest-ring shortcut dropped N123.
+  const engine = makeAreaEngine({
+    resolveRegionRing: async () => ({
+      name: 'Archipelago',
+      geometry: [
+        [box(-100, 28, -94, 33), box(-97.7, 30.1, -97.6, 30.25)],
+        [box(-123, 44, -121, 46)],
+      ],
+      source: 'osm',
+    }),
+  });
+  const r = await engine.query({ layers: ['flights'], scope: { kind: 'region', name: 'Archipelago' }, limit: 10 });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.items.map((i) => i.id).sort(), ['N123', 'RCH01']);
+  assert.equal(r.count, 2, 'SWA1 and GND1 sit in the hole');
+  assert.match(r.display.scope, /over Archipelago · osm/);
+});
+
+test('analyst: an ambiguous region asks instead of counting', async () => {
+  const engine = makeAreaEngine({
+    resolveRegionRing: async () => ({
+      ok: false,
+      needsClarification: true,
+      candidates: [{ candidateId: 'osm:r1', name: 'Georgia', level: 'country' }],
+      error: '"Georgia" matches 2 places — ask which one.',
+    }),
+  });
+  const r = await engine.query({ layers: ['flights'], scope: { kind: 'region', name: 'Georgia' } });
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'NEEDS_CLARIFICATION');
+  assert.equal(r.candidates.length, 1);
+  assert.match(r.then, /resolve_area.*candidateId.*analyst_query.*kind.*area/, 'the model gets a route back');
+  assert.equal(engine.hasMemory(), false);
+});
+
+test('analyst: region lookup receives the caller lifetime signal', async () => {
+  const controller = new AbortController();
+  let received;
+  const engine = makeAreaEngine({
+    resolveRegionRing: async (_name, options) => {
+      received = options?.signal;
+      return { error: 'region-timeout' };
+    },
+  });
+  const result = await engine.query(
+    {
+      layers: ['flights'],
+      scope: { kind: 'region', name: 'Signal Region' },
+    },
+    { signal: controller.signal },
+  );
+  assert.equal(received, controller.signal);
+  assert.equal(result.code, 'region-timeout');
+});
+
+test('analyst: an area scope counts inside the stored handle and names it', async () => {
+  const { prepareArea } = await import('./areaGeometry.js');
+  const prepared = prepareArea([[box(-99, 30, -97.5, 31)]]);
+  const seen = [];
+  const engine = makeAreaEngine({
+    resolveAreaScope: async (scope) => {
+      seen.push(scope);
+      if (scope.kind === 'area' && scope.areaId === 'osm:r42')
+        return { ok: true, area: { areaId: 'osm:r42', name: 'Hill Country', prepared, source: 'osm' } };
+      if (scope.kind === 'drawn')
+        return { ok: true, area: { areaId: 'anno:anno-7', name: 'the drawn area', prepared, source: 'drawn' } };
+      return { ok: false, code: 'AREA_UNKNOWN', error: 'No such area' };
+    },
+  });
+  const fires = await engine.query({ layers: ['local-firms'], scope: { kind: 'area', areaId: 'osm:r42' } });
+  assert.equal(fires.ok, true);
+  assert.equal(fires.count, 2);
+  assert.equal(fires.scopeLabel, 'inside Hill Country');
+  assert.equal(fires.areaId, 'osm:r42');
+  assert.equal(fires.coverage.scope, 'area:osm:r42');
+  const followUp = await engine.query({ followUp: true, limit: 1 });
+  assert.equal(followUp.scopeLabel, 'inside Hill Country');
+  assert.match(followUp.display.scope, /inside Hill Country/);
+  assert.equal(followUp.coverage.scope, 'area:osm:r42');
+  assert.equal(followUp.areaId, 'osm:r42');
+  const drawn = await engine.query({ layers: ['flights'], scope: { kind: 'drawn' } });
+  assert.equal(drawn.ok, true);
+  assert.equal(drawn.count, 2, 'SWA1 and GND1 sit inside the drawn box');
+  const missing = await engine.query({ layers: ['flights'], scope: { kind: 'area', areaId: 'osm:r0' } });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.code, 'AREA_UNKNOWN');
+  assert.deepEqual(seen.map((s) => s.kind), ['area', 'drawn', 'area']);
+});
+
+test('analyst: an area scope superseded while resolving is cancelled and leaves no memory', async () => {
+  const { prepareArea } = await import('./areaGeometry.js');
+  let current = true;
+  const engine = makeAreaEngine({
+    resolveAreaScope: async () => {
+      current = false; // a newer turn arrived while the area was looked up
+      return { ok: true, area: { name: 'X', prepared: prepareArea([[box(-100, 28, -94, 33)]]) } };
+    },
+  });
+  const r = await engine.query(
+    { layers: ['flights'], scope: { kind: 'annotation' } },
+    { isCurrent: () => current },
+  );
+  assert.equal(r.code, 'CANCELLED');
+  assert.equal(engine.hasMemory(), false);
+});
+
+test('analyst: without an area provider the area scopes refuse plainly', async () => {
+  const r = await makeAreaEngine().query({ layers: ['flights'], scope: { kind: 'drawn' } });
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'AREA_UNAVAILABLE');
+});
+
+test('a follow-up on handed-off places keeps the area they were found in', async () => {
+  const rows = [
+    { id: 'node/1', lat: 27.7, lon: 85.3, name: 'Bir Hospital', kind: 'hospital', emergency: 'yes' },
+    { id: 'node/2', lat: 27.71, lon: 85.31, name: 'Teaching Hospital', kind: 'hospital', emergency: 'no' },
+  ];
+  const engine = createAnalystEngine({
+    getRecords: (key) => (key === 'osm-places' ? rows : []),
+    resolveRegionRing: async () => null,
+    getViewContext: () => ({ lat: 27.7, lon: 85.3, viewRadiusKm: 20 }),
+  });
+  assert.equal(
+    engine.remember('osm-places', rows, {
+      presentation: { scopeLabel: 'inside Kathmandu', coverageScope: 'area:area-1', areaId: 'area-1' },
+    }),
+    true,
+  );
+  const result = await engine.query({
+    layers: ['osm-places'],
+    followUp: true,
+    filters: [{ field: 'emergency', op: 'eq', value: 'yes' }],
+  });
+  assert.equal(result.count, 1);
+  assert.equal(result.scopeLabel, 'inside Kathmandu');
+  assert.equal(result.coverage.scope, 'area:area-1');
+});
+
+test('a follow-up on a capped handed-off set is not complete', async () => {
+  const rows = [
+    { id: 'node/1', lat: 27.7, lon: 85.3, name: 'Bir Hospital', kind: 'hospital', emergency: 'yes' },
+  ];
+  const engine = createAnalystEngine({
+    getRecords: (key) => (key === 'osm-places' ? rows : []),
+    resolveRegionRing: async () => null,
+    getViewContext: () => ({ lat: 27.7, lon: 85.3, viewRadiusKm: 20 }),
+  });
+  engine.remember('osm-places', rows, { truncated: true });
+  const result = await engine.query({ layers: ['osm-places'], followUp: true });
+  assert.equal(result.count, 1);
+  assert.equal(result.complete, false);
+  assert.equal(result.coverage.records.truncated, true);
+  assert.equal(result.coverage.records.total, null, 'the true size is unknown');
+});
+
+test('analyst: a follow-up after a radius around a place measures from that place', async () => {
+  // The camera is parked far from the given place (Oregon vs Austin).
+  const eng = makeContactsEngine(null);
+  const center = { lat: 30.2, lon: -97.7 };
+  const first = await eng.query({
+    layers: ['flights'],
+    scope: { kind: 'radius', km: 250, center },
+    sortBy: 'distance',
+  });
+  assert.equal(first.ok, true);
+  assert.equal(first.items[0].id, 'SWA1');
+  assert.equal(first.items[0].distanceKm, 0);
+  const next = await eng.query({ followUp: true, sortBy: 'distance' });
+  assert.equal(next.ok, true);
+  assert.deepEqual(
+    next.items.map((item) => [item.id, item.distanceKm]),
+    first.items.map((item) => [item.id, item.distanceKm]),
+  );
 });

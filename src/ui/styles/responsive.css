@@ -12,20 +12,9 @@
     width: 176px;
   }
 
-  .button-grid {
-    flex-wrap: nowrap;
-  }
-
-  #control-panel {
-    left: 16px;
-    right: 16px;
-    transform: none;
-    max-width: none;
-  }
-
   #title-bar {
     top: 20px;
-    left: 20px;
+    inset-inline-start: 20px;
   }
 
   #top-center-actions {
@@ -55,7 +44,7 @@
   #title-bar .frame-rate-readout {
     position: fixed;
     top: 52px;
-    left: 20px;
+    inset-inline-start: 20px;
     margin: 0;
     font-size: 10px;
     line-height: 12px;
@@ -63,14 +52,6 @@
 
   #title-bar:has(.frame-rate-readout:not([hidden])) .subtitle {
     visibility: hidden;
-  }
-
-  #location-bar {
-    left: 16px;
-    right: 16px;
-    transform: none;
-    max-width: none;
-    bottom: 120px;
   }
 
   #gev-voice-control {
@@ -98,22 +79,9 @@
     display: none;
   }
 
-  .hud-top-bar,
   .hud-bottom-bar {
     width: calc(100vw - 24px);
     left: 12px;
-    transform: none;
-  }
-
-  .hud-top-bar {
-    top: 54px;
-    font-size: 9px;
-  }
-
-  #intel-hud[data-variant='operator'] .hud-top-bar {
-    left: 12px;
-    right: auto;
-    width: calc(100vw - 24px);
     transform: none;
   }
 
@@ -133,18 +101,6 @@
     width: 260px;
   }
 
-  #cctv-panel {
-    top: auto;
-    left: 16px;
-    right: 16px;
-    width: auto;
-    bottom: 308px;
-  }
-
-  #cctv-panel.collapsed {
-    width: auto;
-  }
-
   /* Narrow viewports: cap the preview height to keep the panel compact. Cap
      the IMAGE, not the wrap — the wrap is overflow:hidden, so capping it would
      re-crop the very timestamp this is protecting. object-fit: contain then
@@ -152,10 +108,6 @@
   #cctv-frame {
     aspect-ratio: auto;
     height: 120px;
-  }
-
-  .cctv-frame-wrap {
-    min-height: 0;
   }
 
   #scene-panel {
@@ -190,7 +142,7 @@
        drawn straight over the notice. Track the credit's own anchor instead
        and the 12px of clear air holds regardless of height; the rail already
        scrolls (overflow-y below), so it loses reach, not content. */
-    bottom: calc(2vh + 7.5rem);
+    bottom: calc(2vh + 7.5rem + var(--world-timeline-lift, 0px));
     left: 16px;
     width: auto;
     max-height: none;
@@ -205,7 +157,7 @@
      under the expanded panel plus a vertical scrollbar that scrolls nothing
      but glow. Pin the glow to the panel box here — its blur is ink overflow,
      which never scrolls — instead of clipping the rail, which would also clip
-     legitimate content such as the Context radio popover. */
+     legitimate content that extends past a panel's edge. */
   #left-panel-stack .panel-glow,
   #right-context-rail .panel-glow {
     inset: 0;
@@ -216,32 +168,18 @@
   }
 
   #right-context-rail #pp-toggles.collapsed .pp-header-row,
-  #right-context-rail #cctv-panel,
-  #right-context-rail #cctv-panel.collapsed,
-  #right-context-rail #street-level-panel,
-  #right-context-rail #street-level-panel.collapsed,
-  #right-context-rail #recent-imagery-panel,
-  #right-context-rail #recent-imagery-panel.collapsed,
-  #right-context-rail #radio-panel,
-  #right-context-rail #radio-panel.collapsed,
   #right-context-rail #global-context-panel,
   #right-context-rail #global-context-panel.collapsed {
     width: 100%;
   }
-  .context-radio-mini {
-    right: -38px;
-    width: min(244px, calc(100vw - 32px));
-  }
 
   #left-panel-stack > #data-panel,
-  #left-panel-stack > #cctv-panel,
-  #left-panel-stack > #street-level-panel,
   #left-panel-stack > #global-context-panel,
+  #left-panel-stack > #utilities-panel,
   #left-panel-stack > #scene-panel,
   #left-panel-stack > #data-panel.collapsed,
-  #left-panel-stack > #cctv-panel.collapsed,
-  #left-panel-stack > #street-level-panel.collapsed,
   #left-panel-stack > #global-context-panel.collapsed,
+  #left-panel-stack > #utilities-panel.collapsed,
   #left-panel-stack > #scene-panel.collapsed {
     position: relative;
     top: auto;
@@ -262,7 +200,7 @@
   /* 16px keeps the Radio broadcast waves (15px above the logo) on-screen. */
   #title-bar {
     top: 16px;
-    left: 16px;
+    inset-inline-start: 16px;
   }
 
   #title-bar h1 > span:last-child,

@@ -1,6 +1,4 @@
-// A source module (no browser globals, see check:boundaries), so no i18n
-// import: failures stay English here and the layer translates them on show.
-const msg = (text) => text;
+import { msg } from '../../i18n/marker.js';
 
 /** Build the existing route-proxy query from geographic endpoints. */
 export function directionsRequestUrl(mode, a, b) {
@@ -8,20 +6,24 @@ export function directionsRequestUrl(mode, a, b) {
   return `/api/route?profile=${encodeURIComponent(mode)}&coords=${encodeURIComponent(coords)}&steps=1`;
 }
 
-/** Acquire route records using caller-owned transport and an optional endpoint. */
+/** Acquire route records using caller-owned transport. */
 export function createDirectionsSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
-  endpoint = '/api/route',
 } = {}) {
   return {
     async getRoute({ mode, a, b }, { signal } = {}) {
       signal?.throwIfAborted();
-      const query = directionsRequestUrl(mode, a, b).split('?')[1];
-      const response = await fetchImpl(`${endpoint}?${query}`, {
+      const response = await fetchImpl(directionsRequestUrl(mode, a, b), {
         signal,
         headers: { Accept: 'application/json' },
       });
-      const payload = await response.json();
+      // Proxy error pages may not be JSON.
+      let payload = null;
+      try {
+        payload = await response.json();
+      } catch (error) {
+        if (response.ok) throw error;
+      }
       signal?.throwIfAborted();
       // Failures keep their English message and carry the HTTP status and the
       // server's refusal text, so the layer can show them in the language.
@@ -39,7 +41,8 @@ export function createDirectionsSource({
           { status: 429, refusal },
         );
       }
-      if (!response.ok && !payload?.error)
+      // A 5xx body may mislabel an outage as a route refusal.
+      if (response.status >= 500 || (!response.ok && !payload?.error))
         throw Object.assign(
           new Error(`Routing unavailable (HTTP ${response.status})`),
           { status: response.status },

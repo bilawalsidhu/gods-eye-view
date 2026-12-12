@@ -1,0 +1,444 @@
+/* The command surface: [mic] [Omnibar] [chat] in one row above the World
+   Timeline, on desktop and on phones alike. Exclusive owners keep their
+   layout. It applies while the Omnibar is on the page and the voice control
+   is in the dock; that state, and the states its rules select on below, are
+   the page-root classes of src/ui/rail/rootClass.js. */
+body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
+    .recording-mode
+  ):where(.has-omnibar.dock-has-voice *) {
+  --omnibar-dock-width: clamp(400px, 32vw, 460px);
+  /* Clear of the attribution line under it, however many lines it wraps
+     onto (--credit-line-height, src/ui/creditLineHeight.js). */
+  --omnibar-credits-clear: calc(1rem + var(--credit-line-height, 28px) + 6px);
+  /* The World Timeline, or the dock when it is alone, sits just above the
+     attribution line, as the docked view sits above the corner buttons; they
+     and the narrow corners placed from it rise over a line wrapped taller
+     than usual. */
+  --omnibar-dock-bottom: calc(var(--omnibar-credits-clear) + 4px);
+  /* The dock sits above the World Timeline, rising by its height
+     (--world-timeline-lift, world-timeline.css) as the plain dock does. */
+  --omnibar-dock-raised: calc(
+    var(--omnibar-dock-bottom) + var(--world-timeline-lift, 0px)
+  );
+
+  #command-dock {
+    --dock-voice-width: var(--omnibar-dock-width);
+    top: auto;
+    bottom: var(--omnibar-dock-raised);
+    z-index: 149;
+    width: var(--omnibar-dock-width);
+    max-width: none;
+    height: 56px;
+    min-height: 0;
+    overflow: visible;
+    align-items: center;
+    padding: 0;
+  }
+  #command-dock > #gev-voice-control {
+    box-sizing: border-box;
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 56px;
+    margin: 0;
+    padding: 0 8px;
+    gap: 0;
+    align-items: center;
+    justify-content: space-between;
+    /* The HUD's glass (foundation.css), as the panels and the Timeline.
+       Its blur is the layer behind it (ai-chat.css), so the panels inside
+       it still blur the map. Two hairlines set the mic and chat apart,
+       16px from top and bottom. */
+    --omnibar-dock-divider: linear-gradient(
+      var(--glass-divider),
+      var(--glass-divider)
+    );
+    --omnibar-dock-divider-size: 1px calc(100% - 32px);
+    border: 1px solid var(--glass-border);
+    border-radius: 18px;
+    background:
+      var(--omnibar-dock-divider) left var(--omnibar-dock-divider-inset, 54px)
+        center / var(--omnibar-dock-divider-size) no-repeat,
+      var(--omnibar-dock-divider) right var(--omnibar-dock-divider-inset, 54px)
+        center / var(--omnibar-dock-divider-size) no-repeat,
+      var(--glass-bg);
+    box-shadow: var(--glass-elevation);
+  }
+  /* Suppress ai-chat.css's centre vertical divider behind the translucent search well;
+     keep ::before intact as the dock's backdrop-filter layer. */
+  #command-dock > #gev-voice-control[data-assistant-mode='idle']::after {
+    display: none;
+  }
+  &:is(.omnibar-focus-within *, #gev-omnibar:focus-within)
+    #command-dock
+    > #gev-voice-control {
+    border-color: var(--glass-border-focus);
+    box-shadow: var(--glass-elevation), var(--glass-focus-ring);
+  }
+  #gev-voice-control > :is(#gev-voice-button, #gev-chat-button):focus-visible {
+    outline: 2px solid var(--glass-border-focus);
+    outline-offset: 2px;
+  }
+  #gev-voice-control > :is(#gev-voice-button, #gev-chat-button) {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    /* Wells in the dock's glass: no blur of their own over its blur. */
+    border: 1px solid var(--glass-border);
+    border-radius: 50%;
+    background: var(--glass-well);
+    box-shadow: var(--glass-specular);
+    transform: none;
+    transition:
+      background-color var(--transition-fast),
+      border-color var(--transition-fast);
+  }
+  #gev-voice-control > :is(#gev-voice-button, #gev-chat-button):hover {
+    background: var(--glass-well-hover);
+    border-color: var(--glass-border-hover);
+  }
+  #gev-voice-control
+    > :is(#gev-voice-button, #gev-chat-button):is(
+      [aria-pressed='true'],
+      [aria-expanded='true']
+    ) {
+    background: var(--glass-well-hover);
+    border-color: var(--glass-border-focus);
+  }
+  #command-dock #gev-voice-control .gev-mic-orbit,
+  #command-dock #gev-chat-button > svg {
+    box-sizing: border-box;
+    width: 19px;
+    height: 19px;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+  #gev-voice-button .gev-mic-orbit img {
+    width: 19px;
+    height: 19px;
+    filter: saturate(0.35) brightness(1.25);
+  }
+  #gev-voice-button .gev-mic-orbit::before,
+  #gev-voice-button .gev-mic-orbit::after {
+    display: none;
+  }
+  #gev-voice-control :is(.gev-mic-label, .gev-chat-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* Status remains readable while live; idle meter is decorative. */
+  #command-dock
+    #gev-voice-control:not([data-assistant-mode='voice'])
+    > .gev-voice-visualizer,
+  #command-dock
+    #gev-voice-control:not([data-chat-busy='true'])
+    > .gev-chat-thinking {
+    display: none;
+  }
+  #command-dock #gev-voice-control[data-chat-busy='true'] > .gev-chat-thinking {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    height: 0;
+    transform: translateX(-50%);
+    pointer-events: none;
+    z-index: 151;
+  }
+  #gev-voice-control > .gev-voice-readout {
+    position: absolute;
+    inset-inline: 0;
+    top: auto;
+    bottom: calc(100% + 8px);
+    pointer-events: none;
+  }
+  #gev-voice-control[data-assistant-mode='idle'] > .gev-voice-readout {
+    visibility: hidden;
+  }
+
+  #gev-omnibar {
+    top: auto;
+    bottom: calc(var(--omnibar-dock-raised) + 11px);
+    left: 50%;
+    width: calc(var(--omnibar-dock-width) - 120px);
+    transform: translateX(-50%);
+  }
+  #gev-omnibar .omnibar-field {
+    height: 34px;
+    padding-inline: 9px 6px;
+    /* A well in the dock's glass, which already blurs what is under it. */
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+    background: var(--glass-well);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  #gev-omnibar-input {
+    font-size: 0.86rem;
+    text-overflow: ellipsis;
+  }
+  #gev-omnibar-input::placeholder {
+    /* Opaque light neutral clears 4.5:1 AA contrast over bright clouds in both
+       idle and focused states while staying visually softer than typed text. */
+    color: #dde2ea;
+  }
+  #gev-omnibar .omnibar-field:focus-within {
+    border-color: var(--glass-border-focus);
+    background: var(--glass-well-hover);
+    box-shadow: none;
+  }
+  #gev-omnibar .omnibar-search-icon {
+    color: rgba(232, 234, 237, 0.78);
+  }
+  #gev-omnibar :is(.omnibar-mic, .omnibar-edge) {
+    display: none;
+  }
+  #gev-omnibar .omnibar-results {
+    position: absolute;
+    inset-inline: -60px;
+    top: auto;
+    bottom: calc(100% + 11px);
+    max-height: min(
+      360px,
+      max(0px, calc(100dvh - var(--omnibar-dock-raised) - 144px))
+    );
+    overflow: auto;
+    /* The dock's glass, denser for its small type. It meets the dock's
+       squared top edge, whose lit rim is the one line between them. */
+    border-radius: 18px 18px 0 0;
+    border: 1px solid var(--glass-border);
+    border-bottom: 0;
+    background: var(--glass-bg-strong);
+    backdrop-filter: var(--glass-backdrop);
+    -webkit-backdrop-filter: var(--glass-backdrop);
+    box-shadow: var(--glass-elevation);
+  }
+  &:is(.omnibar-has-results *, #gev-omnibar.has-results):not(
+      .assistant-voice-mode *,
+      #gev-voice-control[data-assistant-mode='voice']
+    )
+    #command-dock
+    > #gev-voice-control {
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+  #command-dock
+    #gev-voice-control[data-assistant-mode='voice']
+    > .gev-voice-visualizer {
+    position: absolute;
+    display: block;
+    inset: auto 64px 10px;
+    width: auto;
+    height: 28px;
+    opacity: 1;
+    transform: none;
+    pointer-events: none;
+  }
+  #gev-voice-control > .gev-voice-visualizer > span {
+    display: none;
+  }
+  #gev-voice-control > .gev-voice-visualizer > .gev-voice-wave {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    mask-image: linear-gradient(
+      90deg,
+      transparent,
+      #000 16%,
+      #000 84%,
+      transparent
+    );
+  }
+  .gev-voice-wave path {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .gev-voice-wave__main {
+    stroke: #5fe6ff;
+    stroke-width: 2;
+    filter: drop-shadow(0 0 4px rgba(54, 220, 255, 0.55));
+  }
+  .gev-voice-wave__echo {
+    stroke: #36dcff;
+    stroke-width: 1.2;
+    opacity: 0.35;
+  }
+  .gev-voice-wave__soft {
+    stroke: #9ff1ff;
+    stroke-width: 1;
+    opacity: 0.6;
+  }
+  &:is(.assistant-voice-mode *, #gev-voice-control[data-assistant-mode='voice'])
+    #gev-omnibar {
+    .omnibar-field {
+      background: transparent;
+    }
+    :is(input, .omnibar-kbd, .omnibar-search-icon) {
+      visibility: hidden;
+    }
+    /* Suggestions give way to the waveform; an error stays in view. */
+    .omnibar-results:not(.has-feedback),
+    .omnibar-results .omnibar-list {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #command-dock #gev-voice-control[data-assistant-mode='voice'] {
+      animation: omnibar-listening 2.4s ease-in-out infinite;
+    }
+  }
+}
+
+/* Desktop places the corners, the HUD and the credits around the dock;
+   phones place them in mobile-shell.css. */
+body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
+    .ui-clean-view
+  ):not(.recording-mode):where(.has-omnibar.dock-has-voice *) {
+  --omnibar-coordinates-bottom: max(4.25rem, var(--omnibar-credits-clear));
+  --tactical-hud-bottom: 3.375rem;
+
+  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
+    :is(.hud-top-left, .hud-top-right) {
+    top: clamp(92px, 10vh, 112px);
+  }
+
+  #intel-hud[data-variant='tactical'] .hud-top-left {
+    block-size: 4.5rem;
+  }
+  /* The globe actions sit on the title row, level with the title, with the
+     loading line under them (status.css). Narrower, where the row would reach
+     the title, they drop to the HUD's top rows and the loading line drops
+     with them, so it never covers the actions. */
+  #top-center-actions {
+    top: 32px;
+  }
+  @media (max-width: 1179px) {
+    #top-center-actions {
+      top: clamp(86px, 9.55vh, 108px);
+    }
+    #global-loading-status {
+      top: calc(clamp(86px, 9.55vh, 108px) + 42px);
+    }
+  }
+  #left-panel-stack.layout-focus {
+    bottom: var(--left-stack-safe-bottom, 4vh);
+  }
+
+  #world-timeline {
+    bottom: var(--omnibar-dock-bottom);
+    width: var(--omnibar-dock-width);
+  }
+
+  /* Align the plain credits with Power Up. The line wraps at every width
+     rather than running under the corner row (Power Up and the language
+     picker), whose side it stays clear of. */
+  :is(#cesium-credits, #gev-credits),
+  &:is(.hud-minimal-active *, #intel-hud[data-variant='minimal'].active)
+    :is(#cesium-credits, #gev-credits) {
+    bottom: 1rem;
+  }
+  #gev-credits {
+    width: max-content !important;
+    max-width: calc(100vw - 1.5rem - 26rem);
+    white-space: normal;
+  }
+  /* Right to left the corner row is at the bottom left, so the line takes
+     the bottom right at every width. Expanded Context places it itself. */
+  &:where(html[dir='rtl'] *):not(.context-docked) {
+    :is(#cesium-credits, #gev-credits),
+    &:is(.hud-minimal-active *, #intel-hud[data-variant='minimal'].active)
+      :is(#cesium-credits, #gev-credits) {
+      right: 1.5rem;
+      left: auto;
+      text-align: right;
+    }
+  }
+  /* Share the top edge even when the AIS readout spans several lines.
+     The row keeps 8px above Power Up and the language picker. */
+  #intel-hud[data-variant='tactical'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: end;
+    align-items: start;
+    padding-block-end: var(--tactical-hud-bottom);
+  }
+  #intel-hud[data-variant='tactical'] :is(.hud-bottom-left, .hud-bottom-right) {
+    position: relative;
+    bottom: auto;
+    grid-area: 1 / 1;
+  }
+  #intel-hud[data-variant='tactical'] .hud-bottom-left {
+    justify-self: left;
+  }
+  /* The cursor line makes the left block one line taller: the right one
+     keeps its foot on the row's, 8px above Power Up. */
+  #intel-hud[data-variant='tactical'] .hud-bottom-right {
+    justify-self: right;
+    align-self: end;
+  }
+  /* In RTL the credit line sits under the right readout. */
+  &:where(html[dir='rtl'] *):not(.context-docked) {
+    --tactical-hud-bottom: max(3.375rem, var(--omnibar-credits-clear));
+  }
+  /* Narrower than the two corners and the dock between them, the corners
+     rise above the dock. */
+  @media (max-width: 1119px) {
+    --omnibar-coordinates-bottom: max(
+      calc(var(--omnibar-dock-raised) + 56px + 10px),
+      var(--omnibar-credits-clear)
+    );
+    &,
+    &:where(html[dir='rtl'] *):not(.context-docked) {
+      --tactical-hud-bottom: calc(var(--omnibar-dock-raised) + 56px + 4px);
+    }
+    #intel-hud[data-variant='tactical']
+      :is(.hud-bottom-left, .hud-bottom-right) {
+      padding-block-end: 0;
+    }
+  }
+  #intel-hud[data-variant='minimal'] .hud-bottom-left {
+    bottom: var(--omnibar-coordinates-bottom);
+  }
+  &:not(.context-docked):is(
+      .hud-minimal-active *,
+      #intel-hud[data-variant='minimal'].active
+    )
+    #right-context-rail {
+    --omnibar-minimal-rail-height: min(
+      var(--right-stack-max-height, 70vh),
+      calc(
+        100dvh - var(--right-stack-safe-top, 26vh) -
+          var(--omnibar-coordinates-bottom) - 3.1rem - 1.2vh
+      )
+    );
+    max-height: var(--omnibar-minimal-rail-height);
+    > [data-panel-id]:not(.collapsed) {
+      max-height: var(--omnibar-minimal-rail-height);
+    }
+  }
+}
+
+/* Listening is a live state, so it alone lights the rim in the accent. */
+@keyframes omnibar-listening {
+  0%,
+  100% {
+    border-color: rgba(54, 220, 255, 0.35);
+  }
+  50% {
+    border-color: rgba(54, 220, 255, 0.75);
+  }
+}
