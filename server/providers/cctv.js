@@ -22,6 +22,7 @@ import { PROXY_SIGNALS } from '../../src/localRequestGate.mjs';
 import { createHlsPuller, HlsCapacityError } from './cctv/stream.js';
 import { isMlitRiverAdjustmentImage } from './cctv/worldCameras.js';
 import { ottawaAuthorizedFrameUrl } from './cctv/ottawa.js';
+import { isWindySource, resolveWindyFrameUrl } from './cctv/windy.js';
 import {
   GOOGLE_DEFAULT_PER_MIN,
   googleServerApiKey,
@@ -330,6 +331,11 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
               credit: source.credit || '',
               code: source.code || '',
               groundHeights: source.groundHeights || null,
+              // Live-feed packs only (Windy): never the image URL itself,
+              // which carries an expiring token and is fetched server-side.
+              ...(source.playerUrl ? { playerUrl: source.playerUrl } : {}),
+              ...(source.capturedAt ? { capturedAt: source.capturedAt } : {}),
+              ...(source.provenance ? { provenance: source.provenance } : {}),
             })),
           };
           res.writeHead(200, {
@@ -678,6 +684,65 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
           normalizeFeedType(source?.feedType) === 'hls' &&
           !source?.snapshotUrl &&
           isPullableHlsUrl(source?.url || '');
+
+        // Windy image URLs expire (free tier): the frame is fetched only
+        // from a URL issued inside its lifetime, refreshed from the API when
+        // it is older, and once more at once when the fetch fails. An expired
+        // URL is a health failure, never a frozen or substitute frame.
+        if (isWindySource(source)) {
+          let resolved = await resolveWindyFrameUrl(source);
+          let image = resolved.ok
+            ? await fetchCctvImageFromUpstream(resolved.url)
+            : null;
+          if (resolved.ok && !image?.ok && !resolved.refreshed) {
+            resolved = await resolveWindyFrameUrl(source, { force: true });
+            image = resolved.ok
+              ? await fetchCctvImageFromUpstream(resolved.url)
+              : null;
+          }
+          if (image?.ok) {
+            if (!snapshotOnly)
+              setHealth(cameraId, {
+                status: 'ok',
+                sourceKind: 'snapshot',
+                label: source.provider || 'Windy.com',
+                message: 'Windy webcam image active',
+              });
+            res.writeHead(200, {
+              'Content-Type': image.contentType,
+              'Cache-Control': 'no-store',
+              'X-CCTV-Source': 'upstream-image',
+            });
+            res.end(image.body);
+            return;
+          }
+          const expired = !resolved.ok && resolved.health === 'expired';
+          setHealth(cameraId, {
+            status: 'degraded',
+            sourceKind: 'synthetic',
+            label: source.provider || 'Windy.com',
+            message: resolved.ok ? 'Windy image unavailable' : resolved.message,
+          });
+          if (snapshotOnly || url.searchParams.get('liveOnly') === '1') {
+            res.writeHead(503, { 'Cache-Control': 'no-store' });
+            res.end();
+            return;
+          }
+          res.writeHead(200, {
+            'Content-Type': 'image/svg+xml',
+            'Cache-Control': 'no-store',
+            'X-CCTV-Source': 'synthetic',
+          });
+          res.end(
+            buildSyntheticCctvSvg({
+              cameraId,
+              label,
+              city,
+              status: expired ? 'WINDY IMAGE EXPIRED' : 'UPSTREAM UNAVAILABLE',
+            }),
+          );
+          return;
+        }
 
         const upstreamImage =
           source?.pack === 'world-cameras'

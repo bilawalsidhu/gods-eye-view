@@ -657,6 +657,70 @@ export const WSDOT_ANCHORS = [
   { lat: 47.6588, lon: -117.426 }, // Spokane
 ];
 
+/**
+ * Windy Webcams API v3 (https://api.windy.com/webcams/docs). Opt-in by key:
+ * WINDY_WEBCAMS_KEY is sent only in the `x-windy-api-key` header at fetch
+ * time, never in a URL. Every listing request is scoped by `nearby` or `bbox`.
+ */
+export const WINDY_API_ORIGIN = 'https://api.windy.com/';
+export const WINDY_WEBCAMS_URL = 'https://api.windy.com/webcams/api/v3/webcams';
+export const WINDY_API_KEY_HEADER = 'x-windy-api-key';
+/** Fields requested with every listing and refresh. */
+export const WINDY_INCLUDE = 'images,location,player,urls';
+/** Largest page the API serves. */
+export const WINDY_PAGE_LIMIT = 50;
+/** Free tier: the listing offset may not exceed 1000. */
+export const WINDY_MAX_OFFSET = 1000;
+/** Largest `nearby` radius the API accepts, in km. */
+export const WINDY_MAX_NEARBY_RADIUS_KM = 250;
+export const WINDY_DEFAULT_NEARBY_RADIUS_KM = 50;
+/** `webcamIds` takes at most 50 ids per request. */
+export const WINDY_MAX_IDS_PER_REQUEST = 50;
+/** Most areas one catalog refresh queries, so a long env list cannot fan out. */
+export const WINDY_MAX_AREAS = 8;
+export const DEFAULT_WINDY_MAX_SOURCES = 250;
+/** Byte cap per API response (a 50-webcam page is ~60-90 KB). */
+export const WINDY_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+/**
+ * Free-tier image URLs carry a token that expires (the docs say 10 minutes,
+ * the terms 15). A URL older than this is never fetched: the frame route asks
+ * the API for a fresh one first.
+ */
+export const WINDY_IMAGE_URL_TTL_MS = 9 * 60 * 1000;
+/** Client still cadence: on the order of the URL lifetime, not faster. */
+export const WINDY_FRAME_REFRESH_MS = 10 * 60 * 1000;
+/** Most single-webcam URL refreshes per minute, so a busy grid cannot burn the free quota. */
+export const WINDY_REFRESH_PER_MIN = 30;
+/** The only directories Windy image URLs may point into. */
+export const WINDY_IMAGE_ORIGINS = Object.freeze([
+  'https://imgproxy.windy.com/',
+  'https://images-webcams.windy.com/',
+]);
+/** Webcam pages and the embeddable player live on these hosts only. */
+export const WINDY_PAGE_ORIGINS = Object.freeze([
+  'https://webcams.windy.com/',
+  'https://www.windy.com/',
+]);
+/** The embeddable timelapse player's directory. */
+export const WINDY_PLAYER_ORIGIN = 'https://webcams.windy.com/webcams/public/';
+export const WINDY_ATTRIBUTION = 'Webcams provided by windy.com';
+/**
+ * Areas queried when neither WINDY_WEBCAMS_NEARBY nor WINDY_WEBCAMS_BBOX is
+ * set: the downtown cores of cities the keyless packs already cover, so Windy
+ * cameras land beside the existing ones in the same city filter. Each is a
+ * `nearby` query, never an unscoped global listing.
+ */
+export const WINDY_DEFAULT_AREAS = Object.freeze([
+  { lat: 30.2672, lon: -97.7431, radiusKm: 50 }, // Austin
+  { lat: 37.7793, lon: -122.4193, radiusKm: 50 }, // San Francisco
+  { lat: 51.5074, lon: -0.1278, radiusKm: 50 }, // London
+  { lat: 43.6532, lon: -79.3832, radiusKm: 50 }, // Toronto
+  { lat: 49.2827, lon: -123.1207, radiusKm: 50 }, // Vancouver
+  { lat: 60.1699, lon: 24.9384, radiusKm: 50 }, // Helsinki
+  { lat: -33.8688, lon: 151.2093, radiusKm: 50 }, // Sydney
+  { lat: 64.1466, lon: -21.9426, radiusKm: 50 }, // Reykjavík
+]);
+
 /** Camera CATALOGS change rarely; 15 min keeps multi-megabyte upstream list refetches (Austin rows.json + 4 Caltrans districts + TfL + Ontario 511) infrequent. Frames are fetched per-request and are unaffected. */
 export const CCTV_SOURCE_CACHE_MS = 15 * 60 * 1000;
 /** Per-provider catalog-fetch timeout. Bounds the worst-case refresh so one

@@ -28,3 +28,38 @@ export function cameraCredit(details, kept = null) {
     ? [source.provider, source.credit].filter(Boolean).join(' · ')
     : '';
 }
+
+/** A link to a Windy page or player: https on windy.com or a subdomain only. */
+function windyHref(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      (url.hostname === 'windy.com' || url.hostname.endsWith('.windy.com'))
+      ? url.href
+      : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The links a Windy Webcams picture carries wherever it shows: the camera's
+ * page on windy.com and its embeddable player. Null for any other camera, so
+ * callers keep their plain credit. A pin or dock that kept only the provider
+ * still counts as Windy (its links are then empty).
+ * @param {object|null|undefined} details The layer's `cameraDetails(id)`.
+ * @param {object|null|undefined} [kept] The `{provider, credit}` kept with a dock or pin.
+ * @returns {{webcamUrl: string, playerUrl: string}|null}
+ */
+export function windyLinks(details, kept = null) {
+  const windy =
+    details?.sourceKind === 'windy-webcams' ||
+    (details?.provider ?? kept?.provider) === 'Windy.com';
+  if (!windy) return null;
+  return {
+    webcamUrl: windyHref(details?.sourceUrl),
+    playerUrl: windyHref(details?.playerUrl),
+  };
+}

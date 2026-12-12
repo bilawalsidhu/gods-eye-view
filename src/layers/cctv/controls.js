@@ -631,6 +631,16 @@ export function createControls({
               finite(camera.frameRefreshMs) ?? 0,
             )
           : null,
+        // Live-feed packs (Windy Webcams) also say where their feed links to:
+        // the camera's page on the provider's site and its embeddable
+        // player. Other cameras' details are unchanged.
+        ...(camera.sourceKind === 'windy-webcams'
+          ? {
+              sourceKind: camera.sourceKind,
+              sourceUrl: words(camera.sourceUrl),
+              playerUrl: words(camera.playerUrl),
+            }
+          : {}),
       };
     },
 

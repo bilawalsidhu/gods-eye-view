@@ -1,0 +1,1 @@
+- CCTV: add an opt-in Windy Webcams provider pack (server-only `WINDY_WEBCAMS_KEY`, scoped nearby/bbox requests, expiring image URLs refreshed server-side, windy.com attribution, provenance envelope) (gbeminiyielijah, #1)

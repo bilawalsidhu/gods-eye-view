@@ -259,6 +259,18 @@ export function createCatalog({ state: layerState, services, parts, source }) {
         poseSource,
         model: String(source.model || ''),
         manufacturer: String(source.manufacturer || ''),
+        // Live-feed packs (Windy Webcams): the embeddable player page, the
+        // provider's capture time and the per-camera provenance envelope.
+        ...(typeof source.playerUrl === 'string' &&
+        /^https:\/\//.test(source.playerUrl)
+          ? { playerUrl: source.playerUrl }
+          : {}),
+        ...(typeof source.capturedAt === 'string' && source.capturedAt
+          ? { capturedAt: source.capturedAt }
+          : {}),
+        ...(source.provenance && typeof source.provenance === 'object'
+          ? { provenance: source.provenance }
+          : {}),
       };
       applyModelEnrichment(camera, {
         model: source.model || seed?.model,

@@ -70,6 +70,14 @@ export const KEY_SETUP_KEYS = Object.freeze([
     tier: 'metered',
   }),
   Object.freeze({
+    id: 'windy-webcams',
+    title: 'WINDY WEBCAMS', // i18n-ignore: provider product name
+    unlocks: msg('Public live cameras in the area, or around a point.'),
+    getUrl: 'https://api.windy.com/keys',
+    envVars: Object.freeze(['WINDY_WEBCAMS_KEY']),
+    tier: 'free',
+  }),
+  Object.freeze({
     id: 'gemini',
     title: 'GEMINI', // i18n-ignore: provider product name
     unlocks: msg('Gemini Live voice control'),
