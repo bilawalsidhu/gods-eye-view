@@ -1,12 +1,53 @@
+import { followedOf, onFollowChanged } from '../data/followed.js';
+import { getSelectedEntityContext } from '../data/contextStore.js';
+import { LAYER_RESTORE_ORIGINS } from '../data/layerState.js';
+import { worldClock } from '../time/worldClock.js';
+import { createSmartLayersController } from '../smartLayers/controller.js';
+import { createSmartLayersPresenter } from '../ui/smartLayersPresenter.js';
+import {
+  isCoreSmartLayersPaused,
+  observeCoreSmartLayersPause,
+} from './smartLayersPause.js';
+import {
+  bootStories,
+  stopVoiceForStories,
+  storiesOpener,
+} from '../stories/boot.js';
+import { t } from '../i18n/index.js';
+import {
+  imageryInInspect,
+  lastLoadedCounts,
+  showImageryInInspect,
+} from '../ui/contextLists.js';
+import { IMAGERY_WORKFLOW, showPassImagery } from '../ui/imageryHere.js';
+import { installRecentImageryWorkflow } from './recentImageryWorkflow.js';
+import { useRunsStore } from '../ui/stores/runs.js';
+import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
 import { initDrawTool } from '../annotations/drawTool.js';
+import {
+  claimPointer,
+  isPointerFree,
+  releasePointer,
+} from '../data/inputOwnership.js';
 import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
+import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
+import { installWorkflows, viewOf } from './workflows.js';
+import { createContextCardOpener } from '../ui/stores/entityCard.js';
 import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
+import { createDataLibrary } from '../library/controller.js';
+import { flyToLibraryExtent } from '../library/camera.js';
+import { openingPlaying, subscribeOpeningState } from './openingIntro.js';
+import { stopGlobeJump } from '../globeJump.js';
+import { createLibraryBrowser } from '../ui/libraryBrowser.js';
+import { useDataLibraryStore } from '../ui/stores/dataLibrary.js';
+import { localGeoJsonServices } from './localGeojsonServices.js';
 import { initGevVoiceCommands } from '../voice/gevRealtime.js';
+import { isStoriesOpen } from '../voice/realtimeInputPolicy.js';
 import { installViews, isEmbeddedInline } from './embed.js';
 import {
   installScopeMask,
@@ -14,17 +55,30 @@ import {
   isScopeMaskEnabled,
 } from '../scopeMask.js';
 import { KEYHOLE_OUTER_RADIUS } from '../celestialRing.js';
-import { installGlobeInViewRecovery } from './viewer.js';
+import { installGlobeInViewRecovery } from './globeInViewRecovery.js';
 import { installLayerReleaseTrim } from '../sceneCommandRelease.js';
 import {
-  installRenderGovernor,
   getRenderGovernorDiagnostics,
   governorRequestRender,
+  FOLLOW_FRAME_RATE,
   holdContinuousRender,
   releaseContinuousRender,
 } from '../renderGovernor.js';
+import { entityRecord, readEntityRecord } from '../data/entityRecords.js';
+import { overlayHost } from './layers/overlayHost.js';
 
-/** Attach scene tools, rendering listeners and the application debug handle. */
+/**
+ * Attach scene tools, rendering listeners and the application debug handle.
+ * `scene` is what `createApplicationScene` returns; its `trimStaleCommands`
+ * runs after each layer disable (a scene without one keeps that memory).
+ * `library.fetchTile` and `library.fetchData` fetch the Data Library's tiles
+ * and proxied datasets in place of the defaults (`createLibrarySource`).
+ * `library.fetchImpl` asks the library server (its catalog) in place of the
+ * page's fetch, for a server that wants the application's own credentials.
+ * `library.requireCatalog` offers only what the server's library catalog
+ * names, and nothing while it does not answer. `library: false` leaves the
+ * Data Library out: no catalog is asked, and no Browse button is drawn.
+ */
 export function createApplicationTools({
   scene,
   controls,
@@ -36,14 +90,17 @@ export function createApplicationTools({
   onSceneDirector,
   sceneDataPacks,
   drawMarkActions = [],
+  library = {},
+  smartLayers = undefined,
+  workflowCatalog = null,
   signal,
   defer,
 }) {
-  const { viewer, tileset, mapStackController, operations } = scene;
-  const { styleManager, weatherEffects, cockpitCloudEffects } = controls;
+  const { viewer, renderer, tileset, mapStackController, operations } = scene;
+  const { styleManager, cockpitCloudEffects } = controls;
   const { dataManager } = data;
   const sceneDirector = new SceneDirector(viewer, styleManager, dataManager, {
-    dataPacks: sceneDataPacks,
+    dataPacks: { overlayHost, ...sceneDataPacks },
     isMapStackAvailable: (id) =>
       mapStackController?.isStackAvailable(id) === true,
   });
@@ -55,11 +112,135 @@ export function createApplicationTools({
     installGlobeInViewRecovery(viewer, {
       // The scope mask hides everything outside its keyhole.
       keyholeRadius: () => (isScopeMaskEnabled() ? KEYHOLE_OUTER_RADIUS : 0),
-      // An authored scene frames its own shots, holds included.
-      paused: () => sceneDirector.running,
+      // An authored scene frames its own shots, holds included, and the
+      // opening starts with the globe as a speck.
+      paused: () => sceneDirector.running || openingPlaying(),
     }),
   );
+  // Stop the module-wide jump at teardown so the next application starts idle.
+  defer(stopGlobeJump);
   onSceneDirector?.(sceneDirector);
+  let smartLayersController = null;
+  if (smartLayers !== false) {
+    const hasRealShareState = () =>
+      Boolean(
+        styleManager._initialShareState &&
+        styleManager._initialShareState.layerOrigin !==
+          LAYER_RESTORE_ORIGINS.local,
+      );
+    let initialSharePending = hasRealShareState();
+    const isCorePaused = () =>
+      isCoreSmartLayersPaused({
+        doc: document,
+        styleManager,
+        sceneDirector,
+        openingPlaying,
+        isEmbeddedInline,
+        initialSharePending: () => initialSharePending,
+      });
+    const protectedLayerIds = () => {
+      const ids = new Set();
+      const selected = getSelectedEntityContext({ dataManager });
+      if (selected?.layerId) ids.add(selected.layerId);
+      const followed = followedOf(viewer);
+      if (followed) {
+        const recordLayer = followed.entity
+          ? readEntityRecord(followed.entity)?.layerId
+          : null;
+        if (recordLayer) ids.add(recordLayer);
+        else if (typeof followed.key === 'string') {
+          const prefix = followed.key.split(':')[0];
+          if (prefix && dataManager.layers.has(prefix)) ids.add(prefix);
+        }
+      }
+      return ids;
+    };
+    smartLayersController = createSmartLayersController({
+      manager: dataManager,
+      camera: renderer.camera,
+      clock: worldClock,
+      paused: isCorePaused,
+      selectionLayerId: protectedLayerIds,
+      startLayerIds: styleManager._shareRestoration?._startLayers ?? [],
+      hasShareState: hasRealShareState,
+      host: smartLayers && typeof smartLayers === 'object' ? smartLayers : {},
+    });
+    const smartLayersPresenter = createSmartLayersPresenter({
+      controller: smartLayersController,
+      presentation: data.presentation,
+    });
+    const syncSmartPause = () => {
+      smartLayersController.syncPause();
+      smartLayersPresenter.syncSuppression();
+    };
+    const onInitialShareSettled = () => {
+      initialSharePending = false;
+      smartLayersController.notifyInitialShareRestoreSettled();
+    };
+    const onNavShareSettled = (event) => {
+      const detail = event?.detail;
+      const isShare =
+        typeof detail?.dormantShare === 'boolean'
+          ? detail.dormantShare
+          : detail?.layerOrigin !== LAYER_RESTORE_ORIGINS.local;
+      smartLayersController.notifyNavigationRestoreSettled({ isShare });
+    };
+    const onGlobeReset = () => {
+      smartLayersController.notifyGlobeReset();
+    };
+    void Promise.resolve(styleManager.initialRestorePromise).finally(
+      onInitialShareSettled,
+    );
+    window.addEventListener(
+      'gev:initial-share-restore-settled',
+      onInitialShareSettled,
+    );
+    window.addEventListener(
+      'gev:share-navigation-restore-settled',
+      onNavShareSettled,
+    );
+    window.addEventListener('gev:globe-reset', onGlobeReset);
+    const stopCorePauseObservers = observeCoreSmartLayersPause({
+      doc: document,
+      pinia: applicationPinia(),
+      subscribeOpeningState,
+      onChange: syncSmartPause,
+    });
+    defer(() => {
+      window.removeEventListener(
+        'gev:initial-share-restore-settled',
+        onInitialShareSettled,
+      );
+      window.removeEventListener(
+        'gev:share-navigation-restore-settled',
+        onNavShareSettled,
+      );
+      window.removeEventListener('gev:globe-reset', onGlobeReset);
+      stopCorePauseObservers();
+      smartLayersPresenter.destroy();
+      smartLayersController.destroy();
+    });
+  }
+  // Stories: GEV scenes on this globe, from a Stories button. Its screens,
+  // styles, story data and controller load on first use.
+  const storiesStore = useStoriesStore(applicationPinia());
+  let voiceCommands;
+  const stories = bootStories({
+    // Inline in a host page, the URL and history are the host's.
+    available: !isEmbeddedInline(),
+    viewer,
+    director: sceneDirector,
+    store: storiesStore,
+    onEnter: () => {
+      if (stopVoiceForStories(voiceCommands?.session))
+        storiesStore.flashToast(t('Voice is disabled in Stories.'), 4000);
+    },
+    onLoadFailed: () =>
+      styleManager._showToast?.(
+        t('Stories could not load. Check the connection and try again.'),
+      ),
+  });
+  defer(() => stories.destroy());
   const annotations = initAnnotations({
     viewer,
     tileset,
@@ -70,6 +251,32 @@ export function createApplicationTools({
     if (window.__gevAnnotations === annotations) delete window.__gevAnnotations;
     annotations.destroy();
   });
+  // Analysis workflows, when the app supplies the catalog their tools run
+  // through: Core's own (src/workflows/coreWorkflows.js) and any a host
+  // registers on `workflows.registry`.
+  const workflows = workflowCatalog
+    ? installWorkflows({
+        pinia: applicationPinia(),
+        annotations,
+        catalog: () =>
+          workflowCatalog({ viewBounds: () => viewBoundsOf(viewer) }),
+        run: (name, args) => voiceCommands.runner(name, args, { signal }),
+        currentView: () => viewOf(viewBoundsOf(viewer)),
+        showImagery: async (place, pick, scope) => {
+          // A run on the pass's own place where Recent Imagery is a workflow.
+          const started = useRunsStore(applicationPinia()).startWith(
+            IMAGERY_WORKFLOW,
+            scope,
+            { pick },
+          );
+          if (started?.run) return { run: started.run };
+          const shown = await showPassImagery(place, pick, dataManager);
+          if (shown) void showImageryInInspect();
+          return shown;
+        },
+      })
+    : null;
+  if (workflows) defer(() => workflows.destroy());
   const displayStore = useDisplayStore(applicationPinia());
   // The Display panel's controls answer through the store; returns the
   // disconnect.
@@ -77,7 +284,7 @@ export function createApplicationTools({
     const token = displayStore.connect(actions);
     return () => displayStore.detach(token);
   };
-  // UTILITIES ▸ Draw: the same whiteboard, drawn by hand. It claims the pointer
+  // TOOLS ▸ Draw: the same whiteboard, drawn by hand. It claims the pointer
   // while a session is open, so its teardown belongs to the application
   // lifetime rather than to whoever last pressed the button. A row's fly-to
   // goes through the shell's navigation policy, as Import's does.
@@ -92,7 +299,7 @@ export function createApplicationTools({
     markActions: drawMarkActions,
   });
   defer(() => drawTool?.destroy());
-  // UTILITIES ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
+  // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
   // own data source. They live for the page session, so the application
   // lifetime removes them and the drop listeners on the viewer container.
   const geoFileImport = initGeoFileImport({
@@ -104,12 +311,69 @@ export function createApplicationTools({
     connect: connectDisplay,
   });
   defer(() => geoFileImport?.destroy());
+  if (library !== false) {
+    // DATA ▸ Library: entries register their layers only when a viewer adds
+    // them, after the core catalog is sealed. The browser dialog and the
+    // controller share the application lifetime.
+    const dataLibrary = createDataLibrary({
+      dataManager,
+      services: localGeoJsonServices,
+      getTileset: () => tileset,
+      mapStackController,
+      shareLink: styleManager.shareLinkManager,
+      requestRender: governorRequestRender,
+      // An application's own tile and dataset fetches, when it keeps them in
+      // its own cache.
+      fetchImpl: library.fetchImpl ?? undefined,
+      // A removed entry's kept count goes, its layer registered or not.
+      onRemoved: (layerId) => lastLoadedCounts.drop(layerId),
+      fetchTile: library.fetchTile ?? null,
+      fetchData: library.fetchData ?? null,
+      requireCatalog: library.requireCatalog === true,
+      // Zoom to layer: an immediate navigation, so Cockpit can refuse it and
+      // the current follow owner is released first (as for imported files).
+      zoomTo: (extent) =>
+        styleManager.runImmediateNavigation('layer', () =>
+          flyToLibraryExtent(viewer, extent),
+        ) !== false,
+    });
+    defer(() => dataLibrary.destroy());
+    // Browse: the owner presents the dialog through the store; LayerPanelsView
+    // draws the Browse button and the dialog from it.
+    const libraryStore = useDataLibraryStore(applicationPinia());
+    const libraryBrowser = createLibraryBrowser({
+      library: dataLibrary,
+      publish: (view) => libraryStore.publish(view),
+    });
+    libraryStore.connect(libraryBrowser.controls);
+    defer(() => {
+      libraryBrowser.destroy();
+      libraryStore.connect(null);
+    });
+    dataLibrary.start({ signal }).catch((error) => {
+      if (!signal?.aborted) console.warn('[Library] start failed:', error);
+    });
+    // The live gate's handle (scripts/qa-data-library.mjs).
+    const libraryHandle = {
+      library: dataLibrary,
+      browser: libraryBrowser,
+      // What Copy Link would copy.
+      buildShareLink: () =>
+        styleManager.shareLinkManager?.buildLink?.() ?? null,
+    };
+    window.__gevDataLibrary = libraryHandle;
+    defer(() => {
+      if (window.__gevDataLibrary === libraryHandle)
+        delete window.__gevDataLibrary;
+    });
+  }
   // DATA ▸ Recent Imagery: the box tool claims the pointer like Draw and the
   // panel lives on the right rail, so both belong to the application
   // lifetime. The tileset lets the layer drape while the globe is hidden.
   const recentImagery = dataManager.layers.get('recent-imagery')?.module;
   if (recentImagery) {
     recentImagery.attachTileset(tileset);
+    let imageryPanel = null;
     const imageryBoxTool = initImageryBoxTool({
       viewer,
       onBox: (box) => recentImagery.setBox(box),
@@ -119,18 +383,37 @@ export function createApplicationTools({
       onActive: (active) => recentImagery.setToolActive(active),
       // The tool takes Escape in a capture listener, so the panel's order
       // (clear a preview before cancelling the tool) is applied here.
-      onEscape: () => recentImagery.clearPreview(),
+      onEscape: () => {
+        imageryPanel?.cancelPendingShow();
+        return recentImagery.clearPreview();
+      },
     });
-    // The readout mounts in its rail body through the layer panel, like the
-    // weather readout.
-    data.presentation.attachRecentImagery((container) =>
-      createRecentImageryPanel({
-        container,
-        viewer,
-        layer: recentImagery,
-        tool: imageryBoxTool,
-      }),
+    // It shows in Inspect, not a tab of its own.
+    data.presentation.attachRecentImagery(
+      (container) =>
+        (imageryPanel = createRecentImageryPanel({
+          container,
+          viewer,
+          layer: recentImagery,
+          tool: imageryBoxTool,
+          // With workflows a run sets the area (recentImageryWorkflow.js).
+          placeControls: !workflows,
+          onPresence: (state) => {
+            imageryInInspect.value = Boolean(state);
+          },
+        })),
     );
+    // TOOLS ▸ Imagery: a run in Context ▸ Runs drives the layer, whose switch
+    // row goes (src/app/recentImageryWorkflow.js).
+    if (workflows) {
+      const removeImageryWorkflow = installRecentImageryWorkflow({
+        workflows,
+        dataManager,
+        layer: recentImagery,
+        presentation: data.presentation,
+      });
+      defer(removeImageryWorkflow);
+    }
     // The live gate's handle (scripts/qa-recent-imagery.mjs).
     const recentImageryHandle = { layer: recentImagery, tool: imageryBoxTool };
     window.__gevRecentImagery = recentImageryHandle;
@@ -138,48 +421,50 @@ export function createApplicationTools({
       if (window.__gevRecentImagery === recentImageryHandle)
         delete window.__gevRecentImagery;
       data.presentation.attachRecentImagery(null);
+      imageryPanel = null;
       imageryBoxTool?.destroy();
     });
   }
   if (startChrome)
     defer(startChrome({ loadingScreen, styleManager, dataManager, signal }));
-  // Idle render governor: flips the scene into requestRenderMode whenever
-  // nothing animates per frame. Installed AFTER every module above has had
-  // its chance to register pre-install holds. (perf wave 2)
-  installRenderGovernor(viewer);
-  // Cesium keeps a turned-off layer's draw commands (and so all its entities)
-  // alive in reused per-pass arrays; trim them after each disable.
-  defer(
-    installLayerReleaseTrim({
-      scene: viewer.scene,
-      dataManager,
-      requestRender: governorRequestRender,
-    }),
-  );
+  // Idle render governor: the loop draws on demand whenever nothing animates
+  // per frame. It goes idle only now, after every module above has had its
+  // chance to hold.
+  releaseContinuousRender('boot');
+  // The renderer may keep a turned-off layer's draw commands (and so all its
+  // entities) alive; trim them after each disable.
+  if (scene.trimStaleCommands)
+    defer(
+      installLayerReleaseTrim({
+        frame: renderer.frame,
+        dataManager,
+        requestRender: governorRequestRender,
+        trim: scene.trimStaleCommands,
+      }),
+    );
 
   // Install the explicit scope mask used by the DISPLAY controls.
   installScopeMask(viewer);
   defer(() => destroyScopeMask());
 
   // The follow camera recomputes the tracked target's dead-reckon position
-  // every frame — tracking anything is a per-frame animation. (perf wave 2)
-  const removeTrackingListener = viewer.trackedEntityChanged.addEventListener(
-    () => {
-      if (viewer.trackedEntity) holdContinuousRender('tracked-entity');
-      else releaseContinuousRender('tracked-entity');
-    },
-  );
+  // every frame — tracking anything is a per-frame animation.
+  const removeTrackingListener = onFollowChanged(viewer, (followed) => {
+    if (followed)
+      holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
+    else releaseContinuousRender('tracked-entity');
+  });
 
-  // Hidden-state suspension (perf wave 2): when the window/tab is hidden,
-  // stop the default render loop outright — a hidden canvas repaints for
-  // nobody, and browser rAF throttling still lets throttled frames burn
-  // GPU. Holder/data state is untouched, so return is seamless: restore
-  // the loop, refresh the one DOM surface we gated, render a frame.
+  // Hidden-state suspension: when the window/tab is hidden, stop the default
+  // render loop outright — a hidden canvas repaints for nobody, and browser
+  // rAF throttling still lets throttled frames burn GPU. Holder/data state is
+  // untouched, so return is seamless: restore the loop, refresh the one DOM
+  // surface we gated, render a frame.
   const syncVisibilitySuspension = () => {
     // A panel's host may report it hidden while it is on screen; the panel
-    // keeps drawing itself (see keepPanelRendering in embed.js).
+    // keeps drawing itself (see keepPanelRendering in app/panelRendering.js).
     const hidden = document.hidden && !isEmbeddedInline();
-    viewer.useDefaultRenderLoop = !hidden;
+    renderer.frame.suspend(hidden);
     cockpitCloudEffects?.setSuspended?.(hidden);
     if (!hidden) {
       data.presentation.flushVisible();
@@ -196,29 +481,45 @@ export function createApplicationTools({
   });
   // Apply the CURRENT state too — bootstrap can complete while the tab is
   // already hidden, and waiting for the next transition would leave the
-  // loop burning behind a hidden tab. (perf wave 2 fix)
+  // loop burning behind a hidden tab.
   syncVisibilitySuspension();
 
-  window.__godsEyeView = {
-    viewer,
-    styleManager,
-    tileset,
-    dataManager,
-    sceneDirector,
-    mapStackController,
-    annotations,
-    weatherEffects,
-    cockpitCloudEffects,
-    getRenderGovernorDiagnostics,
-    surfaceServices: operations.surface,
-    requestRender: governorRequestRender,
-  };
+  window.__godsEyeView = Object.defineProperties(
+    {
+      viewer,
+      styleManager,
+      tileset,
+      dataManager,
+      sceneDirector,
+      mapStackController,
+      annotations,
+      cockpitCloudEffects,
+      getRenderGovernorDiagnostics,
+      surfaceServices: operations.surface,
+      requestRender: governorRequestRender,
+      entityRecords: { read: readEntityRecord, write: entityRecord },
+      ...(smartLayersController
+        ? { smartLayers: { getState: () => smartLayersController.getState() } }
+        : {}),
+    },
+    // What the renderer's plugin lets QA scripts read (the Cesium viewer and
+    // its photoreal tileset, for the default renderer), in place of the
+    // scene's objects above; read as they are when asked.
+    Object.getOwnPropertyDescriptors(scene.qaHandles ?? {}),
+  );
   const debug = window.__godsEyeView;
   defer(() => {
     if (window.__godsEyeView === debug) delete window.__godsEyeView;
   });
-  const voiceCommands = initGevVoiceCommands({
+  voiceCommands = initGevVoiceCommands({
     ...voice,
+    canStartVoice: () => !isStoriesOpen(),
+    // An app may supply what open_stories does; the Stories page by default.
+    openStories: storiesOpener({
+      openStories: voice?.openStories,
+      store: storiesStore,
+      stories,
+    }),
     floorServices: operations.surface.groundFloor,
     annotationResolver: operations.annotationResolver,
     searchNavigation: operations.searchAndFlyTo,
@@ -229,6 +530,9 @@ export function createApplicationTools({
     dataManager,
     sceneDirector,
     annotations,
+    workflows,
+    // A voice or chat selection opens its card in Context, as a click does.
+    contextCard: createContextCardOpener(applicationPinia()),
   });
   defer(() => {
     voiceCommands.stop({ removeUi: true });
@@ -241,9 +545,27 @@ export function createApplicationTools({
       shell: styleManager,
       viewer,
       dataManager,
-      run: (name, args) => voiceCommands.runner(name, args, { signal }),
+      run: (name, args, options = {}) =>
+        voiceCommands.runner(name, args, { ...options, signal }),
       signal,
+      keepRendering: scene.keepPanelRendering,
+      terrain: operations.requests.terrain,
     }),
   );
-  return { sceneDirector, annotations, voiceCommands };
+  // Any other tool takes the pointer as Draw does (the newest
+  // claim takes over; `claim(owner, {onLost})` tells the tool it replaces),
+  // and its own click handlers yield while a tool holds it, as the layers' do
+  // (data/inputOwnership.js).
+  return {
+    sceneDirector,
+    annotations,
+    voiceCommands,
+    workflows,
+    smartLayers: smartLayersController,
+    pointer: {
+      claim: claimPointer,
+      release: releasePointer,
+      isFree: isPointerFree,
+    },
+  };
 }

@@ -17,7 +17,12 @@
  * @module voice/resultDisplay
  */
 
-import { analystNounFor, spokenLabel } from './speech.js';
+import {
+  analystNounFor,
+  boundedLabel,
+  MAX_ANALYST_HEADLINE,
+  spokenLabel,
+} from './speech.js';
 import {
   formatDate,
   formatNumber,
@@ -29,7 +34,7 @@ import {
 } from '../i18n/index.js';
 import { layerNameForId, sourceLabel } from '../ui/layerNames.js';
 import { localizePlaceName } from '../ui/placeNames.js';
-import { translateStatusLine } from '../ui/statusText.js';
+import { translateStatusMessage } from '../ui/statusText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
 
 /** Split "a; b" caveat text into separate notes. */
@@ -49,8 +54,6 @@ function notesOf(...values) {
   ];
 }
 
-/** The count/scope headline shared by the analyst card and spoken answer. */
-const ANALYST_HEADLINE_MAX = 64;
 // The card's headline wraps, and a translation runs longer than the English:
 // "Al menos 12 aeronaves militares en un radio de 40 km de Los Ángeles" is 67.
 // English keeps the spoken bound, so its card title still equals `say`.
@@ -63,14 +66,6 @@ const LEVEL_WORDS = Object.freeze({
   district: msg('neighbourhood'),
   natural: msg('natural region'),
 });
-
-function boundedHeadline(value, max = ANALYST_HEADLINE_MAX) {
-  const text = String(value || '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
-}
 
 /** Candidate lines for a clarification: "1 · Punjab — state or province, India". */
 function candidateLines(candidates) {
@@ -212,16 +207,32 @@ function shownAnalystHeadline(result) {
   const keys = (result?.coverage?.layersQueried || []).map(
     (layer) => layer.layerKey,
   );
-  const count = Number(result?.count) || 0;
-  const counted = shownCount(count, analystNounFor(keys));
+  const noun = analystNounFor(keys);
+  const scope = shownScope(result?.scopeLabel);
+  const rawCount = result?.count;
+  const hasCount =
+    rawCount !== null &&
+    rawCount !== undefined &&
+    rawCount !== '' &&
+    Number.isFinite(Number(rawCount));
+  if (!hasCount || result?.coverageStatus === 'loading') {
+    const loadingItems = t('Loading {feeds}', { feeds: noun });
+    return boundedLabel(
+      scope
+        ? t('{items} {scope}', { items: loadingItems, scope })
+        : loadingItems,
+      getLocale() === 'en' ? MAX_ANALYST_HEADLINE : SHOWN_HEADLINE_MAX,
+    );
+  }
+  const count = Number(rawCount);
+  const counted = shownCount(count, noun);
   const items =
     result?.complete === false
       ? t('At least {items}', { items: counted })
       : counted;
-  const scope = shownScope(result?.scopeLabel);
-  return boundedHeadline(
+  return boundedLabel(
     scope ? t('{items} {scope}', { items, scope }) : items,
-    getLocale() === 'en' ? ANALYST_HEADLINE_MAX : SHOWN_HEADLINE_MAX,
+    getLocale() === 'en' ? MAX_ANALYST_HEADLINE : SHOWN_HEADLINE_MAX,
   );
 }
 
@@ -378,6 +389,16 @@ const NOTE_PATTERNS = [
       }),
   ],
   [
+    // The layer card's line, for a network still discovering its stations.
+    /^(.+): loading stations, ([\d,]+) of ([\d,]+)$/,
+    ([, network, n, m]) =>
+      t('{network}: loading stations, {n} of {m}', {
+        network,
+        n: formatNumber(countOf(n)),
+        m: formatNumber(countOf(m)),
+      }),
+  ],
+  [
     /^(.+) just turned on — still loading, counts will rise$/,
     ([, layers]) =>
       t('{layers} just turned on — still loading, counts will rise', {
@@ -396,27 +417,6 @@ const NOTE_PATTERNS = [
         : t(
             'Contacts panel snapshot — the same retained cohort supplies the card, speech, and follow-up memory',
           )) + period,
-  ],
-  // Transit's empty note when no feed covers the view (transit/queries.js);
-  // the model gets the English.
-  [
-    /^Fly below ([\d,]+) km to a covered region$/,
-    ([, km]) =>
-      t('Fly below {km} km to a covered region', {
-        km: formatNumber(Number(km.replace(/,/g, ''))),
-      }),
-  ],
-  [
-    /^No feed here yet · ([\d,]+) regions available$/,
-    ([, regions]) => {
-      const count = Number(regions.replace(/,/g, ''));
-      return tn(
-        count,
-        'No feed here yet · {n} region available',
-        'No feed here yet · {n} regions available',
-        { n: formatNumber(count) },
-      );
-    },
   ],
   [
     /^([a-z0-9-]+) (off|loading|error)$/,
@@ -444,10 +444,10 @@ function shownNote(text) {
     const shown = match ? show(match) : null;
     if (shown) return shown;
   }
-  // A layer's empty note can be its status line, English pieces joined by
-  // " · " ("feeds 1090, 978 stale · 0 heard", "TTC 0 (95s old)").
-  const known = translateKnown(text);
-  return known !== text ? known : translateStatusLine(text);
+  // A layer's empty note can be its coverage note ("Fly below 2,850 km to a
+  // covered region") or its status line, English pieces joined by " · "
+  // ("feeds 1090, 978 stale · 0 heard", "TTC 0 (95s old)").
+  return translateStatusMessage(text);
 }
 
 /** Feed states as the card's chips show them; the values stay English. */
@@ -483,6 +483,14 @@ function analystCard(result, args = {}) {
         .filter(Boolean),
     ),
   ].map((label) => ({ label }));
+  const rawCount = result.count;
+  const totalCount =
+    rawCount !== null &&
+    rawCount !== undefined &&
+    rawCount !== '' &&
+    Number.isFinite(Number(rawCount))
+      ? Number(rawCount)
+      : null;
   return {
     display: {
       title: shownAnalystHeadline(result),
@@ -516,6 +524,10 @@ function analystCard(result, args = {}) {
       sources: sources.map(({ label }) => ({ label: sourceLabel(label) })),
     },
     referents: Array.isArray(result.items) ? result.items : [],
+    totalCount,
+    complete: result.complete !== false,
+    ...(result.coverageStatus ? { coverageStatus: result.coverageStatus } : {}),
+    ...(result.show ? { show: result.show } : {}),
     resultSet: true,
   };
 }
@@ -587,11 +599,15 @@ function imageryCard(result) {
   return {
     display: {
       title: shown
-        ? `${spokenLabel(shown.source, 32)} · ${shown.date}`
+        ? result.before && result.before.source !== shown.source
+          ? `${spokenLabel(result.before.source, 32)} · ${result.before.date} → ${spokenLabel(shown.source, 32)} · ${shown.date}`
+          : `${spokenLabel(shown.source, 32)} · ${result.before ? `${result.before.date} → ` : ''}${shown.date}`
         : t('No matching imagery'),
       lines: lines.filter(Boolean),
       chips:
-        shown && !shown.onMap ? [{ label: shownFeedState('loading') }] : [],
+        shown && (!shown.onMap || result.before?.onMap === false)
+          ? [{ label: shownFeedState('loading') }]
+          : [],
       notes: notesOf(display.caveat).map(shownNote),
     },
     referents: [],
@@ -629,6 +645,8 @@ function osmCard(result) {
       sources: display.source ? [{ label: display.source }] : [],
     },
     referents: Array.isArray(result.referents) ? result.referents : [],
+    totalCount: Number.isFinite(count) ? count : null,
+    complete: result.complete !== false,
     resultSet: true,
   };
 }

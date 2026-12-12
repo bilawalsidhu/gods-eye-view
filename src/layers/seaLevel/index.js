@@ -1,5 +1,8 @@
-import * as Cesium from 'cesium';
 import { msg, t, tn, formatNumber } from '../../i18n/index.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { inputFor } from '../../input/dispatcher.js';
+import { SELECTED_CARD_SOURCE_OPTIONS } from '../../overlays/worldOverlayTokens.js';
+import { drawOf, findFrame } from '../../render/rendererOf.js';
 import {
   SEA_LEVEL_FRESHNESS,
   countSeaLevelStations,
@@ -14,16 +17,22 @@ export { createSeaLevelSource } from './source.js';
 
 const LAYER_ID = 'sea-level-stations';
 const PICK_PREFIX = 'sea-level:';
-const CARD_HOST_OPTIONS = Object.freeze({
-  cohortLimit: 1,
-  collisionCapacity: 1,
-  moving: false,
-});
 /** Points shrink with range so a world view stays legible. */
-const SCALE_BY_DISTANCE = new Cesium.NearFarScalar(2.0e5, 1.4, 1.0e7, 0.6);
+const SCALE_BY_DISTANCE = Object.freeze({
+  near: 2.0e5,
+  nearValue: 1.4,
+  far: 1.0e7,
+  farValue: 0.6,
+});
+
+/** A `#rrggbb` colour at `alpha`, as a CSS colour. */
+function withAlpha(hex, alpha) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 /**
- * Own one sea level station display: the IOC snapshot as point primitives
+ * Own one sea level station display: the IOC snapshot as one point set
  * coloured by how recently each station reported, click selection, and the
  * selected station's card with its last 72 hours.
  *
@@ -36,10 +45,10 @@ export function createSeaLevelLayer({
   overlayHost = null,
   picking = null,
   pointer = null,
-  render = null,
   openExternal = null,
-  screenSpaceEventHandlerFactory = null,
   now = () => Date.now(),
+  // The clicks on the globe: the application's input dispatcher.
+  input = (viewer) => inputFor(viewer),
 } = {}) {
   if (
     typeof source?.getSnapshot !== 'function' ||
@@ -49,11 +58,11 @@ export function createSeaLevelLayer({
 
   const state = {
     viewer: null,
+    /** The draw port's point set, one item per station. */
     points: null,
     enabled: false,
     /** Displayed stations by pick id. */
     records: new Map(),
-    pointById: new Map(),
     counts: countSeaLevelStations([]),
     /** When the drawn snapshot arrived, on this clock. */
     receivedAt: null,
@@ -67,13 +76,11 @@ export function createSeaLevelLayer({
     cardId: null,
     series: new Map(),
     seriesRequest: null,
-    clickHandler: null,
-    removePreRender: null,
-    viewMatrix: new Cesium.Matrix4(),
-    occluder: new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84),
+    removeClicks: null,
   };
 
-  const requestRender = (reason) => render?.governorRequestRender?.(reason);
+  const requestRender = (reason) =>
+    state.viewer && findFrame(state.viewer)?.requestRender(reason);
 
   /** A station's reading age now: its age on arrival plus time since. */
   function ageNow(station) {
@@ -82,56 +89,38 @@ export function createSeaLevelLayer({
     return station.ageMs + Math.max(0, now() - state.receivedAt);
   }
 
-  /** Hide points on the far side of the globe; depth testing is off for them. */
-  function cull(force = false) {
-    const camera = state.viewer?.camera;
-    if (!state.enabled || !state.points || !camera?.positionWC) return;
-    if (
-      !force &&
-      camera.viewMatrix &&
-      Cesium.Matrix4.equals(state.viewMatrix, camera.viewMatrix)
-    )
-      return;
-    if (camera.viewMatrix)
-      Cesium.Matrix4.clone(camera.viewMatrix, state.viewMatrix);
-    state.occluder.cameraPosition = camera.positionWC;
-    for (const point of state.pointById.values())
-      point.show = state.occluder.isPointVisible(point.position);
-  }
-
-  function appearance(point, station, selected) {
+  /** The point a station draws as, larger and outlined while selected. */
+  function pointOf(station, selected) {
     const band = seaLevelFreshness(station.ageMs);
-    const color = Cesium.Color.fromCssColorString(band.color);
-    point.color = band.dim ? color.withAlpha(0.55) : color;
-    point.pixelSize = band.size + (selected ? 5 : 0);
-    point.outlineColor = selected
-      ? Cesium.Color.WHITE
-      : Cesium.Color.BLACK.withAlpha(band.dim ? 0.4 : 0.8);
-    point.outlineWidth = selected ? 3 : band.dim ? 0.5 : 1;
+    return {
+      id: station.id,
+      pos: fromDegrees(station.lon, station.lat),
+      pixelSize: band.size + (selected ? 5 : 0),
+      color: band.dim ? withAlpha(band.color, 0.55) : band.color,
+      outlineColor: selected
+        ? '#ffffff'
+        : withAlpha('#000000', band.dim ? 0.4 : 0.8),
+      outlineWidth: selected ? 3 : band.dim ? 0.5 : 1,
+      // The renderer hides the far side of the globe: depth testing is off.
+      disableDepthTest: Number.POSITIVE_INFINITY,
+      scaleByDistance: SCALE_BY_DISTANCE,
+    };
   }
 
   /** Replace the drawn stations; reporting ones are added last, on top. */
   function renderStations(stations) {
-    state.points.removeAll();
-    state.pointById.clear();
     state.records.clear();
     const ordered = [...stations].sort(
       (a, b) =>
         seaLevelFreshness(b.ageMs).rank - seaLevelFreshness(a.ageMs).rank,
     );
-    for (const station of ordered) {
-      const point = state.points.add({
-        id: station.id,
-        position: Cesium.Cartesian3.fromDegrees(station.lon, station.lat),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        scaleByDistance: SCALE_BY_DISTANCE,
-      });
-      appearance(point, station, station.id === state.selectedId);
-      state.pointById.set(station.id, point);
-      state.records.set(station.id, station);
-    }
+    for (const station of ordered) state.records.set(station.id, station);
+    state.points.set(
+      ordered.map((station) =>
+        pointOf(station, station.id === state.selectedId),
+      ),
+    );
     state.counts = countSeaLevelStations(stations);
-    cull(true);
     if (state.selectedId && !state.records.has(state.selectedId))
       clearSelection();
     else if (state.selectedId) publishCard();
@@ -153,7 +142,11 @@ export function createSeaLevelLayer({
           : undefined,
         { ageMs: ageNow(station), link },
       ),
-      position: Cesium.Cartesian3.fromDegrees(station.lon, station.lat),
+      // As every selected card: it comes and goes with the click, and hides
+      // behind the planet.
+      stateless: true,
+      horizonCull: true,
+      position: fromDegrees(station.lon, station.lat),
     };
     if (link)
       card.activate = () => {
@@ -164,8 +157,9 @@ export function createSeaLevelLayer({
     overlayHost.setEntries(
       SEA_LEVEL_OVERLAY_SOURCE_ID,
       [card],
-      CARD_HOST_OPTIONS,
+      SELECTED_CARD_SOURCE_OPTIONS,
     );
+    overlayHost.setVisible(SEA_LEVEL_OVERLAY_SOURCE_ID, true);
     requestRender('sea-level-card');
   }
 
@@ -196,87 +190,87 @@ export function createSeaLevelLayer({
       });
   }
 
+  /** Draw one station as selected or not. */
+  function highlight(id, selected) {
+    const station = state.records.get(id);
+    if (station) state.points?.upsert([pointOf(station, selected)]);
+  }
+
   function select(id) {
     const station = state.records.get(id);
     if (!station) return false;
-    if (state.selectedId && state.selectedId !== id) releaseHighlight();
+    if (state.selectedId && state.selectedId !== id)
+      highlight(state.selectedId, false);
     state.selectedId = id;
     if (state.series.get(station.code) === null)
       state.series.delete(station.code);
-    const point = state.pointById.get(id);
-    if (point) appearance(point, station, true);
+    highlight(id, true);
     publishCard();
     loadSeries(station);
     return true;
   }
 
-  function releaseHighlight() {
-    const station = state.records.get(state.selectedId);
-    const point = state.pointById.get(state.selectedId);
-    if (station && point) appearance(point, station, false);
-  }
-
   function clearSelection() {
     state.seriesRequest?.controller.abort();
     state.seriesRequest = null;
-    if (state.selectedId) releaseHighlight();
+    if (state.selectedId) highlight(state.selectedId, false);
     state.selectedId = null;
     state.cardId = null;
     overlayHost?.clearSource(SEA_LEVEL_OVERLAY_SOURCE_ID);
     requestRender('sea-level-card');
   }
 
-  function pickedStationId(picked) {
-    const id = picking?.resolvePickId
-      ? picking.resolvePickId(picked)
-      : typeof picked?.id === 'string'
-        ? picked.id
-        : null;
-    return typeof id === 'string' &&
-      id.startsWith(PICK_PREFIX) &&
-      state.records.has(id)
-      ? id
+  function pickedStationId(pickId) {
+    return typeof pickId === 'string' &&
+      pickId.startsWith(PICK_PREFIX) &&
+      state.records.has(pickId)
+      ? pickId
       : null;
   }
 
   function onClick(click) {
     if (!state.enabled || (pointer && !pointer.isPointerFree())) return;
-    // A click on the selected card opens the station's IOC page.
-    const cardHit = overlayHost?.hitTest?.(
-      click.position?.x,
-      click.position?.y,
-      { sourceId: SEA_LEVEL_OVERLAY_SOURCE_ID },
-    );
-    if (cardHit && cardHit.entryId === state.cardId) {
-      const station = state.records.get(state.selectedId);
-      const url = station ? seaLevelStationPageUrl(station.code) : null;
-      if (url && openExternal) openExternal(url);
+    // The card painted on top takes the click: ours opens the station's IOC
+    // page and keeps the selection; another layer's is that layer's click.
+    const cardHit = picking?.clickCard(click);
+    if (cardHit) {
+      if (
+        cardHit.sourceId === SEA_LEVEL_OVERLAY_SOURCE_ID &&
+        cardHit.entryId === state.cardId
+      ) {
+        const station = state.records.get(state.selectedId);
+        const url = station ? seaLevelStationPageUrl(station.code) : null;
+        if (url && openExternal) openExternal(url);
+      }
       return;
     }
-    const picked = state.viewer.scene.pick(click.position);
-    const id = picked ? pickedStationId(picked) : null;
+    // Read from what is exactly under the click: a touch's wider contact
+    // search would pick a station the tap missed.
+    const pickId = click.topHit ? picking?.resolvePickId(click.topHit) : null;
+    const id = pickedStationId(pickId);
     if (id) {
       if (id === state.selectedId) clearSelection();
       else select(id);
       return;
     }
     // Another layer's object is not empty map: leave the selection alone.
-    if (picked && picking?.isOwnedByOtherLayer) {
-      const pickId = picking.resolvePickId(picked);
-      if (pickId && picking.isOwnedByOtherLayer(LAYER_ID, pickId)) return;
-    }
+    if (pickId && picking?.isOwnedByOtherLayer(LAYER_ID, pickId)) return;
     if (state.selectedId) clearSelection();
   }
 
   function installClickHandler() {
-    if (state.clickHandler || !state.viewer) return;
-    state.clickHandler = screenSpaceEventHandlerFactory
-      ? screenSpaceEventHandlerFactory(state.viewer)
-      : new Cesium.ScreenSpaceEventHandler(state.viewer.scene.canvas);
-    state.clickHandler.setInputAction(
-      onClick,
-      Cesium.ScreenSpaceEventType.LEFT_CLICK,
+    if (state.removeClicks || !state.viewer) return;
+    picking?.registerPickOwner(LAYER_ID, (pickedId) =>
+      state.records.has(pickedId),
     );
+    // A viewer with no renderer input bound takes no clicks.
+    let clicks = null;
+    try {
+      clicks = input(state.viewer) ?? null;
+    } catch {
+      clicks = null;
+    }
+    state.removeClicks = clicks?.onClick(onClick) ?? null;
   }
 
   const layer = {
@@ -292,26 +286,23 @@ export function createSeaLevelLayer({
       if (state.viewer)
         throw new Error('Sea level layer is already initialized');
       state.viewer = viewer;
-      state.points = viewer.scene.primitives.add(
-        new Cesium.PointPrimitiveCollection(),
-      );
-      state.points.show = false;
-      overlayHost?.setVisible?.(SEA_LEVEL_OVERLAY_SOURCE_ID, false);
+      // One set for every station; the renderer hides the far side of the
+      // globe, as the points are drawn with no depth test.
+      state.points = drawOf(viewer).points({
+        id: `${LAYER_ID}:points`,
+        show: false,
+        horizonCull: true,
+      });
+      overlayHost?.setVisible(SEA_LEVEL_OVERLAY_SOURCE_ID, false);
     },
 
     enable() {
       if (state.enabled) return;
       state.enabled = true;
       if (state.points) state.points.show = true;
-      picking?.registerPickOwner?.(LAYER_ID, (id) => state.records.has(id));
-      overlayHost?.setVisible?.(SEA_LEVEL_OVERLAY_SOURCE_ID, true);
+      overlayHost?.setVisible(SEA_LEVEL_OVERLAY_SOURCE_ID, true);
       installClickHandler();
-      const scene = state.viewer?.scene;
-      if (scene?.preRender && !state.removePreRender)
-        state.removePreRender = scene.preRender.addEventListener(() =>
-          cull(false),
-        );
-      cull(true);
+      requestRender('sea-level-render');
       // DataLayerManager calls update() right after enable(); it owns the fetch.
     },
 
@@ -321,17 +312,14 @@ export function createSeaLevelLayer({
       state.request = null;
       state.loading = false;
       clearSelection();
-      overlayHost?.setVisible?.(SEA_LEVEL_OVERLAY_SOURCE_ID, false);
-      picking?.unregisterPickOwner?.(LAYER_ID);
-      state.clickHandler?.destroy();
-      state.clickHandler = null;
-      state.removePreRender?.();
-      state.removePreRender = null;
+      overlayHost?.setVisible(SEA_LEVEL_OVERLAY_SOURCE_ID, false);
+      state.removeClicks?.();
+      state.removeClicks = null;
+      picking?.unregisterPickOwner(LAYER_ID);
       if (state.points) {
-        state.points.removeAll();
+        state.points.set([]);
         state.points.show = false;
       }
-      state.pointById.clear();
       state.records.clear();
       state.counts = countSeaLevelStations([]);
       state.receivedAt = null;
@@ -384,9 +372,9 @@ export function createSeaLevelLayer({
       }
     },
 
-    destroy(viewer = state.viewer) {
-      this.disable();
-      if (state.points) viewer?.scene?.primitives?.remove(state.points);
+    destroy() {
+      layer.disable();
+      state.points?.dispose();
       state.points = null;
       state.viewer = null;
       state.series.clear();

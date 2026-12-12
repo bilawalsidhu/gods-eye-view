@@ -3,6 +3,11 @@ import {
   presetSpriteOutlinePx,
   transitStyleProfile,
 } from './transitPresetStyle.js';
+import {
+  TRANSIT_HEADING_BODIES,
+  TRANSIT_ICON_VIEW,
+  TRANSIT_NEUTRAL_BODIES,
+} from './transitIconArt.js';
 // src/data/transitIcons.js
 /**
  * Front-up transit-vehicle silhouettes, one per mode, as SVG data URIs for
@@ -21,85 +26,40 @@ import {
  * at the ~18 px the fleet renders at, by shape and not only by colour: a bus is
  * short and blunt, a tram is long and slender with articulation joints, a metro
  * car is squared off, a mainline train has a tapered nose, and a ferry is a
- * hull with a bow.
+ * hull with a bow. A trolleybus trails its two poles, a cable car is a short
+ * single car, a monorail the slimmest bullet, a funicular hangs off its rope,
+ * and a gondola is a cabin on its cable.
  *
  * Interior detail is drawn with the same dark hairline as the edge — windscreen
  * lines, articulation joints, a deck line — because a solid dark panel would
  * darken the tint and a white-on-white panel would vanish.
  */
 
-const VIEW = 96;
+const VIEW = TRANSIT_ICON_VIEW;
 const C = VIEW / 2; // 48 — glyph centre
 
-/** Hairline dark edge, matching the aircraft glyph weight at this box size. */
-const STROKE =
-  'stroke="rgba(0,0,0,0.34)" stroke-width="1.5" stroke-linejoin="round"';
-/** Interior panel lines: the same ink, thinner, capped so joints read cleanly. */
-const DETAIL =
-  'stroke="rgba(0,0,0,0.30)" stroke-width="1.5" stroke-linecap="round" fill="none"';
-
 /**
- * Each body is drawn in a centred frame (origin 0,0 = glyph centre), front
- * toward -Y, in the 96-unit space (half-extent up to ~45).
+ * The glyphs come from `transitIconArt.js`. Each body is drawn in a centred
+ * frame (origin 0,0 = glyph centre), front toward -Y, in the 96-unit space
+ * (half-extent up to ~45).
+ *
+ * Two sets. `HEADING_BODIES` is what a vehicle with a known course wears: every
+ * outline has a front that cannot be mistaken for its back at fleet size — a
+ * nose, a bow or a chamfered cab — because at twenty pixels a bus drawn as a
+ * near-symmetric box gives no hint which way it is going, and a hairline
+ * windscreen is far below one pixel. The front is part of the OUTLINE, not
+ * interior ink, so it survives the tint, the halo (which strokes the outline)
+ * and the sensor profiles (which keep only the outline).
+ *
+ * `NEUTRAL_BODIES` is what a vehicle with NO known course wears. Its billboard
+ * sits at rotation 0, so a pointed glyph would claim it is heading north; these
+ * outlines are the same footprint, symmetric end to end, and claim nothing.
  */
-const BODIES = {
-  // ── Bus: short, blunt, square-shouldered. The shape everything else reads
-  //    against, and the one most people will see most often.
-  bus: `
-    <path d="M-17,-28 C-17,-32 -14,-34 0,-34 C14,-34 17,-32 17,-28
-             L17,28 C17,32 14,34 0,34 C-14,34 -17,32 -17,28 Z"
-          fill="white" ${STROKE}/>
-    <path d="M-11,-24 L11,-24" ${DETAIL}/>
-    <path d="M-11,20 L11,20" ${DETAIL}/>`,
-
-  // ── Tram / light rail: longer and slimmer than a bus, with the two
-  //    articulation joints that make a modern low-floor tram unmistakable.
-  tram: `
-    <path d="M-10,-38 C-10,-41 -8,-42.5 0,-42.5 C8,-42.5 10,-41 10,-38
-             L10,38 C10,41 8,42.5 0,42.5 C-8,42.5 -10,41 -10,38 Z"
-          fill="white" ${STROKE}/>
-    <path d="M-10,-13 L10,-13" ${DETAIL}/>
-    <path d="M-10,13 L10,13" ${DETAIL}/>
-    <path d="M-8,-34 L8,-34" ${DETAIL}/>`,
-
-  // ── Metro / subway: squared off at both ends, wider than a tram, a single
-  //    cab line at the front. Reads as rolling stock, not a road vehicle.
-  subway: `
-    <path d="M-11.5,-40 L11.5,-40 L11.5,40 L-11.5,40 Z"
-          fill="white" ${STROKE}/>
-    <path d="M-11.5,-32 L11.5,-32" ${DETAIL}/>
-    <path d="M-11.5,0 L11.5,0" ${DETAIL}/>
-    <path d="M-11.5,32 L11.5,32" ${DETAIL}/>`,
-
-  // ── Mainline / commuter rail: the tapered nose of an intercity set, longer
-  //    than anything else in the set.
-  rail: `
-    <path d="M0,-45 C5,-45 9.5,-41 10.5,-34 L10.5,40
-             C10.5,43 8.5,44.5 0,44.5 C-8.5,44.5 -10.5,43 -10.5,40
-             L-10.5,-34 C-9.5,-41 -5,-45 0,-45 Z"
-          fill="white" ${STROKE}/>
-    <path d="M-9,-30 L9,-30" ${DETAIL}/>
-    <path d="M-10.5,6 L10.5,6" ${DETAIL}/>`,
-
-  // ── Ferry: a hull. Pointed bow, square stern, superstructure amidships —
-  //    the only glyph in the set that is not a box on rails or rubber.
-  ferry: `
-    <path d="M0,-44 C6,-38 12,-26 12.5,-14 L12.5,34
-             C12.5,37 11,38 0,38 C-11,38 -12.5,37 -12.5,34
-             L-12.5,-14 C-12,-26 -6,-38 0,-44 Z"
-          fill="white" ${STROKE}/>
-    <path d="M-7.5,-6 L7.5,-6 L7.5,20 L-7.5,20 Z" ${DETAIL}/>`,
-
-  // ── Unknown: a plain rounded marker. Deliberately featureless, so an
-  //    unclassified vehicle never pretends to be a mode it is not.
-  unknown: `
-    <path d="M-10,-26 C-10,-30 -7,-32 0,-32 C7,-32 10,-30 10,-26
-             L10,26 C10,30 7,32 0,32 C-7,32 -10,30 -10,26 Z"
-          fill="white" ${STROKE}/>`,
-};
+const HEADING_BODIES = TRANSIT_HEADING_BODIES;
+const NEUTRAL_BODIES = TRANSIT_NEUTRAL_BODIES;
 
 /** The modes this module can draw. */
-export const TRANSIT_ICON_KINDS = Object.freeze(Object.keys(BODIES));
+export const TRANSIT_ICON_KINDS = Object.freeze(Object.keys(HEADING_BODIES));
 
 const _iconCache = new Map();
 
@@ -116,7 +76,10 @@ const _b64 = (s) =>
  * little minification.
  */
 const FLEET_RASTER_PX = 48;
-/** The selected vehicle draws bigger and deserves a crisper source. */
+/**
+ * Source size for the selected vehicle: drawn at the fleet's size, from a
+ * crisper raster under its wider halo.
+ */
 export const SELECTED_ICON_PX = 96;
 
 /**
@@ -154,9 +117,51 @@ export function transitIconCacheSize() {
   return _iconCache.size;
 }
 
+const _pipCache = new Map();
+
 /**
- * Data URI for one mode's silhouette, lazily built and cached per kind, size
- * and halo.
+ * The hollow halo a vehicle placed from its timetable wears: an open ring
+ * round the glyph, white (so the mode tint colours it) on a dark edge, inside
+ * the 96-unit box so the billboard keeps its size. Drawn under the body, so
+ * a long glyph's ends sit over it.
+ */
+export const TIMETABLE_RING =
+  '<circle cx="0" cy="0" r="42" fill="none" stroke="rgba(4,12,20,0.6)" stroke-width="8"/>' +
+  '<circle cx="0" cy="0" r="42" fill="none" stroke="white" stroke-width="4.5"/>';
+
+/**
+ * Compact circular corridor pip used above silhouette range (`imageLod` far
+ * image). White fill with a restrained dark edge so mode-colour tinting works
+ * identically to `transitIcon` and reads crisply at 5–7 px without jagged
+ * rectangular silhouettes.
+ *
+ * @param {string} [style='normal'] Active visual preset id.
+ * @returns {string} `data:image/svg+xml;base64,...`
+ */
+export function transitPipIcon(style = 'normal') {
+  const profile = transitStyleProfile(style);
+  let uri = _pipCache.get(profile);
+  if (!uri) {
+    const stroke =
+      profile === 'mono'
+        ? 'stroke="#05080C" stroke-opacity="0.95" stroke-width="10"'
+        : profile === 'crt'
+          ? 'stroke="#05080C" stroke-opacity="0.72" stroke-width="8"'
+          : 'stroke="rgba(4,12,20,0.68)" stroke-width="7"';
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${FLEET_RASTER_PX}" height="${FLEET_RASTER_PX}" viewBox="0 0 ${VIEW} ${VIEW}">` +
+      `<circle cx="${C}" cy="${C}" r="36" fill="white" ${stroke}/>` +
+      `<circle cx="${C}" cy="${C}" r="20" fill="white" fill-opacity="0.92"/>` +
+      `</svg>`;
+    uri = 'data:image/svg+xml;base64,' + _b64(svg);
+    _pipCache.set(profile, uri);
+  }
+  return uri;
+}
+
+/**
+ * Data URI for one mode's silhouette, lazily built and cached per kind, size,
+ * halo and whether the vehicle has a known course.
  *
  * With a halo, the body is drawn twice: first as a wide dark stroke, then as
  * the shipped white fill with its hairline edge on top, so the ring sits
@@ -166,11 +171,16 @@ export function transitIconCacheSize() {
  *
  * @param {string} kind One of TRANSIT_ICON_KINDS; anything else draws `unknown`.
  * @param {number} [px] Raster size.
- * @param {{haloScreenPx?: number, screenPx?: number}} [options]
+ * @param {{haloScreenPx?: number, screenPx?: number, style?: string,
+ *   heading?: boolean, timetable?: boolean}} [options] `heading: false` draws
+ *   the symmetric outline for a vehicle whose course is unknown (its
+ *   billboard is not rotated, so a front would point north for no reason).
+ *   `timetable: true` rings the glyph with a hollow halo, for a vehicle placed
+ *   from its timetable rather than reported ({@link TIMETABLE_RING}).
  * @returns {string} `data:image/svg+xml;base64,...`
  */
 export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
-  const k = BODIES[kind] ? kind : 'unknown';
+  const k = HEADING_BODIES[kind] ? kind : 'unknown';
   const selected = px > FLEET_RASTER_PX;
   px = selected ? SELECTED_ICON_PX : FLEET_RASTER_PX;
   const profile = transitStyleProfile(
@@ -183,18 +193,22 @@ export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
   );
   const style =
     profile === 'mono' ? 'thermal' : profile === 'crt' ? 'retro' : 'normal';
-  const displayPx = (selected ? 30 : 20) * presetSpriteScale(style, selected);
+  // Selected or not, the glyph is drawn at the fleet's size.
+  const displayPx = FLEET_SCREEN_PX * presetSpriteScale(style, selected);
   const frame = haloFrame(presetSpriteOutlinePx(style, selected), displayPx);
-  const key = `${k}:${selected ? 1 : 0}:${profile}`;
+  const heading = options.heading !== false;
+  const timetable = options.timetable === true;
+  const bodies = heading ? HEADING_BODIES : NEUTRAL_BODIES;
+  const key = `${k}:${selected ? 1 : 0}:${profile}:${heading ? 'h' : 'n'}${timetable ? ':t' : ''}`;
   let uri = _iconCache.get(key);
   if (!uri) {
     const size = VIEW + 2 * frame.pad;
     // Reuse the exact outer path. Sensors fill its interior without panel ink.
-    const silhouette = BODIES[k].match(/<path d="([^"]+)"/)[1];
+    const silhouette = bodies[k].match(/<path d="([^"]+)"/)[1];
     const body =
       profile === 'mono'
         ? `<path d="${silhouette}" fill="white" />`
-        : BODIES[k];
+        : bodies[k];
     const halo =
       frame.units > 0
         ? profile === 'mono'
@@ -207,7 +221,7 @@ export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
         : '';
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(px * frame.ratio)}" height="${Math.round(px * frame.ratio)}" viewBox="${-frame.pad} ${-frame.pad} ${size} ${size}">` +
-      `<g transform="translate(${C},${C})">${halo}${body}</g></svg>`;
+      `<g transform="translate(${C},${C})">${timetable ? TIMETABLE_RING : ''}${halo}${body}</g></svg>`;
     uri = 'data:image/svg+xml;base64,' + _b64(svg);
     _iconCache.set(key, uri);
   }

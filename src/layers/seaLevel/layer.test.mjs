@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as Cesium from 'cesium';
 import { createSeaLevelLayer } from './index.js';
 import { layerFeedState } from '../../data/feedState.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import * as picking from '../../data/pickRegistry.js';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 
 const HOUR = 3_600_000;
 const station = (code, ageMs, lat = 52, lon = 4) => ({
@@ -37,73 +39,62 @@ const SERIES = {
   ],
 };
 
-/** The real layer over a viewer stand-in: scene, camera, picking, overlay host. */
+const SET_ID = 'sea-level-stations:points';
+// Another layer's picks, as the pick registry names their owner.
+picking.registerPickOwner('flights', (id) => id.startsWith('flight:'));
+
+/** The real layer over a fake draw port, input and overlay host. */
 function harness({ getSnapshot, getStation = async () => SERIES, now }) {
-  const primitives = [];
   const cards = new Map();
   const opened = [];
-  const owners = new Map();
-  let clickAction = null;
-  let picked;
+  const handlers = [];
   let cardHit = null;
-  const viewer = {
-    camera: {
-      // Above the North Sea, 3,000 km up.
-      positionWC: Cesium.Cartesian3.fromDegrees(4, 52, 3_000_000),
-      viewMatrix: Cesium.Matrix4.clone(Cesium.Matrix4.IDENTITY),
-    },
-    scene: {
-      canvas: {},
-      preRender: new Cesium.Event(),
-      primitives: {
-        add: (p) => (primitives.push(p), p),
-        remove: (p) => primitives.splice(primitives.indexOf(p), 1),
-      },
-      pick: () => picked,
-    },
-  };
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
+  // The card on top at a click, as the host answers the pick registry.
+  picking.setClickCardHitTest(() => cardHit);
   const layer = createSeaLevelLayer({
     source: { getSnapshot, getStation, label: 'IOC / VLIZ · RAW' },
     overlayHost: {
       setEntries: (id, entries) => cards.set(id, entries),
       setVisible() {},
       clearSource: (id) => cards.delete(id),
-      hitTest: () => cardHit,
     },
-    picking: {
-      resolvePickId: (p) => (typeof p?.id === 'string' ? p.id : null),
-      isOwnedByOtherLayer: (layerId, id) => id.startsWith('flight:'),
-      registerPickOwner: (id, owns) => owners.set(id, owns),
-      unregisterPickOwner: (id) => owners.delete(id),
-    },
+    // The globe's clicks: one listener per click handler installed.
+    input: () => ({
+      onClick(callback) {
+        const handler = { callback, destroyed: false };
+        handlers.push(handler);
+        return () => {
+          handler.destroyed = true;
+        };
+      },
+    }),
+    picking,
     pointer: { isPointerFree: () => true },
     openExternal: (url) => opened.push(url),
-    screenSpaceEventHandlerFactory: () => ({
-      setInputAction: (fn) => (clickAction = fn),
-      destroy: () => (clickAction = null),
-    }),
     ...(now ? { now } : {}),
   });
   layer.init(viewer);
+  const live = () => handlers.filter((handler) => !handler.destroyed);
   return {
     layer,
-    viewer,
-    primitives,
     opened,
-    owners,
+    handlers,
+    draw,
     card: () => cards.get('sea-level-stations')?.[0] || null,
-    points: () => primitives[0],
-    pointFor: (code) => {
-      const collection = primitives[0];
-      for (let i = 0; i < collection.length; i++)
-        if (collection.get(i).id === `sea-level:${code}`)
-          return collection.get(i);
-      return null;
-    },
+    /** The set the stations are drawn in. */
+    set: () => draw.set(SET_ID),
+    /** Its items in drawing order. */
+    items: () => [...(draw.set(SET_ID)?.items.values() ?? [])],
+    item: (code) => draw.set(SET_ID)?.items.get(`sea-level:${code}`),
     click(id, hit = null) {
-      picked = id ? { id } : undefined;
       cardHit = hit;
-      clickAction({ position: new Cesium.Cartesian2(10, 10) });
+      const click = {
+        screenPosition: { x: 10, y: 10 },
+        topHit: id ? { set: SET_ID, id, surface: false } : null,
+      };
+      for (const handler of live()) handler.callback(click);
     },
   };
 }
@@ -122,19 +113,16 @@ test('a snapshot draws one point per station coloured by freshness, reporting on
   });
   h.layer.enable();
   assert.equal(await h.layer.update(), true);
-  const points = h.points();
-  assert.equal(points.length, 4);
+  const items = h.items();
+  assert.equal(items.length, 4);
   // Silent stations are drawn first, so reporting ones paint over them.
-  assert.equal(points.get(points.length - 1).id, 'sea-level:hoek');
-  assert.ok(
-    h.pointFor('hoek').color.equals(Cesium.Color.fromCssColorString('#38c6f4')),
-  );
-  assert.ok(
-    h.pointFor('vlis').color.equals(Cesium.Color.fromCssColorString('#e0a23a')),
-  );
-  assert.ok(h.pointFor('dead').color.alpha < 1, 'silent is dimmed');
-  assert.ok(h.pointFor('none').color.alpha < 1, 'no reading is silent');
-  assert.ok(h.pointFor('hoek').pixelSize > h.pointFor('dead').pixelSize);
+  assert.equal(items.at(-1).id, 'sea-level:hoek');
+  assert.equal(h.item('hoek').color, '#38c6f4');
+  assert.equal(h.item('vlis').color, '#e0a23a');
+  assert.match(h.item('dead').color, /, 0\.55\)$/, 'silent is dimmed');
+  assert.match(h.item('none').color, /, 0\.55\)$/, 'no reading is silent');
+  assert.ok(h.item('hoek').pixelSize > h.item('dead').pixelSize);
+  assert.deepEqual(h.item('hoek').pos, fromDegrees(4, 52));
   const stats = h.layer.getStats();
   assert.equal(stats.count, 4);
   assert.equal(stats.countLabel, '1 reporting · 4 stations');
@@ -155,19 +143,22 @@ test('a snapshot draws one point per station coloured by freshness, reporting on
     ],
   );
   assert.match(legend[0].blurb, /never the level/);
-  assert.ok(h.owners.get('sea-level-stations')('sea-level:hoek'));
+  assert.equal(picking.findPickOwner('sea-level:hoek'), 'sea-level-stations');
   assert.equal(h.layer.updateInterval, 600_000);
 });
 
-test('stations on the far side of the globe are hidden', async () => {
+test('the renderer hides the far side of the globe: the set culls at the horizon and ignores depth', async () => {
   const h = harness({
     getSnapshot: async () =>
       snapshot([station('near', 0), station('farr', 0, -52, -176)]),
   });
+  assert.equal(h.set().spec.horizonCull, true);
+  assert.equal(h.set().show, false, 'hidden until the layer is on');
   h.layer.enable();
   await h.layer.update();
-  assert.equal(h.pointFor('near').show, true);
-  assert.equal(h.pointFor('farr').show, false);
+  assert.equal(h.set().show, true);
+  for (const item of h.items())
+    assert.equal(item.disableDepthTest, Number.POSITIVE_INFINITY);
 });
 
 test('a click opens the card, loads the last 72 hours, and the card opens IOC', async () => {
@@ -185,6 +176,11 @@ test('a click opens the card, loads the last 72 hours, and the card opens IOC', 
   let card = h.card();
   assert.equal(card.title, 'Station hoek');
   assert.equal(card.accent, '#38c6f4');
+  // As every selected card: it comes and goes with the click, and hides
+  // behind the planet, hung above the station.
+  assert.equal(card.stateless, true);
+  assert.equal(card.horizonCull, true);
+  assert.deepEqual(card.position, fromDegrees(4, 52));
   assert.equal(card.details[0], 'SEA LEVEL STATION · IOC hoek · Netherlands');
   assert.ok(card.details.includes('Reporting (within 3 h)'));
   // The reading's age moves on with the clock since the snapshot arrived.
@@ -193,7 +189,8 @@ test('a click opens the card, loads the last 72 hours, and the card opens IOC', 
     card.details.join('\n'),
   );
   assert.ok(card.details.includes('Loading the last 72 hours…'));
-  assert.ok(h.pointFor('hoek').pixelSize > 7, 'selected point grows');
+  assert.ok(h.item('hoek').pixelSize > 7, 'selected point grows');
+  assert.equal(h.item('hoek').outlineColor, '#ffffff');
   await settle();
   card = h.card();
   assert.deepEqual(asked, ['hoek']);
@@ -205,7 +202,7 @@ test('a click opens the card, loads the last 72 hours, and the card opens IOC', 
   assert.ok(card.details.includes('Raw data, not quality controlled'));
   assert.ok(card.details.some((line) => /own datum/.test(line)));
   // A click on the card itself opens the station page and keeps the selection.
-  h.click(null, { entryId: card.id });
+  h.click(null, { sourceId: 'sea-level-stations', entryId: card.id });
   assert.deepEqual(h.opened, [
     'https://www.ioc-sealevelmonitoring.org/station.php?code=hoek',
   ]);
@@ -215,7 +212,7 @@ test('a click opens the card, loads the last 72 hours, and the card opens IOC', 
   assert.ok(h.card());
   h.click(null);
   assert.equal(h.card(), null);
-  assert.equal(h.pointFor('hoek').pixelSize, 7);
+  assert.equal(h.item('hoek').pixelSize, 7);
   // The series is kept for the session: reselecting asks nothing new.
   h.click('sea-level:hoek');
   await settle();
@@ -280,7 +277,7 @@ test('a failed refresh keeps the stations up as stale with a fixed error', async
   assert.equal(stats.stale, true);
   assert.equal(stats.error, 'IOC HTTP 503');
   assert.equal(layerFeedState(stats), 'stale');
-  assert.equal(h.points().length, 1);
+  assert.equal(h.items().length, 1);
 
   const stale = harness({
     getSnapshot: async () => snapshot([station('hoek', 0)], { stale: true }),
@@ -316,17 +313,21 @@ test('late answers are dropped: after disable, and when a newer update supersede
   assert.equal(await second, true);
   pending[0]([station('oldr', 0)]);
   assert.equal(await first, false);
-  assert.equal(h.points().length, 1);
-  assert.ok(h.pointFor('newr'));
+  assert.equal(h.items().length, 1);
+  assert.ok(h.item('newr'));
 
   const third = h.layer.update();
   h.layer.disable();
   pending[2]([station('gone', 0)]);
   assert.equal(await third, false);
-  assert.equal(h.points().length, 0);
-  assert.equal(h.points().show, false);
-  assert.equal(h.owners.size, 0);
+  assert.equal(h.items().length, 0);
+  assert.equal(h.set().show, false);
+  assert.equal(picking.findPickOwner('sea-level:newr'), null);
+  assert.equal(
+    h.handlers.every((handler) => handler.destroyed),
+    true,
+  );
   assert.equal(h.layer.getStats().countLabel, '');
   h.layer.destroy();
-  assert.equal(h.primitives.length, 0);
+  assert.equal(h.set(), undefined, 'the set is disposed');
 });

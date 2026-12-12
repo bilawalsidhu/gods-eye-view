@@ -1,0 +1,106 @@
+{
+  "image": "transit-views.webp",
+  "cellPx": 64,
+  "columns": 64,
+  "rows": 62,
+  "ringStepDeg": 7.5,
+  "rings": [1, 4, 7, 10, 13, 16, 18, 20, 22, 23, 24, 25, 25],
+  "fill": 0.92,
+  "subjects": {
+    "city_bus": {
+      "first": 0,
+      "radiusM": 6.799,
+      "lengthM": 12.1
+    },
+    "articulated_bus": {
+      "first": 208,
+      "radiusM": 9.567,
+      "lengthM": 18.1
+    },
+    "double_decker": {
+      "first": 416,
+      "radiusM": 6.969,
+      "lengthM": 11.1
+    },
+    "trolleybus": {
+      "first": 624,
+      "radiusM": 6.799,
+      "lengthM": 12.1
+    },
+    "coach": {
+      "first": 832,
+      "radiusM": 7.466,
+      "lengthM": 13.01
+    },
+    "tram": {
+      "first": 1040,
+      "radiusM": 15.203,
+      "lengthM": 30.0
+    },
+    "light_rail": {
+      "first": 1248,
+      "radiusM": 14.401,
+      "lengthM": 28.2
+    },
+    "cable_tram": {
+      "first": 1456,
+      "radiusM": 5.345,
+      "lengthM": 8.6
+    },
+    "metro": {
+      "first": 1664,
+      "radiusM": 9.825,
+      "lengthM": 18.6
+    },
+    "monorail": {
+      "first": 1872,
+      "radiusM": 7.314,
+      "lengthM": 13.5
+    },
+    "funicular": {
+      "first": 2080,
+      "radiusM": 8.92,
+      "lengthM": 14.1
+    },
+    "gondola": {
+      "first": 2288,
+      "radiusM": 4.625,
+      "lengthM": 2.1
+    },
+    "commuter_emu": {
+      "first": 2496,
+      "radiusM": 12.408,
+      "lengthM": 24.0
+    },
+    "regional_dmu": {
+      "first": 2704,
+      "radiusM": 12.642,
+      "lengthM": 24.5
+    },
+    "intercity": {
+      "first": 2912,
+      "radiusM": 10.221,
+      "lengthM": 19.0
+    },
+    "high_speed": {
+      "first": 3120,
+      "radiusM": 13.598,
+      "lengthM": 26.0
+    },
+    "fast_ferry": {
+      "first": 3328,
+      "radiusM": 22.873,
+      "lengthM": 42.4
+    },
+    "van": {
+      "first": 3536,
+      "radiusM": 3.72,
+      "lengthM": 5.52
+    },
+    "car": {
+      "first": 3744,
+      "radiusM": 2.701,
+      "lengthM": 4.62
+    }
+  }
+}

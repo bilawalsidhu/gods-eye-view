@@ -209,10 +209,90 @@ export function decodeOpenFreeMapMilitaryTile(bytes, z, x, y) {
   return decodeLayers(bytes, z, x, y, ['landuse']);
 }
 
+/**
+ * Decode only the water polygons, for the bridge radar's chart: every ring
+ * of every polygon as flat `[u0, v0, u1, v1, …]` tile fractions (0..1 across
+ * the tile, v down; the tile's buffer reaches a little beyond), thinned to
+ * WATER_TOLERANCE. Outer rings and holes alike, in the format's winding
+ * (outer rings clockwise, holes anticlockwise), so a nonzero fill leaves
+ * islands out and keeps water that overlaps water (a dock in a harbour).
+ */
+export function decodeOpenFreeMapWater(bytes, z, x, y, parsedTile = null) {
+  return decodeLayers(bytes, z, x, y, ['water'], parsedTile).water;
+}
+
+/**
+ * Water rings are thinned to this many tile widths: a tile is at most
+ * about 175 CSS pixels wide on the radar, so the coast moves less than half
+ * a pixel.
+ */
+export const WATER_TOLERANCE = 1 / 512;
+
+/**
+ * The points of a closed ring kept by Douglas–Peucker at `tolerance` (in
+ * the ring's units), as a mask. The first and last points (the same point)
+ * are always kept.
+ */
+function thinRing(ring, tolerance) {
+  const keep = new Uint8Array(ring.length);
+  keep[0] = 1;
+  keep[ring.length - 1] = 1;
+  const limit = tolerance * tolerance;
+  const stack = [0, ring.length - 1];
+  while (stack.length) {
+    const last = stack.pop();
+    const first = stack.pop();
+    const ax = ring[first].x;
+    const ay = ring[first].y;
+    const dx = ring[last].x - ax;
+    const dy = ring[last].y - ay;
+    const length = dx * dx + dy * dy;
+    let worst = -1;
+    let worstAt = -1;
+    for (let i = first + 1; i < last; i++) {
+      const px = ring[i].x - ax;
+      const py = ring[i].y - ay;
+      let distance;
+      if (length === 0) distance = px * px + py * py;
+      else {
+        const cross = px * dy - py * dx;
+        distance = (cross * cross) / length;
+      }
+      if (distance > worst) {
+        worst = distance;
+        worstAt = i;
+      }
+    }
+    if (worstAt < 0 || worst <= limit) continue;
+    keep[worstAt] = 1;
+    stack.push(first, worstAt, worstAt, last);
+  }
+  return keep;
+}
+
+/** Every ring of a polygon feature as flat tile fractions, thinned. */
+function waterRings(feature, extent) {
+  const rings = [];
+  const tolerance = WATER_TOLERANCE * extent;
+  for (const ring of feature.loadGeometry()) {
+    if (ring.length < 3) continue;
+    const keep = thinRing(ring, tolerance);
+    const flat = [];
+    for (let i = 0; i < ring.length; i++) {
+      if (!keep[i]) continue;
+      flat.push(ring[i].x / extent, ring[i].y / extent);
+    }
+    // A ring thinned to a sliver is under a pixel across: left out.
+    if (flat.length >= 8) rings.push(flat);
+  }
+  return rings;
+}
+
 function decodeLayers(bytes, z, x, y, layerNames, parsedTile = null) {
   const tile = parsedTile || new VectorTile(new PbfReader(bytes));
   const roads = [],
-    military = [];
+    military = [],
+    water = [];
   const box = tileToBBox(z, x, y);
   for (const name of layerNames) {
     const layer = tile.layers[name];
@@ -222,6 +302,12 @@ function decodeLayers(bytes, z, x, y, layerNames, parsedTile = null) {
     for (let i = 0; i < layer.length; i++) {
       const feature = layer.feature(i),
         props = feature.properties;
+      if (name === 'water') {
+        // Polygons only (type 3).
+        if (feature.type === 3)
+          water.push(...waterRings(feature, layer.extent));
+        continue;
+      }
       if (
         name === 'transportation'
           ? !isDrivableOpenMapRoad(props)
@@ -278,7 +364,7 @@ function decodeLayers(bytes, z, x, y, layerNames, parsedTile = null) {
       }
     }
   }
-  return { roads, military };
+  return { roads, military, water };
 }
 
 function decodeSharedOpenFreeMapTile(bytes, z, x, y) {

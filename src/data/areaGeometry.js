@@ -131,7 +131,6 @@ function pointInRingXY(ring, lon, lat) {
   return inside;
 }
 
-const wrap180 = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
 const wrap360 = (lon) => {
   const wrapped = lon % 360;
   return wrapped < 0 ? wrapped + 360 : wrapped;
@@ -203,6 +202,28 @@ export function prepareArea(coordinates) {
   return { parts, bbox, vertexCount, crossesAntimeridian: crosses };
 }
 
+/**
+ * Index an axis-aligned geographic bounding box `[west, south, east, north]`
+ * for repeated containment tests (polar-safe, antimeridian-safe, and >180°
+ * longitude spans without four-corner ring inversion).
+ * @param {number[]} bbox `[west, south, east, north]` in degrees.
+ * @returns {{parts: Array, bbox: number[], bboxOnly: true, vertexCount: number, crossesAntimeridian: boolean}|null}
+ */
+export function prepareBboxArea(bbox) {
+  if (!Array.isArray(bbox) || bbox.length !== 4) return null;
+  const [west, south, east, north] = bbox.map(Number);
+  if (![west, south, east, north].every(Number.isFinite)) return null;
+  if (south < -90 || north > 90 || south > north) return null;
+  if (west < -180 || west > 180 || east < -180 || east > 180) return null;
+  return {
+    parts: [],
+    bbox: [west, south, east, north],
+    bboxOnly: true,
+    vertexCount: 0,
+    crossesAntimeridian: west > east,
+  };
+}
+
 function inPart(part, lon, lat) {
   const [w, s, e, n] = part.bbox;
   if (lat < s || lat > n || lon < w || lon > e) return false;
@@ -214,15 +235,23 @@ function inPart(part, lon, lat) {
 
 /**
  * Whether a point lies inside the area: inside some part's outer ring and in
- * none of that part's holes. Points exactly on an edge follow the ray-cast
+ * none of that part's holes (or inside the rectangular envelope for a
+ * `bboxOnly` prepared area). Points exactly on an edge follow the ray-cast
  * convention and may land either side.
- * @param {object} prepared From prepareArea.
+ * @param {object} prepared From prepareArea or prepareBboxArea.
  * @param {number} lat
  * @param {number} lon
  * @returns {boolean}
  */
 export function pointInPreparedArea(prepared, lat, lon) {
   if (!prepared || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+  if (prepared.bboxOnly && Array.isArray(prepared.bbox)) {
+    const [w, s, e, n] = prepared.bbox;
+    if (lat < s || lat > n) return false;
+    return prepared.crossesAntimeridian
+      ? lon >= w || lon <= e
+      : lon >= w && lon <= e;
+  }
   for (const part of prepared.parts) {
     if (inPart(part, lon, lat)) return true;
     if (inPart(part, lon + 360, lat)) return true;
@@ -268,30 +297,6 @@ export function multiPolygonCounts(coordinates) {
     parts: multi.length,
     holes: multi.reduce((sum, polygon) => sum + polygon.length - 1, 0),
   };
-}
-
-/** Mean of the largest part's outer ring vertices, wrapped to −180..180. */
-export function areaAnchor(coordinates) {
-  const multi = normalizeMultiPolygon(coordinates);
-  if (!multi) return null;
-  let best = null;
-  let bestArea = -1;
-  for (const polygon of multi) {
-    const ring = unwrapRing(polygon[0]);
-    const area = ringAreaKm2(ring);
-    if (area > bestArea) {
-      bestArea = area;
-      best = ring;
-    }
-  }
-  let lon = 0;
-  let lat = 0;
-  const pts = best.slice(0, -1);
-  for (const [x, y] of pts) {
-    lon += x;
-    lat += y;
-  }
-  return { lon: wrap180(lon / pts.length), lat: lat / pts.length };
 }
 
 // ── Display copies ────────────────────────────────────────────
