@@ -193,6 +193,9 @@ test('spoken aliases resolve to real layers, keep every legacy phrase and never 
     'fire perimeters': 'fire-perimeters',
     'wildfire perimeters': 'fire-perimeters',
     'burn areas': 'fire-perimeters',
+    'charging stations': 'ev-charging',
+    'ev chargers': 'ev-charging',
+    chargers: 'ev-charging',
   };
   for (const [phrase, id] of Object.entries(added))
     assert.equal(aliases.get(phrase), id, phrase);

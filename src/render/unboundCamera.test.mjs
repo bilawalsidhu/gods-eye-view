@@ -94,6 +94,9 @@ const DRAW_FROM_CALLER = new Set([
   // Its station dots, clusters and selected marker draw through `drawOf`;
   // it clusters them on screen through the camera and query ports.
   './layers/radio',
+  // Its station dots draw through `drawOf`; it reads the eye, the ground
+  // under the view centre and its credit, and takes clicks, through the ports.
+  './layers/ev-charging',
   // Its site dots, outlines and selected fill draw through `drawOf`; it
   // follows a site and reads the globe through the camera and globe ports.
   './layers/installations',

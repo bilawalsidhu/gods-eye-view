@@ -394,6 +394,21 @@ const layers = [
     },
   },
   {
+    id: 'ev-charging',
+    // The first two spell the id, so the model-facing hint leaves them out;
+    // the runner still resolves every alias.
+    aliases: [
+      'ev charging',
+      'charging',
+      'charging stations',
+      'ev chargers',
+      'chargers',
+      'ev charging stations',
+    ],
+    context: true,
+    noQuery: 'charging-station records are not loaded for queries',
+  },
+  {
     id: 'radio',
     aliases: ['internet radio', 'radio stations'],
     context: false,

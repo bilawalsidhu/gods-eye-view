@@ -5197,5 +5197,41 @@
   "Drawing an area: click its corners on the map.": "Fläche zeichnen: ihre Ecken auf der Karte anklicken.",
   "Drawing freehand: press and drag round the area.": "Freihand zeichnen: gedrückt halten und um das Gebiet ziehen.",
   "Drawing a line: click its points on the map.": "Linie zeichnen: ihre Punkte auf der Karte anklicken.",
-  "Drawing a pin: click where it goes.": "Pin setzen: dorthin klicken, wo er hin soll."
+  "Drawing a pin: click where it goes.": "Pin setzen: dorthin klicken, wo er hin soll.",
+  "EV charging station": "Ladestation für Elektrofahrzeuge",
+  "EV CHARGING · OSM MAPPED": "E-LADEN · IN OSM KARTIERT",
+  "EV charging source unavailable": "Quelle der Ladestationen nicht verfügbar",
+  "Stop following the current object before navigating to a charging station": "Vor dem Wechsel zu einer Ladestation das Verfolgen des aktuellen Objekts beenden",
+  "Move to the nearest loaded charging station and show its details": "Zur nächstgelegenen Ladestation unter den geladenen Daten wechseln und Details zeigen",
+  "Charging stations": "Ladestationen",
+  "Stations mapped in OpenStreetMap turn white when selected. The map data names them; it carries no sockets, power or live availability.": "In OpenStreetMap kartierte Stationen werden bei Auswahl weiß. Die Kartendaten nennen ihre Namen, enthalten aber weder Anschlüsse noch Leistung oder Live-Verfügbarkeit.",
+  "loading charging stations": "Ladestationen werden geladen",
+  "Zoom in to load charging stations": "Hineinzoomen, um Ladestationen zu laden",
+  "No charging stations mapped in this area": "In diesem Gebiet sind keine Ladestationen kartiert",
+  "EV Charging": "E-Ladestationen",
+  "Status unknown": "Status unbekannt",
+  "Available (automated status)": "Verfügbar (automatischer Status)",
+  "In use (automated status)": "In Benutzung (automatischer Status)",
+  "Temporarily unavailable": "Vorübergehend nicht verfügbar",
+  "Planned": "Geplant",
+  "EV CHARGING · OPEN CHARGE MAP": "E-LADEN · OPEN CHARGE MAP",
+  "EV CHARGING · OSM MAPPED · OPEN CHARGE MAP": "E-LADEN · IN OSM KARTIERT · OPEN CHARGE MAP",
+  "{status} · updated {date}": "{status} · aktualisiert {date}",
+  "Connector": "Anschluss",
+  "{power} kW": "{power} kW",
+  "{count} charge points": {
+    "one": "{count} Ladepunkt",
+    "other": "{count} Ladepunkte"
+  },
+  "Cost: {cost}": "Kosten: {cost}",
+  "{provider} via Open Charge Map": "{provider} über Open Charge Map",
+  "Stations mapped in OpenStreetMap turn white when selected. Where Open Charge Map lists a site within 50 m, the card adds its connectors, power, operator and reported status; that status is what contributors last reported, not live availability.": "In OpenStreetMap kartierte Stationen werden bei Auswahl weiß. Listet Open Charge Map einen Standort im Umkreis von 50 m, ergänzt die Karte Anschlüsse, Leistung, Betreiber und gemeldeten Status; dieser Status ist, was Mitwirkende zuletzt gemeldet haben, keine Live-Verfügbarkeit.",
+  "Open Charge Map only": "Nur Open Charge Map",
+  "Sites Open Charge Map lists with no OpenStreetMap station within 50 m. Only openly licensed records are shown, credited to their data provider.": "Standorte, die Open Charge Map listet und zu denen es im Umkreis von 50 m keine OpenStreetMap-Station gibt. Es werden nur offen lizenzierte Datensätze gezeigt, mit Nennung ihres Datenanbieters.",
+  "OpenStreetMap + Open Charge Map": "OpenStreetMap + Open Charge Map",
+  "EV charger connectors, power and reported status (keyless shows OpenStreetMap stations only)": "Anschlüsse, Leistung und gemeldeter Status von Ladestationen (ohne Schlüssel nur OpenStreetMap-Stationen)",
+  "+{count} more connector types": {
+    "one": "+{count} weiterer Steckertyp",
+    "other": "+{count} weitere Steckertypen"
+  }
 }

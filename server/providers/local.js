@@ -9,6 +9,7 @@ import {
 import { issTelemetryProxy } from './space/issTelemetry.js';
 import { tomtomProxy } from './traffic.js';
 import { firmsProxy } from './firms.js';
+import { openChargeMapProxy } from './openChargeMap.js';
 import { terrainHeightsProxy } from './terrain.js';
 import { adsbdbProxy } from './aircraft/enrichment.js';
 import { overpassProxy } from './overpass.js';
@@ -72,6 +73,7 @@ function localProviderPlugins({
     issTelemetryProxy(),
     tomtomProxy(),
     withCount('local-firms', firmsProxy()),
+    openChargeMapProxy(),
     rocketLaunchesProxy(),
     terrainHeightsProxy(),
     adsbdbProxy(),

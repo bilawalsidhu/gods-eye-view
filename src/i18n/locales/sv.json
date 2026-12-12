@@ -5197,5 +5197,41 @@
   "Drawing an area: click its corners on the map.": "Ritar ett område: klicka på dess hörn på kartan.",
   "Drawing freehand: press and drag round the area.": "Ritar på fri hand: håll ned och dra runt området.",
   "Drawing a line: click its points on the map.": "Ritar en linje: klicka på dess punkter på kartan.",
-  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara."
+  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara.",
+  "EV charging station": "Laddstation för elfordon",
+  "EV CHARGING · OSM MAPPED": "ELFORDONSLADDNING · KARTLAGD I OSM",
+  "EV charging source unavailable": "Källan för laddstationer är inte tillgänglig",
+  "Stop following the current object before navigating to a charging station": "Sluta följa det aktuella objektet för att kunna gå till en laddstation",
+  "Move to the nearest loaded charging station and show its details": "Gå till den närmaste inlästa laddstationen och visa dess detaljer",
+  "Charging stations": "Laddstationer",
+  "Stations mapped in OpenStreetMap turn white when selected. The map data names them; it carries no sockets, power or live availability.": "Laddstationer som är kartlagda i OpenStreetMap blir vita när de väljs. Kartdata anger namnen, men inga kontakter, effekt eller aktuell tillgänglighet.",
+  "loading charging stations": "laddar laddstationer",
+  "Zoom in to load charging stations": "Zooma in för att ladda laddstationer",
+  "No charging stations mapped in this area": "Inga laddstationer kartlagda i området",
+  "EV Charging": "Elfordonsladdning",
+  "Status unknown": "Okänd status",
+  "Available (automated status)": "Tillgänglig (automatisk status)",
+  "In use (automated status)": "Används (automatisk status)",
+  "Temporarily unavailable": "Tillfälligt otillgänglig",
+  "Planned": "Planerad",
+  "EV CHARGING · OPEN CHARGE MAP": "ELFORDONSLADDNING · OPEN CHARGE MAP",
+  "EV CHARGING · OSM MAPPED · OPEN CHARGE MAP": "ELFORDONSLADDNING · KARTLAGD I OSM · OPEN CHARGE MAP",
+  "{status} · updated {date}": "{status} · uppdaterad {date}",
+  "Connector": "Kontakt",
+  "{power} kW": "{power} kW",
+  "{count} charge points": {
+    "one": "{count} laddpunkt",
+    "other": "{count} laddpunkter"
+  },
+  "Cost: {cost}": "Kostnad: {cost}",
+  "{provider} via Open Charge Map": "{provider} via Open Charge Map",
+  "Stations mapped in OpenStreetMap turn white when selected. Where Open Charge Map lists a site within 50 m, the card adds its connectors, power, operator and reported status; that status is what contributors last reported, not live availability.": "Laddstationer som är kartlagda i OpenStreetMap blir vita när de väljs. Där Open Charge Map listar en plats inom 50 m lägger kortet till kontakter, effekt, operatör och rapporterad status; den statusen är vad bidragsgivare senast rapporterade, inte aktuell tillgänglighet.",
+  "Open Charge Map only": "Endast Open Charge Map",
+  "Sites Open Charge Map lists with no OpenStreetMap station within 50 m. Only openly licensed records are shown, credited to their data provider.": "Platser som Open Charge Map listar utan någon OpenStreetMap-station inom 50 m. Bara öppet licensierade poster visas, med uppgift om datakälla.",
+  "OpenStreetMap + Open Charge Map": "OpenStreetMap + Open Charge Map",
+  "EV charger connectors, power and reported status (keyless shows OpenStreetMap stations only)": "Kontakter, effekt och rapporterad status för laddare (utan nyckel visas bara OpenStreetMap-stationer)",
+  "+{count} more connector types": {
+    "one": "+{count} kontakttyp till",
+    "other": "+{count} kontakttyper till"
+  }
 }
