@@ -82,8 +82,8 @@ built). A fill's size is its bounding sphere's diameter over the depth of its
 nearest point along the camera's forward axis (as perspective draws it), by the
 camera's vertical field of view and the canvas's CSS height, and divided by the
 cosine of the angle from that axis to the frame's corner: off the axis
-perspective draws a length up to that much longer, so no fill is smaller on
-screen than measured. A clamped fill is measured
+perspective draws a length up to that much longer, so no fill draws larger
+on screen than measured. A clamped fill is measured
 on the ground it drapes: the sampled height, or else, when it is too small at
 0 m but not on ground as high as a sample accepts, the loaded terrain, read
 once while the globe is shown (a hidden globe's fill drapes the ellipsoid).

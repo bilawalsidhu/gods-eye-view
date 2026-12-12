@@ -2074,11 +2074,17 @@ test('a footprint-gated layer builds fills only for halls in frame and big enoug
   assert.ok(ids().has('dc-117'), 'panning builds the hall now below the eye');
   assert.ok(!ids().has('dc-26'), 'the old hall is past the hold margin');
 
-  // These 587 m halls are 6 px across from about 76 km here (a 60 degree
-  // view over 900 px), and held to about 88 km.
-  env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 82_000);
+  // Counted as at the frame's corner (cosine 0.775 in this 60 degree
+  // square view over 900 px), these 587 m halls are 6 px across from about
+  // 98 km and held to about 113 km. At 105 km (5.6 px) a new hall is not
+  // built, but the one already built is kept.
+  env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 105_000);
   walk();
-  assert.ok(env.fills().length > 0, 'held while still 5.2 px or more');
+  assert.ok(ids().has('dc-117'), 'held while still 5.2 px or more');
+  assert.ok(!ids().has('dc-26'), 'a hall not built is not built at 5.6 px');
+  env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 125_000);
+  walk();
+  assert.equal(env.fills().length, 0, 'under 5.2 px every fill is let go');
   env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 5_000_000);
   walk();
   assert.equal(env.fills().length, 0, 'zoomed out: every fill is let go');
@@ -2096,13 +2102,12 @@ function desktopView(fake) {
  * one (441 m), seen straight down on a desktop canvas from above the point
  * between them.
  */
-async function twoHalls(t, { layerOptions = {} } = {}) {
+async function twoHalls(t) {
   const env = await createMultiFeatureLodHarness({
     featureCount: 2,
     cameraHeightM: 5_000_000,
     footprintMinPx: 0.5,
     sizeDeg: (i) => (i === 0 ? 0.0009 : 0.003),
-    layerOptions,
   });
   env.fake.globe.terrain = () => 0;
   desktopView(env.fake);
@@ -2185,7 +2190,7 @@ test('a hall is measured by its depth along the view, not its range', async (t) 
   env.fake.view.fovy = Math.PI / 2;
   env.fake.view.aspectRatio = 1;
   env.preRender.raise();
-  const heightM = 500_000;
+  const heightM = 600_000;
   const offM = heightM * Math.tan((40 * Math.PI) / 180);
   env.fake.setEye(
     env.centerLon + 0.0215,
@@ -2193,8 +2198,8 @@ test('a hall is measured by its depth along the view, not its range', async (t) 
     heightM,
   );
   walk();
-  // 0.69 px by depth (counted as large as at the corner), 0.30 px by
-  // range alone: built.
+  // Both counted as at the corner: 0.57 px by depth, built; by range it
+  // would be 0.44 px, under half a pixel.
   assert.ok(ids().includes('dc-1'));
 });
 
@@ -2322,8 +2327,8 @@ for (const [
     const lon = env.centerLon + 0.002;
     const lat = env.centerLat + 0.002;
     if (sampleM !== undefined) {
-      // Sample the hall from above. Its fill, 23 px across there and not
-      // under its 14 px dot, is built at once; the tilted view below must
+      // Sample the hall from above. Its fill, 23 px across there, is built
+      // at once; the tilted view below must
       // keep it, framed at the sampled height.
       env.fake.capabilities.add('sampleHeight');
       env.fake.setSurface(() => sampleM);

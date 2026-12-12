@@ -1831,7 +1831,7 @@ export function createLocalGeoJsonLayer(
    * and those of the visible features in frame at least `footprintMinPx`
    * across on screen, a built one held down to that over 1.15. Sizes are by
    * depth along the camera's forward axis, as perspective draws them, and
-   * as large as they draw at the frame's corner, so none is smaller on
+   * as large as they draw at the frame's corner, so none draws larger on
    * screen than measured. The frame is widened by a fraction of the
    * camera's height. Among the globe dots (`markersOnly`) the fills are
    * hidden, so only the selected one is kept; and from where even the
