@@ -76,7 +76,7 @@ export const GHOSTMAPS_AGE_OPTIONS = Object.freeze([1, 3, 7, 14, 30, null]);
  * when no zone is supplied. A date without a time means the whole UTC day, so
  * it resolves to the day's last millisecond: "1d" still shows yesterday's
  * reports. Reject calendar rollovers instead of guessing. */
-export function parseGhostMapsEventDate(value) {
+export function parseGhostMapsEventTime(value) {
   const input = String(value ?? '').trim();
   const us =
     /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM))?$/i.exec(
@@ -113,13 +113,14 @@ export function parseGhostMapsEventDate(value) {
   if (iso?.[4]) {
     const zoned = /(?:Z|[+-]\d{2}:\d{2})$/.test(input) ? input : `${input}Z`;
     const parsed = Date.parse(zoned);
-    return Number.isFinite(parsed) ? parsed : null;
+    return Number.isFinite(parsed) ? { atMs: parsed, dateOnly: false } : null;
   }
-  return us?.[4] ? at : at + 86400_000 - 1;
+  const dateOnly = !us?.[4];
+  return { atMs: dateOnly ? at + 86400_000 - 1 : at, dateOnly };
 }
 
 /** The event's date, never its report/upload date or dates mentioned in prose. */
-export function ghostMapsEventDate(description) {
+export function ghostMapsEventTime(description) {
   const rows = [
     ...descriptionRows(
       String(description ?? '').replace(
@@ -131,8 +132,8 @@ export function ghostMapsEventDate(description) {
   for (const name of ['dateofevent', 'eventdate', 'date']) {
     for (const { label, value } of rows) {
       if (label.toLowerCase().replace(/[\s_]+/g, '') !== name) continue;
-      const at = parseGhostMapsEventDate(value);
-      if (at !== null) return at;
+      const event = parseGhostMapsEventTime(value);
+      if (event) return event;
     }
   }
   return null;

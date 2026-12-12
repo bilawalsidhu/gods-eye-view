@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale, t } from '../../i18n/index.js';
+import { inLocale } from '../../testSupport/inLocale.mjs';
 import { SdrController } from '../../sdr/controller.js';
 import { LayerPanel } from '../../ui/layerPanel.js';
 import { localAdsbStatus } from './status.js';
@@ -28,15 +29,6 @@ function rowFor(status, count) {
     enabled: true,
     stats: { count, lastUpdate: Date.now(), ...status },
   });
-}
-
-function inLocale(locale, run) {
-  setLocale(locale);
-  try {
-    run();
-  } finally {
-    setLocale('en');
-  }
 }
 
 for (const locale of ['es', 'ru']) {

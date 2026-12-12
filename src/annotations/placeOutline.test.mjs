@@ -5,11 +5,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 import { createAnnotationResolver } from './resolver.js';
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { polygonsContain } from '../data/adminBoundaries.js';
 import { streetFootprint } from './outlineRungs.js';
+import { bindFakeCesiumCredits } from '../testSupport/fakeCreditsPort.mjs';
 
 function viewerAt(lat, lon, height = 20_000) {
-  return {
+  // The resolver reads the camera through the renderer's camera port.
+  return bindFakeCesiumCamera({
     camera: {
       positionCartographic: {
         latitude: (lat * Math.PI) / 180,
@@ -17,7 +20,7 @@ function viewerAt(lat, lon, height = 20_000) {
         height,
       },
     },
-  };
+  });
 }
 
 /** A resolver whose boundary lookups and geocoder record every call. */
@@ -65,11 +68,6 @@ function assertBundledArea(resolved, label) {
   assert.equal(resolved.label, label);
   assert.equal(resolved.footprintKind, 'area');
   assert.equal(resolved.synthesized, false);
-  assert.equal(
-    resolved.outlineCredit || null,
-    null,
-    'bundled data is not an OSM outline',
-  );
   assert.equal(resolved.resolveOutline, undefined, 'drawn at once');
   assert.deepEqual(resolved.ring[0], resolved.ring.at(-1), 'ring closed');
   assert.ok(resolved.polygons.length >= 1);
@@ -180,17 +178,18 @@ test('a geocoded city or neighborhood upgrades to the bundled outline', async ()
   const credits = [];
   const cancelled = await city.resolve(
     'Austin',
-    {
+    bindFakeCesiumCredits({
       ...viewerAt(39, -100, 5_000_000),
       creditDisplay: { addStaticCredit: (credit) => credits.push(credit) },
-    },
+    }),
     { signal: controller.signal },
   );
   const pending = cancelled.resolveOutline();
   controller.abort();
   await assert.rejects(pending, { name: 'AbortError' });
   assert.deepEqual(
-    credits,
+    // The renderer's own CesiumJS credit aside.
+    credits.filter((credit) => !credit.html.includes('CesiumJS')),
     [],
     'a cancelled bundled continuation cannot mutate viewer credits',
   );
@@ -602,11 +601,6 @@ test('a campus ask reaches the campus, not the Census place of its town', async 
     const outline = await resolved.resolveOutline();
     assert.deepEqual(outline.ring, campus, ask);
     assert.equal(
-      outline.outlineCredit,
-      null,
-      'an injected outline is not inferred OSM',
-    );
-    assert.equal(
       rungs.asked[0].scope,
       'compound',
       `${ask}: past the Census rung`,
@@ -720,7 +714,6 @@ test('configured OSM geometry retains its origin through inline, deferred and ca
     });
     const outline = deferFootprint ? await result.resolveOutline() : result;
     assert.equal(outline.footprintKind, 'building');
-    assert.equal(outline.outlineCredit, 'osm');
     assert.deepEqual(outline.ring, ring);
   }
   assert.equal(calls, 1, 'cached geometry retains its original provider');

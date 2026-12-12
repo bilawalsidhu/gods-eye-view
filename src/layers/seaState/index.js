@@ -1,12 +1,13 @@
-import * as Cesium from 'cesium';
 import { formatNumber, msg, t } from '../../i18n/index.js';
+import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
+import { findDraw, findFrame } from '../../render/rendererOf.js';
 import { translateFeedError } from '../../ui/statusText.js';
-import { orderWeatherImagery } from '../weather/imageryOrder.js';
-import { NO_IMAGERY_HOST } from '../weather/imageryHost.js';
+import { WEATHER_IMAGERY_Z } from '../weather/imageryOrder.js';
 import {
+  followShellLift,
+  globeImageryHost,
   WEATHER_SHELL_HEIGHTS,
-  createShellSurface,
-} from '../weather/shellRendering.js';
+} from '../weather/shellPlacement.js';
 import {
   SEA_STATE_BANDS,
   createSeaStateRaster,
@@ -15,8 +16,8 @@ import {
 export * from './model.js';
 export { createSeaStateSource } from './source.js';
 
-/** Below the wind and weather scalar context, which order at 0. */
-const IMAGERY_PRIORITY = -1;
+const WORLD = Object.freeze({ west: -180, south: -90, east: 180, north: 90 });
+let shells = 0;
 
 /**
  * Band names as marine terms. Moderate and High already name air-quality
@@ -50,7 +51,6 @@ function utcMinute(iso) {
  */
 export function createSeaStateLayer({
   source,
-  cesium = Cesium,
   createCanvas = () => document.createElement('canvas'),
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
@@ -63,26 +63,17 @@ export function createSeaStateLayer({
   let imageryError = null;
   let loading = false;
   let imageryHost = null;
-  let imagery = null;
-  let imageryCollection = null;
-  let shell = null;
+  let removeDrawn = null;
   let installedKind = null;
-  let rowControlsListener = null;
-  const notify = () => rowControlsListener?.();
+  /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+  let panel = null;
+  const notify = () => panel?.invalidate();
 
-  const host = () =>
-    imageryHost?.() ?? {
-      collection: viewer?.imageryLayers ?? viewer?.scene?.imageryLayers,
-      kind: 'globe',
-    };
+  const host = () => imageryHost?.() ?? globeImageryHost(viewer);
 
   function removeImagery() {
-    if (imagery && imageryCollection && !imageryCollection.isDestroyed?.())
-      imageryCollection.remove(imagery, true);
-    imagery = null;
-    imageryCollection = null;
-    shell?.destroy();
-    shell = null;
+    removeDrawn?.();
+    removeDrawn = null;
     installedKind = null;
   }
 
@@ -97,6 +88,11 @@ export function createSeaStateLayer({
     }
     const raster = createSeaStateRaster(field);
     if (!raster) return; // a flat-calm world draws nothing, which is correct
+    const draw = kind === 'tileset' ? findDraw(viewer) : null;
+    if (kind === 'tileset' ? !draw?.field : !collection?.add) {
+      imageryError = msg('Globe imagery unavailable');
+      return;
+    }
     try {
       const texture = createCanvas();
       texture.width = raster.width;
@@ -106,28 +102,34 @@ export function createSeaStateLayer({
       pixels.data.set(raster.rgba);
       ctx.putImageData(pixels, 0, 0);
       if (kind === 'tileset') {
-        shell = createShellSurface({
-          viewer,
-          cesium,
-          rectangle: cesium.Rectangle.MAX_VALUE,
-          height: WEATHER_SHELL_HEIGHTS['sea-state'],
+        const id = `sea-state-shell:${(shells += 1)}`;
+        const raised = draw.field({
+          kind: 'rasterShell',
+          id,
+          image: { canvas: texture, key: id },
+          rectangle: WORLD,
+          heightM: WEATHER_SHELL_HEIGHTS['sea-state'],
+          alpha: 1,
         });
-        shell.setImage(texture);
-        shell.setAlpha(1);
-        shell.setShow(true);
+        const offLift = followShellLift(viewer, (liftM) =>
+          raised.update({ liftM }),
+        );
+        removeDrawn = () => {
+          offLift();
+          raised.dispose();
+        };
       } else {
-        const provider = new cesium.SingleTileImageryProvider({
-          url: texture.toDataURL('image/png'),
-          tileWidth: raster.width,
-          tileHeight: raster.height,
-          rectangle: cesium.Rectangle.MAX_VALUE,
+        const imagery = collection.add({
+          kind: 'single-image',
+          image: texture,
+          rectangle: WORLD,
+          zOrder: WEATHER_IMAGERY_Z['sea-state'],
         });
-        imagery = collection.addImageryProvider(provider);
-        orderWeatherImagery(collection, imagery, IMAGERY_PRIORITY);
-        imageryCollection = collection;
+        imagery.drapeOn = 'surface';
+        removeDrawn = () => imagery.remove();
       }
       installedKind = kind;
-      viewer.scene?.requestRender?.();
+      findFrame(viewer)?.requestRender?.('sea-state');
     } catch {
       removeImagery();
       imageryError = msg('Globe field image unavailable');
@@ -140,7 +142,8 @@ export function createSeaStateLayer({
     icon: '🌊',
     source: 'ECMWF IFS · WAVE FORECAST',
     updateInterval: 3600_000,
-    init(nextViewer) {
+    init(nextViewer, { panel: panels = null } = {}) {
+      panel = panels;
       viewer = nextViewer;
     },
     attachShellServices(services) {
@@ -203,14 +206,11 @@ export function createSeaStateLayer({
         }
       }
     },
-    setRowControlsListener(listener) {
-      rowControlsListener = typeof listener === 'function' ? listener : null;
-    },
     destroy() {
       layer.disable();
       viewer = null;
       imageryHost = null;
-      rowControlsListener = null;
+      panel = null;
     },
     /** Significant wave height under a point, in metres, or null. */
     sampleAt(lon, lat) {
@@ -247,6 +247,8 @@ export function createSeaStateLayer({
         infoTitle: t(
           'Significant wave height, the mean of the highest third of waves, from the ECMWF IFS wave model at 0.25°, shown at 0.5°. A model forecast, not an observation. Bands follow the WMO sea-state scale. Land and calm water are left clear.',
         ),
+        // Named bands, not a graded scale: Inspect draws no gradient for them.
+        legendCategorical: true,
         legend: SEA_STATE_BANDS.filter(({ alpha }) => alpha > 0)
           .reverse()
           .map((band) => ({

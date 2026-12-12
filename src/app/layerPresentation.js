@@ -15,9 +15,13 @@ export class LayerPresentation {
     this.manager = manager;
     this.weatherClock = weatherClock;
     this._panel = null;
-    this.pendingVisible = false;
+    this._smartLayers = null;
     this._unsubscribe = manager.subscribeActivity((change) => {
-      if (change.type === 'status') this.refresh();
+      // A layer's state or its `panel.invalidate()`: the panel paints on its
+      // next frame, whatever else changes before then included.
+      if (change.type === 'status') this._panel?.invalidate();
+      else if (change.type === 'panel') this._panel?.invalidate(change.layerId);
+      else if (change.type === 'registrations') this._panel?.rerender();
       else if (change.type === 'destroy-all') this.destroy();
       else {
         const reason =
@@ -56,19 +60,24 @@ export class LayerPresentation {
         hasRowControls: (id) =>
           typeof this.manager.layers.get(id)?.module?.getRowControls ===
           'function',
-        subscribeRowControls: (id, listener) => {
-          const module = this.manager.layers.get(id)?.module;
-          module?.setRowControlsListener?.(listener);
-          return () => module?.setRowControlsListener?.(null);
-        },
-        onHiddenRefresh: () => {
-          this.pendingVisible = true;
-        },
+        isAutoLayer: (id) => Boolean(this._smartLayers?.isAuto?.(id)),
+        pinLayer: (id) => this._smartLayers?.pin?.(id),
       });
     return this._panel;
   }
+  /** Connect or disconnect Smart Layers ownership queries for row `AUTO` chips. */
+  attachSmartLayers(controller) {
+    this._smartLayers = controller || null;
+    this._panel?.invalidate();
+  }
   mount(container) {
     this.panel.mount(container);
+  }
+  /** Leave a layer's switch row out of the panel, or put it back (LayerPanel). */
+  setRowHidden(layerId, hidden) {
+    // Putting a row back never builds a panel that teardown already released.
+    if (hidden) this.panel.setRowHidden(layerId, true);
+    else this._panel?.setRowHidden(layerId, false);
   }
   /** Hand the Recent Imagery readout factory to the panel (see LayerPanel). */
   attachRecentImagery(factory) {
@@ -76,18 +85,13 @@ export class LayerPresentation {
     if (factory) this.panel.attachRecentImagery(factory);
     else this._panel?.attachRecentImagery(null);
   }
-  refresh() {
-    this._panel?._refreshTogglePanel();
-  }
+  /** The page is shown again: paint what was invalidated while it was hidden. */
   flushVisible() {
-    if (!this.pendingVisible) return;
-    this.pendingVisible = false;
-    this.refresh();
+    this._panel?.paintPending();
   }
   destroy() {
     this._panel?.destroy();
     this._panel = null;
-    this.pendingVisible = false;
     this._unsubscribe?.();
     this._unsubscribe = null;
   }
