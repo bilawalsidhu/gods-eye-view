@@ -1832,6 +1832,78 @@ test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator 
       radius: 1,
       range: 30_000,
     },
+    // A landed aircraft's record reads 0 m, as the Cockpit does; it is framed
+    // from the ground under it, not sea level.
+    {
+      id: 'flights',
+      name: 'landed flight over known ground',
+      module: {
+        getAnalystRecords: () => [
+          {
+            id: 'UAL1',
+            icao24: 'a00002',
+            callsign: 'UAL1',
+            lat: 39.86,
+            lon: -104.67,
+            onGround: true,
+            altitudeM: 0,
+          },
+        ],
+      },
+      center: { lat: 39.86, lon: -104.67 },
+      height: 1650,
+      radius: 1,
+      range: 30_000,
+      sampleHeightNow: () => 1650,
+    },
+    // With no ground height to read, it frames from the height it is drawn at.
+    {
+      id: 'flights',
+      name: 'landed flight over unknown ground',
+      module: {
+        getAnalystRecords: () => [
+          {
+            id: 'UAL2',
+            icao24: 'a00003',
+            callsign: 'UAL2',
+            lat: 39.86,
+            lon: -104.67,
+            onGround: true,
+            altitudeM: 0,
+            renderAltitudeM: 1650,
+          },
+        ],
+      },
+      center: { lat: 39.86, lon: -104.67 },
+      height: 1650,
+      radius: 1,
+      range: 30_000,
+      sampleHeightNow: () => null,
+    },
+    // A stale on-ground flag beside an altitude above 0 (a lost aircraft
+    // found airborne) frames from that altitude.
+    {
+      id: 'flights',
+      name: 'flight still marked landed with an altitude above the ground',
+      module: {
+        getAnalystRecords: () => [
+          {
+            id: 'UAL3',
+            icao24: 'a00004',
+            callsign: 'UAL3',
+            lat: 39.86,
+            lon: -104.67,
+            onGround: true,
+            altitudeM: 11_000,
+          },
+        ],
+      },
+      center: { lat: 39.86, lon: -104.67 },
+      height: 11_000,
+      radius: 1,
+      range: 30_000,
+      sampleHeightNow: () => 1650,
+    },
   ]) {
     await t.test(name, (t) => {
       const viewer = { scene: {} };
