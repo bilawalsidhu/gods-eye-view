@@ -671,3 +671,20 @@ test('Every pass overhead: a satellite without sensor data rises and sets, one i
   await nextTick();
   assert.equal(text($('[data-run-pass-card] dt')), 'Closest');
 });
+
+test('Group by menu by keyboard: arrows reach the options, and a choice returns focus to the pill', async (t) => {
+  await mount(t, { back: 24, evidence: [satellite('ICEYE-X1', 10, { groups: ICEYE }), satellite('STRIX-1', 20, { groups: STRIX })] });
+  const pill = groupBy();
+  pill.focus();
+  pill.click();
+  await nextTick();
+  pill.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  await nextTick();
+  assert.equal(document.activeElement?.getAttribute('role'), 'menuitemradio', 'ArrowDown moves focus into the menu');
+  const option = $$('[data-run-group-menu] [role="menuitemradio"]')[2];
+  option.focus();
+  option.click();
+  await nextTick();
+  await nextTick();
+  assert.equal(document.activeElement, groupBy(), 'choosing returns focus to the pill');
+});

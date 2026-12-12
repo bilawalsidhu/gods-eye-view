@@ -585,3 +585,64 @@ test('Path is pressed only while its path is on the map, and draws it again afte
   assert.equal(tracks().length, 1, 'Path draws it again');
   assert.equal(path().getAttribute('aria-pressed'), 'true');
 });
+
+// An Imaging passes run: a row per satellite, each in a group.
+const iso = (ms) => new Date(ms).toISOString();
+function imaging(now, label, norad, riseMin, groups, section = 'upcoming') {
+  const from = now + riseMin * 60_000;
+  return {
+    section,
+    label,
+    time: iso(from),
+    window: { from: iso(from), to: iso(from + 300_000) },
+    open: { layerId: 'satellites', id: String(norad) },
+    groups,
+    track: [
+      { lat: 30.0, lon: -98.2 },
+      { lat: 31.0, lon: -96.8 },
+    ],
+    pass: {
+      peak: iso(from + 150_000),
+      set: iso(from + 300_000),
+      maxDeg: 64,
+      riseDir: 'N',
+      setDir: 'S',
+      passes: 1,
+    },
+  };
+}
+async function imagingRun(f, evidence) {
+  f.store.start({ workflowId: 'passes_here', scope: view });
+  await settle();
+  const now = Date.now();
+  f.pending.at(-1)({
+    summary: 'Passes.',
+    data: {
+      evidence: evidence(now),
+      artifacts: [],
+      window: { from: iso(now - 86_400_000), now: iso(now), to: iso(now + 86_400_000) },
+    },
+  });
+  await settle();
+  return f.store.selectedRunId;
+}
+const G = (c) => ({ constellation: c, operator: c, type: 'SAR' });
+
+test('Escape on a focused Group by option closes only the menu, not the run detail', async (t) => {
+  const f = fixture(t);
+  const runId = await imagingRun(f, (now) => [
+    imaging(now, 'A-1', 1001, 10, G('Alpha')),
+    imaging(now, 'B-1', 1002, 20, G('Beta')),
+  ]);
+  assert.ok(runId);
+  f.$('[data-run-group-by]').click();
+  await settle();
+  const option = f.$('[data-run-group-menu] [role="menuitemradio"]');
+  assert.ok(option, 'the menu is open');
+  option.focus();
+  option.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal(f.$('[data-run-group-menu]'), null, 'the menu shuts');
+  assert.equal(f.store.selectedRunId, runId, 'the same run stays selected');
+  assert.ok(f.$('.run-detail'), 'its detail still shows');
+});

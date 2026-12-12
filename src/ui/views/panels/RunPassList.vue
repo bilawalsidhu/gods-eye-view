@@ -13,7 +13,7 @@
 // figures, the facts as a card's rows, the buttons as a card's Fly to and
 // Pin, and the rows as a layer list's, on one grid so each column lines up
 // on every row.
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { listedUntil, runText } from '../../../workflows/runText.js';
 import { useRunsStore } from '../../stores/runs.js';
@@ -244,9 +244,14 @@ function toggleGroup(section, id) {
 }
 
 // The menu: under the section's Group by, shut by a choice, Escape or a
-// click elsewhere.
+// click elsewhere. By keyboard, ArrowDown or ArrowUp on the pill opens it on
+// the ticked option, arrows, Home and End move through it, and a choice or
+// Escape takes focus back to the pill. Escape stops here, so the run's
+// detail behind stays open.
 const menuFor = ref(null);
-function choose(value) {
+const pillOf = (node) => node?.closest?.('.run-passes__group-by')?.querySelector?.('[data-run-group-by]');
+function choose(value, event) {
+  pillOf(event?.currentTarget)?.focus?.();
   menuFor.value = null;
   if (value === groupBy.value) return;
   groupBy.value = value;
@@ -260,6 +265,33 @@ function choose(value) {
     opened[key] = new Set(first ? [groupKey(key, first.name)] : []);
   }
 }
+const MENU_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
+async function onMenuKey(event, section) {
+  const wrap = event.currentTarget;
+  if (event.key === 'Escape') {
+    if (menuFor.value !== section) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pillOf(wrap.firstElementChild)?.focus?.();
+    menuFor.value = null;
+    return;
+  }
+  if (!MENU_KEYS.has(event.key)) return;
+  event.preventDefault();
+  const options = () => [...wrap.querySelectorAll('[role="menuitemradio"]')];
+  if (menuFor.value !== section) {
+    menuFor.value = section;
+    await nextTick();
+    (options().find((el) => el.getAttribute('aria-checked') === 'true') ?? options()[0])?.focus?.();
+    return;
+  }
+  const list = options();
+  const at = list.indexOf(document.activeElement);
+  const next =
+    event.key === 'Home' ? 0 : event.key === 'End' ? list.length - 1 : (at + (event.key === 'ArrowUp' ? -1 : 1) + list.length) % list.length;
+  list[at < 0 && event.key === 'ArrowUp' ? list.length - 1 : next]?.focus?.();
+}
+// Escape with focus elsewhere (a click that left it on the page) shuts it too.
 function onDocKey(event) {
   if (event.key === 'Escape') menuFor.value = null;
 }
@@ -352,7 +384,7 @@ function pick(index) {
         <div v-for="part in sections" :key="part.key" class="run-passes__section" :data-run-section="part.key">
           <div class="run-passes__section-head">
             <p class="nearby-lists__head run-passes__section-label" data-run-section-label :title="part.label">{{ part.label }}</p>
-            <div class="run-passes__group-by">
+            <div class="run-passes__group-by" @keydown="onMenuKey($event, part.key)">
               <UiButton
                 class="run-passes__group-pill"
                 data-run-group-by
@@ -362,14 +394,14 @@ function pick(index) {
                 @click="menuFor = menuFor === part.key ? null : part.key"
                 >{{ groupBy ? groupLabel : t('Group by') }}<UiIcon name="arrow_drop_down" :size="null"
               /></UiButton>
-              <div v-if="menuFor === part.key" class="run-passes__group-menu" role="menu" data-run-group-menu :aria-label="t('Group the satellites by')">
+              <div v-if="menuFor === part.key" class="run-passes__group-menu" role="menu" data-run-group-menu data-owns-escape :aria-label="t('Group the satellites by')">
                 <UiButton
                   v-for="option in groupOptions"
                   :key="option.value ?? 'none'"
                   class="run-passes__group-option"
                   role="menuitemradio"
                   :aria-checked="String(option.value === groupBy)"
-                  @click="choose(option.value)"
+                  @click="choose(option.value, $event)"
                   >{{ option.label }}<UiIcon v-if="option.value === groupBy" name="check_circle" :size="null"
                 /></UiButton>
               </div>
