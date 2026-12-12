@@ -168,11 +168,15 @@ function defineControl(id, control) {
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, options?, default?, when?}`. `when: {param, value}`
- *   shows the control only while that other control holds that value.
+ *   shows the control only while that other control holds that value;
+ *   `unbuffered: true` only while the run has no buffer.
  * - `frame`: how opening a run frames the camera, one of WORKFLOW_FRAMES
  *   (optional).
  * - `section`: the TOOLS section that lists its row, one of
  *   WORKFLOW_SECTIONS; without it, the row is under Workflows.
+ * - `buffer`: false when a buffer round the area would change nothing (the
+ *   workflow uses only its centre); true by default. `buffers` on the
+ *   definition says whether Setup offers one: only where an area may run.
  * - `toArgs(params, scope)`: the tool's arguments; by default the params.
  * - `collect(result, {params, scope})`: `{summary, evidence, fallbacks,
  *   steps, artifacts}` from the tool's result and the run's frozen input; by
@@ -194,6 +198,7 @@ export function defineWorkflow({
   live,
   frame,
   section,
+  buffer = true,
 }) {
   const id = String(workflowId);
   if (!WORKFLOW_ID.test(id))
@@ -236,6 +241,7 @@ export function defineWorkflow({
   );
   if (!scopes.length) fail(id, 'appliesTo.scopes must name at least one');
   if (!Array.isArray(controls)) fail(id, 'controls must be a list');
+  if (typeof buffer !== 'boolean') fail(id, 'buffer must be true or false');
   const params = new Set();
   const frozenControls = controls.map((control) => {
     const defined = defineControl(id, control);
@@ -281,6 +287,8 @@ export function defineWorkflow({
       moving: appliesTo?.moving !== false,
     }),
     controls: Object.freeze(frozenControls),
+    // Setup offers a buffer round an area (src/workflows/bufferRules.js).
+    buffers: buffer && scopes.includes('aoi'),
     ...(frame ? { frame } : {}),
     ...(section ? { section } : {}),
     ...(toArgs ? { toArgs } : {}),

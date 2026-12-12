@@ -1313,3 +1313,22 @@ test("an imaging pass's card gives how far its track passes the place, not where
   // The row's own text is about where it looks.
   assert.equal(item.detail.values.km, 204);
 });
+
+test('live cameras round a buffered pin search the disc, not its box', async () => {
+  const { bufferedScope } = await import('./buffer.js');
+  const def = CORE_WORKFLOWS.find((item) => item.workflowId === 'live_cameras');
+  const pin = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 30.2685, lon: -97.7425 }],
+    outline: { type: 'Point', coordinates: [-97.7425, 30.2685] },
+  };
+  const scope = await bufferedScope(pin, 1.5);
+  assert.deepEqual(
+    def.toArgs({ radiusKm: 10, limit: 25, buffer_km: 1.5 }, scope),
+    {
+      area: { lat: 30.2685, lon: -97.7425, radius_km: 1.5 },
+      limit: 25,
+    },
+  );
+});
