@@ -3522,9 +3522,6 @@
   "New area as": "新しいエリアの形",
   "Update this run": "この実行を更新",
   "Next pass {when}": "次の通過 {when}",
-  "Remove all {n} runs?": {
-    "other": "{n} 件の実行をすべて削除しますか？"
-  },
   "{name} leaves the map.": "{name} は地図から消えます。",
   "Drawn areas stay.": "描いたエリアは残ります。",
   "Red": "赤",
@@ -3567,7 +3564,6 @@
   "Remove {name} from Data Layers": "{name}をデータレイヤーから削除",
   "Remove {title} from this app's saved keys": "{title}をこのアプリの保存済みキーから削除",
   "REMOVE ALL": "すべて削除",
-  "Remove all": "すべて削除",
   "Remove attachment": "添付を削除",
   "Remove every added entry from Data Layers": "追加したすべての項目をデータレイヤーから削除",
   "Remove from Data Layers": "データレイヤーから削除",
@@ -5077,5 +5073,7 @@
   "Copy": "コピー",
   "Copy as GeoJSON": "GeoJSON としてコピー",
   "Select area…": "エリアを選択…",
-  "Pick an area for {workflow}": "{workflow} のエリアを選択"
+  "Pick an area for {workflow}": "{workflow} のエリアを選択",
+  "Select all": "すべて選択",
+  "Deselect all": "すべて選択解除"
 }

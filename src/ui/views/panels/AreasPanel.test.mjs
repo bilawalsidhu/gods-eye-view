@@ -227,18 +227,24 @@ test('an open area shows its page; when it goes, the list comes back', async (t)
   assert.ok($('[data-areas-empty]'));
 });
 
-test('Remove opens tickboxes: tick some, Remove asks once and removes them; Remove all ticks every one and asks', async (t) => {
+test('the trash icon opens tickboxes: tick some, the trash asks once and removes them; Select all ticks every one, Deselect all none', async (t) => {
   const { display, calls } = mount(t);
   display.publishDraw({ active: false, marks: [mark('a1'), mark('p1'), mark('p2')] });
   display.publishGeoImport({ rows: [], hint: '', files: [importFile('i1', 3), importFile('i2', 2)] });
   await settle();
   assert.equal($('[data-area-tick]'), null, 'no tickboxes until Remove');
-  assert.equal($('[data-areas-action="remove"]').textContent.trim(), 'Remove');
+  // Remove is a trash icon, named for screen readers and tips.
+  assert.equal($('[data-areas-action="remove"]').getAttribute('aria-label'), 'Remove');
+  assert.equal($('[data-areas-action="remove"]').textContent.trim(), 'delete');
   $('[data-areas-action="remove"]').click();
   await settle();
   const bar = () => $('[data-areas-selecting]');
   assert.match(bar().textContent, /0 selected/);
-  assert.deepEqual($$('[data-areas-selecting] .ui-button--action').map((b) => b.textContent.trim()), ['Remove', 'Remove all', 'Cancel']);
+  assert.deepEqual(
+    $$('[data-areas-selecting] .ui-button--action').map((b) => b.getAttribute('aria-label') || b.textContent.trim()),
+    ['Select all', 'Remove', 'Cancel'],
+  );
+  assert.equal($('[data-areas-remove]').textContent.trim(), 'delete', 'the trash icon');
   assert.equal($('[data-areas-remove]').disabled, true, 'nothing to remove yet');
   // A drawn shape ticks on its own; an imported file ticks whole.
   const tick = async (selector) => {
@@ -267,13 +273,22 @@ test('Remove opens tickboxes: tick some, Remove asks once and removes them; Remo
     ['removeGeoImport', 'i2'],
   ]);
   assert.equal(bar(), null, 'removing ends Remove mode');
-  // Remove all ticks every shape and every file, then asks.
+  // Select all ticks every shape and every file; it then reads Deselect all.
   calls.length = 0;
   $('[data-areas-action="remove"]').click();
   await settle();
-  $('[data-areas-remove-all]').click();
+  $('[data-areas-select-all]').click();
   await settle();
   assert.match(bar().textContent, /5 selected/);
+  assert.equal($('[data-areas-select-all]').textContent.trim(), 'Deselect all');
+  $('[data-areas-select-all]').click();
+  await settle();
+  assert.match(bar().textContent, /0 selected/);
+  assert.equal($('[data-areas-select-all]').textContent.trim(), 'Select all');
+  $('[data-areas-select-all]').click();
+  await settle();
+  $('[data-areas-remove]').click();
+  await settle();
   assert.equal($('[data-areas-ask]').textContent.trim(), 'Remove 5 selected?');
   $('[data-areas-confirm-remove]').click();
   await settle();
@@ -306,7 +321,7 @@ test('in Remove mode a row click ticks it, as in Runs, and opens nothing', async
   assert.match($('[data-areas-selecting]').textContent, /1 selected/, 'a second click unticks');
 });
 
-test('while searching, Remove all ticks only the shapes that match, and no file', async (t) => {
+test('while searching, Select all ticks only the shapes that match, and no file', async (t) => {
   const { display, calls, areas } = mount(t);
   display.publishDraw({ active: false, marks: [mark('a1', 'Harbour'), mark('p1', 'Field')] });
   display.publishGeoImport({ rows: [], hint: '', files: [importFile('i1', 3)] });
@@ -315,7 +330,9 @@ test('while searching, Remove all ticks only the shapes that match, and no file'
   await settle();
   $('[data-areas-action="remove"]').click();
   await settle();
-  $('[data-areas-remove-all]').click();
+  $('[data-areas-select-all]').click();
+  await settle();
+  $('[data-areas-remove]').click();
   await settle();
   $('[data-areas-confirm-remove]').click();
   await settle();
@@ -393,6 +410,7 @@ test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px contro
   const rule = (css, selector) => {
     // Prettier may break a long selector over lines.
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+    css = css.replace(/\(\s+/g, '(').replace(/,\s+(?=[^{]*\))/g, ', ').replace(/\s+\)/g, ')');
     return css.match(new RegExp(`(^|\\n)${escaped} \\{[^}]*\\}`))?.[0] ?? '';
   };
   const label = /font-family: var\(--font-mono\);[^}]*font-size: 9px;[^}]*text-transform: uppercase;/;
@@ -402,7 +420,7 @@ test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px contro
   assert.match(rule(cards, '.areas-group__fold'), /font-size: 0\.68rem;/);
   assert.match(rule(cards, '.areas-group__count'), /font-family: var\(--font-mono\);[^}]*font-size: 0\.6rem;/);
   assert.match(rule(cards, '.areas-row'), /font-size: 0\.68rem;/);
-  assert.match(rule(cards, ':is(.areas-panel__icon-button, .areas-group__action, .areas-group__fold) .material-symbols-outlined'), /font-size: 1\.05rem;/);
+  assert.match(rule(cards, ':is(.areas-panel__icon-button, .workflow-runs__icon-button, .areas-group__action, .areas-group__fold) .material-symbols-outlined'), /font-size: 1\.05rem;/);
   assert.match(rule(layers, '.run-setup__field > span'), label);
   assert.match(rule(layers, '.run-setup :is(.data-toggle-segmented-label, .data-toggle-slider-head)'), label);
   assert.match(rule(layers, '.run-setup .data-toggle-controls .data-toggle-segment'), /font-size: 9\.5px;/);

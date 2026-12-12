@@ -1689,11 +1689,17 @@
   background: rgba(255, 255, 255, 0.06);
 }
 /* One glyph size in every 30px button, as Setup's shapes. */
-:is(.areas-panel__icon-button, .areas-group__action, .areas-group__fold)
+:is(
+    .areas-panel__icon-button,
+    .workflow-runs__icon-button,
+    .areas-group__action,
+    .areas-group__fold
+  )
   .material-symbols-outlined {
   font-size: 1.05rem;
 }
 .areas-panel__icon-button,
+.workflow-runs__icon-button,
 .areas-group__action {
   display: inline-flex;
   flex: none;
@@ -1876,6 +1882,7 @@
 }
 @media (pointer: coarse) {
   .areas-panel__icon-button,
+  .workflow-runs__icon-button,
   .areas-group__action {
     width: 44px;
     height: 44px;
@@ -1889,7 +1896,12 @@
     min-height: 44px;
   }
 }
-body.mobile-shell :is(.areas-panel__icon-button, .areas-group__action) {
+body.mobile-shell
+  :is(
+    .areas-panel__icon-button,
+    .workflow-runs__icon-button,
+    .areas-group__action
+  ) {
   width: 44px;
   height: 44px;
 }
@@ -2328,7 +2340,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: var(--text-primary);
   font-size: 0.68rem;
 }
-:is(.workflow-runs__selecting, .workflow-runs__confirm) > .ui-button--action {
+:is(.workflow-runs__selecting, .workflow-runs__confirm)
+  > .ui-button--action:not(.workflow-runs__icon-button) {
   flex: 1 1 0;
   justify-content: center;
 }

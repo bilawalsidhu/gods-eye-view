@@ -3834,12 +3834,6 @@
   "New area as": "Новая область как",
   "Update this run": "Обновить этот запуск",
   "Next pass {when}": "Следующий пролёт {when}",
-  "Remove all {n} runs?": {
-    "one": "Удалить {n} запуск?",
-    "few": "Удалить все {n} запуска?",
-    "many": "Удалить все {n} запусков?",
-    "other": "Удалить все {n} запуска?"
-  },
   "{name} leaves the map.": "«{name}» уйдёт с карты.",
   "Drawn areas stay.": "Нарисованные области останутся.",
   "Red": "Красный",
@@ -3882,7 +3876,6 @@
   "Remove {name} from Data Layers": "Убрать {name} из «Слоёв данных»",
   "Remove {title} from this app's saved keys": "Удалить {title} из сохранённых ключей этого приложения",
   "REMOVE ALL": "УБРАТЬ ВСЁ",
-  "Remove all": "Удалить все",
   "Remove attachment": "Удалить вложение",
   "Remove every added entry from Data Layers": "Убрать все добавленные записи из «Слоёв данных»",
   "Remove from Data Layers": "Убрать из «Слоёв данных»",
@@ -5467,5 +5460,7 @@
   "Copy": "Копировать",
   "Copy as GeoJSON": "Копировать как GeoJSON",
   "Select area…": "Выбрать область…",
-  "Pick an area for {workflow}": "Выберите область для «{workflow}»"
+  "Pick an area for {workflow}": "Выберите область для «{workflow}»",
+  "Select all": "Выбрать все",
+  "Deselect all": "Снять выбор"
 }

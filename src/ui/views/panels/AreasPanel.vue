@@ -6,7 +6,7 @@
 // one group for the drawn shapes and one per imported file, each folded or
 // open (a group over 20 opens folded), ten rows to a page. A row opens the
 // area's page (areas.openId). The model is areaList.js.
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
@@ -133,8 +133,8 @@ function fromMenu(action, group) {
 }
 
 // Remove, as in Runs: a tickbox on every drawn shape and on every file (a
-// file's features go with it), then Remove the ticked ones or Remove all,
-// which ticks every one first; either asks once: Draw has no undo. What is
+// file's features go with it), Select all or Deselect all, then the trash
+// removes the ticked ones; it asks once: Draw has no undo. What is
 // ticked and then goes elsewhere leaves the count.
 const selecting = ref(false);
 const tickedShapes = ref(new Set());
@@ -209,12 +209,21 @@ function selectAll() {
   tickedShapes.value = shapes;
   tickedFiles.value = files;
 }
-// Remove all ticks what Select all would, then asks about what is ticked.
-async function removeAll() {
-  selectAll();
-  // A change in the count drops the question; ask once the ticks have settled.
-  await nextTick();
-  if (selecting.value && selectedCount.value) confirming.value = true;
+// Select all reads Deselect all once everything it would tick is ticked.
+const allTicked = computed(() => {
+  const searching = Boolean(query.value.trim());
+  let total = 0;
+  for (const group of model.value.groups) {
+    if (group.id === 'drawn') total += group.rows.length;
+    else if (!searching) total += 1;
+  }
+  return total > 0 && selectedCount.value >= total;
+});
+function toggleAll() {
+  if (allTicked.value) {
+    tickedShapes.value = new Set();
+    tickedFiles.value = new Set();
+  } else selectAll();
 }
 function deleteSelected() {
   const shapes = selectedShapes.value;
@@ -269,15 +278,15 @@ function pick() {
         <div v-else-if="selecting" class="areas-panel__summary areas-panel__selecting" data-areas-selecting>
           <span class="areas-panel__selected">{{ selectedText }}</span>
           <template v-if="!confirming">
-            <UiButton variant="action" tone="danger" data-areas-remove :disabled="selectedCount === 0" @click="confirming = true">{{ t('Remove') }}</UiButton>
-            <UiButton variant="action" tone="danger" data-areas-remove-all @click="removeAll">{{ t('Remove all') }}</UiButton>
+            <UiButton variant="action" data-areas-select-all @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
+            <UiButton variant="action" tone="danger" class="areas-panel__icon-button" data-areas-remove :label="t('Remove')" :disabled="selectedCount === 0" @click="confirming = true"><UiIcon name="delete" :size="null" /></UiButton>
             <UiButton variant="action" data-areas-done @click="stopSelecting">{{ t('Cancel') }}</UiButton>
           </template>
         </div>
         <div v-else class="areas-panel__summary">
           <span data-areas-summary>{{ summary }}</span>
           <UiSelect :model-value="sort" class="areas-panel__sort" :aria-label="t('Sort areas')" :options="sortOptions" @update:model-value="(value) => (sort = value)" />
-          <UiButton variant="action" data-areas-action="remove" @click="startSelecting">{{ t('Remove') }}</UiButton>
+          <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="remove" :label="t('Remove')" @click="startSelecting"><UiIcon name="delete" :size="null" /></UiButton>
         </div>
         <div v-if="selecting && confirming" class="areas-panel__confirm" role="alertdialog" :aria-label="t('Remove')">
           <span class="areas-group__ask" data-areas-ask>{{ tn(selectedCount, 'Remove {count} selected?', 'Remove {count} selected?', { count: formatNumber(selectedCount) }) }}</span>

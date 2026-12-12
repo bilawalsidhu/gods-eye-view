@@ -3834,12 +3834,6 @@
   "New area as": "Нова область як",
   "Update this run": "Оновити цей запуск",
   "Next pass {when}": "Наступний проліт {when}",
-  "Remove all {n} runs?": {
-    "one": "Видалити {n} запуск?",
-    "few": "Видалити всі {n} запуски?",
-    "many": "Видалити всі {n} запусків?",
-    "other": "Видалити всі {n} запуску?"
-  },
   "{name} leaves the map.": "«{name}» зникне з мапи.",
   "Drawn areas stay.": "Намальовані області залишаться.",
   "Red": "Червоний",
@@ -3882,7 +3876,6 @@
   "Remove {name} from Data Layers": "Видалити {name} з «Шарів даних»",
   "Remove {title} from this app's saved keys": "Видалити {title} зі збережених ключів застосунку",
   "REMOVE ALL": "ВИДАЛИТИ ВСЕ",
-  "Remove all": "Видалити все",
   "Remove attachment": "Видалити вкладення",
   "Remove every added entry from Data Layers": "Видалити всі додані записи з «Шарів даних»",
   "Remove from Data Layers": "Видалити з «Шарів даних»",
@@ -5467,5 +5460,7 @@
   "Copy": "Копіювати",
   "Copy as GeoJSON": "Копіювати як GeoJSON",
   "Select area…": "Вибрати область…",
-  "Pick an area for {workflow}": "Виберіть область для «{workflow}»"
+  "Pick an area for {workflow}": "Виберіть область для «{workflow}»",
+  "Select all": "Вибрати все",
+  "Deselect all": "Зняти вибір"
 }

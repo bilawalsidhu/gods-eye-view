@@ -3626,10 +3626,6 @@
   "New area as": "Nytt område som",
   "Update this run": "Uppdatera den här körningen",
   "Next pass {when}": "Nästa passage {when}",
-  "Remove all {n} runs?": {
-    "one": "Ta bort {n} körning?",
-    "other": "Ta bort alla {n} körningar?"
-  },
   "{name} leaves the map.": "{name} försvinner från kartan.",
   "Drawn areas stay.": "Ritade områden blir kvar.",
   "Red": "Röd",
@@ -3672,7 +3668,6 @@
   "Remove {name} from Data Layers": "Ta bort {name} från Datalager",
   "Remove {title} from this app's saved keys": "Ta bort {title} från appens sparade nycklar",
   "REMOVE ALL": "TA BORT ALLA",
-  "Remove all": "Ta bort alla",
   "Remove attachment": "Ta bort bilaga",
   "Remove every added entry from Data Layers": "Ta bort alla tillagda poster från Datalager",
   "Remove from Data Layers": "Ta bort från Datalager",
@@ -5207,5 +5202,7 @@
   "Copy": "Kopiera",
   "Copy as GeoJSON": "Kopiera som GeoJSON",
   "Select area…": "Välj område…",
-  "Pick an area for {workflow}": "Välj ett område för {workflow}"
+  "Pick an area for {workflow}": "Välj ett område för {workflow}",
+  "Select all": "Markera alla",
+  "Deselect all": "Avmarkera alla"
 }

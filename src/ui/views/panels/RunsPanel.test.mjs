@@ -1,6 +1,6 @@
 // src/ui/views/panels/RunsPanel.test.mjs — Context ▸ Runs as redesigned:
-// the list counts its runs and has Remove (tick boxes, then Remove or
-// Remove all, each of which asks first), each row reads the
+// the list counts its runs and has a trash icon (tick boxes, then Select
+// all / Deselect all and the trash icon, which asks first), each row reads the
 // run's name and one line about it, a row opens the run and frames it; one
 // run has "‹ All runs", Rename, Run again with Edit, Hide on
 // map and Remove below, its settings in words, and a passes run's next pass.
@@ -134,11 +134,12 @@ test('the Runs tab names itself once: no second Runs head over the list, and no 
   assert.equal($$('.workflow-runs [data-list-key]').length, 2, 'the rows show');
 });
 
-test('the list counts its runs and has Remove, the same kit action button as Areas’ Remove', async (t) => {
+test('the list counts its runs and has Remove as a trash icon, as Areas’ Remove', async (t) => {
   await twoRuns(t);
   assert.equal(text($('[data-runs-summary]')), '2 runs');
   const remove = $('[data-runs-action="remove"]');
-  assert.equal(text(remove), 'Remove');
+  assert.equal(remove.getAttribute('aria-label'), 'Remove');
+  assert.equal(text(remove.querySelector('.material-symbols-outlined')), 'delete', 'an icon, not a word');
   assert.equal(remove.classList.contains('ui-button--action'), true, 'the kit action button');
   assert.equal(remove.classList.contains('run-detail__action--danger'), false, 'it removes nothing yet');
   assert.equal(Boolean($('[data-runs-action="clear-all"]')), false, 'no Clear all');
@@ -151,8 +152,10 @@ test('Remove: each row gets a tick box, a row click ticks it, and Remove asks be
   assert.equal(text($('[data-runs-selected]')), '0 of 2 selected');
   assert.equal($$('[data-run-tick]').length, 2, 'a tick box on every row');
   assert.equal($$('.workflow-runs__status').length, 0, 'in place of the status ticks');
-  const actions = $$('[data-runs-selecting] .ui-button--action').map(text);
-  assert.deepEqual(actions, ['Remove', 'Remove all', 'Cancel']);
+  const actions = $$('[data-runs-selecting] .ui-button--action').map((b) => b.getAttribute('aria-label') || text(b));
+  assert.deepEqual(actions, ['Select all', 'Remove', 'Cancel']);
+  assert.equal(text($('[data-runs-action="remove-ticked"] .material-symbols-outlined')), 'delete', 'Remove ticked is the trash icon');
+  assert.equal(Boolean($('[data-runs-action="remove-all"]')), false, 'no Remove all');
   assert.equal($('[data-runs-action="remove-ticked"]').disabled, true, 'nothing ticked yet');
 
   $(`[data-list-key="${h.passRun.runId}"] [data-run-open]`).click();
@@ -166,7 +169,7 @@ test('Remove: each row gets a tick box, a row click ticks it, and Remove asks be
   await nextTick();
   assert.match(text($('[data-runs-ask]')), /^Remove 1 run\?/);
   assert.match(text($('[data-runs-ask]')), /Drawn areas stay\./);
-  assert.equal(Boolean($('[data-runs-action="remove-all"]')), false, 'the question replaces the three buttons');
+  assert.equal(Boolean($('[data-runs-action="select-all"]')), false, 'the question replaces the three buttons');
   $('[data-runs-action="keep"]').click();
   await nextTick();
   assert.equal(Boolean($('[data-runs-ask]')), false);
@@ -181,7 +184,7 @@ test('Remove: each row gets a tick box, a row click ticks it, and Remove asks be
   assert.equal(text($('[data-runs-summary]')), '1 run');
 });
 
-test('Remove all asks before it removes every run; Cancel leaves Remove mode', async (t) => {
+test('Select all ticks every run and turns into Deselect all; the trash icon then asks before it removes them all; Cancel leaves Remove mode', async (t) => {
   const h = await twoRuns(t);
   $('[data-runs-action="remove"]').click();
   await nextTick();
@@ -193,9 +196,20 @@ test('Remove all asks before it removes every run; Cancel leaves Remove mode', a
 
   $('[data-runs-action="remove"]').click();
   await nextTick();
-  $('[data-runs-action="remove-all"]').click();
+  $('[data-runs-action="select-all"]').click();
   await nextTick();
-  assert.match(text($('[data-runs-ask]')), /^Remove all 2 runs\?/);
+  assert.equal($$('[data-run-tick]').filter((box) => box.checked).length, 2, 'every row ticked');
+  assert.equal(text($('[data-runs-action="select-all"]')), 'Deselect all');
+  assert.equal(text($('[data-runs-selected]')), '2 of 2 selected');
+  $('[data-runs-action="select-all"]').click();
+  await nextTick();
+  assert.equal($$('[data-run-tick]').filter((box) => box.checked).length, 0, 'Deselect all clears them');
+  assert.equal(text($('[data-runs-action="select-all"]')), 'Select all');
+  $('[data-runs-action="select-all"]').click();
+  await nextTick();
+  $('[data-runs-action="remove-ticked"]').click();
+  await nextTick();
+  assert.match(text($('[data-runs-ask]')), /^Remove 2 runs\?/);
   assert.match(text($('[data-runs-ask]')), /Drawn areas stay\./);
   $('[data-runs-action="confirm-remove"]').click();
   await nextTick();

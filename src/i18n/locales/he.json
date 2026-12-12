@@ -3730,11 +3730,6 @@
   "New area as": "אזור חדש בצורת",
   "Update this run": "עדכון ההרצה הזו",
   "Next pass {when}": "המעבר הבא {when}",
-  "Remove all {n} runs?": {
-    "one": "להסיר הרצה {n}?",
-    "two": "להסיר את {n} ההרצות?",
-    "other": "להסיר את כל {n} ההרצות?"
-  },
   "{name} leaves the map.": "{name} יורד מהמפה.",
   "Drawn areas stay.": "האזורים המצוירים נשארים.",
   "Red": "אדום",
@@ -3777,7 +3772,6 @@
   "Remove {name} from Data Layers": "הסרת {name} משכבות נתונים",
   "Remove {title} from this app's saved keys": "הסרת {title} מהמפתחות השמורים של האפליקציה",
   "REMOVE ALL": "הסרת הכול",
-  "Remove all": "הסר הכול",
   "Remove attachment": "הסרת קובץ מצורף",
   "Remove every added entry from Data Layers": "הסרת כל הפריטים שנוספו משכבות נתונים",
   "Remove from Data Layers": "הסרה משכבות נתונים",
@@ -5337,5 +5331,7 @@
   "Copy": "העתקה",
   "Copy as GeoJSON": "העתקה כ-GeoJSON",
   "Select area…": "בחירת אזור…",
-  "Pick an area for {workflow}": "בחרו אזור עבור {workflow}"
+  "Pick an area for {workflow}": "בחרו אזור עבור {workflow}",
+  "Select all": "בחירת הכול",
+  "Deselect all": "ביטול בחירת הכול"
 }

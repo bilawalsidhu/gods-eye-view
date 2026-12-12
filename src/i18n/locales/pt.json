@@ -3730,11 +3730,6 @@
   "New area as": "Nova área como",
   "Update this run": "Atualizar esta execução",
   "Next pass {when}": "Próxima passagem {when}",
-  "Remove all {n} runs?": {
-    "one": "Remover {n} execução?",
-    "many": "Remover todas as {n} execuções?",
-    "other": "Remover todas as {n} execuções?"
-  },
   "{name} leaves the map.": "{name} sai do mapa.",
   "Drawn areas stay.": "As áreas desenhadas ficam.",
   "Red": "Vermelho",
@@ -3777,7 +3772,6 @@
   "Remove {name} from Data Layers": "Remover {name} de \"Camadas de dados\"",
   "Remove {title} from this app's saved keys": "Remover {title} das chaves salvas deste app",
   "REMOVE ALL": "REMOVER TUDO",
-  "Remove all": "Remover tudo",
   "Remove attachment": "Remover anexo",
   "Remove every added entry from Data Layers": "Remover de \"Camadas de dados\" todas as entradas adicionadas",
   "Remove from Data Layers": "Remover de \"Camadas de dados\"",
@@ -5337,5 +5331,7 @@
   "Copy": "Copiar",
   "Copy as GeoJSON": "Copiar como GeoJSON",
   "Select area…": "Escolher área…",
-  "Pick an area for {workflow}": "Escolha uma área para {workflow}"
+  "Pick an area for {workflow}": "Escolha uma área para {workflow}",
+  "Select all": "Selecionar tudo",
+  "Deselect all": "Desmarcar tudo"
 }

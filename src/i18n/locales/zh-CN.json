@@ -3522,9 +3522,6 @@
   "New area as": "新区域形状",
   "Update this run": "更新此运行",
   "Next pass {when}": "下一次过境 {when}",
-  "Remove all {n} runs?": {
-    "other": "移除全部 {n} 次运行？"
-  },
   "{name} leaves the map.": "{name} 将从地图上移除。",
   "Drawn areas stay.": "绘制的区域会保留。",
   "Red": "红色",
@@ -3567,7 +3564,6 @@
   "Remove {name} from Data Layers": "从数据图层中移除 {name}",
   "Remove {title} from this app's saved keys": "从本应用已保存的密钥中移除 {title}",
   "REMOVE ALL": "全部移除",
-  "Remove all": "全部移除",
   "Remove attachment": "移除附件",
   "Remove every added entry from Data Layers": "从数据图层中移除所有已添加条目",
   "Remove from Data Layers": "从数据图层中移除",
@@ -5077,5 +5073,7 @@
   "Copy": "复制",
   "Copy as GeoJSON": "复制为 GeoJSON",
   "Select area…": "选择区域…",
-  "Pick an area for {workflow}": "为{workflow}选择区域"
+  "Pick an area for {workflow}": "为{workflow}选择区域",
+  "Select all": "全选",
+  "Deselect all": "取消全选"
 }
