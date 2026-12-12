@@ -152,6 +152,7 @@ const SOURCE_LABEL_KEYS = new Map(
     msg('OSM routing'),
     msg('Mapped camera locations'),
     msg('OpenStreetMap · community mapped'),
+    msg('WZDx · US state DOTs'),
   ].map((key) => [key, key]),
 );
 
