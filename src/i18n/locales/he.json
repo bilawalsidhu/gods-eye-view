@@ -5103,7 +5103,7 @@
   "your app configuration": "תצורת האפליקציה שלך",
   "Your choice applies now, but could not be saved.": "הבחירה שלך חלה עכשיו, אך לא נשמרה.",
   "Your decoder feed": "פיד הדקודר שלך",
-  "your local .env": "קובץ ה-.env המקומי שלך",
+  "your local .env.local": "קובץ ה-.env.local המקומי שלך",
   "Your own files and drawings, imagery and workflows": "הקבצים והשרטוטים שלך, צילומים ותהליכי עבודה",
   "Your SDR receiver": "מקלט ה-SDR שלך",
   "Your SDR receiver and decoder feed": "מקלט ה-SDR שלך ופיד הדקודר",

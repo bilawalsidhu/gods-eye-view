@@ -4881,7 +4881,7 @@
   "your app configuration": "アプリの設定",
   "Your choice applies now, but could not be saved.": "選択は適用されましたが、保存できませんでした。",
   "Your decoder feed": "お使いのデコーダーフィード",
-  "your local .env": "ローカルの.env",
+  "your local .env.local": "ローカルの.env.local",
   "Your own files and drawings, imagery and workflows": "自分のファイルと図形、画像、ワークフロー",
   "Your SDR receiver": "お使いのSDR受信機",
   "Your SDR receiver and decoder feed": "お使いのSDR受信機とデコーダーフィード",

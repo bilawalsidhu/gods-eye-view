@@ -5436,7 +5436,7 @@
   "your app configuration": "إعدادات التطبيق لديك",
   "Your choice applies now, but could not be saved.": "طُبّق اختيارك الآن، لكن تعذّر حفظه.",
   "Your decoder feed": "مصدر المفكّك لديك",
-  "your local .env": "ملف .env المحلي لديك",
+  "your local .env.local": "ملف .env.local المحلي لديك",
   "Your own files and drawings, imagery and workflows": "ملفاتك ورسوماتك، والصور ومسارات العمل",
   "Your SDR receiver": "جهاز استقبال SDR لديك",
   "Your SDR receiver and decoder feed": "جهاز استقبال SDR لديك ومصدر المفكّك",

@@ -4992,7 +4992,7 @@
   "your app configuration": "appens konfiguration",
   "Your choice applies now, but could not be saved.": "Valet gäller nu men kunde inte sparas.",
   "Your decoder feed": "Eget avkodarflöde",
-  "your local .env": "den lokala .env-filen",
+  "your local .env.local": "den lokala .env.local-filen",
   "Your own files and drawings, imagery and workflows": "Egna filer och ritningar, bilder och arbetsflöden",
   "Your SDR receiver": "Egen SDR-mottagare",
   "Your SDR receiver and decoder feed": "Egen SDR-mottagare och eget avkodarflöde",

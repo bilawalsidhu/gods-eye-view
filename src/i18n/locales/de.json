@@ -4992,7 +4992,7 @@
   "your app configuration": "der App-Konfiguration",
   "Your choice applies now, but could not be saved.": "Die Auswahl gilt jetzt, konnte aber nicht gespeichert werden.",
   "Your decoder feed": "Eigener Decoder-Feed",
-  "your local .env": "der lokalen .env",
+  "your local .env.local": "der lokalen .env.local",
   "Your own files and drawings, imagery and workflows": "Eigene Dateien und Zeichnungen, Bildmaterial und Workflows",
   "Your SDR receiver": "Eigener SDR-Empfänger",
   "Your SDR receiver and decoder feed": "Eigener SDR-Empfänger und Decoder-Feed",

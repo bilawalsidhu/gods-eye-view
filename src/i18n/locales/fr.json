@@ -5103,7 +5103,7 @@
   "your app configuration": "la configuration de votre application",
   "Your choice applies now, but could not be saved.": "Votre choix s'applique maintenant, mais n'a pas pu être enregistré.",
   "Your decoder feed": "Votre flux de décodeur",
-  "your local .env": "votre .env local",
+  "your local .env.local": "votre .env.local local",
   "Your own files and drawings, imagery and workflows": "Vos fichiers et dessins, l’imagerie et les flux de travail",
   "Your SDR receiver": "Votre récepteur SDR",
   "Your SDR receiver and decoder feed": "Votre récepteur SDR et le flux du décodeur",

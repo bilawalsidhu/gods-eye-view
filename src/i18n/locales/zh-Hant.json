@@ -4881,7 +4881,7 @@
   "your app configuration": "你的應用配置",
   "Your choice applies now, but could not be saved.": "選擇已生效，但無法保存。",
   "Your decoder feed": "你的解碼器數據源",
-  "your local .env": "你的本地 .env",
+  "your local .env.local": "你的本地 .env.local",
   "Your own files and drawings, imagery and workflows": "你的文件和繪圖、影像與工作流",
   "Your SDR receiver": "你的 SDR 接收機",
   "Your SDR receiver and decoder feed": "你的 SDR 接收機和解碼器數據源",

@@ -5214,7 +5214,7 @@
   "your app configuration": "вашої конфігурації застосунку",
   "Your choice applies now, but could not be saved.": "Ваш вибір застосовано, але зберегти його не вдалося.",
   "Your decoder feed": "Ваш потік декодера",
-  "your local .env": "вашого локального .env",
+  "your local .env.local": "вашого локального .env.local",
   "Your own files and drawings, imagery and workflows": "Ваші файли й малюнки, знімки та робочі процеси",
   "Your SDR receiver": "Ваш приймач SDR",
   "Your SDR receiver and decoder feed": "Ваш приймач SDR і потік декодера",
