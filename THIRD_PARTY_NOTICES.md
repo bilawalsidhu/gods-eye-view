@@ -22,11 +22,13 @@ layer's hexagon grid and Recent Imagery's Sentinel-2 reader; the complete resolv
 - License: Apache License 2.0
 - License text: <https://www.apache.org/licenses/LICENSE-2.0>
 
-## Airspy gain tables
+## Airspy USB protocol and gain tables
 
 The Airspy Linearity and Sensitivity gain tables in `src/sdr/gain.js` are
 from [libairspy v1.0.10](https://github.com/airspy/airspyone_host/blob/v1.0.10/libairspy/src/airspy.c),
 under the BSD 3-Clause license.
+The WebUSB adapter uses the request definitions from the same version's
+[airspy_commands.h](https://github.com/airspy/airspyone_host/blob/v1.0.10/libairspy/src/airspy_commands.h).
 
 ```text
 Copyright (c) 2013, Michael Ossmann <mike@ossmann.com>
@@ -34,6 +36,7 @@ Copyright (c) 2012, Jared Boone <jared@sharebrained.com>
 Copyright (c) 2014, Youssef Touil <youssef@airspy.com>
 Copyright (c) 2014, Benjamin Vernoux <bvernoux@airspy.com>
 Copyright (c) 2015, Ian Gilmour <ian@sdrsharp.com>
+Copyright (c) 2013-2016, Benjamin Vernoux <bvernoux@airspy.com>
 
 All rights reserved.
 
