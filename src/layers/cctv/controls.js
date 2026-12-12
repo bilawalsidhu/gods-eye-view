@@ -489,7 +489,7 @@ export function createControls({
      * video without the parameters that change on every ask (see
      * `mediaUrlKey`): a source with a new key is another video.
      * @param {string} cameraId
-     * @returns {?{url: string, feedType: string, key: string}}
+     * @returns {?{url: string, feedType: string, key: string, refreshUrl: ?(() => Promise<?string>)}}
      */
     streamSourceForCamera(cameraId) {
       const camera = layerState._recordById.get(String(cameraId))?.camera;
@@ -497,7 +497,16 @@ export function createControls({
       const feedType = parts.model.normalizeFeedType(camera.feedType);
       if (!parts.model.isVideoFeedType(feedType)) return null;
       const url = source.getMediaUrl(camera);
-      return url ? { url, feedType, key: mediaUrlKey(url) } : null;
+      if (!url) return null;
+      return {
+        url,
+        feedType,
+        key: mediaUrlKey(url),
+        refreshUrl:
+          typeof source.refreshMediaUrl === 'function'
+            ? () => source.refreshMediaUrl(camera)
+            : null,
+      };
     },
 
     /**
@@ -528,6 +537,7 @@ export function createControls({
           onStills,
           onVideo,
           paused: layerState._streamsPaused,
+          refreshUrl: stream.refreshUrl,
         }),
       );
     },

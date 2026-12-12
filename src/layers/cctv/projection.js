@@ -489,6 +489,7 @@ export function createProjection({
     const playback = trackStream(
       attachVideo(video, url, feedType, {
         paused: Boolean(layerState._streamsPaused),
+        refreshUrl: parts.frames.refreshMediaUrlFor?.(record.camera) ?? null,
         onFailure: () => {
           if (runtime.disposed || runtime.playback !== playback) return;
           runtime.playback = null;

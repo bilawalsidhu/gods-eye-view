@@ -909,3 +909,46 @@ test('a live window read while a pause holds it is read again on resume', async 
     playback.dispose();
   }
 });
+
+test('a playlist 403 re-reads the grant once and retries with it', async () => {
+  let refreshes = 0;
+  let failures = 0;
+  const { playback, hls, Hls } = await attachRecorded(
+    '/api/cctv/media/a?grant=old',
+    {
+      onFailure: () => failures++,
+      refreshUrl: async () => {
+        refreshes++;
+        return '/api/cctv/media/a?grant=new';
+      },
+    },
+  );
+  const forbidden = {
+    fatal: true,
+    type: Hls.ErrorTypes.NETWORK_ERROR,
+    details: Hls.ErrorDetails.LEVEL_LOAD_ERROR,
+    response: { code: 403 },
+  };
+  try {
+    hls.emit('error', forbidden);
+    await flush();
+    assert.equal(refreshes, 1);
+    const loads = loadsOf(hls);
+    assert.equal(loads.length, 2);
+    assert.match(loads[1], /grant=new&lease=/);
+    assert.equal(failures, 0);
+    // A second 403 does not read the catalog again.
+    hls.emit('error', forbidden);
+    await flush();
+    assert.equal(refreshes, 1);
+  } finally {
+    playback.dispose();
+  }
+});
+
+test('mediaUrlKey ignores the catalog grant', () => {
+  assert.equal(
+    mediaUrlKey('/api/cctv/media/a?grant=old'),
+    mediaUrlKey('/api/cctv/media/a?grant=new'),
+  );
+});

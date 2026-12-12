@@ -218,6 +218,13 @@ export function createFrames({ state: layerState, services, parts, source }) {
     return source.getMediaUrl(...args);
   }
 
+  /** A fresh media URL after the server rejected the cached grant, or null. */
+  function refreshMediaUrlFor(camera) {
+    return typeof source.refreshMediaUrl === 'function'
+      ? () => source.refreshMediaUrl(camera)
+      : null;
+  }
+
   /**
    * Paints a placeholder frame onto the projection canvas when no live feed
    * image or video is available. Shows camera name, city, and status text
@@ -519,6 +526,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
     refreshProjectionTextures,
     frameUrlFor,
     mediaUrlFor,
+    refreshMediaUrlFor,
     paintProjectionPlaceholder,
     refreshProjectionImage,
     drawProjectionFrame,
