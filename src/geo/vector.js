@@ -1,7 +1,9 @@
 /**
  * @module geo/vector
- * @description Three-vectors as plain `{x, y, z}` objects, and the angle
- * helpers the rest of `geo` uses. No engine.
+ * @description Three-vectors as plain `{x, y, z}` objects, shapes of their
+ * own for per-frame scratch (`Vec3`, `Rect`), `Math.hypot` without its
+ * allocation (`hypot2`, `hypot3`), and the angle helpers the rest of `geo`
+ * uses. No engine.
  */
 
 export const TWO_PI = Math.PI * 2;
@@ -41,6 +43,59 @@ export class Rect {
     this.w = w;
     this.h = h;
   }
+}
+/**
+ * `Math.hypot(x, y)` as V8 computes it for two arguments (each magnitude
+ * scaled by the larger, `Math.sqrt(a * a + b * b) * max`), allocating
+ * nothing. V8 does not optimize a `Math.hypot` call: it boxes the arguments
+ * and the result, about 48 B a call, which per-frame code pays on every
+ * item. Every return is a computed double (NaN as `ax + ay`, zero as `max`),
+ * so optimized numeric code keeps the result unboxed; a NaN input's payload
+ * comes back as it was instead of canonical, which no caller can tell apart.
+ */
+export function hypot2(x, y) {
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  if (ax === Infinity || ay === Infinity) return Infinity;
+  if (ax !== ax || ay !== ay) return ax + ay;
+  const max = ax > ay ? ax : ay;
+  if (max === 0) return max;
+  const a = ax / max;
+  const b = ay / max;
+  return Math.sqrt(a * a + b * b) * max;
+}
+
+/**
+ * `Math.hypot(x, y, z)` as V8 computes it for three arguments (the third
+ * square added with the first two's rounding compensated), allocating
+ * nothing: see `hypot2`.
+ */
+export function hypot3(x, y, z) {
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  const az = Math.abs(z);
+  if (ax === Infinity || ay === Infinity || az === Infinity) return Infinity;
+  if (ax !== ax || ay !== ay || az !== az) return ax + ay + az;
+  let max = ax > ay ? ax : ay;
+  if (az > max) max = az;
+  if (max === 0) return max;
+  let sum = 0;
+  let compensation = 0;
+  let n = ax / max;
+  let summand = n * n - compensation;
+  let preliminary = sum + summand;
+  compensation = preliminary - sum - summand;
+  sum = preliminary;
+  n = ay / max;
+  summand = n * n - compensation;
+  preliminary = sum + summand;
+  compensation = preliminary - sum - summand;
+  sum = preliminary;
+  n = az / max;
+  summand = n * n - compensation;
+  preliminary = sum + summand;
+  sum = preliminary;
+  return Math.sqrt(sum) * max;
 }
 export const clone = (a) => ({ x: a.x, y: a.y, z: a.z });
 export const add = (a, b) => vec(a.x + b.x, a.y + b.y, a.z + b.z);

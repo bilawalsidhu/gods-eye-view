@@ -12,6 +12,8 @@
  * above `scale`.
  */
 
+import { hypot3 } from '../geo/vector.js';
+
 /**
  * How a model's raw glTF axes land in its placed frame, as the renderer
  * draws a glTF model (`ModelItem`: Y-up, turned to Z-up, nose along the
@@ -186,13 +188,13 @@ export function trailHeadStart(start, anchor, center, radiusM, result) {
   // a real trail.
   if (!anchor || !center || !result) return start;
   if (!Number.isFinite(radiusM) || radiusM <= 0) return start;
-  const startD = Math.hypot(
+  const startD = hypot3(
     start.x - center.x,
     start.y - center.y,
     start.z - center.z,
   );
   if (startD >= radiusM) return start;
-  const anchorD = Math.hypot(
+  const anchorD = hypot3(
     anchor.x - center.x,
     anchor.y - center.y,
     anchor.z - center.z,
@@ -226,7 +228,7 @@ export function trailHeadLine(start, points, head, center, radiusM, result) {
   const outside = (p) =>
     !center ||
     !(radiusM > 0) ||
-    Math.hypot(p.x - center.x, p.y - center.y, p.z - center.z) >= radiusM;
+    hypot3(p.x - center.x, p.y - center.y, p.z - center.z) >= radiusM;
   const line = [start];
   for (const p of points) if (outside(p)) line.push(p);
   // On a contact that has not moved the last link runs from inside the model

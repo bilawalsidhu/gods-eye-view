@@ -63,6 +63,7 @@ import {
   createAtlasStemAnimator,
 } from './atlasMarkers.js';
 import { analystRecordLimit } from './analystRecordLimit.js';
+import { hypot3 } from '../geo/vector.js';
 
 const DEFAULT_LABEL_MAX = 900;
 const DEFAULT_LABEL_GRID_PX = 132;
@@ -1895,7 +1896,7 @@ export function createLocalGeoJsonLayer(
       // drapes the ground, above or below its sphere at 0 m.
       const upDepth = record.part.raised
         ? 0
-        : dot(center, forward) / Math.hypot(center.x, center.y, center.z);
+        : dot(center, forward) / hypot3(center.x, center.y, center.z);
       const bigAt = (groundM) =>
         infraFootprintBigEnough(
           infraFootprintPx(

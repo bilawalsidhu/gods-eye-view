@@ -16,6 +16,8 @@
  * @module satellites/orbitChevrons
  */
 
+import { hypot3 } from '../../geo/vector.js';
+
 /** Chevrons round one orbit. */
 export const ORBIT_CHEVRON_COUNT = 12;
 
@@ -72,7 +74,7 @@ export function chevronNear(
 }
 
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const norm = (v) => Math.hypot(v.x, v.y, v.z);
+const norm = (v) => hypot3(v.x, v.y, v.z);
 const scale = (v, k) => ({ x: v.x * k, y: v.y * k, z: v.z * k });
 const unit = (v) => {
   const n = norm(v);
