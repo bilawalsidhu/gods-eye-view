@@ -3403,6 +3403,16 @@ military layers keep on its entity record (`groundSets`).
   and the mesh-floor sampler use), so contacts just across the antimeridian
   are floored like any other.
 
+- **Only floors that can be seen are asked for (flights and military).**
+  A flying contact's floor cell is warmed when it is within 150 km of the
+  camera, its height counted (`floorNearEye`, `src/layers/flights/recordPolicy.js`),
+  so a whole-globe view asks for none: each poll would otherwise ask for a new
+  cell under every low aircraft on Earth. A parked contact's cell is warmed
+  within 150 km along the ground from any height; it is read once and kept,
+  ready when the camera comes down. Taxiing corridor cells need both 25 km
+  along the ground and the camera test. The selected contact's floor is always
+  warmed.
+
 - **A grounded contact HOLDS its floor through a terrain outage:**
   when the Re:Earth proxy fails, the floor cells a grounded contact stands on
   never warm, and the un-clamped render height for a contact reporting no
