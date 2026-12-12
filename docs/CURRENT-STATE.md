@@ -11645,22 +11645,28 @@ without configured countries. `node scripts/qa-radio.mjs --url http://localhost:
 
 Radio's Data Layers row shows a Local SDR card while Local receiver is
 chosen. Its receiver
-selector offers RTL-SDR and HackRF One. One browser WebUSB session
+selector offers RTL-SDR, HackRF One and Airspy R2. One browser WebUSB session
 (`src/sdr/controller.js`) opens the selected receiver when the user presses
 CONNECT in desktop Chrome or Edge on localhost or HTTPS. The HackRF One
 receive adapter (`src/sdr/hackrfOne.js`) converts signed IQ bytes to the
-unsigned IQ format used by the shared worker. Demodulation and Mode S decoding
-run in that worker. FM audio plays through an audio worklet.
+unsigned IQ format used by the shared worker. Airspy R2 sends unpacked 12-bit
+real ADC samples, which the worker converts to floating-point IQ. Airspy uses
+2.5 MS/s for FM when the firmware advertises that rate and 10 MS/s otherwise.
+ADS-B uses 10 MS/s on the receiver and examines two timing phases at 4 MS/s in
+the worker. Demodulation and Mode S decoding run in the worker. FM audio plays
+through an audio worklet.
 Local FM and internet radio are one listening surface: starting local FM stops
 internet-radio playback, and starting internet radio stops local FM. ADS-B
 reception does not interrupt internet radio.
 
 - **Receiver.** Each page load starts with RTL-SDR selected. The selector is
-  locked while connecting, receiving or switching modes. On HackRF One, a
+  locked while connecting, receiving or switching modes. On HackRF One and Airspy R2, a
   failed FM retune, mode switch or gain change reports the error and closes
   the receiver. A HackRF USB control request that stalls times out after five
   seconds. Each HackRF configuration first turns reception and antenna power
-  off, and closing turns AMP off. On RTL-SDR the same three failures report
+  off, and closing turns AMP off. Airspy R2 requires the firmware to advertise
+  the 10 MS/s profile and switches the bias tee off during initialization.
+  On RTL-SDR the same three failures report
   the error and keep the receiver open.
 - **FM seek.** Seeking wraps across 87.5–108 MHz, covers both band edges and
   skips the starting station. Spectra carry a decoder epoch, so a retune or mode
@@ -11668,13 +11674,16 @@ reception does not interrupt internet radio.
   the FFT to suppress the centre spike. HackRF One ADS-B subtracts each
   block's IQ mean before measuring pulse power. During FM reception, HackRF retunes
   write only the frequency, then discard buffered IQ before resetting the
-  decoder. Manual tuning and failed scan retunes stop seeking. A station is
+  decoder. Airspy restarts RX on FM retune before resetting the decoder.
+  Manual tuning and failed scan retunes stop seeking. A station is
   reported as found after its final retune succeeds.
 - **Streaming and playback.** Four ordered USB reads keep input available while
   the page handles other work; control changes drain those reads before touching
   the receiver. The worker must finish loading before reads start. Decoder work
-  is limited to eight unacknowledged blocks / 512 KiB, with a one-second oldest
-  block watchdog. Overload stops the receiver with an explicit error. Stop
+  is limited to eight unacknowledged blocks (512 KiB for RTL-SDR and HackRF One
+  and 2 MiB for Airspy R2 at 2.5 MS/s), or twenty blocks (5 MiB) for Airspy R2
+  at 10 MS/s. A one-second watchdog bounds the age of the oldest block.
+  Overload stops the receiver with an explicit error. Stop
   terminates the worker immediately and disables the audio session; stale decoder
   output and audio from retired sessions are refused. FM audio starts after an
   80 ms prebuffer and retains at most 256 ms, dropping the oldest frames on
@@ -11692,6 +11701,10 @@ reception does not interrupt internet radio.
   in 2 dB steps, and AMP on or off. The defaults are 16 dB LNA, 16 dB VGA and
   AMP off. Changes apply during reception. FM and ADS-B share the settings,
   which the browser saves in `gev:sdr:hackrf:gain:v1`.
+- **Airspy R2 gain.** Linearity and Sensitivity use the manufacturer's 0–21
+  gain profiles. Free exposes LNA (0–14), mixer and VGA (0–15), plus independent
+  LNA and mixer AGC. The default is Linearity at step 10. Gain applies during
+  reception and is shared between modes in `gev:sdr:airspy-r2:gain:v1`.
 - **Receiver stats (ADS-B).** CRC-valid messages per second, aircraft heard,
   aircraft with a fresh position and the IQ level.
 - **Error text.** A receiver error sets two fields (`errorState()` in
@@ -11706,8 +11719,9 @@ reception does not interrupt internet radio.
   authorized receiver of the same kind when selection prefers or remembers one
   for the new mode.
   A device chosen in the picker is remembered per mode by vendor, product,
-  product name and serial. RTL-SDR uses `gev:sdr:device:v1` and HackRF One uses
-  `gev:sdr:hackrf:device:v1`. CHANGE DEVICE reopens the picker for the selected
+  product name and serial. RTL-SDR uses `gev:sdr:device:v1`, HackRF One uses
+  `gev:sdr:hackrf:device:v1`, and Airspy R2 uses
+  `gev:sdr:airspy-r2:device:v1`. CHANGE DEVICE reopens the picker for the selected
   receiver type. LOCATE uses browser location for receiver-relative CPR decoding.
 
 The Local ADS-B layer (`local-adsb`, `src/layers/localAdsb/`) is off by default

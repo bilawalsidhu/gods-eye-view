@@ -118,7 +118,7 @@ test('Airspy configures advertised rates by index and reads unpacked real ADC sa
   ]);
 });
 
-test('Airspy tunes and changes Free-mode gain while keeping the ADC running', async (t) => {
+test('Airspy restarts RX on retune and applies Free-mode gain live', async (t) => {
   const { calls, device } = usbFixture([2_500_000, 10_000_000]);
   const rx = await openAirspyR2(device);
   t.after(() => rx.close());
@@ -140,7 +140,10 @@ test('Airspy tunes and changes Free-mode gain while keeping the ADC running', as
     mixerAgc: false,
   });
   assert.deepEqual(calls, [
+    ['out', 1, 0, 0],
+    ['clear', 'in', 1],
     ['out', 13, 0, 0, 99_500_000],
+    ['out', 1, 1, 0],
     ['in', 18, 0, 1],
     ['in', 17, 1, 1],
     ['in', 16, 15, 1],

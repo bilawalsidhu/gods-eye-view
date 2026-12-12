@@ -2,12 +2,25 @@ import { RTL2832U_Provider } from '@jtarrio/webrtlsdr/rtlsdr.js';
 import { findDirectionalFmPeak } from './spectrum.js';
 import { openHackrfOne } from './hackrfOne.js';
 import {
+  AIRSPY_RAW_BLOCK_BYTES,
+  AIRSPY_R2_USB_FILTERS,
+  AirspyR2ProfileError,
+  openAirspyR2,
+} from './airspyR2.js';
+import {
+  AIRSPY_ADSB_OVERSAMPLE_RATE,
+  AIRSPY_BASEBAND_RATE,
+} from './airspyIq.js';
+import {
   SDR_GAIN_DEFAULTS,
+  normalizeAirspyGain,
   normalizeHackrfGain,
   normalizeSdrGain,
+  readAirspyGainSettings,
   readHackrfGainSettings,
   readSdrGainSettings,
   tunerGainValue,
+  writeAirspyGainSettings,
   writeHackrfGainSettings,
   writeSdrGainSettings,
 } from './gain.js';
@@ -53,11 +66,11 @@ const RATE_WINDOW_MS = 1_000;
 const SDR_READ_STALL_MS = 5_000;
 // Decoder admission. Every block sent to the worker is numbered and must be
 // acknowledged; past these bounds the receiver stops with an overload error
-// rather than queueing raw IQ the decoder cannot keep up with. Eight 16 ms
-// blocks is 128 ms of input, about forty times the measured decode cost.
+// rather than queueing raw IQ the decoder cannot keep up with. At 10 MS/s,
+// twenty Airspy blocks cover about the same input time as eight 16 ms blocks.
+const SDR_PENDING_BLOCKS = 8;
+const AIRSPY_FAST_PENDING_BLOCKS = 20;
 const SDR_WORKER_ADMISSION = Object.freeze({
-  maxBlocks: 8,
-  maxBytes: 8 * 65_536,
   maxAgeMs: 1_000,
   watchdogMs: 250,
   // A cold module worker can take far longer to load than 8 blocks of input:
@@ -269,6 +282,22 @@ const RECEIVER_MESSAGES = {
     streamStopped: msg('HackRF One sample stream stopped'),
     disconnected: msg('HackRF One disconnected'),
   },
+  airspy: {
+    waiting: msg('Waiting for an Airspy R2…'),
+    noDevice: msg('No Airspy R2 device selected'),
+    accessFailed: msg(
+      'Airspy R2 access failed; close other SDR apps and check USB permissions',
+    ),
+    connectionFailed: msg('Airspy R2 connection failed'),
+    gainFailed: msg('Airspy R2 gain change failed'),
+    streamStopped: msg('Airspy R2 sample stream stopped'),
+    disconnected: msg('Airspy R2 disconnected'),
+  },
+};
+const RECEIVER_FILTERS = {
+  rtl: RTL_SDR_USB_FILTERS,
+  hackrf: HACKRF_ONE_USB_FILTERS,
+  airspy: AIRSPY_R2_USB_FILTERS,
 };
 const AUDIO_SUSPENDED_ON_CONNECT = msg(
   'Browser audio is suspended; press Connect again to resume it',
@@ -281,13 +310,15 @@ class UsbPickerCancelled extends Error {}
 
 /**
  * English text for a failed receiver operation; errorState() shows it
- * translated. An unrecognized RTL-SDR error keeps its own text; on HackRF
- * One it becomes `fallback`, or the connection failure.
+ * translated. Unrecognized errors from the native adapters use the receiver's
+ * fallback; RTL-SDR also reports its provider's own error text.
  */
 function describeConnectionError(error, receiverKind, fallback) {
   const receiver = RECEIVER_MESSAGES[receiverKind];
   const message = String(error?.message || error || '').trim();
-  if (receiverKind === 'hackrf') {
+  if (error instanceof AirspyR2ProfileError)
+    return msg('The selected Airspy does not advertise the R2 sample rate');
+  if (receiverKind !== 'rtl') {
     if (error instanceof UsbPickerCancelled) return receiver.noDevice;
     if (
       error?.name === 'NotFoundError' ||
@@ -372,15 +403,16 @@ export class SdrController {
     this._webUsb = webUsb || null;
     this._storage = storage;
     this._gainByMode = readSdrGainSettings(storage);
-    this._deviceMemory = createSdrDeviceMemory(storage);
-    this._hackrfDeviceMemory = createSdrDeviceMemory(
-      storage,
-      HACKRF_DEVICE_STORAGE_KEY,
-    );
+    this._deviceMemory = {
+      rtl: createSdrDeviceMemory(storage),
+      hackrf: createSdrDeviceMemory(storage, HACKRF_DEVICE_STORAGE_KEY),
+      airspy: createSdrDeviceMemory(storage, 'gev:sdr:airspy-r2:device:v1'),
+    };
     this.state = {
       webUsbSupported,
       receiverKind: 'rtl',
       hackrfGain: readHackrfGainSettings(storage),
+      airspyGain: readAirspyGainSettings(storage),
       connected: false,
       status: webUsbSupported ? 'idle' : 'unsupported',
       message: '',
@@ -472,11 +504,11 @@ export class SdrController {
     const createProvider =
       providerFactory || ((webusb) => new RTL2832U_Provider({ webusb }));
     this._providerFactory = ({ receiverKind, onUsbDevice, isFenced }) => {
-      const hackrf = receiverKind === 'hackrf';
+      const native = receiverKind !== 'rtl';
       const webusb = captureRequestedUsb(
         createRememberingWebUsb(this._webUsb, {
           getMode: () => this.state.mode,
-          memory: hackrf ? this._hackrfDeviceMemory : this._deviceMemory,
+          memory: this._deviceMemory[receiverKind],
           consumeForcePicker: () => {
             const force = this._forcePicker;
             this._forcePicker = false;
@@ -486,20 +518,22 @@ export class SdrController {
             if (!isFenced()) this._deviceIdentity = sdrDeviceIdentity(device);
           },
           mapPickerError: (error) =>
-            hackrf && error?.name === 'NotFoundError'
+            native && error?.name === 'NotFoundError'
               ? new UsbPickerCancelled(error.message, { cause: error })
               : error,
         }),
         { onDevice: onUsbDevice, isFenced },
       );
-      if (!hackrf) return createProvider(webusb);
+      if (!native) return createProvider(webusb);
       const controlTimeoutMs = this._readStallMs;
       return {
         device: null,
         async get() {
           this.device = await webusb.requestDevice({
-            filters: HACKRF_ONE_USB_FILTERS,
+            filters: RECEIVER_FILTERS[receiverKind],
           });
+          if (receiverKind === 'airspy')
+            return openAirspyR2(this.device, { timeoutMs: controlTimeoutMs });
           return openHackrfOne(this.device, { controlTimeoutMs });
         },
       };
@@ -516,7 +550,7 @@ export class SdrController {
       this._device ||
       this.state.connected ||
       this.state.status === 'connecting' ||
-      (receiverKind !== 'rtl' && receiverKind !== 'hackrf') ||
+      !Object.hasOwn(RECEIVER_FILTERS, receiverKind) ||
       receiverKind === this.state.receiverKind
     )
       return;
@@ -711,7 +745,14 @@ export class SdrController {
   /** Send one block to the worker if admission allows; otherwise stop. */
   _postSamples(buffer) {
     const worker = this._ensureWorker();
-    const { maxBlocks, maxBytes } = this._admission;
+    const airspy = this.state.receiverKind === 'airspy';
+    const defaultBlocks =
+      this._airspySampleRate === 10_000_000
+        ? AIRSPY_FAST_PENDING_BLOCKS
+        : SDR_PENDING_BLOCKS;
+    const maxBlocks = this._admission.maxBlocks ?? defaultBlocks;
+    const blockBytes = airspy ? AIRSPY_RAW_BLOCK_BYTES : READ_SAMPLE_COUNT * 2;
+    const maxBytes = this._admission.maxBytes ?? defaultBlocks * blockBytes;
     if (
       this._pendingBlocks.size >= maxBlocks ||
       this._pendingBytes + buffer.byteLength > maxBytes
@@ -807,8 +848,9 @@ export class SdrController {
     };
   }
 
-  _configureWorker() {
+  _configureWorker(airspySampleRate) {
     const worker = this._ensureWorker();
+    this._airspySampleRate = airspySampleRate;
     // Every configuration starts a new decoder epoch, so output of blocks
     // queued before it (another mode, or a failed retune) is never current.
     const tune = ++this._fmTune;
@@ -819,6 +861,7 @@ export class SdrController {
       sampleRate: this.state.sampleRate,
       location: this.state.receiverLocation,
       removeDc: this.state.receiverKind === 'hackrf',
+      ...(airspySampleRate === undefined ? {} : { airspySampleRate }),
     });
   }
 
@@ -1016,15 +1059,28 @@ export class SdrController {
     const device = this._device;
     if (!this._owns(token, device)) return false;
     const owned = await this._queueUsb(async () => {
+      if (!this._owns(token, device)) return false;
       let actualRate = sampleRate;
       let actualFrequency = tunedFrequency;
+      let airspySampleRate;
       if (this.state.receiverKind === 'hackrf') {
-        if (!this._owns(token, device)) return false;
         await device.configure({
           sampleRate,
           frequencyHz: tunedFrequency,
           gain: this.state.hackrfGain,
         });
+      } else if (this.state.receiverKind === 'airspy') {
+        airspySampleRate =
+          mode === 'fm' && device.sampleRates.includes(2_500_000)
+            ? 2_500_000
+            : 10_000_000;
+        await device.configure({
+          sampleRate: airspySampleRate,
+          frequencyHz: tunedFrequency,
+          gain: this.state.airspyGain,
+        });
+        actualRate =
+          mode === 'adsb' ? AIRSPY_ADSB_OVERSAMPLE_RATE : AIRSPY_BASEBAND_RATE;
       } else {
         const steps = [
           () => device.setSampleRate(sampleRate),
@@ -1048,10 +1104,11 @@ export class SdrController {
         frequencyHz: actualFrequency,
         gain,
       });
+      if (!this._owns(token, device)) return false;
+      this._configureWorker(airspySampleRate);
       return true;
     });
     if (!owned || !this._owns(token, device)) return false;
-    this._configureWorker();
     this._audioNode?.port.postMessage({ type: 'clear' });
     if (mode === 'fm') this._beginAudioSession();
     else this._endAudioSession();
@@ -1451,14 +1508,24 @@ export class SdrController {
 
   async _readLoop(generation) {
     if (!(await this._decoderReady(generation))) return;
+    const airspy = this.state.receiverKind === 'airspy';
     // Each read's delivery is chained to it in order, so a drained read has
     // also been handed to the worker before any control work runs.
     const inflight = [];
     let chain = Promise.resolve();
     const deliver = (block) => {
       if (!this._device || generation !== this._readGeneration) return;
-      const buffer = block.data;
-      this._sampleWindowSamples += buffer.byteLength / 2;
+      // Only transfer the WebUSB view's range. Airspy sends two 16-bit ADC
+      // words per nominal complex sample; the other receivers send byte IQ.
+      const buffer = airspy
+        ? block.byteOffset === 0 && block.byteLength === block.buffer.byteLength
+          ? block.buffer
+          : block.buffer.slice(
+              block.byteOffset,
+              block.byteOffset + block.byteLength,
+            )
+        : block.data;
+      this._sampleWindowSamples += buffer.byteLength / (airspy ? 4 : 2);
       const now = Date.now();
       const elapsed = now - this._sampleWindowStartedAt;
       if (elapsed >= RATE_WINDOW_MS) {
@@ -1484,7 +1551,9 @@ export class SdrController {
         // device, which aborts the transfer).
         while (gate.waiting === 0 && inflight.length < READ_PIPELINE_DEPTH) {
           const read = withUsbDeadline(
-            device.readSamples(READ_SAMPLE_COUNT),
+            airspy
+              ? device.readRawBlock()
+              : device.readSamples(READ_SAMPLE_COUNT),
             this._readStallMs,
             'SDR sample read stalled',
           );
@@ -1505,11 +1574,11 @@ export class SdrController {
         console.warn('[SDR] Sample read failed:', error);
         const kind = this.state.receiverKind;
         const message =
-          kind === 'hackrf' && error?.name !== 'TimeoutError'
+          kind !== 'rtl' && error?.name !== 'TimeoutError'
             ? describeConnectionError(
                 error,
                 kind,
-                RECEIVER_MESSAGES.hackrf.streamStopped,
+                RECEIVER_MESSAGES[kind].streamStopped,
               )
             : RECEIVER_MESSAGES[kind].streamStopped;
         this._setState({ connected: false, ...errorState(message) });
@@ -1557,9 +1626,9 @@ export class SdrController {
     });
     try {
       if (nextMode === 'fm' && !(await this._ensureAudio())) {
-        // A failed switch closes HackRF One, so only Connect resumes it.
+        // A failed switch closes the native receiver, so Connect resumes it.
         throw new Error(
-          this.state.receiverKind === 'hackrf'
+          this.state.receiverKind !== 'rtl'
             ? AUDIO_SUSPENDED_ON_CONNECT
             : AUDIO_SUSPENDED_ON_MODE_SWITCH,
         );
@@ -1590,11 +1659,11 @@ export class SdrController {
   }
 
   /**
-   * Report a failed receiver operation. HackRF One also closes: after a failed
-   * USB request its state is unknown.
+   * Report a failed receiver operation. Native receivers close because their
+   * state is unknown after a failed USB request.
    * @param {unknown} error
    * @param {string} label What failed, for the console.
-   * @param {string} [fallback] English text for an unrecognized HackRF One error.
+   * @param {string} [fallback] English text for an unrecognized native error.
    * @returns {Promise<false>}
    */
   async _failOperation(error, label, fallback) {
@@ -1603,7 +1672,7 @@ export class SdrController {
     this._setState(
       errorState(describeConnectionError(error, receiverKind, fallback)),
     );
-    if (receiverKind === 'hackrf') await this.stop({ preserveMessage: true });
+    if (receiverKind !== 'rtl') await this.stop({ preserveMessage: true });
     return false;
   }
 
@@ -1612,15 +1681,12 @@ export class SdrController {
    * for a mode, if any.
    */
   async _preferredDevice(mode) {
-    const hackrf = this.state.receiverKind === 'hackrf';
+    const kind = this.state.receiverKind;
     try {
       return selectAuthorizedSdrDevice(await this._webUsb?.getDevices?.(), {
-        filters: hackrf ? HACKRF_ONE_USB_FILTERS : RTL_SDR_USB_FILTERS,
+        filters: RECEIVER_FILTERS[kind],
         mode,
-        remembered: (hackrf
-          ? this._hackrfDeviceMemory
-          : this._deviceMemory
-        ).get(mode),
+        remembered: this._deviceMemory[kind].get(mode),
       });
     } catch {
       return null;
@@ -1633,11 +1699,10 @@ export class SdrController {
    * @param {object} [options]
    * @param {'fm'|'adsb'} [options.mode] Mode to configure; defaults to current.
    * @returns {Promise<'auto'|number|null>} Applied setting; null when the
-   *   value is invalid, the gain write fails, or HackRF One is selected (it
-   *   uses setHackrfGain()).
+   *   value is invalid, the gain write fails, or another receiver is selected.
    */
   async setGain(value, { mode = this.state.mode } = {}) {
-    if (this.state.receiverKind === 'hackrf') return null;
+    if (this.state.receiverKind !== 'rtl') return null;
     const targetMode = normalizeMode(mode);
     const setting = normalizeSdrGain(value);
     if (setting === null) return null;
@@ -1710,6 +1775,47 @@ export class SdrController {
     }
   }
 
+  async setAirspyGain(field, value) {
+    const setting = normalizeAirspyGain(field, value);
+    if (
+      setting === null ||
+      this._destroyed ||
+      this.state.receiverKind !== 'airspy' ||
+      this.state.status === 'connecting' ||
+      this.state.status === 'tuning'
+    )
+      return false;
+    const nextGain = () =>
+      Object.freeze({ ...this.state.airspyGain, [field]: setting });
+    const save = (airspyGain) => {
+      writeAirspyGainSettings(this._storage, airspyGain);
+      this._setState({ airspyGain });
+      return true;
+    };
+    const device = this._device;
+    if (!device) return save(nextGain());
+
+    const token = this._sessionToken;
+    try {
+      return await this._queueUsb(async () => {
+        if (!this._owns(token, device)) return false;
+        const current = this.state.airspyGain;
+        if (current[field] === setting) return true;
+        const gain = nextGain();
+        if (field === 'mode' || (field === 'step') === (gain.mode !== 'free'))
+          await device.setRxGain(gain);
+        return this._owns(token, device) && save(gain);
+      });
+    } catch (error) {
+      if (!this._owns(token, device)) return false;
+      return this._failOperation(
+        error,
+        'Airspy R2 gain change',
+        RECEIVER_MESSAGES.airspy.gainFailed,
+      );
+    }
+  }
+
   async tuneFm(frequencyHz, { quiet = false } = {}) {
     const frequency = clampFmFrequency(frequencyHz);
     if (!Number.isFinite(frequency)) return false;
@@ -1751,11 +1857,12 @@ export class SdrController {
         const tuned = await device.setCenterFrequency(frequency);
         if (Number.isFinite(tuned)) actualFrequency = tuned;
         if (!this._owns(token, device)) return;
-        await withUsbDeadline(
-          device.resetBuffer(),
-          this._readStallMs,
-          'SDR buffer reset stalled',
-        );
+        if (this.state.receiverKind !== 'airspy')
+          await withUsbDeadline(
+            device.resetBuffer(),
+            this._readStallMs,
+            'SDR buffer reset stalled',
+          );
         if (!this._owns(token, device)) return;
         // Reset the decoder before the USB queue releases the next reads.
         this._worker?.postMessage({ type: 'reset', tune });

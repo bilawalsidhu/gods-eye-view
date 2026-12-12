@@ -10,6 +10,7 @@ import {
   RTL_SDR_USB_FILTERS,
 } from './usbDevices.js';
 import { SDR_GAIN_STORAGE_KEY } from './gain.js';
+import { AIRSPY_RAW_BLOCK_BYTES, AIRSPY_R2_USB_FILTERS } from './airspyR2.js';
 import { getLocale, setLocale, t as translate } from '../i18n/index.js';
 import { memoryStorage } from '../testSupport/memoryStorage.mjs';
 import { until } from '../testSupport/until.mjs';
@@ -1060,6 +1061,130 @@ function hackrfUsbDevice({
     },
   };
 }
+
+test('Airspy connects through its own picker, streams ADC blocks and applies gain and mode changes', async (t) => {
+  const events = [];
+  const storage = memoryStorage();
+  let pickerCalls = 0;
+  const device = {
+    ...hackrfUsbDevice(),
+    ...AIRSPY_R2_USB_FILTERS[0],
+    productName: 'Airspy R2',
+    serialNumber: 'test-r2',
+    async clearHalt() {},
+    async controlTransferIn({ request, index }) {
+      events.push(['control', request, index]);
+      let data;
+      if (request === 25) {
+        data = new DataView(new ArrayBuffer(index ? 8 : 4));
+        data.setUint32(0, index ? 10_000_000 : 2, true);
+        if (index) data.setUint32(4, 2_500_000, true);
+      } else {
+        data = new DataView(
+          Uint8Array.of(Number(request === 12 || request === 26)).buffer,
+        );
+      }
+      return { status: 'ok', data };
+    },
+    async transferIn(_endpoint, length) {
+      assert.equal(length, AIRSPY_RAW_BLOCK_BYTES);
+      await pause(2);
+      const data = new DataView(new ArrayBuffer(length + 4), 2, length);
+      data.setUint16(0, 0xabc, true);
+      return { status: 'ok', data };
+    },
+  };
+  class AirspyWorker extends FakeWorker {
+    postMessage(message) {
+      super.postMessage(message);
+      if (message.type === 'samples') {
+        events.push([
+          'samples',
+          message.buffer.byteLength,
+          new DataView(message.buffer).getUint16(0, true),
+        ]);
+      } else {
+        events.push([
+          message.type,
+          message.mode,
+          message.sampleRate,
+          message.airspySampleRate,
+        ]);
+      }
+    }
+  }
+  t.after(replaceGlobal('Worker', AirspyWorker));
+  const controller = new SdrController({
+    storage,
+    webUsb: {
+      getDevices: async () => (pickerCalls ? [device] : []),
+      async requestDevice({ filters }) {
+        assert.deepEqual(filters, AIRSPY_R2_USB_FILTERS);
+        pickerCalls++;
+        return device;
+      },
+    },
+  });
+  t.after(() => controller.destroy());
+  controller._ensureAudio = async () => true;
+  controller.selectReceiver('airspy');
+  assert.equal(await controller.connect('fm'), true);
+  await until(() => events.some(([event]) => event === 'samples'));
+  assert.deepEqual(
+    events.find(([event]) => event === 'configure'),
+    ['configure', 'fm', 2_000_000, 2_500_000],
+  );
+  assert.deepEqual(
+    events.find(([event]) => event === 'samples'),
+    ['samples', AIRSPY_RAW_BLOCK_BYTES, 0xabc],
+  );
+  assert.equal(await controller.tuneFm(99_500_000), true);
+  assert.equal(controller.getState().frequencyHz, 99_500_000);
+  assert.ok(events.some(([event]) => event === 'reset'));
+
+  assert.deepEqual(
+    await Promise.all([
+      controller.setAirspyGain('mode', 'free'),
+      controller.setAirspyGain('mixer', '15'),
+      controller.setAirspyGain('lnaAgc', true),
+    ]),
+    [true, true, true],
+  );
+  assert.equal(await controller.setAirspyGain('lna', '15'), false);
+  assert.equal(await controller.setGain('auto'), null);
+  assert.deepEqual(
+    events
+      .filter(([event, request]) => event === 'control' && request === 15)
+      .slice(-1),
+    [['control', 15, 15]],
+  );
+  assert.equal(await controller.setMode('adsb'), true);
+  assert.deepEqual(events.filter(([event]) => event === 'configure').at(-1), [
+    'configure',
+    'adsb',
+    4_000_000,
+    10_000_000,
+  ]);
+  assert.deepEqual(
+    events.filter(([event, request]) => event === 'control' && request === 12),
+    [
+      ['control', 12, 1],
+      ['control', 12, 0],
+    ],
+  );
+  assert.equal(pickerCalls, 1);
+  await controller.stop();
+  assert.equal(device.opened, false);
+  const reopened = new SdrController({ storage, webUsb: null });
+  try {
+    assert.deepEqual(
+      reopened.getState().airspyGain,
+      controller.getState().airspyGain,
+    );
+  } finally {
+    await reopened.destroy();
+  }
+});
 
 /** A real HackRF adapter over mock USB. A failed transfer is injected once. */
 function hackrfFailureSession(

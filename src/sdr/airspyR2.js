@@ -26,7 +26,9 @@ const RX_ON = 1;
 const BIAS_GPIO = (1 << 5) | 13; // Port 1, pin 13, as used by libairspy.
 const R2_SAMPLE_RATE = 10_000_000;
 const MAX_SAMPLE_RATES = 64;
-const RAW_BLOCK_BYTES = 262_144;
+export const AIRSPY_RAW_BLOCK_BYTES = 262_144;
+
+export class AirspyR2ProfileError extends Error {}
 
 function vendorRequest(request, value = 0, index = 0) {
   return { requestType: 'vendor', recipient: 'device', request, value, index };
@@ -113,7 +115,9 @@ export async function openAirspyR2(device, { timeoutMs = 5_000 } = {}) {
     if (rates.includes(0) || new Set(rates).size !== count)
       throw new Error('Airspy R2 returned an invalid sample rate table');
     if (!rates.includes(R2_SAMPLE_RATE))
-      throw new Error('Airspy firmware does not advertise the R2 sample rate');
+      throw new AirspyR2ProfileError(
+        'Airspy firmware does not advertise the R2 sample rate',
+      );
     return Object.freeze(rates);
   }
 
@@ -125,6 +129,23 @@ export async function openAirspyR2(device, { timeoutMs = 5_000 } = {}) {
     await command(REQUEST.SET_VGA_GAIN, vga, 0);
     await command(REQUEST.SET_MIXER_GAIN, mixer, 0);
     await command(REQUEST.SET_LNA_GAIN, lna, 0);
+  }
+
+  async function pauseAndClearRx() {
+    if (receiving) {
+      await write(activeDevice(), REQUEST.RECEIVER_MODE, { value: RX_OFF });
+      receiving = false;
+    }
+    await deadline(
+      activeDevice().clearHalt('in', RX_ENDPOINT),
+      'USB endpoint reset',
+    );
+  }
+
+  async function startRx() {
+    // Close still attempts RX off if the firmware starts despite a USB failure.
+    receiving = true;
+    await write(activeDevice(), REQUEST.RECEIVER_MODE, { value: RX_ON });
   }
 
   function close() {
@@ -165,26 +186,19 @@ export async function openAirspyR2(device, { timeoutMs = 5_000 } = {}) {
       const registers = airspyGainRegisters(gain);
       if (!registers) throw new RangeError('Invalid Airspy R2 gain');
 
-      if (receiving) {
-        await write(activeDevice(), REQUEST.RECEIVER_MODE, { value: RX_OFF });
-        receiving = false;
-      }
-      await deadline(
-        activeDevice().clearHalt('in', RX_ENDPOINT),
-        'USB endpoint reset',
-      );
+      await pauseAndClearRx();
       await command(REQUEST.SET_SAMPLE_RATE, rateIndex, 1);
       await write(activeDevice(), REQUEST.SET_FREQUENCY, { data });
       await writeGain(registers);
-      // USB can fail after the firmware starts RX. Close still attempts RX off.
-      receiving = true;
-      await write(activeDevice(), REQUEST.RECEIVER_MODE, { value: RX_ON });
+      await startRx();
     },
 
-    setCenterFrequency(frequencyHz) {
-      return write(activeDevice(), REQUEST.SET_FREQUENCY, {
-        data: frequencyPayload(frequencyHz),
-      });
+    async setCenterFrequency(frequencyHz) {
+      const data = frequencyPayload(frequencyHz);
+      await pauseAndClearRx();
+      await write(activeDevice(), REQUEST.SET_FREQUENCY, { data });
+      await startRx();
+      return frequencyHz;
     },
 
     async setRxGain(gain) {
@@ -197,11 +211,14 @@ export async function openAirspyR2(device, { timeoutMs = 5_000 } = {}) {
       const raw = activeDevice();
       if (!receiving) throw new Error('Airspy R2 is not receiving');
       const result = await deadline(
-        raw.transferIn(RX_ENDPOINT, RAW_BLOCK_BYTES),
+        raw.transferIn(RX_ENDPOINT, AIRSPY_RAW_BLOCK_BYTES),
         'raw sample read',
       );
       activeDevice();
-      if (result.status !== 'ok' || result.data?.byteLength !== RAW_BLOCK_BYTES)
+      if (
+        result.status !== 'ok' ||
+        result.data?.byteLength !== AIRSPY_RAW_BLOCK_BYTES
+      )
         throw new Error('Airspy R2 raw sample transfer failed');
       return result.data;
     },

@@ -28,6 +28,24 @@ export const SDR_GAIN_DEFAULTS = Object.freeze({
 export const SDR_GAIN_STORAGE_KEY = 'gev:sdr:gain:v1';
 
 const HACKRF_GAIN_STORAGE_KEY = 'gev:sdr:hackrf:gain:v1';
+const AIRSPY_GAIN_STORAGE_KEY = 'gev:sdr:airspy-r2:gain:v1';
+
+export const AIRSPY_GAIN_DEFAULTS = Object.freeze({
+  mode: 'linearity',
+  step: 10,
+  lna: 6,
+  mixer: 1,
+  vga: 10,
+  lnaAgc: false,
+  mixerAgc: false,
+});
+
+export const AIRSPY_GAIN_STEPS = Object.freeze({
+  step: 21,
+  lna: 14,
+  mixer: 15,
+  vga: 15,
+});
 
 export const HACKRF_GAIN_DEFAULTS = Object.freeze({
   lna: 16,
@@ -81,7 +99,7 @@ export function airspyGainRegisters(settings) {
   const { mode } = settings ?? {};
   if (mode === 'linearity' || mode === 'sensitivity') {
     const preset = AIRSPY_GAIN_PRESETS[mode];
-    const max = preset.lna.length - 1;
+    const max = AIRSPY_GAIN_STEPS.step;
     if (!isGainStep(settings.step, max)) return null;
     const index = max - settings.step;
     return {
@@ -95,14 +113,44 @@ export function airspyGainRegisters(settings) {
   if (mode !== 'free') return null;
   const { lna, mixer, vga, lnaAgc, mixerAgc } = settings;
   if (
-    !isGainStep(lna, 14) ||
-    !isGainStep(mixer, 15) ||
-    !isGainStep(vga, 15) ||
+    !isGainStep(lna, AIRSPY_GAIN_STEPS.lna) ||
+    !isGainStep(mixer, AIRSPY_GAIN_STEPS.mixer) ||
+    !isGainStep(vga, AIRSPY_GAIN_STEPS.vga) ||
     typeof lnaAgc !== 'boolean' ||
     typeof mixerAgc !== 'boolean'
   )
     return null;
   return { lna, mixer, vga, lnaAgc, mixerAgc };
+}
+
+export function normalizeAirspyGain(field, value) {
+  if (field === 'mode')
+    return ['linearity', 'sensitivity', 'free'].includes(value) ? value : null;
+  if (field === 'lnaAgc' || field === 'mixerAgc')
+    return typeof value === 'boolean' ? value : null;
+  if (!Object.hasOwn(AIRSPY_GAIN_STEPS, field)) return null;
+  const step =
+    typeof value === 'string' && value.trim() ? Number(value) : value;
+  return isGainStep(step, AIRSPY_GAIN_STEPS[field]) ? step : null;
+}
+
+export function readAirspyGainSettings(storage) {
+  return Object.freeze(
+    readSettings(
+      storage,
+      AIRSPY_GAIN_STORAGE_KEY,
+      AIRSPY_GAIN_DEFAULTS,
+      normalizeAirspyGain,
+    ),
+  );
+}
+
+export function writeAirspyGainSettings(storage, settings) {
+  try {
+    storage?.setItem?.(AIRSPY_GAIN_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    /* Gain remains available for the current page. */
+  }
 }
 
 /** Accept only hardware-supported settings. Select inputs provide strings. */

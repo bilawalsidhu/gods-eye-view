@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Worker as ThreadWorker } from 'node:worker_threads';
 
 import { SdrController } from './controller.js';
+import { AIRSPY_RAW_BLOCK_BYTES } from './airspyR2.js';
 import { until } from '../testSupport/until.mjs';
 
 const ADMISSION = {
@@ -69,6 +70,30 @@ test('blocks request a spectrum only while seeking', (t) => {
   assert.equal(post().spectrum, true, 'seeking: spectrum requested');
   controller._setState({ seeking: false });
   assert.equal(post().spectrum, false, 'after seek: no spectrum');
+});
+
+test('Airspy worker admission bounds input time at the higher hardware rate', async (t) => {
+  const workers = installWorker(t, { ack: 'manual' });
+  const controller = new SdrController({ webUsb: {}, storage: null });
+  t.after(() => controller.destroy());
+  controller.selectReceiver('airspy');
+  for (const [rate, limit] of [
+    [2_500_000, 8],
+    [10_000_000, 20],
+  ]) {
+    controller._configureWorker(rate);
+    for (let index = 0; index < limit; index++)
+      assert.equal(
+        controller._postSamples(new ArrayBuffer(AIRSPY_RAW_BLOCK_BYTES)),
+        true,
+      );
+    assert.equal(
+      controller._postSamples(new ArrayBuffer(AIRSPY_RAW_BLOCK_BYTES)),
+      false,
+    );
+    assert.equal(controller._pendingBytes, limit * AIRSPY_RAW_BLOCK_BYTES);
+    for (const id of workers[0].blocks.splice(0)) workers[0].ack(id);
+  }
 });
 
 /** The real sdr.worker.js in a Node worker thread, with a browser-like `self`. */
