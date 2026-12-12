@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as Cesium from 'cesium';
 import { createWorkZonesLayer } from './index.js';
 import { layerFeedState } from '../../data/feedState.js';
 import { WORK_ZONE_BANDS, workZoneBand } from './presentation.js';
+import * as context from '../../data/contextStore.js';
+import * as picking from '../../data/pickRegistry.js';
+import {
+  claimPointer,
+  releasePointer,
+  resetPointerOwnership,
+} from '../../data/inputOwnership.js';
+import {
+  _setTrackedOverlayHostForTest,
+  destroyTrackedReadout,
+  getActiveTrackedReadoutId,
+  initTrackedReadout,
+} from '../../data/trackedReadout.js';
+import { readEntityRecord } from '../../data/entityRecords.js';
+import { toLonLatH } from '../../geo/ellipsoid.js';
+import { fakeInput } from '../../input/testDoubles.mjs';
+import { hexColor } from '../../render/color.js';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 
 const HOUR = 3600_000;
 const now = Date.now();
@@ -44,98 +61,86 @@ const snapshot = (events, feeds = [feed('mn')]) => ({
   linesDropped: 0,
 });
 
-/** The real layer and Cesium entities over a viewer stand-in. */
-function harness(getSnapshot) {
-  const originals = {
-    window: globalThis.window,
-    document: globalThis.document,
-  };
+const CLICK = { x: 10, y: 10 };
+// Another layer's picks, as the pick registry names their owner.
+picking.registerPickOwner('flights', (id) => id.startsWith('flight:'));
+
+/**
+ * The real layer over a fake draw port, the real input dispatcher and the
+ * real context store, with a stand-in window for the store and its events.
+ */
+function harness(getSnapshot, { groundFloor = 250 } = {}) {
+  const originalWindow = globalThis.window;
   globalThis.window = new EventTarget();
-  globalThis.document = { addEventListener() {}, removeEventListener() {} };
-  const added = [];
-  const owners = new Map();
-  const contexts = new Map();
-  let selected = null;
+  const renders = [];
   let picked;
-  let click = null;
-  const viewer = {
-    trackedEntity: null,
-    camera: { positionWC: Cesium.Cartesian3.fromDegrees(-93.25, 44.98, 5000) },
-    scene: {
-      canvas: { addEventListener() {}, removeEventListener() {} },
-      globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
-      pick: () => picked,
-    },
-    dataSources: {
-      add: (value) => added.push(value),
-      remove: (value) => added.splice(added.indexOf(value), 1),
-    },
-  };
+  let cardHit = null;
+  const viewer = { scene: { pick: () => picked } };
+  const camera = { followed: null, on: () => () => {} };
+  const { draw, unbind } = bindFakeDraw(viewer, { camera });
+  const input = fakeInput(viewer);
+  picking.setClickCardHitTest(() => cardHit);
   const layer = createWorkZonesLayer({
     source: { getSnapshot, label: 'WZDx · US state DOTs' },
     services: {
-      render: { governorRequestRender() {} },
-      picking: {
-        registerPickOwner: (id, owns) => owners.set(id, owns),
-        unregisterPickOwner: (id) => owners.delete(id),
-      },
-      context: {
-        registerEntityContext: (entity, record) =>
-          contexts.set(record.id, { ...record, entity }),
-        removeEntityContextsForLayer(layerId) {
-          for (const [id, record] of contexts)
-            if (record.layerId === layerId) contexts.delete(id);
-        },
-        selectEntityContext(entity) {
-          selected = contexts.get(entity.id);
-          globalThis.window.dispatchEvent(new Event('gev:entity-selected'));
-        },
-        clearSelectedEntityContextForLayer(layerId) {
-          if (selected?.layerId === layerId) selected = null;
-        },
-        getSelectedEntityContext: () => selected,
-      },
-      groundFloor: { cachedGroundFloor: () => 250 },
+      render: { governorRequestRender: (reason) => renders.push(reason) },
+      picking,
+      context,
+      groundFloor: { cachedGroundFloor: () => groundFloor },
     },
   });
-  const setInput = Cesium.ScreenSpaceEventHandler.prototype.setInputAction;
-  Cesium.ScreenSpaceEventHandler.prototype.setInputAction = function (
-    fn,
-    type,
-    modifier,
-  ) {
-    if (type === Cesium.ScreenSpaceEventType.LEFT_CLICK) click = fn;
-    return setInput.call(this, fn, type, modifier);
-  };
-  try {
-    layer.init(viewer);
-  } finally {
-    Cesium.ScreenSpaceEventHandler.prototype.setInputAction = setInput;
-  }
+  layer.init(viewer);
   layer.enable();
+  const live = (suffix) =>
+    [...draw.sets.values()].find(
+      (record) => !record.disposed && record.spec.id.endsWith(suffix),
+    );
+  const pick = (suffix, id) =>
+    id ? { id: { set: live(suffix).spec.id, id } } : undefined;
   return {
+    viewer,
     layer,
-    owners,
-    contexts,
-    get selected() {
-      return selected;
+    draw,
+    input,
+    renders,
+    markers: () => live(':markers'),
+    lines: () => live(':lines'),
+    marker: (id) => live(':markers')?.items.get(`work-zones:mn:${id}`),
+    line: (id, index = 0) =>
+      live(':lines')?.items.get(`work-zones:mn:${id}|line|${index}`),
+    selected: () => context.getSelectedEntityContext(),
+    /** Click the marker or line item `id` of the given kind; no id: the map. */
+    click(id, kind = 'markers', at = CLICK) {
+      picked = pick(`:${kind}`, id);
+      input.click(at);
     },
-    set selected(value) {
-      selected = value;
+    /** Click an object another layer drew. */
+    clickOther(id = 'flight:abc') {
+      picked = { id: { set: 'flights:icons', id } };
+      input.click(CLICK);
     },
-    entities: () => added[0]?.entities.values ?? [],
-    entity: (id) => added[0].entities.getById(id),
-    click(id) {
-      const entity = id ? added[0].entities.getById(id) : null;
-      picked = entity ? { id: entity } : undefined;
-      click({ position: new Cesium.Cartesian2() });
+    /** A card of another layer painted over the click, or none. */
+    setCardOver(card) {
+      cardHit = card;
+    },
+    /** A camera drag that returns to where the button went down. */
+    drag(id, kind = 'markers') {
+      picked = pick(`:${kind}`, id);
+      const far = { x: CLICK.x + 120, y: CLICK.y + 80 };
+      input.down(CLICK);
+      input.move(far, CLICK);
+      input.move(CLICK, far);
+      input.up(CLICK);
+      input.click(CLICK);
     },
     restore() {
       layer.destroy();
-      for (const name of ['window', 'document']) {
-        if (originals[name] === undefined) delete globalThis[name];
-        else globalThis[name] = originals[name];
-      }
+      input.destroy();
+      unbind();
+      picking.setClickCardHitTest(null);
+      resetPointerOwnership();
+      if (originalWindow === undefined) delete globalThis.window;
+      else globalThis.window = originalWindow;
     },
   };
 }
@@ -150,31 +155,36 @@ test('markers and ground-clamped lines take the colour of their lane impact', as
   const h = harness(async () => snapshot(events));
   t.after(() => h.restore());
   assert.equal(await h.layer.update(), true);
-  assert.equal(h.entities().length, 4 + 3);
-  const closed = h.entity('work-zones:mn:closed');
-  assert.equal(
-    closed.point.heightReference.getValue(),
-    Cesium.HeightReference.CLAMP_TO_GROUND,
+  // Lines drape on terrain and 3D tiles; markers clamp to the same.
+  assert.equal(h.lines().spec.clampTo, 'both');
+  assert.equal(h.markers().spec.clampTo, 'both');
+  assert.equal(h.markers().show, true);
+  assert.equal(h.lines().show, true);
+  assert.equal(h.markers().items.size, 4);
+  assert.equal(h.lines().items.size, 3, 'a point-only event has no line');
+  const closed = h.marker('closed');
+  assert.equal(closed.height, 'clampGround');
+  assert.deepEqual(closed.color, hexColor(WORK_ZONE_BANDS[0].color));
+  assert.equal(closed.pixelSize, WORK_ZONE_BANDS[0].pixelSize);
+  const line = h.line('closed');
+  assert.equal(line.mode, 'draped');
+  assert.equal(line.style.kind, 'solid');
+  assert.equal(line.widthPx, WORK_ZONE_BANDS[0].width);
+  assert.deepEqual(
+    line.style.color,
+    hexColor(WORK_ZONE_BANDS[0].color, WORK_ZONE_BANDS[0].alpha),
   );
-  assert.equal(
-    closed.point.color.getValue().toCssHexString(),
-    WORK_ZONE_BANDS[0].color,
-  );
-  const line = h.entity('work-zones:mn:closed|line|0');
-  assert.equal(line.polyline.clampToGround.getValue(), true);
-  const detourLine = h.entity('work-zones:mn:detour|line|0');
-  assert.ok(
-    detourLine.polyline.material instanceof Cesium.PolylineDashMaterialProperty,
-  );
+  assert.equal(line.positions.length, 2);
+  // Detours are dashed violet.
+  const detour = h.line('detour');
+  assert.equal(detour.style.kind, 'dash');
+  assert.equal(detour.style.length, 12);
+  assert.deepEqual(detour.style.color, hexColor('#bf5af2', 0.8));
   // Open-lane work draws thinner and fainter than a closure.
-  const openLine = h.entity('work-zones:mn:open|line|0');
-  assert.ok(
-    openLine.polyline.width.getValue() < line.polyline.width.getValue(),
-  );
-  assert.ok(
-    openLine.polyline.material.color.getValue().alpha <
-      line.polyline.material.color.getValue().alpha,
-  );
+  const open = h.line('open');
+  assert.equal(open.style.kind, 'solid');
+  assert.ok(open.widthPx < line.widthPx);
+  assert.ok(open.style.color[3] < line.style.color[3]);
   const legend = h.layer.getRowControls().legend;
   assert.deepEqual(
     legend.map(({ count }) => count),
@@ -185,17 +195,26 @@ test('markers and ground-clamped lines take the colour of their lane impact', as
   assert.equal(stats.count, 4);
   assert.equal(stats.countLabel, '4 work zones');
   assert.equal(layerFeedState(stats), 'nominal');
-  assert.ok(h.owners.get('work-zones')('work-zones:mn:closed|line|0'));
+  assert.ok(picking.findPickOwner('work-zones:mn:closed|line|0'));
+});
+
+test('markers are depth-tested beyond 50 km so the far side of the globe hides them', async (t) => {
+  const h = harness(async () => snapshot([event('a')]));
+  t.after(() => h.restore());
+  await h.layer.update();
+  const marker = h.marker('a');
+  assert.equal(marker.disableDepthTest, 50_000);
+  assert.ok(Number.isFinite(marker.disableDepthTest));
 });
 
 test('a click on a marker or its line opens the card; a second click closes it', async (t) => {
   const h = harness(async () => snapshot([event('a'), event('b')]));
   t.after(() => h.restore());
   await h.layer.update();
-  h.click('work-zones:mn:a|line|0');
-  assert.equal(h.selected?.id, 'work-zones:mn:a');
-  const marker = h.entity('work-zones:mn:a');
-  const card = marker.gevLabelModel;
+  h.click('work-zones:mn:a|line|0', 'lines');
+  assert.equal(h.selected()?.id, 'work-zones:mn:a');
+  const selected = h.selected();
+  const card = readEntityRecord(selected.entity).labelModel;
   assert.equal(card.title, 'I-94');
   assert.deepEqual(card.details.slice(0, 2), [
     'WORK ZONE · EASTBOUND',
@@ -207,51 +226,172 @@ test('a click on a marker or its line opens the card; a second click closes it',
   );
   assert.ok(card.details.some((line) => /^Updated /.test(line)));
   assert.equal(card.details.at(-1), 'Minnesota DOT · WZDx');
-  assert.equal(marker.point.color.getValue().toCssHexString(), '#ffffff');
+  assert.equal(selected.source, 'Minnesota DOT');
+  // The selected event is white and larger, marker and line alike.
+  assert.deepEqual(h.marker('a').color, hexColor('#ffffff'));
+  assert.equal(h.marker('a').pixelSize, WORK_ZONE_BANDS[0].pixelSize + 5);
+  assert.deepEqual(h.line('a').style.color, hexColor('#ffffff'));
+  assert.equal(h.line('a').widthPx, WORK_ZONE_BANDS[0].width + 2);
   // Lifted to the cached ground floor.
-  const height = Cesium.Cartographic.fromCartesian(
-    marker.gevDisplayPosition(),
-  ).height;
-  assert.ok(Math.abs(height - 250) < 1);
+  const anchor = readEntityRecord(selected.entity).displayPosition();
+  assert.ok(Math.abs(toLonLatH(anchor).height - 250) < 1);
   h.click('work-zones:mn:b');
-  assert.equal(h.selected?.id, 'work-zones:mn:b');
-  assert.equal(
-    marker.point.color.getValue().toCssHexString(),
-    WORK_ZONE_BANDS[0].color,
-  );
+  assert.equal(h.selected()?.id, 'work-zones:mn:b');
+  assert.deepEqual(h.marker('a').color, hexColor(WORK_ZONE_BANDS[0].color));
+  assert.equal(h.line('a').widthPx, WORK_ZONE_BANDS[0].width);
+  assert.deepEqual(h.marker('b').color, hexColor('#ffffff'));
   h.click('work-zones:mn:b');
-  assert.equal(h.selected, null);
-  assert.equal(h.contexts.size, 0);
+  assert.equal(h.selected(), null);
+  assert.equal(context.getContextStore().entities.size, 0);
+  assert.deepEqual(h.marker('b').color, hexColor(WORK_ZONE_BANDS[0].color));
 });
 
-test('a refresh keeps unchanged entities and closes the card of a vanished event', async (t) => {
+test('a click on empty map closes the card, and another layer’s object leaves it open', async (t) => {
+  const h = harness(async () => snapshot([event('a')]));
+  t.after(() => h.restore());
+  await h.layer.update();
+  h.click('work-zones:mn:a');
+  assert.equal(h.selected()?.id, 'work-zones:mn:a');
+  h.clickOther();
+  assert.equal(h.selected()?.id, 'work-zones:mn:a', 'a flight is not the map');
+  h.click(null);
+  assert.equal(h.selected(), null);
+  assert.deepEqual(h.marker('a').color, hexColor(WORK_ZONE_BANDS[0].color));
+});
+
+test('a camera drag that ends where it began selects nothing', async (t) => {
+  const h = harness(async () => snapshot([event('a')]));
+  t.after(() => h.restore());
+  await h.layer.update();
+  h.drag('work-zones:mn:a');
+  assert.equal(h.selected(), null);
+  h.click('work-zones:mn:a');
+  assert.equal(h.selected()?.id, 'work-zones:mn:a');
+});
+
+test('another layer’s card painted over a work zone takes the click', async (t) => {
+  const h = harness(async () => snapshot([event('a'), event('b')]));
+  t.after(() => h.restore());
+  await h.layer.update();
+  h.setCardOver({ sourceId: 'earthquakes', entryId: 'quake:1' });
+  h.click('work-zones:mn:a');
+  assert.equal(h.selected(), null, 'the item under the card does not act');
+  h.setCardOver(null);
+  h.click('work-zones:mn:a');
+  h.setCardOver({ sourceId: 'earthquakes', entryId: 'quake:1' });
+  h.click(null);
+  assert.equal(h.selected()?.id, 'work-zones:mn:a', 'not an empty-map click');
+});
+
+test('clicks are heard only while the layer is on and no tool holds the pointer', async (t) => {
+  const h = harness(async () => snapshot([event('a')]));
+  t.after(() => h.restore());
+  await h.layer.update();
+  const lease = claimPointer('draw');
+  h.click('work-zones:mn:a');
+  assert.equal(h.selected(), null, 'a tool owns the pointer');
+  assert.ok(releasePointer(lease));
+  h.click('work-zones:mn:a');
+  assert.equal(h.selected()?.id, 'work-zones:mn:a');
+  assert.equal(h.input.input.subscriberCount(), 1);
+  h.layer.disable();
+  assert.equal(h.input.input.subscriberCount(), 0, 'disable stops listening');
+});
+
+test('the selected event is the tracked readout’s card, as an ALPR camera is', async (t) => {
+  const h = harness(async () => snapshot([event('a'), event('b')]));
+  const published = [];
+  _setTrackedOverlayHostForTest({
+    setEntries: (sourceId, entries) => published.push(entries),
+    setVisible() {},
+    clearSource: () => published.push([]),
+  });
+  initTrackedReadout(h.viewer);
+  t.after(() => {
+    destroyTrackedReadout();
+    _setTrackedOverlayHostForTest(null);
+    h.restore();
+  });
+  await h.layer.update();
+  h.click('work-zones:mn:a');
+  assert.equal(getActiveTrackedReadoutId(), 'work-zones:mn:a');
+  const entry = published.at(-1)[0];
+  assert.equal(entry.title, 'I-94');
+  assert.equal(entry.accent, WORK_ZONE_BANDS[0].color);
+  assert.ok(entry.details.includes('All lanes closed'));
+  assert.equal(entry.horizonCull, true);
+  // The card is anchored on the ground floor under the event.
+  assert.ok(Math.abs(toLonLatH(entry.position()).height - 250) < 1);
+  h.click('work-zones:mn:b');
+  assert.equal(getActiveTrackedReadoutId(), 'work-zones:mn:b');
+  h.click(null);
+  assert.equal(getActiveTrackedReadoutId(), null);
+});
+
+test('a refresh sends the renderer only what changed and closes the card of a vanished event', async (t) => {
   let events = [event('a'), event('b')];
   const h = harness(async () => snapshot(events));
   t.after(() => h.restore());
   await h.layer.update();
-  const kept = h.entity('work-zones:mn:a');
+  const kept = h.marker('a');
+  const keptLine = h.line('a');
+  const writes = () => h.markers().writes + h.lines().writes;
+  const before = writes();
+  await h.layer.update();
+  assert.equal(writes(), before, 'an unchanged refresh writes nothing');
   h.click('work-zones:mn:b');
   events = [event('a'), event('c', { impact: 'some-lanes-closed' })];
   await h.layer.update();
-  assert.equal(h.entity('work-zones:mn:a'), kept, 'unchanged entity reused');
-  assert.equal(h.entity('work-zones:mn:b'), undefined);
-  assert.equal(h.selected, null);
+  assert.equal(h.marker('a'), kept, 'unchanged marker reused');
+  assert.equal(h.line('a'), keptLine, 'unchanged line reused');
+  assert.equal(h.marker('b'), undefined);
+  assert.equal(h.line('b'), undefined);
+  assert.ok(h.marker('c'));
+  assert.equal(h.selected(), null);
+  assert.equal(context.getContextStore().entities.size, 0);
   assert.equal(h.layer.getStats().count, 2);
+  assert.equal(picking.findPickOwner('work-zones:mn:b'), null);
+  assert.ok(picking.findPickOwner('work-zones:mn:c|line|0'));
 });
 
-test('a changed selected event reopens its card on the new entities', async (t) => {
-  let events = [event('a')];
+test('a changed selected event reopens its card on the redrawn items', async (t) => {
+  let events = [
+    event('a', {
+      lines: [
+        [
+          [-93.2, 44.95],
+          [-93.3, 45.0],
+        ],
+        [
+          [-93.4, 45.1],
+          [-93.5, 45.2],
+        ],
+      ],
+    }),
+  ];
   const h = harness(async () => snapshot(events));
   t.after(() => h.restore());
   await h.layer.update();
+  assert.ok(h.line('a', 1));
   h.click('work-zones:mn:a');
+  const first = h.selected().entity;
   events = [event('a', { impact: 'some-lanes-closed' })];
   await h.layer.update();
-  assert.equal(h.selected?.id, 'work-zones:mn:a');
+  assert.equal(h.selected()?.id, 'work-zones:mn:a');
+  assert.notEqual(
+    h.selected().entity,
+    first,
+    'a new carrier for the new facts',
+  );
   assert.equal(
-    h.entity('work-zones:mn:a').gevLabelModel.details[1],
+    readEntityRecord(h.selected().entity).labelModel.details[1],
     'Some lanes closed',
   );
+  // Still drawn selected, in the changed band's size, and the line it lost goes.
+  assert.deepEqual(h.marker('a').color, hexColor('#ffffff'));
+  assert.equal(h.marker('a').pixelSize, WORK_ZONE_BANDS[1].pixelSize + 5);
+  assert.equal(h.line('a', 1), undefined);
+  assert.equal(picking.findPickOwner('work-zones:mn:a|line|1'), null);
 });
 
 test('failed feeds read partial; a failed refresh keeps events as stale', async (t) => {
@@ -283,6 +423,7 @@ test('failed feeds read partial; a failed refresh keeps events as stale', async 
   assert.equal(stats.stale, true);
   assert.equal(stats.error, 'WZDx HTTP 503');
   assert.equal(stats.count, 1, 'events from the last read stay up');
+  assert.equal(h.markers().items.size, 1, 'and stay drawn');
   assert.equal(layerFeedState(stats), 'stale');
 });
 
@@ -317,8 +458,49 @@ test('a response landing after disable draws nothing', async (t) => {
   h.layer.disable();
   resolve(snapshot([event('late')]));
   assert.equal(await pending, false);
-  assert.equal(h.entities().length, 0);
-  assert.equal(h.owners.has('work-zones'), false);
+  assert.equal(h.markers().items.size, 0);
+  assert.equal(h.lines().items.size, 0);
+  assert.equal(picking.findPickOwner('work-zones:mn:late'), null);
+});
+
+test('disable hides and empties both sets, releases the card and the pick owner; destroy disposes them', async (t) => {
+  const h = harness(async () => snapshot([event('a')]));
+  t.after(() => h.restore());
+  await h.layer.update();
+  h.click('work-zones:mn:a');
+  const markers = h.markers();
+  const lines = h.lines();
+  h.layer.disable();
+  assert.equal(markers.show, false);
+  assert.equal(lines.show, false);
+  assert.equal(markers.items.size + lines.items.size, 0);
+  assert.equal(h.selected(), null);
+  assert.equal(context.getContextStore().entities.size, 0);
+  assert.equal(picking.findPickOwner('work-zones:mn:a'), null);
+  // Enabling again draws again, in the same sets.
+  h.layer.enable();
+  await h.layer.update();
+  assert.equal(h.markers(), markers);
+  assert.equal(markers.show, true);
+  assert.equal(markers.items.size, 1);
+  h.layer.destroy();
+  assert.equal(markers.disposed, true);
+  assert.equal(lines.disposed, true);
+});
+
+test('two layers on one renderer draw in sets of their own', (t) => {
+  const h = harness(async () => snapshot([]));
+  t.after(() => h.restore());
+  const second = createWorkZonesLayer({
+    source: { getSnapshot: async () => snapshot([]) },
+    services: {
+      render: { governorRequestRender() {} },
+      picking,
+      context,
+    },
+  });
+  assert.doesNotThrow(() => second.init(h.viewer));
+  second.destroy();
 });
 
 test('bands: unknown and missing impacts fall back to the unreported band', () => {
