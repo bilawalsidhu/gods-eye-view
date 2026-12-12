@@ -119,29 +119,28 @@ test('a station is not drawn until its ground is known, then stands on it', asyn
   );
 });
 
-/** A camera port looking straight down from `heightM` (`at`, which a test moves). */
-const cameraOver = (lat, lon, heightM) => {
-  const poseAt = (h) => ({
-    lat,
-    lon,
-    height: h,
-    position: fromDegrees(lon, lat, h),
-    heading: 0,
-    pitch: -Math.PI / 2,
-    roll: 0,
-  });
-  return {
-    followed: null,
-    follow(target) {
-      this.followed = target;
-    },
-    cancelFlight() {},
-    heightM,
-    pose() {
-      return poseAt(this.heightM);
-    },
-  };
-};
+/** A camera port looking straight down from `heightM` over `lat`/`lon`, which a test moves. */
+const cameraOver = (lat, lon, heightM) => ({
+  followed: null,
+  follow(target) {
+    this.followed = target;
+  },
+  cancelFlight() {},
+  lat,
+  lon,
+  heightM,
+  pose() {
+    return {
+      lat: this.lat,
+      lon: this.lon,
+      height: this.heightM,
+      position: fromDegrees(this.lon, this.lat, this.heightM),
+      heading: 0,
+      pitch: -Math.PI / 2,
+      roll: 0,
+    };
+  },
+});
 
 test('from a whole-globe view no station asks for its ground; coming down asks, and it stands on it', async () => {
   const ground = scriptedGround();
@@ -269,6 +268,120 @@ test('a station stands on the drawn 3D tiles once they are sampled under it', as
   const count = asked.length;
   await refresh([station(700), ship(700)], 700);
   assert.equal(asked.length, count);
+});
+
+test('a SAR aircraft far from the camera asks for no ground; near it, once, and it stands on it', async () => {
+  const ground = scriptedGround();
+  // A parked one, as the feed sends it: no altitude, not moving.
+  const { records } = vesselSnapshot({
+    rows: [
+      {
+        mmsi: '111232503',
+        lat: 54.5,
+        lon: 10.2,
+        speed: 0,
+        course: 0,
+        last_position_epoch: 0.5,
+      },
+    ],
+  });
+  // Over the North Sea, about 290 km west: too far for its ground to show.
+  const camera = cameraOver(54.5, 5.7, 23_000_000);
+  const { layer, icons } = await setupVesselLayer(records, {
+    groundFloor: ground.groundFloor,
+    camera,
+  });
+  const asks = () =>
+    ground.asked.filter(
+      (cell) =>
+        Math.abs(cell.lat - 54.5) < 1e-6 && Math.abs(cell.lon - 10.2) < 1e-6,
+    ).length;
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.equal(asks(), 0, 'no terrain asked for from orbit');
+  // Drawn there all the same, at the vessels' height.
+  assert.equal(icons.item('111232503').show, true);
+  near(heightOf(icons.item('111232503').pos), VESSEL_LIFT_M, 'at sea level');
+  // The camera comes over it: its ground is asked for once.
+  camera.lon = 10.2;
+  camera.heightM = 20_000;
+  layer.testing.parts.rendering.updateVisibility(true);
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.equal(asks(), 1, 'asked once on coming near');
+  ground.set(54.5, 10.2, 80);
+  layer.testing.parts.rendering.updateVisibility(true);
+  near(
+    heightOf(icons.item('111232503').pos),
+    80 + VESSEL_LIFT_M,
+    'on its ground',
+  );
+});
+
+test('a SAR aircraft with no drawn place, or moved to a new cell, still asks for its ground near the camera', async () => {
+  const ground = scriptedGround();
+  const row = (lat, observedAt) => ({
+    mmsi: '111232505',
+    lat,
+    lon: 10.2,
+    speed: 0,
+    course: 0,
+    last_position_epoch: observedAt,
+  });
+  const { records } = vesselSnapshot({ rows: [row(54.5, 0.5)] });
+  const camera = cameraOver(54.5, 10.2, 20_000);
+  const { layer, refresh } = await setupVesselLayer(records, {
+    groundFloor: ground.groundFloor,
+    camera,
+  });
+  const rendering = layer.testing.parts.rendering;
+  const askedAt = (lat) =>
+    ground.asked.filter(
+      (cell) =>
+        Math.abs(cell.lat - lat) < 1e-6 && Math.abs(cell.lon - 10.2) < 1e-6,
+    ).length;
+  rendering.updateVisibility(true);
+  const first = askedAt(54.5);
+  assert.ok(first >= 1, 'asked near the camera');
+  // A geoid refresh leaves it with no drawn place: its report's is asked for.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const visual = rendering.getVisual(
+    layer.findByQuery?.('111232505')?.record ??
+      [...layer.testing.vesselState.state.records.all][0],
+  );
+  visual.drawnLat = Number.NaN;
+  visual.drawnLon = Number.NaN;
+  visual.groundAskedCell = null;
+  rendering.updateVisibility(true);
+  assert.ok(askedAt(54.5) > first, 'asked at its reported place');
+  // It reports from a new cell: that one is asked for too.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const { records: moved } = vesselSnapshot({ rows: [row(54.6, 1)] });
+  await refresh(moved, 1000);
+  rendering.updateVisibility(true);
+  assert.ok(askedAt(54.6) >= 1, 'its new cell is asked for');
+});
+
+test('a SAR aircraft selected from orbit asks for its ground', async () => {
+  const ground = scriptedGround();
+  const { records } = vesselSnapshot({
+    rows: [
+      {
+        mmsi: '111232504',
+        lat: 54.5,
+        lon: 10.2,
+        speed: 0,
+        course: 0,
+        last_position_epoch: 0.5,
+      },
+    ],
+  });
+  const { layer } = await setupVesselLayer(records, {
+    groundFloor: ground.groundFloor,
+    camera: cameraOver(-30, 150, 23_000_000),
+  });
+  assert.equal(ground.asked.length, 0);
+  assert.equal(layer.selectById('111232504'), true);
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.ok(ground.asked.length >= 1, 'asked once selected');
 });
 
 test('an airborne SAR aircraft is drawn and found at its reported altitude', async () => {
