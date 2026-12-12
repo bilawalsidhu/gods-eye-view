@@ -839,8 +839,6 @@ export function createLocalGeoJsonLayer(
   let _globeDotBandInit = false;
   /** True while Smart Layers, not the person, has this layer on. */
   let _autoManaged = false;
-  /** The viewer this layer was last initialised or enabled on. */
-  let _viewer = null;
   let _clickSubscription = null;
   /**
    * The records whose badges are drawn, as the last visibility walk left
@@ -2013,7 +2011,6 @@ export function createLocalGeoJsonLayer(
 
     init: async (viewer) => {
       // DataLayerManager calls this once
-      _viewer = viewer ?? _viewer;
     },
 
     /**
@@ -2028,10 +2025,10 @@ export function createLocalGeoJsonLayer(
       if (next === _autoManaged) return;
       _autoManaged = next;
       if (!hasGlobeDots || !_drawn) return;
-      syncGlobeDotBand(_drawn, findCamera(_viewer)?.pose()?.height, {
+      syncGlobeDotBand(_drawn, findCamera(_activeViewer)?.pose()?.height, {
         force: true,
       });
-      findFrame(_viewer)?.requestRender('local-geojson');
+      findFrame(_activeViewer)?.requestRender('local-geojson');
     },
 
     update: async (viewer) => {
@@ -2202,7 +2199,6 @@ export function createLocalGeoJsonLayer(
     },
 
     enable: async (viewer) => {
-      _viewer = viewer ?? _viewer;
       if (_destroyed) return;
       _activeViewer = viewer;
       _enabled = true;

@@ -1,3 +1,4 @@
+import { layerLimits } from './adaptive.js';
 import { covers } from './coverage.js';
 
 import {
@@ -350,6 +351,32 @@ export const PRIORITY = Object.freeze([
   ]),
 ]);
 
+// Keep local motion ahead of layers that describe the whole region.
+// The same order governs admission, the enable waves and the arrival notice.
+const LOCAL_FIRST = Object.freeze(
+  [
+    null,
+    null,
+    null,
+    ['transit', 'rail', 'weather-radar'],
+    ['transit', 'rail', 'local-datacenters', 'weather-radar'],
+    ['cctv', 'transit', 'rail', 'local-datacenters'],
+    ['traffic', 'transit', 'cctv', 'rail', 'local-datacenters'],
+  ].map(
+    (first, band) =>
+      first &&
+      Object.freeze([
+        ...PRIORITY[band].slice(0, 3),
+        ...first,
+        ...PRIORITY[band].slice(3).filter((id) => !first.includes(id)),
+      ]),
+  ),
+);
+
+export function priorityFor(band, tier) {
+  return (tier && LOCAL_FIRST[band]) || PRIORITY[band];
+}
+
 /** Measured cold heap cost in MB for a layer id. */
 export function costMbOf(layerId) {
   return Object.hasOwn(LAYER_COST_MB, layerId)
@@ -457,6 +484,8 @@ export function planSmartLayers({
   eligible = () => true,
   timeCapable = (id) => CORE_REPLAY_LAYERS.has(id),
   coverageOverrides = null,
+  transitFeeds,
+  tier,
   camerasNear = undefined,
   allowCctvProbe = true,
   includeLongDwell = false,
@@ -472,13 +501,13 @@ export function planSmartLayers({
   const protectedIds = toSet(selectionLayerId);
   const resumeAuto = toSet(resumeAutoIds);
 
-  const priority = PRIORITY[band];
+  const priority = priorityFor(band, tier);
   if (!priority) {
     return { enable: [], retire: [], deferred: [], probe: [], skipped: [] };
   }
 
   const budgetMb = SESSION_BUDGET_MB[profile] ?? SESSION_BUDGET_MB.desktop;
-  const maxAuto = MAX_AUTO[profile] ?? MAX_AUTO.desktop;
+  const { maxAuto } = layerLimits(profile, tier);
   const maxHeavyAuto = MAX_HEAVY_AUTO[profile] ?? MAX_HEAVY_AUTO.desktop;
   let spentMb = 0;
   for (const id of hydrated) spentMb += costMbOf(id);
@@ -511,7 +540,11 @@ export function planSmartLayers({
       // Catalog cold (`null` or `undefined`): probe when not yet owned; keep if already on.
       return isOn;
     }
-    return covers(id, lookAt, { on: isOn, overrides: coverageOverrides });
+    return covers(id, lookAt, {
+      on: isOn,
+      overrides: coverageOverrides,
+      transitFeeds,
+    });
   };
 
   const canKeepOwned = (otherId) => {
@@ -558,7 +591,15 @@ export function planSmartLayers({
   for (const id of priority) {
     const policy = LAYER_POLICY[id];
     if (!policy) continue;
-    const role = policy.roles[band];
+    // The smallest profile waits until Metro. A direct descent to
+    // District should have the same sites as one with a stop at City.
+    const role =
+      tier &&
+      tier !== 'low' &&
+      ((id === 'transit' && band === 3) ||
+        (id === 'local-datacenters' && band === 6))
+        ? 'on'
+        : policy.roles[band];
     if (!role) continue;
 
     const isOwned = auto.has(id);

@@ -5,7 +5,8 @@ import {
 } from '../data/layerState.js';
 import { layerOfferable } from '../data/layerOfferable.js';
 import { findDraw } from '../render/rendererOf.js';
-import { lookAtPoint } from './coverage.js';
+import { covers, lookAtPoint } from './coverage.js';
+import { createLayerQuality, layerLimits } from './adaptive.js';
 import {
   BAND_IDS,
   CCTV_KEEP_SLACK_KM,
@@ -14,9 +15,8 @@ import {
   LAYER_POLICY,
   LIGHT_FLOOR_MB,
   LONG_DWELL_MS,
-  MAX_AUTO,
   MAX_HEAVY_AUTO,
-  PRIORITY,
+  priorityFor,
   PROBE_TIMEOUT_MS,
   RETRY_BACKOFF_MS,
   retryCooldownMs,
@@ -93,8 +93,8 @@ function normalizeProtectedIds(value) {
   return new Set(value);
 }
 
-function orderByPriority(layerIds, bandIndex) {
-  const order = PRIORITY[bandIndex];
+function orderByPriority(layerIds, bandIndex, tier) {
+  const order = priorityFor(bandIndex, tier);
   if (!order || layerIds.length <= 1) return [...layerIds];
   return [...layerIds].sort((a, b) => {
     const ia = order.indexOf(a);
@@ -123,6 +123,10 @@ function orderByPriority(layerIds, bandIndex) {
  * @param {() => boolean} [ports.paused]
  * @param {() => (string|Iterable<string>|null)} [ports.selectionLayerId]
  * @param {() => ('desktop'|'constrained')} [ports.profile]
+ * @param {{preset: string, resolved: string}} [ports.displayQuality]
+ * @param {EventTarget} [ports.qualityEvents]
+ * @param {object} [ports.frameSignals]
+ * @param {() => number} [ports.frameRate]
  * @param {Iterable<string>} [ports.startLayerIds]
  * @param {() => boolean} [ports.hasShareState]
  * @param {object} [ports.host] Host policy hooks (`eligible`, `available`, `timeCapable`, `coverage`, `paused`, `onEvent`, `session`, `setLayerOpacity`, `releaseLayerMemory`).
@@ -141,6 +145,10 @@ export function createSmartLayersController({
   paused = () => false,
   selectionLayerId = () => null,
   profile = () => profileOf(),
+  displayQuality,
+  qualityEvents,
+  frameSignals,
+  frameRate,
   startLayerIds = [],
   hasShareState = () => false,
   host = {},
@@ -349,7 +357,26 @@ export function createSmartLayersController({
       };
       const onAbort = () => {
         entry.finish(false);
-        if (dimmedLayerIds.has(id)) applyLayerOpacity(id, 1);
+        const alpha = currentDissolveAlpha.get(id);
+        // A reversal during the fade should retrace the remaining distance
+        // instead of flashing the outgoing layer back to full brightness.
+        if (
+          mode === 'out' &&
+          cameraMoving &&
+          quality.tier() &&
+          readProfile() === 'desktop' &&
+          smartEnabled &&
+          !destroyed &&
+          !isPaused() &&
+          canDissolve() &&
+          alpha > 0 &&
+          alpha < 1
+        ) {
+          void runDissolve(id, alpha, 1, RETIRE_DISSOLVE_MS * (1 - alpha), {
+            mode: 'restore',
+            skipInitialApply: true,
+          });
+        } else if (dimmedLayerIds.has(id)) applyLayerOpacity(id, 1);
       };
       signal?.addEventListener?.('abort', onAbort, { once: true });
       activeDissolves.set(id, entry);
@@ -482,6 +509,20 @@ export function createSmartLayersController({
   const readProfile = () => {
     const value = typeof profile === 'function' ? profile() : profile;
     return value === 'constrained' ? 'constrained' : 'desktop';
+  };
+
+  const quality = createLayerQuality();
+  quality.configure(displayQuality);
+  const settleDelay = () => layerLimits(readProfile(), quality.tier()).settleMs;
+  let stopSampling;
+  const sampleMotion = () => {
+    stopSampling?.();
+    stopSampling = undefined;
+    if (cameraMoving && smartEnabled && quality.adaptive() && !isPaused()) {
+      stopSampling = frameSignals?.on?.('frame', (cost) =>
+        quality.sample(cost, frameRate?.()),
+      );
+    }
   };
 
   const readRows = () =>
@@ -666,6 +707,7 @@ export function createSmartLayersController({
     band,
     timeMode,
     profile: readProfile(),
+    ...(quality.tier() && { tier: quality.tier() }),
     autoActiveIds: [...autoActiveIds],
     sessionLockedOn: [...sessionLockedOn],
     sessionLockedOff: [...sessionLockedOff],
@@ -933,6 +975,7 @@ export function createSmartLayersController({
   };
 
   const clearAllTimers = () => {
+    cancelCoverage();
     clearSettleTimers();
     clearTimeTimer();
     invalidateProbe();
@@ -1115,7 +1158,11 @@ export function createSmartLayersController({
   }) => {
     if (enabled.length === 0 && retired.length === 0) return null;
 
-    const orderedEnabled = orderByPriority(enabled, nextBandValue);
+    const orderedEnabled = orderByPriority(
+      enabled,
+      nextBandValue,
+      quality.tier(),
+    );
     const lead =
       trigger === 'time'
         ? { kind: 'time', timeMode: nextTimeMode }
@@ -1143,6 +1190,7 @@ export function createSmartLayersController({
       const mergedEnabled = orderByPriority(
         [...new Set([...lastTransition.enabled, ...orderedEnabled])],
         nextBandValue,
+        quality.tier(),
       );
       const mergedRetired = [
         ...new Set([...lastTransition.retired, ...retired]),
@@ -1452,7 +1500,7 @@ export function createSmartLayersController({
     if (finished.timer != null) timers.clearTimeout(finished.timer);
 
     const activeProfile = readProfile();
-    const maxAuto = MAX_AUTO[activeProfile] ?? MAX_AUTO.desktop;
+    const { maxAuto } = layerLimits(activeProfile, quality.tier());
     const maxHeavyAuto =
       MAX_HEAVY_AUTO[activeProfile] ?? MAX_HEAVY_AUTO.desktop;
     const activeHeavyIds = new Set();
@@ -1940,7 +1988,8 @@ export function createSmartLayersController({
         }
       } finally {
         for (const dimmedId of retiredDissolveIds) {
-          if (dimmedLayerIds.has(dimmedId)) applyLayerOpacity(dimmedId, 1);
+          if (dimmedLayerIds.has(dimmedId) && !activeDissolves.has(dimmedId))
+            applyLayerOpacity(dimmedId, 1);
         }
       }
 
@@ -1972,7 +2021,7 @@ export function createSmartLayersController({
 
       if (freshPlan !== plan) cancelUnwantedEnables(freshPlan.retire);
       const activeProfile = readProfile();
-      const maxAuto = MAX_AUTO[activeProfile] ?? MAX_AUTO.desktop;
+      const { maxAuto } = layerLimits(activeProfile, quality.tier());
       const maxHeavyAuto =
         MAX_HEAVY_AUTO[activeProfile] ?? MAX_HEAVY_AUTO.desktop;
       const budgetMb =
@@ -2342,6 +2391,115 @@ export function createSmartLayersController({
     }
   };
 
+  // Only the area catalog is shared between locations. Never request
+  // snapshots or start layer hydration for a view the user flies through.
+  let transitFeeds;
+  let coverageRequest;
+  let applying;
+  let retryCoverageAt = 0;
+  let previousHeight;
+  let previousAt;
+  function cancelCoverage() {
+    if (!coverageRequest) return;
+    const request = coverageRequest;
+    coverageRequest = null;
+    timers.clearTimeout(request.timer);
+    request.controller.abort();
+  }
+
+  function prepareTransit(height, moving) {
+    const tier = quality.tier();
+    if (!tier || transitFeeds || !Number.isFinite(height)) return;
+    const now = timers.now();
+    const descending = previousHeight > height && now > previousAt;
+    // Lead a rapid descent by up to one band. A phone waits until it
+    // settles. The first sample, orbiting and level pans have no lead.
+    const projected =
+      descending && moving
+        ? height *
+          Math.pow(
+            height / previousHeight,
+            Math.min(6, 650 / (now - previousAt)),
+          )
+        : height;
+    previousHeight = height;
+    previousAt = now;
+    const entry = tier === 'low' ? 4 : 3;
+    if (bandFor(height) < entry - 1 || timeModeOf(clock) !== 'live') {
+      cancelCoverage();
+      return;
+    }
+    if (
+      coverageRequest ||
+      now < retryCoverageAt ||
+      (moving && (readProfile() === 'constrained' || camera?.flying)) ||
+      bandFor(projected) < entry ||
+      phase !== 'active' ||
+      isClearAllActive() ||
+      isPaused() ||
+      sessionLockedOn.has('transit') ||
+      sessionLockedOff.has('transit') ||
+      host?.coverage?.transit ||
+      host?.eligible?.('transit') === false ||
+      !offerableLayerIds(readRows()).has('transit')
+    )
+      return;
+    const mod = manager?.layers?.get?.('transit')?.module;
+    if (typeof mod?.prepareCoverage !== 'function') return;
+    const request = { controller: new AbortController() };
+    coverageRequest = request;
+    request.timer = timers.setTimeout(() => {
+      retryCoverageAt = timers.now() + 30_000;
+      cancelCoverage();
+    }, 4000);
+    void (async () => {
+      try {
+        const feeds = await mod.prepareCoverage({
+          signal: request.controller.signal,
+        });
+        if (coverageRequest !== request) return;
+        if (!Array.isArray(feeds)) {
+          retryCoverageAt = timers.now() + 30_000;
+          return;
+        }
+        timers.clearTimeout(request.timer);
+        transitFeeds = feeds;
+        // A network response can arrive after the first plan has run.
+        // Let that plan finish its retirements before filling any slots.
+        const at = generation;
+        if (applying) await applying;
+        if (at !== generation || coverageRequest !== request) return;
+        if (
+          destroyed ||
+          !smartEnabled ||
+          cameraMoving ||
+          camera?.flying ||
+          phase !== 'active' ||
+          settleTimer != null ||
+          isPaused() ||
+          band < entry ||
+          timeMode !== 'live' ||
+          autoActiveIds.has('transit')
+        )
+          return;
+        const point = lookAtPoint(camera);
+        if (
+          !covers('transit', point) &&
+          covers('transit', point, { transitFeeds })
+        ) {
+          scheduleSettle('pan', { delayMs: settleDelay() });
+        }
+      } catch {
+        // A missing catalog leaves the built-in coverage in force.
+        if (coverageRequest === request)
+          retryCoverageAt = timers.now() + 30_000;
+      } finally {
+        timers.clearTimeout(request.timer);
+        if (coverageRequest === request) coverageRequest = null;
+      }
+    })();
+  }
+
   const computePlan = ({
     nextBandValue,
     nextTimeMode,
@@ -2367,6 +2525,8 @@ export function createSmartLayersController({
       band: nextBandValue,
       timeMode: nextTimeMode,
       profile: readProfile(),
+      tier: quality.tier(),
+      transitFeeds,
       lookAt,
       autoActiveIds,
       enabledIds,
@@ -2510,6 +2670,7 @@ export function createSmartLayersController({
     timeMode = currentTimeMode;
     reconcile();
 
+    prepareTransit(heightM, false);
     const lookAt = lookAtPoint(camera);
     const useResumeAutoIds =
       isSessionResume ||
@@ -2569,7 +2730,7 @@ export function createSmartLayersController({
       }, waitMs);
     }
 
-    await applyPlan({
+    const work = applyPlan({
       plan,
       run,
       lookAt,
@@ -2577,6 +2738,12 @@ export function createSmartLayersController({
       resumeAutoIds,
     });
 
+    applying = work;
+    try {
+      await work;
+    } finally {
+      if (applying === work) applying = null;
+    }
     if (
       (isSessionResume || useResumeAutoIds) &&
       !destroyed &&
@@ -2638,6 +2805,7 @@ export function createSmartLayersController({
         notify({ type: 'hide-toast' });
       }
       cameraMoving = true;
+      sampleMotion();
       sawMoveStart = true;
       suppressNextResumeEval = false;
       suppressCurrentMotionEnd = false;
@@ -2648,6 +2816,7 @@ export function createSmartLayersController({
       clearMotionPose = null;
     } else if (kind === 'moveEnd') {
       cameraMoving = false;
+      sampleMotion();
       sawMoveStart = false;
       if (suppressCurrentMotionEnd) {
         const movedAfterClear = poseChangedSince(clearMotionPose);
@@ -2689,10 +2858,11 @@ export function createSmartLayersController({
       }
       generation += 1;
       abortRun();
+      prepareTransit(readHeightM(), false);
       const quietAlreadyMs = hadStart ? MOVE_END_WAIT_MS : 0;
       const now = timers.now();
       scheduleSettle('camera', {
-        delayMs: Math.max(0, SETTLE_MS - quietAlreadyMs),
+        delayMs: Math.max(0, settleDelay() - quietAlreadyMs),
         activityAt: now - quietAlreadyMs,
       });
       return;
@@ -2714,7 +2884,7 @@ export function createSmartLayersController({
       generation += 1;
       abortRun();
       scheduleSettle('camera', {
-        delayMs: SETTLE_MS,
+        delayMs: settleDelay(),
         activityAt: timers.now(),
       });
       return;
@@ -2729,6 +2899,7 @@ export function createSmartLayersController({
     abortRun();
     lastActivityAt = timers.now();
     if (cameraMoving) {
+      prepareTransit(readHeightM(), true);
       // Motion is still active; wait for `moveEnd` before enabling anything new,
       // but silently retire AUTO-owned local layers once the camera has climbed
       // at least three full bands above their highest-altitude active band
@@ -2771,7 +2942,12 @@ export function createSmartLayersController({
                 : firstActiveBand === 4
                   ? 3
                   : firstActiveBand - 3;
-            if (firstActiveBand < 3 || curBand > retireAtOrBelow) continue;
+            // Reclaim a phone's retired local feeds one band sooner.
+            const exitBand =
+              quality.tier() && readProfile() === 'constrained'
+                ? Math.max(retireAtOrBelow, firstActiveBand - 2)
+                : retireAtOrBelow;
+            if (firstActiveBand < 3 || curBand > exitBand) continue;
             if (
               normalizeProtectedIds(selectionLayerId?.()).has(id) ||
               hasInFlightDisable(id)
@@ -2830,7 +3006,7 @@ export function createSmartLayersController({
       return;
     }
     scheduleSettle('camera', {
-      delayMs: SETTLE_MS,
+      delayMs: settleDelay(),
       activityAt: lastActivityAt,
     });
   };
@@ -2840,6 +3016,7 @@ export function createSmartLayersController({
     suppressNextResumeEval = false;
     syncPause();
     const next = timeModeOf(clock);
+    if (next !== 'live') cancelCoverage();
 
     let deliberateSeek = false;
     const jumps =
@@ -2917,6 +3094,7 @@ export function createSmartLayersController({
     const nowPaused = isPaused();
     if (nowPaused === wasPaused) return;
     wasPaused = nowPaused;
+    sampleMotion();
     if (nowPaused) {
       suppressNextResumeEval = false;
       // Adopt any layer already restored from a prior pause (excluding a layer
@@ -3062,6 +3240,7 @@ export function createSmartLayersController({
         excludeContext: isOwnUndoRequest ? undoRequestingContext : null,
       });
     }
+    if (layerId === 'transit') cancelCoverage();
     const wasOwned = autoActiveIds.has(layerId);
     const hadAnyTrackedState =
       wasOwned ||
@@ -3282,6 +3461,7 @@ export function createSmartLayersController({
           const stillEnabled = new Set(change.enabledLayerIds || []);
           let changed = false;
           if (explicitClear) {
+            cancelCoverage();
             generation += 1;
             cancelIdleRetries();
             clearSettleTimers();
@@ -3572,6 +3752,23 @@ export function createSmartLayersController({
     );
   }
 
+  if (qualityEvents?.addEventListener) {
+    const changed = (event) => {
+      if (!quality.configure(event.detail)) return;
+      sampleMotion();
+      if (destroyed || !smartEnabled || phase !== 'active' || isPaused())
+        return;
+      generation++;
+      abortActiveApply();
+      scheduleSettle('pan', { delayMs: settleDelay() });
+    };
+    qualityEvents.addEventListener('gev:quality-change', changed);
+    cleanups.push(() =>
+      qualityEvents.removeEventListener('gev:quality-change', changed),
+    );
+  }
+  cleanups.push(() => stopSampling?.());
+
   if (typeof camera?.on === 'function') {
     const offMoveStart = camera.on('moveStart', () =>
       handleCameraActivity('moveStart'),
@@ -3620,6 +3817,7 @@ export function createSmartLayersController({
       if (activeTourSession) activeTourSession.userToggledSmartSwitch = true;
       if (value === smartEnabled) return;
       smartEnabled = value;
+      sampleMotion();
       writeSmartLayersEnabled(smartEnabled, storage);
       emitHostEvent({
         name: 'smart_layers.toggled',

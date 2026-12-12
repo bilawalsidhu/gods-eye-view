@@ -6111,6 +6111,53 @@ test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disab
     ctrl.destroy();
   }
 
+  // A moving desktop restores the interrupted fade from its current alpha.
+  {
+    const { timers, advance } = fakeTimers();
+    const raf = createFakeRaf();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    const satAlphas = [];
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      displayQuality: { preset: 'high', resolved: 'high' },
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      host: {
+        setLayerOpacity(id, alpha) {
+          if (id === 'satellites') satAlphas.push(alpha);
+        },
+      },
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+      reducedMotion: false,
+    });
+    await advance(SETTLE_MS);
+    satAlphas.length = 0;
+
+    fc.moveTo({ height: 45_000 });
+    await advance(700);
+    await advance(RETIRE_DISSOLVE_MS / 2);
+    await raf.flush(timers.now());
+    assert.ok(satAlphas.at(-1) < 1);
+
+    const half = satAlphas.at(-1);
+    fc.emit('moveStart');
+    await advance(60);
+    assert.equal(satAlphas.at(-1), half);
+    await raf.flush(timers.now());
+    assert.ok(satAlphas.at(-1) > half && satAlphas.at(-1) < 1);
+    await advance(120);
+    await raf.flush(timers.now());
+    assert.equal(satAlphas.at(-1), 1);
+    assert.ok(fm.manager.isEnabled('satellites'));
+    ctrl.destroy();
+  }
+
   // 4. Layers without opacity support (hook returns false) safely no-op without delaying disable.
   {
     const { timers, advance } = fakeTimers();
@@ -8454,7 +8501,9 @@ test('single light/warm Smart Layer enable fires immediately at 0 ms with zero s
   await advance(SETTLE_MS - 1);
   assert.deepEqual(enableTimes, []);
   await advance(1);
-  assert.deepEqual(enableTimes, [{ id: 'earthquakes', at: moveAt + SETTLE_MS }]);
+  assert.deepEqual(enableTimes, [
+    { id: 'earthquakes', at: moveAt + SETTLE_MS },
+  ]);
   assert.equal(transitions.length, 1);
   assert.deepEqual(transitions[0].enabled, ['earthquakes']);
   assert.equal(pendingCount(), 0);
@@ -8769,4 +8818,163 @@ test('setAutoManaged passes promote: true only on explicit pin, never on row tog
     ctrl.destroy();
     assert.deepEqual(calls, [{ flag: false, promote: false }]);
   }
+});
+
+test('catalog leads a descent without enabling during motion and a late response cannot bypass a lock', async () => {
+  for (const locked of [false, true]) {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ lat: 0, lon: -30, height: 8_000_000 });
+    const fm = fakeManager();
+    let prepared = 0,
+      resolve,
+      signal;
+    fm.manager.layers.set('transit', {
+      module: {
+        prepareCoverage(options) {
+          prepared++;
+          signal = options.signal;
+          return new Promise((r) => {
+            resolve = r;
+          });
+        },
+      },
+    });
+    const ctrl = createSmartLayersController({
+      camera: fc.camera,
+      manager: fm.manager,
+      timers,
+      storage: memoryStorage(),
+      displayQuality: { preset: 'auto', resolved: 'balanced' },
+    });
+    await advance(2000);
+    fc.emit('moveStart');
+    fc.moveTo({ height: 1_900_000 });
+    await advance(100);
+    fc.moveTo({ height: 1_100_000 });
+    assert.equal(prepared, 1);
+    assert.equal(fm.manager.isEnabled('transit'), false);
+    fc.moveTo({ height: 310_000 });
+    if (locked) {
+      await fm.manager.setEnabled('transit', true);
+      await fm.manager.setEnabled('transit', false);
+      assert.ok(signal.aborted);
+    }
+    resolve([{ id: 'extra', center: { lat: 0, lon: -30 }, loadRadiusKm: 100 }]);
+    await advance(1000);
+    assert.equal(fm.manager.isEnabled('transit'), false);
+    fc.emit('moveEnd');
+    await advance(349);
+    assert.equal(fm.manager.isEnabled('transit'), false);
+    await advance(500);
+    assert.equal(fm.manager.isEnabled('transit'), !locked);
+    ctrl.destroy();
+  }
+});
+
+test('live quality changes update the ceiling and only moving automatic views sample frames', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 200_000 });
+  const fm = fakeManager();
+  const events = new EventTarget();
+  let sample;
+  const ctrl = createSmartLayersController({
+    camera: fc.camera,
+    manager: fm.manager,
+    timers,
+    storage: memoryStorage(),
+    displayQuality: { preset: 'auto', resolved: 'high' },
+    qualityEvents: events,
+    frameSignals: {
+      on(name, fn) {
+        assert.equal(name, 'frame');
+        sample = fn;
+        return () => {
+          sample = null;
+        };
+      },
+    },
+  });
+  await advance(2400);
+  assert.ok(!sample);
+  fc.emit('moveStart');
+  for (let i = 0; i < 120; i++) sample({ cpuMs: 55 });
+  fc.emit('moveEnd');
+  assert.ok(!sample);
+  await advance(1500);
+  assert.equal(ctrl.getState().tier, 'low');
+  assert.ok(ctrl.getState().autoActiveIds.length <= 6);
+  events.dispatchEvent(
+    new CustomEvent('gev:quality-change', {
+      detail: { preset: 'ultra', resolved: 'ultra' },
+    }),
+  );
+  await advance(1600);
+  assert.equal(ctrl.getState().tier, 'ultra');
+  assert.ok(ctrl.getState().autoActiveIds.length > 6);
+  fc.emit('moveStart');
+  assert.ok(!sample);
+  ctrl.destroy();
+});
+
+test('intentional catalog cancellation is immediately reversible and Clear All stays empty', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ lat: 0, lon: -30, height: 8_000_000 });
+  const fm = fakeManager();
+  const requests = [];
+  let subscribed = 0,
+    paused = false;
+  fm.manager.layers.set('transit', {
+    module: {
+      prepareCoverage({ signal }) {
+        return new Promise((resolve) => requests.push({ signal, resolve }));
+      },
+    },
+  });
+  const ctrl = createSmartLayersController({
+    camera: fc.camera,
+    manager: fm.manager,
+    timers,
+    storage: memoryStorage(),
+    paused: () => paused,
+    displayQuality: { preset: 'auto', resolved: 'balanced' },
+    frameSignals: {
+      on() {
+        subscribed++;
+        return () => {
+          subscribed--;
+        };
+      },
+    },
+  });
+  await advance(2200);
+  fc.emit('moveStart');
+  assert.equal(subscribed, 1);
+  paused = true;
+  ctrl.syncPause();
+  assert.equal(subscribed, 0);
+  paused = false;
+  ctrl.syncPause();
+  ctrl.setEnabled(false);
+  assert.equal(subscribed, 0);
+  ctrl.setEnabled(true);
+  fc.moveTo({ height: 320_000 });
+  fc.moveTo({ height: 8_000_000 });
+  assert.ok(requests[0].signal.aborted);
+  fc.moveTo({ height: 320_000 });
+  assert.equal(requests.length, 2);
+  fm.emitChange({
+    type: 'selection-cleared',
+    origin: 'user',
+    enabledLayerIds: [],
+  });
+  const n = fm.calls.length;
+  assert.ok(requests[1].signal.aborted);
+  fc.emit('moveEnd');
+  assert.equal(subscribed, 0);
+  requests[1].resolve([
+    { id: 'extra', center: { lat: 0, lon: -30 }, loadRadiusKm: 100 },
+  ]);
+  await advance(4000);
+  assert.equal(fm.calls.length, n);
+  ctrl.destroy();
 });

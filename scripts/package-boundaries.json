@@ -6278,6 +6278,7 @@
       "src/sky/assets.js",
       "src/sky/icrf.js",
       "src/sky/stars.js",
+      "src/smartLayers/adaptive.js",
       "src/smartLayers/controller.js",
       "src/smartLayers/coverage.js",
       "src/smartLayers/policy.js",

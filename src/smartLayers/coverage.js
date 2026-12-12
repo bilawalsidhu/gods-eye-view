@@ -147,10 +147,14 @@ export function lookAtPoint(camera) {
  *
  * @param {string} layerId
  * @param {{ lat: number, lon: number }|null|undefined} lookAt
- * @param {{ on?: boolean, overrides?: Record<string, object[]>|null }} [options]
+ * @param {{ on?: boolean, overrides?: Record<string, object[]>|null, transitFeeds?: readonly object[] }} [options]
  * @returns {boolean}
  */
-export function covers(layerId, lookAt, { on = false, overrides = null } = {}) {
+export function covers(
+  layerId,
+  lookAt,
+  { on = false, overrides = null, transitFeeds } = {},
+) {
   if (overrides && Object.hasOwn(overrides, layerId)) {
     return insideAnyRect(lookAt, overrides[layerId], on ? RECT_SLACK_DEG : 0);
   }
@@ -158,8 +162,12 @@ export function covers(layerId, lookAt, { on = false, overrides = null } = {}) {
     if (!lookAt || !Number.isFinite(lookAt.lat) || !Number.isFinite(lookAt.lon))
       return false;
     return (
-      transitFeedsInRange(lookAt.lat, lookAt.lon, on ? TRANSIT_SLACK_KM : 0)
-        .length > 0
+      transitFeedsInRange(
+        lookAt.lat,
+        lookAt.lon,
+        on ? TRANSIT_SLACK_KM : 0,
+        transitFeeds,
+      ).length > 0
     );
   }
   if (layerId === 'rail') {

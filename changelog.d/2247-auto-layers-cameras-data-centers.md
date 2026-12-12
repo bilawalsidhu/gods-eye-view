@@ -1,6 +1,5 @@
 - Smart Layers now reaches the street. Cameras come on at City height (below
-  about 40 km) 1.3 s after the view settles, instead of only below 7 km after
-  2.6 s, where a camera is within 40 km, and stay on through Metro. Data
+  about 40 km) where a camera is within 40 km, and stay on through Metro. Data
   Centers come on by themselves at Metro and City heights over land, and stay
   on in replay. Camera hover previews open up to 45 km (was 35 km) and Street
   Traffic is drawn up to 8.96 km (was 8 km), so neither layer is on with
@@ -14,3 +13,8 @@
   monitor plane, view cone or camera name appears until you pick one, and a
   selected camera's name is no longer shown twice. Mapped ALPR Cameras stay a
   layer you switch on yourself (Bilawal Sidhu, @bilawalsidhu, #2247).
+- Display quality now sets how many layers can be active and how soon
+  they arrive after a zoom. Auto adjusts to sustained rendering costs.
+  Public Transit can appear at Regional from Balanced up. Reversing a
+  desktop zoom during a fade brings the layer back smoothly. Phones
+  release distant local layers sooner (Bilawal Sidhu, @bilawalsidhu, #2247).
