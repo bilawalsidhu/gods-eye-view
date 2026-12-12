@@ -685,6 +685,56 @@ export const TOMTOM_CREDIT = {
     '<a href="https://www.tomtom.com" target="_blank" rel="noopener">TomTom</a>',
 };
 
+/**
+ * The linked credit Open-Meteo's licence asks for beside displayed data,
+ * with the Copernicus EMS notice for GloFAS-derived values. Shown on the
+ * globe while the River discharge outlook draws points.
+ * @param {number} year Year of the information, as the CEMS notice states it.
+ * @returns {string} Credit markup.
+ */
+export function riverDischargeCreditHtml(year) {
+  const y = Number.isInteger(year) ? year : new Date().getUTCFullYear();
+  return (
+    '<a href="https://open-meteo.com/" target="_blank" rel="noopener">River discharge data by Open-Meteo.com</a> · ' +
+    `<a href="https://cds.climate.copernicus.eu/licences/cems-floods" target="_blank" rel="noopener">Contains modified Copernicus Emergency Management Service information ${y}</a>`
+  );
+}
+
+/** The on-map credits each owner shows: per scene object, owner to markup and removers. */
+const onScreenCredits = new WeakMap();
+
+/**
+ * Keep the on-map credit for `owner` while it displays data: each link of
+ * `html` becomes one inline credit of the renderer's credits port, which the
+ * credit line shows. A call with other markup replaces the credit.
+ * @returns {boolean} True when the credit changed.
+ */
+export function showOnScreenCredit(viewer, owner, html) {
+  if (!owner || !html) return false;
+  const credits = findCredits(viewer);
+  if (!credits) return false;
+  let owners = onScreenCredits.get(viewer);
+  if (!owners) onScreenCredits.set(viewer, (owners = new Map()));
+  const previous = owners.get(owner);
+  if (previous?.html === html) return false;
+  for (const off of previous?.offs ?? []) off?.();
+  const offs = creditsFromMarkup(html).map((one) =>
+    credits.addStatic({ ...one, inline: true }),
+  );
+  owners.set(owner, { html, offs });
+  return true;
+}
+
+/** Remove `owner`'s on-map credit, if it shows one. */
+export function hideOnScreenCredit(viewer, owner) {
+  const owners = onScreenCredits.get(viewer);
+  const previous = owners?.get(owner);
+  if (!previous) return false;
+  owners.delete(owner);
+  for (const off of previous.offs) off?.();
+  return true;
+}
+
 /** Registered when the News layer shows a Liveuamap report (only with
  * LIVEUAMAP_API_KEY set and no news server). */
 export const LIVEUAMAP_CREDIT = {

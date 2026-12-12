@@ -1,6 +1,11 @@
-import * as Cesium from 'cesium';
-import { isPointerFree } from '../../data/inputOwnership.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { inputFor } from '../../input/dispatcher.js';
 import { formatNumber, msg, t, tn } from '../../i18n/index.js';
+import {
+  SELECTED_CARD_SOURCE_OPTIONS,
+  selectedCard,
+} from '../../overlays/worldOverlayTokens.js';
+import { drawOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import {
   RIVER_OUTLOOK_COLORS,
   RIVER_OUTLOOK_DAYS,
@@ -11,6 +16,8 @@ export * from './records.js';
 export { createRiverDischargeSource } from './source.js';
 
 const LAYER_ID = 'river-discharge';
+/** Ids of this layer's items and context records, so no other layer's collide. */
+const PICK_PREFIX = 'river:';
 const REQUEST_DEBOUNCE_MS = 800;
 /** The layer's own poll; GloFAS publishes once a day. */
 export const RIVER_DISCHARGE_POLL_MS = 1_800_000;
@@ -22,9 +29,8 @@ const PIXEL_SIZE = Object.freeze({
   normal: 7,
   unknown: 6,
 });
-/** Height the far-side cull tests a point at, so limb points stay drawn. */
-const CULL_LIFT_M = 20_000;
 const WORLD = Object.freeze({ south: -90, west: -180, north: 90, east: 180 });
+const BLACK = 'rgba(0, 0, 0, 0.8)';
 
 /** m³/s in the UI language, three significant figures at most. */
 function discharge(value) {
@@ -38,16 +44,24 @@ function discharge(value) {
 /**
  * Own one river discharge outlook display: a request per view for the
  * bundled points inside it, one coloured point per river location, click
- * selection and a readout card. The source resolves
+ * selection and a card. The source resolves
  * `{ today, fetchedAt, total, partial, stale, points }` where each point
  * carries its reanalysis percentiles and a forecast series; the outlook
  * level is computed here, against the proxy's `today`.
+ *
+ * `services` hands in the application's credits, context store and pick
+ * registry; `overlayHost` shows the selected point's card; `input` gives the
+ * globe's clicks for a viewer.
  */
-export function createRiverDischargeLayer({ source, services } = {}) {
+export function createRiverDischargeLayer({
+  source,
+  services,
+  overlayHost = null,
+  input = (viewer) => inputFor(viewer),
+} = {}) {
   if (typeof source?.getOutlook !== 'function')
     throw new TypeError('River discharge outlook requires an outlook source');
-  const { governorRequestRender } = services.render;
-  const { registerPickOwner, unregisterPickOwner } = services.picking;
+  const { picking } = services;
   const {
     clearSelectedEntityContextForLayer,
     getSelectedEntityContext,
@@ -58,19 +72,18 @@ export function createRiverDischargeLayer({ source, services } = {}) {
 
   const state = {
     viewer: null,
-    dataSource: null,
+    /** The draw port's point set, one item per river point. */
+    points: null,
     enabled: false,
-    /** Displayed points by id: { point, outlook }. */
+    /** Displayed points by id: { point, outlook, carrier }. */
     records: new Map(),
     selectedId: null,
     request: null,
     loading: false,
     debounceTimer: null,
     pollTimer: null,
-    moveEndRemove: null,
-    preRenderRemove: null,
-    occluder: null,
-    clickHandler: null,
+    removeMoveEnd: null,
+    removeClicks: null,
     lastUpdate: null,
     observedAt: null,
     today: null,
@@ -82,19 +95,18 @@ export function createRiverDischargeLayer({ source, services } = {}) {
     partial: false,
   };
 
+  const requestRender = (reason) =>
+    state.viewer && findFrame(state.viewer)?.requestRender(reason);
+
   /** The visible rectangle, or the whole world when the view is not on the globe. */
   function viewBox() {
-    const viewer = state.viewer;
-    const rectangle = viewer?.camera?.computeViewRectangle?.(
-      viewer.scene.globe.ellipsoid,
-    );
+    const rectangle = findCamera(state.viewer)?.viewRectangle() ?? null;
     if (!rectangle) return WORLD;
-    const toDeg = Cesium.Math.toDegrees;
     const box = {
-      south: Math.max(-90, toDeg(rectangle.south)),
-      west: Math.max(-180, toDeg(rectangle.west)),
-      north: Math.min(90, toDeg(rectangle.north)),
-      east: Math.min(180, toDeg(rectangle.east)),
+      south: Math.max(-90, rectangle.south),
+      west: Math.max(-180, rectangle.west),
+      north: Math.min(90, rectangle.north),
+      east: Math.min(180, rectangle.east),
     };
     if (
       !Object.values(box).every(Number.isFinite) ||
@@ -105,27 +117,31 @@ export function createRiverDischargeLayer({ source, services } = {}) {
     return box;
   }
 
-  function setAppearance(entity, record, selected) {
-    const level = record.outlook.level;
-    entity.point.pixelSize = PIXEL_SIZE[level] + (selected ? 4 : 0);
-    entity.point.color = Cesium.Color.fromCssColorString(
-      RIVER_OUTLOOK_COLORS[level],
-    );
-    entity.point.outlineColor = selected
-      ? Cesium.Color.WHITE
-      : Cesium.Color.BLACK.withAlpha(0.8);
-    entity.point.outlineWidth = selected ? 3 : 1;
+  /** The point a river location draws as, larger and outlined while selected. */
+  function pointOf(id, { point, outlook }, selected) {
+    return {
+      id,
+      pos: fromDegrees(point.lon, point.lat),
+      height: 'clampGround',
+      pixelSize: PIXEL_SIZE[outlook.level] + (selected ? 4 : 0),
+      color: RIVER_OUTLOOK_COLORS[outlook.level],
+      outlineColor: selected ? '#ffffff' : BLACK,
+      outlineWidth: selected ? 3 : 1,
+      // The renderer hides the far side of the globe: depth testing is off.
+      disableDepthTest: Number.POSITIVE_INFINITY,
+    };
   }
 
-  function registerContext(entity, record) {
-    const { point, outlook } = record;
-    registerEntityContext(entity, {
-      id: point.id,
+  function registerContext(id, { point, outlook, carrier }) {
+    registerEntityContext(carrier, {
+      id,
       layerId: LAYER_ID,
-      dataSource: state.dataSource,
+      // Hidden with the layer: the context store reads its `show`.
+      dataSource: state.points,
       layerName: 'River discharge outlook',
       source: source.attribution?.description || source.label,
       label: point.name,
+      targetPosition: fromDegrees(point.lon, point.lat),
       latitude: point.lat,
       longitude: point.lon,
       properties: {
@@ -142,69 +158,27 @@ export function createRiverDischargeLayer({ source, services } = {}) {
     });
   }
 
-  /**
-   * Hide points on the far side of the Earth. The app usually hides Cesium's
-   * globe (Google 3D Tiles draw the planet), so nothing writes far-side depth
-   * and always-on-top points would shine through it; an ellipsoid occluder
-   * decides instead, as for flights, CCTV and FIRMS.
-   */
-  function cullFarSide() {
-    const camera = state.viewer?.camera;
-    if (!state.enabled || !state.dataSource || !camera?.positionWC) return;
-    state.occluder ??= new Cesium.EllipsoidalOccluder(
-      Cesium.Ellipsoid.WGS84,
-      camera.positionWC,
-    );
-    state.occluder.cameraPosition = camera.positionWC;
-    for (const entity of state.dataSource.entities.values) {
-      const visible = state.occluder.isPointVisible(entity.gevCullPosition);
-      if (entity.show !== visible) entity.show = visible;
-    }
-  }
-
   function renderRecords(records) {
-    const next = new Map(records.map((record) => [record.point.id, record]));
-    const entities = state.dataSource.entities;
-    entities.suspendEvents();
-    for (const entity of [...entities.values])
-      if (!next.has(entity.id)) entities.remove(entity);
-    for (const record of records) {
-      let entity = entities.getById(record.point.id);
-      if (!entity) {
-        entity = entities.add({
-          id: record.point.id,
-          position: Cesium.Cartesian3.fromDegrees(
-            record.point.lon,
-            record.point.lat,
-          ),
-          point: {
-            pixelSize: PIXEL_SIZE.normal,
-            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
-        });
-      }
-      entity.gevRiverRecord = record;
-      // Lifted so a point on the limb is not culled by its own ellipsoid.
-      entity.gevCullPosition ??= Cesium.Cartesian3.fromDegrees(
-        record.point.lon,
-        record.point.lat,
-        CULL_LIFT_M,
-      );
-      setAppearance(entity, record, record.point.id === state.selectedId);
-      registerContext(entity, record);
-    }
-    entities.resumeEvents();
-    cullFarSide();
-    removeEntityContextsForLayer(LAYER_ID, { retainIds: new Set(next.keys()) });
+    const next = new Map(
+      records.map((record) => [
+        `${PICK_PREFIX}${record.point.id}`,
+        { ...record, carrier: { show: true } },
+      ]),
+    );
+    // The set's old items go with the replacement; a read redraws them all.
+    state.points.set(
+      [...next].map(([id, record]) =>
+        pointOf(id, record, id === state.selectedId),
+      ),
+    );
+    // Before the context store hears of a dropped record: its event ends a
+    // selection through `releaseSelection`, which must not draw that point again.
     state.records = next;
-    if (state.selectedId && !next.has(state.selectedId)) {
-      state.selectedId = null;
-      clearSelectedEntityContextForLayer(LAYER_ID);
-    } else if (state.selectedId) {
-      // A refreshed forecast rewrites the open card.
-      selectRecord(state.selectedId);
-    }
+    for (const [id, record] of next) registerContext(id, record);
+    removeEntityContextsForLayer(LAYER_ID, { retainIds: new Set(next.keys()) });
+    if (state.selectedId && !next.has(state.selectedId)) releaseSelection();
+    // A refreshed forecast rewrites the open card.
+    else if (state.selectedId) select(state.selectedId);
     // Open-Meteo's licence asks for the linked credit beside displayed data.
     if (next.size)
       services.credits?.showOnScreenCredit?.(
@@ -215,17 +189,15 @@ export function createRiverDischargeLayer({ source, services } = {}) {
         ),
       );
     else services.credits?.hideOnScreenCredit?.(state.viewer, LAYER_ID);
-    governorRequestRender('river-discharge-render');
+    requestRender('river-discharge-render');
   }
 
   function clearRendered() {
-    state.dataSource?.entities.removeAll();
+    state.points?.set([]);
     state.records = new Map();
-    if (state.selectedId) clearSelectedEntityContextForLayer(LAYER_ID);
-    state.selectedId = null;
     removeEntityContextsForLayer(LAYER_ID);
     services.credits?.hideOnScreenCredit?.(state.viewer, LAYER_ID);
-    governorRequestRender('river-discharge-render');
+    requestRender('river-discharge-render');
   }
 
   function cardDetails({ point, outlook }) {
@@ -286,50 +258,78 @@ export function createRiverDischargeLayer({ source, services } = {}) {
     return lines;
   }
 
-  function selectRecord(id) {
-    const entity = state.dataSource?.entities.getById(id);
+  function publishCard() {
+    const record = state.records.get(state.selectedId);
+    if (!record || !overlayHost) return;
+    overlayHost.setEntries(
+      LAYER_ID,
+      [
+        selectedCard({
+          id: `river-card:${record.point.id}`,
+          // The river name stays as Natural Earth spells it.
+          title: record.point.name,
+          details: cardDetails(record),
+          accent: RIVER_OUTLOOK_COLORS[record.outlook.level],
+          position: fromDegrees(record.point.lon, record.point.lat),
+          // Hit-testable, so a click on the card keeps the selection rather
+          // than falling through to the ground under it.
+          interactive: true,
+        }),
+      ],
+      SELECTED_CARD_SOURCE_OPTIONS,
+    );
+    overlayHost.setVisible(LAYER_ID, true);
+  }
+
+  /** Draw one point as selected or not. */
+  function highlight(id, selected) {
     const record = state.records.get(id);
-    if (!entity || !record) return false;
+    if (record) state.points?.upsert([pointOf(id, record, selected)]);
+  }
+
+  function select(id) {
+    const record = state.records.get(id);
+    if (!record) return false;
     if (state.selectedId && state.selectedId !== id) releaseSelection();
     state.selectedId = id;
-    setAppearance(entity, record, true);
-    const anchor = Cesium.Cartesian3.fromDegrees(
-      record.point.lon,
-      record.point.lat,
-      0,
-    );
-    entity.gevTrackedId = id;
-    entity.gevDisplayPosition = () => anchor;
-    entity.gevLabelModel = {
-      // The river name stays as Natural Earth spells it.
-      title: record.point.name,
-      details: cardDetails(record),
-      accent: RIVER_OUTLOOK_COLORS[record.outlook.level],
-      cardStyle: 'tactical',
-      selected: true,
-      leaderStyle: 'elbow',
-      anchorRadiusPx: 8,
-      anchorRadiusScale: null,
-    };
-    selectEntityContext(entity);
-    governorRequestRender('river-discharge-selection');
+    highlight(id, true);
+    publishCard();
+    selectEntityContext(record.carrier);
+    requestRender('river-discharge-selection');
     return true;
   }
 
   function releaseSelection() {
     const id = state.selectedId;
     if (!id) return;
-    const entity = state.dataSource?.entities.getById(id);
-    const record = state.records.get(id);
-    if (entity && record) setAppearance(entity, record, false);
     state.selectedId = null;
+    highlight(id, false);
+    overlayHost?.clearSource(LAYER_ID);
     clearSelectedEntityContextForLayer(LAYER_ID);
-    governorRequestRender('river-discharge-selection');
+    requestRender('river-discharge-selection');
   }
 
   function syncContextSelection() {
     if (state.selectedId && getSelectedEntityContext()?.id !== state.selectedId)
       releaseSelection();
+  }
+
+  function onClick(click) {
+    if (!state.enabled) return;
+    // The card painted on top takes the click: ours keeps the selection;
+    // another layer's is that layer's click.
+    if (picking.clickCard(click)) return;
+    const hit = click.drawHit;
+    const id =
+      hit?.set === state.points?.id && state.records.has(hit.id)
+        ? hit.id
+        : null;
+    if (id) {
+      if (id === state.selectedId) releaseSelection();
+      else select(id);
+      return;
+    }
+    releaseSelection();
   }
 
   function scheduleLoad() {
@@ -349,7 +349,7 @@ export function createRiverDischargeLayer({ source, services } = {}) {
     const request = new AbortController();
     state.request = request;
     state.loading = true;
-    governorRequestRender('river-discharge-status');
+    requestRender('river-discharge-status');
     try {
       const snapshot = await source.getOutlook(viewBox(), {
         signal: request.signal,
@@ -391,7 +391,7 @@ export function createRiverDischargeLayer({ source, services } = {}) {
         state.request = null;
         state.loading = false;
       }
-      governorRequestRender('river-discharge-status');
+      requestRender('river-discharge-status');
     }
   }
 
@@ -416,38 +416,38 @@ export function createRiverDischargeLayer({ source, services } = {}) {
       if (state.viewer)
         throw new Error('River discharge outlook is already initialized');
       state.viewer = viewer;
-      state.dataSource = new Cesium.CustomDataSource(LAYER_ID);
-      state.dataSource.show = false;
-      viewer.dataSources.add(state.dataSource);
-      state.moveEndRemove =
-        viewer.camera.moveEnd.addEventListener(scheduleLoad);
-      state.preRenderRemove =
-        viewer.scene.preRender?.addEventListener?.(cullFarSide) || null;
+      // One set for every river point; the renderer hides the far side of
+      // the globe, as the points are drawn with no depth test.
+      state.points = drawOf(viewer).points({
+        id: `${LAYER_ID}:points`,
+        show: false,
+        horizonCull: true,
+        clampTo: 'both',
+      });
+      state.removeMoveEnd =
+        findCamera(viewer)?.on('moveEnd', scheduleLoad) ?? null;
+      overlayHost?.setVisible(LAYER_ID, false);
       for (const event of [
         'gev:entity-selected',
         'gev:entity-selection-cleared',
       ])
         globalThis.window?.addEventListener?.(event, syncContextSelection);
-      state.clickHandler = new Cesium.ScreenSpaceEventHandler(
-        viewer.scene.canvas,
-      );
-      state.clickHandler.setInputAction((click) => {
-        if (!isPointerFree() || !state.enabled) return;
-        const picked = viewer.scene.pick(click.position);
-        const id = typeof picked?.id?.id === 'string' ? picked.id.id : null;
-        if (id && state.records.has(id) && id !== state.selectedId)
-          selectRecord(id);
-        else if (state.selectedId) releaseSelection();
-      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
     },
 
     enable() {
       if (state.enabled) return;
       state.enabled = true;
-      registerPickOwner(LAYER_ID, (id) => state.records.has(id));
+      if (state.points) state.points.show = true;
+      overlayHost?.setVisible(LAYER_ID, true);
+      picking.registerPickOwner(LAYER_ID, (id) => state.records.has(id));
+      // A viewer with no renderer input bound takes no clicks.
+      try {
+        state.removeClicks = input(state.viewer)?.onClick(onClick) ?? null;
+      } catch {
+        state.removeClicks = null;
+      }
       clearInterval(state.pollTimer);
       state.pollTimer = setInterval(loadOutlook, RIVER_DISCHARGE_POLL_MS);
-      if (state.dataSource) state.dataSource.show = true;
     },
 
     disable() {
@@ -459,10 +459,13 @@ export function createRiverDischargeLayer({ source, services } = {}) {
       state.debounceTimer = null;
       clearInterval(state.pollTimer);
       state.pollTimer = null;
-      unregisterPickOwner(LAYER_ID);
+      state.removeClicks?.();
+      state.removeClicks = null;
+      picking.unregisterPickOwner(LAYER_ID);
       releaseSelection();
       clearRendered();
-      if (state.dataSource) state.dataSource.show = false;
+      overlayHost?.setVisible(LAYER_ID, false);
+      if (state.points) state.points.show = false;
       state.status = 'idle';
       state.error = null;
       state.stale = false;
@@ -475,26 +478,20 @@ export function createRiverDischargeLayer({ source, services } = {}) {
 
     /** Select a displayed point by id (QA and voice); false when absent. */
     select(id) {
-      return state.enabled ? selectRecord(id) : false;
+      return state.enabled ? select(`${PICK_PREFIX}${id}`) : false;
     },
 
-    destroy(viewer = state.viewer) {
+    destroy() {
       this.disable();
-      state.moveEndRemove?.();
-      state.moveEndRemove = null;
-      state.preRenderRemove?.();
-      state.preRenderRemove = null;
-      state.occluder = null;
+      state.removeMoveEnd?.();
+      state.removeMoveEnd = null;
       for (const event of [
         'gev:entity-selected',
         'gev:entity-selection-cleared',
       ])
         globalThis.window?.removeEventListener?.(event, syncContextSelection);
-      state.clickHandler?.destroy();
-      state.clickHandler = null;
-      if (state.dataSource && viewer)
-        viewer.dataSources.remove(state.dataSource, true);
-      state.dataSource = null;
+      state.points?.dispose();
+      state.points = null;
       state.viewer = null;
       state.lastUpdate = null;
       state.observedAt = null;
