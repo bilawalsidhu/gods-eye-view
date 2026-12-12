@@ -15,7 +15,7 @@ import {
   rampTrackGradient,
   sliderPositionForFrp,
 } from '../../data/firmsIntensity.js';
-import { formatNumber, t } from '../../i18n/index.js';
+import { formatNumber, msg, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
 import {
   LOD_LEVELS,
@@ -423,6 +423,14 @@ export function createQueries({
               t('<1h', { context: 'age' }),
           })
         : t('STALE');
+      // The same states as English data for `error`, which voice, the analyst
+      // and the HUD summary read; the Layers panel translates it back
+      // (translateFeedError, ui/statusText.js).
+      const staleError = layerState._lastUpdate
+        ? `STALE · cached ${
+            components.model.formatAge(now - layerState._lastUpdate) || '<1h'
+          }`
+        : msg('STALE');
       let loadingLabel = '';
       if (layerState._loading) {
         loadingLabel = layerState._fires.length
@@ -460,9 +468,9 @@ export function createQueries({
         // the operator can take.
         keyRequired: layerState._keyRequired,
         error: layerState._keyRequired
-          ? t('KEY REQUIRED')
+          ? msg('KEY REQUIRED')
           : layerState._stale
-            ? staleText
+            ? staleError
             : layerState._error,
         loadingLabel,
       };

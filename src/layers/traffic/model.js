@@ -444,15 +444,20 @@ export function createModel({ state: layerState, services, parts }) {
     // that meaning.
     const mode = liveMode ? 'live' : 'sim';
     if (liveMode && flowError) {
-      // One string for both fields. The manager's meta line renders `error` and
-      // drops `loadingLabel` in its error branch, so the owner's SIMULATED copy
-      // has to BE the error text or the steady state reverts to a bare
-      // "TomTom daily budget reached" that never says what is on screen.
+      // The same sentence in both fields. The manager's meta line renders
+      // `error` and drops `loadingLabel` in its error branch, so the owner's
+      // SIMULATED copy has to BE the error text or the steady state reverts to
+      // a bare "TomTom daily budget reached" that never says what is on screen.
       // The reason is ours (flow.js marks it) or carries an HTTP code.
-      const degraded = t('SIMULATED — {reason}', {
-        reason: translateKnown(flowError),
-      });
-      return { mode, error: degraded, loadingLabel: degraded };
+      // `error` is English data for voice, the analyst and the HUD summary;
+      // the Layers panel shows it translated (translateFeedError).
+      return {
+        mode,
+        error: `SIMULATED — ${flowError}`,
+        loadingLabel: t('SIMULATED — {reason}', {
+          reason: translateKnown(flowError),
+        }),
+      };
     }
     // Cached proxy tiles (TomTom budget spent or upstream failing) are not live.
     if (liveMode && stale && !fetching) {
