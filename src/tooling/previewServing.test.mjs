@@ -116,6 +116,7 @@ test('real dev and built-preview servers serve provider JSON and terminate unkno
         ['/api/firms/status', 200],
         ['/api/air-quality/openaq', 428],
         ['/api/fire-perimeters/inciweb/publication/invalid', 400],
+        ['/api/nwps/gauge/invalid', 400],
         ['/api/gnss-integrity?lat=invalid', 400],
         ['/api/ghostmaps/unknown', 404],
         ['/api/inaturalist/unknown', 404],

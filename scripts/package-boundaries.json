@@ -6713,7 +6713,12 @@
       "src/app/recentImageryWorkflow.js",
       "src/ui/views/panels/RecentImageryRunPanel.vue",
       "src/ui/imageryHost.js",
-      "src/layers/recentImagery/placeArea.js"
+      "src/layers/recentImagery/placeArea.js",
+      "src/app/layers/riverGauges.js",
+      "src/layers/riverGauges/cards.js",
+      "src/layers/riverGauges/index.js",
+      "src/layers/riverGauges/records.js",
+      "src/layers/riverGauges/source.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7702,7 +7707,12 @@
       "src/ui/vueRuntime.js",
       "src/worldFocus.js",
       "src/layers/recentImagery/sclCloud.js",
-      "src/layers/recentImagery/siteCloud.js"
+      "src/layers/recentImagery/siteCloud.js",
+      "src/app/layers/riverGauges.js",
+      "src/layers/riverGauges/cards.js",
+      "src/layers/riverGauges/index.js",
+      "src/layers/riverGauges/records.js",
+      "src/layers/riverGauges/source.js"
     ],
     "external": [
       "@jtarrio/signals",

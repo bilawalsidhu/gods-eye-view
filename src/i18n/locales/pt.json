@@ -5327,5 +5327,67 @@
   "Drawing an area: click its corners on the map.": "Desenhando uma área: clique nos cantos no mapa.",
   "Drawing freehand: press and drag round the area.": "Desenhando à mão livre: pressione e arraste em volta da área.",
   "Drawing a line: click its points on the map.": "Desenhando uma linha: clique nos pontos no mapa.",
-  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica."
+  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica.",
+  "action {stage}": "ação {stage}",
+  "minor {stage}": "menor {stage}",
+  "moderate {stage}": "moderada {stage}",
+  "major {stage}": "maior {stage}",
+  "Stage {value}": "Nível {value}",
+  "Flow {value}": "Vazão {value}",
+  "Flood stages ({unit}): {stages}": "Níveis de cheia ({unit}): {stages}",
+  "RIVER GAUGE · NWS {lid}": "ESTAÇÃO FLUVIAL · NWS {lid}",
+  "{reading} · observed {age}": "{reading} · observado {age}",
+  "No current reading": "Sem leitura atual",
+  "Forecast {reading} · {category} · {when}": "Previsão {reading} · {category} · {when}",
+  "Loading flood stages…": "Carregando os níveis de cheia…",
+  "Flood stages unavailable": "Níveis de cheia indisponíveis",
+  "Out of service": "Fora de serviço",
+  "No flood stages defined": "Nenhum nível de cheia definido",
+  "Recent crest {stage} on {date}": "Pico recente de {stage} em {date}",
+  "Highest crest {stage} on {date}": "Pico máximo de {stage} em {date}",
+  "USGS site {id}": "Estação USGS {id}",
+  "NWPS gauge page ↗ · click card to open": "Página da estação no NWPS ↗ · clique no cartão para abrir",
+  "Open {name} on the NWPS gauge page": "Abrir {name} na página da estação no NWPS",
+  "NOAA NWPS · OBSERVED": "NOAA NWPS · OBSERVADO",
+  "River gauge source unavailable": "Fonte das estações fluviais indisponível",
+  "SHOW MOST SEVERE": "MOSTRAR A MAIS GRAVE",
+  "Stop following the current object before navigating to a gauge": "Pare de seguir o objeto atual antes de ir a uma estação",
+  "Move to the most severe flooding gauge and show its details": "Ir à estação com a cheia mais grave e mostrar seus detalhes",
+  "Colour shows the NWS flood category of the latest reading. Categories come from NOAA; they are not flood warnings. Click a gauge for its flood stages and crests.": "A cor mostra a categoria de cheia do NWS da última leitura. As categorias vêm da NOAA; não são alertas de cheia. Clique em uma estação para ver seus níveis de cheia e picos.",
+  "{count} major": {
+    "one": "{count} com cheia maior",
+    "many": "{count} com cheia maior",
+    "other": "{count} com cheia maior"
+  },
+  "{count} moderate": {
+    "one": "{count} com cheia moderada",
+    "many": "{count} com cheia moderada",
+    "other": "{count} com cheia moderada"
+  },
+  "{count} minor": {
+    "one": "{count} com cheia menor",
+    "many": "{count} com cheia menor",
+    "other": "{count} com cheia menor"
+  },
+  "{count} at action": {
+    "one": "{count} no nível de ação",
+    "many": "{count} no nível de ação",
+    "other": "{count} no nível de ação"
+  },
+  "{count} gauges": {
+    "one": "{count} estação",
+    "many": "{count} de estações",
+    "other": "{count} estações"
+  },
+  "none in flood": "nenhuma em cheia",
+  "building the national gauge snapshot": "criando o instantâneo nacional das estações",
+  "Some regions not refreshed": "Algumas regiões não atualizadas",
+  "Major flooding": "Cheia maior",
+  "Moderate flooding": "Cheia moderada",
+  "Minor flooding": "Cheia menor",
+  "Near flood stage (action)": "Perto do nível de cheia (ação)",
+  "Below low-water threshold": "Abaixo do limite de águas baixas",
+  "Below flood stage": "Abaixo do nível de cheia",
+  "Reading not current": "Leitura não atual",
+  "River Flood Gauges": "Estações de cheia dos rios"
 }

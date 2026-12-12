@@ -5327,5 +5327,67 @@
   "Drawing an area: click its corners on the map.": "ציור אזור: לחצו על פינותיו במפה.",
   "Drawing freehand: press and drag round the area.": "ציור חופשי: לחצו וגררו סביב האזור.",
   "Drawing a line: click its points on the map.": "ציור קו: לחצו על נקודותיו במפה.",
-  "Drawing a pin: click where it goes.": "הצבת סיכה: לחצו היכן שהיא תהיה."
+  "Drawing a pin: click where it goes.": "הצבת סיכה: לחצו היכן שהיא תהיה.",
+  "action {stage}": "פעולה {stage}",
+  "minor {stage}": "קל {stage}",
+  "moderate {stage}": "בינוני {stage}",
+  "major {stage}": "חמור {stage}",
+  "Stage {value}": "מפלס {value}",
+  "Flow {value}": "ספיקה {value}",
+  "Flood stages ({unit}): {stages}": "מפלסי הצפה ({unit}): {stages}",
+  "RIVER GAUGE · NWS {lid}": "תחנת מדידה בנהר · NWS {lid}",
+  "{reading} · observed {age}": "{reading} · נמדד {age}",
+  "No current reading": "אין קריאה עדכנית",
+  "Forecast {reading} · {category} · {when}": "תחזית {reading} · {category} · {when}",
+  "Loading flood stages…": "טוען מפלסי הצפה…",
+  "Flood stages unavailable": "מפלסי ההצפה אינם זמינים",
+  "Out of service": "מחוץ לשירות",
+  "No flood stages defined": "לא הוגדרו מפלסי הצפה",
+  "Recent crest {stage} on {date}": "שיא אחרון {stage} ב-{date}",
+  "Highest crest {stage} on {date}": "השיא הגבוה ביותר {stage} ב-{date}",
+  "USGS site {id}": "תחנת USGS {id}",
+  "NWPS gauge page ↗ · click card to open": "דף התחנה ב-NWPS ↗ · לחצו על הכרטיס כדי לפתוח",
+  "Open {name} on the NWPS gauge page": "פתיחת {name} בדף התחנה ב-NWPS",
+  "NOAA NWPS · OBSERVED": "NOAA NWPS · נצפה",
+  "River gauge source unavailable": "מקור תחנות המדידה בנהרות אינו זמין",
+  "SHOW MOST SEVERE": "הצג את החמור ביותר",
+  "Stop following the current object before navigating to a gauge": "הפסיקו לעקוב אחרי העצם הנוכחי לפני המעבר לתחנה",
+  "Move to the most severe flooding gauge and show its details": "מעבר לתחנה עם ההצפה החמורה ביותר והצגת פרטיה",
+  "Colour shows the NWS flood category of the latest reading. Categories come from NOAA; they are not flood warnings. Click a gauge for its flood stages and crests.": "הצבע מראה את קטגוריית ההצפה של NWS לפי הקריאה האחרונה. הקטגוריות מגיעות מ-NOAA; הן אינן התראות הצפה. לחצו על תחנה כדי לראות את מפלסי ההצפה והשיאים שלה.",
+  "{count} major": {
+    "one": "{count} עם הצפה חמורה",
+    "two": "{count} עם הצפה חמורה",
+    "other": "{count} עם הצפה חמורה"
+  },
+  "{count} moderate": {
+    "one": "{count} עם הצפה בינונית",
+    "two": "{count} עם הצפה בינונית",
+    "other": "{count} עם הצפה בינונית"
+  },
+  "{count} minor": {
+    "one": "{count} עם הצפה קלה",
+    "two": "{count} עם הצפה קלה",
+    "other": "{count} עם הצפה קלה"
+  },
+  "{count} at action": {
+    "one": "{count} ברמת פעולה",
+    "two": "{count} ברמת פעולה",
+    "other": "{count} ברמת פעולה"
+  },
+  "{count} gauges": {
+    "one": "{count} תחנה",
+    "two": "{count} תחנות",
+    "other": "{count} תחנות"
+  },
+  "none in flood": "אין תחנות בהצפה",
+  "building the national gauge snapshot": "בונה את תמונת המצב הארצית של התחנות",
+  "Some regions not refreshed": "אזורים מסוימים לא עודכנו",
+  "Major flooding": "הצפה חמורה",
+  "Moderate flooding": "הצפה בינונית",
+  "Minor flooding": "הצפה קלה",
+  "Near flood stage (action)": "קרוב למפלס ההצפה (פעולה)",
+  "Below low-water threshold": "מתחת לסף המים הנמוכים",
+  "Below flood stage": "מתחת למפלס ההצפה",
+  "Reading not current": "הקריאה אינה עדכנית",
+  "River Flood Gauges": "תחנות הצפה בנהרות"
 }

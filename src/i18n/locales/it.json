@@ -5327,5 +5327,67 @@
   "Drawing an area: click its corners on the map.": "Disegno di un’area: fai clic sui suoi angoli sulla mappa.",
   "Drawing freehand: press and drag round the area.": "Disegno a mano libera: tieni premuto e trascina intorno all’area.",
   "Drawing a line: click its points on the map.": "Disegno di una linea: fai clic sui suoi punti sulla mappa.",
-  "Drawing a pin: click where it goes.": "Posa di un segnaposto: fai clic dove va."
+  "Drawing a pin: click where it goes.": "Posa di un segnaposto: fai clic dove va.",
+  "action {stage}": "azione {stage}",
+  "minor {stage}": "minore {stage}",
+  "moderate {stage}": "moderata {stage}",
+  "major {stage}": "maggiore {stage}",
+  "Stage {value}": "Livello {value}",
+  "Flow {value}": "Portata {value}",
+  "Flood stages ({unit}): {stages}": "Livelli di piena ({unit}): {stages}",
+  "RIVER GAUGE · NWS {lid}": "IDROMETRO · NWS {lid}",
+  "{reading} · observed {age}": "{reading} · rilevato {age}",
+  "No current reading": "Nessuna lettura attuale",
+  "Forecast {reading} · {category} · {when}": "Previsione {reading} · {category} · {when}",
+  "Loading flood stages…": "Caricamento dei livelli di piena…",
+  "Flood stages unavailable": "Livelli di piena non disponibili",
+  "Out of service": "Fuori servizio",
+  "No flood stages defined": "Nessun livello di piena definito",
+  "Recent crest {stage} on {date}": "Picco recente di {stage} il {date}",
+  "Highest crest {stage} on {date}": "Picco massimo di {stage} il {date}",
+  "USGS site {id}": "Stazione USGS {id}",
+  "NWPS gauge page ↗ · click card to open": "Pagina dell'idrometro su NWPS ↗ · fai clic sulla scheda per aprirla",
+  "Open {name} on the NWPS gauge page": "Apri {name} nella pagina dell'idrometro NWPS",
+  "NOAA NWPS · OBSERVED": "NOAA NWPS · OSSERVATO",
+  "River gauge source unavailable": "Fonte degli idrometri non disponibile",
+  "SHOW MOST SEVERE": "MOSTRA IL PIÙ GRAVE",
+  "Stop following the current object before navigating to a gauge": "Smetti di seguire l'oggetto attuale prima di spostarti su un idrometro",
+  "Move to the most severe flooding gauge and show its details": "Vai all'idrometro con la piena più grave e mostra i suoi dettagli",
+  "Colour shows the NWS flood category of the latest reading. Categories come from NOAA; they are not flood warnings. Click a gauge for its flood stages and crests.": "Il colore indica la categoria di piena NWS dell'ultima lettura. Le categorie vengono dalla NOAA; non sono allerte di piena. Fai clic su un idrometro per vedere i suoi livelli di piena e i suoi picchi.",
+  "{count} major": {
+    "one": "{count} con piena maggiore",
+    "many": "{count} con piena maggiore",
+    "other": "{count} con piena maggiore"
+  },
+  "{count} moderate": {
+    "one": "{count} con piena moderata",
+    "many": "{count} con piena moderata",
+    "other": "{count} con piena moderata"
+  },
+  "{count} minor": {
+    "one": "{count} con piena minore",
+    "many": "{count} con piena minore",
+    "other": "{count} con piena minore"
+  },
+  "{count} at action": {
+    "one": "{count} al livello di azione",
+    "many": "{count} al livello di azione",
+    "other": "{count} al livello di azione"
+  },
+  "{count} gauges": {
+    "one": "{count} idrometro",
+    "many": "{count} di idrometri",
+    "other": "{count} idrometri"
+  },
+  "none in flood": "nessuno in piena",
+  "building the national gauge snapshot": "creazione dell'istantanea nazionale degli idrometri",
+  "Some regions not refreshed": "Alcune regioni non aggiornate",
+  "Major flooding": "Piena maggiore",
+  "Moderate flooding": "Piena moderata",
+  "Minor flooding": "Piena minore",
+  "Near flood stage (action)": "Vicino al livello di piena (azione)",
+  "Below low-water threshold": "Sotto la soglia di magra",
+  "Below flood stage": "Sotto il livello di piena",
+  "Reading not current": "Lettura non attuale",
+  "River Flood Gauges": "Idrometri di piena dei fiumi"
 }

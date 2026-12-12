@@ -5197,5 +5197,59 @@
   "Drawing an area: click its corners on the map.": "Ritar ett område: klicka på dess hörn på kartan.",
   "Drawing freehand: press and drag round the area.": "Ritar på fri hand: håll ned och dra runt området.",
   "Drawing a line: click its points on the map.": "Ritar en linje: klicka på dess punkter på kartan.",
-  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara."
+  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara.",
+  "action {stage}": "åtgärd {stage}",
+  "minor {stage}": "liten {stage}",
+  "moderate {stage}": "måttlig {stage}",
+  "major {stage}": "stor {stage}",
+  "Stage {value}": "Nivå {value}",
+  "Flow {value}": "Flöde {value}",
+  "Flood stages ({unit}): {stages}": "Översvämningsnivåer ({unit}): {stages}",
+  "RIVER GAUGE · NWS {lid}": "VATTENSTÅNDSSTATION · NWS {lid}",
+  "{reading} · observed {age}": "{reading} · observerad {age}",
+  "No current reading": "Ingen aktuell avläsning",
+  "Forecast {reading} · {category} · {when}": "Prognos {reading} · {category} · {when}",
+  "Loading flood stages…": "Läser in översvämningsnivåer…",
+  "Flood stages unavailable": "Översvämningsnivåer saknas",
+  "Out of service": "Ur drift",
+  "No flood stages defined": "Inga översvämningsnivåer definierade",
+  "Recent crest {stage} on {date}": "Senaste topp {stage} den {date}",
+  "Highest crest {stage} on {date}": "Högsta topp {stage} den {date}",
+  "USGS site {id}": "USGS-station {id}",
+  "NWPS gauge page ↗ · click card to open": "Stationens NWPS-sida ↗ · klicka på kortet för att öppna",
+  "Open {name} on the NWPS gauge page": "Öppna {name} på stationens NWPS-sida",
+  "NOAA NWPS · OBSERVED": "NOAA NWPS · OBSERVERAD",
+  "River gauge source unavailable": "Källan för vattenståndsstationer är inte tillgänglig",
+  "SHOW MOST SEVERE": "VISA DEN ALLVARLIGASTE",
+  "Stop following the current object before navigating to a gauge": "Sluta följa det aktuella objektet innan du går till en station",
+  "Move to the most severe flooding gauge and show its details": "Gå till stationen med den allvarligaste översvämningen och visa dess detaljer",
+  "Colour shows the NWS flood category of the latest reading. Categories come from NOAA; they are not flood warnings. Click a gauge for its flood stages and crests.": "Färgen visar NWS översvämningskategori för den senaste avläsningen. Kategorierna kommer från NOAA; de är inga översvämningsvarningar. Klicka på en station för dess översvämningsnivåer och toppar.",
+  "{count} major": {
+    "one": "{count} med stor översvämning",
+    "other": "{count} med stor översvämning"
+  },
+  "{count} moderate": {
+    "one": "{count} med måttlig översvämning",
+    "other": "{count} med måttlig översvämning"
+  },
+  "{count} minor": {
+    "one": "{count} med liten översvämning",
+    "other": "{count} med liten översvämning"
+  },
+  "{count} at action": {
+    "one": "{count} på åtgärdsnivå",
+    "other": "{count} på åtgärdsnivå"
+  },
+  "{count} gauges": { "one": "{count} station", "other": "{count} stationer" },
+  "none in flood": "ingen i översvämning",
+  "building the national gauge snapshot": "bygger den nationella stationsbilden",
+  "Some regions not refreshed": "Vissa regioner är inte uppdaterade",
+  "Major flooding": "Stor översvämning",
+  "Moderate flooding": "Måttlig översvämning",
+  "Minor flooding": "Liten översvämning",
+  "Near flood stage (action)": "Nära översvämningsnivån (åtgärd)",
+  "Below low-water threshold": "Under tröskeln för lågvatten",
+  "Below flood stage": "Under översvämningsnivån",
+  "Reading not current": "Avläsningen är inte aktuell",
+  "River Flood Gauges": "Översvämningsstationer i floder"
 }

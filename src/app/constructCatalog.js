@@ -26,6 +26,7 @@ import { createApplicationInstallations } from './layers/militaryInstallations.j
 import { createApplicationSatellites } from './layers/satellites.js';
 import { createApplicationLaunches } from './layers/rocketLaunches.js';
 import { createApplicationAlpr } from './layers/alprCameras.js';
+import { createApplicationRiverGauges } from './layers/riverGauges.js';
 import { createApplicationLocalAdsb } from './layers/localAdsb.js';
 import { createApplicationAwareness } from './layers/militaryAwareness.js';
 import { createApplicationFirms } from './layers/firms.js';
@@ -201,6 +202,7 @@ export function createApplicationCatalog({
           source: sources['wildlife-sightings'],
           groundFloor: surface.groundFloor,
         }),
+        createApplicationRiverGauges({ source: sources['river-gauges'] }),
         createApplicationAlpr({
           surface,
           source: sources.alpr,

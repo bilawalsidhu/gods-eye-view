@@ -5457,5 +5457,72 @@
   "Drawing an area: click its corners on the map.": "Малюється область: клацайте її кути на карті.",
   "Drawing freehand: press and drag round the area.": "Малювання від руки: затисніть і обведіть область.",
   "Drawing a line: click its points on the map.": "Малюється лінія: клацайте її точки на карті.",
-  "Drawing a pin: click where it goes.": "Ставиться мітка: клацніть, де вона буде."
+  "Drawing a pin: click where it goes.": "Ставиться мітка: клацніть, де вона буде.",
+  "action {stage}": "готовність {stage}",
+  "minor {stage}": "слабке {stage}",
+  "moderate {stage}": "помірне {stage}",
+  "major {stage}": "сильне {stage}",
+  "Stage {value}": "Рівень {value}",
+  "Flow {value}": "Витрата {value}",
+  "Flood stages ({unit}): {stages}": "Рівні затоплення ({unit}): {stages}",
+  "RIVER GAUGE · NWS {lid}": "ГІДРОПОСТ · NWS {lid}",
+  "{reading} · observed {age}": "{reading} · виміряно {age}",
+  "No current reading": "Немає поточних показань",
+  "Forecast {reading} · {category} · {when}": "Прогноз {reading} · {category} · {when}",
+  "Loading flood stages…": "Завантаження рівнів затоплення…",
+  "Flood stages unavailable": "Рівні затоплення недоступні",
+  "Out of service": "Не працює",
+  "No flood stages defined": "Рівні затоплення не задано",
+  "Recent crest {stage} on {date}": "Нещодавній пік {stage}, {date}",
+  "Highest crest {stage} on {date}": "Найвищий пік {stage}, {date}",
+  "USGS site {id}": "Станція USGS {id}",
+  "NWPS gauge page ↗ · click card to open": "Сторінка гідропоста NWPS ↗ · натисніть картку, щоб відкрити",
+  "Open {name} on the NWPS gauge page": "Відкрити {name} на сторінці гідропоста NWPS",
+  "NOAA NWPS · OBSERVED": "NOAA NWPS · СПОСТЕРЕЖЕННЯ",
+  "River gauge source unavailable": "Джерело даних гідропостів недоступне",
+  "SHOW MOST SEVERE": "ПОКАЗАТИ НАЙНЕБЕЗПЕЧНІШИЙ",
+  "Stop following the current object before navigating to a gauge": "Перестаньте стежити за поточним об'єктом, перш ніж переходити до гідропоста",
+  "Move to the most severe flooding gauge and show its details": "Перейти до гідропоста з найсильнішим затопленням і показати відомості про нього",
+  "Colour shows the NWS flood category of the latest reading. Categories come from NOAA; they are not flood warnings. Click a gauge for its flood stages and crests.": "Колір показує категорію затоплення NWS за останнім виміром. Категорії дає NOAA; це не попередження про повінь. Натисніть гідропост, щоб побачити рівні затоплення та піки.",
+  "{count} major": {
+    "one": "{count} із сильним затопленням",
+    "few": "{count} із сильним затопленням",
+    "many": "{count} із сильним затопленням",
+    "other": "{count} із сильним затопленням"
+  },
+  "{count} moderate": {
+    "one": "{count} із помірним затопленням",
+    "few": "{count} із помірним затопленням",
+    "many": "{count} із помірним затопленням",
+    "other": "{count} із помірним затопленням"
+  },
+  "{count} minor": {
+    "one": "{count} зі слабким затопленням",
+    "few": "{count} зі слабким затопленням",
+    "many": "{count} зі слабким затопленням",
+    "other": "{count} зі слабким затопленням"
+  },
+  "{count} at action": {
+    "one": "{count} на рівні готовності",
+    "few": "{count} на рівні готовності",
+    "many": "{count} на рівні готовності",
+    "other": "{count} на рівні готовності"
+  },
+  "{count} gauges": {
+    "one": "{count} гідропост",
+    "few": "{count} гідропости",
+    "many": "{count} гідропостів",
+    "other": "{count} гідропоста"
+  },
+  "none in flood": "затоплень немає",
+  "building the national gauge snapshot": "збирання загальнонаціонального знімка гідропостів",
+  "Some regions not refreshed": "Деякі регіони не оновлено",
+  "Major flooding": "Сильне затоплення",
+  "Moderate flooding": "Помірне затоплення",
+  "Minor flooding": "Слабке затоплення",
+  "Near flood stage (action)": "Близько до рівня затоплення (готовність)",
+  "Below low-water threshold": "Нижче порога маловоддя",
+  "Below flood stage": "Нижче рівня затоплення",
+  "Reading not current": "Показання застаріли",
+  "River Flood Gauges": "Річкові гідропости"
 }

@@ -173,3 +173,15 @@ test('disabled layers, trails and empty picks never resolve', () => {
   assert.equal(resolvePickedContext(hit('unknown'), { dataManager: manager() }), null);
   assert.equal(pickedKindForLayer('ais-live-vessels'), 'vessel');
 });
+
+test('a river gauge selects through its own card, so Context names nothing', () => {
+  // The layer owns its points and opens its own map card; a second, generic
+  // Context card labelled with the raw pick id would repeat it.
+  registerPickOwner('river-gauges', (id) => id.startsWith('river-gauge:'));
+  const dataManager = manager({ enabled: new Set(['river-gauges']) });
+  assert.equal(
+    resolvePickedContext({ set: 'river-gauges:1:points', id: 'river-gauge:MODR1', surface: false }, { dataManager }),
+    null,
+  );
+  unregisterPickOwner('river-gauges');
+});

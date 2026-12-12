@@ -28,6 +28,7 @@ import { adsbLolProxy } from './aircraft/adsb-lol.js';
 import { aisLiveProxy } from './vessels/ais-live.js';
 import { trackBackfillProxies } from './aircraft/tracks.js';
 import { openAiRealtimeProxy } from './openai.js';
+import { nwpsProxy } from './nwps.js';
 import { geminiLiveProxy } from './gemini.js';
 import { googlePlacesContextProxy } from './places.js';
 import { mapillaryProxy } from './mapillary.js';
@@ -100,6 +101,7 @@ function localProviderPlugins({
     airQualityModelProxy(),
     mapillaryProxy(),
     firePerimetersProxy(),
+    nwpsProxy(),
     gnssIntegrityProxy(),
     libraryProxy(),
     ghostMapsProxy(),

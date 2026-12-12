@@ -106,7 +106,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // and clarifies kind="region" vs kind="radius" and sortBy field names.
     // run_workflow adds one tool, then areaId and buffer_km.
     // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
-    'd98b6cebe2c7db1061d09959a4c2d3e117b2d59e449daf87f6c550395afb7791',
+    // River Flood Gauges (NOAA NWPS) add their id to the layer enums and
+    // their query fields to the analyst_query description.
+    '3908c8dc52dd77ce666a51b68f5cbaa8b93dfd4b83d29dc8347f6fb99c557858',
   );
 });
 

@@ -5327,5 +5327,67 @@
   "Drawing an area: click its corners on the map.": "Tracé d’une zone : cliquez ses coins sur la carte.",
   "Drawing freehand: press and drag round the area.": "Tracé à main levée : maintenez et tracez autour de la zone.",
   "Drawing a line: click its points on the map.": "Tracé d’une ligne : cliquez ses points sur la carte.",
-  "Drawing a pin: click where it goes.": "Pose d’une épingle : cliquez là où elle va."
+  "Drawing a pin: click where it goes.": "Pose d’une épingle : cliquez là où elle va.",
+  "action {stage}": "action {stage}",
+  "minor {stage}": "mineure {stage}",
+  "moderate {stage}": "modérée {stage}",
+  "major {stage}": "majeure {stage}",
+  "Stage {value}": "Hauteur {value}",
+  "Flow {value}": "Débit {value}",
+  "Flood stages ({unit}): {stages}": "Niveaux de crue ({unit}) : {stages}",
+  "RIVER GAUGE · NWS {lid}": "STATION HYDROMÉTRIQUE · NWS {lid}",
+  "{reading} · observed {age}": "{reading} · observé {age}",
+  "No current reading": "Aucune mesure actuelle",
+  "Forecast {reading} · {category} · {when}": "Prévision {reading} · {category} · {when}",
+  "Loading flood stages…": "Chargement des niveaux de crue…",
+  "Flood stages unavailable": "Niveaux de crue indisponibles",
+  "Out of service": "Hors service",
+  "No flood stages defined": "Aucun niveau de crue défini",
+  "Recent crest {stage} on {date}": "Pic récent de {stage} le {date}",
+  "Highest crest {stage} on {date}": "Pic maximal de {stage} le {date}",
+  "USGS site {id}": "Station USGS {id}",
+  "NWPS gauge page ↗ · click card to open": "Page de la station sur NWPS ↗ · cliquez sur la carte pour l'ouvrir",
+  "Open {name} on the NWPS gauge page": "Ouvrir {name} sur la page de la station NWPS",
+  "NOAA NWPS · OBSERVED": "NOAA NWPS · OBSERVÉ",
+  "River gauge source unavailable": "Source des stations hydrométriques indisponible",
+  "SHOW MOST SEVERE": "AFFICHER LA PLUS GRAVE",
+  "Stop following the current object before navigating to a gauge": "Arrêtez de suivre l'objet actuel avant d'aller à une station",
+  "Move to the most severe flooding gauge and show its details": "Aller à la station en crue la plus grave et afficher ses détails",
+  "Colour shows the NWS flood category of the latest reading. Categories come from NOAA; they are not flood warnings. Click a gauge for its flood stages and crests.": "La couleur indique la catégorie de crue NWS de la dernière mesure. Les catégories viennent de la NOAA ; ce ne sont pas des alertes de crue. Cliquez sur une station pour voir ses niveaux de crue et ses pics.",
+  "{count} major": {
+    "one": "{count} en crue majeure",
+    "many": "{count} en crue majeure",
+    "other": "{count} en crue majeure"
+  },
+  "{count} moderate": {
+    "one": "{count} en crue modérée",
+    "many": "{count} en crue modérée",
+    "other": "{count} en crue modérée"
+  },
+  "{count} minor": {
+    "one": "{count} en crue mineure",
+    "many": "{count} en crue mineure",
+    "other": "{count} en crue mineure"
+  },
+  "{count} at action": {
+    "one": "{count} au niveau d'action",
+    "many": "{count} au niveau d'action",
+    "other": "{count} au niveau d'action"
+  },
+  "{count} gauges": {
+    "one": "{count} station",
+    "many": "{count} de stations",
+    "other": "{count} stations"
+  },
+  "none in flood": "aucune en crue",
+  "building the national gauge snapshot": "création de l'instantané national des stations",
+  "Some regions not refreshed": "Certaines régions non actualisées",
+  "Major flooding": "Crue majeure",
+  "Moderate flooding": "Crue modérée",
+  "Minor flooding": "Crue mineure",
+  "Near flood stage (action)": "Proche du niveau de crue (action)",
+  "Below low-water threshold": "Sous le seuil d'étiage",
+  "Below flood stage": "Sous le niveau de crue",
+  "Reading not current": "Mesure non actuelle",
+  "River Flood Gauges": "Stations de crue des rivières"
 }

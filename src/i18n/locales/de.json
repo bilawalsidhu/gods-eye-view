@@ -5197,5 +5197,59 @@
   "Drawing an area: click its corners on the map.": "Fläche zeichnen: ihre Ecken auf der Karte anklicken.",
   "Drawing freehand: press and drag round the area.": "Freihand zeichnen: gedrückt halten und um das Gebiet ziehen.",
   "Drawing a line: click its points on the map.": "Linie zeichnen: ihre Punkte auf der Karte anklicken.",
-  "Drawing a pin: click where it goes.": "Pin setzen: dorthin klicken, wo er hin soll."
+  "Drawing a pin: click where it goes.": "Pin setzen: dorthin klicken, wo er hin soll.",
+  "action {stage}": "Aktion {stage}",
+  "minor {stage}": "gering {stage}",
+  "moderate {stage}": "mäßig {stage}",
+  "major {stage}": "groß {stage}",
+  "Stage {value}": "Pegel {value}",
+  "Flow {value}": "Abfluss {value}",
+  "Flood stages ({unit}): {stages}": "Hochwasserstufen ({unit}): {stages}",
+  "RIVER GAUGE · NWS {lid}": "FLUSSPEGEL · NWS {lid}",
+  "{reading} · observed {age}": "{reading} · gemessen {age}",
+  "No current reading": "Kein aktueller Messwert",
+  "Forecast {reading} · {category} · {when}": "Vorhersage {reading} · {category} · {when}",
+  "Loading flood stages…": "Hochwasserstufen werden geladen…",
+  "Flood stages unavailable": "Hochwasserstufen nicht verfügbar",
+  "Out of service": "Außer Betrieb",
+  "No flood stages defined": "Keine Hochwasserstufen definiert",
+  "Recent crest {stage} on {date}": "Letzte Spitze {stage} am {date}",
+  "Highest crest {stage} on {date}": "Höchste Spitze {stage} am {date}",
+  "USGS site {id}": "USGS-Station {id}",
+  "NWPS gauge page ↗ · click card to open": "NWPS-Pegelseite ↗ · Karte anklicken zum Öffnen",
+  "Open {name} on the NWPS gauge page": "{name} auf der NWPS-Pegelseite öffnen",
+  "NOAA NWPS · OBSERVED": "NOAA NWPS · GEMESSEN",
+  "River gauge source unavailable": "Quelle der Flusspegel nicht verfügbar",
+  "SHOW MOST SEVERE": "SCHWERSTES ANZEIGEN",
+  "Stop following the current object before navigating to a gauge": "Dem aktuellen Objekt nicht mehr folgen, bevor zu einem Pegel navigiert wird",
+  "Move to the most severe flooding gauge and show its details": "Zum Pegel mit dem schwersten Hochwasser fliegen und seine Details zeigen",
+  "Colour shows the NWS flood category of the latest reading. Categories come from NOAA; they are not flood warnings. Click a gauge for its flood stages and crests.": "Die Farbe zeigt die NWS-Hochwasserkategorie der letzten Messung. Die Kategorien stammen von der NOAA; es sind keine Hochwasserwarnungen. Ein Klick auf einen Pegel zeigt seine Hochwasserstufen und Scheitel.",
+  "{count} major": {
+    "one": "{count} mit großem Hochwasser",
+    "other": "{count} mit großem Hochwasser"
+  },
+  "{count} moderate": {
+    "one": "{count} mit mäßigem Hochwasser",
+    "other": "{count} mit mäßigem Hochwasser"
+  },
+  "{count} minor": {
+    "one": "{count} mit geringem Hochwasser",
+    "other": "{count} mit geringem Hochwasser"
+  },
+  "{count} at action": {
+    "one": "{count} auf Aktionsstufe",
+    "other": "{count} auf Aktionsstufe"
+  },
+  "{count} gauges": { "one": "{count} Pegel", "other": "{count} Pegel" },
+  "none in flood": "keiner im Hochwasser",
+  "building the national gauge snapshot": "nationale Pegelübersicht wird erstellt",
+  "Some regions not refreshed": "Einige Regionen nicht aktualisiert",
+  "Major flooding": "Großes Hochwasser",
+  "Moderate flooding": "Mäßiges Hochwasser",
+  "Minor flooding": "Geringes Hochwasser",
+  "Near flood stage (action)": "Nahe der Hochwasserstufe (Aktion)",
+  "Below low-water threshold": "Unter dem Niedrigwasserschwellenwert",
+  "Below flood stage": "Unter der Hochwasserstufe",
+  "Reading not current": "Messwert nicht aktuell",
+  "River Flood Gauges": "Flusspegel bei Hochwasser"
 }
