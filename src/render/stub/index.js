@@ -273,6 +273,7 @@ export function createStubRenderer(options = {}) {
     thresholds: capabilities.has('cameraChangeThreshold'),
     framing: capabilities.has('keepEarthFramed'),
     northLock: capabilities.has('northLock'),
+    zoomAnchor: capabilities.has('zoomAnchor'),
   });
   camera.setViewRectangle(viewRectangle);
   if (capabilities.has('followFrame'))

@@ -970,6 +970,9 @@ export function createWeatherLayer({
         count: shownTime() ? 1 : 0,
         countLabel: isLatest() ? t('Observed') : t('History'),
         lastUpdate: shownTime() ? Date.parse(shownTime()) : null,
+        // At a past time the frame's age counts from that time, as the
+        // layer's own readout does, not from the wall clock.
+        ...(clockState().mode === 'history' ? { atMs: worldNow() } : {}),
         loading,
         error: error || rendering?.getDiagnostics().error || null,
         stale: Boolean(manifest?.stale || observationDelayed()),

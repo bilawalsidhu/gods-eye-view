@@ -52,7 +52,12 @@ export function installTrackpadPinchRelay(
         screenY: event.screenY,
         clientX: event.clientX,
         clientY: event.clientY,
+        // The keys held with it, so the controller reads the same modifier
+        // (Shift before Ctrl) and Ctrl+Shift+wheel stays no zoom.
         ctrlKey: true,
+        shiftKey: Boolean(event.shiftKey),
+        altKey: Boolean(event.altKey),
+        metaKey: Boolean(event.metaKey),
         bubbles: true,
         cancelable: true,
         view: globalThis.window,

@@ -19,6 +19,9 @@ The pieces that do not depend on Cesium are exported too, each with its
 own `.d.ts`:
 
 - `gods-eye-view/render/input/router`: the input port's leases and routing;
+- `gods-eye-view/render/camera/anchoredZoom`: the wheel zoom on the selected
+  thing (`controls.zoomAnchor`): when a gesture anchors, its stop short of
+  the thing and its steps, for a camera controller to zoom by the same rule;
 - `gods-eye-view/render/stub/camera`, `.../stub/viewRectangle` and
   `.../stub/harness`: the stub's camera, its view rectangle and its
   conformance harness;
@@ -258,6 +261,17 @@ optional:
   commands are not held to it and end its turn. The Cesium port eases the
   view until the Earth's limb is 8° below its centre line above 300 km
   (`zoomOutGuard.js`). The application turns it on where a renderer has it.
+- `camera.controls.zoomAnchor` (capability `zoomAnchor`) is a function that
+  answers the selected thing a wheel zoom can head for (`ZoomAnchor`: where
+  it is drawn, which thing it is, its follow minimum, its speed on screen),
+  or null. A wheel gesture that starts zooming in with the cursor on that
+  point moves the eye along its ray to it, so it keeps its pixel, and eases
+  to a stop short of it (`render/camera/anchoredZoom.js`), staying on that
+  thing until the wheel rests; any other wheel zooms as before. The Cesium
+  port listens on the canvas ahead of Cesium's own handler and holds
+  Cesium's wheel zoom for the anchored gesture, leaving the events to every
+  other listener (`anchoredZoom.js`). The application sets it to the current
+  selection where a renderer has it.
 - `query.occlusionTest()` (capability `occlusionTest`) tests many points
   against the depth of the frames drawn without waiting for the GPU; the
   detection overlay leaves out the street vehicles it finds hidden. The

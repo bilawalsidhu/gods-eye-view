@@ -59,9 +59,9 @@ const pollutant = (provider, place, parameter, value, extra = {}) => ({
 });
 
 /** Every pollutant a station reports, for the AQI view. */
-const station = (provider, place, values) =>
+const station = (provider, place, values, extra = {}) =>
   Object.entries(values).map(([parameter, value]) =>
-    pollutant(provider, place, parameter, value),
+    pollutant(provider, place, parameter, value, extra),
   );
 
 const CAPE_TOWN_VALUES = {
@@ -409,9 +409,12 @@ test('in the AQI view two networks at one site pool their pollutants into one in
   // The national monitor reports PM2.5 (56); OpenAQ's copy of the site,
   // 10 m away, also reports NO2 at 400 µg/m³ (212 ppb, an index of 122).
   const nearby = { ...CAPE_TOWN, lat: CAPE_TOWN.lat + 0.0001 };
+  // Read at one time: the pool keeps each pollutant's freshest value, so
+  // readings stamped a millisecond apart would take OpenAQ's PM2.5 instead.
+  const read = { observedMs: Date.now() - 10 * 60_000 };
   const { layer } = cardHarness({
-    national: station('national', CAPE_TOWN, { 'PM2.5': 12 }),
-    openaq: station('openaq', nearby, { 'PM2.5': 12, NO2: 400 }),
+    national: station('national', CAPE_TOWN, { 'PM2.5': 12 }, read),
+    openaq: station('openaq', nearby, { 'PM2.5': 12, NO2: 400 }, read),
   });
   await layer.update();
   await flush();

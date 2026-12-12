@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindRenderer } from '../../render/rendererOf.js';
-import { createFlightFeed, createIngestion } from './ingestion.js';
+import { countReal, createFlightFeed, createIngestion } from './ingestion.js';
 import { flightQuery } from './queries.js';
 
 function setup(source, getQuery = () => ({ latitude: 39 })) {
@@ -222,4 +222,26 @@ test('regional flight coverage belongs to the applied request, then clears for a
   };
   await probe.update();
   assert.equal(probe.feed._loadedCountArea, undefined);
+
+  // A snapshot of every aircraft says so: its area is null, worldwide.
+  probe.feed._source = {
+    getSnapshot: async () => ({
+      records: [],
+      source: 'OpenSky',
+      observedAtMs: 1236,
+      freshness: 'fresh',
+      coverage: 'worldwide upstream snapshot',
+      loadedCountArea: null,
+    }),
+  };
+  await probe.update();
+  assert.equal(probe.feed._loadedCountArea, null);
+  assert.equal(probe.feed._worldwideCount, 0);
+});
+
+test('a worldwide count leaves out simulated records', () => {
+  assert.equal(
+    countReal([{ id: 'a' }, { id: 'santa', simulated: true }, { id: 'b' }]),
+    2,
+  );
 });

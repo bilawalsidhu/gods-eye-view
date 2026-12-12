@@ -110,6 +110,13 @@ test('a caller can ask for fewer capabilities, never more', () => {
   );
   assert.ok(!cesiumCapabilities({ preRender: {} }).includes('keepEarthFramed'));
   assert.ok(!cesiumCapabilities({ preRender: {} }).includes('northLock'));
+  // The anchored wheel zoom needs only the controller.
+  assert.ok(
+    cesiumCapabilities({ screenSpaceCameraController: {} }).includes(
+      'zoomAnchor',
+    ),
+  );
+  assert.ok(!cesiumCapabilities({ preRender: {} }).includes('zoomAnchor'));
 });
 
 test('a listener list keeps the listener rules', () => {
