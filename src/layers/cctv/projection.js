@@ -668,7 +668,8 @@ export function createProjection({
    */
 
   function ensureProjectionRuntime(record) {
-    if (!record) return null;
+    // enable() makes the active camera's runtime; an off layer holds none.
+    if (!record || !layerState._enabled) return null;
     if (!projectionAllowed(record.camera.id)) return null;
     if (
       parts.model.isVideoFeedCamera(record.camera) &&
