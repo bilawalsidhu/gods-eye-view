@@ -51,6 +51,7 @@ export const LAYER_NAME_KEYS = Object.freeze({
   'alpr-cameras': msg('ALPR Cameras'),
   'sea-marks': msg('Sea Marks'),
   'ski-pistes': msg('Ski Pistes'),
+  'river-discharge': msg('River discharge outlook'),
 });
 
 /** The layer panel's own English names, where they differ from the module's. */
@@ -151,6 +152,7 @@ const SOURCE_LABEL_KEYS = new Map(
     msg('OSM routing'),
     msg('Mapped camera locations'),
     msg('OpenStreetMap · community mapped'),
+    msg('Open-Meteo · GloFAS model'),
   ].map((key) => [key, key]),
 );
 

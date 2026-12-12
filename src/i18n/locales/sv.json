@@ -5197,5 +5197,29 @@
   "Drawing an area: click its corners on the map.": "Ritar ett område: klicka på dess hörn på kartan.",
   "Drawing freehand: press and drag round the area.": "Ritar på fri hand: håll ned och dra runt området.",
   "Drawing a line: click its points on the map.": "Ritar en linje: klicka på dess punkter på kartan.",
-  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara."
+  "Drawing a pin: click where it goes.": "Sätter en nål: klicka där den ska vara.",
+  "River discharge outlook": "Prognos för flodflöde",
+  "m³/s": "m³/s",
+  "RIVER DISCHARGE OUTLOOK · MODELLED": "PROGNOS FÖR FLODFLÖDE · MODELL",
+  "{days}-day forecast peak {value} {unit} on {day}": "{days}-dygnsprognos, topp {value} {unit} den {day}",
+  "Today {value} {unit}": "Idag {value} {unit}",
+  "Ensemble on peak day: middle half {low}–{high}, highest member {max} {unit}": "Ensemble på toppdagen: mittersta hälften {low}–{high}, högsta medlem {max} {unit}",
+  "{from}–{to} daily flow: median {p50} · 90th {p90} · 99th {p99} {unit}": "Dygnsflöde {from}–{to}: median {p50} · 90:e percentilen {p90} · 99:e percentilen {p99} {unit}",
+  "Model outlook, not an observed flood or an official warning": "Modellprognos, inte en observerad översvämning eller en officiell varning",
+  "River discharge outlook unavailable": "Prognos för flodflöde är inte tillgänglig",
+  "Open-Meteo · GloFAS model": "Open-Meteo · GloFAS-modell",
+  "Modelled GloFAS outlook at {count} river points · not observed flooding or an official warning": "GloFAS-modellprognos vid {count} flodpunkter · inte observerade översvämningar eller officiella varningar",
+  "Each point is a GloFAS river cell on a major river. Its colour compares the highest daily discharge forecast over the next 7 days with that cell’s own reanalysis flow over ten years. Model output can miss or overstate floods; follow your national hydrological service for warnings.": "Varje punkt är en GloFAS-flodcell vid en stor flod. Färgen jämför det högsta dygnsflödet i prognosen för de kommande 7 dagarna med cellens eget reanalysflöde under tio år. Modellen kan missa eller överdriva översvämningar; följ din nationella hydrologiska tjänst för varningar.",
+  "Percentiles of the point’s own daily flow over ten years of GloFAS reanalysis. Above the 99th is a flow reached on about 4 days a year.": "Percentiler av punktens eget dygnsflöde under tio års GloFAS-reanalys. Över 99:e percentilen är ett flöde som nås ungefär 4 dagar om året.",
+  "{count} river points": {
+    "one": "{count} flodpunkt",
+    "other": "{count} flodpunkter"
+  },
+  "loading river discharge outlook": "läser in flodflödesprognosen",
+  "Showing an earlier forecast": "Visar en tidigare prognos",
+  "No river outlook points in this view": "Inga flodprognospunkter i den här vyn",
+  "Below the 90th percentile": "Under 90:e percentilen",
+  "Above the 90th percentile": "Över 90:e percentilen",
+  "Above the 99th percentile": "Över 99:e percentilen",
+  "No forecast": "Ingen prognos"
 }

@@ -8,6 +8,7 @@ import {
 } from './dataCredits.js';
 import { getTransitFeed } from './transitFeeds.js';
 import { bindFakeCesiumCredits } from '../testSupport/fakeCreditsPort.mjs';
+import { bindRenderer } from '../render/rendererOf.js';
 
 test('every credit carries a unique key and some markup to render', () => {
   const keys = DATA_CREDITS.map((entry) => entry.key);
@@ -381,4 +382,64 @@ test('Recent Imagery’s NASA days credit the data behind each picture, not only
       'https://www.earthdata.nasa.gov/data/projects/lance',
     ],
   ]);
+});
+
+test('the river discharge credit shows on the map through the credits port while its owner shows data', async () => {
+  const { hideOnScreenCredit, riverDischargeCreditHtml, showOnScreenCredit } =
+    await import('./dataCredits.js');
+  const shown = [];
+  const viewer = {};
+  bindRenderer(viewer, {
+    credits: {
+      addStatic(credit) {
+        shown.push(credit);
+        return () => shown.splice(shown.indexOf(credit), 1);
+      },
+      list: () => [...shown],
+      on: () => () => {},
+    },
+  });
+  const read = () =>
+    shown.map(({ text, href, inline }) => [text, href, inline]);
+  assert.equal(
+    showOnScreenCredit(
+      viewer,
+      'river-discharge',
+      riverDischargeCreditHtml(2026),
+    ),
+    true,
+  );
+  assert.deepEqual(read(), [
+    ['River discharge data by Open-Meteo.com', 'https://open-meteo.com/', true],
+    [
+      'Contains modified Copernicus Emergency Management Service information 2026',
+      'https://cds.climate.copernicus.eu/licences/cems-floods',
+      true,
+    ],
+  ]);
+  assert.equal(
+    showOnScreenCredit(
+      viewer,
+      'river-discharge',
+      riverDischargeCreditHtml(2026),
+    ),
+    false,
+    'the same credit is not added twice',
+  );
+  assert.equal(shown.length, 2);
+  assert.equal(
+    showOnScreenCredit(
+      viewer,
+      'river-discharge',
+      riverDischargeCreditHtml(2027),
+    ),
+    true,
+  );
+  assert.equal(shown.length, 2, 'a new year replaces the credit');
+  assert.match(shown[1].text, /information 2027$/);
+  assert.equal(hideOnScreenCredit(viewer, 'river-discharge'), true);
+  assert.deepEqual(shown, []);
+  assert.equal(hideOnScreenCredit(viewer, 'river-discharge'), false);
+  // A scene with no credits port has nothing to show it on.
+  assert.equal(showOnScreenCredit({}, 'river-discharge', 'x'), false);
 });

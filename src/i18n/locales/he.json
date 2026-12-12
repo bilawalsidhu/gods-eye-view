@@ -5327,5 +5327,30 @@
   "Drawing an area: click its corners on the map.": "ציור אזור: לחצו על פינותיו במפה.",
   "Drawing freehand: press and drag round the area.": "ציור חופשי: לחצו וגררו סביב האזור.",
   "Drawing a line: click its points on the map.": "ציור קו: לחצו על נקודותיו במפה.",
-  "Drawing a pin: click where it goes.": "הצבת סיכה: לחצו היכן שהיא תהיה."
+  "Drawing a pin: click where it goes.": "הצבת סיכה: לחצו היכן שהיא תהיה.",
+  "River discharge outlook": "תחזית ספיקת נהרות",
+  "m³/s": "m³/s",
+  "RIVER DISCHARGE OUTLOOK · MODELLED": "תחזית ספיקת נהרות · מודל",
+  "{days}-day forecast peak {value} {unit} on {day}": "שיא התחזית ל-{days} ימים: {value} {unit} ב-{day}",
+  "Today {value} {unit}": "היום {value} {unit}",
+  "Ensemble on peak day: middle half {low}–{high}, highest member {max} {unit}": "אנסמבל ביום השיא: החצי האמצעי {low}–{high}, החבר הגבוה ביותר {max} {unit}",
+  "{from}–{to} daily flow: median {p50} · 90th {p90} · 99th {p99} {unit}": "ספיקה יומית {from}–{to}: חציון {p50} · אחוזון 90 {p90} · אחוזון 99 {p99} {unit}",
+  "Model outlook, not an observed flood or an official warning": "תחזית של מודל, לא שיטפון שנצפה ולא אזהרה רשמית",
+  "River discharge outlook unavailable": "תחזית ספיקת הנהרות אינה זמינה",
+  "Open-Meteo · GloFAS model": "Open-Meteo · מודל GloFAS",
+  "Modelled GloFAS outlook at {count} river points · not observed flooding or an official warning": "תחזית מודל GloFAS ב-{count} נקודות נהר · לא שיטפונות שנצפו ולא אזהרות רשמיות",
+  "Each point is a GloFAS river cell on a major river. Its colour compares the highest daily discharge forecast over the next 7 days with that cell’s own reanalysis flow over ten years. Model output can miss or overstate floods; follow your national hydrological service for warnings.": "כל נקודה היא תא נהר של GloFAS על נהר גדול. הצבע משווה את הספיקה היומית הגבוהה ביותר שנחזתה ל-7 הימים הבאים לספיקת הניתוח-מחדש של אותו תא לאורך עשר שנים. מודל עלול לפספס שיטפונות או להגזים בהם; לאזהרות יש לעקוב אחר השירות ההידרולוגי הלאומי.",
+  "Percentiles of the point’s own daily flow over ten years of GloFAS reanalysis. Above the 99th is a flow reached on about 4 days a year.": "אחוזונים של הספיקה היומית של הנקודה עצמה לאורך עשר שנות ניתוח-מחדש של GloFAS. מעל אחוזון 99 זו ספיקה שמושגת בערך 4 ימים בשנה.",
+  "{count} river points": {
+    "one": "נקודת נהר {count}",
+    "two": "{count} נקודות נהר",
+    "other": "{count} נקודות נהר"
+  },
+  "loading river discharge outlook": "טוען תחזית ספיקת נהרות",
+  "Showing an earlier forecast": "מוצגת תחזית קודמת",
+  "No river outlook points in this view": "אין נקודות תחזית נהרות בתצוגה זו",
+  "Below the 90th percentile": "מתחת לאחוזון 90",
+  "Above the 90th percentile": "מעל אחוזון 90",
+  "Above the 99th percentile": "מעל אחוזון 99",
+  "No forecast": "אין תחזית"
 }

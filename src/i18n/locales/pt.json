@@ -5327,5 +5327,30 @@
   "Drawing an area: click its corners on the map.": "Desenhando uma área: clique nos cantos no mapa.",
   "Drawing freehand: press and drag round the area.": "Desenhando à mão livre: pressione e arraste em volta da área.",
   "Drawing a line: click its points on the map.": "Desenhando uma linha: clique nos pontos no mapa.",
-  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica."
+  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica.",
+  "River discharge outlook": "Previsão de vazão dos rios",
+  "m³/s": "m³/s",
+  "RIVER DISCHARGE OUTLOOK · MODELLED": "PREVISÃO DE VAZÃO DOS RIOS · MODELO",
+  "{days}-day forecast peak {value} {unit} on {day}": "Pico previsto em {days} dias: {value} {unit} em {day}",
+  "Today {value} {unit}": "Hoje {value} {unit}",
+  "Ensemble on peak day: middle half {low}–{high}, highest member {max} {unit}": "Conjunto no dia do pico: metade central {low}–{high}, membro mais alto {max} {unit}",
+  "{from}–{to} daily flow: median {p50} · 90th {p90} · 99th {p99} {unit}": "Vazão diária {from}–{to}: mediana {p50} · percentil 90 {p90} · percentil 99 {p99} {unit}",
+  "Model outlook, not an observed flood or an official warning": "Previsão de um modelo, não uma cheia observada nem um alerta oficial",
+  "River discharge outlook unavailable": "Previsão de vazão dos rios indisponível",
+  "Open-Meteo · GloFAS model": "Open-Meteo · modelo GloFAS",
+  "Modelled GloFAS outlook at {count} river points · not observed flooding or an official warning": "Previsão do modelo GloFAS em {count} pontos de rio · não são cheias observadas nem alertas oficiais",
+  "Each point is a GloFAS river cell on a major river. Its colour compares the highest daily discharge forecast over the next 7 days with that cell’s own reanalysis flow over ten years. Model output can miss or overstate floods; follow your national hydrological service for warnings.": "Cada ponto é uma célula fluvial do GloFAS em um rio importante. A cor compara a maior vazão diária prevista para os próximos 7 dias com a vazão de reanálise dessa mesma célula ao longo de dez anos. Um modelo pode deixar de captar ou exagerar cheias; para alertas, acompanhe o serviço hidrológico nacional.",
+  "Percentiles of the point’s own daily flow over ten years of GloFAS reanalysis. Above the 99th is a flow reached on about 4 days a year.": "Percentis da vazão diária do próprio ponto em dez anos de reanálise do GloFAS. Acima do percentil 99, é uma vazão atingida cerca de 4 dias por ano.",
+  "{count} river points": {
+    "one": "{count} ponto de rio",
+    "many": "{count} de pontos de rio",
+    "other": "{count} pontos de rio"
+  },
+  "loading river discharge outlook": "carregando a previsão de vazão dos rios",
+  "Showing an earlier forecast": "Mostrando uma previsão anterior",
+  "No river outlook points in this view": "Nenhum ponto de previsão fluvial nesta vista",
+  "Below the 90th percentile": "Abaixo do percentil 90",
+  "Above the 90th percentile": "Acima do percentil 90",
+  "Above the 99th percentile": "Acima do percentil 99",
+  "No forecast": "Sem previsão"
 }

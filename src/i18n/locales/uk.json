@@ -5457,5 +5457,31 @@
   "Drawing an area: click its corners on the map.": "Малюється область: клацайте її кути на карті.",
   "Drawing freehand: press and drag round the area.": "Малювання від руки: затисніть і обведіть область.",
   "Drawing a line: click its points on the map.": "Малюється лінія: клацайте її точки на карті.",
-  "Drawing a pin: click where it goes.": "Ставиться мітка: клацніть, де вона буде."
+  "Drawing a pin: click where it goes.": "Ставиться мітка: клацніть, де вона буде.",
+  "River discharge outlook": "Прогноз стоку річок",
+  "m³/s": "м³/с",
+  "RIVER DISCHARGE OUTLOOK · MODELLED": "ПРОГНОЗ СТОКУ РІЧОК · МОДЕЛЬ",
+  "{days}-day forecast peak {value} {unit} on {day}": "Пік прогнозу на {days} дн.: {value} {unit}, {day}",
+  "Today {value} {unit}": "Сьогодні {value} {unit}",
+  "Ensemble on peak day: middle half {low}–{high}, highest member {max} {unit}": "Ансамбль у день піку: середня половина {low}–{high}, максимум учасника {max} {unit}",
+  "{from}–{to} daily flow: median {p50} · 90th {p90} · 99th {p99} {unit}": "Добовий стік {from}–{to}: медіана {p50} · 90-й {p90} · 99-й {p99} {unit}",
+  "Model outlook, not an observed flood or an official warning": "Модельний прогноз, а не спостережена повінь і не офіційне попередження",
+  "River discharge outlook unavailable": "Прогноз стоку річок недоступний",
+  "Open-Meteo · GloFAS model": "Open-Meteo · модель GloFAS",
+  "Modelled GloFAS outlook at {count} river points · not observed flooding or an official warning": "Модельний прогноз GloFAS у річкових точках: {count} · не спостережені повені й не офіційні попередження",
+  "Each point is a GloFAS river cell on a major river. Its colour compares the highest daily discharge forecast over the next 7 days with that cell’s own reanalysis flow over ten years. Model output can miss or overstate floods; follow your national hydrological service for warnings.": "Кожна точка — річкова комірка GloFAS на великій річці. Колір порівнює найбільший добовий стік за прогнозом на 7 днів із власним реаналізним стоком цієї комірки за десять років. Модель може пропустити або перебільшити повені; щодо попереджень орієнтуйтеся на національну гідрологічну службу.",
+  "Percentiles of the point’s own daily flow over ten years of GloFAS reanalysis. Above the 99th is a flow reached on about 4 days a year.": "Процентилі власного добового стоку точки за десять років реаналізу GloFAS. Вище 99-го — стік, який трапляється приблизно 4 дні на рік.",
+  "{count} river points": {
+    "one": "{count} річкова точка",
+    "few": "{count} річкові точки",
+    "many": "{count} річкових точок",
+    "other": "{count} річкової точки"
+  },
+  "loading river discharge outlook": "завантаження прогнозу стоку річок",
+  "Showing an earlier forecast": "Показано ранніший прогноз",
+  "No river outlook points in this view": "У цьому вигляді немає точок прогнозу стоку",
+  "Below the 90th percentile": "Нижче 90-го процентиля",
+  "Above the 90th percentile": "Вище 90-го процентиля",
+  "Above the 99th percentile": "Вище 99-го процентиля",
+  "No forecast": "Немає прогнозу"
 }

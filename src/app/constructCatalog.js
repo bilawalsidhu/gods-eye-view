@@ -32,6 +32,7 @@ import { createApplicationFirms } from './layers/firms.js';
 import { createApplicationEarthquakes } from './layers/earthquakes.js';
 import { createApplicationAirQuality } from './layers/airQuality.js';
 import { createApplicationFirePerimeters } from './layers/perimeters.js';
+import { createApplicationRiverDischarge } from './layers/riverDischarge.js';
 import { createGnssIntegrityLayer } from '../layers/gnss/index.js';
 import { createApplicationGhostMaps } from './layers/ghostMaps.js';
 import { createApplicationShipwrecks } from './layers/shipwrecks.js';
@@ -200,6 +201,9 @@ export function createApplicationCatalog({
         createApplicationWildlifeSightings({
           source: sources['wildlife-sightings'],
           groundFloor: surface.groundFloor,
+        }),
+        createApplicationRiverDischarge({
+          source: sources['river-discharge'],
         }),
         createApplicationAlpr({
           surface,

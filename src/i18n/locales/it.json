@@ -5327,5 +5327,30 @@
   "Drawing an area: click its corners on the map.": "Disegno di un’area: fai clic sui suoi angoli sulla mappa.",
   "Drawing freehand: press and drag round the area.": "Disegno a mano libera: tieni premuto e trascina intorno all’area.",
   "Drawing a line: click its points on the map.": "Disegno di una linea: fai clic sui suoi punti sulla mappa.",
-  "Drawing a pin: click where it goes.": "Posa di un segnaposto: fai clic dove va."
+  "Drawing a pin: click where it goes.": "Posa di un segnaposto: fai clic dove va.",
+  "River discharge outlook": "Previsione della portata fluviale",
+  "m³/s": "m³/s",
+  "RIVER DISCHARGE OUTLOOK · MODELLED": "PREVISIONE DELLA PORTATA FLUVIALE · MODELLO",
+  "{days}-day forecast peak {value} {unit} on {day}": "Picco previsto a {days} giorni: {value} {unit} il {day}",
+  "Today {value} {unit}": "Oggi {value} {unit}",
+  "Ensemble on peak day: middle half {low}–{high}, highest member {max} {unit}": "Ensemble nel giorno del picco: metà centrale {low}–{high}, membro più alto {max} {unit}",
+  "{from}–{to} daily flow: median {p50} · 90th {p90} · 99th {p99} {unit}": "Portata giornaliera {from}–{to}: mediana {p50} · 90° percentile {p90} · 99° percentile {p99} {unit}",
+  "Model outlook, not an observed flood or an official warning": "Previsione di un modello, non un'inondazione osservata né un'allerta ufficiale",
+  "River discharge outlook unavailable": "Previsione della portata fluviale non disponibile",
+  "Open-Meteo · GloFAS model": "Open-Meteo · modello GloFAS",
+  "Modelled GloFAS outlook at {count} river points · not observed flooding or an official warning": "Previsione del modello GloFAS in {count} punti fluviali · non sono inondazioni osservate né allerte ufficiali",
+  "Each point is a GloFAS river cell on a major river. Its colour compares the highest daily discharge forecast over the next 7 days with that cell’s own reanalysis flow over ten years. Model output can miss or overstate floods; follow your national hydrological service for warnings.": "Ogni punto è una cella fluviale GloFAS su un fiume importante. Il suo colore confronta la portata giornaliera più alta prevista nei prossimi 7 giorni con la portata di rianalisi della stessa cella su dieci anni. Un modello può mancare o esagerare le piene; per le allerte segui il servizio idrologico nazionale.",
+  "Percentiles of the point’s own daily flow over ten years of GloFAS reanalysis. Above the 99th is a flow reached on about 4 days a year.": "Percentili della portata giornaliera propria del punto su dieci anni di rianalisi GloFAS. Sopra il 99° percentile è una portata raggiunta circa 4 giorni all'anno.",
+  "{count} river points": {
+    "one": "{count} punto fluviale",
+    "many": "{count} di punti fluviali",
+    "other": "{count} punti fluviali"
+  },
+  "loading river discharge outlook": "caricamento della previsione della portata fluviale",
+  "Showing an earlier forecast": "Mostra una previsione precedente",
+  "No river outlook points in this view": "Nessun punto di previsione fluviale in questa vista",
+  "Below the 90th percentile": "Sotto il 90° percentile",
+  "Above the 90th percentile": "Sopra il 90° percentile",
+  "Above the 99th percentile": "Sopra il 99° percentile",
+  "No forecast": "Nessuna previsione"
 }

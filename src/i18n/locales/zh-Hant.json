@@ -5067,5 +5067,28 @@
   "Drawing an area: click its corners on the map.": "正在繪製區域：在地圖上點擊它的各個角。",
   "Drawing freehand: press and drag round the area.": "正在徒手繪製：按住並沿區域拖動。",
   "Drawing a line: click its points on the map.": "正在繪製線：在地圖上點擊它的各個點。",
-  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。"
+  "Drawing a pin: click where it goes.": "正在放置圖釘：點擊它要放的位置。",
+  "River discharge outlook": "河流流量展望",
+  "m³/s": "立方米/秒",
+  "RIVER DISCHARGE OUTLOOK · MODELLED": "河流流量展望 · 模型",
+  "{days}-day forecast peak {value} {unit} on {day}": "{days} 天預報峰值 {value} {unit}（{day}）",
+  "Today {value} {unit}": "今日 {value} {unit}",
+  "Ensemble on peak day: middle half {low}–{high}, highest member {max} {unit}": "峰值日集合預報：中間一半 {low}–{high}，最高成員 {max} {unit}",
+  "{from}–{to} daily flow: median {p50} · 90th {p90} · 99th {p99} {unit}": "{from}–{to} 日流量：中位數 {p50} · 第 90 百分位 {p90} · 第 99 百分位 {p99} {unit}",
+  "Model outlook, not an observed flood or an official warning": "模型展望，並非觀測到的洪水或官方預警",
+  "River discharge outlook unavailable": "河流流量展望不可用",
+  "Open-Meteo · GloFAS model": "Open-Meteo · GloFAS 模型",
+  "Modelled GloFAS outlook at {count} river points · not observed flooding or an official warning": "GloFAS 模型在 {count} 個河流點的展望 · 並非觀測到的洪水或官方預警",
+  "Each point is a GloFAS river cell on a major river. Its colour compares the highest daily discharge forecast over the next 7 days with that cell’s own reanalysis flow over ten years. Model output can miss or overstate floods; follow your national hydrological service for warnings.": "每個點都是主要河流上的一個 GloFAS 河流網格。顏色將未來 7 天預報的最大日流量與該網格自身十年的再分析流量進行比較。模型可能漏報或高估洪水；預警請以本國水文部門為準。",
+  "Percentiles of the point’s own daily flow over ten years of GloFAS reanalysis. Above the 99th is a flow reached on about 4 days a year.": "該點自身十年 GloFAS 再分析日流量的百分位數。高於第 99 百分位的流量一年約出現 4 天。",
+  "{count} river points": {
+    "other": "{count} 個河流點"
+  },
+  "loading river discharge outlook": "正在加載河流流量展望",
+  "Showing an earlier forecast": "顯示的是較早的預報",
+  "No river outlook points in this view": "此視圖中沒有河流展望點",
+  "Below the 90th percentile": "低於第 90 百分位",
+  "Above the 90th percentile": "高於第 90 百分位",
+  "Above the 99th percentile": "高於第 99 百分位",
+  "No forecast": "無預報"
 }
