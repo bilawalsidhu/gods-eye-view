@@ -907,13 +907,19 @@ const IMAGERY_SHOW_WAIT_MS = 2_000;
 // then, and moves only if it is still there.
 const IMAGERY_DAY_WAIT_MS = 15_000;
 
-// When the row goes, hand its focus to the run's imagery days unless the user moved it.
+// The row opens Recent imagery's Setup. Without the workflow the layer turns
+// on: when the row goes, hand its focus to the imagery days unless the user moved it.
 async function openImagery(event) {
   const button = event.currentTarget;
   const doc = globalThis.document;
   const held = button?.contains(doc?.activeElement);
-  await store.openViewImagery();
+  const opened = await store.openViewImagery();
   await nextTick();
+  // A workflow's Setup: focus goes to its Run, as nothing is on the map yet.
+  if (opened === 'setup') {
+    if (held) doc.querySelector('#workflow-setup-recent_imagery [data-workflow-action="run"]')?.focus({ preventScroll: true });
+    return;
+  }
   if (!held || button.isConnected) return;
   const fell = doc.activeElement;
   if (fell && fell !== doc.body && !(viewBox.value && fell === rowFallback(viewBox.value))) return;

@@ -154,7 +154,7 @@ test('Runs on offers New area with the shapes that fit; it draws one and comes b
     $$('[data-new-area-shape]').map((el) => [el.dataset.newAreaShape, el.getAttribute('aria-label'), text(el)]),
     [
       ['area', 'Area', 'pentagon'],
-      ['rect', 'Rectangle', 'crop_square'],
+      ['rect', 'Box', 'crop_square'],
       ['free', 'Freehand', 'gesture'],
     ],
   );
@@ -310,4 +310,49 @@ test('Run’s foot is no bar across the card: unpainted, it blurs what scrolls u
   const foot = css.match(/(^|\n)\.run-setup__foot \{[^}]*\}/)?.[0] ?? '';
   assert.doesNotMatch(foot, /background(-color)?:\s*(?!none)/);
   assert.match(foot, /backdrop-filter: blur\(/);
+});
+
+test('Setup opened on a place lists the places as they are now, and Run takes it', async (t) => {
+  const { store, setPlaces } = mount(t);
+  // An in-place language switch: same key, the live label is new.
+  setPlaces([{ ...VIEW, label: 'Cette vue', scope: { ...VIEW.scope, name: 'Cette vue' } }]);
+  assert.equal(store.openSetupOn('dark_ships', 'view'), true);
+  await nextTick();
+  assert.equal(text($('.workflow-scope__select option')), 'Cette vue');
+  submit();
+  await nextTick();
+  assert.equal(store.runs.length, 1, 'Run starts on the view');
+});
+
+test('Setup opened on a place lists a view that arrived after connect', async (t) => {
+  const { store, setPlaces } = mount(t);
+  store.publishScopes([]);
+  setPlaces([VIEW]);
+  assert.equal(store.openSetupOn('dark_ships', 'view'), true);
+  await nextTick();
+  assert.equal($('[data-workflow-action="run"]').disabled, false);
+});
+
+test('Setup opened on a place ends a New area still drawing', async (t) => {
+  const { store, display, setPlaces } = mount(t);
+  let finish;
+  display.connect({ drawOnce: () => new Promise((resolve) => { finish = resolve; }) });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  $('[data-new-area-shape="area"]').click();
+  await nextTick();
+  // Context ▸ Inspect, then the row opens Setup on This view.
+  assert.equal(store.openSetupOn('dark_ships', 'view'), true);
+  await nextTick();
+  assert.equal(Boolean($('[data-setup-drawing]')), false, 'no drawing prompt');
+  assert.equal(Boolean($('.run-setup__form')), true, 'the form on This view');
+  setPlaces([drawnOption('m4', 'Area 4'), VIEW]);
+  finish('m4');
+  await tick();
+  await nextTick();
+  assert.equal(store.setupScopeKey, 'view', 'a late shape does not take over');
 });

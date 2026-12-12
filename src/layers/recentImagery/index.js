@@ -1126,8 +1126,31 @@ export function createRecentImageryLayer({
     if (_lookbackState === 'searching') _lookbackState = 'none';
   }
 
+  /**
+   * Calendar days the cloud limit hides whole: the window's days with no
+   * listed product, and the look-back's clear days that only the tighter
+   * limit keeps off the list (from its answer in hand, no new search).
+   */
+  function cloudHiddenDays(list) {
+    if (_maxCloud === null) return 0;
+    const listed = new Set(list.map((candidate) => candidate.day));
+    const hidden = _candidates.filter(
+      (c) => sourceOn(c) && satelliteOn(c) && !filterListed(c),
+    );
+    const older = lookbackCurrent()
+      ? clearOlderDays(_lookbackAnswer.candidates, CLEAR_CLOUD).filter(
+          satelliteOn,
+        )
+      : [];
+    return new Set(
+      withoutEmpty([...hidden, ...older])
+        .map((candidate) => candidate.day)
+        .filter((day) => !listed.has(day)),
+    ).size;
+  }
+
   /** The clear days of a look-back answer that may join the list. */
-  function clearOlderDays(candidates) {
+  function clearOlderDays(candidates, maxCloud = clearBar()) {
     return olderClearDays(
       candidates
         .filter(
@@ -1136,7 +1159,7 @@ export function createRecentImageryLayer({
         )
         .map(withSite),
       {
-        maxCloud: clearBar(),
+        maxCloud,
         // Older 10 m days join only once measured clear at the site, or by
         // the tile figure when the mask cannot be read.
         siteRequired: siteCloud !== NO_SITE_CLOUD,
@@ -2444,6 +2467,8 @@ export function createRecentImageryLayer({
             : withoutEmpty(
                 _candidates.filter((c) => sourceOn(c) && satelliteOn(c)),
               ).filter((candidate) => !filterListed(candidate)).length,
+        /** Calendar days the cloud limit hides whole (cloudHiddenCount counts products). */
+        cloudHiddenDays: cloudHiddenDays(list),
         satellite: _satellite,
         /** The satellites the source-on days came from, in display order. */
         satellites: ARCHIVE_SATELLITE_IDS.filter((id) =>
