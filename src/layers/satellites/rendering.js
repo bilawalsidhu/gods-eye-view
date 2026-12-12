@@ -1,6 +1,6 @@
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
 import { toLonLatInto } from '../../geo/ellipsoid.js';
-import { distance } from '../../geo/vector.js';
+import { copyInto, distance } from '../../geo/vector.js';
 import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { worldClock } from '../../time/worldClock.js';
 import { gstime } from 'satellite.js';
@@ -9,6 +9,7 @@ import { chevronNear } from './orbitChevrons.js';
 import {
   createRenderPace,
   createScreenSpeed,
+  PACE_MAX_HZ,
   paceHzForSpeed,
 } from '../../renderPace.js';
 import {
@@ -111,6 +112,8 @@ const withAlpha = (color, alpha) => [color[0], color[1], color[2], alpha];
 const sameRange = (a, b) =>
   a && b ? a[0] === b[0] && a[1] === b[1] : !a && !b;
 
+const samePosition = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
+
 /** A display range as the item's own copy, or undefined for none. */
 const rangeOf = (range) => (range ? [range[0], range[1]] : undefined);
 
@@ -140,6 +143,13 @@ export function createRendering({
 
   /** The draw sets, while attached: `{points, tracked, rings}`. */
   let sets = null;
+  // The current frame already draws synchronous writes, including nested
+  // spotlight flushes and changes to a tracked dot's style or orbit ring.
+  let inPreRender = false;
+  function _upsert(set, items) {
+    set?.upsert(items, { requestRender: !inPreRender });
+  }
+
   /** Dots changed since the last write to the set, by NORAD id. */
   const dirty = new Set();
   /** Dots removed since the last write to the set, by NORAD id. */
@@ -184,8 +194,10 @@ export function createRendering({
   const paceEye = { x: 0, y: 0, z: 0 };
   const paceEyeMove = { x: 0, y: 0, z: 0 };
   let paceFading = false;
-  /** Remaining core satellites to sample after a seek/reveal under round-robin. */
-  let coreSeekRemaining = 0;
+  /** Tracked dots and close rings move independently of the ambient dots. */
+  let smoothMotion = false;
+  /** Stale core IDs still awaiting an attempt after a seek or reveal. */
+  const pendingCore = new Set();
   /** Last observed worldClock jump counter, so seeks/scrubs reckon immediately. */
   let lastClockJumps = -1;
   /** Whether the layer is on and paced: its dots' speed is read. */
@@ -194,8 +206,14 @@ export function createRendering({
   /** Set the rate from the fastest dot seen; called once a drawn frame. */
   function _applyPace() {
     let hz = paceHzForSpeed(pacePxPerSec);
-    if ((paceFading || coreSeekRemaining > 0) && hz < PACE_FADE_HZ)
-      hz = PACE_FADE_HZ;
+    if (smoothMotion && (worldClock.isLive() || worldClock.isPlaying()))
+      hz = PACE_MAX_HZ;
+    if (
+      pointsShown &&
+      layerState._params?.showPoints &&
+      (paceFading || pendingCore.size)
+    )
+      hz = Math.max(hz, PACE_FADE_HZ);
     pace.set(hz);
   }
 
@@ -291,7 +309,7 @@ export function createRendering({
   /** Dispose of the sets; the dots and rings go with them. */
   function _detach(viewer) {
     parts.viewSprites?._detach?.();
-    coreSeekRemaining = 0;
+    pendingCore.clear();
     trackedSolidColor = null;
     trackedRingActive = false;
     if (!sets) return;
@@ -318,6 +336,12 @@ export function createRendering({
 
   function _setPointsShown(show) {
     if (!sets) return;
+    if (!show && pointsShown && pacing && pendingCore.size) {
+      // Drop the catch-up hold immediately instead of easing down over
+      // several frames. Keep the idle timer for tracking and orbit rings.
+      _stopPace();
+      _startPace();
+    }
     pointsShown = show;
     sets.points.show = show;
     parts.viewSprites?._setShown?.(show);
@@ -330,14 +354,14 @@ export function createRendering({
       path.item.show = show;
       changed.push(path.item, ..._chevronLooks(path));
     }
-    if (sets && changed.length) sets.rings.upsert(changed);
+    if (sets && changed.length) _upsert(sets.rings, changed);
   }
 
   function _setOrbitPathShown(noradId, show) {
     const path = layerState._orbitPaths.get(noradId);
     if (!path || path.item.show === show) return;
     path.item.show = show;
-    sets?.rings.upsert([path.item, ..._chevronLooks(path)]);
+    _upsert(sets?.rings, [path.item, ..._chevronLooks(path)]);
   }
 
   /**
@@ -360,7 +384,7 @@ export function createRendering({
       kind: 'solid',
       color: withAlpha(path.color, RING_ALPHA * effective),
     };
-    sets?.rings.upsert([path.item, ..._chevronLooks(path)]);
+    _upsert(sets?.rings, [path.item, ..._chevronLooks(path)]);
     return true;
   }
 
@@ -535,7 +559,7 @@ export function createRendering({
         : withAlpha(baseOutline, nextOutlineAlpha)
       : TRACKED_DOT.outlineColor;
     trackedDot.item.outlineWidth = TRACKED_DOT.outlineWidth;
-    if (trackedDot.drawn) sets?.tracked.upsert([trackedDot.item]);
+    if (trackedDot.drawn) _upsert(sets?.tracked, [trackedDot.item]);
   }
 
   /**
@@ -582,7 +606,7 @@ export function createRendering({
   function _setTrackedDotShown(show) {
     if (!trackedDot || trackedDot.item.show === show) return;
     trackedDot.item.show = show;
-    if (trackedDot.drawn) sets?.tracked.upsert([trackedDot.item]);
+    if (trackedDot.drawn) _upsert(sets?.tracked, [trackedDot.item]);
   }
 
   /**
@@ -617,7 +641,7 @@ export function createRendering({
   function _setTrackedDotDisplayRange(range) {
     if (!trackedDot || sameRange(trackedDot.item.displayRange, range)) return;
     trackedDot.item.displayRange = rangeOf(range);
-    if (trackedDot.drawn) sets?.tracked.upsert([trackedDot.item]);
+    if (trackedDot.drawn) _upsert(sets?.tracked, [trackedDot.item]);
   }
 
   /** The eye distances the tracked dot is drawn at, or null for every distance. */
@@ -709,7 +733,7 @@ export function createRendering({
         if (item) items.push(item);
       }
       dirty.clear();
-      if (items.length) sets.points.upsert(items);
+      if (items.length) _upsert(sets.points, items);
     }
   }
 
@@ -780,9 +804,8 @@ export function createRendering({
   function _movePoint(noradId, position) {
     const point = layerState._points.get(noradId);
     if (!point) return false;
-    point.pos.x = position.x;
-    point.pos.y = position.y;
-    point.pos.z = position.z;
+    if (samePosition(point.pos, position)) return true;
+    copyInto(position, point.pos);
     spotlightPositionsDirty = true;
     _markDirty(noradId);
     return true;
@@ -799,7 +822,7 @@ export function createRendering({
     layerState._points.clear();
     dirty.clear();
     gone.clear();
-    coreSeekRemaining = 0;
+    pendingCore.clear();
     cleared = true;
   }
 
@@ -830,10 +853,7 @@ export function createRendering({
 
   /** Hide a dot while the tracked dot draws it. */
   function _hidePoint(noradId) {
-    const point = layerState._points.get(noradId);
-    if (!point) return;
-    point.show = false;
-    _markDirty(noradId);
+    _setPointShown(noradId, false);
   }
 
   /** Draw a dot in `style` (a `POINT_STYLES` entry), keeping whether it shows. */
@@ -919,13 +939,12 @@ export function createRendering({
     if (!trackedDot || !sets) return;
     const at = trackedDot.position();
     if (!at) return;
-    const pos = trackedDot.item.pos;
-    pos.x = at.x;
-    pos.y = at.y;
-    pos.z = at.z;
     trackedDot.fix = layerState._trackedFrameGeo;
     trackedDot.atMs = trackedDot.fix?.atMs ?? layerState.now();
-    sets.tracked.upsert([trackedDot.item]);
+    if (trackedDot.drawn && samePosition(trackedDot.item.pos, at)) return;
+    smoothMotion = trackedDot.drawn;
+    copyInto(at, trackedDot.item.pos);
+    _upsert(sets.tracked, [trackedDot.item]);
     trackedDot.drawn = true;
   }
 
@@ -1103,7 +1122,7 @@ export function createRendering({
     };
     _bakeChevrons(path, sat, bakeDate);
     layerState._orbitPaths.set(noradId, path);
-    sets?.rings.upsert([
+    _upsert(sets?.rings, [
       path.item,
       ..._chevronItems(path, path.gmstAtBake, path.bakeMs),
     ]);
@@ -1184,7 +1203,8 @@ export function createRendering({
       changed.push(path.item, ..._chevronItems(path, gmst, nowMs));
     }
     if (gone.length) sets?.rings.remove(gone);
-    if (changed.length) sets?.rings.upsert(changed);
+    if (onlyNorads && changed.length) smoothMotion = true;
+    if (changed.length) _upsert(sets?.rings, changed);
   }
 
   /**
@@ -1223,7 +1243,7 @@ export function createRendering({
    * Sample a per-frame slice of an expanded non-dense catalog (round-robin),
    * mirroring `_propagateDenseChunk` so multi-constellation catalogs (3,000+
    * satellites) stay smooth with no 200 ms synchronous SGP4 hitch. When the
-   * world clock is paused (`worldStepMs === 0`), no work is done.
+   * world clock is paused, only IDs queued by _reckonPoints need an attempt.
    * @param {number} worldStepMs Elapsed world time since the previous paced tick.
    * @returns {number} Number of satellites sampled this tick.
    */
@@ -1231,50 +1251,58 @@ export function createRendering({
     const ids = layerState._coreIds;
     const count = ids?.length ?? 0;
     if (count === 0) {
-      coreSeekRemaining = 0;
+      pendingCore.clear();
       return 0;
     }
     const isSeek =
       !Number.isFinite(worldStepMs) ||
       Math.abs(worldStepMs) > ORBIT_SAMPLE_HORIZON_MS;
-    if (isSeek) coreSeekRemaining = count;
-    if (worldStepMs === 0 && coreSeekRemaining <= 0) return 0;
-    const perFrame =
-      worldStepMs === 0
-        ? Math.min(count, CORE_SAMPLES_PER_FRAME_MAX, coreSeekRemaining)
-        : Math.min(
-            count,
-            CORE_SAMPLES_PER_FRAME_MAX,
-            Math.max(
-              1,
-              Math.ceil(
-                count *
-                  Math.max(
-                    1 / CORE_REFRESH_FRAMES,
-                    Number.isFinite(worldStepMs)
-                      ? Math.abs(worldStepMs) / ORBIT_SAMPLE_HORIZON_MS
-                      : 1,
-                  ),
-              ),
-            ),
-          );
+    if (isSeek) pendingCore.clear();
+    if (worldStepMs === 0 && !pendingCore.size) return 0;
+    const pausedIds = worldStepMs === 0 ? pendingCore.values() : null;
+    const share = isSeek
+      ? 1
+      : Math.max(
+          1 / CORE_REFRESH_FRAMES,
+          Math.abs(worldStepMs) / ORBIT_SAMPLE_HORIZON_MS,
+        );
+    const perFrame = Math.min(
+      CORE_SAMPLES_PER_FRAME_MAX,
+      pausedIds ? pendingCore.size : Math.ceil(count * share),
+    );
     const nowMs = layerState.now();
     let updated = 0;
     for (let i = 0; i < perFrame; i++) {
       if (layerState._coreCursor >= count) layerState._coreCursor = 0;
-      const noradId = ids[layerState._coreCursor++];
+      const noradId = pausedIds
+        ? pausedIds.next().value
+        : ids[layerState._coreCursor++];
+      // Charge the attempt to this pass even when SGP4 has no valid state.
+      if (pendingCore.size) pendingCore.delete(noradId);
       if (noradId === layerState._trackedNorad) continue;
       const sat = layerState._catalog.get(noradId);
-      if (!sat || sat.group === 'dense') continue;
+      if (!sat || sat.group === 'dense' || _sampleBackedOff(sat, nowMs))
+        continue;
       if (_sample(sat, nowMs)) {
+        if (sat.sampleFailure) sat.sampleFailure = null;
         sat.reckonedAtMs = Number.NaN;
         updated++;
+      } else {
+        sat.sampleFailure = { satrec: sat.satrec, atMs: nowMs };
       }
     }
-    if (coreSeekRemaining > 0) {
-      coreSeekRemaining = Math.max(0, coreSeekRemaining - perFrame);
-    }
     return updated;
+  }
+
+  // Use world time so a pause never retries the same failed propagation.
+  // New elements or a seek beyond the sample horizon can recover immediately.
+  function _sampleBackedOff(sat, nowMs) {
+    const failure = sat.sampleFailure;
+    return (
+      failure &&
+      failure.satrec === sat.satrec &&
+      Math.abs(nowMs - failure.atMs) < ORBIT_SAMPLE_HORIZON_MS
+    );
   }
 
   /**
@@ -1334,7 +1362,6 @@ export function createRendering({
       typeof parts.controls?._classVisible === 'function'
         ? parts.controls._classVisible
         : null;
-    let needsCoreCatchup = false;
     for (const [noradId, point] of layerState._points) {
       if (noradId === layerState._trackedNorad) continue;
       if (!point.show) {
@@ -1349,7 +1376,7 @@ export function createRendering({
         (!sample || Math.abs(nowMs - sample[0]) > ORBIT_SAMPLE_HORIZON_MS)
       ) {
         if (roundRobinCore) {
-          needsCoreCatchup = true;
+          if (!_sampleBackedOff(sat, nowMs)) pendingCore.add(noradId);
         } else {
           sample = _sample(sat, nowMs) ? sat.orbitSample : null;
         }
@@ -1368,9 +1395,6 @@ export function createRendering({
       from.y = point.pos.y;
       from.z = point.pos.z;
       from.atMs = wallMs;
-    }
-    if (needsCoreCatchup && coreSeekRemaining === 0) {
-      coreSeekRemaining = layerState._coreIds?.length ?? 0;
     }
     if (
       hasRegionalSpotlight &&
@@ -1403,12 +1427,18 @@ export function createRendering({
    */
 
   function _preRenderTick(t) {
-    if (layerState._enabled) _tick();
-    // The frame's sample is taken from here on (the tracked dot above was
-    // drawn from the last one, as the camera framed it).
-    renderedFrame = Number.isFinite(t?.frame) ? t.frame : renderedFrame + 1;
-    if (layerState._enabled) _tickAfterFrame();
-    _flushPoints();
+    smoothMotion = false;
+    inPreRender = true;
+    try {
+      if (layerState._enabled) _tick();
+      // The frame's sample is taken from here on (the tracked dot above was
+      // drawn from the last one, as the camera framed it).
+      renderedFrame = Number.isFinite(t?.frame) ? t.frame : renderedFrame + 1;
+      if (layerState._enabled) _tickAfterFrame();
+      _flushPoints();
+    } finally {
+      inPreRender = false;
+    }
     _applyPace();
   }
 
@@ -1450,6 +1480,7 @@ export function createRendering({
     // here) so the model, tracked dot and card share one orbital instant.
     for (const model of parts.stationModels ?? []) model._updateStationModel();
 
+    const showPoints = pointsShown && layerState._params.showPoints;
     const interval = layerState._trackedNorad ? 200 : POSITION_UPDATE_MS;
     const useCoreRoundRobin =
       (layerState._coreIds?.length ?? 0) > CORE_ROUND_ROBIN_THRESHOLD;
@@ -1459,14 +1490,14 @@ export function createRendering({
     // whole-globe pulse even though the camera remained stationary.
     if (
       !useCoreRoundRobin &&
-      layerState._params.showPoints &&
+      showPoints &&
       now - layerState._lastPropagation >= interval
     ) {
       _propagateAll();
       layerState._lastPropagation = now;
     }
 
-    if (layerState._params.showPoints) {
+    if (showPoints) {
       const worldMs = layerState.now();
       const clockState = worldClock.getState();
       const clockJumped =
@@ -1475,13 +1506,11 @@ export function createRendering({
         !clockState.live &&
         !clockState.playing &&
         worldMs !== layerState._lastReckonMs;
-      // The dots move at the pace, not on every drawn frame: moving them
-      // asks for the next frame, so a frame drawn for any reason would keep
-      // the loop drawing; and a drag over the whole globe need not send
-      // every dot to the GPU sixty times a second to move it a hair.
+      // A drag over the whole globe need not send every dot to the GPU
+      // sixty times a second to move it a hair.
       // Timeline seeks or scrubbing while paused bypass the idle timer wait
       // so both dots and view sprites update on the very next frame.
-      if (pace.take() || clockJumped || pausedSeek) {
+      if (pace.take() || clockJumped || pausedSeek || pendingCore.size) {
         lastClockJumps = clockState.jumps;
         const worldStepMs = worldMs - layerState._lastReckonMs;
         if (useCoreRoundRobin) _propagateCoreChunk(worldStepMs);
