@@ -357,3 +357,47 @@ test('unreachable keyless terrain falls back to flat terrain marked as a fallbac
   assert.ok(result.provider instanceof Cesium.EllipsoidTerrainProvider);
   assert.equal(result.fallback, true);
 });
+
+test('the operator basemap is an XYZ template provider credited in plain text', () => {
+  const url = 'https://tiles.example.test/world/{z}/{x}/{y}.png';
+  const provider = cesiumMapEngine.imagery.template(
+    url,
+    'Ortho <b>2026</b> & partners',
+  );
+  assert.ok(provider instanceof Cesium.UrlTemplateImageryProvider);
+  assert.equal(provider.url, url);
+  assert.ok(
+    provider.tilingScheme instanceof Cesium.WebMercatorTilingScheme,
+    'XYZ tiles are Web Mercator',
+  );
+  assert.ok(
+    !provider.credit.html.includes('<b>'),
+    `the attribution is text, not markup: ${provider.credit.html}`,
+  );
+  assert.match(provider.credit.html, /Ortho .*2026.* partners/);
+  assert.equal(cesiumMapEngine.imagery.template(url).credit, undefined);
+});
+
+test('the keyless terrain takes its quantized-mesh URL, or none for flat terrain without a request', async (t) => {
+  const asked = [];
+  t.mock.method(Cesium.CesiumTerrainProvider, 'fromUrl', async (resource) => {
+    asked.push(resource);
+    return { resource };
+  });
+  const flat = await createKeylessTerrain({ url: null });
+  assert.ok(flat.provider instanceof Cesium.EllipsoidTerrainProvider);
+  assert.equal(flat.fallback, undefined, 'flat by choice is not a fallback');
+  assert.equal(asked.length, 0, 'none asks no one');
+
+  await createKeylessTerrain({ url: 'https://dem.example.test/mesh' });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].url, 'https://dem.example.test/mesh');
+  assert.equal(asked[0].retryAttempts, 3, 'the retry policy rides on it');
+
+  await createKeylessTerrain({});
+  assert.equal(
+    asked[1].url,
+    'https://terrain.reearth.land/cesium-mesh/ellipsoid',
+    'unset keeps Re:Earth',
+  );
+});
