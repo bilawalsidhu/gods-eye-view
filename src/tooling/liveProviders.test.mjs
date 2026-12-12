@@ -428,18 +428,19 @@ test('AIS preview route ingests through the socket, returns tracks and disposes 
   const plugin = providers.aisLiveProxy();
   t.after(() => plugin.closeBundle());
   const request = install(plugin, true);
-  let res;
+  // Both reports are sent at once but read one at a time: wait for the second
+  // in the track, not only the first in the snapshot.
+  let history;
   for (let i = 0; i < 100; i++) {
-    res = await request('/api/vessels');
-    if (JSON.parse(res.body).rows.length) break;
+    history = await request('/api/vessels', '/track?mmsi=123456789');
+    if (JSON.parse(history.body).samples?.length === 2) break;
     await delay(10);
   }
-  const data = JSON.parse(res.body);
+  assert.equal(JSON.parse(history.body).samples.length, 2);
+  const data = JSON.parse((await request('/api/vessels')).body);
   assert.equal(data.status, 'live');
   assert.equal(data.rows[0].mmsi, '123456789');
   assert.equal(data.rows[0].heading, null);
-  const history = await request('/api/vessels', '/track?mmsi=123456789');
-  assert.equal(JSON.parse(history.body).samples.length, 2);
   assert.equal(
     (await request('/api/vessels', '/track?mmsi=bad')).statusCode,
     400,

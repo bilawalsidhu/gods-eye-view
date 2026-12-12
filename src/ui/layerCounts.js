@@ -20,9 +20,43 @@ const TILE_IDS = new Set(COUNT_TILE_LAYERS.map((layer) => layer.id));
 export const usesLoadedCount = (id, tone) =>
   id === 'satellites' || (id === 'flights' && tone === 'fallback');
 
-/** The worldwide count a layer's card shows at globe view; null while it counts what it loaded. */
-export const worldwideCountOf = (counts, id, tone) =>
-  usesLoadedCount(id, tone) ? null : (counts?.state?.counts?.[id] ?? null);
+/**
+ * A layer's own count when it is the whole world's, `{count, at}`: a layer
+ * whose snapshot covers the world (`loadedCountArea` null, as the live source
+ * contract says) reports the world's count each poll (`worldwideCount`, every
+ * record before filters), newer than the worldwide summary fetched every half
+ * hour. Null otherwise, while the layer counts what it
+ * loaded (`usesLoadedCount`), and while it has counted nothing.
+ * @param {string} id @param {string|null|undefined} tone
+ * @param {{worldwideCount?: number|null, lastUpdate?: number, loadedCountArea?: object|null, atMs?: number}|null|undefined} stats - The layer's, while it is on.
+ */
+export function ownWorldwideCount(id, tone, stats) {
+  if (!stats || stats.loadedCountArea !== null || usesLoadedCount(id, tone))
+    return null;
+  // Following the world clock to another time, its count is that time's.
+  if (Number.isFinite(stats.atMs)) return null;
+  // The world's count, not what is drawn: hidden categories and contacts
+  // another layer draws still count.
+  const count = stats.worldwideCount;
+  if (!(count > 0) || !Number.isFinite(stats.lastUpdate)) return null;
+  return { count, at: stats.lastUpdate };
+}
+
+/** The newer of a layer's own worldwide count and the summary's: a feed that has failed since keeps no older count over a newer summary. */
+function newerCount(own, summary) {
+  if (!own) return summary ?? null;
+  if (!summary || !Number.isFinite(summary.at)) return own;
+  return own.at >= summary.at ? own : summary;
+}
+
+/** The worldwide count a layer's card shows at globe view; null while it counts what it loaded. `stats`: the layer's own, while it is on (`ownWorldwideCount`). */
+export const worldwideCountOf = (counts, id, tone, stats = null) =>
+  usesLoadedCount(id, tone)
+    ? null
+    : newerCount(
+        ownWorldwideCount(id, tone, stats),
+        counts?.state?.counts?.[id],
+      );
 
 /** A layer that never has a count tile: hidden from Data Layers, Directions, or a source that is unavailable. */
 const tileless = (row) =>
@@ -33,7 +67,10 @@ const tileless = (row) =>
 function tileCount(row, { worldwide, recent, now, tone, kind }) {
   const { id, stats } = row;
   if (tileless(row)) return null;
-  const worldwideCount = worldwide[id];
+  const worldwideCount = newerCount(
+    row.enabled ? ownWorldwideCount(id, tone, stats) : null,
+    worldwide[id],
+  );
   const known =
     worldwideCount?.count > 0 && !(row.enabled && usesLoadedCount(id, tone))
       ? worldwideCount

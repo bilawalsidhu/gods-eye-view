@@ -637,6 +637,20 @@ test('a low contact near the view carries the ground under it; others carry none
     near,
   ).meta;
   assert.equal(cruise.groundM, null);
+  // Nor from a whole-globe view over it: 23,000 km up, no floor shows.
+  const globe = { ...near, viewerHeightKm: 23_000, floorWarmPoints: [] };
+  const fromGlobe = store.receive(
+    observation({ id: 'g1', ...denver, ellipsoidAltitudeM: 1900 }),
+    globe,
+  ).meta;
+  assert.equal(fromGlobe.groundM, null);
+  assert.deepEqual(globe.floorWarmPoints, []);
+  // A parked one there is warmed from any height: its cell is read once.
+  store.receive(
+    observation({ id: 'p1', ...denver, onGround: true, baroAltitudeM: null }),
+    globe,
+  );
+  assert.deepEqual(globe.floorWarmPoints, [{ lat: 39.85, lon: -104.67 }]);
   // Nor without a view to be near.
   const away = store.receive(
     observation({ id: 'a1', ...denver, ellipsoidAltitudeM: 1900 }),

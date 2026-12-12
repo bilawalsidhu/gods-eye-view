@@ -1,0 +1,1 @@
+- Vessels: search-and-rescue aircraft ask for the ground under them only when selected or within 150 km of the camera, as Flights' aircraft do, so a whole-globe view no longer downloads terrain under parked ones far away (Sameh Khamis, #2320).

@@ -47,16 +47,19 @@ test('military records preserve feet for aviation, metres for rendering and sour
   assert.equal(Object.hasOwn(next.meta, 'cullPosition'), false);
 });
 
+// A camera 2 km up, right over the contacts below (39, -77).
+const nearCamera = { viewerLatDeg: 39, viewerLonDeg: -77, viewerHeightKm: 2 };
+
 test('military ground records leave model-owned placement alone and warm the same floor cell', () => {
   const records = store();
-  const owned = context({ modelOwnsVisual: true });
+  const owned = context({ modelOwnsVisual: true, ...nearCamera });
   const first = records.receive(
     observation({ onGround: true, baroAltitudeM: null }),
     owned,
   );
   assert.equal(first.meta.renderAltitudeM, 0);
   assert.deepEqual(owned.floorWarmPoints, [{ lat: 39, lon: -77 }]);
-  const unowned = context();
+  const unowned = context(nearCamera);
   const second = records.receive(
     observation({ onGround: true, baroAltitudeM: null }),
     unowned,
@@ -636,5 +639,31 @@ test('military records keep a TXLU station through a report without its callsign
   assert.deepEqual(
     { klass: next.klass, callsign: next.callsign },
     { klass: 'station', callsign: 'TXLU03' },
+  );
+});
+
+test("military records ask for a flying contact's floor only near the camera, its height counted", () => {
+  const warmed = (fields, aircraft = {}) => {
+    const view = context(fields);
+    store().receive(observation({ baroAltitudeM: 300, ...aircraft }), view);
+    store().receive(
+      observation({ onGround: true, baroAltitudeM: null, ...aircraft }),
+      view,
+    );
+    return view.floorWarmPoints.length;
+  };
+  // Low airborne and grounded contacts under a low camera: both floors.
+  assert.equal(warmed(nearCamera), 2);
+  // The same contacts from a whole-globe view, 23,000 km up: only the parked
+  // one's, read once and kept warm for when the camera comes down.
+  assert.equal(warmed({ ...nearCamera, viewerHeightKm: 23_000 }), 1);
+  // A low camera 500 km away: none.
+  assert.equal(warmed({ ...nearCamera, viewerLonDeg: -71 }), 0);
+  // No camera: none.
+  assert.equal(warmed({}), 0);
+  // The selected contact's floor, wherever the camera is.
+  assert.equal(
+    warmed({ ...nearCamera, viewerHeightKm: 23_000, trackedId: 'aaa001' }),
+    2,
   );
 });
