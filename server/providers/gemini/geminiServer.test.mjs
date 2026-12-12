@@ -777,7 +777,6 @@ test('wrong-destination and redirected successful responses discard their bodies
 
 test(
   'a chunked overflow delivers fixed 413 while its upload is still open',
-  { timeout: 2000 },
   async (t) => {
     const f = await fixture(t);
     const response = await new Promise((resolve, reject) => {

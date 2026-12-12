@@ -4,6 +4,7 @@ import test from 'node:test';
 import { nextTick } from 'vue';
 import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
+import { until } from '../testSupport/until.mjs';
 import { readFileSync } from 'node:fs';
 import {
   cloudFigure,
@@ -727,9 +728,7 @@ async function startDayStep(t) {
     },
     waitForEnd() {
       assert.equal(day.done(), true);
-      return t.waitFor(() => assert.ok(!document.querySelector('.gev-guide')), {
-        timeout: 5000,
-      });
+      return until(() => !document.querySelector('.gev-guide'));
     },
   };
 }

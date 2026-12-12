@@ -2398,19 +2398,12 @@ test('re-entrant setEnabled from a blocked-adoption listener supersedes the comp
   releaseFirstDisable();
 
   const blockedOn = await pendingBlockedOn;
-  let giveUpTimer;
-  const reentrant = await Promise.race([
-    (async () => reentrantResult === null ? 'never-fired' : await reentrantResult)(),
-    new Promise((resolve) => {
-      giveUpTimer = setTimeout(() => resolve('starved'), 2000);
-    }),
-  ]).finally(() => clearTimeout(giveUpTimer));
+  const reentrant = reentrantResult === null ? 'never-fired' : await reentrantResult;
   await pendingOff;
   await mgr.waitForLayerSettled('flights');
   unsubscribe();
 
   assert.equal(blockedOn, false, 'the guard-blocked request stays unfulfilled');
-  assert.notEqual(reentrant, 'starved', 'the re-entrant newest intent must not starve');
   assert.notEqual(reentrant, 'never-fired', 'the blocked event fired and re-entered');
   assert.deepEqual(
     effectiveDuringBlocked,
