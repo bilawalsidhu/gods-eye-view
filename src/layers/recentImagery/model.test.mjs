@@ -227,7 +227,7 @@ test('box width is the longitude span at the mid-latitude; a dateline box uses t
   assert.ok(Math.abs(crossing.width - 222.64) < 0.01, String(crossing.width));
 });
 
-test('boxFromPin builds a 10 km square within 2% at any latitude and refuses what cannot validate', () => {
+test('boxFromPin builds a 15 km square within 2% at any latitude and refuses what cannot validate', () => {
   for (const [lon, lat] of [
     [-97.75, 30.27],
     [18.07, 59.33],
@@ -236,8 +236,8 @@ test('boxFromPin builds a 10 km square within 2% at any latitude and refuses wha
   ]) {
     const box = boxFromPin(lon, lat);
     const { width, height } = boxSideKm(box);
-    assert.ok(Math.abs(width - 10) < 0.2, `width ${width} at ${lat}`);
-    assert.ok(Math.abs(height - 10) < 0.2, `height ${height} at ${lat}`);
+    assert.ok(Math.abs(width - 15) < 0.3, `width ${width} at ${lat}`);
+    assert.ok(Math.abs(height - 15) < 0.3, `height ${height} at ${lat}`);
     assert.ok(Math.abs((box.west + box.east) / 2 - lon) < 1e-9);
   }
   assert.ok(Math.abs(boxSideKm(boxFromPin(10, 10, 50)).width - 50) < 1);
@@ -745,14 +745,14 @@ test('thumbnails load the focused card, then the visible cards outward, then the
 
 test('boxFromPin returns the short-arc box for a pin near the dateline', () => {
   const near = (a, b) => Math.abs(a - b) < 1e-6;
-  const half = 5 / 111.32; // 5 km in degrees at the equator, about 0.04492
+  const half = 7.5 / 111.32; // 7.5 km in degrees at the equator, about 0.06737
   const spanOk = (box) => {
     const { width, height } = boxSideKm(box);
-    assert.ok(Math.abs(width - 10) < 0.2, `width ${width}`);
-    assert.ok(Math.abs(height - 10) < 0.2, `height ${height}`);
+    assert.ok(Math.abs(width - 15) < 0.3, `width ${width}`);
+    assert.ok(Math.abs(height - 15) < 0.3, `height ${height}`);
     assert.ok(lonSpanDeg(box.west, box.east) < 1, 'never a ~360 degree span');
   };
-  // 179.9 and -179.9 are 0.1 degrees from the line: a 10 km box stays on one side.
+  // 179.9 and -179.9 are 0.1 degrees from the line: a 15 km box stays on one side.
   for (const lon of [179.9, -179.9]) {
     const box = boxFromPin(lon, 0);
     spanOk(box);
