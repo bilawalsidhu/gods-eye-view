@@ -74,8 +74,11 @@ class UpstreamRateLimitError extends Error {
 
 /** Thrown when the routing service failed or sent no JSON; answered as 502. */
 class UpstreamUnavailableError extends Error {
-  constructor() {
-    super('routing service unavailable');
+  constructor({ cause } = {}) {
+    super(
+      'routing service unavailable',
+      cause === undefined ? undefined : { cause },
+    );
     this.name = 'UpstreamUnavailableError';
   }
 }
@@ -182,8 +185,8 @@ async function fetchRoute({
           redirect: 'error',
           headers: { 'User-Agent': 'gods-eye-view/dev (local)' },
         });
-      } catch {
-        throw new UpstreamUnavailableError();
+      } catch (cause) {
+        throw new UpstreamUnavailableError({ cause });
       }
     });
     if (upstreamRes.status === 429) {
@@ -212,8 +215,8 @@ async function fetchRoute({
       osrm = JSON.parse(
         await readResponseTextCapped(upstreamRes, ROUTE_MAX_RESPONSE_BYTES),
       );
-    } catch {
-      throw new UpstreamUnavailableError();
+    } catch (cause) {
+      throw new UpstreamUnavailableError({ cause });
     }
   } finally {
     clearTimeout(timer);

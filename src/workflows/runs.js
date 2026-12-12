@@ -45,8 +45,8 @@ const MIN_POSITIONS = { point: 1, line: 2, polygon: 3 };
 
 /** A request that cannot start: `code` is unknown_workflow, invalid_scope, invalid_request or busy. */
 export class RunError extends Error {
-  constructor(code, message, { runId = null } = {}) {
-    super(message);
+  constructor(code, message, { runId = null, cause } = {}) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'RunError';
     this.code = code;
     this.runId = runId;
@@ -432,10 +432,11 @@ export function createRuns({
       let resolvedInput;
       try {
         resolvedInput = frozenCopy({ params, scope, at: now() });
-      } catch {
+      } catch (cause) {
         throw new RunError(
           'invalid_request',
           'params and scope must be plain data',
+          { cause },
         );
       }
       if (busy.has(workflowId))

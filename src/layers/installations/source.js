@@ -326,6 +326,7 @@ export function createInstallationSource({
   async function fallbackToTiles(box, signal, thinned, originalError) {
     try {
       return await getTileSites(box, signal, thinned);
+      // xray: ignore-next[JS-QUAL-008]  the first source's own error goes on; the fallback's is secondary
     } catch (tileError) {
       signal?.throwIfAborted();
       if (tileError?.name === 'AbortError') throw tileError;

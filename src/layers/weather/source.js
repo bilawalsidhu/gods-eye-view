@@ -204,7 +204,7 @@ export function createWeatherSource({
       } catch (error) {
         // Swap the deadline's TimeoutError for the message the layer translates.
         if (error?.name === 'TimeoutError' && !signal?.aborted)
-          throw new Error(msg('Weather request timed out'));
+          throw new Error(msg('Weather request timed out'), { cause: error });
         throw error;
       }
     },

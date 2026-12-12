@@ -225,6 +225,23 @@ test('a bad request is refused before anything runs', () => {
   assert.equal(h.runs.list().length, 0);
 });
 
+test('params that cannot be copied keep the copy error as the cause', () => {
+  const h = setup();
+  assert.throws(
+    () =>
+      h.runs.start({
+        workflowId: 'traffic_cctv',
+        scope: entity,
+        params: { fn: () => 1 },
+      }),
+    (error) =>
+      error instanceof RunError &&
+      error.code === 'invalid_request' &&
+      error.cause?.name === 'DataCloneError',
+  );
+  assert.equal('cause' in new RunError('busy', 'x'), false);
+});
+
 test('a failing tool fails the run with a message fit to show', async () => {
   const h = setup();
   const a = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });

@@ -514,3 +514,15 @@ test('a lookup near the antimeridian keeps its box on the map', async () => {
   assert.equal(box[2], 180);
   assert.ok(box[0] < 180);
 });
+
+test('a Panoramax error keeps its cause only when given one', async () => {
+  assert.equal('cause' in new PanoramaxSourceError('x'), false);
+  const network = new TypeError('Failed to fetch');
+  const source = createPanoramaxSource({
+    fetchImpl: async () => {
+      throw network;
+    },
+  });
+  const error = await source.getTile({ x: 0, y: 0, z: 0 }).catch((e) => e);
+  assert.equal(error.cause, network);
+});

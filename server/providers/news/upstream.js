@@ -82,9 +82,10 @@ export class UpstreamError extends Error {
       quota = false,
       unreadable = false,
       unreached = false,
+      cause,
     } = {},
   ) {
-    super(message);
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'UpstreamError';
     this.status = status;
     // The key was refused (401 or 403): the operator's to fix.
@@ -119,7 +120,7 @@ async function getText(
     const timedOut = cause?.name === 'TimeoutError';
     throw new UpstreamError(
       timedOut ? `${what} timed out` : `${what} unreachable`,
-      { unreached: !timedOut },
+      { unreached: !timedOut, cause },
     );
   }
   if (!response.ok) {
@@ -132,14 +133,15 @@ async function getText(
   }
   try {
     return await readResponseTextCapped(response, maxBytes, signal);
-  } catch {
-    throw new UpstreamError(`${what} answer unreadable`);
+  } catch (error) {
+    throw new UpstreamError(`${what} answer unreadable`, { cause: error });
   }
 }
 
 function parseJson(text, what) {
   try {
     return JSON.parse(text);
+    // xray: ignore-next[JS-QUAL-008]  the parse error can quote the answer body, which may echo the request; dropped on purpose
   } catch {
     // Not the parser's message: an error answer may echo the request.
     throw new UpstreamError(`${what} answer unreadable`);

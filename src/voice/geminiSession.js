@@ -57,8 +57,8 @@ export function geminiSocketUrl({ token, websocketUrl }) {
   let url;
   try {
     url = new URL(websocketUrl);
-  } catch {
-    throw new Error(msg('Invalid Gemini connection endpoint'));
+  } catch (cause) {
+    throw new Error(msg('Invalid Gemini connection endpoint'), { cause });
   }
   if (
     url.protocol !== 'wss:' ||

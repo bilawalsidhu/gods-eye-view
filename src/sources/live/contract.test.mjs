@@ -12,6 +12,7 @@ import {
   readSnapshotTimeline,
   vesselSnapshot,
 } from './index.js';
+import { LiveSourceError, readResponse } from './contract.js';
 import { KNOT_MPS } from '../../data/units.js';
 
 const now = 1800000000000;
@@ -722,4 +723,14 @@ test('a feed ground transmitter reaches the observation in both shapes', () => {
     ),
     false,
   );
+});
+
+test('a live source error keeps the network failure as the cause', async () => {
+  assert.equal('cause' in new LiveSourceError('unavailable', 'x'), false);
+  const network = new TypeError('Failed to fetch');
+  const error = await readResponse(async () => {
+    throw network;
+  }, '/x').catch((caught) => caught);
+  assert.ok(error instanceof LiveSourceError);
+  assert.equal(error.cause, network);
 });

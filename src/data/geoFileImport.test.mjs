@@ -1214,3 +1214,21 @@ test('a failed mesh clamp fails the import instead of leaving pins at sea level'
     t.unbind();
   }
 });
+
+test('a GeoImportError keeps its cause only when given one', () => {
+  const cause = new SyntaxError('bad');
+  assert.equal(new GeoImportError('x', 'x', {}, { cause }).cause, cause);
+  const plain = new GeoImportError('x');
+  assert.equal('cause' in plain, false);
+  assert.equal(plain.template, 'x');
+  // The reader's refusal names the parser's error behind it.
+  assert.ok(
+    (() => {
+      try {
+        parseGeoJsonText('{nope');
+      } catch (error) {
+        return error.cause instanceof SyntaxError;
+      }
+    })(),
+  );
+});

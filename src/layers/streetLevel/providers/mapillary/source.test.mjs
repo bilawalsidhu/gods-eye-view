@@ -251,3 +251,9 @@ test('an overview refusal keeps its status and wait', async () => {
     retryAfterSec: 600,
   });
 });
+
+test('a Mapillary error keeps its cause only when given one', () => {
+  const cause = new Error('inner');
+  assert.equal(new MapillarySourceError('x', { cause }).cause, cause);
+  assert.equal('cause' in new MapillarySourceError('x'), false);
+});
