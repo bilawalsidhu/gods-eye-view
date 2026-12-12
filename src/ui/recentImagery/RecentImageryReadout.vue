@@ -60,8 +60,23 @@ const dayViewOptions = computed(() => [
     attrs: { 'data-view': 'list' },
   },
 ]);
+// While Max cloud hides whole days, the heading says how many of how many.
+const cloudHidden = computed(() => {
+  const strip = props.view.strip;
+  if (strip.state !== 'ready' && strip.state !== 'empty') return null;
+  if (strip.maxCloud == null) return null;
+  if (!(strip.cloudHiddenDays > 0)) return null;
+  // Its own line under DAYS and the switch; each part stays whole.
+  return [
+    t('{shown} of {total} shown', {
+      shown: formatNumber(strip.days),
+      total: formatNumber(strip.days + strip.cloudHiddenDays),
+    }),
+    t('Max cloud {max}%', { max: formatNumber(Number(strip.maxCloud)) }),
+  ];
+});
 const daysLabel = computed(() =>
-  props.view.strip.state === 'ready'
+  props.view.strip.state === 'ready' && !cloudHidden.value
     ? t('Days · {n}', { n: formatNumber(props.view.strip.days) })
     : t('Days'),
 );
@@ -148,9 +163,8 @@ const modeOptions = computed(() =>
           :cities="view.satellite.names"
           :model-value="view.satellite.chosen"
           :label="t('Satellite')"
-          @update:model-value="onSetSatellite" /><div
-          v-if="view.inRun"
-          class="ri-days-head"
+          @update:model-value="onSetSatellite"
+        /><div v-if="view.inRun" class="ri-days-head"
           ><p class="ri-label">{{ daysLabel }}</p
           ><UiSegmented
             class="ri-day-view"
@@ -158,7 +172,13 @@ const modeOptions = computed(() =>
             :label="t('Show days as')"
             :options="dayViewOptions"
             :model-value="dayView"
-            @update:model-value="setDayView" /></div></template
+            @update:model-value="setDayView" /></div
+        ><p
+          v-if="view.inRun && cloudHidden"
+          class="ri-label ri-label__filtered ri-days-hidden"
+          ><span class="ri-label__part">{{ cloudHidden[0] }}</span> ·
+          <span class="ri-label__part">{{ cloudHidden[1] }}</span></p
+        ></template
       ><template #row="{ item }"><RecentImageryCard :card="item" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty

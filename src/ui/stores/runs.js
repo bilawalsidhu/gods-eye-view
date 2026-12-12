@@ -21,7 +21,7 @@ const shapeOf = (shape, geometry, icon, label) =>
   Object.freeze({ shape, geometry, icon, label });
 export const NEW_AREA_SHAPES = Object.freeze([
   shapeOf('area', 'polygon', 'pentagon', msg('Area')),
-  shapeOf('rect', 'polygon', 'crop_square', msg('Rectangle')),
+  shapeOf('rect', 'polygon', 'crop_square', msg('Box')),
   shapeOf('free', 'polygon', 'gesture', msg('Freehand')),
   shapeOf('line', 'line', 'timeline', msg('Line')),
   shapeOf('pin', 'point', 'location_on', msg('Pin')),
@@ -352,6 +352,21 @@ export const useRunsStore = defineStore('gev-runs', () => {
     return option ? startWith(workflowId, option.scope, params) : null;
   }
 
+  /**
+   * Setup on the place listed under `scopeKey` now, nothing run until Run;
+   * null without the workflow or that place. Setup lists the places as they
+   * are now, and a New area still waiting for its shape ends.
+   */
+  function openSetupOn(workflowId, scopeKey) {
+    const places = host?.scopes?.() ?? [];
+    if (!workflows.value.some((item) => item.workflowId === workflowId))
+      return null;
+    if (!places.some((entry) => entry.key === scopeKey)) return null;
+    cancelDrawing();
+    publishScopes(places);
+    return openSetup(workflowId, { scopeKey }) || null;
+  }
+
   /** Show a run's detail; a live one off the map takes it again. */
   function select(runId) {
     closeSetup();
@@ -484,6 +499,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     },
     startWith,
     startOn,
+    openSetupOn,
     settingsOf,
     openSetup,
     closeSetup,

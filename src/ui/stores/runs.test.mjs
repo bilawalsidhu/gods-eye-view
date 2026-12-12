@@ -219,7 +219,7 @@ test('New area offers the shapes the workflow can run on, with Draw’s own icon
     shapes('things').map((s) => [s.shape, s.icon, s.label]),
     [
       ['area', 'pentagon', 'Area'],
-      ['rect', 'crop_square', 'Rectangle'],
+      ['rect', 'crop_square', 'Box'],
       ['free', 'gesture', 'Freehand'],
       ['line', 'timeline', 'Line'],
       ['pin', 'location_on', 'Pin'],
@@ -328,4 +328,16 @@ test('Cancel drawing switches Draw off; Setup closing while drawing does too', a
   assert.equal(active, false);
   assert.equal(store.setupWorkflowId, null);
   await tick();
+});
+
+test('Setup on a place for a workflow that is not installed keeps a New area being drawn', async () => {
+  const { store, display } = setup();
+  display.connect({ drawOnce: () => new Promise(() => {}), toggleDraw() {} });
+  display.publishDraw({ active: false });
+  store.openSetup('things');
+  store.drawNewArea('rect');
+  assert.ok(store.drawing);
+  assert.equal(store.openSetupOn('not_installed', 'view'), null);
+  assert.ok(store.drawing, 'the drawing goes on');
+  assert.equal(store.setupWorkflowId, 'things');
 });
