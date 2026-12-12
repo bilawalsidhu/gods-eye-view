@@ -10,8 +10,6 @@
     var(--mobile-tab-height) + var(--mobile-bottom-inset)
   );
   --mobile-sheet-max-height: min(62vh, calc(100vh - 168px));
-  --mobile-dock-sheet-max-height: 34vh;
-  --mobile-rail-under-dock-max-height: 40vh;
 }
 
 /* Dynamic viewport units keep sheets inside the area a mobile browser's
@@ -19,8 +17,6 @@
 @supports (height: 1dvh) {
   :root {
     --mobile-sheet-max-height: min(62dvh, calc(100dvh - 168px));
-    --mobile-dock-sheet-max-height: 34dvh;
-    --mobile-rail-under-dock-max-height: 40dvh;
   }
 }
 
@@ -36,7 +32,8 @@ body.mobile-shell #mobile-tab-bar {
   left: 0;
   z-index: 170;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   height: var(--mobile-tab-space);
   padding: 0 max(4px, env(safe-area-inset-right, 0px))
     var(--mobile-bottom-inset) max(4px, env(safe-area-inset-left, 0px));
@@ -62,6 +59,14 @@ body.mobile-shell .mobile-tab {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Long locales clip to one line instead of widening their column. */
+body.mobile-shell .mobile-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 body.mobile-shell .mobile-tab-icon {
   font-size: 24px;
   line-height: 1;
@@ -84,10 +89,11 @@ body.mobile-shell[data-mobile-sheet] #mobile-sheet-backdrop:not([hidden]) {
   background: rgba(0, 0, 0, 0.18);
 }
 
-/* ── Top bar: logo left, globe actions right ───────────────────────────── */
+/* ── Top bar: logo at the start, globe actions at the end ──────────────── */
 body.mobile-shell #title-bar {
-  top: calc(var(--mobile-top-inset) + 10px);
-  left: 14px;
+  /* Leave room above the logo for the outer Radio broadcast wave. */
+  top: calc(var(--mobile-top-inset) + 16px);
+  inset-inline-start: 14px;
 }
 
 body.mobile-shell #title-bar .title-logo {
@@ -100,14 +106,14 @@ body.mobile-shell #title-bar .subtitle {
 }
 
 body.mobile-shell #top-center-actions {
-  top: calc(var(--mobile-top-inset) + 10px);
-  right: 12px;
+  top: calc(var(--mobile-top-inset) + 16px);
+  inset-inline-start: auto;
+  inset-inline-end: 12px;
 }
 
 /* ── HUD: one compact readout under the top bar ────────────────────────── */
 body.mobile-shell #intel-hud .hud-edge,
 body.mobile-shell #intel-hud .hud-corner,
-body.mobile-shell #intel-hud .hud-top-bar,
 body.mobile-shell #intel-hud .hud-bottom-bar {
   display: none;
 }
@@ -127,9 +133,10 @@ body.mobile-shell #right-context-rail {
 }
 
 body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack,
-body.mobile-shell[data-mobile-sheet='cameras'] #right-context-rail,
 body.mobile-shell[data-mobile-sheet='context'] #right-context-rail,
-body.mobile-shell[data-mobile-sheet='more'] #right-context-rail {
+/* Visual opens from the left rail on wider screens, so it lives in the left
+   stack and the More sheet is that stack showing Visual alone. */
+body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack {
   position: fixed;
   top: auto;
   right: 0;
@@ -155,34 +162,21 @@ body.mobile-shell[data-mobile-sheet='more'] #right-context-rail {
 }
 
 body.mobile-shell #left-panel-stack > *,
-body.mobile-shell #right-context-rail > *,
-/* Rail rules show expanded Weather and Recent Imagery by id; on phones they
-   belong to the Context sheet only. */
-body.mobile-shell #right-context-rail > #weather-panel,
-body.mobile-shell #right-context-rail > #recent-imagery-panel {
+body.mobile-shell #right-context-rail > * {
   display: none;
 }
 
 /* Rail-scoped ids so a rail's own hiding rules (for example the Tactical HUD
    hiding collapsed siblings) never take a panel out of an open sheet. */
 body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack > #data-panel,
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  > #utilities-panel,
 body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack > #scene-panel,
-body.mobile-shell[data-mobile-sheet='cameras']
-  #right-context-rail
-  > #cctv-panel,
-body.mobile-shell[data-mobile-sheet='cameras']
-  #right-context-rail
-  > #street-level-panel,
 body.mobile-shell[data-mobile-sheet='context']
   #right-context-rail
   > #global-context-panel,
-body.mobile-shell[data-mobile-sheet='context']
-  #right-context-rail
-  > #weather-panel:not([hidden]),
-body.mobile-shell[data-mobile-sheet='context']
-  #right-context-rail
-  > #recent-imagery-panel:not([hidden]),
-body.mobile-shell[data-mobile-sheet='more'] #right-context-rail > #pp-toggles {
+body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack > #pp-toggles {
   position: relative;
   inset: auto;
   display: block;
@@ -192,196 +186,166 @@ body.mobile-shell[data-mobile-sheet='more'] #right-context-rail > #pp-toggles {
   transform: none;
 }
 
-/* ── Dock: voice floats above the tab bar; search and presets are sheets ─ */
-body.mobile-shell #command-dock {
-  /* The dock's tray rules size voice by this basis; a column makes it a height. */
-  --dock-voice-width: auto;
-  top: auto;
-  bottom: calc(var(--mobile-tab-space) + 10px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  height: auto;
-  min-height: 0;
-  max-height: none;
-  padding: 0 10px;
-  pointer-events: none;
-  background: none;
-  border: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
+/* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────
+   The desktop dock (omnibar-dock.css), spanning the width above the tab
+   bar, with touch-sized targets. A keyboard on screen lifts it above the
+   keyboard (--mobile-keyboard-inset, mobileShell.js). An open sheet puts it
+   away. */
+body.mobile-shell:not(.cockpit-mode):not(.scene-playback-mode):not(
+    .ui-clean-view
+  ):not(.recording-mode):where(.has-omnibar.dock-has-voice *) {
+  --omnibar-dock-width: calc(
+    100vw - 24px - env(safe-area-inset-left, 0px) -
+      env(safe-area-inset-right, 0px)
+  );
+  --omnibar-dock-bottom: calc(var(--mobile-tab-space) + 32px);
+  --omnibar-dock-raised: max(
+    calc(var(--omnibar-dock-bottom) + var(--world-timeline-lift, 0px)),
+    calc(var(--mobile-keyboard-inset, 0px) + 8px)
+  );
 
-/* The desktop dock centres itself with left: 50% and a translate under
-   :has() selectors that outrank any phone selector; on phones it spans the
-   width, so these few geometry properties must win. */
-body.mobile-shell #command-dock {
-  right: 0 !important;
-  left: 0 !important;
-  width: auto !important;
-  max-width: none !important;
-  transform: none !important;
-  translate: none !important;
-}
+  #command-dock > #gev-voice-control {
+    --omnibar-dock-divider-inset: 56px;
+    padding: 0 6px;
+  }
+  #gev-voice-control > :is(#gev-voice-button, #gev-chat-button) {
+    width: 44px;
+    height: 44px;
+  }
+  #gev-omnibar {
+    bottom: calc(var(--omnibar-dock-raised) + 6px);
+    width: calc(var(--omnibar-dock-width) - 124px);
+  }
+  #gev-omnibar .omnibar-field {
+    height: 44px;
+  }
+  /* Under 16px a phone browser zooms the page into the focused field. */
+  #gev-omnibar-input {
+    font-size: 16px;
+  }
+  /* Results fill the height above the field (44px, 6px above the dock,
+     11px gap) up to the top inset, so a keyboard on a short screen still
+     leaves rows: the desktop reserve of 144px left none at 375px tall. */
+  #gev-omnibar .omnibar-results {
+    inset-inline: -62px;
+    max-height: min(
+      360px,
+      max(
+        0px,
+        calc(
+          100dvh - var(--omnibar-dock-raised) - 69px -
+            env(safe-area-inset-top, 0px) - 8px
+        )
+      )
+    );
+  }
+  #gev-omnibar :is(.omnibar-item, .omnibar-strip__chip) {
+    min-height: 44px;
+  }
 
-body.mobile-shell #command-dock > * {
-  pointer-events: auto;
-}
-
-body.mobile-shell #location-bar,
-body.mobile-shell #control-panel {
-  display: none;
-}
-
-body.mobile-shell[data-mobile-sheet] #command-dock {
-  z-index: 165;
-  bottom: calc(var(--mobile-tab-space) + var(--mobile-sheet-height, 0px) + 8px);
-}
-
-body.mobile-shell[data-mobile-sheet='search'] #command-dock > #location-bar,
-body.mobile-shell[data-mobile-sheet='more'] #command-dock > #control-panel {
-  position: relative;
-  inset: auto;
-  display: flex;
-  flex: none;
-  width: 100%;
-  max-width: none;
-  margin: 0;
-  transform: none;
-}
-
-/* Search and More: the dock becomes the top of the sheet, flush with the rail
-   sheet below it (More) or alone above the tab bar (Search). */
-body.mobile-shell[data-mobile-sheet='search'] #command-dock,
-body.mobile-shell[data-mobile-sheet='more'] #command-dock {
-  bottom: calc(var(--mobile-tab-space) + var(--mobile-sheet-height, 0px));
-  align-items: stretch;
-  max-height: var(--mobile-dock-sheet-max-height);
-  padding: 14px 10px 8px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  pointer-events: auto;
-  background: rgba(8, 14, 22, 0.96);
-  border: 1px solid var(--glass-border);
-  border-bottom: 0;
-  border-radius: 18px 18px 0 0;
-}
-
-body.mobile-shell[data-mobile-sheet='more'] #right-context-rail {
-  max-height: var(--mobile-rail-under-dock-max-height);
-  padding-top: 4px;
-  border-top: 0;
-  border-radius: 0;
-}
-
-/* Presets and Location show their popover inline instead of as a floating
-   tray; the dock scrolls, so a tray above it would be clipped. */
-body.mobile-shell[data-mobile-sheet='more']
-  #command-dock
-  #control-panel
-  .panel-inner,
-body.mobile-shell[data-mobile-sheet='more']
-  #command-dock
-  #control-panel-popover,
-body.mobile-shell[data-mobile-sheet='search']
-  #command-dock
-  #location-bar
-  .location-inner,
-body.mobile-shell[data-mobile-sheet='search']
-  #command-dock
-  #location-bar-popover {
-  position: static;
-  inset: auto;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  pointer-events: auto;
-}
-
-/* The tab names the sheet; the tray toggle and pin have nothing to do here. */
-body.mobile-shell[data-mobile-sheet='more'] #command-dock #control-panel-toggle,
-body.mobile-shell[data-mobile-sheet='more']
-  #command-dock
-  #control-panel
-  .dock-pin-btn,
-body.mobile-shell[data-mobile-sheet='search']
-  #command-dock
-  #location-bar-toggle,
-body.mobile-shell[data-mobile-sheet='search']
-  #command-dock
-  #location-bar
-  .panel-collapse-btn,
-body.mobile-shell[data-mobile-sheet='search']
-  #command-dock
-  #location-bar
-  .dock-pin-btn {
-  display: none;
-}
-
-body.mobile-shell[data-mobile-sheet='more'] #style-buttons {
-  flex-wrap: wrap;
-}
-
-/* Search: the field takes the full width; the place pills scroll beneath it. */
-body.mobile-shell[data-mobile-sheet='search'] #location-bar .location-city-row {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-
-body.mobile-shell[data-mobile-sheet='search']
-  #location-bar
-  .location-search-wrap {
-  flex: 1 1 100%;
-}
-
-body.mobile-shell[data-mobile-sheet='search'] #location-search {
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-}
-
-body.mobile-shell[data-mobile-sheet='search'] #location-bar .location-pills {
-  flex: 1 1 100%;
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-/* With a sheet open, voice steps aside; Search and More own the dock. */
-body.mobile-shell[data-mobile-sheet] #command-dock > #gev-voice-control {
-  display: none;
-}
-
-body.mobile-shell #command-dock #gev-voice-control {
-  position: relative;
-  inset: auto;
-  flex: none;
-  align-self: center;
-  width: min(280px, 80vw);
-  height: 5.35rem;
-  margin: 0;
-  transform: none;
+  &[data-mobile-sheet] :is(#command-dock, #gev-omnibar) {
+    display: none;
+  }
 }
 
 /* ── Credits and corner chips clear the tab bar ────────────────────────── */
-/* While the tab bar shows, the credit line sits above the voice bar. The
-   dock's placements (including the Minimal HUD's :has() variant) outrank any
-   phone selector, so the offset must win. Clean view keeps its own corner. */
+/* While the tab bar shows, the unified attribution strip (#gev-credits) sits
+   in a dedicated 32px footer band beneath the Omnibar dock so it reads as a
+   grounded footer, avoids #view-switcher, and stays out of map-pan/thumb reach.
+   Desktop placements (including Minimal HUD's :has() variant) outrank any phone
+   selector, so the offset must win. Clean view keeps its own corner. */
 body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view)
   #cesium-credits {
   right: auto;
-  bottom: calc(var(--mobile-tab-space) + 106px) !important;
+  bottom: calc(
+    var(--mobile-tab-space) + 96px + var(--world-timeline-lift, 0px)
+  ) !important;
   left: 10px;
-  max-width: calc(100vw - 20px);
+  /* With the base rule's nowrap the credits run off the right edge, and a
+     max-width alone wrapped them into a narrow column: the line needs wrapping
+     and a real width. The width applies before the 0.8 scale, keeping the
+     scaled line 10px from the right edge, so every credit and "Data
+     attribution" stay on screen. Like the offset above, it must win. */
+  width: calc((100vw - 20px) / 0.8) !important;
+  max-width: none !important;
+  white-space: normal;
   transform-origin: left bottom;
   scale: 0.8;
+}
+
+body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view)
+  #gev-credits {
+  right: auto;
+  bottom: calc(
+    var(--mobile-tab-space) + 6px + var(--world-timeline-lift, 0px)
+  ) !important;
+  left: 12px;
+  width: auto !important;
+  max-width: calc(100vw - 24px) !important;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: rgba(235, 238, 242, 0.86);
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.96),
+    0 0 6px rgba(0, 0, 0, 0.82);
+}
+
+/* Soft edge-to-edge footer scrim behind the attribution band so provider marks
+   and supplier text stay legible over bright daytime 3D tiles without boxing
+   or dimming the logo. */
+body.mobile-shell:not([data-mobile-sheet]):not(.mobile-keyboard-open):not(
+    .recording-mode
+  ):not(.cockpit-mode):not(.ui-clean-view)
+  #gev-credits::before {
+  content: '';
+  position: fixed;
+  right: 0;
+  bottom: calc(var(--mobile-tab-space) + var(--world-timeline-lift, 0px));
+  left: 0;
+  height: 36px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(8, 14, 22, 0.62) 0%,
+    rgba(8, 14, 22, 0.28) 62%,
+    rgba(8, 14, 22, 0) 100%
+  );
+}
+
+body.mobile-shell #gev-credits .gev-credits-suppliers {
+  max-width: min(223px, calc(100vw - 178px));
+}
+
+body.mobile-shell #gev-credits .gev-credits-sep {
+  opacity: 0.55;
+}
+
+body.mobile-shell #gev-credits .gev-credits-expand {
+  position: relative;
+  color: rgba(255, 255, 255, 0.94);
+  border-bottom-color: rgba(255, 255, 255, 0.52);
+}
+
+/* Fill the 32px footer band for intentional taps on Sources without bleeding
+   into the Omnibar above (10px top clear space), the tab bar below (6px), or
+   the supplier text beside it. */
+body.mobile-shell #gev-credits .gev-credits-expand::after {
+  content: '';
+  position: absolute;
+  inset: -10px -10px -6px -4px;
+}
+
+/* When the software keyboard raises the Omnibar, there is no footer band below
+   it, so keep the attribution directly above the raised dock. */
+body.mobile-shell.mobile-keyboard-open:not(.recording-mode):not(
+    .cockpit-mode
+  ):not(.ui-clean-view)
+  #gev-credits {
+  bottom: calc(
+    var(--omnibar-dock-raised, calc(var(--mobile-keyboard-inset, 0px) + 8px)) +
+      56px + 6px
+  ) !important;
 }
 
 /* An open sheet lifts the required attribution above everything it covers. */
@@ -393,16 +357,32 @@ body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(
   z-index: 166;
 }
 
-/* The view switcher clears the tab bar and the voice bar, opposite the credit. */
+body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(
+    .cockpit-mode
+  ):not(.ui-clean-view)
+  #gev-credits {
+  bottom: calc(var(--mobile-sheet-cover, 0px) + 6px) !important;
+  z-index: 166;
+}
+
+/* The view switcher clears the tab bar, footer attribution band, and dock. */
 body.mobile-shell:not(.cockpit-mode) #view-switcher {
   right: 12px;
-  bottom: calc(var(--mobile-tab-space) + 106px);
+  bottom: calc(
+    var(--mobile-tab-space) + 96px + var(--world-timeline-lift, 0px)
+  );
 }
 
 body.mobile-shell #corner-actions {
   top: calc(var(--mobile-top-inset) + 60px);
-  right: 12px;
+  inset-inline-end: 12px;
   bottom: auto;
+}
+
+/* A keyboard up leaves a landscape phone ~170px above it: the dock and its
+   results take that, so the corner buttons the dock would cover step aside. */
+body.mobile-shell.mobile-keyboard-open #corner-actions {
+  visibility: hidden;
 }
 
 /* Full-screen modes hide the phone chrome like the desktop chrome. Scene
@@ -413,7 +393,167 @@ body.mobile-shell.cockpit-mode #mobile-tab-bar {
   display: none;
 }
 
-body.mobile-shell.ui-clean-view #command-dock,
-body.mobile-shell.cockpit-mode #command-dock {
-  bottom: calc(var(--mobile-bottom-inset) + 10px);
+/* Outside the Omnibar layout (scene playback) the dock still clears the tab
+   bar and the attribution footer band. */
+body.mobile-shell #command-dock {
+  bottom: calc(
+    var(--mobile-tab-space) + 32px + var(--world-timeline-lift, 0px)
+  );
+}
+
+/* Context on a phone: a shorter sheet, so the globe keeps more of
+   the screen; a picked item's top image shrinks to a thumbnail beside its
+   name, so the name, buttons and key numbers show without scrolling. Nearby
+   and More details follow when the sheet is scrolled. */
+body.mobile-shell[data-mobile-sheet='context'] #right-context-rail {
+  max-height: min(var(--mobile-sheet-max-height), 48vh);
+}
+
+@supports (height: 1dvh) {
+  body.mobile-shell[data-mobile-sheet='context'] #right-context-rail {
+    max-height: min(var(--mobile-sheet-max-height), 48dvh);
+  }
+}
+
+body.mobile-shell #entity-card {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  column-gap: 0.7rem;
+  align-items: start;
+}
+
+body.mobile-shell #entity-card > * {
+  grid-column: 1 / -1;
+}
+
+/* A place card's line, figures and lists sit in display: contents
+   wrappers (entity-card.css), so they take the full row themselves. */
+body.mobile-shell #entity-card > .place-details--ordered > * {
+  grid-column: 1 / -1;
+}
+
+body.mobile-shell #entity-card > .entity-hero {
+  grid-column: 1;
+  height: 4.25rem;
+  min-height: 0;
+  margin: 0;
+}
+
+/* A narrow map thumbnail keeps the marker visible behind the top controls. */
+body.mobile-shell #entity-card > .entity-hero .close-up-map__top {
+  align-items: flex-start;
+  background: transparent;
+}
+
+body.mobile-shell #entity-card > .entity-hero .close-up-map__top .map-credit {
+  align-self: flex-start;
+  background: rgba(5, 8, 11, 0.7);
+}
+
+body.mobile-shell #entity-card > .entity-card__head {
+  grid-column: 2;
+  margin-top: 0;
+}
+
+/* A camera's top image is its feed with its facts and More info under it:
+   too much for the thumbnail, which would clip them (and leave More info
+   focusable out of sight). It keeps the full width at its own height, with
+   the name above it. */
+/* A street-level photo's top image holds the viewer, or its still with the
+   loading or failure state, Retry and the credit: the same as a camera. */
+body.mobile-shell
+  #entity-card
+  > .entity-hero:is(
+    [data-hero='camera'],
+    [data-hero='street'],
+    [data-hero='place-street']
+  ) {
+  grid-column: 1 / -1;
+  height: auto;
+  overflow: visible;
+}
+
+body.mobile-shell
+  #entity-card
+  > [data-hero='place-street']
+  .entity-hero__place-street {
+  position: relative;
+  width: 100%;
+}
+
+body.mobile-shell [data-hero='place-street'] .entity-hero__place-street img {
+  height: 8rem;
+}
+
+body.mobile-shell [data-hero='place-street'] .entity-hero__place-street small {
+  position: static;
+  display: block;
+  max-width: none;
+}
+
+body.mobile-shell
+  #entity-card:has(
+    > .entity-hero:is(
+        [data-hero='camera'],
+        [data-hero='satellite'],
+        [data-hero='street'],
+        [data-hero='place-street']
+      )
+  )
+  > .entity-card__head {
+  grid-column: 1 / -1;
+}
+
+body.mobile-shell
+  #entity-card
+  > .entity-hero
+  :is(
+    .preview-hud,
+    .flight-cockpit__label,
+    .flight-cockpit__tape,
+    .close-up-map__label,
+    .close-up-map__icon
+  ) {
+  display: none;
+}
+
+/* Keep the complete world and its captions readable on a phone. */
+body.mobile-shell #entity-card > .entity-hero[data-hero='satellite'] {
+  grid-column: 1 / -1;
+  height: 10rem;
+}
+
+/* Give interactive previews a full row so all choices fit beside Play.
+   Other map and photo thumbnails keep their place beside the heading. */
+body.mobile-shell
+  #entity-card
+  > .entity-hero:has(> .entity-card__preview-switch) {
+  grid-column: 1 / -1;
+  height: 6.5rem;
+}
+
+body.mobile-shell
+  #entity-card:has(> .entity-hero > .entity-card__preview-switch)
+  > .entity-card__head {
+  grid-column: 1 / -1;
+}
+
+/* Without controls, attribution can sit at the foot of the thumbnail. */
+body.mobile-shell
+  #entity-card
+  > .entity-hero:not(:has(> .entity-card__preview-switch))
+  .map-foot {
+  bottom: 0;
+}
+
+body.mobile-shell #entity-card > .entity-hero .map-credit {
+  padding: 1px 4px 2px;
+  font-size: 0.4rem;
+  line-height: 1.2;
+}
+
+body.mobile-shell #entity-card > .entity-hero .flight-cockpit__credit {
+  bottom: 38px;
+  inset-inline: 4px;
+  text-align: start;
 }

@@ -1,3 +1,4 @@
+import { parseRetryAfterSeconds } from '../../../src/sources/retryAfter.js';
 import { readResponseBytesCapped } from '../common/http.js';
 import { stripTileLayers } from './trim.js';
 
@@ -36,36 +37,28 @@ export class TileUpstreamError extends Error {
     super(message || `Mapillary tiles HTTP ${status}`);
     this.name = 'TileUpstreamError';
     this.status = status;
-    /** The upstream Retry-After header, as sent. */
+    /** Retry-After to return, including any longer active hold for this token. */
     this.retryAfter = retryAfter;
   }
 }
 
-/** Seconds a Retry-After header asks for (an integer or an HTTP date), else null. */
-function retryAfterSeconds(header, now = Date.now()) {
-  const text = String(header ?? '').trim();
-  if (!text) return null;
-  const seconds = /^\d+$/.test(text)
-    ? Number(text)
-    : (Date.parse(text) - now) / 1000;
-  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : null;
-}
-
 /** The wait a 429 asks for, bounded; a missing or malformed header means a minute. */
 export function retryAfterWait(header, now = Date.now()) {
-  return Math.min(retryAfterSeconds(header, now) ?? 60, MAX_RETRY_AFTER_SEC);
+  const seconds = parseRetryAfterSeconds(header, now);
+  return Math.min(seconds > 0 ? seconds : 60, MAX_RETRY_AFTER_SEC);
 }
 
 /**
  * While Mapillary rate-limits, tile misses are refused here until the wait is
  * over, so the rest of a view (and the fetches queued behind the first 429)
- * do not go on asking. Scoped to the token that was refused.
+ * do not go on asking. Scoped to the token that was refused; the overview
+ * build reads and sets the same hold.
  * @type {{until: number, token: string}|null}
  */
 let refusal = null;
 
 /** The refusal still in force for `token`, as the error to answer with. */
-function refusedNow(token) {
+export function refusedNow(token) {
   if (!refusal) return null;
   const left = refusal.until - Date.now();
   if (left <= 0 || refusal.token !== token) {
@@ -73,6 +66,16 @@ function refusedNow(token) {
     return null;
   }
   return new TileUpstreamError(429, undefined, String(Math.ceil(left / 1000)));
+}
+
+/** Record a 429 for the active token and return the wait to send downstream. */
+export function holdForRateLimit(token, retryAfter) {
+  if (token !== mapillaryToken()) return retryAfter;
+  const now = Date.now();
+  const until = now + retryAfterWait(retryAfter, now) * 1000;
+  if (refusal?.token !== token || until > refusal.until)
+    refusal = { token, until };
+  return String(Math.ceil((refusal.until - now) / 1000));
 }
 
 /**
@@ -96,15 +99,21 @@ function trim(bytes) {
   }
 }
 
-/** One tile from Mapillary, trimmed; empty bytes mean no coverage. */
-async function fetchUpstream({ z, x, y }, signal) {
-  const token = mapillaryToken();
-  const refused = refusedNow(token);
-  if (refused) throw refused;
-  const response = await fetch(
+/** Read one coverage tile, with the caller's timeout and byte budget. */
+export async function fetchMapillaryTile(
+  { z, x, y },
+  {
+    token,
+    signal,
+    timeoutMs,
+    maxBytes,
+    fetchImpl = (...args) => globalThis.fetch(...args),
+  },
+) {
+  const response = await fetchImpl(
     `${TILE_HOST}/mly1_public/2/${z}/${x}/${y}?access_token=${encodeURIComponent(token)}`,
     {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       // The token is in the query: a redirect is never followed (a 3xx is a 502).
       redirect: 'manual',
       headers: { Accept: 'application/x-protobuf' },
@@ -113,22 +122,36 @@ async function fetchUpstream({ z, x, y }, signal) {
   if (!response.ok || response.status === 204) {
     await response.body?.cancel().catch(() => {});
     if (response.status === 204 || response.status === 404)
-      return Buffer.alloc(0);
+      return new Uint8Array(0);
     const retryAfter = response.headers.get('retry-after');
-    if (response.status === 429)
-      refusal = {
-        token,
-        until: Date.now() + retryAfterWait(retryAfter) * 1000,
-      };
-    throw new TileUpstreamError(response.status, undefined, retryAfter);
+    throw new TileUpstreamError(
+      response.status,
+      undefined,
+      response.status === 429
+        ? holdForRateLimit(token, retryAfter)
+        : retryAfter,
+    );
   }
   try {
-    const bytes = await readResponseBytesCapped(response, TILE_MAX_BYTES);
-    return trim(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
+    return await readResponseBytesCapped(response, maxBytes);
   } catch (error) {
     if (error?.code !== 'RESPONSE_TOO_LARGE') throw error;
     throw new TileUpstreamError(502, 'Mapillary tile exceeds size cap');
   }
+}
+
+/** One tile from Mapillary, trimmed; empty bytes mean no coverage. */
+async function fetchUpstream(address, signal) {
+  const token = mapillaryToken();
+  const refused = refusedNow(token);
+  if (refused) throw refused;
+  const bytes = await fetchMapillaryTile(address, {
+    token,
+    signal,
+    timeoutMs: FETCH_TIMEOUT_MS,
+    maxBytes: TILE_MAX_BYTES,
+  });
+  return trim(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
 }
 
 let upstreamActive = 0;

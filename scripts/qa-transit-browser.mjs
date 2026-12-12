@@ -45,8 +45,9 @@ export async function reportTransitVisibility(page, label) {
   const result = await page.evaluate(() => {
     const app = window.__godsEyeView;
     const layer = app.dataManager.layers.get('transit').module;
-    const state = layer._transitStateForTest();
+    const state = layer.testing._transitStateForTest();
     return {
+      pageVisibility: document.visibilityState,
       total: state._vehicles.size,
       visible: state._visible.size,
       moving: state._moving.size,
@@ -55,10 +56,14 @@ export async function reportTransitVisibility(page, label) {
       renderLoop: app.viewer.useDefaultRenderLoop,
       renderErrors: window.__transitRenderErrors || [],
       bounds: state._viewBounds,
-      hidden: layer._transitVisibilityForTest().filter((e) => !e.shown),
+      hidden: layer.testing._transitVisibilityForTest().filter((e) => !e.shown),
     };
   });
   console.log(`  ${label}: ${JSON.stringify(result)}`);
+  if (result.pageVisibility !== 'visible')
+    throw new Error(
+      `${label}: Transit QA requires a visible page; hidden pages deliberately pause polling`,
+    );
   if (result.renderLoop === false || result.renderErrors.length)
     throw new Error(
       `${label}: Cesium render loop stopped or raised an error: ${JSON.stringify(result.renderErrors)}`,
@@ -76,7 +81,7 @@ export async function restoreRetainedTransit(retained) {
   const app = window.__godsEyeView;
   await app.dataManager.setEnabled('transit', true, { source: 'qa' });
   const layer = app.dataManager.layers.get('transit').module;
-  const state = layer._transitStateForTest();
+  const state = layer.testing._transitStateForTest();
   // enable() schedules proximity discovery; an empty pre-discovery map is not
   // evidence that every primed vehicle departed. Wait for this feed's poll.
   const deadline = Date.now() + 12000;
@@ -110,7 +115,7 @@ export async function restoreRetainedTransit(retained) {
     ),
     orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
   });
-  layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
   return { key: entry.key, oldest: history.oldestT };
 }
 
@@ -119,7 +124,7 @@ export async function sampleTransitPixels(page, palette) {
     const app = window.__godsEyeView;
     const state = app.dataManager.layers
       .get('transit')
-      .module._transitStateForTest();
+      .module.testing._transitStateForTest();
     // Decode the actual billboard rasters before the paint being judged.
     const overlay = window.location
       ? await import('/src/overlays/worldOverlay.js')
@@ -159,7 +164,7 @@ export async function sampleTransitPixels(page, palette) {
         window.__godsEyeView.viewer.scene.postRender.addEventListener(() => {
           const app = window.__godsEyeView;
           const layer = app.dataManager.layers.get('transit').module;
-          const state = layer._transitStateForTest();
+          const state = layer.testing._transitStateForTest();
           const scene = app.viewer.scene;
           const canvas = scene.canvas;
           const view = scene.camera.viewMatrix;
@@ -172,6 +177,19 @@ export async function sampleTransitPixels(page, palette) {
           ];
           const width = canvas.clientWidth;
           const height = canvas.clientHeight;
+          // The billboards the draw port drew for the layer's two sets, by
+          // vehicle key, with the collection drawing each.
+          const drawn = new Map();
+          const setIds = layer.testing._transitSetIdsForTest();
+          for (let i = 0; i < scene.primitives.length; i++) {
+            const host = scene.primitives.get(i);
+            if (!setIds.includes(host?.drawSetId)) continue;
+            for (let j = 0; j < host.length; j++) {
+              const billboard = host.get(j);
+              if (typeof billboard?.id?.id === 'string')
+                drawn.set(billboard.id.id, { billboard, host });
+            }
+          }
           const sprites = [];
           const footprints = [];
           const intersects = (a, b) =>
@@ -251,20 +269,26 @@ export async function sampleTransitPixels(page, palette) {
           };
           for (const entry of state._vehicles.values()) {
             if (!entry.marker || entry.marker.show === false) continue;
-            const p = entry.marker.position;
+            const row = drawn.get(entry.key);
+            if (!row || row.billboard.show === false) {
+              skipped.push({ key: entry.key, reason: 'billboard not drawn' });
+              continue;
+            }
+            const billboard = row.billboard;
+            const p = billboard.position;
             const clip = mul(proj, mul(view, [p.x, p.y, p.z, 1]));
             if (!(clip[3] > 0)) continue;
-            const screen = entry.marker.computeScreenSpacePosition?.(scene) || {
+            const screen = billboard.computeScreenSpacePosition?.(scene) || {
               x: ((clip[0] / clip[3]) * 0.5 + 0.5) * width,
               y: (1 - ((clip[1] / clip[3]) * 0.5 + 0.5)) * height,
             };
-            const rect = entry.marker.constructor.getScreenSpaceBoundingBox?.(
-              entry.marker,
+            const rect = billboard.constructor.getScreenSpaceBoundingBox?.(
+              billboard,
               screen,
             ) || { x: screen.x - 16, y: screen.y - 16, width: 32, height: 32 };
             const { x, y } = screenPoint(screen.x, screen.y);
-            const c = Math.abs(Math.cos(entry.marker.rotation || 0)),
-              sn = Math.abs(Math.sin(entry.marker.rotation || 0));
+            const c = Math.abs(Math.cos(billboard.rotation || 0)),
+              sn = Math.abs(Math.sin(billboard.rotation || 0));
             const w = rect.width * c + rect.height * sn,
               h = rect.height * c + rect.width * sn;
             const footprint = { x: x - w / 2, y: y - h / 2, w, h };
@@ -277,10 +301,7 @@ export async function sampleTransitPixels(page, palette) {
               rect.y + rect.height > height
             )
               reason = 'billboard rectangle outside frame';
-            if (
-              entry.marker.color?.alpha < 0.95 ||
-              entry.markerCollection?.show === false
-            )
+            if (billboard.color?.alpha < 0.95 || row.host.show === false)
               reason = 'billboard not opaque/collection hidden';
             const raster = rasters.get(entry.marker.image);
             if (!raster) reason = 'billboard alpha unavailable';
@@ -346,12 +367,12 @@ export async function sampleTransitPixels(page, palette) {
               bracketX: entry.detectContact?._candidateScreenX ?? screen.x,
               bracketY: entry.detectContact?._candidateScreenY ?? screen.y,
               raster,
-              rotation: entry.marker.rotation || 0,
-              halfW: Number.isFinite(entry.marker.width)
-                ? Math.ceil(entry.marker.width / 2) + 2
+              rotation: billboard.rotation || 0,
+              halfW: Number.isFinite(billboard.width)
+                ? Math.ceil(billboard.width / 2) + 2
                 : 11,
-              halfH: Number.isFinite(entry.marker.height)
-                ? Math.ceil(entry.marker.height / 2) + 2
+              halfH: Number.isFinite(billboard.height)
+                ? Math.ceil(billboard.height / 2) + 2
                 : 7,
             });
           }
@@ -648,17 +669,29 @@ export async function sampleTransitPixels(page, palette) {
 /** A fleet-to-fleet comparison must not inherit the city's selected marker. */
 export function readTransitFleetStyle({ key, resetSelection = false } = {}) {
   const layer = window.__godsEyeView.dataManager.layers.get('transit').module;
-  const state = layer._transitStateForTest();
-  if (resetSelection) layer._transitPartsForTest().selection.clearSelection();
+  const state = layer.testing._transitStateForTest();
+  if (resetSelection)
+    layer.testing._transitPartsForTest().selection.clearSelection();
   const entry = key
     ? state._vehicles.get(key)
     : [...state._vehicles.values()].find((e) => e.marker?.show);
-  return entry
+  // The billboard the draw port drew for it, in either of the layer's sets.
+  const scene = window.__godsEyeView.viewer.scene;
+  const setIds = layer.testing._transitSetIdsForTest();
+  let billboard = null;
+  for (let i = 0; entry && !billboard && i < scene.primitives.length; i++) {
+    const host = scene.primitives.get(i);
+    if (!setIds.includes(host?.drawSetId)) continue;
+    for (let j = 0; j < host.length; j++)
+      if (host.get(j)?.id?.id === entry.key) billboard = host.get(j);
+  }
+  // An undrawn marker has no style to compare: no answer.
+  return entry && billboard
     ? {
         key: entry.key,
         selected: state._selectedKey === entry.key,
-        color: entry.marker.color.toCssColorString(),
-        width: entry.marker.width,
+        color: billboard.color.toCssColorString(),
+        width: billboard.width,
         image: entry.marker.image,
       }
     : null;

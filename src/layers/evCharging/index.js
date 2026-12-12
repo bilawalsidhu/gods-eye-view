@@ -1,5 +1,10 @@
-import * as Cesium from 'cesium';
-import { isPointerFree } from '../../data/inputOwnership.js';
+import { entityRecord } from '../../data/entityRecords.js';
+import { isFollowing } from '../../data/followed.js';
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
+import { distance, fromDegrees } from '../../geo/index.js';
+import { inputFor } from '../../input/dispatcher.js';
+import { cameraOf, drawOf, findCredits } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { formatCockpitCoordinate } from '../../ui/cockpitPresentation.js';
 import { msg, t, tn } from '../../i18n/index.js';
 export * from './records.js';
@@ -39,9 +44,16 @@ const OCM_STATUS_LABELS = Object.freeze({
 const CARD_CONNECTOR_LINES = 3;
 /** DataProvider 1: records Open Charge Map's own contributors entered. */
 const OCM_CONTRIBUTORS_PROVIDER = 1;
+const OUTLINE = Object.freeze([0, 0, 0, 0.8]);
+const DOT_PX = 9;
+const SELECTED_PX = 13;
 /** Ground plausibility window for a card anchor read from the floor cache. */
 const MIN_FLOOR_M = -500;
 const MAX_FLOOR_M = 10_000;
+/** Metres in a degree of latitude, to size the box around the view centre. */
+const METRES_PER_DEGREE = 111_320;
+
+let instances = 0;
 
 /**
  * Own one EV charging display: its viewport requests, point markers, click
@@ -49,12 +61,23 @@ const MAX_FLOOR_M = 10_000;
  * AbortSignal and resolves { records, zoomIn, partial, saturated, observedAt };
  * records carry a stable string id, latitude / longitude in degrees and the
  * name as published (or null). Provider decoding stays in the source.
+ * @param {object} options
+ * @param {object} options.source The station source.
+ * @param {object} options.services The application's render, picking,
+ *   context and ground-floor services.
+ * @param {(viewer: object) => {onClick: Function}} [options.input] The
+ *   globe's clicks: the application's input dispatcher.
  */
-export function createEvChargingLayer({ source, services } = {}) {
+export function createEvChargingLayer({
+  source,
+  services,
+  input = (viewer) => inputFor(viewer),
+} = {}) {
   if (typeof source?.getStations !== 'function')
     throw new TypeError('EV charging requires a station source');
   const { governorRequestRender } = services.render;
-  const { registerPickOwner, unregisterPickOwner } = services.picking;
+  const { registerPickOwner, unregisterPickOwner, isUnderOtherCard } =
+    services.picking;
   const {
     clearSelectedEntityContextForLayer,
     getSelectedEntityContext,
@@ -65,17 +88,24 @@ export function createEvChargingLayer({ source, services } = {}) {
 
   const state = {
     viewer: null,
-    dataSource: null,
+    /** The station dots, and the selected station's larger white one. */
+    stations: null,
+    selected: null,
     enabled: false,
     /** Displayed stations by id. */
     records: new Map(),
+    /** One context carrier per displayed station, by id. */
+    carriers: new Map(),
     selectedId: null,
     request: null,
     loading: false,
     debounceTimer: null,
     pollTimer: null,
     moveEndRemove: null,
-    clickHandler: null,
+    clickRemove: null,
+    /** Off of the credit shown while stations are on the map. */
+    creditOff: null,
+    notify: null,
     lastUpdate: null,
     /** Planet build time of the displayed stations. */
     observedAt: null,
@@ -91,71 +121,72 @@ export function createEvChargingLayer({ source, services } = {}) {
   /**
    * A box around the ground at the view centre, sized by the camera range.
    * The horizon rectangle of a tilted view spans far past what is legible, so
-   * it is only the fallback for viewers that cannot pick the ellipsoid.
+   * it is only the fallback for a renderer that cannot pick the ellipsoid.
    * @returns {{south:number, west:number, north:number, east:number}|null}
    */
   function viewBox() {
-    const viewer = state.viewer;
-    const camera = viewer?.camera;
-    const canvas = viewer?.scene?.canvas;
-    const toDeg = Cesium.Math.toDegrees;
-    if (typeof camera?.pickEllipsoid === 'function' && canvas) {
-      const width = canvas.clientWidth || canvas.width;
-      const height = canvas.clientHeight || canvas.height;
-      if (!width || !height) return null;
-      const focus = camera.pickEllipsoid(
-        new Cesium.Cartesian2(width / 2, height / 2),
-        viewer.scene.globe.ellipsoid,
-      );
-      if (!focus) return null;
-      const location = Cesium.Cartographic.fromCartesian(focus);
-      const range = Cesium.Cartesian3.distance(camera.positionWC, focus);
-      const latSpan = Math.max(500, range) / 111_320;
-      const lonSpan = latSpan / Math.cos(location.latitude);
-      const latitude = toDeg(location.latitude);
-      const longitude = toDeg(location.longitude);
+    const port = cameraOf(state.viewer);
+    const ground = groundAtViewCentre(state.viewer);
+    if (ground) {
+      const range = distance(port.pose().position, ground.position);
+      const latSpan = Math.max(500, range) / METRES_PER_DEGREE;
+      const lonSpan = latSpan / Math.cos((ground.lat * Math.PI) / 180);
       if (
         !Number.isFinite(latSpan + lonSpan) ||
-        Math.abs(latitude) + latSpan > 85 ||
-        Math.abs(longitude) + lonSpan > 180
+        Math.abs(ground.lat) + latSpan > 85 ||
+        Math.abs(ground.lon) + lonSpan > 180
       )
         return null;
       return {
-        south: latitude - latSpan,
-        west: longitude - lonSpan,
-        north: latitude + latSpan,
-        east: longitude + lonSpan,
+        south: ground.lat - latSpan,
+        west: ground.lon - lonSpan,
+        north: ground.lat + latSpan,
+        east: ground.lon + lonSpan,
       };
     }
-    const rectangle = camera?.computeViewRectangle?.(
-      viewer.scene.globe.ellipsoid,
-    );
-    if (!rectangle) return null;
-    const box = {
-      south: toDeg(rectangle.south),
-      west: toDeg(rectangle.west),
-      north: toDeg(rectangle.north),
-      east: toDeg(rectangle.east),
-    };
+    const box = port.viewRectangle();
     // A rectangle across the antimeridian is never city-scale.
-    return box.east > box.west ? box : null;
+    return box && box.east > box.west ? box : null;
   }
 
   const colorFor = (record) =>
     record?.origin === 'ocm' ? OCM_ONLY_COLOR : EV_COLOR;
 
-  function setAppearance(entity, selected) {
-    entity.point.pixelSize = selected ? 13 : 9;
-    entity.point.color = selected
-      ? Cesium.Color.WHITE
-      : Cesium.Color.fromCssColorString(colorFor(entity.gevChargingRecord));
+  /** A station's dot, hidden while the selected set draws it larger. */
+  function dotItem(record) {
+    return {
+      id: record.id,
+      pos: { lon: record.longitude, lat: record.latitude },
+      height: 'clampGround',
+      pixelSize: DOT_PX,
+      color: colorFor(record),
+      outlineColor: OUTLINE,
+      outlineWidth: 1,
+      disableDepthTest: Number.POSITIVE_INFINITY,
+      show: record.id !== state.selectedId,
+    };
   }
 
-  function registerContext(entity, record) {
-    registerEntityContext(entity, {
+  function selectedItem(record) {
+    return {
+      ...dotItem(record),
+      pixelSize: SELECTED_PX,
+      color: 'white',
+      show: true,
+    };
+  }
+
+  function registerContext(record) {
+    let carrier = state.carriers.get(record.id);
+    if (!carrier) {
+      carrier = { id: record.id };
+      state.carriers.set(record.id, carrier);
+    }
+    registerEntityContext(carrier, {
       id: record.id,
       layerId: LAYER_ID,
-      dataSource: state.dataSource,
+      // Hidden with the layer: the context store reads its `show`.
+      dataSource: state.stations,
       layerName: 'EV Charging',
       source:
         record.origin === 'ocm'
@@ -168,71 +199,77 @@ export function createEvChargingLayer({ source, services } = {}) {
     });
   }
 
+  /**
+   * The on-map credit follows displayed OpenStreetMap stations, not loading or
+   * prompts: a view of only Open Charge Map sites owes it nothing.
+   */
+  function syncCredit() {
+    const osmShown = [...state.records.values()].some(
+      (record) => record.origin !== 'ocm',
+    );
+    if (!osmShown || !state.enabled) {
+      state.creditOff?.();
+      state.creditOff = null;
+      return;
+    }
+    if (state.creditOff || !source.attribution?.href) return;
+    state.creditOff =
+      findCredits(state.viewer)?.addStatic({
+        // i18n-ignore: attribution text is shown as the licensor requires
+        text: `EV charging stations: ${source.attribution.text}`,
+        href: source.attribution.href,
+        inline: false,
+      }) ?? null;
+  }
+
   /** Show `records`, keeping the markers of stations that stay in view. */
   function renderRecords(records) {
     const next = new Map(records.map((record) => [record.id, record]));
-    const entities = state.dataSource.entities;
-    entities.suspendEvents();
-    for (const entity of [...entities.values])
-      if (!next.has(entity.id)) entities.remove(entity);
-    for (const record of records) {
-      const position = Cesium.Cartesian3.fromDegrees(
-        record.longitude,
-        record.latitude,
+    const gone = [...state.records.keys()].filter((id) => !next.has(id));
+    const changed = records.filter((record) => {
+      const before = state.records.get(record.id);
+      return (
+        !before ||
+        before.latitude !== record.latitude ||
+        before.longitude !== record.longitude
       );
-      let entity = entities.getById(record.id);
-      if (!entity) {
-        entity = entities.add({
-          id: record.id,
-          position,
-          point: {
-            pixelSize: 9,
-            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-            color: Cesium.Color.fromCssColorString(colorFor(record)),
-            outlineColor: Cesium.Color.BLACK.withAlpha(0.8),
-            outlineWidth: 1,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
-        });
-      } else if (
-        entity.gevChargingRecord.latitude !== record.latitude ||
-        entity.gevChargingRecord.longitude !== record.longitude
-      ) {
-        entity.position = position;
-      }
-      entity.gevChargingRecord = record;
-      registerContext(entity, record);
+    });
+    state.records = next;
+    for (const id of gone) state.carriers.delete(id);
+    if (gone.length) state.stations.remove(gone);
+    if (changed.length) state.stations.upsert(changed.map(dotItem));
+    for (const record of records) {
+      registerContext(record);
+      // Each provider shown is credited in the attribution popover.
       if (record.ocm?.provider)
         services.credits?.registerDynamicCredit?.(
           state.viewer,
           services.credits.openChargeMapCredit?.(record.ocm.provider),
         );
     }
-    entities.resumeEvents();
     removeEntityContextsForLayer(LAYER_ID, { retainIds: new Set(next.keys()) });
-    state.records = next;
-    // A read without the selected station also closes its card.
-    if (state.selectedId && !next.has(state.selectedId)) {
-      state.selectedId = null;
-      clearSelectedEntityContextForLayer(LAYER_ID);
+    if (state.selectedId) {
+      // A read without the selected station also closes its card.
+      if (!next.has(state.selectedId)) {
+        state.selectedId = null;
+        state.selected.clear();
+        clearSelectedEntityContextForLayer(LAYER_ID);
+      } else if (changed.some((record) => record.id === state.selectedId))
+        state.selected.set([selectedItem(next.get(state.selectedId))]);
     }
-    // The on-map credit follows displayed OpenStreetMap stations, not loading
-    // or prompts.
-    if (records.some((record) => record.origin !== 'ocm'))
-      services.credits?.showOsmCredit?.(state.viewer, LAYER_ID, {
-        openMapTiles: true,
-      });
-    else services.credits?.hideOsmCredit?.(state.viewer, LAYER_ID);
+    syncCredit();
     governorRequestRender('ev-charging-render');
   }
 
   function clearRendered() {
-    state.dataSource?.entities.removeAll();
+    state.stations?.clear();
+    state.selected?.clear();
     state.records = new Map();
+    state.carriers = new Map();
     if (state.selectedId) clearSelectedEntityContextForLayer(LAYER_ID);
     state.selectedId = null;
     removeEntityContextsForLayer(LAYER_ID);
-    services.credits?.hideOsmCredit?.(state.viewer, LAYER_ID);
+    syncCredit();
     governorRequestRender('ev-charging-render');
   }
 
@@ -242,7 +279,7 @@ export function createEvChargingLayer({ source, services } = {}) {
       record.latitude,
       record.longitude,
     );
-    return Cesium.Cartesian3.fromDegrees(
+    return fromDegrees(
       record.longitude,
       record.latitude,
       Number.isFinite(floor) && floor >= MIN_FLOOR_M && floor <= MAX_FLOOR_M
@@ -252,17 +289,19 @@ export function createEvChargingLayer({ source, services } = {}) {
   }
 
   function selectRecord(id) {
-    const entity = state.dataSource?.entities.getById(id);
     const record = state.records.get(id);
-    if (!entity || !record) return false;
+    const carrier = state.carriers.get(id);
+    if (!record || !carrier) return false;
     releaseSelection();
     state.selectedId = id;
-    setAppearance(entity, true);
+    state.stations.upsert([dotItem(record)]);
+    state.selected.set([selectedItem(record)]);
     const anchor = anchorFor(record);
-    entity.gevTrackedId = id;
-    entity.gevDisplayPosition = () => anchor;
+    const fields = entityRecord(carrier);
+    fields.trackedId = id;
+    fields.displayPosition = () => anchor;
     // The name stays as published; only the app's own words translate.
-    entity.gevLabelModel = {
+    fields.labelModel = {
       title: record.name || t('EV charging station'),
       details: record.ocm
         ? ocmCardDetails(record)
@@ -279,7 +318,7 @@ export function createEvChargingLayer({ source, services } = {}) {
       anchorRadiusPx: 7,
       anchorRadiusScale: null,
     };
-    selectEntityContext(entity);
+    selectEntityContext(carrier);
     governorRequestRender('ev-charging-selection');
     return true;
   }
@@ -373,12 +412,12 @@ export function createEvChargingLayer({ source, services } = {}) {
 
   /** Drop this layer's selection; another layer's newer one stays intact. */
   function releaseSelection() {
-    const entity = state.selectedId
-      ? state.dataSource?.entities.getById(state.selectedId)
-      : null;
-    if (entity) setAppearance(entity, false);
-    if (!state.selectedId) return;
+    const id = state.selectedId;
+    if (!id) return;
     state.selectedId = null;
+    const record = state.records.get(id);
+    state.selected?.clear();
+    if (record) state.stations?.upsert([dotItem(record)]);
     clearSelectedEntityContextForLayer(LAYER_ID);
     governorRequestRender('ev-charging-selection');
   }
@@ -390,31 +429,32 @@ export function createEvChargingLayer({ source, services } = {}) {
   }
 
   function focusNearest() {
-    const camera = state.viewer?.camera;
-    if (!state.enabled || !camera?.positionWC || state.viewer.trackedEntity)
+    if (!state.enabled || !state.viewer || isFollowing(state.viewer))
       return false;
+    const port = cameraOf(state.viewer);
+    const eye = port.pose().position;
     let nearest = null,
-      distance = Infinity;
+      best = Infinity;
     for (const record of state.records.values()) {
-      const candidate = Cesium.Cartesian3.distanceSquared(
-        camera.positionWC,
-        Cesium.Cartesian3.fromDegrees(record.longitude, record.latitude),
+      const candidate = distance(
+        eye,
+        fromDegrees(record.longitude, record.latitude),
       );
-      if (candidate < distance) {
+      if (candidate < best) {
         nearest = record;
-        distance = candidate;
+        best = candidate;
       }
     }
     if (!nearest || !selectRecord(nearest.id)) return false;
-    camera.flyToBoundingSphere(
-      new Cesium.BoundingSphere(anchorFor(nearest), 30),
+    port.flyToBounds(
+      { center: anchorFor(nearest), radius: 30 },
       {
-        duration: 1.2,
-        offset: new Cesium.HeadingPitchRange(
-          camera.heading || 0,
-          -Math.PI / 4,
-          800,
-        ),
+        durationS: 1.2,
+        offset: {
+          heading: port.pose().heading || 0,
+          pitch: -Math.PI / 4,
+          range: 800,
+        },
       },
     );
     return true;
@@ -439,8 +479,14 @@ export function createEvChargingLayer({ source, services } = {}) {
     }, REQUEST_DEBOUNCE_MS);
   }
 
+  /**
+   * Read the stations for the view. Never resolves `false`: the layer
+   * lifecycle fails an enable whose first update answers `false`, and a view
+   * with no ground to read, a failed read or one the user has since left
+   * leave the layer on, with the row saying why.
+   */
   async function loadStations() {
-    if (!state.enabled || !state.viewer) return false;
+    if (!state.enabled || !state.viewer) return;
     clearTimeout(state.debounceTimer);
     state.debounceTimer = null;
     // A request for a view the user has left must not replace this one.
@@ -450,12 +496,14 @@ export function createEvChargingLayer({ source, services } = {}) {
     if (!box) {
       state.loading = false;
       showZoomIn();
-      return false;
+      state.notify?.();
+      return;
     }
     const request = new AbortController();
     state.request = request;
     state.loading = true;
     governorRequestRender('ev-charging-status');
+    state.notify?.();
     try {
       const snapshot = await source.getStations(box, {
         signal: request.signal,
@@ -463,10 +511,10 @@ export function createEvChargingLayer({ source, services } = {}) {
       // A superseded or aborted request must not touch the scene, and neither
       // must one that lands after the layer was switched off.
       if (request.signal.aborted || state.request !== request || !state.enabled)
-        return false;
+        return;
       if (snapshot.zoomIn) {
         showZoomIn();
-        return true;
+        return;
       }
       renderRecords(snapshot.records);
       state.lastUpdate = Date.now();
@@ -480,7 +528,7 @@ export function createEvChargingLayer({ source, services } = {}) {
       state.saturated =
         snapshot.saturated === true || state.enrichment?.saturated === true;
       state.status = state.records.size ? 'ready' : 'empty';
-      return true;
+      return;
     } catch (error) {
       if (
         error?.name === 'AbortError' ||
@@ -488,20 +536,39 @@ export function createEvChargingLayer({ source, services } = {}) {
         state.request !== request ||
         !state.enabled
       )
-        return false;
+        return;
       state.error = error?.message || msg('EV charging source unavailable');
       // Markers from an earlier read stay up and are reported as such.
       state.stale = state.records.size > 0;
       state.status = state.stale ? 'stale' : 'unavailable';
       console.warn('[Data:EvCharging] Refresh failed:', state.error);
-      return false;
+      return;
     } finally {
       if (state.request === request) {
         state.request = null;
         state.loading = false;
       }
       governorRequestRender('ev-charging-status');
+      state.notify?.();
     }
+  }
+
+  function installClicks(viewer) {
+    state.clickRemove = input(viewer).onClick((click) => {
+      // A tool owning the pointer is not asked: the dispatcher skips this.
+      if (!state.enabled || cockpitHoldsCamera()) return;
+      // Another layer's card or label painted on top takes the click.
+      if (isUnderOtherCard(click)) return;
+      const hit = click.drawHit;
+      const id =
+        hit && (hit.set === state.stations.id || hit.set === state.selected.id)
+          ? hit.id
+          : null;
+      if (id && state.records.has(id) && id !== state.selectedId)
+        selectRecord(id);
+      // Clicking the selected station again or empty map releases it.
+      else releaseSelection();
+    });
   }
 
   const layer = {
@@ -517,33 +584,22 @@ export function createEvChargingLayer({ source, services } = {}) {
     updateInterval: 0,
     statsRefreshInterval: 1000,
 
-    init(viewer) {
+    init(viewer, { panel } = {}) {
       if (state.viewer)
         throw new Error('EV charging layer is already initialized');
       state.viewer = viewer;
-      state.dataSource = new Cesium.CustomDataSource(LAYER_ID);
-      state.dataSource.show = false;
-      viewer.dataSources.add(state.dataSource);
-      state.moveEndRemove =
-        viewer.camera.moveEnd.addEventListener(scheduleLoad);
+      state.notify = () => panel?.invalidate?.();
+      const draw = drawOf(viewer);
+      const prefix = `${LAYER_ID}:${++instances}`;
+      state.stations = draw.points({ id: `${prefix}:stations`, show: false });
+      state.selected = draw.points({ id: `${prefix}:selected`, show: false });
+      state.moveEndRemove = cameraOf(viewer).on('moveEnd', scheduleLoad);
       for (const event of [
         'gev:entity-selected',
         'gev:entity-selection-cleared',
       ])
         globalThis.window?.addEventListener?.(event, syncContextSelection);
-      state.clickHandler = new Cesium.ScreenSpaceEventHandler(
-        viewer.scene.canvas,
-      );
-      state.clickHandler.setInputAction((click) => {
-        // A tool owns the pointer (src/data/inputOwnership.js): yield the click.
-        if (!isPointerFree() || !state.enabled) return;
-        const picked = viewer.scene.pick(click.position);
-        const id = typeof picked?.id?.id === 'string' ? picked.id.id : null;
-        if (id && state.records.has(id) && id !== state.selectedId)
-          selectRecord(id);
-        // Clicking the selected station again or empty map releases it.
-        else releaseSelection();
-      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+      installClicks(viewer);
     },
 
     enable() {
@@ -552,7 +608,8 @@ export function createEvChargingLayer({ source, services } = {}) {
       registerPickOwner(LAYER_ID, (id) => state.records.has(id));
       clearInterval(state.pollTimer);
       state.pollTimer = setInterval(loadStations, EV_POLL_MS);
-      if (state.dataSource) state.dataSource.show = true;
+      state.stations.show = true;
+      state.selected.show = true;
       // DataLayerManager calls update() right after enable(); it owns the first fetch.
     },
 
@@ -569,7 +626,8 @@ export function createEvChargingLayer({ source, services } = {}) {
       unregisterPickOwner(LAYER_ID);
       releaseSelection();
       clearRendered();
-      if (state.dataSource) state.dataSource.show = false;
+      if (state.stations) state.stations.show = false;
+      if (state.selected) state.selected.show = false;
       state.status = 'idle';
       state.error = null;
       state.enrichment = null;
@@ -582,22 +640,24 @@ export function createEvChargingLayer({ source, services } = {}) {
       return loadStations();
     },
 
-    destroy(viewer = state.viewer) {
+    destroy() {
       this.disable();
       source.destroy?.();
       state.moveEndRemove?.();
       state.moveEndRemove = null;
+      state.clickRemove?.();
+      state.clickRemove = null;
       for (const event of [
         'gev:entity-selected',
         'gev:entity-selection-cleared',
       ])
         globalThis.window?.removeEventListener?.(event, syncContextSelection);
-      state.clickHandler?.destroy();
-      state.clickHandler = null;
-      if (state.dataSource && viewer)
-        viewer.dataSources.remove(state.dataSource, true);
-      state.dataSource = null;
+      state.stations?.dispose();
+      state.selected?.dispose();
+      state.stations = null;
+      state.selected = null;
       state.viewer = null;
+      state.notify = null;
       state.lastUpdate = null;
       state.observedAt = null;
     },
@@ -615,15 +675,14 @@ export function createEvChargingLayer({ source, services } = {}) {
           {
             id: 'find-charger',
             label: t('SHOW NEAREST'),
-            title: state.viewer?.trackedEntity
+            title: isFollowing(state.viewer)
               ? t(
                   'Stop following the current object before navigating to a charging station',
                 )
               : t(
                   'Move to the nearest loaded charging station and show its details',
                 ),
-            disabled:
-              !state.enabled || !count || Boolean(state.viewer?.trackedEntity),
+            disabled: !state.enabled || !count || isFollowing(state.viewer),
             onClick: focusNearest,
           },
         ],

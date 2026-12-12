@@ -1,6 +1,21 @@
-const KNOT_TO_MPS = 0.514444;
-const FOOT_TO_M = 0.3048;
+import {
+  OPENSKY_EMITTER_CATEGORY,
+  isReadsbGroundTransmitter,
+  readAdsbVerticalRateFpm,
+} from '../sources/adsbFields.js';
+import { FOOT_M, KNOT_MPS } from './units.js';
+
 const FPM_TO_MPS = 0.00508;
+
+// ADS-B emitter category → OpenSky integer category
+const EMITTER_CATEGORY_TO_OPENSKY = Object.freeze(
+  Object.fromEntries(
+    Object.entries(OPENSKY_EMITTER_CATEGORY).map(([code, category]) => [
+      category,
+      Number(code),
+    ]),
+  ),
+);
 
 function finiteNumber(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -12,22 +27,7 @@ function emitterCategory(value) {
   const category = String(value || '')
     .trim()
     .toUpperCase();
-  const categories = {
-    A1: 2,
-    A2: 3,
-    A3: 4,
-    A4: 5,
-    A5: 6,
-    A6: 7,
-    A7: 8,
-    B1: 9,
-    B2: 10,
-    B3: 11,
-    B4: 12,
-    B6: 14,
-    B7: 15,
-  };
-  return categories[category] || 0;
+  return EMITTER_CATEGORY_TO_OPENSKY[category] || 0;
 }
 
 /**
@@ -61,9 +61,12 @@ export function normalizeAdsbLolAircraftState(aircraft, nowSeconds) {
   const barometricFeet = onGround ? null : finiteNumber(aircraft?.alt_baro);
   const geometricFeet = finiteNumber(aircraft?.alt_geom);
   const groundSpeedKnots = finiteNumber(aircraft?.gs);
-  const verticalRateFpm =
-    finiteNumber(aircraft?.baro_rate) ?? finiteNumber(aircraft?.geom_rate);
-  const track = finiteNumber(aircraft?.track);
+  const verticalRateFpm = readAdsbVerticalRateFpm(aircraft);
+  // A parked or slow aircraft reports no ground track, but often its true
+  // heading (surface messages): the way its nose points, which is what an
+  // aircraft standing still is drawn by. Magnetic heading is not true north.
+  const track =
+    finiteNumber(aircraft?.track) ?? finiteNumber(aircraft?.true_heading);
 
   return [
     hex,
@@ -75,13 +78,13 @@ export function normalizeAdsbLolAircraftState(aircraft, nowSeconds) {
     Number.isFinite(seen) ? Math.max(0, nowSeconds - seen) : null,
     longitude,
     latitude,
-    barometricFeet === null ? null : barometricFeet * FOOT_TO_M,
+    barometricFeet === null ? null : barometricFeet * FOOT_M,
     onGround,
-    groundSpeedKnots === null ? null : groundSpeedKnots * KNOT_TO_MPS,
+    groundSpeedKnots === null ? null : groundSpeedKnots * KNOT_MPS,
     track,
     verticalRateFpm === null ? null : verticalRateFpm * FPM_TO_MPS,
     null,
-    geometricFeet === null ? null : geometricFeet * FOOT_TO_M,
+    geometricFeet === null ? null : geometricFeet * FOOT_M,
     aircraft?.squawk || null,
     aircraft?.spi === 1,
     0,
@@ -93,7 +96,7 @@ export function normalizeAdsbLolAircraftState(aircraft, nowSeconds) {
  * Normalize an adsb.lol point response to an OpenSky-compatible response.
  * Invalid rows and positionless contacts are intentionally excluded.
  * @param {object} payload adsb.lol v2 response.
- * @returns {{time:number,states:Array[]}}
+ * @returns {{time:number,states:Array[],emergencyByIcao?:object,typeByIcao?:object,transmitterByIcao?:string[]}}
  */
 export function normalizeAdsbLolPointResponse(payload) {
   const responseNow = finiteNumber(payload?.now);
@@ -106,9 +109,11 @@ export function normalizeAdsbLolPointResponse(payload) {
   const aircraft = Array.isArray(payload?.ac) ? payload.ac : [];
   const states = [];
   // Keep the OpenSky vectors unchanged. The regional fallback's extra readsb
-  // status travels alongside them, keyed only to admitted aircraft.
+  // status and type travel alongside them, keyed only to admitted aircraft.
   const admitted = new Set();
   const statuses = [];
+  const types = [];
+  const transmitters = [];
   for (const row of aircraft) {
     const state = normalizeAdsbLolAircraftState(row, nowSeconds);
     if (!state) continue;
@@ -120,11 +125,21 @@ export function normalizeAdsbLolPointResponse(payload) {
     admitted.add(id);
     if (typeof row.emergency === 'string')
       statuses.push([id, row.emergency.trim().toLowerCase()]);
+    const type = typeof row.t === 'string' ? row.t.trim().toUpperCase() : '';
+    if (type) types.push([id, type]);
+    if (isReadsbGroundTransmitter(row)) transmitters.push(id);
   }
   const emergencyByIcao = Object.fromEntries(statuses);
+  const typeByIcao = Object.fromEntries(types);
   return {
     time: nowSeconds,
     states,
     ...(Object.keys(emergencyByIcao).length ? { emergencyByIcao } : {}),
+    // The ICAO type designator (readsb `t`), so the aircraft is classed from
+    // its first fix instead of after a lookup.
+    ...(types.length ? { typeByIcao } : {}),
+    // Ground transmitters (emitter category C0, which the state vector's
+    // category cannot carry), so they class as ground stations.
+    ...(transmitters.length ? { transmitterByIcao: transmitters } : {}),
   };
 }

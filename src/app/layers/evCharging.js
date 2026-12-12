@@ -1,4 +1,7 @@
-import * as credits from '../../data/dataCredits.js';
+import {
+  openChargeMapCredit,
+  registerDynamicCredit,
+} from '../../data/dataCredits.js';
 import { createEvChargingLayer } from '../../layers/evCharging/index.js';
 import * as render from '../../renderGovernor.js';
 import * as context from '../../data/contextStore.js';
@@ -9,7 +12,7 @@ export function createApplicationEvCharging({ surface, source }) {
   return createEvChargingLayer({
     source,
     services: {
-      credits,
+      credits: { registerDynamicCredit, openChargeMapCredit },
       render,
       context,
       picking,

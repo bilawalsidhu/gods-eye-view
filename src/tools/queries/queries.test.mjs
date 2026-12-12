@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { composeCatalog, coreTools } from '../index.js';
+import { createUsgsEarthquakeSource } from '../../layers/earthquakes/source.js';
 
 const earthquakes = {
   getSnapshot: async () => [
@@ -92,6 +93,37 @@ test('earthquakes are filtered, ordered strongest first and capped', async () =>
   assert.equal(capped.data.total, 3);
 });
 
+test('get_earthquakes excludes a USGS explosion from counts and strongest-event selection', async () => {
+  // Real USGS event uw62216847 (M2.8 explosion).
+  const explosion = {
+    id: 'uw62216847',
+    geometry: { type: 'Point', coordinates: [-119.422, 46.235, -0.2] },
+    properties: {
+      type: 'explosion',
+      mag: 2.8,
+      place: '5 km ESE of Benton City, Washington',
+    },
+  };
+  const quake = {
+    ...explosion,
+    id: 'quake',
+    properties: { type: 'earthquake', mag: 2.6, place: 'near the test site' },
+  };
+  const features = [explosion, quake];
+  const source = createUsgsEarthquakeSource({
+    fetchImpl: async () => Response.json({ features }),
+  });
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { earthquakes: source },
+  });
+  const result = await catalog.call('get_earthquakes', { limit: 1 });
+  assert.equal(result.data.total, 1);
+  assert.equal(result.data.truncated, false);
+  assert.equal(result.data.rows[0].id, quake.id);
+  assert.match(result.summary, /strongest M2\.6 near the test site/);
+});
+
 test('fires need an area and report a missing key as unavailable', async () => {
   const snapshot = {
     fires: [
@@ -125,7 +157,7 @@ test('fires need an area and report a missing key as unavailable', async () => {
     result.data.rows.map((row) => row.frp_mw),
     [40, 12],
   );
-  assert.equal(result.data.rows[1].acquired, '2026-01-01 0130');
+  assert.equal(result.data.rows[1].acquired, '2026-01-01T01:30:00.000Z');
 
   const keyless = composeCatalog({
     tools: coreTools,

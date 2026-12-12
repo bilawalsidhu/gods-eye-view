@@ -1,3 +1,4 @@
+import { captureQaScreenshot } from './qa-chrome.mjs';
 import { getRegisteredTransitFeed } from '../src/data/transitFeeds.js';
 
 // Not registered or active: camera discovery and live polls never own this feed.
@@ -100,10 +101,10 @@ export async function runFleetBudgets({
         orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
       });
       const layer = app.dataManager.layers.get('transit').module;
-      layer._transitPartsForTest().ingestion.abortAllInFlight();
-      layer._transitStateForTest()._activeFeeds.clear();
-      for (const key of layer._transitStateForTest()._vehicles.keys())
-        layer._transitPartsForTest().ingestion.removeVehicle(key);
+      layer.testing._transitPartsForTest().ingestion.abortAllInFlight();
+      layer.testing._transitStateForTest()._activeFeeds.clear();
+      for (const key of layer.testing._transitStateForTest()._vehicles.keys())
+        layer.testing._transitPartsForTest().ingestion.removeVehicle(key);
     }, count);
     await wait(8000);
     // Camera proximity can finish a live poll during tile warm-up. Remove it
@@ -111,8 +112,8 @@ export async function runFleetBudgets({
     await page.evaluate(() => {
       const layer =
         window.__godsEyeView.dataManager.layers.get('transit').module;
-      const state = layer._transitStateForTest(),
-        parts = layer._transitPartsForTest();
+      const state = layer.testing._transitStateForTest(),
+        parts = layer.testing._transitPartsForTest();
       parts.ingestion.abortAllInFlight();
       state._activeFeeds.clear();
       clearTimeout(state._cameraDebounceTimer);
@@ -129,7 +130,7 @@ export async function runFleetBudgets({
       (count) =>
         window.__godsEyeView.dataManager.layers
           .get('transit')
-          .module._loadTransitFleetForTest(
+          .module.testing._loadTransitFleetForTest(
             count,
             { lat: 42.3554, lon: -71.0605 },
             count === 800 ? 5 : 120,
@@ -145,15 +146,11 @@ export async function runFleetBudgets({
     // The retained delta is conservative: it includes concurrent page growth.
     const retained = await cdp.send('Runtime.getHeapUsage');
     // Timing/upload acceptance runs without the allocation profiler attached.
-    const trace = await page.evaluate(() =>
-      window.__godsEyeView.dataManager.layers
-        .get('transit')
-        .module._measureTransitFramesForTest(8000),
-    );
+    const trace = await page.evaluate(measureTransitFrames, 8000);
     await page.evaluate(() =>
       window.__godsEyeView.dataManager.layers
         .get('transit')
-        .module._resetTransitFixtureClockForTest(),
+        .module.testing._resetTransitFixtureClockForTest(),
     );
     await wait(1500);
     await cdp.send('HeapProfiler.startSampling', {
@@ -165,11 +162,7 @@ export async function runFleetBudgets({
       page,
       `${count} budget visibility before allocation trace`,
     );
-    const allocationTrace = await page.evaluate(() =>
-      window.__godsEyeView.dataManager.layers
-        .get('transit')
-        .module._measureTransitFramesForTest(6000),
-    );
+    const allocationTrace = await page.evaluate(measureTransitFrames, 6000);
     const { profile } = await cdp.send('HeapProfiler.stopSampling');
     const allocations = allocationTotals(profile);
     const retainedBytes = retained.usedSize - before.usedSize;
@@ -219,7 +212,7 @@ export async function runFleetBudgets({
         allocations.layerFrameBytes / allocationTrace.rows.length <= 8192,
       `${allocations.layerFrameBytes / allocationTrace.rows.length} transit-authored bytes/frame; whole frame ${allocations.frameBytes / allocationTrace.rows.length}; top three ${JSON.stringify(details.topAllocatorsPerFrame)}; collected objects included. Full profile saved.`,
     );
-    await page.screenshot({
+    await captureQaScreenshot(page, {
       path: `${shots}/${tag}-fleet-${count}.jpg`,
       type: 'jpeg',
       quality: 85,
@@ -227,18 +220,17 @@ export async function runFleetBudgets({
     const settled = await page.evaluate(async () => {
       const layer =
         window.__godsEyeView.dataManager.layers.get('transit').module;
-      const state = layer._transitStateForTest();
+      const state = layer.testing._transitStateForTest();
       const { seek } = await import('/src/data/contactPlayback.js');
-      const { updatePlayback } =
-        await import('/src/layers/transit/movement.js');
+      const { updatePlayback } = await import('/src/data/transitMovement.js');
       for (const entry of state._vehicles.values()) {
         entry.clocks.wallNowMs = Date.now();
         entry.clocks.monoNowMs = performance.now();
         seek(entry.track, entry.fixes.at(-1).t, entry.clocks);
         updatePlayback(entry, Date.now(), performance.now());
-        layer._transitPartsForTest().rendering.schedulePlayback(entry);
+        layer.testing._transitPartsForTest().rendering.schedulePlayback(entry);
       }
-      layer._transitPartsForTest().rendering.syncRenderHold();
+      layer.testing._transitPartsForTest().rendering.syncRenderHold();
       return { moving: state._moving.size, held: state._renderHeld };
     });
     check(
@@ -327,10 +319,14 @@ export async function runBostonMatrix({
         ({ background, routes }) => {
           const layer =
             window.__godsEyeView.dataManager.layers.get('transit').module;
-          layer._loadTransitFleetForTest(8, background, 45, routes);
-          for (const entry of layer._transitStateForTest()._vehicles.values()) {
+          layer.testing._loadTransitFleetForTest(8, background, 45, routes);
+          for (const entry of layer.testing
+            ._transitStateForTest()
+            ._vehicles.values()) {
             entry.track.rate = 0;
-            layer._transitPartsForTest().rendering.schedulePlayback(entry);
+            layer.testing
+              ._transitPartsForTest()
+              .rendering.schedulePlayback(entry);
           }
         },
         { background, routes },
@@ -360,13 +356,23 @@ export async function runBostonMatrix({
       const modes = await page.evaluate(() => {
         const layer =
           window.__godsEyeView.dataManager.layers.get('transit').module;
-        return [...layer._transitStateForTest()._vehicles.values()].map(
+        // The billboards the draw port drew for the markers, by key.
+        const scene = window.__godsEyeView.viewer.scene;
+        const setIds = layer.testing._transitSetIdsForTest();
+        const drawn = new Map();
+        for (let i = 0; i < scene.primitives.length; i++) {
+          const host = scene.primitives.get(i);
+          if (!setIds.includes(host?.drawSetId)) continue;
+          for (let j = 0; j < host.length; j++)
+            drawn.set(host.get(j)?.id?.id, host.get(j));
+        }
+        return [...layer.testing._transitStateForTest()._vehicles.values()].map(
           (e) => ({
             key: e.key,
             route: e.record.routeId,
             image: e.marker.image,
-            width: e.marker.width,
-            color: e.marker.color.toCssHexString(),
+            width: drawn.get(e.key)?.width ?? null,
+            color: drawn.get(e.key)?.color.toCssHexString() ?? null,
           }),
         );
       });
@@ -392,7 +398,7 @@ export async function runBostonMatrix({
         JSON.stringify({ pixels, contrast }),
         { unexercised: pixels.length < 6 },
       );
-      await page.screenshot({
+      await captureQaScreenshot(page, {
         path: `${shots}/${tag}-matrix-${background.name}-${look.name}-fleet.jpg`,
         type: 'jpeg',
         quality: 90,
@@ -402,12 +408,12 @@ export async function runBostonMatrix({
           (key) =>
             window.__godsEyeView.dataManager.layers
               .get('transit')
-              .module._transitPartsForTest()
+              .module.testing._transitPartsForTest()
               .selection.selectVehicle(key),
           target.key,
         );
         await wait(500);
-        await page.screenshot({
+        await captureQaScreenshot(page, {
           path: `${shots}/${tag}-matrix-${background.name}-${look.name}-${target.route}-selected.jpg`,
           type: 'jpeg',
           quality: 90,
@@ -415,23 +421,37 @@ export async function runBostonMatrix({
         const restored = await page.evaluate((key) => {
           const layer =
             window.__godsEyeView.dataManager.layers.get('transit').module;
-          layer._transitPartsForTest().selection.clearSelection();
-          const e = layer._transitStateForTest()._vehicles.get(key);
+          layer.testing._transitPartsForTest().selection.clearSelection();
+          const e = layer.testing._transitStateForTest()._vehicles.get(key);
+          // The billboard the draw port drew for it: the last under its key,
+          // as the fleet sample above reads it (the fleet-models set draws
+          // one under the same key first).
+          const scene = window.__godsEyeView.viewer.scene;
+          const setIds = layer.testing._transitSetIdsForTest();
+          let drawn = null;
+          for (let i = 0; i < scene.primitives.length; i++) {
+            const host = scene.primitives.get(i);
+            if (!setIds.includes(host?.drawSetId)) continue;
+            for (let j = 0; j < host.length; j++)
+              if (host.get(j)?.id?.id === key) drawn = host.get(j);
+          }
           return {
+            drawn: Boolean(drawn),
             image: e.marker.image,
-            width: e.marker.width,
-            color: e.marker.color.toCssHexString(),
+            width: drawn?.width ?? null,
+            color: drawn?.color.toCssHexString() ?? null,
           };
         }, target.key);
         check(
           `Boston ${background.name}/${look.name}/${target.route}: deselect restores fleet styling`,
-          restored.image === target.image &&
+          restored.drawn &&
+            restored.image === target.image &&
             restored.width === target.width &&
             restored.color === target.color,
         );
       }
       await wait(300);
-      await page.screenshot({
+      await captureQaScreenshot(page, {
         path: `${shots}/${tag}-matrix-${background.name}-${look.name}-restored.jpg`,
         type: 'jpeg',
         quality: 90,
@@ -474,7 +494,7 @@ export async function runBostonLive({
     });
     await app.dataManager.setEnabled('transit', true, { source: 'qa' });
     const layer = app.dataManager.layers.get('transit').module;
-    layer._setTransitFixtureFloorsForTest([], 0);
+    layer.testing._setTransitFixtureFloorsForTest([], 0);
     await layer.update();
   });
   await wait(20000);
@@ -512,7 +532,7 @@ export async function runBostonLive({
         C = camera.positionCartographic.constructor;
       app.dataManager.layers
         .get('transit')
-        .module._transitPartsForTest()
+        .module.testing._transitPartsForTest()
         .selection.clearSelection();
       camera.setView({
         destination: C.toCartesian(
@@ -530,7 +550,7 @@ export async function runBostonLive({
     const fleet = await page.evaluate(() => {
       const state = window.__godsEyeView.dataManager.layers
         .get('transit')
-        .module._transitStateForTest();
+        .module.testing._transitStateForTest();
       const entries = [...state._vehicles.values()];
       return {
         total: entries.length,
@@ -565,7 +585,7 @@ export async function runBostonLive({
       selection = await page.evaluate((key) => {
         const state = window.__godsEyeView.dataManager.layers
           .get('transit')
-          .module._transitStateForTest();
+          .module.testing._transitStateForTest();
         return {
           expected: key,
           actual: state._selectedKey,
@@ -579,7 +599,7 @@ export async function runBostonLive({
       JSON.stringify(selection),
       { unexercised: !target },
     );
-    await page.screenshot({
+    await captureQaScreenshot(page, {
       path: `${shots}/${tag}-boston-live-${view.name}.jpg`,
       type: 'jpeg',
       quality: 90,
@@ -632,8 +652,8 @@ export async function runTrailVisibility({
       const app = window.__godsEyeView,
         scene = app.viewer.scene;
       const layer = app.dataManager.layers.get('transit').module;
-      const state = layer._transitStateForTest(),
-        parts = layer._transitPartsForTest();
+      const state = layer.testing._transitStateForTest(),
+        parts = layer.testing._transitPartsForTest();
       const google =
         !!app.tileset &&
         app.tileset.show !== false &&
@@ -714,8 +734,8 @@ export async function runTrailVisibility({
     const app = window.__godsEyeView,
       scene = app.viewer.scene;
     const layer = app.dataManager.layers.get('transit').module;
-    const parts = layer._transitPartsForTest(),
-      entry = layer._transitStateForTest()._vehicles.get(key);
+    const parts = layer.testing._transitPartsForTest(),
+      entry = layer.testing._transitStateForTest()._vehicles.get(key);
     const gl = scene.context._gl,
       originals = new Map(),
       wrapped = new Map();
@@ -726,6 +746,15 @@ export async function runTrailVisibility({
       bodyUploadMax = 0,
       frames = 0;
     const headCpu = [];
+    // The Cesium primitives drawing one of the trail's draw-port sets: one,
+    // or while a rebuild builds, the retiring one and its replacement.
+    const hostsOf = (set) => {
+      const hosts = [];
+      for (let i = 0; set && i < scene.primitives.length; i++)
+        if (scene.primitives.get(i).drawSetId === set.id)
+          hosts.push(scene.primitives.get(i));
+      return hosts;
+    };
     const wrap = (primitive, kind) => {
       if (!primitive || wrapped.has(primitive)) return;
       const update = primitive.update;
@@ -766,8 +795,8 @@ export async function runTrailVisibility({
     const pre = scene.preRender.addEventListener(() => {
       headBytes = bodyBytes = 0;
       const trail = parts.trails.diagnostics();
-      wrap(trail?.body, 'body');
-      wrap(trail?.headPrimitive || trail?.head?._polylineCollection, 'head');
+      for (const host of hostsOf(trail?.body)) wrap(host, 'body');
+      for (const host of hostsOf(trail?.headLines)) wrap(host, 'head');
     });
     const post = scene.postRender.addEventListener(() => {
       frames++;
@@ -800,12 +829,32 @@ export async function runTrailVisibility({
     const app = window.__godsEyeView,
       scene = app.viewer.scene;
     const layer = app.dataManager.layers.get('transit').module;
-    const state = layer._transitStateForTest(),
-      parts = layer._transitPartsForTest();
+    const state = layer.testing._transitStateForTest(),
+      parts = layer.testing._transitPartsForTest();
     const entry = state._vehicles.get(setup.key);
     const trail = parts.trails.diagnostics();
     if (!entry || !trail)
       return { ...setup, present: 0, reason: 'selection disappeared' };
+    // The Cesium primitives drawing one of the trail's draw-port sets: one,
+    // or while a rebuild builds, the retiring one and its replacement.
+    const hostsOf = (set) => {
+      const hosts = [];
+      for (let i = 0; set && i < scene.primitives.length; i++)
+        if (scene.primitives.get(i).drawSetId === set.id)
+          hosts.push(scene.primitives.get(i));
+      return hosts;
+    };
+    // Each part of a set's primitive, for readiness and height exclusion.
+    const partsOf = (set) => {
+      const out = [];
+      for (const host of hostsOf(set))
+        for (let i = 0; i < host.length; i++) out.push(host.get(i));
+      return out;
+    };
+    // One host (no rebuild under way) whose parts have all built.
+    const drawnReady = (set) =>
+      hostsOf(set).length === 1 &&
+      partsOf(set).every((part) => part.ready !== false);
     const { setRate } = await import('/src/data/contactPlayback.js');
     setRate(entry.track, 0, {
       wallNowMs: Date.now(),
@@ -818,8 +867,8 @@ export async function runTrailVisibility({
       app.tileset?.show !== false &&
       app.tileset?.tilesLoaded === true &&
       (scene.globe?.show === false || scene.globe?.tilesLoaded === true) &&
-      trail.body?.ready === true &&
-      (!trail.headPrimitive || trail.headPrimitive.ready === true);
+      drawnReady(trail.body) &&
+      (!trail.headLines?.show || drawnReady(trail.headLines));
     // Require sustained readiness after freezing playback, before projecting
     // onto the refined surface. Repeated captures still check pixel stability.
     const tilesReady = await new Promise((resolve) => {
@@ -854,7 +903,18 @@ export async function runTrailVisibility({
     if (points.length < 2)
       return { ...setup, present: 0, reason: 'no completed path' };
     const C = scene.camera.positionCartographic.constructor;
-    const V = entry.marker.position.constructor;
+    // Marker positions are plain records; the camera's eye is a Cartesian3.
+    const V = scene.camera.positionWC.constructor;
+    // The billboard the draw port drew for the marker, seen through.
+    const setIds = layer.testing._transitSetIdsForTest();
+    const markerBillboards = [];
+    for (let i = 0; i < scene.primitives.length; i++) {
+      const host = scene.primitives.get(i);
+      if (!setIds.includes(host?.drawSetId)) continue;
+      for (let j = 0; j < host.length; j++)
+        if (host.get(j)?.id?.id === entry.key)
+          markerBillboards.push(host.get(j));
+    }
     const lengths = [0];
     for (let i = 1; i < points.length; i++)
       lengths.push(lengths.at(-1) + V.distance(points[i - 1], points[i]));
@@ -874,10 +934,11 @@ export async function runTrailVisibility({
         new V(),
       );
       const cart = C.fromCartesian(p);
-      const height = scene.sampleHeight(
-        cart,
-        [entry.marker, trail.body, trail.headPrimitive].filter(Boolean),
-      );
+      const height = scene.sampleHeight(cart, [
+        ...markerBillboards,
+        ...partsOf(trail.body),
+        ...partsOf(trail.headLines),
+      ]);
       if (Number.isFinite(height)) cart.height = height;
       const surface = C.toCartesian(cart);
       const q = mul(
@@ -942,13 +1003,12 @@ export async function runTrailVisibility({
       });
     const bodyShow = trail.body?.show,
       headShow = trail.head?.show,
-      headPrimitiveShow = trail.headPrimitive?.show,
+      headLinesShow = trail.headLines?.show,
       backingShow = trail.backing?.show;
     let showTrail = false;
     const applyVisibility = () => {
       if (trail.body) trail.body.show = showTrail && bodyShow;
-      if (trail.headPrimitive)
-        trail.headPrimitive.show = showTrail && headPrimitiveShow;
+      if (trail.headLines) trail.headLines.show = showTrail && headLinesShow;
       if (trail.head) trail.head.show = showTrail && headShow;
       if (trail.backing) trail.backing.show = showTrail && backingShow;
     };
@@ -965,13 +1025,13 @@ export async function runTrailVisibility({
         const current = parts.trails.diagnostics();
         captureReady &&=
           ready() &&
-          current?.body === trail.body &&
-          current?.headPrimitive === trail.headPrimitive;
+          current?.rebuilds === trail.rebuilds &&
+          current?.headRebuilds === trail.headRebuilds;
       }
     } finally {
       removeVisibility();
       if (trail.body) trail.body.show = bodyShow;
-      if (trail.headPrimitive) trail.headPrimitive.show = headPrimitiveShow;
+      if (trail.headLines) trail.headLines.show = headLinesShow;
       if (trail.head) trail.head.show = headShow;
       if (trail.backing) trail.backing.show = backingShow;
       await frame();
@@ -993,7 +1053,7 @@ export async function runTrailVisibility({
       tilesReady: captureReady,
       elapsedDisplayMs: entry.sample.displayT - setup.startDisplayT,
       movedMetres: Math.abs(entry.sample.lat - setup.startLat) * 111320,
-      body: trail.body?.constructor.name,
+      body: hostsOf(trail.body)[0]?.constructor.name,
       headStrategy: trail.headStrategy || 'PolylineCollection',
       headRebuilds: trail.headRebuilds ?? null,
     };
@@ -1010,7 +1070,7 @@ export async function runTrailVisibility({
     stable: pixels.stable[i],
     eligible: pixels.eligible[i],
   }));
-  await page.screenshot({
+  await captureQaScreenshot(page, {
     path: `${shots}/${tag}-${altitude}m-trail-visible.jpg`,
     type: 'jpeg',
     quality: 95,
@@ -1043,7 +1103,31 @@ export async function runTrailVisibility({
   await page.evaluate(() =>
     window.__godsEyeView.dataManager.layers
       .get('transit')
-      .module._transitPartsForTest()
+      .module.testing._transitPartsForTest()
       .selection.clearSelection(),
   );
+}
+
+/**
+ * The transit frame probe over the bytes the renderer uploads for the
+ * layer's marker sets (the Cesium renderer's upload probe), in the page.
+ * @param {number} durationMs
+ */
+async function measureTransitFrames(durationMs) {
+  const { countDrawSetUploads } =
+    await import('/src/render/cesium/uploadProbe.js');
+  const app = window.__godsEyeView;
+  const layer = app.dataManager.layers.get('transit').module;
+  const uploads = countDrawSetUploads(
+    app.viewer,
+    layer.testing._transitSetIdsForTest(),
+  );
+  try {
+    return await layer.testing._measureTransitFramesForTest(
+      durationMs,
+      uploads,
+    );
+  } finally {
+    uploads.stop();
+  }
 }
