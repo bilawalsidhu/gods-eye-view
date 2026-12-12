@@ -7695,7 +7695,9 @@ freshness (within 3 h, 3 to 24 h, silent beyond), never by level: each gauge
 has its own datum. A click opens a card with the last reading, its UTC time and
 sensor, a one-line plot of the last 72 hours, low and high, and where the
 latest reading sits in that range; a click on the card opens the station's
-IOC page. The row counts reporting stations. Data is raw and not quality
+IOC page. Context names the clicked station from the layer's
+`getAnalystRecords()` (name, country, position and last reading time, never
+the level). The row counts reporting stations. Data is raw and not quality
 controlled, and the card says so. The layer is outside voice
 (`VOICE_OFF_LAYERS`).
 

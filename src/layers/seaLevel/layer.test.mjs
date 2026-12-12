@@ -4,6 +4,8 @@ import { createSeaLevelLayer } from './index.js';
 import { layerFeedState } from '../../data/feedState.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import * as picking from '../../data/pickRegistry.js';
+import { resolvePickedContext } from '../../data/pickedContext.js';
+import { describeEntity } from '../../data/entityContext.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 
 const HOUR = 3_600_000;
@@ -330,4 +332,34 @@ test('late answers are dropped: after disable, and when a newer update supersede
   assert.equal(h.layer.getStats().countLabel, '');
   h.layer.destroy();
   assert.equal(h.set(), undefined, 'the set is disposed');
+});
+
+test('a clicked station is named in Context, as its own card names it', async () => {
+  const h = harness({
+    getSnapshot: async () =>
+      snapshot([
+        { ...station('dove', 20 * 60_000, 51.114, 1.322), name: 'Dover' },
+      ]),
+  });
+  h.layer.enable();
+  await h.layer.update();
+  // As the app's layer manager holds it: the layer, and no name of its own.
+  const dataManager = {
+    layers: new Map([
+      ['sea-level-stations', { module: h.layer, enabled: true }],
+    ]),
+    isEnabled: (id) => id === 'sea-level-stations',
+  };
+  // The Context panel reads the same click through the app's pick path.
+  const identity = resolvePickedContext(
+    { set: SET_ID, id: 'sea-level:dove', surface: false },
+    { dataManager },
+  );
+  const card = describeEntity(dataManager, identity);
+  assert.equal(card.title, 'Dover');
+  assert.deepEqual([card.lat, card.lon], [51.114, 1.322]);
+  assert.ok(card.facts.some((fact) => fact.value === 'Netherlands'));
+
+  h.layer.disable();
+  assert.deepEqual(h.layer.getAnalystRecords(), []);
 });

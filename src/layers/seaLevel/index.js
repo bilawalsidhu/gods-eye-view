@@ -424,6 +424,22 @@ export function createSeaLevelLayer({
         loading: state.loading,
       };
     },
+
+    /**
+     * Drawn stations by pick id, so Context names a clicked one. No level:
+     * each gauge reads on its own datum.
+     */
+    getAnalystRecords(maxCount = Infinity) {
+      if (!state.enabled) return [];
+      return [...state.records.values()].slice(0, maxCount).map((station) => ({
+        id: station.id,
+        name: station.name,
+        country: station.country,
+        lat: station.lat,
+        lon: station.lon,
+        observedAtMs: station.lastIso ? Date.parse(station.lastIso) : null,
+      }));
+    },
   };
   return layer;
 }
