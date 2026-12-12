@@ -697,7 +697,9 @@ and restart:
   `none` for flat terrain with no terrain requests.
 
 The interface fonts are bundled under `public/fonts/` and need no setting.
-Layers you turn on still contact their own providers.
+These settings cover the globe's own base map and terrain. Layers you turn on
+still contact their own providers, and the small maps on story and info cards
+still draw Esri World Imagery tiles.
 
 ---
 
