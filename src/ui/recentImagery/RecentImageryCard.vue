@@ -46,7 +46,9 @@ defineProps({
           >{{ t('START HERE') }}</span
         ></span
       ><span class="ri-card-date">{{ card.date }}</span
-      ><span class="ri-card-sensor">{{ card.sensor }}</span
+      ><span class="ri-card-sensor" :title="card.sensorFull">{{
+        card.sensor
+      }}</span
       ><span class="ri-card-cloud">{{ card.cloud }}</span
       ><span
         class="ri-card-cloudpct"

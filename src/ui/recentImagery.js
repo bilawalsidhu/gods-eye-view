@@ -105,18 +105,26 @@ const KEY_STEPS = {
 };
 
 const satelliteName = (id) => ARCHIVE_SATELLITES[id]?.name ?? id;
+const satelliteShort = (id) =>
+  ARCHIVE_SATELLITES[id]?.short ?? satelliteName(id);
+// A product's short name on a day card, where it has one.
+const PRODUCT_SHORT = { S2: 'S-2', S30: 'S-2', L30: 'L8/9' }; // i18n-ignore: satellite codes
 /**
  * A day's satellites and detail ("Sentinel-2B · 10 m"); the product's name
- * when they are unknown, and for the daily overview.
+ * when they are unknown, and for the daily overview. `short` gives the day
+ * card's codes ("S-2B · 10 m", "L8/9 · 30 m").
  */
-const sensorLine = (candidate) => {
+const sensorLine = (candidate, { short = false } = {}) => {
   const spec = PRODUCTS[candidate?.product];
   if (!spec) return candidate?.product || '';
   const names =
     candidate.product === 'VIIRS'
       ? []
-      : (candidate.satellites ?? []).map(satelliteName);
-  return `${names.length ? names.join(' + ') : t(spec.name)} · ${displayMetres(spec.resolutionM)}`;
+      : (candidate.satellites ?? []).map(
+          short ? satelliteShort : satelliteName,
+        );
+  const product = (short && PRODUCT_SHORT[candidate.product]) || t(spec.name);
+  return `${names.length ? names.join(' + ') : product} · ${displayMetres(spec.resolutionM)}`;
 };
 const utcTime = (iso) => (hhmm(iso) ? `${hhmm(iso)}Z` : '');
 const longerSideKm = (size) =>
@@ -507,7 +515,8 @@ export function createRecentImageryPanel({
           : startHereTitle(snapshot.recommended)
         : '',
       date: day,
-      sensor: sensorLine(candidate),
+      sensor: sensorLine(candidate, { short: true }),
+      sensorFull: sensorLine(candidate),
       cloud: cloudText(candidate),
       cloudPct: cloudPercent(candidate),
       cloudFigure: cloudFigure(candidate),

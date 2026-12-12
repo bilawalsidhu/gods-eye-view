@@ -635,8 +635,9 @@ test('cards carry thumbnail, date, sensor, cloud and START HERE, no PREVIEW flag
   assert.equal(f.part(s18, 'ri-card-date').textContent, 'Sep 18');
   assert.equal(
     f.part(s18, 'ri-card-sensor').textContent,
-    'Sentinel-2 · 30\u00a0m',
+    'S-2 · 30\u00a0m',
   );
+  assert.equal(f.part(s18, 'ri-card-sensor').title, 'Sentinel-2 · 30\u00a0m', 'the full name on hover');
   assert.equal(f.part(s18, 'ri-card-cloud').textContent, '12% cloud');
   assert.equal(f.part(s18, 'ri-card-start').hidden, false);
   assert.match(f.part(s18, 'ri-card-start').title, /Newest low-cloud day/);
@@ -654,7 +655,7 @@ test('cards carry thumbnail, date, sensor, cloud and START HERE, no PREVIEW flag
   );
   assert.equal(
     f.part(f.card(L16), 'ri-card-sensor').textContent,
-    'Landsat 8/9 · 30\u00a0m',
+    'L8/9 · 30\u00a0m',
   );
   // IMAGE: one SHOW chip; the B chip keeps its box but is invisible.
   const [a, b] = [f.chip(S18, 'a'), f.chip(S18, 'b')];
@@ -1638,7 +1639,7 @@ test('the S2 row reads 10 m and its cloud', async (t) => {
   const row = f.card(S2_28);
   assert.match(
     row.querySelector('.ri-card-sensor').textContent,
-    /Sentinel-2 · 10 m/,
+    /S-2 · 10 m/,
   );
   assert.equal(
     row.querySelector('.ri-card-cloud').textContent,
@@ -2318,11 +2319,21 @@ test('each day names its satellites, and chips above the days filter by satellit
   f.layer.setVisibleRange(0, 2);
   assert.equal(
     f.part(f.card('S30:2026-09-20'), 'ri-card-sensor').textContent,
-    'Sentinel-2B · 30 m',
+    'S-2B · 30 m',
   );
   assert.equal(
     f.part(f.card('S30:2026-09-18'), 'ri-card-sensor').textContent,
+    'S-2B + S-2C · 30 m',
+  );
+  assert.equal(
+    f.part(f.card('S30:2026-09-18'), 'ri-card-sensor').title,
     'Sentinel-2B + Sentinel-2C · 30 m',
+  );
+  assert.equal(f.part(f.card('L30:2026-09-19'), 'ri-card-sensor').textContent, 'L9 · 30 m');
+  assert.match(
+    f.part(f.card('S30:2026-09-18'), 'ri-card-open').getAttribute('aria-label'),
+    /Sentinel-2B \+ Sentinel-2C · 30 m/,
+    'screen readers hear the full names',
   );
   const chips = () =>
     f.root.findAll((node) => node.classList.contains('city-filter__chip'));
