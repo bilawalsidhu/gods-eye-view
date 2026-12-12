@@ -245,3 +245,24 @@ test('the panels are told when the row changes: loading, loaded, failed', async 
   await layer.update();
   assert.deepEqual(told, [true, false, true, false]);
 });
+
+test('an update the caller aborts installs nothing, even when the source ignores the signal and answers late', async () => {
+  let release;
+  const { globe, layer } = setup(
+    () => new Promise((resolve) => (release = () => resolve(snapshot()))),
+  );
+  layer.enable();
+  const caller = new AbortController();
+  const pending = layer.update(null, { signal: caller.signal });
+  caller.abort();
+  release();
+  assert.equal(await pending, false);
+  assert.equal(globe.layers.length, 0, 'the cancelled field is not drawn');
+  assert.equal(layer.getStats().count, 0);
+  assert.equal(layer.getStats().loading, false);
+  // The layer still works: the next update installs its own answer.
+  const next = layer.update();
+  release();
+  assert.equal(await next, true);
+  assert.equal(globe.layers.length, 1);
+});

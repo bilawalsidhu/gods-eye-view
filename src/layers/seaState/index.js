@@ -187,13 +187,16 @@ export function createSeaStateLayer({
         const snapshot = await source.getSnapshot({
           signal: controller.signal,
         });
-        if (!enabled || request !== controller) return false;
+        // A newer update, disable and the caller's own signal each abort this
+        // controller, so it says whether the answer is still wanted, even
+        // from a source that ignores the signal.
+        if (controller.signal.aborted) return false;
         field = snapshot;
         error = null;
         install();
         return true;
       } catch (cause) {
-        if (controller.signal.aborted || request !== controller) return false;
+        if (controller.signal.aborted) return false;
         // A failed refresh keeps the field already on the globe.
         error = cause?.message || msg('Sea state unavailable');
         return true;
