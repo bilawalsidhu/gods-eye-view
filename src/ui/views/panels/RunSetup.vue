@@ -292,11 +292,37 @@ function run() {
   const doc = globalThis.document;
   const from = doc?.activeElement;
   const held = Boolean(doc?.getElementById(`workflow-setup-${workflow.workflowId}`)?.contains(from));
-  const { run: started, error } = store.runFromSetup({ workflowId: workflow.workflowId, params: clean, scope, origin: 'ui' });
-  if (started && held) void focusRun(started.runId, from);
+  const go = () => startRun(workflow, clean, scope, held ? from : null);
+  // A slow run asks first: a card over Setup, Cancel or Run anyway.
+  const warning = workflow.warning?.(clean) ?? null;
+  if (!warning) return go();
+  confirming.value = { ...warning, go };
+  void nextTick(() => document.querySelector('[data-confirm-action="cancel"]')?.focus?.());
+}
+function startRun(workflow, params, scope, from) {
+  const { run: started, error } = store.runFromSetup({ workflowId: workflow.workflowId, params, scope, origin: 'ui' });
+  if (started && from) void focusRun(started.runId, from);
   if (error?.code === 'busy') message.value = t('{name} is already running.', { name: translateKnown(workflow.title) });
   else if (error) message.value = t('{name} could not start.', { name: translateKnown(workflow.title) });
 }
+// The card a slow run shows before it starts: { title, detail, go }.
+const confirming = ref(null);
+function cancelConfirm() {
+  confirming.value = null;
+  void nextTick(() => document.querySelector('.run-setup__run')?.focus?.());
+}
+function confirmRun() {
+  const pending = confirming.value;
+  confirming.value = null;
+  pending?.go();
+}
+function onConfirmKey(event) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  cancelConfirm();
+}
+watch(setupWorkflowId, () => (confirming.value = null));
 </script>
 
 <template>
@@ -363,6 +389,16 @@ function run() {
           <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>
         <UiButton v-if="editing" variant="action" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
+      </div>
+      <div v-if="confirming" class="run-setup__veil" @keydown="onConfirmKey">
+        <div class="run-setup__confirm" role="alertdialog" aria-modal="true" data-owns-escape :aria-labelledby="`run-setup-confirm-${def.workflowId}`" :aria-describedby="`run-setup-confirm-detail-${def.workflowId}`">
+          <p :id="`run-setup-confirm-${def.workflowId}`" class="run-setup__confirm-title">{{ confirming.title }}</p>
+          <p :id="`run-setup-confirm-detail-${def.workflowId}`" class="run-setup__confirm-detail">{{ confirming.detail }}</p>
+          <div class="run-setup__confirm-actions">
+            <UiButton variant="action" data-confirm-action="cancel" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
+            <UiButton variant="action" class="run-setup__confirm-run" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
+          </div>
+        </div>
       </div>
     </form>
   </section>

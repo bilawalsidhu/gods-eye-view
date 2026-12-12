@@ -337,29 +337,27 @@ test('a typed place gets a pin with its name, the view an unnamed one, a selecte
   );
 });
 
-test('Setup’s satellite box starts empty with an ISS hint: nothing typed with Any category is the ISS, as a run with no settings is', async () => {
+test('Setup’s satellite box starts empty with no hint: nothing typed searches the ticked categories, the ISS when named', async () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_pass',
   );
   const box = def.controls.find((control) => control.param === 'satellite');
   assert.equal(box.default, '');
-  assert.equal(box.placeholder, 'ISS');
-  const runs = setup();
+  assert.equal(box.placeholder, undefined);
   const scope = { kind: 'aoi', geometry: 'point', positions: [austin] };
-  const bare = await runs.done(
-    runs.start({ workflowId: 'satellite_pass', scope }).runId,
-  );
-  assert.equal(bare.status, 'succeeded', JSON.stringify(bare.error));
-  assert.equal(bare.evidence[0].label, 'ISS (ZARYA)');
-  const emptied = await runs.done(
+  const bare = def.toArgs({ category: ['imaging'], satellite: '' }, scope);
+  assert.equal(bare.category, 'imaging');
+  assert.equal(bare.satellite, undefined);
+  const runs = setup();
+  const named = await runs.done(
     runs.start({
       workflowId: 'satellite_pass',
-      params: { category: 'any', satellite: ' ' },
+      params: { category: [], satellite: 'ISS' },
       scope,
     }).runId,
   );
-  assert.equal(emptied.status, 'succeeded', JSON.stringify(emptied.error));
-  assert.equal(emptied.evidence[0].label, 'ISS (ZARYA)');
+  assert.equal(named.status, 'succeeded', JSON.stringify(named.error));
+  assert.equal(named.evidence[0].label, 'ISS (ZARYA)');
   // A category picked with the box left empty is that category.
   const picked = def.toArgs({ category: 'nav', satellite: '' }, scope);
   assert.equal(picked.category, 'nav');
@@ -1339,7 +1337,7 @@ test('Next pass of a satellite says it lists every pass in the window, not only 
   assert.doesNotMatch(satellitePassWorkflow.summary, /next rises/);
 });
 
-test('Category ticks any number of categories, Imaging at first; nothing or everything ticked is any category', () => {
+test('Category ticks any number of categories, Imaging at first; nothing or everything ticked searches every category', () => {
   const scope = {
     kind: 'aoi',
     geometry: 'point',
@@ -1375,19 +1373,15 @@ test('Category ticks any number of categories, Imaging at first; nothing or ever
     .options.map((option) => option.value);
   for (const any of [[], every]) {
     const args = passArgs(any);
-    assert.equal(
-      args.category ?? args.categories ?? null,
-      null,
-      JSON.stringify(any),
-    );
-    assert.equal(args.satellite, 'ISS');
+    assert.deepEqual(args.categories, every, JSON.stringify(any));
+    assert.equal(args.satellite, undefined);
   }
   // The ISS typed is kept only when Space stations is ticked.
   assert.equal(passArgs(['imaging', 'probes'], 'ISS').satellite, undefined);
   assert.equal(passArgs(['stations', 'probes'], 'ISS').satellite, 'ISS');
   // A run saved before, or a host's own start, still gives one category.
   assert.equal(passArgs('nav').category, 'nav');
-  assert.equal(passArgs('any').satellite, 'ISS');
+  assert.deepEqual(passArgs('any').categories, every);
   // Imaging passes: nothing ticked searches all four of its categories.
   const listArgs = (category) => list.toArgs({ category }, scope);
   assert.equal(listArgs(['probes']).category, 'probes');
@@ -1405,5 +1399,74 @@ test('Category ticks any number of categories, Imaging at first; nothing or ever
     listArgs('starlink').category,
     'imaging',
     'one it cannot list is imaging, as before',
+  );
+});
+
+test('Next pass of a satellite warns before a run of more than a thousand satellites, and only with no name typed', () => {
+  const pass = CORE_WORKFLOWS.find(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const warn = (category, satellite = '') =>
+    pass.warning({ category, satellite });
+  assert.equal(warn(['imaging']), null);
+  assert.equal(warn(['imaging', 'classified']), null);
+  assert.match(warn(['starlink']).title, /thousands of satellites/);
+  assert.match(warn(['starlink']).detail, /Starlink/);
+  assert.match(
+    warn([]).title,
+    /thousands of satellites/,
+    'nothing ticked is every category',
+  );
+  assert.match(warn([]).detail, /every tracked satellite/);
+  const every = pass.controls
+    .find((each) => each.param === 'category')
+    .options.map((option) => option.value);
+  assert.match(warn(every).title, /thousands of satellites/);
+  const two = warn(['imaging', 'telecom']);
+  assert.match(two.title, /about 1,100 satellites/);
+  assert.match(two.detail, /These categories hold about 1,100 satellites/);
+  assert.equal(
+    warn(['starlink'], 'STARLINK-1007'),
+    null,
+    'a name searches only what it means',
+  );
+  for (const detail of [warn([]).detail, warn(['starlink']).detail, two.detail])
+    assert.match(detail, /this run can take a minute or more/);
+  const list = CORE_WORKFLOWS.find(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  assert.equal(
+    list.warning,
+    undefined,
+    'its four categories stay under a thousand',
+  );
+});
+
+test('Next pass of a satellite with every category or none ticked searches all of them, the ISS only when named', () => {
+  const pass = CORE_WORKFLOWS.find(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const scope = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 1, lon: 2 }],
+  };
+  const every = pass.controls
+    .find((each) => each.param === 'category')
+    .options.map((option) => option.value);
+  for (const any of [[], every, 'any']) {
+    const args = pass.toArgs({ category: any, satellite: '' }, scope);
+    assert.deepEqual(args.categories, every, JSON.stringify(any));
+    assert.equal(args.satellite, undefined);
+  }
+  assert.equal(
+    pass.toArgs({ category: [], satellite: 'ISS' }, scope).satellite,
+    'ISS',
+  );
+  const name = pass.controls.find((each) => each.param === 'satellite');
+  assert.equal(
+    name.placeholder,
+    undefined,
+    'no grey ISS: an empty name is the ticked categories',
   );
 });

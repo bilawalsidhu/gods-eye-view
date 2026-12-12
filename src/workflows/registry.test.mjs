@@ -453,3 +453,15 @@ test('buffers is on for area workflows and off when a definition says buffer: fa
   );
   assert.equal(imaging.buffers, true);
 });
+
+test('a workflow may warn before a slow run; the warning is a function of the params', () => {
+  const warning = (params) =>
+    params.big ? { title: 'Big', detail: 'Slow' } : null;
+  const def = defineWorkflow(cctv({ warning }));
+  assert.equal(def.warning, warning);
+  assert.equal(defineWorkflow(cctv()).warning, undefined);
+  assert.throws(
+    () => defineWorkflow(cctv({ warning: 'soon' })),
+    /warning must be a function/,
+  );
+});

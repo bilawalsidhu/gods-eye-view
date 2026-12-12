@@ -446,6 +446,71 @@ test('Escape in an open Category list closes the list, not Setup', async (t) => 
   assert.equal(store.setupWorkflowId, 'dark_ships', 'Setup stays');
 });
 
+test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escape cancels', async (t) => {
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'dark_ships',
+    tool: 'find_ships',
+    title: 'Dark ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
+    controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }],
+    warning: (params) => (params.hours > 48 ? { title: 'This run checks thousands of ships', detail: 'It can take a minute or more.' } : null),
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => [VIEW] });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  store.openSetup('dark_ships');
+  await nextTick();
+  const hours = $('[data-param="hours"] input');
+  hours.value = '60';
+  hours.dispatchEvent(new Event('input'));
+  await nextTick();
+  submit();
+  await nextTick();
+  const card = $('.run-setup__confirm');
+  assert.ok(card, 'the card shows');
+  assert.equal(card.getAttribute('role'), 'alertdialog');
+  assert.equal(text($('.run-setup__confirm-title')), 'This run checks thousands of ships');
+  assert.equal(text($('.run-setup__confirm-detail')), 'It can take a minute or more.');
+  assert.equal(store.runs.length, 0, 'nothing runs yet');
+  assert.equal(document.activeElement, $('[data-confirm-action="cancel"]'), 'Cancel takes focus');
+  $('[data-confirm-action="cancel"]').click();
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(store.runs.length, 0, 'Cancel runs nothing');
+  submit();
+  await nextTick();
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  $('[data-confirm-action="run"]').dispatchEvent(escape);
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null, 'Escape cancels');
+  assert.equal(store.setupWorkflowId, 'dark_ships', 'and leaves Setup open');
+  submit();
+  await nextTick();
+  $('[data-confirm-action="run"]').click();
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(store.runs.length, 1, 'Run anyway runs');
+  assert.equal(store.runs[0].resolvedInput.params.hours, 60);
+});
+
+test('a run its workflow does not warn about starts at once', async (t) => {
+  const { store } = mount(t);
+  store.openSetup('dark_ships');
+  await nextTick();
+  submit();
+  await nextTick();
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(store.runs.length, 1);
+});
+
 test('Run’s foot is no bar across the card: unpainted, it blurs what scrolls under it', async () => {
   // The panel is see-through glass over the globe, so no solid paint
   // matches the card: a painted foot showed as a dark bar above Run.

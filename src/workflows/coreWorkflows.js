@@ -4,7 +4,7 @@
  * with values, `{text, values}`, translated where it is shown.
  */
 import { ToolError } from '../tools/catalog.js';
-import { formatNumber, msg, tn } from '../i18n/index.js';
+import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { defineWorkflow } from './registry.js';
 import { listedUntil } from './runText.js';
 import { greatCircleKm } from '../geoDistance.js';
@@ -224,6 +224,24 @@ function categoriesPicked(value, options) {
   const list = Array.isArray(value) ? value : value ? [value] : [];
   return options.map((option) => option.value).filter((v) => list.includes(v));
 }
+/** Next pass's categories: nothing ticked searches every one, as all ticked. */
+function passCategories(value) {
+  const picked = categoriesPicked(value, SATELLITE_CATEGORIES);
+  return picked.length
+    ? picked
+    : SATELLITE_CATEGORIES.map((option) => option.value);
+}
+// Roughly how many satellites each category holds, for the warning before a
+// slow run (CelesTrak's groups, 12 Dec 2026; Starlink is counted apart).
+const CATEGORY_SIZE = Object.freeze({
+  stations: 17,
+  imaging: 513,
+  nav: 92,
+  telecom: 550,
+  probes: 44,
+  classified: 251,
+  starlink: 0,
+});
 /** One category goes as `category`, several as `categories`. */
 const categoryArgs = (picked) =>
   picked.length === 1
@@ -266,11 +284,8 @@ export const satellitePassWorkflow = defineWorkflow({
       param: 'satellite',
       kind: 'text',
       label: msg('Satellite name or NORAD number (empty: any in the category)'),
-      // Empty, so picking a category is one step; a grey ISS says what
-      // runs when nothing is typed and no category is picked.
+      // Empty, so ticking categories is one step.
       default: '',
-      // i18n-ignore: a satellite name the search matches, not UI copy
-      placeholder: 'ISS',
     },
     {
       param: 'minElevationDeg',
@@ -300,18 +315,11 @@ export const satellitePassWorkflow = defineWorkflow({
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
     const typed = String(params.satellite ?? '').trim();
-    // Nothing ticked and everything ticked are any category.
-    let picked = categoriesPicked(params.category, SATELLITE_CATEGORIES);
-    if (picked.length === SATELLITE_CATEGORIES.length) picked = [];
-    // Nothing typed and no category (Setup's grey ISS, or a host's own
-    // start) is the ISS. An ISS typed without Space stations ticked is
-    // dropped: the ISS is in no other, so the categories were asked for.
+    const picked = passCategories(params.category);
+    // An ISS typed without Space stations ticked is dropped: the ISS is in
+    // no other, so the categories were asked for.
     const satellite =
-      !typed && !picked.length
-        ? 'ISS'
-        : picked.length && !picked.includes('stations') && /^iss$/i.test(typed)
-          ? ''
-          : typed;
+      !picked.includes('stations') && /^iss$/i.test(typed) ? '' : typed;
     return {
       location: { lat, lon },
       ...(satellite ? { satellite } : {}),
@@ -319,6 +327,34 @@ export const satellitePassWorkflow = defineWorkflow({
       min_elevation_deg: finite(params.minElevationDeg, 10),
       visible_only: Boolean(params.visibleOnly),
       hours: finite(params.hours, 24),
+    };
+  },
+  warning(params) {
+    if (String(params.satellite ?? '').trim()) return null;
+    const picked = passCategories(params.category);
+    if (picked.length === SATELLITE_CATEGORIES.length)
+      return {
+        title: t('This run checks thousands of satellites'),
+        detail: t(
+          'Any category checks every tracked satellite · this run can take a minute or more.',
+        ),
+      };
+    if (picked.includes('starlink'))
+      return {
+        title: t('This run checks thousands of satellites'),
+        detail: t(
+          'Starlink alone holds thousands of satellites · this run can take a minute or more.',
+        ),
+      };
+    const count = picked.reduce((sum, value) => sum + CATEGORY_SIZE[value], 0);
+    if (count <= 1000) return null;
+    const about = formatNumber(Math.round(count / 100) * 100);
+    return {
+      title: t('This run checks about {count} satellites', { count: about }),
+      detail: t(
+        'These categories hold about {count} satellites · this run can take a minute or more.',
+        { count: about },
+      ),
     };
   },
   collect(result, { params, scope }) {

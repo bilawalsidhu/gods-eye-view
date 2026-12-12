@@ -190,6 +190,9 @@ function defineControl(id, control) {
  * - `collect(result, {params, scope})`: `{summary, evidence, fallbacks,
  *   steps, artifacts}` from the tool's result and the run's frozen input; by
  *   default the same keys of `result.data`.
+ * - `warning(params)`: for params that ask for a slow run, `{title, detail}`
+ *   (translated when asked) that Setup shows before it runs, with Cancel and Run
+ *   anyway; null otherwise.
  * @returns {Readonly<object>}
  */
 export function defineWorkflow({
@@ -204,6 +207,7 @@ export function defineWorkflow({
   controls = [],
   toArgs,
   collect,
+  warning,
   live,
   frame,
   section,
@@ -262,7 +266,7 @@ export function defineWorkflow({
   for (const { param, when } of frozenControls)
     if (when && !params.has(when.param))
       fail(id, `control ${param} when names no control ${when.param}`);
-  for (const [key, fn] of Object.entries({ toArgs, collect }))
+  for (const [key, fn] of Object.entries({ toArgs, collect, warning }))
     if (fn !== undefined && typeof fn !== 'function')
       fail(id, `${key} must be a function`);
   const def = Object.freeze({
@@ -302,6 +306,7 @@ export function defineWorkflow({
     ...(section ? { section } : {}),
     ...(toArgs ? { toArgs } : {}),
     ...(collect ? { collect } : {}),
+    ...(warning ? { warning } : {}),
   });
   DEFINED.add(def);
   return def;

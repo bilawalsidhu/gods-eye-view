@@ -812,6 +812,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 /* Context ▸ Runs ▸ Setup: the place, the options, and Run held at the foot
    of the panel while the options scroll above it. */
 .run-setup {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1090,6 +1091,49 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__picks-list .ui-checkbox__input {
   accent-color: var(--accent);
+}
+/* A slow run's card: Setup dims behind it; Cancel or Run anyway. */
+.run-setup__veil {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border-radius: inherit;
+  background: rgba(6, 9, 12, 0.6);
+}
+.run-setup__confirm {
+  width: 100%;
+  max-width: 270px;
+  padding: 14px 14px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: #151a1f;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+}
+.run-setup__confirm-title {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-primary);
+}
+.run-setup__confirm-detail {
+  margin: 0 0 12px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.run-setup__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.run-setup .run-setup__confirm .ui-button--action.run-setup__confirm-run {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .run-setup__foot {
   position: sticky;
