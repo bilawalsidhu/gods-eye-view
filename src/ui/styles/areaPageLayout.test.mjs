@@ -28,7 +28,9 @@ test("an application's actions under a drawn shape's controls keep a full button
   mountStyles();
   const controls = document.createElement('section');
   controls.className = 'drawn-shape-controls';
-  const action = button('entity-card__action draw-mark-action drawn-shape-controls__action');
+  const action = button(
+    'entity-card__action draw-mark-action drawn-shape-controls__action',
+  );
   controls.append(action);
   document.body.append(controls);
   assert.equal(getComputedStyle(controls).flexDirection, 'column');
@@ -37,7 +39,7 @@ test("an application's actions under a drawn shape's controls keep a full button
   assert.equal(getComputedStyle(action).height, '33.6px'); // as Hide and Remove
 });
 
-test("an area page's lead, menu items and What's inside keep a full button's height", () => {
+test("an area page's buttons are one height, 30px, as its name row's icons", () => {
   mountStyles();
   const page = document.createElement('div');
   page.className = 'area-page';
@@ -45,15 +47,30 @@ test("an area page's lead, menu items and What's inside keep a full button's hei
   lead.className = 'area-page__lead';
   const menu = document.createElement('div');
   menu.className = 'area-page__menu';
-  const runMenu = button('entity-card__action entity-card__action--primary area-page__run-menu');
+  const runMenu = button(
+    'entity-card__action entity-card__action--primary area-page__run-menu',
+  );
   const item = button('entity-card__action area-page__menu-item');
+  const row = document.createElement('div');
+  row.className = 'entity-card__action-row';
+  const zoom = button('entity-card__action');
+  const copy = button('entity-card__action');
+  row.append(zoom, copy);
   const inside = button('entity-card__action area-page__inside');
+  const controls = document.createElement('section');
+  controls.className = 'drawn-shape-controls';
+  const appAction = button(
+    'entity-card__action draw-mark-action drawn-shape-controls__action',
+  );
+  controls.append(appAction);
   menu.append(item);
-  lead.append(runMenu, menu);
-  page.append(lead, inside);
+  lead.append(runMenu, menu, row);
+  page.append(lead, inside, controls);
   document.body.append(page);
-  for (const el of [runMenu, item, inside]) {
+  for (const el of [runMenu, item, inside, appAction]) {
     assert.equal(getComputedStyle(el).flexGrow, '0', el.className);
-    assert.equal(getComputedStyle(el).height, '33.6px', el.className); // 2.1rem, as the row's
+  }
+  for (const el of [runMenu, item, zoom, copy, inside, appAction]) {
+    assert.equal(getComputedStyle(el).height, '30px', el.className);
   }
 });

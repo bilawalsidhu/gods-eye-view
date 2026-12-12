@@ -1977,7 +1977,8 @@ body.mobile-shell .areas-tick {
 }
 /* Run a workflow here leads, full width, with Inspect's lead look; its menu
    opens under it; Zoom, Hide and Copy share the row under that, as
-   Inspect's Fly to row does. */
+   Inspect's Fly to row does. Every button on the page is 30px tall, as the
+   name row's icons. */
 .area-page__lead {
   display: flex;
   flex-direction: column;
@@ -1987,7 +1988,11 @@ body.mobile-shell .areas-tick {
 .area-page .entity-card__action.area-page__run-menu {
   flex: none;
   width: 100%;
-  height: 2.1rem;
+  height: 30px;
+}
+.area-page .entity-card__action-row .entity-card__action,
+.area-page .drawn-shape-controls .drawn-shape-controls__action {
+  height: 30px;
 }
 /* The caret turns over while the menu shows. */
 .area-page__run-menu[aria-expanded='true'] .area-page__caret {
@@ -2004,7 +2009,7 @@ body.mobile-shell .areas-tick {
   justify-content: flex-start;
   gap: 8px;
   width: 100%;
-  height: 2.1rem;
+  height: 30px;
   padding-inline: 10px;
 }
 .area-page__run-list {
