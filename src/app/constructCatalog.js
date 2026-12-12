@@ -68,10 +68,11 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * without InciWeb links, and the layer never asks InciWeb.
  * `contactModels`: the models a Flights contact may bring of its own, by
  * key (`contactModelSpecs` in ../layers/flights/modelSpec.js), or null.
- * `layerFactories`: a host's own constructors for the Flights, Vessels,
- * Transit, Rail and Satellites layers (`flights`, `vessels`, `transit`,
- * `rail`, `satellites`), each called with the arguments this catalog's own
- * constructor (`createApplicationFlights`, `createApplicationVessels`,
+ * `layerFactories`: a host's own constructors for the Flights, Military,
+ * Vessels, Transit, Rail and Satellites layers (`flights`, `military`,
+ * `vessels`, `transit`, `rail`, `satellites`), each called with the arguments
+ * this catalog's own constructor (`createApplicationFlights`,
+ * `createApplicationMilitary`, `createApplicationVessels`,
  * `createApplicationTransit`, `createApplicationRail`,
  * `createApplicationSatellites`) takes, and with `placementProvider`, the
  * provider the layer's guarded `placement` was made from (`placement` here),
@@ -135,7 +136,7 @@ export function createApplicationCatalog({
       contactModels,
     };
     const flights = hostOr('flights', createApplicationFlights, flightsArgs);
-    const military = createApplicationMilitary({
+    const military = hostOr('military', createApplicationMilitary, {
       surface,
       source: sources.military,
       placement: layerPlacement(placement, 'military'),

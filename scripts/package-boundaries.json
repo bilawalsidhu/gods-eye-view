@@ -2609,7 +2609,13 @@
     "external": ["cesium", "kdbush"]
   },
   "military-flights": {
-    "exports": ["./layers/military"],
+    "exports": [
+      "./layers/military",
+      "./layers/flights/placed",
+      "./layers/flights/record-policy",
+      "./layers/flights/model-spec",
+      "./data/aircraft-icon-layer"
+    ],
     "modules": [
       "src/cyberSonar.js",
       "src/data/aircraftClass.js",

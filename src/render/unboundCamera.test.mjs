@@ -179,6 +179,10 @@ const DRAW_FROM_CALLER = new Set([
   './render/renderer-of',
   './render/view-centre',
   './world-focus',
+  // The icon layer the Military layer is built from, which a host builds
+  // itself too: it draws, projects and picks through the ports of the scene
+  // whose renderer that host binds.
+  './data/aircraft-icon-layer',
 ]);
 
 /**

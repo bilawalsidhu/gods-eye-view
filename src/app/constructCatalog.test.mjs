@@ -7,6 +7,7 @@ import { createApplicationVessels } from './layers/aisLiveVessels.js';
 import { createApplicationTransit } from './layers/transit.js';
 import { createApplicationRail } from './layers/rail.js';
 import { createApplicationSatellites } from './layers/satellites.js';
+import { createApplicationMilitary } from './layers/militaryFlights.js';
 import { createStandaloneLayerSources } from '../standalone/layerSources.js';
 import { catalogControlServices } from './catalog.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
@@ -437,4 +438,31 @@ test('a host builds the Satellites layer itself with the arguments the catalog w
   assert.equal(seen.source, sources.satellites);
   assert.ok(Object.hasOwn(seen, 'placementProvider'));
   assert.equal(catalog.get('satellites')?.id, 'satellites');
+});
+
+test('a host builds the Military layer itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  let seen = null;
+  const sources = fixtureSources([], []);
+  const placement = {
+    layer: (kind) => (kind === 'military' ? { place: () => null } : null),
+  };
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    placement,
+    layerFactories: {
+      military: (args) => {
+        seen = args;
+        return createApplicationMilitary(args);
+      },
+    },
+  });
+  assert.equal(seen.source, sources.military);
+  assert.ok(seen.surface && seen.militaryRegistry);
+  assert.equal(seen.placementProvider, placement);
+  assert.equal(typeof seen.placement.place, 'function');
+  assert.equal(catalog.get('military')?.id, 'military');
 });
