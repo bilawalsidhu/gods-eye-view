@@ -46,7 +46,6 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Globe rotation adds one motion; visual keyhole fit and explicit
     // reset guidance/defaults update only move_camera and mode descriptions.
     // S2 GhostMaps extends the generated layer enums.
-    // EV Charging extends the generated layer enums.
     // The Utilities panel, now Tools (Directions, Draw, Import), adds one
     // panel target.
     // Panel adds named voice targets and timeout; shared Panel/Cockpit guidance
@@ -105,9 +104,10 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // spotlight_entities and legacy analyst_query.spotlight internal for
     // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
     // and clarifies kind="region" vs kind="radius" and sortBy field names.
-    // run_workflow adds one tool.
+    // run_workflow adds one tool, then areaId and buffer_km.
     // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
-    '73f21cb880b3e8ed65d8333a1910777c5767494910c65e6e148575d5f85f691e',
+    // EV Charging extends the generated layer enums.
+    '5da7a14affe11e9c11878f13fb64ec5544ae643f82980e3bb8fdaec7e3a8fac7',
   );
 });
 
@@ -510,4 +510,30 @@ test('semantic spotlight schemas validate analyst_query.show, legacy spotlight, 
   ).parameters;
   assert.deepEqual(validateArgs(clear, {}), []);
   assert.ok(validateArgs(clear, { layer: 'flights' }).length > 0);
+});
+
+test('run_workflow accepts areaId and buffer_km', () => {
+  const schema = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'run_workflow',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(schema, {
+      workflow: 'recent_imagery',
+      areaId: 'osm:r42',
+      buffer_km: 2,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: -5 }),
+    [],
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: 51 }).length >
+      0,
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: -6 }).length >
+      0,
+  );
 });

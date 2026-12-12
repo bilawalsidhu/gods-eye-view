@@ -1008,7 +1008,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Unified analyst_query.show replaces model-facing spotlight_entities and
   // legacy analyst_query.spotlight, adds vesselCategory and flag to ships,
   // and clarifies kind="region" vs kind="radius" and sortBy field names.
-  // run_workflow adds one tool.
+  // run_workflow adds one tool, then areaId and buffer_km.
   // find_imagery adds beforeDate (before and after side by side).
   // EV Charging extends the manifest: the layer enum.
   assert.equal(
@@ -1016,7 +1016,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '33457122f4910c208bbcbdfa936540a39a7453d8d64e9007c659d515994bb7ca',
+    'e33a84c8b897e8b7450f9d110e8eef5208ece154f161957ef0eeea4f87d5a713',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
