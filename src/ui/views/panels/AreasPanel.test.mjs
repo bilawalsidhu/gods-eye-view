@@ -425,6 +425,9 @@ test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px contro
   assert.match(rule(layers, '.run-setup :is(.data-toggle-segmented-label, .data-toggle-slider-head)'), label);
   assert.match(rule(layers, '.run-setup .data-toggle-controls .data-toggle-segment'), /font-size: 9\.5px;/);
   assert.match(rule(layers, '.run-setup .data-toggle-slider-ticks'), /font-size: 9px;/);
+  // The trash icon stays a square beside Select all and Cancel, which share the rest.
+  assert.match(rule(cards, ':is(.areas-panel__selecting, .areas-panel__confirm) > .ui-button--action:not(.areas-panel__icon-button)'), /flex: 1 1 0;/);
+  assert.match(rule(cards, ':is(.workflow-runs__selecting, .workflow-runs__confirm) > .ui-button--action:not(.workflow-runs__icon-button)'), /flex: 1 1 0;/);
 });
 
 test('picking an area for Setup: a row goes back to that Setup on the area, Cancel goes back unchanged', async (t) => {

@@ -1739,7 +1739,8 @@
 .areas-panel__confirm > .areas-group__ask {
   flex: 1 1 100%;
 }
-:is(.areas-panel__selecting, .areas-panel__confirm) > .ui-button--action {
+:is(.areas-panel__selecting, .areas-panel__confirm)
+  > .ui-button--action:not(.areas-panel__icon-button) {
   flex: 1 1 0;
   justify-content: center;
 }
