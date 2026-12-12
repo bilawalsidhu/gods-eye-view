@@ -196,3 +196,37 @@ test('a dropped connection after a busy answer still gets its one retry', async 
   assert.equal(response.status, 206);
   assert.equal(calls.length, 3);
 });
+
+test('the next attempt does not wait for the old answer’s body to be thrown away', async () => {
+  let at = 0;
+  const calls = [];
+  const slowBody = {
+    status: 503,
+    headers: new Headers(),
+    // A cancel that takes a second; the budget and abort checks must stay
+    // right before the next fetch.
+    body: {
+      cancel: () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            at += 1000;
+            resolve();
+          }, 0);
+        }),
+    },
+  };
+  const fetchImpl = async () => {
+    calls.push(at);
+    return calls.length === 1 ? slowBody : status(200);
+  };
+  const response = await withRetry(fetchImpl, {
+    now: () => at,
+    sleep: async (ms) => {
+      at += ms;
+    },
+    random: () => 0.5,
+    budgetMs: 1000,
+  })('u');
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [0, 500], 'the retry starts at the end of the wait');
+});

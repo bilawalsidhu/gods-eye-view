@@ -91,7 +91,9 @@ export function withRetry(
         return response;
       }
       if (failure) reconnected = true;
-      await response?.body?.cancel?.().catch(() => {});
+      // Not awaited: nothing may stand between the checks above and the next
+      // attempt.
+      response?.body?.cancel?.().catch(() => {});
     }
   };
 }
