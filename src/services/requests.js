@@ -168,18 +168,26 @@ export function createApplicationRequestServices({
         // A failed request still carries the real heights the server had, so
         // the caller can keep them; null marks a point without one.
         const partial = response.data?.partial;
-        if (
-          !response.ok &&
-          Array.isArray(partial) &&
-          partial.length === points.length
-        ) {
+
+        if (!response.ok) {
           const error = new Error(
             `Terrain heights unavailable (${response.status})`,
           );
-          error.partial = partial;
+
+          error.status = response.status;
+          error.retryAfterMs = retryAfterMs(
+            response.headers?.get?.('Retry-After'),
+          );
+
+          if (Array.isArray(partial) && partial.length === points.length) {
+            error.partial = partial;
+          }
+
           throw error;
         }
-        return requireOk(response, 'Terrain heights')?.results;
+
+
+        return response.data?.results;
       },
     },
     regional: {
