@@ -23,6 +23,7 @@ import {
 } from '../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
+import { until } from '../testSupport/until.mjs';
 
 const S18 = 'S30:2026-09-18';
 const L16 = 'L30:2026-09-16';
@@ -147,6 +148,12 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
     },
   });
   layer.attachMapStackController(controller);
+  // Settle, then wait for the readout update the invalidation queued above.
+  const flush = async () => {
+    await settle();
+    await until(() => !queued);
+    await settle();
+  };
   let active = false;
   const tool = {
     calls: [],
@@ -232,15 +239,11 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
     layer.enable();
     layer.setBox(BOX);
     catalog.resolveLast();
-    await settle();
-    await new Promise((r) => setTimeout(r, 5));
-    await settle();
+    await flush();
   };
   const settleLease = async () => {
     controller.lease?.settle();
-    await settle();
-    await new Promise((r) => setTimeout(r, 5));
-    await settle();
+    await flush();
   };
   return {
     ...dom,
@@ -269,6 +272,7 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
     key,
     ready,
     settleLease,
+    flush,
     snap: () => layer.getSnapshot(),
   };
 }
@@ -285,17 +289,13 @@ test('Escape drops a pending show and the readout no longer claims Escape', asyn
   f.part(f.card(S18), 'ri-card-open').click();
   assert.equal(f.snap().pins.a.key, S18);
   f.part(f.card(V21), 'ri-card-open').click();
-  await settle();
-  await new Promise((r) => setTimeout(r, 5));
-  await settle();
+  await f.flush();
   assert.equal(owns(f), true, 'pending show claims Escape');
   const ev = f
     .part(f.card(V21), 'ri-card-open')
     .dispatch('keydown', { key: 'Escape' });
   assert.equal(ev.defaultPrevented, true);
-  await settle();
-  await new Promise((r) => setTimeout(r, 5));
-  await settle();
+  await f.flush();
   await nextTick();
   // A second Escape: the readout has nothing to do now.
   const ev2 = f
@@ -320,14 +320,10 @@ test('a failed probe drops the pending show and data-owns-escape with it', async
   f.layer.setVisibleRange(0, 4);
   f.part(f.card(S18), 'ri-card-open').click();
   f.part(f.card(V21), 'ri-card-open').click();
-  await settle();
-  await new Promise((r) => setTimeout(r, 5));
-  await settle();
+  await f.flush();
   assert.equal(owns(f), true);
   f.thumbnails.probe(V21, 'error');
-  await settle();
-  await new Promise((r) => setTimeout(r, 5));
-  await settle();
+  await f.flush();
   await nextTick();
   assert.equal(f.snap().pins.a.key, S18);
   assert.equal(owns(f), false, 'nothing pending, so Context should get Escape');

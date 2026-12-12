@@ -85,6 +85,7 @@ import {
 import { blobUrl, toCartesian } from './common.js';
 import { isViewRef } from '../../data/viewSheet.js';
 import { heightsFor } from './heights.js';
+import { hypot3 } from '../../geo/vector.js';
 
 /** The capabilities GPU icon sets bring. */
 const GPU_ICON_CAPABILITIES = Object.freeze([
@@ -626,7 +627,7 @@ export function createGpuIcons({
         y = 0,
         z = 0,
       } = (item.rotationMode === 'axis' && item.alignedAxis) || {};
-      const length = Math.hypot(x, y, z);
+      const length = hypot3(x, y, z);
       return {
         course: item.rotationMode === 'course',
         rotation:

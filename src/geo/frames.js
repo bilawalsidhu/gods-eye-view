@@ -6,15 +6,16 @@
  */
 import { geodeticSurfaceNormalInto } from './ellipsoid.js';
 import {
-  EPSILON14,
-  PI_OVER_TWO,
   add,
   clamp,
   copyInto,
   cross,
   dot,
+  EPSILON14,
   equalsEpsilon,
+  hypot2,
   negate,
+  PI_OVER_TWO,
   scale,
   sub,
   vec,
@@ -108,7 +109,7 @@ export function anglesAt(position, direction, up) {
   const d = inverseFrameVector(enu, direction);
   const u = inverseFrameVector(enu, up);
   // From both components: near straight down `asin` would lose precision.
-  const pitch = Math.atan2(d.z, Math.hypot(d.x, d.y));
+  const pitch = Math.atan2(d.z, hypot2(d.x, d.y));
   // Straight up or down, any heading will do: the roll takes the rest.
   const a = Math.abs(d.x) + Math.abs(d.y) > 0 ? Math.atan2(d.y, d.x) : 0;
   const across = vec(-Math.sin(a), Math.cos(a), 0);
