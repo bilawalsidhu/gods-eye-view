@@ -67,6 +67,12 @@ export function createTerrainHeights({
    * @type {Map<number|string, LruNode>}
    */
   const cache = new Map();
+  // What changed in `cache` since `takeCacheChanges`, for a copy kept
+  // elsewhere; kept only once a copy asks.
+  let tracking = false;
+  let cleared = false;
+  const changed = new Set();
+  const dropped = new Set();
 
   /** 5-decimal indices at or past this do not pack into one integer. */
   const CELL_INDEX_LIMIT = FIXED_INDEX_LIMIT_DEG * 1e5;
@@ -140,10 +146,78 @@ export function createTerrainHeights({
     }
     node.entry = entry;
     linkNewest(node);
+    if (tracking) {
+      // Re-added so `changed` stays in the order of each key's last store,
+      // the order a copy must store them in to match this recency list.
+      changed.delete(key);
+      changed.add(key);
+      dropped.delete(key);
+    }
     while (cache.size > CACHE_MAX_ENTRIES && oldest) {
       const coldest = oldest;
       unlink(coldest);
       cache.delete(coldest.key);
+      if (tracking) {
+        changed.delete(coldest.key);
+        dropped.add(coldest.key);
+      }
+    }
+  }
+
+  /**
+   * What the cache has gained and lost since the last call, for a copy kept
+   * elsewhere (`importCacheChanges`). The first call gives every entry,
+   * least recent first; later calls give the entries stored since, in the
+   * order they were last stored, and the keys evicted since. A copy that
+   * imports each gets the same entries in the same recency order as long as
+   * only stores and evictions change it: a read's promotion is not sent.
+   * @returns {{cleared: boolean, set: Array<[number|string, object]>, drop: Array<number|string>}}
+   */
+  function takeCacheChanges() {
+    const set = [];
+    if (tracking) {
+      for (const key of changed) {
+        const node = cache.get(key);
+        if (node !== undefined) set.push([key, { ...node.entry }]);
+      }
+    } else {
+      for (let node = oldest; node; node = node.newer)
+        set.push([node.key, { ...node.entry }]);
+    }
+    const out = { cleared: !tracking || cleared, set, drop: [...dropped] };
+    tracking = true;
+    cleared = false;
+    changed.clear();
+    dropped.clear();
+    return out;
+  }
+
+  /**
+   * Take what another copy's `takeCacheChanges` gave: drops first, then each
+   * entry stored as a local store would, at the newest end in the order
+   * given. Nothing is evicted and nothing recorded for this cache's own
+   * `takeCacheChanges`.
+   */
+  function importCacheChanges({ cleared: wasCleared, set, drop }) {
+    if (wasCleared) {
+      cache.clear();
+      oldest = newest = null;
+    }
+    for (const key of drop) {
+      const node = cache.get(key);
+      if (node === undefined) continue;
+      unlink(node);
+      cache.delete(key);
+    }
+    for (const [key, entry] of set) {
+      let node = cache.get(key);
+      if (node) unlink(node);
+      else {
+        node = new LruNode(key);
+        cache.set(key, node);
+      }
+      node.entry = entry;
+      linkNewest(node);
     }
   }
 
@@ -441,6 +515,9 @@ export function createTerrainHeights({
     () => {
       cache.clear();
       oldest = newest = null;
+      cleared = true;
+      changed.clear();
+      dropped.clear();
     },
     { once: true },
   );
@@ -450,6 +527,8 @@ export function createTerrainHeights({
     cachedRealEllipsoidalGroundAtCell,
     cachedRealOrthometricGround,
     resolveEllipsoidalGround,
+    takeCacheChanges,
+    importCacheChanges,
   };
 }
 
