@@ -57,4 +57,6 @@ export function createStubCamera(options: {
   framing?: boolean;
   /** `northLock` (default false). */
   northLock?: boolean;
+  /** `zoomAnchor` (default false). */
+  zoomAnchor?: boolean;
 }): StubCamera;

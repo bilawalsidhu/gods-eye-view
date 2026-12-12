@@ -167,37 +167,48 @@ this against a dev server (`npm run dev`).
 
 The selected thing is the exception (`controls.zoomAnchor`,
 `src/data/selectionZoomAnchor.js`, `src/render/cesium/anchoredZoom.js`). A wheel
-or trackpad-pinch gesture that starts zooming in with the cursor within 48 px
-of where the selected plane, satellite or vessel is shown heads for that thing,
-not the ground under it: the eye moves along its ray to the thing, so the thing
+or trackpad-pinch gesture that starts zooming in with the cursor within 48 px of
+where the selected plane, satellite or vessel is shown heads for that thing, not
+the ground under it: the eye moves along its ray to the thing, so the thing
 keeps its pixel, and eases to a stop short of it. It moves as Cesium's zoom
 does: each frame the last wheel event's travel, else that event's coast, with
-Cesium's step, movement cap and zoom inertia. The stop
-is ten seconds of the thing's own speed as it moves on screen (times the
-playback rate while the world plays back, none while it is paused), never under
-its follow minimum (150 m) or over 100 km: about 2 km for an airliner at cruise
-and 76 km for a satellite in low orbit, so a moving thing the camera does not
-follow stays in view a while. The gesture's first zoom-in decides it, and the
-whole gesture then stays anchored until the wheel rests: Cesium's own wheel zoom
-is held meanwhile (`zoomEventTypes` reads without its wheel bindings until the
-coast dies out, and what is set meanwhile is kept), the coasts it was running
-stop, and it forgets the anchored wheel events before it takes the wheel back,
-so it cannot dive past the thing or coast on them after. A pinch that turns back
-moves back along the same ray, never farther out than where the gesture
-started. The wheel events still reach every other listener, so anything waiting
-for the user's camera input sees them. A gesture never carries on toward a
-different thing: once the selection changes or is let go mid-gesture, the thing
-goes behind the Earth, or the wheel stops being a zoom binding, the rest of it
-moves nothing. With collision on it never takes the
-eye under the ground or 3D tiles. The selecting layer says where the thing is
-drawn, how fast it moves and on which clock (its selection's `zoomAnchor`,
-`src/data/clickSelect.js`): the plane's reported ground speed, the satellite's
-SGP4 speed, the ship's reported speed. A gesture that starts elsewhere, starts
-zooming out, uses a modifier Cesium does not zoom with (Shift+wheel), starts
-within the stop distance, behind the eye, on a thing the Earth hides or with the
-eye already under the ground, any zoom outside 3D, and any zoom while Follow or
-the cockpit holds the camera, is Cesium's as above. Touch pinch is not
-anchored.
+Cesium's step, movement cap and zoom inertia. The stop is ten seconds of the
+thing's own speed as it moves on screen (times the playback rate while the world
+plays back, none while it is paused or buffering; that part at most 100 km),
+never under its follow minimum (150 m for aircraft and vessels): about 2 km for
+an airliner at cruise and 76 km for a satellite in low orbit, so a moving thing
+the camera does not follow stays in view a while. Already at or inside the stop
+(the thing has come closer), a wheel on it holds there rather than diving past
+it. The gesture's first zoom-in decides it; wheel events while the camera is not
+free (the flight to a clicked thing still under way) decide nothing, so the
+first one after it lands does. The whole gesture then stays anchored until the
+wheel rests: Cesium's own wheel zoom is held meanwhile (`zoomEventTypes` reads
+without its wheel bindings until the coast dies out, and what is set meanwhile
+is kept), the coasts it was running stop, and it forgets the anchored wheel
+events before it takes the wheel back, so it cannot dive past the thing or coast
+on them after. A pinch that turns back moves back along the same ray, never
+farther out than where the gesture started (or than the stop, when it started
+inside it). The anchored zoom stops no wheel event on its way, so anything
+waiting for the user's camera input sees them. A gesture never carries on toward
+a different thing: once the selection changes or is let go mid-gesture, the
+thing goes behind the Earth or behind the eye, a camera command (a view set, a
+flight, a follow) takes the camera, or the wheel stops being a zoom binding, the
+rest of it moves nothing; commands sent once the wheel has reached the globe
+(the app ends its camera motions on any wheel) do not count, while one sent
+before that, or for a wheel elsewhere, does. With
+collision on, a step that would end under the ground or 3D tiles stops short
+where it comes down to the floor (the controller's minimum zoom distance over
+the surface there), the Earth's curve included, and checked against the surface
+where it stops: one surface lookup a step, a few more on a step that comes down,
+as Cesium's own collision looks once a frame under the eye. The selecting layer
+says where the thing is drawn, how fast it moves and on which clock (its
+selection's `zoomAnchor`, `src/data/clickSelect.js`): the plane's reported
+ground speed, the satellite's SGP4 speed, the ship's reported speed. A gesture
+that starts elsewhere, starts zooming out, uses a modifier Cesium does not zoom
+with (Shift+wheel, also with Ctrl on a trackpad pinch), starts behind the eye,
+on a thing the Earth hides or with the eye already under the ground, any zoom
+outside 3D, and any zoom while Follow or the cockpit holds the camera, is
+Cesium's as above. Touch pinch is not anchored.
 
 Cesium's free look (Shift+drag, which turns the camera in place) works only
 below 1,000 km. Above that height a few drags could turn the whole planet out of
