@@ -1,5 +1,5 @@
 /** Instrument values, routes and vision controls for the Cockpit controller. */
-import { formatNumber, t } from '../i18n/index.js';
+import { formatNumber, t, tn } from '../i18n/index.js';
 import {
   COCKPIT_VISION_MODES,
   normalizeCockpitVisionMode,
@@ -25,8 +25,10 @@ import {
 import {
   COCKPIT_CONTEXT_UPDATE_MS,
   cockpitUnitCase,
+  aircraftCallsign,
   compassPointLabel,
   formatCockpitCoordinate,
+  formatCockpitDistance,
 } from './cockpitPresentation.js';
 import { createVisionState } from './cockpitInstrumentState.js';
 import { unitLabel } from './unitLabels.js';
@@ -35,12 +37,18 @@ import {
   vesselCameraProfile,
 } from '../cockpitSubjects.js';
 import { lookIsOffset, lookReadoutParts, wrapLookYaw } from '../cockpitLook.js';
+import { cockpitSubjectHudView } from '../cockpitSubjectProviders.js';
 import {
   RADAR_MAX_CONTACTS,
   radarPicture,
   radarRangeM,
   radarRangeNm,
 } from '../cockpitRadar.js';
+import {
+  endRadarChart,
+  presentRadarChart,
+  radarNames,
+} from './cockpitRadarChart.js';
 
 /** A transponder status name (src/data/aircraftEmergency.js) for the HUD. */
 const emergencyLabel = ({ name }) => t(name).toUpperCase();
@@ -90,6 +98,13 @@ export function publishInstrumentsView() {
     compass: view.compass.map((division) => ({ ...division })),
     compassMarkers: { ...view.compassMarkers },
     look: { ...view.look },
+    // A provider's view model is rebuilt on each HUD update, never edited
+    // in place, so it is published as it stands.
+    readouts: view.readouts,
+    sources: view.sources,
+    banner: view.banner,
+    veil: view.veil,
+    progress: view.progress,
   });
 }
 
@@ -118,17 +133,152 @@ function wordLook({ side, bearingDeg, elevation, angleDeg }) {
  */
 export function presentLook() {
   const target = this.lookTarget;
+  // A provider's view words its own readout (its HUD view's `lookReadout`).
+  const provider = Boolean(this.subjectProvider);
+  const rest = provider ? this.lookRestPitch : VESSEL_BRIDGE_PITCH_DEG;
   const offset =
-    this.active &&
-    this.subjectKind === 'vessel' &&
-    lookIsOffset(target, VESSEL_BRIDGE_PITCH_DEG);
+    (this.active && this.subjectKind === 'vessel') ||
+    (provider && this.looksAround)
+      ? lookIsOffset(target, rest)
+      : false;
   this.instruments.look = offset
     ? {
         offset: true,
         yawDeg: wrapLookYaw(target.yawDeg),
-        readout: wordLook(lookReadoutParts(target, VESSEL_BRIDGE_PITCH_DEG)),
+        readout: provider
+          ? (this.subjectHud?.lookReadout ?? '')
+          : wordLook(lookReadoutParts(target, VESSEL_BRIDGE_PITCH_DEG)),
       }
     : { offset: false, yawDeg: 0, readout: '' };
+}
+
+/** Live Signals' tone for a provider's signal row. */
+const SUBJECT_SIGNAL_TONES = Object.freeze({
+  warning: 'warning',
+  alert: 'warning',
+});
+
+/**
+ * Present a provider subject's HUD: its view model (cockpitSubjectHudView)
+ * in the generic readouts, the compass at the camera's heading, the route
+ * card, and its signals in Live Signals. A HUD view that is null, a `hud()`
+ * that throws, or a view whose reading throws keeps the last one. Contact
+ * navigation stays with aircraft, so the Contact card is withdrawn.
+ */
+function updateSubjectHud(info, nowMs, forceContext) {
+  const provider = this.subjectProvider;
+  this.lastSubjectInfo = info;
+  const frame = this.lastSubjectFrame;
+  const look = {
+    yawDeg: this.lookTarget?.yawDeg ?? 0,
+    pitchDeg: this.lookTarget?.pitchDeg ?? 0,
+    offset:
+      this.looksAround && lookIsOffset(this.lookTarget, this.lookRestPitch),
+  };
+  const raw = frame
+    ? this.callSubject(
+        provider,
+        'hud',
+        [frame, Object.freeze({ ...this.subjectContext(), look })],
+        null,
+      )
+    : null;
+  if (raw != null)
+    this.subjectHud = cockpitSubjectHudView(raw) ?? this.subjectHud;
+  const hud = this.subjectHud ?? cockpitSubjectHudView(null);
+  const view = this.instruments;
+  view.kind = 'subject';
+  view.trackSource = null;
+  view.kicker = hud.kicker || provider.labels.kicker;
+  view.callsign = hud.title || info.name || '';
+  // While the floor under a subject with no height is acquired
+  // (cockpitCamera.js), the meta line says so in place of the provider's.
+  const acquiring = this.surfaceAcquiring === true;
+  view.meta.text = acquiring ? t('ACQUIRING SURFACE') : hud.meta.text;
+  view.meta.tone = acquiring ? 'warning' : hud.meta.tone;
+  view.meta.emergency = !acquiring && hud.meta.tone === 'alert';
+  const speed = hud.speed?.value ?? null;
+  view.speed = hud.speed
+    ? {
+        text: speed === null ? '---' : formatNumber(Math.round(speed)),
+        value: speed === null ? null : Math.round(speed),
+        immediate: forceContext,
+      }
+    : null;
+  view.speedUnit = hud.speed?.unit ?? '';
+  view.speedTag = hud.speed?.tag ?? '';
+  view.speedTone = hud.speed?.tone ?? 'normal';
+  view.speedRim.unavailable = true;
+  view.altitude = null;
+  view.altitudeRim.unavailable = true;
+  view.course = null;
+  const heading = normalizeHeading(this.heading ?? info.track ?? 0);
+  view.heading = {
+    text: formatHeadingReadout(heading),
+    value: heading,
+    immediate: forceContext,
+  };
+  const viewHeading = normalizeHeading(
+    heading + (provider.look ? (this.lookView?.yawDeg ?? 0) : 0),
+  );
+  view.compass = scrollingCompassDivisions(viewHeading).map((division) => ({
+    slot: division.slot,
+    heading: division.heading,
+    active: division.nearest,
+    label: compassPointLabel(formatCompassDivision(division.heading)),
+  }));
+  view.compassMarkers = {
+    prograde: compassMarkerSlot(heading, viewHeading),
+    retrograde: compassMarkerSlot(heading + 180, viewHeading),
+  };
+  view.clock = new Date().toISOString().slice(11, 19) + 'Z';
+  view.position = `${formatCockpitCoordinate(info.latitude, 'N', 'S')} · ${formatCockpitCoordinate(info.longitude, 'E', 'W')}`;
+  view.readouts = hud.readouts;
+  view.sources = hud.sources;
+  view.banner = hud.banner;
+  view.veil = hud.veil;
+  view.progress = hud.progress;
+  view.lookEnabled = Boolean(provider.look);
+  view.layer = provider.layerId;
+  this.presentLook();
+  this.publishInstrumentsView();
+  const route = this.routeView;
+  route.kind = 'subject';
+  route.title = hud.route?.title ?? '';
+  route.from = hud.route?.from ?? '';
+  route.to = hud.route?.to ?? '';
+  route.status = hud.route?.status ?? '';
+  route.visible = Boolean(hud.route);
+  // No destination arrow; clearing also publishes the card.
+  this.clearPredictiveRoute();
+  if (
+    forceContext ||
+    cockpitUiUpdateDue(
+      nowMs,
+      this.lastContextUpdateMs,
+      COCKPIT_CONTEXT_UPDATE_MS,
+    )
+  ) {
+    this.lastContextUpdateMs = nowMs;
+    this.updateLocalPosition(info);
+    this.maybeRefreshRegionalBrief(info);
+    this.showContextCard(false);
+    const keys = new Set(hud.signals.map(({ id }) => `subject:${id}`));
+    // Rows the view no longer lists leave first, so new ones take their
+    // places rather than push a listed one (or TRACK ACQUIRED) off.
+    for (const key of this.subjectSignalKeys ?? [])
+      if (!keys.has(key)) this.dropCockpitSignal(key);
+    this.subjectSignalKeys = keys;
+    for (const signal of hud.signals)
+      this.pushCockpitSignal(
+        `subject:${signal.id}`,
+        SUBJECT_SIGNAL_TONES[signal.tone] ?? 'info',
+        signal.title,
+        signal.detail || signal.title,
+        null,
+        { inPlace: true },
+      );
+  }
 }
 
 export function updateHud(
@@ -136,6 +286,10 @@ export function updateHud(
   nowMs = performance.now(),
   forceContext = false,
 ) {
+  if (this.subjectProvider && info?.generic === true) {
+    updateSubjectHud.call(this, info, nowMs, forceContext);
+    return;
+  }
   if (info?.kind === 'vessel') {
     updateVesselHud.call(this, info, nowMs, forceContext);
     return;
@@ -151,8 +305,7 @@ export function updateHud(
   view.trackSource = null;
   view.course = null;
   const heading = normalizeHeading(this.heading ?? info.track ?? 0);
-  view.callsign =
-    info.callsign || info.registration || info.icao24 || t('AIRCRAFT');
+  view.callsign = aircraftCallsign(info);
   const speedKt = Number.isFinite(info.velocityMps)
     ? info.velocityMps * 1.94384
     : null;
@@ -336,12 +489,15 @@ function updateVesselHud(info, nowMs, forceContext) {
     this.maybeRefreshRegionalBrief(info);
     this.updateRadar(info);
     this.showContextCard(false);
-    this.pushCockpitSignal(
-      'context-status',
-      'info',
-      t('CONTACT NAVIGATION OFF'),
-      t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
-    );
+    if (this.bridgeNextId || this.bridgePreviousId)
+      this.dropCockpitSignal?.('context-status');
+    else
+      this.pushCockpitSignal(
+        'context-status',
+        'info',
+        t('CONTACT NAVIGATION OFF'),
+        t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
+      );
   }
 }
 
@@ -350,36 +506,91 @@ function updateVesselHud(info, nowMs, forceContext) {
  * camera's current heading, within the chosen range. Own ship sits where
  * the camera rides (its fix dead-reckoned); contacts sit at their last
  * fixes, where the vessel layer draws them, so the scope matches the
- * window.
+ * window. With fewer than three contacts in range, bridgeNeighbours supplies the
+ * nearest civilian vessels past it, enough to make three rows. Next goes to the nearest civilian vessel in the
+ * loaded catalogue not yet visited; Previous is offered while a visited
+ * vessel can be selected on the bridge now (civilian, fresh, shown and on
+ * known ground), and is titled with it.
  * @param {object} info The vessel subject (`readVesselInfo`).
  */
 export function updateRadar(info) {
   const layer = this.services.aisLiveVesselsLayer;
   if (!info || typeof layer?.getRadarContacts !== 'function') {
+    this.bridgeNextId = null;
+    this.bridgePreviousId = null;
     this.publishRadar(null);
+    endRadarChart.call(this);
     return;
   }
   const rangeNm = radarRangeNm(this.radarRangeNm);
+  const rangeM = radarRangeM(rangeNm);
   const own = this.vesselFix ?? info;
   const contacts = layer.getRadarContacts(
     own.latitude,
     own.longitude,
-    radarRangeM(rangeNm),
+    rangeM,
     RADAR_MAX_CONTACTS,
   );
+  const headingDeg = normalizeHeading(this.heading ?? info.track ?? 0);
   const picture = radarPicture(
     {
       latitude: own.latitude,
       longitude: own.longitude,
-      headingDeg: normalizeHeading(this.heading ?? info.track ?? 0),
+      headingDeg,
       courseDeg: info.course,
     },
     contacts,
     rangeNm,
   );
+  const { chart, credit } = presentRadarChart.call(this, {
+    latitude: Number(own.latitude),
+    longitude: Number(own.longitude),
+    headingDeg,
+    rangeNm,
+  });
+  const remaining = 3 - picture.contacts.length;
+  const { next, beyond: farther } = layer.bridgeNeighbours?.(
+    own.latitude,
+    own.longitude,
+    {
+      excludeIds: this.bridgeVisits ?? [],
+      beyondM: rangeM,
+      beyondLimit: Math.max(0, remaining),
+    },
+  ) ?? { next: null, beyond: [] };
+  this.bridgeNextId = next?.id ?? null;
+  const visited = this.bridgeVisits ?? [];
+  // A vessel gone from the feed keeps its place on the path, so Next
+  // does not offer it again when it returns.
+  const previous =
+    visited[
+      visited.findLastIndex((id) => layer.bridgeSelectable?.(id) === true)
+    ] ?? null;
+  this.bridgePreviousId = previous;
+  const beyond = farther.map(({ id, name, distanceM, stale }) => ({
+    id,
+    name,
+    distance: formatCockpitDistance(distanceM),
+    stale,
+  }));
   this.publishRadar({
     ...picture,
-    rangeLabel: t('{range} NM', { range: formatNumber(rangeNm) }),
+    beyond,
+    navigation: {
+      // Previous skips visited vessels the bridge cannot select right now,
+      // and is titled with the one it reaches.
+      previous: previous ? layer.vesselName?.(previous) || previous : null,
+      next: next?.name || next?.id || null,
+    },
+    // A plural, as the ring spacing is: ru «3 МОР. МИЛИ», «12 МОР. МИЛЬ».
+    rangeLabel: tn(rangeNm, '{range} NM', '{range} NM', {
+      range: formatNumber(rangeNm),
+    }),
+    chartOn: this.radarChartOn,
+    namesOn: this.radarNamesOn,
+    chart,
+    credit,
+    names: radarNames.call(this, picture.contacts),
   });
 }
 
