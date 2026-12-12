@@ -38,9 +38,7 @@ import {
   selectInfraLod,
   applyInfraEvictionGrace,
   shouldRecomputeInfraLod,
-  INFRA_FOOTPRINT_UNCOVERED_MIN_PX,
   infraFootprintBigEnough,
-  infraFootprintCovered,
   infraFootprintMarginM,
   infraFootprintPx,
   infraFrameCornerCos,
@@ -795,7 +793,7 @@ export function createLocalGeoJsonLayer(
     // Smallest on-screen size (CSS px across) at which a polygon's fill is
     // built, and then only for a visible feature in frame. The selected
     // feature's fill is built at any size. 0 (the default) builds every
-    // fill once. Datacenters pass INFRA_FOOTPRINT_MIN_PX (6 px).
+    // fill once. Datacenters pass INFRA_FOOTPRINT_MIN_PX (0.5 px).
     footprintMinPx = 0,
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
@@ -1830,16 +1828,15 @@ export function createLocalGeoJsonLayer(
 
   /**
    * Leave built the fills a walk wants: the selected feature's at any size,
-   * and those of the visible features in frame big enough on screen. A fill
-   * its marker covers (`markerCoversFill`) needs `footprintMinPx`; one it
-   * does not, beside a tilted stem's foot, `INFRA_FOOTPRINT_UNCOVERED_MIN_PX`
-   * (or `footprintMinPx`, if smaller). A built one is held down to that over
-   * 1.15. Sizes are by depth along the camera's forward axis, as perspective
-   * draws them. The frame is widened by a fraction of the camera's height.
-   * Among the globe dots (`markersOnly`) the fills are hidden, so only the
-   * selected one is kept; and from where even the layer's largest footprint
-   * is too small uncovered, at the least depth anything in frame can have,
-   * no feature is tested.
+   * and those of the visible features in frame at least `footprintMinPx`
+   * across on screen, a built one held down to that over 1.15. Sizes are by
+   * depth along the camera's forward axis, as perspective draws them, and
+   * as large as they draw at the frame's corner, so none is smaller on
+   * screen than measured. The frame is widened by a fraction of the
+   * camera's height. Among the globe dots (`markersOnly`) the fills are
+   * hidden, so only the selected one is kept; and from where even the
+   * layer's largest footprint is too small at the least depth anything in
+   * frame can have, no feature is tested.
    * @param {object} drawn
    * @param {object} pose The walk's camera pose.
    * @param {ReturnType<typeof groundOf>} ground
@@ -1855,10 +1852,7 @@ export function createLocalGeoJsonLayer(
   ) {
     if (!footprintsGated) return;
     const perPx = infraMetresPerPxPerM(pose.fovy, canvasHeightPx);
-    const uncoveredMinPx = Math.min(
-      footprintMinPx,
-      INFRA_FOOTPRINT_UNCOVERED_MIN_PX,
-    );
+    const cornerCos = infraFrameCornerCos(pose.fovy, pose.aspectRatio);
     // Nothing in frame stands nearer than the camera's height over the
     // highest footprint, nor less deep than that times the frame corner's
     // cosine.
@@ -1868,11 +1862,11 @@ export function createLocalGeoJsonLayer(
       infraFootprintBigEnough(
         infraFootprintPx(
           drawn.footprintLargestM,
-          (pose.height - drawn.footprintTopM) *
-            infraFrameCornerCos(pose.fovy, pose.aspectRatio),
+          (pose.height - drawn.footprintTopM) * cornerCos,
           perPx,
+          cornerCos,
         ),
-        uncoveredMinPx,
+        footprintMinPx,
         true,
       );
     const planes = any ? viewPlanes(pose) : null;
@@ -1902,29 +1896,20 @@ export function createLocalGeoJsonLayer(
       const upDepth = record.part.raised
         ? 0
         : dot(center, forward) / Math.hypot(center.x, center.y, center.z);
-      const depthAt = (groundM) => centerDepth + groundM * upDepth - radius;
-      // Too small on ground anywhere a sample accepts: no more to ask.
-      const nearest = depthAt(
-        -Math.sign(upDepth) * GROUND_SAMPLE_MAX_ABS_HEIGHT_M,
-      );
-      if (
-        !infraFootprintBigEnough(
-          infraFootprintPx(diameter, nearest, perPx),
-          uncoveredMinPx,
-          built,
-        )
-      )
-        continue;
-      const bigEnough = (groundM) => {
-        const depth = depthAt(groundM);
-        const px = infraFootprintPx(diameter, depth, perPx);
-        const covered = markerCoversFill(record, pose, perPx, px / 2);
-        return infraFootprintBigEnough(
-          px,
-          covered ? footprintMinPx : uncoveredMinPx,
+      const bigAt = (groundM) =>
+        infraFootprintBigEnough(
+          infraFootprintPx(
+            diameter,
+            centerDepth + groundM * upDepth - radius,
+            perPx,
+            cornerCos,
+          ),
+          footprintMinPx,
           built,
         );
-      };
+      // Too small on ground anywhere a sample accepts: no more to ask.
+      if (!bigAt(-Math.sign(upDepth) * GROUND_SAMPLE_MAX_ABS_HEIGHT_M))
+        continue;
       // The ground it drapes: sampled, or the loaded terrain once read
       // (the globe shown), or the ellipsoid under a hidden globe.
       let groundM = record.part.raised
@@ -1934,11 +1919,11 @@ export function createLocalGeoJsonLayer(
           : ground.globeShown
             ? record.footprintTerrainM
             : 0;
-      let big = bigEnough(groundM ?? 0);
+      let big = bigAt(groundM ?? 0);
       if (!big && groundM === null) {
         // Too small at 0 m but maybe not where it stands: read the terrain.
         groundM = record.footprintTerrainM = loadedTerrain(ground, record);
-        if (groundM !== null) big = bigEnough(groundM);
+        if (groundM !== null) big = bigAt(groundM);
       }
       if (
         big &&
@@ -1953,25 +1938,6 @@ export function createLocalGeoJsonLayer(
     }
     drawn.footprintsMeasured = measured;
     drawFootprints(drawn, records);
-  }
-
-  /**
-   * Whether a record's marker covers its fill on screen, `fillRadiusPx` in
-   * radius: the fill's centre (its base) is the stem's length on screen
-   * from the marker on its tip (none straight down), and the marker is
-   * drawn as large as the layer draws it now. A marker not shown covers
-   * nothing.
-   */
-  function markerCoversFill(record, pose, perPx, fillRadiusPx) {
-    const markerRadiusPx = useBadgeMarkers
-      ? badgeMarkerRadiusPx(record, distance(pose.position, record.tip))
-      : DOT_MARKER_RADIUS_PX;
-    if (!(markerRadiusPx > fillRadiusPx)) return false;
-    return infraFootprintCovered(
-      stemOffsetPx(pose, record, perPx),
-      fillRadiusPx,
-      markerRadiusPx,
-    );
   }
 
   /** Fly to where a clicked part stands, holding camera input meanwhile. */
@@ -3390,79 +3356,6 @@ const dotItem = (record) => ({
   meta: record.carrier,
   show: record.visible,
 });
-
-/** A dot marker's radius on screen: its 10 px dot and 2 px outline. */
-const DOT_MARKER_RADIUS_PX = (10 + 2 * 2) / 2;
-/**
- * A badge marker's radii at scale 1: the tactical badge's disc (19.5 of 48
- * units across its 24 px) and the micro-dot's solid centre (6.4 of 48
- * units; its halo fades out past it, so only the centre counts as covering).
- */
-const BADGE_DISC_RADIUS_PX = (SPATIAL_FACILITY_MARKER_SIZE_PX * 19.5) / 48;
-const BADGE_DOT_CENTRE_RADIUS_PX = (SPATIAL_FACILITY_MARKER_SIZE_PX * 6.4) / 48;
-
-/**
- * The scale a badge marker draws at `distanceM` from the eye, by the
- * default renderer's curve (`czm_nearFarScalar`: squared distances, eased
- * by a power of 0.2).
- */
-function facilityMarkerScale(distanceM) {
-  const { near, nearValue, far, farValue } = SPATIAL_FACILITY_SCALE_BY_DISTANCE;
-  const t = Math.min(
-    1,
-    Math.max(
-      0,
-      (distanceM * distanceM - near * near) / (far * far - near * near),
-    ),
-  );
-  return nearValue + (farValue - nearValue) * t ** 0.2;
-}
-
-/**
- * The radius on screen of a record's badge marker (`badgeMarkerItem`),
- * `distanceM` from the eye: the badge where it shows (on the Atlas tiers in
- * the street tier, else where it draws larger than its switch size), else
- * the micro-dot's solid centre. A badge hidden by the stagger covers
- * nothing.
- */
-function badgeMarkerRadiusPx(record, distanceM) {
-  if (record.staggerHidden) return 0;
-  const scale = facilityMarkerScale(distanceM);
-  const badge =
-    record.atlasStreet === undefined
-      ? SPATIAL_FACILITY_MARKER_SIZE_PX * scale >=
-        SPATIAL_FACILITY_LOD_SWITCH_PX
-      : record.atlasStreet;
-  return badge
-    ? BADGE_DISC_RADIUS_PX *
-        scale *
-        (record.atlasStreet ? (record.atlasBadgeScale ?? 1) : 1)
-    : BADGE_DOT_CENTRE_RADIUS_PX * scale;
-}
-
-/**
- * How far on screen (CSS px) a record's stem tip is from its base: the
- * stem's length across the view ray to the base, over the base's depth.
- */
-function stemOffsetPx(pose, record, perPx) {
-  const { base, tip } = record;
-  const eye = pose.position;
-  const rx = base.x - eye.x;
-  const ry = base.y - eye.y;
-  const rz = base.z - eye.z;
-  const range = Math.hypot(rx, ry, rz);
-  if (!(range > 0)) return 0;
-  const vx = tip.x - base.x;
-  const vy = tip.y - base.y;
-  const vz = tip.z - base.z;
-  const along = (vx * rx + vy * ry + vz * rz) / range;
-  const across = Math.sqrt(
-    Math.max(0, vx * vx + vy * vy + vz * vz - along * along),
-  );
-  const depth =
-    rx * pose.direction.x + ry * pose.direction.y + rz * pose.direction.z;
-  return across / (Math.max(depth, 1) * perPx);
-}
 
 /**
  * What a walk asks of the ground under its records: heights now, and

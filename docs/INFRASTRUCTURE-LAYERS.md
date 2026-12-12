@@ -76,37 +76,34 @@ helpers. Its options also take `loadFeatures({ signal })`, a loader resolving to
 GeoJSON features in place of `url`, and `featureColor(properties)`, a CSS colour
 per feature for its fill, stem, dot, pin and label accent.
 `footprintMinPx` is the smallest size on screen, in CSS pixels across, at
-which a polygon's fill is built while its marker covers it, and then only for a
-visible feature in frame (the frame widened by 15 % of the camera's height,
-half that for a fill not yet built). The marker covers the fill when the fill's
-disc on screen lies inside the marker's: the stem's length on screen (from its
-foot to the marker on its tip) plus the fill's radius is at most the marker's
-radius, as the layer draws the marker then (a dot 14 px across; a badge 19.5 px
-across at scale 1, or the micro-dot's 6.4 px solid centre, by the badge's distance
-scale and, on the Atlas tiers, its street tier and scale). Straight down the
-stem is a point, so the marker covers small fills; tilted, the marker is on a
-stem tip tens of pixels away, and a fill it does not cover is built from 1 px
-(`INFRA_FOOTPRINT_UNCOVERED_MIN_PX`, or `footprintMinPx` if smaller). A fill's
-size is its bounding sphere's diameter over the depth of its nearest point
-along the camera's forward axis (as perspective draws it), by the camera's
-vertical field of view and the canvas's CSS height. A clamped fill is measured
+which a polygon's fill is built, and then only for a visible feature in frame
+(the frame widened by 15 % of the camera's height, half that for a fill not yet
+built). A fill's size is its bounding sphere's diameter over the depth of its
+nearest point along the camera's forward axis (as perspective draws it), by the
+camera's vertical field of view and the canvas's CSS height, and divided by the
+cosine of the angle from that axis to the frame's corner: off the axis
+perspective draws a length up to that much longer, so no fill is smaller on
+screen than measured. A clamped fill is measured
 on the ground it drapes: the sampled height, or else, when it is too small at
 0 m but not on ground as high as a sample accepts, the loaded terrain, read
 once while the globe is shown (a hidden globe's fill drapes the ellipsoid).
 Once built, a fill is held until it shrinks to its minimum over 1.15. The
 selected feature's fill is built at any size. Among the globe dots the fills
 are hidden, so only the selected one is kept. The default, `0`, builds every
-fill once. Datacenters use `INFRA_FOOTPRINT_MIN_PX` (6 px: the median hall,
-144 m corner to corner, is 6 px across from 30 km straight down on a
-1440 × 900 canvas with a 60° view; a 360 m hall from about 75 km). A
+fill once. Datacenters use `INFRA_FOOTPRINT_MIN_PX` (0.5 px: a fill draws by
+stencil, so even a sub-pixel one tints the pixel it lands on, and only one
+under half a pixel is left out; counted as at the frame's corner, the median
+hall, 144 m corner to corner, is half a pixel across from about 430 km
+straight down on a 1440 × 900 canvas with a 60° view, a 1 km campus from
+about 3,000 km). A
 presentation can set `datacenters.footprintMinPx`. Where sets say when they
 are drawn, a fill rebuild still building is never replaced: changes made
 meanwhile, a hall selected included, come in one rebuild once it is drawn; with
 none building, a selected hall's fill is added at once. `getLodDiagnostics()`
 reports `footprints` (fills built) and `footprintsMeasured` (footprints the
 last plan measured). No footprint is measured from where even the largest,
-uncovered and on ground 9 km up, is under 1 px at the least depth anything in
-frame can have: the camera's height over it times the cosine of the angle from
+on ground 9 km up and drawn as large as at the frame's corner, is under its
+held minimum at the least depth anything in frame can have: the camera's height over it times the cosine of the angle from
 the forward axis to the frame's corner. The layer it returns
 also has `dropCachedFeatures()`, so the next `enable` loads again, and
 `replaceFeatures(viewer, features)`, which draws a new feature set in place of

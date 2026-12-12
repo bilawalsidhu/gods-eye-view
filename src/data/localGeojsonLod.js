@@ -425,29 +425,21 @@ export function shouldRecomputeInfraLod({
 
 /**
  * Smallest on-screen size (CSS px across) at which a layer builds a
- * polygon's footprint (its ground fill) while its marker covers it: the
- * fill's disc on screen lies inside the marker's (the stem's offset on
- * screen plus the fill's radius is at most the marker's radius, as from
- * straight above). Smaller, only the marker shows there. A straight-down view on a 1440 x 900 canvas with a
- * 60 degree horizontal field of view (39.7 degrees vertical) spends
- * 2 * 30 km * tan(19.8 degrees) / 900 = 24 m a CSS pixel from 30 km, so the
- * median bundled datacenter hall, 144 m corner to corner, is 6 px across
- * there: it switches where it did under a 30 km height gate. A 360 m hall
- * (90th percentile) switches near 75 km and a 1 km campus near 200 km.
+ * polygon's footprint (its ground fill). A fill draws by stencil, so even a
+ * sub-pixel one tints the pixel it lands on; one under half a pixel across
+ * shows as at most that faint tint beside its marker, and it is not built.
+ * A straight-down view on a 1440 x 900 canvas with a 60 degree horizontal
+ * field of view (39.7 degrees vertical) spends 2 * h * tan(19.8 degrees) /
+ * 900 metres a CSS pixel from a height h, so the median bundled datacenter
+ * hall, 144 m corner to corner, is half a pixel across on the axis from
+ * 360 km; counted as at the frame's corner (`infraFootprintPx`), it is built
+ * from about 430 km, and a 1 km campus from about 3,000 km.
  */
-export const INFRA_FOOTPRINT_MIN_PX = 6;
-
-/**
- * Smallest on-screen size (CSS px across) at which a footprint its marker
- * does not cover is built. Tilted, the marker stands on a stem tip tens of
- * pixels off the hall, so a 5 px fill beside the stem's foot shows: only
- * one under a pixel across is lost in the picture.
- */
-export const INFRA_FOOTPRINT_UNCOVERED_MIN_PX = 1;
+export const INFRA_FOOTPRINT_MIN_PX = 0.5;
 
 /**
  * Hysteresis, as a fraction. A built footprint is held until it shrinks to
- * the minimum size over 1.15 (5.2 px for 6 px). Each change of the built
+ * the minimum size over 1.15 (0.43 px for 0.5 px). Each change of the built
  * set rebuilds its ground primitives, so a small zoom must not change it.
  */
 export const INFRA_FOOTPRINT_HYSTERESIS = 0.15;
@@ -482,17 +474,29 @@ export function infraMetresPerPxPerM(fovy, canvasHeightPx) {
 }
 
 /**
- * How many CSS px across a footprint `diameterM` wide is, its nearest point
- * `depthM` deep along the camera's forward axis. A depth under 1 m counts
- * as 1 m (the camera inside the footprint's bounds sees it very large).
+ * At most how many CSS px across a footprint `diameterM` wide is, its
+ * nearest point `depthM` deep along the camera's forward axis, anywhere in
+ * a frame whose corner is `cornerCos` off that axis (`infraFrameCornerCos`).
+ * Perspective draws a length across the line of sight at that depth
+ * `diameterM / (depthM * metresPerPxPerM)` px long on the axis, and up to
+ * 1 / cos of its angle off the axis longer away from it (a length pointing
+ * away from the frame centre), so the size is divided by the corner's
+ * cosine: never smaller than it draws. A depth under 1 m counts as 1 m (the
+ * camera inside the footprint's bounds sees it very large).
  *
  * @param {number} diameterM
  * @param {number} depthM
  * @param {number} metresPerPxPerM From `infraMetresPerPxPerM`.
+ * @param {number} [cornerCos] From `infraFrameCornerCos`; 1 on the axis.
  * @returns {number}
  */
-export function infraFootprintPx(diameterM, depthM, metresPerPxPerM) {
-  return diameterM / (Math.max(depthM, 1) * metresPerPxPerM);
+export function infraFootprintPx(
+  diameterM,
+  depthM,
+  metresPerPxPerM,
+  cornerCos = 1,
+) {
+  return diameterM / (Math.max(depthM, 1) * metresPerPxPerM * cornerCos);
 }
 
 /**
@@ -513,20 +517,6 @@ export function infraFrameCornerCos(fovy, aspectRatio) {
   const tanX =
     tanY * (Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1);
   return 1 / Math.sqrt(1 + tanX * tanX + tanY * tanY);
-}
-
-/**
- * Whether a marker covers a footprint on screen: the footprint's disc
- * (`fillRadiusPx`, its centre `offsetPx` from the marker's) lies inside the
- * marker's disc (`markerRadiusPx`).
- *
- * @param {number} offsetPx
- * @param {number} fillRadiusPx
- * @param {number} markerRadiusPx
- * @returns {boolean}
- */
-export function infraFootprintCovered(offsetPx, fillRadiusPx, markerRadiusPx) {
-  return offsetPx + fillRadiusPx <= markerRadiusPx;
 }
 
 /**
