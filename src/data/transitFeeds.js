@@ -1,5 +1,6 @@
 import { greatCircleKm } from '../geoDistance.js';
 import { RIO_ROUTE_NAMES } from './rioRouteNames.js';
+import { railDrawsNorwayJourney } from './norwayTrainLines.js';
 
 /**
  * @module transitFeeds
@@ -29,25 +30,122 @@ import { RIO_ROUTE_NAMES } from './rioRouteNames.js';
  * node:test. No Cesium, no Node built-ins.
  */
 
-/** Transit modes the layer colors. `routeMode` hints refine a feed's default. */
+/**
+ * Transit modes the layer colors: the GTFS basic route types, by name. A
+ * vehicle's GTFS `route_type` settles its mode when its record carries one;
+ * otherwise `routeMode` hints refine a feed's default.
+ */
 export const TRANSIT_MODES = Object.freeze([
   'bus',
+  'trolleybus',
   'tram',
+  'cable_tram',
   'subway',
+  'monorail',
   'rail',
+  'funicular',
+  'aerial_lift',
   'ferry',
   'unknown',
 ]);
 
+/**
+ * Where a vehicle's position may come from: `gps`, reported by the vehicle
+ * (meant when a record names no source), or `schedule`, placed from its
+ * timetable by a server that serves such vehicles. A vehicle placed from its
+ * timetable is drawn apart from a reported one, and its card says so. The
+ * built-in proxy only serves reported positions.
+ */
+export const TRANSIT_POSITION_SOURCES = Object.freeze(['gps', 'schedule']);
+
+/**
+ * Whether a record's position is one the Transit layer draws: a source it
+ * knows (TRANSIT_POSITION_SOURCES), or none stated.
+ * @param {{positionSource?: unknown}|null|undefined} record
+ * @returns {boolean}
+ */
+export function isDrawnTransitPositionSource(record) {
+  const source = record?.positionSource ?? 'gps';
+  return TRANSIT_POSITION_SOURCES.includes(source);
+}
+
 /** Per-mode icon used in labels and the selection card. */
 export const TRANSIT_MODE_ICON = Object.freeze({
   bus: '🚌',
+  trolleybus: '🚎',
   tram: '🚊',
+  cable_tram: '🚋',
   subway: '🚇',
+  monorail: '🚝',
   rail: '🚆',
+  funicular: '🚞',
+  aerial_lift: '🚡',
   ferry: '⛴️',
   unknown: '🚏',
 });
+
+/** The basic GTFS route types (0–7, 11, 12) by mode. */
+const BASIC_ROUTE_TYPE_MODES = Object.freeze({
+  0: 'tram',
+  1: 'subway',
+  2: 'rail',
+  3: 'bus',
+  4: 'ferry',
+  5: 'cable_tram',
+  6: 'aerial_lift',
+  7: 'funicular',
+  11: 'trolleybus',
+  12: 'monorail',
+});
+
+/**
+ * A GTFS `route_type` as an integer: a basic type (0–12) or an extended one
+ * (100–1799), as a number or its decimal text. Null for anything else.
+ * @param {unknown} value
+ * @returns {number|null}
+ */
+export function transitRouteType(value) {
+  const n =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d{1,4}$/.test(value.trim())
+        ? Number(value.trim())
+        : NaN;
+  return Number.isInteger(n) && n >= 0 && n < 1800 ? n : null;
+}
+
+/**
+ * The mode of a GTFS `route_type`: the basic types, and the extended ones
+ * mapped to the basic mode they are a kind of (a coach, 200, is a bus; a
+ * high-speed train, 101, is rail; 405 is a monorail). Air, taxi and other
+ * services, and a value GTFS does not define, are `unknown`.
+ * @param {unknown} routeType
+ * @returns {string} One of TRANSIT_MODES.
+ */
+export function transitModeOfRouteType(routeType) {
+  const n = transitRouteType(routeType);
+  if (n === null) return 'unknown';
+  if (n < 100) return BASIC_ROUTE_TYPE_MODES[n] ?? 'unknown';
+  if (n === 405) return 'monorail';
+  const family = Math.floor(n / 100);
+  return (
+    {
+      1: 'rail', // railway
+      2: 'bus', // coach
+      3: 'rail', // suburban railway
+      4: 'subway', // urban railway
+      5: 'subway', // metro
+      6: 'subway', // underground
+      7: 'bus',
+      8: 'trolleybus',
+      9: 'tram',
+      10: 'ferry', // water transport
+      12: 'ferry', // ferry
+      13: 'aerial_lift',
+      14: 'funicular',
+    }[family] ?? 'unknown'
+  );
+}
 
 /**
  * MBTA route ids are human-readable and mode-typed: rapid-transit lines carry
@@ -106,15 +204,39 @@ function hslRouteMode(routeId) {
 }
 
 /**
+ * Decode HSL's internal JORE route codes (`1004`, `1011`, `4300`, `31M1`,
+ * `3001I`) into the public line numbers riders actually see (`4`, `11`, `300`,
+ * `M1`, `I`). Unknown formats survive unchanged.
+ * @param {string|null} routeId
+ * @returns {string|null}
+ */
+function hslRouteLabel(routeId) {
+  if (!routeId) return null;
+  const raw = String(routeId).trim();
+  const metro = /^31(M\d+[A-Z]?)$/.exec(raw);
+  if (metro) return metro[1];
+  const commuter = /^300\d([A-Z]\d?)$/.exec(raw);
+  if (commuter) return commuter[1];
+  const letterLine = /^100([A-Z]\d?)$/.exec(raw);
+  if (letterLine) return letterLine[1];
+  const jore = /^[12456789](\d{3})([A-Z]{0,2})$/.exec(raw);
+  if (jore) {
+    const num = Number(jore[1]);
+    if (num > 0) return `${num}${jore[2]}`;
+  }
+  return raw;
+}
+
+/**
  * Metro Transit (Minneapolis–St Paul): light rail is the Blue/Green line
- * (route ids 901/902), Northstar commuter rail is 888.
+ * (route ids 901/902). Northstar commuter rail ended on 2026-01-04 and its
+ * route id, 888, is now a bus.
  * @param {string|null} routeId
  * @returns {string}
  */
 function metroTransitRouteMode(routeId) {
   if (!routeId) return 'unknown';
   if (routeId === '901' || routeId === '902') return 'tram';
-  if (routeId === '888') return 'rail';
   return 'bus';
 }
 
@@ -378,6 +500,66 @@ function burlingtonRouteLabel(routeId) {
 }
 
 /**
+ * TransLink route ids are `<route>-<version>`. Rail lines pair two station
+ * codes (`BRBN`), ferries are `F<n>` and `SMBI`, light rail is `L1`. Buses,
+ * the `SHUT` rail-replacement bus included, stay on the feed default, which
+ * movement plausibility treats as a guess.
+ * @param {string|null} routeId
+ * @returns {string}
+ */
+function translinkRouteMode(routeId) {
+  if (!routeId) return 'unknown';
+  const route = routeId.replace(/-\d+$/, '');
+  if (/^F\d+$/.test(route) || route === 'SMBI') return 'ferry';
+  if (route === 'L1') return 'tram';
+  if (/^[A-Z]{4}$/.test(route) && route !== 'SHUT') return 'rail';
+  return 'unknown';
+}
+
+/**
+ * The route a rider would say: `200-4` → `200`, `L1-32` → `L1`, and Cairns
+ * `C123-33` → `123`. Only Cairns has `C<digits>` routes; rail codes such as
+ * `CLSH` are letters only.
+ * @param {string|null} routeId
+ * @returns {string|null}
+ */
+function translinkRouteLabel(routeId) {
+  const route = routeId.replace(/-\d+$/, '');
+  const cairns = /^C(\d+)$/.exec(route);
+  return cairns ? cairns[1] : route;
+}
+
+/** Adelaide Metro train and tram route ids, from its static routes.txt. */
+const ADELAIDE_RAIL_ROUTES = new Set([
+  'BEL',
+  'FLNDRS',
+  'GAW',
+  'GAWC',
+  'GRNG',
+  'NOAR',
+  'OSBORN',
+  'OUTHA',
+  'PTDOCK',
+  'SALIS',
+  'SEAFRD',
+]);
+const ADELAIDE_TRAM_ROUTES = new Set(['BTANIC', 'FESTVL', 'GLNELG']);
+
+/**
+ * Adelaide Metro route ids are the line codes; all-letter bus routes exist
+ * (`INDSTA`), so trains and trams are listed rather than pattern-matched.
+ * @param {string|null} routeId
+ * @returns {string}
+ */
+function adelaideMetroRouteMode(routeId) {
+  if (!routeId) return 'unknown';
+  if (ADELAIDE_RAIL_ROUTES.has(routeId)) return 'rail';
+  if (ADELAIDE_TRAM_ROUTES.has(routeId)) return 'tram';
+  if (routeId === 'SEALNK') return 'ferry';
+  return 'unknown';
+}
+
+/**
  * Rio route key to the line a rider would say. One SMTR `routes.txt` covers
  * both feeds (see rioRouteNames.js).
  * @param {string|null} routeId
@@ -443,7 +625,7 @@ const liaRouteLabel = routeIdPattern(/^8-0*(\w.*)$/);
 function liaRouteMode(routeId) {
   if (!routeId) return 'unknown';
   const line = liaRouteLabel(routeId);
-  if (line === 'FUNI') return 'rail';
+  if (line === 'FUNI') return 'funicular';
   return /^[AB]$/.test(line) ? 'tram' : 'bus';
 }
 
@@ -470,10 +652,14 @@ function astuceRouteLabel(routeId) {
   return ASTUCE_ROUTES[routeId ?? '']?.label ?? astuceNetworkLabel(routeId);
 }
 
+/** PID trolleybus lines: route_type 11 in PID's routes.txt (checked 2026-11-14). */
+const PID_TROLLEYBUS_LINES = new Set([51, 52, 53, 58, 59, 232, 275]);
+
 /**
  * Prague PID route ids are `L` plus a number whose range says what runs it,
  * per PID's GTFS routes.txt (data.pid.cz, checked 2026-11-09): 1–99 trams
  * (50–59 trolleybuses, 49 the Petřín funicular `LD`), 100–990 buses (the
+ * trolleybus routes 232 and 275 among them, GTFS route type 11; the
  * 800s are the X replacement lines, `L803` is X3), 991–993 metro A–C,
  * 1000s and 1100s the S and R trains (`L1004` is S4, `L1109` R9), the rest
  * of 1200–1399 other trains, 1700s town buses, 1800s the P ferries, and from
@@ -487,7 +673,9 @@ function pidRoute(routeId) {
   if (!match) return { mode: 'unknown', label: routeId };
   const n = Number(match[1]);
   // i18n-ignore: line code, as signed
-  if (n === 49) return { mode: 'rail', label: 'LD' };
+  if (n === 49) return { mode: 'funicular', label: 'LD' };
+  if (PID_TROLLEYBUS_LINES.has(n))
+    return { mode: 'trolleybus', label: String(n) };
   if (n >= 50 && n <= 59) return { mode: 'bus', label: String(n) };
   if (n < 100) return { mode: 'tram', label: String(n) };
   if (n >= 800 && n < 900) return { mode: 'bus', label: `X${n - 800}` };
@@ -511,6 +699,102 @@ function pidRouteMode(routeId) {
 function pidRouteLabel(routeId) {
   return pidRoute(routeId).label;
 }
+
+/**
+ * A feed's route hint from its static GTFS routes.txt: the route ids of
+ * every mode but `bus`, which is everything else.
+ * @param {Record<string, string[]>} idsByMode
+ * @returns {(routeId: string|null) => string}
+ */
+function routeModeTable(idsByMode) {
+  const modes = new Map(
+    Object.entries(idsByMode).flatMap(([mode, ids]) =>
+      ids.map((id) => [id, mode]),
+    ),
+  );
+  return (routeId) => (routeId ? (modes.get(routeId) ?? 'bus') : 'unknown');
+}
+
+/**
+ * Bucharest TPBI by route id, from its routes.txt (checked 2026-11-14): the
+ * trams (route type 0), metro lines M1–M5 (1) and trolleybuses (11); every
+ * other route is a bus. Realtime route ids are the static ones.
+ */
+const tpbiRouteMode = routeModeTable({
+  tram: [
+    '54',
+    '55',
+    '57',
+    '61',
+    '63',
+    '65',
+    '66',
+    '67',
+    '68',
+    '69',
+    '70',
+    '814',
+    '915',
+    '1013',
+  ],
+  subway: ['968', '969', '970', '971', '999'],
+  trolleybus: [
+    '72',
+    '73',
+    '74',
+    '75',
+    '76',
+    '78',
+    '81',
+    '83',
+    '84',
+    '85',
+    '86',
+    '87',
+    '247',
+    '910',
+    '916',
+    '924',
+    '925',
+  ],
+});
+
+/**
+ * Cluj-Napoca CTP by route id, from its routes.txt (checked 2026-11-14): the
+ * trams 100–102L (route type 0) and the trolleybuses (11).
+ */
+const ctpClujRouteMode = routeModeTable({
+  tram: ['2', '3', '4', '5'],
+  trolleybus: [
+    '1',
+    '10',
+    '14',
+    '15',
+    '22',
+    '36',
+    '49',
+    '53',
+    '54',
+    '55',
+    '117',
+    '119',
+    '120',
+    '153',
+    '166',
+    '187',
+  ],
+});
+
+/**
+ * Turin GTT by route id, from its routes.txt (checked 2026-11-14): the trams
+ * (route type 0), metro M1, and the Sassi–Superga rack tramway `79U`, which
+ * the file types as a funicular (7).
+ */
+const gttRouteMode = routeModeTable({
+  tram: ['3U', '4U', '7U', '9U', '10U', '13U', '15U', '16CDU', '16CSU'],
+  subway: ['METROU'],
+  funicular: ['79U'],
+});
 
 /**
  * Bordeaux TBM tram and boat lines by route id, from TBM's static GTFS
@@ -546,6 +830,84 @@ function tbmRouteLabel(routeId) {
 }
 
 /**
+ * Montpellier TaM: trams 1 to 5 ride route ids `1` to `5`, per TaM's static
+ * GTFS routes.txt (checked 2026-11-10); every other line is a bus.
+ */
+const tamRouteMode = routeModeTable({ tram: ['1', '2', '3', '4', '5'] });
+
+/**
+ * Denver RTD by route id, per RTD's static GTFS (checked 2026-11-10):
+ * commuter rail is the A Line and the 113 and 117 corridors (`113B`, `117N`),
+ * light rail the 101, 103 and 107 corridors with a line letter (`101E`,
+ * `103W`, `107R`); every other route is a bus.
+ * @param {string|null} routeId
+ * @returns {string}
+ */
+function rtdRouteMode(routeId) {
+  if (!routeId) return 'unknown';
+  if (routeId === 'A' || /^11[37][A-Z]$/.test(routeId)) return 'rail';
+  return /^10[137][A-Z]$/.test(routeId) ? 'tram' : 'bus';
+}
+
+/**
+ * SEPTA's bus feed by route id, per SEPTA's bus GTFS (checked 2026-11-10):
+ * the trolley routes are trams and `M1`, the Norristown High Speed Line, is
+ * metro; every other route is a bus (`M1_BUS` replaces the M1 by road).
+ */
+const septaRouteMode = routeModeTable({
+  tram: ['T1', 'T2', 'T3', 'T4', 'T5', 'G1', 'D1', 'D2'],
+  subway: ['M1'],
+});
+
+/**
+ * King County Metro by route id, per King County's static GTFS (checked
+ * 2026-11-10): the City of Seattle streetcars (agency 23), `100340` South
+ * Lake Union and `102638` First Hill. Every other route is a bus.
+ */
+const kingCountyRouteMode = routeModeTable({ tram: ['100340', '102638'] });
+
+/** Cincinnati Metro: route `100` is the Connector streetcar (route type 0). */
+const sortaRouteMode = routeModeTable({ tram: ['100'] });
+
+/**
+ * Charlotte CATS: `501` LYNX Blue Line (light rail) and `510` CityLYNX Gold
+ * Line (streetcar), both route type 0 in its static GTFS (checked
+ * 2026-11-10).
+ */
+const catsRouteMode = routeModeTable({ tram: ['501', '510'] });
+
+/**
+ * A feed's vehicle filter (`keepVehicle`) that keeps only the listed modes:
+ * an operator feed that carries buses beside the city-core rail it is
+ * registered for.
+ * @param {...string} modes
+ * @returns {(mode: string) => boolean}
+ */
+function onlyModes(...modes) {
+  const kept = new Set(modes);
+  return (mode) => kept.has(mode);
+}
+
+/**
+ * A feed's vehicle filter that drops its trains: the Rail layer draws the
+ * mainline and commuter trains of these feeds, from the same operator feed
+ * or its own, so they are drawn once.
+ * @param {string} mode
+ * @returns {boolean}
+ */
+function allButTrains(mode) {
+  return mode !== 'rail';
+}
+
+/** Entur: drop the journeys the Rail layer draws (src/data/norwayTrainLines.js). */
+function enturKeepsVehicle(mode, routeId, tripId) {
+  return !railDrawsNorwayJourney(routeId, tripId);
+}
+
+/** CapMetro: route 550 is MetroRail, a commuter train; the rest are buses. */
+const capMetroRouteMode = routeModeTable({ rail: ['550'] });
+
+/**
  * A registry entry, frozen with its centre and terms, and switched on.
  * @param {object} fields
  * @returns {Readonly<object>}
@@ -571,14 +933,23 @@ function transitFeed(fields) {
  *   url: string, headers?: Record<string, string>,
  *   license: string, licenseUrl: string, attribution: string,
  *   defaultMode: string, routeMode?: (routeId: string|null) => string,
+ *   routeCorrections?: Readonly<Record<string, string>>,
  *   speedUnit?: 'km/h', refreshMs?: number, sourceUrl?: string,
  *   creditDated?: boolean,
+ *   keepVehicle?: (mode: string, routeId: string|null, tripId: string|null) => boolean,
  * }>>}
  * `speedUnit` marks a feed that publishes km/h where the spec requires m/s;
  * the proxy converts it before the snapshot leaves the server. `refreshMs`
  * stretches the proxy's cache for an upstream that rate-limits below one
  * request per 15 s TTL. `sourceUrl` and `creditDated` add a link and a date
  * to the credit for licences that ask for them (`transitFeedCredit`).
+ * `routeCorrections` names the routes whose `route_type` the operator's own
+ * routes.txt gets wrong, `route_id` to the mode they really are; a correction
+ * outranks the route type, which would otherwise outrank the route hint.
+ * `keepVehicle` filters a feed's vehicles by mode (`transitModeFor`), route
+ * and trip on the server, before a snapshot is cached or served
+ * (`transitKeepsVehicle`): a feed registered for its trams keeps only them,
+ * and a feed whose trains the Rail layer draws drops them.
  */
 export const TRANSIT_FEED_REGISTRY = Object.freeze([
   Object.freeze({
@@ -602,6 +973,7 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     }),
     defaultMode: 'bus',
     routeMode: mbtaRouteMode,
+    keepVehicle: allButTrains,
   }),
   Object.freeze({
     id: 'capmetro-austin',
@@ -622,6 +994,8 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
       note: 'CMTA trademarks may not be used in association with the data, so the credit is the operator name as text.',
     }),
     defaultMode: 'bus',
+    routeMode: capMetroRouteMode,
+    keepVehicle: allButTrains,
   }),
   Object.freeze({
     id: 'metrotransit-msp',
@@ -661,6 +1035,8 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     }),
     defaultMode: 'bus',
     routeMode: hslRouteMode,
+    keepVehicle: allButTrains,
+    routeLabel: hslRouteLabel,
   }),
   Object.freeze({
     id: 'ovapi-nl',
@@ -704,6 +1080,7 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     }),
     defaultMode: 'bus',
     routeMode: enturRouteMode,
+    keepVehicle: enturKeepsVehicle,
   }),
   Object.freeze({
     id: 'translink-seq',
@@ -715,7 +1092,7 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     url: 'https://gtfsrt.api.translink.com.au/api/realtime/seq/VehiclePositions',
     license: 'CC BY 4.0',
     licenseUrl: 'https://translink.com.au/about-translink/open-data',
-    attribution: 'TransLink — Queensland Government (CC BY 4.0)',
+    attribution: 'Translink, Department of Transport and Main Roads',
     defaultEnabled: true,
     terms: Object.freeze({
       quote:
@@ -723,6 +1100,29 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
       note: 'No key, no stated rate limit, no caching rule. Logos and network imagery need separate approval, so the credit is text only.',
     }),
     defaultMode: 'bus',
+    routeMode: translinkRouteMode,
+    routeLabel: translinkRouteLabel,
+    keepVehicle: allButTrains,
+  }),
+  transitFeed({
+    id: 'translink-cairns',
+    name: 'TransLink',
+    operator: 'TransLink (Queensland Government)',
+    region: 'Cairns, Australia',
+    center: { lat: -16.9186, lon: 145.7781 },
+    loadRadiusKm: 60,
+    url: 'https://gtfsrt.api.translink.com.au/api/realtime/CNS/VehiclePositions',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://translink.com.au/about-translink/open-data',
+    attribution: 'Translink, Department of Transport and Main Roads',
+    terms: {
+      quote:
+        'Our data is licensed under a Creative Commons Attribution 4.0 International License. Authentication is not required to use the feed.',
+      note: 'The same open-data page lists Cairns (CNS) vehicle positions beside South East Queensland; same terms, text-only credit.',
+    },
+    defaultMode: 'bus',
+    routeMode: translinkRouteMode,
+    routeLabel: translinkRouteLabel,
   }),
   Object.freeze({
     id: 'ttc-toronto',
@@ -1198,9 +1598,10 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     attribution: 'Montpellier Méditerranée Métropole (TaM)',
     terms: {
       quote: 'licence: odc-odbl',
-      note: 'The quote is the dataset record’s licence field. ODbL asks for credit and share-alike on a derived database; the layer redistributes no database, it draws the positions. Speeds are km/h: readings ran 3.3 times the measured movement on 2026-11-07, so the proxy converts them.',
+      note: 'The quote is the dataset record’s licence field. ODbL asks for credit and share-alike on a derived database; the layer redistributes no database, it draws the positions. Speeds are km/h: readings ran 3.3 times the measured movement on 2026-11-07, so the proxy converts them. Trams 1 to 5 ride route ids `1` to `5` (`tamRouteMode`).',
     },
     defaultMode: 'bus',
+    routeMode: tamRouteMode,
     speedUnit: 'km/h',
   }),
   transitFeed({
@@ -1264,6 +1665,7 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
       note: 'Keyless public endpoint from the metropolitan transport authority; no licence found. Same basis as Metro Transit and OVapi.',
     },
     defaultMode: 'bus',
+    routeMode: tpbiRouteMode,
   }),
   transitFeed({
     id: 'roma-mobilita',
@@ -1296,6 +1698,7 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
       note: 'Official keyless endpoint; no licence found. Same basis as Metro Transit and OVapi. Route ids append `U` for urban lines.',
     },
     defaultMode: 'bus',
+    routeMode: gttRouteMode,
     routeLabel: gttRouteLabel,
   }),
   transitFeed({
@@ -1350,6 +1753,8 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
       note: 'Official keyless endpoint; the state catalogue page refused automated reads, so no licence is quoted. Same basis as Metro Transit and OVapi. Speeds are m/s. The server picks its encoding from Accept, hence the override.',
     },
     defaultMode: 'bus',
+    routeMode: adelaideMetroRouteMode,
+    keepVehicle: allButTrains,
   }),
   transitFeed({
     id: 'marta-atlanta',
@@ -1382,9 +1787,11 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     terms: {
       quote:
         'RTD hereby grants you non-exclusive, limited and revocable rights to use, reproduce, and redistribute the Data',
-      note: 'Read 2026-11-09. The agreement is a click-through (“By clicking to download the Data files, you confirm that you have read and agree”) that RTD may change without notice; it permits redistribution, asks for no credit wording, and bars RTD trademarks from being used with the data, so the credit stays plain text. The feed itself is keyless. Speeds are m/s.',
+      note: 'Read 2026-11-09. The agreement is a click-through (“By clicking to download the Data files, you confirm that you have read and agree”) that RTD may change without notice; it permits redistribution, asks for no credit wording, and bars RTD trademarks from being used with the data, so the credit stays plain text. The feed itself is keyless. Speeds are m/s. Light rail and commuter rail are told from buses by route id (`rtdRouteMode`).',
     },
     defaultMode: 'bus',
+    routeMode: rtdRouteMode,
+    keepVehicle: allButTrains,
   }),
   transitFeed({
     id: 'ctp-cluj',
@@ -1401,6 +1808,7 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
       note: 'Keyless; no licence found. Same basis as Metro Transit and OVapi.',
     },
     defaultMode: 'bus',
+    routeMode: ctpClujRouteMode,
   }),
   transitFeed({
     id: 'ctp-iasi',
@@ -1567,6 +1975,8 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     defaultMode: 'bus',
     routeLabel: liaRouteLabel,
     routeMode: liaRouteMode,
+    // LiA's routes.txt types the funicular (`8-FUNI`) as a bus (3).
+    routeCorrections: Object.freeze({ '8-FUNI': 'funicular' }),
   }),
   transitFeed({
     id: 'filbleu-tours',
@@ -1585,6 +1995,155 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
       note: 'Dataset record’s licence field quoted.',
     },
     defaultMode: 'bus',
+  }),
+  // City-core rail feeds. SEPTA, King County, Cincinnati and Charlotte carry
+  // their buses too; `keepVehicle` drops them. ION, the Manyōsen and the
+  // Toyama tram are tram-only feeds.
+  transitFeed({
+    id: 'septa-philadelphia',
+    name: 'SEPTA trolleys and Norristown line',
+    operator: 'Southeastern Pennsylvania Transportation Authority (SEPTA)',
+    region: 'Philadelphia, PA',
+    center: { lat: 39.98, lon: -75.2 },
+    loadRadiusKm: 60,
+    url: 'https://www3.septa.org/gtfsrt/septa-pa-us/Vehicle/rtVehiclePosition.pb',
+    license: 'SEPTA Trip Planning Data Agreement',
+    licenseUrl: 'https://www3.septa.org/developer/',
+    attribution: 'SEPTA',
+    terms: {
+      quote:
+        'non-exclusive, limited and revocable right to use, reproduce and redistribute the Trip Planning Data',
+      note: 'The agreement names the static data; SEPTA publishes the realtime feeds on the same developer page with no separate terms. Credit is text only: SEPTA trademarks may not be used. The bus feed, filtered to the trolley routes and the Norristown High Speed Line (`septaRouteMode`); the Market-Frankford and Broad Street lines are in no SEPTA feed.',
+    },
+    defaultMode: 'bus',
+    routeMode: septaRouteMode,
+    keepVehicle: onlyModes('tram', 'subway'),
+  }),
+  transitFeed({
+    id: 'king-county-metro',
+    name: 'Seattle Streetcar',
+    operator:
+      'City of Seattle (South Lake Union and First Hill lines), via King County Metro',
+    region: 'Seattle, WA',
+    center: { lat: 47.61, lon: -122.33 },
+    loadRadiusKm: 10,
+    // The whole fleet, about 500 vehicles in 50 KB; the streetcars are kept.
+    url: 'https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb',
+    license: 'King County Transit Data Terms of Use',
+    licenseUrl:
+      'https://kingcounty.gov/en/dept/metro/rider-tools/mobile-and-web-apps',
+    attribution:
+      'Transit scheduling, geographic, and real-time data provided by permission of King County',
+    terms: {
+      quote:
+        'King County grants you a limited, revocable license to use, reproduce, and redistribute the Data in accordance with these Terms.',
+      note: 'Transit Data Terms of Use on the page linked above (undated; read 2026-11-10), which links the GTFS and GTFS-RT used here and covers "schedule, geographic, real-time, or any other data posted by King County". King County also permits users "to copy, distribute, store (electronically or otherwise), create derivative works based on and perform and display (publicly or otherwise) such Data, and make such Data available to end users", and asks for the legend the credit carries; no King County service marks beyond it. Commercial use is not mentioned. The feed bundles King County Metro, Sound Transit and City of Seattle routes; only the two Seattle Streetcar lines are kept (`kingCountyRouteMode`). Link light rail is not in this feed.',
+    },
+    defaultMode: 'bus',
+    routeMode: kingCountyRouteMode,
+    keepVehicle: onlyModes('tram'),
+  }),
+  transitFeed({
+    id: 'sorta-cincinnati',
+    name: 'Cincinnati Connector',
+    operator: 'Southwest Ohio Regional Transit Authority (SORTA/Metro)',
+    region: 'Cincinnati, OH',
+    center: { lat: 39.11, lon: -84.51 },
+    loadRadiusKm: 8,
+    // The whole fleet, about 150 vehicles in 12 KB; the streetcar is kept.
+    url: 'https://tmgtfsprd.sorttrpcloud.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb',
+    license: 'SORTA/Metro developer data Terms',
+    licenseUrl: 'https://www.go-metro.com/about/developer-data/',
+    attribution: 'Southwest Ohio Regional Transit Authority (SORTA/Metro)',
+    terms: {
+      quote:
+        'The Southwest Ohio Regional Transit Authority (SORTA/Metro) hereby grants you (Licensee) non-exclusive, limited and revocable rights to use, reproduce, and redistribute SORTA/Metro’s transit route schedules, pricing, and other associated data (“Data”) subject to the following Terms:',
+      note: 'The developer data page linked above (read 2026-11-10), which links the GTFS and this GTFS-RT file. SORTA/Metro trademarks "may not be used in association with Data unless approved in writing by SORTA/Metro", so the credit is text only; "Any modification, alteration, combination or arrangement of the Data is solely at your own risk." Commercial use is not mentioned. Seen 2026-11-10: 2 streetcars among 147 vehicles. Only route `100`, the Connector streetcar, is kept (`sortaRouteMode`).',
+    },
+    defaultMode: 'bus',
+    routeMode: sortaRouteMode,
+    keepVehicle: onlyModes('tram'),
+  }),
+  transitFeed({
+    id: 'cats-charlotte',
+    name: 'LYNX Blue Line and Gold Line',
+    operator: 'Charlotte Area Transit System',
+    region: 'Charlotte, NC',
+    center: { lat: 35.22, lon: -80.84 },
+    loadRadiusKm: 40,
+    url: 'https://gtfsrealtime.ridetransit.org/GTFSRealTime/Vehicle/VehiclePositions.pb',
+    license: 'No licence published',
+    licenseUrl: 'https://www.charlottenc.gov/cats',
+    attribution: 'Charlotte Area Transit System',
+    terms: {
+      quote: '',
+      note: 'Publishes no terms; used without a published licence (project owner decision, 2026-11-10). The feed host (gtfsrealtime.ridetransit.org) serves the files with no page and no terms, so there is nothing to quote (2026-11-10: 126 vehicles, 13 of them trains). No CATS page with terms for them was found: charlottenc.gov answered 403 to automated requests, and the CATS Terms and Conditions found there by search govern the CATS mobile app. Only the LYNX Blue Line and the CityLYNX Gold Line are kept (`catsRouteMode`).',
+    },
+    defaultMode: 'bus',
+    routeMode: catsRouteMode,
+    keepVehicle: onlyModes('tram'),
+  }),
+  transitFeed({
+    id: 'grt-ion',
+    name: 'ION',
+    operator: 'Grand River Transit (Region of Waterloo)',
+    region: 'Waterloo Region, ON',
+    center: { lat: 43.45, lon: -80.5 },
+    loadRadiusKm: 40,
+    // The suffix-less URL catalogued in Transitland serves a file frozen in
+    // February 2026; `/2` is the light-rail feed the status page publishes.
+    url: 'https://webapps.regionofwaterloo.ca/api/grt-routes/api/vehiclepositions/2',
+    license: 'Region of Waterloo Open Data Licence v2.0',
+    licenseUrl:
+      'https://www.regionofwaterloo.ca/government-and-council/transparency-and-accountability/open-data/',
+    attribution:
+      'Contains information licensed under the Open Data Licence – Region of Waterloo',
+    terms: {
+      quote:
+        'You are free to: Copy, publish, distribute and transmit the Information ... Use the Information commercially',
+      note: 'The ION light-rail feed (route 301): every vehicle in it is a tram.',
+    },
+    defaultMode: 'tram',
+  }),
+  transitFeed({
+    id: 'jp-manyosen',
+    name: 'Manyōsen',
+    operator: '万葉線 Manyōsen (Takaoka–Kōshinokata tram)',
+    region: 'Toyama, Japan',
+    center: { lat: 36.77, lon: 137.06 },
+    loadRadiusKm: 25,
+    url: 'https://gtfs-rt-files.buscatch.jp/toyama/manyo_line/VehiclePositions.pb',
+    refreshMs: 30_000,
+    license: 'CC0 1.0',
+    licenseUrl:
+      'https://api.gtfs-data.jp/v2/organizations/manyosen/feeds/manyosen',
+    attribution: '万葉線株式会社, via the GTFS Data Repository (gtfs-data.jp)',
+    terms: {
+      quote: '"feed_license": "CC0 1.0"',
+      note: 'GTFS Data Repository record of the feed "万葉線", read 2026-11-10: the record lists the GTFS-RT VehiclePositions and TripUpdates (buscatch.jp, keyless) with the CC0 feed. A tram-only feed, asked every 30 s.',
+    },
+    defaultMode: 'tram',
+  }),
+  transitFeed({
+    id: 'jp-toyama-tram',
+    name: 'Toyama tram',
+    operator:
+      '富山地方鉄道 Toyama Chihō Railway city tram (city lines, Toyamakō Line, loop line)',
+    region: 'Toyama, Japan',
+    center: { lat: 36.72, lon: 137.21 },
+    loadRadiusKm: 25,
+    url: 'https://gtfs-rt-files.buscatch.jp/toyama/chitetsu_tram/VehiclePositions.pb',
+    refreshMs: 30_000,
+    license: 'CC0 1.0',
+    licenseUrl:
+      'https://api.gtfs-data.jp/v2/organizations/chitetsu/feeds/chitetsushinaidensha',
+    attribution:
+      '富山地方鉄道株式会社, via the GTFS Data Repository (gtfs-data.jp)',
+    terms: {
+      quote: '"feed_license": "CC0 1.0"',
+      note: 'GTFS Data Repository record of the feed "富山地方鉄道市内電車", read 2026-11-10: the record lists the GTFS-RT VehiclePositions and TripUpdates (buscatch.jp, keyless) with the CC0 feed. The tram-only feed (the company\'s buses are a separate feed), asked every 30 s.',
+    },
+    defaultMode: 'tram',
   }),
 ]);
 
@@ -1632,84 +2191,139 @@ export function getRegisteredTransitFeed(id) {
 }
 
 /**
- * Great-circle distance in km. Retained for compatibility with existing
- * transit consumers; new shared spatial code should use `greatCircleKm`.
- * @param {number} aLat
- * @param {number} aLon
- * @param {number} bLat
- * @param {number} bLon
- * @returns {number}
- */
-export function haversineKm(aLat, aLon, bLat, bLon) {
-  return greatCircleKm({ lat: aLat, lon: aLon }, { lat: bLat, lon: bLon });
-}
-
-/**
  * Feeds whose coverage circle contains the point, nearest first.
  * @param {number} lat
  * @param {number} lon
  * @param {number} [slackKm=0] Extra radius (hysteresis) so a feed at the edge
  *   of coverage does not flap on small camera moves.
+ * @param {readonly object[]} [feeds] The feeds to choose from; the enabled
+ *   registry by default.
  * @returns {object[]}
  */
-export function transitFeedsInRange(lat, lon, slackKm = 0) {
+export function transitFeedsInRange(
+  lat,
+  lon,
+  slackKm = 0,
+  feeds = TRANSIT_ENABLED_FEEDS,
+) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
-  return TRANSIT_ENABLED_FEEDS.map((feed) => ({
-    feed,
-    km: haversineKm(lat, lon, feed.center.lat, feed.center.lon),
-  }))
+  return feeds
+    .map((feed) => ({
+      feed,
+      km: greatCircleKm({ lat, lon }, feed.center),
+    }))
     .filter(({ feed, km }) => km <= feed.loadRadiusKm + Math.max(0, slackKm))
     .sort((a, b) => a.km - b.km)
     .map(({ feed }) => feed);
 }
 
 /**
- * The feed's own hint for a vehicle: its fleet number when the feed maps
- * those (`vehicleMode`), else its route (`routeMode`). Null when neither knows.
+ * What settles a vehicle's mode, most specific first: the feed's fleet hint
+ * (`vehicleMode`, which knows a bus standing in on a tram route), else the
+ * feed's correction for a route its routes.txt mistypes (`routeCorrections`),
+ * else the GTFS `route_type` of its route when the record carries one, else
+ * the feed's route hint (`routeMode`). Null when none of them knows.
  * @param {object} feed Registry entry.
  * @param {string|null} routeId
  * @param {string|null} vehicleId
+ * @param {unknown} routeType GTFS `route_type`, when the record has one.
  * @returns {string|null}
  */
-function hintedMode(feed, routeId, vehicleId) {
+function hintedMode(feed, routeId, vehicleId, routeType) {
   const byVehicle =
     typeof feed?.vehicleMode === 'function'
       ? feed.vehicleMode(vehicleId)
       : null;
   if (byVehicle && byVehicle !== 'unknown') return byVehicle;
+  const corrections = feed?.routeCorrections;
+  if (routeId && corrections && Object.hasOwn(corrections, routeId))
+    return corrections[routeId];
+  const byType = transitModeOfRouteType(routeType);
+  if (byType !== 'unknown') return byType;
   return typeof feed?.routeMode === 'function' ? feed.routeMode(routeId) : null;
 }
 
 /**
- * Mode for a vehicle: the feed's fleet or route hint when it has one, else
- * its default.
+ * Mode for a vehicle: its fleet hint, route type or route hint when one
+ * knows ({@link hintedMode}), else its feed's default.
  * @param {object} feed Registry entry.
  * @param {string|null} routeId GTFS route_id from the vehicle's trip.
  * @param {string|null} [vehicleId] GTFS-RT vehicle id.
+ * @param {unknown} [routeType] GTFS `route_type` of the route, when known.
  * @returns {string} One of TRANSIT_MODES.
  */
-export function transitModeFor(feed, routeId, vehicleId = null) {
-  const hinted = hintedMode(feed, routeId, vehicleId);
+export function transitModeFor(
+  feed,
+  routeId,
+  vehicleId = null,
+  routeType = null,
+) {
+  const hinted = hintedMode(feed, routeId, vehicleId, routeType);
   const mode =
     hinted && hinted !== 'unknown' ? hinted : feed?.defaultMode || 'unknown';
   return TRANSIT_MODES.includes(mode) ? mode : 'unknown';
 }
 
 /**
- * Whether the mode came from the route id rather than the feed's default. A
- * default is a guess about a fleet — TransLink's is "bus" while it publishes
- * rail in the same feed — so a consumer judging physical plausibility must
- * not hold a defaulted vehicle to a bus's limits.
+ * Whether the Transit layer shows a vehicle of this feed: true unless the
+ * feed's `keepVehicle` filter turns its mode and route away.
  * @param {object} feed Registry entry.
  * @param {string|null} routeId
  * @param {string|null} [vehicleId]
+ * @param {string|null} [tripId]
  * @returns {boolean}
  */
-export function transitModeResolved(feed, routeId, vehicleId = null) {
-  const hinted = hintedMode(feed, routeId, vehicleId);
+export function transitKeepsVehicle(
+  feed,
+  routeId,
+  vehicleId = null,
+  tripId = null,
+) {
+  if (typeof feed?.keepVehicle !== 'function') return true;
+  return (
+    feed.keepVehicle(
+      transitModeFor(feed, routeId, vehicleId),
+      routeId,
+      tripId,
+    ) === true
+  );
+}
+
+/**
+ * Whether the mode came from the vehicle, its route type or its route id
+ * rather than the feed's default. A default is a guess about a fleet —
+ * TransLink's is "bus" while it publishes rail in the same feed — so a
+ * consumer judging physical plausibility must not hold a defaulted vehicle
+ * to a bus's limits.
+ * @param {object} feed Registry entry.
+ * @param {string|null} routeId
+ * @param {string|null} [vehicleId]
+ * @param {unknown} [routeType]
+ * @returns {boolean}
+ */
+export function transitModeResolved(
+  feed,
+  routeId,
+  vehicleId = null,
+  routeType = null,
+) {
+  const hinted = hintedMode(feed, routeId, vehicleId, routeType);
   return (
     Boolean(hinted) && hinted !== 'unknown' && TRANSIT_MODES.includes(hinted)
   );
+}
+
+/**
+ * The route type a vehicle's model is chosen by: its record's, when that type
+ * is a kind of the mode it was given. A fleet hint can overrule the route (a
+ * bus on a tram route), and then the route's type does not describe it.
+ * @param {string} mode The vehicle's mode ({@link transitModeFor}).
+ * @param {unknown} routeType
+ * @returns {number|null}
+ */
+export function transitModelRouteType(mode, routeType) {
+  const n = transitRouteType(routeType);
+  return n !== null && transitModeOfRouteType(n) === mode ? n : null;
 }
 
 /**
@@ -1746,4 +2360,112 @@ export function publicTransitCatalog() {
     attribution: feed.attribution,
     historyRetention: feed.historyRetention === true,
   }));
+}
+
+/** Longest text a catalog field may carry (a name, region or licence). */
+const CATALOG_TEXT_MAX = 200;
+/**
+ * Most feeds a server's catalog may add to the registry's. Far above any
+ * real catalog; it bounds how many feeds one view can set polling.
+ */
+export const CATALOG_MAX_ADDED_FEEDS = 500;
+/** Widest coverage circle a catalog feed may claim (km). */
+const CATALOG_MAX_RADIUS_KM = 1000;
+
+const catalogText = (value) =>
+  typeof value === 'string' && value.trim() && value.length <= CATALOG_TEXT_MAX
+    ? value.trim()
+    : null;
+
+/** An absolute http(s) URL as given, else null: a credit links to it. */
+function catalogUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A feed a server's catalog (`/api/transit/feeds`) lists that this build does
+ * not register, as the entry the layer polls and credits: its id, name,
+ * operator, region, centre, load radius and licence from the catalog. Its
+ * vehicles take their mode from their route type, else the catalog's
+ * `defaultMode` (one of TRANSIT_MODES), else `unknown`. Null for an entry
+ * missing any of these or giving one the layer cannot use, so a malformed
+ * entry is skipped rather than drawn without its credit.
+ * @param {unknown} entry One catalog entry.
+ * @returns {Readonly<object>|null}
+ */
+export function transitFeedFromCatalog(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const { id, center, loadRadiusKm } = entry;
+  if (typeof id !== 'string' || !TRANSIT_FEED_ID_PATTERN.test(id)) return null;
+  const lat = center?.lat;
+  const lon = center?.lon;
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    Math.abs(lat) > 90 ||
+    Math.abs(lon) > 180 ||
+    !Number.isFinite(loadRadiusKm) ||
+    loadRadiusKm <= 0 ||
+    loadRadiusKm > CATALOG_MAX_RADIUS_KM
+  )
+    return null;
+  const name = catalogText(entry.name);
+  const region = catalogText(entry.region);
+  const license = catalogText(entry.license);
+  const attribution = catalogText(entry.attribution);
+  const licenseUrl = catalogUrl(entry.licenseUrl);
+  if (!name || !region || !license || !attribution || !licenseUrl) return null;
+  const sourceUrl = catalogUrl(entry.sourceUrl);
+  return Object.freeze({
+    id,
+    name,
+    operator: catalogText(entry.operator) || name,
+    region,
+    center: Object.freeze({ lat, lon }),
+    loadRadiusKm,
+    license,
+    licenseUrl,
+    attribution,
+    ...(sourceUrl ? { sourceUrl } : {}),
+    ...(entry.creditDated === true ? { creditDated: true } : {}),
+    historyRetention: entry.historyRetention === true,
+    defaultMode:
+      typeof entry.defaultMode === 'string' &&
+      TRANSIT_MODES.includes(entry.defaultMode)
+        ? entry.defaultMode
+        : 'unknown',
+  });
+}
+
+/**
+ * The feeds the layer can poll once a server's catalog has answered: every
+ * enabled registry feed as registered (a catalog entry never changes one),
+ * then each feed the catalog adds: a registered feed this build leaves off
+ * as registered (the server serves it), any other as the catalog describes
+ * it ({@link transitFeedFromCatalog}), up to CATALOG_MAX_ADDED_FEEDS in
+ * catalog order. The
+ * built-in proxy's catalog lists exactly the enabled registry, so with it
+ * this is the registry unchanged.
+ * @param {unknown} catalog The catalog's `feeds` array.
+ * @returns {ReadonlyArray<Readonly<object>>}
+ */
+export function transitFeedsWithCatalog(catalog) {
+  const feeds = [...TRANSIT_ENABLED_FEEDS];
+  const seen = new Set(feeds.map((feed) => feed.id));
+  for (const entry of Array.isArray(catalog) ? catalog : []) {
+    if (feeds.length - TRANSIT_ENABLED_FEEDS.length >= CATALOG_MAX_ADDED_FEEDS)
+      break;
+    if (seen.has(entry?.id)) continue;
+    const feed = ANY_FEED_BY_ID.get(entry?.id) || transitFeedFromCatalog(entry);
+    if (!feed) continue;
+    seen.add(feed.id);
+    feeds.push(feed);
+  }
+  return Object.freeze(feeds);
 }

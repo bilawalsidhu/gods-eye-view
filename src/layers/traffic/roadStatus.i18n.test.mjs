@@ -141,23 +141,23 @@ for (const [locale, hybrid] of [
   });
 }
 
-test('en: the Lines and Dots toggles keep their English labels and titles', () => {
+test('en: the Lines and Markers toggles keep their English labels and titles', () => {
   setLocale('en');
   assert.deepEqual(
     toggleChips().map((chip) => [chip.id, chip.label, chip.title]),
     [
       ['lines', 'Lines', 'Road lines colored by live flow: green to red'],
-      ['dots', 'Dots', 'Moving dots colored by live flow'],
+      ['dots', 'Markers', 'Moving traffic markers colored by live flow'],
     ],
   );
 });
 
 for (const locale of ['ru', 'es', 'ja']) {
-  test(`${locale}: the Lines and Dots toggles are translated`, () => {
+  test(`${locale}: the Lines and Markers toggles are translated`, () => {
     setLocale(locale);
     try {
       for (const chip of toggleChips()) {
-        assert.doesNotMatch(chip.label, /^(Lines|Dots)$/, locale);
+        assert.doesNotMatch(chip.label, /^(Lines|Markers)$/, locale);
         assert.doesNotMatch(chip.title, /colored by live flow/, locale);
       }
     } finally {

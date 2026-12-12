@@ -1,0 +1,115 @@
+// Omnibar lines that ask for an analysis workflow (src/workflows/) at a place:
+// "live cameras in Austin", "run next satellite pass over Kyiv", "satellite
+// pass here", "cameras in this view", "cameras at 30.27, -97.74". The
+// workflow is named by its title (in English or the page language) or one of
+// its `phrases`. A time ("in 2 hours") or a subject ("for the ISS") is not a
+// place: such a line is left to the rest of the omnibar.
+//
+// Enter runs the row (src/ui/omnibarEnter.js) when the line asks outright:
+// it starts with "run", or names the workflow in more than one word with a
+// place or "here" ("live cameras in Austin"). A one-word name ("cameras in
+// Austin") is a layer's word too: the row is offered after the others, and
+// only with a place or "here".
+import { t, translateKnown } from '../i18n/index.js';
+
+const LEAD =
+  /^(?:please\s+)?(?:(run|find|show(?:\s+me)?|list|check|get|start)\s+)?(?:the\s+)?/;
+const PLACE = /^\s+(?:at|in|near|over|around|above|from)\s+(.+)$/;
+const HERE =
+  /^\s*(?:(?:right\s+|around\s+|near\s+)?(?:here|me|my (?:location|position))|nearby|this (?:spot|place|area))$/;
+const VIEW = /^\s*(?:(?:in|on) (?:(?:this|the) )?view|(?:this|the) view)$/;
+const TIME =
+  /^(?:\d+(?:\.\d+)?\s*(?:h|hrs?|hours?|min(?:ute)?s?|days?|weeks?)|an? (?:hour|day|week)|(?:the )?next (?:\d+ )?\w+|tonight|today|tomorrow)$/;
+
+const tidy = (text) =>
+  String(text ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '');
+
+function namesOf(def) {
+  const names = new Set(
+    [def.title, translateKnown(def.title), ...(def.phrases ?? [])].map((n) =>
+      tidy(n).toLowerCase(),
+    ),
+  );
+  names.delete('');
+  return [...names].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * The workflow a line asks for, and where, or null.
+ * @param {string} line The typed line.
+ * @param {Array<object>} workflows Registered definitions.
+ * @returns {?{def: object, place: ?string, where: string, asked: boolean}}
+ *   `place`: the place as typed, or null for `where`: `here` (the selected
+ *   item, the newest drawn shape or the view, the first the workflow takes)
+ *   or `view` (asked for in so many words).
+ */
+export function workflowAsk(line, workflows = []) {
+  const text = tidy(line);
+  const low = text.toLowerCase();
+  const lead = LEAD.exec(low);
+  const verb = lead[1] ?? null;
+  const rest = low.slice(lead[0].length);
+  for (const def of workflows)
+    for (const name of namesOf(def)) {
+      if (rest !== name && !rest.startsWith(`${name} `)) continue;
+      const tail = rest.slice(name.length);
+      const placed = PLACE.exec(tail);
+      // "in this view": the view, whatever is selected or drawn.
+      const view = VIEW.test(tail) || Boolean(placed && VIEW.test(placed[1]));
+      // "at this spot", "near here": here, said in so many words.
+      const here =
+        view || HERE.test(tail) || Boolean(placed && HERE.test(placed[1]));
+      if (tail && !here && !placed) continue;
+      if (placed && !here && TIME.test(placed[1].trim())) continue;
+      // The place as typed, in its own case where lowercasing kept the length.
+      const place =
+        placed && !here
+          ? (low.length === text.length
+              ? text.slice(text.length - placed[1].length)
+              : placed[1]
+            ).trim()
+          : null;
+      const saysWhere = Boolean(place) || here || /\bhere$/.test(name);
+      // A layer's word alone ("show cctv") asks for no workflow.
+      if (!name.includes(' ') && !saysWhere && verb !== 'run') continue;
+      return {
+        def,
+        place,
+        where: view ? 'view' : 'here',
+        asked: verb === 'run' || (name.includes(' ') && saysWhere),
+      };
+    }
+  return null;
+}
+
+/** The Omnibar row that starts it (Omnibar.vue `choose`). */
+export function workflowRow({ def, place, where = 'here', asked }) {
+  return {
+    key: `workflow:${def.workflowId}:${place ?? where}`,
+    kind: 'workflow',
+    icon: 'play_circle',
+    workflowId: def.workflowId,
+    place,
+    where,
+    asked,
+    label: t('Run {workflow}', { workflow: translateKnown(def.title) }),
+    hint: place ?? (where === 'view' ? t('This view') : t('Here')),
+  };
+}
+
+/**
+ * Why a workflow row could not start, in the page language: `no_place`
+ * (with `place` as typed), `nowhere`, `busy` or `not_started` (with the
+ * workflow's `name`, translated).
+ */
+export function workflowRefusal(reason, { name = '', place = '' } = {}) {
+  if (reason === 'no_place') return t('No place found for {place}.', { place });
+  if (reason === 'busy') return t('{name} is already running.', { name });
+  if (reason === 'not_started') return t('{name} could not start.', { name });
+  return t(
+    'Select something on the map, draw a shape, or move the view to run a workflow.',
+  );
+}

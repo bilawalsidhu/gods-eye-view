@@ -15,7 +15,7 @@
 
 import { loadBundledJson } from './bundledJson.js';
 import { createRetryableLoader } from './retryableLoad.js';
-import { greatCircleKm } from '../geoDistance.js';
+import { EARTH_RADIUS_KM, greatCircleKm } from '../geoDistance.js';
 import { msg } from '../i18n/marker.js';
 
 /**
@@ -125,6 +125,31 @@ export function frequenciesByClass(airport) {
 }
 
 /**
+ * The smallest latitude and longitude ranges, in degrees either side of a
+ * point, that contain every point within `maxKm` of it on the sphere
+ * `greatCircleKm` measures. Used only to reject airports cheaply; the distance
+ * decides.
+ *
+ * A circle of angular radius r around latitude φ spans asin(sin r / cos φ) of
+ * longitude, not r / cos φ: the second is the flat-map approximation and it
+ * falls short as the circle nears a pole (Svalbard is 21.8° of longitude from
+ * a point 496.7 km away, where the flat figure allows 21.7°). A circle that
+ * reaches a pole spans every longitude.
+ * @param {number} lat - Latitude in degrees.
+ * @param {number} maxKm - Search radius in kilometres.
+ * @returns {{latWindow: number, lonWindow: number}} Half-widths in degrees.
+ */
+function searchWindow(lat, maxKm) {
+  const radius = maxKm / EARTH_RADIUS_KM;
+  const latRad = (Math.abs(lat) * Math.PI) / 180;
+  const latWindow = (radius * 180) / Math.PI;
+  if (latRad + radius >= Math.PI / 2) return { latWindow, lonWindow: 180 };
+  const lonWindow =
+    (Math.asin(Math.sin(radius) / Math.cos(latRad)) * 180) / Math.PI;
+  return { latWindow, lonWindow };
+}
+
+/**
  * The airports nearest a position that publish any frequency, nearest first.
  *
  * Linear scan with a cheap bounding-box reject before the great-circle call —
@@ -144,13 +169,7 @@ export async function nearestAirportsWithFrequencies(lat, lon, options = {}) {
   const { limit = 5, maxKm = 250, controlledOnly = false } = options;
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
   const { airports } = await loadPack();
-  // One degree of latitude is ~111 km everywhere; one degree of longitude is
-  // that times cos(lat) and collapses at the poles, so the longitude window is
-  // only a reject filter — never the distance.
-  const latWindow = maxKm / 111;
-  const cosLat = Math.cos((lat * Math.PI) / 180);
-  const lonWindow =
-    Math.abs(cosLat) < 0.01 ? 180 : maxKm / (111 * Math.abs(cosLat));
+  const { latWindow, lonWindow } = searchWindow(lat, maxKm);
   const hits = [];
   for (const airport of airports) {
     if (Math.abs(airport.lat - lat) > latWindow) continue;
