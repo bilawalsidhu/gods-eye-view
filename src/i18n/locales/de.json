@@ -5197,5 +5197,50 @@
   "Drawing an area: click its corners on the map.": "Fläche zeichnen: ihre Ecken auf der Karte anklicken.",
   "Drawing freehand: press and drag round the area.": "Freihand zeichnen: gedrückt halten und um das Gebiet ziehen.",
   "Drawing a line: click its points on the map.": "Linie zeichnen: ihre Punkte auf der Karte anklicken.",
-  "Drawing a pin: click where it goes.": "Pin setzen: dorthin klicken, wo er hin soll."
+  "Drawing a pin: click where it goes.": "Pin setzen: dorthin klicken, wo er hin soll.",
+  "30% or more free": "30 % oder mehr frei",
+  "10–30% free": "10–30 % frei",
+  "Under 10% free": "Unter 10 % frei",
+  "No live count": "Keine Live-Zählung",
+  "UNDERGROUND GARAGE": "TIEFGARAGE",
+  "MULTI-STOREY CAR PARK": "PARKHAUS",
+  "SURFACE CAR PARK": "PARKPLATZ",
+  "PARKING": "PARKEN",
+  "{free} FREE OF {capacity}": "{free} FREI VON {capacity}",
+  "{free} FREE": "{free} FREI",
+  "LIVE · UPDATED {age}": "LIVE · AKTUALISIERT {age}",
+  "{count} SPACES · NO LIVE COUNT": {
+    "one": "{count} STELLPLATZ · KEINE LIVE-ZÄHLUNG",
+    "other": "{count} STELLPLÄTZE · KEINE LIVE-ZÄHLUNG"
+  },
+  "NO LIVE COUNT": "KEINE LIVE-ZÄHLUNG",
+  "{count} DISABLED SPACES": {
+    "one": "{count} BEHINDERTENPARKPLATZ",
+    "other": "{count} BEHINDERTENPARKPLÄTZE"
+  },
+  "{count} CHARGING SPACES": {
+    "one": "{count} LADEPLATZ",
+    "other": "{count} LADEPLÄTZE"
+  },
+  "Parking site": "Parkplatz",
+  "Parking source unavailable": "Parkplatzquelle nicht verfügbar",
+  "parking|SHOW NEAREST": "NÄCHSTGELEGENEN ZEIGEN",
+  "Stop following the current object before navigating to a parking site": "Vor dem Wechsel zu einem Parkplatz das Verfolgen des aktuellen Objekts beenden",
+  "Move to the nearest loaded parking site and show its details": "Zum nächstgelegenen geladenen Parkplatz wechseln und Details zeigen",
+  "OPERATOR PAGE": "BETREIBERSEITE",
+  "Open the selected site's page from its operator": "Seite des Betreibers für den gewählten Parkplatz öffnen",
+  "Select a parking site that publishes a page": "Parkplatz mit veröffentlichter Seite wählen",
+  "Car parks and garages published by ParkAPI, mostly in Baden-Württemberg. Colour is the share of spaces free where the operator reports a live count; grey sites publish only their capacity. Kerbside street parking is not shown.": "Von ParkAPI veröffentlichte Parkplätze und Parkhäuser, überwiegend in Baden-Württemberg. Die Farbe zeigt den Anteil freier Plätze, wo der Betreiber eine Live-Zählung meldet; graue Standorte nennen nur ihre Kapazität. Parken am Straßenrand wird nicht angezeigt.",
+  "{count} sites · {live} live": {
+    "one": "{count} Parkplatz · {live} live",
+    "other": "{count} Parkplätze · {live} live"
+  },
+  "{count} sites": {
+    "one": "{count} Parkplatz",
+    "other": "{count} Parkplätze"
+  },
+  "loading parking sites": "Parkplätze werden geladen",
+  "Zoom in to load parking sites": "Zum Laden der Parkplätze hineinzoomen",
+  "No ParkAPI coverage in this view": "ParkAPI deckt diesen Ausschnitt nicht ab",
+  "Parking": "Parkplätze"
 }

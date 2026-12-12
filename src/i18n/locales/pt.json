@@ -5327,5 +5327,55 @@
   "Drawing an area: click its corners on the map.": "Desenhando uma área: clique nos cantos no mapa.",
   "Drawing freehand: press and drag round the area.": "Desenhando à mão livre: pressione e arraste em volta da área.",
   "Drawing a line: click its points on the map.": "Desenhando uma linha: clique nos pontos no mapa.",
-  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica."
+  "Drawing a pin: click where it goes.": "Colocando um alfinete: clique onde ele fica.",
+  "30% or more free": "30% ou mais livres",
+  "10–30% free": "10–30% livres",
+  "Under 10% free": "Menos de 10% livres",
+  "No live count": "Sem contagem em tempo real",
+  "UNDERGROUND GARAGE": "GARAGEM SUBTERRÂNEA",
+  "MULTI-STOREY CAR PARK": "ESTACIONAMENTO DE VÁRIOS ANDARES",
+  "SURFACE CAR PARK": "ESTACIONAMENTO À SUPERFÍCIE",
+  "PARKING": "ESTACIONAMENTO",
+  "{free} FREE OF {capacity}": "{free} LIVRES DE {capacity}",
+  "{free} FREE": "{free} LIVRES",
+  "LIVE · UPDATED {age}": "AO VIVO · ATUALIZADO {age}",
+  "{count} SPACES · NO LIVE COUNT": {
+    "one": "{count} VAGA · SEM CONTAGEM EM TEMPO REAL",
+    "many": "{count} DE VAGAS · SEM CONTAGEM EM TEMPO REAL",
+    "other": "{count} VAGAS · SEM CONTAGEM EM TEMPO REAL"
+  },
+  "NO LIVE COUNT": "SEM CONTAGEM EM TEMPO REAL",
+  "{count} DISABLED SPACES": {
+    "one": "{count} VAGA PARA PESSOAS COM DEFICIÊNCIA",
+    "many": "{count} DE VAGAS PARA PESSOAS COM DEFICIÊNCIA",
+    "other": "{count} VAGAS PARA PESSOAS COM DEFICIÊNCIA"
+  },
+  "{count} CHARGING SPACES": {
+    "one": "{count} VAGA COM CARREGADOR",
+    "many": "{count} DE VAGAS COM CARREGADOR",
+    "other": "{count} VAGAS COM CARREGADOR"
+  },
+  "Parking site": "Estacionamento",
+  "Parking source unavailable": "Fonte de estacionamentos indisponível",
+  "parking|SHOW NEAREST": "MOSTRAR O MAIS PRÓXIMO",
+  "Stop following the current object before navigating to a parking site": "Pare de seguir o objeto atual antes de ir até um estacionamento",
+  "Move to the nearest loaded parking site and show its details": "Ir até o estacionamento carregado mais próximo e mostrar seus detalhes",
+  "OPERATOR PAGE": "PÁGINA DO OPERADOR",
+  "Open the selected site's page from its operator": "Abrir a página do operador do estacionamento selecionado",
+  "Select a parking site that publishes a page": "Selecione um estacionamento que publique uma página",
+  "Car parks and garages published by ParkAPI, mostly in Baden-Württemberg. Colour is the share of spaces free where the operator reports a live count; grey sites publish only their capacity. Kerbside street parking is not shown.": "Estacionamentos e garagens publicados pelo ParkAPI, principalmente em Baden-Württemberg. A cor mostra a proporção de vagas livres onde o operador informa uma contagem em tempo real; os pontos cinzentos publicam apenas a capacidade. O estacionamento na rua não é exibido.",
+  "{count} sites · {live} live": {
+    "one": "{count} estacionamento · {live} em tempo real",
+    "many": "{count} de estacionamentos · {live} em tempo real",
+    "other": "{count} estacionamentos · {live} em tempo real"
+  },
+  "{count} sites": {
+    "one": "{count} estacionamento",
+    "many": "{count} de estacionamentos",
+    "other": "{count} estacionamentos"
+  },
+  "loading parking sites": "carregando estacionamentos",
+  "Zoom in to load parking sites": "Aproxime para carregar os estacionamentos",
+  "No ParkAPI coverage in this view": "O ParkAPI não cobre esta vista",
+  "Parking": "Estacionamentos"
 }
