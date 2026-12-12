@@ -1008,7 +1008,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Unified analyst_query.show replaces model-facing spotlight_entities and
   // legacy analyst_query.spotlight, adds vesselCategory and flag to ships,
   // and clarifies kind="region" vs kind="radius" and sortBy field names.
-  // run_workflow adds one tool.
+  // run_workflow adds one tool, then areaId and buffer_km.
   // find_imagery adds beforeDate (before and after side by side).
   // River Flood Gauges (NOAA NWPS) extend the manifest.
   assert.equal(
@@ -1016,7 +1016,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'd6215be24e258995f26dfee255b15431c04c38905af5c5338a1cecfa5a4ebb94',
+    '20dc5af8a886d12fcebf85f7575048d5c73a69bf0894a3a230f0553346038ae1',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(

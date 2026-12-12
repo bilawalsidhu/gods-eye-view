@@ -14,14 +14,15 @@ import { useDisplayStore } from './display.js';
 export const GIVEN_PLACE_KEY = 'given';
 
 /**
- * The Draw shapes New area offers, in Draw's order, with Draw's own
- * pictograms and names (DrawSettings.vue) and the geometry each finishes as.
+ * The Draw shapes New area offers, Box first (it starts at once), with
+ * Draw's own pictograms and names (DrawSettings.vue) and the geometry each
+ * finishes as.
  */
 const shapeOf = (shape, geometry, icon, label) =>
   Object.freeze({ shape, geometry, icon, label });
 export const NEW_AREA_SHAPES = Object.freeze([
-  shapeOf('area', 'polygon', 'pentagon', msg('Area')),
   shapeOf('rect', 'polygon', 'crop_square', msg('Box')),
+  shapeOf('area', 'polygon', 'pentagon', msg('Area')),
   shapeOf('free', 'polygon', 'gesture', msg('Freehand')),
   shapeOf('line', 'line', 'timeline', msg('Line')),
   shapeOf('pin', 'point', 'location_on', msg('Pin')),
@@ -64,6 +65,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const givenPlace = shallowRef(null);
   /** The run Setup edits (its Run takes that run's place), or null. */
   const editingRunId = ref(null);
+  /**
+   * The open Setup's Buffer, kept while its panel is away (another Context
+   * tab): `{place, km}`, `place` being Setup's own key for the place.
+   */
+  const setupBuffer = shallowRef(null);
   /**
    * New area while Draw takes its one shape: `{workflowId, shape}`, or null.
    */
@@ -108,11 +114,16 @@ export const useRunsStore = defineStore('gev-runs', () => {
     ];
   }
 
-  const optionOf = ({ key, label, detail, markId }) => ({
+  // `geometry`: an area's, line's or point's, so Setup knows whether a
+  // buffer fits; `bufferKm`: the buffer the place comes with (a run's own,
+  // on Edit), or null.
+  const optionOf = ({ key, label, detail, markId, scope, bufferKm }) => ({
     key,
     label,
     detail: detail || '',
     markId: markId ?? null,
+    geometry: scope?.kind === 'aoi' ? (scope.geometry ?? null) : null,
+    bufferKm: Number.isFinite(bufferKm) ? bufferKm : null,
   });
 
   /** Replace the listed places a run can start from, when they changed. */
@@ -128,7 +139,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     const same =
       next.length === scopeOptions.value.length &&
       next.every((option, i) =>
-        ['key', 'label', 'detail', 'markId'].every(
+        ['key', 'label', 'detail', 'markId', 'geometry', 'bufferKm'].every(
           (field) => option[field] === scopeOptions.value[i][field],
         ),
       );
@@ -151,7 +162,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
    * Show a workflow's Setup in Context ▸ Runs. `params` (a run's, to set it
    * up again) replace its settings; `scopeKey` picks where it runs, or
    * `markId` the drawn shape it runs on, or `place` (`{label, scope,
-   * detail?}`, a scope the app does not list) is added first and picked.
+   * detail?, bufferKm?}`, a scope the app does not list, with the buffer it
+   * starts with) is added first and picked.
    * Opened again on the workflow it shows, Setup keeps the place it was
    * given until it closes. `editRunId`: the run this Setup edits; its Run
    * replaces that run.
@@ -179,6 +191,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
             label: place.label,
             detail: place.detail || '',
             scope: place.scope,
+            bufferKm: place.bufferKm,
           }
         : null;
     if (given || workflowId !== setupWorkflowId.value) {
@@ -194,6 +207,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
         scopeKey;
     }
     if (scopeKey) setupScopeKey.value = scopeKey;
+    setupBuffer.value = null;
     editingRunId.value =
       typeof editRunId === 'string' && editRunId ? editRunId : null;
     setupWorkflowId.value = workflowId;
@@ -204,6 +218,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
   function closeSetup() {
     cancelDrawing();
     setupWorkflowId.value = null;
+    setupBuffer.value = null;
     editingRunId.value = null;
     justDrawnMarkId.value = null;
     if (givenPlace.value) {
@@ -264,9 +279,24 @@ export const useRunsStore = defineStore('gev-runs', () => {
     return null;
   }
 
-  /** New area's colour, from Draw's swatches (Draw ignores any other). */
+  /**
+   * Draw the waiting New area as another `shape` instead: Draw switches and
+   * keeps waiting for the one shape.
+   */
+  function switchDrawingShape(shape) {
+    if (!drawing.value || drawing.value.shape === shape) return;
+    drawing.value = { ...drawing.value, shape };
+    display.act('setDrawShape', shape);
+  }
+
+  /**
+   * New area's colour, from Draw's swatches (Draw ignores any other); a
+   * shape being drawn takes it too.
+   */
   function setNewAreaColor(color) {
-    if (typeof color === 'string' && color) pickedColor.value = color;
+    if (typeof color !== 'string' || !color) return;
+    pickedColor.value = color;
+    if (drawing.value) display.act('setDrawColor', color);
   }
 
   /** Stop a New area that waits for its shape: Draw switches off. */
@@ -455,7 +485,12 @@ export const useRunsStore = defineStore('gev-runs', () => {
       workflowId;
     return openSetup(workflowId, {
       params: resolvedInput.params,
-      place: { label: name, scope: resolvedInput.scope },
+      place: {
+        label: name,
+        scope: resolvedInput.scope,
+        // A run with no buffer had none: Edit keeps it so, even for a pin.
+        bufferKm: resolvedInput.params?.buffer_km ?? 0,
+      },
       editRunId: runId,
     });
   }
@@ -480,10 +515,15 @@ export const useRunsStore = defineStore('gev-runs', () => {
     drawing,
     justDrawnMarkId,
     settings,
+    setupBuffer,
+    keepSetupBuffer: (place, km) => {
+      setupBuffer.value = { place, km };
+    },
     newAreaShapes,
     newAreaColor,
     setNewAreaColor,
     drawNewArea,
+    switchDrawingShape,
     cancelDrawing,
     clearAll,
     runAgain,
