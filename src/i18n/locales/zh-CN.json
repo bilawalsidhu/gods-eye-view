@@ -4757,7 +4757,6 @@
   "VOLUME": "音量",
   "Volume, {percent}": "音量，{percent}",
   "VS": "对比",
-  "VS BASEMAP": "对比底图",
   "W": "西",
   "Waiting for a HackRF One…": "正在等待 HackRF One 设备…",
   "Waiting for an RTL-SDR device…": "正在等待 RTL-SDR 设备…",
@@ -5082,5 +5081,6 @@
   "Turn on a layer to count what is inside": "开启一个图层以统计区域内的内容",
   "rectangle": "矩形",
   "freehand": "手绘",
-  "{from}–{to}": "第 {from}–{to} 项"
+  "{from}–{to}": "第 {from}–{to} 项",
+  "Vs basemap": "对比底图"
 }

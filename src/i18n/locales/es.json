@@ -4977,7 +4977,6 @@
   "VOLUME": "VOLUMEN",
   "Volume, {percent}": "Volumen, {percent}",
   "VS": "VS",
-  "VS BASEMAP": "VS MAPA BASE",
   "W": "O",
   "Waiting for a HackRF One…": "Esperando un dispositivo HackRF One…",
   "Waiting for an RTL-SDR device…": "Esperando un dispositivo RTL-SDR…",
@@ -5342,5 +5341,6 @@
   "Turn on a layer to count what is inside": "Activa una capa para contar lo que hay dentro",
   "rectangle": "rectángulo",
   "freehand": "mano alzada",
-  "{from}–{to}": "{from}–{to}"
+  "{from}–{to}": "{from}–{to}",
+  "Vs basemap": "Vs mapa base"
 }

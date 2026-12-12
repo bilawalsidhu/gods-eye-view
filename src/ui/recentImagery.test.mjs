@@ -478,7 +478,7 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
         mode.parentNode.children[0] === mode ? mode.parentNode : null,
         'ri-selection',
         readout('.ri-selection'),
-        /grid-template-rows: 26px 20px 20px/,
+        /grid-template-rows: 36px 20px 20px/,
       ],
       'ri-slot-a': [
         f.byId('ri-slot-a'),
@@ -874,8 +874,8 @@ test('the selection bar reads the mode, both rows and a preview, with × reserve
       node.getAttribute('aria-checked'),
     ]),
     [
-      ['IMAGE', 'radio', 'true'],
-      ['VS BASEMAP', 'radio', 'false'],
+      ['Image', 'radio', 'true'],
+      ['Vs basemap', 'radio', 'false'],
       ['A / B', 'radio', 'false'],
     ],
   );
@@ -2112,6 +2112,25 @@ test("the day arrows are the switch's size: 24 by 20 with 14 px icons", () => {
   assert.match(button, /height: 20px;/);
   assert.match(rule('.recent-imagery-readout .ri-days-pager .ui-icon'), /font-size: 14px;/);
   assert.match(rule('.recent-imagery-readout .ri-days-pager'), /gap: 0;/, 'a joined pair, as the switch');
+});
+
+test("Compare is the kit's tray, as What's there's switch: a track, the chosen option raised and underlined", () => {
+  const css = readFileSync(new URL('./styles/recent-imagery.css', import.meta.url), 'utf8');
+  const rule = (selector) => {
+    const at = css.indexOf(`${selector} {`);
+    assert.ok(at >= 0, selector);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  const track = rule('.recent-imagery-readout .ri-mode');
+  assert.match(track, /padding: 2px;/);
+  assert.match(track, /background: rgba\(255, 255, 255, 0\.06\);/);
+  const option = rule('.recent-imagery-readout .ri-mode .ri-mode-btn');
+  assert.match(option, /min-height: 32px;/);
+  assert.match(option, /font: 600 10px var\(--font-sans\);/);
+  assert.match(option, /text-transform: none;/);
+  const chosen = rule(".recent-imagery-readout .ri-mode .ri-mode-btn[aria-checked='true']");
+  assert.match(chosen, /color: #9defff;/);
+  assert.match(chosen, /inset 0 -2px 0 var\(--accent\)/);
 });
 
 test('in a run the hidden-days count sits on its own line under Days and the switch', async (t) => {

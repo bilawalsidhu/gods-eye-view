@@ -48,8 +48,8 @@ const LIGHT_CHANGES = new Set(['split', 'alpha', 'thumbnail']);
 
 const OVERVIEW_MIN_BOX_KM = 25;
 const MODE_LABELS = [
-  ['image', msg('IMAGE')],
-  ['basemap', msg('VS BASEMAP')],
+  ['image', msg('Image')],
+  ['basemap', msg('Vs basemap')],
   ['ab', msg('A / B')],
 ];
 const START_HERE_TITLES = {

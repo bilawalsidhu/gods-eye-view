@@ -6717,7 +6717,7 @@ button.airport-link:focus-visible {
 
 /* Compare's modes under its label, with no box of their own. */
 .view-context__imagery #ri-selection {
-  grid-template-rows: auto 26px 20px 20px;
+  grid-template-rows: auto 36px 20px 20px;
   padding: 0;
   border: 0;
 }

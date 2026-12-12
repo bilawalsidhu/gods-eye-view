@@ -5087,7 +5087,6 @@
   "VOLUME": "ГУЧНІСТЬ",
   "Volume, {percent}": "Гучність, {percent}",
   "VS": "ПОРІВН.",
-  "VS BASEMAP": "З ПІДКЛАДКОЮ",
   "W": "Зх",
   "Waiting for a HackRF One…": "Очікування пристрою HackRF One…",
   "Waiting for an RTL-SDR device…": "Очікування пристрою RTL-SDR…",
@@ -5472,5 +5471,6 @@
   "Turn on a layer to count what is inside": "Увімкніть шар, щоб порахувати, що всередині",
   "rectangle": "прямокутник",
   "freehand": "від руки",
-  "{from}–{to}": "{from}–{to}"
+  "{from}–{to}": "{from}–{to}",
+  "Vs basemap": "З підкладкою"
 }

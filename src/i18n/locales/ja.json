@@ -4757,7 +4757,6 @@
   "VOLUME": "音量",
   "Volume, {percent}": "音量、{percent}",
   "VS": "比較",
-  "VS BASEMAP": "地図と比較",
   "W": "西",
   "Waiting for a HackRF One…": "HackRF Oneデバイスの接続待ち…",
   "Waiting for an RTL-SDR device…": "RTL-SDRデバイスの接続待ち…",
@@ -5082,5 +5081,6 @@
   "Turn on a layer to count what is inside": "レイヤーをオンにすると内側にあるものを数えます",
   "rectangle": "長方形",
   "freehand": "フリーハンド",
-  "{from}–{to}": "{from}–{to}"
+  "{from}–{to}": "{from}–{to}",
+  "Vs basemap": "地図と比較"
 }

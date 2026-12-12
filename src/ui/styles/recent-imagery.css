@@ -373,18 +373,47 @@ html:not([lang='en'])
   display: none;
 }
 
-/* 4. The selection bar: 24px mode buttons plus borders, then two stable rows. */
+/* 4. The selection bar: the 36px mode tray, then two stable rows. */
 .recent-imagery-readout .ri-selection {
   display: grid;
-  grid-template-rows: 26px 20px 20px;
+  grid-template-rows: 36px 20px 20px;
   row-gap: 4px;
   padding: 5px;
   border: 1px solid var(--weather-card-border);
   border-radius: 6px;
 }
+/* Compare is the kit's tray, as What's there's switch (shared/ui UiSegmented
+   in Hosted's theme): a faint track, the chosen option raised, its words
+   bright cyan over a cyan underline; normal case. */
 .recent-imagery-readout .ri-mode {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 2px;
+  border: 0;
+  border-radius: var(--btn-radius);
+  background: rgba(255, 255, 255, 0.06);
+}
+.recent-imagery-readout .ri-mode .ri-mode-btn {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: calc(var(--btn-radius) - 2px);
+  background: transparent;
+  color: rgba(232, 234, 237, 0.62);
+  font: 600 10px var(--font-sans);
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.recent-imagery-readout .ri-mode .ri-mode-btn:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text-primary);
+}
+.recent-imagery-readout .ri-mode .ri-mode-btn[aria-checked='true'] {
+  background: rgba(255, 255, 255, 0.04);
+  color: #9defff;
+  box-shadow:
+    inset 0 0 0 1px var(--glass-border),
+    inset 0 -2px 0 var(--accent);
 }
 .recent-imagery-readout .ri-selection .data-toggle-chip {
   height: 20px;

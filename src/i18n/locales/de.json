@@ -4867,7 +4867,6 @@
   "VOLUME": "LAUTSTÄRKE",
   "Volume, {percent}": "Lautstärke, {percent}",
   "VS": "VGL.",
-  "VS BASEMAP": "VGL. KARTE",
   "W": "W",
   "Waiting for a HackRF One…": "Warten auf ein HackRF One-Gerät…",
   "Waiting for an RTL-SDR device…": "Warten auf ein RTL-SDR-Gerät…",
@@ -5212,5 +5211,6 @@
   "Turn on a layer to count what is inside": "Schalten Sie eine Ebene ein, um zu zählen, was darin liegt",
   "rectangle": "Rechteck",
   "freehand": "Freihand",
-  "{from}–{to}": "{from}–{to}"
+  "{from}–{to}": "{from}–{to}",
+  "Vs basemap": "Vgl. Karte"
 }

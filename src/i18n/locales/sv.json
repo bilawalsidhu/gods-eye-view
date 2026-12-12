@@ -4867,7 +4867,6 @@
   "VOLUME": "VOLYM",
   "Volume, {percent}": "Volym, {percent}",
   "VS": "JFR",
-  "VS BASEMAP": "JFR KARTA",
   "W": "V",
   "Waiting for a HackRF One…": "Väntar på en HackRF One-enhet …",
   "Waiting for an RTL-SDR device…": "Väntar på en RTL-SDR-enhet …",
@@ -5212,5 +5211,6 @@
   "Turn on a layer to count what is inside": "Slå på ett lager för att räkna vad som finns inuti",
   "rectangle": "rektangel",
   "freehand": "frihand",
-  "{from}–{to}": "{from}–{to}"
+  "{from}–{to}": "{from}–{to}",
+  "Vs basemap": "Jfr karta"
 }

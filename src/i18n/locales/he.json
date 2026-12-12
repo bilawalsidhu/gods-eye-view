@@ -4977,7 +4977,6 @@
   "VOLUME": "עוצמה",
   "Volume, {percent}": "עוצמת קול, {percent}",
   "VS": "מול",
-  "VS BASEMAP": "מול מפת הבסיס",
   "W": "W",
   "Waiting for a HackRF One…": "ממתין למקלט HackRF One…",
   "Waiting for an RTL-SDR device…": "ממתין למקלט RTL-SDR…",
@@ -5342,5 +5341,6 @@
   "Turn on a layer to count what is inside": "הפעילו שכבה כדי לספור מה בתוכו",
   "rectangle": "מלבן",
   "freehand": "יד חופשית",
-  "{from}–{to}": "{from}–{to}"
+  "{from}–{to}": "{from}–{to}",
+  "Vs basemap": "מול מפת הבסיס"
 }
