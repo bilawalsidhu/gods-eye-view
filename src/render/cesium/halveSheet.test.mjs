@@ -122,7 +122,7 @@ test('a sheet is halved strip by strip and its canvas let go', async (t) => {
   );
   assert.deepEqual([half.width, half.height], [2, 300]);
   // Output row r is source rows 2r and 2r + 1, across strip boundaries.
-  for (const row of [0, 127, 128, 299])
+  for (const row of [0, 63, 64, 299])
     assert.equal(half.arrayBufferView[row * 2 * 2], row & 255);
   assert.equal(canvases.length, 1);
   assert.deepEqual([canvases[0].width, canvases[0].height], [0, 0]);

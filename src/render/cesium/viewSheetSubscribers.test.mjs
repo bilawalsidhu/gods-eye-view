@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import test from 'node:test';
 import { createCesiumDraw } from './draw.js';
+import { HALVE_STRIP_ROWS } from './halveSheet.js';
 import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
 import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
 
@@ -700,7 +701,7 @@ test('a halved view sheet uses level 0 and a whole sheet keeps its mipmap', asyn
     premultiplyAlpha: 'none',
     colorSpaceConversion: 'none',
   });
-  assert.equal(strips.length, Math.ceil(height / 2 / 128));
+  assert.equal(strips.length, Math.ceil(height / 2 / HALVE_STRIP_ROWS));
   const bitmap = await decode.mock.calls[0].result;
   assert.equal(strips[0][0], bitmap);
   assert.equal(bitmap.close.mock.callCount(), 1);
@@ -711,21 +712,69 @@ test('a halved view sheet uses level 0 and a whole sheet keeps its mipmap', asyn
   assert.equal(warn.mock.callCount(), 0);
   host.destroy();
 
-  // A browser with no OffscreenCanvas keeps the whole sheet.
+  // A browser with no OffscreenCanvas resizes the sheet itself.
   delete globalThis.OffscreenCanvas;
+  decode.mock.resetCalls();
+  const resized = hostOn('gpu:half-resized', 0.5).host;
+  resized._syncViews(context);
+  await settleHalving();
+  assert.equal(resized.viewsState(), 'ready');
+  const resizedTexture = resized._viewEntry[0].texture;
+  assert.deepEqual(
+    [resizedTexture.width, resizedTexture.height],
+    [width / 2, height / 2],
+  );
+  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0, 0]);
+  assert.equal(mipmaps.mock.callCount(), 0);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(decode.mock.callCount(), 2);
+  const [first, second] = decode.mock.calls;
+  const naturalBitmap = await first.result;
+  assert.equal(second.arguments[0], naturalBitmap);
+  assert.deepEqual(second.arguments[1], {
+    premultiplyAlpha: 'none',
+    colorSpaceConversion: 'none',
+    resizeWidth: width / 2,
+    resizeHeight: height / 2,
+  });
+  assert.equal(naturalBitmap.close.mock.callCount(), 1);
+  assert.equal((await second.result).close.mock.callCount(), 1);
+  resized.destroy();
+
+  // A resize that is ignored keeps the whole sheet with its mip levels.
+  decode.mock.mockImplementation(async (source) => ({
+    ...(await natural(source)),
+    close: t.mock.fn(),
+  }));
   const whole = hostOn('gpu:half-whole', 0.5).host;
   whole._syncViews(context);
   await settleHalving();
   assert.equal(whole.viewsState(), 'ready');
   const wholeTexture = whole._viewEntry[0].texture;
   assert.deepEqual([wholeTexture.width, wholeTexture.height], [width, height]);
-  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0, 1]);
-  assert.deepEqual(values(lods, gl.TEXTURE_MAX_LOD), [0, 1]);
+  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0, 0, 1]);
   assert.equal(mipmaps.mock.callCount(), 1);
-  assert.equal(warn.mock.callCount(), 1);
-  const wholeBitmap = await decode.mock.calls.at(-1).result;
-  assert.equal(wholeBitmap.close.mock.callCount(), 1);
   whole.destroy();
+
+  // A resize that fails keeps the whole sheet too.
+  let wholeBitmap;
+  decode.mock.mockImplementation(async (source, options) => {
+    if (options?.resizeWidth) throw new Error('out of memory');
+    wholeBitmap = { ...(await natural(source)), close: t.mock.fn() };
+    return wholeBitmap;
+  });
+  const failed = hostOn('gpu:half-failed', 0.5).host;
+  failed._syncViews(context);
+  await settleHalving();
+  assert.equal(failed.viewsState(), 'ready');
+  const failedTexture = failed._viewEntry[0].texture;
+  assert.deepEqual(
+    [failedTexture.width, failedTexture.height],
+    [width, height],
+  );
+  assert.equal(mipmaps.mock.callCount(), 2);
+  assert.equal(wholeBitmap.close.mock.callCount(), 1);
+  failed.destroy();
 
   decode.mock.mockImplementation(specDecoder(width / 4, height / 4));
   decode.mock.resetCalls();
@@ -734,7 +783,7 @@ test('a halved view sheet uses level 0 and a whole sheet keeps its mipmap', asyn
   await settleHalving();
   assert.equal(wrong.viewsState(), 'failed');
   assert.equal(decode.mock.callCount(), 1);
-  assert.equal(createdTextures.length, 2);
+  assert.equal(createdTextures.length, 4);
   wrong.destroy();
 });
 

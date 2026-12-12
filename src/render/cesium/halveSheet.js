@@ -13,8 +13,11 @@
  * between strips.
  */
 
-/** Rows of the half-size sheet made per strip. */
-export const HALVE_STRIP_ROWS = 128;
+/**
+ * Rows of the half-size sheet made per strip: a 4096 px wide sheet reads
+ * 128 rows (2 MiB) a strip, about 2 ms of work on a desktop.
+ */
+export const HALVE_STRIP_ROWS = 64;
 
 /**
  * Halve `rows` rows of the output from `2 * rows` rows of RGBA source pixels.
@@ -86,10 +89,11 @@ export async function halveSheet(bitmap, { channels, cancelled }) {
   const height = sourceHeight / 2;
   const stripRows = Math.min(HALVE_STRIP_ROWS, height);
   const canvas = new OffscreenCanvas(sourceWidth, 2 * stripRows);
-  const g = canvas.getContext('2d', { willReadFrequently: true });
-  if (!g) throw new Error('No 2D context to halve the sheet');
-  const out = new Uint8Array(width * height * channels);
+  let out;
   try {
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    if (!g) throw new Error('No 2D context to halve the sheet');
+    out = new Uint8Array(width * height * channels);
     for (let row = 0; row < height; row += stripRows) {
       const rows = Math.min(stripRows, height - row);
       g.clearRect(0, 0, sourceWidth, 2 * rows);

@@ -739,8 +739,10 @@ function releaseViewSheet(entry, user) {
  * then halved by `halveSheet` (colour averaged by alpha, so edges keep their
  * brightness) and kept at mip level 0 only: that level is as detailed as a
  * whole sheet's level 1, and its own level 1 would blend neighbouring cells
- * across their border. A browser that cannot halve it uploads the whole
- * sheet with its mip levels. The shader reads the sheet's size from
+ * across their border. A browser that cannot halve it (no 2D
+ * `OffscreenCanvas`), or another scale, resizes it with `createImageBitmap`
+ * instead; a resize that fails or is ignored keeps the whole sheet with its
+ * mip levels. The shader reads the sheet's size from
  * `textureSize`, not `cellPx`, so either size draws.
  */
 function acquireViewSheet(context, sheet, user) {
@@ -840,24 +842,45 @@ function acquireViewSheet(context, sheet, user) {
         throw new Error(
           `Image is ${bitmap.width}×${bitmap.height} px, expected ${fullWidth}×${fullHeight}`,
         );
-      // The half-size pixels, or null to upload the whole sheet.
+      // The half-size pixels, or null to upload `bitmap` as it is.
       let half = null;
-      if (scale < 1 && width * 2 === fullWidth && height * 2 === fullHeight) {
-        try {
-          half = await halveSheet(bitmap, {
-            channels: colour ? 4 : 2,
-            cancelled: () => entry.released || !!context.isDestroyed?.(),
-          });
-        } catch (error) {
-          // A browser that cannot halve it draws the whole sheet.
-          console.warn(
-            `[iconSetPrimitive] View sheet kept at full size (${error.message})`,
-          );
+      if (scale < 1) {
+        if (width * 2 === fullWidth && height * 2 === fullHeight) {
+          try {
+            half = await halveSheet(bitmap, {
+              channels: colour ? 4 : 2,
+              cancelled: () => entry.released || !!context.isDestroyed?.(),
+            });
+          } catch (error) {
+            console.warn(
+              `[iconSetPrimitive] View sheet resized by the browser (${error.message})`,
+            );
+          }
+          if (entry.released || context.isDestroyed?.()) return;
         }
-        if (entry.released || context.isDestroyed?.()) return;
         if (half) {
           bitmap.close();
           bitmap = null;
+        } else {
+          // Another scale, or no canvas to halve it on: the browser's resize
+          // averages colour plainly (edges a little darker), still smaller.
+          const whole = bitmap;
+          try {
+            bitmap = await createImageBitmap(whole, {
+              premultiplyAlpha: 'none',
+              colorSpaceConversion: 'none',
+              resizeWidth: width,
+              resizeHeight: height,
+            });
+          } catch (error) {
+            console.warn(
+              `[iconSetPrimitive] View sheet kept at full size (${error.message})`,
+            );
+            bitmap = null;
+          }
+          if (bitmap) whole.close();
+          else bitmap = whole;
+          if (entry.released || context.isDestroyed?.()) return;
         }
       }
       const source = half ?? bitmap;
@@ -888,7 +911,8 @@ function acquireViewSheet(context, sheet, user) {
           destroyResource(texture);
           return;
         }
-        const maxLevel = half ? 0 : VIEW_SHEET_MAX_LOD;
+        const maxLevel =
+          (half ?? bitmap).width < fullWidth ? 0 : VIEW_SHEET_MAX_LOD;
         gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
         gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLevel);
