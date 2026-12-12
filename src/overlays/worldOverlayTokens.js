@@ -356,7 +356,7 @@ export const DETECTION_THEME_MAP = Object.freeze({
     cardBorder: 'rgba(255, 255, 255, 0.12)',
     blend: 'screen',
     filter: 'contrast(1.05) saturate(1.05)',
-    scanline: 0.05,
+    scanline: 0,
     tiers: {
       civil: '#22e0ff',
       military: '#ffb347',

@@ -1,8 +1,12 @@
 import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
-import { getSpotlightState, isSpotlightHidden } from '../../data/spotlight.js';
+import {
+  getSpotlightState,
+  isSpotlightHidden,
+  layerMatchesSpotlightTarget,
+} from '../../data/spotlight.js';
 import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
-import { formatNumber, t, tn } from '../../i18n/index.js';
+import { formatNumber, getLocale, t, tn } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
   SATELLITE_CLASS_DISPLAY,
@@ -17,10 +21,6 @@ import {
   classPointStyle,
 } from './policy.js';
 import { modelFor, trackedStation } from './stationModels.js';
-
-/** satelliteClassText's options, made once rather than per satellite per paint. */
-const ISS_CLASS_TEXT = Object.freeze({ isIss: true });
-const OTHER_CLASS_TEXT = Object.freeze({ isIss: false });
 
 export function createControls({ state: layerState, services, parts, source }) {
   const { isExplicitLayerStateOrigin } = services.layerState;
@@ -267,6 +267,11 @@ export function createControls({ state: layerState, services, parts, source }) {
       result.length = 0;
       if (!parts.rendering._pointsShown()) return result;
       const activeConstellation = layerState._constellationHighlight ?? null;
+      const locale = getLocale();
+      // Fly-over cutouts and bracket groups project the live Cartesian point.
+      // Spotlight predicates can also read geographic coordinates.
+      const needLonLat =
+        !options.betweenSolves || layerMatchesSpotlightTarget('satellites');
       // Dense extras are points-only: excluded from the detection overlay.
       // When a GNSS constellation highlight is active, only the tracked craft,
       // live same-constellation siblings, and Spotlight highlights emit
@@ -342,22 +347,26 @@ export function createControls({ state: layerState, services, parts, source }) {
           };
           layerState._detectionObjects.set(noradId, object);
         }
-        // Human class ("TELECOM · GPS"), not the raw CelesTrak tag
-        // ("GPS-OPS"). The detection canvas composites ABOVE the post-FX
-        // chain, so this is how class survives NVG/FLIR once the dot colors
-        // are collapsed. Read each time: SATCAT can reclassify a satellite.
-        object.klass = satelliteClassText(
-          cat?.satelliteClass,
-          cat?.group,
-          cat?.constellation
-            ? {
-                isIss: noradId === ISS_NORAD,
-                constellation: cat.constellation,
-              }
-            : noradId === ISS_NORAD
-              ? ISS_CLASS_TEXT
-              : OTHER_CLASS_TEXT,
-        );
+        // Key the localized label by its catalog inputs. SATCAT can reclassify
+        // a satellite in place, and a constellation can change its subtype.
+        const group = cat?.group || '';
+        const satelliteClass = cat?.satelliteClass || '';
+        const constellation = cat?.constellation || '';
+        if (
+          object._klassLocale !== locale ||
+          object.group !== group ||
+          object.satelliteClass !== satelliteClass ||
+          object.constellation !== constellation
+        ) {
+          object.klass = satelliteClassText(satelliteClass, group, {
+            isIss: noradId === ISS_NORAD,
+            constellation,
+          });
+          object._klassLocale = locale;
+          object.group = group;
+          object.satelliteClass = satelliteClass;
+          object.constellation = constellation;
+        }
         object.salience =
           noradId === ISS_NORAD
             ? 3
@@ -373,14 +382,21 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.position = position;
         object.noradId = noradId;
         object.name = cat?.name || object.id;
-        object.group = cat?.group || '';
         object.groups = cat?.groups || null;
-        object.satelliteClass = cat?.satelliteClass || '';
-        object.constellation = cat?.constellation || '';
         object.category = cat?.category || cat?.satelliteClass || '';
         object.orbitClass = cat?.orbitClass || '';
         object.countryCode = cat?.countryCode || cat?.country || '';
-        toLonLatInto(position, object);
+        if (
+          needLonLat &&
+          (object._geoX !== position.x ||
+            object._geoY !== position.y ||
+            object._geoZ !== position.z)
+        ) {
+          toLonLatInto(position, object);
+          object._geoX = position.x;
+          object._geoY = position.y;
+          object._geoZ = position.z;
+        }
         object.skipLabel = isTracked;
         result.push(object);
         if (result.length >= maxCount) break;

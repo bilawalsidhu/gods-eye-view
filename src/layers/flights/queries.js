@@ -438,6 +438,26 @@ export function createQueries({
     return drawn;
   }
 
+  // Bulk and standalone queries always start fresh. Per-ID lookups share
+  // the camera, horizon and display time only within one detection paint.
+  function detectionView(paintStamp) {
+    const holder = (flightState._viewScratch ??= {});
+    if (paintStamp !== undefined && holder.paintStamp === paintStamp)
+      return holder;
+    const viewer = flightState._viewer;
+    const cam = viewer ? findCamera(viewer) : null;
+    holder.camPose = cam?.pose?.() ?? null;
+    holder.camPos = holder.camPose?.position ?? cam?.position ?? null;
+    holder.vpHeight = viewer
+      ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
+      : 0;
+    holder.occluder = parts.icons._occluder();
+    holder.t = parts.icons._displayMs();
+    holder.view = null;
+    holder.paintStamp = paintStamp;
+    return holder;
+  }
+
   const methods = {
     mapAnalystRecord,
 
@@ -649,16 +669,8 @@ export function createQueries({
      * Shared by full-sweep `getDetectableObjects` and O(1) non-solve lookups
      * (`getDetectableObjectById`).
      */
-    _buildDetectableFlight(
-      icao24,
-      icons,
-      occluder,
-      t,
-      camPos,
-      camPose,
-      vpHeight,
-      viewHolder,
-    ) {
+    _buildDetectableFlight(icao24, icons, viewHolder) {
+      const { occluder, t, camPos, camPose, vpHeight } = viewHolder;
       if (
         flightState._cockpitContactMode &&
         icao24.toLowerCase() === flightState._cockpitSubjectId
@@ -858,34 +870,20 @@ export function createQueries({
      * letting detection's non-solve frames refresh only active/fading handles
      * instead of scanning thousands of rows.
      */
-    getDetectableObjectById(icao24) {
+    getDetectableObjectById(icao24, paintStamp) {
       const icons = flightState._icons;
       if (!icons || !icons.show || !icao24) return null;
-      const viewer = flightState._viewer;
-      const cam = viewer ? findCamera(viewer) : null;
-      const camPose = cam?.pose?.() ?? null;
-      const camPos = camPose?.position ?? cam?.position ?? null;
-      const vpHeight = viewer
-        ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
-        : 0;
-      const holder = (flightState._viewScratch ??= { view: null });
-      holder.view = null;
       return this._buildDetectableFlight(
         icao24,
         icons,
-        parts.icons._occluder(),
-        parts.icons._displayMs(),
-        camPos,
-        camPose,
-        vpHeight,
-        holder,
+        detectionView(paintStamp),
       );
     },
 
     /** Return the currently tracked aircraft's detectable object if visible. */
-    getTrackedDetectableObject() {
+    getTrackedDetectableObject(paintStamp) {
       const tracked = flightState._trackedIcao;
-      return tracked ? this.getDetectableObjectById(tracked) : null;
+      return tracked ? this.getDetectableObjectById(tracked, paintStamp) : null;
     },
 
     getDetectableObjects(options = {}) {
@@ -899,30 +897,10 @@ export function createQueries({
       const seed = Number.isFinite(options.seed) ? Math.floor(options.seed) : 0;
       const stride = Math.max(1, Math.ceil(icons.count / maxCount));
       const start = seed % stride;
-      const occluder = parts.icons._occluder();
-      const t = parts.icons._displayMs();
-      const viewer = flightState._viewer;
-      const cam = viewer ? findCamera(viewer) : null;
-      const camPose = cam?.pose?.() ?? null;
-      const camPos = camPose?.position ?? cam?.position ?? null;
-      const vpHeight = viewer
-        ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
-        : 0;
-
+      const holder = detectionView();
       const ids = icons.idList ? icons.idList() : icons.ids();
-      const holder = (flightState._viewScratch ??= { view: null });
-      holder.view = null;
       for (let i = start; i < ids.length; i += stride) {
-        const object = this._buildDetectableFlight(
-          ids[i],
-          icons,
-          occluder,
-          t,
-          camPos,
-          camPose,
-          vpHeight,
-          holder,
-        );
+        const object = this._buildDetectableFlight(ids[i], icons, holder);
         if (!object) continue;
         result.push(object);
         if (result.length >= maxCount) break;

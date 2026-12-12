@@ -1178,10 +1178,12 @@ function inertPaintLaneHandle() {
  * callback receives the host's already-sized/clipped Canvas2D target plus the
  * frame's shared matrix, keyhole, occluder, and UI rectangles. It must not
  * clear or resize the target. The detection target is a host-owned sibling
- * surface used only to preserve element-level scene blending.
+ * surface used only to preserve element-level scene blending. A detection
+ * painter can return false from needsSurface(timestamp) to run with just
+ * the context for text measurement and shared-lane preparation.
  * @param {string} laneId One of `WORLD_OVERLAY_PAINT_LANES`.
  * @param {function(object):void} painter Source-owned paint callback.
- * @param {{id?:string,active?:boolean,target?:'shared'|'detection',shouldPaint?:function(object):boolean}} [options]
+ * @param {{id?:string,active?:boolean,target?:'shared'|'detection',shouldPaint?:function(object):boolean,needsSurface?:function(number):boolean}} [options]
  * @returns {{surface:HTMLCanvasElement|null,setActive:function(boolean):void,requestPaint:function():void,unregister:function():void}}
  */
 export function registerWorldOverlayPaintLane(laneId, painter, options = {}) {
@@ -1213,6 +1215,8 @@ export function registerWorldOverlayPaintLane(laneId, painter, options = {}) {
           : PAINT_TARGET_SHARED,
     shouldPaint:
       typeof options.shouldPaint === 'function' ? options.shouldPaint : null,
+    needsSurface:
+      typeof options.needsSurface === 'function' ? options.needsSurface : null,
   };
   _customPaintLanes.set(id, record);
   _customPaintLaneList.push(record);
@@ -1878,25 +1882,21 @@ function releaseSurfaceCanvas() {
   _surfaceCanvasNeedsClear = false;
 }
 
-/**
- * The detection surface's CSS size: the scene's while a detection lane is
- * active, else 0x0. Only detection paints on it, so with none active it holds
- * no backing store rather than a hidden full-screen one.
- */
-function detectionSurfaceSize(width, height) {
-  return activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) > 0
-    ? { width, height }
-    : { width: 0, height: 0 };
+/** A held paint still needs its previous pixels. Only explicit opt-outs shrink the target. */
+function detectionSurfaceNeeded(timestamp) {
+  for (let i = 0; i < _customPaintLaneList.length; i++) {
+    const record = _customPaintLaneList[i];
+    if (!record.active || record.target !== PAINT_TARGET_DETECTION) continue;
+    if (record.needsSurface?.(timestamp) !== false) return true;
+  }
+  return false;
 }
 
 /** Whether the detection surface's backing store no longer fits the lanes. */
-function detectionSurfaceStale() {
+function detectionSurfaceStale(needed) {
   if (!_detectionSurface) return false;
   const sized = _detectionSurface.width > 0 && _detectionSurface.height > 0;
-  const wanted =
-    activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) > 0 &&
-    _canvasWidth > 0 &&
-    _canvasHeight > 0;
+  const wanted = needed && _canvasWidth > 0 && _canvasHeight > 0;
   return sized !== wanted;
 }
 
@@ -1920,7 +1920,7 @@ function releaseDetectionSurface() {
  * full-viewport buffer; `drawWorldOverlay` sizes lazily on the first frame
  * that actually has paint work.
  */
-function ensureCanvasSize() {
+function ensureCanvasSize(needDetection) {
   // The renderer's canvas; a viewer with no renderer bound, its own.
   const sceneCanvas = canvasOf(_viewer);
   if (!_canvas || !sceneCanvas) return false;
@@ -1928,7 +1928,7 @@ function ensureCanvasSize() {
   const height = Math.max(0, Math.round(Number(sceneCanvas.clientHeight) || 0));
   // CSS pixels on a touch-only device, as the globe is drawn; else the display's.
   const dpr = overlayPixelRatio(globalThis.window);
-  const detection = detectionSurfaceSize(width, height);
+  const detection = needDetection ? { width, height } : { width: 0, height: 0 };
   const surface = surfaceCanvasSize(width, height);
   const changed =
     _canvas.width !== Math.round(width * dpr) ||
@@ -3760,7 +3760,7 @@ function paintCustomLane(lane) {
       // Each custom lane applies the exclusions appropriate to its content.
       // Detection clips bracket strokes against HUD text on the shared lane.
       record.painter(_customPaintFrame);
-      if (detectionTarget) _detectionSurfaceNeedsClear = true;
+      if (detectionTarget) _detectionSurfaceNeedsClear = surface.width > 0;
       if (surfaceTarget) _surfaceCanvasNeedsClear = true;
     } finally {
       ctx.restore();
@@ -4370,8 +4370,13 @@ function drawWorldOverlay() {
     syncPaintVisibility(false);
     return;
   }
-  if (_resizeDirty || detectionSurfaceStale() || surfaceCanvasStale())
-    ensureCanvasSize();
+  const needDetection = detectionSurfaceNeeded(timestamp);
+  if (
+    _resizeDirty ||
+    detectionSurfaceStale(needDetection) ||
+    surfaceCanvasStale()
+  )
+    ensureCanvasSize(needDetection);
   if (_canvasWidth <= 0 || _canvasHeight <= 0) return;
   _frameStamp++;
   refreshUiOccluders(
@@ -4574,6 +4579,7 @@ export function destroyWorldOverlay() {
     _customPaintLaneList[i].active = false;
     _customPaintLaneList[i].painter = null;
     _customPaintLaneList[i].shouldPaint = null;
+    _customPaintLaneList[i].needsSurface = null;
   }
   _customPaintLanes.clear();
   _customPaintLaneList.length = 0;
