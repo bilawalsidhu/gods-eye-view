@@ -6681,7 +6681,8 @@
       "src/app/recentImageryWorkflow.js",
       "src/ui/views/panels/RecentImageryRunPanel.vue",
       "src/ui/imageryHost.js",
-      "src/layers/recentImagery/placeArea.js"
+      "src/layers/recentImagery/placeArea.js",
+      "src/userLayers/index.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7667,7 +7668,8 @@
       "src/ui/vueRuntime.js",
       "src/worldFocus.js",
       "src/layers/recentImagery/sclCloud.js",
-      "src/layers/recentImagery/siteCloud.js"
+      "src/layers/recentImagery/siteCloud.js",
+      "src/userLayers/index.js"
     ],
     "external": [
       "@jtarrio/signals",
