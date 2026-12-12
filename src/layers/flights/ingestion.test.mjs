@@ -222,4 +222,18 @@ test('regional flight coverage belongs to the applied request, then clears for a
   };
   await probe.update();
   assert.equal(probe.feed._loadedCountArea, undefined);
+
+  // A snapshot of every aircraft says so: its area is null, worldwide.
+  probe.feed._source = {
+    getSnapshot: async () => ({
+      records: [],
+      source: 'OpenSky',
+      observedAtMs: 1236,
+      freshness: 'fresh',
+      coverage: 'worldwide upstream snapshot',
+      loadedCountArea: null,
+    }),
+  };
+  await probe.update();
+  assert.equal(probe.feed._loadedCountArea, null);
 });

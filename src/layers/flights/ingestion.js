@@ -153,7 +153,10 @@ export function createIngestion({
               lon: Math.round(Number(query.longitude.toFixed(4)) * 4) / 4,
               radiusKm: Number(regional[1]) * 1.852,
             }
-          : undefined;
+          : // A snapshot of every aircraft says so (null: contract.js).
+            snapshot.loadedCountArea === null
+            ? null
+            : undefined;
       if (!timed) feed._appliedSeq = Math.max(feed._appliedSeq, seq);
       feed._count = accepted.count;
       // Freshness belongs to the source snapshot, not the moment this browser
