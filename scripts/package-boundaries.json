@@ -89,6 +89,10 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/ui/views/panels/AircraftAtcChannels.vue",
+      "src/data/airportAtcChannels.js",
+      "src/data/airportAtcCatalog.json",
+      "src/sdr/atcChannels.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
       "src/privacy/externalMedia.js",
       "src/ui/views/panels/StreetLevelConsentNotice.vue",
@@ -1688,6 +1692,7 @@
   "ui-shell": {
     "exports": ["./ui/shell"],
     "modules": [
+      "src/sdr/atcChannels.js",
       "src/app/openingState.js",
       "src/data/bytesKey.js",
       "src/ui/stores/areas.js",
@@ -5086,6 +5091,7 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/sdr/atcChannels.js",
       "src/app/openingState.js",
       "src/ui/stores/areas.js",
       "src/ui/areaHighlight.js",
@@ -6753,6 +6759,7 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/sdr/atcChannels.js",
       "scripts/qa-street-level.mjs",
       "src/annotations/annotationPalette.js",
       "src/annotations/annotationResolver.js",

@@ -5525,7 +5525,6 @@
   "MOVE": "ПЕРЕНЕСТИ",
   "Travel mode": "Способ передвижения",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут по улицам от A до B с поворотами (маршруты OSM)",
-  "Browser audio is suspended; select ATC again to resume it": "Звук в браузере приостановлен. Выберите ATC ещё раз, чтобы возобновить его",
   "Receiving ATC on {channel}": "Приём диспетчерской связи на канале {channel}",
   "Local ATC stopped: internet radio started": "Локальный приём ATC остановлен после запуска интернет-радио",
   "Enter a valid ATC channel, such as 118.005.": "Введите допустимый канал ATC, например 118.005.",

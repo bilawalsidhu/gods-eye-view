@@ -693,7 +693,7 @@ test('adsbdb type, operator and route reach the card for the selected aircraft o
   });
   await layer.update();
   assert.deepEqual(queries, [], 'no request per contact');
-  assert.equal(layer.selectAircraft('a0b702'), true);
+  assert.equal(layer.pickById('a0b702', { center: false }), true);
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.deepEqual([...queries].sort(), ['route:EVC145', 'type:a0b702']);
   const entity = calls.carriers.get('local-adsb:a0b702');
@@ -711,7 +711,7 @@ test('adsbdb type, operator and route reach the card for the selected aircraft o
   assert.equal(selected.routeOrigin, 'AUS');
   assert.equal(selected.routeDestination, 'SAT');
   assert.equal(other.routeOrigin, undefined);
-  layer.selectAircraft('a0b702');
+  layer.pickById('a0b702', { center: false });
   await layer.update();
   assert.equal(queries.length, 2, 'each key is asked for once');
 });

@@ -5526,7 +5526,6 @@
   "Travel mode": "Спосіб пересування",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)",
   "Receiving ATC on {channel}": "Приймання зв’язку з диспетчером на каналі {channel}",
-  "Browser audio is suspended; select ATC again to resume it": "Звук у браузері призупинено. Виберіть ATC ще раз, щоб відновити його",
   "Local ATC stopped: internet radio started": "Локальний прийом ATC припинено після запуску інтернет-радіо",
   "Enter a valid ATC channel, such as 118.005.": "Введіть дійсний канал ATC, наприклад 118.005.",
   "receiver is in ATC mode": "приймач працює в режимі ATC",

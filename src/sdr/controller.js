@@ -1585,10 +1585,7 @@ export class SdrController {
       // it: that path owns the published state, never "streaming" from here.
       if (!this._owns(token, device)) return false;
       // Prefer the authorized device selected for the destination mode.
-      if (
-        nextMode !== previousMode &&
-        this._deviceIdentity
-      ) {
+      if (nextMode !== previousMode && this._deviceIdentity) {
         const preferred = await this._preferredDevice(nextMode);
         if (!this._owns(token, device)) return false;
         if (preferred && !sameSdrDevice(preferred, this._deviceIdentity)) {
@@ -1628,7 +1625,8 @@ export class SdrController {
     this._setState(
       errorState(describeConnectionError(error, receiverKind, fallback)),
     );
-    if (close || receiverKind === 'hackrf') await this.stop({ preserveMessage: true });
+    if (close || receiverKind === 'hackrf')
+      await this.stop({ preserveMessage: true });
     return false;
   }
 

@@ -5127,7 +5127,6 @@
   "Travel mode": "出行方式",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "從 A 到 B 的街道路線，含逐個轉彎指引（OSM 路線規劃）",
   "Receiving ATC on {channel}": "正在接收 {channel} 信道的空中交通管制通信",
-  "Browser audio is suspended; select ATC again to resume it": "瀏覽器音頻已暫停，請重新選擇 ATC 以恢復播放",
   "Local ATC stopped: internet radio started": "互聯網廣播已開始播放，本地 ATC 接收已停止",
   "Enter a valid ATC channel, such as 118.005.": "請輸入有效的 ATC 信道，如 118.005。",
   "receiver is in ATC mode": "接收器處於 ATC 模式",

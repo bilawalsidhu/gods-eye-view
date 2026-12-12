@@ -198,7 +198,7 @@ test('the real decoder computes spectra only when requested, with audio unchange
 
 test('the SDR worker recovers audio from a synthetic VHF AM signal', async (t) => {
   const { thread, inbox } = realWorker(t);
-  await until(() => inbox.some((message) => message.type === 'ready'), 5_000);
+  await until(() => inbox.some((message) => message.type === 'ready'));
   const sampleRate = 2_048_000;
   const toneHz = 1_000;
   const blockLength = 32_768;
@@ -229,7 +229,6 @@ test('the SDR worker recovers audio from a synthetic VHF AM signal', async (t) =
   }
   await until(
     () => inbox.filter((m) => m.type === 'ack').length === blockCount,
-    5_000,
   );
   const audio = inbox.filter((m) => m.type === 'atc');
   assert.equal(audio.length, blockCount);

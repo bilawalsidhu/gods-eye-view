@@ -130,9 +130,9 @@ export class LocalSdrControls {
         return this.receiver.tuneAtcChannel(channel);
       },
       openManualAtc: async () => {
+        this.actions.revealAtc?.();
         if (this.receiver.getState().mode !== 'atc')
           await this.receiver.setMode('atc');
-        this.actions.revealAtc?.();
       },
       tuneSdr: (value) => {
         if (this.receiver.getState().mode === 'atc') {
@@ -173,11 +173,13 @@ export class LocalSdrControls {
     this._localAudioActive = localAudioActive;
     if (justStarted) {
       // USB setup can finish after the listener switched back to Internet.
-      if (this._radioState?.source === 'internet' && state.mode === 'fm')
-        this._holdFm();
-      else if (internetRadioAudioActive(this._radioState))
-        this._stopLocalAudio();
-      else this._stopInternetRadio();
+      if (this._radioState?.source === 'internet') {
+        if (state.mode === 'fm') this._holdFm();
+        else if (internetRadioAudioActive(this._radioState))
+          this._stopLocalAudio();
+      } else {
+        this._stopInternetRadio();
+      }
     }
     this._scheduleRender();
   }

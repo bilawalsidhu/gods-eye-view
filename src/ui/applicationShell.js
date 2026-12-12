@@ -1252,12 +1252,14 @@ export class StyleManager extends ShellFacade {
               origin: 'user',
             }),
           revealAtc: () => {
-            this.setPanelCollapsed('global-context-panel', false, {
-              explicit: true,
-            });
-            this.setPanelCollapsed('radio-panel', false, { explicit: true });
+            this._dataManager?.setLayerParams(
+              'radio',
+              { source: 'local' },
+              { origin: 'user' },
+            );
+            this.setPanelCollapsed('data-panel', false, { explicit: true });
             void nextTick(() => {
-              this.revealPanel('radio-panel');
+              this.revealPanel('data-panel');
               document.getElementById('sdr-radio-card')?.scrollIntoView?.({
                 block: 'nearest',
               });
