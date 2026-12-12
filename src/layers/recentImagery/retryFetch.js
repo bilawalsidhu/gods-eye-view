@@ -29,8 +29,10 @@ function abortableSleep(ms, signal) {
  * the host exposes it, and the imagery hosts do not, so a 429 otherwise waits
  * 2 s, then 4 s, and a 5xx 0.5 s, then 1 s, each ±25 % so many readers do not
  * come back at once. Retries stop once `budgetMs` has passed since the first
- * attempt; a wait past what is left ends them. The last answer is returned (or
- * the error thrown) for the caller to report as before. An abort is never
+ * attempt; a wait past what is left ends them, and so does a wait that ran
+ * over it (a tab the browser suspended). The last answer is returned (or the
+ * error thrown) for the caller to report as before. A thrown error gets one
+ * retry, whenever it comes. An abort is never
  * retried. `now` is the wall clock (Retry-After may be an HTTP date).
  * @param {typeof fetch} fetchImpl
  * @param {{ maxAttempts?: number, budgetMs?: number, baseMs?: number, throttleBaseMs?: number, sleep?: (ms: number, signal?: AbortSignal) => Promise<void>, random?: () => number, now?: () => number }} [options]
@@ -51,6 +53,7 @@ export function withRetry(
   return async (url, init) => {
     const signal = init?.signal;
     const started = now();
+    let reconnected = false;
     for (let attempt = 1; ; attempt++) {
       let response;
       let failure;
@@ -61,7 +64,7 @@ export function withRetry(
         failure = error;
       }
       const retryable = failure
-        ? attempt === 1
+        ? !reconnected
         : RETRY_STATUSES.has(response.status);
       if (!retryable || attempt >= maxAttempts) {
         if (failure) throw failure;
@@ -81,9 +84,14 @@ export function withRetry(
         if (failure) throw failure;
         return response;
       }
-      await response?.body?.cancel?.().catch(() => {});
       await sleep(wait, signal);
       signal?.throwIfAborted();
+      if (now() - started > budgetMs) {
+        if (failure) throw failure;
+        return response;
+      }
+      if (failure) reconnected = true;
+      await response?.body?.cancel?.().catch(() => {});
     }
   };
 }

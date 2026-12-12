@@ -49,7 +49,11 @@ test('a throttled request waits as long as Retry-After asks and tries again', as
 
 test('503, 502, 504 and 500 back off exponentially without a Retry-After', async () => {
   for (const code of [500, 502, 503, 504]) {
-    const { fetchImpl, calls } = scripted([status(code), status(code), status(206)]);
+    const { fetchImpl, calls } = scripted([
+      status(code),
+      status(code),
+      status(206),
+    ]);
     const time = clock();
     const response = await withRetry(fetchImpl, { ...time, random: () => 0.5 })(
       'u',
@@ -72,7 +76,11 @@ test('other failures come back at once, without a retry', async () => {
 });
 
 test('after the last attempt the last throttled answer is returned for the caller to report', async () => {
-  const { fetchImpl, calls } = scripted([status(503), status(503), status(503)]);
+  const { fetchImpl, calls } = scripted([
+    status(503),
+    status(503),
+    status(503),
+  ]);
   const time = clock();
   const response = await withRetry(fetchImpl, { ...time, random: () => 0.5 })(
     'u',
@@ -135,7 +143,11 @@ test('the default wait ends early when the request is aborted', async () => {
 test('a 429 whose Retry-After the browser cannot read backs off 2 s, then 4 s', async () => {
   // Cross-origin answers hide Retry-After unless the host exposes it, and
   // none of the imagery hosts does: a throttle is waited out longer.
-  const { fetchImpl, calls } = scripted([status(429), status(429), status(200)]);
+  const { fetchImpl, calls } = scripted([
+    status(429),
+    status(429),
+    status(200),
+  ]);
   const time = clock();
   const response = await withRetry(fetchImpl, { ...time, random: () => 0.5 })(
     'u',
@@ -153,4 +165,34 @@ test('a thrown error is tried only once more: a blocker or CORS refusal does not
     blocked,
   );
   assert.equal(calls.length, 2);
+});
+
+test('a wait that overruns the budget (a suspended tab) returns the busy answer, unread, instead of asking again', async () => {
+  const { fetchImpl, calls } = scripted([status(503), status(200)]);
+  let at = 0;
+  const response = await withRetry(fetchImpl, {
+    now: () => at,
+    // The tab slept for a minute during the 0.5 s backoff.
+    sleep: async () => {
+      at += 60_000;
+    },
+    random: () => 0.5,
+  })('u');
+  assert.equal(calls.length, 1);
+  assert.equal(response.status, 503);
+  assert.equal(await response.text(), 'x');
+});
+
+test('a dropped connection after a busy answer still gets its one retry', async () => {
+  const { fetchImpl, calls } = scripted([
+    status(503),
+    new TypeError('Failed to fetch'),
+    status(206),
+  ]);
+  const response = await withRetry(fetchImpl, {
+    ...clock(),
+    random: () => 0.5,
+  })('u');
+  assert.equal(response.status, 206);
+  assert.equal(calls.length, 3);
 });
