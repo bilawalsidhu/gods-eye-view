@@ -59,6 +59,7 @@ import {
 import { recedeFrame, recedeParams } from '../recession.js';
 import { rawTexture, webglContext } from './internals.js';
 import { VIEW_RINGS_MAX, viewUniforms } from '../../data/viewSheet.js';
+import { halveSheet } from './halveSheet.js';
 
 /** The parameters the uniforms hold while the set does not recede. */
 const NO_RECEDE = recedeParams({});
@@ -734,13 +735,13 @@ function releaseViewSheet(entry, user) {
  * `sheet.colour` is true), keeping mip levels 0 through `VIEW_SHEET_MAX_LOD`
  * only while at least one active primitive holds a reference. Releasing the
  * last holder aborts any in-flight load and destroys the GPU texture.
- * A sheet with `scale` below 1 is checked against its layout at full size,
- * then resized with `createImageBitmap` and kept at mip level 0 only: that
- * level is as detailed as a whole sheet's level 1, and its own level 1 would
- * blend neighbouring cells across their border. A browser that ignores the
- * resize returns the whole sheet, which is uploaded with its mip levels. The
- * shader reads the sheet's size from `textureSize`, not `cellPx`, so either
- * size draws.
+ * A sheet with `scale` 0.5 is checked against its layout at full size,
+ * then halved by `halveSheet` (colour averaged by alpha, so edges keep their
+ * brightness) and kept at mip level 0 only: that level is as detailed as a
+ * whole sheet's level 1, and its own level 1 would blend neighbouring cells
+ * across their border. A browser that cannot halve it uploads the whole
+ * sheet with its mip levels. The shader reads the sheet's size from
+ * `textureSize`, not `cellPx`, so either size draws.
  */
 function acquireViewSheet(context, sheet, user) {
   let byUrl = sheetTextures.get(context);
@@ -839,30 +840,37 @@ function acquireViewSheet(context, sheet, user) {
         throw new Error(
           `Image is ${bitmap.width}×${bitmap.height} px, expected ${fullWidth}×${fullHeight}`,
         );
-      if (scale < 1) {
-        const whole = bitmap;
+      // The half-size pixels, or null to upload the whole sheet.
+      let half = null;
+      if (scale < 1 && width * 2 === fullWidth && height * 2 === fullHeight) {
         try {
-          bitmap = await createImageBitmap(whole, {
-            premultiplyAlpha: 'none',
-            colorSpaceConversion: 'none',
-            resizeWidth: width,
-            resizeHeight: height,
+          half = await halveSheet(bitmap, {
+            channels: colour ? 4 : 2,
+            cancelled: () => entry.released || !!context.isDestroyed?.(),
           });
-        } finally {
-          whole.close();
+        } catch (error) {
+          // A browser that cannot halve it draws the whole sheet.
+          console.warn(
+            `[iconSetPrimitive] View sheet kept at full size (${error.message})`,
+          );
         }
         if (entry.released || context.isDestroyed?.()) return;
+        if (half) {
+          bitmap.close();
+          bitmap = null;
+        }
       }
+      const source = half ?? bitmap;
       const gl = webglContext({ context });
       if (!gl || gl.isContextLost?.()) return;
       const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-      if (Math.max(bitmap.width, bitmap.height) > limit)
+      if (Math.max(source.width, source.height) > limit)
         throw new Error(
           `View sheet is larger than this context's textures (${limit} px)`,
         );
       const texture = new Cesium.Texture({
         context,
-        source: bitmap,
+        source,
         pixelFormat: colour
           ? Cesium.PixelFormat.RGBA
           : Cesium.PixelFormat.LUMINANCE_ALPHA,
@@ -880,7 +888,7 @@ function acquireViewSheet(context, sheet, user) {
           destroyResource(texture);
           return;
         }
-        const maxLevel = bitmap.width < fullWidth ? 0 : VIEW_SHEET_MAX_LOD;
+        const maxLevel = half ? 0 : VIEW_SHEET_MAX_LOD;
         gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
         gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLevel);
@@ -892,7 +900,7 @@ function acquireViewSheet(context, sheet, user) {
         throw error;
       }
     } finally {
-      bitmap.close();
+      bitmap?.close();
     }
     settle('ready');
   }
