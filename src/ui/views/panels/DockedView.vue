@@ -9,7 +9,8 @@ import { useCctvStore } from '../../stores/cctv.js';
 import { useDockedCamera } from '../../dockedCamera.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { savedPhotoCredit, streetPhotoCredit } from '../../streetPhotoCredit.js';
-import { cameraCredit } from '../../cameraCredit.js';
+import { cameraCredit, windyLinks } from '../../cameraCredit.js';
+import WindyCredit from './WindyCredit.vue';
 import EntityMark from './EntityMark.vue';
 import FeedDot from './FeedDot.vue';
 import PausedChip from './PausedChip.vue';
@@ -254,6 +255,11 @@ const credit = computed(() => {
     return streamOn.value || still.value ? cameraCredit(cards.cameraDetails(current.identity.id), current.source) : '';
   return '';
 });
+// A docked Windy Webcams picture carries Windy's attribution and links.
+const windy = computed(() => {
+  const current = view.value;
+  return current?.kind === 'camera' && credit.value ? windyLinks(cards.cameraDetails(current.identity.id), current.source) : null;
+});
 // Before the slot goes, the photo leaves it; then it goes where it belongs.
 watch(
   streetSlot,
@@ -374,6 +380,7 @@ watch(
       <p v-else-if="reopenFailed" class="docked-view__notice" role="status">{{ t('Could not open this in Context') }}</p>
     </div>
     <time v-if="cameraTime" class="docked-view__time" :datetime="stillTime?.iso">{{ cameraTime }}</time>
-    <p v-if="credit" class="docked-view__credit">{{ credit }}</p>
+    <p v-if="windy" class="docked-view__credit"><WindyCredit :webcam-url="windy.webcamUrl" :player-url="windy.playerUrl" /></p>
+    <p v-else-if="credit" class="docked-view__credit">{{ credit }}</p>
   </section>
 </template>

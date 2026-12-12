@@ -13,6 +13,7 @@ import { loadOttawaSourcesFromOpenData } from './ottawa.js';
 import { loadQuebecSources, QUEBEC_CAMERA_SOURCE_COUNT } from './quebec.js';
 import { loadTaiwanSources } from './taiwan.js';
 import { loadWorldCameraSources } from './worldCameras.js';
+import { loadWindySourcesFromApi } from './windy.js';
 import {
   loadAustinSourcesFromOpenData,
   loadCaltransSourcesFromOpenData,
@@ -206,6 +207,13 @@ const LIVE_PACKS = [
     name: 'a22',
     enabled: () => envEnabled('CCTV_A22_ENABLED'),
     load: loadA22SourcesFromOpenDataHub,
+  },
+  {
+    // Windy Webcams API v3: needs WINDY_WEBCAMS_KEY (the loader makes no
+    // request and logs once without it); CCTV_WINDY_ENABLED=0 turns it off.
+    name: 'windy',
+    enabled: () => envEnabled('CCTV_WINDY_ENABLED'),
+    load: loadWindySourcesFromApi,
   },
 ];
 /**

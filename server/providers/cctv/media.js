@@ -23,6 +23,7 @@ import {
   TAIWAN_HIGHWAY_IMAGE_ORIGINS,
   TFL_IMAGE_ORIGIN,
   WARENDORF_IMAGE_ORIGINS,
+  WINDY_IMAGE_ORIGINS,
   WSDOT_IMAGE_ORIGIN,
 } from './constants.js';
 /**
@@ -530,6 +531,7 @@ for (const prefix of [
   TRIPCHECK_IMAGE_ORIGIN,
   MLIT_RIVER_IMAGE_ORIGIN,
   ...TAIWAN_HIGHWAY_IMAGE_ORIGINS,
+  ...WINDY_IMAGE_ORIGINS,
 ]) {
   const host = new URL(prefix).hostname;
   CCTV_PINNED_PREFIXES_BY_HOST.set(host, [

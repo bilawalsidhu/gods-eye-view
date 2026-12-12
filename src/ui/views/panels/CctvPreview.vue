@@ -11,7 +11,8 @@ import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import PausedChip from './PausedChip.vue';
-import { cameraSource } from '../../cameraCredit.js';
+import { cameraSource, windyLinks } from '../../cameraCredit.js';
+import WindyCredit from './WindyCredit.vue';
 
 // A picked camera's top image: its latest frame, with a bigger view on click,
 // or its live video. The frame comes from the camera store, which follows the
@@ -50,6 +51,10 @@ const lastStill = computed(() => {
   return (pin && pinned.stillOf(pin.key)) || (camerasOff.value && docked.lastStillOf(`cctv:${props.cameraId}`)) || '';
 });
 const src = computed(() => lastStill.value || (!camerasOff.value && liveSrc.value) || '');
+// A Windy Webcams picture carries Windy's attribution, links to the camera's
+// page on windy.com, opens its player for the full view, and never shows
+// larger than the image Windy served.
+const windy = computed(() => (props.cameraId ? windyLinks(cards.cameraDetails(props.cameraId), pinOf(props.cameraId)?.source) : null));
 
 const quebecCamera = computed(() => props.shown && matchesActive.value && !camerasOff.value && view.value?.hasQuebecPlayer);
 const quebecHost = ref(null);
@@ -176,7 +181,8 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
     <div v-if="quebecCamera" ref="quebecHost"></div>
     <div v-else class="cctv-preview__frame" :class="{ 'is-empty': !src && !hasCanvas }">
       <div v-if="wantsCanvas" v-show="showCanvas" ref="videoHost" class="cctv-preview__video" role="img" :aria-label="liveName"></div>
-      <img v-if="src && !showCanvas" :src="src" :alt="name || t('Camera frame')" />
+      <a v-if="src && !showCanvas && windy?.webcamUrl" class="cctv-preview__source-link" :href="windy.webcamUrl" target="_blank" rel="noopener" :title="t('Open this image on the provider\'s site')"><img class="is-native-size" :src="src" :alt="name || t('Camera frame')" /></a>
+      <img v-else-if="src && !showCanvas" :class="{ 'is-native-size': windy }" :src="src" :alt="name || t('Camera frame')" />
       <span v-if="(liveWaiting && !lastStill) || (!hasCanvas && !src)" class="cctv-preview__wait">{{
         camerasOff ? t('Cameras off') : unavailable && !hasCanvas ? t('FRAME · UNAVAILABLE') : t('Acquiring frame…')
       }}</span>
@@ -187,6 +193,7 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
       </UiButton>
     </div>
     <time v-if="time && !showCanvas" class="cctv-preview__time" :datetime="datetime">{{ time }}</time>
+    <p v-if="windy && src" class="cctv-preview__attribution"><WindyCredit :webcam-url="windy.webcamUrl" :player-url="windy.playerUrl" /></p>
     <Teleport to="body">
       <div v-if="big" class="cctv-popup" role="dialog" data-owns-escape :aria-label="name || t('Camera view')" @click.self="big = false">
         <figure class="cctv-popup__card">
@@ -196,8 +203,10 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
             <span v-if="stillBadge" class="cctv-popup__badge">{{ stillBadge }}</span>
             <UiCloseButton class="cctv-popup__close" glyph="icon" :label="t('Close')" @click="big = false" />
           </header>
-          <img v-if="src" :src="src" :alt="name || t('Camera frame')" />
-          <small v-if="credit" class="cctv-popup__credit">{{ credit }}</small>
+          <a v-if="src && windy?.webcamUrl" class="cctv-popup__source-link" :href="windy.webcamUrl" target="_blank" rel="noopener" :title="t('Open this image on the provider\'s site')"><img class="is-native-size" :src="src" :alt="name || t('Camera frame')" /></a>
+          <img v-else-if="src" :class="{ 'is-native-size': windy }" :src="src" :alt="name || t('Camera frame')" />
+          <small v-if="windy" class="cctv-popup__credit"><WindyCredit :webcam-url="windy.webcamUrl" :player-url="windy.playerUrl" /></small>
+          <small v-else-if="credit" class="cctv-popup__credit">{{ credit }}</small>
           <figcaption v-if="unavailable && !src">{{ t('FRAME · UNAVAILABLE') }}</figcaption>
           <figcaption v-else-if="time || facts.length">
             <time v-if="time" :datetime="datetime">{{ time }}</time>

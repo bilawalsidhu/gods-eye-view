@@ -669,7 +669,26 @@ export function normalizeSourceItem(item) {
       typeof item.manufacturer === 'string' && item.manufacturer.trim()
         ? item.manufacturer.trim()
         : undefined,
+    // Optional live-feed passthrough (additive; set only by packs that carry
+    // them, today Windy Webcams): the embeddable player page, the provider's
+    // capture/update time, when the frame URL was issued (it expires), and a
+    // per-camera feedProvenanceEnvelope. Absent keys stay absent.
+    ...liveFeedPassthrough(item),
   };
+}
+
+/** The optional live-feed fields a pack set, and only those. */
+function liveFeedPassthrough(item) {
+  const out = {};
+  if (typeof item.playerUrl === 'string' && item.playerUrl)
+    out.playerUrl = item.playerUrl;
+  if (typeof item.capturedAt === 'string' && item.capturedAt)
+    out.capturedAt = item.capturedAt;
+  const issuedAt = toFiniteNumber(item.imageUrlFetchedAt);
+  if (Number.isFinite(issuedAt)) out.imageUrlFetchedAt = issuedAt;
+  if (item.provenance && typeof item.provenance === 'object')
+    out.provenance = item.provenance;
+  return out;
 }
 
 /** City of Toronto bounding box (Steeles to the lake, Etobicoke to Scarborough). */
