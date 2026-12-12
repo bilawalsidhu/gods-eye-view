@@ -27,6 +27,11 @@ export function shippedCatalogLocales(dir = LOCALES_DIR) {
     .sort();
 }
 
+/** The path of a shipped catalog's JSON file. */
+export function shippedCatalogPath(locale, dir = LOCALES_DIR) {
+  return `${dir}${locale}.json`;
+}
+
 /**
  * What is wrong with a bundle's locale chunks: catalogs in the startup
  * chunks (the entries and every chunk they import statically), catalogs that
