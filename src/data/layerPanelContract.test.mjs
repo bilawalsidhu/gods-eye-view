@@ -45,6 +45,8 @@ function offlineFetch(url) {
   const text = String(url);
   if (/\/api\/(shipwrecks|drone-airspace|fire-perimeters)/.test(text))
     return Response.json({ rows: [], records: [], fetchedAt: Date.now() });
+  if (/\/api\/wzdx\/events/.test(text))
+    return Response.json({ feeds: [], events: [], builtAt: Date.now() });
   if (/usgs/.test(text))
     return Response.json({ type: 'FeatureCollection', features: [] });
   return Response.json([]);
