@@ -2622,8 +2622,10 @@ const _nonSolveSeenIds = new Set();
 function _collectNonSolveDetectableObjects(renderIdentities) {
   _collectedAllGlyphs = false;
   const label = MODE_LABELS[_mode];
+  // Filled in place and cut to `count` on return: emptying it first
+  // (`length = 0`) drops its storage, and refilling grows it again each frame.
   const objects = _collected;
-  objects.length = 0;
+  let count = 0;
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
 
@@ -2637,14 +2639,15 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       layerId !== 'satellites' &&
       typeof layer.getDetectableObjectById === 'function'
     ) {
-      _nonSolveSeenIds.clear();
+      // clear() allocates a new table even when the set is empty.
+      if (_nonSolveSeenIds.size > 0) _nonSolveSeenIds.clear();
       try {
         if (typeof layer.getTrackedDetectableObject === 'function') {
           const tracked = layer.getTrackedDetectableObject();
           if (tracked && tracked.sourceId != null) {
             tracked._layerId = layerId;
             _nonSolveSeenIds.add(tracked.sourceId);
-            objects.push(tracked);
+            objects[count++] = tracked;
           }
         }
         const bySource = _boxStatesByLayer.get(layerId);
@@ -2655,7 +2658,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
-              objects.push(item);
+              objects[count++] = item;
             }
           }
         }
@@ -2667,7 +2670,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
-              objects.push(item);
+              objects[count++] = item;
             }
           }
         }
@@ -2685,13 +2688,14 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
         for (let j = 0; j < items.length; j++) {
           const item = items[j];
           item._layerId = layerId;
-          objects.push(item);
+          objects[count++] = item;
         }
       }
     } catch {
       // layer skipped
     }
   }
+  objects.length = count;
   return objects;
 }
 
@@ -2701,8 +2705,10 @@ function _collectDetectableObjects(allGlyphs = false) {
   // One array and one options object per cap, reused for each collection. The
   // layers hand back their own kept objects, so a paint's collection makes no
   // garbage of its own.
+  // Filled in place and cut to `count` on return: emptying it first
+  // (`length = 0`) drops its storage, and refilling grows it again each frame.
   const objects = _collected;
-  objects.length = 0;
+  let count = 0;
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
 
@@ -2713,7 +2719,7 @@ function _collectDetectableObjects(allGlyphs = false) {
     const layer = _layers[i];
     if (layer._record && layer._record.enabled === false) continue;
     if (typeof layer.getDetectableObjects !== 'function') continue;
-    const start = objects.length;
+    const start = count;
     try {
       const items = layer.getDetectableObjects(
         allGlyphs
@@ -2737,21 +2743,22 @@ function _collectDetectableObjects(allGlyphs = false) {
               item.tier?.startsWith('transit_'))
           )
             _hasMovingGlyphs = true;
-          objects.push(item);
+          objects[count++] = item;
         }
       }
     } catch {
       // A layer can be unavailable during teardown.
     }
-    if (allGlyphs && objects.length > start) {
+    if (allGlyphs && count > start) {
       const range = (_collectedRanges[rangeCount] ??= {});
       rangeCount++;
       range.layer = layer;
-      range.end = objects.length;
+      range.end = count;
     }
   }
 
   _collectedRanges.length = rangeCount;
+  objects.length = count;
   return objects;
 }
 
