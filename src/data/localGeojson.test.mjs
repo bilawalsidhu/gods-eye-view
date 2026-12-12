@@ -1796,6 +1796,12 @@ test('after the cap a camera-motion frame still samples, and re-opens the budget
 async function createMultiFeatureLodHarness({
   featureCount = 150,
   cameraHeightM = 9_000_000,
+  footprintMinPx,
+  // Each triangle's legs, in degrees, by feature index.
+  sizeDeg = () => 0.004,
+  // Capabilities the renderer has before the layer is built.
+  capabilities = [],
+  layerOptions = {},
 } = {}) {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
@@ -1806,6 +1812,7 @@ async function createMultiFeatureLodHarness({
   const lines = Array.from({ length: featureCount }, (_, i) => {
     const lon = centerLon + (i % 12) * 0.02;
     const lat = centerLat + Math.floor(i / 12) * 0.02;
+    const size = sizeDeg(i);
     return JSON.stringify({
       type: 'Feature',
       id: `dc-${i}`,
@@ -1821,8 +1828,8 @@ async function createMultiFeatureLodHarness({
         coordinates: [
           [
             [lon, lat],
-            [lon + 0.004, lat],
-            [lon + 0.004, lat + 0.004],
+            [lon + size, lat],
+            [lon + size, lat + size],
             [lon, lat],
           ],
         ],
@@ -1841,6 +1848,7 @@ async function createMultiFeatureLodHarness({
     eye: { lon: centerLon, lat: centerLat, height: cameraHeightM },
     canvas: { width: 1440, height: 900 },
   });
+  for (const capability of capabilities) fake.capabilities.add(capability);
   const setPos = (m) => fake.setEye(centerLon, centerLat, m);
   setPos(cameraHeightM);
   const layer = createLocalGeoJsonLayer({
@@ -1848,12 +1856,14 @@ async function createMultiFeatureLodHarness({
     url: '/lod-fixture.geojsonl',
     name: 'LOD Datacenters',
     color: '#00ffff',
+    ...(footprintMinPx === undefined ? {} : { footprintMinPx }),
     overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
     projectToWindow: () => ({ x: 700, y: 450 }),
     inputFor: () => ({
       onClick: () => () => {},
       suspendCamera: () => () => {},
     }),
+    ...layerOptions,
   });
   try {
     await layer.enable(viewer);
@@ -1867,6 +1877,10 @@ async function createMultiFeatureLodHarness({
     preRender: fake.preRender,
     moveEnd: fake.moveEnd,
     setCameraHeight: setPos,
+    centerLon,
+    centerLat,
+    /** The fills built, by item. */
+    fills: () => [...fake.set('fills').items.values()],
     /** The stems drawn, by item. */
     stems: () => [...fake.set('stems').items.values()],
     /** The tip markers drawn, by item (remain shown when orbit stems sit flush). */
@@ -1976,6 +1990,8 @@ test('getLodDiagnostics reports the active/total split and the band budget', asy
       active: 0,
       budgetLimit: 0,
       computed: false,
+      footprints: 150,
+      footprintsMeasured: 0,
     },
     'before the first walk: materialized but not yet selected',
   );
@@ -2005,6 +2021,546 @@ test('getLodDiagnostics reports the active/total split and the band budget', asy
     regional.budgetLimit >= 150,
     `regional budget widened (${regional.budgetLimit})`,
   );
+});
+
+test('a footprint-gated layer builds fills only for halls in frame and big enough on screen, and lets them go on the way out', async (t) => {
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 150,
+    cameraHeightM: 5_000_000,
+    footprintMinPx: 6,
+  });
+  env.fake.globe.terrain = () => 0; // Known ground, so the frame test is exact.
+  const ids = () => new Set(env.fills().map((item) => item.id));
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  const walk = () => {
+    env.moveEnd.raise();
+    clock.advance(500);
+    env.preRender.raise();
+  };
+
+  assert.equal(env.fills().length, 0, 'no fill is built before a walk');
+  env.preRender.raise();
+  assert.equal(env.fills().length, 0, 'from 5,000 km: markers only');
+  assert.ok(env.shownCount() > 0, 'the markers still draw');
+  assert.equal(env.layer.getLodDiagnostics().footprints, 0);
+
+  // 8 km straight down, about 5 km inside the grid's south-west corner.
+  // A 60 degree view spans about 9 km, so only nearby halls are in frame.
+  env.fake.setEye(env.centerLon + 0.05, env.centerLat + 0.05, 8_000);
+  walk();
+  const near = env.fills();
+  assert.ok(near.length > 0, 'near the ground the halls in frame get fills');
+  assert.ok(
+    near.length < 150,
+    `the rest of the grid is out of frame (${near.length} built)`,
+  );
+  assert.ok(near.every((item) => item.show === true));
+  assert.ok(ids().has('dc-26'), 'the hall below the eye is built');
+  assert.ok(!ids().has('dc-149'), 'the hall far to the north is outside');
+  assert.equal(env.layer.getLodDiagnostics().footprints, near.length);
+
+  // A still camera rebuilds nothing.
+  const writes = env.fake.set('fills').writes;
+  clock.advance(500);
+  env.preRender.raise();
+  assert.equal(env.fake.set('fills').writes, writes, 'no rebuild when still');
+
+  env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 8_000);
+  walk();
+  assert.ok(ids().has('dc-117'), 'panning builds the hall now below the eye');
+  assert.ok(!ids().has('dc-26'), 'the old hall is past the hold margin');
+
+  // Counted as at the frame's corner (cosine 0.775 in this 60 degree
+  // square view over 900 px), these 587 m halls are 6 px across from about
+  // 98 km and held to about 113 km. At 105 km (5.6 px) a new hall is not
+  // built, but the one already built is kept.
+  env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 105_000);
+  walk();
+  assert.ok(ids().has('dc-117'), 'held while still 5.2 px or more');
+  assert.ok(!ids().has('dc-26'), 'a hall not built is not built at 5.6 px');
+  env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 125_000);
+  walk();
+  assert.equal(env.fills().length, 0, 'under 5.2 px every fill is let go');
+  env.fake.setEye(env.centerLon + 0.19, env.centerLat + 0.19, 5_000_000);
+  walk();
+  assert.equal(env.fills().length, 0, 'zoomed out: every fill is let go');
+  assert.equal(env.layer.getLodDiagnostics().footprints, 0);
+});
+
+/** A 1440 x 900 canvas seen with a 60 degree horizontal field of view. */
+function desktopView(fake) {
+  fake.view.fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / 1.6);
+  fake.view.aspectRatio = 1.6;
+}
+
+/**
+ * Two halls 2 km apart: a median one (132 m corner to corner) and a large
+ * one (441 m), seen straight down on a desktop canvas from above the point
+ * between them.
+ */
+async function twoHalls(t) {
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 2,
+    cameraHeightM: 5_000_000,
+    footprintMinPx: 0.5,
+    sizeDeg: (i) => (i === 0 ? 0.0009 : 0.003),
+  });
+  env.fake.globe.terrain = () => 0;
+  desktopView(env.fake);
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  const at = (heightM) => {
+    env.fake.setEye(env.centerLon + 0.01, env.centerLat + 0.001, heightM);
+    env.moveEnd.raise();
+    clock.advance(500);
+    env.preRender.raise();
+  };
+  const ids = () =>
+    env
+      .fills()
+      .map((item) => item.id)
+      .sort();
+  /** Walk twice where the eye is: the stems stand from the first. */
+  const walk = () => {
+    for (let i = 0; i < 2; i++) {
+      env.moveEnd.raise();
+      clock.advance(500);
+      env.preRender.raise();
+    }
+  };
+  return { env, at, ids, walk };
+}
+
+test('a footprint-gated layer builds a large hall from far higher than a median one', async (t) => {
+  const { env, at, ids } = await twoHalls(t);
+  env.preRender.raise();
+  // Sizes count as large as at the frame's corner (cosine 0.83). From
+  // 1,000 km the large hall is 0.67 px across and the median one 0.2 px.
+  at(1_000_000);
+  assert.deepEqual(ids(), ['dc-1'], 'only the large hall from 1,000 km');
+  // The median hall is half a pixel across from about 398 km.
+  at(420_000);
+  assert.deepEqual(ids(), ['dc-1'], 'the median hall is 0.47 px: not yet');
+  at(370_000);
+  assert.deepEqual(ids(), ['dc-0', 'dc-1'], 'from 370 km both');
+  // The large one stays to about 1,530 km (0.43 px).
+  at(1_450_000);
+  assert.deepEqual(ids(), ['dc-1']);
+  at(1_600_000);
+  assert.deepEqual(ids(), [], 'past its hold the large one goes too');
+});
+
+test('a tilted view measures a hall below the eye that the height alone would skip', async (t) => {
+  const { env, walk } = await twoHalls(t);
+  // A 90 degree square view, tilted 40 degrees: the ground straight below
+  // is near the frame's lower edge, 0.77 times the height deep.
+  env.fake.view.fovy = Math.PI / 2;
+  env.fake.view.aspectRatio = 1;
+  env.preRender.raise();
+  const heightM = 1_000_000;
+  const lon = env.centerLon + 0.0215;
+  const lat = env.centerLat + 0.0015;
+  env.fake.setEye(lon, lat, heightM);
+  env.fake.lookAt(
+    fromDegrees(
+      lon,
+      lat + (heightM * Math.tan((40 * Math.PI) / 180)) / 110_850,
+      0,
+    ),
+  );
+  walk();
+  // Nothing in frame is nearer than 990.8 km, nor less deep than that
+  // times the corner's cosine (0.58), where it draws up to 1 / 0.58 times
+  // larger: the 441 m hall can be 0.6 px there, over the 0.43 px hold, so
+  // the plan must measure it. Counting only the depth, it would be 0.34 px.
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 2);
+});
+
+test('a hall is measured by its depth along the view, not its range', async (t) => {
+  const { env, ids, walk } = await twoHalls(t);
+  // A 90 degree square view straight down: a hall 40 degrees off the axis
+  // is as deep as the camera is high, and 1.3 times as far.
+  env.fake.view.fovy = Math.PI / 2;
+  env.fake.view.aspectRatio = 1;
+  env.preRender.raise();
+  const heightM = 600_000;
+  const offM = heightM * Math.tan((40 * Math.PI) / 180);
+  env.fake.setEye(
+    env.centerLon + 0.0215,
+    env.centerLat + 0.0015 - offM / 110_850,
+    heightM,
+  );
+  walk();
+  // Both counted as at the corner: 0.57 px by depth, built; by range it
+  // would be 0.44 px, under half a pixel.
+  assert.ok(ids().includes('dc-1'));
+});
+
+test('a clamped hall on high ground the walk has not sampled is measured where it stands', async (t) => {
+  const { env, ids, walk } = await twoHalls(t);
+  // A 90 degree square view: half a pixel is nearer, so the 9 km plateau
+  // counts for more.
+  env.fake.view.fovy = Math.PI / 2;
+  env.fake.view.aspectRatio = 1;
+  let reads = 0;
+  env.fake.globe.terrain = () => {
+    reads += 1;
+    return 9_000;
+  };
+  const over = (heightM) => {
+    env.fake.setEye(env.centerLon + 0.00045, env.centerLat + 0.00045, heightM);
+    walk();
+  };
+  env.preRender.raise();
+  // The globe hidden, the fill drapes the ellipsoid: from 210 km straight
+  // above, the 132 m hall is 0.49 px.
+  env.fake.globe.show = false;
+  over(210_000);
+  assert.ok(!ids().includes('dc-0'));
+  assert.equal(reads, 0, 'no terrain to read');
+  // Shown, on its 9 km plateau it is 201 km deep: 0.51 px.
+  env.fake.globe.show = true;
+  over(210_000);
+  assert.ok(reads > 0, 'the terrain under it is read');
+  assert.ok(ids().includes('dc-0'), 'built where it stands');
+  // Hidden again, its kept height no longer counts: 0.41 px from 250 km.
+  env.fake.globe.show = false;
+  over(250_000);
+  assert.ok(!ids().includes('dc-0'));
+});
+
+test('a built footprint is held until it shrinks to the minimum over 1.15', async (t) => {
+  const { env, at, ids } = await twoHalls(t);
+  env.preRender.raise();
+  at(420_000);
+  assert.ok(!ids().includes('dc-0'), 'coming down: 0.47 px is not enough');
+  at(300_000);
+  assert.ok(ids().includes('dc-0'));
+  at(420_000);
+  assert.ok(ids().includes('dc-0'), 'once built, 0.47 px holds it');
+  at(440_000);
+  assert.ok(ids().includes('dc-0'), 'and 0.45 px');
+  at(480_000);
+  assert.ok(!ids().includes('dc-0'), 'under 0.43 px it goes');
+});
+
+test('a footprint-gated layer measures no hall from where even its largest is too small', async (t) => {
+  const { env, at } = await twoHalls(t);
+  env.preRender.raise();
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 0);
+  at(40_000);
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 2);
+  // Held to 0.43 px, the 441 m hall 9 km up, at the frame's corner
+  // (cosine 0.83) and drawn as large as there, is measured only from
+  // below 1,860 km.
+  at(1_700_000);
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 2);
+  at(2_000_000);
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 0);
+  assert.equal(env.fills().length, 0);
+  at(5_000_000);
+  assert.equal(env.layer.getLodDiagnostics().footprintsMeasured, 0);
+});
+
+for (const [
+  name,
+  { terrainM, eyeHeightM, pitchDeg, aheadM, globeShown = true, sampleM },
+] of [
+  [
+    'mid-frame over a 1.6 km plateau',
+    { terrainM: 1_600, eyeHeightM: 2_600, pitchDeg: -35, aheadM: 1_400 },
+  ],
+  [
+    'near the lower edge over a 1.5 km plateau',
+    { terrainM: 1_500, eyeHeightM: 8_000, pitchDeg: -40, aheadM: 4_062 },
+  ],
+  [
+    'on a 4.5 km plateau, beyond any frame margin at 0 m',
+    { terrainM: 4_500, eyeHeightM: 5_000, pitchDeg: -15, aheadM: 1_866 },
+  ],
+  [
+    'on a 4.5 km plateau with the globe hidden (ground unknown)',
+    {
+      terrainM: 4_500,
+      eyeHeightM: 5_000,
+      pitchDeg: -15,
+      aheadM: 1_866,
+      globeShown: false,
+    },
+  ],
+  [
+    'on a sampled plateau above the loaded terrain',
+    {
+      terrainM: 0,
+      sampleM: 4_500,
+      eyeHeightM: 5_000,
+      pitchDeg: -15,
+      aheadM: 1_866,
+    },
+  ],
+]) {
+  test(`a footprint-gated layer frames a hall where it drapes: ${name}`, async (t) => {
+    const env = await createMultiFeatureLodHarness({
+      featureCount: 150,
+      cameraHeightM: 5_000_000,
+      footprintMinPx: 6,
+    });
+    const clock = installFakeClock(t);
+    t.after(() => {
+      env.layer.destroy(env.viewer);
+      env.cleanup();
+    });
+    env.fake.globe.terrain = () => terrainM;
+    env.fake.globe.show = globeShown;
+    env.fake.view.fovy = (40 * Math.PI) / 180;
+    env.fake.view.aspectRatio = 1.6;
+    env.preRender.raise();
+
+    // The first hall's bounding sphere is centred on this point.
+    const lon = env.centerLon + 0.002;
+    const lat = env.centerLat + 0.002;
+    if (sampleM !== undefined) {
+      // Sample the hall from above. Its fill, 23 px across there, is built
+      // at once; the tilted view below must
+      // keep it, framed at the sampled height.
+      env.fake.capabilities.add('sampleHeight');
+      env.fake.setSurface(() => sampleM);
+      env.fake.setEye(lon, lat, 31_000);
+      env.moveEnd.raise();
+      clock.advance(500);
+      env.preRender.raise();
+      assert.ok(env.fake.sampleCalls.count > 0, 'the surface was sampled');
+    }
+    const eyeLat = lat - aheadM / 110_850;
+    env.fake.setEye(lon, eyeLat, eyeHeightM);
+    const pitch = (pitchDeg * Math.PI) / 180;
+    env.fake.lookAt(
+      fromDegrees(
+        lon,
+        eyeLat + (1_000 * Math.cos(pitch)) / 110_850,
+        eyeHeightM + 1_000 * Math.sin(pitch),
+      ),
+    );
+    env.moveEnd.raise();
+    clock.advance(500);
+    env.preRender.raise();
+    assert.ok(
+      env.fills().some((item) => item.id === 'dc-0'),
+      'the hall in view gets its fill',
+    );
+  });
+}
+
+/**
+ * The 150-hall grid on a renderer whose sets say when they are drawn, with
+ * a walk to a point over it from 8 km straight down.
+ */
+async function drawnGrid(t, { layerOptions = {}, services = {} } = {}) {
+  const requests = [];
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 150,
+    cameraHeightM: 5_000_000,
+    footprintMinPx: 6,
+    capabilities: ['setDrawn'],
+    layerOptions: {
+      ...layerOptions,
+      services: {
+        governorRequestRender: (reason) => requests.push(reason),
+        ...services,
+      },
+    },
+  });
+  env.fake.globe.terrain = () => 0;
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  const fills = () => env.fake.set('fills');
+  const over = (offsetDeg, heightM = 8_000) => {
+    env.fake.setEye(
+      env.centerLon + offsetDeg,
+      env.centerLat + offsetDeg,
+      heightM,
+    );
+    env.moveEnd.raise();
+    clock.advance(500);
+    env.preRender.raise();
+  };
+  const ids = () => new Set(fills().items.keys());
+  return { env, requests, fills, over, ids };
+}
+
+test('a fill rebuild still building is not replaced; the changes made meanwhile come in one rebuild once it is drawn', async (t) => {
+  const { env, requests, fills, over, ids } = await drawnGrid(t);
+  env.preRender.raise();
+  assert.equal(fills().replaced, 0, 'nothing to build from 5,000 km');
+
+  over(0.05);
+  assert.equal(fills().replaced, 1, 'one rebuild');
+  assert.ok(ids().has('dc-26'));
+
+  // Two pans while that rebuild is still building: neither starts another.
+  over(0.21);
+  over(0.13);
+  assert.equal(fills().replaced, 1, 'the rebuild under way is left alone');
+  assert.ok(ids().has('dc-26'), 'the set keeps the fills it is building');
+  assert.equal(env.layer.getLodDiagnostics().footprints, ids().size);
+
+  // Drawn: the next frame plans again and rebuilds once, for where the
+  // camera is now.
+  env.fake.draw.drawn(fills().spec.id);
+  assert.ok(requests.includes('local-footprints:local-datacenters'));
+  env.preRender.raise();
+  assert.equal(fills().replaced, 2, 'one rebuild for both pans');
+  assert.ok(ids().has('dc-78'), 'the hall below the eye now');
+  assert.ok(!ids().has('dc-130'), 'the pan in between never built its own');
+  assert.ok(!ids().has('dc-26'));
+
+  // That one too holds the next back until it is drawn.
+  over(0.05);
+  assert.equal(fills().replaced, 2);
+  env.fake.draw.drawn(fills().spec.id);
+  env.preRender.raise();
+  assert.equal(fills().replaced, 3);
+  assert.ok(ids().has('dc-26'));
+
+  // Drawn with no change waiting: nothing is rebuilt.
+  env.fake.draw.drawn(fills().spec.id);
+  env.preRender.raise();
+  assert.equal(fills().replaced, 3);
+});
+
+test('a hall selected while a fill rebuild is building waits for the next rebuild; selected when none is, it is added at once', async (t) => {
+  let selected = null;
+  const { env, fills, over, ids } = await drawnGrid(t, {
+    services: { getSelectedEntityContext: () => selected },
+  });
+  const select = (hall) => {
+    selected = {
+      layerId: 'local-datacenters',
+      id: `local-datacenters:${hall}`,
+    };
+  };
+  env.preRender.raise();
+  over(0.05);
+  assert.equal(fills().rebuilds, 1);
+  assert.ok(!ids().has('dc-140'), 'a hall far out of frame has no fill');
+
+  // Adding a clamped fill rebuilds the set, which would drop the rebuild
+  // still building: the selected hall waits for the next.
+  select('dc-140');
+  env.preRender.raise();
+  assert.ok(!ids().has('dc-140'), 'not added while the rebuild builds');
+  assert.equal(fills().rebuilds, 1, 'the rebuild under way is left alone');
+  env.fake.draw.drawn(fills().spec.id);
+  env.preRender.raise();
+  assert.ok(ids().has('dc-140'), 'the next rebuild, once drawn, has it');
+  assert.ok(ids().has('dc-26'));
+  assert.equal(fills().rebuilds, 2, 'exactly one rebuild later');
+
+  // Nothing building: a newly selected hall is added at once.
+  env.fake.draw.drawn(fills().spec.id);
+  env.preRender.raise();
+  select('dc-141');
+  env.preRender.raise();
+  assert.ok(ids().has('dc-141'), 'added on the next frame');
+  assert.equal(fills().rebuilds, 3, 'by an upsert, which rebuilds the set');
+  assert.equal(fills().replaced, 2, 'not a new set');
+});
+
+test('a fill set hidden among the globe dots no longer holds the next rebuild back', async (t) => {
+  const { env, fills, over, ids } = await drawnGrid(t, {
+    layerOptions: { globeDotsLimit: 100 },
+  });
+  env.preRender.raise();
+  over(0.05);
+  assert.equal(fills().show, true);
+  assert.ok(ids().has('dc-26'), 'built, and not yet drawn');
+
+  // Up among the globe dots the set is hidden, so it never says drawn.
+  over(0.05, 5_000_000);
+  assert.equal(fills().show, false);
+  assert.equal(ids().size, 0, 'nothing is big enough from there');
+
+  // Back down elsewhere, with no drawn heard: the set follows at once.
+  over(0.13);
+  assert.equal(fills().show, true);
+  assert.ok(ids().has('dc-78'), 'the hall below the eye is built');
+  assert.ok(!ids().has('dc-26'));
+});
+
+test('a footprint plan reads the terrain only for halls that may be in frame, once each', async (t) => {
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 150,
+    cameraHeightM: 5_000_000,
+    footprintMinPx: 6,
+  });
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  let reads = 0;
+  env.fake.globe.terrain = () => {
+    reads += 1;
+    return 0;
+  };
+  env.fake.view.fovy = (40 * Math.PI) / 180;
+  env.fake.view.aspectRatio = 1.6;
+  env.preRender.raise();
+
+  // Straight down over the grid's west edge: the eastern columns, 12-19 km
+  // away, are out of frame at any height a sample accepts.
+  env.fake.setEye(env.centerLon, env.centerLat + 0.12, 8_000);
+  env.moveEnd.raise();
+  clock.advance(500);
+  env.preRender.raise();
+  assert.ok(env.fills().length > 0, 'halls in frame get fills');
+  assert.ok(reads > 0, 'the terrain under halls that may be in frame is read');
+  assert.ok(reads < 100, `only those are read, not all 150 in reach: ${reads}`);
+
+  // A later plan over the same halls reads nothing again.
+  const before = reads;
+  clock.advance(500);
+  env.preRender.raise();
+  assert.equal(reads, before, 'found heights are kept');
+
+  // Once the globe is hidden its terrain no longer narrows the test.
+  const shown = env.fills().length;
+  env.fake.globe.show = false;
+  clock.advance(500);
+  env.preRender.raise();
+  assert.ok(env.fills().length > shown, 'the whole range counts again');
+});
+
+test('an ungated layer builds every fill once and keeps them at any height', async (t) => {
+  const env = await createMultiFeatureLodHarness({
+    featureCount: 40,
+    cameraHeightM: 5_000_000,
+  });
+  const clock = installFakeClock(t);
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  assert.equal(env.fills().length, 40, 'built with the layer');
+  const replaced = env.fake.set('fills').replaced;
+  assert.equal(replaced, 1, 'built once');
+  env.preRender.raise();
+  env.setCameraHeight(8_000);
+  env.moveEnd.raise();
+  clock.advance(500);
+  env.preRender.raise();
+  assert.equal(env.fills().length, 40, 'none dropped near the ground');
+  assert.equal(env.fake.set('fills').replaced, replaced, 'and never rebuilt');
 });
 
 test('globe-LOD releases every stem when the layer is disabled', async (t) => {
@@ -2541,6 +3097,38 @@ test('atlasTiers: a wheel jump from the metro tier to the street tier sinks the 
   for (const frame of seen.slice(badgeAt))
     assert.deepEqual(frame, { stem: false, badge: true });
   assert.ok(full > 0);
+});
+
+test('a footprint-gated layer keeps the selected footprint from far out and drops it once let go', async (t) => {
+  const h = await atlasCampus(t, {
+    layerOptions: { footprintMinPx: 6 },
+  });
+  h.view(8_000);
+  h.frames(60);
+  assert.ok(h.item('fills', 'dc-hall'), 'near: the hall has its fill');
+  h.click('dc-hall', 'fills');
+  h.frames(35);
+
+  h.view(5_000_000);
+  h.frames(60);
+  const fills = [...h.env.fake.set('fills').items.keys()];
+  assert.deepEqual(fills, ['dc-hall'], 'far out only the selected one stays');
+
+  h.click();
+  h.frames(60);
+  assert.equal(h.env.layer.isSelected('local-datacenters:dc-hall'), false);
+  assert.equal(h.env.fake.set('fills').items.size, 0, 'let go, it goes too');
+});
+
+test("a footprint-gated layer builds the selected hall's fill at once from far out", async (t) => {
+  const h = await atlasCampus(t, {
+    layerOptions: { footprintMinPx: 6 },
+  });
+  h.view(5_000_000);
+  h.frames(60);
+  assert.equal(h.env.fake.set('fills').items.size, 0);
+  h.click('dc-hall');
+  assert.ok(h.item('fills', 'dc-hall'), 'the click builds the fill before the next frame');
 });
 
 test('a clicked datacenter draws selected: bracket badge, brighter footprint, outline, and LOD retention', async (t) => {

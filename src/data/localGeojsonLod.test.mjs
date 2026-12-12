@@ -23,6 +23,14 @@ import {
   INFRA_LOD_MOTION_EPSILON_MIN_M,
   infraLodMotionEpsilonM,
   shouldRecomputeInfraLod,
+  INFRA_FOOTPRINT_MIN_PX,
+  INFRA_FOOTPRINT_HYSTERESIS,
+  INFRA_FOOTPRINT_MARGIN_RATIO,
+  infraMetresPerPxPerM,
+  infraFootprintPx,
+  infraFootprintBigEnough,
+  infraFootprintMarginM,
+  infraFrameCornerCos,
 } from './localGeojsonLod.js';
 
 /**
@@ -359,3 +367,71 @@ test('shouldRecomputeInfraLod opens on first use and tolerates missing / malform
   });
   assert.equal(explicit.recompute, true);
 });
+
+/* ---------------------------- footprints -------------------------- */
+
+// A 1440 x 900 canvas seen with a 60 degree horizontal field of view.
+const DESKTOP_FOVY = 2 * Math.atan(Math.tan(Math.PI / 6) / 1.6);
+
+test('infraFootprintPx: the median hall is half a pixel from 360 km on a desktop canvas', () => {
+  const perPx = infraMetresPerPxPerM(DESKTOP_FOVY, 900);
+  assert.ok(Math.abs(perPx * 30_000 - 24.06) < 0.01, 'about 24 m a CSS pixel from 30 km');
+  assert.equal(INFRA_FOOTPRINT_MIN_PX, 0.5);
+  const median = infraFootprintPx(144, 360_000, perPx);
+  assert.ok(Math.abs(median - INFRA_FOOTPRINT_MIN_PX) < 0.01, `median hall: ${median} px`);
+  assert.equal(infraFootprintBigEnough(infraFootprintPx(144, 300_000, perPx), INFRA_FOOTPRINT_MIN_PX, false), true);
+  assert.equal(infraFootprintBigEnough(infraFootprintPx(144, 420_000, perPx), INFRA_FOOTPRINT_MIN_PX, false), false);
+  // A 1 km campus is half a pixel from about 2,500 km.
+  assert.ok(Math.abs(infraFootprintPx(1_000, 2_500_000, perPx) - 0.5) < 0.01);
+  // Half the canvas height, half the size.
+  assert.ok(Math.abs(infraFootprintPx(144, 30_000, infraMetresPerPxPerM(DESKTOP_FOVY, 450)) - infraFootprintPx(144, 30_000, perPx) / 2) < 1e-9);
+  // The camera inside a footprint's bounds counts as 1 m away.
+  assert.equal(infraFootprintPx(100, -5, 0.001), infraFootprintPx(100, 1, 0.001));
+  // Unreadable view or canvas: a 60 degree view over 1080 px.
+  assert.equal(infraMetresPerPxPerM(Number.NaN, 0), infraMetresPerPxPerM(Math.PI / 3, 1080));
+});
+
+test('infraFootprintPx: off the axis a footprint draws up to 1 / cos larger, and is measured as large', () => {
+  // A 900 px square, 90 degree view 420 km up; a 441 m hall straight below
+  // the eye, 50 degrees off the axis toward a corner, its long axis
+  // pointing away from the frame centre.
+  const fovy = Math.PI / 2;
+  const perPx = infraMetresPerPxPerM(fovy, 900);
+  const off = (50 * Math.PI) / 180;
+  const depth = 420_000 * Math.cos(off);
+  const drawn = (450 * 441) / (420_000 * Math.cos(off) ** 2);
+  assert.ok(Math.abs(drawn - 1.14) < 0.01, `${drawn}`);
+  const cornerCos = infraFrameCornerCos(fovy, 1);
+  assert.ok(cornerCos < Math.cos(off), 'the corner is farther off the axis than the hall');
+  assert.ok(infraFootprintPx(441, depth, perPx, cornerCos) >= drawn, 'measured no smaller than drawn');
+  assert.ok(infraFootprintPx(441, depth, perPx) < drawn, 'on-axis sizing alone would undercount');
+});
+
+test('infraFootprintBigEnough: built at the minimum, held down to the minimum over 1.15', () => {
+  const min = INFRA_FOOTPRINT_MIN_PX;
+  const hold = min / (1 + INFRA_FOOTPRINT_HYSTERESIS);
+  assert.equal(infraFootprintBigEnough(min, min, false), true, 'at the minimum');
+  assert.equal(infraFootprintBigEnough(min - 0.01, min, false), false, 'just under, not yet');
+  assert.equal(infraFootprintBigEnough(min - 0.01, min, true), true, 'once built, held');
+  assert.equal(infraFootprintBigEnough(hold, min, true), true);
+  assert.equal(infraFootprintBigEnough(hold - 0.01, min, true), false, 'past the hold');
+});
+
+test('infraFootprintMarginM: a fraction of the camera height, half for a footprint not yet built', () => {
+  assert.equal(infraFootprintMarginM(30_000, true), 30_000 * INFRA_FOOTPRINT_MARGIN_RATIO);
+  assert.equal(infraFootprintMarginM(30_000, true), 4_500);
+  assert.equal(infraFootprintMarginM(30_000, false), 2_250);
+  assert.equal(infraFootprintMarginM(2_000, true), 300, 'scales with the view');
+  assert.equal(infraFootprintMarginM(-10, true), 0);
+  assert.equal(infraFootprintMarginM(Number.NaN, false), 0);
+});
+
+test('infraFrameCornerCos: the frame corner of a desktop view is 34 degrees off its axis', () => {
+  const cos = infraFrameCornerCos(DESKTOP_FOVY, 1.6);
+  assert.ok(Math.abs(cos - 0.8266) < 1e-3, `${cos}`);
+  // A 90 degree square view: the corner's tangent is the square root of 2.
+  assert.ok(Math.abs(infraFrameCornerCos(Math.PI / 2, 1) - 1 / Math.sqrt(3)) < 1e-12);
+  // Unreadable: a 60 degree square view.
+  assert.equal(infraFrameCornerCos(Number.NaN, Number.NaN), infraFrameCornerCos(Math.PI / 3, 1));
+});
+

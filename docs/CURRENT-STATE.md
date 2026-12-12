@@ -6323,6 +6323,25 @@ additional GPU samples or timers, when close-up tile detail refines the floor.
 These limits bound active stem work; they do not reduce the materialized entity
 count.
 
+Datacenter building footprints (ground fills) are built only for visible
+halls in frame at least half a CSS pixel across on screen, by each hall's own
+size and depth along the view, counted as large as perspective can draw it at
+the frame's corner. A fill draws by stencil, so a sub-pixel one still tints
+the pixel it lands on; only those under half a pixel are left out. The median
+hall (144 m) switches near 430 km straight down on a 1440 × 900 canvas and a
+1 km campus near 3,000 km. Once built, a fill is held down to its minimum over
+1.15. A hall on high ground not yet sampled is measured on the loaded terrain
+while the globe is shown. The frame is widened by 15 % of the camera's height
+for built fills and half that for new ones. The selected hall keeps its
+footprint at any height. Among the globe dots, and from where even the largest
+hall is too small anywhere in frame, with no hall selected, datacenters draw
+markers only, test no hall against the frame and start no Cesium geometry
+workers. A fill rebuild still building is not replaced by the next: changes
+made meanwhile, a newly selected hall
+included, come in one rebuild once it is drawn, so on a slow device a long pan
+still brings new halls in. Other local GeoJSON layers (dams, Data Library
+layers) still build every fill once.
+
 ## Keyboard interaction and focus
 
 - Keyboard focus rings are a global interface state and stay visible when a

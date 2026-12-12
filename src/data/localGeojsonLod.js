@@ -21,13 +21,17 @@
  * exactly the view where every feature piles onto the screen at once. Zoom in
  * and the in-view count falls naturally, so the budget opens back up.
  *
- * The engine keeps three concerns, all pure and individually testable:
+ * The engine keeps four concerns, all pure and individually testable:
  *   - BUDGET: camera height → how many stems may be active.
  *   - RANK: importance (the existing label-priority score) blended with a
  *     bounded proximity penalty, plus an incumbency bonus so the active set
  *     does not batch-swap on small camera moves.
  *   - EVICTION GRACE: a hysteresis planner (ported from cctvLod) so a stem at
  *     the budget edge does not blink in and out while the camera orbits.
+ *   - FOOTPRINTS: a layer given a minimum footprint size builds its polygon
+ *     fills only for features in frame that are at least that many pixels
+ *     across on screen. The selected feature keeps its fill at any height.
+ *     The frame test is in `localGeojsonCore.js`.
  */
 
 /* ------------------------------------------------------------------ *
@@ -413,4 +417,132 @@ export function shouldRecomputeInfraLod({
       ? motionEpsilonM
       : infraLodMotionEpsilonM(cameraHeightM);
   return { recompute: movedSq > epsilon * epsilon, lastProbeMs: now };
+}
+
+/* ------------------------------------------------------------------ *
+ * FOOTPRINTS
+ * ------------------------------------------------------------------ */
+
+/**
+ * Smallest on-screen size (CSS px across) at which a layer builds a
+ * polygon's footprint (its ground fill). A fill draws by stencil, so even a
+ * sub-pixel one tints the pixel it lands on; one under half a pixel across
+ * shows as at most that faint tint beside its marker, and it is not built.
+ * A straight-down view on a 1440 x 900 canvas with a 60 degree horizontal
+ * field of view (39.7 degrees vertical) spends 2 * h * tan(19.8 degrees) /
+ * 900 metres a CSS pixel from a height h, so the median bundled datacenter
+ * hall, 144 m corner to corner, is half a pixel across on the axis from
+ * 360 km; counted as at the frame's corner (`infraFootprintPx`), it is built
+ * from about 430 km, and a 1 km campus from about 3,000 km.
+ */
+export const INFRA_FOOTPRINT_MIN_PX = 0.5;
+
+/**
+ * Hysteresis, as a fraction. A built footprint is held until it shrinks to
+ * the minimum size over 1.15 (0.43 px for 0.5 px). Each change of the built
+ * set rebuilds its ground primitives, so a small zoom must not change it.
+ */
+export const INFRA_FOOTPRINT_HYSTERESIS = 0.15;
+
+/**
+ * How far past the frame edge a footprint may sit and still be built, as a
+ * fraction of the camera's height: 4.5 km from 30 km. A footprint not yet
+ * built gets half that margin to come in, so small pans do not rebuild the
+ * set and halls about to enter are built just before they do.
+ */
+export const INFRA_FOOTPRINT_MARGIN_RATIO = 0.15;
+
+/**
+ * Metres a CSS pixel spans per metre of depth (distance along the camera's
+ * forward axis, which is what perspective divides by), along the vertical
+ * of a `canvasHeightPx` tall canvas seen with a `fovy` (vertical, radians)
+ * field of view.
+ *
+ * @param {number} fovy
+ * @param {number} canvasHeightPx
+ * @returns {number}
+ */
+export function infraMetresPerPxPerM(fovy, canvasHeightPx) {
+  // Unreadable, a 60 degree vertical field of view, as the pose's `fovy`
+  // always is (vertical), not the wider angle the stems are sized by.
+  const angle = Number.isFinite(fovy) && fovy > 0 ? fovy : Math.PI / 3;
+  const height =
+    Number.isFinite(canvasHeightPx) && canvasHeightPx > 0
+      ? canvasHeightPx
+      : 1080;
+  return (2 * Math.tan(angle / 2)) / height;
+}
+
+/**
+ * At most how many CSS px across a footprint `diameterM` wide is, its
+ * nearest point `depthM` deep along the camera's forward axis, anywhere in
+ * a frame whose corner is `cornerCos` off that axis (`infraFrameCornerCos`).
+ * Perspective draws a length across the line of sight at that depth
+ * `diameterM / (depthM * metresPerPxPerM)` px long on the axis, and up to
+ * 1 / cos of its angle off the axis longer away from it (a length pointing
+ * away from the frame centre), so the size is divided by the corner's
+ * cosine: never smaller than it draws. A depth under 1 m counts as 1 m (the
+ * camera inside the footprint's bounds sees it very large).
+ *
+ * @param {number} diameterM
+ * @param {number} depthM
+ * @param {number} metresPerPxPerM From `infraMetresPerPxPerM`.
+ * @param {number} [cornerCos] From `infraFrameCornerCos`; 1 on the axis.
+ * @returns {number}
+ */
+export function infraFootprintPx(
+  diameterM,
+  depthM,
+  metresPerPxPerM,
+  cornerCos = 1,
+) {
+  return diameterM / (Math.max(depthM, 1) * metresPerPxPerM * cornerCos);
+}
+
+/**
+ * The cosine of the angle between the camera's forward axis and a corner of
+ * its frame: every point in frame at range `r` is at least `r` times this
+ * deep. Unreadable angles count as a 60 degree square view.
+ *
+ * @param {number} fovy Vertical field of view, radians.
+ * @param {number} aspectRatio Width over height.
+ * @returns {number}
+ */
+export function infraFrameCornerCos(fovy, aspectRatio) {
+  const tanY = Math.tan(
+    Number.isFinite(fovy) && fovy > 0 && fovy < Math.PI
+      ? fovy / 2
+      : Math.PI / 6,
+  );
+  const tanX =
+    tanY * (Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1);
+  return 1 / Math.sqrt(1 + tanX * tanX + tanY * tanY);
+}
+
+/**
+ * Whether a footprint this many px across is big enough to build: at least
+ * `minPx`, or, once built, at least `minPx` over 1.15.
+ *
+ * @param {number} px From `infraFootprintPx`.
+ * @param {number} minPx The layer's minimum.
+ * @param {boolean} built Built now.
+ * @returns {boolean}
+ */
+export function infraFootprintBigEnough(px, minPx, built) {
+  return px >= (built ? minPx / (1 + INFRA_FOOTPRINT_HYSTERESIS) : minPx);
+}
+
+/**
+ * How far past the frame edge a footprint may sit and still be built, from
+ * a camera `cameraHeightM` up.
+ *
+ * @param {number} cameraHeightM
+ * @param {boolean} built Built now (a wider margin holds it).
+ * @returns {number} Metres.
+ */
+export function infraFootprintMarginM(cameraHeightM, built) {
+  const margin =
+    Math.max(Number.isFinite(cameraHeightM) ? cameraHeightM : 0, 0) *
+    INFRA_FOOTPRINT_MARGIN_RATIO;
+  return built ? margin : margin / 2;
 }
