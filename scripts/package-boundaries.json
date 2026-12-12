@@ -6683,7 +6683,11 @@
       "src/app/recentImageryWorkflow.js",
       "src/ui/views/panels/RecentImageryRunPanel.vue",
       "src/ui/imageryHost.js",
-      "src/layers/recentImagery/placeArea.js"
+      "src/layers/recentImagery/placeArea.js",
+      "src/layers/aurora/rendering.js",
+      "src/layers/aurora/magneticLocalTime.js",
+      "src/layers/aurora/source.js",
+      "src/layers/aurora/index.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7669,7 +7673,10 @@
       "src/ui/vueRuntime.js",
       "src/worldFocus.js",
       "src/layers/recentImagery/sclCloud.js",
-      "src/layers/recentImagery/siteCloud.js"
+      "src/layers/recentImagery/siteCloud.js",
+      "src/layers/aurora/rendering.js",
+      "src/layers/aurora/magneticLocalTime.js",
+      "src/layers/aurora/index.js"
     ],
     "external": [
       "@jtarrio/signals",
