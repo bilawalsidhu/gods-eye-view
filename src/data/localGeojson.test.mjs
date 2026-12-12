@@ -2446,20 +2446,42 @@ test('a fill rebuild still building is not replaced; the changes made meanwhile 
   assert.equal(fills().replaced, 3);
 });
 
-test('a hall selected while a fill rebuild is building gets its fill at once', async (t) => {
+test('a hall selected while a fill rebuild is building waits for the next rebuild; selected when none is, it is added at once', async (t) => {
   let selected = null;
   const { env, fills, over, ids } = await drawnGrid(t, {
     services: { getSelectedEntityContext: () => selected },
   });
+  const select = (hall) => {
+    selected = {
+      layerId: 'local-datacenters',
+      id: `local-datacenters:${hall}`,
+    };
+  };
   env.preRender.raise();
   over(0.05);
-  assert.equal(fills().replaced, 1);
+  assert.equal(fills().rebuilds, 1);
   assert.ok(!ids().has('dc-140'), 'a hall far out of frame has no fill');
-  selected = { layerId: 'local-datacenters', id: 'local-datacenters:dc-140' };
+
+  // Adding a clamped fill rebuilds the set, which would drop the rebuild
+  // still building: the selected hall waits for the next.
+  select('dc-140');
   env.preRender.raise();
-  assert.ok(ids().has('dc-140'), 'the selection adds it on the next frame');
-  assert.ok(ids().has('dc-26'), 'beside the fills still building');
-  assert.equal(fills().replaced, 1, 'added to the set, not a new set');
+  assert.ok(!ids().has('dc-140'), 'not added while the rebuild builds');
+  assert.equal(fills().rebuilds, 1, 'the rebuild under way is left alone');
+  env.fake.draw.drawn(fills().spec.id);
+  env.preRender.raise();
+  assert.ok(ids().has('dc-140'), 'the next rebuild, once drawn, has it');
+  assert.ok(ids().has('dc-26'));
+  assert.equal(fills().rebuilds, 2, 'exactly one rebuild later');
+
+  // Nothing building: a newly selected hall is added at once.
+  env.fake.draw.drawn(fills().spec.id);
+  env.preRender.raise();
+  select('dc-141');
+  env.preRender.raise();
+  assert.ok(ids().has('dc-141'), 'added on the next frame');
+  assert.equal(fills().rebuilds, 3, 'by an upsert, which rebuilds the set');
+  assert.equal(fills().replaced, 2, 'not a new set');
 });
 
 test('a fill set hidden among the globe dots no longer holds the next rebuild back', async (t) => {

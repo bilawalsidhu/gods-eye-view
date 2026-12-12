@@ -101,7 +101,8 @@ fill once. Datacenters use `INFRA_FOOTPRINT_MIN_PX` (6 px: the median hall,
 1440 × 900 canvas with a 60° view; a 360 m hall from about 75 km). A
 presentation can set `datacenters.footprintMinPx`. Where sets say when they
 are drawn, a fill rebuild still building is never replaced: changes made
-meanwhile come in one rebuild once it is drawn. `getLodDiagnostics()`
+meanwhile, a hall selected included, come in one rebuild once it is drawn; with
+none building, a selected hall's fill is added at once. `getLodDiagnostics()`
 reports `footprints` (fills built) and `footprintsMeasured` (footprints the
 last plan measured). No footprint is measured from where even the largest,
 uncovered and on ground 9 km up, is under 1 px at the least depth anything in

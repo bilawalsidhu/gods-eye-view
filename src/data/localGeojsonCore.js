@@ -1210,13 +1210,18 @@ export function createLocalGeoJsonLayer(
       if (pins.length) drawn.sets.pins.upsert(pins.map(pinItem));
     }
     // The selected footprint is drawn at any height. An unbuilt one joins
-    // the set here so the upsert below adds it at once, even while a
-    // rebuild is still building: the set's items hold that rebuild's fills
-    // too, so the one rebuilt now draws them all. The next walk drops it
-    // once let go.
+    // the set here so the upsert below adds it at once. Adding one rebuilds
+    // the set, and a rebuild would drop one still building, so while one
+    // is, the selected fill waits for the next rebuild, planned once that
+    // one is drawn. The next walk drops it once let go.
     if (next?.part.kind === 'polygon' && !drawn.footprints.has(next)) {
-      drawn.footprints.add(next);
-      noteFootprintBuild(drawn, next.part.raised ? 'raised' : 'fills');
+      const role = next.part.raised ? 'raised' : 'fills';
+      if (drawn.footprintBuilding[role]) {
+        drawn.footprintReplan = true;
+      } else {
+        drawn.footprints.add(next);
+        noteFootprintBuild(drawn, role);
+      }
     }
     upsertFootprints(drawn, changed);
     drawn.sets.selection.set(next ? selectionOutlineItems(next) : []);

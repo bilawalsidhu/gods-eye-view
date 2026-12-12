@@ -6337,9 +6337,10 @@ new ones. The selected hall keeps its footprint at any height. Among the globe
 dots, and from where even the largest hall is under 1 px anywhere in frame,
 with no hall selected, datacenters draw markers only, test no hall against the
 frame and start no Cesium geometry workers. A fill rebuild still building is
-not replaced by the next: changes made meanwhile come in one rebuild once it
-is drawn, so on a slow device a long pan still brings new halls in. Other local
-GeoJSON layers (dams, Data Library layers) still build every fill once.
+not replaced by the next: changes made meanwhile, a newly selected hall
+included, come in one rebuild once it is drawn, so on a slow device a long pan
+still brings new halls in. Other local GeoJSON layers (dams, Data Library
+layers) still build every fill once.
 
 ## Keyboard interaction and focus
 

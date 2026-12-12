@@ -22,6 +22,10 @@ export function fakeDrawPort() {
       writes: 0,
       // How many times set replaced every item (a rebuild in the real port).
       replaced: 0,
+      // How many writes rebuild the set in the real port: each set, and each
+      // upsert that adds a clamped shape (a ground primitive is rebuilt to
+      // take it in).
+      rebuilds: 0,
       ready: new Set(),
       loadFailed: new Set(),
       drawn: new Set(),
@@ -38,10 +42,18 @@ export function fakeDrawPort() {
         write(() => {
           record.items.clear();
           record.replaced += 1;
+          record.rebuilds += 1;
           for (const item of items) record.items.set(item.id, item);
         }),
       upsert: (items) =>
         write(() => {
+          if (
+            items.some(
+              (item) =>
+                item.height === 'clampGround' && !record.items.has(item.id),
+            )
+          )
+            record.rebuilds += 1;
           for (const item of items) record.items.set(item.id, item);
         }),
       remove: (ids) =>
