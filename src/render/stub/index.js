@@ -41,6 +41,7 @@ import {
   toEcef,
   vec,
 } from './math.js';
+import { hypot2 } from '../../geo/vector.js';
 
 /** View sheets one icon set draws from (the contract's `IconItem.image`). */
 const MAX_SET_SHEETS = 2;
@@ -1206,7 +1207,7 @@ export function createStubRenderer(options = {}) {
         span > 0
           ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / span))
           : 0;
-      if (Math.hypot(a.x + dx * t - x, a.y + dy * t - y) <= slack) return true;
+      if (hypot2(a.x + dx * t - x, a.y + dy * t - y) <= slack) return true;
     }
     return inside;
   }
@@ -1547,7 +1548,7 @@ export function createStubRenderer(options = {}) {
         span > 0
           ? Math.max(0, Math.min(1, ((x - sa.x) * dx + (y - sa.y) * dy) / span))
           : 0;
-      const distance = Math.hypot(sa.x + dx * t - x, sa.y + dy * t - y);
+      const distance = hypot2(sa.x + dx * t - x, sa.y + dy * t - y);
       if (distance <= reach && distance < bestDistance) {
         bestDistance = distance;
         best = add(a, scale(sub(b, a), t));

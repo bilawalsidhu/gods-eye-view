@@ -4,7 +4,7 @@
  * accuracy of a few nanometres". Sub-millimetre within a zone.
  */
 
-import { RADIANS_PER_DEGREE as DEG } from '../../geo/vector.js';
+import { hypot2, RADIANS_PER_DEGREE as DEG } from '../../geo/vector.js';
 const A = 6378137;
 const F = 1 / 298.257223563;
 const N = F / (2 - F);
@@ -66,9 +66,9 @@ export const centralMeridian = (zone) => 6 * zone - 183;
 
 /** Tangent of the conformal latitude from the tangent of the geodetic one. */
 function conformalFromTan(tau) {
-  const root = Math.hypot(1, tau);
+  const root = hypot2(1, tau);
   const sigma = Math.sinh(E * Math.atanh((E * tau) / root));
-  return tau * Math.hypot(1, sigma) - sigma * root;
+  return tau * hypot2(1, sigma) - sigma * root;
 }
 
 /**
@@ -93,7 +93,7 @@ export function conformalTan(lat) {
  */
 export function projectParts(tauP, sinLam, cosLam, south, out) {
   const xiP = Math.atan2(tauP, cosLam);
-  const etaP = Math.asinh(sinLam / Math.hypot(tauP, cosLam));
+  const etaP = Math.asinh(sinLam / hypot2(tauP, cosLam));
   const s1 = Math.sin(2 * xiP);
   const c1 = Math.cos(2 * xiP);
   const ex = Math.exp(2 * etaP);

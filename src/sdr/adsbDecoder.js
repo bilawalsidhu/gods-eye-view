@@ -5,6 +5,7 @@ import {
   localAdsbFixIsPlausible,
   localAdsbSpeedLimitKt,
 } from '../sources/adsbRecords.js';
+import { hypot2 } from '../geo/vector.js';
 
 const MODE_S_POLYNOMIAL = 0xfff409;
 /** An aircraft with no CRC-valid message for this long is removed. */
@@ -241,7 +242,7 @@ function decodeVelocity(bytes) {
   const eastWest = (eastWestRaw - 1) * multiplier * (bit(bytes, 45) ? -1 : 1);
   const northSouth =
     (northSouthRaw - 1) * multiplier * (bit(bytes, 56) ? -1 : 1);
-  const speedKt = Math.hypot(eastWest, northSouth);
+  const speedKt = hypot2(eastWest, northSouth);
   const headingDeg = positiveModulo(
     (Math.atan2(eastWest, northSouth) * 180) / Math.PI,
     360,
