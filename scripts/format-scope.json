@@ -1963,5 +1963,6 @@
   "src/data/atcStreamPreference.js",
   "src/data/atcStreamPreference.test.mjs",
   "src/data/atcAudio.js",
-  "src/data/atcAudio.test.mjs"
+  "src/data/atcAudio.test.mjs",
+  "src/data/atcTrackedSeam.test.mjs"
 ]
