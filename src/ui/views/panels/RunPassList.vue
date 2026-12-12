@@ -23,6 +23,7 @@ import {
   cardPassIndex,
   groupLabel as groupHeading,
   groupPasses,
+  nowLabelLeft,
   imagesIt,
   passClock,
   passDays,
@@ -158,16 +159,38 @@ const scale = computed(() => {
   return [start, t('+{n} h', { n: formatNumber(hours.value / 2) }), t('+{n} h', { n: formatNumber(hours.value) })];
 });
 // "now" moves with the clock, its label kept clear of the two ends' labels
-// (centred no further out than 22% from either end); past the window the
-// middle is the run's time again.
-const nowMark = computed(() =>
-  bySatellite.value && past.value > 0 && past.value < 100
-    ? {
-        text: t('now {time}', { time: passClock(isoAt(now.value)) }),
-        at: `${Math.round(Math.min(78, Math.max(22, past.value)) * 10) / 10}%`,
-      }
-    : null,
-);
+// by their measured widths (before they are measured, centred no further out
+// than 22% from either end); past the window the middle is the run's time
+// again.
+const scaleEl = ref(null);
+const scaleSize = ref(null);
+function measureScale() {
+  const spans = scaleEl.value?.children;
+  if (spans?.length !== 3) return;
+  const width = (node) => node.getBoundingClientRect().width;
+  const size = { width: width(scaleEl.value), start: width(spans[0]), label: width(spans[1]), end: width(spans[2]) };
+  const was = scaleSize.value;
+  if (!was || Object.keys(size).some((key) => size[key] !== was[key])) scaleSize.value = size;
+}
+const nowText = computed(() => t('now {time}', { time: passClock(isoAt(now.value)) }));
+const nowMark = computed(() => {
+  if (!(bySatellite.value && past.value > 0 && past.value < 100)) return null;
+  const left = nowLabelLeft(past.value, scaleSize.value);
+  return {
+    text: nowText.value,
+    at: left == null ? `${Math.round(Math.min(78, Math.max(22, past.value)) * 10) / 10}%` : `${Math.round(left)}px`,
+  };
+});
+let scaleObserver = null;
+watch(scaleEl, (el, old) => {
+  if (old) scaleObserver?.unobserve(old);
+  if (!el) return;
+  if (!scaleObserver && typeof ResizeObserver === 'function') scaleObserver = new ResizeObserver(measureScale);
+  scaleObserver?.observe(el);
+});
+// The labels' words change with the clock and the language.
+watch(() => `${nowText.value} ${scale.value.join(' ')}`, measureScale, { flush: 'post' });
+onBeforeUnmount(() => scaleObserver?.disconnect());
 const days = computed(() => passDays(entries.value));
 const several = computed(() => new Set(entries.value.map(({ item }) => runText(item.label))).size > 1);
 
@@ -397,7 +420,7 @@ function pick(index) {
         ></span>
         <span v-if="bySatellite && past > 0 && past < 100" class="run-passes__now" :style="{ insetInlineStart: `${past}%` }"></span>
       </div>
-      <p class="run-passes__scale">
+      <p ref="scaleEl" class="run-passes__scale">
         <span><bdi dir="ltr">{{ scale[0] }}</bdi></span
         ><span v-if="nowMark" class="run-passes__scale-now" data-run-scale-now :style="{ '--at': nowMark.at }"
           ><bdi dir="ltr">{{ nowMark.text }}</bdi></span

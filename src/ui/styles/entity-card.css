@@ -2808,6 +2808,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 .run-passes__scale span {
   position: absolute;
   top: 0;
+  white-space: nowrap;
 }
 
 .run-passes__scale span:nth-child(1) {

@@ -96,6 +96,23 @@ const SENSOR_TYPES = {
 export const groupLabel = (key, name) =>
   key === 'type' && Object.hasOwn(SENSOR_TYPES, name) ? t(SENSOR_TYPES[name]) : name;
 
+/**
+ * Where the moving "now" label's centre goes on the scale, in px from its
+ * inline start: on the now line at `pct`% of `width`, kept `gap` px clear of
+ * the two end labels by the widths measured (`start`, `end`, its own
+ * `label`); centred when there is no room. Null before anything is measured.
+ * @param {number} pct
+ * @param {?{width: number, start: number, end: number, label: number}} size
+ * @returns {?number}
+ */
+export function nowLabelLeft(pct, size, gap = 6) {
+  if (!(size?.width > 0 && size.label > 0)) return null;
+  const min = size.start + gap + size.label / 2;
+  const max = size.width - size.end - gap - size.label / 2;
+  if (min > max) return size.width / 2;
+  return Math.min(max, Math.max(min, (pct / 100) * size.width));
+}
+
 /** The time a satellite's row shows, sorts and is grouped by. */
 export const satelliteTime = (item) => item.time ?? item.window.from;
 

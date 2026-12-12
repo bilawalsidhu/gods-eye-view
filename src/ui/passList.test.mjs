@@ -2,10 +2,12 @@
 // time goes by or a row is picked, and the facts it lists for that pass.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   barTicks,
   cardPassIndex,
   groupPasses,
+  nowLabelLeft,
   passDays,
   passEntries,
   passFacts,
@@ -248,4 +250,21 @@ test('in Coming up, a group with a pass still to come leads one whose passes are
     ],
     'the group with the next pass comes first (and so opens); Others last',
   );
+});
+
+test('the moving "now" label keeps clear of the end labels by its measured width', () => {
+  // A 295 px bar, "10:30 PM" 46 px at each end, "maintenant 19:32" 90 px.
+  const size = { width: 295, start: 46, end: 46, label: 90 };
+  assert.equal(nowLabelLeft(50, size), 147.5, 'in the middle it sits on the now line');
+  assert.equal(nowLabelLeft(10, size), 46 + 6 + 45, 'near the start it stops past the start label');
+  assert.equal(nowLabelLeft(95, size), 295 - 46 - 6 - 45, 'near the end it stops before the end label');
+  assert.equal(nowLabelLeft(10, { width: 120, start: 46, end: 46, label: 90 }), 60, 'with no room, centred');
+  assert.equal(nowLabelLeft(10, { width: 0, start: 0, end: 0, label: 0 }), null, 'unmeasured: the percent clamp');
+  assert.equal(nowLabelLeft(10, null), null);
+});
+
+test('the scale labels never wrap', () => {
+  const css = readFileSync(new URL('./styles/entity-card.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.run-passes__scale span \{[^}]*\}/)?.[0] ?? '';
+  assert.match(rule, /white-space:\s*nowrap/);
 });
