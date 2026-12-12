@@ -1,5 +1,7 @@
 import { createReticleFootprint } from './footprint.js';
-import * as Cesium from 'cesium';
+import { canvasOf, findCamera, findQuery } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
+import { approxDistanceKm } from '../../data/approxDistance.js';
 import {
   deriveFetchCenter,
   clampBoundsAroundCenter,
@@ -13,8 +15,25 @@ import {
   FETCH_DEBOUNCE,
 } from './policy.js';
 
-export function createViewport({ state: layerState, services, parts, source }) {
+export function createViewport({ state: layerState, parts }) {
   const reticleFootprint = createReticleFootprint();
+
+  /**
+   * The renderer's camera and query ports for the layer's scene: the bound
+   * renderer's, or those the Cesium adapter builds over a viewer with no
+   * renderer bound.
+   */
+  const cameraPort = () => findCamera(layerState._viewer);
+  const queryPort = () => findQuery(layerState._viewer);
+
+  /** The canvas size in CSS pixels, as the layer has always read it. */
+  function canvasSize() {
+    const canvas = canvasOf(layerState._viewer);
+    return {
+      width: canvas.clientWidth || canvas.width,
+      height: canvas.clientHeight || canvas.height,
+    };
+  }
   // ─── Camera Monitoring ─────────────────────────────────────
 
   /**
@@ -23,8 +42,8 @@ export function createViewport({ state: layerState, services, parts, source }) {
    */
 
   function getCameraAltitude() {
-    const carto = layerState._viewer.camera.positionCartographic;
-    return carto ? carto.height : Infinity;
+    const height = cameraPort()?.pose().height;
+    return Number.isFinite(height) ? height : Infinity;
   }
 
   /**
@@ -34,14 +53,7 @@ export function createViewport({ state: layerState, services, parts, source }) {
    */
 
   function getViewBounds() {
-    const rect = layerState._viewer.camera.computeViewRectangle();
-    if (!rect) return null;
-    return {
-      south: Cesium.Math.toDegrees(rect.south),
-      west: Cesium.Math.toDegrees(rect.west),
-      north: Cesium.Math.toDegrees(rect.north),
-      east: Cesium.Math.toDegrees(rect.east),
-    };
+    return cameraPort()?.viewRectangle() ?? null;
   }
 
   /**
@@ -59,33 +71,18 @@ export function createViewport({ state: layerState, services, parts, source }) {
    */
 
   function getFetchCenter() {
-    const carto = layerState._viewer.camera.positionCartographic;
-    if (!carto) return null;
-    const nadirLat = Cesium.Math.toDegrees(carto.latitude);
-    const nadirLon = Cesium.Math.toDegrees(carto.longitude);
-
-    let hitLat;
-    let hitLon;
-    const canvas = layerState._viewer.scene.canvas;
-    const width = canvas.clientWidth || canvas.width;
-    const height = canvas.clientHeight || canvas.height;
-    if (width > 0 && height > 0) {
-      const hit = layerState._viewer.camera.pickEllipsoid(
-        new Cesium.Cartesian2(width / 2, height / 2),
-        Cesium.Ellipsoid.WGS84,
-      );
-      if (hit) {
-        const hitCarto = Cesium.Cartographic.fromCartesian(hit);
-        hitLat = Cesium.Math.toDegrees(hitCarto.latitude);
-        hitLon = Cesium.Math.toDegrees(hitCarto.longitude);
-      }
-    }
+    const pose = cameraPort()?.pose();
+    if (!pose || !Number.isFinite(pose.lat) || !Number.isFinite(pose.lon))
+      return null;
+    const nadirLat = pose.lat;
+    const nadirLon = pose.lon;
+    const hit = groundAtViewCentre(layerState._viewer);
 
     return deriveFetchCenter({
       nadirLat,
       nadirLon,
-      hitLat,
-      hitLon,
+      hitLat: hit?.lat,
+      hitLon: hit?.lon,
       maxPullKm: MAX_LOOKAT_PULL_KM,
     });
   }
@@ -101,25 +98,6 @@ export function createViewport({ state: layerState, services, parts, source }) {
       lat: (bounds.south + bounds.north) / 2,
       lon: (bounds.west + bounds.east) / 2,
     };
-  }
-
-  /**
-   * Approximate great-circle distance between two points in kilometres.
-   *
-   * Uses an equirectangular projection (cosine correction on longitude)
-   * with the 111 km/degree approximation. Sufficient for the small
-   * viewport-center shifts being compared.
-   *
-   * @param {{lat:number, lon:number}} a - First point.
-   * @param {{lat:number, lon:number}} b - Second point.
-   * @returns {number} Distance in kilometres.
-   */
-
-  function distanceKm(a, b) {
-    const dLat = (a.lat - b.lat) * 111;
-    const avgLat = ((a.lat + b.lat) / 2) * (Math.PI / 180);
-    const dLon = (a.lon - b.lon) * 111 * Math.cos(avgLat);
-    return Math.sqrt(dLat * dLat + dLon * dLon);
   }
 
   /**
@@ -183,6 +161,9 @@ export function createViewport({ state: layerState, services, parts, source }) {
       layerState._fetching = false;
       layerState._flowPending = 0;
       layerState._roadError = null;
+      // Nothing is drawn up here, cached or not.
+      layerState._flowStale = false;
+      layerState._flowOldestTileAt = null;
       parts.animation.clearDots();
       layerState._lastBounds = null;
       layerState._lastViewCenter = null;
@@ -196,7 +177,10 @@ export function createViewport({ state: layerState, services, parts, source }) {
         if (!layerState._enabled) return;
         const alt = getCameraAltitude();
         if (alt > ACTIVATION_ALTITUDE) return onCameraChanged();
-        const footprint = reticleFootprint(layerState._viewer, alt);
+        const footprint = reticleFootprint(
+          { camera: cameraPort(), query: queryPort(), ...canvasSize() },
+          alt,
+        );
         const bounds = footprint || getViewBounds();
         if (!bounds) return;
         const center = footprint ? null : getFetchCenter();
@@ -206,14 +190,19 @@ export function createViewport({ state: layerState, services, parts, source }) {
             ? clampBoundsAroundCenter(bounds, center)
             : clampBounds(bounds));
         const previous = layerState._lastBounds;
+        const shown = getBoundsCenter(clamped);
         const sameCoverage = clamped.coverage
           ? previous?.coverage?.key === clamped.coverage.key &&
             previous.coverage.viewKey === clamped.coverage.viewKey
           : previous &&
             layerState._lastViewCenter &&
             boundsOverlap(clamped, previous, OVERLAP_THRESHOLD) &&
-            distanceKm(getBoundsCenter(clamped), layerState._lastViewCenter) <
-              MIN_CENTER_SHIFT_KM;
+            approxDistanceKm(
+              shown.lat,
+              shown.lon,
+              layerState._lastViewCenter.lat,
+              layerState._lastViewCenter.lon,
+            ) < MIN_CENTER_SHIFT_KM;
         if (
           sameCoverage &&
           !layerState._roadPartial &&
@@ -237,12 +226,7 @@ export function createViewport({ state: layerState, services, parts, source }) {
     );
   }
   return {
-    getCameraAltitude,
-    getViewBounds,
-    getFetchCenter,
     getBoundsCenter,
-    distanceKm,
-    boundsOverlap,
     clampBounds,
     onCameraChanged,
   };
