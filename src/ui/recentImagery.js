@@ -462,11 +462,8 @@ export function createRecentImageryPanel({
     const objectUrl = candidate.thumbnail?.objectUrl || null;
     const shown = status === 'present' && Boolean(objectUrl);
     if (shown) imaged.add(candidate.key);
-    const flag = candidate.preview
-      ? t('PREVIEW')
-      : candidate.pending
-        ? t('LOADING')
-        : '';
+    // A previewed day shows by its outline; START HERE is its only badge.
+    const flag = candidate.pending && !candidate.preview ? t('LOADING') : '';
     const recommended = snapshot.recommended?.key === candidate.key;
     const empty = status === 'empty';
     const chips = ['a', 'b'].map((slotId) => {

@@ -625,7 +625,7 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
   assert.equal(states.length, 12);
 });
 
-test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the chips follow the mode without moving', async (t) => {
+test('cards carry thumbnail, date, sensor, cloud and START HERE, no PREVIEW flag; the chips follow the mode without moving', async (t) => {
   const f = fixture(t);
   await f.ready();
   f.thumbnails.setStatus(S18, 'present');
@@ -640,7 +640,9 @@ test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the ch
   assert.equal(f.part(s18, 'ri-card-cloud').textContent, '12% cloud');
   assert.equal(f.part(s18, 'ri-card-start').hidden, false);
   assert.match(f.part(s18, 'ri-card-start').title, /Newest low-cloud day/);
-  assert.equal(f.part(s18, 'ri-card-flag').textContent, 'PREVIEW');
+  // Previewed: the card's outline says so; START HERE is its only badge.
+  assert.equal(s18.classList.contains('preview'), true);
+  assert.equal(f.part(s18, 'ri-card-flag').hidden, true, 'no PREVIEW flag');
   assert.equal(
     f.part(f.card(V21), 'ri-card-cloud').textContent,
     'cloud unknown',
