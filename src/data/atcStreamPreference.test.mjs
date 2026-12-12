@@ -29,21 +29,24 @@ function fakeStorage({
     removeItem: (k) => map.delete(k),
     _map: map,
   };
-  if (throwOnAccess) {
-    globalThis.window = Object.defineProperty({}, 'localStorage', {
-      get() {
-        throw new DOMException('blocked', 'SecurityError');
-      },
-    });
-  } else {
-    globalThis.window = { localStorage: storage };
-  }
+  Object.defineProperty(
+    globalThis,
+    'localStorage',
+    throwOnAccess
+      ? {
+          configurable: true,
+          get() {
+            throw new DOMException('blocked', 'SecurityError');
+          },
+        }
+      : { configurable: true, value: storage },
+  );
   return storage;
 }
 
 beforeEach(() => fakeStorage());
 afterEach(() => {
-  delete globalThis.window;
+  delete globalThis.localStorage;
 });
 
 test('an https stream URL is accepted and normalised', () => {
@@ -123,7 +126,7 @@ test('what comes OUT of storage is re-validated', () => {
 
 test('reading the localStorage PROPERTY can throw, and that is survivable', () => {
   // Not the getItem call — the property access itself, under blocked site
-  // data. This is the trap src/layers/cctv/model.js documents.
+  // data.
   fakeStorage({ throwOnAccess: true });
   assert.equal(readStreamUrl(), null);
   // ...and a write still reports success, because the URL is good even if it
@@ -148,8 +151,8 @@ test('a full or blocked storage does not refuse the URL', () => {
   assert.equal(readStreamUrl(), null, 'and it simply is not remembered');
 });
 
-test('with no window at all nothing throws', () => {
-  delete globalThis.window;
+test('with no storage at all nothing throws', () => {
+  delete globalThis.localStorage;
   assert.equal(readStreamUrl(), null);
   assert.equal(writeStreamUrl('https://sdr.example.org/atc.mp3').ok, true);
   assert.equal(writeStreamUrl(null).ok, true);

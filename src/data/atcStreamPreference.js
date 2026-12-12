@@ -17,11 +17,12 @@
 //      silent failure into a sentence. `blob:`, `data:` and `javascript:` are
 //      refused for the obvious reason.
 //   2. STORAGE CAN THROW ON ACCESS. Under some privacy settings reading the
-//      `window.localStorage` PROPERTY itself raises SecurityError, before any
-//      getItem call — the same trap `src/layers/cctv/model.js` guards. Every
-//      path here tolerates storage being absent, broken, or full, and the
-//      feature works without it; the URL is simply forgotten between visits.
+//      `localStorage` PROPERTY itself raises SecurityError, before any getItem
+//      call, which `browserStorage()` absorbs. Every path here tolerates
+//      storage being absent, broken, or full, and the feature works without
+//      it; the URL is simply forgotten between visits.
 
+import { browserStorage } from '../browserStorage.js';
 import { msg } from '../i18n/marker.js';
 
 const STORAGE_KEY = 'gev.atc.streamUrl';
@@ -29,22 +30,6 @@ const STORAGE_KEY = 'gev.atc.streamUrl';
 /** Longest URL accepted. Real stream URLs are far shorter; this is a guard
  * against a paste of something that is not a URL at all. */
 const MAX_URL_LENGTH = 2048;
-
-/**
- * `window.localStorage` when it is safely reachable, else null.
- *
- * NB: the property ACCESS itself throws SecurityError when site data is
- * blocked, so the try must wrap the access and not just the call.
- * @returns {Storage|null} Usable storage, or null.
- */
-function safeStorage() {
-  try {
-    if (typeof window === 'undefined') return null;
-    return window.localStorage || null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Check a pasted stream URL without storing it.
@@ -91,7 +76,7 @@ export function validateStreamUrl(candidate) {
  * @returns {string|null} The stored URL, or null when absent or no longer valid.
  */
 export function readStreamUrl() {
-  const storage = safeStorage();
+  const storage = browserStorage();
   if (!storage) return null;
   let stored = null;
   try {
@@ -113,7 +98,7 @@ export function readStreamUrl() {
  *   true and only persistence is lost.
  */
 export function writeStreamUrl(candidate) {
-  const storage = safeStorage();
+  const storage = browserStorage();
   if (candidate === null || String(candidate ?? '').trim() === '') {
     try {
       storage?.removeItem(STORAGE_KEY);
