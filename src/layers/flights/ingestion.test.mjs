@@ -236,4 +236,5 @@ test('regional flight coverage belongs to the applied request, then clears for a
   };
   await probe.update();
   assert.equal(probe.feed._loadedCountArea, null);
+  assert.equal(probe.feed._worldwideCount, 0);
 });

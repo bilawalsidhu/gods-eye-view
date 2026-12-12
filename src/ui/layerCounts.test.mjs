@@ -702,7 +702,13 @@ test('a layer on whose snapshot covers the world counts with each poll, not the 
       kindOf: () => 'items',
     }).find(({ id }) => id === 'flights');
   // A poll whose snapshot covers the world (loadedCountArea null).
-  const polled = { count: 11_227, lastUpdate: 590_000, loadedCountArea: null };
+  // Drawn: 10,950 (a category hidden); in the snapshot: 11,227.
+  const polled = {
+    count: 10_950,
+    worldwideCount: 11_227,
+    lastUpdate: 590_000,
+    loadedCountArea: null,
+  };
   // On, from a worldwide feed: the poll's count and time, still worldwide.
   const on = tile({ id: 'flights', enabled: true, stats: polled }, 'nominal');
   assert.equal(on.count, 11_227);
@@ -753,13 +759,13 @@ test('a layer on whose snapshot covers the world counts with each poll, not the 
     }),
     summary.flights,
   );
-  // A layer whose own count is not the world's keeps its summary.
+  // A layer that reports no world count (only what it draws) keeps its summary.
   assert.equal(
     worldwideCountOf(
       { state: { counts: { 'ais-live-vessels': { count: 5, at: 1 } } } },
       'ais-live-vessels',
       'nominal',
-      { count: 9, lastUpdate: 2, loadedCountArea: { radiusKm: 50 } },
+      { count: 9, lastUpdate: 2, loadedCountArea: null },
     ).count,
     5,
   );

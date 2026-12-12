@@ -23,19 +23,23 @@ export const usesLoadedCount = (id, tone) =>
 /**
  * A layer's own count when it is the whole world's, `{count, at}`: a layer
  * whose snapshot covers the world (`loadedCountArea` null, as the live source
- * contract says) counts everything each poll, newer than the worldwide summary
- * fetched every half hour. Null otherwise, while the layer counts what it
+ * contract says) reports the world's count each poll (`worldwideCount`, every
+ * record before filters), newer than the worldwide summary fetched every half
+ * hour. Null otherwise, while the layer counts what it
  * loaded (`usesLoadedCount`), and while it has counted nothing.
  * @param {string} id @param {string|null|undefined} tone
- * @param {{count?: number, lastUpdate?: number, loadedCountArea?: object|null}|null|undefined} stats - The layer's, while it is on.
+ * @param {{worldwideCount?: number|null, lastUpdate?: number, loadedCountArea?: object|null, atMs?: number}|null|undefined} stats - The layer's, while it is on.
  */
 export function ownWorldwideCount(id, tone, stats) {
   if (!stats || stats.loadedCountArea !== null || usesLoadedCount(id, tone))
     return null;
   // Following the world clock to another time, its count is that time's.
   if (Number.isFinite(stats.atMs)) return null;
-  if (!(stats.count > 0) || !Number.isFinite(stats.lastUpdate)) return null;
-  return { count: stats.count, at: stats.lastUpdate };
+  // The world's count, not what is drawn: hidden categories and contacts
+  // another layer draws still count.
+  const count = stats.worldwideCount;
+  if (!(count > 0) || !Number.isFinite(stats.lastUpdate)) return null;
+  return { count, at: stats.lastUpdate };
 }
 
 /** The newer of a layer's own worldwide count and the summary's: a feed that has failed since keeps no older count over a newer summary. */

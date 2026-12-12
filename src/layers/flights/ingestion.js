@@ -159,6 +159,12 @@ export function createIngestion({
             : undefined;
       if (!timed) feed._appliedSeq = Math.max(feed._appliedSeq, seq);
       feed._count = accepted.count;
+      // Every aircraft in a snapshot of the world, before any category or
+      // layer hides one: the world's count (layerCounts ownWorldwideCount).
+      feed._worldwideCount =
+        feed._loadedCountArea === null && Array.isArray(snapshot.records)
+          ? snapshot.records.length
+          : null;
       // Freshness belongs to the source snapshot, not the moment this browser
       // received a cached 200 response.
       feed._lastUpdate = sourceEpochMs;
@@ -225,6 +231,7 @@ export function createFlightFeed(source) {
   feed._lastStatus = null;
   feed._lastSource = source?.label || 'Aircraft';
   feed._lastCoverage = 'worldwide upstream snapshot';
+  feed._worldwideCount = null;
   feed._trackingRefreshEpoch = 0;
   // Live polls in the order they started, and the latest one applied.
   feed._acquireSeq = 0;
