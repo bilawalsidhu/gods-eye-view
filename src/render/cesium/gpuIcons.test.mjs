@@ -1613,7 +1613,12 @@ test('view sheets and iconTrueSize are offered on WebGL 2, not on WebGL 1', () =
   const webgl1 = gpuIconCapabilities({ context: { webgl2: false } });
   assert.equal(webgl1.includes('viewSheets'), false);
   assert.equal(webgl1.includes('iconTrueSize'), false);
-  assert.deepEqual(webgl1, ['columns', 'motionSegments', 'courseGlide']);
+  assert.deepEqual(webgl1, [
+    'columns',
+    'motionSegments',
+    'courseGlide',
+    'iconMoves',
+  ]);
 });
 
 test('trueSizeM, dissolve, tintToModel and alignGroundPlane write to style4 and lift the set onto the GPU', () => {
