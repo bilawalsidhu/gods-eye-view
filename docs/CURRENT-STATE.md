@@ -6157,12 +6157,11 @@ single hue.
 Selecting a stemmed marker plays a shared three-phase collapse-then-zoom
 transition (`createAtlasSelectionCollapse`, `src/data/atlasMarkers.js`) across
 CCTV, ALPR, installations, datacenters and dams:
-
 - **Collapse** (`ATLAS_SELECT_COLLAPSE_MS = 240 ms`, `easeInOutCubic`): the orb
   descends its stem to the ground anchor with zero frames showing a flat badge
   while the stem is still visible.
 - **Handoff** (`ATLAS_SELECT_HANDOFF_MS = 160 ms`): camera flight (`easing:
-'cubicInOut'`) begins once the orb reaches the ground point; under
+  'cubicInOut'`) begins once the orb reaches the ground point; under
   `prefers-reduced-motion: reduce`, collapse completes in 0 ms and flight starts
   immediately.
 - **Bloom / Release**: the flat focus-bracket badge blooms over 220 ms at the
