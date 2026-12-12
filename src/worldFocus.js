@@ -4,6 +4,7 @@
 import { WGS84, toRadians } from './geo/index.js';
 import { findCamera, findQuery } from './render/rendererOf.js';
 import { flyKeepingView } from './data/clickSelect.js';
+import { hypot3 } from './geo/vector.js';
 
 export const WORLD_FOCUS_REQUEST_EVENT = 'gev:world-request-focus';
 export const WORLD_CLICK_FOCUS_DURATION_SEC = 1.9;
@@ -41,7 +42,7 @@ export function isValidWorldFocusTarget(detail) {
   // These targets are surface-anchored Earth positions. Merely
   // finite coordinates near the ECEF origin cannot be flown to, and must be
   // rejected before the camera policy releases a current follow owner.
-  const magnitude = Math.hypot(position.x, position.y, position.z);
+  const magnitude = hypot3(position.x, position.y, position.z);
   return Number.isFinite(magnitude) && magnitude >= WGS84.radii.z * 0.95;
 }
 

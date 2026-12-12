@@ -3,7 +3,7 @@ import {
   fromDegreesInto,
   toLonLatH,
 } from '../../geo/ellipsoid.js';
-import { distance } from '../../geo/vector.js';
+import { distance, hypot2 } from '../../geo/vector.js';
 import { heightsOf } from '../../queries/heights.js';
 import { findCamera, findFrame, findGlobe } from '../../render/rendererOf.js';
 import { vesselViewArea } from './cameraArea.js';
@@ -120,7 +120,7 @@ export function createTracking({ vesselState, services, parts: components }) {
     const last = record ? lastLevels.get(record) : undefined;
     if (!last) return undefined;
     const cosLat = Math.cos((lat * Math.PI) / 180);
-    const metres = Math.hypot(
+    const metres = hypot2(
       (lat - last.lat) * 111_320,
       (lon - last.lon) * 111_320 * cosLat,
     );
@@ -335,7 +335,7 @@ export function createTracking({ vesselState, services, parts: components }) {
         continue;
       let dLon = record.lon - area.lon;
       dLon -= 360 * Math.round(dLon / 360);
-      const km = Math.hypot(
+      const km = hypot2(
         (record.lat - area.lat) * 111.32,
         dLon * 111.32 * cosLat,
       );

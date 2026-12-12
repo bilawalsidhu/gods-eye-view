@@ -768,6 +768,8 @@ test('a scheduled update leaves a failed view alone until its retry time; a new 
 });
 
 test('the first update resolves on the first answer, or after five seconds', async (t) => {
+  // The five-second cap never runs out unless the test moves the clock.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let release;
   const slow = new Promise((resolve) => {
     release = resolve;
@@ -776,12 +778,7 @@ test('the first update resolves on the first answer, or after five seconds', asy
     openaq: () => slow,
     national: station('national', CAPE_TOWN, CAPE_TOWN_VALUES),
   });
-  const pending = layer.update();
-  const first = await Promise.race([
-    pending,
-    new Promise((resolve) => setTimeout(() => resolve('waiting'), 50)),
-  ]);
-  assert.equal(first, true);
+  assert.equal(await layer.update(), true);
   assert.equal(
     layer.getProviderStates().find((s) => s.id === 'openaq').status,
     'loading',
@@ -791,19 +788,21 @@ test('the first update resolves on the first answer, or after five seconds', asy
   await flush();
   assert.equal(layer.getStats().count, 2);
 
-  t.mock.timers.enable({ apis: ['setTimeout'] });
   const silent = cardHarness({
     openaq: () => new Promise(() => {}),
     national: () => new Promise(() => {}),
   });
   const capped = silent.layer.update();
   await flush();
-  t.mock.timers.tick(5_000);
-  const after = await Promise.race([
-    capped,
-    new Promise((resolve) => setImmediate(() => resolve('waiting'))),
-  ]);
-  assert.equal(after, true);
+  const next = () =>
+    Promise.race([
+      capped,
+      new Promise((resolve) => setImmediate(() => resolve('waiting'))),
+    ]);
+  t.mock.timers.tick(4_999);
+  assert.equal(await next(), 'waiting', 'not before five seconds');
+  t.mock.timers.tick(1);
+  assert.equal(await next(), true);
   assert.equal(silent.layer.getRowControls().summary.status, 'Loading');
   silent.layer.disable();
 });

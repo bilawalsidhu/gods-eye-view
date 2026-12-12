@@ -34,6 +34,8 @@
  * length is built only when a view first draws it.
  */
 
+import { hypot3 } from '../geo/vector.js';
+
 /** Sprite width in SVG units; heads are drawn in the top 48 x 48 square. */
 const UNITS = 48;
 /** Raster scale over SVG units: a 48-unit sprite rasterises at 96 px. */
@@ -844,8 +846,8 @@ export function atlasPosePitch(pose) {
   const p = pose?.position;
   const d = pose?.direction;
   if (!p || !d) return Number.NaN;
-  const pLen = Math.hypot(p.x, p.y, p.z);
-  const dLen = Math.hypot(d.x, d.y, d.z);
+  const pLen = hypot3(p.x, p.y, p.z);
+  const dLen = hypot3(d.x, d.y, d.z);
   if (!(pLen > 0) || !(dLen > 0)) return Number.NaN;
   const sine = (p.x * d.x + p.y * d.y + p.z * d.z) / (pLen * dLen);
   return Math.asin(Math.max(-1, Math.min(1, sine)));

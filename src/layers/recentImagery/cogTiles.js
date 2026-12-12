@@ -6,7 +6,7 @@
 import { unwrapRing } from '../../data/areaGeometry.js';
 import { tileToBBox } from '../../data/tomtomTiles.js';
 import { metresPerPixel } from '../../library/relief.js';
-import { RADIANS_PER_DEGREE as DEG } from '../../geo/vector.js';
+import { hypot2, RADIANS_PER_DEGREE as DEG } from '../../geo/vector.js';
 import { pointInPolygon, boxSideKm, ringBounds } from './model.js';
 import {
   centralMeridian,
@@ -224,7 +224,7 @@ function previewMesh(unit, box, east, size) {
           f = y0 - (b * u + d * v);
         pieces.push({ rect: [x0, y0, x1, y1], transform: [a, b, c, d, e, f] });
         const error = (x, y, [u, v]) =>
-          Math.hypot(a * u + c * v + e - x, b * u + d * v + f - y);
+          hypot2(a * u + c * v + e - x, b * u + d * v + f - y);
         worst = Math.max(
           worst,
           error(x1, y1, corners.subarray(se, se + 2)),
