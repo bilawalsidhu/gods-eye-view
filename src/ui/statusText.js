@@ -27,6 +27,14 @@ const FEED_ERRORS = new Set([
   msg('OpenSky auth invalid'),
   msg('OpenSky auth failed'),
 ]);
+/** A FIRMS cache age ("<1h", "3h", "2d") in the UI language. */
+function firmsCacheAge(age, count, unit) {
+  if (age === '<1h') return t('<1h', { context: 'age' });
+  return unit === 'h'
+    ? t('{count}h', { context: 'age', count })
+    : t('{count}d', { context: 'age', count });
+}
+
 const FEED_ERROR_PATTERNS = [
   // Street Level provider errors (providers/{kartaview,panoramax}/source.js),
   // ahead of the generic "<source> HTTP <status>".
@@ -72,6 +80,40 @@ const FEED_ERROR_PATTERNS = [
         '{count} CelesTrak groups unavailable',
         { count: formatNumber(Number(groups)) },
       ),
+  ],
+  // Street Traffic running on simulated flow because the live flow failed
+  // (traffic/model.js trafficFeedPresentation); the reason is from flow.js.
+  [
+    /^SIMULATED — (.+)$/,
+    ([, reason]) =>
+      t('SIMULATED — {reason}', { reason: translateKnown(reason) }),
+  ],
+  // NASA FIRMS served from past-TTL cache (firms/queries.js getStats), with
+  // the cache age as "<1h", "3h" or "2d".
+  [
+    /^STALE · cached (<1h|(\d+)([hd]))$/,
+    ([, age, count, unit]) =>
+      t('STALE · cached {age}', { age: firmsCacheAge(age, count, unit) }),
+  ],
+  // AIS feed states with a number or the server's detail in them
+  // (vessels/queries.js deriveAisFeedError); the fixed ones are catalog keys.
+  [
+    /^feed silent (\d+)s — no AIS data$/,
+    ([, seconds]) => t('feed silent {seconds}s — no AIS data', { seconds }),
+  ],
+  [
+    /^feed down — retrying slowly \(attempt (\d+)\)$/,
+    ([, attempt]) =>
+      t('feed down — retrying slowly (attempt {attempt})', { attempt }),
+  ],
+  [
+    /^reconnecting to feed… \(attempt (\d+)\)$/,
+    ([, attempt]) =>
+      t('reconnecting to feed… (attempt {attempt})', { attempt }),
+  ],
+  [
+    /^feed unavailable \((.+)\)$/,
+    ([, detail]) => `${t('feed unavailable')} (${detail})`,
   ],
   [
     /^(.+) feed unavailable$/,
