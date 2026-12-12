@@ -9988,6 +9988,7 @@
   "render": {
     "exports": [
       "./geo/screenCluster",
+      "./render/camera/anchoredZoom",
       "./render/camera/events",
       "./render/camera/followTransition",
       "./render/conformance",
@@ -10026,6 +10027,7 @@
       "src/geo/vector.js",
       "src/layers/wind/model.js",
       "src/layers/wind/streamlines.js",
+      "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
       "src/render/camera/followTransition.js",
       "src/render/color.js",
