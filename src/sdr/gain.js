@@ -40,6 +40,71 @@ export const HACKRF_GAIN_STEPS_DB = Object.freeze({
   vga: Object.freeze(Array.from({ length: 32 }, (_, step) => step * 2)),
 });
 
+// Gain tables from libairspy v1.0.10. See THIRD_PARTY_NOTICES.md.
+// libairspy lists each stage from the highest preset step to the lowest.
+const AIRSPY_GAIN_PRESETS = {
+  linearity: {
+    lna: [
+      14, 14, 14, 13, 12, 10, 9, 9, 8, 9, 8, 6, 5, 3, 1, 0, 0, 0, 0, 0, 0, 0,
+    ],
+    mixer: [
+      12, 12, 11, 9, 8, 7, 6, 6, 5, 0, 0, 1, 0, 0, 2, 2, 1, 1, 1, 1, 0, 0,
+    ],
+    vga: [
+      13, 12, 11, 11, 11, 11, 11, 10, 10, 10, 10, 10, 10, 10, 10, 10, 9, 8, 7,
+      6, 5, 4,
+    ],
+  },
+  sensitivity: {
+    lna: [
+      14, 14, 14, 14, 14, 14, 14, 14, 14, 13, 12, 12, 9, 9, 8, 7, 6, 5, 3, 2, 1,
+      0,
+    ],
+    mixer: [
+      12, 12, 12, 12, 11, 10, 10, 9, 9, 8, 7, 4, 4, 4, 3, 2, 2, 1, 0, 0, 0, 0,
+    ],
+    vga: [13, 12, 11, 10, 9, 8, 7, 6, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+  },
+};
+
+function isGainStep(value, max) {
+  return Number.isInteger(value) && value >= 0 && value <= max;
+}
+
+/**
+ * Resolve a gain selection to Airspy register steps and independent AGC flags.
+ * @param {{mode:'linearity'|'sensitivity', step:number} | {mode:'free', lna:number,
+ *   mixer:number, vga:number, lnaAgc:boolean, mixerAgc:boolean}} settings
+ * @returns {{lna:number, mixer:number, vga:number, lnaAgc:boolean, mixerAgc:boolean}|null}
+ */
+export function airspyGainRegisters(settings) {
+  const { mode } = settings ?? {};
+  if (mode === 'linearity' || mode === 'sensitivity') {
+    const preset = AIRSPY_GAIN_PRESETS[mode];
+    const max = preset.lna.length - 1;
+    if (!isGainStep(settings.step, max)) return null;
+    const index = max - settings.step;
+    return {
+      lna: preset.lna[index],
+      mixer: preset.mixer[index],
+      vga: preset.vga[index],
+      lnaAgc: false,
+      mixerAgc: false,
+    };
+  }
+  if (mode !== 'free') return null;
+  const { lna, mixer, vga, lnaAgc, mixerAgc } = settings;
+  if (
+    !isGainStep(lna, 14) ||
+    !isGainStep(mixer, 15) ||
+    !isGainStep(vga, 15) ||
+    typeof lnaAgc !== 'boolean' ||
+    typeof mixerAgc !== 'boolean'
+  )
+    return null;
+  return { lna, mixer, vga, lnaAgc, mixerAgc };
+}
+
 /** Accept only hardware-supported settings. Select inputs provide strings. */
 export function normalizeHackrfGain(stage, value) {
   if (stage === 'amp') return typeof value === 'boolean' ? value : null;

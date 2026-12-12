@@ -5,6 +5,7 @@ import {
   HACKRF_GAIN_DEFAULTS,
   SDR_GAIN_DEFAULTS,
   SDR_GAIN_STORAGE_KEY,
+  airspyGainRegisters,
   normalizeSdrGain,
   readHackrfGainSettings,
   readSdrGainSettings,
@@ -76,4 +77,51 @@ test('a stored ADS-B gain wins over the 28.0 dB default', () => {
     [SDR_GAIN_STORAGE_KEY]: JSON.stringify({ fm: 36.4 }),
   });
   assert.deepEqual(readSdrGainSettings(onlyFm), { fm: 36.4, adsb: 28.0 });
+});
+
+test('Airspy preset steps follow libairspy and disable both AGCs', () => {
+  for (const [mode, step, lna, mixer, vga] of [
+    ['linearity', 0, 0, 0, 4],
+    ['linearity', 10, 6, 1, 10],
+    ['sensitivity', 0, 0, 0, 4],
+    ['sensitivity', 10, 12, 4, 5],
+    ['linearity', 21, 14, 12, 13],
+    ['sensitivity', 21, 14, 12, 13],
+  ]) {
+    assert.deepEqual(airspyGainRegisters({ mode, step }), {
+      lna,
+      mixer,
+      vga,
+      lnaAgc: false,
+      mixerAgc: false,
+    });
+  }
+  for (const step of [-1, 22, 0.5, '10', NaN]) {
+    assert.equal(airspyGainRegisters({ mode: 'linearity', step }), null);
+  }
+});
+
+test('Airspy Free mode preserves register steps and validates each gain and AGC', () => {
+  const stages = { lna: 14, mixer: 15, vga: 15, lnaAgc: true, mixerAgc: false };
+  const free = { mode: 'free', ...stages };
+  assert.deepEqual(airspyGainRegisters(free), stages);
+  assert.deepEqual(
+    airspyGainRegisters({ ...free, lnaAgc: false, mixerAgc: true }),
+    {
+      ...stages,
+      lnaAgc: false,
+      mixerAgc: true,
+    },
+  );
+  for (const change of [
+    { lna: 15 },
+    { mixer: 16 },
+    { vga: -1 },
+    { lnaAgc: 1 },
+    { mixerAgc: null },
+    { mode: 'auto' },
+  ]) {
+    assert.equal(airspyGainRegisters({ ...free, ...change }), null);
+  }
+  assert.equal(airspyGainRegisters(null), null);
 });
