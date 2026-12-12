@@ -133,51 +133,55 @@ class PaceMark {
 }
 
 /**
- * Ids marked since the last flush, in the order marked, each once. A `Set`
- * emptied every frame gives up its table and grows one again; this keeps its
- * list and, per id, the turn it was last marked in (a number written over in
- * place), so marking and flushing a frame's dots allocates nothing.
+ * Ids marked since the last flush, in the order last marked, each once, as a
+ * `Set` keeps them. A `Set` emptied every frame gives up its table and grows
+ * one again; this keeps its list and, per id, the slot it was last marked in
+ * (a number written over in place), so marking and flushing a frame's dots
+ * allocates nothing. An id unmarked and marked again moves to the end.
  */
 class MarkedIds {
   constructor() {
     this.ids = [];
     this.count = 0;
-    this.marks = new Map();
-    this.turn = 1;
+    this.slots = new Map();
   }
 
-  /** Mark `id`, once a turn. */
+  /** Mark `id`, once until the next flush. */
   add(id) {
-    if (this.marks.get(id) === this.turn) return;
-    this.marks.set(id, this.turn);
+    const slot = this.slots.get(id);
+    if (slot !== undefined && slot < this.count && this.ids[slot] === id)
+      return;
+    this.slots.set(id, this.count);
     this.ids[this.count++] = id;
   }
 
-  /** Unmark `id`: it is not flushed this turn. */
+  /** Unmark `id`: it is not flushed. */
   delete(id) {
-    this.marks.delete(id);
+    this.slots.delete(id);
   }
 
-  /** Whether `id` is still marked this turn, unmarking it (each is taken once). */
-  take(id) {
-    if (this.marks.get(id) !== this.turn) return false;
-    this.marks.set(id, 0);
+  /** Whether `id` is marked in `slot`, unmarking it: each is taken once. */
+  take(id, slot) {
+    if (this.slots.get(id) !== slot) return false;
+    this.slots.set(id, -1);
     return true;
   }
 
-  /** Whether anything was marked this turn (some may have been unmarked since). */
+  /** Whether anything was marked since the last flush (some may be unmarked since). */
   get size() {
     return this.count;
   }
 
-  /** Start a new turn: nothing marked. */
+  /** Nothing marked. */
   clear() {
     this.count = 0;
-    if (this.turn < 0x3fffffff) this.turn++;
-    else {
-      this.marks.clear();
-      this.turn = 1;
-    }
+  }
+
+  /** Nothing marked, and no id remembered: for a set or catalog let go. */
+  forget() {
+    this.count = 0;
+    this.ids.length = 0;
+    this.slots.clear();
   }
 }
 
@@ -367,7 +371,8 @@ export function createRendering({
     sets = null;
     layerState._sets = null;
     trackedDot = null;
-    dirty.clear();
+    dirty.forget();
+    flushItems.length = 0;
     gone.clear();
     cleared = false;
   }
@@ -773,7 +778,7 @@ export function createRendering({
       let count = 0;
       for (let i = 0; i < dirty.count; i++) {
         const noradId = dirty.ids[i];
-        if (!dirty.take(noradId)) continue;
+        if (!dirty.take(noradId, i)) continue;
         const item = layerState._points.get(noradId);
         if (item) flushItems[count++] = item;
       }
@@ -868,7 +873,8 @@ export function createRendering({
   /** Remove every dot. */
   function _clearPoints() {
     layerState._points.clear();
-    dirty.clear();
+    dirty.forget();
+    flushItems.length = 0;
     gone.clear();
     coreSeekRemaining = 0;
     cleared = true;
@@ -1726,20 +1732,28 @@ export function createRendering({
     _flushPoints();
   }
 
+  /**
+   * Whether a dot is spotlight-highlighted. Asked only when no focus pass is
+   * needed otherwise; forEach, not for...of, whose iterator results are
+   * garbage a frame.
+   */
+  function _anyPointHighlighted() {
+    let any = false;
+    layerState._points.forEach((point) => {
+      if (point?._spotlightHighlighted) any = true;
+    });
+    return any;
+  }
+
   function _updatePointFocus(nowMs) {
     if (spotlightPositionsDirty && layerMatchesSpotlightTarget('satellites')) {
       _syncSpotlight();
     }
     const target = getFocusTarget();
-    let hasHighlighted = false;
-    // forEach, not for...of: the loop's iterator results are garbage a frame.
-    layerState._points.forEach((point) => {
-      if (point?._spotlightHighlighted) hasHighlighted = true;
-    });
     if (
       !layerState._params.showPoints ||
       (!focusPassIsNeeded(target, layerState._activeFocusCount, 'satellites') &&
-        !hasHighlighted)
+        !_anyPointHighlighted())
     ) {
       paceFading = false;
       return;

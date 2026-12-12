@@ -4,4 +4,4 @@
     - The dots changed in a frame are marked in a kept list, not a `Set` emptied and refilled every frame, which allocated about 32 KB a frame.
     - A dot's pace mark is a class of its own, and the time it was last reckoned for is kept on its point, not on the catalog entry. Each write of those was boxed, about 37 KB a frame.
     - `Map` loops walk keys rather than entries.
-  (Sameh Khamis, #PR).
+  (Sameh Khamis, #2335).

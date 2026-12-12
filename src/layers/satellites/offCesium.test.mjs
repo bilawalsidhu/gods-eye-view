@@ -520,3 +520,61 @@ test('the focus pass projects every dot in one call and dims the dot under the f
     unbind();
   }
 });
+
+test('a frame sends each changed dot once, in the order last changed, and none removed since', () => {
+  const viewer = {};
+  const { unbind } = bindFakeDraw(viewer);
+  try {
+    const state = {
+      now: Date.now,
+      _points: new Map(),
+      _orbitPaths: new Map(),
+      _catalog: new Map(),
+      _viewer: viewer,
+      _trackedNorad: null,
+      _enabled: false,
+    };
+    const rendering = createRendering({
+      state,
+      services: {
+        focus: {
+          focusNowMs: (ms) => ms,
+          getFocusTarget: () => null,
+          focusPassIsNeeded: () => false,
+        },
+      },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
+    });
+    rendering._attach(viewer);
+    const sent = [];
+    const points = state._sets.points;
+    const upsert = points.upsert.bind(points);
+    points.upsert = (items, options) => {
+      sent.push(items.map((item) => item.id));
+      return upsert(items, options);
+    };
+    const style = POINT_STYLES.iss;
+    rendering._addPoint(1, { x: 1, y: 0, z: 0 }, style);
+    rendering._addPoint(2, { x: 2, y: 0, z: 0 }, style);
+    rendering._addPoint(3, { x: 3, y: 0, z: 0 }, style);
+    rendering._removePoint(1);
+    rendering._addPoint(1, { x: 4, y: 0, z: 0 }, style);
+    rendering._movePoint(2, { x: 5, y: 0, z: 0 });
+    rendering._removePoint(3);
+    rendering._preRenderTick({ frame: 1 });
+    assert.deepEqual(sent, [['2', '1']]);
+    // The next frame sends only what changed since.
+    rendering._movePoint(1, { x: 6, y: 0, z: 0 });
+    rendering._preRenderTick({ frame: 2 });
+    assert.deepEqual(sent, [['2', '1'], ['1']]);
+    rendering._preRenderTick({ frame: 3 });
+    assert.equal(sent.length, 2, 'nothing changed, nothing sent');
+    rendering._detach(viewer);
+  } finally {
+    unbind();
+  }
+});
