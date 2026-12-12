@@ -1462,6 +1462,49 @@ test('a comparison started while the ground is still loading lines up with the f
   assert.equal(f.snap().split, 0.7);
 });
 
+test('of two framings of one box, the newer flies even when its ground comes first', async () => {
+  const answers = [];
+  const f = fixture({
+    groundOf: () => new Promise((resolve) => answers.push(resolve)),
+  });
+  const flights = [];
+  const deg = (rad) => (rad * 180) / Math.PI;
+  Object.assign(f.viewer, {
+    canvas: {
+      clientWidth: 1000,
+      clientHeight: 500,
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        right: 1000,
+        bottom: 500,
+      }),
+    },
+  });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy: 1 },
+    flyTo: (options) => flights.push(options),
+  });
+  await f.ready();
+  const older = f.layer.flyToBox({
+    insetsFor: () => ({ left: 400, right: 0, top: 0, bottom: 0 }),
+  });
+  const newer = f.layer.flyToBox({ insetsFor: () => ({}) });
+  answers[1](0);
+  answers[0](0);
+  assert.equal(await older, null, 'the older framing is dropped');
+  assert.ok((await newer) > 0);
+  assert.equal(flights.length, 1);
+  const landed = Cesium.Ellipsoid.WGS84.cartesianToCartographic(
+    flights[0].destination,
+  );
+  // Over the box's centre: the newer framing had no panels.
+  const centre = (BOX.west + BOX.east) / 2;
+  assert.ok(Math.abs(deg(landed.longitude) - centre) < 1e-3);
+  f.layer.setMode('basemap');
+  assert.equal(f.snap().split, 0.5);
+});
+
 test('flyToBox frames the box from the ground under it, not sea level', async () => {
   const asked = [];
   let ground = 3600;
