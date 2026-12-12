@@ -14,6 +14,7 @@ import { askTrackedGround, observeLiveAircraft } from './placed.js';
 import { aircraftCategory } from '../../data/aircraftClass.js';
 import {
   historyAfterTrail,
+  liveFixesAfterTrail,
   mergeAircraftTimelineFixes,
   recordsGeoid,
 } from '../../data/timelineHistory.js';
@@ -218,6 +219,33 @@ export function createFlightSnapshotRenderer({
             });
         meta.turnRateDps = 0;
       } else {
+        // A tracked aircraft's live record may carry its recent fixes: its
+        // trail runs through each of them, the newest included, and the
+        // record's own report joins the trail only past them.
+        const carried = isTracked
+          ? liveFixesAfterTrail(
+              flightState._trailFixes,
+              observation,
+              meta,
+              meta.velocity,
+              {
+                geoidHeight: recordsGeoid(records),
+                groundFloor,
+                // As the track keeps a waypoint's altitude (tracking.js
+                // `_backfillTrail`): above zero.
+                hasAltitude: (altitudeM) => altitudeM > 0,
+              },
+            )
+          : null;
+        for (const entry of carried?.entries ?? [])
+          tracking._appendTrailFix(clone(entry.position), entry.epochMs, {
+            nullAltitude: entry.inventedHeight,
+            onGround: entry.onGround,
+            track: entry.track,
+          });
+        // Every fix it carries, held already or not: a report no newer than
+        // them would step back along the trail.
+        const carriedThroughMs = carried?.throughMs ?? -Infinity;
         // Append to position history stamped with the FEED's fix epoch
         // (time_position), not client receipt time — OpenSky positions arrive
         // 5-15s stale and receipt-time stamping is what caused the
@@ -264,7 +292,7 @@ export function createFlightSnapshotRenderer({
           // ground stands on its own cell's floor in the trail, never at the record's
           // height (a geoid stand-in or a neighbouring cell's floor), and is left out
           // until that floor is known.
-          if (isTracked)
+          if (isTracked && fixEpochMs > carriedThroughMs)
             tracking._appendTrailFix(clone(position), fixEpochMs, {
               nullAltitude: meta.renderAltitudeInvented === true,
               onGround: meta.onGround === true,

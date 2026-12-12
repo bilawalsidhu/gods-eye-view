@@ -50,6 +50,65 @@ export const TRAIL_RUN_JOIN_MAX_MS = 120_000;
 /** @constant {number} ...and this close in distance (km). */
 export const TRAIL_RUN_JOIN_MAX_KM = 3;
 
+/**
+ * Which points of `points` stand alone: those of a run in the air with no
+ * altitude (`heightM` null, not `onGround`) that do not join the line. A run
+ * joins the line where it is next to a ground point, or one low over a known
+ * floor (within STALE_HOLD_MAX_HEIGHT_M, the height a contact counts as
+ * landing or taking off at): a take-off roll, the end of an approach. Only
+ * the part of the run within TRAIL_RUN_JOIN_MAX_MS and TRAIL_RUN_JOIN_MAX_KM
+ * of that point joins it, resting on the floor; the rest of the run is a
+ * dropout and stands alone, so a long gap is never drawn along the ground.
+ * Every other point is not alone.
+ * @param {Array<{lat: number, lon: number, timeMs: number, onGround?: boolean,
+ *   heightM: number|null}>} points - In time order; heights over the
+ *   ellipsoid.
+ * @param {Array<number|null>} floors - Each point's floor height, null where
+ *   unknown.
+ * @returns {boolean[]}
+ */
+export function noHeightRunsAlone(points, floors) {
+  const count = points.length;
+  const noHeight = (i) => !points[i].onGround && points[i].heightM == null;
+  const nearTo = (k, anchor) => {
+    const a = points[k];
+    const b = points[anchor];
+    return (
+      Math.abs(a.timeMs - b.timeMs) <= TRAIL_RUN_JOIN_MAX_MS &&
+      approxDistanceKm(a.lat, a.lon, b.lat, b.lon) <= TRAIL_RUN_JOIN_MAX_KM
+    );
+  };
+  const lowOrGround = (i) => {
+    const { onGround, heightM } = points[i];
+    return (
+      onGround === true ||
+      (heightM != null &&
+        floors[i] != null &&
+        heightM - floors[i] < STALE_HOLD_MAX_HEIGHT_M)
+    );
+  };
+  const alone = new Array(count).fill(false);
+  for (let start = 0; start < count;) {
+    if (!noHeight(start)) {
+      start += 1;
+      continue;
+    }
+    let end = start;
+    while (end < count && noHeight(end)) end += 1;
+    // The part that joins point `start - 1` (from its start) and point `end`
+    // (back from its end); `[from, to)` stays alone.
+    let from = start;
+    let to = end;
+    if (start > 0 && lowOrGround(start - 1))
+      while (from < end && nearTo(from, start - 1)) from += 1;
+    if (end < count && lowOrGround(end))
+      while (to > from && nearTo(to - 1, end)) to -= 1;
+    alone.fill(true, from, to);
+    start = end;
+  }
+  return alone;
+}
+
 /** A height that moves less than this keeps its vertex: a re-read floor
  *  jitters by centimetres, and an unchanged vertex is not drawn again. */
 const SAME_HEIGHT_M = 0.25;
@@ -161,47 +220,6 @@ export async function floorTrailHistory({
     }),
   );
   const count = waypoints.length;
-  // A run of points in the air with no altitude joins the line where it is
-  // next to a ground point, or one low over a known floor (within
-  // STALE_HOLD_MAX_HEIGHT_M, the height a contact counts as landing or
-  // taking off at): a take-off roll, the end of an approach. Only the part
-  // of the run within TRAIL_RUN_JOIN_MAX_MS and TRAIL_RUN_JOIN_MAX_KM of that
-  // point joins it; the rest of the run is a dropout and stands alone, so a
-  // long gap is never drawn along the ground.
-  const nearTo = (k, anchor) => {
-    const a = waypoints[k];
-    const b = waypoints[anchor];
-    return (
-      Math.abs(a.timeMs - b.timeMs) <= TRAIL_RUN_JOIN_MAX_MS &&
-      approxDistanceKm(a.lat, a.lon, b.lat, b.lon) <= TRAIL_RUN_JOIN_MAX_KM
-    );
-  };
-  /** Each run of no-altitude points, `[start, end)`. */
-  const runs = [];
-  for (let i = 0; i < count;) {
-    if (!waypoints[i].noHeight) {
-      i += 1;
-      continue;
-    }
-    let end = i;
-    while (end < count && waypoints[end].noHeight) end += 1;
-    runs.push([i, end]);
-    i = end;
-  }
-  /**
-   * The part of the run `[start, end)` that joins point `start - 1` (from
-   * its start) and point `end` (back from its end), each only where
-   * `joins(anchor)` holds: `[from, to)` is what stays alone.
-   */
-  const joinedPart = (start, end, joins) => {
-    let from = start;
-    let to = end;
-    if (start > 0 && joins(start - 1))
-      while (from < end && nearTo(from, start - 1)) from += 1;
-    if (end < count && joins(end))
-      while (to > from && nearTo(to - 1, end)) to -= 1;
-    return { from, to };
-  };
   // Heights on the floor as it reads now: the rendered mesh where a poll has
   // sampled it, else the bare-earth DEM (`cachedGroundFloor`).
   const layout = () => {
@@ -212,20 +230,7 @@ export async function floorTrailHistory({
     const heights = waypoints.map(({ onGround, heightM }, i) =>
       floorAltitudeM(onGround ? null : heightM, floors[i]),
     );
-    const lowOrGround = (i) => {
-      const { onGround, heightM } = waypoints[i];
-      return (
-        onGround ||
-        (heightM != null &&
-          floors[i] != null &&
-          heightM - floors[i] < STALE_HOLD_MAX_HEIGHT_M)
-      );
-    };
-    const alone = new Array(count).fill(false);
-    for (const [start, end] of runs) {
-      const { from, to } = joinedPart(start, end, lowOrGround);
-      alone.fill(true, from, to);
-    }
+    const alone = noHeightRunsAlone(waypoints, floors);
     let cold = 0;
     for (let i = 0; i < count; i++)
       if (floors[i] == null && waypoints[i].restsOnFloor) cold += 1;
