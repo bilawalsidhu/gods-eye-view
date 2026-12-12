@@ -61,6 +61,27 @@ test('partial feed controls distinguish incomplete records from stale data and o
   assert.equal(presentLayerToggle(layer).text, 'OFF');
 });
 
+test('a row at a past time ages its data from that time', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  const at = Date.now() - 365 * 86_400_000;
+  const layer = {
+    id: 'weather-radar',
+    enabled: true,
+    lifecycleState: 'enabled',
+    stats: {
+      count: 1,
+      source: 'NOAA MRMS',
+      sourceVerbatim: true,
+      lastUpdate: at - 10 * 60_000,
+      atMs: at,
+    },
+  };
+  assert.equal(
+    LayerPanel.prototype._buildMetaText(layer),
+    'NOAA MRMS · 10m ago',
+  );
+});
+
 test('a stale row dates cached data by its oldest tile, not the last load', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   const panel = LayerPanel.prototype;

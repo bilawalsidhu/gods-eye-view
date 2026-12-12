@@ -189,6 +189,8 @@ export type Capability =
   | 'keepEarthFramed'
   /** Explore-mode north-up heading lock on user gestures (`controls.northLocked`). */
   | 'northLock'
+  /** Wheel zooms anchored on the selected subject (`controls.zoomAnchor`). */
+  | 'zoomAnchor'
   /** Height sampling against tiles and terrain. */
   | 'sampleHeight'
   /** Ray casts against tiles and terrain. */

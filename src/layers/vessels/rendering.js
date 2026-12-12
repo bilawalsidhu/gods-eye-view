@@ -30,6 +30,7 @@ import {
   rendererOf,
 } from '../../render/rendererOf.js';
 import { poseSignature } from '../../render/camera/poseSignature.js';
+import { floorNearEye } from '../flights/recordPolicy.js';
 import { createIconBook } from '../../render/motion/iconBook.js';
 import { hasRealName, vesselIdFromEntry } from './cards.js';
 import {
@@ -607,7 +608,19 @@ export function createRendering({
     if (!groundFloor) return airM;
     const groundM = groundFloor.cachedGroundFloor(lat, lon);
     if (!Number.isFinite(groundM)) {
-      groundFloor.warmGroundFloor([{ lat, lon }]);
+      // A station hidden at this camera height (`isAidCulled`) is not asked
+      // for: from a whole-globe view none is drawn, so no terrain is fetched
+      // for one. Coming down asks for them (`updateVisibility`).
+      if (kind === 'station') {
+        if (!stationGroundHeld(record))
+          groundFloor.warmGroundFloor([{ lat, lon }]);
+      } else if (aircraftGroundWanted(record, lat, lon)) {
+        groundFloor.warmGroundFloor([{ lat, lon }]);
+        // Asked: the visibility pass does not ask for this cell again while
+        // it stays near.
+        const visual = visualRecords.get(record);
+        if (visual) visual.groundAskedCell = stationCellKey(lat, lon);
+      }
       return airM;
     }
     return aircraft
@@ -1118,6 +1131,91 @@ export function createRendering({
   }
 
   let lastAidsHidden = false;
+
+  /** The camera as `stationGroundHeld` and `aircraftGroundWanted` last read
+   *  it (at most every 50 ms): the point under it, its height, and whether
+   *  aids and stations are hidden there. */
+  const groundEye = {
+    readAtMs: Number.NEGATIVE_INFINITY,
+    lat: null,
+    lon: null,
+    heightKm: 0,
+    aidsHidden: false,
+  };
+
+  /** Read the camera into `groundEye` when the last reading is over 50 ms old:
+   *  the visibility pass's can be from before a climb. */
+  function readGroundEye() {
+    const nowMs = performance.now();
+    if (nowMs - groundEye.readAtMs <= 50) return groundEye;
+    let pose = null;
+    try {
+      pose = state.viewer ? findCamera(state.viewer)?.pose?.() : null;
+    } catch {
+      pose = null;
+    }
+    return noteGroundEye(pose, nowMs);
+  }
+
+  /** Note the camera at `pose` (read at `nowMs`) into `groundEye`. */
+  function noteGroundEye(pose, nowMs = performance.now()) {
+    groundEye.readAtMs = nowMs;
+    groundEye.lat = Number.isFinite(pose?.lat) ? pose.lat : null;
+    groundEye.lon = Number.isFinite(pose?.lon) ? pose.lon : null;
+    groundEye.heightKm = Number.isFinite(pose?.height) ? pose.height / 1000 : 0;
+    groundEye.aidsHidden = pose ? areAidsHidden(pose) : lastAidsHidden;
+    return groundEye;
+  }
+
+  /**
+   * Whether a station placed now is hidden at the camera's height (as
+   * `isAidCulled`), so it does not ask for its ground: from a whole-globe
+   * view none is drawn. Coming down asks for them (`updateVisibility`).
+   */
+  function stationGroundHeld(record) {
+    if (record === state.selectedRecord) return false;
+    return readGroundEye().aidsHidden;
+  }
+
+  /**
+   * Whether a search-and-rescue aircraft at `lat`/`lon` asks for the ground
+   * under it, as Flights asks for its aircraft's (`floorNearEye`): selected,
+   * or within 150 km of the camera, its height counted for one reporting its
+   * altitude and along the ground for one that does not. From a whole-globe
+   * view, where a few tens of metres cannot be seen, none far off does; the
+   * visibility pass asks once the camera comes near.
+   */
+  function aircraftGroundWanted(record, lat, lon) {
+    if (record === state.selectedRecord) return true;
+    const eye = readGroundEye();
+    const heightKm = Number.isFinite(record?.altitudeM) ? eye.heightKm : 0;
+    return floorNearEye(eye.lat, eye.lon, heightKm, lat, lon);
+  }
+
+  /**
+   * Ask for the ground under stations not known yet (`noteGround`): on
+   * coming down to where they are drawn, the ones the layer holds; for a
+   * share link's restore, its own station. Their cells arriving draws them
+   * (the visibility pass places them again).
+   * @param {Iterable<object>} records
+   */
+  function warmStationGround(records) {
+    if (!groundFloor) return;
+    const points = [];
+    for (const record of records) {
+      if (!onGround(record)) continue;
+      const visual = visualRecords.get(record);
+      if (visual?.groundUnknown !== true) continue;
+      // A row moved with no poll behind it has no drawn place (NaN).
+      const drawn =
+        Number.isFinite(visual.drawnLat) && Number.isFinite(visual.drawnLon);
+      points.push({
+        lat: drawn ? visual.drawnLat : record.lat,
+        lon: drawn ? visual.drawnLon : record.lon,
+      });
+    }
+    if (points.length) groundFloor.warmGroundFloor(points);
+  }
 
   /** Whether `record` is hidden as a wide-altitude unselected aid/buoy. */
   function isAidCulled(record, aidsHidden = lastAidsHidden, cls = null) {
@@ -2241,7 +2339,13 @@ export function createRendering({
       // Icons cull and rotate on the GPU; this pass only picks the cards and
       // remembers which vessels the horizon leaves in view for focus.
       if (pose) vesselState._lastCamPoseSig = poseSignature(pose);
+      const aidsWereHidden = lastAidsHidden;
       lastAidsHidden = areAidsHidden(pose);
+      // The pass's own camera reading, for what asks for its ground below.
+      if (pose) noteGroundEye(pose);
+      // Down to where stations are drawn: their ground is asked for now.
+      if (aidsWereHidden && !lastAidsHidden)
+        warmStationGround(state.records.all);
       const occluder = makeOccluder(pose);
       const labelCandidates = [];
       // The time the clock pass drew (a playing clock's time moves on within
@@ -2468,6 +2572,32 @@ export function createRendering({
           if (spotlightVisit('ais-live-vessels', primaryId, record, aliasId)) {
             spotlightMatchedCount += 1;
           }
+        }
+        // A search-and-rescue aircraft the camera came near asks for its
+        // ground once per cell (aircraftGroundWanted), again only after
+        // leaving and coming back; its cell arriving places it below. One
+        // moved with no poll behind it has no drawn place (NaN): its report's.
+        if (
+          visual.groundWatched &&
+          cls.kind === 'aircraft' &&
+          !Number.isFinite(visual.groundM)
+        ) {
+          const drawn =
+            Number.isFinite(visual.drawnLat) &&
+            Number.isFinite(visual.drawnLon);
+          const askLat = drawn ? visual.drawnLat : record.lat;
+          const askLon = drawn ? visual.drawnLon : record.lon;
+          if (
+            Number.isFinite(askLat) &&
+            Number.isFinite(askLon) &&
+            aircraftGroundWanted(record, askLat, askLon)
+          ) {
+            const cell = stationCellKey(askLat, askLon);
+            if (visual.groundAskedCell !== cell) {
+              groundFloor.warmGroundFloor([{ lat: askLat, lon: askLon }]);
+              visual.groundAskedCell = cell;
+            }
+          } else visual.groundAskedCell = null;
         }
         // The ground under it changed since it was placed (its cell arrived,
         // or a reading of the drawn tiles replaced the bare earth): it moves
@@ -2802,6 +2932,7 @@ export function createRendering({
   }
   return {
     getVisual,
+    warmStationGround,
     iconPosition,
     drawnPositionNow,
     forgetClockStep,

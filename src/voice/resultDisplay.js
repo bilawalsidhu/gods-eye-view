@@ -599,11 +599,15 @@ function imageryCard(result) {
   return {
     display: {
       title: shown
-        ? `${spokenLabel(shown.source, 32)} · ${shown.date}`
+        ? result.before && result.before.source !== shown.source
+          ? `${spokenLabel(result.before.source, 32)} · ${result.before.date} → ${spokenLabel(shown.source, 32)} · ${shown.date}`
+          : `${spokenLabel(shown.source, 32)} · ${result.before ? `${result.before.date} → ` : ''}${shown.date}`
         : t('No matching imagery'),
       lines: lines.filter(Boolean),
       chips:
-        shown && !shown.onMap ? [{ label: shownFeedState('loading') }] : [],
+        shown && (!shown.onMap || result.before?.onMap === false)
+          ? [{ label: shownFeedState('loading') }]
+          : [],
       notes: notesOf(display.caveat).map(shownNote),
     },
     referents: [],

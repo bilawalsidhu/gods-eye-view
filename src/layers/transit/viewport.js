@@ -48,8 +48,8 @@ export function createViewport({ state, services, parts, source }) {
 
   /**
    * Read the server's feed catalog once per layer instance, when the source
-   * has one (`getFeeds`), the first time the camera is low enough for feeds
-   * to load. A server may serve feeds this build does not
+   * has one (`getFeeds`), once the layer is on: its feeds are polled below
+   * the altitude gate and marked above it. A server may serve feeds this build does not
    * register; once the catalog answers, those it describes fully are
    * polled too (transitFeedsWithCatalog), and every registered feed stays
    * as it is. Until it answers, or when it fails, the registry's feeds are
@@ -173,11 +173,15 @@ export function createViewport({ state, services, parts, source }) {
     const wasGateOpen = state._altitudeGateOpen;
     state._altitudeGateOpen = altitudeGateOpen(altitude);
     let changed = state._altitudeGateOpen !== wasGateOpen;
+    // The catalog's feeds are marked too, so it is asked for whatever the
+    // height.
+    loadCatalog();
+    // Too high for vehicles: the globe marks every feed the layer can load.
+    state._coverage?.place(pollableFeeds());
+    state._coverage?.show(!state._altitudeGateOpen);
     const center = state._altitudeGateOpen ? getCameraCenterLatLon() : null;
     const desired = new Map();
     if (center) {
-      // Asked for once the camera is low enough for any feed to load.
-      loadCatalog();
       const feeds = pollableFeeds();
       for (const feed of transitFeedsInRange(
         center.lat,
