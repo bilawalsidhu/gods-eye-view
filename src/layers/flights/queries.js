@@ -1601,6 +1601,8 @@ export function createQueries({
         source: flightState.feed._lastSource,
         coverage: flightState.feed._lastCoverage,
         loadedCountArea: flightState.feed._loadedCountArea,
+        // The world's count when the snapshot covers it, before filters.
+        worldwideCount: flightState.feed._worldwideCount ?? null,
         // Following the world clock, the snapshot's age is told from its time.
         ...(followsClock(flightState) && { atMs: flightState.now() }),
       };

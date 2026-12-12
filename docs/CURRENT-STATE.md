@@ -1839,7 +1839,12 @@ turning the toggle off removes it, a satellite's volume with it.
 With nothing selected, Context shows positive layer counts four to a page,
 with page dots for up to three pages. Enabled layers lead. Within each group,
 Flights, Satellites and Cameras have priority, followed by the most recent
-counts. A tile uses a provider-wide count when available. The browser keeps
+counts. A tile uses a provider-wide count when available. A layer that is on
+and whose snapshot says it covers the whole world (`loadedCountArea` null, the
+live source contract's worldwide coverage) shows that snapshot's count (every
+record, before category chips or another layer hide any) and time instead, so its
+tile follows each poll; the newer of the two wins, and a layer following the
+world clock to another time keeps the provider count. The browser keeps
 eligible layers’ last loaded counts for seven days in `gevLastLoadedCounts`.
 An off layer can show its last count marked Loaded. A newer, completed empty
 read clears that count. City-marker totals and local-only layers are excluded.
