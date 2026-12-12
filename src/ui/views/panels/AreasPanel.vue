@@ -1,6 +1,6 @@
 <script setup>
 // Context ▸ Areas: every place the person drew or brought in. A header with
-// search, New area (+, draws a rectangle and opens it) and Import (upload);
+// search, New area (+, draws the shape picked in Draw settings and opens it) and Import (upload);
 // Draw's settings while Draw is on; how many there are, the sort and Remove
 // (tickboxes to remove one, several or all, as in Runs); then
 // one group for the drawn shapes and one per imported file, each folded or
@@ -208,7 +208,7 @@ const selectedText = computed(() =>
 async function newArea() {
   let markId = null;
   try {
-    markId = await display.act('drawOnce', { shape: 'rect', openCard: false });
+    markId = await display.act('drawOnce', { openCard: false });
   } catch {
     markId = null;
   }

@@ -975,7 +975,7 @@ Context ▸ Areas (`AreasPanel.vue`, model `src/ui/areaList.js`, state
 shapes drawn by hand and every feature of each imported file. The tab
 (`Areas · N`, after Lists) shows while there is an area, or while Draw is
 on. Its head
-has a search, "+" (draws a rectangle and opens it) and an upload pictogram
+has a search, "+" (draws the shape picked in Draw settings and opens it) and an upload pictogram
 (Import's picker); while Draw is on, Draw's settings show here. Groups:
 Drawn first, then one per file in import order, each with its show/hide and
 a file's menu (Zoom to all, Remove file). Remove, as in Runs, puts a tickbox

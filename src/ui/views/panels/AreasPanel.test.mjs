@@ -73,7 +73,7 @@ const importFile = (id, n) => ({
   features: Array.from({ length: n }, (_, i) => feature(id, i)),
 });
 
-test('+ draws a rectangle and opens it', async (t) => {
+test('+ draws the shape picked in Draw settings and opens it', async (t) => {
   const { display, calls, areas } = mount(t, {
     returns: { drawOnce: Promise.resolve('anno-7') },
   });
@@ -83,7 +83,7 @@ test('+ draws a rectangle and opens it', async (t) => {
   await settle();
   assert.deepEqual(
     calls.find(([name]) => name === 'drawOnce'),
-    ['drawOnce', { shape: 'rect', openCard: false }],
+    ['drawOnce', { openCard: false }],
   );
   assert.equal(areas.openId, 'drawn:anno-7');
 });
