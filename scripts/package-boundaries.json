@@ -5102,6 +5102,7 @@
       "src/annotations/resolver.js",
       "src/annotations/screenAnnotationRenderer.js",
       "src/annotations/worldAnnotationRenderer.js",
+      "src/app/areaHost.js",
       "src/app/atmosphereCompat.js",
       "src/app/catalog.js",
       "src/app/constructCatalog.js",

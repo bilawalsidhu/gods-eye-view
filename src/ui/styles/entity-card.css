@@ -5318,6 +5318,17 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   display: none;
 }
 
+/* A host's "something new here" on the Areas tab (areas.setAttention). */
+.context-tab__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 0.35rem;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .context-pin-tabs__strip.is-clipped {
   mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
 }

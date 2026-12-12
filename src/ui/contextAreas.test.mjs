@@ -323,3 +323,20 @@ test('an area opened from the map brings Context forward on Areas, over Runs', a
   assert.equal(f.store.shown, false);
   assert.equal(f.reveals.length, before + 1, 'the phone sheet opens');
 });
+
+test("a host's attention shows as a dot on the Areas tab, said in its name", async (t) => {
+  const f = fixture(t);
+  publishDraw(f, [mark('anno-1')]);
+  await settle();
+  assert.equal(f.$('#context-tab-areas .context-tab__dot'), null);
+  f.areas.setAttention(true);
+  await settle();
+  const tab = f.$('#context-tab-areas');
+  assert.ok(tab.querySelector('.context-tab__dot'));
+  assert.equal(tab.querySelector('.context-tab__dot').getAttribute('aria-hidden'), 'true');
+  assert.equal(tab.getAttribute('aria-label'), 'Areas · 1, with something new');
+  f.areas.setAttention(false);
+  await settle();
+  assert.equal(f.$('#context-tab-areas .context-tab__dot'), null);
+  assert.equal(f.$('#context-tab-areas').getAttribute('aria-label'), null);
+});

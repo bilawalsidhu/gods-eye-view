@@ -5276,6 +5276,7 @@
   "Drawn": "Нарисованные",
   "Feature {n}": "Объект {n}",
   "Areas · {n}": "Области · {n}",
+  "{name}, with something new": "{name}, есть новое",
   "feature {i} of {n}": "объект {i} из {n}",
   "This shape crosses the date line": "Эта фигура пересекает линию перемены дат",
   "All areas": "Все области",
