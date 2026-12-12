@@ -167,8 +167,32 @@ function motionOf(item, deep = false) {
   };
 }
 
-/** A point of its own, `{ x, y, z }`. */
-const ownPoint = () => ({ x: 0, y: 0, z: 0 });
+/**
+ * `value`'s fields (a point, `{ x, y, z }` or `{ lon, lat, height }`, or a
+ * course glide) in `own`, reused when it has the same fields, else in a new
+ * object.
+ */
+function copyFlat(own, value) {
+  if (own) {
+    let keys = 0;
+    let same = true;
+    for (const key in value) {
+      if (!Object.hasOwn(own, key)) {
+        same = false;
+        break;
+      }
+      keys++;
+    }
+    if (same) {
+      for (const key in own) keys--;
+      if (keys === 0) {
+        for (const key in value) own[key] = value[key];
+        return own;
+      }
+    }
+  }
+  return { ...value };
+}
 
 /**
  * Copy `from`'s fields into `to`, in place: a point's numbers into a point of
@@ -181,19 +205,54 @@ function copyInto(to, from, points) {
   for (const key in from) {
     const value = from[key];
     if (value !== null && typeof value === 'object') {
-      let own = points[key];
-      if (!own) points[key] = own = ownPoint();
-      own.x = value.x;
-      own.y = value.y;
-      own.z = value.z;
+      const own = (points[key] = copyFlat(points[key], value));
       to[key] = own;
     } else to[key] = value;
   }
 }
 
+/** What a row's ground was last written from: its mode and segment ends. */
+const createGroundKey = () => ({
+  mode: 0,
+  fx: 0,
+  fy: 0,
+  fz: 0,
+  tx: 0,
+  ty: 0,
+  tz: 0,
+});
+
+/** Whether two numbers read the same (NaN as NaN). */
+const sameNumber = (a, b) => a === b || (a !== a && b !== b);
+
+/** Whether a ground key holds `mode` and these segment ends. */
+function sameGroundKey(key, mode, from, to) {
+  return (
+    key.mode === mode &&
+    sameNumber(key.fx, from.x) &&
+    sameNumber(key.fy, from.y) &&
+    sameNumber(key.fz, from.z) &&
+    sameNumber(key.tx, to.x) &&
+    sameNumber(key.ty, to.y) &&
+    sameNumber(key.tz, to.z)
+  );
+}
+
+/** Write `mode` and these segment ends into a ground key. */
+function writeGroundKey(key, mode, from, to) {
+  key.mode = mode;
+  key.fx = from.x;
+  key.fy = from.y;
+  key.fz = from.z;
+  key.tx = to.x;
+  key.ty = to.y;
+  key.tz = to.z;
+}
+
 /**
- * A row's motion as `moveIcons` last gave it, in objects of its own: `pos`,
- * `course`, `motion` (one segment per kind, reused) and `courseGlide`.
+ * A row's motion in objects of its own: `pos`, `course`, `motion` (one
+ * segment per kind, reused) and `courseGlide`; as `moveIcons` last gave it,
+ * or as the row's segment was last drawn from.
  */
 function createMoved(id) {
   return {
@@ -202,8 +261,8 @@ function createMoved(id) {
     course: undefined,
     motion: undefined,
     courseGlide: undefined,
-    ownPos: ownPoint(),
-    ownGlide: { fromCourseDeg: 0, t0: 0, rateDps: 0 },
+    ownPos: null,
+    ownGlide: null,
     segments: new Map(),
     // Each kind's points, by field (`copyInto`).
     points: new Map(),
@@ -214,21 +273,17 @@ function createMoved(id) {
 }
 
 /** Copy `move`'s motion fields into `moved`, allocating nothing once a row
- *  has had each kind of segment. */
+ *  has had each kind of segment (and its position and glide their form). */
 function takeMove(moved, move) {
-  if (move.pos) {
-    moved.ownPos.x = move.pos.x;
-    moved.ownPos.y = move.pos.y;
-    moved.ownPos.z = move.pos.z;
-    moved.pos = moved.ownPos;
-  } else moved.pos = undefined;
+  if (move.pos) moved.pos = moved.ownPos = copyFlat(moved.ownPos, move.pos);
+  else moved.pos = undefined;
   moved.course = move.course;
-  if (move.courseGlide) {
-    moved.ownGlide.fromCourseDeg = move.courseGlide.fromCourseDeg;
-    moved.ownGlide.t0 = move.courseGlide.t0;
-    moved.ownGlide.rateDps = move.courseGlide.rateDps;
-    moved.courseGlide = moved.ownGlide;
-  } else moved.courseGlide = undefined;
+  if (move.courseGlide)
+    moved.courseGlide = moved.ownGlide = copyFlat(
+      moved.ownGlide,
+      move.courseGlide,
+    );
+  else moved.courseGlide = undefined;
   const motion = move.motion;
   if (!motion) {
     moved.motion = undefined;
@@ -612,8 +667,12 @@ export function createGpuIcons({
         result,
       );
     }
-    // Its epoch starts at the clock, and the primitive keeps it near it.
-    const set = createIconSet({ epoch: clockTime() });
+    // Its epoch starts at the clock, and the primitive keeps it near it;
+    // each move of it writes the moving rows again (`rewriteMoving`).
+    const set = createIconSet({
+      epoch: clockTime(),
+      rebased: () => rewriteMoving(),
+    });
     const msScratch = new Cesium.JulianDate();
     const dateScratch = new Date(0);
     const tauOf = (ms) => {
@@ -694,6 +753,11 @@ export function createGpuIcons({
     // Rows moved by `moveIcons` since their item was last handed over, by
     // id: how they move now (`createMoved`).
     const moved = new Map();
+    // What each row's segment and course easing were last drawn from, by
+    // id, in objects of its own (`createMoved`): written on every segment
+    // write, whatever wrote it, and read to write the row again when the
+    // set's epoch moves (`rewriteMoving`).
+    const drawn = new Map();
     // A moved row's id, height and motion, as `writeGround` reads it.
     const groundView = { id: undefined, height: undefined, motion: undefined };
 
@@ -1089,10 +1153,38 @@ export function createGpuIcons({
     };
 
     /**
+     * Write every moving row again from what it was last written from, once
+     * the set's epoch has moved (a half hour on, or a seek of the scene's
+     * clock): shifted, a float32 time keeps its rounding against the old
+     * epoch, so a segment written days from it, or a row written near it and
+     * brought back, would draw tens of metres off. Rewritten, each time is
+     * as exact as one written near the new epoch, and a segment written far
+     * from the epoch moves no other row's.
+     */
+    function rewriteMoving() {
+      for (let row = 0; row < set.count; row++) {
+        const id = set.idAt(row);
+        const kept = drawn.get(id);
+        if (!kept) continue;
+        writeMoving(row, kept);
+        // Its ground span too, taken along the segment as now written.
+        const item = record.items.get(id);
+        if (item) writeGround(row, groundOf(item, kept));
+      }
+      releaseRowViews();
+    }
+
+    /**
      * Write a row's segment and course easing from `moving` (`pos`, `course`,
      * `motion`, `courseGlide`), as they are now.
      */
-    function writeMoving(row, moving) {
+    function writeMoving(row, from) {
+      // Drawn from values of its own, so a caller's objects changed in place
+      // later change nothing a rewrite draws.
+      const id = set.idAt(row);
+      let moving = drawn.get(id);
+      if (!moving) drawn.set(id, (moving = createMoved(id)));
+      if (from !== moving) takeMove(moving, from);
       writeMotion(row, moving);
       // Its motion, without a glide yet.
       along.pos = moving.pos;
@@ -1128,7 +1220,12 @@ export function createGpuIcons({
     let groundRefreshedAt = -Infinity;
     let tilesWereLoaded = false;
 
-    /** The two ends of a row's segment, ECEF. */
+    // A row's segment ends as `spanOf` writes them, reused (the set copies
+    // them).
+    const spanFrom = { x: 0, y: 0, z: 0 };
+    const spanTo = { x: 0, y: 0, z: 0 };
+
+    /** The two ends of a row's segment, ECEF, in `spanFrom` and `spanTo`. */
     function spanOf(row, item) {
       const motion = can('motionSegments') ? item.motion : undefined;
       let t0 = 0;
@@ -1141,10 +1238,8 @@ export function createGpuIcons({
         t0 = t + motion.minDtS;
         t1 = t + motion.maxDtS;
       }
-      return [
-        set.position(row, t0, { x: 0, y: 0, z: 0 }),
-        set.position(row, t1, { x: 0, y: 0, z: 0 }),
-      ];
+      set.position(row, t0, spanFrom);
+      set.position(row, t1, spanTo);
     }
 
     /** A row's ground mode and segment ends, queued to sample when new. */
@@ -1160,15 +1255,16 @@ export function createGpuIcons({
         }
         return;
       }
-      const [from, to] = spanOf(row, item);
-      const key = `${mode}|${from.x}|${from.y}|${from.z}|${to.x}|${to.y}|${to.z}`;
+      spanOf(row, item);
       if (!grounded.has(item.id)) {
         grounded.add(item.id);
         unsampled.add(item.id);
       }
-      if (groundKeys.get(item.id) === key) return;
-      groundKeys.set(item.id, key);
-      set.setGround(row, mode, from, to);
+      let key = groundKeys.get(item.id);
+      if (key && sameGroundKey(key, mode, spanFrom, spanTo)) return;
+      if (!key) groundKeys.set(item.id, (key = createGroundKey()));
+      writeGroundKey(key, mode, spanFrom, spanTo);
+      set.setGround(row, mode, spanFrom, spanTo);
       groundQueue.add(item.id);
     }
 
@@ -1239,10 +1335,18 @@ export function createGpuIcons({
       return heights.now(carto, { against: 'terrain' });
     }
 
+    /** Let go of the last row `along` and `groundView` were filled from. */
+    function releaseRowViews() {
+      along.pos = along.course = along.motion = along.courseGlide = undefined;
+      groundView.id = groundView.height = groundView.motion = undefined;
+    }
+
     function removeRowState(id) {
+      releaseRowViews();
       set.remove(id);
       moved.delete(id);
       written.delete(id);
+      drawn.delete(id);
       looks.delete(id);
       held.delete(id);
       grounded.delete(id);
@@ -1288,6 +1392,8 @@ export function createGpuIcons({
         record.sheets = null;
         written.clear();
         moved.clear();
+        drawn.clear();
+        releaseRowViews();
         looks.clear();
         confirmed.clear();
         grounded.clear();
