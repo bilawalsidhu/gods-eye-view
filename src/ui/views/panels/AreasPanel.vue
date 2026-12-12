@@ -10,7 +10,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
-import { areaGroups } from '../../areaList.js';
+import { areaById, areaGroups, areaSizeText, featureName, importedScopeOf } from '../../areaList.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -28,8 +28,9 @@ const PAGE_SIZE = 10;
 const display = useDisplayStore();
 const { draw, geoImport } = storeToRefs(display);
 const areas = useAreasStore();
-const { query, sort, openId } = storeToRefs(areas);
-const { runs } = storeToRefs(useRunsStore());
+const { query, sort, openId, picking } = storeToRefs(areas);
+const runsStore = useRunsStore();
+const { runs } = storeToRefs(runsStore);
 
 const model = computed(() =>
   areaGroups({
@@ -171,9 +172,30 @@ function setTick(kind, id, on) {
 // A row's click: in Remove mode it ticks the row (a feature, its file), as
 // a Runs row does; otherwise it opens the area's page.
 function rowClick(group, row) {
+  if (picking.value) return pickArea(row.id);
   if (!selecting.value) return areas.openArea(row.id);
   if (group.id === 'drawn') setTick('shape', row.id, !tickedShapes.value.has(row.id));
   else setTick('file', group.id, !tickedFiles.value.has(group.id));
+}
+// Setup's "Select area…": the row picked becomes that Setup's place (a
+// drawn shape by its mark, an imported feature by its outline), and Setup
+// comes back; Cancel brings it back as it was.
+const editOf = (pick) => (pick.editRunId ? { editRunId: pick.editRunId } : {});
+function pickArea(id) {
+  const pick = picking.value;
+  areas.endPick();
+  const found = areaById(id, { marks: draw.value?.marks ?? [], files: geoImport.value?.files ?? [] });
+  if (!found) return;
+  const place =
+    found.source === 'drawn'
+      ? { markId: found.mark.id }
+      : { place: { scope: importedScopeOf(found.feature), label: featureName(found.feature), detail: areaSizeText(found) ?? '' } };
+  runsStore.openSetup(pick.workflowId, { ...place, ...editOf(pick) });
+}
+function cancelPick() {
+  const pick = picking.value;
+  areas.endPick();
+  if (pick) runsStore.openSetup(pick.workflowId, editOf(pick));
 }
 // While searching, only the shapes that match; a file goes whole, so never.
 function selectAll() {
@@ -240,7 +262,11 @@ function pick() {
       <DrawSettings v-if="drawing" />
       <p v-if="empty" class="areas-panel__empty" data-areas-empty>{{ t('Draw an area or import a file') }}</p>
       <template v-else>
-        <div v-if="selecting" class="areas-panel__summary areas-panel__selecting" data-areas-selecting>
+        <div v-if="picking" class="areas-panel__summary areas-panel__picking" data-areas-picking>
+          <span class="areas-panel__selected">{{ t('Pick an area for {workflow}', { workflow: picking.label }) }}</span>
+          <UiButton variant="action" data-areas-pick-cancel @click="cancelPick">{{ t('Cancel') }}</UiButton>
+        </div>
+        <div v-else-if="selecting" class="areas-panel__summary areas-panel__selecting" data-areas-selecting>
           <span class="areas-panel__selected">{{ selectedText }}</span>
           <template v-if="!confirming">
             <UiButton variant="action" tone="danger" data-areas-remove :disabled="selectedCount === 0" @click="confirming = true">{{ t('Remove') }}</UiButton>

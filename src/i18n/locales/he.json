@@ -5335,5 +5335,7 @@
   "line": "קו",
   "point": "נקודה",
   "Copy": "העתקה",
-  "Copy as GeoJSON": "העתקה כ-GeoJSON"
+  "Copy as GeoJSON": "העתקה כ-GeoJSON",
+  "Select area…": "בחירת אזור…",
+  "Pick an area for {workflow}": "בחרו אזור עבור {workflow}"
 }

@@ -408,3 +408,27 @@ test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px contro
   assert.match(rule(layers, '.run-setup .data-toggle-controls .data-toggle-segment'), /font-size: 9\.5px;/);
   assert.match(rule(layers, '.run-setup .data-toggle-slider-ticks'), /font-size: 9px;/);
 });
+
+test('picking an area for Setup: a row goes back to that Setup on the area, Cancel goes back unchanged', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1', 'Area 1'), mark('anno-2', 'Area 2')] });
+  const { useRunsStore } = await import('../../stores/runs.js');
+  const runs = useRunsStore();
+  const opened = [];
+  runs.openSetup = (workflowId, options) => opened.push([workflowId, options]);
+  areas.startPick({ workflowId: 'recent-imagery', label: 'Recent imagery' });
+  await settle();
+  assert.match($('[data-areas-picking]').textContent, /Pick an area for Recent imagery/);
+  $('[data-area-id="drawn:anno-2"]').click();
+  await settle();
+  assert.deepEqual(opened, [['recent-imagery', { markId: 'anno-2' }]]);
+  assert.equal(areas.picking, null, 'picking ends');
+  assert.equal(areas.openId, null, "the area's page does not open");
+
+  areas.startPick({ workflowId: 'passes', editRunId: 'run-4', label: 'Imaging passes' });
+  await settle();
+  $('[data-areas-pick-cancel]').click();
+  await settle();
+  assert.deepEqual(opened[1], ['passes', { editRunId: 'run-4' }]);
+  assert.equal(areas.picking, null);
+});

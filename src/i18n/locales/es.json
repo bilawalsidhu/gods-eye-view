@@ -5335,5 +5335,7 @@
   "line": "línea",
   "point": "punto",
   "Copy": "Copiar",
-  "Copy as GeoJSON": "Copiar como GeoJSON"
+  "Copy as GeoJSON": "Copiar como GeoJSON",
+  "Select area…": "Elegir zona…",
+  "Pick an area for {workflow}": "Elige una zona para {workflow}"
 }

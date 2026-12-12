@@ -5205,5 +5205,7 @@
   "line": "Linie",
   "point": "Punkt",
   "Copy": "Kopieren",
-  "Copy as GeoJSON": "Als GeoJSON kopieren"
+  "Copy as GeoJSON": "Als GeoJSON kopieren",
+  "Select area…": "Gebiet auswählen…",
+  "Pick an area for {workflow}": "Gebiet für {workflow} auswählen"
 }

@@ -5465,5 +5465,7 @@
   "line": "лінія",
   "point": "точка",
   "Copy": "Копіювати",
-  "Copy as GeoJSON": "Копіювати як GeoJSON"
+  "Copy as GeoJSON": "Копіювати як GeoJSON",
+  "Select area…": "Вибрати область…",
+  "Pick an area for {workflow}": "Виберіть область для «{workflow}»"
 }

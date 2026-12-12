@@ -5725,5 +5725,7 @@
   "line": "خط",
   "point": "نقطة",
   "Copy": "نسخ",
-  "Copy as GeoJSON": "نسخ بصيغة GeoJSON"
+  "Copy as GeoJSON": "نسخ بصيغة GeoJSON",
+  "Select area…": "اختر منطقة…",
+  "Pick an area for {workflow}": "اختر منطقة لـ {workflow}"
 }

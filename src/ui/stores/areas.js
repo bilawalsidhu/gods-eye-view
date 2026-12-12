@@ -32,6 +32,10 @@ export const useAreasStore = defineStore('gev-areas', () => {
   // Bumped by each area opened, so Context comes forward on Areas (a click
   // on the map, a shape just drawn); ContextView watches it.
   const revealRevision = ref(0);
+  // Setup's "Select area…": the workflow (and the run an Edit changes)
+  // whose Setup gets the area the person picks in the list, or null.
+  /** @type {import('vue').Ref<{workflowId: string, editRunId?: string|null, label: string} | null>} */
+  const picking = ref(null);
 
   function show() {
     shown.value = true;
@@ -39,6 +43,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
   function leave() {
     shown.value = false;
     openId.value = null;
+    picking.value = null;
   }
   /** Show the tab with one area's page. */
   function openArea(id) {
@@ -52,6 +57,14 @@ export const useAreasStore = defineStore('gev-areas', () => {
     openId.value = null;
     show();
     revealRevision.value += 1;
+  }
+  /** Show the list to pick an area for a workflow's Setup. */
+  function startPick({ workflowId, editRunId = null, label = '' }) {
+    picking.value = { workflowId, editRunId, label };
+    reveal();
+  }
+  function endPick() {
+    picking.value = null;
   }
   /** Back to the list. */
   function closeArea() {
@@ -80,10 +93,13 @@ export const useAreasStore = defineStore('gev-areas', () => {
     unfolded,
     folded,
     revealRevision,
+    picking,
     show,
     leave,
     openArea,
     reveal,
+    startPick,
+    endPick,
     closeArea,
     isFolded,
     toggleGroup,

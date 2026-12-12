@@ -867,3 +867,26 @@ test('tabbing out of an open Category list closes it; moving within it keeps it 
   assert.equal(Boolean($('[data-param="category"] .run-setup__picks-list')), false, 'closed once focus leaves');
   assert.equal(field().getAttribute('aria-expanded'), 'false');
 });
+
+test('with more than one area, Runs on offers Select area…, which picks one in Areas', async (t) => {
+  const { store, display, setPlaces } = mount(t);
+  const { useAreasStore } = await import('../../stores/areas.js');
+  const areas = useAreasStore();
+  store.openSetup('dark_ships');
+  await nextTick();
+  const labels = () => [...$('.workflow-scope__select').options].map((option) => option.textContent);
+  assert.equal(labels().includes('Select area…'), false, 'not with no area');
+  display.publishDraw({ active: false, marks: [{ id: 'a1', kind: 'area' }, { id: 'a2', kind: 'area' }] });
+  setPlaces([VIEW, drawnOption('a2', 'Area 2'), { ...drawnOption('a1', 'Area 1'), key: 'drawn:a1' }]);
+  store.publishScopes([VIEW, drawnOption('a2', 'Area 2'), { ...drawnOption('a1', 'Area 1'), key: 'drawn:a1' }]);
+  await nextTick();
+  assert.deepEqual(labels(), ['This view', 'Drawn: Area 2', 'Drawn: Area 1', 'Select area…', '+ New area…']);
+  const select = $('.workflow-scope__select');
+  select.value = '__select_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.deepEqual(areas.picking, { workflowId: 'dark_ships', editRunId: null, label: 'Dark ships' });
+  assert.equal(store.shown, false, 'Context goes to Areas');
+  assert.equal(store.setupWorkflowId, 'dark_ships', 'Setup waits for the pick');
+  assert.equal(store.setupScopeKey, 'view', 'Select area is not a place');
+});

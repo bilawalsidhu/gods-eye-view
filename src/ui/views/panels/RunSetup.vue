@@ -18,6 +18,7 @@ import { drawHint } from '../../../annotations/drawMode.js';
 import { BUFFER_LIMITS, bufferable, bufferProblem, bufferStart, bufferStops } from '../../../workflows/bufferRules.js';
 import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
 import { runName } from '../../../workflows/runText.js';
+import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
 import RowSlider from '../../layerPanel/RowSlider.vue';
@@ -33,10 +34,18 @@ import ColorBubble from './ColorBubble.vue';
 
 const store = useRunsStore();
 const display = useDisplayStore();
+const areas = useAreasStore();
 const { workflows, runs, scopeOptions, setupWorkflowId, setupScopeKey, editingRunId, drawing, justDrawnMarkId } = storeToRefs(store);
 const message = ref('');
 /** The select's entry that opens New area's shapes; never a place. */
 const NEW_AREA = '__new_area';
+/** With more than one area, the entry that picks one in Context ▸ Areas. */
+const SELECT_AREA = '__select_area';
+const areaCount = computed(
+  () =>
+    (display.draw?.marks?.length ?? 0) +
+    (display.geoImport?.files ?? []).reduce((n, file) => n + (file.features?.length ?? 0), 0),
+);
 const newAreaOpen = ref(false);
 
 const def = computed(() => workflows.value.find((item) => item.workflowId === setupWorkflowId.value) ?? null);
@@ -59,9 +68,16 @@ const placeChoices = computed(() => [
     value: option.key,
     label: option.markId && option.markId === justDrawnMarkId.value ? t('{place} · just drawn', { place: option.label }) : option.label,
   })),
+  ...(areaCount.value > 1 ? [{ value: SELECT_AREA, label: t('Select area…') }] : []),
   ...(shapes.value.length ? [{ value: NEW_AREA, label: t('+ New area…') }] : []),
 ]);
 function pickPlace(value) {
+  if (value === SELECT_AREA) {
+    newAreaOpen.value = false;
+    areas.startPick({ workflowId: setupWorkflowId.value, editRunId: editingRunId.value, label: translateKnown(def.value?.title ?? '') });
+    store.leave();
+    return;
+  }
   if (value === NEW_AREA) {
     newAreaOpen.value = true;
     // The first shape that fits starts at once: a Box where areas fit.
