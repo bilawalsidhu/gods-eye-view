@@ -297,7 +297,7 @@ const BIZJET_NAME =
   /gulfstream|challenger|global|learjet|falcon|citation|phenom|praetor|legacy|hawker|hondajet|premier|vision|pc-24|lineage|beechjet|sabreliner|westwind|astra|\bg[1-7]\d{2}\b/i;
 
 /**
- * classifyAircraft returns 'airliner' for any designator outside its sets, so
+ * classifyAircraft returns 'unknown' for any designator outside its sets, so
  * that result is the only one Doc 8643 may correct. A curated class wins.
  */
 function resolveClass(icao, doc, curated) {
@@ -307,7 +307,7 @@ function resolveClass(icao, doc, curated) {
   if (curated?.class) {
     cls = curated.class;
     reason = curated.classReason ?? 'curated in designators.json';
-  } else if (classifier === 'airliner' && doc) {
+  } else if (classifier === 'unknown' && doc) {
     if (/Helicopter|Gyrocopter/.test(doc.description)) {
       cls = 'helicopter';
       reason = `ICAO Doc 8643 describes it as ${doc.description}`;

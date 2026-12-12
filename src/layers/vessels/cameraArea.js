@@ -1,4 +1,5 @@
-import * as Cesium from 'cesium';
+import { findCamera } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { viewAreaRadiusKm } from './viewArea.js';
 
 /**
@@ -8,26 +9,16 @@ import { viewAreaRadiusKm } from './viewArea.js';
  * vessel.
  */
 export function vesselViewArea(viewer) {
-  const camera = viewer?.camera;
-  const scene = viewer?.scene;
-  const height = camera?.positionCartographic?.height;
-  const radiusKm = viewAreaRadiusKm(height);
+  const pose = findCamera(viewer)?.pose();
+  const radiusKm = viewAreaRadiusKm(pose?.height);
   if (radiusKm == null) return null;
-  let center = camera.positionCartographic;
-  const canvas = scene?.canvas;
-  if (canvas?.clientWidth && canvas?.clientHeight) {
-    try {
-      const hit = camera.pickEllipsoid(
-        new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2),
-        scene.globe?.ellipsoid,
-      );
-      if (hit) center = Cesium.Cartographic.fromCartesian(hit);
-    } catch {
-      /* the camera position stands in */
-    }
+  let { lat, lon } = pose;
+  try {
+    const center = groundAtViewCentre(viewer);
+    if (center) ({ lat, lon } = center);
+  } catch {
+    /* the camera position stands in */
   }
-  const lat = Cesium.Math.toDegrees(center.latitude);
-  const lon = Cesium.Math.toDegrees(center.longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   return { lat, lon, radiusKm };
 }

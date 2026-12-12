@@ -1,7 +1,6 @@
 /** Camera work runs on moveEnd/data arrival only. Measures remain observable
  * through PerformanceObserver while clearing entries prevents a long session
  * accumulating one timing record for every pan and streamed tile. */
-export const WILDLIFE_MOVE_END_BUDGET_MS = 4;
 const measureSpans = new Map();
 
 function measureSpan(stage) {
@@ -38,7 +37,7 @@ export function wildlifeMeasure(stage, work) {
 }
 
 // A unit is at most 128 cells/billboards. The one-millisecond target leaves
-// room for the last unit, Cesium setters and the overlay host within 4ms.
+// room for the last unit, draw-set writes and the overlay host within 4ms.
 export const WILDLIFE_WORK_UNIT = 128;
 const WILDLIFE_WORK_SLICE_MS = 1;
 export const WILDLIFE_SYNC_CELL_LIMIT = 256;

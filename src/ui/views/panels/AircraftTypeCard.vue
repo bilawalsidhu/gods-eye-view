@@ -16,9 +16,11 @@ const DASH = '--';
 
 const CLASS_LABELS = Object.freeze({
   light: msg('Light aircraft'),
+  glider: msg('Glider'),
   turboprop: msg('Turboprop'),
   bizjet: msg('Business jet'),
   airliner: msg('Airliner'),
+  regionaljet: msg('Airliner'),
   widebody: msg('Widebody airliner'),
   quadjet: msg('Four-engine airliner'),
   fastjet: msg('Fast jet'),

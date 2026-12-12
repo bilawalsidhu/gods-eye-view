@@ -604,7 +604,7 @@
     "role": "civil",
     "class": "light",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 engine type is piston"
     },
     "specs": {
@@ -640,7 +640,7 @@
     "name": "Comac C909",
     "manufacturer": "Comac",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 2008,
       "engines": 2,
@@ -2053,10 +2053,6 @@
     "manufacturer": "Beechcraft",
     "role": "civil",
     "class": "turboprop",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is turboprop"
-    },
     "specs": {
       "lengthM": 12.1,
       "spanM": 13.98,
@@ -2092,7 +2088,7 @@
     "role": "military",
     "class": "uav",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "Bayraktar TB2 is an unmanned aircraft; ICAO lists it outside classifyAircraft's UAV set"
     },
     "specs": {
@@ -2455,10 +2451,6 @@
     "manufacturer": "Alenia Aeronautica",
     "role": "military",
     "class": "turboprop",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is turboprop"
-    },
     "specs": {
       "firstFlightYear": 1999,
       "engines": 2,
@@ -2489,10 +2481,6 @@
     "manufacturer": "Casa",
     "role": "both",
     "class": "turboprop",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is turboprop"
-    },
     "specs": {
       "firstFlightYear": 1997,
       "engines": 2,
@@ -2523,10 +2511,6 @@
     "manufacturer": "Lockheed Martin",
     "role": "military",
     "class": "turboprop",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is turboprop"
-    },
     "specs": {
       "lengthM": 34.4,
       "spanM": 40.4,
@@ -2595,10 +2579,6 @@
     "manufacturer": "Cessna",
     "role": "civil",
     "class": "light",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is piston"
-    },
     "specs": {
       "lengthM": 11,
       "spanM": 12.15,
@@ -3008,7 +2988,7 @@
     "role": "civil",
     "class": "bizjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 names a business jet in 9 of 9 model rows"
     },
     "specs": {
@@ -3049,7 +3029,7 @@
     "role": "civil",
     "class": "bizjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 names a business jet in 9 of 9 model rows"
     },
     "specs": {
@@ -3089,10 +3069,6 @@
     "manufacturer": "Airbus",
     "role": "both",
     "class": "turboprop",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is turboprop"
-    },
     "specs": {
       "lengthM": 21.35,
       "spanM": 25.81,
@@ -3126,7 +3102,7 @@
     "name": "Bombardier CRJ100/200",
     "manufacturer": "Bombardier",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 1991,
       "engines": 2,
@@ -3156,7 +3132,7 @@
     "name": "CRJ700/900/1000",
     "manufacturer": "Bombardier Aerospace",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "lengthM": 32.51,
       "spanM": 23.24,
@@ -3190,7 +3166,7 @@
     "name": "CRJ700/900/1000",
     "manufacturer": "Bombardier Aerospace",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "lengthM": 32.51,
       "spanM": 23.24,
@@ -3224,7 +3200,7 @@
     "name": "CRJ700/900/1000",
     "manufacturer": "Bombardier Aerospace",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "lengthM": 32.51,
       "spanM": 23.24,
@@ -3456,7 +3432,7 @@
     "role": "civil",
     "class": "light",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 engine type is piston"
     },
     "specs": {
@@ -3526,7 +3502,7 @@
     "name": "Embraer ERJ family",
     "manufacturer": "Embraer",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 1995,
       "engines": 2,
@@ -3556,7 +3532,7 @@
     "name": "E-Jet",
     "manufacturer": "Embraer",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 2002,
       "engines": 2,
@@ -3586,7 +3562,7 @@
     "name": "E-Jet",
     "manufacturer": "Embraer",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 2002,
       "engines": 2,
@@ -3616,7 +3592,7 @@
     "name": "E-Jet",
     "manufacturer": "Embraer",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 2002,
       "engines": 2,
@@ -3648,7 +3624,7 @@
     "role": "military",
     "class": "turboprop",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 engine type is turboprop"
     },
     "specs": {
@@ -3684,7 +3660,7 @@
     "name": "Embraer E195-E2",
     "manufacturer": "Embraer",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 2016,
       "engines": 2,
@@ -3715,10 +3691,6 @@
     "manufacturer": "Embraer",
     "role": "civil",
     "class": "bizjet",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 names a business jet in 6 of 6 model rows"
-    },
     "specs": {
       "firstFlightYear": 2001,
       "engines": 2,
@@ -3749,10 +3721,6 @@
     "manufacturer": "Boeing Defense, Space & Security",
     "role": "military",
     "class": "quadjet",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643: 4 jet engines"
-    },
     "specs": {
       "lengthM": 46.61,
       "spanM": 44.42,
@@ -3786,7 +3754,7 @@
     "name": "Embraer ERJ family",
     "manufacturer": "Embraer",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 1995,
       "engines": 2,
@@ -3881,6 +3849,10 @@
     "manufacturer": "Boeing",
     "role": "military",
     "class": "airliner",
+    "classOverride": {
+      "classifier": "unknown",
+      "reason": "Boeing E-7 Wedgetail is a Boeing 737 airframe; ICAO designator E737 is outside classifyAircraft's sets"
+    },
     "specs": {
       "lengthM": 33.6,
       "spanM": 35.8,
@@ -3914,7 +3886,7 @@
     "name": "E-Jet",
     "manufacturer": "Embraer",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 2002,
       "engines": 2,
@@ -3944,7 +3916,7 @@
     "name": "E-Jet",
     "manufacturer": "Embraer",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "firstFlightYear": 2002,
       "engines": 2,
@@ -4127,10 +4099,6 @@
     "manufacturer": "Airbus Helicopters",
     "role": "civil",
     "class": "helicopter",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 describes it as Helicopter"
-    },
     "specs": {
       "firstFlightYear": 2009,
       "engines": 2,
@@ -4194,7 +4162,7 @@
     "name": "Fokker 100",
     "manufacturer": "Fokker",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "lengthM": 35.53,
       "spanM": 28.08,
@@ -4298,7 +4266,7 @@
     "role": "military",
     "class": "fastjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "F/A-18 Hornet fighter; ICAO designator F18H is outside classifyAircraft's fast-jet set"
     },
     "specs": {
@@ -4333,10 +4301,6 @@
     "manufacturer": "McDonnell Douglas",
     "role": "military",
     "class": "fastjet",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "F/A-18E/F Super Hornet fighter; ICAO designator F18S is outside classifyAircraft's fast-jet set"
-    },
     "specs": {
       "lengthM": 17.1,
       "firstFlightYear": 1995,
@@ -4404,7 +4368,7 @@
     "role": "civil",
     "class": "bizjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 names a business jet in 1 of 1 model rows"
     },
     "specs": {
@@ -4473,7 +4437,7 @@
     "name": "Fokker 70",
     "manufacturer": "Fokker",
     "role": "civil",
-    "class": "airliner",
+    "class": "regionaljet",
     "specs": {
       "lengthM": 30.91,
       "spanM": 28.08,
@@ -4601,7 +4565,7 @@
     "role": "civil",
     "class": "bizjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 names a business jet in 13 of 13 model rows"
     },
     "specs": {
@@ -4640,7 +4604,11 @@
     "name": "Gulfstream G550",
     "manufacturer": "Gulfstream Aerospace",
     "role": "civil",
-    "class": "airliner",
+    "class": "bizjet",
+    "classOverride": {
+      "classifier": "unknown",
+      "reason": "Gulfstream G550 is a business jet; the feed code G550 is outside classifyAircraft's sets"
+    },
     "specs": {
       "lengthM": 29.39,
       "spanM": 28.5,
@@ -4679,7 +4647,7 @@
     "role": "civil",
     "class": "bizjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 names a business jet in 1 of 1 model rows"
     },
     "specs": {
@@ -4774,7 +4742,7 @@
     "role": "civil",
     "class": "bizjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 names a business jet in 3 of 6 model rows"
     },
     "specs": {
@@ -5062,10 +5030,6 @@
     "manufacturer": "Ilyushin",
     "role": "both",
     "class": "quadjet",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643: 4 jet engines"
-    },
     "specs": {
       "lengthM": 46.59,
       "spanM": 50.5,
@@ -5135,7 +5099,7 @@
     "role": "military",
     "class": "helicopter",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 describes it as Helicopter"
     },
     "specs": {
@@ -5393,7 +5357,7 @@
     "role": "military",
     "class": "helicopter",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 describes it as Helicopter"
     },
     "specs": {
@@ -5429,7 +5393,7 @@
     "role": "both",
     "class": "helicopter",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 describes it as Helicopter"
     },
     "specs": {
@@ -5563,7 +5527,7 @@
     "role": "military",
     "class": "turboprop",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643 engine type is turboprop"
     },
     "specs": {
@@ -5634,10 +5598,6 @@
     "manufacturer": "Piper Aircraft",
     "role": "civil",
     "class": "light",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is piston"
-    },
     "specs": {
       "lengthM": 7.67,
       "spanM": 11.22,
@@ -5672,10 +5632,6 @@
     "manufacturer": "Piper Aircraft",
     "role": "civil",
     "class": "light",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is piston"
-    },
     "specs": {
       "lengthM": 9.94,
       "spanM": 12.4,
@@ -5772,10 +5728,6 @@
     "manufacturer": "Pilatus Aircraft",
     "role": "military",
     "class": "turboprop",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is turboprop"
-    },
     "specs": {
       "firstFlightYear": 2002,
       "engines": 1,
@@ -5834,10 +5786,6 @@
     "manufacturer": "Pipistrel",
     "role": "civil",
     "class": "light",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is piston"
-    },
     "specs": {
       "engines": 1,
       "engineType": "piston"
@@ -5931,7 +5879,7 @@
     "role": "military",
     "class": "quadjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643: 4 jet engines"
     },
     "specs": {
@@ -6163,7 +6111,7 @@
     "role": "military",
     "class": "fastjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "JAS 39C/D Gripen fighter; ICAO designator SGCD is outside classifyAircraft's fast-jet set"
     },
     "specs": {
@@ -6197,11 +6145,7 @@
     "name": "The Airplane Factory Sling",
     "manufacturer": "Sonaca",
     "role": "civil",
-    "class": "light",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643 engine type is piston"
-    },
+    "class": "glider",
     "specs": {
       "engines": 1,
       "engineType": "piston"
@@ -6387,7 +6331,11 @@
     "name": "Lockheed U-2",
     "manufacturer": "Lockheed Corporation",
     "role": "military",
-    "class": "airliner",
+    "class": "fastjet",
+    "classOverride": {
+      "classifier": "unknown",
+      "reason": "Lockheed U-2 is a military reconnaissance jet; ICAO designator U2 is outside classifyAircraft's sets"
+    },
     "specs": {
       "firstFlightYear": 1955,
       "engines": 1,
@@ -6417,11 +6365,7 @@
     "name": "Bell/Boeing V-22 Osprey",
     "manufacturer": "Bell Textron",
     "role": "military",
-    "class": "turboprop",
-    "classOverride": {
-      "classifier": "airliner",
-      "reason": "ICAO Doc 8643: tiltrotor, nearest class is turboprop"
-    },
+    "class": "helicopter",
     "specs": {
       "lengthM": 17.5,
       "spanM": 14,
@@ -6457,7 +6401,7 @@
     "role": "military",
     "class": "quadjet",
     "classOverride": {
-      "classifier": "airliner",
+      "classifier": "unknown",
       "reason": "ICAO Doc 8643: 4 jet engines"
     },
     "specs": {

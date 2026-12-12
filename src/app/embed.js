@@ -11,13 +11,21 @@
  * embedded or not.
  */
 
-import * as Cesium from 'cesium';
+import { nextTick } from 'vue';
 import {
   announceNavigationAuthority,
   watchCameraOwner,
 } from '../navigationPolicy.js';
+import { toRadians } from '../geo/index.js';
 import { t, translateKnown } from '../i18n/index.js';
 import { GOOGLE_LABEL } from '../layers/streetLevel/providers/google/policy.js';
+import { STREET_LEVEL_LAYER_ID } from '../layers/streetLevel/policy.js';
+import { externalMediaAllowed } from '../privacy/externalMedia.js';
+import { cameraOf } from '../render/rendererOf.js';
+import {
+  findDataLayerRow,
+  scrollDataLayerRow,
+} from '../ui/layerFinderFilter.js';
 import {
   annotationsFromParams,
   createView,
@@ -30,7 +38,6 @@ const EMBED_VIEW_MESSAGE = 'gev:view';
 const EMBED_APPLIED_MESSAGE = 'gev:view-applied';
 const EMBED_READY_MESSAGE = 'gev:ready';
 
-const STREET_LEVEL_LAYER = 'street-level';
 const FOLLOW_LAYERS = {
   aircraft: 'flights',
   military_aircraft: 'military',
@@ -69,7 +76,8 @@ function isFreshPanelResult() {
 
 /**
  * `doc`'s visibility for work that pauses in a hidden page. A panel's host
- * may report it hidden while it is on screen (see keepPanelRendering), so an
+ * may report it hidden while it is on screen (see keepPanelRendering in
+ * render/cesium/panelRendering.js), so an
  * inline panel always reads as visible.
  */
 export function panelAwareVisibility(doc = globalThis.document) {
@@ -86,52 +94,6 @@ export function panelAwareVisibility(doc = globalThis.document) {
     addEventListener: (type, listener) => doc.addEventListener(type, listener),
     removeEventListener: (type, listener) =>
       doc.removeEventListener(type, listener),
-  };
-}
-
-// A panel keeps drawing at about this rate when its host stops animation
-// frames; see keepPanelRendering.
-const PANEL_FRAME_MS = 33;
-const MISSED_FRAMES_MS = 250;
-
-/**
- * Keep the globe drawing in an inline panel. Some hosts report a panel on
- * screen as hidden, which stops the browser's animation frames and with them
- * Cesium's render loop; while frames stop arriving, draw from a timer.
- * Returns a function that stops it.
- */
-export function keepPanelRendering(
-  viewer,
-  { windowRef = globalThis.window, now = () => performance.now() } = {},
-) {
-  let lastFrame = now();
-  let frameRequest = null;
-  const onFrame = () => {
-    lastFrame = now();
-    frameRequest = windowRef.requestAnimationFrame(onFrame);
-  };
-  frameRequest = windowRef.requestAnimationFrame(onFrame);
-  // Cesium stops its render loop after a render error, and the timer stops
-  // with it; Retry restarts both. The render failure notice logs the error
-  // (src/ui/renderFailure.js).
-  const timer = windowRef.setInterval(() => {
-    if (
-      viewer.useDefaultRenderLoop === false ||
-      now() - lastFrame < MISSED_FRAMES_MS ||
-      viewer.isDestroyed?.()
-    )
-      return;
-    try {
-      viewer.resize();
-      viewer.render();
-    } catch {
-      // Raised as a render error by now (src/ui/renderFailure.js), which
-      // stops this timer; thrown on, it would only reach the host page.
-    }
-  }, PANEL_FRAME_MS);
-  return () => {
-    windowRef.clearInterval(timer);
-    windowRef.cancelAnimationFrame(frameRequest);
   };
 }
 
@@ -152,21 +114,19 @@ const delay = (ms, signal) =>
 function flyTo(viewer, camera) {
   announceNavigationAuthority('embed-view');
   return new Promise((resolve) => {
-    viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(
-        camera.lon,
-        camera.lat,
-        camera.altitude_m,
-      ),
-      orientation: {
-        heading: Cesium.Math.toRadians(camera.heading_deg),
-        pitch: Cesium.Math.toRadians(camera.pitch_deg),
-        roll: 0,
+    cameraOf(viewer).flyTo(
+      { lon: camera.lon, lat: camera.lat, height: camera.altitude_m },
+      {
+        orientation: {
+          heading: toRadians(camera.heading_deg),
+          pitch: toRadians(camera.pitch_deg),
+          roll: 0,
+        },
+        durationS: FLIGHT_SECONDS,
+        onComplete: () => resolve(true),
+        onCancel: () => resolve(false),
       },
-      duration: FLIGHT_SECONDS,
-      complete: () => resolve(true),
-      cancel: () => resolve(false),
-    });
+    );
   });
 }
 
@@ -185,11 +145,22 @@ function streetLevelArgs(streetLevel, { autoOpen = true } = {}) {
   };
 }
 
-const STREET_LEVEL_PANEL_ID = 'street-level-panel';
+/** The panel that holds OPEN: Street Level's row in Data Layers. */
+const DATA_LAYERS_PANEL_ID = 'data-panel';
+
+/**
+ * Bring Street Level's Data Layers row, which holds OPEN, into view: on a
+ * long layer list it can sit below the fold of the panel just opened.
+ * @param {?Document} doc
+ */
+async function showStreetLevelRow(doc) {
+  await nextTick();
+  await scrollDataLayerRow(findDataLayerRow(doc, STREET_LEVEL_LAYER_ID));
+}
 /** Dispatched on the window when a link opened after start-up has restored. */
 const SHARE_NAVIGATION_RESTORED_EVENT = 'gev:share-navigation-restore-settled';
 
-/** The armed link's toast, naming the OPEN button as the panel shows it. */
+/** The armed link's toast, naming the OPEN button on the Street Level row. */
 function armedToast() {
   return t('Street View is ready: press {open} to load it', {
     open: t('OPEN {labels}', { labels: translateKnown(GOOGLE_LABEL) }),
@@ -245,7 +216,7 @@ export async function applyView(
   }
   for (const layerId of view.layers) {
     // The street-level action lights its source first, then the layer.
-    if (view.street_level && layerId === STREET_LEVEL_LAYER) continue;
+    if (view.street_level && layerId === STREET_LEVEL_LAYER_ID) continue;
     if (!dataManager.isEnabled(layerId))
       await act('set_layer_visibility', { layerId, enabled: true });
   }
@@ -269,10 +240,12 @@ export async function applyView(
       // Overtaken (a click on the map, a newer request): hands off.
       if (result?.cancelled || result?.superseded) return steps;
       // An earlier view's photo must not stay over a place this view left.
-      // From the imagery stage on the action has settled the panel itself
+      // From the imagery stage on the action has settled the photo card
       // (a photo it could not load keeps its error).
       if (result?.stage !== 'imagery')
-        dataManager.layers?.get?.(STREET_LEVEL_LAYER)?.module?.closeViewer?.();
+        dataManager.layers
+          ?.get?.(STREET_LEVEL_LAYER_ID)
+          ?.module?.closeViewer?.();
       if (!result?.location)
         steps.push({ step: 'camera', ok: await flyTo(viewer, view.camera) });
     }
@@ -314,6 +287,9 @@ export async function applyView(
 /**
  * Install embed mode when the page asks for it, and draw any annotations the
  * opening link carries. Returns a function that removes the message handler.
+ * `keepRendering({windowRef})` keeps the globe drawing in an inline panel
+ * whose host stops animation frames, and returns a function that stops it;
+ * the application scene gives it (`keepPanelRendering`).
  */
 export function installViews({
   shell,
@@ -321,6 +297,7 @@ export function installViews({
   dataManager,
   run,
   signal,
+  keepRendering = null,
   terrain = null,
   location = globalThis.location,
   windowRef = globalThis.window,
@@ -385,17 +362,19 @@ export function installViews({
       shell._showToast?.(keyToast(result));
       return;
     }
-    // OPEN must be in view, but embed mode hides the rail that holds it: in
-    // a frame a posted view is the way to open a photo.
+    // In a frame the rail is hidden. The host opens photos by posting a view.
     if (result?.armed === true && !isEmbedded(location)) {
       // Opened for this link only: the recipient's saved layout stays theirs.
-      shell.setPanelCollapsed?.(STREET_LEVEL_PANEL_ID, false, {
+      shell.setPanelCollapsed?.(DATA_LAYERS_PANEL_ID, false, {
         explicit: true,
         persist: false,
       });
-      // On a phone the panel sits in a tab sheet: open it so OPEN shows.
-      shell.revealPanel?.(STREET_LEVEL_PANEL_ID);
-      shell._showToast?.(armedToast());
+      // On a phone Data Layers sits in a tab sheet: open it so OPEN shows.
+      shell.revealPanel?.(DATA_LAYERS_PANEL_ID);
+      await showStreetLevelRow(windowRef?.document ?? globalThis.document);
+      // While Google waits for permission the row shows its notice and Load,
+      // not OPEN.
+      if (externalMediaAllowed('google')) shell._showToast?.(armedToast());
     }
   };
   const startStreetLevel = linkedStreetLevel(hashParams);
@@ -433,9 +412,10 @@ export function installViews({
 
   windowRef.document.body.classList.add('ui-embed');
   shell.setCleanView?.(true);
-  const stopRendering = isEmbeddedInline()
-    ? keepPanelRendering(viewer, { windowRef })
-    : () => {};
+  const stopRendering =
+    isEmbeddedInline() && keepRendering
+      ? keepRendering({ windowRef })
+      : () => {};
   // A framing page talks to the app across frames; an inline panel shares
   // the page with it and talks through the page's own window.
   const peer = isEmbeddedInline() ? windowRef : windowRef.parent;
@@ -550,9 +530,12 @@ export function installViews({
   void ready.then(() => {
     if (!signal?.aborted) post({ type: EMBED_READY_MESSAGE });
   });
-  return () => {
+  const remove = () => {
     stopRendering();
     stopNavigatedRestores();
     windowRef.removeEventListener('message', onMessage);
   };
+  /** Settles once every view posted so far has been applied and answered. */
+  remove.whenIdle = () => queue;
+  return remove;
 }

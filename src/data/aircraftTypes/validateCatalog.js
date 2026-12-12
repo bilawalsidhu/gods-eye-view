@@ -11,6 +11,7 @@ export const AIRCRAFT_CLASSES = Object.freeze([
   'glider',
   'turboprop',
   'airliner',
+  'regionaljet',
   'widebody',
   'quadjet',
   'helicopter',

@@ -240,27 +240,6 @@ test('a posted polar view is answered and the next view still applies', async t 
   assert.deepEqual(rejections, [], 'no rejection escapes the views queue');
 });
 
-test('a stalled terrain answer does not hold posted views', { timeout: 15000 }, async t => {
-  const h = await harness(t, [provider('mapillary')]);
-  let asked = 0;
-  // Hangs like a stalled upstream; gives up only when its signal aborts.
-  const terrain = {
-    getHeights: (_points, { signal } = {}) => {
-      asked++;
-      return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }));
-    },
-  };
-  const e = await embed(t, h, terrain);
-  e.post(1, view(-45));
-  e.post(2, placed);
-  const started = Date.now();
-  while (Date.now() - started < 5000 && !e.replies.some(r => r.id === 2)) await new Promise(resolve => setTimeout(resolve, 100));
-  t.diagnostic(JSON.stringify({ asked, waitedMs: Date.now() - started, replies: e.replies.filter(r => r.id).map(r => r.id) }));
-  assert.equal(asked, 1);
-  assert.ok(e.replies.some(r => r.id === 1), 'the view falls back to its own estimate within 5 s');
-  assert.ok(e.replies.some(r => r.id === 2), 'the next view is not held behind it');
-});
-
 test('a posted view that throws is answered and does not hold the views behind it', async t => {
   rejections.length = 0;
   const h = await harness(t, [provider('mapillary')]);

@@ -158,6 +158,8 @@
     },
     "E737": {
       "role": "military",
+      "class": "airliner",
+      "classReason": "Boeing E-7 Wedgetail is a Boeing 737 airframe; ICAO designator E737 is outside classifyAircraft's sets",
       "article": "Boeing 737 AEW&C"
     },
     "EC20": {
@@ -225,6 +227,8 @@
       "docDesignator": "GLF4"
     },
     "G550": {
+      "class": "bizjet",
+      "classReason": "Gulfstream G550 is a business jet; the feed code G550 is outside classifyAircraft's sets",
       "article": "Gulfstream G550",
       "docDesignator": "GLF5"
     },
@@ -382,6 +386,8 @@
     },
     "U2": {
       "role": "military",
+      "class": "fastjet",
+      "classReason": "Lockheed U-2 is a military reconnaissance jet; ICAO designator U2 is outside classifyAircraft's sets",
       "article": "Lockheed U-2"
     },
     "V22": {
