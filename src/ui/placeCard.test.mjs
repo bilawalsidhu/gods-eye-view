@@ -301,8 +301,16 @@ test('a drawn shape’s card leaves its controls to its Areas page, and its Fly 
   cards.select(drawnPlaceIdentity(marks[0]), { explicit: true });
   await settle();
   assert.equal($('.entity-card__title').textContent, 'Yard');
-  assert.equal(Boolean($('.drawn-shape-controls')), false, 'name, colour, Hide and Remove live on its Areas page');
-  assert.equal(Boolean($('.drawn-shape-workflows')), false, 'so do its workflows');
+  assert.equal(
+    Boolean($('.drawn-shape-controls')),
+    false,
+    'name, colour, Hide and Remove live on its Areas page',
+  );
+  assert.equal(
+    Boolean($('.drawn-shape-workflows')),
+    false,
+    'so do its workflows',
+  );
   const fly = [
     ...document.querySelectorAll('#entity-card .entity-card__action'),
   ].find((button) => button.textContent.includes('Fly to'));
@@ -348,7 +356,11 @@ test('a drawn shape is not pinned: it lives in Areas, and its card opens it ther
   );
   const open = $('#entity-card [data-entity-action="areas"]');
   assert.equal(Boolean(open), true, 'Edit instead');
-  assert.equal(open.textContent.replace('pentagon', '').trim(), 'Edit', 'not a second “Areas” beside the tab');
+  assert.equal(
+    open.textContent.replace('pentagon', '').trim(),
+    'Edit',
+    'not a second “Areas” beside the tab',
+  );
   assert.equal(open.getAttribute('title'), 'Open Yard');
   open.click();
   await settle();

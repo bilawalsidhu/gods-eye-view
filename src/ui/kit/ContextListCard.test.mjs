@@ -481,13 +481,21 @@ test('pagerInFilter: no pager under the rows; the filter slot gets the page and 
       slots: {
         filter: ({ pager, turn }) => {
           seen = pager;
-          return h('button', { class: 'own-next', onClick: () => turn(1) }, 'Next');
+          return h(
+            'button',
+            { class: 'own-next', onClick: () => turn(1) },
+            'Next',
+          );
         },
       },
     },
   );
   await settle();
-  assert.equal(Boolean($('.nearby-lists__layer nav')), false, 'no pager under the rows');
+  assert.equal(
+    Boolean($('.nearby-lists__layer nav')),
+    false,
+    'no pager under the rows',
+  );
   assert.deepEqual(
     { ...seen },
     { paged: true, from: 1, to: 5, total: 12, atStart: true, atEnd: false },
@@ -495,7 +503,10 @@ test('pagerInFilter: no pager under the rows; the filter slot gets the page and 
   $('.own-next').click();
   await settle();
   assert.equal(names()[0], 'Fruit 6');
-  assert.deepEqual({ ...seen }, { paged: true, from: 6, to: 10, total: 12, atStart: false, atEnd: false });
+  assert.deepEqual(
+    { ...seen },
+    { paged: true, from: 6, to: 10, total: 12, atStart: false, atEnd: false },
+  );
 });
 
 test('the filter slot sits above the list; rows with their own controls get select', async (t) => {

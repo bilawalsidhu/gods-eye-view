@@ -415,7 +415,11 @@ test('a rectangle is its two opposite corners, the second moving as it is dragge
   const spec = finishSpec(session);
   assert.equal(spec.type, 'area');
   assert.equal(spec.manual, true);
-  assert.equal(spec.drawnAs, 'rect', 'the spec says it was drawn as a rectangle');
+  assert.equal(
+    spec.drawnAs,
+    'rect',
+    'the spec says it was drawn as a rectangle',
+  );
   assert.deepEqual(spec.ring, [
     [27.8, 43.2],
     [28.0, 43.2],

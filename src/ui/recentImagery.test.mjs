@@ -633,11 +633,12 @@ test('cards carry thumbnail, date, sensor, cloud and START HERE, no PREVIEW flag
   f.layer.focus(1);
   const s18 = f.card(S18);
   assert.equal(f.part(s18, 'ri-card-date').textContent, 'Sep 18');
+  assert.equal(f.part(s18, 'ri-card-sensor').textContent, 'S-2 · 30\u00a0m');
   assert.equal(
-    f.part(s18, 'ri-card-sensor').textContent,
-    'S-2 · 30\u00a0m',
+    f.part(s18, 'ri-card-sensor').title,
+    'Sentinel-2 · 30\u00a0m',
+    'the full name on hover',
   );
-  assert.equal(f.part(s18, 'ri-card-sensor').title, 'Sentinel-2 · 30\u00a0m', 'the full name on hover');
   assert.equal(f.part(s18, 'ri-card-cloud').textContent, '12% cloud');
   assert.equal(f.part(s18, 'ri-card-start').hidden, false);
   assert.match(f.part(s18, 'ri-card-start').title, /Newest low-cloud day/);
@@ -1135,7 +1136,11 @@ test('the notice line shows the refusal, then errors, then CLEAR, then the Esri 
   const hint = f.byId('ri-hint');
   f.layer.enable();
   assert.equal(noticeText.textContent, '');
-  assert.equal(hint.textContent, 'Pick an area: Edit ▸ Runs on', 'names only controls that exist');
+  assert.equal(
+    hint.textContent,
+    'Pick an area: Edit ▸ Runs on',
+    'names only controls that exist',
+  );
   f.layer.setBox(BOX);
   assert.equal(hint.textContent, 'Searching the last 30 days');
   f.catalog.resolveLast();
@@ -1637,10 +1642,7 @@ test('the S2 row reads 10 m and its cloud', async (t) => {
   ]);
   await settle();
   const row = f.card(S2_28);
-  assert.match(
-    row.querySelector('.ri-card-sensor').textContent,
-    /S-2 · 10 m/,
-  );
+  assert.match(row.querySelector('.ri-card-sensor').textContent, /S-2 · 10 m/);
   assert.equal(
     row.querySelector('.ri-card-cloud').textContent,
     '8% tile cloud',
@@ -1999,13 +2001,18 @@ test("in the list the day on the map reads '· on the map' and names its satelli
   f.layer.focus(1);
   await settle();
   const date = (key) => f.part(f.card(key), 'ri-card-date').textContent.trim();
-  const sensor = (key) => f.part(f.card(key), 'ri-card-sensor').textContent.trim();
+  const sensor = (key) =>
+    f.part(f.card(key), 'ri-card-sensor').textContent.trim();
   assert.equal(date(S18), 'Sep 18', 'pictures: the date alone');
   assert.equal(sensor(S18), 'S-2 · 30 m');
   f.root.find((node) => node.dataset?.view === 'list').click();
   await settle();
   assert.equal(date(S18), 'Sep 18 · on the map', 'the previewed day');
-  assert.equal(sensor(S18), 'Sentinel-2 · 30 m', 'the list has room for the full name');
+  assert.equal(
+    sensor(S18),
+    'Sentinel-2 · 30 m',
+    'the list has room for the full name',
+  );
   assert.equal(date(L16).includes('on the map'), false, 'a day not shown');
   f.chip(S18, 'a').click();
   await settle();
@@ -2093,21 +2100,32 @@ test('in a run the day paging sits on the Days line after the switch, with the r
   run.catalog.resolveLast(days);
   await settle();
   const head = run.root.find((node) => node.classList.contains('ri-days-head'));
-  const text = () => head.querySelector('.ri-label').textContent.replace(/\s+/g, ' ').trim();
+  const text = () =>
+    head.querySelector('.ri-label').textContent.replace(/\s+/g, ' ').trim();
   assert.equal(text(), 'Days · 8 · 1–6');
   const pager = head.querySelector('.ri-days-pager');
   assert.ok(pager, 'the arrows are on the Days line');
   assert.ok(
-    head.querySelector('.ri-day-view').compareDocumentPosition(pager) & Node.DOCUMENT_POSITION_FOLLOWING,
+    head.querySelector('.ri-day-view').compareDocumentPosition(pager) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
     'after the pictures / list switch',
   );
-  assert.equal(run.strip.querySelectorAll('.nearby-lists__layer nav').length, 0, 'none under the days');
-  const icons = [...pager.querySelectorAll('.ui-icon')].map((icon) => icon.textContent.trim());
+  assert.equal(
+    run.strip.querySelectorAll('.nearby-lists__layer nav').length,
+    0,
+    'none under the days',
+  );
+  const icons = [...pager.querySelectorAll('.ui-icon')].map((icon) =>
+    icon.textContent.trim(),
+  );
   assert.deepEqual(icons, ['chevron_left', 'chevron_right']);
   pager.querySelector('[data-list-next]').click();
   await settle();
   assert.equal(text(), 'Days · 8 · 7–8');
-  assert.equal(pager.querySelector('[data-list-next]').getAttribute('aria-disabled'), 'true');
+  assert.equal(
+    pager.querySelector('[data-list-next]').getAttribute('aria-disabled'),
+    'true',
+  );
 });
 
 test('in a run with two pictures on one day the range names its own total', async (t) => {
@@ -2127,21 +2145,36 @@ test('in a run with two pictures on one day the range names its own total', asyn
 });
 
 test("the day arrows are the switch's size: 24 by 20 with 14 px icons", () => {
-  const css = readFileSync(new URL('./styles/recent-imagery.css', import.meta.url), 'utf8');
+  const css = readFileSync(
+    new URL('./styles/recent-imagery.css', import.meta.url),
+    'utf8',
+  );
   const rule = (selector) => {
     const at = css.indexOf(`${selector} {`);
     assert.ok(at >= 0, selector);
     return css.slice(at, css.indexOf('}', at));
   };
-  const button = rule('.recent-imagery-readout .ri-days-pager .context-list-card__page-button');
+  const button = rule(
+    '.recent-imagery-readout .ri-days-pager .context-list-card__page-button',
+  );
   assert.match(button, /width: 24px;/);
   assert.match(button, /height: 20px;/);
-  assert.match(rule('.recent-imagery-readout .ri-days-pager .ui-icon'), /font-size: 14px;/);
-  assert.match(rule('.recent-imagery-readout .ri-days-pager'), /gap: 0;/, 'a joined pair, as the switch');
+  assert.match(
+    rule('.recent-imagery-readout .ri-days-pager .ui-icon'),
+    /font-size: 14px;/,
+  );
+  assert.match(
+    rule('.recent-imagery-readout .ri-days-pager'),
+    /gap: 0;/,
+    'a joined pair, as the switch',
+  );
 });
 
 test("Compare is the kit's tray, as What's there's switch: a track, the chosen option raised and underlined", () => {
-  const css = readFileSync(new URL('./styles/recent-imagery.css', import.meta.url), 'utf8');
+  const css = readFileSync(
+    new URL('./styles/recent-imagery.css', import.meta.url),
+    'utf8',
+  );
   const rule = (selector) => {
     const at = css.indexOf(`${selector} {`);
     assert.ok(at >= 0, selector);
@@ -2154,7 +2187,9 @@ test("Compare is the kit's tray, as What's there's switch: a track, the chosen o
   assert.match(option, /min-height: 32px;/);
   assert.match(option, /font: 600 10px var\(--font-sans\);/);
   assert.match(option, /text-transform: none;/);
-  const chosen = rule(".recent-imagery-readout .ri-mode .ri-mode-btn[aria-checked='true']");
+  const chosen = rule(
+    ".recent-imagery-readout .ri-mode .ri-mode-btn[aria-checked='true']",
+  );
   assert.match(chosen, /color: #9defff;/);
   assert.match(chosen, /inset 0 -2px 0 var\(--accent\)/);
 });
@@ -2352,7 +2387,10 @@ test('each day names its satellites, and chips above the days filter by satellit
     f.part(f.card('S30:2026-09-18'), 'ri-card-sensor').title,
     'Sentinel-2B + Sentinel-2C · 30 m',
   );
-  assert.equal(f.part(f.card('L30:2026-09-19'), 'ri-card-sensor').textContent, 'L9 · 30 m');
+  assert.equal(
+    f.part(f.card('L30:2026-09-19'), 'ri-card-sensor').textContent,
+    'L9 · 30 m',
+  );
   assert.match(
     f.part(f.card('S30:2026-09-18'), 'ri-card-open').getAttribute('aria-label'),
     /Sentinel-2B \+ Sentinel-2C · 30 m/,

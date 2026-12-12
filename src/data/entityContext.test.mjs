@@ -2478,7 +2478,10 @@ test('an aircraft card keeps the height it is drawn at for the camera, not as a 
   const card = describeEntity(data, { layerId: 'flights', id: 'a00001' });
   assert.equal(card.altitudeM, null);
   assert.equal(card.renderAltitudeM, 10000);
-  assert.equal(card.facts.some((fact) => /render/i.test(fact.label)), false);
+  assert.equal(
+    card.facts.some((fact) => /render/i.test(fact.label)),
+    false,
+  );
 });
 
 test('a sky-only view counts an airborne aircraft with no reported altitude at the height it is drawn at', () => {
@@ -2554,9 +2557,14 @@ test('what each layer has inside an outline: most first, none left out, off laye
   const multi = { type: 'MultiPolygon', coordinates: [square.coordinates] };
   assert.equal(layerCountsInside(layers, multi).rows[0].count, 2);
   assert.deepEqual(
-    layerCountsInside(layers, square, { shownLayerName: (name) => `<${name}>` }).rows.map((row) => row.name),
+    layerCountsInside(layers, square, {
+      shownLayerName: (name) => `<${name}>`,
+    }).rows.map((row) => row.name),
     ['<Vessels>', '<Cameras>'],
   );
-  assert.deepEqual(layerCountsInside(layers, { type: 'LineString', coordinates: [] }), { on: 3, rows: [] });
+  assert.deepEqual(
+    layerCountsInside(layers, { type: 'LineString', coordinates: [] }),
+    { on: 3, rows: [] },
+  );
   assert.deepEqual(layerCountsInside(layers, null), { on: 3, rows: [] });
 });
