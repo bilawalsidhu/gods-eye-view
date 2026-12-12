@@ -414,8 +414,12 @@ test(
     let activeCameraId = 'a';
     let coverageMode = 'viewshed';
     const module = {
+      getAnalystRecords: () => cameras,
       getUIState: () => ({
-        cameras,
+        count: cameras.length,
+        get cameras() {
+          assert.fail('voice selection only needs camera IDs and names');
+        },
         activeCameraId,
         activeCamera: cameras.find((camera) => camera.id === activeCameraId),
         coverageMode,

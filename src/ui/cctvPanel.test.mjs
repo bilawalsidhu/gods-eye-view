@@ -109,6 +109,39 @@ test('a disabled layer disables every tool', async (t) => {
   assert.equal(store.view.meta, '3 cameras loaded · enable CCTV to activate');
 });
 
+for (const [count, meta] of [
+  [0, 'Enable CCTV to load camera intersections'],
+  [5, '5 cameras loaded · click a camera to activate'],
+]) {
+  test(`camera tools leave the catalog lazy at count ${count}`, (t) => {
+    const { controls, store } = panel(t);
+    const state = {
+      enabled: true,
+      count,
+      get cameras() {
+        assert.fail('reading cameras builds the entire catalog');
+      },
+    };
+    assert.equal(presentCctvPanel(state, true).meta, meta);
+    controls._renderCctvState(state);
+    assert.equal(store.view.meta, meta);
+  });
+}
+
+test('the panel falls back from count to the index and then to cameras', () => {
+  const meta = (state) => presentCctvPanel(state, true).meta;
+  const state = {
+    count: 1,
+    get cameraIndex() {
+      assert.fail('a finite count needs no index');
+    },
+  };
+  const singular = '1 camera loaded · click a camera to activate';
+  assert.equal(meta(state), singular);
+  assert.equal(meta({ cameraIndex: [camera], cameras: [] }), singular);
+  assert.equal(meta({ cameras: [camera] }), singular);
+});
+
 test('an active camera renders the toggles, CAL chip and meta line', async (t) => {
   const { controls, byId, store } = panel(t);
   controls._renderCctvState({
