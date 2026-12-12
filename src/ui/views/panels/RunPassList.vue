@@ -13,7 +13,7 @@
 // figures, the facts as a card's rows, the buttons as a card's Fly to and
 // Pin, and the rows as a layer list's, on one grid so each column lines up
 // on every row.
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { listedUntil, runText } from '../../../workflows/runText.js';
 import { useRunsStore } from '../../stores/runs.js';
@@ -57,7 +57,23 @@ const searched = computed(() => props.run.data?.window ?? { from: null, to: null
 
 // The pass in the card: a row's pick, else the next not over, else, with
 // nothing coming at all, the newest recent one.
-const picked = ref(null);
+// It, Group by, the open groups and the rows shown are the store's, by run,
+// so Back to the run after a pass's Open finds them as they were.
+const view = computed(() =>
+  store.listView(props.run.runId, () => ({
+    picked: null,
+    groupBy: null,
+    opened: { upcoming: new Set(), recent: new Set() },
+    shownIn: {},
+    shown: { upcoming: PAGE, recent: PAGE },
+  })),
+);
+const picked = computed({
+  get: () => view.value.picked,
+  set: (index) => {
+    view.value.picked = index;
+  },
+});
 const cardIndex = computed(
   () =>
     cardPassIndex(entries.value, now.value, picked.value) ??
@@ -156,7 +172,6 @@ const several = computed(() => new Set(entries.value.map(({ item }) => runText(i
 
 // A row per satellite: coming up and recent, each 20 at a time by day, or,
 // grouped, each group 20 at a time by day under its line.
-const shown = reactive({ upcoming: PAGE, recent: PAGE });
 const sectionLabel = (key, n) => {
   const values = { count: formatNumber(n) };
   return key === 'upcoming'
@@ -176,7 +191,12 @@ const moreText = (count, total) => {
 
 // Group by: one choice for both sections (null: no groups). A group's line
 // opens and folds it; on choosing, each section's soonest group is open.
-const groupBy = ref(null);
+const groupBy = computed({
+  get: () => view.value.groupBy,
+  set: (value) => {
+    view.value.groupBy = value;
+  },
+});
 const groupOptions = computed(() => [
   { value: null, label: t('None') },
   { value: 'constellation', label: t('Constellation') },
@@ -184,8 +204,6 @@ const groupOptions = computed(() => [
   { value: 'type', label: t('Sensor type') },
 ]);
 const groupLabel = computed(() => groupOptions.value.find((option) => option.value === groupBy.value).label);
-const opened = reactive({ upcoming: new Set(), recent: new Set() });
-const shownIn = reactive({});
 const groupKey = (section, name) => `${section}\u0000${name ?? ''}`;
 const groupsOf = (key, list) => groupPasses(list, groupBy.value, now.value);
 // "12 · next in 2:16": the count, then when the group's lead pass comes (or
@@ -205,12 +223,12 @@ const sections = computed(() =>
     .filter(([, list]) => list.length)
     .map(([key, list]) => {
       // Ungrouped, the section is one block with no line of its own.
-      const count = Math.min(list.length, shown[key]);
+      const count = Math.min(list.length, view.value.shown[key]);
       const blocks = groupBy.value
         ? groupsOf(key, list).map((group) => {
             const id = groupKey(key, group.name);
-            const open = opened[key].has(id);
-            const inGroup = Math.min(group.entries.length, shownIn[id] ?? PAGE);
+            const open = view.value.opened[key].has(id);
+            const inGroup = Math.min(group.entries.length, view.value.shownIn[id] ?? PAGE);
             return {
               id,
               head: true,
@@ -235,10 +253,12 @@ const sections = computed(() =>
     }),
 );
 function showMore(section, block) {
+  const { shownIn, shown } = view.value;
   if (block.head) shownIn[block.id] = (shownIn[block.id] ?? PAGE) + PAGE;
   else shown[section] += PAGE;
 }
 function toggleGroup(section, id) {
+  const { opened } = view.value;
   if (opened[section].has(id)) opened[section].delete(id);
   else opened[section].add(id);
 }
@@ -255,6 +275,7 @@ function choose(value, event) {
   menuFor.value = null;
   if (value === groupBy.value) return;
   groupBy.value = value;
+  const { opened, shownIn } = view.value;
   for (const key of Object.keys(shownIn)) delete shownIn[key];
   if (!value) return;
   for (const [key, list] of [
