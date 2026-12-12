@@ -53,6 +53,7 @@ import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiEmpty from '../../kit/UiEmpty.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
+import { useRunsStore } from '../../stores/runs.js';
 import { rideFaceFor } from '../../rideFace.js';
 import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
 import { clearDayNote, localizeNotice } from '../../recentImagery/notices.js';
@@ -441,6 +442,10 @@ function toggleCameraDock() {
 // moving item is now. Nothing on Pinned refreshes it. The card stays on
 // Inspect.
 const isPinned = computed(() => Boolean(card.value && pinned.isPinned(card.value.key)));
+// A card a pass's Open showed (Runs): the way back to that run, beside the
+// lead button.
+const runsStore = useRunsStore();
+const backRunId = computed(() => (card.value ? runsStore.openedFromRun(card.value.layerId, card.value.identity?.id) : null));
 // A drawn line's card names a point, not a photo: Pin waits for the photo it
 // opens, which moves the card on to that photo (entityContextBridge advance).
 const pinWaits = computed(() => !isPinned.value && isCoverageLineCard(card.value));
@@ -751,9 +756,12 @@ watch(
             </div>
           </div>
           <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
-            <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
-              <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
-            </UiButton>
+            <div :class="backRunId ? 'entity-card__action-row' : 'entity-card__lead-slot'">
+              <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
+                <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
+              </UiButton>
+              <UiButton v-if="backRunId" class="entity-card__action" data-entity-action="back-to-run" @click="runsStore.backToRun()"><span aria-hidden="true">‹</span> {{ t('Back to the run') }}</UiButton>
+            </div>
             <div class="entity-card__action-row entity-card__action-row--joined">
               <UiButton v-if="store.canFollow()" class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'follow' && !store.isFollowing() }" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.toggleFollow()">
                 <UiIcon name="navigation" :size="null" />{{ store.isFollowing() ? t('Following') : t('Follow') }}

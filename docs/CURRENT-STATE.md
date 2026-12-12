@@ -1134,7 +1134,9 @@ layer puts in it, so the stations group's CubeSats are no stations; the run
 lists every pass of those satellites in the window, the first 24, with a
 pass under way at its true rise, and shows them in
 `src/ui/views/panels/RunPassList.vue`: a card for the next or picked pass
-with Path and Open, a bar for the window and the passes by day). A typed
+with Path and Open, a bar for the window and the passes by day; Open follows
+the satellite and turns Context to its Inspect card, which leads back to the
+run). A typed
 place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.

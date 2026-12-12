@@ -320,7 +320,7 @@ function pick(index) {
             class="entity-card__action"
             data-run-action="open"
             :title="t('Open {name}', { name })"
-            @click="store.open(card.open)"
+            @click="store.open(card.open, run.runId)"
             ><UiIcon name="open_in_new" :size="14" />{{ t('Open') }}</UiButton
           >
         </div>

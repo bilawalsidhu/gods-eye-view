@@ -5110,5 +5110,6 @@
   "Remove group": "グループを削除",
   "All of {name}: {count} features": {
     "other": "{name} 全体: {count} 件"
-  }
+  },
+  "Back to the run": "実行に戻る"
 }

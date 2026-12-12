@@ -5509,5 +5509,6 @@
     "few": "Увесь {name}: {count} об’єкти",
     "many": "Увесь {name}: {count} об’єктів",
     "other": "Увесь {name}: {count} об’єкта"
-  }
+  },
+  "Back to the run": "Назад до запуску"
 }

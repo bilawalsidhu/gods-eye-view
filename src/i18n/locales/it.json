@@ -5376,5 +5376,6 @@
     "one": "Tutto {name}: {count} elemento",
     "many": "Tutto {name}: {count} elementi",
     "other": "Tutto {name}: {count} elementi"
-  }
+  },
+  "Back to the run": "Torna all'esecuzione"
 }

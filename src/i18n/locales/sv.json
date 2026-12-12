@@ -5243,5 +5243,6 @@
   "All of {name}: {count} features": {
     "one": "Hela {name}: {count} objekt",
     "other": "Hela {name}: {count} objekt"
-  }
+  },
+  "Back to the run": "Tillbaka till körningen"
 }

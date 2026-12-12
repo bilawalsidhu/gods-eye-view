@@ -5110,5 +5110,6 @@
   "Remove group": "刪除分組",
   "All of {name}: {count} features": {
     "other": "整個 {name}：{count} 項"
-  }
+  },
+  "Back to the run": "返回運行"
 }

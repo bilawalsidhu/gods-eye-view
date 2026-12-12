@@ -580,6 +580,12 @@
   height: 2.2rem;
 }
 
+/* The lead button alone keeps the actions' layout; beside "Back to the run"
+   (a card a pass's Open showed) the two share a row. */
+#entity-card .entity-card__lead-slot {
+  display: contents;
+}
+
 :is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
   .entity-card__tiles--strip,
 .cctv-cal-grid {

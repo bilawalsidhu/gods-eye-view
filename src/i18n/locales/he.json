@@ -5376,5 +5376,6 @@
     "one": "כל {name}: פריט {count}",
     "two": "כל {name}: {count} פריטים",
     "other": "כל {name}: {count} פריטים"
-  }
+  },
+  "Back to the run": "חזרה להרצה"
 }

@@ -66,6 +66,19 @@ function fixture(t) {
     group: 'verify',
     appliesTo: { scopes: ['scene', 'entity'] },
   });
+  // A pass search lays its results out as a pass list, as Imaging passes does.
+  registry.register({
+    workflowId: 'passes_here',
+    tool: 'find_cctv_cameras',
+    title: 'Passes here',
+    group: 'verify',
+    appliesTo: { scopes: ['scene', 'entity'] },
+    collect: (result) => ({
+      evidence: result?.data?.evidence ?? [],
+      artifacts: [],
+      layout: 'passList',
+    }),
+  });
   const drawn = [];
   const runs = createRuns({
     registry,
@@ -121,6 +134,7 @@ function fixture(t) {
     opened,
     imaged,
     reveals,
+    cards,
   };
 }
 
@@ -387,6 +401,76 @@ test('a past pass with an open archive offers Image, which shows that day in Rec
     'context-tab-inspect',
     'Context turns to Inspect, where Recent Imagery lists its days',
   );
+});
+
+test('Open on a pass turns Context to the satellite’s card, which leads back to the run', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'passes_here', scope: view });
+  await settle();
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  f.pending[0]({
+    summary: 'Passes.',
+    data: {
+      evidence: [
+        {
+          section: 'upcoming',
+          label: 'METOP-B',
+          time: iso(now + 600_000),
+          window: { from: iso(now + 600_000), to: iso(now + 1_200_000) },
+          open: { layerId: 'satellites', id: '38771' },
+          pass: {
+            peak: iso(now + 900_000),
+            set: iso(now + 1_200_000),
+            maxDeg: 64,
+            riseDir: 'N',
+            setDir: 'S',
+          },
+        },
+      ],
+      artifacts: [],
+    },
+  });
+  await settle();
+  const runId = f.store.selectedRunId;
+  assert.ok(runId, 'the run’s detail shows');
+  f.$('[data-run-passes] [data-run-action="open"]').click();
+  await settle();
+  assert.deepEqual(f.opened, [{ layerId: 'satellites', id: '38771' }]);
+  assert.equal(f.selected(), 'context-tab-inspect', 'Context turns to Inspect');
+  // The app opens the satellite's card as it follows it.
+  f.cards.select({
+    layerId: 'satellites',
+    id: '38771',
+    record: { id: '38771', name: 'METOP-B' },
+  });
+  await settle();
+  const back = f.$('[data-entity-action="back-to-run"]');
+  assert.ok(back, 'the satellite’s card offers the way back');
+  assert.equal(back.textContent.trim(), '‹ Back to the run');
+  back.click();
+  await settle();
+  assert.equal(f.selected(), 'context-tab-runs');
+  assert.equal(f.store.selectedRunId, runId, 'on the same run’s detail');
+  // Another item's card does not offer it.
+  f.cards.select({
+    layerId: 'satellites',
+    id: '25544',
+    record: { id: '25544', name: 'ISS' },
+  });
+  await settle();
+  assert.equal(f.$('[data-entity-action="back-to-run"]'), null);
+});
+
+test('Open on a camera in a run keeps Context on the run', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  f.pending[0](answer);
+  await settle();
+  f.$('[data-run-action="open"]').click();
+  await settle();
+  assert.equal(f.selected(), 'context-tab-runs');
 });
 
 test('a constellation’s passes fold under its name until it is opened, and Path still draws the right one', async (t) => {

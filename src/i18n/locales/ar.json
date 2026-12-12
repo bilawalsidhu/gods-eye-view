@@ -5775,5 +5775,6 @@
     "few": "كل {name}: {count} عناصر",
     "many": "كل {name}: {count} عنصرًا",
     "other": "كل {name}: {count} عنصر"
-  }
+  },
+  "Back to the run": "العودة إلى التشغيل"
 }

@@ -5110,5 +5110,6 @@
   "Remove group": "删除分组",
   "All of {name}: {count} features": {
     "other": "整个 {name}：{count} 项"
-  }
+  },
+  "Back to the run": "返回运行"
 }

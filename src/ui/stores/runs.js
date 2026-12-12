@@ -43,6 +43,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
   /** Bumped when something asks Context to come forward on Runs. */
   const revealRevision = ref(0);
   /**
+   * The item a pass's Open showed in Inspect and the run it came from,
+   * `{runId, layerId, id}`, so that item's card can lead back; else null.
+   */
+  const openedFrom = shallowRef(null);
+  /**
    * Where a run can start, as TOOLS ▸ Workflows lists it: `[{key, label}]`,
    * best first, republished by the app as the selection, the drawn shapes
    * and the connection change. The scope itself is read when a run starts.
@@ -589,8 +594,40 @@ export const useRunsStore = defineStore('gev-runs', () => {
     },
     /** Fly the camera to `{lat, lon}`, from `rangeM` when given. */
     flyTo: (at) => host?.flyTo?.(at),
-    /** Open an evidence item: `{layerId, id}`. */
-    open: (target) => host?.open?.(target),
+    /**
+     * Open an evidence item: `{layerId, id}`. Given the run it is listed in
+     * (a pass's Open), Context turns to Inspect, where the item's card leads
+     * back to that run.
+     */
+    open: (target, runId = null) => {
+      const result = host?.open?.(target);
+      if (runId && target) {
+        openedFrom.value = {
+          runId,
+          layerId: target.layerId,
+          id: String(target.id),
+        };
+        shown.value = false;
+      }
+      return result;
+    },
+    /** The run an item's Open came from, while that run is still listed. */
+    openedFromRun: (layerId, id) => {
+      const from = openedFrom.value;
+      return from &&
+        from.layerId === layerId &&
+        from.id === String(id) &&
+        runs.value.some((run) => run.runId === from.runId)
+        ? from.runId
+        : null;
+    },
+    /** Back from an opened item's card to the run it was opened from. */
+    backToRun: () => {
+      const from = openedFrom.value;
+      openedFrom.value = null;
+      if (from && runs.value.some((run) => run.runId === from.runId))
+        reveal(from.runId);
+    },
     /** Where a run can start now: `[{key, label, scope}]`, best first. */
     scopes: () => host?.scopes?.() ?? [],
     /** Setup's places: the place it was given first, then `scopes()`. */

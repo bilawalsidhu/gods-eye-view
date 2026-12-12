@@ -5509,5 +5509,6 @@
     "few": "Весь {name}: {count} объекта",
     "many": "Весь {name}: {count} объектов",
     "other": "Весь {name}: {count} объекта"
-  }
+  },
+  "Back to the run": "Назад к запуску"
 }

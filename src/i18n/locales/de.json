@@ -5243,5 +5243,6 @@
   "All of {name}: {count} features": {
     "one": "Ganz {name}: {count} Objekt",
     "other": "Ganz {name}: {count} Objekte"
-  }
+  },
+  "Back to the run": "Zurück zum Lauf"
 }
