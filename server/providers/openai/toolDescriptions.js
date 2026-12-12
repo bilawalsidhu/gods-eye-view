@@ -6,15 +6,10 @@ import {
 export const ACTION_DESCRIPTIONS = {
   fly_to_location: {
     description:
-      "Fly the God's Eye View camera to a known city, geocoded country/region/city/landmark, or explicit WGS84 coordinate. Countries/cities frame the whole place; landmarks/buildings use close framing.",
+      "Fly the God's Eye View camera to a geocoded country/region/city/landmark, or explicit WGS84 coordinate. Countries/cities frame the whole place; landmarks/buildings use close framing.",
     $position: 1,
     parameters: {
       properties: {
-        locationId: {
-          description:
-            'Known city preset ID. Use when the requested place matches one of these cities.',
-          $position: 2,
-        },
         query: {
           description:
             'Plain place search query, e.g. "London", "Eiffel Tower", or "Dubai Marina". "pointer" = the spot under the cursor.',
@@ -61,6 +56,28 @@ export const ACTION_DESCRIPTIONS = {
         locationQuery: {
           description: 'Free-form destination when no locationId matches.',
           $position: 2,
+        },
+      },
+    },
+  },
+  show_street_level: {
+    description:
+      'Fly to a place and open its nearest street-level photo; Street View switches to Google 3D (billed). No query: view centre.',
+    $position: 1,
+    parameters: {
+      properties: {
+        query: {
+          description: 'Place or address; "pointer" = under the cursor.',
+          $position: 1,
+        },
+        provider: {
+          description:
+            'google = Street View; others by name; omit: the lit source.',
+          $position: 1,
+        },
+        referent: {
+          description: 'Numbered item n from the last result list.',
+          $position: 1,
         },
       },
     },
@@ -112,7 +129,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   set_panel_open: {
     description:
-      'Visual Presets/styles/filters=control-panel; Scenes/saved scenes=scene-panel; Voice Settings=voice-settings; voice control/Preview=voice-preview; Provider Settings/API keys=provider-settings. Voice panels exit Cockpit directly.',
+      'Camera settings/tools=camera-settings (requires an open camera card). Street Level=street-level-panel. Open Context preserves the selected card. Contacts/show nearby requires set_context_mode nearby. Visual/Visual Presets/styles/filters/map sources=pp-toggles; Scenes/saved scenes=scene-panel; Voice Settings=voice-settings; voice control/Preview=voice-preview; Provider Settings/API keys=provider-settings. Voice panels exit Cockpit directly. radio/cctv/weather/recent-imagery open Context (radio/cctv turn their layer on); space-missions-panel turns on the Space Missions layer and opens its list in Context when available.',
     $position: 1,
   },
   set_voice_inactivity_timeout: {
@@ -122,20 +139,12 @@ export const ACTION_DESCRIPTIONS = {
   },
   set_context_mode: {
     description:
-      'Enter/exit Contacts or Space Missions only when explicitly requested; opening Context alone uses set_panel_open.',
+      'Contacts/show nearby: mode=nearby clears the selected card and shows Nearby, keeping layers. Explicit Space Missions turns its layer on and shows its list; off turns it off.',
     $position: 1,
-    parameters: {
-      properties: {
-        mode: {
-          description: 'Use off to exit context mode.',
-          $position: 2,
-        },
-      },
-    },
   },
   control_cockpit: {
     description:
-      'Explicit Cockpit requests only: enter from a selected/tracked aircraft (needs only its own Flights/Military layer on, not Contacts; opens Contacts itself, no set_context_mode), exit, status, or next/previous. Explicit exit-and-show voice: voicePanel preview/settings (Voice Settings), no confirmation.',
+      'Cockpit: enter on aircraft (icao24/callsign; tracks it) or a selected/tracked one (needs only its own Flights/Military layer on, not Contacts; opens Contacts itself, no set_context_mode), exit, status, or next/previous. Nothing tracked or targetLayer off: fails with candidates or layerOff. exit with voicePanel preview/settings exits and shows that voice panel.',
     $position: 1,
     parameters: {
       properties: {
@@ -152,6 +161,15 @@ export const ACTION_DESCRIPTIONS = {
         aircraftClass: {
           description:
             'Optional next/previous aircraft class filter (e.g. helicopter).',
+          $position: 1,
+        },
+        enableLayers: {
+          description: 'true = turn targetLayer on if off.',
+          $position: 1,
+        },
+        aircraft: {
+          description:
+            'icao24 or callsign to ride (in Cockpit, switches the ride); analyst_query finds one by verticalRateMps, altitudeM or onGround.',
           $position: 1,
         },
       },
@@ -203,7 +221,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   set_cyber_sonar: {
     description:
-      'Adjust Cyber-only sonar controls. Requires the Cyber HUD layout; never switches layout or HUD visibility. Omitted fields stay unchanged. Returns actual settings and separate map/contact sweep activity. A saved setting does not mean the effect is active.',
+      'Adjust the Sonar visual style, which works over any HUD layout. Never switches layout or HUD visibility. Omitted fields stay unchanged. Returns actual settings and separate map/contact sweep activity. A saved setting does not mean the effect is active.',
     $position: 1,
     parameters: {
       properties: {
@@ -287,6 +305,11 @@ export const ACTION_DESCRIPTIONS = {
       },
     },
   },
+  open_stories: {
+    description:
+      'Open the Stories Explore list on request ("open Stories", "show the story list"). Turns off voice.',
+    $position: 1,
+  },
   control_scene: {
     description:
       'Cinematic scene playback: list scenes, play one scene by name, stop, advance, or read status. Play starts a single named scene and returns immediately.',
@@ -300,9 +323,66 @@ export const ACTION_DESCRIPTIONS = {
       },
     },
   },
+  control_time: {
+    description:
+      'The world timeline: status, seek, play, pause, speed or live. status gives the time shown, live/playing, speed, the reachable earliest/latest, and the local date, weekday and time zone (read it when a calendar word needs today). A seek outside the timeline goes to its nearest end (clamped:true) and pauses play, like the slider. play runs from the time shown, never while live. Its returned time and live/playing are the state reached. NO_TIMELINE: no layer that is on has time to show. SCENE_PLAYING: a scene sets the time.',
+    $position: 1,
+    parameters: {
+      properties: {
+        at: {
+          description:
+            'seek to: ISO date-time ("2026-11-29T18:00"), local unless it ends in Z/offset; or a time of day ("18:00") on today\'s date plus dayOffset, never relative to the time shown.',
+          $position: 1,
+        },
+        dayOffset: {
+          description:
+            'Days from today for a time-of-day at: "yesterday at 6 pm" = at "18:00", dayOffset -1.',
+          $position: 1,
+        },
+        offsetMinutes: {
+          description:
+            'seek by a signed move: "rewind an hour" = -60, "back a day" = -1440. Minutes, not a timestamp.',
+          $position: 1,
+        },
+        relativeTo: {
+          description:
+            'timeline (default, the time shown) or now ("two hours ago").',
+          $position: 1,
+        },
+        speed: {
+          description:
+            'World time per second; for speed, or with play to set it first.',
+          $position: 1,
+        },
+      },
+    },
+  },
+  filter_flights: {
+    description:
+      "Choose what the Flights layer draws (turning it on if off): categories (the row's chips), airlines, aircraft types. Hidden flights leave the map and counts. set replaces the whole filter (name every part wanted); clear shows all; status reads. shown is the count drawn. Military is another layer.",
+    $position: 1,
+    parameters: {
+      properties: {
+        categories: {
+          description: 'Categories to show; the rest are hidden.',
+          $position: 1,
+        },
+        airlines: {
+          description:
+            'ICAO airline designators (callsign prefix): Delta DAL, United UAL.',
+          $position: 1,
+        },
+        types: {
+          description:
+            'ICAO type designators (A320, B738); a family is each of its types.',
+          $position: 1,
+        },
+      },
+    },
+  },
   control_cctv: {
     description:
-      'CCTV camera operations: enable/disable the layer, select a camera by name, next/prev/nearest/focus, toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.',
+      'CCTV camera operations: select by name; next/prev walk Context\'s Cameras list by view centre; nearest; focus flies to the open camera; toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo. Turns the CCTV layer on if off.',
     $position: 1,
     parameters: {
       properties: {
@@ -320,13 +400,13 @@ export const ACTION_DESCRIPTIONS = {
   },
   control_radio: {
     description:
-      'Control Internet Radio playback without moving the map. Use select whenever the request includes a station category, name, country, coordinates, or nearby place—even when the user says play. Use play only for an unqualified "turn on/start the radio" request so the current or nearest station begins. Enable only reveals the Radio layer/markers without audio. Also supports disable, resume, pause, stop, next/previous, volume, and status.',
+      'Internet Radio. play starts sound from the current or nearest station; select starts sound from a station picked by category, name, country, coordinates or nearby place; enable shows the stations on the map with no sound; disable hides them and stops the sound. Also resume, pause, stop, next/previous, volume and status. The map does not move.',
     $position: 1,
     parameters: {
       properties: {
         action: {
           description:
-            'Use select for any request qualified by category, station, country, coordinates, or place. Use play only for an unqualified turn on/start/listen request. Use enable only when the user explicitly asks to show or enable the Radio layer or its markers without requesting audio.',
+            'play and select start sound (play with a category, place or station picks that station, as select does); enable and disable only show or hide the station markers.',
           $position: 2,
         },
         volumePct: {
@@ -335,8 +415,7 @@ export const ACTION_DESCRIPTIONS = {
           $position: 3,
         },
         category: {
-          description:
-            'Station category for select/next/previous. When the user requests playback with a category, action must be select, not play.',
+          description: 'Station category used by select, next and previous.',
           $position: 2,
         },
         locationId: {
@@ -378,7 +457,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         layerId: {
           description:
-            'Optional: flights, military, ais-live-vessels or satellites. Other layers are not trackable; for fires use query "biggest fire".',
+            'Optional: flights, military, ais-live-vessels or satellites; the named layer is turned on if it is off, then searched. Without it, the enabled layers are searched. Other layers are not trackable; for fires use query "biggest fire" (turns the fires layer on).',
           $position: 1,
         },
       },
@@ -391,7 +470,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   frame_overhead: {
     description:
-      'Cinematically frame entities near the current view: pulls the camera back and angles it so nearby aircraft, ships, or satellites are visible together.',
+      'Cinematically frame entities near the current view: pulls the camera back and angles it so nearby aircraft, ships, or satellites are visible together. Turns the framed layer on if off.',
     $position: 1,
     parameters: {
       properties: {
@@ -499,7 +578,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         flyTo: {
           description:
-            'Also move the camera to frame the first annotation. Default false — leave false if the user is already looking at the spot.',
+            'Frame the first mark; accepts places far from the view (failures list farMatches). Off-screen marks frame themselves.',
           $position: 1,
         },
         persist: {
@@ -517,7 +596,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   move_camera: {
     description:
-      'Direct the camera like a drone operator: orbit the current view target, pan, tilt, or rotate — one bounded nudge (mode=once) or continuous motion until stopped (mode=continuous). Continuous motion also stops on any manual camera input or when a navigation tool runs. Say the RESULTING state when confirming ("Orbiting slowly"). Globe rotation (rotate_globe) spins Earth right continuously by default; explicit direction, mode and speed take precedence. It checks fit and may refuse.',
+      'Direct the camera like a drone operator: orbit the current view target, pan, tilt, or rotate — one bounded nudge (mode=once) or continuous motion until stopped (mode=continuous). Continuous motion also stops on any manual camera input or when a navigation tool runs. Say the RESULTING state when confirming ("Orbiting slowly"). Globe rotation (rotate_globe) spins Earth right continuously by default; explicit direction, mode and speed take precedence. From close in it zooms out first.',
     $position: 1,
     parameters: {
       properties: {
@@ -553,7 +632,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   resolve_area: {
     description:
-      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate. needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: retry once.',
+      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: the lookup timed out; a retry can succeed.',
     $position: 1,
     parameters: {
       properties: {
@@ -574,7 +653,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   find_imagery: {
     description:
-      'Recent satellite imagery (Sentinel-2/Landsat 30 m, VIIRS daily; last 30 days): pins the best acquisition in the Recent Imagery panel. areaId from resolve_area; area=pointer for "this spot"; omit for the view. BOX_REFUSED: offer to zoom in. DISPLACED: leave it.',
+      'Satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; else the view. source s2: 10 m only. beforeDate: plus best day ≤ it, side by side. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail.',
     $position: 1,
     parameters: {
       properties: {
@@ -592,7 +671,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   analyst_query: {
     description:
-      'Counts, lists, superlatives and attribute filters over records loaded by ENABLED layers — "how many flights over Texas", "biggest fire near LA", "ships headed to Oakland", "next rocket launch". A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. ok:false codes: LAYER_OFF (offer to enable), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
+      'Counts, lists, superlatives, attribute filters, and map spotlighting over layer records — "how many flights over Texas", "biggest fire near LA", "highlight tankers in the Strait of Hormuz", "only Starlink satellites", "hide tankers". Use show="highlight"|"only"|"hide" to spotlight, isolate, or hide matches on the map (turning off layers on and framing an out-of-view named place when needed); show="list" (default) answers without moving the camera. A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. Off layers: layersOff. ok:false codes: LAYER_OFF (all off), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
     $position: 1,
     parameters: {
       properties: {
@@ -603,12 +682,12 @@ export const ACTION_DESCRIPTIONS = {
         },
         scope: {
           description:
-            'Always set it (see WHERE). Explicit "in view" uses view; "nearby" uses view when Contacts is off. Around the active Contacts subject uses radius with the requested km and center omitted, never view: the five closest within 250 km use scope:{kind:"radius",km:250}, sortBy:"distance", limit:5. For another requested radius use its actual km, not 250. pointer = "around here/this" while pointing (radius at the cursor); region = "over Texas"; radius with center {lat, lon} = "near <place>" or explicit coordinates; anywhere = no place ("biggest anywhere", "today"); area + areaId from resolve_area; drawn = "the area I drew"; annotation = "the area you outlined". Preserve explicit view, named place, pointer and explicit center even while Contacts is active; never invent coordinates.',
+            'Always set it (see WHERE). Explicit "in view" uses view; "nearby" uses view when Contacts is off. Around the active Contacts subject uses radius with the requested km and center omitted, never view: the five closest within 250 km use scope:{kind:"radius",km:250}, sortBy:"distance", limit:5. For another requested radius use its actual km, not 250. pointer = "around here/this" while pointing (radius at the cursor); region = named area with name ("over Texas", "in Washington DC", "Strait of Hormuz"); radius = explicit center {lat, lon} with km (from resolve_area/search_places for a named radius, or omitted center around the active Contacts subject; radius never geocodes by name); anywhere = no place ("biggest anywhere", "today"); area + areaId from resolve_area; drawn = "the area I drew"; annotation = "the area you outlined". Preserve explicit view, named place, pointer and explicit center even while Contacts is active; never invent coordinates.',
           $position: 2,
           properties: {
             name: {
               description:
-                'For kind=region: a state/country ("Texas", "France") or a named natural region ("the Alps", "Gulf of Mexico").',
+                'For kind=region: a city, state, country, or named natural region ("Washington DC", "Texas", "France", "the Alps", "Strait of Hormuz").',
               $position: 1,
             },
             km: {
@@ -629,7 +708,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         sortBy: {
           description:
-            'Field to rank by, or "distance" (nearest first unless sortDir=desc).',
+            'Exact layer field to rank by (e.g. speedKts for vessels, speedMps for flights/satellites, altitudeM, magnitude, frp), or "distance" (nearest first unless sortDir=desc).',
           $position: 1,
         },
         followUp: {
@@ -637,8 +716,21 @@ export const ACTION_DESCRIPTIONS = {
             'true = re-filter the last answer (its layers) instead of fresh data.',
           $position: 1,
         },
+        enableLayers: {
+          description: 'true = turn off layers on, then answer.',
+          $position: 1,
+        },
+        show: {
+          description:
+            'list (default): count/list without moving the camera. highlight: spotlight matches on the map. only: isolate matches and hide non-matches on those layers. hide: hide matches while keeping the rest visible. Non-list modes turn off layers on and frame an out-of-view named place when needed.',
+          $position: 1,
+        },
       },
     },
+  },
+  clear_spotlight: {
+    description: 'Clear the active spotlight.',
+    $position: 1,
   },
   next_iss_pass: {
     description:
@@ -668,5 +760,22 @@ export const ACTION_DESCRIPTIONS = {
     description:
       'Predict the next pass in 24 hours for one satellite in the loaded catalog, identified by exact NORAD ID or name. Ambiguous names return candidates: ask for a choice rather than selecting one. Defaults to geometric passes; visibleOnly requires estimated illumination and a dark observer sky, which does not guarantee naked-eye visibility. Uses camera location unless coordinates are supplied.',
     $position: 1,
+  },
+  run_workflow: {
+    description:
+      'Analysis workflow by name at a place: "live cameras in Austin" (live_cameras), "next satellite pass over Kyiv" (satellite_pass). Shows in Context ▸ Runs; say its summary.',
+    $position: 1,
+    parameters: {
+      properties: {
+        place: {
+          description: 'Place or coordinates as said; omit for here.',
+          $position: 1,
+        },
+        where: {
+          description: 'here: selected item, else drawn shape, else view.',
+          $position: 1,
+        },
+      },
+    },
   },
 };

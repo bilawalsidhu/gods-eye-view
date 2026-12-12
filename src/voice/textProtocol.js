@@ -149,10 +149,13 @@ export function addTextUsage(total, usage) {
   }
 }
 
-const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+/** A value's size as UTF-8 JSON. */
+export const jsonBytes = (value) =>
+  new TextEncoder().encode(JSON.stringify(value)).length;
 // Adapted from Darren Dignam's GEV COMMAND (#976): reduce values, never cut JSON.
 // Byte limits also cover multibyte strings; success/failure and the say line survive.
-export function boundedToolResult(result, maxBytes = 12000) {
+export const TEXT_TOOL_MAX_BYTES = 12_000;
+export function boundedToolResult(result, maxBytes = TEXT_TOOL_MAX_BYTES) {
   let value;
   try {
     value = JSON.parse(JSON.stringify(result ?? { ok: false }));
@@ -161,7 +164,7 @@ export function boundedToolResult(result, maxBytes = 12000) {
   }
   if (!value || typeof value !== 'object' || Array.isArray(value))
     value = { ok: false, value };
-  if (bytes(value) <= maxBytes) return value;
+  if (jsonBytes(value) <= maxBytes) return value;
   const essential = new Set([
     'ok',
     'action',
@@ -176,9 +179,9 @@ export function boundedToolResult(result, maxBytes = 12000) {
   value.truncated = true;
   for (const key of Object.keys(value)
     .filter((key) => !essential.has(key) && key !== 'truncated')
-    .sort((a, b) => bytes(value[b]) - bytes(value[a]))) {
+    .sort((a, b) => jsonBytes(value[b]) - jsonBytes(value[a]))) {
     value[key] = '[omitted oversized field]';
-    if (bytes(value) <= maxBytes) return value;
+    if (jsonBytes(value) <= maxBytes) return value;
   }
   // Preserve the action outcome while explicitly omitting oversized details.
   return {
