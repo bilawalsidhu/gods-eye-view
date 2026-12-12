@@ -5,6 +5,7 @@ import { VUE_PLUGIN_OPTIONS } from './vueOptions.js';
 import { DEFAULT_ALLOWED_HOSTS, hostCheckPlugin } from './allowedHosts.js';
 import { embedFramingPlugin } from './embed-framing.js';
 import { panelBuildPlugin } from './panel.js';
+import { openFreeMapTileJsonSetting } from './openFreeMapTileJson.js';
 import { photonEndpointSetting } from './photonEndpoint.js';
 import { localeChunksPlugin } from './localeChunks.js';
 
@@ -26,44 +27,6 @@ export function escapeFsDenyPath(path) {
 }
 
 const REPO_ROOT_GLOB = escapeFsDenyPath(REPO_ROOT);
-
-/**
- * Browser-safe form of the optional OpenFreeMap TileJSON build input. Unset
- * or empty keeps the public default. Otherwise the value is an absolute https
- * URL or a path on the page's own origin; anything else throws, because the
- * sources would otherwise fall back to the public host without telling the
- * operator who set the variable. The message never echoes the value, which
- * might carry credentials.
- */
-function openFreeMapTileJsonSetting(value) {
-  if (value === undefined || value === null) return undefined;
-  const text = String(value).trim();
-  if (!text) return undefined;
-  const refusal = () =>
-    new Error(
-      'OPENFREEMAP_TILEJSON_URL must be an absolute https URL or a path on ' +
-        'this site such as /tiles/planet, without credentials, query or fragment.',
-    );
-  if (text.startsWith('/')) {
-    if (text.startsWith('//') || /[\\?#\s]/.test(text)) throw refusal();
-    return text;
-  }
-  let url;
-  try {
-    url = new URL(text);
-  } catch {
-    throw refusal();
-  }
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  )
-    throw refusal();
-  return url.href;
-}
 
 /**
  * Content-Security-Policy for every document the dev/preview server serves.

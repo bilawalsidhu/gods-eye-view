@@ -28,6 +28,7 @@ export function createLocalMcpServer({
   apiBase = DEFAULT_API_BASE,
   fetchImpl,
   photonUrl,
+  openFreeMapTileJsonUrl,
   panelKey = randomBytes(32).toString('base64url'),
 } = {}) {
   const { version } = JSON.parse(
@@ -46,6 +47,7 @@ export function createLocalMcpServer({
           apiBase,
           fetchImpl,
           photonUrl,
+          openFreeMapTileJsonUrl,
           panelKey,
         }),
       }),
