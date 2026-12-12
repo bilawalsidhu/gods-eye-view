@@ -3,4 +3,4 @@
   `?lang=` and the session instructions end with a LANGUAGE line; OpenAI
   captions are transcribed in that language, tool follow-ups keep the line,
   and spoken progress lines are translated. English sessions are unchanged
-  (daikaginza, #1218).
+  (daikaginza, #1218, thanks @kvnloo).

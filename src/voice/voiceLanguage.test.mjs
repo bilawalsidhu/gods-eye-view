@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setLocale } from '../i18n/index.js';
+import { LOCALES } from '../i18n/locale.js';
 import {
   realtimeDirectives,
   realtimeInstructions,
@@ -114,44 +115,45 @@ test('a follow-up that disables tools keeps that restriction in every language',
   ]);
 });
 
-test('progress lines are spoken in the interface language, and English is unchanged', (t) => {
-  t.after(() => setLocale('en'));
-  setLocale('en');
-  assert.equal(progressLine('resolve', 'Austin'), 'Finding Austin on the map.');
-  assert.equal(progressLine('resolve', ''), 'Finding those places.');
-  assert.equal(progressLine('fly', 'Austin'), 'Heading to Austin.');
-  assert.equal(progressLine('still', ''), 'Still working on it.');
-  setLocale('es');
-  assert.equal(
-    progressLine('resolve', 'Austin'),
-    'Buscando Austin en el mapa.',
-  );
-  assert.equal(progressLine('refresh'), 'Cargando las aeronaves de la zona.');
-});
+// Every line progressLine() can speak, with its English text.
+const PROGRESS_LINES = [
+  ['resolve', 'Austin', 'Finding Austin on the map.'],
+  ['resolve', '', 'Finding those places.'],
+  ['search', 'Austin', 'Looking up Austin.'],
+  ['draw', 'Austin', 'Outlining Austin.'],
+  ['catalog', '', 'Searching the imagery catalog.'],
+  ['drape', '', 'Loading the image.'],
+  ['osm', 'Austin', 'Searching OpenStreetMap for Austin.'],
+  ['osm', '', 'Searching OpenStreetMap.'],
+  ['fly', 'Austin', 'Heading to Austin.'],
+  ['layer', 'Austin', 'Turning on Austin.'],
+  ['refresh', '', 'Loading aircraft there.'],
+  ['nearest', '', 'Picking the nearest aircraft.'],
+  ['map', 'photoreal', 'Switching to Google 3D.'],
+  ['map', 'osm', 'Switching the map.'],
+  ['imagery', 'Austin', 'Looking for imagery at Austin.'],
+  ['still', 'Austin', 'Still working on Austin.'],
+  ['still', '', 'Still working on it.'],
+];
 
-test('the imagery and OpenStreetMap progress lines follow the interface language too', (t) => {
+test('every progress line is spoken in every shipped locale, and English is unchanged', (t) => {
   t.after(() => setLocale('en'));
   setLocale('en');
-  assert.equal(progressLine('draw', 'Austin'), 'Outlining Austin.');
-  assert.equal(progressLine('catalog'), 'Searching the imagery catalog.');
-  assert.equal(progressLine('drape'), 'Loading the image.');
-  assert.equal(
-    progressLine('osm', 'Austin'),
-    'Searching OpenStreetMap for Austin.',
-  );
-  assert.equal(progressLine('osm'), 'Searching OpenStreetMap.');
-  setLocale('es');
-  assert.equal(
-    progressLine('draw', 'Austin'),
-    'Trazando el contorno de Austin.',
-  );
-  assert.equal(progressLine('catalog'), 'Buscando en el catálogo de imágenes.');
-  assert.equal(progressLine('drape'), 'Cargando la imagen.');
-  assert.equal(
-    progressLine('osm', 'Austin'),
-    'Buscando Austin en OpenStreetMap.',
-  );
-  assert.equal(progressLine('osm'), 'Buscando en OpenStreetMap.');
+  for (const [step, label, english] of PROGRESS_LINES)
+    assert.equal(progressLine(step, label), english, `en ${step} ${label}`);
+  for (const locale of LOCALES.filter((code) => code !== 'en')) {
+    setLocale(locale);
+    for (const [step, label, english] of PROGRESS_LINES) {
+      // Right-to-left catalogs isolate {place} (U+2066-U+2069); an English
+      // fallback would differ from English by those marks alone.
+      const spoken = progressLine(step, label)?.replace(/[\u2066-\u2069]/g, '');
+      const where = `${locale} ${step} ${label}`;
+      assert.equal(typeof spoken, 'string', where);
+      assert.notEqual(spoken, english, `${where} is spoken in English`);
+      if (english.includes('Austin'))
+        assert.ok(spoken.includes('Austin'), `${where} drops the place`);
+    }
+  }
 });
 
 test('the language line is voice-only and rides on top of the Overpass directives', () => {

@@ -5190,5 +5190,22 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Inom räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till höger om banan",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Inom räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till höger om banan",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Vid gränsen för räckhåll · infallsvinkel {inc}°, {deg}° från nadir · {km} km till vänster om banan",
+  "Finding {place} on the map.": "Söker {place} på kartan.",
+  "Finding those places.": "Söker de platserna.",
+  "Looking up {place}.": "Slår upp {place}.",
+  "Outlining {place}.": "Ritar konturen av {place}.",
+  "Searching the imagery catalog.": "Söker i bildkatalogen.",
+  "Loading the image.": "Laddar bilden.",
+  "Searching OpenStreetMap for {place}.": "Söker {place} i OpenStreetMap.",
+  "Searching OpenStreetMap.": "Söker i OpenStreetMap.",
+  "Heading to {place}.": "Flyger till {place}.",
+  "Turning on {place}.": "Aktiverar {place}.",
+  "Loading aircraft there.": "Laddar flygplan i området.",
+  "Picking the nearest aircraft.": "Väljer det närmaste flygplanet.",
+  "Switching to Google 3D.": "Byter till Google 3D.",
+  "Switching the map.": "Byter karta.",
+  "Looking for imagery at {place}.": "Söker bilder av {place}.",
+  "Still working on {place}.": "Arbetar fortfarande med {place}.",
+  "Still working on it.": "Arbetar fortfarande med det."
 }

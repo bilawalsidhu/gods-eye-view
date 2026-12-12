@@ -5320,5 +5320,22 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "בהישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ מימין למסלול",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "בהישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ משמאל למסלול",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "בקצה ההישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ מימין למסלול",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "בקצה ההישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ משמאל למסלול"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "בקצה ההישג · זווית פגיעה {inc}°, {deg}° מהנדיר · {km} ק״מ משמאל למסלול",
+  "Finding {place} on the map.": "מחפש את {place} במפה.",
+  "Finding those places.": "מחפש את המקומות האלה.",
+  "Looking up {place}.": "מאתר את {place}.",
+  "Outlining {place}.": "משרטט את קו המתאר של {place}.",
+  "Searching the imagery catalog.": "מחפש בקטלוג הצילומים.",
+  "Loading the image.": "טוען את התמונה.",
+  "Searching OpenStreetMap for {place}.": "מחפש את {place} ב-OpenStreetMap.",
+  "Searching OpenStreetMap.": "מחפש ב-OpenStreetMap.",
+  "Heading to {place}.": "טס אל {place}.",
+  "Turning on {place}.": "מפעיל את {place}.",
+  "Loading aircraft there.": "טוען מטוסים באזור.",
+  "Picking the nearest aircraft.": "בוחר את המטוס הקרוב ביותר.",
+  "Switching to Google 3D.": "עובר ל-Google 3D.",
+  "Switching the map.": "מחליף את המפה.",
+  "Looking for imagery at {place}.": "מחפש צילומים של {place}.",
+  "Still working on {place}.": "עדיין עובד על {place}.",
+  "Still working on it.": "עדיין עובד על זה."
 }
