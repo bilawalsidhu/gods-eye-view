@@ -7653,6 +7653,45 @@ Polygons keep holes; pick ownership is deliberately unregistered so sibling
 cards still work over a zone. The row legend and selected card state that the
 layer is informational only and not a substitute for B4UFLY / LAANC.
 
+River discharge outlook (Weather group, share token `03`) colours 187
+bundled points on major rivers by GloFAS's 7-day discharge forecast against
+each point's own reanalysis climatology. The points come from
+`scripts/build-river-discharge-points.mjs`, run by maintainers: named Natural
+Earth 10m `River` centrelines at scalerank ≤ 5, a point every 800 km and none
+within 400 km of another; each point is snapped to the GloFAS cell with the
+largest mean flow in its 3×3 neighbourhood (the API's nearest cell was a
+tributary or a dry cell in 5 of 6 probes on major rivers), then p50, p90 and
+p99 of its daily GloFAS v4 reanalysis discharge from 2012-08-01 to 2022-07-31
+are stored in `src/data/local_data/river_discharge/points.json`. The build
+costs 9 + 26.1 weighted Open-Meteo calls per point, paces itself under the
+free tier's limits and resumes from its cache.
+At runtime the layer reads the camera port's view rectangle after each camera
+move (the whole world when the view leaves the globe) and sends it to
+`/api/river-discharge`, which selects bundled points in it, reads their
+forecasts in batches of 50 at the cell centres (one weighted call per point),
+caches each point 3 hours, serves older forecasts marked stale for up to 36
+hours, keeps an own ceiling of 600 calls an hour and answers 503 with
+`Retry-After` when nothing is left to show. The layer takes the highest
+`river_discharge` day from the proxy's UTC today over seven days: below p90 is
+blue, at or above p90 amber, at or above p99 red. The points are one draw-port
+set (`river-discharge:points`) with `horizonCull`, so the renderer hides those
+beyond the horizon. A click, taken through the input dispatcher, opens a
+selected-point card in the world overlay host with the river name, the peak and
+its day, today's value, the ensemble's middle half and highest member on the
+peak day (when the members disagree), the point's percentiles and the line
+"Model outlook, not an observed flood or an official warning"; the point is also
+published to the context store for "what is selected". While points are shown
+the credit line carries the linked Open-Meteo credit and the CEMS notice for
+modified GloFAS information, added through the credits port. Failures read
+`Open-Meteo HTTP <status>`, `Open-Meteo rate limited`, `Open-Meteo network
+error` or `Malformed Open-Meteo response`; points already shown stay up as
+stale. The row's count follows each camera read: `updateInterval` stays 0 so
+the manager ticks the row every second, and the layer's own 30-minute poll
+refreshes the view. Percentiles of daily flow are not return periods or local
+flood stages, and the layer claims neither. Voice does not reach it: it is
+listed in `VOICE_OFF_LAYERS`, because the Realtime prompt has no room for it
+(`src/voice/pointAndAsk.test.mjs`).
+
 Street Level (layer token `0`, option owner `street-level`) has no panel:
 its photo opens as a card in Context and its filters are its Data Layers row
 (`src/ui/streetLevelRowControls.js`; the retired panel's `ui` token `t` still
