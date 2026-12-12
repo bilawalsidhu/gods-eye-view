@@ -32,3 +32,74 @@ test('the floating panels’ stored positions and hint flag are dropped; collaps
     'godsEyeView.v8.layoutResetNotified',
   ]);
 });
+
+test('_resetStrayDisplayOpen removes a stored 0 on pp-toggles once and leaves 1 alone', (t) => {
+  const saved = globalThis.localStorage;
+  t.after(() => {
+    globalThis.localStorage = saved;
+  });
+
+  // Removes stray '0' once, sets marker, and never clears a later deliberate '0'.
+  globalThis.localStorage = fakeStorage({
+    'godsEyeView.v6.panelCollapsed.pp-toggles': '0',
+  });
+  const controls = new PanelPositionControls({ showToast() {} });
+  controls._resetStrayDisplayOpen();
+  assert.equal(
+    globalThis.localStorage.getItem('godsEyeView.v6.panelCollapsed.pp-toggles'),
+    null,
+  );
+  assert.equal(
+    globalThis.localStorage.getItem(
+      'godsEyeView.v6.panelCollapsed.pp-toggles.reset1',
+    ),
+    '1',
+  );
+
+  // User later opens pp-toggles intentionally -> second boot keeps '0'.
+  globalThis.localStorage.setItem(
+    'godsEyeView.v6.panelCollapsed.pp-toggles',
+    '0',
+  );
+  controls._resetStrayDisplayOpen();
+  assert.equal(
+    globalThis.localStorage.getItem('godsEyeView.v6.panelCollapsed.pp-toggles'),
+    '0',
+  );
+
+  // Stored '1' is left untouched.
+  globalThis.localStorage = fakeStorage({
+    'godsEyeView.v6.panelCollapsed.pp-toggles': '1',
+  });
+  controls._resetStrayDisplayOpen();
+  assert.equal(
+    globalThis.localStorage.getItem('godsEyeView.v6.panelCollapsed.pp-toggles'),
+    '1',
+  );
+});
+
+test('_savePanelCollapsedState marks dataset.collapsedPreference as stored', () => {
+  const savedDoc = globalThis.document;
+  const savedStorage = globalThis.localStorage;
+  const fakePanel = { dataset: { collapsedPreference: 'default' } };
+  globalThis.document = {
+    getElementById: (id) => (id === 'weather-panel' ? fakePanel : null),
+  };
+  globalThis.localStorage = fakeStorage();
+  try {
+    const controls = new PanelPositionControls({
+      _panelCollapseStorageKey: (id) => `godsEyeView.v6.panelCollapsed.${id}`,
+    });
+    controls._savePanelCollapsedState('weather-panel', true);
+    assert.equal(fakePanel.dataset.collapsedPreference, 'stored');
+    assert.equal(
+      globalThis.localStorage.getItem(
+        'godsEyeView.v6.panelCollapsed.weather-panel',
+      ),
+      '1',
+    );
+  } finally {
+    globalThis.document = savedDoc;
+    globalThis.localStorage = savedStorage;
+  }
+});

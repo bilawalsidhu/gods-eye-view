@@ -255,9 +255,16 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
   let _cctvSourceCache = [];
   /** @type {number} Epoch-ms when the source cache was last refreshed. */
   let _cctvSourceCacheAt = 0;
+  /** @type {number} Epoch-ms when the cached list was last built afresh. A
+   * failed or empty refresh moves `_cctvSourceCacheAt` (the retry clock) but
+   * not this. */
+  let _cctvSourceBuiltAt = 0;
   /** @type {Promise<Array<object>>|null} In-flight refresh, shared by concurrent
    * callers so a post-TTL burst launches ONE refetch, not one per request. */
   let _cctvSourceInflight = null;
+  /** @type {Promise<unknown>} Settles once the latest background refresh, and
+   * its failure report, are done. */
+  let _cctvSourceBackground = Promise.resolve();
   /** @type {WeakMap<Array<object>, Array<{pack: string, available: number, served: number}>>}
    * Packs that serve fewer cameras than they offer, keyed by the source list
    * they describe, so a request served the old list during a background
@@ -294,7 +301,7 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
       // the old catalog for another TTL, as an empty refresh does, so a refresh
       // that keeps failing is retried once per TTL, not back to back.
       if (_cctvSourceCache.length) {
-        _cctvSourceInflight.catch((error) => {
+        _cctvSourceBackground = _cctvSourceInflight.catch((error) => {
           _cctvSourceCacheAt = Date.now();
           console.warn(
             '[CCTV] background catalog refresh failed; serving',
@@ -402,6 +409,7 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
     if (capped.length > 0 || _cctvSourceCache.length === 0) {
       _cctvSourceCache = capped;
       _cctvTrimmedPacks.set(capped, trimmedPacks);
+      _cctvSourceBuiltAt = Date.now();
     } else {
       // Every source came back empty (all live packs timed out / upstream outage)
       // but a good catalog is already cached — serve it stale rather than blanking
@@ -420,5 +428,13 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
    * step while a background refresh swaps the catalog. */
   getCctvSources.trimmedPacks = (sources = _cctvSourceCache) =>
     _cctvTrimmedPacks.get(sources) ?? [];
+  /** The catalog's size and when it was last built, or null before the first build (never builds it). */
+  getCctvSources.cachedCount = () =>
+    _cctvSourceCache.length
+      ? { count: _cctvSourceCache.length, at: _cctvSourceBuiltAt }
+      : null;
+  /** Settles once the latest background refresh has finished (and any
+   * failure of it has been reported). */
+  getCctvSources.whenRefreshed = () => _cctvSourceBackground;
   return getCctvSources;
 }

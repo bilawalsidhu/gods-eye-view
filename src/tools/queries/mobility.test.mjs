@@ -311,6 +311,30 @@ test('transit vehicles come from nearby feeds and can be limited to a route', as
   assert.equal(rapid.data.rows[0].id, 'v2');
 });
 
+test('a transit vehicle a server placed from its timetable is marked so; an unknown source is left out', async () => {
+  const rows = [
+    { ...vehicles[0], id: 'placed', positionSource: 'schedule' },
+    { ...vehicles[0], id: 'reported', positionSource: 'gps' },
+    { ...vehicles[0], id: 'odd', positionSource: 'psychic' },
+  ];
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      transit: transit({
+        ok: true,
+        status: 200,
+        json: async () => ({ vehicles: rows }),
+      }),
+      clock,
+    },
+  });
+  const result = await catalog.call('get_transit_vehicles', { area: downtown });
+  const byId = new Map(result.data.rows.map((row) => [row.id, row]));
+  assert.deepEqual([...byId.keys()].sort(), ['placed', 'reported']);
+  assert.equal(byId.get('placed').position_source, 'schedule');
+  assert.equal('position_source' in byId.get('reported'), false);
+});
+
 test('a transit bearing that rounds to 360 reads as 0', async () => {
   const north = [{ ...vehicles[0], bearing: 359.6 }];
   const catalog = composeCatalog({

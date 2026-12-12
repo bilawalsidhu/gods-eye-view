@@ -1,0 +1,540 @@
+// src/app/recentImageryWorkflow.test.mjs — Recent Imagery as a live
+// workflow: a run sets the layer's area and settings and turns it on, Remove
+// turns it off, and the guard keeps "imagery on the map" and "one live run"
+// in step whichever way the layer was switched.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPinia } from 'pinia';
+import { composeCatalog } from '../tools/catalog.js';
+import { useRunsStore } from '../ui/stores/runs.js';
+import { createWorkflowRegistry } from '../workflows/registry.js';
+import { createRuns } from '../workflows/runs.js';
+import {
+  RECENT_IMAGERY_WORKFLOW,
+  installRecentImageryWorkflow,
+} from './recentImageryWorkflow.js';
+
+const LAYER = 'recent-imagery';
+const VIEW_BOX = { west: 4, south: 51.5, east: 4.6, north: 52 };
+
+function fakeLayer({ box = null, refuse = null } = {}) {
+  const calls = [];
+  const listeners = new Set();
+  const state = {
+    box,
+    boxError: null,
+    alpha: 1,
+    showClouds: false,
+    params: {
+      a: null,
+      b: null,
+      mode: 0,
+      split: 50,
+      detail: 'auto',
+      maxCloud: 'any',
+      satellite: 'any',
+    },
+  };
+  const take = (name, next) => {
+    if (refuse) {
+      state.boxError = refuse;
+      return false;
+    }
+    state.box = next;
+    state.boxError = null;
+    return true;
+  };
+  const quantized = () =>
+    state.box
+      ? {
+          west: Math.round(state.box.west * 1e5),
+          south: Math.round(state.box.south * 1e5),
+          east: Math.round(state.box.east * 1e5),
+          north: Math.round(state.box.north * 1e5),
+        }
+      : { west: null, south: null, east: null, north: null };
+  const layer = {
+    calls,
+    state,
+    setBox: (next) => (calls.push(['setBox', next]), take('setBox', next)),
+    boxFromOutline: (outline) => (
+      calls.push(['boxFromOutline', outline]),
+      take('site', outline)
+    ),
+    boxFromPinAt: (lon, lat) => (
+      calls.push(['boxFromPinAt', lon, lat]),
+      take('pin', {
+        west: lon - 0.05,
+        south: lat - 0.05,
+        east: lon + 0.05,
+        north: lat + 0.05,
+      })
+    ),
+    useCurrentView: () => (
+      calls.push(['useCurrentView']),
+      take('view', VIEW_BOX)
+    ),
+    setParams: (params) => {
+      calls.push(['setParams', params]);
+      Object.assign(state.params, params);
+      return true;
+    },
+    setAlpha: (value) => {
+      calls.push(['setAlpha', value]);
+      state.alpha = value;
+    },
+    setShowClouds: (on) => {
+      calls.push(['setShowClouds', on]);
+      state.showClouds = on;
+    },
+    getParams: () => ({ ...quantized(), ...state.params, viirs: false }),
+    getSnapshot: () => ({
+      box: state.box,
+      boxError: state.boxError,
+      alpha: state.alpha,
+      showClouds: state.showClouds,
+    }),
+    flyToBox: async () => (calls.push(['flyToBox']), 1000),
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    change(params) {
+      Object.assign(state.params, params);
+      for (const listener of listeners) listener(layer.getSnapshot(), 'state');
+    },
+  };
+  return layer;
+}
+
+function fakeManager(layer) {
+  const listeners = new Set();
+  const enabled = new Map();
+  const toggles = [];
+  const params = [];
+  const manager = {
+    toggles,
+    params,
+    // As the real manager: the layer applies them, then the share link and
+    // the saved state follow (layerStateCoordinator.js).
+    setLayerParams(id, value, { origin = 'programmatic' } = {}) {
+      params.push([id, value, origin]);
+      return layer.setParams(value);
+    },
+    layers: new Map([[LAYER, { module: layer }]]),
+    isEnabled: (id) => enabled.get(id) === true,
+    async setEnabled(id, on, { origin = 'programmatic' } = {}) {
+      toggles.push([id, on, origin]);
+      enabled.set(id, on);
+      for (const listener of [...listeners])
+        listener({ type: 'visibility', layerId: id, enabled: on, origin });
+      return true;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return manager;
+}
+
+function setup(t, layerOptions) {
+  const layer = fakeLayer(layerOptions);
+  const dataManager = fakeManager(layer);
+  const registry = createWorkflowRegistry();
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
+  const hidden = [];
+  const presentation = {
+    setRowHidden: (layerId, value) => hidden.push([layerId, value]),
+  };
+  const saved = [];
+  const spyRuns = {
+    ...runs,
+    saveViewState: (runId, state) => {
+      saved.push(state);
+      return runs.saveViewState(runId, state);
+    },
+  };
+  const remove = installRecentImageryWorkflow({
+    workflows: { registry, runs: spyRuns },
+    dataManager,
+    layer,
+    presentation,
+  });
+  t.after(() => remove());
+  return { layer, dataManager, registry, runs, hidden, saved, remove };
+}
+
+const AREA = {
+  kind: 'aoi',
+  geometry: 'polygon',
+  positions: [
+    { lat: 51.9, lon: 4.0 },
+    { lat: 51.9, lon: 4.3 },
+    { lat: 52.0, lon: 4.3 },
+  ],
+  name: 'Area 3',
+};
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const start = (runs, params, scope = AREA) =>
+  runs.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: { detail: '10m', maxCloud: '20', ...params },
+    scope,
+  });
+
+test('Run on a drawn area sets the padded box, params and turns the layer on', async (t) => {
+  const { layer, dataManager, runs } = setup(t);
+  const run = start(runs);
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded', done.error?.message);
+  assert.equal(done.liveOn, true);
+  assert.match(done.summary, /Area 3/);
+  const [name, box] = layer.calls.find(([call]) => call === 'setBox');
+  assert.equal(name, 'setBox');
+  assert.ok(box.west < 4.0 && box.east > 4.3, 'padded on the sides');
+  assert.ok(box.south < 51.9 && box.north > 52.0, 'padded at the ends');
+  const params = layer.calls.find(([call]) => call === 'setParams')[1];
+  assert.equal(params.detail, '10m');
+  assert.equal(params.maxCloud, '20');
+  assert.deepEqual(dataManager.toggles, [[LAYER, true, 'user']]);
+  assert.ok(layer.calls.some(([call]) => call === 'flyToBox'));
+});
+
+test('refused view starts nothing on the map', async (t) => {
+  const { dataManager, runs } = setup(t, {
+    refuse: 'View is 2,400 km wide · limit 1,000 km',
+  });
+  const run = start(
+    runs,
+    {},
+    {
+      kind: 'scene',
+      bounds: { west: -10, south: 40, east: 20, north: 60 },
+      name: 'This view',
+    },
+  );
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'failed');
+  assert.match(
+    done.error.message,
+    /^View is [\d,]+\skm wide · limit 1,000\skm$/,
+    'in the page’s language, as the readout says it',
+  );
+  assert.equal(
+    dataManager.toggles.some(([, on]) => on),
+    false,
+    'the layer is never turned on',
+  );
+});
+
+test('a pass pick pins its day in IMAGE', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs, { pick: { satellite: 'S2C', day: '2026-12-04' } });
+  await runs.done(run.runId);
+  const params = layer.calls
+    .filter(([call]) => call === 'setParams')
+    .map(([, value]) => value)
+    .reduce((all, next) => ({ ...all, ...next }), {});
+  assert.equal(params.a, 'S2:2026-12-04');
+  assert.equal(params.mode, 0);
+  assert.equal(params.satellite, 'S2C');
+});
+
+test('Remove turns the layer off', async (t) => {
+  const { dataManager, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  runs.clear(run.runId);
+  await tick();
+  assert.deepEqual(dataManager.toggles.at(-1), [LAYER, false, 'user']);
+  assert.equal(runs.list().length, 0);
+});
+
+test('share restore adopts one run and keeps the pins', async (t) => {
+  const { layer, dataManager, runs } = setup(t, { box: VIEW_BOX });
+  layer.state.params.a = 'S2:2026-12-01';
+  await dataManager.setEnabled(LAYER, true, { origin: 'share-restore' });
+  const list = runs.list();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].resolvedInput.scope.name, 'Shared area');
+  const done = await runs.done(list[0].runId);
+  assert.equal(done.liveOn, true);
+  assert.equal(
+    layer.calls.some(([call]) => call === 'setParams'),
+    false,
+  );
+  assert.equal(
+    layer.calls.some(([call]) => call === 'setBox'),
+    false,
+  );
+  assert.equal(layer.state.params.a, 'S2:2026-12-01');
+});
+
+test('enable without a box uses the view', async (t) => {
+  const { layer, dataManager, runs } = setup(t);
+  await dataManager.setEnabled(LAYER, true, { origin: 'user' });
+  assert.equal(
+    layer.calls.filter(([call]) => call === 'useCurrentView').length,
+    1,
+  );
+  const [record] = runs.list();
+  assert.equal(record.resolvedInput.scope.name, 'This view');
+  assert.deepEqual(record.resolvedInput.scope.bounds, VIEW_BOX);
+  assert.equal((await runs.done(record.runId)).liveOn, true);
+});
+
+test('layer off elsewhere releases the live run', async (t) => {
+  const { dataManager, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  await dataManager.setEnabled(LAYER, false, { origin: 'voice' });
+  const record = runs.get(run.runId);
+  assert.ok(record, 'the run is kept');
+  assert.equal(record.liveOn, false);
+  assert.equal(runs.liveRun(RECENT_IMAGERY_WORKFLOW), null);
+});
+
+test('the guard ignores the enable a run makes', async (t) => {
+  const { runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  assert.equal(runs.list().length, 1);
+});
+
+test('the switch row is hidden while installed and back after removal', (t) => {
+  const { hidden, remove, registry } = setup(t);
+  assert.deepEqual(hidden, [[LAYER, true]]);
+  assert.ok(registry.get(RECENT_IMAGERY_WORKFLOW));
+  remove();
+  assert.deepEqual(hidden, [
+    [LAYER, true],
+    [LAYER, false],
+  ]);
+  assert.equal(registry.get(RECENT_IMAGERY_WORKFLOW), undefined);
+});
+
+test('the view state follows the layer', async (t) => {
+  const { layer, runs, saved } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  layer.change({ a: 'S2:2026-12-04', b: 'S2:2026-11-20', mode: 2, split: 40 });
+  assert.deepEqual(saved.at(-1), {
+    a: 'S2:2026-12-04',
+    b: 'S2:2026-11-20',
+    mode: 2,
+    split: 40,
+    satellite: 'any',
+    alpha: 1,
+    clouds: false,
+  });
+  assert.deepEqual(runs.get(run.runId).viewState, saved.at(-1));
+});
+
+test('a run keeps Show clouds and reopening it restores them', async (t) => {
+  const { layer, runs, saved } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  layer.state.showClouds = true;
+  layer.change({ a: 'S2:2026-12-04' });
+  assert.equal(saved.at(-1).clouds, true);
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  layer.state.showClouds = false;
+  layer.calls.length = 0;
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  assert.deepEqual(
+    layer.calls.filter(([call]) => call === 'setShowClouds'),
+    [['setShowClouds', true]],
+  );
+});
+
+test('a first open starts with clouds hidden', async (t) => {
+  const { layer, runs } = setup(t);
+  layer.state.showClouds = true;
+  const run = start(runs);
+  await runs.done(run.runId);
+  assert.deepEqual(
+    layer.calls.filter(([call]) => call === 'setShowClouds'),
+    [['setShowClouds', false]],
+  );
+});
+
+test('reopening a run restores its view state', async (t) => {
+  const { layer, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  layer.change({ a: 'S2:2026-12-04', mode: 1 });
+  runs.release(RECENT_IMAGERY_WORKFLOW);
+  layer.calls.length = 0;
+  runs.reopen(run.runId);
+  await runs.done(run.runId);
+  const params = layer.calls.find(([call]) => call === 'setParams')[1];
+  assert.equal(params.a, 'S2:2026-12-04');
+  assert.equal(params.mode, 1);
+});
+
+test('a first open drops pins left from another area', async (t) => {
+  const { layer, runs } = setup(t);
+  layer.state.params.a = 'S2:2026-10-01';
+  const run = start(runs);
+  await runs.done(run.runId);
+  const params = layer.calls.find(([call]) => call === 'setParams')[1];
+  assert.equal(params.a, null);
+  assert.equal(params.b, null);
+});
+
+test('a camera that cannot fly still leaves the run live', async (t) => {
+  const { layer, runs } = setup(t);
+  layer.flyToBox = async () => {
+    throw new TypeError('no camera');
+  };
+  t.mock.method(console, 'warn', () => {});
+  const run = start(runs);
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded');
+  assert.equal(done.liveOn, true);
+});
+
+test('a run’s settings go through the layer manager, so the share link carries them', async (t) => {
+  const { dataManager, runs } = setup(t);
+  const run = start(runs, { pick: { satellite: 'S2C', day: '2026-12-04' } });
+  await runs.done(run.runId);
+  const sent = dataManager.params
+    .filter(([id]) => id === LAYER)
+    .map(([, value, origin]) => [value, origin]);
+  assert.equal(sent[0][0].detail, '10m');
+  assert.equal(sent[0][0].maxCloud, '20');
+  assert.equal(sent[0][1], 'user');
+  assert.ok(
+    sent.some(([value]) => value.a === 'S2:2026-12-04'),
+    'the picked day too',
+  );
+});
+
+// Context ▸ Runs over the same runs: Setup, Edit, entry points, pass Image.
+function withStore(t, layerOptions) {
+  const installed = setup(t, layerOptions);
+  const store = useRunsStore(createPinia());
+  const host = {
+    runs: installed.runs,
+    registry: installed.registry,
+    scopes: () => [],
+    showImagery: null,
+  };
+  store.connect(host);
+  t.after(() => store.connect(null));
+  return { ...installed, store, host };
+}
+const SITE = {
+  ...AREA,
+  positions: [
+    { lat: 52.0, lon: 5.0 },
+    { lat: 52.0, lon: 5.1 },
+    { lat: 52.1, lon: 5.1 },
+  ],
+  name: 'Site',
+};
+const settled = async () => {
+  for (let i = 0; i < 5; i += 1) await tick();
+};
+
+test('an entry point while an Edit is open starts a run of its own', async (t) => {
+  const { runs, store } = withStore(t);
+  const { run: first } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: { detail: '10m' },
+    scope: AREA,
+  });
+  await runs.done(first.runId);
+  store.openSetup(RECENT_IMAGERY_WORKFLOW, {
+    params: runs.get(first.runId).resolvedInput.params,
+    editRunId: first.runId,
+  });
+  const { run: site } = store.startWith(RECENT_IMAGERY_WORKFLOW, SITE);
+  await settled();
+  assert.ok(runs.get(first.runId), 'the edited run stays listed');
+  assert.notEqual(site.runId, first.runId);
+});
+
+test("Setup's Run from an Edit still updates that run in place", async (t) => {
+  const { runs, store } = withStore(t);
+  const { run: first } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: { detail: '10m' },
+    scope: AREA,
+  });
+  await runs.done(first.runId);
+  store.openSetup(RECENT_IMAGERY_WORKFLOW, { editRunId: first.runId });
+  const { run } = store.runFromSetup({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: { detail: '30m' },
+    scope: AREA,
+  });
+  await settled();
+  assert.equal(runs.get(first.runId), null, 'the edited run is replaced');
+  assert.equal(runs.get(run.runId).resolvedInput.params.detail, '30m');
+});
+
+test("Edit on a pass's run does not carry its day into later runs", async (t) => {
+  const { runs, store } = withStore(t);
+  const { run: pass } = store.startWith(RECENT_IMAGERY_WORKFLOW, AREA, {
+    pick: { satellite: 'S2B', day: '2026-12-06' },
+  });
+  await runs.done(pass.runId);
+  store.openSetup(RECENT_IMAGERY_WORKFLOW, {
+    params: runs.get(pass.runId).resolvedInput.params,
+    editRunId: pass.runId,
+  });
+  store.closeSetup();
+  const { run: next } = store.startWith(RECENT_IMAGERY_WORKFLOW, SITE);
+  await settled();
+  assert.equal(runs.get(next.runId).resolvedInput.params.pick, undefined);
+});
+
+test('opening a refused run shows why and leaves the live run on', async (t) => {
+  const { runs, store, dataManager } = withStore(t);
+  const { run: refused } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: {},
+    scope: {
+      kind: 'scene',
+      bounds: { west: -10, south: 40, east: 20, north: 60 },
+      name: 'This view',
+    },
+  });
+  assert.equal((await runs.done(refused.runId)).status, 'failed');
+  const { run: good } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: {},
+    scope: AREA,
+  });
+  await runs.done(good.runId);
+  store.select(refused.runId);
+  await settled();
+  assert.equal(store.selectedRunId, refused.runId);
+  assert.equal(runs.get(good.runId).liveOn, true);
+  assert.equal(dataManager.isEnabled(LAYER), true);
+});
+
+test("a pass's Image that starts a run keeps Context on that run", async (t) => {
+  const { runs, store, host } = withStore(t);
+  // A finished run with a pass to picture, as Imaging passes leaves one.
+  const { run: imaged } = store.start({
+    workflowId: RECENT_IMAGERY_WORKFLOW,
+    params: {},
+    scope: AREA,
+  });
+  await runs.done(imaged.runId);
+  let started = null;
+  host.showImagery = async () => {
+    started = store.startWith(RECENT_IMAGERY_WORKFLOW, SITE, {
+      pick: { satellite: 'S2B', day: '2026-12-06' },
+    });
+    return started?.run ? { run: started.run } : false;
+  };
+  store.leave();
+  assert.equal(await store.showImagery(imaged.runId, 0), true);
+  assert.equal(store.shown, true, 'Context stays open');
+  assert.equal(store.selectedRunId, started.run.runId);
+});

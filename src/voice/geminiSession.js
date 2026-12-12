@@ -3,6 +3,7 @@ import { getLocale, t, translateKnown } from '../i18n/index.js';
 import { msg } from '../i18n/marker.js';
 import { createGeminiAudio } from './geminiAudio.js';
 import { RealtimeInput } from './realtimeInput.js';
+import { isStoriesOpen } from './realtimeInputPolicy.js';
 import { RealtimeRadio } from './realtimeRadio.js';
 import { captureViewportImage } from './realtimeViewport.js';
 import { createNarrationScheduler } from './narration.js';
@@ -21,10 +22,13 @@ import {
 import {
   hasStructuredViewIdentity,
   shouldSendViewportImage,
-  shouldStopVoiceAfterRadioTool,
+  shouldReleaseRadioForVoice,
   responseInstructionForToolResult,
   isGlobeViewRefusal,
 } from './realtimeProtocol.js';
+
+/** Longest a tool's spoken follow-up holds Radio muted before it returns. */
+const TOOL_REPLY_WAIT_MS = 8000;
 
 const SOCKET_PATH =
   /^\/ws\/google\.ai\.generativelanguage\.v1(?:alpha|beta)\.GenerativeService\.BidiGenerateContentConstrained$/;
@@ -72,7 +76,9 @@ export function geminiSocketUrl({ token, websocketUrl }) {
   return url.href;
 }
 
-// Known local-server failures are translated; unexpected diagnostics stay intact.
+// The local server's known failures, marked for translation. Each is kept as
+// its English catalog text, which the status words when it is shown, so a
+// language change words it again; unexpected diagnostics stay intact.
 function tokenErrorMessage(error) {
   switch (error) {
     case msg('Gemini voice could not connect. Try again.'):
@@ -86,7 +92,6 @@ function tokenErrorMessage(error) {
     case msg('Token request is too large'):
     case msg('Use an empty JSON token request'):
     case msg('Method not allowed'):
-      return t(error);
     default:
       return error;
   }
@@ -209,7 +214,6 @@ export class GeminiSessionController {
     this.modelComplete = false;
     this.pendingCompletionStatus = null;
     this.postToolOutput = false;
-    this.stopAfterReply = false;
     this.modelSpoke = false;
     this.transcripts = { assistant: '' };
     this.pendingMapEvents = [];
@@ -234,6 +238,9 @@ export class GeminiSessionController {
     this.microphoneRequested = false;
     this.captureOwner = null;
     this.userActivityOpen = false;
+    this.toolReplyOwed = false;
+    this.toolReplyTimer = null;
+    this.userInputPending = false;
     this.pointerSentKey = null;
     this.pointerAnnounced = null;
     this.pendingPointerContext = null;
@@ -265,6 +272,7 @@ export class GeminiSessionController {
         start: (settings) => this.start(settings),
         setStatus: (...args) => this.setStatus(...args),
         pauseRadioForVoice: () => this.radio.pauseRadioForVoice(),
+        releaseRadioForVoice: () => this.radio?.releaseRadioForVoice(),
         bargeIn: () => this.claimPttPlayback(),
         holdPointer: () => {
           this.heldPointerSnapshot = this.pointer?.hold('keydown');
@@ -322,6 +330,18 @@ export class GeminiSessionController {
         // The shared Radio owner already surfaces a failed start in the UI.
         queueResponseCreate: () => {},
         debugLog: () => {},
+        mayReleaseRadio: () =>
+          this.isActive() &&
+          !this.userActivityOpen &&
+          !this.toolReplyOwed &&
+          !this.userInputPending &&
+          !this.pendingTools &&
+          !this.audio?.pending &&
+          shouldReleaseRadioForVoice({
+            status: this.status,
+            speaker: this.input.speaker,
+            pushToTalkKeyHeld: this.input.pushToTalkKeyHeld,
+          }),
       },
     });
     this.earcon = createProgressEarcon({
@@ -362,22 +382,40 @@ export class GeminiSessionController {
     );
   }
 
-  setStatus(status, detail, recovery) {
+  /**
+   * @param {{missingKey?: boolean, params?: object}} [options] `missingKey`
+   *   is true when the server has no Gemini key: the control then drops its
+   *   microphone hint. `params` fill the placeholders of `detail`.
+   */
+  setStatus(
+    status,
+    detail,
+    recovery,
+    { missingKey = false, params = null } = {},
+  ) {
     this.status = status;
     if (status === 'listening' && this.input.pushToTalkMode)
       detail = this.input.pushToTalkKeyHeld
         ? msg('Release Space to send')
         : msg('Hold Space to talk');
+    // `detail` is worded in the current language; `sourceDetail` keeps the
+    // message as given (English catalog text, with `sourceParams` for its
+    // placeholders, when it is ours), so a view can word it again after a
+    // language change.
     const event = {
       type: 'state',
       state: status,
-      detail: translateKnown(detail),
+      detail: params ? t(detail, params) : translateKnown(detail),
+      ...(typeof detail === 'string' && { sourceDetail: detail }),
+      ...(params && { sourceParams: params }),
     };
     if (recovery) event.recovery = translateKnown(recovery);
+    if (missingKey) event.missingKey = true;
     this.emit(event);
     this.input.updateVoiceButtonLabel();
     if (['idle', 'connecting', 'error'].includes(status))
       this.input.setVoiceSpeaker('idle');
+    if (status === 'listening') this.radio?.releaseRadioForVoice();
   }
 
   send(
@@ -595,12 +633,24 @@ export class GeminiSessionController {
       const data = await readResponseJsonCapped(response, 256 * 1024, signal);
       signal.throwIfAborted();
       if (!response.ok)
-        throw new Error(
+        throw Object.assign(
+          new Error(
+            typeof data?.error === 'string'
+              ? tokenErrorMessage(data.error)
+              : t('Gemini token request failed (HTTP {status})', {
+                  status: response.status,
+                }),
+          ),
+          typeof data?.code === 'string' ? { code: data.code } : {},
+          // The status words this again in the current language when shown.
           typeof data?.error === 'string'
-            ? tokenErrorMessage(data.error)
-            : t('Gemini token request failed (HTTP {status})', {
-                status: response.status,
-              }),
+            ? {}
+            : {
+                wording: {
+                  text: msg('Gemini token request failed (HTTP {status})'),
+                  params: { status: response.status },
+                },
+              },
         );
       if (
         typeof data?.model !== 'string' ||
@@ -633,7 +683,13 @@ export class GeminiSessionController {
   }
 
   async start({ pushToTalk = false } = {}) {
-    if (this.disposed || this.isActive() || this.signal?.aborted) return;
+    if (
+      isStoriesOpen() ||
+      this.disposed ||
+      this.isActive() ||
+      this.signal?.aborted
+    )
+      return;
     const held = pushToTalk && this.input.pushToTalkKeyHeld;
     const spaceHeld = this.input.spaceKeyHeld;
     this.stop({ preserveStatus: true });
@@ -974,10 +1030,15 @@ export class GeminiSessionController {
           )
         : error?.name === 'TimeoutError'
           ? msg('Gemini connection timed out. Try again.')
-          : error?.message || msg('Gemini voice could not start');
-    this.lastError = detail;
+          : error?.wording?.text ||
+            error?.message ||
+            msg('Gemini voice could not start');
+    this.lastError = error?.wording ? error.message : detail;
     this.stop({ preserveStatus: true });
-    this.setStatus('error', detail, recovery);
+    this.setStatus('error', detail, recovery, {
+      missingKey: error?.code === 'API_KEY_MISSING',
+      params: error?.wording?.params,
+    });
   }
 
   abortTools() {
@@ -1039,6 +1100,8 @@ export class GeminiSessionController {
     } = {},
   ) {
     if (this.goAway && !serverInterrupted) return false;
+    // New user input owns the speaker until the model's reply completes.
+    this.userInputPending = true;
     const epoch = this.epoch;
     const generation = ++this.inputGeneration;
     const channel = this.channel;
@@ -1111,7 +1174,6 @@ export class GeminiSessionController {
     this.modelComplete = false;
     this.pendingCompletionStatus = null;
     this.postToolOutput = false;
-    this.stopAfterReply = false;
     this.transcripts.assistant = '';
     this.emit({
       type: 'interruption',
@@ -1302,6 +1364,8 @@ export class GeminiSessionController {
         !this.userActivityOpen
       ) {
         this.userActivityOpen = true;
+        this.userInputPending = true;
+        this.radio.pauseRadioForVoice();
         const typedPredecessor = this.typedIntent?.retiredAutomaticPredecessor;
         if (
           this.retiredReplyPending &&
@@ -1417,6 +1481,7 @@ export class GeminiSessionController {
     if (content?.outputTranscription?.text) {
       this.userTurnPending = false;
       this.postToolOutput = true;
+      this.setToolReplyOwed(false);
       this.transcript('assistant', content.outputTranscription);
       if (!messageCurrent()) {
         settleFencedBoundary();
@@ -1431,6 +1496,7 @@ export class GeminiSessionController {
         this.userTurnPending = false;
         this.modelComplete = false;
         this.postToolOutput = true;
+        this.setToolReplyOwed(false);
         if (!this.pttPlaybackSuppressed) {
           this.input.setVoiceSpeaker('ai');
           if (!messageCurrent()) {
@@ -1467,6 +1533,7 @@ export class GeminiSessionController {
       this.automaticActivityOwner = null;
       this.retiredAutomaticActivityOwner = null;
       this.modelComplete = true;
+      this.userInputPending = false;
       this.pendingCompletionStatus = content.interrupted
         ? 'interrupted'
         : 'completed';
@@ -1794,13 +1861,6 @@ export class GeminiSessionController {
           : {}),
       };
     }
-    if (
-      !this.cancelledCalls.has(call.id) &&
-      shouldStopVoiceAfterRadioTool(result) &&
-      !result.radioPlaybackRequested &&
-      !result.radioPlaybackSuppressed
-    )
-      this.stopAfterReply = true;
     // Native call cancellation suppresses its output, without canceling siblings.
     if (!this.cancelledCalls.has(call.id)) {
       if (isGlobeViewRefusal(result) && !skippedGlobeRotation)
@@ -1816,6 +1876,7 @@ export class GeminiSessionController {
           ? 'That action did not run. Wait for fresh user input; do not claim any change or call another tool.'
           : responseInstructionForToolResult(result),
       };
+      this.setToolReplyOwed(true);
       this.send(
         {
           toolResponse: {
@@ -1890,16 +1951,30 @@ export class GeminiSessionController {
     if (!this.isActive()) return;
     this.input.setVoiceSpeaker('idle');
     this.setStatus('listening', msg('Ask or command'));
-    if (this.stopAfterReply && this.postToolOutput) {
-      this.stop({ preserveRadioPlayback: true });
-      return;
-    }
     if (this.goAway) {
       this.finishGoAway();
       return;
     }
     if (this.postToolOutput && this.radio.pendingRadioPlaybackResult)
       void this.radio.startPendingRadioHandoff();
+  }
+
+  /**
+   * A tool result was sent and its spoken follow-up has not started. Radio
+   * stays muted until the model speaks again, or for a bounded wait when it
+   * answers silently.
+   */
+  setToolReplyOwed(owed) {
+    if (this.toolReplyTimer !== null) this.clearTimer(this.toolReplyTimer);
+    this.toolReplyTimer = null;
+    this.toolReplyOwed = Boolean(owed);
+    if (!owed) return;
+    this.toolReplyTimer = this.setTimer(() => {
+      this.toolReplyTimer = null;
+      this.toolReplyOwed = false;
+      this.radio?.releaseRadioForVoice();
+    }, TOOL_REPLY_WAIT_MS);
+    this.toolReplyTimer?.unref?.();
   }
 
   sendTextCommand(text) {
@@ -2458,11 +2533,7 @@ export class GeminiSessionController {
     };
   }
 
-  stop({
-    removeUi = false,
-    preserveStatus = false,
-    preserveRadioPlayback = false,
-  } = {}) {
+  stop({ removeUi = false, preserveStatus = false } = {}) {
     if (this.disposed) return;
     this.epoch++;
     this.inputGeneration++;
@@ -2475,7 +2546,7 @@ export class GeminiSessionController {
     this.abortTools();
     this.earcon.dispose();
     this.radio.invalidateHandoff();
-    this.radio.stopHandoff({ preserveRadioPlayback });
+    this.radio.stopHandoff();
     this.radio.clearPendingPlayback();
     if (this.channel) this.channel.readyState = 'closed';
     this.channel = null;
@@ -2515,7 +2586,6 @@ export class GeminiSessionController {
     this.pendingCompletionStatus = null;
     this.postToolOutput = false;
     this.modelSpoke = false;
-    this.stopAfterReply = false;
     this.seenCalls.clear();
     this.cancelledCalls.clear();
     this.pendingMapEvents = [];
@@ -2538,6 +2608,8 @@ export class GeminiSessionController {
     this.microphoneRequested = false;
     this.captureOwner = null;
     this.userActivityOpen = false;
+    this.setToolReplyOwed(false);
+    this.userInputPending = false;
     this.pointerSentKey = null;
     this.pointerAnnounced = null;
     this.pendingPointerContext = null;
