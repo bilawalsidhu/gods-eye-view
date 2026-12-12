@@ -73,12 +73,14 @@ export const CCTV_HOVER_CARD_FADE_END_M = Math.round(
 
 /**
  * Highest viewer altitude (metres) where background CCTV frame prefetch and
- * bulk view-geometry loading run. Matches the hover-card visibility ceiling
- * (`CCTV_HOVER_CARD_FADE_END_M`, 50.4 km): above this height no CCTV thumbnail
- * card can appear, so regional, continental, and orbital views skip bulk
- * prefetching and avoid showing `LOADING FRAMES X/Y`.
+ * bulk view-geometry loading run (35 km). Kept separate from the hover-preview
+ * fade ceiling (`CCTV_HOVER_CARD_FADE_END_M`, 50.4 km) so city-entry views and
+ * manual high-altitude enables (including on constrained devices) skip bulk
+ * prefetching and avoid showing `LOADING FRAMES X/Y` above 35 km, while
+ * intentional hover previews and explicitly selected cameras still load on
+ * demand.
  */
-export const CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M = CCTV_HOVER_CARD_FADE_END_M;
+export const CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M = 35_000;
 
 /**
  * Whether background/bulk CCTV frame prefetch and view-geometry loading are

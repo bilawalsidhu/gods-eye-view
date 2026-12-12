@@ -154,6 +154,7 @@ export function createSelection({
             parts.frames.refreshProjectionImage(record, true);
           }
         }
+        parts.cards?.syncCardFrameLoop?.();
         parts.presentation.notifyListeners();
       }
       // Browser-only feeds have a separate player; a reselect retries it

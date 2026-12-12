@@ -14,6 +14,7 @@ import {
   CCTV_CARD_MIN_SEP_PX,
   CCTV_FRAME_CACHE_MAX,
   CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M,
+  CCTV_HOVER_CARD_FADE_START_M,
   CCTV_HOVER_CARD_FADE_END_M,
   allowsCctvFramePrefetch,
   applyFrameResult,
@@ -250,15 +251,19 @@ test('planFrameCachePrune: default cap is the exported cache bound', () => {
 
 // ─── allowsCctvFramePrefetch ────────────────────────────────────────────────
 
-test('allowsCctvFramePrefetch gates background prefetch above the regional/metro ceiling', () => {
-  assert.equal(CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M, CCTV_HOVER_CARD_FADE_END_M);
+test('allowsCctvFramePrefetch retains the 35 km bulk prefetch ceiling independent of the 45–50.4 km hover reveal', () => {
+  assert.equal(CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M, 35_000);
+  assert.ok(
+    CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M < CCTV_HOVER_CARD_FADE_START_M,
+    'bulk prefetch ceiling stays below the hover reveal band',
+  );
+  assert.ok(CCTV_HOVER_CARD_FADE_START_M < CCTV_HOVER_CARD_FADE_END_M);
   assert.equal(allowsCctvFramePrefetch(1_500), true);
   assert.equal(allowsCctvFramePrefetch(20_000), true);
-  assert.equal(allowsCctvFramePrefetch(CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M), true);
-  assert.equal(
-    allowsCctvFramePrefetch(CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M + 1),
-    false,
-  );
+  assert.equal(allowsCctvFramePrefetch(35_000), true);
+  assert.equal(allowsCctvFramePrefetch(35_001), false);
+  assert.equal(allowsCctvFramePrefetch(CCTV_HOVER_CARD_FADE_START_M), false);
+  assert.equal(allowsCctvFramePrefetch(CCTV_HOVER_CARD_FADE_END_M), false);
   assert.equal(allowsCctvFramePrefetch(500_000), false);
   assert.equal(allowsCctvFramePrefetch(3_000_000), false);
   // Missing / non-finite pose degrades safely to allowed.
@@ -270,8 +275,6 @@ test('allowsCctvFramePrefetch gates background prefetch above the regional/metro
 // ─── hover preview ceiling (HAL-1665) ───────────────────────────────────────
 
 test('hover previews are in full across City and fade out by the height City is left', async () => {
-  const { CCTV_HOVER_CARD_FADE_START_M, CCTV_HOVER_CARD_FADE_END_M } =
-    await import('./cctvCards.js');
   const { VIEW_BAND_BOUNDS_M, VIEW_BAND_HYSTERESIS, nextBand } =
     await import('./viewBands.js');
   assert.equal(CCTV_HOVER_CARD_FADE_START_M, VIEW_BAND_BOUNDS_M[4]);
@@ -281,6 +284,18 @@ test('hover previews are in full across City and fade out by the height City is 
     Math.round(VIEW_BAND_BOUNDS_M[4] * (1 + VIEW_BAND_HYSTERESIS)),
   );
   assert.equal(CCTV_HOVER_CARD_FADE_END_M, 50_400);
+  // Pinned hover thumbnail entries use the 45–50.4 km reveal band while bulk
+  // prefetch stays capped at 35 km.
+  const pinned = createCctvThumbnailOverlayEntry({
+    id: 'cam-hover',
+    position: { x: 1, y: 2, z: 3 },
+    title: 'Hover Cam',
+    frameSlot: createFrameSlot(),
+    pinned: true,
+  });
+  assert.equal(pinned.altitudeFadeStart, 45_000);
+  assert.equal(pinned.altitudeFadeEnd, 50_400);
+  assert.equal(CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M, 35_000);
   // Smart Layers switches Cameras on below 39.6 km: the preview is in full
   // there, and wherever a climbing view is still in City.
   const cityEntryM = Math.round(

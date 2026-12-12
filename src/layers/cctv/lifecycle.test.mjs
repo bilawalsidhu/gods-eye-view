@@ -2660,3 +2660,496 @@ test('auto-managed Cameras over an MP4 camera at 22,000 m starts zero videos on 
     }
   }
 });
+
+test('35 km bulk prefetch ceiling stays separate from 45–50.4 km hover reveal while preserving intentional hover and active/selected bypass on manual enable', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  const createdImages = [];
+  class FakeImage {
+    constructor() {
+      this._src = '';
+      this.onload = null;
+      this.onerror = null;
+      createdImages.push(this);
+    }
+    set src(value) {
+      this._src = value;
+      if (value && value.startsWith('blob:')) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    get src() {
+      return this._src;
+    }
+    removeAttribute(name) {
+      if (name === 'src') this._src = '';
+    }
+  }
+  globalThis.Image = FakeImage;
+  const rafCallbacks = new Map();
+  let nextRafId = 1;
+  globalThis.requestAnimationFrame = (cb) => {
+    const id = nextRafId++;
+    rafCallbacks.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    rafCallbacks.delete(id);
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillStyle: '',
+        strokeStyle: '',
+        font: '',
+        strokeRect: () => {},
+        fillRect: () => {},
+        clearRect: () => {},
+        drawImage: () => {},
+        fillText: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }),
+    }),
+  };
+  const fetchedUrls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    fetchedUrls.push(String(url));
+    return new Response(new Uint8Array([1, 2, 3]), {
+      headers: { 'content-type': 'image/jpeg' },
+    });
+  });
+  t.mock.method(URL, 'createObjectURL', () => 'blob:city-hover-frame');
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+
+  const { createCctvLayer } = await import('./index.js');
+  const { createCards } = await import('./cards.js');
+  const { createHover } = await import('./hover.js');
+  const { createModel } = await import('./model.js');
+  const { fakeDrawPort } = await import('../../testSupport/fakeDrawPort.mjs');
+  const { fromDegrees } = await import('../../geo/ellipsoid.js');
+
+  let layer;
+  let eyeHeightM = 45_000;
+  let eyeLat = 32.72;
+  let eyeLon = -117.16;
+  const listeners = new Map();
+  const emitCamera = (event) => {
+    for (const cb of listeners.get(event) || []) cb();
+  };
+  const pose = () => {
+    const position = fromDegrees(eyeLon, eyeLat, eyeHeightM);
+    const len = Math.hypot(position.x, position.y, position.z) || 1;
+    const direction = {
+      x: -position.x / len,
+      y: -position.y / len,
+      z: -position.z / len,
+    };
+    const lonRad = (eyeLon * Math.PI) / 180;
+    const right = { x: -Math.sin(lonRad), y: Math.cos(lonRad), z: 0 };
+    const up = {
+      x: right.y * direction.z - right.z * direction.y,
+      y: right.z * direction.x - right.x * direction.z,
+      z: right.x * direction.y - right.y * direction.x,
+    };
+    return {
+      lat: eyeLat,
+      lon: eyeLon,
+      position,
+      direction,
+      up,
+      right,
+      height: eyeHeightM,
+      pitch: (-45 * Math.PI) / 180,
+      fovy: Math.PI / 3,
+      aspectRatio: 16 / 9,
+    };
+  };
+  const viewer = {
+    isDestroyed: () => false,
+    canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
+  };
+  const cameras = Array.from({ length: 12 }, (_, i) => ({
+    id: `city-cam-${i}`,
+    name: `City Camera ${i}`,
+    city: 'Test City',
+    lat: 32.72 + Math.floor(i / 4) * 0.08,
+    lon: -117.16 - (i % 4) * 0.08,
+    feedType: 'image',
+    feedKind: 'still',
+    groundHeights: { mount: 0 },
+  }));
+  const publishedEntries = [];
+  const fake = fakeDrawPort();
+  const unbind = bindRenderer(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    draw: fake,
+    camera: {
+      pose,
+      visiblePoints: () => true,
+      on(event, cb) {
+        let set = listeners.get(event);
+        if (!set) {
+          set = new Set();
+          listeners.set(event, set);
+        }
+        set.add(cb);
+        return () => set.delete(cb);
+      },
+      flyToBounds: () => {},
+    },
+    query: {
+      project: () => ({ x: 640, y: 360 }),
+      pick: () => null,
+    },
+    globe: {
+      isGlobeVisible: () => true,
+      isSettled: () => true,
+      surfaceVersion: () => 1,
+      on: () => () => {},
+    },
+    frame: { requestRender: () => {}, on: () => () => {} },
+    input: { on: () => () => {}, setCameraInputEnabled: () => {} },
+  });
+
+  t.after(() => {
+    layer?.destroy(viewer);
+    unbind();
+    globalThis.document = prevDocument;
+    globalThis.Image = prevImage;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  });
+
+  layer = createCctvLayer({
+    presentation: {
+      markerMode: 'glow',
+      atlas: { stems: true, streetBadges: true, accent: '#5cc8ff' },
+    },
+    source: {
+      getCatalog: async () => ({ sources: cameras }),
+      getHealth: async () => ({}),
+      getFrameUrl: (cam) => `/api/cctv/frame?id=${cam.id}`,
+      getMediaUrl: () => '',
+    },
+    services: {
+      overlays: {
+        clearOverlaySource: () => {},
+        hitTestWorldOverlay: () => null,
+        setOverlayEntries: (_id, entries) => {
+          publishedEntries.length = 0;
+          publishedEntries.push(...entries);
+        },
+        setOverlaySourceVisible: () => {},
+      },
+      render: {
+        holdContinuousRender: () => {},
+        releaseContinuousRender: () => {},
+        governorRequestRender: () => {},
+      },
+      activation: {
+        CCTV_ACTIVATION_RESULT: {
+          ACTIVATED: 'activated',
+          UNCHANGED: 'unchanged',
+          NOT_FOUND: 'not-found',
+        },
+        activateCctvCameraFromWorldClick: () => {},
+      },
+      picking: {
+        resolvePickId: () => null,
+        findPickOwner: () => null,
+        registerPickOwner: () => {},
+        unregisterPickOwner: () => {},
+        registerClickClaim: () => {},
+        unregisterClickClaim: () => {},
+        clickCard: () => null,
+        isOwnedByOtherLayer: () => false,
+        isUnderOtherCard: () => false,
+      },
+      focus: {
+        focusNowMs: () => 0,
+        getFocusTarget: () => null,
+        focusPassIsNeeded: () => false,
+        advanceSpriteFocus: () => ({
+          factor: 1,
+          active: false,
+          transitioning: false,
+        }),
+        focusAlphaNeedsWrite: () => false,
+        onFocusTargetAppear: () => () => {},
+      },
+      terrain: {
+        resolveEllipsoidalGround: () => 0,
+        geoidUndulationAt: () => 0,
+      },
+      mesh: {
+        sampleMeshFloor: () => null,
+        sampleMeshFloorCells: async () => new Map(),
+        cachedMeshFloor: () => null,
+        resetMeshFloorCache: () => {},
+      },
+      ground: {
+        resolveGroundPriors: async () => null,
+        resolveGroundFloorCells: async () => new Map(),
+        cachedGroundFloor: () => null,
+        floorAltitudeM: () => 0,
+        warmGroundFloor: async () => {},
+      },
+      credits: {
+        addDataCredit: () => {},
+        removeDataCredit: () => {},
+        syncLayerCredits: () => {},
+      },
+      locations: { CITY_POIS: {} },
+      context: {
+        selectEntityContext: () => {},
+        clearSelectedEntityContextForLayer: () => {},
+      },
+      sprites: { spriteDrawOrder: () => 0 },
+    },
+  });
+
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'setInterval', 'Date'],
+    now: 2_000_000,
+  });
+  await layer.init(viewer);
+
+  // 1. Manual enable at 45 km (non-auto-managed, matching manual enable on a
+  //    constrained device): seeds a provisional camera but performs zero bulk
+  //    geometry loading and zero provisional frame/card prefetch above 35 km.
+  layer.setCardPresentationOptions({ activeCameraCardEnabled: true });
+  layer.enable(viewer);
+  t.mock.timers.tick(1_500);
+  assert.deepEqual(layer.getUIState().loading, {
+    active: false,
+    loaded: 0,
+    total: 0,
+  });
+  assert.equal(fetchedUrls.length, 0);
+  assert.equal(layer.getUIState().ambientCards.frameFetches, 0);
+  assert.equal(
+    createdImages.filter((img) => img.src).length,
+    0,
+    'manual enable at 45 km launches zero bulk or provisional frame fetches',
+  );
+
+  // Also stays silent at 35,001 m (just above the 35 km bulk prefetch ceiling).
+  eyeHeightM = 35_001;
+  emitCamera('moveEnd');
+  t.mock.timers.tick(1_500);
+  assert.deepEqual(layer.getUIState().loading, {
+    active: false,
+    loaded: 0,
+    total: 0,
+  });
+  assert.equal(fetchedUrls.length, 0);
+  assert.equal(layer.getUIState().ambientCards.frameFetches, 0);
+
+  // 2. Descending to 35 km starts bulk geometry loading; climbing back to 40 km
+  //    (inside the hover-reveal band, above 35 km) cancels bulk loading immediately.
+  eyeHeightM = 35_000;
+  layer.disable(viewer);
+  layer.enable(viewer);
+  t.mock.timers.tick(10);
+  assert.equal(layer.getUIState().loading.active, true);
+  assert.ok(layer.getUIState().loading.total > 0);
+  eyeHeightM = 40_000;
+  emitCamera('moveEnd');
+  assert.deepEqual(
+    layer.getUIState().loading,
+    { active: false, loaded: 0, total: 0 },
+    'climbing into 35–50.4 km cancels bulk geometry loading and clears counters',
+  );
+
+  // 3. Promoting a previously activated provisional camera at 45 km (e.g.
+  //    after climbing from <= 35 km on manual enable) wakes both its
+  //    projection and its active card frame pacer immediately while bulk
+  //    geometry loading stays off.
+  eyeHeightM = 30_000;
+  eyeLat = 32.88;
+  eyeLon = -117.4;
+  emitCamera('moveEnd');
+  // Settled pan reopened the nearest camera provisionally (activationDone=true).
+  const provisionalId = layer.getUIState().activeCameraId;
+  assert.ok(provisionalId);
+  // Let the 30 km provisional projection fetch decode and settle before climbing.
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  // Climb to 45 km: provisional active card pacer stops and no prefetch runs.
+  eyeHeightM = 45_000;
+  emitCamera('moveEnd');
+  const fetchesBeforePromote = layer.getUIState().ambientCards.frameFetches;
+  t.mock.timers.tick(2_000);
+  assert.equal(
+    layer.getUIState().ambientCards.frameFetches,
+    fetchesBeforePromote,
+    'provisional active card does not prefetch after climbing to 45 km',
+  );
+  // Explicit pick of that same provisional camera promotes it and resumes fetches.
+  const projBeforePromote = fetchedUrls.length;
+  // Advance past the 15s frame refresh/retry window so the promoted card is due.
+  t.mock.timers.tick(65_000);
+  assert.equal(
+    layer.getUIState().ambientCards.frameFetches,
+    fetchesBeforePromote,
+    'provisional active card stays silent above 35 km even after cadence elapses',
+  );
+  assert.equal(layer.pickById(provisionalId, { center: false }), true);
+  assert.ok(
+    fetchedUrls.length > projBeforePromote,
+    'promoting provisional camera at 45 km fetches projection frame',
+  );
+  t.mock.timers.tick(1_500);
+  assert.ok(
+    layer.getUIState().ambientCards.frameFetches > fetchesBeforePromote,
+    'promoting provisional camera at 45 km resumes active card frame pacer',
+  );
+
+  // 3b. Explicit selection of another camera at 45 km (manual enable): loads
+  //     its projection frame and active card while bulk geometry stays off.
+  const otherId = provisionalId === 'city-cam-2' ? 'city-cam-3' : 'city-cam-2';
+  const projBeforeSelect = fetchedUrls.length;
+  const cardFetchesBeforeSelect = layer.getUIState().ambientCards.frameFetches;
+  assert.equal(layer.selectCamera(otherId), true);
+  assert.ok(
+    fetchedUrls.length > projBeforeSelect,
+    'explicitly selected camera fetches its projection frame at 45 km',
+  );
+  t.mock.timers.tick(1_500);
+  assert.ok(
+    layer.getUIState().ambientCards.frameFetches > cardFetchesBeforeSelect,
+    'explicitly selected active camera card refreshes at 45 km',
+  );
+  assert.deepEqual(
+    layer.getUIState().loading,
+    { active: false, loaded: 0, total: 0 },
+    'explicit selection at 45 km does not trigger bulk neighbor geometry loading',
+  );
+
+  // 4. Intentional hover reveal in 45–50.4 km (both glow mode and Open Core):
+  //    hovering a still camera publishes the pinned thumbnail with 45–50.4 km
+  //    fade and launches the single on-demand userGesture frame fetch; above
+  //    50.4 km Open Core skips hover and glow mode shows a glass summary card
+  //    without fetching a frame.
+  for (const mode of ['glow', 'core']) {
+    const hoverEntries = [];
+    const hoveredRecord = {
+      camera: cameras[4],
+      position: fromDegrees(cameras[4].lon, cameras[4].lat, 24),
+      viewGrouped: false,
+    };
+    const hoverState = {
+      _viewer: viewer,
+      _enabled: true,
+      _cameraMoving: false,
+      _calibrationMode: false,
+      _activeCameraId: cameras[0].id,
+      _openingCameraProvisional: true,
+      _activeCameraCardEnabled: false,
+      _hoverCardId: null,
+      _hoverReleaseTimer: 0,
+      _hoverLastPickAt: 0,
+      _cardIds: new Set(),
+      _cardGraceState: new Map(),
+      _cardFrameSlots: new Map(),
+      _cardFetchTimer: 0,
+      _cardFetchInFlightCount: 0,
+      _cardFetchImages: new Set(),
+      _cardFetchPendingIds: new Set(),
+      _cardFetchCount: 0,
+      _cardLastFetchAt: 0,
+      _cardMinFetchSpacingMs: null,
+      _cardFetchMode: 'steady',
+      _glowClusters: new Map(),
+      _cctvOverlayHost: {
+        setEntries: (_id, entries) => {
+          hoverEntries.length = 0;
+          hoverEntries.push(...entries);
+        },
+      },
+      _recordById: new Map([[cameras[4].id, hoveredRecord]]),
+      _records: [hoveredRecord],
+    };
+    const presentation = mode === 'glow' ? { markerMode: 'glow' } : null;
+    const hoverParts = {
+      frames: { frameUrlFor: (cam) => `/api/cctv/frame?id=${cam.id}` },
+      rendering: {
+        pickCameraIdAt: () => cameras[4].id,
+        atlasBadgeHalfPx: () => 0,
+        cctvVisualFeedKind: () => 'still',
+      },
+    };
+    hoverParts.model = createModel({
+      state: hoverState,
+      services: {
+        focus: { focusPassIsNeeded: () => false, getFocusTarget: () => null },
+      },
+      parts: hoverParts,
+      source: {},
+    });
+    hoverParts.cards = createCards({
+      state: hoverState,
+      services: {},
+      parts: hoverParts,
+      source: {},
+      presentation,
+    });
+    const hover = createHover({
+      state: hoverState,
+      services: {},
+      parts: hoverParts,
+      source: {},
+      presentation,
+    });
+
+    // At 50,400 m (top of hover reveal fade, well above 35 km bulk ceiling):
+    eyeHeightM = 50_400;
+    t.mock.timers.tick(200);
+    hover.handleHoverMove({ x: 640, y: 360 });
+    assert.equal(hoverState._hoverCardId, cameras[4].id);
+    assert.equal(
+      hoverState._cardFetchCount,
+      1,
+      `${mode}: intentional hover at 50.4 km fetches frame on demand`,
+    );
+    assert.equal(hoverEntries.length, 1);
+    assert.equal(hoverEntries[0].variant, 'thumbnail');
+    assert.equal(hoverEntries[0].pinned, true);
+    assert.equal(hoverEntries[0].altitudeFadeStart, 45_000);
+    assert.equal(hoverEntries[0].altitudeFadeEnd, 50_400);
+
+    // Clear and test at 50,401 m (above hover reveal ceiling):
+    hover.clearHoverCard();
+    hoverState._cardFrameSlots.clear();
+    hoverState._cardFetchPendingIds.clear();
+    hoverState._cardFetchInFlightCount = 0;
+    hoverEntries.length = 0;
+    eyeHeightM = 50_401;
+    t.mock.timers.tick(200);
+    hover.handleHoverMove({ x: 640, y: 360 });
+    assert.equal(
+      hoverState._cardFetchCount,
+      1,
+      `${mode}: hovering above 50.4 km fetches zero thumbnail frames`,
+    );
+    if (mode === 'core') {
+      assert.equal(hoverState._hoverCardId, null);
+      assert.equal(hoverEntries.length, 0);
+    } else {
+      assert.equal(hoverState._hoverCardId, cameras[4].id);
+      assert.equal(hoverEntries.length, 1);
+      assert.equal(hoverEntries[0].variant, 'card');
+    }
+  }
+});

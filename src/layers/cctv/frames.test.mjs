@@ -469,21 +469,36 @@ test('orbital and continental altitude gates provisional projection fetches and 
   assert.equal(urls.length, 0);
   assert.equal(record.projection.lastImageRefreshAt, 0);
 
-  // Descending below the regional/metro threshold resumes fetching immediately.
-  eyeHeightM = CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M - 5_000;
+  // Inside the 35–50.4 km hover reveal band, provisional projection prefetch
+  // remains gated at the 35 km bulk ceiling.
+  assert.equal(CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M, 35_000);
+  for (const heightM of [50_400, 45_000, 35_001]) {
+    eyeHeightM = heightM;
+    frames.refreshProjectionImage(record, true);
+    assert.equal(
+      urls.length,
+      0,
+      `provisional projection fetch must stay blocked at ${heightM} m`,
+    );
+    assert.equal(record.projection.lastImageRefreshAt, 0);
+  }
+
+  // Descending to or below the 35 km bulk prefetch ceiling resumes fetching immediately.
+  eyeHeightM = CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M;
   frames.refreshProjectionImage(record, false);
   assert.equal(urls.length, 1);
   assert.match(urls[0], /^\/api\/cctv\/frame\?id=plane&projTs=/);
 });
 
-test('explicitly user-selected active camera still fetches its projection frame when zoomed out', (t) => {
+test('explicitly user-selected active camera still fetches its projection frame above 35 km (including 45–50.4 km and orbital)', (t) => {
   const { urls } = mockFrames(t);
+  let eyeHeightM = 45_000;
   const host = {};
   t.after(
     bindRenderer(host, {
       camera: {
         visiblePoints: () => true,
-        pose: () => ({ height: 3_000_000 }),
+        pose: () => ({ height: eyeHeightM }),
       },
     }),
   );
@@ -508,12 +523,20 @@ test('explicitly user-selected active camera still fetches its projection frame 
   const background = planeRecord();
   background.camera.id = 'other-cam';
 
-  // Background non-active camera stays blocked at 3,000 km.
+  // Background non-active camera stays blocked at 45 km and 3,000 km.
   frames.refreshProjectionImage(background, true);
   assert.equal(urls.length, 0);
 
-  // Explicitly user-selected active camera still loads its frame cleanly.
+  // Explicitly user-selected active camera loads at 45 km (hover-reveal band).
   frames.refreshProjectionImage(selected, false);
   assert.equal(urls.length, 1);
   assert.match(urls[0], /^\/api\/cctv\/frame\?id=plane&projTs=/);
+
+  // And still loads when zoomed out to 3,000 km.
+  eyeHeightM = 3_000_000;
+  selected.projection.imageLoading = false;
+  selected.projection.lastImageRefreshAt = 0;
+  frames.refreshProjectionImage(selected, false);
+  assert.equal(urls.length, 2);
+  assert.match(urls[1], /^\/api\/cctv\/frame\?id=plane&projTs=/);
 });

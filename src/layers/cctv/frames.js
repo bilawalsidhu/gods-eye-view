@@ -277,10 +277,11 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   /**
    * Whether a projection image fetch is allowed at the current camera altitude.
-   * Above the regional/metro card-visibility ceiling, background/provisional
-   * projection prefetches are skipped so orbital and continental views perform
-   * zero unrequested frame fetches; an explicitly user-selected camera still
-   * loads its frame even if the user zooms out.
+   * Above the 35 km bulk prefetch ceiling (`CCTV_FRAME_PREFETCH_MAX_ALTITUDE_M`),
+   * background/provisional projection prefetches are skipped so city-entry,
+   * regional, continental, and orbital views perform zero unrequested frame
+   * fetches; an explicitly user-selected camera still loads its frame even if
+   * the user zooms out.
    * @param {Object} record - Camera record.
    * @returns {boolean}
    */
