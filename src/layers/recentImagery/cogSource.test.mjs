@@ -500,3 +500,25 @@ test('a range source marked urgent asks the limiter to go first', async () => {
   await read.fetch(slice);
   assert.deepEqual(calls, [{ urgent: true }]);
 });
+
+test('a COG range the bucket turns away with 503 Slow Down is read again', async (t) => {
+  const realFetch = globalThis.fetch;
+  const serve = serveRanges({
+    'https://cogs.invalid/busy.tif': tiffEndingAt(65537),
+  });
+  let calls = 0;
+  globalThis.fetch = async (url, init) => {
+    calls += 1;
+    if (calls === 1)
+      return new Response('SlowDown', {
+        status: 503,
+        headers: { 'Retry-After': '0' },
+      });
+    return serve(url, init);
+  };
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  assert.deepEqual(await readFirstPixel('https://cogs.invalid/busy.tif'), RGB);
+  assert.ok(calls >= 2);
+});

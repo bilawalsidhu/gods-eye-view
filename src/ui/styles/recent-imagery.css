@@ -302,7 +302,7 @@
   min-height: 0;
   padding: 0;
 }
-.recent-imagery-readout .ri-day-view .ui-icon {
+.recent-imagery-readout .ri-day-view .ui-segmented__icon {
   font-size: 14px;
 }
 .recent-imagery-readout .ri-card-chips {
