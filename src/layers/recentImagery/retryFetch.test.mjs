@@ -130,14 +130,23 @@ test('an abort during the wait stops the retry', async () => {
   assert.equal(calls.length, 1);
 });
 
-test('the default wait ends early when the request is aborted', async () => {
+test('the default wait ends early when the request is aborted', async (t) => {
+  // The 5 s wait's timer never fires here: only the abort can end it.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const controller = new AbortController();
-  const { fetchImpl } = scripted([status(429, { 'Retry-After': '5' })]);
+  const { fetchImpl, calls } = scripted([status(429, { 'Retry-After': '5' })]);
   const pending = withRetry(fetchImpl)('u', { signal: controller.signal });
-  setTimeout(() => controller.abort(), 10);
-  const started = Date.now();
-  await assert.rejects(pending, (error) => error.name === 'AbortError');
-  assert.ok(Date.now() - started < 2000);
+  let error = null;
+  pending.catch((reason) => {
+    error = reason;
+  });
+  while (calls.length === 0) await Promise.resolve();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(error, null, 'still waiting before the abort');
+  controller.abort();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(error?.name, 'AbortError');
+  assert.equal(calls.length, 1);
 });
 
 test('a 429 whose Retry-After the browser cannot read backs off 2 s, then 4 s', async () => {

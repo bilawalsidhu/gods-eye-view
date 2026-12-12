@@ -2834,7 +2834,7 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
   }
   // Keep the source-configurable piecewise curve local to the projection hot
   // path. Passing its five doubles through a non-inlined helper boxed them for
-  // every thumbnail candidate and broke the shared 154 B/candidate gate.
+  // every thumbnail candidate.
   const altitudeCurve = entry.altitudeScale;
   if (altitudeCurve && Number.isFinite(cameraAltitude)) {
     let altitudeFactor = 1;
@@ -3124,8 +3124,8 @@ function collectFrameCandidates(keyhole, viewProjection) {
         // Anchor separation runs HERE, not inside the arbiter. The shipped pass
         // filtered the candidate list and then drew it; rejecting inside the
         // arbiter's fill loop instead leaves the source's quota permanently
-        // unfillable, so it rebuilds its spatial queue every solve and blows the
-        // per-frame allocation budget. Filtering first keeps the quota honest.
+        // unfillable, so it rebuilds its spatial queue every solve. Filtering
+        // first keeps the quota honest.
         // Cohorts arrive in rank order (nearest/highest priority first), which is
         // the order the shipped greedy accept used.
         const separation = record.candidate.minAnchorSeparationPx;
