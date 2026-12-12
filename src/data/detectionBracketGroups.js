@@ -11,6 +11,7 @@ import {
   worldLevelForResolution,
   worldCellWidthMeters,
 } from './worldHierarchy.js';
+import { hypot3 } from '../geo/vector.js';
 
 // Wait through at least one label solve before splitting a sparse orbital
 // cell. An occupied UI rectangle still removes its badge on this paint.
@@ -34,7 +35,7 @@ function projectedCellArea(frame, p, sx, sy, cellMeters) {
     p.y * (az * bx - ax * bz) +
     p.z * (ax * by - ay * bx);
   return (
-    ((Math.abs(det) / Math.hypot(p.x, p.y, p.z)) *
+    ((Math.abs(det) / hypot3(p.x, p.y, p.z)) *
       frame.width *
       frame.height *
       (cellMeters / w) ** 2) /
@@ -153,7 +154,7 @@ export class DetectionBracketGroups {
     this.level = level;
     this.cellMeters = worldCellWidthMeters(level);
     const vp = frame.viewProjectionMatrix;
-    const focalScale = Math.hypot(vp[1], vp[5], vp[9]);
+    const focalScale = hypot3(vp[1], vp[5], vp[9]);
     // Pan around an ellipsoid can introduce sub-millimetre height noise.
     // Compare against the last measured scale so a slow zoom still accumulates.
     this.resized =

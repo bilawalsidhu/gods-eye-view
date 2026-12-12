@@ -5,6 +5,7 @@
  * code that culls by it agrees with what the renderer culls.
  */
 import { WGS84 } from './ellipsoid.js';
+import { hypot3 } from './vector.js';
 
 /**
  * A horizon test from `eye` (ECEF): `isPointVisible(p)` is false for a
@@ -49,8 +50,8 @@ export const HORIZON_LIFT_M = 12;
  */
 export function liftedForHorizon(p, minHeightM = HORIZON_LIFT_M) {
   const o = WGS84.oneOverRadii;
-  const radius = Math.hypot(p.x, p.y, p.z);
-  const scaled = Math.hypot(p.x * o.x, p.y * o.y, p.z * o.z);
+  const radius = hypot3(p.x, p.y, p.z);
+  const scaled = hypot3(p.x * o.x, p.y * o.y, p.z * o.z);
   const height = radius * (1 - 1 / scaled);
   const k = Math.max(0, minHeightM - height) / radius;
   return { x: p.x + p.x * k, y: p.y + p.y * k, z: p.z + p.z * k };

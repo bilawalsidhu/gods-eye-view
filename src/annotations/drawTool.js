@@ -72,6 +72,7 @@ import {
   drawOf,
   findFrame,
 } from '../render/rendererOf.js';
+import { hypot2 } from '../geo/vector.js';
 /** The longest note a row action leaves under its row, in characters. */
 const NOTE_MAX = 200;
 /** An action's answer as a row note: trimmed, and cut at a word with an ellipsis. */
@@ -353,7 +354,7 @@ export function initDrawTool({
 
   // ---- drag shapes: a rectangle or a freehand stroke ------------------
   const farOnScreen = (a, b, px) =>
-    Boolean(a && b) && Math.hypot(a.x - b.x, a.y - b.y) >= px;
+    Boolean(a && b) && hypot2(a.x - b.x, a.y - b.y) >= px;
   const holdCamera = () => {
     releaseCamera ??= inputFor(viewer).suspendCamera('draw');
   };
