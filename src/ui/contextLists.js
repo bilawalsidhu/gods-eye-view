@@ -10,6 +10,7 @@ export const CONTEXT_LISTS = Object.freeze([
   Object.freeze({ id: 'weather', label: msg('Weather') }),
   Object.freeze({ id: 'news', label: msg('News') }),
   Object.freeze({ id: 'recent-imagery', label: msg('Imagery') }),
+  Object.freeze({ id: 'gravity', label: msg('Mass change') }),
 ]);
 const LIST_IDS = new Set(CONTEXT_LISTS.map((list) => list.id));
 
@@ -26,6 +27,7 @@ export const WEATHER_PANEL_LAYER_IDS = Object.freeze([
 /** The layers behind each list. */
 const LIST_LAYERS = Object.freeze({
   news: ['news'],
+  gravity: ['gravity'],
 });
 
 /**

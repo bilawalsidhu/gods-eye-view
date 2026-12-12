@@ -5,6 +5,7 @@ import { NEWS_LAYER_ID } from '../layers/news/model.js';
 import { createWeatherLayer } from '../layers/weather/index.js';
 import { createCyclonesLayer } from '../layers/cyclones/index.js';
 import { createWindLayer } from '../layers/wind/index.js';
+import { createGravityLayer } from '../layers/gravity/index.js';
 import { createLayerCatalog } from './catalog.js';
 import { layerPlacement } from '../data/placementProvider.js';
 import { LAYER_STATE_REGISTRY } from '../data/layerState.js';
@@ -264,6 +265,7 @@ export function createApplicationCatalog({
           feed: sources.cyclones,
         }),
         ...createOsmOverlayLayers(),
+        createGravityLayer({ feed: sources.gravity }),
         ...createInfrastructureLayers(
           localGeoJsonServices,
           layerPresentation?.infrastructure,

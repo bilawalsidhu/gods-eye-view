@@ -1339,7 +1339,9 @@
       "src/ui/rail/panelContent.js",
       "src/ui/rail/rangeValue.js",
       "src/ui/statusText.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js"
     ],
     "external": ["vue"]
   },
@@ -2155,7 +2157,9 @@
       "src/ui/wildlifeSightingCard.js",
       "src/ui/wildlifeSightingPlacement.js",
       "src/view/index.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2198,7 +2202,8 @@
       "src/ui/styles/voice-card.css",
       "src/ui/styles/voice-cost.css",
       "src/ui/styles/weather.css",
-      "style.css"
+      "style.css",
+      "src/ui/styles/gravity.css"
     ],
     "external": []
   },
@@ -6683,7 +6688,13 @@
       "src/app/recentImageryWorkflow.js",
       "src/ui/views/panels/RecentImageryRunPanel.vue",
       "src/ui/imageryHost.js",
-      "src/layers/recentImagery/placeArea.js"
+      "src/layers/recentImagery/placeArea.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7669,7 +7680,12 @@
       "src/ui/vueRuntime.js",
       "src/worldFocus.js",
       "src/layers/recentImagery/sclCloud.js",
-      "src/layers/recentImagery/siteCloud.js"
+      "src/layers/recentImagery/siteCloud.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -9782,7 +9798,8 @@
       "src/tools/catalog.js",
       "src/tools/places.js",
       "src/tools/schema.js",
-      "src/tools/services.js"
+      "src/tools/services.js",
+      "src/layers/gravity/source.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
   },

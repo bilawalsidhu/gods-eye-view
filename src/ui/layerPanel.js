@@ -20,6 +20,7 @@ import { WEATHER_PANEL_LAYER_IDS } from './contextLists.js';
 import { createNewsPanel } from './newsPanel.js';
 import { watchDisplayed } from './displayWatch.js';
 import { onPanelOpening } from './rail/panelContent.js';
+import { createGravityPanel } from './gravityPanel.js';
 import {
   translateFeedError,
   translateStatusLine,
@@ -161,6 +162,7 @@ const PANEL_GROUPS = [
       'fire-perimeters',
       'gnss-integrity',
       's2-ghostmaps',
+      'gravity',
       'shipwrecks',
       'news',
     ],
@@ -401,6 +403,7 @@ export function presentLayerToggle(layer) {
 }
 
 const RECENT_IMAGERY_ID = 'recent-imagery';
+const GRAVITY_ID = 'gravity';
 
 /**
  * Layer rows over supplied state and actions. The standard row container's Finder
@@ -495,6 +498,12 @@ export class LayerPanel {
     this._newsPanel?.destroy();
     this._newsPanel = createNewsPanel({
       container: container?.ownerDocument?.getElementById?.('news-panel-body'),
+      setLayerParams: this.setLayerParams,
+    });
+    this._gravityPanel?.destroy();
+    this._gravityPanel = createGravityPanel({
+      container:
+        container?.ownerDocument?.getElementById?.('gravity-panel-body'),
       setLayerParams: this.setLayerParams,
     });
     this._mountRecentImagery();
@@ -640,6 +649,7 @@ export class LayerPanel {
     this._dirty.clear();
     this._paint({ whileShown: true, only });
     if (!only || only.has('news')) this._refreshNewsPanel();
+    if (!only || only.has(GRAVITY_ID)) this._refreshGravityPanel();
     if (!only || only.has(RECENT_IMAGERY_ID))
       this._recentImageryPanel?.update?.();
   }
@@ -686,6 +696,8 @@ export class LayerPanel {
     this._offTime = null;
     this._newsPanel?.destroy();
     this._newsPanel = null;
+    this._gravityPanel?.destroy();
+    this._gravityPanel = null;
     this._recentImageryPanel?.destroy();
     this._recentImageryPanel = null;
     this._recentImageryFactory = null;
@@ -743,11 +755,13 @@ export class LayerPanel {
       onLocaleChange(() => {
         this._paint();
         this._refreshNewsPanel();
+        this._refreshGravityPanel();
       }),
     );
     this._paint();
     this._removers.push(this.finder.onInputs(() => this._onFinderInputs()));
     this._refreshNewsPanel();
+    this._refreshGravityPanel();
   }
 
   /**
@@ -1080,6 +1094,13 @@ export class LayerPanel {
     const layer = this.getAll().find(({ id }) => id === 'news');
     this._newsPanel?.update(
       layer?.enabled ? this._rowControlsFor(layer.id)?.feed || null : null,
+    );
+  }
+
+  _refreshGravityPanel() {
+    const layer = this.getAll().find(({ id }) => id === GRAVITY_ID);
+    this._gravityPanel?.update(
+      layer?.enabled ? this._rowControlsFor(layer.id)?.card || null : null,
     );
   }
 
