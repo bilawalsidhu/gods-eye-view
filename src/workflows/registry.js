@@ -178,9 +178,10 @@ function defineControl(id, control) {
  *   a moving item (an aircraft, a ship, a satellite) from being where it
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
- *   min?, max?, step?, options?, default?, when?}`. `when: {param, value}`
+ *   min?, max?, step?, options?, default?, when?, head?}`. `when: {param, value}`
  *   shows the control only while that other control holds that value;
- *   `unbuffered: true` only while the run has no buffer.
+ *   `unbuffered: true` only while the run has no buffer; `head: true` shows
+ *   its value in a run's head line (runHead.js).
  * - `frame`: how opening a run frames the camera, one of WORKFLOW_FRAMES
  *   (optional).
  * - `section`: the TOOLS section that lists its row, one of

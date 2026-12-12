@@ -3692,7 +3692,6 @@
   "Recent · {n}": "לאחרונה · {n}",
   "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": "רעידות אדמה אחרונות במראה התרמי: קליפורניה, יפן, ניו זילנד ומול חופי פורטוגל.",
   "Recent imagery": "צילומים אחרונים",
-  "Recent imagery over {place}": "תמונות עדכניות מעל {place}",
   "Shared area": "אזור משותף",
   "Saved area": "אזור שמור",
   "Any": "כלשהו",
@@ -3905,6 +3904,7 @@
   "Run a workflow": "הרצת תהליך עבודה",
   "Run a workflow here": "הרצת תהליך עבודה כאן",
   "Run again": "הרצה חוזרת",
+  "Area modified, Run again": "האזור השתנה, הרצה חוזרת",
   "RUN LOG": "יומן הריצה",
   "running": "רץ",
   "Running": "בהרצה",
@@ -5135,13 +5135,7 @@
   "Markers": "סמנים",
   "Moving traffic markers": "סמני תנועה נעים",
   "Moving traffic markers colored by live flow": "סמני תנועה נעים בצבע לפי זרימה חיה",
-  "About this run": "על ההרצה הזו",
   "Ran": "הורץ",
-  "About this run · {n} notes": {
-    "one": "על ההרצה הזו · הערה {n}",
-    "two": "על ההרצה הזו · {n} הערות",
-    "other": "על ההרצה הזו · {n} הערות"
-  },
   "{n} runs": {
     "one": "הרצה {n}",
     "two": "{n} הרצות",
