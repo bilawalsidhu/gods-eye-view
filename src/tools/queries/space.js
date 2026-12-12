@@ -24,6 +24,7 @@ import {
   offNadirAtGroundKm,
   passCoverage,
   passTrack,
+  trackSpan,
   placeAcrossKm,
   sensorField,
 } from '../../data/satellitePasses.js';
@@ -501,8 +502,9 @@ function passRow(entry, pass, point, { upNow, before, after }) {
     up_now: upNow,
     rises_before_window: before,
     sets_after_window: after,
-    track: passTrack(entry.satrec, point.lat, point.lon, pass, stepS).map(
-      ({ lat, lon }) => [round(lon, 3), round(lat, 3)],
+    ...trackFields(
+      passTrack(entry.satrec, point.lat, point.lon, pass, stepS),
+      pass,
     ),
   };
 }
@@ -522,6 +524,17 @@ const andList = (items) =>
   items.length < 2
     ? items.join('')
     : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+
+/**
+ * A pass's `track` as `[lon, lat]` points and `track_view`, the first and
+ * last index of the points from its rise to its set (null without any).
+ */
+function trackFields(track, pass) {
+  return {
+    track: track.map(({ lat, lon }) => [round(lon, 3), round(lat, 3)]),
+    track_view: trackSpan(track, pass.riseMs, pass.setMs),
+  };
+}
 
 /**
  * The satellites a request is about: those its name means, in the category
@@ -1109,8 +1122,9 @@ export const satellitePasses = defineTool({
         side: pass.side,
         altitude_km: round(pass.altKm, 0),
         passes: count,
-        track: passTrack(entry.satrec, point.lat, point.lon, pass).map(
-          ({ lat, lon }) => [round(lon, 3), round(lat, 3)],
+        ...trackFields(
+          passTrack(entry.satrec, point.lat, point.lon, pass),
+          pass,
         ),
       };
     };

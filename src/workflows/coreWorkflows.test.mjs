@@ -283,6 +283,10 @@ test('the next passes over a drawn point: one row per pass with its window, path
     assert.ok(
       Number.isFinite(item.track[0].lat) && Number.isFinite(item.track[0].lon),
     );
+    // The track's points from rise to set, for a host to mark.
+    assert.ok(
+      item.trackView[0] > 0 && item.trackView[1] < item.track.length - 1,
+    );
     assert.deepEqual(item.open, { layerId: 'satellites', id: '25544' });
     assert.deepEqual(item.at, { lat: 40.7, lon: -74 });
     assert.match(item.pass.riseDir, /^[NESW]{1,3}$/);
@@ -526,6 +530,7 @@ test('satellite passes over a drawn point: coming up and recent rows, each with 
   assert.ok(
     next.track.every((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)),
   );
+  assert.ok(next.trackView[0] > 0 && next.trackView[1] < next.track.length - 1);
   assert.equal(done.summary.values.ahead, 1);
   assert.equal(done.summary.values.back, 1);
   assert.deepEqual(

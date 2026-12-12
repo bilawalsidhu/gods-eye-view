@@ -1578,13 +1578,20 @@ export function createAnnotationEngine({
       }));
       return {
         ...base,
-        label: composeRouteLabel(
-          base.label,
-          resolved.distanceM,
-          resolved.durationS,
-          resolved.mode,
-          resolved.fallback,
-        ),
+        // A line that asks not to be measured (a pass's in-view stretch)
+        // keeps its label bare.
+        label:
+          spec?.measure === false
+            ? base.label
+            : composeRouteLabel(
+                base.label,
+                resolved.distanceM,
+                resolved.durationS,
+                resolved.mode,
+                resolved.fallback,
+              ),
+        // A line that asks to be dashed draws dashed (worldAnnotationRenderer).
+        dashed: spec?.dashed === true,
         anchor: path[0],
         to: null,
         path,

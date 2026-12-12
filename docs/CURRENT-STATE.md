@@ -1156,6 +1156,17 @@ lookup and pass maths the pass tools use (`satelliteCandidates`,
 `@gods-eye-view/core/geo/distance` the great-circle helpers
 (`src/geoDistance.js`).
 
+A pass row also says which of its track's points lie between rise and set
+(`track_view`, first and last index; `trackSpan` in
+`src/data/satellitePasses.js`, whose track points carry their time `ms`),
+and the pass workflows carry it as `trackView`. Path hands that stretch to
+the overlay as the track's `inView` (`{positions, from, to}`) but Core draws
+nothing more for it: an app marks it with `workflows.addPathMarks(marker)`
+(`installWorkflows` in `src/app/workflows.js`), whose marks, board specs,
+are drawn with every path and go with it. A board line may ask to be dashed
+(`dashed: true`, a thicker cased dash) and to carry no length
+(`measure: false`).
+
 The omnibar offers "Run {workflow}" for a line that names a workflow by its
 title or one of its phrases with a place, "here" or "in this view" ("live
 cameras in Austin", "next satellite pass over Kyiv", "cameras at 50.45N,

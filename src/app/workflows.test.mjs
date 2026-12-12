@@ -113,6 +113,70 @@ test('a pass path across the antimeridian is drawn whole, its longitudes wrapped
   );
 });
 
+test('a host’s marks for a path are drawn over it and go with it', async () => {
+  const board = fakeBoard();
+  const seen = [];
+  const remove = annotationOverlay(board, {
+    pathMarks: (artifact) => {
+      seen.push(artifact.label);
+      return [
+        {
+          type: 'route',
+          manual: true,
+          path: [
+            [0, 0],
+            [0, 1],
+          ],
+          label: '',
+          color: 'cyan',
+          dashed: true,
+        },
+      ];
+    },
+  })({
+    kind: 'track',
+    label: 'METOP-B',
+    positions: [
+      { lat: -1, lon: 0 },
+      { lat: 2, lon: 0 },
+    ],
+  });
+  await settle();
+  assert.deepEqual(seen, ['METOP-B']);
+  const { specs } = board.calls[0];
+  assert.deepEqual(
+    specs.map((spec) => [spec.type, spec.color, spec.dashed === true]),
+    [
+      ['route', 'amber', false],
+      ['route', 'cyan', true],
+    ],
+  );
+  remove();
+  await settle();
+  assert.equal(board.marks.size, 0, 'path and marks removed together');
+  // Marks are for paths only, and a failing host leaves the path drawn.
+  annotationOverlay(board, { pathMarks: () => [{ type: 'pin' }] })({
+    kind: 'marker',
+    position: { lat: 1, lon: 1 },
+  });
+  annotationOverlay(board, {
+    pathMarks: () => {
+      throw new Error('host');
+    },
+  })({
+    kind: 'track',
+    positions: [
+      { lat: 0, lon: 0 },
+      { lat: 1, lon: 1 },
+    ],
+  });
+  await settle();
+  assert.deepEqual(
+    board.calls.slice(1).map((call) => call.specs.map((spec) => spec.type)),
+    [['pin'], ['route']],
+  );
+});
+
 test('a pass’s band is drawn as amber areas under its path, and goes with it', async () => {
   const board = fakeBoard();
   const ring = [
@@ -816,4 +880,78 @@ test('a resolved area’s scope keeps its board id', () => {
     false,
     'a shape drawn by hand has none',
   );
+});
+
+test('a host adds marks to every path while its hook is on', async (t) => {
+  const board = fakeBoard();
+  const pinia = createPinia();
+  const answer = {
+    summary: 'One pass.',
+    data: {
+      evidence: [
+        {
+          label: 'METOP-B',
+          track: [
+            { lat: 0, lon: 0 },
+            { lat: 1, lon: 1 },
+            { lat: 2, lon: 2 },
+          ],
+          trackView: [0, 1],
+          window: { from: '2026-12-12T21:30:00Z', to: '2026-12-12T21:41:00Z' },
+        },
+      ],
+    },
+  };
+  const workflows = installWorkflows({
+    pinia,
+    annotations: board,
+    catalog: { get: () => ({ name: 'pass_tool' }), call: async () => answer },
+    run: async () => ({}),
+  });
+  t.after(() => workflows.destroy());
+  workflows.registry.register({
+    workflowId: 'host_pass',
+    tool: 'pass_tool',
+    title: 'Host pass',
+    group: 'monitor',
+    appliesTo: { scopes: ['scene'] },
+  });
+  const seen = [];
+  const off = workflows.addPathMarks((artifact) => {
+    seen.push(artifact.inView);
+    return [
+      {
+        type: 'route',
+        manual: true,
+        path: [
+          [0, 0],
+          [1, 1],
+        ],
+        dashed: true,
+      },
+    ];
+  });
+  const run = workflows.runs.start({
+    workflowId: 'host_pass',
+    scope: {
+      kind: 'scene',
+      name: 'View',
+      bounds: { west: 0, south: 0, east: 1, north: 1 },
+    },
+  });
+  await workflows.runs.done(run.runId);
+  workflows.runs.showPath(run.runId, 0);
+  await settle();
+  assert.equal(seen.length, 1);
+  assert.deepEqual(
+    seen[0].positions,
+    answer.data.evidence[0].track.slice(0, 2),
+  );
+  const dashed = () => [...board.marks.values()].filter((spec) => spec.dashed);
+  assert.equal(dashed().length, 1, 'the host’s mark is on the map');
+  off();
+  workflows.runs.showPath(run.runId, 0);
+  workflows.runs.showPath(run.runId, 0);
+  await settle();
+  assert.equal(dashed().length, 0, 'with the hook off the path is plain');
 });
