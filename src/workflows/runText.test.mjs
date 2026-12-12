@@ -136,3 +136,9 @@ test('a run’s settings in words list its buffer', () => {
   assert.equal(runSettingsText(def, { hours: 24, buffer_km: 0 }), 'Hours 24');
   assert.equal(runSettingsText(def, { hours: 24 }), 'Hours 24');
 });
+
+test('a run’s settings leave out a control for unbuffered runs when it had a buffer', () => {
+  const def = { controls: [{ param: 'radiusKm', kind: 'number', label: 'Radius', default: 2, unbuffered: true }] };
+  assert.equal(runSettingsText(def, { radiusKm: 10, buffer_km: 1 }), 'Buffer +1 km');
+  assert.equal(runSettingsText(def, { radiusKm: 10 }), 'Radius 10');
+});

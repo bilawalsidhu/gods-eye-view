@@ -32,13 +32,20 @@ const clipper = () => (library ??= import('clipper2-ts'));
 const finitePair = (p) =>
   Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 
-/** Each ring (or the line) of `outline` as [lon, lat] pairs, per polygon. */
+/**
+ * `outline`'s points as [lon, lat] pairs, per polygon and ring; `line` when
+ * they are open paths (a line's pieces, or one-point paths for points),
+ * which grow into corridors and discs.
+ */
 function partsOf(outline) {
   const { type, coordinates } = outline ?? {};
-  if (type === 'Point') return [[[coordinates]]];
-  if (type === 'LineString') return [[coordinates]];
-  if (type === 'Polygon') return [coordinates];
-  if (type === 'MultiPolygon') return coordinates;
+  if (type === 'Point') return { line: true, parts: [[[coordinates]]] };
+  if (type === 'MultiPoint')
+    return { line: true, parts: [coordinates.map((point) => [point])] };
+  if (type === 'LineString') return { line: true, parts: [[coordinates]] };
+  if (type === 'MultiLineString') return { line: true, parts: [coordinates] };
+  if (type === 'Polygon') return { line: false, parts: [coordinates] };
+  if (type === 'MultiPolygon') return { line: false, parts: coordinates };
   throw new TypeError(`Cannot buffer a ${type ?? 'missing'} outline`);
 }
 
@@ -114,8 +121,9 @@ const countOf = (paths) => paths.reduce((n, path) => n + path.length + 1, 0);
 
 /**
  * `outline` grown by `km` (shrunk when negative).
- * @param {{type: 'Polygon'|'MultiPolygon'|'LineString'|'Point', coordinates: Array}} outline
- *   GeoJSON in [lon, lat]; a point grows into a disc.
+ * @param {{type: 'Polygon'|'MultiPolygon'|'LineString'|'MultiLineString'|'Point'|'MultiPoint', coordinates: Array}} outline
+ *   GeoJSON in [lon, lat]; a point grows into a disc, each piece of a line
+ *   into a corridor.
  * @param {number} km Not 0; a line or a point takes only a positive buffer.
  * @returns {Promise<{type: 'Polygon'|'MultiPolygon', coordinates: Array} | null>}
  *   Null when the shrink leaves nothing.
@@ -123,9 +131,8 @@ const countOf = (paths) => paths.reduce((n, path) => n + path.length + 1, 0);
 export async function bufferOutline(outline, km) {
   if (!Number.isFinite(km) || km === 0)
     throw new TypeError(`A buffer needs a distance, not ${km}`);
-  const line = outline?.type === 'LineString' || outline?.type === 'Point';
+  const { line, parts } = partsOf(outline);
   if (line && km < 0) throw new TypeError(`A ${outline.type} cannot be shrunk`);
-  const parts = partsOf(outline);
   const { to, from } = planeFor(parts);
   const {
     ClipType,
@@ -146,9 +153,8 @@ export async function bufferOutline(outline, km) {
   );
   let grown;
   if (line) {
-    const path = parts[0][0].map(to);
     grown = inflatePathsD(
-      [path],
+      parts[0].map((path) => path.map(to)),
       delta,
       JoinType.Round,
       EndType.Round,
@@ -223,13 +229,20 @@ export async function bufferOutline(outline, km) {
     : { type: 'MultiPolygon', coordinates: polygons };
 }
 
+/** The outline types each kind of run area may carry. */
+const OUTLINE_TYPES = {
+  point: ['Point', 'MultiPoint'],
+  line: ['LineString', 'MultiLineString'],
+  polygon: ['Polygon', 'MultiPolygon'],
+};
+
 /** A run scope's outline: its own, or one drawn through its positions. */
 function scopeOutline(scope) {
-  const point = scope.geometry === 'point';
-  if (scope.outline?.type && (scope.outline.type === 'Point') === point)
+  if (OUTLINE_TYPES[scope.geometry]?.includes(scope.outline?.type))
     return scope.outline;
   const ring = scope.positions.map(({ lat, lon }) => [lon, lat]);
-  if (point) return { type: 'Point', coordinates: ring[0] };
+  if (scope.geometry === 'point')
+    return { type: 'Point', coordinates: ring[0] };
   return scope.geometry === 'line'
     ? { type: 'LineString', coordinates: ring }
     : { type: 'Polygon', coordinates: [[...ring, ring[0]]] };

@@ -204,3 +204,66 @@ test("bufferedScope grows a dropped pin into an area round it", async () => {
   const bare = await bufferedScope({ ...pin, outline: undefined }, 2);
   near(areaOf(bare.outline), Math.PI * 4, 0.01, 'area');
 });
+
+/** Whether `[lon, lat]` falls inside one of `geo`'s outer rings. */
+function covers(geo, [lon, lat]) {
+  return multiOf(geo).some(([ring]) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi)
+        inside = !inside;
+    }
+    return inside;
+  });
+}
+
+test('a track in two pieces grows round each piece and keeps the gap', async () => {
+  const track = {
+    type: 'MultiLineString',
+    coordinates: [
+      [[10, 0], [10.05, 0]],
+      [[10.15, 0], [10.2, 0]],
+    ],
+  };
+  const grown = await bufferedScope(
+    { kind: 'aoi', geometry: 'line', positions: [], outline: track },
+    1,
+  );
+  assert.ok(covers(grown.outline, [10.025, 0]), 'the first piece');
+  assert.ok(covers(grown.outline, [10.175, 0]), 'the second piece');
+  assert.equal(covers(grown.outline, [10.1, 0]), false, 'the 11 km gap');
+});
+
+test('several points each grow into a disc', async () => {
+  const pins = { type: 'MultiPoint', coordinates: [[10, 0], [10.09, 0]] };
+  const grown = await bufferedScope(
+    {
+      kind: 'aoi',
+      geometry: 'point',
+      positions: [{ lat: 0, lon: 10 }],
+      outline: pins,
+    },
+    1,
+  );
+  assert.equal(grown.outline.type, 'MultiPolygon');
+  near(areaOf(grown.outline), 2 * Math.PI, 0.01, 'area');
+  assert.ok(covers(grown.outline, [10.09, 0]), 'the second point');
+  await assert.rejects(bufferOutline(pins, -1), TypeError);
+});
+
+test('a drawn pin by ±180° keeps a short box once buffered', async () => {
+  const { placeOf } = await import('./place.js');
+  const pin = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 0, lon: 179.99 }],
+    outline: { type: 'Point', coordinates: [179.99, 0] },
+    drawn: true,
+    markId: 'm1',
+  };
+  const { bbox } = placeOf(await bufferedScope(pin, 5));
+  const width = (((bbox.east - bbox.west) % 360) + 360) % 360;
+  assert.ok(width < 1, `the box is ${width.toFixed(2)}° wide`);
+});

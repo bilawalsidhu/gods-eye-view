@@ -1087,6 +1087,22 @@ test("keys on a shape's controls in Context are theirs, not the drawing's", asyn
   }
 });
 
+test("Escape on a control that owns it (Setup's colour picker) is that control's, not the drawing's", () => {
+  const h = harness();
+  try {
+    const swatch = new FakeElement('BUTTON');
+    swatch.closest = (selector) =>
+      selector === '[data-owns-escape]' ? {} : null;
+    h.act('toggleDraw');
+    h.tool.addVertex(-97.75, 30.26);
+    h.documentDouble.emit('keydown', { key: 'Escape', target: swatch });
+    assert.equal(h.tool.session.vertices.length, 1, 'the corner stays');
+    assert.equal(h.tool.active, true, 'and Draw stays on');
+  } finally {
+    h.restore();
+  }
+});
+
 test('a page without the Draw controls gets no draw tool', () => {
   resetPointerOwnership();
   const previousDocument = globalThis.document;

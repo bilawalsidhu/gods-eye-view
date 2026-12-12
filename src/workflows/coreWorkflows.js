@@ -119,6 +119,8 @@ export const liveCamerasWorkflow = defineWorkflow({
       param: 'radiusKm',
       kind: 'number',
       label: msg('Radius around a point (km)'),
+      // A buffered pin searches its buffer instead.
+      unbuffered: true,
       min: 0.1,
       max: 50,
       step: 0.1,
@@ -136,6 +138,12 @@ export const liveCamerasWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const limit = Math.round(finite(params.limit, 25));
+    // A buffered pin is a disc: the radius search, its buffer the radius.
+    const { km, original } = scope?.buffer ?? {};
+    if (original?.type === 'Point') {
+      const [lon, lat] = original.coordinates;
+      return { area: { lat, lon, radius_km: km }, limit };
+    }
     const box = scopeBox(scope);
     if (box)
       return {

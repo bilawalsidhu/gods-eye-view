@@ -68,6 +68,8 @@ function pickPlace(value) {
     if (shapes.value.length && !drawing.value) void drawArea(shapes.value[0].shape);
     return;
   }
+  // A place picked while New area draws ends that drawing.
+  store.cancelDrawing();
   newAreaOpen.value = false;
   setupScopeKey.value = value;
 }
@@ -131,7 +133,11 @@ const editing = computed(() => (editingRunId.value ? runs.value.find((run) => ru
 const heading = computed(() => (editing.value ? t('Edit · {name}', { name: runName(editing.value) }) : translateKnown(def.value?.title ?? '')));
 const running = computed(() => runs.value.some((run) => run.workflowId === setupWorkflowId.value && (run.status === 'queued' || run.status === 'running')));
 // A control with `when` shows only while the control it names holds that value.
-const shownControls = computed(() => (def.value?.controls ?? []).filter((control) => !control.when || values.value[control.when.param] === control.when.value));
+// A control for unbuffered runs only (a point's radius) hides while a Buffer
+// is set: the buffered outline is the area then.
+const shownControls = computed(() =>
+  (def.value?.controls ?? []).filter((control) => (!control.when || values.value[control.when.param] === control.when.value) && !(control.unbuffered && bufferKind.value && bufferKm.value !== 0)),
+);
 const choicesOf = (control) => control.options.map((option) => ({ value: option.value, label: translateKnown(option.label ?? option.value) }));
 const labelOf = (control) => translateKnown(control.label ?? control.param);
 // Chips, segmented and slider controls wear the Data Layers rows' look.
@@ -178,20 +184,28 @@ function sliderOf(control) {
 const bufferKind = computed(() => bufferable(def.value, chosen.value?.geometry ? { kind: 'aoi', geometry: chosen.value.geometry } : null));
 const bufferKm = ref(0);
 // A new place, or Setup on another workflow, starts with the place's own
-// buffer: the one a run being edited or a typed command took, else none for
-// an area and +1 km for a line or a point.
+// buffer: the one a run being edited (None when it had none) or a typed
+// command took, else none for an area and +1 km for a line or a point. The
+// open Setup's own Buffer comes back with its panel (another Context tab and
+// back).
+const bufferPlace = computed(() => [setupWorkflowId.value, chosen.value?.key, chosen.value?.label, chosen.value?.bufferKm ?? '', bufferKind.value].join('\0'));
 watch(
-  () => [setupWorkflowId.value, chosen.value?.key, chosen.value?.label, chosen.value?.bufferKm ?? 0, bufferKind.value].join('\0'),
-  () => (bufferKm.value = chosen.value?.bufferKm || (bufferKind.value ? bufferStart(bufferKind.value) : 0)),
+  bufferPlace,
+  (place) => {
+    const kept = store.setupBuffer;
+    bufferKm.value = kept?.place === place ? kept.km : (chosen.value?.bufferKm ?? (bufferKind.value ? bufferStart(bufferKind.value) : 0));
+  },
   { immediate: true },
 );
-// The slider's stops: the shape's, less the shrinks that would swallow the
-// area, plus the place's own buffer when a command gave one between them.
+watch(bufferKm, (km) => store.keepSetupBuffer(bufferPlace.value, km));
+// The slider's stops: the shape's, plus the place's own buffer when it is
+// not among them (a typed half kilometre, or None for a line or pin run
+// being edited).
 const bufferChoices = computed(() => {
   if (!bufferKind.value) return [];
-  const stops = bufferStops(bufferKind.value, chosen.value?.roomKm ?? null);
+  const stops = bufferStops(bufferKind.value);
   const given = chosen.value?.bufferKm;
-  return given && !stops.includes(given) ? [...stops, given].sort((a, b) => a - b) : stops;
+  return Number.isFinite(given) && !stops.includes(given) ? [...stops, given].sort((a, b) => a - b) : stops;
 });
 const signedKm = (km) => `${km < 0 ? '−' : '+'}${formatNumber(Math.abs(km))}`;
 const bufferText = (km) => (km === 0 ? t('None') : `${signedKm(km)} ${t('km')}`);
@@ -306,7 +320,7 @@ function run() {
           <div class="run-setup__new-area-shapes">
             <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" :pressed="drawing?.shape === entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
             <UiButton ref="colorCircle" class="run-setup__color" data-new-area-color :data-color="store.newAreaColor" :style="{ background: DRAW_COLOR_CSS[store.newAreaColor] }" :label="t('Colour of the new area')" :aria-expanded="String(pickingColor)" :aria-controls="`run-setup-colors-${def.workflowId}`" @click="pickingColor = !pickingColor" />
-            <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
+            <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" data-owns-escape autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
           </div>
         </div>
         <!-- New area: Draw takes one shape; Setup comes back when it is done. -->

@@ -376,7 +376,7 @@ test('Edit shows the run’s own buffer', async () => {
   store.openSetup('things', { place: { label: 'Area 3', scope: AREA } });
   assert.equal(
     store.scopeOptions.find((option) => option.key === 'given').bufferKm,
-    0,
-    'no buffer unless given',
+    null,
+    'none given: Setup starts the shape at its own default',
   );
 });

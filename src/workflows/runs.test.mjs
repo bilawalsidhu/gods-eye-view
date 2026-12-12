@@ -1058,6 +1058,7 @@ test("a live run's buffer is drawn dashed too", async () => {
 /** A live workflow with a buffer that draws on `drawn`, for the map tests. */
 function liveBufferSetup() {
   const drawn = [];
+  const layer = { on: false };
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'recent_imagery',
@@ -1065,8 +1066,10 @@ function liveBufferSetup() {
     group: 'monitor',
     appliesTo: { scopes: ['aoi'] },
     live: {
-      start: async () => ({ summary: 'on' }),
-      stop: () => {},
+      start: async () => ((layer.on = true), { summary: 'on' }),
+      stop: () => {
+        layer.on = false;
+      },
       panel: { name: 'ImageryPanel' },
     },
   });
@@ -1080,14 +1083,27 @@ function liveBufferSetup() {
       },
     }),
   });
-  const begin = (lat) =>
+  const begin = (lat, km = 1, side = 10) =>
     runs.start({
       workflowId: 'recent_imagery',
-      params: { buffer_km: 1 },
-      scope: squareArea(lat, -120, 10),
+      params: { buffer_km: km },
+      scope: squareArea(lat, -120, side),
     });
-  return { runs, drawn, begin };
+  return { runs, drawn, layer, begin };
 }
+
+test("a buffer that leaves nothing does not leave the last run's imagery on with no run holding it", async () => {
+  const h = liveBufferSetup();
+  const first = h.begin(39);
+  await h.runs.done(first.runId);
+  assert.equal(h.layer.on, true);
+  const empty = h.begin(41, -5, 6);
+  assert.equal((await h.runs.done(empty.runId)).status, 'failed');
+  assert.equal(h.layer.on, false, 'the imagery goes off with its run');
+  assert.equal(h.runs.liveRun('recent_imagery'), null);
+  assert.equal(h.drawn.length, 0, 'and so does its outline');
+  assert.equal(h.runs.get(first.runId).liveOn, false);
+});
 
 test("a live run's buffer leaves the map with the run: Hide on map, a newer run, the layer off", async () => {
   const hidden = liveBufferSetup();
@@ -1150,4 +1166,68 @@ test('a workflow with the default arguments never hands buffer_km to its tool', 
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'succeeded', done.error?.message);
   assert.deepEqual(seen, [{ limit: 5 }]);
+});
+
+test('the layer turned off while Run again restarts a buffered live run takes its outline off', async () => {
+  const drawn = [];
+  let gate = null;
+  let starts = 0;
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'imagery',
+    title: 'Imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: {
+      start: async () => {
+        starts += 1;
+        if (gate) await gate;
+        return { summary: 'on' };
+      },
+      stop: () => {},
+      panel: { name: 'P' },
+    },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts: createRunArtifacts({
+      apply: (artifact) => (
+        drawn.push(artifact),
+        () => drawn.splice(drawn.indexOf(artifact), 1)
+      ),
+    }),
+  });
+  const d = 5 / 111.32;
+  const ring = [
+    [-120 - d, 39 - d],
+    [-120 + d, 39 - d],
+    [-120 + d, 39 + d],
+    [-120 - d, 39 + d],
+    [-120 - d, 39 - d],
+  ];
+  const scope = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: ring.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+    outline: { type: 'Polygon', coordinates: [ring] },
+    name: 'A',
+  };
+  const run = runs.start({
+    workflowId: 'imagery',
+    params: { buffer_km: 1 },
+    scope,
+  });
+  await runs.done(run.runId);
+  assert.equal(drawn.length, 1, 'the dashed outline');
+  let open;
+  gate = new Promise((resolve) => (open = resolve));
+  runs.reopen(run.runId);
+  for (let i = 0; i < 3; i += 1) await tick();
+  assert.equal(starts, 2, 'the restart is under way');
+  assert.equal(runs.release('imagery'), true);
+  open();
+  for (let i = 0; i < 3; i += 1) await tick();
+  assert.equal(drawn.length, 0, 'the outline left with the imagery');
+  assert.equal(runs.get(run.runId).artifactsShown, false);
 });

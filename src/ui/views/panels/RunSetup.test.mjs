@@ -74,13 +74,23 @@ function mount(t, { controls = [], geometry = ['polygon'] } = {}) {
   store.connect({ runs, registry, scopes: () => places });
   t.after(() => store.connect(null));
   document.body.replaceChildren();
-  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
-  app.mount(document.body.appendChild(document.createElement('div')));
+  let app;
+  const mountPanel = () => {
+    app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+    app.mount(document.body.appendChild(document.createElement('div')));
+  };
+  mountPanel();
   t.after(() => app.unmount());
   return {
     store,
     runs,
     display,
+    // As leaving the Runs tab and coming back: the panel mounts afresh.
+    remount: () => {
+      app.unmount();
+      document.body.replaceChildren();
+      mountPanel();
+    },
     setPlaces: (next) => {
       places = next;
     },
@@ -211,6 +221,7 @@ test('New area’s colour: a circle at the end of the shapes opens Draw’s colo
   circle.click();
   await nextTick();
   assert.equal(circle.getAttribute('aria-expanded'), 'true');
+  assert.equal($('.run-setup__colors').hasAttribute('data-owns-escape'), true, 'Esc closes the colours, not the drawing');
   const swatches = $$('.run-setup__colors [role="radio"]');
   assert.deepEqual(
     swatches.map((el) => el.dataset.color),
@@ -276,6 +287,38 @@ test('Cancel drawing puts Setup back on the place it had', async (t) => {
   await nextTick();
   assert.equal(Boolean($('[data-setup-drawing]')), false);
   assert.equal($('.workflow-scope__select').value, 'view');
+});
+
+test('a place picked while New area draws ends the drawing and takes that place', async (t) => {
+  const { store, display, setPlaces } = mount(t);
+  setPlaces([VIEW, drawnOption('m-a', 'Area A')]);
+  store.publishScopes([VIEW, drawnOption('m-a', 'Area A')]);
+  let finish;
+  const toggles = [];
+  display.connect({
+    drawOnce: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    toggleDraw: () => (toggles.push(true), finish(null)),
+  });
+  display.publishDraw({ active: true });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.equal(Boolean($('[data-setup-drawing]')), true);
+  const key = store.scopeOptions.find((option) => option.markId === 'm-a').key;
+  select.value = key;
+  select.dispatchEvent(new Event('change'));
+  await tick();
+  await nextTick();
+  assert.equal(Boolean($('[data-setup-drawing]')), false, 'the drawing ends');
+  assert.equal(toggles.length, 1, 'Draw goes off');
+  assert.equal($('.workflow-scope__select').value, key);
+  assert.equal(store.setupScopeKey, key);
 });
 
 test('Setup filters places once there are more than 10', async (t) => {
@@ -465,17 +508,22 @@ test('an area’s Buffer steps −5 … +50 km through None, the value on the ri
   assert.equal(bufferValue(), '−5 km');
 });
 
-test('shrink stops that would swallow the area drop out: a 3 km pond’s smallest is −1 km', async (t) => {
-  const { store, setPlaces } = mount(t);
+test('a small area keeps every stop, and a shrink that leaves nothing fails its run', async (t) => {
+  const { store, runs, setPlaces } = mount(t);
   setPlaces([VIEW, POND]);
   store.publishScopes([VIEW, POND]);
   store.openSetup('dark_ships', { scopeKey: 'pond' });
   await nextTick();
   await pick(store, 'pond');
-  assert.equal(bufferSlider().max, '7', 'eight stops');
-  assert.deepEqual(bufferTicks(), ['−1', 'None', '+5', '+50 km']);
+  assert.equal(bufferSlider().max, '9', 'ten stops');
+  assert.deepEqual(bufferTicks(), ['−5', 'None', '+5', '+50 km']);
   await slideBuffer(0);
-  assert.equal(bufferValue(), '−1 km');
+  assert.equal(bufferValue(), '−5 km');
+  submit();
+  await nextTick();
+  await runs.done(store.runs[0].runId).catch(() => {});
+  assert.equal(runs.get(store.runs[0].runId).status, 'failed');
+  assert.match(runs.get(store.runs[0].runId).error.message, /−5 km buffer leaves nothing/);
 });
 
 test('a line and a point have no None and start at +1 km', async (t) => {
@@ -502,8 +550,7 @@ test('Buffer resets when the place changes, and a given place brings its own', a
   store.openSetup('dark_ships', { scopeKey: 'a' });
   await nextTick();
   await pick(store, 'a');
-  // Area A is too narrow for −5 km: its stops start at −2.
-  await slideBuffer(4);
+  await slideBuffer(5);
   assert.equal(bufferValue(), '+2 km');
   await pick(store, 'b');
   assert.equal(bufferValue(), 'None', 'a new place starts with no buffer');
@@ -536,7 +583,7 @@ test('Run sends the Buffer, and None sends none', async (t) => {
   await runs.done(store.runs[0].runId);
   store.openSetup('dark_ships', { scopeKey: 'a' });
   await nextTick();
-  await slideBuffer(4);
+  await slideBuffer(5);
   submit();
   await nextTick();
   const last = store.runs.find((run) => run.resolvedInput.params.buffer_km === 2);
@@ -552,4 +599,64 @@ test('a given buffer out of its limits does not run', async (t) => {
   await nextTick();
   assert.equal(store.runs.length, 0);
   assert.match(text($('.workflow-message')), /Buffer.*-5.*50 km/);
+});
+
+test('Edit of a pin run with no buffer shows None and keeps it so; a fresh pin still starts at +1 km', async (t) => {
+  const { store, runs, setPlaces } = mount(t, { geometry: ['polygon', 'point'] });
+  setPlaces([VIEW, PIN]);
+  store.publishScopes([VIEW, PIN]);
+  const run = store.start({ workflowId: 'dark_ships', params: { hours: 24 }, scope: PIN.scope, origin: 'chat' }).run;
+  await runs.done(run.runId);
+  store.editRun(run.runId);
+  await nextTick();
+  assert.equal(bufferValue(), 'None', 'the run’s own buffer: none');
+  submit();
+  await nextTick();
+  const updated = store.runs.find((item) => item.runId !== run.runId);
+  assert.ok(updated, 'Update starts the edited run again');
+  assert.equal('buffer_km' in updated.resolvedInput.params, false, 'Update adds no buffer');
+  await runs.done(updated.runId);
+  store.closeSetup();
+  store.openSetup('dark_ships', { scopeKey: 'p' });
+  await nextTick();
+  assert.equal(bufferValue(), '+1 km', 'a pin picked afresh starts at +1 km');
+  assert.equal(bufferTicks()[0], '+0.5', 'and has no None');
+});
+
+test('a control for unbuffered runs only (Live cameras’ point radius) hides while a Buffer is set', async (t) => {
+  const radius = { param: 'radiusKm', kind: 'number', label: 'Radius around a point (km)', default: 2, unbuffered: true };
+  const { store, setPlaces } = mount(t, { controls: [radius], geometry: ['polygon', 'point'] });
+  setPlaces([VIEW, AREA_A, PIN]);
+  store.publishScopes([VIEW, AREA_A, PIN]);
+  store.openSetup('dark_ships', { scopeKey: 'p' });
+  await nextTick();
+  await pick(store, 'p');
+  assert.equal(bufferValue(), '+1 km');
+  assert.equal(Boolean($('[data-param="radiusKm"]')), false, 'a buffered pin: the buffer is the radius');
+  await pick(store, 'a');
+  assert.equal(bufferValue(), 'None');
+  assert.ok($('[data-param="radiusKm"]'), 'no buffer: the radius shows');
+  await pick(store, 'view');
+  assert.ok($('[data-param="radiusKm"]'), 'the view takes no buffer');
+});
+
+test('the Buffer chosen in an open Setup stays when the Runs tab is left and opened again', async (t) => {
+  const { store, setPlaces, remount } = mount(t);
+  setPlaces([VIEW, LAKE, POND]);
+  store.publishScopes([VIEW, LAKE, POND]);
+  store.openSetup('dark_ships', { scopeKey: 'lake' });
+  await nextTick();
+  await pick(store, 'lake');
+  await slideBuffer(6);
+  assert.equal(bufferValue(), '+5 km');
+  remount();
+  await nextTick();
+  assert.equal(bufferValue(), '+5 km', 'the same Setup, the same Buffer');
+  await pick(store, 'pond');
+  assert.equal(bufferValue(), 'None', 'another place starts afresh');
+  store.closeSetup();
+  store.openSetup('dark_ships', { scopeKey: 'lake' });
+  await nextTick();
+  await pick(store, 'lake');
+  assert.equal(bufferValue(), 'None', 'Setup opened again starts afresh');
 });

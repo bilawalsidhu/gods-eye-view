@@ -133,10 +133,13 @@ export function nextPassOf(run, now = Date.now()) {
 /**
  * A run's settings in a few words, in its controls' order: a choice by its
  * label, a number after its label, a toggle by its label when on, chips by
- * their labels. A control hidden by its `when` is left out.
+ * their labels. A control hidden by its `when`, or one for unbuffered runs
+ * only in a run with a buffer, is left out.
  */
 export function runSettingsText(def, params = {}) {
   const words = [];
+  const km = params.buffer_km;
+  const buffered = Number.isFinite(km) && km !== 0;
   const optionLabel = (control, value) => {
     const option = control.options?.find((entry) => entry.value === value);
     return option ? translateKnown(option.label ?? option.value) : '';
@@ -144,6 +147,7 @@ export function runSettingsText(def, params = {}) {
   for (const control of def?.controls ?? []) {
     if (control.when && params[control.when.param] !== control.when.value)
       continue;
+    if (control.unbuffered && buffered) continue;
     const value = params[control.param];
     const label = translateKnown(control.label ?? control.param);
     if (control.kind === 'toggle') {
@@ -160,8 +164,7 @@ export function runSettingsText(def, params = {}) {
       if (text) words.push(text);
     } else if (typeof value === 'string' && value) words.push(value);
   }
-  const km = params.buffer_km;
-  if (Number.isFinite(km) && km !== 0)
+  if (buffered)
     words.push(
       `${t('Buffer')} ${km > 0 ? '+' : '−'}${formatNumber(Math.abs(km))} ${t('km')}`,
     );

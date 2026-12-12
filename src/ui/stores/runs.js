@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia';
 import { msg } from '../../i18n/index.js';
 import { computed, markRaw, reactive, ref, shallowRef } from 'vue';
-import { shrinkRoomKm } from '../../workflows/bufferRules.js';
 import { defaultParams, scopeFits } from '../../workflows/registry.js';
 import { useDisplayStore } from './display.js';
 
@@ -67,6 +66,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
   /** The run Setup edits (its Run takes that run's place), or null. */
   const editingRunId = ref(null);
   /**
+   * The open Setup's Buffer, kept while its panel is away (another Context
+   * tab): `{place, km}`, `place` being Setup's own key for the place.
+   */
+  const setupBuffer = shallowRef(null);
+  /**
    * New area while Draw takes its one shape: `{workflowId, shape}`, or null.
    */
   const drawing = ref(null);
@@ -111,16 +115,15 @@ export const useRunsStore = defineStore('gev-runs', () => {
   }
 
   // `geometry`: an area's, line's or point's, so Setup knows whether a
-  // buffer fits; `roomKm`: how far an area can shrink, for the Buffer's
-  // stops; `bufferKm`: the buffer the place comes with (a run's own, on Edit).
+  // buffer fits; `bufferKm`: the buffer the place comes with (a run's own,
+  // on Edit), or null.
   const optionOf = ({ key, label, detail, markId, scope, bufferKm }) => ({
     key,
     label,
     detail: detail || '',
     markId: markId ?? null,
     geometry: scope?.kind === 'aoi' ? (scope.geometry ?? null) : null,
-    roomKm: scope?.kind === 'aoi' ? shrinkRoomKm(scope) : null,
-    bufferKm: Number.isFinite(bufferKm) ? bufferKm : 0,
+    bufferKm: Number.isFinite(bufferKm) ? bufferKm : null,
   });
 
   /** Replace the listed places a run can start from, when they changed. */
@@ -204,6 +207,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
         scopeKey;
     }
     if (scopeKey) setupScopeKey.value = scopeKey;
+    setupBuffer.value = null;
     editingRunId.value =
       typeof editRunId === 'string' && editRunId ? editRunId : null;
     setupWorkflowId.value = workflowId;
@@ -214,6 +218,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
   function closeSetup() {
     cancelDrawing();
     setupWorkflowId.value = null;
+    setupBuffer.value = null;
     editingRunId.value = null;
     justDrawnMarkId.value = null;
     if (givenPlace.value) {
@@ -483,7 +488,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
       place: {
         label: name,
         scope: resolvedInput.scope,
-        bufferKm: resolvedInput.params?.buffer_km,
+        // A run with no buffer had none: Edit keeps it so, even for a pin.
+        bufferKm: resolvedInput.params?.buffer_km ?? 0,
       },
       editRunId: runId,
     });
@@ -509,6 +515,10 @@ export const useRunsStore = defineStore('gev-runs', () => {
     drawing,
     justDrawnMarkId,
     settings,
+    setupBuffer,
+    keepSetupBuffer: (place, km) => {
+      setupBuffer.value = { place, km };
+    },
     newAreaShapes,
     newAreaColor,
     setNewAreaColor,

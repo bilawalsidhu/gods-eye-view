@@ -335,12 +335,29 @@ export function createRuns({
     const lose = () => {
       if (holders.get(def.workflowId) === runId) holders.delete(def.workflowId);
     };
+    // This run already took the map from the last one; failing before its
+    // own `start` must not leave that run's layer on with nobody holding it.
+    const abandon = () => {
+      const held = holders.get(def.workflowId) === runId;
+      lose();
+      if (!held) return;
+      try {
+        const stopping = def.live.stop?.(records.get(runId));
+        if (typeof stopping?.catch === 'function')
+          stopping.catch((error) =>
+            console.warn('[Runs] a live run did not stop:', error),
+          );
+      } catch (error) {
+        console.warn('[Runs] a live run did not stop:', error);
+      }
+    };
+    let started = false;
     try {
       const area = await runScope(def, params, scope);
       if (controller.signal.aborted) return;
       if (area?.buffer) update(runId, { runScope: frozenCopy(area) });
       if (!area) {
-        lose();
+        abandon();
         return finish(runId, {
           status: 'failed',
           liveOn: false,
@@ -348,6 +365,7 @@ export function createRuns({
           error: nothingLeft(params.buffer_km),
         });
       }
+      started = true;
       const result = await def.live.start({
         place: placeOf(area),
         params,
@@ -385,7 +403,8 @@ export function createRuns({
       });
     } catch (error) {
       if (controller.signal.aborted) return;
-      lose();
+      if (started) lose();
+      else abandon();
       finish(runId, {
         status: 'failed',
         liveOn: false,
@@ -640,7 +659,9 @@ export function createRuns({
       if (entry) {
         entry.controller.abort();
         finish(runId, { status: 'cancelled', liveOn: false });
-      } else offMap(runId);
+      }
+      // Its outline goes too, shown since the run it restarts.
+      offMap(runId);
       return true;
     },
     /** Keep a live run's view of its results (plain data), to reopen it so. */

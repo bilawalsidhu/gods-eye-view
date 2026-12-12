@@ -168,7 +168,8 @@ function defineControl(id, control) {
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, options?, default?, when?}`. `when: {param, value}`
- *   shows the control only while that other control holds that value.
+ *   shows the control only while that other control holds that value;
+ *   `unbuffered: true` only while the run has no buffer.
  * - `frame`: how opening a run frames the camera, one of WORKFLOW_FRAMES
  *   (optional).
  * - `section`: the TOOLS section that lists its row, one of

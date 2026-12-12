@@ -1031,14 +1031,17 @@ imported or found area, line or pin, Buffer (after "Runs on", a slider like
 Max cloud's) grows the shape by that much, or shrinks an area; the run draws
 the buffered outline dashed and its name says so ("Lake Tahoe + 2 km ·
 Recent imagery"). An area's stops are −5, −2, −1, None, +1, +2, +5, +10, +25
-and +50 km, less the shrinks of twice its size over its edge or more, which
-would leave nothing (`bufferStops`, `shrinkRoomKm` in
-`src/workflows/bufferRules.js`); a line or a pin has no area of its own, so
-its stops run +0.5 to +50 km and start at +1 km, and a pin grows into a disc.
-An area starts at None; Edit shows the run's own, and a value a command gave
-between the stops (+2.5 km) is a stop of its own. A shrink that leaves
+and +50 km (`bufferStops` in `src/workflows/bufferRules.js`); a line or a
+pin has no area of its own, so its stops run +0.5 to +50 km and start at
++1 km, a pin grows into a disc, and a track or a set of points imported in
+pieces grows round each piece. An area starts at None; Edit shows the run's
+own (None for a line or pin run that had none), and a value a command gave
+between the stops (+2.5 km) is a stop of its own. The Buffer picked stays
+while Setup is open, through other Context tabs. A shrink that leaves
 nothing fails the run with its value ("A −5 km buffer leaves nothing of this
-area"). The view, a selected item and Next pass of a satellite have none. Opening
+area"). A buffered pin keeps Recent imagery's 10 km pin box until its disc
+is wider, and Live cameras searches the disc, with no point radius beside
+it. The view, a selected item and Next pass of a satellite have none. Opening
 the run frames the buffered area, and its outline leaves the map with the
 run (Hide on map, a newer run, the layer turned off). A drawn shape's
 card opens Setup on that shape. The list
