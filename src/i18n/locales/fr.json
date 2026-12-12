@@ -5343,5 +5343,23 @@
   "freehand": "main levée",
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "Vs carte",
-  "{day} · on the map": "{day} · sur la carte"
+  "{day} · on the map": "{day} · sur la carte",
+  "Not in a group": "Hors groupe",
+  "{count} groups": {
+    "one": "{count} groupe",
+    "many": "{count} groupes",
+    "other": "{count} groupes"
+  },
+  "{count} areas": {
+    "one": "{count} zone",
+    "many": "{count} zones",
+    "other": "{count} zones"
+  },
+  "Group: kind": "Grouper : type",
+  "Group {n}": "Groupe {n}",
+  "New group": "Nouveau groupe",
+  "Group name": "Nom du groupe",
+  "Move to {name}": "Déplacer vers {name}",
+  "Take out of {name}": "Retirer de {name}",
+  "Move areas here from a row’s ⋮": "Déplacez des zones ici depuis le ⋮ d’une ligne"
 }

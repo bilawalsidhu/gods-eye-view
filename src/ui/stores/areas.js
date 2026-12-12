@@ -20,12 +20,49 @@ function selectAreaMark(id) {
   if (!markId || !annotations.select?.(markId)) annotations.deselect?.();
 }
 
+/** Where the person's own groups and their members are kept. */
+const GROUPS_KEY = 'gev.areaGroups';
+
+/** The saved groups, or none when nothing (or nothing readable) is saved. */
+function readGroups() {
+  try {
+    const saved = JSON.parse(
+      globalThis.localStorage?.getItem(GROUPS_KEY) || '{}',
+    );
+    const folders = Array.isArray(saved?.folders)
+      ? saved.folders.filter(
+          (folder) =>
+            typeof folder?.id === 'string' && typeof folder?.name === 'string',
+        )
+      : [];
+    const members =
+      saved?.members && typeof saved.members === 'object'
+        ? Object.fromEntries(
+            Object.entries(saved.members).filter(
+              ([, id]) => typeof id === 'string',
+            ),
+          )
+        : {};
+    return { folders, members };
+  } catch {
+    return { folders: [], members: {} };
+  }
+}
+
 export const useAreasStore = defineStore('gev-areas', () => {
   const shown = ref(false);
   const openId = ref(null);
   const query = ref('');
-  /** @type {import('vue').Ref<'used'|'name'|'size'>} */
+  /** 'kind' groups the list by kind ("Group: kind"); the others sort it. */
+  /** @type {import('vue').Ref<'used'|'name'|'size'|'kind'>} */
   const sort = ref('used');
+  // The person's own groups, in the order made, and each area's group by
+  // area id; replaced on each change and saved for the next visit.
+  const saved = readGroups();
+  /** @type {import('vue').ShallowRef<{id: string, name: string}[]>} */
+  const folders = shallowRef(saved.folders);
+  /** @type {import('vue').ShallowRef<Record<string, string>>} */
+  const members = shallowRef(saved.members);
   // Replaced, not changed in place, so the view sees each change.
   const unfolded = shallowRef(new Set());
   const folded = shallowRef(new Set());
@@ -80,6 +117,40 @@ export const useAreasStore = defineStore('gev-areas', () => {
     else next.add(id);
     own.value = next;
   }
+  function saveGroups() {
+    try {
+      globalThis.localStorage?.setItem(
+        GROUPS_KEY,
+        JSON.stringify({ folders: folders.value, members: members.value }),
+      );
+    } catch {
+      // Blocked or full: the groups still hold for this visit.
+    }
+  }
+  /** A new group of one's own, last in the list; returns its id. */
+  function createFolder(name) {
+    const id = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    folders.value = [...folders.value, { id, name: String(name ?? '').trim() }];
+    saveGroups();
+    return id;
+  }
+  /** Rename a group; a blank name keeps the one it has. */
+  function renameFolder(id, name) {
+    const next = String(name ?? '').trim();
+    if (!next) return;
+    folders.value = folders.value.map((folder) =>
+      folder.id === id ? { ...folder, name: next } : folder,
+    );
+    saveGroups();
+  }
+  /** Put an area in a group, or (null) back where it came from. */
+  function moveToFolder(areaId, folderId) {
+    const next = { ...members.value };
+    if (folderId) next[areaId] = folderId;
+    else delete next[areaId];
+    members.value = next;
+    saveGroups();
+  }
   /** Close the page of an area that is gone. */
   function reconcile(existingIds) {
     if (openId.value && !existingIds?.has(openId.value)) openId.value = null;
@@ -90,6 +161,8 @@ export const useAreasStore = defineStore('gev-areas', () => {
     openId,
     query,
     sort,
+    folders,
+    members,
     unfolded,
     folded,
     revealRevision,
@@ -103,6 +176,9 @@ export const useAreasStore = defineStore('gev-areas', () => {
     closeArea,
     isFolded,
     toggleGroup,
+    createFolder,
+    renameFolder,
+    moveToFolder,
     reconcile,
   };
 });

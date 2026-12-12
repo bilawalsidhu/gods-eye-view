@@ -5083,5 +5083,19 @@
   "freehand": "手繪",
   "{from}–{to}": "第 {from}–{to} 項",
   "Vs basemap": "對比底圖",
-  "{day} · on the map": "{day} · 地圖上"
+  "{day} · on the map": "{day} · 地圖上",
+  "Not in a group": "未分組",
+  "{count} groups": {
+    "other": "{count} 個分組"
+  },
+  "{count} areas": {
+    "other": "{count} 個區域"
+  },
+  "Group: kind": "分組：類型",
+  "Group {n}": "分組 {n}",
+  "New group": "新建分組",
+  "Group name": "分組名稱",
+  "Move to {name}": "移到 {name}",
+  "Take out of {name}": "移出 {name}",
+  "Move areas here from a row’s ⋮": "通過某行的 ⋮ 把區域移到這裡"
 }

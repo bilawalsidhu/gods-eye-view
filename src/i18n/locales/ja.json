@@ -5083,5 +5083,19 @@
   "freehand": "フリーハンド",
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "地図と比較",
-  "{day} · on the map": "{day} · 地図上"
+  "{day} · on the map": "{day} · 地図上",
+  "Not in a group": "グループなし",
+  "{count} groups": {
+    "other": "{count} グループ"
+  },
+  "{count} areas": {
+    "other": "{count} エリア"
+  },
+  "Group: kind": "グループ: 種類",
+  "Group {n}": "グループ {n}",
+  "New group": "新しいグループ",
+  "Group name": "グループ名",
+  "Move to {name}": "{name} に移動",
+  "Take out of {name}": "{name} から外す",
+  "Move areas here from a row’s ⋮": "行の ⋮ からエリアをここへ移動"
 }

@@ -19,6 +19,8 @@ const settle = async () => {
 
 function mount(t, { returns = {} } = {}) {
   document.body.replaceChildren();
+  // Each test starts with no groups of its own saved.
+  globalThis.localStorage?.removeItem('gev.areaGroups');
   const pinia = createPinia();
   const display = useDisplayStore(pinia);
   const calls = [];
@@ -452,4 +454,123 @@ test('picking an area for Setup: a row goes back to that Setup on the area, Canc
   await settle();
   assert.deepEqual(opened[1], ['passes', { editRunId: 'run-4' }]);
   assert.equal(areas.picking, null);
+});
+
+test('New group makes a group named as you type; a row’s ⋮ moves it in and back out', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1', 'Downtown'), mark('anno-2', 'Capitol')] });
+  await settle();
+  const before = $('[data-areas-action="group"]');
+  assert.equal(before.getAttribute('aria-label'), 'New group');
+  assert.equal(before.querySelector('.ui-icon').textContent.trim(), 'category');
+  before.click();
+  await settle();
+  const input = $('[data-area-group-name]');
+  assert.ok(input, 'the new group asks for its name');
+  assert.equal(input.value, 'Group 1');
+  assert.equal(document.activeElement, input);
+  input.value = 'Port survey';
+  input.dispatchEvent(new Event('input'));
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  await settle();
+  assert.equal($('[data-area-group-name]'), null);
+  const id = areas.folders[0].id;
+  assert.deepEqual(areas.folders, [{ id, name: 'Port survey' }]);
+  assert.deepEqual(
+    $$('[data-area-group]').map((g) => g.dataset.areaGroup),
+    [`folder:${id}`, 'drawn'],
+  );
+  assert.match($(`[data-area-group="folder:${id}"]`).textContent, /Move areas here/);
+  assert.equal($('[data-area-group="drawn"] .areas-group__title').textContent.trim(), 'Not in a group');
+  assert.equal($('[data-areas-summary]').textContent.trim(), '1 group · 2 areas');
+
+  $('[data-area-row-more="drawn:anno-1"]').click();
+  await settle();
+  $(`[data-area-move-to="${id}"]`).click();
+  await settle();
+  assert.deepEqual(areas.members, { 'drawn:anno-1': id });
+  assert.deepEqual(
+    $$(`[data-area-group="folder:${id}"] [data-area-id]`).map((b) => b.dataset.areaId),
+    ['drawn:anno-1'],
+  );
+  $('[data-area-row-more="drawn:anno-1"]').click();
+  await settle();
+  $('[data-area-move-out]').click();
+  await settle();
+  assert.deepEqual(areas.members, {});
+});
+
+test('Escape keeps the new group’s first name', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1')] });
+  await settle();
+  $('[data-areas-action="group"]').click();
+  await settle();
+  $('[data-area-group-name]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await settle();
+  assert.equal($('[data-area-group-name]'), null);
+  assert.equal(areas.folders[0].name, 'Group 1');
+});
+
+test('Group: kind in the sort menu folds the list into Areas, Lines and Points', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1', 'Yard')] });
+  display.publishGeoImport({ rows: [], hint: '', files: [importFile('import-1', 2)] });
+  await settle();
+  const sort = $('.areas-panel__sort');
+  assert.deepEqual(
+    [...sort.options].map((o) => [o.value, o.textContent]),
+    [
+      ['used', 'Last used'],
+      ['name', 'Name'],
+      ['size', 'Size'],
+      ['kind', 'Group: kind'],
+    ],
+  );
+  sort.value = 'kind';
+  sort.dispatchEvent(new Event('change'));
+  await settle();
+  assert.equal(areas.sort, 'kind');
+  assert.deepEqual(
+    $$('[data-area-group]').map((g) => [g.dataset.areaGroup, g.querySelector('.areas-group__title').textContent.trim()]),
+    [
+      ['kind:area', 'Areas'],
+      ['kind:point', 'Points'],
+    ],
+  );
+  assert.equal($('[data-areas-summary]').textContent.trim(), '1 drawn · 1 file (2)');
+});
+
+test('a kind group’s eye hides its drawn shapes and the files of its features', async (t) => {
+  const { display, calls, areas } = mount(t);
+  areas.sort = 'kind';
+  display.publishDraw({ active: false, marks: [mark('anno-1')] });
+  display.publishGeoImport({ rows: [], hint: '', files: [importFile('import-1', 2)] });
+  await settle();
+  calls.length = 0;
+  $('[data-area-group="kind:point"] [data-area-visibility]').click();
+  assert.deepEqual(calls, [['toggleGeoImport', 'import-1']]);
+  calls.length = 0;
+  $('[data-area-group="kind:area"] [data-area-visibility]').click();
+  assert.deepEqual(calls, [['toggleDrawMark', 'anno-1']]);
+});
+
+test('in Remove mode a drawn shape in your group ticks itself, a feature its file', async (t) => {
+  const { display, calls, areas } = mount(t);
+  const id = areas.createFolder('Mixed');
+  areas.moveToFolder('drawn:anno-1', id);
+  areas.moveToFolder('import:import-1:0', id);
+  display.publishDraw({ active: false, marks: [mark('anno-1')] });
+  display.publishGeoImport({ rows: [], hint: '', files: [importFile('import-1', 2)] });
+  await settle();
+  $('[data-areas-action="remove"]').click();
+  await settle();
+  assert.ok($(`[data-area-group="folder:${id}"] [data-area-tick="drawn:anno-1"]`));
+  $('[data-area-id="import:import-1:0"]').click();
+  await settle();
+  assert.equal($('[data-area-tick-file="import-1"]').checked, true);
+  $('[data-areas-remove]').click();
+  await settle();
+  $('[data-areas-confirm-remove]').click();
+  assert.deepEqual(calls.filter(([n]) => n.startsWith('remove')), [['removeGeoImport', 'import-1']]);
 });

@@ -1883,6 +1883,59 @@
 .areas-row--hidden .areas-row {
   opacity: 0.5;
 }
+/* A row's ⋮ (move to a group) shows on hover or focus, and its moves wrap
+   under the row. */
+.areas-rows__item {
+  flex-wrap: wrap;
+}
+.view-context__block-rows .areas-rows__item > .areas-row {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+.view-context__block-rows .areas-rows__item > .areas-row__more {
+  flex: none;
+  width: 1.9rem;
+  padding: 0;
+}
+.areas-row__more {
+  opacity: 0;
+}
+.areas-rows__item:hover .areas-row__more,
+.areas-row__more:focus-visible,
+.areas-row__more[aria-expanded='true'] {
+  opacity: 1;
+}
+.areas-row__menu {
+  flex: 1 1 100%;
+  padding-bottom: 4px;
+}
+/* A new group's name, typed where its title goes. */
+.areas-group__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 1.9rem;
+  padding: 0 6px;
+  color: var(--text-primary, #e8eaed);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  outline: 0;
+}
+.areas-group__name:focus-visible {
+  border-color: #36dcff;
+}
+@media (pointer: coarse) {
+  .areas-row__more {
+    opacity: 1;
+  }
+}
+body.mobile-shell .areas-row__more {
+  opacity: 1;
+}
 @media (pointer: coarse) {
   .areas-panel__icon-button,
   .workflow-runs__icon-button,

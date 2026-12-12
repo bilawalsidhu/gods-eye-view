@@ -5213,5 +5213,21 @@
   "freehand": "frihand",
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "Jfr karta",
-  "{day} · on the map": "{day} · på kartan"
+  "{day} · on the map": "{day} · på kartan",
+  "Not in a group": "Utan grupp",
+  "{count} groups": {
+    "one": "{count} grupp",
+    "other": "{count} grupper"
+  },
+  "{count} areas": {
+    "one": "{count} område",
+    "other": "{count} områden"
+  },
+  "Group: kind": "Gruppera: typ",
+  "Group {n}": "Grupp {n}",
+  "New group": "Ny grupp",
+  "Group name": "Gruppnamn",
+  "Move to {name}": "Flytta till {name}",
+  "Take out of {name}": "Ta ut ur {name}",
+  "Move areas here from a row’s ⋮": "Flytta hit områden via en rads ⋮"
 }

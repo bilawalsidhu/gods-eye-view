@@ -86,3 +86,55 @@ test('an opened drawing is the one Delete removes; any other area leaves no draw
   areas.openArea('drawn:hidden');
   assert.equal(selectedId, null);
 });
+
+/** A Map-backed localStorage for one test. */
+function fakeStorage(t, seed = {}) {
+  const data = new Map(Object.entries(seed));
+  const storage = {
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => data.set(k, String(v)),
+    removeItem: (k) => data.delete(k),
+  };
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: storage,
+    configurable: true,
+  });
+  t.after(() => {
+    if (had) Object.defineProperty(globalThis, 'localStorage', had);
+    else delete globalThis.localStorage;
+  });
+  return data;
+}
+
+test('groups of your own: made, named, filled, and kept for the next visit', (t) => {
+  const data = fakeStorage(t);
+  const areas = store();
+  assert.deepEqual(areas.folders, []);
+  const id = areas.createFolder('Group 1');
+  assert.equal(typeof id, 'string');
+  areas.renameFolder(id, '  Port survey ');
+  areas.moveToFolder('drawn:anno-1', id);
+  areas.moveToFolder('import:import-1:0', id);
+  assert.deepEqual(areas.folders, [{ id, name: 'Port survey' }]);
+  assert.deepEqual(areas.members, {
+    'drawn:anno-1': id,
+    'import:import-1:0': id,
+  });
+  // A blank name keeps the old one; out of a group is null.
+  areas.renameFolder(id, '   ');
+  areas.moveToFolder('import:import-1:0', null);
+  assert.equal(areas.folders[0].name, 'Port survey');
+  assert.deepEqual(areas.members, { 'drawn:anno-1': id });
+  const again = store();
+  assert.deepEqual(again.folders, [{ id, name: 'Port survey' }]);
+  assert.deepEqual(again.members, { 'drawn:anno-1': id });
+  assert.ok(data.has('gev.areaGroups'));
+});
+
+test('unreadable saved groups start empty', (t) => {
+  fakeStorage(t, { 'gev.areaGroups': '{not json' });
+  const areas = store();
+  assert.deepEqual(areas.folders, []);
+  assert.deepEqual(areas.members, {});
+});

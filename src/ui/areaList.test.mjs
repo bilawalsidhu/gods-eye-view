@@ -276,3 +276,89 @@ test('sorting by name compares with one collator, not one built per pair', (t) =
   );
   assert.equal(calls, 0);
 });
+
+test("'Group: kind' folds drawn shapes and features into Areas, Lines and Points", () => {
+  const pin = {
+    type: 'Point',
+    coordinates: [2, 1],
+  };
+  const files = [
+    {
+      ...file('import-1', 1),
+      features: [
+        feature('import-1', 0, 'Port'),
+        feature('import-1', 1, 'Pier', pin),
+      ],
+    },
+  ];
+  const model = areaGroups({
+    marks: [mark('anno-1'), mark('anno-2', { kind: 'point', title: 'Gate' })],
+    files,
+    sort: 'kind',
+  });
+  assert.deepEqual(
+    model.groups.map((g) => [g.id, g.type, g.title, g.icon, g.count]),
+    [
+      ['kind:area', 'kind', 'Areas', 'pentagon', 2],
+      ['kind:point', 'kind', 'Points', 'location_on', 2],
+    ],
+  );
+  assert.deepEqual(model.groups[1].rows.map((r) => [r.name, r.source]).sort(), [
+    ['Gate', 'drawn'],
+    ['Pier', 'import'],
+  ]);
+  // Each group knows every member, so its eye can hide them all.
+  assert.deepEqual(model.groups[0].members.map((m) => m.source).sort(), [
+    'drawn',
+    'import',
+  ]);
+});
+
+test('your own groups come first, files next, the rest last as Not in a group', () => {
+  const model = areaGroups({
+    marks: [
+      mark('anno-1', { title: 'Downtown' }),
+      mark('anno-2', { title: 'Capitol' }),
+    ],
+    files: [file('import-1', 2)],
+    folders: [
+      { id: 'g1', name: 'Port survey' },
+      { id: 'g2', name: 'Empty' },
+    ],
+    members: {
+      'drawn:anno-1': 'g1',
+      'import:import-1:1': 'g1',
+      'drawn:gone': 'g1',
+    },
+  });
+  assert.deepEqual(
+    model.groups.map((g) => [g.id, g.type, g.title, g.count]),
+    [
+      ['folder:g1', 'folder', 'Port survey', 2],
+      ['folder:g2', 'folder', 'Empty', 0],
+      ['import-1', 'file', 'import-1.geojson', 1],
+      ['drawn', 'drawn', 'Not in a group', 1],
+    ],
+  );
+  assert.deepEqual(
+    model.groups[0].rows.map((r) => [r.name, r.folderId]).sort(),
+    [
+      ['Downtown', 'g1'],
+      ['F1', 'g1'],
+    ],
+  );
+  assert.equal(model.folderCount, 2);
+  assert.equal(model.total, 4);
+});
+
+test('a member of a group that no longer exists stays where it was', () => {
+  const model = areaGroups({
+    marks: [mark('anno-1')],
+    members: { 'drawn:anno-1': 'gone' },
+  });
+  assert.deepEqual(
+    model.groups.map((g) => [g.id, g.title]),
+    [['drawn', 'Drawn']],
+  );
+  assert.equal(model.groups[0].rows[0].folderId, null);
+});

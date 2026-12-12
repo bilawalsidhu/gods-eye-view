@@ -5733,5 +5733,29 @@
   "freehand": "رسم حر",
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "مقابل الخريطة",
-  "{day} · on the map": "{day} · على الخريطة"
+  "{day} · on the map": "{day} · على الخريطة",
+  "Not in a group": "خارج المجموعات",
+  "{count} groups": {
+    "zero": "{count} مجموعات",
+    "one": "{count} مجموعة",
+    "two": "{count} مجموعتان",
+    "few": "{count} مجموعات",
+    "many": "{count} مجموعة",
+    "other": "{count} مجموعة"
+  },
+  "{count} areas": {
+    "zero": "{count} مناطق",
+    "one": "{count} منطقة",
+    "two": "{count} منطقتان",
+    "few": "{count} مناطق",
+    "many": "{count} منطقة",
+    "other": "{count} منطقة"
+  },
+  "Group: kind": "تجميع: النوع",
+  "Group {n}": "المجموعة {n}",
+  "New group": "مجموعة جديدة",
+  "Group name": "اسم المجموعة",
+  "Move to {name}": "نقل إلى {name}",
+  "Take out of {name}": "إخراج من {name}",
+  "Move areas here from a row’s ⋮": "انقل المناطق إلى هنا من ⋮ في الصف"
 }

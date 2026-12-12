@@ -5473,5 +5473,25 @@
   "freehand": "від руки",
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "З підкладкою",
-  "{day} · on the map": "{day} · на карті"
+  "{day} · on the map": "{day} · на карті",
+  "Not in a group": "Без групи",
+  "{count} groups": {
+    "one": "{count} група",
+    "few": "{count} групи",
+    "many": "{count} груп",
+    "other": "{count} групи"
+  },
+  "{count} areas": {
+    "one": "{count} область",
+    "few": "{count} області",
+    "many": "{count} областей",
+    "other": "{count} області"
+  },
+  "Group: kind": "Групи: за типом",
+  "Group {n}": "Група {n}",
+  "New group": "Нова група",
+  "Group name": "Назва групи",
+  "Move to {name}": "Перемістити до {name}",
+  "Take out of {name}": "Прибрати з {name}",
+  "Move areas here from a row’s ⋮": "Переміщуйте області сюди через ⋮ рядка"
 }

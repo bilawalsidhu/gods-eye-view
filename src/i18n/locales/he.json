@@ -5343,5 +5343,23 @@
   "freehand": "יד חופשית",
   "{from}–{to}": "{from}–{to}",
   "Vs basemap": "מול מפת הבסיס",
-  "{day} · on the map": "{day} · על המפה"
+  "{day} · on the map": "{day} · על המפה",
+  "Not in a group": "לא בקבוצה",
+  "{count} groups": {
+    "one": "{count} קבוצה",
+    "two": "{count} קבוצות",
+    "other": "{count} קבוצות"
+  },
+  "{count} areas": {
+    "one": "{count} אזור",
+    "two": "{count} אזורים",
+    "other": "{count} אזורים"
+  },
+  "Group: kind": "קיבוץ: סוג",
+  "Group {n}": "קבוצה {n}",
+  "New group": "קבוצה חדשה",
+  "Group name": "שם הקבוצה",
+  "Move to {name}": "העברה אל {name}",
+  "Take out of {name}": "הוצאה מ־{name}",
+  "Move areas here from a row’s ⋮": "העבירו אזורים לכאן דרך ⋮ של שורה"
 }
