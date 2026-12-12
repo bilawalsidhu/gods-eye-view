@@ -8,6 +8,7 @@ import { READOUT_WORDS } from '../layers/recentImagery/display.js';
 import { createModel } from '../layers/firms/model.js';
 import { createQueries } from '../layers/firms/queries.js';
 import { renderRadioState } from '../ui/radioPresentation.js';
+import { translateFeedError } from '../ui/statusText.js';
 
 test('Chinese HUD and cockpit units keep their case without spacing coordinates', () => {
   try {
@@ -29,7 +30,7 @@ test('Chinese HUD and cockpit units keep their case without spacing coordinates'
   }
 });
 
-test('FIRMS stale cache age uses localized durations while English stays compact', () => {
+test('FIRMS stale cache age is English data, shown with localized durations', () => {
   const now = Date.now();
   const layerState = { _stale: true };
   const components = {
@@ -42,7 +43,11 @@ test('FIRMS stale cache age uses localized durations while English stays compact
       setLocale('zh-CN');
       const expected = t('STALE · cached {age}', { age: zh });
       assert.equal(methods.getStats().loadingLabel, expected);
-      assert.equal(methods.getStats().error, expected);
+      // `error` is what voice, the analyst and the HUD summary read: English
+      // whatever the UI language. The Layers panel shows the sentence above.
+      const { error } = methods.getStats();
+      assert.equal(error, `STALE · cached ${en}`);
+      assert.equal(translateFeedError(error), expected);
       setLocale('en');
       assert.equal(methods.getStats().loadingLabel, `STALE · cached ${en}`);
     }
