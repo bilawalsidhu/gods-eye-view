@@ -74,9 +74,7 @@ export function groupPasses(entries, key, nowMs) {
   const at = (group) => entries.indexOf(group.lead);
   return groups.sort(
     (a, b) =>
-      (a.name === null) - (b.name === null) ||
-      a.over - b.over ||
-      at(a) - at(b),
+      (a.name === null) - (b.name === null) || a.over - b.over || at(a) - at(b),
   );
 }
 
@@ -94,7 +92,9 @@ const SENSOR_TYPES = {
 
 /** A group's heading: its name, a sensor type in the reader's words. */
 export const groupLabel = (key, name) =>
-  key === 'type' && Object.hasOwn(SENSOR_TYPES, name) ? t(SENSOR_TYPES[name]) : name;
+  key === 'type' && Object.hasOwn(SENSOR_TYPES, name)
+    ? t(SENSOR_TYPES[name])
+    : name;
 
 /**
  * Where the moving "now" label's centre goes on the scale, in px from its

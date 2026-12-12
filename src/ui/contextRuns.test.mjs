@@ -101,7 +101,10 @@ function fixture(t, openImpl = null) {
     flyTo: (at) => flown.push(at),
     framePath: (runId, index) => ({ lat: 30.5, lon: -97.5, rangeM: index + 1 }),
     showImagery: async (runId, index) => imaged.push(index) > 0,
-    open: (target) => (opened.push(target), openImpl ? openImpl(target) : undefined),
+    open: (target) => (
+      opened.push(target),
+      openImpl ? openImpl(target) : undefined
+    ),
   });
   t.after(() => {
     store.connect(null);
@@ -621,7 +624,11 @@ async function imagingRun(f, evidence) {
     data: {
       evidence: evidence(now),
       artifacts: [],
-      window: { from: iso(now - 86_400_000), now: iso(now), to: iso(now + 86_400_000) },
+      window: {
+        from: iso(now - 86_400_000),
+        now: iso(now),
+        to: iso(now + 86_400_000),
+      },
     },
   });
   await settle();
@@ -641,7 +648,13 @@ test('Escape on a focused Group by option closes only the menu, not the run deta
   const option = f.$('[data-run-group-menu] [role="menuitemradio"]');
   assert.ok(option, 'the menu is open');
   option.focus();
-  option.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  option.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
   await settle();
   assert.equal(f.$('[data-run-group-menu]'), null, 'the menu shuts');
   assert.equal(f.store.selectedRunId, runId, 'the same run stays selected');
@@ -660,14 +673,30 @@ test('Back to the run returns to the pass that was opened, matching the path on 
   f.$('[data-run-passes] [data-run-action="open"]').click();
   await settle();
   assert.deepEqual(f.opened.at(-1), { layerId: 'satellites', id: '1002' });
-  f.cards.select({ layerId: 'satellites', id: '1002', record: { id: '1002', name: 'B-1' } });
+  f.cards.select({
+    layerId: 'satellites',
+    id: '1002',
+    record: { id: '1002', name: 'B-1' },
+  });
   await settle();
   f.$('[data-entity-action="back-to-run"]').click();
   await settle();
   assert.equal(f.store.selectedRunId, runId);
-  assert.deepEqual(f.drawn.map((a) => a.label), ['B-1'], 'B-1’s path is still on the map');
-  assert.match(f.$('[data-run-pass-label]').textContent, /B-1/, 'the card shows the opened pass again');
-  assert.equal(f.$('[data-run-action="path"]').getAttribute('aria-pressed'), 'true', 'its Path is pressed');
+  assert.deepEqual(
+    f.drawn.map((a) => a.label),
+    ['B-1'],
+    'B-1’s path is still on the map',
+  );
+  assert.match(
+    f.$('[data-run-pass-label]').textContent,
+    /B-1/,
+    'the card shows the opened pass again',
+  );
+  assert.equal(
+    f.$('[data-run-action="path"]').getAttribute('aria-pressed'),
+    'true',
+    'its Path is pressed',
+  );
 });
 
 // A pass to Open: METOP-B in ten minutes.
@@ -684,7 +713,13 @@ const passAnswer = () => {
           time: iso(now + 600_000),
           window: { from: iso(now + 600_000), to: iso(now + 1_200_000) },
           open: { layerId: 'satellites', id: '38771' },
-          pass: { peak: iso(now + 900_000), set: iso(now + 1_200_000), maxDeg: 64, riseDir: 'N', setDir: 'S' },
+          pass: {
+            peak: iso(now + 900_000),
+            set: iso(now + 1_200_000),
+            maxDeg: 64,
+            riseDir: 'N',
+            setDir: 'S',
+          },
         },
       ],
       artifacts: [],
@@ -693,9 +728,16 @@ const passAnswer = () => {
 };
 
 test('an Open whose tracking fails keeps Context on the run', async (t) => {
-  const f = fixture(t, async () => ({ ok: false, error: 'Nothing matched "38771" (disabled layers skipped: satellites)' }));
+  const f = fixture(t, async () => ({
+    ok: false,
+    error: 'Nothing matched "38771" (disabled layers skipped: satellites)',
+  }));
   // Another satellite's card was open before.
-  f.cards.select({ layerId: 'satellites', id: '25544', record: { id: '25544', name: 'ISS' } });
+  f.cards.select({
+    layerId: 'satellites',
+    id: '25544',
+    record: { id: '25544', name: 'ISS' },
+  });
   await settle();
   f.store.start({ workflowId: 'passes_here', scope: view });
   await settle();
@@ -706,8 +748,16 @@ test('an Open whose tracking fails keeps Context on the run', async (t) => {
   await settle();
   f.$('[data-run-passes] [data-run-action="open"]').click();
   await settle();
-  assert.equal(f.selected(), 'context-tab-runs', 'the satellite could not be followed: the run stays in view');
-  assert.equal(f.store.openedFromRun('satellites', '38771'), null, 'no way back recorded for a card that never opened');
+  assert.equal(
+    f.selected(),
+    'context-tab-runs',
+    'the satellite could not be followed: the run stays in view',
+  );
+  assert.equal(
+    f.store.openedFromRun('satellites', '38771'),
+    null,
+    'no way back recorded for a card that never opened',
+  );
 });
 
 test('a successful Open still turns Context to Inspect with the way back', async (t) => {
@@ -717,7 +767,11 @@ test('a successful Open still turns Context to Inspect with the way back', async
   f.pending[0](passAnswer());
   await settle();
   f.$('[data-run-passes] [data-run-action="open"]').click();
-  f.cards.select({ layerId: 'satellites', id: '38771', record: { id: '38771', name: 'METOP-B' } });
+  f.cards.select({
+    layerId: 'satellites',
+    id: '38771',
+    record: { id: '38771', name: 'METOP-B' },
+  });
   await settle();
   assert.equal(f.selected(), 'context-tab-inspect');
   assert.ok(f.$('[data-entity-action="back-to-run"]'));
@@ -732,7 +786,11 @@ test('Back to the run with another workflow’s Setup pending shows the run', as
   const runId = f.store.selectedRunId;
   f.$('[data-run-passes] [data-run-action="open"]').click();
   await settle();
-  f.cards.select({ layerId: 'satellites', id: '38771', record: { id: '38771', name: 'METOP-B' } });
+  f.cards.select({
+    layerId: 'satellites',
+    id: '38771',
+    record: { id: '38771', name: 'METOP-B' },
+  });
   await settle();
   f.store.openSetup('live_cameras');
   await settle();
@@ -742,7 +800,10 @@ test('Back to the run with another workflow’s Setup pending shows the run', as
   await settle();
   assert.equal(f.selected(), 'context-tab-runs');
   assert.equal(f.store.selectedRunId, runId);
-  assert.ok(f.$('[data-run-passes]'), 'the run’s pass list shows, not the other workflow’s Setup');
+  assert.ok(
+    f.$('[data-run-passes]'),
+    'the run’s pass list shows, not the other workflow’s Setup',
+  );
 });
 
 test('Back to the run by keyboard leaves focus inside the restored run', async (t) => {
@@ -750,12 +811,23 @@ test('Back to the run by keyboard leaves focus inside the restored run', async (
   await imagingRun(f, (now) => [imaging(now, 'A-1', 1001, 10, G('Alpha'))]);
   f.$('[data-run-passes] [data-run-action="open"]').click();
   await settle();
-  f.cards.select({ layerId: 'satellites', id: '1001', record: { id: '1001', name: 'A-1' } });
+  f.cards.select({
+    layerId: 'satellites',
+    id: '1001',
+    record: { id: '1001', name: 'A-1' },
+  });
   await settle();
   const back = f.$('[data-entity-action="back-to-run"]');
   back.focus();
   back.click();
   await settle();
-  assert.notEqual(document.activeElement, document.body, 'focus is not dropped to the page');
-  assert.ok(document.activeElement?.closest?.('.run-detail'), 'focus is inside the run detail');
+  assert.notEqual(
+    document.activeElement,
+    document.body,
+    'focus is not dropped to the page',
+  );
+  assert.ok(
+    document.activeElement?.closest?.('.run-detail'),
+    'focus is inside the run detail',
+  );
 });

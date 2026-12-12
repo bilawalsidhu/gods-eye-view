@@ -119,8 +119,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
         if (!list.some((run) => run.runId === selectedRunId.value))
           selectedRunId.value = null;
         for (const runId of listViews.keys())
-          if (!list.some((run) => run.runId === runId))
-            listViews.delete(runId);
+          if (!list.some((run) => run.runId === runId)) listViews.delete(runId);
       }),
       host.registry.subscribe((list) => {
         workflows.value = list;
