@@ -1039,7 +1039,7 @@ own (None for a line or pin run that had none), and a value a command gave
 between the stops (+2.5 km) is a stop of its own. The Buffer picked stays
 while Setup is open, through other Context tabs. A shrink that leaves
 nothing fails the run with its value ("A −5 km buffer leaves nothing of this
-area"). A buffered pin keeps Recent imagery's 10 km pin box until its disc
+area"). A buffered pin keeps Recent imagery's 15 km pin box until its disc
 is wider, and Live cameras searches the disc, with no point radius beside
 it. The view, a selected item and Next pass of a satellite have none. Opening
 the run frames the buffered area, and its outline leaves the map with the

@@ -456,6 +456,22 @@ test('picking an area for Setup: a row goes back to that Setup on the area, Canc
   assert.equal(areas.picking, null);
 });
 
+test('Cancel of a pick goes back to the Setup still open, keeping its Buffer and place', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1', 'Area 1'), mark('anno-2', 'Area 2')] });
+  const { useRunsStore } = await import('../../stores/runs.js');
+  const runs = useRunsStore();
+  const calls = [];
+  runs.openSetup = (workflowId, options) => calls.push(['openSetup', workflowId, options]);
+  runs.reveal = (runId) => calls.push(['reveal', runId]);
+  runs.setupWorkflowId = 'passes';
+  areas.startPick({ workflowId: 'passes', editRunId: null, label: 'Imaging passes' });
+  await settle();
+  $('[data-areas-pick-cancel]').click();
+  await settle();
+  assert.deepEqual(calls, [['reveal', null]], 'Setup comes back as it was, not opened afresh');
+});
+
 test('New group makes a group named as you type; a row’s ⋮ moves it in and back out', async (t) => {
   const { display, areas } = mount(t);
   display.publishDraw({ active: false, marks: [mark('anno-1', 'Downtown'), mark('anno-2', 'Capitol')] });

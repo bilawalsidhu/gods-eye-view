@@ -890,3 +890,23 @@ test('with more than one area, Runs on offers Select area…, which picks one in
   assert.equal(store.setupWorkflowId, 'dark_ships', 'Setup waits for the pick');
   assert.equal(store.setupScopeKey, 'view', 'Select area is not a place');
 });
+
+test('Select area… picked while New area draws ends that drawing', async (t) => {
+  const { store, display, setPlaces } = mount(t);
+  display.connect({ drawOnce: () => new Promise(() => {}) });
+  display.publishDraw({ active: false, marks: [{ id: 'a1', kind: 'area' }, { id: 'a2', kind: 'area' }] });
+  const places = [VIEW, drawnOption('a1', 'Area 1'), drawnOption('a2', 'Area 2')];
+  setPlaces(places);
+  store.publishScopes(places);
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.ok(store.drawing, 'New area draws a Box');
+  select.value = '__select_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.equal(store.drawing, null, 'the drawing ends, so it cannot replace the area picked');
+});

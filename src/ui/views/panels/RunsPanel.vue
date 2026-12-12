@@ -115,6 +115,12 @@ const AREAS_SHOWN = 5;
 const query = ref('');
 const needle = computed(() => query.value.trim().toLowerCase());
 const matchesRun = (run) => runName(run).toLowerCase().includes(needle.value);
+// Remove's question is about the runs ticked when it opened: a change of
+// ticks or search asks again.
+watch(
+  () => tickedIds.value.join(' '),
+  () => (askingIds.value = null),
+);
 const areaRows = (search) =>
   areaGroups({ marks: draw.value?.marks ?? [], files: geoImport.value?.files ?? [], query: search }).groups.flatMap((group) => group.rows);
 const foundAreas = computed(() => (needle.value ? areaRows(needle.value) : []));

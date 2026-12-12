@@ -73,6 +73,8 @@ const placeChoices = computed(() => [
 ]);
 function pickPlace(value) {
   if (value === SELECT_AREA) {
+    // A New area still drawing would replace the area picked.
+    store.cancelDrawing();
     newAreaOpen.value = false;
     areas.startPick({ workflowId: setupWorkflowId.value, editRunId: editingRunId.value, label: translateKnown(def.value?.title ?? '') });
     store.leave();

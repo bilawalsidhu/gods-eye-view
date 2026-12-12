@@ -281,7 +281,11 @@ function pickArea(id) {
 function cancelPick() {
   const pick = picking.value;
   areas.endPick();
-  if (pick) runsStore.openSetup(pick.workflowId, editOf(pick));
+  if (!pick) return;
+  // The Setup that asked is still open: show it as it was, Buffer and all.
+  const same = runsStore.setupWorkflowId === pick.workflowId && (runsStore.editingRunId ?? null) === (pick.editRunId ?? null);
+  if (same) runsStore.reveal(null);
+  else runsStore.openSetup(pick.workflowId, editOf(pick));
 }
 // What Select all reaches: while searching, only the shapes that match (a
 // file goes whole, so none); shapes are found in whichever group holds them.

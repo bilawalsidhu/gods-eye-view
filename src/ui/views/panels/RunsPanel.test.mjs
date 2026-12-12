@@ -445,3 +445,21 @@ test('Select all is disabled when the search matches no run', async (t) => {
   await search('nothing like it');
   assert.equal($('[data-runs-action="select-all"]').disabled, true);
 });
+
+test('changing the ticks while Remove asks closes the question, so it never removes runs no longer ticked', async (t) => {
+  const h = await twoRuns(t);
+  $('[data-runs-action="remove"]').click();
+  await nextTick();
+  $(`[data-list-key="${h.passRun.runId}"] [data-run-open]`).click();
+  await nextTick();
+  $('[data-runs-action="remove-ticked"]').click();
+  await nextTick();
+  assert.match(text($('[data-runs-ask]')), /^Remove 1 run\?/);
+  const tick = (runId) => $(`[data-list-key="${runId}"] [data-run-tick]`);
+  assert.ok(tick(h.imagery.runId), 'the ticks stay while it asks');
+  tick(h.passRun.runId).click();
+  tick(h.imagery.runId).click();
+  await nextTick();
+  assert.equal(Boolean($('[data-runs-ask]')), false, 'the question about the old ticks is gone');
+  assert.equal(h.store.runs.length, 2, 'nothing removed');
+});
