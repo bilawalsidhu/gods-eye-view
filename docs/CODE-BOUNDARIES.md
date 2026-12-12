@@ -97,7 +97,7 @@ The one exact standalone-import exception is `server/providers/local.js` to
 back-edges. Voice actions use plain `src/data/feedState.js`. Settings
 filesystem hardening belongs in `server/standalone/key-setup-hardening.mjs`; its
 settings policy is unchanged.
-Test modules and the Node-only allocation benchmark are outside browser runtime.
+Test modules are outside browser runtime.
 
 ## Build and standalone server configuration
 

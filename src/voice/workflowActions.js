@@ -2,9 +2,11 @@
  * `run_workflow`: start an analysis workflow (src/workflows/) by voice or
  * typed chat on a named place, a spot, or here (the selected item, the newest
  * drawn shape or the view, as TOOLS ▸ Workflows offers them), and answer with
- * the run's summary once it ends. The run shows in Context ▸ Runs as any
- * other does; the camera stays where it is.
+ * the run's summary once it ends, or on an area by id (one resolve_area
+ * drew, or a drawn one) with a buffer. The run shows in Context ▸ Runs as
+ * any other does; the camera stays where it is.
  */
+import { bufferable } from '../workflows/bufferRules.js';
 import { placeScope } from '../workflows/placeScope.js';
 import {
   defaultParams,
@@ -49,14 +51,15 @@ function foundPlace(place, said) {
 /**
  * @param {?{registry: object, runs: object, scopes: Function, start: Function}} workflows
  *   The app's workflows (src/app/workflows.js `installWorkflows`).
- * @param {{workflow: string, place?: string, where?: string}} args A place
- *   may be coordinates as said; the place search reads them.
- * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal}} options
+ * @param {{workflow: string, place?: string, where?: string, areaId?: string, buffer_km?: number}} args
+ *   A place may be coordinates as said; the place search reads them. An
+ *   `areaId` names an area on the map and wins over place and where.
+ * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat'}} options
  */
 export async function runWorkflowAction(
   workflows,
   args,
-  { placeSearch, signal } = {},
+  { placeSearch, signal, origin = 'voice' } = {},
 ) {
   if (!workflows?.registry || typeof workflows.start !== 'function')
     return refusal('UNAVAILABLE', 'Workflows are unavailable in this host.', {
@@ -73,7 +76,21 @@ export async function runWorkflowAction(
       },
     );
   let scope;
-  if (String(args.place ?? '').trim()) {
+  const areaId = String(args.areaId ?? '').trim();
+  if (areaId) {
+    scope = workflows
+      .scopes()
+      .find(
+        ({ scope: each }) =>
+          each &&
+          [each.resolvedAreaId, each.areaId, each.markId].includes(areaId),
+      )?.scope;
+    if (!scope)
+      return refusal(
+        'AREA_NOT_FOUND',
+        'That area is not on the map: draw it first.',
+      );
+  } else if (String(args.place ?? '').trim()) {
     const said = String(args.place).trim();
     let place = null;
     try {
@@ -109,16 +126,27 @@ export async function runWorkflowAction(
           'There is nowhere to run it yet: name a place, select something or draw a shape.',
       );
   }
+  const params = defaultParams(def, args.workflow);
+  // A buffer only where it applies: an area, line or pin, on a workflow that
+  // takes one; the run checks its limits.
+  if (
+    typeof args.buffer_km === 'number' &&
+    args.buffer_km !== 0 &&
+    bufferable(def, scope)
+  )
+    params.buffer_km = args.buffer_km;
   const { run, error } = workflows.start({
     workflowId: def.workflowId,
-    params: defaultParams(def),
+    params,
     scope,
-    origin: 'voice',
+    origin,
   });
-  if (error)
-    return error.code === 'busy'
-      ? refusal('BUSY', `${def.title} is already running.`)
-      : refusal('NOT_STARTED', `${def.title} could not start.`);
+  if (error?.code === 'busy')
+    return refusal('BUSY', `${def.title} is already running.`);
+  // The run's own reason (its limits, its step), for the model to say.
+  if (error?.code === 'invalid_request' && 'buffer_km' in params)
+    return refusal('INVALID_BUFFER', `${error.message}.`);
+  if (error) return refusal('NOT_STARTED', `${def.title} could not start.`);
   // A superseded turn stops waiting; the run carries on in Context.
   let stopWaiting = () => {};
   const aborted = new Promise((resolve) => {

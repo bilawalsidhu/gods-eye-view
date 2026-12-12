@@ -21,6 +21,7 @@ import {
   fakeStreetViewLibrary,
 } from '../../../../testSupport/googleStreetViewFakes.mjs';
 import { fakeExternalMediaHost } from '../../../../testSupport/fakeExternalMediaHost.mjs';
+import { turns } from '../../../../testSupport/until.mjs';
 
 const PANORAMAS = {
   fresh: { lat: 38.5816, lng: -121.4944, imageDate: '2025-06' },
@@ -358,14 +359,14 @@ test('a withdrawal of Google closes the open panorama and opens no other', async
   instance.activate();
   await instance.viewer.mount(fakeHost());
   await instance.viewer.open('a');
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await turns();
   const lookupsBefore = fake.lookups.length;
   const pano = fake.built.at(-1);
 
   host.change('google', false);
   assert.equal(instance.coverageStats().consentRequired, true);
   await assert.rejects(instance.viewer.open('b'), 'open is refused');
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await turns();
   assert.equal(pano.visible, false, 'the panorama is hidden');
   assert.equal(fake.lookups.length, lookupsBefore, 'no lookup after it');
   const builtBefore = fake.built.length;

@@ -2,6 +2,7 @@ import {
   copyInto,
   distanceSquared,
   equalsEpsilon,
+  hypot2,
   lerpInto,
 } from '../../geo/vector.js';
 import { canvasOf, findCamera, findQuery } from '../../render/rendererOf.js';
@@ -258,7 +259,7 @@ export function createRetention({ state, parts }) {
                 step *= 0.5;
                 continue;
               }
-              const pixels = Math.hypot(
+              const pixels = hypot2(
                 screenFrom.x - screenTo.x,
                 screenFrom.y - screenTo.y,
               );
