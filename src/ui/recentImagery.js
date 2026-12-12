@@ -217,7 +217,7 @@ function dayCount(snapshot) {
 /** The one-line hint under the strip: the next thing to do, per state. */
 function hintText(snapshot) {
   if (snapshot.zoomToFit) return t('Zoom in or draw a smaller box');
-  if (!snapshot.box) return t('Select a box or use the view');
+  if (!snapshot.box) return t('Pick an area: Edit ▸ Runs on');
   if (snapshot.searching) return t('Searching the last 30 days');
   if (!snapshot.candidates.length)
     return snapshot.error

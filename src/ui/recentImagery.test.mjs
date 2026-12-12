@@ -1132,7 +1132,7 @@ test('the notice line shows the refusal, then errors, then CLEAR, then the Esri 
   const hint = f.byId('ri-hint');
   f.layer.enable();
   assert.equal(noticeText.textContent, '');
-  assert.equal(hint.textContent, 'Select a box or use the view');
+  assert.equal(hint.textContent, 'Pick an area: Edit ▸ Runs on', 'names only controls that exist');
   f.layer.setBox(BOX);
   assert.equal(hint.textContent, 'Searching the last 30 days');
   f.catalog.resolveLast();

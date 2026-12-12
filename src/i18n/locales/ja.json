@@ -3834,7 +3834,7 @@
   "Seeking up…": "上方向にシーク中…",
   "seen {age} ago": "{age}前に目撃",
   "Select {mission}": "{mission}を選択",
-  "Select a box or use the view": "範囲を選択するか、現在のビューを使用してください",
+  "Pick an area: Edit ▸ Runs on": "エリアを選択：編集 ▸ 実行対象",
   "Select a feature or use Tab and Enter to choose an action.": "フィーチャーを選択するか、TabとEnterで操作を選んでください。",
   "SELECT A FLIGHT, VESSEL, OR MAPPED INSTALLATION": "フライト、船舶、またはマップ済み施設を選択",
   "SELECT A MISSION TO INSPECT": "ミッションを選択して詳細を表示",
