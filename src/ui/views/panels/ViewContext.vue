@@ -369,7 +369,7 @@ function layerKind(layerId) {
 // how fresh its picture is.
 function stateText(layer) {
   if (layer.tone === 'loading') return '…';
-  if (layer.updatedAt) return t('Updated {age}', { age: contextAgeText(Date.now() - layer.updatedAt) });
+  if (layer.updatedAt) return t('Updated {age}', { age: contextAgeText((layer.atMs ?? Date.now()) - layer.updatedAt) });
   return layer.toneText;
 }
 

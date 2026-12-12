@@ -77,6 +77,8 @@ export function presentLayerRow(row) {
         ? stats.count
         : null,
     updatedAt: Number.isFinite(stats.lastUpdate) ? stats.lastUpdate : null,
+    // The time ages count from: the layer's world time, else the wall clock.
+    atMs: Number.isFinite(stats.atMs) ? stats.atMs : null,
   };
 }
 
