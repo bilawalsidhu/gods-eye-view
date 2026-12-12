@@ -627,8 +627,8 @@ const GROUND_TYPE_CLASS = {
 /**
  * The callsign of a fixed transmitter: TXLU and digits on an airfield (TXLU00,
  * TXLU13), or TXP and five letters or digits (TXP1HAWK, TXP0EKRK, TXPCUZCO).
- * No flight's callsign has that shape: an airline's is seven characters at
- * most, and no registration starts with TX.
+ * A TXP callsign is eight characters, past the seven a flight plan's
+ * aircraft identification may have.
  */
 const TRANSMITTER_CALLSIGN = /^(?:TXLU\d+|TXP[A-Z0-9]{5})$/;
 /** The callsign of a test transmitter (ADSTEST, TEST, TEST1). */
