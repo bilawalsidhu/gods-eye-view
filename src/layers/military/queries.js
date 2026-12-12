@@ -164,6 +164,10 @@ export function createQueries({
       squawk: info?.squawk ?? null,
       emergency: info?.emergency ? { ...info.emergency } : null,
       emergencyBroadcast: emergencyBroadcastPhrase(info?.emergency),
+      // The type card reads these from getTrackedInfo(): the ICAO type
+      // designator joins the type library, and the flag picks the amber card.
+      typeCode: _toCleanText(info?.type) || null,
+      military: true,
     };
   }
 
