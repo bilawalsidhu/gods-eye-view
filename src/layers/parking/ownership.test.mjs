@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createParkingLayer,
+  createParkingSource,
   parkingCardDetails,
   PARKING_POLL_MS,
 } from './index.js';
@@ -41,6 +42,74 @@ const snapshot = (records, extra = {}) => ({
   observedAt: READ_AT,
   ...extra,
 });
+
+/**
+ * Two Stuttgart sites exactly as ParkAPI v3 answered on 2026-12-12 (fields no
+ * reader looks at left out): one with a live free count, one that is flagged
+ * live but publishes no free count.
+ */
+const LIVE_SITES = [
+  {
+    source_id: 64,
+    name: 'Hofdiener',
+    operator_name: 'PBW Parkraumgesellschaft Baden-Württenberg mbH',
+    public_url: 'https://www.pbw.de/parken/detail/233',
+    address: 'Schellingstraße 25 B',
+    type: 'CAR_PARK',
+    purpose: 'CAR',
+    has_realtime_data: true,
+    realtime_data_updated_at: '2026-12-12T17:58:00Z',
+    lat: 48.77991,
+    lon: 9.17281,
+    capacity: 366,
+    realtime_capacity: 366,
+    realtime_free_capacity: 60,
+    id: 41786,
+    restrictions: [
+      {
+        type: 'WOMEN',
+        capacity: 33,
+      },
+      {
+        type: 'DISABLED',
+        capacity: 7,
+      },
+      {
+        type: 'CHARGING',
+        capacity: 10,
+      },
+    ],
+  },
+  {
+    source_id: 7,
+    name: 'Parkgarage Landesbibliothek',
+    operator_name: 'Parkraumgesellschaft Baden-Württemberg mbH',
+    public_url: 'https://www.pbw.de/?menu=parkplatz-finder&search=*244',
+    address: 'Konrad-Adenauer-Straße 10, 70173 Stuttgart',
+    type: 'UNDERGROUND',
+    purpose: 'CAR',
+    has_realtime_data: true,
+    realtime_data_updated_at: '2026-12-12T17:57:49Z',
+    lat: 48.7772151,
+    lon: 9.1843155,
+    capacity: 266,
+    id: 402,
+    restrictions: [
+      {
+        type: 'DISABLED',
+        capacity: 4,
+      },
+      {
+        type: 'WOMEN',
+        capacity: 33,
+      },
+      {
+        type: 'CHARGING',
+        capacity: 32,
+      },
+    ],
+  },
+];
 
 const SET_ID = 'parking:points';
 const CARD_SOURCE = 'parking';
@@ -466,6 +535,59 @@ test('a click opens the card with the live count, type and restrictions', async 
     h.click(null);
     assert.equal(h.card(), null, 'empty map releases it');
     assert.equal(h.item('parking:a').color, '#3ddc84');
+  } finally {
+    h.destroy();
+  }
+});
+
+test('a live ParkAPI answer decodes into the card the click opens', async (t) => {
+  // The card reads the records the source decodes, so this goes from the
+  // provider's own JSON through the real source to the card.
+  t.mock.timers.enable({
+    apis: ['Date'],
+    now: Date.parse('2026-12-12T18:00:00Z'),
+  });
+  const source = createParkingSource({
+    now: () => Date.now(),
+    fetchImpl: async (url) =>
+      Response.json(
+        String(url).includes('/sources')
+          ? { items: [{ id: 64, attribution_contributor: '' }, { id: 7 }] }
+          : { items: LIVE_SITES, total_count: LIVE_SITES.length },
+      ),
+  });
+  const h = harness((box, options) => source.getSites(box, options));
+  try {
+    assert.equal(await h.layer.update(), true);
+    assert.equal(h.items().length, 2);
+    assert.equal(h.layer.getStats().countLabel, '2 sites · 1 live');
+    h.click('parking:41786');
+    assert.equal(h.card().title, 'Hofdiener');
+    assert.deepEqual(h.card().details, [
+      'PARKING · MULTI-STOREY CAR PARK',
+      '60 FREE OF 366',
+      'LIVE · UPDATED 2M AGO',
+      '7 DISABLED SPACES · 10 CHARGING SPACES',
+      'PBW Parkraumgesellschaft Baden-Württenberg mbH',
+      'Schellingstraße 25 B',
+      'MobiData BW · ParkAPI, dl-de/by-2-0',
+    ]);
+    assert.equal(h.item('parking:41786').color, '#ffffff', 'selected');
+    // Flagged live, no free count: the card shows the capacity alone.
+    h.click('parking:402');
+    assert.deepEqual(h.card().details.slice(0, 2), [
+      'PARKING · UNDERGROUND GARAGE',
+      '266 SPACES · NO LIVE COUNT',
+    ]);
+    assert.equal(h.item('parking:402').color, '#ffffff', 'selected');
+    // 60 free of 366 is 16%: amber once it is released.
+    assert.equal(h.item('parking:41786').color, '#ffb02e');
+    h.click(null);
+    assert.equal(
+      h.item('parking:402').color,
+      '#9aa4ad',
+      'grey without a count',
+    );
   } finally {
     h.destroy();
   }
