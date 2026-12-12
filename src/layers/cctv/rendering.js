@@ -15,6 +15,7 @@ import {
   CCTV_VIDEO_CRISP_ICON,
   CCTV_VIDEO_GLOW_ICON,
   COUNT_MERGE_GAP_PX,
+  GLOW_BAND_CITY_M,
   GLOW_BAND_CITY_MAX_MARKS,
   GLOW_BAND_CITY_MIN_SEP_PX,
   GLOW_BAND_MACRO_CELL_PX,
@@ -198,7 +199,7 @@ const GLOW_BAND2_FADE_BY_DISTANCE = Object.freeze({
 // Keep automatic cameras resident for a reversal, but let transit read
 // through them as the view pulls back past the camera hover range.
 const AUTO_CAMERA_FADE_BY_DISTANCE = Object.freeze({
-  near: 25_000,
+  near: 10_000,
   nearValue: 0.85,
   far: 55_000,
   farValue: 0.12,
@@ -329,7 +330,6 @@ export function createRendering({
   function cameraIconItem(record) {
     const id = record.camera.id;
     const glowMode = presentation?.markerMode === 'glow';
-    if (glowMode) record.viewGrouped = true;
     return {
       id,
       pos: copyPoint(record.spreadPosition ?? record.position),
@@ -340,18 +340,21 @@ export function createRendering({
       disableDepthTest: Infinity,
       motion: { kind: 'hold' },
       meta: { layer: 'cctv', id },
-      show: !glowMode,
+      show: !glowMode || !record.viewGrouped,
     };
   }
 
   /**
    * A camera's icon item with `fields` changed, to write with the pass's
-   * others in one go (`writeCameraIcons`); null when none of them changes
-   * or it has no icon, so a large catalog writes only what changed.
+   * others in one go (`writeCameraIcons`). Only the visible glow pass can
+   * create a missing item. Hide and coverage passes leave those alone.
    */
-  function patchedCameraIcon(id, fields) {
+  function patchedCameraIcon(id, fields, firstVisible = null) {
     const item = layerState._icons?.item(id);
-    if (!item) return null;
+    if (!item)
+      return firstVisible
+        ? { ...cameraIconItem(firstVisible), ...fields }
+        : null;
     for (const key in fields)
       if (item[key] !== fields[key]) return { ...item, ...fields };
     return null;
@@ -366,6 +369,13 @@ export function createRendering({
   function addCameraIcon(record) {
     const icons = layerState._icons;
     if (!icons || !record.position) return;
+    // A large catalog can have tens of thousands of cameras and only a
+    // few dozen visible cells. The glow pass creates each winning icon
+    // together with its first visible style, in the same batched write.
+    if (presentation?.markerMode === 'glow') {
+      record.viewGrouped = true;
+      return;
+    }
     icons.put(cameraIconItem(record));
   }
 
@@ -380,6 +390,7 @@ export function createRendering({
     const item = icons.item(record.camera.id);
     // A camera whose icon waited for a position is drawn now.
     if (!item) {
+      if (presentation?.markerMode === 'glow' && record.viewGrouped) return;
       icons.put(cameraIconItem(record));
       return;
     }
@@ -1028,7 +1039,12 @@ export function createRendering({
     const project = screenProjector(pose, width, height);
     const pass = (layerState._viewPassId = (layerState._viewPassId || 0) + 1);
     const previousBand = layerState._glowBand;
-    const band = resolveGlowAltitudeBand(pose.height, previousBand);
+    // Shared views keep camera clusters through the transit approach.
+    // Manually enabled cameras retain their broader individual coverage.
+    const streetM = layerState._autoManaged
+      ? AUTO_CAMERA_FADE_BY_DISTANCE.near
+      : GLOW_BAND_CITY_M;
+    const band = resolveGlowAltitudeBand(pose.height, previousBand, streetM);
     layerState._glowBand = band;
     atlas?.beginPass(pose);
     const filters = layerState._feedFilters;
@@ -1054,7 +1070,7 @@ export function createRendering({
 
     const shown = [];
     const focusRange = Math.max(
-      25_000,
+      GLOW_BAND_CITY_M,
       Number.isFinite(pose.height) ? pose.height : 50_000,
     );
 
@@ -1316,7 +1332,7 @@ export function createRendering({
         record.spreadPosition = null;
         fields = { ...fields, pos: copyPoint(record.position) };
       }
-      const item = patchedCameraIcon(record.camera.id, fields);
+      const item = patchedCameraIcon(record.camera.id, fields, record);
       if (item) writes.push(item);
     }
 

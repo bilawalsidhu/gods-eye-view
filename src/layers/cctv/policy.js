@@ -632,9 +632,14 @@ export const GLOW_BAND_CITY_MAX_MARKS = 320;
  * hysteresis around each threshold so zooming near a boundary never flickers.
  * @param {number} eyeHeightM
  * @param {number} [previousBand=-1]
+ * @param {number} [streetM] Boundary for individual camera icons.
  * @returns {0|1|2|3}
  */
-export function resolveGlowAltitudeBand(eyeHeightM, previousBand = -1) {
+export function resolveGlowAltitudeBand(
+  eyeHeightM,
+  previousBand = -1,
+  streetM = GLOW_BAND_CITY_M,
+) {
   if (!Number.isFinite(eyeHeightM)) return 1;
   const h = Math.max(0, eyeHeightM);
   if (previousBand === 0) {
@@ -645,16 +650,16 @@ export function resolveGlowAltitudeBand(eyeHeightM, previousBand = -1) {
   } else if (previousBand === 2) {
     if (h > GLOW_BAND_MACRO_M) return 0;
     if (h > GLOW_BAND_REGIONAL_M * 1.1) return 1;
-    if (h >= GLOW_BAND_CITY_M * 0.9) return 2;
+    if (h >= streetM * 0.9) return 2;
   } else if (previousBand === 3) {
     if (h > GLOW_BAND_MACRO_M) return 0;
     if (h > GLOW_BAND_REGIONAL_M) return 1;
-    if (h > GLOW_BAND_CITY_M * 1.1) return 2;
+    if (h > streetM * 1.1) return 2;
     return 3;
   }
   if (h >= GLOW_BAND_MACRO_M) return 0;
   if (h > GLOW_BAND_REGIONAL_M) return 1;
-  if (h > GLOW_BAND_CITY_M) return 2;
+  if (h > streetM) return 2;
   return 3;
 }
 

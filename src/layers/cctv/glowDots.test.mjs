@@ -551,6 +551,10 @@ test('glow-dot steady-altitude pan keeps stable world-cell winners and emits zer
   // Band 0 (8,500 km): panning across North America keeps identical world-cell
   // winner IDs and triggers ZERO icon writes when the visible set stays fixed.
   const band0Initial = shownIds();
+  assert.ok(
+    iconSet.items.size < cameras.length,
+    'hidden cameras have no draw cost',
+  );
   assert.ok(band0Initial.length >= 1 && band0Initial.length <= hubs.length);
   const writesAfterBand0 = iconSet.writes;
   for (const step of [
@@ -623,6 +627,9 @@ test('glow-dot steady-altitude pan keeps stable world-cell winners and emits zer
   h.layer.refreshHorizonCulling();
   const oakWinners = shownIds();
   assert.ok(oakWinners.some((id) => id.startsWith('oak-')));
+  for (const id of oakWinners) {
+    assert.deepEqual(iconSet.items.get(id).meta, { layer: 'cctv', id });
+  }
   assert.ok(
     h.upsertBatchSizes.every((n) => n < 20),
     `expected diff-only upsert (< 20 items), saw batches: ${h.upsertBatchSizes}`,
@@ -668,6 +675,45 @@ test('glow-dot steady-altitude pan keeps stable world-cell winners and emits zer
   dense.layer.refreshHorizonCulling();
   assert.deepEqual(winners(), manual);
   for (const fade of fades()) assert.ok(fade.near >= 120_000);
+});
+
+test('automatic glow creates only visible cameras, then expands clusters at street level', async (t) => {
+  const cameras = Array.from({ length: 128 }, (_, i) => ({
+    id: 'cam-' + i,
+    name: 'Camera ' + i,
+    lat: 37.78 + (i % 8) * 0.0002,
+    lon: -122.4 + Math.floor(i / 8) * 0.0002,
+    feedType: 'image',
+    feedKind: 'still',
+    groundHeights: { mount: 0 },
+  }));
+  const h = createGlowTestHarness(cameras, { eyeHeightM: 17_000 });
+  t.after(() => h.layer.destroy(h.viewer));
+  h.layer.setAutoManaged(true);
+  h.layer.setParams({ showProjection: false });
+  await h.layer.init(h.viewer, { panel: h.panel });
+  const icons = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
+  assert.equal(icons.items.size, 0, 'no hidden catalog upload');
+  await h.layer.enable(h.viewer);
+  const visible = () => [...icons.items.values()].filter((i) => i.show);
+  const initial = visible();
+  assert.ok(initial.length > 0 && initial.length < 16);
+  assert.equal(icons.items.size, initial.length);
+  const move = (height) => {
+    h.setHeight(height);
+    h.layer.refreshHorizonCulling();
+    return visible().length;
+  };
+  assert.equal(move(9_500), initial.length);
+  assert.equal(move(8_500), cameras.length);
+  assert.equal(move(10_500), cameras.length);
+  assert.equal(move(17_000), initial.length);
+  h.layer.setAutoManaged(false);
+  assert.equal(
+    move(17_000),
+    cameras.length,
+    'manual cameras keep their normal range',
+  );
 });
 
 test('atlas glow mode stands metro cameras on stems and lays street badges flat', async (t) => {
