@@ -185,3 +185,33 @@ test('local-datacenters is covered over land, Iceland included, and never over o
   assert.equal(covers('local-datacenters', null), false);
   assert.equal(covers('local-datacenters', null, { on: true }), true);
 });
+
+test('Street Traffic skips remote ocean stops and keeps populated coasts and islands', async () => {
+  for (const [lat, lon] of [
+    [-28, -24],
+    [35, -40],
+    [36, -145],
+    [-32, 88],
+  ]) {
+    assert.equal(covers('traffic', { lat, lon }), false);
+    assert.equal(covers('traffic', { lat, lon }, { on: true }), false);
+  }
+  const { places } = (
+    await import('../data/local_data/natural_earth/populated_places.json', {
+      with: { type: 'json' },
+    })
+  ).default;
+  for (const [name, lat, lon] of places) {
+    if (lat < -60) continue;
+    assert.ok(covers('traffic', { lat, lon }), name);
+  }
+  for (const [lat, lon] of [
+    [21.3, -157.86],
+    [-20.16, 57.5],
+    [-17.55, -149.56],
+    [32.65, -16.91],
+    [60.17, 24.94],
+  ]) {
+    assert.ok(covers('traffic', { lat, lon }));
+  }
+});

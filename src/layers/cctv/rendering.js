@@ -1052,7 +1052,10 @@ export function createRendering({
           : band === 1
             ? GLOW_BAND_REGIONAL_CELL_PX
             : GLOW_BAND_CITY_MIN_SEP_PX;
-      const cellM = cellPx * metresPerPixelPerMetre * focusRange;
+      // When cameras share the map with transit, use one coarser grid
+      // level on approach. Individual street icons and picks are unchanged.
+      const spacing = band === 2 && layerState._autoManaged ? 2 : 1;
+      const cellM = cellPx * spacing * metresPerPixelPerMetre * focusRange;
       const level = resolveGlowCellLevel(band, previousBand, cellM);
       const cache = getGlowWorldBuckets(band, level, filterMask, activeId);
       layerState._glowClusters = cache.clustersByWinnerId;

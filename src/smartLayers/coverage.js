@@ -66,6 +66,23 @@ export const DEFAULT_DATACENTER_LAND_EXTENTS = Object.freeze(
   ),
 );
 
+// A cold Street Traffic request over distant open water can briefly
+// announce traffic even though no roads load. Include island groups and
+// the far north beyond the continental envelopes. This is a coarse guard,
+// not a street map. Coastlines and harbours still use the actual road feed.
+const TRAFFIC_LAND_EXTENTS = [
+  ...DEFAULT_DATACENTER_LAND_EXTENTS.map((rect) =>
+    rect.west === -168 ? { ...rect, west: -132 } : rect,
+  ),
+  { west: -180, south: 49, east: 180, north: 84 },
+  { west: 153, south: -47, east: -125, north: 12 },
+  { west: -179, south: 16, east: -153, north: 30 },
+  { west: -94, south: -3, east: -87, north: 3 },
+  { west: -33, south: 12, east: -12, north: 44 },
+  { west: 48, south: -27, east: 83, north: 10 },
+  { west: -112, south: -29, east: -108, north: -25 },
+];
+
 function wrapLongitude(lon) {
   let wrapped = ((((lon + 180) % 360) + 360) % 360) - 180;
   if (wrapped === -180 && lon > 0) wrapped = 180;
@@ -222,6 +239,10 @@ export function covers(
       DEFAULT_FIRE_LAND_EXTENTS,
       on ? RECT_SLACK_DEG * 2 : 0,
     );
+  }
+  if (layerId === 'traffic') {
+    if (!lookAt) return on;
+    return insideAnyRect(lookAt, TRAFFIC_LAND_EXTENTS, on ? RECT_SLACK_DEG : 0);
   }
   if (layerId === 'local-datacenters') {
     // As for fires: an owned layer survives an unknown lookAt, and open

@@ -33,14 +33,14 @@ export function _calBadgeLabel(badge) {
 }
 
 /**
- * The catalog size and active camera a CCTV layer state holds. Reads
- * `cameraIndex` first: `state.cameras` builds every camera's full state, which
- * a large catalog cannot afford on each notification.
+ * Read the catalog count before touching either collection. The cameras
+ * getter materializes every camera's state on each new progress notification.
  */
 function readCctvState(state) {
-  const cameras = state?.cameraIndex || state?.cameras || [];
   return {
-    catalogCount: Number.isFinite(state?.count) ? state.count : cameras.length,
+    catalogCount: Number.isFinite(state?.count)
+      ? state.count
+      : (state?.cameraIndex ?? state?.cameras ?? []).length,
     activeId: state?.activeCameraId || '',
     activeCamera: state?.activeCamera || null,
   };

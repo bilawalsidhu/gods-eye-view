@@ -627,6 +627,37 @@ test('glow-dot steady-altitude pan keeps stable world-cell winners and emits zer
     h.upsertBatchSizes.every((n) => n < 20),
     `expected diff-only upsert (< 20 items), saw batches: ${h.upsertBatchSizes}`,
   );
+
+  // Dense, evenly spaced city cameras span many adjacent cells. Widening
+  // the cells should group them, and a manual pin restores the same picks.
+  const dense = createGlowTestHarness(
+    cameras.map((cam, i) => ({
+      ...cam,
+      lon: -122.44 + (i % 12) * 0.004,
+      lat: 37.77 + Math.floor(i / 12) * 0.004,
+    })),
+    { lon: -122.42, lat: 37.79, eyeHeightM: 58_000 },
+  );
+  t.after(() => dense.layer.destroy(dense.viewer));
+  dense.layer.setParams({ showProjection: false });
+  await dense.layer.init(dense.viewer, { panel: dense.panel });
+  await dense.layer.enable(dense.viewer);
+  const icons = [...dense.fake.sets.values()].find(
+    (set) => set.kind === 'icons',
+  );
+  const winners = () =>
+    [...icons.items.values()]
+      .filter((item) => item.show !== false)
+      .map((item) => item.id)
+      .sort();
+  const manual = winners();
+  dense.layer.setAutoManaged(true);
+  dense.layer.refreshHorizonCulling();
+  const automatic = winners();
+  assert.ok(automatic.length > 0 && automatic.length < manual.length);
+  dense.layer.setAutoManaged(false);
+  dense.layer.refreshHorizonCulling();
+  assert.deepEqual(winners(), manual);
 });
 
 test('atlas glow mode stands metro cameras on stems and lays street badges flat', async (t) => {
@@ -751,7 +782,9 @@ test('atlas glow mode stands metro cameras on stems and lays street badges flat'
   const unknown = metro.find((item) => item.id === 'cam-u1');
   assert.ok(
     unknown.image.svg.includes(CCTV_VIDEO_HEX) &&
-      unknown.image.svg.includes(`fill="${CCTV_VIDEO_HEX}" fill-opacity="0.56"`) &&
+      unknown.image.svg.includes(
+        `fill="${CCTV_VIDEO_HEX}" fill-opacity="0.56"`,
+      ) &&
       unknown.image.svg.includes('fill="#ffffff" fill-opacity="0.34"') &&
       !unknown.image.svg.includes('fill-opacity="0.94"') &&
       !unknown.image.svg.includes('fill="none"'),

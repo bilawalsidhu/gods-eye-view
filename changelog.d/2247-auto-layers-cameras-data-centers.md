@@ -17,4 +17,6 @@
   they arrive after a zoom. Auto adjusts to sustained rendering costs.
   Public Transit can appear at Regional from Balanced up. Reversing a
   desktop zoom during a fade brings the layer back smoothly. Phones
-  release distant local layers sooner (Bilawal Sidhu, @bilawalsidhu, #2247).
+  release distant local layers sooner. Street Traffic skips distant stretches
+  of open ocean. Automatic cameras group more widely on approach, and the
+  camera panel avoids rebuilding the entire catalog during loading (Bilawal Sidhu, @bilawalsidhu, #2247).

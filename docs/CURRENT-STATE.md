@@ -23,7 +23,11 @@ The controller can prepare the live feed catalog one band ahead on a
 desktop descent. Vehicle requests wait for admission. Built-in coverage
 remains available if the catalog is missing. A constrained device waits
 for the stop before requesting the catalog. A reversing desktop view
-restores a fading layer from its current opacity.
+restores a fading layer from its current opacity. Street Traffic checks
+coarse continental and island coverage before loading, so an open ocean
+stop can skip the road request. Automatically managed cameras group into
+wider cells on approach. The panel uses the published catalog count without
+building every camera record for each progress event.
 Cameras (`cctv`) are switched on at City and District (below 39.6 km coming
 down), kept through Metro and retired at Regional, where a camera is within
 40 km of the view centre (`CCTV_PROBE_RADIUS_KM`; 50 km once they are on,

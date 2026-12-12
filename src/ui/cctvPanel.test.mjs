@@ -961,3 +961,24 @@ test('a camera card keeps its stream while it waits for video', async (t) => {
   render({ ...camera, isVideo: false });
   assert.deepEqual(consumers.at(-1), ['card', null]);
 });
+
+test('progress and selection updates do not materialize the camera catalog', (t) => {
+  const { controls } = panel(t);
+  const state = {
+    enabled: true,
+    count: 27936,
+    get cameras() {
+      assert.fail('unnecessary full catalog read');
+    },
+  };
+  controls._renderCctvState(state);
+  state.activeCameraId = camera.id;
+  state.activeCamera = camera;
+  controls._renderCctvState(state);
+  state.count = 0;
+  assert.equal(presentCctvPanel(state, false).toggleDisabled, true);
+  assert.match(
+    presentCctvPanel({ cameras: [camera] }, true).meta,
+    /1 camera loaded/,
+  );
+});
