@@ -28,7 +28,11 @@
 // The element is injected rather than constructed so the whole state machine
 // is testable without a DOM. In the app the default factory is used.
 
-import { claimAudio, releaseAudio } from './audioOwnership.js';
+import {
+  claimAudio,
+  isAudioLeaseCurrent,
+  releaseAudio,
+} from './audioOwnership.js';
 import { msg } from '../i18n/marker.js';
 
 export const ATC_AUDIO_OWNER = 'atc';
@@ -149,7 +153,18 @@ export function createAtcAudio(options = {}) {
         // Renew rather than re-claim: this controller may already hold the
         // audio (a station change), and a plain claim would fire its own
         // onRevoked and stop the playback it just started.
-        lease = claimAudio(ATC_AUDIO_OWNER, { onRevoked, renew: lease });
+        const claimed = claimAudio(ATC_AUDIO_OWNER, {
+          onRevoked,
+          renew: lease,
+        });
+        // The incumbent's stop callback runs inside that claim and may claim
+        // the audio itself (a producer restarting after being told to stop).
+        // Then the lease just issued is already stale, `onRevoked` has
+        // already silenced this element and reported idle, and the live owner
+        // is someone else: ATC did not get the audio, so it must not say it
+        // is playing.
+        if (!isAudioLeaseCurrent(claimed)) return false;
+        lease = claimed;
         set(ATC_AUDIO_STATE.PLAYING);
         return true;
       } catch (cause) {

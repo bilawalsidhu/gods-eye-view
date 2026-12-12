@@ -8,6 +8,7 @@ import {
   audioOwner,
   claimAudio,
   isAudioFree,
+  isAudioLeaseCurrent,
   resetAudioOwnership,
 } from './audioOwnership.js';
 
@@ -87,6 +88,30 @@ test('ATC starting stops whatever was already playing', async () => {
   await atc.play(URL_A);
   assert.equal(radioStopped, 1);
   assert.equal(audioOwner(), 'atc');
+});
+
+test('a producer that restarts itself while ATC takes the audio wins, and ATC does not report playing', async () => {
+  // Radio's stop path may immediately start something of its own (a station
+  // fallback). That claim runs inside ATC's claim, so ATC's lease is already
+  // stale when claimAudio returns. ATC must see that: reporting PLAYING with
+  // `true` while another owner holds the audio is a lie the panel would draw.
+  const restarted = [];
+  claimAudio('radio', {
+    onRevoked: () => {
+      restarted.push(claimAudio('radio-restarted'));
+    },
+  });
+  const element = fakeAudio();
+  const atc = createAtcAudio({ createAudio: () => element });
+  assert.equal(await atc.play(URL_A), false, 'ATC lost the handoff');
+  assert.equal(audioOwner(), 'radio-restarted');
+  assert.equal(atc.getState().state, ATC_AUDIO_STATE.IDLE);
+  assert.equal(atc.getState().url, null);
+  assert.equal(element.paused, true, 'the stream must not keep sounding');
+  // ATC holds no lease, so stopping it cannot free the new owner's claim.
+  atc.stop();
+  assert.equal(audioOwner(), 'radio-restarted');
+  assert.equal(isAudioLeaseCurrent(restarted[0]), true);
 });
 
 test('something else starting stops ATC, without ATC having to watch for it', async () => {
