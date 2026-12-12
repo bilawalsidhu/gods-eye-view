@@ -4,6 +4,7 @@ import test from 'node:test';
 import { nextTick } from 'vue';
 import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
+import { until } from '../testSupport/until.mjs';
 import { readFileSync } from 'node:fs';
 import {
   cloudFigure,
@@ -727,9 +728,7 @@ async function startDayStep(t) {
     },
     waitForEnd() {
       assert.equal(day.done(), true);
-      return t.waitFor(() => assert.ok(!document.querySelector('.gev-guide')), {
-        timeout: 5000,
-      });
+      return until(() => !document.querySelector('.gev-guide'));
     },
   };
 }
@@ -1111,6 +1110,9 @@ test('without place controls the Esri notes name Remove, which a run has, not CL
   f.layer.setBox(BOX);
   f.catalog.resolveLast();
   await settle();
+  // A swipe borrows Esri; IMAGE drapes on Google 3D.
+  f.layer.setMode('basemap');
+  await settle();
   active = 'esri-imagery';
   controller.lease.settle({ status: 'ready', activeId: active });
   await settle();
@@ -1136,6 +1138,12 @@ test('the notice line shows the refusal, then errors, then CLEAR, then the Esri 
   f.catalog.resolveLast();
   await settle();
   assert.equal(hint.textContent, '← → preview · S shows the focused day');
+  // IMAGE drapes on Google 3D; a swipe borrows Esri, and IMAGE hands it back.
+  controller.lease.settle({ status: 'ready', activeId: active });
+  await settle();
+  assert.equal(noticeText.textContent, '');
+  f.layer.setMode('basemap');
+  await settle();
   active = 'esri-imagery';
   controller.lease.settle({ status: 'ready', activeId: active });
   await settle();
@@ -1144,6 +1152,9 @@ test('the notice line shows the refusal, then errors, then CLEAR, then the Esri 
     'Imagery on Esri · Google 3D returns when cleared',
   );
   assert.equal(notice.classList.contains('info'), true);
+  f.layer.setMode('image');
+  await settle();
+  assert.equal(noticeText.textContent, '');
   f.layer.setBox({ west: 0, south: 0, east: 20, north: 20 });
   assert.equal(
     noticeText.textContent,
@@ -1244,6 +1255,9 @@ test('the divider exists only while a swipe is live, labelled A / B or IMAGE / B
   swap.click();
   assert.equal(f.snap().swapped, false, 'no swipe, nothing to swap');
   f.layer.setMode('basemap');
+  // The swipe takes its own lease once IMAGE's is handed back.
+  await settle();
+  await f.settleLease();
   assert.equal(f.splits.length, 1);
   assert.deepEqual(labels(), ['IMAGE', 'BASEMAP']);
   assert.equal(f.splits[0].options.id, 'recent-imagery-split-line');
@@ -1497,6 +1511,8 @@ test('destroy returns every listener, the divider and the list tab', async (t) =
   await f.ready();
   await f.settleLease();
   f.layer.setMode('basemap');
+  await settle();
+  await f.settleLease();
   const split = f.splits.at(-1);
   f.readout.destroy();
   assert.equal(split.destroyed, true);

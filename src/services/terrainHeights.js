@@ -61,10 +61,10 @@ export function createTerrainHeights({
       : DEFAULT_MAX_CACHE_ENTRIES;
 
   /**
-   * Rounded coordinate -> entry, keyed by `readKey(lat, lon)`. Write through
-   * `cacheStore` and read hits through `cacheTouch` to keep eviction
-   * least-recently-used.
-   * @type {Map<number|string, {ellipsoid: number, source: 'reearth'|'geoid-fallback', elevation?: number, retryAt?: number}>}
+   * Rounded coordinate -> its node (the entry and its place in the recency
+   * list), keyed by `readKey(lat, lon)`. Write through `cacheStore` and read
+   * hits through `cacheTouch` to keep eviction least-recently-used.
+   * @type {Map<number|string, LruNode>}
    */
   const cache = new Map();
 
@@ -92,9 +92,37 @@ export function createTerrainHeights({
   }
 
   /**
-   * Store an entry and drop the coldest ones once past the cap. `Map` iterates
-   * in insertion order, so deleting the first key evicts the least recently
-   * used provided every write and every consumer read re-inserts its key.
+   * Recency, least recent first: a list linked through each key's node,
+   * `oldest` to `newest`. A store or a read moves the node to `newest`, and
+   * eviction drops `oldest`: both constant time, and a read changes two
+   * links rather than moving its key to the end of `cache`.
+   * @type {LruNode|null}
+   */
+  let oldest = null;
+  /** @type {LruNode|null} */
+  let newest = null;
+
+  /** Take `node` out of the recency list. */
+  function unlink(node) {
+    if (node.older) node.older.newer = node.newer;
+    else oldest = node.newer;
+    if (node.newer) node.newer.older = node.older;
+    else newest = node.older;
+    node.older = node.newer = null;
+  }
+
+  /** Put `node` at the newest end of the recency list. */
+  function linkNewest(node) {
+    node.older = newest;
+    node.newer = null;
+    if (newest) newest.newer = node;
+    else oldest = node;
+    newest = node;
+  }
+
+  /**
+   * Store an entry and drop the coldest ones once past the cap: the least
+   * recently stored or read.
    *
    * Recency rather than plain insertion order because revisits here are
    * spatial: a session comes back to cells near where it already was, so the
@@ -104,12 +132,18 @@ export function createTerrainHeights({
    * @param {{ellipsoid: number, source: 'reearth'|'geoid-fallback', elevation?: number, retryAt?: number}} entry
    */
   function cacheStore(key, entry) {
-    cache.delete(key);
-    cache.set(key, entry);
-    while (cache.size > CACHE_MAX_ENTRIES) {
-      const coldest = cache.keys().next().value;
-      if (coldest === undefined) break;
-      cache.delete(coldest);
+    let node = cache.get(key);
+    if (node) unlink(node);
+    else {
+      node = new LruNode(key);
+      cache.set(key, node);
+    }
+    node.entry = entry;
+    linkNewest(node);
+    while (cache.size > CACHE_MAX_ENTRIES && oldest) {
+      const coldest = oldest;
+      unlink(coldest);
+      cache.delete(coldest.key);
     }
   }
 
@@ -120,11 +154,13 @@ export function createTerrainHeights({
    * @returns {{ellipsoid: number, source: 'reearth'|'geoid-fallback', elevation?: number, retryAt?: number}|undefined}
    */
   function cacheTouch(key) {
-    const entry = cache.get(key);
-    if (entry === undefined) return undefined;
-    cache.delete(key);
-    cache.set(key, entry);
-    return entry;
+    const node = cache.get(key);
+    if (node === undefined) return undefined;
+    if (node !== newest) {
+      unlink(node);
+      linkNewest(node);
+    }
+    return node.entry;
   }
 
   /**
@@ -161,6 +197,28 @@ export function createTerrainHeights({
    */
   function cachedRealEllipsoidalGround(lat, lon) {
     const entry = cacheTouch(readKey(lat, lon));
+    return entry && entry.source === 'reearth' ? entry.ellipsoid : null;
+  }
+
+  /**
+   * `cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000)` for a
+   * coarse cell given by its 3-decimal indices (`fixedIndex(deg, 3)`), the
+   * same entry by the same key: `fixedIndex(i / 1000, 5)` is `i * 100` for
+   * every index in range. Takes integers so a per-frame caller passes no
+   * fractional degrees.
+   * @param {number} latIndex
+   * @param {number} lonIndex
+   * @returns {number|null}
+   */
+  function cachedRealEllipsoidalGroundAtCell(latIndex, lonIndex) {
+    const latKey = latIndex * 100;
+    const lonKey = lonIndex * 100;
+    if (
+      !(Math.abs(latKey) < CELL_INDEX_LIMIT) ||
+      !(Math.abs(lonKey) < CELL_INDEX_LIMIT)
+    )
+      return cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
+    const entry = cacheTouch(latKey * 1e8 + lonKey);
     return entry && entry.source === 'reearth' ? entry.ellipsoid : null;
   }
 
@@ -373,15 +431,23 @@ export function createTerrainHeights({
     // (up to 64 points) to the geoid fallback.
     return work.map((item) => {
       const { ellipsoid, source } =
-        cache.get(item.slot) || resolvedThisCall.get(item.slot);
+        cache.get(item.slot)?.entry || resolvedThisCall.get(item.slot);
       return { ellipsoid, source };
     });
   }
 
-  signal?.addEventListener('abort', () => cache.clear(), { once: true });
+  signal?.addEventListener(
+    'abort',
+    () => {
+      cache.clear();
+      oldest = newest = null;
+    },
+    { once: true },
+  );
   return {
     cachedEllipsoidalGround,
     cachedRealEllipsoidalGround,
+    cachedRealEllipsoidalGroundAtCell,
     cachedRealOrthometricGround,
     resolveEllipsoidalGround,
   };
@@ -397,4 +463,18 @@ function realEntry(result) {
   const entry = { ellipsoid: result.ellipsoid, source: 'reearth' };
   if (Number.isFinite(result.elevation)) entry.elevation = result.elevation;
   return entry;
+}
+
+/** A cached key's entry and its neighbours in the recency list. */
+class LruNode {
+  /** @param {number|string} key */
+  constructor(key) {
+    this.key = key;
+    /** @type {{ellipsoid: number, source: 'reearth'|'geoid-fallback', elevation?: number, retryAt?: number}|null} */
+    this.entry = null;
+    /** @type {LruNode|null} */
+    this.older = null;
+    /** @type {LruNode|null} */
+    this.newer = null;
+  }
 }

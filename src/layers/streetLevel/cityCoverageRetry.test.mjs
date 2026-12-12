@@ -12,7 +12,16 @@ import {
   cityMarkerScene,
 } from '../../testSupport/cityMarkerScene.mjs';
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+import { until } from '../../testSupport/until.mjs';
+
+/** Counts the coverage reads that have finished: each ends with state.notify. */
+function finishedReads(h) {
+  const reads = { done: 0 };
+  h.state.notify = () => {
+    reads.done += 1;
+  };
+  return reads;
+}
 
 test('provider scope: KartaView lit shows only KartaView cities and never asks Panoramax or the Mapillary overview', async (t) => {
   const calls = { kartaview: 0, panoramax: 0, overview: 0 };
@@ -51,8 +60,9 @@ test('provider scope: KartaView lit shows only KartaView cities and never asks P
       },
     ],
   });
+  const reads = finishedReads(h);
   h.markers.attach(h.viewer);
-  await flush();
+  await until(() => reads.done === 1);
   const observed = { names: h.names(), ...calls };
   assert.deepEqual(
     observed,
@@ -148,11 +158,12 @@ test('partial coverage: own coverage marked partial is read again after the retr
       },
     },
   });
+  const finished = finishedReads(h);
   h.markers.attach(h.viewer);
-  await flush();
+  await until(() => finished.done === 1);
   t.mock.timers.tick(COVERAGE_RETRY_MS);
   h.markers.update();
-  await flush();
+  await until(() => finished.done === 2);
   const observed = { reads, names: h.names() };
   assert.deepEqual(
     observed,

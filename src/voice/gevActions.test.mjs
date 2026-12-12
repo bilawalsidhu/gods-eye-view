@@ -1,6 +1,7 @@
 import { createReferentRegistry } from './referents.js';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 import { test } from 'node:test';
+import { turns, until } from '../testSupport/until.mjs';
 import { useRunsStore } from '../ui/stores/runs.js';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -485,18 +486,23 @@ const settledYet = (promise) => {
   return () => settled;
 };
 
-test('a tilt in the same reply as a fly-to waits for the flight to land', async () => {
+test('a tilt in the same reply as a fly-to waits for the flight to land', async (t) => {
   const { viewer, styleManager, order, flights } = tiltAfterFlightHarness();
   const runner = createGevActionRunner({
     viewer,
     styleManager,
     dataManager: fakeVoiceManager(),
   });
+  // The flight and lookup deadlines run out only when the test moves the clock.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const fly = await runner('fly_to_location', { locationId: 'austin' });
   assert.equal(fly.ok, true);
   const tilt = runner('move_camera', { motion: 'tilt', pitchDeg: -45 });
   const tiltDone = settledYet(tilt);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await turns();
+  // A millisecond short of the motion's 20 s wait for the flight.
+  t.mock.timers.tick(19_999);
+  await turns();
   assert.equal(tiltDone(), false, 'the tilt must wait while the camera flies');
   assert.equal(
     order.slice(order.indexOf('fly')).includes('cancel'),
@@ -509,7 +515,9 @@ test('a tilt in the same reply as a fly-to waits for the flight to land', async 
   assert.equal(result.motion, 'tilt');
 });
 
-test('a tilt waits through a geocoded fly-to search, then for its flight', async () => {
+test('a tilt waits through a geocoded fly-to search, then for its flight', async (t) => {
+  // The flight and lookup deadlines run out only when the test moves the clock.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const { viewer, styleManager } = tiltAfterFlightHarness();
   let finishSearch;
   let landFlight;
@@ -528,11 +536,15 @@ test('a tilt waits through a geocoded fly-to search, then for its flight', async
   const fly = runner('fly_to_location', { query: 'Somewhere Far' });
   const tilt = runner('move_camera', { motion: 'tilt', pitchDeg: -45 });
   const tiltDone = settledYet(tilt);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await turns();
+  // A millisecond short of the 20 s lookup deadline.
+  t.mock.timers.tick(19_999);
+  await turns();
   assert.equal(tiltDone(), false, 'the tilt must wait for the place lookup');
   finishSearch();
   assert.equal((await fly).ok, true);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  // Still inside the 20 s wait, which covers a flight not yet seen to start.
+  await turns();
   assert.equal(tiltDone(), false, 'the tilt must wait for the flight too');
   landFlight();
   assert.equal((await tilt).ok, true);
@@ -1124,7 +1136,7 @@ test('a motion refuses when the flight a later failed lookup replaced was cancel
   assert.match(result.error, /did not arrive/);
 });
 
-test("a stale motion does not follow a newer reply's fly-to", async () => {
+test("a stale motion does not follow a newer reply's fly-to", async (t) => {
   const { viewer, styleManager, flights } = tiltAfterFlightHarness();
   const runner = createGevActionRunner({
     viewer,
@@ -1136,6 +1148,8 @@ test("a stale motion does not follow a newer reply's fly-to", async () => {
     (await runner('fly_to_location', { locationId: 'austin' })).ok,
     true,
   );
+  // The 20 s give-up never runs out: only the cancelled flight can end it.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const moved = runner(
     'move_camera',
     { motion: 'orbit' },
@@ -1148,10 +1162,11 @@ test("a stale motion does not follow a newer reply's fly-to", async () => {
     true,
   );
   flights[0].cancel();
-  // The newer flight never lands here: following it would hold this answer.
+  // The newer flight never lands here: following it would hold this answer,
+  // so it is answered before the next turn of the event loop.
   const result = await Promise.race([
     moved,
-    new Promise((resolve) => setTimeout(() => resolve('still waiting'), 50)),
+    new Promise((resolve) => setImmediate(() => resolve('still waiting'))),
   ]);
   assert.notEqual(result, 'still waiting');
   assert.equal(result.ok, false);
@@ -9195,6 +9210,12 @@ test('run_workflow starts the named workflow on the workflows the app passed', a
   assert.equal(result.say, '3 cameras.');
   assert.equal(started[0].workflowId, 'live_cameras');
   assert.equal(started[0].origin, 'voice');
+  await runner(
+    'run_workflow',
+    { workflow: 'live cameras', where: 'view' },
+    { textChat: true },
+  );
+  assert.equal(started[1].origin, 'chat', 'typed chat runs say chat');
 });
 
 test('a partial analyst card shows one partial chip', () => {
@@ -13640,6 +13661,11 @@ test('multi-layer show=only and show=hide keep explicit layers and emit a clean 
 });
 
 test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination coverage, and reports loading on timeout', async (t) => {
+  // The 12 s coverage wait runs out only when the test moves the clock.
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: 1_800_000_000_000,
+  });
   const query = {
     layers: ['ais-live-vessels'],
     scope: { kind: 'region', name: 'Strait of Hormuz' },
@@ -13656,8 +13682,9 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   });
 
   const pending = run('analyst_query', query);
-  await new Promise((r) => setTimeout(r, 20));
-  assert.ok(viewer.flights.length >= 1, 'auto-fly moves camera to Hormuz');
+  // Auto-fly moves the camera to Hormuz.
+  await until(() => viewer.flights.length >= 1);
+  await turns();
 
   setSnapshot({ lastUpdate: Date.now(), appliedGeneration: 2 });
   emitActivity({ type: 'data-updated', layerId: 'ais-live-vessels' });
@@ -13665,7 +13692,7 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   pending.then(() => {
     settledEarly = true;
   });
-  await new Promise((r) => setTimeout(r, 20));
+  await turns();
   assert.equal(settledEarly, false, 'stale SF snapshot must not settle Hormuz');
 
   setSnapshot(
@@ -13688,8 +13715,20 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   const cold = makeAisCoverageRunner(t, {
     camera: { lat: 37.77, lon: -122.42, height: 500_000 },
     appliedArea: SF_BBOX,
+    withActivity: true,
   });
-  const loading = await cold.run('analyst_query', query);
+  const coldPending = cold.run('analyst_query', query);
+  let coldSettled = false;
+  coldPending.then(() => {
+    coldSettled = true;
+  });
+  await until(() => cold.viewer.flights.length >= 1);
+  await turns();
+  t.mock.timers.tick(11_999);
+  await turns();
+  assert.equal(coldSettled, false, 'still waiting for Hormuz coverage');
+  t.mock.timers.tick(1);
+  const loading = await coldPending;
   assert.equal(loading.ok, true);
   assert.equal(loading.coverageStatus, 'loading');
   assert.equal(loading.complete, false);
@@ -13703,7 +13742,12 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
 });
 
 test('clear_spotlight during a pending analyst_query loading wait cancels cleanly even when Spotlight was inactive', async (t) => {
-  const { run } = makeAisCoverageRunner(t, {
+  // The 12 s coverage wait cannot run out first: only the test moves the clock.
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: 1_800_000_000_000,
+  });
+  const { run, viewer } = makeAisCoverageRunner(t, {
     camera: { lat: 37.77, lon: -122.42, height: 500_000 },
     appliedArea: SF_BBOX,
     withActivity: true,
@@ -13716,7 +13760,9 @@ test('clear_spotlight during a pending analyst_query loading wait cancels cleanl
     filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
     show: 'highlight',
   });
-  await new Promise((r) => setTimeout(r, 20));
+  // The query has flown to Hormuz and waits for its coverage.
+  await until(() => viewer.flights.length >= 1);
+  await turns();
   assert.equal((await run('clear_spotlight', {})).ok, true);
 
   const cancelled = await pending;
