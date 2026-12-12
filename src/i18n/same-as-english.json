@@ -343,7 +343,9 @@
     "Name",
     "Turbine",
     "{value} ft",
-    "{value} kt"
+    "{value} kt",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "es": [
     "1 min/s",
@@ -567,7 +569,9 @@
     "{n} km²",
     "{value} ft",
     "{value} kt",
-    "Civil"
+    "Civil",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "fr": [
     "1 min/s",
@@ -870,7 +874,9 @@
     "{value} ft",
     "{value} kt",
     "Civil",
-    "Photo"
+    "Photo",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "it": [
     "1 min/s",
@@ -1140,7 +1146,9 @@
     "Zoom",
     "{count} files ({features})",
     "{value} ft",
-    "{value} kt"
+    "{value} kt",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "ja": [
     "1090 MHz",
@@ -1244,7 +1252,9 @@
     "{n} ha",
     "{n} km²",
     "{value} ft",
-    "{value} kt"
+    "{value} kt",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "pt": [
     "1 min/s",
@@ -1471,7 +1481,9 @@
     "Zoom",
     "{value} ft",
     "{value} kt",
-    "Civil"
+    "Civil",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "ru": [
     "1900–1945",
@@ -1751,7 +1763,9 @@
     "Polygon",
     "Jet",
     "{value} ft",
-    "Civil"
+    "Civil",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "uk": [
     "1900–1945",
@@ -1897,7 +1911,9 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1993,7 +2009,9 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{n} km²"
+    "{n} km²",
+    "{name} + {km} km",
+    "{name} − {km} km"
   ],
   "he": [
     "1090 MHz",

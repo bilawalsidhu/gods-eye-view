@@ -9,6 +9,7 @@ import {
   dequantizeBox,
   tenMetreAllowed,
 } from '../layers/recentImagery/model.js';
+import { mapViewInsets } from './mapViewInsets.js';
 
 export const IMAGERY_LAYER = 'recent-imagery';
 /** Recent Imagery's workflow (src/app/recentImageryWorkflow.js). */
@@ -77,7 +78,7 @@ export async function showImageryHere(card, dataManager) {
       console.warn('[RecentImageryHere] turning the layer on failed:', error);
     }
   }
-  if (accepted) await layer.flyToBox?.();
+  if (accepted) await layer.flyToBox?.({ insetsFor: mapViewInsets });
   return accepted;
 }
 
@@ -160,6 +161,6 @@ export async function showPassImagery(place, pick, dataManager) {
       console.warn('[RecentImageryHere] turning the layer on failed:', error);
     }
   }
-  await layer.flyToBox?.();
+  await layer.flyToBox?.({ insetsFor: mapViewInsets });
   return true;
 }

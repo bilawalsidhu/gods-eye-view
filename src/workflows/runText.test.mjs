@@ -41,6 +41,23 @@ test('a live workflow’s refusal shows as it came, already in the page’s lang
   assert.equal(runStatusText(failed('refused', '')), 'Fehlgeschlagen');
 });
 
+test('a shrink that leaves nothing names its buffer in the page’s language', (t) => {
+  t.after(() => setLocale('en'));
+  const run = {
+    status: 'failed',
+    error: {
+      code: 'refused',
+      message: 'A −0.5 km buffer leaves nothing of this area',
+      text: 'A {km} km buffer leaves nothing of this area',
+      values: { km: -0.5 },
+    },
+  };
+  setLocale('en');
+  assert.equal(runStatusText(run), 'A −0.5 km buffer leaves nothing of this area');
+  setLocale('de');
+  assert.equal(runStatusText(run), 'Ein Puffer von −0,5 km lässt nichts von diesem Gebiet übrig');
+});
+
 test('a run’s name: the person’s own, else its place and workflow', () => {
   const run = { title: 'Imaging passes', placeName: 'Area 3', resolvedInput: { scope: { kind: 'aoi', geometry: 'polygon' } } };
   assert.equal(runName(run), 'Area 3 · Imaging passes');
@@ -101,4 +118,27 @@ test('a run’s settings in words, in its controls’ order, only those shown', 
 test('a run ran when it last started; a queued one when it was made', () => {
   assert.equal(runRanAt({ createdAt: 1000, startedAt: 5000 }), 5000);
   assert.equal(runRanAt({ createdAt: 1000, startedAt: null }), 1000);
+});
+
+test('a buffered run’s name says how far its place grew or shrank', () => {
+  const run = (km) => ({ title: 'Recent imagery', placeName: 'Lake Tahoe', resolvedInput: { params: { buffer_km: km }, scope: { kind: 'aoi', geometry: 'polygon' } } });
+  assert.equal(runName(run(2)), 'Lake Tahoe + 2 km · Recent imagery');
+  assert.equal(runName(run(-1)), 'Lake Tahoe − 1 km · Recent imagery');
+  assert.equal(runName(run(0)), 'Lake Tahoe · Recent imagery');
+  assert.equal(runName(run(2.5)), 'Lake Tahoe + 2.5 km · Recent imagery');
+  assert.equal(runName({ ...run(2), name: 'Tahoe watch' }), 'Tahoe watch', 'the person’s own name stays');
+});
+
+test('a run’s settings in words list its buffer', () => {
+  const def = { controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }] };
+  assert.equal(runSettingsText(def, { hours: 24, buffer_km: 2 }), 'Hours 24, Buffer +2 km');
+  assert.equal(runSettingsText(def, { hours: 24, buffer_km: -1.5 }), 'Hours 24, Buffer −1.5 km');
+  assert.equal(runSettingsText(def, { hours: 24, buffer_km: 0 }), 'Hours 24');
+  assert.equal(runSettingsText(def, { hours: 24 }), 'Hours 24');
+});
+
+test('a run’s settings leave out a control for unbuffered runs when it had a buffer', () => {
+  const def = { controls: [{ param: 'radiusKm', kind: 'number', label: 'Radius', default: 2, unbuffered: true }] };
+  assert.equal(runSettingsText(def, { radiusKm: 10, buffer_km: 1 }), 'Buffer +1 km');
+  assert.equal(runSettingsText(def, { radiusKm: 10 }), 'Radius 10');
 });

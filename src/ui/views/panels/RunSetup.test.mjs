@@ -47,15 +47,24 @@ const found = defineTool({
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function mount(t, { controls = [] } = {}) {
+function mount(t, { controls = [], geometry = ['polygon'] } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'dark_ships',
     tool: 'find_ships',
     title: 'Dark ships',
     group: 'detect',
-    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon'] },
+    appliesTo: { scopes: ['aoi', 'scene'], geometry },
     controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }, ...controls],
+  });
+  // As Next pass of a satellite: only the place's centre counts.
+  registry.register({
+    workflowId: 'next_pass',
+    tool: 'find_ships',
+    title: 'Next pass',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi', 'scene'], geometry: ['polygon', 'point'] },
+    buffer: false,
   });
   const runs = createRuns({ registry, catalog: composeCatalog({ tools: [found] }) });
   const pinia = createPinia();
@@ -65,13 +74,23 @@ function mount(t, { controls = [] } = {}) {
   store.connect({ runs, registry, scopes: () => places });
   t.after(() => store.connect(null));
   document.body.replaceChildren();
-  const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
-  app.mount(document.body.appendChild(document.createElement('div')));
+  let app;
+  const mountPanel = () => {
+    app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+    app.mount(document.body.appendChild(document.createElement('div')));
+  };
+  mountPanel();
   t.after(() => app.unmount());
   return {
     store,
     runs,
     display,
+    // As leaving the Runs tab and coming back: the panel mounts afresh.
+    remount: () => {
+      app.unmount();
+      document.body.replaceChildren();
+      mountPanel();
+    },
     setPlaces: (next) => {
       places = next;
     },
@@ -126,10 +145,11 @@ test('Edit says what it edits, Update this run changes the same run, and Back an
   assert.notEqual(store.runs[0].runId, run.runId);
 });
 
-test('Runs on offers New area with the shapes that fit; it draws one and comes back with it picked, marked just drawn', async (t) => {
+test('Runs on offers New area: a Box starts at once, the other shapes that fit a click away; it comes back with the shape picked, marked just drawn', async (t) => {
   const { store, display, setPlaces } = mount(t);
   let finish;
   const asked = [];
+  const switched = [];
   display.connect({
     drawOnce: (options) => {
       asked.push(options);
@@ -137,6 +157,7 @@ test('Runs on offers New area with the shapes that fit; it draws one and comes b
         finish = resolve;
       });
     },
+    setDrawShape: (shape) => switched.push(shape),
   });
   store.openSetup('dark_ships');
   await nextTick();
@@ -149,22 +170,29 @@ test('Runs on offers New area with the shapes that fit; it draws one and comes b
   select.dispatchEvent(new Event('change'));
   await nextTick();
   assert.equal(store.setupScopeKey, 'view', 'New area is not a place');
-  // Draw's pictograms in one row, each named for screen readers and tips.
+  assert.deepEqual(asked, [{ shape: 'rect', openCard: false }], 'a Box starts at once');
+  assert.equal($('.workflow-scope__select').value, '__new_area', 'Runs on shows New area while it draws');
+  // Draw's pictograms in one row, Box first, each named for screen readers and tips.
   assert.deepEqual(
-    $$('[data-new-area-shape]').map((el) => [el.dataset.newAreaShape, el.getAttribute('aria-label'), text(el)]),
+    $$('[data-new-area-shape]').map((el) => [el.dataset.newAreaShape, el.getAttribute('aria-label'), text(el), el.getAttribute('aria-pressed')]),
     [
-      ['area', 'Area', 'pentagon'],
-      ['rect', 'Box', 'crop_square'],
-      ['free', 'Freehand', 'gesture'],
+      ['rect', 'Box', 'crop_square', 'true'],
+      ['area', 'Area', 'pentagon', 'false'],
+      ['free', 'Freehand', 'gesture', 'false'],
     ],
   );
-  $('[data-new-area-shape="rect"]').click();
-  await nextTick();
-  assert.deepEqual(asked, [{ shape: 'rect', openCard: false }]);
   const banner = $('[data-setup-drawing]');
-  assert.match(text(banner), /Draw the new area for Dark ships/);
-  assert.equal(Boolean($('[data-setup-action="cancel-drawing"]')), true);
-  assert.equal(Boolean($('.run-setup__form')), false, 'the form waits for the shape');
+  assert.equal(text(banner), 'Drawing a box: drag on the map. Cancel');
+  assert.equal(text($('[data-setup-action="cancel-drawing"]')), 'Cancel');
+  assert.equal(Boolean($('.run-setup__foot')), false, 'Run waits for the shape');
+  assert.equal(Boolean($('[data-param="hours"]')), false, 'and so do the options');
+  // Another shape is one click away: Draw switches to it and keeps waiting.
+  $('[data-new-area-shape="area"]').click();
+  await nextTick();
+  assert.deepEqual(switched, ['area']);
+  assert.equal(asked.length, 1, 'the same drawing, not a new one');
+  assert.equal($('[data-new-area-shape="area"]').getAttribute('aria-pressed'), 'true');
+  assert.match(text($('[data-setup-drawing]')), /^Drawing an area: click its corners on the map\./);
 
   setPlaces([drawnOption('m4', 'Area 4'), VIEW]);
   finish('m4');
@@ -193,6 +221,7 @@ test('New area’s colour: a circle at the end of the shapes opens Draw’s colo
   circle.click();
   await nextTick();
   assert.equal(circle.getAttribute('aria-expanded'), 'true');
+  assert.equal($('.run-setup__colors').hasAttribute('data-owns-escape'), true, 'Esc closes the colours, not the drawing');
   const swatches = $$('.run-setup__colors [role="radio"]');
   assert.deepEqual(
     swatches.map((el) => el.dataset.color),
@@ -226,6 +255,10 @@ test('New area’s colours pop over the row from the circle, as a reaction picke
   // The shapes fill the row's width, and the options sit flush with Runs on.
   assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action'), /flex: 1 1 0;/);
   assert.match(rule('.run-setup .run-setup__options'), /padding-left: 0;/);
+  // The shape being drawn is pressed in the accent, as Detail's pick is;
+  // Cancel is a word in the banner's line.
+  assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed'), /background: var\(--accent\);/);
+  assert.match(rule('.run-setup .run-setup__cancel-drawing'), /text-decoration: underline;/);
   document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
   await nextTick();
   assert.equal(Boolean($('.run-setup__colors')), false, 'a click elsewhere closes it');
@@ -249,13 +282,43 @@ test('Cancel drawing puts Setup back on the place it had', async (t) => {
   select.value = '__new_area';
   select.dispatchEvent(new Event('change'));
   await nextTick();
-  $('[data-new-area-shape="area"]').click();
-  await nextTick();
   $('[data-setup-action="cancel-drawing"]').click();
   await tick();
   await nextTick();
   assert.equal(Boolean($('[data-setup-drawing]')), false);
   assert.equal($('.workflow-scope__select').value, 'view');
+});
+
+test('a place picked while New area draws ends the drawing and takes that place', async (t) => {
+  const { store, display, setPlaces } = mount(t);
+  setPlaces([VIEW, drawnOption('m-a', 'Area A')]);
+  store.publishScopes([VIEW, drawnOption('m-a', 'Area A')]);
+  let finish;
+  const toggles = [];
+  display.connect({
+    drawOnce: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    toggleDraw: () => (toggles.push(true), finish(null)),
+  });
+  display.publishDraw({ active: true });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  assert.equal(Boolean($('[data-setup-drawing]')), true);
+  const key = store.scopeOptions.find((option) => option.markId === 'm-a').key;
+  select.value = key;
+  select.dispatchEvent(new Event('change'));
+  await tick();
+  await nextTick();
+  assert.equal(Boolean($('[data-setup-drawing]')), false, 'the drawing ends');
+  assert.equal(toggles.length, 1, 'Draw goes off');
+  assert.equal($('.workflow-scope__select').value, key);
+  assert.equal(store.setupScopeKey, key);
 });
 
 test('Setup filters places once there are more than 10', async (t) => {
@@ -355,4 +418,245 @@ test('Setup opened on a place ends a New area still drawing', async (t) => {
   await tick();
   await nextTick();
   assert.equal(store.setupScopeKey, 'view', 'a late shape does not take over');
+});
+
+const placeOf = (key, name, geometry, positions) => ({
+  key,
+  label: name,
+  markId: `m-${key}`,
+  scope: { kind: 'aoi', geometry, positions, name, markId: `m-${key}`, drawn: true },
+});
+const AREA_A = placeOf('a', 'Area A', 'polygon', drawnOption('x', 'A').scope.positions);
+const AREA_B = placeOf('b', 'Area B', 'polygon', drawnOption('x', 'B').scope.positions);
+const LINE = placeOf('l', 'Line 1', 'line', [
+  { lat: 51.9, lon: 4.0 },
+  { lat: 52.0, lon: 4.3 },
+]);
+const PIN = placeOf('p', 'Pin 1', 'point', [{ lat: 51.9, lon: 4.0 }]);
+const bufferRow = () => $('[data-param="buffer_km"]');
+const bufferSlider = () => $('[data-param="buffer_km"] input[type="range"]');
+const bufferValue = () => text($('[data-param="buffer_km"] .data-toggle-slider-value'));
+const bufferTicks = () => $$('[data-param="buffer_km"] .data-toggle-slider-tick').map(text);
+async function pick(store, key) {
+  store.setupScopeKey = key;
+  await nextTick();
+}
+/** Slide the Buffer to its stop at `index`. */
+async function slideBuffer(index) {
+  const input = bufferSlider();
+  input.value = String(index);
+  input.dispatchEvent(new Event('input'));
+  await nextTick();
+}
+/** A drawn square `side` km wide near Rotterdam. */
+function squarePlace(key, name, side) {
+  const dLat = side / 2 / 111.32;
+  const dLon = side / 2 / (111.32 * Math.cos((52 * Math.PI) / 180));
+  return placeOf(key, name, 'polygon', [
+    { lat: 52 - dLat, lon: 4 - dLon },
+    { lat: 52 - dLat, lon: 4 + dLon },
+    { lat: 52 + dLat, lon: 4 + dLon },
+    { lat: 52 + dLat, lon: 4 - dLon },
+  ]);
+}
+const LAKE = squarePlace('lake', 'Lake', 16);
+const POND = squarePlace('pond', 'Pond', 3);
+
+test('shows Buffer for a drawn area, a line and a point, not for the view', async (t) => {
+  const { store, setPlaces } = mount(t, { geometry: ['polygon', 'line', 'point'] });
+  setPlaces([VIEW, AREA_A, LINE, PIN]);
+  store.publishScopes([VIEW, AREA_A, LINE, PIN]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  assert.ok(bufferSlider(), 'a drawn area has a Buffer');
+  assert.equal(bufferRow().dataset.controlKind, 'slider', 'the Data Layers slider row');
+  assert.match(text($('[data-param="buffer_km"] .data-toggle-slider-label')), /^Buffer$/);
+  assert.equal(bufferValue(), 'None', 'no buffer until one is set');
+  await pick(store, 'l');
+  assert.ok(bufferSlider(), 'a line has a Buffer');
+  await pick(store, 'p');
+  assert.ok(bufferSlider(), 'a point has a Buffer');
+  await pick(store, 'view');
+  assert.equal(bufferSlider(), null, 'the view has none');
+});
+
+test('Buffer is hidden for Next pass of a satellite', async (t) => {
+  const { store, setPlaces } = mount(t);
+  setPlaces([VIEW, AREA_A]);
+  store.publishScopes([VIEW, AREA_A]);
+  store.openSetup('next_pass', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  assert.equal(bufferSlider(), null);
+});
+
+test('an area’s Buffer steps −5 … +50 km through None, the value on the right', async (t) => {
+  const { store, setPlaces } = mount(t);
+  setPlaces([VIEW, LAKE]);
+  store.publishScopes([VIEW, LAKE]);
+  store.openSetup('dark_ships', { scopeKey: 'lake' });
+  await nextTick();
+  await pick(store, 'lake');
+  assert.equal(bufferSlider().min, '0');
+  assert.equal(bufferSlider().max, '9', 'ten stops');
+  assert.equal(bufferSlider().value, '3', 'None');
+  assert.deepEqual(bufferTicks(), ['−5', 'None', '+5', '+50 km']);
+  await slideBuffer(5);
+  assert.equal(bufferValue(), '+2 km');
+  await slideBuffer(0);
+  assert.equal(bufferValue(), '−5 km');
+});
+
+test('a small area keeps every stop, and a shrink that leaves nothing fails its run', async (t) => {
+  const { store, runs, setPlaces } = mount(t);
+  setPlaces([VIEW, POND]);
+  store.publishScopes([VIEW, POND]);
+  store.openSetup('dark_ships', { scopeKey: 'pond' });
+  await nextTick();
+  await pick(store, 'pond');
+  assert.equal(bufferSlider().max, '9', 'ten stops');
+  assert.deepEqual(bufferTicks(), ['−5', 'None', '+5', '+50 km']);
+  await slideBuffer(0);
+  assert.equal(bufferValue(), '−5 km');
+  submit();
+  await nextTick();
+  await runs.done(store.runs[0].runId).catch(() => {});
+  assert.equal(runs.get(store.runs[0].runId).status, 'failed');
+  assert.match(runs.get(store.runs[0].runId).error.message, /−5 km buffer leaves nothing/);
+});
+
+test('a line and a point have no None and start at +1 km', async (t) => {
+  const { store, setPlaces } = mount(t, { geometry: ['polygon', 'line', 'point'] });
+  setPlaces([VIEW, LINE, PIN]);
+  store.publishScopes([VIEW, LINE, PIN]);
+  store.openSetup('dark_ships', { scopeKey: 'l' });
+  await nextTick();
+  for (const key of ['l', 'p']) {
+    await pick(store, key);
+    assert.equal(bufferValue(), '+1 km', key);
+    assert.equal(bufferSlider().max, '6', `${key}: seven stops`);
+    assert.deepEqual(bufferTicks(), ['+0.5', '+5', '+50 km'], key);
+  }
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.buffer_km, 1, 'a point runs on +1 km');
+});
+
+test('Buffer resets when the place changes, and a given place brings its own', async (t) => {
+  const { store, setPlaces } = mount(t);
+  setPlaces([VIEW, AREA_A, AREA_B]);
+  store.publishScopes([VIEW, AREA_A, AREA_B]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  await slideBuffer(5);
+  assert.equal(bufferValue(), '+2 km');
+  await pick(store, 'b');
+  assert.equal(bufferValue(), 'None', 'a new place starts with no buffer');
+  store.openSetup('dark_ships', { place: { label: 'Lake Tahoe', scope: AREA_A.scope, bufferKm: 2 } });
+  await nextTick();
+  assert.equal(bufferValue(), '+2 km', 'a given place brings its own buffer');
+});
+
+test('a typed half kilometre shows on the slider and runs as given', async (t) => {
+  const { store } = mount(t);
+  store.openSetup('dark_ships', { place: { label: 'Lake Tahoe', scope: LAKE.scope, bufferKm: 2.5 } });
+  await nextTick();
+  assert.equal(bufferValue(), '+2.5 km');
+  assert.equal(bufferSlider().max, '10', 'its own stop among the ten');
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.buffer_km, 2.5);
+});
+
+test('Run sends the Buffer, and None sends none', async (t) => {
+  const { store, runs, setPlaces } = mount(t);
+  setPlaces([VIEW, AREA_A]);
+  store.publishScopes([VIEW, AREA_A]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await pick(store, 'a');
+  submit();
+  await nextTick();
+  assert.equal('buffer_km' in store.runs[0].resolvedInput.params, false);
+  await runs.done(store.runs[0].runId);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  await slideBuffer(5);
+  submit();
+  await nextTick();
+  const last = store.runs.find((run) => run.resolvedInput.params.buffer_km === 2);
+  assert.ok(last, 'a run with +2 km');
+  assert.equal(last.resolvedInput.params.hours, 24);
+});
+
+test('a given buffer out of its limits does not run', async (t) => {
+  const { store } = mount(t);
+  store.openSetup('dark_ships', { place: { label: 'Lake Tahoe', scope: LAKE.scope, bufferKm: 80 } });
+  await nextTick();
+  submit();
+  await nextTick();
+  assert.equal(store.runs.length, 0);
+  assert.match(text($('.workflow-message')), /Buffer.*-5.*50 km/);
+});
+
+test('Edit of a pin run with no buffer shows None and keeps it so; a fresh pin still starts at +1 km', async (t) => {
+  const { store, runs, setPlaces } = mount(t, { geometry: ['polygon', 'point'] });
+  setPlaces([VIEW, PIN]);
+  store.publishScopes([VIEW, PIN]);
+  const run = store.start({ workflowId: 'dark_ships', params: { hours: 24 }, scope: PIN.scope, origin: 'chat' }).run;
+  await runs.done(run.runId);
+  store.editRun(run.runId);
+  await nextTick();
+  assert.equal(bufferValue(), 'None', 'the run’s own buffer: none');
+  submit();
+  await nextTick();
+  const updated = store.runs.find((item) => item.runId !== run.runId);
+  assert.ok(updated, 'Update starts the edited run again');
+  assert.equal('buffer_km' in updated.resolvedInput.params, false, 'Update adds no buffer');
+  await runs.done(updated.runId);
+  store.closeSetup();
+  store.openSetup('dark_ships', { scopeKey: 'p' });
+  await nextTick();
+  assert.equal(bufferValue(), '+1 km', 'a pin picked afresh starts at +1 km');
+  assert.equal(bufferTicks()[0], '+0.5', 'and has no None');
+});
+
+test('a control for unbuffered runs only (Live cameras’ point radius) hides while a Buffer is set', async (t) => {
+  const radius = { param: 'radiusKm', kind: 'number', label: 'Radius around a point (km)', default: 2, unbuffered: true };
+  const { store, setPlaces } = mount(t, { controls: [radius], geometry: ['polygon', 'point'] });
+  setPlaces([VIEW, AREA_A, PIN]);
+  store.publishScopes([VIEW, AREA_A, PIN]);
+  store.openSetup('dark_ships', { scopeKey: 'p' });
+  await nextTick();
+  await pick(store, 'p');
+  assert.equal(bufferValue(), '+1 km');
+  assert.equal(Boolean($('[data-param="radiusKm"]')), false, 'a buffered pin: the buffer is the radius');
+  await pick(store, 'a');
+  assert.equal(bufferValue(), 'None');
+  assert.ok($('[data-param="radiusKm"]'), 'no buffer: the radius shows');
+  await pick(store, 'view');
+  assert.ok($('[data-param="radiusKm"]'), 'the view takes no buffer');
+});
+
+test('the Buffer chosen in an open Setup stays when the Runs tab is left and opened again', async (t) => {
+  const { store, setPlaces, remount } = mount(t);
+  setPlaces([VIEW, LAKE, POND]);
+  store.publishScopes([VIEW, LAKE, POND]);
+  store.openSetup('dark_ships', { scopeKey: 'lake' });
+  await nextTick();
+  await pick(store, 'lake');
+  await slideBuffer(6);
+  assert.equal(bufferValue(), '+5 km');
+  remount();
+  await nextTick();
+  assert.equal(bufferValue(), '+5 km', 'the same Setup, the same Buffer');
+  await pick(store, 'pond');
+  assert.equal(bufferValue(), 'None', 'another place starts afresh');
+  store.closeSetup();
+  store.openSetup('dark_ships', { scopeKey: 'lake' });
+  await nextTick();
+  await pick(store, 'lake');
+  assert.equal(bufferValue(), 'None', 'Setup opened again starts afresh');
 });

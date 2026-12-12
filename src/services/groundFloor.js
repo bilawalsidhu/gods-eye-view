@@ -11,6 +11,8 @@ export function createGroundFloor({
   floorResolveDeadlineMs = 1200,
 }) {
   const { cachedRealEllipsoidalGround, resolveEllipsoidalGround } = terrain;
+  // A terrain without the read by cell indices (a test double) is read by degrees.
+  const groundAtCell = terrain.cachedRealEllipsoidalGroundAtCell ?? null;
   signal?.throwIfAborted();
   // The coarse floor keeps entity render heights above the local ellipsoidal surface.
   // Moving aircraft and long trails share a 3-decimal (~111 m) grid over terrainHeights.
@@ -508,8 +510,17 @@ export function createGroundFloor({
     const readings = _meshCells.get(
       meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon)),
     );
-    if (!readings) return null;
-    if (readings.length === 1) return readings[0].h;
+    return readings ? nearestReading(readings, lat, lon).h : null;
+  }
+
+  /**
+   * The reading of a mesh cell nearest a point (the first of equals).
+   * @param {Array<{lat: number, lon: number, h: number}>} readings Non-empty.
+   * @param {number} lat @param {number} lon
+   * @returns {{lat: number, lon: number, h: number}}
+   */
+  function nearestReading(readings, lat, lon) {
+    if (readings.length === 1) return readings[0];
     const k = Math.cos((lat * Math.PI) / 180) ** 2;
     let best = readings[0],
       bestD = Infinity;
@@ -520,7 +531,7 @@ export function createGroundFloor({
         best = r;
       }
     }
-    return best.h;
+    return best;
   }
 
   /** Test hook: clears mesh cells (never called at runtime — cells are valid all session). */
@@ -540,12 +551,19 @@ export function createGroundFloor({
    */
   function cachedGroundFloor(lat, lon) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    const mesh = cachedMeshFloor(lat, lon);
-    if (mesh != null) return mesh;
-    return cachedRealEllipsoidalGround(
-      coarseCellIndex(lat) / 1000,
-      coarseCellIndex(lon) / 1000,
-    );
+    const latIndex = coarseCellIndex(lat);
+    const lonIndex = coarseCellIndex(lon);
+    // cachedMeshFloor, on the indices already at hand.
+    if (_meshPreferred) {
+      const readings = _meshCells.get(meshCellKey(latIndex, lonIndex));
+      if (readings) {
+        const mesh = nearestReading(readings, lat, lon).h;
+        if (mesh != null) return mesh;
+      }
+    }
+    return groundAtCell
+      ? groundAtCell(latIndex, lonIndex)
+      : cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
   }
 
   /**

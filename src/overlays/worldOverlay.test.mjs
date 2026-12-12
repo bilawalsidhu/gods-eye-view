@@ -2375,8 +2375,7 @@ test('opt-in anchor separation thins a co-located cohort before the arbiter sees
   // The pass runs at candidate collection, BEFORE selection, which is where the
   // shipped code filtered too. Rejecting inside the arbiter instead leaves the
   // source's quota permanently unfillable, so it rebuilds its spatial queue every
-  // solve and breaks the per-frame allocation budget. `projectedCount` is
-  // therefore the exact observable.
+  // solve. `projectedCount` is therefore the exact observable.
   const anchors = [500, 540, 580, 620, 660, 700];
   const project = (separation) => {
     const env = installMockEnvironment({ width: 400, height: 800, dpr: 1 });
