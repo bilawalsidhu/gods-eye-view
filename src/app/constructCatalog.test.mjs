@@ -2,6 +2,8 @@ import { createSurfaceServices } from './surfaceServices.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApplicationCatalog } from './constructCatalog.js';
+import { createApplicationFlights } from './layers/flights.js';
+import { createApplicationVessels } from './layers/aisLiveVessels.js';
 import { createStandaloneLayerSources } from '../standalone/layerSources.js';
 import { catalogControlServices } from './catalog.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
@@ -351,4 +353,29 @@ test('perimeterOptions reach Fire Perimeters: inciweb false never asks InciWeb',
     requested.filter((url) => url.includes('inciweb')),
     [],
   );
+});
+
+test('a host builds the Flights and Vessels layers itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  const seen = {};
+  const own = (id, build) => (args) => {
+    seen[id] = args;
+    return build(args);
+  };
+  const sources = fixtureSources([], []);
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    layerFactories: {
+      flights: own('flights', createApplicationFlights),
+      vessels: own('vessels', createApplicationVessels),
+    },
+  });
+  assert.equal(seen.flights.source, sources.flights);
+  assert.equal(seen.vessels.source, sources.vessels);
+  assert.ok(seen.flights.surface && seen.flights.militaryRegistry);
+  assert.equal(typeof seen.vessels.displayParams, 'function');
+  assert.equal(catalog.get('flights')?.id, 'flights');
 });

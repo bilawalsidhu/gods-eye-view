@@ -155,6 +155,24 @@ const DRAW_FROM_CALLER = new Set([
   './ui/shell',
   './ui/composition',
   './application/controls',
+  // Parts of the Flights and Vessels layers a host builds itself
+  // (`layerFactories`): drawn in that host's scene, whose renderer it binds.
+  './app/layers/fleet-models',
+  './app/layers/overlay-host',
+  './data/aircraft-model-layer',
+  './data/click-select',
+  './data/fleet-model-instances',
+  './data/focus-deemphasis',
+  './data/pick-registry',
+  './data/followed',
+  './data/rendered-frames',
+  './data/tracked-aircraft-icon',
+  './data/tracked-readout',
+  './data/trail-renderer',
+  './overlays/world-overlay',
+  './render/renderer-of',
+  './render/view-centre',
+  './world-focus',
 ]);
 
 /**

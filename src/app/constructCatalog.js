@@ -68,6 +68,11 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * without InciWeb links, and the layer never asks InciWeb.
  * `contactModels`: the models a Flights contact may bring of its own, by
  * key (`contactModelSpecs` in ../layers/flights/modelSpec.js), or null.
+ * `layerFactories`: a host's own constructors for the Flights and Vessels
+ * layers (`flights`, `vessels`), each called with the arguments this
+ * catalog's own constructor (`createApplicationFlights`,
+ * `createApplicationVessels`) takes and returning a layer of the same
+ * shape; a layer without one is built by this catalog's own.
  */
 export function createApplicationCatalog({
   surface,
@@ -83,6 +88,7 @@ export function createApplicationCatalog({
   placement = null,
   seaSurface = null,
   contactModels = null,
+  layerFactories = null,
 }) {
   if (!signal?.addEventListener)
     throw new TypeError('An application lifetime signal is required');
@@ -111,7 +117,7 @@ export function createApplicationCatalog({
   try {
     if (sourceComposition.isConfigured('military'))
       militaryRegistry.configureSource(sources.military, { signal });
-    const flights = createApplicationFlights({
+    const flights = (layerFactories?.flights ?? createApplicationFlights)({
       surface,
       source: sources.flights,
       placement: layerPlacement(placement, 'aircraft'),
@@ -126,7 +132,7 @@ export function createApplicationCatalog({
       militaryRegistry,
       resolveAsset,
     });
-    const vessels = createApplicationVessels({
+    const vessels = (layerFactories?.vessels ?? createApplicationVessels)({
       surface,
       source: sources.vessels,
       placement: layerPlacement(placement, 'vessels'),
