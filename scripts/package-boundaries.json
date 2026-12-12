@@ -5028,7 +5028,8 @@
       "src/voice/voiceCard.js",
       "src/voice/voiceCardPresentation.js",
       "src/voice/voiceCost.js",
-      "src/voice/voiceMiniPreview.js"
+      "src/voice/voiceMiniPreview.js",
+      "src/ui/panelRailGeometry.js"
     ],
     "external": ["pinia", "vue", "vue-i18n"]
   },
@@ -8402,7 +8403,8 @@
       "src/voice/textProtocol.js",
       "src/voice/voiceCard.js",
       "src/voice/voiceCardPresentation.js",
-      "src/voice/voiceMiniPreview.js"
+      "src/voice/voiceMiniPreview.js",
+      "src/ui/panelRailGeometry.js"
     ],
     "external": ["pinia", "vue", "vue-i18n"]
   },

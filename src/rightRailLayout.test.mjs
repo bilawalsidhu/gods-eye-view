@@ -18,7 +18,7 @@ test('desktop side rails hide collapsed panels in every HUD layout, never on pho
   for (const ui of [right, left]) {
     assert.match(
       ui,
-      /const isMobile = windowRef\.matchMedia\('\(max-width: 720px\)'\)\.matches/,
+      /const isMobile = windowRef\.matchMedia\(MOBILE_SHELL_MEDIA_QUERY\)\.matches/,
     );
     assert.match(
       ui,
