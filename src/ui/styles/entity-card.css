@@ -3250,6 +3250,36 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   border-radius: 8px;
 }
 
+/* Windy Webcams: never stretch a free-tier image past its native size. */
+.cctv-preview__frame img.is-native-size,
+.cctv-popup__card img.is-native-size {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  object-fit: contain;
+}
+
+.cctv-popup__card img.is-native-size {
+  max-height: 72vh;
+}
+
+.cctv-preview__source-link,
+.cctv-popup__source-link {
+  display: contents;
+}
+
+.cctv-preview__attribution {
+  margin: 0.2rem 0 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.6rem;
+}
+
+.cctv-preview__attribution a {
+  color: inherit;
+}
+
 .cctv-popup__credit {
   display: block;
   padding: 0 0.2rem 0.1rem;

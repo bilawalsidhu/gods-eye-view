@@ -153,3 +153,13 @@ successful frame is from the upstream camera by checking its content type and
   details, and verification evidence in the PR description.
 - For a new layer, also follow the camera/source requirements in the
   [new-layer PR checklist](../CONTRIBUTING.md#adding-a-new-layer).
+
+## Windy Webcams pack (`windy`)
+
+Opt-in through the server-only key `WINDY_WEBCAMS_KEY`, which you can set in Provider Settings or `pinokio/ENVIRONMENT`. In Pinokio, run Update and then restart. The key is only ever sent in the `x-windy-api-key` header to `https://api.windy.com/webcams/api/v3/`. It never appears in a URL or in browser code. If the key is unset, the pack makes no requests, logs once and adds no cameras. `CCTV_WINDY_ENABLED=0` turns the pack off.
+
+- **Scoped only:** every request uses Windy `nearby` or `bbox`, set through `WINDY_WEBCAMS_NEARBY="lat,lon[,km];…"` (250 km max) or `WINDY_WEBCAMS_BBOX="n,e,s,w;…"`. If neither is set, a small built-in city list is used. Global pulls are refused. `CCTV_WINDY_MAX_SOURCES` (default 250) caps the total, and the listing offset never goes past 1000.
+- **Free-tier image URLs expire after about 10–15 minutes.** They are held in memory only, for at most 9 minutes. The tile asks for a new frame every 10 minutes. When a frame fails, the server immediately forces a fresh URL in that same `/api/cctv/frame/:id` request. If the URL is still dead, camera health becomes `degraded` with the message "Windy image URL expired" and the tile shows a placeholder instead of a frozen frame. Frames are never saved to disk. Upstream calls use a timeout, a 2 MiB response cap, `redirect: 'error'`, and image hosts pinned to Windy's own domains. The browser only loads `/api/cctv/frame/:id`.
+- **Attribution:** wherever Windy imagery appears, the preview, popup and docked view show "Webcams provided by windy.com — add a webcam", linking to https://www.windy.com/ and https://www.windy.com/webcams/add. The image links to its Windy webcam page. The Windy player opens as a link in a new tab, because the app's CSP `frame-src` does not allow windy.com iframes. Images are never stretched past their native size.
+- **Provenance:** each record carries a `feedProvenanceEnvelope` with `source: 'windy'`, the webcam URL, the player URL, the capture time and the health state.
+- **Do not use Windy imagery to identify individuals.**

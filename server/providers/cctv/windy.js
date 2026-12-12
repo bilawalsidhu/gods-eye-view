@@ -161,7 +161,11 @@ export function windyListUrl({
     url.searchParams.set('limit', String(ids.length));
   } else {
     if (!nearby && !bbox) return '';
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset > WINDY_MAX_OFFSET)
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset > WINDY_MAX_OFFSET
+    )
       return '';
     if (nearby) url.searchParams.set('nearby', nearby);
     else url.searchParams.set('bbox', bbox);
@@ -202,12 +206,19 @@ async function windyGet(url, key, fetchImpl = fetch) {
     return { ok: false, status: resp.status, error: `HTTP ${resp.status}` };
   }
   try {
-    const payload = await readResponseJsonCapped(resp, WINDY_MAX_RESPONSE_BYTES);
+    const payload = await readResponseJsonCapped(
+      resp,
+      WINDY_MAX_RESPONSE_BYTES,
+    );
     return payload && typeof payload === 'object'
       ? { ok: true, payload }
       : { ok: false, status: resp.status, error: 'bad payload' };
   } catch (error) {
-    return { ok: false, status: resp.status, error: error?.message || 'bad payload' };
+    return {
+      ok: false,
+      status: resp.status,
+      error: error?.message || 'bad payload',
+    };
   }
 }
 
@@ -406,7 +417,9 @@ export async function loadWindySourcesFromApi(
     }
     return [];
   }
-  const maxRaw = Number(env.CCTV_WINDY_MAX_SOURCES || DEFAULT_WINDY_MAX_SOURCES);
+  const maxRaw = Number(
+    env.CCTV_WINDY_MAX_SOURCES || DEFAULT_WINDY_MAX_SOURCES,
+  );
   const maxCount = Number.isFinite(maxRaw)
     ? Math.max(1, Math.min(1000, Math.floor(maxRaw)))
     : DEFAULT_WINDY_MAX_SOURCES;
@@ -534,11 +547,20 @@ function queueRefresh(webcamId, key, fetchImpl) {
  */
 export async function resolveWindyFrameUrl(
   source,
-  { env = process.env, now = Date.now(), force = false, fetchImpl = fetch } = {},
+  {
+    env = process.env,
+    now = Date.now(),
+    force = false,
+    fetchImpl = fetch,
+  } = {},
 ) {
   const id = String(source?.id || '');
   const webcamId = Number(id.replace(/^windy-/, ''));
-  if (!isWindySource(source) || !Number.isSafeInteger(webcamId) || webcamId <= 0)
+  if (
+    !isWindySource(source) ||
+    !Number.isSafeInteger(webcamId) ||
+    webcamId <= 0
+  )
     return { ok: false, health: 'unavailable', message: 'Not a Windy webcam' };
   const fresh = freshImageUrls.get(id);
   const candidates = [

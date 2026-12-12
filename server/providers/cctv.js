@@ -721,9 +721,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
             status: 'degraded',
             sourceKind: 'synthetic',
             label: source.provider || 'Windy.com',
-            message: resolved.ok
-              ? 'Windy image unavailable'
-              : resolved.message,
+            message: resolved.ok ? 'Windy image unavailable' : resolved.message,
           });
           if (snapshotOnly || url.searchParams.get('liveOnly') === '1') {
             res.writeHead(503, { 'Cache-Control': 'no-store' });
