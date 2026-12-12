@@ -1024,6 +1024,73 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   border-radius: 6px;
   padding: 4px 6px;
 }
+/* A dropdown of ticks (SetupPicks.vue): a field like a select; its list
+   floats over the fields beneath, flush with the field's end. */
+.run-setup__picks-wrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.run-setup__picks {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.run-setup__picks[aria-expanded='true'] {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.run-setup__picks-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-setup__picks::after {
+  flex: none;
+  font-size: 10px;
+  color: var(--text-secondary);
+  content: '▾';
+}
+.run-setup__picks-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 130px;
+  padding: 6px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: #151a1f;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.run-setup__picks-list .run-setup__pick {
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.run-setup__picks-list .run-setup__pick:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.run-setup__picks-list .ui-checkbox__input {
+  accent-color: var(--accent);
+}
 .run-setup__foot {
   position: sticky;
   bottom: 0;

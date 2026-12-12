@@ -1338,3 +1338,72 @@ test('Next pass of a satellite says it lists every pass in the window, not only 
   assert.match(satellitePassWorkflow.summary, /every pass/i);
   assert.doesNotMatch(satellitePassWorkflow.summary, /next rises/);
 });
+
+test('Category ticks any number of categories, Imaging at first; nothing or everything ticked is any category', () => {
+  const scope = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 1, lon: 2 }],
+  };
+  const pass = CORE_WORKFLOWS.find(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const list = CORE_WORKFLOWS.find(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  for (const def of [pass, list]) {
+    const control = def.controls.find((each) => each.param === 'category');
+    assert.equal(control.kind, 'picks', def.workflowId);
+    assert.deepEqual(control.default, ['imaging'], def.workflowId);
+    assert.equal(
+      control.options.some((option) => option.value === 'any'),
+      false,
+    );
+  }
+  // Next pass of a satellite: one goes as category, several as categories,
+  // nothing or everything ticked as any category (Setup's grey ISS).
+  const passArgs = (category, satellite = '') =>
+    pass.toArgs({ category, satellite }, scope);
+  assert.equal(passArgs(['imaging']).category, 'imaging');
+  assert.deepEqual(passArgs(['probes', 'imaging']).categories, [
+    'imaging',
+    'probes',
+  ]);
+  assert.equal(passArgs(['probes', 'imaging']).category, undefined);
+  const every = pass.controls
+    .find((each) => each.param === 'category')
+    .options.map((option) => option.value);
+  for (const any of [[], every]) {
+    const args = passArgs(any);
+    assert.equal(
+      args.category ?? args.categories ?? null,
+      null,
+      JSON.stringify(any),
+    );
+    assert.equal(args.satellite, 'ISS');
+  }
+  // The ISS typed is kept only when Space stations is ticked.
+  assert.equal(passArgs(['imaging', 'probes'], 'ISS').satellite, undefined);
+  assert.equal(passArgs(['stations', 'probes'], 'ISS').satellite, 'ISS');
+  // A run saved before, or a host's own start, still gives one category.
+  assert.equal(passArgs('nav').category, 'nav');
+  assert.equal(passArgs('any').satellite, 'ISS');
+  // Imaging passes: nothing ticked searches all four of its categories.
+  const listArgs = (category) => list.toArgs({ category }, scope);
+  assert.equal(listArgs(['probes']).category, 'probes');
+  assert.deepEqual(listArgs(['classified', 'imaging']).categories, [
+    'imaging',
+    'classified',
+  ]);
+  assert.deepEqual(listArgs([]).categories, [
+    'stations',
+    'imaging',
+    'probes',
+    'classified',
+  ]);
+  assert.equal(
+    listArgs('starlink').category,
+    'imaging',
+    'one it cannot list is imaging, as before',
+  );
+});

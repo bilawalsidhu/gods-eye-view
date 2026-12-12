@@ -380,6 +380,72 @@ test('a text option shows its control’s placeholder as a grey hint, and none w
   assert.equal($('[data-param="note"] input').hasAttribute('placeholder'), false);
 });
 
+test('a Category of ticks: one ticked reads its name, several Selected: N, all or none Any; Run takes the ticks', async (t) => {
+  const options = [
+    { value: 'stations', label: 'Space stations' },
+    { value: 'imaging', label: 'Imaging' },
+    { value: 'probes', label: 'Probes' },
+  ];
+  const { store } = mount(t, {
+    controls: [{ param: 'category', kind: 'picks', label: 'Category', options, default: ['imaging'] }],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const field = () => $('[data-param="category"] .run-setup__picks');
+  assert.equal(text(field()), 'Imaging');
+  assert.equal(field().getAttribute('aria-expanded'), 'false');
+  assert.equal($('[data-param="category"] .run-setup__picks-list'), null);
+  field().click();
+  await nextTick();
+  assert.equal(field().getAttribute('aria-expanded'), 'true');
+  const boxes = () => $$('[data-param="category"] .run-setup__picks-list input[type="checkbox"]');
+  assert.deepEqual(
+    $$('[data-param="category"] .run-setup__picks-list label').map(text),
+    ['Space stations', 'Imaging', 'Probes'],
+  );
+  assert.deepEqual(boxes().map((box) => box.checked), [false, true, false]);
+  boxes()[2].click();
+  await nextTick();
+  assert.equal(text(field()), 'Selected: 2', 'the list stays open for more ticks');
+  assert.ok($('[data-param="category"] .run-setup__picks-list'));
+  boxes()[0].click();
+  await nextTick();
+  assert.equal(text(field()), 'Any', 'all ticked');
+  for (const index of [0, 1, 2]) {
+    boxes()[index].click();
+    await nextTick();
+  }
+  assert.equal(text(field()), 'Any', 'none ticked runs like all');
+  boxes()[1].click();
+  await nextTick();
+  boxes()[0].click();
+  await nextTick();
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  await nextTick();
+  assert.equal($('[data-param="category"] .run-setup__picks-list'), null, 'a press elsewhere closes it');
+  submit();
+  await nextTick();
+
+  assert.deepEqual(store.runs[0].resolvedInput.params.category, ["stations", "imaging"]);
+});
+
+test('Escape in an open Category list closes the list, not Setup', async (t) => {
+  const { store } = mount(t, {
+    controls: [{ param: 'category', kind: 'picks', label: 'Category', options: [{ value: 'a', label: 'A' }], default: [] }],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  $('[data-param="category"] .run-setup__picks').click();
+  await nextTick();
+  const box = $('[data-param="category"] .run-setup__picks-list input');
+  const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  box.dispatchEvent(event);
+  await nextTick();
+  assert.equal(event.defaultPrevented, true);
+  assert.equal($('[data-param="category"] .run-setup__picks-list'), null);
+  assert.equal(store.setupWorkflowId, 'dark_ships', 'Setup stays');
+});
+
 test('Run’s foot is no bar across the card: unpainted, it blurs what scrolls under it', async () => {
   // The panel is see-through glass over the globe, so no solid paint
   // matches the card: a painted foot showed as a dark bar above Run.

@@ -193,14 +193,19 @@ test('values entered in Setup stay when it closes and opens again', async (t) =>
   assert.equal(runs.list()[0].resolvedInput.params.radiusKm, 7);
 });
 
-test('Next pass of a satellite offers the Satellites layer’s categories, with an empty name box that hints the ISS', async (t) => {
+test('Next pass of a satellite ticks the Satellites layer’s categories, Imaging at first, with an empty name box that hints the ISS', async (t) => {
   const { runs } = mount(t);
   await choose('satellite_pass');
   const form = setup('satellite_pass');
+  const field = form.querySelector('[data-param="category"] .run-setup__picks');
+  assert.equal(field.textContent.trim(), 'Imaging');
+  field.click();
+  await nextTick();
   assert.deepEqual(
-    [...form.querySelectorAll('[data-param="category"] option')].map((o) => o.value),
+    [...form.querySelectorAll('[data-param="category"] .run-setup__pick')].map(
+      (pick) => pick.dataset.value,
+    ),
     [
-      'any',
       'stations',
       'imaging',
       'nav',
@@ -215,7 +220,7 @@ test('Next pass of a satellite offers the Satellites layer’s categories, with 
   assert.equal(name.getAttribute('placeholder'), 'ISS');
   await run('satellite_pass');
   const [started] = runs.list();
-  assert.equal(started.resolvedInput.params.category, 'any');
+  assert.deepEqual(started.resolvedInput.params.category, ['imaging']);
   assert.equal(started.resolvedInput.params.satellite, '');
 });
 

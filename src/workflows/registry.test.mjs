@@ -325,6 +325,21 @@ test('chips, segmented and slider controls pick among their options; a chips def
   );
 });
 
+test('a picks control is a dropdown of ticks: a list like chips, cleaned to its options; one saved as a word is that one', () => {
+  const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
+  const control = (extra) =>
+    defineWorkflow(cctv({ controls: [{ param: 'x', options, ...extra }] }))
+      .controls[0];
+  assert.deepEqual(control({ kind: 'picks', default: ['b'] }).default, ['b']);
+  assert.throws(() => control({ kind: 'picks', default: 'b' }), /list/);
+  assert.throws(() => control({ kind: 'picks', default: ['z'] }), /list/);
+  const picks = control({ kind: 'picks', default: ['a'] });
+  assert.deepEqual(cleanControlValue(picks, ['c', 'z', 'a']), ['a', 'c']);
+  assert.deepEqual(cleanControlValue(picks, 'b'), ['b']);
+  assert.deepEqual(cleanControlValue(picks, 'any'), []);
+  assert.deepEqual(cleanControlValue(picks, null), []);
+});
+
 test('a run takes each control’s value cleaned: numbers in range, choices among the options', () => {
   const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
   const number = { kind: 'number', min: 1, max: 9, default: 5 };

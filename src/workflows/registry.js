@@ -24,8 +24,8 @@ export const WORKFLOW_GROUPS = Object.freeze(['verify', 'detect', 'monitor']);
 export const WORKFLOW_GEOMETRY = Object.freeze(['point', 'line', 'polygon']);
 /**
  * The Setup form's control kinds. `chips` picks any number of its options
- * (its value is a list), `segmented` and `slider` one of them, the slider
- * stepping through them in order.
+ * (its value is a list), as does `picks`, a dropdown of ticks; `segmented`
+ * and `slider` pick one of them, the slider stepping through them in order.
  */
 export const CONTROL_KINDS = Object.freeze([
   'number',
@@ -34,6 +34,7 @@ export const CONTROL_KINDS = Object.freeze([
   'text',
   'date',
   'chips',
+  'picks',
   'segmented',
   'slider',
 ]);
@@ -51,7 +52,15 @@ export const WORKFLOW_FRAMES = Object.freeze([
 /** The TOOLS sections that list a workflow's row outside Workflows. */
 export const WORKFLOW_SECTIONS = Object.freeze(['imagery']);
 /** The control kinds that pick among their `options`. */
-const OPTION_KINDS = Object.freeze(['select', 'chips', 'segmented', 'slider']);
+const OPTION_KINDS = Object.freeze([
+  'select',
+  'chips',
+  'picks',
+  'segmented',
+  'slider',
+]);
+/** The control kinds whose value is a list of their options. */
+const LIST_KINDS = Object.freeze(['chips', 'picks']);
 
 const fail = (id, what) => {
   throw new TypeError(`Workflow ${id}: ${what}`);
@@ -116,7 +125,7 @@ function defineControl(id, control) {
     if (kind === 'slider' && options.length < 2)
       fail(id, `control ${param} needs two or more options`);
     const values = options.map((o) => o.value);
-    if (kind === 'chips') {
+    if (LIST_KINDS.includes(kind)) {
       if (
         initial !== undefined &&
         (!Array.isArray(initial) || initial.some((v) => !values.includes(v)))
@@ -351,8 +360,8 @@ export function defaultParams(def) {
 /**
  * A control's value as a run takes it: a number clamped to its range (an
  * emptied field gives its default), a segmented or slider choice kept only
- * if it is one of the control's options, a chips list kept to its options in
- * their order.
+ * if it is one of the control's options, a chips or picks list kept to its
+ * options in their order (a picks value saved as one word is that one).
  */
 export function cleanControlValue(control, value) {
   if (control.kind === 'number') {
@@ -367,8 +376,13 @@ export function cleanControlValue(control, value) {
   if (!OPTION_KINDS.includes(control.kind) || control.kind === 'select')
     return value;
   const values = control.options.map((option) => option.value);
-  if (control.kind === 'chips') {
-    const picked = new Set(Array.isArray(value) ? value : []);
+  if (LIST_KINDS.includes(control.kind)) {
+    const list = Array.isArray(value)
+      ? value
+      : control.kind === 'picks' && typeof value === 'string'
+        ? [value]
+        : [];
+    const picked = new Set(list);
     return values.filter((v) => picked.has(v));
   }
   return values.includes(value) ? value : control.default;

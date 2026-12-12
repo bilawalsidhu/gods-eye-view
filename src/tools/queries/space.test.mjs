@@ -308,6 +308,38 @@ test('a name several satellites share, a constellation or a category gives the o
   assert.equal(imaging.data.norad, Object.values(each).sort(byRise)[0].norad);
 });
 
+test('several categories are searched together, each as it would be alone', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const { satelliteCandidates } = await import('../index.js');
+  const both = await satelliteCandidates(
+    { categories: ['imaging', 'stations'] },
+    services,
+  );
+  const alone = async (category) =>
+    (await satelliteCandidates({ category }, services)).entries.map(
+      (entry) => entry.norad,
+    );
+  assert.deepEqual(
+    both.entries.map((entry) => entry.norad).sort(),
+    [...(await alone('stations')), ...(await alone('imaging'))].sort(),
+  );
+  assert.ok(both.entries.some((entry) => entry.norad === 25544));
+  assert.equal(both.where, 'the stations and imaging categories');
+  const one = await satelliteCandidates({ categories: ['imaging'] }, services);
+  assert.equal(one.where, 'the imaging category', 'one is the category alone');
+  const pass = await passOf(services, { categories: ['stations', 'imaging'] });
+  assert.equal(pass.data.searched, both.entries.length);
+  await assert.rejects(
+    passOf(services, { categories: ['probes', 'telecom'] }),
+    /No satellite in the telecom and probes categories passes over a place/,
+  );
+  const passes = await passesOf(services, {
+    categories: ['imaging', 'stations'],
+    show: 'all',
+  });
+  assert.match(passes.summary, /in the stations and imaging categories/);
+});
+
 test('a satellite in a high orbit is never the first of a category to rise', async () => {
   const services = { satellites: grouped(), clock: CLOCK };
   const nav = await passOf(services, { category: 'nav' });

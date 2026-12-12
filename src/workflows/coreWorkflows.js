@@ -206,7 +206,6 @@ export const liveCamerasWorkflow = defineWorkflow({
 
 // The Satellites layer's categories (src/layers/satellites/classes.js).
 const SATELLITE_CATEGORIES = [
-  { value: 'any', label: msg('Any category') },
   { value: 'stations', label: msg('Space stations') },
   { value: 'imaging', label: msg('Imaging') },
   { value: 'nav', label: msg('Navigation') },
@@ -215,6 +214,23 @@ const SATELLITE_CATEGORIES = [
   { value: 'classified', label: msg('Classified') },
   { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
 ];
+
+/** What a Category asked for: a list, or one word from a run saved before. */
+const asked = (value) =>
+  (Array.isArray(value) ? value : typeof value === 'string' ? [value] : [])
+    .length > 0;
+/** The categories ticked, kept to `options` in their order. */
+function categoriesPicked(value, options) {
+  const list = Array.isArray(value) ? value : value ? [value] : [];
+  return options.map((option) => option.value).filter((v) => list.includes(v));
+}
+/** One category goes as `category`, several as `categories`. */
+const categoryArgs = (picked) =>
+  picked.length === 1
+    ? { category: picked[0] }
+    : picked.length
+      ? { categories: picked }
+      : {};
 
 export const satellitePassWorkflow = defineWorkflow({
   workflowId: 'satellite_pass',
@@ -241,10 +257,10 @@ export const satellitePassWorkflow = defineWorkflow({
   controls: [
     {
       param: 'category',
-      kind: 'select',
+      kind: 'picks',
       label: msg('Category'),
       options: SATELLITE_CATEGORIES,
-      default: 'any',
+      default: ['imaging'],
     },
     {
       param: 'satellite',
@@ -284,21 +300,22 @@ export const satellitePassWorkflow = defineWorkflow({
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
     const typed = String(params.satellite ?? '').trim();
-    const category =
-      params.category && params.category !== 'any' ? params.category : null;
+    // Nothing ticked and everything ticked are any category.
+    let picked = categoriesPicked(params.category, SATELLITE_CATEGORIES);
+    if (picked.length === SATELLITE_CATEGORIES.length) picked = [];
     // Nothing typed and no category (Setup's grey ISS, or a host's own
-    // start) is the ISS. An ISS typed with a category other than stations
-    // is dropped: the ISS is in no other, so the category was asked for.
+    // start) is the ISS. An ISS typed without Space stations ticked is
+    // dropped: the ISS is in no other, so the categories were asked for.
     const satellite =
-      !typed && !category
+      !typed && !picked.length
         ? 'ISS'
-        : category && category !== 'stations' && /^iss$/i.test(typed)
+        : picked.length && !picked.includes('stations') && /^iss$/i.test(typed)
           ? ''
           : typed;
     return {
       location: { lat, lon },
       ...(satellite ? { satellite } : {}),
-      ...(category ? { category } : {}),
+      ...categoryArgs(picked),
       min_elevation_deg: finite(params.minElevationDeg, 10),
       visible_only: Boolean(params.visibleOnly),
       hours: finite(params.hours, 24),
@@ -430,11 +447,11 @@ export const satellitePassWorkflow = defineWorkflow({
   },
 });
 
-// A passes list searches a whole category in low orbit; Starlink's
-// thousands and "any" are left to Next pass of a satellite, and Telecom (GPS,
-// Galileo, GLONASS, geostationary) has no satellite low enough.
+// A passes list searches whole categories in low orbit; Starlink's
+// thousands are left to Next pass of a satellite, and Telecom (GPS, Galileo,
+// GLONASS, geostationary) has no satellite low enough.
 const PASS_LIST_CATEGORIES = SATELLITE_CATEGORIES.filter(
-  (option) => !['any', 'starlink', 'nav', 'telecom'].includes(option.value),
+  (option) => !['starlink', 'nav', 'telecom'].includes(option.value),
 );
 
 /** What a pass row says it can do for the place, by its coverage. */
@@ -615,10 +632,10 @@ export const satellitePassesWorkflow = defineWorkflow({
   controls: [
     {
       param: 'category',
-      kind: 'select',
+      kind: 'picks',
       label: msg('Category'),
       options: PASS_LIST_CATEGORIES,
-      default: 'imaging',
+      default: ['imaging'],
     },
     {
       param: 'show',
@@ -670,14 +687,15 @@ export const satellitePassesWorkflow = defineWorkflow({
     const satellite = String(params.satellite ?? '').trim();
     // A shape or a box is judged by its outline, not a circle round its centre.
     const area = placePoints(placeOf(scope));
-    const category = PASS_LIST_CATEGORIES.some(
-      (option) => option.value === params.category,
-    )
-      ? params.category
-      : 'imaging';
+    // Nothing ticked is all of them; one it cannot list is imaging, as before.
+    let picked = categoriesPicked(params.category, PASS_LIST_CATEGORIES);
+    if (!picked.length)
+      picked = asked(params.category)
+        ? ['imaging']
+        : PASS_LIST_CATEGORIES.map((option) => option.value);
     return {
       location: { lat, lon },
-      category,
+      ...categoryArgs(picked),
       ...(satellite ? { satellite } : {}),
       hours_ahead: finite(params.hoursAhead, 24),
       hours_back: finite(params.hoursBack, 24),
