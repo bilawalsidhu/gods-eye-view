@@ -181,10 +181,19 @@ function harness(
       store.selectedId = carrier.contextId;
     },
     clearSelectedEntityContextForLayer: (layerId, options) => {
+      if (store.selectedId === null) return;
       store.selectedId = null;
       cleared.push({ layerId, ...options });
     },
-    getContextStore: () => store,
+    removeEntityContextsForLayer: (layerId, { retainIds } = {}) => {
+      for (const [id, record] of store.entities)
+        if (record.layerId === layerId && !retainIds?.has(id))
+          store.entities.delete(id);
+      if (store.selectedId && !store.entities.has(store.selectedId)) {
+        store.selectedId = null;
+        cleared.push({ layerId, evicted: true });
+      }
+    },
   };
   let picked;
   let destroyed = 0;
@@ -649,16 +658,16 @@ test('a poll that keeps the selected site refreshes its card in place', async ()
   }
 });
 
-test('the selected site is published to the shared context, refreshed in place and withdrawn with it', async () => {
-  let free = 120;
-  let sites = [site('a', { name: 'Stuttgart', free }), site('b')];
+test('every drawn site is described to the shared context, and the selected one is its selection', async () => {
+  let sites = [site('a', { name: 'Stuttgart', free: 120 }), site('b')];
   const h = harness(async () => snapshot(sites));
   try {
     await h.layer.update();
-    assert.equal(h.store.entities.size, 0, 'nothing is selected yet');
-    h.click('parking:a');
+    // A pick names the site: its point carries the carrier of its record.
+    assert.deepEqual([...h.store.entities.keys()], ['parking:a', 'parking:b']);
+    assert.equal(h.item('parking:a').meta.contextId, 'parking:a');
+    assert.equal(h.store.selectedId, null, 'described, not selected');
     const record = h.store.entities.get('parking:a');
-    assert.equal(h.store.selectedId, 'parking:a');
     assert.equal(record.layerId, 'parking');
     assert.equal(record.label, 'Stuttgart');
     assert.equal(record.source, 'MobiData BW · ParkAPI, dl-de/by-2-0');
@@ -670,28 +679,28 @@ test('the selected site is published to the shared context, refreshed in place a
       updatedAt: READ_AT,
     });
     assert.equal(record.dataSource.id, SET_ID, 'hidden with the point set');
-    assert.equal(record.dataSource.show, true);
-    // A poll that keeps the site refreshes its readings and does not select it again.
-    h.store.selectedId = null;
+    h.click('parking:a');
+    assert.equal(h.store.selectedId, 'parking:a');
+    // A poll that keeps the site refreshes its readings and keeps its carrier.
+    const carrier = h.item('parking:a').meta;
     sites = [site('a', { name: 'Stuttgart', free: 4 }), site('b')];
     await h.layer.update();
     assert.equal(h.store.entities.get('parking:a').properties.free, 4);
-    assert.equal(h.store.selectedId, null, 'a refresh is not a selection');
-    // Letting go: the selection clears, deliberately, and so does the record.
-    h.click('parking:a');
+    assert.equal(h.item('parking:a').meta, carrier);
+    assert.equal(h.store.selectedId, 'parking:a', 'still the selection');
+    // Letting go clears the selection and leaves the sites described.
     h.click(null);
     assert.deepEqual(h.cleared.at(-1), { layerId: 'parking', evicted: false });
-    assert.equal(h.store.entities.size, 0);
-    assert.equal(h.store.selectedId, null);
-    // A read without the site takes it away: evicted, not let go.
+    assert.equal(h.store.entities.size, 2);
+    // A read without a site drops its record; without the selected site the
+    // selection goes with it, evicted and not let go.
     h.click('parking:a');
     sites = [site('c', { latitude: 49.01, longitude: 8.4 })];
     await h.layer.update();
+    assert.deepEqual([...h.store.entities.keys()], ['parking:c']);
     assert.deepEqual(h.cleared.at(-1), { layerId: 'parking', evicted: true });
-    assert.equal(h.store.entities.size, 0);
-    // Switching the layer off withdraws a selection too.
+    // Switching the layer off withdraws every record.
     h.click('parking:c');
-    assert.equal(h.store.selectedId, 'parking:c');
     h.layer.disable();
     assert.equal(h.store.selectedId, null);
     assert.equal(h.store.entities.size, 0);

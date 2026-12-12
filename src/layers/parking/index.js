@@ -160,8 +160,9 @@ export function createParkingLayer({
   openExternal = null,
   credits = null,
   groundFloor = null,
-  // The shared selection store, so "what's selected" (the Context panel,
-  // voice, the Cockpit) answers with the clicked site.
+  // The shared selection store: every drawn site is a record in it, so a
+  // pick names the site (the Context panel, voice, the Cockpit) and a
+  // selected site answers "what's selected".
   context = null,
   // The clicks on the globe: the application's input dispatcher.
   input = (viewer) => inputFor(viewer),
@@ -179,8 +180,8 @@ export function createParkingLayer({
     /** Displayed sites by id. */
     records: new Map(),
     selectedId: null,
-    /** The id the selected site was published to the context store as. */
-    contextId: null,
+    /** The context carrier of each displayed site, by id. */
+    carriers: new Map(),
     request: null,
     loading: false,
     debounceTimer: null,
@@ -248,6 +249,8 @@ export function createParkingLayer({
       color: selected ? '#ffffff' : BAND_STYLE[occupancyBand(record)].color,
       outlineColor: 'rgba(0, 0, 0, 0.8)',
       outlineWidth: 1,
+      // The context carrier: what a pick hands to point-and-ask.
+      meta: state.carriers.get(record.id),
       // The renderer hides the far side of the globe, and terrain must not
       // swallow a garage: depth testing is off.
       disableDepthTest: Number.POSITIVE_INFINITY,
@@ -296,15 +299,20 @@ export function createParkingLayer({
     requestRender('parking-card');
   }
 
-  /**
-   * Publish the selected site to the shared context store; `select` also
-   * makes it the selection (a click), a refresh only updates its readings.
-   */
-  function publishContext(record, select) {
+  /** Run a context store call; no store (no window) leaves the card alone. */
+  function withContext(call) {
     if (!context) return;
     try {
-      const carrier = { show: true };
-      context.registerEntityContext(carrier, {
+      call(context);
+    } catch {
+      // No context store: the card still shows.
+    }
+  }
+
+  /** Describe `record` to the shared store through its carrier. */
+  function registerContext(carrier, record) {
+    withContext((store) =>
+      store.registerEntityContext(carrier, {
         id: record.id,
         layerId: LAYER_ID,
         // i18n-ignore: provider and service names stay as published
@@ -312,7 +320,6 @@ export function createParkingLayer({
         source: source.attribution?.description || source.label,
         // Hidden with the layer: the context store reads its `show`.
         dataSource: state.points,
-        targetPosition: fromDegrees(record.longitude, record.latitude),
         label: record.name || t('Parking site'),
         latitude: record.latitude,
         longitude: record.longitude,
@@ -323,31 +330,17 @@ export function createParkingLayer({
           free: record.free,
           updatedAt: record.updatedAt,
         },
-      });
-      state.contextId = record.id;
-      if (select) context.selectEntityContext(carrier);
-    } catch {
-      // No context store (no window): the card still shows.
-    }
-  }
-
-  /** `evicted`: the site went away; otherwise the person let go of it. */
-  function clearContext({ evicted = false } = {}) {
-    if (!context || !state.contextId) return;
-    try {
-      context.clearSelectedEntityContextForLayer(LAYER_ID, { evicted });
-      context.getContextStore().entities.delete(state.contextId);
-    } catch {
-      // Store unavailable: nothing to clean.
-    }
-    state.contextId = null;
+      }),
+    );
   }
 
   function releaseSelection({ evicted = false } = {}) {
     if (!state.selectedId) return;
     highlight(state.selectedId, false);
     state.selectedId = null;
-    clearContext({ evicted });
+    withContext((store) =>
+      store.clearSelectedEntityContextForLayer(LAYER_ID, { evicted }),
+    );
     overlayHost?.clearSource(PARKING_OVERLAY_SOURCE_ID);
     notifyRow();
     requestRender('parking-card');
@@ -359,7 +352,7 @@ export function createParkingLayer({
       highlight(state.selectedId, false);
     state.selectedId = id;
     highlight(id, true);
-    publishContext(state.records.get(id), true);
+    withContext((store) => store.selectEntityContext(state.carriers.get(id)));
     publishCard();
     notifyRow();
     return true;
@@ -368,6 +361,19 @@ export function createParkingLayer({
   /** Show `records`; a card follows its site, or closes with it. */
   function renderRecords(records) {
     state.records = new Map(records.map((record) => [record.id, record]));
+    // One carrier per site, kept while the site stays in view.
+    const carriers = new Map();
+    for (const record of records) {
+      const carrier = state.carriers.get(record.id) ?? { show: true };
+      carriers.set(record.id, carrier);
+      registerContext(carrier, record);
+    }
+    state.carriers = carriers;
+    withContext((store) =>
+      store.removeEntityContextsForLayer(LAYER_ID, {
+        retainIds: new Set(carriers.keys()),
+      }),
+    );
     // A read without the selected site closes its card (flying from one city
     // to another replaces every record); one that still has it refreshes the
     // card's free count.
@@ -376,10 +382,7 @@ export function createParkingLayer({
     state.points.set(
       records.map((record) => pointOf(record, record.id === state.selectedId)),
     );
-    if (state.selectedId) {
-      publishContext(state.records.get(state.selectedId), false);
-      publishCard();
-    }
+    if (state.selectedId) publishCard();
     if (state.records.size)
       credits?.registerDynamicCredit?.(state.viewer, credits.PARKING_CREDIT);
     requestRender('parking-render');
@@ -388,6 +391,8 @@ export function createParkingLayer({
   function clearRendered() {
     releaseSelection({ evicted: true });
     state.records = new Map();
+    state.carriers = new Map();
+    withContext((store) => store.removeEntityContextsForLayer(LAYER_ID));
     state.points?.set([]);
     requestRender('parking-render');
   }
