@@ -3,7 +3,7 @@ import { defaultGeospatial } from '../search/defaults.js';
 import { cameraOf, findCamera, findQuery } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { sphereFromPoints } from '../geo/sphere.js';
-import { distance, toRadians, wrapLongitude } from '../geo/vector.js';
+import { distance, hypot3, toRadians, wrapLongitude } from '../geo/vector.js';
 import { greatCircleMeters } from '../geoDistance.js';
 import {
   holdContinuousRender,
@@ -2085,7 +2085,7 @@ export function createAnnotationEngine({
         const c = at(3, 2) + sign * at(axis, 2);
         const d = at(3, 3) + sign * at(axis, 3);
         const distanceM =
-          (a * pos.x + b * pos.y + c * pos.z + d) / Math.hypot(a, b, c);
+          (a * pos.x + b * pos.y + c * pos.z + d) / hypot3(a, b, c);
         if (distanceM < -1) return false;
       }
       // On the near side of the globe.

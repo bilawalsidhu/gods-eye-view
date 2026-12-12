@@ -126,6 +126,11 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
   assert.equal(areas.shown, true, 'turning Draw on shows Context ▸ Areas');
   assert.equal(areas.openId, null, 'on its list, where Draw’s settings are');
   assert.equal(areas.revealRevision, revealed + 1, 'brought forward');
+  assert.equal(
+    document.querySelector('[data-shape="rect"]').getAttribute('aria-label'),
+    'Box',
+    'the rectangle shape is called Box',
+  );
   document.querySelector('[data-shape="pin"]').click();
   document.querySelector('#draw-colors [data-color="red"]').click();
   assert.deepEqual(calls, [

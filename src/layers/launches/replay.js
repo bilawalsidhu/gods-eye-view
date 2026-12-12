@@ -1,6 +1,6 @@
 import { stopFollowing } from '../../data/followed.js';
 import { toCartographicRadians } from '../../geo/ellipsoid.js';
-import { clamp, distance, toRadians } from '../../geo/vector.js';
+import { clamp, distance, hypot2, toRadians } from '../../geo/vector.js';
 import { t } from '../../i18n/index.js';
 import { cameraOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import {
@@ -27,7 +27,7 @@ import { orbitInsertionOffsetSeconds, tangentPoint } from './paths.js';
 export function replayVehicleScreenRotation(from, to) {
   const dx = Number(to?.x) - Number(from?.x);
   const dy = Number(to?.y) - Number(from?.y);
-  if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.hypot(dx, dy) < 0.01)
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || hypot2(dx, dy) < 0.01)
     return 0;
   return Math.atan2(dx, -dy);
 }

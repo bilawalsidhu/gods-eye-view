@@ -85,6 +85,7 @@ import {
 import { blobUrl, toCartesian } from './common.js';
 import { isViewRef } from '../../data/viewSheet.js';
 import { heightsFor } from './heights.js';
+import { hypot3 } from '../../geo/vector.js';
 
 /** The capabilities GPU icon sets bring. */
 const GPU_ICON_CAPABILITIES = Object.freeze([
@@ -358,7 +359,7 @@ function rasterPxOf(url, item) {
  *   toColor: (color: unknown) => Cesium.Color,
  *   imageOf: (record: object, image: unknown) => unknown,
  *   peekImage: (ref: {atlas: string, slot: string}) => unknown,
- *   viewsOf?: (id: string) => ({image: string, layout: object}|undefined),
+ *   viewsOf?: (id: string) => ({image: string, layout: object, colour?: boolean, scale?: number}|undefined),
  *   requestRender: (reason: string) => void}} options `date` is the epoch
  *   ms a `live` motion clock reads (null: the system clock's); `imageOf` reads an atlas slot
  *   through the draw port's atlases (undefined while it is not registered),
@@ -626,7 +627,7 @@ export function createGpuIcons({
         y = 0,
         z = 0,
       } = (item.rotationMode === 'axis' && item.alignedAxis) || {};
-      const length = Math.hypot(x, y, z);
+      const length = hypot3(x, y, z);
       return {
         course: item.rotationMode === 'course',
         rotation:

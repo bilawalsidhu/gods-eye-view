@@ -1087,6 +1087,22 @@ test("keys on a shape's controls in Context are theirs, not the drawing's", asyn
   }
 });
 
+test("Escape on a control that owns it (Setup's colour picker) is that control's, not the drawing's", () => {
+  const h = harness();
+  try {
+    const swatch = new FakeElement('BUTTON');
+    swatch.closest = (selector) =>
+      selector === '[data-owns-escape]' ? {} : null;
+    h.act('toggleDraw');
+    h.tool.addVertex(-97.75, 30.26);
+    h.documentDouble.emit('keydown', { key: 'Escape', target: swatch });
+    assert.equal(h.tool.session.vertices.length, 1, 'the corner stays');
+    assert.equal(h.tool.active, true, 'and Draw stays on');
+  } finally {
+    h.restore();
+  }
+});
+
 test('a page without the Draw controls gets no draw tool', () => {
   resetPointerOwnership();
   const previousDocument = globalThis.document;
@@ -1136,7 +1152,7 @@ test('a rectangle is dragged corner to corner, with the camera held only while t
   try {
     h.act('toggleDraw');
     h.act('setDrawShape', 'rect');
-    assert.match(h.shown.view.hint, /Drag a rectangle/);
+    assert.match(h.shown.view.hint, /Drag a box/);
     h.input.down({ x: 100, y: 100 });
     assert.equal(h.tool.diagnostics().cameraHeld, true);
     h.input.move({ x: 300, y: 250 });

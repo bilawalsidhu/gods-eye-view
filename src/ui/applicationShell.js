@@ -114,6 +114,7 @@ import {
 import { withPlacePacks } from './placePacksLoading.js';
 import { preloadOwnerFlags } from './ownerFlag.js';
 import { flushAllPanelContent } from './rail/panelContent.js';
+import { hypot2 } from '../geo/vector.js';
 
 /** Builds the page's UI controllers and connects them to the scene, layers and share link. */
 export class StyleManager extends ShellFacade {
@@ -238,7 +239,7 @@ export class StyleManager extends ShellFacade {
                   Math.max(0.15, Math.cos((lat * Math.PI) / 180));
                 range = Math.min(
                   45_000,
-                  Math.max(6_000, Math.round(Math.hypot(latM, lonM) * 1.35)),
+                  Math.max(6_000, Math.round(hypot2(latM, lonM) * 1.35)),
                 );
               } else {
                 range = 18_000;

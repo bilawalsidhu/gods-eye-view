@@ -6,6 +6,7 @@
  * tests and in the browser alike.
  */
 import { msg } from '../i18n/marker.js';
+import { hypot2 } from '../geo/vector.js';
 
 /**
  * Elevation classes, low to high: one orange ramp, light to dark (validated
@@ -87,7 +88,7 @@ export function terrariumToRelief(input, width, height, pixelMetres) {
           at(x + 1, y + 1) -
           (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1))) /
         spacing;
-      const slope = Math.atan(Math.hypot(dzdx, dzdy));
+      const slope = Math.atan(hypot2(dzdx, dzdy));
       const aspect = Math.atan2(dzdy, -dzdx);
       const shade = Math.max(
         0,

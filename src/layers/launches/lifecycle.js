@@ -8,6 +8,7 @@ import {
   ROCKET_MISSION_SELECTED_OVERLAY_SOURCE_ID,
   cockpitActive,
 } from './policy.js';
+import { hypot3 } from '../../geo/vector.js';
 
 const HOVER_PICK_INTERVAL_MS = 120;
 
@@ -136,7 +137,7 @@ function captureCameraView(viewer) {
 function sameCameraView(pose, view) {
   const { x, y, z } = view.destination;
   return (
-    Math.hypot(pose.position.x - x, pose.position.y - y, pose.position.z - z) <=
+    hypot3(pose.position.x - x, pose.position.y - y, pose.position.z - z) <=
       1 &&
     ['heading', 'pitch', 'roll'].every(
       (key) => Math.abs(pose[key] - view.orientation[key]) <= 1e-6,

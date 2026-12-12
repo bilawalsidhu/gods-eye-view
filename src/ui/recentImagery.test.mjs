@@ -4,6 +4,7 @@ import test from 'node:test';
 import { nextTick } from 'vue';
 import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
+import { until } from '../testSupport/until.mjs';
 import { readFileSync } from 'node:fs';
 import {
   cloudFigure,
@@ -13,6 +14,7 @@ import {
   startHereTitle,
 } from './recentImagery.js';
 import { layerGuide, startGuide } from './omnibarGuide.js';
+import { setLocale } from '../i18n/index.js';
 import { nonCrossingBoxes } from '../layers/recentImagery/model.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
@@ -726,9 +728,7 @@ async function startDayStep(t) {
     },
     waitForEnd() {
       assert.equal(day.done(), true);
-      return t.waitFor(() => assert.ok(!document.querySelector('.gev-guide')), {
-        timeout: 5000,
-      });
+      return until(() => !document.querySelector('.gev-guide'));
     },
   };
 }
@@ -1110,6 +1110,9 @@ test('without place controls the Esri notes name Remove, which a run has, not CL
   f.layer.setBox(BOX);
   f.catalog.resolveLast();
   await settle();
+  // A swipe borrows Esri; IMAGE drapes on Google 3D.
+  f.layer.setMode('basemap');
+  await settle();
   active = 'esri-imagery';
   controller.lease.settle({ status: 'ready', activeId: active });
   await settle();
@@ -1135,6 +1138,12 @@ test('the notice line shows the refusal, then errors, then CLEAR, then the Esri 
   f.catalog.resolveLast();
   await settle();
   assert.equal(hint.textContent, '← → preview · S shows the focused day');
+  // IMAGE drapes on Google 3D; a swipe borrows Esri, and IMAGE hands it back.
+  controller.lease.settle({ status: 'ready', activeId: active });
+  await settle();
+  assert.equal(noticeText.textContent, '');
+  f.layer.setMode('basemap');
+  await settle();
   active = 'esri-imagery';
   controller.lease.settle({ status: 'ready', activeId: active });
   await settle();
@@ -1143,6 +1152,9 @@ test('the notice line shows the refusal, then errors, then CLEAR, then the Esri 
     'Imagery on Esri · Google 3D returns when cleared',
   );
   assert.equal(notice.classList.contains('info'), true);
+  f.layer.setMode('image');
+  await settle();
+  assert.equal(noticeText.textContent, '');
   f.layer.setBox({ west: 0, south: 0, east: 20, north: 20 });
   assert.equal(
     noticeText.textContent,
@@ -1243,6 +1255,9 @@ test('the divider exists only while a swipe is live, labelled A / B or IMAGE / B
   swap.click();
   assert.equal(f.snap().swapped, false, 'no swipe, nothing to swap');
   f.layer.setMode('basemap');
+  // The swipe takes its own lease once IMAGE's is handed back.
+  await settle();
+  await f.settleLease();
   assert.equal(f.splits.length, 1);
   assert.deepEqual(labels(), ['IMAGE', 'BASEMAP']);
   assert.equal(f.splits[0].options.id, 'recent-imagery-split-line');
@@ -1496,6 +1511,8 @@ test('destroy returns every listener, the divider and the list tab', async (t) =
   await f.ready();
   await f.settleLease();
   f.layer.setMode('basemap');
+  await settle();
+  await f.settleLease();
   const split = f.splits.at(-1);
   f.readout.destroy();
   assert.equal(split.destroyed, true);
@@ -1861,6 +1878,22 @@ test('when Max cloud hides every day, the list names Max cloud, not "No imagery"
   assert.match(f.strip.textContent, /Max cloud · 0 of 1 days shown/);
 });
 
+test('with a satellite chosen, days Max cloud hides are named as Max cloud, not as other satellites', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const l9 = { ...candidate('L30', '2026-09-19', 80), satellites: ['L9'] };
+  const a = { ...candidate('S30', '2026-09-20', 5), satellites: ['S2B'] };
+  const b = { ...candidate('S30', '2026-09-18', 5), satellites: ['S2B'] };
+  f.catalog.searches.at(-1).resolve({ candidates: [l9, a, b], errors: [] });
+  await settle();
+  f.layer.setParams({ satellite: 'L9', maxCloud: '10' });
+  await settle();
+  assert.doesNotMatch(f.strip.textContent, /Landsat 9 · 0 of 2/);
+  assert.match(f.strip.textContent, /Max cloud · 0 of 1 days shown/);
+});
+
 test('the panel START HERE line says how far back the clear day is', async (t) => {
   const f = fixture(t);
   f.layer.enable();
@@ -1990,6 +2023,144 @@ test('in a run the Days heading counts calendar days, not products', async (t) =
       node.textContent.startsWith('Days'),
   );
   assert.equal(heading.textContent.trim(), 'Days · 2');
+});
+
+test('in a run the Days heading says how many days Max cloud hides, whenever it hides any', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20', 5),
+    candidate('L30', '2026-09-20', 10),
+    candidate('L30', '2026-09-19', 80),
+    candidate('S30', '2026-09-18', 60),
+  ]);
+  await settle();
+  const heading = () =>
+    run.root
+      .find(
+        (node) =>
+          node.classList.contains('ri-label') &&
+          node.textContent.startsWith('Days'),
+      )
+      .textContent.replace(/\s+/g, ' ')
+      .trim();
+  assert.equal(heading(), 'Days · 3', 'no limit: the plain count');
+  assert.equal(daysHidden(run), undefined, 'no count line without a limit');
+  run.layer.setParams({ maxCloud: '20' });
+  await settle();
+  assert.equal(heading(), 'Days', 'the count moves to its own line');
+  assert.equal(daysHidden(run), '1 of 3 shown · Max cloud 20%');
+  run.layer.setParams({ maxCloud: 'any' });
+  await settle();
+  assert.equal(heading(), 'Days · 3');
+  assert.equal(daysHidden(run), undefined);
+});
+
+test('in a run the hidden-days count sits on its own line under Days and the switch', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20', 5),
+    candidate('L30', '2026-09-19', 80),
+  ]);
+  await settle();
+  run.layer.setParams({ maxCloud: '20' });
+  await settle();
+  const line = run.root.find((node) =>
+    node.classList.contains('ri-days-hidden'),
+  );
+  assert.ok(line, 'a separate count line');
+  const head = line.previousElementSibling;
+  assert.ok(
+    head?.classList.contains('ri-days-head'),
+    'right under the Days row',
+  );
+  assert.equal(
+    line.querySelectorAll('.ri-label__part').length,
+    2,
+    'each part stays whole; it breaks only at the dot',
+  );
+});
+
+const daysHeading = (run) =>
+  run.root
+    .find(
+      (node) =>
+        node.classList.contains('ri-label') &&
+        /^(Days|Dias)/.test(node.textContent),
+    )
+    ?.textContent.replace(/\s+/g, ' ')
+    .trim();
+
+const daysHidden = (run) =>
+  run.root
+    .find((node) => node.classList.contains('ri-days-hidden'))
+    ?.textContent.replace(/\s+/g, ' ')
+    .trim();
+
+test('in a run the Days heading still counts the days when Max cloud hides all of them', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20', 60),
+    candidate('L30', '2026-09-20', 70),
+    candidate('L30', '2026-09-19', 80),
+    candidate('S30', '2026-09-18', 60),
+  ]);
+  await settle();
+  run.catalog.resolveLast([]); // the look-back finds nothing clear
+  await settle();
+  run.layer.setParams({ maxCloud: '20' });
+  await settle();
+  assert.equal(daysHeading(run), 'Days');
+  assert.equal(daysHidden(run), '0 of 3 shown · Max cloud 20%');
+  assert.doesNotMatch(
+    run.strip.textContent,
+    /0 of 4 days/,
+    'days, not products',
+  );
+});
+
+test('in a run the Days total keeps the look-back days a tighter Max cloud drops', async (t) => {
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([candidate('S30', '2026-09-18', 40)]);
+  await settle();
+  run.catalog.resolveLast([
+    candidate('S30', '2026-08-20', 5),
+    candidate('S30', '2026-08-15', 15),
+  ]);
+  await settle();
+  assert.equal(daysHeading(run), 'Days · 3');
+  const searches = run.catalog.searches.length;
+  run.layer.setParams({ maxCloud: '10' });
+  await settle();
+  assert.equal(daysHidden(run), '1 of 3 shown · Max cloud 10%');
+  assert.equal(run.catalog.searches.length, searches, 'no new catalog request');
+});
+
+test('in Portuguese the Days heading does not call the days detections', async (t) => {
+  await setLocale('pt');
+  t.after(() => setLocale('en'));
+  const run = fixture(t, { placeControls: false });
+  run.layer.enable();
+  run.layer.setBox(BOX);
+  run.catalog.resolveLast([
+    candidate('S30', '2026-09-20', 5),
+    candidate('L30', '2026-09-19', 60),
+    candidate('S30', '2026-09-18', 80),
+  ]);
+  await settle();
+  run.layer.setParams({ maxCloud: '20' });
+  await settle();
+  const heading = daysHidden(run);
+  assert.match(heading, /1 de 3/);
+  assert.match(heading, /20%/);
+  assert.doesNotMatch(heading, /Detecç/);
 });
 
 test('in a run the readout names its sections and drops its own heading', async (t) => {

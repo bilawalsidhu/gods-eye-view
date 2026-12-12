@@ -35,7 +35,7 @@ import {
   overheadRangeKm,
 } from '../contextRadius.js';
 import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
-import { showImageryHere, startImageryRun } from '../imageryHere.js';
+import { openImagerySetup, showImageryHere } from '../imageryHere.js';
 import { useRunsStore } from './runs.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
@@ -815,13 +815,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
-   * A Recent Imagery run on This view (Context ▸ Runs shows it). Without the
+   * Recent Imagery's Setup on This view (Context ▸ Runs shows it). Without the
    * workflow, the view becomes the box from the manager's viewer, which works
    * before the layer's first init, and the layer turns on as its switch does.
    */
   async function openViewImagery() {
     if (!viewImagery.value) return;
-    if (startImageryRun(useRunsStore(), 'view') !== null) return;
+    if (openImagerySetup(useRunsStore(), 'view') !== null) return 'setup';
     const dm = dataManager();
     const layer = dm?.layers?.get('recent-imagery')?.module;
     if (!viewImagery.value || !layer?.useCurrentView(dm.viewer)) return;
@@ -2968,10 +2968,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const canFollow = () => Boolean(shell.value?.canFollow?.(card.value));
   /**
    * Recent Imagery over the card's site (src/ui/imageryHere.js): a run on
-   * the selected site where the workflow is installed.
+   * the selected site's Setup where the workflow is installed.
    */
   const imageryHere = async () =>
-    startImageryRun(useRunsStore(), 'selected') ??
+    openImagerySetup(useRunsStore(), 'selected') ??
     showImageryHere(card.value, dataManager());
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;

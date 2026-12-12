@@ -281,6 +281,18 @@
   text-transform: uppercase;
   color: rgba(199, 214, 222, 0.7);
 }
+/* "12 of 18 shown · Max cloud 20%": days the cloud limit hides, in amber. */
+.recent-imagery-readout .ri-label__filtered {
+  color: rgba(255, 196, 120, 0.95);
+}
+/* Each part stays whole; a narrow panel breaks only at the dot. */
+.recent-imagery-readout .ri-label__part {
+  white-space: nowrap;
+}
+/* The hidden-days count: its own line under DAYS and the switch. */
+.recent-imagery-readout .ri-days-hidden {
+  margin-top: 2px;
+}
 .recent-imagery-readout .ri-selection > .ri-label {
   grid-column: 1 / -1;
 }
@@ -302,7 +314,7 @@
   min-height: 0;
   padding: 0;
 }
-.recent-imagery-readout .ri-day-view .ui-icon {
+.recent-imagery-readout .ri-day-view .ui-segmented__icon {
   font-size: 14px;
 }
 .recent-imagery-readout .ri-card-chips {

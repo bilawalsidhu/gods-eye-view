@@ -1,14 +1,21 @@
 <script setup>
 // Context ▸ Runs ▸ Setup: the workflow chosen in TOOLS, where it runs (the
 // selected item, any drawn pin or shape with its size, the view, or "+ New
-// area…", which draws one shape of those that fit and comes back with it
-// picked), its options, and Run at the card's foot, in view however long
+// area…", which starts drawing a Box at once, the other shapes that fit a
+// click away, and comes back with the shape picked), its options, and Run at
+// the card's foot, in view however long
 // the options are. A run takes the place's state as it is when Run is
 // pressed. An Edit's Setup says what it edits; Update this run changes that
-// run, and Back to the results and Cancel leave it as it was.
+// run, and Back to the results and Cancel leave it as it was. A drawn,
+// imported or found area, line or point takes a Buffer in km, a slider like
+// Max cloud's: the run grows (or shrinks) the shape by that much. The Buffer
+// belongs to the place picked, not to the workflow's settings, so a new place
+// starts with its own.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { t, translateKnown } from '../../../i18n/index.js';
+import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
+import { drawHint } from '../../../annotations/drawMode.js';
+import { BUFFER_LIMITS, bufferable, bufferProblem, bufferStart, bufferStops } from '../../../workflows/bufferRules.js';
 import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
 import { runName } from '../../../workflows/runText.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
@@ -22,6 +29,7 @@ import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import SetupPicks from './SetupPicks.vue';
 import DrawSwatches from './DrawSwatches.vue';
 
 const store = useRunsStore();
@@ -57,16 +65,41 @@ const placeChoices = computed(() => [
 function pickPlace(value) {
   if (value === NEW_AREA) {
     newAreaOpen.value = true;
+    // The first shape that fits starts at once: a Box where areas fit.
+    if (shapes.value.length && !drawing.value) void drawArea(shapes.value[0].shape);
     return;
   }
+  // A place picked while New area draws ends that drawing.
+  store.cancelDrawing();
   newAreaOpen.value = false;
   setupScopeKey.value = value;
 }
+// A shape pressed while one is drawn switches to it; otherwise it starts.
 async function drawArea(shape) {
-  newAreaOpen.value = false;
   pickingColor.value = false;
+  if (drawing.value) {
+    store.switchDrawingShape(shape);
+    return;
+  }
+  newAreaOpen.value = true;
   await store.drawNewArea(shape);
+  newAreaOpen.value = false;
 }
+// What New area's banner says: how to start the shape, then Draw's own
+// hint once the first point is down.
+const DRAWING_START = {
+  rect: msg('Drawing a box: drag on the map.'),
+  area: msg('Drawing an area: click its corners on the map.'),
+  free: msg('Drawing freehand: press and drag round the area.'),
+  line: msg('Drawing a line: click its points on the map.'),
+  pin: msg('Drawing a pin: click where it goes.'),
+};
+const drawingText = computed(() => {
+  const shape = drawing.value?.shape;
+  const hint = display.draw?.hint;
+  const started = Boolean(hint) && display.draw?.shape === shape && hint !== drawHint({ shape, vertices: [] });
+  return started ? hint : t(DRAWING_START[shape] ?? DRAWING_START.rect);
+});
 // New area's colour: a circle at the end of the shapes opens Draw's five
 // colours floating over the row, as a reaction picker does; a click on one
 // picks it and closes them.
@@ -98,10 +131,14 @@ function onColorsKey(event) {
 }
 // The run an Edit's Setup changes, while it is listed.
 const editing = computed(() => (editingRunId.value ? runs.value.find((run) => run.runId === editingRunId.value) ?? null : null));
-const heading = computed(() => (editing.value ? t('Edit · {name}', { name: runName(editing.value) }) : translateKnown(def.value?.title ?? '')));
+const heading = computed(() => (editing.value ? t('Edit · {name}', { name: runName(editing.value) }) : t('Setup · {name}', { name: translateKnown(def.value?.title ?? '') })));
 const running = computed(() => runs.value.some((run) => run.workflowId === setupWorkflowId.value && (run.status === 'queued' || run.status === 'running')));
 // A control with `when` shows only while the control it names holds that value.
-const shownControls = computed(() => (def.value?.controls ?? []).filter((control) => !control.when || values.value[control.when.param] === control.when.value));
+// A control for unbuffered runs only (a point's radius) hides while a Buffer
+// is set: the buffered outline is the area then.
+const shownControls = computed(() =>
+  (def.value?.controls ?? []).filter((control) => (!control.when || values.value[control.when.param] === control.when.value) && !(control.unbuffered && bufferKind.value && bufferKm.value !== 0)),
+);
 const choicesOf = (control) => control.options.map((option) => ({ value: option.value, label: translateKnown(option.label ?? option.value) }));
 const labelOf = (control) => translateKnown(control.label ?? control.param);
 // Chips, segmented and slider controls wear the Data Layers rows' look.
@@ -144,6 +181,56 @@ function sliderOf(control) {
   };
 }
 
+// The shape a Buffer would grow here ('polygon', 'line' or 'point'), or null.
+const bufferKind = computed(() => bufferable(def.value, chosen.value?.geometry ? { kind: 'aoi', geometry: chosen.value.geometry } : null));
+const bufferKm = ref(0);
+// A new place, or Setup on another workflow, starts with the place's own
+// buffer: the one a run being edited (None when it had none) or a typed
+// command took, else none for an area and +1 km for a line or a point. The
+// open Setup's own Buffer comes back with its panel (another Context tab and
+// back).
+const bufferPlace = computed(() => [setupWorkflowId.value, chosen.value?.key, chosen.value?.label, chosen.value?.bufferKm ?? '', bufferKind.value].join('\0'));
+watch(
+  bufferPlace,
+  (place) => {
+    const kept = store.setupBuffer;
+    bufferKm.value = kept?.place === place ? kept.km : (chosen.value?.bufferKm ?? (bufferKind.value ? bufferStart(bufferKind.value) : 0));
+  },
+  { immediate: true },
+);
+watch(bufferKm, (km) => store.keepSetupBuffer(bufferPlace.value, km));
+// The slider's stops: the shape's, plus the place's own buffer when it is
+// not among them (a typed half kilometre, or None for a line or pin run
+// being edited).
+const bufferChoices = computed(() => {
+  if (!bufferKind.value) return [];
+  const stops = bufferStops(bufferKind.value);
+  const given = chosen.value?.bufferKm;
+  return Number.isFinite(given) && !stops.includes(given) ? [...stops, given].sort((a, b) => a - b) : stops;
+});
+const signedKm = (km) => `${km < 0 ? '−' : '+'}${formatNumber(Math.abs(km))}`;
+const bufferText = (km) => (km === 0 ? t('None') : `${signedKm(km)} ${t('km')}`);
+// Ticks name the ends, None and +5, as Max cloud's name a few of its stops.
+const bufferSlider = computed(() => {
+  const stops = bufferChoices.value;
+  const last = stops.length - 1;
+  const index = Math.max(0, stops.indexOf(bufferKm.value));
+  const named = [...new Set([0, stops.indexOf(0), stops.indexOf(5), last])].filter((at) => at >= 0).sort((a, b) => a - b);
+  const tickText = (km, at) => (at === last ? bufferText(km) : km === 0 ? t('None') : signedKm(km));
+  const label = t('Buffer');
+  return {
+    id: 'buffer_km',
+    label,
+    ariaLabel: label,
+    valueText: bufferText(stops[index] ?? 0),
+    min: 0,
+    max: last,
+    step: 1,
+    value: index,
+    ticks: named.map((at) => ({ at: last ? at / last : 0, label: tickText(stops[at], at) })),
+  };
+});
+
 // The select shows the place a run uses: when the chosen one goes, the first.
 watch(
   scopeOptions,
@@ -157,6 +244,26 @@ watch(setupWorkflowId, () => {
   newAreaOpen.value = false;
   pickingColor.value = false;
 });
+
+// The run takes Setup's place: focus that was on Setup goes on into the run,
+// to its section (Recent imagery's), else its first shown button. It waits up
+// to a second for the run to show, and stops if the user moves focus.
+const RUN_FOCUS_WAIT_MS = 1_000;
+async function focusRun(runId, from) {
+  const doc = globalThis.document;
+  const until = Date.now() + RUN_FOCUS_WAIT_MS;
+  await nextTick();
+  for (;;) {
+    const active = doc.activeElement;
+    if (active && active !== doc.body && active.isConnected && active !== from) return;
+    const detail = [...doc.querySelectorAll('.run-detail')].find((el) => el.dataset.run === runId);
+    const section = detail?.querySelector('[data-context-section][tabindex]');
+    const target = section ?? [...(detail?.querySelectorAll('button') ?? [])].find((el) => el.getClientRects().length && !el.disabled);
+    target?.focus({ preventScroll: true });
+    if ((target && doc.activeElement === target) || Date.now() > until) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 
 function run() {
   const workflow = def.value;
@@ -172,10 +279,50 @@ function run() {
   }
   const params = values.value;
   const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
-  const { error } = store.runFromSetup({ workflowId: workflow.workflowId, params: clean, scope, origin: 'ui' });
+  const kind = bufferable(workflow, scope);
+  const km = bufferKm.value;
+  if (kind && km !== 0) {
+    if (bufferProblem(km, kind)) {
+      const [min, max] = BUFFER_LIMITS[kind];
+      message.value = t('Buffer: {min} to {max} km, in steps of {step} km', { min: formatNumber(min), max: formatNumber(max), step: formatNumber(BUFFER_LIMITS.step) });
+      return;
+    }
+    clean.buffer_km = km;
+  }
+  const doc = globalThis.document;
+  const from = doc?.activeElement;
+  const held = Boolean(doc?.getElementById(`workflow-setup-${workflow.workflowId}`)?.contains(from));
+  const go = () => startRun(workflow, clean, scope, held ? from : null);
+  // A slow run asks first: a card over Setup, Cancel or Run anyway.
+  const warning = workflow.warning?.(clean) ?? null;
+  if (!warning) return go();
+  confirming.value = { ...warning, go };
+  void nextTick(() => document.querySelector('[data-confirm-action="cancel"]')?.focus?.());
+}
+function startRun(workflow, params, scope, from) {
+  const { run: started, error } = store.runFromSetup({ workflowId: workflow.workflowId, params, scope, origin: 'ui' });
+  if (started && from) void focusRun(started.runId, from);
   if (error?.code === 'busy') message.value = t('{name} is already running.', { name: translateKnown(workflow.title) });
   else if (error) message.value = t('{name} could not start.', { name: translateKnown(workflow.title) });
 }
+// The card a slow run shows before it starts: { title, detail, go }.
+const confirming = ref(null);
+function cancelConfirm() {
+  confirming.value = null;
+  void nextTick(() => document.querySelector('.run-setup__run')?.focus?.());
+}
+function confirmRun() {
+  const pending = confirming.value;
+  confirming.value = null;
+  pending?.go();
+}
+function onConfirmKey(event) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  cancelConfirm();
+}
+watch(setupWorkflowId, () => (confirming.value = null));
 </script>
 
 <template>
@@ -187,29 +334,31 @@ function run() {
       <UiButton v-if="!editing" class="run-setup__close-word" data-setup-action="close" data-owns-escape :title="t('Close setup')" @click="store.closeSetup()">{{ t('Close') }}</UiButton>
     </h4>
     <p v-if="def.summary && !editing" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
-    <!-- New area: Draw takes one shape; Setup comes back when it is done. -->
-    <div v-if="drawing" class="run-setup__drawing" role="status" data-setup-drawing>
-      <p class="run-setup__drawing-head">{{ t('Draw the new area for {name}', { name: translateKnown(def.title) }) }}</p>
-      <p class="run-setup__hint">{{ display.draw?.hint ? `${display.draw.hint} ` : '' }}{{ t('Setup comes back when it is done.') }}</p>
-      <UiButton variant="action" class="run-setup__cancel-drawing" data-setup-action="cancel-drawing" @click="store.cancelDrawing()">{{ t('Cancel drawing') }}</UiButton>
-    </div>
-    <form v-else :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
-      <div class="run-setup__fields">
+    <form :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
+      <div class="run-setup__fields" :inert="confirming ? true : undefined">
         <UiSearchField v-if="filteringPlaces" v-model="placeFilter" class="run-setup__place-filter" data-setup-place-filter @keydown.enter.prevent :label="t('Filter places')" :placeholder="t('Filter places')" autocomplete="off" spellcheck="false" :clear-label="t('Clear search')" />
         <label v-if="scopeOptions.length" class="run-setup__field run-setup__field--place" data-param="scope">
           <span>{{ t('Runs on') }}</span>
-          <UiSelect :model-value="setupScopeKey" class="workflow-scope__select" :options="placeChoices" @update:model-value="pickPlace" />
+          <UiSelect :model-value="drawing ? NEW_AREA : setupScopeKey" class="workflow-scope__select" :options="placeChoices" @update:model-value="pickPlace" />
         </label>
         <!-- With nowhere listed to run, New area's shapes show at once. -->
-        <div v-if="shapes.length && (newAreaOpen || !scopeOptions.length)" class="run-setup__new-area" data-new-area @keydown="onColorsKey">
+        <div v-if="shapes.length && (newAreaOpen || drawing || !scopeOptions.length)" class="run-setup__new-area" data-new-area @keydown="onColorsKey">
           <span class="run-setup__new-area-label">{{ t('New area as') }}</span>
           <div class="run-setup__new-area-shapes">
-            <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
+            <UiButton v-for="entry in shapes" :key="entry.shape" variant="action" :label="translateKnown(entry.label)" :data-new-area-shape="entry.shape" :pressed="drawing?.shape === entry.shape" @click="drawArea(entry.shape)"><UiIcon :name="entry.icon" :size="null" /></UiButton>
             <UiButton ref="colorCircle" class="run-setup__color" data-new-area-color :data-color="store.newAreaColor" :style="{ background: DRAW_COLOR_CSS[store.newAreaColor] }" :label="t('Colour of the new area')" :aria-expanded="String(pickingColor)" :aria-controls="`run-setup-colors-${def.workflowId}`" @click="pickingColor = !pickingColor" />
-            <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
+            <DrawSwatches v-if="pickingColor" :id="`run-setup-colors-${def.workflowId}`" class="run-setup__colors" data-owns-escape autofocus :label="t('Colour of the new area')" :model-value="store.newAreaColor" @update:model-value="store.setNewAreaColor" @choose="closeColors" />
           </div>
         </div>
+        <!-- New area: Draw takes one shape; Setup comes back when it is done. -->
+        <p v-if="drawing" class="run-setup__drawing" role="status" data-setup-drawing>
+          {{ drawingText }} <UiButton class="run-setup__cancel-drawing" data-setup-action="cancel-drawing" @click="store.cancelDrawing()">{{ t('Cancel') }}</UiButton>
+        </p>
+        <template v-else>
         <p v-if="chosen?.detail" class="run-setup__place-detail">{{ chosen.detail }}</p>
+        <div v-if="bufferKind" class="data-toggle-controls run-setup__options" data-param="buffer_km" data-control-kind="slider">
+          <RowSlider :slider="bufferSlider" :on-input="(index) => (bufferKm = bufferChoices[index] ?? bufferKm)" />
+        </div>
         <p v-if="!scopeOptions.length" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
         <template v-for="control in shownControls" :key="control.param">
           <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="run-setup__field" :data-param="control.param" trailing>
@@ -220,6 +369,10 @@ function run() {
             <RowSwitch v-else-if="control.kind === 'segmented'" :segmented="segmentedOf(control)" :on-select="(value) => (values[control.param] = value)" />
             <RowSlider v-else :slider="sliderOf(control)" :on-input="(index) => (values[control.param] = control.options[index]?.value ?? control.default)" />
           </div>
+          <div v-else-if="control.kind === 'picks'" class="run-setup__field" :data-param="control.param">
+            <span aria-hidden="true">{{ labelOf(control) }}</span>
+            <SetupPicks :id="`run-setup-picks-${def.workflowId}-${control.param}`" v-model="values[control.param]" :options="choicesOf(control)" :label="labelOf(control)" />
+          </div>
           <label v-else class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
             <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
@@ -229,12 +382,23 @@ function run() {
           </label>
         </template>
         <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>
+        </template>
       </div>
-      <div class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }">
+      <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }" :inert="confirming ? true : undefined">
         <UiButton type="submit" variant="primary" class="run-setup__run" data-workflow-action="run" :disabled="!scopeOptions.length || running">
           <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>
         <UiButton v-if="editing" variant="action" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
+      </div>
+      <div v-if="confirming" class="run-setup__veil" @keydown="onConfirmKey">
+        <div class="run-setup__confirm" role="alertdialog" aria-modal="true" data-owns-escape :aria-labelledby="`run-setup-confirm-${def.workflowId}`" :aria-describedby="`run-setup-confirm-detail-${def.workflowId}`">
+          <p :id="`run-setup-confirm-${def.workflowId}`" class="run-setup__confirm-title">{{ confirming.title }}</p>
+          <p :id="`run-setup-confirm-detail-${def.workflowId}`" class="run-setup__confirm-detail">{{ confirming.detail }}</p>
+          <div class="run-setup__confirm-actions">
+            <UiButton variant="action" data-confirm-action="cancel" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
+            <UiButton variant="action" class="run-setup__confirm-run" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
+          </div>
+        </div>
       </div>
     </form>
   </section>

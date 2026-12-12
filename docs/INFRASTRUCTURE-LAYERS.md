@@ -74,13 +74,43 @@ heights stand their pin on the stem's tip. Edges follow rhumb lines.
 `createLocalGeoJsonLayer(options, services)` and existing infrastructure overlay
 helpers. Its options also take `loadFeatures({ signal })`, a loader resolving to
 GeoJSON features in place of `url`, and `featureColor(properties)`, a CSS colour
-per feature for its fill, stem, dot, pin and label accent. The layer it returns
+per feature for its fill, stem, dot, pin and label accent.
+`footprintMinPx` is the smallest size on screen, in CSS pixels across, at
+which a polygon's fill is built, and then only for a visible feature in frame
+(the frame widened by 15 % of the camera's height, half that for a fill not yet
+built). A fill's size is its bounding sphere's diameter over the depth of its
+nearest point along the camera's forward axis (as perspective draws it), by the
+camera's vertical field of view and the canvas's CSS height, and divided by the
+cosine of the angle from that axis to the frame's corner: off the axis
+perspective draws a length up to that much longer, so no fill draws larger
+on screen than measured. A clamped fill is measured
+on the ground it drapes: the sampled height, or else, when it is too small at
+0 m but not on ground as high as a sample accepts, the loaded terrain, read
+once while the globe is shown (a hidden globe's fill drapes the ellipsoid).
+Once built, a fill is held until it shrinks to its minimum over 1.15. The
+selected feature's fill is built at any size. Among the globe dots the fills
+are hidden, so only the selected one is kept. The default, `0`, builds every
+fill once. Datacenters use `INFRA_FOOTPRINT_MIN_PX` (0.5 px: a fill draws by
+stencil, so even a sub-pixel one tints the pixel it lands on, and only one
+under half a pixel is left out; counted as at the frame's corner, the median
+hall, 144 m corner to corner, is half a pixel across from about 430 km
+straight down on a 1440 × 900 canvas with a 60° view, a 1 km campus from
+about 3,000 km). A
+presentation can set `datacenters.footprintMinPx`. Where sets say when they
+are drawn, a fill rebuild still building is never replaced: changes made
+meanwhile, a hall selected included, come in one rebuild once it is drawn; with
+none building, a selected hall's fill is added at once. `getLodDiagnostics()`
+reports `footprints` (fills built) and `footprintsMeasured` (footprints the
+last plan measured). No footprint is measured from where even the largest,
+on ground 9 km up and drawn as large as at the frame's corner, is under its
+held minimum at the least depth anything in frame can have: the camera's height over it times the cosine of the angle from
+the forward axis to the frame's corner. The layer it returns
 also has `dropCachedFeatures()`, so the next `enable` loads again, and
 `replaceFeatures(viewer, features)`, which draws a new feature set in place of
 the current one: the current one stays drawn until the new one is built, and
-stays if that fails (the call then rejects). `gods-eye-view/infrastructure/lod` exports the existing LOD policy helpers.
-Consumers use the package exports, which do not import standalone application
-globals.
+stays if that fails (the call then rejects). `gods-eye-view/infrastructure/lod`
+exports the existing LOD policy helpers. Consumers use the package exports,
+which do not import standalone application globals.
 
 Dataset files and source/license notices remain under `src/data/local_data/`.
 Their input counts are 4,352 datacenter features and 706 dam features. A multipart

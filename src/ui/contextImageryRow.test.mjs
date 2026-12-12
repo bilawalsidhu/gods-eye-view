@@ -420,7 +420,7 @@ test('camera motion withdrawing a focused row keeps focus in Context', async (t)
   );
 });
 
-test('Enter on the row hands focus to the imagery in its run, not the body', async (t) => {
+test('Enter on the row opens Setup with focus on Run, and nothing goes on the map', async (t) => {
   const f = fixture(t, { workflow: true });
   await f.point(AUSTIN);
   await f.answer(CLEAR_DAYS);
@@ -430,72 +430,13 @@ test('Enter on the row hands focus to the imagery in its run, not the body', asy
   // Enter on a native button dispatches a click.
   row.click();
   await f.flush();
-  assert.notEqual(document.activeElement, document.body);
   await f.frame();
-  assert.equal(f.layer.getSnapshot().enabled, true);
-  assert.equal(f.imageryRow(), null);
-  assert.notEqual(document.activeElement, document.body);
-  assert.ok(document.activeElement.isConnected);
-  assert.ok(
-    document.activeElement.closest('[data-context-section="recent-imagery"]'),
+  assert.equal(f.layer.getSnapshot().enabled, false, 'no imagery before Run');
+  const run = document.querySelector(
+    '#workflow-setup-recent_imagery [data-workflow-action="run"]',
   );
-});
-
-test('Enter on the row lands on the focused day, where arrow keys walk the days', async (t) => {
-  const f = fixture(t, { workflow: true });
-  // The readout in its body, as the layer panel mounts it, updated when the
-  // layer invalidates it.
-  let readout = null;
-  const init = f.layer.init;
-  f.layer.init = (viewer, options) =>
-    init(viewer, {
-      ...options,
-      panel: { invalidate: () => readout?.update() },
-    });
-  readout = createRecentImageryPanel({
-    container: document.getElementById('recent-imagery-panel-body'),
-    layer: f.layer,
-    createSplit: () => ({ setValue() {}, destroy() {} }),
-    fetchImpl: async () => new Response(''),
-    requestRender: () => {},
-    onPresence: () => {},
-  });
-  t.after(() => readout.destroy?.());
-  await f.point(AUSTIN);
-  await f.answer(CLEAR_DAYS);
-  const row = f.imageryRow();
-  row.focus();
-  row.click();
-  await f.flush();
-  await f.frame();
-  // The layer's own search for the box answers after the section shows.
-  await f.answer(CLEAR_DAYS);
-  await f.flush();
-  const section = document.querySelector(
-    '[data-context-section="recent-imagery"]',
-  );
-  const active = document.activeElement;
-  assert.ok(active.matches('.ri-card-open'), 'focus is on a day');
-  assert.ok(section.contains(active));
-  const snapshot = f.layer.getSnapshot();
-  const card = active.closest('.ri-card');
-  assert.equal(card.dataset.key, snapshot.candidates[snapshot.focusIndex].key);
-  const days = snapshot.candidates.map((day) => day.key);
-  const at = days.indexOf(card.dataset.key);
-  const step = at > 0 ? -1 : 1;
-  active.dispatchEvent(
-    new KeyboardEvent('keydown', {
-      key: step < 0 ? 'ArrowUp' : 'ArrowDown',
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
-  await f.flush();
-  assert.equal(
-    document.activeElement.closest('.ri-card')?.dataset.key,
-    days[at + step],
-    'the arrow key moved to the next day',
-  );
+  assert.ok(run, 'Setup is open');
+  assert.equal(document.activeElement, run);
 });
 
 test('after a clock seek the cached day is not offered', async (t) => {
@@ -607,4 +548,29 @@ test('on a phone, leaving the Context sheet aborts the read and coming back read
   assert.equal(f.catalog.searches.length, 2);
   await f.answer(CLEAR_DAYS);
   assert.ok(f.imageryRow());
+});
+
+test('Enter on the row, then on Run, keeps focus in the run’s imagery', async (t) => {
+  const f = fixture(t, { workflow: true });
+  await f.point(AUSTIN);
+  await f.answer(CLEAR_DAYS);
+  const row = f.imageryRow();
+  row.focus();
+  row.click(); // Enter on a native button dispatches a click
+  await f.flush();
+  await f.frame();
+  const run = document.activeElement;
+  assert.ok(run.matches('[data-workflow-action="run"]'));
+  run.click();
+  await f.flush();
+  await f.frame();
+  await f.answer(CLEAR_DAYS);
+  await f.flush();
+  await f.frame();
+  assert.notEqual(document.activeElement, document.body);
+  assert.ok(document.activeElement.isConnected);
+  assert.ok(
+    document.activeElement.closest('[data-context-section="recent-imagery"]'),
+    'focus is in the run’s imagery',
+  );
 });

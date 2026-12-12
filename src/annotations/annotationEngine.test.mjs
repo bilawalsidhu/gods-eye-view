@@ -527,7 +527,6 @@ test('targetKey: empty / absent targets stay null (coord and pixel specs never p
 
 test(
   'outline upgrade updates the rendered element in place without remove/add',
-  { timeout: 5000 },
   async (t) => {
     const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
     const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;

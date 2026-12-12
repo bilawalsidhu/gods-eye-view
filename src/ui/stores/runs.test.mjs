@@ -213,13 +213,13 @@ test('New area offers the shapes the workflow can run on, with Draw’s own icon
     store.newAreaShapes(store.workflows.find((def) => def.workflowId === id));
   assert.deepEqual(
     shapes('recent_imagery').map((s) => s.shape),
-    ['area', 'rect', 'free'],
+    ['rect', 'area', 'free'],
   );
   assert.deepEqual(
     shapes('things').map((s) => [s.shape, s.icon, s.label]),
     [
+      ['rect', 'crop_square', 'Box'],
       ['area', 'pentagon', 'Area'],
-      ['rect', 'crop_square', 'Rectangle'],
       ['free', 'gesture', 'Freehand'],
       ['line', 'timeline', 'Line'],
       ['pin', 'location_on', 'Pin'],
@@ -328,4 +328,55 @@ test('Cancel drawing switches Draw off; Setup closing while drawing does too', a
   assert.equal(active, false);
   assert.equal(store.setupWorkflowId, null);
   await tick();
+});
+
+test('Setup on a place for a workflow that is not installed keeps a New area being drawn', async () => {
+  const { store, display } = setup();
+  display.connect({ drawOnce: () => new Promise(() => {}), toggleDraw() {} });
+  display.publishDraw({ active: false });
+  store.openSetup('things');
+  store.drawNewArea('rect');
+  assert.ok(store.drawing);
+  assert.equal(store.openSetupOn('not_installed', 'view'), null);
+  assert.ok(store.drawing, 'the drawing goes on');
+  assert.equal(store.setupWorkflowId, 'things');
+});
+
+test('the buffer is not kept as a session setting', async () => {
+  const { store, runs } = setup();
+  const run = store.start({
+    workflowId: 'things',
+    params: { buffer_km: 5 },
+    scope: AREA,
+  }).run;
+  await runs.done(run.runId);
+  const def = store.workflows.find((item) => item.workflowId === 'things');
+  assert.equal('buffer_km' in store.settingsOf(def), false);
+  store.openSetup('things', { params: run.resolvedInput.params });
+  assert.equal(
+    'buffer_km' in store.settingsOf(def),
+    false,
+    'Set up again keeps it out too',
+  );
+});
+
+test('Edit shows the run’s own buffer', async () => {
+  const { store, runs } = setup();
+  const run = store.start({
+    workflowId: 'things',
+    params: { buffer_km: 2 },
+    scope: AREA,
+  }).run;
+  await runs.done(run.runId);
+  store.editRun(run.runId);
+  const given = store.scopeOptions.find((option) => option.key === 'given');
+  assert.equal(given.bufferKm, 2);
+  assert.equal(given.geometry, 'polygon', 'Setup knows the place is an area');
+  store.closeSetup();
+  store.openSetup('things', { place: { label: 'Area 3', scope: AREA } });
+  assert.equal(
+    store.scopeOptions.find((option) => option.key === 'given').bufferKm,
+    null,
+    'none given: Setup starts the shape at its own default',
+  );
 });
