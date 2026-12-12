@@ -147,3 +147,19 @@ test('a past time is asked with at, and its rows are aged against it', async () 
   await source.getSnapshot({ provider: 'openaq', view });
   assert.equal(new URL(urls.at(-1), 'http://x').searchParams.has('at'), false);
 });
+
+test('a provider that cannot be reached keeps the network failure as the cause', async () => {
+  const network = new TypeError('Failed to fetch');
+  const source = portable.createAirQualitySnapshotSource({
+    endpoint: '/api/air-quality/national',
+    hourly: true,
+    fetchImpl: async () => {
+      throw network;
+    },
+  });
+  const error = await source
+    .getSnapshot({ parameter: 'PM2.5' })
+    .catch((e) => e);
+  assert.equal(error.code, 'unavailable');
+  assert.equal(error.cause, network);
+});

@@ -222,10 +222,11 @@ export function tomtomProxy() {
     return buf;
   }
 
-  const keyRejectedError = () =>
+  const keyRejectedError = ({ cause } = {}) =>
     Object.assign(
       new Error(
         'HTTP 403 on both flow endpoints: check the products assigned to the key and its domain whitelist at https://my.tomtom.com/keys',
+        cause === undefined ? undefined : { cause },
       ),
       { status: 403 },
     );
@@ -261,7 +262,7 @@ export function tomtomProxy() {
       if (keyState === state)
         state.rejectedUntil = Date.now() + KEY_REJECTED_TTL_MS;
       state.verified = false;
-      throw keyRejectedError();
+      throw keyRejectedError({ cause: err });
     }
   }
 

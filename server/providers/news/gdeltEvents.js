@@ -137,7 +137,10 @@ export async function unzipExport(bytes, maxBytes = MAX_TABLE_BYTES) {
     return new TextDecoder().decode(await readZipEntry(bytes, { maxBytes }));
   } catch (error) {
     if (!(error instanceof ZipError)) throw error;
-    throw new UpstreamError('GDELT export unreadable', { unreadable: true });
+    throw new UpstreamError('GDELT export unreadable', {
+      unreadable: true,
+      cause: error,
+    });
   }
 }
 
@@ -457,8 +460,8 @@ async function fetchTable(url, { fetchImpl, signal, maxBytes, tableBytes }) {
         ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
         : AbortSignal.timeout(TIMEOUT_MS),
     });
-  } catch {
-    throw new UpstreamError('GDELT exports unreachable');
+  } catch (cause) {
+    throw new UpstreamError('GDELT exports unreachable', { cause });
   }
   if (response.status === 404) {
     await response.body?.cancel?.().catch?.(() => {});
@@ -477,6 +480,7 @@ async function fetchTable(url, { fetchImpl, signal, maxBytes, tableBytes }) {
     // Over the cap stays over it; a read cut short may succeed again.
     throw new UpstreamError('GDELT export unreadable', {
       unreadable: error?.code === 'RESPONSE_TOO_LARGE',
+      cause: error,
     });
   }
   return unzipExport(bytes, tableBytes);

@@ -22,8 +22,8 @@ const RETRY_AFTER_MAX_SEC = 300;
 
 /** An HTTP or API failure; `retryAfterSec` is set while Panoramax is busy. */
 export class PanoramaxSourceError extends Error {
-  constructor(message, { status = 0, retryAfterSec = null } = {}) {
-    super(message);
+  constructor(message, { status = 0, retryAfterSec = null, cause } = {}) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'PanoramaxSourceError';
     this.status = status;
     this.retryAfterSec = retryAfterSec;
@@ -177,11 +177,11 @@ export function createPanoramaxSource({
         timer = setTimeout(giveUp, STREAM_IDLE_TIMEOUT_MS);
       });
     } catch (error) {
-      if (signal?.aborted) throw signal.reason;
-      if (controller.signal.aborted) throw controller.signal.reason;
+      signal?.throwIfAborted();
+      controller.signal.throwIfAborted();
       if (error instanceof PanoramaxSourceError) throw error;
       // Offline, or a CORS or TLS failure: not a timeout, not worth a retry.
-      throw new PanoramaxSourceError(UNREACHABLE);
+      throw new PanoramaxSourceError(UNREACHABLE, { cause: error });
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
@@ -210,9 +210,10 @@ export function createPanoramaxSource({
     let payload;
     try {
       payload = JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
+    } catch (cause) {
       throw new PanoramaxSourceError(
         msg('Panoramax sent an unreadable answer'),
+        { cause },
       );
     }
     return Array.isArray(payload?.features) ? payload.features : [];

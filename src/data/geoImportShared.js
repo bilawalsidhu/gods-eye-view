@@ -13,8 +13,8 @@ const MAX_IMPORT_NAME_LENGTH = 120;
  * them in that language's numerals.
  */
 export class GeoImportError extends Error {
-  constructor(message, template = message, values = {}) {
-    super(message);
+  constructor(message, template = message, values = {}, { cause } = {}) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'GeoImportError';
     this.template = template;
     this.values = values;

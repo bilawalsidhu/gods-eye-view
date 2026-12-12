@@ -15,6 +15,7 @@ import {
   unzipExport,
 } from './gdeltEvents.js';
 import { eventRow, gkgRow, zipTable } from './gdeltFixtures.mjs';
+import { UpstreamError } from './upstream.js';
 
 const ARTICLE =
   'https://www.wire.example/rubric-ato/3912-russian-drones-attack-kharkiv-overnight-three-killed.html';
@@ -404,4 +405,33 @@ test('a corrupt or oversized export is an UpstreamError, never a RangeError', as
   // Unzipped past the table's cap.
   await assert.rejects(unzipExport(zip, 16), { name: 'UpstreamError' });
   assert.equal((await unzipExport(zip)).length > 16, true);
+});
+
+test('an export that cannot be reached or read keeps the failure as its cause', async () => {
+  const refused = new TypeError('fetch failed');
+  await assert.rejects(
+    fetchExport('https://data.gdeltproject.org/a.zip', {
+      fetchImpl: async () => {
+        throw refused;
+      },
+    }),
+    (err) => err.name === 'UpstreamError' && err.cause === refused,
+  );
+  await assert.rejects(
+    fetchExport('https://data.gdeltproject.org/b.zip', {
+      fetchImpl: async () =>
+        new Response(new Uint8Array(8), {
+          status: 200,
+          headers: { 'content-length': String(64 * 1024 * 1024) },
+        }),
+    }),
+    (err) =>
+      err.name === 'UpstreamError' &&
+      err.unreadable === true &&
+      err.cause?.code === 'RESPONSE_TOO_LARGE',
+  );
+  // An error given no cause carries no `cause` property at all.
+  assert.equal('cause' in new UpstreamError('plain'), false);
+  const cause = new Error('why');
+  assert.equal(new UpstreamError('m', { unreached: true, cause }).cause, cause);
 });

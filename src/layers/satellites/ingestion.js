@@ -547,7 +547,12 @@ export function createIngestion({
         layerState.coverageChanged();
       } catch (e) {
         if (updateSignal.aborted || e?.name === 'AbortError') {
-          throw new DOMException('Satellite update aborted', 'AbortError');
+          // `cause` non-enumerable, as the Error constructor defines it
+          throw Object.defineProperty(
+            new DOMException('Satellite update aborted', 'AbortError'),
+            'cause',
+            { value: e, configurable: true, writable: true },
+          );
         }
         if (trackingRefreshEpoch === layerState._trackingRefreshEpoch) {
           layerState._lastTrackingRefreshOutcome = {

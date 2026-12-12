@@ -173,11 +173,14 @@ export function createNewsSource({
       // Out of time the feed reads unavailable, not the browser's own words
       // ("signal timed out"); the caller's own abort stays an abort.
       if (timeout.aborted && !signal?.aborted)
-        throw Object.assign(new Error(msg('News feed unavailable')), {
-          code: 'timeout',
-          unavailable: false,
-          retryable: true,
-        });
+        throw Object.assign(
+          new Error(msg('News feed unavailable'), { cause }),
+          {
+            code: 'timeout',
+            unavailable: false,
+            retryable: true,
+          },
+        );
       throw cause;
     }
   }

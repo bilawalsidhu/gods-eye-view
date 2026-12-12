@@ -48,9 +48,9 @@ export class LiveSourceError extends Error {
   constructor(
     code,
     message,
-    { status = null, retryAfterMs = 20000, source = null } = {},
+    { status = null, retryAfterMs = 20000, source = null, cause } = {},
   ) {
-    super(message);
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'LiveSourceError';
     this.code = code;
     this.status = status;
@@ -143,6 +143,7 @@ export async function readResponse(
     if (error?.name === 'AbortError') throw error;
     throw new LiveSourceError('unavailable', `${source} network error`, {
       source,
+      cause: error,
     });
   }
   if (maxBytes && !response.ok) {
@@ -154,11 +155,12 @@ export async function readResponse(
     payload = maxBytes
       ? await readResponseJsonCapped(response, maxBytes, signal)
       : await response.json();
-  } catch {
+  } catch (cause) {
     signal?.throwIfAborted();
     if (maxBytes)
       throw new LiveSourceError('unavailable', `${source} answer unreadable`, {
         source,
+        cause,
       });
   }
   signal?.throwIfAborted();

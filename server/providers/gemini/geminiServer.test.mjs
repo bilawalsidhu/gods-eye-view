@@ -11,6 +11,7 @@ import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { geminiLiveProxy } from '../gemini.js';
 import { createGeminiTokenHandler } from './realtime.js';
+import { readGeminiTokenRequest } from './request.js';
 import {
   GEMINI_TOKEN_ENDPOINT,
   GEMINI_LIVE_WEBSOCKET_URL,
@@ -957,4 +958,22 @@ test('real Vite dev and preview reject hostile hosts before the Gemini middlewar
       }
     });
   }
+});
+
+test('a body that is not JSON is refused with the parse error as the cause', async () => {
+  const request = (body) =>
+    Object.assign(PassThrough.from([Buffer.from(body)]), {
+      headers: { 'content-type': 'application/json' },
+    });
+  await assert.rejects(readGeminiTokenRequest(request('{not json')), (err) => {
+    assert.equal(err.code, 'BAD_BODY');
+    assert.ok(err.cause instanceof SyntaxError);
+    return true;
+  });
+  // A well-formed body of the wrong shape has nothing to chain.
+  await assert.rejects(readGeminiTokenRequest(request('[1]')), (err) => {
+    assert.equal(err.code, 'BAD_BODY');
+    assert.equal('cause' in err, false);
+    return true;
+  });
 });

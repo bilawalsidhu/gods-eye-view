@@ -42,8 +42,14 @@ export function createAirQualitySnapshotSource({
     Object.assign(new Error(msg('Malformed air quality snapshot')), {
       code: 'malformed',
     });
-  const failure = (code) =>
-    Object.assign(new Error(msg('Air quality provider unavailable')), { code });
+  const failure = (code, { cause } = {}) =>
+    Object.assign(
+      new Error(
+        msg('Air quality provider unavailable'),
+        cause === undefined ? undefined : { cause },
+      ),
+      { code },
+    );
   async function fetchPayload(url, signal) {
     return requestWithDeadline(
       async (requestSignal) => {
@@ -53,9 +59,9 @@ export function createAirQualitySnapshotSource({
             signal: requestSignal,
             redirect: 'error',
           });
-        } catch {
+        } catch (cause) {
           requestSignal.throwIfAborted();
-          throw failure('unavailable');
+          throw failure('unavailable', { cause });
         }
         if (!response.ok) {
           if (response.status === 429) {

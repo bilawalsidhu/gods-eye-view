@@ -133,8 +133,11 @@ function parseDailyCap(raw) {
     : NOMINATIM_DEFAULT_DAILY_CAP;
 }
 
-function gateError(code, message, extra = {}) {
-  return Object.assign(new Error(message), { code, ...extra });
+function gateError(code, message, extra = {}, { cause } = {}) {
+  return Object.assign(
+    new Error(message, cause === undefined ? undefined : { cause }),
+    { code, ...extra },
+  );
 }
 
 const HTTP_MONTHS = Object.freeze([
@@ -777,7 +780,8 @@ export function createNominatimGate({
     try {
       response = await turn.value;
     } catch (cause) {
-      if (signal?.aborted) throw gateError('NOMINATIM_ABANDONED', 'Abandoned');
+      if (signal?.aborted)
+        throw gateError('NOMINATIM_ABANDONED', 'Abandoned', {}, { cause });
       throw gateError('NOMINATIM_TRANSPORT', 'Place service unreachable', {
         cause,
         transport: true,
@@ -813,8 +817,14 @@ export function createNominatimGate({
       return await readResponseJsonCapped(response, maxBytes, requestSignal);
     } catch (cause) {
       if (cause?.code === 'RESPONSE_TOO_LARGE')
-        throw gateError('NOMINATIM_TOO_LARGE', 'Place answer too large');
-      if (signal?.aborted) throw gateError('NOMINATIM_ABANDONED', 'Abandoned');
+        throw gateError(
+          'NOMINATIM_TOO_LARGE',
+          'Place answer too large',
+          {},
+          { cause },
+        );
+      if (signal?.aborted)
+        throw gateError('NOMINATIM_ABANDONED', 'Abandoned', {}, { cause });
       throw gateError('NOMINATIM_TRANSPORT', 'Place answer unreadable', {
         cause,
         transport: true,

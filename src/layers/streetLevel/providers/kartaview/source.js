@@ -35,9 +35,9 @@ import { parseRetryAfterSeconds } from '../../../../sources/retryAfter.js';
 export class KartaViewSourceError extends Error {
   constructor(
     message,
-    { status = 0, retryAfterSec = null, timedOut = false } = {},
+    { status = 0, retryAfterSec = null, timedOut = false, cause } = {},
   ) {
-    super(message);
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'KartaViewSourceError';
     this.status = status;
     this.retryAfterSec = retryAfterSec;
@@ -104,12 +104,13 @@ export function createKartaViewSource({
   // A busy photo API pauses background city probes, including queued requests.
   let probeRetryAt = 0;
 
-  function probeRefusal(now) {
+  function probeRefusal(now, { cause } = {}) {
     return new KartaViewSourceError(
       msg('KartaView is rate-limiting requests'),
       {
         status: 429,
         retryAfterSec: Math.ceil((probeRetryAt - now) / 1000),
+        cause,
       },
     );
   }
@@ -180,6 +181,7 @@ export function createKartaViewSource({
           if (controller.signal.aborted) throw error;
           throw new KartaViewSourceError(UNREADABLE, {
             status: response.status,
+            cause: error,
           });
         }
       }
@@ -205,17 +207,18 @@ export function createKartaViewSource({
       if (as === 'bytes') return body;
       try {
         return JSON.parse(new TextDecoder().decode(body));
-      } catch {
+      } catch (cause) {
         throw new KartaViewSourceError(UNREADABLE, {
           status: response.status,
+          cause,
         });
       }
     } catch (error) {
-      if (signal?.aborted) throw signal.reason;
-      if (controller.signal.aborted) throw controller.signal.reason;
+      signal?.throwIfAborted();
+      controller.signal.throwIfAborted();
       if (error instanceof KartaViewSourceError) throw error;
       // fetch rejects on no network, a blocked request or a refused CORS check.
-      throw new KartaViewSourceError(UNREACHABLE);
+      throw new KartaViewSourceError(UNREACHABLE, { cause: error });
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
@@ -273,7 +276,7 @@ export function createKartaViewSource({
           );
           const until = receivedAt + delaySec * 1000;
           if (until > probeRetryAt) probeRetryAt = until;
-          if (cityProbe) throw probeRefusal(receivedAt);
+          if (cityProbe) throw probeRefusal(receivedAt, { cause: error });
         }
         throw error;
       }
@@ -292,7 +295,11 @@ export function createKartaViewSource({
               msg(
                 'KartaView is rate-limiting requests — try again in a moment',
               ),
-              { status: 429, retryAfterSec: error.retryAfterSec },
+              {
+                status: 429,
+                retryAfterSec: error.retryAfterSec,
+                cause: error,
+              },
             );
           throw error;
         }
@@ -358,6 +365,7 @@ export function createKartaViewSource({
           if (attempt >= MASK_ATTEMPTS)
             throw new KartaViewSourceError(MASK_SLOW_MESSAGE, {
               timedOut: true,
+              cause: error,
             });
           await wait(maskRetryMs, signal);
         }
@@ -387,7 +395,7 @@ export function createKartaViewSource({
         if (response.ok) return true;
         return GONE_STATUSES.includes(response.status) ? false : null;
       } catch {
-        if (signal?.aborted) throw signal.reason;
+        signal?.throwIfAborted();
         return null;
       } finally {
         clearTimeout(timer);

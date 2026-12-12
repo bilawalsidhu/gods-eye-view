@@ -84,8 +84,8 @@ export function decodeFlowTile(data, z, x, y, { strict = false } = {}) {
     const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
     const tile = new VectorTile(new PbfReader(bytes));
     layer = tile.layers[FLOW_LAYER_NAME];
-  } catch {
-    if (strict) throw new Error('Malformed TomTom flow tile');
+  } catch (cause) {
+    if (strict) throw new Error('Malformed TomTom flow tile', { cause });
     return [];
   }
   if (!layer) return [];

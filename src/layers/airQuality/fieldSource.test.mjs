@@ -178,3 +178,31 @@ test('a step of a run the server has replaced is refused as a changed run', asyn
   await source.getManifest();
   await assert.rejects(source.getStep(0, { run }), { code: 'run_changed' });
 });
+test('a field error keeps the failure that caused it', async () => {
+  // No route at all: the 404 is what made the field "not configured".
+  const elsewhere = createLocalAirQualityFieldSource({
+    fetchImpl: async () => new Response('{}', { status: 404 }),
+  });
+  const refused = await elsewhere.getManifest().catch((error) => error);
+  assert.equal(refused.code, 'not_configured');
+  assert.equal(refused.cause.status, 404);
+  // A server that says so itself has no failure to keep, and no empty cause.
+  const { fetchImpl } = fixtureFetch({ configured: false });
+  const said = await createLocalAirQualityFieldSource({ fetchImpl })
+    .getManifest()
+    .catch((error) => error);
+  assert.equal(said.code, 'not_configured');
+  assert.equal('cause' in said, false);
+  // A replaced run: the grid's 409 is the cause.
+  const fixture = fixtureFetch();
+  const source = createLocalAirQualityFieldSource({
+    fetchImpl: (url, options) =>
+      url.includes('/grid/')
+        ? new Response('{}', { status: 409 })
+        : fixture.fetchImpl(url, options),
+  });
+  const { run } = await source.getManifest();
+  const changed = await source.getStep(0, { run }).catch((error) => error);
+  assert.equal(changed.code, 'run_changed');
+  assert.equal(changed.cause.status, 409);
+});

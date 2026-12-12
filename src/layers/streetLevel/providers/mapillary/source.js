@@ -18,8 +18,11 @@ const NO_ANSWER = msg('Mapillary did not answer in time — try again');
 
 /** HTTP error flagged `keyRequired`, `keyRejected` or `retryAfterSec` (429). */
 export class MapillarySourceError extends Error {
-  constructor(message, { status = 0, payload = null, retryAfterSec } = {}) {
-    super(message);
+  constructor(
+    message,
+    { status = 0, payload = null, retryAfterSec, cause } = {},
+  ) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'MapillarySourceError';
     this.status = status;
     this.payload = payload;
@@ -101,7 +104,10 @@ export function createMapillarySource({
       );
     } catch (error) {
       if (!signal?.aborted && error?.name === 'TimeoutError')
-        throw new MapillarySourceError(NO_ANSWER, { status: 504 });
+        throw new MapillarySourceError(NO_ANSWER, {
+          status: 504,
+          cause: error,
+        });
       throw error;
     }
   }

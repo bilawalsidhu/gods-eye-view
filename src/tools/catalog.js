@@ -25,10 +25,10 @@ export const TOOL_ERROR_CODES = Object.freeze([
 
 /** An expected failure with a stable code and a message written for the caller. */
 export class ToolError extends Error {
-  constructor(code, message, { retryAfterSeconds = null } = {}) {
+  constructor(code, message, { retryAfterSeconds = null, cause } = {}) {
     if (!TOOL_ERROR_CODES.includes(code))
       throw new TypeError(`Unknown tool error code: ${code}`);
-    super(message);
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'ToolError';
     this.code = code;
     this.retryAfterSeconds = retryAfterSeconds;

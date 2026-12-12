@@ -18,6 +18,7 @@ import { handleOverview } from './mapillary.js';
 import { tileLocalToLonLat } from '../../src/layers/streetLevel/tileMath.js';
 import {
   _resetTileCacheForTest,
+  fetchMapillaryTile,
   fetchTile,
   holdForRateLimit,
   refusedNow,
@@ -601,4 +602,30 @@ test('a detail 429 mid-build stops further overview dispatches', async () => {
       globalThis.fetch = realFetch;
     }
   });
+});
+
+test('a tile over the size cap is a 502 that keeps the read failure as its cause', async () => {
+  const fetchImpl = async () =>
+    new Response(new Uint8Array(64), { status: 200 });
+  await assert.rejects(
+    fetchMapillaryTile(
+      { z: 3, x: 1, y: 1 },
+      {
+        token: 'configured',
+        signal: new AbortController().signal,
+        timeoutMs: 1000,
+        maxBytes: 8,
+        fetchImpl,
+      },
+    ),
+    (err) => {
+      assert.equal(err.status, 502);
+      assert.equal(err.cause?.code, 'RESPONSE_TOO_LARGE');
+      return true;
+    },
+  );
+  const plain = new TileUpstreamError(401);
+  assert.equal('cause' in plain, false);
+  const cause = new Error('why');
+  assert.equal(new TileUpstreamError(502, 'm', null, { cause }).cause, cause);
 });

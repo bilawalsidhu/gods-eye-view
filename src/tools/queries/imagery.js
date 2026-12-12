@@ -92,7 +92,9 @@ export const getRecentImagery = defineTool({
       latest = await services.imagery.latest({ box, signal });
     } catch (error) {
       if (error instanceof TypeError)
-        throw new ToolError('invalid_arguments', error.message);
+        throw new ToolError('invalid_arguments', error.message, {
+          cause: error,
+        });
       throw error;
     }
     const { candidate, reason } = latest;

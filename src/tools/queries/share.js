@@ -123,7 +123,7 @@ export async function resolveViewArguments(args, { services, signal, tools }) {
     });
   } catch (error) {
     // A view passed through can hold anything; report it as bad arguments.
-    throw new ToolError('invalid_arguments', error.message);
+    throw new ToolError('invalid_arguments', error.message, { cause: error });
   }
   return {
     view,
@@ -135,8 +135,10 @@ export async function resolveViewArguments(args, { services, signal, tools }) {
 function appBase(services) {
   try {
     return new URL(services.app.baseUrl).href;
-  } catch {
-    throw new ToolError('unavailable', "The app's address is not configured");
+  } catch (cause) {
+    throw new ToolError('unavailable', "The app's address is not configured", {
+      cause,
+    });
   }
 }
 

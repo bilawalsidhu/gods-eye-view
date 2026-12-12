@@ -194,6 +194,7 @@ export function validateProviders(providers) {
     if (!(error instanceof RangeError)) throw error;
     throw new RangeError(
       'Street Level provider IDs cannot fit in the 256-character share-link field; use shorter IDs or fewer providers',
+      { cause: error },
     );
   }
   return Object.freeze([...providers]);

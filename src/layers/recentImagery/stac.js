@@ -152,8 +152,8 @@ async function getJson(url, { fetchImpl, signal }) {
   } catch (error) {
     signal?.throwIfAborted();
     if (error.code === 'RESPONSE_TOO_LARGE')
-      throw new Error('STAC search answer too large');
-    throw new Error('STAC search returned unreadable data');
+      throw new Error('STAC search answer too large', { cause: error });
+    throw new Error('STAC search returned unreadable data', { cause: error });
   }
   if (!json || typeof json !== 'object')
     throw new Error('STAC search returned unreadable data');

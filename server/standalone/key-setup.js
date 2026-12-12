@@ -118,6 +118,7 @@ function keySetupEndpoint({ sourceRoot = defaultSourceRoot } = {}) {
       if (error?.code === 'ENOENT') return ''; // The first saved key births the file.
       const unreadable = new Error(
         'the existing configuration could not be read, so nothing was changed',
+        { cause: error },
       );
       unreadable.code = 'GEV_STORE_UNREADABLE';
       throw unreadable;

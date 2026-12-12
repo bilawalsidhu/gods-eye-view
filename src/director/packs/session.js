@@ -152,6 +152,7 @@ export function createDataPackSession({
         // Source errors may include URLs; only stable messages reach the UI.
         throw new Error(
           'Data pack could not load: check its source, format, size or integrity',
+          { cause: error },
         );
       }
     },

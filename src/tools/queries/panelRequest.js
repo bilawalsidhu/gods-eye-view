@@ -211,8 +211,10 @@ function checkedPath(path, baseUrl) {
   let url;
   try {
     url = new URL(path, base);
-  } catch {
-    throw new ToolError('invalid_arguments', 'path is not a valid path');
+  } catch (cause) {
+    throw new ToolError('invalid_arguments', 'path is not a valid path', {
+      cause,
+    });
   }
   if (url.origin !== base.origin)
     throw new ToolError(
@@ -223,8 +225,10 @@ function checkedPath(path, baseUrl) {
   let decoded;
   try {
     decoded = decodeURIComponent(pathname);
-  } catch {
-    throw new ToolError('invalid_arguments', 'path is not a valid path');
+  } catch (cause) {
+    throw new ToolError('invalid_arguments', 'path is not a valid path', {
+      cause,
+    });
   }
   if (
     REFUSED_PATHS.some(
@@ -322,7 +326,9 @@ export const panelRequest = defineTool({
     } catch (error) {
       if (signal?.aborted) throw error;
       if (error instanceof ToolError) throw error;
-      throw new ToolError('unavailable', "The app's server did not answer");
+      throw new ToolError('unavailable', "The app's server did not answer", {
+        cause: error,
+      });
     } finally {
       releaseSlot(state);
     }

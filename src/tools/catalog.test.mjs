@@ -232,3 +232,11 @@ test('inherited names are not declared properties, and schema-valued additionalP
     /additionalProperties must be true or false/,
   );
 });
+
+test('a ToolError keeps its cause only when given one', () => {
+  const cause = new Error('inner');
+  const wrapped = new ToolError('unavailable', 'x', { cause });
+  assert.equal(wrapped.cause, cause);
+  assert.deepEqual(Object.keys(wrapped), ['name', 'code', 'retryAfterSeconds']);
+  assert.equal('cause' in new ToolError('unavailable', 'x'), false);
+});

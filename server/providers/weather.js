@@ -59,8 +59,11 @@ const DETAIL_IMAGE = Object.freeze({ width: 4096, height: 2048 });
 const BBOX_STEP = 0.25;
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 
-function failure(code, status = 503) {
-  return Object.assign(new Error(code), { code, status });
+function failure(code, status = 503, { cause } = {}) {
+  return Object.assign(
+    new Error(code, cause === undefined ? undefined : { cause }),
+    { code, status },
+  );
 }
 
 /** Canonicalize only explicit UTC observations; never expand time intervals. */
@@ -365,7 +368,9 @@ export function weatherProxy({
       signal.throwIfAborted();
       if (error.status === 429) throw error;
       if (old && now() - old.fetchedAt <= HOUR) return { ...old, stale: true };
-      throw failure('weather_metadata_unavailable');
+      throw failure('weather_metadata_unavailable', undefined, {
+        cause: error,
+      });
     }
   }
   function rememberTile(key, bytes) {

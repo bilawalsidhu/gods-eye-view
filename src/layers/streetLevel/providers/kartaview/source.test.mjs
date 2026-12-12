@@ -763,3 +763,15 @@ test('an expired Retry-After date yields no immediate retry wait', async () => {
     `retryAfterSec ${error.retryAfterSec} arms an immediate refresh`,
   );
 });
+
+test('a KartaView error keeps its cause only when given one', async () => {
+  assert.equal('cause' in new KartaViewSourceError('x'), false);
+  const network = new TypeError('Failed to fetch');
+  const offline = createKartaViewSource({
+    fetchImpl: async () => {
+      throw network;
+    },
+  });
+  const error = await offline.getPhoto('1').catch((e) => e);
+  assert.equal(error.cause, network);
+});

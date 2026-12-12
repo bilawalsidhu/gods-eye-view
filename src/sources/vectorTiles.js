@@ -331,10 +331,11 @@ export function createVectorTileSource({
               url.replace('{z}', '0').replace('{x}', '0').replace('{y}', '0'),
               allowedOrigin,
             );
-          } catch {
-            throw Object.assign(new Error('Invalid vector tile origin'), {
-              retryable: false,
-            });
+          } catch (cause) {
+            throw Object.assign(
+              new Error('Invalid vector tile origin', { cause }),
+              { retryable: false },
+            );
           }
           if (
             parsed.origin !== allowedOrigin ||

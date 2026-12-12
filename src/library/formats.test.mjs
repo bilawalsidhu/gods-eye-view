@@ -6,6 +6,8 @@ import {
   loadLibraryDataset,
   parseCsvRows,
   parseLibraryBody,
+  parseLibraryJson,
+  LibraryFormatError,
   presentLibraryProperties,
   validLibraryGeometry,
 } from './formats.js';
@@ -300,4 +302,17 @@ test('a colorBy field, nested or not, becomes the flat colour key', () => {
     },
   );
   assert.equal(properties.__gevColorKey, 'Wildfires');
+});
+
+test('a body that is not JSON keeps the parser error as the cause', () => {
+  const error = (() => {
+    try {
+      parseLibraryJson('{nope');
+    } catch (caught) {
+      return caught;
+    }
+  })();
+  assert.ok(error instanceof LibraryFormatError);
+  assert.ok(error.cause instanceof SyntaxError);
+  assert.equal('cause' in new LibraryFormatError('x'), false);
 });

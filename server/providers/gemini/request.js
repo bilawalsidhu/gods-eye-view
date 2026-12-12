@@ -36,8 +36,14 @@ export function isGeminiRequestOriginAllowed(
 /** Admit only the existing input gesture; callers cannot supply model/setup. */
 export async function readGeminiTokenRequest(req, signal, maxBytes = 1024) {
   const declared = Number(req.headers?.['content-length']);
-  const fail = (code) =>
-    Object.assign(new Error('Invalid token request'), { code });
+  const fail = (code, { cause } = {}) =>
+    Object.assign(
+      new Error(
+        'Invalid token request',
+        cause === undefined ? undefined : { cause },
+      ),
+      { code },
+    );
   const body = await readRequestBody(
     req,
     maxBytes,
@@ -53,8 +59,8 @@ export async function readGeminiTokenRequest(req, signal, maxBytes = 1024) {
   let parsed;
   try {
     parsed = JSON.parse(body);
-  } catch {
-    throw fail('BAD_BODY');
+  } catch (cause) {
+    throw fail('BAD_BODY', { cause });
   }
   if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object')
     throw fail('BAD_BODY');

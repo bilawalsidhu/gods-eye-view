@@ -127,8 +127,8 @@ export function parseLocalReceiverFeeds(value) {
 }
 
 class FeedError extends Error {
-  constructor(code) {
-    super(code);
+  constructor(code, { cause } = {}) {
+    super(code, cause === undefined ? undefined : { cause });
     this.code = code;
   }
 }
@@ -156,8 +156,8 @@ async function resolveLocalReceiverAddresses(hostname, lookupImpl) {
   let resolved;
   try {
     resolved = await lookupImpl(hostname, { all: true, verbatim: true });
-  } catch {
-    throw new FeedError('UNRESOLVED');
+  } catch (cause) {
+    throw new FeedError('UNRESOLVED', { cause });
   }
   const addresses = (Array.isArray(resolved) ? resolved : [resolved])
     .map((row) => ({
@@ -321,8 +321,8 @@ async function fetchLocalReceiverDocument(
     let json;
     try {
       json = JSON.parse(text);
-    } catch {
-      throw new FeedError('BAD_JSON');
+    } catch (cause) {
+      throw new FeedError('BAD_JSON', { cause });
     }
     if (!json || typeof json !== 'object' || !Array.isArray(json.aircraft))
       throw new FeedError('BAD_DOCUMENT');
@@ -333,10 +333,10 @@ async function fetchLocalReceiverDocument(
       void upstream.body.cancel().catch(() => {});
     if (error instanceof FeedError) throw error;
     if (error?.code === 'RESPONSE_TOO_LARGE')
-      throw new FeedError('RESPONSE_TOO_LARGE');
+      throw new FeedError('RESPONSE_TOO_LARGE', { cause: error });
     if (error?.name === 'AbortError' || controller.signal.aborted)
-      throw new FeedError('TIMEOUT');
-    throw new FeedError('UNREACHABLE');
+      throw new FeedError('TIMEOUT', { cause: error });
+    throw new FeedError('UNREACHABLE', { cause: error });
   } finally {
     clearTimeout(timeoutId);
   }
