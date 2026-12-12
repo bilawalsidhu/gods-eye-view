@@ -22,7 +22,7 @@ import { applicationPinia } from '../ui/vueRuntime.js';
 import { heightsOf } from '../queries/heights.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { viewPlanes } from '../geo/frustum.js';
-import { distance, dot } from '../geo/vector.js';
+import { distance, dot, hypot2 } from '../geo/vector.js';
 import {
   canvasOf as sceneCanvasOf,
   findCamera,
@@ -693,7 +693,7 @@ export function createScreenAnnotationRenderer(
           const my = (a.y + b.y) / 2;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
-          const len = Math.hypot(dx, dy) || 1;
+          const len = hypot2(dx, dy) || 1;
           const bow = Math.min(60, len * 0.18);
           const ctrlX = mx - (dy / len) * bow;
           const ctrlY = my + (dx / len) * bow;

@@ -9,7 +9,19 @@ import { worldClock } from '../../../time/worldClock.js';
 import WorldTimeline from './WorldTimeline.vue';
 import { useWorldTimeStore } from '../../stores/worldTime.js';
 
+// The wall clock, held there for each test; play's clock moves only when the
+// test moves it.
+const NOW = Date.UTC(2026, 10, 30, 17, 30);
+let monotonicMs = 0;
+/** Move play's clock on by `ms`. */
+const elapse = (ms) => {
+  monotonicMs += ms;
+};
+
 function mount(t) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  monotonicMs = 0;
+  t.mock.method(globalThis.performance, 'now', () => monotonicMs);
   document.body.replaceChildren();
   const pinia = createPinia();
   const app = createApp(WorldTimeline).use(pinia);
@@ -233,19 +245,19 @@ test('play does nothing at live, and runs in real time from a time in the past',
   await nextTick();
   assert.equal(worldClock.isLive(), true, 'play at live stays live');
   assert.equal(worldClock.isPlaying(), false, 'and plays nothing');
-  assert.ok(Math.abs(worldClock.now() - Date.now()) < 60_000, 'still at now');
+  assert.equal(worldClock.now(), NOW, 'still at now');
 
   // Paused in the past, play runs from there.
   const from = start + 86_400_000;
   worldClock.seek(from);
   await nextTick();
   bar().querySelector('.world-timeline-play').click();
+  elapse(1_000);
   worldClock.pause();
   await nextTick();
   assert.deepEqual(stepped, []);
-  const rate = worldClock.getRate();
-  assert.ok(Math.abs(worldClock.now() - from) < rate * 1_000, 'from where it was');
-  assert.equal(rate, 1, 'real time to start with');
+  assert.equal(worldClock.now(), from + 1_000, 'on a second from where it was');
+  assert.equal(worldClock.getRate(), 1, 'real time to start with');
   worldClock.play({ continuous: true });
 
   // Playing on to now goes live.
@@ -276,8 +288,9 @@ test('play holds at the end of a track that reaches past now', async (t) => {
   await nextTick();
   const from = worldClock.now();
   bar().querySelector('.world-timeline-play').click();
+  elapse(1_000);
   worldClock.pause();
-  assert.ok(worldClock.now() >= from, 'plays on from where it was');
+  assert.equal(worldClock.now(), from + 1_000, 'plays on from where it was');
   worldClock.play();
   worldClock.seek(end + 60_000);
   await nextTick();
@@ -354,7 +367,9 @@ test('a speed chosen while weather replay steps takes playback over', async (t) 
   assert.equal(worldClock.getState().stepping, false);
   assert.equal(worldClock.isPlaying(), true);
   assert.equal(worldClock.getRate(), 3_600);
-  assert.ok(worldClock.now() - (at - 600_000) < 3_600 * 1_000, 'on from where it was');
+  assert.equal(worldClock.now(), at - 600_000, 'on from where it was');
+  elapse(100);
+  assert.equal(worldClock.now(), at - 600_000 + 3_600 * 100, 'an hour a second');
   worldClock.pause();
 });
 
@@ -375,8 +390,9 @@ test('paused just before the end, play carries on rather than restarting', async
   worldClock.seek(end - 4_000);
   await nextTick();
   bar().querySelector('.world-timeline-play').click();
+  elapse(1_000);
   worldClock.pause();
-  assert.ok(worldClock.now() >= end - 4_000, 'not back to the start');
+  assert.equal(worldClock.now(), end - 3_000, 'on from there, not back to the start');
 });
 
 test('the track zooms around the handle, follows it, and shows it all again', async (t) => {

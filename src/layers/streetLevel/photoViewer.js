@@ -6,6 +6,7 @@ import {
 import { imageSize } from '../../data/imageSize.js';
 import { nextViewKey } from './photoViewers.js';
 import { msg, t } from '../../i18n/index.js';
+import { hypot2 } from '../../geo/vector.js';
 
 // Each mount's and each canvas's key comes from `nextViewKey()`, never
 // reused by any viewer: a view that sees one viewer unmount and another
@@ -626,7 +627,7 @@ export function createPhotoViewer({
 
   function pinchSpan() {
     const [a, b] = [...pointers.values()];
-    return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    return Math.max(1, hypot2(a.x - b.x, a.y - b.y));
   }
 
   function onPointerDown(event) {

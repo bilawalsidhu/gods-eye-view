@@ -8,6 +8,7 @@ import {
 } from './cogSource.js';
 import { cacheDecodedTiles, createCogOpener } from './cogWorker.js';
 import { tiffEndingAt, serveRanges } from './testDoubles.mjs';
+import { until } from '../../testSupport/until.mjs';
 
 const W = 16;
 const H = 16;
@@ -86,7 +87,8 @@ test('40 neighbouring tile reads over 10 internal blocks download about the work
     {
       async onRange(length) {
         served += length;
-        await new Promise((resolve) => setTimeout(resolve, 2));
+        // A download takes a turn of the event loop, so reads overlap.
+        await new Promise((resolve) => setImmediate(resolve));
       },
     },
   );
@@ -263,8 +265,12 @@ test('a download shared by two reads survives the abort of the read that started
   assert.equal(calls, 1);
 });
 
-/** A file of `size` bytes (byte i is i % 251) served by range, recording each request. */
-function recordingServer(size, { exposeRange = true, delay = 5 } = {}) {
+/**
+ * A file of `size` bytes (byte i is i % 251) served by range, recording each
+ * request. Each answer waits for `hold` when given, else a turn of the event
+ * loop.
+ */
+function recordingServer(size, { exposeRange = true, hold = null } = {}) {
   const file = new Uint8Array(size);
   for (let i = 0; i < size; i++) file[i] = i % 251;
   const requests = [];
@@ -280,7 +286,7 @@ function recordingServer(size, { exposeRange = true, delay = 5 } = {}) {
       requests.push({ start, length: Number(b) - start + 1 });
       server.peak = Math.max(server.peak, ++active);
       try {
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        await (hold ?? new Promise((resolve) => setImmediate(resolve)));
         init.signal?.throwIfAborted();
         return new Response(file.slice(start, end + 1), {
           status: 206,
@@ -353,14 +359,18 @@ test('a 416 answer is refused', async () => {
 });
 
 test('parts shared with a live read keep running when the read that started them aborts', async () => {
-  const server = recordingServer(4096 * KIB, { delay: 20 });
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const server = recordingServer(4096 * KIB, { hold });
   const source = cogReader(server);
   const slice = [{ offset: 0, length: 2048 * KIB }];
   const controller = new AbortController();
   const first = source.fetch(slice, controller.signal);
   const second = source.fetch(slice);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  // All four parts are downloading when the first read aborts.
+  await until(() => server.requests.length === 4);
   controller.abort();
+  release();
   await assert.rejects(first, { name: 'AbortError' });
   const [bytes] = await second;
   assert.deepEqual(new Uint8Array(bytes), server.file.subarray(0, 2048 * KIB));
@@ -368,13 +378,17 @@ test('parts shared with a live read keep running when the read that started them
 });
 
 test('a download every read has left is aborted, and the next read starts it again', async () => {
-  const server = recordingServer(4096 * KIB, { delay: 20 });
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const server = recordingServer(4096 * KIB, { hold });
   const source = cogReader(server);
   const slices = [{ offset: 0, length: 2048 * KIB }];
   const controller = new AbortController();
   const first = source.fetch(slices, controller.signal);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  // All four parts are downloading when the only read aborts.
+  await until(() => server.requests.length === 4);
   controller.abort();
+  release();
   await assert.rejects(first, { name: 'AbortError' });
   const [bytes] = await source.fetch(slices);
   assert.deepEqual(new Uint8Array(bytes), server.file.subarray(0, 2048 * KIB));
@@ -409,16 +423,16 @@ test('the limiter runs six at once, and a read holding four yields to the next r
     limit(op('b1'), undefined, other),
   );
   releases.shift()();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await until(() => started.length === 7);
   // Five of the first read still run, so the second read goes next.
   assert.equal(started.at(-1), 'b0');
   releases.shift()();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await until(() => started.length === 8);
   assert.equal(started.at(-1), 'b1');
   // The first read is never starved: its parts run as slots free.
   while (releases.length) {
     releases.shift()();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await until(() => releases.length > 0 || started.length === 10);
   }
   await Promise.all(all);
   assert.deepEqual(started.slice(-2), ['a6', 'a7']);
@@ -481,11 +495,11 @@ test('an urgent read starts ahead of reads already queued', async () => {
   all.push(limit(op('tile'), undefined, {}));
   all.push(limit(op('mask'), undefined, {}, { urgent: true }));
   releases.shift()();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await until(() => started.length === 7);
   assert.equal(started.at(-1), 'mask');
   while (releases.length) {
     releases.shift()();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await until(() => releases.length > 0 || started.length === 8);
   }
   await Promise.all(all);
 });

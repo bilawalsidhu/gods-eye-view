@@ -1,6 +1,6 @@
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { horizonFrom } from '../geo/horizon.js';
-import { add, sub } from '../geo/vector.js';
+import { add, hypot2, sub } from '../geo/vector.js';
 import { canvasOf, findCamera, findQuery } from '../render/rendererOf.js';
 import { WORLD_OVERLAY_OCCLUDER_SELECTORS } from '../overlays/worldOverlayChrome.js';
 
@@ -116,8 +116,8 @@ function nearestSafeAnchor(point, { bounds, obstacles }) {
       )
       .sort(
         (a, b) =>
-          Math.hypot(a.x - point.x, a.y - point.y) -
-          Math.hypot(b.x - point.x, b.y - point.y),
+          hypot2(a.x - point.x, a.y - point.y) -
+          hypot2(b.x - point.x, b.y - point.y),
       )[0] || null
   );
 }
@@ -188,11 +188,11 @@ export function placeWildlifeSightingCard(point, size, safeArea) {
       .filter((r) => fits(r) && !contains(r, anchor));
     alternatives.sort(
       (a, b) =>
-        Math.hypot(
+        hypot2(
           clamp(anchor.x, a.left, a.right) - anchor.x,
           clamp(anchor.y, a.top, a.bottom) - anchor.y,
         ) -
-        Math.hypot(
+        hypot2(
           clamp(anchor.x, b.left, b.right) - anchor.x,
           clamp(anchor.y, b.top, b.bottom) - anchor.y,
         ),

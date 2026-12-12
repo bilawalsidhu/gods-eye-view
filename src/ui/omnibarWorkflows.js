@@ -41,7 +41,7 @@ function namesOf(def) {
  * The workflow a line asks for, and where, or null.
  * @param {string} line The typed line.
  * @param {Array<object>} workflows Registered definitions.
- * @returns {?{def: object, place: ?string, where: string, asked: boolean}}
+ * @returns {?{def: object, phrase: string, place: ?string, where: string, asked: boolean}}
  *   `place`: the place as typed, or null for `where`: `here` (the selected
  *   item, the newest drawn shape or the view, the first the workflow takes)
  *   or `view` (asked for in so many words).
@@ -77,6 +77,7 @@ export function workflowAsk(line, workflows = []) {
       if (!name.includes(' ') && !saysWhere && verb !== 'run') continue;
       return {
         def,
+        phrase: name,
         place,
         where: view ? 'view' : 'here',
         asked: verb === 'run' || (name.includes(' ') && saysWhere),
@@ -86,12 +87,13 @@ export function workflowAsk(line, workflows = []) {
 }
 
 /** The Omnibar row that starts it (Omnibar.vue `choose`). */
-export function workflowRow({ def, place, where = 'here', asked }) {
+export function workflowRow({ def, phrase, place, where = 'here', asked }) {
   return {
     key: `workflow:${def.workflowId}:${place ?? where}`,
     kind: 'workflow',
     icon: 'play_circle',
     workflowId: def.workflowId,
+    phrase,
     place,
     where,
     asked,
