@@ -38,6 +38,7 @@ function setupTransit(
   } = {},
 ) {
   let heightM = cameraHeightM;
+  let poseCalls = 0;
   const cameraPos = () => ({ x: 6_378_137 + heightM, y: 0, z: 0 });
   const viewer = {
     scene: { canvas: { clientWidth: 1280, clientHeight: 800 } },
@@ -45,12 +46,15 @@ function setupTransit(
   const { draw, unbind } = bindFakeDraw(viewer, {
     capabilities,
     camera: {
-      pose: () => ({
-        lat: 0,
-        lon: 0,
-        height: heightM,
-        position: cameraPos(),
-      }),
+      pose: () => {
+        poseCalls += 1;
+        return {
+          lat: 0,
+          lon: 0,
+          height: heightM,
+          position: cameraPos(),
+        };
+      },
       viewRectangle: () => null,
       on: () => noop,
     },
@@ -145,6 +149,7 @@ function setupTransit(
     setHeight(nextM) {
       heightM = nextM;
     },
+    poseCalls: () => poseCalls,
   };
 }
 
@@ -207,11 +212,7 @@ test('WebGL 1 renderers without iconTrueSize omit GPU-icon-only extras while kee
   const it = item('mbta:gl1');
 
   assert.deepEqual(it.scaleByDistance, TRANSIT_SCALE_BY_DISTANCE);
-  assert.equal(
-    it.fadeByDistance,
-    undefined,
-    'WebGL 1 omits fadeByDistance',
-  );
+  assert.equal(it.fadeByDistance, undefined, 'WebGL 1 omits fadeByDistance');
   assert.equal(
     it.imageLod,
     undefined,
@@ -590,7 +591,10 @@ test('transitInPipBand and transitDetectBracketAlpha keep brackets strictly insi
   assert.equal(transitDetectBracketAlpha(5_000), 1);
   assert.equal(transitDetectBracketAlpha(TRANSIT_DETECT_FULL_BRACKET_M), 1);
   const at9km = transitDetectBracketAlpha(9_000);
-  assert.ok(Math.abs(at9km - 0.5) < 1e-9, `midpoint at 9 km is 0.5, got ${at9km}`);
+  assert.ok(
+    Math.abs(at9km - 0.5) < 1e-9,
+    `midpoint at 9 km is 0.5, got ${at9km}`,
+  );
   assert.equal(transitDetectBracketAlpha(TRANSIT_DETECT_MAX_ALTITUDE_M), 0);
   assert.equal(transitDetectBracketAlpha(15_000), 0);
 });
@@ -607,8 +611,14 @@ test('distance scale and regional fade curves decline monotonically across altit
   // City -> metro transition: smooth shrink to compact glowing pip scale by 40 km.
   const at14km = transitDistanceScale(14_000);
   assert.ok(at14km > 0.45 && at14km < 0.65, `14 km scale=${at14km}`);
-  assert.equal(transitDistanceScale(40_000), TRANSIT_SCALE_BY_DISTANCE.farValue);
-  assert.equal(transitDistanceScale(131_000), TRANSIT_SCALE_BY_DISTANCE.farValue);
+  assert.equal(
+    transitDistanceScale(40_000),
+    TRANSIT_SCALE_BY_DISTANCE.farValue,
+  );
+  assert.equal(
+    transitDistanceScale(131_000),
+    TRANSIT_SCALE_BY_DISTANCE.farValue,
+  );
 
   // Regional -> continental: smooth opacity fade from 200 km to 0 by 900 km.
   const at300km = transitDistanceFade(300_000);
@@ -616,4 +626,78 @@ test('distance scale and regional fade curves decline monotonically across altit
   assert.ok(at300km > at500km && at500km > 0, `300=${at300km}, 500=${at500km}`);
   assert.equal(transitDistanceFade(900_000), 0);
   assert.equal(transitDistanceFade(1_500_000), 0);
+});
+
+test('detection camera scratch is isolated per layer, reads pose once per paint, and avoids Math.hypot', (t) => {
+  const low = setupTransit(t, {
+    capabilities: new Set(['iconTrueSize']),
+    cameraHeightM: 6_000,
+  });
+  const high = setupTransit(t, {
+    capabilities: new Set(['iconTrueSize']),
+    cameraHeightM: 35_000,
+  });
+
+  low.add('mbta:near', {
+    mode: 'bus',
+    record: { id: 'near', routeId: '1', lat: 0, lon: 0 },
+    toCart: { x: 6_378_137, y: 0, z: 0 },
+  });
+  low.add('mbta:far', {
+    mode: 'bus',
+    record: { id: 'far', routeId: '2', lat: 0, lon: 0.08 },
+    toCart: { x: 6_378_137, y: 9_000, z: 0 },
+  });
+  high.add('mbta:high', {
+    mode: 'bus',
+    record: { id: 'high', routeId: '3', lat: 0, lon: 0 },
+    toCart: { x: 6_378_137, y: 0, z: 0 },
+  });
+
+  const origHypot = Math.hypot;
+  let hypotCalls = 0;
+  Math.hypot = (...args) => {
+    hypotCalls += 1;
+    return origHypot(...args);
+  };
+  try {
+    const lowBefore = low.poseCalls();
+    const lowInitial = low.queries.methods.getDetectableObjects();
+    assert.deepEqual(
+      lowInitial.map((c) => c.sourceId),
+      ['mbta:near'],
+    );
+    assert.equal(
+      low.poseCalls() - lowBefore,
+      1,
+      'initial cache build from getDetectableObjects reads camera pose once',
+    );
+
+    // Interleave a second layer at high altitude: its scratch does not disturb the first.
+    assert.deepEqual(high.queries.methods.getDetectableObjects(), []);
+
+    // Descend low layer so the oblique vehicle enters <= 10 km slant range (triggers refresh).
+    low.setHeight(3_000);
+    const lowBeforeDescent = low.poseCalls();
+    const lowAfterDescent = low.queries.methods.getDetectableObjects();
+    assert.deepEqual(lowAfterDescent.map((c) => c.sourceId).sort(), [
+      'mbta:far',
+      'mbta:near',
+    ]);
+    assert.equal(
+      low.poseCalls() - lowBeforeDescent,
+      1,
+      'slant-range rebuild from getDetectableObjects reuses the paint camera snapshot',
+    );
+
+    // High layer remains unaffected by low layer camera updates.
+    assert.deepEqual(high.queries.methods.getDetectableObjects(), []);
+    assert.equal(
+      hypotCalls,
+      0,
+      'slantRangeM and cameraMovedM use allocation-free hypot3 instead of Math.hypot',
+    );
+  } finally {
+    Math.hypot = origHypot;
+  }
 });

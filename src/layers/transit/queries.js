@@ -7,6 +7,7 @@ import {
   transitDistanceScale,
   transitInPipBand,
 } from './policy.js';
+import { hypot3 } from '../../geo/vector.js';
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
 import {
@@ -102,6 +103,16 @@ export function createQueries({ state, parts }) {
    */
   /** Minimum camera travel (m) before re-admitting slant-range-filtered vehicles. */
   const SLANT_CACHE_REFRESH_M = 100;
+  /** Per-layer scratch camera snapshot for the per-paint detection path. */
+  const detectCamera = {
+    camPose: null,
+    camHeightM: undefined,
+    pipOnly: false,
+    camX: null,
+    camY: null,
+    camZ: null,
+    camH: null,
+  };
 
   function currentDetectCamera() {
     const camera = state._viewer ? findCamera(state._viewer) : null;
@@ -112,21 +123,28 @@ export function createQueries({ state, parts }) {
     const camY = Number.isFinite(camPos?.y) ? camPos.y : null;
     const camZ = Number.isFinite(camPos?.z) ? camPos.z : null;
     const camH = Number.isFinite(camHeightM) ? camHeightM : null;
-    const pipOnly = camH !== null && camH > TRANSIT_DETECT_MAX_ALTITUDE_M;
-    return { camPose, camHeightM, pipOnly, camX, camY, camZ, camH };
+    detectCamera.camPose = camPose;
+    detectCamera.camHeightM = camHeightM;
+    detectCamera.pipOnly =
+      camH !== null && camH > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    detectCamera.camX = camX;
+    detectCamera.camY = camY;
+    detectCamera.camZ = camZ;
+    detectCamera.camH = camH;
+    return detectCamera;
   }
 
   function slantRangeM(camPose, camHeightM, pos) {
     const camPos = camPose?.position;
     if (camPos && Number.isFinite(camPos.x) && Number.isFinite(pos?.x)) {
-      return Math.hypot(camPos.x - pos.x, camPos.y - pos.y, camPos.z - pos.z);
+      return hypot3(camPos.x - pos.x, camPos.y - pos.y, camPos.z - pos.z);
     }
     return camHeightM;
   }
 
   function cameraMovedM(ax, ay, az, ah, bx, by, bz, bh) {
     if (ax !== null && bx !== null) {
-      return Math.hypot(ax - bx, ay - by, az - bz);
+      return hypot3(ax - bx, ay - by, az - bz);
     }
     if (ax !== bx || ay !== by || az !== bz) return Infinity;
     if (ah !== null && bh !== null) return Math.abs(ah - bh);
@@ -187,7 +205,7 @@ export function createQueries({ state, parts }) {
     const cam = currentDetectCamera();
     const cache = state._detectCache;
     if (!cache || cache.pipOnly !== cam.pipOnly) {
-      refreshDetectCache(true);
+      refreshDetectCache(true, cam);
       return state._detectCache?.contacts || empty;
     }
     if (
@@ -202,7 +220,7 @@ export function createQueries({ state, parts }) {
         const marker = contact._entry.marker;
         const distM = slantRangeM(cam.camPose, cam.camHeightM, marker.position);
         if (transitInPipBand(distM, marker.width)) {
-          refreshDetectCache(true);
+          refreshDetectCache(true, cam);
           return state._detectCache?.contacts || empty;
         }
       }
@@ -219,7 +237,7 @@ export function createQueries({ state, parts }) {
           cam.camH,
         ) >= SLANT_CACHE_REFRESH_M
       ) {
-        refreshDetectCache(true);
+        refreshDetectCache(true, cam);
         return state._detectCache?.contacts || empty;
       }
       const viewportHeight = Number(canvasOf(state._viewer)?.clientHeight) || 0;
@@ -240,14 +258,14 @@ export function createQueries({ state, parts }) {
     }
     return state._detectCache?.contacts || empty;
   }
-  function refreshDetectCache(force = false) {
+  function refreshDetectCache(force = false, cam = null) {
     if (!state._enabled) return;
     const cache = state._detectCache;
     const now = Date.now();
     const maxCount = requestedMax,
       seed = requestedSeed;
-    const cam = currentDetectCamera();
-    const { camPose, camHeightM, pipOnly, camX, camY, camZ, camH } = cam;
+    const current = cam ?? currentDetectCamera();
+    const { camPose, camHeightM, pipOnly, camX, camY, camZ, camH } = current;
     const tierChanged = !cache || cache.pipOnly !== pipOnly;
     if (!force && !tierChanged && now - state._detectBuiltAt < 250) return;
     state._detectBuiltAt = now;
