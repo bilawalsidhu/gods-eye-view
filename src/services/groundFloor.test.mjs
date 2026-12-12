@@ -279,4 +279,60 @@ test('a copy of the floor reads, given their changes, reads as they do: terrain 
   floor.setMeshFloorPreferred(false);
   copy.importFloorChanges(floor.takeFloorChanges());
   same('mesh off');
+  // A new copy asks for everything and reads the same, though the first has
+  // taken the changes since.
+  const fresh = createGroundFloor({
+    terrain: createTerrainHeights({
+      source: {
+        async getHeights() {
+          throw new Error('a copy asks no service');
+        },
+      },
+      maxCacheEntries: Number.MAX_SAFE_INTEGER,
+    }),
+  });
+  fresh.importFloorChanges(floor.takeFloorChanges(true));
+  for (const p of points)
+    assert.equal(
+      fresh.cachedGroundFloor(p.lat, p.lon),
+      floor.cachedGroundFloor(p.lat, p.lon),
+      `new copy: ${p.lat}, ${p.lon}`,
+    );
+  // Evictions past the cache's size while no copy asks: the next take gives
+  // everything, and the copy still reads the same.
+  for (let round = 0; round < 3; round++)
+    await terrain.resolveEllipsoidalGround(
+      points.map(({ lat, lon }) => ({ lat: lat + 0.5 * (round + 1), lon })),
+    );
+  const changes = floor.takeFloorChanges();
+  assert.equal(changes.terrain.cleared, true);
+  assert.deepEqual(changes.terrain.drop, []);
+  copy.importFloorChanges(changes);
+  same('after a long pause');
+});
+
+test('a new copy’s first take is whole though the shared terrain cache was asked before', async () => {
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(chunk) {
+        return chunk.map(() => ({ ellipsoid: 42 }));
+      },
+    },
+  });
+  await terrain.resolveEllipsoidalGround([{ lat: 30.5, lon: -100.25 }]);
+  // Something else took the cache's changes first.
+  terrain.takeCacheChanges();
+  const floor = createGroundFloor({ terrain });
+  const copy = createGroundFloor({
+    terrain: createTerrainHeights({
+      source: {
+        async getHeights() {
+          throw new Error('a copy asks no service');
+        },
+      },
+    }),
+  });
+  copy.importFloorChanges(floor.takeFloorChanges());
+  assert.equal(floor.cachedGroundFloor(30.5, -100.25), 42);
+  assert.equal(copy.cachedGroundFloor(30.5, -100.25), 42);
 });

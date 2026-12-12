@@ -71,8 +71,10 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * `layerFactories`: a host's own constructors for the Flights and Vessels
  * layers (`flights`, `vessels`), each called with the arguments this
  * catalog's own constructor (`createApplicationFlights`,
- * `createApplicationVessels`) takes and returning a layer of the same
- * shape; a layer without one is built by this catalog's own.
+ * `createApplicationVessels`) takes, and with `placementProvider`, the
+ * provider the layer's guarded `placement` was made from (`placement` here),
+ * for a host that guards it itself; each returns a layer of the same shape.
+ * A layer without one is built by this catalog's own.
  */
 export function createApplicationCatalog({
   surface,
@@ -117,14 +119,17 @@ export function createApplicationCatalog({
   try {
     if (sourceComposition.isConfigured('military'))
       militaryRegistry.configureSource(sources.military, { signal });
-    const flights = (layerFactories?.flights ?? createApplicationFlights)({
+    const flightsArgs = {
       surface,
       source: sources.flights,
       placement: layerPlacement(placement, 'aircraft'),
       militaryRegistry,
       resolveAsset,
       contactModels,
-    });
+    };
+    const flights = layerFactories?.flights
+      ? layerFactories.flights({ ...flightsArgs, placementProvider: placement })
+      : createApplicationFlights(flightsArgs);
     const military = createApplicationMilitary({
       surface,
       source: sources.military,
@@ -132,7 +137,7 @@ export function createApplicationCatalog({
       militaryRegistry,
       resolveAsset,
     });
-    const vessels = (layerFactories?.vessels ?? createApplicationVessels)({
+    const vesselsArgs = {
       surface,
       source: sources.vessels,
       placement: layerPlacement(placement, 'vessels'),
@@ -140,7 +145,10 @@ export function createApplicationCatalog({
       displayParams: () => flights.getParams(),
       ...(resolveAsset ? { resolveAsset } : {}),
       seaSurface,
-    });
+    };
+    const vessels = layerFactories?.vessels
+      ? layerFactories.vessels({ ...vesselsArgs, placementProvider: placement })
+      : createApplicationVessels(vesselsArgs);
     const installations = createApplicationInstallations({
       surface,
       source: sources.installations,

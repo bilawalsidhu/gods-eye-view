@@ -553,20 +553,24 @@ export function createGroundFloor({
   /**
    * What the floor reads have gained since the last call, for a copy kept
    * elsewhere (`importFloorChanges`): mesh cells, the terrain cache's
-   * changes, and whether mesh cells apply. The first call gives everything.
+   * changes, and whether mesh cells apply. The first call gives everything,
+   * as does one with `all` (a new copy): the terrain cache's too, though
+   * something else has taken its changes before.
+   * @param {boolean} [all]
    */
-  function takeFloorChanges() {
-    const keys = _trackingMesh ? _meshChanged : _meshCells.keys();
+  function takeFloorChanges(all = false) {
+    const whole = all || !_trackingMesh || _meshCleared;
+    const keys = whole ? _meshCells.keys() : _meshChanged;
     const mesh = [];
     for (const key of keys) {
       const readings = _meshCells.get(key);
       if (readings) mesh.push([key, readings.map((r) => ({ ...r }))]);
     }
     const out = {
-      meshCleared: !_trackingMesh || _meshCleared,
+      meshCleared: whole,
       mesh,
       meshPreferred: _meshPreferred,
-      terrain: terrain.takeCacheChanges?.() ?? null,
+      terrain: terrain.takeCacheChanges?.(whole) ?? null,
     };
     _trackingMesh = true;
     _meshCleared = false;

@@ -364,10 +364,14 @@ test('a host builds the Flights and Vessels layers itself with the arguments the
     return build(args);
   };
   const sources = fixtureSources([], []);
+  const placement = {
+    layer: (kind) => (kind === 'aircraft' ? { place: () => null } : null),
+  };
   const catalog = createApplicationCatalog({
     sources,
     signal: signal.signal,
     surface: fixtureSurface(signal.signal),
+    placement,
     layerFactories: {
       flights: own('flights', createApplicationFlights),
       vessels: own('vessels', createApplicationVessels),
@@ -378,4 +382,8 @@ test('a host builds the Flights and Vessels layers itself with the arguments the
   assert.ok(seen.flights.surface && seen.flights.militaryRegistry);
   assert.equal(typeof seen.vessels.displayParams, 'function');
   assert.equal(catalog.get('flights')?.id, 'flights');
+  // The provider each guarded placement was made from, for a host that guards it itself.
+  assert.equal(seen.flights.placementProvider, placement);
+  assert.equal(seen.vessels.placementProvider, placement);
+  assert.equal(typeof seen.flights.placement.place, 'function');
 });

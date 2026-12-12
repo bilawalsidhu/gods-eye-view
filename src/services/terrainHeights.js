@@ -162,20 +162,30 @@ export function createTerrainHeights({
         dropped.add(coldest.key);
       }
     }
+    // A copy that stopped asking is sent everything when it asks again, so
+    // what is kept for it stays no larger than the cache.
+    if (tracking && dropped.size > CACHE_MAX_ENTRIES) {
+      cleared = true;
+      changed.clear();
+      dropped.clear();
+    }
   }
 
   /**
    * What the cache has gained and lost since the last call, for a copy kept
    * elsewhere (`importCacheChanges`). The first call gives every entry,
-   * least recent first; later calls give the entries stored since, in the
+   * least recent first, as does one with `all` (a new copy) and one after the
+   * cache was cleared; later calls give the entries stored since, in the
    * order they were last stored, and the keys evicted since. A copy that
    * imports each gets the same entries in the same recency order as long as
    * only stores and evictions change it: a read's promotion is not sent.
+   * @param {boolean} [all]
    * @returns {{cleared: boolean, set: Array<[number|string, object]>, drop: Array<number|string>}}
    */
-  function takeCacheChanges() {
+  function takeCacheChanges(all = false) {
+    const whole = all || !tracking || cleared;
     const set = [];
-    if (tracking) {
+    if (!whole) {
       for (const key of changed) {
         const node = cache.get(key);
         if (node !== undefined) set.push([key, { ...node.entry }]);
@@ -184,7 +194,7 @@ export function createTerrainHeights({
       for (let node = oldest; node; node = node.newer)
         set.push([node.key, { ...node.entry }]);
     }
-    const out = { cleared: !tracking || cleared, set, drop: [...dropped] };
+    const out = { cleared: whole, set, drop: whole ? [] : [...dropped] };
     tracking = true;
     cleared = false;
     changed.clear();
