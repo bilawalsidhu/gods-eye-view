@@ -1578,7 +1578,6 @@
   "Click to play": "انقر للتشغيل",
   "Click to preview": "انقر للمعاينة",
   "Click to zoom in": "انقر للتقريب",
-  "Click where the pin goes.": "انقر حيث تريد وضع الدبوس.",
   "Climate": "المناخ",
   "Climbing {n} ft/min": "يصعد {n} قدم/د",
   "Close": "إغلاق",
@@ -2083,7 +2082,6 @@
   "ENTER KEYHOLE": "ادخل وضع المنظار",
   "Enter the roundabout": "ادخل الدوّار",
   "Enter the roundabout onto {road}": "ادخل الدوّار باتجاه {road}",
-  "Enter to place the pin, Esc to cancel.": "Enter لوضع الدبوس، وEsc للإلغاء.",
   "entity": "عنصر",
   "entry {n}": "الإدخال {n}",
   "Environment": "البيئة",
@@ -5766,5 +5764,8 @@
     "few": "كل {name}: {count} عناصر",
     "many": "كل {name}: {count} عنصرًا",
     "other": "كل {name}: {count} عنصر"
-  }
+  },
+  "Point": "نقطة",
+  "Click where the point goes.": "انقر حيث تريد وضع النقطة.",
+  "Enter to place the point, Esc to cancel.": "Enter لوضع النقطة، وEsc للإلغاء."
 }

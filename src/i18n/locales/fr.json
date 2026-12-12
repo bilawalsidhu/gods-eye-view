@@ -1317,7 +1317,6 @@
   "Click to play": "Cliquez pour lire",
   "Click to preview": "Cliquez pour un aperçu",
   "Click to zoom in": "Cliquer pour zoomer",
-  "Click where the pin goes.": "Cliquez à l'endroit où poser l'épingle.",
   "Climate": "Climat",
   "Climbing {n} ft/min": "En montée à {n} ft/min",
   "Close": "Fermer",
@@ -1816,7 +1815,6 @@
   "ENTER KEYHOLE": "OUVRIR LE VISEUR",
   "Enter the roundabout": "Engagez-vous dans le rond-point",
   "Enter the roundabout onto {road}": "Engagez-vous dans le rond-point vers {road}",
-  "Enter to place the pin, Esc to cancel.": "Enter pour poser l'épingle, Esc pour annuler.",
   "entity": "entité",
   "entry {n}": "entrée {n}",
   "Environment": "Environnement",
@@ -5367,5 +5365,8 @@
     "one": "Tout {name} : {count} élément",
     "many": "Tout {name} : {count} éléments",
     "other": "Tout {name} : {count} éléments"
-  }
+  },
+  "Point": "Point",
+  "Click where the point goes.": "Cliquez à l'endroit où poser le point.",
+  "Enter to place the point, Esc to cancel.": "Enter pour poser le point, Esc pour annuler."
 }

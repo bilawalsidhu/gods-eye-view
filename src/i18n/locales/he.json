@@ -1317,7 +1317,6 @@
   "Click to play": "לחץ להפעלה",
   "Click to preview": "לחץ לתצוגה מקדימה",
   "Click to zoom in": "לחץ כדי להתקרב",
-  "Click where the pin goes.": "לחץ היכן שהסיכה תוצב.",
   "Climate": "אקלים",
   "Climbing {n} ft/min": "מטפס {n} ft/min",
   "Close": "סגירה",
@@ -1816,7 +1815,6 @@
   "ENTER KEYHOLE": "כניסה לתצוגת העינית",
   "Enter the roundabout": "היכנס למעגל התנועה",
   "Enter the roundabout onto {road}": "היכנס למעגל התנועה אל {road}",
-  "Enter to place the pin, Esc to cancel.": "Enter להצבת הסיכה, Esc לביטול.",
   "entity": "עצם",
   "entry {n}": "פריט {n}",
   "Environment": "סביבה",
@@ -5367,5 +5365,8 @@
     "one": "כל {name}: פריט {count}",
     "two": "כל {name}: {count} פריטים",
     "other": "כל {name}: {count} פריטים"
-  }
+  },
+  "Point": "נקודה",
+  "Click where the point goes.": "לחץ היכן שהנקודה תוצב.",
+  "Enter to place the point, Esc to cancel.": "Enter להצבת הנקודה, Esc לביטול."
 }

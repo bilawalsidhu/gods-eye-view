@@ -1404,7 +1404,6 @@
   "Click to play": "Нажмите для воспроизведения",
   "Click to preview": "Нажмите для предпросмотра",
   "Click to zoom in": "Нажмите, чтобы приблизить",
-  "Click where the pin goes.": "Щёлкните там, где нужно поставить метку.",
   "Climate": "Климат",
   "Climbing {n} ft/min": "Набор высоты {n} фт/мин",
   "Close": "Закрыть",
@@ -1905,7 +1904,6 @@
   "ENTER KEYHOLE": "ВОЙТИ В СКВАЖИНУ",
   "Enter the roundabout": "Въезжайте на кольцо",
   "Enter the roundabout onto {road}": "Въезжайте на кольцо, выезд на {road}",
-  "Enter to place the pin, Esc to cancel.": "Enter — поставить метку, Esc — отменить.",
   "entity": "объект",
   "entry {n}": "№ {n}",
   "Environment": "Окружающая среда",
@@ -5500,5 +5498,8 @@
     "few": "Весь {name}: {count} объекта",
     "many": "Весь {name}: {count} объектов",
     "other": "Весь {name}: {count} объекта"
-  }
+  },
+  "Point": "Точка",
+  "Click where the point goes.": "Щёлкните там, где нужно поставить точку.",
+  "Enter to place the point, Esc to cancel.": "Enter — поставить точку, Esc — отменить."
 }

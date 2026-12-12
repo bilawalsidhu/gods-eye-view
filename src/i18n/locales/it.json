@@ -1317,7 +1317,6 @@
   "Click to play": "Fai clic per riprodurre",
   "Click to preview": "Fai clic per l'anteprima",
   "Click to zoom in": "Fai clic per ingrandire",
-  "Click where the pin goes.": "Fai clic dove va il segnaposto.",
   "Climate": "Clima",
   "Climbing {n} ft/min": "In salita a {n} ft/min",
   "Close": "Chiudi",
@@ -1816,7 +1815,6 @@
   "ENTER KEYHOLE": "ENTRA IN MIRINO",
   "Enter the roundabout": "Entra nella rotonda",
   "Enter the roundabout onto {road}": "Entra nella rotonda verso {road}",
-  "Enter to place the pin, Esc to cancel.": "Premi Enter per posizionare il segnaposto, Esc per annullare.",
   "entity": "elemento",
   "entry {n}": "voce {n}",
   "Environment": "Ambiente",
@@ -5367,5 +5365,8 @@
     "one": "Tutto {name}: {count} elemento",
     "many": "Tutto {name}: {count} elementi",
     "other": "Tutto {name}: {count} elementi"
-  }
+  },
+  "Point": "Punto",
+  "Click where the point goes.": "Fai clic dove va il punto.",
+  "Enter to place the point, Esc to cancel.": "Premi Enter per posizionare il punto, Esc per annullare."
 }

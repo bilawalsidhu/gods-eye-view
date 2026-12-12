@@ -1404,7 +1404,6 @@
   "Click to play": "Натисніть для відтворення",
   "Click to preview": "Натисніть для попереднього перегляду",
   "Click to zoom in": "Натисніть, щоб наблизити",
-  "Click where the pin goes.": "Клацніть там, де має бути мітка.",
   "Climate": "Клімат",
   "Climbing {n} ft/min": "Набір висоти {n} фт/хв",
   "Close": "Закрити",
@@ -1905,7 +1904,6 @@
   "ENTER KEYHOLE": "УВІЙТИ В ШПАРИНУ",
   "Enter the roundabout": "Вʼїжджайте на коло",
   "Enter the roundabout onto {road}": "Вʼїжджайте на коло, виїзд на {road}",
-  "Enter to place the pin, Esc to cancel.": "Enter — поставити мітку, Esc — скасувати.",
   "entity": "обʼєкт",
   "entry {n}": "№ {n}",
   "Environment": "Довкілля",
@@ -5500,5 +5498,8 @@
     "few": "Увесь {name}: {count} об’єкти",
     "many": "Увесь {name}: {count} об’єктів",
     "other": "Увесь {name}: {count} об’єкта"
-  }
+  },
+  "Point": "Точка",
+  "Click where the point goes.": "Клацніть там, де має бути точка.",
+  "Enter to place the point, Esc to cancel.": "Enter — поставити точку, Esc — скасувати."
 }

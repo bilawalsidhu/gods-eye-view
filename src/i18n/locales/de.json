@@ -1230,7 +1230,6 @@
   "Click to play": "Klicken zum Abspielen",
   "Click to preview": "Klicken für Vorschau",
   "Click to zoom in": "Zum Heranzoomen klicken",
-  "Click where the pin goes.": "Auf die Stelle für den Pin klicken.",
   "Climate": "Klima",
   "Climbing {n} ft/min": "Steigt mit {n} ft/min",
   "Close": "Schließen",
@@ -1727,7 +1726,6 @@
   "ENTER KEYHOLE": "SCHLÜSSELLOCH STARTEN",
   "Enter the roundabout": "In den Kreisverkehr einfahren",
   "Enter the roundabout onto {road}": "In den Kreisverkehr auf {road} einfahren",
-  "Enter to place the pin, Esc to cancel.": "Enter setzt den Pin, Esc bricht ab.",
   "entity": "Objekt",
   "entry {n}": "Eintrag {n}",
   "Environment": "Umwelt",
@@ -5234,5 +5232,8 @@
   "All of {name}: {count} features": {
     "one": "Ganz {name}: {count} Objekt",
     "other": "Ganz {name}: {count} Objekte"
-  }
+  },
+  "Point": "Punkt",
+  "Click where the point goes.": "Auf die Stelle für den Punkt klicken.",
+  "Enter to place the point, Esc to cancel.": "Enter setzt den Punkt, Esc bricht ab."
 }

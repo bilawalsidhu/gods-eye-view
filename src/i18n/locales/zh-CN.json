@@ -1143,7 +1143,6 @@
   "Click to play": "点击播放",
   "Click to preview": "点击预览",
   "Click to zoom in": "点击放大",
-  "Click where the pin goes.": "点击图钉的放置位置。",
   "Climate": "气候",
   "Climbing {n} ft/min": "爬升 {n} ft/min",
   "Close": "关闭",
@@ -1638,7 +1637,6 @@
   "ENTER KEYHOLE": "进入锁孔模式",
   "Enter the roundabout": "驶入环岛",
   "Enter the roundabout onto {road}": "驶入环岛，进入 {road}",
-  "Enter to place the pin, Esc to cancel.": "按 Enter 放置图钉，按 Esc 取消。",
   "entity": "实体",
   "entry {n}": "条目 {n}",
   "Environment": "环境",
@@ -5101,5 +5099,8 @@
   "Remove group": "删除分组",
   "All of {name}: {count} features": {
     "other": "整个 {name}：{count} 项"
-  }
+  },
+  "Point": "点",
+  "Click where the point goes.": "点击点的放置位置。",
+  "Enter to place the point, Esc to cancel.": "按 Enter 放置点，按 Esc 取消。"
 }

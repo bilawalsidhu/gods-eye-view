@@ -1317,7 +1317,6 @@
   "Click to play": "Clique para reproduzir",
   "Click to preview": "Clique para ver a prévia",
   "Click to zoom in": "Clique para aproximar",
-  "Click where the pin goes.": "Clique onde o marcador deve ficar.",
   "Climate": "Clima",
   "Climbing {n} ft/min": "Subindo a {n} ft/min",
   "Close": "Fechar",
@@ -1816,7 +1815,6 @@
   "ENTER KEYHOLE": "ENTRAR EM MIRA",
   "Enter the roundabout": "Entre na rotatória",
   "Enter the roundabout onto {road}": "Entre na rotatória para {road}",
-  "Enter to place the pin, Esc to cancel.": "Enter para colocar o marcador, Esc para cancelar.",
   "entity": "entidade",
   "entry {n}": "nº {n}",
   "Environment": "Meio ambiente",
@@ -5367,5 +5365,8 @@
     "one": "Todo {name}: {count} elemento",
     "many": "Todo {name}: {count} elementos",
     "other": "Todo {name}: {count} elementos"
-  }
+  },
+  "Point": "Ponto",
+  "Click where the point goes.": "Clique onde o ponto deve ficar.",
+  "Enter to place the point, Esc to cancel.": "Enter para colocar o ponto, Esc para cancelar."
 }

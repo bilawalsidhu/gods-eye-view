@@ -1143,7 +1143,6 @@
   "Click to play": "クリックで再生",
   "Click to preview": "クリックでプレビュー",
   "Click to zoom in": "クリックして拡大",
-  "Click where the pin goes.": "ピンを置く場所をクリックしてください。",
   "Climate": "気候",
   "Climbing {n} ft/min": "上昇中 {n} ft/min",
   "Close": "閉じる",
@@ -1638,7 +1637,6 @@
   "ENTER KEYHOLE": "鍵穴モードで開始",
   "Enter the roundabout": "ロータリーに入る",
   "Enter the roundabout onto {road}": "ロータリーに入って{road}へ進む",
-  "Enter to place the pin, Esc to cancel.": "Enterでピンを配置、Escでキャンセル。",
   "entity": "エンティティ",
   "entry {n}": "項目 {n}",
   "Environment": "環境",
@@ -5101,5 +5099,8 @@
   "Remove group": "グループを削除",
   "All of {name}: {count} features": {
     "other": "{name} 全体: {count} 件"
-  }
+  },
+  "Point": "地点",
+  "Click where the point goes.": "地点を置く場所をクリックしてください。",
+  "Enter to place the point, Esc to cancel.": "Enterで地点を配置、Escでキャンセル。"
 }
