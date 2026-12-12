@@ -68,10 +68,12 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * without InciWeb links, and the layer never asks InciWeb.
  * `contactModels`: the models a Flights contact may bring of its own, by
  * key (`contactModelSpecs` in ../layers/flights/modelSpec.js), or null.
- * `layerFactories`: a host's own constructors for the Flights and Vessels
- * layers (`flights`, `vessels`), each called with the arguments this
- * catalog's own constructor (`createApplicationFlights`,
- * `createApplicationVessels`) takes, and with `placementProvider`, the
+ * `layerFactories`: a host's own constructors for the Flights, Vessels,
+ * Transit and Rail layers (`flights`, `vessels`, `transit`, `rail`), each
+ * called with the arguments this catalog's own constructor
+ * (`createApplicationFlights`, `createApplicationVessels`,
+ * `createApplicationTransit`, `createApplicationRail`) takes, and with
+ * `placementProvider`, the
  * provider the layer's guarded `placement` was made from (`placement` here),
  * for a host that guards it itself; each returns a layer of the same shape.
  * A layer without one is built by this catalog's own.
@@ -119,6 +121,11 @@ export function createApplicationCatalog({
   try {
     if (sourceComposition.isConfigured('military'))
       militaryRegistry.configureSource(sources.military, { signal });
+    // A layer the host builds itself, else this catalog's own.
+    const hostOr = (id, build, args) =>
+      layerFactories?.[id]
+        ? layerFactories[id]({ ...args, placementProvider: placement })
+        : build(args);
     const flightsArgs = {
       surface,
       source: sources.flights,
@@ -127,9 +134,7 @@ export function createApplicationCatalog({
       resolveAsset,
       contactModels,
     };
-    const flights = layerFactories?.flights
-      ? layerFactories.flights({ ...flightsArgs, placementProvider: placement })
-      : createApplicationFlights(flightsArgs);
+    const flights = hostOr('flights', createApplicationFlights, flightsArgs);
     const military = createApplicationMilitary({
       surface,
       source: sources.military,
@@ -146,9 +151,7 @@ export function createApplicationCatalog({
       ...(resolveAsset ? { resolveAsset } : {}),
       seaSurface,
     };
-    const vessels = layerFactories?.vessels
-      ? layerFactories.vessels({ ...vesselsArgs, placementProvider: placement })
-      : createApplicationVessels(vesselsArgs);
+    const vessels = hostOr('vessels', createApplicationVessels, vesselsArgs);
     const installations = createApplicationInstallations({
       surface,
       source: sources.installations,
@@ -238,7 +241,7 @@ export function createApplicationCatalog({
           presentation: layerPresentation?.cctv ?? null,
         }),
         createApplicationRadio({ surface, source: sources.radio }),
-        createApplicationTransit({
+        hostOr('transit', createApplicationTransit, {
           surface,
           source: sources.transit,
           placement: layerPlacement(placement, 'transit'),
@@ -283,7 +286,7 @@ export function createApplicationCatalog({
           layerPresentation?.infrastructure,
         ),
         createApplicationCables({ source: sources.cables, surface }),
-        createApplicationRail({
+        hostOr('rail', createApplicationRail, {
           surface,
           source: sources.rail,
           placement: layerPlacement(placement, 'rail'),

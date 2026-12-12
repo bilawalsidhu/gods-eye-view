@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { createApplicationCatalog } from './constructCatalog.js';
 import { createApplicationFlights } from './layers/flights.js';
 import { createApplicationVessels } from './layers/aisLiveVessels.js';
+import { createApplicationTransit } from './layers/transit.js';
+import { createApplicationRail } from './layers/rail.js';
 import { createStandaloneLayerSources } from '../standalone/layerSources.js';
 import { catalogControlServices } from './catalog.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
@@ -386,4 +388,31 @@ test('a host builds the Flights and Vessels layers itself with the arguments the
   assert.equal(seen.flights.placementProvider, placement);
   assert.equal(seen.vessels.placementProvider, placement);
   assert.equal(typeof seen.flights.placement.place, 'function');
+});
+
+test('a host builds the Transit and Rail layers itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  const seen = {};
+  const own = (id, build) => (args) => {
+    seen[id] = args;
+    return build(args);
+  };
+  const sources = fixtureSources([], []);
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    layerFactories: {
+      transit: own('transit', createApplicationTransit),
+      rail: own('rail', createApplicationRail),
+    },
+  });
+  assert.equal(seen.transit.source, sources.transit);
+  assert.equal(seen.rail.source, sources.rail);
+  assert.ok(seen.transit.surface && seen.rail.surface);
+  assert.equal(typeof seen.transit.displayParams, 'function');
+  assert.ok(Object.hasOwn(seen.rail, 'placementProvider'));
+  assert.equal(catalog.get('transit')?.id, 'transit');
+  assert.equal(catalog.get('rail')?.id, 'rail');
 });
