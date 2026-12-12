@@ -1,9 +1,21 @@
+import { randomUUID } from 'node:crypto';
+import { promises as fsp } from 'node:fs';
+
 export {
   readResponseTextCapped,
   readResponseJsonCapped,
   readResponseBytesCapped,
   coalesceProxyRequest,
 } from '../../../src/sources/httpBody.js';
+
+/** Release a response body we are not going to read; never throws. */
+export async function discardBody(response) {
+  try {
+    await response?.body?.cancel?.();
+  } catch {
+    /* already closed, or not a web stream */
+  }
+}
 
 /**
  * Read a fetch Response body as text while enforcing a hard byte cap during
@@ -17,11 +29,7 @@ export {
 export async function readCappedResponseText(upstream, maxBytes) {
   const declared = Number(upstream.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
-    try {
-      await upstream.body?.cancel();
-    } catch {
-      /* no-op */
-    }
+    await discardBody(upstream);
     return { tooLarge: true, text: '' };
   }
   if (
@@ -39,15 +47,23 @@ export async function readCappedResponseText(upstream, maxBytes) {
   for await (const chunk of upstream.body) {
     total += chunk.length;
     if (total > maxBytes) {
-      try {
-        await upstream.body.cancel();
-      } catch {
-        /* no-op */
-      }
+      await discardBody(upstream);
       return { tooLarge: true, text: '' };
     }
     text += decoder.decode(chunk, { stream: true });
   }
   text += decoder.decode();
   return { tooLarge: false, text };
+}
+
+/** Replace a JSON file by renaming a temporary sibling. Remove it on failure. */
+export async function writeJsonAtomic(file, value) {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    await fsp.writeFile(temporary, JSON.stringify(value), 'utf8');
+    await fsp.rename(temporary, file);
+  } catch (error) {
+    await fsp.rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
 }

@@ -1,24 +1,34 @@
 // src/ui/displayPanelActions.test.mjs — the Display panel's controls, the
-// clean-view exit and the dock's style buttons call the Display controls'
+// clean-view exit and the Visual panel's presets call the Display controls'
 // owner through the display store, and only while it is connected.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
-import { createPinia } from 'pinia';
+import { createPinia, getActivePinia } from 'pinia';
+import { useAreasStore } from './stores/areas.js';
 import { useDisplayStore } from './stores/display.js';
 import { DisplayBindings } from './displayBindings.js';
+import { VisualSettings } from './visualSettings.js';
 import CommandDockView from './views/CommandDockView.vue';
 import DisplayControlsView from './views/DisplayControlsView.vue';
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
 import DrawControls from './views/panels/DrawControls.vue';
+import DrawSettings from './views/panels/DrawSettings.vue';
 
 function mount(t) {
   document.body.replaceChildren();
   const pinia = createPinia();
   const store = useDisplayStore(pinia);
   const app = createApp({
-    // Draw sits in UTILITIES now; it answers through the same store.
-    render: () => [h(DisplayControlsView), h(CommandDockView), h(DrawControls)],
+    // Draw sits in TOOLS now; it answers through the same store.
+    // Its shape and colour are in Context (DrawSettings).
+    render: () => [
+      h(DisplayControlsView),
+      h(CommandDockView),
+      h(DrawControls),
+      h(DrawSettings),
+    ],
   }).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
@@ -102,16 +112,28 @@ test('buttons, sliders, the layout select and the Scope checkbox call their acti
 test('the Draw controls call the draw tool and show what it publishes', async (t) => {
   const store = mount(t);
   const { calls } = recorder(store);
+  const shown = [];
+  const listen = (event) => shown.push(event.detail);
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const areas = useAreasStore(getActivePinia());
+  areas.openArea('drawn:anno-1');
+  const revealed = areas.revealRevision;
   $('draw-toggle').click();
+  assert.deepEqual(shown, [], 'Inspect is not asked for');
+  assert.equal(areas.shown, true, 'turning Draw on shows Context ▸ Areas');
+  assert.equal(areas.openId, null, 'on its list, where Draw’s settings are');
+  assert.equal(areas.revealRevision, revealed + 1, 'brought forward');
   document.querySelector('[data-shape="pin"]').click();
   document.querySelector('#draw-colors [data-color="red"]').click();
-  $('draw-clear').click();
   assert.deepEqual(calls, [
     ['toggleDraw'],
     ['setDrawShape', 'pin'],
     ['setDrawColor', 'red'],
-    ['clearDraw'],
   ]);
+  assert.equal($('draw-clear'), null, 'the map’s own Clear clears the board');
   store.publishDraw({
     active: true,
     shape: 'line',
@@ -128,12 +150,20 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
   assert.ok(green.classList.contains('active'));
   assert.equal($('draw-hint').textContent, 'Click to add points.');
   assert.equal($('draw-toggle').getAttribute('aria-pressed'), 'true');
+  $('draw-toggle').click();
+  assert.equal(
+    areas.revealRevision,
+    revealed + 1,
+    'turning Draw off leaves Context as it is',
+  );
 });
 
 test('style, allocation and model choices keep their ids and data attributes', async (t) => {
   const store = mount(t);
   const { calls } = recorder(store);
-  document.querySelector('.style-btn[data-style="thermal"]').click();
+  document
+    .querySelector('#pp-toggles .visual-presets [data-style="thermal"]')
+    .click();
   $('detection-allocation-weighted').click();
   $('models3d-mode-all').click();
   $('models3d-mode-proximity').click();
@@ -153,7 +183,7 @@ test('style, allocation and model choices keep their ids and data attributes', a
     $('models3d-mode-proximity').getAttribute('aria-checked'),
     'true',
   );
-  store.publishModels3d({ pressed: true, mode: 'all', rowVisible: true });
+  store.publishModels3d({ pressed: true, mode: 'all' });
   await nextTick();
   assert.equal($('models3d-mode-all').getAttribute('aria-checked'), 'true');
   assert.ok($('models3d-mode-all').classList.contains('active'));
@@ -178,7 +208,6 @@ test('DisplayBindings answers the controls from init until destroy', (t) => {
   const bindings = new DisplayBindings({
     viewer: null,
     services: { isScopeMaskEnabled: () => false, cycleDetectionMode: () => {} },
-    elements: { _locationSearch: document.createElement('input') },
     operations: {
       _setScope: () => {},
       _setBloomEnabled: (enabled) => calls.push(['bloom', enabled]),
@@ -230,4 +259,152 @@ test('several owners answer their own actions, the newest first', (t) => {
     ['draw', 'toggleDraw'],
     ['display', 'toggleBloom'],
   ]);
+});
+
+test('the Visual panel’s scope opacity, reset and presets call their actions', async (t) => {
+  const store = mount(t);
+  const { calls } = recorder(store);
+  const selected = [];
+  store.connectMapSource({ select: async (id) => selected.push(id) });
+  store.publishMapSource({
+    status: { text: 'OSM', warn: false },
+    chips: [
+      { id: 'photoreal', label: 'Google 3D', available: false },
+      { id: 'osm', label: 'OSM', available: true, active: true },
+    ],
+  });
+  await nextTick();
+  input($('scope-opacity-slider'), 60);
+  document.querySelector('#pp-toggles .pp-reset-btn').click();
+  const presets = document.querySelector('#pp-toggles .visual-presets');
+  presets.querySelector('[data-style="noir"]').click();
+  const chips = presets.querySelectorAll('.visual-presets__chip');
+  chips[0].click();
+  chips[1].click();
+  assert.deepEqual(calls, [
+    ['setScopeOpacity', 60],
+    ['resetVisual'],
+    ['setStyle', 'noir'],
+  ]);
+  assert.deepEqual(selected, ['osm'], 'an unavailable source is not selected');
+  // The presets follow the published style.
+  assert.equal(
+    presets.querySelector('[data-style="normal"]').getAttribute('aria-pressed'),
+    'true',
+  );
+  store.publishStyle({ name: 'noir', label: 'NOIR' });
+  await nextTick();
+  assert.equal(
+    presets.querySelector('[data-style="noir"]').getAttribute('aria-pressed'),
+    'true',
+  );
+  assert.equal(
+    presets.querySelector('[data-style="normal"]').getAttribute('aria-pressed'),
+    'false',
+  );
+});
+
+test('DisplayBindings sets the scope opacity and resets Visual to its defaults', (t) => {
+  const store = mount(t);
+  const calls = [];
+  const bindings = new DisplayBindings({
+    viewer: null,
+    services: { isScopeMaskEnabled: () => true, cycleDetectionMode: () => {} },
+    operations: {
+      setStyle: (style, options) => calls.push(['style', style, options]),
+      _resetStyleParams: () => calls.push(['styleParams']),
+      _applyGlobalPostDefaults: (options) =>
+        calls.push(['postDefaults', options]),
+      _setDetectionAllocation: (value) => calls.push(['allocation', value]),
+      _setScope: (scope) => calls.push(['scope', scope]),
+      _setModels3dEnabled: (on) => calls.push(['models3d', on]),
+      _setModels3dMode: (mode) => calls.push(['models3dMode', mode]),
+      _syncModels3dModeRow: () => calls.push(['models3dRow']),
+      _syncShareState: () => calls.push(['share']),
+      _adoptDetectionAsRestore: () => calls.push(['adoptDetection']),
+    },
+    readState: () => ({
+      shareLinkManager: {
+        claimRestoreLane: (lane) => calls.push(['claim', lane]),
+      },
+    }),
+    claimDetection: () => calls.push(['claimDetection']),
+    displayStore: store,
+  });
+  bindings._initUI();
+  t.after(() => bindings.destroy());
+  calls.length = 0;
+  input($('scope-opacity-slider'), 65);
+  assert.deepEqual(calls, [
+    ['claim', 'visual'],
+    ['scope', { opacityPct: 65 }],
+    ['share'],
+  ]);
+  calls.length = 0;
+  document.querySelector('#pp-toggles .pp-reset-btn').click();
+  assert.deepEqual(calls, [
+    ['claim', 'visual'],
+    ['style', 'normal', undefined],
+    ['styleParams'],
+    ['postDefaults', { keepHudVariant: true }],
+    ['allocation', 'WEIGHTED'],
+    ['scope', { enabled: true, featherPct: 100, opacityPct: 100 }],
+    ['models3d', true],
+    ['models3dMode', 'proximity'],
+    ['models3dRow'],
+    ['claimDetection'],
+    ['adoptDetection'],
+    ['share'],
+  ]);
+});
+
+test('a reset inside Contacts makes the shown detection what leaving puts back', () => {
+  const adopt = VisualSettings.prototype.adoptDetectionAsRestore;
+  const live = { detectionMode: 'DENSE', densityPct: 75 };
+  const inContacts = {
+    _contactsDetectionRestore: { mode: 'OFF', densityPct: 50 },
+    getDetectionState: () => live,
+  };
+  adopt.call(inContacts);
+  assert.deepEqual(inContacts._contactsDetectionRestore, {
+    mode: 'DENSE',
+    densityPct: 75,
+  });
+  // Outside Contacts there is no saved state to change.
+  const outside = {
+    _contactsDetectionRestore: null,
+    getDetectionState: () => live,
+  };
+  adopt.call(outside);
+  assert.equal(outside._contactsDetectionRestore, null);
+});
+
+test('the HUD style select is shown for Tactical HUD and dispatches setHudStyle', async (t) => {
+  const store = mount(t);
+  const { calls } = recorder(store);
+  const base = {
+    bloom: { active: false, intensity: 50 },
+    sharpen: { active: false, intensity: 50 },
+    detection: { mode: 'OFF', enabled: false },
+    sonar: { enabled: false },
+    scope: { enabled: true, featherPct: 100, opacityPct: 100 },
+    celestial: false,
+  };
+  store.publish({
+    ...base,
+    hud: { visible: true, variant: 'tactical', style: 'dual-reg' },
+  });
+  await nextTick();
+  assert.equal($('hud-style-row').classList.contains('visible'), true);
+  assert.equal($('hud-style-select').value, 'dual-reg');
+
+  input($('hud-style-select'), 'vault', 'change');
+  assert.deepEqual(calls, [['setHudStyle', 'vault']]);
+
+  store.publish({
+    ...base,
+    hud: { visible: true, variant: 'minimal', style: 'vault' },
+  });
+  await nextTick();
+  assert.equal($('hud-style-row').classList.contains('visible'), false);
 });

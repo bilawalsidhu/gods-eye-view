@@ -1,6 +1,27 @@
-import { approxDistanceKm as _approxDistanceKm } from './recordPolicy.js';
+import { findCamera, findFrame, rendererOf } from '../../render/rendererOf.js';
+import {
+  cssMetersPerPixel,
+  iconDrawnPx,
+  iconNearFarScale,
+  sizeOrientedBracket,
+  VIEW_GLYPH_FADE_MAX_PX,
+} from '../../data/iconTrueSize.js';
+import { aircraftRecessionScale } from '../../data/aircraftRecession.js';
+import { aircraftViewFrame } from '../../data/aircraftViews.js';
+import { fleetModelSet } from '../../data/fleetModels.js';
+import { headingFrame, modelIsRendering } from '../../data/modelRecord.js';
+import {
+  AIRCRAFT_ICON_VIEW,
+  GLYPH_HALF_EXTENT,
+} from '../../data/aircraftIconArt.js';
 import { displayedKinematics } from '../../data/motionModel.js';
-import * as Cesium from 'cesium';
+import { toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
+import {
+  clone,
+  distance as distanceBetween,
+  vec,
+  Vec3,
+} from '../../geo/vector.js';
 import { isExplicitLayerStateOrigin } from '../../data/layerState.js';
 import { modelVisualAnchor } from '../../data/modelVisualAnchor.js';
 import {
@@ -14,8 +35,43 @@ import {
   LANDED_SPEED_MAX_MPS,
   FOCUS_EVIDENCE_DEV,
   FLEET_DR_INTERVAL_MS,
+  POLL_INTERVAL_MS,
+  followsClock,
 } from './policy.js';
 import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
+import { locateOnTrack } from '../../data/locate.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { matchesFlightFilter } from './categories.js';
+import { isSimulated } from './recordPolicy.js';
+
+// Public passenger-airline designators, major scheduled carriers from every
+// region. Cargo and charter operators stay out; a mixed carrier's freighter
+// flights cannot be told apart by callsign. A generic flight callsign or a
+// negative match in the military registry is not civilian identification.
+const PASSENGER_AIRLINE_FILTER = Object.freeze({
+  airlines: Object.freeze(
+    (
+      'AAL AAR AAY ABL ABY ACA AEA AEE AFL AFR AIC AIQ AKJ AMX ANA ANZ APJ ARG ' +
+      'ASA AUA AVA AWQ AXB AXM AZU BAW BEL BTI BTK CAL CCA CEB CES CFG CHH CMP ' +
+      'CPA CQH CSH CSN CSZ CTN CXA DAH DAL DKH DLH EDV EIN EJU ELY ENY ETD ETH ' +
+      'EVA EWG EXS EZS EZY FDB FFT FIN GFA GIA GLO HAL HVN IBE IBS ICE IGO ITY ' +
+      'JAL JBU JIA JJA JNA JST JZA KAC KAL KLM KNE KQA LAN LNI LOT MAS MSR NAX ' +
+      'NKS NOZ OMA PAL PGT POE QFA QTR RAM RJA ROT ROU RPA RUK RYR SAA SAS SEJ ' +
+      'SIA SKW SVA SWA SWR SXS TAM TAP TAR TGW THA THY TRA TVF TWB UAE UAL VIR ' +
+      'VIV VJC VLG VOE VOI VOZ WJA WUK WZZ XAX'
+    ).split(' '),
+  ),
+  types: Object.freeze([]),
+});
+
+/** The feed query around the camera's ground point, or {} with none. */
+export function flightQuery(viewer) {
+  const pose = viewer ? findCamera(viewer)?.pose() : null;
+  // An eye at the earth's centre has no ground point: the pose gives NaN.
+  return pose && Number.isFinite(pose.lat) && Number.isFinite(pose.lon)
+    ? { latitude: pose.lat, longitude: pose.lon }
+    : {};
+}
 
 export function createQueries({
   flightState,
@@ -24,10 +80,11 @@ export function createQueries({
   layer,
   resolveAsset,
 }) {
-  const { tr3bTypeLabel, tr3bAircraftClass } = services.aircraftPresentation;
+  const { isTr3b, tr3bTypeLabel, tr3bAircraftClass } =
+    services.aircraftPresentation;
   const { formatFlightLevel } = services.labels;
+  const spriteFrame = new Float64Array(16);
   const { isMilitaryIcao } = services.militaryRegistry;
-  const { applyTrackedCameraFrame } = services.camera;
   const {
     setFocusDeemphasisParams,
     getFocusDeemphasisParams,
@@ -56,15 +113,9 @@ export function createQueries({
   function _likelyLanded(icao24) {
     const info = flightState.records.data.get(icao24);
     if (!info) return false;
-    // Round 7 (owner: "fewer planes than OpenSky's own map" + "parked planes
-    // never heal"): the fast cull only applies to contacts that were AIRBORNE
-    // this session — its original target, the post-LANDING ghost. OpenSky's
-    // ground coverage flaps constantly, so fast-culling every grounded contact
-    // put parked planes in an evict/re-enter churn: each re-entry was a
-    // brand-new contact with cold floor state (geoid-height first poll), so
-    // the apron looked half-empty AND perpetually sunken. First-seen-grounded
-    // contacts now ride the normal MISSING_POLL_LIMIT grace and keep their
-    // identity (and warmed floors) across feed flaps.
+    // Fast-cull only contacts seen airborne this session. A contact first seen grounded
+    // rides the normal MISSING_POLL_LIMIT grace and keeps its identity and warmed floors
+    // across ground-coverage flaps.
     if (info.wasAirborne !== true) return false;
     // Was airborne, then grounded, then VANISHED from the poll — landed ghost.
     if (info.onGround) return true;
@@ -97,7 +148,7 @@ export function createQueries({
    * airframe itself and cannot go stale the way a leg can.
    *
    * This is a DISPLAY string only. Identity everywhere in this layer is `icao24`
-   * (the `_billboards`/`_flightData` key, the `sourceId` detection declutter hashes,
+   * (the `_icons`/`_flightData` key, the `sourceId` detection declutter hashes,
    * the `id` that trackById/Context cohorts resolve) — never the label.
    * @param {string} icao24 - ICAO 24-bit transponder address (the identity key).
    * @param {Object|null|undefined} info - `_flightData` record for this aircraft.
@@ -111,10 +162,28 @@ export function createQueries({
   }
 
   /**
+   * The map callout's text: callsign, registration, else the type code
+   * (`B738`). Null when only the bare ICAO address is known and the contact
+   * is on the ground: an apron full of hex codes says nothing, so its box
+   * stays and its label goes. Cards and tracking keep `_contactLabel`.
+   * @param {string} icao24
+   * @param {object|undefined} info
+   * @returns {string|null}
+   */
+  function _calloutLabel(icao24, info) {
+    const named =
+      _toCleanText(info?.callsign) ||
+      _toCleanText(info?.registration) ||
+      _toCleanText(info?.typeCode);
+    if (named) return named;
+    return info?.onGround ? null : icao24;
+  }
+
+  /**
    * Build a public descriptor for one aircraft using its best current position
    * (dead-reckoned when history exists, billboard position otherwise).
    * @param {string} icao24 - ICAO 24-bit transponder address.
-   * @returns {{icao24: string, callsign: string|null, position: Cesium.Cartesian3, latitude: number, longitude: number, altitudeM: number, velocityMps: number|null, track: number|null, verticalRateMps: number|null}|null}
+   * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null, verticalRateMps: number|null}|null}
    *   Descriptor with a cloned position, or null if the aircraft is unknown.
    */
 
@@ -132,32 +201,28 @@ export function createQueries({
     // every visual consumer reads the floored per-frame cache instead (see
     // `_trackedDisplayPosition`). If that ever changes, floor this path too.
     const info = flightState.records.data.get(icao24);
-    const bb = flightState._billboards.get(icao24);
     const basePos =
-      parts.motion._deadReckon(icao24) || (bb ? bb.position : null);
+      parts.motion._deadReckon(icao24) ||
+      parts.icons._iconPosition(icao24, vec());
     if (!basePos) return null;
     const displayed = displayedKinematics({
       derivedSpeedMps: flightState._drSpeedMps,
       derivedTrackDeg: flightState._drCourseDeg,
       reportedSpeedMps: info?.velocity,
+      derivedFromPlacement: flightState._drSpeedPlaced === true,
       reportedTrackDeg: info?.true_track,
     });
-    const carto = Cesium.Cartographic.fromCartesian(
-      basePos,
-      Cesium.Ellipsoid.WGS84,
-      flightState._scratchCarto,
-    );
+    const carto = toLonLatH(basePos);
     if (!carto) return null;
     return {
       icao24,
       callsign: String(info?.callsign || '').trim() || null,
-      position: Cesium.Cartesian3.clone(basePos),
-      latitude: Cesium.Math.toDegrees(carto.latitude),
-      longitude: Cesium.Math.toDegrees(carto.longitude),
-      // The cockpit instrument reports aviation altitude, not the Cesium
-      // ellipsoid height of the camera/ground-clamped render position. The
-      // latter can be slightly negative over terrain near the surface.
-      altitudeM: Number.isFinite(info?.altitude) ? info.altitude : carto.height,
+      position: clone(basePos),
+      latitude: carto.lat,
+      longitude: carto.lon,
+      // Reported barometric altitude in metres, sticky; null until the contact
+      // reports one or is seen on the ground.
+      altitudeM: Number.isFinite(info?.altitude) ? info.altitude : null,
       renderAltitudeM: Number.isFinite(info?.renderAltitudeM)
         ? info.renderAltitudeM
         : carto.height,
@@ -196,17 +261,23 @@ export function createQueries({
       origin:
         info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
           ? info.route.origin.code
-          : null,
+          : (info?.ownOrigin ?? null),
       destination:
         info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
           ? info.route.destination.code
-          : null,
+          : (info?.ownDestination ?? null),
       route:
         info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
           ? {
               origin: { ...info.route.origin },
               destination: { ...info.route.destination },
             }
+          : null,
+      // The airframe's Planespotters photo for the Context panel; a military
+      // aircraft or a converted TR-3B (it would name the real one) shows none.
+      photo:
+        info?.photo && !isTr3b(icao24) && !isMilitaryIcao(icao24)
+          ? { ...info.photo }
           : null,
     };
   }
@@ -229,15 +300,31 @@ export function createQueries({
    * @param {Object|null|undefined} info - `_flightData` record for this aircraft.
    * @param {{military?: boolean, routeOk?: boolean}} [flags] - Shared-registry
    *   military flag + route-plausibility verdict.
-   * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
-   *   lon: number|null, altitudeM: number|null, speedMps: number|null,
-   *   heading: number|null, verticalRateMps: number|null, onGround: boolean,
-   *   military: boolean, aircraftClass: string|null, originCountry: string|null,
+   * @returns {{id: string, icao24: string, callsign: string|null,
+   *   registration: string|null, lat: number|null,
+   *   lon: number|null, altitudeM: number|null, measuredHeightM: number|null,
+   *   renderAltitudeM: number|null, speedMps: number|null, heading: number|null,
+   *   verticalRateMps: number|null, onGround: boolean,
+   *   military: boolean, aircraftClass: string|null, transmitter: boolean,
+   *   stationType: string|null, originCountry: string|null,
    *   operator: string|null, squawk: string|null, emergency: boolean,
    *   emergencyKind: string|null, emergencySource: 'squawk'|'ads-b'|null,
    *   emergencyBroadcast: string|null, lastContactAtMs: number|null, routeOrigin: string|null,
    *   routeDestination: string|null}}
    */
+
+  /** An airport at one end of a route, when it has a position. */
+  function routeEnd(airport) {
+    const lat = Number(airport?.lat ?? airport?.latitude);
+    const lon = Number(airport?.lon ?? airport?.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    return {
+      code: String(airport?.code ?? '').trim() || null,
+      name: String(airport?.name ?? airport?.municipality ?? '').trim() || null,
+      lat,
+      lon,
+    };
+  }
 
   function mapAnalystRecord(
     icao24,
@@ -257,9 +344,22 @@ export function createQueries({
       id: callsign || text(info?.registration) || icao24,
       icao24,
       callsign,
+      // A looked-up registration, else the record's own.
+      registration: text(info?.registration),
       lat: num(info?.rawLat),
       lon: num(info?.rawLon),
-      altitudeM: num(info?.altitude), // barometric/MSL — the aviation field, not the render height
+      // Barometric/MSL, the aviation field, not the render height. On the
+      // ground it reads 0, as the Cockpit does: OpenSky sends no altitude
+      // there, so `altitude` still holds the last airborne one.
+      altitudeM: info?.onGround === true ? 0 : num(info?.altitude),
+      // Overhead uses the reported height (geo, else baro), or null while invented.
+      measuredHeightM:
+        info?.renderAltitudeInvented === true
+          ? null
+          : num(info?.renderAltitudeM),
+      // Ellipsoid height the aircraft is drawn at; readers use it when
+      // `altitudeM` is null.
+      renderAltitudeM: num(info?.renderAltitudeM),
       speedMps: num(info?.velocity),
       heading: num(info?.true_track),
       verticalRateMps: num(info?.verticalRate),
@@ -268,6 +368,12 @@ export function createQueries({
       // A converted contact reports the class it RENDERS as, so an analyst
       // filter/superlative agrees with the triangle on screen.
       aircraftClass: tr3bAircraftClass(icao24, text(info?.klass)),
+      // What picks its fleet model, for the context card's turning model.
+      typeCode: text(info?.typeCode),
+      category: info?.category ?? null,
+      // What draws it as a fixed station whatever its type, for the card's model.
+      transmitter: info?.transmitter === true,
+      stationType: text(info?.stationType),
       originCountry: text(info?.originCountry),
       operator: text(info?.airline),
       squawk: text(info?.squawk),
@@ -281,13 +387,57 @@ export function createQueries({
       // when the Mode A code names the status, 'ads-b' for the readsb field.
       emergencySource: text(info?.emergency?.source),
       emergencyBroadcast: emergencyBroadcastPhrase(info?.emergency),
+      // Its position is in doubt (records.js): the card says so and withholds it.
+      ...(info?.positionUnconfirmed === true && { positionUnconfirmed: true }),
+      // Not a real aircraft: its card says the track is simulated.
+      ...(isSimulated(info) && { trackSource: 'simulated' }),
+      // A model of its own the layer draws it with (`contactModels`), for
+      // the card's turning model; absent for one drawn by its type.
+      ...(parts.rendering?._ownModelSpec?.(info) && {
+        ownModel: info.model,
+      }),
       // Latest known general aircraft-message contact, retained if a poll
       // has no time. This is not the receipt time of the current status.
       lastContactAtMs: num(info?.lastContactEpochMs),
-      routeOrigin: routeOk ? text(info?.route?.origin?.code) : null,
-      routeDestination: routeOk ? text(info?.route?.destination?.code) : null,
+      // A looked-up route that fits, else the record's own route ends.
+      routeOrigin: routeOk
+        ? text(info?.route?.origin?.code)
+        : text(info?.ownOrigin),
+      routeDestination: routeOk
+        ? text(info?.route?.destination?.code)
+        : text(info?.ownDestination),
+      // The airports themselves, for the context card's route globe.
+      routeFrom: routeOk ? routeEnd(info?.route?.origin) : null,
+      routeTo: routeOk ? routeEnd(info?.route?.destination) : null,
+      // The scheduled route when it does not fit where the plane is (often
+      // another leg of the same flight number): the card shows it marked
+      // unverified, everything else still treats the flight as routeless.
+      routeScheduled:
+        !routeOk && info?.route?.origin?.code && info?.route?.destination?.code
+          ? {
+              from: text(info.route.origin.code),
+              to: text(info.route.destination.code),
+            }
+          : null,
     };
   }
+  /**
+   * How many simulated contacts are drawn, by each one's own record: the
+   * count leaves them out. An id no longer drawn, or whose record is no
+   * longer simulated, is let go.
+   */
+  function _simulatedDrawn() {
+    const ids = flightState._simulatedIds;
+    const icons = flightState._icons;
+    if (!ids?.size || !icons) return 0;
+    const data = flightState.records.data;
+    let drawn = 0;
+    for (const id of ids)
+      if (icons.has(id) && isSimulated(data.get(id))) drawn++;
+      else ids.delete(id);
+    return drawn;
+  }
+
   const methods = {
     mapAnalystRecord,
 
@@ -305,15 +455,19 @@ export function createQueries({
       parts.testing._clearDisplayFloorStateForTest,
 
     /** @type {number} Polling interval (ms) between update() calls */
-    updateInterval: 30000,
+    updateInterval: POLL_INTERVAL_MS,
 
     /**
      * Live layer params.
-     * `models3d` toggles 3D glTF model rendering for the FLEET (altitude-gated): when on,
-     * surrounding aircraft become 3D models once the camera is zoomed in past MODEL_ALT_CEIL_M.
-     * The TRACKED contact is NOT gated by this — it takes its 3D model by camera distance
-     * regardless (see `_trackedModelRegimeActive` / trackedModelRegime.js).
-     * `models3dMode` is 'proximity' (nearest MODEL_MAX in view) or 'all' (every in-view plane).
+     * `models3d` toggles 3D glTF model rendering for the FLEET: when on, aircraft within
+     * MODEL_ADD_M (3 km) of the camera become 3D models, drawn at their true size.
+     * The TRACKED contact follows the same rule (`_trackedModelRegimeActive`), so selecting
+     * a contact never turns its icon into a model or its model into an icon.
+     * `models3dMode` is 'proximity' (cap MODEL_MAX) or 'all' (cap MODEL_MAX_ALL); both use the 3 km radius.
+     * `airliners`, `regional`, `bizjets`, `light`, `helicopters`, `ground` and `other`
+     * show or hide a category; `airlines` (ICAO airline designators, such as DAL) and
+     * `types` (ICAO type designators, such as A320) draw only the contacts they name,
+     * and an empty list draws every one (categories.js).
      * @param {{models3d?: boolean, models3dMode?: 'proximity'|'all', selectedFlightsTrackingId?: string|null}} params
      */
     setParams(params = {}, { origin = 'programmatic' } = {}) {
@@ -331,13 +485,8 @@ export function createQueries({
         if (!flightState._models3dEnabled) {
           parts.rendering._releaseModels();
           parts.tracking._syncTracked2dRotation();
-          // Restore fleet billboards (the horizon-cull pass re-asserts next tick), but NEVER the
-          // tracked plane's own fleet billboard — its tracked entity is the visual, so re-showing it
-          // here would double-image the tracked plane when 3D is turned off mid-track.
-          if (flightState._billboardCollection)
-            for (const [icao, bb] of flightState._billboards) {
-              if (icao !== flightState._trackedIcao) bb.show = true;
-            }
+          // (Releasing the models handed each fleet contact back to its icon, never
+          // the tracked plane's own — its tracked entity is the visual.)
         }
       }
       if (
@@ -363,10 +512,16 @@ export function createQueries({
         // own conversions, so this never touches the ordinary fleet.
         parts.tracking._refreshTr3bForStyle();
       }
+      // A scene holds the layer's whole state: one saved before the airline
+      // and type filter had any carries no filter.
+      parts.categories.setCategories(
+        origin === 'scene' ? { airlines: [], types: [], ...params } : params,
+      );
       if (Object.hasOwn(params, 'selectedFlightsTrackingId')) {
         const requested = _normalizeTrackedIcao(
           params.selectedFlightsTrackingId,
         );
+        const previousPending = flightState._pendingTrackingRestore?.id ?? null;
         if (requested === flightState._trackedIcao) {
           flightState._pendingTrackingRestore = null;
         } else if (requested === null) {
@@ -384,6 +539,13 @@ export function createQueries({
             parts.tracking._clearTracking(false, { origin });
           parts.tracking._applyPendingTrackingRestore();
         }
+        // A target it no longer waits for may be in a hidden category.
+        if (
+          previousPending &&
+          previousPending !== flightState._pendingTrackingRestore?.id &&
+          previousPending !== flightState._trackedIcao
+        )
+          parts.categories.refilter(previousPending);
       }
       return true;
     },
@@ -394,7 +556,25 @@ export function createQueries({
         models3dMode: flightState._models3dMode,
         irBoost: flightState._irBoost,
         selectedFlightsTrackingId: flightState._trackedIcao,
+        ...flightState._categories,
+        airlines: [...flightState._flightFilter.airlines],
+        types: [...flightState._flightFilter.types],
       };
+    },
+
+    /**
+     * Whether a widened category or airline/type filter has drawn what it
+     * let back in: resolves true once the poll or load it brought forward is
+     * applied, false when that failed or never ran.
+     * @returns {Promise<boolean>}
+     */
+    flightFilterRefilled() {
+      return parts.categories.refilled();
+    },
+
+    /** The row's category chips (categories.js). */
+    getRowControls() {
+      return parts.categories.rowControls();
     },
 
     /**
@@ -417,108 +597,339 @@ export function createQueries({
      * @param {object}  [options]
      * @param {number}  [options.maxCount] - Maximum number of objects to return.
      * @param {number}  [options.seed]     - Deterministic offset into the stride pattern.
-     * @returns {Array<{position: Cesium.Cartesian3, id: string, type: string, skipLabel: boolean}>}
+     * @returns {Array<{position: {x: number, y: number, z: number}, id: string, type: string, skipLabel: boolean}>}
      */
-    getDetectableObjects(options = {}) {
+    /**
+     * Compute a camera-independent integer interest score (`0..15`) for one
+     * aircraft so high-altitude showcase ranking favors distinctive airframes,
+     * active routes, strong climbs/descents, and real callsigns over flat ICAO
+     * hashes.
+     */
+    _flightInterestScore(info) {
+      if (!info) return 0;
+      let score = 2;
+      const klass = String(info.klass || '').toLowerCase();
       if (
-        !flightState._billboardCollection ||
-        !flightState._billboardCollection.show
+        klass === 'quadjet' ||
+        klass === 'widebody' ||
+        klass === 'fastjet' ||
+        klass === 'uav'
+      ) {
+        score += 5;
+      } else if (
+        klass === 'helicopter' ||
+        klass === 'bizjet' ||
+        klass === 'glider'
+      ) {
+        score += 3;
+      } else if (klass === 'airliner') {
+        score += 1;
+      }
+      if (info.routeOrigin || info.routeDestination) score += 2;
+      if (
+        Number.isFinite(info.verticalRate) &&
+        Math.abs(info.verticalRate) > 4.5
       )
-        return [];
-      // Compute a stride that evenly samples the billboard map.
-      // seed shifts the starting offset so successive calls can sample
-      // different aircraft without shuffling the underlying Map order.
+        score += 2;
+      if (
+        !info.onGround &&
+        Number.isFinite(info.altitude) &&
+        info.altitude >= 9144
+      )
+        score += 1;
+      if (typeof info.callsign === 'string' && info.callsign.length >= 3)
+        score += 2;
+      if (info.onGround) score -= 4;
+      if (info.stale) score -= 4;
+      return score < 0 ? 0 : score > 15 ? 15 : score;
+    },
+
+    /**
+     * Build or refresh the pooled detection object for one live `icao24`.
+     * Shared by full-sweep `getDetectableObjects` and O(1) non-solve lookups
+     * (`getDetectableObjectById`).
+     */
+    _buildDetectableFlight(
+      icao24,
+      icons,
+      occluder,
+      t,
+      camPos,
+      camPose,
+      vpHeight,
+      viewHolder,
+    ) {
+      if (
+        flightState._cockpitContactMode &&
+        icao24.toLowerCase() === flightState._cockpitSubjectId
+      )
+        return null;
+      const isTracked = icao24 === flightState._trackedIcao;
+      // Keep planes rendered as a 3D model (icon hidden) so the detection box
+      // doesn't vanish on the 2D→3D handoff.
+      const record = flightState._models.get(icao24) ?? null;
+      const modelOwnsVisual = parts.rendering._modelOwnsVisual(icao24, record);
+      if (!isTracked && !icons.shown(icao24) && !modelOwnsVisual) return null;
+      const info = flightState.records.data.get(icao24);
+      let object = flightState._detectionObjects.get(icao24);
+      if (!object) {
+        object = {
+          sourceId: icao24,
+          type: 'AIR',
+          _weldPos: new Vec3(),
+          _iconPos: new Vec3(),
+        };
+        flightState._detectionObjects.set(icao24, object);
+      }
+
+      // WELD: anchor to whatever actually owns the visual.
+      const spec = modelOwnsVisual ? parts.rendering._modelSpec(info) : null;
+      const drawnModel =
+        modelOwnsVisual &&
+        isTracked &&
+        modelIsRendering(flightState._trackedModel)
+          ? flightState._trackedModel
+          : record;
+      const modelScale =
+        modelOwnsVisual && drawnModel
+          ? parts.rendering._modelDrawnScale(
+              drawnModel,
+              spec,
+              (viewHolder.view ??= parts.rendering._drawnScaleView()),
+            )
+          : 1;
+      const pos = isTracked
+        ? parts.motion._trackedVisualCached() ||
+          icons.position(icao24, t, object._iconPos)
+        : modelOwnsVisual
+          ? modelVisualAnchor(
+              record.matrix,
+              spec.visualCenterNative,
+              modelScale,
+              object._weldPos || (object._weldPos = new Vec3()),
+            )
+          : icons.position(icao24, t, object._iconPos);
+      // An icon past the horizon is not drawn, so it is not detectable.
+      if (
+        !pos ||
+        (!isTracked &&
+          !modelOwnsVisual &&
+          !parts.icons._aboveHorizon(pos, occluder))
+      )
+        return null;
+      object.position = pos;
+      object.tracked = isTracked;
+      object.headingDeg = Number.isFinite(info?.true_track)
+        ? info.true_track
+        : Number.NaN;
+      // Renderer-owned tight pixel footprint matching `aircraftIconLayer` GPU sizing.
+      const item = icons.item?.(icao24);
+      const mpp = cssMetersPerPixel(camPose, pos, vpHeight);
+      if (
+        modelOwnsVisual &&
+        drawnModel &&
+        spec?.length > 0 &&
+        spec.beam > 0 &&
+        mpp > 0 &&
+        camPose.right &&
+        camPose.up
+      ) {
+        // minPixelSize can enlarge a model during handoff. Once it owns the
+        // visual, the hidden sprite's symbolic minimum no longer applies.
+        const drawnMpp = (mpp * spec.scale) / modelScale;
+        const height = spec.verticalHalfExtentM ?? 0;
+        sizeOrientedBracket(
+          object,
+          camPose,
+          drawnModel.matrix,
+          spec.beam,
+          spec.length,
+          height,
+          drawnMpp,
+        );
+      } else if (item && camPos) {
+        const range = distanceBetween(camPos, pos);
+        const rangeScale = iconNearFarScale(item.scaleByDistance, range);
+        const limbScale = isTracked
+          ? 1
+          : aircraftRecessionScale(range, camPose?.height);
+        const symPx =
+          (item.size?.[0] ?? 20) * (item.scale ?? 1) * rangeScale * limbScale;
+        const drawnPx = iconDrawnPx(symPx, item.trueSizeM, mpp);
+        const half =
+          Math.ceil((drawnPx * GLYPH_HALF_EXTENT) / AIRCRAFT_ICON_VIEW) + 2;
+        object.bracketHalfWidth = object.bracketHalfHeight = half;
+        // A large view-sheet sprite shows the airframe at the eye's angle.
+        // Its side view occupies a fraction of the transparent square.
+        const view =
+          drawnPx >= VIEW_GLYPH_FADE_MAX_PX && aircraftViewFrame(item.image);
+        const baked = view && fleetModelSet()?.catalog[view.name];
+        if (baked && camPose?.right && camPose.up) {
+          const course = isTracked
+            ? parts.motion._trackedDisplayCourse()
+            : icons.course(icao24, t);
+          headingFrame(pos, ((course || 0) * Math.PI) / 180, spriteFrame);
+          sizeOrientedBracket(
+            object,
+            camPose,
+            spriteFrame,
+            baked.beam,
+            baked.length,
+            Math.max(-baked.min[2], baked.max[2]),
+            view.quadM / drawnPx,
+          );
+        }
+      } else {
+        object.bracketHalfWidth = 0;
+        object.bracketHalfHeight = 0;
+      }
+      // Card text only — declutter/cohort identity is `object.sourceId` (icao24).
+      const callsign = info?.callsign;
+      const registration = info?.registration;
+      const typeCode = info?.typeCode;
+      const onGround = Boolean(info?.onGround);
+      if (
+        object.id === undefined ||
+        object._labelCallsign !== callsign ||
+        object._labelRegistration !== registration ||
+        object._labelTypeCode !== typeCode ||
+        object._labelOnGround !== onGround
+      ) {
+        const label = _calloutLabel(icao24, info);
+        object.id = label ?? icao24;
+        object._labelUnnamed = label === null;
+        object._labelCallsign = callsign;
+        object._labelRegistration = registration;
+        object._labelTypeCode = typeCode;
+        object._labelOnGround = onGround;
+      }
+      // A grounded contact known only by its address keeps its box, no label.
+      object.skipLabel = isTracked || object._labelUnnamed;
+      const operator = info?.airline || '';
+      if (object.operator !== operator) object.operator = operator;
+      const klass = info?.klass || '';
+      if (object.aircraftClass !== klass) object.aircraftClass = klass;
+      object.icao24 = icao24;
+      object.callsign = callsign || '';
+      object.registration = registration || '';
+      object.typeCode = typeCode || '';
+      object.category = info?.category;
+      object.countryCode = info?.countryCode || '';
+      object.originCountry = info?.originCountry || '';
+      object.military = Boolean(info?.military || isMilitaryIcao?.(icao24));
+      toLonLatInto(pos, object);
+      const altitude = info?.onGround ? 0 : info?.altitude;
+      object.altitude = altitude;
+      const interestDirty =
+        object.interest === undefined ||
+        object._altitude !== altitude ||
+        object._interestKlass !== klass ||
+        object._interestOnGround !== Boolean(info?.onGround) ||
+        object._interestStale !== Boolean(info?.stale);
+      if (object._altitude !== altitude) {
+        object._altitude = altitude;
+        object.metric = formatFlightLevel(altitude); // altitude is metres
+      }
+      if (interestDirty) {
+        object._interestKlass = klass;
+        object._interestOnGround = Boolean(info?.onGround);
+        object._interestStale = Boolean(info?.stale);
+        object.interest = this._flightInterestScore(info);
+      }
+      const squawk = info?.squawk;
+      const isEmergency =
+        info?.emergency?.severity === 'emergency' ||
+        info?.emergency === true ||
+        squawk === '7500' ||
+        squawk === '7600' ||
+        squawk === '7700';
+      if (isEmergency) {
+        object.tier = 'emergency';
+        object.salience = 3;
+      } else {
+        if (object.tier !== undefined) object.tier = undefined;
+        if (object.salience !== 0) object.salience = 0;
+      }
+      return object;
+    },
+
+    /**
+     * O(1) lookup of a single live aircraft's detectable object by `icao24`,
+     * letting detection's non-solve frames refresh only active/fading handles
+     * instead of scanning thousands of rows.
+     */
+    getDetectableObjectById(icao24) {
+      const icons = flightState._icons;
+      if (!icons || !icons.show || !icao24) return null;
+      const viewer = flightState._viewer;
+      const cam = viewer ? findCamera(viewer) : null;
+      const camPose = cam?.pose?.() ?? null;
+      const camPos = camPose?.position ?? cam?.position ?? null;
+      const vpHeight = viewer
+        ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
+        : 0;
+      const holder = (flightState._viewScratch ??= { view: null });
+      holder.view = null;
+      return this._buildDetectableFlight(
+        icao24,
+        icons,
+        parts.icons._occluder(),
+        parts.icons._displayMs(),
+        camPos,
+        camPose,
+        vpHeight,
+        holder,
+      );
+    },
+
+    /** Return the currently tracked aircraft's detectable object if visible. */
+    getTrackedDetectableObject() {
+      const tracked = flightState._trackedIcao;
+      return tracked ? this.getDetectableObjectById(tracked) : null;
+    },
+
+    getDetectableObjects(options = {}) {
+      const icons = flightState._icons;
+      const result = (flightState._detectionResult ??= []);
+      result.length = 0;
+      if (!icons || !icons.show) return result;
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
-        : flightState._billboards.size;
+        : icons.count;
       const seed = Number.isFinite(options.seed) ? Math.floor(options.seed) : 0;
-      const stride = Math.max(
-        1,
-        Math.ceil(flightState._billboards.size / maxCount),
-      );
+      const stride = Math.max(1, Math.ceil(icons.count / maxCount));
       const start = seed % stride;
+      const occluder = parts.icons._occluder();
+      const t = parts.icons._displayMs();
+      const viewer = flightState._viewer;
+      const cam = viewer ? findCamera(viewer) : null;
+      const camPose = cam?.pose?.() ?? null;
+      const camPos = camPose?.position ?? cam?.position ?? null;
+      const vpHeight = viewer
+        ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
+        : 0;
 
-      const result = [];
-      let idx = 0;
-      for (const [icao24, bb] of flightState._billboards) {
-        const shouldTake = (idx - start) % stride === 0;
-        idx++;
-        if (!shouldTake) continue;
-        if (
-          flightState._cockpitContactMode &&
-          icao24.toLowerCase() === flightState._cockpitSubjectId
-        )
-          continue;
-        const isTracked = icao24 === flightState._trackedIcao;
-        // Keep planes rendered as a 3D model (billboard hidden) so the detection box
-        // doesn't vanish on the 2D→3D handoff; bb.position stays current while hidden.
-        const model = flightState._models.get(icao24) ?? null;
-        const modelOwnsVisual = parts.rendering._modelOwnsVisual(icao24, model);
-        if (!isTracked && !bb.show && !modelOwnsVisual) continue;
-        const info = flightState.records.data.get(icao24);
-        let object = flightState._detectionObjects.get(icao24);
-        if (!object) {
-          object = {
-            sourceId: icao24,
-            type: 'AIR',
-            _weldPos: new Cesium.Cartesian3(),
-          };
-          flightState._detectionObjects.set(icao24, object);
-        }
-        // WELD: anchor to whatever actually owns the visual. A model-owned contact is
-        // read straight off the translation the fleet tick already wrote into its
-        // modelMatrix, so bracket and label sit on the aircraft you can see instead of
-        // on the buried billboard position, which for a grounded plane is ~100 m below
-        // and rises only as the coarse ground-floor cell warms. Zero extra sampling and
-        // no `_modelDisplayPosition` call from postRender. Sprite-owned contacts keep
-        // `bb.position` — sprite and bracket are co-located there, so association holds.
-        const spec = modelOwnsVisual
-          ? parts.rendering._modelSpec(info?.klass)
-          : null;
-        const pos = isTracked
-          ? parts.motion._trackedVisualCached() || bb.position
-          : modelOwnsVisual
-            ? modelVisualAnchor(
-                model.modelMatrix,
-                spec.visualCenterNative,
-                Number.isFinite(model.computedScale)
-                  ? model.computedScale
-                  : spec.scale,
-                object._weldPos || (object._weldPos = new Cesium.Cartesian3()),
-              )
-            : bb.position;
-        if (!pos) continue;
-        object.position = pos;
-        object.skipLabel = isTracked;
-        // Card text only — declutter/cohort identity is `object.sourceId` (icao24).
-        const callsign = info?.callsign;
-        const registration = info?.registration;
-        // Records and enrichment may change in place. Cache by field values,
-        // while keeping the live visual anchor above independent of text.
-        if (
-          object.id === undefined ||
-          object._labelCallsign !== callsign ||
-          object._labelRegistration !== registration
-        ) {
-          object.id = _contactLabel(icao24, info);
-          object._labelCallsign = callsign;
-          object._labelRegistration = registration;
-        }
-        const altitude = info?.altitude;
-        if (object._altitude !== altitude) {
-          object._altitude = altitude;
-          object.metric = formatFlightLevel(altitude); // altitude is metres
-        }
+      const ids = icons.idList ? icons.idList() : icons.ids();
+      const holder = (flightState._viewScratch ??= { view: null });
+      holder.view = null;
+      for (let i = start; i < ids.length; i += stride) {
+        const object = this._buildDetectableFlight(
+          ids[i],
+          icons,
+          occluder,
+          t,
+          camPos,
+          camPose,
+          vpHeight,
+          holder,
+        );
+        if (!object) continue;
         result.push(object);
         if (result.length >= maxCount) break;
       }
-      if (
-        flightState._detectionObjects.size >
-        flightState._billboards.size + 512
-      ) {
+      if (flightState._detectionObjects.size > icons.count + 512) {
         for (const icao24 of flightState._detectionObjects.keys()) {
-          if (!flightState._billboards.has(icao24))
-            flightState._detectionObjects.delete(icao24);
+          if (!icons.has(icao24)) flightState._detectionObjects.delete(icao24);
         }
       }
       return result;
@@ -529,10 +940,12 @@ export function createQueries({
      * Match priority: exact icao24 hex, exact callsign, callsign prefix,
      * then callsign substring (all case-insensitive, trimmed).
      * @param {string} query - ICAO24 hex or full/partial callsign.
-     * @returns {{icao24: string, callsign: string|null, position: Cesium.Cartesian3, latitude: number, longitude: number, altitudeM: number, velocityMps: number|null, track: number|null}|null}
+     * @param {{includeSimulated?: boolean}} [options] `includeSimulated`:
+     *   match simulated contacts too (`isSimulated`), left out by default.
+     * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null}|null}
      *   Best match with a cloned, dead-reckoned position, or null if none.
      */
-    findByQuery(query) {
+    findByQuery(query, { includeSimulated = false } = {}) {
       if (!flightState.records.data || flightState.records.data.size === 0)
         return null;
       const q = String(query || '')
@@ -551,6 +964,7 @@ export function createQueries({
       // feed order alone.
       let best = null;
       for (const [icao24, info] of flightState.records.data) {
+        if (!includeSimulated && isSimulated(info)) continue;
         const candidate = {
           tier: rankContactMatch({
             query: q,
@@ -570,53 +984,80 @@ export function createQueries({
     /**
      * Find aircraft near a given ECEF position, sorted ascending by distance.
      * Return shape mirrors militaryFlightsLayer.getNearby (id/icao24/position/distance).
-     * @param {Cesium.Cartesian3} center - Reference position in ECEF coordinates.
+     * @param {{x: number, y: number, z: number}} center - Reference position in ECEF coordinates.
      * @param {number} range - Maximum distance in meters (Infinity if not finite).
-     * @param {number} [maxCount=50] - Maximum number of results to return.
+     * @param {number} [maxCount=50] - Maximum number of results to return; Infinity returns every match.
      * @param {object} [options] Query membership options.
      * @param {boolean} [options.includeHidden=false] Include loaded horizon-hidden aircraft.
-     * @returns {Array<{id: string, icao24: string, callsign: string|null, position: Cesium.Cartesian3, distance: number, aircraftClass: string|null, altitudeM: number|null, velocityMps: number|null, track: number|null}>}
+     * @param {boolean} [options.passengerOnly=false] Only eligible public passenger-airline flights.
+     * @param {boolean} [options.includeSimulated=false] Include simulated
+     *   contacts (`isSimulated`).
+     * @returns {Array<{id: string, icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, distance: number, aircraftClass: string|null, altitudeM: number|null, velocityMps: number|null, track: number|null}>}
      */
-    getNearby(center, range, maxCount = 50, { includeHidden = false } = {}) {
-      if (
-        !center ||
-        !flightState._billboardCollection ||
-        !flightState._billboardCollection.show
-      )
-        return [];
+    getNearby(
+      center,
+      range,
+      maxCount = 50,
+      {
+        includeHidden = false,
+        passengerOnly = false,
+        includeSimulated = false,
+      } = {},
+    ) {
+      const icons = flightState._icons;
+      if (!center || !icons || !icons.show) return [];
+      const occluder = parts.icons._occluder();
+      const t = parts.icons._displayMs();
+      const scratch = flightState._scratchNearbyPos;
 
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 50;
+      // An explicit Infinity asks for every match.
+      const limit =
+        maxCount === Infinity
+          ? Infinity
+          : analystRecordLimit(maxCount, { fallback: 50, min: 1 });
       const maxRange =
         Number.isFinite(range) && range > 0 ? range : Number.POSITIVE_INFINITY;
 
       const nearby = [];
 
-      for (const [icao24, bb] of flightState._billboards) {
+      for (const icao24 of icons.ids()) {
+        const info = flightState.records.data.get(icao24);
+        if (!includeSimulated && isSimulated(info)) continue;
+        if (
+          passengerOnly &&
+          (!matchesFlightFilter(info, PASSENGER_AIRLINE_FILTER) ||
+            isMilitaryIcao(icao24) ||
+            isTr3b(icao24) ||
+            flightState.records.missingPolls.get(icao24))
+        )
+          continue;
         const isTracked = icao24 === flightState._trackedIcao;
-        // Keep planes rendered as a 3D model (billboard hidden) so proximity counts
-        // don't drop to zero on the 2D→3D handoff; bb.position stays current while hidden.
+        const trackedPos = isTracked
+          ? parts.motion._trackedDisplayCached()
+          : null; // cached, no recompute (anti-jitter)
+        const drawn = trackedPos || icons.position(icao24, t, scratch);
+        // Keep planes rendered as a 3D model (icon hidden) so proximity counts
+        // don't drop to zero on the 2D→3D handoff.
         if (
           !aircraftIncludedInNearby({
             isTracked,
-            billboardShown: bb.show,
+            // Altitude thinning hides far icons visually but never removes the
+            // contact from proximity queries (e.g. voice "frame overhead" or
+            // cockpit class targeting), matching live vessel `getNearby`.
+            billboardShown:
+              icons.item(icao24)?.show !== false &&
+              !icons.unseen(icao24) &&
+              parts.icons._aboveHorizon(drawn, occluder),
             modelRendering: parts.rendering._modelOwnsVisual(icao24),
             includeHidden,
           })
         )
           continue;
 
-        const trackedPos = isTracked
-          ? parts.motion._trackedDisplayCached()
-          : null; // cached, no recompute (anti-jitter)
-        const pos = trackedPos || bb.position;
-        if (!pos) continue;
-
-        const distance = Cesium.Cartesian3.distance(center, pos);
+        const distance = distanceBetween(center, drawn);
         if (distance > maxRange) continue;
+        const pos = trackedPos || clone(drawn);
 
-        const info = flightState.records.data.get(icao24);
         const callsign = info?.callsign?.trim() || null;
         nearby.push({
           // Label. Callers that need identity read `icao24` (Context cohorts do).
@@ -626,8 +1067,8 @@ export function createQueries({
           position: pos,
           distance,
           // Filter surface: the cockpit next/previous path matches on THIS field
-          // (militaryAwareness.aircraftClassMatchesFilter), so a converted contact
-          // has to report the class it renders as or a `tr3b` filter skips it.
+          // (aircraftClassMatches), so a converted contact has to report the
+          // class it renders as or a `tr3b` filter skips it.
           aircraftClass: tr3bAircraftClass(
             icao24,
             String(info?.klass || '')
@@ -646,10 +1087,12 @@ export function createQueries({
 
     /**
      * Return id/label/position for up to maxCount currently rendered aircraft.
-     * Cheap snapshot for voice-tool framing — billboard positions only, no
-     * dead reckoning and no cloning.
+     * Cheap snapshot for voice-tool framing — drawn icon positions, no
+     * extra dead reckoning.
      * @param {number} [maxCount=500] - Maximum number of entries to return.
-     * @returns {Array<{id: string, label: string, position: Cesium.Cartesian3, latitude: number, longitude: number, altitudeM: number}>}
+     * @param {{includeSimulated?: boolean}} [options] `includeSimulated`:
+     *   include simulated contacts (`isSimulated`), left out by default.
+     * @returns {Array<{id: string, label: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number}>}
      */
     /**
      * Whether this layer still carries a contact, in O(1).
@@ -666,47 +1109,32 @@ export function createQueries({
      *   holds no data and therefore cannot answer.
      */
     hasContact(icao24) {
-      if (
-        !flightState._billboardCollection ||
-        !flightState._billboardCollection.show ||
-        flightState._billboards.size === 0
-      )
-        return null;
+      const icons = flightState._icons;
+      if (!icons || !icons.show || icons.count === 0) return null;
       if (!icao24) return false;
       const id = String(icao24).trim();
-      return (
-        flightState._billboards.has(id) ||
-        flightState._billboards.has(id.toLowerCase())
-      );
+      return icons.has(id) || icons.has(id.toLowerCase());
     },
 
-    getAllPositions(maxCount = 500) {
-      if (
-        !flightState._billboardCollection ||
-        flightState._billboards.size === 0
-      )
-        return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 500;
+    getAllPositions(maxCount = 500, { includeSimulated = false } = {}) {
+      const icons = flightState._icons;
+      if (!icons || icons.count === 0) return [];
+      const limit = analystRecordLimit(maxCount, { fallback: 500, min: 1 });
+      const t = parts.icons._displayMs();
 
       const result = [];
-      for (const [icao24, bb] of flightState._billboards) {
-        const pos = bb.position;
-        if (!pos) continue;
-        const carto = Cesium.Cartographic.fromCartesian(
-          pos,
-          Cesium.Ellipsoid.WGS84,
-          flightState._scratchCarto,
-        );
-        if (!carto) continue;
+      for (const icao24 of icons.ids()) {
         const info = flightState.records.data.get(icao24);
+        if (!includeSimulated && isSimulated(info)) continue;
+        const pos = icons.position(icao24, t, vec());
+        const carto = toLonLatH(pos);
+        if (!carto) continue;
         result.push({
           id: icao24, // identity (trackById resolves this)
           label: _contactLabel(icao24, info),
           position: pos,
-          latitude: Cesium.Math.toDegrees(carto.latitude),
-          longitude: Cesium.Math.toDegrees(carto.longitude),
+          latitude: carto.lat,
+          longitude: carto.lon,
           altitudeM: carto.height,
           airline: info?.airline ?? null,
           typeName: info?.typeName ?? null,
@@ -715,11 +1143,11 @@ export function createQueries({
           origin:
             info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
               ? info.route.origin.code
-              : null,
+              : (info?.ownOrigin ?? null),
           destination:
             info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
               ? info.route.destination.code
-              : null,
+              : (info?.ownDestination ?? null),
         });
         if (result.length >= limit) break;
       }
@@ -733,20 +1161,19 @@ export function createQueries({
      * enrichment fetches (cached adsbdb values only). Returns [] while the
      * layer is disabled or empty.
      * @param {number} [maxCount=2000] - Maximum records to return (truncation).
+     * @param {{includeSimulated?: boolean}} [options] `includeSimulated`:
+     *   include simulated contacts (`isSimulated`), left out by default so
+     *   no count or answer includes them; a card looking up its own record
+     *   asks with it.
      * @returns {Array<Object>} See mapAnalystRecord for the record shape.
      */
-    getAnalystRecords(maxCount = 2000) {
-      if (
-        !flightState._billboardCollection ||
-        !flightState._billboardCollection.show ||
-        flightState.records.data.size === 0
-      )
+    getAnalystRecords(maxCount = 2000, { includeSimulated = false } = {}) {
+      if (!flightState._icons?.show || flightState.records.data.size === 0)
         return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const [icao24, info] of flightState.records.data) {
+        if (!includeSimulated && isSimulated(info)) continue;
         const routeOk =
           !!info?.route && parts.tracking._routeIsPlausible(icao24, info.route);
         result.push(
@@ -761,6 +1188,128 @@ export function createQueries({
     },
 
     /**
+     * The track reference of a loaded aircraft, so it can be looked up again
+     * once it has left the feed (see locate).
+     * @param {string} icao24
+     * @returns {string|null}
+     */
+    referenceOf(icao24) {
+      const id = String(icao24 ?? '')
+        .trim()
+        .toLowerCase();
+      if (!id) return null;
+      return flightState.records.data.get(id)?.sourceReference ?? id;
+    },
+
+    /**
+     * Where an aircraft is at the layer's time (the world clock's while the
+     * layer follows it, else now), from its own track: for an aircraft that
+     * has left the feed, so it can be found again.
+     * @param {string} icao24
+     * @param {{reference?: string, signal?: AbortSignal}} [options]
+     * @returns {Promise<{status: 'found', lat: number, lon: number,
+     *   altitudeM: ?number, observedAtMs: number}|{status: 'none'}>}
+     */
+    locate(icao24, { reference, signal } = {}) {
+      const atMs = followsClock(flightState) ? flightState.now() : undefined;
+      return locateOnTrack(
+        flightState.feed._source,
+        reference ??
+          flightState.records.data.get(
+            String(icao24 ?? '')
+              .trim()
+              .toLowerCase(),
+          )?.sourceReference ??
+          String(icao24 ?? '')
+            .trim()
+            .toLowerCase(),
+        { atMs, signal },
+      );
+    },
+
+    /**
+     * Ask for an aircraft's scheduled route (origin and destination airports),
+     * as tracking does; it lands on the record when the lookup answers.
+     * @param {string} icao24
+     */
+    requestRoute(icao24) {
+      if (icao24)
+        parts.enrichment._requestRouteEnrichment(
+          String(icao24).trim().toLowerCase(),
+        );
+    },
+
+    /**
+     * Ask for an aircraft's photo, as tracking does: once per aircraft, the
+     * answer kept for its card (`getAircraftPhoto`). A military aircraft or a
+     * converted TR-3B is never looked up.
+     * @param {string} icao24
+     */
+    requestPhoto(icao24) {
+      if (icao24)
+        parts.enrichment._requestPhotoEnrichment(
+          String(icao24).trim().toLowerCase(),
+        );
+    },
+
+    /**
+     * An aircraft's photo for its card, once its lookup found one, or null.
+     * @param {string} icao24
+     * @returns {?{src: string, width: ?number, height: ?number,
+     *   photographer: string, link: string}}
+     */
+    getAircraftPhoto(icao24) {
+      return parts.enrichment._aircraftPhoto(icao24);
+    },
+
+    /**
+     * Where an aircraft's photo lookup stands: 'pending', 'found' or
+     * 'missing'; null when it was never asked for or is never looked up.
+     * @param {string} icao24
+     * @returns {?string}
+     */
+    getAircraftPhotoStatus(icao24) {
+      return parts.enrichment._aircraftPhotoStatus(icao24);
+    },
+
+    /**
+     * The spec of a model a contact brings of its own, by its key
+     * (`contactModelSpecs`), as the globe draws it: its GLB bytes (`gltf`),
+     * clip (`animation`) and length; null for a key the layer was not given.
+     * @param {string} key
+     * @returns {?object}
+     */
+    getContactModelSpec(key) {
+      return parts.rendering._ownModelSpec({ model: key });
+    },
+
+    /**
+     * Select an aircraft by ICAO24 address as a click on it does: selected
+     * with its trail and card, centred once, not followed
+     * (src/data/clickSelect.js). A click on the selected one centres it
+     * again, unless the camera follows it.
+     * @param {string} icao24
+     * @param {{origin?: string, center?: boolean}} [options] `center: false`
+     *   selects it and leaves the camera to the caller (a pick from a list
+     *   frames it).
+     * @returns {boolean} True if the aircraft exists and was selected.
+     */
+    pickById(icao24, { origin = 'user', center = true } = {}) {
+      if (!icao24) return false;
+      let id = String(icao24).trim();
+      if (!flightState._icons?.has(id)) id = id.toLowerCase();
+      if (!flightState._icons?.has(id)) return false;
+      parts.tracking._cancelPendingTrackingRestore();
+      if (flightState._trackedIcao === id) {
+        if (center && !parts.tracking._trackedIsFollowed())
+          parts.tracking._centerTracked();
+        return true;
+      }
+      parts.tracking._trackFlight(id, { origin, follow: false, center });
+      return flightState._trackedIcao === id;
+    },
+
+    /**
      * Start camera-tracking an aircraft by ICAO24 address.
      * @param {string} icao24 - ICAO 24-bit transponder address.
      * @returns {boolean} True if the aircraft exists and tracking started.
@@ -768,14 +1317,36 @@ export function createQueries({
     trackById(icao24, { origin = 'programmatic' } = {}) {
       if (!icao24) return false;
       let id = String(icao24).trim();
-      if (!flightState._billboards.has(id)) id = id.toLowerCase();
-      if (!flightState._billboards.has(id)) return false;
+      if (!flightState._icons?.has(id)) id = id.toLowerCase();
+      if (!flightState._icons?.has(id)) return false;
       if (parts.tracking._isExplicitTrackingOrigin(origin))
         parts.tracking._cancelPendingTrackingRestore();
-      if (flightState._trackedIcao === id)
+      if (flightState._trackedIcao === id) {
+        // Selected by a click, which does not follow: following is asked
+        // for now.
+        if (!parts.tracking._trackedIsFollowed())
+          parts.tracking._followTracked();
         return parts.tracking._publishTrackedSelection(id, origin);
+      }
       parts.tracking._trackFlight(id, { origin });
       return true;
+    },
+
+    /** Hold a share link's target drawable through the refresh that looks for it. */
+    prepareTrackingRestoreTarget(icao24) {
+      const id = _normalizeTrackedIcao(icao24);
+      const previous = flightState._restoreCandidate;
+      flightState._restoreCandidate = id;
+      // The target it replaces goes now when its category is hidden.
+      if (previous && previous !== id) parts.categories.refilter(previous);
+    },
+
+    /** Let go of a held share target; it goes when its category is hidden. */
+    releaseTrackingRestoreTarget(icao24) {
+      const id = _normalizeTrackedIcao(icao24);
+      if (!id || flightState._restoreCandidate !== id) return;
+      flightState._restoreCandidate = null;
+      parts.categories.refilter(id);
     },
 
     /** Resolve a shared Follow target only against the latest accepted refresh. */
@@ -839,22 +1410,12 @@ export function createQueries({
       )
         return false;
       let id = String(icao24).trim();
-      if (!flightState._billboards.has(id)) id = id.toLowerCase();
-      if (
-        id !== flightState._trackedIcao ||
-        !flightState._viewer.entities?.contains?.(flightState._trackedEntity) ||
-        flightState._viewer.trackedEntity !== flightState._trackedEntity
-      )
+      if (!flightState._icons?.has(id)) id = id.toLowerCase();
+      if (id !== flightState._trackedIcao || !flightState._followTarget)
         return false;
-      flightState._trackedCameraFrameStop?.();
-      flightState._viewer.camera.cancelFlight();
-      flightState._viewer.trackedEntity = flightState._trackedEntity;
-      flightState._trackedCameraFrameStop =
-        applyTrackedCameraFrame(
-          flightState._viewer,
-          flightState._trackedEntity,
-          flightState._trackedEntity.viewFrom,
-        ) || null;
+      // Following the same target again frames it afresh; one a click
+      // selected (not followed) is followed from here.
+      parts.tracking._followTracked();
       parts.tracking._publishTrackedSelection(id, origin);
       return true;
     },
@@ -869,14 +1430,24 @@ export function createQueries({
       return true;
     },
 
+    /**
+     * Release follow-camera ownership without clearing the selected aircraft,
+     * its trail, or its Context subject.
+     * @returns {boolean} Whether an aircraft remains selected.
+     */
+    releaseCameraOwnership() {
+      return parts.tracking._releaseCameraOwnership();
+    },
+
     cancelPendingTrackingRestore() {
       parts.tracking._cancelPendingTrackingRestore();
     },
 
     /**
      * Describe the currently tracked aircraft at its dead-reckoned position.
-     * @returns {{icao24: string, callsign: string|null, latitude: number, longitude: number, altitudeM: number, velocityMps: number|null, track: number|null, verticalRateMps: number|null}|null}
-     *   Tracked aircraft info, or null when nothing is tracked.
+     * @returns {{icao24: string, callsign: string|null, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null, verticalRateMps: number|null, photo: {src: string, width: number|null, height: number|null, photographer: string, link: string}|null}|null}
+     *   Tracked aircraft info, or null when nothing is tracked. `photo` is the
+     *   airframe's credited Planespotters photo, or null.
      */
     getTrackedInfo() {
       if (!flightState._trackedIcao) return null;
@@ -887,9 +1458,63 @@ export function createQueries({
     },
 
     /**
+     * The tracked aircraft's Earth-fixed drawn position this frame: the
+     * per-frame display cache shared by the tracked billboard, 3D model and
+     * follow camera, never a separate dead-reckoning pass.
+     * @param {{x: number, y: number, z: number}} [result] Receives the position.
+     * @param {{drawnFor?: string, onGround?: boolean, ground?: object}} [drawn]
+     *   Optional identity check (`drawnFor` must match the tracked ICAO24).
+     *   Sets `drawn.onGround`; if `drawn.ground` is provided, populates `lat`,
+     *   `lon`, `altitudeM`, `renderAltitudeM` and `onGround`.
+     * @returns {{x: number, y: number, z: number}|null} Drawn ECEF position,
+     *   or null when nothing is tracked or `drawnFor` does not match.
+     */
+    getTrackedDrawnPosition(result, drawn) {
+      const icao24 = flightState._trackedIcao;
+      if (!icao24) return null;
+      if (drawn?.drawnFor !== undefined) {
+        const expected = String(drawn.drawnFor).trim().toLowerCase();
+        if (!expected || expected !== icao24.toLowerCase()) return null;
+      }
+      // Establish or reuse this frame's single cached display position
+      // (idempotent within one rendered frame via renderedFrames).
+      const display =
+        parts.motion._trackedDisplayPosition(icao24) ||
+        parts.icons._iconPosition(icao24, flightState._scratchTrackedDrawn);
+      const pos =
+        (parts.rendering._modelOwnsVisual(icao24)
+          ? parts.motion._trackedVisualCached()
+          : null) || display;
+      if (!pos) return null;
+      const out = result ?? {};
+      out.x = pos.x;
+      out.y = pos.y;
+      out.z = pos.z;
+      const info = flightState.records.data.get(icao24);
+      const onGround = info?.onGround === true;
+      if (drawn) {
+        drawn.onGround = onGround;
+        if (drawn.ground) {
+          const carto = toLonLatH(pos);
+          if (!carto) return null;
+          drawn.ground.lat = carto.lat;
+          drawn.ground.lon = carto.lon;
+          drawn.ground.altitudeM = Number.isFinite(carto.height)
+            ? carto.height
+            : Number.isFinite(info?.altitude)
+              ? info.altitude
+              : null;
+          drawn.ground.renderAltitudeM = carto.height;
+          drawn.ground.onGround = onGround;
+        }
+      }
+      return out;
+    },
+
+    /**
      * Return the current aircraft as a Context subject without changing
      * tracking or camera ownership.
-     * @returns {{layerId: string, id: string, label: string, position: Cesium.Cartesian3}|null}
+     * @returns {{layerId: string, id: string, label: string, position: {x: number, y: number, z: number}}|null}
      *   Detached subject descriptor, or null when no aircraft is tracked.
      */
     getTrackedSubject() {
@@ -905,7 +1530,9 @@ export function createQueries({
           described.callsign ||
           _toCleanText(described.registration) ||
           described.icao24,
-        position: Cesium.Cartesian3.clone(described.position),
+        position: clone(described.position),
+        // The airframe's photo for the Context panel, or null.
+        photo: described.photo,
       };
     },
 
@@ -930,18 +1557,14 @@ export function createQueries({
             takeFrameClock(startMs = 1_000_000_000) {
               if (!flightState._viewer || !Number.isFinite(startMs))
                 return { ok: false, nowMs: null };
-              flightState._viewer.useDefaultRenderLoop = false;
+              // The loop stops ticking; evidence frames are drawn by hand.
+              findFrame(flightState._viewer)?.suspend(true);
               setFocusEvidenceNowMs(startMs);
               flightState._lastFleetTickMs = startMs - FLEET_DR_INTERVAL_MS;
-              // Cross a browser task boundary, then close Cesium's pending-loop
-              // latch. Any already-queued callback still observes the false gate,
-              // while manual evidence renders can begin without waiting on VSYNC.
+              // Cross a browser task boundary, so a loop callback already
+              // queued has seen the stopped loop before manual renders begin.
               return new Promise((resolve) =>
-                setTimeout(() => {
-                  if (flightState._viewer?._cesiumWidget)
-                    flightState._viewer._cesiumWidget._renderLoopRunning = false;
-                  resolve({ ok: true, nowMs: startMs });
-                }, 0),
+                setTimeout(() => resolve({ ok: true, nowMs: startMs }), 0),
               );
             },
             advanceFrameClock(deltaMs = FLEET_DR_INTERVAL_MS) {
@@ -950,14 +1573,15 @@ export function createQueries({
             releaseFrameClock() {
               setFocusEvidenceNowMs(null);
               if (flightState._viewer)
-                flightState._viewer.useDefaultRenderLoop = true;
+                findFrame(flightState._viewer)?.suspend(false);
             },
           }),
         }
       : {}),
 
     /**
-     * Return layer health/status for the HUD stats chip.
+     * Return layer health/status for the HUD stats chip. The count leaves
+     * out simulated contacts (`isSimulated`).
      * @returns {{count: number, lastUpdate: number|null, stale: boolean, error: string|null, status: number|null, retryInSec: number}}
      */
     getStats() {
@@ -968,7 +1592,7 @@ export function createQueries({
           )
         : 0;
       return {
-        count: flightState.feed._count,
+        count: Math.max(0, flightState.feed._count - _simulatedDrawn()),
         lastUpdate: flightState.feed._lastUpdate,
         stale: flightState.feed._backoff,
         error: flightState.feed._lastError,
@@ -976,15 +1600,20 @@ export function createQueries({
         retryInSec,
         source: flightState.feed._lastSource,
         coverage: flightState.feed._lastCoverage,
+        loadedCountArea: flightState.feed._loadedCountArea,
+        // The world's count when the snapshot covers it, before filters.
+        worldwideCount: flightState.feed._worldwideCount ?? null,
+        // Following the world clock, the snapshot's age is told from its time.
+        ...(followsClock(flightState) && { atMs: flightState.now() }),
       };
     },
   };
 
   return {
-    _approxDistanceKm,
     _likelyLanded,
     _toCleanText,
     _contactLabel,
+    _calloutLabel,
     _describeFlight,
     _normalizeTrackedIcao,
     mapAnalystRecord,

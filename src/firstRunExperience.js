@@ -6,9 +6,9 @@ import { createSurfaceKeyboard } from './ui/surfaceKeyboard.js';
 // would spend optional API quotas, surprise returning operators, and fight share
 // links. A new visitor instead gets one compact, explicit choice after startup.
 //
-// SHOW POLICY (owner ruling, 2026-08-23). The launcher is NOT one-shot. A new
-// operator needs the map explained more than once, so it returns every fresh
-// browser session until they say otherwise:
+// SHOW POLICY. The launcher is NOT one-shot. A new operator needs the map
+// explained more than once, so it returns every fresh browser session until
+// they say otherwise:
 //
 //   - a share link never sees it — its author already chose the experience;
 //   - `?welcome=0` suppresses, `?welcome=1` replays (it outranks BOTH the
@@ -22,16 +22,9 @@ import { createSurfaceKeyboard } from './ui/surfaceKeyboard.js';
 // is enthusiasm, not "never show me this again".
 
 import { t, msg } from './i18n/index.js';
-import { EXCLUSIVE_SURFACE_CLASSES } from './exclusiveSurfaces.js';
-import { FIRST_RUN_TIP, environmentalLabel } from './firstRunCopy.js';
+import { exclusiveSurfaceActive } from './exclusiveSurfaces.js';
 import { useFirstRunStore } from './ui/stores/firstRun.js';
 import { applicationPinia } from './ui/vueRuntime.js';
-
-export {
-  ENVIRONMENTAL_LABEL_CHOICE,
-  FIRST_RUN_TIP,
-  environmentalLabel,
-} from './firstRunCopy.js';
 
 /** Launchers already wired, so a second call is a no-op. */
 const initializedLaunchers = new WeakSet();
@@ -44,7 +37,7 @@ export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
 /*
  * MISSION → APP STATE, AND WHAT IT IS ALLOWED TO PERSIST
  * ─────────────────────────────────────────────────────────────────────────────
- * Owner ruling: picking a mission carries the same weight as clicking the
+ * Picking a mission carries the same weight as clicking the
  * toggles it represents — durable where those clicks are durable — but it must
  * never write a preference the visitor did not effectively choose by picking it.
  * Layer enablement IS durable in this app (`gev:layer-state:v2`, written by
@@ -53,11 +46,12 @@ export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
  *   TOUCHED, DURABLE      layer enables for the mission's OWN layers, at
  *                         `origin: 'user'` — identical to clicking those rows.
  *                         Choosing ENVIRONMENTAL *is* choosing those layers.
- *   TOUCHED, DURABLE      the Context panel reveal, but only for the two
- *                         Context missions, exactly as the visible Contacts /
- *                         Space Missions tabs do it. The globe missions open no
- *                         panel at all — nothing there needs explaining, and a
- *                         panel-collapse write is a pref nobody chose.
+ *   TOUCHED, DURABLE      the Space Missions list, which opens in Context as it
+ *                         does when its layer is switched on from its Data
+ *                         Layers row.
+ *                         The globe missions open no panel at all — nothing there needs
+ *                         explaining, and a panel-collapse write is a pref
+ *                         nobody chose.
  *   TOUCHED, SESSION      the camera. Never persisted by anything.
  *   NOT TOUCHED           detection mode + density. The reasonable-defaults
  *                         landing owns the DENSE/75 start, and Contacts owns
@@ -66,8 +60,8 @@ export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
  *   NOT TOUCHED           `_detectionUserOverridden`. Setting it would mean "the
  *                         operator hand-edited detection" and would silently
  *                         kill the CRT/NVG/FLIR auto-preset contract for the
- *                         whole session. Missions run through setContextMode and
- *                         DataManager.setEnabled, neither of which writes it.
+ *                         whole session. Missions run through
+ *                         DataManager.setEnabled, which does not write it.
  *   NOT TOUCHED           detection allocation (`gev:detection-allocation:v1`),
  *                         3D aircraft models, scope feather. All are defaults or
  *                         separate durable prefs the visitor did not choose here.
@@ -75,38 +69,29 @@ export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
  *                         `_setModels3dMode`, which default to origin 'user' and
  *                         would persist a 3D choice nobody made.
  *
- * The two Context missions deliberately reuse `styleManager.setContextMode`, the
- * same facade the visible tabs and voice use, so Contacts detection ownership,
- * layer isolation and rollback stay in exactly one place.
+ * Every mission is an ordinary layer choice, switched on like clicking its row,
+ * so no mission enters a Context mode.
  */
 
 /** @type {Readonly<Record<string, object>>} */
 export const FIRST_RUN_MISSIONS = Object.freeze({
-  contacts: Object.freeze({
-    kind: 'context',
-    contextMode: 'contacts',
-    busyKey: msg('Starting live contacts…'),
-  }),
   'space-missions': Object.freeze({
-    kind: 'context',
-    contextMode: 'space-missions',
+    // An ordinary layer with a list: no camera flight, and its list opens in
+    // Context as it does for a click on its Data Layers row.
+    kind: 'layer',
+    layerIds: Object.freeze(['rocket-launches']),
     busyKey: msg('Opening space missions…'),
   }),
   environmental: Object.freeze({
     kind: 'globe',
     // Live USGS earthquakes AND NASA FIRMS active fires. The launcher optimizes
-    // for the FULLY CONFIGURED experience (owner ruling, 2026-08-23): the tile
-    // promises both, so it turns on both, and the subcopy in index.html says so.
+    // for the FULLY CONFIGURED experience: the tile promises both, so it turns
+    // on both, and the subcopy in index.html says so.
     //
-    // Keyless, FIRMS is honest where it counts — its own layer row reads
-    // "UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED", and the quakes half of
-    // the tile still delivers in full. What is NOT honest is the GLOBAL status
-    // chip, which has no key-required terminal state and folds that row into
-    // "LOAD FAILED". That aggregation is the defect, not this preset: fixing it
-    // means a KEY REQUIRED terminal state in src/loadingFeedback.js, a state
-    // machine shared by every layer and not a thing to refactor the night
-    // before a launch. LEDGERED post-launch. Until it lands, keyless visitors
-    // are judged on the layer row, which tells them the truth.
+    // Keyless, FIRMS says so: its layer row reads
+    // "UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED", the global status chip
+    // ends KEY REQUIRED (src/loadingFeedback.js), and the quakes half of the
+    // tile still delivers in full.
     layerIds: Object.freeze(['earthquakes', 'local-firms']),
     busyKey: msg('Scanning active events…'),
   }),
@@ -251,28 +236,27 @@ export function rememberFirstRunSessionDismissed(sessionStorageRef) {
  *
  * @param {string} choice Key of FIRST_RUN_MISSIONS.
  * @param {object} deps
- * @param {(mode: string) => Promise<object>} deps.setContextMode
  * @param {(layerId: string) => Promise<boolean>} deps.setLayerEnabled
  * @param {() => Promise<any>} deps.flyToGlobe
- * @returns {Promise<{ok: boolean, choice: string, result?: object, failedLayerIds?: string[]}>}
+ * @returns {Promise<{ok: boolean, choice: string, failedLayerIds?: string[]}>}
  */
 export async function runFirstRunChoice(
   choice,
-  { setContextMode, setLayerEnabled, flyToGlobe },
+  { setLayerEnabled, flyToGlobe },
 ) {
   const mission = FIRST_RUN_MISSIONS[choice];
   if (!mission) return { ok: false, choice };
   if (mission.kind === 'none') return { ok: true, choice };
-  if (mission.kind === 'context') {
-    const result = await setContextMode(mission.contextMode);
-    return { ok: Boolean(result?.ok), choice, result };
-  }
   // Globe missions: start the pull-out and the layer work together so the
   // camera is already moving while the feeds spin up. The flight is framing,
   // not the mission — a stalled or superseded flight never fails the tile.
-  const flight = Promise.resolve()
-    .then(() => flyToGlobe())
-    .catch(() => null);
+  // Layer missions keep the camera where it is.
+  const flight =
+    mission.kind === 'globe'
+      ? Promise.resolve()
+          .then(() => flyToGlobe())
+          .catch(() => null)
+      : null;
   const outcomes = await Promise.all(
     mission.layerIds.map(async (layerId) => {
       try {
@@ -287,24 +271,6 @@ export async function runFirstRunChoice(
     .filter((entry) => !entry.ok)
     .map((entry) => entry.layerId);
   return { ok: failedLayerIds.length === 0, choice, failedLayerIds };
-}
-
-/**
- * Body classes that mean "another surface owns the screen". Each of these also
- * hides the launcher in CSS, and the observer below turns that into a yield —
- * see the ESC ARBITRATION note on initFirstRunExperience.
- */
-export { EXCLUSIVE_SURFACE_CLASSES };
-
-/**
- * Is some other surface currently claiming the screen?
- * @param {Document} [documentRef]
- * @returns {boolean}
- */
-export function exclusiveSurfaceActive(documentRef = globalThis.document) {
-  const list = documentRef?.body?.classList;
-  if (!list) return false;
-  return EXCLUSIVE_SURFACE_CLASSES.some((name) => list.contains(name));
 }
 
 /**
@@ -341,16 +307,8 @@ export function initFirstRunExperience({
     closing: false,
     state: null,
     busy: null,
-    status: t(FIRST_RUN_TIP),
-    // The tile name is owner-switchable from one constant, so paint it from
-    // the module rather than trusting the markup to match.
-    environmentalTitle: environmentalLabel().title,
-    environmentalSub: t(
-      'Live earthquakes and active fires, from USGS and NASA',
-    ),
-    description: t(
-      'It feels like a forbidden cockpit—then you realize the sources are public and the data is real.',
-    ),
+    // Empty until a mission reports progress or an error.
+    status: '',
     scrollable: null,
   };
   let signature = '';
@@ -376,7 +334,6 @@ export function initFirstRunExperience({
   }
   present({});
 
-  const defaultStatus = view.status;
   // An error or refused save stays on the status line until the next choice.
   let stickyStatus = false;
   let busy = false;
@@ -433,13 +390,18 @@ export function initFirstRunExperience({
     closing = true;
     rememberFirstRunSessionDismissed(sessionStorageRef);
     present({ visible: false, closing: true });
+    root.removeEventListener('keydown', onRootKeyDown);
     globalThis.removeEventListener?.('resize', onViewportResize);
     surfaceObserver?.disconnect();
     const remove = () => {
+      root.removeEventListener('transitionend', onTransitionEnd);
       store.connect(null);
       present({ removed: true });
     };
-    root.addEventListener('transitionend', remove, { once: true });
+    const onTransitionEnd = (event) => {
+      if (event.target === root) remove();
+    };
+    root.addEventListener('transitionend', onTransitionEnd);
     // `transitionend` never fires under prefers-reduced-motion (no transition),
     // so a bounded fallback is what actually removes the node there.
     globalThis.setTimeout?.(remove, 400);
@@ -456,7 +418,7 @@ export function initFirstRunExperience({
     const patch = { state: next ? 'loading' : 'ready', busy: String(next) };
     if (next)
       patch.status = t(FIRST_RUN_MISSIONS[choice]?.busyKey || msg('Working…'));
-    else if (!stickyStatus) patch.status = defaultStatus;
+    else if (!stickyStatus) patch.status = '';
     present(patch);
   };
 
@@ -468,19 +430,6 @@ export function initFirstRunExperience({
     let outcome = null;
     try {
       outcome = await runFirstRunChoice(choice, {
-        setContextMode: async (mode) => {
-          const result = await styleManager.setContextMode(mode);
-          if (result?.ok) {
-            // setContextMode is also a voice/internal facade and deliberately
-            // does not decide panel chrome. This first-run click is an explicit
-            // visual choice, so reveal the result exactly as the visible
-            // Contacts / Space Missions tabs do.
-            styleManager.setPanelCollapsed?.('global-context-panel', false, {
-              explicit: true,
-            });
-          }
-          return result;
-        },
         // `origin: 'user'` on purpose: a mission tile is a real person choosing
         // these layers, so it persists exactly as clicking those rows would.
         setLayerEnabled: (layerId) =>
@@ -497,9 +446,7 @@ export function initFirstRunExperience({
       dismiss();
       return;
     }
-    const failed = outcome?.failedLayerIds?.length
-      ? outcome.failedLayerIds
-      : outcome?.result?.failedLayerIds;
+    const failed = outcome?.failedLayerIds;
     const detail =
       Array.isArray(failed) && failed.length ? ` (${failed.join(', ')})` : '';
     stickyStatus = true;
@@ -537,6 +484,9 @@ export function initFirstRunExperience({
     isActive: () => !closing && isTopmost(),
     onEscape: () => dismiss(),
     fallbackFocus: () => documentRef.body,
+    // The card sits beside a usable map: Tab from the search bar or any
+    // other control follows the page's order instead of jumping back in.
+    claimOutsideFocus: false,
   });
 
   store.connect({
@@ -544,6 +494,7 @@ export function initFirstRunExperience({
     // The same dismissal as ESC, for screens without a keyboard.
     dismiss: () => dismiss(),
     suppress: onSuppressChange,
+    refreshLayout: () => syncScrollAffordance(),
   });
   // Capture phase: the app binds its own global hotkeys (including bare letters
   // that cycle detection and styles), and the launcher owns the keyboard first.
@@ -559,6 +510,25 @@ export function initFirstRunExperience({
     present({ scrollable: String(overflows) });
   };
 
+  // When auto-revealed, focus sits on the dialog root (`tabindex="-1"`) so the
+  // primary CTA does not draw an unsolicited keyboard focus ring on first paint.
+  // Pressing Enter while the dialog itself holds focus still launches Keyhole.
+  const onRootKeyDown = (event) => {
+    if (
+      event.key !== 'Enter' ||
+      event.repeat ||
+      event.defaultPrevented ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    if (event.target !== root || closing || busy || !isTopmost()) return;
+    event.preventDefault();
+    void onChoice('explore');
+  };
+  root.addEventListener('keydown', onRootKeyDown);
+
   let revealed = false;
   const reveal = () => {
     if (revealed || closing) return;
@@ -568,9 +538,7 @@ export function initFirstRunExperience({
       if (closing) return;
       present({ visible: true });
       syncScrollAffordance();
-      root
-        .querySelector('[data-first-run-choice]')
-        ?.focus?.({ preventScroll: true });
+      root.focus?.({ preventScroll: true });
     });
   };
 
@@ -655,6 +623,7 @@ export function initFirstRunExperience({
   // Teardown is not a user dismissal and must not change the show preference.
   const destroy = () => {
     closing = true;
+    root.removeEventListener('keydown', onRootKeyDown);
     keyboard.destroy();
     globalThis.removeEventListener?.('resize', onViewportResize);
     surfaceObserver?.disconnect();

@@ -1,12 +1,37 @@
-import * as Cesium from 'cesium';
 import { governorRequestRender } from './renderGovernor.js';
+import {
+  cameraOf,
+  canvasOf,
+  findCamera,
+  findFrame,
+  findQuery,
+} from './render/rendererOf.js';
+import {
+  moonPositionInertial,
+  sunPositionInertial,
+  temeToPseudoFixed,
+} from './geo/celestial.js';
+import { WGS84 } from './geo/ellipsoid.js';
+import { frameVector } from './geo/frames.js';
+import {
+  clamp,
+  dot,
+  magnitude,
+  normalize,
+  PI_OVER_TWO,
+  toRadians,
+} from './geo/vector.js';
 import { worldClock, worldTimeFor } from './time/worldClock.js';
+import { KEYHOLE_OUTER_RADIUS } from './styles/sensorWarp.js';
 
 // The ring shows the sun and moon at the time the sky is drawn.
 const skyTime = worldTimeFor('sky');
 
-/** Outer edge of the existing NVG/FLIR keyhole in normalized shader space. */
-export const KEYHOLE_OUTER_RADIUS = 1.05;
+/**
+ * Outer edge of the NVG/FLIR keyhole in normalized shader space: the sensor
+ * tubes' aperture, kept with their lens in `styles/sensorWarp.js`.
+ */
+export { KEYHOLE_OUTER_RADIUS };
 /** Clearance required before entering the visible state. */
 export const GLOBE_ENTER_CLEARANCE_PX = 24;
 /** Clearance below which the overlay leaves the visible state. */
@@ -15,20 +40,18 @@ export const GLOBE_EXIT_CLEARANCE_PX = 12;
 export const CELESTIAL_PLANE_EPSILON = 0.045;
 /** Responsive radial fade band used by every keyhole-aligned text overlay —
  * this is the Detection FADE (label/card fading), NOT the scope-mask feather
- * in scopeMask.js. 0.07 since the 2026-08-24 owner final lock (was 0.16). */
+ * in scopeMask.js. */
 export const KEYHOLE_LABEL_FEATHER_RATIO = 0.07;
-export const KEYHOLE_LABEL_FEATHER_MAX_RATIO = 0.4;
+const KEYHOLE_LABEL_FEATHER_MAX_RATIO = 0.4;
 /**
  * First-run OUTSIDE opacity for keyhole-aligned world overlays.
  *
- * 0.01 since 2026-08-24 (owner final lock; 0.03 on 08-23, 0.05 before). Keep in lockstep with
- * `#detection-opacity-slider`'s markup value AND readout in index.html,
- * `_detectionOutsideOpacityPct` in sharelink.js,
- * `GLOBAL_POST_DEFAULTS.detectionOutsideOpacityPct` in ui.js, and
- * `AIRCRAFT_BRACKET_FLOOR_ANCHOR` in detectionPolicy.js — a fresh boot applies
- * no restore, so those literals ARE the first-run state. NOT the `ko` PARSE
- * fallback, which stays at 5 on purpose: a link predating that field was
- * authored when 5 was what its author saw. Pinned in reasonableDefaults.test.mjs.
+ * The slider and readout in DisplayPanel.vue and
+ * GLOBAL_POST_DEFAULTS.detectionOutsideOpacityPct (src/ui/visualPresets.js)
+ * repeat it as literals: change them together (reasonableDefaults.test.mjs).
+ * AIRCRAFT_BRACKET_FLOOR_ANCHOR in detectionPolicy.js is calibrated at it.
+ * sharelink.js reads the constant; its `ko` parse fallback stays 5 for older
+ * links.
  */
 export const KEYHOLE_OUTSIDE_OPACITY_DEFAULT = 0.01;
 
@@ -38,26 +61,27 @@ const EPHEMERIS_WORLD_STEP_MS = 60_000;
 const RING_INSET_PX = 11;
 const MARKER_INSET_PX = 36;
 const COLLIDING_MARKER_EXTRA_INSET_PX = 32;
-const MARKER_COLLISION_ANGLE = Cesium.Math.toRadians(6);
+const MARKER_COLLISION_ANGLE = toRadians(6);
+/** The ellipsoid's largest radius, metres. */
+const EARTH_MAX_RADIUS_M = Math.max(
+  WGS84.radii.x,
+  WGS84.radii.y,
+  WGS84.radii.z,
+);
 const FULL_GLOBE_RADIUS_RATIO = 0.61;
 const TAU = Math.PI * 2;
 // This overlay is a secondary HUD treatment. Keep it smooth while reserving
 // the majority of the frame budget for Cesium's terrain and 3D tiles.
-export const CELESTIAL_MAX_FRAME_RATE = 30;
+const CELESTIAL_MAX_FRAME_RATE = 30;
 // There are two independently rotating effect canvases (sun and moon), so
 // this is a per-layer budget; their combined allocation remains comparable to
 // the former single 4 MP canvas.
-export const CELESTIAL_MAX_BACKING_PIXELS = 2_000_000;
-export const CELESTIAL_MAX_BACKING_DIMENSION = 1_600;
+const CELESTIAL_MAX_BACKING_PIXELS = 2_000_000;
+const CELESTIAL_MAX_BACKING_DIMENSION = 1_600;
 const CELESTIAL_MAX_DEVICE_PIXEL_RATIO = 1.25;
 
 let keyholeFadeRatio = KEYHOLE_LABEL_FEATHER_RATIO;
 let keyholeOutsideOpacity = KEYHOLE_OUTSIDE_OPACITY_DEFAULT;
-
-/** Clamp a number to an inclusive range. */
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
 
 /** Update the shared fade distance and outside-opacity floor. */
 export function setKeyholeFadeTuning({ fadeRatio, outsideOpacity } = {}) {
@@ -92,19 +116,11 @@ export function getKeyholeGeometry(width, height) {
 }
 
 /**
- * Compute the radial opacity for a callout's visual center. Text remains fully
- * opaque inside the keyhole and fades linearly to the configured outside-opacity
- * floor through a band derived from the live keyhole radius.
+ * Compute keyhole opacity from geometry already cached by a hot render loop.
+ * Text remains fully opaque inside the keyhole and fades linearly to the
+ * configured outside-opacity floor through a band derived from the live
+ * keyhole radius.
  */
-export function keyholeLabelAlpha(labelX, labelY, width, height) {
-  return keyholeLabelAlphaFromGeometry(
-    labelX,
-    labelY,
-    getKeyholeGeometry(width, height),
-  );
-}
-
-/** Compute keyhole opacity from geometry already cached by a hot render loop. */
 export function keyholeLabelAlphaFromGeometry(labelX, labelY, geometry) {
   if (
     !geometry ||
@@ -218,7 +234,7 @@ export function isFullGlobeInsideKeyhole(geometry, wasVisible = false) {
 
 /** Return the Earth-disc radius in CSS pixels for a perspective camera. */
 export function earthDiscScreenRadius(cameraDistance, viewportHeight, fovy) {
-  const earthRadiusM = Cesium.Ellipsoid.WGS84.maximumRadius;
+  const earthRadiusM = EARTH_MAX_RADIUS_M;
   if (
     !Number.isFinite(cameraDistance) ||
     cameraDistance <= earthRadiusM ||
@@ -234,15 +250,19 @@ export function earthDiscScreenRadius(cameraDistance, viewportHeight, fovy) {
   return Number.isFinite(radius) && radius > 0 ? radius : null;
 }
 
+const EARTH_CENTRE = Object.freeze({ x: 0, y: 0, z: 0 });
+
 /**
- * Project the visible Earth disc into viewport coordinates.
+ * Project the visible Earth disc into viewport coordinates, through the
+ * renderer's camera pose and its query port's projection.
  * Shared by full-globe UI treatments that must agree on visual containment.
  *
- * @param {object} viewer - Cesium Viewer-like object.
+ * @param {object} viewer - The scene object the renderer is found from.
  * @param {number} width - Viewport width in CSS pixels.
  * @param {number} height - Viewport height in CSS pixels.
- * @param {object} [scratchCenter] - Reusable Cesium Cartesian2 result.
- * @param {object} [scratchToCenter] - Reusable Cesium Cartesian3 result.
+ * @param {{x:number,y:number}} [scratchCenter] - Takes the projected centre.
+ * @param {{x:number,y:number,z:number}} [scratchToCenter] - Takes the
+ *   vector from the eye to the Earth's centre.
  * @returns {object|null}
  */
 export function projectEarthDiscToViewport(
@@ -252,36 +272,32 @@ export function projectEarthDiscToViewport(
   scratchCenter = undefined,
   scratchToCenter = undefined,
 ) {
-  const camera = viewer?.camera;
-  const scene = viewer?.scene;
-  if (!camera || !scene || !(width > 0) || !(height > 0)) return null;
+  const camera = findCamera(viewer);
+  if (!camera || !(width > 0) || !(height > 0)) return null;
+  const pose = camera.pose();
+  const eye = pose.position;
 
-  const distance = Cesium.Cartesian3.magnitude(camera.positionWC);
+  const distance = magnitude(eye);
+  if (!Number.isFinite(distance) || distance <= EARTH_MAX_RADIUS_M) return null;
+
+  const toCenter = scratchToCenter || { x: 0, y: 0, z: 0 };
+  toCenter.x = -eye.x;
+  toCenter.y = -eye.y;
+  toCenter.z = -eye.z;
+  if (dot(pose.direction, toCenter) <= 0) return null;
+
+  const projected = findQuery(viewer)?.project(EARTH_CENTRE);
   if (
-    !Number.isFinite(distance) ||
-    distance <= Cesium.Ellipsoid.WGS84.maximumRadius
+    !projected ||
+    !Number.isFinite(projected.x) ||
+    !Number.isFinite(projected.y)
   )
     return null;
+  const center = scratchCenter || { x: 0, y: 0 };
+  center.x = projected.x;
+  center.y = projected.y;
 
-  const toCenter = Cesium.Cartesian3.negate(
-    camera.positionWC,
-    scratchToCenter || new Cesium.Cartesian3(),
-  );
-  if (Cesium.Cartesian3.dot(camera.directionWC, toCenter) <= 0) return null;
-
-  const center = Cesium.SceneTransforms.worldToWindowCoordinates(
-    scene,
-    Cesium.Cartesian3.ZERO,
-    scratchCenter,
-  );
-  if (!center || !Number.isFinite(center.x) || !Number.isFinite(center.y))
-    return null;
-
-  const earthRadius = earthDiscScreenRadius(
-    distance,
-    height,
-    camera.frustum?.fovy,
-  );
+  const earthRadius = earthDiscScreenRadius(distance, height, pose.fovy);
   if (!earthRadius) return null;
 
   const keyhole = getKeyholeGeometry(width, height);
@@ -396,14 +412,23 @@ let rings = 0;
  */
 export class CelestialRing {
   /**
-   * @param {Cesium.Viewer} viewer
-   * @param {{enabled?:boolean,onAutoDisable?:Function,store:object}} options
+   * @param {object} viewer - The scene object the renderer is found from;
+   *   the ring reads its canvas and container (DOM) and reaches the rest
+   *   through the renderer's camera, frame and query ports.
+   * @param {{enabled?:boolean,onAutoDisable?:Function,store:object,preciseFrameAt?:Function}} options
    *   `store` is the celestial ring store (src/ui/stores/celestialRing.js);
    *   the keyhole helpers here stay free of Vue for the packages that use
-   *   them.
+   *   them. `preciseFrameAt(ms)` gives the ICRF-to-fixed rotation as axes,
+   *   or null while its tables have not loaded; without it, or while it has
+   *   no answer, the ring uses the pseudo-fixed frame.
    */
-  constructor(viewer, { enabled = true, onAutoDisable = null, store }) {
+  constructor(
+    viewer,
+    { enabled = true, onAutoDisable = null, store, preciseFrameAt = null },
+  ) {
     this.viewer = viewer;
+    this._preciseFrameAt =
+      typeof preciseFrameAt === 'function' ? preciseFrameAt : null;
     this.enabled = !!enabled;
     this.visible = false;
     this._onAutoDisable =
@@ -426,35 +451,26 @@ export class CelestialRing {
     this._moonCanvas = null;
     this._moonCtx = null;
 
-    this._sunInertial = new Cesium.Cartesian3();
-    this._moonInertial = new Cesium.Cartesian3();
-    this._sunFixed = new Cesium.Cartesian3();
-    this._moonFixed = new Cesium.Cartesian3();
-    this._toCenter = new Cesium.Cartesian3();
-    this._screenCenter = new Cesium.Cartesian2();
-    this._fixedMatrix = new Cesium.Matrix3();
+    this._sunFixed = { x: 0, y: 0, z: 0 };
+    this._moonFixed = { x: 0, y: 0, z: 0 };
+    this._toCenter = { x: 0, y: 0, z: 0 };
+    this._screenCenter = { x: 0, y: 0 };
 
     this._initView(store);
-    this._removePostRender = viewer.scene.postRender.addEventListener(() =>
-      this._draw(),
-    );
-    // Pre-existing staleness fix (perf wave 2 review): the ephemeris was
-    // sampled once per visible-enable from the FROZEN app clock, so the
-    // sun/moon markers aged with the app. Resample real wall time each
-    // minute and request the one frame that repaints the ring.
+    this._removePostRender =
+      findFrame(viewer)?.on('postRender', () => this._draw()) ?? null;
+    // The ephemeris resamples wall time each minute and requests one frame to repaint the
+    // ring. The app clock may be frozen.
     this._ephemerisTimer = setInterval(() => {
       if (!this.enabled) return;
-      // Always mark dirty so a long-hidden interval can't serve stale
-      // sun/moon vectors on return — but only request the repaint frame
-      // while visible; the visibility-restore request (main.js) picks the
-      // dirty flag up immediately. (review finding)
+      // Mark dirty even while hidden so the sun/moon vectors stay current. Request the
+      // repaint only while visible. The visibility-restore frame (src/app/tools.js) picks
+      // up the dirty flag.
       this._ephemerisDirty = true;
       if (typeof document !== 'undefined' && document.hidden) return;
       governorRequestRender('celestial-ephemeris');
     }, 60_000);
     // A jump in the world time moves the sun and moon at once.
-    this._skyDate = new Date();
-    this._skyTime = new Cesium.JulianDate();
     // Played through, the sky moves on each minute of world time it passes.
     this._ephemerisWorldMs = null;
     this._unsubscribeWorldTime = worldClock.subscribe(({ timeMs }) => {
@@ -542,7 +558,7 @@ export class CelestialRing {
     // rendered frames — under the idle render governor an enable (or the
     // clearing disable) must request its frame or the ring never draws at
     // all. Camera motion covers every later repaint; the 60 s ephemeris
-    // timer requests its own. (perf wave 2 fix — owner playtest finding)
+    // timer requests its own.
     if (this.enabled !== wasEnabled) governorRequestRender('celestial-ring');
     if (!this.enabled) {
       this.visible = false;
@@ -554,9 +570,14 @@ export class CelestialRing {
     });
   }
 
+  /** The renderer's canvas; a viewer with no renderer bound, its own. */
+  _canvas() {
+    return canvasOf(this.viewer);
+  }
+
   /** Whether the current camera already frames the complete globe inside the keyhole. */
   isGlobeFullyVisible() {
-    const canvas = this.viewer.scene.canvas;
+    const canvas = this._canvas();
     const width = canvas.clientWidth || canvas.width;
     const height = canvas.clientHeight || canvas.height;
     if (!(width > 0 && height > 0)) return false;
@@ -571,13 +592,15 @@ export class CelestialRing {
    * @returns {boolean} Whether a valid camera flight was started.
    */
   focusFullGlobe({ duration = 2.4 } = {}) {
-    const canvas = this.viewer.scene.canvas;
+    const canvas = this._canvas();
     const height = canvas.clientHeight || canvas.height;
-    const cartographic = this.viewer.camera.positionCartographic;
-    const fovy = this.viewer.camera.frustum?.fovy;
+    const camera = cameraOf(this.viewer);
+    const pose = camera.pose();
+    const fovy = pose.fovy;
     if (
       !(height > 0) ||
-      !cartographic ||
+      !Number.isFinite(pose.lon) ||
+      !Number.isFinite(pose.lat) ||
       !Number.isFinite(fovy) ||
       fovy <= 0 ||
       fovy >= Math.PI
@@ -585,7 +608,7 @@ export class CelestialRing {
       return false;
     }
 
-    const earthRadius = Cesium.Ellipsoid.WGS84.maximumRadius;
+    const earthRadius = EARTH_MAX_RADIUS_M;
     const keyholeRadius = getKeyholeGeometry(
       canvas.clientWidth || canvas.width,
       height,
@@ -600,27 +623,25 @@ export class CelestialRing {
     this._focusInProgress = true;
     const finishFocus = () => {
       this._focusInProgress = false;
-      this.viewer.scene.requestRender?.();
+      findFrame(this.viewer)?.requestRender('celestial-focus');
     };
-    this.viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromRadians(
-        cartographic.longitude,
-        cartographic.latitude,
-        altitude,
-      ),
-      orientation: {
-        heading: this.viewer.camera.heading,
-        pitch: -Cesium.Math.PI_OVER_TWO,
-        roll: 0,
+    camera.flyTo(
+      { lon: pose.lon, lat: pose.lat, height: altitude },
+      {
+        orientation: {
+          heading: pose.heading,
+          pitch: -PI_OVER_TWO,
+          roll: 0,
+        },
+        durationS: duration,
+        easing: 'cubicInOut',
+        onComplete: finishFocus,
+        onCancel: () => {
+          finishFocus();
+          if (!this.isGlobeFullyVisible()) this._autoDisable();
+        },
       },
-      duration,
-      easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
-      complete: finishFocus,
-      cancel: () => {
-        finishFocus();
-        if (!this.isGlobeFullyVisible()) this._autoDisable();
-      },
-    });
+    );
     return true;
   }
 
@@ -671,31 +692,16 @@ export class CelestialRing {
   /**
    * Sample Earth-fixed directions once per enable. Camera movement only
    * re-projects these cached vectors; it never re-runs the planetary model.
+   * The precise ICRF frame serves once its tables have loaded, the
+   * pseudo-fixed one before.
+   * @param {number} ms Epoch milliseconds.
    */
-  _updateEphemeris(time) {
+  _updateEphemeris(ms) {
     if (!this._ephemerisDirty) return true;
 
-    Cesium.Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(
-      time,
-      this._sunInertial,
-    );
-    Cesium.Simon1994PlanetaryPositions.computeMoonPositionInEarthInertialFrame(
-      time,
-      this._moonInertial,
-    );
-    const matrix =
-      Cesium.Transforms.computeIcrfToFixedMatrix(time, this._fixedMatrix) ||
-      Cesium.Transforms.computeTemeToPseudoFixedMatrix(time, this._fixedMatrix);
-    if (!matrix) return false;
-
-    Cesium.Matrix3.multiplyByVector(matrix, this._sunInertial, this._sunFixed);
-    Cesium.Matrix3.multiplyByVector(
-      matrix,
-      this._moonInertial,
-      this._moonFixed,
-    );
-    Cesium.Cartesian3.normalize(this._sunFixed, this._sunFixed);
-    Cesium.Cartesian3.normalize(this._moonFixed, this._moonFixed);
+    const frame = this._preciseFrameAt?.(ms) ?? temeToPseudoFixed(ms);
+    this._sunFixed = normalize(frameVector(frame, sunPositionInertial(ms)));
+    this._moonFixed = normalize(frameVector(frame, moonPositionInertial(ms)));
     this._ephemerisDirty = false;
     this._ephemerisUpdateCount += 1;
     return true;
@@ -792,7 +798,7 @@ export class CelestialRing {
     const now = performance.now();
     if (now < this._nextDrawAt) return;
     this._nextDrawAt = now + 1000 / CELESTIAL_MAX_FRAME_RATE;
-    const canvas = this.viewer.scene.canvas;
+    const canvas = this._canvas();
     const width = canvas.clientWidth || canvas.width;
     const height = canvas.clientHeight || canvas.height;
     if (!(width > 0 && height > 0)) return;
@@ -822,19 +828,17 @@ export class CelestialRing {
       return;
     }
 
-    this._skyDate.setTime(skyTime());
-    const time = Cesium.JulianDate.fromDate(this._skyDate, this._skyTime);
-    if (!this._updateEphemeris(time)) return;
+    if (!this._updateEphemeris(skyTime())) return;
     this._present({ ephemerisUpdates: String(this._ephemerisUpdateCount) });
-    const camera = this.viewer.camera;
+    const pose = cameraOf(this.viewer).pose();
     const sunProjection = celestialScreenAngle(
-      Cesium.Cartesian3.dot(this._sunFixed, camera.rightWC),
-      Cesium.Cartesian3.dot(this._sunFixed, camera.upWC),
+      dot(this._sunFixed, pose.right),
+      dot(this._sunFixed, pose.up),
       this._sunAngle,
     );
     const moonProjection = celestialScreenAngle(
-      Cesium.Cartesian3.dot(this._moonFixed, camera.rightWC),
-      Cesium.Cartesian3.dot(this._moonFixed, camera.upWC),
+      dot(this._moonFixed, pose.right),
+      dot(this._moonFixed, pose.up),
       this._moonAngle,
     );
     if (sunProjection.stable) this._sunAngle = sunProjection.angle;

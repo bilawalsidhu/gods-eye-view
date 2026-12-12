@@ -1,4 +1,3 @@
-import * as Cesium from 'cesium';
 import {
   decodeXml,
   kmzImageResolver,
@@ -14,34 +13,39 @@ import {
   t,
   tn,
 } from '../../i18n/index.js';
-import { createHorizonCull } from '../streetLevel/view.js';
+import { createHorizonCull } from '../../render/horizonCull.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { hexColor } from '../../render/color.js';
+import { fnv1a } from '../../data/fnv1a.js';
+import { browserStorage } from '../../browserStorage.js';
+import {
+  SELECTED_CARD_SOURCE_OPTIONS,
+  selectedCard,
+} from '../../overlays/worldOverlayTokens.js';
+import { drawOf, findFrame } from '../../render/rendererOf.js';
 import { readGhostMapsKml } from './kml.js';
+import { imageSize } from '../../data/imageSize.js';
 import {
   fieldLabel,
   GHOSTMAPS_AGE_OPTIONS,
   GHOSTMAPS_DEFAULT_AGE_DAYS,
-  ghostMapsEventDate,
+  ghostMapsEventTime,
   isGhostMapsEventExpired,
   parseDescriptionFields,
   wrapCardText,
 } from './records.js';
+import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 export * from './catalog.js';
 export * from './records.js';
-export { readGhostMapsKml } from './kml.js';
 export { createGhostMapsSource } from './source.js';
 
-export const GHOSTMAPS_LAYER_ID = 's2-ghostmaps';
+const GHOSTMAPS_LAYER_ID = 's2-ghostmaps';
 export const GHOSTMAPS_OVERLAY_SOURCE_ID = 's2-ghostmaps';
 const PICK_PREFIX = 'ghostmaps:';
 const STORAGE_KEY = 'gev.ghostmaps.products';
 const AGE_STORAGE_KEY = 'gev.ghostmaps.ageDays';
 const ACCENT = '#c8ff00';
 const MAX_ICON_BYTES = 512 * 1024;
-const CARD_HOST_OPTIONS = Object.freeze({
-  cohortLimit: 1,
-  collisionCapacity: 1,
-  moving: false,
-});
 const MAX_CARD_LINES = 12;
 
 /** Panel names for the catalog's product ids (the catalog sends English). */
@@ -65,14 +69,6 @@ const PRODUCT_COLORS = Object.freeze({
   'yemen-flot': '#5dff9f',
   'latest-drop': '#b48cff',
 });
-
-function defaultStorage() {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
 
 function readStoredSelection(storage) {
   try {
@@ -104,6 +100,19 @@ function readStoredAge(storage) {
   return GHOSTMAPS_DEFAULT_AGE_DAYS;
 }
 
+/**
+ * The description lines a placemark's map card lists, labelled as it shows
+ * them. ArcGIS repeats the feature type as the first row; the title has it.
+ */
+function descriptionLines(name, fields) {
+  return fields
+    .filter(({ value }) => value !== name)
+    .map(({ label, value }) => ({
+      label: label ? fieldLabel(label) : '',
+      value,
+    }));
+}
+
 /** A round marker for placemarks whose icon is missing or remote. */
 const markerCache = new Map();
 function markerImage(color) {
@@ -128,10 +137,36 @@ function markerImage(color) {
   return url;
 }
 
-const cesiumColor = (rgba, fallback, alpha) =>
+const drawColor = (rgba, fallback, alpha) =>
   rgba
-    ? new Cesium.Color(rgba[0], rgba[1], rgba[2], alpha ?? rgba[3])
-    : Cesium.Color.fromCssColorString(fallback).withAlpha(alpha ?? 1);
+    ? [rgba[0], rgba[1], rgba[2], alpha ?? rgba[3]]
+    : hexColor(fallback, alpha ?? 1);
+
+/** The size a marker image draws at, before its scale: the product marker. */
+const MARKER_SIZE = [20, 20];
+
+/**
+ * An image's own size in pixels, as an icon drew it unsized, by decoding it;
+ * null when it cannot be read here (no DOM, or the image does not decode).
+ * Only for a JPEG icon, whose EXIF orientation can turn it from the size its
+ * header gives, or one whose header `imageSize` cannot read.
+ */
+async function imageSizeOf(url) {
+  if (typeof globalThis.Image !== 'function' || !url) return null;
+  try {
+    const image = new globalThis.Image();
+    image.src = url;
+    await image.decode();
+    return image.naturalWidth > 0 && image.naturalHeight > 0
+      ? [image.naturalWidth, image.naturalHeight]
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Each layer's draw sets have ids of their own. */
+let instances = 0;
 
 function anchorOf(geometry) {
   if (geometry.type === 'point') return geometry.position;
@@ -154,11 +189,10 @@ function anchorOf(geometry) {
 export function createGhostMapsLayer({
   source,
   overlayHost = null,
-  screenSpaceEventHandlerFactory = null,
+  inputFor = defaultInputFor,
   picking = null,
-  pointer = null,
   openExternal = null,
-  storage = defaultStorage(),
+  storage = browserStorage(),
   now = () => Date.now(),
 } = {}) {
   if (typeof source?.getCatalog !== 'function')
@@ -170,8 +204,9 @@ export function createGhostMapsLayer({
   let _unsubscribe = null;
   let _stream = 'closed';
   let _queue = Promise.resolve();
-  let _clickHandler = null;
-  let _rowListener = null;
+  let _clickSubscription = null;
+  /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+  let _panel = null;
   let _selectedKey = null;
   let _selectedCardId = null;
   let _selectedLink = null;
@@ -179,15 +214,19 @@ export function createGhostMapsLayer({
   let _selection = readStoredSelection(storage);
   let _ageDays = readStoredAge(storage);
   let _expiryTimer = null;
-  /** productId → {version, dataSource, urls, features: Map<index, record>, pins} */
+  /** productId → {version, ageDays, sets, urls, features: Map<index, record>, pins} */
   const _loaded = new Map();
   /** productId → in-flight version */
   const _loading = new Map();
   /** productId → error text */
   const _failed = new Map();
 
-  const notifyRow = () => _rowListener?.();
-  const render = () => _viewer?.scene?.requestRender?.();
+  const notifyRow = () => _panel?.invalidate();
+  const render = () =>
+    _viewer && findFrame(_viewer)?.requestRender?.('ghostmaps');
+  /** This layer's draw sets' ids start with this; one set per edition. */
+  const setBase = `${GHOSTMAPS_LAYER_ID}:${++instances}`;
+  let editions = 0;
   // Pins skip the depth test, and with Google 3D tiles the globe is hidden,
   // so nothing else stops far-side pins drawing through the planet.
   const _horizon = createHorizonCull({
@@ -195,10 +234,18 @@ export function createGhostMapsLayer({
     items: function* () {
       for (const item of _loaded.values()) yield* item.pins;
     },
-    onChange: render,
+    // Pins the cull turned are written to their editions' icon sets.
+    onChange: (changed) => {
+      const bySet = new Map();
+      for (const pin of changed) {
+        if (!bySet.has(pin.set)) bySet.set(pin.set, []);
+        bySet.get(pin.set).push(pin.item);
+      }
+      for (const [set, items] of bySet) set?.upsert(items);
+      render();
+    },
   });
-  const canSelect = () =>
-    overlayHost && screenSpaceEventHandlerFactory && picking;
+  const canSelect = () => overlayHost && inputFor && picking;
 
   function wanted(product) {
     return _selection ? _selection.has(product.id) : product.defaultOn;
@@ -212,22 +259,24 @@ export function createGhostMapsLayer({
     const item = _loaded.get(id);
     if (!item) return;
     _loaded.delete(id);
-    _viewer?.dataSources?.remove(item.dataSource, true);
+    disposeSets(item.sets);
     item.urls.forEach((url) => URL.revokeObjectURL(url));
     if (!keepSelection && _selectedKey?.startsWith(`${id}:`)) clearSelection();
   }
 
-  // Remove expired entities, rather than hiding them: horizon culling must
-  // never make an old pin visible again. Map keys keep surviving picks stable.
+  // Remove expired placemarks' items, rather than hiding them: horizon
+  // culling must never make an old pin visible again. Map keys keep
+  // surviving picks stable.
   function expireEvents() {
     const at = now();
     let changed = false;
     for (const [productId, item] of _loaded) {
       for (const [index, feature] of item.features) {
         if (!isGhostMapsEventExpired(feature.dateMs, at, _ageDays)) continue;
-        for (const entity of feature.entities)
-          item.dataSource.entities.remove(entity);
+        for (const [kind, ids] of Object.entries(feature.itemIds))
+          if (ids.length) item.sets?.[kind]?.remove(ids);
         item.features.delete(index);
+        item.byRecordKey.delete(feature.recordKey);
         if (_selectedKey === `${productId}:${index}`) clearSelection();
         changed = true;
       }
@@ -239,7 +288,56 @@ export function createGhostMapsLayer({
     }
   }
 
-  /** Build one product's data source off-scene, then swap it in. */
+  function disposeSets(sets) {
+    if (!sets) return;
+    for (const set of Object.values(sets)) set.dispose();
+  }
+
+  /**
+   * Draw a loaded edition in sets of its own, beside any edition drawing
+   * now. One that cannot be drawn draws nothing and lets its images go.
+   */
+  function mount(next) {
+    const base = `${setBase}:${++editions}`;
+    const sets = {};
+    try {
+      // Inside the try: a viewer with no renderer bound draws nothing and
+      // still lets the edition's images go.
+      const draw = drawOf(_viewer);
+      sets.shapes = draw.shapes({ id: `${base}:shapes`, clampTo: 'both' });
+      sets.lines = draw.lines({ id: `${base}:lines`, clampTo: 'both' });
+      sets.icons = draw.icons({ id: `${base}:icons`, clampTo: 'both' });
+      sets.shapes.set(next.items.shapes);
+      sets.lines.set(next.items.lines);
+      sets.icons.set(next.items.icons);
+    } catch (error) {
+      disposeSets(sets);
+      next.urls.forEach((url) => URL.revokeObjectURL(url));
+      throw error;
+    }
+    for (const pin of next.pins) pin.set = sets.icons;
+    next.sets = sets;
+  }
+
+  /** The placemark a hit on one of this layer's items is, or null. */
+  function hitKey(hit) {
+    if (
+      !hit?.set?.startsWith(`${setBase}:`) ||
+      !hit.id?.startsWith(PICK_PREFIX)
+    )
+      return null;
+    const [productId, index] = hit.id.slice(PICK_PREFIX.length).split(':');
+    const loaded = _loaded.get(productId);
+    // Only the drawing edition's sets: a retiring one may still pick.
+    const current = loaded?.sets
+      ? Object.values(loaded.sets).some((set) => set?.id === hit.set)
+      : false;
+    return current && loaded.features.has(Number(index))
+      ? `${productId}:${index}`
+      : null;
+  }
+
+  /** Build one product's draw items off-scene, then swap them in. */
   async function load(product, signal) {
     const ageDays = _ageDays;
     const bytes = await source.getFile(product.id, product.version, { signal });
@@ -254,11 +352,25 @@ export function createGhostMapsLayer({
     );
     // Icons only: ArcGIS exports also pack multi-megabyte photo attachments,
     // which fall back to the product marker instead of being decoded.
+    // Each packed icon's size, read from its header while its bytes are at
+    // hand, so no icon is decoded only to be measured.
+    const packedSizes = new Map();
     const resolveImage = (href) => {
       const path = resolveKmzPath(href, main, entries);
-      return path && entries.get(path).length <= MAX_ICON_BYTES
-        ? resolvePacked(href)
-        : null;
+      if (!path || entries.get(path).length > MAX_ICON_BYTES) return null;
+      const url = resolvePacked(href);
+      if (url && !packedSizes.has(url)) {
+        const bytes = entries.get(path);
+        const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+        const size = jpeg ? null : imageSize(bytes);
+        packedSizes.set(
+          url,
+          size?.width > 0 && size?.height > 0
+            ? [size.width, size.height]
+            : null,
+        );
+      }
+      return url;
     };
     try {
       const parsed = readGhostMapsKml(
@@ -268,125 +380,169 @@ export function createGhostMapsLayer({
       entries.clear();
       signal.throwIfAborted();
       const color = PRODUCT_COLORS[product.id] || ACCENT;
-      const dataSource = new Cesium.CustomDataSource(
-        `${GHOSTMAPS_LAYER_ID}:${product.id}`,
-      );
+      const icons = [];
+      const lines = [];
+      const shapes = [];
       const features = new Map();
+      const byRecordKey = new Map();
+      const occurrences = new Map();
       const pins = [];
       const at = now();
-      dataSource.entities.suspendEvents();
+      // Each distinct icon's own size, read once: icons draw at it, scaled.
+      const sizes = new Map();
+      const marker = markerImage(color);
+      for (const feature of parsed.features)
+        for (const geometry of feature.geometries)
+          if (geometry.type === 'point') {
+            const image = feature.style.icon || marker;
+            if (image && !sizes.has(image))
+              sizes.set(
+                image,
+                image === marker
+                  ? MARKER_SIZE
+                  : (packedSizes.get(image) ?? imageSizeOf(image)),
+              );
+          }
+      for (const [image, size] of sizes) sizes.set(image, await size);
+      signal.throwIfAborted();
       parsed.features.forEach((feature, index) => {
-        const dateMs = ghostMapsEventDate(feature.description);
+        const event = ghostMapsEventTime(feature.description);
+        const dateMs = event?.atMs ?? null;
         if (isGhostMapsEventExpired(dateMs, at, ageDays)) return;
         const key = `${product.id}:${index}`;
         const { style } = feature;
-        const entities = [];
+        // The items each placemark draws, by set, for expiry to take off.
+        const itemIds = { icons: [], lines: [], shapes: [] };
         feature.geometries.forEach((geometry, part) => {
           const id = `${PICK_PREFIX}${key}:${part}`;
           if (geometry.type === 'point') {
-            const position = Cesium.Cartesian3.fromDegrees(
-              ...geometry.position,
-            );
-            const entity = dataSource.entities.add({
+            const position = fromDegrees(...geometry.position);
+            const image = style.icon || marker;
+            // An image that cannot be drawn shows nothing, as before.
+            if (!image) return;
+            const item = {
               id,
-              position,
-              billboard: {
-                image: style.icon || markerImage(color),
-                scale: Math.min(
-                  1.5,
-                  Math.max(0.35, (style.iconScale ?? 1) * 0.7),
-                ),
-                color:
-                  style.icon && style.iconColor
-                    ? cesiumColor(style.iconColor)
-                    : undefined,
-                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                verticalOrigin: Cesium.VerticalOrigin.CENTER,
-                // Ground-clamped icons would sink into terrain and 3D tiles; the
-                // horizon cull hides the far side instead (see `_horizon`).
-                disableDepthTestDistance: Number.POSITIVE_INFINITY,
-              },
-            });
-            entities.push(entity);
+              pos: position,
+              image,
+              size: sizes.get(image) ?? MARKER_SIZE,
+              scale: Math.min(
+                1.5,
+                Math.max(0.35, (style.iconScale ?? 1) * 0.7),
+              ),
+              ...(style.icon && style.iconColor
+                ? { color: style.iconColor }
+                : {}),
+              height: 'clampGround',
+              anchor: 'center',
+              // Ground-clamped icons would sink into terrain and 3D tiles; the
+              // horizon cull hides the far side instead (see `_horizon`).
+              disableDepthTest: Number.POSITIVE_INFINITY,
+            };
+            const slot = icons.push(item) - 1;
+            itemIds.icons.push(id);
+            // What the horizon cull turns: the icon as it draws now, in its
+            // edition's icon set once mounted.
             pins.push({
               index,
               position,
+              set: null,
+              get item() {
+                return icons[slot];
+              },
               get show() {
-                return entity.show;
+                return icons[slot].show !== false;
               },
               set show(value) {
-                entity.show = value;
+                icons[slot] = { ...icons[slot], show: value };
               },
             });
           } else if (geometry.type === 'line') {
-            entities.push(
-              dataSource.entities.add({
-                id,
-                polyline: {
-                  positions: Cesium.Cartesian3.fromDegreesArray(
-                    geometry.positions.flat(),
-                  ),
-                  width: Math.min(8, Math.max(1.5, style.lineWidth ?? 2)),
-                  material: cesiumColor(style.lineColor, color),
-                  clampToGround: true,
-                },
-              }),
-            );
+            itemIds.lines.push(id);
+            lines.push({
+              id,
+              positions: geometry.positions.map(([lon, lat]) =>
+                fromDegrees(lon, lat),
+              ),
+              widthPx: Math.min(8, Math.max(1.5, style.lineWidth ?? 2)),
+              mode: 'draped',
+              style: {
+                kind: 'solid',
+                color: drawColor(style.lineColor, color),
+              },
+            });
           } else {
-            const ring = (points) =>
-              Cesium.Cartesian3.fromDegreesArray(points.flat());
-            entities.push(
-              dataSource.entities.add({
-                id,
-                polygon: {
-                  hierarchy: new Cesium.PolygonHierarchy(
-                    ring(geometry.outer),
-                    geometry.holes.map(
-                      (hole) => new Cesium.PolygonHierarchy(ring(hole)),
+            const ring = (points) => points.map(([lon, lat]) => ({ lon, lat }));
+            itemIds.shapes.push(id);
+            shapes.push({
+              id,
+              geometry: {
+                kind: 'polygon',
+                rings: [ring(geometry.outer), ...geometry.holes.map(ring)],
+              },
+              // An unfilled polygon is still there to click, as before.
+              fill:
+                style.fill === false
+                  ? [0, 0, 0, 0]
+                  : drawColor(
+                      style.polyColor,
+                      color,
+                      style.polyColor ? undefined : 0.25,
                     ),
-                  ),
-                  material:
-                    style.fill === false
-                      ? Cesium.Color.TRANSPARENT
-                      : cesiumColor(
-                          style.polyColor,
-                          color,
-                          style.polyColor ? undefined : 0.25,
-                        ),
-                  classificationType: Cesium.ClassificationType.BOTH,
-                },
-              }),
-            );
+              height: 'clampGround',
+            });
+            if (style.outline !== false) itemIds.lines.push(`${id}:outline`);
             if (style.outline !== false)
-              entities.push(
-                dataSource.entities.add({
-                  id: `${id}:outline`,
-                  polyline: {
-                    positions: ring([...geometry.outer, geometry.outer[0]]),
-                    width: Math.min(6, Math.max(1.5, style.lineWidth ?? 2)),
-                    material: cesiumColor(style.lineColor, color),
-                    clampToGround: true,
-                  },
-                }),
-              );
+              lines.push({
+                id: `${id}:outline`,
+                positions: [...geometry.outer, geometry.outer[0]].map(
+                  ([lon, lat]) => fromDegrees(lon, lat),
+                ),
+                widthPx: Math.min(6, Math.max(1.5, style.lineWidth ?? 2)),
+                mode: 'draped',
+                style: {
+                  kind: 'solid',
+                  color: drawColor(style.lineColor, color),
+                },
+              });
           }
         });
+        const anchor = anchorOf(feature.geometries[0]);
+        // Edits to details or their source link change identity, as date edits do.
+        const hash = fnv1a(
+          JSON.stringify([
+            feature.name ?? '',
+            feature.folder ?? '',
+            anchor[0].toFixed(6),
+            anchor[1].toFixed(6),
+            dateMs ?? '',
+            feature.description ?? '',
+          ]),
+        )
+          .toString(16)
+          .padStart(8, '0');
+        const ordinal = (occurrences.get(hash) ?? 0) + 1;
+        occurrences.set(hash, ordinal);
+        const recordKey = ordinal === 1 ? hash : `${hash}~${ordinal}`;
+        byRecordKey.set(recordKey, index);
         features.set(index, {
+          recordKey,
+          dateOnly: Boolean(event?.dateOnly),
           name: feature.name,
           folder: feature.folder,
           description: feature.description,
           dateMs,
-          entities,
-          anchor: anchorOf(feature.geometries[0]),
+          itemIds,
+          anchor,
         });
       });
-      dataSource.entities.resumeEvents();
       return {
         version: product.version,
         ageDays,
-        dataSource,
+        items: { icons, lines, shapes },
+        sets: null,
         urls,
         features,
+        byRecordKey,
         pins,
       };
     } catch (error) {
@@ -421,8 +577,8 @@ export function createGhostMapsLayer({
             return;
           }
           // Cull before the first frame so far-side pins never flash.
-          _horizon.update(next.pins);
-          await _viewer.dataSources.add(next.dataSource);
+          _horizon.update(next.pins, { quiet: true });
+          mount(next);
           // The new edition is on the globe before the old one leaves. The card
           // stays only if its index still holds the same report: the server
           // may answer a pinned version with newer bytes.
@@ -508,6 +664,33 @@ export function createGhostMapsLayer({
     };
   }
 
+  const parsedDescription = (feature) =>
+    (feature.parsed ??= parseDescriptionFields(feature.description));
+
+  function contextRecord(productId, product, feature) {
+    const record = {
+      id: `${productId}:${feature.recordKey}`,
+      product: productId,
+      map: t(PRODUCT_LABELS[productId] || product?.title || '') || null,
+      name: feature.name,
+      folder: feature.folder,
+      ...(feature.dateOnly ? {} : { timeMs: feature.dateMs }),
+      lon: feature.anchor[0],
+      lat: feature.anchor[1],
+    };
+    // Read the description on demand and keep its text out of tool copies.
+    return Object.defineProperties(record, {
+      details: {
+        get: () =>
+          (feature.lines ??= descriptionLines(
+            feature.name,
+            parsedDescription(feature).fields,
+          )),
+      },
+      sourceLink: { get: () => parsedDescription(feature).links[0] ?? null },
+    });
+  }
+
   function publishCard() {
     if (!canSelect()) return;
     const { product, feature } = _selectedKey ? featureFor(_selectedKey) : {};
@@ -518,21 +701,19 @@ export function createGhostMapsLayer({
       overlayHost.setEntries(
         GHOSTMAPS_OVERLAY_SOURCE_ID,
         [],
-        CARD_HOST_OPTIONS,
+        SELECTED_CARD_SOURCE_OPTIONS,
       );
       return;
     }
-    const { fields, links } = parseDescriptionFields(feature.description);
+    const { fields, links } = parsedDescription(feature);
     _selectedLink = links[0] || null;
     const heading = [t(PRODUCT_LABELS[product?.id] || product?.title || '')];
     if (feature.folder) heading.push(fieldLabel(feature.folder));
     if (product?.dateMs) heading.push(formatUtcDayMonth(product.dateMs));
     const details = [heading.filter(Boolean).join(' · ')];
-    for (const { label, value } of fields) {
+    for (const { label, value } of descriptionLines(feature.name, fields)) {
       if (details.length >= MAX_CARD_LINES) break;
-      // ArcGIS repeats the feature type as the first row; the title has it.
-      if (value === feature.name) continue;
-      const line = label ? `${fieldLabel(label)}: ${value}` : value;
+      const line = label ? `${label}: ${value}` : value;
       details.push(
         ...wrapCardText(line, 60, Math.min(4, MAX_CARD_LINES - details.length)),
       );
@@ -549,24 +730,14 @@ export function createGhostMapsLayer({
     const title = t('S2 · {name}', {
       name: fieldLabel(feature.name || feature.folder) || t('Report'),
     });
-    const card = {
+    const card = selectedCard({
       id: `ghostmaps-card:${_selectedKey}`,
-      selected: true,
       interactive: Boolean(_selectedLink && openExternal),
       title,
       details,
       accent: PRODUCT_COLORS[product?.id] || ACCENT,
-      priority: Number.MAX_SAFE_INTEGER,
-      gapPx: 15,
-      verticalOnly: true,
-      placement: 'above',
-      // A click card comes and goes with the click, as CCTV cards do, rather
-      // than holding the label arbiter's 2.5 s minimum lifetime; and it hides
-      // when its marker turns behind the planet.
-      stateless: true,
-      horizonCull: true,
-      position: Cesium.Cartesian3.fromDegrees(...feature.anchor),
-    };
+      position: fromDegrees(...feature.anchor),
+    });
     if (card.interactive) {
       const link = _selectedLink;
       card.accessibilityLabel = t('Open the source for {title}', { title });
@@ -579,9 +750,9 @@ export function createGhostMapsLayer({
     overlayHost.setEntries(
       GHOSTMAPS_OVERLAY_SOURCE_ID,
       [card],
-      CARD_HOST_OPTIONS,
+      SELECTED_CARD_SOURCE_OPTIONS,
     );
-    overlayHost.setVisible?.(GHOSTMAPS_OVERLAY_SOURCE_ID, true);
+    overlayHost.setVisible(GHOSTMAPS_OVERLAY_SOURCE_ID, true);
   }
 
   function clearSelection() {
@@ -590,40 +761,38 @@ export function createGhostMapsLayer({
     _selectedLink = null;
     // An empty publish, as the perimeter cards deselect: it releases the
     // selected card's paint lane, which clearing the source alone left drawn.
-    overlayHost?.setEntries(GHOSTMAPS_OVERLAY_SOURCE_ID, [], CARD_HOST_OPTIONS);
-  }
-
-  function pickedKey(picked) {
-    const pickId = picking.resolvePickId(picked);
-    if (typeof pickId !== 'string' || !pickId.startsWith(PICK_PREFIX))
-      return null;
-    const [productId, index] = pickId.slice(PICK_PREFIX.length).split(':');
-    return _loaded.get(productId)?.features.has(Number(index))
-      ? `${productId}:${index}`
-      : null;
+    overlayHost?.setEntries(
+      GHOSTMAPS_OVERLAY_SOURCE_ID,
+      [],
+      SELECTED_CARD_SOURCE_OPTIONS,
+    );
   }
 
   function installClickHandler() {
-    if (!canSelect() || _clickHandler || !_viewer) return;
-    picking.registerPickOwner?.(
+    if (!canSelect() || _clickSubscription || !_viewer) return;
+    picking.registerPickOwner(
       GHOSTMAPS_LAYER_ID,
       (pickedId) =>
         typeof pickedId === 'string' && pickedId.startsWith(PICK_PREFIX),
     );
-    _clickHandler = screenSpaceEventHandlerFactory(_viewer);
-    _clickHandler.setInputAction((click) => {
-      if (pointer && !pointer.isPointerFree()) return;
-      const cardHit = overlayHost.hitTest?.(
-        click.position?.x,
-        click.position?.y,
-        { sourceId: GHOSTMAPS_OVERLAY_SOURCE_ID },
-      );
-      if (cardHit && cardHit.entryId === _selectedCardId) {
-        if (_selectedLink && openExternal) openExternal(_selectedLink);
+    _clickSubscription = inputFor(_viewer).onClick((event) => {
+      // The card or label painted on top takes the click, read once per
+      // click so every layer agrees: ours opens its source whatever is drawn
+      // under it; another layer's is that layer's click, so the maps under
+      // it do not act and the selection stays.
+      const cardHit = picking.clickCard(event);
+      if (cardHit) {
+        if (
+          cardHit.sourceId === GHOSTMAPS_OVERLAY_SOURCE_ID &&
+          cardHit.entryId === _selectedCardId &&
+          _selectedLink &&
+          openExternal
+        )
+          openExternal(_selectedLink);
         return;
       }
-      const picked = _viewer.scene.pick(click.position);
-      const key = picked ? pickedKey(picked) : null;
+      const picked = event.topHit;
+      const key = picked ? hitKey(event.drawHit) : null;
       if (key) {
         _selectedKey = key;
         publishCard();
@@ -639,13 +808,13 @@ export function createGhostMapsLayer({
         clearSelection();
         render();
       }
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    });
   }
 
   function removeClickHandler() {
-    _clickHandler?.destroy();
-    _clickHandler = null;
-    picking?.unregisterPickOwner?.(GHOSTMAPS_LAYER_ID);
+    _clickSubscription?.();
+    _clickSubscription = null;
+    picking?.unregisterPickOwner(GHOSTMAPS_LAYER_ID);
   }
 
   function featureCount() {
@@ -663,9 +832,10 @@ export function createGhostMapsLayer({
     // the backstop if the stream is down.
     updateInterval: 300000,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       if (_viewer) throw new Error('GhostMaps layer is already initialized');
       _viewer = viewer;
+      _panel = panel;
     },
 
     enable() {
@@ -673,7 +843,8 @@ export function createGhostMapsLayer({
       _lifetime = new AbortController();
       if (_expiryTimer === null)
         _expiryTimer = setInterval(expireEvents, 60_000);
-      for (const item of _loaded.values()) item.dataSource.show = true;
+      for (const item of _loaded.values())
+        for (const set of Object.values(item.sets ?? {})) set.show = true;
       installClickHandler();
       if (!_unsubscribe && typeof source.subscribe === 'function')
         _unsubscribe = source.subscribe(
@@ -725,11 +896,7 @@ export function createGhostMapsLayer({
       layer.disable();
       _viewer = null;
       _catalog = null;
-      _rowListener = null;
-    },
-
-    setRowControlsListener(listener) {
-      _rowListener = listener;
+      _panel = null;
     },
 
     getRowControls() {
@@ -762,9 +929,12 @@ export function createGhostMapsLayer({
             title:
               days === null
                 ? t('Show markers of every age')
-                : t('Maximum event age: {days}d; undated markers are kept', {
-                    days: formatNumber(days),
-                  }),
+                : tn(
+                    days,
+                    'Maximum event age: {days}d; undated markers are kept',
+                    'Maximum event age: {days}d; undated markers are kept',
+                    { days: formatNumber(days) },
+                  ),
             active: days === _ageDays,
             onClick: () => setAgeDays(days),
           })),
@@ -799,7 +969,7 @@ export function createGhostMapsLayer({
           };
         }),
         legend: [],
-        info: `${_ageDays === null ? t('All markers') : t('Event age: {days}d · undated kept', { days: formatNumber(_ageDays) })} · ${info}`,
+        info: `${_ageDays === null ? t('All markers') : tn(_ageDays, 'Event age: {days}d · undated kept', 'Event age: {days}d · undated kept', { days: formatNumber(_ageDays) })} · ${info}`,
         infoTitle: t(
           'S2 Underground publishes these KMZ products to GitHub. New uploads are detected within seconds and replace the previous edition automatically. Click a marker for its report.',
         ),
@@ -821,20 +991,44 @@ export function createGhostMapsLayer({
       };
     },
 
+    recordIdForPick(pickId, hit) {
+      if (typeof pickId !== 'string' || !pickId.startsWith(PICK_PREFIX))
+        return null;
+      const key = hit?.set
+        ? hitKey({ set: hit.set, id: pickId })
+        : pickId.slice(PICK_PREFIX.length);
+      if (!key) return null;
+      const [productId, index] = key.split(':');
+      if (!/^\d+$/.test(index)) return null;
+      const feature = _loaded.get(productId)?.features.get(Number(index));
+      return feature ? `${productId}:${feature.recordKey}` : null;
+    },
+
+    getContextRecord(id) {
+      const value = String(id);
+      const separator = value.indexOf(':');
+      if (separator < 0) return undefined;
+      const productId = value.slice(0, separator);
+      const key = value.slice(separator + 1);
+      const product = _catalog?.products.find((p) => p.id === productId);
+      if (!product && !Object.hasOwn(PRODUCT_LABELS, productId))
+        return undefined;
+      const item = _loaded.get(productId);
+      const feature = item?.features.get(item.byRecordKey.get(key));
+      return _enabled && feature
+        ? contextRecord(productId, product, feature)
+        : null;
+    },
+
     /** Loaded placemarks as plain records, for tools and QA. */
     getAnalystRecords(maxCount = Infinity) {
       if (!_enabled) return [];
       const out = [];
       for (const [productId, item] of _loaded) {
+        const product = _catalog?.products.find((p) => p.id === productId);
         for (const feature of item.features.values()) {
           if (out.length >= maxCount) return out;
-          out.push({
-            product: productId,
-            name: feature.name,
-            folder: feature.folder,
-            lon: feature.anchor[0],
-            lat: feature.anchor[1],
-          });
+          out.push(contextRecord(productId, product, feature));
         }
       }
       return out;

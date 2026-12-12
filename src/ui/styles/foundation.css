@@ -5,15 +5,39 @@
 
 :root {
   --bg-dark: #0a0a0f;
-  --glass-bg: rgba(12, 12, 20, 0.72);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-hover: rgba(255, 255, 255, 0.15);
+  /* The HUD's one glass: a neutral dark fill the globe shows through, blurred
+     and saturated so oceans, cloud and city lights read softly behind it,
+     with a lit top rim and a soft shadow so it holds over bright cloud and
+     black space alike. Panels, the Timeline, the Omnibar dock and its
+     results, and Hosted's pills all draw from these. */
+  --glass-bg: rgba(14, 16, 22, 0.72);
+  /* Denser glass for lists of small type over the globe (the Omnibar's
+     results). */
+  --glass-bg-strong: rgba(14, 16, 22, 0.8);
+  /* A well set into the glass (a field, a round button): a faint lift, no
+     second blur, as the glass under it already blurs. */
+  --glass-well: rgba(255, 255, 255, 0.05);
+  --glass-well-hover: rgba(255, 255, 255, 0.09);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-border-hover: rgba(255, 255, 255, 0.18);
+  /* Focus lights the rim, not the fill. */
+  --glass-border-focus: rgba(170, 232, 255, 0.55);
+  --glass-focus-ring: 0 0 0 3px rgba(150, 225, 255, 0.14);
+  --glass-divider: rgba(255, 255, 255, 0.08);
+  --glass-blur: 22px;
+  --glass-backdrop: blur(var(--glass-blur)) saturate(1.6);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --glass-elevation: var(--glass-specular), var(--glass-shadow);
   --accent: #00d4ff;
   /* Every scrolling surface's scrollbar (the kit's .ui-scroll). */
   --scroll-thumb: rgba(0, 212, 255, 0.46);
   --scroll-track: rgba(255, 255, 255, 0.06);
   --accent-dim: rgba(0, 212, 255, 0.15);
   --accent-glow: rgba(0, 212, 255, 0.4);
+  --smart-auto-color: #9defff;
+  --smart-auto-border: rgba(0, 212, 255, 0.45);
+  --smart-auto-bg: rgba(0, 212, 255, 0.06);
   --text-primary: #e8eaed;
   --text-secondary: rgba(232, 234, 237, 0.5);
   --text-dim: rgba(232, 234, 237, 0.3);
@@ -40,7 +64,7 @@
   --left-collapsed-width: 176px;
   --display-panel-expanded-width: 272px;
   --cockpit-radio-collapsed-width: 148px;
-  --cockpit-radio-expanded-width: 232px;
+  --cockpit-radio-expanded-width: 320px;
 }
 
 * {
@@ -134,6 +158,7 @@ body {
   pointer-events: none;
 }
 
+#world-overlay-surface-canvas,
 #world-overlay-detection-surface,
 #world-overlay-canvas {
   position: absolute;
@@ -159,6 +184,13 @@ body {
      overlay root (z6) stay above both. */
   z-index: 1;
   pointer-events: none;
+}
+
+/* Host-owned surface-marker canvas (CCTV cluster counts and ambient pills).
+   Parented into #cesiumContainer at z4 so it composites strictly BELOW BOTH
+   the z5 detection brackets and the z6 detection callouts/cards. */
+#world-overlay-surface-canvas {
+  z-index: 4;
 }
 
 /* The detection surface is host-owned but parented into #cesiumContainer
@@ -288,11 +320,8 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 
 /* Hide Cesium default UI elements */
 .cesium-viewer-toolbar,
-.cesium-viewer-animationContainer,
-.cesium-viewer-timelineContainer,
 .cesium-viewer-bottom,
 .cesium-viewer-fullscreenContainer,
-.cesium-viewer-vrContainer,
 .cesium-viewer-geocoderContainer,
 .cesium-viewer-selectionIndicatorContainer,
 .cesium-viewer-infoBoxContainer {
@@ -332,11 +361,342 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   color: rgba(232, 234, 237, 0.7);
 }
 
+/* The application's unified attribution line (src/ui/creditsView.js), shared
+   by every renderer (Cesium and WorldFX). Quiet, predictable single-line width
+   with unmodified provider marks, ellipsized supplier tail + hover popover,
+   and a bottom-left split "Map & Data Sources" drawer. */
+#gev-credits {
+  position: fixed;
+  bottom: 36px;
+  left: 36px;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  max-width: 90vw;
+  white-space: nowrap;
+  pointer-events: none;
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: rgba(235, 238, 242, 0.64);
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.94),
+    0 0 6px rgba(0, 0, 0, 0.72);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+#gev-credits .gev-credits-line {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+#gev-credits a,
+#gev-credits .gev-credits-expand {
+  pointer-events: auto;
+  color: rgba(235, 238, 242, 0.72);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(235, 238, 242, 0.28);
+  transition:
+    color 120ms ease,
+    border-color 120ms ease;
+}
+#gev-credits a:hover,
+#gev-credits .gev-credits-expand:hover,
+#gev-credits .gev-credits-expand[aria-expanded='true'] {
+  color: #ffffff;
+  border-bottom-color: rgba(255, 255, 255, 0.7);
+}
+#gev-credits .gev-credit {
+  flex-shrink: 0;
+}
+#gev-credits .gev-credit--pinned {
+  color: rgba(235, 238, 242, 0.72);
+}
+/* On phones a long linked credit (Sentinel-2's) shrinks to an ellipsis; its
+   title holds the full text. Logos and short marks keep their width. */
+@media (max-width: 767px) {
+  #gev-credits a.gev-credit:not(:has(.gev-credit-logo)) {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+/* Provider logos (e.g. Google Maps) stay unmodified, full opacity, with 10px clear space. */
+#gev-credits .gev-credit-logo {
+  height: 16px;
+  width: auto;
+  opacity: 1;
+  filter: none;
+  vertical-align: -3px;
+  margin-inline-end: 10px;
+}
+#gev-credits .gev-credits-suppliers {
+  display: inline-block;
+  min-width: 0;
+  max-width: min(240px, calc(100vw - 220px));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  pointer-events: auto;
+  cursor: default;
+  transition: color 120ms ease;
+}
+#gev-credits .gev-credits-suppliers:hover,
+#gev-credits .gev-credits-suppliers:focus-visible {
+  color: rgba(255, 255, 255, 0.88);
+  outline: none;
+}
+#gev-credits .gev-credits-sep {
+  margin: 0 6px;
+  opacity: 0.42;
+  flex-shrink: 0;
+}
+#gev-credits .gev-credits-expand {
+  flex-shrink: 0;
+  padding: 0 0 0.5px;
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+/* On touch devices only the Sources button is interactive so globe pans/pinches
+   pass through the strip and stray taps never launch external tabs. Full links
+   stay clickable inside the Sources sheet (.gev-credits-list a). */
+@media (hover: none) {
+  #gev-credits a,
+  #gev-credits .gev-credits-suppliers {
+    pointer-events: none;
+  }
+}
+/* Hover / keyboard-focus popover showing the full unclipped active supplier list. */
+#gev-credits .gev-credits-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  inset-inline-start: 0;
+  z-index: 210;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 3rem));
+  white-space: normal;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(11, 14, 19, 0.94);
+  border: 1px solid rgba(235, 238, 242, 0.14);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  text-shadow: none;
+  pointer-events: none;
+}
+#gev-credits .gev-credits-popover-kicker {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(103, 212, 232, 0.85);
+  margin-bottom: 3px;
+}
+#gev-credits .gev-credits-popover-text {
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(235, 238, 242, 0.88);
+}
+/* The "Map & Data Sources" drawer opens anchored bottom-left above the strip
+   so it never dims or blocks the globe, above every panel and player. */
+.gev-credits-panel {
+  position: fixed;
+  bottom: 44px;
+  inset-inline-start: 1.5rem;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  width: 440px;
+  max-width: calc(100vw - 2rem);
+  max-height: min(68dvh, 34rem);
+  overflow: hidden;
+  border: 1px solid rgba(235, 238, 242, 0.14);
+  border-radius: 10px;
+  background: rgba(11, 15, 21, 0.94);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+  color: rgba(235, 238, 242, 0.88);
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-size: 12px;
+}
+.gev-credits-panel[hidden] {
+  display: none;
+}
+.gev-credits-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 10px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.gev-credits-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f3f6fa;
+}
+.gev-credits-close {
+  border: 0;
+  background: none;
+  color: rgba(235, 238, 242, 0.58);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.gev-credits-close:hover {
+  color: #ffffff;
+}
+.gev-credits-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gev-credits-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.gev-credits-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gev-credits-section-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(103, 212, 232, 0.88);
+}
+.gev-credits-section-label--muted {
+  color: rgba(235, 238, 242, 0.52);
+}
+.gev-credits-count {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(235, 238, 242, 0.65);
+}
+.gev-credits-active-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.gev-credits-active-marks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #f3f6fa;
+}
+.gev-credits-active-marks .gev-credit-logo {
+  height: 16px;
+  width: auto;
+  opacity: 1;
+  filter: none;
+  vertical-align: middle;
+}
+.gev-credits-active-suppliers {
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(235, 238, 242, 0.72);
+  overflow-wrap: anywhere;
+}
+.gev-credits-empty {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(235, 238, 242, 0.5);
+}
+.gev-credits-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 11px;
+  line-height: 1.42;
+  color: rgba(235, 238, 242, 0.68);
+}
+.gev-credits-list > li {
+  overflow-wrap: anywhere;
+}
+.gev-credits-list a {
+  color: rgba(235, 238, 242, 0.88);
+  text-decoration: underline;
+  text-decoration-color: rgba(235, 238, 242, 0.3);
+}
+.gev-credits-list a:hover {
+  color: #ffffff;
+  text-decoration-color: rgba(255, 255, 255, 0.7);
+}
+@media (max-width: 575px) {
+  #gev-credits .gev-credits-suppliers {
+    max-width: min(210px, calc(100vw - 196px));
+  }
+  .gev-credits-panel {
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+  }
+  .gev-credits-header {
+    padding: max(12px, env(safe-area-inset-top)) 14px 10px 16px;
+  }
+  .gev-credits-close {
+    min-width: 32px;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .gev-credits-body {
+    padding: 12px 16px max(18px, env(safe-area-inset-bottom));
+  }
+}
+
 /* Cesium's stock attribution lightbox grows with every registered data source.
    Keep the title and close affordance fixed while the complete, unabridged
    credit list wraps and scrolls inside a compact panel. */
 .cesium-credit-lightbox-overlay {
-  z-index: 200 !important;
+  z-index: 9000 !important;
 }
 
 .cesium-credit-lightbox {
@@ -376,17 +736,18 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     margin: 0 !important;
   }
 }
-/* Clean-view / recording: the Google + Cesium attribution MUST stay visible.
-   Google Maps Platform ToS and Cesium's terms require the credit whenever the
-   content is displayed — and these are exactly the modes used to record demos
-   and launch videos, so hiding #cesium-credits here (as it was before) shipped
-   non-compliant footage. The full credit line — Cesium/Ion logo, "Google Maps",
-   and the "Data attribution" link that opens the per-layer license popover —
-   stays on screen; it's already styled small and unobtrusive above. The GEV
-   chrome (panels/HUD) still fades via its own rules; only the required notice
-   is exempt. (Note: Cesium re-applies inline styles on the credit elements each
-   frame, so the on-screen credit content is owned by Cesium's update loop, not
-   CSS overrides — we deliberately don't fight it here.) */
+/* Clean-view / recording: the credit line MUST stay visible. Google Maps
+   Platform's terms require Google's attribution whenever its content is
+   displayed, and these are exactly the modes used to record demos and launch
+   videos, so hiding #cesium-credits here (as it was before) shipped
+   non-compliant footage. The line keeps only what must be on the map
+   (Google's, while its content is shown) and the "Data attribution" link
+   that opens every other credit; it stays on screen, already styled small
+   and unobtrusive above. The GEV chrome (panels/HUD) still fades via its own
+   rules; only the required notice is exempt. (Note: Cesium re-applies inline
+   styles on the credit elements each frame, so the on-screen credit content
+   is owned by Cesium's update loop, not CSS overrides — we deliberately don't
+   fight it here.) */
 
 #gev-voice-control {
   position: fixed;
@@ -403,13 +764,9 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   border-radius: 999px;
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 1px 0 rgba(255, 255, 255, 0.06) inset,
-    0 0 20px rgba(0, 212, 255, 0.08);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: var(--glass-elevation);
+  backdrop-filter: var(--glass-backdrop);
+  -webkit-backdrop-filter: var(--glass-backdrop);
   font-family: var(--font-mono);
   pointer-events: auto;
 }
@@ -523,11 +880,11 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar h1 {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   font-family: var(--font-mono);
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: 8px;
+  letter-spacing: 6px;
   color: var(--text-primary);
   text-shadow: 0 0 30px var(--accent-glow);
   position: relative;
@@ -536,9 +893,26 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar .title-logo {
   position: relative;
   display: block;
-  width: 52px;
+  width: 44px;
   height: auto;
   filter: drop-shadow(0 0 12px rgba(0, 246, 255, 0.5));
+}
+
+/* The logo is a button: back to live at the start view. */
+#title-bar button.title-logo {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+#title-bar button.title-logo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 8px;
 }
 
 #title-bar .title-logo::before,
@@ -612,15 +986,15 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar .title-accent,
 .loader-content .title-accent {
   color: var(--accent);
-  font-weight: 300;
+  font-weight: inherit;
 }
 
 #title-bar .subtitle {
   font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 5px;
-  color: var(--text-dim);
-  margin-top: 8px;
+  font-size: 10px;
+  letter-spacing: 4px;
+  color: rgba(232, 234, 237, 0.58);
+  margin-top: 6px;
   text-transform: uppercase;
 }
 

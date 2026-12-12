@@ -17,53 +17,6 @@ function ruleBody(css, selector) {
   return match[1];
 }
 
-test('the dock trays open from their own wing in right-to-left', () => {
-  const rtl = sheet('rtl.css');
-  const location = ruleBody(
-    rtl,
-    "html[dir='rtl'] #command-dock #location-bar .dock-popover-content",
-  );
-  assert.match(
-    location,
-    /right: calc\(\(var\(--dock-unified-width\) - var\(--dock-location-open\)\) \/ 2\);/,
-  );
-  assert.match(location, /left: auto;/);
-  assert.match(location, /transform-origin: bottom right;/);
-  const presets = ruleBody(
-    rtl,
-    "html[dir='rtl'] #command-dock #control-panel .dock-popover-content",
-  );
-  assert.match(
-    presets,
-    /left: calc\(\(var\(--dock-unified-width\) - var\(--dock-presets-open\)\) \/ 2\);/,
-  );
-  assert.match(presets, /right: auto;/);
-  assert.match(presets, /transform-origin: bottom left;/);
-  // The narrow band re-centres both trays on the mobile tray width.
-  const narrow = /@media \(max-width: 900px\) \{([\s\S]*?)\n\}/.exec(rtl);
-  assert.ok(narrow, 'no max-width:900px block in rtl.css');
-  assert.match(
-    narrow[1],
-    /#location-bar \.dock-popover-content \{\s*right: calc\(\s*\(var\(--dock-unified-width\) - var\(--dock-popover-mobile-width\)\) \/ 2\s*\);/,
-  );
-  assert.match(
-    narrow[1],
-    /#control-panel \.dock-popover-content \{\s*left: calc\(\s*\(var\(--dock-unified-width\) - var\(--dock-popover-mobile-width\)\) \/ 2\s*\);/,
-  );
-});
-
-test('the Cyber cockpit keeps Data Layers on the left edge in every language', () => {
-  const body = ruleBody(
-    sheet('cyber.css'),
-    ":root[data-ui-theme='cyber'] body.cockpit-mode #left-panel-stack",
-  );
-  // inset-inline-start would become right: 30px in Arabic and beat
-  // rtl.css's reset, landing the stack on the utility controls.
-  assert.doesNotMatch(body, /inset-inline-start/);
-  assert.match(body, /left: 30px;/);
-  assert.match(body, /right: auto;/);
-});
-
 test('the panel rails stay on the outer side of their stacks in right-to-left', () => {
   const layers = sheet('layers.css');
   // Each rail is placed by its screen-side edge; a physical side would put
@@ -90,11 +43,6 @@ test('the panel rails stay on the outer side of their stacks in right-to-left', 
     ruleBody(kit, '.ui-tooltip__tip--left'),
     /inset-inline-end: calc\(100% \+ 10px\);/,
   );
-  // Cyber's right stack keeps its rail clearance on the left edge.
-  assert.match(
-    sheet('rtl.css'),
-    /html\[dir='rtl'\]\[data-ui-theme='cyber'\] #right-context-rail \{\s*right: auto;\s*left: calc\(51px \+ var\(--panel-rail-clearance\)\);/,
-  );
 });
 
 test('phone top-bar actions mirror with the logo', () => {
@@ -108,13 +56,13 @@ test('phone top-bar actions mirror with the logo', () => {
   assert.doesNotMatch(corner, /(?:^|\s)right:/);
 });
 
-test('the Space Missions counter reads as a number pair in right-to-left', () => {
+test('position counters read as a number pair in right-to-left', () => {
   const counters =
     /html\[dir='rtl'\]\s*:is\(([^)]*\[data-role='beat-index'\][^)]*)\)\s*\{([^}]*)\}/.exec(
       sheet('rtl.css'),
     );
   assert.ok(counters, 'no left-to-right counter rule in rtl.css');
-  assert.match(counters[1], /\[data-mission-index\]/);
+  assert.match(counters[1], /#cockpit-brief-position/);
   assert.match(counters[2], /direction: ltr;/);
 });
 
@@ -130,7 +78,6 @@ test('select chevrons and legend ranges follow the field and the ramp in right-t
   );
   // Selects that set their own padding keep the chevron's room at the end.
   for (const [name, selector, inline] of [
-    ['radio.css', '#radio-filter', '8px 24px'],
     ['radio.css', '.sdr-gain-row select', '7px 22px'],
     ['voice-card.css', '#gev-voice-timeout-select', '0.45rem 22px'],
   ]) {
@@ -150,5 +97,63 @@ test('select chevrons and legend ranges follow the field and the ramp in right-t
   assert.match(
     ruleBody(rtl, "html[dir='rtl'] .rail-card-scale"),
     /direction: ltr;/,
+  );
+});
+
+test('Radio and camera controls in Context keep their sense in right-to-left', () => {
+  const rtl = sheet('rtl.css');
+  // The local receiver's seek pair keeps down on the left, as the SDR card's.
+  assert.match(
+    rtl,
+    /html\[dir='rtl'\] :is\(\.sdr-seek-row, \.radio-stations__seek, \.radio-tuner\) \{\s*direction: ltr;/,
+  );
+  const player = readFileSync(
+    new URL('./views/panels/LocalReceiverPlayer.vue', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    player,
+    /<span class="radio-stations__seek"[^>]*>\s*<UiButton[^>]*seekSdr', -1\)[\s\S]*?seekSdr', 1\)/,
+  );
+  // A row's Previous and Next chevrons point the other way.
+  assert.match(
+    rtl,
+    /\.data-toggle-chip:is\(\s*\[data-chip-icon='chevron_left'\],\s*\[data-chip-icon='chevron_right'\]\s*\)\s*\.ui-icon \{\s*transform: scaleX\(-1\);/,
+  );
+  const chips = readFileSync(
+    new URL('./rail/RailChips.vue', import.meta.url),
+    'utf8',
+  );
+  assert.match(chips, /:data-chip-icon="chip\.icon \|\| undefined"/);
+  // So do the radio player's Previous and Next skip glyphs.
+  assert.match(
+    rtl,
+    /\.radio-mini__controls\s*:is\(\[data-chip-icon='skip_previous'\], \[data-chip-icon='skip_next'\]\)\s*\.ui-icon \{\s*transform: scaleX\(-1\);/,
+  );
+  const mini = readFileSync(
+    new URL('./views/panels/RadioMiniPlayer.vue', import.meta.url),
+    'utf8',
+  );
+  assert.match(mini, /data-chip-icon="skip_previous"[^>]*@click="step\(-1\)"/);
+  assert.match(mini, /data-chip-icon="skip_next"[^>]*@click="step\(1\)"/);
+  // A camera card's expand button sits at the end, clear of the paused chip
+  // at the start.
+  const card = sheet('entity-card.css');
+  const expand = ruleBody(card, '.cctv-preview__expand');
+  assert.match(expand, /inset-inline-end: 6px;/);
+  assert.doesNotMatch(expand, /(^|\s)(left|right):/);
+  assert.match(ruleBody(card, '.paused-chip'), /inset-inline-start:/);
+});
+
+test('a Data Layers row slider keeps its ticks over their values in right-to-left', () => {
+  // The ticks sit at a physical left: --at; a native range runs right to
+  // left under dir=rtl, so both run left to right instead.
+  assert.match(
+    ruleBody(sheet('radio.css'), '.data-toggle-slider-tick'),
+    /(?:^|\s)left: var\(--at\);/,
+  );
+  assert.match(
+    sheet('rtl.css'),
+    /html\[dir='rtl'\]\s+\.data-toggle-slider\s+:is\(\.data-toggle-slider-input, \.data-toggle-slider-ticks\) \{\s*direction: ltr;\s*\}/,
   );
 });

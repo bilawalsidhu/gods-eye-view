@@ -20,7 +20,7 @@ import {
   provenanceTag,
 } from './data/layerSnapshot.js';
 import { parseHudSummaryReply } from '../server/providers/openai/hud-summary.js';
-import { openAiRealtimeProxy } from '../vite.config.js';
+import { openAiRealtimeProxy } from '../server/providers/openai.js';
 
 const UNCONFIGURED_PAYLOAD = {
   configured: false,
@@ -150,7 +150,10 @@ test('the installed keyless HUD route stays successful after the voice quota is 
     const firstToken = await invokeRoute(token);
     const secondToken = await invokeRoute(token);
     assert.equal(firstToken.statusCode, 503);
-    assert.deepEqual(firstToken.body, { error: 'OPENAI_API_KEY is not set' });
+    assert.deepEqual(firstToken.body, {
+      error: 'OPENAI_API_KEY is not set',
+      code: 'API_KEY_MISSING',
+    });
     assert.equal(secondToken.statusCode, 429);
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -284,11 +287,7 @@ async function postHudSummary(context, reply) {
   let sent = null;
   globalThis.fetch = async (url, init) => {
     sent = JSON.parse(init.body);
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ output_text: reply }),
-    };
+    return Response.json({ output_text: reply });
   };
   try {
     // The handler itself: the installed route adds a same-site gate that a

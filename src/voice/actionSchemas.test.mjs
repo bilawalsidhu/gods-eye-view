@@ -42,11 +42,12 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // omit top-level anyOf (OpenAI rejects it). Contacts list routing preserves
     // requested radius and center authority in descriptions only.
     // Street Level and GNSS extend the manifest; tracked and analyst aircraft describe broadcasts.
-    // Air quality (ECCC AQHI) extends the manifest.
+    // Air quality includes each station's value, pollutant, averaging period, kind and method note.
     // Globe rotation adds one motion; visual keyhole fit and explicit
     // reset guidance/defaults update only move_camera and mode descriptions.
     // S2 GhostMaps extends the generated layer enums.
-    // The Utilities panel (Directions, Draw, Import) adds one panel target.
+    // The Utilities panel, now Tools (Directions, Draw, Import), adds one
+    // panel target.
     // Panel adds named voice targets and timeout; shared Panel/Cockpit guidance
     // is consolidated without changing either feature's arguments.
     // Snow leaves the set_visual_style enum.
@@ -56,9 +57,56 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // area scopes and the osm-places layer; natural-region candidates and the
     // tightened area tool wording follow review.
     // control_cockpit states the own-layer entry rule (Contacts not required).
+    // Contacts leaves the set_context_mode enum and description: Context's
+    // Nearby view replaced it.
+    // Retired Radio/CCTV panel ids say they open Context; control_cctv's
+    // next/prev walk Context's Cameras list by view centre, and focus is
+    // the card's Fly to.
     // move_camera tilt takes an optional pitchDeg angle, described as
     // absolute with its -45 default, with steps sent as a direction.
-    '6a0d154e68beb787c4e20f12d29a5c86577dc343f3e71d8b5651998ea45d8c3c',
+    // show_street_level (map, source, photo) adds one tool.
+    // open_stories adds the Stories Explore entry action.
+    // The Cyber HUD layout leaves set_hud's layout enum (its sonar is a
+    // visual style; set_cyber_sonar is excluded above).
+    // The Space Missions panel adds one panel target.
+    // Fire Perimeters queries add lastGrowthTime.
+    // Re-derived: the retired Weather, Recent Imagery and Space Missions
+    // panel ids stay in set_panel_open's enum as aliases, described as
+    // opening Context on their list.
+    // set_panel_open says space-missions turns the layer on.
+    // Street Level keeps its voice target for the photo card and layer row.
+    // Nearby clears the selected card; ordinary Open Context preserves it.
+    // set_context_mode says Space Missions turns its layer on and shows its
+    // list, and off turns it off.
+    // Camera settings has its own panel target for the selected camera.
+    // Name the Space Missions layer and its list in the panel instructions.
+    // control_time (the world timeline) and filter_flights (the Flights
+    // layer's categories, airlines and types) add two tools.
+    // move_camera says a globe rotation from close in zooms out first.
+    // control_cockpit can name the aircraft to ride; annotate_map flyTo and
+    // resolve_area radiusM describe what they do.
+    // analyst_query and control_cockpit add enableLayers (turn the layers
+    // that are off on, in the same call); analyst_query reports layersOff,
+    // and control_time and filter_flights describe their results.
+    // control_cctv, track_entity (fires), frame_overhead and set_panel_open
+    // (radio/cctv) say they turn their layer on; control_cockpit and
+    // resolve_area's AREA_TIMEOUT describe what they do.
+    // control_cockpit's aircraft says analyst_query can find one to name,
+    // and that in Cockpit it switches the ride.
+    // Mapped installations expose originalName to analyst queries.
+    // find_imagery's source gains s2 and its description names Sentinel-2
+    // 10 m and describes the size and sources-off refusals.
+    // Semantic spotlight adds spotlight_entities, clear_spotlight and
+    // analyst_query.spotlight.
+    // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
+    // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
+    // Unified analyst_query.show adds show (list|highlight|only|hide), marks
+    // spotlight_entities and legacy analyst_query.spotlight internal for
+    // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
+    // and clarifies kind="region" vs kind="radius" and sortBy field names.
+    // run_workflow adds one tool.
+    // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
+    '3b6667ba8adf294e70b3e9ec377c06d3b85b5ad8401137d53190eca4b0eace32',
   );
 });
 
@@ -155,16 +203,38 @@ test('all legacy action arguments are byte-identical after removing the delibera
         'resolve_area',
         'find_imagery',
         'osm_query',
+        'show_street_level',
+        'open_stories',
+        'control_time',
+        'filter_flights',
+        'spotlight_entities',
+        'clear_spotlight',
+        'run_workflow',
       ].includes(tool.name),
   );
   // Layer enums are generated from the voice layer manifest and pinned by
   // layerManifest.test.mjs; the two shipped right-rail panels are additive.
   const property = (name) =>
     legacy.find((tool) => tool.name === name).parameters.properties;
+  delete property('analyst_query').show;
+  delete property('analyst_query').spotlight;
   delete property('control_cockpit').voicePanel;
+  // Cockpit entry can name the aircraft to ride.
+  delete property('control_cockpit').aircraft;
+  // Cockpit entry and analyst queries can turn their layers that are off on.
+  delete property('control_cockpit').enableLayers;
+  delete property('analyst_query').enableLayers;
   delete property('set_layer_visibility').layerId.enum;
   delete property('show_data_layers_menu').layerId.enum;
   delete property('get_entity_context').layerId.enum;
+  // The dock's Location and Visual Presets trays are gone, and their panel
+  // ids with them.
+  property('set_panel_open').panelId.enum.splice(
+    1,
+    0,
+    'location-bar',
+    'control-panel',
+  );
   delete property('analyst_query').layers.items.enum;
   // Earth-centered rotation is additive; local camera yaw keeps its contract.
   const motion = property('move_camera').motion;
@@ -180,15 +250,19 @@ test('all legacy action arguments are byte-identical after removing the delibera
   // Tilt to an angle is additive.
   delete property('move_camera').pitchDeg;
   const panels = property('set_panel_open').panelId;
+  assert.ok(panels.enum.includes('camera-settings'));
   panels.enum = panels.enum.filter(
     (id) =>
       ![
+        'camera-settings',
         'weather-panel',
         'recent-imagery-panel',
         'voice-settings',
         'voice-preview',
         'provider-settings',
         'utilities-panel',
+        'space-missions-panel',
+        'street-level-panel',
       ].includes(id),
   );
   for (const tool of legacy) {
@@ -223,9 +297,9 @@ test('all legacy action arguments are byte-identical after removing the delibera
     delete center.properties[axis].minimum;
     delete center.properties[axis].maximum;
   }
-  // Cyber adds one HUD layout and Operator was retired.
+  // Operator and then Cyber were retired.
   const hud = property('set_hud').layout;
-  assert.deepEqual(hud.enum, ['tactical', 'minimal', 'cyber']);
+  assert.deepEqual(hud.enum, ['tactical', 'minimal']);
   hud.enum = ['tactical', 'operator', 'minimal'];
   // Snow is retired from set_visual_style; restore it to keep the legacy pin.
   const visualStyle = legacy.find((tool) => tool.name === 'set_visual_style')
@@ -239,10 +313,26 @@ test('all legacy action arguments are byte-identical after removing the delibera
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
+  // Contacts is retired from set_context_mode; restore it for the legacy pin.
+  const contextMode = legacy.find((tool) => tool.name === 'set_context_mode')
+    .parameters.properties.mode;
+  assert.deepEqual(contextMode.enum, [
+    'off',
+    'nearby',
+    'space-missions',
+    'missions',
+  ]);
+  contextMode.enum = [
+    'off',
+    'contacts',
+    'flights',
+    'space-missions',
+    'missions',
+  ];
   // Derived by applying the same removals to the 4b56d0e9 actionSchemas.
   assert.equal(
     createHash('sha256').update(JSON.stringify(legacy)).digest('hex'),
-    '01f14fdb1523eebfcbff8b115e48e6ab99e36fa06f55a3bb13c65e198f79d758',
+    '9d91bffa0fc2b03bb6a6de276e0c08efba3d6836c5c2111207d5b4c6b06ceae2',
   );
 });
 
@@ -303,16 +393,19 @@ test('the benchmark still rejects an empty track_entity although the model-facin
   );
 });
 
-test('globe reset guidance requires a separate explicit command after refusal', () => {
+test('globe rotation guidance describes rotate_globe, the reset and the refusal', () => {
   const paragraph = realtimeInstructions()
     .split('\n')
     .find((line) => line.includes('globe-view-required'));
   assert.ok(paragraph);
-  assert.match(paragraph, /calls only move_camera motion rotate_globe/);
-  assert.match(paragraph, /explicit user Reset\/Show Globe View/);
-  assert.match(paragraph, /never from your own plan/);
-  assert.match(paragraph, /bare yes\/ok/);
-  assert.match(paragraph, /Do not ask a question/);
+  assert.match(paragraph, /move_camera motion rotate_globe spins Earth/);
+  assert.match(paragraph, /zooms out to the whole globe itself, then rotates/);
+  assert.match(
+    paragraph,
+    /waits for the reset and is not run if the reset fails/,
+  );
+  assert.match(paragraph, /globe-view-required: rotation is not available/);
+  assert.doesNotMatch(paragraph, /\b(never|always|only|must|do not)\b/i);
 });
 
 test('direct voice timeout schema accepts None and exact integers, rejects malformed duration', () => {
@@ -335,4 +428,85 @@ test('tilt accepts an angle with no direction', () => {
   assert.ok(
     validateArgs(schema, { motion: 'tilt', pitchDeg: 'steep' }).length > 0,
   );
+});
+
+test('set_panel_open accepts the Space Missions panel', () => {
+  const schema = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'set_panel_open',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(schema, { panelId: 'space-missions-panel', open: true }),
+    [],
+  );
+  assert.ok(
+    validateArgs(schema, { panelId: 'space-missions', open: true }).length > 0,
+    'the Context mode name is not a panel id',
+  );
+});
+
+test('semantic spotlight schemas validate analyst_query.show, legacy spotlight, internal spotlight_entities, and clear_spotlight', () => {
+  const analyst = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'analyst_query',
+  ).parameters;
+  for (const show of ['list', 'highlight', 'only', 'hide']) {
+    assert.deepEqual(validateArgs(analyst, { layers: ['flights'], show }), []);
+  }
+  assert.ok(
+    validateArgs(analyst, { layers: ['flights'], show: 'isolate' }).length > 0,
+  );
+  assert.deepEqual(
+    validateArgs(analyst, {
+      layers: ['flights'],
+      spotlight: true,
+    }),
+    [],
+  );
+  assert.ok(
+    validateArgs(analyst, { layers: ['flights'], spotlight: 'yes' }).length > 0,
+  );
+
+  // Model-facing tool catalogs omit internal spotlight_entities and legacy
+  // analyst_query.spotlight while exposing analyst_query.show and clear_spotlight.
+  assert.equal(
+    GEV_REALTIME_TOOLS.some((tool) => tool.name === 'spotlight_entities'),
+    false,
+  );
+  const modelAnalyst = GEV_REALTIME_TOOLS.find(
+    (tool) => tool.name === 'analyst_query',
+  );
+  assert.deepEqual(modelAnalyst.parameters.properties.show.enum, [
+    'list',
+    'highlight',
+    'only',
+    'hide',
+  ]);
+  assert.equal(
+    Object.hasOwn(modelAnalyst.parameters.properties, 'spotlight'),
+    false,
+  );
+
+  const spotlight = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'spotlight_entities',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(spotlight, { layer: 'flights', operator: 'Delta' }),
+    [],
+  );
+  assert.deepEqual(
+    validateArgs(spotlight, {
+      query: 'Delta flights',
+      callsignPrefix: 'DAL',
+      aircraftClass: 'widebody',
+      label: 'Delta flights',
+      filters: [{ field: 'altitudeM', op: 'gt', value: 9000 }],
+    }),
+    [],
+  );
+  assert.ok(validateArgs(spotlight, { unknownField: 1 }).length > 0);
+
+  const clear = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'clear_spotlight',
+  ).parameters;
+  assert.deepEqual(validateArgs(clear, {}), []);
+  assert.ok(validateArgs(clear, { layer: 'flights' }).length > 0);
 });

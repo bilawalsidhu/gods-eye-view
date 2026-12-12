@@ -90,7 +90,19 @@ function record(name, ok, detail) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Open Data Layers before reading its rows: they repaint while it is
+ * displayed, and it starts collapsed.
+ */
+const openDataLayers = (page) =>
+  page.evaluate(() => {
+    const panel = document.getElementById('data-panel');
+    if (panel?.classList.contains('collapsed'))
+      panel.querySelector('[data-collapse-target="data-panel"]')?.click();
+  });
+
 async function readLayerControl(page, layerId, expectedLabel) {
+  await openDataLayers(page);
   await page.waitForFunction(
     (id, label) => {
       const button = document.querySelector(`[data-layer-id="${id}"] .data-toggle-btn`);
@@ -109,6 +121,7 @@ async function readLayerControl(page, layerId, expectedLabel) {
       feedState: button?.dataset?.feedState || '',
       ariaLabel: button?.getAttribute('aria-label') || '',
       meta: meta?.textContent?.trim() || '',
+      rowText: row?.textContent?.trim() || '',
     };
   }, layerId);
 }
@@ -358,7 +371,7 @@ async function main() {
     }
     const aisControl = await readLayerControl(page, 'ais-live-vessels', 'UNAVAILABLE');
     const aisChipHonest = aisControl.feedState === 'unavailable'
-      && aisControl.ariaLabel === 'Live AIS Vessels: UNAVAILABLE';
+      && aisControl.ariaLabel === 'Live Vessels: UNAVAILABLE';
     const aisMetaHonest = /^UNAVAILABLE · AISStream · /i.test(aisControl.meta)
       && aisStats.error
       && aisControl.meta.includes(aisStats.error);
@@ -395,30 +408,37 @@ async function main() {
     } else {
       console.log('     Failing one CelesTrak group and verifying the visible degraded state...');
       mode.celestrak = 'partial';
-      const partialStats = await page.evaluate(async () => {
+      const partialSnapshot = await page.evaluate(async () => {
         const dm = window.__godsEyeView.dataManager;
         await dm.setEnabled('satellites', false);
         await new Promise((r) => setTimeout(r, 200));
         await dm.setEnabled('satellites', true);
         await new Promise((r) => setTimeout(r, 800));
-        return dm.layers.get('satellites').module.getStats();
+        const mod = dm.layers.get('satellites').module;
+        return {
+          stats: mod.getStats(),
+          rowControls: mod.getRowControls?.() || null,
+        };
       });
+      const partialStats = partialSnapshot.stats;
+      const partialInfo = partialSnapshot.rowControls?.info || '';
       const partialControl = await readLayerControl(page, 'satellites', 'DEGRADED');
       const partialChipHonest = partialStats.count > 0
-        && /1 CelesTrak group unavailable/i.test(partialStats.error || '')
+        && partialStats.degraded === true
+        && !partialStats.error
         && partialControl.feedState === 'degraded'
         && partialControl.ariaLabel === 'Satellites: DEGRADED';
-      const partialMetaHonest = /^DEGRADED · CelesTrak · /i.test(partialControl.meta)
-        && /1 CelesTrak group unavailable/i.test(partialControl.meta);
+      const partialMetaHonest = /1 CelesTrak group unavailable/i.test(partialInfo)
+        || /1 CelesTrak group unavailable/i.test(partialControl.rowText || '');
       record(
         'Satellites: partial outage renders a DEGRADED chip',
         partialChipHonest,
         JSON.stringify({ stats: partialStats, control: partialControl }),
       );
       record(
-        'Satellites: degraded metadata names partial coverage',
+        'Satellites: degraded row notice names partial coverage',
         partialMetaHonest,
-        `meta=${JSON.stringify(partialControl.meta)}`,
+        `info=${JSON.stringify(partialInfo)} rowText=${JSON.stringify(partialControl.rowText)}`,
       );
       if (!partialChipHonest || !partialMetaHonest) exitCode = 1;
       await captureLayerControl(page, 'satellites', 'failstate-satellites-degraded.png');
@@ -501,9 +521,10 @@ async function main() {
           const octx = off.getContext('2d');
           // The detection pass (banner included) paints on the host-owned
           // blend-isolation surface beneath the shared canvas — composite
-          // both so the sample sees whichever surface carries the banner.
+          // both so the sample sees whichever surface carries the banner. An idle
+          // surface is released to 0x0, which drawImage refuses.
           const detSurface = document.getElementById('world-overlay-detection-surface');
-          if (detSurface) octx.drawImage(detSurface, 0, 0);
+          if (detSurface && detSurface.width > 0 && detSurface.height > 0) octx.drawImage(detSurface, 0, 0);
           octx.drawImage(canvas, 0, 0);
           const dpr = window.devicePixelRatio || 1;
           const bw = Math.min(w, Math.round(260 * dpr));

@@ -1,9 +1,13 @@
-// The Local ADS-B click card follows the UI language; English keeps its
-// wording (index.test.mjs pins the full English card).
+// The Local ADS-B click card follows the UI language (index.test.mjs pins
+// the full English card).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setLocale } from '../../i18n/index.js';
-import { localAdsbCardModel, localAdsbSourceText } from './card.js';
+import {
+  localAdsbCardModel,
+  localAdsbClassLine,
+  localAdsbSourceText,
+} from './card.js';
 
 const record = {
   icao: 'abc123',
@@ -18,18 +22,15 @@ const record = {
   sources: ['webusb', 'feed'],
 };
 
-test('en: the local ADS-B card keeps its English wording', () => {
+test('en: the entity context names the receiver and the feed', () => {
   setLocale('en');
-  assert.deepEqual(localAdsbCardModel(record, 5000).details, [
-    'ICAO ABC123 · NO CALLSIGN',
-    'ALT 12,500 FT · GS 240 KT · TRK 90°',
-    'V/S -1,200 FPM',
-    'POSITION 4 S AGO · 48 MSGS',
-    'Heard by your receiver · 1090 MHz · browser SDR + decoder feed',
-  ]);
   assert.equal(
     localAdsbSourceText(record),
-    'Your RTL-SDR receiver and decoder feed',
+    'Your SDR receiver and decoder feed',
+  );
+  assert.equal(
+    localAdsbSourceText({ ...record, sources: ['webusb'] }),
+    'Your SDR receiver',
   );
 });
 
@@ -40,6 +41,7 @@ for (const locale of ['es', 'ru']) {
       const text = [
         ...localAdsbCardModel(record, 5000).details,
         localAdsbSourceText(record),
+        localAdsbSourceText({ ...record, sources: ['webusb'] }),
       ].join(' | ');
       for (const english of [
         'NO CALLSIGN',
@@ -50,7 +52,8 @@ for (const locale of ['es', 'ru']) {
         'Heard by',
         'browser SDR',
         'decoder feed',
-        'Your RTL-SDR',
+        'Your SDR receiver',
+        'RTL-SDR',
         '12,500',
       ])
         assert.ok(
@@ -97,4 +100,20 @@ test('ru: the receiver line names the bands in Russian', async () => {
   } finally {
     setLocale('en');
   }
+});
+
+test('an unknown type is named with the card word of its own context, never a plural label', () => {
+  const line = (locale) => {
+    setLocale(locale);
+    try {
+      return localAdsbClassLine(
+        { category: 'A3' },
+        { klass: 'unknown', evidence: true },
+      );
+    } finally {
+      setLocale('en');
+    }
+  };
+  assert.equal(line('en'), 'Aircraft · A3');
+  assert.equal(line('de'), 'Luftfahrzeug · A3');
 });

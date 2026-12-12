@@ -8,24 +8,27 @@ import { msg, t } from '../i18n/index.js';
 /** Ticks on each altitude and speed rim. */
 const COCKPIT_RIM_TICKS = 9;
 
-/** The vision selector's short label for each mode. */
+/**
+ * The vision selector's short label for each mode, in the modes' one order
+ * (`COCKPIT_VISION_MODES`). NOIR keeps its name: classic monochrome film.
+ */
 const COCKPIT_VISION_LABELS = Object.freeze({
   optical: msg('NORMAL'),
-  crt: msg('CRT'),
-  nvg: msg('NVG'),
   thermal: msg('FLIR'),
-  anime: msg('ANIME'),
+  nvg: msg('NVG'),
+  crt: msg('CRT'),
   noir: msg('NOIR'),
+  anime: msg('ANIME'),
 });
 
 /** The name each mode is announced and titled with. */
 const COCKPIT_VISION_NAMES = Object.freeze({
   optical: msg('Normal'),
-  crt: msg('CRT'),
-  nvg: msg('Night vision'),
   thermal: msg('Thermal'),
-  anime: msg('Anime'),
+  nvg: msg('Night vision'),
+  crt: msg('CRT'),
   noir: msg('Noir'),
+  anime: msg('Anime'),
 });
 
 /** A rim before any reading: its ticks shown but unplaced and unlabelled. */
@@ -52,7 +55,7 @@ function createRimState(value) {
  */
 export function createInstrumentState() {
   return {
-    // 'aircraft' or 'vessel': which readouts the HUD labels and shows.
+    // 'aircraft', 'vessel' or 'subject': which readouts the HUD shows.
     kind: 'aircraft',
     layer: null,
     callsign: t('AIRCRAFT'),
@@ -76,6 +79,19 @@ export function createInstrumentState() {
     look: { offset: false, yawDeg: 0, readout: '' },
     clock: '--:--:--Z',
     position: '--° · --°',
+    // A provider subject's HUD (kind 'subject', cockpitSubjectProviders.js):
+    // its kicker, speed unit and tag, readouts, sources, banner, veil and
+    // progress line, all worded by the provider.
+    kicker: '',
+    speedUnit: '',
+    speedTag: '',
+    speedTone: 'normal',
+    readouts: [],
+    sources: [],
+    banner: null,
+    veil: null,
+    progress: null,
+    lookEnabled: false,
   };
 }
 
@@ -86,8 +102,10 @@ export function createInstrumentState() {
  */
 export function createRouteState() {
   return {
-    // A vessel's card shows only the free-text AIS destination.
+    // A vessel's card shows only the free-text AIS destination; a provider's
+    // subject's (kind 'subject') carries its own title.
     kind: 'aircraft',
+    title: '',
     visible: false,
     from: t('UNKNOWN'),
     to: t('UNKNOWN'),

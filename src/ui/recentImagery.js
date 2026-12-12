@@ -1,92 +1,52 @@
 /**
- * Recent Imagery readout for the right rail (`#recent-imagery-panel`). The
- * body is a fixed stack in which no block changes height and no control
- * moves, whatever the state: box actions, a notice line, the strip of day
- * cards and its hint line, the selection bar (mode, the two slot rows),
- * opacity, SWAP and export, then a collapsed DETAILS card for every note and
+ * Recent Imagery's list in Context. It reports layer presence and renders
+ * the box actions, notice, paged day list, selection bar, opacity, SWAP,
+ * export, and the collapsed DETAILS card for every note and
  * hedge. The adapter computes the view from the layer's snapshot and renders
  * the RecentImageryReadout component; box actions, export and DETAILS are
  * rail-card blocks and cards. Source toggles live on the data-panel row.
  */
-import { h, render as renderVue } from 'vue';
-import {
-  formatNumber,
-  msg,
-  onLocaleChange,
-  t,
-  tn,
-  translateKnown,
-} from '../i18n/index.js';
-import { createImagerySplit } from './imagerySplit.js';
+import { h, nextTick, render as renderVue, watch } from 'vue';
+
+export { localizeNotice } from './recentImagery/notices.js';
+import { formatNumber, msg, onLocaleChange, t } from '../i18n/index.js';
+import { createImagerySplit, globeSplitTarget } from './imagerySplit.js';
 import RecentImageryReadout from './recentImagery/RecentImageryReadout.vue';
+import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
+import { listCardMemory } from './kit/ContextListCard.vue';
 import {
   PRODUCTS,
+  boxKey,
   hhmm,
+  nonCrossingBoxes,
+  siteCloudPct,
   wvsSnapshotUrl,
 } from '../layers/recentImagery/model.js';
 import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
-import { formatQuantity } from './unitLabels.js';
-import { pointerOwnerName } from '../data/pointerOwnerNames.js';
-
-const PANEL_ID = 'recent-imagery-panel';
-const OVERVIEW_MIN_BOX_KM = 25;
-const ESRI_NOTE = msg('Imagery on Esri · Google 3D returns when cleared');
-
-// The layer keeps its notices and box refusals in English (AI tools read the
-// same snapshot); translate the ones we write, show anything else as it came.
-const LAYER_NOTICES = new Set([
+import {
+  ARCHIVE_SATELLITES,
+  ARCHIVE_SATELLITE_IDS,
+} from '../data/archiveSatellites.js';
+import {
   ESRI_NOTE,
-  msg('Box and images cleared'),
-  msg('Search cancelled'),
-  msg('Esri map unavailable · no swipe'),
-  msg('Swipe needs a globe map'),
-  msg('Imagery stays on Esri · CLEAR to use Google 3D'),
-  // Box refusals the layer writes itself (layers/recentImagery/index.js).
-  msg('Point the camera at the ground to use the view'),
-  msg('That point cannot anchor a box'),
-]);
-// Refusals with a value in them (layers/recentImagery/model.js and
-// imageryBoxTool.js); fixed refusals there are msg() text for translateKnown.
-const TOO_LARGE = /^(Box|View) is ([\d,]+) km wide · limit ([\d,]+) km$/;
-const POLAR = /^Imagery stops at ±([\d.]+)° latitude$/;
-const POINTER_BUSY = /^(.+) is using the pointer — close it first$/;
+  runWording,
+  clearDayNote,
+  localizeNotice,
+} from './recentImagery/notices.js';
+import { canvasOf, findFrame, findGlobe } from '../render/rendererOf.js';
+import { watchContextListBody } from './contextListBody.js';
 
-/**
- * The notice line in the UI language: notices and box refusals arrive in
- * English. Exported for tests.
- * @param {string} text
- * @returns {string}
- */
-export function localizeNotice(text) {
-  if (!text) return '';
-  if (LAYER_NOTICES.has(text)) return t(text);
-  const polar = POLAR.exec(text);
-  if (polar)
-    return t('Imagery stops at ±{limit}° latitude', {
-      limit: formatNumber(Number(polar[1]), {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }),
-    });
-  const busy = POINTER_BUSY.exec(text);
-  if (busy)
-    return t('{owner} is using the pointer — close it first', {
-      owner: translateKnown(pointerOwnerName(busy[1])),
-    });
-  const tooLarge = TOO_LARGE.exec(text);
-  if (!tooLarge) return translateKnown(text);
-  const values = {
-    size: formatQuantity(Number(tooLarge[2].replace(/,/g, '')), 'km', {
-      useGrouping: true,
-    }),
-    limit: formatQuantity(Number(tooLarge[3].replace(/,/g, '')), 'km', {
-      useGrouping: true,
-    }),
-  };
-  return tooLarge[1] === 'Box'
-    ? t('Box is {size} wide · limit {limit}', values)
-    : t('View is {size} wide · limit {limit}', values);
-}
+/** Layer reads, which change nothing for the readout to show. */
+const LAYER_READS = new Set([
+  'getSnapshot',
+  'takePanelChanges',
+  'subscribe',
+  'setToolHandler',
+]);
+/** Changes a readout shows without a full render. */
+const LIGHT_CHANGES = new Set(['split', 'alpha', 'thumbnail']);
+
+const OVERVIEW_MIN_BOX_KM = 25;
 const MODE_LABELS = [
   ['image', msg('IMAGE')],
   ['basemap', msg('VS BASEMAP')],
@@ -98,31 +58,66 @@ const START_HERE_TITLES = {
   partial: msg('Newest day with imagery for this box · partial coverage'),
   overview: msg('Newest daily overview for this box'),
 };
+/** A 10 m clear day measured at the site: its cloud is the box's own. */
+const START_HERE_CLEAR_HERE = msg('Newest low-cloud day for this box');
+
+/**
+ * START HERE's title for the recommended day's reason. Exported for tests.
+ * @param {{ reason: string, site?: boolean }} recommended
+ * @returns {string}
+ */
+export function startHereTitle(recommended) {
+  return t(
+    recommended.reason === 'clear' && recommended.site
+      ? START_HERE_CLEAR_HERE
+      : START_HERE_TITLES[recommended.reason] ||
+          msg('Newest day with imagery for this box'),
+  );
+}
 const START_HERE_REASONS = {
   clear: msg('newest clear day'),
   cloudy: msg('newest day (cloudy)'),
   partial: msg('newest day (partial coverage)'),
   overview: msg('newest overview'),
 };
+const START_HERE_PREFERRED_TITLE = msg(
+  '10 m day preferred over a newer 30 m day for this box',
+);
+const START_HERE_PREFERRED_REASON = msg('10 m preferred over a newer 30 m day');
+
+/** START HERE picked a 10 m day in place of a newer 30 m day. */
+function tenMetrePreferred(snapshot) {
+  return Boolean(snapshot.recommended?.finer);
+}
+
 const PLACEHOLDERS = {
   empty: msg('No imagery'),
   error: msg('Unavailable'),
   present: msg('Loading'),
 };
 const KEY_STEPS = {
+  ArrowUp: (index) => index - 1,
+  ArrowDown: (index) => index + 1,
   ArrowLeft: (index) => index - 1,
   ArrowRight: (index) => index + 1,
   Home: () => 0,
   End: (index, total) => total - 1,
 };
 
-// Remounting must not reopen a panel the user already collapsed.
-const appearedDocuments = new WeakSet();
-
-const sensorLine = (product) =>
-  PRODUCTS[product]
-    ? `${t(PRODUCTS[product].name)} · ${displayMetres(PRODUCTS[product].resolutionM)}`
-    : product || '';
+const satelliteName = (id) => ARCHIVE_SATELLITES[id]?.name ?? id;
+/**
+ * A day's satellites and detail ("Sentinel-2B · 10 m"); the product's name
+ * when they are unknown, and for the daily overview.
+ */
+const sensorLine = (candidate) => {
+  const spec = PRODUCTS[candidate?.product];
+  if (!spec) return candidate?.product || '';
+  const names =
+    candidate.product === 'VIIRS'
+      ? []
+      : (candidate.satellites ?? []).map(satelliteName);
+  return `${names.length ? names.join(' + ') : t(spec.name)} · ${displayMetres(spec.resolutionM)}`;
+};
 const utcTime = (iso) => (hhmm(iso) ? `${hhmm(iso)}Z` : '');
 const longerSideKm = (size) =>
   Math.max(Number(size?.width) || 0, Number(size?.height) || 0);
@@ -141,20 +136,82 @@ function coverageText(coverage) {
   return t('unknown');
 }
 
-function cloudText(candidate) {
+/** A confirmed-empty side means partial coverage. An unanswered side leaves coverage unknown. */
+function shownCoverage(candidate, box) {
+  const { status, availableBoxes, emptyBoxes } = candidate.thumbnail ?? {};
+  const halves = nonCrossingBoxes(box).length;
+  if (emptyBoxes?.length && emptyBoxes.length < halves) return 'partial';
+  if (
+    status !== 'present' ||
+    !Array.isArray(availableBoxes) ||
+    availableBoxes.length >= halves
+  )
+    return candidate.coverage;
+  return 'unknown';
+}
+
+/**
+ * A card's cloud line: a 10 m day's cloud over the box once measured, else
+ * its tile figure named as the tile's; an HLS day's scene figure. Exported
+ * for tests.
+ * @param {object} candidate
+ * @returns {string}
+ */
+export function cloudText(candidate) {
   if (candidate.thumbnail?.status === 'empty') return t('no imagery');
+  const here = siteCloudPct(candidate);
+  if (here !== null)
+    return t('{percent}% cloud here', { percent: Math.round(here) });
   if (!candidate.cloud) return t('cloud unknown');
   const min = Math.round(candidate.cloud.min);
   const max = Math.round(candidate.cloud.max);
+  if (PRODUCTS[candidate.product]?.cog)
+    return min === max
+      ? t('{percent}% tile cloud', { percent: min })
+      : t('{min}–{max}% tile cloud', { min, max });
   return min === max
     ? t('{percent}% cloud', { percent: min })
     : t('{min}–{max}% cloud', { min, max });
 }
 
-function countText(snapshot) {
-  if (!snapshot.box) return t('NO BOX');
-  if (snapshot.searching) return t('SEARCHING');
-  return tn(snapshot.candidates.length, '{count} DAY', '{count} DAYS');
+/**
+ * The cloud figure a card's bar draws, 0–100: the one its text names, the
+ * higher end of a range; null when the day has no imagery or no figure.
+ * Exported for tests.
+ * @param {object} candidate
+ * @returns {number | null}
+ */
+export function cloudPercent(candidate) {
+  if (candidate.thumbnail?.status === 'empty') return null;
+  const here = siteCloudPct(candidate);
+  const value = here ?? candidate.cloud?.max ?? null;
+  return Number.isFinite(value)
+    ? Math.min(100, Math.max(0, Math.round(value)))
+    : null;
+}
+
+/**
+ * A card's short cloud figure beside its bar: the measured figure, else the
+ * tile or scene range as a range; "?" when unknown; null with no imagery.
+ * The card's title carries the whole line (cloudText). Exported for tests.
+ * @param {object} candidate
+ * @returns {string | null}
+ */
+export function cloudFigure(candidate) {
+  if (candidate.thumbnail?.status === 'empty') return null;
+  const here = siteCloudPct(candidate);
+  if (here !== null) return `${Math.round(here)}%`;
+  if (!candidate.cloud) return '?';
+  const min = Math.round(candidate.cloud.min);
+  const max = Math.round(candidate.cloud.max);
+  return min === max ? `${min}%` : `${min}–${max}%`;
+}
+
+/** The tab's count: the days found in the box, none before a search ends. */
+function dayCount(snapshot) {
+  return snapshot.box && !snapshot.searching
+    ? snapshot.candidates.length
+    : null;
 }
 
 /** The one-line hint under the strip: the next thing to do, per state. */
@@ -162,7 +219,10 @@ function hintText(snapshot) {
   if (snapshot.zoomToFit) return t('Zoom in or draw a smaller box');
   if (!snapshot.box) return t('Select a box or use the view');
   if (snapshot.searching) return t('Searching the last 30 days');
-  if (!snapshot.candidates.length) return t('No days to show for this box');
+  if (!snapshot.candidates.length)
+    return snapshot.error
+      ? t('Unavailable')
+      : t('No days to show for this box');
   const { mode, pins, shown } = snapshot;
   if (shown.swipe !== 'none') return t('Drag the divider · SWAP trades sides');
   if (mode === 'ab') {
@@ -194,8 +254,8 @@ function revealCard(scroller, card) {
 
 /**
  * Mount the readout into the panel body.
- * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function }} deps
- * @returns {{ root: HTMLElement, exportImage: (slot?: 'a' | 'b') => Promise<boolean>, destroy: () => void } | null}
+ * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function, placeControls?: boolean, onPresence: (state: ?{count: ?number}) => void }} deps
+ * @returns {{ root: HTMLElement, exportImage: (slot?: 'a' | 'b') => Promise<boolean>, update: () => void, destroy: () => void } | null}
  */
 export function createRecentImageryPanel({
   container,
@@ -206,50 +266,90 @@ export function createRecentImageryPanel({
   fetchImpl = globalThis.fetch?.bind(globalThis),
   createObjectUrl = (blob) => URL.createObjectURL(blob),
   revokeObjectUrl = (url) => URL.revokeObjectURL(url),
-  requestRender = () => viewer?.scene?.requestRender?.(),
+  requestRender = () => findFrame(viewer)?.requestRender('recent-imagery'),
+  placeControls = true,
+  onPresence,
 } = {}) {
   const document = container?.ownerDocument;
   if (!document?.createElement || !layer) return null;
-  const panel = document.getElementById?.(PANEL_ID) || null;
-  const count = document.getElementById?.(`${PANEL_ID}-count`) || null;
+  // The readout follows the layer through the layer panel, which calls
+  // `update` on its next frame after the layer invalidates it. The readout's
+  // own actions show at once: each layer call it makes applies what the call
+  // changed before the handler goes on (a key moves the focus, then scrolls
+  // to it).
+  const source = layer;
+  layer = new Proxy(source, {
+    get(target, key) {
+      const value = target[key];
+      if (typeof value !== 'function' || LAYER_READS.has(key)) return value;
+      return (...args) => {
+        const result = value.apply(target, args);
+        applyChanges();
+        return result;
+      };
+    },
+  });
 
   const listeners = [];
   const listen = (target, type, handler, options) => {
     target.addEventListener(type, handler, options);
     listeners.push([target, type, handler, options]);
   };
-  const set = (node, key, value) => {
-    if (node[key] !== value) node[key] = value;
-  };
 
   // ---- state ------------------------------------------------------------
   let snapshot = layer.getSnapshot();
+  // Only an explicit row, chip or keyboard pick advances the day guide.
+  // Its preview can arrive later when the thumbnail probe settles.
+  let dayPick = null;
+  let dayPickNumber = 0;
   let split = null;
   let splitSignature = '';
   let exportError = null;
+  // A day clicked while still being checked, `{key, a, box}`: shown once it
+  // proves to have imagery, so the pass on the map stays until then; dropped
+  // if A or the box changed meanwhile (`a`, `box`: A's key and the box then).
+  let pendingShow = null;
   const exporting = new Set();
+  /** Cancels the exports the worker is drawing, when the panel goes. */
+  const exportAborts = new Set();
   let destroyed = false;
   let detailsOpen = false;
   let stripKeys = '';
   // Days whose thumbnail has been shown: their image stays, hidden when gone.
   const imaged = new Set();
 
+  // Painted only while displayed (contextListBody.js); either way a full render.
+  const body = watchContextListBody(container, 'recent-imagery', () =>
+    render(),
+  );
+
   // The readout patches synchronously, so it can be measured at once. Once
   // destroyed nothing paints: a late export would mount it again.
-  const paint = () =>
-    !destroyed &&
+  const paint = ({ force = false } = {}) => {
+    if (destroyed || body.defer(force)) return;
     renderVue(
       h(RecentImageryReadout, {
         view: buildView(),
         modes: MODE_LABELS,
         onOpenDetails,
+        onDrawArea,
         onSetMode: (mode) => layer.setMode(mode),
+        onSetSatellite: (name) =>
+          layer.setParams({
+            satellite:
+              ARCHIVE_SATELLITE_IDS.find((id) => satelliteName(id) === name) ??
+              'any',
+          }),
       }),
       container,
     );
-  paint();
+  };
+  paint({ force: true });
   const root = container.lastElementChild;
-  const strip = root.querySelector('#ri-strip');
+  // The list card's page and page size: the days on it get thumbnails.
+  const page = listCardMemory('recent-imagery');
+  /** The START HERE day the strip last turned to. */
+  let pagedStartHere = null;
   const zoomIn = root.querySelector('#ri-zoom-in');
   const swap = root.querySelector('#ri-swap');
   const opacity = root.querySelector('#ri-opacity');
@@ -269,7 +369,35 @@ export function createRecentImageryPanel({
   }
 
   // ---- box actions ------------------------------------------------------
+  /** The list's draw action: start the box tool, as SELECT BOX does. */
+  function onDrawArea() {
+    if (destroyed || !tool || tool.isActive()) return;
+    exportError = null;
+    tool.start();
+  }
+
+  /**
+   * Show clouds: Sentinel-2's cloud map hatched over the shown days. A day
+   * with none keeps the button, unpressable, and says why in its tooltip.
+   */
+  function cloudsView() {
+    const available = Boolean(snapshot.cloudsAvailable);
+    // Left on, it waits for the next day with a cloud map.
+    const shown = available && Boolean(snapshot.showClouds);
+    return {
+      available,
+      shown,
+      label: !available
+        ? t('Clouds can be shown on Sentinel-2 days only')
+        : shown
+          ? t('Hide clouds')
+          : t('Show clouds'),
+    };
+  }
+
   function actionsView() {
+    // A workflow run sets the area; its readout has no place buttons.
+    if (!placeControls) return [];
     return [
       {
         id: 'box',
@@ -288,7 +416,7 @@ export function createRecentImageryPanel({
           },
           {
             id: 'use-view',
-            label: t('USE VIEW'),
+            label: t(RI_BUTTON_LABELS.useView),
             title: t('Use the current view as the box'),
             onClick: () => {
               exportError = null;
@@ -313,9 +441,9 @@ export function createRecentImageryPanel({
   // ---- notice -----------------------------------------------------------
   function noticeView() {
     const warning = snapshot.boxError || snapshot.error || exportError;
-    const text = localizeNotice(
-      warning || snapshot.notice || (snapshot.borrowedEsri ? ESRI_NOTE : ''),
-    );
+    const raw =
+      warning || snapshot.notice || (snapshot.borrowedEsri ? ESRI_NOTE : '');
+    const text = localizeNotice(placeControls ? raw : runWording(raw));
     return {
       text,
       warn: Boolean(warning),
@@ -325,8 +453,8 @@ export function createRecentImageryPanel({
     };
   }
 
-  // ---- strip ------------------------------------------------------------
-  function cardView(candidate, index) {
+  // ---- days -------------------------------------------------------------
+  function cardView(candidate, index, preferred) {
     const day = displayDay(candidate.day);
     const ab = snapshot.mode === 'ab';
     const focused = index === snapshot.focusIndex;
@@ -365,7 +493,6 @@ export function createRecentImageryPanel({
         : '';
     return {
       key: candidate.key,
-      id: `ri-card-${index}`,
       focused,
       pinned: Boolean(candidate.pinned),
       preview: Boolean(candidate.preview),
@@ -378,18 +505,19 @@ export function createRecentImageryPanel({
         : t('Checking'),
       flag,
       start: recommended
-        ? t(
-            START_HERE_TITLES[snapshot.recommended.reason] ||
-              msg('Newest day with imagery for this box'),
-          )
+        ? preferred
+          ? t(START_HERE_PREFERRED_TITLE)
+          : startHereTitle(snapshot.recommended)
         : '',
       date: day,
-      sensor: sensorLine(candidate.product),
+      sensor: sensorLine(candidate),
       cloud: cloudText(candidate),
+      cloudPct: cloudPercent(candidate),
+      cloudFigure: cloudFigure(candidate),
       chips,
       ariaLabel: [
         day,
-        sensorLine(candidate.product),
+        sensorLine(candidate),
         cloudText(candidate),
         ...[recommended ? t('start here') : '', state].filter(Boolean),
       ].join(' · '),
@@ -398,71 +526,94 @@ export function createRecentImageryPanel({
 
   function stripView() {
     const candidates = snapshot.candidates;
-    // A day that leaves the strip loses its image with its card.
+    const preferred = tenMetrePreferred(snapshot);
+    // A day that leaves the list loses its image with its row.
     const keys = new Set(candidates.map((candidate) => candidate.key));
     for (const key of imaged) if (!keys.has(key)) imaged.delete(key);
+    // With no box the list offers the box tool itself; while it draws, the
+    // list says how.
+    const draw = !candidates.length && !snapshot.box && !snapshot.toolActive;
+    const failed = Boolean(snapshot.box && snapshot.error);
+    // Over 200 km no Sentinel-2 day is searched: one greyed row says why.
+    const narrow =
+      snapshot.box && snapshot.sources.s2 && !snapshot.tenMetreAllowed
+        ? t('Narrow the box to 200 km for 10 m')
+        : '';
     return {
-      cards: candidates.map(cardView),
-      empty: candidates.length
-        ? ''
-        : !snapshot.box
-          ? t('No box')
-          : snapshot.searching
-            ? t('Searching')
+      narrow,
+      cards: candidates.map((candidate, index) =>
+        cardView(candidate, index, preferred),
+      ),
+      // Calendar days: two products on one day are one day.
+      days: new Set(candidates.map((candidate) => candidate.day)).size,
+      state: candidates.length
+        ? 'ready'
+        : snapshot.searching
+          ? 'loading'
+          : failed
+            ? 'failed'
+            : 'empty',
+      tone: snapshot.searching ? 'loading' : failed ? 'unavailable' : 'nominal',
+      draw: draw
+        ? { label: t('Draw an area to see recent passes ›'), disabled: !tool }
+        : null,
+      empty: !snapshot.box
+        ? t('Drag a box on the map (Esc cancels)')
+        : snapshot.satelliteHiddenCount
+          ? `${satelliteName(snapshot.satellite)} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
+          : snapshot.cloudHiddenCount
+            ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenCount })}`
             : snapshot.hiddenCount
               ? t('Every day is empty here')
-              : !snapshot.sources.hls && !snapshot.sources.viirs
+              : !snapshot.sources.s2 &&
+                  !snapshot.sources.hls &&
+                  !snapshot.sources.viirs
                 ? t('Sources off')
                 : t('No imagery'),
-      activeDescendant: candidates[snapshot.focusIndex]
-        ? `ri-card-${snapshot.focusIndex}`
-        : null,
-      searching: Boolean(snapshot.searching),
     };
   }
 
-  /** The strip's day cards by key. */
-  const cardNodes = () =>
-    new Map(
-      [...strip.querySelectorAll('.ri-card')].map((node) => [
-        node.dataset.key,
-        node,
-      ]),
-    );
-
   /**
-   * Keyboard only: slide the strip until the focused card is in view. Only
-   * `strip.scrollLeft` moves — `scrollIntoView` would also scroll the body.
+   * The satellite chips above the days, as the camera list's city chips:
+   * All and the satellites the days came from, by name; none while the days
+   * come from one satellite and none is chosen.
    */
-  function scrollFocusedIntoView() {
-    const focus = snapshot.candidates[snapshot.focusIndex];
-    const card = focus ? cardNodes().get(focus.key) : null;
-    const left = Number(card?.offsetLeft) || 0;
-    const width = Number(card?.offsetWidth) || 0;
-    const viewLeft = Number(strip.scrollLeft) || 0;
-    const viewWidth = Number(strip.clientWidth) || 0;
-    if (!width || !viewWidth) return;
-    if (left < viewLeft) strip.scrollLeft = left;
-    else if (left + width > viewLeft + viewWidth)
-      strip.scrollLeft = left + width - viewWidth;
+  function satelliteView() {
+    const chosen = snapshot.satellite ?? null;
+    const ids = snapshot.satellites ?? [];
+    if (!chosen && ids.length < 2) return null;
+    return {
+      names: (chosen && !ids.includes(chosen) ? [...ids, chosen] : ids).map(
+        satelliteName,
+      ),
+      chosen: chosen ? satelliteName(chosen) : '',
+    };
   }
 
+  /** Tell the layer which days the list's page shows. */
   function reportVisibleRange() {
-    const width = Number(strip.clientWidth) || 0;
-    if (!width || !snapshot.candidates.length) return;
-    const left = Number(strip.scrollLeft) || 0;
-    let first = null;
-    let last = null;
-    const nodes = cardNodes();
-    snapshot.candidates.forEach((candidate, index) => {
-      const card = nodes.get(candidate.key);
-      const start = Number(card?.offsetLeft) || 0;
-      const end = start + (Number(card?.offsetWidth) || 0);
-      if (!card || end < left || start > left + width) return;
-      first ??= index;
-      last = index;
-    });
-    if (first !== null) layer.setVisibleRange(first, last);
+    const total = snapshot.candidates.length;
+    if (destroyed || !total) return;
+    const pages = Math.ceil(total / page.size);
+    const first = Math.min(page.page, pages - 1) * page.size;
+    layer.setVisibleRange(first, Math.min(total, first + page.size) - 1);
+  }
+  const stopPaging = watch(
+    () => [page.page, page.size],
+    () => reportVisibleRange(),
+  );
+
+  /** Keyboard only: turn to the page with day `index` and focus its row. */
+  async function focusRow(index) {
+    page.page = Math.floor(index / page.size);
+    const key = snapshot.candidates[index]?.key;
+    await nextTick();
+    const row = [...root.querySelectorAll('.ri-card')].find(
+      (card) => card.dataset.key === key,
+    );
+    const button = row?.querySelector('.ri-card-open');
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   // ---- selection bar ----------------------------------------------------
@@ -522,6 +673,9 @@ export function createRecentImageryPanel({
 
   function exportsView() {
     const ab = snapshot.mode === 'ab';
+    const crossing = Boolean(
+      snapshot.box && snapshot.box.west > snapshot.box.east,
+    );
     return [
       {
         id: 'export',
@@ -531,10 +685,12 @@ export function createRecentImageryPanel({
           label: ab
             ? t('EXPORT {slot}', { slot: slotId.toUpperCase() })
             : t('EXPORT'),
-          title: ab
-            ? t('Download {slot} as a PNG', { slot: slotId.toUpperCase() })
-            : t('Download the image as a PNG'),
-          disabled: !exportTarget(slotId) || exporting.has(slotId),
+          title: crossing
+            ? t('Select one side of the dateline')
+            : ab
+              ? t('Download {slot} as a PNG', { slot: slotId.toUpperCase() })
+              : t('Download the image as a PNG'),
+          disabled: crossing || !exportTarget(slotId) || exporting.has(slotId),
           reserved: slotId === 'b' ? !ab : undefined,
           onClick: () => void exportImage(slotId),
         })),
@@ -572,7 +728,9 @@ export function createRecentImageryPanel({
           }),
         );
       times.push(
-        t('Coverage {coverage}', { coverage: coverageText(focus.coverage) }),
+        t('Coverage {coverage}', {
+          coverage: coverageText(shownCoverage(focus, snapshot.box)),
+        }),
       );
       lines.push({ id: 'acquired', text: times.join(' · ') });
       (focus.granules || []).forEach((granule, index) => {
@@ -586,11 +744,14 @@ export function createRecentImageryPanel({
         });
       });
     }
-    const reason = START_HERE_REASONS[snapshot.recommended?.reason];
-    if (reason)
+    const note = clearDayNote(snapshot);
+    const reason = tenMetrePreferred(snapshot)
+      ? START_HERE_PREFERRED_REASON
+      : START_HERE_REASONS[snapshot.recommended?.reason];
+    if (note || reason)
       lines.push({
         id: 'start',
-        text: t('START HERE · {reason}', { reason: t(reason) }),
+        text: t('START HERE · {reason}', { reason: note || t(reason) }),
       });
     for (const [index, note] of snapshot.notes.entries())
       lines.push({ id: `note-${index}`, text: note, muted: true });
@@ -605,13 +766,6 @@ export function createRecentImageryPanel({
         text: t('Daily overview shows little detail in a box this small'),
         muted: true,
       });
-    lines.push({
-      id: 'credit',
-      text: t(
-        'Imagery: NASA GIBS and Worldview · HLS (Sentinel-2, Landsat 8/9) and VIIRS',
-      ),
-      muted: true,
-    });
     return lines;
   }
 
@@ -657,11 +811,21 @@ export function createRecentImageryPanel({
   }
 
   function buildView() {
+    // A pinned day counts once its image is on the map (B only in A / B).
+    const pickedKey = dayPick?.slot
+      ? snapshot.shown[dayPick.slot]
+      : snapshot.preview.key;
     return {
       hidden: !snapshot.enabled,
+      // In a run (Context ▸ Runs) the readout labels its sections itself.
+      inRun: !placeControls,
       mode: snapshot.mode,
+      days: dayCount(snapshot),
+      dayPick: dayPickNumber,
+      dayPickShown: dayPick && pickedKey === dayPick.key,
       actions: actionsView(),
       notice: noticeView(),
+      satellite: satelliteView(),
       strip: stripView(),
       hint: hintText(snapshot),
       slots: slotsView(),
@@ -671,8 +835,18 @@ export function createRecentImageryPanel({
         live: Boolean(snapshot.comparison.active),
         pressed: Boolean(snapshot.comparison.active && snapshot.swapped),
       },
+      clouds: cloudsView(),
       exports: exportsView(),
       details: detailsView(),
+      // A preview or the box tool to undo: Esc is the readout's, not
+      // Context's (which would clear its pick with the same key press).
+      ownsEscape: Boolean(
+        pendingShow ||
+        snapshot.preview.key ||
+        snapshot.preview.pending ||
+        snapshot.toolActive ||
+        tool?.isActive(),
+      ),
     };
   }
 
@@ -683,7 +857,7 @@ export function createRecentImageryPanel({
     const swapped = Boolean(snapshot.swapped);
     const a = snapshot.candidates.find((c) => c.key === snapshot.shown.a);
     const b = snapshot.candidates.find((c) => c.key === snapshot.shown.b);
-    const describe = (c) => (c ? `${sensorLine(c.product)} · ${c.day}` : '');
+    const describe = (c) => (c ? `${sensorLine(c)} · ${c.day}` : '');
     // The two sides as [label, title, spoken name]; SWAP trades them.
     const sides = [
       basemap ? [t('IMAGE'), describe(a), t('image')] : ['A', describe(a), 'A'],
@@ -702,7 +876,7 @@ export function createRecentImageryPanel({
     }
     if (!live || split || destroyed) return;
     split = createSplit({
-      scene: viewer?.scene,
+      scene: globeSplitTarget(findGlobe(viewer)),
       initialValue: snapshot.split,
       id: 'recent-imagery-split-line',
       handleClass: 'recent-imagery-split-handle',
@@ -723,7 +897,7 @@ export function createRecentImageryPanel({
           right: rightPercent,
         }),
       getViewportWidth: () =>
-        Number(viewer?.scene?.canvas?.clientWidth) ||
+        Number(canvasOf(viewer)?.clientWidth) ||
         Number(document.documentElement?.clientWidth) ||
         0,
       onChange: (value) => layer.setSplit(value),
@@ -732,21 +906,18 @@ export function createRecentImageryPanel({
     split?.setValue(snapshot.split);
   }
 
-  // ---- panel ------------------------------------------------------------
+  // ---- presence ---------------------------------------------------------
+  // With no box there is nothing to count, and the tab says why.
   function renderPanel() {
-    const hidden = !snapshot.enabled;
-    if (panel) set(panel, 'hidden', hidden);
-    if (count) set(count, 'textContent', hidden ? '' : countText(snapshot));
-    if (hidden || !panel || appearedDocuments.has(document)) return;
-    appearedDocuments.add(document);
-    // First appearance opens the panel unless a stored or shared collapse
-    // choice exists (marked by the panel chrome when it restored the state).
-    const preference = panel.dataset?.collapsedPreference;
-    if (
-      panel.classList.contains('collapsed') &&
-      (preference === undefined || preference === 'default')
-    )
-      panel.querySelector?.(`[data-collapse-target="${PANEL_ID}"]`)?.click();
+    onPresence(
+      !snapshot.enabled
+        ? null
+        : snapshot.box
+          ? !snapshot.searching && !snapshot.candidates.length && snapshot.error
+            ? { count: null, reason: t('Unavailable') }
+            : { count: dayCount(snapshot) }
+          : { count: null, reason: t('no area') },
+    );
   }
 
   function render() {
@@ -762,13 +933,8 @@ export function createRecentImageryPanel({
   }
 
   // ---- export -----------------------------------------------------------
-  async function exportImage(slotId = 'a') {
-    const candidate = exportTarget(slotId);
-    if (destroyed || !candidate || !snapshot.box || exporting.has(slotId))
-      return false;
-    exporting.add(slotId);
-    exportError = null;
-    preserveScroll(paint);
+  /** The box's Worldview snapshot of an HLS or VIIRS day, as a blob. */
+  async function worldviewSnapshot(candidate) {
     // The snapshot is plate carrée: keep the box's degree aspect, with the
     // longer side at the size limit.
     const size = longerSideKm(snapshot.boxSizeKm) > 25 ? 2048 : 1024;
@@ -782,23 +948,45 @@ export function createRecentImageryPanel({
       1,
       Math.round(size * Math.min(1, spanLat / spanLon)),
     );
+    const response = await fetchImpl(
+      wvsSnapshotUrl({
+        product: candidate.product,
+        day: candidate.day,
+        box: snapshot.box,
+        width,
+        height,
+      }),
+    );
+    if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
+    return response.blob();
+  }
+
+  async function exportImage(slotId = 'a') {
+    const candidate = exportTarget(slotId);
+    if (destroyed || !candidate || !snapshot.box || exporting.has(slotId))
+      return false;
+    exporting.add(slotId);
+    exportError = null;
+    preserveScroll(paint);
+    const abort = new AbortController();
+    exportAborts.add(abort);
     try {
-      const response = await fetchImpl(
-        wvsSnapshotUrl({
-          product: candidate.product,
-          day: candidate.day,
-          box: snapshot.box,
-          width,
-          height,
-        }),
-      );
-      if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
-      const blob = await response.blob();
+      // A Sentinel-2 day is drawn by the layer's COG worker; the others come
+      // from Worldview.
+      let blob;
+      const fileName = `recent-imagery-${candidate.product}-${candidate.day}.png`;
+      if (PRODUCTS[candidate.product]?.cog) {
+        const bytes = await layer.exportImage(candidate, {
+          signal: abort.signal,
+        });
+        if (!bytes) throw new Error(t('No imagery in the box'));
+        blob = new Blob([bytes], { type: 'image/png' });
+      } else blob = await worldviewSnapshot(candidate);
       if (destroyed) return false;
       const href = createObjectUrl(blob);
       const anchor = document.createElement('a');
       anchor.href = href;
-      anchor.download = `recent-imagery-${candidate.product}-${candidate.day}.png`;
+      anchor.download = fileName;
       anchor.hidden = true;
       document.body.appendChild(anchor);
       try {
@@ -815,27 +1003,43 @@ export function createRecentImageryPanel({
         });
       return false;
     } finally {
+      exportAborts.delete(abort);
       exporting.delete(slotId);
       if (!destroyed) preserveScroll(paint);
     }
   }
 
   // ---- input ------------------------------------------------------------
-  /** Escape clears the preview, then cancels the box tool, then blurs. */
+  /** Escape drops a pending show and clears the preview, then cancels the box tool. */
   function escape() {
-    if (layer.clearPreview()) return true;
+    const pending = dropPendingShow();
+    if (layer.clearPreview() || pending) return true;
     if (tool?.isActive()) {
       tool.cancel('escape');
       return true;
     }
-    strip.blur();
     return false;
+  }
+
+  function recordDayPick(key, slot = null) {
+    dayPick = { key, slot };
+    dayPickNumber++;
+  }
+
+  /** Drop the day clicked while being checked; the readout paints again, so it no longer claims Escape. True when one was pending. */
+  function dropPendingShow() {
+    if (!pendingShow) return false;
+    pendingShow = null;
+    preserveScroll(paint);
+    return true;
   }
 
   function pin(slotId, key) {
     if (!key) return;
     if (slotId === 'b' && snapshot.mode !== 'ab') return;
     exportError = null;
+    dropPendingShow();
+    recordDayPick(key, slotId);
     layer.toggleAssignment(slotId, key);
   }
 
@@ -845,22 +1049,65 @@ export function createRecentImageryPanel({
     const card = target?.closest?.('.ri-card');
     if (chip && card) {
       if (!chip.disabled) pin(chip.dataset.slot, card.dataset.key);
-      strip.focus({ preventScroll: true });
       return;
     }
-    if (card) {
+    // A day's tile shows it as A. In A / B it pins the first empty side, A
+    // then B, so a satellite filter cannot take it away; with both pinned it
+    // previews, and the A and B chips pick the side.
+    if (card && target.closest('.ri-card-open')) {
       exportError = null;
-      layer.preview(card.dataset.key);
-      strip.focus({ preventScroll: true });
+      dropPendingShow();
+      const key = card.dataset.key;
+      const show = card.querySelector('.ri-chip[data-slot="a"]');
+      const pins = snapshot.pins ?? {};
+      const pinned = [pins.a?.key, pins.b?.key];
+      if (snapshot.mode === 'ab' && show && !show.disabled) {
+        if (pinned.includes(key)) return;
+        const side = !pinned[0] ? 'a' : !pinned[1] ? 'b' : null;
+        if (side) {
+          recordDayPick(key, side);
+          layer.setAssignment(side, key);
+          return;
+        }
+      }
+      if (snapshot.mode === 'ab' || !show || show.disabled) {
+        recordDayPick(key);
+        layer.preview(key);
+        return;
+      }
+      const day = snapshot.candidates.find((c) => c.key === key);
+      if (day?.drapable || !snapshot.shown.a) {
+        recordDayPick(key, 'a');
+        layer.setAssignment('a', key);
+      } else {
+        // Still being checked while a pass shows (pinned or previewed): it
+        // stays until this day proves to have imagery (applyChanges), and a
+        // day found empty drops it.
+        pendingShow = {
+          key,
+          a: snapshot.pins.a.key,
+          box: snapshot.box ? boxKey(snapshot.box) : '',
+        };
+        recordDayPick(key);
+        layer.preview(key);
+      }
       return;
     }
     if (target?.closest?.('.ri-swap') && !swap.disabled) {
       layer.swapSides?.();
       return;
     }
+    const clouds = target?.closest?.('.ri-clouds');
+    if (clouds) {
+      if (clouds.getAttribute('aria-disabled') !== 'true')
+        layer.setShowClouds?.(!snapshot.showClouds);
+      return;
+    }
     const unpin = target?.closest?.('.ri-unpin');
-    if (unpin && !unpin.disabled)
+    if (unpin && !unpin.disabled) {
+      dropPendingShow();
       layer.setAssignment(unpin.dataset.unpin, null);
+    }
     // The layer owns the camera flight; the panel only asks.
     if (target?.closest?.('.ri-zoom-in') && !zoomIn.disabled)
       layer.zoomToFit?.();
@@ -870,22 +1117,34 @@ export function createRecentImageryPanel({
     if (event.target === opacity) layer.setAlpha(Number(opacity.value) / 100);
   });
 
-  listen(strip, 'keydown', (event) => {
-    const total = snapshot.candidates.length;
-    const index = snapshot.focusIndex || 0;
-    const focus = snapshot.candidates[index];
+  listen(root, 'keydown', (event) => {
     if (event.key === 'Escape') {
-      event.preventDefault();
-      escape();
+      // An outer handler (Context, on the way down) took this Esc already.
+      if (
+        !event.defaultPrevented &&
+        (snapshot.preview.key ||
+          snapshot.preview.pending ||
+          pendingShow ||
+          tool?.isActive())
+      ) {
+        event.preventDefault();
+        escape();
+      }
       return;
     }
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      // Enter is a click on the focused card; key repeat must not re-fire.
-      if (focus && !event.repeat) layer.preview(focus.key);
-      return;
-    }
+    // On a day's row: letters pin it, arrows move to the next day. Focus can
+    // rest on the row itself, where the list card puts it after a row is
+    // replaced (a day found empty).
+    const card =
+      event.target?.closest?.('.ri-card') ??
+      event.target?.closest?.('[data-list-key]')?.querySelector?.('.ri-card');
+    if (!card || event.ctrlKey || event.metaKey || event.altKey) return;
+    const total = snapshot.candidates.length;
+    const index = snapshot.candidates.findIndex(
+      (candidate) => candidate.key === card.dataset.key,
+    );
+    const day = snapshot.candidates[index];
+    if (!day) return;
     const letter = String(event.key || '').toLowerCase();
     const slotId =
       letter === 'a' || (letter === 's' && snapshot.mode !== 'ab')
@@ -895,55 +1154,95 @@ export function createRecentImageryPanel({
           : null;
     if (slotId) {
       event.preventDefault();
-      if (!event.repeat && focus && focus.thumbnail?.status !== 'empty')
-        pin(slotId, focus.key);
+      if (!event.repeat && day.thumbnail?.status !== 'empty')
+        pin(slotId, day.key);
       return;
     }
     const step = KEY_STEPS[event.key];
-    if (!step || !total) return;
+    if (!step) return;
     event.preventDefault();
-    layer.focus(Math.max(0, Math.min(total - 1, step(index, total))));
-    preserveScroll(scrollFocusedIntoView);
+    const next = Math.max(0, Math.min(total - 1, step(index, total)));
+    if (next !== snapshot.focusIndex)
+      recordDayPick(snapshot.candidates[next].key);
+    layer.focus(next);
+    void focusRow(next);
   });
-
-  listen(root, 'keydown', (event) => {
-    if (event.key === 'Escape' && event.target !== strip) {
-      if (
-        snapshot.preview.key ||
-        snapshot.preview.pending ||
-        tool?.isActive()
-      ) {
-        event.preventDefault();
-        escape();
-      }
-    }
-  });
-
-  listen(strip, 'scroll', reportVisibleRange, { passive: true });
 
   // ---- wiring -----------------------------------------------------------
   layer.setToolHandler?.(() => {
     if (tool?.isActive()) tool.cancel('layer');
   });
-  const unsubscribe = layer.subscribe((next, reason) => {
+  /**
+   * Show what the layer changed since the readout last looked: the divider's
+   * place, the opacity or a thumbnail without a full render, anything else
+   * with one.
+   */
+  function applyChanges() {
     if (destroyed) return;
-    snapshot = next || layer.getSnapshot();
-    if (reason === 'split') {
-      split?.setValue(snapshot.split);
-    } else if (reason === 'alpha') {
-      preserveScroll(paint);
-    } else if (
-      reason === 'thumbnail' &&
-      snapshot.candidates.map((candidate) => candidate.key).join('|') ===
-        stripKeys
-    ) {
-      // A probe that emptied a day hides its card; only an unchanged strip
-      // takes this in-place path, without the divider or visible range.
-      preserveScroll(paint);
-    } else {
-      render();
+    const changes =
+      typeof source.takePanelChanges === 'function'
+        ? source.takePanelChanges()
+        : new Set(['state']);
+    if (!changes?.size) return;
+    const previousBox = snapshot.box;
+    snapshot = source.getSnapshot();
+    // Another box starts its list on the first page.
+    const boxChanged =
+      previousBox !== snapshot.box &&
+      (previousBox ? boxKey(previousBox) : '') !==
+        (snapshot.box ? boxKey(snapshot.box) : '');
+    if (boxChanged) page.page = 0;
+    if (boxChanged || snapshot.searching || !snapshot.enabled) dayPick = null;
+    // A new START HERE that took focus (an older day joins at the end of the
+    // list) turns the strip to its page, once.
+    const startHere = snapshot.recommended?.key ?? null;
+    if (startHere !== pagedStartHere) {
+      pagedStartHere = startHere;
+      const index = snapshot.focusIndex;
+      if (startHere && snapshot.candidates[index]?.key === startHere)
+        page.page = Math.floor(index / page.size);
     }
-  });
+    if (changes.has('split')) split?.setValue(snapshot.split);
+    const keys = snapshot.candidates
+      .map((candidate) => candidate.key)
+      .join('|');
+    if (
+      [...changes].some((change) => !LIGHT_CHANGES.has(change)) ||
+      (changes.has('thumbnail') && keys !== stripKeys)
+    )
+      render();
+    // A probe that emptied a day hides its card; only an unchanged strip
+    // takes this in-place path, without the divider or visible range.
+    else if (changes.has('alpha') || changes.has('thumbnail'))
+      preserveScroll(paint);
+    settlePendingShow();
+  }
+
+  /** Show the day clicked while being checked once it can drape, or drop it. */
+  function settlePendingShow() {
+    if (!pendingShow) return;
+    const day = snapshot.candidates.find((c) => c.key === pendingShow.key);
+    const status = day?.thumbnail?.status;
+    if (
+      !day ||
+      // The arrows (or another pick) moved on to another day.
+      snapshot.focus?.key !== pendingShow.key ||
+      snapshot.mode === 'ab' ||
+      status === 'empty' ||
+      status === 'error' ||
+      snapshot.pins.a.key !== pendingShow.a ||
+      (snapshot.box ? boxKey(snapshot.box) : '') !== pendingShow.box
+    )
+      dropPendingShow();
+    else if (day.drapable) {
+      const { key } = pendingShow;
+      // Cleared first: the assignment notifies and can come back here.
+      pendingShow = null;
+      // The click's pick is now A's, not the preview's it was recorded as.
+      if (dayPick?.key === key && !dayPick.slot) dayPick.slot = 'a';
+      layer.setAssignment('a', key);
+    }
+  }
   // The readout's text is translated here; show it again in a new locale.
   const offLocale = onLocaleChange(render);
   render();
@@ -951,10 +1250,16 @@ export function createRecentImageryPanel({
   return {
     root,
     exportImage,
+    update: applyChanges,
+    // The box tool takes Escape first (src/app/tools.js): a pending show goes too.
+    cancelPendingShow: dropPendingShow,
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      unsubscribe();
+      for (const abort of exportAborts) abort.abort();
+      pendingShow = null;
+      stopPaging();
+      body.disconnect();
       offLocale();
       layer.setToolHandler?.(null);
       split?.destroy();
@@ -965,8 +1270,7 @@ export function createRecentImageryPanel({
         image.src = '';
       imaged.clear();
       renderVue(null, container);
-      if (count) count.textContent = '';
-      if (panel) panel.hidden = true;
+      onPresence(null);
     },
   };
 }

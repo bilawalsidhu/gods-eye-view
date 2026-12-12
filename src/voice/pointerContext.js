@@ -18,6 +18,8 @@
  *
  * Provider-neutral and Cesium-free: the pick is injected.
  */
+import { findCamera } from '../render/rendererOf.js';
+import { spokenLabel } from './speech.js';
 
 /** Movement below this many CSS pixels is still the same dwell. */
 const POINTER_DWELL_PX = 12;
@@ -38,8 +40,6 @@ export const POINTER_OPEN_MIC_RECENT_MS = 5000;
 /** A held push-to-talk snapshot serves speech starts this long. */
 export const POINTER_HOLD_MS = 20000;
 
-const LABEL_MAX = 48;
-
 function round(value, digits) {
   const scale = 10 ** digits;
   return Math.round(value * scale) / scale;
@@ -55,33 +55,29 @@ const finite = finiteOrNull;
 
 /**
  * Camera pose identity: position to 1 m, orientation to about 0.06 degrees.
- * A pixel read under one key names nothing under another. Reads plain
- * numbers only, so it needs no Cesium import.
- * @param {object} viewer Cesium viewer.
+ * A pixel read under one key names nothing under another. Reads the
+ * camera port's pose.
+ * @param {object} viewer The scene object.
  * @returns {string|null}
  */
 export function cameraPoseKey(viewer) {
-  const camera = viewer?.camera;
-  const p = camera?.positionWC;
+  let pose = null;
+  try {
+    pose = findCamera(viewer)?.pose() ?? null;
+  } catch {
+    return null;
+  }
+  const p = pose?.position;
   if (!p || !Number.isFinite(p.x)) return null;
   const angle = (value) => Math.round((Number(value) || 0) * 1000);
   return [
     Math.round(p.x),
     Math.round(p.y),
     Math.round(p.z),
-    angle(camera.heading),
-    angle(camera.pitch),
-    angle(camera.roll),
+    angle(pose.heading),
+    angle(pose.pitch),
+    angle(pose.roll),
   ].join(',');
-}
-
-/** Bound and de-control a label before it goes to the model or the card. */
-function pointerLabel(value, max = LABEL_MAX) {
-  const clean = String(value ?? '')
-    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
 /**
@@ -104,7 +100,7 @@ export function buildPointerSnapshot({
     ? {
         layerId: String(pick.entity.layerId),
         id: String(pick.entity.id ?? ''),
-        label: pointerLabel(pick.entity.label || pick.entity.id),
+        label: spokenLabel(pick.entity.label || pick.entity.id),
         kind: String(pick.entity.kind || 'feature'),
       }
     : null;
@@ -174,7 +170,7 @@ export function formatPointerContext(snapshot) {
 export function pointerChip(snapshot) {
   if (!snapshot?.fresh) return null;
   if (snapshot.entity)
-    return { kind: 'this', label: pointerLabel(snapshot.entity.label, 32) };
+    return { kind: 'this', label: spokenLabel(snapshot.entity.label, 32) };
   if (snapshot.lat === null || snapshot.lon === null) return null;
   return {
     kind: 'here',

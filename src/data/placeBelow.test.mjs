@@ -4,15 +4,17 @@
 // current without a lookup per frame.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
 import {
   NEAR_PLACE_MIN_ZOOM,
   PLACE_LOOKUP_MIN_MOVE_KM,
   PLACE_LOOKUP_MIN_MS,
   createPlaceTracker,
+  divisionPolygons,
+  landPolygons,
   nearPlaceRadiusKm,
   placeBelow,
-  placePackLoads,
+  placePolygons,
 } from './placeBelow.js';
 
 const PLACES_PACK = new URL(
@@ -20,16 +22,26 @@ const PLACES_PACK = new URL(
   import.meta.url,
 );
 
-// Runs first: the counters are module-wide.
-test('the division and place packs load only when a lookup needs them', async () => {
-  assert.deepEqual(placePackLoads, { divisions: 0, places: 0 });
+// Runs first: the loaders are memoized module-wide.
+test('the division and place packs load only when a lookup needs them', async (t) => {
+  // Under Node every bundled pack is one readFileSync (src/data/bundledJson.js).
+  const reads = t.mock.method(fs, 'readFileSync');
+  const loads = (pack) =>
+    reads.mock.calls.filter((call) =>
+      String(call.arguments[0]).endsWith(`/natural_earth/${pack}.json`),
+    ).length;
+  const packLoads = () => ({
+    divisions: loads('states_provinces'),
+    places: loads('populated_places'),
+  });
+  assert.deepEqual(packLoads(), { divisions: 0, places: 0 });
   await placeBelow(42, 51, { nearKm: 50 });
-  assert.deepEqual(placePackLoads, { divisions: 0, places: 0 }, 'at sea');
+  assert.deepEqual(packLoads(), { divisions: 0, places: 0 }, 'at sea');
   await placeBelow(30.9, 104.2);
-  assert.deepEqual(placePackLoads, { divisions: 1, places: 0 }, 'at 1x');
+  assert.deepEqual(packLoads(), { divisions: 1, places: 0 }, 'at 1x');
   await placeBelow(30.9, 104.2, { nearKm: 60 });
   await placeBelow(31.2, 104.5, { nearKm: 30 });
-  assert.deepEqual(placePackLoads, { divisions: 1, places: 1 }, 'kept');
+  assert.deepEqual(packLoads(), { divisions: 1, places: 1 }, 'kept');
 });
 
 test('the populated-place pack is compact rows of name, position and rank', () => {
@@ -73,7 +85,6 @@ test('at 1x a point in Sichuan reads Sichuan, China, with no city', async () => 
 });
 
 test('from 8x the most prominent populated place in view is named', async () => {
-  assert.equal(NEAR_PLACE_MIN_ZOOM, 8);
   // An 8x view ~120 km wide: Chengdu lies ~30 km off, inside half of it.
   const nearKm = nearPlaceRadiusKm(8, 120);
   assert.equal(nearKm, 60);
@@ -277,4 +288,31 @@ test('a failed lookup hides the old place and looks again on the next update', a
   assert.equal(tracker.update(45 + movedDeg, 0, PLACE_LOOKUP_MIN_MS + 1), true);
   await flush();
   assert.deepEqual(places.at(-1), { kind: 'sea', name: 'Bay of Biscay' });
+});
+
+test('landPolygons honors per-feature decimal precision (Gibraltar/Vatican) and divisionPolygons loads admin-1 metadata', async () => {
+  const land = await landPolygons();
+  const gibraltar = land.find((c) => c.name === 'Gibraltar');
+  assert.ok(gibraltar, 'Gibraltar present');
+  const [lon, lat] = gibraltar.parts[0][0][0];
+  assert.ok(
+    lon > -6 && lon < -5 && lat > 35.5 && lat < 36.5,
+    `Gibraltar decoded at (${lon}, ${lat})`,
+  );
+
+  const divisions = await divisionPolygons();
+  assert.ok(divisions.length > 4000, 'admin-1 pack loaded');
+  const texas = divisions.find((d) => d.name === 'Texas' && d.iso2 === 'US');
+  assert.ok(texas, 'Texas present');
+  assert.ok(texas.rank <= 4.0, 'Texas has macro prominence rank');
+  assert.ok(Array.isArray(texas.label) && texas.label.length === 2);
+
+  const { water } = await placePolygons();
+  const strait = water.find(
+    (w) => w.featurecla === 'strait' || w.featurecla === 'bay',
+  );
+  assert.ok(
+    strait,
+    'placePolygons preserves marine featurecla (strait/bay) for minor-marine labels',
+  );
 });

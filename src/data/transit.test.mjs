@@ -7,7 +7,6 @@ import transitLayer, {
   TRANSIT_SELECTED_OVERLAY_SOURCE_OPTIONS,
   buildTransitSelectionCopy,
   createTransitSelectedOverlayEntry,
-  interpolatedVehiclePosition,
   isStaleVehicleFix,
   transitVehicleKey,
 } from './transit.js';
@@ -39,7 +38,9 @@ test('layer module declares the manager contract', () => {
 test('the layer is registered for share links and sprite stacking', () => {
   const entry = LAYER_STATE_REGISTRY.find((row) => row.id === 'transit');
   assert.ok(entry, 'transit has a share-link token');
-  assert.equal(entry.disposition, 'enabled-only');
+  // Its category toggles (layers/transit/controls.js) are its options.
+  assert.equal(entry.disposition, 'enabled+options');
+  assert.equal(entry.optionOwner, 'transit');
   assert.equal(
     LAYER_STATE_REGISTRY.filter((row) => row.token === entry.token).length,
     1,
@@ -100,16 +101,6 @@ test('every transit mode has a colour and the selected card uses it as accent', 
   );
 });
 
-test('position queries read the published display sample', () => {
-  const entry = { track: {}, sample: { lat: 1, lon: 2, phase: 'playing' } };
-  assert.deepEqual(interpolatedVehiclePosition(entry), {
-    lat: 1,
-    lon: 2,
-    settled: false,
-  });
-  entry.sample.phase = 'held';
-  assert.equal(interpolatedVehiclePosition(entry).settled, true);
-});
 test('fixes older than ten minutes are stale; feeds without timestamps are trusted', () => {
   const now = 1_700_000_000_000;
   assert.equal(isStaleVehicleFix({ timestamp: now / 1000 - 30 }, now), false);
@@ -211,10 +202,9 @@ test('selection copy reads like a transit card and never leaks nulls', () => {
   assert.equal(transitVehicleKey('mbta', '17'), 'mbta:17');
 });
 
-test('the layer accepts a manager handle for out-of-tick panel repaints', () => {
-  assert.equal(typeof transitLayer.attachDataManager, 'function');
-  transitLayer.attachDataManager({ refreshLayerStats() {} });
-  transitLayer.attachDataManager(null);
+test('the layer takes its panel handle from init, not a manager handle', () => {
+  assert.equal(transitLayer.attachDataManager, undefined);
+  assert.equal(transitLayer.setRowControlsListener, undefined);
 });
 
 test('stats before enable are an honest zero, not a fake feed state', () => {

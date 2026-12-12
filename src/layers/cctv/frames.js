@@ -1,3 +1,6 @@
+import { bytesKey } from '../../data/bytesKey.js';
+import { allowsCctvFramePrefetch } from '../../data/cctvCards.js';
+import { findCamera } from '../../render/rendererOf.js';
 import {
   FRAME_SIGNATURE_W,
   FRAME_SIGNATURE_H,
@@ -9,6 +12,22 @@ import {
   PROJECTION_IDLE_REFRESH_MS,
   PLACEHOLDER_REPAINT_MS,
 } from './policy.js';
+
+/**
+ * Whether a frame URL is on the page's own origin, read the way a browser
+ * reads it (`/\\host` is another host). Outside a page (no `location`), a
+ * path is.
+ * @param {string} url
+ * @returns {boolean}
+ */
+function sameOrigin(url) {
+  const here = globalThis.location?.href || 'http://page.invalid/';
+  try {
+    return new URL(url, here).origin === new URL(here).origin;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Contain-fits a source frame into the projection canvas: scaled to the
@@ -41,6 +60,11 @@ export function fitToProjection(sourceW, sourceH) {
   };
 }
 
+const PLANE_POINTS = ['mount', 'tl', 'tr', 'br', 'bl'];
+const _scratchPoints = [];
+// Keep the occluding surface below common negative geoid undulations.
+const HORIZON_MARGIN_M = 200;
+
 export function createFrames({ state: layerState, services, parts, source }) {
   /**
    * FNV-1a over the RGB channels of a downsampled frame. Pure (takes the raw
@@ -71,7 +95,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
    *
    * @param {Object} runtime - Projection runtime holding the decoded `.image`.
    * @returns {number|null} Signature, or null when it cannot be computed (the
-   *   caller then treats the frame as changed — the pre-2026-07-30 behavior).
+   *   caller then treats the frame as changed).
    */
 
   function projectionFrameSignature(runtime) {
@@ -104,11 +128,11 @@ export function createFrames({ state: layerState, services, parts, source }) {
 
   /**
    * Blits the latest projection canvas into the next of two alternating
-   * offscreen buffer canvases and returns it (H5).
+   * offscreen buffer canvases and returns it.
    *
-   * Two buffers are required because Cesium's Material image path re-uploads a
-   * canvas texture only when the uniform receives a NEW object reference —
-   * redrawing the same canvas in place is invisible to the GPU. Alternating
+   * Two buffers are required because the plane re-uploads a canvas texture
+   * only when it is given a NEW canvas — redrawing the same canvas in place
+   * is invisible to the GPU. Alternating
    * references forces a texture recreate, which at <=1Hz and 1080p is cheap.
    *
    * @param {Object} runtime - Projection runtime with `.canvas`.
@@ -139,8 +163,8 @@ export function createFrames({ state: layerState, services, parts, source }) {
    * Pushes fresh pixels into the monitor plane material. Called every
    * projection tick.
    *
-   * Video feeds are skipped entirely — their HTMLVideoElement uniform is
-   * updated per-frame by Cesium natively (H5). Image/webcam-frame feeds swap
+   * Video feeds are skipped entirely — the renderer reads their
+   * HTMLVideoElement every frame. Image/webcam-frame feeds swap
    * the double-buffer canvas reference, throttled to PROJECTION_TEXTURE_SWAP_MS.
    *
    * @param {Object} record - Camera record with an initialized projection runtime.
@@ -156,21 +180,20 @@ export function createFrames({ state: layerState, services, parts, source }) {
     )
       return;
 
-    const planeShowing = !!(runtime.planeEntity?.show && runtime.planeMaterial);
+    const planeShowing = !!runtime.plane?.show;
     if (!planeShowing) return;
 
     // Only swap when the canvas content actually changed since the last swap.
     // Frames land every ~10 s but this runs at 1 Hz — swapping an UNCHANGED
     // canvas re-uploads the texture for nothing, and each material image
-    // reassignment is a flash opportunity on the live plane (owner field test
-    // 2026-07-04: intermittent white flashes on the monitor plane).
+    // reassignment can flash on the live plane.
     if (runtime.canvasStamp === runtime.lastSwappedCanvasStamp) return;
 
     const buffer = paintNextProjectionBuffer(runtime);
     if (!buffer) return;
     runtime.lastTextureSwapAt = now;
     runtime.lastSwappedCanvasStamp = runtime.canvasStamp;
-    runtime.planeMaterial.image = buffer;
+    parts.projection.setPlaneSource(runtime, { canvas: buffer });
   }
 
   /**
@@ -237,6 +260,41 @@ export function createFrames({ state: layerState, services, parts, source }) {
   }
 
   /**
+   * Whether a camera's monitor plane may be on screen; what cannot be judged counts as visible.
+   * @param {Object} record - Camera record.
+   * @returns {boolean}
+   */
+  function projectionInView(record) {
+    const camera = findCamera(layerState._viewer);
+    if (typeof camera?.visiblePoints !== 'function') return true;
+    const placed = record.frustumPositions;
+    if (!placed) return true;
+    const points = _scratchPoints;
+    points.length = 0;
+    for (const key of PLANE_POINTS) points.push(placed[key]);
+    return camera.visiblePoints(points, HORIZON_MARGIN_M) !== false;
+  }
+
+  /**
+   * Whether a projection image fetch is allowed at the current camera altitude.
+   * Above the regional/metro card-visibility ceiling, background/provisional
+   * projection prefetches are skipped so orbital and continental views perform
+   * zero unrequested frame fetches; an explicitly user-selected camera still
+   * loads its frame even if the user zooms out.
+   * @param {Object} record - Camera record.
+   * @returns {boolean}
+   */
+  function projectionPrefetchAllowed(record) {
+    const eyeHeight = findCamera(layerState._viewer)?.pose?.()?.height;
+    if (allowsCctvFramePrefetch(eyeHeight)) return true;
+    return (
+      Boolean(record?.camera?.id) &&
+      record.camera.id === layerState._activeCameraId &&
+      !layerState._openingCameraProvisional
+    );
+  }
+
+  /**
    * Triggers a new frame fetch for an image-mode projection if the refresh
    * interval has elapsed. Active cameras refresh more frequently than idle ones.
    * @param {Object} record - Camera record.
@@ -246,9 +304,12 @@ export function createFrames({ state: layerState, services, parts, source }) {
   function refreshProjectionImage(record, force = false) {
     const runtime = record?.projection;
     if (!runtime || runtime.mode !== 'image' || !runtime.image) return;
-    // Hidden-state gate (perf wave 2): no new frame fetch/decode for a canvas
-    // nobody can see. The refresh interval re-fills naturally on return.
+    // Hidden-state gate: no new frame fetch/decode for a canvas nobody can see.
+    // The refresh interval re-fills naturally on return.
     if (typeof document !== 'undefined' && document.hidden && !force) return;
+    // Altitude gate: skip before stamping lastImageRefreshAt so descending
+    // below the ceiling resumes fetching on the very next tick.
+    if (!projectionPrefetchAllowed(record)) return;
     // Do not replace an in-flight URL on the 10-second refresh boundary. Slow
     // providers otherwise leave cancelled server requests behind and the plane
     // can remain permanently pending. The proxy bounds each attempt; load/error
@@ -269,13 +330,72 @@ export function createFrames({ state: layerState, services, parts, source }) {
     // bypass a provider's explicit minimum between image requests.
     if (sourceRefreshMs > 0 && sinceLastRefresh < sourceRefreshMs) return;
     if (!force && sinceLastRefresh < refreshMs) return;
+    // Skip before stamping lastImageRefreshAt, so the first tick back in view fetches.
+    if (!force && !projectionInView(record)) return;
     runtime.lastImageRefreshAt = now;
 
     const frameUrl = frameUrlFor(record.camera, refreshMs);
     const sep = frameUrl.includes('?') ? '&' : '?';
     runtime.imageLoading = true;
+    loadProjectionImage(
+      runtime,
+      `${frameUrl}${sep}projTs=${Math.floor(now / refreshMs)}`,
+    );
+  }
+
+  /**
+   * Fetches a projection frame and decodes it only when its bytes differ from
+   * the frame already shown. The URL's refresh tick asks again every 10 s
+   * whether or not the camera published a new picture, and most answers are
+   * the same picture: decoding each one again cost a 1080p image decode for
+   * nothing.
+   * A frame from another origin loads as before, straight into the image: it
+   * may be served without CORS, which an image accepts and a fetch does not.
+   * @param {Object} runtime - Projection runtime holding the `.image`.
+   * @param {string} url - The frame request.
+   */
+  async function loadProjectionImage(runtime, url) {
+    const image = runtime.image;
+    if (!sameOrigin(url)) {
+      runtime.imageReady = false;
+      runtime.frameBytesKey = null;
+      image.src = url;
+      if (runtime.frameObjectUrl) URL.revokeObjectURL(runtime.frameObjectUrl);
+      runtime.frameObjectUrl = null;
+      return;
+    }
+    // Closing the plane cancels the request, as clearing the image's src did.
+    const request = new AbortController();
+    runtime.frameRequest = request;
+    let bytes;
+    let type;
+    try {
+      const response = await fetch(url, { signal: request.signal });
+      if (!response.ok) throw new Error(`frame ${response.status}`);
+      type = response.headers.get('content-type');
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch {
+      if (runtime.frameRequest === request) runtime.frameRequest = null;
+      if (runtime.image !== image || runtime.disposed) return;
+      runtime.imageLoading = false;
+      runtime.imageReady = false;
+      return;
+    }
+    if (runtime.frameRequest === request) runtime.frameRequest = null;
+    if (runtime.image !== image || runtime.disposed) return;
+    const key = bytesKey(bytes);
+    if (runtime.imageReady && key === runtime.frameBytesKey) {
+      runtime.imageLoading = false;
+      return;
+    }
+    runtime.frameBytesKey = key;
     runtime.imageReady = false;
-    runtime.image.src = `${frameUrl}${sep}projTs=${Math.floor(now / refreshMs)}`;
+    const previous = runtime.frameObjectUrl;
+    runtime.frameObjectUrl = URL.createObjectURL(
+      new Blob([bytes], type ? { type } : {}),
+    );
+    image.src = runtime.frameObjectUrl;
+    if (previous) URL.revokeObjectURL(previous);
   }
 
   /**
@@ -349,15 +469,16 @@ export function createFrames({ state: layerState, services, parts, source }) {
     refreshProjectionImage(record);
     if (runtime.image && runtime.imageReady) {
       if (runtime.drawnImageStamp !== runtime.imageStamp) {
-        // The frame URL carries a 10s cache-buster tick, so a fresh Image
-        // DECODES every PROJECTION_ACTIVE_REFRESH_MS whether or not the provider
+        // The frame URL carries a 10s cache-buster tick, so a frame arrives
+        // every PROJECTION_ACTIVE_REFRESH_MS whether or not the provider
         // actually published a new picture — measured 2026-07-30: a London
         // camera republished once in 5 minutes, an Austin one not at all.
-        // Redrawing regardless bumped canvasStamp, which forced a buffer swap
-        // and a fresh 1920x1080 texture upload; the plane renders its white
-        // base color (planeMaterial color = WHITE, alpha .95) for the frame or
-        // two Cesium needs to rebind, which IS the periodic white flash from the
-        // owner field tests (2026-07-04 and 2026-07-30).
+        // Identical bytes are never decoded (`loadProjectionImage`); a
+        // re-encoded identical picture still is, and is caught here by its
+        // pixels. Redrawing regardless bumped canvasStamp, which forced a
+        // buffer swap and a fresh 1920x1080 texture upload; the plane renders
+        // its white base color (white, alpha .95) for the frame or two Cesium
+        // needs to rebind, which shows as a periodic white flash.
         const fit = fitToProjection(
           runtime.image.naturalWidth,
           runtime.image.naturalHeight,
@@ -395,14 +516,11 @@ export function createFrames({ state: layerState, services, parts, source }) {
   }
   return {
     frameSignatureFromPixels,
-    projectionFrameSignature,
-    paintNextProjectionBuffer,
     refreshProjectionTextures,
     frameUrlFor,
     mediaUrlFor,
     paintProjectionPlaceholder,
     refreshProjectionImage,
-    paintPlaceholderThrottled,
     drawProjectionFrame,
   };
 }

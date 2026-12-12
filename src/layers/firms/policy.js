@@ -1,16 +1,38 @@
 import { FIRMS_AMBIENT_COHORT_LIMIT } from '../../data/firmsLabels.js';
 import { FRP_RAMP } from '../../data/firmsIntensity.js';
-import * as Cesium from 'cesium';
+import { cssColor } from '../../render/color.js';
 
 /** Client poll interval; the proxy's 30 min TTL is what guards upstream quota. */
 
 export const REFRESH_INTERVAL_MS = 600_000;
 
 /**
+ * Orbital quiet altitude hysteresis (±5% around 3,000 km) for suppressing
+ * ambient fire brackets, text labels, and cards while keeping volumetric glow
+ * dots and any selected fire detail card visible.
+ */
+export const FIRMS_ORBITAL_QUIET_ENTER_M = 3_150_000;
+export const FIRMS_ORBITAL_QUIET_EXIT_M = 2_850_000;
+
+/**
+ * Resolve whether ambient FIRMS labels/brackets should stay quiet at `heightM`
+ * with ±5% hysteresis around 3,000 km to avoid boundary chatter.
+ * @param {number} heightM
+ * @param {boolean} [wasQuiet=false]
+ * @returns {boolean}
+ */
+export function isFirmsOrbitalQuiet(heightM, wasQuiet = false) {
+  if (!Number.isFinite(heightM)) return false;
+  return wasQuiet
+    ? heightM > FIRMS_ORBITAL_QUIET_EXIT_M
+    : heightM > FIRMS_ORBITAL_QUIET_ENTER_M;
+}
+
+/**
  * LOD bands keyed by camera height. `heat` bands (above ~4,500 km) drape a
  * Snap Map–style heatmap over the globe (firmsHeatRaster.js); their
  * `gridDegrees` aggregation only feeds the "N FIRES" cards. `detections`
- * bands render individual fire detections as glow-sprite billboards.
+ * bands render individual fire detections as glow-sprite icons.
  * Labels in every band go through the shared screen-space greedy declutter
  * (hard cap MAX_AMBIENT_LABELS) — there are no per-band label knobs.
  */
@@ -33,10 +55,10 @@ export const LOD_LEVELS = [
     labelDistance: 8500000,
   },
   {
-    // Up to 40,000 markers: at the 3,600 km end of the hand-off the padded
-    // view over Africa, the densest region, holds ~40,000 detections, and a
-    // tighter cap left the heatmap's weak spots dissolving into nothing.
-    // A rebuild of that many costs ~60 ms, only there.
+    // Up to 40,000 markers: over Africa, the densest region, the padded view
+    // holds ~40,000 detections where the markers are whole, and a tighter cap
+    // left the heatmap's weak spots dissolving into nothing. A rebuild of that
+    // many costs ~60 ms, only there.
     id: 'local',
     minHeight: 750000,
     mode: 'detections',
@@ -53,33 +75,31 @@ export const LOD_LEVELS = [
 ];
 
 /**
- * Global heat raster for the `heat` bands: ≈0.09° (≈10 km) per pixel and a
- * one-pixel Gaussian σ, so a lone fire is a spot about the size of its
- * marker near the hand-off and the two cross-fade without a jump;
- * neighbours merge only when they nearly touch (σ 3 on a 2048 grid smeared
- * each fire over ~200 km). Built once per data refresh or filter change,
- * never per camera move.
+ * Global heat raster for the `heat` bands: ≈0.18° (≈20 km) per pixel and a
+ * one-pixel Gaussian σ, 4× leaner in RAM than 4096×2048 while keeping fire
+ * spots crisp near the hand-off without smearing neighbours across regions.
+ * Built once per data refresh or filter change, never per camera move.
  */
 
 export const HEAT_RASTER = Object.freeze({
-  width: 4096,
-  height: 2048,
+  width: 2048,
+  height: 1024,
   sigmaPx: 1,
 });
 
 /**
  * Camera heights, in metres, over which the heatmap and the markers
- * cross-fade around the 4,500 km band edge: markers alone below `from`,
- * heatmap alone above `to`. Wider than the ±10 % band hysteresis, so
- * whichever band is active inside it, both layers are already built.
+ * cross-fade: markers alone below `from` (2,500 km), heatmap alone above `to`
+ * (5,000 km). Wider than the ±10 % band hysteresis around the 4,500 km edge,
+ * so whichever band is active inside it, both layers are already built.
  */
 
-export const HANDOFF_FADE = Object.freeze({ from: 3_600_000, to: 5_400_000 });
+export const HANDOFF_FADE = Object.freeze({ from: 2_500_000, to: 5_000_000 });
 
 /**
  * Trailing delay before a stale heatmap is rebuilt while one is already on
- * screen: a slider drag fires many filter changes, and a build plus PNG
- * encode costs a few hundred milliseconds. The first paint is immediate.
+ * screen: a slider drag fires many filter changes, and each would rebuild
+ * the raster. The first paint is immediate.
  */
 
 export const HEAT_REBUILD_MS = 150;
@@ -111,31 +131,24 @@ export const LABEL_MIN_SEP_PX = 150;
 export const LABEL_VIEW_MARGIN_PX = 16;
 
 /**
- * Anchors below this height get a separate LIFTED point for occlusion tests
- * (never for rendering). Mirrors the flights layer's `cullPosition` idiom
- * (`renderAltitudeM < 10` → test at 12 m): `fireAnchorHeight` is ground floor
- * + lift, and in negative-geoid coastal regions that lands a few tens of
- * metres BELOW the WGS84 ellipsoid — EllipsoidalOccluder then judges such a
- * point "beyond the horizon" while its true-surface neighbours stay visible,
- * so near-limb fires would blink out for a datum reason.
+ * Glow sprites are rasterised once per colour at the largest core size
+ * (frpPixelSize tops out at 28 px, a 56 px sprite) and drawn smaller per fire:
+ * the gradient stops are relative, so the glow keeps its shape at any size.
  */
 
-export const CULL_LIFT_THRESHOLD_M = 10;
-
-/** Height of the lifted occlusion-test point (flights uses the same 12 m). */
-
-export const CULL_LIFT_M = 12;
+export const GLOW_SPRITE_PX = 56;
 
 /**
  * Color stops for detection glow sprites and card accents: the
- * six-stop ember → white-hot FRP ramp (firmsIntensity.js), weakest first, as Cesium
- * colors. Stop names key the glow-sprite cache and the card accents.
+ * six-stop ember → white-hot FRP ramp (firmsIntensity.js), weakest first, as
+ * renderer colours `[r, g, b, a]`. Stop names key the glow-sprite cache and
+ * the card accents.
  */
 
 export const DETECTION_COLOR_STOPS = FRP_RAMP.map((stop) =>
   Object.freeze({
     name: stop.name,
     minFrp: stop.minFrp,
-    color: Cesium.Color.fromCssColorString(stop.hex),
+    color: Object.freeze(cssColor(stop.hex)),
   }),
 );

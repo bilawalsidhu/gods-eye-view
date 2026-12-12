@@ -1,5 +1,5 @@
 // src/ui/cockpitUtilityControls.test.mjs — the Cockpit's Display and Radio
-// launchers and the compact Radio controls render what RadioControls
+// launchers and Radio power control render what RadioControls
 // presents, over happy-dom with the real controls bound to them.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
@@ -53,7 +53,6 @@ function fixture(t) {
     signalUserCollapsed: () => false,
     scheduleLayout() {},
     getLifecycle: () => null,
-    preservePanelStateDuringClear: () => true,
   };
   const controls = new RadioControls({
     elements: {
@@ -128,16 +127,10 @@ test('before RadioControls presents, both popovers are closed and the controls s
     $('cockpit-radio-toggle-btn').title,
     'Expand Cockpit Radio controls',
   );
-  assert.equal($('cockpit-radio-station').textContent, 'READY');
   const enable = $('cockpit-radio-enable-btn');
   assert.equal(enable.textContent, 'ENABLE');
   assert.equal(enable.getAttribute('aria-pressed'), 'false');
   assert.equal(enable.hasAttribute('aria-busy'), false);
-  assert.equal($('cockpit-radio-play-btn').disabled, true);
-  assert.equal($('cockpit-radio-play-btn').textContent, '▶');
-  assert.equal($('cockpit-radio-volume').value, '80');
-  assert.equal($('cockpit-radio-volume').disabled, true);
-  assert.equal($('cockpit-radio-volume-value').textContent, '80%');
   assert.equal(
     document.querySelectorAll('[data-cockpit-display-slot]').length,
     4,
@@ -169,7 +162,7 @@ test('a launcher opens its popover, closes the other, and Escape returns focus',
     $('cockpit-radio-toggle-btn').getAttribute('aria-expanded'),
     'true',
   );
-  $('cockpit-radio-play-btn').dispatchEvent(
+  $('cockpit-radio-enable-btn').dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
   );
   await nextTick();
@@ -182,7 +175,7 @@ test('a press outside the Cockpit controls closes the open popover', async (t) =
   const { $, controls, outside } = fixture(t);
   controls._setCockpitDisclosure('radio', true);
   await nextTick();
-  $('cockpit-radio-volume').dispatchEvent(
+  $('cockpit-radio-stations').dispatchEvent(
     new PointerEvent('pointerdown', { bubbles: true }),
   );
   await nextTick();
@@ -193,14 +186,13 @@ test('a press outside the Cockpit controls closes the open popover', async (t) =
   assert.equal(controls._cockpitDisclosureOpen('radio'), false);
 });
 
-test('the compact controls render the presented Radio state', async (t) => {
+test('the Cockpit Radio panel presents power and hosts the shared controls', async (t) => {
   const { $, render } = fixture(t);
   await render({
     selected: { id: 's1', name: 'KUTX' },
     audioState: 'playing',
     volume: 0.35,
   });
-  assert.equal($('cockpit-radio-station').textContent, 'KUTX');
   const enable = $('cockpit-radio-enable-btn');
   assert.equal(enable.textContent, 'DISABLE');
   assert.equal(enable.classList.contains('active'), true);
@@ -209,53 +201,22 @@ test('the compact controls render the presented Radio state', async (t) => {
   assert.equal(enable.getAttribute('aria-label'), 'Disable Radio');
   assert.equal(enable.getAttribute('aria-busy'), 'false');
   assert.equal(enable.disabled, false);
-  const play = $('cockpit-radio-play-btn');
-  assert.equal(play.disabled, false);
-  assert.equal(play.textContent, 'Ⅱ');
-  assert.equal(play.classList.contains('active'), true);
-  assert.equal(play.getAttribute('aria-label'), 'Pause selected radio station');
-  assert.equal(play.title, 'Pause');
-  assert.equal($('cockpit-radio-prev-btn').disabled, false);
-  assert.equal($('cockpit-radio-volume').value, '35');
-  assert.equal($('cockpit-radio-volume').disabled, false);
-  assert.equal($('cockpit-radio-volume-value').textContent, '35%');
+  assert.equal($('cockpit-radio-mini').parentElement, $('cockpit-radio-panel'));
+  assert.equal(
+    $('cockpit-radio-stations').parentElement,
+    $('cockpit-radio-panel'),
+  );
   await render({ enabled: false, selected: null, loading: true });
-  assert.equal($('cockpit-radio-station').textContent, 'SYNCING');
   assert.equal(enable.textContent, 'ENABLE');
   assert.equal(enable.classList.contains('active'), false);
-  assert.equal(play.disabled, true);
-  assert.equal(play.textContent, '▶');
-  assert.equal($('cockpit-radio-volume').disabled, true);
 });
 
-test('dragging the volume shows the value at once and a render leaves the held slider alone', async (t) => {
-  const { $, calls, render } = fixture(t);
-  await render({ volume: 0.8 });
-  const volume = $('cockpit-radio-volume');
-  volume.focus();
-  volume.value = '42';
-  volume.dispatchEvent(new Event('input', { bubbles: true }));
-  await nextTick();
-  assert.equal($('cockpit-radio-volume-value').textContent, '42%');
-  assert.deepEqual(calls.at(-1), ['params', { volume: 0.42 }]);
-  // A render reporting an older volume while the slider is held.
-  await render({ volume: 0.8 });
-  assert.equal(volume.value, '42');
-});
-
-test('the compact transport steps stations without rotating the camera', (t) => {
-  const { $, calls } = fixture(t);
-  for (const id of [
-    'cockpit-radio-prev-btn',
-    'cockpit-radio-play-btn',
-    'cockpit-radio-next-btn',
-  ]) {
-    $(id).disabled = false;
-    $(id).click();
-  }
+test('Radio transport keeps the Cockpit camera when stepping stations', (t) => {
+  const { controls, calls } = fixture(t);
+  controls.store.act('cycleRadio', -1);
+  controls.store.act('cycleRadio', 1);
   assert.deepEqual(calls, [
     ['cycle', -1, false],
-    ['playback'],
     ['cycle', 1, false],
   ]);
 });
@@ -379,7 +340,7 @@ test('the layout pass’s measured fit hides the collapsed control and marks the
   app.unmount();
 });
 
-test('the real layout pass drives the mounted controls: compact hides the collapsed sibling, Cyber shows both', async (t) => {
+test('the real layout pass drives the mounted controls: compact hides the collapsed sibling, desktop shows both', async (t) => {
   document.body.replaceChildren();
   const host = document.body.appendChild(document.createElement('div'));
   const pinia = createPinia();
@@ -403,9 +364,6 @@ test('the real layout pass drives the mounted controls: compact hides the collap
   window.matchMedia = (query) => ({ matches: compact, media: query });
   t.after(() => {
     window.matchMedia = originalMatchMedia;
-    delete document.documentElement.dataset.uiTheme;
-    document.body.style.removeProperty('opacity');
-    document.documentElement.style.removeProperty('opacity');
     app.unmount();
   });
   const strip = document.getElementById('cockpit-utility-controls');
@@ -421,32 +379,50 @@ test('the real layout pass drives the mounted controls: compact hides the collap
   assert.equal(cockpit.utilityLayout.top, null);
   // Compact hides the sibling without marking the strip primary-only.
   assert.equal(strip.classList.contains('layout-primary-only'), false);
-  // Cyber aligns the strip with the Data panel and keeps both controls.
+  // The desktop pass anchors the strip in its own corridor and keeps both.
   compact = false;
-  document.documentElement.dataset.uiTheme = 'cyber';
-  const stack = document.body.appendChild(document.createElement('div'));
-  stack.id = 'left-panel-stack';
-  const dataPanel = stack.appendChild(document.createElement('section'));
-  dataPanel.id = 'data-panel';
-  for (const node of [
-    dataPanel,
-    stack,
-    document.body,
-    document.documentElement,
-  ])
-    node.style.opacity = '1';
-  dataPanel.getBoundingClientRect = () => ({
-    top: 120,
-    bottom: 400,
-    left: 0,
-    right: 200,
-    width: 200,
-    height: 280,
-  });
   syncSignalLayout.call(owner);
   await nextTick();
   assert.equal(display.getAttribute('aria-hidden'), 'false');
   assert.equal(radioControl.getAttribute('aria-hidden'), 'false');
-  assert.equal(cockpit.utilityLayout.top, '120.00px');
-  assert.equal(strip.classList.contains('layout-primary-only'), false);
+  assert.match(cockpit.utilityLayout.top, /^\d+(\.\d+)?px$/);
+});
+
+test('the rail opens one panel at a time and reads as a disclosure', async (t) => {
+  const { $, controls } = fixture(t);
+  const item = (kind) =>
+    document.querySelector(`[data-cockpit-rail-item="${kind}"]`);
+  item('display').click();
+  await nextTick();
+  assert.equal($('cockpit-display-panel').hidden, false);
+  assert.equal(item('display').getAttribute('aria-expanded'), 'true');
+  assert.equal(
+    item('display').getAttribute('aria-controls'),
+    'cockpit-display-panel',
+  );
+  item('radio').click();
+  await nextTick();
+  assert.equal($('cockpit-display-panel').hidden, true);
+  assert.equal($('cockpit-radio-panel').hidden, false);
+  assert.equal(item('display').getAttribute('aria-expanded'), 'false');
+  assert.equal(item('radio').getAttribute('aria-expanded'), 'true');
+  item('radio').click();
+  await nextTick();
+  assert.equal(controls._cockpitDisclosureOpen('radio'), false);
+  assert.equal(controls._cockpitDisclosureOpen('display'), false);
+});
+
+test('collapsing an open panel hands focus to the rail when its toggle is hidden', async (t) => {
+  const { $, controls } = fixture(t);
+  const railItem = document.querySelector('[data-cockpit-rail-item="radio"]');
+  // happy-dom lays nothing out: show the rail and hide the launcher's toggle
+  // as the desktop look does.
+  railItem.getClientRects = () => [{ width: 32, height: 32 }];
+  $('cockpit-radio-toggle-btn').getClientRects = () => [];
+  controls._setCockpitDisclosure('radio', true);
+  await nextTick();
+  document.querySelector('.cockpit-utility-collapse').click();
+  await nextTick();
+  assert.equal($('cockpit-radio-panel').hidden, true);
+  assert.equal(document.activeElement, railItem);
 });

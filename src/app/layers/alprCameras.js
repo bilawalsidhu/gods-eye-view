@@ -6,12 +6,22 @@ import * as picking from '../../data/pickRegistry.js';
 import { registerWorldOverlayPaintLane } from '../../overlays/worldOverlay.js';
 import { keyholeLabelAlphaFromGeometry } from '../../celestialRing.js';
 import { refreshTrackedReadout } from '../../data/trackedReadout.js';
+import { subscribeMapStack } from '../mapStackEvents.js';
 
-/** Construct one layer using the application scene owners and a supplied source. */
-export function createApplicationAlpr({ surface, source }) {
+/**
+ * Construct one layer using the application scene owners and a supplied
+ * source; `presentation` (optional) carries host styling such as
+ * `{ atlas: { accent, selectedAccent } }` for atlas stems and badges.
+ */
+export function createApplicationAlpr({
+  surface,
+  source,
+  presentation = null,
+}) {
   const { groundFloor } = surface;
   return createAlprCamerasLayer({
     source,
+    presentation,
     services: {
       credits,
       render,
@@ -22,11 +32,7 @@ export function createApplicationAlpr({ surface, source }) {
         registerPaintLane: registerWorldOverlayPaintLane,
         keyholeAlpha: keyholeLabelAlphaFromGeometry,
         refreshReadout: refreshTrackedReadout,
-        subscribeMapStack(callback) {
-          window.addEventListener('gev:map-stack-changed', callback);
-          return () =>
-            window.removeEventListener('gev:map-stack-changed', callback);
-        },
+        subscribeMapStack,
       },
     },
   });

@@ -4,23 +4,8 @@ import {
 } from '../../../src/sources/cctvTypes.js';
 export { normalizeFeedType, isVideoFeedType };
 import { directionToHeading } from '../../../src/data/directionText.js';
+import { fnv1a } from '../../../src/data/fnv1a.js';
 import { haversineKm } from '../common/geo.js';
-/**
- * FNV-1a 32-bit hash of a string, used to derive deterministic pseudo-random
- * values (e.g. hue for synthetic SVG billboards, fallback heading angles).
- *
- * @param {string} text
- * @returns {number} Unsigned 32-bit hash.
- */
-export function hashSeed(text) {
-  let h = 2166136261 >>> 0; // FNV offset basis
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 16777619); // FNV prime
-  }
-  return h >>> 0;
-}
-
 /**
  * Escape special XML/HTML characters for safe embedding in SVG text nodes.
  *
@@ -531,7 +516,7 @@ export function fintrafficCameraName(stationName, stationId, presetId) {
  * @returns {number} Heading in degrees [0..360).
  */
 export function fallbackHeadingFromId(cameraId) {
-  return (hashSeed(String(cameraId)) % 16) * 22.5;
+  return (fnv1a(String(cameraId)) % 16) * 22.5;
 }
 
 /**

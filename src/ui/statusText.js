@@ -56,36 +56,6 @@ const FEED_ERROR_PATTERNS = [
     /^Vector tiles unavailable \(HTTP (\d+)\)$/,
     ([, status]) => t('Vector tiles unavailable (HTTP {status})', { status }),
   ],
-  // Feed states with a number or a reason in them: NASA FIRMS
-  // (firms/queries.js), AIS vessels (vessels/queries.js) and Street Traffic
-  // (traffic/model.js).
-  [
-    /^STALE · cached (.+)$/,
-    ([, age]) => t('STALE · cached {age}', { age: feedAgeText(age) }),
-  ],
-  [
-    /^feed silent (\d+)s — no AIS data$/,
-    ([, seconds]) => t('feed silent {seconds}s — no AIS data', { seconds }),
-  ],
-  [
-    /^feed down — retrying slowly \(attempt (\d+)\)$/,
-    ([, attempt]) =>
-      t('feed down — retrying slowly (attempt {attempt})', { attempt }),
-  ],
-  [
-    /^reconnecting to feed… \(attempt (\d+)\)$/,
-    ([, attempt]) =>
-      t('reconnecting to feed… (attempt {attempt})', { attempt }),
-  ],
-  [
-    /^feed unavailable \((.+)\)$/,
-    ([, detail]) => `${t('feed unavailable')} (${detail})`,
-  ],
-  [
-    /^SIMULATED — (.+)$/,
-    ([, reason]) =>
-      t('SIMULATED — {reason}', { reason: translateKnown(reason) }),
-  ],
   // Layer statuses with a number or a feed name in them: GNSS
   // (gnss/source.js), CelesTrak groups (satellites/ingestion.js) and transit
   // feeds (transit/ingestion.js).
@@ -272,28 +242,61 @@ const STATUS_PIECE_PATTERNS = [
   ],
 ];
 
+// Shapes of installationFeedback() (data/installationFeedback.js), which stays
+// English for the analyst. Keep them in step with its wording.
+const MAPPED_SITE_PATTERNS = [
+  [
+    /^(.+) — retrying in (\d+)s$/,
+    ([, reason, seconds]) =>
+      t('{reason} — retrying in {seconds}s', {
+        reason: translateKnown(reason),
+        seconds,
+      }),
+  ],
+  [
+    /^(.+) — retry pending$/,
+    ([, reason]) =>
+      t('{reason} — retry pending', { reason: translateKnown(reason) }),
+  ],
+  [/^No mapped sites in view$/, () => t('No mapped sites in view')],
+  [
+    /^(\d+) mapped sites? in view$/,
+    ([, count]) =>
+      tn(
+        Number(count),
+        '{count} mapped site in view',
+        '{count} mapped sites in view',
+      ),
+  ],
+  [
+    /^No mapped sites within (\d+) km of the contact$/,
+    ([, km]) =>
+      t('No mapped sites within {km} km of the contact', {
+        km: formatNumber(Number(km)),
+      }),
+  ],
+  [
+    /^(\d+) mapped sites? within (\d+) km of the contact$/,
+    ([, count, km]) =>
+      tn(
+        Number(count),
+        '{count} mapped site within {km} km of the contact',
+        '{count} mapped sites within {km} km of the contact',
+        { km: formatNumber(Number(km)) },
+      ),
+  ],
+];
+
+// First match wins.
+const STATUS_SHAPES = [...STATUS_PIECE_PATTERNS, ...MAPPED_SITE_PATTERNS];
+
 /** A status piece by its shape in the UI language, or null. */
 function statusPatternText(piece) {
-  for (const [pattern, format] of STATUS_PIECE_PATTERNS) {
+  for (const [pattern, format] of STATUS_SHAPES) {
     const match = pattern.exec(piece);
     if (match) return format(match);
   }
   return null;
-}
-
-/**
- * A compact feed age as `formatAge` writes it (`<1h`, `5h`, `3d`) in the UI
- * language, the way `formatAgeLabel` (firms/model.js) shows it; anything else
- * as it came.
- */
-function feedAgeText(age) {
-  if (age === '<1h') return t('<1h', { context: 'age' });
-  const match = /^(\d+)([hd])$/.exec(age);
-  if (!match) return age;
-  const count = Number(match[1]);
-  return match[2] === 'h'
-    ? t('{count}h', { context: 'age', count })
-    : t('{count}d', { context: 'age', count });
 }
 
 /** One piece of a status line in the UI language, or as it came. */
@@ -309,4 +312,65 @@ export function translateStatusLine(text) {
     .split(STATUS_SEPARATOR)
     .map(translateStatusPiece)
     .join(STATUS_SEPARATOR);
+}
+
+/** Thousands separators out of an English number ("3,000" → 3000). */
+const englishNumber = (text) => Number(text.replace(/,/g, ''));
+
+// Coverage notes (transit/queries.js, bikeshare/controls.js). Their " · " is
+// inside one sentence, so they match whole before the line is split.
+const COVERAGE_NOTE_PATTERNS = [
+  [
+    /^Fly below ([\d,]+) km to a covered region$/,
+    ([, km]) =>
+      t('Fly below {km} km to a covered region', {
+        km: formatNumber(englishNumber(km)),
+      }),
+  ],
+  [
+    /^No feed here yet · ([\d,]+) regions available$/,
+    ([, regions]) => {
+      const count = englishNumber(regions);
+      return tn(
+        count,
+        'No feed here yet · {n} region available',
+        'No feed here yet · {n} regions available',
+        { n: formatNumber(count) },
+      );
+    },
+  ],
+  [
+    /^Fly below ([\d,]+) km to a covered city$/,
+    ([, km]) =>
+      t('Fly below {km} km to a covered city', {
+        km: formatNumber(englishNumber(km)),
+      }),
+  ],
+  [
+    /^No bike share here yet · ([\d,]+) systems available$/,
+    ([, systems]) => {
+      const count = englishNumber(systems);
+      return tn(
+        count,
+        'No bike share here yet · {n} system available',
+        'No bike share here yet · {n} systems available',
+        { n: formatNumber(count) },
+      );
+    },
+  ],
+];
+
+/**
+ * A layer's status message in the UI language: its catalog entry, a coverage
+ * note by its shape, or a status line translated piece by piece.
+ */
+export function translateStatusMessage(text) {
+  if (typeof text !== 'string') return text;
+  const known = translateKnown(text);
+  if (known !== text) return known;
+  for (const [pattern, format] of COVERAGE_NOTE_PATTERNS) {
+    const match = pattern.exec(text);
+    if (match) return format(match);
+  }
+  return translateStatusLine(text);
 }

@@ -1,32 +1,22 @@
-/** Construct an instance-owned groundFloor service with explicit dependencies. */
-export function createGroundFloor({ terrain, signal }) {
+import { fixedIndex } from './fixedIndex.js';
+
+/**
+ * Construct an instance-owned groundFloor service with explicit dependencies.
+ * `floorResolveDeadlineMs` (default 1200) is FLOOR_RESOLVE_DEADLINE_MS; tests
+ * pass a short one.
+ */
+export function createGroundFloor({
+  terrain,
+  signal,
+  floorResolveDeadlineMs = 1200,
+}) {
   const { cachedRealEllipsoidalGround, resolveEllipsoidalGround } = terrain;
   signal?.throwIfAborted();
-  // src/data/groundFloor.js — coarse ground-floor clamp for entity render
-  // heights (field-test round 2026-07-06).
-  //
-  // Two owner findings drove this module:
-  //  - RS46 (military H60): baro-only low-altitude contacts near steep terrain
-  //    render INSIDE the hillside (no alt_geom → baro+N is off by more than the
-  //    local relief).
-  //  - WAKE01 (military B212): trail waypoints flagged 'ground' rendered at a
-  //    fixed 50 m ellipsoidal sentinel — ~1.5 km underground at Kirtland AFB
-  //    (field elevation ~1590 m ellipsoidal).
-  //
-  // The fix everywhere is the same: never render below the local ellipsoidal
-  // surface. This module provides the shared floor: a COARSE (3-decimal,
-  // ~111 m) grid over Task 3's terrainHeights resolver/cache, so that moving
-  // aircraft and multi-hundred-point trails collapse onto a small set of cells
-  // with heavy cache reuse (the exact 5-decimal grid would mint a new cache key
-  // every fix — the taxiing-cache lesson from the adversarial review).
-  // A ~111 m cell means the floor can be off by the relief within the cell in
-  // steep terrain; the clamp is a visual floor, not a survey — lifting an icon
-  // a few metres short of a ridge line still beats burying it.
-  //
-  // Zero-network on the render path: reads are synchronous cache lookups;
-  // `warmGroundFloor` batches the misses through resolveEllipsoidalGround
-  // (single-flight, fire-and-forget) exactly like flights.js's grounded-surface
-  // warm — results land for later polls/appends.
+  // The coarse floor keeps entity render heights above the local ellipsoidal surface.
+  // Moving aircraft and long trails share a 3-decimal (~111 m) grid over terrainHeights.
+  // Within a cell the error is bounded by local relief, sufficient for a visual floor.
+  // Reads use the synchronous cache. warmGroundFloor batches misses through
+  // resolveEllipsoidalGround (single-flight, fire-and-forget).
 
   /** @constant {number} Metres added above the resolved floor so a clamped
    *  billboard/waypoint sits ON the surface instead of z-fighting it. */
@@ -35,6 +25,13 @@ export function createGroundFloor({ terrain, signal }) {
   const MESH_FLOOR_BELOW_PRIOR_M = 15;
   const MESH_FLOOR_ABOVE_PRIOR_M = 80;
 
+  /** @constant {number} Pitch of the coarse floor grid in degrees — the spacing
+   *  `coarseFloorCoord` rounds to, and therefore the step between adjacent cells. */
+  const FLOOR_CELL_DEG = 0.001;
+
+  /** @constant {number} Decimal places `coarseFloorCoord` keeps: the digits of `FLOOR_CELL_DEG`. */
+  const FLOOR_CELL_DIGITS = Math.round(-Math.log10(FLOOR_CELL_DEG));
+
   /**
    * Snaps a coordinate to the coarse (3-decimal, ~111 m) floor grid.
    * @param {number} lat
@@ -42,7 +39,32 @@ export function createGroundFloor({ terrain, signal }) {
    * @returns {{lat: number, lon: number}} Grid-cell coordinate.
    */
   function coarseFloorCoord(lat, lon) {
-    return { lat: Number(lat.toFixed(3)), lon: Number(lon.toFixed(3)) };
+    return {
+      lat: Number(lat.toFixed(FLOOR_CELL_DIGITS)),
+      lon: Number(lon.toFixed(FLOOR_CELL_DIGITS)),
+    };
+  }
+
+  /**
+   * One coordinate's coarse cell as an integer: `Number(deg.toFixed(3))` in
+   * thousandths of a degree (see `fixedIndex`).
+   * @param {number} deg
+   * @returns {number}
+   */
+  function coarseCellIndex(deg) {
+    return fixedIndex(deg, 3);
+  }
+
+  /**
+   * Key of a coarse cell in `_meshCells`: the two indices packed into one
+   * number, or the text form for an index too far out of range to pack.
+   * @param {number} latIndex @param {number} lonIndex
+   * @returns {number|string}
+   */
+  function meshCellKey(latIndex, lonIndex) {
+    return Math.abs(lonIndex) < 500_000 && Math.abs(latIndex) < 1e9
+      ? latIndex * 1_000_000 + lonIndex
+      : `${latIndex},${lonIndex}`;
   }
 
   /**
@@ -67,16 +89,15 @@ export function createGroundFloor({ terrain, signal }) {
   }
 
   /**
-   * Floor decision at the point of DISPLAY (2026-08-19).
+   * Floor decision at the point of DISPLAY.
    *
    * `floorAltitudeM` above answers "what height should this FIX render at" and
    * runs once per poll. But what the user sees is the DEAD-RECKONED position:
    * a Cartesian interpolation between two fixes for the whole segment, and a
    * velocity extrapolation of the newest fix while a contact coasts through its
    * stale-feed grace. Both drift the rendered point horizontally away from the
-   * fix whose cell supplied the height — across a graded apron (KAUS spans
-   * ~119–140 m ellipsoidal) a taxiing sprite therefore renders under the mesh it
-   * has drifted over (measured −15.5 m; `scripts/qa-floor-verify.mjs`).
+   * fix whose cell supplied the height, so a contact drifting over a sloped apron can
+   * render under the surface it is over.
    *
    * This is the same "never below the visible surface" rule applied at the
    * displayed coordinate instead of the fix coordinate. It returns `null` rather
@@ -101,10 +122,6 @@ export function createGroundFloor({ terrain, signal }) {
     return displayHeightM < lifted ? lifted : null;
   }
 
-  /** @constant {number} Pitch of the coarse floor grid in degrees — the spacing
-   *  `coarseFloorCoord` rounds to, and therefore the step between adjacent cells. */
-  const FLOOR_CELL_DEG = 0.001;
-
   /** @constant {number} Resolved neighbours required before one may be borrowed.
    *  A single reading cannot be checked against anything: a hangar roof and an
    *  apron are both "a warm cell 111 m away", and there is no way to tell them
@@ -114,37 +131,14 @@ export function createGroundFloor({ terrain, signal }) {
   /**
    * A floor for `cell` borrowed from the eight cells ADJACENT to it.
    *
-   * Used only as a stand-in while `cell` itself is unresolved (2026-08-21: the
-   * Re:Earth proxy timed out four times in a row and a grounded contact standing
-   * on a cold cell rendered at the geoid — tens of metres under the mesh it was
-   * parked on). A neighbour is ~111 m away; on the aprons and taxiways where
-   * grounded contacts live that is the same surface, and it is a MEASURED height
-   * rather than an invented one.
+   * Used only as a stand-in while `cell` itself is unresolved.
    *
    * Leans to the LOWEST resolved neighbour, and refuses to answer at all from
    * fewer than NEIGHBOR_FLOOR_MIN_SAMPLES of them.
    *
-   * An earlier cut leaned HIGH, reasoning from the locked "never below the
-   * visible surface" principle. That principle is about a contact's OWN measured
-   * ground; applied to a BORROWED cell it inverts, and an owner playtest found
-   * why — planes floating in midair at terminal gates. The two errors are not
-   * symmetric:
-   *  - Too LOW is inert. `displayFloorHeightM` only ever RAISES a position, so a
-   *    floor under the contact simply does not lift it — the same "no clamp" the
-   *    cold-cell case already has, bounded by one cell of grade (metres).
-   *  - Too HIGH actively invents a position. It is bounded by BUILDING HEIGHT,
-   *    not by grade, and a parked contact holds it: measured on the A/B rig,
-   *    a lone roof neighbour put a contact 29.5 m up and left it there
-   *    permanently when its own cell never warmed, and 6.3 s of visible
-   *    stair-stepping when it did.
-   * A plane at a gate is on the apron, never on the terminal roof, so on a
-   * structure edge the LOW neighbour is the answer and the high one is an
-   * artefact of the photogrammetric mesh.
-   *
-   * The honest residual: on a genuine SLOPE the lowest neighbour under-reads by
-   * the grade across ~111 m, so the clamp lifts a little less than it could. That
-   * shows up as no lift rather than as a wrong one, and the contact's own cell
-   * corrects it as soon as it warms.
+   * A low reading is inert because `displayFloorHeightM` only raises. A high reading can
+   * place a contact on a neighbouring roof. On a slope the lowest neighbour under-reads
+   * by up to one cell of grade, so the contact gets less lift until its own cell warms.
    *
    * @param {{lat: number, lon: number}|null|undefined} cell - Coarse cell.
    * @returns {number|null} Ellipsoidal floor, or null when too few neighbours are
@@ -300,10 +294,7 @@ export function createGroundFloor({ terrain, signal }) {
   /**
    * Shares one poll's corridor-cell budget across the contacts that need it.
    *
-   * The first cut walked contacts in Map insertion order and decremented the
-   * budget BEFORE deduping, so parked contacts burned slots on cells the poll had
-   * already collected and the contacts actually outrunning their floor data
-   * starved. Three rules fix that:
+   * Three rules:
    *  1. Cells already collected are FREE — a parked contact, whose corridor is
    *     its own fix cell, never competes for budget at all.
    *  2. Candidates are ordered by how many of their cells are genuinely cold,
@@ -313,30 +304,14 @@ export function createGroundFloor({ terrain, signal }) {
    *     another takes seconds. The nearest cell is the one a contact needs first
    *     anyway; the far end of its corridor can wait a poll.
    *
+   * Equal-ranked runs rotate by `epoch` so ties cycle round-robin within a rank. Only
+   * cold cells consume budget (`isWarm`). Warm cells are still emitted so the mesh
+   * sampler sees them after their DEM prior lands. Every candidate is served within
+   * `ceil(candidates / budget)` polls once warms land.
+   *
    * @param {Array<{cells: Array<{lat: number, lon: number}>, cold: number, speedMps: number}>} candidates
    * @param {Set<string>} seen - Keys ("lat,lon") already collected; MUTATED with
    *   everything this call allocates, so the caller's dedupe stays consistent.
-   * Ranking alone still starves a TIE longer than the budget: 80 equally needy
-   * movers means the same stable prefix wins every poll and the tail never moves.
-   * The `epoch` rotates each run of equal-ranked candidates, so a tie cycles
-   * round-robin across polls while a genuinely needier contact is never demoted
-   * below a less needy one (rotation happens WITHIN a rank, never across ranks).
-   *
-   * `seen` alone is NOT a sufficient free-list: in production it holds only the
-   * CURRENT poll's batch, so a cell that warmed on an earlier poll looked new and
-   * spent budget again, letting a contact's near cells consume its whole share
-   * poll after poll while the ground ahead of it stayed cold. Budget is therefore
-   * charged only for cells with no floor yet (`isWarm`) — but warm cells are
-   * still EMITTED, because the mesh sampler must see a cell again after its DEM
-   * prior lands or it never latches a rendered-surface height there.
-   *
-   * That gives a service bound derivable from the policy rather than a magic
-   * number: the first round charges at most one cell per candidate, so at least
-   * `min(candidates, budget)` candidates are served per poll; a candidate that
-   * misses out keeps its cold count while every served candidate's drops, so it
-   * outranks them next poll. Every candidate is therefore served within
-   * `ceil(candidates / budget)` polls once the warms land.
-   *
    * @param {number} budget - Max cold cells to charge for.
    * @param {number} fairShare - Per-candidate cap for the middle round.
    * @param {number} [epoch] - Poll counter; rotates equal-ranked runs.
@@ -413,18 +388,23 @@ export function createGroundFloor({ terrain, signal }) {
     return out;
   }
 
-  // --- Mesh-floor cells (round 4, owner-approved design) ---------------------
-  // The Re:Earth DEM is BARE EARTH; the visible world in the google-3d regime
-  // is the photogrammetric MESH, which sits above it (measured ~17 m at the
-  // Austin airport apron). DEM-flooring therefore still buried sprites/trails
-  // inside the mesh. These cells hold the RENDERED surface height, sampled
-  // one-shot per coarse cell near the viewer (scene.sampleHeight — the same
-  // source groundSnap uses, which is why 3D models always looked right) and
-  // reported here by meshFloorSampler.js. Design principle (owner): NEVER
-  // below the visible surface; slightly above is always fine. The DEM stays
-  // the instant global prior/fallback and the sanity gate for samples.
-  /** @type {Map<string, number>} coarse cell key -> rendered-surface height (m, ellipsoidal). */
+  // The visible photogrammetric mesh can sit above the bare-earth DEM. Use the nearest
+  // validated mesh reading in the cell to keep contacts above the visible surface.
+  // Slightly above is fine. The DEM provides the instant prior, fallback and sanity gate.
+  /** @type {Map<number|string, Array<{lat: number, lon: number, h: number}>>}
+   *  coarse cell key (`meshCellKey`) -> rendered-surface readings (m, ellipsoidal), each kept
+   *  at the point it was probed. A read answers from the reading nearest the
+   *  asked point, so a viaduct and the street beside it in one cell keep their
+   *  own heights. */
   const _meshCells = new Map();
+  /** @constant {number} Readings closer than this (degrees, about 5 m) are
+   *  one spot: the lower one is kept there. */
+  const MESH_READING_SAME_SPOT_DEG = 0.00005;
+  /** @constant {number} Readings kept per cell. The sampler probes a cell at
+   *  most eight times, but ground snaps report at each aircraft's position;
+   *  past this many, a reading away from the others is not kept, so a busy
+   *  apron cell stays a short list to scan. */
+  const MESH_READINGS_PER_CELL = 16;
   /** @type {boolean} Whether mesh cells apply — true only in the google-3d
    *  regime (photoreal stack). On globe stacks the rendered surface IS the
    *  terrain provider (Re:Earth on keyless), so the DEM is already correct
@@ -444,7 +424,8 @@ export function createGroundFloor({ terrain, signal }) {
 
   /**
    * Records a sampled rendered-surface height for the cell containing the
-   * coordinate (one-shot latch — first accepted sample wins).
+   * coordinate, unchecked, when the cell has no reading yet. The sampler goes
+   * through `reportValidatedMeshFloorCell`, which keeps a reading per point.
    * @param {number} lat @param {number} lon @param {number} heightM
    */
   function reportMeshFloorCell(lat, lon, heightM) {
@@ -454,9 +435,8 @@ export function createGroundFloor({ terrain, signal }) {
       !Number.isFinite(heightM)
     )
       return;
-    const c = coarseFloorCoord(lat, lon);
-    const key = `${c.lat},${c.lon}`;
-    if (!_meshCells.has(key)) _meshCells.set(key, heightM);
+    const key = meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon));
+    if (!_meshCells.has(key)) _meshCells.set(key, [{ lat, lon, h: heightM }]);
   }
 
   /** Return whether a rendered-mesh sample is plausible against a real DEM prior. */
@@ -471,32 +451,76 @@ export function createGroundFloor({ terrain, signal }) {
 
   /**
    * Validate and record a rendered-mesh floor through the single shared gate.
-   * Callers must not bypass this with raw `reportMeshFloorCell`: a coarse-LOD,
-   * rooftop, or aircraft hit would otherwise win the session-long first-write
-   * latch and poison every floor consumer in the cell.
+   * Callers must not bypass this with raw `reportMeshFloorCell`: a coarse-LOD
+   * or aircraft hit would otherwise poison every floor consumer in the cell.
+   * The reading is kept at the point it was taken; a second reading at the
+   * same spot (within about 5 m) keeps the lower of the two. A cell keeps at
+   * most MESH_READINGS_PER_CELL readings.
    * @returns {boolean} Whether the sample passed and was reported.
    */
   function reportValidatedMeshFloorCell(lat, lon, heightM) {
     if (![lat, lon, heightM].every(Number.isFinite)) return false;
-    const cell = coarseFloorCoord(lat, lon);
-    const prior = cachedRealEllipsoidalGround(cell.lat, cell.lon);
+    const latIndex = coarseCellIndex(lat);
+    const lonIndex = coarseCellIndex(lon);
+    const prior = cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
     if (!meshFloorSampleWithinPrior(heightM, prior)) return false;
-    reportMeshFloorCell(cell.lat, cell.lon, heightM);
+    const key = meshCellKey(latIndex, lonIndex);
+    const readings = _meshCells.get(key);
+    if (!readings) {
+      _meshCells.set(key, [{ lat, lon, h: heightM }]);
+      return true;
+    }
+    const same = readings.find(
+      (r) =>
+        Math.abs(r.lat - lat) < MESH_READING_SAME_SPOT_DEG &&
+        Math.abs(r.lon - lon) < MESH_READING_SAME_SPOT_DEG,
+    );
+    if (same) {
+      if (heightM < same.h) same.h = heightM;
+    } else if (readings.length < MESH_READINGS_PER_CELL) {
+      readings.push({ lat, lon, h: heightM });
+    }
     return true;
   }
 
   /**
-   * Synchronous mesh-cell read — null when the cell is unsampled OR the
-   * google-3d regime is inactive (globe stacks must floor on the DEM).
+   * Whether the cell holding the point has the real DEM prior that
+   * `reportValidatedMeshFloorCell` judges a reading against.
+   * @param {number} lat @param {number} lon
+   * @returns {boolean}
+   */
+  function meshFloorPriorReady(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    const c = coarseFloorCoord(lat, lon);
+    return cachedRealEllipsoidalGround(c.lat, c.lon) != null;
+  }
+
+  /**
+   * Synchronous mesh-cell read — the cell's reading nearest the point, or
+   * null when the cell is unsampled OR the google-3d regime is inactive (globe
+   * stacks must floor on the DEM).
    * @param {number} lat @param {number} lon
    * @returns {number|null}
    */
   function cachedMeshFloor(lat, lon) {
     if (!_meshPreferred) return null;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    const c = coarseFloorCoord(lat, lon);
-    const h = _meshCells.get(`${c.lat},${c.lon}`);
-    return h != null ? h : null;
+    const readings = _meshCells.get(
+      meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon)),
+    );
+    if (!readings) return null;
+    if (readings.length === 1) return readings[0].h;
+    const k = Math.cos((lat * Math.PI) / 180) ** 2;
+    let best = readings[0],
+      bestD = Infinity;
+    for (const r of readings) {
+      const d = (r.lat - lat) ** 2 + k * (r.lon - lon) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = r;
+      }
+    }
+    return best.h;
   }
 
   /** Test hook: clears mesh cells (never called at runtime — cells are valid all session). */
@@ -518,26 +542,51 @@ export function createGroundFloor({ terrain, signal }) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
     const mesh = cachedMeshFloor(lat, lon);
     if (mesh != null) return mesh;
-    const c = coarseFloorCoord(lat, lon);
-    return cachedRealEllipsoidalGround(c.lat, c.lon);
+    return cachedRealEllipsoidalGround(
+      coarseCellIndex(lat) / 1000,
+      coarseCellIndex(lon) / 1000,
+    );
   }
 
   /**
-   * Awaitable variant for one-shot consumers (trail backfills): dedupes the
-   * points to unique coarse cells and resolves them, so `cachedGroundFloor`
-   * reads immediately after are warm. The underlying resolver chunks (≤200/req)
-   * and falls back per-point, so any trace length is safe. Never throws.
-   * @param {Array<{lat: number, lon: number}>} points
-   * @returns {Promise<void>}
+   * Ground-floor reads for one synchronous loop. DEM reads share a value
+   * per ~111 m cell except at rounding boundaries. Mesh reads use each
+   * point's nearest sample. Build a reader per loop: cells warm up between loops.
+   * @returns {(lat: number, lon: number) => (number|null|undefined)}
    */
+  function floorReader() {
+    if (_meshPreferred) return cachedGroundFloor;
+    const cells = new Map();
+    const perDeg = 1 / FLOOR_CELL_DEG;
+    return (lat, lon) => {
+      const y = lat * perDeg,
+        x = lon * perDeg;
+      const row = Math.round(y),
+        column = Math.round(x);
+      // cachedGroundFloor picks the cell as toFixed does (coarseCellIndex).
+      // At a cell edge that and Math.round can pick different cells, so an
+      // edge point asks directly.
+      if (!(
+        Math.abs(Math.abs(y - row) - 0.5) > 1e-6 &&
+        Math.abs(Math.abs(x - column) - 0.5) > 1e-6
+      ))
+        return cachedGroundFloor(lat, lon);
+      const key = row * 1e6 + column;
+      let floor = cells.get(key);
+      if (floor === undefined) {
+        floor = cachedGroundFloor(lat, lon) ?? null;
+        cells.set(key, floor);
+      }
+      return floor;
+    };
+  }
+
   /** @constant {number} Max ms a one-shot consumer (trail backfill) waits for
-   *  the floor resolve before painting with whatever cells are warm. Owner
-   *  field test 2026-07-06 round 2: an UNBOUNDED await here held trail paints
-   *  hostage to cold Re:Earth lookups spanning a whole flight path (seconds to
-   *  the 30 s proxy timeout) — trails showed up late, short, or not at all.
+   *  the floor resolve before painting. An unbounded wait would hold trail
+   *  paints on cold lookups.
    *  The resolve keeps running past the deadline and lands in the cache for
    *  the next paint/select. */
-  const FLOOR_RESOLVE_DEADLINE_MS = 1200;
+  const FLOOR_RESOLVE_DEADLINE_MS = floorResolveDeadlineMs;
 
   /**
    * Bounded-latency variant of resolveGroundFloorCells: waits at most
@@ -545,15 +594,32 @@ export function createGroundFloor({ terrain, signal }) {
    * cells that ARE warm. The underlying resolve continues in the background
    * and fills the cache for later reads. Never throws.
    * @param {Array<{lat: number, lon: number}>} points
-   * @returns {Promise<void>}
+   * @returns {Promise<{late: Promise<void>|null}>} `late` is the resolve
+   *   still running when the deadline passed, for a caller that paints again
+   *   once it lands; null when it finished in time.
    */
   function resolveGroundFloorCellsBounded(points) {
+    const resolving = resolveGroundFloorCells(points);
+    let timer;
     return Promise.race([
-      resolveGroundFloorCells(points),
-      new Promise((resolve) => setTimeout(resolve, FLOOR_RESOLVE_DEADLINE_MS)),
-    ]);
+      resolving.then(() => ({ late: null })),
+      new Promise((resolve) => {
+        timer = setTimeout(
+          () => resolve({ late: resolving }),
+          FLOOR_RESOLVE_DEADLINE_MS,
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
   }
 
+  /**
+   * Awaitable variant for one-shot consumers (trail backfills): dedupes the
+   * points to unique coarse cells and resolves them, so `cachedGroundFloor`
+   * reads immediately after are warm. The underlying resolver sends CHUNK_SIZE
+   * chunks and falls back per chunk, so any trace length is safe. Never throws.
+   * @param {Array<{lat: number, lon: number}>} points
+   * @returns {Promise<void>}
+   */
   async function resolveGroundFloorCells(
     points,
     { signal: consumerSignal } = {},
@@ -581,11 +647,8 @@ export function createGroundFloor({ terrain, signal }) {
   /** @type {boolean} Single-flight guard for the warm batch. */
   let _floorBatchInFlight = false;
   /** @type {Map<string, {lat: number, lon: number}>} Cells requested while a
-   *  batch was in flight — flushed as the NEXT batch the moment it completes.
-   *  Round 6: the old guard silently DROPPED contending calls (flights every
-   *  30 s, military every 15 s, trail backfills ad hoc), so arriving at a new
-   *  airport could take minutes of lost polls before a given cell resolved —
-   *  the owner's "you can't just go to a place and start inspecting it". */
+   *  batch was in flight are flushed as the next batch when it completes,
+   *  so contending calls queue instead of being dropped. */
   const _pendingFloorCells = new Map();
 
   /** Kicks the resolver for a cell map, chaining any cells queued meanwhile. */
@@ -662,9 +725,11 @@ export function createGroundFloor({ terrain, signal }) {
     reportMeshFloorCell,
     meshFloorSampleWithinPrior,
     reportValidatedMeshFloorCell,
+    meshFloorPriorReady,
     cachedMeshFloor,
     _clearMeshFloorCellsForTest,
     cachedGroundFloor,
+    floorReader,
     FLOOR_RESOLVE_DEADLINE_MS,
     resolveGroundFloorCellsBounded,
     resolveGroundFloorCells,

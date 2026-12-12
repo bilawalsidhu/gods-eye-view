@@ -18,6 +18,45 @@ import {
   parseStoredLayerState,
   serializeStoredLayerState,
 } from './layerState.js';
+import { browserStorage } from '../browserStorage.js';
+
+/**
+ * Detect whether this browser matches the constrained device profile
+ * (`mobile-shell`, touch-only pointer, or `navigator.deviceMemory <= 4`),
+ * kept local so `ui-shell` package boundaries never pull Smart Layers coverage.
+ */
+function defaultProfileOf(env = globalThis) {
+  const body = env?.body ?? env?.document?.body ?? null;
+  if (body?.classList?.contains?.('mobile-shell')) return 'constrained';
+  if (typeof env?.matchMedia === 'function') {
+    try {
+      if (env.matchMedia('(pointer: coarse) and (hover: none)')?.matches)
+        return 'constrained';
+      if (
+        env.matchMedia('(pointer: coarse)')?.matches &&
+        !env.matchMedia('(any-pointer: fine)')?.matches
+      )
+        return 'constrained';
+    } catch {
+      // Browser or test stubs may disallow matchMedia access.
+    }
+  }
+  const deviceMemory = env?.navigator?.deviceMemory;
+  if (Number.isFinite(deviceMemory) && deviceMemory <= 4) return 'constrained';
+  return 'desktop';
+}
+
+/**
+ * Dependent layers whose `enable()` checks whether their dependency layers are
+ * already enabled to decide dependency ownership (`rocket-launches` ->
+ * `satellites`, `military-awareness` -> contacts dependencies). During
+ * serialized constrained restores, these MUST run after their dependencies so
+ * they never claim ownership of a layer that the same share explicitly enabled.
+ */
+const CONSTRAINED_DEPENDENT_LAYERS = new Set([
+  'rocket-launches',
+  'military-awareness',
+]);
 
 /** Re-check cadence while a shared subject waits for its feed row to arrive. */
 const PENDING_TRACKING_POLL_MS = 1_000;
@@ -27,14 +66,6 @@ const TRACKING_OPTION_KEY_BY_LAYER = Object.freeze({
   military: 'selectedMilitaryTrackingId',
   satellites: 'selectedSatTrackingId',
 });
-
-function safeStorage() {
-  try {
-    return globalThis.localStorage || null;
-  } catch {
-    return null;
-  }
-}
 
 function currentLayerOutcome(dataManager, layerId) {
   const state = dataManager.getLayerLifecycleState?.(layerId);
@@ -54,10 +85,11 @@ export class LayerStateCoordinator {
     dataManager,
     shareLinkManager,
     {
-      storage = safeStorage(),
+      storage = browserStorage(),
       restoreGate = null,
       onDurableStateChange = null,
       onTrackingRestoreStatus = null,
+      profile = () => defaultProfileOf(),
       now = () => Date.now(),
       // Injectable so the pending-window behavior is deterministically testable
       // without sleeping out a 90 s expiry.
@@ -76,6 +108,7 @@ export class LayerStateCoordinator {
     this.restoreGate = restoreGate;
     this.onDurableStateChange = onDurableStateChange;
     this.onTrackingRestoreStatus = onTrackingRestoreStatus;
+    this.profile = profile;
     this.now = now;
     this.setTimer = setTimer;
     this.clearTimer = clearTimer;
@@ -103,6 +136,8 @@ export class LayerStateCoordinator {
     shareLayerState = null,
     allowLocalState = true,
     shareCreatedAtMs = null,
+    startLayerIds = [],
+    origin = null,
   } = {}) {
     if (this._destroyed)
       throw new Error('Layer-state coordinator is destroyed');
@@ -125,7 +160,13 @@ export class LayerStateCoordinator {
         selected = this._normalize(stored);
         this._source = 'local';
       }
-    } else {
+    }
+    if (!selected && startLayerIds.length) {
+      // The layers the application starts with when nothing names any:
+      // restored passively, so they are never written as the user's choice.
+      selected = this._normalize({ enabledLayerIds: startLayerIds });
+      this._source = 'start';
+    } else if (!selected && !allowLocalState) {
       // A valid historical camera/style share with no v2 layer payload keeps
       // the exact legacy default-layer behavior. It must not inherit an
       // unrelated recipient's saved local layer preferences.
@@ -139,9 +180,10 @@ export class LayerStateCoordinator {
     this._notifyDurableState();
     if (!selected) return this.restorePromise;
     this.restorePromise = this._restoreSelectedState(
-      this._source === 'share'
-        ? LAYER_RESTORE_ORIGINS.share
-        : LAYER_RESTORE_ORIGINS.local,
+      origin ||
+        (this._source === 'share'
+          ? LAYER_RESTORE_ORIGINS.share
+          : LAYER_RESTORE_ORIGINS.local),
     );
     return this.restorePromise;
   }
@@ -156,6 +198,7 @@ export class LayerStateCoordinator {
   applyShareLayerState({
     shareLayerState = null,
     shareCreatedAtMs = null,
+    origin = LAYER_RESTORE_ORIGINS.share,
   } = {}) {
     if (this._destroyed) return Promise.resolve([]);
     for (const controller of this._restoreControllers.values())
@@ -168,9 +211,7 @@ export class LayerStateCoordinator {
     this._durableState = selected || createDefaultLayerState();
     this.shareLinkManager?.onLayerStateChange?.();
     this._notifyDurableState();
-    this.restorePromise = this._restoreSelectedState(
-      LAYER_RESTORE_ORIGINS.share,
-    );
+    this.restorePromise = this._restoreSelectedState(origin);
     return this.restorePromise;
   }
 
@@ -380,6 +421,12 @@ export class LayerStateCoordinator {
       : this.restoreGate);
   }
 
+  _isConstrainedProfile() {
+    const resolved =
+      typeof this.profile === 'function' ? this.profile() : this.profile;
+    return resolved === 'constrained';
+  }
+
   async _restoreSelectedState(origin) {
     // One controller set per run: a superseded run must not clear the newer
     // run's controllers when it settles.
@@ -391,75 +438,180 @@ export class LayerStateCoordinator {
     try {
       await this._waitForRestoreGate();
       const enabled = new Set(this._durableState.enabledLayerIds);
-      const settled = await Promise.allSettled(
-        LAYER_STATE_REGISTRY.map(async (entry) => {
-          const controller = controllers.get(entry.id);
-          const targetEnabled = enabled.has(entry.id);
+      // Enabled Space Missions acquires Satellites, for its orbit data, after
+      // Satellites' saved options apply.
+      const missionsHoldSatellites = enabled.has('rocket-launches');
+      const missions = this.dataManager.layers.get('rocket-launches')?.module;
+      const results = new Array(LAYER_STATE_REGISTRY.length);
+      const pending = [];
+
+      const cancelledOutcome = (entry, targetEnabled, appliedOptions = {}) => ({
+        layerId: entry.id,
+        targetEnabled,
+        origin,
+        phase: 'reserved',
+        ...currentLayerOutcome(this.dataManager, entry.id),
+        appliedOptions,
+        cancellationReason: this._destroyed ? 'destroyed' : 'superseded',
+        errorClass: 'cancelled',
+        persistenceWrite: false,
+        succeeded: false,
+      });
+
+      const failedOutcome = (entry, targetEnabled, error) => ({
+        layerId: entry.id,
+        targetEnabled,
+        origin,
+        phase: 'coordinator',
+        ...currentLayerOutcome(this.dataManager, entry.id),
+        appliedOptions: {},
+        cancellationReason: null,
+        errorClass: error?.name || 'Error',
+        error: String(error?.message || error),
+        persistenceWrite: false,
+        succeeded: false,
+      });
+
+      // Phase 1: synchronously reserve passive option state and mission/satellite
+      // ownership handoffs across the registry before any async enable settles,
+      // so later explicit params win on their own lane and Satellites options
+      // apply before Space Missions borrows them — even when enables serialize.
+      for (let index = 0; index < LAYER_STATE_REGISTRY.length; index += 1) {
+        const entry = LAYER_STATE_REGISTRY[index];
+        const controller = controllers.get(entry.id);
+        const targetEnabled = enabled.has(entry.id);
+        try {
           const options = layerOptionsForRestore(this._durableState, entry.id);
-          if (origin === LAYER_RESTORE_ORIGINS.share && options) {
+          if (this._source === 'share' && options) {
             for (const trackingKey of Object.values(
               TRACKING_OPTION_KEY_BY_LAYER,
             )) {
               delete options[trackingKey];
             }
           }
-          if (this._destroyed || controller?.signal.aborted) {
-            return {
-              layerId: entry.id,
-              targetEnabled,
-              origin,
-              phase: 'reserved',
-              ...currentLayerOutcome(this.dataManager, entry.id),
-              appliedOptions: {},
-              cancellationReason: this._destroyed ? 'destroyed' : 'superseded',
-              errorClass: 'cancelled',
-              persistenceWrite: false,
-              succeeded: false,
-            };
+          if (this._destroyed || controller.signal.aborted) {
+            results[index] = cancelledOutcome(entry, targetEnabled);
+            continue;
           }
-          // Reserve passive option state before any asynchronous lifecycle work.
-          // A later explicit params intent then wins on its own lane without
-          // cancelling or being overwritten by the visibility restore.
           const paramsSucceeded =
             !options ||
             Object.keys(options).length === 0 ||
             this.dataManager.setLayerParams(entry.id, options, { origin });
-          return this.dataManager
-            .restoreLayerState(
-              entry.id,
-              {
-                enabled: targetEnabled,
-                params: null,
-              },
-              { origin, signal: controller.signal },
-            )
-            .then((result) => ({
-              ...result,
-              appliedOptions: paramsSucceeded && options ? options : {},
-              errorClass: paramsSucceeded
-                ? result.errorClass
-                : 'ParamsRejected',
-              succeeded: paramsSucceeded && result.succeeded,
-            }));
-        }),
-      );
-      const results = settled.map((result, index) => {
-        if (result.status === 'fulfilled') return result.value;
-        const entry = LAYER_STATE_REGISTRY[index];
-        return {
-          layerId: entry.id,
-          targetEnabled: enabled.has(entry.id),
-          origin,
-          phase: 'coordinator',
-          ...currentLayerOutcome(this.dataManager, entry.id),
-          appliedOptions: {},
-          cancellationReason: null,
-          errorClass: result.reason?.name || 'Error',
-          error: String(result.reason?.message || result.reason),
-          persistenceWrite: false,
-          succeeded: false,
-        };
-      });
+          const appliedOptions = paramsSucceeded && options ? options : {};
+          const sharedSatellites =
+            entry.id === 'satellites' &&
+            (this._source === 'share' || this._source === 'legacy-share');
+          if (
+            !targetEnabled &&
+            entry.id === 'satellites' &&
+            missionsHoldSatellites
+          ) {
+            const missionsOn = this.dataManager.isEnabled('rocket-launches');
+            if (sharedSatellites && missionsOn)
+              missions?.borrowRestoredSatellites?.();
+            // Release a previous independent enable before Missions borrows it.
+            // Mission entry already waits for Satellites to settle, so both
+            // visibility intents can be reserved before a later user action.
+            if (
+              !sharedSatellites ||
+              missionsOn ||
+              !this.dataManager.isEffectivelyEnabled('satellites')
+            ) {
+              results[index] = {
+                layerId: entry.id,
+                targetEnabled,
+                origin,
+                phase: 'settled',
+                ...currentLayerOutcome(this.dataManager, entry.id),
+                appliedOptions,
+                errorClass: paramsSucceeded ? null : 'ParamsRejected',
+                persistenceWrite: false,
+                succeeded: paramsSucceeded,
+              };
+              continue;
+            }
+          } else if (sharedSatellites) {
+            // The share now owns Satellites, whether it turns them on or off.
+            missions?.keepRestoredSatellites?.();
+          }
+          pending.push({
+            index,
+            entry,
+            controller,
+            targetEnabled,
+            appliedOptions,
+            paramsSucceeded,
+          });
+        } catch (error) {
+          results[index] = failedOutcome(entry, targetEnabled, error);
+        }
+      }
+
+      const runVisibilityRestore = async (item) => {
+        const {
+          entry,
+          controller,
+          targetEnabled,
+          appliedOptions,
+          paramsSucceeded,
+        } = item;
+        if (this._destroyed || controller.signal.aborted) {
+          return cancelledOutcome(entry, targetEnabled, appliedOptions);
+        }
+        try {
+          const result = await this.dataManager.restoreLayerState(
+            entry.id,
+            {
+              enabled: targetEnabled,
+              params: null,
+            },
+            { origin, signal: controller.signal },
+          );
+          return {
+            ...result,
+            appliedOptions,
+            errorClass: paramsSucceeded ? result.errorClass : 'ParamsRejected',
+            succeeded: paramsSucceeded && result.succeeded,
+          };
+        } catch (error) {
+          return failedOutcome(entry, targetEnabled, error);
+        }
+      };
+
+      // Phase 2: on constrained devices, release disables first and serialize
+      // layer enables (concurrency 1) so heavy cold-start or share-link restores
+      // do not spike memory/CPU concurrently. Desktop preserves full fan-out.
+      if (this._isConstrainedProfile()) {
+        const disables = pending.filter((item) => !item.targetEnabled);
+        // Stable-partition enables so dependency layers finish restoring before
+        // dependent layers (Missions, Contacts) check whether they are on.
+        const baseEnables = [];
+        const dependentEnables = [];
+        for (const item of pending) {
+          if (!item.targetEnabled) continue;
+          if (CONSTRAINED_DEPENDENT_LAYERS.has(item.entry.id)) {
+            dependentEnables.push(item);
+          } else {
+            baseEnables.push(item);
+          }
+        }
+        const enables = [...baseEnables, ...dependentEnables];
+        await Promise.all(
+          disables.map(async (item) => {
+            results[item.index] = await runVisibilityRestore(item);
+          }),
+        );
+        for (const item of enables) {
+          results[item.index] = await runVisibilityRestore(item);
+        }
+      } else {
+        await Promise.all(
+          pending.map(async (item) => {
+            results[item.index] = await runVisibilityRestore(item);
+          }),
+        );
+      }
+
       // A run superseded by a newer share keeps the newer run's results.
       if (this._restoreControllers === controllers)
         this.lastRestoreResults = results;

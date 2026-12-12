@@ -28,6 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { normalizeAdminName } from '../src/data/adminBoundaries.js';
+import { douglasPeucker } from '../src/sources/featureGeometry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NE_COMMIT = 'ca96624a56bd078437bca8184e78163e5039ad19';
@@ -162,53 +163,6 @@ export function signedArea(ring) {
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
     sum += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
   return sum / 2;
-}
-
-function segDist(p, a, b) {
-  let [x, y] = p;
-  const [x1, y1] = a;
-  const [x2, y2] = b;
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  if (dx !== 0 || dy !== 0) {
-    const t = ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy);
-    if (t > 1) {
-      x -= x2;
-      y -= y2;
-      return Math.hypot(x, y);
-    }
-    if (t > 0) {
-      x -= x1 + dx * t;
-      y -= y1 + dy * t;
-      return Math.hypot(x, y);
-    }
-  }
-  return Math.hypot(x - x1, y - y1);
-}
-
-/** Iterative Douglas-Peucker over an open point list. */
-function douglasPeucker(points, tolerance) {
-  if (points.length <= 2) return points.slice();
-  const keep = new Uint8Array(points.length);
-  keep[0] = keep[points.length - 1] = 1;
-  const stack = [[0, points.length - 1]];
-  while (stack.length) {
-    const [first, last] = stack.pop();
-    let maxDist = 0;
-    let index = -1;
-    for (let i = first + 1; i < last; i++) {
-      const d = segDist(points[i], points[first], points[last]);
-      if (d > maxDist) {
-        maxDist = d;
-        index = i;
-      }
-    }
-    if (maxDist > tolerance && index !== -1) {
-      keep[index] = 1;
-      stack.push([first, index], [index, last]);
-    }
-  }
-  return points.filter((_, i) => keep[i]);
 }
 
 /**

@@ -1,9 +1,11 @@
 /**
- * Manual whiteboard drawing: the Cesium + DOM half.
+ * Manual whiteboard drawing: the scene + DOM half.
  *
- * UTILITIES ▸ Draw turns the globe into a whiteboard you draw on by hand: pick a
+ * TOOLS ▸ Draw turns the globe into a whiteboard you draw on by hand: pick a
  * shape (area, line or pin) and a colour, click the vertices on the real world,
- * double-click or press Enter to finish, then name, recolour, hide, fly to or
+ * double-click or press Enter to finish (a rectangle or a freehand outline is
+ * dragged instead, and finishes when the button is let go, the camera held
+ * still only while the drag lasts), then name, recolour, hide, fly to or
  * remove the shape from its row (drawMarks.js). Each finished shape goes through the
  * SAME `annotationEngine.annotate()` the voice agent uses, with its geometry
  * supplied and `manual: true`, so it renders with the whiteboard look,
@@ -15,12 +17,13 @@
  *   (`src/data/inputOwnership.js`), and every ambient selection handler yields,
  *   so a vertex clicked on top of an aircraft or a camera is a vertex and
  *   nothing else. It is one claim consulted by all of them, not a list of
- *   exceptions inside each.
+ *   exceptions inside each. Turning Draw on takes the pointer from any tool
+ *   holding it; a newer tool taking it turns Draw off.
  * - Cesium's Viewer binds its OWN left click (select the entity under the
  *   pointer) and double click (track it) on the viewer's handler, outside every
- *   layer and therefore outside the shared claim. Both are borrowed for the
+ *   layer and therefore outside the shared claim. Both are suppressed for the
  *   session and given back on the way out, and `destroy()` gives back every
- *   listener, the Cesium handler, the preview data source and the window
+ *   listener, the pointer subscriptions, the preview draw sets and the window
  *   handle, so the tool can be turned off or the shell disposed without leaving
  *   anything behind.
  *
@@ -30,14 +33,13 @@
  * drapes finished areas and routes onto the surface, so the height is dropped
  * at finish, deliberately and in one place — see `finishSpec` in drawMode.js.
  */
-import * as Cesium from 'cesium';
 import { pickWorldFromScreen } from './annotationResolver.js';
 import {
   claimPointer,
   pointerOwner,
   releasePointer,
 } from '../data/inputOwnership.js';
-import { pointerOwnerName } from '../data/pointerOwnerNames.js';
+import { inputFor } from '../input/dispatcher.js';
 import {
   DRAW_SHAPES,
   MAX_VERTICES,
@@ -46,7 +48,9 @@ import {
   drawHint,
   finishReason,
   finishSpec,
+  isDragShape,
   normalizeShape,
+  rectangleRing,
   removeLastVertex,
 } from './drawMode.js';
 
@@ -56,10 +60,18 @@ import {
   drawMarkActions,
   drawMarkActionsFor,
   drawMarkFallbackName,
+  nextDrawMarkName,
   presentDrawMarks,
 } from './drawMarks.js';
 
-import { onLocaleChange, t, translateKnown } from '../i18n/index.js';
+import { onLocaleChange, t } from '../i18n/index.js';
+import { fromDegrees } from '../geo/index.js';
+import { cssColor, withAlpha } from '../render/color.js';
+import {
+  canvasOf as sceneCanvasOf,
+  drawOf,
+  findFrame,
+} from '../render/rendererOf.js';
 /** The longest note a row action leaves under its row, in characters. */
 const NOTE_MAX = 200;
 /** An action's answer as a row note: trimmed, and cut at a word with an ellipsis. */
@@ -74,7 +86,15 @@ function noteText(text) {
 
 /** The id this tool claims the pointer under. */
 const DRAW_POINTER_OWNER = 'draw';
-const PREVIEW_DATA_SOURCE_NAME = 'gev-draw-preview';
+/** Each tool's preview sets get their own ids. */
+let previewSerial = 0;
+/**
+ * Preview sets drawn on each viewer by its live tools, so a tool left
+ * undestroyed beside its replacement shows up in `diagnostics()`.
+ */
+const livePreviewSets = new WeakMap();
+const countPreviewSets = (viewer, delta) =>
+  livePreviewSets.set(viewer, (livePreviewSets.get(viewer) ?? 0) + delta);
 
 const PREVIEW = DRAW_COLOR_CSS;
 
@@ -89,7 +109,7 @@ const PREVIEW = DRAW_COLOR_CSS;
  * `markActions` are the application's own buttons on an area's or a line's
  * row (drawMarks.js `drawMarkActions`); a press runs the action with the
  * shape's id, kind, name and geometry (drawMarks.js `drawMarkGeometry`).
- * @param {{viewer: Cesium.Viewer, annotations: {annotate: Function, clear: Function}, navigation?: object, publish?: Function, connect?: Function, markActions?: object[]}} deps
+ * @param {{viewer: object, annotations: {annotate: Function, clear: Function}, navigation?: object, publish?: Function, connect?: Function, markActions?: object[]}} deps
  * @returns {{destroy: Function}|null}
  */
 export function initDrawTool({
@@ -115,16 +135,24 @@ export function initDrawTool({
   let shape = 'area';
   let color = 'primary';
   let hint = '';
-  let handler = null;
+  let unbindScene = null;
   let lease = null;
-  let savedDoubleClick = null;
-  let savedSingleClick = null;
   let cursor = null; // last mouse position on the canvas, for the rubber band
+  let cursorPoint = null; // the same as lon/lat, for a rectangle's far corner
+  // A drag in progress (a rectangle or a freehand stroke): where it was
+  // pressed on the canvas, whether it started the shape, and where the last
+  // freehand sample was taken. The camera is held still only while it lasts.
+  let drag = null;
+  let releaseCamera = null;
   // Bumped by anything that supersedes an in-flight finish: cancelling, clearing
   // the board, leaving draw mode, teardown. An `annotate()` that resolves after
   // one of those must not write its outcome over the newer state.
   let generation = 0;
-  const previewEntities = [];
+  // The shape finished last, `{id, seq, openCard}`: Context opens its card
+  // unless a `drawOnce` asked for none.
+  let finished = null;
+  // A `drawOnce` waiting for its shape: `{resolve, openCard, prior}`.
+  let once = null;
   // Every DOM listener this tool adds (the session's keydown), so teardown is
   // one loop rather than a list that can fall out of step with the bindings.
   const domListeners = [];
@@ -133,14 +161,26 @@ export function initDrawTool({
     domListeners.push([target, type, listener, options]);
   };
 
-  const dataSource = new Cesium.CustomDataSource(PREVIEW_DATA_SOURCE_NAME);
-  // `add()` resolves on the NEXT tick, so an init-then-immediate-destroy would
-  // remove a source that had not been attached yet and leave the attachment to
-  // land afterwards — a preview data source nobody owns. Chain the removal onto
-  // the attachment instead of racing it.
-  let attaching = Promise.resolve(viewer.dataSources.add(dataSource)).catch(
-    () => null,
-  );
+  // The preview: one dashed rubber band and a dot per vertex, drawn through
+  // the renderer's draw port. Both sets live as long as the tool.
+  const draw = drawOf(viewer);
+  const previewId = `draw-preview:${++previewSerial}`;
+  const previewLines = draw.lines({ id: `${previewId}:line` });
+  const previewPoints = draw.points({ id: `${previewId}:vertices` });
+  countPreviewSets(viewer, 2);
+  let previewReleased = false;
+  const releasePreview = () => {
+    if (previewReleased) return;
+    previewReleased = true;
+    countPreviewSets(viewer, -2);
+    previewLines.dispose();
+    previewPoints.dispose();
+  };
+  /** The canvas the renderer draws in (the viewer's own when none is bound). */
+  const canvasOf = () => sceneCanvasOf(viewer);
+  const requestRender = () => findFrame(viewer)?.requestRender('draw-preview');
+  // Teardown finishes synchronously; `whenSettled()` keeps its promise.
+  const attaching = Promise.resolve();
 
   const present = () => {
     const marks = annotations.list?.() || [];
@@ -152,8 +192,19 @@ export function initDrawTool({
       shape,
       color,
       hint,
+      totalCount: marks.length,
       marks: presentDrawMarks(marks, rowActions, notes),
+      finished,
     });
+  };
+  /** End a waiting `drawOnce` with the shape's id, or null; its shape and colour come back. */
+  const settleOnce = (id) => {
+    const pending = once;
+    if (!pending) return;
+    once = null;
+    shape = pending.prior.shape;
+    color = pending.prior.color;
+    pending.resolve(id);
   };
   // The hint is kept as the call that words it, so a language switch can
   // word it again.
@@ -169,76 +220,101 @@ export function initDrawTool({
 
   // ---- preview ---------------------------------------------------------
   const vertexPositions = () =>
-    session.vertices.map((v) =>
-      Cesium.Cartesian3.fromDegrees(v.lon, v.lat, v.height || 0),
-    );
-  const previewLine = dataSource.entities.add({
-    show: false,
-    polyline: {
-      positions: new Cesium.CallbackProperty(() => {
-        if (!session) return [];
-        const pts = vertexPositions();
-        if (cursor && session.shape !== 'pin') pts.push(cursor);
-        if (session.shape === 'area' && pts.length >= 3) pts.push(pts[0]);
-        return pts;
-      }, false),
-      width: 3,
-      material: new Cesium.PolylineDashMaterialProperty({
-        color: Cesium.Color.fromCssColorString(PREVIEW.primary).withAlpha(0.9),
-        dashLength: 16,
-      }),
-      depthFailMaterial: new Cesium.PolylineDashMaterialProperty({
-        color: Cesium.Color.fromCssColorString(PREVIEW.primary).withAlpha(0.35),
-        dashLength: 16,
-      }),
-      clampToGround: false,
-    },
-  });
-  const syncPreview = () => {
+    session.vertices.map((v) => fromDegrees(v.lon, v.lat, v.height || 0));
+  /** The rubber band, from the vertices to the pointer (and closed for an area). */
+  const syncPreviewLine = () => {
     if (destroyed) return;
-    previewEntities.forEach((e) => dataSource.entities.remove(e));
-    previewEntities.length = 0;
-    if (!session) {
-      previewLine.show = false;
-      setHint(() => drawHint(null));
-      viewer.scene.requestRender();
+    if (!session || session.shape === 'pin') {
+      previewLines.clear();
       return;
     }
-    const stroke = Cesium.Color.fromCssColorString(
-      PREVIEW[color] || PREVIEW.primary,
-    );
-    previewLine.polyline.material = new Cesium.PolylineDashMaterialProperty({
-      color: stroke.withAlpha(0.9),
-      dashLength: 16,
-    });
-    previewLine.show = session.shape !== 'pin';
-    for (const v of session.vertices) {
-      previewEntities.push(
-        dataSource.entities.add({
-          position: Cesium.Cartesian3.fromDegrees(v.lon, v.lat, v.height || 0),
-          point: {
-            pixelSize: 8,
-            color: stroke,
-            outlineColor: Cesium.Color.BLACK.withAlpha(0.6),
-            outlineWidth: 2,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          },
-        }),
-      );
+    let pts;
+    if (session.shape === 'rect') {
+      const [first, second] = session.vertices;
+      const far = cursorPoint ?? second;
+      const height = first?.height || 0;
+      pts =
+        first && far
+          ? rectangleRing(first, far).map((v) =>
+              fromDegrees(v.lon, v.lat, height),
+            )
+          : [];
+      if (pts.length) pts.push(pts[0]);
+    } else if (session.shape === 'free') {
+      pts = vertexPositions();
+      if (pts.length >= 3) pts.push(pts[0]);
+    } else {
+      pts = vertexPositions();
+      if (cursor) pts.push(cursor);
+      if (session.shape === 'area' && pts.length >= 3) pts.push(pts[0]);
     }
+    if (pts.length < 2) {
+      previewLines.clear();
+      return;
+    }
+    previewLines.upsert([
+      {
+        id: 'band',
+        positions: pts,
+        widthPx: 3,
+        // Along the ellipsoid between vertices, as the entity polyline was.
+        mode: 'geodesic',
+        style: {
+          kind: 'dash',
+          color: withAlpha(cssColor(PREVIEW[color] || PREVIEW.primary), 0.9),
+          length: 16,
+        },
+        // Dashed behind the surface too, as the band in front of it is.
+        depthFail: {
+          kind: 'dash',
+          color: withAlpha(cssColor(PREVIEW.primary), 0.35),
+          length: 16,
+        },
+      },
+    ]);
+  };
+  const syncPreview = () => {
+    if (destroyed) return;
+    if (!session) {
+      previewPoints.clear();
+      previewLines.clear();
+      setHint(() => drawHint(null));
+      requestRender();
+      return;
+    }
+    const stroke = cssColor(PREVIEW[color] || PREVIEW.primary);
+    // A freehand stroke's samples get no dots; a rectangle shows its anchor.
+    const dots =
+      session.shape === 'free'
+        ? []
+        : session.shape === 'rect'
+          ? session.vertices.slice(0, 1)
+          : session.vertices;
+    previewPoints.set(
+      dots.map((v, index) => ({
+        id: String(index),
+        pos: { lon: v.lon, lat: v.lat, height: v.height || 0 },
+        pixelSize: 8,
+        color: stroke,
+        outlineColor: [0, 0, 0, 0.6],
+        outlineWidth: 2,
+        disableDepthTest: Number.POSITIVE_INFINITY,
+      })),
+    );
+    syncPreviewLine();
     setHint(() => drawHint(session));
-    viewer.scene.requestRender();
+    requestRender();
   };
 
   // ---- vertices from clicks --------------------------------------------
   const worldAt = (position) => {
-    const canvas = viewer.scene.canvas;
+    const canvas = canvasOf();
     const w = canvas.clientWidth || canvas.width || 1;
     const h = canvas.clientHeight || canvas.height || 1;
     return pickWorldFromScreen(viewer, position.x / w, position.y / h);
   };
   const onClick = (event) => {
-    if (!session || destroyed) return;
+    if (!session || destroyed || isDragShape(session.shape)) return;
     const p = worldAt(event.position);
     if (!p) return;
     const { added, reason } = addVertex(session, p);
@@ -260,11 +336,78 @@ export function initDrawTool({
   };
   const onMove = (event) => {
     if (!session || session.shape === 'pin' || destroyed) return;
-    const p = worldAt(event.endPosition);
-    cursor = p
-      ? Cesium.Cartesian3.fromDegrees(p.lon, p.lat, p.height || 0)
-      : null;
-    viewer.scene.requestRender();
+    // The click's own position is sensor-corrected; the rubber band must
+    // follow the same point the click would place.
+    const p = worldAt(event.pickPosition ?? event.endPosition);
+    cursor = p ? fromDegrees(p.lon, p.lat, p.height || 0) : null;
+    cursorPoint = p;
+    if (session.shape === 'free') {
+      // A sample every few pixels while the button is down.
+      if (!drag || !p || !farOnScreen(drag.lastAt, event.endPosition, 3))
+        return;
+      if (addVertex(session, p).added) drag.lastAt = event.endPosition;
+    }
+    syncPreviewLine();
+    requestRender();
+  };
+
+  // ---- drag shapes: a rectangle or a freehand stroke ------------------
+  const farOnScreen = (a, b, px) =>
+    Boolean(a && b) && Math.hypot(a.x - b.x, a.y - b.y) >= px;
+  const holdCamera = () => {
+    releaseCamera ??= inputFor(viewer).suspendCamera('draw');
+  };
+  const letCameraGo = () => {
+    releaseCamera?.();
+    releaseCamera = null;
+  };
+  const endDrag = () => {
+    drag = null;
+    letCameraGo();
+  };
+  const onDown = (event) => {
+    if (!session || destroyed || !isDragShape(session.shape)) return;
+    // A release the map never reports (one with a modifier key held) leaves
+    // the last drag open: this press closes it. A freehand stroke finishes
+    // as drawn; a rectangle keeps its first corner and takes this press as
+    // the opposite one.
+    if (drag) {
+      endDrag();
+      if (session.shape === 'free') void finish();
+    }
+    const p = worldAt(event.position);
+    if (!p) {
+      setHint(() => t('That point is off the globe — click on the world.'));
+      return;
+    }
+    // A rectangle's first press sets its anchor; a second press (after a
+    // click) is its opposite corner.
+    const first = !session.vertices.length;
+    if (session.shape === 'free') {
+      session = createDrawSession('free');
+      addVertex(session, p);
+    } else if (first) addVertex(session, p);
+    drag = { at: event.position, lastAt: event.position, first };
+    cursorPoint = p;
+    holdCamera();
+    syncPreview();
+  };
+  const onUp = (event) => {
+    if (!drag || !session || destroyed) return;
+    const pressed = drag;
+    endDrag();
+    if (session.shape === 'rect') {
+      // A press and release on one spot sets the first corner; the next
+      // click sets the opposite one.
+      if (pressed.first && !farOnScreen(pressed.at, event.position, 5)) {
+        syncPreview();
+        return;
+      }
+      const p = worldAt(event.position) ?? cursorPoint;
+      if (p) addVertex(session, p);
+    }
+    cursorPoint = null;
+    void finish();
   };
 
   // ---- finish / cancel -------------------------------------------------
@@ -277,9 +420,10 @@ export function initDrawTool({
       if (reason !== 'too-few') setHint(() => drawHint(session));
       return null;
     }
-    // Named afterwards, in the shape's row.
-    const spec = finishSpec(session, { label: '', color });
+    const spec = finishSpec(session, { color });
     if (!spec) return null;
+    // "Area 3": renamed in its card or row.
+    spec.label = nextDrawMarkName(spec.type, annotations.list?.() || []);
     // Start a fresh session BEFORE awaiting, so a second Enter or the second
     // half of a double-click cannot submit the same shape twice.
     session = createDrawSession(shape);
@@ -292,8 +436,24 @@ export function initDrawTool({
         flyTo: false,
       });
       if (destroyed || attempt !== generation) return result;
-      if (result?.drawn === 0)
+      const id =
+        result?.drawn === 0
+          ? null
+          : (result?.results?.find((entry) => entry?.ok && entry.id)?.id ??
+            null);
+      if (!id) {
+        // Draw stays on to try again, and a `drawOnce` keeps waiting.
         setHint(() => t('That shape could not be placed.'));
+        return result;
+      }
+      finished = {
+        id,
+        seq: (finished?.seq ?? 0) + 1,
+        openCard: once ? once.openCard : true,
+      };
+      settleOnce(id);
+      // One shape per press of Draw.
+      setActive(false);
       return result;
     } catch (error) {
       if (destroyed || attempt !== generation) return null;
@@ -308,8 +468,10 @@ export function initDrawTool({
   const cancel = () => {
     if (!session) return;
     generation += 1;
+    endDrag();
     session = createDrawSession(shape);
     cursor = null;
+    cursorPoint = null;
     syncPreview();
   };
   /** Wipe the board: the shape in progress AND every mark already placed. */
@@ -319,8 +481,34 @@ export function initDrawTool({
     if (session) session = createDrawSession(shape);
     annotations.clear();
     syncPreview();
+    // A shape asked for once is not coming: the board it was for is gone.
+    if (once) setActive(false);
     if (!destroyed && !active) setHint(() => t('Board cleared.'));
   };
+
+  /**
+   * Draw one shape for another feature (an area for Recent Imagery): Draw
+   * turns on with `shape` and `color`, and resolves to the new mark's id once
+   * one shape is finished, or null when Draw goes off first (Esc, its
+   * toggle, another tool taking the pointer, Clear, teardown). A shape the
+   * board refuses keeps it waiting. The shape and colour chosen before come
+   * back after; the card opens only with `openCard`. A newer call ends an
+   * older one with null.
+   * @param {{shape?: string, color?: string, openCard?: boolean}} [options]
+   * @returns {Promise<string|null>}
+   */
+  function drawOnce({ shape: next, color: nextColor, openCard = false } = {}) {
+    if (destroyed) return Promise.resolve(null);
+    settleOnce(null);
+    const prior = { shape, color };
+    return new Promise((resolve) => {
+      once = { resolve, openCard: Boolean(openCard), prior };
+      if (DRAW_COLORS.includes(nextColor)) color = nextColor;
+      if (next) chooseShape(next);
+      if (!active && !setActive(true)) settleOnce(null);
+      present();
+    });
+  }
 
   // ---- keys: only while drawing, never while typing in another field ----
   const typingElsewhere = (event) => {
@@ -332,9 +520,9 @@ export function initDrawTool({
   };
   /**
    * Enter is the finish key, but on a focused control Enter means "press this
-   * control". Keyboard-focusing Clear and pressing Enter must clear the board,
-   * not finish the shape — so the finish key is only taken from the canvas or
-   * the page body.
+   * control". Keyboard-focusing a shape button and pressing Enter must pick
+   * that shape, not finish the one drawn — so the finish key is only taken
+   * from the canvas or the page body.
    */
   const enterBelongsToDrawing = (event) => {
     const t = event.target;
@@ -344,15 +532,13 @@ export function initDrawTool({
       t.closest('button, a, select, [role="button"], [role="radio"]')
     )
       return false;
-    return (
-      t === document.body || t === viewer.scene.canvas || t.tagName === 'CANVAS'
-    );
+    return t === document.body || t === canvasOf() || t.tagName === 'CANVAS';
   };
   const onKey = (event) => {
     if (!active || destroyed || typingElsewhere(event)) return;
-    // Keys on the shape list's own controls are the list's (Esc closes a
+    // Keys on a shape's own controls in Context are theirs (Esc closes a
     // colour picker there), not the drawing's.
-    if (event.target?.closest?.('#draw-mark-list')) return;
+    if (event.target?.closest?.('.drawn-shape-controls')) return;
     // Enter goes to finish() once a shape has been started; finish() owns the
     // decision and says WHY it refused. Swallowing the key on a degenerate
     // shape left the person pressing Enter at a silent panel. A focused button
@@ -372,7 +558,7 @@ export function initDrawTool({
       return;
     }
     if (event.key === 'Backspace') {
-      if (removeLastVertex(session)) {
+      if (!isDragShape(session?.shape) && removeLastVertex(session)) {
         event.preventDefault();
         syncPreview();
       }
@@ -383,18 +569,15 @@ export function initDrawTool({
   function setActive(next) {
     if (destroyed || next === active) return active;
     if (next) {
-      lease = claimPointer(DRAW_POINTER_OWNER);
-      if (!lease) {
-        // Somebody else is using the pointer — possibly an older instance of
-        // this same tool that has not finished tearing down. Say so instead of
-        // half-starting.
-        setHint(() =>
-          t('{owner} is using the pointer — close it first.', {
-            owner: translateKnown(pointerOwnerName(pointerOwner())),
-          }),
-        );
-        return active;
-      }
+      // The newest claim takes over: a tool holding the pointer is told and
+      // turns itself off, and a newer one turns Draw off as if the person had.
+      const claimed = claimPointer(DRAW_POINTER_OWNER, {
+        onLost: () => {
+          if (lease === claimed) setActive(false);
+        },
+      });
+      if (!claimed) return active;
+      lease = claimed;
     }
     active = next;
     present();
@@ -404,9 +587,13 @@ export function initDrawTool({
       bindSceneHandler();
       syncPreview();
     } else {
+      // Off before a shape (Esc, the toggle, another tool): no shape.
+      settleOnce(null);
       generation += 1;
+      endDrag();
       session = null;
       cursor = null;
+      cursorPoint = null;
       releaseSceneHandler();
       releasePointer(lease);
       lease = null;
@@ -416,50 +603,37 @@ export function initDrawTool({
   }
 
   function bindSceneHandler() {
-    if (handler) return;
-    handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
-    handler.setInputAction(onClick, Cesium.ScreenSpaceEventType.LEFT_CLICK);
-    handler.setInputAction(onMove, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
-    handler.setInputAction(() => {
-      void finish();
-    }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
-    // Cesium's Viewer binds BOTH stock click actions on its own handler: the
-    // single click picks an entity into `viewer.selectedEntity`, the double
-    // click tracks it. Neither goes through a layer, so neither can be fixed by
-    // the shared pointer claim — they have to be borrowed outright for the
-    // session and given back on the way out. Borrowing the single click is what
-    // stops a vertex placed on a contact from also selecting it.
-    const stock = viewer.screenSpaceEventHandler;
-    savedSingleClick =
-      stock.getInputAction(Cesium.ScreenSpaceEventType.LEFT_CLICK) || null;
-    savedDoubleClick =
-      stock.getInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK) ||
-      null;
-    stock.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_CLICK);
-    stock.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+    if (unbindScene) return;
+    const input = inputFor(viewer);
+    const held = { lease: () => lease };
+    const offs = [
+      input.onPointer('click', onClick, held),
+      input.onPointer('down', onDown, held),
+      input.onPointer('move', onMove, held),
+      input.onPointer('up', onUp, held),
+      input.onPointer(
+        'dblclick',
+        () => {
+          if (session && !isDragShape(session.shape)) void finish();
+        },
+        held,
+      ),
+      // Cesium's Viewer binds BOTH stock click actions on its own handler: the
+      // single click picks an entity into `viewer.selectedEntity`, the double
+      // click tracks it. Neither goes through a layer, so neither yields to the
+      // shared pointer claim — they are suppressed for the session and given
+      // back on the way out. Suppressing the single click is what stops a
+      // vertex placed on a contact from also selecting it.
+      input.suppressStockClicks(),
+    ];
+    unbindScene = () => offs.forEach((off) => off());
     listen(document, 'keydown', onKey, true);
   }
 
   function releaseSceneHandler() {
-    if (handler) {
-      handler.destroy();
-      handler = null;
-    }
-    if (savedSingleClick) {
-      viewer.screenSpaceEventHandler.setInputAction(
-        savedSingleClick,
-        Cesium.ScreenSpaceEventType.LEFT_CLICK,
-      );
-      savedSingleClick = null;
-    }
-    if (savedDoubleClick) {
-      viewer.screenSpaceEventHandler.setInputAction(
-        savedDoubleClick,
-        Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK,
-      );
-      savedDoubleClick = null;
-    }
-    // Drop the keydown listener bound alongside this handler.
+    unbindScene?.();
+    unbindScene = null;
+    // Drop the keydown listener bound alongside the pointer subscriptions.
     for (let i = domListeners.length - 1; i >= 0; i -= 1) {
       const [target, type, listener, options] = domListeners[i];
       if (listener !== onKey) continue;
@@ -538,8 +712,10 @@ export function initDrawTool({
     present();
     if (active) {
       generation += 1;
+      endDrag();
       session = createDrawSession(shape);
       cursor = null;
+      cursorPoint = null;
       syncPreview();
     }
   }
@@ -551,7 +727,6 @@ export function initDrawTool({
       present();
       syncPreview();
     },
-    clearDraw: clearAll,
     renameDrawMark: (id, name) => annotations.restyle?.(id, { name }),
     recolorDrawMark: (id, next) => annotations.restyle?.(id, { color: next }),
     toggleDrawMark: (id) => {
@@ -561,6 +736,7 @@ export function initDrawTool({
     flyToDrawMark: flyToMark,
     removeDrawMark: (id) => annotations.remove?.(id),
     runDrawMarkAction: runMarkAction,
+    drawOnce,
   });
   // The rows follow the board: a shape drawn, renamed, hidden or removed
   // here, by voice or by a clear.
@@ -582,6 +758,7 @@ export function initDrawTool({
     },
     setActive,
     setShape: chooseShape,
+    drawOnce,
     /** The hand-drawn marks the list shows, as its rows. */
     marks: () =>
       presentDrawMarks(annotations.list?.() || [], rowActions, notes),
@@ -608,26 +785,19 @@ export function initDrawTool({
       return {
         active,
         destroyed,
-        sceneHandler: Boolean(handler),
+        sceneHandler: Boolean(unbindScene),
         domListeners: domListeners.length,
-        previewDataSources: countPreviewDataSources(viewer),
-        previewEntities: destroyed ? 0 : dataSource.entities.values.length,
+        // Every live tool's on this viewer: 2 while one tool lives.
+        previewSets: livePreviewSets.get(viewer) ?? 0,
+        previewItems: previewReleased
+          ? 0
+          : previewLines.size() + previewPoints.size(),
         pointerOwner: pointerOwner(),
-        // The viewer's OWN click actions. While a session is open both are
-        // borrowed (absent here); after it closes both are back. A harness can
-        // compare the restored functions by identity with what it captured
-        // before, which is the only way to prove they were given back rather
-        // than replaced.
-        stockSingleClick: Boolean(
-          viewer.screenSpaceEventHandler?.getInputAction?.(
-            Cesium.ScreenSpaceEventType.LEFT_CLICK,
-          ),
-        ),
-        stockDoubleClick: Boolean(
-          viewer.screenSpaceEventHandler?.getInputAction?.(
-            Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK,
-          ),
-        ),
+        // The viewer's own select and follow, which the input port runs: off
+        // while a session is open, back on after it closes.
+        stockSingleClick: inputFor(viewer).stockEnabled('select'),
+        stockDoubleClick: inputFor(viewer).stockEnabled('dblclickFollow'),
+        cameraHeld: Boolean(releaseCamera),
       };
     },
     /** Resolves once every deferred teardown step has run. */
@@ -639,6 +809,7 @@ export function initDrawTool({
       // Supersede any finish still in flight before anything is torn down.
       generation += 1;
       if (active) setActive(false);
+      endDrag();
       destroyed = true;
       offLocale();
       offBoard();
@@ -649,18 +820,7 @@ export function initDrawTool({
       for (const [target, type, listener, options] of domListeners.splice(0)) {
         target.removeEventListener(type, listener, options);
       }
-      previewEntities.length = 0;
-      dataSource.entities.removeAll();
-      // Wait for the pending add() before removing: a destroy() in the same
-      // tick as init would otherwise remove nothing and let the attachment land
-      // behind it.
-      attaching = attaching.then(() => {
-        try {
-          viewer.dataSources.remove(dataSource, true);
-        } catch {
-          /* viewer already disposed — nothing to detach from */
-        }
-      });
+      releasePreview();
       document.body.classList.remove('gev-drawing');
       hint = '';
       present();
@@ -670,15 +830,4 @@ export function initDrawTool({
   };
   window.__gevDrawTool = api;
   return api;
-}
-
-/** How many draw previews are attached — more than one means a leaked tool. */
-function countPreviewDataSources(viewer) {
-  const sources = viewer?.dataSources;
-  if (!sources) return 0;
-  let found = 0;
-  for (let index = 0; index < sources.length; index += 1) {
-    if (sources.get(index)?.name === PREVIEW_DATA_SOURCE_NAME) found += 1;
-  }
-  return found;
 }

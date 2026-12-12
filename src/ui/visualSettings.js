@@ -1,10 +1,20 @@
 import { clampScopeFeatherPct } from '../scopeMaskPolicy.js';
-import { STYLE_STATUS_LABELS } from './visualPresets.js';
-import { RETIRED_STYLES } from '../visualStylePolicy.js';
+import {
+  STYLE_STATUS_LABELS,
+  canonicalStyleParams,
+  resolveStyleParams,
+} from './visualPresets.js';
+import { RETIRED_STYLES } from '../view/index.js';
 import { useDisplayStore } from './stores/display.js';
 import { applicationPinia } from './vueRuntime.js';
 import { onLocaleChange, t } from '../i18n/index.js';
 import { UiLifetime } from './uiLifetime.js';
+import {
+  findEffects,
+  findFrame,
+  findGlobe,
+  releaseUnboundEffects,
+} from '../render/rendererOf.js';
 import {
   VisualEffects,
   STYLES,
@@ -15,6 +25,7 @@ import {
 import { styleParameterRows, withParameterValue } from './styleParameters.js';
 import {
   BLOOM_SCALE_VERSION,
+  BLOOM_INTENSITY_ON_DEFAULT,
   clampBloomIntensity,
   decodeBloomIntensity,
 } from '../bloom.js';
@@ -29,6 +40,7 @@ import {
 import {
   applyCockpitVisionStageIntensities,
   captureCockpitVisionBaseline,
+  cockpitVisionTargetStyle,
   normalizeCockpitVisionMode,
 } from '../cockpitVisionPolicy.js';
 import {
@@ -42,10 +54,22 @@ import {
   readCyberSonarSettings,
   setCyberSonarEnabled,
 } from '../cyberSonar.js';
-import { cyberVisualDefaultsForHudTransition } from '../hudLayouts.js';
+import {
+  DEFAULT_HUD_STYLE,
+  isLegacySonarHudLayout,
+  LEGACY_SONAR_HUD_LAYOUTS,
+  normalizeHudStyle,
+} from '../hudLayouts.js';
 const DETECTION_ALLOCATION_STORAGE_KEY = 'gev:detection-allocation:v1';
 
 /** Own visual preferences, detection overrides and display-control state. */
+/**
+ * The faintest the Scope mask goes. Below about half, the view reads as if
+ * Scope were off while labels still fade outside the keyhole and the HUD gets
+ * no backplates, so the slider stops here.
+ */
+const SCOPE_OPACITY_MIN_PCT = 50;
+
 export class VisualSettings {
   async restoreShareState(state) {
     const { setScopeTerminusOverride, clampScopeTerminusPct } = this.services;
@@ -57,6 +81,7 @@ export class VisualSettings {
       bloomVersion,
       sharpenIntensity,
       hudVariant,
+      hudSonar,
       hudVisible,
       detectionMode,
       detectionDensity,
@@ -66,6 +91,7 @@ export class VisualSettings {
       celestialRing,
       scopeEnabled,
       scopeFeatherPct,
+      scopeOpacityPct,
       scopeTerminusPct,
       mapStack,
       panelState,
@@ -94,6 +120,7 @@ export class VisualSettings {
       for (const [uniformName, uniformValue] of Object.entries(styleParams)) {
         if (!Object.hasOwn(STYLES[style].uniforms, uniformName)) continue;
         this.stages[style].uniforms[uniformName] = uniformValue;
+        this._recordStyleParamOverride(style, uniformName, uniformValue);
       }
       this._updateSliderPanel(style, { reveal: false });
     }
@@ -105,7 +132,8 @@ export class VisualSettings {
       this._setSharpenIntensity(sharpenIntensity, { syncShare: false });
     if (typeof bloom === 'boolean') this._setBloomEnabled(bloom);
     if (typeof sharpen === 'boolean') this._setSharpenEnabled(sharpen);
-    if (hudVariant) this._setHudVariant(hudVariant);
+    if (hudVariant)
+      this._setHudVariant(hudVariant, { restore: true, sonar: hudSonar });
     if (typeof hudVisible === 'boolean') {
       this.hud.setMode(hudVisible ? 'on' : 'off');
       this._updateHudButtonState();
@@ -133,7 +161,12 @@ export class VisualSettings {
         focus: false,
       });
     }
-    this._setScope({ enabled: scopeEnabled, featherPct: scopeFeatherPct });
+    this._setScope({
+      enabled: scopeEnabled,
+      featherPct: scopeFeatherPct,
+      opacityPct:
+        typeof scopeOpacityPct === 'number' ? scopeOpacityPct : undefined,
+    });
     // null restores the altitude-adaptive ramp; a number pins the terminus
     // (clamped to the supported 94..100 band, same as the `sce` hash key).
     if (scopeTerminusPct === null) setScopeTerminusOverride(null);
@@ -195,7 +228,9 @@ export class VisualSettings {
       setStyleParameter: (name, value) => this.setStyleParameter(name, value),
     });
     this._visualEffects = new VisualEffects({
+      effects: findEffects(viewer),
       viewer,
+      sky: () => findGlobe(viewer)?.sky,
       requestRender: services.governorRequestRender,
       holdRender: services.holdContinuousRender,
       releaseRender: services.releaseContinuousRender,
@@ -215,29 +250,33 @@ export class VisualSettings {
     // initial markup stands.
     this._hudVisibleShown = null;
     this._hudVariantShown = null;
+    this._hudStyleShown = DEFAULT_HUD_STYLE;
     this._sonarShown = null;
     // What the Scope and Celestial controls show; null until first set.
     this._scopeEnabledShown = null;
     this._scopeFeatherShown = null;
+    this._scopeOpacityShown = null;
     this._celestialShown = null;
     this.activeStyle = 'normal';
-    this._preCyberStyle = null;
-    this._cyberStyleUserSelected = false;
     document.documentElement.dataset.gevStyle = this.activeStyle;
     this._detectionUserOverridden = false;
     this._cockpitVisionMode = 'optical';
     this._cockpitVisionRestore = null;
+    // Style parameters the user set by hand this session (a slider, a share
+    // link), by style: entering a style keeps them over its canonical ones.
+    this._styleParamOverrides = new Map();
     this._contactsDetectionRestore = null;
-    let storedDetectionAllocation = 'ELASTIC';
+    let storedDetectionAllocation = null;
     try {
-      storedDetectionAllocation =
-        localStorage.getItem(DETECTION_ALLOCATION_STORAGE_KEY) || 'ELASTIC';
+      storedDetectionAllocation = localStorage.getItem(
+        DETECTION_ALLOCATION_STORAGE_KEY,
+      );
     } catch {
       /* unavailable storage */
     }
-    this._detectionAllocationPreference = normalizeAllocationStrategy(
-      storedDetectionAllocation,
-    );
+    this._detectionAllocationPreference = storedDetectionAllocation
+      ? normalizeAllocationStrategy(storedDetectionAllocation)
+      : null;
   }
   get hud() {
     return this.readHud();
@@ -318,7 +357,7 @@ export class VisualSettings {
         const state = this.getDetectionState();
         return { mode: state.detectionMode, densityPct: state.densityPct };
       },
-      // Owner playtest: the force-on lands on the tactical look the military
+      // The force-on lands on the tactical look the military
       // styles apply — the SAME preset object — not on whatever profile the
       // operator last happened to leave detection at.
       applyPreset: () => this._applyDetectionPreset(MILITARY_DETECTION_PRESET),
@@ -346,6 +385,20 @@ export class VisualSettings {
       return;
     if (result.changed) this._syncDetectionUiFromEngine();
     this._syncShareState();
+  }
+
+  /**
+   * While Contacts holds detection, make the detection shown now the state
+   * leaving Contacts puts back (and a share link carries): the user chose it,
+   * as with Reset in Visual. Nothing changes outside Contacts.
+   */
+  adoptDetectionAsRestore() {
+    if (!this._contactsDetectionRestore) return;
+    const state = this.getDetectionState();
+    this._contactsDetectionRestore = {
+      mode: state.detectionMode,
+      densityPct: state.densityPct,
+    };
   }
 
   _setCockpitVision(mode, active, { revealParameters = false } = {}) {
@@ -382,6 +435,10 @@ export class VisualSettings {
       this._revealCockpitStyleParameters({ openDisplay: revealParameters });
       return;
     }
+    // The same canonical parameters (and hand-set values) the Look panel and
+    // the 1-6 keys give the style, so Cockpit draws it identically.
+    const entering = cockpitVisionTargetStyle(next);
+    if (entering) this._applyCanonicalStyleParams(entering);
     const target = applyCockpitVisionStageIntensities(this.stages, next);
     this._syncStagesEnabledFromIntensity();
     this._cockpitVisionMode = next;
@@ -418,21 +475,21 @@ export class VisualSettings {
     );
     // Fog blends distant geometry toward an effectively-BLACK color in this
     // app (the Cesium globe is hidden), so beyond ~100 km every 3D aircraft
-    // fogs to a black silhouette — lighting and shaders can't reach past it
-    // (owner cockpit-FLIR field rounds, 2026-08-16). IR sensors see through
-    // haze, so the boost styles simply turn fog off; the prior state restores
-    // on exit. Transition-guarded so repeated syncs don't clobber the saved value.
-    const scene = this.viewer?.scene;
-    if (scene?.fog && irBoost !== this._irBoostActive) {
+    // fogs to a black silhouette — lighting and shaders can't reach past it.
+    // IR sensors see through haze, so the boost styles simply turn fog off;
+    // the prior state restores on exit. Transition-guarded so repeated syncs
+    // don't clobber the saved value.
+    // The globe's sky draws the fog; setting it asks for a frame.
+    const sky = findGlobe(this.viewer)?.sky;
+    if (sky && irBoost !== this._irBoostActive) {
       this._irBoostActive = irBoost;
       if (irBoost) {
-        this._irFogWasEnabled = scene.fog.enabled;
-        scene.fog.enabled = false;
+        this._irFogWasEnabled = sky.get().fog;
+        sky.set({ fog: false });
       } else if (this._irFogWasEnabled != null) {
-        scene.fog.enabled = this._irFogWasEnabled;
+        sky.set({ fog: this._irFogWasEnabled });
         this._irFogWasEnabled = null;
       }
-      scene.requestRender?.();
     }
   }
 
@@ -474,11 +531,16 @@ export class VisualSettings {
       bloom: { active: this.bloomEnabled, intensity: this.bloomIntensityPct },
       sharpen: { active: this.sharpenEnabled, intensity: this._sharpenPct },
       detection: this._presentDetection(),
-      hud: { visible: this._hudVisibleShown, variant: this._hudVariantShown },
+      hud: {
+        visible: this._hudVisibleShown,
+        variant: this._hudVariantShown,
+        style: this._hudStyleShown ?? DEFAULT_HUD_STYLE,
+      },
       sonar: this._sonarShown,
       scope: {
         enabled: this._scopeEnabledShown,
         featherPct: this._scopeFeatherShown,
+        opacityPct: this._scopeOpacityShown ?? 100,
       },
       celestial: this._celestialShown,
     };
@@ -488,7 +550,15 @@ export class VisualSettings {
    * Apply the Scope mask and show it on its controls; a field that is not
    * given stays as it is. `apply: false` only shows the mask's state.
    */
-  _setScope({ enabled, featherPct } = {}, { apply = true } = {}) {
+  _setScope({ enabled, featherPct, opacityPct } = {}, { apply = true } = {}) {
+    if (Number.isFinite(opacityPct)) {
+      const pct = Math.max(
+        SCOPE_OPACITY_MIN_PCT,
+        Math.min(100, Math.round(opacityPct)),
+      );
+      if (apply) this.services.setScopeMaskOpacity?.(pct / 100);
+      this._scopeOpacityShown = pct;
+    }
     if (typeof enabled === 'boolean') {
       if (apply) this.services.setScopeMaskEnabled(enabled);
       this._scopeEnabledShown = enabled;
@@ -621,17 +691,20 @@ export class VisualSettings {
       fadeRatio: this._detectionFadePct / 100,
       outsideOpacity: this._detectionOutsidePct / 100,
     });
-    this.viewer.scene.requestRender?.();
+    findFrame(this.viewer)?.requestRender('detection-tuning');
   }
 
-  _setDetectionAllocation(strategy, { syncShare = true, persist = true } = {}) {
+  _setDetectionAllocation(
+    strategy,
+    { syncShare = true, persist = true, updatePreference = true } = {},
+  ) {
     const { setDetectionTuning } = this.services;
     const raw = String(strategy || '')
       .trim()
       .toUpperCase();
     if (!ALLOCATION_STRATEGIES.includes(raw)) return false;
     const normalized = normalizeAllocationStrategy(raw);
-    this._detectionAllocationPreference = normalized;
+    if (updatePreference) this._detectionAllocationPreference = normalized;
     setDetectionTuning({ allocationStrategy: normalized });
     this._detectionAllocationShown = normalized;
     this._publishDisplay();
@@ -654,6 +727,7 @@ export class VisualSettings {
     this._setDetectionAllocation(tuning.allocationStrategy, {
       syncShare: false,
       persist: false,
+      updatePreference: false,
     });
     const fadeTuning = getKeyholeFadeTuning();
     this._setDetectionFade({
@@ -671,62 +745,44 @@ export class VisualSettings {
     this._syncShareState();
   }
 
-  _setHudVariant(variantName, { applyVisualDefaults = false } = {}) {
+  /**
+   * @param {string} variantName Layout, or the removed `cyber` layout.
+   * @param {{restore?: boolean, sonar?: boolean}} [options] A share link,
+   *   scene or saved view is authoritative for Sonar too: it is on only when
+   *   the state names Cyber or says `sonar: true`, so a state that does not
+   *   mention Sonar turns it off unless it names Cyber. Other callers leave
+   *   Sonar as the viewer set it.
+   */
+  _setHudVariant(
+    variantName,
+    { restore = false, sonar: sonarOn = false } = {},
+  ) {
     if (!variantName) return;
-    const previousVariant = this.hud.getVariant();
+    // Cyber was removed; its sonar became a visual style. A state that names
+    // Cyber opens in Tactical with Sonar on.
+    const sonar =
+      isLegacySonarHudLayout(variantName) || (restore && sonarOn === true);
+    if (sonar || (restore && isCyberSonarEnabled()))
+      this._setCyberSonarEnabled(sonar);
     this.hud.setVariant(variantName);
-    const nextVariant = this.hud.getVariant();
-    const enteredCyber = previousVariant !== 'cyber' && nextVariant === 'cyber';
-    const leftCyber = previousVariant === 'cyber' && nextVariant !== 'cyber';
-    if (!applyVisualDefaults) {
-      // Scene/share/programmatic state is authoritative even when it reapplies
-      // the current Cyber variant. Do not let an older explicit entry restore
-      // stale local preset memory on the next user-selected exit.
-      this._preCyberStyle = null;
-      this._cyberStyleUserSelected = false;
-    } else if (enteredCyber) {
-      this._preCyberStyle = this.activeStyle;
-      this._cyberStyleUserSelected = false;
-    }
-    this._hudVariantShown = nextVariant;
+    this._hudVariantShown = this.hud.getVariant();
     this._publishDisplay();
-    const visualDefaults = cyberVisualDefaultsForHudTransition(
-      previousVariant,
-      nextVariant,
-      { explicit: applyVisualDefaults },
-    );
-    if (visualDefaults) this._applyCyberVisualDefaults(visualDefaults);
-    if (leftCyber) {
-      const restoreStyle =
-        applyVisualDefaults && !this._cyberStyleUserSelected
-          ? this._preCyberStyle
-          : null;
-      this._preCyberStyle = null;
-      this._cyberStyleUserSelected = false;
-      if (restoreStyle && restoreStyle !== this.activeStyle) {
-        this.setStyle(restoreStyle, {
-          applyPreset: false,
-          revealParameters: false,
-          preserveCyberRestore: true,
-        });
-      }
-    }
     this._syncCyberSonarControl();
     this._syncShareState();
     this._scheduleAdaptivePanelLayout({ settle: true });
   }
 
-  _applyCyberVisualDefaults({ style, ironbow }) {
-    this.setStyle(style, {
-      applyPreset: false,
-      revealParameters: false,
-      preserveCyberRestore: true,
-    });
-    const thermalUniforms = this.stages?.thermal?.uniforms;
-    if (!thermalUniforms || thermalUniforms.palette === undefined) return;
-    thermalUniforms.palette = ironbow;
-    this._updateSliderPanel('thermal', { reveal: false });
-    this.services.governorRequestRender('cyber-visual-defaults');
+  /**
+   * Switch the HUD visual style theme and update the Display selector.
+   * @param {string} styleName - One of `'dual-reg'`, `'vault'`, `'dual-bezel'`, `'classic'`.
+   */
+  _setHudStyle(styleName) {
+    if (!styleName) return;
+    this.hud?.setHudStyle?.(styleName);
+    this._hudStyleShown =
+      this.hud?.getHudStyle?.() ?? normalizeHudStyle(styleName);
+    this._publishDisplay();
+    this._scheduleAdaptivePanelLayout({ settle: true });
   }
 
   _syncCyberSonarControl() {
@@ -746,7 +802,31 @@ export class VisualSettings {
     const next = setCyberSonarEnabled(!!enabled);
     this._syncCyberSonarControl();
     this.services.governorRequestRender('cyber-sonar-toggle');
+    this._syncShareState();
     return next;
+  }
+
+  /**
+   * The HUD layout a share link or scene shot records. Tactical with Sonar on
+   * is written as the retired Cyber code, which restores exactly that and
+   * which older readers understand too.
+   */
+  _sharedHudVariant() {
+    const variant = this.hud.getVariant();
+    return variant === 'tactical' && isCyberSonarEnabled()
+      ? LEGACY_SONAR_HUD_LAYOUTS[0]
+      : variant;
+  }
+
+  /**
+   * Whether a share link or scene shot records Sonar on beside its layout:
+   * only when the layout code does not already say so (Minimal with Sonar),
+   * so a state with Tactical and Sonar stays the Cyber code alone.
+   */
+  _sharedHudSonar() {
+    return (
+      isCyberSonarEnabled() && !isLegacySonarHudLayout(this._sharedHudVariant())
+    );
   }
 
   _setCyberSonarSetting(name, value) {
@@ -758,23 +838,57 @@ export class VisualSettings {
     return next;
   }
 
+  /**
+   * Put a style's canonical parameters (`canonicalStyleParams`) on its stage,
+   * keeping the values the user set by hand. Every way into a style runs it:
+   * the Look panel, the 1-6 keys, a share link's style and Cockpit's vision
+   * selector, so none of them can leave another's values behind.
+   * @param {string} styleName
+   * @returns {boolean} Whether a value changed.
+   */
+  _applyCanonicalStyleParams(styleName) {
+    const stage = this.stages?.[styleName];
+    if (!stage || !STYLES[styleName]?.uniforms) return false;
+    const params = resolveStyleParams(
+      styleName,
+      this._styleParamOverrides?.get(styleName),
+    );
+    let changed = false;
+    for (const [uniformName, value] of Object.entries(params)) {
+      if (stage.uniforms[uniformName] === value) continue;
+      stage.uniforms[uniformName] = value;
+      changed = true;
+    }
+    if (changed) this.services?.governorRequestRender?.('style-param');
+    return changed;
+  }
+
+  /** Remember (or forget, back at its default) a hand-set style value. */
+  _recordStyleParamOverride(styleName, uniformName, value) {
+    const canonical = canonicalStyleParams(styleName);
+    if (!Object.hasOwn(canonical, uniformName)) return;
+    this._styleParamOverrides ??= new Map();
+    let overrides = this._styleParamOverrides.get(styleName);
+    if (value === canonical[uniformName] || !Number.isFinite(value)) {
+      if (overrides) delete overrides[uniformName];
+      return;
+    }
+    if (!overrides) this._styleParamOverrides.set(styleName, (overrides = {}));
+    overrides[uniformName] = value;
+  }
+
+  /** Every style back on its canonical parameters (Visual's reset). */
+  _resetStyleParams() {
+    this._styleParamOverrides?.clear();
+    for (const styleName of Object.keys(STYLES))
+      this._applyCanonicalStyleParams(styleName);
+    this._refreshParameters();
+  }
+
   _applyStylePresetDefaults(styleName) {
-    const { governorRequestRender } = this.services;
+    if (this._applyCanonicalStyleParams(styleName)) this._refreshParameters();
     const preset = STYLE_PRESET_DEFAULTS[styleName];
     if (!preset) return;
-
-    if (preset.styleParams && typeof preset.styleParams === 'object') {
-      for (const [targetStyle, params] of Object.entries(preset.styleParams)) {
-        const stage = this.stages[targetStyle];
-        if (!stage || !params || typeof params !== 'object') continue;
-        for (const [uniformName, uniformValue] of Object.entries(params)) {
-          if (stage.uniforms[uniformName] === undefined) continue;
-          stage.uniforms[uniformName] = uniformValue;
-          governorRequestRender('style-param');
-        }
-      }
-      this._refreshParameters();
-    }
 
     const bloomInput = preset.bloom || {};
     if (typeof bloomInput.intensity === 'number') {
@@ -793,9 +907,7 @@ export class VisualSettings {
       this._setSharpenEnabled(sharpenInput.enabled);
     }
 
-    // Cyber is an explicit shell choice, independent of the imagery filter.
-    // Scene/share restoration still applies its own HUD through _setHudVariant.
-    if (preset.hudVariant && this.hud.getVariant() !== 'cyber') {
+    if (preset.hudVariant) {
       this._setHudVariant(preset.hudVariant);
     }
     if (typeof preset.hudVisible === 'boolean') {
@@ -819,7 +931,11 @@ export class VisualSettings {
     if (det.mode) this._setDetectionMode(String(det.mode).toUpperCase());
   }
 
-  _applyGlobalPostDefaults() {
+  /**
+   * @param {{keepHudVariant?: boolean}} [options] `keepHudVariant` keeps the
+   *   current HUD layout (Visual's reset).
+   */
+  _applyGlobalPostDefaults({ keepHudVariant = false } = {}) {
     const defaults = GLOBAL_POST_DEFAULTS;
     if (typeof defaults.bloom?.intensity === 'number') {
       this._setBloomIntensity(clampBloomIntensity(defaults.bloom.intensity), {
@@ -838,7 +954,7 @@ export class VisualSettings {
       this._setSharpenEnabled(defaults.sharpen.enabled);
     }
 
-    if (defaults.hudVariant) {
+    if (defaults.hudVariant && !keepHudVariant) {
       this._setHudVariant(defaults.hudVariant);
     }
     if (typeof defaults.hudVisible === 'boolean') {
@@ -846,17 +962,19 @@ export class VisualSettings {
       this._updateHudButtonState();
     }
 
+    // Apply stored/factory allocation BEFORE `_setDetectionMode()` syncs UI
+    // state from the engine so the engine holds the right strategy first.
+    this._setDetectionAllocation(
+      this._detectionAllocationPreference ||
+        defaults.detectionAllocation ||
+        'WEIGHTED',
+      { syncShare: false, persist: false },
+    );
     if (defaults.detectionMode) {
       this._setDetectionMode(defaults.detectionMode);
     }
     if (typeof defaults.detectionDensity === 'number')
       this._setDetectionDensity(defaults.detectionDensity);
-    this._setDetectionAllocation(
-      this._detectionAllocationPreference ||
-        defaults.detectionAllocation ||
-        'ELASTIC',
-      { syncShare: false, persist: false },
-    );
     this._setDetectionFade({
       fadePct: defaults.detectionFadePct ?? 7,
       outsideOpacityPct: defaults.detectionOutsideOpacityPct ?? 1,
@@ -883,6 +1001,7 @@ export class VisualSettings {
       getDetectionTuning,
       isScopeMaskEnabled,
       getScopeMaskFeather,
+      getScopeMaskOpacity,
       getScopeTerminusOverride,
     } = this.services;
     const detection = this._shareableDetectionState();
@@ -893,7 +1012,8 @@ export class VisualSettings {
         bloomIntensity: this._getBloomIntensity(),
         bloomVersion: BLOOM_SCALE_VERSION,
         sharpenIntensity: this._sharpenPct,
-        hudVariant: this.hud.getVariant(),
+        hudVariant: this._sharedHudVariant(),
+        hudSonar: this._sharedHudSonar(),
         hudVisible: this.hud.visible,
         detectionMode: detection.mode,
         detectionDensity: detection.densityPct,
@@ -903,6 +1023,7 @@ export class VisualSettings {
         celestialRingEnabled: this.celestialRingEnabled,
         scopeEnabled: isScopeMaskEnabled(),
         scopeFeatherPct: Math.round(getScopeMaskFeather() * 100),
+        scopeOpacityPct: Math.round((getScopeMaskOpacity?.() ?? 1) * 100),
         // null when adaptive — the share layer omits `sce` entirely in that case.
         scopeTerminusPct:
           getScopeTerminusOverride() == null
@@ -1084,6 +1205,9 @@ export class VisualSettings {
       this._setBloomIntensity(
         Math.round(Math.max(0, Math.min(200, intensityPct))),
       );
+    } else if (enabled === true && this.bloomIntensityPct === 0) {
+      // Turned on with no strength while it has none: a strength that shows.
+      this._setBloomIntensity(BLOOM_INTENSITY_ON_DEFAULT);
     }
     if (enabled !== undefined) this._setBloomEnabled(enabled);
     return {
@@ -1210,7 +1334,10 @@ export class VisualSettings {
       },
       hud: {
         visible: this.hud.visible,
-        variant: this.hud.getVariant(),
+        variant: this._sharedHudVariant(),
+        // Written only when on beside a layout that cannot say it, so a shot
+        // without Sonar or with Tactical and Sonar reads in older builds.
+        ...(this._sharedHudSonar() ? { sonar: true } : {}),
       },
       detection: {
         mode: getDetectionMode(),
@@ -1258,7 +1385,10 @@ export class VisualSettings {
 
     const hudState = state.hud || {};
     if (hudState.variant) {
-      this._setHudVariant(hudState.variant);
+      this._setHudVariant(hudState.variant, {
+        restore: true,
+        sonar: hudState.sonar,
+      });
     }
     if (typeof hudState.visible === 'boolean') {
       this.hud.setMode(hudState.visible ? 'on' : 'off');
@@ -1334,6 +1464,7 @@ export class VisualSettings {
         for (const [uniformName, uniformValue] of Object.entries(params)) {
           if (stage.uniforms[uniformName] === undefined) continue;
           stage.uniforms[uniformName] = uniformValue;
+          this._recordStyleParamOverride(styleName, uniformName, uniformValue);
         }
       }
       this._updateSliderPanel(this.activeStyle);
@@ -1341,71 +1472,6 @@ export class VisualSettings {
 
     this._syncShareState();
     return true;
-  }
-
-  applyCinematicPreset(preset = {}) {
-    const bloomInput =
-      typeof preset.bloom === 'object'
-        ? preset.bloom
-        : { intensity: preset.bloom };
-    let decodedBloomIntensity = null;
-    if (typeof bloomInput.intensity === 'number') {
-      decodedBloomIntensity = decodeBloomIntensity(
-        bloomInput.intensity,
-        bloomInput.version ?? preset.bloomVersion ?? BLOOM_SCALE_VERSION,
-      );
-      this._setBloomIntensity(decodedBloomIntensity, { syncShare: false });
-    }
-    if (typeof bloomInput.enabled === 'boolean') {
-      this._setBloomEnabled(bloomInput.enabled);
-    } else if (typeof bloomInput.intensity === 'number') {
-      this._setBloomEnabled(
-        (decodedBloomIntensity ?? this._getBloomIntensity()) > 0,
-      );
-    }
-
-    const sharpenInput =
-      typeof preset.sharpen === 'object'
-        ? preset.sharpen
-        : { enabled: preset.sharpen };
-    if (typeof sharpenInput.intensity === 'number')
-      this._setSharpenIntensity(sharpenInput.intensity, { syncShare: false });
-    if (typeof sharpenInput.enabled === 'boolean') {
-      this._setSharpenEnabled(sharpenInput.enabled);
-    } else if (typeof sharpenInput.intensity === 'number') {
-      this._setSharpenEnabled(sharpenInput.intensity > 0);
-    }
-
-    if (preset.hudVariant) {
-      this._setHudVariant(preset.hudVariant);
-    }
-
-    if (preset.detectionMode) {
-      this._setDetectionMode(preset.detectionMode);
-    }
-    if (typeof preset.detectionDensity === 'number')
-      this._setDetectionDensity(preset.detectionDensity);
-    if (preset.detectionAllocation) {
-      this._setDetectionAllocation(preset.detectionAllocation, {
-        syncShare: false,
-      });
-    }
-
-    if (preset.styleParams && typeof preset.styleParams === 'object') {
-      for (const [styleName, params] of Object.entries(preset.styleParams)) {
-        const stage = this.stages[styleName];
-        if (!stage || !params || typeof params !== 'object') continue;
-        for (const [uniformName, uniformValue] of Object.entries(params)) {
-          if (stage.uniforms[uniformName] === undefined) continue;
-          stage.uniforms[uniformName] = uniformValue;
-        }
-      }
-
-      // Keep slider panel values in sync when updating the active style.
-      this._updateSliderPanel(this.activeStyle);
-    }
-
-    this._syncShareState();
   }
 
   /** Publish the style's parameter rows, or none for a style without any. */
@@ -1445,6 +1511,7 @@ export class VisualSettings {
     if (!parameters?.rows.some((row) => row.name === name)) return;
     this.shareLinkManager?.claimRestoreLane?.('visual');
     this.stages[parameters.style].uniforms[name] = value;
+    this._recordStyleParamOverride(parameters.style, name, value);
     this._publishParameters({
       ...parameters,
       rows: withParameterValue(parameters.rows, name, value),
@@ -1458,7 +1525,10 @@ export class VisualSettings {
     if (!this._parameters) return;
     if (this._cockpitDisplayPortalActive) return;
     this._presentPanel(this._sliderPanel, { collapsed: false });
-    this.setPanelCollapsed('pp-toggles', false, { explicit: true });
+    this.setPanelCollapsed('pp-toggles', false, {
+      explicit: true,
+      persist: false,
+    });
     this._lifetime.frame(() =>
       this._lifetime.frame(() => {
         const scrollOwner = this._ppToggles;
@@ -1476,8 +1546,6 @@ export class VisualSettings {
       applyPreset = true,
       revealParameters = applyPreset,
       restore = false,
-      userInitiated = false,
-      preserveCyberRestore = false,
     } = {},
   ) {
     if (
@@ -1487,18 +1555,6 @@ export class VisualSettings {
       return;
     const { setDetectionStyle } = this.services;
     if (!restore) this.shareLinkManager?.claimRestoreLane?.('visual');
-    if (this.hud.getVariant() === 'cyber') {
-      if (userInitiated) {
-        // A direct preset choice owns the active style even when it selects the
-        // same value as Cyber's automatic FLIR default.
-        this._cyberStyleUserSelected = true;
-      } else if (!preserveCyberRestore) {
-        // Scene/share/reset state is authoritative and must not be overwritten
-        // by a remembered local Cyber entry when the user later exits.
-        this._preCyberStyle = null;
-        this._cyberStyleUserSelected = false;
-      }
-    }
     if (styleName === this.activeStyle) {
       if (revealParameters && styleName !== 'normal')
         this._revealStyleParameters();
@@ -1535,7 +1591,7 @@ export class VisualSettings {
       this._applyStylePresetDefaults(styleName);
     }
 
-    // The style buttons, the dock's mini status and the ACTIVE STYLE corner.
+    // Visual's presets and the ACTIVE STYLE corner.
     this._publishActiveStyle(styleName);
 
     // Update parameter sliders
@@ -1587,6 +1643,7 @@ export class VisualSettings {
   _syncHudControls() {
     this._hudVisibleShown = Boolean(this.hud.visible);
     this._hudVariantShown = this.hud.getVariant();
+    this._hudStyleShown = this.hud.getHudStyle?.() ?? DEFAULT_HUD_STYLE;
     this._publishDisplay();
     this._scheduleAdaptivePanelLayout({ settle: true });
   }
@@ -1608,8 +1665,9 @@ export class VisualSettings {
   }
   releaseIrBoost() {
     if (!this._irBoostActive) return;
-    if (this._irFogWasEnabled != null && this.viewer?.scene?.fog)
-      this.viewer.scene.fog.enabled = this._irFogWasEnabled;
+    const sky = findGlobe(this.viewer)?.sky;
+    if (this._irFogWasEnabled != null && sky)
+      sky.set({ fog: this._irFogWasEnabled });
     this._dataManager?.setLayerParams('flights', { irBoost: false });
     this._dataManager?.setLayerParams('military', { irBoost: false });
     this._irBoostActive = false;
@@ -1619,5 +1677,7 @@ export class VisualSettings {
     this.stop();
     this.releaseIrBoost();
     this._visualEffects.destroy();
+    // On a viewer with no renderer bound, its bloom comes back as it was.
+    releaseUnboundEffects(this.viewer, this._visualEffects.effects);
   }
 }

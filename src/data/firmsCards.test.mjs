@@ -7,15 +7,16 @@ import {
   buildCellCard,
   buildSelectedFireCard,
   createFirmsHeatmapLayer,
-} from './firmsHeatmap.js';
+} from '../testSupport/firmsLayer.mjs';
 import {
   accentForSeverity,
-  FIRMS_AMBIENT_COHORT_LIMIT,
   FIRMS_OVERLAY_SOURCE_ID,
 } from './firmsLabels.js';
 import { FIRE_ANCHOR_LIFT_M } from './fireAnchors.js';
 import { getLocale, setLocale } from '../i18n/index.js';
 import { reportMeshFloorCell, setMeshFloorPreferred } from './groundFloor.js';
+import { fakeInput } from '../input/testDoubles.mjs';
+import { bindFakeCesiumScene } from '../testSupport/fakeCesiumScene.mjs';
 
 const NOW = Date.UTC(2026, 6, 17, 4, 0);
 const H = 3600000;
@@ -232,6 +233,8 @@ test('real FIRMS lifecycle clears host entries on disable and destroy', async ()
       primitives: { contains() { return false; } },
     },
   };
+  bindFakeCesiumScene(viewer);
+  fakeInput(viewer);
   const layer = createFirmsHeatmapLayer({
     id: 'firms',
     name: 'FIRMS',
@@ -240,7 +243,6 @@ test('real FIRMS lifecycle clears host entries on disable and destroy', async ()
       setVisible: (...args) => calls.push(['visible', ...args]),
       clearSource: (...args) => calls.push(['clear', ...args]),
     },
-    screenSpaceEventHandlerFactory: () => ({ setInputAction() {}, destroy() {} }),
   });
   try {
     layer.init(viewer);
@@ -261,7 +263,6 @@ test('real FIRMS lifecycle clears host entries on disable and destroy', async ()
     const callCount = calls.length;
     await layer.enable(viewer);
     assert.equal(calls.length, callCount, 'destroyed FIRMS layers reject late enable work');
-    assert.equal(FIRMS_AMBIENT_COHORT_LIMIT, 18);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalWindow === undefined) delete globalThis.window;

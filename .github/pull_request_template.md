@@ -35,7 +35,7 @@ If it's bigger, link to it instead.
 <!--
 Which layer-panel group should it sit in? The current groups are in PANEL_GROUPS
 in src/ui/layerPanel.js: Movement, Cameras, Infrastructure, Events, Weather, Audio,
-and Utilities (its rows render in the separate UTILITIES panel).
+and Tools (its rows render in the separate TOOLS panel).
 If none fits, propose a new group and say why.
 -->
 
@@ -57,4 +57,4 @@ Category:
 
 ## Docs
 
-- [ ] `docs/CURRENT-STATE.md` updated and a `changelog.d/<pr-number>-<slug>.md` fragment added, or this PR doesn't change runtime behaviour
+- [ ] A `changelog.d/<pr-number>-<slug>.md` fragment added and any `docs/CURRENT-STATE.md` statement this PR makes false corrected, or this PR doesn't change runtime behaviour

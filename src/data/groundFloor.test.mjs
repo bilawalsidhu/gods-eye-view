@@ -14,6 +14,7 @@ import {
   setMeshFloorPreferred, meshFloorPreferred, _clearMeshFloorCellsForTest,
   neighborFloorM,
 } from './groundFloor.js';
+import { createGroundFloor } from '../services/groundFloor.js';
 import {
   corridorPathLatLon, projectGroundArcLatLon,
   CORRIDOR_SAMPLE_SPACING_M, CORRIDOR_MAX_LENGTH_M,
@@ -651,4 +652,15 @@ test('neighborFloorM never counts the cell itself — it exists because that one
   setMeshFloorPreferred(true);
   reportMeshFloorCell(30.2, -97.66, 500);
   assert.equal(neighborFloorM({ lat: 30.2, lon: -97.66 }), null);
+});
+
+test('the bounded floor resolve hands back no lookup when the lookup finished first', async () => {
+  const terrain = (lookup) => ({
+    cachedRealEllipsoidalGround: () => null,
+    resolveEllipsoidalGround: lookup,
+  });
+  const quick = createGroundFloor({ terrain: terrain(async () => {}) });
+  assert.deepEqual(await quick.resolveGroundFloorCellsBounded([{ lat: 1, lon: 1 }]), { late: null });
+
+  assert.equal(quick.FLOOR_RESOLVE_DEADLINE_MS, 1200);
 });

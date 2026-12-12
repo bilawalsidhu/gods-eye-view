@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createKartaViewViewer, loadImage, panoSizeFor } from './viewer.js';
-import { fakeHost, until } from '../../../../testSupport/kartaViewFakes.mjs';
+import { FLAT_VIEW_SIZE, resizedImageUrl } from './policy.js';
+import { createKartaViewViewer, loadImage } from './viewer.js';
+import { panoSizeFor } from '../../photoViewer.js';
+import {
+  drawn,
+  fakeHost,
+  until,
+  resetPhotoView,
+} from '../../../../testSupport/kartaViewFakes.mjs';
+
+// Each test draws its own viewers only.
+test.beforeEach(resetPhotoView);
 
 const PHOTOS = {
   flat1: {
@@ -148,7 +158,7 @@ function setup({
   });
   const poses = [];
   viewer.onPose((pose) => poses.push(pose));
-  const host = fakeHost();
+  const host = fakeHost(viewer);
   return {
     viewer,
     poses,
@@ -223,16 +233,23 @@ test('a flat photo shows its 1280 px version, then the sharp one, with a pose fa
   assert.equal(picture.src, loads[1].url, 'upgraded to the sharp version');
   assert.equal(viewer.supportsRenderModes(), true);
   viewer.setRenderMode('fill');
+  await drawn();
   assert.equal(picture.style.objectFit, 'cover');
 });
 
-test('a failing image proxy falls back to the photo on KartaView storage', async () => {
-  const { viewer, host, loads } = setup({ failLoads: ['cdn.kartaview.org'] });
+test('a missing full photo falls back to its large thumbnail, both through the proxy', async () => {
+  const thumbnail = resizedImageUrl(PHOTOS.flat1.urls.view, FLAT_VIEW_SIZE);
+  const { viewer, host, loads, poses } = setup({
+    failLoads: [resizedImageUrl(PHOTOS.flat1.urls.full, FLAT_VIEW_SIZE)],
+  });
   await viewer.mount(host);
   await viewer.open('flat1');
-  assert.equal(loads[1].url, PHOTOS.flat1.urls.view);
+  assert.equal(loads[1].url, thumbnail);
   assert.equal(parts(host).picture.hidden, false);
-  assert.equal(parts(host).picture.src, PHOTOS.flat1.urls.view);
+  assert.equal(parts(host).picture.src, thumbnail);
+  assert.equal(poses.at(-1).still, thumbnail);
+  // The storage hosts resolve to a private address: never asked directly.
+  assert.ok(loads.every(({ url }) => !url.includes('openstreetcam.org')));
 });
 
 test('a 360° photo shows on the panorama, preview first; dragging turns the bearing', async () => {
@@ -245,6 +262,10 @@ test('a 360° photo shows on the panorama, preview first; dragging turns the bea
   assert.match(loads[0].url, /rs:fit:1024:512/);
   assert.equal(loads[0].crossOrigin, true, 'WebGL textures need CORS');
   assert.equal(poses.at(-1).isPano, true);
+  assert.equal(
+    poses.at(-1).still,
+    resizedImageUrl(PHOTOS.pano1.urls.view, FLAT_VIEW_SIZE),
+  );
   assert.equal(poses.at(-1).bearing, 150);
   assert.equal(viewer.supportsRenderModes(), false, 'no frame to fit');
   await settle();
@@ -278,8 +299,14 @@ test('without WebGL, or when the panorama fails, a 360° photo shows its front v
   await noGl.viewer.mount(noGl.host);
   await noGl.viewer.open('pano1');
   assert.equal(parts(noGl.host).picture.hidden, false);
-  assert.equal(noGl.loads[0].url, PHOTOS.pano1.urls.view);
-  assert.equal(noGl.poses.at(-1).isPano, false);
+  const front = resizedImageUrl(PHOTOS.pano1.urls.view, FLAT_VIEW_SIZE);
+  assert.equal(noGl.loads[0].url, front);
+  assert.equal(
+    noGl.poses.at(-1).isPano,
+    true,
+    'the capture is still a panorama',
+  );
+  assert.equal(noGl.poses.at(-1).still, front);
   await settle();
   assert.equal(
     noGl.loads.length,
@@ -287,11 +314,25 @@ test('without WebGL, or when the panorama fails, a 360° photo shows its front v
     'the equirectangular image never replaces it',
   );
 
-  const broken = setup({ failLoads: ['cdn.kartaview.org'] });
+  const broken = setup({ failLoads: ['rs:fit:1024:512'] });
   await broken.viewer.mount(broken.host);
   await broken.viewer.open('pano1');
   assert.equal(parts(broken.host).picture.hidden, false);
   assert.equal(broken.poses.at(-1).imageId, 'pano1');
+});
+
+test('without WebGL, a 360° photo missing its thumbnail shows the panorama unrolled', async () => {
+  const front = resizedImageUrl(PHOTOS.pano1.urls.view, FLAT_VIEW_SIZE);
+  const unrolled = resizedImageUrl(PHOTOS.pano1.urls.full, FLAT_VIEW_SIZE);
+  const env = setup({ rendererThrows: true, failLoads: [front] });
+  await env.viewer.mount(env.host);
+  await env.viewer.open('pano1');
+  assert.deepEqual(
+    env.loads.map(({ url }) => url),
+    [front, unrolled],
+  );
+  assert.equal(parts(env.host).picture.hidden, false);
+  assert.equal(parts(env.host).picture.src, unrolled);
 });
 
 test('‹ › and the arrow keys step along the sequence; ends disable at once', async () => {
@@ -357,12 +398,14 @@ test('a newer open wins; close hides the photo; unmount tears down the panorama'
   assert.equal(renderers.length, 0, 'nor built a WebGL context');
   await viewer.open('pano1');
   viewer.close();
+  await drawn();
   const { picture, canvas, root } = parts(host);
   assert.equal(canvas.hidden, true);
   assert.equal(picture.hidden, true);
   assert.equal(root.dataset.kind, '');
   await assert.rejects(viewer.open('nope'), /no such photo/);
   viewer.unmount();
+  await drawn();
   assert.equal(host.children.length, 0);
   assert.equal(renderers[0].destroyed, true);
   await assert.rejects(viewer.open('flat1'), /not mounted/);
@@ -463,12 +506,18 @@ test('a lost WebGL context drops the panorama and shows the photo again on a new
   const lost = parts(host).canvas;
   lost.fire('webglcontextlost');
   assert.equal(renderers[0].destroyed, true);
+  assert.equal(poses.at(-1), null, 'the lost frame is no longer confirmed');
+  await drawn();
   // A lost canvas only ever gives back its lost context: a new element.
   assert.notEqual(parts(host).canvas, lost);
   assert.deepEqual(stepped, ['pano1'], 'reopened through the core');
   assert.ok(await until(() => renderers.length === 2), 'a new renderer');
   assert.equal(renderers[1].canvas, parts(host).canvas);
-  assert.equal(poses.at(-1).imageId, 'pano1');
+  assert.ok(
+    await until(() => poses.at(-1)?.imageId === 'pano1'),
+    'the replacement canvas has drawn the photo',
+  );
+  await drawn();
   assert.equal(parts(host).canvas.hidden, false);
 });
 
@@ -498,7 +547,7 @@ test('a WebGL failure only lasts until the viewer is mounted again', async () =>
       return renderer;
     },
   });
-  const host = fakeHost();
+  const host = fakeHost(viewer);
   await viewer.mount(host);
   await viewer.open('pano1');
   assert.equal(parts(host).picture.hidden, false, 'front view');
@@ -589,7 +638,7 @@ function heldSetup({ slowSteps = false } = {}) {
   });
   const poses = [];
   viewer.onPose((pose) => poses.push(pose.imageId));
-  const host = fakeHost();
+  const host = fakeHost(viewer);
   /** Let the load showing `what` (e.g. 'a@1280') finish. */
   const release = async (what) => {
     assert.ok(
@@ -798,7 +847,7 @@ function heldPanoSetup(held) {
   });
   const poses = [];
   viewer.onPose((pose) => poses.push(pose));
-  return { viewer, renderers, stepped, poses, host: fakeHost(), release };
+  return { viewer, renderers, stepped, poses, host: fakeHost(viewer), release };
 }
 
 const pano2Preview = Buffer.from(
@@ -931,7 +980,7 @@ test('a docked viewer keeps the 1,280 px photo; expanding it brings the 2,560 px
   viewer.resize();
   assert.ok(await until(() => loads.length === 2));
   assert.match(loads[1].url, /rs:fit:2560:2560/);
-  assert.equal(parts(host).picture.src, loads[1].url);
+  assert.ok(await until(() => parts(host).picture.src === loads[1].url));
   viewer.resize();
   for (let i = 0; i < 4; i++) await settle();
   assert.equal(loads.length, 2, 'once only');

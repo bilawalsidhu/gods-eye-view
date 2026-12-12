@@ -46,6 +46,8 @@ const MOSCOW_RESPONSES = JSON.parse(
 const HANOI = {
   geometry: { type: 'Point', coordinates: [105.854041, 21.0283334] },
   properties: {
+    osm_type: 'R',
+    osm_id: 1903516,
     osm_key: 'place',
     osm_value: 'city',
     type: 'city',
@@ -62,6 +64,7 @@ test('a city normalizes into the shape the Google path produces', () => {
   assert.equal(result.lat, 21.0283334);
   assert.equal(result.lng, 105.854041);
   assert.equal(result.label, 'Hà Nội, Việt Nam');
+  assert.deepEqual(result.osm, { type: 'relation', id: 1903516 });
   assert.deepEqual(result.types, ['locality']);
   assert.equal(geocodeNavigationMode(result.types), 'city-overview');
 });
@@ -122,6 +125,16 @@ test('a tag rule wins over the coarse class — a town square is not a city', ()
   const square = { type: 'locality', osm_key: 'place', osm_value: 'square' };
   assert.deepEqual(photonResultTypes(square), []);
   assert.equal(geocodeNavigationMode(photonResultTypes(square)), 'precise-place');
+});
+
+test('a city or town node is a city, whatever its coarse class', () => {
+  // Photon gives a city's centre node (place=city, no extent) the coarse class
+  // 'district', which framed Manchester as a neighbourhood.
+  for (const value of ['city', 'town']) {
+    const types = photonResultTypes({ type: 'district', osm_key: 'place', osm_value: value });
+    assert.deepEqual(types, ['locality'], `place=${value}`);
+    assert.equal(geocodeNavigationMode(types), 'city-overview');
+  }
 });
 
 test('an ordinary building stays a precise place', () => {

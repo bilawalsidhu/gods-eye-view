@@ -9,7 +9,8 @@
 //
 // English needs no catalog. Every other locale is one flat JSON file,
 // locales/<code>.json, keyed by the English text (for tn, by the English
-// plural form). A missing or empty entry falls back to English.
+// plural form), loaded when its locale is chosen (setLocale waits for it).
+// A missing or empty entry falls back to English.
 // `npm run i18n` keeps the catalogs in step with the code. Guide: docs/I18N.md.
 import {
   DEFAULT_LOCALE,
@@ -18,31 +19,63 @@ import {
   normalizeLocale,
   writeStoredLocale,
 } from './locale.js';
-import ar from './locales/ar.json' with { type: 'json' };
-import de from './locales/de.json' with { type: 'json' };
-import es from './locales/es.json' with { type: 'json' };
-import fr from './locales/fr.json' with { type: 'json' };
-import it from './locales/it.json' with { type: 'json' };
-import ja from './locales/ja.json' with { type: 'json' };
-import pt from './locales/pt.json' with { type: 'json' };
-import ru from './locales/ru.json' with { type: 'json' };
-import uk from './locales/uk.json' with { type: 'json' };
-import zhCN from './locales/zh-CN.json' with { type: 'json' };
-import zhHant from './locales/zh-Hant.json' with { type: 'json' };
-
-const CATALOGS = Object.freeze({
-  ar,
-  de,
-  es,
-  fr,
-  it,
-  ja,
-  pt,
-  ru,
-  uk,
-  'zh-CN': zhCN,
-  'zh-Hant': zhHant,
+// Each catalog is its own chunk, loaded when its locale is chosen: the page
+// loads only the language it starts in, and another one when it switches.
+const CATALOG_LOADERS = Object.freeze({
+  ar: () => import('./locales/ar.json', { with: { type: 'json' } }),
+  de: () => import('./locales/de.json', { with: { type: 'json' } }),
+  es: () => import('./locales/es.json', { with: { type: 'json' } }),
+  fr: () => import('./locales/fr.json', { with: { type: 'json' } }),
+  he: () => import('./locales/he.json', { with: { type: 'json' } }),
+  it: () => import('./locales/it.json', { with: { type: 'json' } }),
+  ja: () => import('./locales/ja.json', { with: { type: 'json' } }),
+  pt: () => import('./locales/pt.json', { with: { type: 'json' } }),
+  ru: () => import('./locales/ru.json', { with: { type: 'json' } }),
+  sv: () => import('./locales/sv.json', { with: { type: 'json' } }),
+  uk: () => import('./locales/uk.json', { with: { type: 'json' } }),
+  'zh-CN': () => import('./locales/zh-CN.json', { with: { type: 'json' } }),
+  'zh-Hant': () => import('./locales/zh-Hant.json', { with: { type: 'json' } }),
 });
+
+/** Loaded catalogs by locale. */
+const CATALOGS = new Map();
+/** Catalog loads in flight by locale. */
+const catalogLoads = new Map();
+
+/**
+ * Load a locale's catalog, once. English needs none and resolves at once, as
+ * does a catalog already loaded. A failed load can be tried again.
+ * @param {string} locale
+ * @returns {Promise<object|null>} The catalog; null for English and unknown codes.
+ */
+export function loadCatalog(locale) {
+  const code = normalizeLocale(locale);
+  if (CATALOGS.has(code)) return Promise.resolve(CATALOGS.get(code));
+  const loader = CATALOG_LOADERS[code];
+  if (!loader) return Promise.resolve(null);
+  let load = catalogLoads.get(code);
+  if (!load) {
+    load = loader().then(
+      (module) => {
+        const catalog = module.default ?? module;
+        CATALOGS.set(code, catalog);
+        catalogLoads.delete(code);
+        return catalog;
+      },
+      (error) => {
+        catalogLoads.delete(code);
+        throw error;
+      },
+    );
+    catalogLoads.set(code, load);
+  }
+  return load;
+}
+
+/** Whether a locale's text is ready to show: English, or a loaded catalog. */
+function catalogReady(locale) {
+  return !CATALOG_LOADERS[locale] || CATALOGS.has(locale);
+}
 
 // The page's locale. The UI binds it to its vue-i18n instance's
 // (src/ui/i18n.js), so a Vue render that translates re-renders when it
@@ -90,9 +123,12 @@ export function notifyLocaleChange() {
   }
 }
 
-/** The catalog for a locale; null for English and unknown codes. */
+/**
+ * The catalog for a locale; null for English, unknown codes and a catalog not
+ * loaded yet (loadCatalog).
+ */
 export function getCatalog(locale) {
-  return CATALOGS[normalizeLocale(locale)] ?? null;
+  return CATALOGS.get(normalizeLocale(locale)) ?? null;
 }
 
 let boundValue = DEFAULT_LOCALE;
@@ -131,20 +167,46 @@ export function keepCodesWithValues(text) {
   return String(text).replace(CODE_BEFORE_VALUE, '\u2068$1 $2\u2069');
 }
 
+// Each setLocale call takes a number; only the latest call applies its
+// locale, so a switch whose catalog arrives after a later choice is dropped.
+let latestChoice = 0;
+
 /**
- * Switch the active locale. Views re-render and onLocaleChange listeners
- * word their text again; the application keeps <html lang>/<html dir> and
- * the page's data-i18n markup in step.
- * @returns {string} The locale actually applied (normalized).
+ * Switch the active locale once its catalog is loaded. Views re-render and
+ * onLocaleChange listeners word their text again; the application keeps
+ * <html lang>/<html dir> and the page's data-i18n markup in step. A locale
+ * whose catalog is loaded (English always is) applies before this returns;
+ * another applies when its catalog arrives, unless a later call chose
+ * another locale first: the last choice wins. A catalog that fails to load
+ * changes nothing and rejects the promise.
+ * @returns {Promise<string|null>} The locale applied (normalized); null for
+ *   a call a later one replaced, whether that later call applies or fails.
  */
 export function setLocale(locale) {
   const normalized = normalizeLocale(locale) || DEFAULT_LOCALE;
-  if (normalized !== pageLocale.value) {
-    pageLocale.value = normalized;
-    formatterCache.clear();
-    if (!bound) notifyLocaleChange();
+  const choice = ++latestChoice;
+  if (catalogReady(normalized)) {
+    applyLocale(normalized);
+    return Promise.resolve(normalized);
   }
-  return normalized;
+  return loadCatalog(normalized).then(
+    () => {
+      if (choice !== latestChoice) return null;
+      applyLocale(normalized);
+      return normalized;
+    },
+    (error) => {
+      if (choice !== latestChoice) return null;
+      throw error;
+    },
+  );
+}
+
+function applyLocale(normalized) {
+  if (normalized === pageLocale.value) return;
+  pageLocale.value = normalized;
+  formatterCache.clear();
+  if (!bound) notifyLocaleChange();
 }
 
 /** Development-only warning; silent under node:test and in production. */
@@ -173,8 +235,70 @@ function interpolate(pattern, values) {
 /** A catalog string with something to show; an empty one counts as missing. */
 const filled = (value) => typeof value === 'string' && value.trim() !== '';
 
+// A host application's own text for messages Core shows (setMessageOverrides),
+// by locale: { en: { 'English key': 'Its text' }, de: { … } }.
+let overrides = Object.freeze({});
+
+/**
+ * Show a host application's own text for Core's messages. `messages` maps a
+ * locale (`en` included) to entries keyed as the catalogs are: the English
+ * text, `context|text` for a t() context, the English plural for tn() (whose
+ * entry is a `{one, other, …}` object). An overridden message shows the host's
+ * text in the active locale, else the host's English, else Core's. Each call
+ * replaces the previous overrides; `{}` removes them. Call it before views
+ * render: onLocaleChange listeners word their text again at once, but a view
+ * already drawn keeps its text until it next renders. A t() entry is text, a
+ * tn() entry `{one, other, …}` forms worded in its locale; any other entry is
+ * ignored.
+ * @param {Record<string, Record<string, string|Record<string, string>>>} messages
+ */
+export function setMessageOverrides(messages) {
+  const next = {};
+  for (const [locale, entries] of Object.entries(messages ?? {})) {
+    const code = normalizeLocale(locale);
+    if (!code || !entries || typeof entries !== 'object') continue;
+    const own = Object.fromEntries(
+      Object.entries(entries).map(([key, entry]) => [
+        key,
+        entry && typeof entry === 'object'
+          ? Object.freeze({ ...entry })
+          : entry,
+      ]),
+    );
+    next[code] = Object.freeze({ ...next[code], ...own });
+  }
+  overrides = Object.freeze(next);
+  notifyLocaleChange();
+}
+
+/** A host's entry for t() is text; for tn() plural forms with an `other`. */
+const usable = (entry, plural) =>
+  plural
+    ? Boolean(entry) && typeof entry === 'object' && filled(entry.other)
+    : filled(entry);
+
+/**
+ * The host's entry for a message, in the active locale or else in English,
+ * with the locale it is worded in (whose plural rules pick its form).
+ */
+function overridden(text, plural = false) {
+  for (const locale of new Set([getLocale(), DEFAULT_LOCALE])) {
+    const entries = overrides[locale];
+    const entry =
+      entries && Object.hasOwn(entries, text) ? entries[text] : undefined;
+    if (usable(entry, plural)) return { entry, locale };
+  }
+  return null;
+}
+
 function lookup(text) {
-  const catalog = CATALOGS[getLocale()];
+  const host = overridden(text);
+  return host ? host.entry : catalogEntry(text);
+}
+
+/** Core's own catalog entry for a message in the active locale. */
+function catalogEntry(text) {
+  const catalog = CATALOGS.get(getLocale());
   if (!catalog) return undefined;
   const entry = Object.hasOwn(catalog, text) ? catalog[text] : undefined;
   if (filled(entry) || (entry && typeof entry === 'object')) return entry;
@@ -208,7 +332,14 @@ export function t(text, values) {
  * @returns {string}
  */
 export function tn(count, one, other, values) {
-  const entry = lookup(other);
+  const host = overridden(other, true);
+  if (host) {
+    const forms = host.entry;
+    const category = pluralRules(host.locale).select(count);
+    const pattern = filled(forms[category]) ? forms[category] : forms.other;
+    return interpolate(pattern, { count, ...values });
+  }
+  const entry = catalogEntry(other);
   const category = pluralRules(getLocale()).select(count);
   let pattern;
   const forms = entry && typeof entry === 'object' ? entry : null;
@@ -226,8 +357,11 @@ export function tn(count, one, other, values) {
  * missing-translation warning.
  */
 export function translateKnown(text) {
-  const catalog = CATALOGS[getLocale()];
-  if (!catalog || typeof text !== 'string') return text;
+  if (typeof text !== 'string') return text;
+  const host = overridden(text);
+  if (host) return host.entry;
+  const catalog = CATALOGS.get(getLocale());
+  if (!catalog) return text;
   const entry = Object.hasOwn(catalog, text) ? catalog[text] : undefined;
   return filled(entry) ? entry : text;
 }
@@ -265,6 +399,14 @@ function cachedFormatter(kind, Constructor, options) {
   return formatter;
 }
 
+/**
+ * Locale-aware list (Intl.ListFormat): "A, B and C" in English, "A, B и C"
+ * in Russian. A conjunction unless `options` say otherwise.
+ */
+export function formatList(items, options = { type: 'conjunction' }) {
+  return cachedFormatter('list', Intl.ListFormat, options).format(items);
+}
+
 /** Locale-aware number formatting (Intl.NumberFormat). */
 export function formatNumber(value, options) {
   return cachedFormatter('number', Intl.NumberFormat, options).format(value);
@@ -273,6 +415,21 @@ export function formatNumber(value, options) {
 /** Locale-aware date/time formatting (Intl.DateTimeFormat). */
 export function formatDate(value, options) {
   return cachedFormatter('date', Intl.DateTimeFormat, options).format(value);
+}
+
+const UTC_STAMP = Object.freeze({
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'UTC',
+  timeZoneName: 'short',
+});
+
+/** Date and time in UTC, e.g. "Sep 22, 2026, 10:15 AM UTC". */
+export function formatUtcStamp(value) {
+  return formatDate(value, UTC_STAMP);
 }
 
 const UTC_DAY_MONTH = Object.freeze({

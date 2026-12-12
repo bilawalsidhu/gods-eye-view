@@ -26,6 +26,87 @@ export function parseGeojsonLines(text) {
     .map((line) => JSON.parse(line));
 }
 
+const GEOJSON_LINES_SLICE_BUDGET_MS = 4;
+const GEOJSON_LINES_CHECK_BATCH = 16;
+const GEOJSON_LINES_LONG_LINE_CHARS = 4096;
+
+function throwIfAborted(signal) {
+  if (!signal?.aborted) return;
+  if (typeof signal.throwIfAborted === 'function') signal.throwIfAborted();
+  const error = new Error('The operation was aborted.');
+  error.name = 'AbortError';
+  throw error;
+}
+
+function yieldParseSlice(signal) {
+  throwIfAborted(signal);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      try {
+        throwIfAborted(signal);
+      } catch (error) {
+        reject(error);
+      }
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, 0);
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Parse GeoJSON Lines asynchronously in time-sliced chunks so large bundled
+ * datasets (e.g. 4,352+ datacenters) never block a render frame on activation.
+ * Produces the exact same feature array as {@link parseGeojsonLines} while
+ * yielding between line batches and aborting cleanly on `signal`.
+ * @param {string} text
+ * @param {{budgetMs?: number, signal?: AbortSignal|null}} [options]
+ * @returns {Promise<object[]>}
+ */
+export async function parseGeojsonLinesAsync(
+  text,
+  { budgetMs = GEOJSON_LINES_SLICE_BUDGET_MS, signal = null } = {},
+) {
+  throwIfAborted(signal);
+  const source = String(text);
+  const len = source.length;
+  if (len === 0) return [];
+  const sliceBudgetMs =
+    Number.isFinite(budgetMs) && budgetMs >= 0
+      ? budgetMs
+      : GEOJSON_LINES_SLICE_BUDGET_MS;
+  const features = [];
+  let pos = 0;
+  let sliceStart = performance.now();
+  let linesSinceCheck = 0;
+  while (pos < len) {
+    const nl = source.indexOf('\n', pos);
+    const end = nl === -1 ? len : nl;
+    const line = source.slice(pos, end);
+    pos = nl === -1 ? len : nl + 1;
+    if (line.trim().length > 0) {
+      features.push(JSON.parse(line));
+    }
+    linesSinceCheck += 1;
+    if (
+      pos < len &&
+      (linesSinceCheck >= GEOJSON_LINES_CHECK_BATCH ||
+        line.length > GEOJSON_LINES_LONG_LINE_CHARS)
+    ) {
+      linesSinceCheck = 0;
+      if (performance.now() - sliceStart >= sliceBudgetMs) {
+        await yieldParseSlice(signal);
+        throwIfAborted(signal);
+        sliceStart = performance.now();
+      }
+    }
+  }
+  return features;
+}
+
 /** The singular label for a local infrastructure layer. */
 export function layerTitle(layerId) {
   if (layerId === 'local-datacenters') return 'Datacenter';
@@ -141,23 +222,24 @@ export function createInfrastructureSource({
         signal?.throwIfAborted();
         const response = await fetchImpl(url, { signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const records = parseGeojsonLines(await response.text()).flatMap(
-          (feature) => {
-            const point = featurePoint(feature);
-            return point
-              ? [
-                  mapAnalystRecord(
-                    {
-                      id: feature.properties?.osm_id ?? feature.id,
-                      ...point,
-                      properties: feature.properties,
-                    },
-                    layerId,
-                  ),
-                ]
-              : [];
-          },
-        );
+        const features = await parseGeojsonLinesAsync(await response.text(), {
+          signal,
+        });
+        const records = features.flatMap((feature) => {
+          const point = featurePoint(feature);
+          return point
+            ? [
+                mapAnalystRecord(
+                  {
+                    id: feature.properties?.osm_id ?? feature.id,
+                    ...point,
+                    properties: feature.properties,
+                  },
+                  layerId,
+                ),
+              ]
+            : [];
+        });
         cache.set(layerId, records);
       }
       return cache.get(layerId);

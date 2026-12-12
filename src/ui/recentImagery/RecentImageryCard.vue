@@ -1,8 +1,11 @@
 <script setup>
 import { t } from '../../i18n/index.js';
+import UiButton from '../kit/UiButton.vue';
 
-// One imagery day in the strip. The owner computes every value; clicks reach
-// it through the readout's delegated listener.
+// One imagery day, a row of the readout's list: the day (a click previews
+// it) with its cloud figure and bar, then its SHOW or A / B chips. The owner
+// computes every value; clicks reach it through the readout's delegated
+// listener.
 defineProps({
   card: { type: Object, required: true },
 });
@@ -10,7 +13,6 @@ defineProps({
 
 <template>
   <div
-    :id="card.id"
     :class="[
       'ri-card',
       {
@@ -20,48 +22,58 @@ defineProps({
       },
     ]"
     :data-key="card.key"
-    role="option"
-    :aria-selected="String(card.focused)"
-    :aria-label="card.ariaLabel"
-    ><div class="ri-thumb" :data-status="card.status"
-      ><img
-        v-if="card.image"
-        class="ri-thumb-img"
-        alt=""
-        decoding="async"
-        :src="card.image.src"
-        :hidden="card.image.hidden"
-      /><span
-        class="ri-thumb-text"
-        :hidden="Boolean(card.image && !card.image.hidden)"
-        >{{ card.placeholder }}</span
-      ><span class="ri-card-flag" :hidden="!card.flag">{{ card.flag }}</span
+    ><UiButton
+      class="ri-card-open"
+      data-list-primary
+      :aria-label="card.ariaLabel"
+      ><span class="ri-thumb" :data-status="card.status"
+        ><img
+          v-if="card.image"
+          class="ri-thumb-img"
+          alt=""
+          decoding="async"
+          :src="card.image.src"
+          :hidden="card.image.hidden"
+        /><span
+          class="ri-thumb-text"
+          :hidden="Boolean(card.image && !card.image.hidden)"
+          >{{ card.placeholder }}</span
+        ><span class="ri-card-flag" :hidden="!card.flag">{{ card.flag }}</span
+        ><span
+          class="ri-card-start"
+          :hidden="!card.start"
+          :title="card.start || undefined"
+          >{{ t('START HERE') }}</span
+        ></span
+      ><span class="ri-card-date">{{ card.date }}</span
+      ><span class="ri-card-sensor">{{ card.sensor }}</span
+      ><span class="ri-card-cloud">{{ card.cloud }}</span
       ><span
-        class="ri-card-start"
-        :hidden="!card.start"
-        :title="card.start || undefined"
-        >{{ t('START HERE') }}</span
-      ></div
-    ><div class="ri-card-date">{{ card.date }}</div
-    ><div class="ri-card-sensor">{{ card.sensor }}</div
-    ><div class="ri-card-cloud">{{ card.cloud }}</div
-    ><div class="ri-card-chips"
-      ><button
+        class="ri-card-cloudpct"
+        :hidden="card.cloudFigure === null"
+        :title="card.cloud"
+        >{{ card.cloudFigure ?? '' }}</span
+      ><span
+        class="ri-card-cloudbar"
+        aria-hidden="true"
+        :hidden="card.cloudPct === null"
+        ><span
+          class="ri-card-cloudbar-fill"
+          :style="{ width: `${card.cloudPct ?? 0}%` }"
+        ></span></span></UiButton
+    ><span class="ri-card-chips"
+      ><UiButton
         v-for="chip in card.chips"
         :key="chip.slot"
-        type="button"
-        :class="[
-          'data-toggle-chip ri-chip',
-          { active: chip.active, 'is-reserved': chip.reserved },
-        ]"
-        tabindex="-1"
+        :class="['data-toggle-chip ri-chip', { 'is-reserved': chip.reserved }]"
         :data-slot="chip.slot"
-        :disabled="chip.disabled"
-        :aria-pressed="String(chip.active)"
+        :disabled="Boolean(chip.disabled)"
+        :pressed="Boolean(chip.active)"
+        pressed-class="active"
         :aria-hidden="String(chip.reserved)"
         :aria-label="chip.ariaLabel"
-        >{{ chip.label }}</button
-      ></div
+        >{{ chip.label }}</UiButton
+      ></span
     ></div
   >
 </template>

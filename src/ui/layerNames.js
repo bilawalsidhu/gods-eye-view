@@ -32,12 +32,15 @@ export const LAYER_NAME_KEYS = Object.freeze({
   'local-adsb': msg('Local ADS-B'),
   'osm-places': msg('OSM Places'),
   transit: msg('Transit'),
+  rail: msg('Rail'),
   'recent-imagery': msg('Recent Imagery'),
   'fire-perimeters': msg('Fire Perimeters'),
   'gnss-integrity': msg('GNSS Integrity'),
   'drone-airspace': msg('Prohibited & Restricted Airspace'),
   'wildlife-sightings': msg('Wildlife Sightings'),
   's2-ghostmaps': msg('S2 GhostMaps'),
+  news: msg('News'),
+  shipwrecks: msg('Shipwrecks'),
   wind: msg('Wind'),
   'weather-radar': msg('Rain radar'),
   'weather-satellite': msg('Satellite clouds'),
@@ -103,6 +106,20 @@ export function layerNameForId(id) {
 }
 
 /**
+ * A layer's panel label in the active language: `PANEL_LABEL_KEYS` wins over
+ * `LAYER_NAME_KEYS`, falling back to `fallbackName` or `id`. Matches how
+ * `LayerPanel` labels each row.
+ * @param {string} id Layer id.
+ * @param {string} [fallbackName]
+ * @returns {string}
+ */
+export function panelLayerName(id, fallbackName = '') {
+  if (Object.hasOwn(PANEL_LABEL_KEYS, id)) return t(PANEL_LABEL_KEYS[id]);
+  if (Object.hasOwn(LAYER_NAME_KEYS, id)) return t(LAYER_NAME_KEYS[id]);
+  return fallbackName || String(id ?? '');
+}
+
+/**
  * A layer as shown: its English module name or its id, whichever is known,
  * in the active language; otherwise the text as given.
  * @param {string} [name] English `layer.name`, or an id when the layer had none.
@@ -110,6 +127,9 @@ export function layerNameForId(id) {
  * @returns {string}
  */
 export function shownLayerName(name, id) {
+  // One name per layer on every surface: the Data Layers panel's, where it
+  // has its own (Active Fires, Bike Share, Cameras…).
+  if (id && Object.hasOwn(PANEL_LABEL_KEYS, id)) return t(PANEL_LABEL_KEYS[id]);
   const text = String(name ?? '').trim();
   if (text && MODULE_NAME_KEYS.has(text)) return t(MODULE_NAME_KEYS.get(text));
   return layerNameForId(id || text) || text || String(id ?? '');
@@ -122,6 +142,7 @@ const SOURCE_LABEL_KEYS = new Map(
     msg('Flights'),
     msg('Military aircraft'),
     msg('Vessels'),
+    msg('Browser SDR · WebUSB'),
     msg('CCTV + Street View fallback'),
     msg('OpenStreetMap + optional Google Maps Places'),
     msg('GFS / ECMWF IFS · FORECAST'),
@@ -162,4 +183,11 @@ export function sourceStatusLabel(source, status) {
   if (status === 'fallback') return `${name} · ${t('FALLBACK')}`;
   if (status === 'stale') return `${name} · ${t('STALE')}`;
   return name;
+}
+
+export function layerSourceText(row) {
+  const stats = row?.stats || {};
+  return stats.sourceVerbatim === true && stats.source
+    ? stats.source
+    : sourceLabel(stats.source || row?.source);
 }

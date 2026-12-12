@@ -1,9 +1,48 @@
-import { normalizeRoadMode, normalizeRoadModes } from './roadModes.js';
-import * as Cesium from 'cesium';
+import {
+  defaultRoadSource,
+  normalizeRoadMode,
+  normalizeRoadModes,
+} from './roadModes.js';
 import { FLOW_BUCKET_COLORS } from './policy.js';
+import {
+  TRAFFIC_DOT_STYLES,
+  createDefaultTrafficVehicleSprites,
+} from './sprites.js';
 
-export function createState({ services, source }) {
+function readUrlTrafficStyle() {
+  if (typeof location === 'undefined') return {};
+  const params = new URLSearchParams(location.search);
+  const style = params.get('trafficStyle');
+  const lines = params.get('trafficLines');
+  const out = {};
+  if (style === 'flow') {
+    out.dotStyle = 'dots';
+    out.showLines = true;
+    out.linesSet = true;
+  } else if (style === 'streaks') {
+    out.dotStyle = 'dots';
+  } else if (TRAFFIC_DOT_STYLES.includes(style)) {
+    out.dotStyle = style;
+  }
+  if (
+    lines === '1' ||
+    lines === 'true' ||
+    lines === 'glow' ||
+    lines === 'pulse' ||
+    lines === 'solid'
+  ) {
+    out.showLines = true;
+    out.linesSet = true;
+  } else if (lines === '0' || lines === 'false' || lines === 'off') {
+    out.showLines = false;
+    out.linesSet = true;
+  }
+  return out;
+}
+
+export function createState({ source }) {
   const layerState = {};
+  const urlStyle = readUrlTrafficStyle();
   /** The host's offered road sources (createTrafficSource `roadModes`). */
   layerState._roadModes = normalizeRoadModes(source?.roadModes);
   layerState._roadMode =
@@ -16,16 +55,53 @@ export function createState({ services, source }) {
   // The query override is consumed at construction and shields passive restoration.
   layerState._roadModeUrlOverride = layerState._roadMode;
 
+  /** Vehicle sprite provider (defaults to Core's 302-angle sedan; host-overridable). */
+  layerState._vehicleSprites =
+    typeof source?.vehicleSprites?.resolve === 'function'
+      ? source.vehicleSprites
+      : createDefaultTrafficVehicleSprites();
+
+  /** Visual style for individual moving traffic marks ('vehicles' | 'dots'). */
+  layerState._dotStyle = urlStyle.dotStyle ?? 'vehicles';
+
+  /** Quantized altitude lane-width exaggeration factor (re-plans dots when changed). */
+  layerState._laneScale = 1;
+
+  /** Stabilized corridor-anchored JAM callouts rebuilt on flow/road updates only. */
+  layerState._jamCallouts = [];
+  layerState._jamTracker = null;
+
+  /** Whether the active draw set is GPU-instanced (`draw.icons` + `motionSegments`). */
+  layerState._gpuDots = false;
+
+  /** Whether the renderer supports smooth GPU course glide. */
+  layerState._courseGlide = false;
+
+  /** Whether the renderer supports true-size ground-plane icons. */
+  layerState._iconTrueSize = false;
+
+  /** Whether the renderer registered the 302-angle shaded 3D car view sheet. */
+  layerState._viewSheets = false;
+
+  /** Whether a cockpit vision override (`gev:vision-change`) owns the active style. */
+  layerState._cockpitVision = false;
+
+  /** Resolved graphics quality tier ('low'|'balanced'|'high'|'ultra', null = uncoupled/ultra). */
+  layerState._qualityTier = null;
+
+  /** `gev:quality-change` listener bound once per page. */
+  layerState._qualityListenerBound = false;
+
   // ─── Module State ──────────────────────────────────────────
-  /** @type {Cesium.Viewer|null} */
+  /** @type {object|null} The scene's viewer. */
 
   layerState._viewer = null;
 
-  /** @type {Cesium.PointPrimitiveCollection|null} */
+  /** @type {object|null} The dots' draw set (points), made at init. */
 
-  layerState._pointCollection = null;
+  layerState._dotSet = null;
 
-  /** @type {Array<{point:Cesium.PointPrimitive, waypoints:Cesium.Cartesian3[], segmentDist:number[], numSegments:number, segIdx:number, t:number, mps:number, direction:number, stoppedUntil:number}>} Active animated dots */
+  /** @type {Array<{point:object, waypoints:Array<{x:number, y:number, z:number}>, segmentDist:number[], numSegments:number, segIdx:number, t:number, mps:number, direction:number, stoppedUntil:number}>} Active animated dots */
 
   layerState._dots = [];
   layerState._nextDotId = 1;
@@ -37,7 +113,7 @@ export function createState({ services, source }) {
     recycled: 0,
   };
 
-  /** @type {Array<{coords:number[][], type:string, waypoints:Cesium.Cartesian3[], segmentDist:number[]}>} Parsed roads with pre-computed Cartesian3 waypoints */
+  /** @type {Array<{coords:number[][], type:string, waypoints:Array<{x:number, y:number, z:number}>, segmentDist:number[]}>} Parsed roads with pre-computed ECEF waypoints */
 
   layerState._roads = [];
 
@@ -45,11 +121,11 @@ export function createState({ services, source }) {
 
   layerState._enabled = false;
 
-  /** @type {Function|null} Disposer returned by preRender event subscription */
+  /** @type {Function|null} Disposer of the frame port's preRender listener */
 
   layerState._preRenderRemover = null;
 
-  /** @type {Function|null} Disposer returned by camera.changed event subscription */
+  /** @type {Function|null} Disposers of the camera port's changed and moveEnd listeners */
 
   layerState._cameraRemover = null;
   layerState._arrivalRemover = null;
@@ -94,10 +170,6 @@ export function createState({ services, source }) {
 
   layerState._lastViewCenter = null;
 
-  /** @type {number|null} camera.percentageChanged value before we overrode it, restored on disable */
-
-  layerState._prevPercentageChanged = null;
-
   /** @type {boolean} Live TomTom flow mode — true iff /api/tomtom/status reports a key */
 
   layerState._liveMode = false;
@@ -110,6 +182,7 @@ export function createState({ services, source }) {
    */
 
   layerState._flowError = null;
+  layerState._flowRevision = 0;
 
   /**
    * True while the drawn flow came from cached proxy tiles (TomTom budget
@@ -171,42 +244,41 @@ export function createState({ services, source }) {
   layerState._jamViz = 'density';
 
   /**
-   * Row toggles (`lines` / `dots` params): flow-colored road lines draped on
-   * the surface, and the moving dots. Live mode only for lines — the keyless
-   * simulation has no flow to color them with.
+   * Row toggles (`lines` / `dots` params): glowing flow-colored road lines draped on
+   * the surface, and the moving traffic markers (vehicles or dots). Live mode only
+   * for lines — keyless simulation has no flow to color them with. Lines default OFF
+   * so street-level 3D vehicle streams stay clean and optical.
    */
-  layerState._showLines = false;
-  layerState._showDots = true;
+  layerState._showLines = urlStyle.showLines ?? false;
+  layerState._showDots = urlStyle.showDots ?? true;
 
   /**
-   * Congestion heat-lines are GroundPolylinePrimitive batches draped onto the
-   * rendered 3D tiles (ClassificationType.CESIUM_3D_TILE). One
-   * primitive per bucket so the jam batch can pulse via a single shared
-   * material uniform.
-   * @type {Cesium.GroundPolylinePrimitive|null}
+   * Road lines (congestion heat-lines, or the flow lines): a lines draw set
+   * draped on the surface, made at init.
+   * @type {object|null}
    */
 
-  layerState._heatJamPrim = null;
+  layerState._heatSet = null;
 
-  /** @type {Cesium.GroundPolylinePrimitive|null} Slow-bucket heat-line batch. */
+  /**
+   * The slow heat-lines, a lines set made after `_heatSet` so they draw
+   * over the jam ones, as before.
+   * @type {object|null}
+   */
 
-  layerState._heatSlowPrim = null;
+  layerState._heatOverSet = null;
 
-  /** @type {Cesium.GroundPolylinePrimitive|null} Free-flow road-line batch (`lines` only). */
+  /** @type {Array} The jam heat-line items, recoloured as they pulse. */
 
-  layerState._heatFreePrim = null;
+  layerState._heatJam = [];
 
-  /** @type {Cesium.GroundPolylinePrimitive[]} Replaced lines kept until successors are ready. */
+  /** @type {number[]} The jam heat-lines' colour, without its alpha. */
 
-  layerState._heatRetired = [];
+  layerState._heatJamRgb = [1, 1, 1];
 
   /** @type {number} Heat-lines in the current render (stats). */
 
   layerState._heatLineCount = 0;
-
-  /** @type {boolean|null} GroundPolylinePrimitive.isSupported, checked once. */
-
-  layerState._heatSupported = null;
 
   /** @type {number} Altitude of the last render, for late-flow heat rebuilds. */
 
@@ -236,7 +308,8 @@ export function createState({ services, source }) {
    * Effective per-bucket dot colors: preset override when one applies, else
    * the shipped FLOW_BUCKET_COLORS. Rebuilt on style/param change only —
    * spawn/recolor/restyle all read from here, no per-dot allocation.
-   * @type {{free:Cesium.Color, slow:Cesium.Color, jam:Cesium.Color}}
+   * Renderer colours (`[r, g, b, a]`, 0..1).
+   * @type {{free:number[], slow:number[], jam:number[]}}
    */
 
   layerState._activeBucketColors = { ...FLOW_BUCKET_COLORS };
@@ -266,7 +339,7 @@ export function createState({ services, source }) {
   layerState._retryDelayMs = 1500;
   layerState._retryBoundsKey = null;
   layerState._roadError = null;
-  layerState._roadSource = 'OpenStreetMap';
+  layerState._roadSource = defaultRoadSource(layerState._roadModes);
   layerState._roadPartial = false;
   layerState._roadRetryStopped = false;
   layerState._retryAttempts = 0;
@@ -306,10 +379,6 @@ export function createState({ services, source }) {
    */
 
   layerState._tileCache = new Map();
-
-  /** Reusable scratch Cartesian3 to avoid per-frame allocation / GC pressure */
-
-  layerState._scratchLerp = new Cesium.Cartesian3();
 
   // ─── Animation ─────────────────────────────────────────────
 

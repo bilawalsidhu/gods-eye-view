@@ -8,7 +8,9 @@ export const unavailablePlaceSearch = Object.freeze({
 
 /**
  * Compose ordered geocoders into one bounded service. Each returns
- * { place: { lat, lng, name, label, types, viewport } | null, answered: boolean }.
+ * { place: { lat, lng, name, label, types, viewport, osm } | null, answered: boolean },
+ * where `osm` is the OpenStreetMap element the place is ({type, id}) when the
+ * geocoder knows it, else null.
  * Only definitive results are cached. Caller cancellation stops the whole chain.
  */
 export function createPlaceSearch({

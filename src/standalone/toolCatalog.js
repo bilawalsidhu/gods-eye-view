@@ -1,29 +1,67 @@
-/** The standalone tool catalog for voice, loaded the first time voice needs it. */
+/**
+ * The standalone tool catalog, composed the first time voice or a workflow
+ * run needs it. Voice sees its surface of it (src/tools/surfaces.js); runs
+ * see every tool, since a workflow may be built on one voice leaves out.
+ */
 
-let pending = null;
+import { PHOTON_SETTING } from '../search/photonSetting.js';
 
-export function loadToolCatalog() {
-  pending ??= Promise.all([
+const fetchImpl = (...args) => globalThis.fetch(...args);
+
+let composed = null;
+let voiceView = null;
+
+/**
+ * @param {{viewBounds?: () => string|null}} [options] The current view's box,
+ *   which place names are looked up near (see src/tools/places.js). The
+ *   first caller's applies to both views.
+ */
+function loadComposed({ viewBounds } = {}) {
+  composed ??= Promise.all([
     import('../tools/index.js'),
     import('../tools/services.js'),
+    import('../keylessGeocoder.js'),
   ]).then(
     ([
       { composeCatalog, coreTools, catalogForSurface },
       { createToolServices },
-    ]) =>
-      catalogForSurface(
-        composeCatalog({
-          tools: coreTools,
-          services: createToolServices({
-            fetchImpl: (...args) => globalThis.fetch(...args),
-            appUrl: new URL(globalThis.document.baseURI).origin,
-          }),
+      { createPhotonGeocoder },
+    ]) => ({
+      catalogForSurface,
+      catalog: composeCatalog({
+        tools: coreTools,
+        services: createToolServices({
+          fetchImpl,
+          appUrl: new URL(globalThis.document.baseURI).origin,
+          viewBounds,
+          // The search box's own keyless lookup; null is the operator's
+          // "no Photon".
+          keylessGeocoder:
+            PHOTON_SETTING === null
+              ? null
+              : createPhotonGeocoder({ fetchImpl, endpoint: PHOTON_SETTING }),
         }),
-        'voice',
-      ),
+      }),
+    }),
   );
-  pending.catch(() => {
-    pending = null;
+  composed.catch(() => {
+    composed = null;
   });
-  return pending;
+  return composed;
+}
+
+/** The catalog as voice offers it. */
+export function loadToolCatalog(options) {
+  voiceView ??= loadComposed(options).then(({ catalog, catalogForSurface }) =>
+    catalogForSurface(catalog, 'voice'),
+  );
+  voiceView.catch(() => {
+    voiceView = null;
+  });
+  return voiceView;
+}
+
+/** Every tool, for workflow runs (src/workflows/runs.js). */
+export function loadWorkflowCatalog(options) {
+  return loadComposed(options).then(({ catalog }) => catalog);
 }

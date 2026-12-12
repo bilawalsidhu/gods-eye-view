@@ -99,11 +99,6 @@
 #command-dock > #gev-voice-control[data-chat-open='true'] {
   z-index: 102;
 }
-/* An open Location or Visual Presets tray draws over an idle assistant panel
-   left undocked above it; active voice or chat stays in front. */
-#command-dock > :is(#location-bar, #control-panel):not(.collapsed) {
-  z-index: 103;
-}
 #command-dock
   > #gev-voice-control:is(
     [data-assistant-mode='voice'],
@@ -337,57 +332,6 @@
   background: transparent;
   box-shadow: none;
 }
-#command-dock:has(
-  #gev-voice-control[data-assistant-mode]:not([data-assistant-mode='idle'])
-) {
-  --dock-side-compact: 3.25rem;
-}
-#command-dock > :is(#location-bar, #control-panel) {
-  transition:
-    width 240ms ease,
-    flex-basis 240ms ease,
-    transform 240ms ease;
-}
-#command-dock:has(
-    #gev-voice-control[data-assistant-mode]:not([data-assistant-mode='idle'])
-  )
-  :is(.location-toolbar-label, .panel-header .panel-title) {
-  font-size: 0;
-  letter-spacing: 0;
-  gap: 0;
-  justify-content: center;
-}
-#command-dock:has(
-    #gev-voice-control[data-assistant-mode]:not([data-assistant-mode='idle'])
-  )
-  .dock-label-icon {
-  width: 1.25rem;
-  height: 1.25rem;
-  flex-basis: 1.25rem;
-}
-/* At this width main shows the wings' icons only (command-dock-trays.css);
-   centre them in the slim wings. Cyber keeps its labels. */
-@media (max-width: 900px) {
-  :root:not([data-ui-theme='cyber'])
-    #command-dock
-    > :is(#location-bar, #control-panel)
-    .dock-tray-toggle {
-    justify-content: center;
-  }
-  :root:not([data-ui-theme='cyber'])
-    #command-dock
-    :is(#location-bar, #control-panel)
-    :is(.location-toolbar-label, .panel-title) {
-    width: auto;
-    min-width: 0;
-    justify-content: center;
-  }
-  :root:not([data-ui-theme='cyber']) #command-dock .dock-label-icon {
-    width: 1.25rem;
-    height: 1.25rem;
-    flex-basis: 1.25rem;
-  }
-}
 #command-dock #gev-voice-control .gev-panel-layout {
   display: flex;
   align-items: center;
@@ -407,10 +351,7 @@
   color: var(--text-secondary);
   cursor: pointer;
 }
-#command-dock
-  #gev-voice-control
-  .gev-panel-layout
-  button:is(:hover, [aria-pressed='true']) {
+#command-dock #gev-voice-control .gev-panel-layout button:hover {
   color: var(--accent);
   background: #36dcff14;
 }
@@ -428,7 +369,7 @@
   width: min(25rem, calc(100vw - 1.5rem));
 }
 @media (prefers-reduced-motion: reduce) {
-  #command-dock > :is(#location-bar, #control-panel, #gev-voice-control) {
+  #command-dock > :is(#gev-voice-control) {
     transition: none;
   }
 }
@@ -498,7 +439,8 @@
   gap: 0.35rem;
   padding: 0.4rem 0.8rem;
 }
-#gev-chat-attachments button {
+#gev-chat-attachments button,
+#gev-chat-attachments .chat-map-reference {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -510,6 +452,8 @@
   color: var(--accent);
   font: inherit;
   font-size: 0.7rem;
+}
+#gev-chat-attachments button {
   cursor: pointer;
 }
 /* The composer owns focus indication; avoid a second box around its textarea. */
@@ -558,11 +502,17 @@
   max-height: 2rem;
   padding: 0.4rem 0;
 }
+#gev-chat-panel[data-minimized='true']:not(:has(#gev-chat-input:focus))
+  #gev-chat-input {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 #gev-chat-panel[data-minimized='true'] #gev-chat-send {
   align-self: center;
 }
 
-#gev-chat-panel[data-minimized='true']:focus-within {
+#gev-chat-panel[data-minimized='true']:has(#gev-chat-input:focus) {
   width: min(25rem, calc(100vw - 1.5rem));
   border-color: rgba(54, 220, 255, 0.45);
   box-shadow:
@@ -626,6 +576,11 @@
   overflow-wrap: anywhere;
   font-size: 0.75rem;
   line-height: 1.5;
+}
+@media (max-height: 720px) {
+  #gev-chat-mini-text {
+    max-height: 3.6rem;
+  }
 }
 @keyframes gev-reply-slide {
   from {
@@ -766,22 +721,29 @@
 }
 
 .gev-chat-message[data-role='assistant'] {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  align-items: start;
+  column-gap: 0.65rem;
+  row-gap: 0.45rem;
   padding: 0;
   background: transparent;
 }
 .gev-chat-message[data-role='assistant'] > span {
-  flex: 1;
+  grid-column: 2;
   min-width: 0;
   padding: 0.65rem 0.8rem;
   border-radius: 0.6rem;
   background: #ffffff05;
 }
+.gev-chat-message[data-role='assistant'] > .gev-chat-results {
+  grid-column: 2;
+  min-width: 0;
+  margin-top: 0;
+}
 .gev-chat-message[data-role='assistant'] small {
-  order: 0;
-  flex: 0 0 1.75rem;
+  grid-column: 1;
+  grid-row: 1;
   width: 1.75rem;
   height: 1.75rem;
   margin: 0.4rem 0 0;
@@ -795,24 +757,6 @@
 #command-dock,
 #command-dock:has(#gev-voice-control[data-assistant-mode]) {
   --dock-voice-width: 11rem;
-}
-#command-dock > :is(#location-bar, #control-panel) {
-  background: linear-gradient(
-    160deg,
-    rgba(26, 30, 34, 0.96),
-    rgba(16, 21, 26, 0.97)
-  );
-  border-color: rgba(125, 158, 169, 0.25);
-  box-shadow:
-    inset 0 1px 0 #b3f1ff0d,
-    inset 0 -1px 0 #74d2e50a,
-    0 6px 18px #0005;
-}
-#command-dock .dock-label-icon {
-  color: #91aab2;
-}
-#command-dock :is(.location-toolbar-label, .panel-header .panel-title) {
-  color: #b8c9cf;
 }
 #command-dock > #gev-voice-control {
   justify-content: space-between;
@@ -1222,24 +1166,8 @@
   }
 }
 
-/* Placement: above the dock by default, or docked into the right rail lane. */
-body[data-assistant-docked='true'] #right-context-rail {
-  visibility: hidden;
-  pointer-events: none;
-}
-#gev-voice-control [data-assistant-panel] {
+#gev-voice-control :is(#gev-chat-panel, #gev-voice-panel) {
   max-width: calc(100vw - 1rem);
-}
-#gev-voice-control [data-assistant-panel][data-placement='docked'] {
-  max-width: none;
-  max-height: none;
-}
-#gev-chat-panel[data-placement='docked'] #gev-chat-messages {
-  flex: 1 1 auto;
-}
-/* The lane is narrow: quick commands below already offer these prompts. */
-#gev-chat-panel[data-placement='docked'] #gev-chat-empty > :is(svg, button) {
-  display: none;
 }
 
 /* Settings opened from chat: same frame as chat, chat options first, then
@@ -1256,10 +1184,7 @@ body[data-assistant-docked='true'] #right-context-rail {
   padding-top: 0.75rem;
   border-top: 1px solid var(--glass-border);
 }
-#gev-voice-control
-  #gev-voice-panel[data-context='chat'][data-placement='compact']:not(
-    [data-minimized]
-  ) {
+#gev-voice-control #gev-voice-panel[data-context='chat']:not([data-minimized]) {
   width: var(--chat-frame-width, min(25rem, calc(100vw - 1.5rem)));
   height: var(--chat-frame-height, auto);
   max-height: none;
@@ -1329,11 +1254,7 @@ body[data-assistant-docked='true'] #right-context-rail {
 #command-dock
   #gev-voice-control
   #gev-voice-panel[data-minimized]
-  :is(
-    .gev-voice-panel-body,
-    .gev-voice-panel-tabs,
-    .gev-panel-layout [data-layout-dock]
-  ) {
+  :is(.gev-voice-panel-body, .gev-voice-panel-tabs) {
   display: none;
 }
 #command-dock
@@ -1346,14 +1267,6 @@ body[data-assistant-docked='true'] #right-context-rail {
 /* Title leads; tabs, layout and close group on the right. */
 #gev-voice-panel .gev-voice-panel-title {
   margin-right: auto;
-}
-
-/* Phones have no right rail to dock into. It outranks the shared header
-   button rule, which would otherwise show the dock button again. */
-@media (max-width: 720px) {
-  #command-dock #gev-voice-control .gev-panel-layout [data-layout-dock] {
-    display: none !important;
-  }
 }
 
 /* Minimized voice previews the last sentence from each side. */
@@ -1439,25 +1352,15 @@ body[data-assistant-docked='true'] #right-context-rail {
   margin: 0 0 0.4rem;
 }
 
-/* A focused toggle that is already pressed shows one highlight, not two. */
-#command-dock
-  #gev-voice-control
-  .gev-panel-layout
-  button[aria-pressed='true']:is(:focus, :focus-visible) {
-  outline: none !important;
-  box-shadow: 0 0 0 1px currentColor;
-}
-
-/* Assistant panels share the left panels' glass surface (layers.css). Cyber
-   keeps its own surfaces. */
-:root:not([data-ui-theme='cyber']) #gev-voice-control {
+/* Assistant panels share the left panels' glass surface (layers.css). */
+:root #gev-voice-control {
   --assistant-glass: var(--glass-bg);
   --assistant-glass-border: var(--glass-border);
   --assistant-glass-shadow:
     0 8px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.03) inset,
     0 1px 0 rgba(255, 255, 255, 0.06) inset;
 }
-:root:not([data-ui-theme='cyber'])
+:root
   #command-dock
   #gev-voice-control
   :is(
@@ -1472,36 +1375,36 @@ body[data-assistant-docked='true'] #right-context-rail {
 }
 /* The mini reply sits inside the chat panel, whose own blur makes it the
    backdrop root: a blur on the reply could not reach the map. */
-:root:not([data-ui-theme='cyber'])
+:root
   #command-dock
   #gev-voice-control
   :is(#gev-chat-panel, #gev-voice-panel, #gev-voice-panel[data-minimized]) {
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   backdrop-filter: blur(24px) saturate(1.4);
 }
-:root:not([data-ui-theme='cyber'])
+:root
   #command-dock
   #gev-voice-control
-  #gev-chat-panel[data-minimized='true']:focus-within {
+  #gev-chat-panel[data-minimized='true']:has(#gev-chat-input:focus) {
   border-color: rgba(54, 220, 255, 0.45);
 }
 
 /* A backdrop-filter on the voice control would stop the panels inside it
    from blurring the map, so its own blur moves to a layer behind it. */
-:root:not([data-ui-theme='cyber']) #command-dock > #gev-voice-control {
+:root #command-dock > #gev-voice-control {
   isolation: isolate;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:root:not([data-ui-theme='cyber']) #command-dock > #gev-voice-control::before {
+:root #command-dock > #gev-voice-control::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
 }
 
 /* The empty voice preview suggests a few things to say until voice starts. */
@@ -1638,7 +1541,7 @@ body[data-assistant-docked='true'] #right-context-rail {
   display: none;
 }
 
-/* Voice header buttons follow chat's order: dock, minimize, settings, close. */
+/* Voice header buttons follow chat's order: minimize, settings, close. */
 #command-dock
   #gev-voice-control
   #gev-voice-panel
@@ -1681,20 +1584,137 @@ body[data-assistant-docked='true'] #right-context-rail {
   backdrop-filter: none;
 }
 
-/* The dock's Location and Visual Presets wings sit 5px narrower on desktop.
-   The chat or voice mode keeps its own compact width; the narrow breakpoints
-   restate theirs (command-dock-compact.css, command-dock-trays.css), which
-   this later rule would otherwise override. */
-#command-dock {
-  --dock-side-compact: calc(clamp(9.5rem, 12vw, 10.5rem) - 5px);
-}
-@media (max-width: 900px) {
-  #command-dock {
-    --dock-side-compact: 4.25rem;
+/* From 1200px the dock sits 74px up (command-dock.css), 74px - 2vh higher
+   than the bottom-edge dock this height budget was written for. */
+@media (min-width: 1200px) {
+  #gev-chat-panel {
+    max-height: min(34rem, calc(100dvh - 10rem - 74px + 2vh));
   }
 }
-@media (max-width: 620px) {
-  #command-dock {
-    --dock-side-compact: 3.25rem;
+
+/* Tool results under the chat reply they belong to (ChatResultCard.vue): the
+   tool's counted title, chips, lines and ranked rows. */
+.gev-chat-results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  white-space: normal;
+}
+.gev-chat-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.55rem 0.6rem;
+  background: rgba(4, 14, 20, 0.62);
+  border: 1px solid rgba(54, 220, 255, 0.24);
+  border-radius: 0.5rem;
+  text-align: start;
+}
+.gev-chat-result [hidden] {
+  display: none;
+}
+.gev-chat-result-title {
+  color: var(--text-primary);
+  font: 600 0.74rem/1.35 var(--font-sans);
+  overflow-wrap: break-word;
+}
+/* Counting has not finished: the title says Loading, in the busy colour. */
+.gev-chat-result[data-coverage='loading'] .gev-chat-result-title {
+  color: #ffc46b;
+}
+.gev-chat-result-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.gev-chat-result-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gev-chat-result-lines li {
+  color: rgba(223, 245, 250, 0.82);
+  font: 0.66rem/1.4 var(--font-sans);
+  overflow-wrap: break-word;
+}
+.gev-chat-result-notes summary {
+  color: var(--text-dim);
+  font: 600 0.46rem var(--font-mono);
+  letter-spacing: 0.1rem;
+  cursor: pointer;
+}
+.gev-chat-result-notes[open] summary {
+  margin-bottom: 0.2rem;
+}
+
+/* Placement (src/voice/panelLayout.js): from 720px voice and chat dock at the
+   bottom-start corner, taking only the height above what they sit on, or
+   float where their header was dragged. Phones keep the sheet above the dock. */
+.gev-chat-drag-grip {
+  display: none;
+}
+.gev-chat-mini-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+@media (min-width: 720px) {
+  #command-dock #gev-voice-control #gev-chat-panel:not([data-minimized]) {
+    max-height: min(34rem, var(--gev-assistant-room, calc(100dvh - 10rem)));
   }
+  #command-dock
+    #gev-voice-control
+    #gev-voice-panel:not([data-minimized]):not([data-context='chat']) {
+    max-height: min(
+      28rem,
+      max(7.5rem, var(--gev-assistant-room, calc(100dvh - 12rem)))
+    );
+  }
+  #gev-voice-control
+    :is(
+      .gev-chat-header,
+      .gev-voice-panel-header,
+      #gev-chat-mini-reply > header,
+      #gev-chat-panel[data-minimized='true'] #gev-chat-form
+    ) {
+    cursor: grab;
+    touch-action: none;
+  }
+  #gev-chat-panel[data-minimized='true'] .gev-chat-drag-grip {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    color: var(--text-secondary);
+    opacity: 0.6;
+    cursor: grab;
+  }
+  #gev-chat-panel[data-minimized='true'] .gev-chat-drag-grip:hover {
+    color: var(--text-primary);
+    opacity: 1;
+  }
+  #gev-voice-control
+    :is(#gev-chat-panel, #gev-voice-panel)[data-floating='true'] {
+    box-shadow:
+      0 1.4rem 3.5rem rgba(0, 0, 0, 0.66),
+      0 0 0 1px rgba(54, 220, 255, 0.16),
+      0 0 1.6rem rgba(0, 212, 255, 0.1);
+  }
+  #gev-voice-control
+    :is(#gev-chat-panel, #gev-voice-panel)[data-dragging='true'] {
+    user-select: none;
+  }
+  #gev-voice-control
+    :is(#gev-chat-panel, #gev-voice-panel)[data-dragging='true']
+    * {
+    cursor: grabbing;
+  }
+}
+@media (max-width: 719.98px) {
+  #command-dock #gev-voice-control .gev-panel-layout [data-layout-undock] {
+    display: none;
+  }
+}
+html[dir='rtl'] .gev-panel-layout [data-layout-undock] svg {
+  transform: scaleX(-1);
 }

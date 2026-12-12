@@ -27,12 +27,18 @@ test('a successful load runs once and is shared by later callers', async () => {
 
 test('concurrent callers share one in-flight load', async () => {
   let calls = 0;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
   const load = createRetryableLoader(async () => {
     calls += 1;
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    await gate;
     return calls;
   });
-  const [a, b, c] = await Promise.all([load(), load(), load()]);
+  const pending = Promise.all([load(), load(), load()]);
+  release();
+  const [a, b, c] = await pending;
   assert.equal(calls, 1);
   assert.deepEqual([a, b, c], [1, 1, 1]);
 });
@@ -142,13 +148,19 @@ test('a synchronous throw rejects and stays retryable', async () => {
 test('every concurrent caller of a failing load sees the rejection, then retry succeeds', async () => {
   const clock = fakeClock();
   let calls = 0;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
   const load = createRetryableLoader(async () => {
     calls += 1;
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    await gate;
     if (calls === 1) throw new Error('pack unavailable');
     return 'loaded';
   }, { now: clock.now });
-  const results = await Promise.allSettled([load(), load()]);
+  const pending = Promise.allSettled([load(), load()]);
+  release();
+  const results = await pending;
   assert.deepEqual(results.map((r) => r.status), ['rejected', 'rejected']);
   assert.equal(calls, 1, 'the failing load is still shared, not duplicated');
   clock.advance(RETRY_COOLDOWN_MS);

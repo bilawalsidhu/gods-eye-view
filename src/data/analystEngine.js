@@ -17,7 +17,10 @@
  *    cleared by `reset()` (layer toggles should reset via the caller).
  *
  * Providers (injected — keeps the engine pure and node-testable):
- *   getRecords(layerKey) → Array<record>            (layer accessor snapshot)
+ *   getRecords(layerKey) → Array<record>            (layer accessor snapshot;
+ *     a record may carry `areaLat`/`areaLon`, where a fixed scope places it)
+ *   getRecordFields?(layerKey) → string[]|null      (fields the layer's source
+ *     carries; null: every manifest field. Others answer FIELD_UNAVAILABLE)
  *   resolveRegionRing(name, {signal}?) → Promise<{name, geometry|ring, prepared?, source?}
  *     |{error:'region-timeout'}|{needsClarification, candidates}|null>
  *     (geometry = MultiPolygon coordinates; islands and holes all count)
@@ -29,10 +32,30 @@
  */
 
 import { feedProvenanceEnvelope } from './layerSnapshot.js';
-import { pointInRing } from './naturalEarthRegions.js';
-import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
-import { VOICE_LAYER_MANIFEST, voiceLayer } from '../voice/layerManifest.js';
 import { greatCircleKm } from '../geoDistance.js';
+import {
+  pointInPreparedArea,
+  prepareArea,
+  prepareBboxArea,
+} from './areaGeometry.js';
+import { VOICE_LAYER_MANIFEST, voiceLayer } from '../voice/layerManifest.js';
+import {
+  ALLOWED_AIRCRAFT_CLASS_VALUES,
+  ALLOWED_SATELLITE_CLASS_VALUES,
+  ALLOWED_VESSEL_CATEGORY_VALUES,
+  SATELLITE_CLASS_SUBTYPE_TOKENS,
+  canonicalAircraftClassTargets,
+  canonicalSatelliteClass,
+  canonicalVesselCategory,
+  matchesFlag,
+  matchesSatelliteClass,
+  matchesSpotlightClass,
+  matchesSpotlightOperator,
+  matchesVesselCategory,
+  normalizeSpotlightTextValues,
+  readSpotlightRecordField,
+  resolveSpotlightCountryCode,
+} from './spotlight.js';
 
 /**
  * Layers the engine understands, with the fields queries may reference,
@@ -64,7 +87,8 @@ export const ANALYST_LAYERS = Object.freeze(
 
 /** Fields every record carries regardless of layer. */
 const COMMON_FIELDS = Object.freeze(['id', 'lat', 'lon']);
-/** Derived per-record field for layers with a time field (hours before now). */
+/** Derived per-record field for layers with a time field (hours before the
+ * moment the layer's records show: now, or its past snapshot's time). */
 const AGE_FIELD = 'ageHours';
 /** Spatial scope kinds `query()` accepts. */
 const ANALYST_SCOPE_KINDS = Object.freeze([
@@ -76,6 +100,8 @@ const ANALYST_SCOPE_KINDS = Object.freeze([
   'drawn',
   'annotation',
 ]);
+
+const AIRCRAFT_TYPE_CODE_LAYERS = new Set(['flights', 'military']);
 
 /**
  * Every field a query over these layers may filter or sort on.
@@ -94,9 +120,50 @@ function analystFieldsFor(layerKeys) {
       ...layer.time,
     ])
       fields.add(name);
+    if (AIRCRAFT_TYPE_CODE_LAYERS.has(key)) fields.add('typeCode');
     if (layer.timeField) fields.add(AGE_FIELD);
   }
   return [...fields];
+}
+
+/**
+ * The refusal for a field the manifest lists for a queried layer but the
+ * layer's source does not carry, else null: a filter there would drop
+ * every record and read as a zero.
+ * @param {string[]} layerKeys Queried layer ids.
+ * @param {string} field Bare field name.
+ * @param {((key: string) => string[]|null|undefined)|null} fieldsOf A
+ *   layer's declared record fields, or null when it has every manifest field.
+ * @returns {object|null} A FIELD_UNAVAILABLE refusal.
+ */
+function fieldUnavailable(layerKeys, field, fieldsOf) {
+  for (const key of layerKeys) {
+    const declared = fieldsOf?.(key);
+    if (!Array.isArray(declared)) continue;
+    const fields = analystFieldsFor([key]);
+    if (!fields.includes(field)) continue;
+    const timeField = ANALYST_LAYERS[key]?.timeField;
+    // ageHours is counted from the time field, never read from the row.
+    const carried = (name) =>
+      COMMON_FIELDS.includes(name) ||
+      (name === 'typeCode' &&
+        AIRCRAFT_TYPE_CODE_LAYERS.has(key) &&
+        (declared.includes('typeCode') || declared.includes('type'))) ||
+      declared.includes(name === AGE_FIELD ? timeField : name);
+    if (carried(field)) continue;
+    const available = fields.filter(carried);
+    return refusal(
+      'FIELD_UNAVAILABLE',
+      `${field} is not available for ${key}: its source does not carry ${field === AGE_FIELD ? timeField : 'it'}. Available: ${available.join(', ')}.`,
+      {
+        field,
+        layers: [key],
+        allowed: available,
+        coverage: { layersQueried: [], scope: 'none' },
+      },
+    );
+  }
+  return null;
 }
 
 /** Epoch ms from a number or an ISO/date string; NaN when neither. */
@@ -105,41 +172,6 @@ function toEpochMs(value) {
   const text = String(value ?? '').trim();
   if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
   return Date.parse(text);
-}
-
-/** @deprecated Use geoDistance.greatCircleKm with `{ lat, lon }` points. */
-export function haversineKm(lat1, lon1, lat2, lon2) {
-  return greatCircleKm({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 });
-}
-
-/** Scope records spatially. scope: {kind:'view'|'region'|'radius'|'anywhere'|'area', …}. */
-export function applyScope(records, scope, resolved) {
-  if (!scope || scope.kind === 'anywhere') return records;
-  if (resolved?.prepared) {
-    return records.filter((r) =>
-      pointInPreparedArea(resolved.prepared, r.lat, r.lon),
-    );
-  }
-  if (scope.kind === 'region' && resolved?.ring) {
-    return records.filter(
-      (r) =>
-        Number.isFinite(r.lat) &&
-        Number.isFinite(r.lon) &&
-        pointInRing(resolved.ring, r.lat, r.lon),
-    );
-  }
-  if (scope.kind === 'radius' || scope.kind === 'view') {
-    const c = resolved?.center;
-    const km = resolved?.km;
-    if (!c || !Number.isFinite(km)) return records;
-    return records.filter(
-      (r) =>
-        Number.isFinite(r.lat) &&
-        Number.isFinite(r.lon) &&
-        haversineKm(c.lat, c.lon, r.lat, r.lon) <= km,
-    );
-  }
-  return records;
 }
 
 const OPS_BY_TYPE = Object.freeze({
@@ -172,6 +204,8 @@ function analystFieldType(layerKeys, field) {
   for (const key of layerKeys) {
     const layer = ANALYST_LAYERS[key];
     if (!layer) continue;
+    if (field === 'typeCode' && AIRCRAFT_TYPE_CODE_LAYERS.has(key))
+      return 'text';
     if (layer.numeric.includes(field)) return 'number';
     if (layer.text.includes(field)) return 'text';
     if (layer.flags.includes(field)) return 'flag';
@@ -293,6 +327,10 @@ function typedValue(type, value) {
   }
   if (typeof value === 'string' && value.trim() !== '') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (Array.isArray(value)) {
+    const normalized = normalizeSpotlightTextValues(value);
+    return normalized || undefined;
+  }
   return undefined;
 }
 
@@ -314,10 +352,11 @@ const validLon = (v) => typeof v === 'number' && v >= -180 && v <= 180;
  * Validate a query against the manifest before touching any records, so a
  * typo can never read as a confident zero or a silently widened answer.
  * Returns the normalized spec (bare field names, typed values in each
- * field's own unit) or a refusal.
+ * field's own unit) or a refusal. With `fieldsOf` (a layer's declared record
+ * fields), a field its source does not carry is refused too.
  * @returns {{spec?: object, refusal?: object}} One of the two.
  */
-function normalizeSpec(spec, layerKeys) {
+function normalizeSpec(spec, layerKeys, fieldsOf = null) {
   const scope = spec.scope;
   if (scope !== undefined && scope !== null) {
     const kind = String(scope.kind ?? '');
@@ -365,7 +404,7 @@ function normalizeSpec(spec, layerKeys) {
       return {
         refusal: refusal(
           'BAD_SCOPE',
-          `A radius around "${scope.name}" needs center {lat, lon}; or use kind=region for a named area.`,
+          `A radius around "${scope.name}" needs center {lat, lon}: the place could not be found by name, so take its centre from resolve_area or search_places, or use kind=region for a named area.`,
         ),
       };
     }
@@ -394,14 +433,25 @@ function normalizeSpec(spec, layerKeys) {
   for (const filter of spec.filters || []) {
     const { field, unit } = splitUnit(String(filter?.field ?? ''));
     const type = analystFieldType(layerKeys, field);
-    if (!type)
+    if (!type) {
+      // Layers with no time window hold things as they are now, not what
+      // happened earlier.
+      const timeless = layerKeys.every(
+        (key) =>
+          ANALYST_LAYERS[key] &&
+          !ANALYST_LAYERS[key].window &&
+          !ANALYST_LAYERS[key].timeField,
+      );
       return {
         refusal: refusal(
           'UNKNOWN_FIELD',
-          `Unknown field "${field}" for ${layerKeys.join(', ')}. Allowed: ${allowed.join(', ')}.`,
+          `Unknown field "${field}" for ${layerKeys.join(', ')}. Allowed: ${allowed.join(', ')}.${timeless ? ` ${layerKeys.join(', ')} ${layerKeys.length > 1 ? 'hold' : 'holds'} each record as it is now, with no history: earlier events (a landing yesterday) are not in it.` : ''}`,
           { field, allowed },
         ),
       };
+    }
+    const unavailable = fieldUnavailable(layerKeys, field, fieldsOf);
+    if (unavailable) return { refusal: unavailable };
     const ops = OPS_BY_TYPE[type];
     if (!ops.includes(filter.op))
       return {
@@ -429,6 +479,66 @@ function normalizeSpec(spec, layerKeys) {
       if (factor === null) return { refusal: badUnit(field, unit, fieldUnit) };
       value *= factor;
     }
+    if (type === 'text') {
+      const textValues = Array.isArray(value) ? value : [String(value).trim()];
+      if (field === 'vesselCategory') {
+        for (const textVal of textValues) {
+          if (!canonicalVesselCategory(textVal)) {
+            return {
+              refusal: refusal(
+                'BAD_VALUE',
+                `Unknown vesselCategory "${textVal}". Allowed: ${ALLOWED_VESSEL_CATEGORY_VALUES.join(', ')}.`,
+                { field, allowed: [...ALLOWED_VESSEL_CATEGORY_VALUES] },
+              ),
+            };
+          }
+        }
+      } else if (field === 'aircraftClass') {
+        for (const textVal of textValues) {
+          if (!canonicalAircraftClassTargets(textVal)) {
+            return {
+              refusal: refusal(
+                'BAD_VALUE',
+                `Unknown aircraftClass "${textVal}". Allowed: ${ALLOWED_AIRCRAFT_CLASS_VALUES.join(', ')}.`,
+                { field, allowed: [...ALLOWED_AIRCRAFT_CLASS_VALUES] },
+              ),
+            };
+          }
+        }
+      } else if (field === 'satelliteClass') {
+        for (const textVal of textValues) {
+          const canonical = canonicalSatelliteClass(textVal);
+          const lower = textVal.toLowerCase();
+          if (
+            !canonical &&
+            !(
+              filter.op === 'contains' &&
+              SATELLITE_CLASS_SUBTYPE_TOKENS.has(lower)
+            )
+          ) {
+            return {
+              refusal: refusal(
+                'BAD_VALUE',
+                `Unknown satelliteClass "${textVal}". Allowed: ${ALLOWED_SATELLITE_CLASS_VALUES.join(', ')}.`,
+                { field, allowed: [...ALLOWED_SATELLITE_CLASS_VALUES] },
+              ),
+            };
+          }
+        }
+      } else if (field === 'flag') {
+        for (const textVal of textValues) {
+          if (!resolveSpotlightCountryCode(textVal)) {
+            return {
+              refusal: refusal(
+                'BAD_VALUE',
+                `Unknown flag "${textVal}". Use a country name, demonym, or 2-letter ISO code.`,
+                { field },
+              ),
+            };
+          }
+        }
+      }
+    }
     filters.push({ field, op: filter.op, value, type });
   }
   let sortBy = spec.sortBy || null;
@@ -443,6 +553,8 @@ function normalizeSpec(spec, layerKeys) {
           { field: sortBy, allowed: ['distance', ...allowed] },
         ),
       };
+    const unavailable = fieldUnavailable(layerKeys, sortBy, fieldsOf);
+    if (unavailable) return { refusal: unavailable };
     if (unit) {
       const fieldUnit =
         sortBy === 'distance' ? 'km' : analystFieldUnit(layerKeys, sortBy);
@@ -468,6 +580,18 @@ function normalizeSpec(spec, layerKeys) {
  */
 export function normalizeAnalystSpec(spec, layerKeys) {
   return normalizeSpec(spec || {}, layerKeys).spec || null;
+}
+
+/**
+ * Validate and normalize analyst_query arguments, returning either
+ * `{ spec }` or `{ refusal }` before any camera or layer side effects run.
+ * @param {object} spec Tool arguments.
+ * @param {string[]} layerKeys Queried layer ids.
+ * @param {((key: string) => string[]|null|undefined)|null} [fieldsOf]
+ * @returns {{spec?: object, refusal?: object}}
+ */
+export function validateAnalystSpec(spec, layerKeys, fieldsOf = null) {
+  return normalizeSpec(spec || {}, layerKeys, fieldsOf);
 }
 
 /**
@@ -504,7 +628,126 @@ const clockMs = () => globalThis.performance?.now?.() ?? Date.now();
  */
 function compileFilters(filters, read) {
   const tests = filters.map(({ field, op, value, type }) => {
-    const lower = type === 'text' ? String(value).toLowerCase() : null;
+    if (type === 'text') {
+      const textValues = normalizeSpotlightTextValues(value);
+      if (!textValues) return () => false;
+      const lowerValues = textValues.map((v) => v.toLowerCase());
+      const singleVal = textValues.length === 1 ? textValues[0] : null;
+      if (field === 'vesselCategory') {
+        const targetCats = [];
+        for (const v of textValues) {
+          const targetCat = canonicalVesselCategory(v);
+          if (!targetCat) return () => false;
+          if (!targetCats.includes(targetCat)) targetCats.push(targetCat);
+        }
+        return (_key, row) => {
+          const matched = targetCats.some((cat) =>
+            matchesVesselCategory(row, cat),
+          );
+          return op === 'neq' ? !matched : matched;
+        };
+      }
+      if (field === 'aircraftClass') {
+        const mergedTargets = [];
+        for (const v of textValues) {
+          const targets = canonicalAircraftClassTargets(v);
+          if (!targets) return () => false;
+          for (const t of targets) {
+            if (!mergedTargets.includes(t)) mergedTargets.push(t);
+          }
+        }
+        return (key, row) => {
+          const matched = matchesSpotlightClass(key, row, mergedTargets);
+          return op === 'neq' ? !matched : matched;
+        };
+      }
+      if (field === 'satelliteClass') {
+        const targetClasses = [];
+        let allCanonical = true;
+        for (const v of textValues) {
+          const targetClass = canonicalSatelliteClass(v);
+          if (!targetClass) {
+            allCanonical = false;
+            break;
+          }
+          if (!targetClasses.includes(targetClass)) {
+            targetClasses.push(targetClass);
+          }
+        }
+        if (allCanonical && targetClasses.length > 0) {
+          return (_key, row) => {
+            const matched = targetClasses.some((cls) =>
+              matchesSatelliteClass(row, cls),
+            );
+            return op === 'neq' ? !matched : matched;
+          };
+        }
+      }
+      if (field === 'flag') {
+        const targets = [];
+        for (let i = 0; i < textValues.length; i += 1) {
+          const targetIso = resolveSpotlightCountryCode(textValues[i]);
+          if (!targetIso) return () => false;
+          targets.push([targetIso, lowerValues[i]]);
+        }
+        return (key, row) => {
+          const matched = targets.some(([iso, lower]) =>
+            matchesFlag(key, row, iso, lower),
+          );
+          return op === 'neq' ? !matched : matched;
+        };
+      }
+      if (field === 'operator') {
+        if (singleVal) {
+          return (key, row) =>
+            matchesSpotlightOperator(key, row, op, singleVal);
+        }
+        if (op === 'neq') {
+          return (key, row) => {
+            const got = readSpotlightRecordField(row, 'operator', key);
+            if (
+              (got === null || got === undefined || got === '') &&
+              !(typeof row.callsign === 'string' && row.callsign.trim())
+            ) {
+              return false;
+            }
+            return !textValues.some((v) =>
+              matchesSpotlightOperator(key, row, 'eq', v),
+            );
+          };
+        }
+        return (key, row) =>
+          textValues.some((v) => matchesSpotlightOperator(key, row, op, v));
+      }
+      return (key, row) => {
+        const got = read(key, row, field);
+        const groupTags =
+          field === 'group' && Array.isArray(row.groups) ? row.groups : null;
+        if (groupTags && groupTags.length > 0) {
+          const candidates = [
+            ...(typeof got === 'string' ? [got.trim().toLowerCase()] : []),
+            ...groupTags
+              .filter((t) => typeof t === 'string')
+              .map((t) => t.trim().toLowerCase()),
+          ];
+          if (op === 'contains') {
+            return lowerValues.some((lv) =>
+              candidates.some((c) => c.includes(lv)),
+            );
+          }
+          const matched = lowerValues.some((lv) => candidates.includes(lv));
+          return op === 'neq' ? !matched : matched;
+        }
+        if (got === null || got === undefined) return false;
+        const text = String(got).toLowerCase();
+        if (op === 'contains') {
+          return lowerValues.some((lv) => text.includes(lv));
+        }
+        const trimmedText = text.trim();
+        const matched = lowerValues.some((lv) => trimmedText === lv);
+        return op === 'neq' ? !matched : matched;
+      };
+    }
     return (key, row) => {
       let got = read(key, row, field);
       if (got === null || got === undefined) return false;
@@ -515,11 +758,6 @@ function compileFilters(filters, read) {
       if (type === 'flag') {
         if (op === 'eq') return Boolean(got) === value;
         return Boolean(got) !== value;
-      }
-      if (type === 'text') {
-        const text = String(got).toLowerCase();
-        if (op === 'contains') return text.includes(lower);
-        return (text === lower) === (op === 'eq');
       }
       const n = Number(got);
       if (!Number.isFinite(n)) return false;
@@ -582,6 +820,8 @@ function offerTop(top, candidate, limit, dir) {
  * engine and the Contacts-window path so both format and rank alike.
  * @param {Array<{key: string, rows: object[]}>} groups Candidate rows.
  * @param {object} options
+ * @param {Map<string, number|null>} [options.recordsAt] Per-layer snapshot times in epoch ms.
+ *   Ages count from the layer’s snapshot time when given, otherwise from now.
  * @returns {Promise<object|null>} Selection, or null when cancelled.
  */
 export async function selectAnalystRows(
@@ -595,6 +835,7 @@ export async function selectAnalystRows(
     ref = null,
     inScope = null,
     now = Date.now(),
+    recordsAt = null,
     isCurrent = () => true,
     distanceOf = null,
   } = {},
@@ -603,15 +844,17 @@ export async function selectAnalystRows(
   const ageOf = (key, row) => {
     const field = timeFieldOf(key);
     const t = field ? row[field] : null;
+    const from = recordsAt?.get(key);
+    const ref = Number.isFinite(from) ? from : now;
     return Number.isFinite(t)
-      ? Math.round(((now - t) / 3_600_000) * 10) / 10
+      ? Math.round(((ref - t) / 3_600_000) * 10) / 10
       : null;
   };
   const distance = (row) => {
     const own = distanceOf?.(row);
     if (Number.isFinite(own)) return own;
     return ref && Number.isFinite(row.lat) && Number.isFinite(row.lon)
-      ? Math.round(haversineKm(ref.lat, ref.lon, row.lat, row.lon) * 10) / 10
+      ? Math.round(greatCircleKm(ref, row) * 10) / 10
       : null;
   };
   const read = (key, row, field) =>
@@ -619,7 +862,7 @@ export async function selectAnalystRows(
       ? ageOf(key, row)
       : field === 'distanceKm'
         ? distance(row)
-        : row[field];
+        : readSpotlightRecordField(row, field, key);
   const passes = compileFilters(filters, read);
   const sortField = sortBy === 'distance' ? 'distanceKm' : sortBy;
   const sortType =
@@ -766,11 +1009,12 @@ export function createAnalystEngine(providers) {
         );
       }
     }
-    const normalized = normalizeSpec(spec, layers);
+    const normalized = normalizeSpec(spec, layers, providers.getRecordFields);
     if (normalized.refusal) return normalized.refusal;
     spec = normalized.spec;
 
     // 1) Source records, grouped by layer and never copied.
+    const recordsAt = followUp ? lastResult.recordsAt : new Map();
     let groups;
     let layersQueried;
     let queriedSnapshots;
@@ -786,6 +1030,7 @@ export function createAnalystEngine(providers) {
       queriedSnapshots = [];
       for (const key of layers) {
         const rows = providers.getRecords(key) || [];
+        recordsAt.set(key, providers.getRecordsAt?.(key) ?? null);
         const snapshot = providers.getLayerSnapshot?.(key);
         if (snapshot) queriedSnapshots.push(snapshot);
         const coverage = providers.getRecordCoverage?.(key, rows) || {};
@@ -841,7 +1086,7 @@ export function createAnalystEngine(providers) {
         if (statuses.every((status) => status === 'off'))
           return refusal(
             'LAYER_OFF',
-            `${names} off. Offer to turn it on.`,
+            `${names} off, so there are no records to read.`,
             detail,
           );
         if (statuses.includes('loading'))
@@ -932,7 +1177,9 @@ export function createAnalystEngine(providers) {
           ? prepareArea(region.geometry)
           : region?.ring
             ? prepareArea([[region.ring]])
-            : null);
+            : Array.isArray(region?.bbox)
+              ? prepareBboxArea(region.bbox)
+              : null);
       if (!prepared) {
         return {
           ok: false,
@@ -968,7 +1215,15 @@ export function createAnalystEngine(providers) {
         );
       }
       const area = found.area;
-      resolvedScope = { prepared: area.prepared, name: area.name };
+      resolvedScope = {
+        prepared: area.prepared,
+        name: area.name,
+        ...(area.geometry ? { geometry: area.geometry } : {}),
+        ...(area.center && Number.isFinite(area.radiusKm)
+          ? { center: area.center, km: area.radiusKm }
+          : {}),
+        ...(area.approximate ? { approximate: true } : {}),
+      };
       scopeNote = `area:${area.areaId || scope.kind}`;
       scopeLabel = `inside ${area.name}`;
       const sourceLabel = area.sourceLabel || area.source;
@@ -1018,21 +1273,45 @@ export function createAnalystEngine(providers) {
       scopeLabel = 'in view';
       scopeDetail = `within ${Math.round(view.viewRadiusKm)} km of the view centre`;
     }
+    // A fixed scope (an area, or a radius around a given centre) places a
+    // record at its own area point when it has one; in view and around the
+    // pointer a record is measured where it is drawn.
+    const aroundPlace =
+      scope.kind === 'radius' && Boolean(scope.center) && !scope.fromPointer;
+    const placed =
+      resolvedScope?.prepared || aroundPlace
+        ? (row) =>
+            Number.isFinite(row.areaLat) && Number.isFinite(row.areaLon)
+              ? { lat: row.areaLat, lon: row.areaLon }
+              : row
+        : (row) => row;
     const inScope = resolvedScope?.prepared
-      ? (row) => pointInPreparedArea(resolvedScope.prepared, row.lat, row.lon)
+      ? (row) => {
+          const at = placed(row);
+          return pointInPreparedArea(resolvedScope.prepared, at.lat, at.lon);
+        }
       : (scope.kind === 'radius' || scope.kind === 'view') &&
           resolvedScope?.center &&
           Number.isFinite(resolvedScope.km)
-        ? (row) =>
-            Number.isFinite(row.lat) &&
-            Number.isFinite(row.lon) &&
-            haversineKm(
-              resolvedScope.center.lat,
-              resolvedScope.center.lon,
-              row.lat,
-              row.lon,
-            ) <= resolvedScope.km
+        ? (row) => {
+            const at = placed(row);
+            return (
+              Number.isFinite(at.lat) &&
+              Number.isFinite(at.lon) &&
+              greatCircleKm(resolvedScope.center, at) <= resolvedScope.km
+            );
+          }
         : null;
+
+    // Around a given place, distance is to the point the radius measured;
+    // a follow-up keeps it.
+    const distanceOf =
+      rememberedDistanceOf ||
+      (aroundPlace
+        ? (row) =>
+            Math.round(greatCircleKm(resolvedScope.center, placed(row)) * 10) /
+            10
+        : null);
 
     // 3) Filter, count and rank in one pass, yielding between slices.
     const selection = await selectAnalystRows(groups, {
@@ -1041,13 +1320,14 @@ export function createAnalystEngine(providers) {
       sortDir: spec.sortDir,
       limit: spec.limit,
       layerKeys: layers,
-      distanceOf: rememberedDistanceOf,
+      distanceOf,
       ref:
         spec.sortBy === 'distance'
           ? resolvedScope?.center || providers.getViewContext()
           : null,
       inScope,
       now: providers.now?.() ?? Date.now(),
+      recordsAt,
       isCurrent,
     });
     if (!selection || !isCurrent()) return cancelled();
@@ -1142,12 +1422,18 @@ export function createAnalystEngine(providers) {
     };
     const memoryOverride =
       typeof beforeCommit === 'function'
-        ? (await beforeCommit(result)) || null
+        ? (await beforeCommit(result, {
+            resolvedScope,
+            matched: selection.matched,
+            normalizedSpec: spec,
+            scopeKind: scope.kind,
+          })) || null
         : null;
     if (!isCurrent()) return cancelled();
     lastResult = {
       matched: memoryOverride?.matched || selection.matched,
-      distanceOf: memoryOverride?.distanceOf || rememberedDistanceOf,
+      recordsAt,
+      distanceOf: memoryOverride?.distanceOf || distanceOf,
       layerKeys: [...(memoryOverride?.layerKeys || layers)],
       coverage: memoryOverride?.coverage || result.coverage,
       unanswered: [
