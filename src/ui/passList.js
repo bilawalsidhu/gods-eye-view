@@ -5,7 +5,7 @@
  * an evidence item with a `window` and a `pass` (coreWorkflows.js);
  * RunPassList.vue draws them.
  */
-import { formatDate, formatNumber, t, tn } from '../i18n/index.js';
+import { formatDate, formatNumber, msg, t, tn } from '../i18n/index.js';
 import { formatRunTime } from '../workflows/runText.js';
 import { durationText } from './contextTime.js';
 
@@ -79,6 +79,22 @@ export function groupPasses(entries, key, nowMs) {
       at(a) - at(b),
   );
 }
+
+// Sensor types as the bundled pack spells them (an item's `groups.type`), in
+// words each language has; another shows as it is.
+const SENSOR_TYPES = {
+  multispectral: msg('Multispectral'),
+  SAR: msg('SAR'),
+  'multispectral / thermal': msg('Multispectral and thermal'),
+  optical: msg('Optical'),
+  hyperspectral: msg('Hyperspectral'),
+  'multispectral / hyperspectral': msg('Multispectral and hyperspectral'),
+  'thermal / low-light': msg('Thermal and low-light'),
+};
+
+/** A group's heading: its name, a sensor type in the reader's words. */
+export const groupLabel = (key, name) =>
+  key === 'type' && Object.hasOwn(SENSOR_TYPES, name) ? t(SENSOR_TYPES[name]) : name;
 
 /** The time a satellite's row shows, sorts and is grouped by. */
 export const satelliteTime = (item) => item.time ?? item.window.from;

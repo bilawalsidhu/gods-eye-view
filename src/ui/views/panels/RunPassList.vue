@@ -21,6 +21,7 @@ import { countdownText } from '../../contextTime.js';
 import {
   barTicks,
   cardPassIndex,
+  groupLabel as groupHeading,
   groupPasses,
   imagesIt,
   passClock,
@@ -234,7 +235,7 @@ const sections = computed(() =>
               id,
               head: true,
               name: group.name ?? '',
-              label: group.name ?? t('Others'),
+              label: group.name == null ? t('Others') : groupHeading(groupBy.value, group.name),
               meta: groupMeta(key, group),
               open,
               days: open ? passDays(group.entries.slice(0, inGroup), { when: satelliteTime }) : [],

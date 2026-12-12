@@ -529,7 +529,7 @@ test('grouped by operator or sensor type, and the recent section groups too', as
     ],
   });
   await chooseGroup('Sensor type');
-  assert.deepEqual(heads().map(headName), ['SAR', 'multispectral']);
+  assert.deepEqual(heads().map(headName), ['SAR', 'Multispectral']);
   assert.match(headMeta(heads()[0]), /^2 · next in \d/);
   assert.deepEqual(heads('recent').map(headName), ['SAR', 'Others']);
   assert.match(headMeta(heads('recent')[0]), /^1 · last .* ago$/);
@@ -702,4 +702,19 @@ test('an Upcoming group whose only pass has ended does not call it next', async 
   assert.match(meta[1], /^1 · last /, 'the ended group says when its pass was');
   assert.equal(heads()[0].getAttribute('aria-expanded'), 'true');
   assert.equal(headName(heads()[0]), 'ICEYE', 'the group with a pass still to come leads and opens');
+});
+
+test('Sensor type group headings are in the reader’s language; the rows stay in their group', async (t) => {
+  const { setLocale } = await import('../../../i18n/index.js');
+  setLocale('fr');
+  t.after(() => setLocale('en'));
+  const LANDSAT = { constellation: 'Landsat', operator: 'USGS', type: 'multispectral / thermal' };
+  await mount(t, {
+    back: 24,
+    evidence: [satellite('LANDSAT 9', 10, { groups: LANDSAT }), satellite('ICEYE-X1', 20, { groups: ICEYE })],
+  });
+  await chooseGroup('Type de capteur');
+  assert.deepEqual(heads().map(headName), ['Multispectral et thermique', 'SAR']);
+  assert.equal(heads()[0].dataset.runGroup, 'multispectral / thermal', 'the group keeps the pack’s value as its key');
+  assert.ok($$('[data-run-section="upcoming"] .run-passes__name').map(text).includes('LANDSAT 9'));
 });
